@@ -124,15 +124,15 @@ def _render_merge_using(
     if is_concrete_table(src):
         tbl = unwrap_table_cls(src)
         cols = tuple(tbl.__pg_meta__.columns.keys())
-        sti_p = sti_discriminator_predicate(src)  # ty: ignore[invalid-argument-type]
-        df_p = default_filter_predicate(src, unfiltered=False)  # ty: ignore[invalid-argument-type]
+        sti_p = sti_discriminator_predicate(src)
+        df_p = default_filter_predicate(src, unfiltered=False)
         preds = [p for p in (sti_p, df_p) if p is not None]
         if preds:
             col_sql = ", ".join(quote_ident(c) for c in cols)
-            tbl_ref = writer.format_table_ref(src)  # ty: ignore[invalid-argument-type]
+            tbl_ref = writer.format_table_ref(src)
             where_sql = " AND ".join(writer.render_expr(p) for p in preds)
             return f"(\nSELECT {col_sql}\nFROM {tbl_ref}\nWHERE {where_sql}\n) AS s", cols
-        return f"{writer.format_table_ref(src)} AS s", cols  # ty: ignore[invalid-argument-type]
+        return f"{writer.format_table_ref(src)} AS s", cols
     assert isinstance(src, ReadQuery)
     sub_sql = render_any_stmt(writer, src, False)
     from pgdorm.query._ast import infer_projected_cols  # noqa: PLC0415

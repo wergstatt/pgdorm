@@ -169,7 +169,7 @@ class _SelectJoinsMixin:
             raise TypeError(
                 f"semi_join/anti_join only joins schema Tables, got {type(target).__name__}"
             )
-        target_like: AnyTableLike = target  # ty: ignore[invalid-assignment]
+        target_like: AnyTableLike = target
         check_target_not_duplicate_table(self._existing_aliases(), target_like, context="semi_join")
         where_expr = (
             coerce_bool_predicate(where, context="semi_join(where=...)")

@@ -133,8 +133,6 @@ def _variadic_sibling_func(
 
 
 @overload
-def coalesce[T](first: ValueExpr[T], *rest: ValueExpr[T | None] | T | None) -> Expr[T]: ...
-@overload
 def coalesce[T](
     first: None, second: ValueExpr[T], *rest: ValueExpr[T | None] | T | None
 ) -> Expr[T]: ...
@@ -150,6 +148,8 @@ def coalesce[T](
     second: T | ValueExpr[T],
     *rest: T | ValueExpr[T | None] | None,
 ) -> Expr[T]: ...
+@overload
+def coalesce[T](first: ValueExpr[T], *rest: ValueExpr[T | None] | T | None) -> Expr[T]: ...
 @overload
 def coalesce[T](first: T, *rest: T | ValueExpr[T | None] | None) -> Expr[T]: ...
 def coalesce(*args: object) -> Expr[object]:

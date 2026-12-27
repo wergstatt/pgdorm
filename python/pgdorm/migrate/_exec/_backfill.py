@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol, Self
 
 from pgdorm.migrate._catalog import MigrationError
+from pgdorm.model import BoolPredicate, ColBase, Table, TableInfo
 from pgdorm.runtime import Pool
 
 ACTIVE_MIGRATION_RECORD_ID: ContextVar[int | None] = ContextVar(
@@ -28,20 +29,22 @@ def _max_pk[T: _SupportsOrder](values: Sequence[T]) -> T:
 
 
 def _resolve_backfill_targets(
-    table: type, values: Mapping[object, object]
-) -> tuple[object, dict[str, object]]:
+    table: type[Table], values: Mapping[object, object]
+) -> tuple[ColBase[object], dict[str, object]]:
     if not values:
         raise MigrationError("backfill_batches requires a non-empty `values` mapping")
-    pk_order: tuple[str, ...] = getattr(table, "__pg_pk_order__", ())
+    meta = TableInfo.try_of(table)
+    pk_order = meta.pk_order if meta is not None else ()
     if len(pk_order) != 1:
         raise MigrationError(
             f"backfill_batches requires a single-column primary key on {table.__name__}"
         )
-    pg_cols: Mapping[str, object] = getattr(table, "__pg_columns__", {})
+    assert meta is not None
+    pg_cols = meta.columns
     pk_col = pg_cols[pk_order[0]]
     resolved: dict[str, object] = {}
     for key, val in values.items():
-        cname = getattr(key, "name", None) if not isinstance(key, str) else key
+        cname = key.name if isinstance(key, ColBase) else key
         if not isinstance(cname, str) or cname not in pg_cols:
             raise MigrationError(f"Unknown column {key!r} on table {table.__name__}")
         resolved[cname] = val
@@ -50,9 +53,9 @@ def _resolve_backfill_targets(
 
 async def _run_single_batch(
     pool: Pool,
-    table: type,
-    pk_col: object,
-    where: object,
+    table: type[Table],
+    pk_col: ColBase[object],
+    where: BoolPredicate | None,
     resolved_values: dict[str, object],
     *,
     batch_size: int,
@@ -62,22 +65,12 @@ async def _run_single_batch(
     from pgdorm.model import func  # noqa: PLC0415
     from pgdorm.query import cte, select, select_expr, update  # noqa: PLC0415
 
-    pk_name = str(getattr(pk_col, "name", ""))
+    pk_name = pk_col.name
     batch = cte(
         "batch",
-        select(table)
-        .columns(pk_col)
-        .where(where)  # ty: ignore[invalid-argument-type]
-        .order_by(pk_col)  # ty: ignore[invalid-argument-type]
-        .limit(batch_size)
-        .for_update(),
+        select(table).columns(pk_col).where(where).order_by(pk_col).limit(batch_size).for_update(),
     )
-    upd = (
-        update(table)  # ty: ignore[invalid-argument-type]
-        .from_(batch)
-        .set(**resolved_values)
-        .where(pk_col == batch.col(pk_name))  # ty: ignore[invalid-argument-type]
-    )
+    upd = update(table).from_(batch).set(**resolved_values).where(pk_col == batch.col(pk_name))
     active_rec_id = ACTIVE_MIGRATION_RECORD_ID.get()
     async with pool.pipeline() as pipe:
         pipe.add(
@@ -97,9 +90,9 @@ async def _run_single_batch(
 
 async def _run_batch_with_retry(
     pool: Pool,
-    table: type,
-    pk_col: object,
-    where: object,
+    table: type[Table],
+    pk_col: ColBase[object],
+    where: BoolPredicate | None,
     resolved_values: dict[str, object],
     *,
     batch_size: int,
@@ -127,9 +120,9 @@ async def _run_batch_with_retry(
 
 async def backfill_batches(
     pool: Pool,
-    table: type,
+    table: type[Table],
     *,
-    where: object,
+    where: BoolPredicate | None,
     values: Mapping[object, object],
     batch_size: int = 5_000,
     lock_timeout: str = "500ms",

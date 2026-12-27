@@ -16,12 +16,13 @@ from pgdorm.enums import (
 )
 from pgdorm.model import AliasedExpr, ColBase, NamedExpr, QueryBuildError, WindowFrame
 
+type _IntFrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 type FrameBound = FrameBoundKind | tuple[int | float | Decimal | timedelta, FrameOffsetDir]
 
 _BIGINT_MAX = (1 << 63) - 1
 
 
-def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+def rows_between(start: _IntFrameBound, end: _IntFrameBound | None = None) -> WindowFrame:
     """Construct a typed `ROWS` window frame."""
     return WindowFrame(units=FrameUnits.ROWS, start=start, end=end)
 
@@ -31,7 +32,7 @@ def range_between(start: FrameBound, end: FrameBound | None = None) -> WindowFra
     return WindowFrame(units=FrameUnits.RANGE, start=start, end=end)
 
 
-def groups_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+def groups_between(start: _IntFrameBound, end: _IntFrameBound | None = None) -> WindowFrame:
     """Construct a typed `GROUPS` window frame."""
     return WindowFrame(units=FrameUnits.GROUPS, start=start, end=end)
 

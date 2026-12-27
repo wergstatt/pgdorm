@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import overload
 
 from pgdorm.enums import JoinKind
 from pgdorm.model import (
@@ -36,9 +35,9 @@ from pgdorm.query._ast._sources import (
     LateralSource,
     ReadQuery,
     RecursiveCte,
-    SelectLike,
     UnnestSource,
     WriteCte,
+    as_select_like,
     is_concrete_table,
     unwrap_table_cls,
 )
@@ -230,23 +229,15 @@ def lateral(query: ReadQuery[object], *, alias: str) -> LateralSource:
     )
 
 
-@overload
-def subquery[T](query: ReadQuery[tuple[T]], *, pg_type: str | None = None) -> Expr[T | None]: ...
-
-
-@overload
-def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T | None]: ...
-
-
-def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T | None]:
+def subquery[T](query: ReadQuery[tuple[T]], *, pg_type: str | None = None) -> Expr[T | None]:
     """Wrap a scalar subquery `(SELECT ...)` as an `Expr`."""
     if not isinstance(query, ReadQuery):
         raise TypeError(
             f"pg.subquery() requires a Select, SetOp, or WithQuery, got {type(query).__name__}"
         )
     pg_t: str | None = pg_type
-    if pg_t is None and isinstance(query, SelectLike):
-        explicit = query.explicit_columns
+    if pg_t is None and (sel := as_select_like(query)) is not None:
+        explicit = sel.explicit_columns
         if len(explicit) == 1:
             col0 = explicit[0]
             if isinstance(col0, ColBase):

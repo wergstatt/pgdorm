@@ -124,6 +124,10 @@ def _render_subquery_cb(writer: SqlWriter, query: object, exists_mode: bool) -> 
     raise TypeError(f"Unsupported read subquery AST: {type(query).__name__}")
 
 
+def _as_returning(obj: object) -> Returning[object] | None:
+    return obj if isinstance(obj, Returning) else None
+
+
 def _unwrap_stmt_and_returning(stmt: object) -> tuple[object, tuple[object, ...]]:
     if isinstance(stmt, BoundQuery):
         return _unwrap_stmt_and_returning(stmt.prepared._stmt)
@@ -131,8 +135,11 @@ def _unwrap_stmt_and_returning(stmt: object) -> tuple[object, tuple[object, ...]
         return _unwrap_stmt_and_returning(stmt._stmt)
     if isinstance(stmt, Returning):
         return stmt.stmt, stmt.returning_items
-    if isinstance(stmt, WithQuery) and isinstance(stmt.query, Returning):
-        return WithQuery(ctes=stmt.ctes, query=stmt.query.stmt), stmt.query.returning_items  # ty: ignore[invalid-argument-type]
+    if isinstance(stmt, WithQuery) and (ret := _as_returning(stmt.query)) is not None:
+        return (
+            WithQuery(ctes=stmt.ctes, query=ret.stmt),  # ty: ignore[invalid-argument-type]
+            ret.returning_items,
+        )
     if isinstance(stmt, WriteWithQuery) and isinstance(stmt.query, Returning):
         return (
             WriteWithQuery(ctes=stmt.ctes, query=stmt.query.stmt),

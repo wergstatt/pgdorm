@@ -23,9 +23,9 @@ from pgdorm.query._ast._sources import (
     CteRef,
     ReadQuery,
     RecursiveCte,
-    SelectLike,
     WriteCte,
     _pg_types_compatible,
+    as_select_like,
     is_concrete_table,
     unwrap_table_cls,
 )
@@ -98,9 +98,10 @@ def _extract_select_proj_entry(item: object) -> tuple[str, str]:
 
 
 def _validate_select_source_cols(source: ReadQuery[object]) -> dict[str, str]:
-    exp_cols: Sequence[object] = source.explicit_columns if isinstance(source, SelectLike) else ()
-    src_inner = source.source if isinstance(source, SelectLike) else None
-    joins = source.joins if isinstance(source, SelectLike) else ()
+    sel = as_select_like(source)
+    exp_cols: Sequence[object] = sel.explicit_columns if sel is not None else ()
+    src_inner = sel.source if sel is not None else None
+    joins = sel.joins if sel is not None else ()
     needs_cols = (
         joins or src_inner is None or isinstance(src_inner, (Cte, WriteCte, RecursiveCte, CteRef))
     )

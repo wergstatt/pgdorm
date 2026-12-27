@@ -280,7 +280,11 @@ async def _search_fts_ranked(
         for row in rows:
             if not is_masked_base_row(ws, wid, str(row[5])):
                 sym = node_row_to_match(row)
-                by_key[sym.symbol_key] = (sym, float(row[14]) if row[14] is not None else 0.0)
+                rank_val = row[14]
+                by_key[sym.symbol_key] = (
+                    sym,
+                    float(rank_val) if isinstance(rank_val, (int, float)) else 0.0,
+                )
     return by_key
 
 

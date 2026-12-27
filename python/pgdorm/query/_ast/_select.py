@@ -139,10 +139,10 @@ class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP04
     def _existing_tables(self) -> list[tuple[str, AnyTableLike]]:
         out: list[tuple[str, AnyTableLike]] = []
         if self.source is not None and is_concrete_table(self.source):
-            out.append((source_alias_name(self.source), self.source))  # ty: ignore[invalid-argument-type]
+            out.append((source_alias_name(self.source), self.source))
         for j in self.joins:
             if is_concrete_table(j.target):
-                out.append((source_alias_name(j.target), j.target))  # ty: ignore[invalid-argument-type]
+                out.append((source_alias_name(j.target), j.target))
         for af in self.asof_joins:
             out.append((source_alias_name(af.target), af.target))
         for kn in self.knn_joins:
@@ -166,7 +166,156 @@ class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP04
     ) -> Select[tuple[C1, C2, C3, C4]]: ...
 
     @overload
-    def columns(self, *cols: object) -> Select[Any]: ...  # typing-boundary: dynamic projection
+    def columns[C1, C2, C3, C4, C5](
+        self, c1: Expr[C1], c2: Expr[C2], c3: Expr[C3], c4: Expr[C4], c5: Expr[C5], /
+    ) -> Select[tuple[C1, C2, C3, C4, C5]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4, C5, C6](
+        self,
+        c1: Expr[C1],
+        c2: Expr[C2],
+        c3: Expr[C3],
+        c4: Expr[C4],
+        c5: Expr[C5],
+        c6: Expr[C6],
+        /,
+    ) -> Select[tuple[C1, C2, C3, C4, C5, C6]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4, C5, C6, C7](
+        self,
+        c1: Expr[C1],
+        c2: Expr[C2],
+        c3: Expr[C3],
+        c4: Expr[C4],
+        c5: Expr[C5],
+        c6: Expr[C6],
+        c7: Expr[C7],
+        /,
+    ) -> Select[tuple[C1, C2, C3, C4, C5, C6, C7]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4, C5, C6, C7, C8](
+        self,
+        c1: Expr[C1],
+        c2: Expr[C2],
+        c3: Expr[C3],
+        c4: Expr[C4],
+        c5: Expr[C5],
+        c6: Expr[C6],
+        c7: Expr[C7],
+        c8: Expr[C8],
+        /,
+    ) -> Select[tuple[C1, C2, C3, C4, C5, C6, C7, C8]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4, C5, C6, C7, C8, C9](
+        self,
+        c1: Expr[C1],
+        c2: Expr[C2],
+        c3: Expr[C3],
+        c4: Expr[C4],
+        c5: Expr[C5],
+        c6: Expr[C6],
+        c7: Expr[C7],
+        c8: Expr[C8],
+        c9: Expr[C9],
+        /,
+    ) -> Select[tuple[C1, C2, C3, C4, C5, C6, C7, C8, C9]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10](
+        self,
+        c1: Expr[C1],
+        c2: Expr[C2],
+        c3: Expr[C3],
+        c4: Expr[C4],
+        c5: Expr[C5],
+        c6: Expr[C6],
+        c7: Expr[C7],
+        c8: Expr[C8],
+        c9: Expr[C9],
+        c10: Expr[C10],
+        /,
+    ) -> Select[tuple[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11](
+        self,
+        c1: Expr[C1],
+        c2: Expr[C2],
+        c3: Expr[C3],
+        c4: Expr[C4],
+        c5: Expr[C5],
+        c6: Expr[C6],
+        c7: Expr[C7],
+        c8: Expr[C8],
+        c9: Expr[C9],
+        c10: Expr[C10],
+        c11: Expr[C11],
+        /,
+    ) -> Select[tuple[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11, C12](
+        self,
+        c1: Expr[C1],
+        c2: Expr[C2],
+        c3: Expr[C3],
+        c4: Expr[C4],
+        c5: Expr[C5],
+        c6: Expr[C6],
+        c7: Expr[C7],
+        c8: Expr[C8],
+        c9: Expr[C9],
+        c10: Expr[C10],
+        c11: Expr[C11],
+        c12: Expr[C12],
+        /,
+    ) -> Select[tuple[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11, C12]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11, C12, C13](
+        self,
+        c1: Expr[C1],
+        c2: Expr[C2],
+        c3: Expr[C3],
+        c4: Expr[C4],
+        c5: Expr[C5],
+        c6: Expr[C6],
+        c7: Expr[C7],
+        c8: Expr[C8],
+        c9: Expr[C9],
+        c10: Expr[C10],
+        c11: Expr[C11],
+        c12: Expr[C12],
+        c13: Expr[C13],
+        /,
+    ) -> Select[tuple[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11, C12, C13]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11, C12, C13, C14](
+        self,
+        c1: Expr[C1],
+        c2: Expr[C2],
+        c3: Expr[C3],
+        c4: Expr[C4],
+        c5: Expr[C5],
+        c6: Expr[C6],
+        c7: Expr[C7],
+        c8: Expr[C8],
+        c9: Expr[C9],
+        c10: Expr[C10],
+        c11: Expr[C11],
+        c12: Expr[C12],
+        c13: Expr[C13],
+        c14: Expr[C14],
+        /,
+    ) -> Select[tuple[C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11, C12, C13, C14]]: ...
+
+    @overload
+    def columns(self, *cols: ExprBase) -> Select[tuple[object, ...]]: ...
 
     def columns(self, *cols: object) -> Select[Any]:  # typing-boundary: dynamic projection tuple
         if not cols:
@@ -383,8 +532,34 @@ def select(  # noqa: UP047
     ):
         return Select(source=source)
     if is_concrete_table(source):
-        return Select(source=source)  # ty: ignore[invalid-argument-type]
+        return Select(source=source)
     raise QueryBuildError(f"select() expects a Table, Cte, or UnnestSource, got {source!r}")
+
+
+@overload
+def select_expr[C1](e1: Expr[C1], /) -> Select[tuple[C1]]: ...
+
+
+@overload
+def select_expr[C1, C2](e1: Expr[C1], e2: Expr[C2], /) -> Select[tuple[C1, C2]]: ...
+
+
+@overload
+def select_expr[C1, C2, C3](
+    e1: Expr[C1], e2: Expr[C2], e3: Expr[C3], /
+) -> Select[tuple[C1, C2, C3]]: ...
+
+
+@overload
+def select_expr[C1, C2, C3, C4](
+    e1: Expr[C1], e2: Expr[C2], e3: Expr[C3], e4: Expr[C4], /
+) -> Select[tuple[C1, C2, C3, C4]]: ...
+
+
+@overload
+def select_expr(
+    *exprs: ExprBase | ParamRef[object] | UntypedParamRef,
+) -> Select[tuple[object, ...]]: ...
 
 
 def select_expr(*exprs: object) -> Select[Any]:  # typing-boundary: dynamic expression tuple

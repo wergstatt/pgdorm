@@ -6,7 +6,9 @@ from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import FrameType
+from typing import Generic, TypeVar, overload
 
+from pgdorm._compat import disjoint_base
 from pgdorm.model import (
     ExprBase,
     ParamNode,
@@ -17,6 +19,8 @@ from pgdorm.model import (
 from pgdorm.query._ast import Executable, ReadQuery
 from pgdorm.query._compile._compile_core import ast_hydration_target, compile_ast_statement
 from pgdorm.query._compile._compiled import CompiledQuery
+
+_T_co = TypeVar("_T_co", covariant=True)
 
 _PREPARED_REGISTRY: weakref.WeakSet[object] = weakref.WeakSet()
 _CACHE_MAX = 64
@@ -46,10 +50,10 @@ def _capture_callsite() -> tuple[str, int, str] | None:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class BoundQuery[T](Executable[T]):
+class BoundQuery(Executable[_T_co], Generic[_T_co]):  # noqa: UP046
     """Prepared query bound to concrete runtime parameter values."""
 
-    prepared: PreparedQuery[T]
+    prepared: PreparedQuery[_T_co]
     bound_values: Mapping[str, object]
     _cov_stmt: object | None = None
     _cov_def_callsite: tuple[str, int, str] | None = None
@@ -76,13 +80,14 @@ class BoundQuery[T](Executable[T]):
         )
 
 
-class ReadBoundQuery[T](BoundQuery[T], ReadQuery[T]):
+class ReadBoundQuery(BoundQuery[_T_co], ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Read-only subclass of `BoundQuery` accepted by `ReadPool` and `ReadTransaction`."""
 
     __slots__ = ()
 
 
-class PreparedQuery[T]:
+@disjoint_base
+class PreparedQuery(Generic[_T_co]):  # noqa: UP046
     """Precompiled SQL template with named parameter slots and bounded search-path cache."""
 
     __slots__ = (
@@ -96,7 +101,7 @@ class PreparedQuery[T]:
 
     def __init__(
         self,
-        stmt: Executable[T],
+        stmt: Executable[_T_co],
         param_names: tuple[str, ...],
         *,
         callsite: tuple[str, int, str] | None = None,
@@ -117,7 +122,7 @@ class PreparedQuery[T]:
         return self._template(search_path=None).sql
 
     @property
-    def statement(self) -> Executable[T]:
+    def statement(self) -> Executable[_T_co]:
         return self._stmt
 
     def _template(self, *, search_path: str | None = None) -> CompiledQuery:
@@ -130,7 +135,7 @@ class PreparedQuery[T]:
             self._cache.popitem(last=False)
         return compiled
 
-    def bind(self, *args: object, **kwargs: object) -> BoundQuery[T]:
+    def bind(self, *args: object, **kwargs: object) -> BoundQuery[_T_co]:
         if len(args) > len(self._param_names):
             raise TypeError(
                 f"PreparedQuery.bind() takes at most {len(self._param_names)} positional "
@@ -150,12 +155,12 @@ class PreparedQuery[T]:
         )
 
 
-class ReadPreparedQuery[T](PreparedQuery[T]):
+class ReadPreparedQuery(PreparedQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Read-only `PreparedQuery` whose `.bind(...)` returns a `ReadBoundQuery[T]`."""
 
     __slots__ = ()
 
-    def bind(self, *args: object, **kwargs: object) -> ReadBoundQuery[T]:
+    def bind(self, *args: object, **kwargs: object) -> ReadBoundQuery[_T_co]:
         res = super().bind(*args, **kwargs)
         assert isinstance(res, ReadBoundQuery)
         return res
@@ -194,6 +199,18 @@ def _collect_slot_attrs(obj: object, seen: dict[str, None]) -> None:
             val = getattr(obj, attr, None)
             if val is not None and val is not obj:
                 _collect_param_names(val, seen)
+
+
+@overload
+def prepare[T](
+    query_or_fn: ReadQuery[T] | Callable[..., ReadQuery[T]],
+) -> ReadPreparedQuery[T]: ...
+
+
+@overload
+def prepare[T](
+    query_or_fn: Executable[T] | Callable[..., Executable[T]],
+) -> PreparedQuery[T]: ...
 
 
 def prepare[T](query_or_fn: Executable[T] | Callable[..., Executable[T]]) -> PreparedQuery[T]:

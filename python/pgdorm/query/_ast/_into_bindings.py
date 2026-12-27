@@ -166,7 +166,7 @@ def compute_source_bindings(
         _append_table_binding(
             bindings,
             outer_aliases,
-            root,  # ty: ignore[invalid-argument-type]
+            root,
             nullable=False,
         )
     for j in joins:
@@ -177,7 +177,7 @@ def compute_source_bindings(
             _append_table_binding(
                 bindings,
                 outer_aliases,
-                j.target,  # ty: ignore[invalid-argument-type]
+                j.target,
                 nullable=is_right_null,
             )
         elif is_right_null:

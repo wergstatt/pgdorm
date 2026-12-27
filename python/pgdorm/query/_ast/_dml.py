@@ -66,10 +66,10 @@ def _validate_dml_sources(
         raise QueryBuildError(f"{method_name} requires at least one source")
     out: list[AnyTableLike | AnyCte | UnnestSource] = []
     for src in sources:
-        if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef, UnnestSource)):
+        if isinstance(
+            src, (Cte, WriteCte, RecursiveCte, CteRef, UnnestSource)
+        ) or is_concrete_table(src):
             out.append(src)
-        elif is_concrete_table(src):
-            out.append(src)  # ty: ignore[invalid-argument-type]
         else:
             raise QueryBuildError(
                 f"{method_name} expects a concrete Table/TypeTable, CTE, or UnnestSource, "
@@ -135,7 +135,7 @@ class Update[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
 
-    def set[A](self, *assigns: Assign[A], **kwargs: object) -> Update[T]:
+    def set(self, *assigns: Assign[T], **kwargs: object) -> Update[T]:
         merged = dict(self.assignments)
         for item in assigns:
             if isinstance(item, Patch):

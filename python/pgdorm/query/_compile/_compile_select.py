@@ -169,9 +169,9 @@ def _append_join_lines(
 def _append_source_scope_preds(src: object, out: list[ExprBase], *, unfiltered: bool) -> None:
     if not is_concrete_table(src):
         return
-    if (sti_p := sti_discriminator_predicate(src)) is not None:  # ty: ignore[invalid-argument-type]
+    if (sti_p := sti_discriminator_predicate(src)) is not None:
         out.append(sti_p)
-    if (df_p := default_filter_predicate(src, unfiltered=unfiltered)) is not None:  # ty: ignore[invalid-argument-type]
+    if (df_p := default_filter_predicate(src, unfiltered=unfiltered)) is not None:
         out.append(df_p)
 
 

@@ -189,10 +189,10 @@ def _dml_where_parts(
     for src in (table, *extra_sources):
         if not is_concrete_table(src):
             continue
-        sti_p = sti_discriminator_predicate(src)  # ty: ignore[invalid-argument-type]
+        sti_p = sti_discriminator_predicate(src)
         if sti_p is not None:
             exprs.append(sti_p)
-        df_p = default_filter_predicate(src, unfiltered=unfiltered)  # ty: ignore[invalid-argument-type]
+        df_p = default_filter_predicate(src, unfiltered=unfiltered)
         if df_p is not None:
             exprs.append(df_p)
     exprs.extend(preds)

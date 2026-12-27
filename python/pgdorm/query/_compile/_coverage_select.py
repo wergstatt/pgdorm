@@ -97,7 +97,7 @@ def _build_where_parts(
     sti_node: ExprNode | None = None
     sti_rollup: str | None = None
     if stmt.source is not None and is_concrete_table(stmt.source):
-        sti_pred = sti_discriminator_predicate(stmt.source)  # ty: ignore[invalid-argument-type]
+        sti_pred = sti_discriminator_predicate(stmt.source)
         if sti_pred is not None:
             sti_node = sti_pred.node
             meta = unwrap_table_cls(stmt.source).__pg_meta__

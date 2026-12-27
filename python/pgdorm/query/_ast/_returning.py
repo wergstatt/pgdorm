@@ -44,6 +44,10 @@ class _HasTable(Protocol):
     def table(self) -> type[Table | TypeTable]: ...
 
 
+def _as_has_table(obj: object) -> _HasTable | None:
+    return obj if isinstance(obj, _HasTable) else None
+
+
 @runtime_checkable
 class _HasSeqScanReason(Protocol):
     @property
@@ -161,10 +165,11 @@ class Returning[T](_DmlMetaMixin, Executable[T]):
     unprobeable_ack_reason: str | None = None
 
     def into[M](self, model_cls: type[M]) -> Returning[M]:
-        if not isinstance(self.stmt, _HasTable):
+        tbl_stmt = _as_has_table(self.stmt)
+        if tbl_stmt is None:
             raise QueryBuildError("Returning statement has no target table")
         target, items = validate_returning_into_model(
-            model_cls, self.stmt.table, self.returning_items
+            model_cls, tbl_stmt.table, self.returning_items
         )
         return replace(self, returning_items=items, into_target=target)  # ty: ignore[invalid-explicit-return]
 
@@ -211,13 +216,19 @@ class _ReturningMixin:
             raise QueryBuildError(
                 "returning() requires a Table or at least one column or expression"
             )
+        self_obj: object = self
+        seq_reason = (
+            self_obj.allow_seq_scan_reason if isinstance(self_obj, _HasSeqScanReason) else None
+        )
+        op_tag = self.op_tag
+        timeout_ms = self.timeout_ms
+        unprobeable_ack_reason = self.unprobeable_ack_reason
         assert isinstance(self, Executable)
-        seq_reason = self.allow_seq_scan_reason if isinstance(self, _HasSeqScanReason) else None
         return Returning(
             stmt=self,
             returning_items=tuple(items),
-            op_tag=self.op_tag,
-            timeout_ms=self.timeout_ms,
+            op_tag=op_tag,
+            timeout_ms=timeout_ms,
             allow_seq_scan_reason=seq_reason,
-            unprobeable_ack_reason=self.unprobeable_ack_reason,
+            unprobeable_ack_reason=unprobeable_ack_reason,
         )

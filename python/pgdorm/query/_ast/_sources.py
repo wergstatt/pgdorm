@@ -2,9 +2,19 @@
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Generic, Protocol, TypeVar, overload, runtime_checkable
+from typing import (
+    Concatenate,
+    Generic,
+    Never,
+    Protocol,
+    Self,
+    TypeIs,
+    TypeVar,
+    overload,
+    runtime_checkable,
+)
 
-from pgdorm._compat import frozendict
+from pgdorm._compat import disjoint_base, frozendict
 from pgdorm.model import (
     AliasedExpr,
     ColBase,
@@ -30,6 +40,7 @@ type AnyTableLike = type[Table | TypeTable] | TableAlias | TypeTableAlias
 _T_co = TypeVar("_T_co", covariant=True)
 
 
+@disjoint_base
 class Executable(Generic[_T_co]):  # noqa: UP046
     """Base marker for all compilable/executable statements (reads and writes)."""
 
@@ -39,24 +50,26 @@ class Executable(Generic[_T_co]):  # noqa: UP046
     def _covariant_row_type(self) -> _T_co:
         raise NotImplementedError
 
-    def pipe[R](self, fn: Callable[..., R], *args: object, **kwargs: object) -> R:
+    def pipe[R, **P](
+        self, fn: Callable[Concatenate[Self, P], R], *args: P.args, **kwargs: P.kwargs
+    ) -> R:
         return fn(self, *args, **kwargs)
 
-    def apply_if[S, V](self: S, value: V | None, fn: Callable[[S, V], S]) -> S:  # noqa: PYI019
+    def apply_if[V, R](self, value: V | None, fn: Callable[[Self, V], R]) -> Self | R:
         if value is None:
             return self
         return fn(self, value)
 
-    def when[S](self: S, cond: bool, fn: Callable[[S], S]) -> S:  # noqa: PYI019
+    def when[R](self, cond: bool, fn: Callable[[Self], R]) -> Self | R:
         return fn(self) if cond else self
 
-    def fold[S, U](self: S, items: Iterable[U], fn: Callable[[S, U], S]) -> S:  # noqa: PYI019
+    def fold[U](self, items: Iterable[U], fn: Callable[[Self, U], Self]) -> Self:
         acc = self
         for item in items:
             acc = fn(acc, item)
         return acc
 
-    def __getattr__(self, name: str) -> object:
+    def __getattr__(self, name: Never) -> Never:
         if name == "compile":
             raise AttributeError(
                 f"{type(self).__name__!r} object has no attribute 'compile'. "
@@ -91,7 +104,12 @@ class SelectLike(Protocol):
     def joins(self) -> tuple[object, ...]: ...
 
 
-def is_concrete_table(obj: object) -> bool:
+def as_select_like(obj: object) -> SelectLike | None:
+    """Narrow an arbitrary query object to `SelectLike` without intersecting `__getattr__`."""
+    return obj if isinstance(obj, SelectLike) else None
+
+
+def is_concrete_table(obj: object) -> TypeIs[AnyTableLike]:
     """Return True if `obj` is a concrete `Table`/`TypeTable` class or alias (not base/abstract)."""
     if isinstance(obj, (TableAlias, TypeTableAlias)):
         return True
@@ -165,13 +183,7 @@ class LateralSource:
     alias_name: str
     _projected_cols: frozendict[str, str] = frozendict()
 
-    @overload
-    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T]) -> NamedExpr[T]: ...
-
-    @overload
-    def __getitem__(self, col: str) -> NamedExpr[object]: ...
-
-    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T] | str) -> NamedExpr[T]:
+    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T]) -> NamedExpr[T]:
         col_name, col_pg_type = _extract_cte_lookup_key(col, owner=f"LATERAL '{self.alias_name}'")
         resolved = self._projected_cols.get(col_name, col_pg_type or "text")
         return NamedExpr(
@@ -254,13 +266,7 @@ class _CteLookupMixin:
     name: str
     _projected_cols: frozendict[str, str]
 
-    @overload
-    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T]) -> NamedExpr[T]: ...
-
-    @overload
-    def __getitem__(self, col: str) -> NamedExpr[object]: ...
-
-    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T] | str) -> NamedExpr[T]:
+    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T]) -> NamedExpr[T]:
         col_name, exp_pg = _extract_cte_lookup_key(col, owner=f"CTE '{self.name}'")
         actual = _check_cte_col_compat(self.name, self._projected_cols, col_name, exp_pg)
         return NamedExpr(

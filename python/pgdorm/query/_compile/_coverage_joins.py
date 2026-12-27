@@ -62,7 +62,7 @@ class ProbeCtePart:
 
 def render_from_source(writer: SqlWriter, source: object) -> str:
     if is_concrete_table(source):
-        return writer.format_table_ref(source)  # ty: ignore[invalid-argument-type]
+        return writer.format_table_ref(source)
     if isinstance(source, UnnestSource):
         return render_unnest_source(writer, source)
     if isinstance(source, (Cte, WriteCte, RecursiveCte, CteRef)):

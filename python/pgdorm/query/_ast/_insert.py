@@ -282,11 +282,11 @@ class Insert[T](_ReturningMixin, Executable[T]):
         target_names = normalize_conflict_targets(self.table, targets)
         return replace(self, on_conflict=OnConflictSpec(kind="nothing", target_cols=target_names))
 
-    def on_conflict_do_update[A](
+    def on_conflict_do_update(
         self,
         *targets: ColBase,
         update_cols: Sequence[ColBase] = (),
-        assignments: Assign[A] | Sequence[Assign[A]] = (),
+        assignments: Assign[T] | Sequence[Assign[T]] = (),
         by_name: bool = False,
         exclude: Sequence[object] | None = None,
         where: BoolPredicate | None = None,
@@ -362,11 +362,11 @@ class InsertMany[T](_ReturningMixin, Executable[T]):
         target_names = normalize_conflict_targets(self.table, targets)
         return replace(self, on_conflict=OnConflictSpec(kind="nothing", target_cols=target_names))
 
-    def on_conflict_do_update[A](
+    def on_conflict_do_update(
         self,
         *targets: ColBase,
         update_cols: Sequence[ColBase] = (),
-        assignments: Assign[A] | Sequence[Assign[A]] = (),
+        assignments: Assign[T] | Sequence[Assign[T]] = (),
         by_name: bool = False,
         exclude: Sequence[object] | None = None,
         where: BoolPredicate | None = None,

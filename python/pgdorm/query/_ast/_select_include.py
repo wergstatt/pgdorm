@@ -51,7 +51,7 @@ def resolve_include_spec(
     order_by = opts.get("order_by")
     limit_raw = opts.get("limit")
     limit = limit_raw if isinstance(limit_raw, int) else None
-    target_tbl_like: AnyTableLike = target  # ty: ignore[invalid-assignment]
+    target_tbl_like: AnyTableLike = target
     inc_alias = _validate_include_alias(
         target_tbl_like, alias if isinstance(alias, str) else None, existing_includes
     )

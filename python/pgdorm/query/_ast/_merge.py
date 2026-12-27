@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, overload
 
 from pgdorm.model import (
     Assign,
@@ -12,7 +12,9 @@ from pgdorm.model import (
     ExprBase,
     QueryBuildError,
     Table,
+    TableAlias,
     TableInfo,
+    TypeTableAlias,
     UnsetType,
     coerce_bool_predicate,
 )
@@ -65,6 +67,12 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
             self, allow_full_table_reason=validate_reason(reason, exc_type=QueryBuildError)
         )
 
+    @overload
+    def using[SrcT](self, source: type[SrcT]) -> Merge[T, SrcT]: ...
+    @overload
+    def using[SrcT](self, source: ReadQuery[SrcT]) -> Merge[T, SrcT]: ...
+    @overload
+    def using(self, source: TableAlias | TypeTableAlias | AnyCte) -> Merge[T, object]: ...
     def using[SrcT](self, source: object) -> Merge[T, SrcT]:
         if isinstance(
             source, (Cte, WriteCte, RecursiveCte, CteRef, ReadQuery)
@@ -195,7 +203,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
 
     def when_matched_update(
         self,
-        *assigns: Assign[object],
+        *assigns: Assign[T],
         by_name: bool = False,
         exclude: Sequence[object] | None = None,
         where: BoolPredicate | None = None,
@@ -264,7 +272,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
 
     def when_not_matched_insert(
         self,
-        *assigns: Assign[object],
+        *assigns: Assign[T],
         by_name: bool = False,
         exclude: Sequence[object] | None = None,
         where: BoolPredicate | None = None,
@@ -312,7 +320,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
 
     def when_not_matched_by_source_update(
         self,
-        *assigns: Assign[object],
+        *assigns: Assign[T],
         where: BoolPredicate | None = None,
         **kwargs: object,
     ) -> Merge[T, S]:
