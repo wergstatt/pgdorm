@@ -433,7 +433,7 @@ def test_create_policy_subquery_compilation_and_inspection() -> None:
     assert room_exists.policy_subqueries() == (
         ("ops", "room", ("dormitory_id", "max_guests"), True),
     ) or [
-        (s.schema, s.table, list(s.filter_cols), s.correlated)
+        (s.schema, s.table, list(s.filtered_cols), s.correlated)
         for s in room_exists.policy_subqueries()
     ] == [
         ("ops", "room", ["dormitory_id", "max_guests"], True),
@@ -459,7 +459,7 @@ def test_create_policy_subquery_compilation_and_inspection() -> None:
         ")"
     )
     assert [
-        (s.schema, s.table, list(s.filter_cols), s.correlated) for s in in_sub.policy_subqueries()
+        (s.schema, s.table, list(s.filtered_cols), s.correlated) for s in in_sub.policy_subqueries()
     ] == [("ops", "room", ["max_guests"], False)]
 
     scalar = Dormitory.region_id == pgd.subquery(
