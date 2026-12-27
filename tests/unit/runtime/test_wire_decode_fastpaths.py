@@ -7,13 +7,8 @@ import pytest
 
 import pgdorm as pgd
 from bench.metrics import ensure_release_pgdorm
-from pgdorm.model import (
-    PgType,
-    format_storage_param_value,
-    validate_custom_pg_type,
-    validate_pg_operator,
-    validate_storage_param_key,
-)
+from pgdorm.model import PgType
+from tests.test_support.dorm import Region
 
 
 @pytest.mark.unit
@@ -38,19 +33,22 @@ def test_new_uuidv7_stdlib_monotonic() -> None:
 
 @pytest.mark.unit
 def test_ir_validator_exports_and_temporal_type_aliases() -> None:
-    validate_pg_operator("=")
-    with pytest.raises(ValueError, match="operator"):
-        validate_pg_operator("invalid op")
+    assert pgd.InfixOp("=", returns=bool).symbol == "="
+    with pytest.raises(pgd.SchemaLintError, match="operator"):
+        pgd.InfixOp("invalid op", returns=bool)
 
-    assert format_storage_param_value(validate_storage_param_key("fillfactor"), "80") == "80"
-    assert format_storage_param_value(validate_storage_param_key("fastupdate"), "ON") == "on"
-    assert format_storage_param_value(validate_storage_param_key("mode"), "fast") == "'fast'"
-    with pytest.raises(ValueError, match="storage parameter"):
-        validate_storage_param_key("Bad-Key")
+    idx_ok = pgd.Index(Region.code, with_={"fillfactor": 80, "fastupdate": True, "mode": "fast"})
+    assert dict(idx_ok.storage_params) == {
+        "fillfactor": "80",
+        "fastupdate": "true",
+        "mode": "'fast'",
+    }
+    with pytest.raises(pgd.SchemaLintError, match="storage parameter"):
+        pgd.Index(Region.code, with_={"Bad-Key": "1"})
 
-    validate_custom_pg_type("vector(1536)")
-    with pytest.raises(ValueError, match="type"):
-        validate_custom_pg_type("not;valid")
+    assert pgd.CustomType("vector(1536)").pg_type == "vector(1536)"
+    with pytest.raises(pgd.SchemaLintError, match="type"):
+        pgd.CustomType("not;valid")
 
     assert PgType.parse("time without time zone").canonical == "time"
     assert PgType.parse("timestamp without time zone").canonical == "timestamp"
