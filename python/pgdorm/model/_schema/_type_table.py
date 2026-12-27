@@ -3,7 +3,7 @@
 import annotationlib
 from collections.abc import Callable, Mapping
 from enum import EnumType, IntEnum
-from typing import ClassVar, Self
+from typing import ClassVar, Self, overload
 
 from pgdorm.model._expr import (
     ColNode,
@@ -323,15 +323,33 @@ class TypeTableMeta(EnumType):
             type.__setattr__(tt_obj, k, v)
         return tt_obj
 
-    @property
-    def pk(cls) -> ColBase:
-        col_val: ColBase = getattr(cls, "_pk_col", None)  # ty: ignore[invalid-assignment]
-        return col_val
 
-    @property
-    def code(cls) -> ColBase:
-        col_val: ColBase = getattr(cls, "_code_col", None)  # ty: ignore[invalid-assignment]
-        return col_val
+class _PkProp:
+    __slots__ = ("_fn",)
+
+    def __init__(self, fn: Callable[..., object]) -> None:
+        self._fn = fn
+
+    @overload
+    def __get__(self, instance: None, owner: type[object]) -> ColBase: ...
+    @overload
+    def __get__[T](self, instance: T, owner: type[T] | None = None) -> T: ...
+    def __get__(self, instance: object, owner: type[object] | None = None) -> object:
+        return getattr(owner, "_pk_col", None) if instance is None else self._fn(instance)
+
+
+class _CodeProp:
+    __slots__ = ("_fn",)
+
+    def __init__(self, fn: Callable[..., str]) -> None:
+        self._fn = fn
+
+    @overload
+    def __get__(self, instance: None, owner: type[object]) -> Col[str]: ...
+    @overload
+    def __get__(self, instance: object, owner: type[object] | None = None) -> str: ...
+    def __get__(self, instance: object, owner: type[object] | None = None) -> object:
+        return getattr(owner, "_code_col", None) if instance is None else self._fn(instance)
 
 
 class TypeTable(IntEnum, metaclass=TypeTableMeta):
@@ -363,11 +381,11 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
     __pg_extensions__: ClassVar[tuple[object, ...]]
     __pg_frozen__: ClassVar[bool]
 
-    @property
+    @_PkProp
     def pk(self) -> Self:
         return self
 
-    @property
+    @_CodeProp
     def code(self) -> str:
         return type(self).__pg_codes__[int(self.value)]
 
@@ -416,17 +434,8 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
 
 def type_table_pk_node(tt: type[TypeTable]) -> ColNode:
     return ColNode(
-        table=tt.__pg_table__,
-        schema=tt.__pg_schema__,
-        name=tt.__pg_pk_order__[0],
-        pg_type="int4",
+        table=tt.__pg_table__, schema=tt.__pg_schema__, name=tt.__pg_pk_order__[0], pg_type="int4"
     )
 
 
-__all__ = [
-    "TypeTable",
-    "TypeTableAlias",
-    "TypeTableMeta",
-    "auto_pk_ident",
-    "type_table_pk_node",
-]
+__all__ = ["TypeTable", "TypeTableAlias", "TypeTableMeta", "auto_pk_ident", "type_table_pk_node"]
