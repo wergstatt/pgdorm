@@ -64,8 +64,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4

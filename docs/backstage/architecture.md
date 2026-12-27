@@ -109,7 +109,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `codegraph` | 2 | `codegraph._cli`, `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `codegraph._extract` | 0 | 1.00 |
 | `codegraph._cli` | 9 | `codegraph._query`, `codegraph._sync`, `codegraph._schema`, `runtime`, `query` | 1 | 0.83 |
 | `codegraph._query` | 14 | `codegraph._sync`, `codegraph._schema`, `codegraph._extract`, `runtime`, `query`, `model`, `_compat` | 2 | 0.78 |
-| `codegraph._sync` | 7 | `codegraph._schema`, `codegraph._extract`, `migrate`, `runtime`, `query` | 3 | 0.62 |
+| `codegraph._sync` | 7 | `codegraph._schema`, `codegraph._extract`, `migrate`, `runtime`, `query`, `model` | 3 | 0.67 |
 | `codegraph._schema` | 3 | `model`, `enums` | 4 | 0.33 |
 | `codegraph._extract` | 19 | — | 3 | 0.00 |
 | `testing` | 16 | `pgdorm`, `typing` | 0 | 1.00 |
@@ -131,7 +131,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `query._compile` | 43 | `query._ast`, `query._clauses`, `model`, `enums` | 2 | 0.67 |
 | `query._ast` | 20 | `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.67 |
 | `query._clauses` | 9 | `model`, `enums` | 4 | 0.33 |
-| `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr` | 14 | 0.22 |
+| `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr` | 15 | 0.21 |
 | `model._schema` | 14 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_compat` | 1 | 0.83 |
 | `model._rules` | 11 | `model._fields`, `model._expr`, `enums` | 2 | 0.60 |
 | `model._fields` | 5 | `model._expr`, `enums`, `_compat` | 3 | 0.50 |
@@ -139,7 +139,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `enums` | 1 | — | 19 | 0.00 |
 | `_compat` | 1 | — | 9 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (118), `pgdorm.enums` (97), `pgdorm.migrate._catalog` (55), `pgdorm.migrate.enums` (50), `pgdorm.query` (50).
+**Most imported from other packages:** `pgdorm.model` (119), `pgdorm.enums` (97), `pgdorm.migrate._catalog` (55), `pgdorm.migrate.enums` (50), `pgdorm.query` (50).
 
 **Widest importers:** `pgdorm.migrate._plan` (24), `pgdorm.runtime._primitives` (19), `pgdorm.migrate._plan._diff` (16), `pgdorm.model._expr` (16), `pgdorm.model._expr._builders` (15).
 <!-- /dorm:arch -->

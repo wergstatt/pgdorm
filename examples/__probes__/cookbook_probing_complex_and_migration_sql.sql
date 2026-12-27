@@ -1,7 +1,7 @@
 -- pgdorm coverage probes · example `cookbook_probing_complex_and_migration_sql`
 -- Captured live from PostgreSQL by tests/docs/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/docs/test_examples.py --update-examples
--- summary: 118/143 branches (82.5%) · 32 queries · 12 branchless · 2 unprobeable · 0 probe errors
+-- summary: 119/146 branches (81.5%) · 32 queries · 12 branchless · 2 unprobeable · 0 probe errors
 
 -- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) ══
 -- coverage: 19/19 branches (100.0%) · 3 execs · timing: read_only
@@ -279,83 +279,6 @@ SELECT ARRAY[
 FROM pg_catalog.pg_namespace;
 
 -- ══ query 10 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
--- coverage: 9/10 branches (90.0%) · 2 execs · timing: read_only
---
--- application SQL:
---   SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
---   FROM pg_catalog.pg_constraint
---   JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
---   JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
---   JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
---   JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
---   WHERE pg_constraint.contype = $1
---
--- branches (10 total):
---   [ 1] [HIT  2x] join_predicate:true   — pg_constraint.conrelid = src_cls.oid
---   [ 2] [HIT  2x] join_predicate:false  — pg_constraint.conrelid = src_cls.oid
---   [ 3] [HIT  2x] join_predicate:true   — src_cls.relnamespace = src_ns.oid
---   [ 4] [HIT  2x] join_predicate:false  — src_cls.relnamespace = src_ns.oid
---   [ 5] [HIT  2x] join_predicate:true   — pg_constraint.confrelid = ref_cls.oid
---   [ 6] [HIT  2x] join_predicate:false  — pg_constraint.confrelid = ref_cls.oid
---   [ 7] [HIT  2x] join_predicate:true   — ref_cls.relnamespace = ref_ns.oid
---   [ 8] [HIT  2x] join_predicate:false  — ref_cls.relnamespace = ref_ns.oid
---   [ 9] [HIT  2x] where_predicate:true  — pg_constraint.contype = $1
---   [10] [MISS 0x] where_predicate:false — pg_constraint.contype = $1             (always true)
---
--- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-WITH _cov_p0 AS (
-  SELECT ARRAY[
-    count(*) FILTER (WHERE (pg_constraint.conrelid = src_cls.oid) IS TRUE) > 0, -- [ 1] HIT
-    count(*) FILTER (WHERE (pg_constraint.conrelid = src_cls.oid) IS FALSE) > 0 -- [ 2] HIT
-  ] AS b
-  FROM pg_catalog.pg_constraint
-  CROSS JOIN pg_catalog.pg_class AS src_cls
-),
-_cov_p1 AS (
-  SELECT ARRAY[
-    count(*) FILTER (WHERE (src_cls.relnamespace = src_ns.oid) IS TRUE) > 0, -- [ 3] HIT
-    count(*) FILTER (WHERE (src_cls.relnamespace = src_ns.oid) IS FALSE) > 0 -- [ 4] HIT
-  ] AS b
-  FROM pg_catalog.pg_constraint
-  JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-  CROSS JOIN pg_catalog.pg_namespace AS src_ns
-),
-_cov_p2 AS (
-  SELECT ARRAY[
-    count(*) FILTER (WHERE (pg_constraint.confrelid = ref_cls.oid) IS TRUE) > 0, -- [ 5] HIT
-    count(*) FILTER (WHERE (pg_constraint.confrelid = ref_cls.oid) IS FALSE) > 0 -- [ 6] HIT
-  ] AS b
-  FROM pg_catalog.pg_constraint
-  JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-  JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
-  CROSS JOIN pg_catalog.pg_class AS ref_cls
-),
-_cov_p3 AS (
-  SELECT ARRAY[
-    count(*) FILTER (WHERE (ref_cls.relnamespace = ref_ns.oid) IS TRUE) > 0, -- [ 7] HIT
-    count(*) FILTER (WHERE (ref_cls.relnamespace = ref_ns.oid) IS FALSE) > 0 -- [ 8] HIT
-  ] AS b
-  FROM pg_catalog.pg_constraint
-  JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-  JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
-  JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
-  CROSS JOIN pg_catalog.pg_namespace AS ref_ns
-),
-_cov_p4 AS (
-  SELECT ARRAY[
-    count(*) FILTER (WHERE (pg_constraint.contype = $1) IS TRUE) > 0, -- [ 9] HIT
-    count(*) FILTER (WHERE (pg_constraint.contype = $1) IS FALSE) > 0 -- [10] MISS
-  ] AS b
-  FROM pg_catalog.pg_constraint
-  JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-  JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
-  JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
-  JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-)
-SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b
-FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4;
-
--- ══ query 11 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -366,7 +289,7 @@ FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 12 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 11 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
 -- coverage: 5/6 branches (83.3%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -393,7 +316,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_description;
 
--- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 12 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -404,22 +327,33 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
+-- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- coverage: 0/0 branches (100.0%) · 2 execs
+--
+-- application SQL:
+--   SELECT cast(booking_status_type_id AS TEXT), code
+--   FROM core.booking_status_type
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
 -- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
--- coverage: 26/27 branches (96.3%) · 3 execs · timing: read_only
+-- coverage: 28/32 branches (87.5%) · 3 execs · timing: read_only
 --
 -- application SQL:
 --   SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_collation.collname, coll_ns.nspname AS coll_schema, type_ns.nspname AS type_schema
 --   FROM pg_catalog.pg_attribute
 --   JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 --   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
---   JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
---   JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+--   LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+--   LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 --   LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 --   LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 --   WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
 --   ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
 --
--- branches (27 total):
+-- branches (32 total):
 --   [ 1] [HIT  3x] join_predicate:true       — pg_attribute.attrelid = pg_class.oid
 --   [ 2] [HIT  3x] join_predicate:false      — pg_attribute.attrelid = pg_class.oid
 --   [ 3] [HIT  3x] join_predicate:true       — pg_class.relnamespace = pg_namespace.oid
@@ -428,25 +362,30 @@ FROM pg_catalog.pg_description;
 --   [ 6] [HIT  3x] join_predicate:false      — pg_attribute.atttypid = pg_type.oid
 --   [ 7] [HIT  3x] join_predicate:true       — pg_type.typnamespace = type_ns.oid
 --   [ 8] [HIT  3x] join_predicate:false      — pg_type.typnamespace = type_ns.oid
---   [ 9] [HIT  3x] join_predicate:true       — pg_attribute.attcollation = pg_collation.oid
---   [10] [HIT  3x] join_predicate:false      — pg_attribute.attcollation = pg_collation.oid
---   [11] [HIT  3x] join_predicate:true       — pg_collation.collnamespace = coll_ns.oid
---   [12] [HIT  3x] join_predicate:false      — pg_collation.collnamespace = coll_ns.oid
---   [13] [HIT  3x] join_predicate:unknown    — pg_collation.collnamespace = coll_ns.oid
---   [14] [HIT  3x] join_match:matched        — LEFT JOIN pg_collation
---   [15] [HIT  3x] join_match:unmatched      — LEFT JOIN pg_collation
---   [16] [HIT  3x] join_match:matched        — LEFT JOIN coll_ns
---   [17] [HIT  3x] join_match:unmatched      — LEFT JOIN coll_ns
---   [18] [HIT  3x] where_clause:kept         — pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
---   [19] [HIT  3x] where_clause:filtered_out — pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
---   [20] [HIT  3x] where_predicate:true      — pg_namespace.nspname = ANY($1)
---   [21] [HIT  3x] where_predicate:false     — pg_namespace.nspname = ANY($1)
---   [22] [HIT  3x] where_predicate:true      — pg_class.relkind = ANY($1)
---   [23] [HIT  3x] where_predicate:false     — pg_class.relkind = ANY($1)
---   [24] [HIT  3x] where_predicate:true      — pg_attribute.attnum > $1
---   [25] [HIT  3x] where_predicate:false     — pg_attribute.attnum > $1
---   [26] [HIT  3x] where_predicate:true      — pg_attribute.attisdropped = $1
---   [27] [MISS 0x] where_predicate:false     — pg_attribute.attisdropped = $1                                                                                                 (always true)
+--   [ 9] [MISS 0x] join_predicate:unknown    — pg_type.typnamespace = type_ns.oid
+--   [10] [HIT  3x] join_predicate:true       — pg_attribute.attcollation = pg_collation.oid
+--   [11] [HIT  3x] join_predicate:false      — pg_attribute.attcollation = pg_collation.oid
+--   [12] [HIT  3x] join_predicate:true       — pg_collation.collnamespace = coll_ns.oid
+--   [13] [HIT  3x] join_predicate:false      — pg_collation.collnamespace = coll_ns.oid
+--   [14] [HIT  3x] join_predicate:unknown    — pg_collation.collnamespace = coll_ns.oid
+--   [15] [HIT  3x] join_match:matched        — LEFT JOIN pg_type
+--   [16] [MISS 0x] join_match:unmatched      — LEFT JOIN pg_type                                                                                                              (always matched)
+--   [17] [HIT  3x] join_match:matched        — LEFT JOIN type_ns
+--   [18] [MISS 0x] join_match:unmatched      — LEFT JOIN type_ns                                                                                                              (always matched)
+--   [19] [HIT  3x] join_match:matched        — LEFT JOIN pg_collation
+--   [20] [HIT  3x] join_match:unmatched      — LEFT JOIN pg_collation
+--   [21] [HIT  3x] join_match:matched        — LEFT JOIN coll_ns
+--   [22] [HIT  3x] join_match:unmatched      — LEFT JOIN coll_ns
+--   [23] [HIT  3x] where_clause:kept         — pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
+--   [24] [HIT  3x] where_clause:filtered_out — pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
+--   [25] [HIT  3x] where_predicate:true      — pg_namespace.nspname = ANY($1)
+--   [26] [HIT  3x] where_predicate:false     — pg_namespace.nspname = ANY($1)
+--   [27] [HIT  3x] where_predicate:true      — pg_class.relkind = ANY($1)
+--   [28] [HIT  3x] where_predicate:false     — pg_class.relkind = ANY($1)
+--   [29] [HIT  3x] where_predicate:true      — pg_attribute.attnum > $1
+--   [30] [HIT  3x] where_predicate:false     — pg_attribute.attnum > $1
+--   [31] [HIT  3x] where_predicate:true      — pg_attribute.attisdropped = $1
+--   [32] [MISS 0x] where_predicate:false     — pg_attribute.attisdropped = $1                                                                                                 (always true)
 --
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 WITH _cov_p0 AS (
@@ -479,101 +418,112 @@ _cov_p2 AS (
 _cov_p3 AS (
   SELECT ARRAY[
     count(*) FILTER (WHERE (pg_type.typnamespace = type_ns.oid) IS TRUE) > 0, -- [ 7] HIT
-    count(*) FILTER (WHERE (pg_type.typnamespace = type_ns.oid) IS FALSE) > 0 -- [ 8] HIT
+    count(*) FILTER (WHERE (pg_type.typnamespace = type_ns.oid) IS FALSE) > 0, -- [ 8] HIT
+    count(*) FILTER (WHERE (pg_type.typnamespace = type_ns.oid) IS NULL) > 0 -- [ 9] MISS
   ] AS b
   FROM pg_catalog.pg_attribute
   JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-  JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+  LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
   CROSS JOIN pg_catalog.pg_namespace AS type_ns
 ),
 _cov_p4 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE (pg_attribute.attcollation = pg_collation.oid) IS TRUE) > 0, -- [ 9] HIT
-    count(*) FILTER (WHERE (pg_attribute.attcollation = pg_collation.oid) IS FALSE) > 0 -- [10] HIT
+    count(*) FILTER (WHERE (pg_attribute.attcollation = pg_collation.oid) IS TRUE) > 0, -- [10] HIT
+    count(*) FILTER (WHERE (pg_attribute.attcollation = pg_collation.oid) IS FALSE) > 0 -- [11] HIT
   ] AS b
   FROM pg_catalog.pg_attribute
   JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-  JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-  JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+  LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+  LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
   CROSS JOIN pg_catalog.pg_collation
 ),
 _cov_p5 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE (pg_collation.collnamespace = coll_ns.oid) IS TRUE) > 0, -- [11] HIT
-    count(*) FILTER (WHERE (pg_collation.collnamespace = coll_ns.oid) IS FALSE) > 0, -- [12] HIT
-    count(*) FILTER (WHERE (pg_collation.collnamespace = coll_ns.oid) IS NULL) > 0 -- [13] HIT
+    count(*) FILTER (WHERE (pg_collation.collnamespace = coll_ns.oid) IS TRUE) > 0, -- [12] HIT
+    count(*) FILTER (WHERE (pg_collation.collnamespace = coll_ns.oid) IS FALSE) > 0, -- [13] HIT
+    count(*) FILTER (WHERE (pg_collation.collnamespace = coll_ns.oid) IS NULL) > 0 -- [14] HIT
   ] AS b
   FROM pg_catalog.pg_attribute
   JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-  JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-  JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+  LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+  LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
   LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
   CROSS JOIN pg_catalog.pg_namespace AS coll_ns
 ),
 _cov_p6 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE pg_collation.oid IS NOT NULL) > 0, -- [14] HIT
-    count(*) FILTER (WHERE pg_collation.oid IS NULL) > 0 -- [15] HIT
+    count(*) FILTER (WHERE pg_type.oid IS NOT NULL) > 0, -- [15] HIT
+    count(*) FILTER (WHERE pg_type.oid IS NULL) > 0 -- [16] MISS
   ] AS b
   FROM pg_catalog.pg_attribute
   JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-  JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-  JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
-  LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+  LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
 ),
 _cov_p7 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE coll_ns.oid IS NOT NULL) > 0, -- [16] HIT
-    count(*) FILTER (WHERE coll_ns.oid IS NULL) > 0 -- [17] HIT
+    count(*) FILTER (WHERE type_ns.oid IS NOT NULL) > 0, -- [17] HIT
+    count(*) FILTER (WHERE type_ns.oid IS NULL) > 0 -- [18] MISS
   ] AS b
   FROM pg_catalog.pg_attribute
   JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-  JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-  JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
-  LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
-  LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
+  LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+  LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 ),
 _cov_p8 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4) IS TRUE) > 0, -- [18] HIT
-    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4) IS NOT TRUE) > 0, -- [19] HIT
-    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($5)) IS TRUE) > 0, -- [20] HIT
-    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($5)) IS FALSE) > 0, -- [21] HIT
-    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($6)) IS NOT FALSE THEN (pg_class.relkind = ANY($7)) IS TRUE ELSE false END) > 0, -- [22] HIT
-    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($6)) IS NOT FALSE THEN (pg_class.relkind = ANY($7)) IS FALSE ELSE false END) > 0, -- [23] HIT
-    count(*) FILTER (WHERE CASE WHEN ((pg_namespace.nspname = ANY($6)) IS NOT FALSE) AND ((pg_class.relkind = ANY($8)) IS NOT FALSE) THEN (pg_attribute.attnum > $9) IS TRUE ELSE false END) > 0, -- [24] HIT
-    count(*) FILTER (WHERE CASE WHEN ((pg_namespace.nspname = ANY($6)) IS NOT FALSE) AND ((pg_class.relkind = ANY($8)) IS NOT FALSE) THEN (pg_attribute.attnum > $9) IS FALSE ELSE false END) > 0, -- [25] HIT
-    count(*) FILTER (WHERE CASE WHEN (((pg_namespace.nspname = ANY($6)) IS NOT FALSE) AND ((pg_class.relkind = ANY($8)) IS NOT FALSE)) AND ((pg_attribute.attnum > $10) IS NOT FALSE) THEN (pg_attribute.attisdropped = $11) IS TRUE ELSE false END) > 0, -- [26] HIT
-    count(*) FILTER (WHERE CASE WHEN (((pg_namespace.nspname = ANY($6)) IS NOT FALSE) AND ((pg_class.relkind = ANY($8)) IS NOT FALSE)) AND ((pg_attribute.attnum > $10) IS NOT FALSE) THEN (pg_attribute.attisdropped = $11) IS FALSE ELSE false END) > 0 -- [27] MISS
+    count(*) FILTER (WHERE pg_collation.oid IS NOT NULL) > 0, -- [19] HIT
+    count(*) FILTER (WHERE pg_collation.oid IS NULL) > 0 -- [20] HIT
   ] AS b
   FROM pg_catalog.pg_attribute
   JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-  JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-  JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+  LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+  LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+  LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+),
+_cov_p9 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE coll_ns.oid IS NOT NULL) > 0, -- [21] HIT
+    count(*) FILTER (WHERE coll_ns.oid IS NULL) > 0 -- [22] HIT
+  ] AS b
+  FROM pg_catalog.pg_attribute
+  JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+  JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+  LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+  LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+  LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+  LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
+),
+_cov_p10 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4) IS TRUE) > 0, -- [23] HIT
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4) IS NOT TRUE) > 0, -- [24] HIT
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($5)) IS TRUE) > 0, -- [25] HIT
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($5)) IS FALSE) > 0, -- [26] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($6)) IS NOT FALSE THEN (pg_class.relkind = ANY($7)) IS TRUE ELSE false END) > 0, -- [27] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($6)) IS NOT FALSE THEN (pg_class.relkind = ANY($7)) IS FALSE ELSE false END) > 0, -- [28] HIT
+    count(*) FILTER (WHERE CASE WHEN ((pg_namespace.nspname = ANY($6)) IS NOT FALSE) AND ((pg_class.relkind = ANY($8)) IS NOT FALSE) THEN (pg_attribute.attnum > $9) IS TRUE ELSE false END) > 0, -- [29] HIT
+    count(*) FILTER (WHERE CASE WHEN ((pg_namespace.nspname = ANY($6)) IS NOT FALSE) AND ((pg_class.relkind = ANY($8)) IS NOT FALSE) THEN (pg_attribute.attnum > $9) IS FALSE ELSE false END) > 0, -- [30] HIT
+    count(*) FILTER (WHERE CASE WHEN (((pg_namespace.nspname = ANY($6)) IS NOT FALSE) AND ((pg_class.relkind = ANY($8)) IS NOT FALSE)) AND ((pg_attribute.attnum > $10) IS NOT FALSE) THEN (pg_attribute.attisdropped = $11) IS TRUE ELSE false END) > 0, -- [31] HIT
+    count(*) FILTER (WHERE CASE WHEN (((pg_namespace.nspname = ANY($6)) IS NOT FALSE) AND ((pg_class.relkind = ANY($8)) IS NOT FALSE)) AND ((pg_attribute.attnum > $10) IS NOT FALSE) THEN (pg_attribute.attisdropped = $11) IS FALSE ELSE false END) > 0 -- [32] MISS
+  ] AS b
+  FROM pg_catalog.pg_attribute
+  JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+  JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+  LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+  LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
   LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
   LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 )
-SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b || _cov_p7.b || _cov_p8.b
-FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6, _cov_p7, _cov_p8;
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b || _cov_p7.b || _cov_p8.b || _cov_p9.b || _cov_p10.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6, _cov_p7, _cov_p8, _cov_p9, _cov_p10;
 
 -- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
--- coverage: 0/0 branches (100.0%) · 2 execs
---
--- application SQL:
---   SELECT cast(booking_status_type_id AS TEXT), code
---   FROM core.booking_status_type
---
--- branches: none (branchless query)
---
--- shadow probe SQL: none (branches derived from PostgreSQL command result)
-
--- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
 -- coverage: 9/10 branches (90.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -629,7 +579,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
 -- coverage: 0/6 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -677,7 +627,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -688,7 +638,7 @@ FROM _cov_p0, _cov_p1, _cov_p2;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -750,7 +700,7 @@ _cov_p3 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
--- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -768,6 +718,69 @@ SELECT ARRAY[
   count(*) FILTER (WHERE (schemaname = ANY($1)) IS FALSE) > 0 -- [ 2] MISS
 ]
 FROM pg_catalog.pg_policies;
+
+-- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
+-- coverage: 8/8 branches (100.0%) · 2 execs · timing: read_only
+--
+-- application SQL:
+--   SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
+--   FROM pg_catalog.pg_constraint
+--   JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+--   JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+--   JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+--   JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+--
+-- branches (8 total):
+--   [ 1] [HIT  2x] join_predicate:true  — pg_constraint.conrelid = src_cls.oid
+--   [ 2] [HIT  2x] join_predicate:false — pg_constraint.conrelid = src_cls.oid
+--   [ 3] [HIT  2x] join_predicate:true  — src_cls.relnamespace = src_ns.oid
+--   [ 4] [HIT  2x] join_predicate:false — src_cls.relnamespace = src_ns.oid
+--   [ 5] [HIT  2x] join_predicate:true  — pg_constraint.confrelid = ref_cls.oid
+--   [ 6] [HIT  2x] join_predicate:false — pg_constraint.confrelid = ref_cls.oid
+--   [ 7] [HIT  2x] join_predicate:true  — ref_cls.relnamespace = ref_ns.oid
+--   [ 8] [HIT  2x] join_predicate:false — ref_cls.relnamespace = ref_ns.oid
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+WITH _cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_constraint.conrelid = src_cls.oid) IS TRUE) > 0, -- [ 1] HIT
+    count(*) FILTER (WHERE (pg_constraint.conrelid = src_cls.oid) IS FALSE) > 0 -- [ 2] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  CROSS JOIN pg_catalog.pg_class AS src_cls
+),
+_cov_p1 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (src_cls.relnamespace = src_ns.oid) IS TRUE) > 0, -- [ 3] HIT
+    count(*) FILTER (WHERE (src_cls.relnamespace = src_ns.oid) IS FALSE) > 0 -- [ 4] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+  CROSS JOIN pg_catalog.pg_namespace AS src_ns
+),
+_cov_p2 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_constraint.confrelid = ref_cls.oid) IS TRUE) > 0, -- [ 5] HIT
+    count(*) FILTER (WHERE (pg_constraint.confrelid = ref_cls.oid) IS FALSE) > 0 -- [ 6] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+  JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+  CROSS JOIN pg_catalog.pg_class AS ref_cls
+),
+_cov_p3 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (ref_cls.relnamespace = ref_ns.oid) IS TRUE) > 0, -- [ 7] HIT
+    count(*) FILTER (WHERE (ref_cls.relnamespace = ref_ns.oid) IS FALSE) > 0 -- [ 8] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
+  JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
+  JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+  CROSS JOIN pg_catalog.pg_namespace AS ref_ns
+)
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
 -- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:255 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
@@ -828,7 +841,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 23 · python/pgdorm/migrate/_exec/_ledger.py:212 (check_no_active_running) ══
+-- ══ query 23 · python/pgdorm/migrate/_exec/_ledger.py:210 (check_no_active_running) ══
 -- coverage: 5/11 branches (45.5%) · 3 execs · timing: before_main
 --
 -- application SQL:
@@ -868,7 +881,7 @@ SELECT ARRAY[
 ]
 FROM _pgdorm.migration_record;
 
--- ══ query 24 · python/pgdorm/migrate/_exec/_ledger.py:212 (check_no_active_running) ══
+-- ══ query 24 · python/pgdorm/migrate/_exec/_ledger.py:210 (check_no_active_running) ══
 -- coverage: 2/6 branches (33.3%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -896,7 +909,7 @@ SELECT ARRAY[
 ]
 FROM _pgdorm.migration_record;
 
--- ══ query 25 · python/pgdorm/migrate/_exec/_ledger.py:212 (check_no_active_running) ══
+-- ══ query 25 · python/pgdorm/migrate/_exec/_ledger.py:210 (check_no_active_running) ══
 -- coverage: 5/6 branches (83.3%) · 2 execs · timing: read_only
 --
 -- application SQL:
@@ -925,7 +938,7 @@ SELECT ARRAY[
 ]
 FROM _pgdorm.migration_record;
 
--- ══ query 26 · python/pgdorm/migrate/_exec/_ledger.py:257 (_acquire_fast_1rtt) ══
+-- ══ query 26 · python/pgdorm/migrate/_exec/_ledger.py:255 (_acquire_fast_1rtt) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -934,7 +947,7 @@ FROM _pgdorm.migration_record;
 --
 -- SKIP: unprobeable (volatile_function:currval, ack: uses currval() chained to preceding pipelined migration INSERT in 1 RTT) — excluded from coverable denominator
 
--- ══ query 27 · python/pgdorm/migrate/_exec/_ledger.py:257 (_acquire_fast_1rtt) ══
+-- ══ query 27 · python/pgdorm/migrate/_exec/_ledger.py:255 (_acquire_fast_1rtt) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:

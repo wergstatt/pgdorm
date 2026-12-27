@@ -1,4 +1,4 @@
-<!-- archmap source sha256=e3821a7a839e268b0a8b46183c418a9c836753da18a002340e0c522ecdc93056 -->
+<!-- archmap source sha256=9990f9dd0bd33b70ba5a2a37a570f5851daef9b5135f0f3e194bc4c9f23896ec -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 914.00 866.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:1219px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#fffdf8);stroke:none}
@@ -110,7 +110,7 @@
 <title>pgdorm.codegraph._sync</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M621.3,-671C621.3,-671 544.7,-671 544.7,-671 539.25,-671 533.8,-665.55 533.8,-660.1 533.8,-660.1 533.8,-649.2 533.8,-649.2 533.8,-643.75 539.25,-638.3 544.7,-638.3 544.7,-638.3 621.3,-638.3 621.3,-638.3 626.75,-638.3 632.2,-643.75 632.2,-649.2 632.2,-649.2 632.2,-660.1 632.2,-660.1 632.2,-665.55 626.75,-671 621.3,-671"/>
 <text xml:space="preserve" text-anchor="middle" x="583" y="-657.9" font-family="Courier,monospace" font-size="10.00">_sync</text>
-<text xml:space="preserve" text-anchor="middle" x="583" y="-645.15" font-family="Courier,monospace" font-size="10.00">7 mod · I=0.62</text>
+<text xml:space="preserve" text-anchor="middle" x="583" y="-645.15" font-family="Courier,monospace" font-size="10.00">7 mod · I=0.67</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.codegraph._query&#45;&gt;pgdorm.codegraph._sync</title>
@@ -144,7 +144,7 @@
 <title>pgdorm.model</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M688.3,-254.8C688.3,-254.8 611.7,-254.8 611.7,-254.8 606.25,-254.8 600.8,-249.35 600.8,-243.9 600.8,-243.9 600.8,-233 600.8,-233 600.8,-227.55 606.25,-222.1 611.7,-222.1 611.7,-222.1 688.3,-222.1 688.3,-222.1 693.75,-222.1 699.2,-227.55 699.2,-233 699.2,-233 699.2,-243.9 699.2,-243.9 699.2,-249.35 693.75,-254.8 688.3,-254.8"/>
 <text xml:space="preserve" text-anchor="middle" x="650" y="-241.7" font-family="Courier,monospace" font-size="10.00">model</text>
-<text xml:space="preserve" text-anchor="middle" x="650" y="-228.95" font-family="Courier,monospace" font-size="10.00">1 mod · I=0.22</text>
+<text xml:space="preserve" text-anchor="middle" x="650" y="-228.95" font-family="Courier,monospace" font-size="10.00">1 mod · I=0.21</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.codegraph._schema&#45;&gt;pgdorm.model</title>

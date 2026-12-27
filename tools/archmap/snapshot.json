@@ -70,7 +70,7 @@
     "fan_in": [
       [
         "pgdorm.model",
-        118
+        119
       ],
       [
         "pgdorm.enums",
@@ -240,6 +240,11 @@
       [
         "pgdorm.codegraph._sync",
         "pgdorm.migrate",
+        1
+      ],
+      [
+        "pgdorm.codegraph._sync",
+        "pgdorm.model",
         1
       ],
       [

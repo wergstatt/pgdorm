@@ -137,8 +137,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -186,7 +186,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1]
@@ -243,8 +242,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -363,8 +362,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -412,7 +411,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1]
@@ -500,8 +498,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -549,7 +547,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -638,8 +635,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -715,8 +712,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -764,7 +761,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1] → 2 rows
@@ -787,8 +783,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -836,7 +832,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -873,8 +868,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -922,7 +917,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1]
@@ -991,8 +985,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1040,7 +1034,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -1119,8 +1112,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1196,8 +1189,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1245,7 +1238,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1]
@@ -1313,8 +1305,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1362,7 +1354,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -1399,8 +1390,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1448,7 +1439,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -1520,8 +1510,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1652,8 +1642,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1716,8 +1706,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1765,7 +1755,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -1810,8 +1799,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1882,8 +1871,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1946,8 +1935,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -1995,7 +1984,6 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE pg_constraint.contype = $1
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -2066,8 +2054,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
@@ -2151,8 +2139,8 @@ SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
-JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+LEFT JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4

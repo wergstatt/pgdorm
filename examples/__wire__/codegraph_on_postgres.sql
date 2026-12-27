@@ -283,13 +283,6 @@ INSERT INTO cg.graph_file (code_workspace_id, file_path, language_type_id, conte
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, ord)
 ORDER BY u.ord
-ON CONFLICT (code_workspace_id, file_path) DO UPDATE SET
-  language_type_id = EXCLUDED.language_type_id,
-  content_hash = EXCLUDED.content_hash,
-  size_bytes = EXCLUDED.size_bytes,
-  mtime_ns = EXCLUDED.mtime_ns,
-  is_tombstone = EXCLUDED.is_tombstone,
-  source_text = EXCLUDED.source_text
 -- [2] → 12 affected
 INSERT INTO cg.symbol_node (code_workspace_id, file_path, symbol_key, node_kind_type_id, language_type_id, name, qualified_name, signature, start_line, end_line, is_exported, metadata_json, cognitive_complexity, param_count, hotspot_score)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10, u.c11, u.c12, u.c13, u.c14
@@ -364,24 +357,11 @@ INSERT INTO cg.graph_file (code_workspace_id, file_path, language_type_id, conte
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, ord)
 ORDER BY u.ord
-ON CONFLICT (code_workspace_id, file_path) DO UPDATE SET
-  language_type_id = EXCLUDED.language_type_id,
-  content_hash = EXCLUDED.content_hash,
-  size_bytes = EXCLUDED.size_bytes,
-  mtime_ns = EXCLUDED.mtime_ns,
-  is_tombstone = EXCLUDED.is_tombstone,
-  source_text = EXCLUDED.source_text
 -- [2] → 1 affected
 INSERT INTO cg.graph_file (code_workspace_id, file_path, language_type_id, content_hash, size_bytes, mtime_ns, is_tombstone, source_text)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, ord)
 ORDER BY u.ord
-ON CONFLICT (code_workspace_id, file_path) DO UPDATE SET
-  content_hash = EXCLUDED.content_hash,
-  size_bytes = EXCLUDED.size_bytes,
-  mtime_ns = EXCLUDED.mtime_ns,
-  is_tombstone = EXCLUDED.is_tombstone,
-  source_text = EXCLUDED.source_text
 -- [3] → 2 affected
 INSERT INTO cg.symbol_node (code_workspace_id, file_path, symbol_key, node_kind_type_id, language_type_id, name, qualified_name, signature, start_line, end_line, is_exported, metadata_json, cognitive_complexity, param_count, hotspot_score)
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10, u.c11, u.c12, u.c13, u.c14
