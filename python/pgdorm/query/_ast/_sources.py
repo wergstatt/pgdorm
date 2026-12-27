@@ -2,10 +2,7 @@
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
-from decimal import Decimal
 from typing import Self
-from uuid import UUID
 
 from pgdorm._compat import frozendict
 from pgdorm.model import (
@@ -24,6 +21,7 @@ from pgdorm.model import (
     TypeTableMeta,
     resolve_pg_type,
 )
+from pgdorm.query._ast._unnest import UnnestSource
 from pgdorm.query._clauses import CycleClause, SearchClause
 
 type AnyTableLike = type[Table | TypeTable] | TableAlias | TypeTableAlias
@@ -102,126 +100,6 @@ def source_alias_name(obj: object) -> str:
     if isinstance(obj, (UnnestSource, LateralSource, FuncSource)):
         return obj.alias_name
     raise TypeError(f"Unsupported FROM/JOIN source: {type(obj).__name__}")
-
-
-_UNNEST_TYPE_MAP: tuple[tuple[type[object], str], ...] = (
-    (bool, "bool"),
-    (int, "bigint"),
-    (float, "float8"),
-    (Decimal, "numeric"),
-    (str, "text"),
-    (bytes, "bytea"),
-    (UUID, "uuid"),
-    (date, "date"),
-    (time, "time"),
-    (timedelta, "interval"),
-)
-
-
-def _infer_unnest_elem_pg_type(values: Sequence[object]) -> str:
-    for item in values:
-        if item is None:
-            continue
-        if isinstance(item, datetime):
-            return "timestamptz" if item.tzinfo is not None else "timestamp"
-        for py_cls, pg_name in _UNNEST_TYPE_MAP:
-            if isinstance(item, py_cls):
-                return pg_name
-        return "text"
-    return "text"
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class UnnestSource:
-    """Typed `unnest($1, ...) WITH ORDINALITY AS alias(col1, ..., ord)` table source."""
-
-    columns: frozendict[str, tuple[object, ...]]
-    col_types: frozendict[str, str]
-    alias_name: str = "u"
-    with_ordinality: bool = True
-
-    @property
-    def column_types(self) -> frozendict[str, str]:
-        return self.col_types
-
-    def as_(self, alias: str) -> UnnestSource:
-        if not isinstance(alias, str) or not alias.strip():
-            raise QueryBuildError("UnnestSource.as_() requires a non-empty alias")
-        return UnnestSource(
-            columns=self.columns,
-            col_types=self.col_types,
-            alias_name=alias.strip(),
-            with_ordinality=self.with_ordinality,
-        )
-
-    def col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
-        if name == "ord" and self.with_ordinality:
-            return NamedExpr(
-                ColNode(table=self.alias_name, name="ord", pg_type="int8"),
-                name="ord",
-                pg_type="int8",
-            )
-        if name not in self.col_types:
-            raise QueryBuildError(f"Unknown column {name!r} on UnnestSource '{self.alias_name}'")
-        pg_t = self.col_types[name]
-        if py_type is not object:
-            resolved = resolve_pg_type(py_type)
-            pg_t = resolved.pg_type
-        return NamedExpr(
-            ColNode(table=self.alias_name, name=name, pg_type=pg_t),
-            name=name,
-            pg_type=pg_t,
-        )
-
-    def __getattr__(self, name: str) -> NamedExpr[object]:
-        if name.startswith("_"):
-            raise AttributeError(name)
-        if name == "ord" and self.with_ordinality:
-            return NamedExpr(
-                ColNode(table=self.alias_name, name="ord", pg_type="int8"),
-                name="ord",
-                pg_type="int8",
-            )
-        col_types = object.__getattribute__(self, "col_types")
-        if name in col_types:
-            alias_name = object.__getattribute__(self, "alias_name")
-            pg_t = col_types[name]
-            return NamedExpr(
-                ColNode(table=alias_name, name=name, pg_type=pg_t),
-                name=name,
-                pg_type=pg_t,
-            )
-        raise AttributeError(name)
-
-
-def unnest(
-    *,
-    with_ordinality: bool = True,
-    **columns: Sequence[object],
-) -> UnnestSource:
-    """Create a typed `unnest(...) WITH ORDINALITY` source from parallel column arrays."""
-    if not columns:
-        raise QueryBuildError("unnest() requires at least one column")
-    expected_len: int | None = None
-    norm_cols: dict[str, tuple[object, ...]] = {}
-    col_types: dict[str, str] = {}
-    for col_name, seq in columns.items():
-        if isinstance(seq, (str, bytes)) or not isinstance(seq, Sequence):
-            raise QueryBuildError(f"unnest() column {col_name!r} expects a sequence")
-        vals = tuple(seq)
-        if expected_len is None:
-            expected_len = len(vals)
-        elif len(vals) != expected_len:
-            raise QueryBuildError(
-                f"unnest() column {col_name!r} has length {len(vals)}, expected {expected_len}"
-            )
-        norm_cols[col_name] = vals
-        col_types[col_name] = _infer_unnest_elem_pg_type(vals)
-    return UnnestSource(
-        columns=frozendict(norm_cols),
-        col_types=frozendict(col_types),
-        with_ordinality=with_ordinality,
-    )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

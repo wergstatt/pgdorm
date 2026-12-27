@@ -15,14 +15,14 @@ from pgdorm.query._ast._into_bindings import (
     SourceBinding,
     assign_include_col_indices,
     compute_source_bindings,
+    is_collection_of_model,
+    is_nested_model_ann,
+    is_pure_container_dto,
+    is_scalar_col_field,
     resolve_explicit_columns_into,
     resolve_explicit_columns_with_includes,
+    table_col_map,
 )
-from pgdorm.query._ast._into_bindings import is_collection_of_model as _is_collection_of_model
-from pgdorm.query._ast._into_bindings import is_nested_model_ann as _is_nested_model_ann
-from pgdorm.query._ast._into_bindings import is_pure_container_dto as _is_pure_container_dto
-from pgdorm.query._ast._into_bindings import is_scalar_col_field as _is_scalar_col_field
-from pgdorm.query._ast._into_bindings import table_col_map as _table_col_map
 from pgdorm.query._ast._joins import (
     AsofJoinSpec,
     IncludeSpec,
@@ -105,11 +105,11 @@ def _match_dto_by_column_coverage(
     scalar_names = [
         fn
         for fn, ann in child_fields
-        if not _is_nested_model_ann(ann) and not _is_collection_of_model(ann)[0]
+        if not is_nested_model_ann(ann) and not is_collection_of_model(ann)[0]
     ]
     if not scalar_names:
         raise QueryBuildError(f"Field '{field_name}' does not match any joined table")
-    cov = [b for b in bindings if all(sn in _table_col_map(b.table_cls) for sn in scalar_names)]
+    cov = [b for b in bindings if all(sn in table_col_map(b.table_cls) for sn in scalar_names)]
     if len(cov) == 1:
         return cov[0]
     if len(cov) > 1:
@@ -146,7 +146,7 @@ def _match_include(
         cov = [
             inc
             for inc in includes
-            if all(fn in _table_col_map(unwrap_table_cls(inc.target)) for fn in dto_fields)
+            if all(fn in table_col_map(unwrap_table_cls(inc.target)) for fn in dto_fields)
         ]
         if len(cov) == 1:
             return cov[0]
@@ -158,7 +158,7 @@ def _match_include(
 def _build_table_node(
     binding: SourceBinding, *, optional: bool, proj_cols: list[object]
 ) -> NestedIntoPlan:
-    cols_map = _table_col_map(binding.table_cls)
+    cols_map = table_col_map(binding.table_cls)
     scalars: list[NestedScalarSlot] = []
     pres_indices: list[int] = []
     pk_set = set(getattr(binding.table_cls, "__pg_pk_order__", ()))
@@ -197,10 +197,10 @@ def _resolve_scalar_from_bindings(
     *,
     skip_outer_null_check: bool = False,
 ) -> tuple[SourceBinding, ColBase]:
-    if primary is not None and fname in _table_col_map(primary.table_cls):
+    if primary is not None and fname in table_col_map(primary.table_cls):
         binding = primary
     else:
-        hits = [b for b in all_bindings if fname in _table_col_map(b.table_cls)]
+        hits = [b for b in all_bindings if fname in table_col_map(b.table_cls)]
         if len(hits) == 1:
             binding = hits[0]
         elif len(hits) > 1:
@@ -232,7 +232,7 @@ def _resolve_nested_child_field(
     assert isinstance(inner, type)
     child_opt = is_optional_annotation(ann)
     is_tbl = isinstance(inner, (TableMeta, TypeTableMeta))
-    if not is_tbl and _is_pure_container_dto(inner):
+    if not is_tbl and is_pure_container_dto(inner):
         return _build_dto_plan(
             inner,
             None,
@@ -291,7 +291,7 @@ def _build_dto_plan(
     field_order: list[str] = []
     for fname, ann in extract_row_model_fields(model_cls):
         field_order.append(fname)
-        is_coll, elem_cls, as_tuple = _is_collection_of_model(ann)
+        is_coll, elem_cls, as_tuple = is_collection_of_model(ann)
         if is_coll and elem_cls is not None:
             inc = _match_include(fname, elem_cls, includes)
             if inc is None:
@@ -303,9 +303,7 @@ def _build_dto_plan(
             inc_slots.append(slot)
             include_slots_out.append((inc, slot))
             continue
-        if _is_nested_model_ann(ann) and not _is_scalar_col_field(
-            fname, ann, primary, all_bindings
-        ):
+        if is_nested_model_ann(ann) and not is_scalar_col_field(fname, ann, primary, all_bindings):
             child_plan = _resolve_nested_child_field(
                 fname, ann, model_cls.__name__, all_bindings, proj_cols, include_slots_out
             )
@@ -340,7 +338,7 @@ def _build_include_slot(
     field_name: str, elem_cls: type[object], inc: IncludeSpec, *, as_tuple: bool
 ) -> NestedIncludeSlot:
     target_tbl = unwrap_table_cls(inc.target)
-    t_cols = _table_col_map(target_tbl)
+    t_cols = table_col_map(target_tbl)
     if isinstance(elem_cls, (TableMeta, TypeTableMeta)):
         names = list(t_cols.keys())
         if getattr(target_tbl, "__pg_optimistic_lock__", False) and "xmin" not in names:
@@ -407,7 +405,7 @@ def resolve_select_into(
             explicit_columns,
             includes,
             outer_aliases,
-            is_coll_fn=_is_collection_of_model,
+            is_coll_fn=is_collection_of_model,
             match_inc_fn=_match_include,
             build_slot_fn=_build_include_slot,
         )
@@ -418,13 +416,13 @@ def resolve_select_into(
         return wrap_flat_into_target(model_cls, col_map), cte_cols, ()
     primary_opt = bindings[0] if bindings else None
     has_nested = any(
-        (_is_nested_model_ann(ann) and not _is_scalar_col_field(fn, ann, primary_opt, bindings))
-        or _is_collection_of_model(ann)[0]
+        (is_nested_model_ann(ann) and not is_scalar_col_field(fn, ann, primary_opt, bindings))
+        or is_collection_of_model(ann)[0]
         for fn, ann in fields
     )
     if not has_nested and not includes and len(bindings) == 1:
         root_b = bindings[0]
-        t_cols = _table_col_map(root_b.table_cls)
+        t_cols = table_col_map(root_b.table_cls)
         missing = [fn for fn, _ in fields if fn not in t_cols]
         if missing:
             raise QueryBuildError(

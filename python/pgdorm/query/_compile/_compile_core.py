@@ -122,6 +122,19 @@ def _collect_all_ctes(
     return [*hoisted, *explicit_ctes], main_stmt
 
 
+def _is_text_result_type(pg_type: str) -> bool:
+    if pg_type.startswith("custom:"):
+        return True
+    info = PgType.parse(pg_type)
+    if info.oid == 0 or info.canonical.startswith("custom:"):
+        return True
+    return (
+        info.is_array
+        and info.elem_type is not None
+        and (info.elem_type.startswith("custom:") or info.elem_type in ("point", "box"))
+    )
+
+
 def _compute_result_formats(stmt: object) -> list[int]:
     if isinstance(stmt, (WithQuery, WriteWithQuery)):
         return _compute_result_formats(stmt.query)
@@ -132,7 +145,7 @@ def _compute_result_formats(stmt: object) -> list[int]:
     proj_types = infer_projected_types(stmt)
     if not proj_types:
         return []
-    fmts = [0 if (t.startswith("custom:") or PgType.parse(t).oid == 0) else 1 for t in proj_types]
+    fmts = [0 if _is_text_result_type(t) else 1 for t in proj_types]
     return fmts if 0 in fmts else []
 
 

@@ -333,6 +333,9 @@ class SqlWriter:
         kw = f"IS NOT {val_kw}" if node.negated else f"IS {val_kw}"
         return maybe_paren(f"{self.render_expr(node.expr, parent_prec=40)} {kw}", 40, parent_prec)
 
+    def _join_orders(self, items: tuple[object, ...]) -> str:
+        return ", ".join(self.write_order_spec(o) for o in items if isinstance(o, OrderSpec))
+
     def _emit_func(self, node: FuncNode) -> str:
         if node.niladic:
             return node.name.upper()
@@ -341,32 +344,20 @@ class SqlWriter:
         else:
             distinct_s = "DISTINCT " if node.distinct else ""
             args_s = ", ".join(self.render_expr(a) for a in node.args)
-            order_s = (
-                " ORDER BY "
-                + ", ".join(
-                    self.write_order_spec(o) for o in node.order_by if isinstance(o, OrderSpec)
-                )
-                if node.order_by
-                else ""
-            )
+            order_s = f" ORDER BY {self._join_orders(node.order_by)}" if node.order_by else ""
             call = f"{node.name}({distinct_s}{args_s}{order_s})"
         if node.within_group:
-            wg = ", ".join(
-                self.write_order_spec(o) for o in node.within_group if isinstance(o, OrderSpec)
-            )
-            call += f" WITHIN GROUP (ORDER BY {wg})"
+            call += f" WITHIN GROUP (ORDER BY {self._join_orders(node.within_group)})"
         return call
 
     def _emit_window(self, node: WindowNode) -> str:
         clauses: list[str] = []
         if node.partition_by:
-            p_sql = ", ".join(self.render_expr(p) for p in node.partition_by)
-            clauses.append(f"PARTITION BY {p_sql}")
-        if node.order_by:
-            o_sql = ", ".join(
-                self.write_order_spec(o) for o in node.order_by if isinstance(o, OrderSpec)
+            clauses.append(
+                f"PARTITION BY {', '.join(self.render_expr(p) for p in node.partition_by)}"
             )
-            clauses.append(f"ORDER BY {o_sql}")
+        if node.order_by:
+            clauses.append(f"ORDER BY {self._join_orders(node.order_by)}")
         if isinstance(node.frame, WindowFrame):
             clauses.append(self.write_window_frame(node.frame))
         return f"{self.render_expr(node.expr)} OVER ({' '.join(clauses)})"

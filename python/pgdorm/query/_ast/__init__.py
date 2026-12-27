@@ -84,13 +84,12 @@ from pgdorm.query._ast._sources import (
     LateralSource,
     ReadQuery,
     RecursiveCte,
-    UnnestSource,
     WriteCte,
     is_concrete_table,
     source_alias_name,
-    unnest,
     unwrap_table_cls,
 )
+from pgdorm.query._ast._unnest import UnnestSource, unnest
 from pgdorm.query._ast._update_many import UpdateMany, update_many
 
 type DmlStatement = (

@@ -15,6 +15,7 @@ from pgdorm.model import (
     InSubqueryNode,
     IsBoolNode,
     LitNode,
+    PgType,
     SubqueryNode,
 )
 from pgdorm.query._ast import (
@@ -144,8 +145,37 @@ def _remap_node_table(node: ExprNode, old_alias: str, new_alias: str) -> ExprNod
     return node
 
 
+def _render_array_unnest_values(writer: SqlWriter, src: UnnestSource) -> str:
+    names = list(src.columns.keys())
+    n_rows = len(src.columns[names[0]]) if names else 0
+    alias_q = quote_ident(src.alias_name)
+    if n_rows == 0:
+        nulls = [
+            f"cast(NULL AS {PgType.parse(src.col_types[c]).sql}) AS {quote_ident(c)}" for c in names
+        ]
+        if src.with_ordinality:
+            nulls.append("cast(NULL AS BIGINT) AS ord")
+        return f"(SELECT {', '.join(nulls)} WHERE FALSE) AS {alias_q}"
+    rows: list[str] = []
+    for i in range(n_rows):
+        cells: list[str] = []
+        for c in names:
+            pg_t = src.col_types[c]
+            ph = writer.bind_value(src.columns[c][i], pg_t)
+            cells.append(f"cast({ph} AS {PgType.parse(pg_t).sql})")
+        if src.with_ordinality:
+            cells.append(f"cast({i + 1} AS BIGINT)")
+        rows.append(f"({', '.join(cells)})")
+    col_names = [quote_ident(c) for c in names]
+    if src.with_ordinality:
+        col_names.append("ord")
+    return f"(VALUES {', '.join(rows)}) AS {alias_q}({', '.join(col_names)})"
+
+
 def render_unnest_source(writer: SqlWriter, src: UnnestSource) -> str:
     """Render `unnest($1, ...) [WITH ORDINALITY] AS alias(c1, ..., ord)`."""
+    if any(t.endswith("[]") for t in src.col_types.values()):
+        return _render_array_unnest_values(writer, src)
     placeholders: list[str] = []
     col_names: list[str] = []
     for cname, vals in src.columns.items():

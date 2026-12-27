@@ -10,9 +10,24 @@ from pgdorm.model import (
     TypeTableAlias,
     coerce_bool_predicate,
 )
-from pgdorm.query._ast._joins import IncludeSpec, resolve_fk_join
+from pgdorm.query._ast._joins import IncludeSpec, ResolvedJoinPair, resolve_fk_join
 from pgdorm.query._ast._select_helpers import normalize_order_items
 from pgdorm.query._ast._sources import AnyTableLike, is_concrete_table, source_alias_name
+from pgdorm.query._clauses import JoinLintError
+
+
+def _resolve_include_parent_pair(
+    existing_tables: Sequence[tuple[str, AnyTableLike]],
+    target: AnyTableLike,
+    *,
+    via: object,
+) -> ResolvedJoinPair:
+    if via is None and len(existing_tables) > 1:
+        try:
+            return resolve_fk_join(existing_tables[:1], target)
+        except JoinLintError:
+            pass
+    return resolve_fk_join(existing_tables, target, via=via)  # ty: ignore[invalid-argument-type]
 
 
 def resolve_include_spec(
@@ -63,7 +78,7 @@ def resolve_include_spec(
         )
     if through is not None:
         through_like: AnyTableLike = through  # ty: ignore[invalid-assignment]
-        p_pair = resolve_fk_join(existing_tables, through_like, via=via)  # ty: ignore[invalid-argument-type]
+        p_pair = _resolve_include_parent_pair(existing_tables, through_like, via=via)
         t_pair = resolve_fk_join([(source_alias_name(through_like), through_like)], target_tbl_like)
         return IncludeSpec(
             target=target_tbl_like,

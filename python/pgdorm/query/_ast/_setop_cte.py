@@ -15,24 +15,26 @@ from pgdorm.model import (
     OrderSpec,
     QueryBuildError,
 )
+from pgdorm.query._ast._proj_infer import (
+    clean_explicit_cte_names,
+    explicit_col_map,
+    item_name_and_type,
+    returning_projected_pairs,
+    source_projected_pairs,
+)
 from pgdorm.query._ast._select_helpers import normalize_order_items
 from pgdorm.query._ast._sources import (
     Cte,
     CteRef,
     Executable,
-    FuncSource,
     ReadQuery,
     RecursiveCte,
-    UnnestSource,
     WriteCte,
     is_concrete_table,
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import (
     CycleClause,
-    MergeActionRef,
-    NewRef,
-    OldRef,
     SearchClause,
     validate_into_model_cls,
     validate_non_negative_bigint,
@@ -40,18 +42,6 @@ from pgdorm.query._clauses import (
     validate_timeout_ms,
     wrap_flat_into_target,
 )
-
-
-def _explicit_col_map(items: Sequence[object]) -> dict[str, ColBase | None]:
-    out: dict[str, ColBase | None] = {}
-    for item in items:
-        if isinstance(item, ColBase):
-            out[item.name] = item
-        elif isinstance(item, AliasedExpr):
-            out[item.name] = item._col_ref if isinstance(item._col_ref, ColBase) else None
-        elif isinstance(item, NamedExpr):
-            out[item.name] = None
-    return out
 
 
 def _is_select_like(query: object) -> bool:
@@ -62,7 +52,7 @@ def _col_map_for_into(query: object) -> dict[str, ColBase | None]:
     if _is_select_like(query):
         explicit: Sequence[object] = getattr(query, "explicit_columns", ())
         if explicit:
-            return _explicit_col_map(explicit)
+            return explicit_col_map(explicit)
         src = getattr(query, "source", None)
         if src is not None and is_concrete_table(src):
             return dict(getattr(unwrap_table_cls(src), "__pg_columns__", {}))
@@ -79,34 +69,22 @@ def infer_projected_types(query: object) -> tuple[str, ...]:
     return tuple(pg_t for _, pg_t in _raw_projected_pairs(query))
 
 
-def _clean_explicit_cte_names(explicit_names: Sequence[str]) -> list[str]:
-    cleaned: list[str] = []
-    seen_exp: set[str] = set()
-    for cname in explicit_names:
-        if not isinstance(cname, str) or not cname.strip():
-            raise QueryBuildError(f"CTE columns= has empty/whitespace column name {cname!r}")
-        c = cname.strip()
-        if c in seen_exp:
-            raise QueryBuildError(f"CTE columns= contains duplicate column name {c!r}")
-        seen_exp.add(c)
-        cleaned.append(c)
-    return cleaned
-
-
 def infer_projected_cols(
     query: object, *, explicit_names: Sequence[str] = ()
 ) -> frozendict[str, str]:
     """Infer `{col_name: pg_type}` for a CTE or LATERAL query body."""
     raw = _raw_projected_pairs(query)
     if explicit_names:
-        cleaned = _clean_explicit_cte_names(explicit_names)
+        cleaned = clean_explicit_cte_names(explicit_names)
         if raw and len(cleaned) != len(raw):
             raise QueryBuildError(
                 f"CTE declares {len(cleaned)} explicit column(s) but query projects {len(raw)}"
             )
-        if raw:
-            return frozendict((cname, pg_t) for cname, (_, pg_t) in zip(cleaned, raw, strict=True))
-        return frozendict((cname, "text") for cname in cleaned)
+        return (
+            frozendict((c, pg_t) for c, (_, pg_t) in zip(cleaned, raw, strict=True))
+            if raw
+            else frozendict((c, "text") for c in cleaned)
+        )
     out: dict[str, str] = {}
     for cname, pg_t in raw:
         if cname is None:
@@ -126,74 +104,15 @@ def _raw_projected_pairs(query: object) -> list[tuple[str | None, str]]:
         return _raw_projected_pairs(query.query)
     ret_items: Sequence[object] = getattr(query, "returning_items", ())
     if ret_items:
-        return _returning_projected_pairs(ret_items)
+        return returning_projected_pairs(ret_items)
     return []
 
 
 def _select_projected_pairs(sel: object) -> list[tuple[str | None, str]]:
-    explicit: Sequence[object] = getattr(sel, "explicit_columns", ())
-    if explicit:
-        return [_item_name_and_type(item) for item in explicit]
+    if explicit := getattr(sel, "explicit_columns", ()):
+        return [item_name_and_type(item) for item in explicit]
     src = getattr(sel, "source", None)
-    if src is None:
-        return []
-    return _source_projected_pairs(src)
-
-
-def _source_projected_pairs(src: object) -> list[tuple[str | None, str]]:
-    if is_concrete_table(src):
-        tbl = unwrap_table_cls(src)
-        pairs = [(cname, col.pg_type) for cname, col in getattr(tbl, "__pg_columns__", {}).items()]
-        if getattr(tbl, "__pg_optimistic_lock__", False) and not any(c == "xmin" for c, _ in pairs):
-            pairs.append(("xmin", "xid"))
-        return pairs
-    if isinstance(src, UnnestSource):
-        u_pairs: list[tuple[str | None, str]] = list(src.col_types.items())
-        if src.with_ordinality:
-            u_pairs.append(("ord", "int8"))
-        return u_pairs
-    if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
-        return list(src._projected_cols.items())
-    if isinstance(src, FuncSource):
-        return list(src.column_defs)
-    return []
-
-
-def _returning_projected_pairs(items: Sequence[object]) -> list[tuple[str | None, str]]:
-    out: list[tuple[str | None, str]] = []
-    for item in items:
-        if is_concrete_table(item):
-            tbl = unwrap_table_cls(item)
-            for cname, col in getattr(tbl, "__pg_columns__", {}).items():
-                out.append((cname, col.pg_type))
-            if getattr(tbl, "__pg_optimistic_lock__", False) and not any(
-                c == "xmin" for c, _ in out
-            ):
-                out.append(("xmin", "xid"))
-        else:
-            out.append(_item_name_and_type(item))
-    return out
-
-
-def _expr_pg_type_or_text(item: AliasedExpr[object] | ExprBase) -> str:
-    node_pg = getattr(item.node, "pg_type", None)
-    if isinstance(node_pg, str) and node_pg.startswith("custom:"):
-        return node_pg
-    return getattr(item, "_pg_type", None) or "text"
-
-
-def _item_name_and_type(item: object) -> tuple[str | None, str]:
-    if isinstance(item, ColBase):
-        return (item.name, item.pg_type)
-    if isinstance(item, AliasedExpr):
-        return (item.name, _expr_pg_type_or_text(item))
-    if isinstance(item, NamedExpr):
-        return (item.name, getattr(item, "_pg_type", None) or "text")
-    if isinstance(item, (OldRef, NewRef, MergeActionRef)):
-        return (item.name, item._pg_type)
-    if isinstance(item, ExprBase):
-        return (None, _expr_pg_type_or_text(item))
-    return (None, "text")
+    return source_projected_pairs(src) if src is not None else []
 
 
 class _QueryMetaMixin:
@@ -256,8 +175,13 @@ class SetOp[T](_QueryMetaMixin, ReadQuery[T]):
         return SetOp(op=SetOpKind.EXCEPT_ALL, left=self, right=other)
 
     def order_by(self, *items: OrderSpec | ExprBase) -> SetOp[T]:
-        specs = normalize_order_items(items, label="order_by(...)")
-        return replace(self, order_by_specs=(*self.order_by_specs, *specs))
+        return replace(
+            self,
+            order_by_specs=(
+                *self.order_by_specs,
+                *normalize_order_items(items, label="order_by(...)"),
+            ),
+        )
 
     def limit(self, count: int) -> SetOp[T]:
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
@@ -268,15 +192,12 @@ class SetOp[T](_QueryMetaMixin, ReadQuery[T]):
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise QueryBuildError(f"offset() requires a non-negative integer, got {count!r}")
         off = validate_non_negative_bigint(count, label="offset()")
-        clean_reason = (
-            validate_reason(reason, exc_type=QueryBuildError) if reason is not None else None
-        )
-        return replace(self, offset_val=off, offset_reason=clean_reason)
+        clean = validate_reason(reason, exc_type=QueryBuildError) if reason is not None else None
+        return replace(self, offset_val=off, offset_reason=clean)
 
     def into[M](self, model_cls: type[M]) -> SetOp[M]:
         cls = validate_into_model_cls(model_cls)
-        col_map = _col_map_for_into(self)
-        return replace(self, into_target=wrap_flat_into_target(cls, col_map))  # ty: ignore[invalid-explicit-return]
+        return replace(self, into_target=wrap_flat_into_target(cls, _col_map_for_into(self)))  # ty: ignore[invalid-explicit-return]
 
 
 def union[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]:
