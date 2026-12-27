@@ -12,7 +12,7 @@ from pgdorm.query._internal import (
     compile_pydantic_dict_validator,
     compile_pydantic_list_validator,
 )
-from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
+from pgdorm.runtime._primitives._hydrate_jsonb_coerce import check_column_oid_drift
 from pgdorm.runtime._primitives._hydrate_nested import (
     compile_field_eval,
     compile_include_eval,
@@ -42,16 +42,6 @@ class _HasEnumType(Protocol):
 @runtime_checkable
 class _HasSlotName(Protocol):
     _slot_name: str | None
-
-
-@runtime_checkable
-class _HasTypeDecorator(Protocol):
-    type_decorator: object
-
-
-@runtime_checkable
-class _HasPgType(Protocol):
-    pg_type: object
 
 
 def _coerce_interval_post(val: object, interval_kind: str | None, label: str) -> object:
@@ -219,45 +209,6 @@ def _eval_include_slot(inc: object, row: tuple[object, ...]) -> list[object] | t
     return out
 
 
-_NESTED_COMPAT_GROUPS: tuple[frozenset[int], ...] = (
-    frozenset({18, 19, 25, 1042, 1043}),
-    frozenset({20, 21, 23, 24, 26, 28, 29, 2202, 2203, 2204, 2205, 2206, 5069, 6437}),
-    frozenset({700, 701}),
-    frozenset({114, 3802}),
-    frozenset({1114, 1184}),
-    frozenset({650, 869}),
-    frozenset({1560, 1562}),
-    frozenset({22, 30, 1005, 1007, 1011, 1016, 1028, 6442}),
-    frozenset({1009, 1014, 1015}),
-)
-
-
-def _nested_oids_ok(expected_oid: int, live_oid: int) -> bool:
-    if expected_oid == 0 or live_oid in (0, expected_oid):
-        return True
-    if live_oid >= 16384 or expected_oid >= 16384:
-        return True
-    return any(expected_oid in g and live_oid in g for g in _NESTED_COMPAT_GROUPS)
-
-
-def _check_nested_col_oid(
-    model_cls: type[object], fname: str, col_obj: object, live_oid: int
-) -> None:
-    if col_obj is None or (
-        isinstance(col_obj, _HasTypeDecorator) and col_obj.type_decorator is not None
-    ):
-        return
-    pg_type = col_obj.pg_type if isinstance(col_obj, _HasPgType) else None
-    if not isinstance(pg_type, str) or not pg_type:
-        return
-    exp = oid_for_pg_type_name(pg_type)
-    if not _nested_oids_ok(exp, live_oid):
-        raise ValueError(
-            f'Schema drift hydrating column "{fname}" on {model_cls.__name__}: '
-            f"expected {pg_type} (OID {exp}), got OID {live_oid}"
-        )
-
-
 def _field_col_idx(spec: object) -> int | None:
     if isinstance(spec, int):
         return spec
@@ -295,7 +246,7 @@ def _check_nested_node_oids(
     for fname, spec in fields:
         idx = _field_col_idx(spec)
         if idx is not None and idx < len(columns):
-            _check_nested_col_oid(model_cls, fname, pg_cols.get(fname), columns[idx].type_oid)
+            check_column_oid_drift(model_cls, fname, pg_cols.get(fname), columns[idx].type_oid)
 
 
 def _unpack_nested_node(

@@ -13,6 +13,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Box, Point, Range, build_type_adapter
+from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name, oids_compatible
 
 
 @runtime_checkable
@@ -36,8 +37,22 @@ class _HasPyType(Protocol):
 
 
 @runtime_checkable
+class _HasDescriptorGet(Protocol):
+    def __get__(self, instance: object, owner: type[object] | None = None) -> object: ...
+
+
+@runtime_checkable
 class _HasDescriptorSet(Protocol):
     def __set__(self, instance: object, value: object) -> None: ...
+
+
+def find_slot_getter(cls: type[object], name: str) -> Callable[[object], object] | None:
+    """Return the bound `__get__` method of a class/slot descriptor on `cls.__mro__`, or None."""
+    for base in cls.__mro__:
+        desc = vars(base).get(name)
+        if isinstance(desc, _HasDescriptorGet):
+            return desc.__get__
+    return None
 
 
 def find_slot_setter(cls: type[object], name: str) -> Callable[[object, object], None] | None:
@@ -54,6 +69,25 @@ def require_slot_setter(cls: type[object], name: str) -> Callable[[object, objec
     setter = find_slot_setter(cls, name)
     assert setter is not None, f"{cls.__name__} missing slot descriptor {name!r}"
     return setter
+
+
+def check_column_oid_drift(
+    owner_cls: type[object], col_name: str, col_obj: object, live_oid: int
+) -> None:
+    """Raise ValueError when a live wire OID drifts from the column's declared PG type."""
+    if col_obj is None:
+        return
+    if isinstance(col_obj, _HasTypeDecorator) and col_obj.type_decorator is not None:
+        return
+    pg_type = col_obj.pg_type if isinstance(col_obj, _HasPgType) else None
+    if not isinstance(pg_type, str) or not pg_type:
+        return
+    expected_oid = oid_for_pg_type_name(pg_type)
+    if not oids_compatible(expected_oid, live_oid):
+        raise ValueError(
+            f'Schema drift hydrating column "{col_name}" on {owner_cls.__name__}: '
+            f"expected {pg_type} (OID {expected_oid}), got OID {live_oid}"
+        )
 
 
 def _parse_inf(raw: str) -> PgInfinity | None:
@@ -226,10 +260,14 @@ _PG_TYPE_COERCERS: dict[str, Callable[[object], object]] = {
     "box": _coerce_box,
     "date": _coerce_str_via(_coerce_date),
     "time": _coerce_str_via(time.fromisoformat),
+    "time without time zone": _coerce_str_via(time.fromisoformat),
     "timestamp": _coerce_str_via(_coerce_datetime),
+    "timestamp without time zone": _coerce_str_via(_coerce_datetime),
     "timestamptz": _coerce_str_via(_coerce_datetime),
+    "timestamp with time zone": _coerce_str_via(_coerce_datetime),
     "uuid": _coerce_str_via(UUID),
     "numeric": _coerce_numeric,
+    "decimal": _coerce_numeric,
 }
 
 

@@ -489,8 +489,7 @@ class ReadPool:
         compiled = compile_for_pool(stmt, self._search_path)
         local_settings: tuple[tuple[str, str], ...] = ()
         if options is not None and (options.role is not None or options.local_settings is not None):
-            role = options.role if isinstance(options.role, Role) else None
-            prepared = prepare_tx_settings(options.local_settings, role=role)
+            prepared = prepare_tx_settings(options.local_settings, role=options.role)
             local_settings = tuple(prepared.items()) if prepared is not None else ()
         conn = await self._engine.acquire()
         try:

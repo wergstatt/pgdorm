@@ -317,3 +317,25 @@ def oid_for_pg_type_name(pg_type: str) -> int:
     if paren > 0:
         norm = norm[:paren].strip()
     return TYPE_NAME_TO_OID.get(norm, 0)
+
+
+_COMPATIBLE_OID_GROUPS: tuple[frozenset[int], ...] = (
+    frozenset({18, 19, 25, 1042, 1043}),
+    frozenset({20, 21, 23, 24, 26, 28, 29, 2202, 2203, 2204, 2205, 2206, 5069, 6437}),
+    frozenset({700, 701}),
+    frozenset({114, 3802}),
+    frozenset({1114, 1184}),
+    frozenset({650, 869}),
+    frozenset({1560, 1562}),
+    frozenset({22, 30, 1005, 1007, 1011, 1016, 1028, 6442}),
+    frozenset({1009, 1014, 1015}),
+)
+
+
+def oids_compatible(expected_oid: int, live_oid: int) -> bool:
+    """Return True when a live PG result OID is compatible with the declared column OID."""
+    if expected_oid == 0 or live_oid in (0, expected_oid):
+        return True
+    if live_oid >= 16384 or expected_oid >= 16384:
+        return True
+    return any(expected_oid in grp and live_oid in grp for grp in _COMPATIBLE_OID_GROUPS)

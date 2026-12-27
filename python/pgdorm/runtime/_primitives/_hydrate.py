@@ -30,7 +30,11 @@ from pgdorm.query._internal import (
     compile_pydantic_list_validator,
     is_pydantic_row_model,
 )
-from pgdorm.runtime._primitives._codecs_oids import OID_BYTEA, OID_BYTEA_ARRAY, oid_for_pg_type_name
+from pgdorm.runtime._primitives._codecs_oids import OID_BYTEA, OID_BYTEA_ARRAY
+from pgdorm.runtime._primitives._hydrate_jsonb_coerce import (
+    check_column_oid_drift,
+    find_slot_getter,
+)
 from pgdorm.runtime._primitives._hydrate_nested import find_slot_setter, require_slot_setter
 from pgdorm.runtime._primitives._hydrate_targets import (
     decode_sti_table_rows,
@@ -75,11 +79,31 @@ def _json_encode_default(obj: object) -> object:
     return _json_encode_structured(obj)
 
 
-def _table_to_json_dict(obj: object, cols: Mapping[str, ColBase]) -> dict[str, object]:
+@lru_cache(maxsize=512)
+def _table_json_getters(
+    cls: type[object],
+) -> tuple[tuple[str, Callable[[object], object], bool], ...]:
+    meta = TableInfo.try_of(cls)
+    if meta is None or not meta.columns:
+        return ()
+    out: list[tuple[str, Callable[[object], object], bool]] = []
+    for name, col in meta.columns.items():
+        getter = find_slot_getter(cls, col._slot_name)
+        if getter is not None:
+            out.append((name, getter, col.secret))
+    return tuple(out)
+
+
+def _table_to_json_dict(
+    obj: object, getters: tuple[tuple[str, Callable[[object], object], bool], ...]
+) -> dict[str, object]:
     out: dict[str, object] = {}
-    for name, col in cols.items():
-        val = getattr(obj, name)
-        if col.secret and val is not None:
+    for name, getter, is_secret in getters:
+        try:
+            val = getter(obj)
+        except AttributeError:
+            continue
+        if is_secret and val is not None:
             val = "<redacted>"
         out[name] = val
     return out
@@ -104,9 +128,8 @@ def _format_range_json(val: Range[object]) -> str:
 def _json_encode_structured(obj: object) -> object:
     if isinstance(obj, Range):
         return _format_range_json(obj)
-    meta = TableInfo.try_of(type(obj))
-    if meta is not None and meta.columns:
-        return _table_to_json_dict(obj, meta.columns)
+    if getters := _table_json_getters(type(obj)):
+        return _table_to_json_dict(obj, getters)
     if isinstance(obj, BaseModel):
         return obj.model_dump(mode="json")
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
@@ -117,9 +140,8 @@ def _json_encode_structured(obj: object) -> object:
 def _row_to_json_obj(row: object, col_names: tuple[str, ...]) -> object:
     if isinstance(row, dict):
         return row
-    meta = TableInfo.try_of(type(row))
-    if meta is not None and meta.columns:
-        return _table_to_json_dict(row, meta.columns)
+    if getters := _table_json_getters(type(row)):
+        return _table_to_json_dict(row, getters)
     if dataclasses.is_dataclass(row) and not isinstance(row, type):
         return {f.name: getattr(row, f.name) for f in dataclasses.fields(row)}
     if isinstance(row, BaseModel):
@@ -145,15 +167,16 @@ def _extract_dto_model_cls(target: object) -> type[object] | None:
 def _get_dto_json_serializer(model_cls: type[object], *, single: bool) -> Callable[[object], bytes]:
     if is_pydantic_row_model(model_cls):
         schema: object = model_cls if single else types.GenericAlias(list, (model_cls,))
-        return build_type_adapter(schema).dump_json
+        dump = build_type_adapter(schema).dump_json
+        return lambda obj: dump(obj, fallback=_json_encode_default)
     list_ta = build_type_adapter(
         types.GenericAlias(list, (model_cls,)),
         config=ConfigDict(ser_json_timedelta="float"),
     )
-    if not single:
-        return list_ta.dump_json
     ser_list = list_ta.dump_json
-    return lambda obj: ser_list([obj])[1:-1]
+    if not single:
+        return lambda obj: ser_list(obj, fallback=_json_encode_default)
+    return lambda obj: ser_list([obj], fallback=_json_encode_default)[1:-1]
 
 
 def _as_tuple_rows(rows: list[object]) -> list[tuple[object, ...]]:
@@ -303,11 +326,6 @@ class _HasAttrName(Protocol):
 
 
 @runtime_checkable
-class _HasPgType(Protocol):
-    pg_type: object
-
-
-@runtime_checkable
 class _HasTypeDecorator(Protocol):
     type_decorator: object
 
@@ -356,43 +374,6 @@ def _resolve_slot_setter(
     return require_slot_setter(table_cls, attr_name)
 
 
-_COMPATIBLE_OID_GROUPS: tuple[frozenset[int], ...] = (
-    frozenset({18, 19, 25, 1042, 1043}),
-    frozenset({20, 21, 23, 24, 26, 28, 29, 2202, 2203, 2204, 2205, 2206, 5069, 6437}),
-    frozenset({700, 701}),
-    frozenset({114, 3802}),
-    frozenset({1114, 1184}),
-    frozenset({650, 869}),
-    frozenset({1560, 1562}),
-    frozenset({22, 30, 1005, 1007, 1011, 1016, 1028, 6442}),
-    frozenset({1009, 1014, 1015}),
-)
-
-
-def _oids_compatible(expected_oid: int, live_oid: int) -> bool:
-    if expected_oid == 0 or live_oid in (0, expected_oid):
-        return True
-    if live_oid >= 16384 or expected_oid >= 16384:
-        return True
-    return any(expected_oid in grp and live_oid in grp for grp in _COMPATIBLE_OID_GROUPS)
-
-
-def _check_column_oid_drift(table_cls: type[object], col_desc: ColumnDesc, col_obj: object) -> None:
-    if col_obj is None:
-        return
-    if isinstance(col_obj, _HasTypeDecorator) and col_obj.type_decorator is not None:
-        return
-    pg_type = col_obj.pg_type if isinstance(col_obj, _HasPgType) else None
-    if not isinstance(pg_type, str) or not pg_type:
-        return
-    expected_oid = oid_for_pg_type_name(pg_type)
-    if not _oids_compatible(expected_oid, col_desc.type_oid):
-        raise ValueError(
-            f'Schema drift hydrating column "{col_desc.name}" on {table_cls.__name__}: '
-            f"expected {pg_type} (OID {expected_oid}), got OID {col_desc.type_oid}"
-        )
-
-
 def _compose_value_post(
     proc: Callable[[object], object] | None,
     enum_cls: type[object] | None,
@@ -424,7 +405,7 @@ def _build_table_slot_plan(
     slot_ops: list[_SlotOp] = []
     for col_desc in columns:
         col_obj = pg_cols.get(col_desc.name)
-        _check_column_oid_drift(table_cls, col_desc, col_obj)
+        check_column_oid_drift(table_cls, col_desc.name, col_obj, col_desc.type_oid)
         if col_desc.name == "xmin":
             has_xmin = True
         supplied_mask |= col_bits.get(col_desc.name, 0)

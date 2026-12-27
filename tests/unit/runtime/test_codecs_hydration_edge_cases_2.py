@@ -189,13 +189,13 @@ def test_hydrate_slot_setter_fallbacks_and_oid_compat() -> None:
     assert _hydrate.table_row_factory_for_target(BookingStatusType) is None
     assert _hydrate.table_row_factory_for_target(_DtoDc) is None
 
-    # _oids_compatible with custom OID >= 16384
-    assert _hydrate._oids_compatible(_oids.OID_INT4, 20000) is True
-    assert _hydrate._oids_compatible(20000, _oids.OID_TEXT) is True
+    # oids_compatible with custom OID >= 16384 and check_column_oid_drift empty/None pg_type
+    assert _oids.oids_compatible(_oids.OID_INT4, 20000) is True
+    assert _oids.oids_compatible(20000, _oids.OID_TEXT) is True
+    assert _jsonb_coerce.find_slot_getter(_MinimalSlotStub, "_no_such_slot") is None
 
-    # _check_column_oid_drift with non-str / empty pg_type returns cleanly
-    _hydrate._check_column_oid_drift(Region, _col("code", _oids.OID_INT4), _FakeCol(pg_type=""))
-    _hydrate._check_column_oid_drift(Region, _col("code", _oids.OID_INT4), _FakeCol(pg_type=None))
+    _jsonb_coerce.check_column_oid_drift(Region, "code", _FakeCol(pg_type=""), _oids.OID_INT4)
+    _jsonb_coerce.check_column_oid_drift(Region, "code", _FakeCol(pg_type=None), _oids.OID_INT4)
 
 
 # ---------------------------------------------------------------------------
@@ -243,14 +243,20 @@ def test_hydrate_json_default_encoders_and_dict_passthrough() -> None:
 def test_jsonb_coerce_temporal_network_geometry_range_json_numeric() -> None:
     coerce = _jsonb_coerce.coerce_jsonb_table_value
 
-    # Datetime / date infinities
+    # Datetime / date infinities & canonical PG temporal/numeric aliases
     assert coerce("infinity", _FakeCol(pg_type="timestamptz")) is PgInfinity.POSITIVE
+    assert coerce("infinity", _FakeCol(pg_type="timestamp with time zone")) is PgInfinity.POSITIVE
     assert coerce("-infinity", _FakeCol(pg_type="timestamp")) is PgInfinity.NEGATIVE
     assert coerce("2026-01-02 03:04:05", _FakeCol(pg_type="timestamp")) == datetime(
         2026, 1, 2, 3, 4, 5
     )
+    assert coerce("2026-01-02 03:04:05", _FakeCol(pg_type="timestamp without time zone")) == (
+        datetime(2026, 1, 2, 3, 4, 5)
+    )
     assert coerce("2026-01-02", _FakeCol(pg_type="date")) == date(2026, 1, 2)
     assert coerce("12:34:56", _FakeCol(pg_type="time")) == time(12, 34, 56)
+    assert coerce("12:34:56", _FakeCol(pg_type="time without time zone")) == time(12, 34, 56)
+    assert coerce("12.34", _FakeCol(pg_type="decimal")) == Decimal("12.34")
 
     # bytea: hex string vs non-hex passthrough
     assert coerce("\\xdead", _FakeCol(pg_type="bytea")) == b"\xde\xad"
@@ -504,18 +510,18 @@ def test_targets_include_slots_jsonb_columnar_and_scalar() -> None:
 
 @pytest.mark.unit
 def test_targets_nested_plans_unpacking_oid_drift_and_null_rules() -> None:
-    # _nested_oids_ok & _check_nested_col_oid
-    assert _targets._nested_oids_ok(0, _oids.OID_TEXT) is True
-    assert _targets._nested_oids_ok(_oids.OID_INT4, 20000) is True
-    assert _targets._nested_oids_ok(20000, _oids.OID_TEXT) is True
-    assert _targets._nested_oids_ok(_oids.OID_TEXT, _oids.OID_VARCHAR) is True
-    assert _targets._nested_oids_ok(_oids.OID_INT4, _oids.OID_TEXT) is False
+    # oids_compatible & check_column_oid_drift
+    assert _oids.oids_compatible(0, _oids.OID_TEXT) is True
+    assert _oids.oids_compatible(_oids.OID_INT4, 20000) is True
+    assert _oids.oids_compatible(20000, _oids.OID_TEXT) is True
+    assert _oids.oids_compatible(_oids.OID_TEXT, _oids.OID_VARCHAR) is True
+    assert _oids.oids_compatible(_oids.OID_INT4, _oids.OID_TEXT) is False
 
-    _targets._check_nested_col_oid(Region, "x", None, _oids.OID_TEXT)
-    _targets._check_nested_col_oid(Region, "x", Guest.email, _oids.OID_INT4)
-    _targets._check_nested_col_oid(Region, "x", _FakeCol(pg_type=""), _oids.OID_INT4)
+    _jsonb_coerce.check_column_oid_drift(Region, "x", None, _oids.OID_TEXT)
+    _jsonb_coerce.check_column_oid_drift(Region, "x", Guest.email, _oids.OID_INT4)
+    _jsonb_coerce.check_column_oid_drift(Region, "x", _FakeCol(pg_type=""), _oids.OID_INT4)
     with pytest.raises(ValueError, match="Schema drift"):
-        _targets._check_nested_col_oid(Region, "region_id", Region.region_id, _oids.OID_TEXT)
+        _jsonb_coerce.check_column_oid_drift(Region, "region_id", Region.region_id, _oids.OID_TEXT)
 
     # _field_col_idx: int, tuple with int, other
     assert _targets._field_col_idx(2) == 2

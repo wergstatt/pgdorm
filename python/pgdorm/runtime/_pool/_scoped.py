@@ -372,7 +372,10 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
             self._engine, stmt, compiled, read_only=False, local_settings=self._base_settings
         )
         return check_one_or_none(
-            hydrate_result(res, stmt), op_tag=compiled.op_tag, shape_hash=compiled.shape_hash
+            hydrate_result(res, stmt),
+            op_tag=compiled.op_tag,
+            shape_hash=compiled.shape_hash,
+            stmt=stmt,
         )
 
     async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:

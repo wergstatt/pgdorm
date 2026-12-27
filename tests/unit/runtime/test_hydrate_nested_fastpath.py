@@ -24,6 +24,7 @@ from tests.test_support.dorm import (
 _oids = importlib.import_module("pgdorm.runtime._primitives._codecs_oids")
 _hyd = importlib.import_module("pgdorm.runtime._primitives._hydrate")
 _hj = importlib.import_module("pgdorm.runtime._primitives._hydrate")
+_jc = importlib.import_module("pgdorm.runtime._primitives._hydrate_jsonb_coerce")
 _hn = importlib.import_module("pgdorm.runtime._primitives._hydrate_nested")
 _ht = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
 ColumnDesc = importlib.import_module("pgdorm.runtime._primitives._wire_types").ColumnDesc
@@ -376,10 +377,12 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert _hyd.hydrate_decoded_rows([(1, "EU", "Europe")], cols_reg, target=None) == [
         (1, "EU", "Europe")
     ]
-    _hyd._check_column_oid_drift(Region, cols_reg[0], SimpleNamespace(pg_type=""))
+    _jc.check_column_oid_drift(
+        Region, cols_reg[0].name, SimpleNamespace(pg_type=""), _oids.OID_INT8
+    )
     with pytest.raises(ValueError, match="Schema drift"):
-        _hyd._check_column_oid_drift(
-            Region, _cd("region_id", _oids.OID_TEXT), Region.__pg_columns__["region_id"]
+        _jc.check_column_oid_drift(
+            Region, "region_id", Region.__pg_columns__["region_id"], _oids.OID_TEXT
         )
     from pgdorm.query._internal import FlatIntoTarget, NestedIntoTarget, TuplePostTarget
 
@@ -551,6 +554,51 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert _hj._row_to_json_obj(_SlottedDc(a=1, b="hi"), ("a", "b")) == {"a": 1, "b": "hi"}
     assert _hj._row_to_json_obj(42, ("a",)) == 42
 
+    # Partially-selected STI table in JsonMode.CLIENT omits unselected columns (matches SERVER)
+    sti_partial_json = _hyd.decoded_rows_to_json_bytes(
+        [(1, int(PaymentMethod.CARD))], cols_pay, target=Payment
+    )
+    assert sti_partial_json == b'[{"payment_id":1,"payment_method_type_id":1}]'
+
+    # TableInfo stub with missing slot descriptor safely skips unmapped slot
+    class _MissingSlotCol:
+        _slot_name = "_col_missing"
+        secret = False
+
+    class _StubWithMissingSlot:
+        __slots__ = ()
+        __pg_meta__: ClassVar[TableInfo] = TableInfo(
+            columns={"missing": _MissingSlotCol()},
+        )
+
+    assert _hyd._table_json_getters(_StubWithMissingSlot) == ()
+
+    # BaseModel & dataclass DTOs with object-typed PG values use _json_encode_default fallback
+    class _ObjPyd(BaseModel):
+        payload: object
+
+    @dataclass(frozen=True, slots=True)
+    class _ObjDc:
+        payload: object
+
+    partial_card = _hyd.hydrate_decoded_rows(
+        [(1, int(PaymentMethod.CARD))], cols_pay, target=Payment
+    )[0]
+    cols_obj = (_cd("payload", _oids.OID_TEXT),)
+    for sample, expected_frag in (
+        (Point(1.5, 2.5), b'"(1.5,2.5)"'),
+        (Box(Point(3.0, 4.0), Point(1.0, 2.0)), b'"((3.0,4.0),(1.0,2.0))"'),
+        (Range(1, 5), b'"[1,5)"'),
+        (partial_card, b'{"payment_id":1,"payment_method_type_id":1}'),
+    ):
+        for dto_cls in (_ObjPyd, _ObjDc):
+            assert _hyd.decoded_rows_to_json_bytes(
+                [(sample,)], cols_obj, target=dto_cls, single=True
+            ) == (b'{"payload":' + expected_frag + b"}")
+            assert _hyd.decoded_rows_to_json_bytes(
+                [(sample,)], cols_obj, target=dto_cls, single=False
+            ) == (b'[{"payload":' + expected_frag + b"}]")
+
 
 async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
     import pgdorm as pgd
@@ -650,3 +698,55 @@ async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
     assert hits is None
     assert err_msg == "probe boom"
     assert rollback_calls
+
+    # ReadPool.explain rejects non-Role ExplainOptions.role with TypeError (never silently ignored)
+    from pgdorm.runtime import ExplainOptions, ReadPool
+    from pgdorm.runtime._pool._scoped import ScopedPool
+
+    rpool = ReadPool._from_engine(
+        empty_eng,  # ty: ignore[invalid-argument-type]
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+        owns_pool=False,
+    )
+    with pytest.raises(TypeError, match=r"pg\.Role"):
+        await rpool.explain(
+            pgd.select(Region),
+            ExplainOptions(role="not_a_role"),  # ty: ignore[invalid-argument-type]
+        )
+
+    # ScopedPool.one_or_none propagates stmt context on MultipleResultsError
+    two_res = _wt.WireStmtResult(
+        columns=(
+            ColumnDesc(name="region_id", type_oid=_oids.OID_INT8, format_code=1),
+            ColumnDesc(name="code", type_oid=_oids.OID_TEXT, format_code=1),
+            ColumnDesc(name="name", type_oid=_oids.OID_TEXT, format_code=1),
+        ),
+        rows=[(1, "EU", "Europe"), (2, "AF", "Africa")],
+        rows_affected=2,
+        command_tag="SELECT 2",
+        prepared_hit=False,
+        sql="",
+        op_tag=None,
+    )
+
+    class _TwoRowConn(_EmptyConn):
+        async def execute_batch(
+            self, stmts: list[object], *, on_flush: object = None
+        ) -> list[object]:
+            _ = on_flush
+            return [two_res for _ in stmts]
+
+    class _TwoRowEngine(_EmptyEngine):
+        async def acquire(self) -> _TwoRowConn:
+            return _TwoRowConn()
+
+    scoped = ScopedPool(
+        _TwoRowEngine(),  # ty: ignore[invalid-argument-type]
+        role=pgd.Role("app_user"),
+        base_settings=(("role", "app_user"),),
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    with pytest.raises(pgd.MultipleResultsError, match="region"):
+        await scoped.one_or_none(pgd.select(Region))
