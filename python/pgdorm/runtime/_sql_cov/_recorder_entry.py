@@ -13,7 +13,12 @@ from pgdorm.query._internal import (
     extract_unprobeable_ack_reason,
 )
 from pgdorm.runtime._sql_cov._report_merge import _canonicalize_callsites, _merge_ack_fail_closed
-from pgdorm.runtime._sql_cov._report_model import SqlBranch, SqlCallsite, SqlQueryCoverage
+from pgdorm.runtime._sql_cov._report_model import (
+    SqlBranch,
+    SqlCallsite,
+    SqlQueryCoverage,
+    _normalize_path_posix,
+)
 from pgdorm.runtime._sql_cov._sql_cov import CoverageSchemaSpec, _path_in_root
 
 _PGDORM_PKG_ROOT = Path(__file__).resolve().parents[2]
@@ -139,12 +144,24 @@ class _MutableQueryEntry:
         return (self.hit_mask & ((1 << n) - 1)) == ((1 << n) - 1)
 
     def freeze(self, *, root_path: Path | None = None) -> SqlQueryCoverage:
-        del root_path
+        callsites = (
+            [
+                SqlCallsite(
+                    file=_normalize_path_posix(cs.file, root_path),
+                    line=cs.line,
+                    function=cs.function,
+                    is_definition=cs.is_definition,
+                )
+                for cs in self.callsites
+            ]
+            if root_path is not None
+            else self.callsites
+        )
         return SqlQueryCoverage(
             shape_hash=self.meta.shape_hash,
             sql=self.meta.sql,
             op_tag=self.op_tag,
-            callsites=_canonicalize_callsites(self.callsites),
+            callsites=_canonicalize_callsites(callsites),
             branches=self.meta.branches,
             hit_mask=self.hit_mask,
             hit_counts=tuple(self.hit_counts),

@@ -5,8 +5,8 @@ from types import TracebackType
 from typing import Self, overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, Expr, ExprBase, Role, Table
-from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.model import BoundCol, Col, Expr, ExprBase, Role, Table
+from pgdorm.query import BoundQuery, CompiledQuery, ReadQuery, Select, select_expr
 from pgdorm.runtime._exec import (
     Connection,
     MissingErrorArg,
@@ -167,10 +167,8 @@ class ReadPool:
         return self._engine.channel_binding
 
     def __repr__(self) -> str:
-        return (
-            f"{type(self).__name__}(mode={self._pool_mode.value!r}, "
-            f"dsn={self._engine.redacted_dsn!r})"
-        )
+        mode = self._pool_mode.value
+        return f"{type(self).__name__}(mode={mode!r}, dsn={self._engine.redacted_dsn!r})"
 
     async def __aenter__(self) -> Self:
         return self
@@ -202,6 +200,9 @@ class ReadPool:
     def compile(self, stmt: object) -> CompiledQuery:
         return compile_for_pool(stmt, self._search_path)
 
+    def _compile(self, stmt: object) -> CompiledQuery:
+        return self.compile(stmt)
+
     def as_role(
         self,
         role: Role,
@@ -218,12 +219,14 @@ class ReadPool:
             pool_mode=self._pool_mode,
         )
 
-    async def all[T](self, stmt: ReadQuery[T]) -> list[T]:
+    async def all[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> list[T]:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(self._engine, stmt, compiled, read_only=True)
         return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
 
-    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
+    async def one[T](
+        self, stmt: ReadQuery[T] | BoundQuery[T], *, error: MissingErrorArg = None
+    ) -> T:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(self._engine, stmt, compiled, read_only=True)
         return check_one(
@@ -234,7 +237,7 @@ class ReadPool:
             error=error,
         )  # ty: ignore[invalid-explicit-return]
 
-    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
+    async def one_or_none[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> T | None:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(self._engine, stmt, compiled, read_only=True)
         return check_one_or_none(
@@ -327,7 +330,10 @@ class ReadPool:
     async def exists(self, target: type[Table], pk_value: PgKeyValue) -> bool: ...
 
     @overload
-    async def exists[V](self, target: BoundCol[Table, V], pk_value: V) -> bool: ...
+    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
+
+    @overload
+    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
 
     async def exists(self, target: object, value: object = _MISSING) -> bool:
         stmt, compiled = prepare_exists_query(
@@ -357,12 +363,9 @@ class ReadPool:
         compiled = compile_for_pool(stmt, self._search_path)
         local_settings: tuple[tuple[str, str], ...] = ()
         if options is not None and (options.role is not None or options.local_settings is not None):
-            prepared = prepare_tx_settings(
-                options.local_settings,
-                role=options.role if isinstance(options.role, Role) else None,
-            )
-            if prepared is not None:
-                local_settings = tuple(prepared.items())
+            role = options.role if isinstance(options.role, Role) else None
+            prepared = prepare_tx_settings(options.local_settings, role=role)
+            local_settings = tuple(prepared.items()) if prepared is not None else ()
         conn = await self._engine.acquire()
         try:
             return await run_explain_on_conn(

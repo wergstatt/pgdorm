@@ -6,8 +6,8 @@ from types import TracebackType
 from typing import Any, Self, overload
 
 from pgdorm.enums import PoolMode
-from pgdorm.model import BoundCol, Expr, ExprBase, Table
-from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
+from pgdorm.query import BoundQuery, CompiledQuery, ReadQuery, Select, select_expr
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
@@ -64,10 +64,12 @@ class ReadPipeline:
         "_commit",
         "_engine",
         "_entries",
+        "_has_stage",
         "_local_settings",
         "_pool_mode",
         "_read_only",
         "_search_path",
+        "_standalone_temps",
         "_tx",
         "_waves",
     )
@@ -92,6 +94,8 @@ class ReadPipeline:
         self._local_settings = tuple(local_settings)
         self._entries: list[_QueuedOp] = []
         self._waves: list[Callable[[Self], None]] = []
+        self._has_stage = False
+        self._standalone_temps: set[str] = set()
 
     @property
     def _owner_tx(self) -> object:
@@ -141,7 +145,7 @@ class ReadPipeline:
         )
         return handle
 
-    def add[T](self, stmt: ReadQuery[T]) -> PipeHandle[T]:
+    def add[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> PipeHandle[T]:
         compiled = compile_statement(stmt, search_path=self._search_path)
         return self._enqueue(stmt, compiled)  # ty: ignore[invalid-explicit-return]
 
@@ -162,7 +166,10 @@ class ReadPipeline:
     def exists(self, target: type[Table], pk_value: PgKeyValue) -> PipeHandle[bool]: ...
 
     @overload
-    def exists[V](self, target: BoundCol[Table, V], pk_value: V) -> PipeHandle[bool]: ...
+    def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> PipeHandle[bool]: ...
+
+    @overload
+    def exists[V](self, target: Col[V], pk_value: V) -> PipeHandle[bool]: ...
 
     def exists(self, target: object, value: object = _MISSING) -> PipeHandle[bool]:
         stmt, compiled = prepare_exists_query(
@@ -268,6 +275,7 @@ class ReadPipeline:
         need_tx = (
             self._read_only
             or has_timeout
+            or self._has_stage
             or bool(self._local_settings)
             or bool(make_search_path_prefix(self._engine))
         )
@@ -283,22 +291,32 @@ class ReadPipeline:
     async def _flush_standalone_probed(self, ops: list[_QueuedOp]) -> None:
         _, _, has_timeout = expand_pipeline_ops(ops)
         prefix, need_tx = self._build_standalone_prefix(has_timeout=has_timeout)
-        conn = await self._engine.acquire()
-        try:
-            op_res = await run_probed_pipeline_ops(
-                conn,
-                self._engine,
-                ops,
-                prefix=prefix,
-                commit=need_tx,
-                in_tx=False,
-                local_settings=self._local_settings,
-            )
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
-        finally:
-            self._engine.release(conn)
-        _resolve_handles(ops, op_res)
+        for attempt in range(2):
+            conn = await self._engine.acquire()
+            try:
+                op_res = await run_probed_pipeline_ops(
+                    conn,
+                    self._engine,
+                    ops,
+                    prefix=prefix,
+                    commit=need_tx,
+                    in_tx=False,
+                    local_settings=self._local_settings,
+                )
+            except BaseException as exc:
+                await rollback_if_in_tx(conn)
+                err = translate_wire_error(exc)
+                if attempt == 0 and getattr(err, "sqlstate", None) in ("0A000", "26000"):
+                    conn.clear_prepared_cache()
+                    continue
+                raise err from exc
+            else:
+                if self._standalone_temps:
+                    conn.initialized_temps.update(self._standalone_temps)
+                _resolve_handles(ops, op_res)
+                return
+            finally:
+                self._engine.release(conn)
 
     async def _flush_standalone(self, ops: list[_QueuedOp]) -> None:
         if is_sql_cov_active():
@@ -322,6 +340,8 @@ class ReadPipeline:
             except BaseException as exc:
                 raise translate_wire_error(exc) from exc
             else:
+                if self._standalone_temps:
+                    conn.initialized_temps.update(self._standalone_temps)
                 _resolve_handles(ops, [results[offset + idx] for idx in op_indices])
                 return
             finally:

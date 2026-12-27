@@ -97,7 +97,7 @@ def build_notify_stmt(channel_name: str, wire_payload: str) -> Select[tuple[obje
 
 _GET_CACHE: dict[
     tuple[type[Table], str, str | None],
-    tuple[ColBase, Select[object], PreparedQuery[object]],
+    tuple[ColBase, Select[Table], PreparedQuery[Table]],
 ] = {}
 _EXISTS_CACHE: dict[tuple[type[Table], str, str | None], PreparedQuery[object]] = {}
 
@@ -162,7 +162,7 @@ def _col_param_ref(col: ColBase) -> ParamRef[object]:
 
 def get_pk_template(
     tbl: type[Table], search_path: str | None
-) -> tuple[ColBase, Select[object], PreparedQuery[object]]:
+) -> tuple[ColBase, Select[Table], PreparedQuery[Table]]:
     col = _single_pk_col(tbl, "get")
     key = (tbl, col.name, search_path)
     cached = _GET_CACHE.get(key)
@@ -232,7 +232,7 @@ def prepare_exists_query(
 
 
 def _apply_returning(
-    stmt: Insert[object] | Update[object] | Delete[object],
+    stmt: Insert[Table] | Update[Table] | Delete[Table],
     tbl: type[Table],
     into: object,
 ) -> Returning[object]:

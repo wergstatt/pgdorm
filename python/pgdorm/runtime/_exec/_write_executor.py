@@ -38,7 +38,7 @@ from pgdorm.runtime._exec._exec_helpers import (
     _build_missing_error,
     extract_query_error_context,
 )
-from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_on_conn
+from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_in_tx
 from pgdorm.runtime._exec._read_executor import hydrate_result
 from pgdorm.runtime._primitives import (
     BINARY_CAPABLE_OIDS,
@@ -205,9 +205,7 @@ async def _exec_compiled_in_tx(
     prefix: Sequence[WireStmt] = (),
 ) -> WireStmtResult:
     if is_sql_cov_active():
-        if prefix:
-            await conn.execute_batch(list(prefix), on_flush=engine.record_flush)
-        return await run_probed_on_conn(conn, engine, stmt, compiled, in_tx=True)
+        return await run_probed_in_tx(conn, engine, stmt, compiled, pre_stmts=prefix)
     wire = compiled_to_wire(compiled)
     batch = [*prefix, wire]
     return (await conn.execute_batch(batch, on_flush=engine.record_flush))[-1]

@@ -1,5 +1,6 @@
 """Read-write `Transaction` supporting DML, COPY IN, staging, locks, and keyed fixpoint loops."""
 
+import dataclasses
 from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import timedelta
 from typing import overload
@@ -304,10 +305,15 @@ class Transaction(ReadTransaction):
         create_ddl = ensure_temp_table_initialized(self._conn, table) and (
             key not in self._tx_temp_tables
         )
+        eff_opts = (
+            dataclasses.replace(options, index_on=())
+            if (not create_ddl and options is not None and options.index_on)
+            else options
+        )
         compiled_batch = compile_stage_batch(
             table,
             rows,
-            options=options,
+            options=eff_opts,
             by_name=bool(options.by_name) if options is not None else False,
             exclude=options.exclude if options is not None else None,
             pool_mode=self._pool_mode,

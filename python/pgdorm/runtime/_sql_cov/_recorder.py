@@ -20,7 +20,12 @@ from pgdorm.runtime._sql_cov._recorder_entry import (
     inspect_coverage,
 )
 from pgdorm.runtime._sql_cov._report_merge import _canonicalize_callsites
-from pgdorm.runtime._sql_cov._report_model import SqlBranch, SqlCallsite, SqlQueryCoverage
+from pgdorm.runtime._sql_cov._report_model import (
+    SqlBranch,
+    SqlCallsite,
+    SqlQueryCoverage,
+    _normalize_path_posix,
+)
 from pgdorm.runtime._sql_cov._sql_cov import (
     _PAUSED,
     _SCOPED_RECORDERS,
@@ -353,12 +358,22 @@ class SqlCoverageRecorder:
             if inspected.shape_hash in seen_hashes:
                 continue
             seen_hashes.add(inspected.shape_hash)
+            out_cs = (
+                SqlCallsite(
+                    file=_normalize_path_posix(def_cs.file, self._root_path),
+                    line=def_cs.line,
+                    function=def_cs.function,
+                    is_definition=True,
+                )
+                if self._root_path is not None
+                else def_cs
+            )
             out.append(
                 SqlQueryCoverage(
                     shape_hash=inspected.shape_hash,
                     sql=inspected.sql,
                     op_tag=inspected.op_tag,
-                    callsites=(def_cs,),
+                    callsites=(out_cs,),
                     branches=inspected.branches,
                     hit_mask=0,
                     hit_counts=(0,) * len(inspected.branches),

@@ -97,21 +97,27 @@ async def run_pool_query(
         return await execute_standalone_compiled(
             engine, compiled, read_only=read_only, local_settings=local_settings
         )
-    conn = await engine.acquire()
-    try:
-        return await run_probed_on_conn(
-            conn,
-            engine,
-            stmt,
-            compiled,
-            in_tx=False,
-            read_only=read_only,
-            local_settings=local_settings,
-        )
-    except BaseException as exc:
-        raise translate_wire_error(exc) from exc
-    finally:
-        engine.release(conn)
+    for attempt in range(3):
+        conn = await engine.acquire()
+        try:
+            return await run_probed_on_conn(
+                conn,
+                engine,
+                stmt,
+                compiled,
+                in_tx=False,
+                read_only=read_only,
+                local_settings=local_settings,
+            )
+        except BaseException as exc:
+            err = translate_wire_error(exc)
+            if attempt < 2 and getattr(err, "sqlstate", None) in ("0A000", "26000"):
+                conn.clear_prepared_cache()
+                continue
+            raise err from exc
+        finally:
+            engine.release(conn)
+    raise AssertionError("unreachable")
 
 
 async def _run_server_json(

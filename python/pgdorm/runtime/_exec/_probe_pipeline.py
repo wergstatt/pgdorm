@@ -85,7 +85,7 @@ async def _run_single_probed_op(
     stmt = op.stmt
     compiled = op.compiled
     wire = op.wire
-    if getattr(compiled, "op_tag", None) == "ddl":
+    if stmt is None or getattr(compiled, "op_tag", None) == "ddl":
         return (
             await conn.execute_batch(
                 [wire], on_flush=flushes.append, stmt_offset=-(stmt_offset + idx)

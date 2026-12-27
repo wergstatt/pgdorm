@@ -222,6 +222,13 @@ def expand_pipeline_ops(ops: Sequence[_PipelineOpProto]) -> tuple[list[WireStmt]
     return wires, indices, True
 
 
+async def close_active_stream(stream: object) -> None:
+    if stream is not None:
+        aclose = getattr(stream, "aclose", None)
+        if callable(aclose):
+            await aclose()
+
+
 async def rollback_if_in_tx(conn: PgConnection) -> None:
     if conn.tx_status in (b"T", b"E") and not conn.is_closed and not conn.poisoned:
         try:

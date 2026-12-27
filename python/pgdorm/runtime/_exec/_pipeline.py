@@ -1,11 +1,12 @@
 """1-RTT read-write pipeline (`Pipeline`) supporting DML shortcuts, staging, locks, and NOTIFY."""
 
+import dataclasses
 from collections.abc import Sequence
 from datetime import timedelta
 from typing import overload
 
 from pgdorm.enums import OnCommit, PoolMode, TableLockMode
-from pgdorm.model import BoundCol, Create, Patch, QueryBuildError, Table
+from pgdorm.model import BoundCol, Create, Patch, Table
 from pgdorm.query import Executable, StageOptions
 from pgdorm.query._internal import (
     compile_lock_table_batch,
@@ -187,14 +188,23 @@ class Pipeline(ReadPipeline):
         )
         return self.add(stmt)
 
+    def _record_stage_temp(self, table: type[Table], key: str, *, create_ddl: bool) -> None:
+        is_delete_rows = getattr(table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS
+        if self._tx is not None:
+            self._tx._tx_temp_tables.add(key)
+            if create_ddl and is_delete_rows:
+                self._tx._pending_temp_tables.add(key)
+        else:
+            self._has_stage = True
+            if is_delete_rows:
+                self._standalone_temps.add(key)
+
     def stage(
         self,
         table: type[Table],
         rows: Sequence[object],
         options: StageOptions | None = None,
     ) -> None:
-        if self._tx is None:
-            raise QueryBuildError("stage() requires an active transaction")
         if (
             self._pool_mode is PoolMode.TRANSACTION
             and getattr(table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS
@@ -204,22 +214,27 @@ class Pipeline(ReadPipeline):
                 "pool_mode=PoolMode.TRANSACTION"
             )
         key = f"{getattr(table, '__pg_schema__', 'pg_temp')}.{table.__pg_table__}"
-        create_ddl = ensure_temp_table_initialized(self._tx._conn, table) and (
-            key not in self._tx._tx_temp_tables
+        create_ddl = True
+        if self._tx is not None:
+            create_ddl = ensure_temp_table_initialized(self._tx._conn, table) and (
+                key not in self._tx._tx_temp_tables
+            )
+        eff_opts = (
+            dataclasses.replace(options, index_on=())
+            if (not create_ddl and options is not None and options.index_on)
+            else options
         )
         compiled_batch = compile_stage_batch(
             table,
             rows,
-            options=options,
+            options=eff_opts,
             by_name=bool(options.by_name) if options is not None else False,
             exclude=options.exclude if options is not None else None,
             pool_mode=self._pool_mode,
         )
         if not create_ddl and compiled_batch:
             compiled_batch = compiled_batch[1:]
-        self._tx._tx_temp_tables.add(key)
-        if create_ddl and getattr(table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS:
-            self._tx._pending_temp_tables.add(key)
+        self._record_stage_temp(table, key, create_ddl=create_ddl)
         for q in compiled_batch:
             self._enqueue(None, q, with_handle=False)
 

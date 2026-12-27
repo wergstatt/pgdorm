@@ -179,12 +179,12 @@ class Trace:
 
     def format_report(self) -> str:
         lines = [
-            f"Trace: {self.rtts} RTT(s), {self.statement_count} stmt(s), "
+            f"pgdorm Trace: {self.rtts} RTT(s), {self.statement_count} stmt(s), "
             f"{self.bytes_sent}B tx / {self.bytes_recv}B rx, {self.wall_us}us",
         ]
-        for idx, ev in enumerate(self._events):
+        for idx, ev in enumerate(self._events, start=1):
             lines.append(
-                f"  Flush #{idx}: sync={ev.sync_count} stmts={len(ev.statements)} "
+                f"  Flush {idx}: sync={ev.sync_count} stmts={len(ev.statements)} "
                 f"tx={ev.bytes_sent}B rx={ev.bytes_recv}B wall={ev.wall_us}us"
             )
             for st in ev.statements:

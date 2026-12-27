@@ -14,21 +14,20 @@ from pgdorm.runtime._exec._exec_helpers import (
     rollback_if_in_tx,
     wrap_tx_timeout_batch,
 )
+from pgdorm.runtime._exec._probe_schema import decode_probe_hits as _decode_probe_hits
+from pgdorm.runtime._exec._probe_schema import encode_probe_wire as _encode_probe_wire
 from pgdorm.runtime._exec._probe_schema import (
     lookup_safe_functions,
     record_schema_cov_after_dml,
 )
+from pgdorm.runtime._exec._probe_schema import merge_probe_flushes as _merge_flushes
 from pgdorm.runtime._primitives import (
     BatchFlushSummary,
-    ExecutedStmtInfo,
     PgConnection,
     PgWireError,
     PoolEngine,
     WireStmt,
     WireStmtResult,
-    decode_data_row,
-    encode_param,
-    oid_for_pg_type_name,
     translate_wire_error,
 )
 from pgdorm.runtime._sql_cov import (
@@ -46,76 +45,11 @@ class _ProbeContext:
     read_only: bool = False
     local_settings: tuple[tuple[str, str], ...] = ()
     silent_main: bool = False
+    pre_stmts: tuple[WireStmt, ...] = ()
 
 
 def is_sql_cov_active() -> bool:
     return _STATE.active > 0 and _PAUSED.get() <= 0
-
-
-def _encode_probe_wire(probe: object) -> WireStmt:
-    probe_sql: str = str(getattr(probe, "probe_sql", ""))
-    params_in: Sequence[object] = getattr(probe, "probe_params", ())
-    param_types: Sequence[str] = getattr(probe, "probe_param_types", ())
-    param_oids_raw: Sequence[int] = getattr(probe, "probe_param_oids", ())
-    enc_params: list[bytes | None] = []
-    fmts: list[int] = []
-    oids: list[int] = []
-    for i, val in enumerate(params_in):
-        oid = param_oids_raw[i] if i < len(param_oids_raw) else 0
-        if oid == 0 and i < len(param_types):
-            oid = oid_for_pg_type_name(param_types[i])
-        p, f = encode_param(val, oid)
-        enc_params.append(p)
-        fmts.append(f)
-        oids.append(oid)
-    return WireStmt(
-        sql=probe_sql,
-        params=tuple(enc_params),
-        param_formats=tuple(fmts),
-        param_oids=tuple(oids),
-        result_binary=True,
-        cacheable=False,
-        silent=True,
-    )
-
-
-def _decode_probe_hits(res: WireStmtResult) -> list[bool]:
-    if not res.raw_rows or not res.columns:
-        return []
-    col_oids = tuple(c.type_oid for c in res.columns)
-    col_fmts = tuple(c.format_code for c in res.columns)
-    row = decode_data_row(res.raw_rows[0], col_oids, col_fmts)
-    if len(row) == 1 and isinstance(row[0], (list, tuple)):
-        return [bool(v) for v in row[0]]
-    return [bool(v) for v in row]
-
-
-def _merge_flushes(
-    flushes: list[BatchFlushSummary],
-    *,
-    err_sqlstate: str | None = None,
-    err_message: str | None = None,
-) -> BatchFlushSummary | None:
-    if not flushes and err_sqlstate is None:
-        return None
-    stmts: list[ExecutedStmtInfo] = []
-    tx_b = rx_b = wall = 0
-    for f in flushes:
-        stmts.extend(f.statements)
-        tx_b += f.bytes_sent
-        rx_b += f.bytes_recv
-        wall += f.wall_us
-    if not stmts and err_sqlstate is None:
-        return None
-    return BatchFlushSummary(
-        sync_count=1,
-        bytes_sent=tx_b,
-        bytes_recv=rx_b,
-        wall_us=max(1, wall),
-        statements=tuple(stmts),
-        error_sqlstate=err_sqlstate,
-        error_message=err_message,
-    )
 
 
 def _needs_standalone_tx(
@@ -208,6 +142,25 @@ async def run_probed_on_conn(
     return await _run_probed_impl(conn, engine, stmt, compiled, ctx, wire_compiled=wire_compiled)
 
 
+async def run_probed_in_tx(
+    conn: PgConnection,
+    engine: PoolEngine,
+    stmt: object,
+    compiled: CompiledQuery,
+    *,
+    local_settings: Sequence[tuple[str, str]] = (),
+    wire_compiled: CompiledQuery | None = None,
+    pre_stmts: Sequence[WireStmt] = (),
+) -> WireStmtResult:
+    """Execute `compiled` inside a transaction with fused `pre_stmts` and SQL coverage."""
+    ctx = _ProbeContext(
+        in_tx=True,
+        local_settings=tuple(local_settings),
+        pre_stmts=tuple(pre_stmts),
+    )
+    return await _run_probed_impl(conn, engine, stmt, compiled, ctx, wire_compiled=wire_compiled)
+
+
 async def run_probed_silent(
     conn: PgConnection,
     engine: PoolEngine,
@@ -247,7 +200,8 @@ def _build_unprobed_batch(
     timeout_ms: int | None = getattr(compiled, "timeout_ms", None)
     main = compiled_to_wire(compiled, silent=ctx.silent_main)
     if ctx.in_tx:
-        return wrap_tx_timeout_batch(main, timeout_ms)
+        tx_batch, tx_idx = wrap_tx_timeout_batch(main, timeout_ms)
+        return [*ctx.pre_stmts, *tx_batch], len(ctx.pre_stmts) + tx_idx
     if _needs_standalone_tx(
         engine, read_only=ctx.read_only, local_settings=ctx.local_settings, timeout_ms=timeout_ms
     ):
@@ -358,6 +312,8 @@ async def _begin_standalone_probe_tx(
     capture: Callable[[BatchFlushSummary], None] | None,
 ) -> None:
     if ctx.in_tx:
+        if ctx.pre_stmts:
+            await conn.execute_batch(list(ctx.pre_stmts), on_flush=capture)
         return
     pre = _build_standalone_prefix(
         engine,

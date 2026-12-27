@@ -6,10 +6,15 @@ from pgdorm.model import Table
 from pgdorm.query import CompiledQuery
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire
 from pgdorm.runtime._primitives import (
+    BatchFlushSummary,
+    ExecutedStmtInfo,
     PgConnection,
     PoolEngine,
     WireStmt,
+    WireStmtResult,
     decode_data_row,
+    encode_param,
+    oid_for_pg_type_name,
 )
 from pgdorm.runtime._sql_cov import (
     SqlBranch,
@@ -30,6 +35,72 @@ _PG_PROC_SQL = (
     "JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace "
     "WHERE n.nspname NOT IN ('pg_toast')"
 )
+
+
+def encode_probe_wire(probe: object) -> WireStmt:
+    probe_sql: str = str(getattr(probe, "probe_sql", ""))
+    params_in: Sequence[object] = getattr(probe, "probe_params", ())
+    param_types: Sequence[str] = getattr(probe, "probe_param_types", ())
+    param_oids_raw: Sequence[int] = getattr(probe, "probe_param_oids", ())
+    enc_params: list[bytes | None] = []
+    fmts: list[int] = []
+    oids: list[int] = []
+    for i, val in enumerate(params_in):
+        oid = param_oids_raw[i] if i < len(param_oids_raw) else 0
+        if oid == 0 and i < len(param_types):
+            oid = oid_for_pg_type_name(param_types[i])
+        p, f = encode_param(val, oid)
+        enc_params.append(p)
+        fmts.append(f)
+        oids.append(oid)
+    return WireStmt(
+        sql=probe_sql,
+        params=tuple(enc_params),
+        param_formats=tuple(fmts),
+        param_oids=tuple(oids),
+        result_binary=True,
+        cacheable=False,
+        silent=True,
+    )
+
+
+def decode_probe_hits(res: WireStmtResult) -> list[bool]:
+    if not res.raw_rows or not res.columns:
+        return []
+    col_oids = tuple(c.type_oid for c in res.columns)
+    col_fmts = tuple(c.format_code for c in res.columns)
+    row = decode_data_row(res.raw_rows[0], col_oids, col_fmts)
+    if len(row) == 1 and isinstance(row[0], (list, tuple)):
+        return [bool(v) for v in row[0]]
+    return [bool(v) for v in row]
+
+
+def merge_probe_flushes(
+    flushes: list[BatchFlushSummary],
+    *,
+    err_sqlstate: str | None = None,
+    err_message: str | None = None,
+) -> BatchFlushSummary | None:
+    if not flushes and err_sqlstate is None:
+        return None
+    stmts: list[ExecutedStmtInfo] = []
+    tx_b = rx_b = wall = 0
+    for f in flushes:
+        stmts.extend(f.statements)
+        tx_b += f.bytes_sent
+        rx_b += f.bytes_recv
+        wall += f.wall_us
+    if not stmts and err_sqlstate is None:
+        return None
+    return BatchFlushSummary(
+        sync_count=1,
+        bytes_sent=tx_b,
+        bytes_recv=rx_b,
+        wall_us=max(1, wall),
+        statements=tuple(stmts),
+        error_sqlstate=err_sqlstate,
+        error_message=err_message,
+    )
 
 
 class _ConnSilentExecutor:

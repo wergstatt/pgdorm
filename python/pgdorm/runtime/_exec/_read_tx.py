@@ -5,8 +5,8 @@ from collections.abc import AsyncIterator
 from typing import overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, Expr, ExprBase, Table
-from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
+from pgdorm.query import BoundQuery, CompiledQuery, ReadQuery, Select, select_expr
 from pgdorm.query._internal import (
     CompiledDdl,
     compile_statement,
@@ -21,12 +21,13 @@ from pgdorm.runtime._exec._compile_wire import (
 from pgdorm.runtime._exec._exec_helpers import (
     MissingErrorArg,
     OnCommitCb,
+    close_active_stream,
     run_on_commit_callbacks,
     wrap_tx_timeout_batch,
 )
 from pgdorm.runtime._exec._probe_wire import (
     is_sql_cov_active,
-    run_probed_on_conn,
+    run_probed_in_tx,
 )
 from pgdorm.runtime._exec._read_executor import (
     _extract_server_json,
@@ -134,15 +135,12 @@ class ReadTransaction:
         self._require_open()
 
     def _build_begin_prefix(self) -> list[WireStmt]:
-        stmts: list[WireStmt] = [
-            WireStmt(
-                sql=build_begin_sql(
-                    isolation=self._options.isolation,
-                    read_only=self._options.read_only,
-                    deferrable=self._options.deferrable,
-                )
-            ),
-        ]
+        sql = build_begin_sql(
+            isolation=self._options.isolation,
+            read_only=self._options.read_only,
+            deferrable=self._options.deferrable,
+        )
+        stmts: list[WireStmt] = [WireStmt(sql=sql)]
         pairs: list[tuple[str, str]] = []
         if self._pool_mode is PoolMode.TRANSACTION and self._engine.search_path_sql is not None:
             pairs.append(("search_path", self._engine.search_path_sql))
@@ -151,12 +149,8 @@ class ReadTransaction:
         return stmts
 
     async def _drain_active_stream(self) -> None:
-        st = self._active_stream
-        if st is not None:
-            self._active_stream = None
-            aclose = getattr(st, "aclose", None)
-            if callable(aclose):
-                await aclose()
+        st, self._active_stream = self._active_stream, None
+        await close_active_stream(st)
 
     async def _exec_raw(self, stmts: list[WireStmt]) -> list[WireStmtResult]:
         try:
@@ -191,17 +185,18 @@ class ReadTransaction:
         self._require_open()
         await self._drain_active_stream()
         if is_sql_cov_active():
+            pre_stmts: list[WireStmt] = []
             if not self._begun:
-                await self._exec_raw(self._build_begin_prefix())
+                pre_stmts = self._build_begin_prefix()
                 self._begun = True
-            return await run_probed_on_conn(
+            return await run_probed_in_tx(
                 self._conn,
                 self._engine,
                 stmt,
                 compiled,
-                in_tx=True,
                 local_settings=self._local_settings,
                 wire_compiled=wire_compiled,
+                pre_stmts=pre_stmts,
             )
         exec_q = wire_compiled if wire_compiled is not None else compiled
         timeout_ms: int | None = getattr(exec_q, "timeout_ms", None)
@@ -216,12 +211,14 @@ class ReadTransaction:
     def compile(self, stmt: object) -> CompiledQuery:
         return self._compile(stmt)
 
-    async def all[T](self, stmt: ReadQuery[T]) -> list[T]:
+    async def all[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> list[T]:
         compiled = self._compile(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt)
         return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
 
-    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
+    async def one[T](
+        self, stmt: ReadQuery[T] | BoundQuery[T], *, error: MissingErrorArg = None
+    ) -> T:
         compiled = self._compile(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt)
         return check_one(
@@ -232,7 +229,7 @@ class ReadTransaction:
             error=error,
         )  # ty: ignore[invalid-explicit-return]
 
-    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
+    async def one_or_none[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> T | None:
         compiled = self._compile(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt)
         return check_one_or_none(
@@ -301,7 +298,10 @@ class ReadTransaction:
     async def exists(self, target: type[Table], pk_value: PgKeyValue) -> bool: ...
 
     @overload
-    async def exists[V](self, target: BoundCol[Table, V], pk_value: V) -> bool: ...
+    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
+
+    @overload
+    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
 
     async def exists(self, target: object, value: object = _MISSING) -> bool:
         stmt, compiled = prepare_exists_query(

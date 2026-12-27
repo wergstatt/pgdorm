@@ -10,7 +10,7 @@ from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.enums import CheckStatus, IsolationLevel, PoolMode
-from pgdorm.model import Setting, Table
+from pgdorm.model import Table
 from pgdorm.runtime._primitives._wire_types import ExecutedStmtInfo
 
 type PgKeyValue = int | str | UUID | date | datetime | Decimal | bytes
@@ -22,8 +22,13 @@ type TokenProvider = str | Callable[[], str | Awaitable[str]]
 type AfterConnectHook = Callable[[object], Awaitable[None]]
 
 
+class _SettingKey(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
 class LocalSettings(Protocol):
-    def items(self) -> Iterable[tuple[str | Setting[object], SettingValue]]: ...
+    def items(self) -> Iterable[tuple[str | _SettingKey, SettingValue]]: ...
 
 
 MISSING_ARG: object = object()

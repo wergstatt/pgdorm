@@ -4,8 +4,8 @@ from typing import overload
 
 from pgdorm._compat import frozendict
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, Expr, ExprBase, Role, Table
-from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.model import BoundCol, Col, Expr, ExprBase, Role, Table
+from pgdorm.query import BoundQuery, CompiledQuery, ReadQuery, Select, select_expr
 from pgdorm.runtime._exec import (
     MissingErrorArg,
     ReadPipeline,
@@ -90,17 +90,22 @@ class ScopedReadPool:
     def compile(self, stmt: object) -> CompiledQuery:
         return compile_for_pool(stmt, self._search_path)
 
+    def _compile(self, stmt: object) -> CompiledQuery:
+        return self.compile(stmt)
+
     def trace(self) -> Trace:
         return Trace(self._engine.pool_id)
 
-    async def all[T](self, stmt: ReadQuery[T]) -> list[T]:
+    async def all[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> list[T]:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=True, local_settings=self._base_settings
         )
         return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
 
-    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
+    async def one[T](
+        self, stmt: ReadQuery[T] | BoundQuery[T], *, error: MissingErrorArg = None
+    ) -> T:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=True, local_settings=self._base_settings
@@ -113,7 +118,7 @@ class ScopedReadPool:
             error=error,
         )  # ty: ignore[invalid-explicit-return]
 
-    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
+    async def one_or_none[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> T | None:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=True, local_settings=self._base_settings
@@ -230,7 +235,10 @@ class ScopedReadPool:
     async def exists(self, target: type[Table], pk_value: PgKeyValue) -> bool: ...
 
     @overload
-    async def exists[V](self, target: BoundCol[Table, V], pk_value: V) -> bool: ...
+    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
+
+    @overload
+    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
 
     async def exists(self, target: object, value: object = _MISSING) -> bool:
         stmt, compiled = prepare_exists_query(

@@ -5,7 +5,7 @@ from types import TracebackType
 from typing import Literal, Self, overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, Expr, Role, Table
+from pgdorm.model import BoundCol, Col, Expr, Role, Table
 from pgdorm.query import CompiledQuery, Executable, Select
 from pgdorm.runtime._exec import (
     MissingErrorArg,
@@ -173,6 +173,9 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     def compile(self, stmt: object) -> CompiledQuery:
         return self._tx.compile(stmt)
 
+    def _compile(self, stmt: object) -> CompiledQuery:
+        return self.compile(stmt)
+
     def read_only(self) -> ReadPool:
         return self._tx.read_only()
 
@@ -255,7 +258,10 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     async def exists(self, target: type[Table], pk_value: PgKeyValue) -> bool: ...
 
     @overload
-    async def exists[V](self, target: BoundCol[Table, V], pk_value: V) -> bool: ...
+    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
+
+    @overload
+    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
 
     async def exists(self, target: object, value: object = _MISSING) -> bool:
         return await self._tx.exists(target, value)
