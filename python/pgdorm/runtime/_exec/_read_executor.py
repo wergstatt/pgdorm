@@ -1,0 +1,353 @@
+"""Shared read query execution helpers (all/one/scalar/json/stream/explain)."""
+
+import json
+import struct
+from collections.abc import Sequence
+
+from pgdorm.enums import JsonMode
+from pgdorm.model import MultipleResultsError, NoResultError
+from pgdorm.query import CompiledQuery
+from pgdorm.query._internal import compile_statement, hydration_target
+from pgdorm.runtime._exec._compile_wire import (
+    build_begin_sql,
+    compiled_to_wire,
+    execute_standalone_compiled,
+    make_search_path_prefix,
+    make_set_config_stmt,
+    make_set_configs_stmt,
+)
+from pgdorm.runtime._exec._exec_helpers import (
+    MissingErrorArg,
+    QueryErrorContext,
+    extract_query_error_context,
+    pick_one,
+    pick_one_or_none,
+)
+from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_on_conn
+from pgdorm.runtime._primitives import (
+    ExplainOptions,
+    ExplainPlan,
+    ExplainPolicy,
+    PgConnection,
+    PoolEngine,
+    WireStmt,
+    WireStmtResult,
+    decode_data_row,
+    extract_scalar_row,
+    hydrate_rows,
+    parse_explain_plan,
+    rows_to_json_bytes,
+    translate_wire_error,
+)
+
+
+def compile_for_pool(stmt: object, search_path: str | None) -> CompiledQuery:
+    return compile_statement(stmt, search_path=search_path)  # ty: ignore[invalid-argument-type]
+
+
+def check_one[T](
+    rows: list[T],
+    *,
+    op_tag: str | None = None,
+    shape_hash: int | None = None,
+    stmt: object = None,
+    error: MissingErrorArg = None,
+) -> T:
+    ctx = (
+        extract_query_error_context(stmt, shape_hash=shape_hash)
+        if stmt is not None
+        else QueryErrorContext(tag=op_tag, shape_hash=shape_hash)
+    )
+    if op_tag is not None and ctx.tag is None:
+        ctx = QueryErrorContext(table=ctx.table, tag=op_tag, shape_hash=ctx.shape_hash)
+    return pick_one(rows, ctx=ctx, error=error)
+
+
+def check_one_or_none[T](
+    rows: list[T],
+    *,
+    op_tag: str | None = None,
+    shape_hash: int | None = None,
+    stmt: object = None,
+) -> T | None:
+    ctx = (
+        extract_query_error_context(stmt, shape_hash=shape_hash)
+        if stmt is not None
+        else QueryErrorContext(tag=op_tag, shape_hash=shape_hash)
+    )
+    if op_tag is not None and ctx.tag is None:
+        ctx = QueryErrorContext(table=ctx.table, tag=op_tag, shape_hash=ctx.shape_hash)
+    return pick_one_or_none(rows, ctx=ctx)
+
+
+def hydrate_result(res: WireStmtResult, stmt: object) -> list[object]:
+    target = hydration_target(stmt)
+    return hydrate_rows(res.raw_rows, res.columns, target=target)
+
+
+async def run_pool_query(
+    engine: PoolEngine,
+    stmt: object,
+    compiled: CompiledQuery,
+    *,
+    read_only: bool = False,
+    local_settings: Sequence[tuple[str, str]] = (),
+) -> WireStmtResult:
+    if not is_sql_cov_active():
+        return await execute_standalone_compiled(
+            engine, compiled, read_only=read_only, local_settings=local_settings
+        )
+    conn = await engine.acquire()
+    try:
+        return await run_probed_on_conn(
+            conn,
+            engine,
+            stmt,
+            compiled,
+            in_tx=False,
+            read_only=read_only,
+            local_settings=local_settings,
+        )
+    except BaseException as exc:
+        raise translate_wire_error(exc) from exc
+    finally:
+        engine.release(conn)
+
+
+async def _run_server_json(
+    engine: PoolEngine,
+    stmt: object,
+    compiled: CompiledQuery,
+    *,
+    single: bool,
+    allow_none: bool,
+    read_only: bool,
+    local_settings: Sequence[tuple[str, str]],
+) -> bytes | None:
+    wrapped = compiled.wrap_server_json(single=single)
+    if is_sql_cov_active():
+        conn = await engine.acquire()
+        try:
+            res = await run_probed_on_conn(
+                conn,
+                engine,
+                stmt,
+                compiled,
+                in_tx=False,
+                read_only=read_only,
+                local_settings=local_settings,
+                wire_compiled=wrapped,
+            )
+        except BaseException as exc:
+            raise translate_wire_error(exc) from exc
+        finally:
+            engine.release(conn)
+    else:
+        res = await execute_standalone_compiled(
+            engine, wrapped, read_only=read_only, local_settings=local_settings
+        )
+    return _extract_server_json(res, single=single, allow_none=allow_none, compiled=compiled)
+
+
+def _check_single_raw_rows(count: int, *, allow_none: bool, compiled: CompiledQuery) -> bool:
+    if count > 1:
+        raise MultipleResultsError(
+            f"Expected {'at most' if allow_none else 'exactly'} 1 row, got {count}",
+            tag=compiled.op_tag,
+            shape_hash=compiled.shape_hash,
+        )
+    if count == 0:
+        if allow_none:
+            return False
+        raise NoResultError(
+            "Expected exactly 1 row, got 0", tag=compiled.op_tag, shape_hash=compiled.shape_hash
+        )
+    return True
+
+
+async def run_pool_json(
+    engine: PoolEngine,
+    stmt: object,
+    compiled: CompiledQuery,
+    *,
+    mode: JsonMode = JsonMode.CLIENT,
+    single: bool = False,
+    allow_none: bool = False,
+    read_only: bool = False,
+    local_settings: Sequence[tuple[str, str]] = (),
+) -> bytes | None:
+    if not isinstance(mode, JsonMode):
+        raise TypeError(f"mode must be a JsonMode enum member, got {mode!r}")
+    if mode is JsonMode.SERVER:
+        return await _run_server_json(
+            engine,
+            stmt,
+            compiled,
+            single=single,
+            allow_none=allow_none,
+            read_only=read_only,
+            local_settings=local_settings,
+        )
+    res = await run_pool_query(
+        engine, stmt, compiled, read_only=read_only, local_settings=local_settings
+    )
+    if single and not _check_single_raw_rows(
+        len(res.raw_rows), allow_none=allow_none, compiled=compiled
+    ):
+        return None
+    return rows_to_json_bytes(
+        res.raw_rows, res.columns, target=hydration_target(stmt), single=single
+    )
+
+
+def _read_first_json_cell(res: WireStmtResult) -> bytes | None:
+    if not res.raw_rows:
+        return None
+    row_buf = res.raw_rows[0]
+    _, flen = struct.unpack_from("!Hi", row_buf, 0)
+    if flen < 0:
+        return None
+    payload = row_buf[6 : 6 + flen]
+    if res.columns and res.columns[0].type_oid == 3802 and res.columns[0].format_code == 1:
+        payload = payload[1:]
+    return bytes(payload)
+
+
+def _extract_server_json(
+    res: WireStmtResult,
+    *,
+    single: bool,
+    allow_none: bool,
+    compiled: CompiledQuery,
+) -> bytes | None:
+    if single and len(res.raw_rows) > 1:
+        raise MultipleResultsError(
+            f"Expected {'at most' if allow_none else 'exactly'} 1 row, got {len(res.raw_rows)}",
+            tag=compiled.op_tag,
+            shape_hash=compiled.shape_hash,
+        )
+    raw_bytes = _read_first_json_cell(res)
+    if raw_bytes is not None:
+        return raw_bytes
+    if single and not allow_none:
+        raise NoResultError(
+            "Expected exactly 1 row, got 0", tag=compiled.op_tag, shape_hash=compiled.shape_hash
+        )
+    return None if single else b"[]"
+
+
+def build_explain_sql(compiled_sql: str, options: ExplainOptions) -> str:
+    opts = ["FORMAT JSON"]
+    if options.analyze:
+        opts.append("ANALYZE")
+        if not options.timing:
+            opts.append("TIMING OFF")
+    if options.buffers:
+        opts.append("BUFFERS")
+    if options.settings:
+        opts.append("SETTINGS")
+    if options.wal:
+        opts.append("WAL")
+    if options.generic_plan:
+        opts.append("GENERIC_PLAN")
+    return f"EXPLAIN ({', '.join(opts)}) {compiled_sql}"
+
+
+def _build_explain_batch(
+    engine: PoolEngine,
+    explain_wire: WireStmt,
+    opts: ExplainOptions,
+    *,
+    in_tx: bool,
+    force_read_only: bool,
+    local_settings: Sequence[tuple[str, str]],
+) -> tuple[list[WireStmt], int]:
+    batch: list[WireStmt] = []
+    if in_tx:
+        batch.append(WireStmt(sql="SAVEPOINT _pgdorm_explain", cacheable=False, silent=True))
+    else:
+        ro_flag = True if force_read_only else (not opts.analyze)
+        batch.append(WireStmt(sql=build_begin_sql(read_only=ro_flag)))
+        batch.extend(make_search_path_prefix(engine))
+        batch.extend(make_set_configs_stmt(local_settings))
+    if opts.disable_seqscan:
+        batch.append(make_set_config_stmt("enable_seqscan", "off", silent=in_tx))
+    target_idx = len(batch)
+    batch.append(explain_wire)
+    if in_tx:
+        batch.append(
+            WireStmt(sql="ROLLBACK TO SAVEPOINT _pgdorm_explain", cacheable=False, silent=True)
+        )
+        batch.append(
+            WireStmt(sql="RELEASE SAVEPOINT _pgdorm_explain", cacheable=False, silent=True)
+        )
+    else:
+        batch.append(WireStmt(sql="ROLLBACK"))
+    return batch, target_idx
+
+
+async def _cleanup_failed_explain(conn: PgConnection, *, in_tx: bool) -> None:
+    if in_tx and conn.tx_status == b"E":
+        await conn.execute_batch(
+            [
+                WireStmt(sql="ROLLBACK TO SAVEPOINT _pgdorm_explain", cacheable=False, silent=True),
+                WireStmt(sql="RELEASE SAVEPOINT _pgdorm_explain", cacheable=False, silent=True),
+            ]
+        )
+    elif not in_tx and conn.tx_status in (b"T", b"E"):
+        await conn.execute_batch([WireStmt(sql="ROLLBACK", cacheable=False, silent=True)])
+
+
+async def run_explain_on_conn(
+    conn: PgConnection,
+    engine: PoolEngine,
+    compiled: CompiledQuery,
+    *,
+    options: ExplainOptions | None = None,
+    policy: ExplainPolicy | None = None,
+    in_tx: bool = False,
+    force_read_only: bool = False,
+    local_settings: Sequence[tuple[str, str]] = (),
+) -> ExplainPlan:
+    opts = options or ExplainOptions()
+    base_wire = compiled_to_wire(compiled)
+    explain_wire = WireStmt(
+        sql=build_explain_sql(compiled.sql, opts),
+        params=base_wire.params,
+        param_formats=base_wire.param_formats,
+        param_oids=base_wire.param_oids,
+        result_binary=False,
+        cacheable=False,
+    )
+    batch, target_idx = _build_explain_batch(
+        engine,
+        explain_wire,
+        opts,
+        in_tx=in_tx,
+        force_read_only=force_read_only,
+        local_settings=local_settings,
+    )
+    try:
+        results = await conn.execute_batch(batch, on_flush=engine.record_flush)
+    except BaseException:
+        await _cleanup_failed_explain(conn, in_tx=in_tx)
+        raise
+    res = results[target_idx]
+    if res.raw_rows:
+        col_oids = tuple(c.type_oid for c in res.columns)
+        col_fmts = tuple(c.format_code for c in res.columns)
+        val = decode_data_row(res.raw_rows[0], col_oids, col_fmts)[0]
+        raw_json = val if isinstance(val, str) else json.dumps(val)
+    else:
+        raw_json = "[]"
+    return parse_explain_plan(compiled.sql, raw_json, policy=policy)
+
+
+def unpack_scalar_list(rows: list[object]) -> list[object]:
+    return [extract_scalar_row(r) for r in rows]
+
+
+class _ReadExecutor:
+    """Marker base class identifying read-only query executors."""
+
+    __slots__ = ()

@@ -1,0 +1,310 @@
+"""Frozen runtime option, telemetry, pool stats, and doctor report dataclasses."""
+
+import math
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from enum import Enum
+from typing import Protocol, runtime_checkable
+from uuid import UUID
+
+from pgdorm.enums import CheckStatus, IsolationLevel, PoolMode
+from pgdorm.model import Setting, Table
+from pgdorm.runtime._primitives._wire_types import ExecutedStmtInfo
+
+type PgKeyValue = int | str | UUID | date | datetime | Decimal | bytes
+type AdvisoryLockKey = int | str | tuple[int, int]
+type SettingValue = str | int | float | bool | UUID | Decimal | Enum
+type DurationArg = float | timedelta
+type PasswordProvider = str | Callable[[], str | Awaitable[str]]
+type TokenProvider = str | Callable[[], str | Awaitable[str]]
+type AfterConnectHook = Callable[[object], Awaitable[None]]
+
+
+class LocalSettings(Protocol):
+    def items(self) -> Iterable[tuple[str | Setting[object], SettingValue]]: ...
+
+
+MISSING_ARG: object = object()
+
+_ENGINE_VERSION = "0.132.0"
+_MIN_POSTGRES_VERSION = 180_000
+
+
+def engine_version() -> str:
+    return _ENGINE_VERSION
+
+
+def min_postgres_version() -> int:
+    return _MIN_POSTGRES_VERSION
+
+
+def validate_positive_int(value: object, name: str, *, min_val: int = 1) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < min_val:
+        raise ValueError(f"{name} must be >= {min_val}, got {value!r}")
+    return value
+
+
+def validate_duration(
+    value: object,
+    name: str,
+    *,
+    allow_zero: bool = False,
+) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float, timedelta)):
+        raise TypeError(f"{name} must be float seconds or timedelta, got {type(value).__name__}")
+    secs = value.total_seconds() if isinstance(value, timedelta) else float(value)
+    cmp_ok = secs >= 0.0 if allow_zero else secs > 0.0
+    if not math.isfinite(secs) or not cmp_ok:
+        bound = ">= 0" if allow_zero else "> 0"
+        raise ValueError(f"{name} must be a finite duration {bound}, got {value!r}")
+    return secs
+
+
+def duration_to_seconds(value: DurationArg | None) -> float | None:
+    if value is None:
+        return None
+    return value.total_seconds() if isinstance(value, timedelta) else float(value)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PoolConfig:
+    acquire_timeout: DurationArg | None = 30.0
+    max_lifetime: DurationArg | None = None
+    idle_timeout: DurationArg | None = None
+    max_queries: int | None = None
+    max_waiting: int | None = None
+    prepare_threshold: int = 1
+    stmt_cache_capacity: int = 256
+    test_before_acquire: bool = False
+    application_name: str | None = None
+    after_connect: AfterConnectHook | None = None
+    password: PasswordProvider | None = None
+    oauth_token: TokenProvider | None = None
+
+    def __post_init__(self) -> None:
+        validate_duration(self.acquire_timeout, "acquire_timeout")
+        validate_duration(self.max_lifetime, "max_lifetime")
+        validate_duration(self.idle_timeout, "idle_timeout")
+        if self.max_queries is not None:
+            validate_positive_int(self.max_queries, "max_queries", min_val=1)
+        if self.max_waiting is not None:
+            validate_positive_int(self.max_waiting, "max_waiting", min_val=0)
+        validate_positive_int(self.prepare_threshold, "prepare_threshold", min_val=1)
+        cap = validate_positive_int(self.stmt_cache_capacity, "stmt_cache_capacity", min_val=1)
+        if cap > 4096:
+            raise ValueError(f"stmt_cache_capacity must be <= 4096, got {cap}")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TxOptions:
+    isolation: IsolationLevel | None = None
+    read_only: bool | None = None
+    deferrable: bool = False
+    local_settings: LocalSettings | None = None
+    role: object | None = None
+    max_savepoints: int = 64
+    statement_timeout: timedelta | None = None
+    lock_timeout: timedelta | None = None
+    idle_in_transaction_session_timeout: timedelta | None = None
+
+    def __post_init__(self) -> None:
+        validate_positive_int(self.max_savepoints, "max_savepoints", min_val=0)
+        if self.deferrable and self.isolation is not IsolationLevel.SERIALIZABLE:
+            raise ValueError(
+                "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
+            )
+        if self.deferrable and self.read_only is False:
+            raise ValueError(
+                "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
+            )
+        for field_name in (
+            "statement_timeout",
+            "lock_timeout",
+            "idle_in_transaction_session_timeout",
+        ):
+            val = getattr(self, field_name)
+            if val is not None:
+                if not isinstance(val, timedelta):
+                    raise TypeError(
+                        f"{field_name} must be a datetime.timedelta, got {type(val).__name__}"
+                    )
+                if val <= timedelta(0):
+                    raise ValueError(f"{field_name} must be > 0, got {val!r}")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RetryPolicy:
+    max_attempts: int = 3
+    base_delay: DurationArg = 0.05
+    max_delay: DurationArg = 1.0
+
+    def __post_init__(self) -> None:
+        validate_positive_int(self.max_attempts, "max_attempts", min_val=1)
+        validate_duration(self.base_delay, "base_delay", allow_zero=True)
+        validate_duration(self.max_delay, "max_delay", allow_zero=True)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExplainOptions:
+    analyze: bool = False
+    buffers: bool = False
+    settings: bool = False
+    wal: bool = False
+    timing: bool = True
+    generic_plan: bool = False
+    disable_seqscan: bool = False
+    role: object | None = None
+    local_settings: LocalSettings | None = None
+
+    def __post_init__(self) -> None:
+        if self.generic_plan and self.analyze:
+            raise ValueError("cannot combine generic_plan=True with analyze=True")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExplainPolicy:
+    max_total_cost: float | None = None
+    forbid_seq_scan: bool = True
+    forbid_temp_spill: bool = True
+    except_tables: tuple[type[Table], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.forbid_seq_scan, bool):
+            raise TypeError(
+                f"forbid_seq_scan must be a bool, got {type(self.forbid_seq_scan).__name__}"
+            )
+        if not isinstance(self.forbid_temp_spill, bool):
+            raise TypeError(
+                f"forbid_temp_spill must be a bool, got {type(self.forbid_temp_spill).__name__}"
+            )
+        if self.max_total_cost is not None:
+            cost = self.max_total_cost
+            if (
+                isinstance(cost, bool)
+                or not isinstance(cost, (int, float))
+                or not math.isfinite(cost)
+                or cost < 0.0
+            ):
+                raise ValueError(f"max_total_cost must be a finite number >= 0, got {cost!r}")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WireFlushInfo:
+    wave_index: int = 0
+    statements: tuple[ExecutedStmtInfo, ...] = ()
+    sync_count: int = 1
+    bytes_sent: int = 0
+    bytes_recv: int = 0
+    wall_us: int = 0
+    pool_wait_us: int = 0
+    error_sqlstate: str | None = None
+    error_message: str | None = None
+
+
+@runtime_checkable
+class TelemetryHook(Protocol):
+    def on_flush(self, event: WireFlushInfo) -> None: ...
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PoolStats:
+    max_size: int
+    connections_open: int
+    connections_idle: int
+    connections_in_use: int
+    connections_opened: int
+    connections_closed: int
+    queries_executed: int
+    rtts_total: int
+    prepared_hits: int
+    prepared_misses: int
+    errors_total: int
+    wall_us_total: int
+    bytes_sent_total: int = 0
+    bytes_recv_total: int = 0
+
+    @property
+    def prepared_hit_ratio(self) -> float:
+        total = self.prepared_hits + self.prepared_misses
+        return 0.0 if total == 0 else self.prepared_hits / total
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DualPoolStats:
+    tx: PoolStats
+    direct: PoolStats
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class KeyedFixpointResult[T: Table]:
+    table: type[T]
+    rounds: int
+    total_updates: int
+    row_count: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DoctorCheck:
+    name: str
+    status: CheckStatus
+    detail: str
+    remediation: str | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        base: dict[str, object] = {
+            "name": self.name,
+            "status": str(self.status),
+            "detail": self.detail,
+        }
+        return base if self.remediation is None else {**base, "remediation": self.remediation}
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DoctorReport:
+    server_version: str
+    server_version_num: int
+    pool_mode: PoolMode
+    tls_active: bool
+    channel_binding: bool
+    checks: tuple[DoctorCheck, ...]
+    recommended_connect_snippet: str
+
+    @property
+    def ok(self) -> bool:
+        return all(c.status is not CheckStatus.FAIL for c in self.checks)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "ok": self.ok,
+            "server_version": self.server_version,
+            "server_version_num": self.server_version_num,
+            "pool_mode": str(self.pool_mode),
+            "tls_active": self.tls_active,
+            "channel_binding": self.channel_binding,
+            "checks": [c.to_dict() for c in self.checks],
+            "recommended_connect_snippet": self.recommended_connect_snippet,
+        }
+
+    def format_text(self) -> str:
+        lines = [
+            f"pgdorm doctor — PostgreSQL {self.server_version} (mode={self.pool_mode})",
+            f"TLS: {'active' if self.tls_active else 'off'} | "
+            f"Channel binding: {'active' if self.channel_binding else 'off'}",
+            "",
+        ]
+        for chk in self.checks:
+            lines.append(f"  [{str(chk.status).upper()}] {chk.name}: {chk.detail}")
+            if chk.remediation:
+                lines.append(f"    -> {chk.remediation}")
+        lines.extend(
+            [
+                "",
+                "Recommended Pool.connect(...):",
+                f"  {self.recommended_connect_snippet}",
+            ]
+        )
+        return "\n".join(lines)

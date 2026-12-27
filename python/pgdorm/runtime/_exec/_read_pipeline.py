@@ -1,0 +1,328 @@
+"""1-RTT read-only pipeline (`ReadPipeline`) with wavefront support and SQL coverage hooks."""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from types import TracebackType
+from typing import Any, Self, overload
+
+from pgdorm.enums import PoolMode
+from pgdorm.model import BoundCol, Expr, ExprBase, Table
+from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.query._internal import compile_statement, hydration_target
+from pgdorm.runtime._exec._compile_wire import (
+    build_begin_sql,
+    compiled_to_wire,
+    make_search_path_prefix,
+    make_set_configs_stmt,
+)
+from pgdorm.runtime._exec._exec_helpers import (
+    expand_pipeline_ops,
+    extract_query_error_context,
+    rollback_if_in_tx,
+)
+from pgdorm.runtime._exec._probe_pipeline import run_probed_pipeline_ops
+from pgdorm.runtime._exec._probe_wire import is_sql_cov_active
+from pgdorm.runtime._primitives import (
+    MISSING_ARG,
+    PgConnection,
+    PgKeyValue,
+    PgWireError,
+    PipeHandle,
+    PoolEngine,
+    WireStmt,
+    WireStmtResult,
+    hydrate_rows,
+    prepare_exists_query,
+    prepare_get_query,
+    translate_wire_error,
+)
+
+_MISSING = MISSING_ARG
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _QueuedOp:
+    stmt: object
+    compiled: CompiledQuery
+    handle: PipeHandle[object] | None
+    wire: WireStmt
+
+
+def _resolve_handles(ops: list[_QueuedOp], results: list[WireStmtResult]) -> None:
+    for op, res in zip(ops, results, strict=True):
+        if op.handle is None:
+            continue
+        target = op.stmt if isinstance(op.stmt, type) else hydration_target(op.stmt)
+        rows = hydrate_rows(res.raw_rows, res.columns, target=target)
+        op.handle._resolve(rows, res.rows_affected)
+
+
+class ReadPipeline:
+    """1-RTT read-only pipeline fusing statements (and optional BEGIN READ ONLY / COMMIT)."""
+
+    __slots__ = (
+        "_commit",
+        "_engine",
+        "_entries",
+        "_local_settings",
+        "_pool_mode",
+        "_read_only",
+        "_search_path",
+        "_tx",
+        "_waves",
+    )
+
+    def __init__(
+        self,
+        engine: PoolEngine,
+        *,
+        search_path: str | None = None,
+        pool_mode: PoolMode = PoolMode.SESSION,
+        tx: Any = None,  # typing-boundary: ReadTransaction/Transaction circular reference
+        commit: bool = False,
+        read_only: bool = True,
+        local_settings: Sequence[tuple[str, str]] = (),
+    ) -> None:
+        self._engine = engine
+        self._search_path = search_path
+        self._pool_mode = pool_mode
+        self._tx = tx
+        self._commit = commit
+        self._read_only = read_only
+        self._local_settings = tuple(local_settings)
+        self._entries: list[_QueuedOp] = []
+        self._waves: list[Callable[[Self], None]] = []
+
+    @property
+    def _owner_tx(self) -> object:
+        return self._tx
+
+    async def __aenter__(self) -> Self:
+        if self._tx is not None:
+            self._tx._require_open()
+            await self._tx._drain_active_stream()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        if exc_type is not None:
+            self._entries.clear()
+            self._waves.clear()
+            return
+        await self._flush_all_waves(final_commit=self._commit)
+
+    def _enqueue(
+        self,
+        stmt: object,
+        compiled: CompiledQuery,
+        *,
+        unwrap_scalar: bool = False,
+        with_handle: bool = True,
+    ) -> PipeHandle[object]:
+        ctx = extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
+        handle: PipeHandle[object] = PipeHandle(
+            unwrap_scalar=unwrap_scalar,
+            table=ctx.table,
+            tag=compiled.op_tag or ctx.tag,
+            shape_hash=compiled.shape_hash,
+        )
+        wire = compiled_to_wire(compiled)
+        self._entries.append(
+            _QueuedOp(
+                stmt=stmt,
+                compiled=compiled,
+                handle=handle if with_handle else None,
+                wire=wire,
+            )
+        )
+        return handle
+
+    def add[T](self, stmt: ReadQuery[T]) -> PipeHandle[T]:
+        compiled = compile_statement(stmt, search_path=self._search_path)
+        return self._enqueue(stmt, compiled)  # ty: ignore[invalid-explicit-return]
+
+    @overload
+    def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> PipeHandle[T]: ...
+
+    @overload
+    def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> PipeHandle[T]: ...
+
+    def get(self, target: object, pk_value: object) -> PipeHandle[object]:
+        tbl, _, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
+        return self._enqueue(tbl, compiled)
+
+    @overload
+    def exists(self, target: Select[object]) -> PipeHandle[bool]: ...
+
+    @overload
+    def exists(self, target: type[Table], pk_value: PgKeyValue) -> PipeHandle[bool]: ...
+
+    @overload
+    def exists[V](self, target: BoundCol[Table, V], pk_value: V) -> PipeHandle[bool]: ...
+
+    def exists(self, target: object, value: object = _MISSING) -> PipeHandle[bool]:
+        stmt, compiled = prepare_exists_query(
+            target,
+            None if value is _MISSING else value,
+            has_value=(value is not _MISSING),
+            search_path=self._search_path,
+        )
+        return self._enqueue(stmt, compiled, unwrap_scalar=True)  # ty: ignore[invalid-explicit-return]
+
+    @overload
+    def scalar[V](self, stmt: Expr[V]) -> PipeHandle[V]: ...
+
+    @overload
+    def scalar[T](self, stmt: ReadQuery[tuple[T]]) -> PipeHandle[T]: ...
+
+    @overload
+    def scalar(self, stmt: object) -> PipeHandle[object]: ...
+
+    def scalar(self, stmt: object) -> PipeHandle[object]:
+        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
+        compiled = compile_statement(q, search_path=self._search_path)  # ty: ignore[invalid-argument-type]
+        return self._enqueue(q, compiled, unwrap_scalar=True)
+
+    def wave(self, fn: Callable[[Self], None]) -> Callable[[Self], None]:
+        self._waves.append(fn)
+        return fn
+
+    async def flush(self) -> None:
+        await self._flush_all_waves(final_commit=False)
+
+    async def _flush_all_waves(self, *, final_commit: bool) -> None:
+        while True:
+            has_more_waves = bool(self._waves)
+            do_commit = final_commit and not has_more_waves
+            await self._flush_once(do_commit=do_commit)
+            if not self._waves:
+                return
+            next_wave = self._waves.pop(0)
+            next_wave(self)
+
+    async def _flush_once(self, *, do_commit: bool) -> None:
+        ops = self._entries
+        self._entries = []
+        if not ops and not do_commit:
+            return
+        if self._tx is not None:
+            await self._flush_in_tx(ops, do_commit=do_commit)
+            return
+        await self._flush_standalone(ops)
+
+    async def _flush_in_tx_probed(self, ops: list[_QueuedOp], *, do_commit: bool) -> None:
+        tx = self._tx
+        prefix: list[WireStmt] = []
+        if not tx._begun:
+            prefix = tx._build_begin_prefix()
+            tx._begun = True
+        try:
+            op_res = await run_probed_pipeline_ops(
+                tx._conn,
+                self._engine,
+                ops,
+                prefix=prefix,
+                commit=do_commit,
+                in_tx=True,
+                local_settings=tx._local_settings,
+            )
+        except BaseException as exc:
+            raise translate_wire_error(exc) from exc
+        _resolve_handles(ops, op_res)
+        if do_commit:
+            await tx._finish_fused_commit()
+
+    async def _flush_in_tx(self, ops: list[_QueuedOp], *, do_commit: bool) -> None:
+        tx = self._tx
+        if not ops and do_commit and not tx._begun:
+            tx._mark_committed_empty()
+            return
+        if is_sql_cov_active():
+            await self._flush_in_tx_probed(ops, do_commit=do_commit)
+            return
+        batch: list[WireStmt] = []
+        if not tx._begun:
+            batch.extend(tx._build_begin_prefix())
+            tx._begun = True
+        offset = len(batch)
+        op_wires, op_indices, _ = expand_pipeline_ops(ops)
+        batch.extend(op_wires)
+        if do_commit:
+            batch.append(WireStmt(sql="COMMIT"))
+        conn: PgConnection = tx._conn
+        try:
+            results = await conn.execute_batch(
+                batch, on_flush=self._engine.record_flush, stmt_offset=offset
+            )
+        except BaseException as exc:
+            raise translate_wire_error(exc) from exc
+        _resolve_handles(ops, [results[offset + idx] for idx in op_indices])
+        if do_commit:
+            await tx._finish_fused_commit()
+
+    def _build_standalone_prefix(self, *, has_timeout: bool) -> tuple[list[WireStmt], bool]:
+        need_tx = (
+            self._read_only
+            or has_timeout
+            or bool(self._local_settings)
+            or bool(make_search_path_prefix(self._engine))
+        )
+        prefix: list[WireStmt] = []
+        if need_tx:
+            prefix.append(
+                WireStmt(sql=build_begin_sql(read_only=True if self._read_only else None))
+            )
+            prefix.extend(make_search_path_prefix(self._engine))
+            prefix.extend(make_set_configs_stmt(self._local_settings))
+        return prefix, need_tx
+
+    async def _flush_standalone_probed(self, ops: list[_QueuedOp]) -> None:
+        _, _, has_timeout = expand_pipeline_ops(ops)
+        prefix, need_tx = self._build_standalone_prefix(has_timeout=has_timeout)
+        conn = await self._engine.acquire()
+        try:
+            op_res = await run_probed_pipeline_ops(
+                conn,
+                self._engine,
+                ops,
+                prefix=prefix,
+                commit=need_tx,
+                in_tx=False,
+                local_settings=self._local_settings,
+            )
+        except BaseException as exc:
+            raise translate_wire_error(exc) from exc
+        finally:
+            self._engine.release(conn)
+        _resolve_handles(ops, op_res)
+
+    async def _flush_standalone(self, ops: list[_QueuedOp]) -> None:
+        if is_sql_cov_active():
+            await self._flush_standalone_probed(ops)
+            return
+        op_wires, op_indices, has_timeout = expand_pipeline_ops(ops)
+        prefix, need_tx = self._build_standalone_prefix(has_timeout=has_timeout)
+        offset = len(prefix)
+        batch = [*prefix, *op_wires, *([WireStmt(sql="COMMIT")] if need_tx else [])]
+        for attempt in range(2):
+            conn = await self._engine.acquire()
+            try:
+                results = await conn.execute_batch(
+                    batch, on_flush=self._engine.record_flush, stmt_offset=offset
+                )
+            except PgWireError as exc:
+                await rollback_if_in_tx(conn)
+                if attempt == 0 and exc.fields.sqlstate in ("0A000", "26000"):
+                    continue
+                raise translate_wire_error(exc) from exc
+            except BaseException as exc:
+                raise translate_wire_error(exc) from exc
+            else:
+                _resolve_handles(ops, [results[offset + idx] for idx in op_indices])
+                return
+            finally:
+                self._engine.release(conn)
