@@ -296,7 +296,7 @@ def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
         checks=all_checks,
         partition_by=getattr(root, "__pg_partition_by__", None),
         external_partition=getattr(root, "__pg_external_partition__", None) is not None,
-        temp=getattr(root, "__pg_temp_mode__", None),
+        temp_mode=getattr(root, "__pg_temp_mode__", None),
         unlogged=bool(getattr(root, "__pg_unlogged__", False)),
         comment=getattr(root, "__pg_comment__", None),
         preserved_constraints=tuple(getattr(root, "__pg_preserved_constraints__", ())),

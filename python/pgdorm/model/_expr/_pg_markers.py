@@ -285,7 +285,7 @@ RegConfig.SWEDISH = RegConfig("swedish")
 type PgLsn = Annotated[str, _PgMarker("pg_lsn")]
 type Tid = Annotated[tuple[int, int], _PgMarker("tid")]
 type Xid8 = Annotated[int, _PgMarker("xid8")]
-type Oid8 = Annotated[int, _PgMarker("oid")]
+type Oid8 = Annotated[int, _PgMarker("oid8")]
 
 __all__ = [
     "BigInt",

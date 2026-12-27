@@ -36,6 +36,38 @@ type _OrderArg = OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None
 _NILADIC_KEYWORDS = frozenset(
     {"current_user", "session_user", "current_role", "current_schema", "current_catalog"}
 )
+_HEX_CHARS = frozenset("0123456789abcdefABCDEF")
+_U_INT_PG_TYPES = frozenset({"xid", "xid8", "oid8"})
+
+
+def _validate_pg_lsn(value: object) -> None:
+    if not isinstance(value, str):
+        raise TypeError(f"expected str for pg_lsn literal, got {type(value).__name__}")
+    parts = value.split("/")
+    if (
+        len(parts) != 2
+        or not (1 <= len(parts[0]) <= 8 and 1 <= len(parts[1]) <= 8)
+        or any(ch not in _HEX_CHARS for part in parts for ch in part)
+    ):
+        raise ValueError(f"invalid pg_lsn literal: {value!r}")
+
+
+def _validate_tid(value: object) -> None:
+    if not isinstance(value, tuple):
+        raise TypeError(f"expected 2-tuple for PostgreSQL tid, got {type(value).__name__}")
+    if len(value) != 2:
+        raise ValueError(f"tid tuple must have exactly 2 elements, got {len(value)}")
+    if isinstance(value[0], bool) or isinstance(value[1], bool):
+        raise TypeError("cannot bind boolean element in PostgreSQL tid")
+
+
+def _validate_lit_value(value: object, pg_type: str | None) -> None:
+    if pg_type in _U_INT_PG_TYPES and isinstance(value, bool):
+        raise TypeError(f"cannot bind boolean for PostgreSQL {pg_type}")
+    if pg_type == "pg_lsn":
+        _validate_pg_lsn(value)
+    elif pg_type == "tid":
+        _validate_tid(value)
 
 
 class _NowExpr(Expr[datetime]):
@@ -71,6 +103,8 @@ def lit[T](value: T, pg_type: str | CustomType | TypeForm[object] | None = None)
         )
     if resolved_pg is None:
         resolved_pg = infer_scalar_pg_type(value)
+    else:
+        _validate_lit_value(value, resolved_pg)
     return Expr(LitNode(value=value, pg_type=resolved_pg), pg_type=resolved_pg)
 
 

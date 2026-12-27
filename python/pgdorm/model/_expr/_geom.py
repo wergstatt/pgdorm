@@ -49,6 +49,30 @@ class Point:
     def __str__(self) -> str:
         return f"({self.x!r},{self.y!r})"
 
+    @classmethod
+    def __get_pydantic_core_schema__(cls, _source: object, _handler: object) -> object:
+        from pydantic_core import core_schema as cs  # noqa: PLC0415
+
+        td = cs.typed_dict_schema(
+            {
+                "x": cs.typed_dict_field(cs.float_schema(), required=True),
+                "y": cs.typed_dict_field(cs.float_schema(), required=True),
+            },
+            extra_behavior="forbid",
+        )
+
+        def _from_dict(d: dict[str, float]) -> Point:
+            return cls(d.get("x", 0.0), d.get("y", 0.0))
+
+        return cs.union_schema(
+            [
+                cs.is_instance_schema(cls),
+                cs.no_info_after_validator_function(parse_pg_point, cs.str_schema()),
+                cs.no_info_after_validator_function(_from_dict, td),
+            ],
+            serialization=cs.plain_serializer_function_ser_schema(str),
+        )
+
 
 class Box:
     """PostgreSQL `box` normalized with upper-right (`high`) and lower-left (`low`) corners."""
@@ -86,6 +110,35 @@ class Box:
 
     def __str__(self) -> str:
         return f"({self.high},{self.low})"
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, _source: object, handler: object) -> object:
+        from pydantic_core import core_schema as cs  # noqa: PLC0415
+
+        gen = getattr(handler, "generate_schema", None)
+        pt_schema = gen(Point) if callable(gen) else cs.is_instance_schema(Point)
+        td = cs.typed_dict_schema(
+            {
+                "high": cs.typed_dict_field(pt_schema, required=True),
+                "low": cs.typed_dict_field(pt_schema, required=True),
+            },
+            extra_behavior="forbid",
+        )
+
+        def _from_dict(d: dict[str, Point]) -> Box:
+            hi, lo = d.get("high"), d.get("low")
+            if not isinstance(hi, Point) or not isinstance(lo, Point):
+                raise TypeError("Box dict must contain Point 'high' and 'low'")
+            return cls(hi, lo)
+
+        return cs.union_schema(
+            [
+                cs.is_instance_schema(cls),
+                cs.no_info_after_validator_function(parse_pg_box, cs.str_schema()),
+                cs.no_info_after_validator_function(_from_dict, td),
+            ],
+            serialization=cs.plain_serializer_function_ser_schema(str),
+        )
 
 
 def parse_pg_point(text: str) -> Point:

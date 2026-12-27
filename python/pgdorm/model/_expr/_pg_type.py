@@ -47,7 +47,7 @@ _PG_OID_SQL: dict[str, tuple[str, int, int]] = {
     "int8range": ("INT8RANGE", 3926, 3927),
     "jsonpath": ("JSONPATH", 4072, 4073),
     "xid8": ("XID8", 5069, 271),
-    "oid8": ("OID8", 6437, 6438),
+    "oid8": ("OID8", 6437, 6442),
 }
 
 _PG_ALIAS_TO_CANON: dict[str, str] = {
@@ -115,8 +115,6 @@ _PG_CANON_SQL_NAME: dict[str, str] = {
     "int8": "bigint",
     "float4": "real",
     "float8": "double precision",
-    "timestamp": "timestamp without time zone",
-    "timestamptz": "timestamp with time zone",
 }
 
 

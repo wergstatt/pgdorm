@@ -1,5 +1,6 @@
 """Strictly deferred Pydantic v2 core-schema builders for `Table`, `Create[T]`, and `Patch[T]`."""
 
+import re
 from collections.abc import Callable, Mapping
 from typing import Protocol
 
@@ -8,6 +9,7 @@ from pgdorm.model._fields import ColBase
 from pgdorm.model._schema._dto_cache import create_fields_for, patch_meta_for
 
 type _CoreSchema = dict[str, object]
+_NUMERIC_PG_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
 
 
 class _CoreSchemaHandler(Protocol):
@@ -19,17 +21,31 @@ class _JsonSchemaHandler(Protocol):
     def resolve_ref_schema(self, json_schema: object) -> object: ...
 
 
+def _base_col_schema(
+    col: ColBase,
+    handler: _CoreSchemaHandler,
+    str_schema: Callable[..., object],
+    decimal_schema: Callable[..., object],
+) -> object:
+    if not col.pg_type.endswith("[]"):
+        if col.max_length is not None:
+            return str_schema(max_length=col.max_length)
+        if m := _NUMERIC_PG_RE.match(col.pg_type):
+            prec = int(m.group(1))
+            scale = int(m.group(2)) if m.group(2) is not None else None
+            return decimal_schema(max_digits=prec, decimal_places=scale)
+    py_t: object = list[object] if col.pg_type.endswith("[]") else col.py_type
+    return handler.generate_schema(py_t)
+
+
 def _col_core_schema(
     col: ColBase,
     handler: _CoreSchemaHandler,
-    nullable_schema: Callable[[object], object],
+    nullable_schema: Callable[..., object],
     str_schema: Callable[..., object],
+    decimal_schema: Callable[..., object],
 ) -> _CoreSchema:
-    if col.max_length is not None and not col.pg_type.endswith("[]"):
-        inner: object = str_schema(max_length=col.max_length)
-    else:
-        py_t: object = list[object] if col.pg_type.endswith("[]") else col.py_type
-        inner = handler.generate_schema(py_t)
+    inner = _base_col_schema(col, handler, str_schema, decimal_schema)
     if col.nullable:
         inner = nullable_schema(inner)
     if isinstance(inner, Mapping) and col.comment is not None:
@@ -56,29 +72,30 @@ def _apply_js_descriptions(
             prop.update(description=desc)
 
 
-def _wrap_json_schema_description(
+def _wrap_json_schema_meta(
     schema: _CoreSchema,
+    title: str,
     comment: str | None,
     fields_comments: dict[str, str],
 ) -> _CoreSchema:
-    if not comment and not fields_comments:
-        return schema
-
-    def _update(core_schema: object, json_handler: _JsonSchemaHandler) -> object:
-        js = json_handler.resolve_ref_schema(json_handler(core_schema))
-        if isinstance(js, dict):
-            _apply_js_descriptions(js, comment, fields_comments)
-        return js
-
     raw_meta = schema.get("metadata")
     meta: dict[str, object] = dict(raw_meta) if isinstance(raw_meta, Mapping) else {}
-    existing_fns = meta.get("pydantic_js_functions")
-    fn_list = list(existing_fns) if isinstance(existing_fns, (list, tuple)) else []
-    fn_list.append(_update)
-    meta.update(
-        pydantic_js_updates={"description": comment} if comment else {},
-        pydantic_js_functions=fn_list,
-    )
+    updates: dict[str, object] = {"title": title}
+    if comment:
+        updates.update(description=comment)
+    meta.update(pydantic_js_updates=updates)
+    if comment or fields_comments:
+
+        def _update(core_schema: object, json_handler: _JsonSchemaHandler) -> object:
+            js = json_handler.resolve_ref_schema(json_handler(core_schema))
+            if isinstance(js, dict):
+                _apply_js_descriptions(js, comment, fields_comments)
+            return js
+
+        existing_fns = meta.get("pydantic_js_functions")
+        fn_list = list(existing_fns) if isinstance(existing_fns, (list, tuple)) else []
+        fn_list.append(_update)
+        meta.update(pydantic_js_functions=fn_list)
     return {**schema, "metadata": meta}
 
 
@@ -189,13 +206,16 @@ def _build_dto_core_schema(
             and col.default_factory is None
             and not col.is_public_id
         )
-        inner = _col_core_schema(col, handler, cs.nullable_schema, cs.str_schema)  # ty: ignore[invalid-argument-type]
+        inner = _col_core_schema(col, handler, cs.nullable_schema, cs.str_schema, cs.decimal_schema)
         fields[cname] = cs.typed_dict_field(inner, required=req)  # ty: ignore[invalid-argument-type]
         if col.comment is not None:
             comments[cname] = col.comment
 
-    td_raw: _CoreSchema = cs.typed_dict_schema(fields, extra_behavior="forbid")  # ty: ignore[invalid-argument-type,invalid-assignment]
-    td_schema = _wrap_json_schema_description(td_raw, comment, comments)
+    suffix = "Create" if check_required else "Patch"
+    title = f"{target.__name__}{suffix}"
+    ref = f"{target.__module__}.{target.__qualname__}{suffix}:{suffix.lower()}"
+    td_raw: _CoreSchema = cs.typed_dict_schema(fields, extra_behavior="forbid", ref=ref)  # ty: ignore[invalid-argument-type,invalid-assignment]
+    td_schema = _wrap_json_schema_meta(td_raw, title, comment, comments)
 
     def _validate(val: object) -> object:
         if isinstance(val, dto_cls):
@@ -225,7 +245,7 @@ def build_table_core_schema(cls: type[object], handler: _CoreSchemaHandler) -> o
     comments: dict[str, str] = {}
     for cname in col_order:
         col = cols[cname]
-        inner = _col_core_schema(col, handler, cs.nullable_schema, cs.str_schema)  # ty: ignore[invalid-argument-type]
+        inner = _col_core_schema(col, handler, cs.nullable_schema, cs.str_schema, cs.decimal_schema)
         fields[cname] = cs.typed_dict_field(
             inner,  # ty: ignore[invalid-argument-type]
             required=_is_table_field_required(col),
@@ -233,16 +253,16 @@ def build_table_core_schema(cls: type[object], handler: _CoreSchemaHandler) -> o
         if col.comment is not None:
             comments[cname] = col.comment
 
-    td_raw: _CoreSchema = cs.typed_dict_schema(fields, extra_behavior="forbid")  # ty: ignore[invalid-argument-type,invalid-assignment]
-    td_schema = _wrap_json_schema_description(td_raw, comment, comments)
-    return cs.union_schema(
-        [
-            cs.is_instance_schema(cls),
-            cs.with_info_after_validator_function(
-                _make_table_validator(cls),
-                td_schema,  # ty: ignore[invalid-argument-type]
-            ),
-        ],
+    ref = f"{cls.__module__}.{cls.__qualname__}:table"
+    td_raw: _CoreSchema = cs.typed_dict_schema(fields, extra_behavior="forbid", ref=ref)  # ty: ignore[invalid-argument-type,invalid-assignment]
+    td_schema = _wrap_json_schema_meta(td_raw, cls.__name__, comment, comments)
+    validator = cs.with_info_after_validator_function(
+        _make_table_validator(cls),
+        td_schema,  # ty: ignore[invalid-argument-type]
+    )
+    return cs.json_or_python_schema(
+        json_schema=validator,
+        python_schema=cs.union_schema([cs.is_instance_schema(cls), validator]),
         serialization=cs.plain_serializer_function_ser_schema(_make_table_serializer(cls)),
     )
 

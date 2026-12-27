@@ -1,14 +1,12 @@
 """Column default helpers, `UNSET` sentinel, `ServerDefault`, and UUIDv7 generator."""
 
 import math
-import os
-import time as _time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid7
 
 from pgdorm.enums import GeneratedMode, OnDelete, UniqueNulls
 from pgdorm.model._expr._errors import SchemaLintError
@@ -99,17 +97,7 @@ class ServerDefault:
             object.__setattr__(self, "sql", _validate_server_default_sql(self.sql))
 
 
-def new_uuidv7() -> UUID:
-    """Generate a monotonic RFC 9562 UUIDv7 using 48-bit Unix epoch milliseconds."""
-    ms = _time.time_ns() // 1_000_000
-    rand = os.urandom(10)
-    b = bytearray(16)
-    b[0:6] = ms.to_bytes(6, "big")
-    b[6] = 0x70 | (rand[0] & 0x0F)
-    b[7] = rand[1]
-    b[8] = 0x80 | (rand[2] & 0x3F)
-    b[9:16] = rand[3:10]
-    return UUID(bytes=bytes(b))
+new_uuidv7 = uuid7
 
 
 def current_date() -> ServerDefault:
@@ -126,7 +114,7 @@ def uuidv4(*, client_generated: bool = False) -> ServerDefault:
 def uuidv7(*, client_generated: bool = False) -> ServerDefault:
     return ServerDefault(
         sql="uuidv7()",
-        client_factory=new_uuidv7 if client_generated else None,
+        client_factory=uuid7 if client_generated else None,
     )
 
 

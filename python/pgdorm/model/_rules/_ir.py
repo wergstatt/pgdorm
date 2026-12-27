@@ -106,13 +106,17 @@ class TableIrSpec:
     checks: tuple[ResolvedCheck, ...] = ()
     partition_by: object = None
     external_partition: bool = False
-    temp: OnCommit | None = None
+    temp_mode: OnCommit | None = None
     unlogged: bool = False
     comment: str | None = None
     preserved_constraints: tuple[str, ...] = ()
     rls_enabled: bool = False
     rls_forced: bool = False
     policies: tuple[object, ...] = ()
+
+    @property
+    def temp(self) -> OnCommit | None:
+        return self.temp_mode
 
 
 __all__ = [
