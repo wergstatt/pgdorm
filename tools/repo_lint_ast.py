@@ -10,6 +10,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _TYPING_BOUNDARY_RE = re.compile(r"#\s*typing-boundary:\s*\S+")
+_GETATTR_BOUNDARY_RE = re.compile(r"#\s*getattr-boundary:\s*\S+")
+_ALLOWED_PRIVATE_GETATTR_ATTRS: frozenset[str] = frozenset(
+    {"_fields", "_sock", "_pgdorm_test_failed"}
+)
 _ALLOWED_TYPED_DICTS: frozenset[tuple[str, str]] = frozenset(
     {
         ("python/pgdorm/runtime/_primitives/_trace.py", "RawPlanNodeDict"),
@@ -39,6 +43,7 @@ class LintReport:
     typing_cast_count: int = 0
     ty_ignore_count: int = 0
     public_object_count: int = 0
+    getattr_call_count: int = 0
 
     def errors_for(self, *rules: str) -> list[str]:
         wanted = frozenset(rules)
@@ -50,6 +55,7 @@ class LintLimits:
     typing_casts: int = 15
     ty_ignores: int = 350
     typing_public_objects: int = 600
+    getattr_calls: int | None = None
 
 
 def load_lint_limits(root: Path = REPO_ROOT) -> LintLimits:
@@ -58,21 +64,33 @@ def load_lint_limits(root: Path = REPO_ROOT) -> LintLimits:
         return LintLimits()
     data = tomllib.loads(budget_path.read_text(encoding="utf-8"))
     lim = data.get("limits", {})
+    raw_getattrs = lim.get("getattr_calls")
     return LintLimits(
         typing_casts=int(lim.get("typing_casts", 15)),
         ty_ignores=int(lim.get("ty_ignores", 350)),
         typing_public_objects=int(lim.get("typing_public_objects", 600)),
+        getattr_calls=int(raw_getattrs) if raw_getattrs is not None else None,
     )
 
 
-def has_typing_boundary_comment(lines: Sequence[str], lineno: int) -> bool:
+def _has_line_comment(lines: Sequence[str], lineno: int, pattern: re.Pattern[str]) -> bool:
+    if not (1 <= lineno <= len(lines)):
+        return False
     window = [lines[lineno - 1]]
     prev = lineno - 2
     while prev >= 0 and not lines[prev].strip():
         prev -= 1
     if prev >= 0:
         window.append(lines[prev])
-    return any(_TYPING_BOUNDARY_RE.search(line) for line in window)
+    return any(pattern.search(line) for line in window)
+
+
+def has_typing_boundary_comment(lines: Sequence[str], lineno: int) -> bool:
+    return _has_line_comment(lines, lineno, _TYPING_BOUNDARY_RE)
+
+
+def has_getattr_boundary_comment(lines: Sequence[str], lineno: int) -> bool:
+    return _has_line_comment(lines, lineno, _GETATTR_BOUNDARY_RE)
 
 
 def is_dataclass_class(node: ast.ClassDef) -> ast.AST | None:
@@ -431,6 +449,93 @@ def check_type_checking_guard(node: ast.If, rel: str, out: list[LintIssue]) -> N
                 message="`if TYPE_CHECKING:` is forbidden in python/pgdorm/",
             )
         )
+
+
+def is_getattr_call(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr"
+    )
+
+
+def _getattr_literal_attr(node: ast.Call) -> str | None:
+    if (
+        len(node.args) >= 2
+        and isinstance(node.args[1], ast.Constant)
+        and isinstance(node.args[1].value, str)
+    ):
+        return node.args[1].value
+    return None
+
+
+def _contains_literal_getattr(expr: ast.expr) -> bool:
+    for sub in ast.walk(expr):
+        if is_getattr_call(sub):
+            assert isinstance(sub, ast.Call)
+            if _getattr_literal_attr(sub) is not None:
+                return True
+    return False
+
+
+def _check_getattr_call(node: ast.Call, lines: list[str], rel: str, out: list[LintIssue]) -> None:
+    attr = _getattr_literal_attr(node)
+    if attr is None or has_getattr_boundary_comment(lines, node.lineno):
+        return
+    if attr.startswith("__pg_"):
+        out.append(
+            LintIssue(
+                rule="getattr-pg-dunder",
+                path=rel,
+                line=node.lineno,
+                message=(
+                    f"probing {attr!r} via getattr is forbidden; "
+                    "use `TableInfo.of()` / `TableInfo.try_of()` / `cls.__pg_meta__`"
+                ),
+            )
+        )
+        return
+    is_dunder = attr.startswith("__") and attr.endswith("__")
+    if attr.startswith("_") and not is_dunder and attr not in _ALLOWED_PRIVATE_GETATTR_ATTRS:
+        out.append(
+            LintIssue(
+                rule="getattr-private-attr",
+                path=rel,
+                line=node.lineno,
+                message=(
+                    f"probing private attribute {attr!r} via getattr is forbidden; "
+                    "expose a typed attribute or `Protocol`"
+                ),
+            )
+        )
+
+
+def check_getattr_hygiene(tree: ast.AST, lines: list[str], rel: str, out: list[LintIssue]) -> int:
+    """Enforce typed dataclass/TableInfo access over `getattr` in `python/pgdorm/`."""
+    if not rel.startswith("python/pgdorm/"):
+        return 0
+    total = 0
+    for node in ast.walk(tree):
+        if is_getattr_call(node):
+            assert isinstance(node, ast.Call)
+            total += 1
+            _check_getattr_call(node, lines, rel, out)
+        elif (
+            isinstance(node, ast.BoolOp)
+            and isinstance(node.op, ast.Or)
+            and sum(1 for v in node.values if _contains_literal_getattr(v)) >= 2
+            and not has_getattr_boundary_comment(lines, node.lineno)
+        ):
+            out.append(
+                LintIssue(
+                    rule="getattr-or-chain",
+                    path=rel,
+                    line=node.lineno,
+                    message=(
+                        "multi-`getattr` `or`-chain is forbidden; "
+                        "unify parallel specs into a typed dataclass or `Protocol`"
+                    ),
+                )
+            )
+    return total
 
 
 def check_cli_no_getattr(tree: ast.AST, rel: str, out: list[LintIssue]) -> None:

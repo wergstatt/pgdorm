@@ -146,7 +146,7 @@ def test_collect_scalar_limits_counts_ast_metrics(tmp_path: Path) -> None:
         "import typing as t\n"
         "from typing import Any as AnyAlias, cast\n"
         "def g(x: AnyAlias, y: t.Any) -> int:\n"
-        "    a = cast(int, x)  # ty: ignore[invalid-assignment]\n"
+        "    a = cast(int, getattr(x, 'v', x))  # ty: ignore[invalid-assignment]\n"
         "    return t.cast(int, a)\n"
         "def pub_leak(x: object) -> None:\n"
         "    pass\n",
@@ -159,6 +159,7 @@ def test_collect_scalar_limits_counts_ast_metrics(tmp_path: Path) -> None:
         typing_any=2,
         ty_ignores=1,
         typing_public_objects=1,
+        getattr_calls=1,
         public_api_root=3,
         public_api_migrate=2,
     )
@@ -200,6 +201,7 @@ def test_scalar_limit_violations_reports_overruns() -> None:
         typing_any=30,
         ty_ignores=10,
         typing_public_objects=150,
+        getattr_calls=100,
         public_api_root=174,
         public_api_migrate=97,
         docs_branch_cov=70.0,
@@ -210,16 +212,18 @@ def test_scalar_limit_violations_reports_overruns() -> None:
         typing_any=31,
         ty_ignores=11,
         typing_public_objects=151,
+        getattr_calls=101,
         public_api_root=175,
         public_api_migrate=98,
     )
     violations = scalar_limit_violations(limits, over)
-    assert len(violations) == 6
+    assert len(violations) == 7
     for key in (
         "typing_casts",
         "typing_any",
         "ty_ignores",
         "typing_public_objects",
+        "getattr_calls",
         "public_api_root",
         "public_api_migrate",
     ):
@@ -235,6 +239,7 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
             function_cognitive=15,
             typing_casts=16,
             typing_any=None,
+            getattr_calls=110,
             public_api_root=194,
             public_api_migrate=164,
             docs_branch_cov=70.0,
@@ -246,6 +251,7 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
         typing_any=30,
         ty_ignores=10,
         typing_public_objects=200,
+        getattr_calls=101,
         public_api_root=174,
         public_api_migrate=97,
     )
@@ -255,12 +261,14 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
     reloaded = load_budget(out_path)
     assert reloaded.limits.typing_casts == 15
     assert reloaded.limits.typing_any == 30
+    assert reloaded.limits.getattr_calls == 101
     assert reloaded.limits.public_api_root == 174
     assert reloaded.limits.public_api_migrate == 97
 
     regressed = ScalarMetrics(
         typing_casts=19,
         typing_any=35,
+        getattr_calls=120,
         public_api_root=180,
         public_api_migrate=110,
     )
@@ -271,6 +279,7 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
     reloaded_refused = load_budget(refused_path)
     assert reloaded_refused.limits.typing_casts == 15
     assert reloaded_refused.limits.typing_any == 30
+    assert reloaded_refused.limits.getattr_calls == 101
     assert reloaded_refused.limits.public_api_root == 174
     assert reloaded_refused.limits.public_api_migrate == 97
 
@@ -281,6 +290,7 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
     reloaded_accepted = load_budget(accepted_path)
     assert reloaded_accepted.limits.typing_casts == 19
     assert reloaded_accepted.limits.typing_any == 35
+    assert reloaded_accepted.limits.getattr_calls == 120
     assert reloaded_accepted.limits.public_api_root == 180
     assert reloaded_accepted.limits.public_api_migrate == 110
 

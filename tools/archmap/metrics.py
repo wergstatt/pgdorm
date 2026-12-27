@@ -13,6 +13,7 @@ from repo_lint_rules import (
     collect_typing_aliases,
     count_public_objects,
     count_ty_ignores,
+    is_getattr_call,
     is_typing_any_ref,
     is_typing_cast_call,
 )
@@ -30,6 +31,7 @@ class BudgetLimits:
     typing_any: int | None = None
     ty_ignores: int | None = None
     typing_public_objects: int | None = None
+    getattr_calls: int | None = None
     public_api_root: int = 196
     public_api_migrate: int = 165
     docs_branch_cov: float = 70.0
@@ -46,6 +48,7 @@ class ScalarMetrics:
     public_api_migrate: int
     ty_ignores: int = 0
     typing_public_objects: int = 0
+    getattr_calls: int = 0
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -181,24 +184,34 @@ def file_complexity() -> dict[str, int]:
     return totals
 
 
-def _count_typing_refs(pkg_root: Path) -> tuple[int, int]:
-    casts = 0
-    anys = 0
+def _count_file_typing_refs(tree: ast.AST) -> tuple[int, int, int]:
+    cast_aliases, any_aliases, typing_aliases = collect_typing_aliases(tree)
+    has_typing = bool(cast_aliases or any_aliases or typing_aliases)
+    casts = anys = getattrs = 0
+    for node in ast.walk(tree):
+        if is_getattr_call(node):
+            getattrs += 1
+        elif has_typing and isinstance(node, ast.Call):
+            if is_typing_cast_call(node, cast_aliases, typing_aliases):
+                casts += 1
+        elif (
+            has_typing
+            and isinstance(node, (ast.Name, ast.Attribute))
+            and is_typing_any_ref(node, any_aliases, typing_aliases)
+        ):
+            anys += 1
+    return casts, anys, getattrs
+
+
+def _count_typing_refs(pkg_root: Path) -> tuple[int, int, int]:
+    casts = anys = getattrs = 0
     for path in sorted(pkg_root.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        cast_aliases, any_aliases, typing_aliases = collect_typing_aliases(tree)
-        if not (cast_aliases or any_aliases or typing_aliases):
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and is_typing_cast_call(
-                node, cast_aliases, typing_aliases
-            ):
-                casts += 1
-            elif isinstance(node, (ast.Name, ast.Attribute)) and is_typing_any_ref(
-                node, any_aliases, typing_aliases
-            ):
-                anys += 1
-    return casts, anys
+        c, a, g = _count_file_typing_refs(tree)
+        casts += c
+        anys += a
+        getattrs += g
+    return casts, anys, getattrs
 
 
 def _dunder_all_value(stmt: ast.stmt) -> ast.expr | None:
@@ -233,12 +246,13 @@ def _count_dunder_all(path: Path) -> int:
 
 def collect_scalar_limits(pkg_root: Path = PKG_ROOT) -> ScalarMetrics:
     """Collect live counts for ratcheted scalar `[limits]` caps."""
-    typing_casts, typing_any = _count_typing_refs(pkg_root)
+    typing_casts, typing_any, getattr_calls = _count_typing_refs(pkg_root)
     return ScalarMetrics(
         typing_casts=typing_casts,
         typing_any=typing_any,
         ty_ignores=count_ty_ignores(pkg_root),
         typing_public_objects=count_public_objects(pkg_root),
+        getattr_calls=getattr_calls,
         public_api_root=_count_dunder_all(pkg_root / "__init__.py"),
         public_api_migrate=_count_dunder_all(pkg_root / "migrate" / "__init__.py"),
     )
@@ -266,6 +280,7 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
             typing_any=_opt_int(raw_limits, "typing_any"),
             ty_ignores=_opt_int(raw_limits, "ty_ignores"),
             typing_public_objects=_opt_int(raw_limits, "typing_public_objects"),
+            getattr_calls=_opt_int(raw_limits, "getattr_calls"),
             public_api_root=int(raw_limits.get("public_api_root", 196)),
             public_api_migrate=int(raw_limits.get("public_api_migrate", 165)),
             docs_branch_cov=float(raw_limits.get("docs_branch_cov", 70.0)),
@@ -317,6 +332,7 @@ def scalar_limit_violations(
         ("typing_any", live.typing_any, limits.typing_any),
         ("ty_ignores", live.ty_ignores, limits.ty_ignores),
         ("typing_public_objects", live.typing_public_objects, limits.typing_public_objects),
+        ("getattr_calls", live.getattr_calls, limits.getattr_calls),
         ("public_api_root", live.public_api_root, limits.public_api_root),
         ("public_api_migrate", live.public_api_migrate, limits.public_api_migrate),
     )
@@ -407,6 +423,7 @@ def render_budget(
     public_objects = _tighten_scalar(
         live.typing_public_objects, lim.typing_public_objects, accept_new_debt
     )
+    getattr_calls = _tighten_scalar(live.getattr_calls, lim.getattr_calls, accept_new_debt)
     public_api_root = _tighten_scalar(live.public_api_root, lim.public_api_root, accept_new_debt)
     public_api_migrate = _tighten_scalar(
         live.public_api_migrate, lim.public_api_migrate, accept_new_debt
@@ -436,6 +453,10 @@ def render_budget(
         (
             f"typing_public_objects = {public_objects}  "
             "# Max non-exempt public-API `object` annotations in `python/pgdorm/` (ratcheted)"
+        ),
+        (
+            f"getattr_calls = {getattr_calls}  "
+            "# Max `getattr(...)` calls in `python/pgdorm/` (ratcheted)"
         ),
         f"public_api_root = {public_api_root}  # Max symbols in `pgdorm.__all__`",
         f"public_api_migrate = {public_api_migrate}  # Max symbols in `pgdorm.migrate.__all__`",

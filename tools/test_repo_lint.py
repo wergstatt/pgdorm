@@ -9,6 +9,7 @@ from repo_lint import lint_repo_report
 from repo_lint_rules import (
     STR_SUBSCRIPT_ALLOWLIST,
     LintIssue,
+    check_getattr_hygiene,
     check_getattr_never_return,
     check_str_subscript,
     check_subprocess,
@@ -257,3 +258,68 @@ def test_public_object_collector_and_repo_caps(tmp_path: Path) -> None:
     assert report.errors_for("ty-ignores-cap")
     assert report.errors_for("typing-boundary-ty-ignore")
     assert report.errors_for("typing-public-objects-cap")
+
+
+def _run_getattr_check(
+    source: str, rel: str = "python/pgdorm/query/_x.py"
+) -> tuple[int, list[str]]:
+    tree = ast.parse(source, filename=rel)
+    issues: list[LintIssue] = []
+    count = check_getattr_hygiene(tree, source.splitlines(), rel, issues)
+    return count, [i.rule for i in issues]
+
+
+def test_check_getattr_hygiene_flags_dunder_or_chain_and_private_probes() -> None:
+    count, rules = _run_getattr_check(
+        "def f(tbl: object, spec: object, pool: object) -> object:\n"
+        "    a = getattr(tbl, '__pg_columns__', {})\n"
+        "    b = getattr(spec, 'pk_order', ()) or getattr(spec, 'pk_columns', ())\n"
+        "    c = getattr(pool, '_engine', None)\n"
+        "    return (a, b, c)\n"
+    )
+    assert count == 4
+    assert sorted(rules) == [
+        "getattr-or-chain",
+        "getattr-pg-dunder",
+        "getattr-private-attr",
+    ]
+
+
+def test_check_getattr_hygiene_allows_dynamic_stdlib_and_documented_boundaries() -> None:
+    count, rules = _run_getattr_check(
+        "def f(obj: object, name: str) -> object:\n"
+        "    a = getattr(obj, name, None)\n"
+        "    b = getattr(obj, '__annotations__', {})\n"
+        "    c = getattr(obj, '_fields', ())\n"
+        "    d = getattr(obj, '_sock', None)\n"
+        "    e = getattr(obj, '_pgdorm_test_failed', False)\n"
+        "    m = getattr(obj, '__pg_meta__', None)  # getattr-boundary: TableInfo probe\n"
+        "    return (a, b, c, d, e, m)\n"
+    )
+    assert count == 6
+    assert rules == []
+    # Outside python/pgdorm/ the rule does not run.
+    non_pkg_count, non_pkg_rules = _run_getattr_check(
+        "x = getattr(t, '__pg_table__', '')\n", rel="tests/unit/test_x.py"
+    )
+    assert non_pkg_count == 0
+    assert non_pkg_rules == []
+
+
+def test_lint_repo_report_enforces_getattr_calls_cap(tmp_path: Path) -> None:
+    pkg = tmp_path / "python" / "pgdorm"
+    pkg.mkdir(parents=True)
+    (pkg / "_sample.py").write_text(
+        "def f(o: object, k: str) -> object:\n    return getattr(o, k, None)\n",
+        encoding="utf-8",
+    )
+    budget_dir = tmp_path / "tools" / "archmap"
+    budget_dir.mkdir(parents=True)
+    (budget_dir / "budget.toml").write_text(
+        "[limits]\nfunction_args = 8\nfunction_cognitive = 15\n"
+        "typing_casts = 5\ngetattr_calls = 0\n",
+        encoding="utf-8",
+    )
+    report = lint_repo_report(root=tmp_path, dirs=("python",))
+    assert report.getattr_call_count == 1
+    assert report.errors_for("getattr-calls-cap")

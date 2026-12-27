@@ -26,6 +26,7 @@ from repo_lint_rules import (
     LintReport,
     check_cli_no_getattr,
     check_dataclass_rules,
+    check_getattr_hygiene,
     check_getattr_never_return,
     check_imports,
     check_indented_sql,
@@ -92,7 +93,7 @@ def _lint_file_full(
     *,
     root: Path = REPO_ROOT,
     require_ty_ignore_boundary: bool = False,
-) -> tuple[list[LintIssue], int, int]:
+) -> tuple[list[LintIssue], int, int, int]:
     rel = path.relative_to(root).as_posix()
     text = path.read_text(encoding="utf-8")
     tree = ast.parse(text, filename=rel)
@@ -100,7 +101,7 @@ def _lint_file_full(
 
     if path.suffix == ".pyi":
         check_no_internal_typed_dict(tree, rel, issues)
-        return issues, 0, 0
+        return issues, 0, 0, 0
 
     lines = text.splitlines()
     skip_bench = rel.startswith("bench/") and rel not in CORE_BENCH_FILES
@@ -124,7 +125,8 @@ def _lint_file_full(
     check_no_compile_value_error(tree, rel, issues)
     check_getattr_never_return(tree, rel, issues)
     casts = check_typing_boundaries(tree, lines, rel, issues)
-    return issues, casts, ty_ignores
+    getattrs = check_getattr_hygiene(tree, lines, rel, issues)
+    return issues, casts, ty_ignores, getattrs
 
 
 def lint_file_issues(
@@ -133,7 +135,7 @@ def lint_file_issues(
     root: Path = REPO_ROOT,
     require_ty_ignore_boundary: bool = False,
 ) -> tuple[list[LintIssue], int]:
-    issues, casts, _ = _lint_file_full(
+    issues, casts, _, _ = _lint_file_full(
         path, root=root, require_ty_ignore_boundary=require_ty_ignore_boundary
     )
     return issues, casts
@@ -159,6 +161,7 @@ def _check_repo_caps(
     total_casts: int,
     total_ty_ignores: int,
     public_objects: int,
+    total_getattrs: int,
     issues: list[LintIssue],
 ) -> None:
     if total_casts > limits.typing_casts:
@@ -197,6 +200,18 @@ def _check_repo_caps(
                 ),
             )
         )
+    if limits.getattr_calls is not None and total_getattrs > limits.getattr_calls:
+        issues.append(
+            LintIssue(
+                rule="getattr-calls-cap",
+                path="python/pgdorm",
+                line=1,
+                message=(
+                    f"getattr(...) count regressed to {total_getattrs} "
+                    f"(budget: <= {limits.getattr_calls})"
+                ),
+            )
+        )
 
 
 def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS) -> LintReport:
@@ -206,13 +221,15 @@ def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS)
     issues: list[LintIssue] = []
     total_casts = 0
     total_ty_ignores = 0
+    total_getattrs = 0
     for path in files:
-        file_issues, casts, ty_ignores = _lint_file_full(
+        file_issues, casts, ty_ignores, getattrs = _lint_file_full(
             path, root=root, require_ty_ignore_boundary=require_boundary
         )
         issues.extend(file_issues)
         total_casts += casts
         total_ty_ignores += ty_ignores
+        total_getattrs += getattrs
     pkg_root = root / "python" / "pgdorm"
     public_objects = count_public_objects(pkg_root) if "python" in dirs and pkg_root.is_dir() else 0
     _check_repo_caps(
@@ -220,6 +237,7 @@ def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS)
         total_casts=total_casts,
         total_ty_ignores=total_ty_ignores,
         public_objects=public_objects,
+        total_getattrs=total_getattrs,
         issues=issues,
     )
     return LintReport(
@@ -228,6 +246,7 @@ def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS)
         typing_cast_count=total_casts,
         ty_ignore_count=total_ty_ignores,
         public_object_count=public_objects,
+        getattr_call_count=total_getattrs,
     )
 
 

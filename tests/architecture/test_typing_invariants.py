@@ -95,6 +95,26 @@ def test_public_object_annotations_stay_within_budget() -> None:
         )
 
 
+def test_pgdorm_getattr_hygiene_and_ratchet() -> None:
+    """Enforce typed `TableInfo`/dataclass/protocol access over `getattr` in `python/pgdorm/`."""
+    report = lint_repo_cached()
+    violations = report.errors_for(
+        "getattr-pg-dunder",
+        "getattr-or-chain",
+        "getattr-private-attr",
+    )
+    assert not violations, (
+        "Avoid untyped getattr probes in python/pgdorm/ (use TableInfo, frozen dataclasses, "
+        "or runtime-checkable Protocols):\n  " + "\n  ".join(violations)
+    )
+    max_getattrs = load_budget().limits.getattr_calls
+    assert max_getattrs is not None, "[limits].getattr_calls must be configured in budget.toml"
+    assert report.getattr_call_count <= max_getattrs, (
+        f"getattr(...) count in python/pgdorm/ regressed to {report.getattr_call_count} "
+        f"(budget: <= {max_getattrs}); prefer typed slot access or Protocols."
+    )
+
+
 def _ruf022_sort_key(name: str) -> tuple[int, str]:
     if name.isupper():
         return (0, name)
