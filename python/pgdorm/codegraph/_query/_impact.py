@@ -143,11 +143,14 @@ def _build_recursive_walk_query(
                 func("concat", eff_edges.col("source_key")).alias("node_key"),
                 eff_edges.col("edge_kind_type_id").alias("edge_kind_type_id"),
                 eff_edges.col("line").alias("line"),
-                (r.col("depth") + lit(1)).alias("depth"),
+                (r.col("depth", int) + lit(1)).alias("depth"),
             )
             .join(r, on=eff_edges.col("target_key") == r.col("node_key"))
             .join(in_deg, on=in_deg.col("target_key") == r.col("node_key"))
-            .where((r.col("depth") < lit(max_depth)) & (in_deg.col("deg") < lit(_HUB_IN_DEGREE)))
+            .where(
+                (r.col("depth", int) < lit(max_depth))
+                & (in_deg.col("deg", int) < lit(_HUB_IN_DEGREE))
+            )
         ),
         cycle=CycleClause(columns=("node_key",), set_col="is_cycle", using_col="path"),
     )

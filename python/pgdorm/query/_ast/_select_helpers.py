@@ -15,6 +15,7 @@ from pgdorm.model import (
     TableInfo,
     TypeTable,
     UntypedParamRef,
+    and_,
     coerce_bool_predicate,
 )
 from pgdorm.query._ast._joins import (
@@ -363,7 +364,7 @@ def resolve_cte_join_on(
     return _resolve_cte_pos_args(cte_obj, left_col, right_col)
 
 
-def _build_cte_pair_eq(cte_obj: AnyCte, left_item: object, right_item: object) -> ExprBase:
+def _build_cte_pair_eq(cte_obj: AnyCte, left_item: object, right_item: object) -> Expr[bool]:
     if not isinstance(left_item, (ColBase, ExprBase)) or (
         isinstance(left_item, ExprBase) and type(left_item.node).__name__ != "ColNode"
     ):
@@ -382,11 +383,8 @@ def _build_cte_pair_eq(cte_obj: AnyCte, left_item: object, right_item: object) -
     return Expr(CompareNode(op="=", left=left_item.node, right=r_expr.node), pg_type="bool")
 
 
-def _and_all(preds: Sequence[ExprBase]) -> ExprBase:
-    cur = preds[0]
-    for nxt in preds[1:]:
-        cur = cur & nxt
-    return cur
+def _and_all(preds: Sequence[Expr[bool]]) -> Expr[bool]:
+    return and_(preds[0], *preds[1:])
 
 
 def track_uncoalesced_cols(

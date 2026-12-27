@@ -1,6 +1,7 @@
 """Non-generic expression base (`ExprBase`), `BoolPredicate`, and boolean coercion guard."""
 
 from collections.abc import Sequence
+from typing import Never
 
 from pgdorm.model._expr import _ast as _a
 from pgdorm.model._expr import _ddl_sql as _ds
@@ -65,7 +66,7 @@ class ExprBase:
             "Boolean truth value of SQL Col/Expr is undefined; use &, |, ~, or .is_null()."
         )
 
-    def __getattr__(self, name: str) -> object:
+    def __getattr__(self, name: Never) -> Never:
         if name in ("in_", "is_in"):
             raise AttributeError(
                 f"{type(self).__name__!r} has no attribute {name!r}. "
@@ -74,15 +75,6 @@ class ExprBase:
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
     __hash__ = object.__hash__
-
-    def __and__(self, other: object) -> ExprBase:
-        raise NotImplementedError
-
-    def __or__(self, other: object) -> ExprBase:
-        raise NotImplementedError
-
-    def __invert__(self) -> ExprBase:
-        raise NotImplementedError
 
     def alias(self, name: str) -> ExprBase:
         raise NotImplementedError

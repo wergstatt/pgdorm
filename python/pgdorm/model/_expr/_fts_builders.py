@@ -12,12 +12,15 @@ from pgdorm.model._expr._ast import (
     LitNode,
     TableRowNode,
 )
-from pgdorm.model._expr._expr import Expr, ExprBase
+from pgdorm.model._expr._expr import Expr, ExprBase, ValueExpr
 from pgdorm.model._expr._expr_arith import reject_setting, to_expr_node
 from pgdorm.model._expr._pg_markers import JsonObject
-from pgdorm.model._expr._setting import ParamRef, SlotBinder
+from pgdorm.model._expr._setting import ParamRef, SlotBinder, UntypedParamRef
 from pgdorm.model._expr._table_meta import try_table_meta
 from pgdorm.model._expr._types import infer_scalar_pg_type
+
+type _FtsText = str | ValueExpr[str | None] | ExprBase | UntypedParamRef
+type _FtsConfig = str | ExprBase
 
 
 def _encode_json_kv_pairs(
@@ -60,10 +63,10 @@ def _fts_config_arg(config: str | ExprBase) -> tuple[ExprNode, tuple[tuple[str, 
 
 
 def to_tsvector(
-    first: object,
-    second: object = None,
+    first: _FtsText,
+    second: _FtsText | None = None,
     *,
-    config: str | ExprBase | None = None,
+    config: _FtsConfig | None = None,
 ) -> Expr[str]:
     if second is not None:
         if config is not None:
@@ -109,35 +112,35 @@ def _tsquery_call(
 
 
 def to_tsquery(
-    first: object, second: object = None, *, config: str | ExprBase | None = None
+    first: _FtsText, second: _FtsText | None = None, *, config: _FtsConfig | None = None
 ) -> Expr[str]:
     return _tsquery_call("to_tsquery", first, second, config=config)
 
 
 def plainto_tsquery(
-    first: object, second: object = None, *, config: str | ExprBase | None = None
+    first: _FtsText, second: _FtsText | None = None, *, config: _FtsConfig | None = None
 ) -> Expr[str]:
     return _tsquery_call("plainto_tsquery", first, second, config=config)
 
 
 def phraseto_tsquery(
-    first: object, second: object = None, *, config: str | ExprBase | None = None
+    first: _FtsText, second: _FtsText | None = None, *, config: _FtsConfig | None = None
 ) -> Expr[str]:
     return _tsquery_call("phraseto_tsquery", first, second, config=config)
 
 
 def websearch_to_tsquery(
-    first: object, second: object = None, *, config: str | ExprBase | None = None
+    first: _FtsText, second: _FtsText | None = None, *, config: _FtsConfig | None = None
 ) -> Expr[str]:
     return _tsquery_call("websearch_to_tsquery", first, second, config=config)
 
 
 def ts_headline(
-    document: object,
-    query: object,
+    document: _FtsText,
+    query: _FtsText,
     *,
-    config: str | ExprBase | None = None,
-    options: str | ExprBase | None = None,
+    config: _FtsConfig | None = None,
+    options: _FtsConfig | None = None,
 ) -> Expr[str]:
     dn, b1 = to_expr_node(document, expected_pg_type="text")
     qn, b2 = to_expr_node(query, expected_pg_type="tsquery")
@@ -158,13 +161,13 @@ def ts_headline(
     )
 
 
-def ts_rank(vector: object, query: object) -> Expr[float]:
+def ts_rank(vector: _FtsText, query: _FtsText) -> Expr[float]:
     vn, b1 = to_expr_node(vector, expected_pg_type="tsvector")
     qn, b2 = to_expr_node(query, expected_pg_type="tsquery")
     return Expr(FuncNode(name="ts_rank", args=(vn, qn)), pg_type="float4", slot_binders=(*b1, *b2))
 
 
-def ts_rank_cd(vector: object, query: object) -> Expr[float]:
+def ts_rank_cd(vector: _FtsText, query: _FtsText) -> Expr[float]:
     vn, b1 = to_expr_node(vector, expected_pg_type="tsvector")
     qn, b2 = to_expr_node(query, expected_pg_type="tsquery")
     return Expr(
@@ -172,7 +175,7 @@ def ts_rank_cd(vector: object, query: object) -> Expr[float]:
     )
 
 
-def setweight(vector: object, weight: LexemeWeight | str) -> Expr[str]:
+def setweight(vector: _FtsText, weight: LexemeWeight | str) -> Expr[str]:
     if not isinstance(weight, str) or weight not in ("A", "B", "C", "D"):
         raise ValueError(
             "setweight() weight must be one of 'A', 'B', 'C', 'D' (or LexemeWeight), "
@@ -183,7 +186,7 @@ def setweight(vector: object, weight: LexemeWeight | str) -> Expr[str]:
     return Expr(FuncNode(name="setweight", args=(vn, w_node)), pg_type="tsvector", slot_binders=b)
 
 
-def tsvector_concat(*vectors: object) -> Expr[str]:
+def tsvector_concat(*vectors: _FtsText) -> Expr[str]:
     if len(vectors) < 2:
         raise ValueError("tsvector_concat() requires at least 2 tsvector expressions.")
     nodes: list[ExprNode] = []

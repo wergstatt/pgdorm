@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
-from typing import Protocol
+from typing import Never, Protocol
 
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits
 from pgdorm.model._expr._errors import QueryBuildError
@@ -162,12 +162,24 @@ class OrderSpec:
             raise ValueError("Cannot specify both nulls_first=True and nulls_last=True")
 
 
+class ValueExpr[T]:
+    """Covariant read-only expression value carrier (`Expr[T]` and `ParamRef[T]`)."""
+
+    __slots__ = ()
+
+    def _expr_value_type(self) -> T:
+        raise NotImplementedError  # pragma: no cover
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Assign[OwnerT]:
+class Assign[OwnerT = Never]:
     """Typed column assignment (`Col.to(value)`) for UPDATE / ON CONFLICT / MERGE."""
 
     col: object
     value: object
+
+    def _accepts_owner(self, _owner: OwnerT) -> None:
+        raise NotImplementedError  # pragma: no cover
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -200,7 +212,7 @@ class UntypedParamRef(ParamRefBase):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ParamRef[T](ParamRefBase):
+class ParamRef[T](ParamRefBase, ValueExpr[T]):
     """Typed named parameter slot for `pg.prepare(...)`."""
 
     pg_type: str
@@ -227,5 +239,6 @@ __all__ = [
     "SlotBinder",
     "TypeDecorator",
     "UntypedParamRef",
+    "ValueExpr",
     "WindowFrame",
 ]

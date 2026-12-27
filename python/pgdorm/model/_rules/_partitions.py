@@ -13,6 +13,7 @@ from pgdorm.model._expr import (
     ExprNode,
     Extension,
     SchemaLintError,
+    ValueExpr,
     quote_literal,
     to_ddl_sql,
 )
@@ -33,7 +34,7 @@ class Generated:
     expr: ExprNode
     expr_sql: str
 
-    def __init__(self, col: ColBase, expr: ColBase | ExprBase) -> None:
+    def __init__[T](self, col: ColBase[T], expr: ValueExpr[T]) -> None:
         if not isinstance(col, ColBase):
             raise TypeError(
                 f"pg.Generated(col, ...) expects a Col descriptor, got {type(col).__name__}"

@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
-from enum import Enum
+from enum import Enum, IntEnum
 from typing import Literal, overload
 from uuid import UUID
 
@@ -12,6 +12,8 @@ from pgdorm.model._expr._expr import Expr
 from pgdorm.model._expr._idents import validate_guc_name
 from pgdorm.model._expr._setting import SettingBase
 from pgdorm.model._expr._table_meta import try_table_meta
+
+type SettingValue = str | int | bool | UUID | Decimal | IntEnum
 
 _SETTING_SUPPORTED_TYPES: dict[type[object], str] = {
     str: "text",
@@ -127,4 +129,4 @@ class Setting[T](SettingBase):
         return Expr(call, pg_type=self.pg_type)
 
 
-__all__ = ["Setting"]
+__all__ = ["Setting", "SettingValue"]

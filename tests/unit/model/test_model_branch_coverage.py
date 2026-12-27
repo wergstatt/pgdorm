@@ -252,12 +252,6 @@ def test_fts_builders_expr_base_and_builders_edge_cases() -> None:
     with pytest.raises(NotImplementedError):
         raw_base._as_expr_node()
     with pytest.raises(NotImplementedError):
-        _ = raw_base & raw_base
-    with pytest.raises(NotImplementedError):
-        _ = raw_base | raw_base
-    with pytest.raises(NotImplementedError):
-        _ = ~raw_base
-    with pytest.raises(NotImplementedError):
         raw_base.alias("x")
     assert Guest.guest_id._tuple_types == ()
 

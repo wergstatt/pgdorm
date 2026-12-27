@@ -6,7 +6,7 @@ from typing import overload
 from pgdorm._compat import TypeForm
 from pgdorm.model._expr._ast import CaseNode, ExprNode, FuncNode
 from pgdorm.model._expr._errors import QueryBuildError
-from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, coerce_bool_predicate
+from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, ValueExpr, coerce_bool_predicate
 from pgdorm.model._expr._expr_arith import reject_setting, to_expr_node
 from pgdorm.model._expr._setting import ParamRef, SlotBinder
 from pgdorm.model._expr._types import infer_scalar_pg_type, resolve_pg_type
@@ -37,45 +37,39 @@ def _has_typed_expr_sibling(values: Sequence[object]) -> str | None:
 
 @overload
 def case[T](
-    *whens: tuple[BoolPredicate, Expr[T]],
-    else_: Expr[T],
+    *whens: tuple[BoolPredicate, ValueExpr[T]],
+    else_: ValueExpr[T],
     pg_type: str | None = None,
 ) -> Expr[T]: ...
 @overload
 def case[T](
-    *whens: tuple[BoolPredicate, Expr[T]],
+    *whens: tuple[BoolPredicate, ValueExpr[T]],
     else_: T,
     pg_type: str | None = None,
 ) -> Expr[T]: ...
 @overload
 def case[T](
-    *whens: tuple[BoolPredicate, T | Expr[T]],
-    else_: T | Expr[T],
+    *whens: tuple[BoolPredicate, T | ValueExpr[T]],
+    else_: T | ValueExpr[T],
     pg_type: str | TypeForm[T] | None = None,
 ) -> Expr[T]: ...
 @overload
 def case[T](
-    *whens: tuple[BoolPredicate, Expr[T] | None],
-    else_: Expr[T] | T | None = ...,
+    *whens: tuple[BoolPredicate, ValueExpr[T] | None],
+    else_: ValueExpr[T] | T | None = ...,
     pg_type: str | TypeForm[T] | None = None,
 ) -> Expr[T | None]: ...
 @overload
 def case[T](
-    *whens: tuple[BoolPredicate, T | Expr[T] | None],
-    else_: T | Expr[T] | None,
+    *whens: tuple[BoolPredicate, T | ValueExpr[T] | None],
+    else_: T | ValueExpr[T] | None,
     pg_type: str | TypeForm[T] | None = None,
 ) -> Expr[T | None]: ...
 @overload
 def case[T](
-    *whens: tuple[BoolPredicate, T | Expr[T] | None],
+    *whens: tuple[BoolPredicate, T | ValueExpr[T] | None],
     pg_type: str | TypeForm[T] | None = None,
 ) -> Expr[T | None]: ...
-@overload
-def case(
-    *whens: tuple[BoolPredicate, object],
-    else_: object = ...,
-    pg_type: str | TypeForm[object] | None = None,
-) -> Expr[object]: ...
 def case(
     *whens: tuple[BoolPredicate, object],
     else_: object = ...,
@@ -139,23 +133,25 @@ def _variadic_sibling_func(
 
 
 @overload
-def coalesce[T](first: Expr[T], *rest: Expr[T] | T | None) -> Expr[T]: ...
-@overload
-def coalesce[T](first: None, second: Expr[T], *rest: Expr[T] | T | None) -> Expr[T]: ...
-@overload
-def coalesce[T](first: None, second: T, *rest: T | Expr[T] | None) -> Expr[T]: ...
+def coalesce[T](first: ValueExpr[T], *rest: ValueExpr[T | None] | T | None) -> Expr[T]: ...
 @overload
 def coalesce[T](
-    first: Expr[T | None] | None, second: Expr[T], *rest: Expr[T] | T | None
+    first: None, second: ValueExpr[T], *rest: ValueExpr[T | None] | T | None
+) -> Expr[T]: ...
+@overload
+def coalesce[T](first: None, second: T, *rest: T | ValueExpr[T | None] | None) -> Expr[T]: ...
+@overload
+def coalesce[T](
+    first: ValueExpr[T | None] | None, second: ValueExpr[T], *rest: ValueExpr[T | None] | T | None
 ) -> Expr[T]: ...
 @overload
 def coalesce[T](
-    first: T | Expr[T | None] | None, second: T | Expr[T], *rest: T | Expr[T] | None
+    first: T | ValueExpr[T | None] | None,
+    second: T | ValueExpr[T],
+    *rest: T | ValueExpr[T | None] | None,
 ) -> Expr[T]: ...
 @overload
-def coalesce[T](first: T, *rest: T | Expr[T] | None) -> Expr[T]: ...
-@overload
-def coalesce(*args: object) -> Expr[object]: ...
+def coalesce[T](first: T, *rest: T | ValueExpr[T | None] | None) -> Expr[T]: ...
 def coalesce(*args: object) -> Expr[object]:
     return _variadic_sibling_func("coalesce", args, min_args=2)
 
@@ -163,59 +159,63 @@ def coalesce(*args: object) -> Expr[object]:
 @overload
 def nullif(a: None, b: None) -> Expr[None]: ...
 @overload
-def nullif[T](a: Expr[T], b: Expr[T] | T | None) -> Expr[T | None]: ...
+def nullif[T](a: ValueExpr[T], b: ValueExpr[T | None] | T | None) -> Expr[T | None]: ...
 @overload
-def nullif[T](a: None, b: Expr[T]) -> Expr[T | None]: ...
+def nullif[T](a: None, b: ValueExpr[T]) -> Expr[T | None]: ...
 @overload
 def nullif[T](a: None, b: T) -> Expr[T | None]: ...
 @overload
-def nullif[T](a: T | Expr[T] | None, b: T | Expr[T] | None) -> Expr[T | None]: ...
-@overload
-def nullif(a: object, b: object) -> Expr[object]: ...
+def nullif[T](
+    a: T | ValueExpr[T | None] | None, b: T | ValueExpr[T | None] | None
+) -> Expr[T | None]: ...
 def nullif(a: object, b: object) -> Expr[object]:
     return _variadic_sibling_func("nullif", (a, b), min_args=2)
 
 
 @overload
-def greatest[T](first: Expr[T], *rest: Expr[T] | T) -> Expr[T]: ...
-@overload
-def greatest[T](first: None, second: Expr[T], *rest: Expr[T] | T | None) -> Expr[T]: ...
-@overload
-def greatest[T](first: None, second: T, *rest: T | Expr[T] | None) -> Expr[T]: ...
+def greatest[T](first: ValueExpr[T], *rest: ValueExpr[T] | T) -> Expr[T]: ...
 @overload
 def greatest[T](
-    first: Expr[T | None] | None, second: Expr[T], *rest: Expr[T] | T | None
+    first: None, second: ValueExpr[T], *rest: ValueExpr[T | None] | T | None
+) -> Expr[T]: ...
+@overload
+def greatest[T](first: None, second: T, *rest: T | ValueExpr[T | None] | None) -> Expr[T]: ...
+@overload
+def greatest[T](
+    first: ValueExpr[T | None] | None, second: ValueExpr[T], *rest: ValueExpr[T | None] | T | None
 ) -> Expr[T]: ...
 @overload
 def greatest[T](
-    first: T | Expr[T | None] | None, second: T | Expr[T], *rest: T | Expr[T] | None
+    first: T | ValueExpr[T | None] | None,
+    second: T | ValueExpr[T],
+    *rest: T | ValueExpr[T | None] | None,
 ) -> Expr[T]: ...
 @overload
-def greatest[T](first: T, *rest: T | Expr[T]) -> Expr[T]: ...
-@overload
-def greatest(*args: object) -> Expr[object]: ...
+def greatest[T](first: T, *rest: T | ValueExpr[T]) -> Expr[T]: ...
 def greatest(*args: object) -> Expr[object]:
     return _variadic_sibling_func("greatest", args, min_args=2)
 
 
 @overload
-def least[T](first: Expr[T], *rest: Expr[T] | T) -> Expr[T]: ...
-@overload
-def least[T](first: None, second: Expr[T], *rest: Expr[T] | T | None) -> Expr[T]: ...
-@overload
-def least[T](first: None, second: T, *rest: T | Expr[T] | None) -> Expr[T]: ...
+def least[T](first: ValueExpr[T], *rest: ValueExpr[T] | T) -> Expr[T]: ...
 @overload
 def least[T](
-    first: Expr[T | None] | None, second: Expr[T], *rest: Expr[T] | T | None
+    first: None, second: ValueExpr[T], *rest: ValueExpr[T | None] | T | None
+) -> Expr[T]: ...
+@overload
+def least[T](first: None, second: T, *rest: T | ValueExpr[T | None] | None) -> Expr[T]: ...
+@overload
+def least[T](
+    first: ValueExpr[T | None] | None, second: ValueExpr[T], *rest: ValueExpr[T | None] | T | None
 ) -> Expr[T]: ...
 @overload
 def least[T](
-    first: T | Expr[T | None] | None, second: T | Expr[T], *rest: T | Expr[T] | None
+    first: T | ValueExpr[T | None] | None,
+    second: T | ValueExpr[T],
+    *rest: T | ValueExpr[T | None] | None,
 ) -> Expr[T]: ...
 @overload
-def least[T](first: T, *rest: T | Expr[T]) -> Expr[T]: ...
-@overload
-def least(*args: object) -> Expr[object]: ...
+def least[T](first: T, *rest: T | ValueExpr[T]) -> Expr[T]: ...
 def least(*args: object) -> Expr[object]:
     return _variadic_sibling_func("least", args, min_args=2)
 

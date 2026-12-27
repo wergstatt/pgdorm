@@ -24,7 +24,7 @@ from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, coerce_bool_
 from pgdorm.model._expr._expr_arith import reject_setting, to_expr_node
 from pgdorm.model._expr._expr_domain import _normalize_order_by
 from pgdorm.model._expr._expr_ops import resolve_cast_target
-from pgdorm.model._expr._guc import Setting
+from pgdorm.model._expr._guc import Setting, SettingValue
 from pgdorm.model._expr._idents import validate_sql_func_name
 from pgdorm.model._expr._pg_markers import CustomType
 from pgdorm.model._expr._setting import (
@@ -185,10 +185,26 @@ def _combine_bool_preds(op: str, preds: tuple[BoolPredicate | None, ...]) -> Exp
     )
 
 
+@overload
+def and_(first: BoolPredicate, /, *rest: BoolPredicate | None) -> Expr[bool]: ...
+@overload
+def and_(
+    first: BoolPredicate | None, second: BoolPredicate, /, *rest: BoolPredicate | None
+) -> Expr[bool]: ...
+@overload
+def and_(*preds: BoolPredicate | None) -> Expr[bool] | None: ...
 def and_(*preds: BoolPredicate | None) -> Expr[bool] | None:
     return _combine_bool_preds("AND", preds)
 
 
+@overload
+def or_(first: BoolPredicate, /, *rest: BoolPredicate | None) -> Expr[bool]: ...
+@overload
+def or_(
+    first: BoolPredicate | None, second: BoolPredicate, /, *rest: BoolPredicate | None
+) -> Expr[bool]: ...
+@overload
+def or_(*preds: BoolPredicate | None) -> Expr[bool] | None: ...
 def or_(*preds: BoolPredicate | None) -> Expr[bool] | None:
     return _combine_bool_preds("OR", preds)
 
@@ -322,7 +338,7 @@ def tuple_(*items: object) -> Expr[tuple[object, ...]]:
     return Expr(TupleNode(items=tuple(nodes)), slot_binders=tuple(binders))
 
 
-def setting[T](name: str, value_type: type[T]) -> Setting[T]:
+def setting[T: SettingValue](name: str, value_type: type[T]) -> Setting[T]:
     return Setting(name=name, value_type=value_type)
 
 

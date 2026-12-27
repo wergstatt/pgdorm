@@ -2,11 +2,26 @@
 
 import builtins
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Self
+from typing import Self, overload
 
 
 class _FrozenDictFallback[K, V](Mapping[K, V]):
     __slots__ = ("_d", "_h")
+
+    @overload
+    def __init__[V2](
+        self: _FrozenDictFallback[str, V2],
+        data: Mapping[str, V2] | Iterable[tuple[str, V2]] = (),
+        /,
+        **kwargs: V2,
+    ) -> None: ...
+
+    @overload
+    def __init__(
+        self,
+        data: Mapping[K, V] | Iterable[tuple[K, V]] = (),
+        /,
+    ) -> None: ...
 
     def __init__(
         self,
@@ -14,9 +29,12 @@ class _FrozenDictFallback[K, V](Mapping[K, V]):
         /,
         **kwargs: V,
     ) -> None:
-        self._d: dict[K, V] = dict(data)
+        base: dict[K, V] = dict(data)
         if kwargs:
-            self._d.update(kwargs)  # ty: ignore[no-matching-overload]
+            merged: dict[object, object] = {**base, **kwargs}
+            object.__setattr__(self, "_d", merged)
+        else:
+            self._d = base
         self._h: int | None = None
 
     def __getitem__(self, key: K, /) -> V:

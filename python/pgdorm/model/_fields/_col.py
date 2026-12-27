@@ -21,6 +21,8 @@ from pgdorm.model._expr import (
     SlotBinder,
     TypeDecorator,
     UnsetType,
+    UntypedParamRef,
+    ValueExpr,
     _FieldSpec,
     try_table_meta,
 )
@@ -276,13 +278,7 @@ class ColBase[T = _AnyCol](Expr[T]):
             slot_binders=self._slot_binders,
         )
 
-    @overload
-    def to[V](
-        self: ColBase[V | None], value: V | Expr[V] | Expr[V | None] | UnsetType | None
-    ) -> Assign[_AnyCol]: ...
-    @overload
-    def to(self, value: T | Expr[T] | UnsetType) -> Assign[_AnyCol]: ...
-    def to(self, value: object) -> Assign[_AnyCol]:
+    def to(self, value: T | ValueExpr[T] | UntypedParamRef | UnsetType) -> Assign[_AnyCol]:
         return Assign(col=self, value=value)
 
     def __repr__(self) -> str:
@@ -321,13 +317,7 @@ class BoundCol[OwnerT, T](Col[T]):
 
     __slots__ = ()
 
-    @overload
-    def to[V](
-        self: BoundCol[OwnerT, V | None], value: V | Expr[V] | Expr[V | None] | UnsetType | None
-    ) -> Assign[OwnerT]: ...
-    @overload
-    def to(self, value: T | Expr[T] | UnsetType) -> Assign[OwnerT]: ...
-    def to(self, value: object) -> Assign[OwnerT]:
+    def to(self, value: T | ValueExpr[T] | UntypedParamRef | UnsetType) -> Assign[OwnerT]:
         return Assign(col=self, value=value)
 
 
