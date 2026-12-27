@@ -23,6 +23,7 @@ from pgdorm.query._compile._compile_includes import (
     render_include_join_and_selects,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -358,7 +359,7 @@ def compile_select_with_includes(
         inc_joins.append(j_sql)
         outer_cols.extend(j_cols)
     outer_lines = [
-        f"WITH {base_cte} AS MATERIALIZED (\n{indent_sql(base_sql)}\n)",
+        f"WITH {format_cte_block(base_cte, base_sql, materialized=True)}",
         "SELECT " + ", ".join(outer_cols),
         f"FROM {base_cte}",
         *inc_joins,

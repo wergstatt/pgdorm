@@ -23,6 +23,7 @@ from pgdorm.query._compile._compile_joins import (
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 _LAT_JOIN_KW: dict[LateralJoinKind, str] = {
@@ -436,7 +437,7 @@ def _render_lateral_include(
             f"LIMIT {lim_ph}"
         )
         sub = (
-            f"WITH _lim AS (\n{indent_sql(lim_cte)}\n)\n"
+            f"WITH {format_cte_block('_lim', lim_cte)}\n"
             f"SELECT coalesce(jsonb_agg(_lim._row), '[]'::jsonb) AS _rows\n"
             f"FROM _lim"
         )

@@ -13,6 +13,7 @@ from pgdorm.query._compile._compile_includes import (
 )
 from pgdorm.query._compile._compile_json_obj import render_include_item_json
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -167,7 +168,7 @@ def build_distinct_lateral_cte(
         lines[insert_at:insert_at] = lat_joins
         _append_distinct_tail_clauses(writer, sel, lines)
         return (
-            f"{base_cte} AS MATERIALIZED (\n{indent_sql(chr(10).join(lines))}\n)",
+            format_cte_block(base_cte, "\n".join(lines), materialized=True),
             inc_expr_map,
             col_map,
         )

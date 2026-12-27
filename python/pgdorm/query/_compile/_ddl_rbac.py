@@ -7,6 +7,13 @@ from pgdorm.query._compile._ddl_validate import (
     quote_ident,
     raise_value_error,
 )
+from pgdorm.query._compile._sql_fmt import (
+    Ident,
+    QualIdent,
+    Sql,
+    format_ddl_drop,
+    render_sql_template,
+)
 
 _VALID_POLICY_CMDS = frozenset({"ALL", "SELECT", "INSERT", "UPDATE", "DELETE"})
 _VALID_PRIVILEGES = frozenset(
@@ -80,8 +87,9 @@ def sql_drop_policy(
     if_exists: bool = True,
 ) -> str:
     """Emit `DROP POLICY [IF EXISTS] ... ON ...`."""
-    ie = "IF EXISTS " if if_exists else ""
-    return f"DROP POLICY {ie}{quote_ident(name)} ON {qual_ident(schema, table)}"
+    return format_ddl_drop(
+        "POLICY", f"{quote_ident(name)} ON {qual_ident(schema, table)}", if_exists=if_exists
+    )
 
 
 def sql_create_role(
@@ -107,8 +115,7 @@ def sql_create_role(
 
 def sql_drop_role(name: str, *, if_exists: bool = True) -> str:
     """Emit `DROP ROLE [IF EXISTS] ...`."""
-    ie = "IF EXISTS " if if_exists else ""
-    return f"DROP ROLE {ie}{quote_ident(name)}"
+    return format_ddl_drop("ROLE", quote_ident(name), if_exists=if_exists)
 
 
 def _validate_privileges(privileges: Sequence[str]) -> str:
@@ -191,7 +198,6 @@ def sql_append_only_function(
     message: str | None = None,
 ) -> str:
     """Emit the append-only trigger function in `schema`."""
-    fn_name = qual_ident(schema, function_name)
     if message is not None:
         escaped = message.replace("'", "''")
         body = f"BEGIN\n  RAISE EXCEPTION '{escaped}';\nEND;"
@@ -208,14 +214,14 @@ def sql_append_only_function(
     while tag in body:
         tag = f"$pgdorm_{suffix}$"
         suffix += 1
-    return (
-        f"CREATE OR REPLACE FUNCTION {fn_name}()\n"
-        f"RETURNS trigger\n"
-        f"LANGUAGE plpgsql\n"
-        f"SET search_path = ''\n"
-        f"AS {tag}\n"
-        f"{body}\n"
-        f"{tag}"
+    return render_sql_template(
+        t"CREATE OR REPLACE FUNCTION {QualIdent(schema, function_name)}()\n"
+        t"RETURNS trigger\n"
+        t"LANGUAGE plpgsql\n"
+        t"SET search_path = ''\n"
+        t"AS {Sql(tag)}\n"
+        t"{Sql(body)}\n"
+        t"{Sql(tag)}"
     )
 
 
@@ -227,13 +233,11 @@ def sql_append_only_trigger(
     function_name: str = "_pgdorm_forbid_mutation",
 ) -> str:
     """Emit the BEFORE UPDATE OR DELETE trigger enforcing `append_only=True`."""
-    trg = quote_ident(trigger_name or f"trg__append_only__{table}")
-    target = qual_ident(schema, table)
-    fn_name = qual_ident(schema, function_name)
-    return (
-        f"CREATE OR REPLACE TRIGGER {trg}\n"
-        f"  BEFORE UPDATE OR DELETE ON {target}\n"
-        f"  FOR EACH ROW EXECUTE FUNCTION {fn_name}()"
+    trg = trigger_name or f"trg__append_only__{table}"
+    return render_sql_template(
+        t"CREATE OR REPLACE TRIGGER {Ident(trg)}\n"
+        t"  BEFORE UPDATE OR DELETE ON {QualIdent(schema, table)}\n"
+        t"  FOR EACH ROW EXECUTE FUNCTION {QualIdent(schema, function_name)}()"
     )
 
 
@@ -246,11 +250,9 @@ def sql_drop_append_only_trigger(
 ) -> str:
     """Emit `DROP TRIGGER [IF EXISTS] ... ON ...`."""
     trg = quote_ident(trigger_name or f"trg__append_only__{table}")
-    ie = "IF EXISTS " if if_exists else ""
-    return f"DROP TRIGGER {ie}{trg} ON {qual_ident(schema, table)}"
+    return format_ddl_drop("TRIGGER", f"{trg} ON {qual_ident(schema, table)}", if_exists=if_exists)
 
 
 def sql_drop_function(schema: str, name: str, *, if_exists: bool = True) -> str:
     """Emit `DROP FUNCTION [IF EXISTS] schema.name()`."""
-    ie = "IF EXISTS " if if_exists else ""
-    return f"DROP FUNCTION {ie}{qual_ident(schema, name)}()"
+    return format_ddl_drop("FUNCTION", f"{qual_ident(schema, name)}()", if_exists=if_exists)

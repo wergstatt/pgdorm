@@ -33,6 +33,7 @@ from pgdorm.query._compile._ddl_table import build_create_table_sql, build_table
 from pgdorm.query._compile._ddl_table_mixin import TableOpsDdlMixin
 from pgdorm.query._compile._ddl_table_ops import sql_create_database, sql_repack_table
 from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
+from pgdorm.query._compile._sql_fmt import format_ddl_drop
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -56,9 +57,10 @@ class CompiledDdl(TableOpsDdlMixin):
     def drop_database(
         cls, name: str, *, if_exists: bool = True, force: bool = False
     ) -> CompiledDdl:
-        ie = "IF EXISTS " if if_exists else ""
-        with_force = " WITH (FORCE)" if force else ""
-        return cls(sql=f"DROP DATABASE {ie}{quote_ident(name)}{with_force}")
+        suffix = " WITH (FORCE)" if force else ""
+        return cls(
+            sql=format_ddl_drop("DATABASE", quote_ident(name), if_exists=if_exists, suffix=suffix)
+        )
 
     @classmethod
     def create_schema(cls, schema: str, *, if_not_exists: bool = True) -> CompiledDdl:
@@ -69,9 +71,9 @@ class CompiledDdl(TableOpsDdlMixin):
     def drop_schema(
         cls, schema: str, *, if_exists: bool = True, cascade: bool = False
     ) -> CompiledDdl:
-        ie = "IF EXISTS " if if_exists else ""
-        casc = " CASCADE" if cascade else ""
-        return cls(sql=f"DROP SCHEMA {ie}{quote_ident(schema)}{casc}")
+        return cls(
+            sql=format_ddl_drop("SCHEMA", quote_ident(schema), if_exists=if_exists, cascade=cascade)
+        )
 
     @classmethod
     def create_extension(
@@ -92,9 +94,11 @@ class CompiledDdl(TableOpsDdlMixin):
     def drop_extension(
         cls, name: str, *, if_exists: bool = True, cascade: bool = False
     ) -> CompiledDdl:
-        ie = "IF EXISTS " if if_exists else ""
-        casc = " CASCADE" if cascade else ""
-        return cls(sql=f"DROP EXTENSION {ie}{quote_ident(name)}{casc}")
+        return cls(
+            sql=format_ddl_drop(
+                "EXTENSION", quote_ident(name), if_exists=if_exists, cascade=cascade
+            )
+        )
 
     @classmethod
     def create_collation(
@@ -106,9 +110,11 @@ class CompiledDdl(TableOpsDdlMixin):
     def drop_collation(
         cls, schema: str | None, name: str, *, if_exists: bool = True, cascade: bool = False
     ) -> CompiledDdl:
-        ie = "IF EXISTS " if if_exists else ""
-        casc = " CASCADE" if cascade else ""
-        return cls(sql=f"DROP COLLATION {ie}{qual_ident(schema, name)}{casc}")
+        return cls(
+            sql=format_ddl_drop(
+                "COLLATION", qual_ident(schema, name), if_exists=if_exists, cascade=cascade
+            )
+        )
 
     @classmethod
     def create_table(cls, spec: TableIrSpec, *, if_not_exists: bool = True) -> CompiledDdl:
@@ -132,9 +138,11 @@ class CompiledDdl(TableOpsDdlMixin):
     def drop_table(
         cls, schema: str | None, table: str, *, if_exists: bool = True, cascade: bool = False
     ) -> CompiledDdl:
-        ie = "IF EXISTS " if if_exists else ""
-        casc = " CASCADE" if cascade else ""
-        return cls(sql=f"DROP TABLE {ie}{qual_ident(schema, table)}{casc}")
+        return cls(
+            sql=format_ddl_drop(
+                "TABLE", qual_ident(schema, table), if_exists=if_exists, cascade=cascade
+            )
+        )
 
     @classmethod
     def create_index(

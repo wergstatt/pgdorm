@@ -15,7 +15,8 @@ from pgdorm.query._ast import (
     WriteWithQuery,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
-from pgdorm.query._compile._writer import SqlWriter, indent_sql
+from pgdorm.query._compile._sql_fmt import format_cte_block
+from pgdorm.query._compile._writer import SqlWriter
 
 _SETOP_KW: dict[SetOpKind, str] = {
     SetOpKind.UNION: "UNION",
@@ -168,19 +169,16 @@ def _render_single_cte(
     c: Cte | WriteCte | RecursiveCte,
     render_any_stmt: object,
 ) -> str:
-    col_part = f" ({', '.join(quote_ident(col) for col in c.columns)})" if c.columns else ""
     if isinstance(c, RecursiveCte):
         base_sql = render_any_stmt(writer, c.base, False)  # ty: ignore[not-callable]
         step_sql = render_any_stmt(writer, c.step, False)  # ty: ignore[not-callable]
         comb = "UNION ALL" if c.union_all else "UNION"
         body = f"{base_sql}\n{comb}\n{step_sql}"
         tail = _render_search_cycle(c)
-        return f"{quote_ident(c.name)}{col_part} AS (\n{indent_sql(body)}\n){tail}"
-    mat = ""
-    if isinstance(c, Cte) and c.materialized is not None:
-        mat = "MATERIALIZED " if c.materialized else "NOT MATERIALIZED "
+        return f"{format_cte_block(c.name, body, columns=c.columns)}{tail}"
+    mat = c.materialized if isinstance(c, Cte) else None
     body = render_any_stmt(writer, c.query, False)  # ty: ignore[not-callable]
-    return f"{quote_ident(c.name)}{col_part} AS {mat}(\n{indent_sql(body)}\n)"
+    return format_cte_block(c.name, body, columns=c.columns, materialized=mat)
 
 
 def _render_search_cycle(c: RecursiveCte) -> str:

@@ -34,6 +34,7 @@ from pgdorm.query._compile._compile_joins import (
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import format_set_clause, format_unnest_with_ordinality
 from pgdorm.query._compile._writer import SqlWriter
 
 # Backward-compatible internal aliases used by _compile_merge and _helpers
@@ -88,12 +89,7 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
         stamp_col = updated_at_stamp_col(upd.table, {c for c, _ in upd.assignments})
         if stamp_col is not None:
             set_parts.append(f"{quote_ident(stamp_col)} = now()")
-        lines = [f"UPDATE {tbl_sql}"]
-        lines.append(
-            f"SET {set_parts[0]}"
-            if len(set_parts) == 1
-            else "SET\n" + ",\n".join(f"  {p}" for p in set_parts)
-        )
+        lines = [f"UPDATE {tbl_sql}", format_set_clause(set_parts)]
         if upd.from_sources:
             lines.append(f"FROM {_render_dml_sources(writer, upd.from_sources)}")
         where_parts = _dml_where_parts(
@@ -121,13 +117,12 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
     if stamp_col is not None:
         set_parts.append(f"{quote_ident(stamp_col)} = now()")
     phs: list[str] = []
-    u_cols: list[str] = []
+    u_col_names: list[str] = []
     for cname, vals in upd.col_arrays:
         col = t_cols[cname]
         transformed = [apply_col_decorator(col, v) for v in vals]
         phs.append(writer.bind_value(transformed, f"{col.pg_type}[]", context=f"{tname}.{cname}"))
-        u_cols.append(quote_ident(cname))
-    u_cols.append("ord")
+        u_col_names.append(cname)
     where_parts = [
         f"{quote_ident(tname)}.{quote_ident(k)} = _u.{quote_ident(k)}" for k in upd.key_cols
     ]
@@ -142,17 +137,9 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
             where_parts.append(writer.render_expr(df_p))
     finally:
         writer.qualify_cols = prev_qual
-    set_line = (
-        f"SET {set_parts[0]}"
-        if len(set_parts) == 1
-        else "SET\n" + ",\n".join(f"  {p}" for p in set_parts)
-    )
-    return (
-        f"UPDATE {tbl_sql}\n"
-        f"{set_line}\n"
-        f"FROM unnest({', '.join(phs)}) WITH ORDINALITY AS _u({', '.join(u_cols)})\n"
-        f"WHERE {' AND '.join(where_parts)}"
-    )
+    set_line = format_set_clause(set_parts)
+    unnest_sql = format_unnest_with_ordinality(phs, u_col_names, alias="_u")
+    return f"UPDATE {tbl_sql}\n{set_line}\nFROM {unnest_sql}\nWHERE {' AND '.join(where_parts)}"
 
 
 def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:

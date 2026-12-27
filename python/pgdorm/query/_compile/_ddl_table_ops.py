@@ -8,6 +8,11 @@ from pgdorm.model import QueryBuildError
 from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_fk_constraint
 from pgdorm.query._compile._ddl_rbac import sql_grant
 from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
+from pgdorm.query._compile._sql_fmt import (
+    format_constraint_prefix,
+    format_ddl_drop,
+    format_period_cols,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -63,9 +68,8 @@ def sql_add_column(
 def sql_drop_column(
     schema: str | None, table: str, column: str, *, if_exists: bool = True, cascade: bool = False
 ) -> str:
-    ie = "IF EXISTS " if if_exists else ""
-    casc = " CASCADE" if cascade else ""
-    return f"ALTER TABLE {qual_ident(schema, table)}\n  DROP COLUMN {ie}{quote_ident(column)}{casc}"
+    drop_sql = format_ddl_drop("COLUMN", quote_ident(column), if_exists=if_exists, cascade=cascade)
+    return f"ALTER TABLE {qual_ident(schema, table)}\n  {drop_sql}"
 
 
 def sql_rename_column(schema: str | None, table: str, old_col: str, new_col: str) -> str:
@@ -124,7 +128,7 @@ def sql_set_not_null(
 ) -> str:
     target = qual_ident(schema, table)
     if constraint_name or not_valid:
-        cname = f"CONSTRAINT {quote_ident(constraint_name)} " if constraint_name else ""
+        cname = format_constraint_prefix(constraint_name)
         nv = " NOT VALID" if not_valid else ""
         return f"ALTER TABLE {target}\n  ADD {cname}NOT NULL {quote_ident(column)}{nv}"
     return f"ALTER TABLE {target}\n  ALTER COLUMN {quote_ident(column)} SET NOT NULL"
@@ -143,9 +147,9 @@ def sql_add_primary_key(
     *,
     without_overlaps: bool = False,
 ) -> str:
-    cols = _period_cols(columns, without_overlaps=without_overlaps)
+    cols = format_period_cols(columns, without_overlaps=without_overlaps)
     tbl = qual_ident(schema, table)
-    return f"ALTER TABLE {tbl}\n  ADD CONSTRAINT {quote_ident(name)} PRIMARY KEY ({cols})"
+    return f"ALTER TABLE {tbl}\n  ADD {format_constraint_prefix(name)}PRIMARY KEY ({cols})"
 
 
 def sql_add_unique(
@@ -159,14 +163,14 @@ def sql_add_unique(
     without_overlaps: bool = False,
 ) -> str:
     target = qual_ident(schema, table)
+    c_prefix = format_constraint_prefix(name)
     if using_index:
         return (
-            f"ALTER TABLE {target}\n  ADD CONSTRAINT {quote_ident(name)} "
-            f"UNIQUE USING INDEX {quote_ident(using_index)}"
+            f"ALTER TABLE {target}\n  ADD {c_prefix}UNIQUE USING INDEX {quote_ident(using_index)}"
         )
     nnd = "NULLS NOT DISTINCT " if nulls_not_distinct else ""
-    cols = _period_cols(columns, without_overlaps=without_overlaps)
-    return f"ALTER TABLE {target}\n  ADD CONSTRAINT {quote_ident(name)} UNIQUE {nnd}({cols})"
+    cols = format_period_cols(columns, without_overlaps=without_overlaps)
+    return f"ALTER TABLE {target}\n  ADD {c_prefix}UNIQUE {nnd}({cols})"
 
 
 def sql_add_check(
@@ -185,7 +189,7 @@ def sql_add_check(
         tail += " NOT VALID"
     return (
         f"ALTER TABLE {qual_ident(schema, table)}\n"
-        f"  ADD CONSTRAINT {quote_ident(name)} CHECK ({expr_sql}){tail}"
+        f"  ADD {format_constraint_prefix(name)}CHECK ({expr_sql}){tail}"
     )
 
 
@@ -202,7 +206,7 @@ def sql_add_exclude(
     tail = f" WHERE ({where_sql})" if where_sql else ""
     return (
         f"ALTER TABLE {qual_ident(schema, table)}\n"
-        f"  ADD CONSTRAINT {quote_ident(name)} EXCLUDE USING {using.lower()} ({elems}){tail}"
+        f"  ADD {format_constraint_prefix(name)}EXCLUDE USING {using.lower()} ({elems}){tail}"
     )
 
 
@@ -217,10 +221,10 @@ def sql_add_foreign_key(schema: str | None, table: str, fk: FkAddTarget) -> str:
 def sql_drop_constraint(
     schema: str | None, table: str, name: str, *, if_exists: bool = True, cascade: bool = False
 ) -> str:
-    ie = "IF EXISTS " if if_exists else ""
-    casc = " CASCADE" if cascade else ""
-    tbl = qual_ident(schema, table)
-    return f"ALTER TABLE {tbl}\n  DROP CONSTRAINT {ie}{quote_ident(name)}{casc}"
+    drop_sql = format_ddl_drop(
+        "CONSTRAINT", quote_ident(name), if_exists=if_exists, cascade=cascade
+    )
+    return f"ALTER TABLE {qual_ident(schema, table)}\n  {drop_sql}"
 
 
 def sql_rename_constraint(schema: str | None, table: str, old_name: str, new_name: str) -> str:
@@ -304,11 +308,3 @@ def sql_grant_schema_sequences(
     return sql_grant(
         privileges, "ALL SEQUENCES IN SCHEMA", quote_ident(schema), role, revoke=revoke
     )
-
-
-def _period_cols(columns: Sequence[str], *, without_overlaps: bool) -> str:
-    if not without_overlaps or not columns:
-        return ", ".join(quote_ident(c) for c in columns)
-    head = [quote_ident(c) for c in columns[:-1]]
-    head.append(f"{quote_ident(columns[-1])} WITHOUT OVERLAPS")
-    return ", ".join(head)

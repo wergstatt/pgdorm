@@ -15,6 +15,13 @@ from pgdorm.query._compile._ddl_validate import (
     validate_index_order,
     validate_opclass,
 )
+from pgdorm.query._compile._sql_fmt import (
+    Ident,
+    QualIdent,
+    Sql,
+    format_ddl_drop,
+    render_sql_template,
+)
 
 
 class IndexSpecProto(Protocol):
@@ -174,9 +181,9 @@ def sql_drop_index(
     if_exists: bool = True,
 ) -> str:
     """Emit `DROP INDEX [CONCURRENTLY] [IF EXISTS] ...`."""
-    conc = "CONCURRENTLY " if concurrently else ""
-    ie = "IF EXISTS " if if_exists else ""
-    return f"DROP INDEX {conc}{ie}{qual_ident(schema, name)}"
+    return format_ddl_drop(
+        "INDEX", qual_ident(schema, name), if_exists=if_exists, concurrently=concurrently
+    )
 
 
 def sql_create_partition(
@@ -255,7 +262,6 @@ def sql_fk_constraint(
     opts = options or FkDdlOptions()
     cols_sql = _format_fk_cols(columns, period=opts.period)
     ref_cols_sql = _format_fk_cols(ref_columns, period=opts.period)
-    ref_target = qual_ident(ref_schema, ref_table)
     tail: list[str] = []
     if opts.on_delete:
         action = normalize_on_delete(opts.on_delete)
@@ -270,9 +276,9 @@ def sql_fk_constraint(
     if not opts.enforced:
         tail.append("NOT ENFORCED")
     suffix = (" " + " ".join(tail)) if tail else ""
-    return (
-        f"CONSTRAINT {quote_ident(name)} FOREIGN KEY ({cols_sql})\n"
-        f"    REFERENCES {ref_target} ({ref_cols_sql}){suffix}"
+    return render_sql_template(
+        t"CONSTRAINT {Ident(name)} FOREIGN KEY ({Sql(cols_sql)})\n"
+        t"    REFERENCES {QualIdent(ref_schema, ref_table)} ({Sql(ref_cols_sql)}){Sql(suffix)}"
     )
 
 

@@ -35,6 +35,7 @@ from pgdorm.query._ast import (
 )
 from pgdorm.query._clauses import child_expr_nodes
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import format_unnest_with_ordinality
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 _JOIN_KW: dict[JoinKind, str] = {
@@ -169,17 +170,17 @@ def render_unnest_source(writer: SqlWriter, src: UnnestSource) -> str:
     """Render `unnest($1, ...) [WITH ORDINALITY] AS alias(c1, ..., ord)`."""
     if any(t.endswith("[]") for t in src.col_types.values()):
         return _render_array_unnest_values(writer, src)
-    placeholders: list[str] = []
-    col_names: list[str] = []
-    for cname, vals in src.columns.items():
-        elem_t = src.col_types[cname]
-        placeholders.append(writer.bind_value(list(vals), f"{elem_t}[]"))
-        col_names.append(quote_ident(cname))
-    ord_sql = " WITH ORDINALITY" if src.with_ordinality else ""
-    if src.with_ordinality:
-        col_names.append("ord")
-    cols_s = ", ".join(col_names)
-    return f"unnest({', '.join(placeholders)}){ord_sql} AS {quote_ident(src.alias_name)}({cols_s})"
+    col_names = list(src.columns.keys())
+    placeholders = [
+        writer.bind_value(list(vals), f"{src.col_types[cname]}[]")
+        for cname, vals in src.columns.items()
+    ]
+    return format_unnest_with_ordinality(
+        placeholders,
+        col_names,
+        alias=src.alias_name,
+        ordinality_col="ord" if src.with_ordinality else None,
+    )
 
 
 def render_join_clause(

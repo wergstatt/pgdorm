@@ -18,6 +18,7 @@ from pgdorm.query._compile._row_extract import (
     updated_at_stamp_col,
     validate_unnest_elem,
 )
+from pgdorm.query._compile._sql_fmt import format_set_clause, format_unnest_with_ordinality
 from pgdorm.query._compile._writer import SqlWriter
 
 _OC_LOCK_SQL: dict[RowLockMode, str] = {
@@ -89,12 +90,7 @@ def _render_on_conflict(
         ]
         if stamp_col is not None:
             set_parts.append(f"{quote_ident(stamp_col)} = now()")
-        if len(set_parts) == 1:
-            sql = f"\nON CONFLICT{target_sql} DO UPDATE SET {set_parts[0]}"
-        else:
-            sql = f"\nON CONFLICT{target_sql} DO UPDATE SET\n" + ",\n".join(
-                f"  {p}" for p in set_parts
-            )
+        sql = f"\nON CONFLICT{target_sql} DO UPDATE {format_set_clause(set_parts)}"
         if oc.update_where is not None:
             sql += f"\nWHERE {writer.render_expr(oc.update_where)}"
         return sql
@@ -261,12 +257,12 @@ def _compile_insert_many_unnest_columnar(
         unnest_aliases.append(val_alias)
         select_exprs.append(f"u.{val_alias}")
     cols_s = ", ".join(quote_ident(c) for c in col_names)
-    u_cols = ", ".join([*unnest_aliases, "ord"])
+    unnest_sql = format_unnest_with_ordinality(unnest_phs, unnest_aliases, alias="u")
     oc_sql = _render_on_conflict(writer, table, oc, supplied_cols=supplied_cols)
     return (
         f"INSERT INTO {tbl_sql} ({cols_s})\n"
         f"SELECT {', '.join(select_exprs)}\n"
-        f"FROM unnest({', '.join(unnest_phs)}) WITH ORDINALITY AS u({u_cols})\n"
+        f"FROM {unnest_sql}\n"
         f"ORDER BY u.ord{oc_sql}"
     )
 
@@ -373,12 +369,12 @@ def _compile_insert_many_unnest(
         else:
             select_exprs.append(f"u.{val_alias}")
     cols_s = ", ".join(quote_ident(c) for c in col_names)
-    u_cols = ", ".join([*unnest_aliases, "ord"])
+    unnest_sql = format_unnest_with_ordinality(unnest_phs, unnest_aliases, alias="u")
     oc_sql = _render_on_conflict(writer, table, oc, supplied_cols=supplied_cols)
     return (
         f"INSERT INTO {tbl_sql} ({cols_s})\n"
         f"SELECT {', '.join(select_exprs)}\n"
-        f"FROM unnest({', '.join(unnest_phs)}) WITH ORDINALITY AS u({u_cols})\n"
+        f"FROM {unnest_sql}\n"
         f"ORDER BY u.ord{oc_sql}"
     )
 

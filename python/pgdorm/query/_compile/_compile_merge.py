@@ -28,6 +28,7 @@ from pgdorm.query._compile._compile_joins import (
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._sql_fmt import format_set_clause, format_unnest_with_ordinality
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -220,11 +221,11 @@ def _render_merge_using_rows(
             )
         else:
             sel_exprs.append(f"u.{val_alias} AS {quote_ident(cname)}")
-    u_cols = ", ".join([*u_aliases, "ord"])
+    unnest_sql = format_unnest_with_ordinality(phs, u_aliases, alias="u")
     sub = "\n".join(
         [
             "SELECT " + ", ".join(sel_exprs),
-            f"FROM unnest({', '.join(phs)}) WITH ORDINALITY AS u({u_cols})",
+            f"FROM {unnest_sql}",
             "ORDER BY u.ord",
         ]
     )
@@ -292,10 +293,13 @@ def _render_merge_update_arm(
                 clause.match_kind != "not_matched_by_source" and k not in clause.target_ref_keys
             ),
         )
-        set_lines.append(f"    {quote_ident(k)} = {rhs}")
+        set_lines.append(f"{quote_ident(k)} = {rhs}")
     if stamp_col is not None:
-        set_lines.append(f"    {quote_ident(stamp_col)} = now()")
-    return f"{head_kw}\n  UPDATE SET\n" + ",\n".join(set_lines)
+        set_lines.append(f"{quote_ident(stamp_col)} = now()")
+    set_sql = format_set_clause(
+        set_lines, prefix="  UPDATE SET", indent="    ", single_inline=False
+    )
+    return f"{head_kw}\n{set_sql}"
 
 
 def _render_merge_insert_arm(

@@ -1,7 +1,5 @@
 """Table-definition and constraint SQL formatting helpers for `CompiledDdl`."""
 
-from collections.abc import Sequence
-
 from pgdorm.enums import OnCommit
 from pgdorm.model import (
     ColumnIrSpec,
@@ -19,6 +17,7 @@ from pgdorm.query._compile._ddl_validate import (
     quote_ident,
     validate_partition_strategy,
 )
+from pgdorm.query._compile._sql_fmt import format_constraint_prefix, format_period_cols
 
 
 def _format_generated_clause(col: ColumnIrSpec) -> str | None:
@@ -31,16 +30,11 @@ def _format_generated_clause(col: ColumnIrSpec) -> str | None:
 def _format_col_nullability_and_unique(col: ColumnIrSpec, table_name: str) -> list[str]:
     parts: list[str] = []
     if not col.nullable:
-        parts.append(
-            f"CONSTRAINT {quote_ident(col.not_null_name)} NOT NULL"
-            if col.not_null_name
-            else "NOT NULL"
-        )
+        parts.append(f"{format_constraint_prefix(col.not_null_name)}NOT NULL")
     if col.unique:
         uq_name = col.unique_name or (f"uq__{table_name}__{col.name}" if table_name else "")
-        uq_prefix = f"CONSTRAINT {quote_ident(uq_name)} " if uq_name else ""
         nnd = " NULLS NOT DISTINCT" if col.nulls_not_distinct else ""
-        parts.append(f"{uq_prefix}UNIQUE{nnd}")
+        parts.append(f"{format_constraint_prefix(uq_name)}UNIQUE{nnd}")
     return parts
 
 
@@ -65,9 +59,8 @@ def format_table_constraints(spec: TableIrSpec) -> list[str]:
     constraints: list[str] = []
     pk_name = spec.pk_name or (f"pk__{spec.name}" if spec.name else None)
     if spec.pk_order:
-        cols_s = _format_period_cols(spec.pk_order, without_overlaps=spec.pk_without_overlaps)
-        prefix = f"CONSTRAINT {quote_ident(pk_name)} " if pk_name else ""
-        constraints.append(f"{prefix}PRIMARY KEY ({cols_s})")
+        cols_s = format_period_cols(spec.pk_order, without_overlaps=spec.pk_without_overlaps)
+        constraints.append(f"{format_constraint_prefix(pk_name)}PRIMARY KEY ({cols_s})")
     for uq in spec.unique_constraints:
         constraints.append(_format_unique_constraint(uq))
     for temp in spec.temporal_constraints:
@@ -81,36 +74,26 @@ def format_table_constraints(spec: TableIrSpec) -> list[str]:
     return constraints
 
 
-def _format_period_cols(cols: Sequence[str], *, without_overlaps: bool) -> str:
-    if not without_overlaps or not cols:
-        return ", ".join(quote_ident(c) for c in cols)
-    head = [quote_ident(c) for c in cols[:-1]]
-    head.append(f"{quote_ident(cols[-1])} WITHOUT OVERLAPS")
-    return ", ".join(head)
-
-
 def _format_unique_constraint(uq: ResolvedUnique) -> str:
-    prefix = f"CONSTRAINT {quote_ident(uq.name)} " if uq.name else ""
     nulls_clause = "NULLS NOT DISTINCT " if uq.nulls_not_distinct else ""
-    cols_s = _format_period_cols(uq.columns, without_overlaps=uq.without_overlaps)
-    return f"{prefix}UNIQUE {nulls_clause}({cols_s})"
+    cols_s = format_period_cols(uq.columns, without_overlaps=uq.without_overlaps)
+    return f"{format_constraint_prefix(uq.name)}UNIQUE {nulls_clause}({cols_s})"
 
 
 def _format_temporal_constraint(temp: ResolvedTemporal) -> str:
     if temp.kind.lower() == "fk":
         return _format_fk_from_spec(temp, force_period=True)
     cols = (*temp.columns, temp.range_column) if temp.range_column else temp.columns
-    prefix = f"CONSTRAINT {quote_ident(temp.name)} " if temp.name else ""
     kw = "PRIMARY KEY" if temp.is_primary_key else "UNIQUE"
-    return f"{prefix}{kw} ({_format_period_cols(cols, without_overlaps=True)})"
+    cols_s = format_period_cols(cols, without_overlaps=True)
+    return f"{format_constraint_prefix(temp.name)}{kw} ({cols_s})"
 
 
 def _format_exclude_constraint(ex: ResolvedExclude) -> str:
     using = str(ex.using).lower()
     elems_s = ", ".join(f"{col} WITH {op}" for col, op in ex.elements)
-    prefix = f"CONSTRAINT {quote_ident(ex.name)} " if ex.name else ""
     tail = f" WHERE ({ex.where_sql})" if ex.where_sql else ""
-    return f"{prefix}EXCLUDE USING {using} ({elems_s}){tail}"
+    return f"{format_constraint_prefix(ex.name)}EXCLUDE USING {using} ({elems_s}){tail}"
 
 
 def _format_fk_from_spec(
@@ -136,13 +119,12 @@ def _format_fk_from_spec(
 
 
 def _format_check_constraint(ck: ResolvedCheck) -> str:
-    prefix = f"CONSTRAINT {quote_ident(ck.name)} " if ck.name else ""
     tail = ""
     if not ck.enforced:
         tail += " NOT ENFORCED"
     if ck.not_valid:
         tail += " NOT VALID"
-    return f"{prefix}CHECK ({ck.expr_sql}){tail}"
+    return f"{format_constraint_prefix(ck.name)}CHECK ({ck.expr_sql}){tail}"
 
 
 def build_create_table_sql(spec: TableIrSpec, *, if_not_exists: bool = True) -> str:

@@ -41,6 +41,7 @@ from pgdorm.query._compile._compile_select_inc import (
 from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._shape_hash import compute_shape_hash
+from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -141,7 +142,7 @@ def _render_equi_json_cte(
                 f"GROUP BY {', '.join(key_cols)}",
             ]
         )
-        cte_sql = f"{quote_ident(child_cte)} AS (\n{indent_sql(body)}\n)"
+        cte_sql = format_cte_block(child_cte, body)
         on_parts = [
             f"{quote_ident(child_cte)}._k{i} = {ctx.base_cte}.{bc}"
             for i, bc in enumerate(base_keys)
@@ -334,7 +335,7 @@ def _compile_nested_select_json(
         base_sql = _render_base_cte_sql(
             writer, sel, base_projs, allow_seq=allow_seq, unfiltered=unfiltered
         )
-        cte_blocks.append(f"{base_cte} AS MATERIALIZED (\n{indent_sql(base_sql)}\n)")
+        cte_blocks.append(format_cte_block(base_cte, base_sql, materialized=True))
         ctx = _JsonEmitCtx(
             writer=writer,
             base_cte=base_cte,
@@ -403,7 +404,9 @@ def compile_server_json(
         proj = (
             f"SELECT {row_expr}" if single else f"SELECT coalesce(json_agg({row_expr}), '[]'::json)"
         )
-        wrapped = f"WITH _pgdorm_j AS (\n{indented}\n)\n{proj}\nFROM _pgdorm_j{tag_suffix}"
+        wrapped = (
+            f"WITH {format_cte_block('_pgdorm_j', body_sql)}\n{proj}\nFROM _pgdorm_j{tag_suffix}"
+        )
     elif single:
         wrapped = f"SELECT {row_expr}\nFROM (\n{indented}\n) AS _pgdorm_j{tag_suffix}"
     else:
