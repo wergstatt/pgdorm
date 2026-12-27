@@ -20,8 +20,7 @@ from pgdorm.migrate._cli._online import (
     run_doctor_cmd,
     write_migration_file,
 )
-from pgdorm.migrate._cli._parser import HELP_TEXT, parse_cli_args
-from pgdorm.migrate._cli._skills import _package_version, install_skills
+from pgdorm.migrate._cli._skills import install_skills
 from pgdorm.migrate._cli._types import (
     CliCommand,
     CommonOptions,
@@ -367,10 +366,6 @@ async def _cmd_online(cmd: CliCommand, common: CommonOptions, cfg: dict[str, obj
         await pool.close()
 
 
-def _cli_version_text() -> str:
-    return f"pgdorm {_package_version()}"
-
-
 async def _dispatch_parsed(cmd: CliCommand, common: CommonOptions, cfg: dict[str, object]) -> int:
     try:
         offline_rc = await _cmd_offline(cmd, common, cfg)
@@ -387,22 +382,16 @@ async def _dispatch_parsed(cmd: CliCommand, common: CommonOptions, cfg: dict[str
 
 async def run_cli(argv: Sequence[str] | None = None) -> int:
     """Async entrypoint for the `pgdorm` CLI, returning a POSIX exit code."""
+    from pgdorm.migrate._cli._typer_app import parse_with_typer  # noqa: PLC0415
+
     raw_args = list(argv) if argv is not None else sys.argv[1:]
-    if raw_args and raw_args[0] in ("--version", "-V"):
-        print(_cli_version_text())
-        return 0
-    try:
-        parsed = parse_cli_args(raw_args)
-    except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 2
+    parsed, exit_code = parse_with_typer(raw_args)
     if parsed is None:
-        print(HELP_TEXT)
-        return 0
+        return exit_code
     cfg = await asyncio.to_thread(_load_toml_config, parsed.common.config)
     return await _dispatch_parsed(parsed.cmd, parsed.common, cfg)
 
 
-def main(argv: Sequence[str] | None = None) -> None:
-    """Console script entry point (`pgdorm`)."""
-    raise SystemExit(asyncio.run(run_cli(argv)))
+def main(argv: Sequence[str] | None = None) -> int:
+    """Console script entry point (`pgdorm`), returning a POSIX exit code."""
+    return asyncio.run(run_cli(argv))

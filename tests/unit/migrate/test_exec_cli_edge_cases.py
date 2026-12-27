@@ -212,32 +212,6 @@ class _FakePoolSub(Pool):
         return 0
 
 
-def test_cli_parser_help_and_error_branches() -> None:
-    parser = _mod("pgdorm.migrate._cli._parser")
-    assert parser.parse_cli_args([]) is None
-    assert parser.parse_cli_args(["--help"]) is None
-    assert parser.parse_cli_args(["migration"]) is None
-    assert parser.parse_cli_args(["migration", "--help"]) is None
-    assert parser.parse_cli_args(["plan", "--help"]) is None
-
-    parsed_al = parser.parse_cli_args(["adopt", "--from-alembic=alembic/versions"])
-    assert parsed_al is not None
-    assert parsed_al.cmd.from_alembic == "alembic/versions"
-
-    with pytest.raises(ValueError, match="requires a value"):
-        parser.parse_cli_args(["plan", "--title"])
-    with pytest.raises(ValueError, match="Unknown CLI option"):
-        parser.parse_cli_args(["plan", "--bogus-flag"])
-    with pytest.raises(ValueError, match="Unknown command"):
-        parser.parse_cli_args(["nonexistent-cmd"])
-    with pytest.raises(ValueError, match="requires --through"):
-        parser.parse_cli_args(["migration", "squash"])
-    with pytest.raises(ValueError, match="Unknown migration subcommand"):
-        parser.parse_cli_args(["migration", "bogus"])
-    with pytest.raises(ValueError, match="Unknown subcommand"):
-        parser.parse_cli_args(["skills", "bogus"])
-
-
 def test_cli_format_init_and_skills_edge_branches(tmp_path: Path) -> None:
     fmt = _mod("pgdorm.migrate._cli._format")
     init_mod = _mod("pgdorm.migrate._cli._init")
@@ -276,9 +250,7 @@ def test_cli_format_init_and_skills_edge_branches(tmp_path: Path) -> None:
 
 def test_cli_main_and_module_entrypoint(capsys: pytest.CaptureFixture[str]) -> None:
     cli_app = _mod("pgdorm.migrate._cli._app")
-    with pytest.raises(SystemExit) as exc_info:
-        cli_app.main(["--help"])
-    assert exc_info.value.code == 0
+    assert cli_app.main(["--help"]) == 0
     assert "Usage: pgdorm" in capsys.readouterr().out
 
     prev_argv = sys.argv[:]

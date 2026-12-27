@@ -14,7 +14,7 @@ EXPORT_MODULES: tuple[str, ...] = (
     "pgdorm.typing",
     "pgdorm.testing",
 )
-CLI_PARSER_PATH = REPO_ROOT / "python" / "pgdorm" / "migrate" / "_cli" / "_parser.py"
+CLI_PARSER_PATH = REPO_ROOT / "python" / "pgdorm" / "migrate" / "_cli" / "_typer_app.py"
 
 _ANCHOR_ID_RE = re.compile(r'<a\s+id="([A-Za-z_][A-Za-z0-9_]*)"\s*></a>')
 _HEADING_SYMBOL_RE = re.compile(
@@ -83,53 +83,91 @@ def collect_public_exports(
     return {mod_name: _parse_dunder_all(_module_source_path(mod_name)) for mod_name in modules}
 
 
-_HELP_CMD_RE = re.compile(r"^\s{2}([a-z][a-z0-9-]*(?:\s+[a-z][a-z0-9-]*)?)\s{2,}")
-_FLAG_DICT_NAMES = frozenset({"_BOOL_FLAGS", "_STR_FLAGS", "_LIST_FLAGS"})
-_EXTRA_PARSER_FLAGS: tuple[str, ...] = ("--no-prepared-statements", "--from-alembic")
-
-
-def _extract_help_subcommands(stmt: ast.Assign, subcommands: set[str]) -> None:
-    if not (
-        any(isinstance(t, ast.Name) and t.id == "CLI_HELP_TEXT" for t in stmt.targets)
-        and isinstance(stmt.value, ast.Constant)
-        and isinstance(stmt.value.value, str)
-    ):
-        return
-    for line in stmt.value.value.splitlines():
-        if match := _HELP_CMD_RE.match(line):
-            subcommands.add(match.group(1))
-
-
-def _extract_flag_dict(stmt: ast.AnnAssign, flags: set[str]) -> None:
-    if not (
-        isinstance(stmt.target, ast.Name)
-        and stmt.target.id in _FLAG_DICT_NAMES
-        and isinstance(stmt.value, ast.Dict)
-    ):
-        return
-    for key in stmt.value.keys:
-        if (
-            isinstance(key, ast.Constant)
-            and isinstance(key.value, str)
-            and key.value.startswith("--")
+def _collect_typer_subapps(tree: ast.Module) -> dict[str, str]:
+    """Map Typer app variable names to their subcommand prefix via `add_typer(...)` calls."""
+    prefixes: dict[str, str] = {"APP": ""}
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "add_typer"
+            and node.args
+            and isinstance(node.args[0], ast.Name)
         ):
-            flags.add(key.value)
+            continue
+        sub_var = node.args[0].id
+        sub_name = next(
+            (
+                kw.value.value
+                for kw in node.keywords
+                if kw.arg == "name"
+                and isinstance(kw.value, ast.Constant)
+                and isinstance(kw.value.value, str)
+            ),
+            None,
+        )
+        if sub_name is not None:
+            prefixes[sub_var] = sub_name
+    return prefixes
+
+
+def _extract_typer_command_name(
+    dec: ast.expr, fn_name: str, prefixes: dict[str, str]
+) -> str | None:
+    if not (
+        isinstance(dec, ast.Call)
+        and isinstance(dec.func, ast.Attribute)
+        and dec.func.attr == "command"
+        and isinstance(dec.func.value, ast.Name)
+        and dec.func.value.id in prefixes
+    ):
+        return None
+    prefix = prefixes[dec.func.value.id]
+    explicit: str | None = None
+    if dec.args and isinstance(dec.args[0], ast.Constant) and isinstance(dec.args[0].value, str):
+        explicit = dec.args[0].value
+    else:
+        for kw in dec.keywords:
+            if (
+                kw.arg == "name"
+                and isinstance(kw.value, ast.Constant)
+                and isinstance(kw.value.value, str)
+            ):
+                explicit = kw.value.value
+                break
+    leaf = explicit if explicit is not None else fn_name.replace("_", "-")
+    return f"{prefix} {leaf}".strip()
+
+
+def _extract_typer_option_flags(node: ast.Call, flags: set[str]) -> None:
+    fn = node.func
+    is_option = (isinstance(fn, ast.Attribute) and fn.attr == "Option") or (
+        isinstance(fn, ast.Name) and fn.id == "Option"
+    )
+    if not is_option:
+        return
+    for arg in node.args:
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            for tok in arg.value.split("/"):
+                if tok.startswith("--"):
+                    flags.add(tok)
 
 
 def collect_cli_surface(parser_path: Path = CLI_PARSER_PATH) -> tuple[set[str], set[str]]:
-    """Extract CLI subcommands and `--flags` from `_parser.py` via AST."""
+    """Extract CLI subcommands and `--flags` from `_typer_app.py` via pure AST."""
     if not parser_path.is_file():
         return set(), set()
     tree = ast.parse(parser_path.read_text(encoding="utf-8"), filename=str(parser_path))
+    prefixes = _collect_typer_subapps(tree)
     subcommands: set[str] = set()
     flags: set[str] = set()
-    for stmt in tree.body:
-        if isinstance(stmt, ast.Assign):
-            _extract_help_subcommands(stmt, subcommands)
-        elif isinstance(stmt, ast.AnnAssign):
-            _extract_flag_dict(stmt, flags)
-    if flags:
-        flags.update(_EXTRA_PARSER_FLAGS)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            for dec in node.decorator_list:
+                if full := _extract_typer_command_name(dec, node.name, prefixes):
+                    subcommands.add(full)
+        elif isinstance(node, ast.Call):
+            _extract_typer_option_flags(node, flags)
     return subcommands, flags
 
 

@@ -143,7 +143,6 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     import json
 
     cli_format = importlib.import_module("pgdorm.migrate._cli._format")
-    cli_parser = importlib.import_module("pgdorm.migrate._cli._parser")
 
     with pytest.raises(ValueError, match="non-empty"):
         pgdm.AddUnique(
@@ -212,7 +211,6 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
         include=("extra",),
     )
     op_base = importlib.import_module("pgdorm.migrate._plan._op_base")
-    cli_types = importlib.import_module("pgdorm.migrate._cli._types")
     assert op_base.col_spec(rich_col).collation == "en_US"
     rich_idx_spec = op_base.index_ddl_spec("app", "item", rich_idx)
     assert rich_idx_spec.opclasses == ("text_pattern_ops",)
@@ -234,21 +232,6 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     assert step0["op_kind"] == "reindex_index"
     assert step0["hazard_level"] == "safe"
     assert step0["lock_mode"] == "SHARE_UPDATE_EXCLUSIVE"
-
-    # Unified CLI flags
-    parsed_reb = cli_parser.parse_cli_args(
-        ["migration", "rebase", "--after", "20990101_aaaaaa", "--rev", "20260101_aaaaaa"]
-    )
-    assert parsed_reb is not None
-    assert isinstance(parsed_reb.cmd, cli_types.RebaseCmd)
-    assert parsed_reb.cmd.versions == ("20260101_aaaaaa",)
-    parsed_upg = cli_parser.parse_cli_args(
-        ["migration", "upgrade", "--dry-run", "--check", "--no-prepared-statements"]
-    )
-    assert parsed_upg is not None
-    assert isinstance(parsed_upg.cmd, cli_types.UpgradeCmd)
-    assert parsed_upg.cmd.check is True
-    assert parsed_upg.common.prepared_statements is False
 
     # Edge-case unit branches for index expression parser, backfill max PK, and DDL regex guards.
     pooler = importlib.import_module("pgdorm.migrate._catalog._pooler")
@@ -277,3 +260,104 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     ):
         assert sym in pgdm.__all__
     assert "PartitionBounds" not in pgdm.__all__
+
+
+def test_cli_typer_help_validation_and_secret_safety() -> None:
+    from typer.testing import CliRunner
+
+    typer_mod = importlib.import_module("pgdorm.migrate._cli._typer_app")
+    cli_types = importlib.import_module("pgdorm.migrate._cli._types")
+    assert typer_mod.APP.pretty_exceptions_show_locals is False
+    assert typer_mod.MIGRATION_APP.pretty_exceptions_show_locals is False
+    assert typer_mod.SKILLS_APP.pretty_exceptions_show_locals is False
+
+    runner = CliRunner()
+    for argv in (
+        [],
+        ["--help"],
+        ["-h"],
+        ["--version"],
+        ["-V"],
+        ["migration"],
+        ["migration", "--help"],
+        ["migration", "render", "--help"],
+        ["skills"],
+        ["skills", "--help"],
+        ["plan", "--help"],
+        ["init"],
+    ):
+        res = runner.invoke(typer_mod.APP, argv)
+        assert res.exit_code == 0, f"{argv}: {res.output}"
+
+    # Strict per-command validation rejects bogus flags, unknown commands, and missing opts.
+    for bad_argv in (
+        ["plan", "--title"],
+        ["plan", "--bogus-flag"],
+        ["doctor", "--through", "20260101_aaaaaa"],
+        ["nonexistent-cmd"],
+        ["migration", "squash"],
+        ["migration", "bogus"],
+        ["skills", "bogus"],
+    ):
+        res_bad = runner.invoke(typer_mod.APP, bad_argv)
+        assert res_bad.exit_code == 2, f"{bad_argv}: expected exit 2, got {res_bad.exit_code}"
+
+    # Verify `--from-alembic` supports bare, space-separated, and `=`-separated forms.
+    parsed_eq, rc_eq = typer_mod.parse_with_typer(["adopt", "--from-alembic=alembic/versions"])
+    assert rc_eq == 0
+    assert parsed_eq is not None
+    assert isinstance(parsed_eq.cmd, cli_types.AdoptCmd)
+    assert parsed_eq.cmd.from_alembic == "alembic/versions"
+
+    parsed_sp, rc_sp = typer_mod.parse_with_typer(["adopt", "--from-alembic", "alembic/v2"])
+    assert rc_sp == 0
+    assert parsed_sp is not None
+    assert isinstance(parsed_sp.cmd, cli_types.AdoptCmd)
+    assert parsed_sp.cmd.from_alembic == "alembic/v2"
+
+    parsed_bare, rc_bare = typer_mod.parse_with_typer(["adopt", "--from-alembic", "--from-django"])
+    assert rc_bare == 0
+    assert parsed_bare is not None
+    assert isinstance(parsed_bare.cmd, cli_types.AdoptCmd)
+    assert parsed_bare.cmd.from_alembic is True
+    assert parsed_bare.cmd.from_django is True
+
+    # Cover remaining subcommands, repeatable flags, and boolean pairs.
+    parsed_sync, rc_sync = typer_mod.parse_with_typer(
+        ["sync", "--title", "s1", "--allow-destructive", "--allow-breaking", "--allow-drift"]
+    )
+    assert rc_sync == 0
+    assert parsed_sync is not None
+    assert isinstance(parsed_sync.cmd, cli_types.SyncCmd)
+    assert parsed_sync.cmd.allow_drift is True
+
+    parsed_base, rc_base = typer_mod.parse_with_typer(
+        ["baseline", "--title", "b1", "--as-of", "20260101_aaaaaa"]
+    )
+    assert rc_base == 0
+    assert parsed_base is not None
+    assert isinstance(parsed_base.cmd, cli_types.BaselineCmd)
+    assert parsed_base.cmd.as_of == "20260101_aaaaaa"
+
+    parsed_hist, rc_hist = typer_mod.parse_with_typer(["migration", "history", "--json"])
+    assert rc_hist == 0
+    assert parsed_hist is not None
+    assert isinstance(parsed_hist.cmd, cli_types.HistoryCmd)
+    assert parsed_hist.common.json_output is True
+
+    parsed_reb, rc_reb = typer_mod.parse_with_typer(
+        ["migration", "rebase", "--after", "20990101_aaaaaa", "--rev", "20260101_aaaaaa"]
+    )
+    assert rc_reb == 0
+    assert parsed_reb is not None
+    assert isinstance(parsed_reb.cmd, cli_types.RebaseCmd)
+    assert parsed_reb.cmd.versions == ("20260101_aaaaaa",)
+
+    parsed_upg, rc_upg = typer_mod.parse_with_typer(
+        ["migration", "upgrade", "--dry-run", "--check", "--no-prepared-statements"]
+    )
+    assert rc_upg == 0
+    assert parsed_upg is not None
+    assert isinstance(parsed_upg.cmd, cli_types.UpgradeCmd)
+    assert parsed_upg.cmd.check is True
+    assert parsed_upg.common.prepared_statements is False
