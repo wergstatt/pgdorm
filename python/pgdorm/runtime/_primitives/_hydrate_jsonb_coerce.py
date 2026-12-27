@@ -1,11 +1,15 @@
 """Coerce PostgreSQL JSONB-serialized column values (from Select.include) into Python types."""
 
+import dataclasses
 from collections.abc import Callable
 from datetime import date, datetime, time
 from decimal import Decimal
+from functools import lru_cache
 from ipaddress import IPv4Interface, IPv6Interface, ip_address, ip_interface, ip_network
-from typing import get_args, get_origin
+from typing import get_args, get_origin, is_typeddict
 from uuid import UUID
+
+from pydantic import BaseModel, TypeAdapter
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Box, Point, Range
@@ -130,6 +134,12 @@ def _coerce_range(val: object, pg_type: str) -> object:
     )
 
 
+@lru_cache(maxsize=256)
+def _jsonb_type_adapter(target: object) -> TypeAdapter[object]:
+    # typing-boundary: dynamic user JSONB schema annotation passed to TypeAdapter
+    return TypeAdapter(target)  # ty: ignore[invalid-type-form]
+
+
 def _coerce_typed_json(val: object, py_type: object) -> object:
     if not isinstance(val, (dict, list)):
         return val
@@ -138,9 +148,10 @@ def _coerce_typed_json(val: object, py_type: object) -> object:
         non_none = [a for a in get_args(py_type) if a is not type(None)]
         if len(non_none) == 1:
             target = non_none[0]
-    validate = getattr(target, "model_validate", None)
-    if callable(validate):
-        return validate(val)
+    if isinstance(target, type) and (
+        issubclass(target, BaseModel) or dataclasses.is_dataclass(target) or is_typeddict(target)
+    ):
+        return _jsonb_type_adapter(target).validate_python(val)
     return val
 
 
@@ -190,6 +201,10 @@ def coerce_jsonb_table_value(val: object, col_obj: object) -> object:
     if pg_type == "inet":
         return _coerce_inet(val, getattr(col_obj, "py_type", None))
     if pg_type in ("json", "jsonb"):
+        td = getattr(col_obj, "type_decorator", None)
+        proc = getattr(td, "process_result_value", None) if td is not None else None
+        if callable(proc):
+            return proc(val)
         return _coerce_typed_json(val, getattr(col_obj, "py_type", None))
     if pg_type in _RANGE_SUB_PARSERS:
         return _coerce_range(val, pg_type)

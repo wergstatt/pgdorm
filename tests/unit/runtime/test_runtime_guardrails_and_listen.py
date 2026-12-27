@@ -11,7 +11,7 @@ from enum import StrEnum
 from uuid import UUID
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 import pgdorm as pgd
 from pgdorm.enums import IsolationLevel, PoolMode
@@ -465,7 +465,9 @@ def test_notify_payload_encoding_and_size_limit() -> None:
     assert '"refunded"' in encoded_model
 
 
-def test_payload_decoders_dataclass_pydantic_and_zero_pydantic_cold_start() -> None:
+def test_payload_decoders_dataclass_typeddict_and_pydantic() -> None:
+    from typing import TypedDict
+
     listen_mod = importlib.import_module("pgdorm.runtime._primitives._listen")
     encode = listen_mod.encode_notify_payload
     build_decoder = listen_mod.build_payload_decoder
@@ -489,8 +491,16 @@ def test_payload_decoders_dataclass_pydantic_and_zero_pydantic_cold_start() -> N
     dc_decoder = build_decoder(_BookingEventDc)
     assert dc_decoder(encode(dc_ev)) == dc_ev
 
-    with pytest.raises(TypeError, match="Expected JSON object payload"):
+    with pytest.raises(ValidationError):
         dc_decoder("[1, 2, 3]")
+
+    class _NotifyTD(TypedDict):
+        region: str
+        count: int
+
+    td_ch = pgd.Channel("td_events", _NotifyTD)
+    td_wire = td_ch.encode_payload({"region": "PT", "count": 3})
+    assert td_ch.build_decoder()(td_wire) == {"region": "PT", "count": 3}
 
     model_ev = _BookingEventModel(
         event_id=uid,
@@ -508,29 +518,6 @@ def test_payload_decoders_dataclass_pydantic_and_zero_pydantic_cold_start() -> N
     assert note.reconnected is False
     reconn_note = Notification(pid=1, channel="orders", payload=model_ev, reconnected=True)
     assert reconn_note.reconnected is True
-
-    # Decoding a stdlib @dataclass must never import pydantic
-    res = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys\n"
-                "from dataclasses import dataclass\n"
-                "import pgdorm\n"
-                "from pgdorm.runtime._primitives import _listen\n"
-                "@dataclass(frozen=True, kw_only=True, slots=True)\n"
-                "class Ev:\n    x: int\n"
-                "dec = _listen.build_payload_decoder(Ev)\n"
-                "assert dec(_listen.encode_notify_payload(Ev(x=7))) == Ev(x=7)\n"
-                "assert 'pydantic' not in sys.modules\n"
-            ),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert res.returncode == 0, res.stderr
 
 
 def test_typed_channel_and_discriminated_union_validation() -> None:

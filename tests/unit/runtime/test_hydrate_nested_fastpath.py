@@ -14,6 +14,7 @@ from tests.test_support.dorm import (
     BankTransfer,
     CardPayment,
     FrontDeskNote,
+    Guest,
     Payment,
     PaymentMethod,
     Region,
@@ -157,14 +158,71 @@ def test_trusted_and_validated_pydantic_nested_hydration() -> None:
         out = _ht.hydrate_nested_into(plan, [row])
         assert out == [expected]
 
-    # Non-BaseModel with model_fields & RootModel do not trigger trusted path
-    assert _hn._is_trusted_pydantic_model(_RootPyd, ("root",)) is None
-    assert _hn._is_trusted_pydantic_model(_DuckModelFields, ("a",)) is None
+    # Non-BaseModel with model_fields & RootModel do not trigger Pydantic BaseModel batch path
     duck_plan = (_DuckModelFields, "model", False, (), None, (("a", 0),))
     duck_out = _ht.hydrate_nested_into(duck_plan, [(11,)])
     assert len(duck_out) == 1
     assert isinstance(duck_out[0], _DuckModelFields)
     assert duck_out[0].a == 11
+
+    # Nested BaseModel child & columnar BaseModel include inside a dataclass root
+    @dataclass(frozen=True, slots=True)
+    class _DcWrapPyd:
+        item: _TrustedPyd
+        tags: list[_TrustedPyd]
+
+    class _ColInc:
+        col_indices = (2, 3)
+        col_names = ("a", "beta")
+        elem_cls = _TrustedPyd
+        is_jsonb_rows = False
+        post_specs = (None, None)
+        as_tuple = False
+
+    class _ColIncPost(_ColInc):
+        post_specs = ((None, None, True, False, None, "a"), None)
+        as_tuple = True
+
+    dc_wrap_plan = (
+        _DcWrapPyd,
+        "model",
+        False,
+        (),
+        None,
+        (("item", trusted_plan), ("tags", ("include", _ColInc()))),
+    )
+    dc_wrap_out = _ht.hydrate_nested_into(
+        dc_wrap_plan, [(1, "x", [2, 3], ["y", "z"]), (4, "w", [], [])]
+    )
+    assert dc_wrap_out == [
+        _DcWrapPyd(
+            item=_TrustedPyd(a=1, beta="x"),
+            tags=[_TrustedPyd(a=2, beta="y"), _TrustedPyd(a=3, beta="z")],
+        ),
+        _DcWrapPyd(item=_TrustedPyd(a=4, beta="w"), tags=[]),
+    ]
+    assert _hn.compile_include_eval(_ColIncPost(), _ht.apply_field_post)((0, "", [5], ["q"])) == (
+        _TrustedPyd(a=5, beta="q"),
+    )
+    assert _hn.compile_include_eval(_ColIncPost(), _ht.apply_field_post)((0, "", [], [])) == ()
+
+    # Root BaseModel containing nested BaseModel + columnar BaseModel include runs in 1 Rust batch
+    class _ParentPyd(BaseModel):
+        model_config = ConfigDict(frozen=True)
+        item: _TrustedPyd
+        tags: list[_TrustedPyd]
+
+    pyd_wrap_plan = (
+        _ParentPyd,
+        "model",
+        False,
+        (),
+        None,
+        (("item", trusted_plan), ("tags", ("include", _ColInc()))),
+    )
+    assert _ht.hydrate_nested_into(pyd_wrap_plan, [(1, "x", [2], ["y"])]) == [
+        _ParentPyd(item=_TrustedPyd(a=1, beta="x"), tags=[_TrustedPyd(a=2, beta="y")])
+    ]
 
 
 def test_slotted_dc_dict_dc_namedtuple_plain_and_table_fastpaths() -> None:
@@ -280,6 +338,20 @@ def test_sti_table_and_unhashable_decorator_plan_cache_fallback() -> None:
 
 def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     import struct
+    from types import SimpleNamespace
+
+    from pgdorm.model import Box, Point, Range
+
+    def _cd(name: str, oid: int, *, attr: int = 0, size: int = -1, fmt: int = 1) -> ColumnDesc:
+        return ColumnDesc(
+            name=name,
+            table_oid=0,
+            attr_num=attr,
+            type_oid=oid,
+            type_size=size,
+            type_mod=-1,
+            format_code=fmt,
+        )
 
     def _pack_row(*cells: bytes | None) -> bytes:
         buf = bytearray(struct.pack("!H", len(cells)))
@@ -292,36 +364,185 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         return bytes(buf)
 
     # Cached pydantic_core.SchemaSerializer fast path (per shape_hash & single)
-    cols_int = (
-        ColumnDesc(
-            name="x",
-            table_oid=0,
-            attr_num=0,
-            type_oid=_oids.OID_INT4,
-            type_size=4,
-            type_mod=-1,
-            format_code=1,
-        ),
-    )
+    cols_int = (_cd("x", _oids.OID_INT4, size=4),)
     raw_int = [_pack_row(struct.pack("!i", 7))]
     assert _hyd.rows_to_json_bytes(raw_int, cols_int, shape_hash=12345) == b'[{"x":7}]'
     assert _hyd.rows_to_json_bytes(raw_int, cols_int, single=True, shape_hash=12345) == b'{"x":7}'
     assert _hyd.rows_to_json_bytes([], cols_int, single=True, shape_hash=12345) == b"null"
 
-    # BYTEA column falls back cleanly to stdlib json.dumps with PG hex formatting
-    cols_bin = (
-        ColumnDesc(
-            name="b",
-            table_oid=0,
-            attr_num=0,
-            type_oid=_oids.OID_BYTEA,
-            type_size=-1,
-            type_mod=-1,
-            format_code=1,
-        ),
+    # Direct decoded-tuple & raw-row hydration entrypoints (psycopg RowFactory / wire seam)
+    cols_reg = (
+        _cd("region_id", _oids.OID_INT8, attr=1, size=8),
+        _cd("code", _oids.OID_TEXT, attr=2),
+        _cd("name", _oids.OID_TEXT, attr=3),
     )
+    assert _hyd._decode_raw_rows([], cols_reg) == []
+    assert _hyd.hydrate_rows([], cols_reg, target=Region) == []
+    assert _hyd.hydrate_decoded_rows([], cols_reg, target=Region) == []
+    assert _hyd.hydrate_decoded_rows([(1, "EU", "Europe")], cols_reg, target=None) == [
+        (1, "EU", "Europe")
+    ]
+    _hyd._check_column_oid_drift(Region, cols_reg[0], SimpleNamespace(pg_type=""))
+    with pytest.raises(ValueError, match="Schema drift"):
+        _hyd._check_column_oid_drift(
+            Region, _cd("region_id", _oids.OID_TEXT), Region.__pg_columns__["region_id"]
+        )
+    assert _hyd.hydrate_decoded_rows(
+        [(7,)], cols_int, target=SimpleNamespace(__pg_tuple_post__=(None,))
+    ) == [(7,)]
+    reg_dec = _hyd.hydrate_decoded_rows([(1, "EU", "Europe")], cols_reg, target=Region)
+    assert isinstance(reg_dec[0], Region)
+    assert reg_dec[0].code == "EU"
+    reg_t = _hyd.hydrate_table_from_tuples(
+        Region,
+        [(1, "EU", "Europe"), (2, None, "Anon")],
+        cols_reg,
+        col_decorators=(lambda v: (v + 10) if isinstance(v, int) else v, None, None),
+    )
+    assert isinstance(reg_t[0], Region)
+    assert reg_t[0].region_id == 11
+
+    cols_pay = (
+        _cd("payment_id", _oids.OID_INT8, attr=1, size=8),
+        _cd("payment_method_type_id", _oids.OID_INT4, attr=2, size=4),
+    )
+    assert isinstance(
+        _hyd.hydrate_decoded_rows([(1, int(PaymentMethod.CARD))], cols_pay, target=Payment)[0],
+        CardPayment,
+    )
+    raw_pay = [_pack_row(struct.pack("!q", 1), struct.pack("!i", int(PaymentMethod.CARD)))]
+    assert isinstance(_hyd.hydrate_rows(raw_pay, cols_pay, target=Payment)[0], CardPayment)
+
+    cols_note = (
+        _cd("front_desk_note_id", _oids.OID_INT8, attr=1, size=8),
+        _cd("xmin", _oids.OID_XID, attr=2, size=4),
+    )
+    note_row = _hyd.hydrate_table_from_tuples(FrontDeskNote, [(5, 99)], cols_note)[0]
+    assert isinstance(note_row, FrontDeskNote)
+    assert note_row._pg_xmin == 99
+
+    # decoded_rows_to_json_bytes: Table zero-hydration (plain, secret, proc/enum) & empty single
+    assert _hyd.decoded_rows_to_json_bytes([], cols_reg, target=Region, single=True) == b"null"
+    assert (
+        _hyd.decoded_rows_to_json_bytes([(1, "EU", "Europe")], cols_reg, target=Region)
+        == b'[{"region_id":1,"code":"EU","name":"Europe"}]'
+    )
+    assert (
+        _hyd.decoded_rows_to_json_bytes([(1, "EU", "Europe")], cols_reg, target=Region, single=True)
+        == b'{"region_id":1,"code":"EU","name":"Europe"}'
+    )
+    cols_bt = (
+        _cd("booking_id", _oids.OID_INT8, attr=1, size=8),
+        _cd("iban", _oids.OID_TEXT, attr=2),
+        _cd("payment_method_type_id", _oids.OID_INT4, attr=3, size=4),
+    )
+    bt_json = _hyd.decoded_rows_to_json_bytes(
+        [(1, "DE89", int(PaymentMethod.TRANSFER)), (2, None, int(PaymentMethod.TRANSFER))],
+        cols_bt,
+        target=BankTransfer,
+    )
+    assert b'"<redacted>"' in bt_json
+    assert b'"DE89"' not in bt_json
+
+    # Table with type_decorator (Guest.email) & enum (Guest.species_type_id) via decoded/raw paths
+    cols_guest_td = (
+        _cd("email", _oids.OID_TEXT, attr=1),
+        _cd("species_type_id", _oids.OID_INT4, attr=2, size=4),
+        _cd("extra_unmapped", _oids.OID_INT4, attr=3, size=4),
+    )
+    assert (
+        _hyd.decoded_rows_to_json_bytes([("ADA@DORM.PT", 1, 9)], cols_guest_td, target=Guest)
+        == b'[{"email":"ada@dorm.pt","species_type_id":1,"extra_unmapped":9}]'
+    )
+    raw_guest_3 = [_pack_row(b"ADA@DORM.PT", struct.pack("!i", 1), struct.pack("!i", 9))]
+    assert (
+        _hyd.rows_to_json_bytes(raw_guest_3, cols_guest_td, target=Guest)
+        == b'[{"email":"ada@dorm.pt","species_type_id":1,"extra_unmapped":9}]'
+    )
+    raw_guest_2 = [
+        _pack_row(b"ADA@DORM.PT", struct.pack("!i", 1)),
+        _pack_row(None, struct.pack("!i", 1)),
+    ]
+    raw_g = _hyd.hydrate_rows(raw_guest_2, cols_guest_td[:2], target=Guest)
+    assert isinstance(raw_g[0], Guest)
+    assert raw_g[0].email == "ada@dorm.pt"
+    assert int(raw_g[0].species_type_id) == 1
+    assert isinstance(raw_g[1], Guest)
+    assert raw_g[1].email is None
+    hydrated_g = _hyd.hydrate_table_from_tuples(Guest, [("ADA@DORM.PT", 1)], cols_guest_td[:2])
+    assert isinstance(hydrated_g[0], Guest)
+    assert hydrated_g[0].email == "ada@dorm.pt"
+    assert int(hydrated_g[0].species_type_id) == 1
+
+    # Flat & Nested target wrappers + _hydrate_model_rows empty rows
+    assert _hyd._hydrate_model_rows(_TrustedPyd, [], cols_bt) == []
+    assert _ht.hydrate_flat_into((_TrustedPyd, {}), [], cols_bt) == []
+
+    class _FlatWrap:
+        __pg_into_plan__ = (_TrustedPyd, {})
+
+    class _NestedWrap:
+        __pg_nested_plan__ = (_TrustedPyd, "model", False, (), None, (("a", 0), ("beta", 1)))
+
+    cols_dto = (_cd("a", _oids.OID_INT4, attr=1, size=4), _cd("beta", _oids.OID_TEXT, attr=2))
+    assert _ht.hydrate_flat_into((_TrustedPyd, {}), [(7, "hi")], cols_dto) == [
+        _TrustedPyd(a=7, beta="hi")
+    ]
+    assert (
+        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=_FlatWrap())
+        == b'[{"a":7,"b":"hi"}]'
+    )
+    assert (
+        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=_NestedWrap())
+        == b'[{"a":7,"b":"hi"}]'
+    )
+    assert (
+        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=_TrustedPyd)
+        == b'[{"a":7,"b":"hi"}]'
+    )
+    assert (
+        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=_TrustedPyd, single=True)
+        == b'{"a":7,"b":"hi"}'
+    )
+    assert (
+        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=None)
+        == b'[{"a":7,"beta":"hi"}]'
+    )
+    assert (
+        _hyd.rows_to_json_bytes(
+            [_pack_row(struct.pack("!i", 7), b"hi")], cols_dto, target=_TrustedPyd
+        )
+        == b'[{"a":7,"b":"hi"}]'
+    )
+
+    # BYTEA column falls back cleanly to stdlib json.dumps with PG hex formatting
+    cols_bin = (_cd("b", _oids.OID_BYTEA),)
     raw_bin = [_pack_row(b"\xde\xad")]
     assert _hyd.rows_to_json_bytes(raw_bin, cols_bin, shape_hash=99) == b'[{"b":"\\\\xdead"}]'
+
+    # Range, Point, and Box serialize cleanly in JsonMode.CLIENT
+    cols_pg = (
+        _cd("stay", _oids.OID_DATERANGE, attr=1),
+        _cd("pt", _oids.OID_POINT, attr=2),
+        _cd("area", _oids.OID_BOX, attr=3),
+    )
+    pg_json = _hyd.decoded_rows_to_json_bytes(
+        [
+            (
+                Range(date(2026, 1, 1), date(2026, 1, 5)),
+                Point(1.5, 2.5),
+                Box(Point(3.0, 4.0), Point(1.0, 2.0)),
+            )
+        ],
+        cols_pg,
+        single=True,
+    )
+    assert (
+        pg_json
+        == b'{"stay":"[2026-01-01,2026-01-05)","pt":"(1.5,2.5)","area":"((3.0,4.0),(1.0,2.0))"}'
+    )
+    assert _hj._json_encode_default(Range(empty=True)) == "empty"
+    assert _hj._json_encode_default(Range(1, None, lower_inc=False, upper_inc=True)) == "(1,]"
 
     # Direct _json_encode_default / _row_to_json_obj / _format_tid / text-decoder helpers
     assert _hj._json_encode_default(Decimal("12.34")) == "12.34"
@@ -330,36 +551,20 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     reg_d = _hj._json_encode_default(reg)
     assert isinstance(reg_d, dict)
     assert reg_d["code"] == "EU"
+    assert _hj._row_to_json_obj(reg, ("region_id", "code", "name")) == reg_d
     bt = BankTransfer(booking_id=1, amount=Decimal("5.00"), iban="DE001")
     bt_d = _hj._json_encode_default(bt)
     assert isinstance(bt_d, dict)
     assert bt_d["iban"] == "<redacted>"
     assert _hj._row_to_json_obj(_TrustedPyd(a=1, beta="hi"), ("a", "b")) == {"a": 1, "b": "hi"}
+    assert _hj._row_to_json_obj(_SlottedDc(a=1, b="hi"), ("a", "b")) == {"a": 1, "b": "hi"}
     assert _hj._row_to_json_obj(42, ("a",)) == 42
     assert _hj._format_tid_val("not-a-tid") == "not-a-tid"
     assert _hj._format_tid_val((3, 4)) == "(3,4)"
     assert _hj._format_tid_arr("not-a-list") == "not-a-list"
     assert _hj._format_tid_arr([(1, 2)]) == ["(1,2)"]
-    tid_arr_col = ColumnDesc(
-        name="ta",
-        table_oid=0,
-        attr_num=0,
-        type_oid=_oids.OID_TID_ARRAY,
-        type_size=-1,
-        type_mod=-1,
-        format_code=1,
-    )
-    assert callable(_hj._json_col_decoder(tid_arr_col))
-    txt_col = ColumnDesc(
-        name="t",
-        table_oid=0,
-        attr_num=0,
-        type_oid=_oids.OID_TEXT,
-        type_size=-1,
-        type_mod=-1,
-        format_code=0,
-    )
-    assert _hj._json_col_decoder(txt_col)(memoryview(b"abc"), 0, 3) == "abc"
+    assert callable(_hj._json_col_decoder(_cd("ta", _oids.OID_TID_ARRAY)))
+    assert _hj._json_col_decoder(_cd("t", _oids.OID_TEXT, fmt=0))(memoryview(b"abc"), 0, 3) == "abc"
 
 
 async def test_runtime_client_json_none_readonly_ddl_probe_error_and_scram_error() -> None:

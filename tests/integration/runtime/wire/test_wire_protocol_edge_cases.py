@@ -258,7 +258,7 @@ async def test_trace_recorder_multi_pool_and_lazy_trace_import(
         "async def run():\n"
         "    async with await pg.Pool.connect(dsn, max_size=1, search_path=sp) as p:\n"
         "        assert await p.one(pg.select_expr(pg.lit(7))) == (7,)\n"
-        "    for mod in ('pydantic', 'pydantic_core', 'cyclopts', 'pytest', "
+        "    for mod in ('typer', 'rich', 'pytest', "
         "'testcontainers', 'xml.etree.ElementTree'):\n"
         "        assert mod not in sys.modules, f'{mod} imported eagerly'\n"
         "asyncio.run(run())\n"

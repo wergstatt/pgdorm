@@ -6,13 +6,17 @@ import struct
 from collections.abc import Callable
 from functools import lru_cache
 
+from pgdorm.query._internal import compile_pydantic_list_validator
 from pgdorm.runtime._primitives._codecs_dec import (
     decode_text_value,
     get_binary_decoder,
     register_model_value_ctors,
 )
 from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
-from pgdorm.runtime._primitives._hydrate_json import serialize_rows_to_json
+from pgdorm.runtime._primitives._hydrate_json import (
+    serialize_decoded_rows_to_json,
+    serialize_rows_to_json,
+)
 from pgdorm.runtime._primitives._hydrate_targets import (
     decode_sti_table_rows,
     hydrate_flat_into,
@@ -165,15 +169,38 @@ def _check_column_oid_drift(table_cls: type[object], col_desc: ColumnDesc, col_o
 
 
 type _ColPair = tuple[Callable[[object, object], None], Callable[[_Buf, int, int], object]]
+type _TupleSlotOp = tuple[
+    Callable[[object, object], None],
+    Callable[[object], object] | None,
+    type[object] | None,
+]
+type _MetaInit = tuple[Callable[[object, object], None], object]
+
+
+def _build_table_meta_inits(
+    table_cls: type[object], supplied_mask: int, *, has_xmin: bool
+) -> tuple[_MetaInit, ...]:
+    col_bits: dict[str, int] = getattr(table_cls, "__pg_col_bits__", {})
+    all_mask = sum(col_bits.values())
+    meta_inits: list[_MetaInit] = []
+    set_supplied = getattr(table_cls, "_pg_supplied_mask", None)
+    if set_supplied is not None:
+        meta_inits.append((set_supplied.__set__, supplied_mask))
+    set_omitted = getattr(table_cls, "_pg_omitted_mask", None)
+    if set_omitted is not None:
+        meta_inits.append((set_omitted.__set__, all_mask ^ supplied_mask))
+    set_xmin = getattr(table_cls, "_pg_xmin", None)
+    if set_xmin is not None and not has_xmin:
+        meta_inits.append((set_xmin.__set__, None))
+    return tuple(meta_inits)
 
 
 @lru_cache(maxsize=512)
 def _build_table_slot_plan(
     table_cls: type[object], columns: tuple[ColumnDesc, ...]
-) -> tuple[tuple[_ColPair, ...], tuple[tuple[Callable[[object, object], None], object], ...]]:
+) -> tuple[tuple[_ColPair, ...], tuple[_MetaInit, ...]]:
     pg_cols: dict[str, object] = getattr(table_cls, "__pg_columns__", {})
     col_bits: dict[str, int] = getattr(table_cls, "__pg_col_bits__", {})
-    all_mask = sum(col_bits.values())
     supplied_mask = 0
     has_xmin = False
     col_pairs: list[_ColPair] = []
@@ -194,17 +221,79 @@ def _build_table_slot_plan(
         )
         dec = _wrap_decoder_with_enum(_wrap_decoder_with_proc(base_dec, proc), enum_cls)
         col_pairs.append((setter, dec))
-    meta_inits: list[tuple[Callable[[object, object], None], object]] = []
-    set_supplied = getattr(table_cls, "_pg_supplied_mask", None)
-    if set_supplied is not None:
-        meta_inits.append((set_supplied.__set__, supplied_mask))
-    set_omitted = getattr(table_cls, "_pg_omitted_mask", None)
-    if set_omitted is not None:
-        meta_inits.append((set_omitted.__set__, all_mask ^ supplied_mask))
-    set_xmin = getattr(table_cls, "_pg_xmin", None)
-    if set_xmin is not None and not has_xmin:
-        meta_inits.append((set_xmin.__set__, None))
-    return tuple(col_pairs), tuple(meta_inits)
+    return tuple(col_pairs), _build_table_meta_inits(table_cls, supplied_mask, has_xmin=has_xmin)
+
+
+@lru_cache(maxsize=512)
+def _build_table_tuple_plan(
+    table_cls: type[object], columns: tuple[ColumnDesc, ...]
+) -> tuple[tuple[_TupleSlotOp, ...], tuple[_MetaInit, ...]]:
+    pg_cols: dict[str, object] = getattr(table_cls, "__pg_columns__", {})
+    col_bits: dict[str, int] = getattr(table_cls, "__pg_col_bits__", {})
+    supplied_mask = 0
+    has_xmin = False
+    slot_ops: list[_TupleSlotOp] = []
+    for col_desc in columns:
+        col_obj = pg_cols.get(col_desc.name)
+        _check_column_oid_drift(table_cls, col_desc, col_obj)
+        if col_desc.name == "xmin":
+            has_xmin = True
+        supplied_mask |= col_bits.get(col_desc.name, 0)
+        setter = _resolve_slot_setter(table_cls, col_desc.name, col_obj)
+        td = getattr(col_obj, "type_decorator", None)
+        proc = td.process_result_value if td is not None else None
+        enum_cls = getattr(col_obj, "enum_type", None)
+        slot_ops.append((setter, proc, enum_cls))
+    return tuple(slot_ops), _build_table_meta_inits(table_cls, supplied_mask, has_xmin=has_xmin)
+
+
+def _apply_tuple_slot_val(
+    val: object,
+    proc: Callable[[object], object] | None,
+    enum_cls: type[object] | None,
+) -> object:
+    if val is None:
+        return None
+    if proc is not None:
+        val = proc(val)
+    if enum_cls is not None and not isinstance(val, enum_cls):
+        val = enum_cls(val)
+    return val
+
+
+def _build_plain_table_tuple_ctor(
+    table_cls: type[object], columns: tuple[ColumnDesc, ...]
+) -> Callable[[tuple[object, ...]], object]:
+    slot_ops, meta_inits = _build_table_tuple_plan(table_cls, columns)
+    _new = object.__new__
+
+    def _hydrate_one(row: tuple[object, ...]) -> object:
+        obj = _new(table_cls)
+        for init_fn, init_val in meta_inits:
+            init_fn(obj, init_val)
+        for (setter, proc, enum_cls), val in zip(slot_ops, row, strict=True):
+            setter(obj, _apply_tuple_slot_val(val, proc, enum_cls))
+        return obj
+
+    return _hydrate_one
+
+
+def hydrate_table_from_tuples(
+    table_cls: type[object],
+    rows: list[tuple[object, ...]],
+    columns: tuple[ColumnDesc, ...],
+    *,
+    col_decorators: tuple[Callable[[object], object] | None, ...] = (),
+) -> list[object]:
+    """Hydrate already-decoded tuple rows directly into `Table` `__slots__` (or STI/TypeTable)."""
+    if not rows:
+        return []
+    if _needs_polymorphic_or_type_table_path(table_cls):
+        return decode_sti_table_rows(table_cls, rows, columns, col_decorators=col_decorators)
+    if col_decorators:
+        rows = _apply_col_decorators(rows, col_decorators)
+    ctor = _build_plain_table_tuple_ctor(table_cls, columns)
+    return [ctor(row) for row in rows]
 
 
 def _hydrate_table_slots(
@@ -269,6 +358,22 @@ def _hydrate_decoded_rows(
     return _hydrate_model_rows(target, rows, columns)
 
 
+def hydrate_decoded_rows(
+    rows: list[tuple[object, ...]],
+    columns: tuple[ColumnDesc, ...],
+    *,
+    target: object = None,
+    col_decorators: tuple[Callable[[object], object] | None, ...] = (),
+) -> list[object]:
+    """Hydrate already-decoded tuple rows according to query hydration target."""
+    if _is_table_cls(target):
+        assert isinstance(target, type)
+        return hydrate_table_from_tuples(target, rows, columns, col_decorators=col_decorators)
+    if col_decorators:
+        rows = _apply_col_decorators(rows, col_decorators)
+    return _hydrate_decoded_rows(target, rows, columns)
+
+
 def _hydrate_into_target(
     target: object,
     raw_rows: list[bytes],
@@ -284,9 +389,7 @@ def _hydrate_into_target(
             )
         return _hydrate_table_slots(target, raw_rows, columns)
     rows = _decode_raw_rows(raw_rows, columns)
-    if col_decorators:
-        rows = _apply_col_decorators(rows, col_decorators)
-    return _hydrate_decoded_rows(target, rows, columns)
+    return hydrate_decoded_rows(rows, columns, target=target, col_decorators=col_decorators)
 
 
 def _hydrate_model_rows(
@@ -294,15 +397,19 @@ def _hydrate_model_rows(
     rows: list[tuple[object, ...]],
     columns: tuple[ColumnDesc, ...],
 ) -> list[object]:
+    if not rows:
+        return []
     if isinstance(target, type) and dataclasses.is_dataclass(target):
         col_names = tuple(c.name for c in columns)
         return [target(**dict(zip(col_names, r, strict=True))) for r in rows]
     if isinstance(target, type) and hasattr(target, "_fields"):
         return [target(*r) for r in rows]
-    validate = getattr(target, "model_validate", None) if isinstance(target, type) else None
-    if callable(validate):
+    if (batch_val := compile_pydantic_list_validator(target)) is not None:
         col_names = tuple(c.name for c in columns)
-        return [validate(dict(zip(col_names, r, strict=True))) for r in rows]
+        dicts = [dict(zip(col_names, r, strict=True)) for r in rows]
+        validated = batch_val.validate_python(dicts, by_alias=True, by_name=True)
+        assert isinstance(validated, list)
+        return validated
     return list(rows)
 
 
@@ -315,6 +422,25 @@ def hydrate_rows(
 ) -> list[object]:
     """Hydrate PG DataRow payloads according to query hydration target."""
     return _hydrate_into_target(target, raw_rows, columns, col_decorators=col_decorators)
+
+
+def decoded_rows_to_json_bytes(
+    rows: list[tuple[object, ...]],
+    columns: tuple[ColumnDesc, ...],
+    *,
+    target: object = None,
+    single: bool = False,
+    shape_hash: int = 0,
+) -> bytes:
+    """Serialize already-decoded tuple rows into compact UTF-8 JSON bytes on the client."""
+    return serialize_decoded_rows_to_json(
+        rows,
+        columns,
+        target=target,
+        single=single,
+        hydrate_decoded_fn=hydrate_decoded_rows,
+        shape_hash=shape_hash,
+    )
 
 
 def rows_to_json_bytes(
@@ -334,4 +460,5 @@ def rows_to_json_bytes(
         single=single,
         hydrate_fn=hydrate_rows,
         shape_hash=shape_hash,
+        decode_raw_fn=_decode_raw_rows,
     )

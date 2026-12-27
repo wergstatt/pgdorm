@@ -56,8 +56,11 @@ from pgdorm.runtime._primitives._errors import (
 )
 from pgdorm.runtime._primitives._explain import ExplainPlan, PlanNode, parse_explain_plan
 from pgdorm.runtime._primitives._hydrate import (
+    decoded_rows_to_json_bytes,
     ensure_model_ctors_registered,
+    hydrate_decoded_rows,
     hydrate_rows,
+    hydrate_table_from_tuples,
     rows_to_json_bytes,
 )
 from pgdorm.runtime._primitives._listen import (
@@ -220,6 +223,7 @@ __all__ = [
     "decode_binary_value",
     "decode_data_row",
     "decode_text_value",
+    "decoded_rows_to_json_bytes",
     "duration_to_seconds",
     "emit_trace_flush",
     "encode_binary_param",
@@ -234,7 +238,9 @@ __all__ = [
     "extract_scalar_row",
     "format_search_path",
     "get_binary_decoder",
+    "hydrate_decoded_rows",
     "hydrate_rows",
+    "hydrate_table_from_tuples",
     "is_insert_row_sequence",
     "make_multi_pool_trace",
     "min_postgres_version",

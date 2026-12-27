@@ -319,11 +319,15 @@ def test_jsonb_coerce_temporal_network_geometry_range_json_numeric() -> None:
     assert _jsonb_coerce._split_range_bounds("nocomma") == ("nocomma", "")
     assert _jsonb_coerce._coerce_range("[1,2)", "unknownrange") == "[1,2)"
 
-    # typed json: non-dict/list passthrough, Optional[Model], non-1-arg generic, plain dict
+    # typed json: non-dict/list passthrough, Optional[Model], dataclass, type_decorator, plain dict
     assert coerce("raw_str", _FakeCol(pg_type="jsonb", py_type=_DtoPyd)) == "raw_str"
     assert coerce({"a": 1, "b": "x"}, _FakeCol(pg_type="jsonb", py_type=_DtoPyd | None)) == (
         _DtoPyd(a=1, b="x")
     )
+    assert coerce({"a": 2, "b": "y"}, _FakeCol(pg_type="jsonb", py_type=_DtoDc)) == _DtoDc(
+        a=2, b="y"
+    )
+    assert coerce("A@B.COM", _FakeCol(pg_type="jsonb", type_decorator=LowerEmail())) == "a@b.com"
     assert coerce({"a": 1}, _FakeCol(pg_type="jsonb", py_type=dict[str, int])) == {"a": 1}
     assert coerce({"a": 1}, _FakeCol(pg_type="json", py_type=dict)) == {"a": 1}
 

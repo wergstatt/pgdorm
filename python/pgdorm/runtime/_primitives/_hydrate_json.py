@@ -1,4 +1,4 @@
-"""Client-side UTF-8 JSON row serialization with PG parity for BC dates, 24:00:00, and TIDs."""
+"""Client-side UTF-8 JSON row serialization via native Rust `pydantic_core`."""
 
 import dataclasses
 import json
@@ -18,6 +18,11 @@ from ipaddress import (
 )
 from uuid import UUID
 
+from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic_core import SchemaSerializer, core_schema
+
+from pgdorm.model import Box, Point, Range
+from pgdorm.query._internal import is_pydantic_row_model
 from pgdorm.runtime._primitives._codecs_dec import (
     decode_text_value,
     format_pg_date_days_iso,
@@ -48,6 +53,13 @@ _STR_JSON_TYPES = (
     IPv6Interface,
     IPv4Network,
     IPv6Network,
+    Point,
+    Box,
+)
+
+_ANY_JSON_SERIALIZER = SchemaSerializer(
+    core_schema.any_schema(),
+    config=core_schema.CoreConfig(ser_json_timedelta="float"),
 )
 
 
@@ -75,13 +87,30 @@ def _table_to_json_dict(obj: object, cols: Mapping[object, object]) -> dict[str,
     return out
 
 
+def _format_range_bound_json(bound: object) -> str:
+    if bound is None:
+        return ""
+    if isinstance(bound, (datetime, date, time)):
+        return bound.isoformat()
+    return str(bound)
+
+
+def _format_range_json(val: Range[object]) -> str:
+    if val.empty:
+        return "empty"
+    lo = "[" if val.lower_inc else "("
+    hi = "]" if val.upper_inc else ")"
+    return f"{lo}{_format_range_bound_json(val.lower)},{_format_range_bound_json(val.upper)}{hi}"
+
+
 def _json_encode_structured(obj: object) -> object:
+    if isinstance(obj, Range):
+        return _format_range_json(obj)
     cols = getattr(obj, "__pg_columns__", None)
     if isinstance(cols, Mapping):
         return _table_to_json_dict(obj, cols)
-    dump_fn = getattr(obj, "model_dump", None)
-    if callable(dump_fn):
-        return dump_fn(mode="json")
+    if isinstance(obj, BaseModel):
+        return obj.model_dump(mode="json")
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)}
     raise TypeError(f"Cannot serialize {type(obj).__name__} to JSON")
@@ -93,9 +122,8 @@ def _row_to_json_obj(row: object, col_names: tuple[str, ...]) -> object:
         return _table_to_json_dict(row, cols)
     if dataclasses.is_dataclass(row) and not isinstance(row, type):
         return {f.name: getattr(row, f.name) for f in dataclasses.fields(row)}
-    dump_fn = getattr(row, "model_dump", None)
-    if callable(dump_fn):
-        return dump_fn(mode="json")
+    if isinstance(row, BaseModel):
+        return row.model_dump(mode="json")
     if isinstance(row, tuple) and len(row) == len(col_names):
         return dict(zip(col_names, row, strict=True))
     return row
@@ -155,37 +183,131 @@ def _decode_raw_rows_for_json(
     return out
 
 
+def _extract_dto_model_cls(target: object) -> type[object] | None:
+    into_plan = getattr(target, "__pg_into_plan__", None)
+    if isinstance(into_plan, tuple) and into_plan:
+        cls: object = into_plan[0]
+    else:
+        nested_plan = getattr(target, "__pg_nested_plan__", None)
+        cls = nested_plan[0] if isinstance(nested_plan, tuple) and nested_plan else target
+    if isinstance(cls, type) and (is_pydantic_row_model(cls) or dataclasses.is_dataclass(cls)):
+        return cls
+    return None
+
+
 @lru_cache(maxsize=512)
-def _get_pydantic_serializer(shape_hash: int, single: bool) -> Callable[[object], bytes] | None:
-    """Return a cached `pydantic_core.SchemaSerializer` when `pydantic_core` is importable."""
-    _ = (shape_hash, single)
-    try:
-        from pydantic_core import SchemaSerializer, core_schema  # noqa: PLC0415
-    except ImportError:  # pragma: no cover
-        return None
-    ser = SchemaSerializer(
-        core_schema.any_schema(),
-        config=core_schema.CoreConfig(ser_json_timedelta="float"),
+def _get_dto_json_serializer(model_cls: type[object], *, single: bool) -> Callable[[object], bytes]:
+    cfg = None if is_pydantic_row_model(model_cls) else ConfigDict(ser_json_timedelta="float")
+    # typing-boundary: dynamic user DTO type serialized via Pydantic TypeAdapter
+    adapter: TypeAdapter[object] = TypeAdapter(
+        model_cls if single else list[model_cls],  # ty: ignore[invalid-type-form]
+        config=cfg,
     )
-    to_json = ser.to_json
-    return lambda payload: to_json(payload, fallback=_json_encode_default)
+    return adapter.dump_json
+
+
+def _is_plain_table_target(target: object) -> bool:
+    return (
+        isinstance(target, type)
+        and hasattr(target, "__pg_columns__")
+        and not target.__dict__.get("__pg_variants__")
+        and not getattr(target, "__pg_is_type_table__", False)
+    )
+
+
+def _table_json_cell_fn(col_obj: object) -> Callable[[object], object] | None:
+    if col_obj is None:
+        return None
+    if getattr(col_obj, "secret", False):
+        return lambda _v: "<redacted>"
+    td = getattr(col_obj, "type_decorator", None)
+    proc = td.process_result_value if td is not None else None
+    enum_cls = getattr(col_obj, "enum_type", None)
+    if proc is None and enum_cls is None:
+        return None
+
+    def _transform(val: object) -> object:
+        if proc is not None:
+            val = proc(val)
+        if enum_cls is not None and not isinstance(val, enum_cls):
+            val = enum_cls(val)
+        return val
+
+    return _transform
+
+
+def _decoded_table_rows_to_dicts(
+    table_cls: type[object],
+    rows: list[tuple[object, ...]],
+    columns: tuple[ColumnDesc, ...],
+) -> list[dict[str, object]]:
+    pg_cols: Mapping[str, object] = getattr(table_cls, "__pg_columns__", {})
+    names = tuple(c.name for c in columns)
+    transforms = tuple(_table_json_cell_fn(pg_cols.get(cn)) for cn in names)
+    if not any(transforms):
+        return [dict(zip(names, r, strict=True)) for r in rows]
+    return [
+        {
+            cn: (fn(v) if (fn is not None and v is not None) else v)
+            for cn, v, fn in zip(names, r, transforms, strict=True)
+        }
+        for r in rows
+    ]
 
 
 def _encode_payload(
     payload: object,
     *,
-    shape_hash: int = 0,
-    single: bool = False,
     has_bytea: bool = False,
 ) -> bytes:
-    if not has_bytea and (fast_enc := _get_pydantic_serializer(shape_hash, single)) is not None:
-        return fast_enc(payload)
+    if not has_bytea:
+        return _ANY_JSON_SERIALIZER.to_json(payload, fallback=_json_encode_default)
     return json.dumps(
         payload,
         default=_json_encode_default,
         ensure_ascii=False,
         separators=(",", ":"),
     ).encode("utf-8")
+
+
+def _serialize_hydrated_items(
+    hydrated: list[object],
+    columns: tuple[ColumnDesc, ...],
+    *,
+    target: object,
+    single: bool,
+    has_bytea: bool,
+) -> bytes:
+    if not has_bytea and (dto_cls := _extract_dto_model_cls(target)) is not None:
+        ser = _get_dto_json_serializer(dto_cls, single=single)
+        return ser(hydrated[0] if single else hydrated)
+    col_names = tuple(c.name for c in columns)
+    items = [_row_to_json_obj(r, col_names) for r in hydrated]
+    return _encode_payload(items[0] if single else items, has_bytea=has_bytea)
+
+
+def serialize_decoded_rows_to_json(
+    rows: list[tuple[object, ...]],
+    columns: tuple[ColumnDesc, ...],
+    *,
+    target: object,
+    single: bool,
+    hydrate_decoded_fn: Callable[..., list[object]],
+    shape_hash: int = 0,
+) -> bytes:
+    """Serialize already-decoded tuple rows into compact UTF-8 JSON bytes on the client."""
+    _ = shape_hash
+    has_bytea = any(c.type_oid in _BYTEA_OIDS for c in columns)
+    if single and not rows:
+        return b"null"
+    if _is_plain_table_target(target):
+        assert isinstance(target, type)
+        dicts = _decoded_table_rows_to_dicts(target, rows, columns)
+        return _encode_payload(dicts[0] if single else dicts, has_bytea=has_bytea)
+    hydrated = hydrate_decoded_fn(rows, columns, target=target)
+    return _serialize_hydrated_items(
+        hydrated, columns, target=target, single=single, has_bytea=has_bytea
+    )
 
 
 def serialize_rows_to_json(
@@ -196,23 +318,25 @@ def serialize_rows_to_json(
     single: bool,
     hydrate_fn: Callable[..., list[object]],
     shape_hash: int = 0,
+    decode_raw_fn: Callable[[list[bytes], tuple[ColumnDesc, ...]], list[tuple[object, ...]]]
+    | None = None,
 ) -> bytes:
-    """Serialize query rows into compact UTF-8 JSON bytes on the client."""
+    """Serialize raw PG DataRow payloads into compact UTF-8 JSON bytes on the client."""
+    _ = shape_hash
+    has_bytea = any(c.type_oid in _BYTEA_OIDS for c in columns)
+    if single and not raw_rows:
+        return b"null"
     use_raw = target is None and any(
         c.type_oid in _JSON_SPECIAL_OIDS and c.format_code == 1 for c in columns
     )
     if use_raw:
-        items: list[object] = list(_decode_raw_rows_for_json(raw_rows, columns))
-    else:
-        col_names = tuple(c.name for c in columns)
-        items = [
-            _row_to_json_obj(r, col_names) for r in hydrate_fn(raw_rows, columns, target=target)
-        ]
-    has_bytea = any(c.type_oid in _BYTEA_OIDS for c in columns)
-    if single:
-        return (
-            b"null"
-            if not items
-            else _encode_payload(items[0], shape_hash=shape_hash, single=True, has_bytea=has_bytea)
-        )
-    return _encode_payload(items, shape_hash=shape_hash, single=False, has_bytea=has_bytea)
+        raw_dicts = _decode_raw_rows_for_json(raw_rows, columns)
+        return _encode_payload(raw_dicts[0] if single else raw_dicts, has_bytea=has_bytea)
+    if decode_raw_fn is not None and _is_plain_table_target(target):
+        assert isinstance(target, type)
+        dicts = _decoded_table_rows_to_dicts(target, decode_raw_fn(raw_rows, columns), columns)
+        return _encode_payload(dicts[0] if single else dicts, has_bytea=has_bytea)
+    hydrated = hydrate_fn(raw_rows, columns, target=target)
+    return _serialize_hydrated_items(
+        hydrated, columns, target=target, single=single, has_bytea=has_bytea
+    )

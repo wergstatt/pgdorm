@@ -292,7 +292,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
                 "async def main():\n"
                 f"    async with await pg.Pool.connect({dorm_db.dsn!r}, max_size=1) as p:\n"
                 "        assert await p.one(pg.select_expr(pg.lit(1))) == (1,)\n"
-                "    for mod in ('pydantic', 'pydantic_core', 'cyclopts', 'pytest', "
+                "    for mod in ('typer', 'rich', 'pytest', "
                 "'testcontainers', 'xml.etree.ElementTree'):\n"
                 "        assert mod not in sys.modules, f'{mod} imported eagerly'\n"
                 "asyncio.run(main())\n"

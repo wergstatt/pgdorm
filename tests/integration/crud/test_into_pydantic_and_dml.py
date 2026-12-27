@@ -3,10 +3,18 @@ from decimal import Decimal
 from typing import Any, NamedTuple, Self, assert_type
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
+from pydantic.alias_generators import to_camel
 
 import pgdorm as pgd
-from pgdorm.query._internal import compile_pydantic_dict_validator
+from pgdorm.query._internal import compile_pydantic_list_validator
 from pgdorm.testing import TestDB, assert_matches, create, make_factory, unordered
 from tests.test_support.dorm import (
     Booking,
@@ -106,10 +114,10 @@ async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestD
         _GuestTupleBM(guest_id=alice.guest_id, first_name="Alice"),
         _GuestTupleBM(guest_id=bob.guest_id, first_name="Bob"),
     ]
-    # Second execution hits the cached TypeAdapter validator for the model class.
-    hits_before = compile_pydantic_dict_validator.cache_info().hits
+    # Second execution hits the cached batch TypeAdapter validator for the model class.
+    hits_before = compile_pydantic_list_validator.cache_info().hits
     assert await dorm_db.all(flat_q) == flat_rows
-    assert compile_pydantic_dict_validator.cache_info().hits > hits_before
+    assert compile_pydantic_list_validator.cache_info().hits > hits_before
 
     # 2. Nested .into(PydanticModel) uses compiled tuple SchemaValidator at every level (0 dicts).
     nested_q = (
@@ -172,6 +180,35 @@ async def test_pydantic_tuple_hydration_flat_nested_and_fallbacks(dorm_db: TestD
         .into(_DefaultSubsetFallbackBM)
     )
     assert [r.tag for r in subset_rows] == ["default-tag", "default-tag"]
+
+    # 5. Pydantic 2.14 validation_alias, AliasChoices, and alias_generator (by_name=True) live!
+    class _ValAliasChoicesBM(BaseModel):
+        gid: int = Field(validation_alias="guest_id")
+        label: str = Field(validation_alias=AliasChoices("display_name", "first_name"))
+
+    class _CamelGuestBM(BaseModel):
+        model_config = ConfigDict(alias_generator=to_camel)
+        guest_id: int
+        first_name: str
+
+    va_rows = await dorm_db.all(
+        pgd.select(Guest).order_by(Guest.guest_id.asc()).into(_ValAliasChoicesBM)
+    )
+    assert [(r.gid, r.label) for r in va_rows] == [
+        (alice.guest_id, "Alice"),
+        (bob.guest_id, "Bob"),
+    ]
+    camel_rows = await dorm_db.all(
+        pgd.select(Guest).order_by(Guest.guest_id.asc()).into(_CamelGuestBM)
+    )
+    assert [(r.guest_id, r.first_name) for r in camel_rows] == [
+        (alice.guest_id, "Alice"),
+        (bob.guest_id, "Bob"),
+    ]
+    assert camel_rows[0].model_dump(by_alias=True) == {
+        "guestId": alice.guest_id,
+        "firstName": "Alice",
+    }
 
 
 async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
@@ -311,3 +348,26 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
         .into(_NoteOut)
     )
     assert note.message == "All clear"
+
+
+async def test_client_json_mode_range_point_and_box_live(dorm_db: TestDB) -> None:
+    import json
+    from datetime import date
+
+    from pgdorm.enums import JsonMode
+    from pgdorm.model import Box, Point
+
+    rng_q = pgd.select_expr(
+        pgd.lit(
+            pgd.Range(lower=date(2026, 1, 1), upper=date(2026, 1, 5)), pg_type="daterange"
+        ).alias("stay"),
+        pgd.lit(pgd.Range(empty=True), pg_type="int4range").alias("empty_rng"),
+        pgd.lit(Point(1.5, 2.5), pg_type="point").alias("pt"),
+        pgd.lit(Box(Point(3.0, 4.0), Point(1.0, 2.0)), pg_type="box").alias("area"),
+    )
+    server_obj = json.loads(await dorm_db.json_one(rng_q, mode=JsonMode.SERVER))
+    client_obj = json.loads(await dorm_db.json_one(rng_q, mode=JsonMode.CLIENT))
+    assert client_obj["stay"] == server_obj["stay"] == "[2026-01-01,2026-01-05)"
+    assert client_obj["empty_rng"] == server_obj["empty_rng"] == "empty"
+    assert client_obj["pt"] == server_obj["pt"] == "(1.5,2.5)"
+    assert client_obj["area"] == "((3.0,4.0),(1.0,2.0))"

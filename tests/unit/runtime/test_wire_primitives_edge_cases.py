@@ -5,14 +5,14 @@ import importlib
 import json
 import pickle
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import timedelta
 from enum import Enum
 from types import SimpleNamespace
-from typing import Annotated, NamedTuple
-from uuid import UUID
+from typing import NamedTuple
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
+from pydantic_core import PydanticSerializationError
 
 import pgdorm as pgd
 from pgdorm.enums import IsolationLevel, OnDelete
@@ -45,17 +45,8 @@ class _OpaqueTarget:
     pass
 
 
-class _FakePydanticPayload:
-    def __init__(self, body: str) -> None:
-        self.body = body
-
-    def model_dump_json(self) -> str:
-        return json.dumps({"body": self.body})
-
-    @classmethod
-    def model_validate_json(cls, raw: str) -> _FakePydanticPayload:
-        data = json.loads(raw)
-        return cls(body=str(data["body"]))
+class _PydanticPayload(BaseModel):
+    body: str
 
 
 class _NonIntEnum(Enum):
@@ -76,16 +67,6 @@ class _EnumPayload:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _BadJsonPayload:
     marker: object
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _CoercePayload:
-    uid: Annotated[UUID, "id"]
-    tags: list[int]
-    either: UUID | date
-    count: int
-    nullable: str | None = None
-    optional_note: str = "default-note"
 
 
 def test_options_deferrable_requires_not_read_only_false() -> None:
@@ -567,35 +548,21 @@ def test_listen_codec_and_channel_edge_cases() -> None:
     )
     assert '"herd"' in encoded_enum
 
-    with pytest.raises(TypeError, match="not JSON serializable"):
+    with pytest.raises(PydanticSerializationError):
         ls.encode_notify_payload(_BadJsonPayload(marker=object()))
 
-    dec = ls.build_payload_decoder(_CoercePayload)
-    uid_str = "01900000-0000-7000-8000-000000000001"
-    assert ls._coerce_dc_value(uid_str, Annotated[UUID, "id"]) == UUID(uid_str)
-    raw = json.dumps(
-        {
-            "uid": uid_str,
-            "tags": [1, 2],
-            "either": "not-a-uuid-or-date",
-            "count": "not-an-int",
-            "nullable": None,
-        }
+    dec = ls.build_payload_decoder(_EnumPayload)
+    assert dec(encoded_enum) == _EnumPayload(
+        species=_NonIntEnum.HERD, meta=_NestedMeta(label="herd")
     )
-    decoded = dec(raw)
-    assert isinstance(decoded, _CoercePayload)
-    assert decoded.uid == UUID(uid_str)
-    assert decoded.tags == [1, 2]
-    assert decoded.either == "not-a-uuid-or-date"
-    assert decoded.count == "not-an-int"
-    assert decoded.nullable is None
-    assert decoded.optional_note == "default-note"
+    with pytest.raises(ValidationError):
+        dec('{"species": "invalid"}')
 
-    ch = ls.Channel("events", _FakePydanticPayload)
-    assert ch.payload_type is _FakePydanticPayload
+    ch = ls.Channel("events", _PydanticPayload)
+    assert ch.payload_type is _PydanticPayload
     assert isinstance(hash(ch), int)
-    assert ch.encode_payload(_FakePydanticPayload("hi")) == '{"body": "hi"}'
-    with pytest.raises(TypeError, match="expects _FakePydanticPayload payload"):
+    assert ch.encode_payload(_PydanticPayload(body="hi")) == '{"body":"hi"}'
+    with pytest.raises(TypeError, match="expects _PydanticPayload payload"):
         ch.encode_payload("wrong")
 
 

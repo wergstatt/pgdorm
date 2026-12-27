@@ -7,12 +7,15 @@ from enum import Enum
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Interval, Table, TypeTable
-from pgdorm.query._internal import compile_pydantic_dict_validator
+from pgdorm.query._internal import (
+    compile_pydantic_dict_validator,
+    compile_pydantic_list_validator,
+)
 from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
 from pgdorm.runtime._primitives._hydrate_nested import (
     compile_field_eval,
     compile_include_eval,
-    compile_nested_hydrator,
+    compile_nested_batch_hydrator,
 )
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
@@ -66,7 +69,7 @@ def instantiate_row_model(model_cls: type[object], values: dict[str, object]) ->
         return model_cls(*(values[f] for f in fields))
     validator = compile_pydantic_dict_validator(model_cls)
     if validator is not None:
-        return validator.validate_python(values)
+        return validator.validate_python(values, by_alias=True, by_name=True)
     return model_cls(**values)
 
 
@@ -155,9 +158,19 @@ def hydrate_flat_into(
     rows: list[tuple[object, ...]],
     columns: tuple[ColumnDesc, ...],
 ) -> list[object]:
+    if not rows:
+        return []
     model_cls, post_map = plan
     col_names = tuple(c.name for c in columns)
     posts = tuple(post_map.get(cn) for cn in col_names)
+    if (batch_val := compile_pydantic_list_validator(model_cls)) is not None:
+        dicts = [
+            {cn: apply_field_post(v, ps) for cn, v, ps in zip(col_names, r, posts, strict=True)}
+            for r in rows
+        ]
+        validated = batch_val.validate_python(dicts, by_alias=True, by_name=True)
+        assert isinstance(validated, list)
+        return validated
     out: list[object] = []
     for r in rows:
         vals = {cn: apply_field_post(v, ps) for cn, v, ps in zip(col_names, r, posts, strict=True)}
@@ -309,8 +322,8 @@ def hydrate_nested_into(
         return []
     if columns:
         _validate_nested_plan_oids(nested_plan, columns)
-    hydrator = compile_nested_hydrator(nested_plan, _unpack_nested_node, apply_field_post)
-    return [hydrator(r) for r in rows]
+    hydrator = compile_nested_batch_hydrator(nested_plan, _unpack_nested_node, apply_field_post)
+    return hydrator(rows)
 
 
 def decode_sti_table_rows(

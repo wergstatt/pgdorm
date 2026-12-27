@@ -1,4 +1,4 @@
-"""Compile-time cached tuple-plan hydrators with pre-bound slot setters and trusted BaseModel."""
+"""Compile-time cached tuple-plan hydrators with pre-bound slot setters and batch Pydantic."""
 
 import dataclasses
 from collections.abc import Callable
@@ -6,87 +6,24 @@ from enum import Enum
 from functools import lru_cache
 
 from pgdorm.model import Table, TypeTable
-from pgdorm.query._internal import compile_pydantic_dict_validator
+from pgdorm.query._internal import (
+    compile_pydantic_dict_validator,
+    compile_pydantic_list_validator,
+    is_pydantic_row_model,
+)
 from pgdorm.runtime._primitives._hydrate_jsonb_coerce import coerce_jsonb_table_value
 
 type _Row = tuple[object, ...]
 type _PostSpec = tuple[type[Enum] | None, object | None, bool, bool, str | None, str]
 type _PostFn = Callable[[object, _PostSpec | None], object]
 type _EvalFn = Callable[[_Row], object]
+type _BatchEvalFn = Callable[[list[_Row]], list[object]]
 type _SetterFn = Callable[[object, object], None]
 type _ItemCtor = Callable[[_Row], object]
 type _UnpackFn = Callable[
     [tuple[object, ...]],
     tuple[type[object], str, bool, tuple[int, ...], tuple[tuple[str, object], ...]],
 ]
-
-
-def _pydantic_key_map(
-    model_cls: type[object], field_names: tuple[str, ...]
-) -> tuple[str, ...] | None:
-    model_fields = getattr(model_cls, "model_fields", {})
-    key_to_py: dict[str, str] = {}
-    for py_name, info in model_fields.items():
-        if getattr(info, "metadata", ()):
-            return None
-        alias = getattr(info, "alias", None)
-        col_key = alias if isinstance(alias, str) and alias else py_name
-        key_to_py[col_key] = py_name
-    if len(field_names) != len(key_to_py) or any(fn not in key_to_py for fn in field_names):
-        return None
-    return tuple(key_to_py[fn] for fn in field_names)
-
-
-def _is_trusted_pydantic_model(
-    model_cls: type[object], field_names: tuple[str, ...]
-) -> tuple[str, ...] | None:
-    """Return ordered Python field names if `model_cls` is safe for trusted `BaseModel.__new__`."""
-    if not hasattr(model_cls, "model_fields"):
-        return None
-    try:
-        from pydantic import BaseModel, RootModel  # noqa: PLC0415
-    except ImportError:  # pragma: no cover
-        return None
-    is_plain_bm = (
-        issubclass(model_cls, BaseModel)
-        and not issubclass(model_cls, RootModel)
-        and model_cls.__init__ is BaseModel.__init__
-        and model_cls.model_post_init is BaseModel.model_post_init
-    )
-    if not is_plain_bm:
-        return None
-    decs = getattr(model_cls, "__pydantic_decorators__", None)
-    has_validators = decs is not None and bool(
-        decs.field_validators or decs.model_validators or decs.root_validators
-    )
-    if has_validators or getattr(model_cls, "__private_attributes__", None):
-        return None
-    return _pydantic_key_map(model_cls, field_names)
-
-
-def _build_trusted_pydantic_ctor(model_cls: type[object], py_names: tuple[str, ...]) -> _ItemCtor:
-    _new = object.__new__
-    obj_setattr = object.__setattr__
-    d_fields = getattr(model_cls, "__pydantic_fields_set__", None)
-    d_extra = getattr(model_cls, "__pydantic_extra__", None)
-    d_priv = getattr(model_cls, "__pydantic_private__", None)
-    assert d_fields is not None
-    assert d_extra is not None
-    assert d_priv is not None
-    set_fields: _SetterFn = d_fields.__set__
-    set_extra: _SetterFn = d_extra.__set__
-    set_priv: _SetterFn = d_priv.__set__
-    fields_base = frozenset(py_names)
-
-    def _ctor(vals: _Row) -> object:
-        obj = _new(model_cls)
-        obj_setattr(obj, "__dict__", dict(zip(py_names, vals, strict=True)))
-        set_fields(obj, set(fields_base))
-        set_extra(obj, None)
-        set_priv(obj, None)
-        return obj
-
-    return _ctor
 
 
 def _build_slotted_dc_ctor(
@@ -215,7 +152,9 @@ def _build_table_ctor(table_cls: type[object], field_names: tuple[str, ...]) -> 
     return _sti_ctor
 
 
-def _build_non_table_ctor(model_cls: type[object], field_names: tuple[str, ...]) -> _ItemCtor:
+def _build_non_table_ctor(
+    model_cls: type[object], field_names: tuple[str, ...], *, as_pydantic_dict: bool = False
+) -> _ItemCtor:
     if (slotted := _build_slotted_dc_ctor(model_cls, field_names)) is not None:
         return slotted
     if dataclasses.is_dataclass(model_cls):
@@ -224,21 +163,25 @@ def _build_non_table_ctor(model_cls: type[object], field_names: tuple[str, ...])
     if nt_fields is not None:
         order = tuple(field_names.index(f) for f in nt_fields)
         return lambda vals: model_cls(*(vals[i] for i in order))
-    if (py_names := _is_trusted_pydantic_model(model_cls, field_names)) is not None:
-        return _build_trusted_pydantic_ctor(model_cls, py_names)
+    if as_pydantic_dict and is_pydantic_row_model(model_cls):
+        return lambda vals: dict(zip(field_names, vals, strict=True))
     validator = compile_pydantic_dict_validator(model_cls)
     if validator is not None:
         validate = validator.validate_python
-        return lambda vals: validate(dict(zip(field_names, vals, strict=True)))
+        return lambda vals: validate(
+            dict(zip(field_names, vals, strict=True)), by_alias=True, by_name=True
+        )
     return lambda vals: model_cls(**dict(zip(field_names, vals, strict=True)))
 
 
-def _build_model_ctor(model_cls: type[object], field_names: tuple[str, ...]) -> _ItemCtor:
+def _build_model_ctor(
+    model_cls: type[object], field_names: tuple[str, ...], *, as_pydantic_dict: bool = False
+) -> _ItemCtor:
     if model_cls is tuple:
         return lambda vals: vals
     if isinstance(model_cls, type) and issubclass(model_cls, (Table, TypeTable)):
         return _build_table_ctor(model_cls, field_names)
-    return _build_non_table_ctor(model_cls, field_names)
+    return _build_non_table_ctor(model_cls, field_names, as_pydantic_dict=as_pydantic_dict)
 
 
 def _compile_jsonb_include(
@@ -248,11 +191,13 @@ def _compile_jsonb_include(
     elem_cls: type[object],
     as_tuple: bool,
     apply_post: _PostFn,
+    *,
+    as_pydantic_dict: bool = False,
 ) -> _EvalFn:
     pg_cols: dict[str, object] = getattr(elem_cls, "__pg_columns__", {})
     col_objs = tuple(pg_cols.get(cn) for cn in col_names)
     posts = tuple(post_specs[i] if i < len(post_specs) else None for i in range(len(col_names)))
-    ctor = _build_model_ctor(elem_cls, col_names)
+    ctor = _build_model_ctor(elem_cls, col_names, as_pydantic_dict=as_pydantic_dict)
     col_specs = tuple(zip(col_names, col_objs, posts, strict=True))
 
     def _hydrate_entry(entry: object) -> object:
@@ -296,6 +241,33 @@ def _make_raw_columnar_eval(col_indices: tuple[int, ...], as_tuple: bool) -> _Ev
     return _eval
 
 
+def _make_batch_pyd_columnar_eval(
+    col_indices: tuple[int, ...],
+    col_names: tuple[str, ...],
+    posts: tuple[_PostSpec | None, ...],
+    *,
+    has_posts: bool,
+    as_tuple: bool,
+    apply_post: _PostFn,
+    validate_batch: Callable[..., object],
+) -> _EvalFn:
+    def _build_dict(rt: tuple[object, ...]) -> dict[str, object]:
+        if has_posts:
+            return {cn: apply_post(v, ps) for cn, v, ps in zip(col_names, rt, posts, strict=True)}
+        return dict(zip(col_names, rt, strict=True))
+
+    def _eval(row: _Row) -> list[object] | tuple[object, ...]:
+        arrs = _extract_col_arrays(row, col_indices)
+        if not arrs or not arrs[0]:
+            return () if as_tuple else []
+        dicts = [_build_dict(rt) for rt in zip(*arrs, strict=True)]
+        validated = validate_batch(dicts, by_alias=True, by_name=True)
+        assert isinstance(validated, list)
+        return tuple(validated) if as_tuple else validated
+
+    return _eval
+
+
 def _compile_columnar_include(
     col_indices: tuple[int, ...],
     col_names: tuple[str, ...],
@@ -303,14 +275,29 @@ def _compile_columnar_include(
     elem_cls: type[object],
     as_tuple: bool,
     apply_post: _PostFn,
+    *,
+    as_pydantic_dict: bool = False,
 ) -> _EvalFn:
     if len(col_names) != len(col_indices):
         return _make_raw_columnar_eval(col_indices, as_tuple)
     posts = tuple(post_specs[i] if i < len(post_specs) else None for i in range(len(col_names)))
-    ctor = _build_model_ctor(elem_cls, col_names)
+    has_posts = any(p is not None for p in posts)
+    batch_pyd = None if as_pydantic_dict else compile_pydantic_list_validator(elem_cls)
+    if batch_pyd is not None:
+        return _make_batch_pyd_columnar_eval(
+            col_indices,
+            col_names,
+            posts,
+            has_posts=has_posts,
+            as_tuple=as_tuple,
+            apply_post=apply_post,
+            validate_batch=batch_pyd.validate_python,
+        )
+
+    ctor = _build_model_ctor(elem_cls, col_names, as_pydantic_dict=as_pydantic_dict)
     row_fn: _ItemCtor = (
         (lambda rt: ctor(tuple(apply_post(v, ps) for v, ps in zip(rt, posts, strict=True))))
-        if any(p is not None for p in posts)
+        if has_posts
         else ctor
     )
 
@@ -324,7 +311,9 @@ def _compile_columnar_include(
     return _eval
 
 
-def compile_include_eval(inc: object, apply_post: _PostFn) -> _EvalFn:
+def compile_include_eval(
+    inc: object, apply_post: _PostFn, *, as_pydantic_dict: bool = False
+) -> _EvalFn:
     """Compile a pre-bound evaluator for a single `NestedIncludeSlot`."""
     col_indices: tuple[int, ...] = getattr(inc, "col_indices", ())
     as_tuple = bool(getattr(inc, "as_tuple", False))
@@ -335,11 +324,23 @@ def compile_include_eval(inc: object, apply_post: _PostFn) -> _EvalFn:
     post_specs: tuple[_PostSpec | None, ...] = getattr(inc, "post_specs", ())
     if bool(getattr(inc, "is_jsonb_rows", False)):
         return _compile_jsonb_include(
-            col_indices[0], col_names, post_specs, elem_cls, as_tuple, apply_post
+            col_indices[0],
+            col_names,
+            post_specs,
+            elem_cls,
+            as_tuple,
+            apply_post,
+            as_pydantic_dict=as_pydantic_dict,
         )
     if len(col_indices) > 1 or (col_names and elem_cls is not object):
         return _compile_columnar_include(
-            col_indices, col_names, post_specs, elem_cls, as_tuple, apply_post
+            col_indices,
+            col_names,
+            post_specs,
+            elem_cls,
+            as_tuple,
+            apply_post,
+            as_pydantic_dict=as_pydantic_dict,
         )
     c0 = col_indices[0]
     p0 = post_specs[0] if post_specs else None
@@ -352,19 +353,25 @@ def compile_include_eval(inc: object, apply_post: _PostFn) -> _EvalFn:
     return _eval_scalar
 
 
-def compile_field_eval(spec: object, unpack_fn: _UnpackFn, apply_post: _PostFn) -> _EvalFn:
+def compile_field_eval(
+    spec: object,
+    unpack_fn: _UnpackFn,
+    apply_post: _PostFn,
+    *,
+    as_pydantic_dict: bool = False,
+) -> _EvalFn:
     """Compile a pre-bound evaluator for a single nested plan field specification."""
     if isinstance(spec, int):
         idx = spec
         return lambda row: row[idx]
     if isinstance(spec, tuple) and spec:
         if spec[0] == "include":
-            return compile_include_eval(spec[1], apply_post)
+            return compile_include_eval(spec[1], apply_post, as_pydantic_dict=as_pydantic_dict)
         if isinstance(spec[0], int):
             idx = spec[0]
             post: _PostSpec = spec[1:]
             return lambda row: apply_post(row[idx], post)
-        return _compile_node(spec, unpack_fn, apply_post)
+        return _compile_node(spec, unpack_fn, apply_post, as_pydantic_dict=as_pydantic_dict)
     return lambda _row: None
 
 
@@ -380,14 +387,24 @@ def _make_presence_guard(model_cls: type[object], optional: bool) -> Callable[[]
     return _raise_null
 
 
-def _compile_node(node: tuple[object, ...], unpack_fn: _UnpackFn, apply_post: _PostFn) -> _EvalFn:
+def _compile_node(
+    node: tuple[object, ...],
+    unpack_fn: _UnpackFn,
+    apply_post: _PostFn,
+    *,
+    as_pydantic_dict: bool = False,
+) -> _EvalFn:
     model_cls, kind, optional, presence_indices, fields = unpack_fn(node)
     field_names = tuple(fn for fn, _ in fields)
-    field_evals = tuple(compile_field_eval(spec, unpack_fn, apply_post) for _, spec in fields)
+    child_as_dict = as_pydantic_dict and kind != "table" and is_pydantic_row_model(model_cls)
+    field_evals = tuple(
+        compile_field_eval(spec, unpack_fn, apply_post, as_pydantic_dict=child_as_dict)
+        for _, spec in fields
+    )
     ctor = (
         _build_table_ctor(model_cls, field_names)
         if kind == "table"
-        else _build_model_ctor(model_cls, field_names)
+        else _build_model_ctor(model_cls, field_names, as_pydantic_dict=as_pydantic_dict)
     )
     check_all_none_vals = optional and kind != "table" and bool(field_evals)
     on_all_null = (
@@ -407,18 +424,40 @@ def _compile_node(node: tuple[object, ...], unpack_fn: _UnpackFn, apply_post: _P
     return _eval
 
 
+def _compile_batch(
+    nested_plan: tuple[object, ...], unpack_fn: _UnpackFn, apply_post: _PostFn
+) -> _BatchEvalFn:
+    model_cls, kind, optional, _, _ = unpack_fn(nested_plan)
+    batch_val = (
+        compile_pydantic_list_validator(model_cls) if kind != "table" and not optional else None
+    )
+    if batch_val is not None:
+        dict_eval = _compile_node(nested_plan, unpack_fn, apply_post, as_pydantic_dict=True)
+        validate_batch = batch_val.validate_python
+
+        def _hydrate_pyd_batch(rows: list[_Row]) -> list[object]:
+            validated = validate_batch([dict_eval(r) for r in rows], by_alias=True, by_name=True)
+            assert isinstance(validated, list)
+            return validated
+
+        return _hydrate_pyd_batch
+
+    row_eval = _compile_node(nested_plan, unpack_fn, apply_post)
+    return lambda rows: [row_eval(r) for r in rows]
+
+
 @lru_cache(maxsize=512)
-def _cached_compile_nested(
+def _cached_compile_nested_batch(
     nested_plan: tuple[object, ...], unpack_fn: _UnpackFn, apply_post: _PostFn
-) -> _EvalFn:
-    return _compile_node(nested_plan, unpack_fn, apply_post)
+) -> _BatchEvalFn:
+    return _compile_batch(nested_plan, unpack_fn, apply_post)
 
 
-def compile_nested_hydrator(
+def compile_nested_batch_hydrator(
     nested_plan: tuple[object, ...], unpack_fn: _UnpackFn, apply_post: _PostFn
-) -> _EvalFn:
-    """Return a cached compiled hydrator closure for `nested_plan`."""
+) -> _BatchEvalFn:
+    """Return a cached compiled batch hydrator closure for `nested_plan`."""
     try:
-        return _cached_compile_nested(nested_plan, unpack_fn, apply_post)
+        return _cached_compile_nested_batch(nested_plan, unpack_fn, apply_post)
     except TypeError:
-        return _compile_node(nested_plan, unpack_fn, apply_post)
+        return _compile_batch(nested_plan, unpack_fn, apply_post)
