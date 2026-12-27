@@ -9,7 +9,7 @@
       LIMIT $3
     plan:
       Limit
-        -> [Outer] Index Only Scan using ix__guest__last_name__guest_id__hlopfa on guest
+        -> [Outer] Index Only Scan using ix__guest__last_name__guest_id__itmxwe on guest
              index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '0'::bigint))
   )
 # ---
@@ -33,7 +33,7 @@
       FROM desk.guest
       WHERE email = $1
     plan:
-      Index Scan using uq__guest__email__euqhjq on guest
+      Index Scan using uq__guest__email__odgmks on guest
         index_cond: (email = 'jumbo@savanna.org'::text)
   )
 # ---
@@ -46,11 +46,11 @@
       WHERE dormitory.code = $1
     plan:
       Nested Loop (Inner)
-        -> [Outer] Index Scan using uq__dormitory__code__ivjxbp on dormitory
+        -> [Outer] Index Scan using uq__dormitory__code__fyjzeu on dormitory
              index_cond: ((code)::text = 'LIS'::text)
         -> [Inner] Bitmap Heap Scan on room
              recheck_cond: (dormitory_id = dormitory.dormitory_id)
-          -> [Outer] Bitmap Index Scan using uq__room__dormitory_id__number__shlxfd
+          -> [Outer] Bitmap Index Scan using uq__room__dormitory_id__number__zpapyc
                index_cond: (dormitory_id = dormitory.dormitory_id)
   )
 # ---
@@ -63,7 +63,7 @@
     plan:
       Bitmap Heap Scan on guest
         recheck_cond: (email = ANY ('{jumbo@savanna.org,bram@tundra.org}'::text[]))
-        -> [Outer] Bitmap Index Scan using uq__guest__email__euqhjq
+        -> [Outer] Bitmap Index Scan using uq__guest__email__odgmks
              index_cond: (email = ANY ('{jumbo@savanna.org,bram@tundra.org}'::text[]))
   )
 # ---
@@ -77,7 +77,7 @@
       LIMIT $3
     plan:
       Limit
-        -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
+        -> [Outer] Index Scan using ix__guest__last_name__guest_id__itmxwe on guest
              index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '1'::bigint))
   )
 # ---
@@ -88,7 +88,8 @@
       USING pg_temp.stage_guest_feed AS s
       ON t.email = s.email
       WHEN MATCHED THEN
-        UPDATE SET last_name = s.last_name
+        UPDATE SET
+          last_name = s.last_name
       WHEN NOT MATCHED THEN
         INSERT (email, first_name, last_name, species_type_id, country, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in)
         VALUES (s.email, s.first_name, s.last_name, s.species_type_id, s.country, s.loyalty_tier_type_id, s.peanut_points, s.reinforced_floor, s.extra_peanuts, s.mud_bath_access, s.pillow, s.marketing_opt_in)
@@ -96,7 +97,7 @@
       ModifyTable (Merge) on guest
         -> [Outer] Nested Loop (Left)
           -> [Outer] Index Scan using idx_stage_guest_feed_email on stage_guest_feed
-          -> [Inner] Index Scan using uq__guest__email__euqhjq on guest
+          -> [Inner] Index Scan using uq__guest__email__odgmks on guest
                index_cond: (email = s.email)
   )
 # ---
@@ -112,9 +113,9 @@
       Limit
         -> [Outer] Incremental Sort
              sort_key: [last_name DESC, guest_id]
-          -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest [Backward]
-               index_cond: (last_name <= $1)
-               filter: ((last_name < $2) OR (guest_id > $3))
+          -> [Outer] Index Scan using ix__guest__last_name__guest_id__itmxwe on guest [Backward]
+               index_cond: (last_name <= 'Kalahari'::text)
+               filter: ((last_name < 'Kalahari'::text) OR (guest_id > '6'::bigint))
   )
 # ---
 # name: test_partial_index_used_for_available_rooms
@@ -124,7 +125,7 @@
       FROM ops.room
       WHERE dormitory_id = $1 AND room_category_type_id = $2 AND out_of_service IS FALSE
     plan:
-      Index Scan using ix__room__dormitory_id__room_category_type_id__cgjpzw on room
+      Index Scan using ix__room__dormitory_id__room_category_type_id__juosxo on room
         index_cond: ((dormitory_id = '1'::bigint) AND (room_category_type_id = 3))
   )
 # ---
@@ -136,7 +137,7 @@
     plan:
       Bitmap Heap Scan on front_desk_note
         recheck_cond: (dormitory_id = (NULLIF(current_setting('app.dormitory_id'::text, true), ''::text))::bigint)
-        -> [Outer] Bitmap Index Scan using ix__front_desk_note__dormitory_id__room_id__bjarny
+        -> [Outer] Bitmap Index Scan using ix__front_desk_note__dormitory_id__room_id__oiwxpd
              index_cond: (dormitory_id = (NULLIF(current_setting('app.dormitory_id'::text, true), ''::text))::bigint)
   )
 # ---
@@ -144,7 +145,7 @@
   ExplainPlan(
     sql:
       WITH _pgd_inc_base AS MATERIALIZED (
-        SELECT code AS _c0, dormitory_id AS _k0
+        SELECT code AS _c0, dormitory_id AS _c1
         FROM core.dormitory
         WHERE code = $1
       )
@@ -154,18 +155,18 @@
         SELECT room.dormitory_id AS _k0, array_agg(room.number ORDER BY room.number ASC) AS _a0, array_agg(room.floor ORDER BY room.number ASC) AS _a1
         FROM ops.room AS room
         WHERE room.dormitory_id = ANY (ARRAY (
-          SELECT _pgd_inc_base._k0
+          SELECT _pgd_inc_base._c1
           FROM _pgd_inc_base
         ))
         GROUP BY room.dormitory_id
-      ) AS _inc_rooms ON _inc_rooms._k0 = _pgd_inc_base._k0
+      ) AS _inc_rooms ON _inc_rooms._k0 = _pgd_inc_base._c1
     plan:
       Merge Join (Left)
-        merge_cond: (_pgd_inc_base._k0 = room.dormitory_id)
-        -> [InitPlan] Index Scan using uq__dormitory__code__ivjxbp on dormitory
+        merge_cond: (_pgd_inc_base._c1 = room.dormitory_id)
+        -> [InitPlan] Index Scan using uq__dormitory__code__fyjzeu on dormitory
              index_cond: ((code)::text = 'LIS'::text)
         -> [Outer] Sort
-             sort_key: [_pgd_inc_base._k0]
+             sort_key: [_pgd_inc_base._c1]
           -> [Outer] CTE Scan
         -> [Inner] Aggregate
           -> [InitPlan] CTE Scan
@@ -173,7 +174,7 @@
                sort_key: [room.dormitory_id, room.number]
             -> [Outer] Bitmap Heap Scan on room
                  recheck_cond: (dormitory_id = ANY ((InitPlan array_1).col1))
-              -> [Outer] Bitmap Index Scan using uq__room__dormitory_id__number__shlxfd
+              -> [Outer] Bitmap Index Scan using uq__room__dormitory_id__number__zpapyc
                    index_cond: (dormitory_id = ANY ((InitPlan array_1).col1))
   )
 # ---
@@ -187,7 +188,7 @@
       Bitmap Heap Scan on task
         recheck_cond: (room_id = '3'::bigint)
         filter: (task_kind_type_id = 1)
-        -> [Outer] Bitmap Index Scan using ix__task__room_id__aedcge
+        -> [Outer] Bitmap Index Scan using ix__task__room_id__hxgnqh
              index_cond: (room_id = '3'::bigint)
   )
 # ---
@@ -201,7 +202,7 @@
       Bitmap Heap Scan on payment
         recheck_cond: (booking_id = '1'::bigint)
         filter: (payment_method_type_id = 1)
-        -> [Outer] Bitmap Index Scan using ix__payment__booking_id__jxncxk
+        -> [Outer] Bitmap Index Scan using ix__payment__booking_id__sorspq
              index_cond: (booking_id = '1'::bigint)
   )
 # ---
@@ -214,7 +215,7 @@
     plan:
       Bitmap Heap Scan on room_assignment
         recheck_cond: (room_id = '3'::bigint)
-        -> [Outer] Bitmap Index Scan using tu__room_assignment__room_id__stay__mdbeyd
+        -> [Outer] Bitmap Index Scan using tu__room_assignment__room_id__stay__qpzdqk
              index_cond: (room_id = '3'::bigint)
   )
 # ---

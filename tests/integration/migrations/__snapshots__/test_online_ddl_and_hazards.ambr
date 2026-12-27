@@ -1,13 +1,4 @@
 # serializer version: 1
 # name: test_pg18_online_not_null_and_separate_tx_boundary[pg18_online_not_null]
-  list([
-    '''
-      ALTER TABLE public.profile
-        ADD CONSTRAINT nn__profile__bio__mxgghn NOT NULL bio NOT VALID
-    ''',
-    '''
-      ALTER TABLE public.profile
-        VALIDATE CONSTRAINT nn__profile__bio__mxgghn
-    ''',
-  ])
+  ['ALTER TABLE public.profile\n  ADD CONSTRAINT nn__profile__bio__tguaim NOT NULL bio NOT VALID', 'ALTER TABLE public.profile\n  VALIDATE CONSTRAINT nn__profile__bio__tguaim']
 # ---
