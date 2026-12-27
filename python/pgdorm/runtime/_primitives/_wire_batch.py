@@ -28,6 +28,7 @@ class PgConnOptions:
     oauth_token: str | None = None
     application_name: str | None = None
     search_path_option: str | None = None
+    startup_timeout_options: str | None = None
     prepared_statements: bool = True
     prepare_threshold: int = 1
     stmt_cache_capacity: int = 256

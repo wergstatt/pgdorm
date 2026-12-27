@@ -80,6 +80,9 @@ class PoolConfig:
     acquire_timeout: DurationArg | None = 30.0
     max_lifetime: DurationArg | None = None
     idle_timeout: DurationArg | None = None
+    statement_timeout: DurationArg | None = None
+    lock_timeout: DurationArg | None = None
+    idle_in_transaction_session_timeout: DurationArg | None = None
     max_queries: int | None = None
     max_waiting: int | None = None
     prepare_threshold: int = 1
@@ -95,6 +98,11 @@ class PoolConfig:
         validate_duration(self.acquire_timeout, "acquire_timeout")
         validate_duration(self.max_lifetime, "max_lifetime")
         validate_duration(self.idle_timeout, "idle_timeout")
+        validate_duration(self.statement_timeout, "statement_timeout")
+        validate_duration(self.lock_timeout, "lock_timeout")
+        validate_duration(
+            self.idle_in_transaction_session_timeout, "idle_in_transaction_session_timeout"
+        )
         if self.max_queries is not None:
             validate_positive_int(self.max_queries, "max_queries", min_val=1)
         if self.max_waiting is not None:
@@ -103,6 +111,26 @@ class PoolConfig:
         cap = validate_positive_int(self.stmt_cache_capacity, "stmt_cache_capacity", min_val=1)
         if cap > 4096:
             raise ValueError(f"stmt_cache_capacity must be <= 4096, got {cap}")
+
+    def startup_timeout_pairs(self) -> tuple[tuple[str, str], ...]:
+        """Return PostgreSQL `(guc, '<ms>ms')` pairs for configured startup timeouts."""
+        pairs: list[tuple[str, str]] = []
+        for guc_name, raw in (
+            ("statement_timeout", self.statement_timeout),
+            ("lock_timeout", self.lock_timeout),
+            ("idle_in_transaction_session_timeout", self.idle_in_transaction_session_timeout),
+        ):
+            secs = duration_to_seconds(raw)
+            if secs is not None:
+                pairs.append((guc_name, f"{max(1, math.ceil(secs * 1000.0))}ms"))
+        return tuple(pairs)
+
+    def startup_timeout_options(self) -> str | None:
+        """Format configured startup timeouts as a PostgreSQL/libpq `options` string."""
+        pairs = self.startup_timeout_pairs()
+        if not pairs:
+            return None
+        return " ".join(f"-c {guc}={val}" for guc, val in pairs)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

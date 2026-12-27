@@ -102,6 +102,7 @@ class PgConnection:
             oauth_token=options.oauth_token,
             application_name=options.application_name,
             search_path_option=options.search_path_option,
+            startup_timeout_options=options.startup_timeout_options,
             tls_active=tls_active,
             cert_der=cert_der,
         )

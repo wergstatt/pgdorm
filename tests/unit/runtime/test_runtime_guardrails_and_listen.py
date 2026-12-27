@@ -691,3 +691,61 @@ async def test_copy_in_temp_drop_rejected_outside_transaction_and_scoped_retry_v
             _noop,
             retry=bad_retry,  # ty: ignore[invalid-argument-type]
         )
+
+
+async def test_pool_config_startup_timeouts_validation_and_tx_pooler_guard() -> None:
+    dsn = "postgresql://u:p@127.0.0.1:1/db"
+    default_cfg = pgd.PoolConfig()
+    assert default_cfg.statement_timeout is None
+    assert default_cfg.lock_timeout is None
+    assert default_cfg.idle_in_transaction_session_timeout is None
+    assert default_cfg.startup_timeout_pairs() == ()
+    assert default_cfg.startup_timeout_options() is None
+
+    for field_name in (
+        "statement_timeout",
+        "lock_timeout",
+        "idle_in_transaction_session_timeout",
+    ):
+        for bad_val in (
+            0,
+            -0.5,
+            float("nan"),
+            float("inf"),
+            timedelta(0),
+            timedelta(seconds=-1),
+        ):
+            with pytest.raises(ValueError, match=f"{field_name} must be a finite duration > 0"):
+                pgd.PoolConfig(**{field_name: bad_val})  # ty: ignore[invalid-argument-type]
+        for bad_type in (True, False, "5s"):
+            with pytest.raises(TypeError, match=f"{field_name} must be float seconds or timedelta"):
+                pgd.PoolConfig(**{field_name: bad_type})  # ty: ignore[invalid-argument-type]
+
+    cfg = pgd.PoolConfig(
+        statement_timeout=timedelta(seconds=30),
+        lock_timeout=timedelta(microseconds=200),
+        idle_in_transaction_session_timeout=45.0,
+    )
+    assert cfg.startup_timeout_pairs() == (
+        ("statement_timeout", "30000ms"),
+        ("lock_timeout", "1ms"),
+        ("idle_in_transaction_session_timeout", "45000ms"),
+    )
+    assert cfg.startup_timeout_options() == (
+        "-c statement_timeout=30000ms -c lock_timeout=1ms "
+        "-c idle_in_transaction_session_timeout=45000ms"
+    )
+
+    with pytest.raises(ValueError, match=r"PoolConfig timeout settings.*PoolMode\.TRANSACTION"):
+        await pgd.Pool.connect(
+            dsn,
+            pool_mode=PoolMode.TRANSACTION,
+            config=pgd.PoolConfig(statement_timeout=5.0),
+        )
+
+    with pytest.raises(ValueError, match=r"PoolConfig timeout settings.*PoolMode\.TRANSACTION"):
+        await DualPool.connect(
+            dsn,
+            dsn,
+            tx_config=pgd.PoolConfig(lock_timeout=timedelta(seconds=2)),
+        )

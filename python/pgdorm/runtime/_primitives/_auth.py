@@ -54,6 +54,7 @@ class HandshakeConfig:
     oauth_token: str | None = None
     application_name: str | None = None
     search_path_option: str | None = None
+    startup_timeout_options: str | None = None
     tls_active: bool = False
     cert_der: bytes | None = None
 
@@ -203,6 +204,8 @@ def _build_startup_packet(cfg: HandshakeConfig) -> bytes:
         opt_parts.append(cfg.dsn.options)
     if cfg.search_path_option:
         opt_parts.append(cfg.search_path_option)
+    if cfg.startup_timeout_options:
+        opt_parts.append(cfg.startup_timeout_options)
     if opt_parts:
         pairs.append(("options", " ".join(opt_parts)))
     body = b"".join(f"{k}\x00{v}\x00".encode() for k, v in pairs) + b"\x00"

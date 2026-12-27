@@ -157,6 +157,7 @@ async def open_raw_connection(
         password=pw,
         oauth_token=tok,
         application_name=config.application_name,
+        startup_timeout_options=config.startup_timeout_options(),
         prepared_statements=prepared_statements,
         prepare_threshold=config.prepare_threshold,
         stmt_cache_capacity=config.stmt_cache_capacity,

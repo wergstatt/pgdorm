@@ -105,6 +105,13 @@ class ReadPool:
                 "after_connect is incompatible with pool_mode=PoolMode.TRANSACTION "
                 "(session state does not persist across transactions)"
             )
+        if cfg.startup_timeout_pairs() and mode is PoolMode.TRANSACTION:
+            raise ValueError(
+                "PoolConfig timeout settings (statement_timeout, lock_timeout, "
+                "idle_in_transaction_session_timeout) are incompatible with "
+                "pool_mode=PoolMode.TRANSACTION (session GUCs do not persist across "
+                "transactions and are rejected by PgBouncer); pass them via TxOptions(...) instead"
+            )
         sp_str, sp_sql = normalize_search_path_arg(search_path)
         after_adapter = make_after_connect_adapter(cfg.after_connect, sp_str)
 

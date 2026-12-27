@@ -417,3 +417,57 @@ async def test_binary_range_array_oids_and_cold_1rtt_custom_result_formats(
         assert h.one() == (7, "integer")
     finally:
         await fresh.close()
+
+
+@pytest.mark.integration
+@pytest.mark.pool_mode("direct")
+async def test_pool_config_startup_timeouts_apply_at_zero_extra_rtts(
+    dorm_db: TestDB,
+) -> None:
+    assert dorm_db.dsn is not None
+    timed_pool = await pgd.Pool.connect(
+        dorm_db.dsn,
+        max_size=1,
+        pool_mode=pgd.enums.PoolMode.DIRECT,
+        config=pgd.PoolConfig(
+            statement_timeout=timedelta(seconds=12),
+            lock_timeout=timedelta(seconds=3),
+            idle_in_transaction_session_timeout=timedelta(seconds=45),
+        ),
+    )
+    try:
+        async with timed_pool.trace() as tr:
+            settings = await timed_pool.one(
+                pgd.select_expr(
+                    pgd.func("current_setting", "statement_timeout"),
+                    pgd.func("current_setting", "lock_timeout"),
+                    pgd.func("current_setting", "idle_in_transaction_session_timeout"),
+                )
+            )
+        assert tr.rtts == 1
+        assert settings == ("12s", "3s", "45s")
+
+        # Per-transaction TxOptions overrides pool startup defaults and restores after COMMIT
+        async with timed_pool.transaction(
+            pgd.TxOptions(statement_timeout=timedelta(seconds=2))
+        ) as tx:
+            tx_stmt_timeout = await tx.scalar(pgd.func("current_setting", "statement_timeout"))
+        assert tx_stmt_timeout == "2s"
+        after_tx = await timed_pool.scalar(pgd.func("current_setting", "statement_timeout"))
+        assert after_tx == "12s"
+    finally:
+        await timed_pool.close()
+
+    # Tight PoolConfig.statement_timeout enforces cancellation with zero per-query .timeout()
+    tight_pool = await pgd.Pool.connect(
+        dorm_db.dsn,
+        max_size=1,
+        pool_mode=pgd.enums.PoolMode.DIRECT,
+        config=pgd.PoolConfig(statement_timeout=0.05),
+    )
+    try:
+        with pytest.raises(pgd.QueryCanceledError) as cancel_exc:
+            await tight_pool.one(pgd.select_expr(pgd.func("pg_sleep", 2.0)))
+        assert cancel_exc.value.sqlstate == "57014"
+    finally:
+        await tight_pool.close()
