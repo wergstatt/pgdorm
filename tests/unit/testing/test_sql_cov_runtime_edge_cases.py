@@ -425,3 +425,8 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
         )
         is None
     )
+    shortcuts_path = str(Path(pgd.__file__).parent / "runtime" / "_primitives" / "_shortcuts.py")
+    assert (
+        _extract_def_callsite(SimpleNamespace(_cov_def_callsite=(shortcuts_path, 230, "fn")))
+        is None
+    )

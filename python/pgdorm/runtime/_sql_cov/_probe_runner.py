@@ -21,6 +21,7 @@ from pgdorm.runtime._sql_cov._recorder import (
     _table_def_callsite,
     capture_callsite,
 )
+from pgdorm.runtime._sql_cov._recorder_entry import _is_plumbing_frame
 from pgdorm.runtime._sql_cov._report_model import SqlCallsite
 from pgdorm.runtime._sql_cov._sql_cov import (
     _PAUSED,
@@ -77,12 +78,10 @@ def _extract_def_callsite(stmt: object) -> SqlCallsite | None:
         return None
     file_path, lineno, fn = raw
     if isinstance(file_path, str) and isinstance(lineno, int) and isinstance(fn, str):
-        return SqlCallsite(
-            file=str(Path(file_path).resolve()),
-            line=lineno,
-            function=fn,
-            is_definition=True,
-        )
+        resolved = Path(file_path).resolve()
+        if _is_plumbing_frame(resolved):
+            return None
+        return SqlCallsite(file=str(resolved), line=lineno, function=fn, is_definition=True)
     return None
 
 
