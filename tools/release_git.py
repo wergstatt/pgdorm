@@ -24,7 +24,9 @@ SEMVER_RE = re.compile(
 )
 
 _INIT_REL = Path("python") / "pgdorm" / "__init__.py"
-_INIT_VERSION_RE = re.compile(r'(?m)^(__version__\s*=\s*["\'])([^"\']+)(["\'])\s*$')
+_INIT_VERSION_RE = re.compile(
+    r'(?m)^(__version__(?:\s*:\s*str)?\s*=\s*["\'])([^"\']+)(["\'])[ \t]*$'
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -187,7 +189,13 @@ def read_project_version_at_ref(ref: str, *, root: Path = REPO_ROOT) -> Version:
     if res.returncode != 0:
         raise RuntimeError(f"git show {ref}:pyproject.toml failed: {res.stderr.strip()}")
     data = tomllib.loads(res.stdout)
-    raw = data["project"]["version"]
+    project = data.get("project", {})
+    raw = project.get("version") if isinstance(project, dict) else None
+    if raw is None:
+        tag_res = _run_git(["describe", "--tags", "--abbrev=0", "--match", "v*", ref], root=root)
+        if tag_res.returncode == 0 and (tag := tag_res.stdout.strip()):
+            return Version.parse(tag.lstrip("v"))
+        raise KeyError(f"{ref}:pyproject.toml is missing [project].version")
     if not isinstance(raw, str):
         raise TypeError(f"{ref}:pyproject.toml [project].version must be a string.")
     return Version.parse(raw)
