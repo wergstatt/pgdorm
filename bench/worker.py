@@ -623,7 +623,9 @@ def _run_cli(
     scale: Annotated[Literal["quick", "full"], Parameter(help="Dataset scale.")] = "full",
     repeats: Annotated[int | None, Parameter(help="Override repeat count.")] = None,
     warmup: Annotated[int | None, Parameter(help="Override warmup count.")] = None,
-    allow_debug: Annotated[bool, Parameter(negative="", help="Allow debug _pgdorm build.")] = False,
+    allow_debug: Annotated[
+        bool, Parameter(negative="", help="No-op compatibility flag for pure-Python pgdorm.")
+    ] = False,
 ) -> None:
     if adapter == "pgdorm":
         ensure_release_pgdorm(allow_debug=allow_debug)

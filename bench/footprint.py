@@ -2,12 +2,11 @@
 
 Reads pinned versions, markers, extras, and compressed wheel byte sizes from `uv.lock`,
 measures unpacked on-disk bytes from the active `.venv` (excluding `__pycache__`/`.pyc`),
-and builds a stripped release wheel for `pgdorm` via `maturin build --release --strip`.
+and builds a universal pure-Python wheel for `pgdorm` via `uv build --wheel`.
 """
 
 import importlib.metadata as importlib_metadata
 import json
-import os
 import platform
 import subprocess
 import sys
@@ -105,21 +104,15 @@ def _installed_unpacked_bytes(dist_name: str) -> int:
 
 
 def _build_pgdorm_release_wheel() -> tuple[str, str, int, int]:
-    env = dict(os.environ)
-    rustup_bin = "/opt/homebrew/opt/rustup/bin"
-    if Path(rustup_bin).is_dir() and rustup_bin not in env.get("PATH", ""):
-        env["PATH"] = f"{rustup_bin}:{env.get('PATH', '')}"
-    maturin_bin = str(Path(sys.executable).parent / "maturin")
     with tempfile.TemporaryDirectory(prefix="pgdorm-footprint-") as tmp:
         subprocess.run(
-            [maturin_bin, "build", "--release", "--strip", "--out", tmp],
+            ["uv", "build", "--wheel", "--out-dir", tmp],
             cwd=REPO_ROOT,
-            env=env,
             check=True,
         )
         wheels = sorted(Path(tmp).glob("pgdorm-*.whl"))
         if not wheels:
-            raise RuntimeError("maturin build produced no pgdorm-*.whl")
+            raise RuntimeError("uv build --wheel produced no pgdorm-*.whl")
         whl = wheels[0]
         wheel_bytes = whl.stat().st_size
         with zipfile.ZipFile(whl) as zf:

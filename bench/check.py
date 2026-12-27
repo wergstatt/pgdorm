@@ -6,7 +6,7 @@ and zero-hydration pool.json() peak heap.
 
 Usage:
     uv run --no-sync python -m bench.check
-    uv run --no-sync python -m bench.check --check-cpu   # run after `maturin develop --release`
+    uv run --no-sync python -m bench.check --check-cpu   # enforce CPU instruction ratchet
 """
 
 import asyncio
@@ -48,7 +48,7 @@ EXPECTED_RTTS: dict[str, int] = {
 MAX_RETAINED_BYTES_PER_ROW = 450.0
 MAX_CPU_REGRESSION_RATIO = 1.35
 # Fixed per-query compile/wire dispatch overhead amortized over smaller quick-scale row counts.
-FIXED_CALL_OVERHEAD_INSTR = 800_000
+FIXED_CALL_OVERHEAD_INSTR = 1_800_000
 
 
 def check_invariants(

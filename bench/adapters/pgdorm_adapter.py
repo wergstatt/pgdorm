@@ -1,4 +1,4 @@
-"""pgdorm (Rust PG v3 binary wire + PyO3 __slots__) benchmark adapter."""
+"""pgdorm (pure-Python + psycopg3 binary/libpq + pydantic-core) benchmark adapter."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -165,7 +165,7 @@ _MERGE_FEED_STMT = (
 class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
     name = "pgdorm"
     label = "pgdorm"
-    driver = "pgdorm-wire (Rust)"
+    driver = "psycopg[binary] (libpq)"
 
     def __init__(self) -> None:
         self._pool: pgd.Pool | None = None

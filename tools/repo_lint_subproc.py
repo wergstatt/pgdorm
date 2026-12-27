@@ -25,7 +25,7 @@ INTEGRATION_TEST_ALLOWED_BINARIES: frozenset[str] = frozenset({"openssl"})
 # Published wheel (`python/pgdorm/`): zero static external CLI literals.
 LIBRARY_ALLOWED_BINARIES: frozenset[str] = frozenset()
 # Local benchmark scripts (`bench/`).
-BENCH_ALLOWED_BINARIES: frozenset[str] = frozenset({"jj", "ps", "sysctl"})
+BENCH_ALLOWED_BINARIES: frozenset[str] = frozenset({"jj", "ps", "sysctl", "uv"})
 # Developer / CI tooling (`tools/`).
 ALLOWED_BINARIES: frozenset[str] = frozenset(
     {

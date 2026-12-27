@@ -306,7 +306,9 @@ def _run_cli(
     warmup: Annotated[int | None, Parameter(help="Override warmup count.")] = None,
     dsn: Annotated[str | None, Parameter(help="Existing PostgreSQL 18+ DSN.")] = None,
     output: Annotated[Path, Parameter(help="Output JSON report path.")] = DEFAULT_OUTPUT,
-    allow_debug: Annotated[bool, Parameter(negative="", help="Allow debug _pgdorm build.")] = False,
+    allow_debug: Annotated[
+        bool, Parameter(negative="", help="No-op compatibility flag for pure-Python pgdorm.")
+    ] = False,
 ) -> None:
     adapter_list = [a.strip() for a in adapters.split(",") if a.strip()]
     scenario_list = [s.strip() for s in scenarios.split(",") if s.strip()]

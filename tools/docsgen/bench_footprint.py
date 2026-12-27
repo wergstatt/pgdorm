@@ -199,12 +199,10 @@ def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> di
                     f"Compressed wheel download footprint across {n_orms} Python ORMs "
                     "(MiB, lower is better): "
                     f"pgdorm {_fmt_mib(pg.total_wheel_bytes)} required install "
-                    "(ORM with built-in driver)"
+                    "(pure-Python wheel + psycopg[binary] + deps)"
                 ),
                 title="Compressed Wheel Footprint — Required Install (MiB, lower is better)",
-                subtitle=(
-                    "ORM + PG driver + required deps (pgdorm's driver is built into its wheel)"
-                ),
+                subtitle="ORM + PG driver + required transitive dependencies",
                 id_prefix="bench-footprint-wheel",
                 legend_labels=("ORM", "PG Driver", "Deps"),
                 footer=footer,

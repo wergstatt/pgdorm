@@ -17,8 +17,8 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         key="pgdorm",
         label="pgdorm",
         orm_pkg="pgdorm",
-        driver_label="built-in Rust wire",
-        roots=(("pgdorm", ()),),
+        driver_label="psycopg[binary]",
+        roots=(("pgdorm", ("binary",)),),
     ),
     ContenderSpec(
         key="oxyde",
