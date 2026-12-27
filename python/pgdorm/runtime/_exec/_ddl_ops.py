@@ -6,6 +6,7 @@ from pgdorm.enums import OnCommit
 from pgdorm.model import (
     Extension,
     PartitionBounds,
+    SchemaLintError,
     Table,
     TypeTable,
     order_tables_for_ddl,
@@ -44,6 +45,7 @@ from pgdorm.runtime._primitives import (
     PgConnection,
     PgWireError,
     PoolEngine,
+    PostgresError,
     WireStmt,
     decode_data_row,
     encode_param,
@@ -52,36 +54,13 @@ from pgdorm.runtime._primitives import (
 )
 
 
-async def execute_create_schema(
-    engine: PoolEngine, name: str, *, if_not_exists: bool = True
-) -> str:
-    ddl = CompiledDdl.create_schema(name, if_not_exists=if_not_exists)
-    await execute_standalone_ddl(engine, ddl)
-    return ddl.sql
-
-
-async def execute_drop_schema(
-    engine: PoolEngine, name: str, *, if_exists: bool = True, cascade: bool = False
-) -> str:
-    ddl = CompiledDdl.drop_schema(name, if_exists=if_exists, cascade=cascade)
-    await execute_standalone_ddl(engine, ddl)
-    return ddl.sql
-
-
-async def execute_create_database(
-    engine: PoolEngine, name: str, *, template: str | None = None
-) -> str:
-    ddl = CompiledDdl.create_database(name, template=template)
-    await execute_standalone_ddl(engine, ddl, allow_tx_search_path=False)
-    return ddl.sql
-
-
-async def execute_drop_database(
-    engine: PoolEngine, name: str, *, if_exists: bool = True, force: bool = False
-) -> str:
-    ddl = CompiledDdl.drop_database(name, if_exists=if_exists, force=force)
-    await execute_standalone_ddl(engine, ddl, allow_tx_search_path=False)
-    return ddl.sql
+def _raise_gist_hint_if_applicable(exc: PostgresError) -> None:
+    if exc.sqlstate == "42704" and 'access method "gist"' in str(exc).lower():
+        msg = (
+            "GiST operator class missing for temporal/EXCLUDE constraint; "
+            f"install btree_gist and verify column opclasses ({exc})"
+        )
+        raise SchemaLintError(msg) from exc
 
 
 def _is_rls_or_policy_ddl(sql: str) -> bool:
@@ -161,7 +140,8 @@ async def _exec_tx_batch(engine: PoolEngine, wires: Sequence[WireStmt]) -> None:
         *wires,
         WireStmt(sql="COMMIT"),
     ]
-    for attempt in range(4):
+    attempt = 0
+    while True:
         conn = await engine.acquire()
         try:
             await conn.execute_batch(batch, on_flush=engine.record_flush)
@@ -172,6 +152,7 @@ async def _exec_tx_batch(engine: PoolEngine, wires: Sequence[WireStmt]) -> None:
                 and exc.fields.constraint_name in _CONCURRENT_DDL_CATALOG_CONSTRAINTS
             )
             if attempt < 3 and is_catalog_race:
+                attempt += 1
                 continue
             raise translate_wire_error(exc) from exc
         except BaseException as exc:
@@ -212,7 +193,11 @@ async def execute_create_all(
     ]
 
     if not has_rbac:
-        await _exec_tx_batch(engine, [*(ddl_to_wire(d) for d in ddls), *seed_wires])
+        try:
+            await _exec_tx_batch(engine, [*(ddl_to_wire(d) for d in ddls), *seed_wires])
+        except PostgresError as exc:
+            _raise_gist_hint_if_applicable(exc)
+            raise
         return [d.sql for d in ddls]
 
     validate_policy_roles(ordered, roles)

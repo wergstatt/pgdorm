@@ -57,28 +57,57 @@ from pgdorm.runtime._primitives import (
 )
 
 
+def _collect_and_terms(exprs: Sequence[object]) -> list[object]:
+    terms: list[object] = []
+    for item in exprs:
+        node = getattr(item, "node", item)
+        if getattr(node, "op", None) == "AND":
+            sub_items = getattr(node, "items", None)
+            if isinstance(sub_items, tuple):
+                terms.extend(_collect_and_terms(sub_items))
+                continue
+        terms.append(node)
+    return terms
+
+
+def _single_unique_col_names(tbl: type[Table]) -> set[str]:
+    names: set[str] = set()
+    pk_cols: tuple[str, ...] = getattr(tbl, "__pg_pk_order__", ())
+    if len(pk_cols) == 1:
+        names.add(pk_cols[0])
+    for cname, col in getattr(tbl, "__pg_columns__", {}).items():
+        if getattr(col, "unique", False):
+            names.add(cname)
+    for uq in getattr(tbl, "__pg_resolved_uniques__", ()):
+        cols: tuple[str, ...] = getattr(uq, "columns", ())
+        if len(cols) == 1:
+            names.add(cols[0])
+    return names
+
+
+def _extract_raw_where_preds(stmt: object) -> Sequence[object]:
+    where_preds = getattr(stmt, "where_preds", None)
+    if isinstance(where_preds, tuple):
+        return where_preds
+    single = getattr(stmt, "_where", None) or getattr(stmt, "where_expr", None)
+    return () if single is None else (single,)
+
+
 def _is_single_pk_predicate(stmt: object, tbl: type[Table] | None) -> bool:
     if tbl is None:
         return False
-    pk_cols: tuple[str, ...] = getattr(tbl, "__pg_pk_order__", ())
-    if len(pk_cols) != 1:
+    unique_cols = _single_unique_col_names(tbl)
+    raw_preds = _extract_raw_where_preds(stmt)
+    if not unique_cols or not raw_preds:
         return False
-    where_preds = getattr(stmt, "where_preds", None)
-    if isinstance(where_preds, tuple):
-        if len(where_preds) != 1:
-            return False
-        where_node = where_preds[0]
-    else:
-        where_node = getattr(stmt, "_where", None) or getattr(stmt, "where_expr", None)
-    if where_node is None:
-        return False
-    node = getattr(where_node, "node", where_node)
-    if getattr(node, "op", None) != "=":
-        return False
-    left = getattr(node, "left", None)
-    return (
-        getattr(left, "name", None) == pk_cols[0] or getattr(left, "col_name", None) == pk_cols[0]
-    )
+    for node in _collect_and_terms(raw_preds):
+        if getattr(node, "op", None) != "=":
+            continue
+        left = getattr(node, "left", None)
+        lname = getattr(left, "name", None) or getattr(left, "col_name", None)
+        if isinstance(lname, str) and lname in unique_cols:
+            return True
+    return False
 
 
 def _unwrap_dml_stmt(stmt: object) -> object:
@@ -242,11 +271,11 @@ async def run_copy_in_on_conn(
     payload = prepare_copy_in(
         table, rows, by_name=by_name, exclude=exclude, pool_mode=engine.pool_mode
     )
-    if payload is None:
-        return 0
-    col_oids = payload.param_oids
-    if not any(col_oids):
-        col_oids = tuple(oid_for_pg_type_name(t) for t in payload.param_types)
+    assert payload is not None
+    col_oids = tuple(
+        o or oid_for_pg_type_name(t)
+        for o, t in zip(payload.param_oids, payload.param_types, strict=True)
+    )
     row_tuples = list(zip(*payload.column_arrays, strict=True))
     qual = (
         f"{quote_ident(payload.schema)}.{quote_ident(payload.table)}"

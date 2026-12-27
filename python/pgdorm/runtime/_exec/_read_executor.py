@@ -82,6 +82,8 @@ def check_one_or_none[T](
 
 def hydrate_result(res: WireStmtResult, stmt: object) -> list[object]:
     target = hydration_target(stmt)
+    if target is None and hasattr(stmt, "__pg_nested_plan__"):
+        target = stmt
     return hydrate_rows(res.raw_rows, res.columns, target=target)
 
 
@@ -97,7 +99,8 @@ async def run_pool_query(
         return await execute_standalone_compiled(
             engine, compiled, read_only=read_only, local_settings=local_settings
         )
-    for attempt in range(3):
+    attempt = 0
+    while True:
         conn = await engine.acquire()
         try:
             return await run_probed_on_conn(
@@ -113,11 +116,11 @@ async def run_pool_query(
             err = translate_wire_error(exc)
             if attempt < 2 and getattr(err, "sqlstate", None) in ("0A000", "26000"):
                 conn.clear_prepared_cache()
+                attempt += 1
                 continue
             raise err from exc
         finally:
             engine.release(conn)
-    raise AssertionError("unreachable")
 
 
 async def _run_server_json(
@@ -334,7 +337,7 @@ async def run_explain_on_conn(
         local_settings=local_settings,
     )
     try:
-        results = await conn.execute_batch(batch, on_flush=engine.record_flush)
+        results = await conn.execute_batch(batch)
     except BaseException:
         await _cleanup_failed_explain(conn, in_tx=in_tx)
         raise

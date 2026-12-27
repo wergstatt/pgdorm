@@ -299,9 +299,7 @@ async def record_schema_cov_after_dml(
             )
         return
     schema = getattr(tbl, "__pg_schema__", None)
-    tname = getattr(tbl, "__pg_table__", None)
-    if not isinstance(tname, str) or not tname:
-        return
+    tname = str(getattr(tbl, "__pg_table__", ""))
     tbl_key = f"{schema}.{tname}" if schema else tname
     wrote_rows = (rows_affected or 0) > 0
 

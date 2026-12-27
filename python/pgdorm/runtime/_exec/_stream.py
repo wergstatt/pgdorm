@@ -192,13 +192,10 @@ async def stream_from_tx(
     target = hydration_target(stmt)
 
     def _on_stream_flush(summary: BatchFlushSummary) -> None:
-        if pre_flushes:
-            merged = _merge_flushes([*pre_flushes, summary])
-            pre_flushes.clear()
-            if merged is not None:
-                engine.record_flush(merged)
-            return
-        engine.record_flush(summary)
+        merged = _merge_flushes([*pre_flushes, summary])
+        pre_flushes.clear()
+        assert merged is not None
+        engine.record_flush(merged)
 
     inner = stream_query_batches(
         conn,

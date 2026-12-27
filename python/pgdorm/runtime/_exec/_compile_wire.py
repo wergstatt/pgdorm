@@ -126,6 +126,38 @@ def compiled_to_wire(compiled: CompiledQuery, *, silent: bool = False) -> WireSt
     )
 
 
+async def execute_create_schema(
+    engine: PoolEngine, name: str, *, if_not_exists: bool = True
+) -> str:
+    ddl = CompiledDdl.create_schema(name, if_not_exists=if_not_exists)
+    await execute_standalone_ddl(engine, ddl)
+    return ddl.sql
+
+
+async def execute_drop_schema(
+    engine: PoolEngine, name: str, *, if_exists: bool = True, cascade: bool = False
+) -> str:
+    ddl = CompiledDdl.drop_schema(name, if_exists=if_exists, cascade=cascade)
+    await execute_standalone_ddl(engine, ddl)
+    return ddl.sql
+
+
+async def execute_create_database(
+    engine: PoolEngine, name: str, *, template: str | None = None
+) -> str:
+    ddl = CompiledDdl.create_database(name, template=template)
+    await execute_standalone_ddl(engine, ddl, allow_tx_search_path=False)
+    return ddl.sql
+
+
+async def execute_drop_database(
+    engine: PoolEngine, name: str, *, if_exists: bool = True, force: bool = False
+) -> str:
+    ddl = CompiledDdl.drop_database(name, if_exists=if_exists, force=force)
+    await execute_standalone_ddl(engine, ddl, allow_tx_search_path=False)
+    return ddl.sql
+
+
 def ddl_to_wire(ddl: CompiledDdl, *, silent: bool = False) -> WireStmt:
     return WireStmt(
         sql=ddl.sql,
@@ -178,22 +210,22 @@ async def _run_with_stale_retry(
     batch: list[WireStmt],
     target_idx: int,
 ) -> WireStmtResult:
-    for attempt in range(3):
+    attempt = 0
+    while True:
         conn = await engine.acquire()
         try:
             results = await conn.execute_batch(batch, on_flush=engine.record_flush)
             return results[target_idx]
         except PgWireError as exc:
-            if attempt < 2 and exc.fields.sqlstate in ("0A000", "26000"):
-                await _maybe_rollback_failed(conn)
-                continue
             await _maybe_rollback_failed(conn)
+            if attempt < 2 and exc.fields.sqlstate in ("0A000", "26000"):
+                attempt += 1
+                continue
             raise translate_wire_error(exc) from exc
         except BaseException as exc:
             raise translate_wire_error(exc) from exc
         finally:
             engine.release(conn)
-    raise AssertionError("unreachable")  # pragma: no cover
 
 
 async def _maybe_rollback_failed(conn: PgConnection) -> None:

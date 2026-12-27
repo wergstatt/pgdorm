@@ -23,6 +23,7 @@ from pgdorm.runtime._exec._exec_helpers import (
     OnCommitCb,
     close_active_stream,
     run_on_commit_callbacks,
+    validate_tx_explain_options,
     wrap_tx_timeout_batch,
 )
 from pgdorm.runtime._exec._probe_wire import (
@@ -189,15 +190,20 @@ class ReadTransaction:
             if not self._begun:
                 pre_stmts = self._build_begin_prefix()
                 self._begun = True
-            return await run_probed_in_tx(
-                self._conn,
-                self._engine,
-                stmt,
-                compiled,
-                local_settings=self._local_settings,
-                wire_compiled=wire_compiled,
-                pre_stmts=pre_stmts,
-            )
+            try:
+                return await run_probed_in_tx(
+                    self._conn,
+                    self._engine,
+                    stmt,
+                    compiled,
+                    local_settings=self._local_settings,
+                    wire_compiled=wire_compiled,
+                    pre_stmts=pre_stmts,
+                )
+            except asyncio.CancelledError:
+                self._aborted = True
+                self._conn.poisoned = True
+                raise
         exec_q = wire_compiled if wire_compiled is not None else compiled
         timeout_ms: int | None = getattr(exec_q, "timeout_ms", None)
         batch, res_idx = wrap_tx_timeout_batch(compiled_to_wire(exec_q), timeout_ms)
@@ -365,14 +371,7 @@ class ReadTransaction:
         policy: ExplainPolicy | None = None,
     ) -> ExplainPlan:
         self._require_open()
-        if options is not None and not isinstance(options, ExplainOptions):
-            raise TypeError(
-                f"options must be an ExplainOptions instance, got {type(options).__name__}"
-            )
-        if options is not None and (options.role is not None or options.local_settings is not None):
-            raise ValueError(
-                "tx.explain() inherits the active transaction's role and local_settings"
-            )
+        validate_tx_explain_options(options)
         await self._drain_active_stream()
         if not self._begun:
             await self._exec_raw(self._build_begin_prefix())

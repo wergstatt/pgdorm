@@ -136,19 +136,22 @@ def _format_node_header(node: PlanNode) -> str:
         parts.append(f"({node.join_type})")
     if node.scan_direction and node.scan_direction != "Forward":
         parts.append(f"[{node.scan_direction}]")
-    if node.relation_name:
-        parts.append(f"on {node.relation_name}")
     if node.index_name:
         parts.append(f"using {node.index_name}")
-    if node.parent_relationship and not node.join_type:
-        parts.append(f"({node.parent_relationship})")
+    if node.relation_name:
+        parts.append(f"on {node.relation_name}")
     return " ".join(parts)
 
 
 def _append_structure_lines(node: PlanNode, depth: int, lines: list[str]) -> None:
     indent = "  " * depth
-    lines.append(f"{indent}{_format_node_header(node)}")
-    sub = "  " * (depth + 1)
+    if depth > 0:
+        rel = f"[{node.parent_relationship}] " if node.parent_relationship else ""
+        lines.append(f"{indent}-> {rel}{_format_node_header(node)}")
+        sub = f"{indent}     "
+    else:
+        lines.append(_format_node_header(node))
+        sub = "  "
     if node.sort_key:
         lines.append(f"{sub}sort_key: {', '.join(node.sort_key)}")
     for attr in ("index_cond", "recheck_cond", "hash_cond", "merge_cond", "join_filter", "filter"):

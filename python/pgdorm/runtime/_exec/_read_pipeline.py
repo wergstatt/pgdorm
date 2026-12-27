@@ -291,7 +291,8 @@ class ReadPipeline:
     async def _flush_standalone_probed(self, ops: list[_QueuedOp]) -> None:
         _, _, has_timeout = expand_pipeline_ops(ops)
         prefix, need_tx = self._build_standalone_prefix(has_timeout=has_timeout)
-        for attempt in range(2):
+        attempt = 0
+        while True:
             conn = await self._engine.acquire()
             try:
                 op_res = await run_probed_pipeline_ops(
@@ -308,6 +309,7 @@ class ReadPipeline:
                 err = translate_wire_error(exc)
                 if attempt == 0 and getattr(err, "sqlstate", None) in ("0A000", "26000"):
                     conn.clear_prepared_cache()
+                    attempt += 1
                     continue
                 raise err from exc
             else:
@@ -326,7 +328,8 @@ class ReadPipeline:
         prefix, need_tx = self._build_standalone_prefix(has_timeout=has_timeout)
         offset = len(prefix)
         batch = [*prefix, *op_wires, *([WireStmt(sql="COMMIT")] if need_tx else [])]
-        for attempt in range(2):
+        attempt = 0
+        while True:
             conn = await self._engine.acquire()
             try:
                 results = await conn.execute_batch(
@@ -335,6 +338,7 @@ class ReadPipeline:
             except PgWireError as exc:
                 await rollback_if_in_tx(conn)
                 if attempt == 0 and exc.fields.sqlstate in ("0A000", "26000"):
+                    attempt += 1
                     continue
                 raise translate_wire_error(exc) from exc
             except BaseException as exc:

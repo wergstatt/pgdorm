@@ -7,6 +7,8 @@ from enum import Enum
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Interval, Table, TypeTable
+from pgdorm.query._internal import compile_pydantic_dict_validator
+from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
 from pgdorm.runtime._primitives._hydrate_jsonb_coerce import coerce_jsonb_table_value
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
@@ -65,9 +67,9 @@ def instantiate_row_model(model_cls: type[object], values: dict[str, object]) ->
     fields = getattr(model_cls, "_fields", None)
     if fields is not None:
         return model_cls(*(values[f] for f in fields))
-    validate = getattr(model_cls, "model_validate", None)
-    if callable(validate):
-        return validate(values)
+    validator = compile_pydantic_dict_validator(model_cls)
+    if validator is not None:
+        return validator.validate_python(values)
     return model_cls(**values)
 
 
@@ -268,25 +270,141 @@ def _eval_include_slot(inc: object, row: tuple[object, ...]) -> list[object] | t
     return tuple(items) if as_tuple else items
 
 
-def _eval_nested_node(node: tuple[object, ...], row: tuple[object, ...]) -> object:
+_NESTED_COMPAT_GROUPS: tuple[frozenset[int], ...] = (
+    frozenset({18, 19, 25, 1042, 1043}),
+    frozenset({20, 21, 23, 24, 26, 28, 29, 2202, 2203, 2204, 2205, 2206, 5069, 6437}),
+    frozenset({700, 701}),
+    frozenset({114, 3802}),
+    frozenset({1114, 1184}),
+    frozenset({650, 869}),
+    frozenset({1560, 1562}),
+    frozenset({22, 30, 1005, 1007, 1011, 1016, 1028, 6442}),
+    frozenset({1009, 1014, 1015}),
+)
+
+
+def _nested_oids_ok(expected_oid: int, live_oid: int) -> bool:
+    if expected_oid == 0 or live_oid in (0, expected_oid):
+        return True
+    if live_oid >= 16384 or expected_oid >= 16384:
+        return True
+    return any(expected_oid in g and live_oid in g for g in _NESTED_COMPAT_GROUPS)
+
+
+def _check_nested_col_oid(
+    model_cls: type[object], fname: str, col_obj: object, live_oid: int
+) -> None:
+    if col_obj is None or getattr(col_obj, "type_decorator", None) is not None:
+        return
+    pg_type = getattr(col_obj, "pg_type", None)
+    if not isinstance(pg_type, str) or not pg_type:
+        return
+    exp = oid_for_pg_type_name(pg_type)
+    if not _nested_oids_ok(exp, live_oid):
+        raise ValueError(
+            f'Schema drift hydrating column "{fname}" on {model_cls.__name__}: '
+            f"expected {pg_type} (OID {exp}), got OID {live_oid}"
+        )
+
+
+def _field_col_idx(spec: object) -> int | None:
+    if isinstance(spec, int):
+        return spec
+    if isinstance(spec, tuple) and spec and isinstance(spec[0], int):
+        return spec[0]
+    return None
+
+
+def _check_nested_typetable_oids(
+    model_cls: type[object],
+    idxs: tuple[int, ...],
+    columns: tuple[ColumnDesc, ...],
+) -> None:
+    for idx in idxs:
+        if idx < len(columns) and columns[idx].type_oid not in (0, 20, 21, 23):
+            raise ValueError(
+                f"Schema drift hydrating TypeTable {model_cls.__name__}: "
+                f"expected integer OID, got OID {columns[idx].type_oid}"
+            )
+
+
+def _check_nested_node_oids(
+    model_cls: type[object],
+    kind: str,
+    presence_indices: tuple[int, ...],
+    fields: tuple[tuple[str, object], ...],
+    columns: tuple[ColumnDesc, ...],
+) -> None:
+    if not columns or kind != "table":
+        return
+    if issubclass(model_cls, TypeTable):
+        idxs = presence_indices or tuple(s for _, s in fields if isinstance(s, int))
+        _check_nested_typetable_oids(model_cls, idxs, columns)
+        return
+    pg_cols: dict[str, object] = getattr(model_cls, "__pg_columns__", {})
+    for fname, spec in fields:
+        idx = _field_col_idx(spec)
+        if idx is not None and idx < len(columns):
+            _check_nested_col_oid(model_cls, fname, pg_cols.get(fname), columns[idx].type_oid)
+
+
+def _unpack_nested_node(
+    node: tuple[object, ...],
+) -> tuple[type[object], str, bool, tuple[int, ...], tuple[tuple[str, object], ...]]:
+    if len(node) == 4:
+        model_cls, optional, third, fourth = node
+        assert isinstance(model_cls, type)
+        if isinstance(third, int) and not isinstance(third, bool):
+            return model_cls, "table", bool(optional), (third,), ()
+        pres = (
+            fourth
+            if isinstance(fourth, tuple) and all(isinstance(x, int) for x in fourth)
+            else (third if isinstance(third, tuple) else ())
+        )
+        return model_cls, "table", bool(optional), tuple(int(x) for x in pres), ()
     model_cls, kind, optional, presence_indices, _, fields = node
     assert isinstance(model_cls, type)
-    assert isinstance(presence_indices, tuple)
+    pres_t = (presence_indices,) if isinstance(presence_indices, int) else tuple(presence_indices)  # ty: ignore[invalid-argument-type]
     assert isinstance(fields, tuple)
-    if optional and presence_indices and all(row[i] is None for i in presence_indices):
-        return None
-    vals: dict[str, object] = {}
-    for fname, spec in fields:
-        if isinstance(spec, int):
-            vals[fname] = row[spec]
-        elif isinstance(spec, tuple) and spec and spec[0] == "include":
-            vals[fname] = _eval_include_slot(spec[1], row)
-        elif isinstance(spec, tuple) and spec and isinstance(spec[0], int):
-            idx = spec[0]
+    kind_s = (
+        kind
+        if isinstance(kind, str)
+        else ("table" if issubclass(model_cls, (Table, TypeTable)) else "model")
+    )
+    return model_cls, kind_s, bool(optional), pres_t, fields
+
+
+def _eval_nested_field(
+    spec: object, row: tuple[object, ...], columns: tuple[ColumnDesc, ...]
+) -> object:
+    if isinstance(spec, int):
+        return row[spec]
+    if isinstance(spec, tuple) and spec:
+        if spec[0] == "include":
+            return _eval_include_slot(spec[1], row)
+        if isinstance(spec[0], int):
             post: _PostSpec = spec[1:]
-            vals[fname] = apply_field_post(row[idx], post)
-        elif isinstance(spec, tuple):
-            vals[fname] = _eval_nested_node(spec, row)
+            return apply_field_post(row[spec[0]], post)
+        return _eval_nested_node(spec, row, columns)
+    return None
+
+
+def _eval_nested_node(
+    node: tuple[object, ...], row: tuple[object, ...], columns: tuple[ColumnDesc, ...]
+) -> object:
+    model_cls, kind, optional, presence_indices, fields = _unpack_nested_node(node)
+    _check_nested_node_oids(model_cls, kind, presence_indices, fields, columns)
+    if presence_indices and all(row[i] is None for i in presence_indices):
+        if optional:
+            return None
+        if kind == "table":
+            lbl = "TypeTable" if issubclass(model_cls, TypeTable) else "table"
+            raise ValueError(
+                f"Non-optional nested {lbl} field {model_cls.__name__} received all-NULL columns"
+            )
+    vals = {fname: _eval_nested_field(spec, row, columns) for fname, spec in fields}
+    if optional and kind != "table" and vals and all(v is None for v in vals.values()):
+        return None
     if kind == "table":
         return instantiate_table_from_dict(model_cls, vals)
     return instantiate_row_model(model_cls, vals)
@@ -295,8 +413,9 @@ def _eval_nested_node(node: tuple[object, ...], row: tuple[object, ...]) -> obje
 def hydrate_nested_into(
     nested_plan: tuple[object, ...],
     rows: list[tuple[object, ...]],
+    columns: tuple[ColumnDesc, ...] = (),
 ) -> list[object]:
-    return [_eval_nested_node(nested_plan, r) for r in rows]
+    return [_eval_nested_node(nested_plan, r, columns) for r in rows]
 
 
 def decode_sti_table_rows(

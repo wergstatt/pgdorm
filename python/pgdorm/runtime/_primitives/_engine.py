@@ -159,10 +159,8 @@ class PoolEngine:
             return bucket
         with self._lock:
             self._prune_stale_buckets_locked(key)
-            bucket = self._buckets.get(key)
-            if bucket is None:
-                bucket = LoopBucket(loop, self._max_size)
-                self._buckets[key] = bucket
+            bucket = LoopBucket(loop, self._max_size)
+            self._buckets[key] = bucket
             return bucket
 
     @property

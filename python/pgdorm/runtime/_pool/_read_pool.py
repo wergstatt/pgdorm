@@ -8,7 +8,6 @@ from pgdorm.enums import JsonMode, PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Role, Table
 from pgdorm.query import BoundQuery, CompiledQuery, ReadQuery, Select, select_expr
 from pgdorm.runtime._exec import (
-    Connection,
     MissingErrorArg,
     ReadPipeline,
     ReadTransaction,
@@ -27,14 +26,13 @@ from pgdorm.runtime._exec import (
     unpack_scalar_list,
 )
 from pgdorm.runtime._pool._listener import _ListenContext
-from pgdorm.runtime._pool._pool_ddl import normalize_search_path_arg
+from pgdorm.runtime._pool._pool_ddl import make_after_connect_adapter, normalize_search_path_arg
 from pgdorm.runtime._pool._scoped import _MISSING, ScopedReadPool
 from pgdorm.runtime._primitives import (
     Channel,
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
-    PgConnection,
     PgKeyValue,
     PgWireError,
     PoolConfig,
@@ -108,11 +106,7 @@ class ReadPool:
                 "(session state does not persist across transactions)"
             )
         sp_str, sp_sql = normalize_search_path_arg(search_path)
-        after_hook = cfg.after_connect
-
-        async def _run_after(conn: PgConnection, eng: PoolEngine) -> None:
-            if after_hook is not None:
-                await after_hook(Connection(conn, engine=eng, search_path=sp_str))
+        after_adapter = make_after_connect_adapter(cfg.after_connect, sp_str)
 
         eff_prepared = (
             cfg.prepared_statements if cfg.prepared_statements is not None else prepared_statements
@@ -124,7 +118,7 @@ class ReadPool:
             pool_mode=mode,
             prepared_statements=eff_prepared,
             config=cfg,
-            after_connect_adapter=_run_after if after_hook is not None else None,
+            after_connect_adapter=after_adapter,
         )
         if telemetry is not None:
             engine.set_telemetry(telemetry)

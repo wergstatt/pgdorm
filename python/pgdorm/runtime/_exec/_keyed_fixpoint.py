@@ -100,10 +100,9 @@ async def run_iterate_keyed[T: Table](
         reset_existing=(not create_ddl and seed is not None),
         pool_mode=tx._pool_mode,
     )
-    if key:
-        tx._tx_temp_tables.add(key)
-        if create_ddl and getattr(state_table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS:
-            tx._pending_temp_tables.add(key)
+    tx._tx_temp_tables.add(key)
+    if create_ddl and getattr(state_table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS:
+        tx._pending_temp_tables.add(key)
 
     prep_wires: list[WireStmt] = [ddl_to_wire(d) for d in plan.ddl]
     if plan.reset_stmt is not None:

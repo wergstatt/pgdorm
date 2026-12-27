@@ -222,20 +222,6 @@ class PgConnection:
             out.extend(wp.pack_execute(0))
             return entry, True, False
 
-        pending = batch_new_entries.get(key)
-        if pending is not None:
-            out.extend(
-                wp.pack_bind(
-                    pending.name,
-                    stmt.params,
-                    stmt.param_formats,
-                    result_binary=stmt.result_binary,
-                    result_formats=rf,
-                )
-            )
-            out.extend(wp.pack_execute(0))
-            return pending, True, False
-
         self._evict_lru_if_needed(out, in_batch_keys)
         self._next_stmt_id += 1
         name = f"p{self._next_stmt_id}"

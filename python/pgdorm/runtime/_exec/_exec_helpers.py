@@ -222,6 +222,18 @@ def expand_pipeline_ops(ops: Sequence[_PipelineOpProto]) -> tuple[list[WireStmt]
     return wires, indices, True
 
 
+def validate_tx_explain_options(options: object) -> None:
+    if options is None:
+        return
+    if type(options).__name__ != "ExplainOptions":
+        raise TypeError(f"options must be an ExplainOptions instance, got {type(options).__name__}")
+    if (
+        getattr(options, "role", None) is not None
+        or getattr(options, "local_settings", None) is not None
+    ):
+        raise ValueError("tx.explain() inherits the active transaction's role and local_settings")
+
+
 async def close_active_stream(stream: object) -> None:
     if stream is not None:
         aclose = getattr(stream, "aclose", None)

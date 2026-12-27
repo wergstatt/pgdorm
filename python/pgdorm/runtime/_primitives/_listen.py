@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
 from enum import Enum
-from typing import Annotated, TypeAliasType, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, TypeAliasType, Union, get_args, get_origin, get_type_hints, overload
 from uuid import UUID
 
 _MAX_NOTIFY_BYTES = 8000
@@ -36,10 +36,6 @@ def _validate_channel_name(name: object) -> str:
 
 def _is_pydantic_model_cls(tp: object) -> bool:
     return isinstance(tp, type) and hasattr(tp, "model_validate_json")
-
-
-def _is_pydantic_model_instance(val: object) -> bool:
-    return not isinstance(val, type) and hasattr(val, "model_dump_json")
 
 
 def _is_supported_payload_type(tp: object) -> bool:
@@ -191,6 +187,15 @@ class Channel[T = str]:
     """Immutable typed PostgreSQL LISTEN/NOTIFY channel handle."""
 
     __slots__ = ("_name", "_payload_type", "_type_adapter")
+
+    @overload
+    def __init__(self: Channel[str], name: str) -> None: ...
+
+    @overload
+    def __init__(self, name: str, payload_type: type[T]) -> None: ...
+
+    @overload
+    def __init__(self: Channel[object], name: str, payload_type: object) -> None: ...
 
     def __init__(self, name: str, payload_type: object = str) -> None:
         valid_name = _validate_channel_name(name)

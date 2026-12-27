@@ -1,10 +1,11 @@
 """DDL & partition management mixin shared by `Pool`."""
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from pgdorm.model import PartitionBounds, Table
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime._exec import (
+    Connection,
     execute_attach_partition,
     execute_create_all,
     execute_create_database,
@@ -17,7 +18,20 @@ from pgdorm.runtime._exec import (
     execute_simulate_scale,
     execute_standalone_ddl,
 )
-from pgdorm.runtime._primitives import PoolEngine, format_search_path
+from pgdorm.runtime._primitives import PgConnection, PoolEngine, format_search_path
+
+
+def make_after_connect_adapter(
+    after_hook: Callable[[object], Awaitable[None]] | None,
+    search_path: str | None,
+) -> Callable[[PgConnection, PoolEngine], Awaitable[None]] | None:
+    if after_hook is None:
+        return None
+
+    async def _run_after(conn: PgConnection, eng: PoolEngine) -> None:
+        await after_hook(Connection(conn, engine=eng, search_path=search_path))
+
+    return _run_after
 
 
 def normalize_search_path_arg(

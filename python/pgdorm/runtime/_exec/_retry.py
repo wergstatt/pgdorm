@@ -38,7 +38,8 @@ async def run_retry_transaction[TxT, R](
     base_delay = duration_to_seconds(policy.base_delay) or 0.0
     max_delay = duration_to_seconds(policy.max_delay) or 0.0
 
-    for attempt in range(policy.max_attempts):
+    attempt = 0
+    while True:
         try:
             async with tx_factory() as tx:
                 return await fn(tx)
@@ -48,4 +49,4 @@ async def run_retry_transaction[TxT, R](
             if attempt + 1 >= policy.max_attempts:
                 raise
             await _sleep_backoff(attempt, base_delay, max_delay)
-    raise AssertionError("unreachable")  # pragma: no cover
+            attempt += 1

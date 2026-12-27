@@ -150,7 +150,8 @@ class _WriteShortcutsMixin:
         res = await self.one_or_none(ret_stmt)
         if res is None:
             raise OptimisticLockError(
-                f"Optimistic lock conflict updating {type(instance).__name__} at version {cur_ver}"
+                f"Concurrent modification (optimistic lock conflict) updating "
+                f"{type(instance).__name__} at version {cur_ver}"
             )
         return res
 
@@ -223,5 +224,6 @@ class _WriteShortcutsMixin:
         stmt, cur_ver = build_versioned_delete_stmt(instance, tag=tag)
         if await self.execute(stmt) == 0:
             raise OptimisticLockError(
-                f"Optimistic lock conflict deleting {type(instance).__name__} at version {cur_ver}"
+                f"Concurrent modification (optimistic lock conflict) deleting "
+                f"{type(instance).__name__} at version {cur_ver}"
             )

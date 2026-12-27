@@ -4,6 +4,10 @@ from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
     compiled_to_wire,
     ddl_to_wire,
+    execute_create_database,
+    execute_create_schema,
+    execute_drop_database,
+    execute_drop_schema,
     execute_standalone_compiled,
     execute_standalone_ddl,
 )
@@ -11,13 +15,9 @@ from pgdorm.runtime._exec._connection import Connection
 from pgdorm.runtime._exec._ddl_ops import (
     execute_attach_partition,
     execute_create_all,
-    execute_create_database,
     execute_create_partitions,
-    execute_create_schema,
     execute_detach_partition,
     execute_drop_all,
-    execute_drop_database,
-    execute_drop_schema,
     execute_simulate_scale,
 )
 from pgdorm.runtime._exec._exec_helpers import MissingErrorArg

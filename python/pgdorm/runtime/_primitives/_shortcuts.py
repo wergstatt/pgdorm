@@ -11,9 +11,11 @@ from pgdorm.model import (
     ExprArg,
     FuncNode,
     LitNode,
+    OptimisticLockError,
     ParamRef,
     Patch,
     QueryBuildError,
+    SchemaLintError,
     SlotBinder,
     Table,
     TypeTable,
@@ -378,10 +380,10 @@ def build_versioned_update_stmt[T: Table](
 ) -> tuple[Returning[object], object]:
     tbl = type(instance)
     if not getattr(tbl, "__pg_optimistic_lock__", False):
-        raise QueryBuildError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
+        raise SchemaLintError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
     cur_ver = getattr(instance, "_pg_xmin", None)
     if cur_ver is None:
-        raise QueryBuildError(
+        raise OptimisticLockError(
             f"Cannot call update_versioned() on {tbl.__name__} without a hydrated xmin"
         )
     preds = [*_pk_predicates_for_instance(instance, "update_versioned"), xmin(tbl) == cur_ver]
@@ -397,10 +399,10 @@ def build_versioned_delete_stmt[T: Table](
 ) -> tuple[Delete[T], object]:
     tbl = type(instance)
     if not getattr(tbl, "__pg_optimistic_lock__", False):
-        raise QueryBuildError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
+        raise SchemaLintError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
     cur_ver = getattr(instance, "_pg_xmin", None)
     if cur_ver is None:
-        raise QueryBuildError(
+        raise OptimisticLockError(
             f"Cannot call delete_versioned() on {tbl.__name__} without a hydrated xmin"
         )
     preds = [*_pk_predicates_for_instance(instance, "delete_versioned"), xmin(tbl) == cur_ver]

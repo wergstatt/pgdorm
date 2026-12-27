@@ -282,7 +282,7 @@ def _hydrate_decoded_rows(
         return hydrate_tuple_post(tuple_post, rows)
     nested_plan = getattr(target, "__pg_nested_plan__", None)
     if nested_plan is not None:
-        return hydrate_nested_into(nested_plan, rows)
+        return hydrate_nested_into(nested_plan, rows, columns)
     if callable(target) and not isinstance(target, type):
         return [target(r) for r in rows]
     return _hydrate_model_rows(target, rows, columns)
