@@ -338,3 +338,40 @@ def test_unlogged_create_table_ddl_and_wire_pgdorm_error_hierarchy() -> None:
     ):
         assert issubclass(exc_cls, pgd.PgdormError)
         assert issubclass(exc_cls, RuntimeError)
+
+
+def test_serialize_value_singledispatch_mro_and_trace_flushes() -> None:
+    import importlib
+    from datetime import UTC, datetime
+    from enum import IntEnum
+    from typing import NamedTuple
+    from uuid import uuid4
+
+    import pgdorm as pgd
+    from pgdorm.typing import Trace
+    from tests.test_support.dorm import Region
+
+    assert_m = importlib.import_module("pgdorm.testing._assertions")
+    trace_m = importlib.import_module("pgdorm.runtime._primitives._trace")
+
+    class _Color(IntEnum):
+        RED = 1
+
+    class _Pair(NamedTuple):
+        k: int
+        v: str
+
+    stmt_info = trace_m.ExecutedStmtInfo(sql="SELECT 1\nFROM core.region")
+    flush_info = trace_m.WireFlushInfo(sync_count=1, statements=(stmt_info,))
+    trace = Trace()
+    trace._events.append(flush_info)
+
+    assert assert_m._serialize_value(datetime(2026, 1, 1, tzinfo=UTC)) == "<datetime(UTC)>"
+    assert assert_m._serialize_value(uuid4()) == "<UUID(v4)>"
+    assert assert_m._serialize_value(_Color.RED) == "_Color.RED"
+    assert assert_m._serialize_value(pgd.Range(1, 5)) == "Range([1, 5))"
+    assert "Wave(sync=1" in assert_m._serialize_value(trace)
+    assert "Region(" in assert_m._serialize_value(Region(code="EU", name="Europe"))
+    assert assert_m._serialize_value(_Pair(1, "x")) == "(1, 'x')"
+    assert assert_m._serialize_value([1, 2]) == "[1, 2]"
+    assert assert_m._serialize_value(42) == "42"

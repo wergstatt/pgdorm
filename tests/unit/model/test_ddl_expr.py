@@ -111,3 +111,165 @@ def test_schema_constraints_and_policies_retain_typed_expr_asts() -> None:
     for resolved_chk in room_checks_with_ast:
         assert resolved_chk.expr is not None
         assert to_ddl_sql(resolved_chk.expr) == resolved_chk.expr_sql
+
+
+def _all_subclasses(base: type[object]) -> set[type[object]]:
+    out: set[type[object]] = set()
+    for sub in base.__subclasses__():
+        out.add(sub)
+        out.update(_all_subclasses(sub))
+    return out
+
+
+@pytest.mark.unit
+def test_expr_node_polymorphism_children_map_children_and_pg_type_exhaustive() -> None:
+    import importlib
+
+    ast_m = importlib.import_module("pgdorm.model._expr._ast")
+    col = ast_m.ColNode(table="t", name="a", pg_type="int8")
+    lit_n = ast_m.LitNode(value=1, pg_type="int4")
+    esc = ast_m.LitNode(value="\\", pg_type="text")
+    rep = ast_m.ColNode(table="t", name="b", pg_type="int8")
+
+    samples: dict[type[object], tuple[ExprNode, tuple[ExprNode, ...], str | None]] = {
+        ast_m.ColNode: (col, (), "int8"),
+        ast_m.LitNode: (lit_n, (), "int4"),
+        ast_m.ParamNode: (ast_m.ParamNode(name="p", pg_type="text"), (), "text"),
+        ast_m.UnaryOpNode: (ast_m.UnaryOpNode(op="-", operand=col), (col,), None),
+        ast_m.BinaryOpNode: (ast_m.BinaryOpNode(op="+", left=col, right=lit_n), (col, lit_n), None),
+        ast_m.BoolCombineNode: (
+            ast_m.BoolCombineNode(op="AND", items=(col, lit_n)),
+            (col, lit_n),
+            None,
+        ),
+        ast_m.CompareNode: (ast_m.CompareNode(op="=", left=col, right=lit_n), (col, lit_n), None),
+        ast_m.InAnyNode: (ast_m.InAnyNode(left=col, right=lit_n), (col, lit_n), None),
+        ast_m.BetweenNode: (
+            ast_m.BetweenNode(expr=col, low=lit_n, high=esc),
+            (col, lit_n, esc),
+            None,
+        ),
+        ast_m.LikeNode: (
+            ast_m.LikeNode(expr=col, pattern=lit_n, escape=esc),
+            (col, lit_n, esc),
+            None,
+        ),
+        ast_m.IsNullNode: (ast_m.IsNullNode(expr=col), (col,), None),
+        ast_m.IsBoolNode: (ast_m.IsBoolNode(expr=col, value=True), (col,), None),
+        ast_m.IsDistinctNode: (
+            ast_m.IsDistinctNode(left=col, right=lit_n),
+            (col, lit_n),
+            None,
+        ),
+        ast_m.FuncNode: (
+            ast_m.FuncNode(name="f", args=(col, lit_n), is_aggregate=True),
+            (col, lit_n),
+            None,
+        ),
+        ast_m.FilterNode: (ast_m.FilterNode(agg=col, predicate=lit_n), (col, lit_n), None),
+        ast_m.WindowNode: (
+            ast_m.WindowNode(expr=col, partition_by=(lit_n,)),
+            (col, lit_n),
+            None,
+        ),
+        ast_m.CastNode: (ast_m.CastNode(expr=col, pg_type="text"), (col,), "text"),
+        ast_m.ExtractNode: (
+            ast_m.ExtractNode(field=pgd.enums.ExtractField.YEAR, expr=col),
+            (col,),
+            None,
+        ),
+        ast_m.CaseNode: (
+            ast_m.CaseNode(whens=((col, lit_n),), else_expr=esc),
+            (col, lit_n, esc),
+            None,
+        ),
+        ast_m.TupleNode: (ast_m.TupleNode(items=(col, lit_n)), (col, lit_n), None),
+        ast_m.CollateNode: (ast_m.CollateNode(expr=col, collation="C"), (col,), None),
+        ast_m.AtTimeZoneNode: (ast_m.AtTimeZoneNode(expr=col, tz=esc), (col, esc), None),
+        ast_m.TableRowNode: (ast_m.TableRowNode(table="t"), (), None),
+        ast_m.ExcludedNode: (ast_m.ExcludedNode(name="a", pg_type="int4"), (), "int4"),
+        ast_m.OldNewNode: (ast_m.OldNewNode(qualifier="NEW", name="a", pg_type="text"), (), "text"),
+        ast_m.CurrvalNode: (ast_m.CurrvalNode(schema=None, table="t", column="id"), (), None),
+        ast_m.SubqueryNode: (ast_m.SubqueryNode(payload=None, pg_type="int8"), (), "int8"),
+        ast_m.ExistsNode: (ast_m.ExistsNode(payload=None), (), None),
+        ast_m.InSubqueryNode: (ast_m.InSubqueryNode(left=col, payload=None), (col,), None),
+    }
+
+    concrete_expr_nodes = {c for c in _all_subclasses(ExprNode) if c.__module__ == ast_m.__name__}
+    assert set(samples) == concrete_expr_nodes
+
+    for node, expected_children, expected_pg_type in samples.values():
+        assert node.to_expr_node() is node
+        assert node.children() == expected_children
+        assert node.node_pg_type() == expected_pg_type
+        rewritten = node.map_children(lambda _c: rep)
+        if expected_children:
+            assert all(c == rep for c in rewritten.children())
+        else:
+            assert rewritten is node
+
+    # Optional-child None branches on LikeNode and CaseNode
+    like_plain = ast_m.LikeNode(expr=col, pattern=lit_n)
+    assert like_plain.children() == (col, lit_n)
+    assert like_plain.map_children(lambda _c: rep).escape is None
+    case_no_else = ast_m.CaseNode(whens=((col, lit_n),))
+    assert case_no_else.children() == (col, lit_n)
+    assert case_no_else.map_children(lambda _c: rep).else_expr is None
+
+    # SupportsExprNode / ExprBase.to_expr_node parity
+    expr = DoorEvent.door_event_id >= 0
+    assert expr.to_expr_node() == expr.node
+    assert ast_m.ExprNode().to_expr_node() == ast_m.ExprNode()
+    assert ast_m.ExprNode().children() == ()
+    assert ast_m.ExprNode().map_children(lambda _c: rep) == ast_m.ExprNode()
+    assert ast_m.ExprNode().node_pg_type() is None
+
+
+@pytest.mark.unit
+def test_table_constraint_dispatch_tables_and_singledispatch_mro() -> None:
+    import importlib
+    from datetime import date
+    from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
+
+    resolve_m = importlib.import_module("pgdorm.model._rules._resolve")
+    sti_m = importlib.import_module("pgdorm.model._schema._sti")
+    lit_m = importlib.import_module("pgdorm.model._expr._ddl_lit")
+    def_m = importlib.import_module("pgdorm.model._expr._defaults")
+
+    all_constraints = {
+        c for c in _all_subclasses(pgd.TableConstraint) if c.__module__.startswith("pgdorm.model.")
+    }
+    assert set(resolve_m._CONSTRAINT_RESOLVERS) == all_constraints
+    assert (
+        set(sti_m._VARIANT_CONSTRAINT_HANDLERS) | sti_m._FORBIDDEN_STI_CONSTRAINTS
+        == all_constraints
+    )
+    assert not (set(sti_m._VARIANT_CONSTRAINT_HANDLERS) & sti_m._FORBIDDEN_STI_CONSTRAINTS)
+
+    # @singledispatch MRO trap proofs: bool < int, datetime < date, IPInterface < IPAddress
+    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=True, pg_type="bool")) == "TRUE"
+    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=1, pg_type="int4")) == "1"
+    assert (
+        lit_m.emit_lit_ddl(pgd.model.LitNode(value=datetime(2026, 1, 2, 3, 4, tzinfo=UTC)))
+        == "'2026-01-02 03:04:00+00'::timestamptz"
+    )
+    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=date(2026, 1, 2))) == "'2026-01-02'::date"
+    assert (
+        lit_m.emit_lit_ddl(pgd.model.LitNode(value=IPv4Interface("10.0.0.1/24")))
+        == "'10.0.0.1/24'::inet"
+    )
+    assert (
+        lit_m.emit_lit_ddl(pgd.model.LitNode(value=IPv4Address("10.0.0.1")))
+        == "'10.0.0.1/32'::inet"
+    )
+    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=IPv6Interface("::1/64"))) == "'::1/64'::inet"
+    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=IPv6Address("::1"))) == "'::1/128'::inet"
+
+    # scalar_default_sql & finalize_field_defaults fallbacks for non-SQL-literal values
+    assert def_m.scalar_default_sql(True, "bool") == "true"
+    assert def_m.scalar_default_sql(1, "int4") == "1"
+    assert def_m.scalar_default_sql(object(), "text") is None
+    assert def_m.scalar_default_sql([1], "int4[]") is None
+    assert def_m.scalar_default_sql([], "text") is None
+    raw_spec = def_m._FieldSpec(default=object())
+    assert def_m.finalize_field_defaults(raw_spec, "text") is raw_spec

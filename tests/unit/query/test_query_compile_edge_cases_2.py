@@ -357,3 +357,246 @@ def test_row_extract_unset_generated_and_plain_param_binder() -> None:
     )
     assert "$1" in pq.sql
     assert pgd.compile(pq.bind(fn="Babar")).params[1] == "Babar"
+
+
+def _all_subclasses(base: type[object]) -> set[type[object]]:
+    out: set[type[object]] = set()
+    for sub in base.__subclasses__():
+        out.add(sub)
+        out.update(_all_subclasses(sub))
+    return out
+
+
+def test_compiler_and_coverage_dispatch_tables_are_closed_world_exhaustive() -> None:
+    ast_m = importlib.import_module("pgdorm.model._expr._ast")
+    core_m = importlib.import_module("pgdorm.query._compile._compile_core")
+    safety_m = importlib.import_module("pgdorm.query._compile._coverage_safety")
+    null_m = importlib.import_module("pgdorm.query._compile._coverage_nullability")
+    cov_meta_m = importlib.import_module("pgdorm.query._compile._cov_meta")
+    sources_m = importlib.import_module("pgdorm.query._ast._sources")
+
+    concrete_expr_nodes = {c for c in _all_subclasses(ExprNode) if c.__module__ == ast_m.__name__}
+    assert (
+        set(_writer_mod._NODE_DISPATCH)
+        | set(_writer_helpers_mod._SIMPLE_DISPATCH)
+        | {ast_m.BinaryOpNode}
+        == concrete_expr_nodes
+    )
+    assert set(null_m._NON_NULL_DISPATCH) == concrete_expr_nodes
+
+    abstract_or_wrappers = {
+        sources_m.ReadQuery,
+        _prepare_mod.BoundQuery,
+        _prepare_mod.ReadBoundQuery,
+    }
+    concrete_ast_stmts = {
+        c
+        for c in _all_subclasses(sources_m.Executable)
+        if c.__module__.startswith("pgdorm.query.") and c not in abstract_or_wrappers
+    }
+    assert set(core_m._STMT_RENDERERS) == concrete_ast_stmts
+    assert set(safety_m._STMT_SAFETY_DISPATCH) == concrete_ast_stmts
+    assert set(cov_meta_m._COV_STMT_WALKERS) == concrete_ast_stmts | {
+        _prepare_mod.BoundQuery,
+        _prepare_mod.ReadBoundQuery,
+        _prepare_mod.PreparedQuery,
+        _prepare_mod.ReadPreparedQuery,
+    }
+
+
+def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
+    ast_m = importlib.import_module("pgdorm.model._expr._ast")
+    walk_m = importlib.import_module("pgdorm.query._compile._coverage_expr_walk")
+    null_m = importlib.import_module("pgdorm.query._compile._coverage_nullability")
+    safety_m = importlib.import_module("pgdorm.query._compile._coverage_safety")
+    cov_meta_m = importlib.import_module("pgdorm.query._compile._cov_meta")
+    from tests.test_support.dorm import Dormitory, Region
+
+    # _coverage_expr_walk: WindowNode & FilterNode branches in contains_aggregate_or_window
+    c_id = ColNode(table="g", name="guest_id", pg_type="int8")
+    assert walk_m.contains_aggregate_or_window(ast_m.WindowNode(expr=c_id)) == (False, True)
+    assert walk_m.contains_aggregate_or_window(
+        ast_m.FilterNode(agg=c_id, predicate=LitNode(value=True, pg_type="bool"))
+    ) == (True, False)
+
+    # _coverage_nullability: nullif, first_arg_nullable, WindowNode, CaseNode, FULL/LEFT joins,
+    # GROUPING SETS, recursive SEARCH, unnamed projection, non-select, nullified source
+    ctx = null_m.NullContext(not_null_cols={"g": frozenset({"guest_id"})}, default_table="g")
+    assert null_m.is_non_null_expr(ast_m.FuncNode(name="nullif", args=(c_id, c_id)), ctx) is False
+    assert null_m.is_non_null_expr(ast_m.FuncNode(name="concat_ws", args=(c_id,)), ctx) is True
+    assert null_m.is_non_null_expr(ast_m.FuncNode(name="substr", args=(c_id,)), ctx) is True
+    assert (
+        null_m.is_non_null_expr(
+            ast_m.WindowNode(expr=ast_m.FuncNode(name="row_number", is_window=True)), ctx
+        )
+        is True
+    )
+    assert (
+        null_m.is_non_null_expr(
+            ast_m.CaseNode(whens=((LitNode(value=True, pg_type="bool"), c_id),), else_expr=c_id),
+            ctx,
+        )
+        is True
+    )
+    q_full = pgd.select(Room).full_join(Booking, on=Room.dormitory_id == Booking.dormitory_id)
+    assert null_m.compute_join_nullified_tables(q_full) == frozenset({"room", "booking"})
+    q_lat = pgd.select(Dormitory).join_lateral(
+        pgd.lateral(
+            pgd.select(Room).where(Room.dormitory_id == Dormitory.dormitory_id), alias="lr"
+        ),
+        kind=pgd.enums.LateralJoinKind.LEFT,
+    )
+    assert "lr" in null_m.compute_join_nullified_tables(q_lat)
+    q_lat_inner = pgd.select(Dormitory).join_lateral(
+        pgd.lateral(
+            pgd.select(Room).where(Room.dormitory_id == Dormitory.dormitory_id), alias="ir"
+        ),
+        kind=pgd.enums.LateralJoinKind.INNER,
+    )
+    assert "ir" not in null_m.compute_join_nullified_tables(q_lat_inner)
+    q_asof_l = (
+        pgd.select(Booking)
+        .allow_seq_scan(reason="test")
+        .asof_join(
+            Room,
+            on_at=(Booking.dormitory_id, Room.dormitory_id),
+            kind=pgd.enums.LateralJoinKind.LEFT,
+        )
+    )
+    assert "room" in null_m.compute_join_nullified_tables(q_asof_l)
+    q_asof_i = (
+        pgd.select(Booking)
+        .allow_seq_scan(reason="test")
+        .asof_join(
+            Room,
+            on_at=(Booking.dormitory_id, Room.dormitory_id),
+            kind=pgd.enums.LateralJoinKind.INNER,
+        )
+    )
+    assert "room" not in null_m.compute_join_nullified_tables(q_asof_i)
+    q_knn_l = (
+        pgd.select(Booking)
+        .allow_seq_scan(reason="test")
+        .knn_join(
+            Room,
+            on_at=(Booking.dormitory_id, Room.dormitory_id),
+            kind=pgd.enums.LateralJoinKind.LEFT,
+        )
+    )
+    assert "room" in null_m.compute_join_nullified_tables(q_knn_l)
+    q_knn_i = (
+        pgd.select(Booking)
+        .allow_seq_scan(reason="test")
+        .knn_join(
+            Room,
+            on_at=(Booking.dormitory_id, Room.dormitory_id),
+            kind=pgd.enums.LateralJoinKind.INNER,
+        )
+    )
+    assert "room" not in null_m.compute_join_nullified_tables(q_knn_i)
+    grp_m = importlib.import_module("pgdorm.query._clauses._grouping")
+    q_gs = pgd.select(Room).group_by(pgd.grouping_sets((Room.dormitory_id,), ()))
+    assert ("room", "dormitory_id") in null_m.compute_grouping_nullified_cols(q_gs)
+    assert (
+        null_m._grouping_item_nulls(
+            grp_m.GroupByItem(kind=pgd.enums.GroupByKind.GROUPING_SETS, sets=())
+        )
+        == set()
+    )
+    assert (
+        null_m._grouping_item_nulls(
+            grp_m.GroupByItem(kind="other")  # ty: ignore[invalid-argument-type]
+        )
+        == set()
+    )
+    q_gs_plain = pgd.select(Room).group_by(pgd.rollup(Room.dormitory_id))
+    assert ("room", "dormitory_id") in null_m.compute_grouping_nullified_cols(q_gs_plain)
+    rec = pgd.recursive_cte(
+        "tree",
+        pgd.select(Region).columns(Region.region_id, Region.code),
+        lambda r: (
+            pgd.select(Region)
+            .join_cte(r, Region.parent_region_id, "region_id")
+            .columns(Region.region_id, Region.code)
+        ),
+        search=pgd.SearchClause(
+            order=pgd.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="ord_col"
+        ),
+    )
+    assert "ord_col" in null_m.infer_cte_not_null_cols(
+        rec, null_m.NullContext(not_null_cols={"region": frozenset({"region_id", "code"})})
+    )
+    assert null_m._projected_col_name(pgd.lit(1), 0, ()) is None
+    assert null_m._infer_query_not_null_cols(object(), ctx, ()) == frozenset()
+    assert null_m._infer_query_not_null_cols(q_full, ctx, ()) == frozenset()
+
+    # _coverage_safety: no_ast, set_returning builtin, OrderSpec in Window/Func, CurrvalNode,
+    # Merge unsafe when-clause, Table row in Insert, InsertFromSelect, Update/Delete/UpdateMany
+    assert safety_m.check_probe_safety(None) == "no_ast"
+    assert (
+        safety_m._check_func_node(ast_m.FuncNode(name="regexp_split_to_table"), frozenset())
+        == "set_returning_expr:regexp_split_to_table"
+    )
+    assert (
+        safety_m._check_func_node(ast_m.FuncNode(name="generate_series"), frozenset())
+        == "set_returning_expr:generate_series"
+    )
+    assert (
+        safety_m._check_func_node(ast_m.FuncNode(name="jsonb_path_query_array"), frozenset())
+        is None
+    )
+    assert (
+        safety_m._check_func_node(ast_m.FuncNode(name="pg_catalog.ts_debug"), frozenset())
+        == "set_returning_expr:ts_debug"
+    )
+    unsafe_ord = pgd.func("my_volatile_fn", Guest.guest_id).asc()
+    win_ord = ast_m.WindowNode(expr=c_id, order_by=(unsafe_ord, "not_spec"))
+    assert safety_m._check_expr(win_ord, frozenset(), set()) == "volatile_function:my_volatile_fn"
+    fn_ord = ast_m.FuncNode(name="array_agg", args=(c_id,), order_by=(unsafe_ord,))
+    assert safety_m._check_expr(fn_ord, frozenset(), set()) == "volatile_function:my_volatile_fn"
+    assert (
+        safety_m._check_expr(
+            ast_m.CurrvalNode(schema=None, table="guest", column="guest_id"), frozenset(), set()
+        )
+        == "volatile_function:currval"
+    )
+    q_mrg_bad = (
+        pgd.merge(Region)
+        .using(pgd.select(Region))
+        .on(Region.code)
+        .when_matched_update(
+            where=pgd.func("my_volatile_cond", Region.region_id, returns=bool),
+            name=pgd.lit("X"),
+        )
+    )
+    assert safety_m.check_probe_safety(q_mrg_bad) == "volatile_function:my_volatile_cond"
+    ins_row = pgd.insert(Region).values(Region(code="ZZ", name="Z"))
+    assert safety_m.check_probe_safety(ins_row) is None
+    ins_fs = pgd.insert(Region).from_select(
+        pgd.select(Region).columns(Region.code, Region.name), columns=(Region.code, Region.name)
+    )
+    assert safety_m.check_probe_safety(ins_fs) is None
+    ins_oc_bad = (
+        pgd.insert(Region)
+        .values(Region(code="ZZ", name="Z"))
+        .on_conflict_do_update(
+            Region.code,
+            name=pgd.func("my_volatile_oc", Region.name, returns=str),
+        )
+    )
+    assert safety_m.check_probe_safety(ins_oc_bad) == "volatile_function:my_volatile_oc"
+    w_cte = pgd.cte(
+        "w", pgd.delete(Region).where(Region.region_id == 1).returning(Region.region_id)
+    )
+    upd_bad_cte = pgd.update(Region).from_(w_cte).set(name="X").where(Region.region_id == 1)
+    assert safety_m.check_probe_safety(upd_bad_cte) == "writable_cte"
+    upd_many = pgd.update_many(
+        Region, [Region(region_id=1, code="A", name="B")], fields=(Region.name,)
+    )
+    assert safety_m.check_probe_safety(upd_many) is None
+
+    # _cov_meta: unknown statement object & aliased column owner lookup
+    assert cov_meta_m.extract_not_null_cols(object()) == ()
+    r_alias = Region.alias("ra")
+    c_aliased = pgd.cte("c_ra", pgd.select(r_alias).columns(r_alias.code))
+    assert "cte:c_ra" in dict(cov_meta_m.extract_not_null_cols(pgd.select(c_aliased)))
