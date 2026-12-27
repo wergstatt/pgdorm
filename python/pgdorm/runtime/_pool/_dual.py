@@ -193,40 +193,13 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
         return await self._tx.one_or_none(stmt)
 
-    @overload
-    async def scalar[V](self, stmt: Expr[V]) -> V: ...
-
-    @overload
-    async def scalar[T](self, stmt: Executable[tuple[T]]) -> T: ...
-
-    @overload
-    async def scalar(self, stmt: Executable[object]) -> object: ...
-
-    async def scalar(self, stmt: object) -> object:
+    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
         return await self._tx.scalar(stmt)
 
-    @overload
-    async def scalar_or_none[V](self, stmt: Expr[V]) -> V | None: ...
-
-    @overload
-    async def scalar_or_none[T](self, stmt: Executable[tuple[T]]) -> T | None: ...
-
-    @overload
-    async def scalar_or_none(self, stmt: Executable[object]) -> object: ...
-
-    async def scalar_or_none(self, stmt: object) -> object:
+    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
         return await self._tx.scalar_or_none(stmt)
 
-    @overload
-    async def scalars[V](self, stmt: Expr[V]) -> list[V]: ...
-
-    @overload
-    async def scalars[T](self, stmt: Executable[tuple[T]]) -> list[T]: ...
-
-    @overload
-    async def scalars(self, stmt: Executable[object]) -> list[object]: ...
-
-    async def scalars(self, stmt: object) -> list[object]:
+    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
         return await self._tx.scalars(stmt)
 
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:

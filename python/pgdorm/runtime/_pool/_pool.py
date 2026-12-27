@@ -107,55 +107,28 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
             stmt=stmt,
         )  # ty: ignore[invalid-explicit-return]
 
-    @overload
-    async def scalar[V](self, stmt: Expr[V]) -> V: ...
-
-    @overload
-    async def scalar[T](self, stmt: Executable[tuple[T]]) -> T: ...
-
-    @overload
-    async def scalar(self, stmt: Executable[object]) -> object: ...
-
-    async def scalar(self, stmt: object) -> object:
+    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
         if _is_multi_row_capable_dml(q):
             compiled = compile_for_write(q, self._search_path)
             return await run_atomic_single_dml(
                 self._engine, q, compiled, allow_none=False, result_kind="scalar"
-            )
-        return extract_scalar_row(await self.one(q))  # ty: ignore[invalid-argument-type]
+            )  # ty: ignore[invalid-explicit-return]
+        return extract_scalar_row(await self.one(q))
 
-    @overload
-    async def scalar_or_none[V](self, stmt: Expr[V]) -> V | None: ...
-
-    @overload
-    async def scalar_or_none[T](self, stmt: Executable[tuple[T]]) -> T | None: ...
-
-    @overload
-    async def scalar_or_none(self, stmt: Executable[object]) -> object: ...
-
-    async def scalar_or_none(self, stmt: object) -> object:
+    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
         if _is_multi_row_capable_dml(q):
             compiled = compile_for_write(q, self._search_path)
             return await run_atomic_single_dml(
                 self._engine, q, compiled, allow_none=True, result_kind="scalar"
-            )
-        row = await self.one_or_none(q)  # ty: ignore[invalid-argument-type]
+            )  # ty: ignore[invalid-explicit-return]
+        row = await self.one_or_none(q)
         return None if row is None else extract_scalar_row(row)
 
-    @overload
-    async def scalars[V](self, stmt: Expr[V]) -> list[V]: ...
-
-    @overload
-    async def scalars[T](self, stmt: Executable[tuple[T]]) -> list[T]: ...
-
-    @overload
-    async def scalars(self, stmt: Executable[object]) -> list[object]: ...
-
-    async def scalars(self, stmt: object) -> list[object]:
+    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        return unpack_scalar_list(await self.all(q))  # ty: ignore[invalid-argument-type]
+        return unpack_scalar_list(await self.all(q))
 
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
         compiled = compile_for_write(stmt, self._search_path)

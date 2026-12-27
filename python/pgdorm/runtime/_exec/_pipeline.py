@@ -6,8 +6,8 @@ from datetime import timedelta
 from typing import overload
 
 from pgdorm.enums import OnCommit, PoolMode, TableLockMode
-from pgdorm.model import BoundCol, Create, Patch, Table
-from pgdorm.query import Executable, StageOptions
+from pgdorm.model import BoundCol, Create, Expr, ExprBase, Patch, Table
+from pgdorm.query import Executable, StageOptions, select_expr
 from pgdorm.query._internal import (
     compile_lock_table_batch,
     compile_stage_batch,
@@ -42,6 +42,11 @@ class Pipeline(ReadPipeline):
     def add[T](self, stmt: Executable[T]) -> PipeHandle[T]:
         compiled = compile_statement(stmt, search_path=self._search_path)
         return self._enqueue(stmt, compiled)  # ty: ignore[invalid-explicit-return]
+
+    def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> PipeHandle[V]:
+        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
+        compiled = compile_statement(q, search_path=self._search_path)
+        return self._enqueue(q, compiled, unwrap_scalar=True)  # ty: ignore[invalid-explicit-return]
 
     @overload
     def insert[T: Table](
@@ -99,21 +104,10 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table](
         self,
-        target: T,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-
-    @overload
-    def update[T: Table](
-        self,
-        target: PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, object] | None = None,
         into: None = None,
         tag: str | None = None,
     ) -> PipeHandle[T]: ...
@@ -124,7 +118,29 @@ class Pipeline(ReadPipeline):
         target: T | PgKeyValue,
         patch: Patch[T],
         *,
-        by: BoundCol[T, object] | None = None,
+        by: None = None,
+        into: type[Out],
+        tag: str | None = None,
+    ) -> PipeHandle[Out]: ...
+
+    @overload
+    def update[T: Table, V](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> PipeHandle[T]: ...
+
+    @overload
+    def update[T: Table, V, Out](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
         into: type[Out],
         tag: str | None = None,
     ) -> PipeHandle[Out]: ...

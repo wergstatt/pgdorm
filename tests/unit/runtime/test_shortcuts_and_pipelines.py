@@ -5,6 +5,7 @@ import importlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import cast
 
 import pytest
 
@@ -437,3 +438,66 @@ def test_auto_xmin_optimistic_lock_shortcuts_and_pipe_handle() -> None:
     h_bulk = pipe2.insert([r1], tag="pipe.bulk")
     assert h_bulk is not None
     assert len(pipe2._entries) == 1
+
+
+async def test_read_tx_and_tx_scalar_wrappers() -> None:
+    """Exercise ReadTransaction and Transaction scalar/scalar_or_none/scalars directly."""
+
+    class _StubReadTx(pgt.ReadTransaction):
+        def __init__(self, rows: list[tuple[int]]) -> None:
+            self._rows = rows
+
+        async def all[T](self, stmt: pgt.ReadQuery[T]) -> list[T]:
+            del stmt
+            return cast(list[T], list(self._rows))
+
+        async def one[T](self, stmt: pgt.ReadQuery[T], *, error: object = None) -> T:
+            del stmt, error
+            return cast(T, self._rows[0])
+
+        async def one_or_none[T](self, stmt: pgt.ReadQuery[T]) -> T | None:
+            del stmt
+            return cast(T, self._rows[0]) if self._rows else None
+
+    class _StubTx(pgt.Transaction):
+        def __init__(self, rows: list[tuple[int]]) -> None:
+            self._rows = rows
+
+        async def all[T](self, stmt: pgt.Executable[T]) -> list[T]:
+            del stmt
+            return cast(list[T], list(self._rows))
+
+        async def one[T](self, stmt: pgt.Executable[T], *, error: object = None) -> T:
+            del stmt, error
+            return cast(T, self._rows[0])
+
+        async def one_or_none[T](self, stmt: pgt.Executable[T]) -> T | None:
+            del stmt
+            return cast(T, self._rows[0]) if self._rows else None
+
+    q_id = pgd.select(Guest).columns(Guest.guest_id)
+    e_cnt = pgd.count()
+
+    rtx_hit = _StubReadTx([(42,)])
+    rtx_empty = _StubReadTx([])
+    assert await rtx_hit.scalar(q_id) == 42
+    assert await rtx_hit.scalar(e_cnt) == 42
+    assert await rtx_hit.scalar_or_none(q_id) == 42
+    assert await rtx_hit.scalar_or_none(e_cnt) == 42
+    assert await rtx_empty.scalar_or_none(q_id) is None
+    assert await rtx_empty.scalar_or_none(e_cnt) is None
+    assert await rtx_hit.scalars(q_id) == [42]
+    assert await rtx_hit.scalars(e_cnt) == [42]
+    assert await rtx_empty.scalars(q_id) == []
+
+    tx_hit = _StubTx([(7,)])
+    tx_empty = _StubTx([])
+    assert await tx_hit.scalar(q_id) == 7
+    assert await tx_hit.scalar(e_cnt) == 7
+    assert await tx_hit.scalar_or_none(q_id) == 7
+    assert await tx_hit.scalar_or_none(e_cnt) == 7
+    assert await tx_empty.scalar_or_none(q_id) is None
+    assert await tx_empty.scalar_or_none(e_cnt) is None
+    assert await tx_hit.scalars(q_id) == [7]
+    assert await tx_hit.scalars(e_cnt) == [7]
+    assert await tx_empty.scalars(q_id) == []

@@ -77,7 +77,7 @@ class _WriteShortcutsMixin:
     @overload
     async def update[T: Table](
         self,
-        target: T,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
@@ -88,29 +88,7 @@ class _WriteShortcutsMixin:
     @overload
     async def update[T: Table, Out](
         self,
-        target: T,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-
-    @overload
-    async def update[T: Table](
-        self,
-        target: PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, Out](
-        self,
-        target: PgKeyValue,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,

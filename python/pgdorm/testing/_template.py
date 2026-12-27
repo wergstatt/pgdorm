@@ -59,7 +59,7 @@ class TestDB(Pool):
         pool: Pool,
         schema: str | None = None,
         *,
-        dsn: str | None = None,
+        dsn: str = "",
         owns_pool: bool = False,
     ) -> None:
         self._engine = pool._engine

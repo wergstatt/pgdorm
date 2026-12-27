@@ -6,7 +6,7 @@ from typing import overload
 
 from pgdorm.enums import JsonMode, PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
-from pgdorm.query import BoundQuery, CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
 from pgdorm.query._internal import CompiledDdl, compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
@@ -210,14 +210,12 @@ class ReadTransaction:
     def compile(self, stmt: object) -> CompiledQuery:
         return self._compile(stmt)
 
-    async def all[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> list[T]:
+    async def all[T](self, stmt: ReadQuery[T]) -> list[T]:
         compiled = self._compile(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt)
         return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
 
-    async def one[T](
-        self, stmt: ReadQuery[T] | BoundQuery[T], *, error: MissingErrorArg = None
-    ) -> T:
+    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
         compiled = self._compile(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt)
         return check_one(
@@ -228,7 +226,7 @@ class ReadTransaction:
             error=error,
         )  # ty: ignore[invalid-explicit-return]
 
-    async def one_or_none[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> T | None:
+    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
         compiled = self._compile(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt)
         return check_one_or_none(
@@ -238,45 +236,18 @@ class ReadTransaction:
             stmt=stmt,
         )  # ty: ignore[invalid-explicit-return]
 
-    @overload
-    async def scalar[V](self, stmt: Expr[V]) -> V: ...
-
-    @overload
-    async def scalar[T](self, stmt: ReadQuery[tuple[T]]) -> T: ...
-
-    @overload
-    async def scalar(self, stmt: object) -> object: ...
-
-    async def scalar(self, stmt: object) -> object:
+    async def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        return extract_scalar_row(await self.one(q))  # ty: ignore[invalid-argument-type]
+        return extract_scalar_row(await self.one(q))
 
-    @overload
-    async def scalar_or_none[V](self, stmt: Expr[V]) -> V | None: ...
-
-    @overload
-    async def scalar_or_none[T](self, stmt: ReadQuery[tuple[T]]) -> T | None: ...
-
-    @overload
-    async def scalar_or_none(self, stmt: object) -> object: ...
-
-    async def scalar_or_none(self, stmt: object) -> object:
+    async def scalar_or_none[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V | None:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        row = await self.one_or_none(q)  # ty: ignore[invalid-argument-type]
+        row = await self.one_or_none(q)
         return None if row is None else extract_scalar_row(row)
 
-    @overload
-    async def scalars[V](self, stmt: Expr[V]) -> list[V]: ...
-
-    @overload
-    async def scalars[T](self, stmt: ReadQuery[tuple[T]]) -> list[T]: ...
-
-    @overload
-    async def scalars(self, stmt: object) -> list[object]: ...
-
-    async def scalars(self, stmt: object) -> list[object]:
+    async def scalars[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> list[V]:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        return unpack_scalar_list(await self.all(q))  # ty: ignore[invalid-argument-type]
+        return unpack_scalar_list(await self.all(q))
 
     @overload
     async def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> T | None: ...

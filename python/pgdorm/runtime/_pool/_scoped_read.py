@@ -5,7 +5,7 @@ from typing import overload
 from pgdorm._compat import frozendict
 from pgdorm.enums import JsonMode, PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Role, Table
-from pgdorm.query import BoundQuery, CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
 from pgdorm.runtime._exec import (
     MissingErrorArg,
     ReadPipeline,
@@ -96,16 +96,14 @@ class ScopedReadPool:
     def trace(self) -> Trace:
         return Trace(self._engine.pool_id)
 
-    async def all[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> list[T]:
+    async def all[T](self, stmt: ReadQuery[T]) -> list[T]:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=True, local_settings=self._base_settings
         )
         return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
 
-    async def one[T](
-        self, stmt: ReadQuery[T] | BoundQuery[T], *, error: MissingErrorArg = None
-    ) -> T:
+    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=True, local_settings=self._base_settings
@@ -118,7 +116,7 @@ class ScopedReadPool:
             error=error,
         )  # ty: ignore[invalid-explicit-return]
 
-    async def one_or_none[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> T | None:
+    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=True, local_settings=self._base_settings
@@ -130,45 +128,18 @@ class ScopedReadPool:
             stmt=stmt,
         )  # ty: ignore[invalid-explicit-return]
 
-    @overload
-    async def scalar[V](self, stmt: Expr[V]) -> V: ...
-
-    @overload
-    async def scalar[T](self, stmt: ReadQuery[tuple[T]]) -> T: ...
-
-    @overload
-    async def scalar(self, stmt: ReadQuery[object]) -> object: ...
-
-    async def scalar(self, stmt: object) -> object:
+    async def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        return extract_scalar_row(await self.one(q))  # ty: ignore[invalid-argument-type]
+        return extract_scalar_row(await self.one(q))
 
-    @overload
-    async def scalar_or_none[V](self, stmt: Expr[V]) -> V | None: ...
-
-    @overload
-    async def scalar_or_none[T](self, stmt: ReadQuery[tuple[T]]) -> T | None: ...
-
-    @overload
-    async def scalar_or_none(self, stmt: ReadQuery[object]) -> object: ...
-
-    async def scalar_or_none(self, stmt: object) -> object:
+    async def scalar_or_none[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V | None:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        row = await self.one_or_none(q)  # ty: ignore[invalid-argument-type]
+        row = await self.one_or_none(q)
         return None if row is None else extract_scalar_row(row)
 
-    @overload
-    async def scalars[V](self, stmt: Expr[V]) -> list[V]: ...
-
-    @overload
-    async def scalars[T](self, stmt: ReadQuery[tuple[T]]) -> list[T]: ...
-
-    @overload
-    async def scalars(self, stmt: ReadQuery[object]) -> list[object]: ...
-
-    async def scalars(self, stmt: object) -> list[object]:
+    async def scalars[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> list[V]:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        return unpack_scalar_list(await self.all(q))  # ty: ignore[invalid-argument-type]
+        return unpack_scalar_list(await self.all(q))
 
     async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
         compiled = compile_for_pool(stmt, self._search_path)

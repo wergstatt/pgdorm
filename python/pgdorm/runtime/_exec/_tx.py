@@ -9,12 +9,14 @@ from pgdorm.enums import JsonMode, OnCommit, PoolMode, TableLockMode
 from pgdorm.model import (
     BoundCol,
     Create,
+    Expr,
+    ExprBase,
     OptimisticLockError,
     PartitionBounds,
     Patch,
     Table,
 )
-from pgdorm.query import Executable, StageOptions, insert_many
+from pgdorm.query import Executable, StageOptions, insert_many, select_expr
 from pgdorm.query._internal import (
     compile_lock_table_batch,
     compile_stage_batch,
@@ -28,6 +30,7 @@ from pgdorm.runtime._exec._ddl_ops import (
 from pgdorm.runtime._exec._exec_helpers import MissingErrorArg
 from pgdorm.runtime._exec._keyed_fixpoint import run_iterate_keyed
 from pgdorm.runtime._exec._pipeline import Pipeline, ReadPipeline
+from pgdorm.runtime._exec._read_executor import unpack_scalar_list
 from pgdorm.runtime._exec._read_tx import _MISSING, OnCommitCb, ReadTransaction
 from pgdorm.runtime._exec._savepoint import Savepoint
 from pgdorm.runtime._exec._tx_context import _TxContext as _BaseTxContext
@@ -79,6 +82,19 @@ class Transaction(ReadTransaction):
 
     async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
         return await super().one_or_none(stmt)  # ty: ignore[invalid-argument-type]
+
+    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
+        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
+        return extract_scalar_row(await self.one(q))
+
+    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
+        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
+        row = await self.one_or_none(q)
+        return None if row is None else extract_scalar_row(row)
+
+    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
+        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
+        return unpack_scalar_list(await self.all(q))
 
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
         return await super().json(stmt, mode=mode)  # ty: ignore[invalid-argument-type]
@@ -156,21 +172,10 @@ class Transaction(ReadTransaction):
     @overload
     async def update[T: Table](
         self,
-        target: T,
+        target: T | PgKeyValue,
         patch: Patch[T],
         *,
         by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table](
-        self,
-        target: PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, object] | None = None,
         into: None = None,
         tag: str | None = None,
     ) -> T: ...
@@ -181,7 +186,29 @@ class Transaction(ReadTransaction):
         target: T | PgKeyValue,
         patch: Patch[T],
         *,
-        by: BoundCol[T, object] | None = None,
+        by: None = None,
+        into: type[Out],
+        tag: str | None = None,
+    ) -> Out: ...
+
+    @overload
+    async def update[T: Table, V](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, V, Out](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
         into: type[Out],
         tag: str | None = None,
     ) -> Out: ...

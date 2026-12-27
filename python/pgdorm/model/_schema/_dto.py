@@ -187,6 +187,9 @@ class Patch[T: Table = Table]:
 
     __hash__: ClassVar[None] = None
 
+    def _accepts_target(self, _row: T) -> None:
+        raise NotImplementedError  # pragma: no cover
+
     def __repr__(self) -> str:
         cols = self._target.__pg_columns__
         parts: list[str] = []

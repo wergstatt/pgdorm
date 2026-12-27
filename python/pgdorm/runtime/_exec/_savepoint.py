@@ -1,7 +1,7 @@
 """PostgreSQL SAVEPOINT async context manager with nested on_commit and temp-table scoping."""
 
 from types import TracebackType
-from typing import Protocol, Self
+from typing import Protocol
 
 from pgdorm.runtime._primitives import SubtransactionLimitError, TxOptions, WireStmt
 
@@ -39,7 +39,7 @@ class Savepoint:
         self._saved_pending_temps: set[str] = set()
         self._saved_tx_temps: set[str] = set()
 
-    async def __aenter__(self) -> Self:
+    async def __aenter__(self) -> str:
         self._tx._require_open()
         await self._tx._drain_active_stream()
         if self._tx._savepoint_count >= self._tx._options.max_savepoints:
@@ -59,7 +59,7 @@ class Savepoint:
         except BaseException:
             self._tx._savepoint_depth -= 1
             raise
-        return self
+        return self._name
 
     async def __aexit__(
         self,

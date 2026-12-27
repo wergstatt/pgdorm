@@ -3,6 +3,7 @@
 import json
 import struct
 from collections.abc import Sequence
+from typing import overload
 
 from pgdorm.enums import JsonMode
 from pgdorm.model import MultipleResultsError, NoResultError
@@ -401,7 +402,15 @@ async def run_tx_explain_on_conn(
     )
 
 
-def unpack_scalar_list(rows: list[object]) -> list[object]:
+@overload
+def unpack_scalar_list[V](rows: Sequence[tuple[V]]) -> list[V]: ...
+
+
+@overload
+def unpack_scalar_list(rows: Sequence[object]) -> list[object]: ...
+
+
+def unpack_scalar_list(rows: Sequence[object]) -> list[object]:
     return [extract_scalar_row(r) for r in rows]
 
 

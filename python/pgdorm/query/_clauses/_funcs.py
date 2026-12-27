@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from decimal import Decimal
-from typing import overload
+from typing import cast, overload
 
 from pgdorm.model import (
     BoolPredicate,
@@ -402,10 +402,10 @@ def ts_headline(
     return Expr(FuncNode(name="ts_headline", args=tuple(args)), pg_type="text")
 
 
-type CurrvalRef = Expr[int]
+type CurrvalRef = int
 
 
-def currval(col: ColBase) -> Expr[int]:
+def currval(col: ColBase) -> int:
     """SQL `currval(pg_get_serial_sequence('schema.table', 'col'))`."""
     if not isinstance(col, ColBase):
         raise TypeError(f"currval() expects a Col descriptor, got {type(col).__name__}")
@@ -414,10 +414,12 @@ def currval(col: ColBase) -> Expr[int]:
     meta = TableInfo.try_of(col.owner)
     if meta is None or not meta.table:
         raise QueryBuildError(f"currval() requires a concrete Table column, got {col!r}")
-    return Expr(
+    expr = Expr(
         CurrvalNode(schema=meta.schema, table=meta.table, column=col.name),
         pg_type="int8",
     )
+    # typing-boundary: CurrvalRef sentinel typed as int for inline Table(fk=pgd.currval(...))
+    return cast(int, expr)
 
 
 def _niladic(name: str) -> Expr[str]:

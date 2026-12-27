@@ -1,23 +1,38 @@
 """Single-connection rollback isolation (`RollbackTestDB`) for fast consumer CRUD tests."""
 
 import re
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from typing import Literal
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Literal, Never, overload
+from uuid import UUID
 
 from pgdorm.testing._root import pgd
 from pgdorm.testing._template import TestDB
 from pgdorm.typing import (
+    BoundCol,
+    Channel,
+    Col,
+    Create,
     Executable,
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
+    Expr,
     JsonMode,
+    Patch,
+    Pipeline,
     Pool,
     Role,
+    Select,
     Table,
     Transaction,
+    TxOptions,
 )
+
+type _KeyVal = int | str | UUID | date | datetime | Decimal | bytes
+type _MissingErr = type[BaseException] | Callable[[], BaseException] | None
 
 _CONCURRENTLY_RE = re.compile(r"\bCONCURRENTLY\b", re.IGNORECASE)
 _LISTEN_NOTIFY_RE = re.compile(r"\b(?:pg_notify\s*\(|LISTEN\s+|NOTIFY\s+)", re.IGNORECASE)
@@ -74,11 +89,11 @@ class _SavepointTxProxy:
     def __init__(self, tx: Transaction) -> None:
         self._tx = tx
 
-    async def notify(self, channel: object, payload: object = "") -> None:
+    async def notify(self, channel: str | Channel[object], payload: object = "") -> Never:
         del channel, payload
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
-    def listen(self, *channels: object, **_kwargs: object) -> object:
+    def listen(self, *channels: object, **_kwargs: object) -> Never:
         del channels
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
@@ -90,23 +105,23 @@ class _SavepointTxProxy:
         _guard_rollback_stmt(stmt)
         return await self._tx.all(stmt)
 
-    async def one[T](self, stmt: Executable[T], *, error: object = None) -> T:
+    async def one[T](self, stmt: Executable[T], *, error: _MissingErr = None) -> T:
         _guard_rollback_stmt(stmt)
-        return await self._tx.one(stmt, error=error)  # ty: ignore[invalid-argument-type]
+        return await self._tx.one(stmt, error=error)
 
     async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
         _guard_rollback_stmt(stmt)
         return await self._tx.one_or_none(stmt)
 
-    async def scalar(self, stmt: object) -> object:
+    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
         _guard_rollback_stmt(stmt)
         return await self._tx.scalar(stmt)
 
-    async def scalar_or_none(self, stmt: object) -> object:
+    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
         _guard_rollback_stmt(stmt)
         return await self._tx.scalar_or_none(stmt)
 
-    async def scalars(self, stmt: object) -> list[object]:
+    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
         _guard_rollback_stmt(stmt)
         return await self._tx.scalars(stmt)
 
@@ -126,17 +141,23 @@ class RollbackTestDB(TestDB):
         outer_tx: Transaction,
         schema: str | None = None,
         *,
-        dsn: str | None = None,
+        dsn: str = "",
     ) -> None:
         super().__init__(pool, schema=schema, dsn=dsn, owns_pool=False)
         self._outer_tx = outer_tx
 
-    async def notify(self, channel: object, payload: object = "") -> None:
+    async def notify(self, channel: str | Channel[object], payload: object = "") -> Never:
         del channel, payload
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
-    def listen(self, *channels: object, **_kwargs: object) -> object:  # ty: ignore[incompatible-method-override]
-        del channels
+    def listen(
+        self,
+        channel: str | Channel[object],
+        *extra_channels: str,
+        into: type[object] | None = None,
+        auto_reconnect: bool = False,
+    ) -> Never:
+        del channel, extra_channels, into, auto_reconnect
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
     async def create_database(
@@ -175,32 +196,53 @@ class RollbackTestDB(TestDB):
         _guard_rollback_stmt(stmt)
         return await self._outer_tx.all(stmt)
 
-    async def one[T](self, stmt: Executable[T], *, error: object = None) -> T:
+    async def one[T](self, stmt: Executable[T], *, error: _MissingErr = None) -> T:
         _guard_rollback_stmt(stmt)
-        return await self._outer_tx.one(stmt, error=error)  # ty: ignore[invalid-argument-type]
+        return await self._outer_tx.one(stmt, error=error)
 
     async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
         _guard_rollback_stmt(stmt)
         return await self._outer_tx.one_or_none(stmt)
 
-    async def scalar(self, stmt: object) -> object:
+    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
         _guard_rollback_stmt(stmt)
         return await self._outer_tx.scalar(stmt)
 
-    async def scalar_or_none(self, stmt: object) -> object:
+    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
         _guard_rollback_stmt(stmt)
         return await self._outer_tx.scalar_or_none(stmt)
 
-    async def scalars(self, stmt: object) -> list[object]:
+    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
         _guard_rollback_stmt(stmt)
         return await self._outer_tx.scalars(stmt)
 
+    @overload
+    async def exists(self, target: Select[object]) -> bool: ...
+
+    @overload
+    async def exists(self, target: type[Table], pk_value: _KeyVal) -> bool: ...
+
+    @overload
+    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
+
+    @overload
+    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
+
     async def exists(self, target: object, pk_value: object = _MISSING) -> bool:
         if pk_value is _MISSING:
+            # typing-boundary: forwarding @overload impl to overloaded Transaction.exists
             return await self._outer_tx.exists(target)  # ty: ignore[invalid-argument-type]
+        # typing-boundary: forwarding @overload impl to overloaded Transaction.exists
         return await self._outer_tx.exists(target, pk_value)  # ty: ignore[no-matching-overload]
 
-    async def get(self, target: object, pk_value: object) -> object:  # ty: ignore[incompatible-method-override]
+    @overload
+    async def get[T: Table](self, target: type[T], pk_value: _KeyVal) -> T | None: ...
+
+    @overload
+    async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
+
+    async def get(self, target: object, pk_value: object) -> object:
+        # typing-boundary: forwarding @overload impl to overloaded Transaction.get
         return await self._outer_tx.get(target, pk_value)  # ty: ignore[no-matching-overload]
 
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
@@ -219,6 +261,7 @@ class RollbackTestDB(TestDB):
         _guard_rollback_stmt(stmt)
         return await self._outer_tx.json_one_or_none(stmt, mode=mode)
 
+    # typing-boundary: Transaction.stream returns AsyncIterator while Pool.stream returns RowStream
     def stream[T](  # ty: ignore[incompatible-method-override]
         self, stmt: Executable[T], *, batch_size: int = 1000
     ) -> AsyncIterator[list[T]]:
@@ -239,43 +282,167 @@ class RollbackTestDB(TestDB):
         _guard_rollback_stmt(stmt)
         return await self._outer_tx.execute(stmt)
 
-    async def insert(  # ty: ignore[incompatible-method-override]
-        self, row: object, *, into: object = None, tag: str | None = None
-    ) -> object:
-        return await self._outer_tx.insert(row, into=into, tag=tag)  # ty: ignore[no-matching-overload]
+    @overload
+    async def insert[T: Table](
+        self, row: T | Create[T], *, into: None = None, tag: str | None = None
+    ) -> T: ...
 
-    async def insert_many[T: Table](self, rows: Sequence[object]) -> list[T]:
-        return await self._outer_tx.insert_many(rows)  # ty: ignore[invalid-argument-type]
+    @overload
+    async def insert[T: Table, Out](
+        self, row: T | Create[T], *, into: type[Out], tag: str | None = None
+    ) -> Out: ...
 
-    async def update(  # ty: ignore[incompatible-method-override]
+    async def insert(
         self,
-        target: object,
-        patch: object,
+        row: Table | Create[Table],
         *,
-        by: object = None,
-        into: object = None,
+        into: type[object] | None = None,
         tag: str | None = None,
     ) -> object:
+        return await self._outer_tx.insert(row, into=into, tag=tag)
+
+    async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]:
+        return await self._outer_tx.insert_many(rows)
+
+    @overload
+    async def update[T: Table](
+        self,
+        target: T | _KeyVal,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, Out](
+        self,
+        target: T | _KeyVal,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        into: type[Out],
+        tag: str | None = None,
+    ) -> Out: ...
+
+    @overload
+    async def update[T: Table, V](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        into: None = None,
+        tag: str | None = None,
+    ) -> T: ...
+
+    @overload
+    async def update[T: Table, V, Out](
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        into: type[Out],
+        tag: str | None = None,
+    ) -> Out: ...
+
+    async def update(
+        self,
+        target: object,
+        patch: Patch[Table],
+        *,
+        by: BoundCol[Table, object] | None = None,
+        into: type[object] | None = None,
+        tag: str | None = None,
+    ) -> object:
+        # typing-boundary: forwarding @overload impl to overloaded Transaction.update
         return await self._outer_tx.update(target, patch, by=by, into=into, tag=tag)  # ty: ignore[no-matching-overload]
 
-    async def update_versioned(  # ty: ignore[incompatible-method-override]
-        self, instance: object, patch: object, *, into: object = None, tag: str | None = None
-    ) -> object:
-        return await self._outer_tx.update_versioned(instance, patch, into=into, tag=tag)  # ty: ignore[no-matching-overload]
+    @overload
+    async def update_versioned[T: Table](
+        self, instance: T, patch: Patch[T], *, into: None = None, tag: str | None = None
+    ) -> T: ...
 
-    async def delete(  # ty: ignore[incompatible-method-override]
+    @overload
+    async def update_versioned[T: Table, Out](
+        self, instance: T, patch: Patch[T], *, into: type[Out], tag: str | None = None
+    ) -> Out: ...
+
+    async def update_versioned(
+        self,
+        instance: Table,
+        patch: Patch[Table],
+        *,
+        into: type[object] | None = None,
+        tag: str | None = None,
+    ) -> object:
+        return await self._outer_tx.update_versioned(instance, patch, into=into, tag=tag)
+
+    @overload
+    async def delete(self, target: Table, *, into: None = None, tag: str | None = None) -> bool: ...
+
+    @overload
+    async def delete[Out](
+        self, target: Table, *, into: type[Out], tag: str | None = None
+    ) -> Out: ...
+
+    @overload
+    async def delete(
+        self,
+        target: type[Table],
+        pk_value: _KeyVal,
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> bool: ...
+
+    @overload
+    async def delete[Out](
+        self,
+        target: type[Table],
+        pk_value: _KeyVal,
+        *,
+        into: type[Out],
+        tag: str | None = None,
+    ) -> Out: ...
+
+    @overload
+    async def delete[V](
+        self,
+        target: BoundCol[Table, V],
+        pk_value: V,
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> bool: ...
+
+    @overload
+    async def delete[V, Out](
+        self,
+        target: BoundCol[Table, V],
+        pk_value: V,
+        *,
+        into: type[Out],
+        tag: str | None = None,
+    ) -> Out: ...
+
+    async def delete(
         self,
         target: object,
         pk_value: object = _MISSING,
         *,
-        into: object = None,
+        into: type[object] | None = None,
         tag: str | None = None,
     ) -> object:
         if pk_value is _MISSING:
+            # typing-boundary: forwarding @overload impl to overloaded Transaction.delete
             return await self._outer_tx.delete(target, into=into, tag=tag)  # ty: ignore[no-matching-overload]
+        # typing-boundary: forwarding @overload impl to overloaded Transaction.delete
         return await self._outer_tx.delete(target, pk_value, into=into, tag=tag)  # ty: ignore[no-matching-overload]
 
-    async def delete_versioned[T: Table](self, instance: T, *, tag: str | None = None) -> None:
+    async def delete_versioned(self, instance: Table, *, tag: str | None = None) -> None:
         await self._outer_tx.delete_versioned(instance, tag=tag)
 
     async def copy_in(
@@ -288,13 +455,13 @@ class RollbackTestDB(TestDB):
     ) -> int:
         return await self._outer_tx.copy_in(table, rows, by_name=by_name, exclude=exclude)
 
-    def pipeline(self) -> object:  # ty: ignore[incompatible-method-override]
+    def pipeline(self) -> Pipeline:
         return self._outer_tx.pipeline(commit=False)
 
     @asynccontextmanager
     async def transaction(
         self,
-        options: object = None,
+        options: TxOptions | None = None,
         *,
         read_only: bool | None = None,
         role: Role | None = None,
@@ -309,7 +476,7 @@ async def open_rollback_db(
     pool: Pool,
     *,
     schema: str | None = None,
-    dsn: str | None = None,
+    dsn: str = "",
 ) -> AsyncGenerator[RollbackTestDB]:
     """Open a per-test `RollbackTestDB` whose outer transaction always rolls back on exit."""
     try:

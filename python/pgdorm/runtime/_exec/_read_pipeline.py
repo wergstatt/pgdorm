@@ -7,7 +7,7 @@ from typing import Any, Self, overload
 
 from pgdorm.enums import PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
-from pgdorm.query import BoundQuery, CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
@@ -147,7 +147,7 @@ class ReadPipeline:
         )
         return handle
 
-    def add[T](self, stmt: ReadQuery[T] | BoundQuery[T]) -> PipeHandle[T]:
+    def add[T](self, stmt: ReadQuery[T]) -> PipeHandle[T]:
         compiled = compile_statement(stmt, search_path=self._search_path)
         return self._enqueue(stmt, compiled)  # ty: ignore[invalid-explicit-return]
 
@@ -182,19 +182,10 @@ class ReadPipeline:
         )
         return self._enqueue(stmt, compiled, unwrap_scalar=True)  # ty: ignore[invalid-explicit-return]
 
-    @overload
-    def scalar[V](self, stmt: Expr[V]) -> PipeHandle[V]: ...
-
-    @overload
-    def scalar[T](self, stmt: ReadQuery[tuple[T]]) -> PipeHandle[T]: ...
-
-    @overload
-    def scalar(self, stmt: object) -> PipeHandle[object]: ...
-
-    def scalar(self, stmt: object) -> PipeHandle[object]:
+    def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> PipeHandle[V]:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        compiled = compile_statement(q, search_path=self._search_path)  # ty: ignore[invalid-argument-type]
-        return self._enqueue(q, compiled, unwrap_scalar=True)
+        compiled = compile_statement(q, search_path=self._search_path)
+        return self._enqueue(q, compiled, unwrap_scalar=True)  # ty: ignore[invalid-explicit-return]
 
     def wave(self, fn: Callable[[Self], None]) -> Callable[[Self], None]:
         self._waves.append(fn)

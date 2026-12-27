@@ -1,6 +1,7 @@
 """Deferred pipeline handle (`PipeHandle`) and 1-column scalar extraction helper."""
 
 from collections.abc import Callable, Sequence
+from typing import overload
 
 from pgdorm.model import (
     MultipleResultsError,
@@ -10,6 +11,14 @@ from pgdorm.model import (
 )
 
 type _MissingErr = type[BaseException] | Callable[[], BaseException] | None
+
+
+@overload
+def extract_scalar_row[V](row: tuple[V]) -> V: ...
+
+
+@overload
+def extract_scalar_row(row: object) -> object: ...
 
 
 def extract_scalar_row(row: object) -> object:
@@ -132,15 +141,33 @@ class PipeHandle[T]:
             )
         return self._rows[0]  # ty: ignore[invalid-explicit-return]
 
+    @overload
+    def scalar[S](self: PipeHandle[tuple[S]], *, error: _MissingErr = None) -> S: ...
+
+    @overload
+    def scalar(self, *, error: _MissingErr = None) -> T: ...
+
     def scalar(self, *, error: _MissingErr = None) -> object:
         row = self.one(error=error)
         return row if self._unwrap_scalar else extract_scalar_row(row)
+
+    @overload
+    def scalar_or_none[S](self: PipeHandle[tuple[S]]) -> S | None: ...
+
+    @overload
+    def scalar_or_none(self) -> T | None: ...
 
     def scalar_or_none(self) -> object:
         row = self.one_or_none()
         if row is None:
             return None
         return row if self._unwrap_scalar else extract_scalar_row(row)
+
+    @overload
+    def scalars[S](self: PipeHandle[tuple[S]]) -> list[S]: ...
+
+    @overload
+    def scalars(self) -> list[T]: ...
 
     def scalars(self) -> list[object]:
         self._require_flushed()

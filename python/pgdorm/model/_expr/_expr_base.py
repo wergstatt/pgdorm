@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from typing import Never
 
+from pgdorm._compat import disjoint_base
 from pgdorm.model._expr import _ast as _a
 from pgdorm.model._expr import _ddl_sql as _ds
 from pgdorm.model._expr._setting import OrderSpec, SlotBinder
@@ -14,6 +15,7 @@ type _PBy = ExprBase | str | Sequence[ExprBase | str] | None
 type _OBy = OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None
 
 
+@disjoint_base
 class ExprBase:
     """Common non-generic base for `Col[T]` and `Expr[T]` holding shared SQL metadata & helpers."""
 
