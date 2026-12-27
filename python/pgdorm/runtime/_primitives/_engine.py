@@ -14,6 +14,7 @@ from pgdorm.runtime._primitives._engine_helpers import (
     LoopBucket,
     compiled_to_silent_wire,
     hydrate_silent_rows,
+    make_silent_wire_stmts,
     open_raw_connection,
     validate_secret_provider,
 )
@@ -396,6 +397,12 @@ class PoolEngine:
         finally:
             self.release(conn)
 
+    def clear_temp_table_cache(self, keys: set[str]) -> None:
+        with self._lock:
+            for b in self._buckets.values():
+                for conn in (*b.idle, *b.in_use):
+                    conn.initialized_temps.difference_update(keys)
+
     async def debug_leave_conn_in_tx(self) -> None:
         conn = await self.acquire()
         try:
@@ -406,20 +413,7 @@ class PoolEngine:
     async def execute_silent(self, stmts: list[WireStmt]) -> list[WireStmtResult]:
         conn = await self.acquire()
         try:
-            silent_stmts = [
-                WireStmt(
-                    sql=s.sql,
-                    params=s.params,
-                    param_formats=s.param_formats,
-                    param_oids=s.param_oids,
-                    result_binary=s.result_binary,
-                    op_tag=None,
-                    cacheable=False,
-                    silent=True,
-                )
-                for s in stmts
-            ]
-            return await conn.execute_batch(silent_stmts)
+            return await conn.execute_batch(make_silent_wire_stmts(stmts))
         except BaseException as exc:
             raise translate_wire_error(exc) from exc
         finally:
@@ -431,8 +425,9 @@ class PoolEngine:
         res_list = await self.execute_silent([compiled_to_silent_wire(compiled)])
         if not res_list:
             return [], 0
-        r0 = res_list[0]
-        return hydrate_silent_rows(r0.raw_rows, r0.columns), r0.rows_affected
+        return hydrate_silent_rows(res_list[0].raw_rows, res_list[0].columns), res_list[
+            0
+        ].rows_affected
 
     async def close(self) -> None:
         self._closed = True

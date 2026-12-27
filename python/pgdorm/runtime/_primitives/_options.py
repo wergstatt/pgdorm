@@ -78,6 +78,7 @@ class PoolConfig:
     max_queries: int | None = None
     max_waiting: int | None = None
     prepare_threshold: int = 1
+    prepared_statements: bool | None = None
     stmt_cache_capacity: int = 256
     test_before_acquire: bool = False
     application_name: str | None = None

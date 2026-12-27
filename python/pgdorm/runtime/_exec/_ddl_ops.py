@@ -2,11 +2,10 @@
 
 from collections.abc import Sequence
 
-from pgdorm.enums import OnCommit, PoolMode
+from pgdorm.enums import OnCommit
 from pgdorm.model import (
     Extension,
     PartitionBounds,
-    QueryBuildError,
     Table,
     TypeTable,
     order_tables_for_ddl,
@@ -30,6 +29,7 @@ from pgdorm.runtime._exec._extensions import (
     extract_registry_extensions,
     merge_extension_specs,
     unpack_schema_targets,
+    validate_create_all_targets,
 )
 from pgdorm.runtime._exec._rbac_bootstrap import (
     _exec_ddl_if_absent,
@@ -97,16 +97,19 @@ def _collect_create_all_ddls(
     *,
     strip_rls: bool = False,
 ) -> list[CompiledDdl]:
-    schemas: list[str] = []
+    ddls: list[CompiledDdl] = []
+    emitted_schemas: set[str] = {"public", "pg_temp"}
+    for ext in all_exts:
+        eff_schema = ext.schema or "public"
+        if eff_schema not in emitted_schemas:
+            emitted_schemas.add(eff_schema)
+            ddls.append(CompiledDdl.create_schema(eff_schema, if_not_exists=True))
+        ddls.append(CompiledDdl.create_extension(ext.name, schema=eff_schema))
     for tbl in ordered:
         sc = getattr(tbl, "__pg_schema__", "public")
-        if sc != "public" and sc not in schemas:
-            schemas.append(sc)
-    ddls: list[CompiledDdl] = [CompiledDdl.create_schema(sc, if_not_exists=True) for sc in schemas]
-    for ext in all_exts:
-        if ext.schema and ext.schema != "public" and ext.schema not in schemas:
-            ddls.append(CompiledDdl.create_schema(ext.schema, if_not_exists=True))
-        ddls.append(CompiledDdl.create_extension(ext.name, schema=ext.schema))
+        if sc and sc not in emitted_schemas:
+            emitted_schemas.add(sc)
+            ddls.append(CompiledDdl.create_schema(sc, if_not_exists=True))
     for tbl in ordered:
         for ddl in CompiledDdl.create_table_from_ir(tbl._to_ir_spec(), if_not_exists=True):
             if strip_rls and _is_rls_or_policy_ddl(ddl.sql):
@@ -186,20 +189,13 @@ async def execute_create_all(
     *,
     search_path: str | None = None,
 ) -> list[str]:
-    tables = unpack_schema_targets(targets, method_name="create_all")
-    if getattr(engine, "pool_mode", None) is PoolMode.TRANSACTION:
-        for tbl in tables:
-            if getattr(tbl, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS:
-                raise QueryBuildError(
-                    f"temp=OnCommit.DELETE_ROWS table {tbl.__name__} is incompatible with "
-                    "pool_mode=PoolMode.TRANSACTION; use temp=OnCommit.DROP instead"
-                )
+    tables = validate_create_all_targets(getattr(engine, "pool_mode", None), targets)
     explicit_exts = extract_registry_extensions(targets)
     roles = extract_registry_roles(targets)
     permanent = [
         t
         for t in tables
-        if getattr(t, "__pg_temp_mode__", None) is None
+        if getattr(t, "__pg_temp_mode__", None) is not OnCommit.DROP
         and not getattr(t, "__pg_read_only__", False)
     ]
     validate_schema_set(permanent)
@@ -251,7 +247,7 @@ async def execute_drop_all(
     permanent = [
         t
         for t in tables
-        if getattr(t, "__pg_temp_mode__", None) is None
+        if getattr(t, "__pg_temp_mode__", None) is not OnCommit.DROP
         and not getattr(t, "__pg_read_only__", False)
     ]
     ordered, _ = order_tables_for_ddl(permanent)
@@ -260,6 +256,13 @@ async def execute_drop_all(
         for tbl in reversed(ordered)
     ]
     await _exec_tx_batch(engine, [ddl_to_wire(d) for d in ddls])
+    temp_keys = {
+        f"{tbl.__pg_schema__}.{tbl.__pg_table__}"
+        for tbl in ordered
+        if getattr(tbl, "__pg_temp_mode__", None) is not None
+    }
+    if temp_keys:
+        engine.clear_temp_table_cache(temp_keys)
     return [d.sql for d in ddls]
 
 

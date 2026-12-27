@@ -54,6 +54,21 @@ def compiled_to_silent_wire(compiled: object) -> WireStmt:
     )
 
 
+def make_silent_wire_stmts(stmts: list[WireStmt]) -> list[WireStmt]:
+    return [
+        WireStmt(
+            sql=s.sql,
+            params=s.params,
+            param_formats=s.param_formats,
+            param_oids=s.param_oids,
+            result_binary=s.result_binary,
+            cacheable=False,
+            silent=True,
+        )
+        for s in stmts
+    ]
+
+
 def hydrate_silent_rows(
     raw_rows: list[bytes], columns: tuple[ColumnDesc, ...]
 ) -> list[tuple[object, ...]]:

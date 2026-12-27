@@ -45,6 +45,11 @@ _TESTING_PLUMBING_FILES = frozenset(
     }
 )
 _TESTING_DIR = _PGDORM_PKG_ROOT / "testing"
+_ATTRIBUTABLE_PKG_DIRS = (
+    _TESTING_DIR,
+    _PGDORM_PKG_ROOT / "migrate",
+    _PGDORM_PKG_ROOT / "codegraph",
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -180,9 +185,9 @@ def _is_plumbing_frame(file_path: Path) -> bool:
 
 
 def _is_attributable_frame(resolved: Path) -> bool:
-    return not _path_in_root(resolved, _PGDORM_PKG_ROOT, True) or _path_in_root(
-        resolved, _TESTING_DIR, True
-    )
+    if not _path_in_root(resolved, _PGDORM_PKG_ROOT, True):
+        return True
+    return any(_path_in_root(resolved, d, True) for d in _ATTRIBUTABLE_PKG_DIRS)
 
 
 def capture_callsite() -> SqlCallsite | None:

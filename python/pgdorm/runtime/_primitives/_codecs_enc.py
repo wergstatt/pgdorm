@@ -397,10 +397,22 @@ def encode_binary_param(val: object, oid: int) -> bytes | None:
     return encode_text_param(val)
 
 
+_BASE_BINARY_ENCODABLE_OIDS: frozenset[int] = (
+    frozenset(_SCALAR_ENCODERS)
+    | frozenset(oids.RANGE_TO_SUBTYPE_OID)
+    | frozenset(oids.MULTIRANGE_TO_RANGE_OID)
+)
+_BINARY_ENCODABLE_OIDS: frozenset[int] = _BASE_BINARY_ENCODABLE_OIDS | frozenset(
+    arr_oid
+    for arr_oid, elem_oid in oids.ARRAY_TO_ELEM_OID.items()
+    if elem_oid in _BASE_BINARY_ENCODABLE_OIDS
+)
+
+
 def encode_param(val: object, oid: int) -> tuple[bytes | None, int]:
     """Encode a parameter returning `(payload_bytes_or_None, format_code)` (1=binary, 0=text)."""
     if val is None:
-        return None, 1 if oid in oids.BINARY_CAPABLE_OIDS else 0
-    if oid in oids.BINARY_CAPABLE_OIDS and oid not in (oids.OID_TSVECTOR, oids.OID_RECORD):
+        return None, 1 if oid in _BINARY_ENCODABLE_OIDS else 0
+    if oid in _BINARY_ENCODABLE_OIDS:
         return encode_binary_param(val, oid), 1
     return encode_text_param(val), 0

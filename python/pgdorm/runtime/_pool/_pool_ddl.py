@@ -26,11 +26,13 @@ def normalize_search_path_arg(
     if search_path is None:
         return None, None
     if isinstance(search_path, str):
-        return search_path, format_search_path(search_path)
+        parts = [p.strip() for p in search_path.split(",") if p.strip()]
+        primary = parts[0] if len(parts) == 1 else None
+        return primary, format_search_path(search_path)
     items = list(search_path)
     if not items:
         return None, None
-    primary = items[0] if len(items) == 1 else ",".join(items)
+    primary = items[0] if len(items) == 1 else None
     return primary, format_search_path(items)
 
 

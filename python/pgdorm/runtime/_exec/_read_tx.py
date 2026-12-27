@@ -403,7 +403,7 @@ class ReadTransaction:
         def _clear_stream() -> None:
             self._active_stream = None
 
-        async for batch in stream_from_tx(
+        gen = stream_from_tx(
             self._conn,
             self._engine,
             stmt,
@@ -412,8 +412,12 @@ class ReadTransaction:
             begin_prefix=begin_prefix,
             local_settings=self._local_settings,
             on_done=_clear_stream,
-        ):
-            yield batch
+        )
+        try:
+            async for batch in gen:
+                yield batch
+        finally:
+            await gen.aclose()  # ty: ignore[missing-attribute]
 
     def savepoint(self) -> Savepoint:
         self._require_open()

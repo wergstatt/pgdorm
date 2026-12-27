@@ -75,6 +75,9 @@ def _json_encode_structured(obj: object) -> object:
     cols = getattr(obj, "__pg_columns__", None)
     if isinstance(cols, Mapping):
         return _table_to_json_dict(obj, cols)
+    dump_fn = getattr(obj, "model_dump", None)
+    if callable(dump_fn):
+        return dump_fn(mode="json")
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)}
     raise TypeError(f"Cannot serialize {type(obj).__name__} to JSON")

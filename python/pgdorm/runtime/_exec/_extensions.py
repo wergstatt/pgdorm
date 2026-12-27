@@ -2,10 +2,12 @@
 
 from collections.abc import Sequence
 
+from pgdorm.enums import OnCommit, PoolMode
 from pgdorm.model import (
     AnyTable,
     Extension,
     FrozenRegistry,
+    QueryBuildError,
     Registry,
     SchemaLintError,
     Table,
@@ -14,9 +16,10 @@ from pgdorm.model import (
 
 
 def _extract_item_tables(item: object, method_name: str) -> Sequence[AnyTable]:
-    if isinstance(item, list):
+    if isinstance(item, (list, tuple)):
+        kind = type(item).__name__
         raise TypeError(
-            f"{method_name}() does not accept a bare list; unpack with *{method_name}(*tables) "
+            f"{method_name}() does not accept a bare {kind}; unpack with *{method_name}(*tables) "
             "or pass a pg.Registry"
         )
     if isinstance(item, (Registry, FrozenRegistry)):
@@ -24,6 +27,23 @@ def _extract_item_tables(item: object, method_name: str) -> Sequence[AnyTable]:
     if isinstance(item, type) and issubclass(item, (Table, TypeTable)):
         return (item,)
     raise TypeError(f"{method_name}() expects Table classes or Registry instances, got {item!r}")
+
+
+def validate_create_all_targets(
+    pool_mode: object, targets: Sequence[object]
+) -> tuple[AnyTable, ...]:
+    for raw in targets:
+        if isinstance(raw, type) and getattr(raw, "__pg_read_only__", False):
+            raise SchemaLintError(f"Cannot generate DDL for read_only=True table {raw.__name__!r}")
+    tables = unpack_schema_targets(targets, method_name="create_all")
+    if pool_mode is PoolMode.TRANSACTION:
+        for tbl in tables:
+            if getattr(tbl, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS:
+                raise QueryBuildError(
+                    f"temp=OnCommit.DELETE_ROWS table {tbl.__name__} is incompatible with "
+                    "pool_mode=PoolMode.TRANSACTION; use temp=OnCommit.DROP instead"
+                )
+    return tables
 
 
 def unpack_schema_targets(

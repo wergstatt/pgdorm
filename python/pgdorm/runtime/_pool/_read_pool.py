@@ -114,12 +114,15 @@ class ReadPool:
             if after_hook is not None:
                 await after_hook(Connection(conn, engine=eng, search_path=sp_str))
 
+        eff_prepared = (
+            cfg.prepared_statements if cfg.prepared_statements is not None else prepared_statements
+        )
         engine = await PoolEngine.create(
             dsn,
             max_size=max_size,
             search_path_sql=sp_sql,
             pool_mode=mode,
-            prepared_statements=prepared_statements,
+            prepared_statements=eff_prepared,
             config=cfg,
             after_connect_adapter=_run_after if after_hook is not None else None,
         )

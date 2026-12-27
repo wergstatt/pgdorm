@@ -81,8 +81,7 @@ def _is_single_pk_predicate(stmt: object, tbl: type[Table] | None) -> bool:
     )
 
 
-def _is_multi_row_capable_dml(stmt: object) -> bool:
-    """Return True if DML could mutate >1 row and needs TX rollback on cardinality error."""
+def _unwrap_dml_stmt(stmt: object) -> object:
     if isinstance(stmt, BoundQuery):
         stmt = (
             getattr(stmt, "query", None)
@@ -90,10 +89,16 @@ def _is_multi_row_capable_dml(stmt: object) -> bool:
             or getattr(stmt, "prepared", stmt)
         )
         stmt = getattr(stmt, "statement", None) or getattr(stmt, "_stmt", stmt)
-    if isinstance(stmt, WithQuery):
+    if isinstance(stmt, WithQuery) or (hasattr(stmt, "ctes") and hasattr(stmt, "query")):
         stmt = getattr(stmt, "query", stmt)
     if isinstance(stmt, Returning):
         stmt = getattr(stmt, "stmt", None) or getattr(stmt, "dml", stmt)
+    return stmt
+
+
+def _is_multi_row_capable_dml(stmt: object) -> bool:
+    """Return True if DML could mutate >1 row and needs TX rollback on cardinality error."""
+    stmt = _unwrap_dml_stmt(stmt)
     if isinstance(stmt, (InsertMany, UpdateMany, Merge)):
         return True
     if isinstance(stmt, Insert):
