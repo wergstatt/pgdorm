@@ -5,14 +5,12 @@ from collections.abc import Mapping
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import (
     BoolCombineNode,
-    CaseNode,
     ColBase,
     ColNode,
     CompareNode,
     ExcludedNode,
     ExprBase,
     ExprNode,
-    FuncNode,
     ParamRef,
     Table,
     UntypedParamRef,
@@ -277,26 +275,7 @@ def _target_conflict_cols(
 def _rewrite_excluded_to_s(node: ExprNode) -> ExprNode:
     if isinstance(node, ExcludedNode):
         return ColNode(table="s", name=node.name, pg_type=node.pg_type)
-    if isinstance(node, CompareNode):
-        return CompareNode(
-            op=node.op,
-            left=_rewrite_excluded_to_s(node.left),
-            right=_rewrite_excluded_to_s(node.right),
-        )
-    if isinstance(node, BoolCombineNode):
-        return BoolCombineNode(
-            op=node.op, items=tuple(_rewrite_excluded_to_s(i) for i in node.items)
-        )
-    if isinstance(node, CaseNode):
-        return CaseNode(
-            whens=tuple(
-                (_rewrite_excluded_to_s(c), _rewrite_excluded_to_s(r)) for c, r in node.whens
-            ),
-            else_expr=_rewrite_excluded_to_s(node.else_expr) if node.else_expr else None,
-        )
-    if isinstance(node, FuncNode):
-        return FuncNode(name=node.name, args=tuple(_rewrite_excluded_to_s(a) for a in node.args))
-    return node
+    return node.map_children(_rewrite_excluded_to_s)
 
 
 def _catalog_nnd_expr(t_ref: str, cset: tuple[str, ...]) -> str:

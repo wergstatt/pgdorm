@@ -191,7 +191,7 @@ def _collect_where_parts(
     prec = 20 if total > 1 else 0
     where_parts = [writer.render_expr(p, parent_prec=prec) for p in expr_preds]
     if sel.seek_spec is not None:
-        seek_sql = _render_seek_predicate(writer, sel)
+        seek_sql = render_seek_predicate(writer, sel)
         if total > 1 and " OR " in seek_sql and not seek_sql.startswith("("):
             seek_sql = f"({seek_sql})"
         where_parts.append(seek_sql)
@@ -348,7 +348,7 @@ def _render_seek_val(writer: SqlWriter, val: object, pg_type: str | None) -> str
     return writer.bind_value(val, pg_type)
 
 
-def _render_seek_predicate(writer: SqlWriter, sel: Select[object]) -> str:
+def render_seek_predicate(writer: SqlWriter, sel: Select[object]) -> str:
     assert sel.seek_spec is not None
     specs = sel.order_by_specs
     vals = sel.seek_spec.values
@@ -445,5 +445,6 @@ __all__ = [
     "compile_select_body",
     "compile_set_op_body",
     "render_cte_list",
+    "render_seek_predicate",
     "validate_row_lock",
 ]

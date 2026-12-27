@@ -11,6 +11,7 @@ from tests.test_support.dorm import (
     FrontDeskNote,
     Guest,
     Room,
+    Species,
     StageGuestFeed,
 )
 from tests.test_support.external_fk_fixtures import TempTreeNode
@@ -300,3 +301,263 @@ def test_chained_cte_and_recursive_cte_probe_nullability() -> None:
     )
     cov_narrow = inspect_coverage(q_narrow)
     assert any(b.kind == "where_predicate" and b.outcome == "unknown" for b in cov_narrow.branches)
+    assert "cte:narrow" not in dict(extract_not_null_cols(q_narrow))
+
+    # 5. WriteCte (whole-table returning, explicit returning + rename, and non-returning DML)
+    w_all = pgd.cte(
+        "w_all",
+        pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest),
+    )
+    nn_w_all = dict(extract_not_null_cols(pgd.with_(w_all, query=pgd.select(w_all))))
+    assert "guest_id" in nn_w_all["cte:w_all"]
+    assert "phone" not in nn_w_all["cte:w_all"]
+
+    w_cols = pgd.cte(
+        "w_cols",
+        pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id, Guest.phone),
+        columns=("gid", "ph"),
+    )
+    nn_w_cols = dict(extract_not_null_cols(pgd.with_(w_cols, query=pgd.select(w_cols))))
+    assert nn_w_cols["cte:w_cols"] == ("gid",)
+
+    w_nullable = pgd.cte(
+        "w_nullable",
+        pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest.phone),
+    )
+    assert "cte:w_nullable" not in dict(
+        extract_not_null_cols(pgd.with_(w_nullable, query=pgd.select(Guest)))
+    )
+
+    # 6. RecursiveCte selecting directly from CteRef (no explicit columns) + empty-base recursive
+    rec_cteref = pgd.recursive_cte(
+        "rec_cteref",
+        base=pgd.select(Guest).columns(Guest.guest_id, Guest.email),
+        step=pgd.select,
+    )
+    assert dict(extract_not_null_cols(pgd.select(rec_cteref)))["cte:rec_cteref"] == (
+        "guest_id",
+        "email",
+    )
+
+    rec_empty_base = pgd.recursive_cte(
+        "rec_empty_base",
+        base=pgd.select(Guest).columns(Guest.phone),
+        step=pgd.select,
+    )
+    assert "cte:rec_empty_base" not in dict(extract_not_null_cols(pgd.select(rec_empty_base)))
+
+
+@pytest.mark.unit
+def test_sql_coverage_probes_desc_seek_excluded_arith_and_merge_rows() -> None:
+    """Verify DESC seek direction, full EXCLUDED->s rewrite, and Merge.using_rows() probes."""
+    # 1. DESC seek_after uses `<`, DESC seek_before uses `>`, and ParamRef renders cleanly.
+    cov_desc_after = inspect_coverage(
+        pgd.select(Guest).order_by(Guest.guest_id.desc()).seek_after(10)
+    )
+    assert cov_desc_after.probe_sql is not None
+    assert "guest_id < $1" in cov_desc_after.probe_sql
+    assert "guest_id > $1" not in cov_desc_after.probe_sql
+
+    cov_desc_before = inspect_coverage(
+        pgd.select(Guest).order_by(Guest.guest_id.desc()).seek_before(10)
+    )
+    assert cov_desc_before.probe_sql is not None
+    assert "guest_id > $1" in cov_desc_before.probe_sql
+
+    pq_seek = pgd.prepare(
+        lambda cur: pgd.select(Guest).order_by(Guest.guest_id.desc()).seek_after(cur)
+    )
+    cov_param_seek = inspect_coverage(pq_seek.bind(cur=42))
+    assert cov_param_seek.probe_sql is not None
+    assert "guest_id < $1" in cov_param_seek.probe_sql
+
+    # 2. ON CONFLICT DO UPDATE rewrites EXCLUDED inside BinaryOp, UnaryOp, Cast, and IsNull.
+    ins_conflict = (
+        pgd.insert(Guest)
+        .values(
+            Guest(
+                first_name="A",
+                last_name="B",
+                email="a@savanna.org",
+                country="KE",
+                peanut_points=5,
+            )
+        )
+        .on_conflict_do_update(
+            Guest.email,
+            peanut_points=pgd.case(
+                (
+                    (pgd.excluded(Guest.peanut_points) + 1) > Guest.peanut_points,
+                    pgd.excluded(Guest.peanut_points) + 1,
+                ),
+                else_=Guest.peanut_points,
+            ),
+            where=(
+                pgd.excluded(Guest.peanut_points).is_not_null()
+                & ((pgd.excluded(Guest.peanut_points) + 1) > Guest.peanut_points)
+                & (pgd.cast(pgd.excluded(Guest.email), str) != "")
+            ),
+        )
+    )
+    cov_ins = inspect_coverage(ins_conflict)
+    assert cov_ins.probe_sql is not None
+    assert "EXCLUDED." not in cov_ins.probe_sql
+    assert "s.peanut_points" in cov_ins.probe_sql
+    assert "s.email" in cov_ins.probe_sql
+
+    # 3. Merge.using_rows() supports dict rows (non-Table), sparse Table rows, and self-table remap.
+    m_dict = (
+        pgd.merge(Guest)
+        .using_rows(
+            [
+                {
+                    "first_name": "A",
+                    "last_name": "B",
+                    "email": "a@savanna.org",
+                    "country": "KE",
+                    "peanut_points": 5,
+                }
+            ]
+        )
+        .on(Guest.email)
+        .when_matched_update(where=Guest.peanut_points > 0, peanut_points=pgd.lit(10))
+    )
+    cov_dict = inspect_coverage(m_dict)
+    assert cov_dict.probe_sql is not None
+    assert "UNNEST()" not in cov_dict.probe_sql
+    assert "t.peanut_points >" in cov_dict.probe_sql
+
+    m_self = (
+        pgd.merge(Guest)
+        .using_rows([Guest(email="a@savanna.org", first_name="A", last_name="B", country="KE")])
+        .on(Guest.email)
+        .when_matched_update(where=Guest.peanut_points > 0, peanut_points=pgd.lit(10))
+    )
+    cov_self = inspect_coverage(m_self)
+    assert cov_self.probe_sql is not None
+    assert "t.peanut_points >" in cov_self.probe_sql
+    assert "s.peanut_points" not in cov_self.probe_sql
+
+    m_stage = (
+        pgd.merge(Guest)
+        .using_rows(
+            [
+                StageGuestFeed(
+                    email="a@savanna.org",
+                    first_name="A",
+                    last_name="B",
+                    species_type_id=Species.SAVANNA,
+                    pillow="feather",
+                )
+            ]
+        )
+        .on((Guest.email, StageGuestFeed.email))
+        .when_matched_update(where=StageGuestFeed.pillow == "feather", peanut_points=pgd.lit(10))
+        .when_not_matched_by_source_delete(where=Guest.peanut_points < 0)
+        .returning(pgd.coalesce(Guest.phone, "none").alias("p"))
+    )
+    cov_stage = inspect_coverage(m_stage)
+    assert cov_stage.probe_sql is not None
+    assert "s.pillow =" in cov_stage.probe_sql
+
+    m_del_ret = (
+        pgd.merge(Guest)
+        .using_rows([{"email": "a@savanna.org"}])
+        .on(Guest.email)
+        .when_matched_delete()
+        .returning(pgd.coalesce(Guest.phone, "none").alias("p"))
+    )
+    assert inspect_coverage(m_del_ret).probe_sql is not None
+
+    # 4. DML coverage branches: optimistic lock, SET+RETURNING exprs, InsertFromSelect,
+    #    nullable/NND ON CONFLICT checks, empty valid_sets, and INSERT RETURNING exprs.
+    assert (
+        inspect_coverage(
+            pgd.update(FrontDeskNote)
+            .set(message="updated")
+            .where((FrontDeskNote.front_desk_note_id == 1) & (pgd.xmin(FrontDeskNote) == 1))
+        ).probe_sql
+        is None
+    )
+    assert (
+        inspect_coverage(
+            pgd.update(Guest)
+            .set(peanut_points=pgd.coalesce(Guest.peanut_points, 0))
+            .where(Guest.guest_id == 1)
+            .returning(Guest.guest_id, pgd.coalesce(Guest.phone, "n/a").alias("ph"))
+        ).probe_sql
+        is not None
+    )
+    assert (
+        inspect_coverage(
+            pgd.delete(Guest)
+            .where(Guest.guest_id == 1)
+            .returning(pgd.coalesce(Guest.phone, "n/a").alias("ph"))
+        ).probe_sql
+        is not None
+    )
+    assert (
+        inspect_coverage(
+            pgd.update(Guest).set(peanut_points=0).allow_full_table(reason="bulk reset")
+        ).probe_sql
+        is None
+    )
+    ins_from_sel = (
+        pgd.insert(StageGuestFeed)
+        .from_select(
+            pgd.select(Guest).columns(
+                Guest.email, Guest.first_name, Guest.last_name, Guest.species_type_id
+            ),
+            columns=(
+                StageGuestFeed.email,
+                StageGuestFeed.first_name,
+                StageGuestFeed.last_name,
+                StageGuestFeed.species_type_id,
+            ),
+        )
+        .on_conflict_do_nothing()
+    )
+    assert inspect_coverage(ins_from_sel).probe_sql is None
+
+    from schema_guardrails import Keycard
+
+    cov_nullable_uq = inspect_coverage(
+        pgd.insert(Keycard)
+        .values(Keycard(keycard_batch_id=1, printed_label="x", nfc_uid="y"))
+        .on_conflict_do_nothing(Keycard.printed_label)
+    )
+    assert cov_nullable_uq.probe_sql is not None
+    assert "indnullsnotdistinct" in cov_nullable_uq.probe_sql
+
+    cov_nnd_uq = inspect_coverage(
+        pgd.insert(Keycard)
+        .values(Keycard(keycard_batch_id=1, printed_label="x", nfc_uid="y"))
+        .on_conflict_do_nothing(Keycard.nfc_uid)
+    )
+    assert cov_nnd_uq.probe_sql is not None
+    assert "IS NOT DISTINCT FROM" in cov_nnd_uq.probe_sql
+
+    cov_no_valid_sets = inspect_coverage(
+        pgd.insert(Keycard)
+        .values(Keycard(keycard_batch_id=1, printed_label="x"))
+        .on_conflict_do_nothing(Keycard.keycard_id)
+    )
+    assert cov_no_valid_sets.probe_sql is None
+
+    cov_ins_ret = inspect_coverage(
+        pgd.insert(Keycard)
+        .values(Keycard(keycard_batch_id=1, printed_label="x"))
+        .returning(
+            Keycard.keycard_id,
+            pgd.coalesce(Keycard.printed_label, "none").alias("code"),
+        )
+    )
+    assert cov_ins_ret.probe_sql is not None
+    assert (
+        inspect_coverage(
+            pgd.insert(Keycard)
+            .values(Keycard(keycard_batch_id=1, printed_label="x"))
+            .returning(Keycard)
+        ).probe_sql
+        is None
+    )

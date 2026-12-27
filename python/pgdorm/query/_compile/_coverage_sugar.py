@@ -2,6 +2,7 @@
 
 from pgdorm.enums import SqlBranchKind
 from pgdorm.query._ast import IncludeSpec, Select, SemiAntiJoinSpec, source_alias_name
+from pgdorm.query._compile._compile_select import render_seek_predicate
 from pgdorm.query._compile._coverage_expr import ProbeItem
 from pgdorm.query._compile._coverage_joins import ProbeCtePart, wrap_array_cte
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
@@ -151,15 +152,13 @@ def emit_sugar_probes(
             description=f"{frag} skipped",
             decision_id=did,
         )
-        col_sql = writer.render_expr(stmt.order_by_specs[0].expr)
-        val_ph = writer.bind_value(stmt.seek_spec.values[0], None)
-        op = "<" if stmt.seek_spec.before else ">"
+        seek_sql = render_seek_predicate(writer, stmt)
         parts.append(
             wrap_array_cte(
                 len(parts),
                 [
-                    ProbeItem(ba.index, f"({col_sql} {op} {val_ph}) IS TRUE"),
-                    ProbeItem(bb.index, f"({col_sql} {op} {val_ph}) IS NOT TRUE"),
+                    ProbeItem(ba.index, f"({seek_sql}) IS TRUE"),
+                    ProbeItem(bb.index, f"({seek_sql}) IS NOT TRUE"),
                 ],
                 base_from,
             )

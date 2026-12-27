@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import ExprNode, TableInfo
 from pgdorm.query._ast import Merge, MergeWhenClause, Select, source_alias_name
+from pgdorm.query._compile._compile_merge import render_merge_using_rows
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
@@ -26,7 +27,6 @@ from pgdorm.query._compile._coverage_types import ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import (
     Sql,
-    format_unnest_with_ordinality,
     render_sql_template,
 )
 from pgdorm.query._compile._writer import SqlWriter
@@ -48,22 +48,9 @@ def _merge_source_cte(
     if stmt.source_rows:
         row_cls = stmt.source_row_type or type(stmt.source_rows[0])
         meta = TableInfo.try_of(row_cls)
-        cols_map = meta.columns if meta is not None else {}
-        col_names = tuple(n for n, c in cols_map.items() if c.generated is None)
-        phs = [
-            writer.bind_value(
-                [getattr(r, n, None) for r in stmt.source_rows],
-                (
-                    cols_map[n].pg_type
-                    if cols_map[n].pg_type.endswith("[]")
-                    else f"{cols_map[n].pg_type}[]"
-                ),
-            )
-            for n in col_names
-        ]
         src_alias = meta.table if meta is not None and meta.table else "s"
-        unnest_sql = format_unnest_with_ordinality(phs, col_names, alias="_ms", ordinality_col=None)
-        return render_sql_template(t"  SELECT * FROM {Sql(unnest_sql)}"), src_alias
+        using_sql, _ = render_merge_using_rows(writer, stmt)
+        return render_sql_template(t"  SELECT * FROM {Sql(using_sql)}"), src_alias
     if isinstance(stmt.source, Select):
         return f"  {render_subq(writer, stmt.source, False)}", "s"
     src_sql = render_from_source(writer, stmt.source)
@@ -181,7 +168,10 @@ def emit_merge_probes(
     t_ref = writer.format_table_ref(stmt.table)
     has_by_source = any(c.match_kind == "not_matched_by_source" for c in stmt.when_clauses)
     join_kw = "FULL JOIN" if has_by_source else "LEFT JOIN"
-    w = share_writer(writer, qualify=True, alias_remap={tbl_name: "t", src_alias: "s"})
+    remap = {tbl_name: "t"}
+    if src_alias != tbl_name:
+        remap[src_alias] = "s"
+    w = share_writer(writer, qualify=True, alias_remap=remap)
     on_sql, t_key_col = _merge_on_and_key(stmt, w)
 
     s_marker = "s._cov_s IS NOT NULL" if has_by_source else "true"

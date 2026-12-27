@@ -117,7 +117,7 @@ def _render_merge_using(
     render_any_stmt: Callable[[SqlWriter, object, bool], str],
 ) -> tuple[str, tuple[str, ...]]:
     if mrg.source_rows:
-        return _render_merge_using_rows(writer, mrg)
+        return render_merge_using_rows(writer, mrg)
     src = mrg.source
     if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
         return f"{quote_ident(src.name)} AS s", tuple(src._projected_cols.keys())
@@ -182,7 +182,7 @@ def _render_merge_using_values(
     return f"(\n{indent_sql(sub)}\n) AS s({cols_s})", tuple(col_names)
 
 
-def _render_merge_using_rows(
+def render_merge_using_rows(
     writer: SqlWriter, mrg: Merge[object, object]
 ) -> tuple[str, tuple[str, ...]]:
     row_cls = mrg.source_row_type or mrg.table

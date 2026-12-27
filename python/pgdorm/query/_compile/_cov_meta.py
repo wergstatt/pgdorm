@@ -23,6 +23,7 @@ from pgdorm.model import (
 )
 from pgdorm.query._ast import (
     Cte,
+    CteRef,
     Delete,
     FuncSelect,
     FuncSource,
@@ -340,25 +341,29 @@ def _record_cte_not_null(
     range_map: dict[str, tuple[str, ...]],
 ) -> None:
     key = f"cte:{cte_obj.name}"
-    if isinstance(cte_obj, Cte):
+    if isinstance(cte_obj, (Cte, WriteCte)):
         _walk_cov_stmt(cte_obj.query, nn_map, range_map)
         cols = _infer_query_non_null_cols(cte_obj.query, nn_map, explicit_names=cte_obj.columns)
         if cols:
             nn_map[key] = cols
-    elif isinstance(cte_obj, WriteCte):
-        _walk_cov_stmt(cte_obj.query, nn_map, range_map)
     else:
         _walk_cov_stmt(cte_obj.base, nn_map, range_map)
-        base_nn = _infer_query_non_null_cols(cte_obj.base, nn_map, explicit_names=cte_obj.columns)
-        if base_nn:
-            nn_map[key] = base_nn
+        cur = _infer_query_non_null_cols(cte_obj.base, nn_map, explicit_names=cte_obj.columns)
+        if cur:
+            nn_map[key] = cur
         _walk_cov_stmt(cte_obj.step, nn_map, range_map)
-        step_nn = _infer_query_non_null_cols(cte_obj.step, nn_map, explicit_names=cte_obj.columns)
-        inter = tuple(c for c in base_nn if c in set(step_nn))
-        if inter:
-            nn_map[key] = inter
-        else:
-            nn_map.pop(key, None)
+        while cur:
+            step_nn = set(
+                _infer_query_non_null_cols(cte_obj.step, nn_map, explicit_names=cte_obj.columns)
+            )
+            nxt = tuple(c for c in cur if c in step_nn)
+            if nxt == cur:
+                break
+            cur = nxt
+            if cur:
+                nn_map[key] = cur
+            else:
+                nn_map.pop(key, None)
 
 
 def _infer_query_non_null_cols(
@@ -376,6 +381,16 @@ def _infer_query_non_null_cols(
         return tuple(c for c in left if c in right_set)
     if isinstance(query, Select):
         return _infer_select_non_null_cols(query, nn_map, explicit_names=explicit_names)
+    if isinstance(query, Returning):
+        if len(query.returning_items) == 1 and is_concrete_table(query.returning_items[0]):
+            return table_not_null_cols(unwrap_table_cls(query.returning_items[0]))
+        return _explicit_non_null_cols(
+            query.returning_items,
+            nn_map,
+            set(),
+            has_grouping_sets=False,
+            explicit_names=explicit_names,
+        )
     return ()
 
 
@@ -426,7 +441,7 @@ def _infer_select_non_null_cols(
         if source_alias_name(src) in outer_aliases:
             return ()
         return table_not_null_cols(unwrap_table_cls(src))
-    if isinstance(src, (Cte, WriteCte, RecursiveCte)) and src.name not in outer_aliases:
+    if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)) and src.name not in outer_aliases:
         return nn_map.get(f"cte:{src.name}", ())
     return ()
 
