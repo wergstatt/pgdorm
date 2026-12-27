@@ -1,4 +1,4 @@
-"""FFI encoder matrix, reloadable cache regression, checked DDL, and wire error hierarchy tests."""
+"""Parameter encoder matrix, checked DDL, and wire error hierarchy tests."""
 
 import asyncio
 import math
@@ -73,7 +73,7 @@ def _compile_param_roundtrip(value: PgValue, pg_type: str) -> tuple[str, object]
 
 
 # ---------------------------------------------------------------------------
-# 1. Exhaustive 5th-encoder (`pgdorm_py::convert`) FFI matrix
+# 1. Exhaustive typed parameter encoder & DDL literal matrix
 # ---------------------------------------------------------------------------
 
 _ENCODER_CASES: tuple[tuple[str, str, PgValue, str, object], ...] = (
@@ -344,7 +344,7 @@ _ENCODER_CASES: tuple[tuple[str, str, PgValue, str, object], ...] = (
     _ENCODER_CASES,
     ids=[c[0] for c in _ENCODER_CASES],
 )
-def test_ffi_convert_matrix_roundtrip_and_ddl(
+def test_encoder_matrix_roundtrip_and_ddl(
     case_id: str,
     pg_type: str,
     value: PgValue,
@@ -366,7 +366,7 @@ def test_ffi_convert_matrix_roundtrip_and_ddl(
         ("numeric", Decimal("NaN"), "'NaN'::numeric"),
     ],
 )
-def test_ffi_convert_matrix_nan_roundtrip(pg_type: str, value: PgValue, expected_ddl: str) -> None:
+def test_encoder_matrix_nan_roundtrip(pg_type: str, value: PgValue, expected_ddl: str) -> None:
     ddl_sql, rt = _compile_param_roundtrip(value, pg_type)
     assert ddl_sql == expected_ddl
     if isinstance(rt, Decimal):
@@ -418,7 +418,7 @@ def test_convert_matrix_error_bounds(
 ) -> None:
     _ = case_id
     with pytest.raises(exc_type, match=match):
-        pgd.compile(pgd.select_expr(pgd.lit(value, pg_type=pg_type)))  # ty: ignore[invalid-argument-type]
+        pgd.compile(pgd.select_expr(pgd.lit(value, pg_type=pg_type)))
 
 
 @pytest.mark.unit
