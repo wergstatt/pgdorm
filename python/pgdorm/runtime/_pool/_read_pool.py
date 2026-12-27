@@ -95,8 +95,9 @@ def normalize_search_path_arg(
         return None, None
     if isinstance(search_path, str):
         parts = [p.strip() for p in search_path.split(",") if p.strip()]
-        primary = parts[0] if len(parts) == 1 else None
-        return primary, format_search_path(search_path)
+        if len(parts) == 1:
+            return parts[0], format_search_path(parts[0])
+        return None, format_search_path(parts)
     items = list(search_path)
     if not items:
         return None, None

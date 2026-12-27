@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Self
+from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.model import JsonValue
 from pgdorm.runtime._primitives._options import WireFlushInfo
@@ -50,9 +50,16 @@ class TraceRecorder:
         return tuple(self._events)
 
 
+@runtime_checkable
+class _HasPoolId(Protocol):
+    pool_id: int
+
+
 def _pool_id_of(obj: object) -> int:
     if isinstance(obj, int):
         return obj
+    if isinstance(obj, _HasPoolId):
+        return obj.pool_id
     return id(obj)
 
 

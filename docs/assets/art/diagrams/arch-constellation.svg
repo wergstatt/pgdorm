@@ -1,4 +1,4 @@
-<!-- archmap source sha256=827bb0c0f39808a39d9bf6f51c47105191fa4bc62e4ec66b15b406c8067f05dc -->
+<!-- archmap source sha256=74129fd747329bb277d1bf4f9f9451d9e79ac98370c3f4e8fd2bd45f4afc7f31 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 810" role="img" aria-label="pgdorm Pure-Python Architectural Constellation" style="max-width:1440px;margin-inline:auto">
 <style>
 .dorm-constellation{--dc-bg:#fffdf8;--dc-panel:#f5f0e6;--dc-ink:#1e1915;--dc-muted:#61564c;--dc-line:#d4cab8;--dc-c-cg:#7b4b94;--dc-c-test:#b37412;--dc-c-fac:#475569;--dc-c-mig:#146352;--dc-c-rt:#1e508c;--dc-c-qry:#24608d;--dc-c-mod:#2f649c;--dc-c-enum:#163b68;--dc-c-cmp:#334155;--dc-t-cg:#f3edf8;--dc-t-test:#fbf1d9;--dc-t-fac:#f1f5f9;--dc-t-mig:#e3f2ed;--dc-t-rt:#e6eef8;--dc-t-qry:#e8f0f6;--dc-t-mod:#eaf1f8;--dc-t-enum:#e3ebf5;--dc-t-cmp:#edf2f7;--dc-d0:0.42;--dc-d1:0.62;--dc-d2:0.82;--dc-d3:1.00;font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -123,7 +123,7 @@
   <text x="68.0" y="434.8" class="sub-lbl">_ast</text>
   <line class="band-sep" x1="64.0" y1="449.5" x2="682.0" y2="449.5"/>
   <text x="68.0" y="466.6" class="sub-lbl">_clauses</text>
-  <rect class="hull-py-runtime" x="750.0" y="330.0" width="634.0" height="170.0" rx="10"><title>pgdorm.runtime: 60 files, 2,227 symbols</title></rect>
+  <rect class="hull-py-runtime" x="750.0" y="330.0" width="634.0" height="170.0" rx="10"><title>pgdorm.runtime: 60 files, 2,230 symbols</title></rect>
   <rect class="bar-py-runtime" x="750.0" y="330.0" width="4.5" height="170.0" rx="2.2"/>
   <text x="762.0" y="348.0" class="card-hdr">pgdorm.runtime</text>
   <text x="1374.0" y="348.0" text-anchor="end" class="card-cnt">60f</text>
@@ -271,10 +271,10 @@
   <path class="intra edge-py-runtime" d="M1211.6,421.2 Q1052.7,389.3 893.7,420.9"/>
   <path class="intra edge-py-runtime" d="M1252.4,447.3 Q1156.0,429.0 1060.1,449.2"/>
   <path class="intra edge-py-runtime" d="M1237.5,389.7 Q1142.8,401.7 1060.1,449.2"/>
+  <path class="intra edge-py-runtime" d="M866.2,405.9 Q958.8,446.9 1060.1,449.2"/>
   <path class="intra edge-py-runtime" d="M871.9,387.9 Q895.1,393.5 918.8,389.7"/>
   <path class="intra edge-py-runtime" d="M1004.7,371.1 Q1094.9,398.5 1188.6,389.1"/>
   <path class="intra edge-py-runtime" d="M1105.4,421.7 Q1054.5,411.0 1003.5,420.8"/>
-  <path class="intra edge-py-runtime" d="M866.2,405.9 Q958.8,446.9 1060.1,449.2"/>
   <path class="intra edge-py-runtime" d="M1082.8,407.0 Q1067.2,425.8 1060.1,449.2"/>
   <path class="intra edge-py-runtime" d="M1252.4,447.3 Q1081.6,413.7 911.1,448.4"/>
   <path class="intra edge-py-runtime" d="M1103.7,469.5 Q985.6,436.7 864.0,451.9"/>
@@ -576,14 +576,14 @@
   <circle class="dot dot-py-runtime d3" cx="1012.3" cy="451.0" r="4.5"><title>python/pgdorm/runtime/_primitives/_driver_conn.py (87 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1204.7" cy="469.1" r="2.9"><title>python/pgdorm/runtime/_primitives/_driver_listener.py (14 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1294.6" cy="467.4" r="2.6"><title>python/pgdorm/runtime/_primitives/_driver_stream.py (7 symbols)</title></circle>
-  <circle class="dot dot-py-runtime d3" cx="1252.4" cy="447.3" r="3.9"><title>python/pgdorm/runtime/_primitives/_engine.py (52 symbols)</title></circle>
+  <circle class="dot dot-py-runtime d3" cx="1252.4" cy="447.3" r="3.9"><title>python/pgdorm/runtime/_primitives/_engine.py (53 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1103.3" cy="450.1" r="4.4"><title>python/pgdorm/runtime/_primitives/_errors.py (78 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1156.9" cy="450.2" r="4.2"><title>python/pgdorm/runtime/_primitives/_explain.py (66 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1204.3" cy="451.2" r="4.1"><title>python/pgdorm/runtime/_primitives/_hydrate.py (60 symbols)</title></circle>
-  <circle class="dot dot-py-runtime d3" cx="915.2" cy="470.7" r="3.5"><title>python/pgdorm/runtime/_primitives/_hydrate_jsonb_coerce.py (34 symbols)</title></circle>
+  <circle class="dot dot-py-runtime d3" cx="963.2" cy="470.7" r="3.5"><title>python/pgdorm/runtime/_primitives/_hydrate_jsonb_coerce.py (34 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1296.7" cy="450.2" r="3.9"><title>python/pgdorm/runtime/_primitives/_hydrate_nested.py (51 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="862.2" cy="469.1" r="3.6"><title>python/pgdorm/runtime/_primitives/_hydrate_targets.py (36 symbols)</title></circle>
-  <circle class="dot dot-py-runtime d3" cx="958.0" cy="468.0" r="3.5"><title>python/pgdorm/runtime/_primitives/_listen.py (34 symbols)</title></circle>
+  <circle class="dot dot-py-runtime d3" cx="1006.0" cy="468.0" r="3.5"><title>python/pgdorm/runtime/_primitives/_listen.py (34 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="911.1" cy="448.4" r="5.0"><title>python/pgdorm/runtime/_primitives/_options.py (120 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1250.8" cy="469.4" r="2.9"><title>python/pgdorm/runtime/_primitives/_partition_verify.py (13 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="864.0" cy="451.9" r="5.0"><title>python/pgdorm/runtime/_primitives/_pg_codecs.py (121 symbols)</title></circle>
@@ -591,7 +591,7 @@
   <circle class="dot dot-py-runtime d3" cx="1349.8" cy="450.2" r="3.8"><title>python/pgdorm/runtime/_primitives/_pg_loaders.py (48 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1157.8" cy="468.9" r="3.3"><title>python/pgdorm/runtime/_primitives/_pipe_handle.py (26 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1055.6" cy="466.7" r="3.5"><title>python/pgdorm/runtime/_primitives/_shortcuts.py (32 symbols)</title></circle>
-  <circle class="dot dot-py-runtime d3" cx="1006.2" cy="466.0" r="3.5"><title>python/pgdorm/runtime/_primitives/_trace.py (33 symbols)</title></circle>
+  <circle class="dot dot-py-runtime d3" cx="910.2" cy="466.0" r="3.6"><title>python/pgdorm/runtime/_primitives/_trace.py (35 symbols)</title></circle>
   <circle class="dot dot-py-runtime d3" cx="1060.1" cy="449.2" r="4.5"><title>python/pgdorm/runtime/_primitives/_wire_types.py (84 symbols)</title></circle>
   <circle class="dot dot-py-runtime d2" cx="1305.5" cy="433.8" r="2.4"><title>python/pgdorm/runtime/_sql_cov/__init__.py (1 symbols)</title></circle>
   <circle class="dot dot-py-runtime d2" cx="911.7" cy="433.6" r="3.2"><title>python/pgdorm/runtime/_sql_cov/_export_formats.py (20 symbols)</title></circle>

@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import inspect
+import itertools
 import os
 import threading
 import time
@@ -113,7 +114,7 @@ def format_search_path(search_path: str | list[str] | tuple[str, ...] | None) ->
     if search_path is None:
         return None
     if isinstance(search_path, str):
-        return quote_pg_ident(search_path)
+        return f"{quote_pg_ident(search_path)}, public"
     if not search_path:
         return None
     return ", ".join(quote_pg_ident(s) for s in search_path)
@@ -192,6 +193,8 @@ class PoolEngine:
         "tls_active",
     )
 
+    _id_seq = itertools.count(1)
+
     def __init__(
         self,
         dsn: str,
@@ -202,7 +205,7 @@ class PoolEngine:
         prepared_statements: bool,
         config: PoolConfig,
     ) -> None:
-        self.pool_id = id(self)
+        self.pool_id = next(self._id_seq)
         self._created_pid = os.getpid()
         self._dsn_raw = dsn
         self._max_size, self._search_path_sql = max_size, search_path_sql

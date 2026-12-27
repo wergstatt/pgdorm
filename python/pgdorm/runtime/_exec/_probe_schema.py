@@ -94,6 +94,16 @@ def merge_probe_flushes(
         wall += f.wall_us
     if not stmts and err_sqlstate is None:
         return None
+    if err_sqlstate is not None:
+        stmts = [
+            ExecutedStmtInfo(
+                sql=s.sql,
+                op_tag=s.op_tag,
+                shape_hash=s.shape_hash,
+                prepared_hit=s.prepared_hit,
+            )
+            for s in stmts
+        ]
     return BatchFlushSummary(
         sync_count=1,
         wall_us=max(1, wall),
