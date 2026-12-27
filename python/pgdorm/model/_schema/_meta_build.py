@@ -1,6 +1,6 @@
 """Metaclass finalization & IR spec helpers for `TableMeta` (abstract, concrete, STI)."""
 
-from collections.abc import Mapping
+from dataclasses import replace
 
 from pgdorm.enums import OnCommit, UniqueNulls
 from pgdorm.model._expr import (
@@ -13,12 +13,13 @@ from pgdorm.model._expr import (
     validate_schema_name,
     validate_snake_ident,
 )
-from pgdorm.model._fields import ColBase
 from pgdorm.model._rules import (
     ColumnIrSpec,
     TableIrSpec,
     resolve_constraints,
     resolve_policies,
+    set_table_meta,
+    table_info,
 )
 from pgdorm.model._schema._meta_opts import (
     InheritedTableMeta,
@@ -42,12 +43,6 @@ from pgdorm.model._schema._table_build import (
     validate_primary_key_rules,
 )
 
-
-def _set_attrs(cls: type[object], attrs: Mapping[str, object]) -> None:
-    for k, v in attrs.items():
-        type.__setattr__(cls, k, v)
-
-
 _INTERNAL_SCHEMA_MODULES: tuple[str, ...] = ("pgdorm.migrate.", "pgdorm.codegraph.")
 
 
@@ -64,6 +59,12 @@ def finalize_abstract_table(
     if eff_schema is not None:
         allow_reserved = cls.__module__.startswith(_INTERNAL_SCHEMA_MODULES)
         validate_schema_name(eff_schema, allow_reserved=allow_reserved)
+    tbl_name = to_snake_case(cls.__name__)
+    set_table_meta(
+        cls,
+        replace(table_info(cls), schema=eff_schema, table=tbl_name),
+        ("schema", "table"),
+    )
     cols, col_order, _ = build_table_columns(
         cls,
         own_anns,
@@ -74,19 +75,19 @@ def finalize_abstract_table(
         is_temp=False,
         mode="abstract",
     )
-    _set_attrs(
+    rls_en = bool(opts.rls)
+    rls_fc = bool(opts.force_rls) if opts.force_rls is not None else rls_en
+    set_table_meta(
         cls,
-        {
-            "__pg_schema__": eff_schema,
-            "__pg_table__": to_snake_case(cls.__name__),
-            "__pg_columns__": cols,
-            "__pg_column_order__": tuple(col_order),
-            "__pg_field_specs__": {**inh.specs, **own_specs},
-            "__pg_rls_enabled__": bool(opts.rls),
-            "__pg_rls_forced__": bool(opts.force_rls)
-            if opts.force_rls is not None
-            else bool(opts.rls),
-        },
+        replace(
+            table_info(cls),
+            columns=cols,
+            column_order=tuple(col_order),
+            field_specs={**inh.specs, **own_specs},
+            rls_enabled=rls_en,
+            rls_forced=rls_fc,
+        ),
+        ("columns", "column_order", "field_specs", "rls_enabled", "rls_forced"),
     )
     for cname, c in cols.items():
         setattr(cls, cname, c)
@@ -129,17 +130,27 @@ def finalize_concrete_table(
         cls, eff_schema, temp=opts.temp, read_only=opts.read_only
     )
     merged_specs = {**inh.specs, **own_specs}
-    _set_attrs(
+    set_table_meta(
         cls,
-        {
-            "__pg_schema__": resolved_schema,
-            "__pg_table__": tbl_name,
-            "__pg_sti_root__": None,
-            "__pg_variant__": None,
-            "__pg_variants__": {},
-            "__pg_variant_own_cols__": {},
-            "__pg_variant_required_cols__": {},
-        },
+        replace(
+            table_info(cls),
+            schema=resolved_schema,
+            table=tbl_name,
+            sti_root=None,
+            variant=None,
+            variants={},
+            variant_own_cols={},
+            variant_required_cols={},
+        ),
+        (
+            "schema",
+            "table",
+            "sti_root",
+            "variant",
+            "variants",
+            "variant_own_cols",
+            "variant_required_cols",
+        ),
     )
 
     cols, col_order, _ = build_table_columns(
@@ -156,25 +167,38 @@ def finalize_concrete_table(
     for cname, c in cols.items():
         c._bit = col_bits[cname]
         setattr(cls, cname, c)
-    _set_attrs(
+    set_table_meta(
         cls,
-        {
-            "__pg_columns__": cols,
-            "__pg_column_order__": tuple(col_order),
-            "__pg_base_col_names__": frozenset(col_order),
-            "__pg_col_bits__": col_bits,
-            "__pg_field_specs__": merged_specs,
-            "__pg_pk_order__": tuple(c for c in col_order if cols[c].primary_key),
-            "__pg_inheritance__": resolve_discriminator_info(cls, merged_specs),
-            "__pg_generated__": resolve_generated_columns(cls, cols, merged_specs),
-            "__pg_preserved_constraints__": resolve_preserved_constraints(cls),
-        },
+        replace(
+            table_info(cls),
+            columns=cols,
+            column_order=tuple(col_order),
+            base_col_names=frozenset(col_order),
+            col_bits=col_bits,
+            field_specs=merged_specs,
+            pk_order=tuple(c for c in col_order if cols[c].primary_key),
+            inheritance=resolve_discriminator_info(cls, merged_specs),
+            generated=resolve_generated_columns(cls, cols, merged_specs),
+            preserved_constraints=resolve_preserved_constraints(cls),
+        ),
+        (
+            "columns",
+            "column_order",
+            "base_col_names",
+            "col_bits",
+            "field_specs",
+            "pk_order",
+            "inheritance",
+            "generated",
+            "preserved_constraints",
+        ),
     )
     resolve_constraints(cls, cols, col_order)
     validate_primary_key_rules(
         cls, cols, col_order, is_read_only=opts.read_only, is_temp=opts.temp is not None
     )
-    type.__setattr__(cls, "__pg_filters__", resolve_default_filters(cls))
+    filters = resolve_default_filters(cls)
+    set_table_meta(cls, replace(table_info(cls), filters=filters), ("filters",))
     resolve_policies(
         cls,
         rls=opts.rls,
@@ -185,7 +209,7 @@ def finalize_concrete_table(
         is_read_only=opts.read_only,
         is_sti_variant=False,
     )
-    type.__setattr__(cls, "__pg_field_specs__", {})
+    set_table_meta(cls, replace(table_info(cls), field_specs={}), ("field_specs",))
 
 
 def finalize_sti_variant(
@@ -198,7 +222,9 @@ def finalize_sti_variant(
     parent = inh.concrete_parent
     if parent is None:
         raise SchemaLintError(f"{cls.__name__}: `variant=` requires subclassing a concrete Table.")
-    root: type[object] = getattr(parent, "__pg_sti_root__", None) or parent
+    parent_meta = table_info(parent)
+    root: type[object] = parent_meta.sti_root or parent
+    root_meta = table_info(root)
     raw_gen = [k for k, sp in own_specs.items() if sp.generated_mode is not None]
     raw_stamps = [k for k, sp in own_specs.items() if sp.is_created_at or sp.is_updated_at]
     raw_def_sql = [
@@ -208,19 +234,21 @@ def finalize_sti_variant(
         cls.__name__, root, opts.variant, opts.rls, raw_gen, raw_stamps, raw_def_sql
     )
 
-    _set_attrs(
+    set_table_meta(
         cls,
-        {
-            "__pg_schema__": getattr(root, "__pg_schema__", None),
-            "__pg_table__": getattr(root, "__pg_table__", ""),
-            "__pg_sti_root__": root,
-            "__pg_variant__": opts.variant,
-            "__pg_inheritance__": getattr(root, "__pg_inheritance__", None),
-            "__pg_pk_order__": getattr(root, "__pg_pk_order__", ()),
-        },
+        replace(
+            table_info(cls),
+            schema=root_meta.schema,
+            table=root_meta.table,
+            sti_root=root,
+            variant=opts.variant,
+            inheritance=root_meta.inheritance,
+            pk_order=root_meta.pk_order,
+        ),
+        ("schema", "table", "sti_root", "variant", "inheritance", "pk_order"),
     )
 
-    base_names: frozenset[str] = getattr(root, "__pg_base_col_names__", frozenset())
+    base_names = root_meta.base_col_names
     base_cols = {k: v for k, v in inh.cols.items() if k in base_names}
     base_order = [k for k in inh.order if k in base_names]
     cols, col_order, own_built = build_table_columns(
@@ -235,17 +263,27 @@ def finalize_sti_variant(
     )
     for cname, c in cols.items():
         setattr(cls, cname, c)
-    _set_attrs(
+    set_table_meta(
         cls,
-        {
-            "__pg_columns__": cols,
-            "__pg_column_order__": tuple(col_order),
-            "__pg_col_bits__": {c: 1 << i for i, c in enumerate(col_order)},
-            "__pg_filters__": resolve_default_filters(cls),
-            "__pg_rls_enabled__": False,
-            "__pg_rls_forced__": False,
-            "__pg_resolved_policies__": (),
-        },
+        replace(
+            table_info(cls),
+            columns=cols,
+            column_order=tuple(col_order),
+            col_bits={c: 1 << i for i, c in enumerate(col_order)},
+            filters=resolve_default_filters(cls),
+            rls_enabled=False,
+            rls_forced=False,
+            resolved_policies=(),
+        ),
+        (
+            "columns",
+            "column_order",
+            "col_bits",
+            "filters",
+            "rls_enabled",
+            "rls_forced",
+            "resolved_policies",
+        ),
     )
 
     own_required = [
@@ -260,19 +298,21 @@ def finalize_sti_variant(
 
 
 def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
-    if getattr(cls, "__pg_abstract__", False):
+    cls_meta = table_info(cls)
+    if cls_meta.abstract:
         raise TypeError(f"Cannot build IR spec for abstract mixin {cls.__name__}.")
-    if getattr(cls, "__pg_read_only__", False):
+    if cls_meta.read_only:
         raise SchemaLintError(
             f"Cannot generate DDL IR spec for read_only=True table {cls.__name__}."
         )
-    root: type[object] = getattr(cls, "__pg_sti_root__", None) or cls
-    tbl_name = str(getattr(root, "__pg_table__", ""))
-    cols: dict[str, ColBase] = getattr(root, "__pg_columns__", {})
-    col_order: tuple[str, ...] = getattr(root, "__pg_column_order__", ())
-    pk_order: tuple[str, ...] = tuple(getattr(root, "__pg_pk_order__", ()))
-    base_names: frozenset[str] = getattr(root, "__pg_base_col_names__", frozenset())
-    is_sti = getattr(root, "__pg_inheritance__", None) is not None
+    root = cls_meta.sti_root or cls
+    root_meta = table_info(root)
+    tbl_name = root_meta.table
+    cols = root_meta.columns
+    col_order = root_meta.column_order
+    pk_order = root_meta.pk_order
+    base_names = root_meta.base_col_names
+    is_sti = root_meta.inheritance is not None
     col_specs = tuple(
         ColumnIrSpec(
             name=cols[cn].name,
@@ -298,28 +338,28 @@ def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
         )
         for cn in col_order
     )
-    all_checks = (*getattr(root, "__pg_resolved_checks__", ()), *build_sti_inheritance_checks(root))
+    all_checks = (*root_meta.resolved_checks, *build_sti_inheritance_checks(root))
     return TableIrSpec(
-        schema=getattr(root, "__pg_schema__", None),
+        schema=root_meta.schema,
         name=tbl_name,
         columns=col_specs,
         pk_order=pk_order,
         pk_name=auto_pk_ident(tbl_name, pk_order) if pk_order else None,
-        foreign_keys=tuple(getattr(root, "__pg_resolved_fks__", ())),
-        unique_constraints=tuple(getattr(root, "__pg_resolved_uniques__", ())),
-        indexes=tuple(getattr(root, "__pg_resolved_indexes__", ())),
-        temporal_constraints=tuple(getattr(root, "__pg_resolved_temporal__", ())),
-        excludes=tuple(getattr(root, "__pg_resolved_excludes__", ())),
+        foreign_keys=root_meta.resolved_fks,
+        unique_constraints=root_meta.resolved_uniques,
+        indexes=root_meta.resolved_indexes,
+        temporal_constraints=root_meta.resolved_temporal,
+        excludes=root_meta.resolved_excludes,
         checks=all_checks,
-        partition_by=getattr(root, "__pg_partition_by__", None),
-        external_partition=getattr(root, "__pg_external_partition__", None) is not None,
-        temp_mode=getattr(root, "__pg_temp_mode__", None),
-        unlogged=bool(getattr(root, "__pg_unlogged__", False)),
-        comment=getattr(root, "__pg_comment__", None),
-        preserved_constraints=tuple(getattr(root, "__pg_preserved_constraints__", ())),
-        rls_enabled=bool(getattr(root, "__pg_rls_enabled__", False)),
-        rls_forced=bool(getattr(root, "__pg_rls_forced__", False)),
-        policies=tuple(getattr(root, "__pg_resolved_policies__", ())),
+        partition_by=root_meta.partition_by,
+        external_partition=root_meta.external_partition is not None,
+        temp_mode=root_meta.temp_mode,
+        unlogged=root_meta.unlogged,
+        comment=root_meta.comment,
+        preserved_constraints=root_meta.preserved_constraints,
+        rls_enabled=root_meta.rls_enabled,
+        rls_forced=root_meta.rls_forced,
+        policies=root_meta.resolved_policies,
     )
 
 

@@ -199,6 +199,7 @@ from pgdorm.model._expr._setting import (
     UntypedParamRef,
     WindowFrame,
 )
+from pgdorm.model._expr._table_meta import TableMetaBase, try_table_meta
 from pgdorm.model._expr._types import (
     ResolvedType,
     infer_scalar_pg_type,
@@ -291,6 +292,7 @@ __all__ = [
     "SettingBase",
     "SlotBinder",
     "SubqueryNode",
+    "TableMetaBase",
     "TableRowNode",
     "Tid",
     "Timestamp",
@@ -371,6 +373,7 @@ __all__ = [
     "to_snake_case",
     "to_tsquery",
     "to_tsvector",
+    "try_table_meta",
     "ts_headline",
     "ts_rank",
     "ts_rank_cd",

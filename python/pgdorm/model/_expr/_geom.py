@@ -4,6 +4,8 @@ import math
 import re
 from collections.abc import Sequence
 
+from pgdorm.model._expr._setting import TypeDecorator
+
 _FLOAT_PAT = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 _POINT_RE = re.compile(rf"^\s*\(\s*({_FLOAT_PAT})\s*,\s*({_FLOAT_PAT})\s*\)\s*$")
 _BOX_RE = re.compile(
@@ -185,7 +187,7 @@ def _split_pg_geom_array(text: str, *, sep: str) -> list[str | None]:
     return out
 
 
-class _PointCodec:
+class _PointCodec(TypeDecorator[object, object]):
     impl = "custom:point"
 
     def process_bind_param(self, value: object) -> str:
@@ -201,7 +203,7 @@ class _PointCodec:
         return parse_pg_point(value)
 
 
-class _BoxCodec:
+class _BoxCodec(TypeDecorator[object, object]):
     impl = "custom:box"
 
     def process_bind_param(self, value: object) -> str:
@@ -217,7 +219,7 @@ class _BoxCodec:
         return parse_pg_box(value)
 
 
-class _GeomArrayCodec[T]:
+class _GeomArrayCodec[T](TypeDecorator[object, object]):
     def __init__(
         self,
         elem_codec: _PointCodec | _BoxCodec,

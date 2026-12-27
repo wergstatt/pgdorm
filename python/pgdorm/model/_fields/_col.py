@@ -1,8 +1,9 @@
 """Column descriptors (`ColBase`, `Col[T]`, `BoundCol[OwnerT, T]`) and FK metadata."""
 
 import weakref
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, overload
+from typing import Any, ClassVar, overload
 
 from pgdorm.enums import DeferMode, GeneratedMode, OnDelete
 from pgdorm.model._expr import (
@@ -18,8 +19,10 @@ from pgdorm.model._expr import (
     ResolvedType,
     SchemaLintError,
     SlotBinder,
+    TypeDecorator,
     UnsetType,
     _FieldSpec,
+    try_table_meta,
 )
 
 type _AnyCol = Any  # typing-boundary: unparameterized ColBase default for invariant Expr[T]
@@ -109,6 +112,8 @@ class SetNull:
 
 class ColBase[T = _AnyCol](Expr[T]):
     """Runtime column descriptor on a `Table` or `TypeTable`."""
+
+    _mask_updater: ClassVar[Callable[[object, int], None]]
 
     __slots__ = (
         "_bit",
@@ -214,16 +219,16 @@ class ColBase[T = _AnyCol](Expr[T]):
     def qualifier(self) -> str:
         if self.table_alias is not None:
             return self.table_alias
-        return str(getattr(self.owner, "__pg_table__", ""))
+        meta = try_table_meta(self.owner)
+        return meta.table if meta is not None else ""
 
     @property
     def pg_type_info(self) -> PgType:
         return PgType.parse(self.pg_type)
 
     def _as_expr_node(self) -> ExprNode:
-        schema = (
-            None if self.table_alias is not None else getattr(self.owner, "__pg_schema__", None)
-        )
+        meta = None if self.table_alias is not None else try_table_meta(self.owner)
+        schema = meta.schema if meta is not None else None
         return ColNode(
             table=self.qualifier or None,
             schema=schema,
@@ -238,24 +243,18 @@ class ColBase[T = _AnyCol](Expr[T]):
     def _bind_value(self, value: object) -> object:
         if value is None:
             return None
-        bind_fn = getattr(self.type_decorator, "process_bind_param", None)
-        if callable(bind_fn):
-            return bind_fn(value)
-        return value
+        dec = self.type_decorator
+        return dec.process_bind_param(value) if isinstance(dec, TypeDecorator) else value
 
     def _validate_col_value(self, value: object) -> object:
         if isinstance(value, (ParamRefBase, ExprBase)):
             return value
+        dec = self.type_decorator
+        if not isinstance(dec, TypeDecorator):
+            return value
         if value is None:
-            if not self.nullable and self.is_jsonb:
-                val_fn = getattr(self.type_decorator, "validate_value", None)
-                if callable(val_fn):
-                    return val_fn(value)
-            return None
-        val_fn = getattr(self.type_decorator, "validate_value", None)
-        if callable(val_fn):
-            return val_fn(value)
-        return value
+            return dec.validate_value(value) if (not self.nullable and self.is_jsonb) else None
+        return dec.validate_value(value)
 
     def for_alias(self, alias_name: str) -> ColBase[T]:
         clone = ColBase.__new__(type(self))
@@ -294,10 +293,7 @@ class ColBase[T = _AnyCol](Expr[T]):
         object.__setattr__(instance, self._slot_name, validated)
         bit = self._bit
         if bit:
-            supplied = getattr(instance, "_pg_supplied_mask", 0)
-            omitted = getattr(instance, "_pg_omitted_mask", 0)
-            object.__setattr__(instance, "_pg_supplied_mask", supplied | bit)
-            object.__setattr__(instance, "_pg_omitted_mask", omitted & ~bit)
+            self._mask_updater(instance, bit)
 
 
 class Col[T](ColBase[T]):

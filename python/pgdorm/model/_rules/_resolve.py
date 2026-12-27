@@ -1,6 +1,6 @@
 """Table constraint, index, exclude, partition, and extension resolution."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pgdorm.enums import IndexMethod, IndexOrder
 from pgdorm.model._expr import (
@@ -53,6 +53,11 @@ from pgdorm.model._rules._ir import (
 )
 from pgdorm.model._rules._partitions import ExternalPartition, PartitionBy, TableConstraint
 from pgdorm.model._rules._rbac import Policy
+from pgdorm.model._rules._table_info import (
+    RESOLVED_CONSTRAINT_SYNC_FIELDS,
+    set_table_meta,
+    table_info,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -319,7 +324,7 @@ def _apply_partition_by(
             raise SchemaLintError(
                 f"{cls.__name__}: PartitionBy references unknown column {cname!r}."
             )
-    if getattr(cls, "__pg_unlogged__", False):
+    if table_info(cls).unlogged:
         raise SchemaLintError(f"{cls.__name__}: unlogged=True cannot be combined with PartitionBy.")
     bag.part_by = item
 
@@ -336,24 +341,12 @@ def _apply_external_partition(
             raise SchemaLintError(
                 f"{cls.__name__}: ExternalPartition references unknown column {cname!r}."
             )
-    if getattr(cls, "__pg_unlogged__", False):
+    if table_info(cls).unlogged:
         raise SchemaLintError(
             f"{cls.__name__}: unlogged=True cannot be combined with ExternalPartition."
         )
     bag.exts.append(item.extension)
     bag.ext_part = item
-
-
-def _apply_partition_item(
-    cls: type[object],
-    item: PartitionBy | ExternalPartition,
-    cols: dict[str, ColBase],
-    bag: _ResolveBag,
-) -> None:
-    if isinstance(item, PartitionBy):
-        _apply_partition_by(cls, item, cols, bag)
-        return
-    _apply_external_partition(cls, item, cols, bag)
 
 
 def _dispatch_constraint(
@@ -380,8 +373,10 @@ def _dispatch_constraint(
         bag.temporals.append(_resolve_temporal_item(cls, item, cols, tbl_name))
     elif isinstance(item, Exclude):
         bag.excludes.append(_resolve_exclude_item(cls, item, cols, tbl_name, bag.exts))
-    elif isinstance(item, (PartitionBy, ExternalPartition)):
-        _apply_partition_item(cls, item, cols, bag)
+    elif isinstance(item, PartitionBy):
+        _apply_partition_by(cls, item, cols, bag)
+    elif isinstance(item, ExternalPartition):
+        _apply_external_partition(cls, item, cols, bag)
 
 
 def _check_duplicates(cls: type[object], bag: _ResolveBag) -> None:
@@ -397,7 +392,7 @@ def _check_duplicates(cls: type[object], bag: _ResolveBag) -> None:
 
 def resolve_constraints(cls: type[object], cols: dict[str, ColBase], col_order: list[str]) -> None:
     """Resolve inline FKs/indexes, `__constraints__()`, partitions, auto-FK indexes, extensions."""
-    tbl_name = str(getattr(cls, "__pg_table__", ""))
+    tbl_name = table_info(cls).table
     bag = _ResolveBag()
     _resolve_inline_cols(cls, cols, col_order, tbl_name, bag)
     constraints_fn = getattr(cls, "__constraints__", None)
@@ -421,21 +416,28 @@ def resolve_constraints(cls: type[object], cols: dict[str, ColBase], col_order: 
     )
     finalize_partition_and_pk(cls, cols, col_order, part_cols)
     _check_duplicates(cls, bag)
-    pk_order: tuple[str, ...] = getattr(cls, "__pg_pk_order__", ())
+    cur_meta = table_info(cls)
     derive_auto_fk_indexes(
-        tbl_name, cols, pk_order, (*bag.fks, *bag.logical_fks), bag.uniques, bag.indexes
+        tbl_name, cols, cur_meta.pk_order, (*bag.fks, *bag.logical_fks), bag.uniques, bag.indexes
     )
 
-    cls.__pg_resolved_fks__ = tuple(bag.fks)  # ty: ignore[missing-attribute]
-    cls.__pg_logical_fks__ = tuple(bag.logical_fks)  # ty: ignore[missing-attribute]
-    cls.__pg_resolved_uniques__ = tuple(bag.uniques)  # ty: ignore[missing-attribute]
-    cls.__pg_resolved_indexes__ = tuple(bag.indexes)  # ty: ignore[missing-attribute]
-    cls.__pg_resolved_temporal__ = tuple(bag.temporals)  # ty: ignore[missing-attribute]
-    cls.__pg_resolved_excludes__ = tuple(bag.excludes)  # ty: ignore[missing-attribute]
-    cls.__pg_resolved_checks__ = tuple(bag.checks)  # ty: ignore[missing-attribute]
-    cls.__pg_partition_by__ = bag.part_by  # ty: ignore[missing-attribute]
-    cls.__pg_external_partition__ = bag.ext_part  # ty: ignore[missing-attribute]
-    cls.__pg_extensions__ = merge_extensions(bag.exts)  # ty: ignore[missing-attribute]
+    set_table_meta(
+        cls,
+        replace(
+            cur_meta,
+            resolved_fks=tuple(bag.fks),
+            logical_fks=tuple(bag.logical_fks),
+            resolved_uniques=tuple(bag.uniques),
+            resolved_indexes=tuple(bag.indexes),
+            resolved_temporal=tuple(bag.temporals),
+            resolved_excludes=tuple(bag.excludes),
+            resolved_checks=tuple(bag.checks),
+            partition_by=bag.part_by,
+            external_partition=bag.ext_part,
+            extensions=merge_extensions(bag.exts),
+        ),
+        RESOLVED_CONSTRAINT_SYNC_FIELDS,
+    )
 
 
 __all__ = [

@@ -2,6 +2,7 @@
 
 import annotationlib
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from enum import EnumType, IntEnum
 from typing import ClassVar, Self, overload
 
@@ -17,7 +18,15 @@ from pgdorm.model._expr import (
     validate_schema_name,
 )
 from pgdorm.model._fields import Col, ColBase
-from pgdorm.model._rules import ColumnIrSpec, TableIrSpec
+from pgdorm.model._rules import (
+    TYPE_TABLE_BASE_SYNC_FIELDS,
+    ColumnIrSpec,
+    TableInfo,
+    TableIrSpec,
+    set_table_meta,
+    sync_dunder_write,
+    try_table_info,
+)
 
 
 class TypeTableAlias:
@@ -26,6 +35,7 @@ class TypeTableAlias:
     __slots__ = (
         "__pg_alias__",
         "__pg_columns__",
+        "__pg_meta__",
         "__pg_schema__",
         "__pg_table__",
         "__pg_table_cls__",
@@ -34,16 +44,23 @@ class TypeTableAlias:
     )
 
     def __init__(self, tt_cls: type[TypeTable], alias_name: str) -> None:
+        base_meta = tt_cls.__pg_meta__
         self.__pg_table_cls__ = tt_cls
         self.__pg_alias__ = alias_name
-        self.__pg_schema__ = tt_cls.__pg_schema__
-        self.__pg_table__ = tt_cls.__pg_table__
+        self.__pg_schema__ = base_meta.schema
+        self.__pg_table__ = base_meta.table
         self.pk: ColBase = tt_cls.pk.for_alias(alias_name)
         self.code: ColBase = tt_cls.code.for_alias(alias_name)
         self.__pg_columns__ = {
             self.pk.name: self.pk,
             "code": self.code,
         }
+        self.__pg_meta__ = replace(
+            base_meta,
+            alias=alias_name,
+            table_cls=tt_cls,
+            columns=self.__pg_columns__,
+        )
 
     def __getattr__(self, name: str) -> ColBase:
         if name in self.__pg_columns__:
@@ -172,40 +189,6 @@ def _compute_member_codes(
     return resolved
 
 
-def _init_type_table_attrs(
-    obj: type[object],
-    *,
-    abstract: bool,
-    schema: str | None,
-    code_fn: Callable[..., str] | None,
-    comment: str | None,
-) -> None:
-    attrs: dict[str, object] = {
-        "__pg_is_type_table__": True,
-        "__pg_abstract__": abstract,
-        "__pg_schema__": schema,
-        "__pg_code_fn__": staticmethod(code_fn) if code_fn is not None else None,
-        "__pg_comment__": comment,
-        "__pg_read_only__": False,
-        "__pg_temp_mode__": None,
-        "__pg_unlogged__": False,
-        "__pg_rls_enabled__": False,
-        "__pg_rls_forced__": False,
-        "__pg_resolved_policies__": (),
-        "__pg_resolved_fks__": (),
-        "__pg_logical_fks__": (),
-        "__pg_resolved_uniques__": (),
-        "__pg_resolved_indexes__": (),
-        "__pg_resolved_temporal__": (),
-        "__pg_resolved_excludes__": (),
-        "__pg_resolved_checks__": (),
-        "__pg_extensions__": (),
-        "__pg_frozen__": False,
-    }
-    for k, v in attrs.items():
-        type.__setattr__(obj, k, v)
-
-
 def _resolve_tt_class_options(
     bases: tuple[type, ...],
     class_kwargs: dict[str, object],
@@ -222,10 +205,13 @@ def _resolve_tt_class_options(
     inherited_schema: str | None = None
     inherited_code_fn: Callable[..., str] | None = None
     for b in bases:
+        b_meta = try_table_info(b)
+        if b_meta is None:
+            continue
         if inherited_schema is None:
-            inherited_schema = getattr(b, "__pg_schema__", None)
+            inherited_schema = b_meta.schema
         if inherited_code_fn is None:
-            inherited_code_fn = getattr(b, "__pg_code_fn__", None)
+            inherited_code_fn = b_meta.code_fn
     return (
         schema if schema is not None else inherited_schema,
         abstract,
@@ -255,17 +241,14 @@ class TypeTableMeta(EnumType):
         **class_kwargs: object,
     ) -> TypeTableMeta:
         if cls_name == "TypeTable" and not any(
-            getattr(b, "__pg_is_type_table__", False) for b in bases
+            (m := try_table_info(b)) is not None and m.is_type_table for b in bases
         ):
             obj = super().__new__(metacls, cls_name, bases, classdict)  # ty: ignore[invalid-argument-type]
-            for k, v in (
-                ("__pg_is_type_table__", True),
-                ("__pg_abstract__", True),
-                ("__pg_schema__", None),
-                ("__pg_code_fn__", None),
-                ("__pg_comment__", None),
-            ):
-                type.__setattr__(obj, k, v)
+            set_table_meta(
+                obj,
+                TableInfo(is_type_table=True, abstract=True, table_cls=obj),
+                ("is_type_table", "abstract", "schema", "code_fn", "comment"),
+            )
             return obj
 
         eff_schema, abstract, eff_code_fn, codes, eff_comment = _resolve_tt_class_options(
@@ -285,13 +268,19 @@ class TypeTableMeta(EnumType):
             allow_reserved=allow_reserved,
         )
         tt_obj = super().__new__(metacls, cls_name, bases, classdict)  # ty: ignore[invalid-argument-type]
-        _init_type_table_attrs(
-            tt_obj, abstract=abstract, schema=eff_schema, code_fn=eff_code_fn, comment=eff_comment
+        base_info = TableInfo(
+            is_type_table=True,
+            abstract=abstract,
+            schema=eff_schema,
+            code_fn=eff_code_fn,
+            comment=eff_comment,
+            table_cls=tt_obj,
         )
         tt_enum: type[IntEnum] = tt_obj  # ty: ignore[invalid-assignment]
         if abstract:
             if list(tt_enum):
                 raise SchemaLintError(f"{cls_name}: abstract TypeTable cannot define enum members.")
+            set_table_meta(tt_obj, base_info, TYPE_TABLE_BASE_SYNC_FIELDS)
             return tt_obj
 
         tbl_name = to_snake_case(cls_name)
@@ -310,18 +299,28 @@ class TypeTableMeta(EnumType):
             owner=tt_obj,
             spec=_FieldSpec(unique=True),
         )
-        for k, v in (
-            ("__pg_table__", tbl_name),
-            ("__pg_pk_order__", (pk_name,)),
-            ("__pg_codes__", _compute_member_codes(tt_enum, eff_code_fn, codes)),
-            ("__pg_columns__", {pk_name: pk_col, "code": code_col}),
-            ("__pg_column_order__", (pk_name, "code")),
-            (pk_name, pk_col),
-            ("_pk_col", pk_col),
-            ("_code_col", code_col),
-        ):
-            type.__setattr__(tt_obj, k, v)
+        member_codes = _compute_member_codes(tt_enum, eff_code_fn, codes)
+        cols_map: dict[str, ColBase] = {pk_name: pk_col, "code": code_col}
+        set_table_meta(
+            tt_obj,
+            replace(
+                base_info,
+                table=tbl_name,
+                pk_order=(pk_name,),
+                codes=member_codes,
+                columns=cols_map,
+                column_order=(pk_name, "code"),
+            ),
+            (*TYPE_TABLE_BASE_SYNC_FIELDS, "table", "pk_order", "codes", "columns", "column_order"),
+        )
+        type.__setattr__(tt_obj, pk_name, pk_col)
+        type.__setattr__(tt_obj, "_pk_col", pk_col)
+        type.__setattr__(tt_obj, "_code_col", code_col)
         return tt_obj
+
+    def __setattr__(cls, name: str, value: object) -> None:
+        super().__setattr__(name, value)
+        sync_dunder_write(cls, name, value)
 
 
 class _PkProp:
@@ -335,7 +334,10 @@ class _PkProp:
     @overload
     def __get__[T](self, instance: T, owner: type[T] | None = None) -> T: ...
     def __get__(self, instance: object, owner: type[object] | None = None) -> object:
-        return getattr(owner, "_pk_col", None) if instance is None else self._fn(instance)
+        if instance is None:
+            meta = try_table_info(owner)
+            return meta.columns[meta.pk_order[0]] if (meta is not None and meta.pk_order) else None
+        return self._fn(instance)
 
 
 class _CodeProp:
@@ -349,12 +351,16 @@ class _CodeProp:
     @overload
     def __get__(self, instance: object, owner: type[object] | None = None) -> str: ...
     def __get__(self, instance: object, owner: type[object] | None = None) -> object:
-        return getattr(owner, "_code_col", None) if instance is None else self._fn(instance)
+        if instance is None:
+            meta = try_table_info(owner)
+            return meta.columns.get("code") if meta is not None else None
+        return self._fn(instance)
 
 
 class TypeTable(IntEnum, metaclass=TypeTableMeta):
     """Base class for integer-keyed PostgreSQL lookup tables (`species_type`, etc.)."""
 
+    __pg_meta__: ClassVar[TableInfo]
     __pg_is_table__: ClassVar[bool] = False
     __pg_is_type_table__: ClassVar[bool] = True
     __pg_abstract__: ClassVar[bool]

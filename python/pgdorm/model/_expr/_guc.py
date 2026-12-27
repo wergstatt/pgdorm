@@ -11,6 +11,7 @@ from pgdorm.model._expr._ast import CastNode, ExprNode, FuncNode, LitNode
 from pgdorm.model._expr._expr import Expr
 from pgdorm.model._expr._idents import validate_guc_name
 from pgdorm.model._expr._setting import SettingBase
+from pgdorm.model._expr._table_meta import try_table_meta
 
 _SETTING_SUPPORTED_TYPES: dict[type[object], str] = {
     str: "text",
@@ -26,7 +27,11 @@ def _resolve_setting_pg_type(value_type: object) -> str:
         raise TypeError(f"pg.setting() requires a supported Python type, got {value_type!r}")
     if value_type in _SETTING_SUPPORTED_TYPES:
         return _SETTING_SUPPORTED_TYPES[value_type]
-    if issubclass(value_type, Enum) and getattr(value_type, "__pg_is_type_table__", False):
+    if (
+        issubclass(value_type, Enum)
+        and (meta := try_table_meta(value_type)) is not None
+        and meta.is_type_table
+    ):
         return "int4"
     raise TypeError(
         f"Unsupported pg.setting() value_type {value_type.__name__!r}; "

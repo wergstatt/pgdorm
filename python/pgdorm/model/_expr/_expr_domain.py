@@ -33,7 +33,7 @@ from pgdorm.model._expr._expr_arith import (
     reject_setting,
     to_expr_node,
 )
-from pgdorm.model._expr._expr_base import coerce_bool_predicate
+from pgdorm.model._expr._expr_base import ExprBase, coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import (
     build_array_mut_node,
     build_contained_by_node,
@@ -239,7 +239,7 @@ def json_keys(expr: _ExprLike, op: str, keys: object) -> _NodeBinders:
 
 def json_has_key(expr: _ExprLike, key: object) -> _NodeBinders:
     reject_setting(key)
-    if not (isinstance(key, (str, ParamRef)) or hasattr(key, "_as_expr_node")):
+    if not isinstance(key, (str, ParamRef, ExprBase)):
         raise TypeError(f"json_has_key() expects a str key, got {type(key).__name__}")
     rnode, extra = to_expr_node(key, expected_pg_type="text")
     return BinaryOpNode(op="?", left=expr._as_expr_node(), right=rnode), extra
@@ -263,9 +263,7 @@ def cast_node(expr: _ExprLike, target: object, *, returns: object) -> tuple[Expr
 def bool_op(lhs: object, op: str, rhs: object) -> _NodeBinders:
     left = coerce_bool_predicate(lhs, context=f"boolean {op}")
     right = coerce_bool_predicate(rhs, context=f"boolean {op}")
-    return bool_bin(op, left._as_expr_node(), right._as_expr_node()), getattr(
-        right, "_slot_binders", ()
-    )
+    return bool_bin(op, left._as_expr_node(), right._as_expr_node()), right._slot_binders
 
 
 def bool_not(val: object) -> ExprNode:
@@ -286,7 +284,7 @@ def filter_node(expr: _ExprLike, predicate: object) -> _NodeBinders:
     if not (isinstance(node, FuncNode) and node.is_aggregate):
         raise TypeError(".filter(...) is only valid on aggregate expressions")
     p = coerce_bool_predicate(predicate, context="FILTER (WHERE ...)")
-    return FilterNode(agg=node, predicate=p._as_expr_node()), getattr(p, "_slot_binders", ())
+    return FilterNode(agg=node, predicate=p._as_expr_node()), p._slot_binders
 
 
 def within_group_node(expr: _ExprLike, order_by: tuple[object, ...]) -> _NodeBinders:
@@ -298,7 +296,8 @@ def within_group_node(expr: _ExprLike, order_by: tuple[object, ...]) -> _NodeBin
     specs = _normalize_order_by(order_by)
     binders: list[tuple[str, SlotBinder]] = []
     for sp in specs:
-        binders.extend(getattr(sp.expr, "_slot_binders", ()))
+        if isinstance(sp.expr, ExprBase):
+            binders.extend(sp.expr._slot_binders)
     new_fn = FuncNode(
         name=node.name,
         args=node.args,
@@ -348,18 +347,15 @@ def window_node(
 def _as_node_item(item: object) -> ExprNode:
     if isinstance(item, str):
         return LitNode(value=item, pg_type="text")
-    fn = getattr(item, "_as_expr_node", None)
-    if callable(fn):
-        res = fn()
-        if isinstance(res, ExprNode):
-            return res
+    if isinstance(item, ExprBase):
+        return item._as_expr_node()
     raise TypeError(f"Expected Expr or Col in PARTITION BY, got {type(item).__name__}")
 
 
 def _normalize_partition_by(partition_by: object) -> tuple[ExprNode, ...]:
     if partition_by is None:
         return ()
-    if isinstance(partition_by, str) or hasattr(partition_by, "_as_expr_node"):
+    if isinstance(partition_by, (str, ExprBase)):
         return (_as_node_item(partition_by),)
     if isinstance(partition_by, Sequence):
         return tuple(_as_node_item(it) for it in partition_by)
@@ -369,18 +365,15 @@ def _normalize_partition_by(partition_by: object) -> tuple[ExprNode, ...]:
 def _as_order_item(item: object) -> OrderSpec:
     if isinstance(item, OrderSpec):
         return item
-    fn = getattr(item, "asc", None)
-    if callable(fn):
-        res = fn()
-        if isinstance(res, OrderSpec):
-            return res
+    if isinstance(item, ExprBase):
+        return item.asc()
     raise TypeError(f"Expected OrderSpec or Expr in ORDER BY, got {type(item).__name__}")
 
 
 def _normalize_order_by(order_by: object) -> tuple[OrderSpec, ...]:
     if order_by is None:
         return ()
-    if isinstance(order_by, OrderSpec) or hasattr(order_by, "asc"):
+    if isinstance(order_by, (OrderSpec, ExprBase)):
         return (_as_order_item(order_by),)
     if isinstance(order_by, Sequence):
         return tuple(_as_order_item(it) for it in order_by)

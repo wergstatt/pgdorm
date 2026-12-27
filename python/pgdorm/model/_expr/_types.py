@@ -33,6 +33,7 @@ from pgdorm.model._expr._pg_markers import (
     _PgMarker,
 )
 from pgdorm.model._expr._pg_type import PgType, is_forbidden_json_pg_type
+from pgdorm.model._expr._table_meta import try_table_meta
 
 _SCALAR_TYPE_MAP: dict[type[object], str] = {
     bool: "bool",
@@ -219,7 +220,8 @@ def _extract_meta_knobs(metas: list[object]) -> _MetaKnobs:
 
 
 def _resolve_enum_pg_type(enum_cls: type[Enum]) -> str:
-    if getattr(enum_cls, "__pg_is_type_table__", False):
+    meta = try_table_meta(enum_cls)
+    if meta is not None and meta.is_type_table:
         return "int4"
     members = list(enum_cls)
     if not members:

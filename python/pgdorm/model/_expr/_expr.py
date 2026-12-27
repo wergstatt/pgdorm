@@ -50,7 +50,7 @@ class Expr[T](ExprBase):
         return f"Expr({self._node!r})"
 
     def _mk[R](self, node: _a.ExprNode, ty: str | None, extra: _eb._Binders = ()) -> Expr[R]:
-        own = getattr(self, "_slot_binders", ())
+        own = self._slot_binders
         return Expr(node, pg_type=ty, slot_binders=(*own, *extra) if extra else own)
 
     def _wb(self, pair: _eb._NodeBinders) -> Expr[bool]:

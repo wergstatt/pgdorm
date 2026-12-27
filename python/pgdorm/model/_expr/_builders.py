@@ -27,7 +27,13 @@ from pgdorm.model._expr._expr_ops import resolve_cast_target
 from pgdorm.model._expr._guc import Setting
 from pgdorm.model._expr._idents import validate_sql_func_name
 from pgdorm.model._expr._pg_markers import CustomType
-from pgdorm.model._expr._setting import FuncCallOptions, OrderSpec, ParamRef, SlotBinder
+from pgdorm.model._expr._setting import (
+    FuncCallOptions,
+    OrderSpec,
+    ParamRef,
+    SlotBinder,
+    TypeDecorator,
+)
 from pgdorm.model._expr._types import ResolvedType, infer_scalar_pg_type, resolve_pg_type
 
 type _TArg[X] = X | Expr[X] | ParamRef[X]
@@ -152,14 +158,10 @@ def _resolve_param_type_and_binder(
 
 def _binder_from_resolved(res: ResolvedType) -> SlotBinder | None:
     dec = res.type_decorator
-    if dec is None:
+    if not isinstance(dec, TypeDecorator):
         return None
-    dec_impl = str(getattr(dec, "impl", ""))
-    is_arr = res.pg_type.endswith("[]") and not dec_impl.endswith("[]")
-    bind_fn = getattr(dec, "process_bind_param", None)
-    if not callable(bind_fn):
-        return None
-    return SlotBinder(fn=bind_fn, elementwise=is_arr)
+    is_arr = res.pg_type.endswith("[]") and not str(dec.impl).endswith("[]")
+    return SlotBinder(fn=dec.process_bind_param, elementwise=is_arr)
 
 
 def _combine_bool_preds(op: str, preds: tuple[BoolPredicate | None, ...]) -> Expr[bool] | None:
@@ -168,9 +170,7 @@ def _combine_bool_preds(op: str, preds: tuple[BoolPredicate | None, ...]) -> Exp
         return None
     if len(live) == 1:
         p0 = live[0]
-        return Expr(
-            p0._as_expr_node(), pg_type="bool", slot_binders=getattr(p0, "_slot_binders", ())
-        )
+        return Expr(p0._as_expr_node(), pg_type="bool", slot_binders=p0._slot_binders)
     items: list[ExprNode] = []
     binders: list[tuple[str, SlotBinder]] = []
     for p in live:
@@ -179,7 +179,7 @@ def _combine_bool_preds(op: str, preds: tuple[BoolPredicate | None, ...]) -> Exp
             items.extend(n.items)
         else:
             items.append(n)
-        binders.extend(getattr(p, "_slot_binders", ()))
+        binders.extend(p._slot_binders)
     return Expr(
         BoolCombineNode(op=op, items=tuple(items)), pg_type="bool", slot_binders=tuple(binders)
     )
@@ -232,7 +232,7 @@ def build_func_expr(
     )
     if opts.filter_expr is not None:
         pred = coerce_bool_predicate(opts.filter_expr, context="FILTER (WHERE ...)")
-        binders.extend(getattr(pred, "_slot_binders", ()))
+        binders.extend(pred._slot_binders)
         fn_node = FilterNode(agg=fn_node, predicate=pred._as_expr_node())
     return Expr(fn_node, pg_type=opts.pg_type, slot_binders=tuple(binders))
 

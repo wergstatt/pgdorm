@@ -19,6 +19,7 @@ class ExprBase:
     __slots__ = ()
     _pg_type: str | None
     _slot_binders: _Binders
+    _is_null_lit: bool
 
     def _as_expr_node(self) -> _a.ExprNode:
         raise NotImplementedError
@@ -40,7 +41,18 @@ class ExprBase:
     def _tuple_types(self) -> tuple[str, ...]:
         n = self._as_expr_node()
         if isinstance(n, _a.TupleNode):
-            return tuple(getattr(i, "pg_type", None) or "text" for i in n.items)
+            typed_nodes = (
+                _a.ColNode,
+                _a.LitNode,
+                _a.ParamNode,
+                _a.CastNode,
+                _a.ExcludedNode,
+                _a.OldNewNode,
+                _a.SubqueryNode,
+            )
+            return tuple(
+                (i.pg_type or "text") if isinstance(i, typed_nodes) else "text" for i in n.items
+            )
         return ()
 
     @property

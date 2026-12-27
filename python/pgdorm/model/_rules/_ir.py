@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pgdorm.enums import IndexMethod, IndexOrder, OnCommit, OnDelete
 from pgdorm.model._expr import ExprNode
 from pgdorm.model._fields import GeneratedSpec
+from pgdorm.model._rules._partitions import PartitionBy
+from pgdorm.model._rules._rbac import ResolvedPolicy
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -28,6 +30,7 @@ class ResolvedUnique:
     name: str
     columns: tuple[str, ...]
     nulls_not_distinct: bool = False
+    without_overlaps: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -50,8 +53,17 @@ class ResolvedIndex:
 class ResolvedTemporal:
     name: str
     columns: tuple[str, ...]
-    range_column: str
+    range_column: str = ""
     is_primary_key: bool = False
+    kind: str = "unique"
+    ref_schema: str | None = None
+    ref_table: str = ""
+    ref_columns: tuple[str, ...] = ()
+    on_delete: OnDelete | None = None
+    on_delete_columns: tuple[str, ...] = ()
+    deferrable: bool = False
+    initially_deferred: bool = False
+    enforced: bool = True
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -65,9 +77,10 @@ class ResolvedExclude:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ResolvedCheck:
-    name: str
+    name: str = ""
     expr_sql: str
     enforced: bool = True
+    not_valid: bool = False
     expr: ExprNode | None = None
 
 
@@ -84,9 +97,11 @@ class ColumnIrSpec:
     nullable: bool = False
     primary_key: bool = False
     identity: bool = False
+    identity_always: bool = False
     unique: bool = False
     unique_name: str | None = None
     nulls_not_distinct: bool = False
+    not_null_name: str | None = None
     default_sql: str | None = None
     generated: GeneratedSpec | None = None
     collation: str | None = None
@@ -100,21 +115,23 @@ class TableIrSpec:
     columns: tuple[ColumnIrSpec, ...]
     pk_order: tuple[str, ...] = ()
     pk_name: str | None = None
+    pk_without_overlaps: bool = False
     foreign_keys: tuple[ResolvedForeignKey, ...] = ()
     unique_constraints: tuple[ResolvedUnique, ...] = ()
     indexes: tuple[ResolvedIndex, ...] = ()
     temporal_constraints: tuple[ResolvedTemporal, ...] = ()
     excludes: tuple[ResolvedExclude, ...] = ()
     checks: tuple[ResolvedCheck, ...] = ()
-    partition_by: object = None
+    partition_by: PartitionBy | None = None
     external_partition: bool = False
     temp_mode: OnCommit | None = None
     unlogged: bool = False
+    append_only: bool = False
     comment: str | None = None
     preserved_constraints: tuple[str, ...] = ()
     rls_enabled: bool = False
     rls_forced: bool = False
-    policies: tuple[object, ...] = ()
+    policies: tuple[ResolvedPolicy, ...] = ()
 
     @property
     def temp(self) -> OnCommit | None:

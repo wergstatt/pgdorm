@@ -6,7 +6,18 @@ from typing import Protocol
 
 from pgdorm.model._expr import UNSET, Box, Interval, Point, Range
 from pgdorm.model._fields import ColBase
+from pgdorm.model._rules import table_info
 from pgdorm.model._schema._dto_cache import create_fields_for, patch_meta_for
+
+
+class _HasToDict(Protocol):
+    def to_dict(self) -> dict[str, object]: ...
+
+
+class _ValidationInfoProto(Protocol):
+    @property
+    def mode(self) -> str: ...
+
 
 type _CoreSchema = dict[str, object]
 _NUMERIC_PG_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
@@ -115,7 +126,7 @@ def _serialize_slot_val(val: object) -> object:
     return val
 
 
-def _redact_dump_dict(cols: dict[str, ColBase], data: dict[str, object]) -> dict[str, object]:
+def _redact_dump_dict(cols: Mapping[str, ColBase], data: dict[str, object]) -> dict[str, object]:
     return {
         k: (
             "<redacted>"
@@ -127,23 +138,18 @@ def _redact_dump_dict(cols: dict[str, ColBase], data: dict[str, object]) -> dict
 
 
 def _instantiate_validated_table(cls: type[object], data: dict[str, object]) -> object:
-    inh = getattr(cls, "__pg_inheritance__", None)
-    variants = getattr(cls, "__pg_variants__", None)
-    if (
-        inh is not None
-        and isinstance(variants, Mapping)
-        and getattr(cls, "__pg_sti_root__", None) is None
-    ):
-        disc_val = data.get(inh.discriminator_col)
-        if disc_val in variants:
-            vcls = variants[disc_val]
-            vcols = set(getattr(vcls, "__pg_columns__", ()))
+    meta = table_info(cls)
+    if meta.inheritance is not None and meta.variants and meta.sti_root is None:
+        disc_val = data.get(meta.inheritance.discriminator_col)
+        if disc_val in meta.variants:
+            vcls = meta.variants[disc_val]
+            vcols = table_info(vcls).columns
             return vcls(**{k: v for k, v in data.items() if k in vcols})
     return cls(**data)
 
 
 def _split_generated_inputs(
-    cols: dict[str, ColBase],
+    cols: Mapping[str, ColBase],
     val: dict[str, object],
     *,
     is_json: bool,
@@ -161,11 +167,13 @@ def _split_generated_inputs(
     return clean_in, gen_vals
 
 
-def _make_table_validator(cls: type[object]) -> Callable[[dict[str, object], object], object]:
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
+def _make_table_validator(
+    cls: type[object],
+) -> Callable[[dict[str, object], _ValidationInfoProto], object]:
+    cols = table_info(cls).columns
 
-    def _validate(val: dict[str, object], info: object) -> object:
-        is_json = getattr(info, "mode", "python") == "json"
+    def _validate(val: dict[str, object], info: _ValidationInfoProto) -> object:
+        is_json = info.mode == "json"
         clean_in, gen_vals = _split_generated_inputs(cols, val, is_json=is_json)
         inst = _instantiate_validated_table(cls, clean_in)
         for k, v in gen_vals.items():
@@ -176,8 +184,9 @@ def _make_table_validator(cls: type[object]) -> Callable[[dict[str, object], obj
 
 
 def _make_table_serializer(cls: type[object]) -> Callable[[object], dict[str, object]]:
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
-    col_order: tuple[str, ...] = getattr(cls, "__pg_column_order__", ())
+    meta = table_info(cls)
+    cols = meta.columns
+    col_order = meta.column_order
 
     def _serialize(inst: object) -> dict[str, object]:
         raw = {cname: getattr(inst, cols[cname]._slot_name, None) for cname in col_order}
@@ -207,9 +216,10 @@ def _build_dto_core_schema(
 ) -> object:
     from pydantic_core import core_schema as cs  # noqa: PLC0415
 
-    cols: dict[str, ColBase] = getattr(target, "__pg_columns__", {})
-    col_order: tuple[str, ...] = getattr(target, "__pg_column_order__", ())
-    comment: str | None = getattr(target, "__pg_comment__", None)
+    meta = table_info(target)
+    cols = meta.columns
+    col_order = meta.column_order
+    comment = meta.comment
     fields: dict[str, object] = {}
     comments: dict[str, str] = {}
     for cname in col_order:
@@ -236,9 +246,8 @@ def _build_dto_core_schema(
     def _validate(val: dict[str, object]) -> object:
         return dto_cls(target, **val)
 
-    def _serialize(dto: object) -> dict[str, object]:
-        to_dict = getattr(dto, "to_dict")  # noqa: B009
-        return _redact_dump_dict(cols, to_dict())
+    def _serialize(dto: _HasToDict) -> dict[str, object]:
+        return _redact_dump_dict(cols, dto.to_dict())
 
     return cs.no_info_after_validator_function(
         _validate,
@@ -250,9 +259,10 @@ def _build_dto_core_schema(
 def build_table_core_schema(cls: type[object], handler: _CoreSchemaHandler) -> object:
     from pydantic_core import core_schema as cs  # noqa: PLC0415
 
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
-    col_order: tuple[str, ...] = getattr(cls, "__pg_column_order__", ())
-    comment: str | None = getattr(cls, "__pg_comment__", None)
+    meta = table_info(cls)
+    cols = meta.columns
+    col_order = meta.column_order
+    comment = meta.comment
     fields: dict[str, object] = {}
     comments: dict[str, str] = {}
     for cname in col_order:

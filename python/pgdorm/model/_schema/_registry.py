@@ -4,7 +4,13 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from pgdorm._compat import frozendict
 from pgdorm.model._expr import Extension, SchemaLintError
-from pgdorm.model._rules import Role, TableIrSpec, _merge_extensions, validate_schema_set
+from pgdorm.model._rules import (
+    Role,
+    TableIrSpec,
+    _merge_extensions,
+    freeze_table_meta,
+    validate_schema_set,
+)
 from pgdorm.model._schema._describe import (
     ColumnDescription,
     ForeignKeyDescription,
@@ -12,7 +18,8 @@ from pgdorm.model._schema._describe import (
     TableDescription,
     describe_tables,
 )
-from pgdorm.model._schema._meta import AnyTable
+from pgdorm.model._schema._meta import AnyTable, Table
+from pgdorm.model._schema._type_table import TypeTable
 
 
 def _normalize_extensions_arg(extensions: Iterable[Extension | str]) -> tuple[Extension, ...]:
@@ -48,9 +55,7 @@ def _merge_roles(roles: Iterable[Role]) -> tuple[Role, ...]:
 
 
 def _is_concrete_table_or_type(item: object) -> bool:
-    return isinstance(item, type) and bool(
-        getattr(item, "__pg_is_table__", False) or getattr(item, "__pg_is_type_table__", False)
-    )
+    return isinstance(item, type) and issubclass(item, (Table, TypeTable))
 
 
 def _flatten_registry_items(
@@ -64,13 +69,13 @@ def _flatten_registry_items(
             tables.extend(item.tables)
             roles.extend(item.roles)
             exts.extend(item.extensions)
-        elif _is_concrete_table_or_type(item):
-            if getattr(item, "__pg_abstract__", False):
+        elif isinstance(item, type) and issubclass(item, (Table, TypeTable)):
+            if item.__pg_meta__.abstract:
                 raise SchemaLintError(
                     "Registry only accepts concrete Table/TypeTable subclasses, "
-                    f"got abstract {getattr(item, '__name__', item)}."
+                    f"got abstract {item.__name__}."
                 )
-            tables.append(item)  # ty: ignore[invalid-argument-type]
+            tables.append(item)
         else:
             raise TypeError(f"Registry expects Table, TypeTable, or Registry, got {item!r}")
     return tables, roles, exts
@@ -133,7 +138,7 @@ class FrozenRegistry:
     def schemas(self, *, default_schema: str | None = None) -> tuple[str, ...]:
         seen: list[str] = []
         for t in self.tables:
-            s = getattr(t, "__pg_schema__", None) or default_schema
+            s = t.__pg_meta__.schema or default_schema
             if s and s not in seen:
                 seen.append(s)
         if not seen and default_schema:
@@ -206,11 +211,9 @@ class Registry:
 
     def replace(self, *items: object) -> Registry:
         incoming, flat_roles, flat_exts = _flatten_registry_items(items)
-        inc_keys = {(getattr(t, "__pg_schema__", None), t.__pg_table__): t for t in incoming}
+        inc_keys = {(t.__pg_meta__.schema, t.__pg_meta__.table): t for t in incoming}
         kept = [
-            t
-            for t in self._tables
-            if (getattr(t, "__pg_schema__", None), t.__pg_table__) not in inc_keys
+            t for t in self._tables if (t.__pg_meta__.schema, t.__pg_meta__.table) not in inc_keys
         ]
         return Registry(
             *kept,
@@ -231,7 +234,12 @@ class Registry:
         dedup_roots: list[AnyTable] = []
         seen_ids: set[int] = set()
         for t in self._tables:
-            root = getattr(t, "__pg_sti_root__", None) or t
+            root_raw = t.__pg_meta__.sti_root
+            root: AnyTable = (
+                root_raw
+                if isinstance(root_raw, type) and issubclass(root_raw, (Table, TypeTable))
+                else t
+            )
             if id(root) not in seen_ids:
                 seen_ids.add(id(root))
                 dedup_roots.append(root)
@@ -239,9 +247,10 @@ class Registry:
         by_key: dict[tuple[str | None, str], AnyTable] = {}
         ir_specs: list[TableIrSpec] = []
         for t in dedup_roots:
-            t.__pg_frozen__ = True
-            by_key[(getattr(t, "__pg_schema__", None), str(t.__pg_table__))] = t
-            if not getattr(t, "__pg_read_only__", False):
+            freeze_table_meta(t)
+            meta = t.__pg_meta__
+            by_key[(meta.schema, meta.table)] = t
+            if not meta.read_only:
                 ir_specs.append(t._to_ir_spec())
         self._frozen = True
         return FrozenRegistry(
@@ -255,7 +264,7 @@ class Registry:
     def schemas(self, *, default_schema: str | None = None) -> tuple[str, ...]:
         seen: list[str] = []
         for t in self.tables:
-            s = getattr(t, "__pg_schema__", None) or default_schema
+            s = t.__pg_meta__.schema or default_schema
             if s and s not in seen:
                 seen.append(s)
         if not seen and default_schema:

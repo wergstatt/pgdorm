@@ -3,26 +3,28 @@
 from collections.abc import Iterable, Sequence
 
 from pgdorm.model._expr import MAX_PG_IDENT_BYTES, PolicySubqueryCheck, SchemaLintError
-from pgdorm.model._fields import ColBase
 from pgdorm.model._rules._ir import ResolvedForeignKey
 from pgdorm.model._rules._rbac import Role
+from pgdorm.model._rules._table_info import table_info
+
+
+def _tbl_cls_name(tbl: object) -> str:
+    return tbl.__name__ if isinstance(tbl, type) else str(tbl)
 
 
 def _concrete_root(tbl: object) -> object:
-    root = getattr(tbl, "__pg_sti_root__", None)
+    root = table_info(tbl).sti_root
     return root if root is not None else tbl
 
 
 def _table_key(tbl: object) -> tuple[str | None, str]:
-    return (getattr(tbl, "__pg_schema__", None), str(getattr(tbl, "__pg_table__", "")))
+    meta = table_info(tbl)
+    return (meta.schema, meta.table)
 
 
 def _is_permanent_managed(tbl: object) -> bool:
-    return (
-        not getattr(tbl, "__pg_abstract__", False)
-        and not getattr(tbl, "__pg_read_only__", False)
-        and getattr(tbl, "__pg_temp_mode__", None) is None
-    )
+    meta = table_info(tbl)
+    return not meta.abstract and not meta.read_only and meta.temp_mode is None
 
 
 def _dedup_roles(roles: Sequence[Role]) -> dict[str, Role]:
@@ -62,19 +64,14 @@ def _validate_roles_and_grants(
 
 
 def _leftmost_indexed_cols(tbl: object) -> set[str]:
-    pk_order: tuple[str, ...] = getattr(tbl, "__pg_pk_order__", ())
-    cols: dict[str, ColBase] = getattr(tbl, "__pg_columns__", {})
-    indexed = {pk_order[0]} if pk_order else set()
-    indexed.update(cname for cname, col in cols.items() if col.unique)
-    indexed.update(
-        uq.columns[0] for uq in getattr(tbl, "__pg_resolved_uniques__", ()) if uq.columns
-    )
-    indexed.update(
-        tc.columns[0] for tc in getattr(tbl, "__pg_resolved_temporal__", ()) if tc.columns
-    )
+    meta = table_info(tbl)
+    indexed = {meta.pk_order[0]} if meta.pk_order else set()
+    indexed.update(cname for cname, col in meta.columns.items() if col.unique)
+    indexed.update(uq.columns[0] for uq in meta.resolved_uniques if uq.columns)
+    indexed.update(tc.columns[0] for tc in meta.resolved_temporal if tc.columns)
     indexed.update(
         ix.columns[0]
-        for ix in getattr(tbl, "__pg_resolved_indexes__", ())
+        for ix in meta.resolved_indexes
         if not ix.exprs and ix.where_sql is None and str(ix.using).lower() == "btree" and ix.columns
     )
     return indexed
@@ -90,7 +87,7 @@ def _validate_single_subquery_check(
     if target is None:
         qual = f"{check.schema}.{check.table}" if check.schema else check.table
         raise SchemaLintError(
-            f"{getattr(tbl, '__name__', '')}.{pol_name}: policy subquery references "
+            f"{_tbl_cls_name(tbl)}.{pol_name}: policy subquery references "
             f"unmanaged table '{qual}' (add it to pg.Registry)."
         )
     if not check.is_correlated or check.allow_seq_scan_reason is not None:
@@ -98,7 +95,7 @@ def _validate_single_subquery_check(
     indexed = _leftmost_indexed_cols(target)
     if not any(c in indexed for c in check.filtered_cols):
         raise SchemaLintError(
-            f"{getattr(tbl, '__name__', '')}.{pol_name}: correlated RLS subquery on "
+            f"{_tbl_cls_name(tbl)}.{pol_name}: correlated RLS subquery on "
             f"'{check.table}' filters {check.filtered_cols}, none of which is the leftmost column "
             "of a B-tree index/PK/UNIQUE; add `pg.Index(...)` or `.allow_seq_scan(reason=...)`."
         )
@@ -109,31 +106,23 @@ def _validate_policy_subqueries(
     role_map: dict[str, Role],
     all_by_key: dict[tuple[str | None, str], object],
 ) -> None:
-    for pol in getattr(tbl, "__pg_resolved_policies__", ()):
+    for pol in table_info(tbl).resolved_policies:
         for rname in pol.roles:
             if rname != "PUBLIC" and role_map and rname not in role_map:
                 raise SchemaLintError(
-                    f"{getattr(tbl, '__name__', '')}.{pol.name}: "
-                    f"references undeclared role '{rname}'."
+                    f"{_tbl_cls_name(tbl)}.{pol.name}: references undeclared role '{rname}'."
                 )
         for check in pol.subquery_checks:
             _validate_single_subquery_check(tbl, pol.name, check, all_by_key)
 
 
 def _unreferenced_id_cols_of(tbl: object) -> list[str]:
-    cols: dict[str, ColBase] = getattr(tbl, "__pg_columns__", {})
-    fk_cols = {
-        c
-        for fk in (
-            *getattr(tbl, "__pg_resolved_fks__", ()),
-            *getattr(tbl, "__pg_logical_fks__", ()),
-        )
-        for c in fk.columns
-    }
-    pk_set = set(getattr(tbl, "__pg_pk_order__", ()))
+    meta = table_info(tbl)
+    fk_cols = {c for fk in (*meta.resolved_fks, *meta.logical_fks) for c in fk.columns}
+    pk_set = set(meta.pk_order)
     return [
         cname
-        for cname, col in cols.items()
+        for cname, col in meta.columns.items()
         if cname.endswith("_id")
         and cname not in pk_set
         and cname not in fk_cols
@@ -145,7 +134,7 @@ def _unreferenced_id_cols_of(tbl: object) -> list[str]:
 def _validate_unreferenced_id_columns(permanent: list[object]) -> None:
     pk_owners: dict[str, object] = {}
     for tbl in permanent:
-        pk_order: tuple[str, ...] = getattr(tbl, "__pg_pk_order__", ())
+        pk_order = table_info(tbl).pk_order
         if len(pk_order) == 1:
             pk_owners[pk_order[0]] = tbl
     unref_seen: dict[str, object] = {}
@@ -154,15 +143,15 @@ def _validate_unreferenced_id_columns(permanent: list[object]) -> None:
             owner_cls = pk_owners.get(cname)
             if owner_cls is not None and owner_cls is not tbl:
                 raise SchemaLintError(
-                    f"{getattr(tbl, '__name__', '')}.{cname}: unreferenced `*_id` column matches "
-                    f"primary key {getattr(owner_cls, '__name__', '')}.{cname}; "
+                    f"{_tbl_cls_name(tbl)}.{cname}: unreferenced `*_id` column matches "
+                    f"primary key {_tbl_cls_name(owner_cls)}.{cname}; "
                     "declare pg.fk(...) or pg.logical_fk(...)."
                 )
             prev = unref_seen.get(cname)
             if prev is not None and prev is not tbl:
                 raise SchemaLintError(
                     f"Unreferenced `*_id` column '{cname}' repeats across permanent tables "
-                    f"({getattr(prev, '__name__', '')}, {getattr(tbl, '__name__', '')}); "
+                    f"({_tbl_cls_name(prev)}, {_tbl_cls_name(tbl)}); "
                     "declare a foreign key or extract a shared table."
                 )
             unref_seen[cname] = tbl
@@ -172,7 +161,7 @@ def _dedup_concrete_roots(tables: Iterable[object]) -> list[object]:
     out: list[object] = []
     seen_ids: set[int] = set()
     for raw_t in tables:
-        if getattr(raw_t, "__pg_abstract__", False):
+        if table_info(raw_t).abstract:
             continue
         root = _concrete_root(raw_t)
         if id(root) not in seen_ids:
@@ -188,7 +177,7 @@ def _register_table_indexes(
     tbl: object,
 ) -> None:
     schema_ix = ix_by_schema.setdefault(schema, {})
-    for ix in getattr(tbl, "__pg_resolved_indexes__", ()):
+    for ix in table_info(tbl).resolved_indexes:
         if ix.name in schema_ix:
             raise SchemaLintError(
                 f"Duplicate index name '{ix.name}' in schema {schema!r} "
@@ -213,7 +202,7 @@ def validate_schema_set(tables: Iterable[object], *, roles: Sequence[Role] = ())
         if prev is not None and prev is not tbl:
             raise SchemaLintError(
                 f"Duplicate physical table {key[0]}.{key[1]} "
-                f"({getattr(prev, '__name__', '')} and {getattr(tbl, '__name__', '')})."
+                f"({_tbl_cls_name(prev)} and {_tbl_cls_name(tbl)})."
             )
         by_key[key] = tbl
         trunc_name = key[1].encode("utf-8")[:MAX_PG_IDENT_BYTES].decode("utf-8", errors="ignore")
@@ -222,7 +211,7 @@ def validate_schema_set(tables: Iterable[object], *, roles: Sequence[Role] = ())
         if prev_trunc is not None and prev_trunc is not tbl:
             raise SchemaLintError(
                 f"PostgreSQL 63-byte table name collision in schema {key[0]!r}: "
-                f"{getattr(prev_trunc, '__name__', '')} and {getattr(tbl, '__name__', '')} "
+                f"{_tbl_cls_name(prev_trunc)} and {_tbl_cls_name(tbl)} "
                 f"both truncate to {trunc_name!r}."
             )
         by_trunc_key[trunc_key] = tbl
@@ -247,7 +236,7 @@ def _build_fk_dep_graph(
     fk_edges: dict[tuple[int, int], list[ResolvedForeignKey]] = {}
     for t in deduped:
         t_id = id(t)
-        for fk in getattr(t, "__pg_resolved_fks__", ()):
+        for fk in table_info(t).resolved_fks:
             parent = by_key.get((fk.ref_schema, fk.ref_table))
             if parent is None or parent is t:
                 continue
@@ -267,10 +256,8 @@ def order_tables_for_ddl[T](
     deduped: list[object] = []
     seen_ids: set[int] = set()
     for t in tables:
-        if getattr(t, "__pg_abstract__", False):
-            raise TypeError(
-                f"Cannot generate DDL for abstract mixin {getattr(t, '__name__', t)!r}."
-            )
+        if table_info(t).abstract:
+            raise TypeError(f"Cannot generate DDL for abstract mixin {_tbl_cls_name(t)!r}.")
         root = _concrete_root(t)
         if id(root) not in seen_ids:
             seen_ids.add(id(root))

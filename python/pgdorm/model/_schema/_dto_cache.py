@@ -2,7 +2,7 @@
 
 from weakref import WeakKeyDictionary
 
-from pgdorm.model._fields import ColBase
+from pgdorm.model._rules import table_info
 
 _CREATE_FIELDS_CACHE: WeakKeyDictionary[type[object], frozenset[str]] = WeakKeyDictionary()
 _PATCH_META_CACHE: WeakKeyDictionary[type[object], tuple[frozenset[str], dict[str, int]]] = (
@@ -21,11 +21,13 @@ def create_fields_for(table_cls: type[object]) -> frozenset[str]:
     cached = _CREATE_FIELDS_CACHE.get(table_cls)
     if cached is not None:
         return cached
-    if getattr(table_cls, "__pg_abstract__", False):
+    meta = table_info(table_cls)
+    if meta.abstract:
         raise TypeError(f"Cannot build Create DTO for abstract mixin {table_cls.__name__}.")
-    cols: dict[str, ColBase] = getattr(table_cls, "__pg_columns__", {})
     fields = frozenset(
-        name for name, col in cols.items() if not col.server_managed and col.generated is None
+        name
+        for name, col in meta.columns.items()
+        if not col.server_managed and col.generated is None
     )
     _CREATE_FIELDS_CACHE[table_cls] = fields
     return fields
@@ -35,19 +37,19 @@ def patch_meta_for(table_cls: type[object]) -> tuple[frozenset[str], dict[str, i
     cached = _PATCH_META_CACHE.get(table_cls)
     if cached is not None:
         return cached
-    if getattr(table_cls, "__pg_abstract__", False):
+    meta = table_info(table_cls)
+    if meta.abstract:
         raise TypeError(f"Cannot build Patch DTO for abstract mixin {table_cls.__name__}.")
-    cols: dict[str, ColBase] = getattr(table_cls, "__pg_columns__", {})
     writable = frozenset(
         name
-        for name, col in cols.items()
+        for name, col in meta.columns.items()
         if not col.immutable and not col.server_managed and col.generated is None
     )
-    col_bits: dict[str, int] = getattr(table_cls, "__pg_col_bits__", {})
+    col_bits = meta.col_bits
     bits = {name: col_bits.get(name, 1 << idx) for idx, name in enumerate(sorted(writable))}
-    meta = (writable, bits)
-    _PATCH_META_CACHE[table_cls] = meta
-    return meta
+    res = (writable, bits)
+    _PATCH_META_CACHE[table_cls] = res
+    return res
 
 
 __all__ = [

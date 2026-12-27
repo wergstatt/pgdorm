@@ -34,7 +34,11 @@ from pgdorm.model._rules import (
     ResolvedTemporal,
     ResolvedUnique,
     TableConstraint,
+    TableInfo,
     TableIrSpec,
+    set_table_meta,
+    sync_dunder_write,
+    try_table_info,
 )
 from pgdorm.model._schema._instance import (
     TableAlias,
@@ -88,10 +92,15 @@ class TableMeta(type):
         namespace: dict[str, object],
         **class_kwargs: object,
     ) -> TableMeta:
-        if cls_name == "Table" and not any(getattr(b, "__pg_is_table__", False) for b in bases):
+        if cls_name == "Table" and not any(
+            (m := try_table_info(b)) is not None and m.is_table for b in bases
+        ):
             base_cls = super().__new__(mcs, cls_name, bases, namespace)
-            type.__setattr__(base_cls, "__pg_is_table__", True)
-            type.__setattr__(base_cls, "__pg_abstract__", True)
+            set_table_meta(
+                base_cls,
+                TableInfo(is_table=True, abstract=True, table_cls=base_cls),
+                ("is_table", "abstract"),
+            )
             return base_cls
 
         opts = parse_table_meta_opts(cls_name, class_kwargs)
@@ -106,19 +115,37 @@ class TableMeta(type):
             )
 
         clean_ns, own_specs, own_anns = build_slot_namespace(namespace, bases, inh.cols)
+        has_base_slots = bool(clean_ns.get("__pg_has_base_slots__", False)) or any(
+            (m := try_table_info(b)) is not None and m.has_base_slots for b in bases
+        )
         cls_obj = super().__new__(mcs, cls_name, bases, clean_ns)
-        for k, v in (
-            ("__pg_is_table__", True),
-            ("__pg_abstract__", opts.abstract),
-            ("__pg_read_only__", opts.read_only),
-            ("__pg_temp_mode__", opts.temp),
-            ("__pg_unlogged__", opts.unlogged),
-            ("__pg_optimistic_lock__", opts.optimistic_lock),
-            ("__pg_comment__", opts.comment),
-            ("__pg_frozen__", False),
-            ("__pg_source_location__", capture_source_location(cls_obj)),
-        ):
-            type.__setattr__(cls_obj, k, v)
+        set_table_meta(
+            cls_obj,
+            TableInfo(
+                is_table=True,
+                abstract=opts.abstract,
+                read_only=opts.read_only,
+                temp_mode=opts.temp,
+                unlogged=opts.unlogged,
+                optimistic_lock=opts.optimistic_lock,
+                comment=opts.comment,
+                frozen=False,
+                source_location=capture_source_location(cls_obj),
+                table_cls=cls_obj,
+                has_base_slots=has_base_slots,
+            ),
+            (
+                "is_table",
+                "abstract",
+                "read_only",
+                "temp_mode",
+                "unlogged",
+                "optimistic_lock",
+                "comment",
+                "frozen",
+                "source_location",
+            ),
+        )
 
         if opts.abstract:
             finalize_abstract_table(cls_obj, own_anns, own_specs, inh, opts)
@@ -129,6 +156,10 @@ class TableMeta(type):
         finalize_concrete_table(cls_obj, own_anns, own_specs, inh, opts)
         return cls_obj
 
+    def __setattr__(cls, name: str, value: object) -> None:
+        super().__setattr__(name, value)
+        sync_dunder_write(cls, name, value)
+
 
 @disjoint_base
 class Table(metaclass=TableMeta):
@@ -136,6 +167,8 @@ class Table(metaclass=TableMeta):
 
     __slots__ = ()
 
+    __pg_meta__: ClassVar[TableInfo]
+    __pg_append_only__: ClassVar[bool] = False
     __pg_is_table__: ClassVar[bool] = True
     __pg_is_type_table__: ClassVar[bool] = False
     __pg_abstract__: ClassVar[bool]
@@ -184,7 +217,7 @@ class Table(metaclass=TableMeta):
 
     @property
     def xmin(self) -> int | None:
-        return getattr(self, "_pg_xmin", None)
+        return self._pg_xmin
 
     def __replace__(self, **changes: object) -> Self:
         return replace_table_instance(self, changes)
@@ -233,6 +266,15 @@ class Table(metaclass=TableMeta):
         from pgdorm.model._schema._pydantic import build_table_core_schema  # noqa: PLC0415
 
         return build_table_core_schema(cls, handler)  # ty: ignore[invalid-argument-type]
+
+
+def _update_table_masks(instance: object, bit: int) -> None:
+    assert isinstance(instance, Table)
+    object.__setattr__(instance, "_pg_supplied_mask", instance._pg_supplied_mask | bit)
+    object.__setattr__(instance, "_pg_omitted_mask", instance._pg_omitted_mask & ~bit)
+
+
+ColBase._mask_updater = staticmethod(_update_table_masks)
 
 
 __all__ = [

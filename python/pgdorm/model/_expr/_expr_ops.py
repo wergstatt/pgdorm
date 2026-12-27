@@ -14,6 +14,7 @@ from pgdorm.model._expr._ast import (
 )
 from pgdorm.model._expr._errors import QueryBuildError
 from pgdorm.model._expr._expr_arith import reject_null_operand, reject_setting, to_expr_node
+from pgdorm.model._expr._expr_base import ExprBase
 from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._pg_markers import CustomType, Range
 from pgdorm.model._expr._setting import ParamRef, SlotBinder, UntypedParamRef
@@ -43,7 +44,7 @@ def _coerce_in_any_literal_seq(
 ) -> LitNode:
     items: list[object] = []
     for item in values:
-        if item is None or getattr(item, "_is_null_lit", False):
+        if item is None or (isinstance(item, ExprBase) and item._is_null_lit):
             raise TypeError(
                 "in_any()/ne_all() forbids None in literal values; use .is_null() explicitly."
             )
@@ -66,7 +67,7 @@ def build_in_any_node(
         elem_binder = SlotBinder(fn=col_binder.fn, elementwise=True) if col_binder else None
         rnode, binders = to_expr_node(values, expected_pg_type=arr_pg_type, col_binder=elem_binder)
         return InAnyNode(left=lhs, right=rnode, negated=negated), binders
-    if hasattr(values, "_as_expr_node"):
+    if isinstance(values, ExprBase):
         rnode, binders = to_expr_node(values, expected_pg_type=arr_pg_type)
         return InAnyNode(left=lhs, right=rnode, negated=negated), binders
     if isinstance(values, (str, bytes, bytearray, memoryview)):

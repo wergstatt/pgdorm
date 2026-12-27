@@ -4,7 +4,6 @@ import importlib
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import ClassVar
 
 import pytest
 
@@ -213,7 +212,21 @@ def test_remaining_model_branches() -> None:
         "guest",
         res_m._ResolveBag(),
     )
-    val_m.validate_schema_set((type("_Tmp", (), {"__pg_schema__": None, "__pg_table__": "t"}),))
+    val_m.validate_schema_set(
+        (
+            type(
+                "_Tmp",
+                (),
+                {
+                    "__pg_schema__": None,
+                    "__pg_table__": "t",
+                    "__pg_meta__": _mod("_rules._table_info").TableInfo(
+                        is_table=True, schema=None, table="t"
+                    ),
+                },
+            ),
+        )
+    )
 
     # _schema/_sti, _type_table, _table_build, _meta_opts, _meta_build, _erd, _pydantic, _dto
     assert sti_m._build_single_variant_check("t", '"d"', 1, (), set(), []) is None
@@ -332,16 +345,21 @@ def test_remaining_model_branches() -> None:
     assert opts_m.extract_inherited_meta((Guest, Guest)).order == list(Guest.__pg_column_order__)
 
     # _sti.py: variant with 0 own cols, bare TableConstraint, duplicate index dedup
+    ti_m = _mod("_rules._table_info")
+
     class _EmptyStiRoot:
-        __pg_table__ = "empty_sti"
-        __pg_inheritance__ = ir_m.DiscriminatedRootInfo(discriminator_col="d", type_table=Species)
-        __pg_variants__: ClassVar[dict[object, object]] = {Species.SAVANNA: object}
-        __pg_variant_own_cols__: ClassVar[dict[object, tuple[str, ...]]] = {Species.SAVANNA: ()}
-        __pg_variant_required_cols__: ClassVar[dict[object, tuple[str, ...]]] = {
-            Species.SAVANNA: ()
-        }
+        __pg_meta__ = ti_m.TableInfo(
+            is_table=True,
+            table="empty_sti",
+            inheritance=ir_m.DiscriminatedRootInfo(discriminator_col="d", type_table=Species),
+            variants={Species.SAVANNA: object},
+            variant_own_cols={Species.SAVANNA: ()},
+            variant_required_cols={Species.SAVANNA: ()},
+        )
 
     assert len(sti_m.build_sti_inheritance_checks(_EmptyStiRoot)) == 1
+    with pytest.raises(TypeError, match="Expected a pgdorm Table"):
+        ti_m.table_info(object())
 
     class _BareConVariant:
         @classmethod
@@ -350,13 +368,8 @@ def test_remaining_model_branches() -> None:
 
     assert sti_m._collect_variant_constraints(_BareConVariant, Booking, "d", 1) == ([], [], [])
     dup_ix = ir_m.ResolvedIndex(name="ix_dup", columns=("email",))
-    dup_root = type(
-        "_DupRoot", (), {"__pg_resolved_indexes__": (dup_ix,), "__pg_resolved_fks__": (fake_fk,)}
-    )
-    sti_m._dedup_append_indexes(dup_root, [dup_ix])
-    sti_m._dedup_append_fks(dup_root, "__pg_resolved_fks__", [fake_fk])
-    assert len(dup_root.__pg_resolved_indexes__) == 1
-    assert len(dup_root.__pg_resolved_fks__) == 1
+    assert len(sti_m._merge_unique_indexes((dup_ix,), [dup_ix])) == 1
+    assert len(sti_m._merge_unique_fks((fake_fk,), [fake_fk])) == 1
 
     # _pydantic.py: _update callback when resolve_ref_schema returns non-dict
     meta_schema = pyd_m._wrap_json_schema_meta({}, "T", "desc", {"a": "b"})
@@ -383,7 +396,7 @@ def test_remaining_model_branches() -> None:
     )
     with pytest.raises(SchemaLintError, match="collides with reserved attribute"):
         tt_m._build_member_lookup(Species, [type("_M", (), {"name": "code", "value": 1})()])
-    assert tt_m._resolve_tt_class_options((_AbsTt, _AbsTt), {})[0] == "public"
+    assert tt_m._resolve_tt_class_options((object, _AbsTt, _AbsTt), {})[0] == "public"
 
 
 def test_model_range_decorator_builtins_and_truncation_guards() -> None:

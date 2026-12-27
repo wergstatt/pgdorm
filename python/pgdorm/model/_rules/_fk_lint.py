@@ -15,6 +15,7 @@ from pgdorm.model._expr import (
 from pgdorm.model._fields import ColBase, FkRef, SetNull
 from pgdorm.model._rules._constraints import ForeignKey
 from pgdorm.model._rules._ir import ResolvedForeignKey, ResolvedIndex, ResolvedUnique
+from pgdorm.model._rules._table_info import table_info, try_table_info
 
 
 def is_virtual_gen(col: ColBase) -> bool:
@@ -63,10 +64,8 @@ def validate_fk_col_name(
     *,
     is_pk_or_logical: bool,
 ) -> None:
-    if (
-        getattr(cls, "__pg_read_only__", False)
-        or getattr(cls, "__pg_temp_mode__", None) is not None
-    ):
+    meta = try_table_info(cls)
+    if meta is not None and (meta.read_only or meta.temp_mode is not None):
         return
     expected = _expected_fk_col_name(ref_table, ref_col, is_pk_or_logical=is_pk_or_logical)
     if col_name != expected and not col_name.endswith(f"_{expected}"):
@@ -84,18 +83,16 @@ def validate_fk_col_type(
     *,
     is_logical: bool = False,
 ) -> None:
-    is_ro = getattr(cls, "__pg_read_only__", False)
-    if not is_logical and not is_ro and getattr(ref_owner, "__pg_read_only__", False):
-        ref_name = getattr(ref_owner, "__pg_table__", ref_owner.__name__)
+    cls_meta = table_info(cls)
+    ref_meta = table_info(ref_owner)
+    is_ro = cls_meta.read_only
+    if not is_logical and not is_ro and ref_meta.read_only:
+        ref_name = ref_meta.table or ref_owner.__name__
         raise SchemaLintError(
             f"{cls.__name__}.{local_col.name}: managed table cannot declare physical FK "
             f"to read_only=True table '{ref_name}'; use pg.logical_fk(...) instead."
         )
-    if (
-        getattr(ref_owner, "__pg_is_type_table__", False)
-        and not is_ro
-        and local_col.enum_type is not ref_owner
-    ):
+    if ref_meta.is_type_table and not is_ro and local_col.enum_type is not ref_owner:
         raise SchemaLintError(
             f"{cls.__name__}.{local_col.name}: TypeTable foreign key must be annotated "
             f"with Col[{ref_owner.__name__}]."
@@ -103,8 +100,7 @@ def validate_fk_col_type(
     if local_col.pg_type != ref_col.pg_type:
         raise SchemaLintError(
             f"{cls.__name__}.{local_col.name}: pg_type {local_col.pg_type!r} does not match "
-            f"referenced column {getattr(ref_owner, '__pg_table__', '')}.{ref_col.name} "
-            f"({ref_col.pg_type!r})."
+            f"referenced column {ref_meta.table}.{ref_col.name} ({ref_col.pg_type!r})."
         )
 
 
@@ -113,12 +109,8 @@ def resolve_target_owner_and_col(target: object) -> tuple[type[object], ColBase,
         return target.owner, target, target.primary_key
     if not isinstance(target, type):
         raise TypeError(f"Expected Table or Col, got {target!r}")
-    if getattr(target, "__pg_is_type_table__", False):
-        pk_col: ColBase = getattr(target, "pk", None)  # ty: ignore[invalid-assignment]
-        return target, pk_col, True
-    pk_order: tuple[str, ...] = getattr(target, "__pg_pk_order__", ())
-    pk_cols: dict[str, ColBase] = getattr(target, "__pg_columns__", {})
-    return target, pk_cols[pk_order[0]], True
+    meta = table_info(target)
+    return target, meta.columns[meta.pk_order[0]], True
 
 
 def check_nullable_unique(
@@ -128,7 +120,7 @@ def check_nullable_unique(
     *,
     where_sql: str | None = None,
 ) -> bool:
-    if getattr(cls, "__pg_read_only__", False):
+    if table_info(cls).read_only:
         return nulls is UniqueNulls.NOT_DISTINCT
     if not any(c.nullable for c in col_objs):
         if nulls is not None:
@@ -187,7 +179,7 @@ def resolve_col_fk(
         validate_fk_col_type(cls, col, cls, ref_col)
         defer = spec.fk_defer if isinstance(spec.fk_defer, DeferMode) else DeferMode.NOT_DEFERRABLE
         on_del = spec.fk_on_delete or OnDelete.NO_ACTION
-        ref_schema = getattr(cls, "__pg_schema__", None)
+        ref_schema = table_info(cls).schema
         col.fk = FkRef(
             ref_schema=ref_schema,
             ref_table=tbl_name,
@@ -272,17 +264,18 @@ def resolve_table_fk(
                 f"{cls.__name__}: TemporalForeignKey trailing referenced column "
                 f"'{item.ref_cols[-1].name}' must be a PostgreSQL range type."
             )
-    ref_table = str(getattr(ref_owner, "__pg_table__", ""))
+    ref_meta = table_info(ref_owner)
+    ref_table = ref_meta.table
     for lc, rc in zip(item.local_refs, item.ref_cols, strict=True):
         reject_virtual_col(rc, context="referenced foreign key column")
-        if getattr(ref_owner, "__pg_is_type_table__", False):
+        if ref_meta.is_type_table:
             validate_fk_col_name(cls, lc.name, ref_table, rc.name, is_pk_or_logical=True)
         validate_fk_col_type(cls, cols[lc.name], ref_owner, rc)
     on_del = OnDelete.SET_NULL if isinstance(item.on_delete, SetNull) else item.on_delete
     on_del_cols = (
         tuple(c.name for c in item.on_delete.columns) if isinstance(item.on_delete, SetNull) else ()
     )
-    ref_schema = getattr(ref_owner, "__pg_schema__", None)
+    ref_schema = ref_meta.schema
     lcols = tuple(c.name for c in item.local_refs)
     rcols = tuple(c.name for c in item.ref_cols)
     return ResolvedForeignKey(

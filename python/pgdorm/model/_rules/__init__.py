@@ -61,9 +61,22 @@ from pgdorm.model._rules._resolve import (
     format_index_details as _format_index_details,
 )
 from pgdorm.model._rules._resolve import resolve_constraints
+from pgdorm.model._rules._table_info import (
+    RESOLVED_CONSTRAINT_SYNC_FIELDS,
+    TYPE_TABLE_BASE_SYNC_FIELDS,
+    HasTables,
+    TableInfo,
+    freeze_table_meta,
+    set_table_meta,
+    sync_dunder_write,
+    table_info,
+    try_table_info,
+)
 from pgdorm.model._rules._validate import order_tables_for_ddl, validate_schema_set
 
 __all__ = [
+    "RESOLVED_CONSTRAINT_SYNC_FIELDS",
+    "TYPE_TABLE_BASE_SYNC_FIELDS",
     "Check",
     "ColumnIrSpec",
     "DiscriminatedRootInfo",
@@ -72,6 +85,7 @@ __all__ = [
     "ForeignKey",
     "Generated",
     "Grant",
+    "HasTables",
     "Index",
     "IndexCol",
     "PartitionBounds",
@@ -87,6 +101,7 @@ __all__ = [
     "ResolvedUnique",
     "Role",
     "TableConstraint",
+    "TableInfo",
     "TableIrSpec",
     "TemporalForeignKey",
     "TemporalUnique",
@@ -99,6 +114,7 @@ __all__ = [
     "_validate_fk_col_name",
     "_validate_fk_col_type",
     "constraint_name",
+    "freeze_table_meta",
     "index_name",
     "order_tables_for_ddl",
     "policy_of",
@@ -106,5 +122,9 @@ __all__ = [
     "required_extensions",
     "resolve_constraints",
     "resolve_policies",
+    "set_table_meta",
+    "sync_dunder_write",
+    "table_info",
+    "try_table_info",
     "validate_schema_set",
 ]

@@ -1,5 +1,7 @@
 """Row-Level Security policy resolution and `pg.policy_of(...)` delegation compiler."""
 
+from dataclasses import replace
+
 from pgdorm.enums import PolicyCmd
 from pgdorm.model._expr import (
     MAX_PG_IDENT_BYTES,
@@ -9,6 +11,7 @@ from pgdorm.model._expr import (
 )
 from pgdorm.model._rules._ir import ResolvedForeignKey
 from pgdorm.model._rules._rbac import Policy, PolicyOf, ResolvedPolicy
+from pgdorm.model._rules._table_info import set_table_meta, table_info
 
 
 def _validate_policy_items(base_name: str, items: object) -> list[Policy]:
@@ -40,8 +43,7 @@ def _collect_inherited_policies(cls: type[object]) -> list[Policy]:
         if fn in seen_funcs or base.__name__ in ("Table", "TypeTable"):
             continue
         seen_funcs.add(fn)
-        policies_fn = getattr(cls, "__policies__", None)
-        res = policies_fn() if (base is cls and callable(policies_fn)) else fn(cls)
+        res = fn(cls)
         collected.extend(_validate_policy_items(base.__name__, res))
     return collected
 
@@ -52,15 +54,17 @@ def _find_delegation_fk(cls: type[object], delegate: PolicyOf) -> ResolvedForeig
         raise SchemaLintError(
             f"{cls.__name__}: cyclic pg.policy_of({target.__name__}) self-delegation is forbidden."
         )
-    child_tbl = str(getattr(cls, "__pg_table__", ""))
-    parent_tbl = str(getattr(target, "__pg_table__", ""))
-    parent_schema = getattr(target, "__pg_schema__", None)
+    cls_meta = table_info(cls)
+    parent_meta = table_info(target)
+    child_tbl = cls_meta.table
+    parent_tbl = parent_meta.table
+    parent_schema = parent_meta.schema
     if child_tbl == parent_tbl:
         raise SchemaLintError(
             f"{cls.__name__}: pg.policy_of({target.__name__}) cannot delegate between tables "
             f"sharing unqualified name '{child_tbl}'."
         )
-    fks: tuple[ResolvedForeignKey, ...] = getattr(cls, "__pg_resolved_fks__", ())
+    fks = cls_meta.resolved_fks
     matching = [
         fk
         for fk in fks
@@ -116,10 +120,12 @@ def _compile_policy_of(
 ) -> tuple[str, tuple[PolicySubqueryCheck, ...]]:
     fk = _find_delegation_fk(cls, delegate)
     parent = delegate.target
+    cls_meta = table_info(cls)
+    parent_meta = table_info(parent)
     permissive_sqls: list[str] = []
     restrictive_sqls: list[str] = []
     inherited_checks: list[PolicySubqueryCheck] = []
-    for p in getattr(parent, "__pg_resolved_policies__", ()):
+    for p in parent_meta.resolved_policies:
         if not _policy_matches_cmd(p.cmd, delegate.cmd):
             continue
         if not _policy_applies_to_roles(p.roles, child_pol.roles):
@@ -138,9 +144,9 @@ def _compile_policy_of(
     combined = f"({perm_expr})" if len(permissive_sqls) > 1 else perm_expr
     if restrictive_sqls:
         combined = f"({combined}) AND {' AND '.join(restrictive_sqls)}"
-    child_tbl = str(getattr(cls, "__pg_table__", ""))
-    parent_tbl = str(getattr(parent, "__pg_table__", ""))
-    parent_schema = getattr(parent, "__pg_schema__", None)
+    child_tbl = cls_meta.table
+    parent_tbl = parent_meta.table
+    parent_schema = parent_meta.schema
     qual_parent = (
         f"{maybe_quote_ident(parent_schema)}.{maybe_quote_ident(parent_tbl)}"
         if parent_schema
@@ -243,9 +249,11 @@ def resolve_policies(
             raise SchemaLintError(
                 f"{cls.__name__}: cannot set `rls=False` while declaring `__policies__()`."
             )
-        cls.__pg_rls_enabled__ = False  # ty: ignore[missing-attribute]
-        cls.__pg_rls_forced__ = False  # ty: ignore[missing-attribute]
-        cls.__pg_resolved_policies__ = ()  # ty: ignore[missing-attribute]
+        set_table_meta(
+            cls,
+            replace(table_info(cls), rls_enabled=False, rls_forced=False, resolved_policies=()),
+            ("rls_enabled", "rls_forced", "resolved_policies"),
+        )
         return
     raw_policies = _collect_inherited_policies(cls)
     effective_rls = bool(rls) if rls is not None else (inherited_rls or bool(raw_policies))
@@ -263,9 +271,17 @@ def resolve_policies(
         if force_rls is not None
         else (inherited_force_rls if inherited_rls else effective_rls)
     )
-    cls.__pg_rls_enabled__ = effective_rls  # ty: ignore[missing-attribute]
-    cls.__pg_rls_forced__ = eff_force if effective_rls else False  # ty: ignore[missing-attribute]
-    cls.__pg_resolved_policies__ = _build_resolved_policies(cls, raw_policies)  # ty: ignore[missing-attribute]
+    resolved_pols = _build_resolved_policies(cls, raw_policies)
+    set_table_meta(
+        cls,
+        replace(
+            table_info(cls),
+            rls_enabled=effective_rls,
+            rls_forced=eff_force if effective_rls else False,
+            resolved_policies=resolved_pols,
+        ),
+        ("rls_enabled", "rls_forced", "resolved_policies"),
+    )
 
 
 __all__ = ["resolve_policies"]

@@ -11,10 +11,24 @@ from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits
 from pgdorm.model._expr._errors import QueryBuildError
 
 
-class _TypeDecoratorProto(Protocol):
-    impl: str
+class TypeDecorator[PyT, DbT]:
+    """Base class for custom Python <-> PostgreSQL bind/result value transformers."""
 
-    def process_bind_param(self, value: object) -> object: ...
+    impl: str = "text"
+
+    def process_bind_param(self, value: PyT) -> DbT:
+        return value  # ty: ignore[invalid-explicit-return]
+
+    def process_result_value(self, value: DbT) -> PyT:
+        return value  # ty: ignore[invalid-explicit-return]
+
+    def validate_value(self, value: object) -> object:
+        return value
+
+
+class _ColLikeProto(Protocol):
+    pg_type: str
+    type_decorator: object
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -22,7 +36,7 @@ class SlotBinder:
     """Transforms a runtime parameter value (e.g. TypeDecorator or JSONB model) before binding."""
 
     fn: Callable[[object], object] | None = None
-    type_decorator: _TypeDecoratorProto | None = None
+    type_decorator: TypeDecorator[object, object] | None = None
     elementwise: bool = False
     is_array: bool = False
     is_jsonb: bool = False
@@ -31,10 +45,13 @@ class SlotBinder:
     def __post_init__(self) -> None:
         if self.fn is None and self.type_decorator is not None:
             object.__setattr__(self, "fn", self.type_decorator.process_bind_param)
-        if self.is_array and not self.elementwise and self.type_decorator is not None:
-            dec_impl = str(getattr(self.type_decorator, "impl", ""))
-            if not dec_impl.endswith("[]"):
-                object.__setattr__(self, "elementwise", True)
+        if (
+            self.is_array
+            and not self.elementwise
+            and self.type_decorator is not None
+            and not str(self.type_decorator.impl).endswith("[]")
+        ):
+            object.__setattr__(self, "elementwise", True)
 
     def bind(self, value: object) -> object:
         if value is None:
@@ -53,13 +70,11 @@ class SlotBinder:
         return [None if item is None else fn(item) for item in value]
 
     @classmethod
-    def from_col(cls, col: object) -> SlotBinder | None:
-        dec = getattr(col, "type_decorator", None)
-        if dec is None:
+    def from_col(cls, col: _ColLikeProto) -> SlotBinder | None:
+        dec = col.type_decorator
+        if not isinstance(dec, TypeDecorator):
             return None
-        pg_type: str = getattr(col, "pg_type", "")
-        dec_impl: str = getattr(dec, "impl", "")
-        is_arr = pg_type.endswith("[]") and not dec_impl.endswith("[]")
+        is_arr = col.pg_type.endswith("[]") and not str(dec.impl).endswith("[]")
         return cls(fn=dec.process_bind_param, type_decorator=dec, elementwise=is_arr)
 
 
@@ -208,6 +223,7 @@ __all__ = [
     "ParamRefBase",
     "SettingBase",
     "SlotBinder",
+    "TypeDecorator",
     "UntypedParamRef",
     "WindowFrame",
 ]

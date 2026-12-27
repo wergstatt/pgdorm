@@ -12,6 +12,7 @@ from pgdorm.model._expr import (
     ResolvedType,
     SchemaLintError,
     ServerDefault,
+    TypeDecorator,
     _FieldSpec,
     unwrap_type_aliases,
     validate_comment,
@@ -115,7 +116,7 @@ def _strip_none_from_target(raw: object) -> object:
     return raw
 
 
-class _PydanticJsonbAdapter:
+class _PydanticJsonbAdapter(TypeDecorator[object, object]):
     """Pydantic v2 `TypeAdapter`-backed JSONB bind/result adapter (loaded lazily)."""
 
     impl = "jsonb"

@@ -1,9 +1,22 @@
 """Slotted `Table` instance lifecycle helpers (`__init__`, `__replace__`) and `TableAlias`."""
 
-from collections.abc import Mapping
+from dataclasses import replace
+from typing import Protocol
 
 from pgdorm.model._expr import UNSET, Expr, TableRowNode
 from pgdorm.model._fields import ColBase
+from pgdorm.model._rules import TableInfo, table_info, try_table_info
+
+
+class _TableMaskProto(Protocol):
+    @property
+    def _pg_supplied_mask(self) -> int: ...
+
+    @property
+    def _pg_omitted_mask(self) -> int: ...
+
+    @property
+    def _pg_xmin(self) -> int | None: ...
 
 
 class TableAlias:
@@ -12,20 +25,27 @@ class TableAlias:
     __slots__ = (
         "__pg_alias__",
         "__pg_columns__",
+        "__pg_meta__",
         "__pg_schema__",
         "__pg_table__",
         "__pg_table_cls__",
     )
 
     def __init__(self, table_cls: type[object], alias_name: str) -> None:
+        base_meta = table_info(table_cls)
         self.__pg_table_cls__ = table_cls
         self.__pg_alias__ = alias_name
-        self.__pg_schema__: str | None = getattr(table_cls, "__pg_schema__", None)
-        self.__pg_table__: str = str(getattr(table_cls, "__pg_table__", ""))
-        cols: Mapping[str, ColBase] = getattr(table_cls, "__pg_columns__", {})
+        self.__pg_schema__: str | None = base_meta.schema
+        self.__pg_table__: str = base_meta.table
         self.__pg_columns__: dict[str, ColBase] = {
-            name: c.for_alias(alias_name) for name, c in cols.items()
+            name: c.for_alias(alias_name) for name, c in base_meta.columns.items()
         }
+        self.__pg_meta__: TableInfo = replace(
+            base_meta,
+            alias=alias_name,
+            table_cls=table_cls,
+            columns=self.__pg_columns__,
+        )
 
     @property
     def alias_name(self) -> str:
@@ -41,49 +61,38 @@ class TableAlias:
         raise AttributeError(f"TableAlias({self.__pg_alias__!r}) has no column {name!r}")
 
 
-def _instance_col_order(cls: type[object]) -> tuple[str, ...]:
-    order: tuple[str, ...] = getattr(cls, "__pg_column_order__", ())
-    if (
-        getattr(cls, "__pg_sti_root__", None) is None
-        and getattr(cls, "__pg_inheritance__", None) is not None
-    ):
-        base_names: frozenset[str] = getattr(cls, "__pg_base_col_names__", frozenset())
-        return tuple(c for c in order if c in base_names)
-    return order
+def _instance_col_order(meta: TableInfo) -> tuple[str, ...]:
+    if meta.sti_root is None and meta.inheritance is not None:
+        return tuple(c for c in meta.column_order if c in meta.base_col_names)
+    return meta.column_order
 
 
-def _check_sti_root_kwargs(cls: type[object], kwargs: dict[str, object]) -> None:
-    if (
-        getattr(cls, "__pg_sti_root__", None) is not None
-        or getattr(cls, "__pg_inheritance__", None) is None
-    ):
+def _check_sti_root_kwargs(cls: type[object], meta: TableInfo, kwargs: dict[str, object]) -> None:
+    if meta.sti_root is not None or meta.inheritance is None:
         return
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
-    base_names: frozenset[str] = getattr(cls, "__pg_base_col_names__", frozenset())
     for k in kwargs:
-        if k in cols and k not in base_names:
+        if k in meta.columns and k not in meta.base_col_names:
             raise TypeError(
                 f"Cannot set variant-only column {k!r} directly on STI root {cls.__name__}."
             )
 
 
-def _validate_init_kwargs(cls: type[object], kwargs: dict[str, object]) -> dict[str, object]:
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
-    _check_sti_root_kwargs(cls, kwargs)
+def _validate_init_kwargs(
+    cls: type[object], meta: TableInfo, kwargs: dict[str, object]
+) -> dict[str, object]:
+    _check_sti_root_kwargs(cls, meta, kwargs)
     for k in kwargs:
-        if k not in cols:
+        if k not in meta.columns:
             raise TypeError(f"{cls.__name__}() got unexpected keyword argument {k!r}")
-        if cols[k].generated is not None:
+        if meta.columns[k].generated is not None:
             raise ValueError(f"Cannot manually assign generated column {k!r}")
-    variant = getattr(cls, "__pg_variant__", None)
-    inh = getattr(cls, "__pg_inheritance__", None)
-    if variant is not None and inh is not None:
-        disc_col = inh.discriminator_col
-        if disc_col in kwargs and kwargs[disc_col] != variant:
+    if meta.variant is not None and meta.inheritance is not None:
+        disc_col = meta.inheritance.discriminator_col
+        if disc_col in kwargs and kwargs[disc_col] != meta.variant:
             raise ValueError(
-                f"{cls.__name__} requires {disc_col}={variant!r}, got {kwargs[disc_col]!r}"
+                f"{cls.__name__} requires {disc_col}={meta.variant!r}, got {kwargs[disc_col]!r}"
             )
-        return {**kwargs, disc_col: variant}
+        return {**kwargs, disc_col: meta.variant}
     return kwargs
 
 
@@ -99,12 +108,13 @@ def _resolve_omitted_value(cls: type[object], col: ColBase) -> object:
 
 def init_table_instance(self: object, kwargs: dict[str, object]) -> None:
     cls = type(self)
-    clean_kwargs = _validate_init_kwargs(cls, kwargs)
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
-    col_bits: dict[str, int] = getattr(cls, "__pg_col_bits__", {})
+    meta = table_info(cls)
+    clean_kwargs = _validate_init_kwargs(cls, meta, kwargs)
+    cols = meta.columns
+    col_bits = meta.col_bits
     supplied_mask = 0
     omitted_mask = 0
-    for cname in _instance_col_order(cls):
+    for cname in _instance_col_order(meta):
         c = cols[cname]
         bit = col_bits[cname]
         if cname in clean_kwargs:
@@ -119,33 +129,33 @@ def init_table_instance(self: object, kwargs: dict[str, object]) -> None:
     object.__setattr__(self, "_pg_xmin", None)
 
 
-def _validate_replace_changes(cls: type[object], changes: dict[str, object]) -> None:
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
-    _check_sti_root_kwargs(cls, changes)
-    inh = getattr(cls, "__pg_inheritance__", None)
-    variant = getattr(cls, "__pg_variant__", None)
+def _validate_replace_changes(
+    cls: type[object], meta: TableInfo, changes: dict[str, object]
+) -> None:
+    _check_sti_root_kwargs(cls, meta, changes)
     for k, val in changes.items():
-        if k not in cols:
+        if k not in meta.columns:
             raise TypeError(f"{cls.__name__}.__replace__() got unexpected keyword {k!r}")
-        if cols[k].generated is not None:
+        if meta.columns[k].generated is not None:
             raise ValueError(f"Cannot manually assign generated column {k!r}")
         if (
-            variant is not None
-            and inh is not None
-            and k == inh.discriminator_col
-            and val != variant
+            meta.variant is not None
+            and meta.inheritance is not None
+            and k == meta.inheritance.discriminator_col
+            and val != meta.variant
         ):
-            raise ValueError(f"{cls.__name__} requires {k}={variant!r}, got {val!r}")
+            raise ValueError(f"{cls.__name__} requires {k}={meta.variant!r}, got {val!r}")
 
 
-def replace_table_instance[T](self: T, changes: dict[str, object]) -> T:
+def replace_table_instance[T: _TableMaskProto](self: T, changes: dict[str, object]) -> T:
     cls = type(self)
-    _validate_replace_changes(cls, changes)
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
+    meta = table_info(cls)
+    _validate_replace_changes(cls, meta, changes)
+    cols = meta.columns
     clone = object.__new__(cls)
-    supplied = int(getattr(self, "_pg_supplied_mask", 0))
-    omitted = int(getattr(self, "_pg_omitted_mask", 0))
-    for cname in _instance_col_order(cls):
+    supplied = self._pg_supplied_mask
+    omitted = self._pg_omitted_mask
+    for cname in _instance_col_order(meta):
         c = cols[cname]
         if cname in changes:
             val = c._validate_col_value(changes[cname])
@@ -156,26 +166,27 @@ def replace_table_instance[T](self: T, changes: dict[str, object]) -> T:
             object.__setattr__(clone, c._slot_name, getattr(self, c._slot_name, None))
     object.__setattr__(clone, "_pg_supplied_mask", supplied)
     object.__setattr__(clone, "_pg_omitted_mask", omitted)
-    object.__setattr__(clone, "_pg_xmin", getattr(self, "_pg_xmin", None))
+    object.__setattr__(clone, "_pg_xmin", self._pg_xmin)
     return clone
 
 
 def eq_table_instance(self: object, other: object) -> bool:
     if type(self) is not type(other):
         return NotImplemented
-    cls = type(self)
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
+    meta = table_info(type(self))
+    cols = meta.columns
     return all(
         getattr(self, cols[cname]._slot_name, None) == getattr(other, cols[cname]._slot_name, None)
-        for cname in _instance_col_order(cls)
+        for cname in _instance_col_order(meta)
     )
 
 
 def repr_table_instance(self: object) -> str:
     cls = type(self)
-    cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
+    meta = table_info(cls)
+    cols = meta.columns
     parts: list[str] = []
-    for cname in _instance_col_order(cls):
+    for cname in _instance_col_order(meta):
         c = cols[cname]
         val = getattr(self, c._slot_name, None)
         shown = "'<redacted>'" if (c.secret and val is not None) else repr(val)
@@ -184,9 +195,11 @@ def repr_table_instance(self: object) -> str:
 
 
 def table_row(target: object) -> Expr[object]:
-    alias = getattr(target, "__pg_alias__", None)
-    tbl_name = alias or str(getattr(target, "__pg_table__", ""))
-    schema = None if alias else getattr(target, "__pg_schema__", None)
+    meta = try_table_info(target)
+    if meta is None:
+        return Expr(TableRowNode(table="", schema=None))
+    tbl_name = meta.alias or meta.table
+    schema = None if meta.alias else meta.schema
     return Expr(TableRowNode(table=tbl_name, schema=schema))
 
 

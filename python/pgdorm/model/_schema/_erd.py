@@ -4,9 +4,9 @@ import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pgdorm.model._fields import ColBase
-from pgdorm.model._rules import ResolvedForeignKey, validate_schema_set
-from pgdorm.model._schema._meta import AnyTable
+from pgdorm.model._rules import HasTables, table_info, validate_schema_set
+from pgdorm.model._schema._meta import AnyTable, Table
+from pgdorm.model._schema._type_table import TypeTable
 
 _BOX_W = 240
 _HEADER_H = 28
@@ -23,17 +23,28 @@ def _xml_escape(text: str) -> str:
     )
 
 
-def _flatten_erd_tables(items: tuple[object, ...]) -> list[AnyTable]:
+def _iter_erd_tables(items: tuple[object, ...]) -> list[AnyTable]:
     raw: list[AnyTable] = []
     for item in items:
-        if not isinstance(item, type) and hasattr(item, "tables"):
-            raw.extend(getattr(item, "tables", ()))
-        else:
-            raw.append(item)  # ty: ignore[invalid-argument-type]
+        if not isinstance(item, type) and isinstance(item, HasTables):
+            raw.extend(
+                t for t in item.tables if isinstance(t, type) and issubclass(t, (Table, TypeTable))
+            )
+        elif isinstance(item, type) and issubclass(item, (Table, TypeTable)):
+            raw.append(item)
+    return raw
+
+
+def _flatten_erd_tables(items: tuple[object, ...]) -> list[AnyTable]:
     dedup: list[AnyTable] = []
     seen: set[int] = set()
-    for t in raw:
-        root: AnyTable = getattr(t, "__pg_sti_root__", None) or t
+    for t in _iter_erd_tables(items):
+        root_raw = t.__pg_meta__.sti_root
+        root: AnyTable = (
+            root_raw
+            if isinstance(root_raw, type) and issubclass(root_raw, (Table, TypeTable))
+            else t
+        )
         if id(root) not in seen:
             seen.add(id(root))
             dedup.append(root)
@@ -41,7 +52,8 @@ def _flatten_erd_tables(items: tuple[object, ...]) -> list[AnyTable]:
 
 
 def _table_key(t: AnyTable) -> tuple[str | None, str]:
-    return (getattr(t, "__pg_schema__", None), str(t.__pg_table__))
+    meta = t.__pg_meta__
+    return (meta.schema, meta.table)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -61,11 +73,8 @@ def _collect_edges(
     edges: list[tuple[tuple[str | None, str], tuple[str | None, str]]] = []
     for t in tables:
         src = _table_key(t)
-        fks: tuple[ResolvedForeignKey, ...] = (
-            *getattr(t, "__pg_resolved_fks__", ()),
-            *getattr(t, "__pg_logical_fks__", ()),
-        )
-        for fk in fks:
+        meta = t.__pg_meta__
+        for fk in (*meta.resolved_fks, *meta.logical_fks):
             dst = (fk.ref_schema, fk.ref_table)
             if dst in keys:
                 edges.append((src, dst))
@@ -77,7 +86,11 @@ def _filter_focus(
     edges: list[tuple[tuple[str | None, str], tuple[str | None, str]]],
     focus: Sequence[AnyTable],
 ) -> tuple[list[AnyTable], set[tuple[str | None, str]]]:
-    focus_keys = {_table_key(getattr(f, "__pg_sti_root__", None) or f) for f in focus}
+    focus_keys = {
+        (f_meta.schema, f_meta.table)
+        for f in focus
+        for f_meta in (table_info(f.__pg_meta__.sti_root or f),)
+    }
     neighbors: set[tuple[str | None, str]] = set()
     for src, dst in edges:
         if src in focus_keys and dst not in focus_keys:
@@ -137,7 +150,7 @@ def _layout_boxes(
         for t in row:
             key = _table_key(t)
             is_ghost = key in ghosts
-            ncols = len(getattr(t, "__pg_column_order__", ()))
+            ncols = len(t.__pg_meta__.column_order)
             h = _GHOST_H if is_ghost else _HEADER_H + max(1, ncols) * _ROW_H + 8
             layouts[key] = _BoxLayout(table=t, x=cur_x, y=cur_y, w=_BOX_W, h=h, ghost=is_ghost)
             cur_x += _BOX_W + _PAD_X
@@ -173,11 +186,11 @@ def _render_style(pfx: str) -> str:
 
 
 def _render_box(box: _BoxLayout, pfx: str) -> str:
-    t = box.table
-    tname = str(t.__pg_table__)
-    schema = getattr(t, "__pg_schema__", None)
+    meta = box.table.__pg_meta__
+    tname = meta.table
+    schema = meta.schema
     label = f"{schema}.{tname}" if schema else tname
-    comment = getattr(t, "__pg_comment__", None)
+    comment = meta.comment
     cls_attr = 'class="ghost"' if box.ghost else 'class="tbl"'
     parts: list[str] = [f'<g {cls_attr} transform="translate({box.x},{box.y})">']
     if comment:
@@ -188,9 +201,9 @@ def _render_box(box: _BoxLayout, pfx: str) -> str:
         return "".join(parts)
     parts.append(f'<rect class="hd" width="{box.w}" height="{_HEADER_H}"/>')
     parts.append(f'<text x="10" y="18" font-weight="600">{_xml_escape(label)}</text>')
-    cols: dict[str, ColBase] = getattr(t, "__pg_columns__", {})
+    cols = meta.columns
     y = _HEADER_H + 14
-    for cname in getattr(t, "__pg_column_order__", ()):
+    for cname in meta.column_order:
         col = cols[cname]
         title_tag = f"<title>{_xml_escape(col.comment)}</title>" if col.comment else ""
         parts.append(f'<text x="10" y="{y}">{title_tag}{_xml_escape(cname)}</text>')

@@ -24,6 +24,8 @@ from pgdorm.model._rules import (
     _resolve_target_owner_and_col,
     _validate_fk_col_name,
     _validate_fk_col_type,
+    table_info,
+    try_table_info,
 )
 
 
@@ -216,13 +218,13 @@ def _validate_discriminator_col(cls: type[object], col: ColBase, target: object)
         raise SchemaLintError(
             f"{cls.__name__}.{col.name}: discriminator column cannot be a string type."
         )
-    expected_name = f"{getattr(target, '__pg_table__', '')}_id"
+    expected_name = f"{table_info(target).table}_id"
     if col.name != expected_name:
         raise SchemaLintError(
             f"{cls.__name__}.{col.name}: discriminator column must be named '{expected_name}'."
         )
     if col.enum_type is not target:
-        t_name = getattr(target, "__name__", target)
+        t_name = target.__name__ if isinstance(target, type) else target
         raise SchemaLintError(
             f"{cls.__name__}.{col.name}: discriminator column must be annotated with Col[{t_name}]."
         )
@@ -239,7 +241,8 @@ def _attach_column_fk(
 ) -> None:
     if spec.fk_target is not None:
         ref_owner, ref_col, is_pk_target = _resolve_target_owner_and_col(spec.fk_target)
-        ref_table = str(getattr(ref_owner, "__pg_table__", ""))
+        ref_meta = table_info(ref_owner)
+        ref_table = ref_meta.table
         if not is_sti_variant:
             _validate_fk_col_name(
                 cls,
@@ -251,7 +254,7 @@ def _attach_column_fk(
             _validate_fk_col_type(cls, col, ref_owner, ref_col, is_logical=spec.is_logical_fk)
         defer = spec.fk_defer if isinstance(spec.fk_defer, DeferMode) else DeferMode.NOT_DEFERRABLE
         col.fk = FkRef(
-            ref_schema=getattr(ref_owner, "__pg_schema__", None),
+            ref_schema=ref_meta.schema,
             ref_table=ref_table,
             ref_column=ref_col.name,
             on_delete=spec.fk_on_delete or OnDelete.RESTRICT,
@@ -262,24 +265,24 @@ def _attach_column_fk(
             ref_owner=ref_owner,
         )
         return
+    tt_meta = try_table_info(col.enum_type) if col.enum_type is not None else None
     if (
-        col.enum_type is not None
-        and getattr(col.enum_type, "__pg_is_type_table__", False)
+        tt_meta is not None
+        and tt_meta.is_type_table
         and not is_read_only
         and not is_temp
         and spec.generated_mode is None
     ):
-        tt = col.enum_type
-        ref_table = str(getattr(tt, "__pg_table__", ""))
+        ref_table = tt_meta.table
         ref_col_name = f"{ref_table}_id"
         if not is_sti_variant:
             _validate_fk_col_name(cls, col.name, ref_table, ref_col_name, is_pk_or_logical=True)
         col.fk = FkRef(
-            ref_schema=getattr(tt, "__pg_schema__", None),
+            ref_schema=tt_meta.schema,
             ref_table=ref_table,
             ref_column=ref_col_name,
             on_delete=OnDelete.RESTRICT,
-            ref_owner=tt,
+            ref_owner=col.enum_type,
         )
 
 
@@ -293,7 +296,7 @@ def validate_primary_key_rules(
 ) -> None:
     if is_read_only or is_temp:
         return
-    tbl_name = str(getattr(cls, "__pg_table__", ""))
+    tbl_name = table_info(cls).table
     expected_pk = f"{tbl_name}_id"
     own_pks = [cols[c] for c in col_order if cols[c].primary_key and not cols[c].partition_key]
     if not own_pks:

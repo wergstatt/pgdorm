@@ -16,6 +16,7 @@ from pgdorm.model._expr._expr import Expr, ExprBase
 from pgdorm.model._expr._expr_arith import reject_setting, to_expr_node
 from pgdorm.model._expr._pg_markers import JsonObject
 from pgdorm.model._expr._setting import ParamRef, SlotBinder
+from pgdorm.model._expr._table_meta import try_table_meta
 from pgdorm.model._expr._types import infer_scalar_pg_type
 
 
@@ -198,14 +199,14 @@ def tsvector_concat(*vectors: object) -> Expr[str]:
 
 
 def _coerce_row_or_expr(target: object) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
-    if hasattr(target, "_as_expr_node"):
+    if isinstance(target, ExprBase):
         return to_expr_node(target)
-    alias = getattr(target, "__pg_alias__", None)
-    if alias is not None:
-        return TableRowNode(table=alias), ()
-    tbl_name = getattr(target, "__pg_table__", None)
-    if tbl_name is not None:
-        return TableRowNode(table=tbl_name, schema=getattr(target, "__pg_schema__", None)), ()
+    meta = try_table_meta(target)
+    if meta is not None:
+        if meta.alias is not None:
+            return TableRowNode(table=meta.alias), ()
+        if meta.table:
+            return TableRowNode(table=meta.table, schema=meta.schema), ()
     return to_expr_node(target)
 
 

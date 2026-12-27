@@ -14,6 +14,7 @@ from pgdorm.model._expr import (
     coerce_bool_predicate,
     policy_subqueries,
     to_policy_sql,
+    try_table_meta,
     validate_schema_name,
     validate_snake_ident,
 )
@@ -120,32 +121,31 @@ class Grant:
         *,
         privileges: Sequence[Privilege] = _DEFAULT_TABLE_PRIVS,
     ) -> Grant:
-        is_tbl = isinstance(table, type) and hasattr(table, "__pg_table__")
-        if not is_tbl or getattr(table, "__name__", "") in ("Table", "TypeTable"):
+        meta = try_table_meta(table) if isinstance(table, type) else None
+        if meta is None or not isinstance(table, type) or table.__name__ in ("Table", "TypeTable"):
             raise SchemaLintError(
                 "Grant.table(...) expects a concrete pg.Table or pg.TypeTable subclass, "
                 f"got {table!r}"
             )
-        if getattr(table, "__pg_abstract__", False):
+        if meta.abstract:
             raise SchemaLintError(
                 f"Grant.table(...) cannot target abstract table {table.__name__}."
             )
-        if getattr(table, "__pg_temp_mode__", None) is not None:
+        if meta.temp_mode is not None:
             raise SchemaLintError(
                 f"Grant.table(...) cannot target temporary table {table.__name__}."
             )
-        if getattr(table, "__pg_read_only__", False):
+        if meta.read_only:
             raise SchemaLintError(
                 f"Grant.table(...) cannot target read_only=True table {table.__name__}."
             )
-        schema_name = getattr(table, "__pg_schema__", None)
-        if not schema_name:
+        if not meta.schema:
             raise SchemaLintError(f"Grant.table(...) requires a schema on {table.__name__}.")
         privs = _validate_privileges(privileges, allowed=_TABLE_PRIVILEGES, kind_label="table")
         return cls(
             kind="table",
-            schema_name=str(schema_name),
-            table_name=str(getattr(table, "__pg_table__", "")),
+            schema_name=meta.schema,
+            table_name=meta.table,
             privileges=privs,
         )
 
@@ -284,11 +284,12 @@ def policy_of(
     via: ColBase | None = None,
 ) -> PolicyOf:
     """Delegate a child table's RLS policy to its parent table's effective policies via `EXISTS`."""
+    meta = try_table_meta(target) if isinstance(target, type) else None
     is_concrete_table = (
-        isinstance(target, type)
-        and hasattr(target, "__pg_table__")
-        and not getattr(target, "__pg_is_type_table__", False)
-        and not getattr(target, "__pg_abstract__", False)
+        meta is not None
+        and meta.is_table
+        and not meta.abstract
+        and bool(meta.table)
         and target.__name__ != "Table"
     )
     if not is_concrete_table:

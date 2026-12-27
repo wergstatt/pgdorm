@@ -1,6 +1,5 @@
 """Typed `Create[T]` and `Patch[T]` DTO wrappers with secret redaction and Pydantic hooks."""
 
-from collections.abc import Mapping
 from typing import ClassVar, get_args, get_origin
 
 from pgdorm.model._expr import UNSET, UnsetType
@@ -50,17 +49,13 @@ class Create[T: Table = Table]:
     def to_model(self, **overrides: object) -> T:
         merged = {**self._values, **{k: v for k, v in overrides.items() if v is not UNSET}}
         target = self._target
-        inh = getattr(target, "__pg_inheritance__", None)
-        variants = getattr(target, "__pg_variants__", None)
-        if (
-            inh is not None
-            and isinstance(variants, Mapping)
-            and getattr(target, "__pg_sti_root__", None) is None
-        ):
-            disc_val = merged.get(inh.discriminator_col)
-            if disc_val in variants:
-                vcls = variants[disc_val]
-                return vcls(**merged)
+        meta = target.__pg_meta__
+        if meta.inheritance is not None and meta.variants and meta.sti_root is None:
+            disc_val = merged.get(meta.inheritance.discriminator_col)
+            if disc_val in meta.variants:
+                inst = meta.variants[disc_val](**merged)
+                assert isinstance(inst, target)
+                return inst
         return target(**merged)
 
     def __getattr__(self, name: str) -> object:

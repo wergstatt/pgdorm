@@ -12,6 +12,7 @@ from pgdorm.model._expr import (
     UnsetType,
     _FieldSpec,
     _NowExpr,
+    try_table_meta,
     validate_comment,
 )
 from pgdorm.model._fields._col import Col, ColBase, FkOptions
@@ -57,18 +58,18 @@ def _validate_fk_target(target: object, *, allow_type_table: bool = True) -> obj
         )
     if isinstance(target, ColBase):
         return target
-    if isinstance(target, type) and getattr(target, "__pg_is_type_table__", False):
-        if not allow_type_table:
-            raise SchemaLintError("Target cannot be a TypeTable here.")
-        return target
-    if isinstance(target, type) and hasattr(target, "__pg_pk_order__"):
-        pk_order: tuple[str, ...] = getattr(target, "__pg_pk_order__", ())
-        if len(pk_order) != 1:
-            raise SchemaLintError(
-                f"Table {target.__name__} does not have a single-column primary key "
-                "(pass an explicit column or use pg.ForeignKey)."
-            )
-        return target
+    if isinstance(target, type) and (meta := try_table_meta(target)) is not None:
+        if meta.is_type_table:
+            if not allow_type_table:
+                raise SchemaLintError("Target cannot be a TypeTable here.")
+            return target
+        if not meta.abstract:
+            if len(meta.pk_order) != 1:
+                raise SchemaLintError(
+                    f"Table {target.__name__} does not have a single-column primary key "
+                    "(pass an explicit column or use pg.ForeignKey)."
+                )
+            return target
     raise TypeError(f"Foreign key target must be a Table or Col, got {target!r}")
 
 
@@ -192,7 +193,8 @@ def logical_fk(
         raise TypeError(f"logical_fk(auto_index=...) must be a bool, got {auto_index!r}")
     validated_target = _validate_fk_target(target, allow_type_table=False)
     owner = validated_target.owner if isinstance(validated_target, ColBase) else validated_target
-    if not getattr(owner, "__pg_read_only__", False):
+    owner_meta = try_table_meta(owner)
+    if owner_meta is None or not owner_meta.read_only:
         raise SchemaLintError(
             "pg.logical_fk(...) is only for `read_only=True` external tables; "
             "use pg.fk(...) for managed tables."
@@ -337,14 +339,19 @@ def discriminator(
     if isinstance(target, str):
         raise SchemaLintError("string discriminators are forbidden; pass a pg.TypeTable subclass.")
     if isinstance(target, ColBase):
-        if not getattr(target.owner, "__pg_is_type_table__", False):
+        owner_meta = try_table_meta(target.owner)
+        if owner_meta is None or not owner_meta.is_type_table:
             raise SchemaLintError("pg.discriminator(...) column must belong to a pg.TypeTable.")
         if not target.primary_key:
             raise SchemaLintError(
                 "pg.discriminator(...) must reference the TypeTable primary key column."
             )
         target = target.owner
-    elif not (isinstance(target, type) and getattr(target, "__pg_is_type_table__", False)):
+    elif not (
+        isinstance(target, type)
+        and (t_meta := try_table_meta(target)) is not None
+        and t_meta.is_type_table
+    ):
         raise SchemaLintError("pg.discriminator(...) target must belong to a pg.TypeTable.")
     return _FieldSpec(
         discriminator_target=target,
@@ -389,8 +396,9 @@ def partition_key(
 
 
 def _system_xid_col(table: object, col_name: str) -> Col[int]:
-    alias = getattr(table, "__pg_alias__", None)
-    owner = getattr(table, "__pg_table_cls__", table)
+    meta = try_table_meta(table)
+    alias = meta.alias if meta is not None else None
+    owner = meta.table_cls if (meta is not None and meta.table_cls is not None) else table
     owner_cls: type[object] = owner if isinstance(owner, type) else type(owner)
     return Col(
         name=col_name,

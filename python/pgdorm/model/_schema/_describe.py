@@ -5,7 +5,7 @@ from typing import Literal
 
 from pgdorm.model._expr import Extension
 from pgdorm.model._fields import ColBase
-from pgdorm.model._rules import ResolvedForeignKey, Role
+from pgdorm.model._rules import Role, try_table_info
 from pgdorm.model._schema._meta import AnyTable
 
 type TableKind = Literal["table", "type_table"]
@@ -179,7 +179,11 @@ def _describe_column(c: ColBase) -> ColumnDescription:
     if c.fk is not None:
         fk_target = f"{c.fk.ref_schema}.{c.fk.ref_table}" if c.fk.ref_schema else c.fk.ref_table
     enum_vals: tuple[EnumMemberPair, ...] = ()
-    if c.enum_type is not None and getattr(c.enum_type, "__pg_is_type_table__", False):
+    if (
+        c.enum_type is not None
+        and (tt_meta := try_table_info(c.enum_type)) is not None
+        and tt_meta.is_type_table
+    ):
         enum_vals = tuple((m.name, int(m.value)) for m in c.enum_type)
     gen_mode: Literal["virtual", "stored"] | None = None
     if c.generated is not None:
@@ -201,9 +205,9 @@ def _describe_column(c: ColBase) -> ColumnDescription:
 
 
 def _describe_table_fks(tbl: AnyTable) -> tuple[ForeignKeyDescription, ...]:
+    meta = tbl.__pg_meta__
     out: list[ForeignKeyDescription] = []
-    resolved_fks: tuple[ResolvedForeignKey, ...] = getattr(tbl, "__pg_resolved_fks__", ())
-    for fk in resolved_fks:
+    for fk in meta.resolved_fks:
         on_del = fk.on_delete.value.upper().replace("_", " ")
         out.append(
             ForeignKeyDescription(
@@ -215,8 +219,7 @@ def _describe_table_fks(tbl: AnyTable) -> tuple[ForeignKeyDescription, ...]:
                 logical=False,
             )
         )
-    logical_fks: tuple[ResolvedForeignKey, ...] = getattr(tbl, "__pg_logical_fks__", ())
-    for lfk in logical_fks:
+    for lfk in meta.logical_fks:
         out.append(
             ForeignKeyDescription(
                 column=",".join(lfk.columns),
@@ -231,23 +234,22 @@ def _describe_table_fks(tbl: AnyTable) -> tuple[ForeignKeyDescription, ...]:
 
 
 def _describe_table(tbl: AnyTable, *, exclude_secret: bool) -> TableDescription:
-    is_tt = bool(getattr(tbl, "__pg_is_type_table__", False))
-    cols: dict[str, ColBase] = getattr(tbl, "__pg_columns__", {})
+    meta = tbl.__pg_meta__
     col_descs = tuple(
-        _describe_column(cols[cname])
-        for cname in getattr(tbl, "__pg_column_order__", ())
-        if not (exclude_secret and cols[cname].secret)
+        _describe_column(meta.columns[cname])
+        for cname in meta.column_order
+        if not (exclude_secret and meta.columns[cname].secret)
     )
     enum_vals: tuple[EnumMemberPair, ...] = (
-        tuple((m.name, int(m.value)) for m in tbl) if is_tt else ()  # ty: ignore[not-iterable]
+        tuple((m.name, int(m.value)) for m in tbl) if meta.is_type_table else ()  # ty: ignore[not-iterable]
     )
     return TableDescription(
-        schema=getattr(tbl, "__pg_schema__", None),
-        table_name=str(tbl.__pg_table__),
+        schema=meta.schema,
+        table_name=meta.table,
         class_name=tbl.__name__,
-        kind="type_table" if is_tt else "table",
-        read_only=bool(getattr(tbl, "__pg_read_only__", False)),
-        comment=getattr(tbl, "__pg_comment__", None),
+        kind="type_table" if meta.is_type_table else "table",
+        read_only=meta.read_only,
+        comment=meta.comment,
         columns=col_descs,
         foreign_keys=_describe_table_fks(tbl),
         enum_values=enum_vals,
@@ -263,7 +265,7 @@ def describe_tables(
 ) -> SchemaDescription:
     schemas: list[str] = []
     for tbl in tables:
-        schema = getattr(tbl, "__pg_schema__", None)
+        schema = tbl.__pg_meta__.schema
         if schema and schema not in schemas:
             schemas.append(schema)
     return SchemaDescription(

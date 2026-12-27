@@ -27,6 +27,7 @@ from pgdorm.model._expr._idents import (
 )
 from pgdorm.model._expr._pg_type import validate_custom_pg_type
 from pgdorm.model._expr._pg_values import Interval, Range, dump_json
+from pgdorm.model._expr._setting import TypeDecorator
 
 type JsonScalar = bool | int | float | str | None
 type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
@@ -222,18 +223,6 @@ class Numeric:
                 )
         self.precision = precision
         self.scale = scale
-
-
-class TypeDecorator[PyT, DbT]:
-    """Base class for custom Python <-> PostgreSQL bind/result value transformers."""
-
-    impl: str = "text"
-
-    def process_bind_param(self, value: PyT) -> DbT:
-        return value  # ty: ignore[invalid-explicit-return]
-
-    def process_result_value(self, value: DbT) -> PyT:
-        return value  # ty: ignore[invalid-explicit-return]
 
 
 class _PgMarker:

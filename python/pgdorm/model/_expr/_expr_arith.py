@@ -14,6 +14,7 @@ from pgdorm.model._expr._ast import (
     ParamNode,
     TupleNode,
 )
+from pgdorm.model._expr._expr_base import ExprBase
 from pgdorm.model._expr._setting import ParamRef, SettingBase, SlotBinder, UntypedParamRef
 from pgdorm.model._expr._types import infer_scalar_pg_type
 
@@ -33,7 +34,7 @@ def reject_setting(val: object) -> None:
 
 def reject_null_operand(val: object, *, ctx: str = "comparison") -> None:
     reject_setting(val)
-    if val is None or getattr(val, "_is_null_lit", False):
+    if val is None or (isinstance(val, ExprBase) and val._is_null_lit):
         raise TypeError(
             f"SQL NULL / None is forbidden in {ctx}; use .is_null() / .is_not_null() instead."
         )
@@ -53,11 +54,8 @@ def to_expr_node(
     reject_setting(val)
     if isinstance(val, ExprNode):
         return val, ()
-    node_attr = getattr(val, "_as_expr_node", None)
-    if callable(node_attr):
-        node: ExprNode = node_attr()
-        binders: tuple[tuple[str, SlotBinder], ...] = getattr(val, "_slot_binders", ())
-        return node, binders
+    if isinstance(val, ExprBase):
+        return val._as_expr_node(), val._slot_binders
     if isinstance(val, ParamRef):
         b = val.binder or col_binder
         binders_out = ((val.name, b),) if b is not None else ()
@@ -157,7 +155,7 @@ def coerce_compare_rhs(
     op: str = "=",
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
     reject_setting(rhs)
-    if rhs is None or getattr(rhs, "_is_null_lit", False):
+    if rhs is None or (isinstance(rhs, ExprBase) and rhs._is_null_lit):
         py_op = "==" if op == "=" else ("!=" if op == "<>" else op)
         raise TypeError(
             f"Comparing Expr {py_op} None is forbidden; use .is_null() / .is_not_null() instead."
@@ -176,12 +174,15 @@ def coerce_arith_rhs(
 ) -> tuple[ExprNode, str | None, tuple[tuple[str, SlotBinder], ...]]:
     reject_setting(rhs)
     reject_bool_arith(rhs)
-    if hasattr(rhs, "_as_expr_node"):
+    if isinstance(rhs, ExprBase):
         rnode, binders = to_expr_node(rhs)
-        return rnode, getattr(rhs, "_pg_type", None), binders
-    if isinstance(rhs, (ParamRef, UntypedParamRef)):
+        return rnode, rhs._pg_type, binders
+    if isinstance(rhs, ParamRef):
         rnode, binders = to_expr_node(rhs, expected_pg_type=lhs_ty)
-        return rnode, getattr(rhs, "pg_type", lhs_ty), binders
+        return rnode, rhs.pg_type, binders
+    if isinstance(rhs, UntypedParamRef):
+        rnode, binders = to_expr_node(rhs, expected_pg_type=lhs_ty)
+        return rnode, lhs_ty, binders
     rty = infer_scalar_pg_type(rhs)
     is_small_int = isinstance(rhs, int) and -(2**31) <= rhs <= 2**31 - 1
     if is_small_int and lhs_ty in (_DATE_TYPES | {"numeric", "float8", "int4", "int2"}):

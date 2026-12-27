@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pgdorm.enums import OnCommit
 from pgdorm.model._expr import SchemaLintError, _FieldSpec, validate_comment
 from pgdorm.model._fields import ColBase
+from pgdorm.model._rules import try_table_info
 
 _TABLE_KNOWN_KWARGS = frozenset(
     {
@@ -116,22 +117,21 @@ def extract_inherited_meta(bases: tuple[type, ...]) -> InheritedTableMeta:
     concrete_parent: type[object] | None = None
 
     for base in reversed(bases):
-        if not getattr(base, "__pg_is_table__", False) or base.__name__ == "Table":
+        meta = try_table_info(base)
+        if meta is None or not meta.is_table or base.__name__ == "Table":
             continue
-        if not getattr(base, "__pg_abstract__", False):
+        if not meta.abstract:
             concrete_parent = base
-        base_cols: dict[str, ColBase] = getattr(base, "__pg_columns__", {})
-        for cname in getattr(base, "__pg_column_order__", ()):
-            cols[cname] = base_cols[cname]
+        for cname in meta.column_order:
+            cols[cname] = meta.columns[cname]
             if cname not in order:
                 order.append(cname)
-        specs.update(getattr(base, "__pg_field_specs__", {}))
-        base_schema = getattr(base, "__pg_schema__", None)
-        if base_schema is not None:
-            schema = base_schema
-        if getattr(base, "__pg_rls_enabled__", False):
+        specs.update(meta.field_specs)
+        if meta.schema is not None:
+            schema = meta.schema
+        if meta.rls_enabled:
             inh_rls = True
-            inh_force = bool(getattr(base, "__pg_rls_forced__", True))
+            inh_force = meta.rls_forced
     return InheritedTableMeta(
         cols=cols,
         order=order,
@@ -156,7 +156,7 @@ def build_slot_namespace(
             clean_ns.pop(k)
     own_anns = extract_own_annotations(namespace)
     slot_names = [f"_col_{k}" for k in own_anns if not k.startswith("_") and k not in inh_cols]
-    if not any(getattr(b, "__pg_has_base_slots__", False) for b in bases):
+    if not any((m := try_table_info(b)) is not None and m.has_base_slots for b in bases):
         slot_names.extend(["_pg_supplied_mask", "_pg_omitted_mask", "_pg_xmin"])
         clean_ns.update(__pg_has_base_slots__=True)
     clean_ns.update(__slots__=tuple(slot_names))

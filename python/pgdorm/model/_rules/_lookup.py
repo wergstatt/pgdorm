@@ -13,13 +13,14 @@ from pgdorm.model._expr import (
 from pgdorm.model._fields import ColBase
 from pgdorm.model._rules._constraints import Check, IndexCol
 from pgdorm.model._rules._ir import ResolvedIndex
+from pgdorm.model._rules._table_info import table_info
 
 
 def _lookup_pk_name(table: type[object]) -> str:
-    pk_order: tuple[str, ...] = getattr(table, "__pg_pk_order__", ())
-    if not pk_order:
+    meta = table_info(table)
+    if not meta.pk_order:
         raise LookupError(f"Table {table.__name__} has no primary key.")
-    return auto_pk_ident(str(getattr(table, "__pg_table__", "")), pk_order)
+    return auto_pk_ident(meta.table, meta.pk_order)
 
 
 def _lookup_check_name(table: type[object], check: Check | BoolPredicate) -> str:
@@ -30,49 +31,41 @@ def _lookup_check_name(table: type[object], check: Check | BoolPredicate) -> str
             coerce_bool_predicate(check, context="constraint_name(check=...)")._as_expr_node()
         )
     )
-    for ck in getattr(table, "__pg_resolved_checks__", ()):
+    for ck in table_info(table).resolved_checks:
         if ck.expr_sql == target_sql:
             return ck.name
     raise LookupError(f"No CHECK constraint matching {target_sql!r} on {table.__name__}.")
 
 
 def _matching_unique_names(table: type[object], cnames: tuple[str, ...]) -> list[str]:
-    tbl_name = str(getattr(table, "__pg_table__", ""))
-    out = [uq.name for uq in getattr(table, "__pg_resolved_uniques__", ()) if uq.columns == cnames]
+    meta = table_info(table)
+    out = [uq.name for uq in meta.resolved_uniques if uq.columns == cnames]
     if len(cnames) == 1:
-        col = getattr(table, "__pg_columns__", {}).get(cnames[0])
+        col = meta.columns.get(cnames[0])
         if col is not None and col.unique:
             nnd = col.nulls is not None and col.nulls.value == "not_distinct"
-            out.append(auto_uq_ident(tbl_name, cnames, nulls_not_distinct=nnd))
+            out.append(auto_uq_ident(meta.table, cnames, nulls_not_distinct=nnd))
     return out
 
 
 def _matching_constraints(
     table: type[object], cnames: tuple[str, ...], kind: ConstraintKind | None
 ) -> list[str]:
-    tbl_name = str(getattr(table, "__pg_table__", ""))
+    meta = table_info(table)
     out: list[str] = []
-    if kind in (None, ConstraintKind.PK) and getattr(table, "__pg_pk_order__", ()) == cnames:
-        out.append(auto_pk_ident(tbl_name, cnames))
+    if kind in (None, ConstraintKind.PK) and meta.pk_order == cnames:
+        out.append(auto_pk_ident(meta.table, cnames))
     if kind in (None, ConstraintKind.FK):
-        out.extend(
-            fk.name
-            for fk in getattr(table, "__pg_resolved_fks__", ())
-            if fk.columns == cnames and fk.name
-        )
+        out.extend(fk.name for fk in meta.resolved_fks if fk.columns == cnames and fk.name)
     if kind in (None, ConstraintKind.UNIQUE):
         out.extend(_matching_unique_names(table, cnames))
     if kind in (None, ConstraintKind.TEMPORAL):
         out.extend(
-            tc.name
-            for tc in getattr(table, "__pg_resolved_temporal__", ())
-            if (*tc.columns, tc.range_column) == cnames
+            tc.name for tc in meta.resolved_temporal if (*tc.columns, tc.range_column) == cnames
         )
     if kind in (None, ConstraintKind.EXCLUDE):
         out.extend(
-            ex.name
-            for ex in getattr(table, "__pg_resolved_excludes__", ())
-            if tuple(c for c, _ in ex.elements) == cnames
+            ex.name for ex in meta.resolved_excludes if tuple(c for c, _ in ex.elements) == cnames
         )
     return out
 
@@ -135,7 +128,7 @@ def index_name(
     partial: bool = False,
 ) -> str:
     """Look up the deterministic PostgreSQL index name on `table`."""
-    candidates: list[ResolvedIndex] = list(getattr(table, "__pg_resolved_indexes__", ()))
+    candidates: list[ResolvedIndex] = list(table_info(table).resolved_indexes)
     if cols:
         wanted_cols, wanted_orders = _extract_index_lookup_keys(cols)
         candidates = [

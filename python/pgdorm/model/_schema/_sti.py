@@ -1,6 +1,6 @@
 """Single-Table Inheritance (STI) variant registration, rollback safety, and CHECK synthesis."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from pgdorm.enums import IndexMethod, OnDelete
@@ -14,7 +14,6 @@ from pgdorm.model._expr import (
 from pgdorm.model._fields import ColBase
 from pgdorm.model._rules import (
     Check,
-    DiscriminatedRootInfo,
     Exclude,
     ExternalPartition,
     ForeignKey,
@@ -28,6 +27,8 @@ from pgdorm.model._rules import (
     Unique,
     _resolve_target_owner_and_col,
     _validate_fk_col_type,
+    set_table_meta,
+    table_info,
 )
 
 
@@ -61,21 +62,21 @@ def _build_single_variant_check(
 
 def build_sti_inheritance_checks(root_cls: type[object]) -> tuple[ResolvedCheck, ...]:
     """Synthesize PostgreSQL `CHECK` constraints enforcing STI variant column exclusivity."""
-    inh: DiscriminatedRootInfo | None = getattr(root_cls, "__pg_inheritance__", None)
-    variants: dict[Enum, type[object]] = getattr(root_cls, "__pg_variants__", {})
+    meta = table_info(root_cls)
+    inh = meta.inheritance
+    variants = meta.variants
     if inh is None or not variants:
         return ()
     q_disc = quote_ident(inh.discriminator_col)
-    own_cols_map: dict[Enum, tuple[str, ...]] = getattr(root_cls, "__pg_variant_own_cols__", {})
-    req_cols_map: dict[Enum, tuple[str, ...]] = getattr(
-        root_cls, "__pg_variant_required_cols__", {}
-    )
+    own_cols_map = meta.variant_own_cols
+    req_cols_map = meta.variant_required_cols
     all_variant_cols = list(dict.fromkeys(c for cols_t in own_cols_map.values() for c in cols_t))
 
-    tbl_name = str(getattr(root_cls, "__pg_table__", ""))
+    tbl_name = meta.table
     checks: list[ResolvedCheck] = []
     variant_vals: list[int] = []
     for member in variants:
+        assert isinstance(member, Enum)
         val = int(member.value)
         variant_vals.append(val)
         ck = _build_single_variant_check(
@@ -103,13 +104,14 @@ def validate_sti_variant_setup(
     raw_stamps: list[str],
     raw_default_sqls: list[str],
 ) -> None:
-    inh: DiscriminatedRootInfo | None = getattr(root, "__pg_inheritance__", None)
+    root_meta = table_info(root)
+    inh = root_meta.inheritance
     if inh is None:
         raise SchemaLintError(
             f"{cls_name}: parent {root.__name__} must declare a pg.discriminator(...) column "
             "for Single-Table Inheritance."
         )
-    if getattr(root, "__pg_frozen__", False):
+    if root_meta.frozen:
         raise SchemaLintError(
             f"{cls_name}: cannot register STI variant on already-frozen table {root.__name__}."
         )
@@ -117,7 +119,7 @@ def validate_sti_variant_setup(
         raise SchemaLintError(
             f"{cls_name}: variant={variant!r} must be a member of {inh.type_table.__name__}."
         )
-    if variant in getattr(root, "__pg_variants__", {}):
+    if variant in root_meta.variants:
         raise SchemaLintError(
             f"{cls_name}: Duplicate variant {variant!r} already registered on {root.__name__}."
         )
@@ -150,7 +152,7 @@ def _validate_existing_variant_col(
             f"{cls_name}.{cname}: conflicting column type {vcol.pg_type!r} vs "
             f"existing {existing.pg_type!r} on STI root {root.__name__}."
         )
-    if existing.owner is root and existing.name in getattr(root, "__pg_base_col_names__", set()):
+    if existing.owner is root and existing.name in table_info(root).base_col_names:
         return
     if existing.secret != vcol.secret:
         raise SchemaLintError(f"{cls_name}.{cname}: conflicting secret= flag across STI variants.")
@@ -171,8 +173,7 @@ def _validate_existing_variant_col(
 def _merge_variant_col_onto_root(
     cls_name: str, root: type[object], cname: str, vcol: ColBase, acc: _VariantMergeAcc
 ) -> None:
-    root_cols: dict[str, ColBase] = getattr(root, "__pg_columns__", {})
-    existing = root_cols.get(cname)
+    existing = table_info(root).columns.get(cname)
     if existing is not None:
         _validate_existing_variant_col(cls_name, root, cname, existing, vcol, acc)
         return
@@ -250,16 +251,15 @@ def _resolve_variant_index(
 
 def _resolve_variant_fk(tbl_name: str, item: ForeignKey) -> ResolvedForeignKey:
     ref_owner = item.ref_cols[0].owner
+    ref_meta = table_info(ref_owner)
     lcols = tuple(c.name for c in item.local_refs)
     rcols = tuple(c.name for c in item.ref_cols)
-    ref_schema = getattr(ref_owner, "__pg_schema__", None)
-    ref_table = str(getattr(ref_owner, "__pg_table__", ""))
     on_del = item.on_delete if isinstance(item.on_delete, OnDelete) else OnDelete.SET_NULL
     return ResolvedForeignKey(
-        name=auto_fk_ident(tbl_name, lcols, ref_table, rcols, ref_schema=ref_schema),
+        name=auto_fk_ident(tbl_name, lcols, ref_meta.table, rcols, ref_schema=ref_meta.schema),
         columns=lcols,
-        ref_schema=ref_schema,
-        ref_table=ref_table,
+        ref_schema=ref_meta.schema,
+        ref_table=ref_meta.table,
         ref_columns=rcols,
         on_delete=on_del,
         auto_index=item.auto_index,
@@ -270,7 +270,7 @@ def _resolve_variant_fk(tbl_name: str, item: ForeignKey) -> ResolvedForeignKey:
 def _collect_variant_constraints(
     vcls: type[object], root: type[object], disc_col: str, disc_val: int
 ) -> tuple[list[ResolvedCheck], list[ResolvedIndex], list[ResolvedForeignKey]]:
-    tbl_name = str(getattr(root, "__pg_table__", ""))
+    tbl_name = table_info(root).table
     checks: list[ResolvedCheck] = []
     indexes: list[ResolvedIndex] = []
     fks: list[ResolvedForeignKey] = []
@@ -300,6 +300,31 @@ def _collect_variant_constraints(
     return checks, indexes, fks
 
 
+def _merge_unique_fks(
+    existing: tuple[ResolvedForeignKey, ...], incoming: list[ResolvedForeignKey]
+) -> tuple[ResolvedForeignKey, ...]:
+    merged = list(existing)
+    seen = {(fk.columns, fk.ref_schema, fk.ref_table, fk.ref_columns) for fk in merged}
+    for fk in incoming:
+        key = (fk.columns, fk.ref_schema, fk.ref_table, fk.ref_columns)
+        if key not in seen:
+            seen.add(key)
+            merged.append(fk)
+    return tuple(merged)
+
+
+def _merge_unique_indexes(
+    existing: tuple[ResolvedIndex, ...], incoming: list[ResolvedIndex]
+) -> tuple[ResolvedIndex, ...]:
+    merged = list(existing)
+    seen = {ix.name for ix in merged}
+    for ix in incoming:
+        if ix.name not in seen:
+            seen.add(ix.name)
+            merged.append(ix)
+    return tuple(merged)
+
+
 def commit_sti_variant(
     vcls: type[object],
     root: type[object],
@@ -308,10 +333,12 @@ def commit_sti_variant(
     own_required: list[str],
 ) -> None:
     """Atomically validate and register an STI variant onto `root` (zero partial leakage)."""
-    inh: DiscriminatedRootInfo = getattr(root, "__pg_inheritance__")  # noqa: B009
+    root_meta = table_info(root)
+    inh = root_meta.inheritance
+    assert inh is not None
     disc_val = int(variant.value) if isinstance(variant, Enum) else int(str(variant))
     acc = _VariantMergeAcc(
-        tbl_name=str(getattr(root, "__pg_table__", "")),
+        tbl_name=root_meta.table,
         disc_col=inh.discriminator_col,
         disc_val=disc_val,
         new_root_cols={},
@@ -322,8 +349,7 @@ def commit_sti_variant(
     for cname, vcol in own_cols.items():
         if vcol.fk is not None and vcol.fk.ref_owner is not None:
             ref_owner, ref_col, _ = _resolve_target_owner_and_col(vcol.fk.ref_owner)
-            ref_cols: dict[str, ColBase] = getattr(ref_owner, "__pg_columns__", {})
-            ref_col = ref_cols.get(vcol.fk.ref_column, ref_col)
+            ref_col = table_info(ref_owner).columns.get(vcol.fk.ref_column, ref_col)
             _validate_fk_col_type(root, vcol, ref_owner, ref_col, is_logical=vcol.is_logical_fk)
         _merge_variant_col_onto_root(vcls.__name__, root, cname, vcol, acc)
 
@@ -333,51 +359,53 @@ def commit_sti_variant(
     acc.new_fks.extend(v_fks)
     acc.new_indexes.extend(v_indexes)
 
-    root_cols: dict[str, ColBase] = getattr(root, "__pg_columns__", {})
-    root_order: list[str] = list(getattr(root, "__pg_column_order__", ()))
-    root_bits: dict[str, int] = getattr(root, "__pg_col_bits__", {})
+    root_cols = dict(root_meta.columns)
+    root_order = list(root_meta.column_order)
+    root_bits = dict(root_meta.col_bits)
     for cname, rcol in acc.new_root_cols.items():
         bit = 1 << len(root_order)
         rcol._bit = bit
         root_cols[cname] = rcol
         root_order.append(cname)
         root_bits[cname] = bit
-    type.__setattr__(root, "__pg_column_order__", tuple(root_order))
-    _dedup_append_fks(root, "__pg_resolved_fks__", acc.new_fks)
-    _dedup_append_fks(root, "__pg_logical_fks__", acc.new_logical_fks)
-    _dedup_append_indexes(root, acc.new_indexes)
-    if v_checks:
-        prev_ck = tuple(getattr(root, "__pg_resolved_checks__", ()))
-        type.__setattr__(root, "__pg_resolved_checks__", (*prev_ck, *v_checks))
-
-    base_names: set[str] = getattr(root, "__pg_base_col_names__", set())
-    variants_map: dict[object, type[object]] = getattr(root, "__pg_variants__", {})
-    own_map: dict[object, tuple[str, ...]] = getattr(root, "__pg_variant_own_cols__", {})
-    req_map: dict[object, tuple[str, ...]] = getattr(root, "__pg_variant_required_cols__", {})
-    variants_map[variant] = vcls
-    own_map[variant] = tuple(c for c in own_cols if c not in base_names)
-    req_map[variant] = tuple(c for c in own_required if c not in base_names)
-
-
-def _dedup_append_fks(root: type[object], attr: str, incoming: list[ResolvedForeignKey]) -> None:
-    existing: list[ResolvedForeignKey] = list(getattr(root, attr, ()))
-    seen = {(fk.columns, fk.ref_schema, fk.ref_table, fk.ref_columns) for fk in existing}
-    for fk in incoming:
-        key = (fk.columns, fk.ref_schema, fk.ref_table, fk.ref_columns)
-        if key not in seen:
-            seen.add(key)
-            existing.append(fk)
-    setattr(root, attr, tuple(existing))
-
-
-def _dedup_append_indexes(root: type[object], incoming: list[ResolvedIndex]) -> None:
-    existing: list[ResolvedIndex] = list(getattr(root, "__pg_resolved_indexes__", ()))
-    seen = {ix.name for ix in existing}
-    for ix in incoming:
-        if ix.name not in seen:
-            seen.add(ix.name)
-            existing.append(ix)
-    type.__setattr__(root, "__pg_resolved_indexes__", tuple(existing))
+    base_names = root_meta.base_col_names
+    variants_map = {**root_meta.variants, variant: vcls}
+    own_map = {
+        **root_meta.variant_own_cols,
+        variant: tuple(c for c in own_cols if c not in base_names),
+    }
+    req_map = {
+        **root_meta.variant_required_cols,
+        variant: tuple(c for c in own_required if c not in base_names),
+    }
+    set_table_meta(
+        root,
+        replace(
+            root_meta,
+            columns=root_cols,
+            column_order=tuple(root_order),
+            col_bits=root_bits,
+            resolved_fks=_merge_unique_fks(root_meta.resolved_fks, acc.new_fks),
+            logical_fks=_merge_unique_fks(root_meta.logical_fks, acc.new_logical_fks),
+            resolved_indexes=_merge_unique_indexes(root_meta.resolved_indexes, acc.new_indexes),
+            resolved_checks=(*root_meta.resolved_checks, *v_checks),
+            variants=variants_map,
+            variant_own_cols=own_map,
+            variant_required_cols=req_map,
+        ),
+        (
+            "columns",
+            "column_order",
+            "col_bits",
+            "resolved_fks",
+            "logical_fks",
+            "resolved_indexes",
+            "resolved_checks",
+            "variants",
+            "variant_own_cols",
+            "variant_required_cols",
+        ),
+    )
 
 
 __all__ = [

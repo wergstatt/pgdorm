@@ -14,7 +14,7 @@ from pgdorm.model._expr._types import infer_scalar_pg_type, resolve_pg_type
 
 def _infer_sibling_pg_type(values: Sequence[object]) -> str | None:
     for v in values:
-        if v is None or getattr(v, "_is_null_lit", False):
+        if v is None or (isinstance(v, ExprBase) and v._is_null_lit):
             continue
         if isinstance(v, ExprBase):
             if v._pg_type is not None:
@@ -95,7 +95,7 @@ def case(
     binders: list[tuple[str, SlotBinder]] = []
     for cond, val in whens:
         c_expr = coerce_bool_predicate(cond, context="case() condition")
-        binders.extend(getattr(c_expr, "_slot_binders", ()))
+        binders.extend(c_expr._slot_binders)
         v_node, b = to_expr_node(val, expected_pg_type=bind_sibling)
         binders.extend(b)
         when_nodes.append((c_expr._as_expr_node(), v_node))

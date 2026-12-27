@@ -1,6 +1,7 @@
 """Deterministic precedence-aware DDL & RLS policy SQL emitter over `ExprNode` AST."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from typing import Protocol, runtime_checkable
 
 from pgdorm.model._expr._ast import (
     AtTimeZoneNode,
@@ -207,10 +208,14 @@ def register_policy_subquery_compiler(
     _POLICY_SUBQUERY_COMPILER = compiler
 
 
+@runtime_checkable
+class _PolicySqlCompilable(Protocol):
+    def _compile_policy_sql(self) -> tuple[str, Iterable[PolicySubqueryCheck]]: ...
+
+
 def _compile_subquery_for_policy(payload: object) -> tuple[str, tuple[PolicySubqueryCheck, ...]]:
-    hook = getattr(payload, "_compile_policy_sql", None)
-    if callable(hook):
-        sql, checks = hook()
+    if isinstance(payload, _PolicySqlCompilable):
+        sql, checks = payload._compile_policy_sql()
         return str(sql), tuple(checks)
     if _POLICY_SUBQUERY_COMPILER is not None:
         return _POLICY_SUBQUERY_COMPILER(payload)

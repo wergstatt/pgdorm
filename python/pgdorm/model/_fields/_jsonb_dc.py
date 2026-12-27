@@ -11,7 +11,7 @@ from enum import Enum
 from typing import Annotated, TypeVar, Union, get_args, get_origin, get_type_hints
 from uuid import UUID
 
-from pgdorm.model._expr import unwrap_type_aliases
+from pgdorm.model._expr import TypeDecorator, unwrap_type_aliases
 
 
 def strip_ann(tp: object) -> object:
@@ -351,7 +351,7 @@ def _decode_dc_container(val: object, ann: object, origin: object, fname: str) -
     raise TypeError(f"Unsupported container annotation {ann!r} on field {fname!r}")
 
 
-class _DataclassJsonbAdapter:
+class _DataclassJsonbAdapter(TypeDecorator[object, object]):
     """Zero-dependency strict dataclass JSONB bind/result adapter."""
 
     impl = "jsonb"
