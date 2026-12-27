@@ -7,6 +7,7 @@ from enum import Enum
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Interval, Table, TypeTable
+from pgdorm.runtime._primitives._hydrate_jsonb_coerce import coerce_jsonb_table_value
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
 type _PostSpec = tuple[
@@ -193,16 +194,20 @@ def _hydrate_jsonb_include_entry(
     post_specs: tuple[_PostSpec | None, ...],
     elem_cls: type[object],
 ) -> object:
+    pg_cols: dict[str, object] = getattr(elem_cls, "__pg_columns__", {})
     if isinstance(entry, dict):
         vals = {
-            cn: apply_field_post(entry.get(cn), post_specs[i] if i < len(post_specs) else None)
+            cn: apply_field_post(
+                coerce_jsonb_table_value(entry.get(cn), pg_cols.get(cn)),
+                post_specs[i] if i < len(post_specs) else None,
+            )
             for i, cn in enumerate(col_names)
         }
         return _hydrate_include_vals(vals, col_names, elem_cls)
     if isinstance(entry, list):
         vals = {
             cn: apply_field_post(
-                entry[i] if i < len(entry) else None,
+                coerce_jsonb_table_value(entry[i] if i < len(entry) else None, pg_cols.get(cn)),
                 post_specs[i] if i < len(post_specs) else None,
             )
             for i, cn in enumerate(col_names)

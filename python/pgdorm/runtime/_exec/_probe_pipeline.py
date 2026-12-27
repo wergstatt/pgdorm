@@ -85,6 +85,12 @@ async def _run_single_probed_op(
     stmt = op.stmt
     compiled = op.compiled
     wire = op.wire
+    if getattr(compiled, "op_tag", None) == "ddl":
+        return (
+            await conn.execute_batch(
+                [wire], on_flush=flushes.append, stmt_offset=-(stmt_offset + idx)
+            )
+        )[0]
     safe_fns = await lookup_safe_functions(conn, engine, compiled, in_tx=True)
     _, pending = prepare_query_probe(stmt, compiled, safe_functions=safe_fns)  # ty: ignore[invalid-argument-type]
     probe = pending.probe if pending is not None else None
