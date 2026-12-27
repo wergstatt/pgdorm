@@ -115,7 +115,7 @@ def _collect_all_ctes(
     for c in explicit_ctes:
         if isinstance(c, (Cte, WriteCte)):
             collect_unbound_ctes(c.query, bound_names, hoisted, seen_by_name=seen_by_name)
-        elif isinstance(c, RecursiveCte):
+        else:
             collect_unbound_ctes(c.base, bound_names, hoisted, seen_by_name=seen_by_name)
             collect_unbound_ctes(c.step, bound_names, hoisted, seen_by_name=seen_by_name)
     collect_unbound_ctes(main_stmt, bound_names, hoisted, seen_by_name=seen_by_name)
@@ -282,8 +282,6 @@ def ast_hydration_target(stmt: object) -> object | None:
 def _resolve_aliased_col(
     item: AliasedExpr[object], source_tables: dict[str, type[Table | TypeTable]]
 ) -> ColBase | None:
-    if isinstance(item._col_ref, ColBase):
-        return item._col_ref
     if isinstance(item.node, ColNode) and item.node.table is not None:
         tbl = source_tables.get(item.node.table)
         if tbl is not None:

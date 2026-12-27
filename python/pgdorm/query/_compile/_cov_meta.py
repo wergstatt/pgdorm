@@ -251,7 +251,7 @@ def _record_cte_not_null(
             nn_map[key] = cols
     elif isinstance(cte_obj, WriteCte):
         _walk_cov_stmt(cte_obj.query, nn_map, range_map)
-    elif isinstance(cte_obj, RecursiveCte):
+    else:
         _walk_cov_stmt(cte_obj.base, nn_map, range_map)
         base_nn = _infer_query_non_null_cols(cte_obj.base, nn_map, explicit_names=cte_obj.columns)
         if base_nn:
@@ -425,10 +425,6 @@ def _proj_item_non_null(
             item, outer_aliases, has_grouping_sets=has_grouping_sets
         )
     if isinstance(item, AliasedExpr):
-        if isinstance(item._col_ref, ColBase):
-            return item.name, _col_item_non_null(
-                item._col_ref, outer_aliases, has_grouping_sets=has_grouping_sets
-            )
         return item.name, _expr_node_non_null(
             item.node, nn_map, outer_aliases, has_grouping_sets=has_grouping_sets
         )

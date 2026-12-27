@@ -3,20 +3,19 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, overload
+from typing import Any
 
 from pgdorm.model import (
     Assign,
     BoolPredicate,
     ColBase,
-    Expr,
     ExprBase,
     QueryBuildError,
     Table,
     UnsetType,
     coerce_bool_predicate,
 )
-from pgdorm.query._ast._dml import Returning, _check_writable_table, _normalize_exclude
+from pgdorm.query._ast._dml import _check_writable_table, _normalize_exclude
 from pgdorm.query._ast._merge_helpers import (
     MergeWhenClause,
     check_merge_insert_required,
@@ -27,6 +26,7 @@ from pgdorm.query._ast._merge_helpers import (
     resolve_merge_source_col_types,
     validate_merge_by_name_types,
 )
+from pgdorm.query._ast._returning import _ReturningMixin
 from pgdorm.query._ast._sources import (
     AnyCte,
     AnyTableLike,
@@ -42,7 +42,7 @@ from pgdorm.query._clauses import UnsafeDmlError, validate_reason, validate_time
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Merge[T, S](Executable[T]):
+class Merge[T, S](_ReturningMixin, Executable[T]):
     """Immutable `MERGE INTO target USING source ON ... WHEN ... [RETURNING ...]` AST."""
 
     table: type[Table]
@@ -369,42 +369,6 @@ class Merge[T, S](Executable[T]):
                     match_kind="not_matched_by_source", action="do_nothing", condition=cond
                 ),
             ),
-        )
-
-    @overload
-    def returning[R](self, item: type[R], /) -> Returning[R]: ...
-
-    @overload
-    def returning[R1](self, c1: Expr[R1], /) -> Returning[R1]: ...
-
-    @overload
-    def returning[R1, R2](self, c1: Expr[R1], c2: Expr[R2], /) -> Returning[tuple[R1, R2]]: ...
-
-    @overload
-    def returning[R1, R2, R3](
-        self, c1: Expr[R1], c2: Expr[R2], c3: Expr[R3], /
-    ) -> Returning[tuple[R1, R2, R3]]: ...
-
-    @overload
-    def returning[R1, R2, R3, R4](
-        self, c1: Expr[R1], c2: Expr[R2], c3: Expr[R3], c4: Expr[R4], /
-    ) -> Returning[tuple[R1, R2, R3, R4]]: ...
-
-    @overload
-    def returning(
-        self, *items: object
-    ) -> Returning[Any]: ...  # typing-boundary: dynamic projection
-
-    def returning(self, *items: object) -> Returning[Any]:  # typing-boundary: dynamic projection
-        if not items:
-            raise QueryBuildError("Merge.returning() requires at least one item")
-        return Returning(
-            stmt=self,
-            returning_items=tuple(items),
-            op_tag=self.op_tag,
-            timeout_ms=self.timeout_ms,
-            allow_seq_scan_reason=self.allow_seq_scan_reason,
-            unprobeable_ack_reason=self.unprobeable_ack_reason,
         )
 
     def tag(self, op_tag: str) -> Merge[T, S]:

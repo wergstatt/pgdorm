@@ -41,7 +41,10 @@ def _format_col_nullability_and_unique(col: object, name: str, table_name: str) 
             else "NOT NULL"
         )
     if getattr(col, "unique", False):
-        uq_prefix = f"CONSTRAINT {quote_ident(f'uq__{table_name}__{name}')} " if table_name else ""
+        uq_name = getattr(col, "unique_name", None) or (
+            f"uq__{table_name}__{name}" if table_name else ""
+        )
+        uq_prefix = f"CONSTRAINT {quote_ident(str(uq_name))} " if uq_name else ""
         nnd = " NULLS NOT DISTINCT" if getattr(col, "nulls_not_distinct", False) else ""
         parts.append(f"{uq_prefix}UNIQUE{nnd}")
     return parts

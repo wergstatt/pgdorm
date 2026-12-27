@@ -3,16 +3,16 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any
 
 from pgdorm.model import ColBase, QueryBuildError, Table
-from pgdorm.query._ast._dml import Returning, _check_assign_column, _check_writable_table
+from pgdorm.query._ast._dml import _check_assign_column, _check_writable_table
+from pgdorm.query._ast._returning import _ReturningMixin
 from pgdorm.query._ast._sources import Executable
 from pgdorm.query._clauses import JoinLintError, validate_reason, validate_timeout_ms
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class UpdateMany[T](Executable[T]):
+class UpdateMany[T](_ReturningMixin, Executable[T]):
     """Constant-shape bulk `UPDATE ... FROM unnest(...) AS _u(...) WHERE ...` AST."""
 
     table: type[Table]
@@ -26,17 +26,6 @@ class UpdateMany[T](Executable[T]):
 
     def unfiltered(self, *, reason: str) -> UpdateMany[T]:
         return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))
-
-    def returning(self, *items: object) -> Returning[Any]:  # typing-boundary: dynamic projection
-        if not items:
-            raise QueryBuildError("returning() requires at least one column, table, or expression")
-        return Returning(
-            stmt=self,
-            returning_items=tuple(items),
-            op_tag=self.op_tag,
-            timeout_ms=self.timeout_ms,
-            unprobeable_ack_reason=self.unprobeable_ack_reason,
-        )
 
     def tag(self, op_tag: str) -> UpdateMany[T]:
         if not isinstance(op_tag, str) or not op_tag.strip():

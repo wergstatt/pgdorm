@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from typing import overload
 from uuid import UUID
 
 from pgdorm._compat import frozendict
@@ -74,6 +75,12 @@ class UnnestSource:
         if not isinstance(alias, str) or not alias.strip():
             raise QueryBuildError("UnnestSource.as_() requires a non-empty alias")
         return replace(self, alias_name=alias.strip())
+
+    @overload
+    def col[T](self, name: str, py_type: type[T]) -> NamedExpr[T]: ...
+
+    @overload
+    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
 
     def col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
         if name == "ord" and self.with_ordinality:

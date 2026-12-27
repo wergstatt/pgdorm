@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, Self
+from typing import Self
 
 from pgdorm.enums import RowLockMode
 from pgdorm.model import (
@@ -16,7 +16,6 @@ from pgdorm.model import (
     UnsetType,
 )
 from pgdorm.query._ast._dml import (
-    Returning,
     _check_not_sti_root,
     _check_writable_table,
     _normalize_exclude,
@@ -31,12 +30,13 @@ from pgdorm.query._ast._insert_helpers import (
     validate_insert_many_rows,
     validate_insert_values_args,
 )
+from pgdorm.query._ast._returning import _ReturningMixin
 from pgdorm.query._ast._sources import Executable, ReadQuery
 from pgdorm.query._clauses import validate_reason, validate_timeout_ms
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Insert[T](Executable[T]):
+class Insert[T](_ReturningMixin, Executable[T]):
     """Immutable `INSERT INTO ... VALUES (...) | SELECT ...` AST."""
 
     table: type[Table]
@@ -218,20 +218,6 @@ class Insert[T](Executable[T]):
             on_conflict=OnConflictSpec(kind="select", target_cols=target_names, for_lock=for_lock),
         )
 
-    def returning(self, *items: object) -> Returning[Any]:  # typing-boundary: dynamic projection
-        if not items:
-            raise QueryBuildError(
-                "returning() requires a Table or at least one column or expression"
-            )
-        return Returning(
-            stmt=self,
-            returning_items=tuple(items),
-            op_tag=self.op_tag,
-            timeout_ms=self.timeout_ms,
-            allow_seq_scan_reason=self.allow_seq_scan_reason,
-            unprobeable_ack_reason=self.unprobeable_ack_reason,
-        )
-
     def tag(self, op_tag: str) -> Self:
         if not isinstance(op_tag, str) or not op_tag.strip():
             raise QueryBuildError("tag() requires a non-empty operation name")
@@ -257,7 +243,7 @@ class InsertFromSelect[T](Insert[T]):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class InsertMany[T](Executable[T]):
+class InsertMany[T](_ReturningMixin, Executable[T]):
     """Immutable bulk `INSERT INTO ... SELECT FROM unnest(...)` / `VALUES (...)` AST."""
 
     table: type[Table]
@@ -314,20 +300,6 @@ class InsertMany[T](Executable[T]):
         return replace(
             self,
             on_conflict=OnConflictSpec(kind="select", target_cols=target_names, for_lock=for_lock),
-        )
-
-    def returning(self, *items: object) -> Returning[Any]:  # typing-boundary: dynamic projection
-        if not items:
-            raise QueryBuildError(
-                "returning() requires a Table or at least one column or expression"
-            )
-        return Returning(
-            stmt=self,
-            returning_items=tuple(items),
-            op_tag=self.op_tag,
-            timeout_ms=self.timeout_ms,
-            allow_seq_scan_reason=self.allow_seq_scan_reason,
-            unprobeable_ack_reason=self.unprobeable_ack_reason,
         )
 
     def tag(self, op_tag: str) -> InsertMany[T]:

@@ -93,10 +93,9 @@ def _record_unbound_cte(
     else:
         _walk_for_ctes(obj.base, bound_names, out, seen_ids, seen_by_name)
         _walk_for_ctes(obj.step, bound_names, out, seen_ids, seen_by_name)
-    if obj.name not in bound_names:
-        bound_names.add(obj.name)
-        seen_by_name[obj.name] = obj
-        out.append(obj)
+    bound_names.add(obj.name)
+    seen_by_name[obj.name] = obj
+    out.append(obj)
 
 
 def _walk_children_for_ctes(

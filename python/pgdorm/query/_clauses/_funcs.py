@@ -60,9 +60,7 @@ def _wrap_filter(node: ExprNode, filter_pred: BoolPredicate | None) -> ExprNode:
 def _expr_pg_type(expr: object) -> str | None:
     if isinstance(expr, ColBase):
         return expr.pg_type
-    if isinstance(expr, ExprBase):
-        return getattr(expr, "_pg_type", None)
-    return None
+    return getattr(expr, "_pg_type", None)
 
 
 def _sum_result_pg_type(operand_pg_type: str | None) -> str:
@@ -110,8 +108,6 @@ def sum(
     distinct: bool = False,
     filter: BoolPredicate | None = None,
 ) -> Expr[Decimal | None]: ...
-
-
 @overload
 def sum(
     expr: Expr[float] | Expr[float | None],
@@ -119,8 +115,6 @@ def sum(
     distinct: bool = False,
     filter: BoolPredicate | None = None,
 ) -> Expr[float | None]: ...
-
-
 @overload
 def sum(
     expr: Expr[int] | Expr[int | None],
@@ -128,13 +122,8 @@ def sum(
     distinct: bool = False,
     filter: BoolPredicate | None = None,
 ) -> Expr[int | Decimal | None]: ...
-
-
 def sum(
-    expr: ExprBase,
-    *,
-    distinct: bool = False,
-    filter: BoolPredicate | None = None,
+    expr: ExprBase, *, distinct: bool = False, filter: BoolPredicate | None = None
 ) -> Expr[Decimal | None] | Expr[float | None] | Expr[int | Decimal | None]:
     """SQL `sum([DISTINCT] expr) [FILTER (WHERE ...)]` with PG type widening."""
     pg_t = _sum_result_pg_type(_expr_pg_type(expr))
@@ -142,12 +131,27 @@ def sum(
     return Expr(_wrap_filter(node, filter), pg_type=pg_t)
 
 
+@overload
 def avg(
-    expr: ExprBase,
+    expr: Expr[Decimal] | Expr[Decimal | None] | Expr[int] | Expr[int | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
-) -> Expr[Decimal | float | None]:
+) -> Expr[Decimal | None]: ...
+@overload
+def avg(
+    expr: Expr[float] | Expr[float | None],
+    *,
+    distinct: bool = False,
+    filter: BoolPredicate | None = None,
+) -> Expr[float | None]: ...
+@overload
+def avg(
+    expr: ExprBase, *, distinct: bool = False, filter: BoolPredicate | None = None
+) -> Expr[Decimal | float | None]: ...
+def avg(
+    expr: ExprBase, *, distinct: bool = False, filter: BoolPredicate | None = None
+) -> Expr[Decimal | None] | Expr[float | None] | Expr[Decimal | float | None]:
     """SQL `avg([DISTINCT] expr) [FILTER (WHERE ...)]`."""
     pg_t = _avg_result_pg_type(_expr_pg_type(expr))
     node = FuncNode(name="avg", args=(expr.node,), distinct=distinct, is_aggregate=True)
@@ -297,19 +301,23 @@ def percentile_disc[T](
     return Expr(_wrap_filter(node, filter), pg_type=res_t)
 
 
+def _win_fn(name: str, pg_type: str) -> Expr[int]:
+    return Expr(FuncNode(name=name, is_window=True), pg_type=pg_type)
+
+
 def row_number() -> Expr[int]:
     """SQL `row_number()` window function."""
-    return Expr(FuncNode(name="row_number", is_window=True), pg_type="int8")
+    return _win_fn("row_number", "int8")
 
 
 def rank() -> Expr[int]:
     """SQL `rank()` window function."""
-    return Expr(FuncNode(name="rank", is_window=True), pg_type="int8")
+    return _win_fn("rank", "int8")
 
 
 def dense_rank() -> Expr[int]:
     """SQL `dense_rank()` window function."""
-    return Expr(FuncNode(name="dense_rank", is_window=True), pg_type="int8")
+    return _win_fn("dense_rank", "int8")
 
 
 def percent_rank() -> Expr[float]:
@@ -410,26 +418,25 @@ def currval(col: ColBase) -> Expr[int]:
     return Expr(CurrvalNode(schema=schema, table=str(table_name), column=col.name), pg_type="int8")
 
 
+def _niladic(name: str) -> Expr[str]:
+    return Expr(FuncNode(name=name, niladic=True), pg_type="name")
+
+
 def current_user() -> Expr[str]:
-    """SQL niladic keyword `CURRENT_USER`."""
-    return Expr(FuncNode(name="CURRENT_USER", niladic=True), pg_type="name")
+    return _niladic("CURRENT_USER")
 
 
 def session_user() -> Expr[str]:
-    """SQL niladic keyword `SESSION_USER`."""
-    return Expr(FuncNode(name="SESSION_USER", niladic=True), pg_type="name")
+    return _niladic("SESSION_USER")
 
 
 def current_role() -> Expr[str]:
-    """SQL niladic keyword `CURRENT_ROLE`."""
-    return Expr(FuncNode(name="CURRENT_ROLE", niladic=True), pg_type="name")
+    return _niladic("CURRENT_ROLE")
 
 
 def current_schema() -> Expr[str | None]:
-    """SQL niladic keyword `CURRENT_SCHEMA`."""
     return Expr(FuncNode(name="CURRENT_SCHEMA", niladic=True), pg_type="name")
 
 
 def current_catalog() -> Expr[str]:
-    """SQL niladic keyword `CURRENT_CATALOG`."""
-    return Expr(FuncNode(name="CURRENT_CATALOG", niladic=True), pg_type="name")
+    return _niladic("CURRENT_CATALOG")

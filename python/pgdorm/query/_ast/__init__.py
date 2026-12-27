@@ -2,7 +2,6 @@
 
 from pgdorm.query._ast._dml import (
     Delete,
-    Returning,
     Truncate,
     Update,
     delete,
@@ -35,6 +34,7 @@ from pgdorm.query._ast._joins import (
     resolve_fk_join,
 )
 from pgdorm.query._ast._merge import Merge, MergeWhenClause, merge
+from pgdorm.query._ast._returning import Returning
 from pgdorm.query._ast._select import (
     CteTarget,
     FuncSelect,

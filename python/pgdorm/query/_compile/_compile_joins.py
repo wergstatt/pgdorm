@@ -180,8 +180,7 @@ def render_unnest_source(writer: SqlWriter, src: UnnestSource) -> str:
     col_names: list[str] = []
     for cname, vals in src.columns.items():
         elem_t = src.col_types[cname]
-        arr_t = elem_t if elem_t.endswith("[]") else f"{elem_t}[]"
-        placeholders.append(writer.bind_value(list(vals), arr_t))
+        placeholders.append(writer.bind_value(list(vals), f"{elem_t}[]"))
         col_names.append(quote_ident(cname))
     ord_sql = " WITH ORDINALITY" if src.with_ordinality else ""
     if src.with_ordinality:

@@ -3,24 +3,21 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, Self
 
 from pgdorm.model import (
-    AliasedExpr,
     Assign,
     BoolPredicate,
     ColBase,
     ExprBase,
-    NamedExpr,
     Patch,
     QueryBuildError,
     Table,
     TableMeta,
-    TypeTable,
     TypeTableMeta,
     UnsetType,
     coerce_bool_predicate,
 )
+from pgdorm.query._ast._returning import _DmlMetaMixin, _ReturningMixin
 from pgdorm.query._ast._sources import (
     AnyCte,
     AnyTableLike,
@@ -33,19 +30,9 @@ from pgdorm.query._ast._sources import (
     is_concrete_table,
 )
 from pgdorm.query._clauses import (
-    MergeActionRef,
-    NestedIntoPlan,
-    NestedScalarSlot,
-    NewRef,
-    OldRef,
     UnsafeDmlError,
-    extract_row_model_fields,
-    unwrap_optional_inner,
-    validate_into_model_cls,
     validate_reason,
     validate_timeout_ms,
-    wrap_flat_into_target,
-    wrap_nested_into_target,
 )
 
 
@@ -140,127 +127,8 @@ def _normalize_exclude(exclude: Sequence[object] | None, *, by_name: bool) -> tu
     return tuple(out)
 
 
-def _returning_nested_table_plan(
-    cls: type[object],
-    fields: tuple[tuple[str, object], ...],
-    target_table: type[Table | TypeTable],
-) -> object | None:
-    if len(fields) != 1:
-        return None
-    fname, ann = fields[0]
-    inner = unwrap_optional_inner(ann)
-    if not isinstance(inner, (TableMeta, TypeTableMeta)) or not issubclass(target_table, inner):
-        return None
-    t_cols: dict[str, ColBase] = dict(getattr(target_table, "__pg_columns__", {}))
-    pk_set = set(getattr(target_table, "__pg_pk_order__", ()))
-    scalars = tuple(NestedScalarSlot(field_name=c, col_index=i) for i, c in enumerate(t_cols))
-    pres = tuple(i for i, c in enumerate(t_cols) if c in pk_set) or (0,)
-    child = NestedIntoPlan(
-        model_cls=target_table,
-        is_table=True,
-        optional=False,
-        presence_indices=pres,
-        scalars=scalars,
-        children=(),
-    )
-    plan = NestedIntoPlan(
-        model_cls=cls,
-        is_table=False,
-        optional=False,
-        presence_indices=pres,
-        scalars=(),
-        children=((fname, child),),
-        field_order=(fname,),
-    )
-    return wrap_nested_into_target(plan)
-
-
-def _returning_col_from_item(item: object) -> tuple[str | None, ColBase | None]:
-    if isinstance(item, ColBase):
-        return item.name, item
-    if isinstance(item, (OldRef, NewRef)):
-        return item.name, item.col
-    if isinstance(item, MergeActionRef):
-        return item.name, None
-    if isinstance(item, AliasedExpr):
-        return item.name, item._col_ref if isinstance(item._col_ref, ColBase) else None
-    if isinstance(item, NamedExpr):
-        return item.name, None
-    return None, None
-
-
-def validate_returning_into_model(
-    model_cls_obj: object,
-    target_table: type[Table | TypeTable],
-    returning_items: tuple[object, ...],
-) -> tuple[object, tuple[object, ...]]:
-    """Validate `.into(RowModel)` on `Returning`, narrowing whole-table RETURNING projections."""
-    cls = validate_into_model_cls(model_cls_obj)
-    fields = extract_row_model_fields(cls)
-    t_cols: dict[str, ColBase] = dict(getattr(target_table, "__pg_columns__", {}))
-    if len(returning_items) == 1 and is_concrete_table(returning_items[0]):
-        if (nested := _returning_nested_table_plan(cls, fields, target_table)) is not None:
-            return nested, returning_items
-        if missing := [fn for fn, _ in fields if fn not in t_cols]:
-            raise QueryBuildError(
-                f"Fields {missing} on {cls.__name__} do not exist on {target_table.__name__}"
-            )
-        col_map: dict[str, ColBase | None] = {fn: t_cols[fn] for fn, _ in fields}
-        narrowed = tuple(getattr(target_table, fn) for fn, _ in fields)
-        return wrap_flat_into_target(cls, col_map), narrowed
-    by_name: dict[str, ColBase | None] = {}
-    for item in returning_items:
-        iname, icol = _returning_col_from_item(item)
-        if iname is not None:
-            by_name[iname] = icol
-    return wrap_flat_into_target(cls, {fn: by_name.get(fn) for fn, _ in fields}), returning_items
-
-
-class _DmlMetaMixin:
-    __slots__ = ()
-
-    def tag(self, op_tag: str) -> Self:
-        if not isinstance(op_tag, str) or not op_tag.strip():
-            raise QueryBuildError("tag() requires a non-empty operation name")
-        return replace(self, op_tag=op_tag.strip())  # ty: ignore[invalid-argument-type]
-
-    def timeout(self, duration: float | timedelta) -> Self:
-        return replace(self, timeout_ms=validate_timeout_ms(duration))  # ty: ignore[invalid-argument-type]
-
-    def allow_unprobeable(self, *, reason: str) -> Self:
-        return replace(
-            self,  # ty: ignore[invalid-argument-type]
-            unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError),
-        )
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Returning[T](_DmlMetaMixin, Executable[T]):
-    """DML statement wrapped with a `RETURNING ...` projection."""
-
-    stmt: Executable[object]
-    returning_items: tuple[object, ...]
-    into_target: object | None = None
-    op_tag: str | None = None
-    timeout_ms: int | None = None
-    allow_seq_scan_reason: str | None = None
-    unprobeable_ack_reason: str | None = None
-
-    def into[M](self, model_cls: type[M]) -> Returning[M]:
-        tbl = getattr(self.stmt, "table", None)
-        if tbl is None:
-            raise QueryBuildError("Returning statement has no target table")
-        target, items = validate_returning_into_model(model_cls, tbl, self.returning_items)
-        return replace(self, returning_items=items, into_target=target)  # ty: ignore[invalid-explicit-return]
-
-    def allow_seq_scan(self, *, reason: str) -> Returning[T]:
-        return replace(
-            self, allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError)
-        )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Update[T](_DmlMetaMixin, Executable[T]):
+class Update[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
     """Immutable `UPDATE ... SET ... [FROM ...] [WHERE ...]` AST."""
 
     table: type[Table]
@@ -338,23 +206,9 @@ class Update[T](_DmlMetaMixin, Executable[T]):
     def unfiltered(self, *, reason: str) -> Update[T]:
         return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))
 
-    def returning(self, *items: object) -> Returning[Any]:  # typing-boundary: dynamic projection
-        if not items:
-            raise QueryBuildError(
-                "returning() requires a Table or at least one column or expression"
-            )
-        return Returning(
-            stmt=self,
-            returning_items=tuple(items),
-            op_tag=self.op_tag,
-            timeout_ms=self.timeout_ms,
-            allow_seq_scan_reason=self.allow_seq_scan_reason,
-            unprobeable_ack_reason=self.unprobeable_ack_reason,
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Delete[T](_DmlMetaMixin, Executable[T]):
+class Delete[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
     """Immutable `DELETE FROM ... [USING ...] [WHERE ...]` AST."""
 
     table: type[Table]
@@ -386,20 +240,6 @@ class Delete[T](_DmlMetaMixin, Executable[T]):
 
     def unfiltered(self, *, reason: str) -> Delete[T]:
         return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))
-
-    def returning(self, *items: object) -> Returning[Any]:  # typing-boundary: dynamic projection
-        if not items:
-            raise QueryBuildError(
-                "returning() requires a Table or at least one column or expression"
-            )
-        return Returning(
-            stmt=self,
-            returning_items=tuple(items),
-            op_tag=self.op_tag,
-            timeout_ms=self.timeout_ms,
-            allow_seq_scan_reason=self.allow_seq_scan_reason,
-            unprobeable_ack_reason=self.unprobeable_ack_reason,
-        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

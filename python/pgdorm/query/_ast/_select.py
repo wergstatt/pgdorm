@@ -1,9 +1,9 @@
 """Immutable `Select[T]` and `FuncSelect[T]` query AST builders."""
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, Generic, Self, TypeVar, overload
 
 from pgdorm.enums import (
     RowLockMode,
@@ -15,6 +15,7 @@ from pgdorm.model import (
     BoolPredicate,
     ColBase,
     ColNode,
+    Expr,
     ExprBase,
     NamedExpr,
     OrderSpec,
@@ -54,6 +55,7 @@ from pgdorm.query._ast._select_ops import (
     multi_arg_select_error,
     not_exists,
     not_in_subquery,
+    resolve_select_except_cols,
     subquery,
     validate_select_from_func_args,
 )
@@ -68,9 +70,9 @@ from pgdorm.query._ast._sources import (
     RecursiveCte,
     UnnestSource,
     WriteCte,
+    _T_co,
     is_concrete_table,
     source_alias_name,
-    unwrap_table_cls,
 )
 from pgdorm.query._clauses import (
     GroupByItem,
@@ -94,7 +96,7 @@ class SeekSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[T](_SelectJoinsMixin, ReadQuery[T]):
+class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Immutable typed PostgreSQL `SELECT` query AST."""
 
     source: AnyTableLike | AnyCte | UnnestSource | FuncSource | None = None
@@ -147,83 +149,67 @@ class Select[T](_SelectJoinsMixin, ReadQuery[T]):
             out.append((source_alias_name(kn.target), kn.target))
         return out
 
+    @overload
+    def columns[C1](self, c1: Expr[C1], /) -> Select[tuple[C1]]: ...
+
+    @overload
+    def columns[C1, C2](self, c1: Expr[C1], c2: Expr[C2], /) -> Select[tuple[C1, C2]]: ...
+
+    @overload
+    def columns[C1, C2, C3](
+        self, c1: Expr[C1], c2: Expr[C2], c3: Expr[C3], /
+    ) -> Select[tuple[C1, C2, C3]]: ...
+
+    @overload
+    def columns[C1, C2, C3, C4](
+        self, c1: Expr[C1], c2: Expr[C2], c3: Expr[C3], c4: Expr[C4], /
+    ) -> Select[tuple[C1, C2, C3, C4]]: ...
+
+    @overload
+    def columns(self, *cols: object) -> Select[Any]: ...  # typing-boundary: dynamic projection
+
     def columns(self, *cols: object) -> Select[Any]:  # typing-boundary: dynamic projection tuple
         if not cols:
             raise QueryBuildError("Select.columns() requires at least one column or expression")
         return replace(self, explicit_columns=tuple(cols), into_target=None)
 
     def select_except(self, *cols: object) -> Select[Any]:  # typing-boundary: dynamic projection
-        if self.source is None or not is_concrete_table(self.source):
-            raise QueryBuildError("select_except() requires a Table or TypeTable source")
-        src_tbl = unwrap_table_cls(self.source)
-        all_cols = getattr(src_tbl, "__pg_columns__", {})
-        excluded_names: set[str] = set()
-        for c in cols:
-            if not isinstance(c, ColBase):
-                raise QueryBuildError(
-                    f"select_except() expects column references, got {type(c).__name__}"
-                )
-            c_tbl = getattr(c, "owner", None)
-            if c_tbl is None or not issubclass(src_tbl, c_tbl):
-                raise QueryBuildError(f"Column '{c.name}' does not belong to {src_tbl.__name__}")
-            excluded_names.add(c.name)
-        remaining = tuple(
-            getattr(self.source, name) for name in all_cols if name not in excluded_names
-        )
-        if not remaining:
-            raise QueryBuildError(f"select_except() excluded all columns of {src_tbl.__name__}")
+        remaining = resolve_select_except_cols(self.source, cols)
         return replace(self, explicit_columns=remaining, into_target=None)
 
-    def distinct(self, *on_exprs: ExprBase) -> Select[T]:
+    def distinct(self, *on_exprs: ExprBase) -> Self:
         return replace(self, distinct_flag=True, distinct_on=tuple(on_exprs))
 
-    def where(self, *predicates: BoolPredicate | None) -> Select[T]:
+    def where(self, *predicates: BoolPredicate | None) -> Self:
         kept = [
             coerce_bool_predicate(p, context="Select.where()") for p in predicates if p is not None
         ]
         return replace(self, where_preds=(*self.where_preds, *kept)) if kept else self
 
-    def apply_if[V](self, value: V | None, fn: Callable[[Select[T], V], Select[T]]) -> Select[T]:
-        return fn(self, value) if value is not None else self
-
-    def when(self, cond: bool, fn: Callable[[Select[T]], Select[T]]) -> Select[T]:
-        return fn(self) if cond else self
-
-    def fold[ItemT](
-        self, items: Iterable[ItemT], fn: Callable[[Select[T], ItemT], Select[T]]
-    ) -> Select[T]:
-        cur = self
-        for item in items:
-            cur = fn(cur, item)
-        return cur
-
-    def pipe[R](self, fn: Callable[..., R], *args: object, **kwargs: object) -> R:
-        return fn(self, *args, **kwargs)
-
-    def group_by(self, *items: GroupByItem | ExprBase) -> Select[T]:
+    def group_by(self, *items: GroupByItem | ExprBase) -> Self:
         if not items:
             raise QueryBuildError(
                 "group_by() requires at least one column, expression, or grouping set"
             )
         return replace(self, group_by_items=(*self.group_by_items, *items))
 
-    def having(self, *predicates: BoolPredicate | None) -> Select[T]:
+    def having(self, *predicates: BoolPredicate | None) -> Self:
         kept = [
             coerce_bool_predicate(p, context="Select.having()") for p in predicates if p is not None
         ]
         return replace(self, having_preds=(*self.having_preds, *kept)) if kept else self
 
-    def order_by(self, *items: OrderSpec | ExprBase) -> Select[T]:
+    def order_by(self, *items: OrderSpec | ExprBase) -> Self:
         if not items:
             raise QueryBuildError("order_by() requires at least one OrderSpec or Expr")
         return replace(self, order_by_specs=(*self.order_by_specs, *normalize_order_items(items)))
 
-    def limit(self, count: int) -> Select[T]:
+    def limit(self, count: int) -> Self:
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise QueryBuildError(f"limit() requires a non-negative integer, got {count!r}")
         return replace(self, limit_val=validate_non_negative_bigint(count, label="limit()"))
 
-    def offset(self, count: int, *, reason: str | None = None) -> Select[T]:
+    def offset(self, count: int, *, reason: str | None = None) -> Self:
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise QueryBuildError(f"offset() requires a non-negative integer, got {count!r}")
         off = validate_non_negative_bigint(count, label="offset()")
@@ -234,7 +220,7 @@ class Select[T](_SelectJoinsMixin, ReadQuery[T]):
 
     def _seek(
         self, values: tuple[object, ...], *, before: bool, allow_non_unique_reason: str | None
-    ) -> Select[T]:
+    ) -> Self:
         validate_seek_uniqueness(
             self.source,
             self.order_by_specs,
@@ -246,10 +232,10 @@ class Select[T](_SelectJoinsMixin, ReadQuery[T]):
         )
         return replace(self, seek_spec=SeekSpec(values=values, before=before))
 
-    def seek_after(self, *values: object, allow_non_unique_reason: str | None = None) -> Select[T]:
+    def seek_after(self, *values: object, allow_non_unique_reason: str | None = None) -> Self:
         return self._seek(values, before=False, allow_non_unique_reason=allow_non_unique_reason)
 
-    def seek_before(self, *values: object, allow_non_unique_reason: str | None = None) -> Select[T]:
+    def seek_before(self, *values: object, allow_non_unique_reason: str | None = None) -> Self:
         return self._seek(values, before=True, allow_non_unique_reason=allow_non_unique_reason)
 
     def _with_lock(
@@ -259,7 +245,7 @@ class Select[T](_SelectJoinsMixin, ReadQuery[T]):
         of: Sequence[AnyTableLike] = (),
         nowait: bool = False,
         skip_locked: bool = False,
-    ) -> Select[T]:
+    ) -> Self:
         if nowait and skip_locked:
             raise QueryBuildError("Cannot combine nowait=True and skip_locked=True")
         wait = (
@@ -271,24 +257,24 @@ class Select[T](_SelectJoinsMixin, ReadQuery[T]):
 
     def for_update(
         self, *, of: Sequence[AnyTableLike] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Select[T]:
+    ) -> Self:
         return self._with_lock(RowLockMode.UPDATE, of=of, nowait=nowait, skip_locked=skip_locked)
 
     def for_no_key_update(
         self, *, of: Sequence[AnyTableLike] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Select[T]:
+    ) -> Self:
         return self._with_lock(
             RowLockMode.NO_KEY_UPDATE, of=of, nowait=nowait, skip_locked=skip_locked
         )
 
     def for_share(
         self, *, of: Sequence[AnyTableLike] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Select[T]:
+    ) -> Self:
         return self._with_lock(RowLockMode.SHARE, of=of, nowait=nowait, skip_locked=skip_locked)
 
     def for_key_share(
         self, *, of: Sequence[AnyTableLike] = (), nowait: bool = False, skip_locked: bool = False
-    ) -> Select[T]:
+    ) -> Self:
         return self._with_lock(RowLockMode.KEY_SHARE, of=of, nowait=nowait, skip_locked=skip_locked)
 
     def into[M](self, model_cls: type[M]) -> Select[M]:
@@ -323,62 +309,71 @@ class Select[T](_SelectJoinsMixin, ReadQuery[T]):
     def _into(self) -> object | None:
         return self.into_target
 
-    def tag(self, op_tag: str) -> Select[T]:
+    def tag(self, op_tag: str) -> Self:
         if not isinstance(op_tag, str) or not op_tag.strip():
             raise QueryBuildError("tag() requires a non-empty operation name")
         return replace(self, op_tag=op_tag.strip())
 
-    def timeout(self, duration: float | timedelta) -> Select[T]:
+    def timeout(self, duration: float | timedelta) -> Self:
         return replace(self, timeout_ms=validate_timeout_ms(duration))
 
-    def unfiltered(self, *, reason: str) -> Select[T]:
+    def unfiltered(self, *, reason: str) -> Self:
         return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))
 
-    def allow_seq_scan(self, *, reason: str) -> Select[T]:
+    def allow_seq_scan(self, *, reason: str) -> Self:
         return replace(
             self, allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError)
         )
 
-    def allow_unprobeable(self, *, reason: str) -> Select[T]:
+    def allow_unprobeable(self, *, reason: str) -> Self:
         return replace(
             self, unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError)
         )
 
-    def _set_op(self, kind: SetOpKind, other: ReadQuery[object]) -> SetOp[T]:
+    def _set_op(self, kind: SetOpKind, other: ReadQuery[object]) -> SetOp[_T_co]:
         return SetOp(op=kind, left=self, right=other)
 
-    def union(self, other: ReadQuery[object]) -> SetOp[T]:
+    def union(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return self._set_op(SetOpKind.UNION, other)
 
-    def union_all(self, other: ReadQuery[object]) -> SetOp[T]:
+    def union_all(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return self._set_op(SetOpKind.UNION_ALL, other)
 
-    def intersect(self, other: ReadQuery[object]) -> SetOp[T]:
+    def intersect(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return self._set_op(SetOpKind.INTERSECT, other)
 
-    def intersect_all(self, other: ReadQuery[object]) -> SetOp[T]:
+    def intersect_all(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return self._set_op(SetOpKind.INTERSECT_ALL, other)
 
-    def except_(self, other: ReadQuery[object]) -> SetOp[T]:
+    def except_(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return self._set_op(SetOpKind.EXCEPT, other)
 
-    def except_all(self, other: ReadQuery[object]) -> SetOp[T]:
+    def except_all(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return self._set_op(SetOpKind.EXCEPT_ALL, other)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FuncSelect[T](Select[T]):
+class FuncSelect(Select[_T_co], Generic[_T_co]):  # noqa: UP046
     """`SELECT` rooted at a set-returning function (`select_from_func(...)`) with `.col()`."""
+
+    @overload
+    def col[C](self, name: str, py_type: type[C]) -> NamedExpr[C]: ...
+
+    @overload
+    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
 
     def col[C](self, name: str, py_type: type[C] | object = object) -> NamedExpr[C]:
         assert isinstance(self.source, FuncSource)
         return func_select_col(self.source, name, py_type)
 
 
-def select[T](
-    source: type[T] | TableAlias | TypeTableAlias | AnyCte | UnnestSource | FuncSource,
+_SelT = TypeVar("_SelT")
+
+
+def select(  # noqa: UP047
+    source: type[_SelT] | TableAlias | TypeTableAlias | AnyCte | UnnestSource | FuncSource,
     *extra: object,
-) -> Select[T]:
+) -> Select[_SelT]:
     """Start a typed `SELECT` query from a Table, TypeTable, alias, CTE, or table function."""
     if extra:
         raise multi_arg_select_error(source, extra)

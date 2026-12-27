@@ -205,8 +205,6 @@ def _coerce_time(value: object, _canon: str) -> time:
 
 
 def _coerce_json(value: object, _canon: str) -> object:
-    if value is None:
-        return None
     if isinstance(value, (dict, list, str, int, float, bool)):
         _ = dump_json(value)
         return value

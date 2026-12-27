@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Self, overload
+from typing import Generic, Self, overload
 
 from pgdorm._compat import frozendict
 from pgdorm.enums import SetOpKind
@@ -30,6 +30,7 @@ from pgdorm.query._ast._sources import (
     ReadQuery,
     RecursiveCte,
     WriteCte,
+    _T_co,
     is_concrete_table,
     unwrap_table_cls,
 )
@@ -140,7 +141,7 @@ class _QueryMetaMixin:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetOp[T](_QueryMetaMixin, ReadQuery[T]):
+class SetOp(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Typed `UNION [ALL]` / `INTERSECT [ALL]` / `EXCEPT [ALL]` query combinator."""
 
     op: SetOpKind
@@ -156,25 +157,25 @@ class SetOp[T](_QueryMetaMixin, ReadQuery[T]):
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
 
-    def union(self, other: ReadQuery[object]) -> SetOp[T]:
+    def union(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return SetOp(op=SetOpKind.UNION, left=self, right=other)
 
-    def union_all(self, other: ReadQuery[object]) -> SetOp[T]:
+    def union_all(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return SetOp(op=SetOpKind.UNION_ALL, left=self, right=other)
 
-    def intersect(self, other: ReadQuery[object]) -> SetOp[T]:
+    def intersect(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return SetOp(op=SetOpKind.INTERSECT, left=self, right=other)
 
-    def intersect_all(self, other: ReadQuery[object]) -> SetOp[T]:
+    def intersect_all(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return SetOp(op=SetOpKind.INTERSECT_ALL, left=self, right=other)
 
-    def except_(self, other: ReadQuery[object]) -> SetOp[T]:
+    def except_(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return SetOp(op=SetOpKind.EXCEPT, left=self, right=other)
 
-    def except_all(self, other: ReadQuery[object]) -> SetOp[T]:
+    def except_all(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return SetOp(op=SetOpKind.EXCEPT_ALL, left=self, right=other)
 
-    def order_by(self, *items: OrderSpec | ExprBase) -> SetOp[T]:
+    def order_by(self, *items: OrderSpec | ExprBase) -> SetOp[_T_co]:
         return replace(
             self,
             order_by_specs=(
@@ -183,12 +184,12 @@ class SetOp[T](_QueryMetaMixin, ReadQuery[T]):
             ),
         )
 
-    def limit(self, count: int) -> SetOp[T]:
+    def limit(self, count: int) -> SetOp[_T_co]:
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise QueryBuildError(f"limit() requires a non-negative integer, got {count!r}")
         return replace(self, limit_val=validate_non_negative_bigint(count, label="limit()"))
 
-    def offset(self, count: int, *, reason: str | None = None) -> SetOp[T]:
+    def offset(self, count: int, *, reason: str | None = None) -> SetOp[_T_co]:
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             raise QueryBuildError(f"offset() requires a non-negative integer, got {count!r}")
         off = validate_non_negative_bigint(count, label="offset()")
@@ -225,11 +226,11 @@ def except_all[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WithQuery[T](_QueryMetaMixin, ReadQuery[T]):
+class WithQuery(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Read-only `WITH ... SELECT ...` query."""
 
     ctes: tuple[Cte | WriteCte | RecursiveCte, ...]
-    query: ReadQuery[T]
+    query: ReadQuery[_T_co]
     into_target: object | None = None
     op_tag: str | None = None
     timeout_ms: int | None = None
@@ -243,11 +244,11 @@ class WithQuery[T](_QueryMetaMixin, ReadQuery[T]):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WriteWithQuery[T](_QueryMetaMixin, Executable[T]):
+class WriteWithQuery(_QueryMetaMixin, Executable[_T_co], Generic[_T_co]):  # noqa: UP046
     """Data-modifying `WITH ... INSERT|UPDATE|DELETE|MERGE` or writable-CTE query."""
 
     ctes: tuple[Cte | WriteCte | RecursiveCte, ...]
-    query: Executable[T]
+    query: Executable[_T_co]
     into_target: object | None = None
     op_tag: str | None = None
     timeout_ms: int | None = None

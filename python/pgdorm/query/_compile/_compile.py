@@ -10,22 +10,22 @@ from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._prepare import BoundQuery, PreparedQuery
 
 
-def compile_prepared_template(
-    stmt: Executable[object], *, search_path: str | None = None
+def compile_prepared_template[T](
+    stmt: Executable[T], *, search_path: str | None = None
 ) -> CompiledQuery:
     """Compile a `PreparedQuery` template (with placeholder slots)."""
     return compile_ast_statement(stmt, search_path=search_path, is_template=True)
 
 
-def compile_bound_query(
-    bound: BoundQuery[object], *, search_path: str | None = None
+def compile_bound_query[T](
+    bound: BoundQuery[T], *, search_path: str | None = None
 ) -> CompiledQuery:
     """Bind concrete values into a cached `PreparedQuery` template."""
     return bound._compile_bound(search_path=search_path)
 
 
-def compile_statement(
-    stmt: Executable[object] | PreparedQuery[object],
+def compile_statement[T](
+    stmt: Executable[T] | PreparedQuery[T],
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:
@@ -37,8 +37,8 @@ def compile_statement(
     return compile_ast_statement(stmt, search_path=search_path)
 
 
-def compile(
-    stmt: Executable[object] | PreparedQuery[object],
+def compile[T](
+    stmt: Executable[T] | PreparedQuery[T],
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:

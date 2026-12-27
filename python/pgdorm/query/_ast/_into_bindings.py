@@ -194,8 +194,6 @@ def compute_source_bindings(
 
 def _expr_is_guaranteed_non_null(expr: object, outer_aliases: set[str]) -> bool:
     if isinstance(expr, AliasedExpr):
-        if expr._col_ref is not None:
-            return _expr_is_guaranteed_non_null(expr._col_ref, outer_aliases)
         return _node_guaranteed_non_null(expr.node, outer_aliases)
     if isinstance(expr, ColBase):
         owner_alias = getattr(expr, "table_alias", None) or getattr(

@@ -5,6 +5,7 @@ import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from types import FrameType
 
 from pgdorm.model import (
     ExprBase,
@@ -26,18 +27,22 @@ def registered_prepared_queries() -> tuple[object, ...]:
     return tuple(_PREPARED_REGISTRY)
 
 
+def _find_external_frame(frame: FrameType | None) -> tuple[str, int, str] | None:
+    cur = frame
+    while cur is not None:
+        fname = cur.f_code.co_filename
+        if "pgdorm/query/" not in fname and "pgdorm\\query\\" not in fname:
+            return (fname, cur.f_lineno, cur.f_code.co_name)
+        cur = cur.f_back
+    return None
+
+
 def _capture_callsite() -> tuple[str, int, str] | None:
     frame = inspect.currentframe()
     try:
-        cur = frame.f_back if frame is not None else None
-        while cur is not None:
-            fname = cur.f_code.co_filename
-            if "pgdorm/query/" not in fname and "pgdorm\\query\\" not in fname:
-                return (fname, cur.f_lineno, cur.f_code.co_name)
-            cur = cur.f_back
+        return _find_external_frame(frame.f_back if frame is not None else None)
     finally:
         del frame
-    return None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

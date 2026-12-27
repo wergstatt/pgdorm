@@ -63,9 +63,6 @@ def _match_binding_for_field(
         return by_tname[0]
     if len(by_tname) > 1:
         raise QueryBuildError(f"Field '{field_name}' ambiguously matches multiple joined tables")
-    for b in bindings:
-        if b.alias == field_name:
-            return b
     return _match_dto_by_column_coverage(field_name, child_cls, bindings)
 
 

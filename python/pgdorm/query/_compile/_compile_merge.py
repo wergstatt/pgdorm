@@ -73,11 +73,17 @@ def compile_merge_body(
     try:
         if mrg.on_never_flag:
             on_sql = "ON FALSE"
-        elif mrg.on_pred is not None:
-            on_sql = f"ON {writer.render_expr(mrg.on_pred)}"
         else:
-            eqs = [f"t.{quote_ident(tc)} = s.{quote_ident(sc)}" for tc, sc in mrg.on_pairs]
-            on_sql = f"ON {' AND '.join(eqs)}"
+            if mrg.on_pred is not None:
+                on_parts = [writer.render_expr(mrg.on_pred, parent_prec=20)]
+            else:
+                on_parts = [f"t.{quote_ident(tc)} = s.{quote_ident(sc)}" for tc, sc in mrg.on_pairs]
+            unfiltered = getattr(mrg, "unfiltered_reason", None) is not None
+            if (sti_t := sti_discriminator_predicate(mrg.table)) is not None:
+                on_parts.append(writer.render_expr(sti_t, parent_prec=20))
+            if (df_t := default_filter_predicate(mrg.table, unfiltered=unfiltered)) is not None:
+                on_parts.append(writer.render_expr(df_t, parent_prec=20))
+            on_sql = f"ON {' AND '.join(on_parts)}"
         lines = [f"MERGE INTO {tbl_sql} AS t", f"USING {using_sql}", on_sql]
         for clause in mrg.when_clauses:
             lines.append(_render_merge_when(writer, mrg, clause, source_cols))

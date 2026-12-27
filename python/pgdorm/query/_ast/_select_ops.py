@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import overload
 
 from pgdorm.enums import JoinKind
 from pgdorm.model import (
@@ -37,6 +38,7 @@ from pgdorm.query._ast._sources import (
     UnnestSource,
     WriteCte,
     is_concrete_table,
+    unwrap_table_cls,
 )
 from pgdorm.query._clauses import JoinLintError
 
@@ -226,7 +228,15 @@ def lateral(query: ReadQuery[object], *, alias: str) -> LateralSource:
     )
 
 
-def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T]:
+@overload
+def subquery[T](query: ReadQuery[tuple[T]], *, pg_type: str | None = None) -> Expr[T | None]: ...
+
+
+@overload
+def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T | None]: ...
+
+
+def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T | None]:
     """Wrap a scalar subquery `(SELECT ...)` as an `Expr`."""
     if not isinstance(query, ReadQuery):
         raise TypeError(
@@ -278,6 +288,28 @@ def not_in_subquery(expr: ExprBase, query: ReadQuery[object]) -> Expr[bool]:
             f"not_in_subquery() requires a Select, SetOp, or WithQuery, got {type(query).__name__}"
         )
     return Expr(InSubqueryNode(left=expr.node, payload=query, negated=True), pg_type="bool")
+
+
+def resolve_select_except_cols(source: object, cols: Sequence[object]) -> tuple[object, ...]:
+    """Validate and return remaining table columns for `Select.select_except(*cols)`."""
+    if source is None or not is_concrete_table(source):
+        raise QueryBuildError("select_except() requires a Table or TypeTable source")
+    src_tbl = unwrap_table_cls(source)
+    all_cols = getattr(src_tbl, "__pg_columns__", {})
+    excluded_names: set[str] = set()
+    for c in cols:
+        if not isinstance(c, ColBase):
+            raise QueryBuildError(
+                f"select_except() expects column references, got {type(c).__name__}"
+            )
+        c_tbl = getattr(c, "owner", None)
+        if c_tbl is None or not issubclass(src_tbl, c_tbl):
+            raise QueryBuildError(f"Column '{c.name}' does not belong to {src_tbl.__name__}")
+        excluded_names.add(c.name)
+    remaining = tuple(getattr(source, name) for name in all_cols if name not in excluded_names)
+    if not remaining:
+        raise QueryBuildError(f"select_except() excluded all columns of {src_tbl.__name__}")
+    return remaining
 
 
 def multi_arg_select_error(source: object, extra: tuple[object, ...]) -> QueryBuildError:

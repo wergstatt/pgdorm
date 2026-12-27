@@ -1,7 +1,5 @@
 """Compile `Select` subqueries inside `pgd.Policy` into inline-literal policy SQL + metadata."""
 
-from collections.abc import Sequence
-
 from pgdorm.model import (
     ColBase,
     ColNode,
@@ -88,8 +86,3 @@ def compile_policy_subquery(payload: object) -> tuple[str, tuple[PolicySubqueryC
     raw_sql = render_stmt_recursive(writer, payload, exists_mode)
     checks = _extract_policy_checks(payload)
     return f"\n{indent_sql(raw_sql)}\n", checks
-
-
-def _collect_nested_policy_checks(preds: Sequence[object]) -> tuple[PolicySubqueryCheck, ...]:
-    _ = preds
-    return ()

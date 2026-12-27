@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 
 from pgdorm.enums import RowLockMode
-from pgdorm.model import ColBase, ExprBase, PgType, QueryBuildError, Table
+from pgdorm.model import ColBase, ExprBase, PgType, QueryBuildError, Table, UnsetType
 from pgdorm.query._ast import Insert, InsertMany, OnConflictSpec
 from pgdorm.query._clauses import excluded
 from pgdorm.query._compile._ddl_validate import quote_ident
@@ -152,8 +152,9 @@ def _compile_insert_no_values(
             or getattr(col, "is_updated_at", False)
         ):
             continue
-        if getattr(col, "has_default", False):
-            optional_cols.append((cname, getattr(col, "default", None)))
+        default_val = getattr(col, "default", UnsetType())
+        if not isinstance(default_val, UnsetType):
+            optional_cols.append((cname, default_val))
         elif getattr(col, "nullable", False):
             optional_cols.append((cname, None))
         else:
@@ -176,8 +177,6 @@ def _check_sparse_required_cols(
     t_cols: Mapping[str, ColBase],
     extracted: list[tuple[dict[str, object], set[str]]],
 ) -> None:
-    from pgdorm.model import UnsetType  # noqa: PLC0415
-
     req_cols = [
         c
         for c, col in t_cols.items()
@@ -199,6 +198,30 @@ def _check_sparse_required_cols(
                     f"insert_many() row {idx} is missing required column {cname!r} "
                     f"on {table.__name__}"
                 )
+
+
+def _needs_values_fallback(
+    t_cols: Mapping[str, ColBase],
+    col_names: Sequence[str],
+    extracted: list[tuple[dict[str, object], set[str]]],
+) -> bool:
+    for cname in col_names:
+        col = t_cols[cname]
+        if col.pg_type.endswith("[]"):
+            return True
+        if (
+            any(cname not in d for d, _ in extracted)
+            and getattr(col, "default_sql", None) is None
+            and (
+                getattr(col, "identity", False)
+                or getattr(col, "server_managed", False)
+                or getattr(col, "is_public_id", False)
+                or getattr(col, "is_created_at", False)
+                or getattr(col, "is_updated_at", False)
+            )
+        ):
+            return True
+    return False
 
 
 def compile_insert_many_body(
@@ -226,8 +249,7 @@ def compile_insert_many_body(
             "insert_many() does not support SQL Expr values; "
             "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
         )
-    has_array_col = any(t_cols[c].pg_type.endswith("[]") for c in all_col_names)
-    if has_array_col:
+    if _needs_values_fallback(t_cols, all_col_names, extracted):
         return _compile_insert_many_values(
             writer, ins.table, tbl_sql, all_col_names, extracted, ins.on_conflict, supplied_union
         )
@@ -293,7 +315,8 @@ def _collect_unnest_column(
 ) -> tuple[list[object], list[bool]]:
     arr_vals: list[object] = []
     flags: list[bool] = []
-    fallback = getattr(col, "default", None) if getattr(col, "has_default", False) else None
+    default_val = getattr(col, "default", UnsetType())
+    fallback = None if isinstance(default_val, UnsetType) else default_val
     for row_idx, (d, _) in enumerate(extracted):
         if cname in d:
             val = apply_col_decorator(col, d[cname])

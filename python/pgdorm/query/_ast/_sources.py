@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Self
+from typing import Generic, TypeVar, overload
 
 from pgdorm._compat import frozendict
 from pgdorm.model import (
@@ -27,24 +27,30 @@ from pgdorm.query._clauses import CycleClause, SearchClause
 type AnyTableLike = type[Table | TypeTable] | TableAlias | TypeTableAlias
 
 
-class Executable[T]:
+_T_co = TypeVar("_T_co", covariant=True)
+
+
+class Executable(Generic[_T_co]):  # noqa: UP046
     """Base marker for all compilable/executable statements (reads and writes)."""
 
     __slots__ = ()
 
     @property
-    def _covariant_row_type(self) -> T:
+    def _covariant_row_type(self) -> _T_co:
         raise NotImplementedError
 
-    def pipe(self, fn: Callable[..., Self], *args: object, **kwargs: object) -> Self:
+    def pipe[R](self, fn: Callable[..., R], *args: object, **kwargs: object) -> R:
         return fn(self, *args, **kwargs)
 
-    def apply_if[V](self, value: V | None, fn: Callable[[Self, V], Self]) -> Self:
+    def apply_if[S, V](self: S, value: V | None, fn: Callable[[S, V], S]) -> S:  # noqa: PYI019
         if value is None:
             return self
         return fn(self, value)
 
-    def fold[U](self, items: Iterable[U], fn: Callable[[Self, U], Self]) -> Self:
+    def when[S](self: S, cond: bool, fn: Callable[[S], S]) -> S:  # noqa: PYI019
+        return fn(self) if cond else self
+
+    def fold[S, U](self: S, items: Iterable[U], fn: Callable[[S, U], S]) -> S:  # noqa: PYI019
         acc = self
         for item in items:
             acc = fn(acc, item)
@@ -59,7 +65,7 @@ class Executable[T]:
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
 
-class ReadQuery[T](Executable[T]):
+class ReadQuery(Executable[_T_co], Generic[_T_co]):  # noqa: UP046
     """Base marker for read-only queries allowed on `ReadPool` / `ReadTransaction`."""
 
     __slots__ = ()
@@ -115,6 +121,12 @@ class FuncSource:
     column_defs: tuple[tuple[str, str], ...] = ()
     with_ordinality: bool = False
 
+    @overload
+    def col[T](self, name: str, py_type: type[T]) -> NamedExpr[T]: ...
+
+    @overload
+    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
+
     def col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
         pg_t = "text"
         for cname, ctype in self.column_defs:
@@ -141,7 +153,13 @@ class LateralSource:
     alias_name: str
     _projected_cols: frozendict[str, str] = frozendict()
 
-    def __getitem__[T](self, col: ColBase | AliasedExpr[T] | NamedExpr[T] | str) -> NamedExpr[T]:
+    @overload
+    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T]) -> NamedExpr[T]: ...
+
+    @overload
+    def __getitem__(self, col: str) -> NamedExpr[object]: ...
+
+    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T] | str) -> NamedExpr[T]:
         col_name, col_pg_type = _extract_cte_lookup_key(col, owner=f"LATERAL '{self.alias_name}'")
         resolved = self._projected_cols.get(col_name, col_pg_type or "text")
         return NamedExpr(
@@ -149,6 +167,12 @@ class LateralSource:
             name=col_name,
             pg_type=resolved,
         )
+
+    @overload
+    def col[T](self, name: str, py_type: type[T]) -> NamedExpr[T]: ...
+
+    @overload
+    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
 
     def col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
         if not isinstance(name, str) or not name.strip():
@@ -220,7 +244,13 @@ class _CteLookupMixin:
     name: str
     _projected_cols: frozendict[str, str]
 
-    def __getitem__[T](self, col: ColBase | AliasedExpr[T] | NamedExpr[T] | str) -> NamedExpr[T]:
+    @overload
+    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T]) -> NamedExpr[T]: ...
+
+    @overload
+    def __getitem__(self, col: str) -> NamedExpr[object]: ...
+
+    def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T] | str) -> NamedExpr[T]:
         col_name, exp_pg = _extract_cte_lookup_key(col, owner=f"CTE '{self.name}'")
         actual = _check_cte_col_compat(self.name, self._projected_cols, col_name, exp_pg)
         return NamedExpr(
@@ -229,6 +259,12 @@ class _CteLookupMixin:
             col_ref=(self.name, col_name),
             pg_type=actual,
         )
+
+    @overload
+    def col[T](self, name: str, py_type: type[T]) -> NamedExpr[T]: ...
+
+    @overload
+    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
 
     def col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
         if not isinstance(name, str) or not name.strip():

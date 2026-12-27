@@ -10,7 +10,7 @@ from enum import Enum
 from typing import Annotated, Any, NewType, TypeAliasType, Union, get_args, get_origin
 
 from pgdorm.enums import PgInfinity
-from pgdorm.model import ColBase, Interval, QueryBuildError, TableMeta, TypeTableMeta
+from pgdorm.model import ColBase, Interval, TableMeta, TypeTableMeta
 
 type FieldPostSpec = tuple[
     type[Enum] | None,
@@ -320,11 +320,9 @@ def validate_into_model_cls(model_cls: object) -> type[object]:
             f"{model_cls.__name__} is a pg.Table/TypeTable; pass a @dataclass, NamedTuple, "
             f"or Pydantic BaseModel to .into(...)"
         )
-    if not is_row_model_cls(model_cls):
+    if not isinstance(model_cls, type) or not is_row_model_cls(model_cls):
         name = model_cls.__name__ if isinstance(model_cls, type) else type(model_cls).__name__
         raise TypeError(
             f"into() requires a @dataclass, NamedTuple, or Pydantic BaseModel, got {name}"
         )
-    if not isinstance(model_cls, type):
-        raise QueryBuildError("into() expects a row model class")
     return model_cls

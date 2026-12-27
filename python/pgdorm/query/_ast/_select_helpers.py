@@ -149,8 +149,6 @@ def _check_terminal_null_seek(
     spec, val = order_by[-1], values[-1]
     if val is not None or not isinstance(spec.expr, ColBase):
         return
-    if not getattr(spec.expr, "nullable", False):
-        return
     nulls_come_after = (spec.nulls_last and not before) or (spec.nulls_first and before)
     if nulls_come_after:
         raise QueryBuildError(

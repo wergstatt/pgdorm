@@ -48,9 +48,7 @@ def render_asof_join(
     try:
         proj = ", ".join(f"{quote_ident(alias)}.{quote_ident(c)}" for c in t_cols)
         from_ref = _temporal_from_ref(writer, spec.target, alias)
-        wheres = _temporal_base_wheres(
-            writer, spec.target, spec.by_pairs, None, unfiltered=unfiltered
-        )
+        wheres = _temporal_base_wheres(writer, spec.target, spec.by_pairs, unfiltered=unfiltered)
         r_at = f"{quote_ident(alias)}.{quote_ident(spec.on_at_right.name)}"
         l_at = writer.render_expr(spec.on_at_left)
         op, order_dir, tol_op, tol_sign = _asof_direction_sql(spec.direction)
@@ -137,7 +135,7 @@ def _render_knn_arm(
     backward: bool,
     unfiltered: bool,
 ) -> str:
-    wheres = _temporal_base_wheres(writer, spec.target, spec.by_pairs, None, unfiltered=unfiltered)
+    wheres = _temporal_base_wheres(writer, spec.target, spec.by_pairs, unfiltered=unfiltered)
     if backward:
         wheres.append(f"{r_at} <= {l_at}")
         dist_expr = f"{l_at} - {r_at}"
@@ -172,7 +170,6 @@ def _temporal_base_wheres(
     writer: SqlWriter,
     target: AnyTableLike,
     by_pairs: Sequence[tuple[ExprBase, ColBase]],
-    where_expr: ExprBase | None,
     *,
     unfiltered: bool,
 ) -> list[str]:
@@ -187,8 +184,6 @@ def _temporal_base_wheres(
     df_p = default_filter_predicate(target, unfiltered=unfiltered)
     if df_p is not None:
         wheres.append(writer.render_expr(df_p))
-    if where_expr is not None:
-        wheres.append(writer.render_expr(where_expr))
     return wheres
 
 

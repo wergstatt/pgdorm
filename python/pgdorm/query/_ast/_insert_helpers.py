@@ -207,9 +207,7 @@ def _validate_override_entry(
     if getattr(col, "generated", None) is not None:
         raise QueryBuildError(f"Cannot override generated column '{k}' on {table.__name__}")
     if validate_col and not isinstance(v, (ExprBase, ParamRef, UntypedParamRef, UnsetType)):
-        val_fn = getattr(col, "_validate_col_value", None)
-        if callable(val_fn):
-            val_fn(v)
+        col._validate_col_value(v)
 
 
 def _is_required_insert_col(table: type[Table], cname: str, col: ColBase) -> bool:
