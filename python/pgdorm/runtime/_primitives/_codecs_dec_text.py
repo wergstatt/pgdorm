@@ -80,12 +80,15 @@ _TEXT_SCALAR_CONVERTERS: dict[int, Callable[[str], object]] = {
 }
 
 
+_RAW_TEXT_ARRAY_OIDS = frozenset({oids.OID_POINT_ARRAY, oids.OID_BOX_ARRAY})
+
+
 def _decode_text_str(raw: str, oid: int) -> object:
     conv = _TEXT_SCALAR_CONVERTERS.get(oid)
     if conv is not None:
         return conv(raw)
     elem_oid = oids.ARRAY_TO_ELEM_OID.get(oid)
-    if elem_oid is not None:
+    if elem_oid is not None and oid not in _RAW_TEXT_ARRAY_OIDS:
         return _parse_pg_text_array(raw, elem_oid)
     return raw
 
