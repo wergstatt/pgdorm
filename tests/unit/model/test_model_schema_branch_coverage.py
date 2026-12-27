@@ -370,3 +370,17 @@ def test_remaining_model_branches() -> None:
             return None
 
     assert js_fn({}, _NonDictJsHandler()) is None
+    assert pyd_m._serialize_slot_val(pgd.Point(1, 2)) == "(1.0,2.0)"
+    assert pyd_m._serialize_slot_val([pgd.Point(1, 2)]) == ["(1.0,2.0)"]
+    assert (
+        type(
+            pyd_m._instantiate_validated_table(
+                Payment,
+                {"booking_id": 1, "amount": Decimal("1.00"), "payment_method_type_id": 999},
+            )
+        )
+        is Payment
+    )
+    with pytest.raises(SchemaLintError, match="collides with reserved attribute"):
+        tt_m._build_member_lookup(Species, [type("_M", (), {"name": "code", "value": 1})()])
+    assert tt_m._resolve_tt_class_options((_AbsTt, _AbsTt), {})[0] == "public"

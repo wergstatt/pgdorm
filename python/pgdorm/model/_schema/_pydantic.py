@@ -161,14 +161,10 @@ def _split_generated_inputs(
     return clean_in, gen_vals
 
 
-def _make_table_validator(cls: type[object]) -> Callable[[object, object], object]:
+def _make_table_validator(cls: type[object]) -> Callable[[dict[str, object], object], object]:
     cols: dict[str, ColBase] = getattr(cls, "__pg_columns__", {})
 
-    def _validate(val: object, info: object) -> object:
-        if isinstance(val, cls):
-            return val
-        if not isinstance(val, dict):
-            raise TypeError(f"Expected {cls.__name__} or dict, got {type(val).__name__}")
+    def _validate(val: dict[str, object], info: object) -> object:
         is_json = getattr(info, "mode", "python") == "json"
         clean_in, gen_vals = _split_generated_inputs(cols, val, is_json=is_json)
         inst = _instantiate_validated_table(cls, clean_in)
@@ -237,11 +233,7 @@ def _build_dto_core_schema(
     td_raw: _CoreSchema = cs.typed_dict_schema(fields, extra_behavior="forbid", ref=ref)  # ty: ignore[invalid-argument-type,invalid-assignment]
     td_schema = _wrap_json_schema_meta(td_raw, title, comment, comments)
 
-    def _validate(val: object) -> object:
-        if isinstance(val, dto_cls):
-            return val
-        if not isinstance(val, dict):
-            raise TypeError(f"Expected dict, got {type(val).__name__}")
+    def _validate(val: dict[str, object]) -> object:
         return dto_cls(target, **val)
 
     def _serialize(dto: object) -> dict[str, object]:

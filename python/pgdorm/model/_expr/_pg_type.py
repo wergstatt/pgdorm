@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from pgdorm.model._expr._errors import SchemaLintError
 
@@ -162,6 +163,21 @@ def _parse_builtin_pg_type(base: str, dims: int, raw: str) -> PgType:
     raise TypeError(f"Unsupported PostgreSQL type: {raw!r}")
 
 
+@lru_cache(maxsize=512)
+def _parse_pg_type_cached(raw: str) -> PgType:
+    s = raw.strip()
+    if not s:
+        raise ValueError("PostgreSQL type name must be non-empty")
+    dims = 0
+    base = s
+    while base.endswith("[]"):
+        dims += 1
+        base = base[:-2].strip()
+    if base.startswith("custom:"):
+        return _parse_custom_prefix(base, dims, raw)
+    return _parse_builtin_pg_type(base, dims, raw)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PgType:
     """Parsed canonical PostgreSQL type descriptor with wire OID and SQL spelling."""
@@ -174,17 +190,7 @@ class PgType:
 
     @classmethod
     def parse(cls, raw: str) -> PgType:
-        s = raw.strip()
-        if not s:
-            raise ValueError("PostgreSQL type name must be non-empty")
-        dims = 0
-        base = s
-        while base.endswith("[]"):
-            dims += 1
-            base = base[:-2].strip()
-        if base.startswith("custom:"):
-            return _parse_custom_prefix(base, dims, raw)
-        return _parse_builtin_pg_type(base, dims, raw)
+        return _parse_pg_type_cached(raw)
 
 
 __all__ = [
