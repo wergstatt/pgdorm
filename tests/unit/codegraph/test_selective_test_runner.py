@@ -464,3 +464,10 @@ def test_viz_layers_diff_and_spans_helpers(tmp_path: Path) -> None:
         ],
         ["py", "-m", "pytest", "-q", "tests/integration/docs/test_f.py", "-k", "smoke"],
     ]
+
+    # default_cache_path hashes resolved root under system temp dir
+    offline_m = importlib.import_module("pgdorm.codegraph._query._offline")
+    cp = offline_m.default_cache_path(Path.cwd())
+    assert cp.parent.name == "pgdorm-codegraph"
+    assert cp.name.startswith("index-")
+    assert cp.suffix == ".json"

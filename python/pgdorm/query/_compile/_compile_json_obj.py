@@ -83,9 +83,7 @@ def table_has_secrets_or_sti(tbl: type[object], *, include_secrets: bool) -> boo
 
 
 def _find_disc_col_name(tbl: type[object]) -> str | None:
-    meta = TableInfo.try_of(tbl)
-    if meta is None:
-        return None
+    meta = TableInfo.of(tbl)
     for cname, col in meta.columns.items():
         if col.is_discriminator:
             return cname

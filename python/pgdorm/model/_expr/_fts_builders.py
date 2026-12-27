@@ -208,8 +208,7 @@ def _coerce_row_or_expr(target: object) -> tuple[ExprNode, tuple[tuple[str, Slot
     if meta is not None:
         if meta.alias is not None:
             return TableRowNode(table=meta.alias), ()
-        if meta.table:
-            return TableRowNode(table=meta.table, schema=meta.schema), ()
+        return TableRowNode(table=meta.table, schema=meta.schema), ()
     return to_expr_node(target)
 
 

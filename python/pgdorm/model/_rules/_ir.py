@@ -134,10 +134,6 @@ class TableIrSpec:
     rls_forced: bool = False
     policies: tuple[ResolvedPolicy, ...] = ()
 
-    @property
-    def temp(self) -> OnCommit | None:
-        return self.temp_mode
-
 
 __all__ = [
     "ColumnIrSpec",

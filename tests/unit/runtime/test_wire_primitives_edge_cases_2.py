@@ -719,4 +719,66 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
         assert cur_calls[1]["binary"] is False
         assert "row_factory" in cur_calls[1]
 
+        # execute_batch BaseException path poisons connection
+        class _BoomConn(dc.PgConnection):
+            async def _send_pipeline_burst(
+                self,
+                stmts: list[_wt_mod.WireStmt],
+                prepared_params: list[tuple[object, ...] | None],
+                cursors: list[Any],
+                hits: list[bool],
+            ) -> None:
+                raise RuntimeError("boom")
+
+        boom_conn = _BoomConn(object(), hs18, prep_mgr=_StubPrepMgr())
+        with pytest.raises(RuntimeError, match="boom"):
+            await boom_conn.execute_batch([_wt_mod.WireStmt(sql="SELECT 1")])
+        assert boom_conn.poisoned is True
+
+        # _doctor._check_pooler_mode PASS under PoolMode.TRANSACTION with different backend pids
+        doc_m = importlib.import_module("pgdorm.runtime._pool._doctor")
+
+        class _FakeDocConn:
+            handshake = _wt_mod.HandshakeResult(
+                server_version="19.0",
+                server_version_num=190_000,
+                backend_pid=101,
+                tls_active=False,
+                channel_binding="none",
+            )
+
+            async def execute_batch(
+                self, _stmts: list[_wt_mod.WireStmt]
+            ) -> list[_wt_mod.WireStmtResult]:
+                return [
+                    _wt_mod.WireStmtResult(
+                        columns=(),
+                        rows=[(202,)],
+                        rows_affected=1,
+                        command_tag="SELECT 1",
+                        prepared_hit=False,
+                        sql="",
+                        op_tag=None,
+                    )
+                ]
+
+        class _FakeDocEng:
+            async def acquire(self) -> _FakeDocConn:
+                return _FakeDocConn()
+
+            def release(self, _c: object) -> None:
+                pass
+
+        class _FakeDocPool:
+            pool_mode = PoolMode.TRANSACTION
+            _engine = _FakeDocEng()
+
+        chk = await doc_m._probe_pooler_mode(_FakeDocPool())
+        assert chk.status.value == "pass"
+        assert "transaction pooler verified" in chk.detail
+
+        # hydrate_nested_into empty rows fast-return
+        ht_m = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
+        assert ht_m.hydrate_nested_into(object(), []) == []
+
     asyncio.run(_run_async())

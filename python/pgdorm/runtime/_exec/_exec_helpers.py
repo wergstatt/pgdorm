@@ -91,15 +91,13 @@ def _unwrap_step(cur: object) -> object:
 def _unwrap_stmt_for_context(stmt: object) -> tuple[object, str | None]:
     cur = stmt
     tag: str | None = cur.op_tag if isinstance(cur, _HasOpTag) else None
-    for _ in range(6):
+    while True:
         if tag is None and isinstance(cur, _HasOpTag):
             tag = cur.op_tag
         nxt = _unwrap_step(cur)
         if nxt is cur:
             break
         cur = nxt
-    if tag is None and isinstance(cur, _HasOpTag):
-        tag = cur.op_tag
     return cur, tag
 
 

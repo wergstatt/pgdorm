@@ -557,3 +557,25 @@ def test_fields_rules_and_schema_edge_cases() -> None:
     pyd_m._apply_js_descriptions({}, None, {"a": "b"})
     pyd_m._apply_js_descriptions({"properties": {"a": 1}}, None, {"a": "b"})
     assert "<svg" in pgd.to_svg_erd(Region, Dormitory, Room, RoomCategory, focus=(Region,))
+    assert _mod("_schema._erd")._iter_erd_tables((Region, "ignored_non_table")) == [Region]
+
+    # AliasedExpr.alias_name, abstract fk rejection, schema-less Grant.table, table_row fallback
+    assert Region.code.alias("c_lbl").alias_name == "c_lbl"
+    from typing import Any, cast
+
+    from pgdorm.model import TableInfo
+
+    class _AbstractTarget:
+        __pg_meta__ = TableInfo(table="abs_tbl", abstract=True)
+
+    with pytest.raises(TypeError, match="Foreign key target"):
+        pgd.fk(cast(Any, _AbstractTarget), on_delete=OnDelete.RESTRICT)
+
+    class _NoSchemaTarget:
+        __pg_meta__ = TableInfo(table="no_schema_tbl", schema=None)
+
+    with pytest.raises(SchemaLintError, match="requires a schema"):
+        pgd.Grant.table(_NoSchemaTarget)
+
+    inst_m = _mod("_schema._instance")
+    assert inst_m.table_row(object())._node.table == ""

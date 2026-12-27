@@ -294,8 +294,8 @@ def within_group_node(expr: _ExprLike, order_by: tuple[object, ...]) -> _NodeBin
     specs = _normalize_order_by(order_by)
     binders: list[tuple[str, SlotBinder]] = []
     for sp in specs:
-        if isinstance(sp.expr, ExprBase):
-            binders.extend(sp.expr._slot_binders)
+        assert isinstance(sp.expr, ExprBase)
+        binders.extend(sp.expr._slot_binders)
     new_fn = FuncNode(
         name=node.name,
         args=node.args,

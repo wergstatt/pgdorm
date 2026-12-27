@@ -580,3 +580,33 @@ def test_warm_docker_and_provider_priority(tmp_path: Path, monkeypatch: pytest.M
         )
         assert info_img.port == 55441
         stop_img()
+
+        # _release_shared_pg waits for remaining peer worker then stops cleanly
+        from filelock import FileLock
+
+        sp = tmp_path / "shared_wait.json"
+        sp.write_text(
+            _ctr._SharedPgState(
+                dsn="postgresql://u@127.0.0.1:1/db", owner="gw0", workers=("gw0", "gw1")
+            ).to_json(),
+            encoding="utf-8",
+        )
+        release_stopped: list[bool] = []
+
+        def _fake_sleep(_dt: float) -> None:
+            sp.write_text(
+                _ctr._SharedPgState(
+                    dsn="postgresql://u@127.0.0.1:1/db", owner="gw0", workers=()
+                ).to_json(),
+                encoding="utf-8",
+            )
+
+        mp.setattr(_ctr.time, "sleep", _fake_sleep)
+        _ctr._release_worker(
+            sp,
+            FileLock(str(tmp_path / "shared_wait.lock")),
+            "gw0",
+            lambda: release_stopped.append(True),
+        )
+        assert release_stopped == [True]
+        assert not sp.exists()

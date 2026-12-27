@@ -605,6 +605,30 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
     inc_m = importlib.import_module("pgdorm.query._compile._compile_select_inc")
     with pytest.raises(TypeError, match="Unsupported include outer source"):
         inc_m._resolve_source_col(object(), "id")
+    assert inc_m._resolve_source_col(pgd.cte("c_inc", pgd.select(Region)), "code") is not None
+    on_refs: list[tuple[str, str]] = []
+    inc_m._collect_on_expr_col_refs("leaf", on_refs)
+    assert on_refs == []
+
+    # _insert_helpers, _into_bindings, _compile_json, _compile_select seek, _helpers stage index
+    from typing import Any, cast
+
+    ins_h_m = importlib.import_module("pgdorm.query._ast._insert_helpers")
+    with pytest.raises(QueryBuildError, match="Unknown column"):
+        ins_h_m.collect_oc_update_cols(Region, Region.__pg_meta__.columns, cast(Any, [object()]))
+    into_b_m = importlib.import_module("pgdorm.query._ast._into_bindings")
+    assert into_b_m._col_owner_alias(r_alias.code) == "ra"
+    cj_m = importlib.import_module("pgdorm.query._compile._compile_json")
+    dmap = cj_m._build_distinct_col_map(
+        pgd.select(r_alias).columns(r_alias.region_id, r_alias.code)
+    )
+    assert dmap[("ra", "code")] == "_c1"
+    cs_m = importlib.import_module("pgdorm.query._compile._compile_select")
+    assert cs_m._seek_pg_type(pgd.func("lower", Region.code, returns=str).asc()) == "text"
+    helpers_m = importlib.import_module("pgdorm.query._compile._helpers")
+    comp_idx = helpers_m._stage_index_ddls("stg_t", [(Region.code, Region.name)])
+    assert len(comp_idx) == 1
+    assert "idx_stg_t_code_name" in comp_idx[0].sql
 
     # _expr_ops: UntypedParamRef arithmetic RHS preserves LHS pg_type
     expr_ops_m = importlib.import_module("pgdorm.model._expr._expr_ops")

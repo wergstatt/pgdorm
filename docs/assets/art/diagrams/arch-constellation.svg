@@ -1,4 +1,4 @@
-<!-- archmap source sha256=74129fd747329bb277d1bf4f9f9451d9e79ac98370c3f4e8fd2bd45f4afc7f31 -->
+<!-- archmap source sha256=771618f533d21dee481bde11697c054b31e15be599da427e98491771ac058b87 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 810" role="img" aria-label="pgdorm Pure-Python Architectural Constellation" style="max-width:1440px;margin-inline:auto">
 <style>
 .dorm-constellation{--dc-bg:#fffdf8;--dc-panel:#f5f0e6;--dc-ink:#1e1915;--dc-muted:#61564c;--dc-line:#d4cab8;--dc-c-cg:#7b4b94;--dc-c-test:#b37412;--dc-c-fac:#475569;--dc-c-mig:#146352;--dc-c-rt:#1e508c;--dc-c-qry:#24608d;--dc-c-mod:#2f649c;--dc-c-enum:#163b68;--dc-c-cmp:#334155;--dc-t-cg:#f3edf8;--dc-t-test:#fbf1d9;--dc-t-fac:#f1f5f9;--dc-t-mig:#e3f2ed;--dc-t-rt:#e6eef8;--dc-t-qry:#e8f0f6;--dc-t-mod:#eaf1f8;--dc-t-enum:#e3ebf5;--dc-t-cmp:#edf2f7;--dc-d0:0.42;--dc-d1:0.62;--dc-d2:0.82;--dc-d3:1.00;font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -134,7 +134,7 @@
   <text x="762.0" y="431.7" class="sub-lbl">_sql_cov</text>
   <line class="band-sep" x1="758.0" y1="440.2" x2="1376.0" y2="440.2"/>
   <text x="762.0" y="462.4" class="sub-lbl">_primitives</text>
-  <rect class="hull-py-model" x="56.0" y="558.0" width="790.0" height="162.0" rx="10"><title>pgdorm.model: 52 files, 2,190 symbols</title></rect>
+  <rect class="hull-py-model" x="56.0" y="558.0" width="790.0" height="162.0" rx="10"><title>pgdorm.model: 52 files, 2,189 symbols</title></rect>
   <rect class="bar-py-model" x="56.0" y="558.0" width="4.5" height="162.0" rx="2.2"/>
   <text x="68.0" y="576.0" class="card-hdr">pgdorm.model</text>
   <text x="836.0" y="576.0" text-anchor="end" class="card-cnt">52f</text>
@@ -448,7 +448,7 @@
   <circle class="dot dot-py-model d1" cx="432.7" cy="624.4" r="4.1"><title>python/pgdorm/model/_rules/_constraints.py (64 symbols)</title></circle>
   <circle class="dot dot-py-model d1" cx="546.7" cy="634.4" r="2.7"><title>python/pgdorm/model/_rules/_ext.py (9 symbols)</title></circle>
   <circle class="dot dot-py-model d1" cx="203.1" cy="635.0" r="3.1"><title>python/pgdorm/model/_rules/_fk_lint.py (19 symbols)</title></circle>
-  <circle class="dot dot-py-model d1" cx="201.9" cy="623.1" r="4.7"><title>python/pgdorm/model/_rules/_ir.py (101 symbols)</title></circle>
+  <circle class="dot dot-py-model d1" cx="201.9" cy="623.1" r="4.7"><title>python/pgdorm/model/_rules/_ir.py (100 symbols)</title></circle>
   <circle class="dot dot-py-model d1" cx="660.7" cy="637.4" r="2.7"><title>python/pgdorm/model/_rules/_lookup.py (8 symbols)</title></circle>
   <circle class="dot dot-py-model d1" cx="659.3" cy="622.4" r="3.8"><title>python/pgdorm/model/_rules/_partitions.py (45 symbols)</title></circle>
   <circle class="dot dot-py-model d1" cx="430.5" cy="638.0" r="2.9"><title>python/pgdorm/model/_rules/_policy_resolve.py (12 symbols)</title></circle>
@@ -637,12 +637,12 @@
   <path class="flow edge-py-pgdorm" stroke-opacity="0.60" stroke-width="3.4" d="M672.0,272.0 C672.0,301.0 1067.0,301.0 1067.0,330.0"><title>pgdorm &amp; pgdorm.typing → pgdorm.runtime: 70 refs (26 file pairs)</title></path>
   <path class="flow edge-py-pgdorm" stroke-opacity="0.62" stroke-width="3.7" d="M572.0,272.0 C572.0,301.0 373.0,301.0 373.0,330.0"><title>pgdorm &amp; pgdorm.typing → pgdorm.query: 97 refs (29 file pairs)</title></path>
   <path class="flow edge-py-pgdorm" stroke-opacity="0.64" stroke-width="4.1" d="M692.0,272.0 C716.0,347.0 716.0,483.0 716.0,558.0"><title>pgdorm &amp; pgdorm.typing → pgdorm.model: 145 refs (36 file pairs)</title></path>
-  <path class="flow edge-py-model" stroke-opacity="0.64" stroke-width="4.2" d="M846.0,639.0 C862.0,639.0 862.0,639.0 878.0,639.0"><title>pgdorm.model → pgdorm.enums: 158 refs (22 file pairs)</title></path>
+  <path class="flow edge-py-model" stroke-opacity="0.64" stroke-width="4.2" d="M846.0,639.0 C862.0,639.0 862.0,639.0 878.0,639.0"><title>pgdorm.model → pgdorm.enums: 157 refs (22 file pairs)</title></path>
   <path class="flow edge-py-codegraph" stroke-opacity="0.65" stroke-width="4.3" d="M1348.0,272.0 C1348.0,301.0 1348.0,301.0 1348.0,330.0"><title>pgdorm.codegraph → pgdorm.runtime: 175 refs (30 file pairs)</title></path>
   <path class="flow edge-py-runtime" stroke-opacity="0.66" stroke-width="4.5" d="M1067.0,500.0 C1067.0,529.0 1080.0,529.0 1080.0,558.0"><title>pgdorm.runtime → pgdorm.enums: 205 refs (30 file pairs)</title></path>
   <path class="flow edge-py-codegraph" stroke-opacity="0.67" stroke-width="4.7" d="M978.0,272.0 C740.0,347.0 740.0,483.0 740.0,558.0"><title>pgdorm.codegraph → pgdorm.model: 240 refs (39 file pairs)</title></path>
   <path class="flow edge-py-migrate" stroke-opacity="0.67" stroke-width="4.8" d="M476.0,272.0 C476.0,301.0 786.0,301.0 786.0,330.0"><title>pgdorm.migrate → pgdorm.runtime: 241 refs (54 file pairs)</title></path>
-  <path class="flow edge-py-query" stroke-opacity="0.68" stroke-width="4.9" d="M373.0,500.0 C373.0,529.0 914.0,529.0 914.0,558.0"><title>pgdorm.query → pgdorm.enums: 273 refs (33 file pairs)</title></path>
+  <path class="flow edge-py-query" stroke-opacity="0.68" stroke-width="4.9" d="M373.0,500.0 C373.0,529.0 914.0,529.0 914.0,558.0"><title>pgdorm.query → pgdorm.enums: 272 refs (33 file pairs)</title></path>
   <path class="flow edge-py-codegraph" stroke-opacity="0.68" stroke-width="5.0" d="M998.0,272.0 C998.0,301.0 654.0,301.0 654.0,330.0"><title>pgdorm.codegraph → pgdorm.query: 290 refs (49 file pairs)</title></path>
   <path class="flow edge-py-migrate" stroke-opacity="0.71" stroke-width="5.7" d="M92.0,272.0 C92.0,301.0 92.0,301.0 92.0,330.0"><title>pgdorm.migrate → pgdorm.query: 455 refs (69 file pairs)</title></path>
   <path class="flow edge-py-runtime" stroke-opacity="0.71" stroke-width="5.9" d="M750.0,415.0 C720.0,415.0 720.0,415.0 690.0,415.0"><title>pgdorm.runtime → pgdorm.query: 495 refs (113 file pairs)</title></path>
@@ -657,12 +657,12 @@
   <g transform="translate(706.1,415.0) rotate(180.0)"><title>pgdorm.runtime → pgdorm.query: 495 refs (113 file pairs)</title><path class="arrow arr-py-runtime" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(92.0,314.5) rotate(90.0)"><title>pgdorm.migrate → pgdorm.query: 455 refs (69 file pairs)</title><path class="arrow arr-py-migrate" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(696.6,314.5) rotate(170.8)"><title>pgdorm.codegraph → pgdorm.query: 290 refs (49 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(847.0,542.5) rotate(5.9)"><title>pgdorm.query → pgdorm.enums: 273 refs (33 file pairs)</title><path class="arrow arr-py-query" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(847.0,542.5) rotate(5.9)"><title>pgdorm.query → pgdorm.enums: 272 refs (33 file pairs)</title><path class="arrow arr-py-query" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(747.6,314.5) rotate(10.2)"><title>pgdorm.migrate → pgdorm.runtime: 241 refs (54 file pairs)</title><path class="arrow arr-py-migrate" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(742.5,500.9) rotate(96.8)"><title>pgdorm.codegraph → pgdorm.model: 240 refs (39 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1078.4,542.5) rotate(76.8)"><title>pgdorm.runtime → pgdorm.enums: 205 refs (30 file pairs)</title><path class="arrow arr-py-runtime" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1348.0,314.5) rotate(90.0)"><title>pgdorm.codegraph → pgdorm.runtime: 175 refs (30 file pairs)</title><path class="arrow arr-py-codegraph" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
-  <g transform="translate(869.4,639.0) rotate(0.0)"><title>pgdorm.model → pgdorm.enums: 158 refs (22 file pairs)</title><path class="arrow arr-py-model" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
+  <g transform="translate(869.4,639.0) rotate(0.0)"><title>pgdorm.model → pgdorm.enums: 157 refs (22 file pairs)</title><path class="arrow arr-py-model" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(715.7,500.9) rotate(89.3)"><title>pgdorm &amp; pgdorm.typing → pgdorm.model: 145 refs (36 file pairs)</title><path class="arrow arr-py-pgdorm" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(397.7,314.5) rotate(164.4)"><title>pgdorm &amp; pgdorm.typing → pgdorm.query: 97 refs (29 file pairs)</title><path class="arrow arr-py-pgdorm" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>
   <g transform="translate(1018.1,314.5) rotate(8.0)"><title>pgdorm &amp; pgdorm.typing → pgdorm.runtime: 70 refs (26 file pairs)</title><path class="arrow arr-py-pgdorm" d="M-5.8,-4.2 L5.2,0 L-5.8,4.2 L-3.2,0 Z"/></g>

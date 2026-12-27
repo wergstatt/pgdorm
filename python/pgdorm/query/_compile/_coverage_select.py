@@ -76,7 +76,7 @@ def _render_group_by(
             elif item.kind is GroupByKind.CUBE:
                 inner = ", ".join(writer.render_expr(e) for e in item.exprs)
                 gb_parts.append(f"CUBE ({inner})")
-            elif item.kind is GroupByKind.GROUPING_SETS:
+            else:
                 sets_sql = ", ".join(
                     "(" + ", ".join(writer.render_expr(e) for e in gs) + ")" for gs in item.sets
                 )
