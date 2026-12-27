@@ -8,7 +8,7 @@ During `0.x` pre-1.0 development, security fixes target the latest minor release
 | :--- | :--- |
 | `pgdorm` release | Latest `0.x` minor release (older `0.x` releases are not backported) |
 | PostgreSQL | 18+ (19+ capability-gated) |
-| Python | 3.15+ (standard & free-threaded `3.15t`) |
+| Python | 3.14+ (standard & free-threaded `3.15t`) |
 
 ## Reporting a Vulnerability
 
@@ -34,10 +34,10 @@ We aim to acknowledge reports within **72 hours**, complete initial triage withi
 `pgdorm` is engineered with structural SQL-injection resistance as a core invariant:
 
 - **Zero Raw SQL Execution Surface**: Public raw SQL escape hatches (`query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql`) do not exist and are prohibited by AST lint gates.
-- **Typed AST & Parameterized Binary Wire Protocol**: Every query, expression, window frame offset, and DML statement is compiled from a typed Rust AST (`pgdorm-compiler`) and sent over the PostgreSQL v3 extended query protocol (`pgdorm-wire`) with strictly out-of-band `$1..$N` typed bind parameters.
+- **Typed AST & Parameterized Binary Wire Protocol**: Every query, expression, window frame offset, and DML statement is compiled from a typed pure-Python AST (`pgdorm.query._compile`) and sent over the PostgreSQL v3 extended query protocol (`pgdorm.runtime._exec`) with strictly out-of-band `$1..$N` typed bind parameters.
 - **Strict Lexical Validation & Identifier Quoting**:
   - Custom PostgreSQL type names (`pg.CustomType`) and typmods are validated against a strict grammar (`validate_custom_pg_type`).
   - Custom infix operators (`InfixOp`) enforce PostgreSQL §4.1.3 lexical operator rules (`validate_pg_operator`), rejecting comment tokens (`--`, `/*`, `*/`), quotes, whitespace, and keywords.
   - Index storage parameters (`Index(..., with_=...)`) validate keys and scalar values (`validate_storage_param`) before DDL emission.
   - Identifiers are deterministically clamped to PostgreSQL's 63-byte `NAMEDATALEN - 1` limit (`clamp_pg_ident`) and double-quoted (`quote_ident`) whenever they are not safe lowercase unquoted identifiers.
-- **Continuous Property-Based Fuzzing**: `proptest` suites continuously fuzz SQL compiler surfaces, identifier quoting/clamping, numeric codecs, and wire frame decoders (`crates/pgdorm-compiler/tests/proptest_sql_surfaces.rs`, `crates/pgdorm-ir/tests/`, `crates/pgdorm-wire/tests/`).
+- **Continuous Property-Based Fuzzing**: Hypothesis property suites fuzz SQL expression/compiler semantics, identifier quoting/clamping, and binary wire codecs against live PostgreSQL (`tests/integration/query/test_expr_oracle_property.py` and `tests/unit/`).

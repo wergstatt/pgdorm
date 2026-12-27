@@ -7,7 +7,7 @@ and CodeGraph index stats so the user can review queued proposals in a
 Usage:
     uv run --no-sync python tools/agents_status.py
     uv run --no-sync python tools/agents_status.py propose \
-        --target crates/AGENTS.md \
+        --target python/pgdorm/AGENTS.md \
         --title "Document X" \
         --friction "Hit Y at file:line" \
         --proposal "Add 1-line rule Z"
@@ -75,7 +75,7 @@ def read_codegraph_stats(
     *,
     dsn: str | None = None,
 ) -> tuple[int, int, int] | None:
-    """Return `(files, nodes, edges)` from live `pgdorm.codegraph` (`cg`) or offline extraction."""
+    """Return `(files, nodes, edges)` from `_pgdc` CodeGraph or offline extraction."""
     resolved_dsn = (dsn if dsn is not None else os.environ.get(_CG_DSN_ENV, "")).strip()
     if resolved_dsn:
         live = asyncio.run(_query_live_codegraph_stats(resolved_dsn, root))
@@ -181,7 +181,7 @@ def status(
 @app.command
 def propose(
     *,
-    target: Annotated[str, Parameter(help="Target AGENTS.md path (e.g. crates/AGENTS.md).")],
+    target: Annotated[str, Parameter(help="Target AGENTS.md path (e.g. python/pgdorm/AGENTS.md).")],
     title: Annotated[str, Parameter(help="Short proposal summary.")],
     friction: Annotated[str, Parameter(help="Concrete friction observed (include file:line).")],
     proposal: Annotated[str, Parameter(help="Proposed 1-2 line edit.")],

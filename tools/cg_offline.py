@@ -1,7 +1,7 @@
 """Wheel-free loader for the pure-stdlib `pgdorm.codegraph._extract` layer.
 
 Tier-0 CI jobs (`python-lint`, `docs-check`) run with `uv sync --no-install-project --no-build`,
-where neither the editable `pgdorm` package nor the compiled `_pgdorm` Rust extension exists.
+where the editable `pgdorm` package is not installed in `.venv`.
 `pgdorm.codegraph._extract` is 100% pure Python stdlib (enforced by `import-linter`), so when
 `pgdorm` is unavailable we temporarily register lightweight namespace stubs for `pgdorm` and
 `pgdorm.codegraph`, import `pgdorm.codegraph._extract`, and restore `sys.modules`.

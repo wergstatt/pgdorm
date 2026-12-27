@@ -13,12 +13,12 @@ from agents_status import (
 
 def test_list_agents_files_skips_ignored_dirs(tmp_path: Path) -> None:
     (tmp_path / "AGENTS.md").write_text("a\nb\n", encoding="utf-8")
-    (tmp_path / "crates").mkdir()
-    (tmp_path / "crates" / "AGENTS.md").write_text("c\n", encoding="utf-8")
+    (tmp_path / "python" / "pgdorm").mkdir(parents=True)
+    (tmp_path / "python" / "pgdorm" / "AGENTS.md").write_text("c\n", encoding="utf-8")
     (tmp_path / "target").mkdir()
     (tmp_path / "target" / "AGENTS.md").write_text("ignored\n", encoding="utf-8")
 
-    assert list_agents_files(tmp_path) == [("AGENTS.md", 2), ("crates/AGENTS.md", 1)]
+    assert list_agents_files(tmp_path) == [("AGENTS.md", 2), ("python/pgdorm/AGENTS.md", 1)]
 
 
 def test_read_codegraph_stats(tmp_path: Path) -> None:
@@ -41,7 +41,7 @@ def test_parse_glab_issues_and_format_body() -> None:
         [
             {
                 "iid": 230,
-                "title": "AGENTS.md (crates/AGENTS.md): mention cargo fmt",
+                "title": "AGENTS.md (python/pgdorm/AGENTS.md): mention ruff format",
                 "web_url": "https://gitlab.com/wergstatt/pgdorm/-/issues/230",
                 "created_at": "2026-12-19T22:10:00Z",
             }
@@ -53,9 +53,9 @@ def test_parse_glab_issues_and_format_body() -> None:
     assert parsed[0].created_at == "2026-12-19"
 
     body = format_proposal_body(
-        target="crates/AGENTS.md",
-        friction="Hit clippy::too_many_lines in tests",
-        proposal="Note --all-targets enforcement",
+        target="python/pgdorm/AGENTS.md",
+        friction="Hit complexipy limit in _compile.py",
+        proposal="Split helper before merging",
     )
-    assert "`crates/AGENTS.md`" in body
+    assert "`python/pgdorm/AGENTS.md`" in body
     assert "/grill-me" in body

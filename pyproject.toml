@@ -18,8 +18,6 @@ keywords = [
     "postgres",
     "orm",
     "async",
-    "rust",
-    "pyo3",
     "sql",
     "migrations",
     "pipelining",
@@ -38,7 +36,6 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: Free Threading :: 3 - Stable",
     "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Rust",
     "Topic :: Database",
     "Topic :: Database :: Front-Ends",
     "Typing :: Typed",
@@ -108,6 +105,15 @@ bench = [
 [tool.hatch.build.targets.wheel]
 packages = ["python/pgdorm", "python/_pgdorm_pytest"]
 
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "python/pgdorm",
+    "python/_pgdorm_pytest",
+    "pyproject.toml",
+    "README.md",
+    "LICENSE",
+]
+
 [tool.ruff]
 line-length = 100
 target-version = "py314"
@@ -139,7 +145,7 @@ ignore = [
     "ARG002",
     "PERF401",  # Prefer readable loops over forced multi-line list comprehensions.
     "ISC004",   # Parenthesizing every multi-line string in collections bloats line counts.
-    "FBT001",   # Positional booleans are idiomatic in SQL expr helpers and PyO3 FFI.
+    "FBT001",   # Positional booleans are idiomatic in SQL expr helpers.
     "FBT003",
 ]
 
@@ -154,7 +160,6 @@ extend-immutable-calls = ["pgdorm._compat.frozendict", "_compat.frozendict"]
 # non-test narrowing assertions in runtime, examples, or tool modules.
 "python/**" = ["PT"]
 "python/pgdorm/__init__.py" = ["A004"]
-"python/pgdorm/_pgdorm.pyi" = ["A002"]
 "python/pgdorm/model/_schema/_expr_builders.py" = ["A002"]
 "python/pgdorm/query/__init__.py" = ["A004"]
 "python/pgdorm/query/_clauses/__init__.py" = ["A004"]
@@ -177,7 +182,6 @@ extend-immutable-calls = ["pgdorm._compat.frozendict", "_compat.frozendict"]
 "tools/docsgen/**" = ["PT"]
 "tools/archmap/**" = ["PT"]
 "tools/test_*.py" = ["PLC0415", "PLR0915"]
-"tools/test_rust_cov_ffi.py" = ["S108"]
 "tools/test_verify.py" = ["S108"]
 "tools/release_git.py" = ["PLR0911", "S310"]
 "tools/repo_hygiene.py" = ["S314"]

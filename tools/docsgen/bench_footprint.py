@@ -187,7 +187,7 @@ def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> di
         return {}
     env = loaded.environment
     footer = (
-        f"Metric: MiB (lower is better) · uv.lock wheels + stripped pgdorm release wheel · "
+        f"Metric: MiB (lower is better) · uv.lock wheels + universal pgdorm wheel · "
         f"Python {env.python} ({env.arch})"
     )
     pg = loaded.by_key("pgdorm")

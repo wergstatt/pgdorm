@@ -67,7 +67,7 @@ async def _run_example(
 
 
 def _split_bootstrap(examples: list[Path]) -> tuple[Path, list[Path]]:
-    # Run the first migration example alone so database-wide `_pgdorm` ledger + `btree_gist`
+    # Run the first migration example alone so database-wide `_pgdm` ledger + `btree_gist`
     # extension creation happens once without concurrent DDL races on an empty database.
     boot = next((p for p in examples if "mig_internship" in p.name), examples[0])
     rest = [p for p in examples if p != boot]

@@ -48,3 +48,20 @@ def test_bundled_agent_skills_present_and_included_in_wheel_package() -> None:
     assert "python/pgdorm" in wheel_cfg["packages"]
     excludes = wheel_cfg.get("exclude", [])
     assert not any("_skills" in pat or "SKILL.md" in pat or "python/" in pat for pat in excludes)
+
+
+def test_pure_python_packaging_metadata_and_sdist_scope() -> None:
+    """Distribution metadata stays 100% pure Python with explicit minimal sdist scoping."""
+    assert not (REPO_ROOT / "rust-toolchain.toml").exists()
+    assert not (REPO_ROOT / "Cargo.toml").exists()
+
+    cfg = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    project = cfg["project"]
+    assert not ({"rust", "pyo3"} & set(project.get("keywords", [])))
+    assert "Programming Language :: Rust" not in project.get("classifiers", [])
+
+    sdist_cfg = cfg["tool"]["hatch"]["build"]["targets"]["sdist"]
+    only_include = set(sdist_cfg["only-include"])
+    assert {"python/pgdorm", "python/_pgdorm_pytest", "pyproject.toml", "README.md", "LICENSE"} <= (
+        only_include
+    )
