@@ -83,6 +83,8 @@ BINOP_PREC: dict[str, int] = {
     "%": 80,
 }
 
+_NON_ASSOC_BINOPS = frozenset({"=", "<>", "!=", "<", "<=", ">", ">="})
+
 FRAME_BOUND_SQL: dict[FrameBoundKind, str] = {
     FrameBoundKind.UNBOUNDED_PRECEDING: "UNBOUNDED PRECEDING",
     FrameBoundKind.CURRENT_ROW: "CURRENT ROW",
@@ -131,9 +133,17 @@ class _ExprWriterProto(Protocol):
         expr: object,
         *,
         parent_prec: int = 0,
-        right_side: bool = False,
         use_cache: bool = False,
     ) -> str: ...
+
+
+def _format_collation(collation: str) -> str:
+    if len(collation) >= 2 and collation[0] == '"' and collation[-1] == '"':
+        return collation
+    if "." in collation:
+        schema, name = collation.split(".", 1)
+        return qual_ident(schema, name)
+    return quote_ident(collation)
 
 
 def _emit_filter(w: _ExprWriterProto, n: FilterNode) -> str:
@@ -150,16 +160,6 @@ def _emit_extract(w: _ExprWriterProto, n: ExtractNode) -> str:
 
 def _emit_tuple(w: _ExprWriterProto, n: TupleNode) -> str:
     return f"({', '.join(w.render_expr(it) for it in n.items)})"
-
-
-def _emit_collate(w: _ExprWriterProto, n: CollateNode) -> str:
-    return f'{w.render_expr(n.expr, parent_prec=90)} COLLATE "{n.collation}"'
-
-
-def _emit_at_tz(w: _ExprWriterProto, n: AtTimeZoneNode) -> str:
-    lhs = w.render_expr(n.expr, parent_prec=85)
-    rhs = w.render_expr(n.tz, parent_prec=85)
-    return f"{lhs} AT TIME ZONE {rhs}"
 
 
 def _emit_table_row(w: _ExprWriterProto, n: TableRowNode) -> str:
@@ -179,12 +179,36 @@ _SIMPLE_DISPATCH: dict[type[ExprNode], Callable[..., str]] = {
     CastNode: _emit_cast,
     ExtractNode: _emit_extract,
     TupleNode: _emit_tuple,
-    CollateNode: _emit_collate,
-    AtTimeZoneNode: _emit_at_tz,
     TableRowNode: _emit_table_row,
     ExcludedNode: _emit_excluded,
     OldNewNode: _emit_old_new,
 }
+
+_FIXED_NODE_PREC: dict[type[ExprNode], int] = {
+    CompareNode: 50,
+    InAnyNode: 50,
+    ExistsNode: 50,
+    InSubqueryNode: 50,
+    BetweenNode: 45,
+    LikeNode: 45,
+    IsNullNode: 40,
+    IsBoolNode: 40,
+    IsDistinctNode: 40,
+    AtTimeZoneNode: 65,
+    CollateNode: 90,
+}
+
+
+def _node_prec(node: ExprNode) -> int:
+    if (fixed := _FIXED_NODE_PREC.get(type(node))) is not None:
+        return fixed
+    if isinstance(node, BinaryOpNode):
+        return BINOP_PREC.get(node.op, 60)
+    if isinstance(node, BoolCombineNode):
+        return BINOP_PREC.get(node.op.upper(), 20)
+    if isinstance(node, UnaryOpNode):
+        return 30 if node.op.upper() == "NOT" else 90
+    return 100
 
 
 def emit_simple_nodes(w: _ExprWriterProto, n: ExprNode) -> str | None:
@@ -312,7 +336,6 @@ class SqlWriter:
         expr: object,
         *,
         parent_prec: int = 0,
-        right_side: bool = False,
         use_cache: bool = False,
     ) -> str:
         """Render an `ExprBase`, `ColBase`, `AliasedExpr`, or raw `ExprNode` into canonical SQL."""
@@ -327,44 +350,52 @@ class SqlWriter:
                 cached = None
                 can_cache = False
             if cached is not None:
-                return cached
-        rendered = self._emit_node(node, parent_prec=parent_prec, right_side=right_side)
+                return maybe_paren(cached, _node_prec(node), parent_prec)
+        rendered = self._emit_node(node, parent_prec=0 if can_cache else parent_prec)
         if can_cache:
             with contextlib.suppress(TypeError):
                 self.expr_cache[node] = rendered
+            return maybe_paren(rendered, _node_prec(node), parent_prec)
         return rendered
 
-    def _emit_node(self, node: ExprNode, *, parent_prec: int = 0, right_side: bool = False) -> str:
-        if isinstance(node, BinaryOpNode):
-            return self._emit_binary(node, parent_prec, right_side)
+    def _emit_node(self, node: ExprNode, *, parent_prec: int = 0) -> str:
         if (handler := _NODE_DISPATCH.get(type(node))) is not None:
             return handler(self, node, parent_prec)
         if (simple := emit_simple_nodes(self, node)) is not None:
             return simple
         raise TypeError(f"Unsupported ExprNode: {type(node).__name__}")
 
-    def _emit_in_any(self, node: InAnyNode, _parent_prec: int) -> str:
+    def _emit_in_any(self, node: InAnyNode, parent_prec: int) -> str:
         op = "<> ALL" if node.negated else "= ANY"
-        lhs = self.render_expr(node.left, parent_prec=50)
+        lhs = self.render_expr(node.left, parent_prec=51)
         rhs = self.render_expr(node.right)
         rhs_pg = node.right.node_pg_type()
         if rhs_pg is not None:
             pg_info = PgType.parse(rhs_pg)
             if pg_info.oid == 0 or rhs_pg.startswith("custom:"):
                 rhs = f"cast({rhs} AS {pg_info.sql})"
-        return f"{lhs} {op}({rhs})"
+        return maybe_paren(f"{lhs} {op}({rhs})", 50, parent_prec)
 
     def _emit_is_null(self, node: IsNullNode, parent_prec: int) -> str:
         kw = "IS NOT NULL" if node.negated else "IS NULL"
-        return maybe_paren(f"{self.render_expr(node.expr, parent_prec=40)} {kw}", 40, parent_prec)
+        return maybe_paren(f"{self.render_expr(node.expr, parent_prec=41)} {kw}", 40, parent_prec)
 
     def _emit_is_distinct(self, node: IsDistinctNode, parent_prec: int) -> str:
         kw = "IS NOT DISTINCT FROM" if node.negated else "IS DISTINCT FROM"
         lhs, rhs = (
-            self.render_expr(node.left, parent_prec=40),
-            self.render_expr(node.right, parent_prec=40),
+            self.render_expr(node.left, parent_prec=41),
+            self.render_expr(node.right, parent_prec=41),
         )
         return maybe_paren(f"{lhs} {kw} {rhs}", 40, parent_prec)
+
+    def _emit_collate(self, node: CollateNode, parent_prec: int) -> str:
+        inner = self.render_expr(node.expr, parent_prec=90)
+        return maybe_paren(f"{inner} COLLATE {_format_collation(node.collation)}", 90, parent_prec)
+
+    def _emit_at_tz(self, node: AtTimeZoneNode, parent_prec: int) -> str:
+        lhs = self.render_expr(node.expr, parent_prec=85)
+        rhs = self.render_expr(node.tz, parent_prec=85)
+        return maybe_paren(f"{lhs} AT TIME ZONE {rhs}", 65, parent_prec)
 
     def _render_subquery_payload(self, payload: object, *, exists_mode: bool) -> str:
         if self.subquery_renderer is None:
@@ -382,7 +413,7 @@ class SqlWriter:
         return maybe_paren(f"{kw} (\n{indent_sql(sub_sql)}\n)", 50, parent_prec)
 
     def _emit_in_subquery(self, node: InSubqueryNode, parent_prec: int) -> str:
-        lhs = self.render_expr(node.left, parent_prec=50)
+        lhs = self.render_expr(node.left, parent_prec=51)
         sub_sql = self._render_subquery_payload(node.payload, exists_mode=False)
         kw = "NOT IN" if node.negated else "IN"
         return maybe_paren(f"{lhs} {kw} (\n{indent_sql(sub_sql)}\n)", 50, parent_prec)
@@ -428,22 +459,19 @@ class SqlWriter:
         if op == "NOT":
             return maybe_paren(f"NOT ({self.render_expr(node.operand)})", 30, parent_prec)
         if op == "-":
-            if isinstance(node.operand, UnaryOpNode) and node.operand.op == "-":
-                return f"-({self.render_expr(node.operand)})"
-            return maybe_paren(
-                f"-{self.render_expr(node.operand, parent_prec=90)}", 90, parent_prec
-            )
-        return f"{node.op} {self.render_expr(node.operand, parent_prec=90)}"
+            inner = self.render_expr(node.operand, parent_prec=90)
+            sql = f"-({inner})" if inner.startswith("-") else f"-{inner}"
+            return maybe_paren(sql, 90, parent_prec)
+        return maybe_paren(
+            f"{node.op} {self.render_expr(node.operand, parent_prec=90)}", 90, parent_prec
+        )
 
-    def _emit_binary(self, node: BinaryOpNode, parent_prec: int, right_side: bool) -> str:
+    def _emit_binary(self, node: BinaryOpNode, parent_prec: int) -> str:
         prec = BINOP_PREC.get(node.op, 60)
-        lhs = self.render_expr(node.left, parent_prec=prec, right_side=False)
-        rhs = self.render_expr(node.right, parent_prec=prec, right_side=True)
-        raw = f"{lhs} {node.op} {rhs}"
-        is_non_assoc = right_side and prec == parent_prec and node.op in ("-", "/", "%")
-        if prec < parent_prec or is_non_assoc:
-            return f"({raw})"
-        return raw
+        left_prec = prec + 1 if node.op in _NON_ASSOC_BINOPS else prec
+        lhs = self.render_expr(node.left, parent_prec=left_prec)
+        rhs = self.render_expr(node.right, parent_prec=prec + 1)
+        return maybe_paren(f"{lhs} {node.op} {rhs}", prec, parent_prec)
 
     def _emit_bool_combine(self, node: BoolCombineNode, parent_prec: int) -> str:
         op = node.op.upper()
@@ -482,7 +510,7 @@ class SqlWriter:
     def _emit_is_bool(self, node: IsBoolNode, parent_prec: int) -> str:
         val_kw = "TRUE" if node.value else "FALSE"
         kw = f"IS NOT {val_kw}" if node.negated else f"IS {val_kw}"
-        return maybe_paren(f"{self.render_expr(node.expr, parent_prec=40)} {kw}", 40, parent_prec)
+        return maybe_paren(f"{self.render_expr(node.expr, parent_prec=41)} {kw}", 40, parent_prec)
 
     def _join_orders(self, items: tuple[object, ...]) -> str:
         return ", ".join(self.write_order_spec(o) for o in items if isinstance(o, OrderSpec))
@@ -557,6 +585,7 @@ class SqlWriter:
 
 
 _NODE_DISPATCH: dict[type[ExprNode], Callable[..., str]] = {
+    BinaryOpNode: SqlWriter._emit_binary,
     ColNode: SqlWriter._emit_col,
     LitNode: SqlWriter._emit_lit,
     ParamNode: SqlWriter._emit_param,
@@ -569,6 +598,8 @@ _NODE_DISPATCH: dict[type[ExprNode], Callable[..., str]] = {
     IsNullNode: SqlWriter._emit_is_null,
     IsBoolNode: SqlWriter._emit_is_bool,
     IsDistinctNode: SqlWriter._emit_is_distinct,
+    CollateNode: SqlWriter._emit_collate,
+    AtTimeZoneNode: SqlWriter._emit_at_tz,
     FuncNode: SqlWriter._emit_func,
     WindowNode: SqlWriter._emit_window,
     CaseNode: SqlWriter._emit_case,

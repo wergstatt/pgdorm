@@ -351,3 +351,95 @@ def test_currval_in_update_on_conflict_and_merge() -> None:
         search_path="custom_sp",
     )
     assert "currval(pg_get_serial_sequence('custom_sp.join_cov_sample', 'extra_id'))" in upd_sp.sql
+
+
+def test_writer_precedence_expr_cache_collate_and_inline_unary() -> None:
+    import importlib
+    from datetime import timedelta
+
+    from pgdorm.model import LitNode, UnaryOpNode
+
+    sql_writer_cls = importlib.import_module("pgdorm.query._compile._writer").SqlWriter
+
+    # 1. Right-hand non-associative binary ops preserve required parentheses
+    q_rhs = pgd.compile(
+        pgd.select(Guest).columns(
+            (Guest.peanut_points - (Guest.peanut_points + 1)).alias("sub_add"),
+            (Guest.peanut_points / (Guest.peanut_points * 2)).alias("div_mul"),
+            (Guest.peanut_points + (Guest.peanut_points + 1)).alias("add_add"),
+        )
+    )
+    assert "peanut_points - (peanut_points + $1) AS sub_add" in q_rhs.sql
+    assert "cast(peanut_points / (peanut_points * $2) AS NUMERIC) AS div_mul" in q_rhs.sql
+    assert "peanut_points + (peanut_points + $3) AS add_add" in q_rhs.sql
+
+    # 2. GROUP BY expr_cache wraps compound cached expressions when reused inside higher precedence
+    pts_plus = Guest.peanut_points + 1
+    q_gb_hit = pgd.compile(
+        pgd.select(Guest)
+        .columns(pts_plus.alias("s"), (pts_plus * 2).alias("s2"))
+        .group_by(pts_plus)
+    )
+    assert "SELECT peanut_points + $1 AS s, (peanut_points + $1) * $2 AS s2" in q_gb_hit.sql
+    assert "GROUP BY peanut_points + $1" in q_gb_hit.sql
+
+    q_gb_miss = pgd.compile(
+        pgd.select(Guest)
+        .columns((pts_plus * 2).alias("s2"), pts_plus.alias("s"))
+        .group_by(pts_plus)
+    )
+    assert "SELECT (peanut_points + $1) * $2 AS s2, peanut_points + $1 AS s" in q_gb_miss.sql
+    assert "GROUP BY peanut_points + $1" in q_gb_miss.sql
+
+    fn_cached = pgd.coalesce(Guest.peanut_points, 0)
+    q_gb_fn = pgd.compile(
+        pgd.select(Guest)
+        .columns(fn_cached.alias("c"), (fn_cached * 2).alias("c2"))
+        .group_by(fn_cached)
+    )
+    assert "SELECT coalesce(peanut_points, $1) AS c, coalesce(peanut_points, $1) * $2 AS c2" in (
+        q_gb_fn.sql
+    )
+
+    # Cached BoolCombineNode and UnaryOpNode inside GROUP BY / HAVING
+    bool_gb = (Guest.peanut_points > 0) | (Guest.peanut_points < -1)
+    q_gb_bool = pgd.compile(
+        pgd.select(Guest)
+        .columns(bool_gb.alias("b"), (~Guest.marketing_opt_in).alias("neg"))
+        .group_by(bool_gb, ~Guest.marketing_opt_in)
+        .having(bool_gb & (~Guest.marketing_opt_in))
+    )
+    assert "HAVING (peanut_points > $1 OR peanut_points < $2) AND NOT (marketing_opt_in)" in (
+        q_gb_bool.sql
+    )
+
+    # 3. Non-associative IS NULL / IS BOOL / IS DISTINCT / = ANY / IN subquery parenthesization
+    sub_bool = pgd.select(Guest).columns(Guest.marketing_opt_in)
+    q_preds = pgd.compile(
+        pgd.select(Guest).where(
+            Guest.email.is_null().is_false()
+            & (Guest.peanut_points.in_any([1, 2]) == True)  # noqa: E712 — tests = ANY() == True precedence
+            & pgd.in_subquery(Guest.peanut_points == 1, sub_bool)
+        )
+    )
+    assert "(email IS NULL) IS FALSE" in q_preds.sql
+    assert "(peanut_points = ANY($1)) = $2" in q_preds.sql
+    assert "(peanut_points = $3) IN (" in q_preds.sql
+
+    # 4. COLLATE handles already-quoted ICU tags and schema-qualified collations + AT TIME ZONE prec
+    q_col = pgd.compile(
+        pgd.select(Guest).columns(
+            Guest.first_name.collate('"en-US-x-icu"').alias("icu"),
+            Guest.first_name.collate("core.ci_name").alias("qual"),
+            (Guest.created_at.at_time_zone("UTC") + timedelta(hours=1)).alias("tz_plus"),
+        )
+    )
+    assert 'first_name COLLATE "en-US-x-icu" AS icu' in q_col.sql
+    assert "first_name COLLATE core.ci_name AS qual" in q_col.sql
+    assert "(created_at AT TIME ZONE $1) + $2 AS tz_plus" in q_col.sql
+
+    # 5. Inline unary minus on negative literal avoids emitting PostgreSQL `--` line comment
+    w_inline = sql_writer_cls(inline_literals=True)
+    assert w_inline.render_expr(UnaryOpNode(op="-", operand=LitNode(value=-5, is_inline=True))) == (
+        "-(-5)"
+    )
