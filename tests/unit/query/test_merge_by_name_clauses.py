@@ -204,3 +204,90 @@ def test_merge_using_rejects_unsupported_sources_eagerly(
         ),
     ):
         pgd.merge(Guest).using(bad_source)  # ty: ignore[no-matching-overload]
+
+
+def test_merge_sparse_unset_and_custom_type_unnest_casts() -> None:
+    import importlib
+
+    from pgdorm.query import UnnestSource
+    from tests.test_support.dorm import Room, RoomCategoryType
+    from tests.test_support.model_fixtures import SoftDeleteNote, VectorDoc
+
+    frozendict_cls = importlib.import_module("pgdorm._compat").frozendict
+
+    # 1. Sparse Merge.using_rows() omits column with UNSET default -> binds NULL without crashing
+    m_sparse = pgd.compile(
+        pgd.merge(SoftDeleteNote)
+        .using_rows(
+            [
+                SoftDeleteNote(body="a"),
+                SoftDeleteNote(soft_delete_note_id=2, body="b"),
+            ]
+        )
+        .on(SoftDeleteNote.soft_delete_note_id)
+        .when_matched_update(by_name=True)
+    )
+    assert "FROM unnest(" in m_sparse.sql
+    assert m_sparse.params[1] == [None, 2]
+
+    # 2. Custom-type (oid == 0) UNNEST casts emitted across update_many, merge.using_rows, unnest
+    v1 = VectorDoc(
+        vector_doc_id=1, embedding="[0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8]", bounds="((0,0),(1,1))"
+    )
+    um = pgd.compile(pgd.update_many(VectorDoc, [v1], fields=[VectorDoc.embedding]))
+    assert "cast($2 AS vector(8)[])" in um.sql
+
+    mr = pgd.compile(
+        pgd.merge(VectorDoc)
+        .using_rows([v1])
+        .on(VectorDoc.vector_doc_id)
+        .when_matched_update(by_name=True)
+    )
+    assert "cast($2 AS vector(8)[])" in mr.sql
+    assert "cast($3 AS geometry(Polygon, 4326)[])" in mr.sql
+
+    u_custom = UnnestSource(
+        columns=frozendict_cls({"id": (1,), "tag": ("a.b",)}),
+        col_types=frozendict_cls({"id": "int8", "tag": "custom:ltree"}),
+    )
+    q_u = pgd.compile(pgd.select(u_custom))
+    assert "unnest($1, cast($2 AS ltree[]))" in q_u.sql
+
+    # 3. Array-column rows fall back cleanly to VALUES in merge.using_rows and insert_many
+    rm = Room(
+        dormitory_id=1,
+        number="101",
+        room_category_type_id=RoomCategoryType.BUNK,
+        floor=1,
+        max_weight_kg=5000,
+        max_guests=2,
+        amenities=["hay"],
+    )
+    m_arr = pgd.compile(
+        pgd.merge(Room)
+        .using_rows([rm])
+        .on(Room.number)
+        .when_matched_update(by_name=True)
+    )
+    assert "VALUES\n" in m_arr.sql
+    im_arr = pgd.compile(pgd.insert_many(Room, [rm]))
+    assert "VALUES (" in im_arr.sql
+
+    # 4. Merge using Select (table-rooted and scalar select_expr) remaps aliases cleanly
+    sub_feed = pgd.select(StageGuestFeed).columns(
+        StageGuestFeed.email, StageGuestFeed.first_name
+    )
+    m_sub = pgd.compile(
+        pgd.merge(Guest)
+        .using(sub_feed)
+        .on(Guest.email)
+        .when_matched_update(first_name=StageGuestFeed.first_name)
+    )
+    assert "first_name = s.first_name" in m_sub.sql
+    m_scalar_sub = pgd.compile(
+        pgd.merge(Guest)
+        .using(pgd.select_expr(pgd.lit("a@herd.org").alias("email"), pgd.lit("Ada").alias("first_name")))
+        .on(Guest.email)
+        .when_matched_update(by_name=True)
+    )
+    assert "first_name = s.first_name" in m_scalar_sub.sql

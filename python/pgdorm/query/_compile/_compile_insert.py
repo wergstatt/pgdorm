@@ -16,7 +16,6 @@ from pgdorm.query._compile._row_extract import (
     extract_row_dict,
     get_table_extract_meta,
     updated_at_stamp_col,
-    validate_unnest_elem,
 )
 from pgdorm.query._compile._sql_fmt import format_set_clause, format_unnest_with_ordinality
 from pgdorm.query._compile._writer import SqlWriter
@@ -223,9 +222,10 @@ def _needs_values_fallback(
     return False
 
 
-def _bind_unnest_col_array(
-    writer: SqlWriter, tname: str, col: ColBase, arr_vals: list[object]
+def bind_unnest_col_array(
+    writer: SqlWriter, tname: str, col: ColBase, arr_vals: Sequence[object]
 ) -> str:
+    """Validate, coerce, and bind an UNNEST column array, casting custom/OID-0 types."""
     coerced, arr_info, custom_tag = coerce_unnest_column(
         arr_vals, col.pg_type, ctx_prefix=f"{tname}.{col.name}"
     )
@@ -253,7 +253,7 @@ def _compile_insert_many_unnest_columnar(
         cm = meta.col_map[cname]
         arr_vals = apply_col_decorator_list(cm, raw_arr)
         val_alias = f"c{u_idx}"
-        unnest_phs.append(_bind_unnest_col_array(writer, tname, cm.col, arr_vals))
+        unnest_phs.append(bind_unnest_col_array(writer, tname, cm.col, arr_vals))
         unnest_aliases.append(val_alias)
         select_exprs.append(f"u.{val_alias}")
     cols_s = ", ".join(quote_ident(c) for c in col_names)
@@ -355,7 +355,7 @@ def _compile_insert_many_unnest(
         arr_vals, present_flags = _collect_unnest_column(col, cname, extracted)
         val_alias = f"c{u_idx}"
         u_idx += 1
-        unnest_phs.append(_bind_unnest_col_array(writer, tname, col, arr_vals))
+        unnest_phs.append(bind_unnest_col_array(writer, tname, col, arr_vals))
         unnest_aliases.append(val_alias)
         default_sql = col.default_sql
         if sparse_missing and default_sql is not None:
@@ -424,9 +424,9 @@ def _compile_insert_many_values(
 __all__ = [
     "apply_col_decorator",
     "bind_cell",
+    "bind_unnest_col_array",
     "compile_insert_body",
     "compile_insert_many_body",
     "extract_row_dict",
     "updated_at_stamp_col",
-    "validate_unnest_elem",
 ]

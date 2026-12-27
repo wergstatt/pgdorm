@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping, Sequence
 
-from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, TableInfo
+from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, TableInfo, UnsetType
 from pgdorm.query._ast import (
     Cte,
     CteRef,
@@ -21,8 +21,8 @@ from pgdorm.query._compile._compile_dml import (
     _apply_col_decorator,
     _extract_row_dict,
     _updated_at_stamp_col,
-    _validate_unnest_elem,
 )
+from pgdorm.query._compile._compile_insert import bind_unnest_col_array
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     sti_discriminator_predicate,
@@ -142,22 +142,21 @@ def _render_merge_using(
 
 
 def _collect_merge_col_arrays(
-    tname: str,
     cname: str,
     col: ColBase,
     extracted: Sequence[tuple[dict[str, object], set[str]]],
 ) -> tuple[list[object], list[bool], bool]:
     sparse_missing = any(cname not in d for d, _ in extracted)
+    fallback = None if isinstance(col.default, UnsetType) else col.default
     arr_vals: list[object] = []
     flags: list[bool] = []
-    for r_idx, (d, _) in enumerate(extracted):
+    for d, _ in extracted:
         if cname in d:
             arr_vals.append(_apply_col_decorator(col, d[cname]))
             flags.append(True)
         else:
-            arr_vals.append(col.default)
+            arr_vals.append(fallback)
             flags.append(False)
-        _validate_unnest_elem(tname, col, arr_vals[-1], row_idx=r_idx)
     return arr_vals, flags, sparse_missing
 
 
@@ -203,10 +202,10 @@ def _render_merge_using_rows(
     u_idx = 0
     for cname in col_names:
         col = t_cols[cname]
-        arr_vals, flags, sparse_missing = _collect_merge_col_arrays(tname, cname, col, extracted)
+        arr_vals, flags, sparse_missing = _collect_merge_col_arrays(cname, col, extracted)
         val_alias = f"c{u_idx}"
         u_idx += 1
-        phs.append(writer.bind_value(arr_vals, f"{col.pg_type}[]", context=f"{tname}.{cname}"))
+        phs.append(bind_unnest_col_array(writer, tname, col, arr_vals))
         u_aliases.append(val_alias)
         default_sql = col.default_sql
         if sparse_missing and default_sql is not None:

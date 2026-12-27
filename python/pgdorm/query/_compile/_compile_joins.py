@@ -171,10 +171,15 @@ def render_unnest_source(writer: SqlWriter, src: UnnestSource) -> str:
     if any(t.endswith("[]") for t in src.col_types.values()):
         return _render_array_unnest_values(writer, src)
     col_names = list(src.columns.keys())
-    placeholders = [
-        writer.bind_value(list(vals), f"{src.col_types[cname]}[]")
-        for cname, vals in src.columns.items()
-    ]
+    placeholders: list[str] = []
+    for cname, vals in src.columns.items():
+        raw_t = src.col_types[cname]
+        arr_raw = f"{raw_t}[]"
+        ph = writer.bind_value(list(vals), arr_raw)
+        arr_info = PgType.parse(arr_raw)
+        if arr_info.oid == 0 or raw_t.startswith("custom:"):
+            ph = f"cast({ph} AS {arr_info.sql})"
+        placeholders.append(ph)
     return format_unnest_with_ordinality(
         placeholders,
         col_names,

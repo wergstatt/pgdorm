@@ -24,11 +24,11 @@ from pgdorm.query._clauses import MergeActionRef, NewRef, OldRef, UnsafeDmlError
 from pgdorm.query._compile._compile_insert import (
     apply_col_decorator,
     bind_cell,
+    bind_unnest_col_array,
     compile_insert_body,
     compile_insert_many_body,
     extract_row_dict,
     updated_at_stamp_col,
-    validate_unnest_elem,
 )
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
@@ -43,7 +43,6 @@ from pgdorm.query._compile._writer import SqlWriter
 _apply_col_decorator = apply_col_decorator
 _extract_row_dict = extract_row_dict
 _updated_at_stamp_col = updated_at_stamp_col
-_validate_unnest_elem = validate_unnest_elem
 
 
 def _check_dml_source_aliases(table: type[Table], sources: Sequence[object]) -> None:
@@ -125,7 +124,7 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
     for cname, vals in upd.col_arrays:
         col = t_cols[cname]
         transformed = [apply_col_decorator(col, v) for v in vals]
-        phs.append(writer.bind_value(transformed, f"{col.pg_type}[]", context=f"{tname}.{cname}"))
+        phs.append(bind_unnest_col_array(writer, tname, col, transformed))
         u_col_names.append(cname)
     where_parts = [
         f"{quote_ident(tname)}.{quote_ident(k)} = _u.{quote_ident(k)}" for k in upd.key_cols

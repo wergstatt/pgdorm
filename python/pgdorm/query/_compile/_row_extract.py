@@ -18,7 +18,6 @@ from pgdorm.model import (
     UnsetType,
     UntypedParamRef,
 )
-from pgdorm.query._compile._bind import coerce_bind_value
 from pgdorm.query._compile._writer import SqlWriter
 
 
@@ -430,8 +429,3 @@ def bind_cell(
     tname = table.__pg_meta__.table or table.__name__.lower()
     ctx = f"{tname}.{col.name}" if row_idx is None else f"{tname}.{col.name} (row {row_idx})"
     return writer.bind_value(apply_col_decorator(col, val), col.pg_type, context=ctx)
-
-
-def validate_unnest_elem(tname: str, col: ColBase, val: object, *, row_idx: int) -> None:
-    if val is not None:
-        coerce_bind_value(val, col.pg_type, context=f"{tname}.{col.name} (row {row_idx})")
