@@ -262,26 +262,37 @@ def compute_grouping_nullified_cols(stmt: Select[object]) -> frozenset[tuple[str
     return frozenset(nullified)
 
 
+def _infer_recursive_not_null_cols(target: RecursiveCte, base_ctx: NullContext) -> frozenset[str]:
+    cur_nn = _infer_query_not_null_cols(target.base, base_ctx, target.columns)
+    while True:
+        step_ctx = base_ctx.with_overrides(
+            extra_not_null={target.name: cur_nn, f"cte:{target.name}": cur_nn}
+        )
+        next_nn = cur_nn & _infer_query_not_null_cols(target.step, step_ctx, target.columns)
+        if next_nn == cur_nn:
+            break
+        cur_nn = next_nn
+    nn = set(cur_nn)
+    if target.cycle is not None:
+        nn.add(target.cycle.set_col)
+        nn.add(target.cycle.using_col)
+    if target.search is not None:
+        nn.add(target.search.set_col)
+    return frozenset(nn)
+
+
 def infer_cte_not_null_cols(
     cte: Cte | RecursiveCte | CteRef, base_ctx: NullContext
 ) -> frozenset[str]:
     """Infer output column names of a CTE that are provably NOT NULL (handles shadowing)."""
     if isinstance(cte, CteRef):
-        return base_ctx.not_null_cols.get(cte.name, frozenset())
-    target = cte
-    if isinstance(target, Cte):
-        return _infer_query_not_null_cols(target.query, base_ctx, target.columns)
-    if isinstance(target, RecursiveCte):
-        base_nn = _infer_query_not_null_cols(target.base, base_ctx, target.columns)
-        step_ctx = base_ctx.with_overrides(extra_not_null={target.name: base_nn})
-        step_nn = _infer_query_not_null_cols(target.step, step_ctx, target.columns)
-        nn = set(base_nn & step_nn)
-        if target.cycle is not None:
-            nn.add(target.cycle.set_col)
-            nn.add(target.cycle.using_col)
-        if target.search is not None:
-            nn.add(target.search.set_col)
-        return frozenset(nn)
+        return base_ctx.not_null_cols.get(
+            f"cte:{cte.name}", base_ctx.not_null_cols.get(cte.name, frozenset())
+        )
+    if isinstance(cte, Cte):
+        return _infer_query_not_null_cols(cte.query, base_ctx, cte.columns)
+    if isinstance(cte, RecursiveCte):
+        return _infer_recursive_not_null_cols(cte, base_ctx)
     return frozenset()
 
 
@@ -304,15 +315,20 @@ def _infer_query_not_null_cols(
     src_alias = source_alias_name(query.source) if query.source is not None else None
     join_nulls = compute_join_nullified_tables(query)
     grp_nulls = compute_grouping_nullified_cols(query)
+    cte_nn = {
+        s.name: base_ctx.not_null_cols.get(f"cte:{s.name}", frozenset())
+        for s in (query.source, *(j.target for j in query.joins))
+        if isinstance(s, (Cte, RecursiveCte, CteRef))
+    }
     local_ctx = (
-        base_ctx.with_overrides(default_table=src_alias)
+        base_ctx.with_overrides(default_table=src_alias, extra_not_null=cte_nn or None)
         .with_nullified_tables(join_nulls)
         .with_nullified_cols(grp_nulls)
     )
     if not query.explicit_columns:
         if not src_alias or src_alias in join_nulls:
             return frozenset()
-        base_cols = base_ctx.not_null_cols.get(src_alias, frozenset())
+        base_cols = local_ctx.not_null_cols.get(src_alias, frozenset())
         return base_cols - {c for _, c in grp_nulls}
     nn = {
         out_name

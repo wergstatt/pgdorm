@@ -215,3 +215,88 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         pgd.select(Guest).columns(Guest.guest_id).group_by(pgd.rollup(Guest.guest_id)),
     )
     assert "cte:c_rollup_cols" not in dict(extract_not_null_cols(pgd.select(c_rollup_cols)))
+
+
+@pytest.mark.unit
+def test_chained_cte_and_recursive_cte_probe_nullability() -> None:
+    """Chained CTEs and recursive CTEs selecting from earlier CTEs propagate NOT NULL."""
+    # 1. Plain chained CTEs: WITH a AS (...), b AS (SELECT a.col FROM a) SELECT ... FROM b JOIN ...
+    cte_a = pgd.cte("a", pgd.select(Guest).columns(Guest.guest_id))
+    cte_b = pgd.cte("b", pgd.select(cte_a).columns(cte_a[Guest.guest_id].alias("gid")))
+    q_chain = pgd.with_(
+        cte_a,
+        cte_b,
+        query=pgd.select(Guest)
+        .join_cte(cte_b, Guest.guest_id, cte_b.col("gid", int))
+        .where(cte_b.col("gid", int) > 0),
+    )
+    cov_chain = inspect_coverage(q_chain)
+    assert not any(
+        b.kind in {"join_predicate", "where_predicate"} and b.outcome == "unknown"
+        for b in cov_chain.branches
+    )
+
+    # 2. Chained CTE referencing earlier CTE via JOIN propagates NOT NULL
+    cte_join = pgd.cte(
+        "b_join",
+        pgd.select(Guest)
+        .join_cte(cte_a, Guest.guest_id, cte_a[Guest.guest_id])
+        .columns(cte_a[Guest.guest_id].alias("gid")),
+    )
+    q_join = pgd.with_(
+        cte_a,
+        cte_join,
+        query=pgd.select(cte_join)
+        .columns(cte_join.col("gid", int))
+        .where(cte_join.col("gid", int) > 0),
+    )
+    cov_join = inspect_coverage(q_join)
+    assert not any(
+        b.kind in {"join_predicate", "where_predicate"} and b.outcome == "unknown"
+        for b in cov_join.branches
+    )
+
+    # 3. RecursiveCte selecting from an earlier CTE propagates NOT NULL into base, step, and join
+    edges = pgd.cte(
+        "eff_edges",
+        pgd.select(TempTreeNode).columns(TempTreeNode.node_id, TempTreeNode.parent_id),
+    )
+    walk = pgd.recursive_cte(
+        "walk",
+        base=pgd.select(edges).columns(edges[TempTreeNode.node_id].alias("k")),
+        step=lambda w: (
+            pgd.select(edges)
+            .join_cte(w, edges[TempTreeNode.parent_id], w.col("k", int))
+            .columns(edges[TempTreeNode.node_id].alias("k"))
+        ),
+    )
+    q_rec_chain = pgd.with_(
+        edges,
+        walk,
+        query=pgd.select(TempTreeNode).join_cte(walk, TempTreeNode.node_id, walk.col("k", int)),
+    )
+    cov_rec_chain = inspect_coverage(q_rec_chain)
+    assert not any(
+        b.kind == "join_predicate" and b.outcome == "unknown" for b in cov_rec_chain.branches
+    )
+
+    # 4. Multi-step fixpoint narrowing in RecursiveCte: col `a` derives from `r.b`,
+    #    while `b` becomes nullable in step -> fixpoint drops both `b` and `a`.
+    narrow = pgd.recursive_cte(
+        "narrow",
+        base=pgd.select(Guest).columns(
+            Guest.email.alias("a"),
+            Guest.email.alias("b"),
+        ),
+        step=lambda r: (
+            pgd.select(Guest)
+            .join_cte(r, Guest.guest_id, Guest.guest_id)
+            .columns(r.col("b", str).alias("a"), Guest.phone.alias("b"))
+        ),
+    )
+    q_narrow = pgd.with_(
+        narrow,
+        query=pgd.select(narrow).columns(narrow.col("a", str)).where(narrow.col("a", str) == "x"),
+    )
+    cov_narrow = inspect_coverage(q_narrow)
+    assert any(b.kind == "where_predicate" and b.outcome == "unknown" for b in cov_narrow.branches)
