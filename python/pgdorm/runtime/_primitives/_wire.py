@@ -14,16 +14,13 @@ from pgdorm.runtime._primitives._auth import (
 from pgdorm.runtime._primitives._dsn import ParsedDsn, ParsedHost
 from pgdorm.runtime._primitives._wire_batch import (
     BatchFlushSummary,
+    BatchReader,
     PgConnOptions,
     PgWireError,
     PreparedEntry,
     build_exec_infos,
-    build_stmt_error,
-    finish_stmt_result,
-    step_batch_msg,
 )
 from pgdorm.runtime._primitives._wire_types import (
-    ColumnDesc,
     HandshakeResult,
     RawNotification,
     WireStmt,
@@ -39,6 +36,7 @@ class PgConnection:
     """Single PostgreSQL v3 binary wire connection with LRU prepared cache & 1-RTT pipelining."""
 
     __slots__ = (
+        "_bypass_sqls",
         "_cache",
         "_cache_cap",
         "_created_at",
@@ -74,6 +72,7 @@ class PgConnection:
         self._cache_cap = stmt_cache_capacity
         self._cache: OrderedDict[_CacheKey, PreparedEntry] = OrderedDict()
         self._seen_counts: dict[_CacheKey, int] = {}
+        self._bypass_sqls: set[str] = set()
         self._next_stmt_id = 0
         now = time.monotonic()
         self._created_at = now
@@ -183,7 +182,12 @@ class PgConnection:
         batch_new_entries: dict[_CacheKey, PreparedEntry],
     ) -> tuple[PreparedEntry | None, bool, bool]:
         key: _CacheKey = (stmt.sql, stmt.param_oids)
-        use_named = self._prepared_enabled and stmt.cacheable and not stmt.silent
+        use_named = (
+            self._prepared_enabled
+            and stmt.cacheable
+            and not stmt.silent
+            and stmt.sql not in self._bypass_sqls
+        )
         if use_named:
             count = self._seen_counts.get(key, 0) + 1
             self._seen_counts[key] = count
@@ -254,11 +258,15 @@ class PgConnection:
             evicted = self._cache.pop(evict_key)
             out.extend(wp.pack_close_stmt(evicted.name))
 
-    def _handle_batch_err_cache(self, new_keys: list[_CacheKey], sqlstate: str) -> None:
+    def _handle_batch_err_cache(
+        self, new_keys: list[_CacheKey], sqlstate: str, err_sql: str | None
+    ) -> None:
         for k in new_keys:
             self._cache.pop(k, None)
         if sqlstate in ("0A000", "26000"):
             self.clear_prepared_cache()
+            if sqlstate == "0A000" and err_sql:
+                self._bypass_sqls.add(err_sql)
 
     async def execute_batch(
         self,
@@ -270,6 +278,11 @@ class PgConnection:
         """Execute 1..N statements in a single pipelined TCP write + Sync (1 RTT)."""
         if not stmts:
             return []
+        if 0 < self.handshake.server_version_num < 190000 and any(s.requires_pg19 for s in stmts):
+            raise RuntimeError(
+                f"Statement requires PostgreSQL 19+ (connected server is "
+                f"{self.handshake.server_version})"
+            )
         t0 = time.perf_counter_ns()
         tx0, rx0 = self._proto.bytes_sent, self._proto.bytes_recv
         out, planned, new_keys = self.plan_batch_frames(stmts)
@@ -291,7 +304,7 @@ class PgConnection:
             self._in_flight = False
 
         if err_info is not None:
-            self._handle_batch_err_cache(new_keys, err_info.fields.sqlstate)
+            self._handle_batch_err_cache(new_keys, err_info.fields.sqlstate, err_info.sql)
 
         wall_us = max(1, (time.perf_counter_ns() - t0) // 1000)
         non_silent_count = sum(1 for s in stmts if not s.silent)
@@ -311,8 +324,6 @@ class PgConnection:
                 )
             )
         if err_info is not None:
-            if err_info.fields.sqlstate in ("0A000", "26000"):
-                self.clear_prepared_cache()
             raise err_info
         return results
 
@@ -323,29 +334,10 @@ class PgConnection:
         *,
         stmt_offset: int = 0,
     ) -> tuple[list[WireStmtResult], PgWireError | None]:
-        results: list[WireStmtResult] = []
-        idx = 0
-        cur_cols: tuple[ColumnDesc, ...] = ()
-        cur_rows: list[bytes] = []
-        first_err: PgWireError | None = None
-
-        while True:
-            tag, payload = await self._proto.read_message()
-            if tag == wp.TAG_READY_FOR_QUERY:
-                return results, first_err
-            if tag == wp.TAG_ERROR:
-                if first_err is None:
-                    first_err = build_stmt_error(stmts, idx, payload, stmt_offset=stmt_offset)
-                continue
-            if first_err is not None or idx >= len(stmts):
-                continue
-            cur_cols, done = step_batch_msg(tag, payload, planned[idx][0], cur_cols, cur_rows)
-            if done:
-                res = finish_stmt_result(stmts[idx], planned[idx], cur_cols, cur_rows, tag, payload)
-                results.append(res)
-                idx += 1
-                cur_cols = ()
-                cur_rows = []
+        reader = BatchReader(stmts, planned, stmt_offset)
+        while not reader.feed(await self._proto.read_batch_frames()):
+            pass
+        return reader.results, reader.first_err
 
     async def drain_to_ready(self) -> None:
         """Drain remaining backend messages until ReadyForQuery so the connection stays synced."""

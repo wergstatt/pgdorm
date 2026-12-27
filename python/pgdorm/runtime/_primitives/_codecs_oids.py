@@ -1,5 +1,7 @@
 """PostgreSQL 18/19 built-in type OID registry for binary wire encoding & decoding."""
 
+from functools import lru_cache
+
 from pgdorm._compat import frozendict
 
 OID_BOOL = 16
@@ -301,6 +303,7 @@ BINARY_CAPABLE_OIDS: frozenset[int] = frozenset(
 )
 
 
+@lru_cache(maxsize=512)
 def oid_for_pg_type_name(pg_type: str) -> int:
     """Resolve canonical PG type string (e.g. 'varchar(32)', 'int4[]') to a PG OID, or 0."""
     norm = pg_type.strip().lower().removeprefix("custom:")

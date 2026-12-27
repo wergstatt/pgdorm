@@ -181,6 +181,10 @@ async def _run_probed_impl(
     *,
     wire_compiled: CompiledQuery | None = None,
 ) -> WireStmtResult:
+    if getattr(compiled, "requires_pg19", False) and 0 < engine.server_version_num < 190000:
+        raise RuntimeError(
+            f"Statement requires PostgreSQL 19+ (connected server is {engine.server_version})"
+        )
     safe_fns = await lookup_safe_functions(conn, engine, compiled, in_tx=ctx.in_tx)
     probed_compiled, pending = prepare_query_probe(stmt, compiled, safe_functions=safe_fns)  # ty: ignore[invalid-argument-type]
     probe = pending.probe if pending is not None else None

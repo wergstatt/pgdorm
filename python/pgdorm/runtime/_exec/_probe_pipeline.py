@@ -15,6 +15,7 @@ from pgdorm.runtime._exec._probe_wire import (
 )
 from pgdorm.runtime._primitives import (
     BatchFlushSummary,
+    ExecutedStmtInfo,
     PgConnection,
     PgWireError,
     PoolEngine,
@@ -140,6 +141,35 @@ async def _run_single_probed_op(
     return res
 
 
+def _append_unexecuted_ops(
+    flushes: list[BatchFlushSummary],
+    remaining: Sequence[_ProbedOpProto],
+    *,
+    commit: bool,
+) -> None:
+    tail: list[ExecutedStmtInfo] = [
+        ExecutedStmtInfo(
+            sql=op.wire.sql,
+            op_tag=op.wire.op_tag,
+            shape_hash=op.wire.shape_hash or 0,
+        )
+        for op in remaining
+        if not op.wire.silent
+    ]
+    if commit:
+        tail.append(ExecutedStmtInfo(sql="COMMIT"))
+    if tail:
+        flushes.append(
+            BatchFlushSummary(
+                sync_count=0,
+                bytes_sent=0,
+                bytes_recv=0,
+                wall_us=0,
+                statements=tuple(tail),
+            )
+        )
+
+
 def _emit_pipeline_flush(
     engine: PoolEngine,
     flushes: list[BatchFlushSummary],
@@ -173,8 +203,10 @@ async def run_probed_pipeline_ops(
         )
 
     op_results: list[WireStmtResult] = []
+    failed_idx = 0
     try:
         for idx, op in enumerate(ops):
+            failed_idx = idx
             op_results.append(
                 await _run_single_probed_op(
                     conn,
@@ -187,12 +219,16 @@ async def run_probed_pipeline_ops(
                 )
             )
         if commit:
+            failed_idx = len(ops)
             await conn.execute_batch([WireStmt(sql="COMMIT")], on_flush=flushes.append)
         elif not in_tx and not prefix:
             await conn.execute_batch([WireStmt(sql="COMMIT", cacheable=False, silent=True)])
     except BaseException as exc:
         if not in_tx:
             await rollback_if_in_tx(conn)
+        _append_unexecuted_ops(
+            flushes, ops[failed_idx + 1 :], commit=commit and failed_idx < len(ops)
+        )
         _emit_pipeline_flush(engine, flushes, exc)
         raise
 

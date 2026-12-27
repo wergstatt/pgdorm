@@ -93,6 +93,6 @@ def _decode_text_str(raw: str, oid: int) -> object:
     return raw
 
 
-def decode_text_value(buf: memoryview, off: int, length: int, oid: int) -> object:
+def decode_text_value(buf: bytes | memoryview, off: int, length: int, oid: int) -> object:
     raw = bytes(buf[off : off + length]).decode("utf-8")
     return _decode_text_str(raw, oid)

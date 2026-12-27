@@ -72,7 +72,6 @@ def step_batch_msg(
     payload: bytes,
     entry: PreparedEntry | None,
     cur_cols: tuple[ColumnDesc, ...],
-    cur_rows: list[bytes],
 ) -> tuple[tuple[ColumnDesc, ...], bool]:
     if tag == wp.TAG_ROW_DESCRIPTION:
         cols = wp.parse_row_description(payload)
@@ -81,10 +80,73 @@ def step_batch_msg(
     if tag == wp.TAG_NO_DATA:
         store_prepared_cols(entry, ())
         return (), False
-    if tag == wp.TAG_DATA_ROW:
-        cur_rows.append(payload)
-        return cur_cols, False
     return cur_cols, tag in (wp.TAG_COMMAND_COMPLETE, wp.TAG_EMPTY_QUERY)
+
+
+class BatchReader:
+    """Zero-coroutine batch frame accumulator for PgConnection.execute_batch."""
+
+    __slots__ = (
+        "cur_cols",
+        "cur_rows",
+        "first_err",
+        "idx",
+        "planned",
+        "results",
+        "stmt_offset",
+        "stmts",
+    )
+
+    def __init__(
+        self,
+        stmts: list[WireStmt],
+        planned: list[tuple[PreparedEntry | None, bool, bool]],
+        stmt_offset: int,
+    ) -> None:
+        self.stmts = stmts
+        self.planned = planned
+        self.stmt_offset = stmt_offset
+        self.results: list[WireStmtResult] = []
+        self.idx = 0
+        self.cur_cols: tuple[ColumnDesc, ...] = ()
+        self.cur_rows: list[bytes] = []
+        self.first_err: PgWireError | None = None
+
+    def feed(self, frames: list[tuple[int, bytes]]) -> bool:
+        """Consume buffered wire frames; return True once ReadyForQuery is processed."""
+        tag_row = wp.TAG_DATA_ROW
+        tag_rfq = wp.TAG_READY_FOR_QUERY
+        tag_err = wp.TAG_ERROR
+        n_stmts = len(self.stmts)
+        for tag, payload in frames:
+            if tag == tag_rfq:
+                return True
+            if tag == tag_err:
+                if self.first_err is None:
+                    self.first_err = build_stmt_error(
+                        self.stmts, self.idx, payload, stmt_offset=self.stmt_offset
+                    )
+                continue
+            if self.first_err is not None or self.idx >= n_stmts:
+                continue
+            if tag == tag_row:
+                self.cur_rows.append(payload)
+                continue
+            self._step_non_row(tag, payload)
+        return False
+
+    def _step_non_row(self, tag: int, payload: bytes) -> None:
+        idx = self.idx
+        self.cur_cols, done = step_batch_msg(tag, payload, self.planned[idx][0], self.cur_cols)
+        if done:
+            self.results.append(
+                finish_stmt_result(
+                    self.stmts[idx], self.planned[idx], self.cur_cols, self.cur_rows, tag, payload
+                )
+            )
+            self.idx = idx + 1
+            self.cur_cols = ()
+            self.cur_rows = []
 
 
 def build_stmt_error(

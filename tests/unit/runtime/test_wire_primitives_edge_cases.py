@@ -678,3 +678,90 @@ def test_shortcuts_validation_returning_and_versioned_ops(
     del_stmt_untagged, v3 = sc.build_versioned_delete_stmt(note_xmin)
     assert del_stmt_untagged is not None
     assert v3 == 77
+
+
+def test_wire_cancel_stream_no_data_batch_reader_and_pg19_gating() -> None:
+    wp = importlib.import_module("pgdorm.runtime._primitives._wire_proto")
+    wb = importlib.import_module("pgdorm.runtime._primitives._wire_batch")
+    ws = importlib.import_module("pgdorm.runtime._primitives._wire_stream")
+    wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
+    wire_mod = importlib.import_module("pgdorm.runtime._primitives._wire")
+
+    async def _run() -> None:
+        # _wire_proto.send_cancel_request OSError catch (unix socket path that does not exist)
+        await wp.send_cancel_request("/nonexistent/pgdorm_cancel.sock", 5432, 1, 2)
+
+        # _wire_stream._step_stream_msg TAG_NO_DATA with PreparedEntry
+        entry = wb.PreparedEntry(name="p_nodata")
+        st = ws._StreamState()
+        assert (
+            ws._step_stream_msg(wp.TAG_NO_DATA, b"", entry, is_target=True, batch_size=10, st=st)
+            is None
+        )
+        assert entry.columns == ()
+
+        # pop_frames_until_ready: partial frame, notification, RFQ with empty & non-empty payload
+        proto = wp.PgWireProtocol()
+        assert proto.pop_frames_until_ready() == []
+        proto.data_received(b"Z\x00\x00\x00\x05")  # incomplete 1 byte short
+        assert proto._try_pop_frame() is None
+        assert proto.pop_frames_until_ready() == []
+        proto.data_received(b"T")
+        assert proto.pop_frames_until_ready() == [(wp.TAG_READY_FOR_QUERY, b"T")]
+        assert proto.tx_status == b"T"
+
+        notify_payload = b"\x00\x00\x00\x07ch\x00hi\x00"
+        notify_frame = (
+            bytes([wp.TAG_NOTIFICATION])
+            + len(notify_payload + b"1234").to_bytes(4, "big")
+            + notify_payload
+        )
+        empty_rfq = bytes([wp.TAG_READY_FOR_QUERY]) + (4).to_bytes(4, "big")
+        proto._buf.extend(notify_frame + empty_rfq)
+        assert proto.pop_frames_until_ready() == [(wp.TAG_READY_FOR_QUERY, b"")]
+        assert len(proto.notifications) == 1
+
+        # read_batch_frames awaits socket when empty, then returns buffered frames
+        async def _feed_later() -> None:
+            await asyncio.sleep(0)
+            proto.data_received(bytes([wp.TAG_READY_FOR_QUERY]) + (5).to_bytes(4, "big") + b"I")
+
+        feeder = asyncio.create_task(_feed_later())
+        frames = await proto.read_batch_frames()
+        await feeder
+        assert frames == [(wp.TAG_READY_FOR_QUERY, b"I")]
+
+        # BatchReader.feed multi-chunk (returns False before RFQ, handles DataRow/Error/trailing)
+        s0 = wt.WireStmt(sql="SELECT 1")
+        reader = wb.BatchReader([s0], [(None, False, False)], 0)
+        assert reader.feed([(wp.TAG_DATA_ROW, b"\x00\x00")]) is False
+        assert reader.feed([(wp.TAG_COMMAND_COMPLETE, b"SELECT 1\x00")]) is False
+        assert reader.feed([(wp.TAG_DATA_ROW, b"\x00\x00"), (wp.TAG_READY_FOR_QUERY, b"I")]) is True
+        assert len(reader.results) == 1
+
+        # PgConnection PG 18 capability gating + 0A000 bypass SQL cache
+        hs18 = wt.HandshakeResult(
+            backend_pid=1,
+            backend_secret=2,
+            server_version="18.1",
+            server_version_num=180001,
+            tls_active=False,
+            channel_binding=False,
+            is_read_only=False,
+        )
+        conn = wire_mod.PgConnection(
+            proto,
+            hs18,
+            prepared_statements=True,
+            prepare_threshold=1,
+        )
+        with pytest.raises(RuntimeError, match="requires PostgreSQL 19"):
+            await conn.execute_batch([wt.WireStmt(sql="SELECT 1", requires_pg19=True)])
+        conn._handle_batch_err_cache([], "0A000", "SELECT 42")
+        assert "SELECT 42" in conn._bypass_sqls
+        conn._handle_batch_err_cache([], "26000", "SELECT 99")
+        assert "SELECT 99" not in conn._bypass_sqls
+        _, planned_b, _ = conn.plan_batch_frames([wt.WireStmt(sql="SELECT 42")])
+        assert planned_b == [(None, False, True)]
+
+    asyncio.run(_run())

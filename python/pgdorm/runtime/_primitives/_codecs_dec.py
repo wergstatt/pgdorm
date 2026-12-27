@@ -30,6 +30,9 @@ _F64 = struct.Struct("!d")
 _TID = struct.Struct("!IH")
 _INTERVAL = struct.Struct("!qii")
 _NUM_HDR = struct.Struct("!HhHH")
+_NUM_UNPACK = tuple(struct.Struct(f"!{i}H").unpack_from for i in range(16))
+_POW10 = (1, 10, 100, 1000)
+_DEC_FAST_LIMIT = 10**27
 _ARR_HDR = struct.Struct("!iii")
 _ARR_DIM = struct.Struct("!ii")
 _POINT = struct.Struct("!dd")
@@ -71,27 +74,39 @@ def register_model_value_ctors(
     _CTORS.box = box_ctor
 
 
-def _decode_numeric(buf: memoryview, off: int, _length: int) -> Decimal:
-    ndigits, weight, sign, dscale = _NUM_HDR.unpack_from(buf, off)
+type _Buf = bytes | memoryview
+
+
+def _decode_special_numeric(sign: int) -> Decimal:
     if sign == 0xC000:
         return Decimal("NaN")
-    if sign == 0xD000:
-        return Decimal("Infinity")
-    if sign == 0xF000:
-        return Decimal("-Infinity")
+    return Decimal("-Infinity") if sign == 0xF000 else Decimal("Infinity")
+
+
+def _decode_numeric(buf: _Buf, off: int, _length: int) -> Decimal:
+    ndigits, weight, sign, dscale = _NUM_HDR.unpack_from(buf, off)
+    if sign > 0x4000:
+        return _decode_special_numeric(sign)
     if ndigits == 0:
         return Decimal(0) if dscale == 0 else Decimal(f"0.{'0' * dscale}")
-    parts = struct.unpack_from(f"!{ndigits}H", buf, off + 8)
+    parts = (
+        _NUM_UNPACK[ndigits](buf, off + 8)
+        if ndigits < 16
+        else struct.unpack_from(f"!{ndigits}H", buf, off + 8)
+    )
     acc = 0
     for d in parts:
         acc = acc * 10000 + d
     exp = (weight - ndigits + 1) * 4
+    if dscale > 0 and -exp != dscale:
+        if -exp > dscale:
+            acc //= _POW10[-exp - dscale]
+        else:
+            acc *= 10 ** (dscale + exp)
+        exp = -dscale
     if sign == 0x4000:
         acc = -acc
-    res = Decimal(acc).scaleb(exp)
-    if dscale > 0 and -exp != dscale:
-        res = res.quantize(Decimal(1).scaleb(-dscale))
-    return res
+    return Decimal(acc).scaleb(exp) if abs(acc) < _DEC_FAST_LIMIT else Decimal(f"{acc}e{exp}")
 
 
 def format_pg_date_days_iso(days: int) -> str:
@@ -128,7 +143,7 @@ def format_pg_time_us_iso(us: int) -> str:
     return base if micro == 0 else f"{base}.{micro:06d}".rstrip("0")
 
 
-def _decode_date(buf: memoryview, off: int, _length: int) -> date | PgInfinity:
+def _decode_date(buf: _Buf, off: int, _length: int) -> date | PgInfinity:
     (days,) = _I32.unpack_from(buf, off)
     if days == _PG_DATE_POS_INF:
         return PgInfinity.POSITIVE
@@ -140,7 +155,7 @@ def _decode_date(buf: memoryview, off: int, _length: int) -> date | PgInfinity:
         raise ValueError(f"PostgreSQL date (days={days}) is out of Python date range") from exc
 
 
-def _decode_time(buf: memoryview, off: int, _length: int) -> time:
+def _decode_time(buf: _Buf, off: int, _length: int) -> time:
     (us,) = _I64.unpack_from(buf, off)
     if us < 0 or us >= 86_400_000_000:
         raise ValueError(f"PostgreSQL time ({us}us) is out of Python time range")
@@ -150,7 +165,7 @@ def _decode_time(buf: memoryview, off: int, _length: int) -> time:
     return time(hour, minute, sec, micro)
 
 
-def _decode_timestamp(buf: memoryview, off: int, _length: int) -> datetime | PgInfinity:
+def _decode_timestamp(buf: _Buf, off: int, _length: int) -> datetime | PgInfinity:
     (us,) = _I64.unpack_from(buf, off)
     if us == _PG_TS_POS_INF:
         return PgInfinity.POSITIVE
@@ -159,7 +174,7 @@ def _decode_timestamp(buf: memoryview, off: int, _length: int) -> datetime | PgI
     return _PG_EPOCH_NAIVE + timedelta(microseconds=us)
 
 
-def _decode_timestamptz(buf: memoryview, off: int, _length: int) -> datetime | PgInfinity:
+def _decode_timestamptz(buf: _Buf, off: int, _length: int) -> datetime | PgInfinity:
     (us,) = _I64.unpack_from(buf, off)
     if us == _PG_TS_POS_INF:
         return PgInfinity.POSITIVE
@@ -168,7 +183,7 @@ def _decode_timestamptz(buf: memoryview, off: int, _length: int) -> datetime | P
     return _PG_EPOCH_UTC + timedelta(microseconds=us)
 
 
-def _decode_interval(buf: memoryview, off: int, _length: int) -> object:
+def _decode_interval(buf: _Buf, off: int, _length: int) -> object:
     us, days, months = _INTERVAL.unpack_from(buf, off)
     if us == _PG_TS_POS_INF and days == _PG_DATE_POS_INF and months == _PG_DATE_POS_INF:
         return PgInfinity.POSITIVE
@@ -181,7 +196,7 @@ def _decode_interval(buf: memoryview, off: int, _length: int) -> object:
     return timedelta(days=days + months * 30, microseconds=us)
 
 
-def _decode_inet(buf: memoryview, off: int, _length: int) -> object:
+def _decode_inet(buf: _Buf, off: int, _length: int) -> object:
     family, bits, is_cidr, addr_len = buf[off], buf[off + 1], buf[off + 2], buf[off + 3]
     addr_bytes = bytes(buf[off + 4 : off + 4 + addr_len])
     if family == 2:
@@ -193,11 +208,11 @@ def _decode_inet(buf: memoryview, off: int, _length: int) -> object:
     return IPv6Address(addr_bytes) if bits == 128 else IPv6Interface((addr_bytes, bits))
 
 
-def _decode_macaddr(buf: memoryview, off: int, length: int) -> str:
+def _decode_macaddr(buf: _Buf, off: int, length: int) -> str:
     return ":".join(f"{buf[off + i]:02x}" for i in range(length))
 
 
-def _decode_tsvector(buf: memoryview, off: int, length: int) -> str:
+def _decode_tsvector(buf: _Buf, off: int, length: int) -> str:
     raw = bytes(buf[off : off + length])
     (num_lexemes,) = _U32.unpack_from(raw, 0)
     rpos = 4
@@ -223,12 +238,12 @@ def _decode_tsvector(buf: memoryview, off: int, length: int) -> str:
     return " ".join(tokens)
 
 
-def _decode_pg_lsn(buf: memoryview, off: int, _length: int) -> str:
+def _decode_pg_lsn(buf: _Buf, off: int, _length: int) -> str:
     (val,) = _U64.unpack_from(buf, off)
     return f"{(val >> 32):X}/{(val & 0xFFFFFFFF):X}"
 
 
-def _decode_range(buf: memoryview, off: int, _length: int, subtype_oid: int) -> object:
+def _decode_range(buf: _Buf, off: int, _length: int, subtype_oid: int) -> object:
     flags = buf[off]
     ctor = _CTORS.range
     if flags & 0x01:
@@ -251,7 +266,7 @@ def _decode_range(buf: memoryview, off: int, _length: int, subtype_oid: int) -> 
     return (lower, upper, lower_inc, upper_inc, False)
 
 
-def _decode_multirange(buf: memoryview, off: int, _length: int, range_oid: int) -> list[object]:
+def _decode_multirange(buf: _Buf, off: int, _length: int, range_oid: int) -> list[object]:
     subtype_oid = oids.RANGE_TO_SUBTYPE_OID[range_oid]
     (count,) = _U32.unpack_from(buf, off)
     pos = off + 4
@@ -273,7 +288,7 @@ def _nest_array(flat: list[object], dims: list[int]) -> list[object]:
     return [_nest_array(flat[i * stride : (i + 1) * stride], dims[1:]) for i in range(dims[0])]
 
 
-def _decode_array(buf: memoryview, off: int, _length: int) -> list[object]:
+def _decode_array(buf: _Buf, off: int, _length: int) -> list[object]:
     ndim, _has_null, elem_oid = _ARR_HDR.unpack_from(buf, off)
     if ndim == 0:
         return []
@@ -298,7 +313,7 @@ def _decode_array(buf: memoryview, off: int, _length: int) -> list[object]:
     return _nest_array(flat, dims)
 
 
-def _decode_record(buf: memoryview, off: int, _length: int) -> tuple[object, ...]:
+def _decode_record(buf: _Buf, off: int, _length: int) -> tuple[object, ...]:
     (ncols,) = _I32.unpack_from(buf, off)
     pos = off + 4
     vals: list[object] = []
@@ -314,48 +329,48 @@ def _decode_record(buf: memoryview, off: int, _length: int) -> tuple[object, ...
     return tuple(vals)
 
 
-def _decode_point(buf: memoryview, off: int, _length: int) -> object:
+def _decode_point(buf: _Buf, off: int, _length: int) -> object:
     x, y = _POINT.unpack_from(buf, off)
     return _CTORS.point(x, y) if _CTORS.point is not None else (x, y)
 
 
-def _decode_box(buf: memoryview, off: int, _length: int) -> object:
+def _decode_box(buf: _Buf, off: int, _length: int) -> object:
     x1, y1, x2, y2 = _BOX.unpack_from(buf, off)
     if _CTORS.box is not None and _CTORS.point is not None:
         return _CTORS.box(_CTORS.point(x1, y1), _CTORS.point(x2, y2))
     return ((x1, y1), (x2, y2))
 
 
-def _decode_text(buf: memoryview, off: int, length: int) -> str:
+def _decode_text(buf: _Buf, off: int, length: int) -> str:
     return bytes(buf[off : off + length]).decode("utf-8")
 
 
-type _BinDecoder = Callable[[memoryview, int, int], object]
+type _BinDecoder = Callable[[_Buf, int, int], object]
 
 _SCALAR_DECODERS: dict[int, _BinDecoder] = {
     oids.OID_BOOL: lambda b, o, _l: b[o] != 0,
     oids.OID_BYTEA: lambda b, o, ln: bytes(b[o : o + ln]),
     oids.OID_CHAR: _decode_text,
     oids.OID_NAME: _decode_text,
-    oids.OID_INT2: lambda b, o, _l: int(_I16.unpack_from(b, o)[0]),
+    oids.OID_INT2: lambda b, o, _l: _I16.unpack_from(b, o)[0],
     oids.OID_INT2VECTOR: _decode_array,
-    oids.OID_INT4: lambda b, o, _l: int(_I32.unpack_from(b, o)[0]),
-    oids.OID_INT8: lambda b, o, _l: int(_I64.unpack_from(b, o)[0]),
-    oids.OID_REGPROC: lambda b, o, _l: int(_U32.unpack_from(b, o)[0]),
-    oids.OID_OID: lambda b, o, _l: int(_U32.unpack_from(b, o)[0]),
-    oids.OID_XID: lambda b, o, _l: int(_U32.unpack_from(b, o)[0]),
-    oids.OID_CID: lambda b, o, _l: int(_U32.unpack_from(b, o)[0]),
+    oids.OID_INT4: lambda b, o, _l: _I32.unpack_from(b, o)[0],
+    oids.OID_INT8: lambda b, o, _l: _I64.unpack_from(b, o)[0],
+    oids.OID_REGPROC: lambda b, o, _l: _U32.unpack_from(b, o)[0],
+    oids.OID_OID: lambda b, o, _l: _U32.unpack_from(b, o)[0],
+    oids.OID_XID: lambda b, o, _l: _U32.unpack_from(b, o)[0],
+    oids.OID_CID: lambda b, o, _l: _U32.unpack_from(b, o)[0],
     oids.OID_OIDVECTOR: _decode_array,
-    oids.OID_REGPROCEDURE: lambda b, o, _l: int(_U32.unpack_from(b, o)[0]),
-    oids.OID_REGOPER: lambda b, o, _l: int(_U32.unpack_from(b, o)[0]),
-    oids.OID_REGOPERATOR: lambda b, o, _l: int(_U32.unpack_from(b, o)[0]),
-    oids.OID_REGCLASS: lambda b, o, _l: int(_U32.unpack_from(b, o)[0]),
-    oids.OID_REGTYPE: lambda b, o, _l: int(_U32.unpack_from(b, o)[0]),
-    oids.OID_XID8: lambda b, o, _l: int(_U64.unpack_from(b, o)[0]),
-    oids.OID_OID8: lambda b, o, _l: int(_U64.unpack_from(b, o)[0]),
-    oids.OID_TID: lambda b, o, _l: tuple(int(v) for v in _TID.unpack_from(b, o)),
-    oids.OID_FLOAT4: lambda b, o, _l: float(_F32.unpack_from(b, o)[0]),
-    oids.OID_FLOAT8: lambda b, o, _l: float(_F64.unpack_from(b, o)[0]),
+    oids.OID_REGPROCEDURE: lambda b, o, _l: _U32.unpack_from(b, o)[0],
+    oids.OID_REGOPER: lambda b, o, _l: _U32.unpack_from(b, o)[0],
+    oids.OID_REGOPERATOR: lambda b, o, _l: _U32.unpack_from(b, o)[0],
+    oids.OID_REGCLASS: lambda b, o, _l: _U32.unpack_from(b, o)[0],
+    oids.OID_REGTYPE: lambda b, o, _l: _U32.unpack_from(b, o)[0],
+    oids.OID_XID8: lambda b, o, _l: _U64.unpack_from(b, o)[0],
+    oids.OID_OID8: lambda b, o, _l: _U64.unpack_from(b, o)[0],
+    oids.OID_TID: lambda b, o, _l: _TID.unpack_from(b, o),
+    oids.OID_FLOAT4: lambda b, o, _l: _F32.unpack_from(b, o)[0],
+    oids.OID_FLOAT8: lambda b, o, _l: _F64.unpack_from(b, o)[0],
     oids.OID_TEXT: _decode_text,
     oids.OID_VARCHAR: _decode_text,
     oids.OID_BPCHAR: _decode_text,
@@ -400,7 +415,7 @@ def get_binary_decoder(oid: int) -> _BinDecoder:
     return _SCALAR_DECODERS.get(oid, _decode_text)
 
 
-def decode_binary_value(buf: memoryview, off: int, length: int, oid: int) -> object:
+def decode_binary_value(buf: _Buf, off: int, length: int, oid: int) -> object:
     return get_binary_decoder(oid)(buf, off, length)
 
 

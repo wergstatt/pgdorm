@@ -584,3 +584,54 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
     )
     with pytest.raises(PostgresError):
         await tx_ee.explain(q_e)
+
+    # _probe_wire PG 18 capability gating (pre-wire RuntimeError before BEGIN/probe)
+    eng18 = _FakeEngine()
+    eng18.server_version = "18.1"
+    eng18.server_version_num = 180001
+    conn18 = _FakeConn(lambda stmts: [exp_res for _ in stmts])
+    q_pg19 = pg.select_expr(pg.lit(1))
+    c_pg19 = _FakeCompiled()
+    c_pg19.requires_pg19 = True
+    with pytest.raises(RuntimeError, match="requires PostgreSQL 19"):
+        await _exec_pw._run_probed_impl(
+            conn18,
+            eng18,
+            q_pg19,
+            c_pg19,
+            _exec_pw._ProbeContext(in_tx=False, local_settings=()),
+        )
+
+    # _probe_pipeline._append_unexecuted_ops (commit=True/False + silent filtering)
+    flushes_a: list[object] = []
+    op_vis = _exec_kf._KeyedOp(
+        stmt=None,
+        compiled=None,
+        wire=_prim.WireStmt(sql="SELECT 1", op_tag="t1", shape_hash=7),
+    )
+    op_sil = _exec_kf._KeyedOp(
+        stmt=None,
+        compiled=None,
+        wire=_prim.WireStmt(sql="BEGIN", silent=True),
+    )
+    _exec_pp._append_unexecuted_ops(flushes_a, [op_vis, op_sil], commit=True)
+    assert len(flushes_a) == 1
+    assert len(flushes_a[0].statements) == 2
+    flushes_b: list[object] = []
+    _exec_pp._append_unexecuted_ops(flushes_b, [op_sil], commit=False)
+    assert flushes_b == []
+
+    # _keyed_fixpoint._exec_probed_fixpoint_round (both _begun=False and _begun=True)
+    tx_kf = _exec_tx.Transaction(
+        eng_ok,
+        _FakeConn(lambda stmts: [_empty_res() for _ in stmts]),
+        options=_prim.TxOptions(),
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    assert tx_kf._begun is False
+    res_kf1 = await _exec_kf._exec_probed_fixpoint_round(tx_kf, [op_vis])
+    assert tx_kf._begun is True
+    assert len(res_kf1) == 1
+    res_kf2 = await _exec_kf._exec_probed_fixpoint_round(tx_kf, [op_vis])
+    assert len(res_kf2) == 1

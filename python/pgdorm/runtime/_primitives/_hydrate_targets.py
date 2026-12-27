@@ -12,14 +12,7 @@ from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
 from pgdorm.runtime._primitives._hydrate_jsonb_coerce import coerce_jsonb_table_value
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
-type _PostSpec = tuple[
-    type[Enum] | None,
-    object | None,
-    bool,
-    bool,
-    str | None,
-    str,
-]
+type _PostSpec = tuple[type[Enum] | None, object | None, bool, bool, str | None, str]
 
 
 def _coerce_interval_post(val: object, interval_kind: str | None, label: str) -> object:
@@ -316,9 +309,7 @@ def _field_col_idx(spec: object) -> int | None:
 
 
 def _check_nested_typetable_oids(
-    model_cls: type[object],
-    idxs: tuple[int, ...],
-    columns: tuple[ColumnDesc, ...],
+    model_cls: type[object], idxs: tuple[int, ...], columns: tuple[ColumnDesc, ...]
 ) -> None:
     for idx in idxs:
         if idx < len(columns) and columns[idx].type_oid not in (0, 20, 21, 23):
@@ -374,9 +365,20 @@ def _unpack_nested_node(
     return model_cls, kind_s, bool(optional), pres_t, fields
 
 
-def _eval_nested_field(
-    spec: object, row: tuple[object, ...], columns: tuple[ColumnDesc, ...]
-) -> object:
+def _validate_nested_plan_oids(node: tuple[object, ...], columns: tuple[ColumnDesc, ...]) -> None:
+    model_cls, kind, _, presence_indices, fields = _unpack_nested_node(node)
+    _check_nested_node_oids(model_cls, kind, presence_indices, fields, columns)
+    for _, spec in fields:
+        if (
+            isinstance(spec, tuple)
+            and spec
+            and spec[0] != "include"
+            and not isinstance(spec[0], int)
+        ):
+            _validate_nested_plan_oids(spec, columns)
+
+
+def _eval_nested_field(spec: object, row: tuple[object, ...]) -> object:
     if isinstance(spec, int):
         return row[spec]
     if isinstance(spec, tuple) and spec:
@@ -385,15 +387,12 @@ def _eval_nested_field(
         if isinstance(spec[0], int):
             post: _PostSpec = spec[1:]
             return apply_field_post(row[spec[0]], post)
-        return _eval_nested_node(spec, row, columns)
+        return _eval_nested_node(spec, row)
     return None
 
 
-def _eval_nested_node(
-    node: tuple[object, ...], row: tuple[object, ...], columns: tuple[ColumnDesc, ...]
-) -> object:
+def _eval_nested_node(node: tuple[object, ...], row: tuple[object, ...]) -> object:
     model_cls, kind, optional, presence_indices, fields = _unpack_nested_node(node)
-    _check_nested_node_oids(model_cls, kind, presence_indices, fields, columns)
     if presence_indices and all(row[i] is None for i in presence_indices):
         if optional:
             return None
@@ -402,7 +401,7 @@ def _eval_nested_node(
             raise ValueError(
                 f"Non-optional nested {lbl} field {model_cls.__name__} received all-NULL columns"
             )
-    vals = {fname: _eval_nested_field(spec, row, columns) for fname, spec in fields}
+    vals = {fname: _eval_nested_field(spec, row) for fname, spec in fields}
     if optional and kind != "table" and vals and all(v is None for v in vals.values()):
         return None
     if kind == "table":
@@ -415,7 +414,11 @@ def hydrate_nested_into(
     rows: list[tuple[object, ...]],
     columns: tuple[ColumnDesc, ...] = (),
 ) -> list[object]:
-    return [_eval_nested_node(nested_plan, r, columns) for r in rows]
+    if not rows:
+        return []
+    if columns:
+        _validate_nested_plan_oids(nested_plan, columns)
+    return [_eval_nested_node(nested_plan, r) for r in rows]
 
 
 def decode_sti_table_rows(
@@ -428,13 +431,12 @@ def decode_sti_table_rows(
     col_names = tuple(c.name for c in columns)
     out: list[object] = []
     for row in rows:
-        vals = (
-            tuple(
+        if col_decorators:
+            vals = tuple(
                 fn(v) if (fn is not None and v is not None) else v
                 for v, fn in zip(row, col_decorators, strict=True)
             )
-            if col_decorators
-            else row
-        )
+        else:
+            vals = row
         out.append(instantiate_table_from_dict(table_cls, dict(zip(col_names, vals, strict=True))))
     return out

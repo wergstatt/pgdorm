@@ -95,6 +95,7 @@ class WireStmt:
     shape_hash: int | None = None
     cacheable: bool = True
     silent: bool = False
+    requires_pg19: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

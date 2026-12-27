@@ -4,6 +4,7 @@ import dataclasses
 import importlib
 import struct
 from collections.abc import Callable
+from functools import lru_cache
 
 from pgdorm.runtime._primitives._codecs_dec import (
     decode_text_value,
@@ -47,28 +48,21 @@ def _decode_raw_rows(
         return []
     ensure_model_ctors_registered()
     decoders = tuple(
-        get_binary_decoder(c.type_oid) if c.format_code == 1 else None for c in columns
+        get_binary_decoder(c.type_oid) if c.format_code == 1 else _make_text_decoder(c.type_oid)
+        for c in columns
     )
-    oids = tuple(c.type_oid for c in columns)
-    ncols = len(columns)
+    ncols = len(decoders)
     unpack_i32 = _I32.unpack_from
     out: list[tuple[object, ...]] = []
     for raw in raw_rows:
-        mv = memoryview(raw)
         pos = 2
         row_vals: list[object] = [None] * ncols
         for i in range(ncols):
-            (flen,) = unpack_i32(mv, pos)
+            (flen,) = unpack_i32(raw, pos)
             pos += 4
             if flen >= 0:
-                dec = decoders[i]
-                row_vals[i] = (
-                    dec(mv, pos, flen)
-                    if dec is not None
-                    else decode_text_value(mv, pos, flen, oids[i])
-                )
+                row_vals[i] = decoders[i](raw, pos, flen)
                 pos += flen
-        mv.release()
         out.append(tuple(row_vals))
     return out
 
@@ -90,26 +84,29 @@ def _apply_col_decorators(
     return out
 
 
-def _make_text_decoder(oid: int) -> Callable[[memoryview, int, int], object]:
-    def _dec(mv: memoryview, off: int, ln: int) -> object:
+type _Buf = bytes | memoryview
+
+
+def _make_text_decoder(oid: int) -> Callable[[_Buf, int, int], object]:
+    def _dec(mv: _Buf, off: int, ln: int) -> object:
         return decode_text_value(mv, off, ln, oid)
 
     return _dec
 
 
 def _wrap_decoder_with_proc(
-    dec: Callable[[memoryview, int, int], object],
+    dec: Callable[[_Buf, int, int], object],
     proc: Callable[[object], object] | None,
-) -> Callable[[memoryview, int, int], object]:
+) -> Callable[[_Buf, int, int], object]:
     if proc is None:
         return dec
     return lambda mv, off, ln: proc(dec(mv, off, ln))
 
 
 def _wrap_decoder_with_enum(
-    dec: Callable[[memoryview, int, int], object],
+    dec: Callable[[_Buf, int, int], object],
     enum_cls: type[object] | None,
-) -> Callable[[memoryview, int, int], object]:
+) -> Callable[[_Buf, int, int], object]:
     if enum_cls is None:
         return dec
     return lambda mv, off, ln: enum_cls(dec(mv, off, ln))
@@ -167,29 +164,26 @@ def _check_column_oid_drift(table_cls: type[object], col_desc: ColumnDesc, col_o
         )
 
 
+type _ColPair = tuple[Callable[[object, object], None], Callable[[_Buf, int, int], object]]
+
+
+@lru_cache(maxsize=512)
 def _build_table_slot_plan(
     table_cls: type[object], columns: tuple[ColumnDesc, ...]
-) -> tuple[
-    tuple[Callable[[object, object], None], ...],
-    tuple[Callable[[memoryview, int, int], object], ...],
-    int,
-    int,
-    bool,
-]:
+) -> tuple[tuple[_ColPair, ...], tuple[tuple[Callable[[object, object], None], object], ...]]:
     pg_cols: dict[str, object] = getattr(table_cls, "__pg_columns__", {})
     col_bits: dict[str, int] = getattr(table_cls, "__pg_col_bits__", {})
     all_mask = sum(col_bits.values())
     supplied_mask = 0
     has_xmin = False
-    setters: list[Callable[[object, object], None]] = []
-    decs: list[Callable[[memoryview, int, int], object]] = []
+    col_pairs: list[_ColPair] = []
     for col_desc in columns:
         col_obj = pg_cols.get(col_desc.name)
         _check_column_oid_drift(table_cls, col_desc, col_obj)
         if col_desc.name == "xmin":
             has_xmin = True
         supplied_mask |= col_bits.get(col_desc.name, 0)
-        setters.append(_resolve_slot_setter(table_cls, col_desc.name, col_obj))
+        setter = _resolve_slot_setter(table_cls, col_desc.name, col_obj)
         td = getattr(col_obj, "type_decorator", None)
         proc = td.process_result_value if td is not None else None
         enum_cls = getattr(col_obj, "enum_type", None)
@@ -199,28 +193,18 @@ def _build_table_slot_plan(
             else _make_text_decoder(col_desc.type_oid)
         )
         dec = _wrap_decoder_with_enum(_wrap_decoder_with_proc(base_dec, proc), enum_cls)
-        decs.append(dec)
-    return tuple(setters), tuple(decs), supplied_mask, all_mask ^ supplied_mask, has_xmin
-
-
-def _decode_row_into_obj(
-    obj: object,
-    raw: bytes,
-    slot_setters: tuple[Callable[[object, object], None], ...],
-    decoders: tuple[Callable[[memoryview, int, int], object], ...],
-) -> None:
-    mv = memoryview(raw)
-    pos = 2
-    unpack_i32 = _I32.unpack_from
-    for setter, dec in zip(slot_setters, decoders, strict=True):
-        (flen,) = unpack_i32(mv, pos)
-        pos += 4
-        if flen < 0:
-            setter(obj, None)
-        else:
-            setter(obj, dec(mv, pos, flen))
-            pos += flen
-    mv.release()
+        col_pairs.append((setter, dec))
+    meta_inits: list[tuple[Callable[[object, object], None], object]] = []
+    set_supplied = getattr(table_cls, "_pg_supplied_mask", None)
+    if set_supplied is not None:
+        meta_inits.append((set_supplied.__set__, supplied_mask))
+    set_omitted = getattr(table_cls, "_pg_omitted_mask", None)
+    if set_omitted is not None:
+        meta_inits.append((set_omitted.__set__, all_mask ^ supplied_mask))
+    set_xmin = getattr(table_cls, "_pg_xmin", None)
+    if set_xmin is not None and not has_xmin:
+        meta_inits.append((set_xmin.__set__, None))
+    return tuple(col_pairs), tuple(meta_inits)
 
 
 def _hydrate_table_slots(
@@ -232,28 +216,25 @@ def _hydrate_table_slots(
     ensure_model_ctors_registered()
     if not raw_rows:
         return []
-    slot_setters, decoders, supplied_mask, omitted_mask, has_xmin = _build_table_slot_plan(
-        table_cls, columns
-    )
-    set_supplied = getattr(table_cls, "_pg_supplied_mask", None)
-    set_omitted = getattr(table_cls, "_pg_omitted_mask", None)
-    set_xmin = getattr(table_cls, "_pg_xmin", None)
-    meta_inits: list[tuple[Callable[[object, object], None], object]] = []
-    if set_supplied is not None:
-        meta_inits.append((set_supplied.__set__, supplied_mask))
-    if set_omitted is not None:
-        meta_inits.append((set_omitted.__set__, omitted_mask))
-    if set_xmin is not None and not has_xmin:
-        meta_inits.append((set_xmin.__set__, None))
-
+    col_pairs, meta_inits = _build_table_slot_plan(table_cls, columns)
     _new = object.__new__
+    unpack_i32 = _I32.unpack_from
     out: list[object] = []
+    append = out.append
     for raw in raw_rows:
         obj = _new(table_cls)
         for init_fn, init_val in meta_inits:
             init_fn(obj, init_val)
-        _decode_row_into_obj(obj, raw, slot_setters, decoders)
-        out.append(obj)
+        pos = 2
+        for setter, dec in col_pairs:
+            (flen,) = unpack_i32(raw, pos)
+            pos += 4
+            if flen < 0:
+                setter(obj, None)
+            else:
+                setter(obj, dec(raw, pos, flen))
+                pos += flen
+        append(obj)
     return out
 
 

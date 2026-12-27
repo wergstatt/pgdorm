@@ -123,6 +123,7 @@ def compiled_to_wire(compiled: CompiledQuery, *, silent: bool = False) -> WireSt
         shape_hash=compiled.shape_hash,
         cacheable=bool(compiled.cacheable) and not silent,
         silent=silent,
+        requires_pg19=bool(getattr(compiled, "requires_pg19", False)),
     )
 
 
@@ -164,6 +165,7 @@ def ddl_to_wire(ddl: CompiledDdl, *, silent: bool = False) -> WireStmt:
         result_binary=False,
         cacheable=False,
         silent=silent,
+        requires_pg19=bool(getattr(ddl, "requires_pg19", False)),
     )
 
 

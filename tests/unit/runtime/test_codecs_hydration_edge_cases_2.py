@@ -589,7 +589,7 @@ def test_targets_nested_plans_unpacking_oid_drift_and_null_rules() -> None:
     )
 
     # _eval_nested_field: int, include, post_spec tuple, nested node, fallback None
-    assert _targets._eval_nested_field(None, (1,), ()) is None
+    assert _targets._eval_nested_field(None, (1,)) is None
 
     # hydrate_nested_into: TypeTable/Table OID checks and NULL guards
     tt_plan = (BookingStatusType, "table", False, (), None, (("booking_status_type_id", 0),))

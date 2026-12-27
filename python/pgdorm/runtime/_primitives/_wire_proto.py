@@ -323,6 +323,41 @@ class PgWireProtocol(asyncio.Protocol):
             self._notify_waiter = None
             nw.set_result(None)
 
+    def pop_frames_until_ready(self) -> list[tuple[int, bytes]]:
+        """Pop all complete buffered frames up to and including ReadyForQuery."""
+        buf = self._buf
+        n = len(buf)
+        off = 0
+        out: list[tuple[int, bytes]] = []
+        unpack_u32 = _U32.unpack_from
+        while n - off >= 5:
+            tag = buf[off]
+            (mlen,) = unpack_u32(buf, off + 1)
+            end = off + 1 + mlen
+            if end > n:
+                break
+            payload = bytes(buf[off + 5 : end])
+            off = end
+            if tag == TAG_NOTIFICATION:
+                self._push_notification(payload)
+                continue
+            out.append((tag, payload))
+            if tag == TAG_READY_FOR_QUERY:
+                if payload:
+                    self.tx_status = payload[:1]
+                break
+        if off:
+            del buf[:off]
+        return out
+
+    async def read_batch_frames(self) -> list[tuple[int, bytes]]:
+        """Return 1..N complete frames (stopping at ReadyForQuery), awaiting socket if empty."""
+        while True:
+            frames = self.pop_frames_until_ready()
+            if frames:
+                return frames
+            await self._wait_more_data()
+
     async def read_message(self) -> tuple[int, bytes]:
         while True:
             frame = self._try_pop_frame()

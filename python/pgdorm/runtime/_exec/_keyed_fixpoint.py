@@ -1,6 +1,7 @@
 """Keyed fixpoint iteration (`tx.iterate_keyed(...)`) helper."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from typing import Protocol
 
 from pgdorm.enums import OnCommit, PoolMode
@@ -9,10 +10,12 @@ from pgdorm.query import CompiledQuery, count, select
 from pgdorm.query._internal import KeyedFixpointPlan, build_keyed_fixpoint_plan
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire, ddl_to_wire
 from pgdorm.runtime._exec._ddl_ops import ensure_temp_table_initialized
+from pgdorm.runtime._exec._probe_pipeline import run_probed_pipeline_ops
 from pgdorm.runtime._exec._probe_wire import is_sql_cov_active
 from pgdorm.runtime._primitives import (
     KeyedFixpointResult,
     PgConnection,
+    PoolEngine,
     WireStmt,
     WireStmtResult,
     extract_scalar_row,
@@ -21,18 +24,47 @@ from pgdorm.runtime._primitives import (
 
 
 class _FixpointTx(Protocol):
+    _begun: bool
     _conn: PgConnection
+    _engine: PoolEngine
     _pool_mode: PoolMode
     _tx_temp_tables: set[str]
     _pending_temp_tables: set[str]
+
+    @property
+    def _local_settings(self) -> Sequence[tuple[str, str]]: ...
+
+    def _build_begin_prefix(self) -> list[WireStmt]: ...
 
     def _compile(self, stmt: object) -> CompiledQuery: ...
 
     def _ensure_begun_and_exec(self, stmts: list[WireStmt]) -> Awaitable[list[WireStmtResult]]: ...
 
-    def _execute_compiled(
-        self, compiled: CompiledQuery, *, stmt: object = None
-    ) -> Awaitable[WireStmtResult]: ...
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _KeyedOp:
+    stmt: object
+    compiled: CompiledQuery | None
+    wire: WireStmt
+
+
+async def _exec_probed_fixpoint_round(
+    tx: _FixpointTx,
+    ops: list[_KeyedOp],
+) -> list[WireStmtResult]:
+    prefix: list[WireStmt] = []
+    if not tx._begun:
+        prefix = tx._build_begin_prefix()
+        tx._begun = True
+    return await run_probed_pipeline_ops(
+        tx._conn,
+        tx._engine,
+        ops,  # ty: ignore[invalid-argument-type]
+        prefix=prefix,
+        commit=False,
+        in_tx=True,
+        local_settings=tx._local_settings,
+    )
 
 
 async def _run_keyed_rounds[T: Table](
@@ -41,19 +73,23 @@ async def _run_keyed_rounds[T: Table](
     plan: KeyedFixpointPlan,
     max_rounds: int,
     *,
-    first_prefix: list[WireStmt] | None = None,
+    first_prefix_ops: list[_KeyedOp] | None = None,
 ) -> KeyedFixpointResult[T]:
     step_compiled = [tx._compile(s) for s in plan.step_stmts]
     step_wires = [compiled_to_wire(c) for c in step_compiled]
+    step_ops = [
+        _KeyedOp(stmt=s, compiled=c, wire=w)
+        for s, c, w in zip(plan.step_stmts, step_compiled, step_wires, strict=True)
+    ]
+    pre_ops = first_prefix_ops or []
     total_updates = 0
     for round_num in range(1, max_rounds + 1):
+        round_pre = pre_ops if round_num == 1 else []
         if is_sql_cov_active():
-            results = [
-                await tx._execute_compiled(c, stmt=s)
-                for s, c in zip(plan.step_stmts, step_compiled, strict=True)
-            ]
+            all_res = await _exec_probed_fixpoint_round(tx, [*round_pre, *step_ops])
+            results = all_res[len(round_pre) :]
         else:
-            prefix = first_prefix if round_num == 1 and first_prefix else []
+            prefix = [o.wire for o in round_pre]
             all_res = await tx._ensure_begun_and_exec([*prefix, *step_wires])
             results = all_res[len(prefix) :]
         delta = sum(results[i].rows_affected for i in plan.tracked_indices)
@@ -108,15 +144,13 @@ async def run_iterate_keyed[T: Table](
     if create_ddl and getattr(state_table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS:
         tx._pending_temp_tables.add(key)
 
-    prep_wires: list[WireStmt] = [ddl_to_wire(d) for d in plan.ddl]
+    prep_ops: list[_KeyedOp] = [
+        _KeyedOp(stmt=None, compiled=None, wire=ddl_to_wire(d)) for d in plan.ddl
+    ]
     if plan.reset_stmt is not None:
-        prep_wires.append(compiled_to_wire(tx._compile(plan.reset_stmt)))
-    if is_sql_cov_active():
-        if prep_wires:
-            await tx._ensure_begun_and_exec(prep_wires)
-        if plan.seed_stmt is not None:
-            await tx._execute_compiled(tx._compile(plan.seed_stmt), stmt=plan.seed_stmt)
-        return await _run_keyed_rounds(tx, state_table, plan, max_rounds)
+        rc = tx._compile(plan.reset_stmt)
+        prep_ops.append(_KeyedOp(stmt=None, compiled=rc, wire=compiled_to_wire(rc)))
     if plan.seed_stmt is not None:
-        prep_wires.append(compiled_to_wire(tx._compile(plan.seed_stmt)))
-    return await _run_keyed_rounds(tx, state_table, plan, max_rounds, first_prefix=prep_wires)
+        sc = tx._compile(plan.seed_stmt)
+        prep_ops.append(_KeyedOp(stmt=plan.seed_stmt, compiled=sc, wire=compiled_to_wire(sc)))
+    return await _run_keyed_rounds(tx, state_table, plan, max_rounds, first_prefix_ops=prep_ops)

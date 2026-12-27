@@ -13,6 +13,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -446,3 +447,98 @@ def test_encode_text_param_and_encode_param_dispatch() -> None:
     assert _enc.encode_param(None, 999999) == (None, 0)
     assert _enc.encode_param(7, _oids.OID_INT4) == (_I32.pack(7), 1)
     assert _enc.encode_param("custom", 999999) == (b"custom", 0)
+
+
+@pytest.mark.unit
+def test_copy_binary_fast_packers_and_numeric_roundtrip_edge_cases() -> None:
+    col_oids = (
+        _oids.OID_BOOL,
+        _oids.OID_INT2,
+        _oids.OID_INT4,
+        _oids.OID_INT8,
+        _oids.OID_FLOAT8,
+        _oids.OID_TEXT,
+        _oids.OID_NUMERIC,
+        _oids.OID_TIMESTAMPTZ,
+    )
+    now_utc = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+    now_plus2 = datetime(2026, 3, 1, 14, 0, tzinfo=timezone(timedelta(hours=2)))
+    rows = [
+        (True, 1, 2, 3, 1.5, "fast", Decimal("12.34"), now_utc),
+        (False, _Priority.LOW, _Priority.HIGH, _Priority.LOW, 7, _Label.ALPHA, -42, now_plus2),
+        (None, None, None, None, None, None, None, None),
+    ]
+    chunks = _copy.encode_copy_binary_chunks(rows, col_oids, chunk_bytes=32)
+    assert len(chunks) >= 2
+    assert chunks[0].startswith(b"PGCOPY\n\xff\r\n")
+    assert chunks[-1].endswith(b"\xff\xff")
+    with pytest.raises(TypeError, match="Expected bool"):
+        _copy.encode_copy_binary_chunks([("not-bool",)], (_oids.OID_BOOL,))
+
+    # Numeric encoder/decoder: ints, zero groups, sci-notation, >=16 groups, dscale > -exp
+    huge = Decimal("1234567890123456789012345678901234567890123456789012345678901234567890.12")
+    samples = [
+        0,
+        42,
+        -42,
+        Decimal("0.00"),
+        Decimal("12.34"),
+        Decimal("-12.34"),
+        Decimal(120000),
+        Decimal("123.00"),
+        Decimal("1e10"),
+        Decimal("1e9"),
+        Decimal("-1e-7"),
+        Decimal("1234567890123456.12"),
+        Decimal("1234567890120000.00"),
+        huge,
+        Decimal("NaN"),
+        Decimal("Infinity"),
+        Decimal("-Infinity"),
+    ]
+    for sample in samples:
+        raw = _enc_compound.encode_numeric(sample)
+        dec = _dec._decode_numeric(raw, 0, len(raw))
+        if isinstance(sample, Decimal) and sample.is_nan():
+            assert dec.is_nan()
+        else:
+            assert dec == Decimal(sample)
+
+    # Nested plan OID validation: empty rows & nested child table recursion
+    _targets = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
+    _wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
+    from tests.test_support.dorm import Region
+
+    cols = (
+        _wt.ColumnDesc(
+            name="region_id",
+            table_oid=0,
+            attr_num=1,
+            type_oid=_oids.OID_INT4,
+            type_size=4,
+            type_mod=-1,
+            format_code=1,
+        ),
+        _wt.ColumnDesc(
+            name="code",
+            table_oid=0,
+            attr_num=2,
+            type_oid=_oids.OID_TEXT,
+            type_size=-1,
+            type_mod=-1,
+            format_code=1,
+        ),
+    )
+    child_node = (Region, "table", False, (0,), None, (("region_id", 0), ("code", 1)))
+    parent_node = (
+        dict,
+        "model",
+        False,
+        (),
+        None,
+        (("r", child_node), ("raw_id", 0), ("inc", ("include", SimpleNamespace()))),
+    )
+    assert _targets.hydrate_nested_into(parent_node, [], cols) == []
+    res = _targets.hydrate_nested_into(parent_node, [(1, "EU")], cols)
+    assert len(res) == 1
+    assert res[0]["raw_id"] == 1
