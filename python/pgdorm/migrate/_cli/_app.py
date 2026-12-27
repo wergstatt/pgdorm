@@ -37,7 +37,7 @@ from pgdorm.migrate._cli._types import (
 from pgdorm.migrate._exec import MigrationApp
 from pgdorm.migrate._plan import (
     Migration,
-    MigrationOp,
+    PlanOp,
     SquashModelContext,
     compile_plan,
     format_rename_hints,
@@ -121,7 +121,7 @@ def _resolve_render_migrations(app: MigrationApp, cmd: RenderCmd) -> tuple[objec
 def _check_offline_rename_hints(
     cmd: RenderCmd,
     migs: Sequence[Migration] | None,
-    plan_ops: Sequence[MigrationOp],
+    plan_ops: Sequence[PlanOp],
     prim: str,
 ) -> str | None:
     if cmd.from_empty or cmd.no_rename or cmd.renames or cmd.rename_tables or not migs:

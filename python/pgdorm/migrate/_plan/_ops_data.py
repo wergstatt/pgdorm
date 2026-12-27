@@ -53,26 +53,10 @@ def _coerce_seed_pk(raw: str, pk_wire_type: str) -> int | UUID | str:
     return raw
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _SimpleCompiledQuery:
-    sql: str
-    params: tuple[object, ...]
-    param_types: tuple[str, ...]
-    shape_hash: int = 0
-    op_tag: str | None = None
-    cacheable: bool = True
-    requires_pg19: bool = False
-    timeout_ms: int | None = None
-    search_path: str | None = None
-
-
 def _make_query_obj(
     sql: str, params: tuple[object, ...], param_types: tuple[str, ...]
-) -> CompiledQuery | _SimpleCompiledQuery:
-    try:
-        return CompiledQuery(sql=sql, params=params, param_types=param_types, shape_hash=0)
-    except TypeError:
-        return _SimpleCompiledQuery(sql=sql, params=params, param_types=param_types)
+) -> CompiledQuery:
+    return CompiledQuery(sql=sql, params=params, param_types=param_types, shape_hash=0)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)

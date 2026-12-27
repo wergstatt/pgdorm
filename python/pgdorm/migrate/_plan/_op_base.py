@@ -3,14 +3,15 @@
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import ClassVar, Protocol
+from typing import Protocol
 
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     CreateIndexDdlSpec,
     IndexSnapshot,
     MigrationHazard,
-    MigrationStep,
+    OperationDependency,
+    PlanOp,
     SchemaSnapshot,
     TableSnapshot,
     split_type_schema,
@@ -38,29 +39,6 @@ type ColRef = str | _ColLike
 type RoleRef = str | Role
 
 
-class PlanOp(Protocol):
-    """Structural protocol satisfied by every migration operation in `_plan`."""
-
-    op_kind: ClassVar[str]
-
-    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]: ...
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]: ...
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]: ...
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]: ...
-
-
 _OPCLASS_VALID_RE = re.compile(
     r'^(?:(?:"[^"]+"|[a-z_][a-z0-9_]*)\.)?(?:"[^"]+"|[a-z_][a-z0-9_]*)$', re.IGNORECASE
 )
@@ -76,17 +54,6 @@ class CompileContext:
     op_hazards: tuple[MigrationHazard, ...] = ()
     current: SchemaSnapshot | None = None
     target: SchemaSnapshot | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OperationDependency:
-    """Typed dependency edge key produced or required by a `MigrationOp`."""
-
-    kind: str
-    schema: str
-    table: str
-    name: str = ""
-    state: DependencyState = DependencyState.PRESENT
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

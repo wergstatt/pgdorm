@@ -2,12 +2,14 @@
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import ClassVar, Protocol
 from uuid import UUID
 
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot
 from pgdorm.migrate._catalog._snap_schema import SchemaSnapshot
-from pgdorm.migrate.enums import HazardLevel, LockMode
+from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
+from pgdorm.query import CompiledQuery
+from pgdorm.query._internal import CompiledDdl
 
 PGDORM_SCHEMA = "_pgdorm"
 
@@ -84,7 +86,7 @@ class PartitionedIndexTarget:
 class DdlAction:
     """Compiled DDL statement action executed by a `MigrationStep`."""
 
-    ddl: Any  # typing-boundary: CompiledDdl from query._internal
+    ddl: CompiledDdl
     concurrent_index: tuple[str, str] | None = None
     partitioned_index: PartitionedIndexTarget | None = None
 
@@ -97,7 +99,7 @@ class DdlAction:
 class QueryAction:
     """Typed ORM query action (e.g. `SyncTypeTable` upsert) executed by a `MigrationStep`."""
 
-    query: Any  # typing-boundary: CompiledQuery from query._internal
+    query: CompiledQuery
 
     @property
     def sql(self) -> str:
@@ -109,7 +111,7 @@ class PythonAction:
     """Async Python callback action executed during a `RunPython` migration step."""
 
     name: str
-    fn: Callable[[Any], Awaitable[None]]  # typing-boundary: Pool or Transaction
+    fn: Callable[..., Awaitable[None]]
     atomic: bool = True
 
 
@@ -190,6 +192,40 @@ class DriftReport:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class OperationDependency:
+    """Typed dependency edge key produced or required by a `MigrationOp`."""
+
+    kind: str
+    schema: str
+    table: str
+    name: str = ""
+    state: DependencyState = DependencyState.PRESENT
+
+
+class PlanOp(Protocol):
+    """Structural protocol satisfied by every migration operation in `_plan`."""
+
+    op_kind: ClassVar[str]
+
+    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]: ...
+    def provides(
+        self, default_schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]: ...
+    def requires(
+        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]: ...
+    def compile_steps(
+        self,
+        default_schema: str,
+        *,
+        online: bool = True,
+        is_new_table: bool = False,
+        current: SchemaSnapshot | None = None,
+        target: SchemaSnapshot | None = None,
+    ) -> tuple[MigrationStep, ...]: ...
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationPlan:
     """Compiled, hazard-checked migration plan ready for preview, render, or execution."""
 
@@ -198,7 +234,7 @@ class MigrationPlan:
     schema: str = "public"
     slug: str = ""
     checksum: UUID = field(default_factory=lambda: UUID(int=0))
-    ops: tuple[Any, ...] = ()  # typing-boundary: tuple[MigrationOp, ...]
+    ops: tuple[PlanOp, ...] = ()
     steps: tuple[MigrationStep, ...] = ()
     hazards: tuple[MigrationHazard, ...] = ()
     before_snapshot_hash: str | None = None
