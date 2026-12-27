@@ -17,9 +17,30 @@ def test_database_ddl_is_pool_only_with_expected_signatures() -> None:
     assert not hasattr(pgd.Transaction, "drop_database")
 
     create_sig = inspect.signature(pgd.Pool.create_database)
-    assert list(create_sig.parameters) == ["self", "name", "template"]
+    assert list(create_sig.parameters) == ["self", "name", "template", "strategy"]
     assert create_sig.parameters["template"].kind is inspect.Parameter.KEYWORD_ONLY
     assert create_sig.parameters["template"].default is None
+    assert create_sig.parameters["strategy"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert create_sig.parameters["strategy"].default is None
+
+    dual_sig = inspect.signature(pgd.DualPool.create_database)
+    assert list(dual_sig.parameters) == ["self", "name", "template", "strategy"]
+    assert dual_sig.parameters["strategy"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert dual_sig.parameters["strategy"].default is None
+
+    from pgdorm.query._internal import CompiledDdl
+
+    assert CompiledDdl.create_database("app_db").sql == "CREATE DATABASE app_db"
+    assert (
+        CompiledDdl.create_database("app_db", template="tpl_db", strategy="file_copy").sql
+        == "CREATE DATABASE app_db TEMPLATE tpl_db STRATEGY = FILE_COPY"
+    )
+    assert (
+        CompiledDdl.create_database("app_db", strategy="wal_log").sql
+        == "CREATE DATABASE app_db STRATEGY = WAL_LOG"
+    )
+    with pytest.raises(ValueError, match="strategy must be 'wal_log', 'file_copy', or None"):
+        CompiledDdl.create_database("app_db", strategy="bogus")  # ty: ignore[invalid-argument-type]
 
     drop_sig = inspect.signature(pgd.Pool.drop_database)
     assert list(drop_sig.parameters) == ["self", "name", "if_exists", "force"]

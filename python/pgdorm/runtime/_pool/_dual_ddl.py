@@ -1,6 +1,7 @@
 """DDL & partition management passthrough mixin for `DualPool`."""
 
 from collections.abc import Sequence
+from typing import Literal
 
 from pgdorm.model import PartitionBounds, Table
 from pgdorm.query._internal import CompiledDdl
@@ -28,8 +29,14 @@ class _DualDdlMixin:
     async def drop_schema(self, name: str, *, if_exists: bool = True, cascade: bool = False) -> str:
         return await self._direct.drop_schema(name, if_exists=if_exists, cascade=cascade)
 
-    async def create_database(self, name: str, *, template: str | None = None) -> str:
-        return await self._direct.create_database(name, template=template)
+    async def create_database(
+        self,
+        name: str,
+        *,
+        template: str | None = None,
+        strategy: Literal["wal_log", "file_copy"] | None = None,
+    ) -> str:
+        return await self._direct.create_database(name, template=template, strategy=strategy)
 
     async def drop_database(self, name: str, *, if_exists: bool = True, force: bool = False) -> str:
         return await self._direct.drop_database(name, if_exists=if_exists, force=force)

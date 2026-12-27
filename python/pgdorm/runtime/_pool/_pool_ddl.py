@@ -1,6 +1,7 @@
 """DDL & partition management mixin shared by `Pool`."""
 
 from collections.abc import Awaitable, Callable, Sequence
+from typing import Literal
 
 from pgdorm.model import PartitionBounds, Table
 from pgdorm.query._internal import CompiledDdl
@@ -78,8 +79,16 @@ class _PoolDdlMixin:
     async def drop_schema(self, name: str, *, if_exists: bool = True, cascade: bool = False) -> str:
         return await execute_drop_schema(self._engine, name, if_exists=if_exists, cascade=cascade)
 
-    async def create_database(self, name: str, *, template: str | None = None) -> str:
-        return await execute_create_database(self._engine, name, template=template)
+    async def create_database(
+        self,
+        name: str,
+        *,
+        template: str | None = None,
+        strategy: Literal["wal_log", "file_copy"] | None = None,
+    ) -> str:
+        return await execute_create_database(
+            self._engine, name, template=template, strategy=strategy
+        )
 
     async def drop_database(self, name: str, *, if_exists: bool = True, force: bool = False) -> str:
         return await execute_drop_database(self._engine, name, if_exists=if_exists, force=force)

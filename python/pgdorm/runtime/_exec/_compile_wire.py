@@ -1,6 +1,7 @@
 """Bridge converting CompiledQuery/CompiledDdl to WireStmt and executing on PoolEngine."""
 
 from collections.abc import Sequence
+from typing import Literal
 
 from pgdorm.enums import IsolationLevel, PoolMode
 from pgdorm.query import CompiledQuery
@@ -144,9 +145,13 @@ async def execute_drop_schema(
 
 
 async def execute_create_database(
-    engine: PoolEngine, name: str, *, template: str | None = None
+    engine: PoolEngine,
+    name: str,
+    *,
+    template: str | None = None,
+    strategy: Literal["wal_log", "file_copy"] | None = None,
 ) -> str:
-    ddl = CompiledDdl.create_database(name, template=template)
+    ddl = CompiledDdl.create_database(name, template=template, strategy=strategy)
     await execute_standalone_ddl(engine, ddl, allow_tx_search_path=False)
     return ddl.sql
 

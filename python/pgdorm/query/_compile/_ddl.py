@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from pgdorm.query._compile._ddl_alter import (
     CollationDdlOptions,
@@ -30,7 +31,7 @@ from pgdorm.query._compile._ddl_rbac import (
 )
 from pgdorm.query._compile._ddl_table import build_create_table_sql, req_str
 from pgdorm.query._compile._ddl_table_mixin import TableOpsDdlMixin
-from pgdorm.query._compile._ddl_table_ops import sql_repack_table
+from pgdorm.query._compile._ddl_table_ops import sql_create_database, sql_repack_table
 from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
 
 
@@ -42,9 +43,14 @@ class CompiledDdl(TableOpsDdlMixin):
     requires_pg19: bool = False
 
     @classmethod
-    def create_database(cls, name: str, *, template: str | None = None) -> CompiledDdl:
-        tpl = f" TEMPLATE {quote_ident(template)}" if template else ""
-        return cls(sql=f"CREATE DATABASE {quote_ident(name)}{tpl}")
+    def create_database(
+        cls,
+        name: str,
+        *,
+        template: str | None = None,
+        strategy: Literal["wal_log", "file_copy"] | None = None,
+    ) -> CompiledDdl:
+        return cls(sql=sql_create_database(name, template=template, strategy=strategy))
 
     @classmethod
     def drop_database(

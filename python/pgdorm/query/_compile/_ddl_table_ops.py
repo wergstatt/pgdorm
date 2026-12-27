@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_fk_constraint
 from pgdorm.query._compile._ddl_rbac import sql_grant
@@ -19,6 +20,32 @@ class FkAddTarget:
     ref_columns: Sequence[str]
     options: FkDdlOptions | None = None
     not_valid: bool = False
+
+
+_CREATE_DB_STRATEGIES: dict[str, str] = {
+    "wal_log": "WAL_LOG",
+    "file_copy": "FILE_COPY",
+}
+
+
+def sql_create_database(
+    name: str,
+    *,
+    template: str | None = None,
+    strategy: Literal["wal_log", "file_copy"] | None = None,
+) -> str:
+    tpl = f" TEMPLATE {quote_ident(template)}" if template else ""
+    if strategy is None:
+        strat = ""
+    else:
+        strat_sql = _CREATE_DB_STRATEGIES.get(strategy)
+        if strat_sql is None:
+            raise ValueError(
+                f"create_database() strategy must be 'wal_log', 'file_copy', or None, "
+                f"got {strategy!r}"
+            )
+        strat = f" STRATEGY = {strat_sql}"
+    return f"CREATE DATABASE {quote_ident(name)}{tpl}{strat}"
 
 
 def sql_rename_table(schema: str | None, old_name: str, new_name: str) -> str:
