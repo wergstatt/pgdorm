@@ -59,7 +59,12 @@ def _match_column_error(err: object, col: ColBase, kind: str) -> bool:
         return False
     tname = owner.__pg_table__
     if kind == "unique":
-        candidates = {auto_uq_ident(tname, (col.name,)), auto_pk_ident(tname, (col.name,))}
+        candidates = {
+            auto_uq_ident(tname, (col.name,)),
+            auto_pk_ident(tname, (col.name,)),
+            f"uq__{tname}__{col.name}",
+            f"{tname}_{col.name}_key",
+        }
         for uq in getattr(owner, "__pg_resolved_uniques__", ()):
             if getattr(uq, "columns", ()) == (col.name,) and getattr(uq, "name", None):
                 candidates.add(uq.name)
@@ -79,8 +84,15 @@ def _match_unique_obj(err: object, target: Unique) -> bool:
     owner, col_names = _resolve_col_names(target.col_refs)
     if not _owner_matches(err, owner) or owner is None:
         return False
-    expected = target.name or auto_uq_ident(owner.__pg_table__, col_names)
-    return cname == expected
+    if target.name is not None:
+        return cname == target.name
+    tname = owner.__pg_table__
+    joined = "_".join(col_names)
+    return cname in {
+        auto_uq_ident(tname, col_names),
+        f"uq__{tname}__{joined}",
+        f"{tname}_{joined}_key",
+    }
 
 
 def _match_check_obj(err: object, target: Check) -> bool:

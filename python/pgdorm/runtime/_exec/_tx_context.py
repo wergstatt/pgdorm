@@ -71,13 +71,14 @@ class _TxContext[TxT: ReadTransaction]:
             await tx._drain_active_stream()
             if tx._committed:
                 return
-            if exc_type is not None or tx._aborted:
+            is_aborted = tx._aborted or tx._conn.tx_status == b"E"
+            if exc_type is not None or is_aborted:
                 tx._on_commit_cbs.clear()
                 tx._pending_temp_tables.clear()
                 tx._rolled_back = True
                 if tx._begun and not tx._conn.is_closed and not tx._conn.poisoned:
                     await tx._exec_raw([WireStmt(sql="ROLLBACK", cacheable=False)])
-                if exc_type is None and tx._aborted:
+                if exc_type is None and is_aborted:
                     raise pg_error_from_fields(
                         PgErrorFields(
                             sqlstate="25P02",

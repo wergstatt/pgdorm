@@ -421,7 +421,18 @@ async def execute_detach_partition(
     if concurrently and finalize:
         raise ValueError("cannot combine concurrently=True and finalize=True in detach_partition()")
     ddl = compile_detach_partition(parent, name, concurrently=concurrently, finalize=finalize)
-    await execute_standalone_ddl(engine, ddl, allow_tx_search_path=not concurrently)
+    try:
+        await execute_standalone_ddl(engine, ddl, allow_tx_search_path=not concurrently)
+    except Exception as exc:
+        if (
+            concurrently
+            and getattr(exc, "sqlstate", None) == "55000"
+            and "pending detach" in str(exc).lower()
+        ):
+            fin_ddl = compile_detach_partition(parent, name, concurrently=False, finalize=True)
+            await execute_standalone_ddl(engine, fin_ddl, allow_tx_search_path=True)
+            return fin_ddl.sql
+        raise
     return ddl.sql
 
 
