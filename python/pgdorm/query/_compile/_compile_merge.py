@@ -284,7 +284,13 @@ def _render_merge_update_arm(
     set_lines: list[str] = []
     for k, v in assign_map.items():
         rhs = _render_merge_rhs(
-            writer, mrg, t_cols[k], v, for_source=clause.match_kind != "not_matched_by_source"
+            writer,
+            mrg,
+            t_cols[k],
+            v,
+            for_source=(
+                clause.match_kind != "not_matched_by_source" and k not in clause.target_ref_keys
+            ),
         )
         set_lines.append(f"    {quote_ident(k)} = {rhs}")
     if stamp_col is not None:

@@ -27,6 +27,23 @@ def test_merge_expr_values_and_on_validation() -> None:
     assert "country = coalesce(s.country, t.country)" in sql
     assert "VALUES (s.email, upper(s.first_name), s.last_name)" in sql
 
+    # 1b. Target.col on .to(...) RHS preserves target alias `t.` while kwargs bind source `s.`
+    sub_src = pgd.select(Guest).columns(Guest.email, (Guest.peanut_points + 10).alias("peanut_points"))
+    target_rhs_sql = pgd.compile(
+        pgd.merge(Guest)
+        .using(sub_src)
+        .on(Guest.email)
+        .when_matched_update(Guest.peanut_points.to(Guest.peanut_points))
+    ).sql
+    assert "peanut_points = t.peanut_points" in target_rhs_sql
+    self_expr_sql = pgd.compile(
+        pgd.merge(Guest)
+        .using(Guest)
+        .on(Guest.email)
+        .when_matched_update(Guest.peanut_points.to(Guest.peanut_points + 1))
+    ).sql
+    assert "peanut_points = t.peanut_points + $1" in self_expr_sql
+
     # 2. by_name=True with SQL Expr override
     bn_sql = pgd.compile(
         pgd.merge(Guest)

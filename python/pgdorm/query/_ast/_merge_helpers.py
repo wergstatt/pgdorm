@@ -38,6 +38,7 @@ class MergeWhenClause:
     assignments: tuple[tuple[str, object], ...] = ()
     by_name: bool = False
     exclude: tuple[str, ...] = ()
+    target_ref_keys: frozenset[str] = frozenset()
 
 
 def check_merge_target_col(

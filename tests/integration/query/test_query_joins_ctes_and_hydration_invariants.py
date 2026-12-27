@@ -72,13 +72,6 @@ async def test_aliased_expression_comparison_evaluates_expression_not_table_colu
     assert "room.dormitory_id = $1" in compiled_ref.sql
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Merge.when_matched_update rewrites Target.col RHS to source alias s.col (overwriting "
-        "target floor 1 with source floor 51) and maps self-merge target expressions to s"
-    ),
-)
 async def test_merge_target_column_rhs_and_self_merge_preserve_target_alias(
     dorm_db: TestDB,
 ) -> None:
