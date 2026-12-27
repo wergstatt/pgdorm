@@ -315,6 +315,56 @@ async def test_update_and_delete_instance_auto_enforce_optimistic_lock(dorm_db: 
     assert h_del.rows_affected == 1
 
 
+async def test_unified_insert_single_and_bulk_rows_live_pg(dorm_db: TestDB) -> None:
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _RegionSummary:
+        region_id: int
+        code: str
+
+    # 1. Query-builder unified pgd.insert(T).values(rows) & pgd.insert(rows)
+    qb_rows = await dorm_db.all(
+        pgd.insert(Region)
+        .values(
+            [Region(code="UQB1", name="Unified QB 1"), Region(code="UQB2", name="Unified QB 2")]
+        )
+        .returning(Region)
+    )
+    assert [r.code for r in qb_rows] == ["UQB1", "UQB2"]
+    short_rows = await dorm_db.all(
+        pgd.insert([Region(code="USH1", name="Unified Short 1")]).returning(Region)
+    )
+    assert [r.code for r in short_rows] == ["USH1"]
+
+    # 2. Pool.insert(rows) — empty, Table sequence, Create sequence with into= and tag=
+    assert await dorm_db.insert([]) == []
+    pool_rows = await dorm_db.insert(
+        [
+            pgd.Create(Region, code="UPL1", name="Pool Bulk 1"),
+            pgd.Create(Region, code="UPL2", name="Pool Bulk 2"),
+        ],
+        into=_RegionSummary,
+        tag="links.pool_bulk_ins",
+    )
+    assert [r.code for r in pool_rows] == ["UPL1", "UPL2"]
+
+    # 3. Transaction.insert(rows) & Pipeline.insert(rows) in 1 RTT
+    async with dorm_db.transaction() as tx:
+        assert await tx.insert([]) == []
+        tx_rows = await tx.insert([Region(code="UTX1", name="Tx Bulk 1")])
+        assert [r.code for r in tx_rows] == ["UTX1"]
+
+    async with dorm_db.trace() as tr, dorm_db.pipeline() as pipe:
+        h_empty = pipe.insert([])
+        h_bulk = pipe.insert(
+            [Region(code="UPP1", name="Pipe Bulk 1"), Region(code="UPP2", name="Pipe Bulk 2")],
+            into=_RegionSummary,
+            tag="links.pipe_bulk_ins",
+        )
+    assert tr.rtts == 1
+    assert h_empty.all() == []
+    assert [r.code for r in h_bulk.all()] == ["UPP1", "UPP2"]
+
+
 async def test_nested_and_included_optimistic_lock_xmin_hydration(dorm_db: TestDB) -> None:
     seed = await seed_full_dorm(dorm_db)
     dorm_with_note = seed.dormitories[0]

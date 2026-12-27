@@ -1,5 +1,6 @@
 """Shared shortcut query builders (get/exists/insert/update/delete) and PipeHandle."""
 
+from collections.abc import Mapping, Sequence
 from dataclasses import fields as dc_fields
 from dataclasses import is_dataclass
 
@@ -28,12 +29,14 @@ from pgdorm.query import (
     CompiledQuery,
     Delete,
     Insert,
+    InsertMany,
     PreparedQuery,
     Returning,
     Select,
     Update,
     delete,
     insert,
+    insert_many,
     prepare,
     select,
     select_expr,
@@ -234,7 +237,7 @@ def prepare_exists_query(
 
 
 def _apply_returning(
-    stmt: Insert[Table] | Update[Table] | Delete[Table],
+    stmt: Insert[Table] | InsertMany[Table] | Update[Table] | Delete[Table],
     tbl: type[Table],
     into: object,
 ) -> Returning[object]:
@@ -252,6 +255,15 @@ def _apply_returning(
     return stmt.returning(tbl).into(into)  # ty: ignore[invalid-argument-type]
 
 
+def is_insert_row_sequence(row: object) -> bool:
+    """Return True when `row` is a sequence of rows (excluding str/bytes/Mapping/NamedTuple)."""
+    return (
+        isinstance(row, Sequence)
+        and not isinstance(row, (str, bytes, bytearray, Mapping))
+        and not hasattr(type(row), "_fields")
+    )
+
+
 def build_insert_stmt(
     row: object,
     *,
@@ -267,6 +279,25 @@ def build_insert_stmt(
     else:
         raise QueryBuildError(f"insert() expects a Table instance or Create DTO, got {row!r}")
     ret = _apply_returning(stmt, tbl, into)
+    return ret.tag(tag) if tag is not None else ret
+
+
+def build_insert_many_stmt(
+    rows: Sequence[object],
+    *,
+    into: object = None,
+    tag: str | None = None,
+) -> Returning[object]:
+    first = rows[0]
+    if isinstance(first, Create):
+        tbl: type[Table] = first._target
+    elif isinstance(first, Table):
+        tbl = type(first)
+    else:
+        raise QueryBuildError(
+            f"insert() expects a Table instance or Create DTO sequence, got {first!r}"
+        )
+    ret = _apply_returning(insert_many(tbl, rows), tbl, into)
     return ret.tag(tag) if tag is not None else ret
 
 
@@ -443,6 +474,7 @@ __all__ = [
     "PipeHandle",
     "build_advisory_lock_stmt",
     "build_delete_stmt",
+    "build_insert_many_stmt",
     "build_insert_stmt",
     "build_notify_stmt",
     "build_update_stmt",
@@ -450,6 +482,7 @@ __all__ = [
     "build_versioned_update_stmt",
     "extract_scalar_row",
     "get_pk_template",
+    "is_insert_row_sequence",
     "optimistic_lock_conflict_msg",
     "prepare_exists_query",
     "prepare_get_query",

@@ -22,9 +22,11 @@ from pgdorm.runtime._primitives import (
     PipeHandle,
     build_advisory_lock_stmt,
     build_delete_stmt,
+    build_insert_many_stmt,
     build_insert_stmt,
     build_notify_stmt,
     build_update_stmt,
+    is_insert_row_sequence,
     optimistic_lock_conflict_msg,
     resolve_notify,
 )
@@ -59,6 +61,24 @@ class Pipeline(ReadPipeline):
         tag: str | None = None,
     ) -> PipeHandle[Out]: ...
 
+    @overload
+    def insert[T: Table](
+        self,
+        row: Sequence[T | Create[T]],
+        *,
+        into: None = None,
+        tag: str | None = None,
+    ) -> PipeHandle[T]: ...
+
+    @overload
+    def insert[T: Table, Out](
+        self,
+        row: Sequence[T | Create[T]],
+        *,
+        into: type[Out],
+        tag: str | None = None,
+    ) -> PipeHandle[Out]: ...
+
     def insert(
         self,
         row: object,
@@ -66,6 +86,13 @@ class Pipeline(ReadPipeline):
         into: object = None,
         tag: str | None = None,
     ) -> PipeHandle[object]:
+        if is_insert_row_sequence(row):
+            assert isinstance(row, Sequence)
+            if not row:
+                empty: PipeHandle[object] = PipeHandle()
+                empty._resolve([], 0)
+                return empty
+            return self.add(build_insert_many_stmt(row, into=into, tag=tag))
         stmt = build_insert_stmt(row, into=into, tag=tag)
         return self.add(stmt)
 

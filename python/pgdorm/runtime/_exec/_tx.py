@@ -48,6 +48,7 @@ from pgdorm.runtime._primitives import (
     TxOptions,
     build_advisory_lock_stmt,
     build_delete_stmt,
+    build_insert_many_stmt,
     build_insert_stmt,
     build_notify_stmt,
     build_update_stmt,
@@ -55,6 +56,7 @@ from pgdorm.runtime._primitives import (
     build_versioned_update_stmt,
     extract_scalar_row,
     hydrate_rows,
+    is_insert_row_sequence,
     optimistic_lock_conflict_msg,
     resolve_notify,
     translate_wire_error,
@@ -124,7 +126,23 @@ class Transaction(ReadTransaction):
         self, row: T | Create[T], *, into: type[Out], tag: str | None = None
     ) -> Out: ...
 
+    @overload
+    async def insert[T: Table](
+        self, row: Sequence[T | Create[T]], *, into: None = None, tag: str | None = None
+    ) -> list[T]: ...
+
+    @overload
+    async def insert[T: Table, Out](
+        self, row: Sequence[T | Create[T]], *, into: type[Out], tag: str | None = None
+    ) -> list[Out]: ...
+
     async def insert(self, row: object, *, into: object = None, tag: str | None = None) -> object:
+        if is_insert_row_sequence(row):
+            assert isinstance(row, Sequence)
+            self._require_open()
+            if not row:
+                return []
+            return await self.all(build_insert_many_stmt(row, into=into, tag=tag))
         return await self.one(build_insert_stmt(row, into=into, tag=tag))
 
     async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]:

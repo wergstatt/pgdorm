@@ -1,11 +1,19 @@
 """Static type reveals for single-site schema declarations and unified insert vocabulary."""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import assert_type
 
 import pgdorm as pgd
+from pgdorm import typing as pgt
 from pgdorm.enums import GeneratedMode, OnDelete, PartitionStrategy
-from tests.test_support.dorm import Guest
+from tests.test_support.dorm import Guest, Region
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RegionCard:
+    region_id: int
+    code: str
 
 
 class RevealGeneratedItem(pgd.Table, schema="ext"):
@@ -56,3 +64,32 @@ def check_single_site_schema_declarations() -> None:
 
     part_ev = RevealHashFkPartEvent(guest_id=1, tag="badge")
     assert_type(part_ev, RevealHashFkPartEvent)
+
+
+async def check_unified_insert_vocabulary(pool: pgd.Pool, tx: pgd.Transaction) -> None:
+    r = Region(code="EU", name="Europe")
+    c = pgd.Create(Region, code="NA", name="North America")
+    mixed: list[Region | pgd.Create[Region]] = [r, c]
+
+    assert_type(pgd.insert(Region).values(r), pgt.Insert[Region])
+    assert_type(pgd.insert(Region).values([r, c]), pgt.InsertMany[Region])
+    assert_type(pgd.insert([r]), pgt.InsertMany[Region])
+    assert_type(pgd.insert([c]), pgt.InsertMany[Region])
+    assert_type(pgd.insert(mixed), pgt.InsertMany[Region])
+    assert_type(await pool.insert(r), Region)
+    assert_type(await pool.insert([r]), list[Region])
+    assert_type(await pool.insert([c]), list[Region])
+    assert_type(await pool.insert(mixed), list[Region])
+    assert_type(await pool.insert(mixed, into=RegionCard), list[RegionCard])
+    assert_type(await tx.insert([r]), list[Region])
+    assert_type(await tx.insert(mixed, into=RegionCard), list[RegionCard])
+
+    async with pool.pipeline() as pipe:
+        h_one = pipe.insert(r)
+        h_many = pipe.insert([r])
+        h_mixed = pipe.insert(mixed)
+        h_dto = pipe.insert(mixed, into=RegionCard)
+    assert_type(h_one, pgt.PipeHandle[Region])
+    assert_type(h_many, pgt.PipeHandle[Region])
+    assert_type(h_mixed, pgt.PipeHandle[Region])
+    assert_type(h_dto, pgt.PipeHandle[RegionCard])

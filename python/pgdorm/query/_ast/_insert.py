@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Self
+from typing import Literal, Protocol, Self, overload
 
 from pgdorm.enums import RowLockMode
 from pgdorm.model import (
@@ -35,6 +35,18 @@ from pgdorm.query._ast._sources import Executable, ReadQuery
 from pgdorm.query._clauses import validate_reason, validate_timeout_ms
 
 
+class _NamedTupleLike(Protocol):
+    _fields: tuple[str, ...]
+
+
+def _is_row_sequence(obj: object) -> bool:
+    return (
+        isinstance(obj, Sequence)
+        and not isinstance(obj, (str, bytes, bytearray, Mapping))
+        and not hasattr(type(obj), "_fields")
+    )
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Insert[T](_ReturningMixin, Executable[T]):
     """Immutable `INSERT INTO ... VALUES (...) | SELECT ...` AST."""
@@ -57,6 +69,56 @@ class Insert[T](_ReturningMixin, Executable[T]):
     def _on_conflict(self) -> OnConflictSpec | None:
         return self.on_conflict
 
+    @overload
+    def values(
+        self,
+        row: _NamedTupleLike,
+        *,
+        by_name: Literal[True],
+        exclude: Sequence[object] | None = None,
+        **overrides: object,
+    ) -> Insert[T]: ...
+
+    @overload
+    def values[U: Table](
+        self: Insert[U],
+        row: Sequence[U | Create[U]],
+        *,
+        by_name: Literal[False] = False,
+        exclude: None = None,
+        **overrides: object,
+    ) -> InsertMany[U]: ...
+
+    @overload
+    def values(
+        self,
+        row: Sequence[object],
+        *,
+        by_name: Literal[True],
+        exclude: Sequence[object] | None = None,
+        **overrides: object,
+    ) -> InsertMany[T]: ...
+
+    @overload
+    def values[U: Table](
+        self: Insert[U],
+        row: U | Create[U] | None = None,
+        *,
+        by_name: Literal[False] = False,
+        exclude: None = None,
+        **overrides: object,
+    ) -> Insert[U]: ...
+
+    @overload
+    def values(
+        self,
+        row: object,
+        *,
+        by_name: Literal[True],
+        exclude: Sequence[object] | None = None,
+        **overrides: object,
+    ) -> Insert[T]: ...
+
     def values(
         self,
         row: object = None,
@@ -64,11 +126,14 @@ class Insert[T](_ReturningMixin, Executable[T]):
         by_name: bool = False,
         exclude: Sequence[object] | None = None,
         **overrides: object,
-    ) -> Insert[T]:
+    ) -> Insert[T] | InsertMany[Table]:
         if self.has_values:
             raise QueryBuildError("Insert.values() has already been called on this statement")
         if self.from_select_query is not None:
             raise QueryBuildError("Cannot combine Insert.values() with Insert.from_select()")
+        if _is_row_sequence(row):
+            assert isinstance(row, Sequence)
+            return self._values_many(row, by_name=by_name, exclude=exclude, overrides=overrides)
         eff_table = self.table
         if (
             row is not None
@@ -125,12 +190,46 @@ class Insert[T](_ReturningMixin, Executable[T]):
         self._check_eager_oc_by_name(res)
         return res
 
+    def _values_many(
+        self,
+        rows: Sequence[object],
+        *,
+        by_name: bool,
+        exclude: Sequence[object] | None,
+        overrides: dict[str, object],
+    ) -> InsertMany[Table]:
+        eff_table = self.table
+        if (
+            rows
+            and not by_name
+            and isinstance(rows[0], Table)
+            and issubclass(type(rows[0]), self.table)
+            and type(rows[0]).__pg_meta__.variant is not None
+        ):
+            eff_table = type(rows[0])
+        im = insert_many(
+            eff_table,
+            rows,
+            by_name=by_name,
+            exclude=exclude,
+            **overrides,
+        )
+        if (
+            self.on_conflict is not None
+            and self.on_conflict.update_by_name
+            and not self.on_conflict.update_assignments
+        ):
+            validate_homogeneous_supplied_sets(eff_table, im.rows)
+        return replace(
+            im,
+            on_conflict=self.on_conflict,
+            op_tag=self.op_tag,
+            timeout_ms=self.timeout_ms,
+            allow_seq_scan_reason=self.allow_seq_scan_reason,
+            unprobeable_ack_reason=self.unprobeable_ack_reason,
+        )
+
     def _validate_typed_row(self, row: object) -> None:
-        if isinstance(row, list) or (isinstance(row, tuple) and not hasattr(type(row), "_fields")):
-            raise TypeError(
-                f"Insert.values() expects a single row; "
-                f"use pg.insert_many({self.table.__name__}, rows) for bulk inserts"
-            )
         if isinstance(row, Create):
             if row._target is not self.table:
                 raise TypeError(
@@ -314,13 +413,38 @@ class InsertMany[T](_ReturningMixin, Executable[T]):
         )
 
 
-def insert[T: Table](table: type[T] | T | Create[T]) -> Insert[T]:
+@overload
+def insert[T: Table](table: type[T] | T | Create[T]) -> Insert[T]: ...
+
+
+@overload
+def insert[T: Table](table: Sequence[T | Create[T]]) -> InsertMany[T]: ...
+
+
+def insert(table: object) -> Insert[object] | InsertMany[object]:
     if isinstance(table, Create):
         tbl = _check_writable_table(table._target, op="INSERT")
         return Insert(table=tbl).values(table)
     if isinstance(table, Table):
         tbl = _check_writable_table(type(table), op="INSERT")
         return Insert(table=tbl).values(table)
+    if _is_row_sequence(table):
+        assert isinstance(table, Sequence)
+        if not table:
+            raise QueryBuildError(
+                "insert() cannot infer target table from an empty sequence; "
+                "use pg.insert(Table).values(rows)"
+            )
+        first = table[0]
+        if isinstance(first, Create):
+            tbl = _check_writable_table(first._target, op="INSERT")
+        elif isinstance(first, Table):
+            tbl = _check_writable_table(type(first), op="INSERT")
+        else:
+            raise TypeError(
+                f"insert(rows) expects a sequence of Table or Create instances, got {first!r}"
+            )
+        return insert_many(tbl, table)
     tbl = _check_writable_table(table, op="INSERT")
     return Insert(table=tbl)
 

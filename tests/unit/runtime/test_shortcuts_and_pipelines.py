@@ -413,3 +413,27 @@ def test_auto_xmin_optimistic_lock_shortcuts_and_pipe_handle() -> None:
     assert h_pd._optimistic_lock_msg is not None
     h_unv = pipe.update(1, note_patch)
     assert h_unv._optimistic_lock_msg is None
+
+    # Unified bulk insert shortcut helpers and Pipeline.insert(rows)
+    assert sc.is_insert_row_sequence([]) is True
+    assert sc.is_insert_row_sequence("abc") is False
+    assert sc.is_insert_row_sequence({"a": 1}) is False
+
+    r1 = Region(code="BULK1", name="Bulk One")
+    r2 = pgd.Create(Region, code="BULK2", name="Bulk Two")
+    q_bulk_tbl = pgd.compile(sc.build_insert_many_stmt([r1], tag="reg.bulk"))
+    assert "unnest(" in q_bulk_tbl.sql
+    assert "/* op:reg.bulk */" in q_bulk_tbl.sql
+    q_bulk_dto = pgd.compile(sc.build_insert_many_stmt([r2]))
+    assert "unnest(" in q_bulk_dto.sql
+    with pytest.raises(pgd.QueryBuildError, match="expects a Table instance or Create DTO"):
+        sc.build_insert_many_stmt(["bad"])
+
+    pipe2 = pgt.Pipeline(object())  # ty: ignore[invalid-argument-type]
+    h_empty = pipe2.insert([])
+    assert h_empty.all() == []
+    assert h_empty.rows_affected == 0
+    assert len(pipe2._entries) == 0
+    h_bulk = pipe2.insert([r1], tag="pipe.bulk")
+    assert h_bulk is not None
+    assert len(pipe2._entries) == 1

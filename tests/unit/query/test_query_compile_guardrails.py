@@ -392,17 +392,52 @@ def test_query_dx_hints_for_compile_attr_and_insert_bulk_rows() -> None:
         _ = stmt.no_such_method
 
     g = Guest(first_name="Kofi", last_name="Mensah", email="k@dorm.io")
-    ins_vals: Any = pgd.insert(Guest).values
-    with pytest.raises(
-        TypeError,
-        match=r"use pg\.insert_many\(Guest, rows\) for bulk inserts",
-    ):
-        ins_vals([g])
-    with pytest.raises(
-        TypeError,
-        match=r"use pg\.insert_many\(Guest, rows\) for bulk inserts",
-    ):
-        ins_vals((g,))
+    g2 = Guest(first_name="Amina", last_name="Osei", email="a@dorm.io")
+    ins_list = pgd.insert(Guest).values([g, g2])
+    assert isinstance(ins_list, pgd.query.InsertMany)
+    assert "unnest(" in pgd.compile(ins_list).sql
+
+    ins_tuple = pgd.insert(Guest).values((g,))
+    assert isinstance(ins_tuple, pgd.query.InsertMany)
+    assert "unnest(" in pgd.compile(ins_tuple).sql
+
+    # Shorthand pgd.insert(rows) for Table and Create sequences
+    ins_short = pgd.insert([g, g2])
+    assert isinstance(ins_short, pgd.query.InsertMany)
+    assert "unnest(" in pgd.compile(ins_short).sql
+    ins_create_seq = pgd.insert(
+        [pgd.Create(Guest, first_name="C", last_name="D", email="c@dorm.io")]
+    )
+    assert isinstance(ins_create_seq, pgd.query.InsertMany)
+    assert "unnest(" in pgd.compile(ins_create_seq).sql
+
+    # Preserve pre-attached tag / timeout / on_conflict_do_update(by_name=True) on .values(rows)
+    ins_meta = (
+        pgd.insert(Guest)
+        .tag("bulk.guests")
+        .timeout(2.5)
+        .on_conflict_do_update(Guest.email, by_name=True)
+        .values([{"email": "m@dorm.io", "first_name": "M", "last_name": "N"}], by_name=True)
+    )
+    assert ins_meta.op_tag == "bulk.guests"
+    assert ins_meta.timeout_ms == 2500
+    assert "ON CONFLICT (email) DO UPDATE SET" in pgd.compile(ins_meta).sql
+
+    # STI variant sequence inferred cleanly from first element
+    from decimal import Decimal
+
+    from tests.test_support.dorm import CardPayment, Payment
+
+    cp = CardPayment(booking_id=1, amount=Decimal("10.00"), card_last4="4242")
+    ins_sti_many = pgd.insert(Payment).values([cp])
+    assert ins_sti_many.table is CardPayment
+    assert "unnest(" in pgd.compile(ins_sti_many).sql
+
+    # Empty & non-row sequence guardrails on pgd.insert(rows)
+    with pytest.raises(pgd.QueryBuildError, match="cannot infer target table"):
+        pgd.insert([])
+    with pytest.raises(TypeError, match="expects a sequence of Table or Create"):
+        pgd.insert(["not-a-row"])  # ty: ignore[no-matching-overload]
 
 
 def test_logical_fk_auto_joins_include_and_join_lint() -> None:
