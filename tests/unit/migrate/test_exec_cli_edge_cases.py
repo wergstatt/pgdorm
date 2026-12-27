@@ -573,7 +573,6 @@ async def test_exec_batch_and_ledger_error_branches() -> None:
         await ledger_mod._acquire_fast_1rtt(
             _FakePool(pipe_exc=_pg_err("42501")),
             eff_schema="public",
-            lock_key="k",
             reclaim_stmt=object(),
             rec_row=app_rec,
             start_detail=None,
@@ -612,7 +611,7 @@ async def test_exec_batch_and_ledger_error_branches() -> None:
             self._pipe_attempts += 1
             if self._pipe_attempts == 1:
                 return _FakePipeline(exc=_pg_err("42P01", "dropped ledger"))
-            return _FakePipeline([None, None, app_rec, None])
+            return _FakePipeline([None, app_rec, None])
 
     retry_pool = _RetryAcquirePool()
     lq_mod._BOOTSTRAPPED_POOLS.add(lq_mod._pool_token(retry_pool))
@@ -770,7 +769,7 @@ async def test_exec_partition_index_runner_and_tx_retry_branches() -> None:
     rec_done = _rec(9, "20260105_eeeeee", status=2, after_hash=empty_hash)
     rec_fail = _rec(8, "20260104_dddddd", status=3, before_hash="hash_prev")
     rec_prev = _rec(7, "20260103_cccccc", status=2, after_hash="hash_prev")
-    q_pipes = [[[], [], []], [rec_prev, rec_fail], [None, None, rec_done, None], [rec_done, None]]
+    q_pipes = [[[], [], []], [rec_prev, rec_fail], [None, rec_done, None], [rec_done, None]]
 
     class _SyncEmptyPool(_FakePool):
         def pipeline(self) -> _FakePipeline:

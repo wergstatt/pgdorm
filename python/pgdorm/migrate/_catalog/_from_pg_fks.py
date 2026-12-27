@@ -74,20 +74,20 @@ async def extension_installed(pool: CatalogPool, name: str) -> bool:
 def build_cross_boundary_fk_select() -> Select[tuple[str, str, str, str, str]]:
     """Build the `pg_constraint` select used to detect cross-boundary foreign keys."""
     src_ns, ref_ns = PgNamespace.alias("src_ns"), PgNamespace.alias("ref_ns")
-    src_rel, ref_rel = PgClass.alias("src_rel"), PgClass.alias("ref_rel")
+    src_cls, ref_cls = PgClass.alias("src_cls"), PgClass.alias("ref_cls")
     return (
         select(PgConstraint)
         .columns(
             src_ns.nspname,
-            src_rel.relname,
+            src_cls.relname,
             PgConstraint.conname,
             ref_ns.nspname,
-            ref_rel.relname,
+            ref_cls.relname,
         )
-        .join(src_rel, on=PgConstraint.conrelid == src_rel.oid)
-        .join(src_ns, on=src_rel.relnamespace == src_ns.oid)
-        .join(ref_rel, on=PgConstraint.confrelid == ref_rel.oid)
-        .join(ref_ns, on=ref_rel.relnamespace == ref_ns.oid)
+        .join(src_cls, on=PgConstraint.conrelid == src_cls.oid)
+        .join(src_ns, on=src_cls.relnamespace == src_ns.oid)
+        .join(ref_cls, on=PgConstraint.confrelid == ref_cls.oid)
+        .join(ref_ns, on=ref_cls.relnamespace == ref_ns.oid)
         .where(PgConstraint.contype == "f")
         .allow_seq_scan(reason="pg_catalog constraint introspection")
     )

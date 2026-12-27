@@ -166,14 +166,20 @@ def _reclaim_expired_stmt(target_schema: str, now: datetime) -> object:
 
 
 def _start_event_insert(start_detail: str | None) -> object:
-    return insert(MigrationEventRecord).values(
-        migration_record_id=func(
-            "currval",
-            func("pg_get_serial_sequence", "_pgdorm.migration_record", "migration_record_id"),
-            returns=int,
-        ),
-        migration_event_type_id=int(MigrationEventTypeEnum.START),
-        detail=start_detail,
+    return (
+        insert(MigrationEventRecord)
+        .values(
+            migration_record_id=func(
+                "currval",
+                func("pg_get_serial_sequence", "_pgdorm.migration_record", "migration_record_id"),
+                returns=int,
+            ),
+            migration_event_type_id=int(MigrationEventTypeEnum.START),
+            detail=start_detail,
+        )
+        .allow_unprobeable(
+            reason="uses currval() chained to preceding pipelined migration INSERT in 1 RTT"
+        )
     )
 
 
@@ -243,18 +249,12 @@ async def _acquire_fast_1rtt(
     pool: Pool,
     *,
     eff_schema: str,
-    lock_key: str,
     reclaim_stmt: object,
     rec_row: MigrationRecord,
     start_detail: str | None,
 ) -> int:
     try:
         async with pool.pipeline() as pipe:
-            pipe.add(
-                select_expr(
-                    func("pg_advisory_xact_lock", func("hashtext", lock_key))
-                ).allow_unprobeable(reason="migration lease advisory lock")
-            )
             pipe.add(reclaim_stmt)  # ty: ignore[invalid-argument-type]
             h_ins = pipe.add(insert(MigrationRecord).values(rec_row).returning(MigrationRecord))
             pipe.add(_start_event_insert(start_detail))  # ty: ignore[invalid-argument-type]
@@ -371,7 +371,6 @@ async def acquire_running(
             return await _acquire_fast_1rtt(
                 pool,
                 eff_schema=eff_schema,
-                lock_key=lock_key,
                 reclaim_stmt=reclaim_stmt,
                 rec_row=rec_row,
                 start_detail=start_detail,
