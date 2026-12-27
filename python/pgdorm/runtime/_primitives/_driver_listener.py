@@ -1,11 +1,11 @@
-"""Dedicated PostgreSQL LISTEN connection with async push, wakeup on close, and auto-reconnect."""
+"""Dedicated PostgreSQL LISTEN connection over psycopg AsyncConnection.notifies()."""
 
 import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable
 
+from pgdorm.runtime._primitives._driver_conn import PgConnection
 from pgdorm.runtime._primitives._errors import translate_wire_error
-from pgdorm.runtime._primitives._wire import PgConnection
 from pgdorm.runtime._primitives._wire_types import RawNotification, WireStmt
 
 
@@ -126,7 +126,7 @@ class RawListener:
                 return None
             try:
                 note = await conn.wait_notification(timeout_s=timeout_s)
-            except ConnectionError, OSError:
+            except Exception:  # noqa: BLE001 — handle psycopg OperationalError / socket close
                 if self._closed or not self._auto_reconnect:
                     return None
                 with contextlib.suppress(OSError):

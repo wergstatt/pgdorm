@@ -48,8 +48,6 @@ from pgdorm.runtime._primitives import (
     PostgresError,
     WireStmt,
     WireStmtResult,
-    decode_data_row,
-    encode_param,
     translate_wire_error,
     verify_partition_rows,
 )
@@ -104,20 +102,11 @@ def _build_type_table_seed_wire(
     sql, params = compile_type_table_seed(tbl, search_path=search_path)
     if not params:
         return None
-    enc_params: list[bytes | None] = []
-    fmts: list[int] = []
-    oids: list[int] = []
-    for i, val in enumerate(params):
-        oid = 23 if i % 2 == 0 else 25
-        p, f = encode_param(val, oid)
-        enc_params.append(p)
-        fmts.append(f)
-        oids.append(oid)
+    oids = tuple(23 if i % 2 == 0 else 25 for i in range(len(params)))
     return WireStmt(
         sql=sql,
-        params=tuple(enc_params),
-        param_formats=tuple(fmts),
-        param_oids=tuple(oids),
+        params=tuple(params),
+        param_oids=oids,
         result_binary=True,
         cacheable=True,
     )
@@ -265,11 +254,7 @@ async def execute_simulate_scale(
         raise ValueError(f"reltuples must be a non-negative float, got {reltuples!r}")
     schema = table.__pg_meta__.schema
     relname = table.__pg_meta__.table
-    p2, f2 = encode_param(relname, 25)
-    p3, f3 = encode_param(relpages, 23)
-    p4, f4 = encode_param(float(reltuples), 700)
     if schema:
-        p1, f1 = encode_param(schema, 25)
         stmt = WireStmt(
             sql=(
                 "SELECT pg_catalog.pg_restore_relation_stats("
@@ -277,8 +262,7 @@ async def execute_simulate_scale(
                 "'version', current_setting('server_version_num')::integer, "
                 "'relpages', $3::integer, 'reltuples', $4::real)"
             ),
-            params=(p1, p2, p3, p4),
-            param_formats=(f1, f2, f3, f4),
+            params=(schema, relname, relpages, float(reltuples)),
             param_oids=(25, 25, 23, 700),
             result_binary=True,
             cacheable=True,
@@ -291,8 +275,7 @@ async def execute_simulate_scale(
                 "'version', current_setting('server_version_num')::integer, "
                 "'relpages', $2::integer, 'reltuples', $3::real)"
             ),
-            params=(p2, p3, p4),
-            param_formats=(f2, f3, f4),
+            params=(relname, relpages, float(reltuples)),
             param_oids=(25, 23, 700),
             result_binary=True,
             cacheable=True,
@@ -325,6 +308,19 @@ async def execute_attach_partition(
     return ddl.sql
 
 
+def _coerce_partition_live_row(
+    raw_r: object,
+) -> tuple[str, str | None, str | None, str | None, str]:
+    assert isinstance(raw_r, tuple)
+    return (
+        str(raw_r[0]),
+        None if raw_r[1] is None else str(raw_r[1]),
+        None if raw_r[2] is None else str(raw_r[2]),
+        None if raw_r[3] is None else str(raw_r[3]),
+        str(raw_r[4]),
+    )
+
+
 def _build_partition_verify_stmt(schema: str, names: list[str]) -> WireStmt:
     check_sql = (
         "SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname "
@@ -335,12 +331,9 @@ def _build_partition_verify_stmt(schema: str, names: list[str]) -> WireStmt:
         "LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace "
         "WHERE n.nspname = $1 AND c.relname = ANY($2)"
     )
-    p1, f1 = encode_param(schema, 25)
-    p2, f2 = encode_param(names, 1009)
     return WireStmt(
         sql=check_sql,
-        params=(p1, p2),
-        param_formats=(f1, f2),
+        params=(schema, names),
         param_oids=(25, 1009),
         result_binary=True,
         cacheable=True,
@@ -388,19 +381,7 @@ async def execute_create_partitions(
     results = await _exec_partition_batch(
         engine, [*(ddl_to_wire(d) for d in ddls), verify_stmt], conn
     )
-    ver_res = results[-1]
-    col_oids = tuple(c.type_oid for c in ver_res.columns)
-    col_fmts = tuple(c.format_code for c in ver_res.columns)
-    live_rows: list[tuple[str, str | None, str | None, str | None, str]] = [
-        (
-            str(r[0]),
-            None if r[1] is None else str(r[1]),
-            None if r[2] is None else str(r[2]),
-            None if r[3] is None else str(r[3]),
-            str(r[4]),
-        )
-        for r in (decode_data_row(raw, col_oids, col_fmts) for raw in ver_res.raw_rows)
-    ]
+    live_rows = [_coerce_partition_live_row(r) for r in results[-1].rows]
     verify_partition_rows(parent, specs, live_rows)
     return [d.sql for d in ddls]
 

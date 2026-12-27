@@ -1,7 +1,6 @@
 """Shared read query execution helpers (all/one/scalar/json/stream/explain)."""
 
 import json
-import struct
 from collections.abc import Sequence
 from typing import overload
 
@@ -32,13 +31,14 @@ from pgdorm.runtime._primitives import (
     PgConnection,
     PoolEngine,
     PostgresError,
+    RowFactoryBuilder,
     WireStmt,
     WireStmtResult,
-    decode_data_row,
     extract_scalar_row,
     hydrate_rows,
     parse_explain_plan,
     rows_to_json_bytes,
+    table_row_factory_for_target,
     translate_wire_error,
 )
 
@@ -86,7 +86,14 @@ def hydrate_result(res: WireStmtResult, stmt: object) -> list[object]:
     target = hydration_target(stmt)
     if target is None and hasattr(stmt, "__pg_nested_plan__"):
         target = stmt
-    return hydrate_rows(res.raw_rows, res.columns, target=target)
+    return hydrate_rows(res.rows, res.columns, target=target)
+
+
+def _row_factory_for_stmt(stmt: object, *, client_json: bool = False) -> RowFactoryBuilder | None:
+    if client_json:
+        return None
+    target = stmt if isinstance(stmt, type) else hydration_target(stmt)
+    return table_row_factory_for_target(target)
 
 
 async def run_pool_query(
@@ -96,10 +103,16 @@ async def run_pool_query(
     *,
     read_only: bool = False,
     local_settings: Sequence[tuple[str, str]] = (),
+    client_json: bool = False,
 ) -> WireStmtResult:
     if not is_sql_cov_active():
         return await execute_standalone_compiled(
-            engine, compiled, read_only=read_only, local_settings=local_settings
+            engine,
+            compiled,
+            read_only=read_only,
+            local_settings=local_settings,
+            client_json=client_json,
+            row_factory_builder=_row_factory_for_stmt(stmt, client_json=client_json),
         )
     attempt = 0
     while True:
@@ -110,9 +123,9 @@ async def run_pool_query(
                 engine,
                 stmt,
                 compiled,
-                in_tx=False,
                 read_only=read_only,
                 local_settings=local_settings,
+                client_json=client_json,
             )
         except BaseException as exc:
             err = translate_wire_error(exc)
@@ -148,7 +161,6 @@ async def _run_server_json(
                 engine,
                 stmt,
                 compiled,
-                in_tx=False,
                 read_only=read_only,
                 local_settings=local_settings,
                 wire_compiled=wrapped,
@@ -159,7 +171,11 @@ async def _run_server_json(
             engine.release(conn)
     else:
         res = await execute_standalone_compiled(
-            engine, wrapped, read_only=read_only, local_settings=local_settings
+            engine,
+            wrapped,
+            read_only=read_only,
+            local_settings=local_settings,
+            raw_json=True,
         )
     return _extract_server_json(res, single=single, allow_none=allow_none, compiled=compiled)
 
@@ -203,33 +219,45 @@ async def run_pool_json(
             read_only=read_only,
             local_settings=local_settings,
         )
+    target = hydration_target(stmt)
     res = await run_pool_query(
-        engine, stmt, compiled, read_only=read_only, local_settings=local_settings
+        engine,
+        stmt,
+        compiled,
+        read_only=read_only,
+        local_settings=local_settings,
+        client_json=(target is None),
     )
     if single and not _check_single_raw_rows(
-        len(res.raw_rows), allow_none=allow_none, compiled=compiled
+        len(res.rows), allow_none=allow_none, compiled=compiled
     ):
         return None
     return rows_to_json_bytes(
-        res.raw_rows,
+        res.rows,
         res.columns,
-        target=hydration_target(stmt),
+        target=target,
         single=single,
         shape_hash=compiled.shape_hash,
     )
 
 
+def _cell_to_json_bytes(val: object) -> bytes | None:
+    if val is None:
+        return None
+    if isinstance(val, (bytes, bytearray, memoryview)):
+        return bytes(val)
+    if isinstance(val, str):
+        return val.encode("utf-8")
+    return json.dumps(val, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
 def _read_first_json_cell(res: WireStmtResult) -> bytes | None:
-    if not res.raw_rows:
+    if not res.rows:
         return None
-    row_buf = res.raw_rows[0]
-    _, flen = struct.unpack_from("!Hi", row_buf, 0)
-    if flen < 0:
-        return None
-    payload = row_buf[6 : 6 + flen]
-    if res.columns and res.columns[0].type_oid == 3802 and res.columns[0].format_code == 1:
-        payload = payload[1:]
-    return bytes(payload)
+    val = res.rows[0]
+    if isinstance(val, tuple):
+        val = val[0]
+    return _cell_to_json_bytes(val)
 
 
 def _extract_server_json(
@@ -239,9 +267,9 @@ def _extract_server_json(
     allow_none: bool,
     compiled: CompiledQuery,
 ) -> bytes | None:
-    if single and len(res.raw_rows) > 1:
+    if single and len(res.rows) > 1:
         raise MultipleResultsError(
-            f"Expected {'at most' if allow_none else 'exactly'} 1 row, got {len(res.raw_rows)}",
+            f"Expected {'at most' if allow_none else 'exactly'} 1 row, got {len(res.rows)}",
             tag=compiled.op_tag,
             shape_hash=compiled.shape_hash,
         )
@@ -322,10 +350,10 @@ def _make_explain_wire(compiled: CompiledQuery, opts: ExplainOptions) -> WireStm
     return WireStmt(
         sql=build_explain_sql(compiled.sql, opts),
         params=base_wire.params,
-        param_formats=base_wire.param_formats,
         param_oids=base_wire.param_oids,
         result_binary=False,
         cacheable=False,
+        raw_json=True,
     )
 
 
@@ -344,11 +372,14 @@ async def _exec_explain_batch(
         await _cleanup_failed_explain(conn, in_tx=in_tx)
         raise
     res = results[target_idx]
-    if res.raw_rows:
-        col_oids = tuple(c.type_oid for c in res.columns)
-        col_fmts = tuple(c.format_code for c in res.columns)
-        val = decode_data_row(res.raw_rows[0], col_oids, col_fmts)[0]
-        raw_json = val if isinstance(val, str) else json.dumps(val)
+    if res.rows:
+        val = res.rows[0]
+        if isinstance(val, tuple):
+            val = val[0]
+        if isinstance(val, (bytes, bytearray, memoryview)):
+            raw_json = bytes(val).decode("utf-8")
+        else:
+            raw_json = val if isinstance(val, str) else json.dumps(val)
     else:
         raw_json = "[]"
     return parse_explain_plan(compiled_sql, raw_json, policy=policy)

@@ -47,6 +47,8 @@ class _ProbeContext:
     local_settings: tuple[tuple[str, str], ...] = ()
     silent_main: bool = False
     pre_stmts: tuple[WireStmt, ...] = ()
+    raw_json: bool = False
+    client_json: bool = False
 
 
 def is_sql_cov_active() -> bool:
@@ -128,17 +130,19 @@ async def run_probed_on_conn(
     stmt: object,
     compiled: CompiledQuery,
     *,
-    in_tx: bool,
     read_only: bool = False,
     local_settings: Sequence[tuple[str, str]] = (),
     wire_compiled: CompiledQuery | None = None,
+    client_json: bool = False,
 ) -> WireStmtResult:
     """Execute `compiled` (or `wire_compiled`) with silent SAVEPOINT shadow probe on `conn`."""
     ctx = _ProbeContext(
-        in_tx=in_tx,
+        in_tx=False,
         read_only=read_only,
         local_settings=tuple(local_settings),
         silent_main=False,
+        raw_json=(wire_compiled is not None),
+        client_json=client_json,
     )
     return await _run_probed_impl(conn, engine, stmt, compiled, ctx, wire_compiled=wire_compiled)
 
@@ -152,12 +156,15 @@ async def run_probed_in_tx(
     local_settings: Sequence[tuple[str, str]] = (),
     wire_compiled: CompiledQuery | None = None,
     pre_stmts: Sequence[WireStmt] = (),
+    client_json: bool = False,
 ) -> WireStmtResult:
     """Execute `compiled` inside a transaction with fused `pre_stmts` and SQL coverage."""
     ctx = _ProbeContext(
         in_tx=True,
         local_settings=tuple(local_settings),
         pre_stmts=tuple(pre_stmts),
+        raw_json=(wire_compiled is not None),
+        client_json=client_json,
     )
     return await _run_probed_impl(conn, engine, stmt, compiled, ctx, wire_compiled=wire_compiled)
 
@@ -202,7 +209,12 @@ def _build_unprobed_batch(
     ctx: _ProbeContext,
 ) -> tuple[list[WireStmt], int]:
     timeout_ms = compiled.timeout_ms
-    main = compiled_to_wire(compiled, silent=ctx.silent_main)
+    main = compiled_to_wire(
+        compiled,
+        silent=ctx.silent_main,
+        raw_json=ctx.raw_json,
+        client_json=ctx.client_json,
+    )
     if ctx.in_tx:
         tx_batch, tx_idx = wrap_tx_timeout_batch(main, timeout_ms)
         return [*ctx.pre_stmts, *tx_batch], len(ctx.pre_stmts) + tx_idx
@@ -356,7 +368,12 @@ async def _run_with_savepoint_probe(
 ) -> WireStmtResult:
     before_main = probe.probe_timing == "before_main"
     probe_stmt = _encode_probe_wire(probe)
-    main_stmt = compiled_to_wire(compiled, silent=ctx.silent_main)
+    main_stmt = compiled_to_wire(
+        compiled,
+        silent=ctx.silent_main,
+        raw_json=ctx.raw_json,
+        client_json=ctx.client_json,
+    )
     timeout_ms = compiled.timeout_ms
     wrap_tx = not ctx.in_tx and _needs_standalone_tx(
         engine, read_only=ctx.read_only, local_settings=ctx.local_settings, timeout_ms=timeout_ms

@@ -35,6 +35,7 @@ from pgdorm.runtime._primitives import (
     hydrate_rows,
     prepare_exists_query,
     prepare_get_query,
+    table_row_factory_for_target,
     translate_wire_error,
 )
 
@@ -54,7 +55,7 @@ def _resolve_handles(ops: list[_QueuedOp], results: list[WireStmtResult]) -> Non
         if op.handle is None:
             continue
         target = op.stmt if isinstance(op.stmt, type) else hydration_target(op.stmt)
-        rows = hydrate_rows(res.raw_rows, res.columns, target=target)
+        rows = hydrate_rows(res.rows, res.columns, target=target)
         op.handle._resolve(rows, res.rows_affected)
 
 
@@ -137,7 +138,9 @@ class ReadPipeline:
             shape_hash=compiled.shape_hash,
             optimistic_lock_msg=optimistic_lock_msg,
         )
-        wire = compiled_to_wire(compiled)
+        target = stmt if isinstance(stmt, type) else hydration_target(stmt)
+        rf = table_row_factory_for_target(target) if with_handle else None
+        wire = compiled_to_wire(compiled, row_factory_builder=rf)
         self._entries.append(
             _QueuedOp(
                 stmt=stmt,

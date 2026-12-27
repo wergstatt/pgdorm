@@ -196,7 +196,7 @@ class ScopedReadPool:
         res = await run_pool_query(
             self._engine, tbl, compiled, read_only=True, local_settings=self._base_settings
         )
-        rows = hydrate_rows(res.raw_rows, res.columns, target=tbl)
+        rows = hydrate_rows(res.rows, res.columns, target=tbl)
         return check_one_or_none(rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
 
     @overload
@@ -221,7 +221,7 @@ class ScopedReadPool:
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=True, local_settings=self._base_settings
         )
-        return bool(extract_scalar_row(hydrate_rows(res.raw_rows, res.columns)[0]))
+        return bool(extract_scalar_row(hydrate_rows(res.rows, res.columns)[0]))
 
     def stream[T](self, stmt: ReadQuery[T], *, batch_size: int = 1000) -> RowStream[T]:
         compiled = compile_for_pool(stmt, self._search_path)

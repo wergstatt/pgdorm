@@ -3,10 +3,12 @@
 from collections.abc import Sequence
 
 from pgdorm.model import PgdormError
-from pgdorm.runtime._primitives._auth import _AuthPgError, _AuthTransportError
 from pgdorm.runtime._primitives._error_match import match_pg_error_target
-from pgdorm.runtime._primitives._wire import PgWireError
-from pgdorm.runtime._primitives._wire_types import PgErrorFields
+from pgdorm.runtime._primitives._wire_types import (
+    PgErrorFields,
+    PgWireError,
+    pg_error_fields_from_diagnostic,
+)
 
 
 class PostgresError(PgdormError, RuntimeError):
@@ -287,6 +289,62 @@ def pg_error_from_fields(
     )
 
 
+_STARTUP_FATAL_PATTERNS: tuple[tuple[str, str], ...] = (
+    (" does not exist", "3D000"),
+    ("password authentication failed", "28P01"),
+    ("authentication failed", "28000"),
+    ("no pg_hba.conf entry", "28000"),
+    ("requires a valid client certificate", "28000"),
+    ("too many clients", "53300"),
+    ("remaining connection slots", "53300"),
+    ("terminating connection due to administrator command", "57P01"),
+    ("terminating connection because of crash", "57P02"),
+    ("database system is starting up", "57P03"),
+    ("database system is shutting down", "57P03"),
+    ("invalid value for parameter", "22023"),
+    ("unrecognized configuration parameter", "42704"),
+)
+
+
+def _startup_fatal_sqlstate(msg: str) -> str | None:
+    if "FATAL:" not in msg and "ERROR:" not in msg:
+        return None
+    low = msg.lower()
+    if "role " in low and " does not exist" in low:
+        return "28000"
+    for needle, code in _STARTUP_FATAL_PATTERNS:
+        if needle in low:
+            return code
+    return "08006"
+
+
+def _is_tls_handshake_error(msg: str) -> bool:
+    low = msg.lower()
+    if "does not support ssl" in low:
+        return False
+    return any(tok in low for tok in ("ssl error", "certificate", "tls", "ssl syscall"))
+
+
+def _translate_psycopg_error(exc: BaseException) -> BaseException:
+    import psycopg  # noqa: PLC0415 — lazy driver import
+
+    if isinstance(exc, psycopg.errors.ConnectionTimeout):
+        return WireTimeoutError(str(exc))
+    if isinstance(exc, psycopg.Error):
+        if exc.sqlstate:
+            return pg_error_from_fields(
+                pg_error_fields_from_diagnostic(exc.diag, fallback_message=str(exc))
+            )
+        msg = str(exc)
+        fatal_code = _startup_fatal_sqlstate(msg)
+        if fatal_code is not None:
+            return pg_error_from_fields(PgErrorFields(sqlstate=fatal_code, message=msg))
+        if _is_tls_handshake_error(msg):
+            return WireTransportError(f"TLS handshake failed: {msg}")
+        return WireTransportError(msg)
+    return exc
+
+
 def translate_wire_error(exc: BaseException) -> BaseException:
     if isinstance(exc, PgWireError):
         return pg_error_from_fields(
@@ -295,10 +353,8 @@ def translate_wire_error(exc: BaseException) -> BaseException:
             op_tag=exc.op_tag,
             stmt_index=exc.stmt_index,
         )
-    if isinstance(exc, _AuthPgError):
-        return pg_error_from_fields(exc.fields)
-    if isinstance(exc, _AuthTransportError):
-        return WireTransportError(str(exc))
+    if type(exc).__module__.startswith("psycopg"):
+        return _translate_psycopg_error(exc)
     if isinstance(exc, (ConnectionError, OSError)):
         return WireTransportError(str(exc))
     return exc

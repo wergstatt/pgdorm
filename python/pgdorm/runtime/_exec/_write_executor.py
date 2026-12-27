@@ -53,9 +53,6 @@ from pgdorm.runtime._primitives import (
     PoolEngine,
     WireStmt,
     WireStmtResult,
-    encode_copy_binary_chunks,
-    encode_copy_text_chunks,
-    execute_copy_in,
     extract_scalar_row,
     oid_for_pg_type_name,
     rows_to_json_bytes,
@@ -194,18 +191,29 @@ async def run_atomic_single_dml(
             *make_search_path_prefix(engine),
             *make_set_configs_stmt(local_settings),
         ]
-        res = await _exec_compiled_in_tx(
-            conn, engine, stmt, compiled, prefix=prefix, wire_compiled=wire_compiled
+        client_json = (
+            isinstance(result_kind, JsonMode)
+            and result_kind is not JsonMode.SERVER
+            and hydration_target(stmt) is None
         )
-        if len(res.raw_rows) > 1:
+        res = await _exec_compiled_in_tx(
+            conn,
+            engine,
+            stmt,
+            compiled,
+            prefix=prefix,
+            wire_compiled=wire_compiled,
+            client_json=client_json,
+        )
+        if len(res.rows) > 1:
             await conn.execute_batch(
                 [WireStmt(sql="ROLLBACK", cacheable=False)], on_flush=engine.record_flush
             )
             _raise_cardinality_error(
-                len(res.raw_rows), allow_none=allow_none, compiled=compiled, stmt=stmt
+                len(res.rows), allow_none=allow_none, compiled=compiled, stmt=stmt
             )
         await conn.execute_batch([WireStmt(sql="COMMIT")], on_flush=engine.record_flush)
-        if len(res.raw_rows) == 0:
+        if len(res.rows) == 0:
             if allow_none:
                 return None
             _raise_cardinality_error(0, allow_none=False, compiled=compiled, stmt=stmt, error=error)
@@ -230,12 +238,23 @@ async def _exec_compiled_in_tx(
     *,
     prefix: Sequence[WireStmt] = (),
     wire_compiled: CompiledQuery | None = None,
+    client_json: bool = False,
 ) -> WireStmtResult:
     if is_sql_cov_active():
         return await run_probed_in_tx(
-            conn, engine, stmt, compiled, pre_stmts=prefix, wire_compiled=wire_compiled
+            conn,
+            engine,
+            stmt,
+            compiled,
+            pre_stmts=prefix,
+            wire_compiled=wire_compiled,
+            client_json=client_json,
         )
-    wire = compiled_to_wire(wire_compiled if wire_compiled is not None else compiled)
+    wire = compiled_to_wire(
+        wire_compiled if wire_compiled is not None else compiled,
+        raw_json=(wire_compiled is not None),
+        client_json=client_json,
+    )
     batch = [*prefix, wire]
     return (await conn.execute_batch(batch, on_flush=engine.record_flush))[-1]
 
@@ -251,7 +270,7 @@ def _format_single_result(
         return _extract_server_json(res, single=True, allow_none=False, compiled=compiled)
     if isinstance(result_kind, JsonMode):
         return rows_to_json_bytes(
-            res.raw_rows,
+            res.rows,
             res.columns,
             target=hydration_target(stmt),
             single=True,
@@ -291,13 +310,11 @@ async def run_copy_in_on_conn(
     )
     cols_sql = ", ".join(quote_ident(c) for c in payload.columns)
     use_binary = all(o in BINARY_CAPABLE_OIDS and o != 0 for o in col_oids)
-    if use_binary:
-        sql = f"COPY {qual} ({cols_sql}) FROM STDIN WITH (FORMAT binary)"
-        chunks = encode_copy_binary_chunks(row_tuples, col_oids)
-    else:
-        sql = f"COPY {qual} ({cols_sql}) FROM STDIN WITH (FORMAT text)"
-        chunks = encode_copy_text_chunks(row_tuples)
-    return await execute_copy_in(conn, sql, chunks, on_flush=engine.record_flush)
+    fmt = "binary" if use_binary else "text"
+    sql = f"COPY {qual} ({cols_sql}) FROM STDIN WITH (FORMAT {fmt})"
+    return await conn.execute_copy_in(
+        sql, col_oids, row_tuples, binary=use_binary, on_flush=engine.record_flush
+    )
 
 
 async def run_copy_in_standalone(

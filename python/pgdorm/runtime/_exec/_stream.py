@@ -17,12 +17,14 @@ from pgdorm.runtime._exec._probe_pipeline import run_stream_probe_before_portal
 from pgdorm.runtime._exec._probe_wire import _merge_flushes, is_sql_cov_active
 from pgdorm.runtime._primitives import (
     BatchFlushSummary,
+    ColumnDesc,
     PgConnection,
     PgWireError,
     PoolEngine,
     WireStmt,
     hydrate_rows,
     stream_query_batches,
+    table_row_factory_for_target,
     translate_wire_error,
 )
 
@@ -76,7 +78,7 @@ async def _stream_from_pool_gen(
 ) -> AsyncGenerator[list[object]]:
     conn = await engine.acquire()
     del_state.extend((engine, conn))
-    inner: AsyncGenerator[tuple[tuple[object, ...], list[bytes]]] | None = None
+    inner: AsyncGenerator[tuple[tuple[ColumnDesc, ...], list[object]]] | None = None
     try:
         if is_sql_cov_active():
             await run_stream_probe_before_portal(
@@ -88,7 +90,8 @@ async def _stream_from_pool_gen(
                 read_only=read_only,
                 local_settings=local_settings,
             )
-        wire = compiled_to_wire(compiled)
+        target = hydration_target(stmt)
+        wire = compiled_to_wire(compiled, row_factory_builder=table_row_factory_for_target(target))
         timeout_ms = compiled.timeout_ms
         prefix: list[WireStmt] = []
         suffix: list[WireStmt] = []
@@ -104,8 +107,7 @@ async def _stream_from_pool_gen(
                 pairs.append(("statement_timeout", f"{timeout_ms}ms"))
             prefix.extend(make_set_configs_stmt(pairs))
             suffix.append(WireStmt(sql="COMMIT", silent=True))
-        target = hydration_target(stmt)
-        inner = stream_query_batches(  # ty: ignore[invalid-assignment]
+        inner = stream_query_batches(
             conn,
             wire,
             batch_size=batch_size,
@@ -113,9 +115,8 @@ async def _stream_from_pool_gen(
             suffix_stmts=suffix,
             on_flush=engine.record_flush,
         )
-        assert inner is not None
-        async for cols, raw_batch in inner:
-            yield hydrate_rows(raw_batch, cols, target=target)  # ty: ignore[invalid-argument-type]
+        async for cols, batch_rows in inner:
+            yield hydrate_rows(batch_rows, cols, target=target)
     except BaseException as exc:
         conn.poisoned = True
         if isinstance(exc, Exception):
@@ -190,14 +191,22 @@ async def stream_from_tx(
             )
         )
         suffix.append(_RESTORE_ST_STMT)
-    wire = compiled_to_wire(compiled)
     target = hydration_target(stmt)
+    wire = compiled_to_wire(compiled, row_factory_builder=table_row_factory_for_target(target))
 
     def _on_stream_flush(summary: BatchFlushSummary) -> None:
         merged = _merge_flushes([*pre_flushes, summary])
         pre_flushes.clear()
         assert merged is not None
-        engine.record_flush(merged)
+        engine.record_flush(
+            BatchFlushSummary(
+                sync_count=2,
+                wall_us=merged.wall_us,
+                statements=merged.statements,
+                error_sqlstate=merged.error_sqlstate,
+                error_message=merged.error_message,
+            )
+        )
 
     inner = stream_query_batches(
         conn,
@@ -209,10 +218,10 @@ async def stream_from_tx(
         keep_conn_alive=True,
     )
     try:
-        async for cols, raw_batch in inner:
-            yield hydrate_rows(raw_batch, cols, target=target)
+        async for cols, batch_rows in inner:
+            yield hydrate_rows(batch_rows, cols, target=target)
     except PgWireError as exc:
         raise translate_wire_error(exc) from exc
     finally:
-        await inner.aclose()  # ty: ignore[missing-attribute]
+        await inner.aclose()
         on_done()

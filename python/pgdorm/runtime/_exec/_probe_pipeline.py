@@ -161,8 +161,6 @@ def _append_unexecuted_ops(
         flushes.append(
             BatchFlushSummary(
                 sync_count=0,
-                bytes_sent=0,
-                bytes_recv=0,
                 wall_us=0,
                 statements=tuple(tail),
             )

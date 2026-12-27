@@ -11,7 +11,7 @@ from pgdorm.runtime._exec._compile_wire import (
     execute_standalone_compiled,
     execute_standalone_ddl,
 )
-from pgdorm.runtime._primitives import PoolEngine, PostgresError, WireStmt, decode_data_row
+from pgdorm.runtime._primitives import PoolEngine, PostgresError, WireStmt
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -257,13 +257,8 @@ def validate_policy_roles(tables: Sequence[type[Table | TypeTable]], roles: Sequ
 async def _fetch_current_user(engine: PoolEngine) -> str:
     cu_q = compile_statement(select_expr(current_user()), search_path=None)
     cu_res = await execute_standalone_compiled(engine, cu_q)
-    return str(
-        decode_data_row(
-            cu_res.raw_rows[0],
-            tuple(c.type_oid for c in cu_res.columns),
-            tuple(c.format_code for c in cu_res.columns),
-        )[0]
-    )
+    row0 = cu_res.rows[0]
+    return str(row0[0] if isinstance(row0, tuple) else row0)
 
 
 async def _fetch_existing_policies(engine: PoolEngine) -> set[tuple[str, str, str]]:
@@ -278,11 +273,9 @@ async def _fetch_existing_policies(engine: PoolEngine) -> set[tuple[str, str, st
         res = (await conn.execute_batch([stmt]))[0]
     finally:
         engine.release(conn)
-    col_oids = tuple(c.type_oid for c in res.columns)
-    col_fmts = tuple(c.format_code for c in res.columns)
     out: set[tuple[str, str, str]] = set()
-    for raw in res.raw_rows:
-        row = decode_data_row(raw, col_oids, col_fmts)
+    for row in res.rows:
+        assert isinstance(row, tuple)
         out.add((str(row[0]), str(row[1]), str(row[2])))
     return out
 

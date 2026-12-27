@@ -53,6 +53,7 @@ from pgdorm.runtime._primitives import (
     prepare_exists_query,
     prepare_get_query,
     rows_to_json_bytes,
+    table_row_factory_for_target,
     translate_wire_error,
 )
 
@@ -175,6 +176,7 @@ class ReadTransaction:
         *,
         stmt: object = None,
         wire_compiled: CompiledQuery | None = None,
+        client_json: bool = False,
     ) -> WireStmtResult:
         self._require_open()
         await self._drain_active_stream()
@@ -192,13 +194,28 @@ class ReadTransaction:
                     local_settings=self._local_settings,
                     wire_compiled=wire_compiled,
                     pre_stmts=pre_stmts,
+                    client_json=client_json,
                 )
             except asyncio.CancelledError:
                 self._aborted = True
                 self._conn.poisoned = True
                 raise
         exec_q = wire_compiled if wire_compiled is not None else compiled
-        batch, res_idx = wrap_tx_timeout_batch(compiled_to_wire(exec_q), exec_q.timeout_ms)
+        raw_json = wire_compiled is not None
+        rf = (
+            None
+            if (raw_json or client_json)
+            else table_row_factory_for_target(
+                stmt if isinstance(stmt, type) else hydration_target(stmt)
+            )
+        )
+        wire = compiled_to_wire(
+            exec_q,
+            raw_json=raw_json,
+            client_json=client_json,
+            row_factory_builder=rf,
+        )
+        batch, res_idx = wrap_tx_timeout_batch(wire, exec_q.timeout_ms)
         return (await self._ensure_begun_and_exec(batch))[res_idx]
 
     async def _execute_ddl(self, ddl: CompiledDdl) -> None:
@@ -257,7 +274,7 @@ class ReadTransaction:
     async def get(self, target: object, pk_value: object) -> object:
         tbl, _, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
         res = await self._execute_compiled(compiled, stmt=tbl)
-        rows = hydrate_rows(res.raw_rows, res.columns, target=tbl)
+        rows = hydrate_rows(res.rows, res.columns, target=tbl)
         return check_one_or_none(rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
 
     @overload
@@ -280,7 +297,7 @@ class ReadTransaction:
             search_path=self._search_path,
         )
         res = await self._execute_compiled(compiled, stmt=stmt)
-        rows = hydrate_rows(res.raw_rows, res.columns)
+        rows = hydrate_rows(res.rows, res.columns)
         return bool(extract_scalar_row(rows[0]))
 
     async def _run_tx_json(
@@ -296,21 +313,20 @@ class ReadTransaction:
             return _extract_server_json(
                 res, single=single, allow_none=allow_none, compiled=compiled
             )
-        res = await self._execute_compiled(compiled, stmt=stmt)
+        target = hydration_target(stmt)
+        res = await self._execute_compiled(compiled, stmt=stmt, client_json=(target is None))
         if single and allow_none:
             if (
-                check_one_or_none(
-                    res.raw_rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash
-                )
+                check_one_or_none(res.rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
                 is None
             ):
                 return None
         elif single:
-            check_one(res.raw_rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
+            check_one(res.rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
         return rows_to_json_bytes(
-            res.raw_rows,
+            res.rows,
             res.columns,
-            target=hydration_target(stmt),
+            target=target,
             single=single,
             shape_hash=compiled.shape_hash,
         )

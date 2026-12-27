@@ -9,7 +9,6 @@ from pgdorm.runtime._primitives import (
     PgConnection,
     PoolEngine,
     WireStmt,
-    encode_param,
     translate_wire_error,
 )
 
@@ -55,12 +54,9 @@ class Connection:
         return res.rows_affected
 
     async def set_config(self, name: str, value: str) -> None:
-        p1, f1 = encode_param(name, 25)
-        p2, f2 = encode_param(value, 25)
         stmt = WireStmt(
             sql="SELECT set_config($1, $2, false)",
-            params=(p1, p2),
-            param_formats=(f1, f2),
+            params=(name, value),
             param_oids=(25, 25),
             result_binary=True,
             cacheable=False,

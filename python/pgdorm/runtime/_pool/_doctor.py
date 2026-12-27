@@ -12,7 +12,6 @@ from pgdorm.runtime._primitives import (
     DoctorCheck,
     DoctorReport,
     WireStmt,
-    decode_data_row,
     min_postgres_version,
 )
 
@@ -50,11 +49,8 @@ async def _probe_pooler_mode(pool: ReadPool) -> DoctorCheck:
             compile_statement(select_expr(func("pg_backend_pid", returns=int))), silent=True
         )
         res = (await conn.execute_batch([pid_wire]))[0]
-        raw_pid = decode_data_row(
-            res.raw_rows[0],
-            tuple(c.type_oid for c in res.columns),
-            tuple(c.format_code for c in res.columns),
-        )[0]
+        row0 = res.rows[0]
+        raw_pid = row0[0] if isinstance(row0, tuple) else row0
         live_pid = int(str(raw_pid))
     finally:
         pool._engine.release(conn)
@@ -149,7 +145,6 @@ async def _run_write_probes(pool: ReadPool) -> list[DoctorCheck]:
                     WireStmt(
                         sql=ins_wire.sql,
                         params=ins_wire.params,
-                        param_formats=ins_wire.param_formats,
                         param_oids=ins_wire.param_oids,
                         cacheable=False,
                         silent=True,

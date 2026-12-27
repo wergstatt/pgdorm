@@ -109,14 +109,6 @@ class Trace:
         return sum(ev.sync_count for ev in self._events)
 
     @property
-    def bytes_sent(self) -> int:
-        return sum(ev.bytes_sent for ev in self._events)
-
-    @property
-    def bytes_recv(self) -> int:
-        return sum(ev.bytes_recv for ev in self._events)
-
-    @property
     def wall_us(self) -> int:
         return sum(ev.wall_us for ev in self._events)
 
@@ -179,13 +171,12 @@ class Trace:
 
     def format_report(self) -> str:
         lines = [
-            f"pgdorm Trace: {self.rtts} RTT(s), {self.statement_count} stmt(s), "
-            f"{self.bytes_sent}B tx / {self.bytes_recv}B rx, {self.wall_us}us",
+            f"pgdorm Trace: {self.rtts} RTT(s), {self.statement_count} stmt(s), {self.wall_us}us",
         ]
         for idx, ev in enumerate(self._events, start=1):
             lines.append(
-                f"  Flush {idx}: sync={ev.sync_count} stmts={len(ev.statements)} "
-                f"tx={ev.bytes_sent}B rx={ev.bytes_recv}B wall={ev.wall_us}us"
+                f"  Flush {idx}: sync={ev.sync_count} "
+                f"stmts={len(ev.statements)} wall={ev.wall_us}us"
             )
             for st in ev.statements:
                 hit = "HIT" if st.prepared_hit else "MISS"

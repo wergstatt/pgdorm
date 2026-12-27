@@ -97,7 +97,7 @@ async def _run_keyed_rounds[T: Table](
         if delta == 0:
             cnt_wire = compiled_to_wire(tx._compile(select(state_table).columns(count())))
             cnt_res = (await tx._ensure_begun_and_exec([cnt_wire]))[0]
-            raw_cnt = extract_scalar_row(hydrate_rows(cnt_res.raw_rows, cnt_res.columns)[0])
+            raw_cnt = extract_scalar_row(hydrate_rows(cnt_res.rows, cnt_res.columns)[0])
             row_count = int(str(raw_cnt))
             return KeyedFixpointResult(
                 table=state_table,

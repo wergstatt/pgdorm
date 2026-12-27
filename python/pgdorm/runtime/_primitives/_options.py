@@ -18,7 +18,6 @@ type AdvisoryLockKey = int | str | tuple[int, int]
 type SettingValue = str | int | float | bool | UUID | Decimal | Enum
 type DurationArg = float | timedelta
 type PasswordProvider = str | Callable[[], str | Awaitable[str]]
-type TokenProvider = str | Callable[[], str | Awaitable[str]]
 type AfterConnectHook = Callable[[object], Awaitable[None]]
 
 
@@ -92,7 +91,6 @@ class PoolConfig:
     application_name: str | None = None
     after_connect: AfterConnectHook | None = None
     password: PasswordProvider | None = None
-    oauth_token: TokenProvider | None = None
 
     def __post_init__(self) -> None:
         validate_duration(self.acquire_timeout, "acquire_timeout")
@@ -230,8 +228,6 @@ class WireFlushInfo:
     wave_index: int = 0
     statements: tuple[ExecutedStmtInfo, ...] = ()
     sync_count: int = 1
-    bytes_sent: int = 0
-    bytes_recv: int = 0
     wall_us: int = 0
     pool_wait_us: int = 0
     error_sqlstate: str | None = None
@@ -257,8 +253,6 @@ class PoolStats:
     prepared_misses: int
     errors_total: int
     wall_us_total: int
-    bytes_sent_total: int = 0
-    bytes_recv_total: int = 0
 
     @property
     def prepared_hit_ratio(self) -> float:

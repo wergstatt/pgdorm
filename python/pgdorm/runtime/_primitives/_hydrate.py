@@ -1,9 +1,7 @@
 """Fast __slots__/dataclass/Pydantic/tuple row hydration and client JSON serialization."""
 
 import dataclasses
-import importlib
-import struct
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import lru_cache
 from typing import Protocol, runtime_checkable
 
@@ -13,11 +11,6 @@ from pgdorm.query._internal import (
     NestedIntoTarget,
     TuplePostTarget,
     compile_pydantic_list_validator,
-)
-from pgdorm.runtime._primitives._codecs_dec import (
-    decode_text_value,
-    get_binary_decoder,
-    register_model_value_ctors,
 )
 from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
 from pgdorm.runtime._primitives._hydrate_json import (
@@ -31,7 +24,7 @@ from pgdorm.runtime._primitives._hydrate_targets import (
     hydrate_nested_into,
     hydrate_tuple_post,
 )
-from pgdorm.runtime._primitives._wire_types import ColumnDesc
+from pgdorm.runtime._primitives._wire_types import ColumnDesc, RowFactoryBuilder
 
 
 @runtime_checkable
@@ -69,95 +62,19 @@ class _HasNestedPlan(Protocol):
     __pg_nested_plan__: tuple[object, ...]
 
 
-_I32 = struct.Struct("!i")
-_MODEL_CTORS_READY = False
-
-
-def ensure_model_ctors_registered() -> None:
-    """Lazily register model value constructors (Range/Interval/Point/Box) with binary decoders."""
-    global _MODEL_CTORS_READY  # noqa: PLW0603 — one-time fast-path flag
-    if _MODEL_CTORS_READY:
-        return
-    model_mod = importlib.import_module("pgdorm.model")
-    register_model_value_ctors(
-        range_ctor=model_mod.Range,
-        interval_ctor=model_mod.Interval,
-        point_ctor=model_mod.Point,
-        box_ctor=model_mod.Box,
-    )
-    _MODEL_CTORS_READY = True
-
-
-def _decode_raw_rows(
-    raw_rows: list[bytes],
-    columns: tuple[ColumnDesc, ...],
-) -> list[tuple[object, ...]]:
-    if not raw_rows:
-        return []
-    ensure_model_ctors_registered()
-    decoders = tuple(
-        get_binary_decoder(c.type_oid) if c.format_code == 1 else _make_text_decoder(c.type_oid)
-        for c in columns
-    )
-    ncols = len(decoders)
-    unpack_i32 = _I32.unpack_from
-    out: list[tuple[object, ...]] = []
-    for raw in raw_rows:
-        pos = 2
-        row_vals: list[object] = [None] * ncols
-        for i in range(ncols):
-            (flen,) = unpack_i32(raw, pos)
-            pos += 4
-            if flen >= 0:
-                row_vals[i] = decoders[i](raw, pos, flen)
-                pos += flen
-        out.append(tuple(row_vals))
-    return out
-
-
 def _apply_col_decorators(
     rows: list[tuple[object, ...]],
     decorators: tuple[Callable[[object], object] | None, ...],
 ) -> list[tuple[object, ...]]:
     if not any(decorators):
         return rows
-    out: list[tuple[object, ...]] = []
-    for row in rows:
-        out.append(
-            tuple(
-                dec(val) if dec is not None and val is not None else val
-                for val, dec in zip(row, decorators, strict=True)
-            )
+    return [
+        tuple(
+            dec(val) if dec is not None and val is not None else val
+            for val, dec in zip(row, decorators, strict=True)
         )
-    return out
-
-
-type _Buf = bytes | memoryview
-
-
-def _make_text_decoder(oid: int) -> Callable[[_Buf, int, int], object]:
-    def _dec(mv: _Buf, off: int, ln: int) -> object:
-        return decode_text_value(mv, off, ln, oid)
-
-    return _dec
-
-
-def _wrap_decoder_with_proc(
-    dec: Callable[[_Buf, int, int], object],
-    proc: Callable[[object], object] | None,
-) -> Callable[[_Buf, int, int], object]:
-    if proc is None:
-        return dec
-    return lambda mv, off, ln: proc(dec(mv, off, ln))
-
-
-def _wrap_decoder_with_enum(
-    dec: Callable[[_Buf, int, int], object],
-    enum_cls: type[object] | None,
-) -> Callable[[_Buf, int, int], object]:
-    if enum_cls is None:
-        return dec
-    return lambda mv, off, ln: enum_cls(dec(mv, off, ln))
+        for row in rows
+    ]
 
 
 def _resolve_slot_setter(
@@ -211,75 +128,34 @@ def _check_column_oid_drift(table_cls: type[object], col_desc: ColumnDesc, col_o
         )
 
 
-type _ColPair = tuple[Callable[[object, object], None], Callable[[_Buf, int, int], object]]
-type _TupleSlotOp = tuple[
-    Callable[[object, object], None],
-    Callable[[object], object] | None,
-    type[object] | None,
-]
+def _compose_value_post(
+    proc: Callable[[object], object] | None,
+    enum_cls: type[object] | None,
+) -> Callable[[object], object] | None:
+    if proc is not None and enum_cls is not None:
+        return lambda v: v if isinstance(v, enum_cls) else enum_cls(proc(v))
+    if proc is not None:
+        return proc
+    if enum_cls is not None:
+        return lambda v: v if isinstance(v, enum_cls) else enum_cls(v)
+    return None
+
+
+type _SlotOp = tuple[Callable[[object, object], None], Callable[[object], object] | None]
 type _MetaInit = tuple[Callable[[object, object], None], object]
-
-
-def _build_col_decoder(col_desc: ColumnDesc, col_obj: object) -> Callable[[_Buf, int, int], object]:
-    td = col_obj.type_decorator if isinstance(col_obj, _HasTypeDecorator) else None
-    proc = td.process_result_value if isinstance(td, _HasProcessResult) else None
-    enum_cls = col_obj.enum_type if isinstance(col_obj, _HasEnumType) else None
-    base_dec = (
-        get_binary_decoder(col_desc.type_oid)
-        if col_desc.format_code == 1
-        else _make_text_decoder(col_desc.type_oid)
-    )
-    return _wrap_decoder_with_enum(_wrap_decoder_with_proc(base_dec, proc), enum_cls)
-
-
-def _build_table_meta_inits(
-    table_cls: type[object], supplied_mask: int, *, has_xmin: bool
-) -> tuple[_MetaInit, ...]:
-    meta = TableInfo.try_of(table_cls)
-    col_bits: dict[str, int] = dict(meta.col_bits) if meta is not None else {}
-    all_mask = sum(col_bits.values())
-    meta_inits: list[_MetaInit] = []
-    if issubclass(table_cls, Table):
-        meta_inits.append((require_slot_setter(table_cls, "_pg_supplied_mask"), supplied_mask))
-        meta_inits.append(
-            (require_slot_setter(table_cls, "_pg_omitted_mask"), all_mask ^ supplied_mask)
-        )
-        if not has_xmin:
-            meta_inits.append((require_slot_setter(table_cls, "_pg_xmin"), None))
-    return tuple(meta_inits)
 
 
 @lru_cache(maxsize=512)
 def _build_table_slot_plan(
     table_cls: type[object], columns: tuple[ColumnDesc, ...]
-) -> tuple[tuple[_ColPair, ...], tuple[_MetaInit, ...]]:
+) -> tuple[tuple[_SlotOp, ...], tuple[_MetaInit, ...]]:
     meta = TableInfo.try_of(table_cls)
     pg_cols: dict[str, ColBase[object]] = dict(meta.columns) if meta is not None else {}
     col_bits: dict[str, int] = dict(meta.col_bits) if meta is not None else {}
+    all_mask = sum(col_bits.values())
     supplied_mask = 0
     has_xmin = False
-    col_pairs: list[_ColPair] = []
-    for col_desc in columns:
-        col_obj = pg_cols.get(col_desc.name)
-        _check_column_oid_drift(table_cls, col_desc, col_obj)
-        if col_desc.name == "xmin":
-            has_xmin = True
-        supplied_mask |= col_bits.get(col_desc.name, 0)
-        setter = _resolve_slot_setter(table_cls, col_desc.name, col_obj)
-        col_pairs.append((setter, _build_col_decoder(col_desc, col_obj)))
-    return tuple(col_pairs), _build_table_meta_inits(table_cls, supplied_mask, has_xmin=has_xmin)
-
-
-@lru_cache(maxsize=512)
-def _build_table_tuple_plan(
-    table_cls: type[object], columns: tuple[ColumnDesc, ...]
-) -> tuple[tuple[_TupleSlotOp, ...], tuple[_MetaInit, ...]]:
-    meta = TableInfo.try_of(table_cls)
-    pg_cols: dict[str, ColBase[object]] = dict(meta.columns) if meta is not None else {}
-    col_bits: dict[str, int] = dict(meta.col_bits) if meta is not None else {}
-    supplied_mask = 0
-    has_xmin = False
-    slot_ops: list[_TupleSlotOp] = []
+    slot_ops: list[_SlotOp] = []
     for col_desc in columns:
         col_obj = pg_cols.get(col_desc.name)
         _check_column_oid_drift(table_cls, col_desc, col_obj)
@@ -290,39 +166,82 @@ def _build_table_tuple_plan(
         td = col_obj.type_decorator if isinstance(col_obj, _HasTypeDecorator) else None
         proc = td.process_result_value if isinstance(td, _HasProcessResult) else None
         enum_cls = col_obj.enum_type if isinstance(col_obj, _HasEnumType) else None
-        slot_ops.append((setter, proc, enum_cls))
-    return tuple(slot_ops), _build_table_meta_inits(table_cls, supplied_mask, has_xmin=has_xmin)
+        slot_ops.append((setter, _compose_value_post(proc, enum_cls)))
+    meta_inits: list[_MetaInit] = []
+    if issubclass(table_cls, Table):
+        meta_inits.append((require_slot_setter(table_cls, "_pg_supplied_mask"), supplied_mask))
+        meta_inits.append(
+            (require_slot_setter(table_cls, "_pg_omitted_mask"), all_mask ^ supplied_mask)
+        )
+        if not has_xmin:
+            meta_inits.append((require_slot_setter(table_cls, "_pg_xmin"), None))
+    return tuple(slot_ops), tuple(meta_inits)
 
 
-def _apply_tuple_slot_val(
-    val: object,
-    proc: Callable[[object], object] | None,
-    enum_cls: type[object] | None,
-) -> object:
-    if val is None:
-        return None
-    if proc is not None:
-        val = proc(val)
-    if enum_cls is not None and not isinstance(val, enum_cls):
-        val = enum_cls(val)
-    return val
+def _merge_slot_decorators(
+    slot_ops: tuple[_SlotOp, ...],
+    col_decorators: tuple[Callable[[object], object] | None, ...],
+) -> tuple[_SlotOp, ...]:
+    merged: list[_SlotOp] = []
+    for (setter, post), extra in zip(slot_ops, col_decorators, strict=True):
+        if extra is not None and post is not None:
+            merged.append((setter, lambda v, p=post, e=extra: e(p(v))))
+        elif extra is not None:
+            merged.append((setter, extra))
+        else:
+            merged.append((setter, post))
+    return tuple(merged)
 
 
-def _build_plain_table_tuple_ctor(
-    table_cls: type[object], columns: tuple[ColumnDesc, ...]
-) -> Callable[[tuple[object, ...]], object]:
-    slot_ops, meta_inits = _build_table_tuple_plan(table_cls, columns)
+def _make_ctor_post(
+    table_cls: type[object],
+    slot_ops: tuple[_SlotOp, ...],
+    meta_inits: tuple[_MetaInit, ...],
+) -> Callable[[Sequence[object]], object]:
     _new = object.__new__
 
-    def _hydrate_one(row: tuple[object, ...]) -> object:
+    def _ctor_post(vals: Sequence[object]) -> object:
         obj = _new(table_cls)
         for init_fn, init_val in meta_inits:
             init_fn(obj, init_val)
-        for (setter, proc, enum_cls), val in zip(slot_ops, row, strict=True):
-            setter(obj, _apply_tuple_slot_val(val, proc, enum_cls))
+        for (setter, post), val in zip(slot_ops, vals, strict=True):
+            setter(obj, None if val is None else (post(val) if post is not None else val))
         return obj
 
-    return _hydrate_one
+    return _ctor_post
+
+
+def _make_ctor_plain(
+    table_cls: type[object],
+    setters: tuple[Callable[[object, object], None], ...],
+    meta_inits: tuple[_MetaInit, ...],
+) -> Callable[[Sequence[object]], object]:
+    _new = object.__new__
+
+    def _ctor_plain(vals: Sequence[object]) -> object:
+        obj = _new(table_cls)
+        for init_fn, init_val in meta_inits:
+            init_fn(obj, init_val)
+        for setter, val in zip(setters, vals, strict=True):
+            setter(obj, val)
+        return obj
+
+    return _ctor_plain
+
+
+def build_table_tuple_hydrator(
+    table_cls: type[object],
+    columns: tuple[ColumnDesc, ...],
+    *,
+    col_decorators: tuple[Callable[[object], object] | None, ...] = (),
+) -> Callable[[Sequence[object]], object]:
+    """Validate OIDs once and return a pre-bound `__slots__` row constructor for `psycopg`."""
+    slot_ops, meta_inits = _build_table_slot_plan(table_cls, columns)
+    if col_decorators:
+        slot_ops = _merge_slot_decorators(slot_ops, col_decorators)
+    if any(post is not None for _, post in slot_ops):
+        return _make_ctor_post(table_cls, slot_ops, meta_inits)
+    return _make_ctor_plain(table_cls, tuple(s for s, _ in slot_ops), meta_inits)
 
 
 def hydrate_table_from_tuples(
@@ -337,41 +256,8 @@ def hydrate_table_from_tuples(
         return []
     if _needs_polymorphic_or_type_table_path(table_cls):
         return decode_sti_table_rows(table_cls, rows, columns, col_decorators=col_decorators)
-    if col_decorators:
-        rows = _apply_col_decorators(rows, col_decorators)
-    ctor = _build_plain_table_tuple_ctor(table_cls, columns)
+    ctor = build_table_tuple_hydrator(table_cls, columns, col_decorators=col_decorators)
     return [ctor(row) for row in rows]
-
-
-def _hydrate_table_slots(
-    table_cls: type[object],
-    raw_rows: list[bytes],
-    columns: tuple[ColumnDesc, ...],
-) -> list[object]:
-    """Fast path decoding PG DataRows straight into Table __slots__ instances."""
-    ensure_model_ctors_registered()
-    if not raw_rows:
-        return []
-    col_pairs, meta_inits = _build_table_slot_plan(table_cls, columns)
-    _new = object.__new__
-    unpack_i32 = _I32.unpack_from
-    out: list[object] = []
-    append = out.append
-    for raw in raw_rows:
-        obj = _new(table_cls)
-        for init_fn, init_val in meta_inits:
-            init_fn(obj, init_val)
-        pos = 2
-        for setter, dec in col_pairs:
-            (flen,) = unpack_i32(raw, pos)
-            pos += 4
-            if flen < 0:
-                setter(obj, None)
-            else:
-                setter(obj, dec(raw, pos, flen))
-                pos += flen
-        append(obj)
-    return out
 
 
 def _is_table_cls(target: object) -> bool:
@@ -383,56 +269,13 @@ def _needs_polymorphic_or_type_table_path(target: type[object]) -> bool:
     return meta is not None and (bool(meta.variants) or meta.is_type_table)
 
 
-def _hydrate_decoded_rows(
-    target: object,
-    rows: list[tuple[object, ...]],
-    columns: tuple[ColumnDesc, ...],
-) -> list[object]:
-    if target is None:
-        return list(rows)
-    if isinstance(target, FlatIntoTarget):
-        return hydrate_flat_into(target.__pg_into_plan__, rows, columns)
-    if isinstance(target, TuplePostTarget):
-        return hydrate_tuple_post(target.__pg_tuple_post__, rows)
-    if isinstance(target, (NestedIntoTarget, _HasNestedPlan)):
-        return hydrate_nested_into(target.__pg_nested_plan__, rows, columns)
-    if callable(target) and not isinstance(target, type):
-        return [target(r) for r in rows]
-    return _hydrate_model_rows(target, rows, columns)
-
-
-def hydrate_decoded_rows(
-    rows: list[tuple[object, ...]],
-    columns: tuple[ColumnDesc, ...],
-    *,
-    target: object = None,
-    col_decorators: tuple[Callable[[object], object] | None, ...] = (),
-) -> list[object]:
-    """Hydrate already-decoded tuple rows according to query hydration target."""
+def table_row_factory_for_target(target: object) -> RowFactoryBuilder | None:
+    """Return a `psycopg` RowFactory builder for plain `Table` targets, or None."""
     if _is_table_cls(target):
         assert isinstance(target, type)
-        return hydrate_table_from_tuples(target, rows, columns, col_decorators=col_decorators)
-    if col_decorators:
-        rows = _apply_col_decorators(rows, col_decorators)
-    return _hydrate_decoded_rows(target, rows, columns)
-
-
-def _hydrate_into_target(
-    target: object,
-    raw_rows: list[bytes],
-    columns: tuple[ColumnDesc, ...],
-    *,
-    col_decorators: tuple[Callable[[object], object] | None, ...] = (),
-) -> list[object]:
-    if _is_table_cls(target):
-        assert isinstance(target, type)
-        if _needs_polymorphic_or_type_table_path(target):
-            return decode_sti_table_rows(
-                target, _decode_raw_rows(raw_rows, columns), columns, col_decorators=col_decorators
-            )
-        return _hydrate_table_slots(target, raw_rows, columns)
-    rows = _decode_raw_rows(raw_rows, columns)
-    return hydrate_decoded_rows(rows, columns, target=target, col_decorators=col_decorators)
+        if not _needs_polymorphic_or_type_table_path(target):
+            return lambda cols: build_table_tuple_hydrator(target, cols)
+    return None
 
 
 def _hydrate_model_rows(
@@ -459,15 +302,56 @@ def _hydrate_model_rows(
     return list(rows)
 
 
-def hydrate_rows(
-    raw_rows: list[bytes],
+def _hydrate_non_table_target(
+    target: object,
+    rows: list[tuple[object, ...]],
+    columns: tuple[ColumnDesc, ...],
+) -> list[object]:
+    if isinstance(target, FlatIntoTarget):
+        return hydrate_flat_into(target.__pg_into_plan__, rows, columns)
+    if isinstance(target, TuplePostTarget):
+        return hydrate_tuple_post(target.__pg_tuple_post__, rows)
+    if isinstance(target, (NestedIntoTarget, _HasNestedPlan)):
+        return hydrate_nested_into(target.__pg_nested_plan__, rows, columns)
+    if callable(target) and not isinstance(target, type):
+        return [target(r) for r in rows]
+    return _hydrate_model_rows(target, rows, columns)
+
+
+def hydrate_decoded_rows(
+    rows: list[tuple[object, ...]],
     columns: tuple[ColumnDesc, ...],
     *,
     target: object = None,
     col_decorators: tuple[Callable[[object], object] | None, ...] = (),
 ) -> list[object]:
-    """Hydrate PG DataRow payloads according to query hydration target."""
-    return _hydrate_into_target(target, raw_rows, columns, col_decorators=col_decorators)
+    """Hydrate psycopg-decoded tuple rows into Table, DTO, NamedTuple, or tuple targets."""
+    if not rows:
+        return []
+    if _is_table_cls(target):
+        assert isinstance(target, type)
+        return hydrate_table_from_tuples(target, rows, columns, col_decorators=col_decorators)
+    if col_decorators:
+        rows = _apply_col_decorators(rows, col_decorators)
+    if target is None:
+        return list(rows)
+    return _hydrate_non_table_target(target, rows, columns)
+
+
+def hydrate_rows(
+    rows: list[object],
+    columns: tuple[ColumnDesc, ...],
+    *,
+    target: object = None,
+    col_decorators: tuple[Callable[[object], object] | None, ...] = (),
+) -> list[object]:
+    """Hydrate decoded rows (returning early when already hydrated by psycopg RowFactory)."""
+    if not rows:
+        return []
+    if _is_table_cls(target) and isinstance(target, type) and type(rows[0]) is target:
+        return rows
+    tuple_rows: list[tuple[object, ...]] = rows  # ty: ignore[invalid-assignment] # typing-boundary: non-RowFactory cursor rows are decoded tuples
+    return hydrate_decoded_rows(tuple_rows, columns, target=target, col_decorators=col_decorators)
 
 
 def decoded_rows_to_json_bytes(
@@ -490,7 +374,7 @@ def decoded_rows_to_json_bytes(
 
 
 def rows_to_json_bytes(
-    raw_rows: list[bytes],
+    rows: list[object],
     columns: tuple[ColumnDesc, ...],
     *,
     target: object = None,
@@ -498,13 +382,11 @@ def rows_to_json_bytes(
     shape_hash: int = 0,
 ) -> bytes:
     """Serialize query rows into compact UTF-8 JSON bytes on the client."""
-    ensure_model_ctors_registered()
     return serialize_rows_to_json(
-        raw_rows,
+        rows,
         columns,
         target=target,
         single=single,
         hydrate_fn=hydrate_rows,
         shape_hash=shape_hash,
-        decode_raw_fn=_decode_raw_rows,
     )

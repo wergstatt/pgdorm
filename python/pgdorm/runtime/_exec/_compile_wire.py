@@ -10,9 +10,9 @@ from pgdorm.runtime._primitives import (
     PgConnection,
     PgWireError,
     PoolEngine,
+    RowFactoryBuilder,
     WireStmt,
     WireStmtResult,
-    encode_param,
     oid_for_pg_type_name,
     translate_wire_error,
 )
@@ -49,12 +49,9 @@ _SET_CONFIG_BATCH_SQL = (
 
 
 def make_set_config_stmt(name: str, value: str, *, silent: bool = False) -> WireStmt:
-    p1, f1 = encode_param(name, 25)
-    p2, f2 = encode_param(value, 25)
     return WireStmt(
         sql="SELECT set_config($1, $2, true)",
-        params=(p1, p2),
-        param_formats=(f1, f2),
+        params=(name, value),
         param_oids=(25, 25),
         result_binary=True,
         cacheable=not silent,
@@ -69,13 +66,10 @@ def make_set_configs_stmt(
         return []
     keys = [k for k, _ in pairs]
     vals = [v for _, v in pairs]
-    p1, f1 = encode_param(keys, 1009)
-    p2, f2 = encode_param(vals, 1009)
     return [
         WireStmt(
             sql=_SET_CONFIG_BATCH_SQL,
-            params=(p1, p2),
-            param_formats=(f1, f2),
+            params=(keys, vals),
             param_oids=(1009, 1009),
             result_binary=True,
             cacheable=not silent,
@@ -90,21 +84,23 @@ def make_search_path_prefix(engine: PoolEngine) -> list[WireStmt]:
     return []
 
 
-def compiled_to_wire(compiled: CompiledQuery, *, silent: bool = False) -> WireStmt:
+def compiled_to_wire(
+    compiled: CompiledQuery,
+    *,
+    silent: bool = False,
+    raw_json: bool = False,
+    client_json: bool = False,
+    row_factory_builder: RowFactoryBuilder | None = None,
+) -> WireStmt:
     params_in = compiled.params
     param_types = compiled.param_types
     param_oids_raw = compiled.param_oids
-    encoded_params: list[bytes | None] = []
-    formats: list[int] = []
     oids: list[int] = []
 
-    for i, val in enumerate(params_in):
+    for i in range(len(params_in)):
         oid = param_oids_raw[i] if i < len(param_oids_raw) else 0
         if oid == 0 and i < len(param_types):
             oid = oid_for_pg_type_name(param_types[i])
-        payload, fmt = encode_param(val, oid)
-        encoded_params.append(payload)
-        formats.append(fmt)
         oids.append(oid)
 
     raw_rf: tuple[int, ...] = tuple(compiled.result_formats)
@@ -115,8 +111,7 @@ def compiled_to_wire(compiled: CompiledQuery, *, silent: bool = False) -> WireSt
         raw_rf = ()
     return WireStmt(
         sql=compiled.sql,
-        params=tuple(encoded_params),
-        param_formats=tuple(formats),
+        params=tuple(params_in),
         param_oids=tuple(oids),
         result_binary=True,
         result_formats=raw_rf,
@@ -125,6 +120,9 @@ def compiled_to_wire(compiled: CompiledQuery, *, silent: bool = False) -> WireSt
         cacheable=bool(compiled.cacheable) and not silent,
         silent=silent,
         requires_pg19=compiled.requires_pg19,
+        raw_json=raw_json,
+        client_json=client_json,
+        row_factory_builder=row_factory_builder,
     )
 
 
@@ -186,10 +184,18 @@ async def execute_standalone_compiled(
     *,
     read_only: bool = False,
     local_settings: Sequence[tuple[str, str]] = (),
+    raw_json: bool = False,
+    client_json: bool = False,
+    row_factory_builder: RowFactoryBuilder | None = None,
 ) -> WireStmtResult:
     """Execute a single CompiledQuery on PoolEngine in 1 RTT with stale-plan retry."""
     timeout_ms = compiled.timeout_ms
-    main_stmt = compiled_to_wire(compiled)
+    main_stmt = compiled_to_wire(
+        compiled,
+        raw_json=raw_json,
+        client_json=client_json,
+        row_factory_builder=row_factory_builder,
+    )
     wrap_tx = read_only or bool(local_settings) or _needs_tx_envelope(engine, timeout_ms)
 
     batch: list[WireStmt] = []
@@ -270,12 +276,9 @@ async def execute_standalone_ddl(
     )
     if needs_sp and _is_non_tx_ddl(ddl.sql):
         assert engine.search_path_sql is not None
-        p1, f1 = encode_param("search_path", 25)
-        p2, f2 = encode_param(engine.search_path_sql, 25)
         set_sp = WireStmt(
             sql="SELECT set_config($1, $2, false)",
-            params=(p1, p2),
-            param_formats=(f1, f2),
+            params=("search_path", engine.search_path_sql),
             param_oids=(25, 25),
             cacheable=False,
             silent=True,

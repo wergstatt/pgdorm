@@ -1,4 +1,4 @@
-"""Pure-Python async PostgreSQL connection pool engine with lifecycle, stats, and failover."""
+"""Async PostgreSQL connection pool engine over psycopg 3.3+ with lifecycle & stats."""
 
 import asyncio
 import contextlib
@@ -9,11 +9,11 @@ from collections.abc import Awaitable, Callable
 
 from pgdorm.enums import PoolMode
 from pgdorm.model import PgdormError
-from pgdorm.runtime._primitives._dsn import ParsedDsn, parse_dsn, redact_dsn
+from pgdorm.runtime._primitives._driver_conn import PgConnection
+from pgdorm.runtime._primitives._driver_listener import RawListener
 from pgdorm.runtime._primitives._engine_helpers import (
     LoopBucket,
     compiled_to_silent_wire,
-    hydrate_silent_rows,
     make_silent_wire_stmts,
     open_raw_connection,
     validate_secret_provider,
@@ -31,10 +31,13 @@ from pgdorm.runtime._primitives._options import (
     WireFlushInfo,
     duration_to_seconds,
 )
-from pgdorm.runtime._primitives._raw_listener import RawListener
 from pgdorm.runtime._primitives._trace import emit_trace_flush
-from pgdorm.runtime._primitives._wire import BatchFlushSummary, PgConnection
-from pgdorm.runtime._primitives._wire_types import WireStmt, WireStmtResult
+from pgdorm.runtime._primitives._wire_types import (
+    BatchFlushSummary,
+    WireStmt,
+    WireStmtResult,
+    redact_dsn,
+)
 
 
 class PoolEngine:
@@ -43,8 +46,6 @@ class PoolEngine:
     __slots__ = (
         "_after_connect_adapter",
         "_buckets",
-        "_bytes_recv",
-        "_bytes_sent",
         "_closed",
         "_config",
         "_conn_bucket",
@@ -56,7 +57,6 @@ class PoolEngine:
         "_listeners",
         "_lock",
         "_max_size",
-        "_parsed_dsn",
         "_pool_mode",
         "_prepared_hits",
         "_prepared_misses",
@@ -76,7 +76,6 @@ class PoolEngine:
     def __init__(
         self,
         dsn: str,
-        parsed: ParsedDsn,
         *,
         max_size: int,
         search_path_sql: str | None,
@@ -86,7 +85,7 @@ class PoolEngine:
     ) -> None:
         self.pool_id = id(self)
         self._created_pid = os.getpid()
-        self._dsn_raw, self._parsed_dsn = dsn, parsed
+        self._dsn_raw = dsn
         self._max_size, self._search_path_sql = max_size, search_path_sql
         self._pool_mode, self._prepared_statements, self._config = (
             pool_mode,
@@ -104,7 +103,7 @@ class PoolEngine:
         ) = None
         self._conns_opened = self._conns_closed = self._queries_executed = 0
         self._rtts_total = self._prepared_hits = self._prepared_misses = 0
-        self._errors_total = self._wall_us_total = self._bytes_sent = self._bytes_recv = 0
+        self._errors_total = self._wall_us_total = 0
         self.server_version, self.server_version_num = "", 0
         self.tls_active = self.channel_binding = False
 
@@ -121,14 +120,10 @@ class PoolEngine:
         after_connect_adapter: Callable[[PgConnection, PoolEngine], Awaitable[None]] | None = None,
     ) -> PoolEngine:
         validate_secret_provider(config.password, "password")
-        validate_secret_provider(config.oauth_token, "oauth_token")
-        try:
-            parsed = parse_dsn(dsn)
-        except ValueError as exc:
-            raise WireTransportError(str(exc)) from exc
+        if not isinstance(dsn, str) or not dsn.strip():
+            raise WireTransportError(f"Invalid PostgreSQL DSN: {dsn!r}")
         engine = cls(
             dsn,
-            parsed,
             max_size=max_size,
             search_path_sql=search_path_sql,
             pool_mode=pool_mode,
@@ -195,7 +190,7 @@ class PoolEngine:
 
     async def _open_raw_connection(self) -> PgConnection:
         return await open_raw_connection(
-            self._parsed_dsn, self._config, prepared_statements=self._prepared_statements
+            self._dsn_raw, self._config, prepared_statements=self._prepared_statements
         )
 
     async def _open_connection(self) -> PgConnection:
@@ -314,8 +309,6 @@ class PoolEngine:
         with self._lock:
             self._rtts_total += summary.sync_count
             self._queries_executed += len(summary.statements)
-            self._bytes_sent += summary.bytes_sent
-            self._bytes_recv += summary.bytes_recv
             self._wall_us_total += summary.wall_us
             hits = sum(1 for st in summary.statements if st.prepared_hit)
             self._prepared_hits += hits
@@ -324,8 +317,6 @@ class PoolEngine:
                 self._errors_total += 1
         return WireFlushInfo(
             sync_count=summary.sync_count,
-            bytes_sent=summary.bytes_sent,
-            bytes_recv=summary.bytes_recv,
             wall_us=summary.wall_us,
             statements=summary.statements,
             error_sqlstate=summary.error_sqlstate,
@@ -356,8 +347,6 @@ class PoolEngine:
                 prepared_misses=self._prepared_misses,
                 errors_total=self._errors_total,
                 wall_us_total=self._wall_us_total,
-                bytes_sent_total=self._bytes_sent,
-                bytes_recv_total=self._bytes_recv,
             )
 
     def drain(self) -> None:
@@ -423,9 +412,10 @@ class PoolEngine:
         res_list = await self.execute_silent([compiled_to_silent_wire(compiled)])
         if not res_list:
             return [], 0
-        return hydrate_silent_rows(res_list[0].raw_rows, res_list[0].columns), res_list[
-            0
-        ].rows_affected
+        rows: list[tuple[object, ...]] = [
+            r if isinstance(r, tuple) else (r,) for r in res_list[0].rows
+        ]
+        return rows, res_list[0].rows_affected
 
     async def close(self) -> None:
         self._closed = True

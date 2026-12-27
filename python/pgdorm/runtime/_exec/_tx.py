@@ -419,7 +419,7 @@ class Transaction(ReadTransaction):
         await self._drain_active_stream()
         compiled = self._compile(build_advisory_lock_stmt(key, shared=shared, try_lock=True))
         res = (await self._ensure_begun_and_exec([compiled_to_wire(compiled)]))[0]
-        return bool(extract_scalar_row(hydrate_rows(res.raw_rows, res.columns)[0]))
+        return bool(extract_scalar_row(hydrate_rows(res.rows, res.columns)[0]))
 
     async def create_partitions(
         self,

@@ -1,26 +1,17 @@
-"""Lowest runtime layer: wire protocol, codecs, errors, options, trace, hydration, shortcuts."""
+"""Lowest runtime layer: psycopg 3.3+ driver, PG 18/19 codecs, errors, options, trace, hydration."""
 
-from pgdorm.runtime._primitives._codecs_copy import (
-    encode_copy_binary_chunks,
-    encode_copy_text_chunks,
-)
-from pgdorm.runtime._primitives._codecs_dec import (
-    decode_binary_value,
-    decode_data_row,
-    decode_text_value,
-    get_binary_decoder,
-    register_model_value_ctors,
-)
-from pgdorm.runtime._primitives._codecs_enc import (
-    encode_binary_param,
-    encode_param,
-    encode_text_param,
-)
 from pgdorm.runtime._primitives._codecs_oids import (
     BINARY_CAPABLE_OIDS,
     oid_for_pg_type_name,
 )
-from pgdorm.runtime._primitives._dsn import ParsedDsn, ParsedHost, parse_dsn, redact_dsn
+from pgdorm.runtime._primitives._driver_conn import (
+    PgConnection,
+    PgConnOptions,
+    build_connect_conninfo,
+    merge_startup_options,
+)
+from pgdorm.runtime._primitives._driver_listener import RawListener
+from pgdorm.runtime._primitives._driver_stream import stream_query_batches
 from pgdorm.runtime._primitives._engine import PoolEngine
 from pgdorm.runtime._primitives._engine_helpers import format_search_path
 from pgdorm.runtime._primitives._errors import (
@@ -56,12 +47,13 @@ from pgdorm.runtime._primitives._errors import (
 )
 from pgdorm.runtime._primitives._explain import ExplainPlan, PlanNode, parse_explain_plan
 from pgdorm.runtime._primitives._hydrate import (
+    build_table_tuple_hydrator,
     decoded_rows_to_json_bytes,
-    ensure_model_ctors_registered,
     hydrate_decoded_rows,
     hydrate_rows,
     hydrate_table_from_tuples,
     rows_to_json_bytes,
+    table_row_factory_for_target,
 )
 from pgdorm.runtime._primitives._listen import (
     Channel,
@@ -90,7 +82,6 @@ from pgdorm.runtime._primitives._options import (
     RetryPolicy,
     SettingValue,
     TelemetryHook,
-    TokenProvider,
     TxOptions,
     WireFlushInfo,
     duration_to_seconds,
@@ -103,7 +94,6 @@ from pgdorm.runtime._primitives._partition_verify import (
     partition_bounds_match,
     verify_partition_rows,
 )
-from pgdorm.runtime._primitives._raw_listener import RawListener
 from pgdorm.runtime._primitives._shortcuts import (
     PipeHandle,
     build_advisory_lock_stmt,
@@ -127,16 +117,19 @@ from pgdorm.runtime._primitives._trace import (
     emit_trace_flush,
     make_multi_pool_trace,
 )
-from pgdorm.runtime._primitives._wire import BatchFlushSummary, PgConnection, PgWireError
-from pgdorm.runtime._primitives._wire_stream import execute_copy_in, stream_query_batches
 from pgdorm.runtime._primitives._wire_types import (
+    BatchFlushSummary,
     ColumnDesc,
     ExecutedStmtInfo,
     HandshakeResult,
     PgErrorFields,
+    PgWireError,
     RawNotification,
+    RowFactoryBuilder,
     WireStmt,
     WireStmtResult,
+    pg_error_fields_from_diagnostic,
+    redact_dsn,
 )
 
 __all__ = [
@@ -173,9 +166,8 @@ __all__ = [
     "Notification",
     "OnCommitError",
     "OutcomeUnknownError",
-    "ParsedDsn",
-    "ParsedHost",
     "PasswordProvider",
+    "PgConnOptions",
     "PgConnection",
     "PgErrorFields",
     "PgKeyValue",
@@ -194,11 +186,11 @@ __all__ = [
     "RestrictViolationError",
     "RetryPolicy",
     "RetryablePgError",
+    "RowFactoryBuilder",
     "SerializationFailureError",
     "SettingValue",
     "SubtransactionLimitError",
     "TelemetryHook",
-    "TokenProvider",
     "TooManyRequestsError",
     "Trace",
     "TraceRecorder",
@@ -212,52 +204,44 @@ __all__ = [
     "WireTimeoutError",
     "WireTransportError",
     "build_advisory_lock_stmt",
+    "build_connect_conninfo",
     "build_delete_stmt",
     "build_insert_many_stmt",
     "build_insert_stmt",
     "build_notify_stmt",
     "build_payload_decoder",
+    "build_table_tuple_hydrator",
     "build_update_stmt",
     "build_versioned_delete_stmt",
     "build_versioned_update_stmt",
-    "decode_binary_value",
-    "decode_data_row",
-    "decode_text_value",
     "decoded_rows_to_json_bytes",
     "duration_to_seconds",
     "emit_trace_flush",
-    "encode_binary_param",
-    "encode_copy_binary_chunks",
-    "encode_copy_text_chunks",
     "encode_notify_payload",
-    "encode_param",
-    "encode_text_param",
     "engine_version",
-    "ensure_model_ctors_registered",
-    "execute_copy_in",
     "extract_scalar_row",
     "format_search_path",
-    "get_binary_decoder",
     "hydrate_decoded_rows",
     "hydrate_rows",
     "hydrate_table_from_tuples",
     "is_insert_row_sequence",
     "make_multi_pool_trace",
+    "merge_startup_options",
     "min_postgres_version",
     "oid_for_pg_type_name",
     "optimistic_lock_conflict_msg",
-    "parse_dsn",
     "parse_explain_plan",
     "partition_bounds_match",
+    "pg_error_fields_from_diagnostic",
     "pg_error_from_fields",
     "prepare_exists_query",
     "prepare_get_query",
     "redact_dsn",
-    "register_model_value_ctors",
     "resolve_listen",
     "resolve_notify",
     "rows_to_json_bytes",
     "stream_query_batches",
+    "table_row_factory_for_target",
     "translate_wire_error",
     "validate_duration",
     "validate_positive_int",

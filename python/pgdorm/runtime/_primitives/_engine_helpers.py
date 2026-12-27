@@ -1,4 +1,4 @@
-"""Credential, search_path, loop-bucket, and session-attribute helpers for PoolEngine."""
+"""Credential, search_path, loop-bucket, and silent-query helpers for PoolEngine."""
 
 import asyncio
 import inspect
@@ -6,14 +6,10 @@ from collections import deque
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-from pgdorm.runtime._primitives._codecs_enc import encode_param
 from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
-from pgdorm.runtime._primitives._dsn import ParsedDsn, ParsedHost
-from pgdorm.runtime._primitives._errors import WireTransportError, translate_wire_error
-from pgdorm.runtime._primitives._hydrate import hydrate_rows
+from pgdorm.runtime._primitives._driver_conn import PgConnection, PgConnOptions
 from pgdorm.runtime._primitives._options import PoolConfig
-from pgdorm.runtime._primitives._wire import PgConnection, PgConnOptions
-from pgdorm.runtime._primitives._wire_types import ColumnDesc, WireStmt
+from pgdorm.runtime._primitives._wire_types import WireStmt
 
 
 class LoopBucket:
@@ -54,22 +50,16 @@ def compiled_to_silent_wire(compiled: object) -> WireStmt:
     params_in = compiled.params if isinstance(compiled, _HasParamsProto) else ()
     param_types = compiled.param_types if isinstance(compiled, _HasParamTypesProto) else ()
     param_oids_raw = compiled.param_oids if isinstance(compiled, _HasParamOidsProto) else ()
-    enc_params: list[bytes | None] = []
-    fmts: list[int] = []
-    oids: list[int] = []
-    for i, val in enumerate(params_in):
+    oids_list: list[int] = []
+    for i in range(len(params_in)):
         oid = param_oids_raw[i] if i < len(param_oids_raw) else 0
         if oid == 0 and i < len(param_types):
             oid = oid_for_pg_type_name(param_types[i])
-        p, f = encode_param(val, oid)
-        enc_params.append(p)
-        fmts.append(f)
-        oids.append(oid)
+        oids_list.append(oid)
     return WireStmt(
         sql=sql,
-        params=tuple(enc_params),
-        param_formats=tuple(fmts),
-        param_oids=tuple(oids),
+        params=tuple(params_in),
+        param_oids=tuple(oids_list),
         result_binary=True,
         cacheable=False,
         silent=True,
@@ -81,7 +71,6 @@ def make_silent_wire_stmts(stmts: list[WireStmt]) -> list[WireStmt]:
         WireStmt(
             sql=s.sql,
             params=s.params,
-            param_formats=s.param_formats,
             param_oids=s.param_oids,
             result_binary=s.result_binary,
             cacheable=False,
@@ -89,12 +78,6 @@ def make_silent_wire_stmts(stmts: list[WireStmt]) -> list[WireStmt]:
         )
         for s in stmts
     ]
-
-
-def hydrate_silent_rows(
-    raw_rows: list[bytes], columns: tuple[ColumnDesc, ...]
-) -> list[tuple[object, ...]]:
-    return hydrate_rows(raw_rows, columns)  # ty: ignore[invalid-explicit-return]
 
 
 def quote_pg_ident(ident: str) -> str:
@@ -111,9 +94,9 @@ def format_search_path(search_path: str | list[str] | tuple[str, ...] | None) ->
     return ", ".join(quote_pg_ident(s) for s in search_path)
 
 
-async def resolve_secret(provider: object, fallback: str | None) -> str:
+async def resolve_secret(provider: object) -> str | None:
     if provider is None:
-        return fallback or ""
+        return None
     if isinstance(provider, str):
         return provider
     if callable(provider):
@@ -133,75 +116,19 @@ def validate_secret_provider(provider: object, name: str) -> None:
         raise TypeError(f"{name} must be a str or callable, got {type(provider).__name__}")
 
 
-async def check_session_attrs(conn: PgConnection, tsa: str) -> bool:
-    if tsa == "any":
-        return True
-    res = await conn.execute_batch(
-        [WireStmt(sql="SHOW transaction_read_only", result_binary=False, cacheable=False)]
-    )
-    is_ro = bool(res and res[0].raw_rows and b"on" in res[0].raw_rows[0])
-    if tsa in ("read-write", "primary"):
-        return not is_ro
-    if tsa in ("read-only", "standby", "prefer-standby"):
-        return is_ro
-    return True
-
-
-async def _connect_single_host(
-    dsn: ParsedDsn, host: ParsedHost, opts: PgConnOptions
-) -> PgConnection:
-    coro = PgConnection.connect(host, dsn, opts)
-    if dsn.connect_timeout is not None:
-        return await asyncio.wait_for(coro, timeout=dsn.connect_timeout)
-    return await coro
-
-
-async def _try_connect_host(
-    dsn: ParsedDsn, host: ParsedHost, opts: PgConnOptions
-) -> tuple[PgConnection | None, BaseException | None]:
-    try:
-        return await _connect_single_host(dsn, host, opts), None
-    except TimeoutError as exc:
-        return None, exc
-    except Exception as exc:  # noqa: BLE001 — fail over to next configured host
-        return None, translate_wire_error(exc)
-
-
 async def open_raw_connection(
-    dsn: ParsedDsn,
+    dsn: str,
     config: PoolConfig,
     *,
     prepared_statements: bool,
 ) -> PgConnection:
-    pw = await resolve_secret(config.password, dsn.password)
-    tok = await resolve_secret(config.oauth_token, None) if config.oauth_token is not None else None
+    pw = await resolve_secret(config.password)
     opts = PgConnOptions(
         password=pw,
-        oauth_token=tok,
         application_name=config.application_name,
         startup_timeout_options=config.startup_timeout_options(),
         prepared_statements=prepared_statements,
         prepare_threshold=config.prepare_threshold,
         stmt_cache_capacity=config.stmt_cache_capacity,
     )
-    tsa = dsn.target_session_attrs
-    last_err: BaseException | None = None
-    fallback_conn: PgConnection | None = None
-    for host in dsn.hosts:
-        conn, err = await _try_connect_host(dsn, host, opts)
-        if conn is None:
-            last_err = err
-            continue
-        if await check_session_attrs(conn, tsa):
-            if fallback_conn is not None:
-                fallback_conn.close()
-            return conn
-        if tsa == "prefer-standby" and fallback_conn is None:
-            fallback_conn = conn
-        else:
-            conn.close()
-    if fallback_conn is not None:
-        return fallback_conn
-    if last_err is not None:
-        raise last_err
-    raise WireTransportError(f"No PostgreSQL host satisfied target_session_attrs={tsa!r}")
+    return await PgConnection.connect(dsn, opts)

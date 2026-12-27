@@ -14,8 +14,6 @@ from pgdorm.runtime._primitives import (
     PoolEngine,
     WireStmt,
     WireStmtResult,
-    decode_data_row,
-    encode_param,
     oid_for_pg_type_name,
 )
 from pgdorm.runtime._sql_cov import (
@@ -54,21 +52,15 @@ def encode_probe_wire(probe: PreparedProbe) -> WireStmt:
     params_in = probe.probe_params
     param_types = probe.probe_param_types
     param_oids_raw = probe.probe_param_oids
-    enc_params: list[bytes | None] = []
-    fmts: list[int] = []
     oids: list[int] = []
-    for i, val in enumerate(params_in):
+    for i in range(len(params_in)):
         oid = param_oids_raw[i] if i < len(param_oids_raw) else 0
         if oid == 0 and i < len(param_types):
             oid = oid_for_pg_type_name(param_types[i])
-        p, f = encode_param(val, oid)
-        enc_params.append(p)
-        fmts.append(f)
         oids.append(oid)
     return WireStmt(
         sql=probe_sql,
-        params=tuple(enc_params),
-        param_formats=tuple(fmts),
+        params=tuple(params_in),
         param_oids=tuple(oids),
         result_binary=True,
         cacheable=False,
@@ -77,11 +69,11 @@ def encode_probe_wire(probe: PreparedProbe) -> WireStmt:
 
 
 def decode_probe_hits(res: WireStmtResult) -> list[bool]:
-    if not res.raw_rows or not res.columns:
+    if not res.rows or not res.columns:
         return []
-    col_oids = tuple(c.type_oid for c in res.columns)
-    col_fmts = tuple(c.format_code for c in res.columns)
-    row = decode_data_row(res.raw_rows[0], col_oids, col_fmts)
+    row = res.rows[0]
+    if not isinstance(row, (list, tuple)):
+        return [bool(row)]
     if len(row) == 1 and isinstance(row[0], (list, tuple)):
         return [bool(v) for v in row[0]]
     return [bool(v) for v in row]
@@ -96,18 +88,14 @@ def merge_probe_flushes(
     if not flushes and err_sqlstate is None:
         return None
     stmts: list[ExecutedStmtInfo] = []
-    tx_b = rx_b = wall = 0
+    wall = 0
     for f in flushes:
         stmts.extend(f.statements)
-        tx_b += f.bytes_sent
-        rx_b += f.bytes_recv
         wall += f.wall_us
     if not stmts and err_sqlstate is None:
         return None
     return BatchFlushSummary(
         sync_count=1,
-        bytes_sent=tx_b,
-        bytes_recv=rx_b,
         wall_us=max(1, wall),
         statements=tuple(stmts),
         error_sqlstate=err_sqlstate,
@@ -177,10 +165,7 @@ class _ConnSilentExecutor:
         else:
             res = (await self._conn.execute_batch([wire]))[0]
 
-        col_oids = tuple(c.type_oid for c in res.columns)
-        col_fmts = tuple(c.format_code for c in res.columns)
-        rows = [decode_data_row(raw, col_oids, col_fmts) for raw in res.raw_rows]
-        return rows, res.rows_affected
+        return res.rows, res.rows_affected
 
 
 async def lookup_safe_functions(
