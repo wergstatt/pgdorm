@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Parameter
+import typer
 
 from _compat import frozendict
 from release import Version, read_project_version
@@ -188,42 +188,64 @@ def cmd_old_examples(tag: str, pytest_args: list[str]) -> int:
         return subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False).returncode
 
 
-_APP = App(name="tools/compat.py", help=__doc__)
+_APP = typer.Typer(
+    name="tools/compat.py",
+    help=__doc__,
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    no_args_is_help=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
 @_APP.command(name="api", help="Run griffe public-API diff against a release tag.")
 def _cli_api(
     *,
-    tag: Annotated[str | None, Parameter(help="Release tag (default: latest v* tag).")] = None,
-) -> int:
+    tag: Annotated[
+        str | None, typer.Option("--tag", help="Release tag (default: latest v* tag).")
+    ] = None,
+) -> None:
     target = tag or latest_tag()
     if target is None:
         print("compat api: no reachable v* release tag on current branch; skipping.")
-        return 0
-    return cmd_api(target)
+        return
+    rc = cmd_api(target)
+    if rc != 0:
+        raise typer.Exit(rc)
 
 
 @_APP.command(
     name="old-examples",
     help="Run a release tag's executable examples against HEAD.",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
 )
 def _cli_old_examples(
-    *pytest_args: Annotated[
-        str,
-        Parameter(allow_leading_hyphen=True, help="Extra arguments forwarded to pytest."),
-    ],
-    tag: Annotated[str | None, Parameter(help="Release tag (default: latest v* tag).")] = None,
-) -> int:
+    ctx: typer.Context,
+    *,
+    tag: Annotated[
+        str | None, typer.Option("--tag", help="Release tag (default: latest v* tag).")
+    ] = None,
+) -> None:
     target = tag or latest_tag()
     if target is None:
         print("compat old-examples: no reachable v* release tag on current branch; skipping.")
-        return 0
-    return cmd_old_examples(target, list(pytest_args))
+        return
+    rc = cmd_old_examples(target, list(ctx.args))
+    if rc != 0:
+        raise typer.Exit(rc)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

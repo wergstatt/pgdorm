@@ -321,3 +321,6 @@ def test_check_msg_validates_conventional_commits(tmp_path: Path) -> None:
     ):
         msg_file.write_text(invalid, encoding="utf-8")
         assert release_main(["check-msg", str(msg_file)]) == 1
+
+    # Invalid git rev range fails cleanly with exit code 1 (no traceback).
+    assert release_main(["check-commits", "--range", "nonexistent_ref_xyz..HEAD"]) == 1

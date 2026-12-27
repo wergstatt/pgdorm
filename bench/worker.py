@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlparse
 
-from cyclopts import App, Parameter
+import typer
 
 from bench.adapters import load_adapter
 from bench.base import (
@@ -607,24 +607,29 @@ async def run_worker(
             await cast(Callable[[], Awaitable[None]], shutdown_fn)()
 
 
-_APP = App(
+_APP = typer.Typer(
     name="python -m bench.worker",
     help="Isolated per-ORM benchmark worker.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
     *,
-    adapter: Annotated[str, Parameter(help="ORM adapter slug.")],
-    dsn: Annotated[str, Parameter(help="PostgreSQL DSN.")],
-    scenarios: Annotated[str, Parameter(help="Comma-separated scenario slugs.")],
-    out: Annotated[Path, Parameter(help="Output JSON path for this worker.")],
-    scale: Annotated[Literal["quick", "full"], Parameter(help="Dataset scale.")] = "full",
-    repeats: Annotated[int | None, Parameter(help="Override repeat count.")] = None,
-    warmup: Annotated[int | None, Parameter(help="Override warmup count.")] = None,
+    adapter: Annotated[str, typer.Option("--adapter", help="ORM adapter slug.")],
+    dsn: Annotated[str, typer.Option("--dsn", help="PostgreSQL DSN.")],
+    scenarios: Annotated[str, typer.Option("--scenarios", help="Comma-separated scenario slugs.")],
+    out: Annotated[Path, typer.Option("--out", help="Output JSON path for this worker.")],
+    scale: Annotated[
+        Literal["quick", "full"], typer.Option("--scale", help="Dataset scale.")
+    ] = "full",
+    repeats: Annotated[int | None, typer.Option("--repeats", help="Override repeat count.")] = None,
+    warmup: Annotated[int | None, typer.Option("--warmup", help="Override warmup count.")] = None,
     allow_debug: Annotated[
-        bool, Parameter(negative="", help="No-op compatibility flag for pure-Python pgdorm.")
+        bool, typer.Option("--allow-debug", help="No-op compatibility flag for pure-Python pgdorm.")
     ] = False,
 ) -> None:
     if adapter == "pgdorm":
@@ -634,9 +639,18 @@ def _run_cli(
     out.write_text(json.dumps(asyncio.run(coro), indent=2) + "\n", encoding="utf-8")
 
 
-def main(argv: Sequence[str] | None = None) -> None:
-    _APP(list(argv) if argv is not None else None, result_action="return_value")
+def main(argv: Sequence[str] | None = None) -> int:
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

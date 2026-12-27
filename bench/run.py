@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from cyclopts import App, Parameter
+import typer
 
 from bench.adapters import ADAPTER_ORDER
 from bench.base import RLS_ROLE
@@ -286,28 +286,35 @@ def _print_adapter_summary(data: dict[str, Any]) -> None:
             )
 
 
-_APP = App(
+_APP = typer.Typer(
     name="python -m bench.run",
     help="Run opinionated PostgreSQL 18+ ORM benchmarks.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
     *,
-    scale: Annotated[Literal["quick", "full"], Parameter(help="Benchmark dataset scale.")] = "full",
-    adapters: Annotated[str, Parameter(help="Comma-separated adapters to run.")] = ",".join(
-        ADAPTER_ORDER
-    ),
-    scenarios: Annotated[str, Parameter(help="Comma-separated scenario slugs.")] = ",".join(
-        ALL_SCENARIOS
-    ),
-    repeats: Annotated[int | None, Parameter(help="Override repeat count.")] = None,
-    warmup: Annotated[int | None, Parameter(help="Override warmup count.")] = None,
-    dsn: Annotated[str | None, Parameter(help="Existing PostgreSQL 18+ DSN.")] = None,
-    output: Annotated[Path, Parameter(help="Output JSON report path.")] = DEFAULT_OUTPUT,
+    scale: Annotated[
+        Literal["quick", "full"], typer.Option("--scale", help="Benchmark dataset scale.")
+    ] = "full",
+    adapters: Annotated[
+        str, typer.Option("--adapters", help="Comma-separated adapters to run.")
+    ] = ",".join(ADAPTER_ORDER),
+    scenarios: Annotated[
+        str, typer.Option("--scenarios", help="Comma-separated scenario slugs.")
+    ] = ",".join(ALL_SCENARIOS),
+    repeats: Annotated[int | None, typer.Option("--repeats", help="Override repeat count.")] = None,
+    warmup: Annotated[int | None, typer.Option("--warmup", help="Override warmup count.")] = None,
+    dsn: Annotated[str | None, typer.Option("--dsn", help="Existing PostgreSQL 18+ DSN.")] = None,
+    output: Annotated[
+        Path, typer.Option("--output", help="Output JSON report path.")
+    ] = DEFAULT_OUTPUT,
     allow_debug: Annotated[
-        bool, Parameter(negative="", help="No-op compatibility flag for pure-Python pgdorm.")
+        bool, typer.Option("--allow-debug", help="No-op compatibility flag for pure-Python pgdorm.")
     ] = False,
 ) -> None:
     adapter_list = [a.strip() for a in adapters.split(",") if a.strip()]
@@ -353,9 +360,18 @@ def _run_cli(
     print(f"\nWrote {output}")
 
 
-def main(argv: Sequence[str] | None = None) -> None:
-    _APP(list(argv) if argv is not None else None, result_action="return_value")
+def main(argv: Sequence[str] | None = None) -> int:
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -5,7 +5,7 @@ Runs headless Chrome (system Chrome channel via Playwright) + axe-core across ev
 workers, plus targeted layout and night-shift code-theme assertions.
 
 Usage:
-    uvx --with cyclopts --with playwright --with axe-playwright-python \
+    uvx --with typer --with playwright --with axe-playwright-python \
         python tools/docs_a11y_check.py
 """
 
@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlparse
 
-from cyclopts import App, Parameter
+import typer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SITE_DIR = REPO_ROOT / "site"
@@ -323,20 +323,26 @@ def _select_paths(all_paths: list[str], *, full: bool) -> list[str]:
     return chosen or all_paths
 
 
-_APP = App(name="docs_a11y_check.py", help="Docs a11y & responsive DOM audit.")
+_APP = typer.Typer(
+    name="docs_a11y_check.py",
+    help="Docs a11y & responsive DOM audit.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
     *,
     audit_all: Annotated[
         bool,
-        Parameter(name="--all", negative="", help="Audit every page in sitemap.xml."),
+        typer.Option("--all", help="Audit every page in sitemap.xml."),
     ] = False,
-) -> int:
+) -> None:
     if not (SITE_DIR / "index.html").is_file():
         print("FAIL: site/index.html missing; run `mkdocs build --strict` first.", file=sys.stderr)
-        return 1
+        raise typer.Exit(1)
     all_paths = _discover_paths(SITE_DIR)
     full_audit = audit_all or _theme_or_layout_changed()
     paths = _select_paths(all_paths, full=full_audit)
@@ -352,18 +358,25 @@ def _run_cli(
             print(f"  - {err}", file=sys.stderr)
         if len(errors) > 30:
             print(f"  ... and {len(errors) - 30} more", file=sys.stderr)
-        return 1
+        raise typer.Exit(1)
 
     scope = "full" if full_audit else "representative"
     print(
         f"OK: {len(paths)} {scope} pages x 3 modes passed axe-core + layout + night-shift checks."
     )
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
-from cyclopts import App, Parameter
+import typer
 
 from bench.base import RLS_ROLE
 from bench.metrics import ensure_release_pgdorm
@@ -184,62 +184,77 @@ def _run_check(dsn: str, *, check_cpu: bool) -> int:
     return 0
 
 
-_APP = App(
+_APP = typer.Typer(
     name="python -m bench.check",
     help="Verify pgdorm benchmark architectural invariants.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
     *,
-    dsn: Annotated[str | None, Parameter(help="Optional existing PostgreSQL 18+ DSN.")] = None,
+    dsn: Annotated[
+        str | None, typer.Option("--dsn", help="Optional existing PostgreSQL 18+ DSN.")
+    ] = None,
     check_cpu: Annotated[
         bool,
-        Parameter(
-            negative="",
+        typer.Option(
+            "--check-cpu",
             help=(
                 "Also enforce hardware CPU instruction ratchet against "
                 "bench/results.json (release)."
             ),
         ),
     ] = False,
-) -> int:
+) -> None:
     target_dsn = dsn or os.environ.get("PGDORM_TEST_DSN")
     if target_dsn:
-        return _run_check(target_dsn, check_cpu=check_cpu)
-
-    with postgres_container(
-        image=PG19_IMAGE,
-        password="pgdorm_bench_password",
-        command="postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off",
-    ) as pg_ctr:
-        pg_ctr.exec(
-            [
-                "psql",
-                "-U",
-                "postgres",
-                "-d",
-                "pgdorm",
-                "-c",
-                (
-                    f"CREATE ROLE {RLS_ROLE} NOLOGIN NOBYPASSRLS; "
-                    f"GRANT pg_read_all_data, pg_write_all_data TO {RLS_ROLE}; "
-                    f"ALTER DEFAULT PRIVILEGES FOR ROLE postgres "
-                    f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {RLS_ROLE};"
-                ),
-            ]
-        )
-        container_dsn = (
-            f"postgresql://postgres:pgdorm_bench_password@"
-            f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/pgdorm"
-        )
-        return _run_check(container_dsn, check_cpu=check_cpu)
+        rc = _run_check(target_dsn, check_cpu=check_cpu)
+    else:
+        with postgres_container(
+            image=PG19_IMAGE,
+            password="pgdorm_bench_password",
+            command="postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off",
+        ) as pg_ctr:
+            pg_ctr.exec(
+                [
+                    "psql",
+                    "-U",
+                    "postgres",
+                    "-d",
+                    "pgdorm",
+                    "-c",
+                    (
+                        f"CREATE ROLE {RLS_ROLE} NOLOGIN NOBYPASSRLS; "
+                        f"GRANT pg_read_all_data, pg_write_all_data TO {RLS_ROLE}; "
+                        f"ALTER DEFAULT PRIVILEGES FOR ROLE postgres "
+                        f"GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO {RLS_ROLE};"
+                    ),
+                ]
+            )
+            container_dsn = (
+                f"postgresql://postgres:pgdorm_bench_password@"
+                f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/pgdorm"
+            )
+            rc = _run_check(container_dsn, check_cpu=check_cpu)
+    if rc != 0:
+        raise typer.Exit(rc)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

@@ -6,38 +6,29 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Parameter
+import typer
 
 from archmap.metrics import load_budget
 from pgdorm.testing import SqlCoverageReport
 
-_APP = App(name="sql_cov_combine.py", help=__doc__)
+_APP = typer.Typer(
+    name="sql_cov_combine.py",
+    help=__doc__,
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ExportPaths:
     """Optional output paths for combined SQL branch coverage artifacts."""
 
-    json_out: Annotated[
-        Path | None,
-        Parameter(help="Optional path to write the merged SQL coverage JSON report."),
-    ] = None
-    lcov_out: Annotated[
-        Path | None,
-        Parameter(help="Optional path to write the merged LCOV tracefile."),
-    ] = None
-    cobertura_out: Annotated[
-        Path | None,
-        Parameter(help="Optional path to write the merged Cobertura XML report."),
-    ] = None
-    codequality_out: Annotated[
-        Path | None,
-        Parameter(help="Optional path to write the GitLab Code Quality JSON report."),
-    ] = None
-    probes_out: Annotated[
-        Path | None,
-        Parameter(help="Optional path to write the auditable SQL coverage probes file."),
-    ] = None
+    json_out: Path | None = None
+    lcov_out: Path | None = None
+    cobertura_out: Path | None = None
+    codequality_out: Path | None = None
+    probes_out: Path | None = None
 
 
 def _write_text(path: Path, content: str) -> None:
@@ -124,35 +115,88 @@ def combine_sql_coverage(
     return report, threshold, None
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
-    *inputs: Annotated[Path, Parameter(help="SQL coverage JSON report files to merge.")],
-    exports: Annotated[ExportPaths, Parameter(name="*")] = ExportPaths(),
+    inputs: Annotated[list[Path], typer.Argument(help="SQL coverage JSON report files to merge.")],
+    *,
+    json_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--json-out", help="Optional path to write the merged SQL coverage JSON report."
+        ),
+    ] = None,
+    lcov_out: Annotated[
+        Path | None,
+        typer.Option("--lcov-out", help="Optional path to write the merged LCOV tracefile."),
+    ] = None,
+    cobertura_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--cobertura-out", help="Optional path to write the merged Cobertura XML report."
+        ),
+    ] = None,
+    codequality_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--codequality-out", help="Optional path to write the GitLab Code Quality JSON report."
+        ),
+    ] = None,
+    probes_out: Annotated[
+        Path | None,
+        typer.Option(
+            "--probes-out", help="Optional path to write the auditable SQL coverage probes file."
+        ),
+    ] = None,
     base_dir: Annotated[
         Path | None,
-        Parameter(help="Base directory for repo-relative POSIX paths in exported reports."),
+        typer.Option(
+            "--base-dir",
+            help="Base directory for repo-relative POSIX paths in exported reports.",
+        ),
     ] = None,
     fail_under: Annotated[
         float | None,
-        Parameter(help="Minimum SQL branch coverage % (defaults to budget.toml sql_branch_cov)."),
+        typer.Option(
+            "--fail-under",
+            help="Minimum SQL branch coverage % (defaults to budget.toml sql_branch_cov).",
+        ),
     ] = None,
     fail_on_probe_error: Annotated[
         bool,
-        Parameter(help="Fail if any query recorded SQL coverage probe errors."),
+        typer.Option(
+            "--fail-on-probe-error/--no-fail-on-probe-error",
+            help="Fail if any query recorded SQL coverage probe errors.",
+        ),
     ] = True,
     fail_on_unprobeable: Annotated[
         bool,
-        Parameter(help="Fail if any unprobeable query lacks .allow_unprobeable(reason=...)."),
+        typer.Option(
+            "--fail-on-unprobeable/--no-fail-on-unprobeable",
+            help="Fail if any unprobeable query lacks .allow_unprobeable(reason=...).",
+        ),
     ] = False,
     fail_on_stale_ack: Annotated[
         bool,
-        Parameter(help="Fail if any now-probeable query carries a stale .allow_unprobeable(...)."),
+        typer.Option(
+            "--fail-on-stale-ack/--no-fail-on-stale-ack",
+            help="Fail if any now-probeable query carries a stale .allow_unprobeable(...).",
+        ),
     ] = False,
     show_missing: Annotated[
         bool,
-        Parameter(help="Print missed SQL branches in the terminal summary."),
+        typer.Option(
+            "--show-missing/--no-show-missing",
+            help="Print missed SQL branches in the terminal summary.",
+        ),
     ] = True,
-) -> int:
+) -> None:
+    exports = ExportPaths(
+        json_out=json_out,
+        lcov_out=lcov_out,
+        cobertura_out=cobertura_out,
+        codequality_out=codequality_out,
+        probes_out=probes_out,
+    )
     report, threshold, failure = combine_sql_coverage(
         inputs,
         exports=exports,
@@ -165,17 +209,24 @@ def _run_cli(
     print(report.format_term(show_missing=show_missing, base_dir=base_dir))
     if failure is not None:
         print(f"FAIL: {failure}", file=sys.stderr)
-        return 1
+        raise typer.Exit(1)
     print(
         f"OK: Combined SQL branch coverage {report.covered_branches}/{report.total_branches} "
         f"({report.coverage_pct:.2f}% >= floor {threshold:.1f}%)."
     )
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

@@ -18,11 +18,12 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Parameter
+import typer
 
 from cg_offline import extract_repository
 
@@ -31,7 +32,13 @@ GITLAB_REPO = "wergstatt/pgdorm"
 AGENTS_LABEL = "agents-md"
 _CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
 
-app = App(help="Inspect queued AGENTS.md proposals and codebase-accessibility status.")
+app = typer.Typer(
+    name="agents_status.py",
+    help="Inspect queued AGENTS.md proposals and codebase-accessibility status.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -143,12 +150,7 @@ def format_proposal_body(*, target: str, friction: str, proposal: str) -> str:
     )
 
 
-@app.default
-def status(
-    *,
-    root: Annotated[Path, Parameter(help="Repository root directory.")] = REPO_ROOT,
-    repo: Annotated[str, Parameter(help="GitLab repo slug.")] = GITLAB_REPO,
-) -> int:
+def status(*, root: Path = REPO_ROOT, repo: str = GITLAB_REPO) -> int:
     """Show AGENTS.md files, CodeGraph index stats, and queued GitLab proposals."""
     resolved = root.resolve()
     files = list_agents_files(resolved)
@@ -178,24 +180,43 @@ def status(
     return 0
 
 
-@app.command
+@app.callback(invoke_without_command=True)
+def _cmd_status(
+    ctx: typer.Context,
+    *,
+    root: Annotated[Path, typer.Option("--root", help="Repository root directory.")] = REPO_ROOT,
+    repo: Annotated[str, typer.Option("--repo", help="GitLab repo slug.")] = GITLAB_REPO,
+) -> None:
+    """Show AGENTS.md files, CodeGraph index stats, and queued GitLab proposals."""
+    if ctx.invoked_subcommand is not None:
+        return
+    rc = status(root=root, repo=repo)
+    if rc != 0:
+        raise typer.Exit(rc)
+
+
+@app.command(name="propose")
 def propose(
     *,
-    target: Annotated[str, Parameter(help="Target AGENTS.md path (e.g. python/pgdorm/AGENTS.md).")],
-    title: Annotated[str, Parameter(help="Short proposal summary.")],
-    friction: Annotated[str, Parameter(help="Concrete friction observed (include file:line).")],
-    proposal: Annotated[str, Parameter(help="Proposed 1-2 line edit.")],
-    repo: Annotated[str, Parameter(help="GitLab repo slug.")] = GITLAB_REPO,
+    target: Annotated[
+        str, typer.Option("--target", help="Target AGENTS.md path (e.g. python/pgdorm/AGENTS.md).")
+    ],
+    title: Annotated[str, typer.Option("--title", help="Short proposal summary.")],
+    friction: Annotated[
+        str, typer.Option("--friction", help="Concrete friction observed (include file:line).")
+    ],
+    proposal: Annotated[str, typer.Option("--proposal", help="Proposed 1-2 line edit.")],
+    repo: Annotated[str, typer.Option("--repo", help="GitLab repo slug.")] = GITLAB_REPO,
     dry_run: Annotated[
-        bool, Parameter(help="Print the issue payload without creating it.")
+        bool, typer.Option("--dry-run", help="Print the issue payload without creating it.")
     ] = False,
-) -> int:
+) -> None:
     """File a structured `agents-md` proposal issue on GitLab for `/grill-me` review."""
     full_title = f"AGENTS.md ({target}): {title}"
     body = format_proposal_body(target=target, friction=friction, proposal=proposal)
     if dry_run:
         print(f"Title: {full_title}\nLabel: {AGENTS_LABEL}\n\n{body}")
-        return 0
+        return
     proc = subprocess.run(
         [
             "glab",
@@ -213,8 +234,22 @@ def propose(
         ],
         check=False,
     )
-    return proc.returncode
+    if proc.returncode != 0:
+        raise typer.Exit(proc.returncode)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    cmd = typer.main.get_command(app)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=app.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(app())
+    raise SystemExit(main())

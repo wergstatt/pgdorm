@@ -95,6 +95,8 @@ def test_dag_rejects_cycles_and_filter_pulls_deps() -> None:
     by_name = {t.name: t for t in tasks}
     selected = filter_tasks(tasks, only={"docs-a11y"})
     assert [t.name for t in selected] == ["mkdocs-build", "docs-a11y"]
+    assert "typer" in by_name["docs-a11y"].cmd
+    assert "cyclopts" not in by_name["docs-a11y"].cmd
     assert "coverage-combine" in by_name
     assert "sql-coverage-combine" in by_name
     assert set(by_name["sql-coverage-combine"].deps) == {

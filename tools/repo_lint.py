@@ -12,7 +12,7 @@ from functools import cache
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Parameter
+import typer
 
 from repo_lint_rules import (
     ALLOWED_BINARIES,
@@ -260,16 +260,21 @@ def lint_repo(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS) -> tup
     return report.file_count, [i.format() for i in report.issues]
 
 
-_APP = App(
+_APP = typer.Typer(
     name="repo_lint.py",
     help="Single-pass AST linter for subprocess allowlist and Python 3.14+ invariants.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
-    *dirs: Annotated[str, Parameter(help="Optional subdirectories to scan.")],
-) -> int:
+    dirs: Annotated[
+        list[str] | None, typer.Argument(help="Optional subdirectories to scan.")
+    ] = None,
+) -> None:
     t0 = time.monotonic()
     count, errors = lint_repo(dirs=dirs or SCAN_DIRS)
     elapsed = time.monotonic() - t0
@@ -277,14 +282,21 @@ def _run_cli(
         print(f"Repo lint failed ({len(errors)} issue(s) across {count} files):", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
-        return 1
+        raise typer.Exit(1)
     print(f"OK: {count} Python file(s) passed repo_lint in {elapsed:.2f}s.")
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

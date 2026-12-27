@@ -283,7 +283,7 @@ verify-release:
       fi
   script:
     - git fetch --tags || true
-    - uv run --no-project --with packaging --with cyclopts python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env --write-verify-suite verify-suite.yml
+    - uv run --no-project --with packaging --with typer python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env --write-verify-suite verify-suite.yml
     - cat release.env
     - cat release_notes.md
   artifacts:
@@ -400,7 +400,7 @@ wheel-smoke-test:
   before_script:
     - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
   script:
-    - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode dev
+    - uv run --no-project --with typer python3 tools/dist_smoke_check.py --dist-dir dist --mode dev
     - |
       SMOKE_DIR="$(mktemp -d)"
       trap 'rm -rf "$SMOKE_DIR"' EXIT
@@ -467,7 +467,7 @@ release-smoke-test:
   before_script:
     - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
   script:
-    - uv run --no-project --with cyclopts python3 tools/dist_smoke_check.py --dist-dir dist --mode release
+    - uv run --no-project --with typer python3 tools/dist_smoke_check.py --dist-dir dist --mode release
     - |
       SMOKE_DIR="$(mktemp -d)"
       trap 'rm -rf "$SMOKE_DIR"' EXIT

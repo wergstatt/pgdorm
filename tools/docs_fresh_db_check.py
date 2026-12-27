@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit, urlunsplit
 
-from cyclopts import App, Parameter
+import typer
 
 import pgdorm as pgd
 from pgdorm.testing import postgres_container
@@ -88,18 +88,24 @@ async def _run_all(examples: list[Path], base_dsn: str) -> list[str]:
     return failures
 
 
-_APP = App(name="docs_fresh_db_check.py", help="Verify all examples on a fresh PG 19 DB.")
+_APP = typer.Typer(
+    name="docs_fresh_db_check.py",
+    help="Verify all examples on a fresh PG 19 DB.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
     *,
-    dsn: Annotated[str | None, Parameter(help="Existing PG 19 DSN.")] = None,
-) -> int:
+    dsn: Annotated[str | None, typer.Option("--dsn", help="Existing PG 19 DSN.")] = None,
+) -> None:
     examples = discover_examples()
     if not examples:
         print("FAIL: no example scripts found in examples/", file=sys.stderr)
-        return 1
+        raise typer.Exit(1)
 
     external_dsn = dsn or os.environ.get("PGDORM_TEST_DSN")
     if external_dsn:
@@ -147,17 +153,24 @@ def _run_cli(
         )
         for msg in failures:
             print(f"  - {msg}", file=sys.stderr)
-        return 1
+        raise typer.Exit(1)
 
     print(
         f"OK: all {len(examples)} examples passed on a fresh PG 19 DB (first-shift.md setup only)."
     )
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

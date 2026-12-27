@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Parameter
+import typer
 
 from pgdorm.codegraph import (
     ENV_DSN_VAR,
@@ -41,7 +41,13 @@ from pgdorm.runtime import Pool, PoolConfig
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MAX_TEST_HOPS = 4
 
-app = App(help="CodeGraph-backed symbol impact analysis and fast inner-loop test runner.")
+app = typer.Typer(
+    name="impact.py",
+    help="CodeGraph-backed symbol impact analysis and fast inner-loop test runner.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -296,24 +302,51 @@ def _run_commands(root: Path, cmds: Sequence[tuple[str, list[str]]]) -> int:
     return 0
 
 
-_FILES_OPT = Parameter(consume_multiple=True, help="Workspace-relative file paths.")
-_SYMBOL_OPT = Parameter(consume_multiple=True, help="Symbol names to analyze.")
-_FROM_OPT = Parameter(name="--from", help="Diff base revision.")
-_JSON_OPT = Parameter(name="--json", help="Emit machine-readable JSON.")
+_MULTI_OPT_FLAGS: frozenset[str] = frozenset({"--files", "--symbol"})
 
 
-@app.default
-def main(
+def _expand_multi_opts(args: Sequence[str]) -> list[str]:
+    """Allow both `--files a b` and `--files a --files b`."""
+    out: list[str] = []
+    i = 0
+    while i < len(args):
+        tok = args[i]
+        out.append(tok)
+        if tok in _MULTI_OPT_FLAGS:
+            i += 1
+            if i < len(args) and not args[i].startswith("-"):
+                out.append(args[i])
+                i += 1
+                while i < len(args) and not args[i].startswith("-"):
+                    out.extend((tok, args[i]))
+                    i += 1
+            continue
+        i += 1
+    return out
+
+
+@app.command()
+def _run_cli(
     *,
-    files: Annotated[list[str] | None, _FILES_OPT] = None,
-    symbol: Annotated[list[str] | None, _SYMBOL_OPT] = None,
-    from_rev: Annotated[str | None, _FROM_OPT] = None,
-    stack: bool = False,
-    root: Path = REPO_ROOT,
-    run: bool = False,
-    integration: bool = False,
-    as_json: Annotated[bool, _JSON_OPT] = False,
-) -> int:
+    files: Annotated[
+        list[str] | None, typer.Option("--files", help="Workspace-relative file paths.")
+    ] = None,
+    symbol: Annotated[
+        list[str] | None, typer.Option("--symbol", help="Symbol names to analyze.")
+    ] = None,
+    from_rev: Annotated[str | None, typer.Option("--from", help="Diff base revision.")] = None,
+    stack: Annotated[
+        bool, typer.Option("--stack", help="Diff full current commit stack against main.")
+    ] = False,
+    root: Annotated[Path, typer.Option("--root", help="Repository root directory.")] = REPO_ROOT,
+    run: Annotated[
+        bool, typer.Option("--run", help="Run suggested fast inner-loop checks.")
+    ] = False,
+    integration: Annotated[
+        bool, typer.Option("--integration", help="Include impacted live-PG integration tests.")
+    ] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Emit machine-readable JSON.")] = False,
+) -> None:
     resolved_root = root.resolve()
     diff_range = ""
     if files:
@@ -336,12 +369,27 @@ def main(
     else:
         _print_report(report, include_integration=integration)
     if run:
-        return _run_commands(
+        rc = _run_commands(
             resolved_root,
             _build_commands(report, include_integration=integration),
         )
+        if rc != 0:
+            raise typer.Exit(rc)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    raw = list(argv) if argv is not None else sys.argv[1:]
+    cmd = typer.main.get_command(app)
+    try:
+        cmd.main(
+            args=_expand_multi_opts(raw),
+            prog_name=app.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(app())
+    raise SystemExit(main())

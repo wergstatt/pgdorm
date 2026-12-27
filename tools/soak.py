@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Protocol
 
-from cyclopts import App, Parameter
+import typer
 
 import pgdorm as pgd
 from pgdorm.testing import PG19_IMAGE, postgres_container
@@ -180,30 +180,48 @@ def _container_dsn(ctr: _PgContainerProto) -> str:
     return f"postgresql://{ctr.username}:{ctr.password}@{host}:{port}/{ctr.dbname}"
 
 
-_APP = App(name="tools/soak.py", help=__doc__)
+_APP = typer.Typer(
+    name="tools/soak.py",
+    help=__doc__,
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
     *,
     tx_count: Annotated[
-        int, Parameter(help="Total transactions to execute across concurrent workers.")
+        int,
+        typer.Option("--tx-count", help="Total transactions to execute across concurrent workers."),
     ] = 10_000,
-    concurrency: Annotated[int, Parameter(help="Concurrent asyncio worker tasks.")] = 16,
-    pool_size: Annotated[int, Parameter(help="Maximum connection pool size.")] = 8,
+    concurrency: Annotated[
+        int, typer.Option("--concurrency", help="Concurrent asyncio worker tasks.")
+    ] = 16,
+    pool_size: Annotated[
+        int, typer.Option("--pool-size", help="Maximum connection pool size.")
+    ] = 8,
     max_queries: Annotated[
-        int, Parameter(help="Recycle each pooled connection after this many queries.")
+        int,
+        typer.Option(
+            "--max-queries", help="Recycle each pooled connection after this many queries."
+        ),
     ] = 500,
     max_heap_growth_mb: Annotated[
-        float, Parameter(help="Maximum allowed tracemalloc Python heap growth in MiB.")
+        float,
+        typer.Option(
+            "--max-heap-growth-mb", help="Maximum allowed tracemalloc Python heap growth in MiB."
+        ),
     ] = 16.0,
     dsn: Annotated[
-        str | None, Parameter(help="Optional existing PostgreSQL DSN (skips container startup).")
+        str | None,
+        typer.Option("--dsn", help="Optional existing PostgreSQL DSN (skips container startup)."),
     ] = None,
-) -> int:
+) -> None:
     if tx_count <= 0 or concurrency <= 0 or pool_size <= 0 or max_queries <= 0:
         print("Error: numeric soak parameters must be positive.", file=sys.stderr)
-        return 2
+        raise typer.Exit(2)
 
     if dsn is not None:
         res = asyncio.run(
@@ -238,12 +256,19 @@ def _run_cli(
         f"peak={res.heap_peak_bytes / 1024:.1f} KiB | rtts={res.rtts_total}",
         flush=True,
     )
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

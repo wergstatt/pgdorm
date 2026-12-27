@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Parameter
+import typer
 
 from archmap.history import hotspots
 from archmap.loc_chart import LOC_CHART_SVG, write_loc_chart
@@ -31,9 +31,13 @@ def _write(path: Path, text: str) -> None:
         print(f"archmap: updated {rel(path)}")
 
 
-_APP = App(
+_APP = typer.Typer(
     name="archmap",
     help="Architecture maps, size & complexity ratchet, hotspots.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    no_args_is_help=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
@@ -41,12 +45,12 @@ _APP = App(
 def _update(
     *,
     accept_new_debt: Annotated[
-        bool, Parameter(negative="", help="Grandfather new overruns.")
+        bool, typer.Option("--accept-new-debt", help="Grandfather new overruns.")
     ] = False,
-) -> int:
+) -> None:
     if not graphviz_available():
         print("archmap: update needs Graphviz (`brew install graphviz`)")
-        return 1
+        raise typer.Exit(1)
     for d in DIAGRAMS:
         built = d.build()
         expected = stamp_text(built) if d.kind == "svg" else digest(built)
@@ -64,11 +68,12 @@ def _update(
     problems = budget_violations(load_budget())
     for p in problems:
         print(f"archmap: over budget: {p}")
-    return 1 if problems else 0
+    if problems:
+        raise typer.Exit(1)
 
 
 @_APP.command(name="check", help="Fail on stale diagrams or budget overruns.")
-def _check() -> int:
+def _check() -> None:
     problems = [f"stale diagram: {p}" for p in stale_diagrams()]
     problems += [f"stale snapshot section: {s}" for s in drift()]
     problems += [f"over budget: {p}" for p in budget_violations(load_budget())]
@@ -76,30 +81,36 @@ def _check() -> int:
         print(f"archmap: {p}")
     if problems:
         print("archmap: run `uv run --no-sync python tools/archmap update`")
-    return 1 if problems else 0
+        raise typer.Exit(1)
 
 
 @_APP.command(name="hotspots", help="Rank files by change frequency x complexity.")
 def _hotspots(
     *,
-    limit: Annotated[int, Parameter(help="Maximum rows to display.")] = 12,
-) -> int:
+    limit: Annotated[int, typer.Option("--limit", help="Maximum rows to display.")] = 12,
+) -> None:
     rows = [h for h in hotspots(limit=10_000) if h.path.endswith(".py")][:limit]
     print("\nPython hotspots (commits x cognitive)")
     print(f"{'score':>7} {'commits':>7} {'lines':>6} {'cogn.':>6}  path")
     for h in rows:
         cc = "-" if h.complexity is None else str(h.complexity)
         print(f"{h.score:>7} {h.revisions:>7} {h.lines:>6} {cc:>6}  {h.path}")
-    return 0
 
 
 @_APP.command(name="loc-chart", help="Render the codebase SLOC sunburst SVG.")
-def _loc_chart() -> int:
+def _loc_chart() -> None:
     write_loc_chart()
     print(f"archmap: rendered {rel(LOC_CHART_SVG)}")
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0

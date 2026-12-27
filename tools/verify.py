@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal, Protocol, runtime_checkable
 
-from cyclopts import App, Parameter
+import typer
 
 from verify_tasks import SHARED_PG_TASKS, TaskSpec, build_tasks, filter_tasks, xdist_workers
 
@@ -226,7 +226,13 @@ def _print_summary(results: Sequence[TaskResult], wall_s: float) -> int:
     return 0
 
 
-_APP = App(name="tools/verify.py", help="Parallel fail-slow DAG verifier for pgdorm.")
+_APP = typer.Typer(
+    name="tools/verify.py",
+    help="Parallel fail-slow DAG verifier for pgdorm.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
 _SHARED_PG_BOOTSTRAP = """
@@ -306,29 +312,34 @@ def _shared_pg_server(needed: bool) -> Generator[tuple[str | None, str | None]]:
         yield dsn, str(ctr.get_wrapped_container().id)
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
     *,
     stage: Annotated[
-        Literal["pre-commit", "pre-push"], Parameter(help="Verification stage to run.")
+        Literal["pre-commit", "pre-push"],
+        typer.Option("--stage", help="Verification stage to run."),
     ] = "pre-push",
-    jobs: Annotated[
-        int, Parameter(name=("-j", "--jobs"), help="Weight budget (default: CPUs).")
-    ] = 0,
+    jobs: Annotated[int, typer.Option("-j", "--jobs", help="Weight budget (default: CPUs).")] = 0,
     fail_fast: Annotated[
-        bool, Parameter(negative="", help="Stop launching new tasks on fail.")
+        bool, typer.Option("--fail-fast", help="Stop launching new tasks on fail.")
     ] = False,
-    only: Annotated[str, Parameter(help="Comma-separated task names (pulls in deps).")] = "",
-    skip: Annotated[str, Parameter(help="Comma-separated task names to omit.")] = "",
-) -> int:
+    only: Annotated[
+        str, typer.Option("--only", help="Comma-separated task names (pulls in deps).")
+    ] = "",
+    skip: Annotated[str, typer.Option("--skip", help="Comma-separated task names to omit.")] = "",
+) -> None:
     cpus = jobs if jobs > 0 else (os.cpu_count() or 4)
     only_set = {s.strip() for s in only.split(",") if s.strip()} or None
     skip_set = {s.strip() for s in skip.split(",") if s.strip()} or None
     with tempfile.TemporaryDirectory(prefix="pgdorm-verify-cov-") as tmp:
         cov_dir = Path(tmp)
-        probe = filter_tasks(
-            build_tasks(stage=stage, cpus=cpus, cov_dir=cov_dir), only=only_set, skip=skip_set
-        )
+        try:
+            probe = filter_tasks(
+                build_tasks(stage=stage, cpus=cpus, cov_dir=cov_dir), only=only_set, skip=skip_set
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            raise typer.Exit(2) from exc
         need_pg = stage == "pre-push" and any(t.name in SHARED_PG_TASKS for t in probe)
         with _shared_pg_server(need_pg) as (pg_dsn, pg_cid):
             tasks = filter_tasks(
@@ -351,12 +362,22 @@ def _run_cli(
             results = run_dag(
                 tasks, max_weight=max(3, cpus), fail_fast=fail_fast, on_result=_print_result
             )
-            return _print_summary(results, time.monotonic() - t0)
+            rc = _print_summary(results, time.monotonic() - t0)
+            if rc != 0:
+                raise typer.Exit(rc)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

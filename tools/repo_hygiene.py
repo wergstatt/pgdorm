@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Parameter
+import typer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -186,40 +186,50 @@ def list_tracked_and_staged_files(root: Path = REPO_ROOT) -> list[Path]:
     return [Path(p.decode("utf-8")) for p in res.stdout.split(b"\x00") if p]
 
 
-_APP = App(
+_APP = typer.Typer(
     name="repo_hygiene.py",
     help="Enforce file-type allowlist, size caps, and SVG hygiene on pgdorm.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
-    *paths: Annotated[
-        str,
-        Parameter(
+    paths: Annotated[
+        list[str] | None,
+        typer.Argument(
             help=(
                 "Optional relative file paths to check (defaults to all tracked/non-ignored files)."
             )
         ),
-    ],
-) -> int:
+    ] = None,
+) -> None:
     targets = [Path(p) for p in paths] if paths else list_tracked_and_staged_files()
     errors = check_files(targets)
     if errors:
         print(f"Repo hygiene failed ({len(errors)} issue(s)):", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
-        return 1
+        raise typer.Exit(1)
     total_kb = (
         sum((REPO_ROOT / p).stat().st_size for p in targets if (REPO_ROOT / p).is_file()) / 1024
     )
     print(f"OK: {len(targets)} file(s) passed repo hygiene ({total_kb:.1f} KiB total).")
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

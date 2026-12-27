@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Parameter
+import typer
 
 from subproc import REPO_ROOT, run_jj
 
@@ -28,9 +28,13 @@ DEFAULT_SOURCE = Path("/Users/jawerg/wergstatt/pgdorm")
 DEFAULT_WS_BASE = Path("/tmp/pgdorm-ws")  # noqa: S108
 _CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
 
-app = App(
+app = typer.Typer(
     name="ws.py",
     help="Create, seed, list, and clean isolated Jujutsu workspaces.",
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    no_args_is_help=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
@@ -257,78 +261,79 @@ def _cmd_seed(
     *,
     target: Annotated[
         Path | None,
-        Parameter(help="Target workspace directory (default: current directory)."),
+        typer.Option("--target", help="Target workspace directory (default: current directory)."),
     ] = None,
     source: Annotated[
         Path,
-        Parameter(help="Source repository providing `.venv/bin/pgdorm-codegraph`."),
+        typer.Option("--source", help="Source repository providing `.venv/bin/pgdorm-codegraph`."),
     ] = DEFAULT_SOURCE,
     sync: Annotated[
         bool,
-        Parameter(
-            negative="--no-sync",
+        typer.Option(
+            "--sync/--no-sync",
             help="Run `pgdorm-codegraph sync --root <target>` when PGDORM_CODEGRAPH_DSN is set.",
         ),
     ] = True,
-) -> int:
+) -> None:
     resolved_target = target if target is not None else Path.cwd()
     try:
         res = seed_workspace(target=resolved_target, source=source, sync_codegraph=sync)
     except (FileNotFoundError, RuntimeError) as exc:
         print(f"Seed failed: {exc}", file=sys.stderr)
-        return 1
+        raise typer.Exit(1) from exc
     print(_format_seed_summary(res))
-    return 0
 
 
 @app.command(name="add", help="Create and seed an isolated jj workspace under /tmp/pgdorm-ws.")
 def _cmd_add(
-    name: Annotated[str, Parameter(help="Workspace name (single directory segment).")],
+    name: Annotated[str, typer.Argument(help="Workspace name (single directory segment).")],
     *,
     rev: Annotated[
         str,
-        Parameter(name=["-r", "--rev"], help="Revision to check out (default: @)."),
+        typer.Option("-r", "--rev", help="Revision to check out (default: @)."),
     ] = "@",
-    base: Annotated[Path, Parameter(help="Parent directory for workspaces.")] = DEFAULT_WS_BASE,
+    base: Annotated[
+        Path, typer.Option("--base", help="Parent directory for workspaces.")
+    ] = DEFAULT_WS_BASE,
     source: Annotated[
         Path,
-        Parameter(help="Source repository providing `.venv/bin/pgdorm-codegraph`."),
+        typer.Option("--source", help="Source repository providing `.venv/bin/pgdorm-codegraph`."),
     ] = DEFAULT_SOURCE,
-) -> int:
+) -> None:
     try:
         res = add_workspace(name, rev=rev, base=base, source=source)
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         print(f"Workspace add failed: {exc}", file=sys.stderr)
-        return 1
+        raise typer.Exit(1) from exc
     print(_format_seed_summary(res))
-    return 0
 
 
 @app.command(name="list", help="List Jujutsu workspaces.")
-def _cmd_list() -> int:
+def _cmd_list() -> None:
     try:
         out = list_workspaces()
     except RuntimeError as exc:
         print(f"Workspace list failed: {exc}", file=sys.stderr)
-        return 1
+        raise typer.Exit(1) from exc
     print(out, end="" if out.endswith("\n") else "\n")
-    return 0
 
 
 @app.command(name="clean", help="Forget and remove one or all workspaces under /tmp/pgdorm-ws.")
 def _cmd_clean(
     name: Annotated[
         str | None,
-        Parameter(help="Workspace name to clean (omit to clean all under base)."),
+        typer.Argument(help="Workspace name to clean (omit to clean all under base)."),
     ] = None,
     *,
-    base: Annotated[Path, Parameter(help="Parent directory for workspaces.")] = DEFAULT_WS_BASE,
-) -> int:
+    base: Annotated[
+        Path, typer.Option("--base", help="Parent directory for workspaces.")
+    ] = DEFAULT_WS_BASE,
+) -> None:
     try:
         res = clean_workspaces(name, base=base)
     except ValueError as exc:
         print(f"Workspace clean failed: {exc}", file=sys.stderr)
-        return 1
+        raise typer.Exit(1) from exc
     if not res.removed:
         print(f"No workspaces found under {base}.")
     else:
@@ -337,12 +342,21 @@ def _cmd_clean(
         print(f"Warning (jj forget): {err}", file=sys.stderr)
     for warn in res.cg_warnings:
         print(f"Warning (codegraph drop-workspace): {warn}", file=sys.stderr)
-    return 1 if res.forgotten_errors else 0
+    if res.forgotten_errors:
+        raise typer.Exit(1)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = app(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(app)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=app.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
-from cyclopts import App, Parameter
+import typer
 
 MAX_SDIST_KIB = 1024.0
 MAX_DEV_WHEEL_MIB = 1.5
@@ -145,23 +145,40 @@ def check_wheels(dist_dir: Path, *, mode: str) -> list[Path]:
     return wheels
 
 
-_APP = App(name="dist_smoke_check.py", help=__doc__)
+_APP = typer.Typer(
+    name="dist_smoke_check.py",
+    help=__doc__,
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
     *,
-    dist_dir: Annotated[Path, Parameter(help="Directory containing built sdist and wheel(s).")],
-    mode: Annotated[Literal["dev", "release"], Parameter(help="Wheel validation mode.")],
-) -> int:
+    dist_dir: Annotated[
+        Path, typer.Option("--dist-dir", help="Directory containing built sdist and wheel(s).")
+    ],
+    mode: Annotated[
+        Literal["dev", "release"], typer.Option("--mode", help="Wheel validation mode.")
+    ],
+) -> None:
     check_sdist(dist_dir)
     check_wheels(dist_dir, mode=mode)
-    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

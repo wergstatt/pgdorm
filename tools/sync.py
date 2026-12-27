@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from cyclopts import App, Parameter
+import typer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -81,41 +81,57 @@ def run_plan(steps: Sequence[SyncStep], *, dry_run: bool = False, cwd: Path = RE
     return 0
 
 
-_APP = App(name="tools/sync.py", help=__doc__)
+_APP = typer.Typer(
+    name="tools/sync.py",
+    help=__doc__,
+    pretty_exceptions_show_locals=False,
+    add_completion=False,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
 
 
-@_APP.default
+@_APP.command()
 def _run_cli(
     *,
     fast: Annotated[
         bool,
-        Parameter(negative="", help="Run fast 0-Docker sync steps only (default)."),
+        typer.Option("--fast", help="Run fast 0-Docker sync steps only (default)."),
     ] = False,
     live: Annotated[
         bool,
-        Parameter(
-            negative="",
+        typer.Option(
+            "--live",
             help="Run live PG 19 snapshot updates before the fast sync steps.",
         ),
     ] = False,
     dry_run: Annotated[
         bool,
-        Parameter(
-            negative="",
+        typer.Option(
+            "--dry-run",
             help="Print the planned commands in order without executing them.",
         ),
     ] = False,
-) -> int:
+) -> None:
     if fast and live:
         print("Error: --fast and --live are mutually exclusive.", file=sys.stderr)
-        return 2
+        raise typer.Exit(2)
     plan = build_plan(live=live)
-    return run_plan(plan, dry_run=dry_run)
+    rc = run_plan(plan, dry_run=dry_run)
+    if rc != 0:
+        raise typer.Exit(rc)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    res: object = _APP(list(argv) if argv is not None else None, result_action="return_value")
-    return res if isinstance(res, int) else 0
+    cmd = typer.main.get_command(_APP)
+    try:
+        cmd.main(
+            args=list(argv) if argv is not None else None,
+            prog_name=_APP.info.name,
+            standalone_mode=True,
+        )
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    return 0
 
 
 if __name__ == "__main__":

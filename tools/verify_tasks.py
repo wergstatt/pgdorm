@@ -239,7 +239,7 @@ def build_tasks(
                 cmd=(
                     "uvx",
                     "--with",
-                    "cyclopts",
+                    "typer",
                     "--with",
                     "playwright",
                     "--with",
