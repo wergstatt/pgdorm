@@ -240,7 +240,7 @@ async def declarative_rbac_migrations(pool: pgd.Pool) -> None:
         f"rbac sync empty={plan.is_empty} roles={len(snap.roles)} "
         f"grants={len(snap.grants)} compiled_ops={len(compiled.steps)}"
     )
-    # => rbac sync empty=True roles=2 grants=12 compiled_ops=10
+    # => rbac sync empty=True roles=2 grants=14 compiled_ops=10
 
 
 async def setup(pool: pgd.Pool) -> tuple[int, int]:

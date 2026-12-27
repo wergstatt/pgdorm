@@ -70,7 +70,7 @@
     "fan_in": [
       [
         "pgdorm.model",
-        117
+        118
       ],
       [
         "pgdorm.enums",
@@ -86,7 +86,7 @@
       ],
       [
         "pgdorm.query",
-        48
+        50
       ]
     ],
     "fan_out": [
@@ -295,7 +295,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm.model",
-        6
+        7
       ],
       [
         "pgdorm.migrate._catalog",
@@ -370,7 +370,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.query",
-        6
+        8
       ],
       [
         "pgdorm.migrate._exec",

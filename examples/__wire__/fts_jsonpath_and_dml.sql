@@ -20,7 +20,7 @@ ORDER BY guest_review_id ASC
 -- flush · 1 RTT
 -- [1] → 2 rows
 WITH _pgd_inc_base AS MATERIALIZED (
-  SELECT title AS _c0, score AS _c1, guest_review_id AS _k0
+  SELECT title AS _c0, score AS _c1, guest_review_id AS _c2
   FROM desk.guest_review
   WHERE score >= $1
 )
@@ -30,12 +30,12 @@ LEFT JOIN (
   SELECT guest_review_tag.guest_review_id AS _k0, array_agg(guest_review_tag.tag ORDER BY guest_review_tag.tag ASC) AS _a0
   FROM desk.guest_review_tag AS guest_review_tag
   WHERE guest_review_tag.guest_review_id = ANY (ARRAY (
-    SELECT _pgd_inc_base._k0
+    SELECT _pgd_inc_base._c2
     FROM _pgd_inc_base
   ))
   GROUP BY guest_review_tag.guest_review_id
-) AS _inc_tags ON _inc_tags._k0 = _pgd_inc_base._k0
-ORDER BY _pgd_inc_base._k0 ASC
+) AS _inc_tags ON _inc_tags._k0 = _pgd_inc_base._c2
+ORDER BY _pgd_inc_base._c2 ASC
 
 -- flush · 1 RTT
 -- [1]
@@ -79,8 +79,8 @@ RETURNING title
 -- [1]
 UPDATE desk.guest_review
 SET
-  score = guest_review.score + $1,
-  featured = $2
+  featured = $1,
+  score = guest_review.score + $2
 FROM desk.guest
 WHERE guest_review.guest_id = guest.guest_id AND guest.peanut_points >= $3
 RETURNING guest_review.title, guest_review.score

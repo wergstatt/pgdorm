@@ -185,7 +185,7 @@ Open the transcript and notice `round trip 2 · 4 statements pipelined` — `BEG
 
 <!-- dorm:wire pipelining_prepared_stream -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 14 statements in 5 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 13 statements in 4 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 3 statements pipelined ──
@@ -237,9 +237,6 @@ SELECT room_id, dormitory_id, number, floor, room_category_type_id, max_weight_k
 FROM ops.room
 ORDER BY number ASC;
 -- → 12 rows
-
--- ── round trip 5 ──
-ROLLBACK;
 ```
 
 </details>

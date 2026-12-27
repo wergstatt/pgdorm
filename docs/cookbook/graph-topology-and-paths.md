@@ -232,18 +232,16 @@ async def simulate_valve_shutoff_zones(pool: pgd.Pool, seeded: SeededWaterworks)
 
 <!-- dorm:wire cookbook_graph_topology_and_paths -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 127 statements in 34 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 126 statements in 34 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 8 statements pipelined ──
+-- ── round trip 1 · 7 statements pipelined ──
 BEGIN;
 CREATE TEMP TABLE IF NOT EXISTS sp_edge (
   src_id BIGINT NOT NULL,
   dst_id BIGINT NOT NULL,
   weight BIGINT NOT NULL
 ) ON COMMIT DROP;
-CREATE INDEX IF NOT EXISTS ix__sp_edge__src_id__drcpxi
-  ON pg_temp.sp_edge (src_id);
 INSERT INTO pg_temp.sp_edge (src_id, dst_id, weight)
 SELECT from_pipe_junction_id, to_pipe_junction_id, length_m
 FROM ops.water_pipe
@@ -278,9 +276,9 @@ CREATE TEMP TABLE IF NOT EXISTS sp_state (
   min_cost BIGINT NOT NULL,
   hops BIGINT NOT NULL,
 
-  CONSTRAINT pk__sp_state__fsmtdx PRIMARY KEY (node_id)
+  CONSTRAINT pk__sp_state__node_id__eczzop PRIMARY KEY (node_id)
 ) ON COMMIT DROP;
-CREATE INDEX IF NOT EXISTS ix__sp_state__source_node_id__jvuuuo
+CREATE INDEX IF NOT EXISTS ix__sp_state__source_node_id__xzzzlc
   ON pg_temp.sp_state (source_node_id);
 INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, hops)
 SELECT pipe_junction_id, pipe_junction_id, cast(NULL AS BIGINT), $1, $2
@@ -297,7 +295,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   prev_node_id = EXCLUDED.prev_node_id,
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
-WHERE EXCLUDED.min_cost < sp_state.min_cost;
+WHERE sp_state.min_cost > EXCLUDED.min_cost;
 -- → 2 affected
 
 -- ── round trip 3 ──
@@ -311,7 +309,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   prev_node_id = EXCLUDED.prev_node_id,
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
-WHERE EXCLUDED.min_cost < sp_state.min_cost;
+WHERE sp_state.min_cost > EXCLUDED.min_cost;
 -- → 5 affected
 
 -- ── round trip 4 ──
@@ -325,7 +323,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   prev_node_id = EXCLUDED.prev_node_id,
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
-WHERE EXCLUDED.min_cost < sp_state.min_cost;
+WHERE sp_state.min_cost > EXCLUDED.min_cost;
 -- → 5 affected
 
 -- ── round trip 5 ──
@@ -339,7 +337,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   prev_node_id = EXCLUDED.prev_node_id,
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
-WHERE EXCLUDED.min_cost < sp_state.min_cost;
+WHERE sp_state.min_cost > EXCLUDED.min_cost;
 -- → 1 affected
 
 -- ── round trip 6 ──
@@ -353,7 +351,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   prev_node_id = EXCLUDED.prev_node_id,
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
-WHERE EXCLUDED.min_cost < sp_state.min_cost;
+WHERE sp_state.min_cost > EXCLUDED.min_cost;
 -- → 1 affected
 
 -- ── round trip 7 ──
@@ -367,7 +365,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   prev_node_id = EXCLUDED.prev_node_id,
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
-WHERE EXCLUDED.min_cost < sp_state.min_cost;
+WHERE sp_state.min_cost > EXCLUDED.min_cost;
 -- → 1 affected
 
 -- ── round trip 8 ──
@@ -381,7 +379,7 @@ ON CONFLICT (node_id) DO UPDATE SET
   prev_node_id = EXCLUDED.prev_node_id,
   min_cost = EXCLUDED.min_cost,
   hops = EXCLUDED.hops
-WHERE EXCLUDED.min_cost < sp_state.min_cost;
+WHERE sp_state.min_cost > EXCLUDED.min_cost;
 
 -- ── round trip 9 ──
 SELECT count(*)
@@ -415,7 +413,7 @@ BEGIN;
 CREATE TEMP TABLE IF NOT EXISTS sv_barrier (
   node_id BIGINT NOT NULL,
 
-  CONSTRAINT pk__sv_barrier__smihbc PRIMARY KEY (node_id)
+  CONSTRAINT pk__sv_barrier__node_id__nrilmr PRIMARY KEY (node_id)
 ) ON COMMIT DROP;
 CREATE TEMP TABLE IF NOT EXISTS sv_raw_edge (
   edge_seq BIGINT NOT NULL,
@@ -423,44 +421,49 @@ CREATE TEMP TABLE IF NOT EXISTS sv_raw_edge (
   dst_id BIGINT NOT NULL,
   served_rooms BIGINT NOT NULL,
 
-  CONSTRAINT pk__sv_raw_edge__szvmqy PRIMARY KEY (edge_seq)
+  CONSTRAINT pk__sv_raw_edge__edge_seq__zntlul PRIMARY KEY (edge_seq)
 ) ON COMMIT DROP;
 CREATE TEMP TABLE IF NOT EXISTS sv_pair_edge (
   edge_seq BIGINT NOT NULL,
   src_id BIGINT NOT NULL,
   dst_id BIGINT NOT NULL,
 
-  CONSTRAINT pk__sv_pair_edge__yjsggg PRIMARY KEY (edge_seq)
+  CONSTRAINT pk__sv_pair_edge__edge_seq__rjqxns PRIMARY KEY (edge_seq)
 ) ON COMMIT DROP;
 CREATE TEMP TABLE IF NOT EXISTS sv_hook (
   target_id BIGINT NOT NULL,
   new_parent_id BIGINT NOT NULL,
 
-  CONSTRAINT pk__sv_hook__shvvdf PRIMARY KEY (target_id)
+  CONSTRAINT pk__sv_hook__target_id__ugzole PRIMARY KEY (target_id)
 ) ON COMMIT DROP;
 CREATE TEMP TABLE IF NOT EXISTS sv_snap (
   node_id BIGINT NOT NULL,
   parent_id BIGINT NOT NULL,
 
-  CONSTRAINT pk__sv_snap__loxych PRIMARY KEY (node_id)
+  CONSTRAINT pk__sv_snap__node_id__qtkwkk PRIMARY KEY (node_id)
 ) ON COMMIT DROP;
 INSERT INTO pg_temp.sv_barrier (node_id)
 SELECT DISTINCT pipe_junction_id
 FROM ops.manifold;
 -- → 4 affected
+WITH raw_edges AS (
+  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
+  FROM ops.water_pipe
+  WHERE in_service
+  UNION ALL
+  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $1 AS served_rooms
+  FROM ops.pipe_valve
+  WHERE is_open
+)
 INSERT INTO pg_temp.sv_raw_edge (edge_seq, src_id, dst_id, served_rooms)
 WITH raw_edges AS (
-  (
-    SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
-    FROM ops.water_pipe
-    WHERE in_service
-  )
+  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
+  FROM ops.water_pipe
+  WHERE in_service
   UNION ALL
-  (
-    SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $1 AS served_rooms
-    FROM ops.pipe_valve
-    WHERE is_open
-  )
+  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $2 AS served_rooms
+  FROM ops.pipe_valve
+  WHERE is_open
 )
 SELECT row_number() OVER (ORDER BY src_id ASC, dst_id ASC, served_rooms ASC), src_id, dst_id, served_rooms
 FROM raw_edges;
@@ -472,11 +475,11 @@ WHERE NOT (EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = sv_raw_edge.src_id
-)) AND (NOT (EXISTS (
+)) AND NOT (EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = sv_raw_edge.dst_id
-)));
+));
 -- → 7 affected
 
 -- ── round trip 14 · 8 statements pipelined ──
@@ -484,7 +487,7 @@ CREATE TEMP TABLE IF NOT EXISTS sv_parent (
   node_id BIGINT NOT NULL,
   parent_id BIGINT NOT NULL,
 
-  CONSTRAINT pk__sv_parent__fnpmhp PRIMARY KEY (node_id)
+  CONSTRAINT pk__sv_parent__node_id__psvpwc PRIMARY KEY (node_id)
 ) ON COMMIT DROP;
 INSERT INTO pg_temp.sv_parent (node_id, parent_id)
 SELECT pipe_junction_id, pipe_junction_id

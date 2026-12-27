@@ -114,7 +114,7 @@ async def verify_app_invariants(pool: pgd.Pool, dorm_id: int) -> None:
     assert plan.execution_time_ms is not None and plan.shared_hit_blocks is not None
     print(plan.format_structure())
     # => Limit
-    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
+    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__itmxwe on guest
     # =>        index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '0'::bigint))
 
     # 4. Generate a deterministic pure-Rust SVG ERD straight from your Python models.

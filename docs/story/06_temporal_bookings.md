@@ -137,7 +137,7 @@ async def guard_room_assignments(
         )
     except pgd.ExclusionViolationError as err:
         print(f"blocked: sqlstate={err.sqlstate} constraint={err.constraint_name}")
-        # => blocked: sqlstate=23P01 constraint=tu__room_assignment__room_id__stay__mdbeyd
+        # => blocked: sqlstate=23P01 constraint=tu__room_assignment__room_id__stay__qpzdqk
 
     # The front desk moves Bram to [Jul 16, Jul 18): pgdorm re-stamps the opt-in `updated_at`
     # (`SET ..., updated_at = now()`) while the server-set `created_at` never changes.

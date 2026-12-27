@@ -216,8 +216,8 @@ WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
   FROM core.region
   JOIN region_tree ON region.parent_region_id = region_tree.region_id
 )
-SEARCH DEPTH FIRST BY region_id SET order_col
-CYCLE region_id SET is_cycle USING path
+  SEARCH DEPTH FIRST BY region_id SET order_col
+  CYCLE region_id SET is_cycle USING path
 SELECT code, is_cycle, cardinality(path) AS depth
 FROM region_tree
 ORDER BY order_col ASC;
@@ -251,35 +251,27 @@ WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
   FROM core.region
   JOIN region_tree ON region.parent_region_id = region_tree.region_id
 )
-SEARCH DEPTH FIRST BY region_id SET order_col
-CYCLE region_id SET is_cycle USING path
+  SEARCH DEPTH FIRST BY region_id SET order_col
+  CYCLE region_id SET is_cycle USING path
 SELECT code, is_cycle, cardinality(path) AS depth
 FROM region_tree
 ORDER BY order_col ASC;
 -- → 6 rows
-(
-  SELECT code
-  FROM core.region
-)
+SELECT code
+FROM core.region
 EXCEPT
-(
-  SELECT region.code
-  FROM core.dormitory
-  JOIN core.region USING (region_id)
-)
+SELECT region.code
+FROM core.dormitory
+JOIN core.region USING (region_id)
 ORDER BY code ASC;
 -- → 4 rows
-(
-  SELECT name
-  FROM core.region
-  WHERE region_id = $1
-)
+SELECT name
+FROM core.region
+WHERE region_id = $1
 UNION ALL
-(
-  SELECT name
-  FROM core.region
-  WHERE region_id = $2
-)
+SELECT name
+FROM core.region
+WHERE region_id = $2
 ORDER BY name ASC;
 -- → 2 rows
 ```

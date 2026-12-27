@@ -59,7 +59,7 @@ async def run_cli_lifecycle(pool: pgd.Pool) -> None:
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | py_rc={rc_ren} ({ren_head})")
-    # => plan rc=0 steps=24 | py_rc=0 (M_INIT_ACT1 = pgdm.Migration()
+    # => plan rc=0 steps=23 | py_rc=0 (M_INIT_ACT1 = pgdm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
     rc_sync, out_sync = await _cli("sync", "--title", "init_act1", *common, "--json")

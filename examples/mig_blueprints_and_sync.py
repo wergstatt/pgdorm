@@ -117,7 +117,7 @@ async def add_column_and_table(pool: pgd.Pool) -> None:
     # Dry-run plan (`pgdorm plan`), then apply (`pgdorm sync --title "add_quiet_hours"`).
     plan = await pgdm.plan_migration(pool, AFTER_ADD, title="add_quiet_hours")
     print(f"add plan: ops={[op.op_kind for op in plan.ops]} hazards={len(plan.hazards)}")
-    # => add plan: ops=['create_table', 'add_column'] hazards=0
+    # => add plan: ops=['add_column', 'create_table'] hazards=0
 
     rec = await pgdm.sync_schema(pool, AFTER_ADD, title="add_quiet_hours")
     assert rec is not None

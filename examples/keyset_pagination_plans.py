@@ -70,7 +70,7 @@ async def paginate_guest_directory(pool: pgd.Pool) -> None:
     plan.assert_uses_index(dir_idx)
     print(plan.format_structure())
     # => Limit
-    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
+    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__itmxwe on guest
     # =>        index_cond: (ROW(last_name, guest_id) > ROW('Celesteville'::text, '5'::bigint))
 
 

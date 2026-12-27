@@ -415,14 +415,14 @@ WHERE front_desk_note_id = $1;
 -- ── round trip 26 ──
 UPDATE ops.front_desk_note
 SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
+WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 
 -- ── round trip 27 ──
 UPDATE ops.front_desk_note
 SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
+WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 
 -- ── round trip 28 ──
@@ -434,7 +434,7 @@ WHERE front_desk_note_id = $1;
 -- ── round trip 29 ──
 UPDATE ops.front_desk_note
 SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
+WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 

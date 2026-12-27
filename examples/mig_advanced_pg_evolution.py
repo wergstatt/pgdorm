@@ -165,7 +165,7 @@ async def extensions_explicit_and_inferred(pool: pgd.Pool) -> None:
     plan = await pgdm.plan_migration(pool, WITH_RATE_TABLES, title="add_rates")
     op_kinds = [s.op_kind for s in plan.steps]
     print(f"temporal table plan ops={op_kinds}")
-    # => temporal table plan ops=['create_schema', 'create_table', 'create_table', 'create_table']
+    # => temporal table plan ops=['create_schema', 'create_table', 'create_index', 'create_index']
     m_rates = pgdm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
     await pgdm.upgrade_schema(
         pool,

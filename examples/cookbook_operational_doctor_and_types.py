@@ -54,7 +54,7 @@ async def run_production_doctor(pool: pgd.Pool) -> None:
     assert all(isinstance(chk, DoctorCheck) for chk in report.checks)
     failed = [c.name for c in report.checks if c.status is pgd.enums.CheckStatus.FAIL]
     print(f"doctor ok={report.ok} checks={len(report.checks)} failed={failed}")
-    # => doctor ok=True checks=14 failed=[]
+    # => doctor ok=True checks=8 failed=[]
 
 
 async def verify_custom_types_and_registry(pool: pgd.Pool, dorm: Dormitory) -> None:

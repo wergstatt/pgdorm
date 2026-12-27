@@ -244,7 +244,7 @@ COMMIT;
 
 -- ── round trip 2 ──
 WITH input AS (
-  SELECT u.dormitory_id, u.concierge_entry_type_id, u.summary, u.vehicle_code, u.pickup_gate
+  SELECT u.dormitory_id, u.concierge_entry_type_id, u.summary, u.vehicle_code, u.pickup_gate, u.ord
   FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(dormitory_id, concierge_entry_type_id, summary, vehicle_code, pickup_gate, ord)
 ),
 ins_parent AS (

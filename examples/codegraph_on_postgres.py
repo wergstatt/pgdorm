@@ -117,7 +117,7 @@ async def index_main_workspace(pool: pgd.Pool, repo_root: Path) -> None:
         f"main: upserted={stats.files_upserted} unchanged={stats.files_unchanged} "
         f"symbols={stats.symbols_written} edges={stats.edges_written}"
     )
-    # => main: upserted=5 unchanged=0 symbols=12 edges=21
+    # => main: upserted=5 unchanged=0 symbols=12 edges=18
     print(
         f"cross-layer: ffi={counts['FFI_BINDS']} "
         f"reads_table={counts['READS_TABLE']} documents={counts['DOCUMENTS']}"

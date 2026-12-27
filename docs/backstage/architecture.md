@@ -139,7 +139,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `enums` | 1 | — | 19 | 0.00 |
 | `_compat` | 1 | — | 9 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (117), `pgdorm.enums` (97), `pgdorm.migrate._catalog` (55), `pgdorm.migrate.enums` (50), `pgdorm.query` (48).
+**Most imported from other packages:** `pgdorm.model` (118), `pgdorm.enums` (97), `pgdorm.migrate._catalog` (55), `pgdorm.migrate.enums` (50), `pgdorm.query` (50).
 
 **Widest importers:** `pgdorm.migrate._plan` (24), `pgdorm.runtime._primitives` (19), `pgdorm.migrate._plan._diff` (16), `pgdorm.model._expr` (16), `pgdorm.model._expr._builders` (15).
 <!-- /dorm:arch -->

@@ -297,17 +297,17 @@ COMMIT;
 SELECT ARRAY[
   count(*) FILTER (WHERE (country = $1 OR peanut_points >= $2) IS TRUE) > 0, -- [ 1] HIT
   count(*) FILTER (WHERE (country = $1 OR peanut_points >= $2) IS NOT TRUE) > 0, -- [ 2] MISS
-  count(*) FILTER (WHERE (country = $1) IS TRUE) > 0, -- [ 3] MISS
-  count(*) FILTER (WHERE (country = $1) IS FALSE) > 0, -- [ 4] HIT
-  count(*) FILTER (WHERE (country = $1) IS NULL) > 0, -- [ 5] MISS
-  count(*) FILTER (WHERE CASE WHEN (country = $1) IS NOT TRUE THEN (peanut_points >= $2) IS TRUE ELSE false END) > 0, -- [ 6] HIT
-  count(*) FILTER (WHERE CASE WHEN (country = $1) IS NOT TRUE THEN (peanut_points >= $2) IS FALSE ELSE false END) > 0, -- [ 7] MISS
-  count(*) FILTER (WHERE CASE WHEN (country = $1 OR peanut_points >= $2) IS TRUE THEN (peanut_points >= $3) IS TRUE ELSE false END) > 0, -- [ 8] MISS
-  count(*) FILTER (WHERE CASE WHEN (country = $1 OR peanut_points >= $2) IS TRUE THEN CASE WHEN (peanut_points >= $3) IS NOT TRUE THEN true ELSE false END ELSE false END) > 0, -- [ 9] HIT
-  count(*) FILTER (WHERE CASE WHEN (country = $1 OR peanut_points >= $2) IS TRUE THEN (phone) IS NOT NULL ELSE false END) > 0, -- [10] MISS
-  count(*) FILTER (WHERE CASE WHEN (country = $1 OR peanut_points >= $2) IS TRUE THEN CASE WHEN (phone) IS NULL THEN ($4) IS NOT NULL ELSE false END ELSE false END) > 0, -- [11] HIT
-  count(*) FILTER (WHERE CASE WHEN (country = $1 OR peanut_points >= $2) IS TRUE THEN ((country) = ($5)) IS TRUE ELSE false END) > 0, -- [12] MISS
-  count(*) FILTER (WHERE CASE WHEN (country = $1 OR peanut_points >= $2) IS TRUE THEN ((country) = ($5)) IS NOT TRUE ELSE false END) > 0 -- [13] HIT
+  count(*) FILTER (WHERE (country = $3) IS TRUE) > 0, -- [ 3] MISS
+  count(*) FILTER (WHERE (country = $3) IS FALSE) > 0, -- [ 4] HIT
+  count(*) FILTER (WHERE (country = $3) IS NULL) > 0, -- [ 5] MISS
+  count(*) FILTER (WHERE CASE WHEN (country = $4) IS NOT TRUE THEN (peanut_points >= $5) IS TRUE ELSE false END) > 0, -- [ 6] HIT
+  count(*) FILTER (WHERE CASE WHEN (country = $4) IS NOT TRUE THEN (peanut_points >= $5) IS FALSE ELSE false END) > 0, -- [ 7] MISS
+  count(*) FILTER (WHERE CASE WHEN (country = $6 OR peanut_points >= $7) IS TRUE THEN (peanut_points >= $8) IS TRUE ELSE false END) > 0, -- [ 8] MISS
+  count(*) FILTER (WHERE CASE WHEN ((country = $6 OR peanut_points >= $7) IS TRUE) AND ((peanut_points >= $8) IS NOT TRUE) THEN true ELSE false END) > 0, -- [ 9] HIT
+  count(*) FILTER (WHERE CASE WHEN (country = $6 OR peanut_points >= $7) IS TRUE THEN (phone) IS NOT NULL ELSE false END) > 0, -- [10] MISS
+  count(*) FILTER (WHERE CASE WHEN ((country = $6 OR peanut_points >= $7) IS TRUE) AND ((phone) IS NULL) THEN ($9) IS NOT NULL ELSE false END) > 0, -- [11] HIT
+  count(*) FILTER (WHERE CASE WHEN (country = $6 OR peanut_points >= $7) IS TRUE THEN ((country) = ($10)) IS TRUE ELSE false END) > 0, -- [12] MISS
+  count(*) FILTER (WHERE CASE WHEN (country = $6 OR peanut_points >= $7) IS TRUE THEN ((country) = ($10)) IS NOT TRUE ELSE false END) > 0 -- [13] HIT
 ]
 FROM desk.guest;
 
@@ -332,7 +332,7 @@ SELECT ARRAY[
 FROM core.dormitory
 LEFT JOIN ops.room USING (dormitory_id);
 
--- ══ query 3 · examples/sql_branch_coverage.py:81 (prove_dml_upsert_and_read_pool) ══
+-- ══ query 3 · examples/sql_branch_coverage.py:80 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 4/4 branches (100.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -377,22 +377,22 @@ FROM desk.guest;
 -- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
 WITH _cov_msrc_0 AS (
   SELECT u.email, u.first_name, u.last_name, u.species_type_id, u.phone, u.country, u.birth_date, u.loyalty_tier_type_id, u.peanut_points, u.reinforced_floor, u.extra_peanuts, u.mud_bath_access, u.pillow, u.marketing_opt_in, u._cov_ord
-  FROM unnest($1, $2, $3, $4, $5, $6, $7, $4, $8, $9, $9, $9, $5, $9) WITH ORDINALITY AS u(email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, _cov_ord)
+  FROM unnest($1::text[], $2::text[], $3::text[], $4::int4[], $5::text[], $6::varchar(2)[], $7::date[], $8::int4[], $9::int8[], $10::bool[], $11::bool[], $12::bool[], $13::text[], $14::bool[]) WITH ORDINALITY AS u(email, first_name, last_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, _cov_ord)
 ),
 _cov_mdup_0 AS (
-  SELECT s.*, (s.email IS NOT NULL AND row_number() OVER (PARTITION BY s.email ORDER BY s._cov_ord) > 1) AS _cov_dup
+  SELECT s.*, ((row_number() OVER (PARTITION BY s.email ORDER BY s._cov_ord) > 1)) AS _cov_dup
   FROM _cov_msrc_0 AS s
 ),
-_cov_p0 AS (
+_cov_p2 AS (
   SELECT ARRAY[
-    count(*) FILTER (WHERE NOT ((guest.email IS NOT NULL OR (s._cov_dup) IS TRUE))) > 0, -- [ 1] HIT
-    count(*) FILTER (WHERE (guest.email IS NOT NULL OR (s._cov_dup) IS TRUE)) > 0 -- [ 2] HIT
+    count(*) FILTER (WHERE NOT (((EXISTS (SELECT 1 FROM desk.guest AS _t0 WHERE _t0.email = s.email)) OR (s._cov_dup) IS TRUE))) > 0, -- [ 1] HIT
+    count(*) FILTER (WHERE ((EXISTS (SELECT 1 FROM desk.guest AS _t0 WHERE _t0.email = s.email)) OR (s._cov_dup) IS TRUE)) > 0 -- [ 2] HIT
   ] AS b
   FROM _cov_mdup_0 AS s
   LEFT JOIN desk.guest AS guest ON guest.email = s.email
 )
-SELECT _cov_p0.b
-FROM _cov_p0;
+SELECT _cov_p2.b
+FROM _cov_p2;
 
 -- ══ query 5 · examples/sql_branch_coverage.py:120 (prove_dml_upsert_and_read_pool) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only

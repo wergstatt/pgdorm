@@ -163,14 +163,14 @@ WHERE front_desk_note_id = $1
 -- [1] → 1 row
 UPDATE ops.front_desk_note
 SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
+WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
 
 -- flush · 1 RTT
 -- [1]
 UPDATE ops.front_desk_note
 SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
+WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
 
 -- flush · 1 RTT
@@ -183,7 +183,7 @@ WHERE front_desk_note_id = $1
 -- [1] → 1 row
 UPDATE ops.front_desk_note
 SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
+WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
 
 -- flush · 1 RTT

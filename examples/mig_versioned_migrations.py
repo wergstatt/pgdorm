@@ -218,7 +218,7 @@ def python_migration_files_and_chain_verification(migrations: list[pgdm.Migratio
         s.op_kind for s in p_rename.steps if "rls" in s.op_kind or "policy" in s.op_kind
     ]
     print(f"python files={len(discovered)} rls_steps={policy_steps}")
-    # => python files=2 rls_steps=['enable_rls', 'enable_rls', 'create_policy']
+    # => python files=2 rls_steps=['enable_rls', 'force_rls', 'create_policy']
 
 
 async def run(pool: pgd.Pool) -> None:

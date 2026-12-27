@@ -285,180 +285,175 @@ async def hazard_guardrails_and_opt_ins(pool: pgd.Pool) -> None:
 
 <!-- dorm:wire mig_online_ddl_and_hazards -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 243 statements in 56 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 230 statements in 56 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 4 statements pipelined ──
-SELECT nspname
+-- ── round trip 1 · 3 statements pipelined ──
+SELECT oid, nspname
 FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1)
-ORDER BY nspname ASC;
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
+WHERE nspname = ANY($1);
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1 AND classid = $2;
--- → 2 rows
-SELECT oid, extname
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
+SELECT extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- ── round trip 2 ──
+-- ── round trip 2 · 12 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE dormitory (
+  dormitory_id BIGINT,
+  region_id BIGINT,
+  code VARCHAR(8),
+  name TEXT,
+  city TEXT,
+  country VARCHAR(2),
+  timezone TEXT,
+  check_in TIME DEFAULT '15:00:00'::time,
+  check_out TIME DEFAULT '11:00:00'::time,
+  city_tax NUMERIC(10, 2) DEFAULT 2.50,
+  opened_on DATE
+) ON COMMIT DROP;
+CREATE INDEX _pgd_cix_0_0
+  ON pg_temp.dormitory (region_id)
+  WHERE region_id IS NOT NULL;
+CREATE TEMP TABLE region (
+  region_id BIGINT,
+  code VARCHAR(8),
+  name TEXT,
+  parent_region_id BIGINT
+) ON COMMIT DROP;
+CREATE INDEX _pgd_cix_1_0
+  ON pg_temp.region (parent_region_id)
+  WHERE parent_region_id IS NOT NULL;
+CREATE TEMP TABLE room (
+  room_id BIGINT,
+  dormitory_id BIGINT,
+  number VARCHAR(8),
+  floor SMALLINT,
+  room_category_type_id INTEGER,
+  max_weight_kg INTEGER DEFAULT 6000,
+  max_guests SMALLINT,
+  amenities TEXT[],
+  out_of_service BOOLEAN DEFAULT false,
+
+  CONSTRAINT ck__room__max_weight_kg_500__ympyuu CHECK (max_weight_kg >= 500),
+  CONSTRAINT ck__room__max_guests_between_1_and_8__rklvfl CHECK (max_guests BETWEEN 1 AND 8)
+) ON COMMIT DROP;
+CREATE INDEX _pgd_cix_2_0
+  ON pg_temp.room (dormitory_id, room_category_type_id)
+  WHERE out_of_service IS FALSE;
+SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname, pg_attribute.attgenerated
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+WHERE pg_class.relpersistence = $1 AND pg_class.relname = ANY($2) AND pg_attribute.attnum > $3;
+-- → 24 rows
+SELECT pg_class.relname, pg_attrdef.adnum, pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+WHERE pg_class.relpersistence = $1 AND pg_class.relname = ANY($2);
+-- → 5 rows
+SELECT pg_class.relname, pg_constraint.conname, pg_get_constraintdef(pg_constraint.oid, $1)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+WHERE pg_class.relpersistence = $2 AND pg_class.relname = ANY($3);
+-- → 2 rows
+SELECT tbl_rel.relname AS tbl_relname, idx_rel.relname AS idx_relname, pg_index.indisunique, pg_index.indnullsnotdistinct, idx_rel.reloptions, pg_get_indexdef(pg_index.indexrelid)
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS tbl_rel ON pg_index.indrelid = tbl_rel.oid
+JOIN pg_catalog.pg_class AS idx_rel ON pg_index.indexrelid = idx_rel.oid
+WHERE tbl_rel.relpersistence = $1 AND tbl_rel.relname = ANY($2);
+-- → 3 rows
+COMMIT;
+
+-- ── round trip 3 · 2 statements pipelined ──
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
+FROM _pgdorm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
 FROM _pgdorm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
 LIMIT $3;
 
--- ── round trip 3 · 12 statements pipelined ──
-BEGIN;
-CREATE TEMP TABLE _pgdorm_canon_0 (
-  region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  code CHARACTER VARYING(8) NOT NULL,
-  name TEXT NOT NULL,
-  parent_region_id BIGINT
-) ON COMMIT DROP;
-CREATE TEMP TABLE _pgdorm_canon_1 (
-  dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  region_id BIGINT,
-  code CHARACTER VARYING(8) NOT NULL,
-  name TEXT NOT NULL,
-  city TEXT NOT NULL,
-  country CHARACTER VARYING(2) NOT NULL,
-  timezone TEXT NOT NULL,
-  check_in TIME WITHOUT TIME ZONE NOT NULL,
-  check_out TIME WITHOUT TIME ZONE NOT NULL,
-  city_tax NUMERIC(10,2) NOT NULL DEFAULT 2.50,
-  opened_on DATE NOT NULL
-) ON COMMIT DROP;
-CREATE TEMP TABLE _pgdorm_canon_2 (
-  room_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  dormitory_id BIGINT NOT NULL,
-  number CHARACTER VARYING(8) NOT NULL,
-  floor SMALLINT NOT NULL,
-  room_category_type_id INTEGER NOT NULL,
-  max_weight_kg INTEGER NOT NULL DEFAULT 6000,
-  max_guests SMALLINT NOT NULL,
-  amenities TEXT[] NOT NULL,
-  out_of_service BOOLEAN NOT NULL DEFAULT false,
-
-  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8),
-  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500)
-) ON COMMIT DROP;
-CREATE INDEX IF NOT EXISTS _pgdorm_cix_0_0
-  ON pg_temp._pgdorm_canon_0 (parent_region_id)
-  WHERE parent_region_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS _pgdorm_cix_1_0
-  ON pg_temp._pgdorm_canon_1 (region_id)
-  WHERE region_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS _pgdorm_cix_2_0
-  ON pg_temp._pgdorm_canon_2 (dormitory_id, room_category_type_id)
-  WHERE out_of_service IS FALSE;
-SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname
-FROM pg_catalog.pg_attribute
-JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_attribute.attnum > $2;
--- → 24 rows
-SELECT pg_class.relname, pg_attrdef.adnum, pg_catalog.pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
-FROM pg_catalog.pg_attrdef
-JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1);
--- → 3 rows
-SELECT pg_class.relname, pg_constraint.conname, pg_catalog.pg_get_constraintdef(pg_constraint.oid)
-FROM pg_catalog.pg_constraint
-JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1) AND pg_constraint.contype = $2;
--- → 2 rows
-SELECT pg_class.relname, idx_cls.relname, pg_index.indkey, pg_index.indnkeyatts, pg_catalog.pg_get_expr(pg_index.indpred, pg_index.indrelid), pg_catalog.pg_get_indexdef(pg_index.indexrelid)
-FROM pg_catalog.pg_index
-JOIN pg_catalog.pg_class ON pg_index.indrelid = pg_class.oid
-JOIN pg_catalog.pg_class AS idx_cls ON pg_index.indexrelid = idx_cls.oid
-WHERE pg_class.relnamespace = pg_catalog.pg_my_temp_schema() AND pg_class.relname = ANY($1);
--- → 3 rows
-COMMIT;
-
--- ── round trip 4 · 4 statements pipelined ──
+-- ── round trip 4 · 3 statements pipelined ──
 UPDATE _pgdorm.migration_record
 SET
   migration_status_type_id = $1,
   finished_at = $2,
-  error_detail = $3
-WHERE target_schema = $4 AND migration_status_type_id = $5 AND lease_expires_at < $6;
+  locked_by = $3,
+  lease_expires_at = $4,
+  error_detail = $5
+WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8;
 INSERT INTO _pgdorm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, finished_at, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES (currval(pg_get_serial_sequence('_pgdorm.migration_record', 'migration_record_id')), $1, $2, $3, $4);
+VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6);
 -- → 1 affected
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, started_at, finished_at, duration_ms, error_detail
-FROM _pgdorm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3;
 
--- ── round trip 5 · 17 statements pipelined ──
+-- ── round trip 5 · 16 statements pipelined ──
 BEGIN;
-SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
--- → 2 rows
-SELECT pg_advisory_xact_lock(hashtext($1)), pg_advisory_xact_lock(hashtext($2)), pg_advisory_xact_lock(hashtext($3));
+SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(hashtext($7)), pg_advisory_xact_lock(hashtext($8));
 -- → 1 row
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE SCHEMA IF NOT EXISTS ops;
 CREATE TABLE IF NOT EXISTS core.region (
   region_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  code CHARACTER VARYING(8) NOT NULL,
+  code VARCHAR(8) NOT NULL,
   name TEXT NOT NULL,
   parent_region_id BIGINT,
 
-  CONSTRAINT pk__region__rjsydu PRIMARY KEY (region_id),
-  CONSTRAINT uq__region__code__mkysho UNIQUE (code),
-  CONSTRAINT fk__region__parent_region_id__region__czwvpl FOREIGN KEY (parent_region_id)
+  CONSTRAINT pk__region__region_id__adiowi PRIMARY KEY (region_id),
+  CONSTRAINT uq__region__code__rywsgy UNIQUE (code),
+  CONSTRAINT fk__region__parent_region_id__region__nrebes FOREIGN KEY (parent_region_id)
     REFERENCES core.region (region_id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
 );
-CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
+CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__ihjjnf
   ON core.region (parent_region_id)
   WHERE parent_region_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS core.dormitory (
+  dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+  region_id BIGINT,
+  code VARCHAR(8) NOT NULL,
+  name TEXT NOT NULL,
+  city TEXT NOT NULL,
+  country VARCHAR(2) NOT NULL,
+  timezone TEXT NOT NULL,
+  check_in TIME NOT NULL DEFAULT '15:00:00'::time,
+  check_out TIME NOT NULL DEFAULT '11:00:00'::time,
+  city_tax NUMERIC(10, 2) NOT NULL DEFAULT 2.50,
+  opened_on DATE NOT NULL,
+
+  CONSTRAINT pk__dormitory__dormitory_id__fzjbbm PRIMARY KEY (dormitory_id),
+  CONSTRAINT uq__dormitory__code__fyjzeu UNIQUE (code),
+  CONSTRAINT fk__dormitory__region_id__region__gsfbnb FOREIGN KEY (region_id)
+    REFERENCES core.region (region_id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS ix__dormitory__region_id__jzaebs
+  ON core.dormitory (region_id)
+  WHERE region_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS core.room_category_type (
   room_category_type_id INTEGER NOT NULL,
   code TEXT NOT NULL,
 
-  CONSTRAINT pk__room_category_type__isqnmx PRIMARY KEY (room_category_type_id),
-  CONSTRAINT uq__room_category_type__code__wzwrdd UNIQUE (code)
+  CONSTRAINT pk__room_category_type__room_category_type_id__rumjiz PRIMARY KEY (room_category_type_id),
+  CONSTRAINT uq__room_category_type__code__trwdru UNIQUE (code)
 );
 INSERT INTO core.room_category_type (room_category_type_id, code)
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+SELECT u.room_category_type_id, u.code
+FROM UNNEST($1::INTEGER[], $2::TEXT[]) AS u(room_category_type_id, code)
 ON CONFLICT (room_category_type_id) DO NOTHING;
 -- → 4 affected
-CREATE TABLE IF NOT EXISTS core.dormitory (
-  dormitory_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-  region_id BIGINT,
-  code CHARACTER VARYING(8) NOT NULL,
-  name TEXT NOT NULL,
-  city TEXT NOT NULL,
-  country CHARACTER VARYING(2) NOT NULL,
-  timezone TEXT NOT NULL,
-  check_in TIME WITHOUT TIME ZONE NOT NULL,
-  check_out TIME WITHOUT TIME ZONE NOT NULL,
-  city_tax NUMERIC(10,2) NOT NULL DEFAULT 2.50,
-  opened_on DATE NOT NULL,
-
-  CONSTRAINT pk__dormitory__urpuwo PRIMARY KEY (dormitory_id),
-  CONSTRAINT uq__dormitory__code__ivjxbp UNIQUE (code),
-  CONSTRAINT fk__dormitory__region_id__region__hemmic FOREIGN KEY (region_id)
-    REFERENCES core.region (region_id) ON DELETE SET NULL
-);
-CREATE INDEX IF NOT EXISTS ix__dormitory__region_id__injmsx
-  ON core.dormitory (region_id)
-  WHERE region_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS ops.room (
   room_id BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL,
   dormitory_id BIGINT NOT NULL,
-  number CHARACTER VARYING(8) NOT NULL,
+  number VARCHAR(8) NOT NULL,
   floor SMALLINT NOT NULL,
   room_category_type_id INTEGER NOT NULL,
   max_weight_kg INTEGER NOT NULL DEFAULT 6000,
@@ -466,52 +461,91 @@ CREATE TABLE IF NOT EXISTS ops.room (
   amenities TEXT[] NOT NULL,
   out_of_service BOOLEAN NOT NULL DEFAULT false,
 
-  CONSTRAINT pk__room__firfkj PRIMARY KEY (room_id),
-  CONSTRAINT uq__room__dormitory_id__number__shlxfd UNIQUE (dormitory_id, number),
-  CONSTRAINT fk__room__dormitory_id__dormitory__jwckua FOREIGN KEY (dormitory_id)
+  CONSTRAINT pk__room__room_id__esevvp PRIMARY KEY (room_id),
+  CONSTRAINT uq__room__dormitory_id__number__zpapyc UNIQUE (dormitory_id, number),
+  CONSTRAINT fk__room__dormitory_id__dormitory__mwnhzk FOREIGN KEY (dormitory_id)
     REFERENCES core.dormitory (dormitory_id) ON DELETE CASCADE,
-  CONSTRAINT fk__room__room_category_type_id__room_category_type__bychcy FOREIGN KEY (room_category_type_id)
+  CONSTRAINT fk__room__room_category_type_id__room_category_type__uehotz FOREIGN KEY (room_category_type_id)
     REFERENCES core.room_category_type (room_category_type_id) ON DELETE RESTRICT,
-  CONSTRAINT ck__room__max_guests_between_1_and_8__pudrvr CHECK (max_guests BETWEEN 1 AND 8),
-  CONSTRAINT ck__room__max_weight_kg_500__zbetsi CHECK (max_weight_kg >= 500)
+  CONSTRAINT ck__room__max_weight_kg_500__ympyuu CHECK (max_weight_kg >= 500),
+  CONSTRAINT ck__room__max_guests_between_1_and_8__rklvfl CHECK (max_guests BETWEEN 1 AND 8)
 );
-CREATE INDEX IF NOT EXISTS ix__room__dormitory_id__room_category_type_id__cgjpzw
+CREATE INDEX IF NOT EXISTS ix__room__dormitory_id__room_category_type_id__juosxo
   ON ops.room (dormitory_id, room_category_type_id)
   WHERE out_of_service IS FALSE;
-CREATE INDEX IF NOT EXISTS ix__room__room_category_type_id__hmmgga
+CREATE INDEX IF NOT EXISTS ix__room__room_category_type_id__zasvpx
   ON ops.room (room_category_type_id);
-INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms)
-SELECT $1, u.step_index, u.op_kind, u.target_table, u.sql_text, u.lock_mode, u.hazard, u.transactional, $2, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER)
-FROM unnest($4, $5, $6, $7, $8, $9, $10) WITH ORDINALITY AS u(step_index, op_kind, target_table, sql_text, lock_mode, hazard, transactional, ord);
+INSERT INTO _pgdorm.migration_step_record (migration_record_id, step_index, op_kind, target_table, sql_text, lock_mode_type_id, hazard_level_type_id, transactional, migration_status_type_id, duration_ms, error_detail)
+SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
+FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
+ORDER BY u.ord;
 -- → 11 affected
 INSERT INTO _pgdorm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-SELECT $1, $2, u.step_index, cast(extract(EPOCH FROM clock_timestamp() - now()) * $3 AS INTEGER), u.detail
-FROM unnest($4, $5) WITH ORDINALITY AS u(step_index, detail, ord);
+SELECT u.c0, u.c1, u.c2, u.c3, u.c4
+FROM unnest($1, $2, $3, $4, $5) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, ord)
+ORDER BY u.ord;
 -- → 11 affected
 COMMIT;
 
--- ── round trip 6 · 4 statements pipelined ──
-SELECT nspname
+-- ── round trip 6 · 3 statements pipelined ──
+SELECT oid, nspname
 FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1)
-ORDER BY nspname ASC;
+WHERE nspname = ANY($1);
 -- → 2 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_class.relispartition = $3
-ORDER BY pg_namespace.nspname ASC, pg_class.relname ASC;
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
 -- → 4 rows
-SELECT objid, refobjid
-FROM pg_catalog.pg_depend
-WHERE deptype = $1 AND classid = $2;
--- → 2 rows
-SELECT oid, extname
+SELECT extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 201 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
+-- ── round trip 7 · 7 statements pipelined ──
+SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_collation.collname, coll_ns.nspname AS coll_schema, type_ns.nspname AS type_schema
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_type ON pg_attribute.atttypid = pg_type.oid
+JOIN pg_catalog.pg_namespace AS type_ns ON pg_type.typnamespace = type_ns.oid
+LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oid
+LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
+ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
+-- → 26 rows
+SELECT pg_attrdef.adrelid, pg_attrdef.adnum, pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1);
+-- → 5 rows
+SELECT pg_constraint.conrelid, pg_constraint.conname, pg_constraint.contype, pg_constraint.conkey, pg_constraint.confrelid, pg_constraint.confkey, pg_constraint.convalidated, pg_constraint.conenforced, pg_constraint.condeferrable, pg_constraint.condeferred, pg_constraint.conperiod, pg_get_constraintdef(pg_constraint.oid, $1)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($2) AND pg_constraint.conparentid = $3;
+-- → 38 rows
+SELECT pg_index.indrelid, idx_rel.relname, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_index.indnullsnotdistinct, idx_rel.reloptions, pg_get_indexdef(pg_index.indexrelid)
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS tbl_rel ON pg_index.indrelid = tbl_rel.oid
+JOIN pg_catalog.pg_namespace ON tbl_rel.relnamespace = pg_namespace.oid
+JOIN pg_catalog.pg_class AS idx_rel ON pg_index.indexrelid = idx_rel.oid
+WHERE pg_namespace.nspname = ANY($1);
+-- → 12 rows
+SELECT pg_partitioned_table.partrelid, pg_partitioned_table.partstrat, pg_partitioned_table.partattrs, pg_get_partkeydef(pg_partitioned_table.partrelid)
+FROM pg_catalog.pg_partitioned_table
+JOIN pg_catalog.pg_class ON pg_partitioned_table.partrelid = pg_class.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1);
+SELECT schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
+FROM pg_catalog.pg_policies
+WHERE schemaname = ANY($1);
+SELECT objoid, objsubid, description
+FROM pg_catalog.pg_description
+WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2);
+
+-- … 184 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
 ```
 
 </details>

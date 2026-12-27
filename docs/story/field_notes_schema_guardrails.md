@@ -72,17 +72,15 @@ CREATE TABLE IF NOT EXISTS ops.keycard (
   keycard_batch_id BIGINT NOT NULL,
   primary_access_zone_type_id INTEGER NOT NULL DEFAULT 1,
   backup_access_zone_type_id INTEGER,
-  nfc_uid TEXT,
-  printed_label TEXT,
+  nfc_uid TEXT CONSTRAINT uq__keycard__nfc_uid__fvmhsu UNIQUE NULLS NOT DISTINCT,
+  printed_label TEXT CONSTRAINT uq__keycard__printed_label__xkewsz UNIQUE,
 
-  CONSTRAINT pk__keycard__swpjof PRIMARY KEY (keycard_id),
-  CONSTRAINT uq__keycard__nfc_uid__lmmqnt UNIQUE NULLS NOT DISTINCT (nfc_uid),
-  CONSTRAINT uq__keycard__printed_label__uqdypb UNIQUE (printed_label),
-  CONSTRAINT fk__keycard__keycard_batch_id__keycard_batch__qfszus FOREIGN KEY (keycard_batch_id)
+  CONSTRAINT pk__keycard__keycard_id__ttnhej PRIMARY KEY (keycard_id),
+  CONSTRAINT fk__keycard__keycard_batch_id__keycard_batch__mlokog FOREIGN KEY (keycard_batch_id)
     REFERENCES ops.keycard_batch (keycard_batch_id) ON DELETE CASCADE,
-  CONSTRAINT fk__keycard__primary_access_zone_type_id__access_zone___ahkvwg FOREIGN KEY (primary_access_zone_type_id)
+  CONSTRAINT fk__keycard__primary_access_zone_type_id__access_zone___yacejg FOREIGN KEY (primary_access_zone_type_id)
     REFERENCES core.access_zone_type (access_zone_type_id) ON DELETE RESTRICT,
-  CONSTRAINT fk__keycard__backup_access_zone_type_id__access_zone_t___vtleok FOREIGN KEY (backup_access_zone_type_id)
+  CONSTRAINT fk__keycard__backup_access_zone_type_id__access_zone_t___vndlxi FOREIGN KEY (backup_access_zone_type_id)
     REFERENCES core.access_zone_type (access_zone_type_id) ON DELETE RESTRICT
 );
 ```

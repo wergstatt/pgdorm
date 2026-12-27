@@ -204,14 +204,14 @@ WHERE front_desk_note_id = $1;
 -- ── round trip 3 ──
 UPDATE ops.front_desk_note
 SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
+WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 
 -- ── round trip 4 ──
 UPDATE ops.front_desk_note
 SET message = $1
-WHERE xmin = $2 AND front_desk_note_id = $3
+WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 
 -- ── round trip 5 · 6 statements pipelined ──
@@ -253,60 +253,44 @@ WHERE room_id NOT IN (
 )
 ORDER BY number ASC;
 -- → 11 rows
-(
-  SELECT number
-  FROM ops.room
-  WHERE max_weight_kg >= $1
-)
+SELECT number
+FROM ops.room
+WHERE max_weight_kg >= $1
 UNION
-(
-  SELECT number
-  FROM ops.room
-  WHERE floor = $2
-)
+SELECT number
+FROM ops.room
+WHERE floor = $2
 ORDER BY number ASC;
 -- → 6 rows
-(
-  SELECT number
-  FROM ops.room
-  WHERE max_weight_kg >= $1
-)
+SELECT number
+FROM ops.room
+WHERE max_weight_kg >= $1
 INTERSECT
-(
-  SELECT number
-  FROM ops.room
-  WHERE floor = $2
-)
+SELECT number
+FROM ops.room
+WHERE floor = $2
 ORDER BY number ASC;
 -- → 1 row
 
 -- ── round trip 6 ──
-(
-  SELECT number
-  FROM ops.room
-  WHERE max_weight_kg >= $1
-)
+SELECT number
+FROM ops.room
+WHERE max_weight_kg >= $1
 INTERSECT ALL
-(
-  SELECT number
-  FROM ops.room
-  WHERE floor = $2
-)
+SELECT number
+FROM ops.room
+WHERE floor = $2
 ORDER BY number ASC;
 -- → 1 row
 
 -- ── round trip 7 ──
-(
-  SELECT number
-  FROM ops.room
-  WHERE max_weight_kg >= $1
-)
+SELECT number
+FROM ops.room
+WHERE max_weight_kg >= $1
 EXCEPT ALL
-(
-  SELECT number
-  FROM ops.room
-  WHERE floor = $2
-)
+SELECT number
+FROM ops.room
+WHERE floor = $2
 ORDER BY number ASC;
 -- → 2 rows
 

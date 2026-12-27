@@ -129,7 +129,7 @@ async def verify_app_invariants(pool: pgd.Pool, dorm_id: int) -> None:
     assert plan.execution_time_ms is not None and plan.shared_hit_blocks is not None
     print(plan.format_structure())
     # => Limit
-    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
+    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__itmxwe on guest
     # =>        index_cond: (ROW(last_name, guest_id) > ROW('Kalahari'::text, '0'::bigint))
 
     # 4. Generate a deterministic pure-Rust SVG ERD straight from your Python models.
@@ -313,26 +313,7 @@ ORDER BY last_name ASC, guest_id ASC
 <summary>🔬 Compiled SQL coverage probes: 4/6 branches (66.7%) across 6 queries (captured live on PostgreSQL)</summary>
 
 ```sql
--- ══ query 1 · examples/testing_your_app.py:82 (verify_app_invariants) ══
--- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
---
--- application SQL:
---   SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
---   FROM core.dormitory
---   WHERE dormitory_id = $1
---
--- branches (2 total):
---   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
---   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
---
--- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-SELECT ARRAY[
-  count(*) FILTER (WHERE (dormitory_id = $1) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (dormitory_id = $1) IS FALSE) > 0 -- [ 2] MISS
-]
-FROM core.dormitory;
-
--- ══ query 2 · examples/testing_your_app.py:83 (verify_app_invariants) ══
+-- ══ query 1 · examples/testing_your_app.py:81 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -351,7 +332,26 @@ SELECT ARRAY[
 ]
 FROM ops.room;
 
--- ══ query 3 · examples/testing_your_app.py:84 (verify_app_invariants) [desk.lookup_herd] ══
+-- ══ query 2 · examples/testing_your_app.py:81 (verify_app_invariants) ══
+-- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
+--
+-- application SQL:
+--   SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
+--   FROM core.dormitory
+--   WHERE dormitory_id = $1
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
+--   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (dormitory_id = $1) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (dormitory_id = $1) IS FALSE) > 0 -- [ 2] MISS
+]
+FROM core.dormitory;
+
+-- ══ query 3 · examples/testing_your_app.py:81 (verify_app_invariants) [desk.lookup_herd] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:

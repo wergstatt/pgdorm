@@ -20,7 +20,7 @@ async def first_table(pool: pgd.Pool) -> None:
         print(f"  {(step.sql or step.description).splitlines()[0].split(' (')[0]}")
     # =>   CREATE SCHEMA IF NOT EXISTS core
     # =>   CREATE TABLE IF NOT EXISTS core.region
-    # =>   CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__oplurk
+    # =>   CREATE INDEX IF NOT EXISTS ix__region__parent_region_id__ihjjnf
     rec = await pgdm.sync_schema(pool, tables, title=title)
     assert rec is not None
     replan = await pgdm.plan_migration(pool, tables)
@@ -46,14 +46,14 @@ async def grow_step_by_step(pool: pgd.Pool) -> None:
         if needs := pgdm.snapshot_from_tables(*so_far, schema=SCHEMA).extensions:
             print(f"  needs extensions: {list(needs)}")
     # => step 2 lookups (+3): {'create_table': 3, 'sync_type_table': 3}
-    # => step 3 buildings (+2): {'create_schema': 1, 'create_table': 5}
-    # => step 4 guests (+1): {'create_schema': 1, 'create_table': 5, 'set_comment': 2}
+    # => step 3 buildings (+2): {'create_schema': 1, 'create_table': 2}
+    # => step 4 guests (+1): {'create_schema': 1, 'create_table': 1, 'set_comment': 2}
     # =>   needs extensions: ['pg_trgm']
-    # => step 5 bookings (+8): {'create_table': 20, 'sync_type_table': 2}
+    # => step 5 bookings (+8): {'create_table': 8, 'sync_type_table': 2}
     # =>   needs extensions: ['btree_gist', 'pg_trgm']
-    # => step 6 money (+4): {'create_table': 8, 'sync_type_table': 2}
+    # => step 6 money (+4): {'create_table': 4, 'sync_type_table': 2}
     # =>   needs extensions: ['btree_gist', 'pg_trgm']
-    # => step 7 operations (+14): {'create_schema': 1, 'create_table': 25, 'sync_type_table': 1}
+    # => step 7 operations (+14): {'create_schema': 1, 'create_table': 14, 'sync_type_table': 1}
     # =>   needs extensions: ['btree_gist', 'pg_trgm']
 
 

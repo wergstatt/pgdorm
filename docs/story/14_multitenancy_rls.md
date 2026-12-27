@@ -338,6 +338,7 @@ COMMIT;
 -- ── round trip 8 · 3 statements pipelined ──
 BEGIN;
 SELECT set_config(u.k, u.v, true) FROM (SELECT k, v, ord FROM unnest($1, $2) WITH ORDINALITY AS t(k, v, ord) ORDER BY ord) AS u;
+-- → 2 rows
 INSERT INTO ops.front_desk_note (dormitory_id, room_id, message)
 VALUES ($1, $2, $3);
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 42501

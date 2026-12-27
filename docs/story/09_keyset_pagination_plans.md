@@ -86,7 +86,7 @@ async def paginate_guest_directory(pool: pgd.Pool) -> None:
     plan.assert_uses_index(dir_idx)
     print(plan.format_structure())
     # => Limit
-    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__hlopfa on guest
+    # =>   -> [Outer] Index Scan using ix__guest__last_name__guest_id__itmxwe on guest
     # =>        index_cond: (ROW(last_name, guest_id) > ROW('Celesteville'::text, '5'::bigint))
 ```
 <!-- /dorm:code -->
@@ -172,7 +172,7 @@ OFFSET $2;
 
 -- ── round trip 5 ──
 WITH _pgd_inc_base AS MATERIALIZED (
-  SELECT code AS _c0, dormitory_id AS _k0
+  SELECT code AS _c0, dormitory_id AS _c1
   FROM core.dormitory
   WHERE code = $1
 )
@@ -182,11 +182,11 @@ LEFT JOIN (
   SELECT room.dormitory_id AS _k0, array_agg(room.number ORDER BY room.number ASC) AS _a0, array_agg(room.floor ORDER BY room.number ASC) AS _a1
   FROM ops.room AS room
   WHERE room.dormitory_id = ANY (ARRAY (
-    SELECT _pgd_inc_base._k0
+    SELECT _pgd_inc_base._c1
     FROM _pgd_inc_base
   ))
   GROUP BY room.dormitory_id
-) AS _inc_rooms ON _inc_rooms._k0 = _pgd_inc_base._k0
+) AS _inc_rooms ON _inc_rooms._k0 = _pgd_inc_base._c1
 /* op:examples.dorm_include_rooms */;
 -- → 1 row
 ```

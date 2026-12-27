@@ -126,7 +126,7 @@ async def verify_partition_pruning(pool: pgd.Pool) -> None:
         if not line.lstrip().startswith(("recheck_cond:", "index_cond:")):
             print(line)
     # => Sort
-    # =>   sort_key: [door_event.scanned_at]
+    # =>   sort_key: door_event.scanned_at
     # =>   -> [Outer] Bitmap Heap Scan on door_event_2026_06
     # =>     -> [Outer] Bitmap Index Scan using door_event_2026_06_pkey
 

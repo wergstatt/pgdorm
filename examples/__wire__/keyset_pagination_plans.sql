@@ -38,7 +38,7 @@ OFFSET $2
 -- flush · 1 RTT
 -- [1] → 1 row
 WITH _pgd_inc_base AS MATERIALIZED (
-  SELECT code AS _c0, dormitory_id AS _k0
+  SELECT code AS _c0, dormitory_id AS _c1
   FROM core.dormitory
   WHERE code = $1
 )
@@ -48,9 +48,9 @@ LEFT JOIN (
   SELECT room.dormitory_id AS _k0, array_agg(room.number ORDER BY room.number ASC) AS _a0, array_agg(room.floor ORDER BY room.number ASC) AS _a1
   FROM ops.room AS room
   WHERE room.dormitory_id = ANY (ARRAY (
-    SELECT _pgd_inc_base._k0
+    SELECT _pgd_inc_base._c1
     FROM _pgd_inc_base
   ))
   GROUP BY room.dormitory_id
-) AS _inc_rooms ON _inc_rooms._k0 = _pgd_inc_base._k0
+) AS _inc_rooms ON _inc_rooms._k0 = _pgd_inc_base._c1
 /* op:examples.dorm_include_rooms */

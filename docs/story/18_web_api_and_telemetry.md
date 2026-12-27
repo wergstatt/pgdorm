@@ -243,7 +243,7 @@ async def preflight_doctor_and_n_plus_one(pool: pgd.Pool) -> None:
     report = await pgd.doctor(pool, write_probe=True)
     assert report.ok
     print(f"doctor pre-flight: ok={report.ok} ({len(report.checks)} checks passed)")
-    # => doctor pre-flight: ok=True (14 checks passed)
+    # => doctor pre-flight: ok=True (8 checks passed)
 
     # 2. Catch an accidental N+1 query loop before launch with trace().n_plus_1_patterns().
     async with pool.trace() as tr:
@@ -260,7 +260,7 @@ async def preflight_doctor_and_n_plus_one(pool: pgd.Pool) -> None:
 
 <!-- dorm:wire web_api_and_telemetry -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 31 statements in 17 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 13 statements in 12 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -313,83 +313,29 @@ ORDER BY guest_id ASC
 /* op:api.list_guests_raw */;
 -- → 1 row
 
--- ── round trip 8 · 4 statements pipelined ──
-SELECT current_setting($1), current_setting($2), current_setting($3), current_setting($4);
+-- ── round trip 8 · 2 statements pipelined ──
+SELECT $1;
 -- → 1 row
-SELECT uuidv7();
+SELECT $1;
 -- → 1 row
-SELECT oid, nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = $1;
--- → 1 row
-SELECT extname, extversion
-FROM pg_catalog.pg_extension
-WHERE extname = ANY($1);
--- → 2 rows
 
--- ── round trip 9 · 4 statements pipelined ──
-BEGIN READ ONLY;
-SELECT $1;
+-- ── round trip 9 ──
+SELECT has_schema_privilege(CURRENT_SCHEMA, $1);
 -- → 1 row
-SELECT $1;
--- → 1 row
-COMMIT;
 
 -- ── round trip 10 ──
-SELECT $1;
+SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
+FROM desk.guest
+WHERE email = $1;
 -- → 1 row
 
 -- ── round trip 11 ──
-SELECT $1;
--- → 1 row
-
--- ── round trip 12 · 4 statements pipelined ──
-BEGIN READ ONLY;
-SELECT set_config($1, $2, true);
--- → 1 row
-SELECT current_setting($1, $2);
--- → 1 row
-COMMIT;
-
--- ── round trip 13 · 6 statements pipelined ──
-BEGIN;
-CREATE TEMP TABLE IF NOT EXISTS pgdorm_doctor_stage (
-  code TEXT NOT NULL,
-  val BIGINT NOT NULL
-) ON COMMIT DROP;
-INSERT INTO pg_temp.pgdorm_doctor_stage (code, val)
-SELECT u.c0, u.c1
-FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord)
-ORDER BY u.ord;
--- → 2 affected
-UPDATE pg_temp.pgdorm_doctor_stage
-SET val = $1
-WHERE code = $2
-RETURNING OLD.val, NEW.val;
--- → 1 row
-UPDATE pg_temp.pgdorm_doctor_stage
-SET val = $1
-WHERE code = $2
-RETURNING OLD.val, NEW.val;
-SELECT has_database_privilege(current_database(), $1);
--- → 1 row
-
--- ── round trip 14 ──
-ROLLBACK;
-
--- ── round trip 15 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = $1;
 -- → 1 row
 
--- ── round trip 16 ──
-SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
-FROM desk.guest
-WHERE email = $1;
--- → 1 row
-
--- ── round trip 17 ──
+-- ── round trip 12 ──
 SELECT guest_id, public_id, email, first_name, last_name, full_name, species_type_id, phone, country, birth_date, loyalty_tier_type_id, peanut_points, reinforced_floor, extra_peanuts, mud_bath_access, pillow, marketing_opt_in, created_at
 FROM desk.guest
 WHERE email = $1;

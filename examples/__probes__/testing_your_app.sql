@@ -3,26 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/docs/test_examples.py --update-examples
 -- summary: 4/6 branches (66.7%) · 6 queries · 3 branchless · 0 unprobeable · 0 probe errors
 
--- ══ query 1 · examples/testing_your_app.py:82 (verify_app_invariants) ══
--- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
---
--- application SQL:
---   SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
---   FROM core.dormitory
---   WHERE dormitory_id = $1
---
--- branches (2 total):
---   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
---   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
---
--- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-SELECT ARRAY[
-  count(*) FILTER (WHERE (dormitory_id = $1) IS TRUE) > 0, -- [ 1] HIT
-  count(*) FILTER (WHERE (dormitory_id = $1) IS FALSE) > 0 -- [ 2] MISS
-]
-FROM core.dormitory;
-
--- ══ query 2 · examples/testing_your_app.py:83 (verify_app_invariants) ══
+-- ══ query 1 · examples/testing_your_app.py:81 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -41,7 +22,26 @@ SELECT ARRAY[
 ]
 FROM ops.room;
 
--- ══ query 3 · examples/testing_your_app.py:84 (verify_app_invariants) [desk.lookup_herd] ══
+-- ══ query 2 · examples/testing_your_app.py:81 (verify_app_invariants) ══
+-- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
+--
+-- application SQL:
+--   SELECT dormitory_id, region_id, code, name, city, country, timezone, check_in, check_out, city_tax, opened_on
+--   FROM core.dormitory
+--   WHERE dormitory_id = $1
+--
+-- branches (2 total):
+--   [ 1] [HIT  1x] where_predicate:true  — dormitory_id = $1
+--   [ 2] [MISS 0x] where_predicate:false — dormitory_id = $1  (always true)
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+SELECT ARRAY[
+  count(*) FILTER (WHERE (dormitory_id = $1) IS TRUE) > 0, -- [ 1] HIT
+  count(*) FILTER (WHERE (dormitory_id = $1) IS FALSE) > 0 -- [ 2] MISS
+]
+FROM core.dormitory;
+
+-- ══ query 3 · examples/testing_your_app.py:81 (verify_app_invariants) [desk.lookup_herd] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
