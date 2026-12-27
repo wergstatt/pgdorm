@@ -283,12 +283,12 @@ def compile_ast_statement(
         sql = _merge_with_clauses(cte_sql, body_sql)
     else:
         sql = render_stmt_recursive(writer, main_stmt, False)
-    op_tag = stmt.op_tag if isinstance(stmt, _StmtMetaProto) else None
+    raw_tag = stmt.op_tag if isinstance(stmt, _StmtMetaProto) else None
+    op_tag = _sanitize_op_tag(raw_tag) if raw_tag is not None else None
     timeout_ms = stmt.timeout_ms if isinstance(stmt, _StmtMetaProto) else None
     unprobeable_ack = stmt.unprobeable_ack_reason if isinstance(stmt, _HasUnprobeableAck) else None
     if op_tag is not None:
-        safe_tag = _sanitize_op_tag(op_tag)
-        sql = f"{sql}\n/* op:{safe_tag} */"
+        sql = f"{sql}\n/* op:{op_tag} */"
     param_types = tuple(writer.param_types)
     custom_tags = tuple(writer.custom_tags)
     shape = compute_shape_hash(sql, param_types, custom_tags=custom_tags)

@@ -467,3 +467,138 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
 class _DormRoomsColl:
     dormitory_id: int
     rooms: list[_RoomBrief]
+
+
+def test_server_json_returning_secrets_aliases_write_with_and_sanitized_op_tag() -> None:
+    from pgdorm.query import Returning
+
+    # 1. Explicit RETURNING columns redact secret=True (including OLD/NEW refs & aliases) and honor .into()
+    upd_ret_sec = (
+        pgd.update(BankTransfer)
+        .set(iban="DE999")
+        .where(BankTransfer.payment_id == 1)
+        .returning(
+            BankTransfer.payment_id,
+            BankTransfer.iban,
+            pgd.old(BankTransfer.iban).alias("prev_iban"),
+            pgd.merge_action(),
+        )
+    )
+    sec_json = pgd.compile(upd_ret_sec).wrap_server_json(single=True).sql
+    assert "'iban', CASE WHEN _pgdorm_j.iban IS NOT NULL THEN '<redacted>'" in sec_json
+    assert "'prev_iban', CASE WHEN _pgdorm_j.prev_iban IS NOT NULL THEN '<redacted>'" in sec_json
+    assert '\'merge_action\', _pgdorm_j."merge_action"' in sec_json
+
+    # Explicit RETURNING with .into(PydanticDto) remaps validation_alias keys and redacts secrets
+    upd_ret_dto = (
+        pgd.update(BankTransfer)
+        .set(iban="DE999")
+        .where(BankTransfer.payment_id == 1)
+        .returning(BankTransfer.payment_id, BankTransfer.iban)
+        .into(_AliasedTransferDto)
+    )
+    dto_json = pgd.compile(upd_ret_dto).wrap_server_json(single=True).sql
+    assert "'transfer_iban', CASE WHEN _pgdorm_j.iban IS NOT NULL THEN '<redacted>'" in dto_json
+    dto_unred = pgd.compile(upd_ret_dto).wrap_server_json(single=True, include_secrets=True).sql
+    assert "'transfer_iban', _pgdorm_j.iban" in dto_unred
+    assert "'<redacted>'" not in dto_unred
+
+    # Returning wrapping a non-table Executable hits empty source-table fallback safely
+    fake_ret = Returning(stmt=pgd.select(Room), returning_items=(Room.room_id,))
+    assert _cjo._returning_source_table_map(fake_ret) == {}
+
+    # Table-typed include child and TypeTable nested plan node render cleanly
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormFullRooms:
+        dormitory_id: int
+        rooms: list[Room]
+
+    tbl_inc_sql = (
+        pgd.compile(
+            pgd.select(Dormitory)
+            .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+            .into(_DormFullRooms)
+        )
+        .wrap_server_json(single=False)
+        .sql
+    )
+    assert "json_build_object('room_id'" in tbl_inc_sql
+
+    tt_plan = NestedIntoPlan(
+        model_cls=RoomCategoryType,
+        is_table=True,
+        optional=False,
+        presence_indices=(0,),
+        scalars=(_clauses.NestedScalarSlot(field_name="room_category_type_id", col_index=0),),
+        children=(),
+    )
+    assert _cjo.render_nested_plan_json(tt_plan, "_p", {}, (), include_secrets=False) == "_p._c0"
+
+    # 2. WriteWithQuery lifts _pgdorm_j into the top-level WITH clause (avoiding PG 0A000)
+    w_cte = pgd.cte(
+        "w",
+        pgd.update(Room)
+        .set(floor=2)
+        .where(Room.room_id == 1)
+        .returning(Room.room_id),
+    )
+    wwq_sel = pgd.with_(w_cte, query=pgd.select(w_cte).columns(w_cte.col("room_id")))
+    wwq_arr = pgd.compile(wwq_sel).wrap_server_json(single=False)
+    assert wwq_arr.sql.startswith("WITH w AS (")
+    assert "),\n_pgdorm_j AS (\n  SELECT room_id\n  FROM w\n)" in wwq_arr.sql
+    assert "FROM (\n  WITH " not in wwq_arr.sql
+    assert "SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\nFROM _pgdorm_j" in (
+        wwq_arr.sql
+    )
+
+    wwq_one = pgd.compile(wwq_sel).wrap_server_json(single=True)
+    assert "SELECT row_to_json(_pgdorm_j)\nFROM _pgdorm_j" in wwq_one.sql
+
+    # WriteWithQuery + Select.include(...) routes through nested JSON compiler (no raw _c0/_a0)
+    u_cte = pgd.cte(
+        "upd_d",
+        pgd.update(Dormitory)
+        .set(name="Savanna")
+        .where(Dormitory.dormitory_id == 1)
+        .returning(Dormitory.dormitory_id),
+    )
+    ww_inc = pgd.with_(
+        u_cte,
+        query=pgd.select(Dormitory)
+        .where(
+            pgd.in_subquery(
+                Dormitory.dormitory_id, pgd.select(u_cte).columns(u_cte.col("dormitory_id"))
+            )
+        )
+        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .into(_DormFullRooms),
+    )
+    ww_inc_sql = pgd.compile(ww_inc).wrap_server_json(single=False).sql
+    assert ww_inc_sql.startswith("WITH upd_d AS (")
+    assert "json_build_object('dormitory_id', _p._c0, 'rooms'" in ww_inc_sql
+    assert "row_to_json(_pgdorm_j)" not in ww_inc_sql
+    assert "array_agg(" not in ww_inc_sql
+
+    # Nested WriteWithQuery (outer read CTE + inner WriteWithQuery) flattens cleanly
+    r_cte = pgd.cte("r_rooms", pgd.select(Room).columns(Room.room_id))
+    nested_wwq = pgd.with_(
+        r_cte,
+        query=pgd.with_(w_cte, query=pgd.select(w_cte).columns(w_cte.col("room_id"))),
+    )
+    nested_wwq_sql = pgd.compile(nested_wwq).wrap_server_json(single=False).sql
+    assert nested_wwq_sql.startswith("WITH r_rooms AS (")
+    assert "w AS (" in nested_wwq_sql
+    assert "_pgdorm_j AS (\n  SELECT room_id\n  FROM w\n)" in nested_wwq_sql
+
+    # WriteWithQuery wrapping a non-RETURNING DML is rejected eagerly
+    wwq_bad = pgd.with_(
+        pgd.cte("c", pgd.select(Room).columns(Room.room_id)),
+        query=pgd.delete(Room).where(Room.room_id == 1),
+    )
+    with pytest.raises(pgd.QueryBuildError, match="requires a SELECT query or DML with returning"):
+        pgd.compile(wwq_bad).wrap_server_json(single=False)
+
+    # 3. Sanitized op_tag (containing /* or whitespace) relocates cleanly outside _pgdorm_j
+    tagged_q = pgd.compile(pgd.select(Room).tag("bad/*tag")).wrap_server_json(single=False)
+    assert tagged_q.op_tag == "bad_tag"
+    assert tagged_q.sql.endswith("\n) AS _pgdorm_j\n/* op:bad_tag */")

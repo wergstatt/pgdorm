@@ -6,8 +6,11 @@ from dataclasses import dataclass, replace
 from pgdorm.model import AliasedExpr, ColBase, ExprBase, QueryBuildError, TableInfo
 from pgdorm.query._ast import (
     IncludeSpec,
+    Returning,
     Select,
+    SetOp,
     WithQuery,
+    WriteWithQuery,
     source_alias_name,
     unwrap_table_cls,
 )
@@ -245,11 +248,10 @@ def _collect_used_names(sel: Select[object], cte_names: set[str]) -> set[str]:
 
 
 def _unwrap_select_ast(stmt_ast: object) -> Select[object] | None:
-    if isinstance(stmt_ast, Select):
-        return stmt_ast
-    if isinstance(stmt_ast, WithQuery) and isinstance(stmt_ast.query, Select):
-        return stmt_ast.query
-    return None
+    cur = stmt_ast
+    while isinstance(cur, (WithQuery, WriteWithQuery)):
+        cur = cur.query
+    return cur if isinstance(cur, Select) else None
 
 
 def _render_equi_json_cte(
@@ -533,6 +535,53 @@ def _compile_nested_select_json(
     )
 
 
+def _wrap_write_with_server_json(
+    compiled: CompiledQuery,
+    stmt: WriteWithQuery[object],
+    row_expr: str,
+    *,
+    single: bool,
+    tag_suffix: str,
+) -> CompiledQuery:
+    all_ctes, main_stmt = _collect_all_ctes(stmt)
+    if not isinstance(main_stmt, (Select, SetOp, Returning)):
+        raise QueryBuildError(
+            "wrap_server_json() requires a SELECT query or DML with returning(...)"
+        )
+    bound_vals = (
+        {n: v for n, v in zip(compiled.param_names, compiled.params, strict=True) if n}
+        if any(compiled.param_names)
+        else None
+    )
+    writer = SqlWriter(
+        search_path=compiled.search_path,
+        bound_values=bound_vals,
+        subquery_renderer=render_stmt_recursive,
+    )
+    cte_sql = render_cte_list(writer, all_ctes, render_stmt_recursive)
+    main_sql = render_stmt_recursive(writer, main_stmt, False)
+    proj = (
+        f"SELECT {row_expr}"
+        if single
+        else f"SELECT coalesce(json_agg({row_expr}), '[]'::json)"
+    )
+    wrapped = (
+        f"{cte_sql},\n{format_cte_block('_pgdorm_j', main_sql)}\n"
+        f"{proj}\nFROM _pgdorm_j{tag_suffix}"
+    )
+    p_types, c_tags = tuple(writer.param_types), tuple(writer.custom_tags)
+    return replace(
+        compiled,
+        sql=wrapped,
+        params=tuple(writer.params),
+        param_types=p_types,
+        param_oids=tuple(writer.param_oids),
+        custom_tags=c_tags,
+        shape_hash=compute_shape_hash(wrapped, p_types, custom_tags=c_tags),
+        result_formats=[],
+    )
+
+
 def compile_server_json(
     compiled: CompiledQuery,
     *,
@@ -543,10 +592,16 @@ def compile_server_json(
     body_sql, tag_suffix = _strip_op_tag(compiled.sql, compiled.op_tag)
     sel = _unwrap_select_ast(compiled.stmt_ast)
     if sel is not None and (
-        sel.includes or sel.include_slots or hasattr(sel.into_target, "__pg_nested_plan__")
+        sel.includes or sel.include_slots or isinstance(sel.into_target, NestedIntoTarget)
     ):
         return _compile_nested_select_json(
             compiled, sel, single=single, include_secrets=include_secrets, tag_suffix=tag_suffix
+        )
+    if isinstance(compiled.stmt_ast, WriteWithQuery):
+        obj_expr = flat_obj_override(compiled.stmt_ast, include_secrets=include_secrets)
+        row_expr = obj_expr if obj_expr is not None else "row_to_json(_pgdorm_j)"
+        return _wrap_write_with_server_json(
+            compiled, compiled.stmt_ast, row_expr, single=single, tag_suffix=tag_suffix
         )
     upper_head = body_sql.lstrip().upper()
     if (
@@ -558,7 +613,6 @@ def compile_server_json(
         )
     obj_expr = flat_obj_override(compiled.stmt_ast, include_secrets=include_secrets)
     row_expr = obj_expr if obj_expr is not None else "row_to_json(_pgdorm_j)"
-    indented = "\n".join(f"  {line}" for line in body_sql.splitlines())
     if upper_head.startswith(("INSERT", "UPDATE", "DELETE", "MERGE")):
         proj = (
             f"SELECT {row_expr}" if single else f"SELECT coalesce(json_agg({row_expr}), '[]'::json)"
@@ -567,11 +621,11 @@ def compile_server_json(
             f"WITH {format_cte_block('_pgdorm_j', body_sql)}\n{proj}\nFROM _pgdorm_j{tag_suffix}"
         )
     elif single:
-        wrapped = f"SELECT {row_expr}\nFROM (\n{indented}\n) AS _pgdorm_j{tag_suffix}"
+        wrapped = f"SELECT {row_expr}\nFROM (\n{indent_sql(body_sql)}\n) AS _pgdorm_j{tag_suffix}"
     else:
         wrapped = (
             f"SELECT coalesce(json_agg({row_expr}), '[]'::json)\n"
-            f"FROM (\n{indented}\n) AS _pgdorm_j{tag_suffix}"
+            f"FROM (\n{indent_sql(body_sql)}\n) AS _pgdorm_j{tag_suffix}"
         )
     new_hash = compute_shape_hash(wrapped, compiled.param_types, custom_tags=compiled.custom_tags)
     return replace(compiled, sql=wrapped, shape_hash=new_hash, result_formats=[])

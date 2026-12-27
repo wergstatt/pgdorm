@@ -4,8 +4,15 @@ from collections.abc import Mapping, Sequence
 
 from pgdorm.model import AliasedExpr, ColBase, ColNode, Table, TableInfo, TypeTable
 from pgdorm.query._ast import (
+    Delete,
+    Insert,
+    InsertFromSelect,
+    InsertMany,
+    Merge,
     Returning,
     Select,
+    Update,
+    UpdateMany,
     WithQuery,
     WriteWithQuery,
     is_concrete_table,
@@ -14,7 +21,10 @@ from pgdorm.query._ast import (
 )
 from pgdorm.query._clauses import (
     FlatIntoTarget,
+    MergeActionRef,
     NestedIntoPlan,
+    NewRef,
+    OldRef,
     extract_row_model_field_specs,
     is_pydantic_row_model,
 )
@@ -254,6 +264,10 @@ def _resolve_proj_col(
         return item.name, col_obj
     if isinstance(item, ColBase):
         return item.name, item
+    if isinstance(item, (OldRef, NewRef)):
+        return item.name, item.col
+    if isinstance(item, MergeActionRef):
+        return item.name, None
     return f"col_{idx}", None
 
 
@@ -276,14 +290,32 @@ def _explicit_cols_flat_override(
     return build_json_object_sql(pairs) if needs_custom else None
 
 
+def _returning_source_table_map(ret: Returning[object]) -> dict[str, type[Table | TypeTable]]:
+    inner = ret.stmt
+    if isinstance(
+        inner, (Insert, InsertFromSelect, InsertMany, Update, UpdateMany, Delete, Merge)
+    ):
+        tbl = inner.table
+        return {tbl.__pg_meta__.table: tbl}
+    return {}
+
+
 def _returning_flat_override(ret: Returning[object], *, include_secrets: bool) -> str | None:
+    into_cls = _extract_flat_into_cls(ret.into_target)
+    key_map = model_json_key_map(into_cls) if into_cls is not None else {}
     if len(ret.returning_items) == 1 and is_concrete_table(ret.returning_items[0]):
         tbl = unwrap_table_cls(ret.returning_items[0])
         if table_has_secrets_or_sti(tbl, include_secrets=include_secrets):
             cols = tbl.__pg_meta__.columns
             ref_map = {c: f"_pgdorm_j.{quote_ident(c)}" for c in cols}
             return render_table_json_obj(tbl, ref_map, include_secrets=include_secrets)
-    return None
+        return None
+    return _explicit_cols_flat_override(
+        ret.returning_items,
+        key_map,
+        _returning_source_table_map(ret),
+        include_secrets=include_secrets,
+    )
 
 
 def flat_obj_override(stmt_ast: object, *, include_secrets: bool) -> str | None:
