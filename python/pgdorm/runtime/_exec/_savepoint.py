@@ -9,6 +9,7 @@ from typing import Protocol
 from pgdorm.runtime._exec._exec_helpers import OnCommitCb
 from pgdorm.runtime._primitives import (
     OnCommitError,
+    PgConnection,
     RetryablePgError,
     RetryPolicy,
     SubtransactionLimitError,
@@ -68,6 +69,8 @@ class _SavepointTx(Protocol):
     _savepoint_depth: int
     _tx_temp_tables: set[str]
 
+    @property
+    def _conn(self) -> PgConnection: ...
     def _require_open(self) -> None: ...
     async def _drain_active_stream(self) -> None: ...
     async def _ensure_begun_and_exec(self, stmts: list[WireStmt]) -> Sequence[WireStmtResult]: ...
@@ -114,6 +117,11 @@ class Savepoint:
             raise
         return self._name
 
+    def _restore_tx_state(self) -> None:
+        del self._tx._on_commit_cbs[self._parent_cb_len :]
+        self._tx._pending_temp_tables = self._saved_pending_temps
+        self._tx._tx_temp_tables = self._saved_tx_temps
+
     async def __aexit__(
         self,
         exc_type: type[BaseException] | None,
@@ -121,23 +129,27 @@ class Savepoint:
         tb: TracebackType | None,
     ) -> None:
         self._tx._savepoint_depth = max(0, self._tx._savepoint_depth - 1)
+        if exc_type is not None:
+            try:
+                await self._tx._drain_active_stream()
+            except BaseException:  # noqa: BLE001 — never mask original unwinding exception
+                self._tx._conn.poisoned = True
+            self._restore_tx_state()
+            if self._tx._aborted or self._tx._conn.is_closed or self._tx._conn.poisoned:
+                return
+            try:
+                await self._tx._exec_raw(
+                    [
+                        WireStmt(sql=f"ROLLBACK TO SAVEPOINT {self._name}", cacheable=False),
+                        WireStmt(sql=f"RELEASE SAVEPOINT {self._name}", cacheable=False),
+                    ]
+                )
+            except BaseException:  # noqa: BLE001 — discard broken conn; preserve original exc
+                self._tx._aborted = True
+                self._tx._conn.poisoned = True
+            return
         await self._tx._drain_active_stream()
         if self._tx._aborted:
-            del self._tx._on_commit_cbs[self._parent_cb_len :]
-            self._tx._pending_temp_tables = self._saved_pending_temps
-            self._tx._tx_temp_tables = self._saved_tx_temps
+            self._restore_tx_state()
             return
-        if exc_type is not None:
-            del self._tx._on_commit_cbs[self._parent_cb_len :]
-            self._tx._pending_temp_tables = self._saved_pending_temps
-            self._tx._tx_temp_tables = self._saved_tx_temps
-            await self._tx._exec_raw(
-                [
-                    WireStmt(sql=f"ROLLBACK TO SAVEPOINT {self._name}", cacheable=False),
-                    WireStmt(sql=f"RELEASE SAVEPOINT {self._name}", cacheable=False),
-                ]
-            )
-        else:
-            await self._tx._exec_raw(
-                [WireStmt(sql=f"RELEASE SAVEPOINT {self._name}", cacheable=False)]
-            )
+        await self._tx._exec_raw([WireStmt(sql=f"RELEASE SAVEPOINT {self._name}", cacheable=False)])

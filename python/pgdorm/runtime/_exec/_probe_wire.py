@@ -381,13 +381,12 @@ async def _run_with_savepoint_probe(
 
     flushes: list[BatchFlushSummary] = []
     capture = None if ctx.silent_main else flushes.append
-    await _begin_standalone_probe_tx(
-        conn, engine, ctx, timeout_ms=timeout_ms, wrap_tx=wrap_tx, capture=capture
-    )
-
     hits: list[bool] | None = None
     probe_err: str | None = None
     try:
+        await _begin_standalone_probe_tx(
+            conn, engine, ctx, timeout_ms=timeout_ms, wrap_tx=wrap_tx, capture=capture
+        )
         if before_main:
             hits, probe_err = await _exec_silent_probe_savepoint(conn, probe_stmt)
         main_batch, main_idx = (

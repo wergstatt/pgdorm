@@ -41,7 +41,10 @@ from pgdorm.runtime._primitives._errors import (
     UniqueViolationError,
     WireTimeoutError,
     WireTransportError,
+    outcome_unknown_on_commit,
     pg_error_from_fields,
+    reraise_commit_error,
+    reraise_wire_error,
     translate_wire_error,
 )
 from pgdorm.runtime._primitives._explain import ExplainPlan, PlanNode, parse_explain_plan
@@ -231,6 +234,7 @@ __all__ = [
     "min_postgres_version",
     "oid_for_pg_type_name",
     "optimistic_lock_conflict_msg",
+    "outcome_unknown_on_commit",
     "parse_explain_plan",
     "partition_bounds_match",
     "pg_error_fields_from_diagnostic",
@@ -238,6 +242,8 @@ __all__ = [
     "prepare_exists_query",
     "prepare_get_query",
     "redact_dsn",
+    "reraise_commit_error",
+    "reraise_wire_error",
     "resolve_listen",
     "resolve_notify",
     "rows_to_json_bytes",

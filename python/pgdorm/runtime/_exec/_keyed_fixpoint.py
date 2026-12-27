@@ -1,6 +1,6 @@
 """Keyed fixpoint iteration (`tx.iterate_keyed(...)`) helper."""
 
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -76,6 +76,7 @@ async def _run_keyed_rounds[T: Table](
     max_rounds: int,
     *,
     first_prefix_ops: list[_KeyedOp] | None = None,
+    on_first_round: Callable[[], None] | None = None,
 ) -> KeyedFixpointResult[T]:
     step_compiled = [tx._compile(s) for s in plan.step_stmts]
     step_wires = [compiled_to_wire(c) for c in step_compiled]
@@ -94,6 +95,8 @@ async def _run_keyed_rounds[T: Table](
             prefix = [o.wire for o in round_pre]
             all_res = await tx._ensure_begun_and_exec([*prefix, *step_wires])
             results = all_res[len(prefix) :]
+        if round_num == 1 and on_first_round is not None:
+            on_first_round()
         delta = sum(results[i].rows_affected for i in plan.tracked_indices)
         total_updates += delta
         if delta == 0:
@@ -141,9 +144,11 @@ async def run_iterate_keyed[T: Table](
         reset_existing=(not create_ddl and seed is not None),
         pool_mode=tx._pool_mode,
     )
-    tx._tx_temp_tables.add(key)
-    if create_ddl and meta is not None and meta.temp_mode is OnCommit.DELETE_ROWS:
-        tx._pending_temp_tables.add(key)
+
+    def _mark_created() -> None:
+        tx._tx_temp_tables.add(key)
+        if create_ddl and meta is not None and meta.temp_mode is OnCommit.DELETE_ROWS:
+            tx._pending_temp_tables.add(key)
 
     prep_ops: list[_KeyedOp] = [
         _KeyedOp(stmt=None, compiled=None, wire=ddl_to_wire(d)) for d in plan.ddl
@@ -154,4 +159,11 @@ async def run_iterate_keyed[T: Table](
     if plan.seed_stmt is not None:
         sc = tx._compile(plan.seed_stmt)
         prep_ops.append(_KeyedOp(stmt=plan.seed_stmt, compiled=sc, wire=compiled_to_wire(sc)))
-    return await _run_keyed_rounds(tx, state_table, plan, max_rounds, first_prefix_ops=prep_ops)
+    return await _run_keyed_rounds(
+        tx,
+        state_table,
+        plan,
+        max_rounds,
+        first_prefix_ops=prep_ops,
+        on_first_round=_mark_created,
+    )

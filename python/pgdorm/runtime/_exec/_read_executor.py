@@ -15,6 +15,7 @@ from pgdorm.runtime._exec._compile_wire import (
     make_search_path_prefix,
     make_set_config_stmt,
     make_set_configs_stmt,
+    rollback_if_in_tx,
 )
 from pgdorm.runtime._exec._exec_helpers import (
     MissingErrorArg,
@@ -38,6 +39,7 @@ from pgdorm.runtime._primitives import (
     extract_scalar_row,
     hydrate_rows,
     parse_explain_plan,
+    reraise_wire_error,
     rows_to_json_bytes,
     table_row_factory_for_target,
     translate_wire_error,
@@ -138,7 +140,7 @@ async def run_pool_query(
                 local_settings=local_settings,
                 client_json=client_json,
             )
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001 — retry stale plan or re-raise translated
             err = translate_wire_error(exc)
             if (
                 attempt < 2
@@ -148,7 +150,7 @@ async def run_pool_query(
                 conn.clear_prepared_cache()
                 attempt += 1
                 continue
-            raise err from exc
+            reraise_wire_error(exc)
         finally:
             engine.release(conn)
 
@@ -176,8 +178,8 @@ async def _run_server_json(
                 local_settings=local_settings,
                 wire_compiled=wrapped,
             )
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
+        except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
+            reraise_wire_error(exc)
         finally:
             engine.release(conn)
     else:
@@ -345,15 +347,28 @@ def _build_explain_batch(
 
 
 async def _cleanup_failed_explain(conn: PgConnection, *, in_tx: bool) -> None:
+    if conn.is_closed or conn.poisoned:
+        return
     if in_tx and conn.tx_status == b"E":
-        await conn.execute_batch(
-            [
-                WireStmt(sql="ROLLBACK TO SAVEPOINT _pgdorm_explain", cacheable=False, silent=True),
-                WireStmt(sql="RELEASE SAVEPOINT _pgdorm_explain", cacheable=False, silent=True),
-            ]
-        )
-    elif not in_tx and conn.tx_status in (b"T", b"E"):
-        await conn.execute_batch([WireStmt(sql="ROLLBACK", cacheable=False, silent=True)])
+        try:
+            await conn.execute_batch(
+                [
+                    WireStmt(
+                        sql="ROLLBACK TO SAVEPOINT _pgdorm_explain",
+                        cacheable=False,
+                        silent=True,
+                    ),
+                    WireStmt(
+                        sql="RELEASE SAVEPOINT _pgdorm_explain",
+                        cacheable=False,
+                        silent=True,
+                    ),
+                ]
+            )
+        except BaseException:  # noqa: BLE001 — poison broken conn without masking error
+            conn.poisoned = True
+    elif not in_tx:
+        await rollback_if_in_tx(conn)
 
 
 def _make_explain_wire(compiled: CompiledQuery, opts: ExplainOptions) -> WireStmt:

@@ -240,9 +240,9 @@ class Pipeline(ReadPipeline):
     def _record_stage_temp(self, table: type[Table], key: str, *, create_ddl: bool) -> None:
         is_delete_rows = table.__pg_meta__.temp_mode is OnCommit.DELETE_ROWS
         if self._tx is not None:
-            self._tx._tx_temp_tables.add(key)
+            self._pending_tx_temps.add(key)
             if create_ddl and is_delete_rows:
-                self._tx._pending_temp_tables.add(key)
+                self._pending_tx_delete_temps.add(key)
         else:
             self._has_stage = True
             if is_delete_rows:
@@ -263,8 +263,10 @@ class Pipeline(ReadPipeline):
         key = f"{meta.schema or 'pg_temp'}.{meta.table}"
         create_ddl = True
         if self._tx is not None:
-            create_ddl = ensure_temp_table_initialized(self._tx._conn, table) and (
-                key not in self._tx._tx_temp_tables
+            create_ddl = (
+                ensure_temp_table_initialized(self._tx._conn, table)
+                and (key not in self._tx._tx_temp_tables)
+                and (key not in self._pending_tx_temps)
             )
         eff_opts = (
             dataclasses.replace(options, index_on=())

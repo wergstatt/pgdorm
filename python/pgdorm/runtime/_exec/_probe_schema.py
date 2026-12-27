@@ -156,21 +156,28 @@ class _ConnSilentExecutor:
                 results = await self._conn.execute_batch(sp)
                 res = results[1]
             except Exception:  # noqa: BLE001 — isolate metadata probe error inside savepoint
-                if self._conn.tx_status == b"E":
-                    await self._conn.execute_batch(
-                        [
-                            WireStmt(
-                                sql="ROLLBACK TO SAVEPOINT _pgdorm_cov_meta",
-                                cacheable=False,
-                                silent=True,
-                            ),
-                            WireStmt(
-                                sql="RELEASE SAVEPOINT _pgdorm_cov_meta",
-                                cacheable=False,
-                                silent=True,
-                            ),
-                        ]
-                    )
+                if (
+                    not self._conn.is_closed
+                    and not self._conn.poisoned
+                    and self._conn.tx_status == b"E"
+                ):
+                    try:
+                        await self._conn.execute_batch(
+                            [
+                                WireStmt(
+                                    sql="ROLLBACK TO SAVEPOINT _pgdorm_cov_meta",
+                                    cacheable=False,
+                                    silent=True,
+                                ),
+                                WireStmt(
+                                    sql="RELEASE SAVEPOINT _pgdorm_cov_meta",
+                                    cacheable=False,
+                                    silent=True,
+                                ),
+                            ]
+                        )
+                    except BaseException:  # noqa: BLE001 — discard broken conn
+                        self._conn.poisoned = True
                 return (), 0
         else:
             res = (await self._conn.execute_batch([wire]))[0]

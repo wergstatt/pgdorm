@@ -40,6 +40,7 @@ from pgdorm.runtime._exec._compile_wire import (
     compiled_to_wire,
     make_search_path_prefix,
     make_set_configs_stmt,
+    rollback_if_in_tx,
 )
 from pgdorm.runtime._exec._exec_helpers import (
     MissingErrorArg,
@@ -51,14 +52,14 @@ from pgdorm.runtime._exec._read_executor import _extract_server_json, hydrate_re
 from pgdorm.runtime._primitives import (
     BINARY_CAPABLE_OIDS,
     PgConnection,
-    PgWireError,
     PoolEngine,
     WireStmt,
     WireStmtResult,
     extract_scalar_row,
     oid_for_pg_type_name,
+    reraise_commit_error,
+    reraise_wire_error,
     rows_to_json_bytes,
-    translate_wire_error,
 )
 
 
@@ -250,6 +251,13 @@ async def run_atomic_single_dml(
 ) -> bytes | None: ...
 
 
+async def _commit_with_outcome_guard(conn: PgConnection, engine: PoolEngine) -> None:
+    try:
+        await conn.execute_batch([WireStmt(sql="COMMIT")], on_flush=engine.record_flush)
+    except BaseException as exc:  # noqa: BLE001 — promote COMMIT wire drops to OutcomeUnknownError
+        reraise_commit_error(exc)
+
+
 async def run_atomic_single_dml(
     engine: PoolEngine,
     stmt: Executable[object],
@@ -264,12 +272,15 @@ async def run_atomic_single_dml(
     wire_compiled = (
         compiled.wrap_server_json(single=True) if result_kind is JsonMode.SERVER else None
     )
+    settings_pairs = list(local_settings)
+    if compiled.timeout_ms is not None:
+        settings_pairs.append(("statement_timeout", f"{compiled.timeout_ms}ms"))
     conn = await engine.acquire()
     try:
         prefix: list[WireStmt] = [
             WireStmt(sql=build_begin_sql()),
             *make_search_path_prefix(engine),
-            *make_set_configs_stmt(local_settings),
+            *make_set_configs_stmt(settings_pairs),
         ]
         client_json = (
             isinstance(result_kind, JsonMode)
@@ -292,22 +303,20 @@ async def run_atomic_single_dml(
             _raise_cardinality_error(
                 len(res.rows), allow_none=allow_none, compiled=compiled, stmt=stmt
             )
-        await conn.execute_batch([WireStmt(sql="COMMIT")], on_flush=engine.record_flush)
-        if len(res.rows) == 0:
-            if allow_none:
-                return None
-            _raise_cardinality_error(0, allow_none=False, compiled=compiled, stmt=stmt, error=error)
-        return _format_single_result(res, stmt, compiled, result_kind=result_kind)
+        await _commit_with_outcome_guard(conn, engine)
     except MultipleResultsError, NoResultError:
         raise
-    except BaseException as exc:
-        if error is not None and not isinstance(exc, PgWireError):
-            raise
-        if conn.tx_status in (b"T", b"E"):
-            await conn.execute_batch([WireStmt(sql="ROLLBACK", cacheable=False, silent=True)])
-        raise translate_wire_error(exc) from exc
+    except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
+        await rollback_if_in_tx(conn)
+        reraise_wire_error(exc)
     finally:
         engine.release(conn)
+
+    if len(res.rows) == 0:
+        if allow_none:
+            return None
+        _raise_cardinality_error(0, allow_none=False, compiled=compiled, stmt=stmt, error=error)
+    return _format_single_result(res, stmt, compiled, result_kind=result_kind)
 
 
 async def _exec_compiled_in_tx(
@@ -431,11 +440,11 @@ async def run_copy_in_standalone(
             search_path=search_path,
         )
         if need_tx:
-            await conn.execute_batch([WireStmt(sql="COMMIT")], on_flush=engine.record_flush)
-    except BaseException as exc:
-        if need_tx and conn.tx_status in (b"T", b"E"):
-            await conn.execute_batch([WireStmt(sql="ROLLBACK", cacheable=False, silent=True)])
-        raise translate_wire_error(exc) from exc
+            await _commit_with_outcome_guard(conn, engine)
+    except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
+        if need_tx:
+            await rollback_if_in_tx(conn)
+        reraise_wire_error(exc)
     else:
         return count
     finally:

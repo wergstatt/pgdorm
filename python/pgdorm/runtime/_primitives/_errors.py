@@ -1,7 +1,7 @@
 """PostgreSQL SQLSTATE exception hierarchy and wire/runtime error classes."""
 
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Never, Protocol
 
 from pgdorm.model import (
     Check,
@@ -419,20 +419,20 @@ class TooManyRequestsError(PgdormError, RuntimeError):
     """Raised when waiters exceed PoolConfig.max_waiting."""
 
 
-class OutcomeUnknownError(PgdormError, RuntimeError):
+class WireTransportError(PgdormError, RuntimeError):
+    """Raised on invalid DSN, TLS handshake failure, or broken TCP/wire transport."""
+
+
+class OutcomeUnknownError(WireTransportError):
     """Raised when the connection dropped mid-COMMIT and transaction outcome is unknown."""
 
 
-class WireTimeoutError(PgdormError, TimeoutError):
+class WireTimeoutError(WireTransportError, TimeoutError):
     """Raised when a wire operation exceeds its deadline."""
 
 
 class PoolTimeoutError(PgdormError, TimeoutError):
     """Raised when acquiring a connection from the pool exceeds acquire_timeout."""
-
-
-class WireTransportError(PgdormError, RuntimeError):
-    """Raised on invalid DSN, TLS handshake failure, or broken TCP/wire transport."""
 
 
 class OnCommitError(ExceptionGroup[Exception], PgdormError):
@@ -555,3 +555,32 @@ def translate_wire_error(exc: BaseException) -> BaseException:
     if isinstance(exc, (ConnectionError, OSError)):
         return WireTransportError(str(exc))
     return exc
+
+
+def outcome_unknown_on_commit(exc: BaseException) -> BaseException:
+    """Translate a wire transport failure during COMMIT into OutcomeUnknownError."""
+    err = translate_wire_error(exc)
+    if isinstance(err, OutcomeUnknownError):
+        return err
+    if isinstance(err, WireTransportError):
+        return OutcomeUnknownError(
+            f"Connection lost mid-COMMIT before PostgreSQL replied ({err}); "
+            "transaction outcome is unknown"
+        )
+    return err
+
+
+def reraise_wire_error(exc: BaseException) -> Never:
+    """Translate a wire/driver exception and raise without self-chaining `__cause__`."""
+    err = translate_wire_error(exc)
+    if err is not exc:
+        raise err from exc
+    raise exc
+
+
+def reraise_commit_error(exc: BaseException) -> Never:
+    """Translate a COMMIT failure (promoting wire drops to OutcomeUnknownError) safely."""
+    err = outcome_unknown_on_commit(exc)
+    if err is not exc:
+        raise err from exc
+    raise exc

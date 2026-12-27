@@ -23,9 +23,9 @@ from pgdorm.runtime._primitives import (
     PgWireError,
     PoolEngine,
     WireStmt,
+    reraise_wire_error,
     stream_query_batches,
     table_row_factory_for_target,
-    translate_wire_error,
 )
 
 
@@ -117,11 +117,9 @@ async def _stream_from_pool_gen[T](
         )
         async for cols, batch_rows in inner:
             yield hydrate_rows_typed(batch_rows, cols, target=target)
-    except BaseException as exc:
+    except BaseException as exc:  # noqa: BLE001 — poison conn & re-raise translated error
         conn.poisoned = True
-        if isinstance(exc, Exception):
-            raise translate_wire_error(exc) from exc
-        raise
+        reraise_wire_error(exc)
     finally:
         if inner is not None:
             await inner.aclose()
@@ -221,7 +219,7 @@ async def stream_from_tx[T](
         async for cols, batch_rows in inner:
             yield hydrate_rows_typed(batch_rows, cols, target=target)
     except PgWireError as exc:
-        raise translate_wire_error(exc) from exc
+        reraise_wire_error(exc)
     finally:
         await inner.aclose()
         on_done()

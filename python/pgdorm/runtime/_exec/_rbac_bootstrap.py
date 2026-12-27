@@ -15,18 +15,6 @@ from pgdorm.runtime._primitives import PoolEngine, PostgresError, WireStmt
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _PolicyDdlSpec:
-    schema: str | None
-    table: str
-    name: str
-    using_sql: str | None = None
-    with_check_sql: str | None = None
-    cmd: str = "ALL"
-    permissive: bool = True
-    roles: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class RbacBootstrapPlan:
     role_ddls: tuple[CompiledDdl, ...]
     grant_and_rls_ddls: tuple[CompiledDdl, ...]

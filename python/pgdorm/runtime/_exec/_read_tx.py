@@ -402,6 +402,10 @@ class ReadTransaction:
                 policy=policy,
                 begin_prefix=begin_prefix,
             )
+        except asyncio.CancelledError:
+            self._aborted = True
+            self._conn.poisoned = True
+            raise
         except PgWireError as exc:
             raise translate_wire_error(exc) from exc
         finally:

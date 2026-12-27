@@ -18,6 +18,7 @@ from pgdorm.runtime._primitives import (
     TxOptions,
     WireStmt,
     pg_error_from_fields,
+    reraise_commit_error,
 )
 
 
@@ -193,6 +194,30 @@ def prepare_scoped_tx_options(
     )
 
 
+async def _rollback_tx_on_exit(tx: ReadTransaction, *, unwinding: bool) -> None:
+    tx._on_commit_cbs.clear()
+    tx._pending_temp_tables.clear()
+    tx._rolled_back = True
+    if not tx._begun or tx._conn.is_closed or tx._conn.poisoned:
+        return
+    try:
+        await tx._exec_raw([WireStmt(sql="ROLLBACK", cacheable=False)])
+    except BaseException:
+        tx._conn.poisoned = True
+        if not unwinding:
+            raise
+
+
+async def _commit_tx_on_exit(tx: ReadTransaction) -> None:
+    if not tx._begun:
+        return
+    try:
+        await tx._exec_raw([WireStmt(sql="COMMIT")])
+    except BaseException as exc:  # noqa: BLE001 — abort tx & promote COMMIT wire drops
+        tx._aborted = True
+        reraise_commit_error(exc)
+
+
 class _TxContext[TxT: ReadTransaction]:
     """Async context manager acquiring a connection and managing Transaction lifecycle."""
 
@@ -246,29 +271,29 @@ class _TxContext[TxT: ReadTransaction]:
         if tx is None:
             return
         try:
+            if exc_type is not None:
+                try:
+                    await tx._drain_active_stream()
+                except BaseException:  # noqa: BLE001 — never mask original unwinding exception
+                    tx._conn.poisoned = True
+                if not tx._committed:
+                    await _rollback_tx_on_exit(tx, unwinding=True)
+                return
             await tx._drain_active_stream()
             if tx._committed:
                 return
-            is_aborted = tx._aborted or tx._conn.tx_status == b"E"
-            if exc_type is not None or is_aborted:
-                tx._on_commit_cbs.clear()
-                tx._pending_temp_tables.clear()
-                tx._rolled_back = True
-                if tx._begun and not tx._conn.is_closed and not tx._conn.poisoned:
-                    await tx._exec_raw([WireStmt(sql="ROLLBACK", cacheable=False)])
-                if exc_type is None and is_aborted:
-                    raise pg_error_from_fields(
-                        PgErrorFields(
-                            sqlstate="25P02",
-                            message=(
-                                "current transaction is aborted, commands ignored until end of "
-                                "transaction block"
-                            ),
-                        )
+            if tx._aborted or tx._conn.tx_status == b"E":
+                await _rollback_tx_on_exit(tx, unwinding=False)
+                raise pg_error_from_fields(
+                    PgErrorFields(
+                        sqlstate="25P02",
+                        message=(
+                            "current transaction is aborted, commands ignored until end of "
+                            "transaction block"
+                        ),
                     )
-                return
-            if tx._begun:
-                await tx._exec_raw([WireStmt(sql="COMMIT")])
+                )
+            await _commit_tx_on_exit(tx)
             await tx._finish_fused_commit()
         finally:
             self._engine.release(tx._conn)

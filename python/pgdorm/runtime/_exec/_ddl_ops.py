@@ -48,7 +48,7 @@ from pgdorm.runtime._primitives import (
     PostgresError,
     WireStmt,
     WireStmtResult,
-    translate_wire_error,
+    reraise_wire_error,
     verify_partition_rows,
 )
 
@@ -144,10 +144,10 @@ async def _exec_tx_batch(engine: PoolEngine, wires: Sequence[WireStmt]) -> None:
             if attempt < 3 and is_catalog_race:
                 attempt += 1
                 continue
-            raise translate_wire_error(exc) from exc
-        except BaseException as exc:
+            reraise_wire_error(exc)
+        except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
             await rollback_if_in_tx(conn)
-            raise translate_wire_error(exc) from exc
+            reraise_wire_error(exc)
         else:
             return
         finally:
@@ -285,9 +285,9 @@ async def execute_simulate_scale(
     conn = await engine.acquire()
     try:
         await conn.execute_batch(batch, on_flush=engine.record_flush)
-    except BaseException as exc:
+    except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
         await rollback_if_in_tx(conn)
-        raise translate_wire_error(exc) from exc
+        reraise_wire_error(exc)
     finally:
         engine.release(conn)
 
@@ -302,7 +302,10 @@ async def execute_attach_partition(
 ) -> str:
     ddl = compile_attach_partition(parent, partition, bounds=bounds)
     if conn is not None:
-        await conn.execute_batch([ddl_to_wire(ddl)], on_flush=engine.record_flush)
+        try:
+            await conn.execute_batch([ddl_to_wire(ddl)], on_flush=engine.record_flush)
+        except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
+            reraise_wire_error(exc)
     else:
         await execute_standalone_ddl(engine, ddl)
     return ddl.sql
@@ -344,14 +347,21 @@ async def _exec_partition_batch(
     engine: PoolEngine, batch: list[WireStmt], conn: PgConnection | None
 ) -> list[WireStmtResult]:
     if conn is not None:
-        return await conn.execute_batch(batch, on_flush=engine.record_flush)
+        try:
+            return await conn.execute_batch(batch, on_flush=engine.record_flush)
+        except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
+            reraise_wire_error(exc)
+    sp = make_search_path_prefix(engine)
+    wire_batch = [WireStmt(sql="BEGIN"), *sp, *batch, WireStmt(sql="COMMIT")] if sp else batch
     c = await engine.acquire()
     try:
-        return await c.execute_batch(batch, on_flush=engine.record_flush)
-    except PgWireError as exc:
-        raise translate_wire_error(exc) from exc
+        res = await c.execute_batch(wire_batch, on_flush=engine.record_flush)
+    except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
+        await rollback_if_in_tx(c)
+        reraise_wire_error(exc)
     finally:
         engine.release(c)
+    return res[1 + len(sp) : -1] if sp else res
 
 
 async def execute_create_partitions(
@@ -371,7 +381,10 @@ async def execute_create_partitions(
     if not if_not_exists:
         for ddl in ddls:
             if conn is not None:
-                await conn.execute_batch([ddl_to_wire(ddl)], on_flush=engine.record_flush)
+                try:
+                    await conn.execute_batch([ddl_to_wire(ddl)], on_flush=engine.record_flush)
+                except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
+                    reraise_wire_error(exc)
             else:
                 await execute_standalone_ddl(engine, ddl)
         return [d.sql for d in ddls]

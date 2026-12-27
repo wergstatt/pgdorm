@@ -1,5 +1,6 @@
 """Read-write `Transaction` supporting DML, COPY IN, staging, locks, and keyed fixpoint loops."""
 
+import asyncio
 import dataclasses
 from collections.abc import AsyncIterator, Sequence
 from datetime import timedelta
@@ -386,6 +387,10 @@ class Transaction(ReadTransaction):
                 exclude=exclude,
                 search_path=self._search_path,
             )
+        except asyncio.CancelledError:
+            self._aborted = True
+            self._conn.poisoned = True
+            raise
         except PgWireError as exc:
             raise translate_wire_error(exc) from exc
 
@@ -422,10 +427,10 @@ class Transaction(ReadTransaction):
         )
         if not create_ddl and compiled_batch:
             compiled_batch = compiled_batch[1:]
+        await self._ensure_begun_and_exec([compiled_to_wire(q) for q in compiled_batch])
         self._tx_temp_tables.add(key)
         if create_ddl and meta.temp_mode is OnCommit.DELETE_ROWS:
             self._pending_temp_tables.add(key)
-        await self._ensure_begun_and_exec([compiled_to_wire(q) for q in compiled_batch])
 
     async def lock(
         self,

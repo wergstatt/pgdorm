@@ -14,7 +14,7 @@ from pgdorm.runtime._primitives import (
     WireStmt,
     WireStmtResult,
     oid_for_pg_type_name,
-    translate_wire_error,
+    reraise_wire_error,
 )
 
 _ISOLATION_SQL: dict[IsolationLevel, str] = {
@@ -230,18 +230,19 @@ async def _run_with_stale_retry(
             results = await conn.execute_batch(batch, on_flush=engine.record_flush)
             return results[target_idx]
         except PgWireError as exc:
-            await _maybe_rollback_failed(conn)
+            await rollback_if_in_tx(conn)
             if attempt < 2 and exc.fields.sqlstate in ("0A000", "26000"):
                 attempt += 1
                 continue
-            raise translate_wire_error(exc) from exc
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
+            reraise_wire_error(exc)
+        except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
+            await rollback_if_in_tx(conn)
+            reraise_wire_error(exc)
         finally:
             engine.release(conn)
 
 
-async def _maybe_rollback_failed(conn: PgConnection) -> None:
+async def rollback_if_in_tx(conn: PgConnection) -> None:
     if conn.tx_status in (b"T", b"E") and not conn.is_closed and not conn.poisoned:
         try:
             await conn.execute_batch([WireStmt(sql="ROLLBACK", cacheable=False, silent=True)])
@@ -288,9 +289,9 @@ async def execute_standalone_ddl(
         try:
             await conn.execute_batch([set_sp])
             await conn.execute_batch([stmt], on_flush=engine.record_flush)
-        except BaseException as exc:
-            await _maybe_rollback_failed(conn)
-            raise translate_wire_error(exc) from exc
+        except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
+            await rollback_if_in_tx(conn)
+            reraise_wire_error(exc)
         finally:
             if not conn.is_closed and not conn.poisoned:
                 try:
@@ -312,8 +313,8 @@ async def execute_standalone_ddl(
     conn = await engine.acquire()
     try:
         await conn.execute_batch(batch, on_flush=engine.record_flush)
-    except BaseException as exc:
-        await _maybe_rollback_failed(conn)
-        raise translate_wire_error(exc) from exc
+    except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
+        await rollback_if_in_tx(conn)
+        reraise_wire_error(exc)
     finally:
         engine.release(conn)

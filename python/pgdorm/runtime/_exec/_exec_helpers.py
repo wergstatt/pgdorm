@@ -21,8 +21,8 @@ from pgdorm.query import (
     WithQuery,
     WriteWithQuery,
 )
-from pgdorm.runtime._exec._compile_wire import make_set_config_stmt
-from pgdorm.runtime._primitives import ExplainOptions, OnCommitError, PgConnection, WireStmt
+from pgdorm.runtime._exec._compile_wire import make_set_config_stmt, rollback_if_in_tx
+from pgdorm.runtime._primitives import ExplainOptions, OnCommitError, WireStmt
 
 type MissingErrorArg = type[BaseException] | Callable[[], BaseException] | None
 type OnCommitCb = Callable[[], object | Awaitable[object]]
@@ -259,9 +259,4 @@ async def close_active_stream(stream: object) -> None:
         await stream.aclose()
 
 
-async def rollback_if_in_tx(conn: PgConnection) -> None:
-    if conn.tx_status in (b"T", b"E") and not conn.is_closed and not conn.poisoned:
-        try:
-            await conn.execute_batch([WireStmt(sql="ROLLBACK", cacheable=False, silent=True)])
-        except BaseException:  # noqa: BLE001 — discard broken connection on release
-            conn.poisoned = True
+_ = rollback_if_in_tx  # re-exported from _compile_wire.py

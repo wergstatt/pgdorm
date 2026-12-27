@@ -1,9 +1,10 @@
 """1-RTT read-only pipeline (`ReadPipeline`) with wavefront support and SQL coverage hooks."""
 
-from collections.abc import Callable, Sequence
+import asyncio
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Protocol, Self, overload
+from typing import Protocol, Self, overload
 
 from pgdorm.enums import PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
@@ -35,6 +36,8 @@ from pgdorm.runtime._primitives import (
     hydrate_rows,
     prepare_exists_query,
     prepare_get_query,
+    reraise_commit_error,
+    reraise_wire_error,
     table_row_factory_for_target,
     translate_wire_error,
 )
@@ -44,6 +47,22 @@ _MISSING = MISSING_ARG
 
 class _ResolvableHandle(Protocol):
     def _resolve(self, rows: Sequence[object], rows_affected: int) -> None: ...
+
+
+class _PipelineTxProto(Protocol):
+    _aborted: bool
+    _begun: bool
+    _local_settings: list[tuple[str, str]]
+    _pending_temp_tables: set[str]
+    _tx_temp_tables: set[str]
+
+    @property
+    def _conn(self) -> PgConnection: ...
+    def _require_open(self) -> None: ...
+    async def _drain_active_stream(self) -> None: ...
+    def _build_begin_prefix(self) -> list[WireStmt]: ...
+    def _mark_committed_empty(self) -> None: ...
+    def _finish_fused_commit(self) -> Awaitable[None]: ...
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -72,6 +91,8 @@ class ReadPipeline:
         "_entries",
         "_has_stage",
         "_local_settings",
+        "_pending_tx_delete_temps",
+        "_pending_tx_temps",
         "_pool_mode",
         "_read_only",
         "_search_path",
@@ -86,7 +107,7 @@ class ReadPipeline:
         *,
         search_path: str | None = None,
         pool_mode: PoolMode = PoolMode.SESSION,
-        tx: Any = None,  # typing-boundary: ReadTransaction/Transaction circular reference
+        tx: _PipelineTxProto | None = None,
         commit: bool = False,
         read_only: bool = True,
         local_settings: Sequence[tuple[str, str]] = (),
@@ -102,6 +123,8 @@ class ReadPipeline:
         self._waves: list[Callable[[Self], None]] = []
         self._has_stage = False
         self._standalone_temps: set[str] = set()
+        self._pending_tx_temps: set[str] = set()
+        self._pending_tx_delete_temps: set[str] = set()
 
     @property
     def _owner_tx(self) -> object:
@@ -122,6 +145,8 @@ class ReadPipeline:
         if exc_type is not None:
             self._entries.clear()
             self._waves.clear()
+            self._pending_tx_temps.clear()
+            self._pending_tx_delete_temps.clear()
             return
         await self._flush_all_waves(final_commit=self._commit)
 
@@ -238,8 +263,21 @@ class ReadPipeline:
             return
         await self._flush_standalone(ops)
 
-    async def _flush_in_tx_probed(self, ops: list[_QueuedOp], *, do_commit: bool) -> None:
-        tx = self._tx
+    def _commit_pending_tx_temps(self, tx: _PipelineTxProto) -> None:
+        if self._pending_tx_temps:
+            tx._tx_temp_tables.update(self._pending_tx_temps)
+            self._pending_tx_temps.clear()
+        if self._pending_tx_delete_temps:
+            tx._pending_temp_tables.update(self._pending_tx_delete_temps)
+            self._pending_tx_delete_temps.clear()
+
+    def _clear_pending_tx_temps(self) -> None:
+        self._pending_tx_temps.clear()
+        self._pending_tx_delete_temps.clear()
+
+    async def _flush_in_tx_probed(
+        self, tx: _PipelineTxProto, ops: list[_QueuedOp], *, do_commit: bool
+    ) -> None:
         prefix: list[WireStmt] = []
         if not tx._begun:
             prefix = tx._build_begin_prefix()
@@ -254,19 +292,30 @@ class ReadPipeline:
                 in_tx=True,
                 local_settings=tx._local_settings,
             )
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
+        except asyncio.CancelledError:
+            self._clear_pending_tx_temps()
+            tx._aborted = True
+            tx._conn.poisoned = True
+            raise
+        except BaseException as exc:  # noqa: BLE001 — cleanup & re-raise translated error
+            self._clear_pending_tx_temps()
+            if do_commit:
+                tx._aborted = True
+                reraise_commit_error(exc)
+            reraise_wire_error(exc)
+        self._commit_pending_tx_temps(tx)
         _resolve_handles(ops, op_res)
         if do_commit:
             await tx._finish_fused_commit()
 
     async def _flush_in_tx(self, ops: list[_QueuedOp], *, do_commit: bool) -> None:
         tx = self._tx
+        assert tx is not None
         if not ops and do_commit and not tx._begun:
             tx._mark_committed_empty()
             return
         if is_sql_cov_active():
-            await self._flush_in_tx_probed(ops, do_commit=do_commit)
+            await self._flush_in_tx_probed(tx, ops, do_commit=do_commit)
             return
         batch: list[WireStmt] = []
         if not tx._begun:
@@ -282,8 +331,18 @@ class ReadPipeline:
             results = await conn.execute_batch(
                 batch, on_flush=self._engine.record_flush, stmt_offset=offset
             )
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
+        except asyncio.CancelledError:
+            self._clear_pending_tx_temps()
+            tx._aborted = True
+            conn.poisoned = True
+            raise
+        except BaseException as exc:  # noqa: BLE001 — cleanup & re-raise translated error
+            self._clear_pending_tx_temps()
+            if do_commit:
+                tx._aborted = True
+                reraise_commit_error(exc)
+            reraise_wire_error(exc)
+        self._commit_pending_tx_temps(tx)
         _resolve_handles(ops, [results[offset + idx] for idx in op_indices])
         if do_commit:
             await tx._finish_fused_commit()
@@ -321,7 +380,7 @@ class ReadPipeline:
                     in_tx=False,
                     local_settings=self._local_settings,
                 )
-            except BaseException as exc:
+            except BaseException as exc:  # noqa: BLE001 — rollback, retry stale plan, or re-raise
                 await rollback_if_in_tx(conn)
                 err = translate_wire_error(exc)
                 if (
@@ -332,7 +391,7 @@ class ReadPipeline:
                     conn.clear_prepared_cache()
                     attempt += 1
                     continue
-                raise err from exc
+                reraise_wire_error(exc)
             else:
                 if self._standalone_temps:
                     conn.initialized_temps.update(self._standalone_temps)
@@ -361,9 +420,9 @@ class ReadPipeline:
                 if attempt == 0 and exc.fields.sqlstate in ("0A000", "26000"):
                     attempt += 1
                     continue
-                raise translate_wire_error(exc) from exc
-            except BaseException as exc:
-                raise translate_wire_error(exc) from exc
+                reraise_wire_error(exc)
+            except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
+                reraise_wire_error(exc)
             else:
                 if self._standalone_temps:
                     conn.initialized_temps.update(self._standalone_temps)

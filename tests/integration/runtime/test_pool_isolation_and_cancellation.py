@@ -35,7 +35,7 @@ async def test_cancelled_query_in_transaction_cannot_shift_responses_or_swallow_
 
             with pytest.raises(TimeoutError):
                 await asyncio.wait_for(
-                    tx1.one(pgd.select_expr(pgd.func("pg_sleep", 0.2), pgd.lit("CANCELLED_ROW"))),
+                    tx1.one(pgd.select_expr(pgd.func("pg_sleep", 2.0), pgd.lit("CANCELLED_ROW"))),
                     timeout=0.04,
                 )
 

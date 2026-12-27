@@ -1,6 +1,7 @@
 """psycopg 3.3+ AsyncConnection wrapper with 1-RTT pipelines, Cython COPY, and chunked streams."""
 
 import asyncio
+import contextlib
 import struct
 import time
 from collections import deque
@@ -605,7 +606,8 @@ class PgConnection:
                     hits.append(self._prep_mgr.last_hit if use_prep else False)
         except asyncio.CancelledError:
             self.poisoned = True
-            await conn.cancel_safe(timeout=0.5)
+            with contextlib.suppress(Exception):
+                await conn.cancel_safe(timeout=0.5)
             raise
 
     async def execute_batch(
@@ -711,6 +713,11 @@ class PgConnection:
             else:
                 self.poisoned = True
                 raise translate_wire_error(exc) from exc
+        except asyncio.CancelledError:
+            self.poisoned = True
+            with contextlib.suppress(Exception):
+                await conn.cancel_safe(timeout=0.5)
+            raise
         except BaseException:
             self.poisoned = True
             raise
