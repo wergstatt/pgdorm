@@ -44,7 +44,7 @@ from pgdorm.runtime._exec._read_executor import (
     run_pool_query,
     unpack_scalar_list,
 )
-from pgdorm.runtime._exec._retry import run_retry_transaction
+from pgdorm.runtime._exec._savepoint import run_retry_transaction
 from pgdorm.runtime._exec._stream import RowStream, stream_from_pool
 from pgdorm.runtime._exec._tx import ReadTransaction, Savepoint, Transaction, _TxContext
 from pgdorm.runtime._exec._tx_settings import (

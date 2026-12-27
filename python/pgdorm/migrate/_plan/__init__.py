@@ -56,7 +56,13 @@ from pgdorm.migrate._plan._ops_maint import (
     RepackTable,
     SetComment,
 )
-from pgdorm.migrate._plan._ops_policy import CreatePolicy, DropPolicy
+from pgdorm.migrate._plan._ops_policy import (
+    CreatePolicy,
+    DisableRls,
+    DropPolicy,
+    EnableRls,
+    ForceRls,
+)
 from pgdorm.migrate._plan._ops_rbac import (
     CreateRole,
     GrantRole,
@@ -71,7 +77,6 @@ from pgdorm.migrate._plan._ops_rbac_grants import (
     RevokeSchemaSequences,
     RevokeTable,
 )
-from pgdorm.migrate._plan._ops_rls import DisableRls, EnableRls, ForceRls
 from pgdorm.migrate._plan._ops_table import (
     CreateSchema,
     CreateTable,

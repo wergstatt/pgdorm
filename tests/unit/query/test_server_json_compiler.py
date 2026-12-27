@@ -26,7 +26,7 @@ from tests.test_support.model_fixtures import ScheduleBooking, ScheduleSlot
 _clauses = importlib.import_module("pgdorm.query._clauses")
 _ci = importlib.import_module("pgdorm.query._compile._compile_includes")
 _cj = importlib.import_module("pgdorm.query._compile._compile_json")
-_cjd = importlib.import_module("pgdorm.query._compile._compile_json_distinct")
+_cjd = importlib.import_module("pgdorm.query._compile._compile_json")
 _cjo = importlib.import_module("pgdorm.query._compile._compile_json_obj")
 _csi = importlib.import_module("pgdorm.query._compile._compile_select_inc")
 NestedIntoPlan = _clauses.NestedIntoPlan

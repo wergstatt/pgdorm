@@ -9,8 +9,7 @@ from typing import Annotated, TextIO
 
 import typer
 
-from pgdorm.codegraph._cli._format import format_status, format_sync_stats
-from pgdorm.codegraph._cli._format_audit import format_telemetry_stats
+from pgdorm.codegraph._cli._format import format_status, format_sync_stats, format_telemetry_stats
 from pgdorm.codegraph._cli._mcp import MCP_TOOLS, serve_mcp
 from pgdorm.codegraph._cli._test_cmd import TestCmdOptions, run_test_command
 from pgdorm.codegraph._cli._typer_queries import (

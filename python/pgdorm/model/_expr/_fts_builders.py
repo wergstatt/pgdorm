@@ -13,7 +13,7 @@ from pgdorm.model._expr._ast import (
     TableRowNode,
 )
 from pgdorm.model._expr._expr import Expr, ExprBase, ValueExpr
-from pgdorm.model._expr._expr_arith import reject_setting, to_expr_node
+from pgdorm.model._expr._expr_ops import reject_setting, to_expr_node
 from pgdorm.model._expr._pg_markers import JsonObject
 from pgdorm.model._expr._setting import ParamRef, SlotBinder, UntypedParamRef
 from pgdorm.model._expr._table_meta import try_table_meta

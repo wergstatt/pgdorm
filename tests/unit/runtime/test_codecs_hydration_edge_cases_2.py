@@ -26,7 +26,7 @@ from tests.test_support.dorm import (
 )
 
 _hydrate = importlib.import_module("pgdorm.runtime._primitives._hydrate")
-_hydrate_json = importlib.import_module("pgdorm.runtime._primitives._hydrate_json")
+_hydrate_json = importlib.import_module("pgdorm.runtime._primitives._hydrate")
 _jsonb_coerce = importlib.import_module("pgdorm.runtime._primitives._hydrate_jsonb_coerce")
 _oids = importlib.import_module("pgdorm.runtime._primitives._codecs_oids")
 _targets = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")

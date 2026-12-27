@@ -38,7 +38,7 @@ _ddl_table_mod = importlib.import_module("pgdorm.query._compile._ddl_table")
 _ddl_table_ops_mod = importlib.import_module("pgdorm.query._compile._ddl_table_ops")
 _policy_mod = importlib.import_module("pgdorm.query._compile._policy_subquery")
 _helpers_mod = importlib.import_module("pgdorm.query._compile._helpers")
-_helpers_extra_mod = importlib.import_module("pgdorm.query._compile._helpers_extra")
+_helpers_extra_mod = importlib.import_module("pgdorm.query._compile._helpers")
 
 D = _ddl_mod.CompiledDdl
 CollationDdlOptions = _ddl_alter_mod.CollationDdlOptions

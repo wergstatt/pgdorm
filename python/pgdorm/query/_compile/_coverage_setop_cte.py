@@ -11,7 +11,7 @@ from pgdorm.query._ast import (
     WithQuery,
 )
 from pgdorm.query._compile._compile_select import collect_unbound_ctes, render_cte_list
-from pgdorm.query._compile._coverage_expr_walk import SubqRenderer, share_writer
+from pgdorm.query._compile._coverage_expr import SubqRenderer, share_writer
 from pgdorm.query._compile._coverage_nullability import NullContext, infer_cte_not_null_cols
 from pgdorm.query._compile._coverage_select import ProbeCtePart, emit_select_probes
 from pgdorm.query._compile._coverage_types import ProbeBuilderState

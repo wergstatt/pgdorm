@@ -52,7 +52,7 @@ def test_op_base_partition_refs_col_owner_and_ident_quoting() -> None:
 
 
 def test_op_validate_escaped_quotes_and_nul_byte() -> None:
-    op_val = importlib.import_module("pgdorm.migrate._plan._op_validate")
+    op_val = importlib.import_module("pgdorm.migrate._plan._op_base")
     assert op_val.validate_sql_fragment("note = 'it''s fine'", label="check") == (
         "note = 'it''s fine'"
     )

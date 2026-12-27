@@ -3,11 +3,11 @@
 from collections.abc import Mapping
 
 from pgdorm.enums import SqlBranchKind
-from pgdorm.runtime._sql_cov._report_merge import merge_query_sequences
 from pgdorm.runtime._sql_cov._report_model import (
     SqlBranch,
     SqlCallsite,
     SqlQueryCoverage,
+    merge_query_sequences,
 )
 
 SCHEMA_VERSION = 1

@@ -185,7 +185,7 @@ async def test_canon_fallback_handles_temp_table_and_policy_retry_failures() -> 
 
 
 def test_canon_rows_opclasses_packing_and_fallback_appliers() -> None:
-    canon_rows = importlib.import_module("pgdorm.migrate._catalog._canon_rows")
+    canon_rows = importlib.import_module("pgdorm.migrate._catalog._canon")
 
     assert canon_rows.can_canon_index_opclasses((), has_pg_trgm=True, using="hnsw") is False
     assert (
@@ -365,7 +365,7 @@ def test_from_pg_parse_index_fk_type_policy_and_partition_edge_cases() -> None:
 
 def test_from_tables_and_rbac_edge_cases() -> None:
     from_tables = importlib.import_module("pgdorm.migrate._catalog._from_tables")
-    rbac_mod = importlib.import_module("pgdorm.migrate._catalog._from_tables_rbac")
+    rbac_mod = importlib.import_module("pgdorm.migrate._catalog._from_tables")
 
     from pgdorm.model import TableInfo
 
@@ -434,7 +434,7 @@ def test_from_tables_and_rbac_edge_cases() -> None:
 
 
 def test_norm_sql_and_norm_types_edge_cases() -> None:
-    norm_sql = importlib.import_module("pgdorm.migrate._catalog._norm_sql")
+    norm_sql = importlib.import_module("pgdorm.migrate._catalog._norm_types")
     norm_types = importlib.import_module("pgdorm.migrate._catalog._norm_types")
 
     assert norm_sql.consume_quoted("'unterminated", 0, "'", escape_backslash=False) == 13

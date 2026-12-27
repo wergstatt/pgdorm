@@ -15,7 +15,7 @@ _schema: Any = importlib.import_module("pgdorm.codegraph._schema")
 _tel: Any = importlib.import_module("pgdorm.codegraph._sync._telemetry")
 _viz: Any = importlib.import_module("pgdorm.codegraph._query._viz")
 _fmt: Any = importlib.import_module("pgdorm.codegraph._cli._format")
-_fmt_audit: Any = importlib.import_module("pgdorm.codegraph._cli._format_audit")
+_fmt_audit: Any = importlib.import_module("pgdorm.codegraph._cli._format")
 _cli: Any = importlib.import_module("pgdorm.codegraph._cli._app")
 _qtypes: Any = importlib.import_module("pgdorm.codegraph._query")
 _audit: Any = importlib.import_module("pgdorm.codegraph._query._audit")
@@ -405,7 +405,7 @@ def test_schema_audit_telemetry_formatters_and_cli_parsing() -> None:
 
 
 def test_audit_guardrails_multiwrite_duplicate_tables_and_migrations() -> None:
-    checks: Any = importlib.import_module("pgdorm.codegraph._query._audit_checks")
+    checks: Any = importlib.import_module("pgdorm.codegraph._query._audit")
 
     def _mk_sym(
         key: str,

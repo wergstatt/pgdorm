@@ -4,16 +4,14 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._catalog._norm_sql import (
-    normalize_sql_expr,
-    parse_exclude_condef,
-    split_top_level_commas,
-)
 from pgdorm.migrate._catalog._norm_types import (
     normalize_collation,
     normalize_on_delete,
     normalize_pg_type,
+    normalize_sql_expr,
+    parse_exclude_condef,
     parse_reloptions,
+    split_top_level_commas,
 )
 from pgdorm.migrate._catalog._pooler import _extract_expr_and_opclass
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot, PartitionSnapshot, PolicySnapshot

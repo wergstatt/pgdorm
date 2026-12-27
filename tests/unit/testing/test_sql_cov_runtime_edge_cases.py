@@ -17,9 +17,9 @@ from tests.test_support.dorm import Dormitory
 _codec = importlib.import_module("pgdorm.runtime._sql_cov._payload_codec")
 _runner = importlib.import_module("pgdorm.runtime._sql_cov._probe_runner")
 _rec_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
-_entry_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder_entry")
+_entry_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
 _cov_mod = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov")
-_cat_mod = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov_catalog")
+_cat_mod = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov")
 _sch_mod = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov_schema")
 
 _parse_branches = _codec._parse_branches

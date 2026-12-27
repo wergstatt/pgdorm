@@ -28,8 +28,7 @@ from pgdorm.runtime._exec import (
     stream_from_pool,
     unpack_scalar_list,
 )
-from pgdorm.runtime._pool._pool_ddl import _PoolDdlMixin
-from pgdorm.runtime._pool._read_pool import ReadPool
+from pgdorm.runtime._pool._read_pool import ReadPool, _PoolDdlMixin
 from pgdorm.runtime._pool._scoped import ScopedPool
 from pgdorm.runtime._pool._write_shortcuts import _WriteShortcutsMixin
 from pgdorm.runtime._primitives import (

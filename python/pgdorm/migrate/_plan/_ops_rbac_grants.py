@@ -17,12 +17,12 @@ from pgdorm.migrate._plan._op_base import (
 from pgdorm.migrate._plan._ops_rbac import (
     _SEQ_PRIVS,
     _TABLE_PRIVS,
+    AlterDefaultPrivileges,
     PrivilegeInput,
     _normalize_privileges,
     _normalize_schema_name,
     _privs_sql,
 )
-from pgdorm.migrate._plan._ops_rbac_defaults import AlterDefaultPrivileges
 from pgdorm.migrate.enums import (
     DependencyState,
     HazardLevel,

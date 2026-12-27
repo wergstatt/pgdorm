@@ -3,7 +3,7 @@
 import re
 from typing import Protocol, runtime_checkable
 
-from pgdorm.migrate._catalog._norm_sql import next_quoted_end
+from pgdorm.migrate._catalog._norm_types import next_quoted_end
 
 
 @runtime_checkable

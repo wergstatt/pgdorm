@@ -16,7 +16,7 @@ from typing import Any, Self, cast
 import pytest
 
 _native = importlib.import_module("pgdorm.testing._native_pg")
-_warm = importlib.import_module("pgdorm.testing._warm_docker")
+_warm = importlib.import_module("pgdorm.testing._containers")
 _ctr = importlib.import_module("pgdorm.testing._containers")
 _prov = importlib.import_module("pgdorm.testing._providers")
 

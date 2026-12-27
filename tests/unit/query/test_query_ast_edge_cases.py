@@ -319,7 +319,7 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
 
 
 def test_merge_and_returning_edge_cases() -> None:
-    merge_helpers = importlib.import_module("pgdorm.query._ast._merge_helpers")
+    merge_helpers = importlib.import_module("pgdorm.query._ast._merge")
     ret_mod = importlib.import_module("pgdorm.query._ast._returning")
 
     # External partition guard (non-Table dummy object)

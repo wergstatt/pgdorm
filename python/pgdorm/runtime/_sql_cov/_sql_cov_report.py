@@ -16,12 +16,12 @@ from pgdorm.runtime._sql_cov._payload_codec import (
     build_payload,
     parse_payload,
 )
-from pgdorm.runtime._sql_cov._report_merge import merge_query_sequences
 from pgdorm.runtime._sql_cov._report_model import (
     SqlBranchDelta,
     SqlCoverageDiff,
     SqlQueryCoverage,
     _validate_threshold,
+    merge_query_sequences,
 )
 
 

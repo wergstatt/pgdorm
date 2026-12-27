@@ -15,10 +15,12 @@ from pgdorm.query._ast import Select, source_alias_name
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
+    direct_children,
+    expr_nodes,
     extract_predicate_branches,
     extract_value_expr_branches,
+    share_writer,
 )
-from pgdorm.query._compile._coverage_expr_walk import direct_children, expr_nodes, share_writer
 from pgdorm.query._compile._coverage_joins import ProbeCtePart
 from pgdorm.query._compile._coverage_nullability import (
     NullContext,

@@ -30,7 +30,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     rec_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
     run_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._probe_runner")
     cov_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov")
-    cat_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov_catalog")
+    cat_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov")
     sch_mod: Any = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov_schema")
     rls_mod: Any = importlib.import_module("pgdorm.testing._rls_cov")
 

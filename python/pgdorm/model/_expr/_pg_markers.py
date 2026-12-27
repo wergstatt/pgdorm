@@ -25,8 +25,7 @@ from pgdorm.model._expr._idents import (
     validate_pg_operator,
     validate_schema_name,
 )
-from pgdorm.model._expr._pg_type import validate_custom_pg_type
-from pgdorm.model._expr._pg_values import Interval, Range, dump_json
+from pgdorm.model._expr._pg_values import Interval, Range, dump_json, validate_custom_pg_type
 from pgdorm.model._expr._setting import TypeDecorator
 
 type JsonScalar = bool | int | float | str | None

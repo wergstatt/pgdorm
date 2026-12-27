@@ -20,10 +20,10 @@ from pgdorm.query._internal import (
 from pgdorm.runtime._sql_cov._recorder import (
     CoverageSchemaSpec,
     SqlCoverageRecorder,
+    _is_plumbing_frame,
     _table_def_callsite,
     capture_callsite,
 )
-from pgdorm.runtime._sql_cov._recorder_entry import _is_plumbing_frame
 from pgdorm.runtime._sql_cov._report_model import SqlCallsite
 from pgdorm.runtime._sql_cov._sql_cov import (
     _PAUSED,

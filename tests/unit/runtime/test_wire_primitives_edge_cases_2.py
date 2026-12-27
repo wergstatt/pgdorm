@@ -201,7 +201,7 @@ def test_raw_listener_guardrails_errors_and_reconnect() -> None:
 
 
 def test_engine_helpers_silent_wire_secrets_and_search_path() -> None:
-    eh = importlib.import_module("pgdorm.runtime._primitives._engine_helpers")
+    eh = importlib.import_module("pgdorm.runtime._primitives._engine")
 
     w_empty = eh.compiled_to_silent_wire(SimpleNamespace(sql="SELECT 1"))
     assert w_empty.params == ()
@@ -251,7 +251,7 @@ class _TestPoolEngine(_eng_mod.PoolEngine):
 
 
 def test_pool_engine_lifecycle_guards_and_silent_exec() -> None:
-    eh = importlib.import_module("pgdorm.runtime._primitives._engine_helpers")
+    eh = importlib.import_module("pgdorm.runtime._primitives._engine")
     opts = importlib.import_module("pgdorm.runtime._primitives._options")
     errs = importlib.import_module("pgdorm.runtime._primitives._errors")
     dsn = "postgresql://u:p@127.0.0.1:5432/db"
@@ -383,7 +383,7 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     dc = importlib.import_module("pgdorm.runtime._primitives._driver_conn")
     ds = importlib.import_module("pgdorm.runtime._primitives._driver_stream")
     errs = importlib.import_module("pgdorm.runtime._primitives._errors")
-    eh = importlib.import_module("pgdorm.runtime._primitives._engine_helpers")
+    eh = importlib.import_module("pgdorm.runtime._primitives._engine")
     hyd = importlib.import_module("pgdorm.runtime._primitives._hydrate")
     opts = importlib.import_module("pgdorm.runtime._primitives._options")
     re_mod = importlib.import_module("pgdorm.runtime._exec._read_executor")

@@ -26,8 +26,6 @@ from pgdorm.runtime._sql_cov._sql_cov import (
     _STATE,
     SqlCoverageConfig,
     _PendingProbe,
-)
-from pgdorm.runtime._sql_cov._sql_cov_catalog import (
     clear_safe_function_cache,
     ensure_safe_functions,
 )

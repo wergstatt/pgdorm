@@ -216,7 +216,6 @@ def test_pytest_cov_and_pgdorm_sql_cov_together_clean_100_pct(tmp_path: Path) ->
             "-o",
             "addopts=-q",
             "--cov=pgdorm.runtime._sql_cov._report_model",
-            "--cov=pgdorm.runtime._sql_cov._report_merge",
             "--cov=pgdorm.runtime._sql_cov._sql_cov_report",
             "--cov-branch",
             "--cov-fail-under=100",

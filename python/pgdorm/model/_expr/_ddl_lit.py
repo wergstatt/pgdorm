@@ -19,7 +19,7 @@ from pgdorm.model._expr._ast import LitNode
 from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._idents import quote_literal
 from pgdorm.model._expr._pg_markers import Interval, Range, dump_json
-from pgdorm.model._expr._pg_type import PgType
+from pgdorm.model._expr._pg_values import PgType
 
 _UNCAST_STR_TYPES: frozenset[str] = frozenset(
     {"text", "varchar", "jsonpath", "tsvector", "tsquery", "regconfig"}

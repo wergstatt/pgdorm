@@ -3,17 +3,373 @@
 from collections.abc import Mapping, Sequence
 
 from pgdorm.codegraph._query import (
+    AffectedResult,
+    AuditReport,
     GraphStatus,
     GroupedNeighbor,
+    ImpactResult,
     NodeDetail,
+    SchemaInspectResult,
     SymbolMatch,
+    TableSchemaInfo,
+    TraceResult,
     extract_callsite_snippet,
     format_callsite_lines,
     format_health_badges,
     group_neighbors,
     partition_neighbors,
 )
-from pgdorm.codegraph._sync import SyncStats
+from pgdorm.codegraph._sync import SyncStats, TelemetryStats
+
+_MAX_ITEMS = 20
+
+
+def format_telemetry_stats(stats: TelemetryStats, *, repo_key: str, workspace: str) -> str:
+    return (
+        f"Ingested telemetry for {repo_key}/{workspace}: "
+        f"sql_shapes={stats.sql_shapes_upserted} "
+        f"sql_edges={stats.sql_edges_written} "
+        f"hotspots={stats.hotspots_updated}"
+    )
+
+
+def _format_column_line(col: SymbolMatch) -> str:
+    col_flags = [
+        lbl
+        for flag, lbl in (
+            (col.metadata.is_pk, "PK"),
+            (col.metadata.is_fk, "FK"),
+            (col.metadata.is_unique, "UNIQUE"),
+            (col.metadata.is_nullable, "NULL"),
+        )
+        if flag
+    ]
+    flag_s = f" [{','.join(col_flags)}]" if col_flags else ""
+    type_s = f" ({col.metadata.sql_type})" if col.metadata.sql_type else ""
+    doc_s = f" — {col.metadata.comment}" if col.metadata.comment else ""
+    return f"- {col.name}{type_s}{flag_s}{doc_s}"
+
+
+def _format_table_relations(info: TableSchemaInfo, lines: list[str]) -> None:
+    if info.constraints:
+        c_list = ", ".join(f"{c.name} ({c.metadata.constraint_kind})" for c in info.constraints)
+        lines.append(f"constraints: {c_list}")
+    if info.outgoing_fks:
+        out_s = ", ".join(
+            f"{fk.column_name}->{fk.target_table}" + (f" ({fk.detail})" if fk.detail else "")
+            for fk in info.outgoing_fks
+        )
+        lines.append(f"fks_out: {out_s}")
+    if info.incoming_fks:
+        lines.append(
+            "fks_in: "
+            + ", ".join(f"{fk.source_table}.{fk.column_name}" for fk in info.incoming_fks)
+        )
+    if info.readers:
+        names = ", ".join(r.name for r in info.readers[:10])
+        lines.append(f"readers ({len(info.readers)}): {names}")
+    if info.writers:
+        names = ", ".join(w.name for w in info.writers[:10])
+        lines.append(f"writers ({len(info.writers)}): {names}")
+    if info.escape_hatches:
+        hatches = ", ".join(f"{h.target_key}({h.detail})" for h in info.escape_hatches[:10])
+        lines.append(f"escape_hatches: {hatches}")
+
+
+def _format_table_block(info: TableSchemaInfo) -> list[str]:
+    tbl = info.table
+    schema = tbl.metadata.schema_name or "public"
+    flags = " [read_only]" if tbl.metadata.is_read_only else ""
+    lines: list[str] = [f"## {schema}.{tbl.name}{flags} (`{tbl.file_path}:{tbl.start_line}`)"]
+    if tbl.metadata.comment:
+        lines.append(f"comment: {tbl.metadata.comment}")
+    if info.columns:
+        lines.append(f"columns ({len(info.columns)}):")
+        lines.extend(_format_column_line(col) for col in info.columns)
+    _format_table_relations(info, lines)
+    return lines
+
+
+def format_schema_inspect(
+    res: SchemaInspectResult,
+    *,
+    target: str | None = None,
+    surface: str = "cli",
+) -> str:
+    if not res.indexed:
+        if surface == "mcp":
+            return f"Sync the repository before inspecting schema for '{res.repo_key}'."
+        return (
+            f"CodeGraph for repo '{res.repo_key}' is not indexed yet. Run `pgdorm-codegraph sync`."
+        )
+    if not res.tables:
+        if target:
+            return f"No PG tables found matching '{target}' in {res.repo_key}/{res.workspace}."
+        return f"No PG tables found in {res.repo_key}/{res.workspace}."
+    lines: list[str] = [f"# Schema ({res.repo_key}/{res.workspace}, {len(res.tables)} table(s))"]
+    for info in res.tables[:_MAX_ITEMS]:
+        lines.append("")
+        lines.extend(_format_table_block(info))
+    if len(res.tables) > _MAX_ITEMS:
+        lines.append(f"\n(+{len(res.tables) - _MAX_ITEMS} more tables)")
+    return "\n".join(lines)
+
+
+def _append_capped_section(lines: list[str], title: str, entries: Sequence[str]) -> None:
+    if not entries:
+        return
+    lines.append(f"\n## {title} ({len(entries)})")
+    lines.extend(entries[:_MAX_ITEMS])
+    if len(entries) > _MAX_ITEMS:
+        lines.append(f"(+{len(entries) - _MAX_ITEMS} more)")
+
+
+def format_audit_report(report: AuditReport, *, surface: str = "cli") -> str:
+    if not report.indexed:
+        if surface == "mcp":
+            return f"Sync the repository before running audit for '{report.repo_key}'."
+        return (
+            f"CodeGraph for repo '{report.repo_key}' is not indexed yet. "
+            "Run `pgdorm-codegraph sync`."
+        )
+    lines: list[str] = [
+        f"# CodeGraph Architectural Audit ({report.repo_key}/{report.workspace})",
+        (
+            f"untransacted_writes={len(report.untransacted_writes)} "
+            f"escape_hatches={len(report.escape_hatches)} "
+            f"unreferenced_columns={len(report.unreferenced_columns)} "
+            f"uncovered_sql_shapes={len(report.uncovered_sql_shapes)} "
+            f"hotspots={len(report.top_hotspots)} "
+            f"duplicate_tables={len(report.duplicate_tables)} "
+            f"live_models_in_migrations={len(report.live_models_in_migrations)}"
+        ),
+    ]
+    _append_capped_section(
+        lines,
+        "Untransacted Table Writes",
+        [
+            f"- {w.source.qualified_name} (`{w.source.file_path}:{w.line}`) -> {w.target_table}"
+            for w in report.untransacted_writes
+        ],
+    )
+    _append_capped_section(
+        lines,
+        "Escape Hatches",
+        [
+            f"- {h.source_name} (`{h.file_path}:{h.line}`): {h.hatch_target} ({h.reason})"
+            for h in report.escape_hatches
+        ],
+    )
+    _append_capped_section(
+        lines,
+        "Unreferenced Columns",
+        [
+            f"- {c.qualified_name} (`{c.file_path}:{c.start_line}`)"
+            for c in report.unreferenced_columns
+        ],
+    )
+    _append_capped_section(
+        lines,
+        "Uncovered SQL Shapes",
+        [f"- {s.name}: {s.signature}" for s in report.uncovered_sql_shapes],
+    )
+    _append_capped_section(
+        lines,
+        "Top Complexity & Churn Hotspots",
+        [
+            f"- {s.qualified_name} (`{s.file_path}:{s.start_line}`) "
+            f"complexity={s.cognitive_complexity} hotspot={s.hotspot_score}"
+            for s in report.top_hotspots
+        ],
+    )
+    _append_capped_section(
+        lines,
+        "Duplicate PG Tables",
+        [
+            f"- {d.schema_name}.{d.table_name}: "
+            + ", ".join(f"{s.file_path}:{s.start_line}" for s in d.symbols)
+            for d in report.duplicate_tables
+        ],
+    )
+    _append_capped_section(
+        lines,
+        "Live Models in Migrations",
+        [
+            f"- {m.file_path}:{m.line} [{m.kind}] {m.target}"
+            for m in report.live_models_in_migrations
+        ],
+    )
+    return "\n".join(lines)
+
+
+_MAX_PY_FILES = 20
+
+_MAX_DOCS = 15
+
+
+def _append_capped_paths(
+    lines: list[str],
+    heading: str,
+    paths: Sequence[str],
+    *,
+    cap: int,
+) -> None:
+    if not paths:
+        return
+    lines.append(f"\n## {heading} ({len(paths)})")
+    for p in paths[:cap]:
+        lines.append(f"- {p}")
+    extra = len(paths) - cap
+    if extra > 0:
+        lines.append(f"... (+{extra} more)")
+
+
+def _append_capped_docs(
+    lines: list[str],
+    docs: Sequence[SymbolMatch],
+    *,
+    cap: int = _MAX_DOCS,
+) -> None:
+    if not docs:
+        return
+    lines.append(f"\n## Affected Docs ({len(docs)})")
+    for d in docs[:cap]:
+        lines.append(f"- {d.file_path}: {d.name} (L{d.start_line})")
+    extra = len(docs) - cap
+    if extra > 0:
+        lines.append(f"... (+{extra} more)")
+
+
+def _summary_line(
+    *,
+    unit: int,
+    integration: int,
+    docs_tests: int,
+    docs: int,
+    py: int,
+    hub_damped: Sequence[str] = (),
+) -> str:
+    base = (
+        f"summary: unit={unit} integration={integration} "
+        f"docs_tests={docs_tests} docs={docs} py={py}"
+    )
+    if hub_damped:
+        return f"{base} hub_damped={','.join(hub_damped)}"
+    return base
+
+
+def format_impact(
+    res: ImpactResult,
+    *,
+    symbol: str,
+    surface: str = "cli",
+) -> str:
+    if not res.focal_symbols:
+        hint = (
+            "Use `pgdorm_cg_search` to find matching symbols."
+            if surface == "mcp"
+            else "Run `pgdorm-codegraph query <pattern>` to find matching symbols."
+        )
+        return f"Symbol {symbol!r} not found. {hint}"
+
+    lines: list[str] = [
+        f"# Impact of {symbol} (max_depth={res.max_depth})",
+        _summary_line(
+            unit=len(res.unit_tests),
+            integration=len(res.integration_tests),
+            docs_tests=len(res.docs_tests),
+            docs=len(res.affected_docs),
+            py=len(res.python_files),
+            hub_damped=res.hub_damped,
+        ),
+    ]
+    _append_capped_paths(lines, "Unit Tests", res.unit_tests, cap=25)
+    _append_capped_paths(lines, "Integration Tests", res.integration_tests, cap=25)
+    _append_capped_paths(lines, "Docs Tests", res.docs_tests, cap=25)
+    _append_capped_docs(lines, res.affected_docs)
+    _append_capped_paths(lines, "Python Files", res.python_files, cap=_MAX_PY_FILES)
+    return "\n".join(lines)
+
+
+def format_affected(res: AffectedResult) -> str:
+    changed_s = ", ".join(res.changed_files) if res.changed_files else "(none)"
+    lines: list[str] = []
+    if res.diff_range:
+        lines.append(f"[diff: {res.diff_range}]")
+    lines.extend(
+        [
+            f"# Affected Scope (max_depth={res.max_depth})",
+            f"changed: {changed_s}",
+            _summary_line(
+                unit=len(res.unit_tests),
+                integration=len(res.integration_tests),
+                docs_tests=len(res.docs_tests),
+                docs=len(res.affected_docs),
+                py=len(res.python_files),
+                hub_damped=res.hub_damped,
+            ),
+        ]
+    )
+    if res.changed_symbols:
+        lines.append(f"\n## Changed Symbols ({len(res.changed_symbols)})")
+        for s in res.changed_symbols[:25]:
+            lines.append(f"- {s.qualified_name} ({s.kind}) `{s.file_path}:{s.start_line}`")
+    if res.unreferenced_changed:
+        lines.append(
+            f"\n## Unreferenced Symbols (potential dead code) ({len(res.unreferenced_changed)})"
+        )
+        for s in res.unreferenced_changed[:20]:
+            lines.append(f"- {s.qualified_name} ({s.kind}) `{s.file_path}:{s.start_line}`")
+    _append_capped_paths(lines, "Unit Tests", res.unit_tests, cap=25)
+    _append_capped_paths(lines, "Integration Tests", res.integration_tests, cap=25)
+    _append_capped_paths(lines, "Docs Tests", res.docs_tests, cap=25)
+    _append_capped_docs(lines, res.affected_docs)
+    _append_capped_paths(lines, "Python Files", res.python_files, cap=_MAX_PY_FILES)
+    if res.suggested_commands:
+        lines.append("\n## Suggested Inner-Loop Commands")
+        for cmd in res.suggested_commands:
+            lines.append(f"- `{cmd}`")
+    return "\n".join(lines)
+
+
+def format_trace(
+    res: TraceResult,
+    *,
+    source: str,
+    target: str,
+    surface: str = "cli",
+) -> str:
+    hint = (
+        "Use `pgdorm_cg_search` to locate exact symbols."
+        if surface == "mcp"
+        else "Run `pgdorm-codegraph query <pattern>` to locate exact symbols."
+    )
+    if res.source is None and res.target is None:
+        return f"Neither {source!r} nor {target!r} was found. {hint}"
+    if res.source is None:
+        return f"Source symbol {source!r} not found. {hint}"
+    if res.target is None:
+        return f"Target symbol {target!r} not found. {hint}"
+    if not res.found or not res.steps:
+        return (
+            f"No path found from `{res.source.qualified_name}` to `{res.target.qualified_name}` "
+            f"within max_depth={res.max_depth}."
+        )
+    hops = max(0, len(res.steps) - 1)
+    lines: list[str] = [
+        f"# Trace: {res.source.qualified_name} -> {res.target.qualified_name} "
+        f"({hops} hop(s), max_depth={res.max_depth})"
+    ]
+    for step in res.steps:
+        sym = step.symbol
+        if step.edge_kind:
+            edge_lbl = f"{step.edge_kind} @L{step.line}" if step.line > 0 else step.edge_kind
+            lines.append(
+                f"  --[{edge_lbl}]--> {sym.qualified_name} (`{sym.file_path}:{sym.start_line}`)"
+            )
+        else:
+            lines.append(f"  {sym.qualified_name} (`{sym.file_path}:{sym.start_line}`)")
+    return "\n".join(lines)
 
 
 def truncate_output(text: str, *, max_length: int = 12000) -> str:

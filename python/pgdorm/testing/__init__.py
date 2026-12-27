@@ -18,6 +18,7 @@ from pgdorm.testing._containers import (
     postgres_container,
 )
 from pgdorm.testing._containers import _SharedPgState as _SharedPgState
+from pgdorm.testing._containers import is_docker_available as is_docker_available
 from pgdorm.testing._discover import DiscoveredQuery as DiscoveredQuery
 from pgdorm.testing._discover import discover_queries
 from pgdorm.testing._factory import Factory, build, create, make_factory
@@ -28,32 +29,33 @@ from pgdorm.testing._fixtures import (
     TestDB,
     isolated_db,
     make_db_fixtures,
+    reset_tables,
 )
 from pgdorm.testing._fixtures import _clone_template_spec as _clone_template_spec
 from pgdorm.testing._fixtures import _drop_template_spec as _drop_template_spec
+from pgdorm.testing._fixtures import _flatten_reset_items as _flatten_reset_items
 from pgdorm.testing._fixtures import _get_cli_flag as _get_cli_flag
 from pgdorm.testing._fixtures import _IsolationConfig as _IsolationConfig
 from pgdorm.testing._fixtures import _open_isolated_schema as _open_isolated_schema
+from pgdorm.testing._fixtures import _order_tables_for_reset as _order_tables_for_reset
 from pgdorm.testing._fixtures import _TemplateSpec as _TemplateSpec
 from pgdorm.testing._matchers import (
     Matcher,
     any_of,
     anything,
     assert_matches,
-    is_,
-    matching,
-    ne,
-    not_none,
-)
-from pgdorm.testing._matchers_ext import (
     contains,
     each,
     ge,
     gt,
     has_length,
     instance_of,
+    is_,
     le,
     lt,
+    matching,
+    ne,
+    not_none,
     unordered,
 )
 from pgdorm.testing._native_pg import BOOTSTRAP_SQL as BOOTSTRAP_SQL
@@ -64,13 +66,9 @@ from pgdorm.testing._providers import _shared_postgres_dsn as _shared_postgres_d
 from pgdorm.testing._providers import _start_postgres_container as _start_postgres_container
 from pgdorm.testing._providers import resolve_test_backend as resolve_test_backend
 from pgdorm.testing._providers import start_local_postgres as start_local_postgres
-from pgdorm.testing._reset import _flatten_reset_items as _flatten_reset_items
-from pgdorm.testing._reset import _order_tables_for_reset as _order_tables_for_reset
-from pgdorm.testing._reset import reset_tables
 from pgdorm.testing._rls_cov import assert_rls_coverage
 from pgdorm.testing._root import bind_root
 from pgdorm.testing._vet import VetReport, VetViolation, vet_plans
-from pgdorm.testing._warm_docker import is_docker_available as is_docker_available
 from pgdorm.testing._wire_assert import assert_wire
 from pgdorm.typing import (
     SqlBranch,

@@ -48,7 +48,7 @@ def test_remaining_model_branches() -> None:
     ddl_m = _mod("_expr._ddl_sql")
     fts_m = _mod("_expr._fts_builders")
     domain_m = _mod("_expr._expr_domain")
-    arith_m = _mod("_expr._expr_arith")
+    arith_m = _mod("_expr._expr_ops")
     idents_m = _mod("_expr._idents")
     setting_m = _mod("_expr._setting")
     col_m = _mod("_fields._col")
@@ -313,7 +313,7 @@ def test_remaining_model_branches() -> None:
 
     # Final 9 statements / 16 branches across all 56 model/ files
     part_m = _mod("_rules._partitions")
-    opts_m = _mod("_schema._meta_opts")
+    opts_m = _mod("_schema._meta_build")
     assert "concat" in fts_m.concat_template(t"hi {Guest.first_name}").to_ddl_sql()
     assert "@>" in Guest.first_name.contains(123).to_ddl_sql()
     assert arith_m.to_expr_node(_MiniDc(k=1), expected_pg_type=None)[0].pg_type == "jsonb"
@@ -401,7 +401,7 @@ def test_model_range_decorator_builtins_and_truncation_guards() -> None:
     from pydantic import TypeAdapter
 
     builtins_m = importlib.import_module("pgdorm.model._expr._builtins")
-    pg_type_m = importlib.import_module("pgdorm.model._expr._pg_type")
+    pg_type_m = importlib.import_module("pgdorm.model._expr._pg_values")
     pyd_m = importlib.import_module("pgdorm.model._schema._pydantic")
     types_m = importlib.import_module("pgdorm.model._expr._types")
     validate_m = importlib.import_module("pgdorm.model._rules._validate")

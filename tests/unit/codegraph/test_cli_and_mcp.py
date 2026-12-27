@@ -12,9 +12,9 @@ from pgdorm._compat import frozendict
 from tests.unit.codegraph._helpers import _sym
 
 _fmt: Any = importlib.import_module("pgdorm.codegraph._cli._format")
-_fmt_graph: Any = importlib.import_module("pgdorm.codegraph._cli._format_graph")
+_fmt_graph: Any = importlib.import_module("pgdorm.codegraph._cli._format")
 _mcp: Any = importlib.import_module("pgdorm.codegraph._cli._mcp")
-_mcp_exec: Any = importlib.import_module("pgdorm.codegraph._cli._mcp_exec")
+_mcp_exec: Any = importlib.import_module("pgdorm.codegraph._cli._mcp")
 _cli: Any = importlib.import_module("pgdorm.codegraph._cli._app")
 
 GraphStatus = cg.GraphStatus
@@ -225,7 +225,7 @@ def test_truncation_pagination_and_formatters() -> None:
     assert snip_callees.count("       2| def beta(): pass") == 1
 
     # Audit untransacted writes prioritize production python/ files ahead of examples/.
-    audit_checks: Any = importlib.import_module("pgdorm.codegraph._query._audit_checks")
+    audit_checks: Any = importlib.import_module("pgdorm.codegraph._query._audit")
     ex_fn = _sym("ex_fn", path="examples/demo.py")
     py_fn = _sym("py_fn", path="python/app/svc.py")
     tbl_a = _sym("TblA", path="python/app/m.py", kind="PG_TABLE")

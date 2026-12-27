@@ -32,7 +32,7 @@ from tests.test_support.dorm import Booking, Guest, LowerEmail, Room
 
 _bind_mod = importlib.import_module("pgdorm.query._compile._bind")
 _writer_mod = importlib.import_module("pgdorm.query._compile._writer")
-_writer_helpers_mod = importlib.import_module("pgdorm.query._compile._writer_helpers")
+_writer_helpers_mod = importlib.import_module("pgdorm.query._compile._writer")
 _prepare_mod = importlib.import_module("pgdorm.query._compile._prepare")
 _compiled_mod = importlib.import_module("pgdorm.query._compile._compiled")
 _compile_mod = importlib.import_module("pgdorm.query._compile._compile")
@@ -406,7 +406,7 @@ def test_compiler_and_coverage_dispatch_tables_are_closed_world_exhaustive() -> 
 
 def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
     ast_m = importlib.import_module("pgdorm.model._expr._ast")
-    walk_m = importlib.import_module("pgdorm.query._compile._coverage_expr_walk")
+    walk_m = importlib.import_module("pgdorm.query._compile._coverage_expr")
     null_m = importlib.import_module("pgdorm.query._compile._coverage_nullability")
     safety_m = importlib.import_module("pgdorm.query._compile._coverage_safety")
     cov_meta_m = importlib.import_module("pgdorm.query._compile._cov_meta")

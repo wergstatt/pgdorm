@@ -2,32 +2,28 @@
 
 from pgdorm.migrate._catalog._canon import canonicalize_snapshot_with_pg, clear_canon_cache
 from pgdorm.migrate._catalog._from_pg import (
+    build_cross_boundary_fk_select,
     extension_installed,
     find_live_cross_boundary_fks,
     introspect_schemas,
     introspect_schemas_with_fks,
+    parse_cross_boundary_fk_rows,
     validate_external_fks,
 )
-from pgdorm.migrate._catalog._from_pg_fks import (
-    build_cross_boundary_fk_select,
-    parse_cross_boundary_fk_rows,
-)
 from pgdorm.migrate._catalog._from_tables import snapshot_from_tables
-from pgdorm.migrate._catalog._norm_sql import (
-    canonicalize_sql_expr_for_hash,
-    normalize_sql_expr,
-    parse_exclude_condef,
-)
 from pgdorm.migrate._catalog._norm_types import (
     PG_KEYWORDS,
     can_canon_index_opclasses,
+    canonicalize_sql_expr_for_hash,
     canonicalize_type_for_compare,
     is_builtin_pg_type,
     normalize_collation,
     normalize_on_delete,
     normalize_opclass,
     normalize_pg_type,
+    normalize_sql_expr,
     normalize_storage_param_value,
+    parse_exclude_condef,
     parse_reloptions,
     split_type_schema,
 )

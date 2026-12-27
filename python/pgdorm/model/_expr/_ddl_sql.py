@@ -38,7 +38,7 @@ from pgdorm.model._expr._ast import (
 )
 from pgdorm.model._expr._ddl_lit import emit_lit_ddl
 from pgdorm.model._expr._idents import maybe_quote_ident
-from pgdorm.model._expr._pg_type import PgType
+from pgdorm.model._expr._pg_values import PgType
 
 _BIN_PREC: dict[str, int] = {
     "||": 35,

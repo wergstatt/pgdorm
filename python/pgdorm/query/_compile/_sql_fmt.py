@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 from pgdorm.model import QueryBuildError
 from pgdorm.query._clauses import qual_ident, quote_ident, quote_sql_str
-from pgdorm.query._compile._writer_helpers import indent_sql
+from pgdorm.query._compile._writer import indent_sql
 
 
 class Sql(NamedTuple):

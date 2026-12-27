@@ -25,8 +25,13 @@ from pgdorm.migrate._plan._ops_constraints_misc import (
 from pgdorm.migrate._plan._ops_data import SyncTypeTable
 from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex, RenameIndex
 from pgdorm.migrate._plan._ops_maint import SetComment
-from pgdorm.migrate._plan._ops_policy import CreatePolicy, DropPolicy
-from pgdorm.migrate._plan._ops_rls import DisableRls, EnableRls, ForceRls
+from pgdorm.migrate._plan._ops_policy import (
+    CreatePolicy,
+    DisableRls,
+    DropPolicy,
+    EnableRls,
+    ForceRls,
+)
 
 
 def _drop_column_cascade(tbl: TableSnapshot, col_name: str) -> TableSnapshot:

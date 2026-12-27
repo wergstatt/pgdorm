@@ -12,8 +12,7 @@ from pgdorm.runtime._primitives._driver_conn import (
 )
 from pgdorm.runtime._primitives._driver_listener import RawListener
 from pgdorm.runtime._primitives._driver_stream import stream_query_batches
-from pgdorm.runtime._primitives._engine import PoolEngine
-from pgdorm.runtime._primitives._engine_helpers import format_search_path
+from pgdorm.runtime._primitives._engine import PoolEngine, format_search_path
 from pgdorm.runtime._primitives._errors import (
     AdminShutdownError,
     CheckViolationError,

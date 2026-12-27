@@ -5,8 +5,8 @@ import json
 from collections.abc import Mapping
 from typing import Protocol
 
-from pgdorm.migrate._catalog._norm_sql import canonicalize_sql_expr_for_hash
 from pgdorm.migrate._catalog._norm_types import (
+    canonicalize_sql_expr_for_hash,
     canonicalize_type_for_compare,
     normalize_collation,
     normalize_on_delete,

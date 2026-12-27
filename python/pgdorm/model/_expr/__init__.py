@@ -183,7 +183,7 @@ from pgdorm.model._expr._pg_markers import (
     Xid8,
     dump_json,
 )
-from pgdorm.model._expr._pg_type import (
+from pgdorm.model._expr._pg_values import (
     SYSTEM_XID_COLS,
     PgType,
     is_forbidden_json_pg_type,

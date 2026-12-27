@@ -29,8 +29,11 @@ from pgdorm.query._compile._ddl_rbac import (
     sql_enable_rls,
     sql_grant,
 )
-from pgdorm.query._compile._ddl_table import build_create_table_sql, build_table_ir_extra_sqls
-from pgdorm.query._compile._ddl_table_mixin import TableOpsDdlMixin
+from pgdorm.query._compile._ddl_table import (
+    TableOpsDdlMixin,
+    build_create_table_sql,
+    build_table_ir_extra_sqls,
+)
 from pgdorm.query._compile._ddl_table_ops import sql_create_database, sql_repack_table
 from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
 from pgdorm.query._compile._sql_fmt import format_ddl_drop

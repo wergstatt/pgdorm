@@ -216,7 +216,7 @@ def test_cli_format_init_and_skills_edge_branches(tmp_path: Path) -> None:
     fmt = _mod("pgdorm.migrate._cli._format")
     init_mod = _mod("pgdorm.migrate._cli._init")
     skills_mod = _mod("pgdorm.migrate._cli._skills")
-    online_plan = _mod("pgdorm.migrate._cli._online_plan")
+    online_plan = _mod("pgdorm.migrate._cli._online")
     cat = _mod("pgdorm.migrate._catalog")
 
     assert fmt.format_pg_error(RuntimeError("plain err")) == "PostgreSQL error: plain err"
@@ -269,7 +269,7 @@ async def test_cli_app_and_main_edge_branches(
     cli_app = _mod("pgdorm.migrate._cli._app")
     cli_types = _mod("pgdorm.migrate._cli._types")
     cli_online = _mod("pgdorm.migrate._cli._online")
-    cli_online_plan = _mod("pgdorm.migrate._cli._online_plan")
+    cli_online_plan = _mod("pgdorm.migrate._cli._online")
 
     app = pgdm.MigrationApp(schemas=("public", "billing"))
     assert cli_app._effective_schemas(app, cli_types.CommonOptions(schema="custom")) == ("custom",)

@@ -33,7 +33,7 @@ from pgdorm.runtime._exec._pipeline import Pipeline, ReadPipeline
 from pgdorm.runtime._exec._read_executor import unpack_scalar_list
 from pgdorm.runtime._exec._read_tx import _MISSING, OnCommitCb, ReadTransaction
 from pgdorm.runtime._exec._savepoint import Savepoint
-from pgdorm.runtime._exec._tx_context import _TxContext as _BaseTxContext
+from pgdorm.runtime._exec._tx_settings import _TxContext as _BaseTxContext
 from pgdorm.runtime._exec._write_executor import (
     reject_temp_delete_rows_in_tx_pooler,
     run_copy_in_on_conn,

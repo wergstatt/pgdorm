@@ -8,13 +8,11 @@ from pgdorm.query._ast import Merge, MergeWhenClause, Select, source_alias_name
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
-    combine_guard,
-    extract_value_expr_branches,
-)
-from pgdorm.query._compile._coverage_expr_walk import (
     SubqRenderer,
     assignment_subs,
+    combine_guard,
     expr_nodes,
+    extract_value_expr_branches,
     share_writer,
     substitute_col_exprs,
 )

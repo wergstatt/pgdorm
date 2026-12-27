@@ -22,28 +22,26 @@ from pgdorm.model._expr._ast import (
     WindowNode,
 )
 from pgdorm.model._expr._errors import QueryBuildError, SchemaLintError
-from pgdorm.model._expr._expr_arith import (
-    build_floordiv_node,
-    build_mod_node,
-    build_tuple_compare,
-    coerce_arith_rhs,
-    coerce_compare_rhs,
-    infer_arith_pg_type,
-    reject_null_operand,
-    reject_setting,
-    to_expr_node,
-)
 from pgdorm.model._expr._expr_base import ExprBase, coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import (
     build_array_mut_node,
     build_contained_by_node,
     build_contains_node,
+    build_floordiv_node,
     build_in_any_node,
     build_json_key_node,
     build_json_keys_node,
     build_like_template_node,
+    build_mod_node,
+    build_tuple_compare,
+    coerce_arith_rhs,
+    coerce_compare_rhs,
     escape_like,
+    infer_arith_pg_type,
+    reject_null_operand,
+    reject_setting,
     resolve_cast_target,
+    to_expr_node,
 )
 from pgdorm.model._expr._idents import validate_collation
 from pgdorm.model._expr._pg_markers import InfixOp

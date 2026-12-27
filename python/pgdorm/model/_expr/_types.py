@@ -32,7 +32,7 @@ from pgdorm.model._expr._pg_markers import (
     TypeDecorator,
     _PgMarker,
 )
-from pgdorm.model._expr._pg_type import PgType, is_forbidden_json_pg_type
+from pgdorm.model._expr._pg_values import PgType, is_forbidden_json_pg_type
 from pgdorm.model._expr._table_meta import try_table_meta
 
 _SCALAR_TYPE_MAP: dict[type[object], str] = {

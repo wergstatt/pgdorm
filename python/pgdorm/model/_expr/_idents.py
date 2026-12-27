@@ -6,25 +6,210 @@ import re
 from collections.abc import Sequence
 
 from pgdorm.model._expr._errors import SchemaLintError
-from pgdorm.model._expr._keywords import MAX_PG_IDENT_BYTES, PG_KEYWORDS
+
+MAX_PG_IDENT_BYTES = 63
+
+PG_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "all",
+        "analyse",
+        "analyze",
+        "and",
+        "any",
+        "array",
+        "as",
+        "asc",
+        "asymmetric",
+        "authorization",
+        "between",
+        "bigint",
+        "binary",
+        "bit",
+        "boolean",
+        "both",
+        "case",
+        "cast",
+        "char",
+        "character",
+        "check",
+        "coalesce",
+        "collate",
+        "collation",
+        "column",
+        "concurrently",
+        "constraint",
+        "create",
+        "cross",
+        "current_catalog",
+        "current_date",
+        "current_role",
+        "current_schema",
+        "current_time",
+        "current_timestamp",
+        "current_user",
+        "dec",
+        "decimal",
+        "default",
+        "deferrable",
+        "desc",
+        "distinct",
+        "do",
+        "else",
+        "end",
+        "except",
+        "exists",
+        "extract",
+        "false",
+        "fetch",
+        "float",
+        "for",
+        "foreign",
+        "freeze",
+        "from",
+        "full",
+        "grant",
+        "greatest",
+        "group",
+        "grouping",
+        "having",
+        "ilike",
+        "in",
+        "initially",
+        "inner",
+        "inout",
+        "int",
+        "integer",
+        "intersect",
+        "interval",
+        "into",
+        "is",
+        "isnull",
+        "join",
+        "json",
+        "json_array",
+        "json_arrayagg",
+        "json_exists",
+        "json_object",
+        "json_objectagg",
+        "json_query",
+        "json_scalar",
+        "json_serialize",
+        "json_table",
+        "json_value",
+        "lateral",
+        "leading",
+        "least",
+        "left",
+        "like",
+        "limit",
+        "localtime",
+        "localtimestamp",
+        "merge_action",
+        "national",
+        "natural",
+        "nchar",
+        "none",
+        "normalize",
+        "not",
+        "notnull",
+        "null",
+        "nullif",
+        "numeric",
+        "offset",
+        "on",
+        "only",
+        "or",
+        "order",
+        "out",
+        "outer",
+        "overlaps",
+        "overlay",
+        "placing",
+        "position",
+        "precision",
+        "primary",
+        "real",
+        "references",
+        "returning",
+        "right",
+        "row",
+        "select",
+        "session_user",
+        "setof",
+        "similar",
+        "smallint",
+        "some",
+        "substring",
+        "symmetric",
+        "system_user",
+        "table",
+        "tablesample",
+        "then",
+        "time",
+        "timestamp",
+        "to",
+        "trailing",
+        "treat",
+        "trim",
+        "true",
+        "union",
+        "unique",
+        "user",
+        "using",
+        "values",
+        "varchar",
+        "variadic",
+        "verbose",
+        "when",
+        "where",
+        "window",
+        "with",
+        "xmlattributes",
+        "xmlconcat",
+        "xmlelement",
+        "xmlexists",
+        "xmlforest",
+        "xmlnamespaces",
+        "xmlparse",
+        "xmlpi",
+        "xmlroot",
+        "xmlserialize",
+        "xmltable",
+    }
+)
 
 RESERVED_INTERNAL_SCHEMAS: frozenset[str] = frozenset({"_pgdm", "_pgdc"})
 
 _SNAKE_IDENT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+
 _CAMEL_1_RE = re.compile(r"(.)([A-Z][a-z]+)")
+
 _CAMEL_2_RE = re.compile(r"([a-z0-9])([A-Z])")
+
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
+
 _GUC_PART_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
 _OPCLASS_RE = re.compile(r"^[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?$")
+
 _EXT_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_\-]*$")
+
 _EXT_VER_RE = re.compile(r"^[a-zA-Z0-9._\-]+$")
+
 _STORAGE_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+
 _STORAGE_UNQUOTED_VAL_RE = re.compile(r"^[a-zA-Z0-9._\-]+$")
+
 _COLLATION_SIMPLE_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?$")
+
 _COLLATION_QUOTED_RE = re.compile(r'^"(?:[^"\x00]|"")+"(?:\."(?:[^"\x00]|"")+")?$')
+
 _PG_OP_CHARS = frozenset("+-*/<>=~!@#%^&|`?")
+
 _PG_OP_TAIL_FORBIDDEN = frozenset("+-")
+
 _PG_OP_EXTRA_FOR_TAIL = frozenset("~!@#%^&|`?")
+
 _SQL_FUNC_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?$")
 
 

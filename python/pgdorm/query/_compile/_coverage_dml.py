@@ -30,13 +30,11 @@ from pgdorm.query._ast import (
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
+    SubqRenderer,
     _as_node,
+    assignment_subs,
     extract_predicate_branches,
     extract_value_expr_branches,
-)
-from pgdorm.query._compile._coverage_expr_walk import (
-    SubqRenderer,
-    assignment_subs,
     share_writer,
     substitute_col_exprs,
 )

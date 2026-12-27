@@ -95,7 +95,7 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
                     action=pgm_catalog.DdlAction(ddl=CompiledDdl.create_index(idx_spec)),
                 ),
             )
-            canon_rows_mod = importlib.import_module("pgdorm.migrate._catalog._canon_rows")
+            canon_rows_mod = importlib.import_module("pgdorm.migrate._catalog._canon")
             await pgdm.execute_step(
                 tx,
                 pgdm.MigrationStep(

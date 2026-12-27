@@ -23,7 +23,7 @@ from tests.test_support.dorm import (
 
 _oids = importlib.import_module("pgdorm.runtime._primitives._codecs_oids")
 _hyd = importlib.import_module("pgdorm.runtime._primitives._hydrate")
-_hj = importlib.import_module("pgdorm.runtime._primitives._hydrate_json")
+_hj = importlib.import_module("pgdorm.runtime._primitives._hydrate")
 _hn = importlib.import_module("pgdorm.runtime._primitives._hydrate_nested")
 _ht = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
 ColumnDesc = importlib.import_module("pgdorm.runtime._primitives._wire_types").ColumnDesc

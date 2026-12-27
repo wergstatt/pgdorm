@@ -14,7 +14,9 @@ from pgdorm.testing._containers import (
     _LazyPostgresContainer,
     _register_worker,
     _release_worker,
+    is_docker_available,
     postgres_container,
+    start_warm_docker_pg,
 )
 from pgdorm.testing._native_pg import (
     BOOTSTRAP_SQL,
@@ -22,7 +24,6 @@ from pgdorm.testing._native_pg import (
     NativePgCluster,
     find_native_pg_binaries,
 )
-from pgdorm.testing._warm_docker import is_docker_available, start_warm_docker_pg
 
 type PgTestBackend = Literal["auto", "native", "docker"]
 

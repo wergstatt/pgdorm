@@ -28,9 +28,9 @@ from pgdorm.query._compile._compile_joins import (
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
+    SubqRenderer,
     extract_predicate_branches,
 )
-from pgdorm.query._compile._coverage_expr_walk import SubqRenderer
 from pgdorm.query._compile._coverage_nullability import NullContext
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident

@@ -5,8 +5,7 @@ from pgdorm.runtime._pool._dual import DualPool
 from pgdorm.runtime._pool._listener import Listener
 from pgdorm.runtime._pool._pool import Pool
 from pgdorm.runtime._pool._read_pool import ReadPool
-from pgdorm.runtime._pool._scoped import ScopedPool
-from pgdorm.runtime._pool._scoped_read import ScopedReadPool
+from pgdorm.runtime._pool._scoped import ScopedPool, ScopedReadPool
 
 __all__ = [
     "DualPool",

@@ -180,7 +180,7 @@ def test_errors_display_matches_pickle_and_class_23_fallback() -> None:
 
 
 def test_error_match_column_and_unique_branches(monkeypatch: pytest.MonkeyPatch) -> None:
-    em = importlib.import_module("pgdorm.runtime._primitives._error_match")
+    em = importlib.import_module("pgdorm.runtime._primitives._errors")
     errs = importlib.import_module("pgdorm.runtime._primitives._errors")
     wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
 
@@ -210,7 +210,7 @@ def test_error_match_column_and_unique_branches(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_error_match_check_temporal_exclude_and_fk_branches() -> None:
-    em = importlib.import_module("pgdorm.runtime._primitives._error_match")
+    em = importlib.import_module("pgdorm.runtime._primitives._errors")
     errs = importlib.import_module("pgdorm.runtime._primitives._errors")
     wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
 

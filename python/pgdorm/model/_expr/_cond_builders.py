@@ -7,7 +7,7 @@ from pgdorm._compat import TypeForm
 from pgdorm.model._expr._ast import CaseNode, ExprNode, FuncNode
 from pgdorm.model._expr._errors import QueryBuildError
 from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, ValueExpr, coerce_bool_predicate
-from pgdorm.model._expr._expr_arith import reject_setting, to_expr_node
+from pgdorm.model._expr._expr_ops import reject_setting, to_expr_node
 from pgdorm.model._expr._setting import ParamRef, SlotBinder
 from pgdorm.model._expr._types import infer_scalar_pg_type, resolve_pg_type
 

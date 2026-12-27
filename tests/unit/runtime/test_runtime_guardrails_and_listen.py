@@ -645,7 +645,7 @@ async def test_listener_recv_clamps_sub_ms_timeout_and_runtime_exports_versions(
 
 
 async def test_copy_in_temp_drop_rejected_outside_transaction_and_scoped_retry_validation() -> None:
-    retry_mod = importlib.import_module("pgdorm.runtime._exec._retry")
+    retry_mod = importlib.import_module("pgdorm.runtime._exec._savepoint")
     write_mod = importlib.import_module("pgdorm.runtime._exec._write_executor")
     from tests.test_support.dorm import Guest, StageGuestFeed
 

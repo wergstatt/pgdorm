@@ -187,7 +187,7 @@ def test_ddl_sql_and_ddl_lit_emitters_and_walkers() -> None:
 def test_fts_builders_expr_base_and_builders_edge_cases() -> None:
     expr_base_m = _mod("_expr._expr_base")
     builders_m = _mod("_expr._builders")
-    arith_m = _mod("_expr._expr_arith")
+    arith_m = _mod("_expr._expr_ops")
     domain_m = _mod("_expr._expr_domain")
     ops_m = _mod("_expr._expr_ops")
     cond_m = _mod("_expr._cond_builders")

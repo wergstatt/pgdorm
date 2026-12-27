@@ -8,9 +8,15 @@ from typing import Annotated, Literal, TextIO
 import typer
 
 from pgdorm.codegraph._cli._diff_parse import collect_diff_result
-from pgdorm.codegraph._cli._format import format_node_detail, format_symbol_list
-from pgdorm.codegraph._cli._format_audit import format_audit_report, format_schema_inspect
-from pgdorm.codegraph._cli._format_graph import format_affected, format_impact, format_trace
+from pgdorm.codegraph._cli._format import (
+    format_affected,
+    format_audit_report,
+    format_impact,
+    format_node_detail,
+    format_schema_inspect,
+    format_symbol_list,
+    format_trace,
+)
 from pgdorm.codegraph._query import (
     PageSpec,
     TraceOptions,

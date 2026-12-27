@@ -11,7 +11,7 @@ from pgdorm.testing._factory_graph import (
     is_all_fk_unique_combo,
     resolve_parent_table,
 )
-from pgdorm.testing._factory_validate import (
+from pgdorm.testing._factory_values import (
     _BatchSpec,
     _HasTransaction,
     _InsertExecutor,
@@ -19,12 +19,12 @@ from pgdorm.testing._factory_validate import (
     apply_use_parents,
     extract_parent_fk_vals,
     should_skip_auto_col,
+    synthesize_column_value,
     validate_batch_spec,
     validate_factories_arg,
     validate_target_table,
     validate_use_arg,
 )
-from pgdorm.testing._factory_values import synthesize_column_value
 from pgdorm.testing._root import pgd
 from pgdorm.typing import SqlCoverageRecorder, Table
 

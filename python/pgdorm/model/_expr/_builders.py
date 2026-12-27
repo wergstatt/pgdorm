@@ -21,9 +21,8 @@ from pgdorm.model._expr._builtins import lookup_builtin_func, validate_session_s
 from pgdorm.model._expr._cond_builders import case, coalesce, greatest, least, nullif
 from pgdorm.model._expr._errors import SchemaLintError
 from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, coerce_bool_predicate
-from pgdorm.model._expr._expr_arith import reject_setting, to_expr_node
 from pgdorm.model._expr._expr_domain import _normalize_order_by
-from pgdorm.model._expr._expr_ops import resolve_cast_target
+from pgdorm.model._expr._expr_ops import reject_setting, resolve_cast_target, to_expr_node
 from pgdorm.model._expr._guc import Setting, SettingValue
 from pgdorm.model._expr._idents import validate_sql_func_name
 from pgdorm.model._expr._pg_markers import CustomType
