@@ -250,7 +250,7 @@ def to_svg_erd(
         top_offset = 24
     rows = _assign_layers(tables, edges)
     layouts, width, height = _layout_boxes(rows, ghosts, top_offset=top_offset)
-    key_str = "|".join(f"{s or ''}.{n}" for s, n in sorted(_table_key(t) for t in tables))
+    key_str = "|".join(sorted(f"{s or ''}.{n}" for s, n in (_table_key(t) for t in tables)))
     pfx = f"erd-{hashlib.sha256(key_str.encode()).hexdigest()[:8]}"
     parts: list[str] = [
         f'<svg class="pgdorm-erd" xmlns="http://www.w3.org/2000/svg" '
