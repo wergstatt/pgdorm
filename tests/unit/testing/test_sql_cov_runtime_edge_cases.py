@@ -1,5 +1,6 @@
 """Unit tests for edge cases in `pgdorm.runtime._sql_cov` internals."""
 
+import importlib
 import importlib.machinery
 import importlib.util
 from pathlib import Path
@@ -10,50 +11,48 @@ import pytest
 import pgdorm as pgd
 from pgdorm.enums import PolicyCmd, SqlBranchKind
 from pgdorm.runtime import SqlBranch, SqlCallsite, SqlCoverageConfig, SqlCoverageRecorder
-from pgdorm.runtime._sql_cov._payload_codec import (
-    _parse_branches,
-    _parse_callsites,
-    _parse_str_list,
-)
-from pgdorm.runtime._sql_cov._probe_runner import (
-    _dml_match_hit,
-    _extract_def_callsite,
-    _extract_param_names,
-    _is_shortcut_dml_call,
-    _register_rollup_tables,
-    _select_tables_of,
-    finish_probe_if_completed,
-)
-from pgdorm.runtime._sql_cov._recorder import _filter_non_strict, _strip_rollup_branches
-from pgdorm.runtime._sql_cov._recorder_entry import (
-    _EntryMeta,
-    _is_attributable_frame,
-    _is_plumbing_frame,
-    _MutableQueryEntry,
-    _table_def_callsite,
-)
-from pgdorm.runtime._sql_cov._sql_cov import (
-    _matches_omit,
-    _PendingExtras,
-    _PendingProbe,
-    _rollup_table_from_key,
-    _spec_to_root,
-    _validate_str_seq,
-)
-from pgdorm.runtime._sql_cov._sql_cov_catalog import (
-    _cache_put,
-    _classify_proc_row,
-    _needs_catalog_lookup,
-    clear_safe_function_cache,
-    ensure_safe_functions,
-)
-from pgdorm.runtime._sql_cov._sql_cov_schema import (
-    _bool_generated_cols,
-    _policy_matches_verb,
-    _record_exclude_violation,
-    _record_policy_with_check,
-    cols_for_tables,
-)
+
+_codec = importlib.import_module("pgdorm.runtime._sql_cov._payload_codec")
+_runner = importlib.import_module("pgdorm.runtime._sql_cov._probe_runner")
+_rec_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
+_entry_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder_entry")
+_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov")
+_cat_mod = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov_catalog")
+_sch_mod = importlib.import_module("pgdorm.runtime._sql_cov._sql_cov_schema")
+
+_parse_branches = _codec._parse_branches
+_parse_callsites = _codec._parse_callsites
+_parse_str_list = _codec._parse_str_list
+_dml_match_hit = _runner._dml_match_hit
+_extract_def_callsite = _runner._extract_def_callsite
+_extract_param_names = _runner._extract_param_names
+_is_shortcut_dml_call = _runner._is_shortcut_dml_call
+_register_rollup_tables = _runner._register_rollup_tables
+_select_tables_of = _runner._select_tables_of
+finish_probe_if_completed = _runner.finish_probe_if_completed
+_filter_non_strict = _rec_mod._filter_non_strict
+_strip_rollup_branches = _rec_mod._strip_rollup_branches
+_EntryMeta = _entry_mod._EntryMeta
+_is_attributable_frame = _entry_mod._is_attributable_frame
+_is_plumbing_frame = _entry_mod._is_plumbing_frame
+_MutableQueryEntry = _entry_mod._MutableQueryEntry
+_table_def_callsite = _entry_mod._table_def_callsite
+_matches_omit = _cov_mod._matches_omit
+_PendingExtras = _cov_mod._PendingExtras
+_PendingProbe = _cov_mod._PendingProbe
+_rollup_table_from_key = _cov_mod._rollup_table_from_key
+_spec_to_root = _cov_mod._spec_to_root
+_validate_str_seq = _cov_mod._validate_str_seq
+_cache_put = _cat_mod._cache_put
+_classify_proc_row = _cat_mod._classify_proc_row
+_needs_catalog_lookup = _cat_mod._needs_catalog_lookup
+clear_safe_function_cache = _cat_mod.clear_safe_function_cache
+ensure_safe_functions = _cat_mod.ensure_safe_functions
+_bool_generated_cols = _sch_mod._bool_generated_cols
+_policy_matches_verb = _sch_mod._policy_matches_verb
+_record_exclude_violation = _sch_mod._record_exclude_violation
+_record_policy_with_check = _sch_mod._record_policy_with_check
+cols_for_tables = _sch_mod.cols_for_tables
 
 
 def test_payload_codec_validation_errors() -> None:
@@ -290,9 +289,9 @@ def test_probe_runner_and_recorder_edge_cases() -> None:
 def test_recorder_and_callsite_fallback_branches(monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
 
-    from pgdorm.runtime._sql_cov._recorder import _relativize_callsite
-    from pgdorm.runtime._sql_cov._recorder_entry import capture_callsite
-    from pgdorm.runtime._sql_cov._sql_cov import _SCOPED_RECORDERS
+    _relativize_callsite = _rec_mod._relativize_callsite
+    capture_callsite = _entry_mod.capture_callsite
+    _SCOPED_RECORDERS = _cov_mod._SCOPED_RECORDERS
 
     # 1. _filter_non_strict and _strip_rollup_branches with hits=None
     strict_b = SqlBranch(

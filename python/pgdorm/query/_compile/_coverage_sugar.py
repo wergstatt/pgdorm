@@ -28,7 +28,7 @@ def _emit_include_probe(
     )
     bn = state.add_branch(
         kind=SqlBranchKind.INCLUDE_CHILDREN.value,
-        outcome="no_children",
+        outcome="empty",
         sql_fragment=frag,
         description=f"{frag} has no children",
         decision_id=did,

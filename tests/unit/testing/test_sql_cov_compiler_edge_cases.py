@@ -1,11 +1,12 @@
 """Unit tests for SQL coverage AST extraction, nullability, safety, DML, joins, and subqueries."""
 
+import importlib
 from types import SimpleNamespace
 
 import pytest
 
 import pgdorm as pgd
-from pgdorm.enums import JoinKind, LateralJoinKind, UniqueNulls
+from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind, SqlBranchKind
 from pgdorm.model import (
     AtTimeZoneNode,
     BetweenNode,
@@ -15,11 +16,13 @@ from pgdorm.model import (
     ColNode,
     CompareNode,
     ExcludedNode,
+    ExistsNode,
     Expr,
     ExprNode,
     FuncNode,
     InAnyNode,
     InSubqueryNode,
+    LikeNode,
     LitNode,
     OldNewNode,
     ParamNode,
@@ -27,39 +30,73 @@ from pgdorm.model import (
     TupleNode,
     UnaryOpNode,
 )
-from pgdorm.query._ast import CteRef, FuncSource, JoinSpec, Merge
-from pgdorm.query._compile._coverage_dml import (
-    _has_nulls_not_distinct,
-    _rewrite_excluded_to_s,
-    _target_conflict_cols,
-)
-from pgdorm.query._compile._coverage_expr_walk import (
-    _as_node,
-    collect_subquery_nodes,
-    direct_children,
-    replace_nodes_by_eq,
-    replace_nodes_by_id,
-    substitute_col_exprs,
-)
-from pgdorm.query._compile._coverage_extract import (
-    _render_subquery_cb,
-    inspect_compiled_coverage,
-)
-from pgdorm.query._compile._coverage_joins import render_cov_join_clause, render_from_source
-from pgdorm.query._compile._coverage_nullability import (
-    NullContext,
-    _col_key_of,
-    _is_range_expr,
-    compute_grouping_nullified_cols,
-    infer_cte_not_null_cols,
-    is_non_null_expr,
-)
-from pgdorm.query._compile._coverage_safety import check_probe_safety, has_unknown_functions
-from pgdorm.query._compile._coverage_select_stages import _render_group_by
-from pgdorm.query._compile._coverage_subquery import is_correlated_select
-from pgdorm.query._compile._writer import SqlWriter
-from pgdorm.query._internal import compile_statement
 from tests.test_support.dorm import Booking, Dormitory, Guest, Region, Room
+
+_ast_mod = importlib.import_module("pgdorm.query._ast")
+_dml_mod = importlib.import_module("pgdorm.query._compile._coverage_dml")
+_expr_mod = importlib.import_module("pgdorm.query._compile._coverage_expr")
+_walk_mod = importlib.import_module("pgdorm.query._compile._coverage_expr_walk")
+_ext_mod = importlib.import_module("pgdorm.query._compile._coverage_extract")
+_join_mod = importlib.import_module("pgdorm.query._compile._coverage_joins")
+_null_mod = importlib.import_module("pgdorm.query._compile._coverage_nullability")
+_safe_mod = importlib.import_module("pgdorm.query._compile._coverage_safety")
+_st_mod = importlib.import_module("pgdorm.query._compile._coverage_select_stages")
+_setop_mod = importlib.import_module("pgdorm.query._compile._coverage_setop_cte")
+_subq_mod = importlib.import_module("pgdorm.query._compile._coverage_subquery")
+_types_mod = importlib.import_module("pgdorm.query._compile._coverage_types")
+_writer_mod = importlib.import_module("pgdorm.query._compile._writer")
+_internal_mod = importlib.import_module("pgdorm.query._internal")
+
+CteRef = _ast_mod.CteRef
+FuncSource = _ast_mod.FuncSource
+JoinSpec = _ast_mod.JoinSpec
+LateralJoinSpec = _ast_mod.LateralJoinSpec
+LateralSource = _ast_mod.LateralSource
+Merge = _ast_mod.Merge
+Returning = _ast_mod.Returning
+Select = _ast_mod.Select
+WithQuery = _ast_mod.WithQuery
+_has_nulls_not_distinct = _dml_mod._has_nulls_not_distinct
+_insert_source_cte_sql = _dml_mod._insert_source_cte_sql
+_rewrite_excluded_to_s = _dml_mod._rewrite_excluded_to_s
+_target_conflict_cols = _dml_mod._target_conflict_cols
+emit_insert_probes = _dml_mod.emit_insert_probes
+ExprExtractEnv = _expr_mod.ExprExtractEnv
+extract_predicate_branches = _expr_mod.extract_predicate_branches
+extract_value_expr_branches = _expr_mod.extract_value_expr_branches
+_as_node = _walk_mod._as_node
+assignment_subs = _walk_mod.assignment_subs
+collect_subquery_nodes = _walk_mod.collect_subquery_nodes
+direct_children = _walk_mod.direct_children
+expr_nodes = _walk_mod.expr_nodes
+replace_nodes_by_eq = _walk_mod.replace_nodes_by_eq
+replace_nodes_by_id = _walk_mod.replace_nodes_by_id
+substitute_col_exprs = _walk_mod.substitute_col_exprs
+_compile_dml_probe = _ext_mod._compile_dml_probe
+_render_subquery_cb = _ext_mod._render_subquery_cb
+_unwrap_stmt_and_returning = _ext_mod._unwrap_stmt_and_returning
+inspect_compiled_coverage = _ext_mod.inspect_compiled_coverage
+_build_join_match_items = _join_mod._build_join_match_items
+_wrapped_marker_join_sql = _join_mod._wrapped_marker_join_sql
+render_cov_join_clause = _join_mod.render_cov_join_clause
+render_from_source = _join_mod.render_from_source
+NullContext = _null_mod.NullContext
+_col_key_of = _null_mod._col_key_of
+_infer_query_not_null_cols = _null_mod._infer_query_not_null_cols
+_is_range_expr = _null_mod._is_range_expr
+compute_grouping_nullified_cols = _null_mod.compute_grouping_nullified_cols
+compute_join_nullified_tables = _null_mod.compute_join_nullified_tables
+infer_cte_not_null_cols = _null_mod.infer_cte_not_null_cols
+is_non_null_expr = _null_mod.is_non_null_expr
+check_probe_safety = _safe_mod.check_probe_safety
+has_unknown_functions = _safe_mod.has_unknown_functions
+_render_group_by = _st_mod._render_group_by
+_emit_query_probes = _setop_mod._emit_query_probes
+emit_correlated_select_probe = _subq_mod.emit_correlated_select_probe
+is_correlated_select = _subq_mod.is_correlated_select
+ProbeBuilderState = _types_mod.ProbeBuilderState
+SqlWriter = _writer_mod.SqlWriter
+compile_statement = _internal_mod.compile_statement
 
 
 def prepare_coverage_probe(stmt: object, spec: object = None) -> object:
@@ -70,21 +107,10 @@ def prepare_coverage_probe(stmt: object, spec: object = None) -> object:
     return inspect_compiled_coverage(compiled, spec)
 
 
-class CovItem(pgd.Table, schema="cov_comp_edge"):
-    cov_item_id: int = pgd.pk()
-    code: str | None = None
-    tag: str | None = None
-    score: int = 0
-
-    @classmethod
-    def __constraints__(cls) -> tuple[object, ...]:
-        return (pgd.Unique(cls.code, nulls=UniqueNulls.NOT_DISTINCT),)
-
-
 def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> None:
-    # 1. INSERT with Expr value triggers _values_source_cte_sql
-    expr_row = CovItem(code=pgd.func.lower("ABC"), tag="t1", score=1)
-    ins_expr = pgd.insert(CovItem).values(expr_row).on_conflict_do_nothing(CovItem.code)
+    # 1. INSERT with Expr value triggers _values_source_cte_sql (Dormitory Guest, 0 local tables)
+    expr_row = Guest(email=pgd.func.lower("A@B.C"), first_name="A", last_name="B")
+    ins_expr = pgd.insert(Guest).values(expr_row).on_conflict_do_nothing(Guest.email)
     probe = prepare_coverage_probe(
         ins_expr,
         spec={"not_null_cols": (), "range_cols": (), "safe_functions": (), "strict": False},
@@ -93,12 +119,17 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
     assert "VALUES" in probe.probe_sql
 
     # 2. INSERT with empty rows via InsertMany
-    ins_empty = pgd.insert_many(CovItem, [])
+    ins_empty = pgd.insert_many(Guest, [])
     probe_empty = prepare_coverage_probe(ins_empty)
     assert probe_empty.probe_sql is None or "WHERE false" in probe_empty.probe_sql
 
     # 3. NULLS NOT DISTINCT constraint & index helpers + ON CONFLICT DO NOTHING
-    assert _has_nulls_not_distinct(CovItem, ("code",)) is True
+    fake_nnd_uq = SimpleNamespace(
+        __pg_resolved_uniques__=(SimpleNamespace(columns=("code",), nulls_not_distinct=True),),
+        __pg_resolved_indexes__=(),
+    )
+    assert _has_nulls_not_distinct(fake_nnd_uq, ("code",)) is True
+    assert _has_nulls_not_distinct(fake_nnd_uq, ("missing_col",)) is False
     fake_nnd_ix = SimpleNamespace(
         __pg_resolved_uniques__=(),
         __pg_resolved_indexes__=(
@@ -106,25 +137,61 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
         ),
     )
     assert _has_nulls_not_distinct(fake_nnd_ix, ("tag",)) is True
-    assert len(_target_conflict_cols(CovItem, ())) >= 2
+    assert len(_target_conflict_cols(Guest, ())) >= 2
+
+    # NND conflict set inside emit_insert_probes
+    nnd_tbl = type(
+        "NndFake",
+        (),
+        {
+            "__pg_schema__": "desk",
+            "__pg_table__": "guest",
+            "__pg_pk_order__": ("guest_id",),
+            "__pg_columns__": Guest.__pg_columns__,
+            "__pg_resolved_uniques__": (
+                SimpleNamespace(columns=("email",), nulls_not_distinct=True),
+            ),
+            "__pg_resolved_indexes__": (),
+        },
+    )
+    assert len(_target_conflict_cols(nnd_tbl, ())) >= 2
+    fake_nnd_ins = SimpleNamespace(
+        table=nnd_tbl,
+        row_value=Guest(email="a@b.c", first_name="A", last_name="B"),
+        rows=(),
+        on_conflict=SimpleNamespace(
+            target_cols=("email",),
+            kind="nothing",
+            update_where=None,
+            update_assignments=(),
+        ),
+    )
+    st_nnd = ProbeBuilderState(search_path=None, strict=False, safe_functions=frozenset())
+    parts_nnd: list[object] = []
+    emit_insert_probes(
+        fake_nnd_ins, (), st_nnd, SqlWriter(), NullContext(), parts_nnd, _render_subquery_cb
+    )
+    assert parts_nnd
 
     ins_do_nothing_any = (
-        pgd.insert(CovItem).values(CovItem(code="c1", tag="t1", score=1)).on_conflict_do_nothing()
+        pgd.insert(Guest)
+        .values(Guest(email="c1@b.c", first_name="C", last_name="One"))
+        .on_conflict_do_nothing()
     )
     p_any = prepare_coverage_probe(ins_do_nothing_any)
     assert p_any.probe_sql is not None
 
     # 4. ON CONFLICT DO UPDATE with compound EXCLUDED where + FuncNode + literal assignment
     ins_upsert = (
-        pgd.insert(CovItem)
-        .values(CovItem(code="c1", tag="t1", score=5))
+        pgd.insert(Guest)
+        .values(Guest(email="c1@b.c", first_name="C", last_name="One", peanut_points=5))
         .on_conflict_do_update(
-            CovItem.code,
-            score=99,
+            Guest.email,
+            peanut_points=99,
             where=(
-                (pgd.excluded(CovItem.score) > 1)
-                & (pgd.excluded(CovItem.score) < 100)
-                & (pgd.func.lower(pgd.excluded(CovItem.tag)) == "t1")
+                (pgd.excluded(Guest.peanut_points) > 1)
+                & (pgd.excluded(Guest.peanut_points) < 100)
+                & (pgd.func.lower(pgd.excluded(Guest.first_name)) == "c")
             ),
         )
     )
@@ -139,7 +206,11 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
     assert isinstance(rewritten, BoolCombineNode)
 
     # 5. UpdateMany returns empty PreparedProbe & is safe
-    um = pgd.update_many(CovItem, [CovItem(cov_item_id=1, score=2)], fields=(CovItem.score,))
+    um = pgd.update_many(
+        Guest,
+        [Guest(guest_id=1, email="a@b.c", first_name="A", last_name="B", peanut_points=2)],
+        fields=(Guest.peanut_points,),
+    )
     assert check_probe_safety(um) is None
     assert prepare_coverage_probe(um).branches == ()
 
@@ -485,48 +556,13 @@ def test_nullability_safety_and_subquery_edge_cases() -> None:
 
 
 def test_remaining_compiler_branch_edge_cases() -> None:
-    from pgdorm.enums import GroupByKind, SqlBranchKind
-    from pgdorm.model import ExistsNode, LikeNode
-    from pgdorm.query._ast import (
-        LateralJoinSpec,
-        LateralSource,
-        Returning,
-        Select,
-        WithQuery,
-    )
-    from pgdorm.query._compile._coverage_dml import (
-        _insert_source_cte_sql,
-        emit_insert_probes,
-    )
-    from pgdorm.query._compile._coverage_expr import (
-        ExprExtractEnv,
-        extract_predicate_branches,
-        extract_value_expr_branches,
-    )
-    from pgdorm.query._compile._coverage_expr_walk import assignment_subs, expr_nodes
-    from pgdorm.query._compile._coverage_extract import (
-        _compile_dml_probe,
-        _unwrap_stmt_and_returning,
-    )
-    from pgdorm.query._compile._coverage_joins import (
-        _build_join_match_items,
-        _wrapped_marker_join_sql,
-    )
-    from pgdorm.query._compile._coverage_nullability import (
-        _infer_query_not_null_cols,
-        compute_join_nullified_tables,
-    )
-    from pgdorm.query._compile._coverage_subquery import emit_correlated_select_probe
-    from pgdorm.query._compile._coverage_types import ProbeBuilderState
-
-    # 1. DML: empty rows, non-matching unique, no-pk/empty-unique conflict sets, empty valid_sets
+    # 1. DML: empty rows, no-pk/empty-unique conflict sets, empty valid_sets
     w = SqlWriter()
     sql_empty, cols_empty = _insert_source_cte_sql(
-        pgd.insert_many(CovItem, []), w, _render_subquery_cb
+        pgd.insert_many(Guest, []), w, _render_subquery_cb
     )
     assert "WHERE false" in sql_empty
     assert cols_empty == ()
-    assert _has_nulls_not_distinct(CovItem, ("missing_col",)) is False
 
     no_key_tbl = type(
         "NoKeyTbl",
@@ -695,8 +731,6 @@ def test_remaining_compiler_branch_edge_cases() -> None:
         check_probe_safety(pgd.with_(bad_wcte, query=pgd.delete(Region).where(Region.code == "X")))
         is not None
     )
-
-    from pgdorm.query._compile._coverage_setop_cte import _emit_query_probes
 
     _emit_query_probes(None, st, SqlWriter(), NullContext(), [], _render_subquery_cb)
 

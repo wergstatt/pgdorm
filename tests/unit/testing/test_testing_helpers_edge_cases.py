@@ -11,52 +11,63 @@ from typing import Self
 import pytest
 
 import pgdorm as pgd
-from pgdorm.enums import OnDelete
 from pgdorm.runtime import ExplainPlan, SqlCallsite, Trace
 from pgdorm.testing import Factory, TestDB, VetReport, vet_plans
-from pgdorm.testing._assertions import _serialize_explain, _serialize_list, _serialize_trace
-from pgdorm.testing._containers import (
-    _acquire_file_lock,
-    _import_postgres_container_cls,
-    _release_worker,
-    _SharedPgState,
-)
-from pgdorm.testing._discover import _call_annotate, _is_zero_arg_sync_builder
-from pgdorm.testing._factory_graph import (
-    _pick_fk_alias,
-    _unique_col_sets,
-    extract_fk_slots,
-    is_all_fk_unique_combo,
-)
-from pgdorm.testing._factory_validate import validate_use_arg
-from pgdorm.testing._factory_values import (
-    _clamp_int_seq,
-    _expr_int_bounds,
-    _max_len_of,
-    _synth_decimal,
-    _synth_enum_or_type_table,
-    synthesize_column_value,
-)
-from pgdorm.testing._fixtures import (
-    TemplateDatabase,
-    _drop_template_spec,
-    _get_cli_flag,
-    _TemplateSpec,
-    isolated_db,
-)
-from pgdorm.testing._reset import (
-    _is_resettable_table,
-    _nullable_self_fk_cols,
-    _order_tables_for_reset,
-)
-from pgdorm.testing._rls_cov import (
-    _build_policy_coverage,
-    _policy_applies_to_role,
-    _table_callsite,
-)
-from pgdorm.testing._root import _RootProxy
 from pgdorm.typing import PoolMode, Select
-from tests.test_support.dorm import CardPayment, Payment
+from tests.test_support.dorm import (
+    Booking,
+    CardPayment,
+    Dormitory,
+    Payment,
+    Room,
+    RoomAssignment,
+    Species,
+)
+
+_assert_mod = importlib.import_module("pgdorm.testing._assertions")
+_ctr_mod = importlib.import_module("pgdorm.testing._containers")
+_disc_mod = importlib.import_module("pgdorm.testing._discover")
+_fg_mod = importlib.import_module("pgdorm.testing._factory_graph")
+_fv_mod = importlib.import_module("pgdorm.testing._factory_validate")
+_fval_mod = importlib.import_module("pgdorm.testing._factory_values")
+_fix_mod = importlib.import_module("pgdorm.testing._fixtures")
+_mat_mod = importlib.import_module("pgdorm.testing._matchers")
+_rst_mod = importlib.import_module("pgdorm.testing._reset")
+_rls_mod = importlib.import_module("pgdorm.testing._rls_cov")
+_root_mod = importlib.import_module("pgdorm.testing._root")
+
+_serialize_explain = _assert_mod._serialize_explain
+_serialize_list = _assert_mod._serialize_list
+_serialize_trace = _assert_mod._serialize_trace
+_acquire_file_lock = _ctr_mod._acquire_file_lock
+_import_postgres_container_cls = _ctr_mod._import_postgres_container_cls
+_release_worker = _ctr_mod._release_worker
+_SharedPgState = _ctr_mod._SharedPgState
+_call_annotate = _disc_mod._call_annotate
+_is_zero_arg_sync_builder = _disc_mod._is_zero_arg_sync_builder
+_pick_fk_alias = _fg_mod._pick_fk_alias
+_unique_col_sets = _fg_mod._unique_col_sets
+extract_fk_slots = _fg_mod.extract_fk_slots
+is_all_fk_unique_combo = _fg_mod.is_all_fk_unique_combo
+validate_use_arg = _fv_mod.validate_use_arg
+_clamp_int_seq = _fval_mod._clamp_int_seq
+_expr_int_bounds = _fval_mod._expr_int_bounds
+_max_len_of = _fval_mod._max_len_of
+_synth_decimal = _fval_mod._synth_decimal
+_synth_enum_or_type_table = _fval_mod._synth_enum_or_type_table
+synthesize_column_value = _fval_mod.synthesize_column_value
+TemplateDatabase = _fix_mod.TemplateDatabase
+_drop_template_spec = _fix_mod._drop_template_spec
+_get_cli_flag = _fix_mod._get_cli_flag
+_TemplateSpec = _fix_mod._TemplateSpec
+isolated_db = _fix_mod.isolated_db
+_is_resettable_table = _rst_mod._is_resettable_table
+_nullable_self_fk_cols = _rst_mod._nullable_self_fk_cols
+_order_tables_for_reset = _rst_mod._order_tables_for_reset
+_build_policy_coverage = _rls_mod._build_policy_coverage
+_policy_applies_to_role = _rls_mod._policy_applies_to_role
+_table_callsite = _rls_mod._table_callsite
+_RootProxy = _root_mod._RootProxy
 
 
 def test_assertions_trace_list_and_explain_plan_serialization() -> None:
@@ -139,9 +150,7 @@ def test_discover_root_and_vet_report_edge_cases(monkeypatch: pytest.MonkeyPatch
 
     assert _is_zero_arg_sync_builder(variadic) is True
 
-    import pgdorm.testing._root as root_mod
-
-    monkeypatch.setattr(root_mod, "_ROOT", None)
+    monkeypatch.setattr(_root_mod, "_ROOT", None)
     with pytest.raises(RuntimeError, match=r"before pgdorm\.testing initialized"):
         _ = _RootProxy().select
 
@@ -249,42 +258,49 @@ def test_factory_values_edge_cases() -> None:
     assert v6_net == IPv6Network("2001:db8:2::/48")
 
 
-async def test_factory_custom_nested_use_and_sti_fk_override() -> None:
-    class StiKindType(pgd.TypeTable, schema="edge_fac"):
-        A = 1
-
-    class StiParent(pgd.Table, schema="edge_fac"):
-        sti_parent_id: int = pgd.pk()
-        sti_kind_type_id: StiKindType = pgd.discriminator(StiKindType)
-
-    class StiChildA(StiParent, variant=StiKindType.A):
-        label: str
-
-    class StiLeaf(pgd.Table, schema="edge_fac"):
-        sti_leaf_id: int = pgd.pk()
-        sti_parent_id: int = pgd.fk(StiParent.sti_parent_id, on_delete=OnDelete.CASCADE)
-
+async def test_factory_custom_nested_use_and_sti_fk_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     created: list[object] = []
 
     class _FakePool:
         async def insert(self, row: object) -> object:
-            if isinstance(row, StiChildA):
-                row = StiChildA(sti_parent_id=7, sti_kind_type_id=StiKindType.A, label=row.label)
-            elif isinstance(row, StiLeaf):
-                row = StiLeaf(sti_leaf_id=9, sti_parent_id=row.sti_parent_id)
+            if isinstance(row, CardPayment):
+                row = CardPayment(
+                    payment_id=7,
+                    booking_id=row.booking_id,
+                    amount=row.amount,
+                    card_last4=row.card_last4,
+                )
+            elif isinstance(row, Dormitory):
+                object.__setattr__(row, "dormitory_id", 9)
             created.append(row)
             return row
 
     pool = _FakePool()
-    parent_fac = Factory(StiChildA, defaults={"label": "custom"})
-    leaf_fac = Factory(StiLeaf, factories={StiChildA: parent_fac})
-    # 1. Nested dict override with "use" + custom parent factory lookup
-    row1 = await leaf_fac(pool, sti_parent={"label": "nested", "use": []})
-    assert row1.sti_parent_id == 7
-    # 2. Direct FK-instance override with STI subclass populates effective_use for STI root
-    sti_inst = StiChildA(sti_parent_id=42, sti_kind_type_id=StiKindType.A, label="direct")
-    row2 = await leaf_fac(pool, sti_parent=sti_inst)
-    assert row2.sti_parent_id == 42
+    parent_fac = Factory(
+        CardPayment, defaults={"booking_id": 1, "amount": 50, "card_last4": "4242"}
+    )
+    # Exercise custom parent factory lookup, nested dict "use", and STI FK-instance override
+    # using Dormitory's real Payment/CardPayment STI hierarchy (0 local tables!).
+    fak_slot = _fg_mod.FkSlot(
+        alias="pay",
+        columns=("region_id",),
+        ref_schema=Payment.__pg_schema__,
+        ref_table=Payment.__pg_table__,
+        ref_columns=("payment_id",),
+        required=True,
+        is_self=False,
+        is_unique_fk=False,
+    )
+    dorm_fac = Factory(Dormitory, factories={CardPayment: parent_fac})
+    monkeypatch.setattr(dorm_fac, "_slots", (fak_slot,))
+    monkeypatch.setattr(dorm_fac, "_slot_by_alias", {"pay": fak_slot})
+    row1 = await dorm_fac(pool, pay={"card_last4": "9999", "use": []})
+    assert row1.region_id == 7
+    sti_inst = CardPayment(payment_id=42, booking_id=1, amount=10, card_last4="1234")
+    row2 = await dorm_fac(pool, pay=sti_inst)
+    assert row2.region_id == 42
 
 
 async def test_fixtures_reset_and_rls_cov_edge_cases(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -353,41 +369,32 @@ async def test_fixtures_reset_and_rls_cov_edge_cases(monkeypatch: pytest.MonkeyP
     async with TemplateDatabase("postgresql://u:p@h/db", pool_mode=PoolMode.TRANSACTION) as tpl:
         assert tpl.name is None
 
-    # _reset helpers: TypeTable is not resettable; diamond topo order + non-nullable cycle
-    class DummyResetType(pgd.TypeTable, schema="edge_reset"):
-        A = 1
-
-    assert _is_resettable_table(DummyResetType) is False
-
-    class DiamondRoot(pgd.Table, schema="edge_reset"):
-        diamond_root_id: int = pgd.pk()
-
-    class DiamondMidA(pgd.Table, schema="edge_reset"):
-        diamond_mid_a_id: int = pgd.pk()
-        diamond_root_id: int = pgd.fk(DiamondRoot.diamond_root_id, on_delete=OnDelete.CASCADE)
-
-    class DiamondMidB(pgd.Table, schema="edge_reset"):
-        diamond_mid_b_id: int = pgd.pk()
-        diamond_root_id: int = pgd.fk(DiamondRoot.diamond_root_id, on_delete=OnDelete.CASCADE)
-
-    class DiamondLeaf(pgd.Table, schema="edge_reset"):
-        diamond_leaf_id: int = pgd.pk()
-        diamond_mid_a_id: int = pgd.fk(DiamondMidA.diamond_mid_a_id, on_delete=OnDelete.CASCADE)
-        diamond_mid_b_id: int = pgd.fk(DiamondMidB.diamond_mid_b_id, on_delete=OnDelete.CASCADE)
+    # _reset helpers: TypeTable is not resettable; Dormitory diamond topo order + self-FK columns
+    assert _is_resettable_table(Species) is False
 
     ordered = _order_tables_for_reset(
-        (DiamondRoot, DiamondMidA, DiamondMidB, DiamondLeaf), (), default_schema="edge_reset"
+        (Dormitory, Room, Booking, RoomAssignment), (), default_schema="desk"
     )
-    assert ordered[0] is DiamondLeaf
-    assert ordered[-1] is DiamondRoot
+    assert ordered[0] is RoomAssignment
+    assert ordered[-1] is Dormitory
 
-    # Self-FK with non-nullable + nullable columns
-    class SelfNode(pgd.Table, schema="edge_reset"):
-        self_node_id: int = pgd.pk()
-        parent_self_node_id: int = pgd.self_fk(on_delete=OnDelete.RESTRICT)
-        opt_self_node_id: int | None = pgd.self_fk(on_delete=OnDelete.SET_NULL)
-
-    assert _nullable_self_fk_cols(SelfNode, "edge_reset") == ("opt_self_node_id",)
+    # Self-FK with non-nullable + nullable columns (using synthetic metadata, 0 local tables)
+    fake_self = SimpleNamespace(
+        __pg_schema__="edge_reset",
+        __pg_table__="self_node",
+        __pg_resolved_fks__=(
+            SimpleNamespace(
+                columns=("parent_self_node_id", "opt_self_node_id"),
+                ref_schema="edge_reset",
+                ref_table="self_node",
+            ),
+        ),
+        __pg_columns__={
+            "parent_self_node_id": SimpleNamespace(nullable=False),
+            "opt_self_node_id": SimpleNamespace(nullable=True),
+        },
+    )
+    assert _nullable_self_fk_cols(fake_self, "edge_reset") == ("opt_self_node_id",)
 
     # _rls_cov helpers: 2-tuple, 3-tuple, invalid tuple, empty roles, missing allowed
     cls_2 = SimpleNamespace(__name__="T2", __pg_source_location__=("app.py", 12))
@@ -412,11 +419,13 @@ async def test_fixtures_reset_and_rls_cov_edge_cases(monkeypatch: pytest.MonkeyP
 
 
 async def test_additional_testing_helper_branches(monkeypatch: pytest.MonkeyPatch) -> None:
-    from pgdorm.testing._assertions import make_syrupy_extension
-    from pgdorm.testing._containers import _LazyPostgresContainer
-    from pgdorm.testing._factory_graph import _all_live_type_tables
-    from pgdorm.testing._fixtures import _IsolationConfig, _open_with_cleanup, make_db_fixtures
-    from pgdorm.testing._matchers import _coerce_matcher
+    make_syrupy_extension = _assert_mod.make_syrupy_extension
+    _LazyPostgresContainer = _ctr_mod._LazyPostgresContainer
+    _all_live_type_tables = _fg_mod._all_live_type_tables
+    _IsolationConfig = _fix_mod._IsolationConfig
+    _open_with_cleanup = _fix_mod._open_with_cleanup
+    make_db_fixtures = _fix_mod.make_db_fixtures
+    _coerce_matcher = _mat_mod._coerce_matcher
 
     # 1. Syrupy missing AmberSnapshotExtension -> ImportError
     with monkeypatch.context() as mp:
@@ -464,12 +473,11 @@ async def test_additional_testing_helper_branches(monkeypatch: pytest.MonkeyPatc
 
     assert _is_zero_arg_sync_builder(_async_builder) is False
 
-    # 4. Abstract TypeTable subclass in _all_live_type_tables
-    class AbstractKindType(pgd.TypeTable, abstract=True):
-        pass
-
-    assert isinstance(_all_live_type_tables(), set)
-    assert AbstractKindType is not None
+    # 4. Abstract TypeTable (empty __pg_table__) skipped in _all_live_type_tables
+    abs_tt = type("AbsTypeTable", (), {"__pg_table__": ""})
+    with monkeypatch.context() as mp:
+        mp.setattr(_fg_mod, "_walk_subclasses", lambda _root: [Species, abs_tt])
+        assert (Species.__pg_schema__, Species.__pg_table__) in _all_live_type_tables()
 
     # 5. _max_len_of varchar(N) fallback and _synth_decimal non-digit scale
     assert _max_len_of(SimpleNamespace(max_length=None, pg_type="varchar(12)")) == 12
