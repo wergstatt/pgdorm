@@ -48,6 +48,7 @@ variables:
   UV_IMAGE: "ghcr.io/astral-sh/uv:python3.15-trixie-slim"
   UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
   TESTCONTAINERS_RYUK_DISABLED: "true"
+  PGDORM_CI_RUNNER_TAG: "macos-arm64"
 
 # ---------------------------------------------------------------------------
 # Shared Templates & Rules
@@ -69,7 +70,7 @@ variables:
 # while keeping every script dual-executor safe for Linux `UV_IMAGE` containers if overridden.
 .runner-local:
   tags:
-    - "${PGDORM_CI_RUNNER_TAG:-macos-arm64}"
+    - "${PGDORM_CI_RUNNER_TAG}"
 
 # `python-lint` is the only job that uploads the uv cache (pruned with `uv cache prune --ci`);
 # every other Python job only downloads it.

@@ -157,7 +157,8 @@ def test_ci_uses_locked_uv_sync_and_no_rust_toolchain() -> None:
         assert "maturin " not in line, f".gitlab-ci.yml:{lineno} still references maturin"
         assert "cargo " not in line, f".gitlab-ci.yml:{lineno} still references cargo"
         assert "docker:28-dind" not in line, f".gitlab-ci.yml:{lineno} still references DinD"
-    assert "${PGDORM_CI_RUNNER_TAG:-macos-arm64}" in ci_text
+    assert 'PGDORM_CI_RUNNER_TAG: "macos-arm64"' in ci_text
+    assert "${PGDORM_CI_RUNNER_TAG}" in ci_text
 
 
 def _is_ci_linux_wheel(url: str, cp_tag: str) -> bool:
