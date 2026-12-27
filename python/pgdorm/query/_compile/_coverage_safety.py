@@ -1,6 +1,6 @@
 """Static safety and probeability analysis over typed Python query & expression ASTs."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from pgdorm.enums import RowLockWait
 from pgdorm.model import (
@@ -306,6 +306,15 @@ def _check_merge(
     return None
 
 
+def _row_field_values(row: object, col_names: tuple[str, ...]) -> Sequence[object]:
+    if isinstance(row, Mapping):
+        return tuple(row.values())
+    raw = getattr(row, "_values", None)
+    if isinstance(raw, Mapping):
+        return tuple(raw.values())
+    return tuple(getattr(row, cname, None) for cname in col_names)
+
+
 def _check_insert_rows(
     stmt: Insert[object] | InsertMany[object] | InsertFromSelect[object],
     safe_functions: frozenset[str],
@@ -313,6 +322,10 @@ def _check_insert_rows(
 ) -> str | None:
     if isinstance(stmt, InsertFromSelect):
         return None
+    if (
+        r := _check_expr_seq([v for _, v in stmt.overrides], safe_functions, seen_ctes)
+    ) is not None:
+        return r
     rows = (
         stmt.rows
         if isinstance(stmt, InsertMany)
@@ -320,10 +333,10 @@ def _check_insert_rows(
     )
     col_names = tuple(getattr(stmt.table, "__pg_columns__", ()))
     for row in rows:
-        for cname in col_names:
-            val = getattr(row, cname, None)
-            if (r := _check_expr(val, safe_functions, seen_ctes)) is not None:
-                return r
+        if (
+            r := _check_expr_seq(_row_field_values(row, col_names), safe_functions, seen_ctes)
+        ) is not None:
+            return r
     return None
 
 

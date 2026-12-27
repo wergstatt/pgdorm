@@ -392,3 +392,36 @@ def test_recorder_and_callsite_fallback_branches(monkeypatch: pytest.MonkeyPatch
         fb = capture_callsite()
     assert fb is not None
     assert fb.function == "p1"
+
+
+def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
+    from tests.test_support.dorm import Guest
+
+    safety_mod = importlib.import_module("pgdorm.query._compile._coverage_safety")
+    ext_mod = importlib.import_module("pgdorm.query._compile._coverage_extract")
+    check_probe_safety = safety_mod.check_probe_safety
+
+    cv = pgd.func.currval("seq_x")
+    ins_map = pgd.insert(Guest).values(email="a@b.c", first_name=cv, last_name="L")
+    assert check_probe_safety(ins_map) == "volatile_function:currval"
+    probe = ext_mod.inspect_compiled_coverage(pgd.compile(ins_map), {})
+    assert probe.unprobeable_reason == "volatile_function:currval"
+
+    ins_dto = pgd.insert(pgd.Create(Guest, email="a@b.c", first_name=cv, last_name="L"))
+    assert check_probe_safety(ins_dto) == "volatile_function:currval"
+
+    ins_ov = pgd.insert(Guest).values(
+        Guest(email="a@b.c", first_name="F", last_name="L"), first_name=cv
+    )
+    assert check_probe_safety(ins_ov) == "volatile_function:currval"
+
+    assert (
+        check_probe_safety(pgd.insert(Guest).values(email="a@b.c", first_name="F", last_name="L"))
+        is None
+    )
+    assert (
+        check_probe_safety(
+            pgd.insert(pgd.Create(Guest, email="a@b.c", first_name="F", last_name="L"))
+        )
+        is None
+    )
