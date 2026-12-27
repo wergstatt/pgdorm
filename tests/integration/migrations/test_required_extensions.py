@@ -259,6 +259,14 @@ async def test_registry_extensions_index_storage_params_and_apply_ddl_sequence(
     assert len(ddl_plan.steps) == 2
     assert "WITH (fillfactor = 80)" in (ddl_plan.steps[0].sql or "")
 
+    # apply_ddl pipelines DDL + QueryAction (SyncTypeTable) in a single transaction.
+    tt_ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="ops", tables={}),
+        pgdm.snapshot_from_tables(RoomCategoryType, schema="ops"),
+    )
+    tt_plan = await pgdm.apply_ddl(fresh_pool, *tt_ops, schema="ops", online=False)
+    assert len(tt_plan.steps) >= 2
+
     with pytest.raises(TypeError, match="apply_ddl"):
         await pgdm.apply_ddl(fresh_pool, "not_a_migration_op")  # ty: ignore[invalid-argument-type]
 
@@ -284,130 +292,112 @@ async def test_registry_extensions_index_storage_params_and_apply_ddl_sequence(
     assert [op.op_kind for op in retune_ops] == ["drop_index", "create_index"]
 
 
-class _RollbackProbeError(Exception):
-    pass
-
-
-async def _probe_create_extension(pool: pgd.Pool, ext_name: str) -> None:
-    async with pool.transaction() as tx:
-        await pgdm.apply_ddl(tx, pgdm.CreateExtension(name=ext_name))
-        raise _RollbackProbeError
-
-
-async def _extension_available(pool: pgd.Pool, ext_name: str) -> bool:
-    try:
-        await _probe_create_extension(pool, ext_name)
-    except _RollbackProbeError:
-        return True
-    except pgd.PostgresError as exc:
-        if exc.sqlstate == "0A000":
-            return False
-        raise
-    return True
-
-
-async def test_non_public_schema_pgvector_type_and_hnsw_opclass_convergence(
+async def test_non_public_schema_contrib_extension_type_and_opclass_convergence(
     fresh_pool: pgd.Pool,
+    pg_info: PgContainerInfo,
 ) -> None:
-    if not await _extension_available(fresh_pool, "vector"):
-        pytest.skip("pgvector extension not available on this PostgreSQL server")
-
-    assert "vector" not in await _installed(fresh_pool)
+    installed_before = await _installed(fresh_pool)
+    assert "hstore" not in installed_before
+    assert "pg_trgm" not in installed_before
     tbl_v1 = pgdm.TableSnapshot(
-        name="embedding",
+        name="kv_record",
         schema="vault",
         columns=(
             pgdm.ColumnSnapshot(
-                name="embedding_id", pg_type="bigint", primary_key=True, identity=True
+                name="kv_record_id", pg_type="bigint", primary_key=True, identity=True
             ),
-            pgdm.ColumnSnapshot(name="v", pg_type="vector(3)"),
+            pgdm.ColumnSnapshot(name="attrs", pg_type="hstore"),
+            pgdm.ColumnSnapshot(name="title", pg_type="text"),
             pgdm.ColumnSnapshot(name="score", pg_type="integer", default_sql="0"),
         ),
-        primary_key_columns=("embedding_id",),
-        primary_key_name="pk__embedding__embedding_id",
+        primary_key_columns=("kv_record_id",),
+        primary_key_name="pk__kv_record__kv_record_id",
         indexes=(
             pgdm.IndexSnapshot(
-                name="ix__embedding__v__cos",
-                columns=("v",),
-                using="hnsw",
-                opclasses=("public.vector_cosine_ops",),
-                storage_params=(("ef_construction", "64"), ("m", "16")),
+                name="ix__kv_record__title__gist",
+                columns=("title",),
+                using="gist",
+                opclasses=("public.gist_trgm_ops",),
+                storage_params=(("buffering", "off"), ("fillfactor", "80")),
             ),
             pgdm.IndexSnapshot(
-                name="ix__embedding__v__ip",
-                columns=("v",),
-                using="hnsw",
-                opclasses=("public.vector_ip_ops",),
-                storage_params=(("ef_construction", "64"), ("m", "16")),
+                name="ix__kv_record__title__gin",
+                columns=("title",),
+                using="gin",
+                opclasses=("public.gin_trgm_ops",),
+                storage_params=(("fastupdate", "off"),),
             ),
         ),
     )
     snap_v1 = pgdm.SchemaSnapshot(
         schema="vault",
         schemas=("vault",),
-        tables={"embedding": tbl_v1},
-        extensions=("vector",),
+        tables={"kv_record": tbl_v1},
+        extensions=("hstore", "pg_trgm"),
     )
     empty = pgdm.SchemaSnapshot(schema="vault", tables={})
-    # Pre-install canonicalization skips tables with uninstalled extension types cleanly.
-    canon_v1 = await pgdm.canonicalize_snapshot_with_pg(
-        fresh_pool, snap_v1, installed_extensions=frozenset({"plpgsql"})
-    )
-    plan_v1 = pgdm.compile_plan(
-        pgdm.diff_snapshots(empty, snap_v1),
-        schema="vault",
-        title="init_vault_vectors",
-        target_snapshot=canon_v1,
-        current_snapshot=empty,
-    )
-    m_v1 = pgdm.Migration(
-        version=plan_v1.version,
-        title=plan_v1.title,
-        ops=plan_v1.ops,
-        after_snapshot_hash=plan_v1.after_snapshot_hash,
-    )
-    applied = await pgdm.upgrade_schema(fresh_pool, [m_v1], schema="vault", schemas=("vault",))
-    assert len(applied) == 1
+    async with await pgd.Pool.connect(
+        fresh_pool.dsn, search_path=("vault", "public"), pool_mode=pg_info.pool_mode
+    ) as vault_pool:
+        # Pre-install canonicalization skips tables with uninstalled extension types cleanly.
+        canon_v1 = await pgdm.canonicalize_snapshot_with_pg(
+            vault_pool, snap_v1, installed_extensions=frozenset({"plpgsql"})
+        )
+        plan_v1 = pgdm.compile_plan(
+            pgdm.diff_snapshots(empty, snap_v1),
+            schema="vault",
+            title="init_vault_hstore",
+            target_snapshot=canon_v1,
+            current_snapshot=empty,
+        )
+        m_v1 = pgdm.Migration(
+            version=plan_v1.version,
+            title=plan_v1.title,
+            ops=plan_v1.ops,
+            after_snapshot_hash=plan_v1.after_snapshot_hash,
+        )
+        applied = await pgdm.upgrade_schema(vault_pool, [m_v1], schema="vault", schemas=("vault",))
+        assert len(applied) == 1
 
-    # Live catalog returns public.vector(3) and unqualified vector_*_ops; zero diff & zero drift!
-    live_v1 = await pgdm.introspect_schema(fresh_pool, "vault")
-    assert {c.name: c.pg_type for c in live_v1.tables["embedding"].columns}["v"] == (
-        "public.vector(3)"
-    )
-    assert pgdm.diff_snapshots(live_v1, snap_v1) == ()
-    assert (await pgdm.check_drift(fresh_pool, schema="vault", schemas=("vault",))).in_sync
+        # Live catalog returns public.hstore and unqualified hstore_*_ops; zero diff & zero drift!
+        live_v1 = await pgdm.introspect_schema(vault_pool, "vault")
+        assert {c.name: c.pg_type for c in live_v1.tables["kv_record"].columns}["attrs"] == (
+            "public.hstore"
+        )
+        assert pgdm.diff_snapshots(live_v1, snap_v1) == ()
+        assert (await pgdm.check_drift(vault_pool, schema="vault", schemas=("vault",))).in_sync
 
-    # Adding an unrelated column must NOT drop & recreate unchanged HNSW indexes!
-    tbl_v2 = replace(
-        tbl_v1,
-        columns=(
-            *tbl_v1.columns,
-            pgdm.ColumnSnapshot(name="label", pg_type="text", nullable=True),
-        ),
-    )
-    snap_v2 = replace(snap_v1, tables={"embedding": tbl_v2})
-    canon_v2 = await pgdm.canonicalize_snapshot_with_pg(
-        fresh_pool, snap_v2, installed_extensions=frozenset(live_v1.extensions)
-    )
-    ops_v2 = pgdm.diff_snapshots(live_v1, snap_v2, canonical_desired=canon_v2)
-    assert [op.op_kind for op in ops_v2] == ["add_column"]
+        # Adding an unrelated column must NOT drop & recreate unchanged extension indexes!
+        tbl_v2 = replace(
+            tbl_v1,
+            columns=(
+                *tbl_v1.columns,
+                pgdm.ColumnSnapshot(name="label", pg_type="text", nullable=True),
+            ),
+        )
+        snap_v2 = replace(snap_v1, tables={"kv_record": tbl_v2})
+        canon_v2 = await pgdm.canonicalize_snapshot_with_pg(
+            vault_pool, snap_v2, installed_extensions=frozenset(live_v1.extensions)
+        )
+        ops_v2 = pgdm.diff_snapshots(live_v1, snap_v2, canonical_desired=canon_v2)
+        assert [op.op_kind for op in ops_v2] == ["add_column"]
 
-    plan_v2 = pgdm.compile_plan(
-        ops_v2,
-        schema="vault",
-        title="add_label",
-        current_snapshot=live_v1,
-        target_snapshot=canon_v2,
-    )
-    m_v2 = pgdm.Migration(
-        version=plan_v2.version,
-        title=plan_v2.title,
-        ops=plan_v2.ops,
-        before_snapshot_hash=plan_v2.before_snapshot_hash,
-        after_snapshot_hash=plan_v2.after_snapshot_hash,
-    )
-    applied_v2 = await pgdm.upgrade_schema(
-        fresh_pool, [m_v1, m_v2], schema="vault", schemas=("vault",)
-    )
-    assert len(applied_v2) == 1
-    assert (await pgdm.check_drift(fresh_pool, schema="vault", schemas=("vault",))).in_sync
+        plan_v2 = pgdm.compile_plan(
+            ops_v2,
+            schema="vault",
+            title="add_label",
+            current_snapshot=live_v1,
+            target_snapshot=canon_v2,
+        )
+        m_v2 = pgdm.Migration(
+            version=plan_v2.version,
+            title=plan_v2.title,
+            ops=plan_v2.ops,
+            before_snapshot_hash=plan_v2.before_snapshot_hash,
+            after_snapshot_hash=plan_v2.after_snapshot_hash,
+        )
+        applied_v2 = await pgdm.upgrade_schema(
+            vault_pool, [m_v1, m_v2], schema="vault", schemas=("vault",)
+        )
+        assert len(applied_v2) == 1
+        assert (await pgdm.check_drift(vault_pool, schema="vault", schemas=("vault",))).in_sync
