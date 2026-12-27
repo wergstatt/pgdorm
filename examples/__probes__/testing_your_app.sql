@@ -3,7 +3,7 @@
 -- Regenerate: uv run --no-sync pytest tests/docs/test_examples.py --update-examples
 -- summary: 4/6 branches (66.7%) · 6 queries · 3 branchless · 0 unprobeable · 0 probe errors
 
--- ══ query 1 · examples/testing_your_app.py:81 (verify_app_invariants) ══
+-- ══ query 1 · examples/testing_your_app.py:82 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -22,7 +22,7 @@ SELECT ARRAY[
 ]
 FROM ops.room;
 
--- ══ query 2 · examples/testing_your_app.py:81 (verify_app_invariants) ══
+-- ══ query 2 · examples/testing_your_app.py:82 (verify_app_invariants) ══
 -- coverage: 1/2 branches (50.0%) · 1 exec · timing: read_only
 --
 -- application SQL:
@@ -41,7 +41,7 @@ SELECT ARRAY[
 ]
 FROM core.dormitory;
 
--- ══ query 3 · examples/testing_your_app.py:81 (verify_app_invariants) [desk.lookup_herd] ══
+-- ══ query 3 · examples/testing_your_app.py:82 (verify_app_invariants) [desk.lookup_herd] ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:

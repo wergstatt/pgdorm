@@ -50,6 +50,7 @@ def test_testing_module_all_is_explicit_and_sorted() -> None:
         "assert_matches",
         "assert_rls_coverage",
         "assert_sql_cov",
+        "assert_wire",
         "build",
         "compile_query",
         "contains",

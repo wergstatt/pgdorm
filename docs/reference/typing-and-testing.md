@@ -917,6 +917,28 @@ Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factori
 
 Assert that a `SqlCoverageReport` meets `fail_under` branch coverage with no probe errors (`allow_probe_errors=False` by default) and no unacknowledged unprobeable queries (`allow_unprobeable=False`), formatting missed branch, probe-error, and unprobeable diagnostics on failure.
 
+### `assert_wire` {#assert_wire}
+
+<!-- dorm:sig pgdorm.testing:assert_wire -->
+```python title="signature"
+async def assert_wire(
+    target: _Traceable,
+    *,
+    rtts: int | Matcher | None = None,
+    queries: int | Matcher | None = None,
+    max_queries: int | None = None,
+    shapes: int | Matcher | None = None,
+    sql: Sequence[_SqlExpectation] | Matcher | None = None,
+    prepared_hits: bool | None = None,
+    no_n_plus_1: bool | int = False,
+) -> AsyncGenerator[Trace]: ...
+```
+
+Used in: [Testing Your App](../story/20_testing_your_app.md)
+<!-- /dorm:sig -->
+
+Async context manager wrapping `target.trace()` (`Pool`, `ReadPool`, `ScopedPool`, `ScopedReadPool`, `DualPool`, or `TestDB`) that yields the live `Trace` and asserts wire round-trip counts (`rtts`), statement counts (`queries`, `max_queries`), distinct non-zero SQL `shape_hash` counts (`shapes`), executed SQL sequences (`sql`, composable with `Matcher` and `re.Pattern`), prepared-statement cache hits (`prepared_hits`), and N+1 query absence (`no_n_plus_1`), appending `tr.format_report()` on failure while letting exceptions raised inside the block propagate untouched.
+
 ### `assert_matches` {#assert_matches}
 
 <!-- dorm:sig pgdorm.testing:assert_matches -->

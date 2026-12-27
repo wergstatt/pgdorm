@@ -71,6 +71,7 @@ from pgdorm.testing._rls_cov import assert_rls_coverage
 from pgdorm.testing._root import bind_root
 from pgdorm.testing._vet import VetReport, VetViolation, vet_plans
 from pgdorm.testing._warm_docker import is_docker_available as is_docker_available
+from pgdorm.testing._wire_assert import assert_wire
 from pgdorm.typing import (
     SqlBranch,
     SqlBranchKind,
@@ -120,6 +121,7 @@ __all__ = [
     "assert_matches",
     "assert_rls_coverage",
     "assert_sql_cov",
+    "assert_wire",
     "build",
     "compile_query",
     "contains",

@@ -1,5 +1,6 @@
 """Compile assertions, SQL coverage diagnostics, doc SQL normalization, and Syrupy extension."""
 
+import difflib
 import importlib
 import math
 import re
@@ -29,6 +30,21 @@ _MISSING_SYRUPY_MSG = (
 _PG_PARAM_SUFFIX_RE = re.compile(r"\[pg\d+\]$")
 
 
+def _format_sql_mismatch(expected_sql: str, actual_sql: str) -> str:
+    base = f"Compiled SQL mismatch:\n--- expected ---\n{expected_sql}\n--- actual ---\n{actual_sql}"
+    if "\n" not in expected_sql and "\n" not in actual_sql:
+        return base
+    diff = "".join(
+        difflib.unified_diff(
+            expected_sql.splitlines(keepends=True),
+            actual_sql.splitlines(keepends=True),
+            fromfile="expected.sql",
+            tofile="actual.sql",
+        )
+    )
+    return f"{base}\n--- diff ---\n{diff.rstrip()}"
+
+
 def assert_compiles(
     stmt: Executable[object],
     expected_sql: str,
@@ -40,10 +56,7 @@ def assert_compiles(
 ) -> CompiledQuery:
     compiled = pgd.compile(stmt, search_path=search_path)
     if compiled.sql != expected_sql:
-        raise AssertionError(
-            f"Compiled SQL mismatch:\n--- expected ---\n{expected_sql}\n"
-            f"--- actual ---\n{compiled.sql}"
-        )
+        raise AssertionError(_format_sql_mismatch(expected_sql, compiled.sql))
     if param_types is not None and tuple(compiled.param_types) != tuple(param_types):
         raise AssertionError(
             f"param_types mismatch: expected {tuple(param_types)!r}, got {compiled.param_types!r}"

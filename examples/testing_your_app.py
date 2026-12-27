@@ -22,6 +22,7 @@ from pgdorm.testing import (
     assert_compiles,
     assert_matches,
     assert_sql_cov,
+    assert_wire,
     build,
     compile_query,
     contains,
@@ -171,9 +172,8 @@ async def verify_testing_toolkit(pool: pgd.Pool) -> None:
     assert test_db.schema == SCHEMA
     async with TemplateDatabase(dsn, tables=ACT1_TABLES) as tpl, tpl.clone() as db:
         await seed_lisbon_dorm(db)
-        async with db.trace() as tr:
+        async with assert_wire(db, rtts=1) as tr:
             cleared = await reset_tables(db, *ACT1_TABLES)
-        assert tr.rtts == 1
         assert "guest" in cleared
         assert "species_type" not in cleared
         assert await db.all(pgd.select(Guest)) == []

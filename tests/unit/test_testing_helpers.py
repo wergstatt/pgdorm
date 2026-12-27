@@ -60,8 +60,13 @@ def test_assert_compiles_metadata_and_mismatch() -> None:
     assert compiled.param_types == ("BIGINT",)
     assert assert_compiles(stmt, expected_sql, search_path="security").sql == expected_sql
 
-    with pytest.raises(AssertionError, match="Compiled SQL mismatch"):
+    with pytest.raises(AssertionError, match="Compiled SQL mismatch") as single_err:
+        assert_compiles(pgd.select_expr(pgd.lit(1)), "SELECT 2")
+    assert "--- diff ---" not in str(single_err.value)
+    with pytest.raises(AssertionError, match="--- diff ---") as multi_err:
         assert_compiles(stmt, "SELECT 1")
+    assert "-SELECT 1" in str(multi_err.value)
+    assert "+SELECT security_shift_id" in str(multi_err.value)
     with pytest.raises(AssertionError, match="param_types mismatch"):
         assert_compiles(stmt, expected_sql, param_types=("TEXT",), search_path="security")
     with pytest.raises(AssertionError, match="cacheable mismatch"):
