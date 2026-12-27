@@ -401,15 +401,16 @@ def resolve_pg_type(ann: object, *, col_origin: object = None) -> ResolvedType:
             "Untyped JSON/JSONB table columns are forbidden: "
             "use typed `Col[MyModel] = pg.jsonb()` or normalized child tables."
         )
-    container = _resolve_container_pg_type(
-        origin,
-        base,
-        col_origin=col_origin,
-        nullable=nullable or nullable2,
-        collation=collation,
-    )
-    if container is not None:
-        return container
+    if knobs.custom is None and knobs.decorator is None:
+        container = _resolve_container_pg_type(
+            origin,
+            base,
+            col_origin=col_origin,
+            nullable=nullable or nullable2,
+            collation=collation,
+        )
+        if container is not None:
+            return container
     return _resolve_scalar_type(
         base=base,
         ann=ann,

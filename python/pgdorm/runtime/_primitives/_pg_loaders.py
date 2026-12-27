@@ -1,5 +1,6 @@
 """Custom psycopg 3.3+ Loader overrides preserving lossless PG 18/19 semantics."""
 
+import re
 import struct
 from collections.abc import Buffer, Callable
 from datetime import UTC, date, datetime, time, timedelta
@@ -28,6 +29,7 @@ _PG_TS_POS_INF = 0x7FFFFFFFFFFFFFFF
 _PG_TS_NEG_INF = -0x8000000000000000
 _WEIGHT_LABELS = ("D", "C", "B", "A")
 _RAW_TEXT_OIDS = (oids.OID_POINT_ARRAY, oids.OID_BOX_ARRAY)
+_MULTIRANGE_ELEM_RE = re.compile(r'(?:\[|\()(?:[^"\[\]()\\]|"(?:\\.|""|[^"\\])*")*(?:\]|\))')
 
 
 def format_pg_date_days_iso(days: int) -> str:
@@ -313,6 +315,10 @@ def _reg_range_bin_loader(adapters: object, r_oid: int, subtype_oid: int) -> Non
     adapters.register_loader(r_oid, _RangeBinLoader)
 
 
+def _decode_multirange_text(text: str, sub_oid: int) -> list[Range[object]]:
+    return [decode_pg_range_text(part, sub_oid) for part in _MULTIRANGE_ELEM_RE.findall(text)]
+
+
 def _reg_multirange_bin_loader(adapters: object, mr_oid: int, range_oid: int) -> None:
     from psycopg import pq  # noqa: PLC0415 — lazy driver import
     from psycopg.adapt import AdaptersMap, RecursiveLoader  # noqa: PLC0415
@@ -400,3 +406,10 @@ def register_pgdorm_loaders(adapters: object) -> None:
         )
     for mr_oid, r_oid in oids.MULTIRANGE_TO_RANGE_OID.items():
         _reg_multirange_bin_loader(adapters, mr_oid, r_oid)
+        sub_oid = oids.RANGE_TO_SUBTYPE_OID[r_oid]
+        _reg_fn_loader(
+            adapters,
+            mr_oid,
+            binary=False,
+            fn=lambda d, so=sub_oid: _decode_multirange_text(bytes(d).decode("utf-8"), so),
+        )

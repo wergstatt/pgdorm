@@ -47,6 +47,12 @@ _PG_OID_SQL: dict[str, tuple[str, int, int]] = {
     "daterange": ("DATERANGE", 3912, 3913),
     "int8range": ("INT8RANGE", 3926, 3927),
     "jsonpath": ("JSONPATH", 4072, 4073),
+    "int4multirange": ("INT4MULTIRANGE", 4451, 6150),
+    "nummultirange": ("NUMMULTIRANGE", 4532, 6151),
+    "tsmultirange": ("TSMULTIRANGE", 4533, 6152),
+    "tstzmultirange": ("TSTZMULTIRANGE", 4534, 6153),
+    "datemultirange": ("DATEMULTIRANGE", 4535, 6155),
+    "int8multirange": ("INT8MULTIRANGE", 4536, 6157),
     "xid8": ("XID8", 5069, 271),
     "oid8": ("OID8", 6437, 6442),
 }

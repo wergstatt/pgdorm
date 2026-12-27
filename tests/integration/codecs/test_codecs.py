@@ -707,3 +707,38 @@ async def test_xmax_upsert_and_case_else_null_live(dorm_db: TestDB) -> None:
         .returning(SecurityShift)
     )
     assert reopened.closed_at is None
+
+
+async def test_multirange_binary_decode_live(pg_db: TestDB) -> None:
+    mr_int4 = await pg_db.scalar(
+        pgd.select_expr(
+            pgd.func.int4multirange(
+                pgd.lit(pgd.Range(1, 3), pg_type="int4range"),
+                pgd.lit(pgd.Range(10, 20), pg_type="int4range"),
+            ).cast(Annotated[list[pgd.Range[int]], pgd.CustomType("int4multirange")])
+        )
+    )
+    assert mr_int4 == [pgd.Range(1, 3), pgd.Range(10, 20)]
+
+    mr_date = await pg_db.scalar(
+        pgd.select_expr(
+            pgd.func.datemultirange(
+                pgd.lit(pgd.Range(date(2026, 1, 1), date(2026, 1, 5)), pg_type="daterange"),
+            ).cast(Annotated[list[pgd.Range[date]], pgd.CustomType("datemultirange")])
+        )
+    )
+    assert mr_date == [pgd.Range(date(2026, 1, 1), date(2026, 1, 5))]
+
+    mr_lit = await pg_db.scalar(
+        pgd.select_expr(pgd.lit([pgd.Range(1, 3), pgd.Range(10, 20)], pg_type="int4multirange"))
+    )
+    assert mr_lit == [pgd.Range(1, 3), pgd.Range(10, 20)]
+
+    mr_empty = await pg_db.scalar(
+        pgd.select_expr(
+            pgd.func.int4multirange().cast(
+                Annotated[list[pgd.Range[int]], pgd.CustomType("int4multirange")]
+            )
+        )
+    )
+    assert mr_empty == []

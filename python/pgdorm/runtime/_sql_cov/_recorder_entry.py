@@ -50,6 +50,8 @@ _TESTING_PLUMBING_FILES = frozenset(
         "_fixtures.py",
         "_pytest_plugin.py",
         "_rls_cov.py",
+        "_rollback.py",
+        "_wire_assert.py",
     }
 )
 _TESTING_DIR = _PGDORM_PKG_ROOT / "testing"

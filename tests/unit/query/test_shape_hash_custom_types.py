@@ -94,6 +94,19 @@ def test_pg_type_and_expr_param_validation() -> None:
     assert t_int4.oid == 23
     assert "INTEGER" in repr(t_int4)
 
+    for mr_name, exp_oid, exp_arr_oid in (
+        ("int4multirange", 4451, 6150),
+        ("nummultirange", 4532, 6151),
+        ("tsmultirange", 4533, 6152),
+        ("tstzmultirange", 4534, 6153),
+        ("datemultirange", 4535, 6155),
+        ("int8multirange", 4536, 6157),
+    ):
+        parsed = PgType.parse(mr_name)
+        assert parsed.oid == exp_oid
+        assert parsed.sql == mr_name.upper()
+        assert PgType.parse(f"{mr_name}[]").oid == exp_arr_oid
+
     with pytest.raises(TypeError, match="custom"):
         PgType.parse("custom:INT); DROP TABLE x")
     with pytest.raises(TypeError, match="bool"):
