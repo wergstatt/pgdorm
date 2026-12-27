@@ -154,8 +154,9 @@ def test_into_validation_alias_choices_and_camel_by_name_compilation() -> None:
     ).into(_FuncOrdDto)
     assert dict(pgd.cte("cf", f_sel)._projected_cols) == {"val": "int8", "ord": "int8"}
     f_sql = pgd.compile(f_sel).sql
-    assert "SELECT gs.val, gs.ord\nFROM generate_series($1, $2) WITH ORDINALITY AS gs(val, ord)" in (
-        f_sql
+    assert (
+        "SELECT gs.val, gs.ord\nFROM generate_series($1, $2) WITH ORDINALITY AS gs(val, ord)"
+        in (f_sql)
     )
     with pytest.raises(pgd.QueryBuildError, match="non-negative integer"):
         pgd.select(Guest).offset(-1)

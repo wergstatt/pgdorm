@@ -506,6 +506,8 @@ def test_ddl_index_options_and_specs() -> None:
         concurrently=False,
     )
     assert "ON s1.t1 (id)" in D.create_index(idx_spec_with_schema).sql
+    only_idx = D.create_index(idx_spec_with_schema, only=True)
+    assert "ON ONLY s1.t1 (id)" in only_idx.sql
 
 
 def test_ddl_fk_options_and_table_ir_builder() -> None:

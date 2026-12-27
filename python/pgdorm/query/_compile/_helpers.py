@@ -27,14 +27,15 @@ from pgdorm.query._ast import (
 )
 from pgdorm.query._clauses import StageOptions, UnsafeDmlError, raise_value_error
 from pgdorm.query._compile._compile import compile_statement, target_table_of
-from pgdorm.query._compile._compile_dml import _apply_col_decorator, _extract_row_dict
 from pgdorm.query._compile._compiled import CompiledQuery, CopyInPayload, KeyedFixpointPlan
 from pgdorm.query._compile._ddl import CompiledDdl
 from pgdorm.query._compile._ddl_alter import IndexDdlOptions, sql_create_index
 from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
 from pgdorm.query._compile._row_extract import (
+    apply_col_decorator,
     apply_col_decorator_list,
     extract_homogeneous_columns,
+    extract_row_dict,
     get_table_extract_meta,
 )
 from pgdorm.query._compile._shape_hash import compute_shape_hash
@@ -512,12 +513,12 @@ def prepare_copy_in(
     else:
         t_cols = tbl.__pg_meta__.columns
         extracted = [
-            _extract_row_dict(tbl, r, by_name=by_name, exclude=excl, overrides=()) for r in rows
+            extract_row_dict(tbl, r, by_name=by_name, exclude=excl, overrides=()) for r in rows
         ]
         col_names = [c for c in t_cols if any(c in d for d, _ in extracted)]
         _check_copy_in_consistency(t_cols, col_names, extracted)
         arrays = [
-            [_apply_col_decorator(t_cols[c], d.get(c)) for d, _ in extracted] for c in col_names
+            [apply_col_decorator(t_cols[c], d.get(c)) for d, _ in extracted] for c in col_names
         ]
     if not col_names:
         raise QueryBuildError(f"copy_in() on {tbl.__name__} requires at least one populated column")

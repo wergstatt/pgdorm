@@ -27,7 +27,6 @@ from pgdorm.query._compile._compile_insert import (
     bind_unnest_col_array,
     compile_insert_body,
     compile_insert_many_body,
-    extract_row_dict,
     updated_at_stamp_col,
 )
 from pgdorm.query._compile._compile_joins import (
@@ -36,13 +35,13 @@ from pgdorm.query._compile._compile_joins import (
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
-from pgdorm.query._compile._sql_fmt import format_set_clause, format_unnest_with_ordinality
+from pgdorm.query._compile._sql_fmt import (
+    Sql,
+    format_set_clause,
+    format_unnest_with_ordinality,
+    render_sql_template,
+)
 from pgdorm.query._compile._writer import SqlWriter
-
-# Backward-compatible internal aliases used by _compile_merge and _helpers
-_apply_col_decorator = apply_col_decorator
-_extract_row_dict = extract_row_dict
-_updated_at_stamp_col = updated_at_stamp_col
 
 
 def _check_dml_source_aliases(table: type[Table], sources: Sequence[object]) -> None:
@@ -158,7 +157,7 @@ def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:
     prev_qual = writer.qualify_cols
     writer.qualify_cols = bool(del_stmt.using_sources)
     try:
-        lines = ["DELETE " + f"FROM {tbl_sql}"]
+        lines = [render_sql_template(t"DELETE FROM {Sql(tbl_sql)}")]
         if del_stmt.using_sources:
             lines.append(f"USING {_render_dml_sources(writer, del_stmt.using_sources)}")
         where_parts = _dml_where_parts(

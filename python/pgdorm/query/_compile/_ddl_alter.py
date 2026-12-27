@@ -78,6 +78,7 @@ class IndexDdlOptions:
     exprs: Sequence[str | None] = ()
     include: Sequence[str] = ()
     storage_params: Sequence[tuple[str, str]] = ()
+    only: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -122,8 +123,9 @@ def sql_create_index(
         if opts.using and opts.using.strip().lower() != "btree"
         else ""
     )
+    only_kw = "ONLY " if opts.only else ""
     items = _format_index_items(columns, opts.column_orders, opts.opclasses, opts.exprs)
-    on_line = f"  ON {qual_ident(schema, table)} {method}({', '.join(items)})"
+    on_line = f"  ON {only_kw}{qual_ident(schema, table)} {method}({', '.join(items)})"
     if opts.include:
         inc_cols = ", ".join(quote_ident(c) for c in opts.include)
         on_line = f"{on_line} INCLUDE ({inc_cols})"

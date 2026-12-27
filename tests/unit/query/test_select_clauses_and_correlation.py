@@ -357,7 +357,9 @@ def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset()
 
     # 3. Nested WithQuery wrapping WITH RECURSIVE flattens cleanly without duplicate CTEs
     c1 = pgd.cte("c1", pgd.select(Room).columns(Room.room_id))
-    nested_rec = pgd.with_(c1, query=pgd.with_(rcte, query=pgd.select(rcte).columns(rcte.col("id"))))
+    nested_rec = pgd.with_(
+        c1, query=pgd.with_(rcte, query=pgd.select(rcte).columns(rcte.col("id")))
+    )
     nested_sql = pgd.compile(nested_rec).sql
     assert nested_sql.startswith("WITH RECURSIVE c1 AS (")
     assert nested_sql.count("rec AS (") == 1
@@ -376,10 +378,10 @@ def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset()
     ).sql
     assert same_nested.count("c1 AS (") == 1
 
-    # _merge_with_clauses handles WITH RECURSIVE body both when outer is plain WITH or WITH RECURSIVE
-    assert core_mod._merge_with_clauses("WITH a AS (SELECT 1)", "WITH RECURSIVE b AS (SELECT 1)") == (
-        "WITH RECURSIVE a AS (SELECT 1),\nb AS (SELECT 1)"
-    )
+    # _merge_with_clauses handles WITH RECURSIVE body for both plain WITH and WITH RECURSIVE outers
+    assert core_mod._merge_with_clauses(
+        "WITH a AS (SELECT 1)", "WITH RECURSIVE b AS (SELECT 1)"
+    ) == ("WITH RECURSIVE a AS (SELECT 1),\nb AS (SELECT 1)")
     assert core_mod._merge_with_clauses(
         "WITH RECURSIVE a AS (SELECT 1)", "WITH RECURSIVE b AS (SELECT 1)"
     ) == ("WITH RECURSIVE a AS (SELECT 1),\nb AS (SELECT 1)")

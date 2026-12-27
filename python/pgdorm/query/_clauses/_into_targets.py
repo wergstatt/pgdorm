@@ -7,7 +7,17 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from enum import Enum
-from typing import Annotated, Any, NewType, TypeAliasType, Union, get_args, get_origin
+from typing import (
+    Annotated,
+    Any,
+    NewType,
+    Protocol,
+    TypeAliasType,
+    Union,
+    get_args,
+    get_origin,
+    runtime_checkable,
+)
 
 from pydantic import AliasChoices, BaseModel
 from pydantic.fields import FieldInfo
@@ -26,6 +36,11 @@ type FieldPostSpec = tuple[
 ]
 
 _TEMPORAL_INF_TYPES = (date, datetime, timedelta, Interval)
+
+
+@runtime_checkable
+class _NamedTupleCls(Protocol):
+    _fields: tuple[str, ...]
 
 
 def unwrap_type_annotation(ann: object) -> object:
@@ -130,8 +145,7 @@ def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...
             for f in dataclasses.fields(cls)
             if f.init
         )
-    if issubclass(cls, tuple) and hasattr(cls, "_fields"):
-        fields: tuple[str, ...] = getattr(cls, "_fields", ())
+    if issubclass(cls, tuple) and isinstance(cls, _NamedTupleCls):
         return tuple(
             RowModelField(
                 py_name=name,
@@ -139,7 +153,7 @@ def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...
                 # typing-boundary: untyped NamedTuple field defaults to Any
                 annotation=hints.get(name, Any),
             )
-            for name in fields
+            for name in cls._fields
         )
     if is_pydantic_row_model(cls):
         assert issubclass(cls, BaseModel)
@@ -273,10 +287,6 @@ class TuplePostTarget:
         self.__pg_tuple_post__ = posts
 
 
-_FlatIntoTarget = FlatIntoTarget
-_TuplePostTarget = TuplePostTarget
-
-
 def wrap_flat_into_target(
     model_cls: type[object],
     col_map: Mapping[str, ColBase | None],
@@ -294,7 +304,7 @@ def wrap_flat_into_target(
             any_needed = True
     if not any_needed:
         return model_cls
-    return _FlatIntoTarget(model_cls, post_map)
+    return FlatIntoTarget(model_cls, post_map)
 
 
 def build_tuple_post_target(
@@ -322,7 +332,7 @@ def build_tuple_post_target(
         posts.append((enum_cls, type_dec, False, False, iv_kind, label))
     if not any_needed:
         return None
-    return _TuplePostTarget(tuple(posts))
+    return TuplePostTarget(tuple(posts))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -391,12 +401,9 @@ class NestedIntoTarget:
         self.__pg_nested_plan__ = _encode_nested_plan(plan)
 
 
-_NestedIntoTarget = NestedIntoTarget
-
-
 def wrap_nested_into_target(plan: NestedIntoPlan) -> object:
     """Wrap a `NestedIntoPlan` for `hydration_target(...)` consumption by runtime."""
-    return _NestedIntoTarget(plan)
+    return NestedIntoTarget(plan)
 
 
 def validate_into_model_cls(model_cls: object) -> type[object]:

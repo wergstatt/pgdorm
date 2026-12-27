@@ -1,11 +1,10 @@
 """Temporal (`asof_join`, `knn_join`) and `Select.include(...)` SQL compilation helpers."""
 
-import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from pgdorm.enums import AsofDirection, LateralJoinKind
-from pgdorm.model import ColBase, ColNode, ExprBase, TableAlias, TypeTableAlias
+from pgdorm.model import ColBase, ColNode, ExprBase, ExprNode, TableAlias, TypeTableAlias
 from pgdorm.query._ast import (
     AnyTableLike,
     AsofJoinSpec,
@@ -23,7 +22,7 @@ from pgdorm.query._compile._compile_joins import (
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
-from pgdorm.query._compile._sql_fmt import format_cte_block
+from pgdorm.query._compile._sql_fmt import Sql, SqlJoin, format_cte_block, render_sql_template
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 _LAT_JOIN_KW: dict[LateralJoinKind, str] = {
@@ -308,28 +307,31 @@ def _render_equi_include(
     from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
     base_keys = [base_col_map[(inc.parent_alias or "", pc)] for pc in inc.parent_cols]
     k_selects = [f"{kc} AS _k{i}" for i, kc in enumerate(key_cols)]
-    sel_kw = "SELECT "
     if len(key_cols) > 1:
-        lhs_tup = ", ".join(key_cols)
-        rhs_cols = ", ".join(f"{base_cte}.{bc}" for bc in base_keys)
-        wheres = [f"({lhs_tup}) IN (\n  {sel_kw}DISTINCT {rhs_cols}\n  FROM {base_cte}\n)"]
+        rhs_cols = [f"{base_cte}.{bc}" for bc in base_keys]
+        wheres = [
+            render_sql_template(
+                t"({SqlJoin(key_cols)}) IN (\n  SELECT DISTINCT {SqlJoin(rhs_cols)}\n"
+                t"  FROM {Sql(base_cte)}\n)"
+            )
+        ]
     else:
         wheres = [
-            f"{kc} = ANY (ARRAY (\n  {sel_kw}{base_cte}.{bc}\n  FROM {base_cte}\n))"
+            render_sql_template(
+                t"{Sql(kc)} = ANY (ARRAY (\n  SELECT {Sql(base_cte)}.{Sql(bc)}\n"
+                t"  FROM {Sql(base_cte)}\n))"
+            )
             for kc, bc in zip(key_cols, base_keys, strict=True)
         ]
     _append_target_filters(writer, inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
-    sub = "\n".join(
-        [
-            " ".join(("SELECT", ", ".join([*k_selects, *agg_exprs]))),
-            f"FROM {from_sql}",
-            f"WHERE {' AND '.join(wheres)}",
-            f"GROUP BY {', '.join(key_cols)}",
-        ]
+    sub = render_sql_template(
+        t"SELECT {SqlJoin([*k_selects, *agg_exprs])}\n"
+        t"FROM {Sql(from_sql)}\n"
+        t"WHERE {SqlJoin(wheres, ' AND ')}\n"
+        t"GROUP BY {SqlJoin(key_cols)}"
     )
     on_parts = [
-        f"{quote_ident(inc_join_alias)}._k{i} = {base_cte}.{bc}"
-        for i, bc in enumerate(base_keys)
+        f"{quote_ident(inc_join_alias)}._k{i} = {base_cte}.{bc}" for i, bc in enumerate(base_keys)
     ]
     join_sql = (
         f"LEFT JOIN (\n{indent_sql(sub)}\n) AS {quote_ident(inc_join_alias)} "
@@ -387,32 +389,14 @@ def _through_join_cond(
     return "ON " + " AND ".join(eqs)
 
 
-def _remap_field_val(
-    val: object, base_cte: str, base_col_map: Mapping[tuple[str, str], str]
-) -> object:
-    if isinstance(val, tuple):
-        return tuple(remap_on_node(x, base_cte, base_col_map) for x in val)
-    if dataclasses.is_dataclass(val) and not isinstance(val, type):
-        return remap_on_node(val, base_cte, base_col_map)
-    return val
-
-
 def remap_on_node(
-    node: object, base_cte: str, base_col_map: Mapping[tuple[str, str], str]
-) -> object:
+    node: ExprNode, base_cte: str, base_col_map: Mapping[tuple[str, str], str]
+) -> ExprNode:
     """Rewrite outer-source `ColNode` refs in `include(on=...)` to `{base_cte}.{col}`."""
     if isinstance(node, ColNode) and node.table is not None:
         mapped = base_col_map.get((node.table, node.name))
         return replace(node, table=base_cte, name=mapped) if mapped is not None else node
-    if not dataclasses.is_dataclass(node) or isinstance(node, type):
-        return node
-    updates: dict[str, object] = {}
-    for f in dataclasses.fields(node):
-        val = getattr(node, f.name)
-        new_v = _remap_field_val(val, base_cte, base_col_map)
-        if new_v != val:
-            updates[f.name] = new_v
-    return replace(node, **updates) if updates else node
+    return node.map_children(lambda child: remap_on_node(child, base_cte, base_col_map))
 
 
 def _render_lateral_include(

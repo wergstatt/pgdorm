@@ -350,10 +350,10 @@ def _emit_lateral_and_temporal_matches(
             )
         cur += "\n  " + render_lateral_clause(writer, lat, render_subq)
     for af in stmt.asof_joins:
-        _emit_temporal_join_match(state, writer, cur, "ASOF JOIN", af, True, parts)
+        _emit_temporal_join_match(state, writer, cur, "ASOF JOIN", af, parts)
         cur += "\n  " + render_asof_join(writer, af, allow_seq_scan=True, unfiltered=True)
     for kn in stmt.knn_joins:
-        _emit_temporal_join_match(state, writer, cur, "KNN JOIN", kn, False, parts)
+        _emit_temporal_join_match(state, writer, cur, "KNN JOIN", kn, parts)
         cur += "\n  " + render_knn_join(writer, kn, allow_seq_scan=True, unfiltered=True)
 
 
@@ -363,7 +363,6 @@ def _emit_temporal_join_match(
     prefix_from: str,
     label: str,
     spec: AsofJoinSpec | KnnJoinSpec,
-    is_asof: bool,
     parts: list[ProbeCtePart],
 ) -> None:
     target = spec.target
@@ -373,7 +372,6 @@ def _emit_temporal_join_match(
         if isinstance(spec, AsofJoinSpec)
         else render_knn_join(writer, spec, allow_seq_scan=True, unfiltered=True)
     )
-    del is_asof
     meta = unwrap_table_cls(target).__pg_meta__
     col = meta.pk_order[0] if meta.pk_order else next(iter(meta.columns or {"ctid": None}))
     marker = f"{quote_ident(alias)}.{quote_ident(col)}"

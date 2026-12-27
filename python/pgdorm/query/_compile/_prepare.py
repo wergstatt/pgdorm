@@ -5,8 +5,8 @@ import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from types import FrameType
-from typing import Generic, TypeVar, overload
+from types import CodeType, FrameType
+from typing import Generic, Protocol, TypeVar, overload, runtime_checkable
 
 from pgdorm._compat import disjoint_base
 from pgdorm.model import (
@@ -22,6 +22,13 @@ from pgdorm.query._compile._compile_core import ast_hydration_target, compile_as
 from pgdorm.query._compile._compiled import CompiledQuery
 
 _T_co = TypeVar("_T_co", covariant=True)
+
+
+@runtime_checkable
+class _HasCode(Protocol):
+    @property
+    def __code__(self) -> CodeType: ...
+
 
 _PREPARED_REGISTRY: weakref.WeakSet[PreparedQuery[object]] = weakref.WeakSet()
 _CACHE_MAX = 64
@@ -237,8 +244,8 @@ def prepare[T](query_or_fn: Executable[T] | Callable[..., Executable[T]]) -> Pre
     callsite = _capture_callsite()
     if callable(query_or_fn) and not isinstance(query_or_fn, Executable):
         unwrapped = inspect.unwrap(query_or_fn)
-        code = getattr(unwrapped, "__code__", None)
-        if code is not None:
+        if isinstance(unwrapped, _HasCode):
+            code = unwrapped.__code__
             callsite = (code.co_filename, code.co_firstlineno, code.co_name)
         sig = inspect.signature(query_or_fn)
         names: list[str] = []

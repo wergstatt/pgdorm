@@ -6,6 +6,7 @@ from typing import cast, overload
 
 from pgdorm.model import (
     BoolPredicate,
+    CastNode,
     ColBase,
     CurrvalNode,
     Expr,
@@ -387,8 +388,6 @@ def ts_headline(
     options: str | Expr[str] | None = None,
 ) -> Expr[str]:
     """SQL `ts_headline([config,] document, query [, options])`."""
-    from pgdorm.model import CastNode  # noqa: PLC0415
-
     args: list[ExprNode] = []
     if config is not None:
         if isinstance(config, str):

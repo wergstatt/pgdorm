@@ -43,7 +43,7 @@ from pgdorm.query._compile._compile_select_inc import (
 from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._shape_hash import compute_shape_hash
-from pgdorm.query._compile._sql_fmt import format_cte_block
+from pgdorm.query._compile._sql_fmt import Sql, SqlJoin, format_cte_block, render_sql_template
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -281,27 +281,31 @@ def _render_equi_json_cte(
         from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
         base_keys = [ctx.base_col_map[(inc.parent_alias or "", pc)] for pc in inc.parent_cols]
         k_selects = [f"{kc} AS _k{i}" for i, kc in enumerate(key_cols)]
-        sel_kw = "SELECT "
         if len(key_cols) > 1:
-            lhs = ", ".join(key_cols)
-            rhs = ", ".join(f"{ctx.base_cte}.{bc}" for bc in base_keys)
-            wheres = [f"({lhs}) IN (\n  {sel_kw}DISTINCT {rhs}\n  FROM {ctx.base_cte}\n)"]
-        else:
+            rhs = [f"{ctx.base_cte}.{bc}" for bc in base_keys]
             wheres = [
-                f"{key_cols[0]} = ANY (\n  {sel_kw}{ctx.base_cte}.{base_keys[0]}\n  "
-                f"FROM {ctx.base_cte}\n)"
+                render_sql_template(
+                    t"({SqlJoin(key_cols)}) IN (\n  SELECT DISTINCT {SqlJoin(rhs)}\n"
+                    t"  FROM {Sql(ctx.base_cte)}\n)"
+                )
+            ]
+        else:
+            bk0 = base_keys[0]
+            wheres = [
+                render_sql_template(
+                    t"{Sql(key_cols[0])} = ANY (\n  SELECT {Sql(ctx.base_cte)}.{Sql(bk0)}\n"
+                    t"  FROM {Sql(ctx.base_cte)}\n)"
+                )
             ]
         _append_target_filters(
             writer, inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered
         )
         agg = f"json_agg({item_sql}{order_sql}) AS items"
-        body = "\n".join(
-            [
-                f"SELECT {', '.join([*k_selects, agg])}",
-                f"FROM {from_sql}",
-                f"WHERE {' AND '.join(wheres)}",
-                f"GROUP BY {', '.join(key_cols)}",
-            ]
+        body = render_sql_template(
+            t"SELECT {SqlJoin([*k_selects, agg])}\n"
+            t"FROM {Sql(from_sql)}\n"
+            t"WHERE {SqlJoin(wheres, ' AND ')}\n"
+            t"GROUP BY {SqlJoin(key_cols)}"
         )
         cte_sql = format_cte_block(child_cte, body)
         on_parts = [

@@ -607,7 +607,7 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
         inc_m._resolve_source_col(object(), "id")
     assert inc_m._resolve_source_col(pgd.cte("c_inc", pgd.select(Region)), "code") is not None
     on_refs: list[tuple[str, str]] = []
-    inc_m._collect_on_expr_col_refs("leaf", on_refs)
+    inc_m._collect_on_expr_col_refs(LitNode(value="leaf", pg_type="text"), on_refs)
     assert on_refs == []
 
     # _insert_helpers, _into_bindings, _compile_json, _compile_select seek, _helpers stage index
@@ -616,6 +616,53 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
     ins_h_m = importlib.import_module("pgdorm.query._ast._insert_helpers")
     with pytest.raises(QueryBuildError, match="Unknown column"):
         ins_h_m.collect_oc_update_cols(Region, Region.__pg_meta__.columns, cast(Any, [object()]))
+    with pytest.raises(QueryBuildError, match="Table column"):
+        ins_h_m.normalize_conflict_targets(Region, [object()])
+    with pytest.raises(QueryBuildError, match="Duplicate conflict target"):
+        ins_h_m.normalize_conflict_targets(Region, [Region.code, Region.code])
+    from pgdorm.testing import inspect_coverage
+
+    assert (
+        inspect_coverage(
+            pgd.select(Dormitory).right_join(Room, on=Dormitory.dormitory_id == Room.dormitory_id)
+        ).probe_sql
+        is not None
+    )
+    assert (
+        inspect_coverage(
+            pgd.select(Dormitory).full_join(Room, on=Dormitory.dormitory_id == Room.dormitory_id)
+        ).probe_sql
+        is not None
+    )
+    assert (
+        inspect_coverage(
+            pgd.select(Dormitory).join_lateral(
+                pgd.lateral(pgd.select(Room).limit(1), alias="lr"),
+                kind=pgd.enums.LateralJoinKind.LEFT,
+                on=Room.dormitory_id == Dormitory.dormitory_id,
+            )
+        ).probe_sql
+        is not None
+    )
+    rec_join_cte = pgd.recursive_cte(
+        "r_cov_j",
+        base=pgd.select(Region).columns(Region.region_id),
+        step=lambda r: (
+            pgd.select(Region)
+            .join_cte(r, Region.region_id, r[Region.region_id])
+            .columns(Region.region_id)
+        ),
+        cycle=pgd.CycleClause(columns=(Region.region_id,), set_col="is_cyc", using_col="cyc_path"),
+    )
+    assert (
+        inspect_coverage(
+            pgd.with_(
+                rec_join_cte,
+                query=pgd.select(rec_join_cte).columns(rec_join_cte[Region.region_id]),
+            )
+        ).probe_sql
+        is not None
+    )
     into_b_m = importlib.import_module("pgdorm.query._ast._into_bindings")
     assert into_b_m._col_owner_alias(r_alias.code) == "ra"
     cj_m = importlib.import_module("pgdorm.query._compile._compile_json")

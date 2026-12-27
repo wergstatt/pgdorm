@@ -14,12 +14,14 @@ from pgdorm.model import (
     ResolvedUnique,
     TableIrSpec,
 )
-from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_fk_constraint
+from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_comment, sql_fk_constraint
 from pgdorm.query._compile._ddl_rbac import (
     sql_append_only_function,
     sql_append_only_trigger,
+    sql_create_policy,
     sql_drop_append_only_trigger,
     sql_drop_function,
+    sql_enable_rls,
 )
 from pgdorm.query._compile._ddl_table_ops import (
     FkAddTarget,
@@ -497,14 +499,6 @@ def build_create_table_sql(spec: TableIrSpec, *, if_not_exists: bool = True) -> 
 
 def build_table_ir_extra_sqls(spec: TableIrSpec, schema: str | None) -> list[str]:
     """Emit post-index table/column comment, RLS, policy, and append-only trigger SQL strings."""
-    from pgdorm.query._compile._ddl_alter import sql_comment  # noqa: PLC0415
-    from pgdorm.query._compile._ddl_rbac import (  # noqa: PLC0415
-        sql_append_only_function,
-        sql_append_only_trigger,
-        sql_create_policy,
-        sql_enable_rls,
-    )
-
     sqls: list[str] = []
     if spec.comment is not None:
         sqls.append(sql_comment("TABLE", qual_ident(schema, spec.name), spec.comment))

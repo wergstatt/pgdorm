@@ -17,18 +17,24 @@ from pgdorm.query._ast import (
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import UnsafeDmlError
-from pgdorm.query._compile._compile_dml import (
-    _apply_col_decorator,
-    _extract_row_dict,
-    _updated_at_stamp_col,
-)
 from pgdorm.query._compile._compile_insert import bind_unnest_col_array
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
-from pgdorm.query._compile._sql_fmt import format_set_clause, format_unnest_with_ordinality
+from pgdorm.query._compile._row_extract import (
+    apply_col_decorator,
+    extract_row_dict,
+    updated_at_stamp_col,
+)
+from pgdorm.query._compile._sql_fmt import (
+    Sql,
+    SqlJoin,
+    format_set_clause,
+    format_unnest_with_ordinality,
+    render_sql_template,
+)
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -152,7 +158,7 @@ def _collect_merge_col_arrays(
     flags: list[bool] = []
     for d, _ in extracted:
         if cname in d:
-            arr_vals.append(_apply_col_decorator(col, d[cname]))
+            arr_vals.append(apply_col_decorator(col, d[cname]))
             flags.append(True)
         else:
             arr_vals.append(fallback)
@@ -172,7 +178,7 @@ def _render_merge_using_values(
         cells: list[str] = []
         for cname in col_names:
             col = t_cols[cname]
-            val = _apply_col_decorator(col, d.get(cname)) if cname in d else None
+            val = apply_col_decorator(col, d.get(cname)) if cname in d else None
             cells.append(
                 writer.bind_value(val, col.pg_type, context=f"{tname}.{cname} (row {r_idx})")
             )
@@ -191,7 +197,7 @@ def render_merge_using_rows(
     t_cols = tbl_meta.columns
     tname = tbl_meta.table or tbl.__name__.lower()
     extracted = [
-        _extract_row_dict(tbl, r, by_name=False, exclude=(), overrides=()) for r in mrg.source_rows
+        extract_row_dict(tbl, r, by_name=False, exclude=(), overrides=()) for r in mrg.source_rows
     ]
     col_names = [c for c in t_cols if any(c in d for d, _ in extracted)]
     if any(t_cols[c].pg_type.endswith("[]") for c in col_names):
@@ -220,12 +226,8 @@ def render_merge_using_rows(
         else:
             sel_exprs.append(f"u.{val_alias} AS {quote_ident(cname)}")
     unnest_sql = format_unnest_with_ordinality(phs, u_aliases, alias="u")
-    sub = "\n".join(
-        [
-            "SELECT " + ", ".join(sel_exprs),
-            f"FROM {unnest_sql}",
-            "ORDER BY u.ord",
-        ]
+    sub = render_sql_template(
+        t"SELECT {SqlJoin(sel_exprs)}\nFROM {Sql(unnest_sql)}\nORDER BY u.ord"
     )
     return f"(\n{indent_sql(sub)}\n) AS s", tuple(col_names)
 
@@ -279,7 +281,7 @@ def _render_merge_update_arm(
                 continue
             assign_map[sc] = ("__src_col__", sc)
     assign_map.update(clause.assignments)
-    stamp_col = _updated_at_stamp_col(mrg.table, set(assign_map.keys()))
+    stamp_col = updated_at_stamp_col(mrg.table, set(assign_map.keys()))
     set_lines: list[str] = []
     for k, v in assign_map.items():
         rhs = _render_merge_rhs(
@@ -344,5 +346,5 @@ def _render_merge_rhs(
         return writer.render_expr(val)
     if isinstance(val, ExprBase):
         return writer.render_expr(val)
-    transformed = _apply_col_decorator(col, val)
+    transformed = apply_col_decorator(col, val)
     return writer.bind_value(transformed, col.pg_type)

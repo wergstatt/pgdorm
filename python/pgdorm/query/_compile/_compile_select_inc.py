@@ -1,10 +1,9 @@
 """`Select.include(...)` materialized-base CTE lowering helpers."""
 
-import dataclasses
 from collections.abc import Callable
 from dataclasses import replace
 
-from pgdorm.model import AliasedExpr, ColBase, ColNode, ExprBase, OrderSpec, TableInfo
+from pgdorm.model import AliasedExpr, ColBase, ColNode, ExprBase, ExprNode, OrderSpec, TableInfo
 from pgdorm.query._ast import (
     Cte,
     CteRef,
@@ -24,7 +23,7 @@ from pgdorm.query._compile._compile_includes import (
     render_include_join_and_selects,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
-from pgdorm.query._compile._sql_fmt import format_cte_block
+from pgdorm.query._compile._sql_fmt import Sql, SqlJoin, format_cte_block, render_sql_template
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -89,19 +88,12 @@ def _resolve_source_col(src: object, col_name: str) -> object:
     )
 
 
-def _collect_on_expr_col_refs(node: object, out: list[tuple[str, str]]) -> None:
+def _collect_on_expr_col_refs(node: ExprNode, out: list[tuple[str, str]]) -> None:
     if isinstance(node, ColNode) and node.table is not None:
         out.append((node.table, node.name))
         return
-    if not dataclasses.is_dataclass(node) or isinstance(node, type):
-        return
-    for f in dataclasses.fields(node):
-        val = getattr(node, f.name)
-        if isinstance(val, tuple):
-            for x in val:
-                _collect_on_expr_col_refs(x, out)
-        elif dataclasses.is_dataclass(val) and not isinstance(val, type):
-            _collect_on_expr_col_refs(val, out)
+    for child in node.children():
+        _collect_on_expr_col_refs(child, out)
 
 
 def _append_on_expr_cols(
@@ -363,8 +355,7 @@ def compile_select_with_includes(
         outer_cols.extend(j_cols)
     outer_lines = [
         f"WITH {format_cte_block(base_cte, base_sql, materialized=True)}",
-        "SELECT " + ", ".join(outer_cols),
-        f"FROM {base_cte}",
+        render_sql_template(t"SELECT {SqlJoin(outer_cols)}\nFROM {Sql(base_cte)}"),
         *inc_joins,
     ]
     if remapped_obs:

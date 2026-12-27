@@ -299,31 +299,24 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
     cont_sql = pgd.compile(cont_q).wrap_server_json(single=False).sql
     assert "CASE WHEN (" in cont_sql
 
-    # 6. remap_on_node & _collect_on_expr_col_refs handle leaves, tuples, and nested dataclasses
-    from pgdorm.model import ColNode
+    # 6. remap_on_node & _collect_on_expr_col_refs recurse across ExprNode trees
+    from pgdorm.model import ColNode, FuncNode
 
     lit_n = pgd.lit(1).node
     assert _ci.remap_on_node(lit_n, "_p", {}) is lit_n
-    assert _ci.remap_on_node("raw", "_p", {}) == "raw"
     col_n = ColNode(table="booking", name="booking_id", pg_type="int8")
     assert _ci.remap_on_node(col_n, "_p", {("booking", "booking_id"): "_c0"}) == ColNode(
         table="_p", name="_c0", pg_type="int8"
     )
-
-    @dataclass(frozen=True, slots=True)
-    class _FakeTupleNode:
-        items: tuple[object, ...]
-        child: object
-
-    tn = _FakeTupleNode(items=(col_n, lit_n), child=col_n)
-    remapped_tn = _ci.remap_on_node(tn, "_p", {("booking", "booking_id"): "_c0"})
-    assert isinstance(remapped_tn, _FakeTupleNode)
-    assert remapped_tn.items[0] == ColNode(table="_p", name="_c0", pg_type="int8")
-    assert remapped_tn.child == ColNode(table="_p", name="_c0", pg_type="int8")
-    tn_same = _FakeTupleNode(items=(lit_n,), child=lit_n)
-    assert _ci.remap_on_node(tn_same, "_p", {}) is tn_same
+    fn_node = FuncNode(name="coalesce", args=(col_n, lit_n, col_n))
+    remapped_fn = _ci.remap_on_node(fn_node, "_p", {("booking", "booking_id"): "_c0"})
+    assert isinstance(remapped_fn, FuncNode)
+    assert remapped_fn.args[0] == ColNode(table="_p", name="_c0", pg_type="int8")
+    assert remapped_fn.args[2] == ColNode(table="_p", name="_c0", pg_type="int8")
+    fn_same = FuncNode(name="coalesce", args=(lit_n,))
+    assert _ci.remap_on_node(fn_same, "_p", {}) == fn_same
     collected_refs: list[tuple[str, str]] = []
-    _csi._collect_on_expr_col_refs(tn, collected_refs)
+    _csi._collect_on_expr_col_refs(fn_node, collected_refs)
     assert collected_refs == [("booking", "booking_id"), ("booking", "booking_id")]
 
     # 7. SELECT DISTINCT + .include(...) with unprojected parent PK uses lateral jsonb_agg CTE
@@ -472,7 +465,7 @@ class _DormRoomsColl:
 def test_server_json_returning_secrets_aliases_write_with_and_sanitized_op_tag() -> None:
     from pgdorm.query import Returning
 
-    # 1. Explicit RETURNING columns redact secret=True (including OLD/NEW refs & aliases) and honor .into()
+    # 1. Explicit RETURNING redacts secret=True (incl. OLD/NEW refs & aliases) and honors .into()
     upd_ret_sec = (
         pgd.update(BankTransfer)
         .set(iban="DE999")
@@ -487,7 +480,7 @@ def test_server_json_returning_secrets_aliases_write_with_and_sanitized_op_tag()
     sec_json = pgd.compile(upd_ret_sec).wrap_server_json(single=True).sql
     assert "'iban', CASE WHEN _pgdorm_j.iban IS NOT NULL THEN '<redacted>'" in sec_json
     assert "'prev_iban', CASE WHEN _pgdorm_j.prev_iban IS NOT NULL THEN '<redacted>'" in sec_json
-    assert '\'merge_action\', _pgdorm_j."merge_action"' in sec_json
+    assert "'merge_action', _pgdorm_j.\"merge_action\"" in sec_json
 
     # Explicit RETURNING with .into(PydanticDto) remaps validation_alias keys and redacts secrets
     upd_ret_dto = (
@@ -537,10 +530,7 @@ def test_server_json_returning_secrets_aliases_write_with_and_sanitized_op_tag()
     # 2. WriteWithQuery lifts _pgdorm_j into the top-level WITH clause (avoiding PG 0A000)
     w_cte = pgd.cte(
         "w",
-        pgd.update(Room)
-        .set(floor=2)
-        .where(Room.room_id == 1)
-        .returning(Room.room_id),
+        pgd.update(Room).set(floor=2).where(Room.room_id == 1).returning(Room.room_id),
     )
     wwq_sel = pgd.with_(w_cte, query=pgd.select(w_cte).columns(w_cte.col("room_id")))
     wwq_arr = pgd.compile(wwq_sel).wrap_server_json(single=False)

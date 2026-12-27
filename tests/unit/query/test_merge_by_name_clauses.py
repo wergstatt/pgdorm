@@ -264,19 +264,14 @@ def test_merge_sparse_unset_and_custom_type_unnest_casts() -> None:
         amenities=["hay"],
     )
     m_arr = pgd.compile(
-        pgd.merge(Room)
-        .using_rows([rm])
-        .on(Room.number)
-        .when_matched_update(by_name=True)
+        pgd.merge(Room).using_rows([rm]).on(Room.number).when_matched_update(by_name=True)
     )
     assert "VALUES\n" in m_arr.sql
     im_arr = pgd.compile(pgd.insert_many(Room, [rm]))
     assert "VALUES (" in im_arr.sql
 
     # 4. Merge using Select (table-rooted and scalar select_expr) remaps aliases cleanly
-    sub_feed = pgd.select(StageGuestFeed).columns(
-        StageGuestFeed.email, StageGuestFeed.first_name
-    )
+    sub_feed = pgd.select(StageGuestFeed).columns(StageGuestFeed.email, StageGuestFeed.first_name)
     m_sub = pgd.compile(
         pgd.merge(Guest)
         .using(sub_feed)
@@ -286,7 +281,11 @@ def test_merge_sparse_unset_and_custom_type_unnest_casts() -> None:
     assert "first_name = s.first_name" in m_sub.sql
     m_scalar_sub = pgd.compile(
         pgd.merge(Guest)
-        .using(pgd.select_expr(pgd.lit("a@herd.org").alias("email"), pgd.lit("Ada").alias("first_name")))
+        .using(
+            pgd.select_expr(
+                pgd.lit("a@herd.org").alias("email"), pgd.lit("Ada").alias("first_name")
+            )
+        )
         .on(Guest.email)
         .when_matched_update(by_name=True)
     )

@@ -12,6 +12,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.enums import PgInfinity
@@ -230,13 +231,24 @@ def _coerce_array(value: object, pg_info: PgType) -> list[object]:
     return _coerce_elem_list(value, elem_info)
 
 
+@runtime_checkable
+class _HasBytes(Protocol):
+    @property
+    def bytes(self) -> object: ...
+
+
+@runtime_checkable
+class _HasModelDump(Protocol):
+    def model_dump(self, *, mode: str = "json") -> object: ...
+
+
 def _coerce_uuid(value: object, _canon: str) -> UUID:
     if isinstance(value, UUID):
         return value
     if isinstance(value, str):
         return coerce_uuid_str(value)
-    raw_bytes = getattr(value, "bytes", None)
-    if isinstance(raw_bytes, (bytes, bytearray)):
+    if isinstance(value, _HasBytes) and isinstance(value.bytes, (bytes, bytearray)):
+        raw_bytes = value.bytes
         if len(raw_bytes) != 16:
             raise TypeError(f"UUID.bytes must be 16 bytes, got {len(raw_bytes)}")
         return UUID(bytes=bytes(raw_bytes))
@@ -285,9 +297,8 @@ def _coerce_json(value: object, _canon: str) -> object:
     if isinstance(value, (dict, list, str, int, float, bool)):
         _ = dump_json(value)
         return value
-    dump_fn = getattr(value, "model_dump", None)
-    if callable(dump_fn):
-        dumped = dump_fn(mode="json")
+    if isinstance(value, _HasModelDump):
+        dumped = value.model_dump(mode="json")
         _ = dump_json(dumped)
         return dumped
     return dump_json(value)

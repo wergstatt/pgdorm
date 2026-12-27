@@ -31,26 +31,12 @@ class PreparedProbe:
     unprobeable_reason: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CoverageSchemaInput:
-    """Structural duck-typed schema metadata passed into coverage compilation."""
-
-    not_null_cols: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    range_cols: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    safe_functions: tuple[tuple[str, str], ...] = ()
-    strict: bool = False
-
-
 class ProbeBuilderState:
-    """Mutable accumulator for branch specs, probe boolean expressions, and bind params."""
+    """Mutable accumulator for branch specs and coverage extraction state."""
 
     __slots__ = (
         "branches",
         "decision_counter",
-        "param_dedup",
-        "param_oids",
-        "param_types",
-        "params",
         "safe_functions",
         "search_path",
         "shortcut_dml",
@@ -72,10 +58,6 @@ class ProbeBuilderState:
         self.shortcut_dml = shortcut_dml
         self.branches: list[BranchSpec] = []
         self.decision_counter = 0
-        self.params: list[object] = []
-        self.param_types: list[str] = []
-        self.param_oids: list[int] = []
-        self.param_dedup: dict[tuple[str, object], str] = {}
         self.subq_counter = 0
 
     def next_decision_id(self) -> int:
@@ -117,7 +99,6 @@ class ProbeBuilderState:
 
 __all__ = [
     "BranchSpec",
-    "CoverageSchemaInput",
     "PreparedProbe",
     "ProbeBuilderState",
 ]

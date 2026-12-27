@@ -292,9 +292,7 @@ def _explicit_cols_flat_override(
 
 def _returning_source_table_map(ret: Returning[object]) -> dict[str, type[Table | TypeTable]]:
     inner = ret.stmt
-    if isinstance(
-        inner, (Insert, InsertFromSelect, InsertMany, Update, UpdateMany, Delete, Merge)
-    ):
+    if isinstance(inner, (Insert, InsertFromSelect, InsertMany, Update, UpdateMany, Delete, Merge)):
         tbl = inner.table
         return {tbl.__pg_meta__.table: tbl}
     return {}

@@ -155,6 +155,7 @@ class CompiledDdl(TableOpsDdlMixin):
         if_not_exists: bool = True,
         schema: str | None = None,
         table: str | None = None,
+        only: bool = False,
     ) -> CompiledDdl:
         if isinstance(spec, QualifiedIndexSpecProto):
             idx_schema = spec.schema if spec.schema is not None else schema
@@ -180,6 +181,7 @@ class CompiledDdl(TableOpsDdlMixin):
             exprs=spec.exprs,
             include=spec.include,
             storage_params=spec.storage_params,
+            only=only,
         )
         return cls(
             sql=sql_create_index(
