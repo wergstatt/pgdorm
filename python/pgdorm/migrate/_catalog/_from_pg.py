@@ -260,7 +260,8 @@ def _enqueue_seed_queries(
     for key, tt in seed_targets:
         pk_col, code_col = getattr(tt, "pk", None), getattr(tt, "code", None)
         if pk_col is not None and code_col is not None:
-            out.append((key, pipe.add(select(tt).columns(pk_col, code_col))))
+            raw_pk = pk_col.cast("text", returns=str) if hasattr(pk_col, "cast") else pk_col
+            out.append((key, pipe.add(select(tt).columns(raw_pk, code_col))))
     return out
 
 
