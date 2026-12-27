@@ -25,6 +25,7 @@ from pgdorm.runtime._primitives import (
     build_insert_stmt,
     build_notify_stmt,
     build_update_stmt,
+    optimistic_lock_conflict_msg,
     resolve_notify,
 )
 
@@ -111,7 +112,9 @@ class Pipeline(ReadPipeline):
         tag: str | None = None,
     ) -> PipeHandle[object]:
         stmt = build_update_stmt(target, patch, by=by, into=into, tag=tag)
-        return self.add(stmt)
+        conflict_msg = optimistic_lock_conflict_msg(target, action="updating")
+        compiled = compile_statement(stmt, search_path=self._search_path)
+        return self._enqueue(stmt, compiled, optimistic_lock_msg=conflict_msg)
 
     @overload
     def delete(
@@ -186,7 +189,9 @@ class Pipeline(ReadPipeline):
             into=into,
             tag=tag,
         )
-        return self.add(stmt)
+        conflict_msg = optimistic_lock_conflict_msg(target, action="deleting")
+        compiled = compile_statement(stmt, search_path=self._search_path)
+        return self._enqueue(stmt, compiled, optimistic_lock_msg=conflict_msg)
 
     def _record_stage_temp(self, table: type[Table], key: str, *, create_ddl: bool) -> None:
         is_delete_rows = getattr(table, "__pg_temp_mode__", None) is OnCommit.DELETE_ROWS

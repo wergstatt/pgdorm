@@ -13,6 +13,7 @@ from pgdorm import typing as pgt
 from pgdorm.runtime import PipeHandle
 from tests.test_support.dorm import (
     DoorEvent,
+    FrontDeskNote,
     Guest,
     Region,
     Room,
@@ -162,7 +163,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     with pytest.raises(pgd.QueryBuildError, match="single-column primary key"):
         sc.build_update_stmt(1, pgd.Patch(DoorEvent, granted=True))
     with pytest.raises(pgd.QueryBuildError, match="expects a Table column"):
-        sc.build_update_stmt("a@b.org", patch, by="email")  # ty: ignore[invalid-argument-type]
+        sc.build_update_stmt("a@b.org", patch, by="email")
     with pytest.raises(pgd.QueryBuildError, match="not a single-column primary key or UNIQUE"):
         sc.build_update_stmt("A", patch, by=Guest.first_name)
     with pytest.raises(pgd.QueryBuildError, match="does not belong to patch target"):
@@ -358,3 +359,57 @@ async def test_active_traces_contextvar_isolation_and_read_tx_lifecycle() -> Non
     with pytest.raises(RuntimeError, match="already committed"):
         async with rtx.pipeline():
             pass  # pragma: no cover
+
+
+def test_auto_xmin_optimistic_lock_shortcuts_and_pipe_handle() -> None:
+    sc = importlib.import_module("pgdorm.runtime._primitives._shortcuts")
+
+    unsaved = FrontDeskNote(front_desk_note_id=1, dormitory_id=1, message="draft")
+    note_patch = pgd.Patch(FrontDeskNote, message="edited")
+    with pytest.raises(pgd.OptimisticLockError, match=r"update\(\).*without a hydrated xmin"):
+        sc.build_update_stmt(unsaved, note_patch)
+    with pytest.raises(pgd.OptimisticLockError, match=r"delete\(\).*without a hydrated xmin"):
+        sc.build_delete_stmt(unsaved, None, has_value=False)
+
+    hydrated = FrontDeskNote(front_desk_note_id=1, dormitory_id=1, message="draft")
+    object.__setattr__(hydrated, "_pg_xmin", 42)
+    upd_sql = pgd.compile(sc.build_update_stmt(hydrated, note_patch)).sql
+    assert "front_desk_note_id = $2 AND xmin = $3" in upd_sql
+    del_sql = pgd.compile(sc.build_delete_stmt(hydrated, None, has_value=False)).sql
+    assert "front_desk_note_id = $1 AND xmin = $2" in del_sql
+
+    # PK-keyed update/delete remain unversioned escape hatches
+    pk_upd_sql = pgd.compile(sc.build_update_stmt(1, note_patch)).sql
+    assert "WHERE front_desk_note_id = $2\nRETURNING" in pk_upd_sql
+    assert "xmin =" not in pk_upd_sql
+    pk_del_sql = pgd.compile(sc.build_delete_stmt(FrontDeskNote, 1, has_value=True)).sql
+    assert "xmin" not in pk_del_sql
+
+    assert sc.optimistic_lock_conflict_msg(hydrated, action="updating") == (
+        "Concurrent modification (optimistic lock conflict) updating FrontDeskNote at version 42"
+    )
+    assert sc.optimistic_lock_conflict_msg(1, action="updating") is None
+    assert (
+        sc.optimistic_lock_conflict_msg(Region(region_id=1, code="EU", name="E"), action="updating")
+        is None
+    )
+
+    # PipeHandle raises OptimisticLockError on 0-row resolution when locked, succeeds on >=1 row
+    h_ok: PipeHandle[FrontDeskNote] = PipeHandle(optimistic_lock_msg="conflict")
+    h_ok._resolve([hydrated], 1)
+    assert h_ok.one() == hydrated
+    h_del_ok: PipeHandle[object] = PipeHandle(optimistic_lock_msg="conflict")
+    h_del_ok._resolve([], 1)
+    assert h_del_ok.rows_affected == 1
+    h_conflict: PipeHandle[FrontDeskNote] = PipeHandle(optimistic_lock_msg="conflict updating")
+    with pytest.raises(pgd.OptimisticLockError, match="conflict updating"):
+        h_conflict._resolve([], 0)
+
+    # Pipeline.update / Pipeline.delete attach optimistic_lock_msg for locked instances
+    pipe = pgt.Pipeline(object())  # ty: ignore[invalid-argument-type]
+    h_pu = pipe.update(hydrated, note_patch)
+    h_pd = pipe.delete(hydrated)
+    assert h_pu._optimistic_lock_msg is not None
+    assert h_pd._optimistic_lock_msg is not None
+    h_unv = pipe.update(1, note_patch)
+    assert h_unv._optimistic_lock_msg is None

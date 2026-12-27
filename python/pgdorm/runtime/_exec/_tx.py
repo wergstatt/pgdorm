@@ -55,6 +55,7 @@ from pgdorm.runtime._primitives import (
     build_versioned_update_stmt,
     extract_scalar_row,
     hydrate_rows,
+    optimistic_lock_conflict_msg,
     resolve_notify,
     translate_wire_error,
 )
@@ -176,7 +177,13 @@ class Transaction(ReadTransaction):
         into: object = None,
         tag: str | None = None,
     ) -> object:
-        return await self.one(build_update_stmt(target, patch, by=by, into=into, tag=tag))
+        stmt = build_update_stmt(target, patch, by=by, into=into, tag=tag)
+        if (conflict_msg := optimistic_lock_conflict_msg(target, action="updating")) is not None:
+            res = await self.one_or_none(stmt)
+            if res is None:
+                raise OptimisticLockError(conflict_msg)
+            return res
+        return await self.one(stmt)
 
     @overload
     async def update_versioned[T: Table](
@@ -248,7 +255,18 @@ class Transaction(ReadTransaction):
             into=into,
             tag=tag,
         )
-        return await self.one(stmt) if into is not None else (await self.execute(stmt) > 0)
+        conflict_msg = optimistic_lock_conflict_msg(target, action="deleting")
+        if into is not None:
+            if conflict_msg is not None:
+                res = await self.one_or_none(stmt)
+                if res is None:
+                    raise OptimisticLockError(conflict_msg)
+                return res
+            return await self.one(stmt)
+        affected = await self.execute(stmt)
+        if affected == 0 and conflict_msg is not None:
+            raise OptimisticLockError(conflict_msg)
+        return affected > 0
 
     async def delete_versioned[T: Table](self, instance: T, *, tag: str | None = None) -> None:
         stmt, cur_ver = build_versioned_delete_stmt(instance, tag=tag)

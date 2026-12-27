@@ -126,6 +126,7 @@ class ReadPipeline:
         *,
         unwrap_scalar: bool = False,
         with_handle: bool = True,
+        optimistic_lock_msg: str | None = None,
     ) -> PipeHandle[object]:
         ctx = extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
         handle: PipeHandle[object] = PipeHandle(
@@ -133,6 +134,7 @@ class ReadPipeline:
             table=ctx.table,
             tag=compiled.op_tag or ctx.tag,
             shape_hash=compiled.shape_hash,
+            optimistic_lock_msg=optimistic_lock_msg,
         )
         wire = compiled_to_wire(compiled)
         self._entries.append(

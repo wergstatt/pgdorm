@@ -301,6 +301,27 @@ def _update_key_preds(tbl: type[Table], target: object, by: object) -> list[Bool
     return [_single_pk_col(tbl, "update") == target]
 
 
+def _optimistic_lock_version(instance: Table, *, verb: str) -> int | None:
+    tbl = type(instance)
+    if not getattr(tbl, "__pg_optimistic_lock__", False):
+        return None
+    cur_ver: object = getattr(instance, "_pg_xmin", None)
+    if not isinstance(cur_ver, int):
+        raise OptimisticLockError(f"Cannot call {verb}() on {tbl.__name__} without a hydrated xmin")
+    return cur_ver
+
+
+def optimistic_lock_conflict_msg(target: object, *, action: str) -> str | None:
+    """Return an optimistic-lock conflict message if `target` is a locked Table instance."""
+    if isinstance(target, Table) and getattr(type(target), "__pg_optimistic_lock__", False):
+        cur_ver = getattr(target, "_pg_xmin", None)
+        return (
+            f"Concurrent modification (optimistic lock conflict) {action} "
+            f"{type(target).__name__} at version {cur_ver}"
+        )
+    return None
+
+
 def build_update_stmt(
     target: object,
     patch: object,
@@ -325,6 +346,8 @@ def build_update_stmt(
                 f"patch targets {tbl.__name__}"
             )
         preds = _pk_predicates_for_instance(target, "update")
+        if (cur_ver := _optimistic_lock_version(target, verb="update")) is not None:
+            preds.append(xmin(tbl) == cur_ver)
     else:
         preds = _update_key_preds(tbl, target, by)
     pred = preds[0] if len(preds) == 1 else and_(*preds)
@@ -338,7 +361,10 @@ def _resolve_delete_target(
     if isinstance(target, Table):
         if has_value:
             raise QueryBuildError("delete(instance) does not accept a second positional argument")
-        return type(target), _pk_predicates_for_instance(target, "delete")
+        preds = _pk_predicates_for_instance(target, "delete")
+        if (cur_ver := _optimistic_lock_version(target, verb="delete")) is not None:
+            preds.append(xmin(type(target)) == cur_ver)
+        return type(target), preds
     if isinstance(target, ColBase):
         tbl, _ = _validate_bound_col(target, "delete", require_unique=True)
         if not has_value or value is None:
@@ -424,6 +450,7 @@ __all__ = [
     "build_versioned_update_stmt",
     "extract_scalar_row",
     "get_pk_template",
+    "optimistic_lock_conflict_msg",
     "prepare_exists_query",
     "prepare_get_query",
 ]

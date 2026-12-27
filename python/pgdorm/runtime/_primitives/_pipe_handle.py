@@ -2,7 +2,12 @@
 
 from collections.abc import Callable, Sequence
 
-from pgdorm.model import MultipleResultsError, NoResultError, QueryBuildError
+from pgdorm.model import (
+    MultipleResultsError,
+    NoResultError,
+    OptimisticLockError,
+    QueryBuildError,
+)
 
 type _MissingErr = type[BaseException] | Callable[[], BaseException] | None
 
@@ -49,6 +54,7 @@ class PipeHandle[T]:
 
     __slots__ = (
         "_flushed",
+        "_optimistic_lock_msg",
         "_rows",
         "_rows_affected",
         "_shape_hash",
@@ -64,6 +70,7 @@ class PipeHandle[T]:
         table: str | None = None,
         tag: str | None = None,
         shape_hash: int | None = None,
+        optimistic_lock_msg: str | None = None,
     ) -> None:
         self._flushed = False
         self._rows: list[object] = []
@@ -72,6 +79,7 @@ class PipeHandle[T]:
         self._table = table
         self._tag = tag
         self._shape_hash = shape_hash
+        self._optimistic_lock_msg = optimistic_lock_msg
 
     def _resolve(self, rows: Sequence[object], rows_affected: int) -> None:
         if self._unwrap_scalar:
@@ -80,6 +88,8 @@ class PipeHandle[T]:
             self._rows = list(rows)
         self._rows_affected = rows_affected
         self._flushed = True
+        if self._optimistic_lock_msg is not None and rows_affected == 0 and not self._rows:
+            raise OptimisticLockError(self._optimistic_lock_msg)
 
     def _require_flushed(self) -> None:
         if not self._flushed:

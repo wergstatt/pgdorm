@@ -239,6 +239,82 @@ async def test_front_desk_note_rejects_stale_xmin_updates(dorm_db: TestDB) -> No
     assert (await dorm_db.one(by_id)).message == "Extra hay + peanuts"
 
 
+async def test_update_and_delete_instance_auto_enforce_optimistic_lock(dorm_db: TestDB) -> None:
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _NoteView:
+        front_desk_note_id: int
+        message: str
+
+    seed = await seed_full_dorm(dorm_db)
+    dorm_id = seed.dormitories[0].dormitory_id
+
+    # 1. Pool.update(instance, patch) & Pool.delete(instance) auto-enforce xmin
+    n1 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="v1"))
+    n1_v2 = await dorm_db.update(n1, pgd.Patch(FrontDeskNote, message="v2"))
+    assert n1_v2.message == "v2"
+    assert n1_v2.xmin != n1.xmin
+    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+        await dorm_db.update(n1, pgd.Patch(FrontDeskNote, message="stale"))
+    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+        await dorm_db.delete(n1)
+    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+        await dorm_db.delete(n1, into=_NoteView)
+    deleted_view = await dorm_db.delete(n1_v2, into=_NoteView)
+    assert deleted_view == _NoteView(front_desk_note_id=n1_v2.front_desk_note_id, message="v2")
+
+    n2 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="del-bool"))
+    assert await dorm_db.delete(n2) is True
+
+    # PK-keyed update/delete remain unversioned escape hatches
+    n3 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="pk-escape"))
+    n3_upd = await dorm_db.update(n3.front_desk_note_id, pgd.Patch(FrontDeskNote, message="pk-v2"))
+    assert n3_upd.message == "pk-v2"
+    with pytest.raises(pgd.NoResultError):
+        await dorm_db.update(999_999, pgd.Patch(FrontDeskNote, message="pk-miss"))
+    assert await dorm_db.delete(FrontDeskNote, n3.front_desk_note_id) is True
+    assert await dorm_db.delete(FrontDeskNote, n3.front_desk_note_id) is False
+
+    # 2. Transaction.update(instance, patch) & Transaction.delete(instance) auto-enforce xmin
+    n4 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="tx-v1"))
+    async with dorm_db.transaction() as tx:
+        n4_v2 = await tx.update(n4, pgd.Patch(FrontDeskNote, message="tx-v2"))
+        assert n4_v2.message == "tx-v2"
+        with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+            await tx.update(n4, pgd.Patch(FrontDeskNote, message="tx-stale"))
+        with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+            await tx.delete(n4)
+        with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+            await tx.delete(n4, into=_NoteView)
+        tx_view = await tx.delete(n4_v2, into=_NoteView)
+        assert tx_view.message == "tx-v2"
+
+        n5 = await tx.insert(FrontDeskNote(dormitory_id=dorm_id, message="tx-del-bool"))
+        assert await tx.delete(n5) is True
+
+        # Non-locked table delete(into=...) inside tx still works unversioned
+        reg = await tx.insert(Region(code="TXOPT", name="TxOpt"))
+        reg_del = await tx.delete(reg, into=Region)
+        assert reg_del.code == "TXOPT"
+        with pytest.raises(pgd.NoResultError):
+            await tx.delete(reg, into=Region)
+
+    # 3. Pipeline.update(instance, patch) & Pipeline.delete(instance) auto-enforce xmin on flush
+    n6 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="pipe-v1"))
+    async with dorm_db.pipeline() as pipe:
+        h_upd = pipe.update(n6, pgd.Patch(FrontDeskNote, message="pipe-v2"))
+    n6_v2 = h_upd.one()
+    assert n6_v2.message == "pipe-v2"
+    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+        async with dorm_db.pipeline() as pipe:
+            pipe.update(n6, pgd.Patch(FrontDeskNote, message="pipe-stale"))
+    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+        async with dorm_db.pipeline() as pipe:
+            pipe.delete(n6)
+    async with dorm_db.pipeline() as pipe:
+        h_del = pipe.delete(n6_v2)
+    assert h_del.rows_affected == 1
+
+
 async def test_nested_and_included_optimistic_lock_xmin_hydration(dorm_db: TestDB) -> None:
     seed = await seed_full_dorm(dorm_db)
     dorm_with_note = seed.dormitories[0]

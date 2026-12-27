@@ -111,6 +111,7 @@ from pgdorm.runtime._primitives._shortcuts import (
     build_versioned_delete_stmt,
     build_versioned_update_stmt,
     extract_scalar_row,
+    optimistic_lock_conflict_msg,
     prepare_exists_query,
     prepare_get_query,
 )
@@ -234,6 +235,7 @@ __all__ = [
     "make_multi_pool_trace",
     "min_postgres_version",
     "oid_for_pg_type_name",
+    "optimistic_lock_conflict_msg",
     "parse_dsn",
     "parse_explain_plan",
     "partition_bounds_match",
