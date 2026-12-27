@@ -6,13 +6,15 @@
     <div class="md-grid dorm-home__hero">
       <div class="dorm-home__copy">
         <p class="dorm-home__kicker">
-          SQL AST Coverage <span aria-hidden="true">◆</span> 1-RTT Binary Wire <span aria-hidden="true">◆</span> Zero Raw SQL <span aria-hidden="true">◆</span> PostgreSQL&nbsp;18+
+          Pure Python · Zero FFI Walls <span aria-hidden="true">◆</span> 1-RTT Binary Wire <span aria-hidden="true">◆</span> SQL AST Coverage <span aria-hidden="true">◆</span> PostgreSQL&nbsp;18+
         </p>
         <h1>pgdorm — Close the <em>SQL coverage gap</em> in Python</h1>
         <p class="dorm-home__lead">
-          100% Python coverage stops at the database driver. <code>pgdorm</code> pairs typed
-          <code>__slots__</code> models and 1-RTT <code>psycopg</code> binary pipelining with live
-          <strong>Structural SQL AST Branch Coverage</strong>, compile-time join guardrails,
+          Database latency was never bottlenecked on Python formatting SQL strings — and 100% Python
+          coverage stops at the driver. The pure-Python (<code>py3-none-any</code>, Python 3.14+ &amp;
+          free-threaded <code>3.15t</code>) antidote to "oxidize everything" ORMs: lightweight
+          <code>__slots__</code> models, 1-RTT <code>psycopg</code> binary pipelining, server-side
+          <code>JsonMode.SERVER</code> JSON, live <strong>Structural SQL AST Branch Coverage</strong>,
           and lock-safe online migrations.
         </p>
         <div class="dorm-home__ctas">
@@ -45,7 +47,7 @@
   <div class="md-typeset dorm-home-body">
     <section id="edge" class="dorm-edge" aria-label="The pgdorm Edge">
       <h2 class="dorm-section-title">Four pillars built around PostgreSQL</h2>
-      <p class="dorm-section-lead">Zero raw SQL strings. Every query, migration, and test stays typed, fast, and verifiable end to end.</p>
+      <p class="dorm-section-lead">100% pure Python (<code>py3-none-any</code>), zero raw SQL, zero opaque FFI walls. Every query, migration, and test stays fast, debuggable, and verifiable end to end.</p>
       <div class="dorm-edge__grid">
         <a class="dorm-edge__card dorm-edge__card--cov" href="{{ 'guide/sql-branch-coverage/' | url }}">
           <div class="dorm-edge__head">
@@ -62,7 +64,7 @@
             <span class="dorm-edge__kicker">1-RTT Wire Pipelining</span>
           </div>
           <strong>1-RTT Binary Wire</strong>
-          <span class="dorm-edge__desc">Fuse multi-statement transactions into single-<code>Sync</code> pipelines with constant <code>= ANY($1)</code> / <code>UNNEST</code> shapes and CI RTT budgets.</span>
+          <span class="dorm-edge__desc">Fix the wire instead of rewriting the ORM in Rust: fuse transactions into single-<code>Sync</code> <code>psycopg</code> pipelines with O(1) <code>= ANY($1)</code> / <code>UNNEST</code> shapes and <code>JsonMode.SERVER</code> JSON.</span>
           <span class="dorm-edge__chips"><code>tx.pipeline(commit=True)</code><code>tr.rtts == 1</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--guard" href="{{ 'guide/house-rules-and-errors/' | url }}">
@@ -133,7 +135,7 @@
         <div class="dorm-desk__card dorm-desk__card--agent">
           <span class="dorm-desk__kicker">Plain Markdown &amp; MCP</span>
           <h2>Bringing a coding agent to the front desk?</h2>
-          <p>Every page serves a clean <code>.md</code> twin with decorative markup stripped, paired with verified <code>llms.txt</code> maps, zero-install <code>uv</code> sandboxes, and CodeGraph MCP.</p>
+          <p>Zero FFI walls, 100% readable pure Python, clean <code>.md</code> twins with decorative markup stripped, verified <code>llms.txt</code> maps, zero-install <code>uv</code> sandboxes, and CodeGraph MCP (<code>_pgdc</code>).</p>
           <div class="dorm-desk__links">
             <a class="dorm-agent-strip__link" href="{{ 'llms.txt' | url }}">llms.txt</a>
             <a class="dorm-agent-strip__link" href="{{ 'llms-full.txt' | url }}">llms-full.txt</a>

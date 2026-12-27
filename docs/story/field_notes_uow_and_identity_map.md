@@ -268,7 +268,7 @@ async with session_factory() as s, s.begin():
 
 When a partner feed arrives with updates for existing guests and brand-new arrivals, loading every matching row into an Identity Map just to diff fields in Python and flush updates burns both round trips and heap memory (every tracked ORM instance carries a `__dict__`, `_sa_instance_state`, weakrefs, and original-value snapshots).
 
-In `pgdorm`, rows are pure `__slots__` objects (`hasattr(g, "__dict__") == False`, ~354 B/row in our [OLTP Read benchmark](../benchmarks/bulk-read-oltp.md)), and bulk reconciliation stays set-based in **1 RTT**:
+In `pgdorm`, rows are pure `__slots__` objects (`hasattr(g, "__dict__") == False`, ~389 B/row in our [OLTP Read benchmark](../benchmarks/bulk-read-oltp.md)), and bulk reconciliation stays set-based in **1 RTT**:
 
 <!-- dorm:code uow_and_identity_map#set_based_upsert_and_slotted_rows -->
 ```python title="examples/uow_and_identity_map.py · set_based_upsert_and_slotted_rows" hl_lines="38"

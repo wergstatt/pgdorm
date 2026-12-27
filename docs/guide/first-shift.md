@@ -107,7 +107,7 @@ See **[Migrations Quickstart](migrations-quickstart.md)** for the full `plan` �
 
 ## Optional: Clone the Dormitory Repo to Run the Full Book
 
-Want to run all 17 standalone story chapters (plus 8 migration chapters, field notes, and cookbook recipes — 49 scripts in total) from **The Elephant Dormitory** locally?
+Want to run all 17 standalone story chapters (plus 8 migration chapters, field notes, and cookbook recipes — 50 runnable scripts in total) from **The Elephant Dormitory** locally?
 
 ### Requirements
 

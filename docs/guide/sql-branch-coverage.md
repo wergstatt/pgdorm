@@ -47,7 +47,7 @@ FAIL: SQL branch coverage 81.82% (18/22) is below --pgdorm-sql-cov-fail-under=90
 
 - **Zero overhead in production**: Off by default — when inactive, queries run on the unmodified hot path.
 - **No impossible branches**: `NOT NULL` columns from your `pgd.Table` schema never emit dead `NULL` (`UNKNOWN`) branches, and short-circuit barriers prevent division-by-zero traps (like `denom <> 0 AND total / denom > 5`).
-- **Invisible to your app and tests**: Shadow probes run unnamed inside a self-healing `SAVEPOINT _pgdorm_cov` in the same 1-RTT pipeline, completely hidden from `pool.trace()`, `TelemetrySink`, prepared-statement caches, and `pg_stat_statements`. Works identically with `ReadPool`, `pytest-xdist` parallel workers, and PgBouncer transaction pooling.
+- **Invisible to your app and tests**: Shadow probes run unnamed inside a self-healing `SAVEPOINT _pgdorm_cov` in the same 1-RTT pipeline, completely hidden from `pool.trace()`, `TelemetryHook`, prepared-statement caches, and `pg_stat_statements`. Works identically with `ReadPool`, `pytest-xdist` parallel workers, and PgBouncer transaction pooling.
 - **Honest about limits**: Volatile functions (`uuidv7()`, `random()`, `nextval()`), writable CTEs, and `FOR UPDATE SKIP LOCKED` are never double-executed and never faked as covered. They are reported explicitly and can be acknowledged with `.allow_unprobeable(reason="...")` (or enforced in CI with `--pgdorm-sql-cov-fail-on-unprobeable`).
 
 ---

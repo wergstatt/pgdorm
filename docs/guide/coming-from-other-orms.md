@@ -25,7 +25,7 @@ For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML
 | :--- | :--- | :--- |
 | `Session` / `AsyncSession` | `pgd.Pool` + `async with pool.transaction() as tx:` | [Ch. 1](../story/01_hello_dorm.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
 | `session.add(obj); session.commit()` | `await pool.one(pgd.insert(T).values(obj).returning(T))` | [Ch. 1](../story/01_hello_dorm.md) |
-| `bulk_insert_mappings` / `bulk_create` | `pgd.insert(rows)` or `pgd.insert_many(T, rows)` (`UNNEST WITH ORDINALITY`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
+| `bulk_insert_mappings` / `bulk_create` | `await pool.insert(rows)` or `pgd.insert(rows)` / `pgd.insert_many(T, rows)` (`UNNEST WITH ORDINALITY`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `.where(User.id.in_(values))` | `Col.in_any(values)` (always `= ANY($1)`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `and_(a, b)` / `or_(a, b)` / query composition | `pgd.and_(a, b)`, `pgd.or_(a, b)`, and `query.pipe(fn)` | [Queries & DML Reference](../reference/queries-and-dml.md) |
 | `selectinload()` / `prefetch_related()` | `Select.include(Child, alias="...").into(Dto)` (1 RTT) | [Ch. 5](../story/05_joins_and_folios.md) |
@@ -60,7 +60,7 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 | `.select_related("dormitory")` | `pgd.select(Room).join(Dormitory).into(RoomWithDorm)` (1 RTT) |
 | `.prefetch_related("charges")` | `pgd.select(Booking).include(Charge, alias="charges").into(BookingCard)` (1 RTT) |
 | `get_or_create(...)` / `update_or_create(...)` | `pgd.insert(T).values(row).on_conflict_do_nothing().returning(T)` / `.on_conflict_do_update(...)` |
-| `bulk_create(rows)` | `await pool.execute(pgd.insert_many(T, rows))` (`UNNEST WITH ORDINALITY`) |
+| `bulk_create(rows)` | `await pool.insert(rows)` or `await pool.execute(pgd.insert_many(T, rows))` (`UNNEST WITH ORDINALITY`) |
 | `with transaction.atomic():` | `async with pool.transaction() as tx:` (or `tx.savepoint()` for nested) |
 | Custom `Manager` / `QuerySet` methods | Plain Python functions composed via `query.pipe(active_only)` |
 | Signals (`post_save`) / `save()` overrides | Explicit service functions inside `pool.transaction()` (zero hidden side effects) |

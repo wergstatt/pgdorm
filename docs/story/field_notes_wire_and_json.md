@@ -13,11 +13,11 @@
 >
 > **👩‍💻 Maya (neutral):** We keep serializing rows into Python objects only to dump them right back to JSON. And the concierge desk wants full-text note search plus 1-RTT archival.
 >
-> **🦛 Otis (smug):** Pick the output path that matches the consumer. **Direct Slot Hydration** writes PG v3 binary frames straight into CPython `__slots__`, while **Wire JSON Transcoding** (`mode="client"`) and **Server JSON Aggregation** (`mode="server"`) skip Python objects altogether.
+> **🦛 Otis (smug):** Pick the output path that matches the consumer. **Direct Slot Hydration** writes PG v3 binary frames straight into CPython `__slots__`, **Server JSON Aggregation** (`JsonMode.SERVER`, default) emits UTF-8 JSON straight from PostgreSQL with zero Python row objects, and **Client JSON Serialization** (`JsonMode.CLIENT`, opt-in) encodes decoded wire cells on the client when you need exact string-quoted `Decimal` precision.
 
 ## 1. Direct Slot Hydration & Narrow DTOs
 
-When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot Hydration**: `pgdorm` decodes PostgreSQL v3 binary `DataRow` frames straight into pre-bound `__slots__` descriptors with zero `__dict__` allocation (~380 B/row, 1 RTT). When a caller only needs a few fields, `.into(GuestBadgeRow)` projects and hydrates just those columns directly into a compact `@dataclass(frozen=True, slots=True)`:
+When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot Hydration**: `pgdorm` decodes PostgreSQL v3 binary `DataRow` frames straight into pre-bound `__slots__` descriptors with zero `__dict__` allocation (~389 B/row, 1 RTT). When a caller only needs a few fields, `.into(GuestBadgeRow)` projects and hydrates just those columns directly into a compact `@dataclass(frozen=True, slots=True)`:
 
 <!-- dorm:code wire_slots_and_json_modes#slot_hydration_and_compact_models -->
 ```python title="examples/wire_slots_and_json_modes.py · slot_hydration_and_compact_models" hl_lines="10 12"

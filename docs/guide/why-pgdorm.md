@@ -1,6 +1,6 @@
 # Why pgdorm?
 
-`pgdorm` is a pure-Python typed ORM targeting **modern PostgreSQL**, built on Python's gold-standard ecosystem pillars (`psycopg` / `libpq`, `pydantic`, and lazy-loaded `typer` CLIs) while keeping `pgd.Table` models as lightweight `__slots__` objects. Every design decision below is an explicit architectural trade-off — not a lowest-common-denominator compromise.
+`pgdorm` is the **pure-Python antidote to "rewrite everything in Rust" / "oxidize everything" ORMs** — a typed ORM targeting **modern PostgreSQL**, built on Python's gold-standard ecosystem pillars (`psycopg` / `libpq`, `pydantic` / `pydantic-core`, and lazy-loaded `typer` CLIs) while keeping `pgd.Table` models as lightweight `__slots__` objects. Every design decision below is an explicit architectural trade-off — not a lowest-common-denominator compromise.
 
 ## 1. One database, on purpose
 
@@ -10,9 +10,11 @@
 
 ## 2. 1-RTT pipelining and constant SQL shapes
 
-Latency in a web request is mostly network round trips, not CPU. `pgdorm` pipelines `BEGIN`, statements, coalesced transaction-scoped `set_config(..., true)` RLS context, 1-RTT batch partition creation (`create_partitions()`), 1-RTT CTE backfills (`backfill_batches()`), and `COMMIT` into a single `Sync` wherever data dependencies allow — creating an entire schema or running a staged `MERGE` import in **1 RTT**.
+Database latency in a real service was never bottlenecked on Python formatting SQL strings — it is dominated by network round trips, chatty query shapes, and redundant object hydration. Rewriting an ORM core behind a custom Rust FFI wall trades stack traces, debuggers, static analysis, free-threaded CPython readiness, and coding-agent navigability for opaque native panics and a platform-wheel build matrix, while still paying every extra network turnaround.
 
-Membership filters always emit `= ANY($1)` and bulk inserts always emit `UNNEST(...) WITH ORDINALITY`, so PostgreSQL plans and caches **one** prepared statement per query shape forever.
+`pgdorm` fixes the wire and relational model instead, shipping as a 100% transparent, universal `py3-none-any` pure-Python wheel. It pipelines `BEGIN`, statements, coalesced transaction-scoped `set_config(..., true)` RLS context, 1-RTT batch partition creation (`create_partitions()`), 1-RTT CTE backfills (`backfill_batches()`), and `COMMIT` into a single `libpq` `Sync` over `psycopg` wherever data dependencies allow — creating an entire schema or running a staged `MERGE` import in **1 RTT**, and aggregating flat or nested HTTP JSON directly inside PostgreSQL via decorrelated CTEs (`pool.json()`, `JsonMode.SERVER` default).
+
+Membership filters always emit `= ANY($1)` and bulk inserts (`pool.insert(rows)` / `pgd.insert_many()`) always emit `UNNEST(...) WITH ORDINALITY`, so PostgreSQL plans and caches **one** prepared statement per query shape forever.
 
 ## 3. Zero raw SQL, and SQL you can read
 
@@ -51,11 +53,11 @@ Versioned migrations are planned from your models, checked for lock hazards, and
 
 ## 7. Benchmarks, with the method shown
 
-7 ORMs — including a native compiled contender — run 17 workloads against live PostgreSQL through a wire proxy that counts every round trip, byte, hardware CPU instruction (client + PostgreSQL server), and Python heap allocation, with full contender implementations extracted side by side:
+7 ORMs — including both a Rust-backed Python ORM and a native compiled Rust contender — run 17 workloads against live PostgreSQL through a wire proxy that counts every round trip, byte, hardware CPU instruction (client + PostgreSQL server), and Python heap allocation, with full contender implementations extracted side by side:
 
-- **1-RTT wire dominance across multi-statement and nested workloads** thanks to single-`Sync` transaction pipelining, constant `UNNEST` / `= ANY($1)` shapes, and decorrelated CTE server-side JSON aggregation (`pool.json()`).
-- **Fewer wire round trips across every multi-statement workload** — because protocol round trips and binary batch encoding dominate real service latency even on low-latency networks.
-- **Honest trade-offs published alongside the wins:** single-row ad-hoc AST cost (solved by `pgd.prepare()`) and repeated-PK session-cache workloads where Identity Map ORMs win are measured and documented explicitly.
+- **1-RTT wire dominance across multi-statement and nested workloads:** **17 of 17** wire round-trip wins or ties (**13 of 17** strictly fewer RTTs than every peer) and **14 of 17** lowest peak Python heap scores among Python ORMs, thanks to single-`Sync` transaction pipelining, constant `UNNEST` / `= ANY($1)` shapes, lightweight `__slots__` entities, and decorrelated CTE server-side JSON aggregation (`pool.json()`, `JsonMode.SERVER` default).
+- **Pure Python beats Rust-core ORMs across real network traffic:** Because fixing protocol round trips and relational shapes beats shaving microseconds off SQL formatting behind an FFI boundary, `pgdorm` outperforms both chatty Python ORMs and Rust-core contenders across networked workloads — while staying 100% debuggable, agent-navigable pure Python (`py3-none-any`, zero FFI walls, zero platform-wheel matrices).
+- **Honest trade-offs published alongside the wins:** `0 ms` localhost single-row CPU crossover against compiled Rust binaries (mitigated by `pgd.prepare()`) and repeated-PK session-cache workloads where Identity Map ORMs win are measured and documented explicitly.
 
 > [!TIP]
 > **Built for humans and coding agents (`pgdorm.codegraph`):** Strict schemas, zero raw SQL, and deterministic ASTs also power **`pgdorm-codegraph`** (built straight into `pgdorm`), indexing Python packages, `pgd.Table` models, migrations, and live Markdown docs directly inside PostgreSQL's disposable `_pgdc` schema — with Copy-on-Write worktree overlays, selective test execution (`pgdorm-codegraph test`), `schema` topology queries, architectural `audit` checks, Python Graphviz `viz` diagrams, and a **10-tool MCP server** ([Postgres CodeGraph](codegraph.md)).

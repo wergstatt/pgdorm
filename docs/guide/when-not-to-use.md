@@ -52,9 +52,10 @@ If your workload depends heavily on `FDW` foreign tables, legacy `INHERITS` hier
 
 ## 6. Native `psycopg` / `libpq 18+` wire transport
 
-`pgdorm` executes 1-RTT PostgreSQL v3 binary pipelines, Cython binary `COPY`, and `LISTEN`/`NOTIFY` over `psycopg>=3.3.10` and `libpq 18+`.
+`pgdorm` executes 1-RTT PostgreSQL v3 binary pipelines, binary `COPY`, and `LISTEN`/`NOTIFY` over `psycopg` and `libpq` (`pgdorm[binary]` bundles `libpq`, or plain `pgdorm` links system `libpq` on Linux/macOS containers and free-threaded CPython).
 
-- **Supported today:** `SCRAM-SHA-256`, `SCRAM-SHA-256-PLUS` (TLS channel binding), native `libpq 18+` `OAUTHBEARER` SASL (`oauth_issuer`/`oauth_client_id`/`oauth_scope`), `GSSAPI`/Kerberos, `SSPI`, `~/.pgpass`, `pg_service.conf`, `MD5`, cleartext, and `trust` authentication; full `libpq` TLS (`sslmode=disable|prefer|require|verify-ca|verify-full`, `sslnegotiation=direct`, client certificates); multi-host failover DSN lists (`host1,host2?target_session_attrs=...`); and PgBouncer transaction pooling (`PoolMode.TRANSACTION`).
+- **When this is a blocker:** If your target environment forbids `libpq` or C shared libraries entirely (for example pure-Python WASM/Pyodide runtimes) and requires a standalone pure-Python TCP socket wire driver, `pgdorm` is not built for that runtime.
+- **What `libpq` unlocks everywhere else:** `SCRAM-SHA-256`, `SCRAM-SHA-256-PLUS` (TLS channel binding), native `OAUTHBEARER` SASL (`oauth_issuer`/`oauth_client_id`/`oauth_scope`), `GSSAPI`/Kerberos, `SSPI`, `~/.pgpass`, `pg_service.conf`, `MD5`, cleartext, and `trust` authentication; full `libpq` TLS (`sslmode=disable|prefer|require|verify-ca|verify-full`, `sslnegotiation=direct`, client certificates); multi-host failover DSN lists (`host1,host2?target_session_attrs=...`); and PgBouncer transaction pooling (`PoolMode.TRANSACTION`).
 
 ---
 
