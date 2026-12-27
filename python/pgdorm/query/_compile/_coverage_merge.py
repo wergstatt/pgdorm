@@ -8,13 +8,13 @@ from pgdorm.query._ast import Merge, MergeWhenClause, Select, source_alias_name
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
-    _as_node,
     combine_guard,
     extract_value_expr_branches,
 )
 from pgdorm.query._compile._coverage_expr_walk import (
     SubqRenderer,
     assignment_subs,
+    expr_nodes,
     share_writer,
     substitute_col_exprs,
 )
@@ -70,7 +70,7 @@ def _merge_source_cte(
 
 
 def _merge_on_and_key(stmt: Merge[object, object], w: SqlWriter) -> tuple[str, str]:
-    default_key = next(iter(getattr(stmt.table, "__pg_pk__", ("ctid",))))
+    default_key = next(iter(getattr(stmt.table, "__pg_pk_order__", ("ctid",))))
     if stmt.on_never_flag:
         return "false", default_key
     if stmt.on_pred is not None:
@@ -115,9 +115,8 @@ def _emit_merge_clause(
         decision_id=mctx.did,
     )
     mctx.env.items.append(ProbeItem(b_arm.index, taken))
-    for _, val in clause.assignments:
-        if (node := _as_node(val)) is not None:
-            extract_value_expr_branches(node, env=mctx.env, guard_sql=taken)
+    for node in expr_nodes([val for _, val in clause.assignments]):
+        extract_value_expr_branches(node, env=mctx.env, guard_sql=taken)
     if clause.action == "do_nothing":
         return None
     subs = assignment_subs(clause.assignments, stmt.table) if clause.action == "update" else {}
@@ -155,10 +154,9 @@ def _emit_merge_returning(
     merged_subs: dict[str, ExprNode] = {}
     for _, subs in action_guards:
         merged_subs.update(subs)
-    for ret_item in returning_items:
-        if (node := _as_node(ret_item)) is not None:
-            eff = substitute_col_exprs(node, merged_subs) if merged_subs else node
-            extract_value_expr_branches(eff, env=env, guard_sql=active_guard)
+    for node in expr_nodes(returning_items):
+        eff = substitute_col_exprs(node, merged_subs) if merged_subs else node
+        extract_value_expr_branches(eff, env=env, guard_sql=active_guard)
 
 
 def emit_merge_probes(

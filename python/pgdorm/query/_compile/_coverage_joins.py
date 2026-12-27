@@ -121,7 +121,7 @@ def _non_null_marker_col(target: object, ctx: NullContext) -> str | None:
     if not nn_cols:
         return None
     tbl = unwrap_table_cls(target)
-    pk_cols: tuple[str, ...] = tuple(getattr(tbl, "__pg_pk__", ()))
+    pk_cols: tuple[str, ...] = tuple(getattr(tbl, "__pg_pk_order__", ()))
     col_name = pk_cols[0] if pk_cols and pk_cols[0] in nn_cols else min(nn_cols)
     return f"{quote_ident(alias)}.{quote_ident(col_name)}"
 
@@ -346,7 +346,7 @@ def _emit_temporal_join_match(
     )
     del is_asof
     tbl = unwrap_table_cls(target)
-    pk_cols: tuple[str, ...] = tuple(getattr(tbl, "__pg_pk__", ()))
+    pk_cols: tuple[str, ...] = tuple(getattr(tbl, "__pg_pk_order__", ()))
     col = pk_cols[0] if pk_cols else next(iter(getattr(tbl, "__pg_columns__", {"ctid": None})))
     marker = f"{quote_ident(alias)}.{quote_ident(col)}"
     did = state.next_decision_id()
@@ -408,8 +408,7 @@ def emit_outer_join_matches(
             else:
                 wrapped_from = f"{prefix_from}\n  {j_sql}"
             jm_items = _build_join_match_items(state, j.kind, r_alias, left_marker, r_marker)
-            if jm_items:
-                parts.append(wrap_array_cte(len(parts), jm_items, wrapped_from))
+            parts.append(wrap_array_cte(len(parts), jm_items, wrapped_from))
         prefix_from += f"\n  {j_sql}"
     _emit_lateral_and_temporal_matches(stmt, state, writer, prefix_from, parts, render_subq)
 

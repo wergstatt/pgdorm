@@ -220,6 +220,50 @@ def _serialize_list(items: list[object], indent: str) -> str:
     return "[" + ", ".join(rendered) + "]"
 
 
+def _format_plan_header(node: object) -> str:
+    parts = [str(getattr(node, "node_type", ""))]
+    if op := getattr(node, "operation", None):
+        parts.append(f"({op})")
+    if jt := getattr(node, "join_type", None):
+        parts.append(f"({jt})")
+    if idx := getattr(node, "index_name", None):
+        parts.append(f"using {idx}")
+    if rel := getattr(node, "relation_name", None):
+        parts.append(f"on {rel}")
+    if (sd := getattr(node, "scan_direction", None)) and sd != "Forward":
+        parts.append(f"[{sd}]")
+    return " ".join(parts)
+
+
+def _append_plan_node(node: object, depth: int, base: str, lines: list[str]) -> None:
+    prefix = f"{base}{'  ' * depth}"
+    rel = getattr(node, "parent_relationship", None)
+    if depth == 0:
+        lines.append(f"{prefix}{_format_plan_header(node)}")
+        attr_indent = f"{prefix}  "
+    else:
+        tag = f"[{rel}] " if rel else ""
+        lines.append(f"{prefix}-> {tag}{_format_plan_header(node)}")
+        attr_indent = f"{prefix}     "
+    if sort_key := getattr(node, "sort_key", None):
+        lines.append(f"{attr_indent}sort_key: [{', '.join(sort_key)}]")
+    for attr in ("index_cond", "recheck_cond", "hash_cond", "merge_cond", "join_filter", "filter"):
+        if val := getattr(node, attr, None):
+            lines.append(f"{attr_indent}{attr}: {normalize_sql_for_docs(str(val))}")
+    for child in getattr(node, "plans", ()):
+        _append_plan_node(child, depth + 1, base, lines)
+
+
+def _serialize_explain(plan: ExplainPlan, indent: str = "") -> str:
+    sql_norm = normalize_sql_for_docs(plan.sql)
+    lines = ["ExplainPlan(", f"{indent}  sql:"]
+    lines.extend(f"{indent}    {ln}" for ln in sql_norm.splitlines() if ln.strip())
+    lines.append(f"{indent}  plan:")
+    _append_plan_node(plan.root, 0, f"{indent}    ", lines)
+    lines.append(f"{indent})")
+    return "\n".join(lines)
+
+
 def _serialize_value(data: object, indent: str = "") -> str:
     res: str | None = None
     if isinstance(data, datetime):
@@ -231,7 +275,7 @@ def _serialize_value(data: object, indent: str = "") -> str:
     elif isinstance(data, pgd.Range):
         res = _format_range(data)
     elif isinstance(data, ExplainPlan):
-        res = f"ExplainPlan(\n{normalize_sql_for_docs(data.format_structure())}\n)"
+        res = _serialize_explain(data, indent)
     elif isinstance(data, Trace):
         res = _serialize_trace(data, indent)
     elif isinstance(data, pgd.Table):
@@ -252,7 +296,7 @@ def make_syrupy_extension() -> type[object]:
     if base_cls is None:
         raise ImportError(_MISSING_SYRUPY_MSG)
 
-    class _PgdormSnapshotExtension(base_cls):
+    class PgdormSnapshotExtension(base_cls):
         @classmethod
         def get_snapshot_name(
             cls,
@@ -263,7 +307,7 @@ def make_syrupy_extension() -> type[object]:
             base = _PG_PARAM_SUFFIX_RE.sub("", str(getattr(test_location, "snapshot_name", "")))
             if isinstance(index, str) and index:
                 return f"{base}[{index}]"
-            if isinstance(index, int):
+            if isinstance(index, int) and index > 0:
                 return f"{base}.{index}"
             return base
 
@@ -278,7 +322,7 @@ def make_syrupy_extension() -> type[object]:
             del exclude, include, matcher
             return _serialize_value(data)
 
-    return _PgdormSnapshotExtension
+    return PgdormSnapshotExtension
 
 
 __all__ = [

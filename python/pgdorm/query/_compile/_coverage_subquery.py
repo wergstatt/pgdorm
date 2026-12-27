@@ -15,12 +15,10 @@ from pgdorm.query._ast import Select, source_alias_name
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
-    _as_node,
-    collect_subquery_nodes,
     extract_predicate_branches,
     extract_value_expr_branches,
 )
-from pgdorm.query._compile._coverage_expr_walk import direct_children, share_writer
+from pgdorm.query._compile._coverage_expr_walk import direct_children, expr_nodes, share_writer
 from pgdorm.query._compile._coverage_joins import ProbeCtePart
 from pgdorm.query._compile._coverage_nullability import (
     NullContext,
@@ -65,17 +63,14 @@ def _collect_select_col_tables(sel: Select[object], out: set[str]) -> None:
     for j in sel.joins:
         if j.on_expr is not None:
             _collect_col_tables(j.on_expr.node, out)
-    for col in sel.explicit_columns:
-        if (node := _as_node(col)) is not None:
-            _collect_col_tables(node, out)
+    for node in expr_nodes(sel.explicit_columns):
+        _collect_col_tables(node, out)
     for hp in sel.having_preds:
         _collect_col_tables(hp.node, out)
-    for ob in sel.order_by_specs:
-        if (node := _as_node(ob.expr)) is not None:
-            _collect_col_tables(node, out)
-    for gb in sel.group_by_items:
-        if (node := _as_node(gb)) is not None:
-            _collect_col_tables(node, out)
+    for node in expr_nodes([ob.expr for ob in sel.order_by_specs]):
+        _collect_col_tables(node, out)
+    for node in expr_nodes(sel.group_by_items):
+        _collect_col_tables(node, out)
 
 
 def is_correlated_select(sel: Select[object]) -> bool:
@@ -240,11 +235,10 @@ def emit_correlated_select_probe(
         if is_bounded
         else env
     )
-    for col in sub_stmt.explicit_columns:
-        if (node := _as_node(col)) is not None:
-            extract_value_expr_branches(
-                node, env=proj_env, guard_sql=None if is_bounded else inner_guard
-            )
+    for node in expr_nodes(sub_stmt.explicit_columns):
+        extract_value_expr_branches(
+            node, env=proj_env, guard_sql=None if is_bounded else inner_guard
+        )
 
     _emit_lateral_agg_part(items, outer_from, outer_guard, inner_from, parts)
     if is_bounded:
@@ -321,14 +315,7 @@ def emit_collected_subquery_probes(
             _emit_uncorrelated_subq(payload, outer_from, guard_sql, parts, emit_select_fn)
 
 
-def collect_subqs_with_guards(node: ExprNode) -> list[ExprNode]:
-    found: list[ExprNode] = []
-    collect_subquery_nodes(node, found)
-    return found
-
-
 __all__ = [
-    "collect_subqs_with_guards",
     "emit_collected_subquery_probes",
     "emit_correlated_select_probe",
     "is_correlated_select",

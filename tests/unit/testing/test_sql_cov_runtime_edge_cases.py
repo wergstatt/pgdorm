@@ -1,0 +1,395 @@
+"""Unit tests for edge cases in `pgdorm.runtime._sql_cov` internals."""
+
+import importlib.machinery
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import pgdorm as pgd
+from pgdorm.enums import PolicyCmd, SqlBranchKind
+from pgdorm.runtime import SqlBranch, SqlCallsite, SqlCoverageConfig, SqlCoverageRecorder
+from pgdorm.runtime._sql_cov._payload_codec import (
+    _parse_branches,
+    _parse_callsites,
+    _parse_str_list,
+)
+from pgdorm.runtime._sql_cov._probe_runner import (
+    _dml_match_hit,
+    _extract_def_callsite,
+    _extract_param_names,
+    _is_shortcut_dml_call,
+    _register_rollup_tables,
+    _select_tables_of,
+    finish_probe_if_completed,
+)
+from pgdorm.runtime._sql_cov._recorder import _filter_non_strict, _strip_rollup_branches
+from pgdorm.runtime._sql_cov._recorder_entry import (
+    _EntryMeta,
+    _is_attributable_frame,
+    _is_plumbing_frame,
+    _MutableQueryEntry,
+    _table_def_callsite,
+)
+from pgdorm.runtime._sql_cov._sql_cov import (
+    _matches_omit,
+    _PendingExtras,
+    _PendingProbe,
+    _rollup_table_from_key,
+    _spec_to_root,
+    _validate_str_seq,
+)
+from pgdorm.runtime._sql_cov._sql_cov_catalog import (
+    _cache_put,
+    _classify_proc_row,
+    _needs_catalog_lookup,
+    clear_safe_function_cache,
+    ensure_safe_functions,
+)
+from pgdorm.runtime._sql_cov._sql_cov_schema import (
+    _bool_generated_cols,
+    _policy_matches_verb,
+    _record_exclude_violation,
+    _record_policy_with_check,
+    cols_for_tables,
+)
+
+
+def test_payload_codec_validation_errors() -> None:
+    with pytest.raises(TypeError, match="Expected list for 'callsites'"):
+        _parse_callsites("bad")
+    with pytest.raises(TypeError, match="Expected object inside 'callsites'"):
+        _parse_callsites(["bad"])
+    with pytest.raises(TypeError, match="Expected list for 'branches'"):
+        _parse_branches("bad")
+    with pytest.raises(TypeError, match="Expected object inside 'branches'"):
+        _parse_branches(["bad"])
+    assert _parse_str_list(None, "probe_errors") == ()
+
+
+def test_sql_cov_config_and_source_helpers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="sequence of strings, got int"):
+        _validate_str_seq(42, "sources")
+
+    # _spec_to_root: submodule_search_locations with nonexistent dirs + origin nonexistent
+    spec_pkg_missing = importlib.machinery.ModuleSpec("fake_pkg", None, is_package=True)
+    spec_pkg_missing.submodule_search_locations = [str(tmp_path / "nope")]
+    assert _spec_to_root(spec_pkg_missing) is None
+
+    spec_mod_missing = importlib.machinery.ModuleSpec(
+        "fake_mod", None, origin=str(tmp_path / "missing.py")
+    )
+    assert _spec_to_root(spec_mod_missing) is None
+
+    # _matches_omit when file is outside root_path (ValueError fallback) and when relative path
+    outside = Path("/outside/other.py")
+    assert _matches_omit(str(outside), ("*other.py",), tmp_path) is True
+    assert _matches_omit("relative/file.py", ("relative/*",), tmp_path) is True
+
+    # _rollup_table_from_key bare-name fallback
+    tbl_obj = type("DummyTbl", (), {})
+    assert _rollup_table_from_key("table_filter:s.my_tbl:chk", {"my_tbl": tbl_obj}) is tbl_obj
+    assert _rollup_table_from_key("table_filter:s.missing:chk", {"my_tbl": tbl_obj}) is None
+
+
+async def test_sql_cov_catalog_edge_cases() -> None:
+    clear_safe_function_cache()
+    by_name: dict[str, set[str]] = {}
+    unsafe: set[str] = set()
+    _classify_proc_row((123, "fn", "i", False, "f"), frozenset(), by_name, unsafe)
+    assert not by_name
+    assert not unsafe
+
+    # _needs_catalog_lookup when compiled has has_unknown_functions() -> False
+    compiled_no_unk = SimpleNamespace(has_unknown_functions=lambda: False)
+    assert _needs_catalog_lookup(compiled_no_unk) is False
+
+    class _Engine:
+        pool_id = 99991
+
+        async def execute_compiled_silent(self, _c: object) -> tuple[list[object], int | None]:
+            return ([], None)
+
+    assert await ensure_safe_functions(_Engine(), compiled_no_unk, search_path="public") == ()
+
+    # _cache_put updating an existing key
+    _cache_put((99991, "public"), (("fn1", "scalar"),))
+    _cache_put((99991, "public"), (("fn2", "scalar"),))
+    clear_safe_function_cache()
+
+
+def test_sql_cov_schema_edge_cases() -> None:
+    # cols_for_tables skips nameless table
+    nameless = type("Nameless", (), {"__pg_table__": ""})
+    assert cols_for_tables([nameless], lambda _t: ("a",)) == ()
+
+    # _record_exclude_violation: no constraint_name, and exclude without where_expr
+    recorded: list[object] = []
+
+    def _rec(
+        tbl: type[object], rkey: str, branches: tuple[SqlBranch, ...], hits: list[bool]
+    ) -> None:
+        recorded.append((tbl, rkey, branches, hits))
+
+    tbl_ex = type(
+        "ExTbl",
+        (),
+        {
+            "__pg_resolved_excludes__": (
+                SimpleNamespace(name="ex_no_where", where_expr=None, where_sql=None),
+            )
+        },
+    )
+    _record_exclude_violation(tbl_ex, "s.t", SimpleNamespace(constraint_name=None), _rec)
+    _record_exclude_violation(tbl_ex, "s.t", SimpleNamespace(constraint_name="ex_no_where"), _rec)
+    assert recorded == []
+
+    # _policy_matches_verb ALL and role filtering
+    assert _policy_matches_verb(PolicyCmd.ALL, "INSERT") is True
+    assert _policy_matches_verb("ALL", "UPDATE") is True
+    tbl_pol = type(
+        "PolTbl",
+        (),
+        {
+            "__pg_resolved_policies__": (
+                SimpleNamespace(
+                    name="p_other_role",
+                    cmd=PolicyCmd.INSERT,
+                    roles=("other_role",),
+                    with_check_expr=object(),
+                    with_check_sql="true",
+                ),
+            )
+        },
+    )
+    _record_policy_with_check(
+        tbl_pol,
+        "s.t",
+        dml_verb="INSERT",
+        active_role="app_role",
+        wrote_rows=True,
+        exc=None,
+        record_rollup=_rec,
+    )
+    assert recorded == []
+
+    # _bool_generated_cols skips non-boolean generated col
+    non_bool_tbl = type(
+        "GenTbl",
+        (),
+        {"__pg_generated__": (SimpleNamespace(col=SimpleNamespace(pg_type="text", name="x")),)},
+    )
+    assert _bool_generated_cols(non_bool_tbl) == []
+
+
+def test_probe_runner_and_recorder_edge_cases() -> None:
+    # _extract_def_callsite with bad types inside 3-tuple
+    assert _extract_def_callsite(SimpleNamespace(_cov_def_callsite=(1, "bad", 3))) is None
+    # _extract_param_names with list/tuple
+    assert _extract_param_names(SimpleNamespace(param_names=["a", "b"])) == ("a", "b")
+    # _register_rollup_tables skips nameless table
+    rt: dict[str, type[object]] = {}
+    _register_rollup_tables(rt, [type("NoName", (), {"__pg_table__": ""})])
+    assert rt == {}
+    # _is_shortcut_dml_call from test frame returns False cleanly
+    assert _is_shortcut_dml_call() is False
+    # _select_tables_of with ._stmt wrapper
+    tbl_cls = type("SelTbl", (), {"__pg_table__": "t"})
+    wrapped = SimpleNamespace(_stmt=SimpleNamespace(source=tbl_cls, joins=()))
+    assert _select_tables_of(wrapped) == [tbl_cls]
+    # _dml_match_hit unknown outcome
+    assert _dml_match_hit("unknown_outcome", 1) is False
+
+    # finish_probe_if_completed: None, completed, and unprobed-with-hits
+    finish_probe_if_completed(None)
+    done_pending = _PendingProbe(
+        probe=None, shape_hash="h0", sql="SELECT 1", op_tag=None, targets=()
+    )
+    done_pending.completed = True
+    finish_probe_if_completed(done_pending)
+
+    live_pending = _PendingProbe(
+        probe=None,
+        shape_hash="h1",
+        sql="SELECT 1",
+        op_tag=None,
+        targets=(),
+        extras=_PendingExtras(),
+    )
+    finish_probe_if_completed(live_pending, hits=[True])
+    assert live_pending.completed is True
+
+    # _filter_non_strict & _strip_rollup_branches fast-path returns
+    b1 = SqlBranch(
+        branch_id="b1",
+        kind=SqlBranchKind.WHERE_PREDICATE,
+        outcome="true",
+        sql_fragment="x = 1",
+        description="d",
+    )
+    assert _filter_non_strict((b1,), [True]) == ((b1,), [True])
+    probe_no_rollup = SimpleNamespace(
+        branches=(SimpleNamespace(index=0, branch_id="b1", rollup_key=None),)
+    )
+    assert _strip_rollup_branches(probe_no_rollup, (b1,), [True]) == ((b1,), [True])
+
+    # Recorder nested exit out-of-order + rollup saturation check + _record_saturated_exec miss
+    r1 = SqlCoverageRecorder(SqlCoverageConfig(include_unexecuted_prepared=True))
+    r2 = SqlCoverageRecorder(SqlCoverageConfig())
+    r1.__enter__()
+    r2.__enter__()
+    # Exit r1 before r2 (non-LIFO branch in __exit__)
+    r1.__exit__(None, None, None)
+    r2.__exit__(None, None, None)
+
+    entry = _MutableQueryEntry(
+        _EntryMeta(
+            shape_hash="sh1", sql="SELECT 1", op_tag=None, branches=(b1,), unprobeable_reason=None
+        )
+    )
+    entry.record(op_tag=None, callsites=(), hits=[True], probe_error=None, count_execution=False)
+    assert entry.executions == 0
+    entry.record(op_tag=None, callsites=(), hits=[True], probe_error=None)
+    entry.rollup_hashes.append("missing_rollup")
+    r1._entries["sh1"] = entry
+    assert r1._is_saturated("sh1") is False
+    # Add covered rollup entry -> saturated True
+    r_entry = _MutableQueryEntry(
+        _EntryMeta(
+            shape_hash="missing_rollup",
+            sql="-- r",
+            op_tag="r",
+            branches=(b1,),
+            unprobeable_reason=None,
+        )
+    )
+    r_entry.record(op_tag="r", callsites=(), hits=[True], probe_error=None)
+    r1._entries["missing_rollup"] = r_entry
+    assert r1._is_saturated("sh1") is True
+    # _record_saturated_exec when shape_hash not in _entries
+    r1._record_saturated_exec(live_pending, ())
+
+    # _recorder_entry helpers: _table_def_callsite 2-tuple & 3-tuple & bad, plumbing/attributable
+    assert (
+        _table_def_callsite(SimpleNamespace(__name__="T", __pg_source_location__=("a.py", 3)))
+        is not None
+    )
+    assert (
+        _table_def_callsite(SimpleNamespace(__name__="T", __pg_source_location__=("a.py", 3, "fn")))
+        is not None
+    )
+    assert (
+        _table_def_callsite(SimpleNamespace(__name__="T", __pg_source_location__=(1, "x"))) is None
+    )
+    assert _is_plumbing_frame(Path(pgd.__file__).parent / "testing" / "_assertions.py") is True
+    assert _is_attributable_frame(Path(pgd.__file__).parent / "migrate" / "cli.py") is True
+    assert _is_attributable_frame(Path("/app/user_app.py")) is True
+
+
+def test_recorder_and_callsite_fallback_branches(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    from pgdorm.runtime._sql_cov._recorder import _relativize_callsite
+    from pgdorm.runtime._sql_cov._recorder_entry import capture_callsite
+    from pgdorm.runtime._sql_cov._sql_cov import _SCOPED_RECORDERS
+
+    # 1. _filter_non_strict and _strip_rollup_branches with hits=None
+    strict_b = SqlBranch(
+        branch_id="s1",
+        kind=SqlBranchKind.LIMIT_OFFSET,
+        outcome="truncated",
+        sql_fragment="LIMIT 1",
+        description="d",
+    )
+    normal_b = SqlBranch(
+        branch_id="n1",
+        kind=SqlBranchKind.WHERE_PREDICATE,
+        outcome="true",
+        sql_fragment="x = 1",
+        description="d",
+    )
+    assert _filter_non_strict((strict_b, normal_b), None) == ((normal_b,), None)
+    probe_rollup = SimpleNamespace(
+        branches=(
+            SimpleNamespace(index=0, branch_id="n1", rollup_key="table_filter:t:c"),
+            SimpleNamespace(index=1, branch_id="s1", rollup_key=None),
+        )
+    )
+    assert _strip_rollup_branches(probe_rollup, (normal_b, strict_b), None) == ((strict_b,), None)
+
+    # 2. Recorder __exit__ when self is absent from _SCOPED_RECORDERS
+    rec = SqlCoverageRecorder(SqlCoverageConfig(include_unexecuted_prepared=True, root=Path.cwd()))
+    rec.__enter__()
+    _SCOPED_RECORDERS.set(())
+    rec.__exit__(None, None, None)
+
+    # 3. _relativize_callsite with root=None vs Path
+    cs = SqlCallsite(file=str(Path.cwd() / "app.py"), line=10, function="f")
+    assert _relativize_callsite(cs, None) is cs
+    assert _relativize_callsite(cs, Path.cwd()).file == "app.py"
+
+    # 4. _track_prepared_exec + _collect_unexecuted_prepared (bad callsite & already-executed skip)
+    def_cs = SqlCallsite(
+        file=str(Path(__file__).resolve()), line=42, function="fn", is_definition=True
+    )
+    pend = _PendingProbe(
+        probe=None,
+        shape_hash="sh_prep",
+        sql="SELECT 1",
+        op_tag=None,
+        targets=(),
+        extras=_PendingExtras(param_names=("p",), def_callsite=def_cs),
+    )
+    rec._track_prepared_exec(pend)
+    fake_pq_bad = SimpleNamespace(_cov_def_callsite=("only_one",))
+    fake_pq_exec = SimpleNamespace(
+        _cov_def_callsite=(str(Path(__file__).resolve()), 42, "fn"),
+        param_names=("p",),
+    )
+    monkeypatch.setattr(
+        "pgdorm.runtime._sql_cov._recorder.registered_prepared_queries",
+        lambda: (fake_pq_bad, fake_pq_exec),
+    )
+    assert rec._collect_unexecuted_prepared() == []
+
+    # 5. _record_saturated_exec with missing rollup entry
+    ent = _MutableQueryEntry(
+        _EntryMeta(
+            shape_hash="sh_sat", sql="SELECT 1", op_tag=None, branches=(), unprobeable_reason=None
+        )
+    )
+    ent.rollup_hashes.append("absent_rollup")
+    rec._entries["sh_sat"] = ent
+    sat_pend = _PendingProbe(
+        probe=None, shape_hash="sh_sat", sql="SELECT 1", op_tag=None, targets=()
+    )
+    rec._record_saturated_exec(sat_pend, ())
+    assert ent.executions == 1
+
+    # 6. _table_def_callsite wrong tuple length & capture_callsite fallback path
+    assert (
+        _table_def_callsite(SimpleNamespace(__name__="T", __pg_source_location__=("only_one",)))
+        is None
+    )
+    pkg_root = Path(pgd.__file__).parent
+    f_internal2 = SimpleNamespace(
+        f_code=SimpleNamespace(co_filename=str(pkg_root / "enums.py"), co_name="p2"),
+        f_lineno=20,
+        f_back=None,
+    )
+    f_internal1 = SimpleNamespace(
+        f_code=SimpleNamespace(co_filename=str(pkg_root / "enums.py"), co_name="p1"),
+        f_lineno=10,
+        f_back=f_internal2,
+    )
+    f_synthetic = SimpleNamespace(
+        f_code=SimpleNamespace(co_filename="<string>", co_name="<module>"),
+        f_lineno=1,
+        f_back=f_internal1,
+    )
+    with monkeypatch.context() as mp:
+        mp.setattr(sys, "_getframe", lambda _depth=0: f_synthetic)
+        fb = capture_callsite()
+    assert fb is not None
+    assert fb.function == "p1"

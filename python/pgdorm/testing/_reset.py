@@ -37,8 +37,6 @@ def _table_schema_key(tbl: _AnyTable, default_schema: str) -> tuple[str, str]:
 def _is_resettable_table(tbl: _AnyTable) -> bool:
     if not (isinstance(tbl, type) and issubclass(tbl, Table)):
         return False
-    if issubclass(tbl, pgd.TypeTable):
-        return False
     if getattr(tbl, "__pg_abstract__", False):
         return False
     return not getattr(tbl, "__pg_read_only__", False)

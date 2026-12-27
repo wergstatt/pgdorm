@@ -111,8 +111,6 @@ def _func_is_non_null(node: FuncNode, ctx: NullContext) -> bool:
     bare = node.name.rsplit(".", 1)[-1].lower()
     if bare in ("lower", "upper") and len(node.args) == 1 and _is_range_expr(node.args[0], ctx):
         return False
-    if bare in ("coalesce", "greatest", "least"):
-        return any(is_non_null_expr(a, ctx) for a in node.args)
     if bare == "nullif":
         return False
     builtin = lookup_builtin_func(bare)

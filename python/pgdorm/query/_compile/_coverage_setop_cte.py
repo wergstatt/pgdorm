@@ -19,6 +19,20 @@ from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
+def _emit_query_probes(
+    query: object,
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    ctx: NullContext,
+    parts: list[ProbeCtePart],
+    render_subq: SubqRenderer,
+) -> None:
+    if isinstance(query, Select):
+        emit_select_probes(query, state, writer, ctx, parts, render_subq)
+    elif isinstance(query, SetOp):
+        emit_setop_probes(query, state, writer, ctx, parts, render_subq)
+
+
 def emit_setop_probes(
     stmt: SetOp[object],
     state: ProbeBuilderState,
@@ -37,10 +51,8 @@ def emit_setop_probes(
         _emit_intersect_probes(stmt, left_sql, right_sql, state, parts)
     else:
         _emit_except_probes(stmt, left_sql, right_sql, state, parts)
-    if isinstance(stmt.left, Select):
-        emit_select_probes(stmt.left, state, writer, ctx, parts, render_subq)
-    if isinstance(stmt.right, Select):
-        emit_select_probes(stmt.right, state, writer, ctx, parts, render_subq)
+    _emit_query_probes(stmt.left, state, writer, ctx, parts, render_subq)
+    _emit_query_probes(stmt.right, state, writer, ctx, parts, render_subq)
 
 
 def _emit_union_probes(
@@ -87,12 +99,11 @@ def _emit_union_probes(
     parts.append(
         ProbeCtePart(name=f"_cov_p{len(parts)}", sql=sql, branch_indices=[bl.index, br.index])
     )
-    if isinstance(stmt.left, Select):
-        emit_select_probes(stmt.left, state, writer, ctx, parts, render_subq)
-    if isinstance(stmt.right, Select) and not (
+    _emit_query_probes(stmt.left, state, writer, ctx, parts, render_subq)
+    if not (
         stmt.op is SetOpKind.UNION_ALL and stmt.limit_val is not None and not stmt.order_by_specs
     ):
-        emit_select_probes(stmt.right, state, writer, ctx, parts, render_subq)
+        _emit_query_probes(stmt.right, state, writer, ctx, parts, render_subq)
 
 
 def _emit_intersect_probes(
@@ -229,30 +240,28 @@ def emit_recursive_cte_probes(
             branch_indices=indices,
         )
     )
-    if isinstance(cte.base, Select):
-        emit_select_probes(cte.base, state, writer, ctx, parts, render_subq)
+    _emit_query_probes(cte.base, state, writer, ctx, parts, render_subq)
     # Probe recursive step over non-cycle rows only (matching PG's working table semantics!).
-    if isinstance(cte.step, Select):
-        rec_nn = infer_cte_not_null_cols(cte, ctx)
-        step_ctx = ctx.with_overrides(extra_not_null={cte.name: rec_nn, f"cte:{cte.name}": rec_nn})
-        if cte.cycle is not None:
-            cycle_col = quote_ident(cte.cycle.set_col)
-            non_cycle_name = f"_cov_nc_{cte.name}"
-            parts.append(
-                ProbeCtePart(
-                    name=non_cycle_name,
-                    sql=f"  SELECT * FROM {cte_ident} WHERE NOT ({cycle_col} IS TRUE)",  # noqa: S608
-                    branch_indices=[],
-                )
+    rec_nn = infer_cte_not_null_cols(cte, ctx)
+    step_ctx = ctx.with_overrides(extra_not_null={cte.name: rec_nn, f"cte:{cte.name}": rec_nn})
+    if cte.cycle is not None:
+        cycle_col = quote_ident(cte.cycle.set_col)
+        non_cycle_name = f"_cov_nc_{cte.name}"
+        parts.append(
+            ProbeCtePart(
+                name=non_cycle_name,
+                sql=f"  SELECT * FROM {cte_ident} WHERE NOT ({cycle_col} IS TRUE)",  # noqa: S608
+                branch_indices=[],
             )
-            step_writer = share_writer(
-                writer,
-                qualify=True,
-                alias_remap={**writer.alias_remap, cte.name: non_cycle_name},
-            )
-            emit_select_probes(cte.step, state, step_writer, step_ctx, parts, render_subq)
-        else:
-            emit_select_probes(cte.step, state, writer, step_ctx, parts, render_subq)
+        )
+        step_writer = share_writer(
+            writer,
+            qualify=True,
+            alias_remap={**writer.alias_remap, cte.name: non_cycle_name},
+        )
+        _emit_query_probes(cte.step, state, step_writer, step_ctx, parts, render_subq)
+    else:
+        _emit_query_probes(cte.step, state, writer, step_ctx, parts, render_subq)
 
 
 def emit_with_and_body_probes(
@@ -266,9 +275,7 @@ def emit_with_and_body_probes(
     explicit_ctes: list[Cte | RecursiveCte] = []
     body = stmt
     if isinstance(stmt, WithQuery):
-        for c in stmt.ctes:
-            if isinstance(c, (Cte, RecursiveCte)):
-                explicit_ctes.append(c)
+        explicit_ctes.extend(c for c in stmt.ctes if isinstance(c, (Cte, RecursiveCte)))
         body = stmt.query
     bound = {c.name for c in explicit_ctes}
     hoisted: list[Cte | RecursiveCte] = []
@@ -279,17 +286,14 @@ def emit_with_and_body_probes(
     parts: list[ProbeCtePart] = []
     for c in all_ctes:
         cte_nn = infer_cte_not_null_cols(c, cur_ctx)
-        if isinstance(c, Cte) and isinstance(c.query, Select):
-            emit_select_probes(c.query, state, writer, cur_ctx, parts, render_subq)
-        elif isinstance(c, RecursiveCte):
+        if isinstance(c, Cte):
+            _emit_query_probes(c.query, state, writer, cur_ctx, parts, render_subq)
+        else:
             emit_recursive_cte_probes(c, state, writer, cur_ctx, parts, render_subq)
         # Store CTE nullability under `cte:<name>` so shadowing CTEs never poison physical tables.
         cur_ctx = cur_ctx.with_overrides(extra_not_null={f"cte:{c.name}": cte_nn})
 
-    if isinstance(body, Select):
-        emit_select_probes(body, state, writer, cur_ctx, parts, render_subq)
-    elif isinstance(body, SetOp):
-        emit_setop_probes(body, state, writer, cur_ctx, parts, render_subq)
+    _emit_query_probes(body, state, writer, cur_ctx, parts, render_subq)
 
     user_cte_sql: str | None = None
     if all_ctes:

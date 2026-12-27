@@ -210,29 +210,13 @@ def _record_policy_with_check(
 
 def _bool_generated_cols(tbl: type[object]) -> list[tuple[ColBase, str]]:
     out: list[tuple[ColBase, str]] = []
-    seen: set[str] = set()
     for gen in getattr(tbl, "__pg_generated__", ()):
         col = getattr(gen, "col", None)
         if isinstance(col, ColBase) and str(getattr(col, "pg_type", "")).lower() in (
             "bool",
             "boolean",
         ):
-            seen.add(str(col.name))
             out.append((col, str(getattr(gen, "expr_sql", col.name))))
-    for col in getattr(tbl, "__pg_columns__", {}).values():
-        gen = getattr(col, "generated", None)
-        if (
-            isinstance(col, ColBase)
-            and gen is not None
-            and str(col.name) not in seen
-            and str(getattr(col, "pg_type", "")).lower() in ("bool", "boolean")
-        ):
-            expr_sql = getattr(gen, "expr_sql", None) or (
-                gen.expr.to_ddl_sql()
-                if hasattr(getattr(gen, "expr", None), "to_ddl_sql")
-                else col.name
-            )
-            out.append((col, str(expr_sql)))
     return out
 
 

@@ -244,7 +244,7 @@ def _target_conflict_cols(
     if explicit_targets:
         return [(explicit_targets, _has_nulls_not_distinct(table, explicit_targets))]
     sets: list[tuple[tuple[str, ...], bool]] = []
-    pk: tuple[str, ...] = tuple(getattr(table, "__pg_pk__", ()))
+    pk: tuple[str, ...] = tuple(getattr(table, "__pg_pk_order__", ()))
     if pk:
         sets.append((pk, False))
     for name, col in getattr(table, "__pg_columns__", {}).items():

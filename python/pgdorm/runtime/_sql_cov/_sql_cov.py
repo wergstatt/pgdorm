@@ -7,9 +7,23 @@ from collections.abc import Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from pgdorm.enums import SqlBranchKind
 from pgdorm.runtime._sql_cov._report_model import SqlBranch, SqlCallsite
+
+
+class _RecorderTarget(Protocol):
+    def _record_saturated_exec(
+        self, pending: _PendingProbe, callsites: tuple[SqlCallsite, ...]
+    ) -> None: ...
+    def _record_probe(
+        self,
+        pending: _PendingProbe,
+        callsites: tuple[SqlCallsite, ...],
+        hits: Sequence[bool] | None,
+        probe_error: str | None,
+    ) -> None: ...
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -54,7 +68,7 @@ class _PendingExtras:
     def_callsite: SqlCallsite | None = None
     table_cls: type[object] | None = None
     dml_verb: str | None = None
-    saturated_targets: tuple[tuple[object, tuple[SqlCallsite, ...]], ...] = ()
+    saturated_targets: tuple[tuple[_RecorderTarget, tuple[SqlCallsite, ...]], ...] = ()
     rollup_tables: dict[str, type[object]] | None = None
 
 
@@ -85,7 +99,7 @@ class _PendingProbe:
         shape_hash: str,
         sql: str,
         op_tag: str | None,
-        targets: tuple[tuple[object, tuple[SqlCallsite, ...]], ...],
+        targets: tuple[tuple[_RecorderTarget, tuple[SqlCallsite, ...]], ...],
         unprobeable_ack_reason: str | None = None,
         extras: _PendingExtras = _EMPTY_EXTRAS,
     ) -> None:

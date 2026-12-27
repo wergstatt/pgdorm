@@ -107,14 +107,14 @@ def _register_rollup_tables(
 
 def _is_shortcut_dml_call() -> bool:
     frame: FrameType | None = sys._getframe(1)
-    for _ in range(16):
-        if frame is None:
-            break
+    steps = 0
+    while frame is not None and steps < 16:
         fn = frame.f_code.co_name
         p = Path(frame.f_code.co_filename)
         if p.parent.name in ("_pool", "_exec") and fn in ("update", "delete"):
             return True
         frame = frame.f_back
+        steps += 1
     return False
 
 
@@ -311,8 +311,7 @@ def _merge_dml_result_hits(
 
 def _dispatch_saturated(pending: _PendingProbe) -> None:
     for rec, cs in pending.saturated_targets:
-        if isinstance(rec, SqlCoverageRecorder):
-            rec._record_saturated_exec(pending, cs)
+        rec._record_saturated_exec(pending, cs)
 
 
 def finish_probe(
@@ -342,8 +341,7 @@ def finish_probe(
         else None
     )
     for rec, cs in pending.targets:
-        if isinstance(rec, SqlCoverageRecorder):
-            rec._record_probe(pending, cs, merged_hits, probe_error)
+        rec._record_probe(pending, cs, merged_hits, probe_error)
 
 
 def finish_probe_if_completed(

@@ -50,6 +50,10 @@ def _as_node(expr: object) -> ExprNode | None:
     return None
 
 
+def expr_nodes(items: Sequence[object]) -> list[ExprNode]:
+    return [n for item in items if (n := _as_node(item)) is not None]
+
+
 type SubqRenderer = Callable[[SqlWriter, object, bool], str]
 
 
@@ -297,6 +301,7 @@ __all__ = [
     "combine_guard",
     "contains_aggregate_or_window",
     "direct_children",
+    "expr_nodes",
     "flatten_bool_chain",
     "replace_nodes_by_eq",
     "replace_nodes_by_id",

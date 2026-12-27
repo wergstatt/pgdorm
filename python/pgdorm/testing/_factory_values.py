@@ -10,7 +10,7 @@ from pgdorm.testing._root import pgd
 
 
 def _max_len_of(col: object) -> int | None:
-    max_len = getattr(col, "max_len", None)
+    max_len = getattr(col, "max_length", None)
     if isinstance(max_len, int) and max_len > 0:
         return max_len
     pg_type = str(getattr(col, "pg_type", "")).lower()
@@ -104,16 +104,7 @@ def _synth_interval(col: object, seq: int) -> object:
 def _synth_enum_or_type_table(col: object) -> object | None:
     py_type = getattr(col, "py_type", None)
     if isinstance(py_type, type) and issubclass(py_type, IntEnum):
-        members = list(py_type)
-        if members:
-            return members[0]
-    fk_ref = getattr(col, "fk_target", None)
-    if isinstance(fk_ref, type) and issubclass(fk_ref, pgd.TypeTable):
-        enum_cls = getattr(fk_ref, "__pg_enum__", None)
-        if isinstance(enum_cls, type) and issubclass(enum_cls, IntEnum):
-            members = list(enum_cls)
-            if members:
-                return members[0]
+        return next(iter(py_type), None)
     return None
 
 

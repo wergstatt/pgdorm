@@ -18,19 +18,18 @@ class FkSlot:
     is_unique_fk: bool
 
 
-def _all_live_tables() -> list[type[Table]]:
-    found: list[type[Table]] = []
-    stack: list[type[Table]] = list(pgd.Table.__subclasses__())
-    seen: set[type[Table]] = set()
+def _walk_subclasses[T](root: type[T]) -> list[type[T]]:
+    found: list[type[T]] = []
+    stack: list[type[T]] = list(root.__subclasses__())
     while stack:
         cls = stack.pop()
-        if cls in seen:
-            continue
-        seen.add(cls)
-        if not issubclass(cls, pgd.TypeTable):
-            found.append(cls)
+        found.append(cls)
         stack.extend(cls.__subclasses__())
-    return found
+    return list(dict.fromkeys(found))
+
+
+def _all_live_tables() -> list[type[Table]]:
+    return _walk_subclasses(pgd.Table)
 
 
 def _table_key(tbl: type[Table]) -> tuple[str | None, str]:
@@ -66,8 +65,6 @@ def is_sti_root_table(cls: type[Table]) -> bool:
     if getattr(cls, "__pg_sti_root__", None) is not None:
         return False
     if getattr(cls, "__pg_variants__", None):
-        return True
-    if getattr(cls, "__pg_discriminator_col__", None) is not None:
         return True
     cols: dict[str, object] = getattr(cls, "__pg_columns__", {})
     return any(
@@ -115,8 +112,7 @@ def _unique_col_sets(tbl: type[Table]) -> list[frozenset[str]]:
         if getattr(c, "unique", False):
             sets.append(frozenset((name,)))
     for uq in getattr(tbl, "__pg_resolved_uniques__", ()):
-        ucols = getattr(uq, "columns", ())
-        if ucols:
+        if ucols := getattr(uq, "columns", ()):
             sets.append(frozenset(ucols))
     return sets
 
@@ -128,37 +124,15 @@ def _is_fk_unique(fk_cols: tuple[str, ...], uq_sets: list[frozenset[str]]) -> bo
 
 def _all_live_type_tables() -> set[tuple[str | None, str]]:
     found: set[tuple[str | None, str]] = set()
-    stack: list[type[object]] = list(pgd.TypeTable.__subclasses__())
-    seen: set[type[object]] = set()
-    while stack:
-        cls = stack.pop()
-        if cls in seen:
-            continue
-        seen.add(cls)
+    for cls in _walk_subclasses(pgd.TypeTable):
         tbl_name = getattr(cls, "__pg_table__", None)
         if isinstance(tbl_name, str) and tbl_name:
             found.add((getattr(cls, "__pg_schema__", None), tbl_name))
-        stack.extend(cls.__subclasses__())
     return found
 
 
-def _col_fk_target(col: object) -> object:
-    target = getattr(col, "fk_target", None)
-    if target is not None:
-        return target
-    fk_spec = getattr(col, "fk", None)
-    return getattr(fk_spec, "target", None) if fk_spec is not None else None
-
-
 def _is_type_table_fk(child: type[Table], fk: object) -> bool:
-    cols: dict[str, object] = getattr(child, "__pg_columns__", {})
-    for col_name in getattr(fk, "columns", ()):
-        target = _col_fk_target(cols.get(col_name))
-        if isinstance(target, type) and issubclass(target, pgd.TypeTable):
-            return True
-    ref_table = getattr(fk, "ref_table", None)
-    if not isinstance(ref_table, str):
-        return False
+    ref_table = str(getattr(fk, "ref_table", ""))
     ref_schema = getattr(fk, "ref_schema", None)
     eff_schema = ref_schema if ref_schema is not None else getattr(child, "__pg_schema__", None)
     live_tt = _all_live_type_tables()

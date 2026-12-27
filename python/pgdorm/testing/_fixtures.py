@@ -7,6 +7,7 @@ import warnings
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from enum import IntEnum
 from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit, urlunsplit
@@ -17,7 +18,8 @@ from pgdorm.testing._reset import _flatten_reset_items
 from pgdorm.testing._root import pgd
 from pgdorm.typing import FrozenRegistry, Pool, PoolMode, Registry, SqlCoverageRecorder, Table
 
-type _SchemaInput = Registry | FrozenRegistry | Sequence[type[Table]]
+type _TableOrType = type[Table | IntEnum]
+type _SchemaInput = Registry | FrozenRegistry | Sequence[_TableOrType]
 type _SetupCallback = Callable[[Pool], Awaitable[None]]
 
 
@@ -26,17 +28,14 @@ def _replace_dsn_db(dsn: str, db_name: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, f"/{db_name}", parts.query, parts.fragment))
 
 
-def _normalize_schema_tables(tables: _SchemaInput) -> tuple[type[Table], ...]:
+def _normalize_schema_tables(tables: _SchemaInput) -> tuple[_TableOrType, ...]:
     if isinstance(tables, (Registry, FrozenRegistry)):
-        return tuple(t for t in tables.tables if issubclass(t, Table))
+        return tuple(t for t in tables.tables if issubclass(t, (Table, pgd.TypeTable)))
     return tuple(tables)
 
 
 def _check_pool_leaks(pool: Pool, *, check_leaks: bool, strict_leaks: bool, label: str) -> None:
-    if not check_leaks:
-        return
-    in_use = pool.stats().connections_in_use
-    if in_use <= 0:
+    if not check_leaks or (in_use := pool.stats().connections_in_use) <= 0:
         return
     msg = f"{label} exited with {in_use} connection(s) still checked out."
     if strict_leaks:
@@ -73,7 +72,7 @@ class TestDB(Pool):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _IsolationConfig:
-    tables: tuple[type[Table], ...] = ()
+    tables: tuple[_TableOrType, ...] = ()
     setup: _SetupCallback | None = None
     max_size: int = 4
     pool_mode: PoolMode = PoolMode.DIRECT
@@ -86,7 +85,7 @@ class _IsolationConfig:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _TemplateSpec:
     dsn: str
-    tables: tuple[type[Table], ...]
+    tables: tuple[_TableOrType, ...]
     setup: _SetupCallback | None
     pool_mode: PoolMode
     template_name: str | None
@@ -94,9 +93,7 @@ class _TemplateSpec:
 
 
 async def _apply_tables_and_setup(
-    pool: Pool,
-    tables: tuple[type[Table], ...],
-    setup: _SetupCallback | None,
+    pool: Pool, tables: tuple[_TableOrType, ...], setup: _SetupCallback | None
 ) -> None:
     if tables:
         await pool.create_all(*tables)
@@ -115,8 +112,7 @@ async def _open_with_cleanup(
     run_setup: bool,
     cleanup: Callable[[], Awaitable[object]],
 ) -> AsyncGenerator[TestDB]:
-    failed = False
-    pool: Pool | None = None
+    failed, pool = False, None
     try:
         pool = await pool_coro
         if run_setup:
@@ -134,8 +130,9 @@ async def _open_with_cleanup(
                 )
             finally:
                 await pool.close()
-        is_fail = failed or (cfg.is_failed is not None and cfg.is_failed())
-        if not (is_fail and cfg.keep_on_failure):
+        if not (
+            (failed or (cfg.is_failed is not None and cfg.is_failed())) and cfg.keep_on_failure
+        ):
             with SqlCoverageRecorder.pause(), contextlib.suppress(Exception):
                 await cleanup()
 
@@ -146,10 +143,11 @@ async def _open_isolated_schema(
 ) -> AsyncGenerator[TestDB]:
     with SqlCoverageRecorder.pause():
         await admin.create_schema(schema_name)
+    coro = pgd.Pool.connect(
+        dsn, max_size=cfg.max_size, search_path=schema_name, pool_mode=cfg.pool_mode
+    )
     async with _open_with_cleanup(
-        pgd.Pool.connect(
-            dsn, max_size=cfg.max_size, search_path=schema_name, pool_mode=cfg.pool_mode
-        ),
+        coro,
         cfg,
         dsn=dsn,
         schema=schema_name,
@@ -162,18 +160,14 @@ async def _open_isolated_schema(
 
 @asynccontextmanager
 async def _open_isolated_database(
-    admin: Pool,
-    dsn: str,
-    db_name: str,
-    cfg: _IsolationConfig,
-    *,
-    template: str | None = None,
+    admin: Pool, dsn: str, db_name: str, cfg: _IsolationConfig, *, template: str | None = None
 ) -> AsyncGenerator[TestDB]:
     with SqlCoverageRecorder.pause():
         await admin.create_database(db_name, template=template)
     db_dsn = _replace_dsn_db(dsn, db_name)
+    coro = pgd.Pool.connect(db_dsn, max_size=cfg.max_size, pool_mode=cfg.pool_mode)
     async with _open_with_cleanup(
-        pgd.Pool.connect(db_dsn, max_size=cfg.max_size, pool_mode=cfg.pool_mode),
+        coro,
         cfg,
         dsn=db_dsn,
         schema=None,
@@ -181,6 +175,20 @@ async def _open_isolated_database(
         run_setup=template is None,
         cleanup=lambda: admin.drop_database(db_name, if_exists=True, force=True),
     ) as db:
+        yield db
+
+
+@asynccontextmanager
+async def _open_clone(
+    admin: Pool, dsn: str, cfg: _IsolationConfig, *, can_create_db: bool, template_name: str | None
+) -> AsyncGenerator[TestDB]:
+    suffix = uuid4().hex[:12]
+    cm = (
+        _open_isolated_database(admin, dsn, f"pgdorm_iso_{suffix}", cfg, template=template_name)
+        if can_create_db and template_name is not None
+        else _open_isolated_schema(admin, dsn, f"t_{suffix}", cfg)
+    )
+    async with cm as db:
         yield db
 
 
@@ -231,14 +239,11 @@ class TemplateDatabase:
         setup: _SetupCallback | None = None,
         pool_mode: PoolMode = PoolMode.DIRECT,
     ) -> None:
-        self._dsn = dsn
-        self._tables = _normalize_schema_tables(tables)
-        self._setup = setup
-        self._pool_mode = pool_mode
+        self._dsn, self._tables = dsn, _normalize_schema_tables(tables)
+        self._setup, self._pool_mode = setup, pool_mode
         self._admin: Pool | None = None
         self._name: str | None = None
-        self._can_create_db = False
-        self._entered = False
+        self._can_create_db = self._entered = False
 
     @property
     def name(self) -> str | None:
@@ -246,8 +251,7 @@ class TemplateDatabase:
 
     async def __aenter__(self) -> Self:
         admin = await pgd.Pool.connect(self._dsn, max_size=2)
-        self._admin = admin
-        tpl_name = f"pgdorm_tpl_{uuid4().hex[:12]}"
+        self._admin, tpl_name = admin, f"pgdorm_tpl_{uuid4().hex[:12]}"
         try:
             if self._pool_mode is PoolMode.DIRECT:
                 try:
@@ -259,8 +263,7 @@ class TemplateDatabase:
                         with SqlCoverageRecorder.pause():
                             await _apply_tables_and_setup(tpl_pool, self._tables, self._setup)
                 except pgd.InsufficientPrivilegeError:
-                    self._name = None
-                    self._can_create_db = False
+                    self._name, self._can_create_db = None, False
                 else:
                     self._can_create_db = True
         except BaseException:
@@ -307,14 +310,9 @@ class TemplateDatabase:
             check_leaks=check_leaks,
             strict_leaks=strict_leaks,
         )
-        suffix = uuid4().hex[:12]
-        if self._can_create_db and self._name is not None:
-            async with _open_isolated_database(
-                self._admin, self._dsn, f"pgdorm_iso_{suffix}", cfg, template=self._name
-            ) as db:
-                yield db
-            return
-        async with _open_isolated_schema(self._admin, self._dsn, f"t_{suffix}", cfg) as db:
+        async with _open_clone(
+            self._admin, self._dsn, cfg, can_create_db=self._can_create_db, template_name=self._name
+        ) as db:
             yield db
 
 
@@ -338,16 +336,13 @@ async def _clone_template_spec(
         strict_leaks=strict_leaks,
         is_failed=is_failed,
     )
-    suffix = uuid4().hex[:12]
-    async with await pgd.Pool.connect(spec.dsn, max_size=2) as admin:
-        if spec.can_create_db and spec.template_name is not None:
-            async with _open_isolated_database(
-                admin, spec.dsn, f"pgdorm_iso_{suffix}", cfg, template=spec.template_name
-            ) as db:
-                yield db
-            return
-        async with _open_isolated_schema(admin, spec.dsn, f"t_{suffix}", cfg) as db:
-            yield db
+    async with (
+        await pgd.Pool.connect(spec.dsn, max_size=2) as admin,
+        _open_clone(
+            admin, spec.dsn, cfg, can_create_db=spec.can_create_db, template_name=spec.template_name
+        ) as db,
+    ):
+        yield db
 
 
 async def _drop_template_spec(spec: _TemplateSpec) -> None:
@@ -392,9 +387,12 @@ def make_db_fixtures(
         basetemp_fn = getattr(tmp_path_factory, "getbasetemp", None)
         if not callable(basetemp_fn):
             raise TypeError("tmp_path_factory.getbasetemp is not callable")
-        lock_dir = Path(str(basetemp_fn())).parent
         with _shared_postgres_dsn(
-            lock_dir, dsn=cli_dsn, image=image, command=command, worker_id=worker_id
+            Path(str(basetemp_fn())).parent,
+            dsn=cli_dsn,
+            image=image,
+            command=command,
+            worker_id=worker_id,
         ) as active_dsn:
             yield active_dsn
 

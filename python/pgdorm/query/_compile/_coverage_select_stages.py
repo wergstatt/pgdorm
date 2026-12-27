@@ -10,7 +10,7 @@ from pgdorm.query._compile._coverage_expr import (
     extract_predicate_branches,
     extract_value_expr_branches,
 )
-from pgdorm.query._compile._coverage_expr_walk import replace_nodes_by_eq
+from pgdorm.query._compile._coverage_expr_walk import expr_nodes, replace_nodes_by_eq
 from pgdorm.query._compile._coverage_joins import ProbeCtePart, wrap_array_cte
 from pgdorm.query._compile._coverage_nullability import (
     NullContext,
@@ -22,12 +22,7 @@ from pgdorm.query._compile._writer import SqlWriter
 
 def compound_group_by_nodes(stmt: Select[object]) -> list[ExprNode]:
     """Return non-column `GROUP BY` expressions (probed pre-aggregation to avoid 42803)."""
-    out: list[ExprNode] = []
-    for gb in stmt.group_by_items:
-        node = _as_node(gb)
-        if node is not None and not isinstance(node, ColNode):
-            out.append(node)
-    return out
+    return [n for n in expr_nodes(stmt.group_by_items) if not isinstance(n, ColNode)]
 
 
 def _render_group_by(
@@ -143,10 +138,8 @@ def emit_order_by_stage(
     items: list[ProbeItem] = []
     env = ExprExtractEnv(state=state, writer=writer, ctx=ctx, items=items)
     where_guard = f"({writer.render_expr(where_node)}) IS TRUE" if where_node is not None else None
-    for spec in stmt.order_by_specs:
-        node = _as_node(spec.expr)
-        if node is not None:
-            extract_value_expr_branches(node, env=env, guard_sql=where_guard)
+    for node in expr_nodes([spec.expr for spec in stmt.order_by_specs]):
+        extract_value_expr_branches(node, env=env, guard_sql=where_guard)
     if items:
         parts.append(wrap_array_cte(len(parts), items, base_from))
 
@@ -187,10 +180,8 @@ def emit_bounded_stage6(
     """Stage 6: probe projected expressions after DISTINCT / ORDER BY / LIMIT / OFFSET."""
     items: list[ProbeItem] = []
     env = ExprExtractEnv(state=state, writer=writer, ctx=ctx, items=items)
-    for col in stmt.explicit_columns:
-        node = _as_node(col)
-        if node is not None:
-            extract_value_expr_branches(node, env=env)
+    for node in expr_nodes(stmt.explicit_columns):
+        extract_value_expr_branches(node, env=env)
     if not items:
         return
     dist_prefix, inner_cols, ob_sql = _stage6_clauses(stmt, writer, items)

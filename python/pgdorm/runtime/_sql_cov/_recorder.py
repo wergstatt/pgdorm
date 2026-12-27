@@ -53,6 +53,17 @@ _STRICT_ONLY_KINDS = frozenset(
 )
 
 
+def _relativize_callsite(cs: SqlCallsite, root_path: Path | None) -> SqlCallsite:
+    if root_path is None:
+        return cs
+    return SqlCallsite(
+        file=_normalize_path_posix(cs.file, root_path),
+        line=cs.line,
+        function=cs.function,
+        is_definition=cs.is_definition,
+    )
+
+
 def _is_strict_only_branch(branch: SqlBranch) -> bool:
     if branch.kind in _STRICT_ONLY_KINDS:
         return True
@@ -358,16 +369,7 @@ class SqlCoverageRecorder:
             if inspected.shape_hash in seen_hashes:
                 continue
             seen_hashes.add(inspected.shape_hash)
-            out_cs = (
-                SqlCallsite(
-                    file=_normalize_path_posix(def_cs.file, self._root_path),
-                    line=def_cs.line,
-                    function=def_cs.function,
-                    is_definition=True,
-                )
-                if self._root_path is not None
-                else def_cs
-            )
+            out_cs = _relativize_callsite(def_cs, self._root_path)
             out.append(
                 SqlQueryCoverage(
                     shape_hash=inspected.shape_hash,

@@ -1,0 +1,737 @@
+"""Unit tests for SQL coverage AST extraction, nullability, safety, DML, joins, and subqueries."""
+
+from types import SimpleNamespace
+
+import pytest
+
+import pgdorm as pgd
+from pgdorm.enums import JoinKind, LateralJoinKind, UniqueNulls
+from pgdorm.model import (
+    AtTimeZoneNode,
+    BetweenNode,
+    BoolCombineNode,
+    CaseNode,
+    CastNode,
+    ColNode,
+    CompareNode,
+    ExcludedNode,
+    Expr,
+    ExprNode,
+    FuncNode,
+    InAnyNode,
+    InSubqueryNode,
+    LitNode,
+    OldNewNode,
+    ParamNode,
+    SubqueryNode,
+    TupleNode,
+    UnaryOpNode,
+)
+from pgdorm.query._ast import CteRef, FuncSource, JoinSpec, Merge
+from pgdorm.query._compile._coverage_dml import (
+    _has_nulls_not_distinct,
+    _rewrite_excluded_to_s,
+    _target_conflict_cols,
+)
+from pgdorm.query._compile._coverage_expr_walk import (
+    _as_node,
+    collect_subquery_nodes,
+    direct_children,
+    replace_nodes_by_eq,
+    replace_nodes_by_id,
+    substitute_col_exprs,
+)
+from pgdorm.query._compile._coverage_extract import (
+    _render_subquery_cb,
+    inspect_compiled_coverage,
+)
+from pgdorm.query._compile._coverage_joins import render_cov_join_clause, render_from_source
+from pgdorm.query._compile._coverage_nullability import (
+    NullContext,
+    _col_key_of,
+    _is_range_expr,
+    compute_grouping_nullified_cols,
+    infer_cte_not_null_cols,
+    is_non_null_expr,
+)
+from pgdorm.query._compile._coverage_safety import check_probe_safety, has_unknown_functions
+from pgdorm.query._compile._coverage_select_stages import _render_group_by
+from pgdorm.query._compile._coverage_subquery import is_correlated_select
+from pgdorm.query._compile._writer import SqlWriter
+from pgdorm.query._internal import compile_statement
+from tests.test_support.dorm import Booking, Dormitory, Guest, Region, Room
+
+
+def prepare_coverage_probe(stmt: object, spec: object = None) -> object:
+    try:
+        compiled = compile_statement(stmt)
+    except ValueError, TypeError, pgd.QueryBuildError:
+        compiled = SimpleNamespace(stmt_ast=stmt, params=(), param_names=(), search_path=None)
+    return inspect_compiled_coverage(compiled, spec)
+
+
+class CovItem(pgd.Table, schema="cov_comp_edge"):
+    cov_item_id: int = pgd.pk()
+    code: str | None = None
+    tag: str | None = None
+    score: int = 0
+
+    @classmethod
+    def __constraints__(cls) -> tuple[object, ...]:
+        return (pgd.Unique(cls.code, nulls=UniqueNulls.NOT_DISTINCT),)
+
+
+def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> None:
+    # 1. INSERT with Expr value triggers _values_source_cte_sql
+    expr_row = CovItem(code=pgd.func.lower("ABC"), tag="t1", score=1)
+    ins_expr = pgd.insert(CovItem).values(expr_row).on_conflict_do_nothing(CovItem.code)
+    probe = prepare_coverage_probe(
+        ins_expr,
+        spec={"not_null_cols": (), "range_cols": (), "safe_functions": (), "strict": False},
+    )
+    assert probe.probe_sql is not None
+    assert "VALUES" in probe.probe_sql
+
+    # 2. INSERT with empty rows via InsertMany
+    ins_empty = pgd.insert_many(CovItem, [])
+    probe_empty = prepare_coverage_probe(ins_empty)
+    assert probe_empty.probe_sql is None or "WHERE false" in probe_empty.probe_sql
+
+    # 3. NULLS NOT DISTINCT constraint & index helpers + ON CONFLICT DO NOTHING
+    assert _has_nulls_not_distinct(CovItem, ("code",)) is True
+    fake_nnd_ix = SimpleNamespace(
+        __pg_resolved_uniques__=(),
+        __pg_resolved_indexes__=(
+            SimpleNamespace(unique=True, columns=("tag",), nulls_not_distinct=True),
+        ),
+    )
+    assert _has_nulls_not_distinct(fake_nnd_ix, ("tag",)) is True
+    assert len(_target_conflict_cols(CovItem, ())) >= 2
+
+    ins_do_nothing_any = (
+        pgd.insert(CovItem).values(CovItem(code="c1", tag="t1", score=1)).on_conflict_do_nothing()
+    )
+    p_any = prepare_coverage_probe(ins_do_nothing_any)
+    assert p_any.probe_sql is not None
+
+    # 4. ON CONFLICT DO UPDATE with compound EXCLUDED where + FuncNode + literal assignment
+    ins_upsert = (
+        pgd.insert(CovItem)
+        .values(CovItem(code="c1", tag="t1", score=5))
+        .on_conflict_do_update(
+            CovItem.code,
+            score=99,
+            where=(
+                (pgd.excluded(CovItem.score) > 1)
+                & (pgd.excluded(CovItem.score) < 100)
+                & (pgd.func.lower(pgd.excluded(CovItem.tag)) == "t1")
+            ),
+        )
+    )
+    p_up = prepare_coverage_probe(ins_upsert)
+    assert p_up.probe_sql is not None
+
+    # Direct _rewrite_excluded_to_s on BoolCombineNode & FuncNode
+    ex = ExcludedNode(name="score")
+    rewritten = _rewrite_excluded_to_s(
+        BoolCombineNode(op="AND", items=(FuncNode(name="abs", args=(ex,)),))
+    )
+    assert isinstance(rewritten, BoolCombineNode)
+
+    # 5. UpdateMany returns empty PreparedProbe & is safe
+    um = pgd.update_many(CovItem, [CovItem(cov_item_id=1, score=2)], fields=(CovItem.score,))
+    assert check_probe_safety(um) is None
+    assert prepare_coverage_probe(um).branches == ()
+
+
+def test_expr_walk_and_any_param_edge_cases() -> None:
+    c = ColNode(table="g", name="score")
+    lit1 = LitNode(value=1)
+    lit2 = LitNode(value=2)
+    btw = BetweenNode(expr=c, low=lit1, high=lit2, negated=False)
+    atz = AtTimeZoneNode(expr=c, tz=LitNode(value="UTC"))
+    tup = TupleNode(items=(c, lit1))
+    un = UnaryOpNode(op="-", operand=c)
+    bc = BoolCombineNode(op="AND", items=(CompareNode(op="=", left=c, right=lit1),))
+    fn = FuncNode(name="abs", args=(c,))
+    cs = CaseNode(whens=((CompareNode(op="=", left=c, right=lit1), lit2),), else_expr=lit1)
+    insq = InSubqueryNode(left=c, payload=pgd.select(Region), negated=False)
+
+    assert _as_node(c) is c
+    assert direct_children(btw) == [c, lit1, lit2]
+    assert direct_children(atz) == [c, LitNode(value="UTC")]
+    assert direct_children(tup) == [c, lit1]
+    assert direct_children(insq) == [c]
+
+    found: list[ExprNode] = []
+    collect_subquery_nodes(insq, found)
+    collect_subquery_nodes(insq, found)  # duplicate branch
+    assert len(found) == 1
+
+    subs: dict[str, ExprNode] = {"score": lit2}
+    assert isinstance(substitute_col_exprs(un, subs), UnaryOpNode)
+    assert isinstance(substitute_col_exprs(bc, subs), BoolCombineNode)
+    assert isinstance(substitute_col_exprs(fn, subs), FuncNode)
+    assert isinstance(replace_nodes_by_id(un, {id(c): lit2}), UnaryOpNode)
+    assert isinstance(replace_nodes_by_eq(bc, [(c, lit2)]), BoolCombineNode)
+    assert isinstance(replace_nodes_by_eq(un, [(c, lit2)]), UnaryOpNode)
+    assert isinstance(replace_nodes_by_eq(cs, [(c, lit2)]), CaseNode)
+
+    # = ANY(param) with scalar pg_type (non-[]) and with pg_type=None
+    q_any_scalar = pgd.select(Guest).where(Guest.email.in_any(pgd.param("emails", str)))
+    assert prepare_coverage_probe(q_any_scalar).branches
+
+    # Direct InAnyNode with ParamNode(pg_type=None)
+    p_none = ParamNode(name="p", pg_type=None)
+    q_any_none = pgd.select(Guest).where(
+        Expr(InAnyNode(left=Guest.email.node, right=p_none, negated=False))
+    )
+    assert prepare_coverage_probe(q_any_none).branches
+
+
+def test_extract_wrappers_joins_merge_and_sugar_edge_cases() -> None:
+    # PreparedQuery, BoundQuery, and WithQuery(Returning) unwrapping
+    pq = pgd.prepare(pgd.select(Guest).where(Guest.country == pgd.param("c", str)))
+    assert prepare_coverage_probe(pq).branches
+    assert prepare_coverage_probe(pq.bind("PT")).branches
+
+    # Subquery callback: SetOp, WithQuery, and unsupported TypeError
+    w = SqlWriter()
+    s1 = pgd.select(Region).columns(Region.code).where(Region.code == "EU")
+    s2 = pgd.select(Region).columns(Region.code).where(Region.code == "AF")
+    setop_q = s1.union(s2)
+    assert "UNION" in _render_subquery_cb(w, setop_q, False)
+    cte_r = pgd.cte("r_cte", s1)
+    wq = pgd.with_(cte_r, query=pgd.select(cte_r).columns(cte_r.col("code")))
+    assert "WITH" in _render_subquery_cb(w, wq, False)
+    with pytest.raises(TypeError, match="Unsupported read subquery AST"):
+        _render_subquery_cb(w, object(), False)
+
+    # SetOp chained (nested SetOp inside SetOp) + SetOp inside CTE
+    s3 = pgd.select(Region).columns(Region.code).where(Region.code == "AS")
+    chained = setop_q.intersect(s3)
+    assert prepare_coverage_probe(chained).probe_sql is not None
+    cte_setop = pgd.cte("u_cte", setop_q)
+    assert (
+        prepare_coverage_probe(
+            pgd.with_(cte_setop, query=pgd.select(cte_setop).columns(cte_setop.col("code")))
+        ).probe_sql
+        is not None
+    )
+
+    # Joins: FuncSource, RIGHT JOIN, FULL JOIN, LEFT JOIN USING, CROSS JOIN, INNER LATERAL
+    fs = FuncSource(func_expr=pgd.func.generate_series(1, 3), alias_name="gs")
+    assert "generate_series" in render_from_source(SqlWriter(), fs)
+    with pytest.raises(Exception, match="Unsupported coverage FROM source"):
+        render_from_source(SqlWriter(), object())
+
+    q_right = (
+        pgd.select(Dormitory)
+        .columns(Dormitory.code, Room.number)
+        .right_join(Room, on=Dormitory.dormitory_id == Room.dormitory_id)
+    )
+    assert "_cov_jl" in (prepare_coverage_probe(q_right).probe_sql or "")
+    q_using = pgd.select(Dormitory).columns(Dormitory.code, Room.number).left_join(Room)
+    assert "USING" in (prepare_coverage_probe(q_using).probe_sql or "")
+    q_cross = pgd.select(Dormitory).columns(Dormitory.code, Region.code).cross_join(Region)
+    assert prepare_coverage_probe(q_cross).branches == ()
+
+    # render_cov_join_clause with alias_remap + ON None (cross/true)
+    w_remap = SqlWriter(alias_remap={"c1": "_cov_nc_c1"})
+    fake_join = JoinSpec(kind=JoinKind.INNER, target=CteRef(name="c1"))
+    assert "ON true" in render_cov_join_clause(w_remap, fake_join)
+
+    # INNER lateral join (non-LEFT)
+    lat_sub = (
+        pgd.select(Room)
+        .columns(Room.room_id)
+        .where(Room.dormitory_id == Dormitory.dormitory_id)
+        .limit(1)
+    )
+    q_lat_inner = (
+        pgd.select(Dormitory)
+        .columns(Dormitory.code)
+        .join_lateral(pgd.lateral(lat_sub, alias="lat_r"))
+    )
+    assert prepare_coverage_probe(q_lat_inner).probe_sql is not None
+
+    # semi_join with explicit on= expression
+    q_semi = (
+        pgd.select(Dormitory)
+        .columns(Dormitory.code)
+        .semi_join(Room, on=Room.dormitory_id == Dormitory.dormitory_id)
+    )
+    assert prepare_coverage_probe(q_semi).probe_sql is not None
+
+    # SELECT DISTINCT ... ORDER BY ... LIMIT (triggers stage-6 distinct + order_by projection)
+    q_dist_ob = (
+        pgd.select(Guest)
+        .columns(pgd.coalesce(Guest.country, "XX"))
+        .distinct()
+        .where(Guest.peanut_points > 0)
+        .order_by(Guest.country)
+        .limit(5)
+    )
+    assert "_cov_ob0" in (prepare_coverage_probe(q_dist_ob).probe_sql or "")
+    assert _render_group_by(pgd.select(Guest).columns(Guest.country), SqlWriter()) == ""
+
+    # MERGE: Select source, on_never, custom on_pred, literal assignment, and empty when_clauses
+    m_sel = (
+        pgd.merge(Guest)
+        .using(pgd.select(Guest).columns(Guest.email, Guest.last_name))
+        .on(Guest.email)
+        .when_matched_update(peanut_points=pgd.lit(10))
+    )
+    assert prepare_coverage_probe(m_sel).probe_sql is not None
+    m_never = pgd.merge(Guest).using(Guest).on_never().when_not_matched_do_nothing()
+    assert prepare_coverage_probe(m_never).probe_sql is not None
+    m_pred = Merge(
+        table=Guest,
+        source=Guest,
+        on_pred=(Guest.email == Guest.email),
+        when_clauses=m_sel.when_clauses,
+    )
+    assert prepare_coverage_probe(m_pred).probe_sql is not None
+    m_empty = Merge(table=Guest, source=Guest, when_clauses=())
+    assert prepare_coverage_probe(m_empty).branches == ()
+
+
+def test_nullability_safety_and_subquery_edge_cases() -> None:
+    # Nullability: range_cols, CastNode range, unqualified ColNode, coalesce, ExcludedNode,
+    # OldNewNode, AtTimeZoneNode, BetweenNode, BoolCombineNode, GroupingSets, CteRef, SetOp,
+    # sourceless Select
+    ctx = NullContext(
+        not_null_cols={"g": frozenset({"score", "ts"})},
+        range_cols={"g": frozenset({"stay"})},
+        default_table="g",
+        excluded_table="g",
+    )
+    assert _is_range_expr(ColNode(table="g", name="stay"), ctx) is True
+    assert (
+        _is_range_expr(CastNode(expr=ColNode(table="g", name="x"), pg_type="int4range"), ctx)
+        is True
+    )
+    assert (
+        is_non_null_expr(
+            ColNode(table=None, name="score"),
+            NullContext(not_null_cols={"g": frozenset({"score"})}),
+        )
+        is True
+    )
+    assert (
+        is_non_null_expr(
+            FuncNode(
+                name="coalesce",
+                args=(ColNode(table="g", name="missing"), ColNode(table="g", name="score")),
+            ),
+            ctx,
+        )
+        is True
+    )
+    assert is_non_null_expr(ExcludedNode(name="score"), ctx) is True
+    assert is_non_null_expr(OldNewNode(qualifier="NEW", name="score"), ctx) is True
+    assert (
+        is_non_null_expr(
+            AtTimeZoneNode(expr=ColNode(table="g", name="ts"), tz=LitNode(value="UTC")), ctx
+        )
+        is True
+    )
+    assert (
+        is_non_null_expr(
+            BetweenNode(
+                expr=ColNode(table="g", name="score"),
+                low=LitNode(value=1),
+                high=LitNode(value=5),
+                negated=False,
+            ),
+            ctx,
+        )
+        is True
+    )
+    assert (
+        is_non_null_expr(
+            BoolCombineNode(
+                op="AND",
+                items=(
+                    CompareNode(
+                        op="=", left=ColNode(table="g", name="score"), right=LitNode(value=1)
+                    ),
+                ),
+            ),
+            ctx,
+        )
+        is True
+    )
+
+    assert _col_key_of(LitNode(value=1)) is None
+    empty_gs = SimpleNamespace(sets=())
+    q_gs = SimpleNamespace(group_by_items=(empty_gs,))
+    assert compute_grouping_nullified_cols(q_gs) == frozenset()
+
+    assert infer_cte_not_null_cols(CteRef(name="g"), ctx) == frozenset({"score", "ts"})
+    assert infer_cte_not_null_cols(object(), ctx) == frozenset()
+    s1 = pgd.select(Region).columns(Region.code)
+    s2 = pgd.select(Region).columns(Region.code)
+    cte_u = pgd.cte("u", s1.union(s2))
+    assert isinstance(infer_cte_not_null_cols(cte_u, ctx), frozenset)
+    cte_bare = pgd.cte("b", pgd.select_expr(pgd.lit(1).alias("one")))
+    assert isinstance(infer_cte_not_null_cols(cte_bare, ctx), frozenset)
+
+    # Safety: set_returning_expr, Between/AtTimeZone/Tuple children, volatile in JOIN ON /
+    # LATERAL / SEMI JOIN / INSERT FROM SELECT / CTE, and has_unknown_functions
+    vol = pgd.func.my_mystery_fn(Guest.guest_id)
+    assert has_unknown_functions(pgd.select(Guest).where(vol == 1)) is True
+    assert has_unknown_functions(pgd.select(Guest).where(Guest.guest_id == 1)) is False
+    assert (
+        check_probe_safety(pgd.select(Guest).where(pgd.func.generate_series(1, 2) > 0))
+        == "set_returning_expr:generate_series"
+    )
+    assert check_probe_safety(pgd.select(Guest).where(Guest.peanut_points.between(1, 10))) is None
+    assert (
+        check_probe_safety(
+            pgd.select(Guest).where(pgd.tuple_(Guest.guest_id, Guest.peanut_points) == (1, 2))
+        )
+        is None
+    )
+    assert (
+        check_probe_safety(
+            pgd.select(Guest).where(
+                Expr(AtTimeZoneNode(expr=Guest.created_at.node, tz=LitNode(value="UTC")))
+                == Guest.created_at
+            )
+        )
+        is None
+    )
+    assert (
+        check_probe_safety(
+            pgd.select(Dormitory).join(
+                Room, on=(Dormitory.dormitory_id == Room.dormitory_id) & (pgd.func.random() > 0)
+            )
+        )
+        is not None
+    )
+    assert (
+        check_probe_safety(
+            pgd.select(Dormitory).join_lateral(
+                pgd.lateral(
+                    pgd.select(Room).columns(Room.room_id).where(pgd.func.random() > 0), alias="rl"
+                )
+            )
+        )
+        is not None
+    )
+    assert (
+        check_probe_safety(
+            pgd.select(Dormitory).semi_join(
+                Room, on=(Room.dormitory_id == Dormitory.dormitory_id) & (pgd.func.random() > 0)
+            )
+        )
+        is not None
+    )
+    assert (
+        check_probe_safety(
+            pgd.insert(Region).from_select(
+                pgd.select(Region).columns(Region.code, Region.name).where(pgd.func.random() > 0),
+                columns=(Region.code, Region.name),
+            )
+        )
+        is not None
+    )
+    bad_cte = pgd.cte("bad", pgd.select(Region).columns(Region.code).where(pgd.func.random() > 0))
+    assert (
+        check_probe_safety(
+            pgd.with_(bad_cte, query=pgd.select(bad_cte).columns(bad_cte.col("code")))
+        )
+        is not None
+    )
+
+    # Correlated subquery with JOIN, LATERAL, IN-subquery, GROUP BY, HAVING + duplicate & SetOp subq
+    inner_corr = (
+        pgd.select(Booking)
+        .columns(Booking.booking_id)
+        .join(Dormitory, on=Booking.dormitory_id == Dormitory.dormitory_id)
+        .join_lateral(
+            pgd.lateral(pgd.select(Region).columns(Region.region_id).limit(1), alias="lr")
+        )
+        .where(Booking.primary_guest_id == Guest.guest_id)
+        .where(
+            Expr(
+                InSubqueryNode(
+                    left=Dormitory.region_id.node,
+                    payload=pgd.select(Region).columns(Region.region_id),
+                    negated=False,
+                )
+            )
+        )
+        .group_by(Booking.booking_id)
+        .having(pgd.func.count() > 0)
+    )
+    assert is_correlated_select(inner_corr) is True
+    # Duplicate subquery node + SetOp subquery payload
+    sq = pgd.exists(
+        pgd.select(Booking)
+        .columns(Booking.booking_id)
+        .where(Booking.primary_guest_id == Guest.guest_id)
+    )
+    q_dup_sq = pgd.select(Guest).columns(Guest.guest_id).where(sq & sq)
+    assert prepare_coverage_probe(q_dup_sq).probe_sql is not None
+    q_setop_sq = (
+        pgd.select(Guest)
+        .columns(Guest.guest_id)
+        .where(Expr(SubqueryNode(payload=s1.union(s2))) == "EU")
+    )
+    assert prepare_coverage_probe(q_setop_sq).probe_sql is not None
+    assert LateralJoinKind.INNER is not None
+
+
+def test_remaining_compiler_branch_edge_cases() -> None:
+    from pgdorm.enums import GroupByKind, SqlBranchKind
+    from pgdorm.model import ExistsNode, LikeNode
+    from pgdorm.query._ast import (
+        LateralJoinSpec,
+        LateralSource,
+        Returning,
+        Select,
+        WithQuery,
+    )
+    from pgdorm.query._compile._coverage_dml import (
+        _insert_source_cte_sql,
+        emit_insert_probes,
+    )
+    from pgdorm.query._compile._coverage_expr import (
+        ExprExtractEnv,
+        extract_predicate_branches,
+        extract_value_expr_branches,
+    )
+    from pgdorm.query._compile._coverage_expr_walk import assignment_subs, expr_nodes
+    from pgdorm.query._compile._coverage_extract import (
+        _compile_dml_probe,
+        _unwrap_stmt_and_returning,
+    )
+    from pgdorm.query._compile._coverage_joins import (
+        _build_join_match_items,
+        _wrapped_marker_join_sql,
+    )
+    from pgdorm.query._compile._coverage_nullability import (
+        _infer_query_not_null_cols,
+        compute_join_nullified_tables,
+    )
+    from pgdorm.query._compile._coverage_subquery import emit_correlated_select_probe
+    from pgdorm.query._compile._coverage_types import ProbeBuilderState
+
+    # 1. DML: empty rows, non-matching unique, no-pk/empty-unique conflict sets, empty valid_sets
+    w = SqlWriter()
+    sql_empty, cols_empty = _insert_source_cte_sql(
+        pgd.insert_many(CovItem, []), w, _render_subquery_cb
+    )
+    assert "WHERE false" in sql_empty
+    assert cols_empty == ()
+    assert _has_nulls_not_distinct(CovItem, ("missing_col",)) is False
+
+    no_key_tbl = type(
+        "NoKeyTbl",
+        (),
+        {
+            "__pg_schema__": "s",
+            "__pg_table__": "no_key",
+            "__pg_pk_order__": (),
+            "__pg_columns__": {},
+            "__pg_resolved_uniques__": (SimpleNamespace(columns=()),),
+        },
+    )
+    assert _target_conflict_cols(no_key_tbl, ()) == []
+    fake_ins = SimpleNamespace(
+        table=no_key_tbl,
+        row_value=None,
+        rows=(SimpleNamespace(),),
+        on_conflict=SimpleNamespace(
+            target_cols=(), action="nothing", where=None, update_assignments=()
+        ),
+    )
+    st = ProbeBuilderState(search_path=None, strict=False, safe_functions=frozenset())
+    emit_insert_probes(fake_ins, (), st, SqlWriter(), NullContext(), [], _render_subquery_cb)
+
+    # 2. _coverage_expr: InAnyNode scalar/None pg_type, ExistsNode only_agg_args & subq_hook=None
+    st_strict = ProbeBuilderState(search_path=None, strict=True, safe_functions=frozenset())
+    env_plain = ExprExtractEnv(state=st_strict, writer=SqlWriter(), ctx=NullContext(), items=[])
+    extract_predicate_branches(
+        InAnyNode(
+            left=ColNode(table="g", name="email"),
+            right=ParamNode(name="p", pg_type="text"),
+            negated=False,
+        ),
+        env=env_plain,
+        clause_kind=SqlBranchKind.WHERE_CLAUSE,
+        pred_kind=SqlBranchKind.WHERE_PREDICATE,
+    )
+    extract_predicate_branches(
+        InAnyNode(
+            left=ColNode(table="g", name="email"),
+            right=ParamNode(name="p", pg_type=None),
+            negated=False,
+        ),
+        env=env_plain,
+        clause_kind=SqlBranchKind.WHERE_CLAUSE,
+        pred_kind=SqlBranchKind.WHERE_PREDICATE,
+    )
+    ex_node = ExistsNode(payload=pgd.select(Region), negated=False)
+    extract_value_expr_branches(ex_node, env=env_plain)
+    env_agg = ExprExtractEnv(
+        state=st, writer=SqlWriter(), ctx=NullContext(), items=[], only_agg_args=True
+    )
+    extract_value_expr_branches(ex_node, env=env_agg)
+
+    # 3. _coverage_expr_walk: LikeNode children, ExprNode in assignment_subs, expr_nodes
+    lk = LikeNode(
+        expr=ColNode(table="g", name="email"),
+        pattern=LitNode(value="%a%"),
+        escape=LitNode(value="\\"),
+        negated=False,
+        ilike=False,
+    )
+    assert len(direct_children(lk)) == 3
+    assert "c" in assignment_subs([("c", ColNode(table="g", name="x"))], Guest)
+    assert expr_nodes([123, ColNode(table="g", name="x")]) == [ColNode(table="g", name="x")]
+
+    # 4. _coverage_extract: _unwrap_stmt_and_returning wrappers & unknown DML body
+    pq = pgd.prepare(pgd.select(Region))
+    assert _unwrap_stmt_and_returning(pq)[0] == pq._stmt
+    assert _unwrap_stmt_and_returning(pq.bind())[0] == pq._stmt
+    cte1 = pgd.cte("c1", pgd.select(Region).columns(Region.code))
+    ret_wq = WithQuery(
+        ctes=(cte1,), query=Returning(stmt=pgd.delete(Region), returning_items=(Region.code,))
+    )
+    unw_wq, unw_ret = _unwrap_stmt_and_returning(ret_wq)
+    assert isinstance(unw_wq, WithQuery)
+    assert unw_ret == (Region.code,)
+    assert _compile_dml_probe(object(), (), st, SqlWriter(), NullContext()).branches == ()
+
+    # 5. _coverage_joins: UnnestSource, constant ON true join/lateral, CROSS join match
+    un_src = pgd.unnest(id=[1, 2])
+    assert "unnest" in render_from_source(SqlWriter(), un_src)
+    assert (
+        "ON true"
+        in _wrapped_marker_join_sql(
+            SqlWriter(), JoinSpec(kind=JoinKind.LEFT, target=Room), 0, "room"
+        )[0]
+    )
+    assert _build_join_match_items(st, JoinKind.CROSS, "room", None, "room._cov_jr") == []
+    # Select with empty-predicate join & lateral (on_items == [] & lat_items == []) + SetOp lateral
+    empty_pred = Expr(BoolCombineNode(op="AND", items=()))
+    j_empty_on = JoinSpec(kind=JoinKind.LEFT, target=Room, on_expr=empty_pred)
+    q_const_j = Select(
+        source=Dormitory,
+        joins=(j_empty_on, JoinSpec(kind=JoinKind.CROSS, target=Region)),
+        laterals=(
+            LateralJoinSpec(
+                kind=LateralJoinKind.INNER,
+                source=LateralSource(
+                    query=pgd.select(Region).union(pgd.select(Region)), alias_name="ls"
+                ),
+                on_expr=empty_pred,
+            ),
+        ),
+    )
+    assert prepare_coverage_probe(q_const_j) is not None
+
+    # 6. _coverage_nullability: greatest, LikeNode, unknown node, INNER lateral/asof/knn,
+    # empty GroupingSets, non-Select query, sourceless Select without explicit_columns
+    ctx = NullContext(not_null_cols={"g": frozenset({"email"})}, default_table="g")
+    assert is_non_null_expr(FuncNode(name="greatest", args=(LitNode(value=1),)), ctx) is True
+    assert is_non_null_expr(lk, ctx) is True
+    assert is_non_null_expr(SubqueryNode(payload=pgd.select(Region)), ctx) is False
+    assert is_non_null_expr(object(), ctx) is False
+    q_inner_joins = Select(
+        source=Dormitory,
+        laterals=(
+            LateralJoinSpec(
+                kind=LateralJoinKind.INNER,
+                source=LateralSource(query=pgd.select(Region), alias_name="l1"),
+            ),
+        ),
+        asof_joins=(SimpleNamespace(kind=LateralJoinKind.INNER, target=Room),),
+        knn_joins=(SimpleNamespace(kind=LateralJoinKind.INNER, target=Room),),
+    )
+    assert compute_join_nullified_tables(q_inner_joins) == frozenset()
+    empty_gs = SimpleNamespace(kind=GroupByKind.GROUPING_SETS, sets=())
+    assert (
+        compute_grouping_nullified_cols(Select(source=Dormitory, group_by_items=(empty_gs,)))
+        == frozenset()
+    )
+    assert _infer_query_not_null_cols(object(), ctx, None) == frozenset()
+    assert _infer_query_not_null_cols(Select(source=None), ctx, None) == frozenset()
+
+    # 7. _coverage_safety: None, niladic FuncNode, LikeNode, volatile GROUP BY / WriteWithQuery
+    assert check_probe_safety(None) == "no_ast"
+    assert (
+        check_probe_safety(
+            pgd.select(Guest).where(
+                Expr(FuncNode(name="current_date", args=(), niladic=True)) == Guest.created_at
+            )
+        )
+        is None
+    )
+    assert check_probe_safety(pgd.select(Guest).where(Guest.email.like("%a%"))) is None
+    assert (
+        check_probe_safety(pgd.select(Guest).where(pgd.func.ts_debug(Guest.email) > 0))
+        == "set_returning_expr:ts_debug"
+    )
+    assert check_probe_safety(pgd.select(Guest).group_by(pgd.func.random())) is not None
+    m_vol = (
+        pgd.merge(Guest)
+        .using(Guest)
+        .on(Guest.email)
+        .when_matched_delete(where=pgd.func.random() > 0)
+    )
+    assert check_probe_safety(m_vol) is not None
+    bad_wcte = pgd.cte("bw", pgd.select(Region).columns(Region.code).where(pgd.func.random() > 0))
+    assert (
+        check_probe_safety(
+            pgd.delete(Region).using(bad_wcte).where(Region.code == bad_wcte.col("code"))
+        )
+        is not None
+    )
+    assert (
+        check_probe_safety(pgd.with_(bad_wcte, query=pgd.delete(Region).where(Region.code == "X")))
+        is not None
+    )
+
+    from pgdorm.query._compile._coverage_setop_cte import _emit_query_probes
+
+    _emit_query_probes(None, st, SqlWriter(), NullContext(), [], _render_subquery_cb)
+
+    # 8. _coverage_subquery: sourceless Select, unqualified ColNode, SetOp subq payloads
+    s_setop = pgd.select(Region).columns(Region.code).union(pgd.select(Region).columns(Region.code))
+    assert (
+        is_correlated_select(
+            Select(source=None, where_preds=(Expr(ColNode(table=None, name="x")),))
+        )
+        is False
+    )
+    assert (
+        is_correlated_select(
+            Select(
+                source=Dormitory,
+                joins=(JoinSpec(kind=JoinKind.CROSS, target=Region),),
+                where_preds=(Expr(SubqueryNode(payload=s_setop)),),
+            )
+        )
+        is False
+    )
+    sub_with_nested_setop = Select(
+        source=Room,
+        where_preds=(
+            Room.dormitory_id == Dormitory.dormitory_id,
+            Expr(SubqueryNode(payload=s_setop)) == "EU",
+        ),
+    )
+    emit_correlated_select_probe(
+        sub_with_nested_setop,
+        outer_from="core.dormitory",
+        outer_guard=None,
+        state=st,
+        writer=SqlWriter(subquery_renderer=_render_subquery_cb),
+        ctx=NullContext(),
+        parts=[],
+        from_builder=lambda _s, _w: "ops.room",
+    )

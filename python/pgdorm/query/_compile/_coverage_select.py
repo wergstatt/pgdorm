@@ -19,7 +19,6 @@ from pgdorm.query._compile._compile_joins import (
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
-    _as_node,
     _emit_clause_pair,
     collect_subquery_nodes,
     contains_aggregate_or_window,
@@ -28,6 +27,7 @@ from pgdorm.query._compile._coverage_expr import (
 )
 from pgdorm.query._compile._coverage_expr_walk import (
     SubqRenderer,
+    expr_nodes,
     replace_nodes_by_id,
     share_writer,
 )
@@ -126,12 +126,10 @@ def _combine_where_parts(sti_node: ExprNode | None, user_node: ExprNode | None) 
 def _has_agg_or_win_select(stmt: Select[object]) -> tuple[bool, bool]:
     has_agg = bool(stmt.group_by_items or stmt.having_preds)
     has_win = False
-    for col in stmt.explicit_columns:
-        node = _as_node(col)
-        if node is not None:
-            a, w = contains_aggregate_or_window(node)
-            has_agg = has_agg or a
-            has_win = has_win or w
+    for node in expr_nodes(stmt.explicit_columns):
+        a, w = contains_aggregate_or_window(node)
+        has_agg = has_agg or a
+        has_win = has_win or w
     return has_agg, has_win
 
 
@@ -144,19 +142,16 @@ def _emit_agg_and_proj_exprs(
     has_group: bool,
     has_stage6_bound: bool,
 ) -> None:
-    for col in stmt.explicit_columns:
-        node = _as_node(col)
-        if node is not None and contains_aggregate_or_window(node)[0]:
+    for node in expr_nodes(stmt.explicit_columns):
+        if contains_aggregate_or_window(node)[0]:
             extract_value_expr_branches(node, env=agg_env, guard_sql=where_guard)
     for hp in stmt.having_preds:
         extract_value_expr_branches(hp.node, env=agg_env, guard_sql=where_guard)
     for gb_node in compound_group_by_nodes(stmt):
         extract_value_expr_branches(gb_node, env=base_env, guard_sql=where_guard)
     if not has_group and not has_stage6_bound:
-        for col in stmt.explicit_columns:
-            node = _as_node(col)
-            if node is not None:
-                extract_value_expr_branches(node, env=base_env, guard_sql=where_guard)
+        for node in expr_nodes(stmt.explicit_columns):
+            extract_value_expr_branches(node, env=base_env, guard_sql=where_guard)
 
 
 def _emit_stage2_where_and_preagg(
