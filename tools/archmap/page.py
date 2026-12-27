@@ -68,14 +68,24 @@ def _ranked(entries: Mapping[str, int]) -> list[tuple[str, int]]:
 def render_budget() -> str:
     b = load_budget()
     lim = b.limits
-    any_cap = f", typing `Any` ≤ {lim.typing_any}" if lim.typing_any is not None else ""
+    extras = "".join(
+        [
+            f", typing `Any` ≤ {lim.typing_any}" if lim.typing_any is not None else "",
+            f", `# ty: ignore` ≤ {lim.ty_ignores}" if lim.ty_ignores is not None else "",
+            (
+                f", public `object` ≤ {lim.typing_public_objects}"
+                if lim.typing_public_objects is not None
+                else ""
+            ),
+        ]
+    )
     return "\n".join(
         [
             f"- **Parameter count:** {len(b.function_args_caps)} public Python API functions take "
             f"more than {b.function_args} parameters (0 internal/tools/bench exceptions).",
             f"- **Cognitive complexity:** 0 exceptions — every Python function scores "
             f"≤ {b.function_cognitive} (hard rule).",
-            f"- **Typing & surface caps:** typing casts ≤ {lim.typing_casts}{any_cap}, "
+            f"- **Typing & surface caps:** typing casts ≤ {lim.typing_casts}{extras}, "
             f"`pgdorm.__all__` ≤ {lim.public_api_root}, "
             f"`pgdorm.migrate.__all__` ≤ {lim.public_api_migrate}.",
             f"- **Coverage floors:** SQL AST branches ≥ {b.sql_branch_cov:.1f}%, "

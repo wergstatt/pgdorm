@@ -3,6 +3,7 @@
 import ast
 import re
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +37,8 @@ class LintReport:
     file_count: int
     issues: tuple[LintIssue, ...]
     typing_cast_count: int = 0
+    ty_ignore_count: int = 0
+    public_object_count: int = 0
 
     def errors_for(self, *rules: str) -> list[str]:
         wanted = frozenset(rules)
@@ -45,6 +48,8 @@ class LintReport:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LintLimits:
     typing_casts: int = 15
+    ty_ignores: int = 350
+    typing_public_objects: int = 600
 
 
 def load_lint_limits(root: Path = REPO_ROOT) -> LintLimits:
@@ -55,10 +60,12 @@ def load_lint_limits(root: Path = REPO_ROOT) -> LintLimits:
     lim = data.get("limits", {})
     return LintLimits(
         typing_casts=int(lim.get("typing_casts", 15)),
+        ty_ignores=int(lim.get("ty_ignores", 350)),
+        typing_public_objects=int(lim.get("typing_public_objects", 600)),
     )
 
 
-def has_typing_boundary_comment(lines: list[str], lineno: int) -> bool:
+def has_typing_boundary_comment(lines: Sequence[str], lineno: int) -> bool:
     window = [lines[lineno - 1]]
     prev = lineno - 2
     while prev >= 0 and not lines[prev].strip():

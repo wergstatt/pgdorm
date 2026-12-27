@@ -20,11 +20,13 @@ from repo_lint_rules import (
     CORE_BENCH_FILES,
     PSQL_SUBPROCESS_ALLOWLIST,
     REPO_ROOT,
+    TY_IGNORE_BOUNDARY_THRESHOLD,
     LintIssue,
     LintLimits,
     LintReport,
     check_cli_no_getattr,
     check_dataclass_rules,
+    check_getattr_never_return,
     check_imports,
     check_indented_sql,
     check_no_compile_value_error,
@@ -35,9 +37,11 @@ from repo_lint_rules import (
     check_redundant_asyncio_mark,
     check_str_subscript,
     check_subprocess,
+    check_ty_ignore_comments,
     check_type_checking_guard,
     check_type_ignore_comments,
     check_typing_boundaries,
+    count_public_objects,
     load_lint_limits,
 )
 
@@ -83,11 +87,12 @@ def _walk_node_rules(tree: ast.AST, rel: str, out: list[LintIssue]) -> None:
             check_non_narrowing_assert(node, rel, out)
 
 
-def lint_file_issues(
+def _lint_file_full(
     path: Path,
     *,
     root: Path = REPO_ROOT,
-) -> tuple[list[LintIssue], int]:
+    require_ty_ignore_boundary: bool = False,
+) -> tuple[list[LintIssue], int, int]:
     rel = path.relative_to(root).as_posix()
     text = path.read_text(encoding="utf-8")
     tree = ast.parse(text, filename=rel)
@@ -95,9 +100,19 @@ def lint_file_issues(
 
     if path.suffix == ".pyi":
         check_no_internal_typed_dict(tree, rel, issues)
-        return issues, 0
+        return issues, 0, 0
 
+    lines = text.splitlines()
+    skip_bench = rel.startswith("bench/") and rel not in CORE_BENCH_FILES
     check_type_ignore_comments(text, rel, issues)
+    ty_ignores = check_ty_ignore_comments(
+        text,
+        lines,
+        rel,
+        issues,
+        require_pkg_boundary=require_ty_ignore_boundary,
+        skip_bench=skip_bench,
+    )
     check_indented_sql(tree, rel, issues)
     _walk_node_rules(tree, rel, issues)
     check_dataclass_rules(tree, rel, issues)
@@ -107,7 +122,20 @@ def lint_file_issues(
     check_no_internal_typed_dict(tree, rel, issues)
     check_no_json_table_columns(tree, rel, issues)
     check_no_compile_value_error(tree, rel, issues)
-    casts = check_typing_boundaries(tree, text.splitlines(), rel, issues)
+    check_getattr_never_return(tree, rel, issues)
+    casts = check_typing_boundaries(tree, lines, rel, issues)
+    return issues, casts, ty_ignores
+
+
+def lint_file_issues(
+    path: Path,
+    *,
+    root: Path = REPO_ROOT,
+    require_ty_ignore_boundary: bool = False,
+) -> tuple[list[LintIssue], int]:
+    issues, casts, _ = _lint_file_full(
+        path, root=root, require_ty_ignore_boundary=require_ty_ignore_boundary
+    )
     return issues, casts
 
 
@@ -125,15 +153,14 @@ def _collect_scan_files(root: Path, dirs: Sequence[str]) -> list[Path]:
     return files
 
 
-def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS) -> LintReport:
-    limits = load_lint_limits(root)
-    files = _collect_scan_files(root, dirs)
-    issues: list[LintIssue] = []
-    total_casts = 0
-    for path in files:
-        file_issues, casts = lint_file_issues(path, root=root)
-        issues.extend(file_issues)
-        total_casts += casts
+def _check_repo_caps(
+    *,
+    limits: LintLimits,
+    total_casts: int,
+    total_ty_ignores: int,
+    public_objects: int,
+    issues: list[LintIssue],
+) -> None:
     if total_casts > limits.typing_casts:
         issues.append(
             LintIssue(
@@ -146,7 +173,62 @@ def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS)
                 ),
             )
         )
-    return LintReport(file_count=len(files), issues=tuple(issues), typing_cast_count=total_casts)
+    if total_ty_ignores > limits.ty_ignores:
+        issues.append(
+            LintIssue(
+                rule="ty-ignores-cap",
+                path="python/pgdorm",
+                line=1,
+                message=(
+                    f"`# ty: ignore[...]` count regressed to {total_ty_ignores} "
+                    f"(budget: <= {limits.ty_ignores})"
+                ),
+            )
+        )
+    if public_objects > limits.typing_public_objects:
+        issues.append(
+            LintIssue(
+                rule="typing-public-objects-cap",
+                path="python/pgdorm",
+                line=1,
+                message=(
+                    f"public-API `object` annotation count regressed to {public_objects} "
+                    f"(budget: <= {limits.typing_public_objects})"
+                ),
+            )
+        )
+
+
+def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS) -> LintReport:
+    limits = load_lint_limits(root)
+    require_boundary = limits.ty_ignores <= TY_IGNORE_BOUNDARY_THRESHOLD
+    files = _collect_scan_files(root, dirs)
+    issues: list[LintIssue] = []
+    total_casts = 0
+    total_ty_ignores = 0
+    for path in files:
+        file_issues, casts, ty_ignores = _lint_file_full(
+            path, root=root, require_ty_ignore_boundary=require_boundary
+        )
+        issues.extend(file_issues)
+        total_casts += casts
+        total_ty_ignores += ty_ignores
+    pkg_root = root / "python" / "pgdorm"
+    public_objects = count_public_objects(pkg_root) if "python" in dirs and pkg_root.is_dir() else 0
+    _check_repo_caps(
+        limits=limits,
+        total_casts=total_casts,
+        total_ty_ignores=total_ty_ignores,
+        public_objects=public_objects,
+        issues=issues,
+    )
+    return LintReport(
+        file_count=len(files),
+        issues=tuple(issues),
+        typing_cast_count=total_casts,
+        ty_ignore_count=total_ty_ignores,
+        public_object_count=public_objects,
+    )
 
 
 @cache

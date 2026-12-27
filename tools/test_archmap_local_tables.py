@@ -3,6 +3,7 @@ from pathlib import Path
 from _compat import frozendict
 from archmap.local_tables import count_local_tables
 from archmap.metrics import (
+    MIN_TYPING_CASTS_CAP,
     Budget,
     BudgetLimits,
     ScalarMetrics,
@@ -132,7 +133,10 @@ def _sample_budget(limits: BudgetLimits) -> Budget:
 
 
 def test_collect_scalar_limits_counts_ast_metrics(tmp_path: Path) -> None:
-    (tmp_path / "__init__.py").write_text('__all__ = ["A", "B", "C"]\n', encoding="utf-8")
+    (tmp_path / "__init__.py").write_text(
+        'from ._typed import pub_leak\n__all__ = ["A", "B", "pub_leak"]\n',
+        encoding="utf-8",
+    )
     migrate_dir = tmp_path / "migrate"
     migrate_dir.mkdir()
     (migrate_dir / "__init__.py").write_text(
@@ -142,8 +146,10 @@ def test_collect_scalar_limits_counts_ast_metrics(tmp_path: Path) -> None:
         "import typing as t\n"
         "from typing import Any as AnyAlias, cast\n"
         "def g(x: AnyAlias, y: t.Any) -> int:\n"
-        "    a = cast(int, x)\n"
-        "    return t.cast(int, a)\n",
+        "    a = cast(int, x)  # ty: ignore[invalid-assignment]\n"
+        "    return t.cast(int, a)\n"
+        "def pub_leak(x: object) -> None:\n"
+        "    pass\n",
         encoding="utf-8",
     )
 
@@ -151,6 +157,8 @@ def test_collect_scalar_limits_counts_ast_metrics(tmp_path: Path) -> None:
     assert metrics == ScalarMetrics(
         typing_casts=2,
         typing_any=2,
+        ty_ignores=1,
+        typing_public_objects=1,
         public_api_root=3,
         public_api_migrate=2,
     )
@@ -190,6 +198,8 @@ def test_scalar_limit_violations_reports_overruns() -> None:
         function_cognitive=15,
         typing_casts=15,
         typing_any=30,
+        ty_ignores=10,
+        typing_public_objects=150,
         public_api_root=174,
         public_api_migrate=97,
         docs_branch_cov=70.0,
@@ -198,14 +208,18 @@ def test_scalar_limit_violations_reports_overruns() -> None:
     over = ScalarMetrics(
         typing_casts=16,
         typing_any=31,
+        ty_ignores=11,
+        typing_public_objects=151,
         public_api_root=175,
         public_api_migrate=98,
     )
     violations = scalar_limit_violations(limits, over)
-    assert len(violations) == 4
+    assert len(violations) == 6
     for key in (
         "typing_casts",
         "typing_any",
+        "ty_ignores",
+        "typing_public_objects",
         "public_api_root",
         "public_api_migrate",
     ):
@@ -230,6 +244,8 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
     tighter = ScalarMetrics(
         typing_casts=15,
         typing_any=30,
+        ty_ignores=10,
+        typing_public_objects=200,
         public_api_root=174,
         public_api_migrate=97,
     )
@@ -267,6 +283,23 @@ def test_render_budget_auto_tightens_scalar_limits_and_respects_accept_new_debt(
     assert reloaded_accepted.limits.typing_any == 35
     assert reloaded_accepted.limits.public_api_root == 180
     assert reloaded_accepted.limits.public_api_migrate == 110
+
+    # `typing_casts` never auto-ratchets below the non-punitive floor (`MIN_TYPING_CASTS_CAP`).
+    low_casts = ScalarMetrics(
+        typing_casts=1,
+        typing_any=0,
+        ty_ignores=5,
+        typing_public_objects=120,
+        public_api_root=174,
+        public_api_migrate=97,
+    )
+    floored = render_budget(reloaded, accept_new_debt=False, scalar_metrics=low_casts)
+    floored_path = tmp_path / "floored.toml"
+    floored_path.write_text(floored, encoding="utf-8")
+    reloaded_floored = load_budget(floored_path)
+    assert reloaded_floored.limits.typing_casts == MIN_TYPING_CASTS_CAP
+    assert reloaded_floored.limits.ty_ignores == 5
+    assert reloaded_floored.limits.typing_public_objects == 120
 
 
 def test_typer_cli_endpoint_arg_exemption_is_strictly_scoped() -> None:

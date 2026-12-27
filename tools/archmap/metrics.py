@@ -9,7 +9,17 @@ from _compat import frozendict
 from archmap.local_tables import local_table_counts
 from archmap.paths import BENCH_DIR, BUDGET_TOML, PKG_ROOT, TOOLS_DIR, rel
 from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_public_api
-from repo_lint_rules import collect_typing_aliases, is_typing_any_ref, is_typing_cast_call
+from repo_lint_rules import (
+    collect_typing_aliases,
+    count_public_objects,
+    count_ty_ignores,
+    is_typing_any_ref,
+    is_typing_cast_call,
+)
+
+# Non-punitive floor so `archmap update` never ratchets `typing_casts` to 0/1 and pushes
+# legitimate typed boundary casts into `object` + ty-ignore suppressions.
+MIN_TYPING_CASTS_CAP = 12
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -18,6 +28,8 @@ class BudgetLimits:
     function_cognitive: int
     typing_casts: int = 16
     typing_any: int | None = None
+    ty_ignores: int | None = None
+    typing_public_objects: int | None = None
     public_api_root: int = 196
     public_api_migrate: int = 165
     docs_branch_cov: float = 70.0
@@ -32,6 +44,8 @@ class ScalarMetrics:
     typing_any: int
     public_api_root: int
     public_api_migrate: int
+    ty_ignores: int = 0
+    typing_public_objects: int = 0
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -223,9 +237,16 @@ def collect_scalar_limits(pkg_root: Path = PKG_ROOT) -> ScalarMetrics:
     return ScalarMetrics(
         typing_casts=typing_casts,
         typing_any=typing_any,
+        ty_ignores=count_ty_ignores(pkg_root),
+        typing_public_objects=count_public_objects(pkg_root),
         public_api_root=_count_dunder_all(pkg_root / "__init__.py"),
         public_api_migrate=_count_dunder_all(pkg_root / "migrate" / "__init__.py"),
     )
+
+
+def _opt_int(raw: Mapping[str, object], key: str) -> int | None:
+    val = raw.get(key)
+    return int(val) if isinstance(val, (int, str)) else None
 
 
 def load_budget(path: Path = BUDGET_TOML) -> Budget:
@@ -237,13 +258,14 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
         )
     raw_limits = data["limits"]
     raw_unref = data.get("unreferenced_public_api", {})
-    raw_typing_any = raw_limits.get("typing_any")
     return Budget(
         limits=BudgetLimits(
             function_args=int(raw_limits["function_args"]),
             function_cognitive=int(raw_limits["function_cognitive"]),
             typing_casts=int(raw_limits.get("typing_casts", 16)),
-            typing_any=int(raw_typing_any) if raw_typing_any is not None else None,
+            typing_any=_opt_int(raw_limits, "typing_any"),
+            ty_ignores=_opt_int(raw_limits, "ty_ignores"),
+            typing_public_objects=_opt_int(raw_limits, "typing_public_objects"),
             public_api_root=int(raw_limits.get("public_api_root", 196)),
             public_api_migrate=int(raw_limits.get("public_api_migrate", 165)),
             docs_branch_cov=float(raw_limits.get("docs_branch_cov", 70.0)),
@@ -293,6 +315,8 @@ def scalar_limit_violations(
     checks: tuple[tuple[str, int, int | None], ...] = (
         ("typing_casts", live.typing_casts, limits.typing_casts),
         ("typing_any", live.typing_any, limits.typing_any),
+        ("ty_ignores", live.ty_ignores, limits.ty_ignores),
+        ("typing_public_objects", live.typing_public_objects, limits.typing_public_objects),
         ("public_api_root", live.public_api_root, limits.public_api_root),
         ("public_api_migrate", live.public_api_migrate, limits.public_api_migrate),
     )
@@ -374,8 +398,15 @@ def render_budget(
         unref_lines.extend(_format_toml_str_array(section, unreferenced[section]))
     lim = budget.limits
     live = scalar_metrics if scalar_metrics is not None else collect_scalar_limits()
-    typing_casts = _tighten_scalar(live.typing_casts, lim.typing_casts, accept_new_debt)
+    typing_casts = max(
+        _tighten_scalar(live.typing_casts, lim.typing_casts, accept_new_debt),
+        MIN_TYPING_CASTS_CAP,
+    )
     typing_any = _tighten_scalar(live.typing_any, lim.typing_any, accept_new_debt)
+    ty_ignores = _tighten_scalar(live.ty_ignores, lim.ty_ignores, accept_new_debt)
+    public_objects = _tighten_scalar(
+        live.typing_public_objects, lim.typing_public_objects, accept_new_debt
+    )
     public_api_root = _tighten_scalar(live.public_api_root, lim.public_api_root, accept_new_debt)
     public_api_migrate = _tighten_scalar(
         live.public_api_migrate, lim.public_api_migrate, accept_new_debt
@@ -392,11 +423,19 @@ def render_budget(
         ),
         (
             f"typing_casts = {typing_casts}  "
-            "# Max `typing.cast(...)` calls in `python/pgdorm/` (ratcheted)"
+            "# Max `typing.cast(...)` calls in `python/pgdorm/` (floor >= 12)"
         ),
         (
             f"typing_any = {typing_any}  "
             "# Max `typing.Any` references in `python/pgdorm/` (ratcheted)"
+        ),
+        (
+            f"ty_ignores = {ty_ignores}  "
+            "# Max `# ty: ignore[...]` directives in `python/pgdorm/` (ratcheted)"
+        ),
+        (
+            f"typing_public_objects = {public_objects}  "
+            "# Max non-exempt public-API `object` annotations in `python/pgdorm/` (ratcheted)"
         ),
         f"public_api_root = {public_api_root}  # Max symbols in `pgdorm.__all__`",
         f"public_api_migrate = {public_api_migrate}  # Max symbols in `pgdorm.migrate.__all__`",

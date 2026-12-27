@@ -55,6 +55,46 @@ def test_forbids_mypy_type_ignore_comments() -> None:
     )
 
 
+def test_ty_ignore_hygiene_and_budget() -> None:
+    """Forbid bare `# ty: ignore` repo-wide, forbid ignores in `tools/`, and cap package ignores."""
+    report = lint_repo_cached()
+    violations = report.errors_for(
+        "ty-ignore-bare",
+        "tools-no-ty-ignore",
+        "typing-boundary-ty-ignore",
+        "ty-ignores-cap",
+    )
+    assert not violations, "Typing ignore hygiene violations:\n  " + "\n  ".join(violations)
+    max_ignores = load_budget().limits.ty_ignores
+    if max_ignores is not None:
+        assert report.ty_ignore_count <= max_ignores, (
+            f"`# ty: ignore[...]` count in python/pgdorm/ regressed to {report.ty_ignore_count} "
+            f"(budget: <= {max_ignores})."
+        )
+
+
+def test_unconditional_raising_getattr_annotates_never() -> None:
+    """Raising-only `__getattr__` in `python/pgdorm/` must take and return `Never`."""
+    violations = lint_repo_cached().errors_for("getattr-never-return")
+    assert not violations, (
+        "Unconditional-raising `__getattr__` silently masks attribute typos unless annotated "
+        "`(self, name: Never) -> Never`:\n  " + "\n  ".join(violations)
+    )
+
+
+def test_public_object_annotations_stay_within_budget() -> None:
+    """Non-exempt public-API `object` annotations must stay within the ratcheted budget."""
+    report = lint_repo_cached()
+    violations = report.errors_for("typing-public-objects-cap")
+    assert not violations, "\n  ".join(violations)
+    max_public_objects = load_budget().limits.typing_public_objects
+    if max_public_objects is not None:
+        assert report.public_object_count <= max_public_objects, (
+            f"Public-API `object` count regressed to {report.public_object_count} "
+            f"(budget: <= {max_public_objects})."
+        )
+
+
 def _ruf022_sort_key(name: str) -> tuple[int, str]:
     if name.isupper():
         return (0, name)
