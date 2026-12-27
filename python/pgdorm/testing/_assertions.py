@@ -48,15 +48,18 @@ def _format_sql_mismatch(expected_sql: str, actual_sql: str) -> str:
     base = f"Compiled SQL mismatch:\n--- expected ---\n{expected_sql}\n--- actual ---\n{actual_sql}"
     if "\n" not in expected_sql and "\n" not in actual_sql:
         return base
-    diff = "".join(
+    diff = "\n".join(
         difflib.unified_diff(
-            expected_sql.splitlines(keepends=True),
-            actual_sql.splitlines(keepends=True),
+            expected_sql.splitlines(),
+            actual_sql.splitlines(),
             fromfile="expected.sql",
             tofile="actual.sql",
+            lineterm="",
         )
     )
-    return f"{base}\n--- diff ---\n{diff.rstrip()}"
+    if not diff:
+        return f"{base}\n--- diff ---\n(differs only in line endings or trailing newline)"
+    return f"{base}\n--- diff ---\n{diff}"
 
 
 def assert_compiles(

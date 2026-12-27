@@ -77,7 +77,7 @@ def concrete_sti_target(parent: type[Table]) -> type[Table]:
     variants = parent.__pg_meta__.variants
     if not variants:
         raise ValueError(
-            f"STI root table {parent.__name__!r} has no concrete STI variants registered; "
+            f"STI root table {parent.__name__!r} cannot be instantiated because "
             "no concrete STI variants are registered."
         )
     first = next(iter(variants.values()))

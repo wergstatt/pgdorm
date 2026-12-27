@@ -165,7 +165,7 @@ def pytest_runtest_makereport(item: Any, call: Any) -> Generator[None, Any]:
     del call
     outcome = yield
     rep = outcome.get_result()
-    if getattr(rep, "when", None) == "call" and getattr(rep, "failed", False):
+    if getattr(rep, "when", None) in ("setup", "call") and getattr(rep, "failed", False):
         item._pgdorm_test_failed = True
 
 

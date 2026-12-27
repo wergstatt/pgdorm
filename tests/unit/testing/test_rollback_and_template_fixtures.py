@@ -530,13 +530,22 @@ def test_pgdorm_pytest_shim_options_and_hooks(request: pytest.FixtureRequest) ->
     shim.pytest_terminal_summary(_DummyTerminalReporter(), cfg_on)
     shim.pytest_unconfigure(cfg_on)
 
-    # pytest_runtest_makereport marks failed call phase items for --pgdorm-keep-db-on-failure
+    # pytest_runtest_makereport marks failed setup/call phase items for --pgdorm-keep-db-on-failure
     item = SimpleNamespace()
     gen_fail = shim.pytest_runtest_makereport(item, None)
     next(gen_fail)
     with pytest.raises(StopIteration):
         gen_fail.send(SimpleNamespace(get_result=lambda: SimpleNamespace(when="call", failed=True)))
     assert item._pgdorm_test_failed is True
+
+    item_setup_fail = SimpleNamespace()
+    gen_setup = shim.pytest_runtest_makereport(item_setup_fail, None)
+    next(gen_setup)
+    with pytest.raises(StopIteration):
+        gen_setup.send(
+            SimpleNamespace(get_result=lambda: SimpleNamespace(when="setup", failed=True))
+        )
+    assert item_setup_fail._pgdorm_test_failed is True
 
     item_ok = SimpleNamespace()
     gen_ok = shim.pytest_runtest_makereport(item_ok, None)

@@ -163,17 +163,44 @@ def _run_checked(cmd: Sequence[str], *, label: str) -> None:
         raise RuntimeError(f"{label} failed (exit {res.returncode}): {detail}")
 
 
+def _tail_log(log_path: Path) -> str:
+    return (
+        log_path.read_text(encoding="utf-8", errors="replace")[-1000:] if log_path.is_file() else ""
+    )
+
+
 def _wait_for_ready(proc: subprocess.Popen[bytes], log_path: Path, timeout: float = 15.0) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if log_path.is_file() and _READY_BYTES in log_path.read_bytes():
             return
         if proc.poll() is not None:
-            log_text = log_path.read_text(encoding="utf-8", errors="replace")[-1000:]
-            raise RuntimeError(f"postgres exited early (code {proc.returncode}): {log_text}")
+            raise RuntimeError(
+                f"postgres exited early (code {proc.returncode}): {_tail_log(log_path)}"
+            )
         time.sleep(0.005)
-    log_text = log_path.read_text(encoding="utf-8", errors="replace")[-1000:]
-    raise TimeoutError(f"Timed out waiting for native postgres readiness: {log_text}")
+    raise TimeoutError(f"Timed out waiting for native postgres readiness: {_tail_log(log_path)}")
+
+
+def _stop_postgres_proc(
+    proc: subprocess.Popen[bytes],
+    *,
+    pg_ctl: Path | None,
+    data_dir: Path | None,
+    mode: Literal["fast", "immediate"],
+    timeout: float,
+) -> None:
+    if pg_ctl is not None and data_dir is not None and data_dir.is_dir():
+        subprocess.run(  # noqa: S603 — resolved native pg_ctl binary
+            [str(pg_ctl), "-D", str(data_dir), "-m", mode, "-w", "-t", str(int(timeout)), "stop"],
+            capture_output=True,
+            check=False,
+        )
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=5.0)
 
 
 def _darwin_clonefile(src: Path, dst: Path) -> bool:
@@ -219,7 +246,15 @@ def _default_cache_root() -> Path:
     return Path.home() / ".cache" / "pgdorm"
 
 
-def _marker_is_current(template_dir: Path, bins: PgBinaries) -> bool:
+def _password_sha(password: str) -> str:
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()[:16]
+
+
+def _marker_is_current(
+    template_dir: Path,
+    bins: PgBinaries,
+    password: str = NATIVE_PG_TEST_PASSWORD,
+) -> bool:
     marker = template_dir / ".pgdorm_ready.json"
     if not marker.is_file():
         return False
@@ -231,6 +266,7 @@ def _marker_is_current(template_dir: Path, bins: PgBinaries) -> bool:
         isinstance(data, dict)
         and data.get("version") == bins.version_line
         and data.get("bootstrap_sha") == _BOOTSTRAP_SHA
+        and data.get("password_sha") == _password_sha(password)
     )
 
 
@@ -250,50 +286,68 @@ def _bootstrap_stage_cluster(bins: PgBinaries, stage_dir: Path, password: str) -
 
     port = _find_free_port()
     log_path = stage_dir.parent / f".bootstrap-{uuid.uuid4().hex[:8]}.log"
-    with log_path.open("wb") as log_f:
-        proc = subprocess.Popen(  # noqa: S603 — resolved native postgres binary
-            [str(bins.postgres), "-F", "-D", str(stage_dir), "-p", str(port), "-h", "127.0.0.1"],
-            stdout=log_f,
-            stderr=log_f,
-            start_new_session=True,
-        )
-        try:
-            _wait_for_ready(proc, log_path)
-            base_psql = [
-                str(bins.psql), "-h", "127.0.0.1", "-p", str(port),
-                "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-X", "-q",
-            ]  # fmt: skip
-            escaped_pw = password.replace("'", "''")
-            _run_checked(
+    try:
+        with log_path.open("wb") as log_f:
+            proc = subprocess.Popen(  # noqa: S603 — resolved native postgres binary
                 [
-                    *base_psql, "-d", "postgres",
-                    "-c", f"ALTER USER postgres WITH PASSWORD '{escaped_pw}';",
-                    "-c", "CREATE DATABASE pgdorm;",
+                    str(bins.postgres),
+                    "-F",
+                    "-D",
+                    str(stage_dir),
+                    "-p",
+                    str(port),
+                    "-h",
+                    "127.0.0.1",
                 ],
-                label="psql init role/db",
-            )  # fmt: skip
-            _run_checked(
-                [*base_psql, "-d", "pgdorm", "-c", BOOTSTRAP_SQL],
-                label="psql bootstrap extensions",
+                stdout=log_f,
+                stderr=log_f,
+                start_new_session=True,
             )
-            _run_checked(
-                [
-                    *base_psql, "-d", "postgres",
-                    "-c", "CREATE DATABASE pgdorm_template TEMPLATE pgdorm STRATEGY = FILE_COPY;",
-                ],
-                label="psql create pgdorm_template",
-            )  # fmt: skip
-        finally:
-            subprocess.run(  # noqa: S603 — resolved native pg_ctl binary
-                [str(bins.pg_ctl), "-D", str(stage_dir), "-m", "fast", "-w", "-t", "15", "stop"],
-                capture_output=True,
-                check=False,
-            )
-            proc.wait(timeout=10.0)
-    log_path.unlink(missing_ok=True)
+            try:
+                _wait_for_ready(proc, log_path)
+                base_psql = [
+                    str(bins.psql), "-h", "127.0.0.1", "-p", str(port),
+                    "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-X", "-q",
+                ]  # fmt: skip
+                escaped_pw = password.replace("'", "''")
+                _run_checked(
+                    [
+                        *base_psql, "-d", "postgres",
+                        "-c", f"ALTER USER postgres WITH PASSWORD '{escaped_pw}';",
+                        "-c", "CREATE DATABASE pgdorm;",
+                    ],
+                    label="psql init role/db",
+                )  # fmt: skip
+                _run_checked(
+                    [*base_psql, "-d", "pgdorm", "-c", BOOTSTRAP_SQL],
+                    label="psql bootstrap extensions",
+                )
+                _run_checked(
+                    [
+                        *base_psql,
+                        "-d",
+                        "postgres",
+                        "-c",
+                        "CREATE DATABASE pgdorm_template TEMPLATE pgdorm STRATEGY = FILE_COPY;",
+                    ],
+                    label="psql create pgdorm_template",
+                )
+            finally:
+                _stop_postgres_proc(
+                    proc, pg_ctl=bins.pg_ctl, data_dir=stage_dir, mode="fast", timeout=10.0
+                )
+    finally:
+        log_path.unlink(missing_ok=True)
     (stage_dir / "pg_hba.conf").write_text(_hba_content("scram-sha-256"), encoding="utf-8")
     (stage_dir / ".pgdorm_ready.json").write_text(
-        json.dumps({"version": bins.version_line, "bootstrap_sha": _BOOTSTRAP_SHA}, sort_keys=True),
+        json.dumps(
+            {
+                "version": bins.version_line,
+                "bootstrap_sha": _BOOTSTRAP_SHA,
+                "password_sha": _password_sha(password),
+            },
+            sort_keys=True,
+        ),
         encoding="utf-8",
     )
 
@@ -308,7 +362,7 @@ def _ensure_template_cluster(
     root.mkdir(parents=True, exist_ok=True)
     template_dir = root / f"pgcluster-{bins.major}"
     with _acquire_cache_lock(root / f"pgcluster-{bins.major}.lock"):
-        if _marker_is_current(template_dir, bins):
+        if _marker_is_current(template_dir, bins, password):
             return template_dir
         stage_dir = root / f".pgcluster-{bins.major}.init.{uuid.uuid4().hex[:8]}"
         try:
@@ -407,20 +461,13 @@ class NativePgCluster:
         log_file, self._log_file = self._log_file, None
         bins = self._binaries
         if proc is not None:
-            if bins is not None and work_dir is not None and (work_dir / "data").is_dir():
-                subprocess.run(  # noqa: S603 — resolved native pg_ctl binary
-                    [
-                        str(bins.pg_ctl), "-D", str(work_dir / "data"),
-                        "-m", "immediate", "-w", "-t", "5", "stop",
-                    ],
-                    capture_output=True,
-                    check=False,
-                )  # fmt: skip
-            try:
-                proc.wait(timeout=5.0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5.0)
+            _stop_postgres_proc(
+                proc,
+                pg_ctl=bins.pg_ctl if bins is not None else None,
+                data_dir=(work_dir / "data") if work_dir is not None else None,
+                mode="immediate",
+                timeout=5.0,
+            )
         if log_file is not None:
             log_file.close()
         if work_dir is not None:

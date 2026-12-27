@@ -183,6 +183,7 @@ def test_clone_cluster_dir_and_wait_for_ready_edge_cases(
     hung_proc: Any = SimpleNamespace(poll=lambda: None, returncode=None)
     with pytest.raises(TimeoutError, match="Timed out waiting"):
         _native._wait_for_ready(hung_proc, log_path, timeout=0.02)
+    assert _native._tail_log(tmp_path / "missing.log") == ""
 
 
 def test_native_pg_cluster_lifecycle_cache_and_errors(
@@ -215,6 +216,7 @@ def test_native_pg_cluster_lifecycle_cache_and_errors(
     fresh_tpl = _native._ensure_template_cluster(bins, cache_root=fresh_cache)
     assert fresh_tpl.is_dir()
     assert _native._marker_is_current(fresh_tpl, bins) is True
+    assert _native._marker_is_current(fresh_tpl, bins, password="other_password") is False
     assert "timezone = 'UTC'" in _native._FAST_PG_CONF
     assert "log_timezone = 'UTC'" in _native._FAST_PG_CONF
 
@@ -242,8 +244,10 @@ def test_native_pg_cluster_lifecycle_cache_and_errors(
     bad_dir = _make_fake_pg_bin_dir(tmp_path / "pg19_bad", major=19, postgres_behavior="exit_early")
     bad_bins = _native.find_native_pg_binaries(19, search_dirs=(bad_dir,))
     assert bad_bins is not None
+    fail_cache = tmp_path / "fail_cache"
     with pytest.raises(RuntimeError, match="postgres exited early"):
-        _native._ensure_template_cluster(bad_bins, cache_root=tmp_path / "fail_cache")
+        _native._ensure_template_cluster(bad_bins, cache_root=fail_cache)
+    assert list(fail_cache.glob(".bootstrap-*.log")) == []
 
     with pytest.raises(RuntimeError, match="postgres exited early"):
         _native.NativePgCluster(

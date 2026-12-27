@@ -13,8 +13,8 @@ import pytest
 import pgdorm as pgd
 from pgdorm.model import TableInfo
 from pgdorm.runtime import ExplainPlan, SqlCallsite, Trace
-from pgdorm.testing import Factory, TestDB, VetReport, vet_plans
-from pgdorm.typing import PoolMode, Select
+from pgdorm.testing import Factory, TestDB, VetReport, assert_sql_cov, vet_plans
+from pgdorm.typing import PoolMode, Select, SqlCoverageReport, SqlQueryCoverage
 from tests.test_support.dorm import (
     Booking,
     CardPayment,
@@ -77,6 +77,36 @@ _RootProxy = _root_mod._RootProxy
 
 
 def test_assertions_trace_list_and_explain_plan_serialization() -> None:
+    fmt_diff = _assert_mod._format_sql_mismatch("SELECT 1", "SELECT 2\nFROM t")
+    assert "-SELECT 1\n+SELECT 2\n" in fmt_diff
+    fmt_ws = _assert_mod._format_sql_mismatch("SELECT\n  1\n", "SELECT\n  1")
+    assert "(differs only in line endings or trailing newline)" in fmt_ws
+
+    err_q = SqlQueryCoverage(
+        shape_hash="deadbeef00000001",
+        sql="SELECT 1",
+        executions=1,
+        probe_errors=("syntax error in probe",),
+    )
+    err_report = SqlCoverageReport(queries=(err_q,))
+    with pytest.raises(AssertionError, match="SQL coverage probe errors"):
+        assert_sql_cov(err_report, fail_under=0.0)
+
+    # Cross-module duplicate table fallback in resolve_parent_table (when same_mod is empty)
+    orig_all = _fg_mod._all_live_tables
+    _fg_mod._all_live_tables = lambda: [Dormitory, Dormitory]
+    try:
+        other_child = type("_CrossModChild", (), {"__pg_meta__": Dormitory.__pg_meta__})
+        other_child.__module__ = "other_synthetic_module"
+        assert (
+            _fg_mod.resolve_parent_table(
+                cast(Any, other_child), Dormitory.__pg_meta__.schema, Dormitory.__pg_meta__.table
+            )
+            is Dormitory
+        )
+    finally:
+        _fg_mod._all_live_tables = orig_all
+
     empty_trace = Trace()
     assert _serialize_trace(empty_trace) == "Trace(rtts=0, statements=0, flushes=[])"
     assert _serialize_list([], "") == "[]"
