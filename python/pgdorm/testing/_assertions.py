@@ -1,0 +1,290 @@
+"""Compile assertions, SQL coverage diagnostics, doc SQL normalization, and Syrupy extension."""
+
+import importlib
+import math
+import re
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+from enum import Enum
+from uuid import UUID
+
+from pgdorm.testing._root import pgd
+from pgdorm.typing import (
+    CompiledQuery,
+    Executable,
+    ExplainPlan,
+    SqlCoverageReport,
+    SqlQueryCoverage,
+    Trace,
+)
+
+type _SnapshotAtom = object
+type SnapshotValue = _SnapshotAtom | Sequence[SnapshotValue]
+
+_DEFAULT_EPHEMERAL_SCHEMA = r"t_[0-9a-f]{8,}"
+_MISSING_SYRUPY_MSG = (
+    "syrupy is required for make_syrupy_extension(); "
+    'install it with: uv add --dev "pgdorm[testing]"'
+)
+_PG_PARAM_SUFFIX_RE = re.compile(r"\[pg\d+\]$")
+
+
+def assert_compiles(
+    stmt: Executable[object],
+    expected_sql: str,
+    *,
+    param_types: Sequence[str] | None = None,
+    search_path: str | None = None,
+    cacheable: bool | None = None,
+    requires_pg19: bool | None = None,
+) -> CompiledQuery:
+    compiled = pgd.compile(stmt, search_path=search_path)
+    if compiled.sql != expected_sql:
+        raise AssertionError(
+            f"Compiled SQL mismatch:\n--- expected ---\n{expected_sql}\n"
+            f"--- actual ---\n{compiled.sql}"
+        )
+    if param_types is not None and tuple(compiled.param_types) != tuple(param_types):
+        raise AssertionError(
+            f"param_types mismatch: expected {tuple(param_types)!r}, got {compiled.param_types!r}"
+        )
+    if cacheable is not None and compiled.cacheable != cacheable:
+        raise AssertionError(
+            f"cacheable mismatch: expected {cacheable!r}, got {compiled.cacheable!r}"
+        )
+    if requires_pg19 is not None and compiled.requires_pg19 != requires_pg19:
+        raise AssertionError(
+            f"requires_pg19 mismatch: expected {requires_pg19!r}, got {compiled.requires_pg19!r}"
+        )
+    return compiled
+
+
+def _one_line_sql(sql: str, limit: int = 120) -> str:
+    collapsed = " ".join(sql.split())
+    if len(collapsed) <= limit:
+        return collapsed
+    return collapsed[: limit - 3] + "..."
+
+
+def _query_diag_label(q: SqlQueryCoverage) -> str:
+    if q.callsites:
+        cs = q.callsites[0]
+        base = f"{cs.file}:{cs.line} ({cs.function})"
+        return f"{base} [{q.op_tag}]" if q.op_tag else base
+    if q.op_tag:
+        return f"[{q.op_tag}] ({q.shape_hash[:8]})"
+    return q.shape_hash[:12]
+
+
+def _format_missed_section(report: SqlCoverageReport, fail_under: float) -> list[str]:
+    lines = [
+        f"SQL branch coverage {report.coverage_pct:.1f}% "
+        f"({report.covered_branches}/{report.total_branches}) "
+        f"is below fail_under={fail_under:.1f}%:"
+    ]
+    for q in report.queries:
+        missed = q.missed_branches
+        if not missed:
+            continue
+        lines.append(f"  {_query_diag_label(q)} ({q.covered_count}/{q.total_count}):")
+        lines.append(f"    SQL: {_one_line_sql(q.sql)}")
+        for b in missed:
+            lines.append(
+                f"    MISS {b.kind.value}:{b.outcome} [{b.branch_id}] — "
+                f"{b.sql_fragment} ({b.description})"
+            )
+    return lines
+
+
+def assert_sql_cov(
+    report: SqlCoverageReport,
+    *,
+    fail_under: float = 100.0,
+    allow_unprobeable: bool = False,
+    allow_probe_errors: bool = False,
+) -> None:
+    if (
+        isinstance(fail_under, bool)
+        or not math.isfinite(fail_under)
+        or not (0.0 <= fail_under <= 100.0)
+    ):
+        raise ValueError(f"fail_under must be between 0.0 and 100.0, got {fail_under}")
+
+    failures: list[str] = []
+    if not allow_probe_errors and report.probe_error_queries:
+        lines = [f"SQL coverage probe errors ({len(report.probe_error_queries)}):"]
+        for q in report.probe_error_queries:
+            lines.append(f"  {_query_diag_label(q)} — {'; '.join(q.probe_errors)}")
+        failures.append("\n".join(lines))
+
+    if not allow_unprobeable and report.unacknowledged_unprobeable_queries:
+        unack = report.unacknowledged_unprobeable_queries
+        lines = [f"Unacknowledged unprobeable SQL queries ({len(unack)}):"]
+        for q in unack:
+            lines.append(f"  {_query_diag_label(q)} — {q.unprobeable_reason}")
+            lines.append(f"    SQL: {_one_line_sql(q.sql)}")
+        lines.append(
+            "  Refactor to the coverage-verifiable arm or call .allow_unprobeable(reason=...)."
+        )
+        failures.append("\n".join(lines))
+
+    if fail_under > 0.0 and report.total_branches == 0:
+        failures.append(
+            f"Required SQL branch coverage >= {fail_under:.1f}%, "
+            "but 0 coverable branches were observed."
+        )
+    elif report.total_branches > 0 and report.coverage_pct < fail_under:
+        failures.append("\n".join(_format_missed_section(report, fail_under)))
+
+    if failures:
+        raise AssertionError("\n\n".join(failures))
+
+
+def normalize_sql_for_docs(
+    sql: str,
+    *,
+    extra_schema_patterns: Sequence[str] = (),
+) -> str:
+    patterns = (_DEFAULT_EPHEMERAL_SCHEMA, *extra_schema_patterns)
+    out = sql
+    for pat in patterns:
+        out = re.sub(rf'(?:"{pat}"|\b{pat})\.', "", out)
+        out = re.sub(rf"\b{pat}\b", "<schema>", out)
+    return out
+
+
+def _format_datetime(val: datetime) -> str:
+    if val.tzinfo is None:
+        return "<datetime(naive)>"
+    offset = val.utcoffset()
+    if offset == timedelta(0):
+        return "<datetime(UTC)>"
+    return f"<datetime({val.tzname()})>"
+
+
+def _format_range(val: object) -> str:
+    if getattr(val, "empty", False):
+        return "Range(empty)"
+    lb = "[" if getattr(val, "lower_inc", True) else "("
+    ub = "]" if getattr(val, "upper_inc", False) else ")"
+    return f"Range({lb}{getattr(val, 'lower', None)!r}, {getattr(val, 'upper', None)!r}{ub})"
+
+
+def _format_list_field(name: str, items: list[object], indent: str) -> str:
+    if not items:
+        return f"{name}: list = []"
+    elem_types = {type(x).__name__ for x in items}
+    type_hint = f"list[{next(iter(elem_types))}]" if len(elem_types) == 1 else "list"
+    rendered = ", ".join(_serialize_value(x, indent) for x in items)
+    return f"{name}: {type_hint} = [{rendered}]"
+
+
+def _serialize_table(row: object, indent: str = "") -> str:
+    cls = type(row)
+    cols = getattr(cls, "__pg_columns__", {})
+    inner = indent + "  "
+    lines = [f"{cls.__name__}("]
+    for name in cols:
+        val = getattr(row, name, None)
+        if isinstance(val, list):
+            lines.append(f"{inner}{_format_list_field(name, val, inner)},")
+        else:
+            lines.append(f"{inner}{name}: {type(val).__name__} = {_serialize_value(val, inner)},")
+    lines.append(f"{indent})")
+    return "\n".join(lines)
+
+
+def _serialize_trace(trace: Trace, indent: str = "") -> str:
+    if not trace.flushes:
+        return f"Trace(rtts={trace.rtts}, statements={trace.statement_count}, flushes=[])"
+    lines = [f"Trace(rtts={trace.rtts}, statements={trace.statement_count}, flushes=["]
+    for flush in trace.flushes:
+        lines.append(f"{indent}  Wave(sync={flush.sync_count}, sql=[")
+        for st in flush.statements:
+            lines.append(f"{indent}    ---")
+            for sql_line in normalize_sql_for_docs(st.sql).splitlines():
+                lines.append(f"{indent}      {sql_line}")
+        lines.append(f"{indent}  ]),")
+    lines.append(f"{indent}])")
+    return "\n".join(lines)
+
+
+def _serialize_list(items: list[object], indent: str) -> str:
+    if not items:
+        return "[]"
+    inner = indent + "  "
+    rendered = [_serialize_value(x, inner) for x in items]
+    if any("\n" in r for r in rendered):
+        body = "\n".join(f"{inner}{r}," for r in rendered)
+        return f"[\n{body}\n{indent}]"
+    return "[" + ", ".join(rendered) + "]"
+
+
+def _serialize_value(data: object, indent: str = "") -> str:
+    res: str | None = None
+    if isinstance(data, datetime):
+        res = _format_datetime(data)
+    elif isinstance(data, UUID):
+        res = f"<UUID(v{data.version})>"
+    elif isinstance(data, Enum):
+        res = f"{type(data).__name__}.{data.name}"
+    elif isinstance(data, pgd.Range):
+        res = _format_range(data)
+    elif isinstance(data, ExplainPlan):
+        res = f"ExplainPlan(\n{normalize_sql_for_docs(data.format_structure())}\n)"
+    elif isinstance(data, Trace):
+        res = _serialize_trace(data, indent)
+    elif isinstance(data, pgd.Table):
+        res = _serialize_table(data, indent)
+    elif isinstance(data, tuple):
+        res = "(" + ", ".join(_serialize_value(x, indent) for x in data) + ")"
+    elif isinstance(data, list):
+        res = _serialize_list(data, indent)
+    return res if res is not None else repr(data)
+
+
+def make_syrupy_extension() -> type[object]:
+    try:
+        amber_mod = importlib.import_module("syrupy.extensions.amber")
+    except ImportError as exc:
+        raise ImportError(_MISSING_SYRUPY_MSG) from exc
+    base_cls = getattr(amber_mod, "AmberSnapshotExtension", None)
+    if base_cls is None:
+        raise ImportError(_MISSING_SYRUPY_MSG)
+
+    class _PgdormSnapshotExtension(base_cls):
+        @classmethod
+        def get_snapshot_name(
+            cls,
+            *,
+            test_location: object,
+            index: str | int = "",
+        ) -> str:
+            base = _PG_PARAM_SUFFIX_RE.sub("", str(getattr(test_location, "snapshot_name", "")))
+            if isinstance(index, str) and index:
+                return f"{base}[{index}]"
+            if isinstance(index, int):
+                return f"{base}.{index}"
+            return base
+
+        def serialize(
+            self,
+            data: object,
+            *,
+            exclude: object = None,
+            include: object = None,
+            matcher: object = None,
+        ) -> str:
+            del exclude, include, matcher
+            return _serialize_value(data)
+
+    return _PgdormSnapshotExtension
+
+
+__all__ = [
+    "SnapshotValue",
+    "assert_compiles",
+    "assert_sql_cov",
+    "make_syrupy_extension",
+    "normalize_sql_for_docs",
+]
