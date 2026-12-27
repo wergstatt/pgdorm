@@ -296,14 +296,24 @@ class RollbackTestDB(TestDB):
         self, row: T | Create[T], *, into: type[Out], tag: str | None = None
     ) -> Out: ...
 
+    @overload
+    async def insert[T: Table](
+        self, row: Sequence[T | Create[T]], *, into: None = None, tag: str | None = None
+    ) -> list[T]: ...
+
+    @overload
+    async def insert[T: Table, Out](
+        self, row: Sequence[T | Create[T]], *, into: type[Out], tag: str | None = None
+    ) -> list[Out]: ...
+
     async def insert(
         self,
-        row: Table | Create[Table],
+        row: object,
         *,
-        into: type[object] | None = None,
+        into: object = None,
         tag: str | None = None,
     ) -> object:
-        return await self._outer_tx.insert(row, into=into, tag=tag)
+        return await self._outer_tx.insert(row, into=into, tag=tag)  # ty: ignore[no-matching-overload]
 
     async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]:
         return await self._outer_tx.insert_many(rows)

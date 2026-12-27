@@ -447,7 +447,10 @@ def _hydrate_model_rows(
         return [target(**dict(zip(col_names, r, strict=True))) for r in rows]
     if isinstance(target, type) and hasattr(target, "_fields"):
         return [target(*r) for r in rows]
-    if (batch_val := compile_pydantic_list_validator(target)) is not None:
+    if (
+        isinstance(target, type)
+        and (batch_val := compile_pydantic_list_validator(target)) is not None
+    ):
         col_names = tuple(c.name for c in columns)
         dicts = [dict(zip(col_names, r, strict=True)) for r in rows]
         validated = batch_val.validate_python(dicts, by_alias=True, by_name=True)

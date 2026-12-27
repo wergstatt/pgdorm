@@ -401,9 +401,9 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         _hyd._check_column_oid_drift(
             Region, _cd("region_id", _oids.OID_TEXT), Region.__pg_columns__["region_id"]
         )
-    assert _hyd.hydrate_decoded_rows(
-        [(7,)], cols_int, target=SimpleNamespace(__pg_tuple_post__=(None,))
-    ) == [(7,)]
+    from pgdorm.query._internal import FlatIntoTarget, NestedIntoTarget, TuplePostTarget
+
+    assert _hyd.hydrate_decoded_rows([(7,)], cols_int, target=TuplePostTarget((None,))) == [(7,)]
     reg_dec = _hyd.hydrate_decoded_rows([(1, "EU", "Europe")], cols_reg, target=Region)
     assert isinstance(reg_dec[0], Region)
     assert reg_dec[0].code == "EU"
@@ -492,22 +492,27 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert _hyd._hydrate_model_rows(_TrustedPyd, [], cols_bt) == []
     assert _ht.hydrate_flat_into((_TrustedPyd, {}), [], cols_bt) == []
 
-    class _FlatWrap:
-        __pg_into_plan__ = (_TrustedPyd, {})
-
-    class _NestedWrap:
-        __pg_nested_plan__ = (_TrustedPyd, "model", False, (), None, (("a", 0), ("beta", 1)))
+    flat_wrap = FlatIntoTarget(_TrustedPyd, {})
+    nested_wrap = object.__new__(NestedIntoTarget)
+    nested_wrap.__pg_nested_plan__ = (
+        _TrustedPyd,
+        "model",
+        False,
+        (),
+        None,
+        (("a", 0), ("beta", 1)),
+    )
 
     cols_dto = (_cd("a", _oids.OID_INT4, attr=1, size=4), _cd("beta", _oids.OID_TEXT, attr=2))
     assert _ht.hydrate_flat_into((_TrustedPyd, {}), [(7, "hi")], cols_dto) == [
         _TrustedPyd(a=7, beta="hi")
     ]
     assert (
-        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=_FlatWrap())
+        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=flat_wrap)
         == b'[{"a":7,"b":"hi"}]'
     )
     assert (
-        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=_NestedWrap())
+        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=nested_wrap)
         == b'[{"a":7,"b":"hi"}]'
     )
     assert (

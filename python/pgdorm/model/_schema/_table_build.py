@@ -10,6 +10,7 @@ from pgdorm.model._expr import (
     ExprBase,
     ResolvedType,
     SchemaLintError,
+    ValueExpr,
     _FieldSpec,
     finalize_field_defaults,
     resolve_pg_type,
@@ -329,7 +330,7 @@ def _resolve_inline_generated(
         if sp.generated_expr is None:
             continue
         expr_res = sp.generated_expr(cls)
-        if not isinstance(expr_res, ExprBase):
+        if not isinstance(expr_res, ValueExpr):
             raise TypeError(
                 f"{cls.__name__}.{cname}: pg.generated(lambda t: ...) must return a Col or Expr, "
                 f"got {type(expr_res).__name__}"
