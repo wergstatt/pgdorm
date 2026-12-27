@@ -384,3 +384,83 @@ def test_remaining_model_branches() -> None:
     with pytest.raises(SchemaLintError, match="collides with reserved attribute"):
         tt_m._build_member_lookup(Species, [type("_M", (), {"name": "code", "value": 1})()])
     assert tt_m._resolve_tt_class_options((_AbsTt, _AbsTt), {})[0] == "public"
+
+
+def test_model_range_decorator_builtins_and_truncation_guards() -> None:
+    from typing import Annotated
+
+    from pydantic import TypeAdapter
+
+    builtins_m = importlib.import_module("pgdorm.model._expr._builtins")
+    idents_m = importlib.import_module("pgdorm.model._expr._idents")
+    pg_type_m = importlib.import_module("pgdorm.model._expr._pg_type")
+    pyd_m = importlib.import_module("pgdorm.model._schema._pydantic")
+    types_m = importlib.import_module("pgdorm.model._expr._types")
+    validate_m = importlib.import_module("pgdorm.model._rules._validate")
+
+    # _pg_type.py: custom: prefix stripping in is_forbidden_json_pg_type
+    assert pg_type_m.is_forbidden_json_pg_type("custom:jsonb") is True
+    assert pg_type_m.is_forbidden_json_pg_type("custom:citext") is False
+
+    assert len(builtins_m.builtin_functions()) > 0
+    assert "set_config" in builtins_m.session_mutating_builtins()
+
+    # Range hash, repr, eq, and Pydantic dict validation & serialization
+    empty_r: Range[int] = Range(empty=True)
+    assert repr(empty_r) == "Range(empty=True)"
+    assert hash(empty_r) == hash(Range(empty=True))
+    assert (empty_r == "not-a-range") is False
+    ta: TypeAdapter[Range[int]] = TypeAdapter(Range[int])
+    assert ta.validate_python({"empty": True}) == empty_r
+    bounded_r = ta.validate_python({"lower": 1, "upper": 5, "lower_inc": True, "upper_inc": False})
+    assert bounded_r == Range(1, 5)
+    assert ta.dump_python(bounded_r) == {
+        "lower": 1,
+        "upper": 5,
+        "lower_inc": True,
+        "upper_inc": False,
+        "empty": False,
+    }
+    assert pyd_m._serialize_slot_val(Range(1, 5)) == {
+        "lower": 1,
+        "upper": 5,
+        "lower_inc": True,
+        "upper_inc": False,
+        "empty": False,
+    }
+
+    # _types.py: TypeDecorator with invalid impl raises SchemaLintError
+    class _BadImplDec(TypeDecorator[str, str]):
+        impl = "not a pg type!!!"
+
+        def to_wire(self, value: str) -> str:
+            return value
+
+        def from_wire(self, value: str) -> str:
+            return value
+
+    with pytest.raises(SchemaLintError, match=r"Invalid TypeDecorator\.impl"):
+        types_m.resolve_pg_type(Annotated[str, _BadImplDec()])
+
+    # _validate.py: duplicate root dedup + 63-byte table name truncation collision
+    validate_m.validate_schema_set([Guest, Guest])
+
+    prefix = "VeryLongPostgreSQLTableNameCollisionPrefixExceedingSixtyThreeBytes"
+    name_a = f"{prefix}Alpha"
+    name_b = f"{prefix}Beta"
+    pk_a = f"{idents_m.to_snake_case(name_a)}_id"
+    pk_b = f"{idents_m.to_snake_case(name_b)}_id"
+    cls_a = type(
+        name_a,
+        (pgd.Table,),
+        {"__annotations__": {pk_a: pgd.Col[int]}, pk_a: pgd.pk()},
+        schema="core",
+    )
+    cls_b = type(
+        name_b,
+        (pgd.Table,),
+        {"__annotations__": {pk_b: pgd.Col[int]}, pk_b: pgd.pk()},
+        schema="core",
+    )
+    with pytest.raises(SchemaLintError, match="63-byte table name collision"):
+        validate_m.validate_schema_set([cls_a, cls_b])

@@ -256,6 +256,7 @@ async def test_registry_extensions_index_storage_params_and_apply_ddl_sequence(
         schema="core",
         online=False,
     )
+    assert isinstance(ddl_plan, pgdm.MigrationPlan)
     assert len(ddl_plan.steps) == 2
     assert "WITH (fillfactor = 80)" in (ddl_plan.steps[0].sql or "")
 
@@ -265,6 +266,7 @@ async def test_registry_extensions_index_storage_params_and_apply_ddl_sequence(
         pgdm.snapshot_from_tables(RoomCategoryType, schema="ops"),
     )
     tt_plan = await pgdm.apply_ddl(fresh_pool, *tt_ops, schema="ops", online=False)
+    assert isinstance(tt_plan, pgdm.MigrationPlan)
     assert len(tt_plan.steps) >= 2
 
     with pytest.raises(TypeError, match="apply_ddl"):

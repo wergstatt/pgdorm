@@ -6,6 +6,7 @@ import pytest
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
+import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.dorm import Region
 from tests.test_support.onboarding import load_sql_schema
@@ -17,6 +18,7 @@ async def test_non_transactional_steps_enforce_lock_and_statement_timeouts(
 ) -> None:
     await pg_db.create_schema("core", if_not_exists=True)
     await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    assert pg_db.dsn is not None
     blocker_pool = await pgd.Pool.connect(
         pg_db.dsn, max_size=2, search_path="core", pool_mode=pg_info.pool_mode
     )
@@ -61,6 +63,7 @@ async def test_expired_lease_prevents_stale_runner_from_committing_concurrent_dd
 ) -> None:
     await pg_db.create_schema("core", if_not_exists=True)
     await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    assert pg_db.dsn is not None
     blocker_pool = await pgd.Pool.connect(
         pg_db.dsn, max_size=2, search_path="core", pool_mode=pg_info.pool_mode
     )
@@ -322,6 +325,7 @@ async def test_transaction_pool_mode_preserves_search_path_for_concurrent_index_
         "RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT lower(t) $$;",
     )
 
+    assert pg_db.dsn is not None
     tx_pool = await pgd.Pool.connect(
         pg_db.dsn,
         max_size=2,
@@ -357,6 +361,7 @@ async def test_non_tx_concurrent_index_retries_55p03_and_57014_and_recovers(
 ) -> None:
     await pg_db.create_schema("core", if_not_exists=True)
     await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
+    assert pg_db.dsn is not None
     blocker_pool = await pgd.Pool.connect(
         pg_db.dsn, max_size=2, search_path="core", pool_mode=pg_info.pool_mode
     )
@@ -456,6 +461,7 @@ async def test_non_tx_lease_fencing_edge_paths_and_self_pid_cancel_guard(
     assert rec is not None
 
     # 1. Self-PID cancellation guard: canceling own backend PID is a safe no-op.
+    assert pg_db.dsn is not None
     async with await pgd.Pool.connect(
         pg_db.dsn, max_size=1, search_path="core", pool_mode=pg_info.pool_mode
     ) as single_pool:
@@ -535,7 +541,9 @@ async def test_non_tx_lease_fencing_edge_paths_and_self_pid_cancel_guard(
                     )
                     break
                 await asyncio.sleep(0.02)
-            assert reindex_plan.steps[0].action.concurrent_index is None
+            action = reindex_plan.steps[0].action
+            assert isinstance(action, pgm_catalog.DdlAction)
+            assert action.concurrent_index is None
         with pytest.raises(pgdm.MigrationLockError, match="lost during non-transactional step"):
             await task
     finally:
