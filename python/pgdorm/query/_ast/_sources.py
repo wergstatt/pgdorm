@@ -140,6 +140,10 @@ class UnnestSource:
     alias_name: str = "u"
     with_ordinality: bool = True
 
+    @property
+    def column_types(self) -> frozendict[str, str]:
+        return self.col_types
+
     def as_(self, alias: str) -> UnnestSource:
         if not isinstance(alias, str) or not alias.strip():
             raise QueryBuildError("UnnestSource.as_() requires a non-empty alias")

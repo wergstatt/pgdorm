@@ -16,13 +16,22 @@ from uuid import UUID
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Box, Interval, PgType, Point, Range, dump_json
-from pgdorm.query._clauses import coerce_uuid_str
+from pgdorm.query._clauses import coerce_uuid_str, raise_value_error
 
 _INT_TYPES = frozenset({"int2", "int4", "int8", "smallint", "integer", "bigint"})
 _FLOAT_TYPES = frozenset({"float4", "float8", "real", "double precision"})
 _TEMPORAL_INF_TYPES = frozenset(
-    {"date", "timestamp", "timestamptz", "timestamp without time zone", "timestamp with time zone"}
+    {
+        "date",
+        "interval",
+        "timestamp",
+        "timestamptz",
+        "timestamp without time zone",
+        "timestamp with time zone",
+    }
 )
+_U32_TYPES = frozenset({"xid", "oid", "cid"})
+_U64_TYPES = frozenset({"xid8", "oid8"})
 
 _EXACT_TYPE_MAP: dict[type[object], str] = {
     bool: "bool",
@@ -136,7 +145,8 @@ def _coerce_for_pg_type(value: object, pg_info: PgType) -> object:
 def _coerce_array(value: object, pg_info: PgType) -> list[object]:
     if isinstance(value, (str, bytes, bytearray, memoryview)) or not isinstance(value, Sequence):
         raise TypeError(
-            f"expected sequence for array pg_type '{pg_info.canonical}', got {type(value).__name__}"
+            f"expected list or tuple for array pg_type '{pg_info.canonical}', "
+            f"got {type(value).__name__}"
         )
     raw_elem = pg_info.elem_type or pg_info.canonical.removesuffix("[]")
     elem_info = PgType.parse(raw_elem) if isinstance(raw_elem, str) else raw_elem
@@ -219,6 +229,69 @@ def _coerce_network(value: object, canon: str) -> object:
     )
 
 
+def _coerce_record(_value: object, _canon: str) -> object:
+    raise TypeError("cannot bind PostgreSQL RECORD values directly")
+
+
+def _coerce_uint(value: object, canon: str, *, max_val: int) -> int:
+    if isinstance(value, bool):
+        raise TypeError(f"boolean value {value!r} cannot be bound to pg_type '{canon}'")
+    if not isinstance(value, int):
+        raise TypeError(f"expected int for pg_type '{canon}', got {type(value).__name__}")
+    if value < 0:
+        raise OverflowError(f"value {value} is too small for pg_type '{canon}'")
+    if value > max_val:
+        raise OverflowError(f"value {value} is too large for pg_type '{canon}'")
+    return value
+
+
+def _coerce_u32(value: object, canon: str) -> int:
+    return _coerce_uint(value, canon, max_val=(1 << 32) - 1)
+
+
+def _coerce_u64(value: object, canon: str) -> int:
+    return _coerce_uint(value, canon, max_val=(1 << 64) - 1)
+
+
+def _coerce_timestamptz(value: object, _canon: str) -> object:
+    if isinstance(value, datetime) and value.tzinfo is None:
+        raise TypeError("expected timezone-aware datetime for pg_type 'timestamptz'")
+    return value
+
+
+def _coerce_pg_lsn(value: object, _canon: str) -> str:
+    if not isinstance(value, str):
+        raise TypeError(f"expected str for pg_type 'pg_lsn', got {type(value).__name__}")
+    parts = value.split("/")
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        raise_value_error(f"invalid pg_lsn literal: {value!r}")
+    hi = lo = -1
+    try:
+        hi, lo = int(parts[0], 16), int(parts[1], 16)
+    except ValueError:
+        raise_value_error(f"invalid pg_lsn literal: {value!r}")
+    if hi < 0 or lo < 0 or hi >= (1 << 32) or lo >= (1 << 32):
+        raise_value_error(f"pg_lsn component out of range: {value!r}")
+    return f"{hi:X}/{lo:X}"
+
+
+def _coerce_tid(value: object, _canon: str) -> tuple[int, int]:
+    if not isinstance(value, tuple):
+        raise TypeError(
+            f"expected 2-tuple (block, offset) for pg_type 'tid', got {type(value).__name__}"
+        )
+    if len(value) != 2:
+        raise_value_error(f"tid tuple must have exactly 2 elements, got {len(value)}")
+    blk, off = value
+    if isinstance(blk, bool) or isinstance(off, bool):
+        raise TypeError("boolean values are not valid for pg_type 'tid'")
+    if not isinstance(blk, int) or not isinstance(off, int):
+        raise TypeError("tid elements must be integers")
+    if blk < 0 or blk >= (1 << 32) or off < 0 or off >= (1 << 16):
+        raise OverflowError(f"tid {value!r} out of range")
+    return (blk, off)
+
+
 type _CoercerFn = Callable[[object, str], object]
 
 _COERCER_DISPATCH: dict[str, _CoercerFn] = {
@@ -228,10 +301,17 @@ _COERCER_DISPATCH: dict[str, _CoercerFn] = {
     "numeric": _coerce_numeric,
     "time": _coerce_time,
     "time without time zone": _coerce_time,
+    "timestamptz": _coerce_timestamptz,
+    "timestamp with time zone": _coerce_timestamptz,
     "json": _coerce_json,
     "jsonb": _coerce_json,
     "inet": _coerce_network,
     "cidr": _coerce_network,
+    "record": _coerce_record,
+    "pg_lsn": _coerce_pg_lsn,
+    "tid": _coerce_tid,
     **dict.fromkeys(_INT_TYPES, _coerce_int),
     **dict.fromkeys(_FLOAT_TYPES, _coerce_float),
+    **dict.fromkeys(_U32_TYPES, _coerce_u32),
+    **dict.fromkeys(_U64_TYPES, _coerce_u64),
 }

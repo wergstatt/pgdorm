@@ -175,18 +175,24 @@ def _returning_projected_pairs(items: Sequence[object]) -> list[tuple[str | None
     return out
 
 
+def _expr_pg_type_or_text(item: AliasedExpr[object] | ExprBase) -> str:
+    node_pg = getattr(item.node, "pg_type", None)
+    if isinstance(node_pg, str) and node_pg.startswith("custom:"):
+        return node_pg
+    return getattr(item, "_pg_type", None) or "text"
+
+
 def _item_name_and_type(item: object) -> tuple[str | None, str]:
     if isinstance(item, ColBase):
         return (item.name, item.pg_type)
     if isinstance(item, AliasedExpr):
-        pg_t = getattr(item, "_pg_type", None) or "text"
-        return (item.name, pg_t)
+        return (item.name, _expr_pg_type_or_text(item))
     if isinstance(item, NamedExpr):
         return (item.name, getattr(item, "_pg_type", None) or "text")
     if isinstance(item, (OldRef, NewRef, MergeActionRef)):
         return (item.name, item._pg_type)
     if isinstance(item, ExprBase):
-        return (None, getattr(item, "_pg_type", None) or "text")
+        return (None, _expr_pg_type_or_text(item))
     return (None, "text")
 
 
