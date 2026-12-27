@@ -98,7 +98,7 @@ def _resolve_external_dsn(config: pytest.Config) -> str | None:
     if cli_dsn:
         return str(cli_dsn)
     if bool(config.getoption("--pgbouncer")):
-        return None
+        return os.environ.get("PGDORM_PGBOUNCER_DSN") or None
     return os.environ.get("PGDORM_TEST_DSN") or None
 
 
@@ -347,7 +347,7 @@ def pg_info(
     """Start ONE PG (+ optional PgBouncer) provider per major version, or reuse `--dsn`."""
     external_dsn = _resolve_external_dsn(request.config)
     if external_dsn:
-        pool_mode = pgd.enums.PoolMode(str(request.config.getoption("--pool-mode")))
+        pool_mode = pgd.enums.PoolMode(_effective_pool_mode(request.config))
         major = asyncio.run(_probe_external_major(external_dsn, pool_mode))
         parsed = urlsplit(external_dsn)
         yield PgContainerInfo(
@@ -361,6 +361,7 @@ def pg_info(
             container_id=os.environ.get("PGDORM_TEST_CONTAINER_ID") or None,
             dsn_override=external_dsn,
             pool_mode_override=pool_mode,
+            admin_dsn=os.environ.get("PGDORM_TEST_ADMIN_DSN") or None,
         )
         return
 

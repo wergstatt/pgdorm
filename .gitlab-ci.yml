@@ -48,7 +48,7 @@ variables:
   UV_IMAGE: "ghcr.io/astral-sh/uv:python3.15-trixie-slim"
   UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
   TESTCONTAINERS_RYUK_DISABLED: "true"
-  PGDORM_CI_RUNNER_TAG: "macos-arm64"
+  PGDORM_CI_RUNNER_TAG: "saas-linux-small-amd64"
 
 # ---------------------------------------------------------------------------
 # Shared Templates & Rules
@@ -66,8 +66,9 @@ variables:
 .is-web-or-schedule: &is-web-or-schedule
   if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
 
-# Route compute/lint/test/build jobs to the local project runner by default (`macos-arm64`)
-# while keeping every script dual-executor safe for Linux `UV_IMAGE` containers if overridden.
+# Default to `saas-linux-small-amd64` so unprotected MR pipelines always match a runner;
+# override project CI/CD variable `PGDORM_CI_RUNNER_TAG=macos-arm64` (once the local runner has
+# Protected unchecked) to route jobs locally with zero YAML changes.
 .runner-local:
   tags:
     - "${PGDORM_CI_RUNNER_TAG}"
@@ -194,7 +195,7 @@ python-lint:
     - uv run --no-sync python tools/compat.py api
     - |
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
-        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --tags --depth=50 || true
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --tags || true
         case "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME" in
           release/*)
             uv run --no-sync python tools/release.py check-mr --base-ref "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
@@ -656,6 +657,7 @@ integration-pgbouncer:
     - name: edoburu/pgbouncer:latest
       alias: pgbouncer
   variables:
+    FF_NETWORK_PER_BUILD: "true"
     POSTGRES_USER: postgres
     POSTGRES_PASSWORD: pgdorm_test_password
     POSTGRES_DB: pgdorm
@@ -669,6 +671,48 @@ integration-pgbouncer:
     IGNORE_STARTUP_PARAMETERS: "extra_float_digits,options"
     MAX_CLIENT_CONN: "500"
     DEFAULT_POOL_SIZE: "40"
+    MAX_PREPARED_STATEMENTS: "100"
+  before_script:
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
+    - |
+      if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl postgresql-client
+      fi
+    - |
+      if python3 -c "import socket; socket.getaddrinfo('postgres', 5432)" >/dev/null 2>&1; then
+        export PGDORM_TEST_DSN="postgresql://postgres:pgdorm_test_password@postgres:5432/pgdorm"
+        psql "${PGDORM_TEST_DSN}" -v ON_ERROR_STOP=1 <<'SQL'
+        CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+        CREATE EXTENSION IF NOT EXISTS btree_gist;
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
+            CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
+          END IF;
+          GRANT pg_read_all_data, pg_write_all_data TO pgdorm_rls_user;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres
+            GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO pgdorm_rls_user;
+          IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
+            CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+          END IF;
+          IF NOT EXISTS (SELECT 1 FROM pg_foreign_server WHERE srvname = 'pgdorm_noop_srv') THEN
+            CREATE SERVER pgdorm_noop_srv FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+          END IF;
+        END $$;
+        SQL
+        psql "postgresql://postgres:pgdorm_test_password@postgres:5432/postgres" -v ON_ERROR_STOP=1 -c "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;"
+      else
+        unset PGDORM_TEST_DSN
+      fi
+    - |
+      if python3 -c "import socket; socket.getaddrinfo('pgbouncer', 5432)" >/dev/null 2>&1; then
+        export PGDORM_PGBOUNCER_DSN="postgresql://postgres:pgdorm_test_password@pgbouncer:5432/pgdorm"
+        export PGDORM_TEST_ADMIN_DSN="postgresql://postgres:pgdorm_test_password@postgres:5432/postgres"
+      else
+        unset PGDORM_PGBOUNCER_DSN PGDORM_TEST_ADMIN_DSN
+      fi
+    - uv sync --locked --no-install-project --no-build --group dev
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
   script:
     - uv run --no-sync pytest -n 4 --dist=worksteal --pg=19 --pgbouncer -m integration --check-readmes --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-pgbouncer.json --junitxml=junit-pgbouncer.xml -v
   artifacts:
