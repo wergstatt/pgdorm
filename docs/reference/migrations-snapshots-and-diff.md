@@ -140,6 +140,7 @@ class SnapshotTables(Mapping[str, type[Table]]):
         migrations: Sequence[object],
         *,
         schema: str = "public",
+        schemas: Sequence[str] | None = None,
         base_snapshot: SchemaSnapshot | None = None,
     ) -> SnapshotTables: ...
 ```
@@ -156,6 +157,8 @@ Frozen mapping of snapshot-bound `pgd.Table` handles and typed `Col` descriptors
 def historical_table(
     source: SchemaSnapshot | TableSnapshot,
     table_name: str | None = None,
+    *,
+    schema: str | None = None,
 ) -> type[Table]: ...
 ```
 

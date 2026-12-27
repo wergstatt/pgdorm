@@ -356,7 +356,7 @@ Emits PostgreSQL's `merge_action()` expression inside `Merge.returning(...)` (`'
 
 <!-- dorm:sig pgdorm:excluded -->
 ```python title="signature"
-def excluded[T](col: ColBase) -> Expr[T]: ...
+def excluded[T](col: ColBase[T]) -> Expr[T]: ...
 ```
 
 Used in: [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -368,7 +368,7 @@ References `EXCLUDED.<column>` inside `Insert.on_conflict_do_update(...)` and `I
 
 <!-- dorm:sig pgdorm:old -->
 ```python title="signature"
-def old[T](col: ColBase) -> OldRef[T]: ...
+def old[T](col: ColBase[T]) -> OldRef[T]: ...
 ```
 
 Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
@@ -380,7 +380,7 @@ References `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)
 
 <!-- dorm:sig pgdorm:new -->
 ```python title="signature"
-def new[T](col: ColBase) -> NewRef[T]: ...
+def new[T](col: ColBase[T]) -> NewRef[T]: ...
 ```
 
 Used in: [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md)
@@ -424,13 +424,23 @@ Typed reference to a column, `old(col)`, `new(col)`, or expression returned by a
 
 <!-- dorm:sig pgdorm:cte -->
 ```python title="signature"
+@overload
+def cte(
+    name: str,
+    query: ReadQuery[object],
+    *,
+    columns: Sequence[str] = (),
+    materialized: bool | None = None,
+) -> Cte: ...
+
+@overload
 def cte(
     name: str,
     query: Executable[object],
     *,
     columns: Sequence[str] = (),
     materialized: bool | None = None,
-) -> Cte | WriteCte: ...
+) -> WriteCte: ...
 ```
 
 Used in: [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · +2 more
@@ -589,10 +599,11 @@ Per-round step input accepted by `Transaction.iterate_keyed(..., step=...)`: a D
 
 <!-- dorm:sig pgdorm:with_ -->
 ```python title="signature"
-def with_[T](
-    *ctes: Cte | WriteCte | RecursiveCte,
-    query: Executable[T],
-) -> WithQuery[T] | WriteWithQuery[T]: ...
+@overload
+def with_[T](*ctes: Cte | RecursiveCte, query: ReadQuery[T]) -> WithQuery[T]: ...
+
+@overload
+def with_[T](*ctes: Cte | WriteCte | RecursiveCte, query: Executable[T]) -> WriteWithQuery[T]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md) · [Ch. 12 — Mapping the Empire](../story/12_hierarchy_regions_cte.md) · [Cookbook · Composite-FK Subtypes](../cookbook/composite-fk-subtypes.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · +2 more

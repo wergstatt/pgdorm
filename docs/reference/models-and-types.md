@@ -1205,17 +1205,7 @@ Declares extension-managed partitioning (such as hypertables) inside `Table.__co
 
 <!-- dorm:sig pgdorm:RegConfig -->
 ```python title="signature"
-class RegConfig(str):
-    SIMPLE: ClassVar[RegConfig]
-    ENGLISH: ClassVar[RegConfig]
-    GERMAN: ClassVar[RegConfig]
-    FRENCH: ClassVar[RegConfig]
-    SPANISH: ClassVar[RegConfig]
-    PORTUGUESE: ClassVar[RegConfig]
-    ITALIAN: ClassVar[RegConfig]
-    DUTCH: ClassVar[RegConfig]
-    RUSSIAN: ClassVar[RegConfig]
-    SWEDISH: ClassVar[RegConfig]
+type RegConfig = Annotated[str, _PgMarker("regconfig")]
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
