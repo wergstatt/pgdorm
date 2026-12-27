@@ -2,25 +2,35 @@
 
 import builtins
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Self, overload
+from typing import Self, cast, overload
 
 
 class _FrozenDictFallback[K, V](Mapping[K, V]):
     __slots__ = ("_d", "_h")
 
     @overload
+    def __init__(self, /) -> None: ...
+
+    @overload
+    def __init__(
+        self,
+        data: Mapping[K, V] | Iterable[tuple[K, V]],
+        /,
+    ) -> None: ...
+
+    @overload
     def __init__[V2](
         self: _FrozenDictFallback[str, V2],
-        data: Mapping[str, V2] | Iterable[tuple[str, V2]] = (),
         /,
         **kwargs: V2,
     ) -> None: ...
 
     @overload
-    def __init__(
-        self,
-        data: Mapping[K, V] | Iterable[tuple[K, V]] = (),
+    def __init__[V2](
+        self: _FrozenDictFallback[str, V2],
+        data: Mapping[str, V2] | Iterable[tuple[str, V2]],
         /,
+        **kwargs: V2,
     ) -> None: ...
 
     def __init__(
@@ -29,12 +39,10 @@ class _FrozenDictFallback[K, V](Mapping[K, V]):
         /,
         **kwargs: V,
     ) -> None:
-        base: dict[K, V] = dict(data)
+        raw: dict[object, object] = dict(data.items()) if isinstance(data, Mapping) else dict(data)
         if kwargs:
-            merged: dict[object, object] = {**base, **kwargs}
-            object.__setattr__(self, "_d", merged)
-        else:
-            self._d = base
+            raw.update(kwargs)
+        self._d: dict[K, V] = cast("dict[K, V]", raw)
         self._h: int | None = None
 
     def __getitem__(self, key: K, /) -> V:

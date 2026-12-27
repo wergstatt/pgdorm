@@ -157,8 +157,15 @@ def test_ci_uses_locked_uv_sync_and_no_rust_toolchain() -> None:
         assert "maturin " not in line, f".gitlab-ci.yml:{lineno} still references maturin"
         assert "cargo " not in line, f".gitlab-ci.yml:{lineno} still references cargo"
         assert "docker:28-dind" not in line, f".gitlab-ci.yml:{lineno} still references DinD"
+        assert "cyclopts" not in line, f".gitlab-ci.yml:{lineno} still references cyclopts"
     assert 'PGDORM_CI_RUNNER_TAG: "macos-arm64"' in ci_text
     assert "${PGDORM_CI_RUNNER_TAG}" in ci_text
+
+    sec_body = ci_text.split("\nsecurity-audit:\n", 1)[1].split("\npages:\n", 1)[0]
+    assert "assert not core_deps" not in sec_body, (
+        "security-audit must check exact core deps (psycopg, pydantic, typer), not 0 deps"
+    )
+    assert 'expected = ["psycopg", "pydantic", "typer"]' in sec_body
 
 
 def _is_ci_linux_wheel(url: str, cp_tag: str) -> bool:

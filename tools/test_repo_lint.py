@@ -291,12 +291,11 @@ def test_check_getattr_hygiene_allows_dynamic_stdlib_and_documented_boundaries()
         "    a = getattr(obj, name, None)\n"
         "    b = getattr(obj, '__annotations__', {})\n"
         "    c = getattr(obj, '_fields', ())\n"
-        "    d = getattr(obj, '_sock', None)\n"
-        "    e = getattr(obj, '_pgdorm_test_failed', False)\n"
+        "    d = getattr(obj, '_pgdorm_test_failed', False)\n"
         "    m = getattr(obj, '__pg_meta__', None)  # getattr-boundary: TableInfo probe\n"
-        "    return (a, b, c, d, e, m)\n"
+        "    return (a, b, c, d, m)\n"
     )
-    assert count == 6
+    assert count == 5
     assert rules == []
     # Outside python/pgdorm/ the rule does not run.
     non_pkg_count, non_pkg_rules = _run_getattr_check(

@@ -2,7 +2,6 @@
 .idea/
 .vscode/
 .DS_Store
-target/
 .venv/
 __pycache__/
 *.py[cod]
@@ -13,17 +12,13 @@ __pycache__/
 .coverage.*
 htmlcov/
 coverage.xml
-rust-coverage.xml
 junit-*.xml
 dist/
 *.egg-info/
-.cargo/
 .uv-cache/
 *.so
 *.dylib
 *.pyd
-*.profraw
-*.profdata
 flamegraph.svg
 release_notes.md
 SHA256SUMS

@@ -755,15 +755,23 @@ security-audit:
       uv build --wheel --out-dir "$AUDIT_DIR"
       uv run --no-sync python - "$AUDIT_DIR" <<'PY'
       import email.parser, pathlib, sys, zipfile
+      from packaging.requirements import Requirement
 
       wheels = sorted(pathlib.Path(sys.argv[1]).glob("pgdorm-*-py3-none-any.whl"))
       assert len(wheels) == 1, f"Expected 1 universal wheel, found {wheels}"
       with zipfile.ZipFile(wheels[0]) as zf:
           meta_name = next(n for n in zf.namelist() if n.endswith(".dist-info/METADATA"))
           msg = email.parser.Parser().parsestr(zf.read(meta_name).decode("utf-8"))
-      core_deps = [r for r in msg.get_all("Requires-Dist", []) if "; extra ==" not in r]
-      assert not core_deps, f"Universal wheel leaked core runtime dependencies: {core_deps}"
-      print(f"OK: {wheels[0].name} has 0 core runtime Requires-Dist dependencies.")
+      core_deps = sorted(
+          Requirement(r).name.lower()
+          for r in msg.get_all("Requires-Dist", [])
+          if "; extra ==" not in r
+      )
+      expected = ["psycopg", "pydantic", "typer"]
+      assert core_deps == expected, (
+          f"Universal wheel core runtime dependencies drifted: {core_deps} != {expected}"
+      )
+      print(f"OK: {wheels[0].name} declares exact core runtime dependencies: {core_deps}.")
       PY
       uv export --locked --no-hashes --no-emit-project --format requirements.txt -o "$AUDIT_DIR/requirements.txt"
       uvx --python 3.14 pip-audit -r "$AUDIT_DIR/requirements.txt" --no-deps --disable-pip

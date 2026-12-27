@@ -11,9 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _TYPING_BOUNDARY_RE = re.compile(r"#\s*typing-boundary:\s*\S+")
 _GETATTR_BOUNDARY_RE = re.compile(r"#\s*getattr-boundary:\s*\S+")
-_ALLOWED_PRIVATE_GETATTR_ATTRS: frozenset[str] = frozenset(
-    {"_fields", "_sock", "_pgdorm_test_failed"}
-)
+_ALLOWED_PRIVATE_GETATTR_ATTRS: frozenset[str] = frozenset({"_fields", "_pgdorm_test_failed"})
 _ALLOWED_TYPED_DICTS: frozenset[tuple[str, str]] = frozenset(
     {
         ("python/pgdorm/runtime/_primitives/_trace.py", "RawPlanNodeDict"),

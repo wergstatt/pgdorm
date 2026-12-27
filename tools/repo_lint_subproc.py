@@ -29,8 +29,8 @@ BENCH_ALLOWED_BINARIES: frozenset[str] = frozenset({"jj", "ps", "sysctl", "uv"})
 # Developer / CI tooling (`tools/`).
 ALLOWED_BINARIES: frozenset[str] = frozenset(
     {
-        "cargo", "dot", "git", "glab", "griffe", "jj", "openssl",
-        "ps", "rustc", "sysctl", "tred", "ty", "uv",
+        "dot", "git", "glab", "griffe", "jj", "openssl",
+        "ps", "sysctl", "tred", "ty", "uv",
     }
 )  # fmt: skip
 BANNED_BINARIES: frozenset[str] = frozenset({"docker", "psql"})
