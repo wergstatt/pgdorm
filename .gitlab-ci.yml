@@ -414,7 +414,7 @@ wheel-smoke-test:
       "$SMOKE_DIR/py315/bin/pgdorm-codegraph" --help >/dev/null
       uv venv "$SMOKE_DIR/py315t" --python 3.15t
       uv pip install --python "$SMOKE_DIR/py315t/bin/python" --no-build "$whl"
-      DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
+      DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib/postgresql:/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -445,7 +445,7 @@ freethreaded-315t:
       trap 'rm -rf "$FT_DIR"' EXIT
       uv venv "$FT_DIR/venv" --python 3.15t
       uv pip install --python "$FT_DIR/venv/bin/python" --no-build dist/pgdorm-*-py3-none-any.whl pytest pytest-asyncio filelock syrupy testcontainers
-      DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" PGDORM_REQUIRE_FREETHREADED=1 "$FT_DIR/venv/bin/pytest" tests/integration/runtime/test_freethreaded_concurrency.py -v --junitxml=junit-freethreaded-315t.xml
+      DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib/postgresql:/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" PGDORM_REQUIRE_FREETHREADED=1 "$FT_DIR/venv/bin/python" -m pytest tests/integration/runtime/test_freethreaded_concurrency.py -v --junitxml=junit-freethreaded-315t.xml
   artifacts:
     when: always
     reports:
@@ -481,7 +481,7 @@ release-smoke-test:
       "$SMOKE_DIR/py315/bin/pgdorm-codegraph" --help >/dev/null
       uv venv "$SMOKE_DIR/py315t" --python 3.15t
       uv pip install --python "$SMOKE_DIR/py315t/bin/python" --no-build "$whl"
-      DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
+      DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib/postgresql:/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
   rules:
     - *is-default-or-release-branch
 

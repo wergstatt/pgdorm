@@ -148,8 +148,8 @@ def _origin_main_ancestry_task() -> TaskSpec:
 
 def _wheel_smoke_task() -> TaskSpec:
     libpq_dyld = (
-        'DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib:'
-        '/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib"'
+        'DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib/postgresql:'
+        '/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib"'
     )
     smoke_cmd = (
         'tmp=$(mktemp -d) && trap "rm -rf \\"$tmp\\"" EXIT'

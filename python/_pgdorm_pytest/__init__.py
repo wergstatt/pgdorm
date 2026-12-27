@@ -153,6 +153,7 @@ def pytest_configure(config: Any) -> None:
         _plugin().pytest_configure(config)
 
 
+@pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node: Any, error: Any) -> None:
     cfg = getattr(node, "config", None)
     if cfg is not None and _is_enabled_from_options(cfg):
