@@ -1,0 +1,421 @@
+"""CoW overlay workspace resolution, effective node/edge loaders, and hybrid FTS search."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from pgdorm.codegraph._query._types import (
+    GraphStatus,
+    SymbolMatch,
+    edge_kind_name,
+    file_priority_rank,
+    is_doc_path,
+    is_test_path,
+    kind_name,
+    language_name,
+)
+from pgdorm.codegraph._schema import (
+    BASE_WORKSPACE,
+    CodeRepo,
+    CodeWorkspace,
+    GraphFile,
+    SymbolEdge,
+    SymbolNode,
+    symbol_meta_from_raw,
+)
+from pgdorm.model import BoolPredicate, plainto_tsquery
+from pgdorm.query import select
+from pgdorm.runtime import Pool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedWorkspace:
+    repo_id: int
+    repo_key: str
+    root_path: str
+    workspace: str
+    ws_id: int
+    base_ws_id: int | None
+    is_base: bool
+    fallback_to_base: bool
+    overlay_paths: frozenset[str]
+    tombstones: frozenset[str]
+
+
+def escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _is_private_stub_alias(sym: SymbolMatch) -> bool:
+    return sym.file_path.endswith(".pyi") and not sym.is_exported and sym.kind == "TYPE_ALIAS"
+
+
+def symbol_sort_key(
+    sym: SymbolMatch,
+    *,
+    focal_query: str = "",
+) -> tuple[int, int, int, int, int, str, int, str]:
+    q = focal_query.strip()
+    basename = Path(sym.file_path).name
+    stem = Path(sym.file_path).stem
+    if not q or sym.symbol_key == q:
+        tier = 0
+    elif sym.qualified_name == q:
+        tier = 1
+    elif sym.name == q:
+        tier = 2
+    elif q in (basename, stem, sym.file_path):
+        tier = 3
+    elif sym.name.lower() == q.lower() or sym.qualified_name.lower() == q.lower():
+        tier = 4
+    elif q.lower() in sym.name.lower():
+        tier = 5
+    else:
+        tier = 6
+    stub_pen = 1 if _is_private_stub_alias(sym) else 0
+    file_first = 0 if (sym.kind == "FILE" and q in (basename, sym.file_path)) else 1
+    exp_rank = 0 if sym.is_exported else 1
+    return (
+        tier,
+        stub_pen,
+        file_priority_rank(sym.file_path),
+        file_first,
+        exp_rank,
+        sym.file_path,
+        sym.start_line,
+        sym.qualified_name,
+    )
+
+
+def select_explore_matches(
+    matches: Sequence[SymbolMatch],
+    limit: int,
+    *,
+    include_docs: bool = False,
+    include_tests: bool = False,
+) -> list[SymbolMatch]:
+    non_stub = [m for m in matches if not _is_private_stub_alias(m)]
+    pool = non_stub or list(matches)
+    filtered: list[SymbolMatch] = []
+    for sym in pool:
+        is_doc = is_doc_path(sym.file_path) or sym.kind == "DOC_SECTION"
+        is_tst = is_test_path(sym.file_path)
+        if (is_doc and not include_docs) or (is_tst and not include_tests):
+            continue
+        filtered.append(sym)
+    chosen = filtered or pool
+    return chosen[: max(0, limit)]
+
+
+def node_row_to_match(row: Sequence[object]) -> SymbolMatch:
+    return SymbolMatch(
+        symbol_key=str(row[0]),
+        name=str(row[1]),
+        qualified_name=str(row[2]),
+        kind=kind_name(int(row[3])),  # ty: ignore[invalid-argument-type]
+        language=language_name(int(row[4])),  # ty: ignore[invalid-argument-type]
+        file_path=str(row[5]),
+        start_line=int(row[6]),  # ty: ignore[invalid-argument-type]
+        end_line=int(row[7]),  # ty: ignore[invalid-argument-type]
+        signature=str(row[8]),
+        is_exported=bool(row[9]),
+        metadata=symbol_meta_from_raw(row[10]),
+        cognitive_complexity=int(row[11]) if isinstance(row[11], int) else None,
+        param_count=int(row[12]) if isinstance(row[12], int) else None,
+        hotspot_score=int(row[13]) if isinstance(row[13], int) else None,
+    )
+
+
+_NODE_COLS = (
+    SymbolNode.symbol_key,
+    SymbolNode.name,
+    SymbolNode.qualified_name,
+    SymbolNode.node_kind_type_id,
+    SymbolNode.language_type_id,
+    SymbolNode.file_path,
+    SymbolNode.start_line,
+    SymbolNode.end_line,
+    SymbolNode.signature,
+    SymbolNode.is_exported,
+    SymbolNode.metadata_json,
+    SymbolNode.cognitive_complexity,
+    SymbolNode.param_count,
+    SymbolNode.hotspot_score,
+)
+
+
+async def resolve_workspace(
+    pool: Pool,
+    *,
+    repo_key: str,
+    workspace: str = BASE_WORKSPACE,
+) -> ResolvedWorkspace | None:
+    repo_row = await pool.one_or_none(
+        select(CodeRepo)
+        .columns(CodeRepo.code_repo_id, CodeRepo.root_path)
+        .where(CodeRepo.repo_key == repo_key)
+    )
+    if repo_row is None:
+        return None
+    repo_id = int(repo_row[0])
+    root_path = str(repo_row[1])
+    ws_rows = await pool.all(
+        select(CodeWorkspace)
+        .columns(CodeWorkspace.code_workspace_id, CodeWorkspace.name, CodeWorkspace.is_base)
+        .where(CodeWorkspace.code_repo_id == repo_id)
+    )
+    base_ws_id = next((int(r[0]) for r in ws_rows if r[2]), None)
+    exact_row = next((r for r in ws_rows if str(r[1]) == workspace), None)
+    if exact_row is None:
+        if workspace != BASE_WORKSPACE and base_ws_id is not None:
+            return ResolvedWorkspace(
+                repo_id=repo_id,
+                repo_key=repo_key,
+                root_path=root_path,
+                workspace=workspace,
+                ws_id=base_ws_id,
+                base_ws_id=base_ws_id,
+                is_base=False,
+                fallback_to_base=True,
+                overlay_paths=frozenset(),
+                tombstones=frozenset(),
+            )
+        return None
+    ws_id = int(exact_row[0])
+    is_base = bool(exact_row[2])
+    if is_base or base_ws_id is None or ws_id == base_ws_id:
+        return ResolvedWorkspace(
+            repo_id=repo_id,
+            repo_key=repo_key,
+            root_path=root_path,
+            workspace=workspace,
+            ws_id=ws_id,
+            base_ws_id=base_ws_id,
+            is_base=is_base,
+            fallback_to_base=False,
+            overlay_paths=frozenset(),
+            tombstones=frozenset(),
+        )
+    ov_rows = await pool.all(
+        select(GraphFile)
+        .columns(GraphFile.file_path, GraphFile.is_tombstone)
+        .where(GraphFile.code_workspace_id == ws_id)
+    )
+    ov_paths = frozenset(str(r[0]) for r in ov_rows)
+    tombs = frozenset(str(r[0]) for r in ov_rows if r[1])
+    return ResolvedWorkspace(
+        repo_id=repo_id,
+        repo_key=repo_key,
+        root_path=root_path,
+        workspace=workspace,
+        ws_id=ws_id,
+        base_ws_id=base_ws_id,
+        is_base=False,
+        fallback_to_base=False,
+        overlay_paths=ov_paths,
+        tombstones=tombs,
+    )
+
+
+def effective_ws_ids(ws: ResolvedWorkspace) -> tuple[int, ...]:
+    if ws.base_ws_id is not None and ws.base_ws_id != ws.ws_id:
+        return (ws.base_ws_id, ws.ws_id)
+    return (ws.ws_id,)
+
+
+def is_masked_base_row(ws: ResolvedWorkspace, row_ws_id: int, file_path: str) -> bool:
+    return ws.base_ws_id is not None and row_ws_id != ws.ws_id and file_path in ws.overlay_paths
+
+
+async def load_effective_nodes(pool: Pool, ws: ResolvedWorkspace) -> dict[str, SymbolMatch]:
+    nodes: dict[str, SymbolMatch] = {}
+    for wid in effective_ws_ids(ws):
+        rows = await pool.all(
+            select(SymbolNode).columns(*_NODE_COLS).where(SymbolNode.code_workspace_id == wid)
+        )
+        for row in rows:
+            if is_masked_base_row(ws, wid, str(row[5])):
+                continue
+            sym = node_row_to_match(row)
+            nodes[sym.symbol_key] = sym
+    return nodes
+
+
+async def load_effective_edges(
+    pool: Pool,
+    ws: ResolvedWorkspace,
+) -> list[tuple[str, str, str, str, int, int, str]]:
+    out: list[tuple[str, str, str, str, int, int, str]] = []
+    for wid in effective_ws_ids(ws):
+        rows = await pool.all(
+            select(SymbolEdge)
+            .columns(
+                SymbolEdge.file_path,
+                SymbolEdge.source_key,
+                SymbolEdge.target_key,
+                SymbolEdge.edge_kind_type_id,
+                SymbolEdge.line,
+                SymbolEdge.confidence,
+                SymbolEdge.detail,
+            )
+            .where(SymbolEdge.code_workspace_id == wid)
+        )
+        for fp, src, tgt, ek_id, line, conf, detail in rows:
+            fp_s = str(fp)
+            if is_masked_base_row(ws, wid, fp_s):
+                continue
+            out.append(
+                (
+                    fp_s,
+                    str(src),
+                    str(tgt),
+                    edge_kind_name(int(ek_id)),
+                    int(line),
+                    int(conf),
+                    str(detail),
+                )
+            )
+    return out
+
+
+async def _query_ws_nodes(
+    pool: Pool,
+    ws: ResolvedWorkspace,
+    pred: BoolPredicate,
+) -> dict[str, SymbolMatch]:
+    by_key: dict[str, SymbolMatch] = {}
+    for wid in effective_ws_ids(ws):
+        rows = await pool.all(
+            select(SymbolNode)
+            .columns(*_NODE_COLS)
+            .where((SymbolNode.code_workspace_id == wid) & pred)
+        )
+        for row in rows:
+            if not is_masked_base_row(ws, wid, str(row[5])):
+                sym = node_row_to_match(row)
+                by_key[sym.symbol_key] = sym
+    return by_key
+
+
+async def fetch_nodes_by_keys(
+    pool: Pool,
+    ws: ResolvedWorkspace,
+    keys: Sequence[str],
+) -> dict[str, SymbolMatch]:
+    if not keys:
+        return {}
+    key_tuple = tuple(dict.fromkeys(keys))
+    return await _query_ws_nodes(pool, ws, SymbolNode.symbol_key.in_any(key_tuple))
+
+
+async def search_symbols_in_ws(
+    pool: Pool,
+    ws: ResolvedWorkspace,
+    query: str,
+) -> list[SymbolMatch]:
+    q = query.strip()
+    if not q:
+        return []
+    pat = f"%{escape_like(q)}%"
+    tsq = plainto_tsquery(q, config="simple")
+    pred = (
+        SymbolNode.search_tsv.ts_match(tsq)
+        | SymbolNode.name.ilike(pat)
+        | SymbolNode.qualified_name.ilike(pat)
+        | SymbolNode.file_path.ilike(pat)
+    )
+    by_key = await _query_ws_nodes(pool, ws, pred)
+    results = list(by_key.values())
+    results.sort(key=lambda s: symbol_sort_key(s, focal_query=q))
+    return results
+
+
+async def search_symbols(
+    pool: Pool,
+    query: str,
+    *,
+    repo_key: str,
+    workspace: str = BASE_WORKSPACE,
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[list[SymbolMatch], int]:
+    q = query.strip()
+    if not q:
+        return [], 0
+    ws = await resolve_workspace(pool, repo_key=repo_key, workspace=workspace)
+    if ws is None:
+        return [], 0
+    results = await search_symbols_in_ws(pool, ws, q)
+    return results[offset : offset + limit], len(results)
+
+
+async def lookup_symbol_candidates(
+    pool: Pool,
+    ws: ResolvedWorkspace,
+    symbol: str,
+) -> list[SymbolMatch]:
+    q = symbol.strip()
+    if not q:
+        return []
+    norm_fp = q.replace("\\", "/").removeprefix("./")
+    exact_pred = (
+        (SymbolNode.symbol_key == q)
+        | (SymbolNode.symbol_key == f"file:{norm_fp}")
+        | (SymbolNode.qualified_name == q)
+        | (SymbolNode.name == q)
+    )
+    by_key = await _query_ws_nodes(pool, ws, exact_pred)
+    if not by_key and ("." in q or "::" in q):
+        by_key = await _query_ws_nodes(
+            pool, ws, SymbolNode.qualified_name.ilike(f"%{escape_like(q)}")
+        )
+    results = list(by_key.values())
+    results.sort(key=lambda s: symbol_sort_key(s, focal_query=q))
+    return results
+
+
+async def codegraph_status(
+    pool: Pool,
+    *,
+    repo_key: str,
+    workspace: str = BASE_WORKSPACE,
+) -> GraphStatus:
+    ws = await resolve_workspace(pool, repo_key=repo_key, workspace=workspace)
+    if ws is None:
+        return GraphStatus(
+            repo_key=repo_key,
+            root_path="",
+            workspace=workspace,
+            is_base=workspace == BASE_WORKSPACE,
+            indexed=False,
+            file_count=0,
+            node_count=0,
+            edge_count=0,
+        )
+    live_files: set[str] = set()
+    for wid in effective_ws_ids(ws):
+        for fp, is_tomb in await pool.all(
+            select(GraphFile)
+            .columns(GraphFile.file_path, GraphFile.is_tombstone)
+            .where(GraphFile.code_workspace_id == wid)
+        ):
+            fp_s = str(fp)
+            if is_masked_base_row(ws, wid, fp_s):
+                continue
+            if not is_tomb:
+                live_files.add(fp_s)
+    nodes = await load_effective_nodes(pool, ws)
+    edges = await load_effective_edges(pool, ws)
+    return GraphStatus(
+        repo_key=repo_key,
+        root_path=ws.root_path,
+        workspace=workspace,
+        is_base=ws.is_base,
+        indexed=True,
+        file_count=len(live_files),
+        node_count=len(nodes),
+        edge_count=len(edges),
+        overlay_file_count=len(ws.overlay_paths),
+        tombstone_count=len(ws.tombstones),
+        fallback_to_base=ws.fallback_to_base,
+    )
