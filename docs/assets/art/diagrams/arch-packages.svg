@@ -1,4 +1,4 @@
-<!-- archmap source sha256=083b0c239912f9aa6c6000950942594d24b96e15f2b198544f49b75cb45b0225 -->
+<!-- archmap source sha256=9e5d2654ec63ffe875968256cac9c1966b7836b11e82e709641abe1b08f3be18 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 914.00 866.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:1219px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#fffdf8);stroke:none}
@@ -346,8 +346,8 @@
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.runtime._primitives&#45;&gt;pgdorm.query._internal</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M103.54,-431.71C111.75,-428.68 120.56,-425.92 129,-424.2 175.84,-414.64 298.92,-432.12 344,-416.2 357.85,-411.31 371.15,-401.85 381.5,-393.01"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="382.62,-394.45 385.32,-389.64 380.22,-391.72 382.62,-394.45"/>
+<path fill="none" stroke="black" stroke-width="1.35" d="M103.54,-431.71C111.75,-428.68 120.56,-425.92 129,-424.2 175.84,-414.64 298.92,-432.12 344,-416.2 357.6,-411.4 370.66,-402.19 380.94,-393.49"/>
+<polygon fill="black" stroke="black" stroke-width="1.35" points="382.1,-394.89 384.81,-390.09 379.7,-392.16 382.1,-394.89"/>
 </g>
 <g class="node k&#45;facade">
 <title>pgdorm.query</title>
@@ -385,7 +385,7 @@
 <title>pgdorm.query._ast</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M323.3,-323.5C323.3,-323.5 240.7,-323.5 240.7,-323.5 235.25,-323.5 229.8,-318.05 229.8,-312.6 229.8,-312.6 229.8,-301.7 229.8,-301.7 229.8,-296.25 235.25,-290.8 240.7,-290.8 240.7,-290.8 323.3,-290.8 323.3,-290.8 328.75,-290.8 334.2,-296.25 334.2,-301.7 334.2,-301.7 334.2,-312.6 334.2,-312.6 334.2,-318.05 328.75,-323.5 323.3,-323.5"/>
 <text xml:space="preserve" text-anchor="middle" x="282" y="-310.4" font-family="Courier,monospace" font-size="10.00">_ast</text>
-<text xml:space="preserve" text-anchor="middle" x="282" y="-297.65" font-family="Courier,monospace" font-size="10.00">19 mod · I=0.67</text>
+<text xml:space="preserve" text-anchor="middle" x="282" y="-297.65" font-family="Courier,monospace" font-size="10.00">20 mod · I=0.67</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.query._compile&#45;&gt;pgdorm.query._ast</title>

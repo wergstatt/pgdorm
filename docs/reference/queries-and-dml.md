@@ -12,10 +12,10 @@ See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upse
 
 <!-- dorm:sig pgdorm:select -->
 ```python title="signature"
-def select[T](
-    source: type[T] | TableAlias | TypeTableAlias | AnyCte | UnnestSource | FuncSource,
+def select(
+    source: type[_SelT] | TableAlias | TypeTableAlias | AnyCte | UnnestSource | FuncSource,
     *extra: object,
-) -> Select[T]: ...
+) -> Select[_SelT]: ...
 ```
 
 Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 5 — Group Bookings & Folios](../story/05_joins_and_folios.md) · +37 more
@@ -56,7 +56,7 @@ Builds a typed inline `unnest($1::T[], ...) WITH ORDINALITY AS <alias>(..., ord)
 <!-- dorm:sig pgdorm.typing:Select -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[T](_SelectJoinsMixin, ReadQuery[T]):
+class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):
     source: AnyTableLike | AnyCte | UnnestSource | FuncSource | None = None
     explicit_columns: tuple[object, ...] = ()
     distinct_flag: bool = False
@@ -115,7 +115,7 @@ Starts a single-row `INSERT INTO <table>` builder.
 <!-- dorm:sig pgdorm.typing:Insert -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Insert[T](Executable[T]):
+class Insert[T](_ReturningMixin, Executable[T]):
     table: type[Table]
     row_value: object | None = None
     has_values: bool = False
@@ -171,7 +171,7 @@ Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINAL
 <!-- dorm:sig pgdorm.typing:InsertMany -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class InsertMany[T](Executable[T]):
+class InsertMany[T](_ReturningMixin, Executable[T]):
     table: type[Table]
     rows: tuple[object, ...]
     by_name: bool = False
@@ -223,7 +223,7 @@ Builds a constant-shape bulk `UPDATE <table> SET ... FROM unnest($1::..., ...) A
 <!-- dorm:sig pgdorm.typing:Update -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Update[T](_DmlMetaMixin, Executable[T]):
+class Update[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
     table: type[Table]
     assignments: tuple[tuple[str, object], ...] = ()
     from_sources: tuple[AnyTableLike | AnyCte | UnnestSource, ...] = ()
@@ -285,7 +285,7 @@ Builds a `TRUNCATE <table>` statement strictly restricted to temporary (`temp=pg
 <!-- dorm:sig pgdorm.typing:Delete -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Delete[T](_DmlMetaMixin, Executable[T]):
+class Delete[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
     table: type[Table]
     using_sources: tuple[AnyTableLike | AnyCte | UnnestSource, ...] = ()
     where_preds: tuple[ExprBase, ...] = ()
@@ -317,7 +317,7 @@ Starts a `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13
 <!-- dorm:sig pgdorm.typing:Merge -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Merge[T, S](Executable[T]):
+class Merge[T, S](_ReturningMixin, Executable[T]):
     table: type[Table]
     source: AnyTableLike | AnyCte | ReadQuery[object] | None = None
     source_rows: tuple[object, ...] = ()
@@ -616,9 +616,9 @@ Attaches one or more CTEs to a main query. Returns `WithQuery[RetT]` (a `ReadQue
 <!-- dorm:sig pgdorm.typing:WithQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WithQuery[T](_QueryMetaMixin, ReadQuery[T]):
+class WithQuery(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):
     ctes: tuple[Cte | WriteCte | RecursiveCte, ...]
-    query: ReadQuery[T]
+    query: ReadQuery[_T_co]
     into_target: object | None = None
     op_tag: str | None = None
     timeout_ms: int | None = None
@@ -634,9 +634,9 @@ Read-only `WITH ... SELECT ...` query accepted by `Pool`, `ReadPool`, `Transacti
 <!-- dorm:sig pgdorm.typing:WriteWithQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WriteWithQuery[T](_QueryMetaMixin, Executable[T]):
+class WriteWithQuery(_QueryMetaMixin, Executable[_T_co], Generic[_T_co]):
     ctes: tuple[Cte | WriteCte | RecursiveCte, ...]
-    query: Executable[T]
+    query: Executable[_T_co]
     into_target: object | None = None
     op_tag: str | None = None
     timeout_ms: int | None = None
@@ -787,7 +787,7 @@ Combines two compatible queries with `EXCEPT ALL` (preserving duplicate multipli
 <!-- dorm:sig pgdorm.typing:SetOp -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetOp[T](_QueryMetaMixin, ReadQuery[T]):
+class SetOp(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):
     op: SetOpKind
     left: ReadQuery[object]
     right: ReadQuery[object]
@@ -811,7 +811,11 @@ Executable set-operation query (`UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT`).
 
 <!-- dorm:sig pgdorm:subquery -->
 ```python title="signature"
-def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T]: ...
+@overload
+def subquery[T](query: ReadQuery[tuple[T]], *, pg_type: str | None = None) -> Expr[T | None]: ...
+
+@overload
+def subquery[T](query: ReadQuery[T], *, pg_type: str | None = None) -> Expr[T | None]: ...
 ```
 
 Used in: [Ch. 11 — The Morning Revenue Digest](../story/11_analytics_revenue_report.md)
@@ -875,8 +879,8 @@ Emits `<lhs> NOT IN (<subquery>)`.
 
 <!-- dorm:sig pgdorm:compile -->
 ```python title="signature"
-def compile(
-    stmt: Executable[object] | PreparedQuery[object],
+def compile[T](
+    stmt: Executable[T] | PreparedQuery[T],
     *,
     search_path: str | None = None,
 ) -> CompiledQuery: ...
@@ -995,10 +999,11 @@ Read-only specialization of `BoundQuery[RetT]` accepted by `ReadPool` and `ReadT
 
 <!-- dorm:sig pgdorm.typing:Executable -->
 ```python title="signature"
-class Executable[T]:
-    def pipe(self, fn: Callable[..., Self], *args: object, **kwargs: object) -> Self: ...
-    def apply_if[V](self, value: V | None, fn: Callable[[Self, V], Self]) -> Self: ...
-    def fold[U](self, items: Iterable[U], fn: Callable[[Self, U], Self]) -> Self: ...
+class Executable(Generic[_T_co]):
+    def pipe[R](self, fn: Callable[..., R], *args: object, **kwargs: object) -> R: ...
+    def apply_if[S, V](self: S, value: V | None, fn: Callable[[S, V], S]) -> S: ...
+    def when[S](self: S, cond: bool, fn: Callable[[S], S]) -> S: ...
+    def fold[S, U](self: S, items: Iterable[U], fn: Callable[[S, U], S]) -> S: ...
 ```
 
 Used in: [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
@@ -1010,7 +1015,7 @@ Base type for all executable statements (reads and writes) accepted by `Pool` an
 
 <!-- dorm:sig pgdorm.typing:ReadQuery -->
 ```python title="signature"
-class ReadQuery[T](Executable[T]): ...
+class ReadQuery(Executable[_T_co], Generic[_T_co]): ...
 ```
 <!-- /dorm:sig -->
 
@@ -1073,8 +1078,11 @@ Builds a `FuncSelect` reading rows from a PostgreSQL set-returning function (`SE
 <!-- dorm:sig pgdorm.typing:FuncSelect -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FuncSelect[T](Select[T]):
-    def col[C](self, name: str, py_type: type[C] | object = object) -> NamedExpr[C]: ...
+class FuncSelect(Select[_T_co], Generic[_T_co]):
+    @overload
+    def col[C](self, name: str, py_type: type[C]) -> NamedExpr[C]: ...
+    @overload
+    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
 ```
 
 Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)

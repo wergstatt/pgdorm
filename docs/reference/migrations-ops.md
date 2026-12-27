@@ -364,8 +364,8 @@ class CreateAppendOnlyTrigger:
     op_kind: ClassVar[str] = "create_append_only_trigger"
     table: str
     schema: str | None = None
-    name: str | None = None
-    function_name: str | None = None
+    name: str = ""
+    function_name: str = ""
     message: str | None = None
 ```
 
@@ -582,8 +582,8 @@ class DropAppendOnlyTrigger:
     op_kind: ClassVar[str] = "drop_append_only_trigger"
     table: str
     schema: str | None = None
-    name: str | None = None
-    function_name: str | None = None
+    name: str = ""
+    function_name: str = ""
     if_exists: bool = True
 ```
 

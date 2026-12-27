@@ -70,7 +70,7 @@
     "fan_in": [
       [
         "pgdorm.model",
-        116
+        117
       ],
       [
         "pgdorm.enums",
@@ -530,12 +530,12 @@
       [
         "pgdorm.query._ast",
         "pgdorm.model",
-        18
+        19
       ],
       [
         "pgdorm.query._ast",
         "pgdorm.query._clauses",
-        15
+        16
       ],
       [
         "pgdorm.query._clauses",
@@ -695,7 +695,7 @@
       [
         "pgdorm.runtime._primitives",
         "pgdorm.query._internal",
-        1
+        2
       ],
       [
         "pgdorm.runtime._sql_cov",
@@ -781,7 +781,7 @@
       "pgdorm.model._rules": 11,
       "pgdorm.model._schema": 14,
       "pgdorm.query": 1,
-      "pgdorm.query._ast": 19,
+      "pgdorm.query._ast": 20,
       "pgdorm.query._clauses": 9,
       "pgdorm.query._compile": 43,
       "pgdorm.query._internal": 1,

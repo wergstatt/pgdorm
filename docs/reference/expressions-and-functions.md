@@ -201,10 +201,31 @@ Emits `cast(<expr> AS <pg_type>)`. Pass a direct Python type (e.g., `pgd.cast(ex
 ```python title="signature"
 @overload
 def case[T](
+    *whens: tuple[BoolPredicate, Expr[T]],
+    else_: Expr[T],
+    pg_type: str | None = None,
+) -> Expr[T]: ...
+
+@overload
+def case[T](
+    *whens: tuple[BoolPredicate, Expr[T]],
+    else_: T,
+    pg_type: str | None = None,
+) -> Expr[T]: ...
+
+@overload
+def case[T](
     *whens: tuple[BoolPredicate, T | Expr[T]],
     else_: T | Expr[T],
     pg_type: str | TypeForm[T] | None = None,
 ) -> Expr[T]: ...
+
+@overload
+def case[T](
+    *whens: tuple[BoolPredicate, Expr[T] | None],
+    else_: Expr[T] | T | None = ...,
+    pg_type: str | TypeForm[T] | None = None,
+) -> Expr[T | None]: ...
 
 @overload
 def case[T](
@@ -497,11 +518,25 @@ Emits `sum([DISTINCT] <col>)`.
 
 <!-- dorm:sig pgdorm:avg -->
 ```python title="signature"
+@overload
 def avg(
-    expr: ExprBase,
+    expr: Expr[Decimal] | Expr[Decimal | None] | Expr[int] | Expr[int | None],
     *,
     distinct: bool = False,
     filter: BoolPredicate | None = None,
+) -> Expr[Decimal | None]: ...
+
+@overload
+def avg(
+    expr: Expr[float] | Expr[float | None],
+    *,
+    distinct: bool = False,
+    filter: BoolPredicate | None = None,
+) -> Expr[float | None]: ...
+
+@overload
+def avg(
+    expr: ExprBase, *, distinct: bool = False, filter: BoolPredicate | None = None
 ) -> Expr[Decimal | float | None]: ...
 ```
 
