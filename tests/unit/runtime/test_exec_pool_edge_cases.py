@@ -339,6 +339,10 @@ async def test_scoped_pool_and_scoped_read_pool_edge_cases() -> None:
                 out.append(_empty_res())
             elif "EXPLAIN" in sql:
                 out.append(_text_res('[{"Plan": {"Node Type": "Result"}}]'))
+            elif "json_agg" in sql:
+                out.append(_text_res('[{"x":42}]'))
+            elif "row_to_json" in sql:
+                out.append(_text_res('{"x":42}'))
             else:
                 out.append(_int4_res(42))
         return out
@@ -364,6 +368,7 @@ async def test_scoped_pool_and_scoped_read_pool_edge_cases() -> None:
     assert await scoped.json(q) == b'[{"x":42}]'
     assert await scoped.json_one(q) == b'{"x":42}'
     assert await scoped.json_one(upd_multi) == b'{"x":42}'
+    assert await scoped.json_one(upd_multi, mode=pg.enums.JsonMode.CLIENT) == b'{"x":42}'
     assert await scoped.json_one_or_none(upd_multi) == b'{"x":42}'
     with pytest.raises(TypeError, match="JsonMode"):
         await scoped.json_one(q, mode="bad")  # ty: ignore[invalid-argument-type]

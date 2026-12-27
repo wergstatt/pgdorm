@@ -114,13 +114,28 @@ async def test_server_side_json_mode_and_json_object_chunking(dorm_db: pgd.Pool)
     with pytest.raises(TypeError, match="JsonMode"):
         await dorm_db.json(q, mode="bogus")  # ty: ignore[invalid-argument-type]
 
-    # Transaction & ReadPool support mode=pg.enums.JsonMode.SERVER
+    # Transaction & ReadPool support mode=pg.enums.JsonMode.SERVER (and default to SERVER)
     async with dorm_db.transaction() as tx:
         tx_rows = json.loads(await tx.json(q, mode=pgd.enums.JsonMode.SERVER))
         assert len(tx_rows) == 2
+        assert json.loads(await tx.json(q)) == tx_rows
     async with dorm_db.read_only() as ro:
         ro_one = json.loads(await ro.json_one(one_q, mode=pgd.enums.JsonMode.SERVER))
         assert ro_one["first_name"] == "rust-pg"
+        assert json.loads(await ro.json_one(one_q)) == ro_one
+
+    # Flat .into(PydanticDto) with Field(alias=...) matches between SERVER (default) and CLIENT
+    from pydantic import BaseModel, Field
+
+    class _GuestAliasedDto(BaseModel):
+        given_name: str = Field(alias="first_name")
+        points: int = Field(alias="peanut_points")
+
+    dto_q = pgd.select(Guest).order_by(Guest.guest_id.asc()).into(_GuestAliasedDto)
+    dto_server = json.loads(await dorm_db.json(dto_q))
+    dto_client = json.loads(await dorm_db.json(dto_q, mode=pgd.enums.JsonMode.CLIENT))
+    assert dto_server == dto_client
+    assert dto_server[0] == {"given_name": "rust-pg", "points": 4}
 
     # pg.json_object with <=50 and 60 (>50 auto-chunked) fields
     small_obj = (

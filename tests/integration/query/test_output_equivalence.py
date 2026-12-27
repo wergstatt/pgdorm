@@ -511,10 +511,18 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
         )
         for item in direct_nested
     ] == expected
-    # Cached RustNestedPlan produces byte-identical output on repeated execution.
+    # Server JSON (default) and Client JSON both match expected structure cleanly.
     assert await pool.json(include_q) == direct_nested_raw
-    with pytest.raises(pgd.QueryBuildError, match=r"JsonMode\.SERVER"):
-        await pool.json(include_q, mode=pgd.enums.JsonMode.SERVER)
+    assert await pool.json(include_q, mode=pgd.enums.JsonMode.SERVER) == direct_nested_raw
+    client_nested = json.loads(await pool.json(include_q, mode=pgd.enums.JsonMode.CLIENT))
+    assert [
+        (
+            item["dormitory_id"],
+            item["code"],
+            [(r["room_id"], r["number"]) for r in item["rooms"]],
+        )
+        for item in client_nested
+    ] == expected
 
     rooms_arr = pgd.coalesce(
         pgd.jsonb_agg(

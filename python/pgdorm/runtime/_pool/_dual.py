@@ -229,16 +229,16 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     async def scalars(self, stmt: object) -> list[object]:
         return await self._tx.scalars(stmt)
 
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
+    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
         return await self._tx.json(stmt, mode=mode)
 
     async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes:
         return await self._tx.json_one(stmt, mode=mode)
 
     async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes | None:
         return await self._tx.json_one_or_none(stmt, mode=mode)
 

@@ -323,9 +323,15 @@ def rows_to_json_bytes(
     *,
     target: object = None,
     single: bool = False,
+    shape_hash: int = 0,
 ) -> bytes:
     """Serialize query rows into compact UTF-8 JSON bytes on the client."""
     ensure_model_ctors_registered()
     return serialize_rows_to_json(
-        raw_rows, columns, target=target, single=single, hydrate_fn=hydrate_rows
+        raw_rows,
+        columns,
+        target=target,
+        single=single,
+        hydrate_fn=hydrate_rows,
+        shape_hash=shape_hash,
     )

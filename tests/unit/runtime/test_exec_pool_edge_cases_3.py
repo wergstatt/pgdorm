@@ -477,13 +477,26 @@ async def test_read_write_executor_and_pool_branches() -> None:
     assert n_txt == 1
 
     # _pool/_read_pool.py: close(owns_pool=False), _compile, json, json_one
-    eng_rp = _FakeEngine(lambda: _FakeConn(lambda stmts: [_int4_res(3) for _ in stmts]))
+    eng_rp = _FakeEngine(
+        lambda: _FakeConn(
+            lambda stmts: [
+                _text_res('[{"x":3}]')
+                if "json_agg" in getattr(s, "sql", "")
+                else (
+                    _text_res('{"x":3}') if "row_to_json" in getattr(s, "sql", "") else _int4_res(3)
+                )
+                for s in stmts
+            ]
+        )
+    )
     rpool = ReadPool._from_engine(
         eng_rp, search_path=None, pool_mode=PoolMode.DIRECT, owns_pool=False
     )
     assert rpool._compile(q).sql == rpool.compile(q).sql
     assert await rpool.json(q) == b'[{"x":3}]'
     assert await rpool.json_one(q) == b'{"x":3}'
+    assert await rpool.json(q, mode=JsonMode.CLIENT) == b'[{"x":3}]'
+    assert await rpool.json_one(q, mode=JsonMode.CLIENT) == b'{"x":3}'
     await rpool.close()
 
 
@@ -534,7 +547,8 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
     assert tx.compile(q).sql == tx._compile(q).sql
     assert await tx.scalar_or_none(q) == 1
     assert (await tx.get(Dormitory, 1)).dormitory_id == 1
-    assert await tx.json(q) == b'[{"x":1}]'
+    assert await tx.json(q) == b"[]"
+    assert await tx.json(q, mode=JsonMode.CLIENT) == b'[{"x":1}]'
     assert await tx.json(q, mode=JsonMode.SERVER) == b"[]"
     with pytest.raises(TypeError, match="JsonMode"):
         await tx.json(q, mode="bad")  # ty: ignore[invalid-argument-type]

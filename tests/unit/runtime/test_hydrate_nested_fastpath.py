@@ -1,15 +1,28 @@
 """Unit tests for pre-bound slot setters and trusted BaseModel nested hydration fast paths."""
 
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
 from enum import Enum
 from typing import ClassVar, NamedTuple
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, RootModel, field_validator
 
+from pgdorm.runtime._primitives import _codecs_oids as _oids
+from pgdorm.runtime._primitives import _hydrate as _hyd
+from pgdorm.runtime._primitives import _hydrate_json as _hj
 from pgdorm.runtime._primitives import _hydrate_nested as _hn
 from pgdorm.runtime._primitives import _hydrate_targets as _ht
-from tests.test_support.dorm import CardPayment, FrontDeskNote, Payment, PaymentMethod, Region
+from pgdorm.runtime._primitives._wire_types import ColumnDesc
+from tests.test_support.dorm import (
+    BankTransfer,
+    CardPayment,
+    FrontDeskNote,
+    Payment,
+    PaymentMethod,
+    Region,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -261,3 +274,87 @@ def test_sti_table_and_unhashable_decorator_plan_cache_fallback() -> None:
     assert r1[0].code == "EU"
     assert isinstance(r2[0], Region)
     assert r2[0].name == "Africa"
+
+
+def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
+    import struct
+
+    def _pack_row(*cells: bytes | None) -> bytes:
+        buf = bytearray(struct.pack("!H", len(cells)))
+        for c in cells:
+            if c is None:
+                buf.extend(struct.pack("!i", -1))
+            else:
+                buf.extend(struct.pack("!i", len(c)))
+                buf.extend(c)
+        return bytes(buf)
+
+    # Cached pydantic_core.SchemaSerializer fast path (per shape_hash & single)
+    cols_int = (
+        ColumnDesc(
+            name="x",
+            table_oid=0,
+            attr_num=0,
+            type_oid=_oids.OID_INT4,
+            type_size=4,
+            type_mod=-1,
+            format_code=1,
+        ),
+    )
+    raw_int = [_pack_row(struct.pack("!i", 7))]
+    assert _hyd.rows_to_json_bytes(raw_int, cols_int, shape_hash=12345) == b'[{"x":7}]'
+    assert _hyd.rows_to_json_bytes(raw_int, cols_int, single=True, shape_hash=12345) == b'{"x":7}'
+    assert _hyd.rows_to_json_bytes([], cols_int, single=True, shape_hash=12345) == b"null"
+
+    # BYTEA column falls back cleanly to stdlib json.dumps with PG hex formatting
+    cols_bin = (
+        ColumnDesc(
+            name="b",
+            table_oid=0,
+            attr_num=0,
+            type_oid=_oids.OID_BYTEA,
+            type_size=-1,
+            type_mod=-1,
+            format_code=1,
+        ),
+    )
+    raw_bin = [_pack_row(b"\xde\xad")]
+    assert _hyd.rows_to_json_bytes(raw_bin, cols_bin, shape_hash=99) == b'[{"b":"\\\\xdead"}]'
+
+    # Direct _json_encode_default / _row_to_json_obj / _format_tid / text-decoder helpers
+    assert _hj._json_encode_default(Decimal("12.34")) == "12.34"
+    assert _hj._json_encode_default(date(2026, 5, 1)) == "2026-05-01"
+    reg = Region(region_id=1, code="EU", name="Europe")
+    reg_d = _hj._json_encode_default(reg)
+    assert isinstance(reg_d, dict)
+    assert reg_d["code"] == "EU"
+    bt = BankTransfer(booking_id=1, amount=Decimal("5.00"), iban="DE001")
+    bt_d = _hj._json_encode_default(bt)
+    assert isinstance(bt_d, dict)
+    assert bt_d["iban"] == "<redacted>"
+    assert _hj._row_to_json_obj(_TrustedPyd(a=1, beta="hi"), ("a", "b")) == {"a": 1, "b": "hi"}
+    assert _hj._row_to_json_obj(42, ("a",)) == 42
+    assert _hj._format_tid_val("not-a-tid") == "not-a-tid"
+    assert _hj._format_tid_val((3, 4)) == "(3,4)"
+    assert _hj._format_tid_arr("not-a-list") == "not-a-list"
+    assert _hj._format_tid_arr([(1, 2)]) == ["(1,2)"]
+    tid_arr_col = ColumnDesc(
+        name="ta",
+        table_oid=0,
+        attr_num=0,
+        type_oid=_oids.OID_TID_ARRAY,
+        type_size=-1,
+        type_mod=-1,
+        format_code=1,
+    )
+    assert callable(_hj._json_col_decoder(tid_arr_col))
+    txt_col = ColumnDesc(
+        name="t",
+        table_oid=0,
+        attr_num=0,
+        type_oid=_oids.OID_TEXT,
+        type_size=-1,
+        type_mod=-1,
+        format_code=0,
+    )
+    assert _hj._json_col_decoder(txt_col)(memoryview(b"abc"), 0, 3) == "abc"

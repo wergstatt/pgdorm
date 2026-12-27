@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
+from functools import lru_cache
 from ipaddress import (
     IPv4Address,
     IPv4Interface,
@@ -24,6 +25,8 @@ from pgdorm.runtime._primitives._codecs_dec import (
     get_binary_decoder,
 )
 from pgdorm.runtime._primitives._codecs_oids import (
+    OID_BYTEA,
+    OID_BYTEA_ARRAY,
     OID_DATE,
     OID_TID,
     OID_TID_ARRAY,
@@ -34,6 +37,7 @@ from pgdorm.runtime._primitives._wire_types import ColumnDesc
 _I32 = struct.Struct("!i")
 _I64 = struct.Struct("!q")
 _JSON_SPECIAL_OIDS = frozenset({OID_DATE, OID_TIME, OID_TID, OID_TID_ARRAY})
+_BYTEA_OIDS = frozenset({OID_BYTEA, OID_BYTEA_ARRAY})
 
 _STR_JSON_TYPES = (
     Decimal,
@@ -151,7 +155,31 @@ def _decode_raw_rows_for_json(
     return out
 
 
-def _encode_payload(payload: object) -> bytes:
+@lru_cache(maxsize=512)
+def _get_pydantic_serializer(shape_hash: int, single: bool) -> Callable[[object], bytes] | None:
+    """Return a cached `pydantic_core.SchemaSerializer` when `pydantic_core` is importable."""
+    _ = (shape_hash, single)
+    try:
+        from pydantic_core import SchemaSerializer, core_schema  # noqa: PLC0415
+    except ImportError:  # pragma: no cover
+        return None
+    ser = SchemaSerializer(
+        core_schema.any_schema(),
+        config=core_schema.CoreConfig(ser_json_timedelta="float"),
+    )
+    to_json = ser.to_json
+    return lambda payload: to_json(payload, fallback=_json_encode_default)
+
+
+def _encode_payload(
+    payload: object,
+    *,
+    shape_hash: int = 0,
+    single: bool = False,
+    has_bytea: bool = False,
+) -> bytes:
+    if not has_bytea and (fast_enc := _get_pydantic_serializer(shape_hash, single)) is not None:
+        return fast_enc(payload)
     return json.dumps(
         payload,
         default=_json_encode_default,
@@ -167,6 +195,7 @@ def serialize_rows_to_json(
     target: object,
     single: bool,
     hydrate_fn: Callable[..., list[object]],
+    shape_hash: int = 0,
 ) -> bytes:
     """Serialize query rows into compact UTF-8 JSON bytes on the client."""
     use_raw = target is None and any(
@@ -179,6 +208,11 @@ def serialize_rows_to_json(
         items = [
             _row_to_json_obj(r, col_names) for r in hydrate_fn(raw_rows, columns, target=target)
         ]
+    has_bytea = any(c.type_oid in _BYTEA_OIDS for c in columns)
     if single:
-        return b"null" if not items else _encode_payload(items[0])
-    return _encode_payload(items)
+        return (
+            b"null"
+            if not items
+            else _encode_payload(items[0], shape_hash=shape_hash, single=True, has_bytea=has_bytea)
+        )
+    return _encode_payload(items, shape_hash=shape_hash, single=False, has_bytea=has_bytea)

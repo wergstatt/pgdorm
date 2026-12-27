@@ -39,7 +39,7 @@ from pgdorm.runtime._exec._exec_helpers import (
     extract_query_error_context,
 )
 from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_in_tx
-from pgdorm.runtime._exec._read_executor import hydrate_result
+from pgdorm.runtime._exec._read_executor import _extract_server_json, hydrate_result
 from pgdorm.runtime._primitives import (
     BINARY_CAPABLE_OIDS,
     PgConnection,
@@ -192,6 +192,9 @@ async def run_atomic_single_dml(
     error: MissingErrorArg = None,
 ) -> object:
     """Run DML that may affect >1 row in an atomic tx rolling back on MultipleResultsError."""
+    wire_compiled = (
+        compiled.wrap_server_json(single=True) if result_kind is JsonMode.SERVER else None
+    )
     conn = await engine.acquire()
     try:
         prefix: list[WireStmt] = [
@@ -199,7 +202,9 @@ async def run_atomic_single_dml(
             *make_search_path_prefix(engine),
             *make_set_configs_stmt(local_settings),
         ]
-        res = await _exec_compiled_in_tx(conn, engine, stmt, compiled, prefix=prefix)
+        res = await _exec_compiled_in_tx(
+            conn, engine, stmt, compiled, prefix=prefix, wire_compiled=wire_compiled
+        )
         if len(res.raw_rows) > 1:
             await conn.execute_batch(
                 [WireStmt(sql="ROLLBACK", cacheable=False)], on_flush=engine.record_flush
@@ -212,7 +217,7 @@ async def run_atomic_single_dml(
             if allow_none:
                 return None
             _raise_cardinality_error(0, allow_none=False, compiled=compiled, stmt=stmt, error=error)
-        return _format_single_result(res, stmt, result_kind=result_kind)
+        return _format_single_result(res, stmt, compiled, result_kind=result_kind)
     except MultipleResultsError, NoResultError:
         raise
     except BaseException as exc:
@@ -232,10 +237,13 @@ async def _exec_compiled_in_tx(
     compiled: CompiledQuery,
     *,
     prefix: Sequence[WireStmt] = (),
+    wire_compiled: CompiledQuery | None = None,
 ) -> WireStmtResult:
     if is_sql_cov_active():
-        return await run_probed_in_tx(conn, engine, stmt, compiled, pre_stmts=prefix)
-    wire = compiled_to_wire(compiled)
+        return await run_probed_in_tx(
+            conn, engine, stmt, compiled, pre_stmts=prefix, wire_compiled=wire_compiled
+        )
+    wire = compiled_to_wire(wire_compiled if wire_compiled is not None else compiled)
     batch = [*prefix, wire]
     return (await conn.execute_batch(batch, on_flush=engine.record_flush))[-1]
 
@@ -243,12 +251,19 @@ async def _exec_compiled_in_tx(
 def _format_single_result(
     res: WireStmtResult,
     stmt: object,
+    compiled: CompiledQuery,
     *,
     result_kind: str | JsonMode,
 ) -> object:
+    if result_kind is JsonMode.SERVER:
+        return _extract_server_json(res, single=True, allow_none=False, compiled=compiled)
     if isinstance(result_kind, JsonMode):
         return rows_to_json_bytes(
-            res.raw_rows, res.columns, target=hydration_target(stmt), single=True
+            res.raw_rows,
+            res.columns,
+            target=hydration_target(stmt),
+            single=True,
+            shape_hash=compiled.shape_hash,
         )
     row = hydrate_result(res, stmt)[0]
     return extract_scalar_row(row) if result_kind == "scalar" else row

@@ -161,7 +161,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
         return unpack_scalar_list(await self.all(q))  # ty: ignore[invalid-argument-type]
 
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
+    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
         compiled = compile_for_write(stmt, self._search_path)
         out = await run_pool_json(
             self._engine,
@@ -176,7 +176,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
         return out
 
     async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes:
         if not isinstance(mode, JsonMode):
             raise TypeError(f"mode must be a JsonMode enum member, got {mode!r}")
@@ -204,7 +204,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
         return out
 
     async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes | None:
         if not isinstance(mode, JsonMode):
             raise TypeError(f"mode must be a JsonMode enum member, got {mode!r}")

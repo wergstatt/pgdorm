@@ -280,13 +280,13 @@ def test_prepare_compiled_and_compile_wrappers() -> None:
     cq_tag = _compiled_mod.CompiledQuery(sql="SELECT 1", op_tag="custom_tag")
     assert "row_to_json" in cq_tag.wrap_server_json(single=True).sql
 
-    # wrap_server_json rejects .include(...)
+    # wrap_server_json requires .into(RowModel) on .include(...)
     q_inc = replace(
         pgd.select(Room).columns(Room.room_id),
         includes=("dummy_include",),
     )
     cq_inc = _compiled_mod.CompiledQuery(sql="SELECT room_id FROM room", stmt_ast=q_inc)
-    with pytest.raises(QueryBuildError, match=r"JsonMode\.SERVER does not support"):
+    with pytest.raises(QueryBuildError, match=r"JsonMode\.SERVER requires \.into"):
         cq_inc.wrap_server_json(single=False)
 
     # CompiledQuery coverage hooks: unregistered -> RuntimeError, registered -> delegates

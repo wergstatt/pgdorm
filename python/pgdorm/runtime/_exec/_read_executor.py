@@ -179,7 +179,7 @@ async def run_pool_json(
     stmt: object,
     compiled: CompiledQuery,
     *,
-    mode: JsonMode = JsonMode.CLIENT,
+    mode: JsonMode = JsonMode.SERVER,
     single: bool = False,
     allow_none: bool = False,
     read_only: bool = False,
@@ -205,7 +205,11 @@ async def run_pool_json(
     ):
         return None
     return rows_to_json_bytes(
-        res.raw_rows, res.columns, target=hydration_target(stmt), single=single
+        res.raw_rows,
+        res.columns,
+        target=hydration_target(stmt),
+        single=single,
+        shape_hash=compiled.shape_hash,
     )
 
 

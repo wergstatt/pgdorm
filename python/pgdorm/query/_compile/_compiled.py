@@ -1,12 +1,11 @@
 """Compiled query/DDL result types (`CompiledQuery`, `CopyInPayload`, `KeyedFixpointPlan`)."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
-from pgdorm.model import QueryBuildError, SlotBinder, Table
+from pgdorm.model import SlotBinder, Table
 from pgdorm.query._ast import Executable
 from pgdorm.query._compile._ddl import CompiledDdl
-from pgdorm.query._compile._shape_hash import compute_shape_hash
 
 _INSPECT_HOOK: Callable[..., object] | None = None
 _ATTACH_HOOK: Callable[..., object] | None = None
@@ -43,52 +42,11 @@ class CompiledQuery:
     custom_tags: tuple[str, ...] = ()
     result_formats: list[int] = field(default_factory=list)
 
-    def wrap_server_json(self, single: bool) -> CompiledQuery:
-        """Wrap a SELECT query in PostgreSQL server-side `row_to_json` / `json_agg`."""
-        if (
-            getattr(self.stmt_ast, "includes", ())
-            or getattr(self.stmt_ast, "include_slots", ())
-            or hasattr(getattr(self.stmt_ast, "into_target", None), "__pg_nested_plan__")
-        ):
-            raise QueryBuildError(
-                "JsonMode.SERVER does not support nested .into(...) or .include(...) queries; "
-                "use JsonMode.CLIENT"
-            )
-        body_sql = self.sql
-        tag_suffix = ""
-        if self.op_tag is not None:
-            marker = f"\n/* op:{self.op_tag} */"
-            if body_sql.endswith(marker):
-                body_sql = body_sql[: -len(marker)]
-                tag_suffix = marker
-        upper_head = body_sql.lstrip().upper()
-        if (
-            not upper_head.startswith(("SELECT", "WITH", "TABLE", "VALUES"))
-            and "RETURNING " not in upper_head
-        ):
-            raise QueryBuildError(
-                "wrap_server_json() requires a SELECT query or DML with returning(...)"
-            )
-        indented = "\n".join(f"  {line}" for line in body_sql.splitlines())
-        is_dml_ret = upper_head.startswith(("INSERT", "UPDATE", "DELETE", "MERGE"))
-        if is_dml_ret:
-            proj = (
-                "SELECT row_to_json(_pgdorm_j)"
-                if single
-                else "SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)"
-            )
-            wrapped = f"WITH _pgdorm_j AS (\n{indented}\n)\n{proj}\nFROM _pgdorm_j{tag_suffix}"
-        elif single:
-            wrapped = (
-                f"SELECT row_to_json(_pgdorm_j)\nFROM (\n{indented}\n) AS _pgdorm_j{tag_suffix}"
-            )
-        else:
-            wrapped = (
-                "SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)\n"
-                f"FROM (\n{indented}\n) AS _pgdorm_j{tag_suffix}"
-            )
-        new_hash = compute_shape_hash(wrapped, self.param_types, custom_tags=self.custom_tags)
-        return replace(self, sql=wrapped, shape_hash=new_hash, result_formats=[])
+    def wrap_server_json(self, single: bool, *, include_secrets: bool = False) -> CompiledQuery:
+        """Wrap a SELECT or RETURNING DML in 1-RTT PostgreSQL server-side JSON."""
+        from pgdorm.query._compile._compile_json import compile_server_json  # noqa: PLC0415
+
+        return compile_server_json(self, single=single, include_secrets=include_secrets)
 
     def inspect_coverage(self, spec: object) -> object:
         """Delegate static SQL AST branch coverage inspection to `@sql-cov`'s analyzer."""

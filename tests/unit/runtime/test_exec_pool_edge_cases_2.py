@@ -402,8 +402,8 @@ async def test_tx_savepoint_pipeline_stream_and_fixpoint_edge_cases() -> None:
     assert tx.pool_mode is PoolMode.DIRECT
     q = pg.select_expr(pg.lit(9))
     assert await tx.exists(Dormitory, 1) is True
-    assert await tx.json_one(q) == b'{"x":9}'
-    assert await tx.json_one_or_none(q) == b'{"x":9}'
+    assert await tx.json_one(q, mode=pg.enums.JsonMode.CLIENT) == b'{"x":9}'
+    assert await tx.json_one_or_none(q, mode=pg.enums.JsonMode.CLIENT) == b'{"x":9}'
     ddl_meth = "_execute_ddl"
     await getattr(tx, ddl_meth)(_exec_cw.CompiledDdl.create_schema("s"))
     assert await tx.insert_many([]) == []

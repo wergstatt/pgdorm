@@ -77,16 +77,16 @@ class Transaction(ReadTransaction):
     async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
         return await super().one_or_none(stmt)  # ty: ignore[invalid-argument-type]
 
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
+    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
         return await super().json(stmt, mode=mode)  # ty: ignore[invalid-argument-type]
 
     async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes:
         return await super().json_one(stmt, mode=mode)  # ty: ignore[invalid-argument-type]
 
     async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes | None:
         return await super().json_one_or_none(stmt, mode=mode)  # ty: ignore[invalid-argument-type]
 

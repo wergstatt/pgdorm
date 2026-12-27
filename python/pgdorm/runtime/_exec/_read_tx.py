@@ -338,21 +338,25 @@ class ReadTransaction:
         elif single:
             check_one(res.raw_rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
         return rows_to_json_bytes(
-            res.raw_rows, res.columns, target=hydration_target(stmt), single=single
+            res.raw_rows,
+            res.columns,
+            target=hydration_target(stmt),
+            single=single,
+            shape_hash=compiled.shape_hash,
         )
 
-    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
+    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
         out = await self._run_tx_json(stmt, mode=mode, single=False, allow_none=False)
         assert out is not None
         return out
 
-    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
+    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
         out = await self._run_tx_json(stmt, mode=mode, single=True, allow_none=False)
         assert out is not None
         return out
 
     async def json_one_or_none(
-        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT
+        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes | None:
         return await self._run_tx_json(stmt, mode=mode, single=True, allow_none=True)
 
