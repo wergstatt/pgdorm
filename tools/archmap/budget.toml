@@ -4,11 +4,11 @@
 [limits]
 function_args = 8  # Max non-self/cls parameters per function
 function_cognitive = 15  # SonarSource hard ceiling (0 grandfathered exceptions)
-typing_casts = 16  # Max `typing.cast(...)` calls in `python/pgdorm/` (floor >= 12)
-typing_any = 18  # Max `typing.Any` references in `python/pgdorm/` (ratcheted)
+typing_casts = 14  # Max `typing.cast(...)` calls in `python/pgdorm/` (floor >= 12)
+typing_any = 17  # Max `typing.Any` references in `python/pgdorm/` (ratcheted)
 ty_ignores = 5  # Max `# ty: ignore[...]` directives in `python/pgdorm/` (ratcheted)
 typing_public_objects = 209  # Max non-exempt public-API `object` annotations in `python/pgdorm/` (ratcheted)
-getattr_calls = 95  # Max `getattr(...)` calls in `python/pgdorm/` (ratcheted)
+getattr_calls = 83  # Max `getattr(...)` calls in `python/pgdorm/` (ratcheted)
 public_api_root = 217  # Max symbols in `pgdorm.__all__`
 public_api_migrate = 126  # Max symbols in `pgdorm.migrate.__all__`
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)

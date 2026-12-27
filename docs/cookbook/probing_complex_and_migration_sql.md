@@ -384,7 +384,7 @@ async def probe_migration_framework_internals(pool: pgd.Pool) -> None:
         f"branches={report.covered_branches}/{report.total_branches} ({report.coverage_pct:.1f}%) "
         f"applied={len(applied)} drift_in_sync={drift.in_sync}"
     )
-    # => pgdorm.migrate: queries=26 branches=94/121 (77.7%) applied=1 drift_in_sync=True
+    # => pgdorm.migrate: queries=28 branches=103/130 (79.2%) applied=1 drift_in_sync=True
 ```
 <!-- /dorm:code -->
 
@@ -394,7 +394,7 @@ To enforce closed-world FK boundaries across managed schemas in a single round t
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="pg_class AS src_cls" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · pg_class AS src_cls"
--- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 2 execs · timing: read_only
 --
 -- application SQL:
@@ -543,7 +543,7 @@ Expand either block below to inspect every statement sent to PostgreSQL and ever
 
 <!-- dorm:wire cookbook_probing_complex_and_migration_sql -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 78 statements in 23 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 82 statements in 23 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -716,10 +716,12 @@ JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1);
 -- → 19 rows
-SELECT pg_constraint.conrelid, pg_constraint.conname, pg_constraint.contype, pg_constraint.conkey, pg_constraint.confrelid, pg_constraint.confkey, pg_constraint.convalidated, pg_constraint.conenforced, pg_constraint.condeferrable, pg_constraint.condeferred, pg_constraint.conperiod, pg_get_constraintdef(pg_constraint.oid, $1)
+SELECT pg_constraint.conrelid, pg_constraint.conname, pg_constraint.contype, pg_constraint.conkey, pg_constraint.confrelid, pg_constraint.confkey, pg_constraint.convalidated, pg_constraint.conenforced, pg_constraint.condeferrable, pg_constraint.condeferred, pg_constraint.conperiod, pg_get_constraintdef(pg_constraint.oid, $1), ref_ns.nspname AS ref_schema, ref_cls.relname AS ref_table
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+LEFT JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_namespace.nspname = ANY($2) AND pg_constraint.conparentid = $3;
 -- → 88 rows
 SELECT pg_index.indrelid, idx_rel.relname, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_index.indnullsnotdistinct, idx_rel.reloptions, pg_get_indexdef(pg_index.indexrelid)
@@ -782,7 +784,8 @@ INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_t
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6);
 -- → 1 affected
 
--- ── round trip 14 · 2 statements pipelined ──
+-- ── round trip 14 · 4 statements pipelined ──
+BEGIN;
 UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
@@ -794,25 +797,14 @@ SET
 WHERE migration_record_id = $7 AND migration_status_type_id = $8
 RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
-INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5);
--- → 1 affected
-
--- ── round trip 15 · 2 statements pipelined ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
+SELECT migration_record_id, cast($1 AS INTEGER), cast(NULL AS INTEGER), cast(NULL AS TEXT)
 FROM _pgdm.migration_record
-WHERE target_schema = $1
-ORDER BY migration_record_id ASC;
--- → 1 row
-SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
-FROM pg_catalog.pg_constraint
-JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
-JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
-JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid;
--- → 19 rows
+WHERE migration_record_id = $2 AND finished_at = $3;
+-- → 1 affected
+COMMIT;
 
--- … 37 more statements in examples/__wire__/cookbook_probing_complex_and_migration_sql.sql
+-- … 41 more statements in examples/__wire__/cookbook_probing_complex_and_migration_sql.sql
 ```
 
 </details>
@@ -820,7 +812,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid;
 
 <!-- dorm:probes cookbook_probing_complex_and_migration_sql -->
 <details class="wire" markdown="1">
-<summary>🔬 Compiled SQL coverage probes: 119/146 branches (81.5%) across 32 queries (captured live on PostgreSQL)</summary>
+<summary>🔬 Compiled SQL coverage probes: 128/155 branches (82.6%) across 34 queries (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ══ query 1 · examples/cookbook_probing_complex_and_migration_sql.py:91 (probe_cte_aggregates_and_having) ══
@@ -1098,7 +1090,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_namespace;
 
--- ══ query 10 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 10 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1109,7 +1101,7 @@ FROM pg_catalog.pg_namespace;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 11 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 11 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 5/6 branches (83.3%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1136,7 +1128,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_description;
 
--- ══ query 12 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 12 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1147,7 +1139,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1158,7 +1150,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 28/32 branches (87.5%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1343,63 +1335,7 @@ _cov_p10 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b || _cov_p7.b || _cov_p8.b || _cov_p9.b || _cov_p10.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6, _cov_p7, _cov_p8, _cov_p9, _cov_p10;
 
--- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
--- coverage: 9/10 branches (90.0%) · 3 execs · timing: read_only
---
--- application SQL:
---   SELECT pg_constraint.conrelid, pg_constraint.conname, pg_constraint.contype, pg_constraint.conkey, pg_constraint.confrelid, pg_constraint.confkey, pg_constraint.convalidated, pg_constraint.conenforced, pg_constraint.condeferrable, pg_constraint.condeferred, pg_constraint.conperiod, pg_get_constraintdef(pg_constraint.oid, $1)
---   FROM pg_catalog.pg_constraint
---   JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
---   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
---   WHERE pg_namespace.nspname = ANY($2) AND pg_constraint.conparentid = $3
---
--- branches (10 total):
---   [ 1] [HIT  3x] join_predicate:true       — pg_constraint.conrelid = pg_class.oid
---   [ 2] [HIT  3x] join_predicate:false      — pg_constraint.conrelid = pg_class.oid
---   [ 3] [HIT  3x] join_predicate:true       — pg_class.relnamespace = pg_namespace.oid
---   [ 4] [HIT  3x] join_predicate:false      — pg_class.relnamespace = pg_namespace.oid
---   [ 5] [HIT  3x] where_clause:kept         — pg_namespace.nspname = ANY($1) AND pg_constraint.conparentid = $2
---   [ 6] [HIT  3x] where_clause:filtered_out — pg_namespace.nspname = ANY($1) AND pg_constraint.conparentid = $2
---   [ 7] [HIT  3x] where_predicate:true      — pg_namespace.nspname = ANY($1)
---   [ 8] [HIT  3x] where_predicate:false     — pg_namespace.nspname = ANY($1)
---   [ 9] [HIT  3x] where_predicate:true      — pg_constraint.conparentid = $1
---   [10] [MISS 0x] where_predicate:false     — pg_constraint.conparentid = $1                                     (always true)
---
--- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
-WITH _cov_p0 AS (
-  SELECT ARRAY[
-    count(*) FILTER (WHERE (pg_constraint.conrelid = pg_class.oid) IS TRUE) > 0, -- [ 1] HIT
-    count(*) FILTER (WHERE (pg_constraint.conrelid = pg_class.oid) IS FALSE) > 0 -- [ 2] HIT
-  ] AS b
-  FROM pg_catalog.pg_constraint
-  CROSS JOIN pg_catalog.pg_class
-),
-_cov_p1 AS (
-  SELECT ARRAY[
-    count(*) FILTER (WHERE (pg_class.relnamespace = pg_namespace.oid) IS TRUE) > 0, -- [ 3] HIT
-    count(*) FILTER (WHERE (pg_class.relnamespace = pg_namespace.oid) IS FALSE) > 0 -- [ 4] HIT
-  ] AS b
-  FROM pg_catalog.pg_constraint
-  JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
-  CROSS JOIN pg_catalog.pg_namespace
-),
-_cov_p2 AS (
-  SELECT ARRAY[
-    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_constraint.conparentid = $2) IS TRUE) > 0, -- [ 5] HIT
-    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_constraint.conparentid = $2) IS NOT TRUE) > 0, -- [ 6] HIT
-    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($3)) IS TRUE) > 0, -- [ 7] HIT
-    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($3)) IS FALSE) > 0, -- [ 8] HIT
-    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($4)) IS NOT FALSE THEN (pg_constraint.conparentid = $5) IS TRUE ELSE false END) > 0, -- [ 9] HIT
-    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($4)) IS NOT FALSE THEN (pg_constraint.conparentid = $5) IS FALSE ELSE false END) > 0 -- [10] MISS
-  ] AS b
-  FROM pg_catalog.pg_constraint
-  JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
-  JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-)
-SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
-FROM _cov_p0, _cov_p1, _cov_p2;
-
--- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 0/6 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1447,7 +1383,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1458,7 +1394,7 @@ FROM _cov_p0, _cov_p1, _cov_p2;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1520,7 +1456,7 @@ _cov_p3 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
--- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1539,7 +1475,119 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_policies;
 
--- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- coverage: 18/19 branches (94.7%) · 3 execs · timing: read_only
+--
+-- application SQL:
+--   SELECT pg_constraint.conrelid, pg_constraint.conname, pg_constraint.contype, pg_constraint.conkey, pg_constraint.confrelid, pg_constraint.confkey, pg_constraint.convalidated, pg_constraint.conenforced, pg_constraint.condeferrable, pg_constraint.condeferred, pg_constraint.conperiod, pg_get_constraintdef(pg_constraint.oid, $1), ref_ns.nspname AS ref_schema, ref_cls.relname AS ref_table
+--   FROM pg_catalog.pg_constraint
+--   JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+--   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+--   LEFT JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+--   LEFT JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+--   WHERE pg_namespace.nspname = ANY($2) AND pg_constraint.conparentid = $3
+--
+-- branches (19 total):
+--   [ 1] [HIT  3x] join_predicate:true       — pg_constraint.conrelid = pg_class.oid
+--   [ 2] [HIT  3x] join_predicate:false      — pg_constraint.conrelid = pg_class.oid
+--   [ 3] [HIT  3x] join_predicate:true       — pg_class.relnamespace = pg_namespace.oid
+--   [ 4] [HIT  3x] join_predicate:false      — pg_class.relnamespace = pg_namespace.oid
+--   [ 5] [HIT  3x] join_predicate:true       — pg_constraint.confrelid = ref_cls.oid
+--   [ 6] [HIT  3x] join_predicate:false      — pg_constraint.confrelid = ref_cls.oid
+--   [ 7] [HIT  3x] join_predicate:true       — ref_cls.relnamespace = ref_ns.oid
+--   [ 8] [HIT  3x] join_predicate:false      — ref_cls.relnamespace = ref_ns.oid
+--   [ 9] [HIT  3x] join_predicate:unknown    — ref_cls.relnamespace = ref_ns.oid
+--   [10] [HIT  3x] join_match:matched        — LEFT JOIN ref_cls
+--   [11] [HIT  3x] join_match:unmatched      — LEFT JOIN ref_cls
+--   [12] [HIT  3x] join_match:matched        — LEFT JOIN ref_ns
+--   [13] [HIT  3x] join_match:unmatched      — LEFT JOIN ref_ns
+--   [14] [HIT  3x] where_clause:kept         — pg_namespace.nspname = ANY($1) AND pg_constraint.conparentid = $2
+--   [15] [HIT  3x] where_clause:filtered_out — pg_namespace.nspname = ANY($1) AND pg_constraint.conparentid = $2
+--   [16] [HIT  3x] where_predicate:true      — pg_namespace.nspname = ANY($1)
+--   [17] [HIT  3x] where_predicate:false     — pg_namespace.nspname = ANY($1)
+--   [18] [HIT  3x] where_predicate:true      — pg_constraint.conparentid = $1
+--   [19] [MISS 0x] where_predicate:false     — pg_constraint.conparentid = $1                                     (always true)
+--
+-- shadow probe SQL (unnamed, inside SAVEPOINT _pgdorm_cov):
+WITH _cov_p0 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_constraint.conrelid = pg_class.oid) IS TRUE) > 0, -- [ 1] HIT
+    count(*) FILTER (WHERE (pg_constraint.conrelid = pg_class.oid) IS FALSE) > 0 -- [ 2] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  CROSS JOIN pg_catalog.pg_class
+),
+_cov_p1 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_class.relnamespace = pg_namespace.oid) IS TRUE) > 0, -- [ 3] HIT
+    count(*) FILTER (WHERE (pg_class.relnamespace = pg_namespace.oid) IS FALSE) > 0 -- [ 4] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+  CROSS JOIN pg_catalog.pg_namespace
+),
+_cov_p2 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_constraint.confrelid = ref_cls.oid) IS TRUE) > 0, -- [ 5] HIT
+    count(*) FILTER (WHERE (pg_constraint.confrelid = ref_cls.oid) IS FALSE) > 0 -- [ 6] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+  JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+  CROSS JOIN pg_catalog.pg_class AS ref_cls
+),
+_cov_p3 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (ref_cls.relnamespace = ref_ns.oid) IS TRUE) > 0, -- [ 7] HIT
+    count(*) FILTER (WHERE (ref_cls.relnamespace = ref_ns.oid) IS FALSE) > 0, -- [ 8] HIT
+    count(*) FILTER (WHERE (ref_cls.relnamespace = ref_ns.oid) IS NULL) > 0 -- [ 9] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+  JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+  LEFT JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+  CROSS JOIN pg_catalog.pg_namespace AS ref_ns
+),
+_cov_p4 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE ref_cls.oid IS NOT NULL) > 0, -- [10] HIT
+    count(*) FILTER (WHERE ref_cls.oid IS NULL) > 0 -- [11] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+  JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+  LEFT JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+),
+_cov_p5 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE ref_ns.oid IS NOT NULL) > 0, -- [12] HIT
+    count(*) FILTER (WHERE ref_ns.oid IS NULL) > 0 -- [13] HIT
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+  JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+  LEFT JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+  LEFT JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+),
+_cov_p6 AS (
+  SELECT ARRAY[
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_constraint.conparentid = $2) IS TRUE) > 0, -- [14] HIT
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($1) AND pg_constraint.conparentid = $2) IS NOT TRUE) > 0, -- [15] HIT
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($3)) IS TRUE) > 0, -- [16] HIT
+    count(*) FILTER (WHERE (pg_namespace.nspname = ANY($3)) IS FALSE) > 0, -- [17] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($4)) IS NOT FALSE THEN (pg_constraint.conparentid = $5) IS TRUE ELSE false END) > 0, -- [18] HIT
+    count(*) FILTER (WHERE CASE WHEN (pg_namespace.nspname = ANY($4)) IS NOT FALSE THEN (pg_constraint.conparentid = $5) IS FALSE ELSE false END) > 0 -- [19] MISS
+  ] AS b
+  FROM pg_catalog.pg_constraint
+  JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+  JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+  LEFT JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+  LEFT JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+)
+SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b
+FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6;
+
+-- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 2 execs · timing: read_only
 --
 -- application SQL:
@@ -1602,7 +1650,7 @@ _cov_p3 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
--- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1613,7 +1661,7 @@ FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:433 (_fetch_pass2) ══
+-- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
 -- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1780,7 +1828,20 @@ FROM _pgdm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 28 · python/pgdorm/migrate/_exec/_ledger_queries.py:252 (complete_migration) ══
+-- ══ query 28 · python/pgdorm/migrate/_exec/_ledger_queries.py:263 (complete_migration) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
+--   SELECT migration_record_id, cast($1 AS INTEGER), cast(NULL AS INTEGER), cast(NULL AS TEXT)
+--   FROM _pgdm.migration_record
+--   WHERE migration_record_id = $2 AND finished_at = $3
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 29 · python/pgdorm/migrate/_exec/_ledger_queries.py:263 (complete_migration) ══
 -- coverage: 6/8 branches (75.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -1816,8 +1877,29 @@ SELECT ARRAY[
 ]
 FROM _pgdm.migration_record;
 
--- ══ query 29 · python/pgdorm/migrate/_exec/_ledger_queries.py:252 (complete_migration) ══
--- coverage: 0/0 branches (100.0%) · 3 execs
+-- ══ query 30 · python/pgdorm/migrate/_exec/_ledger_queries.py:263 (complete_migration) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
+--   SELECT migration_record_id, cast($1 AS INTEGER), cast($2 AS INTEGER), cast(NULL AS TEXT)
+--   FROM _pgdm.migration_record
+--   WHERE migration_record_id = $3 AND finished_at = $4
+--
+-- branches: none (branchless query)
+--
+-- shadow probe SQL: none (branches derived from PostgreSQL command result)
+
+-- ══ query 31 · python/pgdorm/migrate/_exec/_tx_batch.py:221 (_exec_pipelined_attempt) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
+--
+-- application SQL:
+--   SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(hashtext($7)), pg_advisory_xact_lock(hashtext($8)), pg_advisory_xact_lock(hashtext($9))
+--
+-- SKIP: unprobeable (volatile_function:set_config, ack: migration lock/statement timeouts and advisory locks) — excluded from coverable denominator
+
+-- ══ query 32 · python/pgdorm/migrate/_exec/_tx_batch.py:221 (_exec_pipelined_attempt) ══
+-- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
 --   INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
@@ -1827,15 +1909,7 @@ FROM _pgdm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 30 · python/pgdorm/migrate/_exec/_tx_batch.py:221 (_exec_pipelined_attempt) ══
--- coverage: 0/0 branches (100.0%) · 1 exec
---
--- application SQL:
---   SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(hashtext($7)), pg_advisory_xact_lock(hashtext($8)), pg_advisory_xact_lock(hashtext($9))
---
--- SKIP: unprobeable (volatile_function:set_config, ack: migration lock/statement timeouts and advisory locks) — excluded from coverable denominator
-
--- ══ query 31 · python/pgdorm/migrate/_exec/_tx_batch.py:221 (_exec_pipelined_attempt) ══
+-- ══ query 33 · python/pgdorm/migrate/_exec/_tx_batch.py:221 (_exec_pipelined_attempt) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -1846,7 +1920,7 @@ FROM _pgdm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 32 · python/pgdorm/migrate/_exec/_upgrade.py:228 (_fetch_history_and_live_fks) ══
+-- ══ query 34 · python/pgdorm/migrate/_exec/_upgrade.py:228 (_fetch_history_and_live_fks) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:

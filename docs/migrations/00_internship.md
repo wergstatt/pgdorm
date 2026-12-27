@@ -182,7 +182,7 @@ async def read_the_ledger(pool: pgd.Pool) -> None:
 
 <!-- dorm:wire mig_internship -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 418 statements in 74 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 432 statements in 74 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 3 statements pipelined ──
@@ -336,10 +336,12 @@ FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1);
-SELECT pg_constraint.conrelid, pg_constraint.conname, pg_constraint.contype, pg_constraint.conkey, pg_constraint.confrelid, pg_constraint.confkey, pg_constraint.convalidated, pg_constraint.conenforced, pg_constraint.condeferrable, pg_constraint.condeferred, pg_constraint.conperiod, pg_get_constraintdef(pg_constraint.oid, $1)
+SELECT pg_constraint.conrelid, pg_constraint.conname, pg_constraint.contype, pg_constraint.conkey, pg_constraint.confrelid, pg_constraint.confkey, pg_constraint.convalidated, pg_constraint.conenforced, pg_constraint.condeferrable, pg_constraint.condeferred, pg_constraint.conperiod, pg_get_constraintdef(pg_constraint.oid, $1), ref_ns.nspname AS ref_schema, ref_cls.relname AS ref_table
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+LEFT JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
+LEFT JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_namespace.nspname = ANY($2) AND pg_constraint.conparentid = $3;
 -- → 6 rows
 SELECT pg_index.indrelid, idx_rel.relname, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_index.indnullsnotdistinct, idx_rel.reloptions, pg_get_indexdef(pg_index.indexrelid)
@@ -361,7 +363,8 @@ SELECT objoid, objsubid, description
 FROM pg_catalog.pg_description
 WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2);
 
--- ── round trip 9 · 2 statements pipelined ──
+-- ── round trip 9 · 4 statements pipelined ──
+BEGIN;
 UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
@@ -373,26 +376,14 @@ SET
 WHERE migration_record_id = $7 AND migration_status_type_id = $8
 RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
-INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
-VALUES ($1, $2, $3, $4, $5);
+INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
+SELECT migration_record_id, cast($1 AS INTEGER), cast($2 AS INTEGER), cast(NULL AS TEXT)
+FROM _pgdm.migration_record
+WHERE migration_record_id = $3 AND finished_at = $4;
 -- → 1 affected
+COMMIT;
 
--- ── round trip 10 · 3 statements pipelined ──
-SELECT oid, nspname
-FROM pg_catalog.pg_namespace
-WHERE nspname = ANY($1);
--- → 1 row
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
--- → 1 row
-SELECT extname
-FROM pg_catalog.pg_extension
-ORDER BY extname ASC;
--- → 4 rows
-
--- … 376 more statements in examples/__wire__/mig_internship.sql
+-- … 391 more statements in examples/__wire__/mig_internship.sql
 ```
 
 </details>

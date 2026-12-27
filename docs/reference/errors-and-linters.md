@@ -337,7 +337,7 @@ PostgreSQL SQLSTATE `25P02` (`in_failed_sql_transaction`). Raised when further s
 
 <!-- dorm:sig pgdorm:WireTimeoutError -->
 ```python title="signature"
-class WireTimeoutError(PgdormError, TimeoutError): ...
+class WireTimeoutError(WireTransportError, TimeoutError): ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
@@ -349,7 +349,7 @@ Inherits from `PgdormError` and `TimeoutError`. Raised when a PostgreSQL wire ro
 
 <!-- dorm:sig pgdorm:OutcomeUnknownError -->
 ```python title="signature"
-class OutcomeUnknownError(PgdormError, RuntimeError): ...
+class OutcomeUnknownError(WireTransportError): ...
 ```
 
 Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)

@@ -19,13 +19,13 @@
       ],
       [
         "pgdorm.query._internal",
-        46
+        47
       ]
     ],
     "fan_out": [
       [
         "pgdorm.migrate._plan",
-        23
+        24
       ],
       [
         "pgdorm.migrate._plan._diff",
@@ -123,7 +123,7 @@
       [
         "pgdorm.codegraph._query",
         "pgdorm.codegraph._extract",
-        3
+        4
       ],
       [
         "pgdorm.codegraph._query",
@@ -163,7 +163,7 @@
       [
         "pgdorm.codegraph._sync",
         "pgdorm.codegraph._extract",
-        2
+        3
       ],
       [
         "pgdorm.codegraph._sync",
@@ -348,7 +348,7 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm.query._internal",
-        16
+        17
       ],
       [
         "pgdorm.migrate.enums",

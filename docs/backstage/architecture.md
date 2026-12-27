@@ -150,9 +150,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `enums` | 1 | — | 19 | 0.00 |
 | `_compat` | 1 | — | 11 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (135), `pgdorm.enums` (95), `pgdorm.query` (52), `pgdorm.migrate._catalog` (49), `pgdorm.query._internal` (46).
+**Most imported from other packages:** `pgdorm.model` (135), `pgdorm.enums` (95), `pgdorm.query` (52), `pgdorm.migrate._catalog` (49), `pgdorm.query._internal` (47).
 
-**Widest importers:** `pgdorm.migrate._plan` (23), `pgdorm.migrate._plan._diff` (17), `pgdorm.model._expr` (17), `pgdorm.query._compile` (17), `pgdorm.runtime._exec._tx` (15).
+**Widest importers:** `pgdorm.migrate._plan` (24), `pgdorm.migrate._plan._diff` (17), `pgdorm.model._expr` (17), `pgdorm.query._compile` (17), `pgdorm.runtime._exec._tx` (15).
 <!-- /dorm:arch -->
 
 ## Structural SQL AST branch coverage
@@ -203,7 +203,7 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
 <!-- dorm:arch budget -->
 - **Parameter count:** 0 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Typing & surface caps:** typing casts ≤ 16, typing `Any` ≤ 18, `# ty: ignore` ≤ 5, public `object` ≤ 209, `pgdorm.__all__` ≤ 217, `pgdorm.migrate.__all__` ≤ 126.
+- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 209, `pgdorm.__all__` ≤ 217, `pgdorm.migrate.__all__` ≤ 126.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%.
 
 <details markdown="1">

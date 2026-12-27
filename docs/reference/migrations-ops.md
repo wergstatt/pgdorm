@@ -747,6 +747,8 @@ class MigrationApp:
         schema: str | None = None,
         migrations: Sequence[Migration] | None = None,
         migrations_dir: Path | str | None = None,
+        to: str | None = None,
+        target_version: str | None = None,
         policy: MigrationPolicy | None = None,
     ) -> UpgradeDryRunPlan: ...
     async def check_drift(
