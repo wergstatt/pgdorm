@@ -102,3 +102,22 @@ def test_discover_queries_accepts_qualified_and_bare_annotations() -> None:
         setattr(mod, fn.__name__, fn)
 
     assert discover_queries(mod) == (sample_select, sample_prepared)
+
+
+def test_discover_queries_resolves_pep649_forwardref_when_value_eval_fails() -> None:
+    sample_select = pgd.select_expr(pgd.lit(7))
+    mod = types.ModuleType("discover_pep649_forwardref_sample")
+
+    def deferred_builder() -> object:
+        return sample_select
+
+    def _pep649_annotate(fmt: int) -> dict[str, object]:
+        if fmt == 1:
+            raise NameError("UnimportedModel is not defined")
+        return {"return": "Select[UnimportedModel]"}
+
+    deferred_builder.__annotate__ = _pep649_annotate
+    deferred_builder.__module__ = mod.__name__
+    mod.__dict__["deferred_builder"] = deferred_builder
+
+    assert discover_queries(mod) == (sample_select,)

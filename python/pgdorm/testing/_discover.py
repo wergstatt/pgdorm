@@ -1,5 +1,6 @@
 """Static module/package discovery of `pgdorm` queries and zero-arg query builders."""
 
+import annotationlib
 import ast
 import importlib
 import inspect
@@ -95,7 +96,7 @@ def _is_zero_arg_sync_builder(fn: object) -> bool:
     if not _annotation_is_query_type(_raw_return_annotation(fn)):
         return False
     try:
-        sig = inspect.signature(fn)
+        sig = inspect.signature(fn, annotation_format=annotationlib.Format.STRING)
     except TypeError, ValueError:
         return False
     for param in sig.parameters.values():
