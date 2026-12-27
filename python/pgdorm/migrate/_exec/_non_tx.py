@@ -1,7 +1,6 @@
 """Non-transactional DDL step runner with session timeouts, retries, and lease fencing."""
 
 import asyncio
-import contextlib
 from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
@@ -15,7 +14,7 @@ from pgdorm.migrate._exec._policy import LockPolicy
 from pgdorm.model import func
 from pgdorm.query import select_expr
 from pgdorm.query._internal import CompiledDdl
-from pgdorm.runtime import Connection, Pool, PostgresError
+from pgdorm.runtime import Connection, Pool
 
 
 class _LeaseLostError(Exception):
@@ -39,34 +38,17 @@ def _is_non_tx_timeout_error(exc: Exception) -> bool:
     )
 
 
-async def _set_session_timeouts(step_pool: Pool, lock_timeout: str, statement_timeout: str) -> None:
+async def _configure_non_tx_session(step_pool: Pool, lock_policy: LockPolicy) -> int:
+    row = await step_pool.one(select_expr(func("pg_backend_pid", returns=int)))
     eng = step_pool._engine
     conn = await eng.acquire()
     try:
         session = Connection(conn, engine=eng, search_path=step_pool.search_path)
-        await session.set_config("lock_timeout", lock_timeout)
-        await session.set_config("statement_timeout", statement_timeout)
+        await session.set_config("lock_timeout", lock_policy.lock_timeout)
+        await session.set_config("statement_timeout", lock_policy.statement_timeout)
     finally:
         eng.release(conn)
-
-
-async def _configure_non_tx_session(
-    step_pool: Pool, lock_policy: LockPolicy
-) -> tuple[int, str, str]:
-    row = await step_pool.one(
-        select_expr(
-            func("pg_backend_pid", returns=int),
-            func("current_setting", "lock_timeout", returns=str),
-            func("current_setting", "statement_timeout", returns=str),
-        )
-    )
-    await _set_session_timeouts(step_pool, lock_policy.lock_timeout, lock_policy.statement_timeout)
-    return int(row[0]), str(row[1]), str(row[2])
-
-
-async def _reset_non_tx_session(step_pool: Pool, orig_lock: str, orig_stmt: str) -> None:
-    with contextlib.suppress(PostgresError, OSError, RuntimeError):
-        await _set_session_timeouts(step_pool, orig_lock, orig_stmt)
+    return int(row[0])
 
 
 async def _run_non_tx_attempts(
@@ -125,10 +107,11 @@ async def exec_non_tx_ddl_step(
         max_size=1,
         search_path=pool.search_path,
         pool_mode=pool.pool_mode,
+        prepared_statements=pool.prepared_statements,
     )
     try:
-        step_pid, orig_lock, orig_stmt = await _configure_non_tx_session(step_pool, lock_policy)
         try:
+            step_pid = await _configure_non_tx_session(step_pool, lock_policy)
             if not await set_lease_backend_pid(pool, rec_id, step_pid):
                 raise MigrationLockError(
                     f"Migration lease for record {rec_id} was lost before non-transactional step"
@@ -142,12 +125,9 @@ async def exec_non_tx_ddl_step(
                 known_indexes=known_indexes,
             )
         finally:
-            await _reset_non_tx_session(step_pool, orig_lock, orig_stmt)
+            await step_pool.close()
     except _LeaseLostError as lost:
-        await step_pool.close()
         await _drop_unrecorded_concurrent_index(pool, step.action)
         raise MigrationLockError(
             f"Migration lease for record {rec_id} was lost during non-transactional step"
         ) from lost.cause
-    finally:
-        await step_pool.close()

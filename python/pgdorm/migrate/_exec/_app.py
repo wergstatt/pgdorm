@@ -363,6 +363,8 @@ class MigrationApp:
         schema: str | None = None,
         migrations: Sequence[Migration] | None = None,
         migrations_dir: Path | str | None = None,
+        to: str | None = None,
+        target_version: str | None = None,
         policy: MigrationPolicy | None = None,
     ) -> UpgradeDryRunPlan:
         self._require_write_pool(pool)
@@ -376,6 +378,7 @@ class MigrationApp:
             migs,
             schema=schema or self.schema,
             tables=self._schema_source(),
+            to=to if to is not None else target_version,
             policy=self._effective_policy(policy),
         )
 
@@ -405,21 +408,23 @@ class MigrationApp:
         policy: MigrationPolicy | None = None,
     ) -> MigrationRecord:
         as_of_ver = as_of.version if isinstance(as_of, Migration) else as_of
-        ver: str | None = None
+        resolved_mig: Migration | None = as_of if isinstance(as_of, Migration) else None
         if as_of_ver is not None:
             migs = self.resolve_migrations()
-            if not any(m.version == as_of_ver for m in migs):
+            matched = next((m for m in migs if m.version == as_of_ver), None)
+            if matched is None:
                 raise HistoryDivergenceError(
                     f"Baseline version '{as_of_ver}' not found in app.migrations"
                 )
-            ver = as_of_ver
+            if resolved_mig is None:
+                resolved_mig = matched
         self._require_write_pool(pool)
         return await baseline_schema(
             pool,
             self._schema_source(),
             schema=schema or self.schema,
-            version=ver,
-            as_of=as_of if isinstance(as_of, Migration) else None,
+            version=as_of_ver,
+            as_of=resolved_mig,
             title=title,
             policy=self._effective_policy(policy),
         )

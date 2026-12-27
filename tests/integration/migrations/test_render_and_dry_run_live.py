@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import pgdorm as pgd
 import pgdorm.migrate as pgdm
 import pgdorm.migrate._exec as pgm_exec
 from pgdorm.runtime import ReadPool
@@ -186,6 +187,37 @@ async def test_render_from_empty_online_plan_sql_and_upgrade_dry_run_live(
             schema=pg_db.schema,
             to="19990101_aaaaaa",
         )
+
+    # A SYNC record does not hide pending VERSIONED migrations in plan_upgrade().
+    migs_loaded = pgdm.discover_migrations(migs_dir)
+    await pgdm.ensure_pgdorm_schema(pg_db)
+    # Seed an applied SYNC row with a far-future version; plan_upgrade must still show both migs.
+    await pg_db.execute(
+        pgd.insert(pgdm.MigrationRecord).values(
+            pgdm.MigrationRecord(
+                target_schema=pg_db.schema,
+                version="20991231_zzzzzz",
+                title="future_sync",
+                migration_mode_type_id=pgdm.MigrationMode.SYNC,
+                migration_status_type_id=pgdm.MigrationStatus.APPLIED,
+                checksum=migs_loaded[0].checksum,
+            )
+        )
+    )
+    after_sync_dry = await pgm_exec.plan_upgrade(pg_db, migs_loaded, schema=pg_db.schema)
+    assert [m.migration.version for m in after_sync_dry.migrations] == [
+        m.version for m in migs_loaded
+    ]
+    await pg_db.drop_schema("_pgdm", cascade=True)
+
+    # MigrationApp.baseline(as_of="<version>") enforces after_snapshot_hash on matched migration.
+    app_with_init = pgdm.MigrationApp(
+        schema=pg_db.schema,
+        schemas=(pg_db.schema,),
+        migrations=(init_mig,),
+    )
+    with pytest.raises(pgdm.DriftError, match="Snapshot hash mismatch"):
+        await app_with_init.baseline(pg_db, schema=pg_db.schema, as_of=init_mig.version)
 
     # 5. Apply the rendered initial migration (proves online --from-empty hash matches PG).
     rc, _, err = await _invoke(

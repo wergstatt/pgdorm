@@ -36,6 +36,7 @@ from pgdorm.migrate._exec import MigrationApp
 from pgdorm.migrate._plan import (
     Migration,
     PlanOp,
+    RebaseResult,
     SquashModelContext,
     compile_plan,
     format_rename_hints,
@@ -107,7 +108,7 @@ def _configured_dsn(common: CommonOptions, cfg: dict[str, object]) -> str | None
     return raw if isinstance(raw, str) and raw else None
 
 
-def _resolve_render_migrations(app: MigrationApp, cmd: RenderCmd) -> tuple[object, ...]:
+def _resolve_render_migrations(app: MigrationApp, cmd: RenderCmd) -> tuple[Migration, ...]:
     if cmd.out_dir is not None and Path(cmd.out_dir).is_dir():
         dir_migs = app.resolve_migrations(cmd.out_dir)
         return dir_migs or app.migrations
@@ -210,7 +211,7 @@ async def _handle_init(cmd: InitCmd) -> int:
     else:
         print(
             f"Initialized pgdorm project '{cmd.package}' ({len(written)} files written).\n"
-            "Install dev dependencies: pgdorm[cli,testing], pytest, pytest-asyncio."
+            "Install dev dependencies: pgdorm[testing], pytest, pytest-asyncio."
         )
     return 0
 
@@ -292,10 +293,7 @@ async def _handle_squash(cmd: SquashCmd, common: CommonOptions, cfg: dict[str, o
     return 0
 
 
-def _print_rebase_result(res: object, *, after: str, as_json: bool) -> None:
-    from pgdorm.migrate._plan import RebaseResult  # noqa: PLC0415
-
-    assert isinstance(res, RebaseResult)
+def _print_rebase_result(res: RebaseResult, *, after: str, as_json: bool) -> None:
     if as_json:
         print(
             json.dumps(

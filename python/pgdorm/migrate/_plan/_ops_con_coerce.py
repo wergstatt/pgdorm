@@ -8,7 +8,7 @@ from pgdorm.migrate._catalog import (
     ExcludeSnapshot,
     UniqueSnapshot,
 )
-from pgdorm.migrate._plan._op_base import resolve_col_ref
+from pgdorm.migrate._plan._op_base import qual_table, resolve_col_ref
 from pgdorm.migrate.enums import UniqueNulls
 from pgdorm.model import Check, Exclude, IndexAccessMethod, InfixOpBase, Unique
 from pgdorm.query._internal import CompiledDdl
@@ -18,7 +18,8 @@ def _format_create_index_sql(spec: CreateIndexDdlSpec) -> str:
     ddl = CompiledDdl.create_index(spec, if_not_exists=spec.if_not_exists)
     sql = ddl.sql
     if spec.only:
-        sql = sql.replace(" ON ", " ON ONLY ", 1)
+        qt = qual_table(spec.schema, spec.table)
+        sql = sql.replace(f" ON {qt}", f" ON ONLY {qt}", 1)
     return sql
 
 

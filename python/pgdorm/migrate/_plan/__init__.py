@@ -33,6 +33,9 @@ from pgdorm.migrate._plan._ops_col_alter import (
 )
 from pgdorm.migrate._plan._ops_columns import AddColumn, DropColumn, RenameColumn
 from pgdorm.migrate._plan._ops_con_check import AddCheck, AddExclude, AddTemporalConstraint
+from pgdorm.migrate._plan._ops_con_coerce import (
+    _format_create_index_sql as format_create_index_sql,
+)
 from pgdorm.migrate._plan._ops_constraints import AddForeignKey, AddPrimaryKey, AddUnique
 from pgdorm.migrate._plan._ops_constraints_misc import (
     AlterConstraintEnforced,
@@ -244,6 +247,7 @@ __all__ = [
     "diff_snapshots",
     "discover_migration_files",
     "discover_migrations",
+    "format_create_index_sql",
     "format_migration_slug",
     "format_migration_version",
     "format_rename_hints",

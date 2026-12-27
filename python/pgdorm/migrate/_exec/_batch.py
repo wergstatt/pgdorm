@@ -1,6 +1,5 @@
 """Batch grouping, pipelined flushing, concurrent role race recovery, and step execution."""
 
-import re
 from collections.abc import Awaitable, Sequence
 from types import TracebackType
 from typing import Protocol, Self, runtime_checkable
@@ -44,18 +43,6 @@ class _HasSavepoint(Protocol):
 
 
 @runtime_checkable
-class _HasEngine(Protocol):
-    _engine: object
-
-
-@runtime_checkable
-class _HasExecutePipeline(Protocol):
-    def execute_pipeline(
-        self, batch: Sequence[object], *, commit: bool = False
-    ) -> Awaitable[object]: ...
-
-
-@runtime_checkable
 class _HasExecuteDdl(Protocol):
     def _execute_ddl(self, ddl: object) -> Awaitable[object]: ...
 
@@ -63,32 +50,6 @@ class _HasExecuteDdl(Protocol):
 @runtime_checkable
 class _HasPipeline(Protocol):
     def pipeline(self) -> _EnqueuePipeline: ...
-
-
-_ADD_NN_NV_RE = re.compile(
-    r"ALTER\s+TABLE\s+(\S+)\s+ADD\s+CONSTRAINT\s+(\S+)\s+NOT\s+NULL\s+(\S+)\s+NOT\s+VALID",
-    re.IGNORECASE,
-)
-_VALIDATE_CON_RE = re.compile(
-    r"ALTER\s+TABLE\s+(\S+)\s+VALIDATE\s+CONSTRAINT\s+(\S+)",
-    re.IGNORECASE,
-)
-
-
-def parse_add_nn_nv(sql: str) -> tuple[str, str, str] | None:
-    """Parse `(table, constraint, column)` from `ADD CONSTRAINT ... NOT NULL ... NOT VALID`."""
-    m = _ADD_NN_NV_RE.search(sql)
-    if m is None:
-        return None
-    return m.group(1), m.group(2), m.group(3)
-
-
-def parse_validate_con(sql: str) -> tuple[str, str] | None:
-    """Parse `(table, constraint)` from `ALTER TABLE ... VALIDATE CONSTRAINT ...`."""
-    m = _VALIDATE_CON_RE.search(sql)
-    if m is None:
-        return None
-    return m.group(1), m.group(2)
 
 
 def is_duplicate_role_error(exc: Exception) -> bool:
@@ -157,26 +118,6 @@ def _group_steps(
             current_tx.append((idx, step))
     _flush_tx_group(groups, current_tx)
     return groups
-
-
-async def _flush_batch(
-    tx: object,
-    pending_batch: list[object],
-    pending_owners: list[tuple[int, MigrationStep] | None],
-) -> None:
-    """Flush buffered compiled queries on `tx` via pipelined execution and clear buffers."""
-    if not pending_batch:
-        pending_owners.clear()
-        return
-    try:
-        eng = tx._engine if isinstance(tx, _HasEngine) else None
-        if isinstance(eng, _HasExecutePipeline):
-            await eng.execute_pipeline(list(pending_batch), commit=False)
-        else:
-            raise TypeError(f"Transaction {type(tx).__name__} does not support batch flushing")
-    finally:
-        pending_batch.clear()
-        pending_owners.clear()
 
 
 async def _exec_ddl_on(conn: object, ddl: object) -> None:

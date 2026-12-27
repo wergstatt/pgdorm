@@ -23,6 +23,7 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._exec._batch import _group_steps
 from pgdorm.migrate._exec._ledger import (
+    MigrationRecord,
     latest_applied,
     lookup_recorded_snapshot,
     migration_history,
@@ -47,7 +48,7 @@ from pgdorm.migrate._plan import (
     diff_snapshots,
     verify_migration_chain,
 )
-from pgdorm.migrate.enums import MigrationStatusEnum
+from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
 from pgdorm.model import AnyTable, Extension, Grant, Role, Table, TableInfo, TypeTable
 from pgdorm.runtime import Pool, ReadPool
 
@@ -396,6 +397,22 @@ async def plan_migration(
     return plan
 
 
+def _applied_versioned_cutoff(
+    history: Sequence[MigrationRecord],
+) -> tuple[set[str], str]:
+    applied_vers: set[str] = set()
+    cutoff_ver = ""
+    tracked_modes = (int(MigrationModeEnum.VERSIONED), int(MigrationModeEnum.BASELINE))
+    for rec in history:
+        if (
+            rec.migration_status_type_id == int(MigrationStatusEnum.APPLIED)
+            and rec.migration_mode_type_id in tracked_modes
+        ):
+            applied_vers.add(rec.version)
+            cutoff_ver = max(cutoff_ver, rec.version)
+    return applied_vers, cutoff_ver
+
+
 async def plan_upgrade(
     pool: ReadPool,
     migrations: Sequence[Migration],
@@ -415,19 +432,12 @@ async def plan_upgrade(
     if to is not None and to not in {m.version for m in migrations}:
         raise MigrationError(f"Unknown target migration version {to!r}")
     history = await migration_history(pool, schema=prim)
-    applied_vers = {
-        rec.version
-        for rec in history
-        if rec.migration_status_type_id == int(MigrationStatusEnum.APPLIED)
-    }
-    latest_applied_ver = max(applied_vers) if applied_vers else ""
+    applied_vers, cutoff_ver = _applied_versioned_cutoff(history)
     pending: list[PlannedMigrationUpgrade] = []
     for mig in migrations:
         if to is not None and mig.version > to:
             break
-        if mig.version in applied_vers or (
-            latest_applied_ver and mig.version <= latest_applied_ver
-        ):
+        if mig.version in applied_vers or (cutoff_ver and mig.version <= cutoff_ver):
             continue
         plan = compile_plan(
             mig.ops, schema=prim, version=mig.version, title=mig.title, online=pol.online

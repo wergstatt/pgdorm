@@ -2,6 +2,7 @@
 
 import hashlib
 from collections.abc import Mapping
+from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
     DdlAction,
@@ -15,7 +16,7 @@ from pgdorm.migrate._catalog import (
     PgNamespace,
     PgStatProgressCreateIndex,
 )
-from pgdorm.migrate._plan import index_ddl_spec
+from pgdorm.migrate._plan import format_create_index_sql, index_ddl_spec
 from pgdorm.model import Col, Table, col, pk
 from pgdorm.query import select
 from pgdorm.query._internal import CompiledDdl
@@ -125,8 +126,6 @@ def _build_index_ddl(
     concurrently: bool,
     only: bool,
 ) -> CompiledDdl:
-    from dataclasses import replace  # noqa: PLC0415
-
     spec = index_ddl_spec(
         schema,
         table,
@@ -135,10 +134,7 @@ def _build_index_ddl(
         if_not_exists=True,
         only=only,
     )
-    ddl = CompiledDdl.create_index(spec, if_not_exists=True)
-    if only:
-        return CompiledDdl(sql=ddl.sql.replace(" ON ", " ON ONLY ", 1))
-    return ddl
+    return CompiledDdl(sql=format_create_index_sql(spec))
 
 
 async def _ensure_partition_subtree_index(

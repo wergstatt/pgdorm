@@ -1,6 +1,7 @@
 """Brownfield Alembic & Django schema adoption (`adopt_schema`)."""
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from pgdorm.migrate._catalog import (
     PgClass,
     PgNamespace,
     SchemaSnapshot,
+    canonicalize_snapshot_with_pg,
+    introspect_schemas,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._ledger import LegacyMigrationRecord
@@ -18,6 +21,7 @@ from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     MigrationTablesArg,
     infer_target_schema,
+    resolve_managed_schemas,
 )
 from pgdorm.migrate._exec._verify import _unpack_tables_arg
 from pgdorm.migrate._plan import (
@@ -29,7 +33,7 @@ from pgdorm.migrate._plan import (
     resolve_alembic_lineage,
 )
 from pgdorm.model import Col, Table, col, pk
-from pgdorm.query import insert, select
+from pgdorm.query import insert_many, select
 from pgdorm.runtime import Pool
 
 
@@ -66,7 +70,7 @@ async def _read_legacy_rows(
             return [
                 (
                     rev.revision,
-                    ",".join(rev.down_revision) if rev.down_revision else None,
+                    ",".join(dict.fromkeys((*rev.down_revision, *rev.depends_on))) or None,
                     rev.title,
                     rev.source_file,
                     rev.create_date,
@@ -118,7 +122,7 @@ async def adopt_schema(
         raise MigrationError(
             f"Unsupported adoption source '{source}'; expected 'alembic' or 'django'"
         )
-    tbls, _, _, _ = _unpack_tables_arg(tables)
+    tbls, roles, grants, exts = _unpack_tables_arg(tables)
     prim = infer_target_schema(schema or pool.search_path, tbls).split(",", 1)[0].strip()
     ver_table = opts.version_table or (
         "alembic_version" if src_norm == "alembic" else "django_migrations"
@@ -153,37 +157,50 @@ async def adopt_schema(
         policy=MigrationPolicy(ignore_tables=opts.ignore_tables | frozenset({ver_table})),
     )
 
-    inserted: list[LegacyMigrationRecord] = []
-    for leg_id, parents, leg_title, src_file, applied_at in legacy_entries:
-        row = await pool.one(
-            insert(LegacyMigrationRecord)
-            .values(
-                LegacyMigrationRecord(
-                    migration_record_id=baseline_rec.migration_record_id,
-                    target_schema=prim,
-                    source=src_norm,
-                    legacy_id=leg_id,
-                    parent_ids=parents,
-                    title=leg_title,
-                    source_file=src_file,
-                    applied_at=applied_at,
-                )
-            )
-            .returning(LegacyMigrationRecord)
+    records = [
+        LegacyMigrationRecord(
+            migration_record_id=baseline_rec.migration_record_id,
+            target_schema=prim,
+            source=src_norm,
+            legacy_id=leg_id,
+            parent_ids=parents,
+            title=leg_title,
+            source_file=src_file,
+            applied_at=applied_at,
         )
-        inserted.append(row)
+        for leg_id, parents, leg_title, src_file, applied_at in legacy_entries
+    ]
+    inserted = await pool.all(
+        insert_many(LegacyMigrationRecord, records).returning(LegacyMigrationRecord)
+    )
 
     rendered_path: str | None = None
     if opts.render_initial and opts.out_dir is not None:
-        desired = snapshot_from_tables(*tbls, schema=prim)
+        managed_schemas = resolve_managed_schemas(prim, tbls)
+        desired = snapshot_from_tables(
+            *tbls,
+            schema=prim,
+            schemas=managed_schemas,
+            roles=roles,
+            grants=grants,
+            extensions=exts,
+        )
+        live_probe = await introspect_schemas(pool, managed_schemas, primary_schema=prim)
+        canon_des = await canonicalize_snapshot_with_pg(
+            pool, desired, installed_extensions=frozenset(live_probe.extensions)
+        )
+        aligned_target = replace(
+            canon_des,
+            extensions=tuple(sorted(set(live_probe.extensions) | set(canon_des.extensions))),
+        )
         empty = SchemaSnapshot(schema=prim, tables={})
         init_plan = compile_plan(
             diff_snapshots(empty, desired),
             schema=prim,
-            version=ver,
+            version=baseline_rec.version,
             title=title,
             current_snapshot=None,
-            target_snapshot=desired,
+            target_snapshot=aligned_target,
         )
         out_file = await asyncio.to_thread(
             _write_text_file,

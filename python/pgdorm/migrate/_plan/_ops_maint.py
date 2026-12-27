@@ -12,10 +12,7 @@ from pgdorm.migrate._plan._op_base import (
     TableRef,
     _raise_schema_lint,
     check_ident_length,
-    ddl_obj,
     dep,
-    format_ident,
-    qual_table,
     resolve_col_ref,
     resolve_op_target,
     resolve_table_ref,
@@ -421,20 +418,18 @@ class SetComment:
         sch, bare = resolve_op_target(
             self.table, default_schema, explicit_schema=self.schema, current=current, target=target
         )
-        lit_val = "NULL" if self.comment is None else "'" + self.comment.replace("'", "''") + "'"
         verb = "Clear" if self.comment is None else "Set"
         if self.column is not None:
-            target_sql = f"{qual_table(sch, bare)}.{format_ident(self.column)}"
-            sql = f"COMMENT ON COLUMN {target_sql} IS {lit_val}"
+            ddl = CompiledDdl.comment_on_column(sch, bare, self.column, self.comment)
             desc = f"{verb} comment on {bare}.{self.column}"
         else:
-            sql = f"COMMENT ON TABLE {qual_table(sch, bare)} IS {lit_val}"
+            ddl = CompiledDdl.comment_on_table(sch, bare, self.comment)
             desc = f"{verb} comment on {bare}"
         return (
             MigrationStep(
                 op_kind=self.op_kind,
                 description=desc,
-                action=DdlAction(ddl=ddl_obj(sql)),
+                action=DdlAction(ddl=ddl),
                 lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
                 hazard_level=HazardLevel.SAFE,
                 transactional=True,

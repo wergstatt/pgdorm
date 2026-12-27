@@ -41,6 +41,16 @@ def test_new_migration_version_is_strictly_monotonic() -> None:
     for v in versions:
         assert pgdm.new_migration_version(now=pgm_plan.parse_migration_version(v)) == v
 
+    # Clock moving backward when last_ms is at the end of a day rolls over to next UTC day.
+    ver_mod = __import__("pgdorm.migrate._plan._versioning", fromlist=["_LAST_VERSION_STATE"])
+    saved = ver_mod._LAST_VERSION_STATE[0]
+    try:
+        ver_mod._LAST_VERSION_STATE[0] = ("20991231", ver_mod._MS_PER_DAY - 1)
+        rolled = pgdm.new_migration_version()
+        assert rolled == "21000101_aaaaaa"
+    finally:
+        ver_mod._LAST_VERSION_STATE[0] = saved
+
 
 def test_version_validation_rejects_naive_and_malformed_inputs() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):

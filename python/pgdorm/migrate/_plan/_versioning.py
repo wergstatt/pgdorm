@@ -83,15 +83,13 @@ def new_migration_version(*, now: datetime | None = None) -> str:
             utc_dt.hour * 3600 + utc_dt.minute * 60 + utc_dt.second
         ) * 1000 + utc_dt.microsecond // 1000
         last_day, last_ms = _LAST_VERSION_STATE[0]
-        if day == last_day and ms <= last_ms:
+        if day < last_day or (day == last_day and ms <= last_ms):
+            day = last_day
             ms = last_ms + 1
             if ms >= _MS_PER_DAY:
                 next_day = datetime.strptime(day, "%Y%m%d").replace(tzinfo=UTC) + timedelta(days=1)
                 day = f"{next_day:%Y%m%d}"
                 ms = 0
-        elif day < last_day:
-            day = last_day
-            ms = last_ms + 1
         _LAST_VERSION_STATE[0] = (day, ms)
         return f"{day}_{_encode_ms(ms)}"
 

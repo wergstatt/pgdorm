@@ -27,6 +27,7 @@ from pgdorm.migrate._plan._op_base import (
 )
 from pgdorm.migrate.enums import HazardLevel, LockMode
 from pgdorm.query import CompiledQuery
+from pgdorm.query._internal import Sql, render_sql_template
 
 _WIRE_PK_TYPE_MAP: dict[str, str] = {
     "smallint": "SMALLINT",
@@ -170,8 +171,9 @@ class SyncTypeTable:
             )
         )
         if self.prune:
-            del_kw = "DELETE"
-            del_sql = f"{del_kw} FROM {q_tbl}\nWHERE NOT ({q_pk} = ANY($1))"
+            del_sql = render_sql_template(
+                t"DELETE FROM {Sql(q_tbl)}\nWHERE NOT ({Sql(q_pk)} = ANY($1))"
+            )
             del_q = _make_query_obj(del_sql, (pk_vals,), (f"{pk_wire}[]",))
             steps.append(
                 MigrationStep(

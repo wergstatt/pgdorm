@@ -4,13 +4,10 @@ from pgdorm.migrate._exec._adopt import adopt_schema
 from pgdorm.migrate._exec._app import MigrationApp
 from pgdorm.migrate._exec._backfill import backfill_batches
 from pgdorm.migrate._exec._batch import (
-    _flush_batch,
     _group_steps,
     apply_ddl,
     execute_step,
     is_duplicate_role_error,
-    parse_add_nn_nv,
-    parse_validate_con,
     run_idempotent_create_role,
 )
 from pgdorm.migrate._exec._ledger import (
@@ -88,7 +85,6 @@ __all__ = [
     "StepRecordEvent",
     "UpgradeDryRunPlan",
     "UpgradeStepGroup",
-    "_flush_batch",
     "_group_steps",
     "acquire_running",
     "adopt_schema",
@@ -108,8 +104,6 @@ __all__ = [
     "migration_events",
     "migration_history",
     "migration_steps",
-    "parse_add_nn_nv",
-    "parse_validate_con",
     "plan_migration",
     "plan_upgrade",
     "resolve_managed_schemas",

@@ -63,7 +63,7 @@ def scaffold_project(package: str, project_dir: Path) -> list[Path]:
             'requires-python = ">=3.14"\n'
             'dependencies = ["pgdorm"]\n\n'
             "[dependency-groups]\n"
-            'dev = ["pgdorm[cli,testing]", "pytest", "pytest-asyncio"]\n\n'
+            'dev = ["pgdorm[testing]", "pytest", "pytest-asyncio"]\n\n'
             "[tool.pgdorm]\n"
             f'app = "{pkg}.db:APP"\n\n'
             "[tool.pytest.ini_options]\n"

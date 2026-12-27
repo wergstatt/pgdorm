@@ -206,7 +206,7 @@ class RevokeRole:
     def __init__(self, *, role: RoleRef, grantee: RoleRef) -> None:
         gr = resolve_role_ref(grantee, allow_public=True)
         if gr == "PUBLIC":
-            raise ValueError("GrantRole grantee cannot be the pseudo-role PUBLIC")
+            raise ValueError("RevokeRole grantee cannot be the pseudo-role PUBLIC")
         set_fields(self, role=resolve_role_ref(role, allow_public=False), grantee=gr)
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:

@@ -51,7 +51,6 @@ from pgdorm.migrate._exec import (
     UpgradeStepGroup,
     adopted_history,
     migration_history,
-    plan_upgrade,
 )
 from pgdorm.migrate._plan import (
     SquashModelContext,
@@ -151,12 +150,10 @@ async def _print_upgrade_dry_run(
     base_pol: MigrationPolicy,
     mig_dir: str | None,
 ) -> int:
-    migs = app.resolve_migrations(mig_dir)
-    dry = await plan_upgrade(
+    dry = await app.plan_upgrade(
         pool,
-        migs,
         schema=prim,
-        tables=app.tables,
+        migrations_dir=mig_dir,
         to=cmd.target_version,
         policy=base_pol,
     )
@@ -265,12 +262,16 @@ async def _handle_render_online(
                 rename_tables=cmd.rename_tables,
                 schema=prim,
             )
-            plan = compile_plan(
-                new_ops,
-                schema=prim,
-                version=plan.version,
-                title=cmd.title,
-                online=base_pol.online,
+            plan = replace(
+                compile_plan(
+                    new_ops,
+                    schema=prim,
+                    version=plan.version,
+                    title=cmd.title,
+                    online=base_pol.online,
+                ),
+                before_snapshot_hash=plan.before_snapshot_hash,
+                after_snapshot_hash=plan.after_snapshot_hash,
             )
     rendered = render_python_migration(plan, var_name=cmd.var_name)
     if cmd.out_dir:

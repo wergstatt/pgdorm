@@ -477,16 +477,6 @@ async def test_exec_batch_and_ledger_error_branches() -> None:
     ledger_mod = _mod("pgdorm.migrate._exec._ledger")
     cat = _mod("pgdorm.migrate._catalog")
 
-    assert batch_mod.parse_add_nn_nv(
-        "ALTER TABLE public.item ADD CONSTRAINT nn_x NOT NULL col_a NOT VALID"
-    ) == ("public.item", "nn_x", "col_a")
-    assert batch_mod.parse_validate_con("ALTER TABLE public.item VALIDATE CONSTRAINT nn_x") == (
-        "public.item",
-        "nn_x",
-    )
-
-    with pytest.raises(TypeError, match="batch flushing"):
-        await batch_mod._flush_batch(object(), [object()], [None])
     with pytest.raises(TypeError, match="DDL execution"):
         await batch_mod._exec_ddl_on(object(), object())
     with pytest.raises(TypeError, match="query execution"):
@@ -750,9 +740,18 @@ async def test_exec_partition_index_runner_and_tx_retry_branches() -> None:
         [rec_done, None],
     ]
 
+    class _SyncEmptyTx(_FakeTx):
+        def pipeline(self, *, commit: bool = False) -> _FakePipeline:
+            _ = commit
+            return _FakePipeline(q_pipes.pop(0) if q_pipes else [])
+
     class _SyncEmptyPool(_FakePool):
         def pipeline(self) -> _FakePipeline:
             return _FakePipeline(q_pipes.pop(0) if q_pipes else [])
+
+        def transaction(self, options: object = None) -> _FakeTx:
+            _ = options
+            return _SyncEmptyTx()
 
         async def execute(self, _stmt: object) -> int:
             return 0

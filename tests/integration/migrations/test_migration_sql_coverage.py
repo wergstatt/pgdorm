@@ -252,8 +252,8 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
             start_detail="steal_expired_lease",
         )
 
-        # Case C: complete_migration 0-row FK guard + 1-row success.
-        with pytest.raises(pgd.ForeignKeyViolationError):
+        # Case C: complete_migration 0-row fence + 1-row success + no bogus COMPLETE event on retry.
+        with pytest.raises(pgdm.MigrationLockError):
             await pgm_exec.complete_migration(
                 pg_db,
                 migration_record_id=999_999_999,
@@ -276,6 +276,11 @@ async def test_ledger_null_lease_and_missing_id_update_guards(pg_db: TestDB) -> 
                 duration_ms=1,
                 detail="already_applied",
             )
+        mid_events = await pgdm.migration_events(pg_db, migration_record_id=mid)
+        complete_events = [
+            e for e in mid_events if e.migration_event_type_id is pgdm.MigrationEventType.COMPLETE
+        ]
+        assert len(complete_events) == 1
 
         # Case D: fail_migration 0-row idempotent no-op + 1-row success.
         await pgm_exec.fail_migration(

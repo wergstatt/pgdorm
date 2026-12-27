@@ -241,15 +241,26 @@ async def complete_migration(
         )
         .returning(MigrationRecord)
     )
-    ev_ins = insert(MigrationEventRecord).values(
-        MigrationEventRecord(
-            migration_record_id=migration_record_id,
-            migration_event_type_id=int(MigrationEventTypeEnum.COMPLETE),
-            duration_ms=duration_ms,
-            detail=detail,
+    ev_ins = insert(MigrationEventRecord).from_select(
+        select(MigrationRecord)
+        .columns(
+            MigrationRecord.migration_record_id,
+            cast(lit(int(MigrationEventTypeEnum.COMPLETE)), Int4),
+            cast(lit(duration_ms), Int4),
+            cast(lit(detail), "text", returns=str),
         )
+        .where(
+            MigrationRecord.migration_record_id == migration_record_id,
+            MigrationRecord.finished_at == now,
+        ),
+        (
+            MigrationEventRecord.migration_record_id,
+            MigrationEventRecord.migration_event_type_id,
+            MigrationEventRecord.duration_ms,
+            MigrationEventRecord.detail,
+        ),
     )
-    async with pool.pipeline() as pipe:
+    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_rec = pipe.add(upd)
         pipe.add(ev_ins)
     rec = h_rec.one_or_none()

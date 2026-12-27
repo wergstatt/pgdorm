@@ -235,10 +235,9 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     assert step0["hazard_level"] == "safe"
     assert step0["lock_mode"] == "SHARE_UPDATE_EXCLUSIVE"
 
-    # Edge-case unit branches for index expression parser, backfill max PK, and DDL regex guards.
+    # Edge-case unit branches for index expression parser and backfill max PK.
     pooler = importlib.import_module("pgdorm.migrate._catalog._pooler")
     backfill = importlib.import_module("pgdorm.migrate._exec._backfill")
-    batch = importlib.import_module("pgdorm.migrate._exec._batch")
 
     assert pooler._extract_expr_and_opclass("(COALESCE(kind, 'a b')) text_pattern_ops")[2] == (
         "text_pattern_ops"
@@ -266,8 +265,6 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     assert backfill._max_pk([d2, d1]) == d2
     with pytest.raises(TypeError, match="Unsupported primary key cursor type"):
         backfill._max_pk([object(), object()])
-    assert batch.parse_add_nn_nv("SELECT 1") is None
-    assert batch.parse_validate_con("SELECT 1") is None
 
     # Public facade exports
     for sym in (

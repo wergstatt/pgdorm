@@ -1,43 +1,14 @@
-"""Deterministic unit tests for missing-role catalog introspection and batch flushing."""
+"""Deterministic unit tests for role catalog introspection and concurrent role races."""
 
 import importlib
-from collections.abc import Sequence
 
 import pytest
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
 from pgdorm.enums import Privilege
-from pgdorm.migrate._catalog import MigrationStep, QueryAction
 
 pytestmark = pytest.mark.unit
-
-
-class _RecordingRustTx:
-    def __init__(self, responses: Sequence[list[tuple[object, ...]]] | None = None) -> None:
-        self.calls: list[tuple[tuple[object, ...], bool]] = []
-        self._responses = list(responses or ())
-
-    async def execute_pipeline(
-        self,
-        batch: Sequence[object],
-        *,
-        commit: bool = False,
-        hydrate_classes: Sequence[object] | None = None,
-    ) -> list[tuple[list[tuple[object, ...]], int]]:
-        _ = hydrate_classes
-        self.calls.append((tuple(batch), commit))
-        if self._responses:
-            return [(self._responses.pop(0) if self._responses else [], 0) for _ in batch]
-        return [([], 0) for _ in batch]
-
-
-def _make_stub_tx(
-    responses: Sequence[list[tuple[object, ...]]] | None = None,
-) -> tuple[pgd.Transaction, _RecordingRustTx]:
-    recorder = _RecordingRustTx(responses)
-    tx = pgd.Transaction(recorder)  # ty: ignore[invalid-argument-type]
-    return tx, recorder
 
 
 def test_build_and_parse_role_and_grant_rows_edge_cases() -> None:
@@ -79,44 +50,6 @@ def test_build_and_parse_role_and_grant_rows_edge_cases() -> None:
     assert len(pub_grants) == 1
     assert pub_grants[0].role == "PUBLIC"
     assert pub_grants[0].privileges == (Privilege.USAGE,)
-
-
-async def test_flush_batch_skips_empty_batch_and_executes_nonempty_batch() -> None:
-    batch_mod = importlib.import_module("pgdorm.migrate._exec._batch")
-    flush_batch = batch_mod._flush_batch
-
-    tx, recorder = _make_stub_tx()
-    action = (
-        pgdm.compile_plan(
-            (
-                pgdm.SyncTypeTable(
-                    table="status_type",
-                    pk_column="status_type_id",
-                    pk_pg_type="integer",
-                    seeds=(("1", "a"),),
-                ),
-            ),
-            schema="public",
-        )
-        .steps[0]
-        .action
-    )
-    assert isinstance(action, QueryAction)
-    compiled = action.query
-    empty_batch: list[object] = [compiled]
-    empty_batch.clear()
-    empty_owners: list[tuple[int, MigrationStep] | None] = []
-    await flush_batch(tx, empty_batch, empty_owners)
-    assert recorder.calls == []
-    assert empty_batch == []
-    assert empty_owners == []
-
-    pending_batch: list[object] = [compiled]
-    pending_owners: list[tuple[int, MigrationStep] | None] = [None]
-    await flush_batch(tx, pending_batch, pending_owners)
-    assert recorder.calls == [((compiled,), False)]
-    assert pending_batch == []
-    assert pending_owners == []
 
 
 class _FakePgError(pgd.PostgresError):

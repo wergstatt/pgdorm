@@ -71,7 +71,7 @@ async def test_pgdorm_init_scaffolds_valid_conftest_db_fixture_and_starter_parit
     rc = await pgdm.run_cli(["init", "--package", "savanna", "--project-dir", str(tmp_path)])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "pgdorm[cli,testing]" in out
+    assert "pgdorm[testing]" in out
     assert "pytest-asyncio" in out
 
     expected_py = (
@@ -88,7 +88,7 @@ async def test_pgdorm_init_scaffolds_valid_conftest_db_fixture_and_starter_parit
 
     pyproject = tomllib.loads((tmp_path / "pyproject.toml").read_text(encoding="utf-8"))
     dev_deps = pyproject["dependency-groups"]["dev"]
-    assert "pgdorm[cli,testing]" in dev_deps
+    assert "pgdorm[testing]" in dev_deps
     assert "pytest" in dev_deps
     assert "pytest-asyncio" in dev_deps
     assert pyproject["tool"]["pytest"]["ini_options"]["asyncio_mode"] == "auto"
