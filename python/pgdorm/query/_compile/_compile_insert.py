@@ -3,14 +3,18 @@
 from collections.abc import Callable, Mapping, Sequence
 
 from pgdorm.enums import RowLockMode
-from pgdorm.model import ColBase, ExprBase, PgType, QueryBuildError, Table, UnsetType
+from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, UnsetType
 from pgdorm.query._ast import Insert, InsertMany, OnConflictSpec
 from pgdorm.query._clauses import excluded
+from pgdorm.query._compile._bind import coerce_unnest_column
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._row_extract import (
     apply_col_decorator,
+    apply_col_decorator_list,
     bind_cell,
+    extract_homogeneous_columns,
     extract_row_dict,
+    get_table_extract_meta,
     updated_at_stamp_col,
     validate_unnest_elem,
 )
@@ -224,6 +228,80 @@ def _needs_values_fallback(
     return False
 
 
+def _bind_unnest_col_array(
+    writer: SqlWriter, tname: str, col: ColBase, arr_vals: list[object]
+) -> str:
+    coerced, arr_info, custom_tag = coerce_unnest_column(
+        arr_vals, col.pg_type, ctx_prefix=f"{tname}.{col.name}"
+    )
+    ph = writer.bind_prevalidated(coerced, arr_info, custom_tag=custom_tag)
+    if arr_info.oid == 0 or col.pg_type.startswith("custom:"):
+        ph = f"cast({ph} AS {arr_info.sql})"
+    return ph
+
+
+def _compile_insert_many_unnest_columnar(
+    writer: SqlWriter,
+    table: type[Table],
+    tbl_sql: str,
+    col_names: list[str],
+    col_arrays: list[list[object]],
+    oc: OnConflictSpec | None,
+    supplied_cols: list[str],
+) -> str:
+    meta = get_table_extract_meta(table)
+    tname = str(getattr(table, "__pg_table__", table.__name__.lower()))
+    unnest_phs: list[str] = []
+    unnest_aliases: list[str] = []
+    select_exprs: list[str] = []
+    for u_idx, (cname, raw_arr) in enumerate(zip(col_names, col_arrays, strict=True)):
+        cm = meta.col_map[cname]
+        arr_vals = apply_col_decorator_list(cm, raw_arr)
+        val_alias = f"c{u_idx}"
+        unnest_phs.append(_bind_unnest_col_array(writer, tname, cm.col, arr_vals))
+        unnest_aliases.append(val_alias)
+        select_exprs.append(f"u.{val_alias}")
+    cols_s = ", ".join(quote_ident(c) for c in col_names)
+    u_cols = ", ".join([*unnest_aliases, "ord"])
+    oc_sql = _render_on_conflict(writer, table, oc, supplied_cols=supplied_cols)
+    return (
+        f"INSERT INTO {tbl_sql} ({cols_s})\n"
+        f"SELECT {', '.join(select_exprs)}\n"
+        f"FROM unnest({', '.join(unnest_phs)}) WITH ORDINALITY AS u({u_cols})\n"
+        f"ORDER BY u.ord{oc_sql}"
+    )
+
+
+def _try_compile_insert_many_homogeneous(
+    writer: SqlWriter, ins: InsertMany[object], tbl_sql: str
+) -> str | None:
+    meta = get_table_extract_meta(ins.table)
+    hom = extract_homogeneous_columns(
+        ins.table, ins.rows, by_name=ins.by_name, exclude=ins.exclude_cols, overrides=ins.overrides
+    )
+    if hom is None:
+        return None
+    col_names, col_arrays, supplied_union = hom
+    if ins.by_name:
+        present_set = set(col_names)
+        for cname in meta.required_sparse_cols:
+            if cname not in present_set:
+                raise QueryBuildError(
+                    f"insert_many() row 0 is missing required column {cname!r} "
+                    f"on {ins.table.__name__}"
+                )
+    if any(issubclass(t, ExprBase) for arr in col_arrays for t in set(map(type, arr))):
+        raise QueryBuildError(
+            "insert_many() does not support SQL Expr values; "
+            "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
+        )
+    if any(meta.col_map[c].pg_type.endswith("[]") for c in col_names):
+        return None
+    return _compile_insert_many_unnest_columnar(
+        writer, ins.table, tbl_sql, col_names, col_arrays, ins.on_conflict, supplied_union
+    )
+
+
 def compile_insert_many_body(
     writer: SqlWriter, ins: InsertMany[object], *, has_returning: bool = False
 ) -> str:
@@ -232,6 +310,9 @@ def compile_insert_many_body(
     if not ins.rows:
         raise QueryBuildError("insert_many() requires at least 1 row")
     tbl_sql = writer.format_table_ref(ins.table)
+    fast_sql = _try_compile_insert_many_homogeneous(writer, ins, tbl_sql)
+    if fast_sql is not None:
+        return fast_sql
     t_cols: Mapping[str, ColBase] = getattr(ins.table, "__pg_columns__", {})
     extracted = [
         extract_row_dict(
@@ -276,14 +357,10 @@ def _compile_insert_many_unnest(
     for cname in col_names:
         col = t_cols[cname]
         sparse_missing = any(cname not in d for d, _ in extracted)
-        arr_vals, present_flags = _collect_unnest_column(tname, col, cname, extracted)
+        arr_vals, present_flags = _collect_unnest_column(col, cname, extracted)
         val_alias = f"c{u_idx}"
         u_idx += 1
-        ph = writer.bind_value(arr_vals, f"{col.pg_type}[]", context=f"{tname}.{cname}")
-        arr_info = PgType.parse(f"{col.pg_type}[]")
-        if arr_info.oid == 0 or col.pg_type.startswith("custom:"):
-            ph = f"cast({ph} AS {arr_info.sql})"
-        unnest_phs.append(ph)
+        unnest_phs.append(_bind_unnest_col_array(writer, tname, col, arr_vals))
         unnest_aliases.append(val_alias)
         default_sql = getattr(col, "default_sql", None)
         if sparse_missing and default_sql is not None:
@@ -308,7 +385,6 @@ def _compile_insert_many_unnest(
 
 
 def _collect_unnest_column(
-    tname: str,
     col: ColBase,
     cname: str,
     extracted: list[tuple[dict[str, object], set[str]]],
@@ -317,15 +393,13 @@ def _collect_unnest_column(
     flags: list[bool] = []
     default_val = getattr(col, "default", UnsetType())
     fallback = None if isinstance(default_val, UnsetType) else default_val
-    for row_idx, (d, _) in enumerate(extracted):
+    for d, _ in extracted:
         if cname in d:
-            val = apply_col_decorator(col, d[cname])
-            arr_vals.append(val)
+            arr_vals.append(apply_col_decorator(col, d[cname]))
             flags.append(True)
         else:
             arr_vals.append(fallback)
             flags.append(False)
-        validate_unnest_elem(tname, col, arr_vals[-1], row_idx=row_idx)
     return arr_vals, flags
 
 

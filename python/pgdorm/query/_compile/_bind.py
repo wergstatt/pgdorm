@@ -142,6 +142,83 @@ def _coerce_for_pg_type(value: object, pg_info: PgType) -> object:
     return value
 
 
+_NONE_TYPE = type(None)
+_TIMESTAMPTZ_TYPES = frozenset({"timestamptz", "timestamp with time zone"})
+_EXACT_PASS_TYPES: dict[str, type[object]] = {
+    "int2": int,
+    "int4": int,
+    "int8": int,
+    "smallint": int,
+    "integer": int,
+    "bigint": int,
+    "bool": bool,
+    "boolean": bool,
+    "numeric": Decimal,
+    "text": str,
+    "varchar": str,
+    "character varying": str,
+    "bpchar": str,
+    "character": str,
+    "uuid": UUID,
+    "date": date,
+    "bytea": bytes,
+}
+
+
+def _try_fast_pass_elem_list(
+    values: Sequence[object], elem_info: PgType
+) -> tuple[list[object] | None, type[object] | None]:
+    canon = elem_info.canonical
+    exact = None if elem_info.is_array else _EXACT_PASS_TYPES.get(canon)
+    if exact is not None and set(map(type, values)) <= {exact, _NONE_TYPE}:
+        return list(values), exact
+    if (
+        canon in _TIMESTAMPTZ_TYPES
+        and set(map(type, values)) <= {datetime, _NONE_TYPE}
+        and all(v is None or v.tzinfo is not None for v in values)  # ty: ignore[missing-attribute]
+    ):
+        return list(values), exact
+    return None, exact
+
+
+def _coerce_elem_list(
+    values: Sequence[object],
+    elem_info: PgType,
+    *,
+    ctx_prefix: str = "",
+) -> list[object]:
+    fast, exact = _try_fast_pass_elem_list(values, elem_info)
+    if fast is not None:
+        return fast
+    out: list[object] = []
+    for idx, item in enumerate(values):
+        if item is None or type(item) is exact:
+            out.append(item)
+            continue
+        try:
+            out.append(_coerce_for_pg_type(item, elem_info))
+        except (TypeError, ValueError) as exc:
+            if ctx_prefix:
+                raise type(exc)(f"{ctx_prefix} (row {idx}): {exc}") from exc
+            raise
+    return out
+
+
+def coerce_unnest_column(
+    values: Sequence[object],
+    pg_type_str: str,
+    *,
+    ctx_prefix: str,
+) -> tuple[list[object], PgType, str | None]:
+    """Validate and coerce an `UNNEST` column array once with row-indexed error context."""
+    elem_info = PgType.parse(pg_type_str)
+    arr_raw = f"{pg_type_str}[]"
+    arr_info = PgType.parse(arr_raw)
+    custom_tag = arr_raw if pg_type_str.startswith("custom:") else None
+    coerced = _coerce_elem_list(values, elem_info, ctx_prefix=ctx_prefix)
+    return coerced, arr_info, custom_tag
+
+
 def _coerce_array(value: object, pg_info: PgType) -> list[object]:
     if isinstance(value, (str, bytes, bytearray, memoryview)) or not isinstance(value, Sequence):
         raise TypeError(
@@ -150,7 +227,7 @@ def _coerce_array(value: object, pg_info: PgType) -> list[object]:
         )
     raw_elem = pg_info.elem_type or pg_info.canonical.removesuffix("[]")
     elem_info = PgType.parse(raw_elem) if isinstance(raw_elem, str) else raw_elem
-    return [None if item is None else _coerce_for_pg_type(item, elem_info) for item in value]
+    return _coerce_elem_list(value, elem_info)
 
 
 def _coerce_uuid(value: object, _canon: str) -> UUID:

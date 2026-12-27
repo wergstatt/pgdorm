@@ -1,6 +1,7 @@
 """CTE hoisting, CTE SQL rendering, and `SetOp` compiler helpers."""
 
 from collections.abc import Callable, Sequence
+from functools import lru_cache
 
 from pgdorm.enums import SetOpKind
 from pgdorm.model import AliasedExpr, ColBase, ExprBase, QueryBuildError
@@ -119,6 +120,25 @@ def _walk_children_for_ctes(
     _walk_slot_attrs_mro(obj, bound_names, out, seen_ids, seen_by_name)
 
 
+_SKIP_SLOTS = frozenset(
+    {"__weakref__", "__dict__", "table", "into_target", "include_slots", "rows", "source_rows"}
+)
+
+
+@lru_cache(maxsize=256)
+def _slot_attrs_for_type(cls: type[object]) -> tuple[str, ...]:
+    attrs: list[str] = []
+    seen: set[str] = set()
+    for base in cls.__mro__:
+        slots = getattr(base, "__slots__", ())
+        names = (slots,) if isinstance(slots, str) else slots
+        for attr in names:
+            if attr not in _SKIP_SLOTS and attr not in seen:
+                seen.add(attr)
+                attrs.append(attr)
+    return tuple(attrs)
+
+
 def _walk_slot_attrs_mro(
     obj: object,
     bound_names: set[str],
@@ -126,18 +146,10 @@ def _walk_slot_attrs_mro(
     seen_ids: set[int],
     seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
 ) -> None:
-    skip = {"__weakref__", "__dict__", "table", "into_target", "include_slots"}
-    seen_attrs: set[str] = set()
-    for cls in type(obj).__mro__:
-        slots = getattr(cls, "__slots__", ())
-        names = (slots,) if isinstance(slots, str) else slots
-        for attr in names:
-            if attr in skip or attr in seen_attrs:
-                continue
-            seen_attrs.add(attr)
-            val = getattr(obj, attr, None)
-            if val is not None:
-                _walk_for_ctes(val, bound_names, out, seen_ids, seen_by_name)
+    for attr in _slot_attrs_for_type(type(obj)):
+        val = getattr(obj, attr, None)
+        if val is not None:
+            _walk_for_ctes(val, bound_names, out, seen_ids, seen_by_name)
 
 
 def render_cte_list(

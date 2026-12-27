@@ -1,6 +1,9 @@
 """Row-value extraction, `TypeDecorator` binding, and `updated_at` helpers for DML compilers."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from functools import lru_cache
+from operator import attrgetter
 
 from pgdorm.model import (
     ColBase,
@@ -8,6 +11,7 @@ from pgdorm.model import (
     ExprBase,
     ParamNode,
     ParamRef,
+    PgType,
     SlotBinder,
     Table,
     UnsetType,
@@ -15,6 +19,97 @@ from pgdorm.model import (
 )
 from pgdorm.query._compile._bind import coerce_bind_value
 from pgdorm.query._compile._writer import SqlWriter
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ColExtractMeta:
+    """Cached per-column metadata for fast DML and COPY IN extraction."""
+
+    name: str
+    col: ColBase
+    pg_type: str
+    pg_info: PgType
+    is_server_managed: bool
+    is_by_name_skip: bool
+    has_py_default: bool
+    default_val: object
+    default_factory: Callable[[], object] | None
+    default_sql: str | None
+    decorator: object | None
+    getter: Callable[[object], object]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TableExtractMeta:
+    """Cached per-Table column layout for row/columnar extraction."""
+
+    cols: tuple[ColExtractMeta, ...]
+    col_map: Mapping[str, ColExtractMeta]
+    required_sparse_cols: tuple[str, ...]
+    disc_col: str | None
+    disc_val: object
+    col_bits: Mapping[str, int]
+
+
+def _build_col_meta(cname: str, col: ColBase) -> ColExtractMeta:
+    default_val = getattr(col, "default", UnsetType())
+    factory = getattr(col, "default_factory", None)
+    default_sql = getattr(col, "default_sql", None)
+    is_identity = bool(getattr(col, "identity", False))
+    is_srv = bool(
+        is_identity
+        or getattr(col, "server_managed", False)
+        or getattr(col, "is_created_at", False)
+        or getattr(col, "is_updated_at", False)
+        or getattr(col, "is_public_id", False)
+    )
+    is_bn_skip = bool(
+        is_identity or getattr(col, "is_updated_at", False) or getattr(col, "is_public_id", False)
+    )
+    return ColExtractMeta(
+        name=cname,
+        col=col,
+        pg_type=col.pg_type,
+        pg_info=PgType.parse(col.pg_type),
+        is_server_managed=is_srv,
+        is_by_name_skip=is_bn_skip,
+        has_py_default=not isinstance(default_val, UnsetType) or factory is not None,
+        default_val=default_val,
+        default_factory=factory,
+        default_sql=default_sql,
+        decorator=getattr(col, "type_decorator", None),
+        getter=attrgetter(cname),
+    )
+
+
+@lru_cache(maxsize=256)
+def get_table_extract_meta(table: type[Table]) -> TableExtractMeta:
+    """Build and cache non-generated column metadata for `table`."""
+    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    cols: list[ColExtractMeta] = []
+    req_sparse: list[str] = []
+    for cname, col in t_cols.items():
+        if getattr(col, "generated", None) is not None:
+            continue
+        cm = _build_col_meta(cname, col)
+        cols.append(cm)
+        if (
+            not getattr(col, "nullable", False)
+            and not cm.is_server_managed
+            and cm.default_sql is None
+            and not cm.has_py_default
+        ):
+            req_sparse.append(cname)
+    inh = getattr(table, "__pg_inheritance__", None)
+    disc_col = getattr(inh, "discriminator_col", None) if inh is not None else None
+    return TableExtractMeta(
+        cols=tuple(cols),
+        col_map={cm.name: cm for cm in cols},
+        required_sparse_cols=tuple(req_sparse),
+        disc_col=str(disc_col) if disc_col is not None else None,
+        disc_val=getattr(table, "__pg_variant__", None),
+        col_bits=getattr(table, "__pg_col_bits__", {}),
+    )
 
 
 def updated_at_stamp_col(table: type[Table], updated_cols: set[str]) -> str | None:
@@ -32,69 +127,42 @@ def updated_at_stamp_col(table: type[Table], updated_cols: set[str]) -> str | No
     return None
 
 
-def _is_target_server_managed(col: ColBase) -> bool:
-    return bool(
-        getattr(col, "identity", False)
-        or getattr(col, "server_managed", False)
-        or getattr(col, "is_created_at", False)
-        or getattr(col, "is_updated_at", False)
-        or getattr(col, "is_public_id", False)
-    )
-
-
-def _should_skip_unset_table_field(col: ColBase, val: object) -> bool:
-    if _is_target_server_managed(col):
+def _should_skip_unset_table_field(cm: ColExtractMeta, val: object) -> bool:
+    if cm.is_server_managed:
         return True
-    has_py_default = (
-        not isinstance(getattr(col, "default", UnsetType()), UnsetType)
-        or getattr(col, "default_factory", None) is not None
-    )
-    if getattr(col, "default_sql", None) is not None and not has_py_default:
+    if cm.default_sql is not None and not cm.has_py_default:
         return True
-    return val is None and not has_py_default
+    return val is None and not cm.has_py_default
 
 
-def _supplied_fields_of(table: type[Table], row: object) -> frozenset[str] | None:
+def _supplied_fields_of(meta: TableExtractMeta, row: object) -> frozenset[str] | None:
     mask = getattr(row, "_pg_supplied_mask", None)
     if isinstance(mask, int):
-        col_bits: Mapping[str, int] = getattr(type(row), "__pg_col_bits__", None) or getattr(
-            table, "__pg_col_bits__", {}
-        )
+        col_bits: Mapping[str, int] = getattr(type(row), "__pg_col_bits__", None) or meta.col_bits
         return frozenset(cname for cname, bit in col_bits.items() if mask & bit)
     return getattr(row, "__pg_fields_set__", None)
 
 
 def _fill_create_defaults(
-    t_cols: Mapping[str, ColBase],
-    values: dict[str, object],
-    excl_set: set[str],
+    meta: TableExtractMeta, values: dict[str, object], excl_set: set[str]
 ) -> None:
-    for cname, col in t_cols.items():
-        if cname in values or cname in excl_set or getattr(col, "generated", None) is not None:
+    for cm in meta.cols:
+        if cm.name in values or cm.name in excl_set or cm.is_server_managed:
             continue
-        if _is_target_server_managed(col):
-            continue
-        default = getattr(col, "default", UnsetType())
-        factory = getattr(col, "default_factory", None)
-        if factory is not None:
-            values[cname] = factory()
-        elif not isinstance(default, UnsetType):
-            values[cname] = default
+        if cm.default_factory is not None:
+            values[cm.name] = cm.default_factory()
+        elif not isinstance(cm.default_val, UnsetType):
+            values[cm.name] = cm.default_val
 
 
 def _fill_python_only_factories(
-    t_cols: Mapping[str, ColBase],
-    values: dict[str, object],
-    excl_set: set[str],
+    meta: TableExtractMeta, values: dict[str, object], excl_set: set[str]
 ) -> None:
-    for cname, col in t_cols.items():
-        if cname in values or cname in excl_set or getattr(col, "generated", None) is not None:
+    for cm in meta.cols:
+        if cm.name in values or cm.name in excl_set or cm.is_server_managed:
             continue
-        if _is_target_server_managed(col) or getattr(col, "default_sql", None) is not None:
-            continue
-        factory = getattr(col, "default_factory", None)
-        if factory is not None:
-            values[cname] = factory()
+        if cm.default_sql is None and cm.default_factory is not None:
+            values[cm.name] = cm.default_factory()
 
 
 def extract_row_dict(
@@ -106,45 +174,32 @@ def extract_row_dict(
     overrides: Sequence[tuple[str, object]],
 ) -> tuple[dict[str, object], set[str]]:
     """Extract `{col_name: value}` and `supplied_set` from Table, Create, dataclass, or Mapping."""
-    t_cols: Mapping[str, ColBase] = getattr(table, "__pg_columns__", {})
+    meta = get_table_extract_meta(table)
     excl_set = set(exclude)
     ov_map = dict(overrides)
     if isinstance(row, Mapping):
-        values, supplied = _extract_mapping_row(t_cols, row, excl_set, ov_map, by_name=by_name)
+        values, supplied = _extract_mapping_row(meta, row, excl_set, ov_map, by_name=by_name)
         if not by_name:
-            _fill_create_defaults(t_cols, values, excl_set)
+            _fill_create_defaults(meta, values, excl_set)
         else:
-            _fill_python_only_factories(t_cols, values, excl_set)
+            _fill_python_only_factories(meta, values, excl_set)
     elif isinstance(row, Create):
         values, supplied = _extract_mapping_row(
-            t_cols, getattr(row, "_values", {}), excl_set, ov_map, by_name=False
+            meta, getattr(row, "_values", {}), excl_set, ov_map, by_name=False
         )
-        _fill_create_defaults(t_cols, values, excl_set)
+        _fill_create_defaults(meta, values, excl_set)
     else:
-        values, supplied = _extract_object_row(
-            table, t_cols, row, excl_set, ov_map, by_name=by_name
-        )
+        values, supplied = _extract_object_row(meta, row, excl_set, ov_map, by_name=by_name)
         if by_name and not isinstance(row, table):
-            _fill_python_only_factories(t_cols, values, excl_set)
-    inh = getattr(table, "__pg_inheritance__", None)
-    disc_col = getattr(inh, "discriminator_col", None) if inh is not None else None
-    disc_val = getattr(table, "__pg_variant__", None)
-    if disc_col is not None and disc_val is not None and str(disc_col) not in values:
-        values[str(disc_col)] = disc_val
-    ordered = {c: values[c] for c in t_cols if c in values}
+            _fill_python_only_factories(meta, values, excl_set)
+    if meta.disc_col is not None and meta.disc_val is not None and meta.disc_col not in values:
+        values[meta.disc_col] = meta.disc_val
+    ordered = {cm.name: values[cm.name] for cm in meta.cols if cm.name in values}
     return ordered, supplied
 
 
-def _is_by_name_skip_col(col: ColBase) -> bool:
-    return bool(
-        getattr(col, "identity", False)
-        or getattr(col, "is_updated_at", False)
-        or getattr(col, "is_public_id", False)
-    )
-
-
 def _extract_mapping_row(
-    t_cols: Mapping[str, ColBase],
+    meta: TableExtractMeta,
     raw: Mapping[str, object],
     excl_set: set[str],
     ov_map: Mapping[str, object],
@@ -153,14 +208,15 @@ def _extract_mapping_row(
 ) -> tuple[dict[str, object], set[str]]:
     values: dict[str, object] = {}
     supplied: set[str] = set()
-    for cname, col in t_cols.items():
-        if cname in excl_set or getattr(col, "generated", None) is not None:
+    for cm in meta.cols:
+        cname = cm.name
+        if cname in excl_set:
             continue
         if cname in ov_map:
             values[cname] = ov_map[cname]
             supplied.add(cname)
         elif cname in raw:
-            if by_name and _is_by_name_skip_col(col):
+            if by_name and cm.is_by_name_skip:
                 continue
             values[cname] = raw[cname]
             supplied.add(cname)
@@ -168,26 +224,24 @@ def _extract_mapping_row(
 
 
 def _extract_cell_from_obj(
-    cname: str,
-    col: ColBase,
+    cm: ColExtractMeta,
     row: object,
     fields_set: frozenset[str] | None,
 ) -> tuple[bool, object, bool]:
-    if not hasattr(row, cname):
+    if not hasattr(row, cm.name):
         return False, None, False
-    val = getattr(row, cname)
+    val = cm.getter(row)
     if isinstance(val, UnsetType):
         return False, None, False
-    if fields_set is not None and cname not in fields_set:
-        if _should_skip_unset_table_field(col, val):
+    if fields_set is not None and cm.name not in fields_set:
+        if _should_skip_unset_table_field(cm, val):
             return False, None, False
         return True, val, False
     return True, val, True
 
 
 def _extract_object_row(
-    table: type[Table],
-    t_cols: Mapping[str, ColBase],
+    meta: TableExtractMeta,
     row: object,
     excl_set: set[str],
     ov_map: Mapping[str, object],
@@ -196,22 +250,135 @@ def _extract_object_row(
 ) -> tuple[dict[str, object], set[str]]:
     values: dict[str, object] = {}
     supplied: set[str] = set()
-    fields_set = _supplied_fields_of(table, row)
-    for cname, col in t_cols.items():
-        if cname in excl_set or getattr(col, "generated", None) is not None:
+    fields_set = _supplied_fields_of(meta, row)
+    for cm in meta.cols:
+        if cm.name in excl_set:
             continue
-        if cname in ov_map:
-            values[cname] = ov_map[cname]
-            supplied.add(cname)
+        if cm.name in ov_map:
+            values[cm.name] = ov_map[cm.name]
+            supplied.add(cm.name)
             continue
-        if by_name and _is_target_server_managed(col):
+        if by_name and cm.is_server_managed:
             continue
-        present, val, is_supplied = _extract_cell_from_obj(cname, col, row, fields_set)
+        present, val, is_supplied = _extract_cell_from_obj(cm, row, fields_set)
         if present:
-            values[cname] = val
+            values[cm.name] = val
             if is_supplied:
-                supplied.add(cname)
+                supplied.add(cm.name)
     return values, supplied
+
+
+def _homogeneous_source_fields(
+    table: type[Table], meta: TableExtractMeta, rows: Sequence[object]
+) -> tuple[frozenset[str], bool] | None:
+    first = rows[0]
+    first_cls = type(first)
+    if isinstance(first, (Mapping, Create)) or not all(type(r) is first_cls for r in rows):
+        return None
+    if first_cls is table:
+        mask0 = getattr(first, "_pg_supplied_mask", None)
+        if not isinstance(mask0, int) or not all(
+            getattr(r, "_pg_supplied_mask", None) == mask0 for r in rows
+        ):
+            return None
+        return frozenset(cname for cname, bit in meta.col_bits.items() if mask0 & bit), True
+    for attr in ("__dataclass_fields__", "model_fields"):
+        if hasattr(first_cls, attr):
+            return frozenset(getattr(first_cls, attr).keys()), False
+    if isinstance(first, tuple) and hasattr(first_cls, "_fields"):
+        return frozenset(getattr(first_cls, "_fields", ())), False
+    return None
+
+
+def _extract_hom_table_col(
+    cm: ColExtractMeta,
+    rows: Sequence[object],
+    src_fields: frozenset[str],
+) -> tuple[list[object] | None, bool]:
+    if cm.name in src_fields:
+        return list(map(cm.getter, rows)), True
+    if not cm.is_server_managed and cm.has_py_default:
+        return list(map(cm.getter, rows)), False
+    return None, False
+
+
+def _extract_hom_dto_col(
+    cm: ColExtractMeta,
+    meta: TableExtractMeta,
+    rows: Sequence[object],
+    src_fields: frozenset[str],
+    *,
+    by_name: bool,
+) -> tuple[list[object] | None, bool, bool]:
+    if cm.name in src_fields:
+        vals = list(map(cm.getter, rows))
+        if UnsetType in set(map(type, vals)):
+            return None, False, True
+        return vals, True, False
+    if (
+        by_name
+        and cm.default_factory is not None
+        and not cm.is_server_managed
+        and cm.default_sql is None
+    ):
+        return [cm.default_factory() for _ in range(len(rows))], False, False
+    if meta.disc_col == cm.name and meta.disc_val is not None:
+        return [meta.disc_val] * len(rows), False, False
+    return None, False, False
+
+
+def _resolve_hom_col(
+    cm: ColExtractMeta,
+    meta: TableExtractMeta,
+    rows: Sequence[object],
+    src_fields: frozenset[str],
+    ov_map: Mapping[str, object],
+    *,
+    is_table_rows: bool,
+    by_name: bool,
+) -> tuple[list[object] | None, bool, bool]:
+    if cm.name in ov_map:
+        return [ov_map[cm.name]] * len(rows), True, False
+    if by_name and cm.is_server_managed:
+        return None, False, False
+    if is_table_rows:
+        vals, is_sup = _extract_hom_table_col(cm, rows, src_fields)
+        return vals, is_sup, False
+    return _extract_hom_dto_col(cm, meta, rows, src_fields, by_name=by_name)
+
+
+def extract_homogeneous_columns(
+    table: type[Table],
+    rows: Sequence[object],
+    *,
+    by_name: bool,
+    exclude: Sequence[str],
+    overrides: Sequence[tuple[str, object]],
+) -> tuple[list[str], list[list[object]], list[str]] | None:
+    """Zero-dict columnar fast path for homogeneous Table/dataclass/Pydantic/NamedTuple batches."""
+    meta = get_table_extract_meta(table)
+    info = _homogeneous_source_fields(table, meta, rows)
+    if info is None:
+        return None
+    src_fields, is_table_rows = info
+    excl_set, ov_map = frozenset(exclude), dict(overrides)
+    col_names: list[str] = []
+    col_arrays: list[list[object]] = []
+    supplied: list[str] = []
+    for cm in meta.cols:
+        if cm.name in excl_set:
+            continue
+        vals, is_sup, abort = _resolve_hom_col(
+            cm, meta, rows, src_fields, ov_map, is_table_rows=is_table_rows, by_name=by_name
+        )
+        if abort:
+            return None
+        if vals is not None:
+            col_names.append(cm.name)
+            col_arrays.append(vals)
+            if is_sup:
+                supplied.append(cm.name)
+    return col_names, col_arrays, supplied
 
 
 def apply_col_decorator(col: ColBase, val: object) -> object:
@@ -225,6 +392,13 @@ def apply_col_decorator(col: ColBase, val: object) -> object:
     if pg_t.endswith("[]") and not dec_impl.endswith("[]") and isinstance(val, Sequence):
         return [None if item is None else dec.process_bind_param(item) for item in val]
     return dec.process_bind_param(val)
+
+
+def apply_col_decorator_list(cm: ColExtractMeta, values: list[object]) -> list[object]:
+    """Apply `cm.decorator` across `values`, or pass through in O(1) when absent."""
+    if cm.decorator is None:
+        return values
+    return [apply_col_decorator(cm.col, v) for v in values]
 
 
 def _col_param_binder(col: ColBase) -> SlotBinder | None:

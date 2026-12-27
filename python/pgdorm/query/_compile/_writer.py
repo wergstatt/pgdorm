@@ -138,6 +138,19 @@ class SqlWriter:
         self.param_binders.append(binder)
         return f"${len(self.params)}"
 
+    def bind_prevalidated(
+        self, value: object, pg_info: PgType, *, custom_tag: str | None = None
+    ) -> str:
+        """Bind an already-validated value with pre-parsed `PgType` in O(1)."""
+        if custom_tag is not None:
+            self.custom_tags.append(custom_tag)
+        self.params.append(value)
+        self.param_types.append(pg_info.sql)
+        self.param_oids.append(pg_info.oid)
+        self.param_names.append("")
+        self.param_binders.append(None)
+        return f"${len(self.params)}"
+
     def format_table_ref(self, tbl: type[Table | TypeTable] | TableAlias | TypeTableAlias) -> str:
         """Format `[schema.]table [AS alias]` respecting `temp=`, schema, and `search_path`."""
         alias_name: str | None = None

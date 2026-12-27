@@ -349,6 +349,31 @@ def _validate_by_name_many_row(r: object) -> None:
         )
 
 
+def _validate_by_name_insert_many(
+    tbl: type[Table],
+    row_tuple: tuple[object, ...],
+    overrides: Mapping[str, object],
+    exclude: Sequence[str],
+) -> None:
+    if not row_tuple:
+        return
+    first = row_tuple[0]
+    t_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
+    excl_set, ov_keys = set(exclude), set(overrides.keys())
+    if isinstance(first, (Mapping, Create)):
+        union_keys: set[str] = set(ov_keys)
+        for r in row_tuple:
+            _validate_by_name_many_row(r)
+            union_keys.update(_source_field_names(r) - excl_set)
+        _check_homogeneous_by_name_rows(row_tuple)
+    else:
+        validate_by_name_source_obj(first)
+        _check_homogeneous_by_name_rows(row_tuple)
+        union_keys = ov_keys | (_source_field_names(first) - excl_set)
+    if not any(c in t_cols for c in union_keys):
+        raise QueryBuildError("insert_many(by_name=True) matched 0 columns")
+
+
 def validate_insert_many_rows(
     tbl: type[Table],
     row_tuple: tuple[object, ...],
@@ -364,15 +389,7 @@ def validate_insert_many_rows(
                 "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
             )
     if by_name:
-        t_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
-        excl_set, ov_keys = set(exclude), set(overrides.keys())
-        union_keys: set[str] = set(ov_keys)
-        for r in row_tuple:
-            _validate_by_name_many_row(r)
-            union_keys.update(_source_field_names(r) - excl_set)
-        if row_tuple and not any(c in t_cols for c in union_keys):
-            raise QueryBuildError("insert_many(by_name=True) matched 0 columns")
-        _check_homogeneous_by_name_rows(row_tuple)
+        _validate_by_name_insert_many(tbl, row_tuple, overrides, exclude)
         return
     for r in row_tuple:
         if not isinstance(r, (tbl, Create)):

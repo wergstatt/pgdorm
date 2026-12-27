@@ -7,7 +7,6 @@ from datetime import timedelta
 from pgdorm.enums import OnCommit, PoolMode, TableLockMode
 from pgdorm.model import (
     ColBase,
-    PgType,
     QueryBuildError,
     Table,
     TableMeta,
@@ -30,6 +29,11 @@ from pgdorm.query._compile._helpers_extra import (
     compile_detach_partition,
     resolve_partition_target,
     validate_keyed_state_table,
+)
+from pgdorm.query._compile._row_extract import (
+    apply_col_decorator_list,
+    extract_homogeneous_columns,
+    get_table_extract_meta,
 )
 from pgdorm.query._compile._shape_hash import compute_shape_hash
 
@@ -288,23 +292,28 @@ def prepare_copy_in(
     if not rows:
         return None
     excl = tuple(c.name if isinstance(c, ColBase) else str(c) for c in (exclude or ()))
-    t_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
-    extracted = [
-        _extract_row_dict(tbl, r, by_name=by_name, exclude=excl, overrides=()) for r in rows
-    ]
-    col_names = [c for c in t_cols if any(c in d for d, _ in extracted)]
+    meta = get_table_extract_meta(tbl)
+    hom = extract_homogeneous_columns(tbl, rows, by_name=by_name, exclude=excl, overrides=())
+    if hom is not None:
+        col_names, raw_arrays, _ = hom
+        arrays = [
+            apply_col_decorator_list(meta.col_map[c], arr)
+            for c, arr in zip(col_names, raw_arrays, strict=True)
+        ]
+    else:
+        t_cols: Mapping[str, ColBase] = getattr(tbl, "__pg_columns__", {})
+        extracted = [
+            _extract_row_dict(tbl, r, by_name=by_name, exclude=excl, overrides=()) for r in rows
+        ]
+        col_names = [c for c in t_cols if any(c in d for d, _ in extracted)]
+        _check_copy_in_consistency(t_cols, col_names, extracted)
+        arrays = [
+            [_apply_col_decorator(t_cols[c], d.get(c)) for d, _ in extracted] for c in col_names
+        ]
     if not col_names:
         raise QueryBuildError(f"copy_in() on {tbl.__name__} requires at least one populated column")
-    _check_copy_in_consistency(t_cols, col_names, extracted)
-    arrays: list[list[object]] = []
-    param_types: list[str] = []
-    param_oids: list[int] = []
-    for cname in col_names:
-        col = t_cols[cname]
-        arrays.append([_apply_col_decorator(col, d.get(cname)) for d, _ in extracted])
-        pg_info = PgType.parse(col.pg_type)
-        param_types.append(pg_info.sql)
-        param_oids.append(pg_info.oid)
+    param_types = [meta.col_map[c].pg_info.sql for c in col_names]
+    param_oids = [meta.col_map[c].pg_info.oid for c in col_names]
     schema = "pg_temp" if temp_mode else getattr(tbl, "__pg_schema__", None)
     tname = str(getattr(tbl, "__pg_table__", tbl.__name__.lower()))
     return CopyInPayload(

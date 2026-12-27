@@ -572,3 +572,117 @@ def test_cov_meta_edge_cases() -> None:
     assert JoinKind.INNER.value == "inner"
     assert Table is not None
     assert DoorEvent.__pg_partition_by__ is not None
+
+
+def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
+    from dataclasses import dataclass
+
+    from tests.test_support.external_fk_fixtures import ExternalAuthEvent
+    from tests.test_support.model_fixtures import ClickPayload, MemberProfile, ProfilePrefs
+
+    helpers_mod = importlib.import_module("pgdorm.query._compile._helpers")
+
+    # 1. _bind._coerce_elem_list error without ctx_prefix (IN = ANY array bind)
+    with pytest.raises(TypeError, match="boolean value"):
+        pgd.compile(pgd.select(Guest).where(Guest.guest_id.in_any([True])))
+
+    # 2. Homogeneous by_name missing required column
+    @dataclass
+    class _PartialGuest:
+        first_name: str
+
+    with pytest.raises(pgd.QueryBuildError, match="missing required column"):
+        pgd.compile(pgd.insert_many(Guest, [_PartialGuest(first_name="A")], by_name=True))
+
+    # 3. Non-homogeneous fallback ExprBase rejection in compile_insert_many_body
+    with pytest.raises(pgd.QueryBuildError, match="does not support SQL Expr"):
+        pgd.compile(
+            pgd.insert_many(
+                Guest,
+                [
+                    Guest(email="a@h.org", first_name="A", last_name="B"),
+                    Guest(
+                        guest_id=2,
+                        email=pgd.lit("b@h.org"),  # ty: ignore[invalid-argument-type]
+                        first_name="B",
+                        last_name="C",
+                    ),
+                ],
+            )
+        )
+
+    # 4. _helpers._check_copy_in_consistency (non-default col skip + consistent default + empty)
+    copy_ok = helpers_mod.prepare_copy_in(
+        Guest,
+        [
+            {"guest_id": 1, "email": "A@H.ORG", "first_name": "A", "last_name": "B"},
+            {"guest_id": 2, "email": "B@H.ORG", "first_name": "B", "last_name": "C"},
+        ],
+        by_name=False,
+    )
+    assert copy_ok is not None
+    assert copy_ok.column_arrays[1] == ["a@h.org", "b@h.org"]
+    with pytest.raises(pgd.QueryBuildError, match="at least one populated column"):
+        helpers_mod.prepare_copy_in(Guest, [{}, {}], by_name=True)
+
+    # 5. Homogeneous Table copy_in hitting apply_col_decorator_list (Guest.email LowerEmail)
+    copy_hom = helpers_mod.prepare_copy_in(
+        Guest,
+        [Guest(email="MIXED@H.ORG", first_name="M", last_name="N")],
+    )
+    assert copy_hom is not None
+    assert copy_hom.column_arrays[0] == ["mixed@h.org"]
+
+    # 6. Homogeneous STI variant Table + DTO rows (disc_col injection)
+    @dataclass
+    class _AuthEventDto:
+        auth_user_id: int
+
+    sti_tbl = pgd.compile(
+        pgd.insert_many(
+            ExternalAuthEvent,
+            [ExternalAuthEvent(auth_user_id=1), ExternalAuthEvent(auth_user_id=2)],
+        )
+    )
+    assert "task_kind_type_id" in sti_tbl.sql
+    sti_dto = pgd.compile(
+        pgd.insert_many(ExternalAuthEvent, [_AuthEventDto(auth_user_id=3)], by_name=True)
+    )
+    assert "task_kind_type_id" in sti_dto.sql
+
+    # 7. Homogeneous DTO with UNSET value (aborts fast path cleanly) + default_factory col
+    @dataclass
+    class _UnsetGuestDto:
+        email: str
+        first_name: str
+        last_name: str
+        phone: str | object | None = pgd.UNSET
+
+    c_unset = pgd.compile(
+        pgd.insert_many(
+            Guest,
+            [
+                _UnsetGuestDto(email="u1@h.org", first_name="U", last_name="One", phone=pgd.UNSET),
+                _UnsetGuestDto(email="u2@h.org", first_name="U", last_name="Two", phone="555"),
+            ],
+            by_name=True,
+        )
+    )
+    assert "INSERT INTO" in c_unset.sql
+
+    @dataclass
+    class _ProfileDto:
+        prefs: ProfilePrefs
+        payload: ClickPayload
+
+    c_fac = pgd.compile(
+        pgd.insert_many(
+            MemberProfile,
+            [_ProfileDto(prefs=ProfilePrefs(theme="dark"), payload=ClickPayload(target="btn"))],
+            by_name=True,
+            exclude=(MemberProfile.opt_prefs,),
+            opt_audit=None,
+        )
+    )
+    assert "audit" in c_fac.sql
+    assert "opt_audit" in c_fac.sql
