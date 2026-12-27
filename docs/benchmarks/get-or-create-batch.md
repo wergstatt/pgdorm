@@ -23,7 +23,7 @@ Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% alrea
 > [!IMPORTANT]
 > **Under the hood: PostgreSQL 19 `ON CONFLICT DO SELECT` — zero dead tuples, 1 RTT**
 >
-> Before PostgreSQL 19, bulk `get_or_create` forced an ugly dilemma: either issue a dummy `DO UPDATE SET sku = EXCLUDED.sku` (rewriting 80% of existing heap tuples, churning WAL, and firing `UPDATE` triggers) or split the operation into `DO NOTHING` + a follow-up `SELECT` across 4–6 round trips. Because `pgdorm` commits 100% to modern PostgreSQL, `on_conflict_do_select()` ships as a first-class typed primitive — retiring the **fewest client AND server instructions of all 7 ORMs** (including compiled Rust `SeaORM`).
+> Before PostgreSQL 19, bulk `get_or_create` forced an ugly dilemma: either issue a dummy `DO UPDATE SET sku = EXCLUDED.sku` (rewriting 80% of existing heap tuples, churning WAL, and firing `UPDATE` triggers) or split the operation into `DO NOTHING` + a follow-up `SELECT` across 4–6 round trips. Because `pgdorm` commits 100% to modern PostgreSQL, `on_conflict_do_select()` ships as a first-class typed primitive — retiring the **fewest PostgreSQL server instructions of all 7 ORMs** (`1.4×–1.9×` fewer than peers), using the **lowest peak Python heap** of all Python ORMs, and beating every contender — including compiled Rust `SeaORM` and Rust-backed `Oxyde` — in wall-clock time even on `0 ms` localhost (`7.79 ms` vs `8.22–19.00 ms`).
 
 ## Contender implementations
 

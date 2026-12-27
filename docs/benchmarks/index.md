@@ -3,7 +3,7 @@
 <div class="dorm-bscope" markdown="1">
 
 > [!NOTE]
-> **A PostgreSQL-focused benchmark.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. This suite measures a narrower question: *when you commit exclusively to PostgreSQL + pure Python 3.14+/3.15+ with 1-RTT binary pipelining, how much client and network work disappears?*
+> **The pure-Python antidote to "oxidize everything" ORMs — measured live on PostgreSQL 19.0.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. This suite tests a sharper thesis: *database latency was never bottlenecked on Python formatting SQL strings — rewriting an ORM core behind a Rust FFI boundary still pays every network round trip and chatty query pattern.* When you commit exclusively to PostgreSQL + pure Python 3.14+/3.15+ (`py3-none-any`, zero FFI walls) with 1-RTT `psycopg` binary pipelining, constant O(1) SQL shapes, lightweight `__slots__` models, and `JsonMode.SERVER` decorrelated CTE JSON, pure-Python `pgdorm` achieves **17 of 17** wire RTT wins or ties (**13 of 17** strictly fewer RTTs than every peer), **14 of 17** lowest peak Python heap scores, beats Rust-backed Python ORM **Oxyde** in **14 of 17** workloads even on `0 ms` localhost and **17 of 17** at `1 ms/RTT` One-Zone and `10 ms/RTT` Remote, and overtakes native compiled Rust **SeaORM** in **13 of 17** at `1 ms/RTT` and **17 of 17** at `10 ms/RTT`.
 >
 > Use the interactive charts below to switch between **Total Duration** (an analytical model over proxy-counted wire RTTs across Localhost, One-Zone, and Remote latencies), **Hardware Instructions**, **Wire Round-Trips**, and **Peak Py Memory** (`tracemalloc` Retained + Transient Python heap), or click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py). All 17 runtime workloads run on **PostgreSQL 19.0**.
 
@@ -65,7 +65,7 @@
 ![Single-Row Point Lookup benchmark chart](../assets/art/diagrams/bench-point-lookup.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">1 single-row PK lookup: compares `pgd.prepare()` (1 RTT, #1 at 1 ms/RTT) and fresh ad-hoc AST compilation against lightweight peers.</p>
+<p class="dorm-tile__blurb" markdown="span">1 single-row PK lookup: compares `pgd.prepare()` (1 RTT, ahead of Rust `SeaORM`, `Oxyde`, `SQLAlchemy 2`, and `SQLModel` at 1 ms/RTT) and fresh ad-hoc AST compilation against lightweight peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -149,7 +149,7 @@
 ![Nested Parent + Children JSON API benchmark chart](../assets/art/diagrams/bench-nested-json.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — 1-RTT columnar `Select.include().into()` + `pool.json()` vs prefetch + Python encode.</p>
+<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — 1-RTT decorrelated CTE `Select.include().into()` + `pool.json()` (`JsonMode.SERVER`) vs prefetch + Python encode.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -233,7 +233,7 @@
 ![Check-In & Billing Workflow benchmark chart](../assets/art/diagrams/bench-workflow-checkin.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">3 independent reads → Python billing rules → 6 writes + commit: 2-RTT pipelined waves vs 9–11 RTT sequential peers.</p>
+<p class="dorm-tile__blurb" markdown="span">3 independent reads → Python billing rules → 6 writes + commit: 2-RTT pipelined waves vs 9–12 RTT sequential peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>

@@ -23,7 +23,7 @@ Fetch the **latest active tariff quote for each of 1,000 sites** across **20,000
 > [!IMPORTANT]
 > **Under the hood: Native `DISTINCT ON` + binary decoding into `__slots__`**
 >
-> All 7 ORMs emit the exact same PostgreSQL `SELECT DISTINCT ON (site_num)` query against the composite `(site_num, effective_at)` index. `pgdorm` executes it in **1 RTT** with zero session `BEGIN`/`ROLLBACK` framing and decodes all 1,000 rows directly from PG v3 binary wire frames into `__slots__` objects — retiring **4.5×–6.2× fewer client instructions** and using **1.8×–8.0× less peak Python heap** than peer Python ORMs while beating compiled Rust `SeaORM` at every network latency.
+> All 7 ORMs emit the exact same PostgreSQL `SELECT DISTINCT ON (site_num)` query against the composite `(site_num, effective_at)` index. `pgdorm` executes it in **1 RTT** with zero session `BEGIN`/`ROLLBACK` framing and decodes all 1,000 rows directly from PG v3 binary wire frames into `__slots__` objects — using **1.7×–7.6× less peak Python heap** than every peer Python ORM, retiring **1.2×–1.8× fewer client instructions** than Django, Oxyde, SQLAlchemy 2, and SQLModel, and beating compiled Rust `SeaORM` (3 RTTs) — plus `Oxyde`, `SQLAlchemy 2`, `SQLModel`, and `Django ORM` — at every networked latency (`1 ms/RTT` One-Zone and `10 ms/RTT` Remote).
 
 ## Contender implementations
 

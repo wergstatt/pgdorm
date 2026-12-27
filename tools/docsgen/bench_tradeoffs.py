@@ -26,8 +26,9 @@ TRADEOFF_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         short_title="Point Lookup",
         chart="bench-point-lookup.svg",
         blurb=(
-            "1 single-row PK lookup: compares `pgd.prepare()` (1 RTT, #1 at 1 ms/RTT) "
-            "and fresh ad-hoc AST compilation against lightweight peers."
+            "1 single-row PK lookup: compares `pgd.prepare()` (1 RTT, ahead of Rust `SeaORM`, "
+            "`Oxyde`, `SQLAlchemy 2`, and `SQLModel` at 1 ms/RTT) and fresh ad-hoc AST "
+            "compilation against lightweight peers."
         ),
         methods=("point_lookup_guests",),
         pgdorm_extra_methods=("point_lookup_guests_prepared",),

@@ -1,4 +1,4 @@
-"""Workloads 14 & 15 (The Multi-Step Workflow) table, pill, and metadata helpers for docsgen."""
+"""Workloads 16 & 17 (The Multi-Step Workflow) table, pill, and metadata helpers for docsgen."""
 
 from typing import Any
 
@@ -22,7 +22,8 @@ BENCH_GROUPS: tuple[BenchGroup, ...] = (
     BenchGroup(
         title="Graphs, Joins & APIs",
         blurb=(
-            "Relational graphs, M:N Pydantic DTOs, time-series ASOF joins, and wire-encoded JSON."
+            "Relational graphs, M:N Pydantic DTOs, DISTINCT ON latest-per-group, "
+            "and server-aggregated JSON."
         ),
         keys=(
             "split_load",
@@ -61,7 +62,7 @@ WORKFLOW_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-workflow-checkin.svg",
         blurb=(
             "3 independent reads \u2192 Python billing rules \u2192 6 writes + commit: "
-            "2-RTT pipelined waves vs 9\u201311 RTT sequential peers."
+            "2-RTT pipelined waves vs 9\u201312 RTT sequential peers."
         ),
         methods=("workflow_checkin",),
         pgdorm_extra_methods=("workflow_checkin_prepared",),

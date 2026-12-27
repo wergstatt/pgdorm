@@ -126,7 +126,8 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-nested-json.svg",
         blurb=(
             "Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — "
-            "1-RTT columnar `Select.include().into()` + `pool.json()` vs prefetch + Python encode."
+            "1-RTT decorrelated CTE `Select.include().into()` + `pool.json()` (`JsonMode.SERVER`) "
+            "vs prefetch + Python encode."
         ),
         methods=("nested_json_bookings",),
         pgdorm_helpers=(

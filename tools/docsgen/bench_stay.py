@@ -1,4 +1,4 @@
-"""Workload 9 (deep_join_graph) chart, table, and code-tab helpers for docsgen."""
+"""Workload 6 (deep_join_graph) chart, table, and code-tab helpers for docsgen."""
 
 from pathlib import Path
 from typing import Any
