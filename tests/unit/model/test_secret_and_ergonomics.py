@@ -124,8 +124,6 @@ def test_trace_n_plus_1_detection_unit() -> None:
             wave_index=0,
             statements=stmts,
             sync_count=1,
-            bytes_sent=64,
-            bytes_recv=64,
             wall_us=100,
         )
 

@@ -50,12 +50,11 @@ If your workload depends heavily on `FDW` foreign tables, legacy `INHERITS` hier
 
 ---
 
-## 6. Built-in pure-Python wire client authentication scope
+## 6. Native `psycopg` / `libpq 18+` wire transport
 
-`pgdorm` speaks the PostgreSQL v3 binary wire protocol directly over Python `asyncio` and `ssl` rather than wrapping `libpq`.
+`pgdorm` executes 1-RTT PostgreSQL v3 binary pipelines, Cython binary `COPY`, and `LISTEN`/`NOTIFY` over `psycopg>=3.3.10` and `libpq 18+`.
 
-- **Supported today:** `SCRAM-SHA-256`, `SCRAM-SHA-256-PLUS` (TLS channel binding), `OAUTHBEARER` SASL (`PoolConfig(oauth_token=...)`), `MD5`, cleartext, and `trust` authentication; TLS via Python `ssl` (`sslmode=disable|prefer|require|verify-ca|verify-full`, client certificates); multi-host failover DSN lists (`host1,host2?target_session_attrs=...`); and PgBouncer transaction pooling (`PoolMode.TRANSACTION`).
-- **Not yet supported:** Kerberos / `GSSAPI`, `SSPI`, and `~/.pgpass` / `pg_service.conf` files. If your enterprise environment mandates Kerberos/GSSAPI or `libpq`-specific auth plugins, use a `libpq`-backed driver until support lands.
+- **Supported today:** `SCRAM-SHA-256`, `SCRAM-SHA-256-PLUS` (TLS channel binding), native `libpq 18+` `OAUTHBEARER` SASL (`oauth_issuer`/`oauth_client_id`/`oauth_scope`), `GSSAPI`/Kerberos, `SSPI`, `~/.pgpass`, `pg_service.conf`, `MD5`, cleartext, and `trust` authentication; full `libpq` TLS (`sslmode=disable|prefer|require|verify-ca|verify-full`, `sslnegotiation=direct`, client certificates); multi-host failover DSN lists (`host1,host2?target_session_attrs=...`); and PgBouncer transaction pooling (`PoolMode.TRANSACTION`).
 
 ---
 

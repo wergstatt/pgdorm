@@ -2,7 +2,6 @@
 
 import asyncio
 import importlib
-import struct
 from collections.abc import AsyncGenerator
 from datetime import date
 
@@ -29,9 +28,7 @@ from tests.unit.runtime.test_exec_pool_edge_cases import (
     _empty_res,
     _FakeConn,
     _FakeEngine,
-    _FakeProto,
     _int4_res,
-    _pack_row,
     _res,
     _text_res,
     _wire_err,
@@ -54,20 +51,10 @@ _exec_st = importlib.import_module("pgdorm.runtime._exec._stream")
 _exec_tx = importlib.import_module("pgdorm.runtime._exec._tx")
 _exec_we = importlib.import_module("pgdorm.runtime._exec._write_executor")
 _sql_cov = importlib.import_module("pgdorm.runtime._sql_cov")
-_wp = importlib.import_module("pgdorm.runtime._primitives._wire_proto")
 
 
 def _bool_res(val: bool) -> object:
-    return _res((_col("ok", 16, 1),), [_pack_row(b"\x01" if val else b"\x00")], rows_affected=1)
-
-
-def _row_desc_payload(name: str, oid: int, fmt: int) -> bytes:
-    return (
-        struct.pack("!H", 1)
-        + name.encode()
-        + b"\x00"
-        + struct.pack("!IhIhiH", 0, 0, oid, 4, -1, fmt)
-    )
+    return _res((_col("ok", 16, 1),), [(val,)], rows_affected=1)
 
 
 # ---------------------------------------------------------------------------
@@ -147,12 +134,12 @@ async def test_ddl_ops_and_rbac_edge_cases() -> None:
         ver = _res(
             cols,
             [
-                _pack_row(
-                    b"dorm_p1",
-                    b"core",
-                    b"dormitory",
-                    b"FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')",
-                    b"core",
+                (
+                    "dorm_p1",
+                    "core",
+                    "dormitory",
+                    "FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')",
+                    "core",
                 )
             ],
             rows_affected=1,
@@ -239,11 +226,13 @@ async def test_read_and_write_executor_edge_cases() -> None:
         _exec_re.check_one_or_none([1, 2], op_tag="tag2", shape_hash=7, stmt=q)
     assert ei2.value.tag == "tag2"
 
-    # _read_first_json_cell: NULL cell & JSONB binary (oid 3802, fmt 1 -> strips version byte)
-    null_res = _res((_col("j", 3802, 1),), [_pack_row(None)], rows_affected=1)
+    # _read_first_json_cell: NULL cell & JSONB bytes/dict/tuple handling
+    null_res = _res((_col("j", 3802, 1),), [None], rows_affected=1)
     assert _exec_re._read_first_json_cell(null_res) is None
-    jb_res = _res((_col("j", 3802, 1),), [_pack_row(b'\x01{"a":1}')], rows_affected=1)
+    jb_res = _res((_col("j", 3802, 1),), [b'{"a":1}'], rows_affected=1)
     assert _exec_re._read_first_json_cell(jb_res) == b'{"a":1}'
+    assert _exec_re._read_first_json_cell(_res((_col("j", 114, 0),), [({"a": 1},)])) == b'{"a":1}'
+    assert _exec_re._read_first_json_cell(_res((_col("j", 114, 0),), [("[]",)])) == b"[]"
     with pytest.raises(NoResultError):
         _exec_re._extract_server_json(null_res, single=True, allow_none=False, compiled=compiled)
 
@@ -265,9 +254,7 @@ async def test_read_and_write_executor_edge_cases() -> None:
             _FakeConn(lambda stmts: [_empty_res() for _ in stmts]), eng_exp, compiled
         )
     col_jb = _col("QUERY PLAN", 3802, 1)
-    jb_plan_res = _res(
-        (col_jb,), [_pack_row(b'\x01[{"Plan": {"Node Type": "Result"}}]')], rows_affected=1
-    )
+    jb_plan_res = _res((col_jb,), [b'[{"Plan": {"Node Type": "Result"}}]'], rows_affected=1)
     plan_jb = await _exec_re.run_explain_on_conn(
         _FakeConn(lambda stmts: [jb_plan_res for _ in stmts]), eng_exp, compiled
     )
@@ -309,11 +296,7 @@ async def test_read_and_write_executor_edge_cases() -> None:
     assert _exec_we._is_multi_row_capable_dml(upd_pk.returning(Dormitory.dormitory_id)) is False
 
     # run_atomic_single_dml: >1 rows, 0 rows, JsonMode + scalar, PgWireError rollback
-    two_rows = _res(
-        (_col("x", 23, 1),),
-        [_pack_row(struct.pack("!i", 1)), _pack_row(struct.pack("!i", 2))],
-        rows_affected=2,
-    )
+    two_rows = _res((_col("x", 23, 1),), [(1,), (2,)], rows_affected=2)
     eng_2 = _FakeEngine(lambda: _FakeConn(lambda stmts: [two_rows for _ in stmts]))
     with pytest.raises(MultipleResultsError):
         await _exec_we.run_atomic_single_dml(eng_2, q, compiled, allow_none=False)
@@ -380,21 +363,9 @@ async def test_tx_savepoint_pipeline_stream_and_fixpoint_edge_cases() -> None:
             elif sql.startswith("DELETE"):
                 out.append(_empty_res(rows_affected=0 if "room_assignment" in sql else 1))
             elif "UPDATE" in sql and "front_desk_note" in sql:
-                out.append(
-                    _res(
-                        (_col("front_desk_note_id", 23, 1),),
-                        [_pack_row(struct.pack("!i", 1))],
-                        rows_affected=1,
-                    )
-                )
+                out.append(_res((_col("front_desk_note_id", 23, 1),), [(1,)], rows_affected=1))
             elif "UPDATE" in sql and "dormitory" in sql:
-                out.append(
-                    _res(
-                        (_col("dormitory_id", 23, 1),),
-                        [_pack_row(struct.pack("!i", 1))],
-                        rows_affected=1,
-                    )
-                )
+                out.append(_res((_col("dormitory_id", 23, 1),), [(1,)], rows_affected=1))
             else:
                 out.append(_int4_res(9, rows_affected=1))
         return out
@@ -562,33 +533,33 @@ async def test_tx_savepoint_pipeline_stream_and_fixpoint_edge_cases() -> None:
     rs_real.__del__()
     assert c_del.poisoned is True
 
-    # _stream.py stream_from_tx without SQL-cov (with timeout + fake wire portal)
-    proto = _FakeProto(
-        [
-            (_wp.TAG_PARSE_COMPLETE, b""),
-            (_wp.TAG_BIND_COMPLETE, b""),
-            (_wp.TAG_ROW_DESCRIPTION, _row_desc_payload("x", 23, 1)),
-            (_wp.TAG_DATA_ROW, _pack_row(struct.pack("!i", 11))),
-            (_wp.TAG_COMMAND_COMPLETE, b"SELECT 1\x00"),
-            (_wp.TAG_READY_FOR_QUERY, b"T"),
-        ]
-    )
-    c_st = _FakeConn(proto=proto)
-    c_st._prepared_enabled = False
+    # _stream.py stream_from_tx without SQL-cov (with patched stream_query_batches)
+    c_st = _FakeConn()
     done_flag: list[bool] = []
-    out_batches = [
-        b
-        async for b in _exec_st.stream_from_tx(
-            c_st,
-            eng,
-            q,
-            _exec_we.compile_for_write(q, None),
-            batch_size=10,
-            begin_prefix=[],
-            local_settings=(),
-            on_done=lambda: done_flag.append(True),
-        )
-    ]
+
+    async def _fake_stream_batches(
+        *_args: object, **_kwargs: object
+    ) -> AsyncGenerator[tuple[tuple[object, ...], list[object]]]:
+        yield (_col("x", 23, 1),), [(11,)]
+
+    orig_stream = _exec_st.stream_query_batches
+    _exec_st.stream_query_batches = _fake_stream_batches
+    try:
+        out_batches = [
+            b
+            async for b in _exec_st.stream_from_tx(
+                c_st,
+                eng,
+                q,
+                _exec_we.compile_for_write(q, None),
+                batch_size=10,
+                begin_prefix=[],
+                local_settings=(),
+                on_done=lambda: done_flag.append(True),
+            )
+        ]
+    finally:
+        _exec_st.stream_query_batches = orig_stream
     assert out_batches == [[(11,)]]
     assert done_flag == [True]
 
@@ -627,17 +598,16 @@ async def test_probe_helpers_edge_cases() -> None:
     w = _exec_ps.encode_probe_wire(probe_obj)
     assert w.param_oids == (23,)
 
-    # decode_probe_hits: empty, array single col, multi scalar cols
+    # decode_probe_hits: empty, array single col, multi scalar cols, bare bool
     assert _exec_ps.decode_probe_hits(_empty_res()) == []
     col_b = _col("a", 16, 1)
-    multi = _res((col_b, col_b), [_pack_row(b"\x01", b"\x00")], rows_affected=1)
+    multi = _res((col_b, col_b), [(True, False)], rows_affected=1)
     assert _exec_ps.decode_probe_hits(multi) == [True, False]
+    assert _exec_ps.decode_probe_hits(_res((col_b,), [True], rows_affected=1)) == [True]
 
     # merge_probe_flushes: empty list + empty stmts
     assert _exec_ps.merge_probe_flushes([]) is None
-    empty_flush = _prim.BatchFlushSummary(
-        sync_count=1, bytes_sent=1, bytes_recv=1, wall_us=1, statements=()
-    )
+    empty_flush = _prim.BatchFlushSummary(sync_count=1, wall_us=1, statements=())
     assert _exec_ps.merge_probe_flushes([empty_flush]) is None
 
     # _emit_merged_flush & _emit_pipeline_flush when merged is None

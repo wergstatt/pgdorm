@@ -101,20 +101,6 @@ def test_pipe_handle_missing_error_variants() -> None:
         handle.one(error=123)  # ty: ignore[invalid-argument-type]
 
 
-def test_wire_types_parse_error_fields_edge_cases() -> None:
-    wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
-
-    no_nul_end = wt.parse_error_fields(b"Mhello\x00")
-    assert no_nul_end.message == "hello"
-
-    truncated = wt.parse_error_fields(b"Mtruncated")
-    assert truncated.message == ""
-
-    bad_pos = wt.parse_error_fields(b"Pnotanint\x00Mmsg\x00\x00")
-    assert bad_pos.position is None
-    assert bad_pos.message == "msg"
-
-
 def test_trace_properties_snapshot_and_unentered_aexit() -> None:
     tr = importlib.import_module("pgdorm.runtime._primitives._trace")
     opts = importlib.import_module("pgdorm.runtime._primitives._options")
@@ -135,8 +121,6 @@ def test_trace_properties_snapshot_and_unentered_aexit() -> None:
                     ),
                 ),
                 sync_count=1,
-                bytes_sent=10,
-                bytes_recv=20,
                 wall_us=5,
             )
             tr.emit_trace_flush(999, ev)
@@ -315,44 +299,28 @@ def test_error_match_check_temporal_exclude_and_fk_branches() -> None:
     assert fk_resolved_err.matches(fk_mismatch_ref) is True
 
 
-def test_dsn_parsing_ipv6_validation_and_redaction() -> None:
-    dsn = importlib.import_module("pgdorm.runtime._primitives._dsn")
+def test_dsn_redaction_and_conninfo_validation() -> None:
+    wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
+    dc = importlib.import_module("pgdorm.runtime._primitives._driver_conn")
+    errs = importlib.import_module("pgdorm.runtime._primitives._errors")
 
-    parsed_v6 = dsn.parse_dsn("postgresql://u:p@[::1]/db")
-    assert parsed_v6.hosts == (dsn.ParsedHost(host="::1", port=5432),)
+    assert wt.redact_dsn("http://[::1") == "<invalid-dsn>"
+    assert wt.redact_dsn("postgresql://localhost/db") == "postgresql://localhost/db"
+    assert wt.redact_dsn("postgresql://alice@localhost/db") == "postgresql://alice@localhost/db"
+    assert "***" in wt.redact_dsn("postgresql://alice:secret@localhost/db")
 
-    parsed_v6_port = dsn.parse_dsn("postgresql://u:p@[::1]:5433/db")
-    assert parsed_v6_port.hosts == (dsn.ParsedHost(host="::1", port=5433),)
+    ci, cb = dc.build_connect_conninfo(
+        "postgresql://u:p@localhost:5432/db?channel_binding=require",
+        password="rot",
+        application_name="app",
+        extra_options="-c statement_timeout=1000",
+    )
+    assert cb == "require"
+    assert "rot" in ci
+    assert "statement_timeout=1000" in ci
 
-    parsed_bare = dsn.parse_dsn("postgresql://localhost/mydb")
-    assert parsed_bare.user == "postgres"
-    assert parsed_bare.password is None
-    assert parsed_bare.hosts == (dsn.ParsedHost(host="localhost", port=5432),)
-
-    with pytest.raises(ValueError, match="Empty host entry"):
-        dsn.parse_dsn("postgresql://u:p@host1,/db")
-    with pytest.raises(ValueError, match="Malformed IPv6 host"):
-        dsn._parse_host_port("[::1")
-    with pytest.raises(ValueError, match="Malformed IPv6 host/port"):
-        dsn._parse_host_port("[::1]bad")
-    with pytest.raises(ValueError, match="Invalid port"):
-        dsn._parse_port("abc")
-    with pytest.raises(ValueError, match="Port out of range"):
-        dsn._parse_port("70000")
-    with pytest.raises(ValueError, match="Missing host"):
-        dsn.parse_dsn("postgresql://u:p@/db")
-    with pytest.raises(ValueError, match="Invalid sslmode"):
-        dsn.parse_dsn("postgresql://localhost/db?sslmode=bogus")
-    with pytest.raises(ValueError, match="Invalid connect_timeout"):
-        dsn.parse_dsn("postgresql://localhost/db?connect_timeout=nope")
-    with pytest.raises(ValueError, match="connect_timeout must be > 0"):
-        dsn.parse_dsn("postgresql://localhost/db?connect_timeout=0")
-    with pytest.raises(ValueError, match="Unsupported PostgreSQL DSN scheme"):
-        dsn.parse_dsn("mysql://localhost/db")
-
-    assert dsn.redact_dsn("http://[::1") == "<invalid-dsn>"
-    assert dsn.redact_dsn("postgresql://localhost/db") == "postgresql://localhost/db"
-    assert dsn.redact_dsn("postgresql://alice@localhost/db") == "postgresql://alice@localhost/db"
+    with pytest.raises(errs.WireTransportError):
+        dc.build_connect_conninfo("mysql://localhost/db")
 
 
 def test_partition_verify_edge_cases() -> None:
@@ -645,99 +613,3 @@ def test_shortcuts_validation_returning_and_versioned_ops(
     del_stmt_untagged, v3 = sc.build_versioned_delete_stmt(note_xmin)
     assert del_stmt_untagged is not None
     assert v3 == 77
-
-
-def test_wire_cancel_stream_no_data_batch_reader_and_pg19_gating() -> None:
-    wp = importlib.import_module("pgdorm.runtime._primitives._wire_proto")
-    wb = importlib.import_module("pgdorm.runtime._primitives._wire_batch")
-    ws = importlib.import_module("pgdorm.runtime._primitives._wire_stream")
-    wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
-    wire_mod = importlib.import_module("pgdorm.runtime._primitives._wire")
-
-    async def _run() -> None:
-        # _wire_proto.send_cancel_request OSError catch (unix socket path that does not exist)
-        await wp.send_cancel_request("/nonexistent/pgdorm_cancel.sock", 5432, 1, 2)
-
-        # _wire_stream._step_stream_msg TAG_NO_DATA with PreparedEntry
-        entry = wb.PreparedEntry(name="p_nodata")
-        st = ws._StreamState()
-        assert (
-            ws._step_stream_msg(wp.TAG_NO_DATA, b"", entry, is_target=True, batch_size=10, st=st)
-            is None
-        )
-        assert entry.columns == ()
-
-        # pop_frames_until_ready: partial frame, notification, RFQ with empty & non-empty payload
-        proto = wp.PgWireProtocol()
-        assert proto.pop_frames_until_ready() == []
-        proto.data_received(b"Z\x00\x00\x00\x05")  # incomplete 1 byte short
-        assert proto._try_pop_frame() is None
-        assert proto.pop_frames_until_ready() == []
-        proto.data_received(b"T")
-        assert proto.pop_frames_until_ready() == [(wp.TAG_READY_FOR_QUERY, b"T")]
-        assert proto.tx_status == b"T"
-
-        notify_payload = b"\x00\x00\x00\x07ch\x00hi\x00"
-        notify_frame = (
-            bytes([wp.TAG_NOTIFICATION])
-            + len(notify_payload + b"1234").to_bytes(4, "big")
-            + notify_payload
-        )
-        empty_rfq = bytes([wp.TAG_READY_FOR_QUERY]) + (4).to_bytes(4, "big")
-        proto._buf.extend(notify_frame + empty_rfq)
-        assert proto.pop_frames_until_ready() == [(wp.TAG_READY_FOR_QUERY, b"")]
-        assert len(proto.notifications) == 1
-
-        # read_batch_frames awaits socket when empty, then returns buffered frames
-        async def _feed_later() -> None:
-            await asyncio.sleep(0)
-            proto.data_received(bytes([wp.TAG_READY_FOR_QUERY]) + (5).to_bytes(4, "big") + b"I")
-
-        feeder = asyncio.create_task(_feed_later())
-        frames = await proto.read_batch_frames()
-        await feeder
-        assert frames == [(wp.TAG_READY_FOR_QUERY, b"I")]
-
-        # BatchReader.feed multi-chunk (returns False before RFQ, handles DataRow/Error/trailing)
-        s0 = wt.WireStmt(sql="SELECT 1")
-        reader = wb.BatchReader([s0], [(None, False, False)], 0)
-        assert reader.feed([(wp.TAG_DATA_ROW, b"\x00\x00")]) is False
-        assert reader.feed([(wp.TAG_COMMAND_COMPLETE, b"SELECT 1\x00")]) is False
-        assert reader.feed([(wp.TAG_DATA_ROW, b"\x00\x00"), (wp.TAG_READY_FOR_QUERY, b"I")]) is True
-        assert len(reader.results) == 1
-
-        # PgConnection PG 18 capability gating + 0A000 bypass SQL cache
-        hs18 = wt.HandshakeResult(
-            backend_pid=1,
-            backend_secret=2,
-            server_version="18.1",
-            server_version_num=180001,
-            tls_active=False,
-            channel_binding=False,
-            is_read_only=False,
-        )
-        conn = wire_mod.PgConnection(
-            proto,
-            hs18,
-            prepared_statements=True,
-            prepare_threshold=1,
-        )
-        with pytest.raises(RuntimeError, match="requires PostgreSQL 19"):
-            await conn.execute_batch([wt.WireStmt(sql="SELECT 1", requires_pg19=True)])
-        conn._handle_batch_err_cache([], "0A000", "SELECT 42")
-        assert "SELECT 42" in conn._bypass_sqls
-        conn._handle_batch_err_cache([], "26000", "SELECT 99")
-        assert "SELECT 99" not in conn._bypass_sqls
-        _, planned_b, _ = conn.plan_batch_frames([wt.WireStmt(sql="SELECT 42")])
-        assert planned_b == [(None, False, True)]
-
-        # connection_lost wakes both pending data and notification waiters
-        loop = asyncio.get_running_loop()
-        dw, nw = loop.create_future(), loop.create_future()
-        proto._data_waiter, proto._notify_waiter = dw, nw
-        proto.connection_lost(ConnectionResetError("boom"))
-        for waiter in (dw, nw):
-            with pytest.raises(ConnectionResetError, match="boom"):
-                waiter.result()
-
-    asyncio.run(_run())

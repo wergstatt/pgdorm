@@ -309,14 +309,17 @@ async def _cloud_connection_recipes() -> None:
     # --- /doc:cloud_supabase ---
 
     # --- doc:cloud_oauth_bearer ---
-    async def oauth_bearer_token() -> str:
+    async def oauth_bearer_password() -> str:
         return await fetch_databricks_pg_token()
 
+    # Native libpq 18+ OAuth DSN keywords (oauth_issuer / oauth_client_id / oauth_scope)
+    # or rotating short-lived bearer tokens via async PoolConfig(password=...).
     oauth_pool = await pgd.Pool.connect(
         "postgresql://app_service@db.cloud.internal:5432/dorm"
-        "?sslmode=verify-full&sslrootcert=system",
+        "?sslmode=verify-full&sslrootcert=system"
+        "&oauth_issuer=https://idp.cloud.internal&oauth_client_id=dorm-app",
         config=pgd.PoolConfig(
-            oauth_token=oauth_bearer_token,
+            password=oauth_bearer_password,
             max_lifetime=2700.0,
         ),
     )

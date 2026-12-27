@@ -351,46 +351,26 @@ def test_sti_table_and_unhashable_decorator_plan_cache_fallback() -> None:
 
 
 def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
-    import struct
     from types import SimpleNamespace
 
     from pgdorm.model import Box, Point, Range
 
-    def _cd(name: str, oid: int, *, attr: int = 0, size: int = -1, fmt: int = 1) -> ColumnDesc:
-        return ColumnDesc(
-            name=name,
-            table_oid=0,
-            attr_num=attr,
-            type_oid=oid,
-            type_size=size,
-            type_mod=-1,
-            format_code=fmt,
-        )
-
-    def _pack_row(*cells: bytes | None) -> bytes:
-        buf = bytearray(struct.pack("!H", len(cells)))
-        for c in cells:
-            if c is None:
-                buf.extend(struct.pack("!i", -1))
-            else:
-                buf.extend(struct.pack("!i", len(c)))
-                buf.extend(c)
-        return bytes(buf)
+    def _cd(name: str, oid: int, *, fmt: int = 1) -> ColumnDesc:
+        return ColumnDesc(name=name, type_oid=oid, format_code=fmt)
 
     # Cached pydantic_core.SchemaSerializer fast path (per shape_hash & single)
-    cols_int = (_cd("x", _oids.OID_INT4, size=4),)
-    raw_int = [_pack_row(struct.pack("!i", 7))]
-    assert _hyd.rows_to_json_bytes(raw_int, cols_int, shape_hash=12345) == b'[{"x":7}]'
-    assert _hyd.rows_to_json_bytes(raw_int, cols_int, single=True, shape_hash=12345) == b'{"x":7}'
+    cols_int = (_cd("x", _oids.OID_INT4),)
+    rows_int: list[object] = [(7,)]
+    assert _hyd.rows_to_json_bytes(rows_int, cols_int, shape_hash=12345) == b'[{"x":7}]'
+    assert _hyd.rows_to_json_bytes(rows_int, cols_int, single=True, shape_hash=12345) == b'{"x":7}'
     assert _hyd.rows_to_json_bytes([], cols_int, single=True, shape_hash=12345) == b"null"
 
-    # Direct decoded-tuple & raw-row hydration entrypoints (psycopg RowFactory / wire seam)
+    # Direct decoded-tuple hydration entrypoints (psycopg RowFactory seam)
     cols_reg = (
-        _cd("region_id", _oids.OID_INT8, attr=1, size=8),
-        _cd("code", _oids.OID_TEXT, attr=2),
-        _cd("name", _oids.OID_TEXT, attr=3),
+        _cd("region_id", _oids.OID_INT8),
+        _cd("code", _oids.OID_TEXT),
+        _cd("name", _oids.OID_TEXT),
     )
-    assert _hyd._decode_raw_rows([], cols_reg) == []
     assert _hyd.hydrate_rows([], cols_reg, target=Region) == []
     assert _hyd.hydrate_decoded_rows([], cols_reg, target=Region) == []
     assert _hyd.hydrate_decoded_rows([(1, "EU", "Europe")], cols_reg, target=None) == [
@@ -417,19 +397,20 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert reg_t[0].region_id == 11
 
     cols_pay = (
-        _cd("payment_id", _oids.OID_INT8, attr=1, size=8),
-        _cd("payment_method_type_id", _oids.OID_INT4, attr=2, size=4),
+        _cd("payment_id", _oids.OID_INT8),
+        _cd("payment_method_type_id", _oids.OID_INT4),
     )
     assert isinstance(
         _hyd.hydrate_decoded_rows([(1, int(PaymentMethod.CARD))], cols_pay, target=Payment)[0],
         CardPayment,
     )
-    raw_pay = [_pack_row(struct.pack("!q", 1), struct.pack("!i", int(PaymentMethod.CARD)))]
-    assert isinstance(_hyd.hydrate_rows(raw_pay, cols_pay, target=Payment)[0], CardPayment)
+    assert isinstance(
+        _hyd.hydrate_rows([(1, int(PaymentMethod.CARD))], cols_pay, target=Payment)[0], CardPayment
+    )
 
     cols_note = (
-        _cd("front_desk_note_id", _oids.OID_INT8, attr=1, size=8),
-        _cd("xmin", _oids.OID_XID, attr=2, size=4),
+        _cd("front_desk_note_id", _oids.OID_INT8),
+        _cd("xmin", _oids.OID_XID),
     )
     note_row = _hyd.hydrate_table_from_tuples(FrontDeskNote, [(5, 99)], cols_note)[0]
     assert isinstance(note_row, FrontDeskNote)
@@ -446,9 +427,9 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         == b'{"region_id":1,"code":"EU","name":"Europe"}'
     )
     cols_bt = (
-        _cd("booking_id", _oids.OID_INT8, attr=1, size=8),
-        _cd("iban", _oids.OID_TEXT, attr=2),
-        _cd("payment_method_type_id", _oids.OID_INT4, attr=3, size=4),
+        _cd("booking_id", _oids.OID_INT8),
+        _cd("iban", _oids.OID_TEXT),
+        _cd("payment_method_type_id", _oids.OID_INT4),
     )
     bt_json = _hyd.decoded_rows_to_json_bytes(
         [(1, "DE89", int(PaymentMethod.TRANSFER)), (2, None, int(PaymentMethod.TRANSFER))],
@@ -458,26 +439,21 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert b'"<redacted>"' in bt_json
     assert b'"DE89"' not in bt_json
 
-    # Table with type_decorator (Guest.email) & enum (Guest.species_type_id) via decoded/raw paths
+    # Table with type_decorator (Guest.email) & enum (Guest.species_type_id)
     cols_guest_td = (
-        _cd("email", _oids.OID_TEXT, attr=1),
-        _cd("species_type_id", _oids.OID_INT4, attr=2, size=4),
-        _cd("extra_unmapped", _oids.OID_INT4, attr=3, size=4),
+        _cd("email", _oids.OID_TEXT),
+        _cd("species_type_id", _oids.OID_INT4),
+        _cd("extra_unmapped", _oids.OID_INT4),
     )
     assert (
         _hyd.decoded_rows_to_json_bytes([("ADA@DORM.PT", 1, 9)], cols_guest_td, target=Guest)
         == b'[{"email":"ada@dorm.pt","species_type_id":1,"extra_unmapped":9}]'
     )
-    raw_guest_3 = [_pack_row(b"ADA@DORM.PT", struct.pack("!i", 1), struct.pack("!i", 9))]
     assert (
-        _hyd.rows_to_json_bytes(raw_guest_3, cols_guest_td, target=Guest)
+        _hyd.rows_to_json_bytes([("ADA@DORM.PT", 1, 9)], cols_guest_td, target=Guest)
         == b'[{"email":"ada@dorm.pt","species_type_id":1,"extra_unmapped":9}]'
     )
-    raw_guest_2 = [
-        _pack_row(b"ADA@DORM.PT", struct.pack("!i", 1)),
-        _pack_row(None, struct.pack("!i", 1)),
-    ]
-    raw_g = _hyd.hydrate_rows(raw_guest_2, cols_guest_td[:2], target=Guest)
+    raw_g = _hyd.hydrate_rows([("ADA@DORM.PT", 1), (None, 1)], cols_guest_td[:2], target=Guest)
     assert isinstance(raw_g[0], Guest)
     assert raw_g[0].email == "ada@dorm.pt"
     assert int(raw_g[0].species_type_id) == 1
@@ -503,7 +479,7 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         (("a", 0), ("beta", 1)),
     )
 
-    cols_dto = (_cd("a", _oids.OID_INT4, attr=1, size=4), _cd("beta", _oids.OID_TEXT, attr=2))
+    cols_dto = (_cd("a", _oids.OID_INT4), _cd("beta", _oids.OID_TEXT))
     assert _ht.hydrate_flat_into((_TrustedPyd, {}), [(7, "hi")], cols_dto) == [
         _TrustedPyd(a=7, beta="hi")
     ]
@@ -528,22 +504,19 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         == b'[{"a":7,"beta":"hi"}]'
     )
     assert (
-        _hyd.rows_to_json_bytes(
-            [_pack_row(struct.pack("!i", 7), b"hi")], cols_dto, target=_TrustedPyd
-        )
-        == b'[{"a":7,"b":"hi"}]'
+        _hyd.rows_to_json_bytes([(7, "hi")], cols_dto, target=_TrustedPyd) == b'[{"a":7,"b":"hi"}]'
     )
 
     # BYTEA column falls back cleanly to stdlib json.dumps with PG hex formatting
     cols_bin = (_cd("b", _oids.OID_BYTEA),)
-    raw_bin = [_pack_row(b"\xde\xad")]
-    assert _hyd.rows_to_json_bytes(raw_bin, cols_bin, shape_hash=99) == b'[{"b":"\\\\xdead"}]'
+    rows_bin: list[object] = [(b"\xde\xad",)]
+    assert _hyd.rows_to_json_bytes(rows_bin, cols_bin, shape_hash=99) == b'[{"b":"\\\\xdead"}]'
 
     # Range, Point, and Box serialize cleanly in JsonMode.CLIENT
     cols_pg = (
-        _cd("stay", _oids.OID_DATERANGE, attr=1),
-        _cd("pt", _oids.OID_POINT, attr=2),
-        _cd("area", _oids.OID_BOX, attr=3),
+        _cd("stay", _oids.OID_DATERANGE),
+        _cd("pt", _oids.OID_POINT),
+        _cd("area", _oids.OID_BOX),
     )
     pg_json = _hyd.decoded_rows_to_json_bytes(
         [
@@ -563,7 +536,6 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert _hj._json_encode_default(Range(empty=True)) == "empty"
     assert _hj._json_encode_default(Range(1, None, lower_inc=False, upper_inc=True)) == "(1,]"
 
-    # Direct _json_encode_default / _row_to_json_obj / _format_tid / text-decoder helpers
     assert _hj._json_encode_default(Decimal("12.34")) == "12.34"
     assert _hj._json_encode_default(date(2026, 5, 1)) == "2026-05-01"
     reg = Region(region_id=1, code="EU", name="Europe")
@@ -578,18 +550,9 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert _hj._row_to_json_obj(_TrustedPyd(a=1, beta="hi"), ("a", "b")) == {"a": 1, "b": "hi"}
     assert _hj._row_to_json_obj(_SlottedDc(a=1, b="hi"), ("a", "b")) == {"a": 1, "b": "hi"}
     assert _hj._row_to_json_obj(42, ("a",)) == 42
-    assert _hj._format_tid_val("not-a-tid") == "not-a-tid"
-    assert _hj._format_tid_val((3, 4)) == "(3,4)"
-    assert _hj._format_tid_arr("not-a-list") == "not-a-list"
-    assert _hj._format_tid_arr([(1, 2)]) == ["(1,2)"]
-    assert callable(_hj._json_col_decoder(_cd("ta", _oids.OID_TID_ARRAY)))
-    assert _hj._json_col_decoder(_cd("t", _oids.OID_TEXT, fmt=0))(memoryview(b"abc"), 0, 3) == "abc"
 
 
-async def test_runtime_client_json_none_readonly_ddl_probe_error_and_scram_error() -> None:
-    import base64
-    import struct
-
+async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
     import pgdorm as pgd
     from pgdorm.enums import JsonMode, PoolMode
 
@@ -597,14 +560,12 @@ async def test_runtime_client_json_none_readonly_ddl_probe_error_and_scram_error
     _exec_rtx = importlib.import_module("pgdorm.runtime._exec._read_tx")
     _exec_ext = importlib.import_module("pgdorm.runtime._exec._extensions")
     _exec_pw = importlib.import_module("pgdorm.runtime._exec._probe_wire")
-    _auth = importlib.import_module("pgdorm.runtime._primitives._auth")
-    _dsn = importlib.import_module("pgdorm.runtime._primitives._dsn")
     _prim = importlib.import_module("pgdorm.runtime._primitives")
     _wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
 
     empty_res = _wt.WireStmtResult(
         columns=(),
-        raw_rows=[],
+        rows=[],
         rows_affected=0,
         command_tag="SELECT 0",
         prepared_hit=False,
@@ -640,7 +601,6 @@ async def test_runtime_client_json_none_readonly_ddl_probe_error_and_scram_error
     compiled = pgd.compile(q)
     empty_eng = _EmptyEngine()
     empty_conn = _EmptyConn()
-    # 1. _read_executor.py:170,206 + _read_tx.py:337: CLIENT json_one_or_none -> None on 0 rows
     assert (
         await _exec_re.run_pool_json(
             empty_eng,  # ty: ignore[invalid-argument-type]
@@ -661,7 +621,6 @@ async def test_runtime_client_json_none_readonly_ddl_probe_error_and_scram_error
     )
     assert await rtx.json_one_or_none(q, mode=JsonMode.CLIENT) is None
 
-    # 2. _extensions.py:37: validate_create_all_targets rejects read_only=True Table
     class _RoTable:
         __pg_read_only__ = True
         __pg_meta__ = TableInfo(read_only=True)
@@ -669,7 +628,6 @@ async def test_runtime_client_json_none_readonly_ddl_probe_error_and_scram_error
     with pytest.raises(pgd.SchemaLintError, match="read_only=True"):
         _exec_ext.validate_create_all_targets(PoolMode.DIRECT, [_RoTable])
 
-    # 3. _probe_wire.py:105-107: _exec_silent_probe_savepoint catches Exception & rolls back
     rollback_calls: list[list[str]] = []
 
     class _ProbeFailConn:
@@ -692,36 +650,3 @@ async def test_runtime_client_json_none_readonly_ddl_probe_error_and_scram_error
     assert hits is None
     assert err_msg == "probe boom"
     assert rollback_calls
-
-    # 4. _auth.py:307: SCRAM SASLFinal tag2 == ord("E") raises _AuthPgError
-    sent_frames: list[bytes] = []
-    salt = base64.b64encode(b"0123456789abcdef").decode("ascii")
-
-    def _send(frame: bytes) -> None:
-        sent_frames.append(frame)
-
-    step = 0
-
-    async def _read_msg() -> tuple[int, bytes]:
-        nonlocal step
-        step += 1
-        if step == 1:
-            first_msg = sent_frames[0]
-            idx = first_msg.index(b"n=,r=")
-            nonce = first_msg[idx + 5 :].decode("ascii")
-            sfirst = f"r={nonce}srv,s={salt},i=4096".encode("ascii")
-            return ord("R"), struct.pack("!I", 11) + sfirst
-        return ord("E"), b"C28P01\x00Mpassword authentication failed\x00\x00"
-
-    cfg = _auth.HandshakeConfig(
-        dsn=_dsn.parse_dsn("postgresql://u:pw@localhost/db"),
-        password="pw",
-        application_name="app",
-    )
-    with pytest.raises(_auth._AuthPgError):
-        await _auth._do_sasl_auth(
-            ["SCRAM-SHA-256"],
-            cfg,
-            _send,
-            _read_msg,
-        )

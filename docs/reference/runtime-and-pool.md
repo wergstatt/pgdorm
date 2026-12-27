@@ -26,15 +26,14 @@ class PoolConfig:
     application_name: str | None = None
     after_connect: AfterConnectHook | None = None
     password: PasswordProvider | None = None
-    oauth_token: TokenProvider | None = None
 ```
 
 Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
 <!-- /dorm:sig -->
 
-Immutable connection-pool tuning and authentication configuration (`min_size`, `acquire_timeout`, `idle_timeout`, `max_lifetime`, `max_queries`, `max_waiting`, `prepare_threshold`, `application_name`, `password`, `oauth_token`, `after_connect`, `test_before_acquire`) passed via `config=` to `Pool.connect()` and `ReadPool.connect()`.
+Immutable connection-pool tuning and authentication configuration (`acquire_timeout`, `idle_timeout`, `max_lifetime`, `max_queries`, `max_waiting`, `prepare_threshold`, `application_name`, `password`, `after_connect`, `test_before_acquire`) passed via `config=` to `Pool.connect()` and `ReadPool.connect()`.
 
-- **`oauth_token`**: Static bearer token or zero-argument sync/async callback supplying a fresh token per physical connection for PostgreSQL `OAUTHBEARER` SASL authentication (RFC 7628). Rejects `oauth_*` libpq DSN query parameters with a hint pointing to `PoolConfig(oauth_token=...)`.
+- **Native libpq 18+ OAuth & IAM token rotation**: Pass `oauth_issuer`, `oauth_client_id`, and `oauth_scope` directly in the PostgreSQL DSN (handled by `libpq 18+`), or pass a zero-argument sync/async callback via `PoolConfig(password=...)` with `max_lifetime` for short-lived IAM/OAuth tokens.
 - **Unix & Linux abstract Unix sockets**: Pass filesystem socket directories (`?host=/var/run/postgresql&port=5432`) or Linux abstract Unix socket namespaces prefixed with `@` (`?host=@/path` or `?host=@`), resolving `.s.PGSQL.<port>` automatically.
 
 See [Cloud & Managed Postgres](../guide/cloud-postgres.md).
@@ -752,8 +751,6 @@ class PoolStats:
     prepared_misses: int
     errors_total: int
     wall_us_total: int
-    bytes_sent_total: int = 0
-    bytes_recv_total: int = 0
 ```
 <!-- /dorm:sig -->
 
@@ -1805,10 +1802,6 @@ class Trace:
     @property
     def rtts(self) -> int: ...
     @property
-    def bytes_sent(self) -> int: ...
-    @property
-    def bytes_recv(self) -> int: ...
-    @property
     def wall_us(self) -> int: ...
     @property
     def statements(self) -> list[ExecutedStmtInfo]: ...
@@ -1851,8 +1844,6 @@ class WireFlushInfo:
     wave_index: int = 0
     statements: tuple[ExecutedStmtInfo, ...] = ()
     sync_count: int = 1
-    bytes_sent: int = 0
-    bytes_recv: int = 0
     wall_us: int = 0
     pool_wait_us: int = 0
     error_sqlstate: str | None = None

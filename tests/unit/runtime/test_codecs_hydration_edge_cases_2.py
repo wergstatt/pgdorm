@@ -2,7 +2,6 @@
 
 import importlib
 import json
-import struct
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -26,7 +25,6 @@ from tests.test_support.dorm import (
     Region,
 )
 
-_enc = importlib.import_module("pgdorm.runtime._primitives._codecs_enc")
 _hydrate = importlib.import_module("pgdorm.runtime._primitives._hydrate")
 _hydrate_json = importlib.import_module("pgdorm.runtime._primitives._hydrate_json")
 _jsonb_coerce = importlib.import_module("pgdorm.runtime._primitives._hydrate_jsonb_coerce")
@@ -35,10 +33,6 @@ _targets = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets"
 _wire_types = importlib.import_module("pgdorm.runtime._primitives._wire_types")
 
 ColumnDesc = _wire_types.ColumnDesc
-_I16 = struct.Struct("!h")
-_I32 = struct.Struct("!i")
-_I64 = struct.Struct("!q")
-_TID = struct.Struct("!IH")
 
 
 class _Color(Enum):
@@ -118,27 +112,8 @@ class _IncSpec:
         self.as_tuple = as_tuple
 
 
-def _pack_data_row(fields: list[bytes | None]) -> bytes:
-    buf = bytearray(_I16.pack(len(fields)))
-    for f in fields:
-        if f is None:
-            buf.extend(_I32.pack(-1))
-        else:
-            buf.extend(_I32.pack(len(f)))
-            buf.extend(f)
-    return bytes(buf)
-
-
 def _col(name: str, oid: int, fmt: int = 1) -> _wire_types.ColumnDesc:
-    return ColumnDesc(
-        name=name,
-        table_oid=0,
-        attr_num=0,
-        type_oid=oid,
-        type_size=-1,
-        type_mod=-1,
-        format_code=fmt,
-    )
+    return ColumnDesc(name=name, type_oid=oid, format_code=fmt)
 
 
 def _mul10(val: object) -> int:
@@ -159,35 +134,27 @@ def _add10(val: object) -> int:
 @pytest.mark.unit
 def test_hydrate_col_decorators_callable_and_model_targets() -> None:
     cols = (_col("a", _oids.OID_INT4), _col("b", _oids.OID_TEXT))
-    rows_raw = [_pack_data_row([_I32.pack(2), b"hi"]), _pack_data_row([None, b"ok"])]
+    rows_dec: list[object] = [(2, "hi"), (None, "ok")]
 
     # Empty decorators list vs all-None decorators vs active decorator
-    out_none = _hydrate.hydrate_rows(rows_raw, cols, col_decorators=(None, None))
+    out_none = _hydrate.hydrate_rows(rows_dec, cols, col_decorators=(None, None))
     assert out_none == [(2, "hi"), (None, "ok")]
 
-    out_dec = _hydrate.hydrate_rows(rows_raw, cols, col_decorators=(_mul10, None))
+    out_dec = _hydrate.hydrate_rows(rows_dec, cols, col_decorators=(_mul10, None))
     assert out_dec == [(20, "hi"), (None, "ok")]
 
     # Callable non-type target
-    assert _hydrate.hydrate_rows(rows_raw[:1], cols, target=lambda r: f"{r[0]}:{r[1]}") == ["2:hi"]
+    assert _hydrate.hydrate_rows(rows_dec[:1], cols, target=lambda r: f"{r[0]}:{r[1]}") == ["2:hi"]
 
     # Dataclass, NamedTuple, Pydantic, and fallback target in _hydrate_model_rows
-    dc_rows = _hydrate.hydrate_rows(rows_raw[:1], cols, target=_DtoDc)
-    assert dc_rows == [_DtoDc(a=2, b="hi")]
-
-    nt_rows = _hydrate.hydrate_rows(rows_raw[:1], cols, target=_DtoNt)
-    assert nt_rows == [_DtoNt(a=2, b="hi")]
-
-    pyd_rows = _hydrate.hydrate_rows(rows_raw[:1], cols, target=_DtoPyd)
-    assert pyd_rows == [_DtoPyd(a=2, b="hi")]
-
-    fallback_rows = _hydrate.hydrate_rows(rows_raw[:1], cols, target=_PlainRow)
-    assert fallback_rows == [(2, "hi")]
+    assert _hydrate.hydrate_rows(rows_dec[:1], cols, target=_DtoDc) == [_DtoDc(a=2, b="hi")]
+    assert _hydrate.hydrate_rows(rows_dec[:1], cols, target=_DtoNt) == [_DtoNt(a=2, b="hi")]
+    assert _hydrate.hydrate_rows(rows_dec[:1], cols, target=_DtoPyd) == [_DtoPyd(a=2, b="hi")]
+    assert _hydrate.hydrate_rows(rows_dec[:1], cols, target=_PlainRow) == [(2, "hi")]
 
 
 @pytest.mark.unit
 def test_hydrate_slot_setter_fallbacks_and_oid_compat() -> None:
-    # _resolve_slot_setter: xmin without _pg_xmin, fallback to attr_name
     xmin_setter = _hydrate._resolve_slot_setter(_MinimalSlotStub, "xmin", None)
     val_setter = _hydrate._resolve_slot_setter(_MinimalSlotStub, "val", _FakeCol(attr_name="val"))
     inst = _MinimalSlotStub()
@@ -196,15 +163,31 @@ def test_hydrate_slot_setter_fallbacks_and_oid_compat() -> None:
     assert inst.xmin == 77
     assert inst.val == "abc"
 
-    # _hydrate_table_slots on stub lacking _pg_supplied_mask / _pg_omitted_mask / _pg_xmin
     cols = (_col("val", _oids.OID_TEXT), _col("xmin", _oids.OID_XID))
-    raw = [_pack_data_row([b"hello", struct.pack("!I", 55)])]
-    hydrated = _hydrate._hydrate_table_slots(_MinimalSlotStub, raw, cols)
-    assert len(hydrated) == 1
-    first = hydrated[0]
+    ctor = _hydrate.build_table_tuple_hydrator(_MinimalSlotStub, cols)
+    first = ctor(("hello", 55))
     assert isinstance(first, _MinimalSlotStub)
     assert first.val == "hello"
     assert first.xmin == 55
+
+    # Decorator merging on build_table_tuple_hydrator (plain + post + extra)
+    ctor_dec = _hydrate.build_table_tuple_hydrator(
+        _MinimalSlotStub, cols, col_decorators=(lambda s: f"{s}!", _add10)
+    )
+    second = ctor_dec(("hi", 5))
+    assert isinstance(second, _MinimalSlotStub)
+    assert second.val == "hi!"
+    assert second.xmin == 15
+
+    # Pre-hydrated fast path & table_row_factory_for_target
+    reg = Region(region_id=1, code="EU", name="Europe")
+    assert _hydrate.hydrate_rows([reg], (_col("region_id", _oids.OID_INT8),), target=Region) == [
+        reg
+    ]
+    assert _hydrate.table_row_factory_for_target(Region) is not None
+    assert _hydrate.table_row_factory_for_target(Payment) is None
+    assert _hydrate.table_row_factory_for_target(BookingStatusType) is None
+    assert _hydrate.table_row_factory_for_target(_DtoDc) is None
 
     # _oids_compatible with custom OID >= 16384
     assert _hydrate._oids_compatible(_oids.OID_INT4, 20000) is True
@@ -221,7 +204,7 @@ def test_hydrate_slot_setter_fallbacks_and_oid_compat() -> None:
 
 
 @pytest.mark.unit
-def test_hydrate_json_default_encoders_tid_helpers_and_special_raw_rows() -> None:
+def test_hydrate_json_default_encoders_and_dict_passthrough() -> None:
     assert _hydrate_json._json_encode_default(timedelta(seconds=90)) == 90.0
     assert _hydrate_json._json_encode_default(_Color.RED) == "red"
     assert _hydrate_json._json_encode_default(b"\xca\xfe") == "\\xcafe"
@@ -231,15 +214,10 @@ def test_hydrate_json_default_encoders_tid_helpers_and_special_raw_rows() -> Non
     with pytest.raises(TypeError, match="Cannot serialize"):
         _hydrate_json._json_encode_default(object())
 
-    # _row_to_json_obj with Pydantic row and scalar passthrough
     assert _hydrate_json._row_to_json_obj(_DtoPyd(a=3, b="y"), ("a", "b")) == {"a": 3, "b": "y"}
     assert _hydrate_json._row_to_json_obj("scalar", ("a",)) == "scalar"
+    assert _hydrate_json._row_to_json_obj({"k": 1}, ("k",)) == {"k": 1}
 
-    # _format_tid_val / _format_tid_arr non-matching passthrough
-    assert _hydrate_json._format_tid_val("not_a_tid") == "not_a_tid"
-    assert _hydrate_json._format_tid_arr("not_a_list") == "not_a_list"
-
-    # Special OID binary path with a text-format column AND a NULL cell
     cols = (
         _col("d", _oids.OID_DATE, fmt=1),
         _col("t", _oids.OID_TIME, fmt=1),
@@ -247,16 +225,12 @@ def test_hydrate_json_default_encoders_tid_helpers_and_special_raw_rows() -> Non
         _col("label", _oids.OID_TEXT, fmt=0),
         _col("missing", _oids.OID_INT4, fmt=1),
     )
-    raw = [_pack_data_row([_I32.pack(0), _I64.pack(86_400_000_000), _TID.pack(1, 2), b"ok", None])]
-    payload = json.loads(_hydrate.rows_to_json_bytes(raw, cols))
-    assert payload == [
-        {
-            "d": "2000-01-01",
-            "t": "24:00:00.000000",
-            "tid": "(1,2)",
-            "label": "ok",
-            "missing": None,
-        }
+    pre_dicts: list[object] = [
+        {"d": "2000-01-01", "t": "24:00:00.000000", "tid": "(1,2)", "label": "ok", "missing": None}
+    ]
+    assert json.loads(_hydrate.rows_to_json_bytes(pre_dicts, cols)) == pre_dicts
+    assert json.loads(_hydrate.decoded_rows_to_json_bytes([(1, "x")], cols[:2])) == [
+        {"d": 1, "t": "x"}
     ]
 
 

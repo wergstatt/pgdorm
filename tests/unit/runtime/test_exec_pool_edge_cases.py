@@ -1,8 +1,8 @@
 """Zero-mock edge-case tests for runtime _pool/ and _exec/ coverage."""
 
 import importlib
-import struct
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from types import SimpleNamespace
 
 import pytest
 
@@ -47,33 +47,14 @@ _pool_scr = importlib.import_module("pgdorm.runtime._pool._scoped_read")
 _pool_ws = importlib.import_module("pgdorm.runtime._pool._write_shortcuts")
 
 
-def _pack_row(*cells: bytes | None) -> bytes:
-    buf = bytearray(struct.pack("!H", len(cells)))
-    for c in cells:
-        if c is None:
-            buf.extend(struct.pack("!i", -1))
-        else:
-            buf.extend(struct.pack("!i", len(c)))
-            buf.extend(c)
-    return bytes(buf)
+def _col(name: str, type_oid: int, format_code: int = 1) -> object:
+    return _prim.ColumnDesc(name=name, type_oid=type_oid, format_code=format_code)
 
 
-def _col(name: str, type_oid: int, format_code: int) -> object:
-    return _prim.ColumnDesc(
-        name=name,
-        table_oid=0,
-        attr_num=0,
-        type_oid=type_oid,
-        type_size=-1,
-        type_mod=-1,
-        format_code=format_code,
-    )
-
-
-def _res(columns: tuple[object, ...], raw_rows: list[bytes], *, rows_affected: int = 0) -> object:
+def _res(columns: tuple[object, ...], rows: list[object], *, rows_affected: int = 0) -> object:
     return _prim.WireStmtResult(
         columns=columns,
-        raw_rows=raw_rows,
+        rows=rows,
         rows_affected=rows_affected,
         command_tag="",
         prepared_hit=False,
@@ -83,15 +64,11 @@ def _res(columns: tuple[object, ...], raw_rows: list[bytes], *, rows_affected: i
 
 
 def _int4_res(val: int, *, col_name: str = "x", rows_affected: int = 1) -> object:
-    return _res(
-        (_col(col_name, 23, 1),), [_pack_row(struct.pack("!i", val))], rows_affected=rows_affected
-    )
+    return _res((_col(col_name, 23, 1),), [(val,)], rows_affected=rows_affected)
 
 
 def _text_res(val: str, *, col_name: str = "x", rows_affected: int = 1) -> object:
-    return _res(
-        (_col(col_name, 25, 0),), [_pack_row(val.encode("utf-8"))], rows_affected=rows_affected
-    )
+    return _res((_col(col_name, 25, 0),), [(val,)], rows_affected=rows_affected)
 
 
 def _empty_res(rows_affected: int = 0) -> object:
@@ -107,25 +84,6 @@ def _wire_err(sqlstate: str, msg: str = "boom", constraint: str | None = None) -
     return _prim.PgWireError(fields)
 
 
-class _FakeProto:
-    def __init__(self, messages: list[tuple[int, bytes]] | None = None) -> None:
-        self.tx_status = b"I"
-        self.is_closed = False
-        self.bytes_sent = 0
-        self.bytes_recv = 0
-        self.sent: list[bytes] = []
-        self._msgs: list[tuple[int, bytes]] = list(messages or [])
-
-    def send(self, data: bytes | bytearray) -> None:
-        self.sent.append(bytes(data))
-        self.bytes_sent += len(data)
-
-    async def read_message(self) -> tuple[int, bytes]:
-        tag, payload = self._msgs.pop(0)
-        self.bytes_recv += len(payload) + 5
-        return tag, payload
-
-
 class _FakeConn(_prim.PgConnection):
     def __init__(
         self,
@@ -134,38 +92,37 @@ class _FakeConn(_prim.PgConnection):
         backend_pid: int = 1234,
         tx_status: bytes = b"I",
         is_closed: bool = False,
-        proto: _FakeProto | None = None,
+        poisoned: bool = False,
+        copy_handler: Callable[[str, tuple[int, ...], Sequence[tuple[object, ...]], bool], int]
+        | None = None,
     ) -> None:
-        self._proto = proto or _FakeProto()
-        self._proto.tx_status = tx_status
-        self._proto.is_closed = is_closed
+        self._conn = SimpleNamespace(closed=is_closed, broken=False, pgconn=None)
+        self._closed = is_closed
+        self._fake_tx_status = tx_status
         self.handshake = _prim.HandshakeResult(
             server_version="19.0",
             server_version_num=190000,
             backend_pid=backend_pid,
-            backend_secret=1,
             tls_active=False,
-            channel_binding=None,
-            is_read_only=False,
+            channel_binding=False,
         )
         self._prepared_enabled = True
-        self._prepare_threshold = 1
-        self._cache_cap = 16
-        self._cache = {}
-        self._seen_counts = {}
-        self._next_stmt_id = 0
         self._in_flight = False
         self._queries_run = 0
         self._last_used_at = 0.0
-        self.poisoned = False
+        self.poisoned = poisoned
         self.initialized_temps: set[str] = set()
         self._handler = handler
+        self._copy_handler = copy_handler
         self.batches: list[list[object]] = []
         self.cleared_cache = 0
 
+    @property
+    def tx_status(self) -> bytes:
+        return self._fake_tx_status
+
     def clear_prepared_cache(self) -> None:
         self.cleared_cache += 1
-        self._cache.clear()
 
     async def execute_batch(
         self,
@@ -178,16 +135,22 @@ class _FakeConn(_prim.PgConnection):
         self.batches.append(list(stmts))
         res = self._handler(stmts) if self._handler is not None else [_empty_res() for _ in stmts]
         if on_flush is not None:
-            on_flush(
-                _prim.BatchFlushSummary(
-                    sync_count=1,
-                    bytes_sent=10,
-                    bytes_recv=10,
-                    wall_us=5,
-                    statements=(),
-                )
-            )
+            on_flush(_prim.BatchFlushSummary(sync_count=1, wall_us=5, statements=()))
         return res
+
+    async def execute_copy_in(
+        self,
+        copy_sql: str,
+        col_oids: tuple[int, ...],
+        rows: Sequence[tuple[object, ...]],
+        *,
+        binary: bool = True,
+        on_flush: Callable[[object], None] | None = None,
+    ) -> int:
+        _ = on_flush
+        if self._copy_handler is not None:
+            return self._copy_handler(copy_sql, col_oids, rows, binary)
+        return len(rows)
 
 
 class _FakeEngine(_prim.PoolEngine):

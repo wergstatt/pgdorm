@@ -2,8 +2,7 @@
 
 import asyncio
 import importlib
-import struct
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from datetime import date
 
 import pytest
@@ -23,6 +22,16 @@ from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime import ReadPool
 from schema.core import StageRegionDepth, StageRegionDepthSession
 from tests.test_support.dorm import Dormitory, Region, Room, RoomAssignment
+from tests.unit.runtime.test_exec_pool_edge_cases import (
+    _col,
+    _empty_res,
+    _FakeConn,
+    _FakeEngine,
+    _int4_res,
+    _res,
+    _text_res,
+    _wire_err,
+)
 
 _prim = importlib.import_module("pgdorm.runtime._primitives")
 _exec_cw = importlib.import_module("pgdorm.runtime._exec._compile_wire")
@@ -37,169 +46,6 @@ _exec_st = importlib.import_module("pgdorm.runtime._exec._stream")
 _exec_tx = importlib.import_module("pgdorm.runtime._exec._tx")
 _exec_we = importlib.import_module("pgdorm.runtime._exec._write_executor")
 _sql_cov = importlib.import_module("pgdorm.runtime._sql_cov")
-_wp = importlib.import_module("pgdorm.runtime._primitives._wire_proto")
-
-
-def _pack_row(*cells: bytes | None) -> bytes:
-    buf = bytearray(struct.pack("!H", len(cells)))
-    for c in cells:
-        if c is None:
-            buf.extend(struct.pack("!i", -1))
-        else:
-            buf.extend(struct.pack("!i", len(c)))
-            buf.extend(c)
-    return bytes(buf)
-
-
-def _col(name: str, type_oid: int, format_code: int) -> object:
-    return _prim.ColumnDesc(
-        name=name,
-        table_oid=0,
-        attr_num=0,
-        type_oid=type_oid,
-        type_size=-1,
-        type_mod=-1,
-        format_code=format_code,
-    )
-
-
-def _res(columns: tuple[object, ...], raw_rows: list[bytes], *, rows_affected: int = 0) -> object:
-    return _prim.WireStmtResult(
-        columns=columns,
-        raw_rows=raw_rows,
-        rows_affected=rows_affected,
-        command_tag="",
-        prepared_hit=False,
-        sql="",
-        op_tag=None,
-    )
-
-
-def _int4_res(val: int, *, rows_affected: int = 1) -> object:
-    return _res(
-        (_col("x", 23, 1),), [_pack_row(struct.pack("!i", val))], rows_affected=rows_affected
-    )
-
-
-def _text_res(val: str) -> object:
-    return _res((_col("x", 25, 0),), [_pack_row(val.encode("utf-8"))], rows_affected=1)
-
-
-def _empty_res(rows_affected: int = 0) -> object:
-    return _res((), [], rows_affected=rows_affected)
-
-
-def _wire_err(sqlstate: str, msg: str = "boom") -> Exception:
-    return _prim.PgWireError(_prim.PgErrorFields(sqlstate=sqlstate, message=msg))
-
-
-def _row_desc_payload(name: str, oid: int, fmt: int) -> bytes:
-    return (
-        struct.pack("!H", 1)
-        + name.encode()
-        + b"\x00"
-        + struct.pack("!IhIhiH", 0, 0, oid, 4, -1, fmt)
-    )
-
-
-class _FakeProto:
-    def __init__(self, messages: list[tuple[int, bytes]] | None = None) -> None:
-        self.tx_status = b"I"
-        self.is_closed = False
-        self.bytes_sent = 0
-        self.bytes_recv = 0
-        self._msgs: list[tuple[int, bytes]] = list(messages or [])
-
-    def send(self, data: bytes | bytearray) -> None:
-        self.bytes_sent += len(data)
-
-    async def read_message(self) -> tuple[int, bytes]:
-        tag, payload = self._msgs.pop(0)
-        self.bytes_recv += len(payload) + 5
-        return tag, payload
-
-
-class _FakeConn(_prim.PgConnection):
-    def __init__(
-        self,
-        handler: Callable[[list[object]], list[object]] | None = None,
-        *,
-        tx_status: bytes = b"I",
-        is_closed: bool = False,
-        poisoned: bool = False,
-        proto: _FakeProto | None = None,
-    ) -> None:
-        self._proto = proto or _FakeProto()
-        self._proto.tx_status = tx_status
-        self._proto.is_closed = is_closed
-        self.handshake = _prim.HandshakeResult(
-            server_version="19.0",
-            server_version_num=190000,
-            backend_pid=100,
-            backend_secret=1,
-            tls_active=False,
-            channel_binding=None,
-            is_read_only=False,
-        )
-        self._prepared_enabled = False
-        self._prepare_threshold = 1
-        self._cache_cap = 16
-        self._cache = {}
-        self._seen_counts = {}
-        self._next_stmt_id = 0
-        self._in_flight = False
-        self._queries_run = 0
-        self._last_used_at = 0.0
-        self.poisoned = poisoned
-        self.initialized_temps: set[str] = set()
-        self._handler = handler
-
-    def clear_prepared_cache(self) -> None:
-        self._cache.clear()
-
-    async def execute_batch(
-        self,
-        stmts: list[object],
-        *,
-        on_flush: Callable[[object], None] | None = None,
-        stmt_offset: int = 0,
-    ) -> list[object]:
-        _ = stmt_offset
-        res = self._handler(stmts) if self._handler is not None else [_empty_res() for _ in stmts]
-        if on_flush is not None:
-            on_flush(
-                _prim.BatchFlushSummary(
-                    sync_count=1, bytes_sent=4, bytes_recv=4, wall_us=1, statements=()
-                )
-            )
-        return res
-
-
-class _FakeEngine(_prim.PoolEngine):
-    def __init__(
-        self,
-        conn_factory: Callable[[], _FakeConn] | None = None,
-        *,
-        pool_mode: PoolMode = PoolMode.DIRECT,
-        search_path_sql: str | None = None,
-    ) -> None:
-        self.pool_id = id(self)
-        self._dsn_raw = "postgresql://u@localhost/db"
-        self._pool_mode = pool_mode
-        self._search_path_sql = search_path_sql
-        self._prepared_statements = True
-        self._conn_factory = conn_factory or _FakeConn
-        self.flushes: list[object] = []
-        self.released: list[object] = []
-
-    async def acquire(self) -> _FakeConn:
-        return self._conn_factory()
-
-    def release(self, conn: object) -> None:
-        self.released.append(conn)
-
-    def record_flush(self, summary: object) -> None:
-        self.flushes.append(summary)
 
 
 async def test_ddl_compile_wire_helpers_extensions_and_pipeline_branches() -> None:
@@ -326,7 +172,7 @@ async def test_read_write_executor_and_pool_branches() -> None:
     with pytest.raises(TypeError, match="JsonMode"):
         await _exec_re.run_pool_json(_FakeEngine(), q, compiled, mode="bad")  # ty: ignore[invalid-argument-type]
     assert _exec_re._read_first_json_cell(_empty_res()) is None
-    two = _res((_col("j", 114, 0),), [_pack_row(b"{}"), _pack_row(b"{}")], rows_affected=2)
+    two = _res((_col("j", 114, 0),), [b"{}", b"{}"], rows_affected=2)
     with pytest.raises(MultipleResultsError):
         _exec_re._extract_server_json(two, single=True, allow_none=False, compiled=compiled)
     assert (
@@ -433,13 +279,14 @@ async def test_read_write_executor_and_pool_branches() -> None:
     upd_from = pg.update(Room).set(number="1").from_(Dormitory).where(Room.room_id == 1)
     assert _exec_we._is_multi_row_capable_dml(upd_from) is True
 
+    def _copy_err(*_args: object) -> int:
+        raise _wire_err("23505", "dup")
+
     eng_idle_err = _FakeEngine(
         lambda: _FakeConn(
             lambda _s: (_ for _ in ()).throw(_wire_err("23505", "dup")),
             tx_status=b"I",
-            proto=_FakeProto(
-                [(_wp.TAG_ERROR, b"C23505\x00Mdup\x00\x00"), (_wp.TAG_READY_FOR_QUERY, b"I")]
-            ),
+            copy_handler=_copy_err,
         )
     )
     with pytest.raises(PostgresError):
@@ -447,29 +294,19 @@ async def test_read_write_executor_and_pool_branches() -> None:
     with pytest.raises(PostgresError):
         await _exec_we.run_copy_in_standalone(eng_idle_err, Region, [{"code": "A", "name": "B"}])
 
-    # copy_in binary & text format fallback (Guest.email is citext -> OID 0 -> FORMAT text)
-    proto_cp = _FakeProto(
-        [
-            (_wp.TAG_COPY_IN_RESPONSE, b"\x00\x00\x01\x00\x00"),
-            (_wp.TAG_COMMAND_COMPLETE, b"COPY 1\x00"),
-            (_wp.TAG_READY_FOR_QUERY, b"I"),
-        ]
+    # copy_in binary & text format fallback
+    seen_copy_fmts: list[bool] = []
+    c_cp = _FakeConn(
+        copy_handler=lambda _sql, _oids, rows, binary: seen_copy_fmts.append(binary) or len(rows)
     )
-    c_cp = _FakeConn(proto=proto_cp)
     n_cp = await _exec_we.run_copy_in_on_conn(
         c_cp, _FakeEngine(), Region, [{"code": "EU", "name": "Europe"}]
     )
     assert n_cp == 1
+    assert seen_copy_fmts[-1] is True
 
-    proto_txt = _FakeProto(
-        [
-            (_wp.TAG_COPY_IN_RESPONSE, b"\x00\x00\x01\x00\x00"),
-            (_wp.TAG_COMMAND_COMPLETE, b"COPY 1\x00"),
-            (_wp.TAG_READY_FOR_QUERY, b"I"),
-        ]
-    )
     n_txt = await _exec_we.run_copy_in_on_conn(
-        _FakeConn(proto=proto_txt),
+        c_cp,
         _FakeEngine(),
         DoorGateway,
         [{"mac_address": "aa:bb:cc:dd:ee:ff"}],
@@ -521,13 +358,7 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
             elif "json" in sql:
                 out.append(_text_res("[]"))
             elif "dormitory" in sql and "SELECT" in sql:
-                out.append(
-                    _res(
-                        (_col("dormitory_id", 23, 1),),
-                        [_pack_row(struct.pack("!i", 1))],
-                        rows_affected=1,
-                    )
-                )
+                out.append(_res((_col("dormitory_id", 23, 1),), [(1,)], rows_affected=1))
             else:
                 out.append(_int4_res(1, rows_affected=1))
         return out
@@ -553,11 +384,7 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
     assert "ATTACH PARTITION" in await tx.attach_partition(Dormitory, "p2", bounds=bounds)
 
     # tx.copy_in PgWireError path
-    c_cp_err = _FakeConn(
-        proto=_FakeProto(
-            [(_wp.TAG_ERROR, b"C23505\x00Mdup\x00\x00"), (_wp.TAG_READY_FOR_QUERY, b"E")]
-        )
-    )
+    c_cp_err = _FakeConn(copy_handler=lambda *_a: (_ for _ in ()).throw(_wire_err("23505", "dup")))
     tx_cp_err = _exec_tx.Transaction(
         eng, c_cp_err, options=TxOptions(), search_path=None, pool_mode=PoolMode.DIRECT
     )
@@ -597,58 +424,60 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
             h_st = rp_t.add(q)
         assert h_st.one() == (1,)
 
-        # _stream.py:195-201 pre_flushes merged=None + second flush call -> engine.record_flush
-        proto_st = _FakeProto(
-            [
-                (_wp.TAG_PARSE_COMPLETE, b""),
-                (_wp.TAG_BIND_COMPLETE, b""),
-                (_wp.TAG_ROW_DESCRIPTION, _row_desc_payload("x", 23, 1)),
-                (_wp.TAG_DATA_ROW, _pack_row(struct.pack("!i", 1))),
-                (_wp.TAG_COMMAND_COMPLETE, b"SELECT 1\x00"),
-                (_wp.TAG_READY_FOR_QUERY, b"T"),
-            ]
-        )
-        c_st = _FakeConn(_ok_handler, proto=proto_st)
-        out_st = [
-            b
-            async for b in _exec_st.stream_from_tx(
-                c_st,
-                eng,
-                q,
-                compiled,
-                batch_size=1,
-                begin_prefix=[_prim.WireStmt(sql="BEGIN", cacheable=False, silent=True)],
-                local_settings=(),
-                on_done=lambda: None,
-            )
-        ]
-        assert out_st == [[(1,)]]
+        # _stream.py:195-201 pre_flushes + second flush call -> engine.record_flush
+        async def _fake_stream_1(
+            *_args: object, on_flush: Callable[[object], None] | None = None, **_kwargs: object
+        ) -> AsyncGenerator[tuple[tuple[object, ...], list[object]]]:
+            if on_flush is not None:
+                on_flush(
+                    _prim.BatchFlushSummary(
+                        sync_count=1,
+                        wall_us=1,
+                        statements=(_prim.ExecutedStmtInfo(sql="SELECT 1"),),
+                    )
+                )
+            yield (_col("x", 23, 1),), [(1,)]
 
-        # _stream.py:171->174 empty begin_prefix under SQL-cov
-        proto_st2 = _FakeProto(
-            [
-                (_wp.TAG_PARSE_COMPLETE, b""),
-                (_wp.TAG_BIND_COMPLETE, b""),
-                (_wp.TAG_ROW_DESCRIPTION, _row_desc_payload("x", 23, 1)),
-                (_wp.TAG_DATA_ROW, _pack_row(struct.pack("!i", 2))),
-                (_wp.TAG_COMMAND_COMPLETE, b"SELECT 1\x00"),
-                (_wp.TAG_READY_FOR_QUERY, b"T"),
+        async def _fake_stream_2(
+            *_args: object, **_kwargs: object
+        ) -> AsyncGenerator[tuple[tuple[object, ...], list[object]]]:
+            yield (_col("x", 23, 1),), [(2,)]
+
+        orig_sb = _exec_st.stream_query_batches
+        _exec_st.stream_query_batches = _fake_stream_1
+        try:
+            out_st = [
+                b
+                async for b in _exec_st.stream_from_tx(
+                    _FakeConn(_ok_handler),
+                    eng,
+                    q,
+                    compiled,
+                    batch_size=1,
+                    begin_prefix=[_prim.WireStmt(sql="BEGIN", cacheable=False, silent=True)],
+                    local_settings=(),
+                    on_done=lambda: None,
+                )
             ]
-        )
-        out_st2 = [
-            b
-            async for b in _exec_st.stream_from_tx(
-                _FakeConn(_ok_handler, proto=proto_st2),
-                eng,
-                q,
-                compiled,
-                batch_size=1,
-                begin_prefix=[],
-                local_settings=(),
-                on_done=lambda: None,
-            )
-        ]
-        assert out_st2 == [[(2,)]]
+            assert out_st == [[(1,)]]
+
+            _exec_st.stream_query_batches = _fake_stream_2
+            out_st2 = [
+                b
+                async for b in _exec_st.stream_from_tx(
+                    _FakeConn(_ok_handler),
+                    eng,
+                    q,
+                    compiled,
+                    batch_size=1,
+                    begin_prefix=[],
+                    local_settings=(),
+                    on_done=lambda: None,
+                )
+            ]
+            assert out_st2 == [[(2,)]]
+        finally:
+            _exec_st.stream_query_batches = orig_sb
 
         # _keyed_fixpoint: invalid max_rounds, non-convergence, SQL-cov active rounds
         with pytest.raises(QueryBuildError, match="max_rounds"):
@@ -737,24 +566,24 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
         assert res_kf5.rounds == 1
 
     # _stream.py:125->exit: del_state cleared externally before generator exits normally
-    proto_ok = _FakeProto(
-        [
-            (_wp.TAG_PARSE_COMPLETE, b""),
-            (_wp.TAG_BIND_COMPLETE, b""),
-            (_wp.TAG_ROW_DESCRIPTION, _row_desc_payload("x", 23, 1)),
-            (_wp.TAG_DATA_ROW, _pack_row(struct.pack("!i", 1))),
-            (_wp.TAG_COMMAND_COMPLETE, b"SELECT 1\x00"),
-            (_wp.TAG_READY_FOR_QUERY, b"I"),
-        ]
-    )
-    eng_ok_st = _FakeEngine(lambda: _FakeConn(proto=proto_ok))
-    rs_ok = _exec_st.stream_from_pool(eng_ok_st, q, compiled, batch_size=1)
-    first = await rs_ok.__anext__()
-    assert first == [(1,)]
-    assert rs_ok._on_del is not None
-    rs_ok._on_del.clear()
-    rest = [b async for b in rs_ok]
-    assert rest == []
+    async def _fake_pool_stream(
+        *_args: object, **_kwargs: object
+    ) -> AsyncGenerator[tuple[tuple[object, ...], list[object]]]:
+        yield (_col("x", 23, 1),), [(1,)]
+
+    eng_ok_st = _FakeEngine(_FakeConn)
+    orig_sb2 = _exec_st.stream_query_batches
+    _exec_st.stream_query_batches = _fake_pool_stream
+    try:
+        rs_ok = _exec_st.stream_from_pool(eng_ok_st, q, compiled, batch_size=1)
+        first = await rs_ok.__anext__()
+        assert first == [(1,)]
+        assert rs_ok._on_del is not None
+        rs_ok._on_del.clear()
+        rest = [b async for b in rs_ok]
+        assert rest == []
+    finally:
+        _exec_st.stream_query_batches = orig_sb2
 
     # _read_pipeline: in-tx flush with tx._begun=True (no SQL-cov) & standalone non-retryable error
     assert tx._begun is True
@@ -781,18 +610,15 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
 
 async def test_copy_in_text_format_fallback_custom_oid() -> None:
     doc_snippets = importlib.import_module("tests.unit.docs.test_doc_guide_snippets")
-    proto_txt = _FakeProto(
-        [
-            (_wp.TAG_COPY_IN_RESPONSE, b"\x00\x00\x01\x00\x00"),
-            (_wp.TAG_COMMAND_COMPLETE, b"COPY 1\x00"),
-            (_wp.TAG_READY_FOR_QUERY, b"I"),
-        ]
-    )
+    seen_bin: list[bool] = []
     n_txt = await _exec_we.run_copy_in_on_conn(
-        _FakeConn(proto=proto_txt),
+        _FakeConn(
+            copy_handler=lambda _sql, _oids, rows, binary: seen_bin.append(binary) or len(rows)
+        ),
         _FakeEngine(),
         doc_snippets.DirectoryEntry,
         [{"email": "a@b.c", "wing_path": "north.wing"}],
         by_name=True,
     )
     assert n_txt == 1
+    assert seen_bin == [False]
