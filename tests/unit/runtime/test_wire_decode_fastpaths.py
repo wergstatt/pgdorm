@@ -1,6 +1,5 @@
-"""Unit tests for release-build guard and direct PyO3 scalar constructors."""
+"""Unit tests for release-build guard and direct scalar/IR validator constructors."""
 
-import importlib
 import os
 import uuid
 
@@ -8,13 +7,13 @@ import pytest
 
 import pgdorm as pgd
 from bench.metrics import ensure_release_pgdorm
-
-
-@pytest.mark.unit
-def test_is_debug_build_returns_bool() -> None:
-    ext = importlib.import_module("pgdorm._pgdorm")
-    flag = ext.is_debug_build()
-    assert isinstance(flag, bool)
+from pgdorm.model import (
+    PgType,
+    format_storage_param_value,
+    validate_custom_pg_type,
+    validate_pg_operator,
+    validate_storage_param_key,
+)
 
 
 @pytest.mark.unit
@@ -38,23 +37,21 @@ def test_new_uuidv7_stdlib_monotonic() -> None:
 
 
 @pytest.mark.unit
-def test_ir_validator_ffi_exports_and_temporal_type_aliases() -> None:
-    ext = importlib.import_module("pgdorm._pgdorm")
-
-    ext.validate_pg_operator("=")
+def test_ir_validator_exports_and_temporal_type_aliases() -> None:
+    validate_pg_operator("=")
     with pytest.raises(ValueError, match="operator"):
-        ext.validate_pg_operator("invalid op")
+        validate_pg_operator("invalid op")
 
-    assert ext.validate_storage_param("fillfactor", "80") == "80"
-    assert ext.validate_storage_param("fastupdate", "ON") == "on"
-    assert ext.validate_storage_param("mode", "fast") == "'fast'"
+    assert format_storage_param_value(validate_storage_param_key("fillfactor"), "80") == "80"
+    assert format_storage_param_value(validate_storage_param_key("fastupdate"), "ON") == "on"
+    assert format_storage_param_value(validate_storage_param_key("mode"), "fast") == "'fast'"
     with pytest.raises(ValueError, match="storage parameter"):
-        ext.validate_storage_param("Bad-Key", "1")
+        validate_storage_param_key("Bad-Key")
 
-    ext.validate_custom_pg_type("vector(1536)")
+    validate_custom_pg_type("vector(1536)")
     with pytest.raises(ValueError, match="type"):
-        ext.validate_custom_pg_type("not;valid")
+        validate_custom_pg_type("not;valid")
 
-    assert ext.RustPgType.parse("time without time zone").canonical == "time"
-    assert ext.RustPgType.parse("timestamp without time zone").canonical == "timestamp"
-    assert ext.RustPgType.parse("timestamp with time zone").canonical == "timestamptz"
+    assert PgType.parse("time without time zone").canonical == "time"
+    assert PgType.parse("timestamp without time zone").canonical == "timestamp"
+    assert PgType.parse("timestamp with time zone").canonical == "timestamptz"

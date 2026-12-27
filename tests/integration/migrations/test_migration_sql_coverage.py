@@ -1,6 +1,5 @@
 """Live integration tests closing reachable SQL AST coverage branches in `pgdorm.migrate`."""
 
-import importlib
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -11,6 +10,7 @@ import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 import pgdorm.migrate._exec as pgm_exec
 from pgdorm import typing as pgt
+from pgdorm.query._internal import CompiledDdl
 from pgdorm.testing import PgContainerInfo, SqlCoverageConfig, SqlCoverageRecorder, TestDB
 from tests.test_support.dorm import (
     Dormitory,
@@ -21,8 +21,6 @@ from tests.test_support.dorm import (
     StageGuestFeed,
 )
 from tests.test_support.onboarding import load_sql_schema
-
-_RUST_DDL = importlib.import_module("pgdorm._pgdorm").RustCompiledDdl
 
 pytestmark = pytest.mark.integration
 
@@ -64,9 +62,9 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
             columns=["email"],
         )
         async with single_pool.transaction() as tx:
-            for ddl in _RUST_DDL.create_table_from_ir(neighbor_spec):
-                await tx._rust.execute_ddl(ddl)
-            await tx._rust.execute_ddl(_RUST_DDL.create_index(idx_spec))
+            for ddl in CompiledDdl.create_table_from_ir(neighbor_spec):
+                await tx._execute_ddl(ddl)
+            await tx._execute_ddl(CompiledDdl.create_index(idx_spec))
 
         pgm_catalog.clear_canon_cache()
         desired = pgm_catalog.snapshot_from_tables(Room, schema=pg_db.schema)
@@ -257,19 +255,19 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
 
         async with pg_db.transaction() as tx:
             for spec in (managed_reg, ext_reg, managed_dorm, ext_dorm):
-                for ddl in _RUST_DDL.create_table_from_ir(spec):
-                    await tx._rust.execute_ddl(ddl)
+                for ddl in CompiledDdl.create_table_from_ir(spec):
+                    await tx._execute_ddl(ddl)
             # Enable RLS + policy in BOTH schemas so polrelid = ANY($1) hits TRUE and FALSE.
             for sch in (pg_db.schema, other_schema):
-                await tx._rust.execute_ddl(_RUST_DDL.enable_rls(sch, "region", False))
+                await tx._execute_ddl(CompiledDdl.enable_rls(sch, "region", False))
                 await pgdm.apply_ddl(
                     tx,
                     pgdm.CreatePolicy(table="region", name="p_all", using=pgd.lit(True)),
                     schema=sch,
                 )
             # Drop a column on external target so _resolve_external_fk_targets hits attisdropped.
-            await tx._rust.execute_ddl(
-                _RUST_DDL.drop_column(other_schema, "region", "parent_region_id")
+            await tx._execute_ddl(
+                CompiledDdl.drop_column(other_schema, "region", "parent_region_id")
             )
 
         # Add unmanaged GIN index, expression+DESC index, opclass index, constraint trigger,
@@ -320,7 +318,7 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
         async with pg_db.transaction() as tx:
             for step in fk_plan.steps:
                 assert isinstance(step.action, pgm_catalog.DdlAction)
-                await tx._rust.execute_ddl(step.action.ddl)
+                await tx._execute_ddl(step.action.ddl)
 
         with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
             cross_fks = await pgm_catalog.find_live_cross_boundary_fks(pg_db, (pg_db.schema,))

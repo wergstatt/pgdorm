@@ -249,11 +249,19 @@ async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None
             f_status,
         ),
     )
+    import importlib
+
+    exec_mod = importlib.import_module("pgdorm.runtime._exec")
+
+    async def _exec_hydrated(compiled: object, carrier: type[object]) -> object:
+        res = await exec_mod.execute_standalone_compiled(pg_db._engine, compiled)
+        return exec_mod.hydrate_result(res, carrier)
+
     strict_booking_carrier = type(
         "_StrictBookingCarrier", (), {"__pg_nested_plan__": strict_booking_plan}
     )
     with pytest.raises(ValueError, match="Non-optional nested table field Booking"):
-        await pg_db._rust.execute_compiled(compiled_null, hydrate_cls=strict_booking_carrier)
+        await _exec_hydrated(compiled_null, strict_booking_carrier)
 
     strict_status_plan = (
         *orig_plan[:5],
@@ -267,7 +275,7 @@ async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None
         "_StrictStatusCarrier", (), {"__pg_nested_plan__": strict_status_plan}
     )
     with pytest.raises(ValueError, match="Non-optional nested TypeTable field BookingStatusType"):
-        await pg_db._rust.execute_compiled(compiled_null, hydrate_cls=strict_status_carrier)
+        await _exec_hydrated(compiled_null, strict_status_carrier)
 
     # 2. TypeTable OID drift guard (wire text column where int4 TypeTable PK is expected).
     bad_tt_plan = (
@@ -281,7 +289,7 @@ async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None
     bad_tt_carrier = type("_BadTtCarrier", (), {"__pg_nested_plan__": bad_tt_plan})
     compiled_text = pg_db._compile(pgd.select(Room).columns(Room.number))
     with pytest.raises(ValueError, match="Schema drift hydrating TypeTable BookingStatusType"):
-        await pg_db._rust.execute_compiled(compiled_text, hydrate_cls=bad_tt_carrier)
+        await _exec_hydrated(compiled_text, bad_tt_carrier)
 
     # 3. Nested Table OID drift guard after out-of-band ALTER COLUMN TYPE.
     class _BookingDorm(BaseModel):

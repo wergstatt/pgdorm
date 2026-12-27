@@ -1,6 +1,5 @@
 """Unit tests for closed-world FK lints, model soundness checks, and typed `pg.setting`."""
 
-import importlib
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
@@ -117,8 +116,9 @@ def test_logical_fk_validation_naming_indexes_and_zero_ddl_fk() -> None:
     assert sum(1 for ix in ir.indexes if ix.columns == ("explicit_partial_auth_user_id",)) == 1
 
     # Zero physical FOREIGN KEY DDL for logical FKs, auto-indexes emitted with dedup
-    ddl_mod = importlib.import_module("pgdorm._pgdorm")
-    ddls = [d.sql for d in ddl_mod.RustCompiledDdl.create_table_from_ir(ir)]
+    from pgdorm.query._internal import CompiledDdl
+
+    ddls = [d.sql for d in CompiledDdl.create_table_from_ir(ir)]
     create_table_sql = ddls[0]
     assert "REFERENCES auth.auth_user" not in create_table_sql
     assert "REFERENCES legacy.legacy_customer" not in create_table_sql
@@ -451,13 +451,11 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
     assert "nullif" not in c_int_raw.sql
 
     c_int_req = s_int.current(missing_ok=False, empty_as_null=False)
-    assert (
-        c_int_req._rust.to_ddl_sql() == "cast(current_setting('app.dormitory_id', FALSE) AS BIGINT)"
-    )
+    assert c_int_req.to_ddl_sql() == "cast(current_setting('app.dormitory_id', FALSE) AS BIGINT)"
 
     c_int_empty = s_int.current(empty_as_null=True)
     assert (
-        c_int_empty._rust.to_ddl_sql()
+        c_int_empty.to_ddl_sql()
         == "cast(nullif(current_setting('app.dormitory_id', TRUE), '') AS BIGINT)"
     )
 

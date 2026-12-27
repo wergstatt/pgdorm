@@ -1,4 +1,3 @@
-import importlib
 import json
 import sys
 from collections.abc import Mapping
@@ -38,10 +37,9 @@ def test_typed_jsonb_columns_validation_hydration_and_pydantic_fastapi() -> None
     assert MemberProfile.payload.pg_type == "jsonb"
     assert MemberProfile.plain_union.nullable is True
 
-    ddl_mod = importlib.import_module("pgdorm._pgdorm")
-    ddls = [
-        d.sql for d in ddl_mod.RustCompiledDdl.create_table_from_ir(MemberProfile._to_ir_spec())
-    ]
+    from pgdorm.query._internal import CompiledDdl
+
+    ddls = [d.sql for d in CompiledDdl.create_table_from_ir(MemberProfile._to_ir_spec())]
     assert any("prefs JSONB NOT NULL" in s for s in ddls)
     assert any("USING gin (prefs)" in s for s in ddls)
     assert any("USING gin (prefs jsonb_path_ops)" in s for s in ddls)

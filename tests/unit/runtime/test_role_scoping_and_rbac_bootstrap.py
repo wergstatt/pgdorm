@@ -71,7 +71,7 @@ def _stub_pool[P](
     owns_pool: bool = True,
 ) -> P:
     inst = pool_cls.__new__(pool_cls)
-    inst._rust = rust_handle  # ty: ignore[missing-attribute]
+    inst._engine = rust_handle  # ty: ignore[missing-attribute]
     inst._search_path = search_path  # ty: ignore[missing-attribute]
     inst._pool_mode = pool_mode  # ty: ignore[missing-attribute]
     inst._owns_pool = owns_pool  # ty: ignore[missing-attribute]

@@ -152,7 +152,9 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     batch_mod = importlib.import_module("pgdorm.migrate._exec._batch")
     is_dup = batch_mod.is_duplicate_role_error
     run_role = batch_mod.run_idempotent_create_role
-    ddl = pgd._pgdorm.RustCompiledDdl.create_role("concurrent_worker_role")
+    from pgdorm.query._internal import CompiledDdl
+
+    ddl = CompiledDdl.create_role("concurrent_worker_role")
 
     assert is_dup(_FakePgError("42710", 'role "x" already exists')) is True
     assert (

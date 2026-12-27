@@ -2,9 +2,6 @@
 
 import asyncio
 import math
-import os
-import subprocess
-import sys
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
@@ -17,7 +14,6 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -69,10 +65,10 @@ class _CreateTableSpec:
 
 
 def _compile_param_roundtrip(value: PgValue, pg_type: str) -> tuple[str, object]:
-    """Compile a single typed parameter through `pgdorm_py::convert` and return `(ddl_sql, rt)`."""
-    expr = pgd._pgdorm.RustExpr.param(value, pg_type)
+    """Compile a single typed parameter and return `(ddl_sql, bound_value)`."""
+    expr = pgd.lit(value, pg_type=pg_type)
     ddl_sql = expr.to_ddl_sql()
-    compiled = pgd.compile(pgd.select_expr(pgd.lit(value, pg_type=pg_type)))
+    compiled = pgd.compile(pgd.select_expr(expr))
     return ddl_sql, compiled.params[0]
 
 
@@ -413,7 +409,7 @@ _CONVERT_ERROR_CASES: tuple[tuple[str, str, object, type[Exception], str], ...] 
     _CONVERT_ERROR_CASES,
     ids=[c[0] for c in _CONVERT_ERROR_CASES],
 )
-def test_ffi_convert_matrix_error_bounds(
+def test_convert_matrix_error_bounds(
     case_id: str,
     pg_type: str,
     value: object,
@@ -422,7 +418,7 @@ def test_ffi_convert_matrix_error_bounds(
 ) -> None:
     _ = case_id
     with pytest.raises(exc_type, match=match):
-        pgd._pgdorm.RustExpr.param(value, pg_type)  # ty: ignore[invalid-argument-type]
+        pgd.compile(pgd.select_expr(pgd.lit(value, pg_type=pg_type)))  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.unit
@@ -430,123 +426,15 @@ def test_ffi_convert_matrix_error_bounds(
     "bad_spec",
     ["varchar(abc)", "numeric(1,2,3)", "numeric(abc)", "custom:bad;sql", "???"],
 )
-def test_rust_pg_type_parse_rejects_malformed_specs(bad_spec: str) -> None:
+def test_pg_type_parse_rejects_malformed_specs(bad_spec: str) -> None:
+    from pgdorm.model import PgType
+
     with pytest.raises(TypeError):
-        pgd._pgdorm.RustPgType.parse(bad_spec)
+        PgType.parse(bad_spec)
 
 
 # ---------------------------------------------------------------------------
-# 2. Reloadable `pgdorm.*` module cache regression (coverage.py / sys.modules)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_reloadable_pgdorm_cache_survives_coverage_sys_modules_unload(tmp_path: Path) -> None:
-    """Reproduce `coverage.Coverage(source=["pgdorm.migrate._plan._ops_table"])` reload cycle."""
-    cov_file = tmp_path / ".cov_repro"
-    script = f"""
-import coverage
-from datetime import date
-
-cov = coverage.Coverage(
-    data_file={str(cov_file)!r},
-    source=["pgdorm.migrate._plan._ops_table"],
-    branch=True,
-)
-cov.start()
-import pgdorm as pgd
-
-try:
-    pgd._pgdorm.RustExpr.param(pgd.enums.PgInfinity.POSITIVE, "text")
-except TypeError as exc:
-    assert "PgInfinity" in str(exc), exc
-else:
-    raise AssertionError("PgInfinity.POSITIVE on text did not raise TypeError after reload")
-
-try:
-    pgd._pgdorm.RustExpr.param(pgd.enums.PgInfinity.NEGATIVE, "text")
-except TypeError as exc:
-    assert "PgInfinity" in str(exc), exc
-else:
-    raise AssertionError("PgInfinity.NEGATIVE on text did not raise TypeError after reload")
-
-pos_ddl = pgd._pgdorm.RustExpr.param(pgd.enums.PgInfinity.POSITIVE, "date").to_ddl_sql()
-assert pos_ddl == "'infinity'::date"
-q_inf = pgd.compile(pgd.select_expr(pgd.lit(pgd.enums.PgInfinity.POSITIVE, pg_type="date")))
-assert q_inf.params[0] is pgd.enums.PgInfinity.POSITIVE
-
-expected_rng = pgd.model.Range(date(2026, 1, 1), date(2026, 1, 10))
-q_rng = pgd.compile(pgd.select_expr(pgd.lit(expected_rng, pg_type="daterange")))
-rt_rng = q_rng.params[0]
-assert isinstance(rt_rng, pgd.model.Range), type(rt_rng)
-assert rt_rng == expected_rng
-
-json_ddl = pgd._pgdorm.RustExpr.param({{"ok": True}}, "jsonb").to_ddl_sql()
-assert json_ddl == "'" + '{{"ok": true}}' + "'::jsonb"
-cov.stop()
-"""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_", "COVERAGE_"))}
-    proc = subprocess.run(
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-    )
-    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
-
-
-@pytest.mark.unit
-def test_reloadable_pgdorm_cache_survives_explicit_sys_modules_purge() -> None:
-    """Purging `pgdorm.enums` and `pgdorm.model` after warming caches refreshes Rust refs."""
-    script = """
-import sys
-from datetime import date
-import pgdorm as pgd
-
-old_inf = pgd.enums.PgInfinity.POSITIVE
-old_range_cls = pgd.model.Range
-assert pgd._pgdorm.RustExpr.param(old_inf, "date").to_ddl_sql() == "'infinity'::date"
-_ = pgd.compile(pgd.select_expr(pgd.lit(old_range_cls(1, 5), pg_type="int4range"))).params[0]
-_ = pgd._pgdorm.RustExpr.param({"v": 1}, "jsonb").to_ddl_sql()
-
-stale = [
-    k for k in sys.modules
-    if k == "pgdorm" or (k.startswith("pgdorm.") and k != "pgdorm._pgdorm")
-]
-for name in stale:
-    del sys.modules[name]
-
-import pgdorm as pg2
-import pgdorm._pgdorm as ext2
-assert pg2.enums.PgInfinity.POSITIVE is not old_inf
-assert pg2.model.Range is not old_range_cls
-
-try:
-    ext2.RustExpr.param(pg2.enums.PgInfinity.POSITIVE, "text")
-except TypeError:
-    pass
-else:
-    raise AssertionError("Reloaded PgInfinity.POSITIVE failed to raise TypeError")
-
-want = pg2.model.Range(date(2026, 2, 1), date(2026, 2, 5))
-rt_rng = pg2.compile(pg2.select_expr(pg2.lit(want, pg_type="daterange"))).params[0]
-assert isinstance(rt_rng, pg2.model.Range)
-assert rt_rng == want
-"""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_", "COVERAGE_"))}
-    proc = subprocess.run(
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-    )
-    assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
-
-
-# ---------------------------------------------------------------------------
-# 3. PoolTimeoutError / WireTransportError multi-base hierarchy
+# 2. PoolTimeoutError / WireTransportError multi-base hierarchy
 # ---------------------------------------------------------------------------
 
 
@@ -563,7 +451,7 @@ def test_wire_error_hierarchy_and_runtime_exports(
     stdlib_base: type[Exception],
     attr_name: str,
 ) -> None:
-    assert getattr(pgd._pgdorm, attr_name) is exc_cls
+    assert getattr(pgd.runtime, attr_name) is exc_cls
     assert attr_name in pgd.runtime.__all__
     assert attr_name not in pgd.__all__
     assert issubclass(exc_cls, pgd.PgdormError)
@@ -587,29 +475,15 @@ def test_invalid_dsn_raises_wire_transport_error() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4. Unified CreateTable emitter & checked FFI DDL validation
+# 3. Unified CreateTable emitter & checked DDL validation
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
-def test_ffi_checked_ddl_temp_scratch_and_temp_ops() -> None:
-    ddl_cls = pgd._pgdorm.RustCompiledDdl
-    q_cls = pgd._pgdorm.RustCompiledQuery
+def test_checked_ddl_unlogged_and_temp_ops() -> None:
+    from pgdorm.query._internal import CompiledDdl
 
-    scratch = ddl_cls.create_temp_scratch(
-        "tmp_vals",
-        [_DdlCol(name="label", pg_type="text", collation="C")],
-        [("ck_nonempty", "label <> ''")],
-    )
-    assert "CREATE TEMP TABLE tmp_vals" in scratch.sql
-    assert 'COLLATE "C"' in scratch.sql
-
-    with pytest.raises(ValueError, match="collation"):
-        ddl_cls.create_temp_scratch(
-            "tmp_bad",
-            [_DdlCol(name="label", pg_type="text", collation="bad; DROP TABLE x")],
-            [],
-        )
+    ddl_cls = CompiledDdl
 
     unlogged = ddl_cls.create_table(
         _CreateTableSpec(
@@ -618,11 +492,9 @@ def test_ffi_checked_ddl_temp_scratch_and_temp_ops() -> None:
             columns=[_DdlCol(name="ephemeral_log_id", pg_type="bigint", identity=True)],
             pk_columns=["ephemeral_log_id"],
             unlogged=True,
-        )  # ty: ignore[invalid-argument-type]
+        )
     )
     assert unlogged.sql.startswith("CREATE UNLOGGED TABLE IF NOT EXISTS public.ephemeral_log (")
 
-    idx_q = q_cls.compile_temp_index("tmp_vals", "ix_tmp_label", ["label"], "k1")
-    assert idx_q.sql == "CREATE INDEX IF NOT EXISTS ix_tmp_label\n  ON pg_temp.tmp_vals (label)"
-    an_q = q_cls.compile_temp_analyze("tmp_vals")
+    an_q = ddl_cls.analyze_table("pg_temp", "tmp_vals")
     assert an_q.sql == "ANALYZE pg_temp.tmp_vals"

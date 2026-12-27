@@ -1,4 +1,3 @@
-import importlib
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
@@ -162,7 +161,7 @@ def test_range_contains_scalar_binds_element_type_and_positional_range(
     q_scalar = pgd.compile(pgd.select(Booking).where(Booking.stay.contains(d_start)))
     assert "stay @> $1" in q_scalar.sql
     assert q_scalar.param_types == ("DATE",)
-    assert Booking.stay.contains(d_start)._rust.to_ddl_sql() == "stay @> '2026-03-01'::date"
+    assert Booking.stay.contains(d_start).to_ddl_sql() == "stay @> '2026-03-01'::date"
 
     q_range = pgd.compile(
         pgd.select(Booking).where(Booking.stay.contains(pgd.Range(d_start, d_end)))
@@ -188,7 +187,7 @@ def test_range_contains_scalar_binds_element_type_and_positional_range(
         owner=Region,
         spec=pgd.col(),
     )
-    assert num_col.contains(Decimal("12.50"))._rust.to_ddl_sql() == "bounds @> 12.50"
+    assert num_col.contains(Decimal("12.50")).to_ddl_sql() == "bounds @> 12.50"
 
     ts_col: Col[pgd.Range[pgd.Timestamp]] = Col(
         name="active_span",
@@ -197,7 +196,7 @@ def test_range_contains_scalar_binds_element_type_and_positional_range(
         spec=pgd.col(),
     )
     assert (
-        ts_col.contains(datetime(2026, 3, 1, 9, 30))._rust.to_ddl_sql()
+        ts_col.contains(datetime(2026, 3, 1, 9, 30)).to_ddl_sql()
         == "active_span @> '2026-03-01 09:30:00'::timestamp"
     )
     assert num_resolved.pg_type == "numrange"
@@ -207,7 +206,7 @@ def test_lit_none_emits_untyped_sql_null_literal() -> None:
     null_lit = pgd.lit(None)
     assert null_lit._is_null_lit is True
     assert null_lit._pg_type is None
-    assert null_lit._rust.to_ddl_sql() == "NULL"
+    assert null_lit.to_ddl_sql() == "NULL"
 
     q_sel = pgd.compile(pgd.select(Guest).columns(Guest.guest_id, pgd.lit(None)))
     assert "SELECT guest_id, NULL" in q_sel.sql
@@ -278,7 +277,9 @@ def test_extension_toolkit_custom_index_ops_and_registry_extensions() -> None:
     assert Extension("vector", schema="public", version="0.8.0") == PGVECTOR
     assert InfixOp("~+", returns=bool).symbol == "~+"
 
-    ddl_cls = importlib.import_module("pgdorm._pgdorm").RustCompiledDdl
+    from pgdorm.query._internal import CompiledDdl
+
+    ddl_cls = CompiledDdl
     ddls = [d.sql for d in ddl_cls.create_table_from_ir(VectorDoc._to_ir_spec())]
     assert any("USING hnsw" in s and "vector_l2_ops" in s and "m = 16" in s for s in ddls)
     assert any("WHERE is_active" in s for s in ddls)
@@ -305,7 +306,7 @@ def test_extension_toolkit_custom_index_ops_and_registry_extensions() -> None:
     assert "&&" in q_op.sql
 
     carrier = VectorDoc.embedding.op(L2_DIST, sub_expr)
-    assert carrier._rust_for_search_path("alt_schema") is not None
+    assert pgd.compile(pgd.select(VectorDoc).columns(carrier), search_path="alt_schema").sql
 
     assert required_extensions((VectorDoc, TrigramDoc)) == ("vector", "postgis", "pg_trgm")
     assert required_extensions((ScheduleSlot, ScheduleBooking)) == ("btree_gist",)
@@ -379,7 +380,9 @@ def test_extension_toolkit_custom_index_ops_and_registry_extensions() -> None:
 
 
 def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
-    ddl_cls = importlib.import_module("pgdorm._pgdorm").RustCompiledDdl
+    from pgdorm.query._internal import CompiledDdl
+
+    ddl_cls = CompiledDdl
     booking_ddls = [d.sql for d in ddl_cls.create_table_from_ir(ScheduleBooking._to_ir_spec())]
     assert any("PERIOD during" in s and "FOREIGN KEY" in s for s in booking_ddls)
     assert any("EXCLUDE USING gist" in s and "WHERE (confirmed)" in s for s in booking_ddls)

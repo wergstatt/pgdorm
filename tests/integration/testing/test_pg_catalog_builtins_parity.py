@@ -1,6 +1,5 @@
-"""Live PostgreSQL 19 `pg_catalog.pg_proc` parity tests for Rust built-in metadata."""
+"""Live PostgreSQL 19 `pg_catalog.pg_proc` parity tests for built-in function metadata."""
 
-import importlib
 import re
 from datetime import date
 from decimal import Decimal
@@ -10,11 +9,12 @@ import pytest
 
 import pgdorm as pgd
 import pgdorm.migrate._catalog as pgm_catalog
+from pgdorm import model as pgm
 from pgdorm import typing as pgt
 from pgdorm._compat import frozendict
 from pgdorm.testing import TestDB
 
-_PGDORM_EXT = importlib.import_module("pgdorm._pgdorm")
+_PGDORM_EXT = pgm
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=19")]
 
@@ -253,7 +253,7 @@ async def test_pg19_catalog_builtins_exhaustive_parity(dorm_db: TestDB) -> None:
 
     builtins = _PGDORM_EXT.builtin_functions()
     assert builtins
-    assert type(builtins[0]).__name__ == "RustBuiltinFunc"
+    assert type(builtins[0]).__name__ == "BuiltinFunc"
     builtin_map = {fn.name: fn for fn in builtins}
     deceptive = set(_PGDORM_EXT.deceptive_stable_builtins())
     session_mut = set(_PGDORM_EXT.session_mutating_builtins())

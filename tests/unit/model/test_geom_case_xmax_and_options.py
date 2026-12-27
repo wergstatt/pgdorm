@@ -203,7 +203,7 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
 
     between_sub = sub.between(False, True)
     assert "BETWEEN" in pgd.compile(pgd.select(Guest).where(between_sub)).sql
-    assert between_sub._rust_for_search_path("ops") is not None
+    assert "BETWEEN" in pgd.compile(pgd.select(Guest).where(between_sub), search_path="ops").sql
 
     with pytest.raises(ValueError, match="Invalid SQL function name"):
         build_func_expr("bad;name", ())
@@ -211,7 +211,7 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
         pgd.coalesce(Guest.first_name)
     assert pgd.greatest(1, 2)._pg_type is None
     assert Guest.first_name.alias("fn").name == "fn"
-    named_col = NamedExpr(Guest.first_name._rust_col(), col_ref=("guest", "first_name"))
+    named_col = NamedExpr(Guest.first_name._as_expr_node(), col_ref=("guest", "first_name"))
     assert named_col.name == "first_name"
     assert repr(pgd.UNSET) == "UNSET"
     assert (
@@ -592,7 +592,7 @@ def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
     # Expr.in_any subquery recompile path + typed param binder propagation
     sub_flag = pgd.exists(pgd.select(Guest))
     in_sub = sub_flag.in_any(pgd.param("flags", list[bool]))
-    assert in_sub._rust_for_search_path("ops") is not None
+    assert pgd.compile(pgd.select_expr(in_sub), search_path="ops").sql
     in_expr = pgd.coalesce(Guest.email, "a@b.c").in_any(pgd.param("es", list[Email]))
     assert len(in_expr._slot_binders) == 1
 

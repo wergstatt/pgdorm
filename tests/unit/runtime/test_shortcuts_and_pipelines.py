@@ -314,7 +314,6 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
 
 
 async def test_active_traces_contextvar_isolation_and_read_tx_lifecycle() -> None:
-    ext = importlib.import_module("pgdorm._pgdorm")
     trace_mod = importlib.import_module("pgdorm.runtime._primitives._trace")
     tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
     active_traces = trace_mod._ACTIVE_TRACES
@@ -322,12 +321,12 @@ async def test_active_traces_contextvar_isolation_and_read_tx_lifecycle() -> Non
     assert active_traces.get() == ()
 
     async def _task(idx: int) -> tuple[int, int]:
-        rec_outer = ext.RustTraceRecorder()
+        rec_outer = trace_mod.TraceRecorder()
         tok_outer = active_traces.set((*active_traces.get(), rec_outer))
         try:
             await asyncio.sleep(0)
             outer_len = len(active_traces.get())
-            rec_inner = ext.RustTraceRecorder()
+            rec_inner = trace_mod.TraceRecorder()
             tok_inner = active_traces.set((*active_traces.get(), rec_inner))
             try:
                 await asyncio.sleep(0)

@@ -1,5 +1,4 @@
 import dataclasses
-import importlib
 from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
@@ -431,10 +430,9 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
     assert explicit.prefs == ProfilePrefs(theme="dark")
     dto = pgd.Create(StageStayMemoType, author=7)
     assert dto.prefs is pgd.UNSET
-    ddl_mod = importlib.import_module("pgdorm._pgdorm")
-    ddls = [
-        d.sql for d in ddl_mod.RustCompiledDdl.create_table_from_ir(StageStayMemoType._to_ir_spec())
-    ]
+    from pgdorm.query._internal import CompiledDdl
+
+    ddls = [d.sql for d in CompiledDdl.create_table_from_ir(StageStayMemoType._to_ir_spec())]
     assert any("prefs JSONB NOT NULL DEFAULT '{}'::jsonb" in s for s in ddls)
     assert any("USING gist (center)" in s for s in ddls)
     assert any("USING gist (bounds)" in s for s in ddls)

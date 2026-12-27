@@ -315,7 +315,7 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
     e_sub_pre = Room.amenities.array_prepend(cast(Any, sub_name))
     e_sub_cat = Room.amenities.array_cat(cast(Any, sub_arr))
     for expr in (e_sub_app, e_sub_pre, e_sub_cat):
-        assert expr._rust_for_search_path("tenant_a") is not None
+        assert pgd.compile(pgd.select(Room).columns(expr), search_path="tenant_a").sql
 
     # Untyped array expression (pg_type=None) infers element/array types cleanly.
     untyped: Any = pgd.func("coalesce", Room.amenities, Room.amenities)
@@ -370,7 +370,7 @@ def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
 
     sub_name = pgd.subquery(pgd.select(Guest).columns(Guest.first_name).limit(1))
     e_sub = pgd.concat_template(t"hi {sub_name}")
-    assert e_sub._rust_for_search_path("tenant_a") is not None
+    assert pgd.compile(pgd.select_expr(e_sub), search_path="tenant_a").sql
 
     # like_template / ilike_template: static wildcards preserved; interpolated values escaped.
     prefix = "100%_vip"
@@ -385,7 +385,7 @@ def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
 
     # Subquery carrier recompile on like_template.
     e_sub_like = sub_name.like_template(t"{prefix}%")
-    assert e_sub_like._rust_for_search_path("tenant_a") is not None
+    assert pgd.compile(pgd.select_expr(e_sub_like), search_path="tenant_a").sql
 
     # Guardrails: reject bare str, format_spec/conversion, None, unsupported types, Settings.
     with pytest.raises(TypeError, match="PEP 750 t-string Template"):

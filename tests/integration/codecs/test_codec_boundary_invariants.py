@@ -113,7 +113,7 @@ async def test_ddl_daterange_with_pg_infinity_emits_infinity_literal(pg_db: Test
         lower_inc=True,
         upper_inc=False,
     )
-    ddl_sql = pgd.lit(rng, pg_type="daterange")._rust.to_ddl_sql()
+    ddl_sql = pgd.lit(rng, pg_type="daterange").to_ddl_sql()
     assert ddl_sql == "'[-infinity,2025-01-01)'::daterange"
 
 
@@ -184,9 +184,9 @@ async def test_pg_lsn_xid8_and_tid_binary_arrays_json_and_validation(pg_db: Test
     assert server_json["lsns"][1] == "FFFFFFFF/FFFFFFFF"
 
     # DDL literal formatting
-    assert pgd.lit(max_u64, pg_type="xid8")._rust.to_ddl_sql() == f"'{max_u64}'::xid8"
-    assert pgd.lit("16/16b3748", pg_type="pg_lsn")._rust.to_ddl_sql() == "'16/16B3748'::pg_lsn"
-    assert pgd.lit((42, 7), pg_type="tid")._rust.to_ddl_sql() == "'(42,7)'::tid"
+    assert pgd.lit(max_u64, pg_type="xid8").to_ddl_sql() == f"'{max_u64}'::xid8"
+    assert pgd.lit("16/16b3748", pg_type="pg_lsn").to_ddl_sql() == "'16/16B3748'::pg_lsn"
+    assert pgd.lit((42, 7), pg_type="tid").to_ddl_sql() == "'(42,7)'::tid"
 
     # Reject booleans and malformed literals cleanly
     with pytest.raises(TypeError, match="boolean"):
@@ -231,7 +231,7 @@ async def test_pg19_oid8_binary_arrays_json_and_ddl(pg_db: TestDB) -> None:
     server_json = json.loads(await pg_db.json_one(q, mode=JsonMode.SERVER))
     assert server_json == {"small": "42", "big": str(max_u64), "arr": ["0", "42", str(max_u64)]}
 
-    assert pgd.lit(42, pg_type="oid8")._rust.to_ddl_sql() == "42::oid8"
-    assert pgd.lit(max_u64, pg_type="oid8")._rust.to_ddl_sql() == f"'{max_u64}'::oid8"
+    assert pgd.lit(42, pg_type="oid8").to_ddl_sql() == "42::oid8"
+    assert pgd.lit(max_u64, pg_type="oid8").to_ddl_sql() == f"'{max_u64}'::oid8"
     with pytest.raises(TypeError, match="boolean"):
         pgd.lit(True, pg_type="oid8")

@@ -229,12 +229,12 @@ async def test_rust_trace_recorder_multi_pool_and_lazy_trace_import(
         dorm_db.dsn, max_size=1, search_path=dorm_db.schema, pool_mode=pg_info.pool_mode
     )
     try:
-        # Warm _trace via public p1.trace() and verify multi-pool RustTraceRecorder filtering.
+        # Warm _trace via public p1.trace() and verify multi-pool TraceRecorder filtering.
         async with p1.trace() as warm_tr:
             recorder_cls = type(warm_tr._recorder)
         cvar = sys.modules["pgdorm.runtime._primitives._trace"]._ACTIVE_TRACES
-        rec_both = recorder_cls([p1._rust, p2._rust])
-        rec_p1 = recorder_cls(p1._rust)
+        rec_both = recorder_cls([p1._engine, p2._engine])
+        rec_p1 = recorder_cls(p1._engine)
         rec_none = recorder_cls([])
         rec_all = recorder_cls(None)
         token = cvar.set((rec_both, rec_p1, rec_none, rec_all))

@@ -4,6 +4,7 @@ import pytest
 from pydantic import TypeAdapter
 
 import pgdorm as pgd
+from pgdorm.query._internal import CompiledDdl
 from tests.test_support.dorm import Dormitory, Guest, Species
 from tests.test_support.external_fk_fixtures import AuthUser
 
@@ -65,7 +66,7 @@ def test_table_and_type_table_comments_ir_ddl_erd_and_validation() -> None:
         HIGH = 2
 
     assert AlertType.__pg_comment__ == "Alert severities"
-    ddl_cls = pgd._pgdorm.RustCompiledDdl
+    ddl_cls = CompiledDdl
     tt_spec = AlertType._to_ir_spec()
     assert tt_spec.comment == "Alert severities"
     tt_ddls = [d.sql for d in ddl_cls.create_table_from_ir(tt_spec)]
@@ -142,7 +143,7 @@ def test_table_and_type_table_comments_ir_ddl_erd_and_validation() -> None:
 
 
 def test_compiled_ddl_comment_helpers_and_ir_guardrails() -> None:
-    ddl_cls = pgd._pgdorm.RustCompiledDdl
+    ddl_cls = CompiledDdl
     assert (
         ddl_cls.comment_on_table("dorm", "room", "Room's note").sql
         == "COMMENT ON TABLE dorm.room IS 'Room''s note'"

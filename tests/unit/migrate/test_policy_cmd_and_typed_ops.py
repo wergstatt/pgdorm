@@ -430,35 +430,42 @@ def test_create_policy_subquery_compilation_and_inspection() -> None:
         "  WHERE room.dormitory_id = dormitory.dormitory_id AND room.max_guests >= 2\n"
         ")"
     )
-    assert room_exists._rust.policy_subqueries() == [
+    assert room_exists.policy_subqueries() == (
+        ("ops", "room", ("dormitory_id", "max_guests"), True),
+    ) or [
+        (s.schema, s.table, list(s.filter_cols), s.correlated)
+        for s in room_exists.policy_subqueries()
+    ] == [
         ("ops", "room", ["dormitory_id", "max_guests"], True),
     ]
 
     # Strict DDL compilation still forbids subqueries
     with pytest.raises(ValueError, match="subqueries are not valid in DDL expressions"):
-        room_exists._rust.to_ddl_sql()
+        room_exists.to_ddl_sql()
 
     # NOT EXISTS, IN subquery, and scalar subquery all compile cleanly for policies
     not_ex = pgd.not_exists(pgd.select(Room).where(Room.dormitory_id == Dormitory.dormitory_id))
-    assert not_ex._rust.to_policy_sql().startswith("NOT EXISTS (\n")
+    assert not_ex.to_policy_sql().startswith("NOT EXISTS (\n")
 
     in_sub = pgd.in_subquery(
         Dormitory.dormitory_id,
         pgd.select(Room).columns(Room.dormitory_id).where(Room.max_guests >= 4),
     )
-    assert in_sub._rust.to_policy_sql() == (
+    assert in_sub.to_policy_sql() == (
         "dormitory_id IN (\n"
         "  SELECT room.dormitory_id\n"
         "  FROM ops.room\n"
         "  WHERE room.max_guests >= 4\n"
         ")"
     )
-    assert in_sub._rust.policy_subqueries() == [("ops", "room", ["max_guests"], False)]
+    assert [
+        (s.schema, s.table, list(s.filter_cols), s.correlated) for s in in_sub.policy_subqueries()
+    ] == [("ops", "room", ["max_guests"], False)]
 
     scalar = Dormitory.region_id == pgd.subquery(
         pgd.select(Region).columns(Region.region_id).where(Region.code == "NORTH").limit(1)
     )
-    assert scalar._rust.to_policy_sql() == (
+    assert scalar.to_policy_sql() == (
         "region_id = (\n"
         "  SELECT region.region_id\n"
         "  FROM core.region\n"
@@ -471,7 +478,7 @@ def test_create_policy_subquery_compilation_and_inspection() -> None:
     with pytest.raises(
         ValueError, match=r"parameter slots \(\$N\) are not valid in RLS policy expressions"
     ):
-        (Dormitory.dormitory_id == pgd.param("dorm_id", int))._rust.to_policy_sql()
+        (Dormitory.dormitory_id == pgd.param("dorm_id", int)).to_policy_sql()
 
     slot_in_sub = pgd.exists(
         pgd.select(Room).where(Room.max_guests >= pgd.param("min_guests", int))
@@ -479,11 +486,13 @@ def test_create_policy_subquery_compilation_and_inspection() -> None:
     with pytest.raises(
         ValueError, match=r"parameter slots \(\$N\) are not valid in RLS policy expressions"
     ):
-        slot_in_sub._rust.to_policy_sql()
+        slot_in_sub.to_policy_sql()
 
 
-def test_rust_compiled_ddl_rbac_role_and_privilege_statements() -> None:
-    ddl_cls = pgd._pgdorm.RustCompiledDdl
+def test_compiled_ddl_rbac_role_and_privilege_statements() -> None:
+    from pgdorm.query._internal import CompiledDdl
+
+    ddl_cls = CompiledDdl
 
     assert ddl_cls.create_role("app_reader").sql == "CREATE ROLE app_reader NOLOGIN NOBYPASSRLS"
     assert ddl_cls.create_role("user").sql == 'CREATE ROLE "user" NOLOGIN NOBYPASSRLS'

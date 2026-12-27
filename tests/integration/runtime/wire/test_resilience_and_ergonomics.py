@@ -51,7 +51,7 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
     # 2. ReadOnlyTransactionError (25006) on read-only transaction attempting write
     with pytest.raises(pgd.ReadOnlyTransactionError) as ro_exc:
         async with dorm_db.transaction(read_only=True) as ro_tx:
-            await ro_tx._rust.execute_compiled(
+            await ro_tx._execute_compiled(
                 ro_tx._compile(pgd.insert(Region).values(Region(code="RO-FAIL", name="Fail")))
             )
     assert ro_exc.value.sqlstate == "25006"

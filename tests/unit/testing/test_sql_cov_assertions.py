@@ -310,8 +310,6 @@ def test_recursive_cte_non_null_propagation_prunes_unreachable_unknown_probes() 
 
 
 def test_unlogged_create_table_ddl_and_wire_pgdorm_error_hierarchy() -> None:
-    import importlib
-
     import pgdorm as pgd
     from pgdorm.migrate import CreateTable, compile_plan, snapshot_from_tables
     from tests.test_support.dorm import Dormitory, RoomAvailability
@@ -330,8 +328,7 @@ def test_unlogged_create_table_ddl_and_wire_pgdorm_error_hierarchy() -> None:
     assert logged_sql is not None
     assert logged_sql.startswith("CREATE TABLE IF NOT EXISTS core.dormitory")
 
-    ext = importlib.import_module("pgdorm._pgdorm")
-    assert issubclass(ext.PgdormError, Exception)
+    assert issubclass(pgd.PgdormError, Exception)
     for exc_cls in (
         pgd.PostgresError,
         pgd.SubtransactionLimitError,
@@ -339,5 +336,5 @@ def test_unlogged_create_table_ddl_and_wire_pgdorm_error_hierarchy() -> None:
         pgd.UniqueViolationError,
         pgd.CheckViolationError,
     ):
-        assert issubclass(exc_cls, ext.PgdormError)
+        assert issubclass(exc_cls, pgd.PgdormError)
         assert issubclass(exc_cls, RuntimeError)

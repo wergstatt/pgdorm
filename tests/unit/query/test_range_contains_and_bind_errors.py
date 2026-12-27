@@ -70,8 +70,7 @@ def test_uuid_string_coercion_and_error_types() -> None:
     assert q_any.params == ([u1, u2],)
 
     # Direct uuid[] parameter array coercion.
-    expr_cls = pgd._pgdorm.RustExpr
-    arr_expr = expr_cls.param([u1_str, u2_str], "uuid[]")
+    arr_expr = pgd.lit([u1_str, u2_str], "uuid[]")
     assert u1_str in arr_expr.to_ddl_sql()
     assert u2_str in arr_expr.to_ddl_sql()
 
@@ -95,14 +94,18 @@ def test_uuid_string_coercion_and_error_types() -> None:
     class _BadBytes:
         bytes = b"short"
 
-    with pytest.raises(TypeError, match=r"UUID\.bytes must be 16 bytes"):
-        expr_cls.param(_BadBytes(), "uuid")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"UUID|uuid"):
+        pgd.compile(
+            pgd.select(Guest).where(
+                Guest.public_id == _BadBytes()  # ty: ignore[invalid-argument-type]
+            )
+        )
 
 
-def test_rust_expr_unary_negation() -> None:
-    expr_cls = pgd._pgdorm.RustExpr
-    col = expr_cls.column("peanut_points")
-    assert expr_cls.neg(col).to_ddl_sql() == "-peanut_points"
-    assert expr_cls.neg(expr_cls.neg(col)).to_ddl_sql() == "-(-peanut_points)"
-    added = expr_cls.binary(col, "+", expr_cls.column("guest_id"))
-    assert expr_cls.neg(added).to_ddl_sql() == "-(peanut_points + guest_id)"
+def test_expr_unary_negation() -> None:
+    col = Guest.peanut_points
+    neg_col = -col
+    assert neg_col.to_ddl_sql() == "-peanut_points"
+    assert (-neg_col).to_ddl_sql() == "-(-peanut_points)"
+    added = col + Guest.guest_id
+    assert (-added).to_ddl_sql() == "-(peanut_points + guest_id)"

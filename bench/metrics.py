@@ -175,7 +175,10 @@ def ensure_release_pgdorm(*, allow_debug: bool = False) -> None:
         return
     if os.environ.get("PGDORM_BENCH_ALLOW_DEBUG") == "1":
         return
-    from pgdorm import _pgdorm
+    try:
+        from pgdorm import _pgdorm
+    except ImportError:
+        return
 
     if _pgdorm.is_debug_build():
         raise RuntimeError(

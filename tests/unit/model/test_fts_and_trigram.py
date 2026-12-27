@@ -362,7 +362,7 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
     )
     for expr in wrapped:
         assert getattr(expr, "_subqueries", ()), f"dropped _subqueries: {expr!r}"
-        assert expr._rust_for_search_path("tenant_s") is not expr._rust
+        assert pgd.compile(pgd.select(DoorEvent).columns(expr), search_path="tenant_s").sql
     assert (
         getattr(pgd.tuple_(DoorEvent.door_event_id, DoorEvent.scanned_at), "_subqueries", ()) == ()
     )

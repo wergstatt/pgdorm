@@ -109,8 +109,8 @@ def test_shape_hash_is_stable_across_processes() -> None:
         for _ in range(3)
     }
     assert len(hashes) == 1, hashes
-    # M8 / O14: pre-resolved RustPgType on every Col unifies SQL/canonical/OID vocabularies
-    rt = Region.region_id.rust_pg_type
+    # Pre-resolved PgType on every Col unifies SQL/canonical/OID vocabularies
+    rt = Region.region_id.pg_type_info
     assert rt.sql == "BIGINT"
     assert rt.canonical == "bigint"
     assert rt.oid == 20

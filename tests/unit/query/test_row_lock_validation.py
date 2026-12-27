@@ -57,12 +57,12 @@ def test_row_lock_rejects_aggregates_and_window_projections(
     nested_agg = (pgd.count() + 1).alias("plus_one")
     win_expr = pgd.row_number().over(order_by=[Guest.guest_id.asc()]).alias("rn")
 
-    assert agg_expr._rust.contains_aggregate()
-    assert not agg_expr._rust.contains_window()
-    assert nested_agg._rust.contains_aggregate()
-    assert not nested_agg._rust.contains_window()
-    assert win_expr._rust.contains_window()
-    assert not win_expr._rust.contains_aggregate()
+    assert agg_expr.contains_aggregate()
+    assert not agg_expr.contains_window()
+    assert nested_agg.contains_aggregate()
+    assert not nested_agg.contains_window()
+    assert win_expr.contains_window()
+    assert not win_expr.contains_aggregate()
 
     cases: tuple[tuple[Select[object], str], ...] = (
         (apply_lock(pgd.select(Guest).columns(agg_expr)), "aggregate"),
