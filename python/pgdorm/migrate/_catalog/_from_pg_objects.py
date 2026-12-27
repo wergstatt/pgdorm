@@ -11,7 +11,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
 )
 from pgdorm.migrate._catalog._snap_schema import GrantSnapshot, RoleSnapshot
 from pgdorm.migrate.enums import GrantTargetKind, Privilege
-from pgdorm.model import Col, Table, col, or_, pk
+from pgdorm.model import Col, Table, col, pk
 from pgdorm.query import CompiledQuery, ReadQuery, Select, select
 from pgdorm.query import compile as compile_q
 
@@ -132,7 +132,7 @@ def _build_role_and_grant_selects(
         .columns(r_parent.rolname.alias("parent_role"), r_member.rolname.alias("member_role"))
         .join(r_parent, on=PgAuthMembers.roleid == r_parent.oid)
         .join(r_member, on=PgAuthMembers.member == r_member.oid)
-        .where(or_(r_parent.rolname.in_any(role_list), r_member.rolname.in_any(role_list)))
+        .where(r_parent.rolname.in_any(role_list), r_member.rolname.in_any(role_list))
         .allow_seq_scan(reason="pg_catalog role membership introspection")
     )
     q_ns: Select[object] = (
@@ -297,7 +297,7 @@ def _parse_roles_and_grants_rows(
     if len(rows_list) >= 2:
         for row in rows_list[1]:
             role_name, member_name = str(row[0]), str(row[1])
-            if role_name in members_map:
+            if role_name in members_map and member_name in members_map:
                 members_map[role_name].add(member_name)
 
     roles_out = tuple(
