@@ -357,3 +357,60 @@ def test_system_xid_cols_qualify_update_from_returning_and_write_cte() -> None:
         )
     )
     assert "SELECT xmax, xmin\nFROM upd_regions" in outer.sql
+
+
+def test_prepared_template_reuse_zero_param_untyped_mixed_and_dml_cte_cov() -> None:
+    """Verify PreparedQuery template reuse across 0-param, mixed, untyped, and custom slots."""
+    from pgdorm.testing import inspect_coverage
+
+    # 1. Zero-param PreparedQuery preserves literals on template and fast-paths .bind().
+    pq_zero = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == 1))
+    tpl_zero = pq_zero._template(search_path=None)
+    assert tpl_zero.is_template is True
+    assert tpl_zero.params == (1,)
+    assert tpl_zero.param_types == ("BIGINT",)
+    bound_zero = pq_zero.bind()._compile_bound(search_path=None)
+    assert bound_zero.is_template is False
+    assert bound_zero.params == (1,)
+    assert bound_zero.shape_hash == tpl_zero.shape_hash
+
+    # 2. Mixed named param + literal keeps literal value/type on template and matches fresh compile.
+    pq_mixed = pgd.prepare(
+        lambda e: pgd.select(Guest).where((Guest.email == e) & (Guest.peanut_points > 5))
+    )
+    tpl_mixed = pq_mixed._template(search_path=None)
+    assert tpl_mixed.params == (None, 5)
+    assert tpl_mixed.param_types == ("TEXT", "BIGINT")
+    bound_mixed = pq_mixed.bind(e="ADA@HERD.ORG")._compile_bound(search_path=None)
+    fresh_mixed = pgd.compile(
+        pgd.select(Guest).where((Guest.email == "ADA@HERD.ORG") & (Guest.peanut_points > 5))
+    )
+    assert bound_mixed.sql == fresh_mixed.sql
+    assert bound_mixed.params == ("ada@herd.org", 5)
+    assert bound_mixed.param_types == fresh_mixed.param_types
+    assert bound_mixed.param_oids == fresh_mixed.param_oids
+    assert bound_mixed.shape_hash == fresh_mixed.shape_hash
+
+    # 3. Custom PG type param keeps custom_tags and shape_hash across template reuse.
+    pq_custom = pgd.prepare(pgd.select_expr(pgd.param("tag", str, pg_type="custom:citext")))
+    bound_custom = pq_custom.bind(tag="hello")._compile_bound(search_path=None)
+    fresh_custom = pgd.compile(pgd.select_expr(pgd.lit("hello", pg_type="custom:citext")))
+    assert bound_custom.params == ("hello",)
+    assert bound_custom.custom_tags == ("custom:citext",)
+    assert bound_custom.shape_hash == fresh_custom.shape_hash
+
+    # 4. DML with explicit read CTE + RETURNING exercises _coverage_extract WriteWithQuery path.
+    src_cte = pgd.cte("target_guests", pgd.select(Guest).columns(Guest.guest_id))
+    dml_with_cte = pgd.with_(
+        src_cte,
+        query=(
+            pgd.update(Guest)
+            .from_(src_cte)
+            .set(peanut_points=10)
+            .where(Guest.guest_id == src_cte[Guest.guest_id])
+            .returning(Guest.guest_id)
+        ),
+    )
+    cov_dml_cte = inspect_coverage(dml_with_cte)
+    assert cov_dml_cte.probe_sql is not None
+    assert "target_guests AS (" in cov_dml_cte.probe_sql

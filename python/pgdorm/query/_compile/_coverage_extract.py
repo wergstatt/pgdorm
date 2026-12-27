@@ -25,6 +25,7 @@ from pgdorm.query._compile._compile_cte import (
     render_cte_list,
 )
 from pgdorm.query._compile._compile_select import compile_select_body
+from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._coverage_dml import (
     emit_insert_probes,
     emit_update_delete_probes,
@@ -229,10 +230,10 @@ def _compile_probe_for_stmt(
     if skip_reason is not None:
         return PreparedProbe(unprobeable_reason=skip_reason)
 
-    is_template = not compiled.params and bool(compiled.param_names)
+    is_template = isinstance(compiled, CompiledQuery) and compiled.is_template
     bound_values = (
         {n: v for n, v in zip(compiled.param_names, compiled.params, strict=False) if n}
-        if not is_template and compiled.param_names
+        if not is_template and any(compiled.param_names)
         else None
     )
     writer = SqlWriter(

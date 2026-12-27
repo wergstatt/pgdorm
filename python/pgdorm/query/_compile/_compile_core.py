@@ -291,7 +291,9 @@ def compile_ast_statement(
         sql = f"{sql}\n/* op:{op_tag} */"
     param_types = tuple(writer.param_types)
     custom_tags = tuple(writer.custom_tags)
+    param_names = tuple(writer.param_names)
     shape = compute_shape_hash(sql, param_types, custom_tags=custom_tags)
+    has_template_slots = is_template or (bound_values is None and any(param_names))
     return CompiledQuery(
         sql=sql,
         params=tuple(writer.params),
@@ -305,9 +307,11 @@ def compile_ast_statement(
         search_path=search_path,
         stmt_ast=stmt,
         unprobeable_ack_reason=unprobeable_ack,
-        param_names=tuple(writer.param_names),
+        param_names=param_names,
+        param_raw_types=tuple(writer.param_raw_types),
         param_binders=tuple(writer.param_binders),
         custom_tags=custom_tags,
+        is_template=has_template_slots,
         result_formats=_compute_result_formats(stmt),
     )
 

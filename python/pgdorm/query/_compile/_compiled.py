@@ -46,8 +46,10 @@ class CompiledQuery:
     stmt_ast: object | None = None
     unprobeable_ack_reason: str | None = None
     param_names: tuple[str, ...] = ()
+    param_raw_types: tuple[str | None, ...] = ()
     param_binders: tuple[SlotBinder | None, ...] = ()
     custom_tags: tuple[str, ...] = ()
+    is_template: bool = False
     result_formats: list[int] = field(default_factory=list)
 
     def wrap_server_json(self, single: bool, *, include_secrets: bool = False) -> CompiledQuery:

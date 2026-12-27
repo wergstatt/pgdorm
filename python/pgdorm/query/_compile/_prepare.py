@@ -4,7 +4,7 @@ import inspect
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import FrameType
 from typing import Generic, TypeVar, overload
 
@@ -17,6 +17,7 @@ from pgdorm.model import (
     UntypedParamRef,
 )
 from pgdorm.query._ast import Executable, ReadQuery
+from pgdorm.query._compile._bind import coerce_bind_value
 from pgdorm.query._compile._compile_core import ast_hydration_target, compile_ast_statement
 from pgdorm.query._compile._compiled import CompiledQuery
 
@@ -49,6 +50,25 @@ def _capture_callsite() -> tuple[str, int, str] | None:
         del frame
 
 
+def _bind_template_values(tpl: CompiledQuery, bound_values: Mapping[str, object]) -> CompiledQuery:
+    params: list[object] = []
+    for name, raw_t, binder, tpl_val in zip(
+        tpl.param_names,
+        tpl.param_raw_types,
+        tpl.param_binders,
+        tpl.params,
+        strict=True,
+    ):
+        if not name:
+            params.append(tpl_val)
+            continue
+        val = bound_values[name]
+        actual = binder.bind(val) if binder is not None else val
+        coerced, _, _ = coerce_bind_value(actual, raw_t)
+        params.append(coerced)
+    return replace(tpl, params=tuple(params), is_template=False)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class BoundQuery(Executable[_T_co], Generic[_T_co]):  # noqa: UP046
     """Prepared query bound to concrete runtime parameter values."""
@@ -63,21 +83,18 @@ class BoundQuery(Executable[_T_co], Generic[_T_co]):  # noqa: UP046
         return ast_hydration_target(self.prepared._stmt)
 
     def _compile_bound(self, *, search_path: str | None = None) -> CompiledQuery:
-        expected = set(self.prepared._param_names)
-        provided = set(self.bound_values.keys())
-        missing = sorted(expected - provided)
-        if missing:
-            raise QueryBuildError(f"missing bind parameter(s): {', '.join(missing)}")
-        unexpected = sorted(provided - expected)
-        if unexpected:
+        expected = self.prepared._param_name_set
+        provided = self.bound_values.keys()
+        if provided != expected:
+            missing = sorted(expected - provided)
+            if missing:
+                raise QueryBuildError(f"missing bind parameter(s): {', '.join(missing)}")
+            unexpected = sorted(provided - expected)
             raise QueryBuildError(f"unexpected bind parameter(s): {', '.join(unexpected)}")
-        _ = self.prepared._template(search_path=search_path)
-        return compile_ast_statement(
-            self.prepared._stmt,
-            search_path=search_path,
-            is_template=False,
-            bound_values=dict(self.bound_values),
-        )
+        tpl = self.prepared._template(search_path=search_path)
+        if not expected:
+            return replace(tpl, is_template=False)
+        return _bind_template_values(tpl, self.bound_values)
 
 
 class ReadBoundQuery(BoundQuery[_T_co], ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
@@ -95,6 +112,7 @@ class PreparedQuery(Generic[_T_co]):  # noqa: UP046
         "_cache",
         "_cov_def_callsite",
         "_is_read",
+        "_param_name_set",
         "_param_names",
         "_stmt",
     )
@@ -108,6 +126,7 @@ class PreparedQuery(Generic[_T_co]):  # noqa: UP046
     ) -> None:
         self._stmt = stmt
         self._param_names = param_names
+        self._param_name_set = frozenset(param_names)
         self._is_read = isinstance(stmt, ReadQuery)
         self._cache: OrderedDict[str | None, CompiledQuery] = OrderedDict()
         self._cov_def_callsite = callsite

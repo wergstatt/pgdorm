@@ -231,6 +231,7 @@ class SqlWriter:
         "param_binders",
         "param_names",
         "param_oids",
+        "param_raw_types",
         "param_types",
         "params",
         "qualify_cols",
@@ -264,6 +265,7 @@ class SqlWriter:
         self.param_types: list[str] = []
         self.param_oids: list[int] = []
         self.param_names: list[str] = []
+        self.param_raw_types: list[str | None] = []
         self.param_binders: list[SlotBinder | None] = []
         self.custom_tags: list[str] = []
         self.expr_cache: dict[object, str] = {}
@@ -282,7 +284,7 @@ class SqlWriter:
         """Bind a value (or template slot) and return its `$N` placeholder."""
         if self.inline_literals and not param_name:
             return format_inline_lit(value)
-        if self.is_template:
+        if self.is_template and param_name:
             raw_pg = pg_type or "text"
             if raw_pg.startswith("custom:"):
                 self.custom_tags.append(raw_pg)
@@ -291,6 +293,7 @@ class SqlWriter:
             self.param_types.append(pg_info.sql)
             self.param_oids.append(pg_info.oid)
             self.param_names.append(param_name)
+            self.param_raw_types.append(pg_type)
             self.param_binders.append(binder)
             return f"${len(self.params)}"
         actual = binder.bind(value) if binder is not None else value
@@ -301,6 +304,7 @@ class SqlWriter:
         self.param_types.append(pg_info.sql)
         self.param_oids.append(pg_info.oid)
         self.param_names.append(param_name)
+        self.param_raw_types.append(pg_type)
         self.param_binders.append(binder)
         return f"${len(self.params)}"
 
@@ -314,6 +318,7 @@ class SqlWriter:
         self.param_types.append(pg_info.sql)
         self.param_oids.append(pg_info.oid)
         self.param_names.append("")
+        self.param_raw_types.append(pg_info.canonical)
         self.param_binders.append(None)
         return f"${len(self.params)}"
 

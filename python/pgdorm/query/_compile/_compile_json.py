@@ -456,8 +456,8 @@ def _compile_nested_select_json(
     unfiltered = sel.unfiltered_reason is not None
     lint_include_specs(sel.includes, allow_seq_scan=allow_seq)
     bound_vals = (
-        dict(zip(compiled.param_names, compiled.params, strict=True))
-        if compiled.param_names
+        {n: v for n, v in zip(compiled.param_names, compiled.params, strict=True) if n}
+        if any(compiled.param_names)
         else None
     )
     writer = SqlWriter(
@@ -560,14 +560,9 @@ def _wrap_write_with_server_json(
     )
     cte_sql = render_cte_list(writer, all_ctes, render_stmt_recursive)
     main_sql = render_stmt_recursive(writer, main_stmt, False)
-    proj = (
-        f"SELECT {row_expr}"
-        if single
-        else f"SELECT coalesce(json_agg({row_expr}), '[]'::json)"
-    )
+    proj = f"SELECT {row_expr}" if single else f"SELECT coalesce(json_agg({row_expr}), '[]'::json)"
     wrapped = (
-        f"{cte_sql},\n{format_cte_block('_pgdorm_j', main_sql)}\n"
-        f"{proj}\nFROM _pgdorm_j{tag_suffix}"
+        f"{cte_sql},\n{format_cte_block('_pgdorm_j', main_sql)}\n{proj}\nFROM _pgdorm_j{tag_suffix}"
     )
     p_types, c_tags = tuple(writer.param_types), tuple(writer.custom_tags)
     return replace(
