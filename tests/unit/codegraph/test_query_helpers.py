@@ -4,6 +4,8 @@ import importlib
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 import pgdorm.codegraph as cg
 from tests.unit.codegraph._helpers import _sym
 
@@ -285,6 +287,74 @@ def test_query_type_and_path_helpers() -> None:
 async def test_fetch_neighbors_and_sources_empty_keys() -> None:
     assert await _inspect._fetch_neighbors(None, None, (), incoming=True) == []
     assert await _outline.fetch_file_sources(None, None, ()) == {}
+
+
+async def test_impact_and_trace_honor_max_depth_one_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    impact_mod: Any = importlib.import_module("pgdorm.codegraph._query._impact")
+    trace_mod: Any = importlib.import_module("pgdorm.codegraph._query._trace")
+    overlay_mod: Any = importlib.import_module("pgdorm.codegraph._query._overlay")
+
+    ws = overlay_mod.ResolvedWorkspace(
+        repo_id=1,
+        ws_id=1,
+        base_ws_id=None,
+        repo_key="demo",
+        workspace="main",
+        root_path="/repo",
+        is_base=True,
+        fallback_to_base=False,
+        overlay_paths=frozenset(),
+        tombstones=frozenset(),
+    )
+    sym_a = _sym("alpha", path="python/a.py")
+    sym_b = _sym("beta", path="python/b.py")
+
+    # 1. _run_recursive_impact with max_depth=1 traverses 1 hop (must not short-circuit at <= 1)
+    class _ImpactPool:
+        async def all(self, _q: object) -> list[tuple[object, ...]]:
+            return [(sym_b.symbol_key, 1, 10, 1)]
+
+    async def _no_hubs(*_a: object, **_kw: object) -> set[str]:
+        return set()
+
+    async def _fetch_nodes(_p: object, _w: object, keys: tuple[str, ...]) -> dict[str, Any]:
+        return {k: sym_b for k in keys if k == sym_b.symbol_key}
+
+    monkeypatch.setattr(impact_mod, "_find_hub_keys", _no_hubs)
+    monkeypatch.setattr(impact_mod, "fetch_nodes_by_keys", _fetch_nodes)
+    impacted, _ = await impact_mod._run_recursive_impact(
+        _ImpactPool(), ws, (sym_a.symbol_key,), max_depth=1, damp_focal_hubs=False
+    )
+    assert [m.symbol_key for m in impacted] == [sym_b.symbol_key]
+
+    # 2. trace_path with max_depth=1 finds a direct 1-hop edge (must not block at <= 1)
+    async def _resolve_ws(*_a: object, **_kw: object) -> Any:
+        return ws
+
+    async def _lookup(_p: object, _w: object, name: str) -> list[Any]:
+        return [sym_a] if name == "alpha" else [sym_b]
+
+    async def _load_nodes(*_a: object, **_kw: object) -> dict[str, Any]:
+        return {sym_a.symbol_key: sym_a, sym_b.symbol_key: sym_b}
+
+    async def _load_edges(*_a: object, **_kw: object) -> list[Any]:
+        return [("python/a.py", sym_a.symbol_key, sym_b.symbol_key, "CALLS", 5, 100, "")]
+
+    monkeypatch.setattr(trace_mod, "resolve_workspace", _resolve_ws)
+    monkeypatch.setattr(trace_mod, "lookup_symbol_candidates", _lookup)
+    monkeypatch.setattr(trace_mod, "load_effective_nodes", _load_nodes)
+    monkeypatch.setattr(trace_mod, "load_effective_edges", _load_edges)
+    tr = await trace_mod.trace_path(
+        object(),
+        "alpha",
+        "beta",
+        scope=cg.WorkspaceScope(repo_key="demo", workspace="main"),
+        options=cg.TraceOptions(max_depth=1),
+    )
+    assert tr.found is True
+    assert len(tr.steps) == 2
 
 
 def test_discover_source_stats_and_ignore_rules(tmp_path: Path) -> None:

@@ -658,3 +658,21 @@ def test_validate_rejects_63_byte_table_name_collision() -> None:
     )
     with pytest.raises(SchemaLintError, match="63-byte table name collision"):
         validate_m.validate_schema_set([cls_a, cls_b])
+
+
+@pytest.mark.negative_guardrail
+def test_nullable_unique_rejects_is_null_and_non_not_null_where_predicates() -> None:
+    fk_lint_m = importlib.import_module("pgdorm.model._rules._fk_lint")
+    assert fk_lint_m._not_null_guarded_cols(Guest.phone.is_null().node) == frozenset()
+    assert fk_lint_m._not_null_guarded_cols((Guest.phone == "x").node) == frozenset()
+    assert fk_lint_m._not_null_guarded_cols(Guest.phone.is_not_null().node) == frozenset({"phone"})
+
+    with pytest.raises(SchemaLintError, match="UNIQUE on nullable column"):
+
+        class BadNullGuard(pgd.Table, schema="core"):
+            bad_null_guard_id: pgd.Col[int] = pgd.pk()
+            nick: pgd.Col[str | None] = pgd.col(default=None)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Index(cls.nick, unique=True, where=cls.nick.is_null()),)

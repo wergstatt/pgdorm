@@ -3,7 +3,7 @@
 import importlib
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from tools.sql_cov_combine import combine_sql_coverage
@@ -405,3 +405,33 @@ def test_sql_cov_fixture_dedup_inheritance_and_marker_overrides(
     plain_rec = impl_mod.make_sql_cov_recorder(cast(pytest.FixtureRequest, _PlainReq()))
     assert plain_rec._strict is False
     assert plain_rec._omit == ()
+
+    # _evaluate_floor_gate enforces fail_under even when total_branches == 1
+    from types import SimpleNamespace
+
+    from pgdorm.runtime import SqlBranch
+
+    one_branch_report = SqlCoverageReport(
+        root="",
+        queries=(
+            SqlQueryCoverage(
+                shape_hash="h1",
+                sql="SELECT 1",
+                branches=(
+                    SqlBranch(
+                        branch_id="b0",
+                        kind=SqlBranchKind.WHERE_PREDICATE,
+                        outcome="true",
+                        sql_fragment="x > 0",
+                        description="x > 0 is true",
+                    ),
+                ),
+                hit_mask=0,
+            ),
+        ),
+    )
+    floor_msg = impl_mod._evaluate_floor_gate(
+        cast(Any, SimpleNamespace(fail_under=50.0)), one_branch_report
+    )
+    assert floor_msg is not None
+    assert "below --pgdorm-sql-cov-fail-under=50.0%" in floor_msg

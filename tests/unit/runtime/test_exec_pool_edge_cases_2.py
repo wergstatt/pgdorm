@@ -680,3 +680,55 @@ async def test_probe_helpers_edge_cases() -> None:
         await _exec_ps.record_schema_cov_after_dml(c_idle, eng, cast(Any, pending), rows_affected=1)
     finally:
         _sql_cov._SCOPED_RECORDERS.reset(token)
+
+    # _run_with_stale_retry caps 26000/0A000 retries at exactly 2 retries (3 total attempts)
+    cw_mod = importlib.import_module("pgdorm.runtime._exec._compile_wire")
+    retry_attempts = 0
+
+    def _always_26000(_stmts: object) -> list[object]:
+        nonlocal retry_attempts
+        retry_attempts += 1
+        raise _prim.PgWireError(_prim.PgErrorFields(sqlstate="26000", message="stale stmt"))
+
+    c_stale = _FakeConn(_always_26000)
+    eng_stale = _FakeEngine(lambda: c_stale)
+    with pytest.raises(pg.PostgresError):
+        await cw_mod._run_with_stale_retry(eng_stale, [_prim.WireStmt(sql="SELECT 1")], 0)
+    assert retry_attempts == 3
+
+    # _run_keyed_rounds invokes on_first_round exclusively on round 1 (both 1-round & 2-round runs)
+    kf_mod = importlib.import_module("pgdorm.runtime._exec._keyed_fixpoint")
+    from schema.core import StageRegionDepth
+
+    step_stmt = pg.delete(StageRegionDepth).allow_full_table(reason="fixpoint test")
+    plan = kf_mod.build_keyed_fixpoint_plan(
+        StageRegionDepth, seed=None, step=step_stmt, create_ddl=False
+    )
+
+    class _FakeFixTx:
+        def __init__(self, deltas: list[int]) -> None:
+            self._deltas = list(deltas)
+            self.round_seen = 0
+
+        def _compile(self, stmt: object) -> object:
+            return pg.compile(stmt)  # ty: ignore[invalid-argument-type]
+
+        async def _ensure_begun_and_exec(self, stmts: list[Any]) -> list[Any]:
+            if any("count(*)" in s.sql.lower() for s in stmts):
+                return [_res((_col("count", 20, 0),), [(0,)], rows_affected=1)]
+            self.round_seen += 1
+            d = self._deltas.pop(0)
+            return [_res((), [], rows_affected=d) for _ in stmts]
+
+    for deltas in ([0], [2, 0]):
+        ftx = _FakeFixTx(deltas)
+        fired_rounds: list[int] = []
+        res = await kf_mod._run_keyed_rounds(
+            cast(Any, ftx),
+            StageRegionDepth,
+            plan,
+            5,
+            on_first_round=lambda tx=ftx, log=fired_rounds: log.append(tx.round_seen),
+        )
+        assert res.rounds == len(deltas)
+        assert fired_rounds == [1]

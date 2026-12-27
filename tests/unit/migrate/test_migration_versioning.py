@@ -48,6 +48,28 @@ def test_new_migration_version_is_strictly_monotonic() -> None:
         ver_mod._LAST_VERSION_STATE[0] = ("20991231", ver_mod._MS_PER_DAY - 1)
         rolled = pgdm.new_migration_version()
         assert rolled == "21000101_aaaaaa"
+
+        # Same-day clock advance uses real wall-clock ms instead of bumping last_ms + 1.
+        import time
+
+        now_utc = datetime.now(UTC)
+        now_ms = (
+            now_utc.hour * 3600 + now_utc.minute * 60 + now_utc.second
+        ) * 1000 + now_utc.microsecond // 1000
+        if now_ms < 20:
+            time.sleep(0.025)
+            now_utc = datetime.now(UTC)
+            now_ms = (
+                now_utc.hour * 3600 + now_utc.minute * 60 + now_utc.second
+            ) * 1000 + now_utc.microsecond // 1000
+        today_day = f"{now_utc:%Y%m%d}"
+        ver_mod._LAST_VERSION_STATE[0] = (today_day, 0)
+        v_same_day = pgdm.new_migration_version()
+        parsed_dt = pgm_plan.parse_migration_version(v_same_day)
+        parsed_ms = (
+            parsed_dt.hour * 3600 + parsed_dt.minute * 60 + parsed_dt.second
+        ) * 1000 + parsed_dt.microsecond // 1000
+        assert parsed_ms >= now_ms
     finally:
         ver_mod._LAST_VERSION_STATE[0] = saved
 

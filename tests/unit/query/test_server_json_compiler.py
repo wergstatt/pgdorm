@@ -592,3 +592,42 @@ def test_server_json_returning_secrets_aliases_write_with_and_sanitized_op_tag()
     tagged_q = pgd.compile(pgd.select(Room).tag("bad/*tag")).wrap_server_json(single=False)
     assert tagged_q.op_tag == "bad_tag"
     assert tagged_q.sql.endswith("\n) AS _pgdorm_j\n/* op:bad_tag */")
+
+    # 4. Prepared WriteWithQuery preserves bound params through _wrap_write_with_server_json
+    def _mk_prep_wwq(rid: int) -> pgd.typing.Executable[object]:
+        wc = pgd.cte(
+            "w_upd",
+            pgd.update(Room).set(floor=2).where(Room.room_id == rid).returning(Room.room_id),
+        )
+        return pgd.with_(wc, query=pgd.select(wc).columns(wc.col("room_id")))
+
+    prep_wwq = pgd.prepare(_mk_prep_wwq)
+    bound_wwq = pgd.compile(prep_wwq.bind(rid=7)).wrap_server_json(single=False)
+    assert bound_wwq.params == (2, 7)
+    assert "WITH w_upd AS (" in bound_wwq.sql
+    assert "_pgdorm_j AS (" in bound_wwq.sql
+
+    # 5. build_json_object_sql auto-chunks > 50 pairs via jsonb_build_object concatenation
+    many_pairs = [(f"k{i}", f"_p.c{i}") for i in range(55)]
+    chunked_sql = _cjo.build_json_object_sql(many_pairs)
+    assert chunked_sql.startswith("(jsonb_build_object(")
+    assert chunked_sql.endswith(")::json")
+    assert " || jsonb_build_object(" in chunked_sql
+    assert "'k0', _p.c0" in chunked_sql
+    assert "'k49', _p.c49" in chunked_sql
+    assert "'k50', _p.c50" in chunked_sql
+    assert "'k54', _p.c54" in chunked_sql
+
+    # 6. DML RETURNING with aliased secret column redacts via _returning_source_table_map
+    from decimal import Decimal
+
+    ins_alias_secret = (
+        pgd.insert(BankTransfer)
+        .values(BankTransfer(booking_id=1, amount=Decimal("10.00"), iban="DE001"))
+        .returning(BankTransfer.payment_id, BankTransfer.iban.alias("masked_iban"))
+    )
+    ins_alias_sql = pgd.compile(ins_alias_secret).wrap_server_json(single=True).sql
+    assert (
+        "'masked_iban', CASE WHEN _pgdorm_j.masked_iban IS NOT NULL THEN '<redacted>'"
+        in ins_alias_sql
+    )

@@ -49,15 +49,19 @@ def _make_fake_pg_bin_dir(
         root / "pg_ctl",
         "import pathlib, sys\n"
         "d = pathlib.Path(sys.argv[sys.argv.index('-D') + 1])\n"
-        "(d / '.stopped').write_text('ok', encoding='utf-8')\n",
+        "print('pg_ctl stop noise', flush=True)\n"
+        "(d / '.stopped').write_text('ok', encoding='utf-8')\n"
+        f"with open({str(root / '.pg_ctl_calls')!r}, 'a', encoding='utf-8') as f:\n"
+        "    f.write(str(d) + '\\n')\n",
     )
     if postgres_behavior == "ready":
         pg_body = (
-            "import pathlib, sys, time\n"
+            "import os, pathlib, sys, time\n"
             "if '--version' in sys.argv:\n"
             f"    print('postgres (PostgreSQL) {major}.0 (Fake)')\n"
             "    sys.exit(0)\n"
             "d = pathlib.Path(sys.argv[sys.argv.index('-D') + 1])\n"
+            "(d / '.new_session').write_text(str(os.getpgid(0) == os.getpid()), encoding='utf-8')\n"
             "print('database system is ready to accept connections', flush=True)\n"
             "deadline = time.monotonic() + 5.0\n"
             "while not (d / '.stopped').exists() and time.monotonic() < deadline:\n"
@@ -187,7 +191,7 @@ def test_clone_cluster_dir_and_wait_for_ready_edge_cases(
 
 
 def test_native_pg_cluster_lifecycle_cache_and_errors(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     bin_dir = _make_fake_pg_bin_dir(tmp_path / "pg19_bin", major=19)
     bins = _native.find_native_pg_binaries(19, search_dirs=(bin_dir,))
@@ -215,6 +219,9 @@ def test_native_pg_cluster_lifecycle_cache_and_errors(
     fresh_cache = tmp_path / "fresh_cache"
     fresh_tpl = _native._ensure_template_cluster(bins, cache_root=fresh_cache)
     assert fresh_tpl.is_dir()
+    assert (fresh_tpl / ".new_session").read_text(encoding="utf-8") == "True"
+    assert (fresh_tpl / ".stopped").is_file()
+    assert "pg_ctl stop noise" not in capfd.readouterr().out
     assert _native._marker_is_current(fresh_tpl, bins) is True
     assert _native._marker_is_current(fresh_tpl, bins, password="other_password") is False
     assert "timezone = 'UTC'" in _native._FAST_PG_CONF
@@ -237,6 +244,9 @@ def test_native_pg_cluster_lifecycle_cache_and_errors(
         assert work_dir is not None
         assert "trust" in (work_dir / "data" / "pg_hba.conf").read_text(encoding="utf-8")
     assert not work_dir.exists()
+    pg_ctl_calls = (bin_dir / ".pg_ctl_calls").read_text(encoding="utf-8").splitlines()
+    assert str(work_dir / "data") in pg_ctl_calls
+    assert "pg_ctl stop noise" not in capfd.readouterr().out
     cluster.stop()
 
     assert _native._ensure_template_cluster(bins, cache_root=cache_root) == tpl_dir
@@ -480,6 +490,8 @@ def test_warm_docker_and_provider_priority(tmp_path: Path, monkeypatch: pytest.M
         assert info_wd.container_id == "warm-cid"
         stop_wd()
 
+    ephemeral_commands: list[str] = []
+
     class _FakeEphemeralCtr:
         def __init__(
             self, *, fail_boot: bool = False, fail_tpl: bool = False, **_kw: object
@@ -493,7 +505,7 @@ def test_warm_docker_and_provider_priority(tmp_path: Path, monkeypatch: pytest.M
             self._fail_tpl = fail_tpl
 
         def with_command(self, command: str) -> Self:
-            del command
+            ephemeral_commands.append(command)
             return self
 
         def start(self) -> Self:
@@ -535,6 +547,7 @@ def test_warm_docker_and_provider_priority(tmp_path: Path, monkeypatch: pytest.M
             18, backend="docker", fresh_container=True, bootstrap_sql="SELECT 1;"
         )
         assert (info_e.port, info_e.container_id) == (55441, "eph-cid")
+        assert ephemeral_commands[-1] == _prov._EPHEMERAL_PG_CMD
         stop_e()
 
         stop_e2, info_e2 = _prov.start_local_postgres(
@@ -578,6 +591,7 @@ def test_warm_docker_and_provider_priority(tmp_path: Path, monkeypatch: pytest.M
             19, backend="auto", command="-c work_mem=16MB", bootstrap_sql=None
         )
         assert info_cmd.port == 55441
+        assert ephemeral_commands[-1] == "-c work_mem=16MB"
         stop_cmd()
         stop_img, info_img = _prov.start_local_postgres(
             19, backend="auto", image="pgvector/pgvector:pg18", bootstrap_sql=None

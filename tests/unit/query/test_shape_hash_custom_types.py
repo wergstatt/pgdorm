@@ -14,6 +14,15 @@ from tests.test_support.dorm import Guest
 
 
 def test_shape_hash_distinguishes_distinct_custom_pg_types() -> None:
+    import hashlib
+
+    shape_mod = importlib.import_module("pgdorm.query._compile._shape_hash")
+    expected_64 = int.from_bytes(
+        hashlib.sha256(b"pgdorm-shape-v1\x00SELECT 1\x00types:").digest()[:8], "big"
+    )
+    assert shape_mod.compute_shape_hash("SELECT 1", ()) == expected_64
+    assert expected_64 >= 2**56
+
     q_citext = pgd.compile(pgd.select_expr(pgd.lit("a", pg_type="custom:citext")))
     q_ltree = pgd.compile(pgd.select_expr(pgd.lit("a", pg_type="custom:ltree")))
     assert q_citext.shape_hash != q_ltree.shape_hash

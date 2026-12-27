@@ -599,3 +599,10 @@ def test_canonical_hash_matches_catalog_equivalent_snapshots_and_rejects_drift()
         replace(live_snap, extensions=("pg_trgm",)),
     ):
         assert bad_snap.canonical_hash() != base_hash
+
+    # Standard SQL single-quoted literals do not treat backslash as an escape character.
+    import importlib
+
+    norm_mod = importlib.import_module("pgdorm.migrate._catalog._norm_types")
+    assert norm_mod.next_quoted_end("'a\\' AND b = 1", 0) == 4
+    assert norm_mod.split_top_level_commas("'a\\', 'b'") == ["'a\\'", "'b'"]

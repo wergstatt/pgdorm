@@ -13,10 +13,13 @@ from tests.test_support.model_fixtures import AuditTag, ClickPayload, MemberProf
 
 def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
     pq_typed = pgd.prepare(pgd.select(Guest).where(Guest.email == pgd.param("e", Email)))
+    assert pgd.compile(pq_typed).is_template is True
     bound_typed = pq_typed.bind(e="ALICE@HERD.ORG")
     assert bound_typed._cov_stmt is not None
     assert bound_typed._cov_def_callsite is not None
-    assert bound_typed._compile_bound(search_path=None).params == ("alice@herd.org",)
+    bound_compiled = bound_typed._compile_bound(search_path=None)
+    assert bound_compiled.is_template is False
+    assert bound_compiled.params == ("alice@herd.org",)
 
     pq_str = pgd.prepare(pgd.select(Guest).where(Guest.email == pgd.param("e", str)))
     assert pq_str.bind("BOB@HERD.ORG")._compile_bound(search_path=None).params == ("bob@herd.org",)

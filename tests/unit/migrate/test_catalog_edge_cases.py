@@ -706,3 +706,24 @@ async def test_canon_fallback_index_and_empty_temp_branches() -> None:
     ).canonical_hash()
     assert h_none == h_empty
     assert h_real != h_empty
+
+    # build_temp_table_ddl emits enforced CHECK constraints for exclude where_sql predicates
+    ex_tbl = pgdm.TableSnapshot(
+        name="t_ex",
+        columns=(
+            pgdm.ColumnSnapshot(name="id", pg_type="integer", primary_key=True),
+            pgdm.ColumnSnapshot(name="active", pg_type="boolean", nullable=False),
+        ),
+        primary_key_columns=("id",),
+        excludes=(
+            pgdm.ExcludeSnapshot(
+                name="ex_active",
+                using="gist",
+                elements=(("id", "="),),
+                where_sql="active IS TRUE",
+            ),
+        ),
+    )
+    ex_ddl = canon_mod.build_temp_table_ddl("_tmp_ex", ex_tbl)
+    assert "CONSTRAINT _pgd_exw_0 CHECK (active IS TRUE)" in ex_ddl.sql
+    assert "NOT ENFORCED" not in ex_ddl.sql

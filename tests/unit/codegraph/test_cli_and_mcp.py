@@ -578,3 +578,79 @@ async def test_cli_help_validation_and_missing_dsn(
     )
     assert rc_err == 1
     assert "Error: connect refused" in err_conn.getvalue()
+
+
+async def test_mcp_and_cli_query_log_records_realistic_elapsed_ms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+    from pathlib import Path
+
+    typer_mod: Any = importlib.import_module("pgdorm.codegraph._cli._typer_app")
+
+    # 1. MCP _call_tool records realistic elapsed query_ms (t1 - t0, not t1 + t0)
+    mcp_logged: list[Any] = []
+
+    async def _rec_mcp(_pool: object, entry: object) -> None:
+        mcp_logged.append(entry)
+
+    async def _fast_handler(_ctx: object) -> str:
+        return "ok"
+
+    async def _resolve_ctx(*_a: object, **_kw: object) -> tuple[cg.WorkspaceScope, None]:
+        return cg.WorkspaceScope(repo_key="demo", workspace="main"), None
+
+    monkeypatch.setattr(_mcp, "record_query_log", _rec_mcp)
+    monkeypatch.setattr(_mcp, "_resolve_context", _resolve_ctx)
+    monkeypatch.setitem(_mcp._TOOL_HANDLERS, "pgdorm_cg_search", _fast_handler)
+    t_mcp = time.monotonic()
+    resp = await _mcp.dispatch_mcp_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 42,
+            "method": "tools/call",
+            "params": {
+                "name": "pgdorm_cg_search",
+                "arguments": {"query": "Pool", "auto_sync": False},
+            },
+        },
+        pool=object(),
+        repo_key="demo",
+    )
+    elapsed_mcp = int((time.monotonic() - t_mcp) * 1000)
+    assert resp["result"]["isError"] is False
+    assert len(mcp_logged) == 1
+    assert 0 <= mcp_logged[0].query_ms <= elapsed_mcp + 500
+
+    # 2. CLI _execute_query_action records realistic elapsed query_ms
+    cli_logged: list[Any] = []
+
+    async def _rec_cli(_pool: object, entry: object) -> None:
+        cli_logged.append(entry)
+
+    async def _run_q(_pool: object, _ec: object) -> str:
+        return "cli-ok"
+
+    monkeypatch.setattr(typer_mod, "record_query_log", _rec_cli)
+    scope_opts = typer_mod.ScopeOpts(dsn="postgresql://u:p@127.0.0.1:5432/db")
+    out_buf = io.StringIO()
+    ec = typer_mod.ExecCtx(
+        scope=cg.WorkspaceScope(repo_key="demo", workspace="main"),
+        root=Path(),
+        scope_opts=scope_opts,
+        in_stream=io.StringIO(),
+        out=out_buf,
+    )
+    action = typer_mod.CliAction(
+        scope_opts=scope_opts,
+        no_sync=True,
+        query_tool="search",
+        query_text="Pool",
+        run_query=_run_q,
+    )
+    t_cli = time.monotonic()
+    rc = await typer_mod._execute_query_action(object(), action, ec)
+    elapsed_cli = int((time.monotonic() - t_cli) * 1000)
+    assert rc == 0
+    assert len(cli_logged) == 1
+    assert 0 <= cli_logged[0].query_ms <= elapsed_cli + 500

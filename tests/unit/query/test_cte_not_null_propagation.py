@@ -561,3 +561,16 @@ def test_sql_coverage_probes_desc_seek_excluded_arith_and_merge_rows() -> None:
         ).probe_sql
         is None
     )
+
+    # LEFT JOIN nullifies right-hand NOT NULL columns in subsequent JOIN ON probes
+    from tests.test_support.dorm import Booking, Dormitory, Room
+
+    cov_chained_join = inspect_coverage(
+        pgd.select(Dormitory)
+        .left_join(Room)
+        .join(Booking, on=(Booking.dormitory_id == Dormitory.dormitory_id) & (Room.floor == 1))
+    )
+    assert cov_chained_join.probe_sql is not None
+    assert any(
+        b.outcome == "unknown" and "floor" in b.sql_fragment for b in cov_chained_join.branches
+    )

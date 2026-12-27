@@ -333,3 +333,56 @@ async def test_raw_listener_reconnect_closes_failed_conn_and_handles_silent_eof(
         await listener.unlisten("bad\x00ch")
     await listener.listen("valid_ch")
     await listener.unlisten("valid_ch")
+
+
+async def test_stream_flush_preserves_shape_hash_and_savepoint_rollback_not_cacheable() -> None:
+    # 1. _emit_stream_flush preserves non-zero shape_hash in BatchFlushSummary
+    flushes: list[Any] = []
+    _ds._emit_stream_flush(
+        flushes.append,
+        stmt=_wt.WireStmt(sql="SELECT 1", op_tag="stream.q", shape_hash=0x12345678),
+        pre_infos=[],
+        suf=[],
+        metrics=(1, 3, 0),
+        err_info=None,
+    )
+    assert len(flushes) == 1
+    assert flushes[0].statements[0].shape_hash == 0x12345678
+
+    # 2. Savepoint exception unwind emits cacheable=False for both ROLLBACK TO and RELEASE
+    sp_mod = importlib.import_module("pgdorm.runtime._exec._savepoint")
+    recorded_stmts: list[list[Any]] = []
+
+    class _RecordingSpConn:
+        is_closed = False
+        poisoned = False
+
+        async def execute_batch(self, stmts: list[Any], **_kw: object) -> list[Any]:
+            recorded_stmts.append(list(stmts))
+            return [
+                _wt.WireStmtResult(
+                    columns=(),
+                    rows=[],
+                    rows_affected=0,
+                    command_tag="",
+                    prepared_hit=False,
+                    sql=s.sql,
+                    op_tag=None,
+                )
+                for s in stmts
+            ]
+
+    sp_conn: Any = _RecordingSpConn()
+    tx_sp = _tx.Transaction(_StreamEngine(), sp_conn)
+    tx_sp._begun = True
+    with pytest.raises(RuntimeError, match="sp-boom"):
+        async with sp_mod.Savepoint(tx_sp, "sp_1"):
+            raise RuntimeError("sp-boom")
+    unwind_batch = [
+        s
+        for batch in recorded_stmts
+        for s in batch
+        if "ROLLBACK TO SAVEPOINT" in s.sql or "RELEASE SAVEPOINT" in s.sql
+    ]
+    assert len(unwind_batch) == 2
+    assert all(s.cacheable is False for s in unwind_batch)

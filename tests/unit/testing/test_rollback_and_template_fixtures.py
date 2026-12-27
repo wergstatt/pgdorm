@@ -581,3 +581,25 @@ async def test_rollback_testdb_exists_dispatches_select_vs_pk() -> None:
     assert await rb.exists(q) is True
     assert await rb.exists(Region, 42) is True
     assert calls == [(q,), (Region, 42)]
+
+    # RollbackTestDB borrows the session pool (owns_pool=False) and TestDB prefers pool._search_path
+    closed: list[bool] = []
+
+    class _BorrowedPool:
+        def __init__(self, sp: str | None) -> None:
+            self._engine = None
+            self._search_path = sp
+            self._pool_mode = PoolMode.DIRECT
+
+        async def close(self) -> None:
+            closed.append(True)
+
+    p_with_sp = _BorrowedPool("pool_sp")
+    p_no_sp = _BorrowedPool(None)
+    assert _tpl_mod.TestDB(cast(Any, p_with_sp), schema="arg_sch")._search_path == "pool_sp"
+    assert _tpl_mod.TestDB(cast(Any, p_no_sp), schema="arg_sch")._search_path == "arg_sch"
+
+    rb_full = RollbackTestDB(cast(Any, p_with_sp), cast(Any, _OuterTx()), schema="arg_sch")
+    assert rb_full._owns_pool is False
+    await rb_full.close()
+    assert closed == []

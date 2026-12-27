@@ -1,6 +1,7 @@
 """Deterministic unit tests for role catalog introspection and concurrent role races."""
 
 import importlib
+from typing import Any, cast
 
 import pytest
 
@@ -50,6 +51,22 @@ def test_build_and_parse_role_and_grant_rows_edge_cases() -> None:
     assert len(pub_grants) == 1
     assert pub_grants[0].role == "PUBLIC"
     assert pub_grants[0].privileges == (Privilege.USAGE,)
+
+    # 4-element rows_list (without default ACL rowset) still parses relation grants at index 3.
+    r4, g4 = from_pg_objects._parse_roles_and_grants_rows(
+        [
+            [("app_reader",)],
+            [],
+            [],
+            [("public", "account", "r", ["app_reader=r/owner"])],
+        ],
+        target_rels=(("public", "account"),),
+        tracked_roles=frozenset({"app_reader"}),
+    )
+    assert [r.name for r in r4] == ["app_reader"]
+    assert len(g4) == 1
+    assert g4[0].table == "account"
+    assert g4[0].privileges == (Privilege.SELECT,)
 
 
 class _FakePgError(pgd.PostgresError):
@@ -126,6 +143,82 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     bad_pool = _RaisingRolePool(_FakePgError("23505", "dup", constraint_name="some_other_idx"))
     with pytest.raises(pgd.PostgresError):
         await run_role(bad_pool, ddl)
+
+    # apply_ddl pipelines DDL with cacheable=False so utility DDL is never prepared.
+    from collections.abc import AsyncGenerator
+    from contextlib import asynccontextmanager
+
+    enqueued_cqs: list[Any] = []
+
+    class _FakePipe:
+        def _enqueue(self, _stmt: object, cq: object, *, with_handle: bool = True) -> None:
+            _ = with_handle
+            enqueued_cqs.append(cq)
+
+    class _FakeTx:
+        @asynccontextmanager
+        async def pipeline(self, *, commit: bool = False) -> AsyncGenerator[_FakePipe]:
+            assert commit is True
+            yield _FakePipe()
+
+    class _FakeBatchPool(pgd.Pool):
+        def __init__(self) -> None:
+            self._search_path = "public"
+
+        @asynccontextmanager
+        async def transaction(self, *_a: object, **_kw: object) -> AsyncGenerator[_FakeTx]:
+            yield _FakeTx()
+
+    await batch_mod.apply_ddl(
+        _FakeBatchPool(),
+        pgdm.CreateSchema(schema="demo_s1"),
+        pgdm.CreateSchema(schema="demo_s2"),
+        schema="public",
+    )
+    assert len(enqueued_cqs) == 2
+    assert all(cq.cacheable is False for cq in enqueued_cqs)
+
+    # _configure_non_tx_session sets session timeouts and returns integer backend PID.
+    non_tx_mod = importlib.import_module("pgdorm.migrate._exec._non_tx")
+    policy_mod = importlib.import_module("pgdorm.migrate._exec._policy")
+    set_configs: list[tuple[str, str]] = []
+
+    class _FakeConnObj:
+        is_closed = False
+        poisoned = False
+
+        async def execute_batch(self, stmts: list[object], **_kw: object) -> list[object]:
+            for s in stmts:
+                params = getattr(s, "params", ())
+                if len(params) >= 2:
+                    set_configs.append((str(params[0]), str(params[1])))
+            return [object() for _ in stmts]
+
+    class _FakeEng:
+        pool_mode = pgd.enums.PoolMode.DIRECT
+        search_path_sql = None
+        record_flush = None
+
+        async def acquire(self) -> _FakeConnObj:
+            return _FakeConnObj()
+
+        def release(self, _c: object) -> None:
+            return None
+
+    class _FakeStepPool:
+        _engine = _FakeEng()
+        search_path = "public"
+
+        async def one(self, _q: object) -> tuple[int]:
+            return (4242,)
+
+    pid = await non_tx_mod._configure_non_tx_session(
+        cast(Any, _FakeStepPool()),
+        policy_mod.LockPolicy(lock_timeout="1s", statement_timeout="5s"),
+    )
+    assert pid == 4242
+    assert ("lock_timeout", "1s") in set_configs
+    assert ("statement_timeout", "5s") in set_configs
 
 
 def test_roles_from_ops_and_managed_scope_role_names() -> None:

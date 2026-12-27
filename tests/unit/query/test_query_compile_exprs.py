@@ -443,3 +443,11 @@ def test_writer_precedence_expr_cache_collate_and_inline_unary() -> None:
     assert w_inline.render_expr(UnaryOpNode(op="-", operand=LitNode(value=-5, is_inline=True))) == (
         "-(-5)"
     )
+
+    # 6. Two-predicate DML WHERE wraps OR operand in parentheses to preserve AND > OR precedence
+    q_dml_or = pgd.compile(
+        pgd.update(Guest)
+        .set(first_name="Updated")
+        .where(Guest.guest_id == 1, (Guest.first_name == "a") | (Guest.first_name == "b"))
+    )
+    assert "AND (first_name = $3 OR first_name = $4)" in q_dml_or.sql

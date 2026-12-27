@@ -564,6 +564,18 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
     )
     assert "CROSS JOIN LATERAL (" in pgd.compile(q_dist_col_ob).sql
 
+    # DISTINCT where parent join key IS projected (and no unprojected ORDER BY) avoids LATERAL
+    q_dist_projected = (
+        pgd.select(Booking)
+        .distinct()
+        .columns(Booking.booking_id)
+        .include(Payment, alias="payments")
+        .into(_BookingIdPayments)
+    )
+    sql_dist_proj = pgd.compile(q_dist_projected).sql
+    assert "WITH _pgd_inc_base AS MATERIALIZED (" in sql_dist_proj
+    assert "CROSS JOIN LATERAL (" not in sql_dist_proj
+
     # 9. Include alongside a join_lateral() compiles cleanly via decorrelated CTE
     lat_note = pgd.lateral(
         pgd.select(Charge)

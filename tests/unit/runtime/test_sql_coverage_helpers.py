@@ -307,3 +307,9 @@ bad_sig.__signature__ = "not-a-signature"
     # 5. _rls_cov.py edges: schema-less table key + dynamic table callsite fallback.
     assert rls_mod._table_key(StageGuestFeed) == "stage_guest_feed"
     assert rls_mod._table_callsite(dyn_cls) == ()
+
+    # 6. _table_def_callsite marks returned SqlCallsite with is_definition=True.
+    rec_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
+    def_cs = rec_mod._table_def_callsite(Guest)
+    assert def_cs is not None
+    assert def_cs.is_definition is True

@@ -153,3 +153,25 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
         )
     )
     assert "RETURNING" in ret5.sql
+
+    # compile_stage_batch respects both explicit exclude= and StageOptions(exclude=...)
+    from pgdorm.query._internal import compile_stage_batch
+    from tests.test_support.dorm import StageGuestFeed
+
+    feed_rows = [
+        {
+            "email": "a@herd.org",
+            "first_name": "Ada",
+            "last_name": "Herd",
+            "species_type_id": 1,
+            "pillow": "feather",
+        }
+    ]
+    b_explicit = compile_stage_batch(StageGuestFeed, feed_rows, by_name=True, exclude=("pillow",))
+    assert "pillow" not in b_explicit[1].sql
+    b_opts = compile_stage_batch(
+        StageGuestFeed,
+        feed_rows,
+        options=pgd.StageOptions(by_name=True, exclude=("pillow",)),
+    )
+    assert "pillow" not in b_opts[1].sql

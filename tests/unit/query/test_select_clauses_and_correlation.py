@@ -355,6 +355,42 @@ def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset()
     assert "SEARCH DEPTH FIRST BY id SET seq" in rec_sql
     assert "CYCLE id SET is_cyc TO 'Y' DEFAULT 'N' USING path" in rec_sql
 
+    # Default boolean CYCLE omits TO/DEFAULT; integer 1/0 preserves explicit TO 1 DEFAULT 0
+    rcte_def = pgd.recursive_cte(
+        "rec_def",
+        base=pgd.select(Room).columns(Room.room_id.alias("id")),
+        step=lambda r: pgd.select(r).columns(r.col("id")),
+        cycle=pgd.CycleClause(columns="id", set_col="is_cyc", using_col="path"),
+    )
+    rec_def_sql = pgd.compile(
+        pgd.with_(rcte_def, query=pgd.select(rcte_def).columns(rcte_def.col("id")))
+    ).sql
+    assert "CYCLE id SET is_cyc USING path" in rec_def_sql
+    assert " TO " not in rec_def_sql
+
+    rcte_int = pgd.recursive_cte(
+        "rec_int",
+        base=pgd.select(Room).columns(Room.room_id.alias("id")),
+        step=lambda r: pgd.select(r).columns(r.col("id")),
+        cycle=pgd.CycleClause(
+            columns="id", set_col="is_cyc", using_col="path", mark_value=1, default_value=0
+        ),
+    )
+    rec_int_sql = pgd.compile(
+        pgd.with_(rcte_int, query=pgd.select(rcte_int).columns(rcte_int.col("id")))
+    ).sql
+    assert "CYCLE id SET is_cyc TO 1 DEFAULT 0 USING path" in rec_int_sql
+
+    # ROLLUP reuses cached parameterized expressions from SELECT ($1 shared, not duplicated)
+    day_bucket = pgd.func("date_trunc", "day", Booking.created_at)
+    q_rollup_cached = pgd.compile(
+        pgd.select(Booking)
+        .columns(day_bucket.alias("day"), pgd.count().alias("cnt"))
+        .group_by(pgd.rollup(day_bucket))
+    )
+    assert q_rollup_cached.params == ("day",)
+    assert "ROLLUP (date_trunc($1, created_at))" in q_rollup_cached.sql
+
     # 3. Nested WithQuery wrapping WITH RECURSIVE flattens cleanly without duplicate CTEs
     c1 = pgd.cte("c1", pgd.select(Room).columns(Room.room_id))
     nested_rec = pgd.with_(

@@ -124,3 +124,79 @@ async def test_cli_drop_workspace_guards_main_and_missing_dsn(
     rc_dsn = await _cli.run_cli(["drop-workspace", "feat"], out_stream=out, err_stream=err_dsn)
     assert rc_dsn == 1
     assert cg.ENV_DSN_VAR in err_dsn.getvalue()
+
+
+async def test_overlay_entity_counts_sum_base_and_telemetry_commits_in_1_rtt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from collections.abc import AsyncGenerator
+    from contextlib import asynccontextmanager
+
+    overlay_mod: Any = importlib.import_module("pgdorm.codegraph._query._overlay")
+    tel_mod: Any = importlib.import_module("pgdorm.codegraph._sync._telemetry")
+
+    # 1. _count_ws_entities sums overlay + unmasked base counts for files, nodes, and edges
+    class _CountHandle:
+        def __init__(self, n: int) -> None:
+            self._n = n
+
+        def one(self) -> tuple[int]:
+            return (self._n,)
+
+    class _CountPipe:
+        def __init__(self) -> None:
+            self._vals = [1, 2, 3, 10, 20, 30]
+
+        def add(self, _q: object) -> _CountHandle:
+            return _CountHandle(self._vals.pop(0))
+
+    class _CountPool:
+        @asynccontextmanager
+        async def pipeline(self) -> AsyncGenerator[_CountPipe]:
+            yield _CountPipe()
+
+    ws_ov = overlay_mod.ResolvedWorkspace(
+        repo_id=1,
+        ws_id=2,
+        base_ws_id=1,
+        repo_key="demo",
+        workspace="feat",
+        root_path="/repo",
+        is_base=False,
+        fallback_to_base=False,
+        overlay_paths=frozenset({"python/a.py"}),
+        tombstones=frozenset(),
+    )
+    assert await overlay_mod._count_ws_entities(_CountPool(), ws_ov) == (11, 22, 33)
+
+    # 2. ingest_sql_coverage opens tx.pipeline(commit=True) for 1-RTT fused COMMIT
+    commit_flags: list[bool] = []
+
+    class _RecPipe:
+        def add(self, _q: object) -> None:
+            return None
+
+    class _RecTx:
+        @asynccontextmanager
+        async def pipeline(self, *, commit: bool = False) -> AsyncGenerator[_RecPipe]:
+            commit_flags.append(commit)
+            yield _RecPipe()
+
+    class _RecPool:
+        @asynccontextmanager
+        async def transaction(self) -> AsyncGenerator[_RecTx]:
+            yield _RecTx()
+
+    async def _fake_ws_ids(*_a: object, **_kw: object) -> tuple[int, int | None]:
+        return (1, None)
+
+    async def _fake_spans(*_a: object, **_kw: object) -> tuple[dict[str, object], dict[str, str]]:
+        return ({}, {})
+
+    monkeypatch.setattr(tel_mod, "_resolve_ws_ids", _fake_ws_ids)
+    monkeypatch.setattr(tel_mod, "_load_effective_spans_and_tables", _fake_spans)
+    stats = await tel_mod.ingest_sql_coverage(
+        _RecPool(), {"queries": []}, repo_key="demo", workspace="main"
+    )
+    assert stats == cg.TelemetryStats(sql_shapes_upserted=0, sql_edges_written=0)
+    assert commit_flags == [True]

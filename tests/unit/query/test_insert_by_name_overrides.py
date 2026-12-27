@@ -304,3 +304,24 @@ def test_by_name_namedtuple_and_preserve_removal() -> None:
         pgd.insert(Guest).values(
             Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
         ).on_conflict_do_update(Guest.email, preserve=(Guest.first_name,))
+
+    # Create[T] preserves client-supplied public_id(server_managed=False) on insert_many
+    from uuid import UUID
+
+    from tests.test_support.external_fk_fixtures import ExternalOrder
+
+    client_uid = UUID("01960000-0000-7000-8000-000000000042")
+    create_order = pgd.Create(
+        ExternalOrder,
+        order_uuid=client_uid,
+        region_id=1,
+        auth_user_id=2,
+        legacy_customer_id=3,
+        unique_auth_user_id=4,
+        uq_auth_user_id=5,
+        partial_auth_user_id=6,
+        created_code="ORD-1",
+    )
+    q_create_uid = pgd.compile(pgd.insert_many(ExternalOrder, [create_order]))
+    assert "order_uuid" in q_create_uid.sql
+    assert any(isinstance(p, list) and client_uid in p for p in q_create_uid.params)
