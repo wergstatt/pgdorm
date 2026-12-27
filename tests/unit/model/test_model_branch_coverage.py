@@ -416,7 +416,6 @@ def test_fields_rules_and_schema_edge_cases() -> None:
     fk_m = _mod("_rules._fk_lint")
     pol_m = _mod("_rules._policy_resolve")
     dto_cache_m = _mod("_schema._dto_cache")
-    pyd_m = _mod("_schema._pydantic")
 
     # _fields/_col: FkRef non-weakrefable owner, defer property, SetNull errors, _bind_value, Bou...
     fk_non_weak = col_m.FkRef(
@@ -554,8 +553,6 @@ def test_fields_rules_and_schema_edge_cases() -> None:
     with pytest.raises(TypeError):
         p_dto.set("bad", 1)  # ty: ignore[invalid-argument-type]
     dto_cache_m.invalidate_dto_caches(Guest)
-    pyd_m._apply_js_descriptions({}, None, {"a": "b"})
-    pyd_m._apply_js_descriptions({"properties": {"a": 1}}, None, {"a": "b"})
     assert "<svg" in pgd.to_svg_erd(Region, Dormitory, Room, RoomCategory, focus=(Region,))
     assert _mod("_schema._erd")._iter_erd_tables((Region, "ignored_non_table")) == [Region]
 

@@ -27,7 +27,7 @@ class Create[T: Table = Table]:
 
     def __init__(self, target: type[T], /, **values: object) -> None:
         allowed = _create_fields_for(target)
-        cols = target.__pg_columns__
+        cols = target.__pg_meta__.columns
         stored: dict[str, object] = {}
         for k, v in values.items():
             if k not in allowed:
@@ -81,7 +81,7 @@ class Create[T: Table = Table]:
     __hash__: ClassVar[None] = None
 
     def __repr__(self) -> str:
-        cols = self._target.__pg_columns__
+        cols = self._target.__pg_meta__.columns
         parts: list[str] = []
         for k, v in self._values.items():
             shown = "'<redacted>'" if (cols[k].secret and v is not None) else repr(v)
@@ -109,7 +109,7 @@ class Patch[T: Table = Table]:
 
     def __init__(self, target: type[T], /, **values: object) -> None:
         writable, bits = _patch_meta_for(target)
-        cols = target.__pg_columns__
+        cols = target.__pg_meta__.columns
         stored: dict[str, object] = {}
         mask = 0
         for k, v in values.items():
@@ -137,7 +137,7 @@ class Patch[T: Table = Table]:
         return self._dirty_mask
 
     def dirty_fields(self) -> tuple[str, ...]:
-        return tuple(c for c in self._target.__pg_column_order__ if c in self._values)
+        return tuple(c for c in self._target.__pg_meta__.column_order if c in self._values)
 
     def get[V](self, col: ColBase[V]) -> V | UnsetType:
         self._check_col_belongs(col)
@@ -146,7 +146,7 @@ class Patch[T: Table = Table]:
 
     def set[V](self, col: ColBase[V], value: V | UnsetType | MISSING) -> Patch[T]:
         self._check_col_belongs(col)
-        writable, _ = _patch_meta_for(self._target)
+        writable, bits = _patch_meta_for(self._target)
         if col.name not in writable:
             raise ValueError(
                 f"Column {col.name!r} on {self._target.__name__} is read-only/immutable."
@@ -155,8 +155,12 @@ class Patch[T: Table = Table]:
             return self
         if value is None and not col.nullable:
             raise TypeError(f"Column {col.name!r} on {self._target.__name__} is NOT NULL.")
-        new_vals = {**self._values, col.name: value}
-        return Patch(self._target, **new_vals)
+        validated = self._target.__pg_meta__.columns[col.name]._validate_col_value(value)
+        clone: Patch[T] = Patch.__new__(Patch)
+        clone._target = self._target
+        clone._values = {**self._values, col.name: validated}
+        clone._dirty_mask = self._dirty_mask | bits[col.name]
+        return clone
 
     def _check_col_belongs(self, col: ColBase) -> None:
         if not isinstance(col, ColBase):
@@ -192,7 +196,7 @@ class Patch[T: Table = Table]:
         raise NotImplementedError  # pragma: no cover
 
     def __repr__(self) -> str:
-        cols = self._target.__pg_columns__
+        cols = self._target.__pg_meta__.columns
         parts: list[str] = []
         for k, v in self._values.items():
             shown = "'<redacted>'" if (cols[k].secret and v is not None) else repr(v)

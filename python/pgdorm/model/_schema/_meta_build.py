@@ -1,9 +1,8 @@
 """Metaclass finalization & IR spec helpers for `TableMeta` (abstract, concrete, STI)."""
 
 import annotationlib
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import cast
 
 from pgdorm.enums import GeneratedMode, OnCommit, UniqueNulls
 from pgdorm.model._expr import (
@@ -111,9 +110,11 @@ def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> Table
     if force_rls is not None and not isinstance(force_rls, bool):
         raise TypeError(f"{cls_name}: `force_rls=` must be a bool, got {force_rls!r}")
     raw_schema = raw_kwargs.get("schema")
+    if raw_schema is not None and not isinstance(raw_schema, str):
+        raise TypeError(f"{cls_name}: `schema=` must be a str, got {type(raw_schema).__name__}")
     raw_comment = raw_kwargs.get("comment")
     return TableMetaOpts(
-        schema=raw_schema if isinstance(raw_schema, str) else None,
+        schema=raw_schema,
         abstract=bool(raw_kwargs.get("abstract", False)),
         temp=temp,
         unlogged=unlogged,
@@ -133,12 +134,9 @@ def extract_own_annotations(
     anns = namespace.get("__annotations__")
     if isinstance(anns, Mapping):
         return dict(anns)
-    annotate = namespace.get("__annotate_func__")
-    if callable(annotate):
-        # typing-boundary: __annotate_func__ runtime callable narrowed to AnnotateFunc
-        fn = cast("Callable[[annotationlib.Format], dict[str, object]]", annotate)
-        res = annotationlib.call_annotate_function(fn, fmt)
-        return dict(res) if isinstance(res, Mapping) else {}
+    annotate = annotationlib.get_annotate_from_class_namespace(namespace)
+    if annotate is not None:
+        return dict(annotationlib.call_annotate_function(annotate, fmt))
     return {}
 
 

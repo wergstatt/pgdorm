@@ -242,6 +242,47 @@ def test_patch_create_pydantic_missing_and_fast_table_serializer() -> None:
     assert "amenities" in TypeAdapter(Room).json_schema()["properties"]
     assert Species.SAVANNA.value == 1
 
+    # Pydantic array columns enforce element types; default_sql & STI discriminators are optional
+    room_ta = TypeAdapter(Room)
+    with pytest.raises(ValidationError):
+        room_ta.validate_python(
+            {
+                "dormitory_id": 1,
+                "number": "101",
+                "floor": 1,
+                "max_weight_kg": 100.0,
+                "amenities": [123, {"bad": True}],
+            }
+        )
+    bt_minimal = bt_ta.validate_python({"booking_id": 2, "amount": "15.50", "iban": "DE89"})
+    assert isinstance(bt_minimal, BankTransfer)
+    assert bt_minimal.payment_method_type_id == BankTransfer.__pg_meta__.variant
+    bt_create_ta = TypeAdapter(pgd.Create[BankTransfer])
+    bt_created = bt_create_ta.validate_python({"booking_id": 2, "amount": "15.50", "iban": "DE89"})
+    assert isinstance(bt_created, pgd.Create)
+    assert bt_created.to_model().payment_method_type_id == BankTransfer.__pg_meta__.variant
+
+    # PgInfinity on array/Range containers and non-str Table schema= raise TypeError
+    from ipaddress import IPv4Address, IPv6Address
+
+    assert (
+        pgd.model.resolve_pg_type(IPv4Address | IPv6Address, col_origin=pgd.Col).pg_type == "inet"
+    )
+    with pytest.raises(TypeError, match="PgInfinity is only supported with date/datetime"):
+        pgd.model.resolve_pg_type(list[date] | pgd.enums.PgInfinity, col_origin=pgd.Col)
+    with pytest.raises(TypeError, match="PgInfinity is only supported with date/datetime"):
+        pgd.model.resolve_pg_type(pgd.Range[date] | pgd.enums.PgInfinity, col_origin=pgd.Col)
+    with pytest.raises(TypeError, match="`schema=` must be a str"):
+        type(
+            "BadSchemaType",
+            (pgd.Table,),
+            {
+                "__annotations__": {"bad_schema_type_id": pgd.Col[int]},
+                "bad_schema_type_id": pgd.pk(),
+            },
+            schema=123,
+        )
+
     # Floor-division and arithmetic type inference preserve numeric(p,s) vs float8 distinction
     assert (Charge.unit_price // 2)._pg_type == "numeric"
     assert (Decimal(10) // DoorEvent.door_event_id)._pg_type == "numeric"

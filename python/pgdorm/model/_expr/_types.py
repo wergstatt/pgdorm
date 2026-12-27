@@ -14,7 +14,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Annotated, TypeAliasType, Union, get_args, get_origin
+from typing import Annotated, NewType, TypeAliasType, Union, get_args, get_origin
 from uuid import UUID
 
 from pgdorm._compat import frozendict
@@ -140,7 +140,7 @@ def _strip_annotated(ann: object) -> tuple[object, list[object]]:
 
 
 def _unwrap_newtype(tp: object) -> object:
-    while hasattr(tp, "__supertype__"):
+    while isinstance(tp, NewType):
         tp = tp.__supertype__
     return tp
 
@@ -255,13 +255,18 @@ def _resolve_range_type(
 
 
 def _resolve_array_type(
-    elem_ann: object, *, col_origin: object, nullable: bool, collation: str | None
+    elem_ann: object,
+    *,
+    col_origin: object,
+    nullable: bool,
+    collation: str | None,
+    raw_list: object = list,
 ) -> ResolvedType:
     inner = resolve_pg_type(elem_ann, col_origin=col_origin)
     arr_dec = geom_array_decorator(inner.type_decorator, array_dims=inner.array_dims)
     return ResolvedType(
         pg_type=f"{inner.pg_type}[]",
-        py_type=list,
+        py_type=raw_list,
         nullable=nullable,
         max_length=inner.max_length,
         array_dims=inner.array_dims + 1,
@@ -363,21 +368,32 @@ def _resolve_container_pg_type(
     *,
     col_origin: object,
     nullable: bool,
+    allows_inf: bool,
     collation: str | None,
 ) -> ResolvedType | None:
     if origin is list:
-        return _resolve_array_type(
-            get_args(base)[0], col_origin=col_origin, nullable=nullable, collation=collation
+        res = _resolve_array_type(
+            get_args(base)[0],
+            col_origin=col_origin,
+            nullable=nullable,
+            collation=collation,
+            raw_list=base,
         )
-    if origin is Range:
-        return _resolve_range_type(
+    elif origin is Range:
+        res = _resolve_range_type(
             get_args(base)[0],
             col_origin=col_origin,
             nullable=nullable,
             collation=collation,
             raw_range=base,
         )
-    return None
+    else:
+        return None
+    if allows_inf:
+        raise TypeError(
+            f"PgInfinity is only supported with date/datetime columns, got {res.pg_type!r}"
+        )
+    return res
 
 
 def resolve_pg_type(ann: object, *, col_origin: object = None) -> ResolvedType:
@@ -401,12 +417,15 @@ def resolve_pg_type(ann: object, *, col_origin: object = None) -> ResolvedType:
             "Untyped JSON/JSONB table columns are forbidden: "
             "use typed `Col[MyModel] = pg.jsonb()` or normalized child tables."
         )
+    eff_nullable = nullable or nullable2
+    eff_allows_inf = allows_inf or allows_inf2
     if knobs.custom is None and knobs.decorator is None:
         container = _resolve_container_pg_type(
             origin,
             base,
             col_origin=col_origin,
-            nullable=nullable or nullable2,
+            nullable=eff_nullable,
+            allows_inf=eff_allows_inf,
             collation=collation,
         )
         if container is not None:
@@ -414,8 +433,8 @@ def resolve_pg_type(ann: object, *, col_origin: object = None) -> ResolvedType:
     return _resolve_scalar_type(
         base=base,
         ann=ann,
-        nullable=nullable or nullable2,
-        allows_inf=allows_inf or allows_inf2,
+        nullable=eff_nullable,
+        allows_inf=eff_allows_inf,
         knobs=knobs,
     )
 

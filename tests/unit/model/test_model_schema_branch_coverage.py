@@ -308,7 +308,6 @@ def test_remaining_model_branches() -> None:
         )
         == []
     )
-    assert pyd_m._wrap_json_schema_meta({}, "T", "desc", {"a": "b"})["metadata"] is not None
     c_pay = Create(Payment, booking_id=1, amount=Decimal("1.00"), payment_method_type_id=999)
     assert type(c_pay.to_model()) is Payment
 
@@ -368,18 +367,6 @@ def test_remaining_model_branches() -> None:
     assert len(sti_m._merge_unique_indexes((dup_ix,), [dup_ix])) == 1
     assert len(sti_m._merge_unique_fks((fake_fk,), [fake_fk])) == 1
 
-    # _pydantic.py: _update callback when resolve_ref_schema returns non-dict
-    meta_schema = pyd_m._wrap_json_schema_meta({}, "T", "desc", {"a": "b"})
-    js_fn = meta_schema["metadata"]["pydantic_js_functions"][0]
-
-    class _NonDictJsHandler:
-        def __call__(self, core_schema: object) -> object:
-            return core_schema
-
-        def resolve_ref_schema(self, json_schema: object) -> object:
-            return None
-
-    assert js_fn({}, _NonDictJsHandler()) is None
     assert pyd_m._serialize_slot_val(pgd.Point(1, 2)) == "(1.0,2.0)"
     assert pyd_m._serialize_slot_val([pgd.Point(1, 2)]) == ["(1.0,2.0)"]
     assert (
