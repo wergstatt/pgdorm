@@ -7,7 +7,11 @@ from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.enums import GeneratedMode, OnCommit
 from pgdorm.migrate._catalog._from_pg_parse import as_int, parse_indexdef
-from pgdorm.migrate._catalog._norm_types import normalize_sql_expr
+from pgdorm.migrate._catalog._norm_types import (
+    can_canon_index_opclasses,
+    extract_check_expr,
+    normalize_sql_expr,
+)
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttrdef,
     PgAttribute,
@@ -17,7 +21,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgPolicy,
 )
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot, PolicySnapshot
-from pgdorm.migrate._catalog._snap_parts import CheckSnapshot, ColumnSnapshot
+from pgdorm.migrate._catalog._snap_parts import CheckSnapshot, ColumnSnapshot, ExcludeSnapshot
 from pgdorm.migrate._catalog._snap_schema import SchemaSnapshot, TableSnapshot
 from pgdorm.migrate.enums import IndexMethod
 from pgdorm.model import ColumnIrSpec, ResolvedCheck, TableIrSpec, func
@@ -44,23 +48,6 @@ class CanonSelectBundle:
     pol: ReadQuery[object] | None
 
 
-def can_canon_index_opclasses(
-    opclasses: Sequence[str | None], *, has_pg_trgm: bool, using: str
-) -> bool:
-    """Return True when PG can parse the index opclasses inside a `pg_temp` canonicalization tx."""
-    if using in ("hnsw", "ivfflat"):
-        return False
-    for opc in opclasses:
-        if opc is None:
-            continue
-        low = opc.lower()
-        if "trgm" in low and not has_pg_trgm:
-            return False
-        if "vector" in low or "halfvec" in low:
-            return False
-    return True
-
-
 def build_temp_table_ddl(tname: str, tbl: TableSnapshot) -> CompiledDdl:
     cols = tuple(
         ColumnIrSpec(
@@ -76,8 +63,17 @@ def build_temp_table_ddl(tname: str, tbl: TableSnapshot) -> CompiledDdl:
     checks = tuple(
         ResolvedCheck(name=ck.name, expr_sql=ck.expr_sql, enforced=ck.enforced) for ck in tbl.checks
     )
+    ex_checks = tuple(
+        ResolvedCheck(name=f"_pgd_exw_{j}", expr_sql=ex.where_sql, enforced=True)
+        for j, ex in enumerate(tbl.excludes)
+        if ex.where_sql is not None
+    )
     spec = TableIrSpec(
-        name=tname, schema="pg_temp", columns=cols, checks=checks, temp_mode=OnCommit.DROP
+        name=tname,
+        schema="pg_temp",
+        columns=cols,
+        checks=(*checks, *ex_checks),
+        temp_mode=OnCommit.DROP,
     )
     return CompiledDdl.create_table(spec, if_not_exists=False)
 
@@ -243,10 +239,25 @@ def _canon_table_checks(
     out: list[CheckSnapshot] = []
     for ck in checks:
         raw = chk_map.get(ck.name)
-        if raw and raw.upper().startswith("CHECK ("):
-            out.append(replace(ck, expr_sql=normalize_sql_expr(raw[7:-1])))
+        inner = extract_check_expr(raw) if raw else None
+        if inner is not None:
+            out.append(replace(ck, expr_sql=normalize_sql_expr(inner)))
         else:
             out.append(ck)
+    return tuple(out)
+
+
+def _canon_table_excludes(
+    excludes: tuple[ExcludeSnapshot, ...], chk_map: dict[str, str]
+) -> tuple[ExcludeSnapshot, ...]:
+    out: list[ExcludeSnapshot] = []
+    for j, ex in enumerate(excludes):
+        raw = chk_map.get(f"_pgd_exw_{j}") if ex.where_sql is not None else None
+        inner = extract_check_expr(raw) if raw else None
+        if inner is not None:
+            out.append(replace(ex, where_sql=normalize_sql_expr(inner)))
+        else:
+            out.append(ex)
     return tuple(out)
 
 
@@ -295,10 +306,12 @@ def apply_canon_to_table(
 ) -> TableSnapshot:
     if tname is None:
         return tbl
+    chk_map = rows.checks.get(tname, {})
     return replace(
         tbl,
         columns=_canon_table_columns(tbl, rows.attrs.get(tname, {}), rows.attrdefs.get(tname, {})),
-        checks=_canon_table_checks(tbl.checks, rows.checks.get(tname, {})),
+        checks=_canon_table_checks(tbl.checks, chk_map),
+        excludes=_canon_table_excludes(tbl.excludes, chk_map),
         indexes=_canon_table_indexes(
             tname, tbl.indexes, rows.indexes.get(tname, {}), idx_alias_map
         ),
@@ -321,7 +334,7 @@ def _index_needs_canon(ix: IndexSnapshot) -> bool:
 
 
 def _table_needs_canon(tbl: TableSnapshot) -> bool:
-    if tbl.checks or tbl.policies:
+    if tbl.checks or tbl.policies or any(ex.where_sql is not None for ex in tbl.excludes):
         return True
     if any(c.default_sql is not None or c.generated_expr is not None for c in tbl.columns):
         return True
@@ -603,6 +616,12 @@ async def _run_fallback_canon(
     return temp_names, idx_alias_map, rows, all_ok
 
 
+def _store_canon_cache(key: str, tbl: TableSnapshot) -> None:
+    if len(_TABLE_CANON_CACHE) > 256:
+        _TABLE_CANON_CACHE.clear()
+    _TABLE_CANON_CACHE[key] = tbl
+
+
 async def canonicalize_snapshot_with_pg(
     pool: ReadPool,
     desired: SchemaSnapshot,
@@ -649,5 +668,5 @@ async def canonicalize_snapshot_with_pg(
         canon_tbl = apply_canon_to_table(tbl, temp_names.get(tkey), rows, idx_alias_map)
         resolved[tkey] = canon_tbl
         if all_ok:
-            _TABLE_CANON_CACHE[key_map[tkey]] = canon_tbl
+            _store_canon_cache(key_map[tkey], canon_tbl)
     return replace(desired, tables=resolved)

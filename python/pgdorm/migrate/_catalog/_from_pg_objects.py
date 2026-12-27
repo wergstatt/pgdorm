@@ -1,8 +1,6 @@
 """Live PostgreSQL role, membership, and ACL grant introspection via typed ORM queries."""
 
-from collections.abc import Awaitable, Sequence
-from types import TracebackType
-from typing import Protocol, Self, runtime_checkable
+from collections.abc import Sequence
 
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAuthMembers,
@@ -12,8 +10,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
 from pgdorm.migrate._catalog._snap_schema import GrantSnapshot, RoleSnapshot
 from pgdorm.migrate.enums import GrantTargetKind, Privilege
 from pgdorm.model import Col, Table, col, pk
-from pgdorm.query import CompiledQuery, ReadQuery, select
-from pgdorm.query import compile as compile_q
+from pgdorm.query import ReadQuery, select
 
 
 class _AclCatalog:
@@ -44,41 +41,6 @@ _ACL_CHAR_TO_PRIV: dict[str, Privilege] = {
     "U": Privilege.USAGE,
     "C": Privilege.CREATE,
 }
-
-
-class _PipeHandleLike[T](Protocol):
-    def all(self) -> list[T]: ...
-
-
-class _PipelineLike(Protocol):
-    def add[T](self, stmt: ReadQuery[T]) -> _PipeHandleLike[T]: ...
-    async def __aenter__(self) -> Self: ...
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> object: ...
-
-
-@runtime_checkable
-class _HasPipeline(Protocol):
-    def pipeline(self) -> _PipelineLike: ...
-
-
-@runtime_checkable
-class _HasEngine(Protocol):
-    _engine: object
-
-
-@runtime_checkable
-class _HasExecutePipeline(Protocol):
-    def execute_pipeline(
-        self,
-        batch: Sequence[CompiledQuery],
-        *,
-        commit: bool = False,
-    ) -> Awaitable[Sequence[tuple[Sequence[Sequence[object]], int]]]: ...
 
 
 def parse_acl_item(acl: str) -> tuple[str, tuple[Privilege, ...]]:
@@ -162,18 +124,6 @@ def _build_role_and_grant_selects(
     if include_default_acl:
         selects.append(_build_default_acl_select(sch_list))
     return selects
-
-
-def _compile_role_and_grant_queries(
-    existing_schemas: Sequence[str],
-    tracked_roles: frozenset[str],
-    *,
-    include_default_acl: bool = False,
-) -> list[CompiledQuery]:
-    selects = _build_role_and_grant_selects(
-        existing_schemas, tracked_roles, include_default_acl=include_default_acl
-    )
-    return [compile_q(q) for q in selects]
 
 
 def _iter_acl_items(acl_arr: object) -> Sequence[object]:
@@ -292,7 +242,7 @@ def _parse_roles_and_grants_rows(
 ) -> tuple[tuple[RoleSnapshot, ...], tuple[GrantSnapshot, ...]]:
     allowed_rels = set(target_rels) if target_rels else None
     existing_role_names = sorted({str(r[0]) for r in (rows_list[0] if rows_list else ())})
-    if not existing_role_names:
+    if not existing_role_names and "PUBLIC" not in tracked_roles:
         return (), ()
 
     members_map: dict[str, set[str]] = {r: set() for r in existing_role_names}
@@ -316,34 +266,3 @@ def _parse_roles_and_grants_rows(
     if len(rows_list) >= 5:
         grants.extend(_parse_default_acl_grants(rows_list[4], tracked_with_pub))
     return roles_out, tuple(grants)
-
-
-async def _introspect_roles_and_grants(
-    tx: object,
-    *,
-    existing_schemas: Sequence[str],
-    target_rels: Sequence[tuple[str, str]],
-    tracked_roles: frozenset[str],
-) -> tuple[tuple[RoleSnapshot, ...], tuple[GrantSnapshot, ...]]:
-    """Introspect tracked roles, memberships, and schema/table/sequence/default ACLs in 1 RTT."""
-    if not tracked_roles:
-        return (), ()
-    engine = tx._engine if isinstance(tx, _HasEngine) else None
-    has_stub = isinstance(engine, _HasExecutePipeline)
-    if isinstance(tx, _HasPipeline) and not has_stub:
-        selects = _build_role_and_grant_selects(existing_schemas, tracked_roles)
-        async with tx.pipeline() as pipe:
-            handles = [pipe.add(q) for q in selects]
-        rows_list: list[Sequence[Sequence[object]]] = [
-            [r for r in h.all() if isinstance(r, Sequence)] for h in handles
-        ]
-    else:
-        queries = _compile_role_and_grant_queries(existing_schemas, tracked_roles)
-        runner = engine if engine is not None else tx
-        if not isinstance(runner, _HasExecutePipeline):
-            raise TypeError(f"Unsupported transaction runner: {type(runner).__name__}")
-        raw_results = await runner.execute_pipeline(queries, commit=False)
-        rows_list = [res[0] for res in raw_results]
-    return _parse_roles_and_grants_rows(
-        rows_list, target_rels=target_rels, tracked_roles=tracked_roles
-    )

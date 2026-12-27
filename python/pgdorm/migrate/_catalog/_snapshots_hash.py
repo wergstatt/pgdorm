@@ -171,7 +171,7 @@ def _canon_fk(fk: FkSnapshot, *, default_schema: str) -> dict[str, object]:
         ("ref_table", fk.ref_table),
         ("ref_columns", list(fk.ref_columns)),
         ("on_delete", normalize_on_delete(fk.on_delete)),
-        ("validated", fk.validated),
+        ("validated", fk.validated and fk.enforced),
     ]
     if not fk.enforced:
         entries.append(("enforced", False))
@@ -258,7 +258,7 @@ def _canon_table(
                 {
                     "name": ck.name,
                     "expr_sql": canonicalize_sql_expr_for_hash(ck.expr_sql),
-                    "validated": ck.validated,
+                    "validated": ck.validated and ck.enforced,
                     **({"enforced": False} if not ck.enforced else {}),
                 }
                 for ck in sorted(tbl.checks, key=lambda c: c.name)

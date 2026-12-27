@@ -247,7 +247,7 @@ def diff_existing_table(
 
     ops.extend(_diff_pk_and_seeds(tref, cur, des))
     ops.extend(_diff_fks(tref, cur, des, default_schema))
-    ops.extend(_diff_uniques_temporals_excludes(tref, cur, des))
+    ops.extend(_diff_uniques_temporals_excludes(tref, cur, des, canon_des))
     ops.extend(_diff_checks(tref, cur, des, canon_des))
     ops.extend(_diff_indexes(tref, cur, des, canon_des, table_schema))
     ops.extend(_diff_rls_and_policies(tref, cur, des, canon_des))

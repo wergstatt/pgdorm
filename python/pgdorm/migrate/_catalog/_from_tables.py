@@ -319,8 +319,7 @@ def _record_role_def(
     if isinstance(r, RoleSnapshot):
         for m in r.members:
             role_members[rname].add(m)
-    else:
-        assert isinstance(r, Role)
+    elif isinstance(r, Role):
         for rg in r.grants:
             grants.extend(_expand_role_grant(rname, rg, tables, default_schema))
 
@@ -515,7 +514,7 @@ def _table_cls_to_snapshot(cls: type, default_schema: str) -> TableSnapshot:
             ref_table=fk.ref_table,
             ref_columns=fk.ref_columns,
             on_delete=_format_fk_on_delete(fk),
-            validated=True,
+            validated=fk.enforced,
             enforced=fk.enforced,
             deferrable=fk.deferrable,
             initially_deferred=fk.initially_deferred,
@@ -527,7 +526,7 @@ def _table_cls_to_snapshot(cls: type, default_schema: str) -> TableSnapshot:
         CheckSnapshot(
             name=ck.name,
             expr_sql=_strip_redundant_quotes(ck.expr_sql),
-            validated=True,
+            validated=ck.enforced,
             enforced=ck.enforced,
         )
         for ck in ir.checks
@@ -630,6 +629,8 @@ def _flatten_tables(
 
 
 def _record_ext_spec(ext_specs: dict[str, tuple[str, str | None]], raw_ext: object) -> None:
+    if isinstance(raw_ext, str):
+        raw_ext = Extension(raw_ext.strip())
     assert isinstance(raw_ext, Extension)
     ename = raw_ext.name
     esch = raw_ext.schema or "public"

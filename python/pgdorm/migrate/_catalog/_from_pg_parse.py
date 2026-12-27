@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.migrate._catalog._norm_types import (
+    extract_check_expr,
     normalize_collation,
     normalize_on_delete,
     normalize_pg_type,
@@ -171,8 +172,10 @@ def _parse_fk_condef(
     m_ref = _FK_REF_RE.search(cdef)
     if m_ref is None:
         return None
-    r_sch = m_ref.group(1) or m_ref.group(2)
-    r_tbl = m_ref.group(3) or m_ref.group(4) or ""
+    cat_sch = str(row[12]) if len(row) > 12 and row[12] is not None else None
+    cat_tbl = str(row[13]) if len(row) > 13 and row[13] is not None else None
+    r_sch = cat_sch or m_ref.group(1) or m_ref.group(2)
+    r_tbl = cat_tbl or m_ref.group(3) or m_ref.group(4) or ""
     r_cols = tuple(
         c.strip().removeprefix("PERIOD ").strip().strip('"') for c in m_ref.group(5).split(",")
     )
@@ -225,11 +228,11 @@ def _record_single_constraint(
     if ctype in ("p", "u"):
         _record_pk_or_unique(acc, cname, ctype, ckeys, cdef)
     elif ctype == "c":
-        m_ck = re.match(r"^CHECK\s*\((.+)\)", cdef.strip(), re.IGNORECASE | re.DOTALL)
+        inner = extract_check_expr(cdef)
         acc.chks.append(
             CheckSnapshot(
                 name=cname,
-                expr_sql=normalize_sql_expr(m_ck.group(1) if m_ck else cdef),
+                expr_sql=normalize_sql_expr(inner if inner is not None else cdef),
                 validated=bool(row[6]),
                 enforced=bool(row[7]),
             )

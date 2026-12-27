@@ -240,8 +240,15 @@ def test_diff_snapshots_emits_alter_constraint_enforced_and_skips_unvalidated_no
         fk_enforced=False, fk_validated=False, chk_enforced=False, chk_validated=False
     )
 
-    # Identical NOT ENFORCED snapshots (even with validated=False) emit zero ops.
+    # Identical NOT ENFORCED snapshots emit zero ops and are NOT flagged as unvalidated.
     assert diff_snapshots(snap_un, snap_un) == ()
+    assert snap_un.unvalidated_constraints == ()
+
+    # Canonical hash normalizes validated=True vs False on NOT ENFORCED constraints.
+    snap_un_val_true = _sample_snapshots(
+        fk_enforced=False, fk_validated=True, chk_enforced=False, chk_validated=True
+    )
+    assert snap_un.canonical_hash() == snap_un_val_true.canonical_hash()
 
     # Flipping True -> False: PG 18 alters FK enforceability in place, recreates CHECK.
     ops_off = diff_snapshots(snap_en, snap_un)

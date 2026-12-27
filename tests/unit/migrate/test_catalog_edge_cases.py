@@ -184,8 +184,8 @@ async def test_canon_fallback_handles_temp_table_and_policy_retry_failures() -> 
     canon_mod.clear_canon_cache()
 
 
-def test_canon_rows_opclasses_packing_and_fallback_appliers() -> None:
-    canon_rows = importlib.import_module("pgdorm.migrate._catalog._canon")
+async def test_canon_rows_opclasses_packing_and_fallback_appliers() -> None:
+    canon_rows: Any = importlib.import_module("pgdorm.migrate._catalog._canon")
 
     assert canon_rows.can_canon_index_opclasses((), has_pg_trgm=True, using="hnsw") is False
     assert (
@@ -226,21 +226,71 @@ def test_canon_rows_opclasses_packing_and_fallback_appliers() -> None:
         checks=(
             pgdm.CheckSnapshot(name="ck_missing", expr_sql="col_a <> ''"),
             pgdm.CheckSnapshot(name="ck_non_check", expr_sql="length(col_a) > 0"),
+            pgdm.CheckSnapshot(
+                name="ck_unenforced",
+                expr_sql="(col_a <> '') AND (length(col_a) > 1)",
+                enforced=False,
+                validated=False,
+            ),
+        ),
+        excludes=(
+            pgdm.ExcludeSnapshot(name="ex_no_where", using="gist", elements=(("col_a", "="),)),
+            pgdm.ExcludeSnapshot(
+                name="ex_with_where",
+                using="gist",
+                elements=(("col_a", "="),),
+                where_sql="(col_a <> '')",
+            ),
         ),
         policies=(pgdm.PolicySnapshot(name="pol_missing", using_sql="true"),),
     )
     assert canon_rows.apply_canon_to_table(tbl, None, packed, {}) == tbl
+    assert canon_rows._table_needs_canon(
+        pgdm.TableSnapshot(
+            name="t_ex",
+            columns=(pgdm.ColumnSnapshot(name="a", pg_type="text"),),
+            excludes=(
+                pgdm.ExcludeSnapshot(
+                    name="ex_w", using="gist", elements=(("a", "="),), where_sql="a <> ''"
+                ),
+            ),
+        )
+    )
+    temp_ddl = canon_rows.build_temp_table_ddl("t1", tbl)
+    assert "_pgd_exw_1" in temp_ddl.sql
 
     non_check_rows = canon_rows.CanonRows(
         attrs={},
         attrdefs={},
-        checks={"t1": {"ck_non_check": "NOT A CHECK DEF"}},
+        checks={
+            "t1": {
+                "ck_non_check": "NOT A CHECK DEF",
+                "ck_unenforced": "CHECK ((col_a <> ''::text) AND (length(col_a) > 1)) NOT ENFORCED",
+                "_pgd_exw_1": "CHECK ((col_a <> ''::text))",
+            }
+        },
         indexes={},
         policies={},
     )
     applied = canon_rows.apply_canon_to_table(tbl, "t1", non_check_rows, {})
-    assert applied.checks == tbl.checks
+    assert applied.checks[0] == tbl.checks[0]
+    assert applied.checks[1] == tbl.checks[1]
+    assert applied.checks[2].expr_sql == "(col_a <> ''::text) AND (length(col_a) > 1)"
+    assert applied.excludes[0].where_sql is None
+    assert applied.excludes[1].where_sql == "col_a <> ''"
     assert applied.policies == tbl.policies
+
+    # Canon cache evicts cleanly when exceeding 256 entries.
+    canon_rows.clear_canon_cache()
+    for i in range(260):
+        canon_rows._TABLE_CANON_CACHE[f"k_{i}"] = tbl
+    assert len(canon_rows._TABLE_CANON_CACHE) == 260
+    pool_ok = _StubCanonPool(fail_substrs=())
+    await canon_rows.canonicalize_snapshot_with_pg(
+        pool_ok, pgdm.SchemaSnapshot(schema="core", tables={"t1": tbl})
+    )
+    assert len(canon_rows._TABLE_CANON_CACHE) == 1
+    canon_rows.clear_canon_cache()
 
 
 async def test_from_pg_empty_schemas_and_seed_target_filtering() -> None:
@@ -270,18 +320,14 @@ async def test_from_pg_objects_acl_parsing_and_runner_dispatch() -> None:
     )
     assert default_grants == []
 
-    pipe_tx = _StubPipelineOnlyTx(
+    roles, grants = from_pg_objects._parse_roles_and_grants_rows(
         [
             [("app_reader",), ("app_team",)],
             [("app_team", "app_reader"), ("app_team", "untracked_role")],
             [("core", ["app_reader=U/owner"])],
             [],
             [],
-        ]
-    )
-    roles, grants = await from_pg_objects._introspect_roles_and_grants(
-        pipe_tx,
-        existing_schemas=("core",),
+        ],
         target_rels=(),
         tracked_roles=frozenset({"app_reader", "app_team"}),
     )
@@ -292,13 +338,25 @@ async def test_from_pg_objects_acl_parsing_and_runner_dispatch() -> None:
     assert len(grants) == 1
     assert grants[0].target_kind is GrantTargetKind.SCHEMA
 
-    with pytest.raises(TypeError, match="Unsupported transaction runner"):
-        await from_pg_objects._introspect_roles_and_grants(
-            object(),
-            existing_schemas=("core",),
-            target_rels=(),
-            tracked_roles=frozenset({"app_reader"}),
+    # Also cover include_default_acl=False branch.
+    assert (
+        len(
+            from_pg_objects._build_role_and_grant_selects(
+                ("core",), frozenset({"app_reader"}), include_default_acl=False
+            )
         )
+        == 4
+    )
+
+    # str extensions and str roles work in snapshot_from_tables and MigrationApp.plan_offline.
+    str_snap = pgdm.snapshot_from_tables(
+        Region, schema="core", extensions=("pg_trgm",), roles=("app_reader",)
+    )
+    assert "pg_trgm" in str_snap.extensions
+    assert [r.name for r in str_snap.roles] == ["app_reader"]
+    app_with_ext = pgdm.MigrationApp(pgd.Registry(Region), extensions=("pg_trgm",))
+    ext_plan = app_with_ext.plan_offline(from_empty=True)
+    assert any(isinstance(op, pgdm.CreateExtension) and op.name == "pg_trgm" for op in ext_plan.ops)
 
 
 def test_from_pg_parse_index_fk_type_policy_and_partition_edge_cases() -> None:

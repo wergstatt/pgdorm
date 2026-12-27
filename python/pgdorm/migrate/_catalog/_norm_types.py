@@ -379,11 +379,15 @@ def can_canon_index_opclasses(
     """Return True when live PG canonicalization can safely create a temp index."""
     if using.lower() not in ("btree", "gin", "gist", "brin", "hash", "spgist"):
         return False
-    return not any(
-        (normalize_opclass(opc) or "") in _TRGM_OPCLASSES and not has_pg_trgm
-        for opc in opclasses
-        if opc is not None
-    )
+    for opc in opclasses:
+        if opc is None:
+            continue
+        norm = (normalize_opclass(opc) or "").lower()
+        if (norm in _TRGM_OPCLASSES or "trgm" in norm) and not has_pg_trgm:
+            return False
+        if "vector" in norm or "halfvec" in norm:
+            return False
+    return True
 
 
 def _unquote_coll_part(part: str) -> str:
@@ -455,11 +459,17 @@ def normalize_on_delete(on_delete: str | OnDelete | None) -> str | None:
     return s.upper()
 
 
-_EXCLUDE_RE = re.compile(
-    r"^EXCLUDE\s+USING\s+(?:\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_]*))\s*\((.*)\)\s*"
-    r"(?:WHERE\s*\((.*)\)\s*)?$",
+_CHECK_CONDEF_RE = re.compile(
+    r"^CHECK\s*\((.+)\)(?:\s+(?:NO\s+INHERIT|NOT\s+VALID|NOT\s+ENFORCED))*\s*$",
     re.IGNORECASE | re.DOTALL,
 )
+
+
+def extract_check_expr(cdef: str) -> str | None:
+    """Extract the inner expression from a PG `CHECK (...) [NO INHERIT|NOT VALID|NOT ENFORCED]`."""
+    m = _CHECK_CONDEF_RE.match(cdef.strip())
+    return m.group(1) if m is not None else None
+
 
 _OP_WRAP_RE = re.compile(r"^OPERATOR\s*\((?:[^.)]+\.)?([^)]+)\)$", re.IGNORECASE)
 

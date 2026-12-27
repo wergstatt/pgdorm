@@ -259,8 +259,8 @@ def _table_unvalidated(tkey: str, tbl: TableSnapshot) -> list[tuple[str, str]]:
         for col in tbl.columns
         if col.not_null_constraint and not col.not_null_validated
     ]
-    out.extend((tkey, fk.name) for fk in tbl.foreign_keys if not fk.validated)
-    out.extend((tkey, ck.name) for ck in tbl.checks if not ck.validated)
+    out.extend((tkey, fk.name) for fk in tbl.foreign_keys if not fk.validated and fk.enforced)
+    out.extend((tkey, ck.name) for ck in tbl.checks if not ck.validated and ck.enforced)
     return out
 
 

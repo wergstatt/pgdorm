@@ -378,16 +378,33 @@ def _exclude_sig(ex: ExcludeSnapshot) -> tuple[str, tuple[tuple[str, str], ...],
     return (using, ex.elements, canonicalize_sql_expr_for_hash(ex.where_sql))
 
 
+def _exclude_matches(
+    ce: ExcludeSnapshot,
+    de: ExcludeSnapshot,
+    can_by_name: dict[str, ExcludeSnapshot],
+) -> bool:
+    csig = _exclude_sig(ce)
+    if csig == _exclude_sig(de):
+        return True
+    can_e = can_by_name.get(de.name)
+    return can_e is not None and csig == _exclude_sig(can_e)
+
+
 def _diff_excludes(
-    tref: str, cur: TableSnapshot, des: TableSnapshot, preserved: set[str]
+    tref: str,
+    cur: TableSnapshot,
+    des: TableSnapshot,
+    preserved: set[str],
+    canon_des: TableSnapshot | None = None,
 ) -> list[PlanOp]:
     ops: list[PlanOp] = []
+    can_by_name = {e.name: e for e in (canon_des.excludes if canon_des else ())}
     des_e = {e.name: e for e in des.excludes}
     m_ce: set[str] = set()
     m_de: set[str] = set()
     for ce in cur.excludes:
         de = des_e.get(ce.name)
-        if de is not None and _exclude_sig(ce) == _exclude_sig(de):
+        if de is not None and _exclude_matches(ce, de, can_by_name):
             m_ce.add(ce.name)
             m_de.add(de.name)
     for ce in cur.excludes:
@@ -397,7 +414,7 @@ def _diff_excludes(
             (
                 de
                 for de in des.excludes
-                if de.name not in m_de and _exclude_sig(ce) == _exclude_sig(de)
+                if de.name not in m_de and _exclude_matches(ce, de, can_by_name)
             ),
             None,
         )
@@ -415,11 +432,14 @@ def _diff_excludes(
 
 
 def _diff_uniques_temporals_excludes(
-    tref: str, cur: TableSnapshot, des: TableSnapshot
+    tref: str,
+    cur: TableSnapshot,
+    des: TableSnapshot,
+    canon_des: TableSnapshot | None = None,
 ) -> list[PlanOp]:
     preserved = set(des.preserved_constraints)
     return [
         *_diff_uniques(tref, cur, des, preserved),
         *_diff_temporals(tref, cur, des, preserved),
-        *_diff_excludes(tref, cur, des, preserved),
+        *_diff_excludes(tref, cur, des, preserved, canon_des),
     ]

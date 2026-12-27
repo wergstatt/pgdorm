@@ -40,50 +40,45 @@ def _make_stub_tx(
     return tx, recorder
 
 
-async def test_introspect_roles_and_grants_returns_empty_when_no_tracked_roles_exist() -> None:
+def test_build_and_parse_role_and_grant_rows_edge_cases() -> None:
     from_pg_objects = importlib.import_module("pgdorm.migrate._catalog._from_pg_objects")
-    introspect = from_pg_objects._introspect_roles_and_grants
 
-    tx, recorder = _make_stub_tx()
-    assert await introspect(
-        tx, existing_schemas=("workspace",), target_rels=(), tracked_roles=frozenset()
-    ) == ((), ())
-    assert recorder.calls == []
+    selects_with_schema = from_pg_objects._build_role_and_grant_selects(
+        ("workspace",), frozenset({"missing_role_a", "missing_role_b"})
+    )
+    assert len(selects_with_schema) == 5
 
-    roles, grants = await introspect(
-        tx,
-        existing_schemas=("workspace",),
+    selects_no_schema = from_pg_objects._build_role_and_grant_selects(
+        (), frozenset({"missing_role_c"})
+    )
+    assert len(selects_no_schema) == 1
+
+    roles, grants = from_pg_objects._parse_roles_and_grants_rows(
+        [[], [], [], [], []],
         target_rels=(),
         tracked_roles=frozenset({"missing_role_a", "missing_role_b"}),
     )
     assert roles == ()
     assert grants == ()
-    assert len(recorder.calls) == 1
-    assert len(recorder.calls[0][0]) == 4
-    assert recorder.calls[0][1] is False
 
-    roles_no_schema, grants_no_schema = await introspect(
-        tx,
-        existing_schemas=(),
-        target_rels=(),
-        tracked_roles=frozenset({"missing_role_c"}),
-    )
-    assert roles_no_schema == ()
-    assert grants_no_schema == ()
-    assert len(recorder.calls) == 2
-    assert len(recorder.calls[1][0]) == 1
-
-    tx_existing, rec_existing = _make_stub_tx(responses=[[("existing_role",)]])
-    roles_only, grants_only = await introspect(
-        tx_existing,
-        existing_schemas=(),
+    roles_only, grants_only = from_pg_objects._parse_roles_and_grants_rows(
+        [[("existing_role",)]],
         target_rels=(),
         tracked_roles=frozenset({"existing_role"}),
     )
     assert [r.name for r in roles_only] == ["existing_role"]
     assert grants_only == ()
-    assert len(rec_existing.calls) == 1
-    assert len(rec_existing.calls[0][0]) == 1
+
+    # PUBLIC-only grants must still be parsed when no named roles exist.
+    pub_roles, pub_grants = from_pg_objects._parse_roles_and_grants_rows(
+        [[], [], [("workspace", ["=U/owner"])], [], []],
+        target_rels=(),
+        tracked_roles=frozenset({"PUBLIC"}),
+    )
+    assert pub_roles == ()
+    assert len(pub_grants) == 1
+    assert pub_grants[0].role == "PUBLIC"
+    assert pub_grants[0].privileges == (Privilege.USAGE,)
 
 
 async def test_flush_batch_skips_empty_batch_and_executes_nonempty_batch() -> None:

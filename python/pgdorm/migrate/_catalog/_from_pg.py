@@ -316,6 +316,7 @@ def _enqueue_rel_queries(
         .where(PgNamespace.nspname.in_any(sch_list))
         .allow_seq_scan(reason="pg_catalog attrdef introspection")
     )
+    ref_cls, ref_ns = PgClass.alias("ref_cls"), PgNamespace.alias("ref_ns")
     h_con = pipe.add(
         select(PgConstraint)
         .columns(
@@ -331,9 +332,13 @@ def _enqueue_rel_queries(
             PgConstraint.condeferred,
             PgConstraint.conperiod,
             func("pg_get_constraintdef", PgConstraint.oid, True),
+            ref_ns.nspname.alias("ref_schema"),
+            ref_cls.relname.alias("ref_table"),
         )
         .join(PgClass, on=PgConstraint.conrelid == PgClass.oid)
         .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
+        .left_join(ref_cls, on=PgConstraint.confrelid == ref_cls.oid)
+        .left_join(ref_ns, on=ref_cls.relnamespace == ref_ns.oid)
         .where(PgNamespace.nspname.in_any(sch_list), PgConstraint.conparentid == 0)
         .allow_seq_scan(reason="pg_catalog constraint introspection")
     )
