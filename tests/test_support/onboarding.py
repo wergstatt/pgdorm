@@ -1,4 +1,5 @@
 import io
+import shutil
 import subprocess
 import tarfile
 import uuid
@@ -6,8 +7,14 @@ from collections.abc import Sequence
 
 import docker
 
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.testing import PgContainerInfo, TestDB, find_native_pg_binaries
 from tests.test_support.fixtures import get_test_db_name, worker_db_dsn
+
+
+def _resolve_psql_binary(major_version: int) -> str:
+    if (bins := find_native_pg_binaries(major_version)) and bins.psql is not None:
+        return str(bins.psql)
+    return shutil.which("psql") or "psql"
 
 
 def _run_psql(
@@ -52,8 +59,9 @@ def _run_psql(
         finally:
             client.close()
     target_dsn = worker_db_dsn(pg_info, database) if database else pg_info.dsn
+    psql_bin = _resolve_psql_binary(pg_info.major_version)
     res = subprocess.run(
-        ["psql", target_dsn, *base_flags],
+        [psql_bin, target_dsn, *base_flags],
         input=script,
         text=True,
         capture_output=True,

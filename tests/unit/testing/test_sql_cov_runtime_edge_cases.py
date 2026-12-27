@@ -281,8 +281,9 @@ def test_probe_runner_and_recorder_edge_cases() -> None:
     assert (
         _table_def_callsite(SimpleNamespace(__name__="T", __pg_source_location__=(1, "x"))) is None
     )
-    assert _is_plumbing_frame(Path(pgd.__file__).parent / "testing" / "_assertions.py") is True
-    assert _is_attributable_frame(Path(pgd.__file__).parent / "migrate" / "cli.py") is True
+    pkg_dir = Path(pgd.__file__).resolve().parent
+    assert _is_plumbing_frame(pkg_dir / "testing" / "_assertions.py") is True
+    assert _is_attributable_frame(pkg_dir / "migrate" / "cli.py") is True
     assert _is_attributable_frame(Path("/app/user_app.py")) is True
 
 

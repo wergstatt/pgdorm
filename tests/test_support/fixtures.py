@@ -1,5 +1,6 @@
 """Pytest plugin providing capability markers, auto-tiering, and 3-tier Dormitory DB fixtures."""
 
+import inspect
 import re
 import uuid
 from collections.abc import AsyncIterator
@@ -21,7 +22,7 @@ _TESTS_ROOT = Path(__file__).resolve().parent.parent
 _VERSION_REQ_RE = re.compile(r"^(>=|==|>|<=|<)\s*(\d+)$")
 
 
-def _matches_version(actual: int, spec: str) -> bool:
+def matches_pg_version(actual: int, spec: str) -> bool:
     m = _VERSION_REQ_RE.match(spec.strip())
     if m is None:
         raise ValueError(f"Unsupported @pytest.mark.pg specifier: {spec!r} (expected e.g. '>=19')")
@@ -36,6 +37,9 @@ def _matches_version(actual: int, spec: str) -> bool:
     if op == "<=":
         return actual <= target
     return actual < target
+
+
+_matches_version = matches_pg_version
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -56,33 +60,6 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.architecture)
         elif top != "test_support":
             item.add_marker(pytest.mark.integration)
-
-
-@pytest.fixture(autouse=True)
-def _enforce_capability_markers(request: pytest.FixtureRequest) -> None:
-    """Skip tests cleanly when `@pytest.mark.pg` or `@pytest.mark.pool_mode` is unmet."""
-    pg_mark = request.node.get_closest_marker("pg")
-    pool_mark = request.node.get_closest_marker("pool_mode")
-    if pg_mark is None and pool_mark is None:
-        return
-
-    if pg_mark is not None:
-        spec = str(pg_mark.args[0])
-        raw_pg = str(request.config.getoption("--pg"))
-        pg_ver = (
-            int(request.getfixturevalue("pg_version"))
-            if "pg_version" in request.fixturenames
-            else int(raw_pg.split(",", maxsplit=1)[0].strip())
-        )
-        if not _matches_version(pg_ver, spec):
-            pytest.skip(f"requires PostgreSQL {spec} (running PG {pg_ver})")
-
-    if pool_mark is not None:
-        required_mode = str(pool_mark.args[0])
-        use_pgbouncer = bool(request.config.getoption("--pgbouncer"))
-        actual_mode = "transaction" if use_pgbouncer else "direct"
-        if actual_mode != required_mode:
-            pytest.skip(f"requires pool_mode={required_mode!r} (running {actual_mode!r})")
 
 
 @pytest.fixture(scope="session")
@@ -115,18 +92,29 @@ def worker_db_dsn(pg_info: PgContainerInfo, db_name: str) -> str:
     return replace_dsn_database(pg_info.dsn, db_name)
 
 
+def direct_db_dsn(pg_info: PgContainerInfo, db_name: str | None = None) -> str:
+    """Return a direct PostgreSQL DSN (bypassing PgBouncer when `admin_dsn` is available)."""
+    base = pg_info.admin_dsn if pg_info.admin_dsn is not None else pg_info.dsn
+    return replace_dsn_database(base, db_name or pg_info.database)
+
+
 async def create_test_database(
     admin_pool: pgd.Pool,
     db_name: str,
     *,
     template: str | None = "pgdorm_template",
 ) -> None:
-    """Create an isolated test DB over native PG wire (falls back if template is absent)."""
+    """Create an isolated test DB over native PG wire (using FILE_COPY when supported)."""
+    create_fn = admin_pool.create_database
+    supports_strategy = "strategy" in inspect.signature(create_fn).parameters
     try:
-        await admin_pool.create_database(db_name, template=template)
+        if template is not None and supports_strategy:
+            await create_fn(db_name, template=template, strategy="file_copy")  # ty: ignore[unknown-argument]
+        else:
+            await create_fn(db_name, template=template)
     except pgd.PostgresError as exc:
         if template == "pgdorm_template" and exc.sqlstate == "3D000":
-            await admin_pool.create_database(db_name)
+            await create_fn(db_name)
         else:
             raise
 

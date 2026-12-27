@@ -15,6 +15,8 @@ __all__ = [
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _INTEGRATION_PREFIXES: tuple[str, ...] = ("tests/integration/", "tests/docs/")
+_NATIVE_PG_BINARIES: frozenset[str] = frozenset({"cp", "initdb", "pg_ctl", "postgres", "psql"})
+_NATIVE_PG_MODULE_SUFFIX = "pgdorm/testing/_native_pg.py"
 
 
 @dataclass(kw_only=True, slots=True)
@@ -57,6 +59,17 @@ def _resolve_command_path(raw: str) -> Path | None:
     return Path(found) if found is not None else None
 
 
+def _called_from_native_pg_provider() -> bool:
+    """Return True when the active stack spawns a PG binary from `pgdorm.testing._native_pg`."""
+    frame = sys._getframe(1)
+    while frame is not None:
+        filename = Path(frame.f_code.co_filename).as_posix()
+        if filename.endswith(_NATIVE_PG_MODULE_SUFFIX):
+            return True
+        frame = frame.f_back
+    return False
+
+
 def _is_permitted_binary(resolved: Path, relpath: str) -> bool:
     resolved_abs = resolved.resolve()
     sys_exec = Path(sys.executable)
@@ -67,6 +80,8 @@ def _is_permitted_binary(resolved: Path, relpath: str) -> bool:
     ):
         return True
     if any(p.name.startswith(("pytest-of-", "tmp")) for p in resolved_abs.parents):
+        return True
+    if resolved.name in _NATIVE_PG_BINARIES and _called_from_native_pg_provider():
         return True
     if relpath.startswith(_INTEGRATION_PREFIXES):
         if resolved.name == "openssl":

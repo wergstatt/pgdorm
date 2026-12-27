@@ -1,15 +1,15 @@
-"""Lazy PostgreSQL testcontainers wrapper and xdist-coordinated container sharing."""
+"""Lazy PostgreSQL testcontainers wrapper and xdist-coordinated state primitives."""
 
 import importlib
 import json
-import os
 import time
-from collections.abc import Callable, Generator, Mapping
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, Self
 
+from pgdorm.testing._native_pg import NATIVE_PG_TEST_PASSWORD
 from pgdorm.typing import PoolMode
 
 
@@ -25,6 +25,8 @@ class _PgContainerProto(Protocol):
     def get_connection_url(self, *args: object, **kwargs: object) -> str: ...
     def get_container_host_ip(self) -> str: ...
     def get_exposed_port(self, port: int | str) -> str: ...
+    def get_wrapped_container(self) -> object: ...
+    def exec(self, command: list[str] | str) -> tuple[int, bytes]: ...
     def __enter__(self) -> Self: ...
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> object: ...
 
@@ -142,6 +144,18 @@ class _LazyPostgresContainer:
         url = str(self._materialize().get_connection_url(*args, **kwargs))
         return url.replace("postgresql+psycopg2://", "postgresql://")
 
+    def get_container_host_ip(self) -> str:
+        return str(self._materialize().get_container_host_ip())
+
+    def get_exposed_port(self, port: int | str) -> str:
+        return str(self._materialize().get_exposed_port(port))
+
+    def get_wrapped_container(self) -> object:
+        return self._materialize().get_wrapped_container()
+
+    def exec(self, command: list[str] | str) -> tuple[int, bytes]:
+        return self._materialize().exec(command)
+
     def __getattr__(self, name: str) -> object:
         if name.startswith("__") and name.endswith("__"):
             raise AttributeError(name)
@@ -164,7 +178,7 @@ def postgres_container(
     *,
     image: str = PG18_IMAGE,
     username: str = "postgres",
-    password: str = "pgdorm_test_password",  # noqa: S107 — ephemeral testcontainer default
+    password: str = NATIVE_PG_TEST_PASSWORD,
     dbname: str = "pgdorm",
     command: str | None = None,
 ) -> _LazyPostgresContainer:
@@ -202,12 +216,6 @@ class _SharedPgState:
         if not isinstance(dsn, str) or not isinstance(owner, str) or not isinstance(workers, list):
             raise TypeError("Malformed shared PostgreSQL state JSON.")
         return cls(dsn=dsn, owner=owner, workers=tuple(str(w) for w in workers))
-
-
-def _default_starter(image: str, command: str | None) -> tuple[str, Callable[[], None]]:
-    ctr = postgres_container(image=image, command=command)
-    ctr.start()
-    return ctr.get_connection_url(), ctr.stop
 
 
 def _acquire_file_lock(lock_path: Path) -> AbstractContextManager[object]:
@@ -272,52 +280,15 @@ def _release_worker(
     stop_fn()
 
 
-@contextmanager
-def _shared_postgres_dsn(
-    lock_dir: Path,
-    *,
-    dsn: str | None = None,
-    image: str = PG18_IMAGE,
-    command: str | None = None,
-    worker_id: str = "master",
-    _starter: Callable[[], tuple[str, Callable[[], None]]] | None = None,
-) -> Generator[str]:
-    if dsn:
-        yield dsn
-        return
-    env_dsn = os.environ.get("PGDORM_TEST_DSN")
-    if env_dsn:
-        yield env_dsn
-        return
-
-    starter = _starter if _starter is not None else lambda: _default_starter(image, command)
-    if worker_id == "master":
-        url, stop_fn = starter()
-        try:
-            yield url
-        finally:
-            stop_fn()
-        return
-
-    lock_dir.mkdir(parents=True, exist_ok=True)
-    lock = _acquire_file_lock(lock_dir / "pgdorm_pg.lock")
-    state_path = lock_dir / "pgdorm_pg_state.json"
-    url, stop_fn_opt = _register_worker(state_path, lock, worker_id, starter)
-    try:
-        yield url
-    finally:
-        _release_worker(state_path, lock, worker_id, stop_fn_opt)
-
-
-_start_postgres_container = _default_starter
-
-
 __all__ = [
     "PG18_IMAGE",
     "PG19_IMAGE",
     "PgContainerInfo",
+    "_LazyPostgresContainer",
     "_SharedPgState",
-    "_shared_postgres_dsn",
-    "_start_postgres_container",
+    "_acquire_file_lock",
+    "_import_postgres_container_cls",
+    "_register_worker",
+    "_release_worker",
     "postgres_container",
 ]

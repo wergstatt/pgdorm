@@ -31,6 +31,12 @@ def pytest_addoption(parser: Any) -> None:
         help="Keep isolated test databases/schemas when a test fails for post-mortem inspection.",
     )
     group.addoption(
+        "--pgdorm-fresh-container",
+        action="store_true",
+        default=False,
+        help="Start an ephemeral Docker container instead of reusing a warm labelled container.",
+    )
+    group.addoption(
         "--pgdorm-sql-cov",
         action="store_true",
         default=False,

@@ -1,0 +1,455 @@
+"""Unit tests for `_template`, `_rollback`, and `make_db_fixtures(..., isolation=...)`."""
+
+import asyncio
+import importlib
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Self, cast
+
+import pytest
+
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
+from pgdorm.testing import RollbackTestDB, make_db_fixtures
+from pgdorm.typing import PoolMode
+from tests.test_support.dorm import Region
+
+_tpl_mod = importlib.import_module("pgdorm.testing._template")
+_rb_mod = importlib.import_module("pgdorm.testing._rollback")
+_fix_mod = importlib.import_module("pgdorm.testing._fixtures")
+
+pytestmark = pytest.mark.unit
+
+
+async def test_create_database_fast_and_session_admin_pool_reuse(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str | None, str | None]] = []
+
+    class _StrategyPool:
+        async def create_database(
+            self, name: str, *, template: str | None = None, strategy: str | None = None
+        ) -> str:
+            calls.append((name, template, strategy))
+            return "CREATE DATABASE"
+
+    class _LegacyPool:
+        async def create_database(self, name: str, *, template: str | None = None) -> str:
+            calls.append((name, template, None))
+            return "CREATE DATABASE"
+
+    await _tpl_mod._create_database_fast(cast(Any, _StrategyPool()), "db1", template="tpl1")
+    await _tpl_mod._create_database_fast(cast(Any, _StrategyPool()), "db2", template=None)
+    await _tpl_mod._create_database_fast(cast(Any, _LegacyPool()), "db3", template="tpl1")
+    assert calls == [
+        ("db1", "tpl1", "file_copy"),
+        ("db2", None, None),
+        ("db3", "tpl1", None),
+    ]
+
+    # _SessionAdminPool reuses one Pool on the active loop and closes cleanly
+    created_pools: list[object] = []
+    closed_pools: list[object] = []
+
+    class _StubPool:
+        _engine = None
+        _search_path = None
+        _pool_mode = PoolMode.DIRECT
+
+        def __init__(self) -> None:
+            created_pools.append(self)
+
+        async def close(self) -> None:
+            closed_pools.append(self)
+
+        async def create_schema(self, _name: str) -> None:
+            return None
+
+        async def drop_schema(self, _name: str, **_kw: object) -> None:
+            return None
+
+        def stats(self) -> object:
+            return SimpleNamespace(connections_in_use=0)
+
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+    async def _fake_connect(*_a: object, **_kw: object) -> _StubPool:
+        return _StubPool()
+
+    monkeypatch.setattr(pgd.Pool, "connect", staticmethod(_fake_connect))
+    holder = _tpl_mod._SessionAdminPool("postgresql://u:p@h/db")
+    p1 = await holder.get()
+    p2 = await holder.get()
+    assert p1 is p2
+    assert len(created_pools) == 1
+
+    # Explicit admin_pool & spec.admin_holder branches in _clone_template_spec + _drop_template_spec
+    spec = _tpl_mod._TemplateSpec(
+        dsn="postgresql://u:p@h/db",
+        tables=(),
+        setup=None,
+        pool_mode=PoolMode.DIRECT,
+        template_name=None,
+        can_create_db=False,
+        admin_holder=holder,
+    )
+    async with _tpl_mod._clone_template_spec(spec, admin_pool=p1) as db_explicit:
+        assert db_explicit.schema is not None
+    async with _tpl_mod._clone_template_spec(spec) as db_holder:
+        assert db_holder.schema is not None
+    await _tpl_mod._drop_template_spec(spec)
+    assert p1 in closed_pools
+
+    # Different-loop close_if_same_loop is a safe no-op
+    other_loop = asyncio.new_event_loop()
+    try:
+        holder._pool = p1
+        holder._loop = other_loop
+        await holder.close_if_same_loop()
+    finally:
+        other_loop.close()
+
+
+async def test_rollback_test_db_guards_and_delegation() -> None:
+    # _guard_rollback_stmt handles raw .sql, compiled queries, and non-compilable values
+    _rb_mod._guard_rollback_stmt(SimpleNamespace(sql="SELECT 1"))
+    with pytest.raises(RuntimeError, match="CONCURRENTLY"):
+        _rb_mod._guard_rollback_stmt(SimpleNamespace(sql="CREATE INDEX CONCURRENTLY ix ON t(a)"))
+    with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
+        _rb_mod._guard_rollback_stmt(SimpleNamespace(sql="LISTEN events"))
+    with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
+        _rb_mod._guard_rollback_stmt(pgd.select_expr(pgd.func("pg_notify", "ch", "msg")))
+    _rb_mod._guard_rollback_stmt(object())  # non-compilable falls through cleanly
+
+    events: list[str] = []
+
+    class _FakeTx:
+        extra_attr = "tx-attr"
+
+        @asynccontextmanager
+        async def savepoint(self) -> AsyncGenerator[None]:
+            events.append("sp:enter")
+            yield
+            events.append("sp:exit")
+
+        def pipeline(self, *, commit: bool = False) -> str:
+            events.append(f"pipe:{commit}")
+            return "pipe-obj"
+
+        async def all(self, _s: object) -> list[object]:
+            return ["all"]
+
+        async def one(self, _s: object, *, error: object = None) -> object:
+            del error
+            return "one"
+
+        async def one_or_none(self, stmt: object) -> object:
+            return None if getattr(stmt, "source", None) is not Region else "one_or_none"
+
+        async def scalar(self, _s: object) -> object:
+            return 1
+
+        async def scalar_or_none(self, _s: object) -> object:
+            return 2
+
+        async def scalars(self, _s: object) -> list[object]:
+            return [3]
+
+        async def exists(self, *_a: object) -> bool:
+            return True
+
+        async def get(self, _t: object, _pk: object) -> object:
+            return "row"
+
+        async def json(self, _s: object, **_kw: object) -> bytes:
+            return b"[]"
+
+        async def json_one(self, _s: object, **_kw: object) -> bytes:
+            return b"{}"
+
+        async def json_one_or_none(self, _s: object, **_kw: object) -> bytes | None:
+            return None
+
+        def stream(self, _s: object, *, batch_size: int = 1000) -> str:
+            return f"stream:{batch_size}"
+
+        async def explain(self, _s: object, _o: object = None, **_kw: object) -> str:
+            return "plan"
+
+        async def execute(self, _s: object) -> int:
+            return 4
+
+        async def insert(self, _r: object, **_kw: object) -> str:
+            return "ins"
+
+        async def insert_many(self, _rs: object) -> list[str]:
+            return ["ins_many"]
+
+        async def update(self, _t: object, _p: object, **_kw: object) -> str:
+            return "upd"
+
+        async def update_versioned(self, _i: object, _p: object, **_kw: object) -> str:
+            return "upd_v"
+
+        async def delete(self, *_a: object, **_kw: object) -> bool:
+            return True
+
+        async def delete_versioned(self, _i: object, **_kw: object) -> None:
+            events.append("del_v")
+
+        async def copy_in(self, _t: object, _rs: object, **_kw: object) -> int:
+            return 5
+
+    class _FakePool:
+        _engine = None
+        _search_path = "public"
+        _pool_mode = PoolMode.DIRECT
+
+        @asynccontextmanager
+        async def transaction(self) -> AsyncGenerator[_FakeTx]:
+            events.append("tx:begin")
+            try:
+                yield _FakeTx()
+            except BaseException:
+                events.append("tx:rollback")
+                raise
+
+        async def detach_partition(self, *_a: object, **_kw: object) -> str:
+            return "ALTER TABLE DETACH"
+
+        async def _execute_ddl(self, _ddl: object) -> None:
+            events.append("ddl:ok")
+
+    async with _rb_mod.open_rollback_db(
+        cast(Any, _FakePool()), schema="public", dsn="postgresql://u@h/d"
+    ) as rb:
+        assert isinstance(rb, RollbackTestDB)
+        # Fail-fast guards
+        with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
+            await rb.notify("ch", "payload")
+        with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
+            rb.listen("ch")
+        with pytest.raises(RuntimeError, match="CREATE/DROP DATABASE"):
+            await rb.create_database("x")
+        with pytest.raises(RuntimeError, match="CREATE/DROP DATABASE"):
+            await rb.drop_database("x")
+        with pytest.raises(RuntimeError, match="CONCURRENTLY"):
+            await rb.detach_partition(Region, "p1", concurrently=True)
+        with pytest.raises(RuntimeError, match="CONCURRENTLY"):
+            await pgdm.apply_ddl(
+                rb,
+                pgdm.CreateIndex(
+                    table="region",
+                    index=pgdm.IndexSnapshot(name="ix_r_c", columns=("name",)),
+                ),
+                schema="core",
+                online=True,
+            )
+
+        # Non-concurrent detach_partition and non-concurrent apply_ddl delegate cleanly
+        assert await rb.detach_partition(Region, "p1", concurrently=False) == "ALTER TABLE DETACH"
+        await pgdm.apply_ddl(
+            rb,
+            pgdm.CreateIndex(
+                table="region",
+                index=pgdm.IndexSnapshot(name="ix_r_nc", columns=("name",)),
+            ),
+            schema="core",
+            online=False,
+        )
+
+        # CRUD delegations
+        sel = pgd.select(Region)
+        assert await rb.all(sel) == ["all"]
+        assert await rb.one(sel) == "one"
+        assert await rb.one_or_none(sel) == "one_or_none"
+        assert await rb.scalar(sel) == 1
+        assert await rb.scalar_or_none(sel) == 2
+        assert await rb.scalars(sel) == [3]
+        assert await rb.exists(sel) is True
+        assert await rb.exists(Region, 1) is True
+        assert await rb.get(Region, 1) == "row"
+        assert await rb.json(sel) == b"[]"
+        assert await rb.json_one(sel) == b"{}"
+        assert await rb.json_one_or_none(sel) is None
+        assert rb.stream(sel, batch_size=50) == "stream:50"
+        assert await rb.explain(sel) == "plan"
+        assert await rb.execute(sel) == 4
+        assert await rb.insert(Region(code="EU", name="Europe")) == "ins"
+        assert await rb.insert_many([Region(code="EU", name="Europe")]) == ["ins_many"]
+        assert await rb.update(Region(code="EU", name="Europe"), {}) == "upd"
+        assert await rb.update_versioned(Region(code="EU", name="Europe"), {}) == "upd_v"
+        assert await rb.delete(Region(code="EU", name="Europe")) is True
+        assert await rb.delete(Region, 1) is True
+        await rb.delete_versioned(Region(code="EU", name="Europe"))
+        assert await rb.copy_in(Region, []) == 5
+        assert rb.pipeline() == "pipe-obj"
+
+        # Nested transaction uses savepoint + guards notify/listen
+        async with rb.transaction() as nested:
+            assert nested.extra_attr == "tx-attr"
+            assert await nested.execute(sel) == 4
+            assert await nested.all(sel) == ["all"]
+            assert await nested.one(sel) == "one"
+            assert await nested.one_or_none(sel) == "one_or_none"
+            assert await nested.scalar(sel) == 1
+            assert await nested.scalar_or_none(sel) == 2
+            assert await nested.scalars(sel) == [3]
+            with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
+                await nested.notify("ch", "x")
+            with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
+                nested.listen("ch")
+
+    assert "tx:rollback" in events
+    assert "sp:enter" in events
+    assert "sp:exit" in events
+    assert "pipe:False" in events
+    assert "del_v" in events
+
+
+async def test_make_db_fixtures_isolation_validation_and_schema_worker_db(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(ValueError, match="Unknown isolation mode"):
+        make_db_fixtures(isolation="bogus")  # ty: ignore[invalid-argument-type]
+
+    # _open_shared_worker_db schema-fallback path + isolation="reset" & "rollback" closures
+    class _FakeSharedPool:
+        _engine = None
+        _search_path = None
+        _pool_mode = PoolMode.DIRECT
+
+        async def __aenter__(self) -> Self:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def create_schema(self, _name: str) -> None:
+            return None
+
+        async def drop_schema(self, _name: str, **_kw: object) -> None:
+            return None
+
+        async def create_all(self, *_t: object) -> None:
+            return None
+
+        async def close(self) -> None:
+            return None
+
+        @asynccontextmanager
+        async def transaction(self) -> AsyncGenerator[object]:
+            yield SimpleNamespace()
+
+    async def _fake_connect(*_a: object, **_kw: object) -> _FakeSharedPool:
+        return _FakeSharedPool()
+
+    monkeypatch.setattr(pgd.Pool, "connect", staticmethod(_fake_connect))
+    schema_spec = _tpl_mod._TemplateSpec(
+        dsn="postgresql://u:p@h/db",
+        tables=(),
+        setup=None,
+        pool_mode=PoolMode.DIRECT,
+        template_name=None,
+        can_create_db=False,
+    )
+    async with _fix_mod._open_shared_worker_db(schema_spec, max_size=2) as shared:
+        assert shared.schema is not None
+
+    # Exercise isolation="reset" with empty tables & keep_on_failure=True
+    reset_fix = make_db_fixtures((), dsn="postgresql://u:p@h/db", isolation="reset")
+    rb_fix = make_db_fixtures((), dsn="postgresql://u:p@h/db", isolation="rollback")
+    assert set(reset_fix) == set(rb_fix) == {"pg_dsn", "pg_template", "db"}
+
+    req_failed = SimpleNamespace(
+        config=SimpleNamespace(getoption=lambda _f: True),
+        node=SimpleNamespace(_pgdorm_test_failed=True),
+    )
+    reset_db_fn: Any = cast(Any, reset_fix["db"])._fixture_function
+    agen_reset = reset_db_fn(schema_spec, req_failed)
+    db_reset = await agen_reset.__anext__()
+    assert db_reset.schema is not None
+    with pytest.raises(StopAsyncIteration):
+        await agen_reset.__anext__()
+
+    rb_db_fn: Any = cast(Any, rb_fix["db"])._fixture_function
+    agen_rb = rb_db_fn(schema_spec, req_failed)
+    db_rb = await agen_rb.__anext__()
+    assert isinstance(db_rb, RollbackTestDB)
+    with pytest.raises(StopAsyncIteration):
+        await agen_rb.__anext__()
+
+    # Exercise pg_dsn fixture with --pgdorm-fresh-container flag
+    _ = tmp_path
+    dsn_fn: Any = cast(Any, reset_fix["pg_dsn"])._fixture_function
+    req_dsn = SimpleNamespace(
+        config=SimpleNamespace(
+            getoption=lambda flag: "postgresql://cli/db" if flag == "--pgdorm-dsn" else True,
+            workerinput={"workerid": "master"},
+        )
+    )
+    gen: Iterator[str] = dsn_fn(SimpleNamespace(getbasetemp=lambda: tmp_path / "base"), req_dsn)
+    assert next(gen) == "postgresql://cli/db"
+    with pytest.raises(StopIteration):
+        next(gen)
+
+
+def test_pgdorm_pytest_shim_options_and_hooks(request: pytest.FixtureRequest) -> None:
+    from tests.unit.testing._plugin_helpers import (
+        _DummySession,
+        _DummyTerminalReporter,
+        _DummyWorkerNode,
+        _make_config,
+    )
+
+    shim: Any = importlib.import_module("_pgdorm_pytest")
+    importlib.reload(shim)
+
+    cfg_off = _make_config(shim, [])
+    shim.pytest_configure(cfg_off)
+    shim.pytest_testnodedown(_DummyWorkerNode(cfg_off), None)
+    shim.pytest_testnodedown(_DummyWorkerNode(None), None)
+    shim.pytest_sessionfinish(_DummySession(cfg_off))
+    shim.pytest_terminal_summary(_DummyTerminalReporter(), cfg_off)
+    shim.pytest_unconfigure(cfg_off)
+    assert cfg_off.option.pgdorm_fresh_container is False
+
+    cfg_on = _make_config(shim, ["--pgdorm-sql-cov", "--pgdorm-fresh-container"])
+    assert cfg_on.option.pgdorm_fresh_container is True
+    shim.pytest_configure(cfg_on)
+    shim.pytest_testnodedown(_DummyWorkerNode(cfg_on), None)
+    shim.pytest_sessionfinish(_DummySession(cfg_on))
+    shim.pytest_terminal_summary(_DummyTerminalReporter(), cfg_on)
+    shim.pytest_unconfigure(cfg_on)
+
+    # pytest_runtest_makereport marks failed call phase items for --pgdorm-keep-db-on-failure
+    item = SimpleNamespace()
+    gen_fail = shim.pytest_runtest_makereport(item, None)
+    next(gen_fail)
+    with pytest.raises(StopIteration):
+        gen_fail.send(SimpleNamespace(get_result=lambda: SimpleNamespace(when="call", failed=True)))
+    assert item._pgdorm_test_failed is True
+
+    item_ok = SimpleNamespace()
+    gen_ok = shim.pytest_runtest_makereport(item_ok, None)
+    next(gen_ok)
+    with pytest.raises(StopIteration):
+        gen_ok.send(SimpleNamespace(get_result=lambda: SimpleNamespace(when="call", failed=False)))
+    assert not hasattr(item_ok, "_pgdorm_test_failed")
+
+    # sql_cov fixture both with None and with a real request
+    sql_cov_fn = shim.sql_cov._fixture_function
+    g1 = sql_cov_fn(None)
+    assert next(g1) is not None
+    with pytest.raises(StopIteration):
+        next(g1)
+    g2 = sql_cov_fn(request)
+    assert next(g2) is not None
+    with pytest.raises(StopIteration):
+        next(g2)

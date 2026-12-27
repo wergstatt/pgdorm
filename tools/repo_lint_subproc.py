@@ -11,6 +11,8 @@ __all__ = [
     "BENCH_ALLOWED_BINARIES",
     "INTEGRATION_TEST_ALLOWED_BINARIES",
     "LIBRARY_ALLOWED_BINARIES",
+    "NATIVE_PG_ALLOWED_BINARIES",
+    "NATIVE_PG_SUBPROCESS_ALLOWLIST",
     "PSQL_SUBPROCESS_ALLOWLIST",
     "UNIT_TEST_ALLOWED_BINARIES",
     "check_subprocess",
@@ -34,6 +36,10 @@ ALLOWED_BINARIES: frozenset[str] = frozenset(
 BANNED_BINARIES: frozenset[str] = frozenset({"docker", "psql"})
 PSQL_SUBPROCESS_ALLOWLIST: frozenset[str] = frozenset(
     {"tests/test_support/onboarding.py", "tests/unit/docs/test_doc_guide_snippets.py"}
+)
+NATIVE_PG_SUBPROCESS_ALLOWLIST: frozenset[str] = frozenset({"python/pgdorm/testing/_native_pg.py"})
+NATIVE_PG_ALLOWED_BINARIES: frozenset[str] = frozenset(
+    {"cp", "initdb", "pg_ctl", "postgres", "psql"}
 )
 
 _SUBPROCESS_FUNCS: frozenset[str] = frozenset(
@@ -99,6 +105,8 @@ def check_subprocess(node: ast.Call, rel: str, out: list[LintIssue]) -> None:
         return
     base = Path(exe).name
     if base == "psql" and rel in PSQL_SUBPROCESS_ALLOWLIST:
+        return
+    if base in NATIVE_PG_ALLOWED_BINARIES and rel in NATIVE_PG_SUBPROCESS_ALLOWLIST:
         return
     if base in BANNED_BINARIES:
         out.append(

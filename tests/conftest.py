@@ -16,46 +16,20 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pgd
 from pgdorm.testing import (
+    BOOTSTRAP_SQL,
     PG18_IMAGE,
     PgContainerInfo,
     TestDB,
+    is_docker_available,
     make_syrupy_extension,
     postgres_container,
+    start_local_postgres,
 )
 from tests.test_support import hermetic
 
 pytest_plugins = ["tests.test_support.fixtures"]
 
 _PgdormSnapshotExt = make_syrupy_extension()
-
-# Extensions are database-wide: install every one any test or example may create up front, so
-# catalog transcripts (`pg_extension` row counts) never depend on test order or xdist scheduling.
-_BOOTSTRAP_SQL = """
-CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
-CREATE EXTENSION IF NOT EXISTS btree_gist;
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
-        CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'bench_rls_user') THEN
-        CREATE ROLE bench_rls_user NOLOGIN NOBYPASSRLS;
-    END IF;
-    GRANT pg_read_all_data, pg_write_all_data TO pgdorm_rls_user;
-    GRANT pg_read_all_data, pg_write_all_data TO bench_rls_user;
-    ALTER DEFAULT PRIVILEGES FOR ROLE postgres
-        GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO pgdorm_rls_user;
-    ALTER DEFAULT PRIVILEGES FOR ROLE postgres
-        GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO bench_rls_user;
-    IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
-        CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_foreign_server WHERE srvname = 'pgdorm_noop_srv') THEN
-        CREATE SERVER pgdorm_noop_srv FOREIGN DATA WRAPPER pgdorm_noop_fdw;
-    END IF;
-END $$;
-""".strip()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -75,7 +49,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--dsn",
         action="store",
         default=None,
-        help="Run tests against an external PostgreSQL 18+ DSN instead of starting Docker.",
+        help="Run tests against an external PostgreSQL 18+ DSN instead of starting local PG.",
     )
     parser.addoption(
         "--pool-mode",
@@ -128,6 +102,13 @@ def _resolve_external_dsn(config: pytest.Config) -> str | None:
     return os.environ.get("PGDORM_TEST_DSN") or None
 
 
+def _get_fresh_container_flag(config: pytest.Config) -> bool:
+    try:
+        return bool(config.getoption("--pgdorm-fresh-container"))
+    except ValueError, AttributeError:
+        return False
+
+
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "pg_version" in metafunc.fixturenames:
         raw = str(metafunc.config.getoption("--pg"))
@@ -139,14 +120,145 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         )
 
 
+def _effective_pool_mode(config: pytest.Config) -> str:
+    if bool(config.getoption("--pgbouncer")):
+        return "transaction"
+    if _resolve_external_dsn(config) and str(config.getoption("--pool-mode")) == "transaction":
+        return "transaction"
+    return "direct"
+
+
+def _item_pg_version(item: pytest.Item, default_pg: int) -> int:
+    callspec = getattr(item, "callspec", None)
+    params = getattr(callspec, "params", None)
+    if isinstance(params, dict) and "pg_version" in params:
+        return int(params["pg_version"])
+    return default_pg
+
+
+def _should_deselect(
+    item: pytest.Item,
+    *,
+    actual_mode: str,
+    default_pg: int,
+    has_external_dsn: bool,
+    docker_ok: bool | None,
+    skip_example_hygiene: bool,
+) -> tuple[bool, bool | None]:
+    if (
+        skip_example_hygiene
+        and item.name == "test_examples_loc_prefixes_imports_and_docs_directives"
+    ):
+        return True, docker_ok
+    if (pg_mark := item.get_closest_marker("pg")) is not None:
+        from tests.test_support.fixtures import matches_pg_version
+
+        pg_ver = _item_pg_version(item, default_pg)
+        if not matches_pg_version(pg_ver, str(pg_mark.args[0])):
+            return True, docker_ok
+    if (pool_mark := item.get_closest_marker("pool_mode")) is not None and actual_mode != str(
+        pool_mark.args[0]
+    ):
+        return True, docker_ok
+    if item.get_closest_marker("requires_docker") is not None:
+        if has_external_dsn:
+            return True, docker_ok
+        if docker_ok is None:
+            docker_ok = is_docker_available()
+        if not docker_ok:
+            return True, docker_ok
+    return False, docker_ok
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Deselect tests whose declarative capability markers do not match the active target."""
+    actual_mode = _effective_pool_mode(config)
+    raw_pg = str(config.getoption("--pg"))
+    default_pg = int(raw_pg.split(",", maxsplit=1)[0].strip() or "19")
+    has_external = _resolve_external_dsn(config) is not None
+    skip_hygiene = bool(os.environ.get("PGDORM_COMPAT_EXAMPLES_DIR")) or bool(
+        config.getoption("--update-examples")
+    )
+    docker_ok: bool | None = None
+    kept: list[pytest.Item] = []
+    deselected: list[pytest.Item] = []
+    for item in items:
+        drop, docker_ok = _should_deselect(
+            item,
+            actual_mode=actual_mode,
+            default_pg=default_pg,
+            has_external_dsn=has_external,
+            docker_ok=docker_ok,
+            skip_example_hygiene=skip_hygiene,
+        )
+        if drop:
+            deselected.append(item)
+        else:
+            kept.append(item)
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+        items[:] = kept
+
+
+def _bootstrap_ephemeral_container(
+    container: Any, pg_version: int, network: Network | None
+) -> None:
+    code, output = container.exec(
+        [
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "pgdorm",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            BOOTSTRAP_SQL,
+        ]
+    )
+    if code != 0:
+        container.stop()
+        if network is not None:
+            network.remove()
+        raise RuntimeError(f"Failed to bootstrap PG {pg_version}: {output.decode()}")
+    t_code, t_out = container.exec(
+        [
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            "CREATE DATABASE pgdorm_template TEMPLATE pgdorm STRATEGY = FILE_COPY;",
+        ]
+    )
+    if t_code != 0:
+        container.stop()
+        if network is not None:
+            network.remove()
+        raise RuntimeError(f"Failed to bootstrap pgdorm_template: {t_out.decode()}")
+
+
 def _start_pg_container(
-    pg_version: int, *, use_pgbouncer: bool, image_override: str | None = None
+    pg_version: int,
+    *,
+    use_pgbouncer: bool,
+    image_override: str | None = None,
+    fresh_container: bool = False,
 ) -> tuple[Callable[[], None], PgContainerInfo]:
+    if not use_pgbouncer and image_override is None:
+        return start_local_postgres(
+            pg_version,
+            fresh_container=fresh_container,
+            bootstrap_sql=BOOTSTRAP_SQL,
+        )
+
     network: Network | None = None
     bouncer: DockerContainer | None = None
-
     image = image_override or (PG18_IMAGE if pg_version == 18 else f"postgres:{pg_version}-alpine")
-    container = postgres_container(
+    container: Any = postgres_container(
         image=image,
         command=(
             "postgres -c shared_preload_libraries=pg_stat_statements "
@@ -162,45 +274,7 @@ def _start_pg_container(
         container = container.with_network(network).with_network_aliases("pg")
 
     container.start()
-    code, output = container.exec(
-        [
-            "psql",
-            "-U",
-            "postgres",
-            "-d",
-            "pgdorm",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
-            _BOOTSTRAP_SQL,
-        ]
-    )
-    if code != 0:
-        container.stop()
-        if network is not None:
-            network.remove()
-        raise RuntimeError(f"Failed to bootstrap PG {pg_version}: {output.decode()}")
-    # Clone the bootstrapped `pgdorm` database directly into an idle template so per-worker and
-    # per-test `CREATE DATABASE ... TEMPLATE pgdorm_template` avoids a second extension bootstrap.
-    t_code, t_out = container.exec(
-        [
-            "psql",
-            "-U",
-            "postgres",
-            "-d",
-            "postgres",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-c",
-            "CREATE DATABASE pgdorm_template TEMPLATE pgdorm;",
-        ]
-    )
-    if t_code != 0:
-        container.stop()
-        if network is not None:
-            network.remove()
-        raise RuntimeError(f"Failed to bootstrap pgdorm_template: {t_out.decode()}")
-
+    _bootstrap_ephemeral_container(container, pg_version, network)
     pg_container_id = str(container.get_wrapped_container().id)
 
     if use_pgbouncer:
@@ -270,7 +344,7 @@ def pg_info(
     tmp_path_factory: pytest.TempPathFactory,
     request: pytest.FixtureRequest,
 ) -> Iterator[PgContainerInfo]:
-    """Start ONE PG (+ optional PgBouncer) container per major version, or reuse `--dsn`."""
+    """Start ONE PG (+ optional PgBouncer) provider per major version, or reuse `--dsn`."""
     external_dsn = _resolve_external_dsn(request.config)
     if external_dsn:
         pool_mode = pgd.enums.PoolMode(str(request.config.getoption("--pool-mode")))
@@ -293,10 +367,14 @@ def pg_info(
     use_pgbouncer = bool(request.config.getoption("--pgbouncer"))
     image_override = request.config.getoption("--pg-image")
     image_str = str(image_override) if image_override else None
+    fresh = _get_fresh_container_flag(request.config)
     worker_id = getattr(request.config, "workerinput", {}).get("workerid", "master")
     if worker_id == "master":
         stop_fn, info = _start_pg_container(
-            pg_version, use_pgbouncer=use_pgbouncer, image_override=image_str
+            pg_version,
+            use_pgbouncer=use_pgbouncer,
+            image_override=image_str,
+            fresh_container=fresh,
         )
         try:
             yield info
@@ -304,8 +382,6 @@ def pg_info(
             stop_fn()
         return
 
-    # Under pytest-xdist, coordinate via FileLock + refcount in shared parent tmp dir so
-    # all workers share one single PostgreSQL (+ optional PgBouncer) stack.
     shared_dir: Path = tmp_path_factory.getbasetemp().parent
     suffix = "pgbouncer" if use_pgbouncer else "direct"
     lock = FileLock(str(shared_dir / f"pg_{pg_version}_{suffix}.lock"))
@@ -320,7 +396,10 @@ def pg_info(
             info = PgContainerInfo(**state["info"])
         else:
             owner_stop, info = _start_pg_container(
-                pg_version, use_pgbouncer=use_pgbouncer, image_override=image_str
+                pg_version,
+                use_pgbouncer=use_pgbouncer,
+                image_override=image_str,
+                fresh_container=fresh,
             )
             state_file.write_text(
                 json.dumps(
@@ -373,7 +452,6 @@ async def pg_db(pg_info: PgContainerInfo, admin_pool: pgd.Pool) -> AsyncIterator
     try:
         await create_test_database(admin_pool, db_name, template="pgdorm_template")
     except pgd.PostgresError:
-        # Fallback for managed/external databases where CREATE DATABASE is restricted.
         admin = await pgd.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
         await admin.create_schema(db_name, if_not_exists=False)
         pool = await pgd.Pool.connect(
@@ -430,7 +508,11 @@ def pg_snapshot(snapshot: Any) -> Any:
     return snapshot.use_extension(_PgdormSnapshotExt)
 
 
-def pytest_configure() -> None:
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "requires_docker: Test explicitly spins up Docker containers (deselected without Docker).",
+    )
     hermetic.install_hermetic_subprocess_guard()
 
 
