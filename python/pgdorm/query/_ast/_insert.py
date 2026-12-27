@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, Self
 
 from pgdorm.enums import RowLockMode
 from pgdorm.model import (
@@ -69,7 +69,17 @@ class Insert[T](Executable[T]):
             raise QueryBuildError("Insert.values() has already been called on this statement")
         if self.from_select_query is not None:
             raise QueryBuildError("Cannot combine Insert.values() with Insert.from_select()")
-        _check_not_sti_root(self.table, op="INSERT")
+        eff_table = self.table
+        if (
+            row is not None
+            and not by_name
+            and isinstance(row, Table)
+            and issubclass(type(row), self.table)
+            and getattr(type(row), "__pg_variant__", None) is not None
+        ):
+            eff_table = type(row)
+        else:
+            _check_not_sti_root(self.table, op="INSERT")
         excl = _normalize_exclude(exclude, by_name=by_name)
         if row is None:
             if by_name:
@@ -83,7 +93,7 @@ class Insert[T](Executable[T]):
             unset_cols = tuple(k for k, v in overrides.items() if isinstance(v, UnsetType))
             row_map = {k: v for k, v in overrides.items() if not isinstance(v, UnsetType)}
             validate_insert_values_args(
-                self.table, None, by_name=False, exclude=excl, overrides=row_map
+                eff_table, None, by_name=False, exclude=excl, overrides=row_map
             )
             res = replace(
                 self,
@@ -101,10 +111,11 @@ class Insert[T](Executable[T]):
             self._validate_typed_row(row)
         clean_ovr = tuple((k, v) for k, v in overrides.items() if not isinstance(v, UnsetType))
         validate_insert_values_args(
-            self.table, row, by_name=by_name, exclude=excl, overrides=dict(clean_ovr)
+            eff_table, row, by_name=by_name, exclude=excl, overrides=dict(clean_ovr)
         )
         res = replace(
             self,
+            table=eff_table,
             row_value=row,
             has_values=True,
             by_name=by_name,
@@ -170,20 +181,20 @@ class Insert[T](Executable[T]):
             unprobeable_ack_reason=self.unprobeable_ack_reason,
         )
 
-    def on_conflict_do_nothing(self, *targets: ColBase) -> Insert[T]:
+    def on_conflict_do_nothing(self, *targets: ColBase) -> Self:
         target_names = normalize_conflict_targets(self.table, targets)
         return replace(self, on_conflict=OnConflictSpec(kind="nothing", target_cols=target_names))
 
-    def on_conflict_do_update(
+    def on_conflict_do_update[A](
         self,
         *targets: ColBase,
         update_cols: Sequence[ColBase] = (),
-        assignments: Sequence[Assign[object]] = (),
+        assignments: Assign[A] | Sequence[Assign[A]] = (),
         by_name: bool = False,
         exclude: Sequence[object] | None = None,
         where: BoolPredicate | None = None,
         **kwargs: object,
-    ) -> Insert[T]:
+    ) -> Self:
         spec = build_on_conflict_update(
             self.table,
             targets,
@@ -196,9 +207,7 @@ class Insert[T](Executable[T]):
         )
         return replace(self, on_conflict=spec)
 
-    def on_conflict_do_select(
-        self, *targets: ColBase, for_lock: RowLockMode | None = None
-    ) -> Insert[T]:
+    def on_conflict_do_select(self, *targets: ColBase, for_lock: RowLockMode | None = None) -> Self:
         if not targets:
             raise QueryBuildError("on_conflict_do_select() requires at least one conflict target")
         if for_lock is not None and not isinstance(for_lock, RowLockMode):
@@ -223,20 +232,20 @@ class Insert[T](Executable[T]):
             unprobeable_ack_reason=self.unprobeable_ack_reason,
         )
 
-    def tag(self, op_tag: str) -> Insert[T]:
+    def tag(self, op_tag: str) -> Self:
         if not isinstance(op_tag, str) or not op_tag.strip():
             raise QueryBuildError("tag() requires a non-empty operation name")
         return replace(self, op_tag=op_tag.strip())
 
-    def timeout(self, duration: float | timedelta) -> Insert[T]:
+    def timeout(self, duration: float | timedelta) -> Self:
         return replace(self, timeout_ms=validate_timeout_ms(duration))
 
-    def allow_seq_scan(self, *, reason: str) -> Insert[T]:
+    def allow_seq_scan(self, *, reason: str) -> Self:
         return replace(
             self, allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError)
         )
 
-    def allow_unprobeable(self, *, reason: str) -> Insert[T]:
+    def allow_unprobeable(self, *, reason: str) -> Self:
         return replace(
             self, unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError)
         )
@@ -270,11 +279,11 @@ class InsertMany[T](Executable[T]):
         target_names = normalize_conflict_targets(self.table, targets)
         return replace(self, on_conflict=OnConflictSpec(kind="nothing", target_cols=target_names))
 
-    def on_conflict_do_update(
+    def on_conflict_do_update[A](
         self,
         *targets: ColBase,
         update_cols: Sequence[ColBase] = (),
-        assignments: Sequence[Assign[object]] = (),
+        assignments: Assign[A] | Sequence[Assign[A]] = (),
         by_name: bool = False,
         exclude: Sequence[object] | None = None,
         where: BoolPredicate | None = None,

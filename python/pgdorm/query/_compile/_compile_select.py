@@ -165,29 +165,33 @@ def _append_join_lines(
         lines.append(render_knn_join(writer, kn, allow_seq_scan=allow_seq, unfiltered=unfiltered))
 
 
-def _append_source_scope_preds(
-    writer: SqlWriter, src: object, out: list[str], *, unfiltered: bool
-) -> None:
+def _append_source_scope_preds(src: object, out: list[ExprBase], *, unfiltered: bool) -> None:
     if not is_concrete_table(src):
         return
     if (sti_p := sti_discriminator_predicate(src)) is not None:  # ty: ignore[invalid-argument-type]
-        out.append(writer.render_expr(sti_p))
+        out.append(sti_p)
     if (df_p := default_filter_predicate(src, unfiltered=unfiltered)) is not None:  # ty: ignore[invalid-argument-type]
-        out.append(writer.render_expr(df_p))
+        out.append(df_p)
 
 
 def _collect_where_parts(
     writer: SqlWriter, sel: Select[object], *, allow_seq: bool, unfiltered: bool
 ) -> list[str]:
-    where_parts: list[str] = []
+    expr_preds: list[ExprBase] = []
     if sel.source is not None:
-        _append_source_scope_preds(writer, sel.source, where_parts, unfiltered=unfiltered)
+        _append_source_scope_preds(sel.source, expr_preds, unfiltered=unfiltered)
     for j in sel.joins:
         if j.kind is JoinKind.CROSS:
-            _append_source_scope_preds(writer, j.target, where_parts, unfiltered=unfiltered)
-    where_parts.extend(writer.render_expr(p) for p in sel.where_preds)
+            _append_source_scope_preds(j.target, expr_preds, unfiltered=unfiltered)
+    expr_preds.extend(sel.where_preds)
+    total = len(expr_preds) + int(sel.seek_spec is not None) + len(sel.semi_anti_joins)
+    prec = 20 if total > 1 else 0
+    where_parts = [writer.render_expr(p, parent_prec=prec) for p in expr_preds]
     if sel.seek_spec is not None:
-        where_parts.append(_render_seek_predicate(writer, sel))
+        seek_sql = _render_seek_predicate(writer, sel)
+        if total > 1 and " OR " in seek_sql and not seek_sql.startswith("("):
+            seek_sql = f"({seek_sql})"
+        where_parts.append(seek_sql)
     if sel.semi_anti_joins:
         where_parts.extend(
             render_semi_anti_predicates(
@@ -208,7 +212,8 @@ def _append_tail_clauses(
         gb = ", ".join(_render_group_by_item(writer, it) for it in sel.group_by_items)
         lines.append(f"GROUP BY {gb}")
     if sel.having_preds:
-        hv = " AND ".join(writer.render_expr(p) for p in sel.having_preds)
+        h_prec = 20 if len(sel.having_preds) > 1 else 0
+        hv = " AND ".join(writer.render_expr(p, parent_prec=h_prec) for p in sel.having_preds)
         lines.append(f"HAVING {hv}")
     if sel.order_by_specs and not exists_mode:
         proj_aliases = {item.name for item in sel.explicit_columns if isinstance(item, AliasedExpr)}

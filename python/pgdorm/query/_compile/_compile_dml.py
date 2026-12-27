@@ -197,18 +197,19 @@ def _dml_where_parts(
     *,
     extra_sources: Sequence[object] = (),
 ) -> list[str]:
-    parts: list[str] = []
+    exprs: list[ExprBase] = []
     for src in (table, *extra_sources):
         if not is_concrete_table(src):
             continue
         sti_p = sti_discriminator_predicate(src)  # ty: ignore[invalid-argument-type]
         if sti_p is not None:
-            parts.append(writer.render_expr(sti_p))
+            exprs.append(sti_p)
         df_p = default_filter_predicate(src, unfiltered=unfiltered)  # ty: ignore[invalid-argument-type]
         if df_p is not None:
-            parts.append(writer.render_expr(df_p))
-    parts.extend(writer.render_expr(p) for p in preds)
-    return parts
+            exprs.append(df_p)
+    exprs.extend(preds)
+    prec = 20 if len(exprs) > 1 else 0
+    return [writer.render_expr(p, parent_prec=prec) for p in exprs]
 
 
 def render_returning_clause(

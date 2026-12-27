@@ -55,21 +55,17 @@ def _match_binding_for_field(
 ) -> SourceBinding:
     if is_table_field:
         return _match_table_field_binding(field_name, child_cls, bindings)
-    explicit_alias = [
-        b
-        for b in bindings
-        if b.alias == field_name and b.alias != getattr(b.table_cls, "__pg_table__", "")
-    ]
-    if len(explicit_alias) == 1:
-        return explicit_alias[0]
+    for b in bindings:
+        if b.alias == field_name and b.alias != getattr(b.table_cls, "__pg_table__", ""):
+            return b
     by_tname = [b for b in bindings if getattr(b.table_cls, "__pg_table__", "") == field_name]
     if len(by_tname) == 1:
         return by_tname[0]
     if len(by_tname) > 1:
         raise QueryBuildError(f"Field '{field_name}' ambiguously matches multiple joined tables")
-    exact_alias = [b for b in bindings if b.alias == field_name]
-    if len(exact_alias) == 1:
-        return exact_alias[0]
+    for b in bindings:
+        if b.alias == field_name:
+            return b
     return _match_dto_by_column_coverage(field_name, child_cls, bindings)
 
 
@@ -155,6 +151,14 @@ def _match_include(
     return None
 
 
+def _bind_table_col(binding: SourceBinding, cname: str, col: ColBase) -> object:
+    raw_col: object = getattr(binding.source, cname, None)
+    if raw_col is not None:
+        return raw_col
+    node = ColNode(table=binding.alias, name=cname, pg_type=col.pg_type)
+    return NamedExpr(node, name=cname, pg_type=col.pg_type)
+
+
 def _build_table_node(
     binding: SourceBinding, *, optional: bool, proj_cols: list[object]
 ) -> NestedIntoPlan:
@@ -163,13 +167,8 @@ def _build_table_node(
     pres_indices: list[int] = []
     pk_set = set(getattr(binding.table_cls, "__pg_pk_order__", ()))
     for cname, col in cols_map.items():
-        bound_col = (
-            getattr(binding.source, cname)
-            if getattr(col, "table_alias", None) != binding.alias
-            else col
-        )
         idx = len(proj_cols)
-        proj_cols.append(bound_col)
+        proj_cols.append(_bind_table_col(binding, cname, col))
         if cname in pk_set or not pres_indices:
             pres_indices.append(idx)
         scalars.append(NestedScalarSlot(field_name=cname, col_index=idx))

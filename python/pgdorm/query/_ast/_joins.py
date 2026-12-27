@@ -227,23 +227,39 @@ def _parse_via(
     return next(iter(owners)), next(iter(aliases)), tuple(c.name for c in via_cols)
 
 
+def _fk_matches_via(
+    owner_tbl: type[Table | TypeTable],
+    owner_alias: str,
+    peer_tbl: type[Table | TypeTable],
+    fk_cols: tuple[str, ...],
+    via_spec: tuple[object | None, str | None, tuple[str, ...] | None],
+) -> bool:
+    via_owner, via_alias, via_names = via_spec
+    if via_names is None:
+        return True
+    if via_owner is not owner_tbl or fk_cols != via_names:
+        return False
+    if via_alias is not None:
+        return via_alias == owner_alias
+    if owner_tbl is peer_tbl:
+        default_alias = str(getattr(owner_tbl, "__pg_table__", owner_tbl.__name__.lower()))
+        return owner_alias == default_alias
+    return True
+
+
 def _matching_fks(
     owner_tbl: type[Table | TypeTable],
     owner_alias: str,
     peer_tbl: type[Table | TypeTable],
     via_spec: tuple[object | None, str | None, tuple[str, ...] | None],
 ) -> list[tuple[tuple[str, ...], tuple[str, ...], bool]]:
-    via_owner, via_alias, via_names = via_spec
     out: list[tuple[tuple[str, ...], tuple[str, ...], bool]] = []
     for fk in _all_fks_of(owner_tbl):
         if not _fk_targets_table(fk, peer_tbl):
             continue
         fk_cols = tuple(getattr(fk, "columns", ()))
-        if via_names is not None:
-            if via_owner is not owner_tbl or fk_cols != via_names:
-                continue
-            if via_alias is not None and via_alias != owner_alias:
-                continue
+        if not _fk_matches_via(owner_tbl, owner_alias, peer_tbl, fk_cols, via_spec):
+            continue
         ref_cols = tuple(getattr(fk, "ref_columns", ()))
         out.append((fk_cols, ref_cols, bool(getattr(fk, "auto_index", True))))
     return out

@@ -32,6 +32,10 @@ class Executable[T]:
 
     __slots__ = ()
 
+    @property
+    def _covariant_row_type(self) -> T:
+        raise NotImplementedError
+
     def pipe(self, fn: Callable[..., Self], *args: object, **kwargs: object) -> Self:
         return fn(self, *args, **kwargs)
 
@@ -222,6 +226,7 @@ class _CteLookupMixin:
         return NamedExpr(
             ColNode(table=self.name, name=col_name, pg_type=actual),
             name=col_name,
+            col_ref=(self.name, col_name),
             pg_type=actual,
         )
 
@@ -237,6 +242,7 @@ class _CteLookupMixin:
         return NamedExpr(
             ColNode(table=self.name, name=col_name, pg_type=pg_t),
             name=col_name,
+            col_ref=(self.name, col_name),
             pg_type=pg_t,
         )
 

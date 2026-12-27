@@ -274,7 +274,7 @@ class Update[T](_DmlMetaMixin, Executable[T]):
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
 
-    def set(self, *assigns: Assign[object], **kwargs: object) -> Update[T]:
+    def set[A](self, *assigns: Assign[A], **kwargs: object) -> Update[T]:
         merged = dict(self.assignments)
         for item in assigns:
             if isinstance(item, Patch):

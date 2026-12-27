@@ -257,11 +257,7 @@ def _node_references_outer(node: object, outer_aliases: set[str]) -> bool:
 
 
 def _projected_name(item: object) -> str | None:
-    if isinstance(item, ColBase):
-        return item.name
-    if isinstance(item, AliasedExpr):
-        return item.name
-    if isinstance(item, NamedExpr):
+    if isinstance(item, (ColBase, AliasedExpr, NamedExpr)):
         return item.name
     return getattr(item, "name", None)
 
@@ -273,7 +269,12 @@ def resolve_explicit_columns_into(
 ) -> object:
     """Validate and build a flat `.into(model_cls)` target against explicit `.columns(...)`."""
     fields = extract_row_model_fields(model_cls)
-    by_name = {name: item for item in columns if (name := _projected_name(item)) is not None}
+    by_name: dict[str, object] = {}
+    for item in columns:
+        if (name := _projected_name(item)) is not None:
+            if name in by_name:
+                raise ValueError(f"Duplicate column name {name!r} in .columns(...).into(...)")
+            by_name[name] = item
     col_map: dict[str, ColBase | None] = {}
     for fname, ann in fields:
         proj = by_name.get(fname)

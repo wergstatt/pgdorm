@@ -319,6 +319,10 @@ class Select[T](_SelectJoinsMixin, ReadQuery[T]):
             self, explicit_columns=proj_cols, into_target=target, include_slots=inc_slots
         )  # ty: ignore[invalid-explicit-return]
 
+    @property
+    def _into(self) -> object | None:
+        return self.into_target
+
     def tag(self, op_tag: str) -> Select[T]:
         if not isinstance(op_tag, str) or not op_tag.strip():
             raise QueryBuildError("tag() requires a non-empty operation name")

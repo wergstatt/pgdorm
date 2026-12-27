@@ -74,9 +74,9 @@ def collect_oc_update_cols(
     return pairs
 
 
-def collect_oc_assignments(
+def collect_oc_assignments[A](
     table: type[Table],
-    assignments: Assign[object] | Sequence[Assign[object]],
+    assignments: Assign[A] | Sequence[Assign[A]],
     kwargs: Mapping[str, object],
 ) -> list[tuple[str, object]]:
     seq = (assignments,) if isinstance(assignments, Assign) else assignments
@@ -103,12 +103,12 @@ def collect_oc_assignments(
     return pairs
 
 
-def build_on_conflict_update(
+def build_on_conflict_update[A](
     table: type[Table],
     targets: Sequence[object],
     *,
     update_cols: Sequence[ColBase] = (),
-    assignments: Sequence[Assign[object]] = (),
+    assignments: Assign[A] | Sequence[Assign[A]] = (),
     by_name: bool = False,
     exclude: Sequence[object] | None = None,
     where: BoolPredicate | None = None,

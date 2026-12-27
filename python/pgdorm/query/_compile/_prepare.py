@@ -17,11 +17,11 @@ from pgdorm.query._ast import Executable, ReadQuery
 from pgdorm.query._compile._compile_core import ast_hydration_target, compile_ast_statement
 from pgdorm.query._compile._compiled import CompiledQuery
 
-_PREPARED_REGISTRY: weakref.WeakSet[PreparedQuery[object]] = weakref.WeakSet()
+_PREPARED_REGISTRY: weakref.WeakSet[object] = weakref.WeakSet()
 _CACHE_MAX = 64
 
 
-def registered_prepared_queries() -> tuple[PreparedQuery[object], ...]:
+def registered_prepared_queries() -> tuple[object, ...]:
     """Return all live `PreparedQuery` instances registered for coverage discovery."""
     return tuple(_PREPARED_REGISTRY)
 

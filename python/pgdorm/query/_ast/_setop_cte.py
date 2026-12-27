@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Self
+from typing import Self, overload
 
 from pgdorm._compat import frozendict
 from pgdorm.enums import SetOpKind
@@ -260,6 +260,26 @@ class WriteWithQuery[T](_QueryMetaMixin, Executable[T]):
         return replace(self, into_target=wrap_flat_into_target(cls, col_map))  # ty: ignore[invalid-explicit-return]
 
 
+@overload
+def cte(
+    name: str,
+    query: ReadQuery[object],
+    *,
+    columns: Sequence[str] = (),
+    materialized: bool | None = None,
+) -> Cte: ...
+
+
+@overload
+def cte(
+    name: str,
+    query: Executable[object],
+    *,
+    columns: Sequence[str] = (),
+    materialized: bool | None = None,
+) -> WriteCte: ...
+
+
 def cte(
     name: str,
     query: Executable[object],
@@ -287,7 +307,7 @@ def cte(
         ret_items = getattr(query, "returning_items", ())
         if not ret_items:
             raise QueryBuildError(
-                f"Writable CTE '{clean}' requires a non-empty .returning(...) clause"
+                f"Writable CTE '{clean}' must include a non-empty .returning(...) clause"
             )
         proj = infer_projected_cols(query, explicit_names=col_names)
         return WriteCte(name=clean, query=query, columns=col_names, _projected_cols=proj)
@@ -365,6 +385,14 @@ def recursive_cte(
         cycle=cycle,
         _projected_cols=frozendict(proj),
     )
+
+
+@overload
+def with_[T](*ctes: Cte | RecursiveCte, query: ReadQuery[T]) -> WithQuery[T]: ...
+
+
+@overload
+def with_[T](*ctes: Cte | WriteCte | RecursiveCte, query: Executable[T]) -> WriteWithQuery[T]: ...
 
 
 def with_[T](

@@ -83,21 +83,21 @@ class MergeActionRef:
         return FuncNode(name="merge_action")
 
 
-def old[T](col: ColBase) -> OldRef[T]:
+def old[T](col: ColBase[T]) -> OldRef[T]:
     """Reference the pre-mutation column value (`OLD.<col>`) in `RETURNING`."""
     if not isinstance(col, ColBase):
         raise TypeError(f"old() expects a Col descriptor, got {type(col).__name__}")
     return OldRef(col=col)
 
 
-def new[T](col: ColBase) -> NewRef[T]:
+def new[T](col: ColBase[T]) -> NewRef[T]:
     """Reference the post-mutation column value (`NEW.<col>`) in `RETURNING`."""
     if not isinstance(col, ColBase):
         raise TypeError(f"new() expects a Col descriptor, got {type(col).__name__}")
     return NewRef(col=col)
 
 
-def excluded[T](col: ColBase) -> Expr[T]:
+def excluded[T](col: ColBase[T]) -> Expr[T]:
     """Reference `EXCLUDED.<col>` inside `ON CONFLICT DO UPDATE`."""
     if not isinstance(col, ColBase):
         raise TypeError(f"excluded() expects a Col descriptor, got {type(col).__name__}")
