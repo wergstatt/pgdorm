@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Protocol
 
-from pgdorm.model._expr import UNSET
+from pgdorm.model._expr import UNSET, Box, Interval, Point, Range
 from pgdorm.model._fields import ColBase
 from pgdorm.model._schema._dto_cache import create_fields_for, patch_meta_for
 
@@ -99,9 +99,29 @@ def _wrap_json_schema_meta(
     return {**schema, "metadata": meta}
 
 
+def _serialize_slot_val(val: object) -> object:
+    if isinstance(val, Range):
+        return {
+            "lower": val.lower,
+            "upper": val.upper,
+            "lower_inc": val.lower_inc,
+            "upper_inc": val.upper_inc,
+            "empty": val.empty,
+        }
+    if isinstance(val, (Point, Box, Interval)):
+        return str(val)
+    if isinstance(val, list):
+        return [_serialize_slot_val(item) for item in val]
+    return val
+
+
 def _redact_dump_dict(cols: dict[str, ColBase], data: dict[str, object]) -> dict[str, object]:
     return {
-        k: ("<redacted>" if (cols.get(k) is not None and cols[k].secret and v is not None) else v)
+        k: (
+            "<redacted>"
+            if (cols.get(k) is not None and cols[k].secret and v is not None)
+            else _serialize_slot_val(v)
+        )
         for k, v in data.items()
     }
 

@@ -17,22 +17,14 @@ from pgdorm.model._expr._pg_markers import CustomType, InfixOp, Interval, JsonVa
 type BoolPredicate = Expr[bool] | Expr[bool | None]
 type ValueExpr[T] = Expr[T]
 type ExprArg[T] = T | Expr[T]
-type _C[T] = (
-    T | Expr[T] | Expr[T | None] | _s.ParamRef[T] | _s.ParamRef[T | None] | _s.UntypedParamRef
-)
-type _IS[T] = Sequence[T] | Expr[list[T]] | _s.ParamRef[list[T]] | _s.UntypedParamRef
-type _IA = int | Expr[int] | _s.ParamRef[int]
-type _IO = int | Expr[int] | Expr[int | None] | _s.ParamRef[int] | _s.ParamRef[int | None]
-type _DA = int | Decimal | Expr[int] | Expr[Decimal] | _s.ParamRef[int] | _s.ParamRef[Decimal]
-type _FA = float | Expr[int] | Expr[float] | _s.ParamRef[int] | _s.ParamRef[float]
-type _TA = (
-    timedelta
-    | Interval
-    | Expr[timedelta]
-    | Expr[Interval]
-    | _s.ParamRef[timedelta]
-    | _s.ParamRef[Interval]
-)
+type _P[T] = _s.ParamRef[T]
+type _C[T] = T | Expr[T] | Expr[T | None] | _P[T] | _P[T | None] | _s.UntypedParamRef
+type _IS[T] = Sequence[T] | Expr[list[T]] | _P[list[T]] | _s.UntypedParamRef
+type _IA = int | Expr[int] | _P[int]
+type _IO = int | Expr[int] | Expr[int | None] | _P[int] | _P[int | None]
+type _DA = int | Decimal | Expr[int] | Expr[Decimal] | _P[int] | _P[Decimal]
+type _FA = float | Expr[int] | Expr[float] | _P[int] | _P[float]
+type _TA = timedelta | Interval | Expr[timedelta] | Expr[Interval] | _P[timedelta] | _P[Interval]
 
 
 class Expr[T](ExprBase):
@@ -414,8 +406,7 @@ class NamedExpr[T](Expr[T]):
         slot_binders: _eb._Binders = (),
     ) -> None:
         super().__init__(node, pg_type=pg_type, slot_binders=slot_binders)
-        self._col_ref = col_ref
-        self._name = _ed.resolve_named_name(node, name, col_ref)
+        self._col_ref, self._name = col_ref, _ed.resolve_named_name(node, name, col_ref)
 
     @property
     def name(self) -> str:
