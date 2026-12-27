@@ -14,10 +14,17 @@ from pgdorm.typing import PoolMode
 
 
 class _PgContainerProto(Protocol):
+    username: str
+    password: str
+    dbname: str
+    port: int
+
     def start(self) -> Self: ...
     def stop(self, *args: object, **kwargs: object) -> None: ...
     def with_command(self, command: str) -> Self: ...
     def get_connection_url(self, *args: object, **kwargs: object) -> str: ...
+    def get_container_host_ip(self) -> str: ...
+    def get_exposed_port(self, port: int | str) -> str: ...
     def __enter__(self) -> Self: ...
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> object: ...
 
@@ -145,7 +152,7 @@ class _LazyPostgresContainer:
             raise AttributeError(name)
         if name.startswith("with_") or name == "waiting_for":
 
-            def _queued(*args: object, **kwargs: object) -> Self:
+            def _queued(*args: object, **kwargs: object) -> _LazyPostgresContainer:
                 self._queued_calls.append((name, args, kwargs))
                 return self
 
@@ -295,11 +302,11 @@ def _shared_postgres_dsn(
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock = _acquire_file_lock(lock_dir / "pgdorm_pg.lock")
     state_path = lock_dir / "pgdorm_pg_state.json"
-    url, stop_fn = _register_worker(state_path, lock, worker_id, starter)
+    url, stop_fn_opt = _register_worker(state_path, lock, worker_id, starter)
     try:
         yield url
     finally:
-        _release_worker(state_path, lock, worker_id, stop_fn)
+        _release_worker(state_path, lock, worker_id, stop_fn_opt)
 
 
 _start_postgres_container = _default_starter

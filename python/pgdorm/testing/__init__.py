@@ -20,7 +20,8 @@ from pgdorm.testing._containers import (
 from pgdorm.testing._containers import _shared_postgres_dsn as _shared_postgres_dsn
 from pgdorm.testing._containers import _SharedPgState as _SharedPgState
 from pgdorm.testing._containers import _start_postgres_container as _start_postgres_container
-from pgdorm.testing._discover import DiscoveredQuery, discover_queries
+from pgdorm.testing._discover import DiscoveredQuery as DiscoveredQuery
+from pgdorm.testing._discover import discover_queries
 from pgdorm.testing._factory import Factory, build, create, make_factory
 from pgdorm.testing._fixtures import (
     TemplateDatabase,
@@ -89,7 +90,6 @@ inspect_coverage = SqlCoverageRecorder._inspect_coverage
 __all__ = [
     "PG18_IMAGE",
     "PG19_IMAGE",
-    "DiscoveredQuery",
     "Factory",
     "Matcher",
     "PgContainerInfo",

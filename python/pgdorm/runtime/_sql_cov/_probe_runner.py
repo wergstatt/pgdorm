@@ -111,8 +111,8 @@ def _is_shortcut_dml_call() -> bool:
         if frame is None:
             break
         fn = frame.f_code.co_name
-        fname = Path(frame.f_code.co_filename).name
-        if fname in ("_pool.py", "_tx.py") and fn in ("update", "delete"):
+        p = Path(frame.f_code.co_filename)
+        if p.parent.name in ("_pool", "_exec") and fn in ("update", "delete"):
             return True
         frame = frame.f_back
     return False
