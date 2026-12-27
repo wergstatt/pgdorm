@@ -310,6 +310,23 @@ def _make_psycopg_row_factory(
     return _factory
 
 
+def _unwrap_pipeline_aborted(exc: _PsyErrorProto) -> _PsyErrorProto:
+    """Recover the root PG error when psycopg's pipeline _exit_gen finally clobbers it."""
+    if exc.sqlstate:
+        return exc
+    from psycopg import Error as PsyError  # noqa: PLC0415
+    from psycopg.errors import PipelineAborted  # noqa: PLC0415
+
+    if not isinstance(exc, PipelineAborted):
+        return exc
+    cur: BaseException | None = exc.__cause__ or exc.__context__
+    while cur is not None:
+        if isinstance(cur, PsyError) and cur.sqlstate:
+            return cur
+        cur = cur.__cause__ or cur.__context__
+    return exc
+
+
 def _build_stmt_wire_error(
     stmts: list[WireStmt],
     err_idx: int,
@@ -637,8 +654,9 @@ class PgConnection:
         try:
             await self._send_pipeline_burst(stmts, prepared_params, cursors, hits)
         except PsyError as exc:
+            root_exc = _unwrap_pipeline_aborted(exc)
             err_idx = _find_failed_cursor_index(cursors)
-            err_info = _build_stmt_wire_error(stmts, err_idx, exc, stmt_offset=stmt_offset)
+            err_info = _build_stmt_wire_error(stmts, err_idx, root_exc, stmt_offset=stmt_offset)
             self._handle_batch_err_cache(err_info.fields.sqlstate, err_info.sql)
             if not err_info.fields.sqlstate:
                 self.poisoned = True

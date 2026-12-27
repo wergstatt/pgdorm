@@ -701,7 +701,8 @@ async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
 
     # ReadPool.explain rejects non-Role ExplainOptions.role with TypeError (never silently ignored)
     from pgdorm.runtime import ExplainOptions, ReadPool
-    from pgdorm.runtime._pool._scoped import ScopedPool
+
+    _scoped_mod = importlib.import_module("pgdorm.runtime._pool._scoped")
 
     rpool = ReadPool._from_engine(
         empty_eng,  # ty: ignore[invalid-argument-type]
@@ -741,7 +742,7 @@ async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
         async def acquire(self) -> _TwoRowConn:
             return _TwoRowConn()
 
-    scoped = ScopedPool(
+    scoped = _scoped_mod.ScopedPool(
         _TwoRowEngine(),  # ty: ignore[invalid-argument-type]
         role=pgd.Role("app_user"),
         base_settings=(("role", "app_user"),),

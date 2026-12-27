@@ -517,8 +517,10 @@ async def test_write_executor_atomic_dml_and_copy_in_commit_guard() -> None:
 
     conn2 = _ScriptedConn(_drop_commit)
     eng2 = _ScriptedEngine(conn2)
-    with pytest.raises(pgd.OutcomeUnknownError, match="mid-COMMIT"):
+    with pytest.raises(pgd.OutcomeUnknownError, match="mid-COMMIT") as dml_ou:
         await _we.run_atomic_single_dml(eng2, upd, compiled, allow_none=False, error=_NotFoundError)
+    assert dml_ou.value.__cause__ is not dml_ou.value
+    assert isinstance(dml_ou.value.__cause__, ConnectionResetError)
 
     # 3. PG SQLSTATE 40001 on COMMIT raises SerializationFailureError (not OutcomeUnknownError).
     def _ser_commit(stmts: list[Any]) -> list[Any]:
@@ -531,11 +533,13 @@ async def test_write_executor_atomic_dml_and_copy_in_commit_guard() -> None:
     with pytest.raises(_errs.SerializationFailureError):
         await _we.run_atomic_single_dml(eng3, upd, compiled, allow_none=False)
 
-    # 4. run_copy_in_standalone COMMIT transport drop raises OutcomeUnknownError.
+    # 4. run_copy_in_standalone COMMIT transport drop raises OutcomeUnknownError preserving cause.
     conn4 = _ScriptedConn(_drop_commit)
     eng4 = _ScriptedEngine(conn4, pool_mode=PoolMode.TRANSACTION, search_path_sql='"app"')
-    with pytest.raises(pgd.OutcomeUnknownError, match="mid-COMMIT"):
+    with pytest.raises(pgd.OutcomeUnknownError, match="mid-COMMIT") as copy_ou:
         await _we.run_copy_in_standalone(eng4, Region, [Region(code="EU", name="Europe")])
+    assert copy_ou.value.__cause__ is not copy_ou.value
+    assert isinstance(copy_ou.value.__cause__, ConnectionResetError)
 
 
 async def test_ddl_ops_partition_error_translation_and_probe_schema_guard() -> None:
@@ -587,3 +591,181 @@ async def test_ddl_ops_partition_error_translation_and_probe_schema_guard() -> N
     ex_rb = _ps._ConnSilentExecutor(c_rb_fail, 1, in_tx=True, override_sql="SELECT 1")
     assert await ex_rb.execute_compiled_silent(object()) == ((), 0)
     assert c_rb_fail.poisoned is True
+
+
+async def test_unwrap_pipeline_aborted_recovers_root_sqlstate_without_poisoning() -> None:
+    import psycopg.errors as psy_errors
+
+    class _Diag:
+        sqlstate: str | None = "42P01"
+        message_primary: str | None = 'relation "_pgdm.ledger_layout" does not exist'
+        message_detail: str | None = None
+        message_hint: str | None = None
+        schema_name: str | None = "_pgdm"
+        table_name: str | None = "ledger_layout"
+        column_name: str | None = None
+        constraint_name: str | None = None
+        datatype_name: str | None = None
+        severity: str | None = "ERROR"
+        severity_nonlocalized: str | None = "ERROR"
+        statement_position: str | None = None
+        internal_position: str | None = None
+        internal_query: str | None = None
+        context: str | None = None
+        source_file: str | None = None
+        source_line: str | None = None
+        source_function: str | None = None
+
+    class _FakeUndefTable(psy_errors.UndefinedTable):
+        sqlstate = "42P01"
+        diag = _Diag()
+
+    # 1. Direct SQLSTATE error returns unchanged; non-PipelineAborted no-sqlstate returns unchanged.
+    root = _FakeUndefTable('relation "_pgdm.ledger_layout" does not exist')
+    assert _dc._unwrap_pipeline_aborted(root) is root
+    op_err = psy_errors.OperationalError("socket closed")
+    assert _dc._unwrap_pipeline_aborted(op_err) is op_err
+
+    # 2. PipelineAborted wrapping a root SQLSTATE error via __context__ or __cause__ recovers it.
+    aborted_direct = psy_errors.PipelineAborted("pipeline aborted")
+    aborted_direct.__context__ = root
+    assert _dc._unwrap_pipeline_aborted(aborted_direct) is root
+
+    aborted_cause = psy_errors.PipelineAborted("pipeline aborted")
+    aborted_cause.__cause__ = root
+    assert _dc._unwrap_pipeline_aborted(aborted_cause) is root
+
+    mid_err = RuntimeError("intermediate")
+    mid_err.__context__ = root
+    aborted_nested = psy_errors.PipelineAborted("pipeline aborted")
+    aborted_nested.__context__ = mid_err
+    assert _dc._unwrap_pipeline_aborted(aborted_nested) is root
+
+    # 3. Orphaned PipelineAborted with no SQLSTATE context returns itself so execute_batch poisons.
+    aborted_orphan = psy_errors.PipelineAborted("pipeline aborted")
+    assert _dc._unwrap_pipeline_aborted(aborted_orphan) is aborted_orphan
+
+    # 4. End-to-end PgConnection.execute_batch recovers PgWireError(42P01) and keeps conn healthy.
+    class _AbortedBurstConn(_dc.PgConnection):
+        async def _send_pipeline_burst(
+            self,
+            stmts: list[Any],
+            prepared_params: list[Any],
+            cursors: list[Any],
+            hits: list[bool],
+        ) -> None:
+            _ = stmts, prepared_params, cursors, hits
+            raise aborted_direct
+
+    pg_conn = _AbortedBurstConn(
+        _StubRaw(closed=False, status=0),
+        _wt.HandshakeResult(
+            server_version="19.0",
+            server_version_num=190000,
+            backend_pid=1,
+            tls_active=False,
+            channel_binding=False,
+        ),
+        prep_mgr=_StubPrepMgr(),
+    )
+    with pytest.raises(_wt.PgWireError) as exc_info:
+        await pg_conn.execute_batch([_wt.WireStmt(sql="SELECT 1 FROM _pgdm.ledger_layout")])
+    assert exc_info.value.fields.sqlstate == "42P01"
+    assert pg_conn.poisoned is False
+
+
+async def test_tx_aborted_normal_exit_and_probed_warm_tx_fused_commit() -> None:
+    # 1. Normal exit from transaction block while tx._aborted is True rolls back and raises 25P02.
+    conn_ab = _ScriptedConn(lambda stmts: [_empty_result(s.sql) for s in stmts], tx_status=b"E")
+    eng_ab = _ScriptedEngine(conn_ab)
+    ctx_ab = _txs._TxContext(
+        eng_ab,
+        tx_cls=_tx.Transaction,
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+        options=_opts.TxOptions(),
+    )
+
+    async def _exit_aborted() -> None:
+        async with ctx_ab as tx_ab:
+            tx_ab._begun = True
+            tx_ab._aborted = True
+
+    with pytest.raises(pgd.PostgresError) as exc_25p02:
+        await _exit_aborted()
+    assert exc_25p02.value.sqlstate == "25P02"
+    assert any("ROLLBACK" in b for b in conn_ab.recorded_batches)
+
+    # 2. Warm tx under SQL-cov + fused commit pipeline hits _read_tx warm branch & _read_pipeline.
+    q = pgd.select_expr(pgd.lit(1))
+    conn_ok = _ScriptedConn(
+        lambda stmts: [
+            _empty_result(s.sql)
+            if any(k in s.sql for k in ("BEGIN", "COMMIT", "pg_proc"))
+            else _one_row_result(1, s.sql)
+            for s in stmts
+        ]
+    )
+    eng_ok = _ScriptedEngine(conn_ok)
+    with _sc.SqlCoverageRecorder():
+        tx_ok = _tx.Transaction(
+            eng_ok,
+            conn_ok,
+            search_path=None,
+            pool_mode=PoolMode.DIRECT,
+            options=_opts.TxOptions(),
+        )
+        assert await tx_ok.all(q) == [(1,)]
+        assert await tx_ok.all(q) == [(1,)]
+        async with tx_ok.pipeline(commit=True) as pipe:
+            h = pipe.add(q)
+        assert h.one() == (1,)
+        assert tx_ok._committed is True
+
+        # 3. run_atomic_single_dml under SQL-cov covers _exec_compiled_in_tx probed branch,
+        #    and CancelledError during COMMIT covers _commit_with_outcome_guard re-raise branch.
+        upd = pgd.update(Region).set(name="X").where(Region.code == "EU").returning(Region.code)
+        compiled_upd = pgd.compile(upd)
+        conn_upd = _ScriptedConn(
+            lambda stmts: [
+                _empty_result(s.sql)
+                if any(k in s.sql for k in ("BEGIN", "COMMIT", "SAVEPOINT", "RELEASE", "pg_proc"))
+                else _one_row_result("EU", s.sql)
+                for s in stmts
+            ]
+        )
+        eng_upd = _ScriptedEngine(conn_upd)
+        res_upd = await _we.run_atomic_single_dml(eng_upd, upd, compiled_upd, allow_none=False)
+        assert res_upd == ("EU",)
+
+        # 4. Standalone ReadPipeline under SQL-cov retries once on stale prepared 0A000.
+        rp_mod = importlib.import_module("pgdorm.runtime._exec._read_pipeline")
+        pipe_attempts = 0
+
+        def _retry_0a000(stmts: list[Any]) -> list[Any]:
+            nonlocal pipe_attempts
+            if any(k in s.sql for s in stmts for k in ("ROLLBACK", "pg_proc")):
+                return [_empty_result(s.sql) for s in stmts]
+            pipe_attempts += 1
+            if pipe_attempts == 1:
+                raise _wt.PgWireError(_wt.PgErrorFields(sqlstate="0A000", message="plan changed"))
+            return [
+                _empty_result(s.sql) if s.sql in ("BEGIN", "COMMIT") else _one_row_result(1, s.sql)
+                for s in stmts
+            ]
+
+        eng_rp = _ScriptedEngine(_ScriptedConn(_retry_0a000))
+        async with rp_mod.ReadPipeline(eng_rp, search_path=None, pool_mode=PoolMode.DIRECT) as rp:
+            h_rp = rp.add(q)
+        assert h_rp.one() == (1,)
+        assert pipe_attempts >= 2
+
+    def _cancel_commit(stmts: list[Any]) -> list[Any]:
+        if stmts[0].sql == "COMMIT":
+            raise asyncio.CancelledError
+        return [_one_row_result("EU", s.sql) for s in stmts]
+
+    conn_cc = _ScriptedConn(_cancel_commit)
+    with pytest.raises(asyncio.CancelledError) as cc_info:
+        await _we._commit_with_outcome_guard(conn_cc, _ScriptedEngine(conn_cc))
+    assert cc_info.value.__cause__ is None

@@ -442,3 +442,8 @@ def test_pg_dumpers_and_loaders_text_and_binary_roundtrip() -> None:
     assert pl.decode_pg_timestamp_bin(struct.pack("!q", 0), utc=True) == datetime(
         2000, 1, 1, tzinfo=UTC
     )
+    # Open-lower range binary dump exercises lower_inc=False branch
+    open_rng = pc.normalize_param(Range(1, 5, lower_inc=False, upper_inc=True), oids.OID_INT4RANGE)
+    open_rng_bin = tx.get_dumper(open_rng, b_fmt).dump(open_rng)
+    assert open_rng_bin is not None
+    assert bytes(open_rng_bin)[0] == 0x04

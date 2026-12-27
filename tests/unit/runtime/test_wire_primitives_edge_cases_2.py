@@ -3,7 +3,7 @@
 import asyncio
 import importlib
 import os
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -374,7 +374,6 @@ def test_pool_engine_lifecycle_guards_and_silent_exec() -> None:
 
 
 def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
-    from collections.abc import AsyncIterator
     from contextlib import asynccontextmanager
     from enum import Enum
 
@@ -579,20 +578,16 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     assert both_fn("ADMIN") is _Role.ADMIN
     assert both_fn(_Role.ADMIN) is _Role.ADMIN
     merged = hyd._merge_slot_decorators(
-        ((lambda _o, _v: None, lambda x: int(x) + 1),),
-        (lambda x: int(x) * 2,),
+        ((lambda _o, _v: None, lambda x: (x if isinstance(x, int) else 0) + 1),),
+        (lambda x: (x if isinstance(x, int) else 0) * 2,),
     )
     assert merged[0][1] is not None
     assert merged[0][1](3) == 8
     assert hyd.hydrate_table_from_tuples(object, [], ()) == []
 
     # _read_executor _check_single_raw_rows(0, allow_none=True)
-    assert (
-        re_mod._check_single_raw_rows(
-            0, allow_none=True, compiled=SimpleNamespace(op_tag=None, shape_hash=0)
-        )
-        is False
-    )
+    compiled_one = pgd.compile(pgd.select_expr(pgd.lit(1)))
+    assert re_mod._check_single_raw_rows(0, allow_none=True, compiled=compiled_one) is False
 
     # _trace.py: wall_us, format_report, all_prepared_cache_hits with shape_hash == 0
     trace = tr.Trace()
@@ -637,14 +632,14 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
             self._exc = exc
 
         @asynccontextmanager
-        async def cursor(self) -> AsyncIterator[object]:
+        async def cursor(self) -> AsyncGenerator[object]:
             exc = self._exc
 
             class _Cur:
                 rowcount = 1
 
                 @asynccontextmanager
-                async def copy(self, _sql: bytes) -> AsyncIterator[object]:
+                async def copy(self, _sql: bytes) -> AsyncGenerator[object]:
                     if exc is not None:
                         raise exc
 
@@ -688,6 +683,13 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
             await base_copy_conn.execute_copy_in("COPY t FROM STDIN", (23,), [(1,)])
         assert base_copy_conn.poisoned is True
 
+        rt_copy_conn = dc.PgConnection(
+            _FakeCopyConn(RuntimeError("copy boom")), hs18, prep_mgr=_StubPrepMgr()
+        )
+        with pytest.raises(RuntimeError, match="copy boom"):
+            await rt_copy_conn.execute_copy_in("COPY t FROM STDIN", (23,), [(1,)])
+        assert rt_copy_conn.poisoned is True
+
         # _open_stream_cursor passes row_factory iff stmt.row_factory_builder is not None
         ds = importlib.import_module("pgdorm.runtime._primitives._driver_stream")
         cur_calls: list[dict[str, object]] = []
@@ -719,7 +721,9 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
             ) -> None:
                 raise RuntimeError("boom")
 
-        boom_conn = _BoomConn(object(), hs18, prep_mgr=_StubPrepMgr())
+        boom_conn = _BoomConn(
+            _StubRawConn(closed=False, pgconn=None), hs18, prep_mgr=_StubPrepMgr()
+        )
         with pytest.raises(RuntimeError, match="boom"):
             await boom_conn.execute_batch([_wt_mod.WireStmt(sql="SELECT 1")])
         assert boom_conn.poisoned is True
@@ -733,7 +737,7 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
                 server_version_num=190_000,
                 backend_pid=101,
                 tls_active=False,
-                channel_binding="none",
+                channel_binding=False,
             )
 
             async def execute_batch(
@@ -762,12 +766,13 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
             pool_mode = PoolMode.TRANSACTION
             _engine = _FakeDocEng()
 
-        chk = await doc_m._probe_pooler_mode(_FakeDocPool())
+        fake_doc_pool: Any = _FakeDocPool()
+        chk = await doc_m._probe_pooler_mode(fake_doc_pool)
         assert chk.status.value == "pass"
         assert "transaction pooler verified" in chk.detail
 
         # hydrate_nested_into empty rows fast-return
         ht_m = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
-        assert ht_m.hydrate_nested_into(object(), []) == []
+        assert ht_m.hydrate_nested_into((), []) == []
 
     asyncio.run(_run_async())
