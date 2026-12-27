@@ -190,6 +190,21 @@ async def test_observability_invariance_with_statement_timeout(
 
     assert await _run(with_cov=True) == await _run(with_cov=False)
 
+    # Probe savepoint disables statement_timeout locally for the shadow probe and rolls back
+    # to restore the caller's exact transaction statement_timeout without leaking 0.
+    with sql_coverage() as cov:
+        async with dorm_db.transaction(
+            pgd.TxOptions(local_settings={"statement_timeout": "40ms"})
+        ) as tx:
+            assert (
+                await tx.one(pgd.select(Region).where(Region.code == "OBS-TO"))
+            ).code == "OBS-TO"
+            st = await tx.scalar(
+                pgd.select_expr(pgd.func("current_setting", "statement_timeout", returns=str))
+            )
+            assert st == "40ms"
+    assert cov.report().probe_error_queries == ()
+
 
 async def test_pg_stat_statements_o1_shapes_under_sql_coverage(
     pg_db: TestDB,

@@ -55,6 +55,12 @@ async def test_non_transactional_steps_enforce_lock_and_statement_timeouts(
                 )
     finally:
         await blocker_pool.close()
+    # Direct sessions must restore timeouts before closing the step pool.
+    if not pg_info.pgbouncer:
+        leaked_stmt_timeout = await pg_db.scalar(
+            pgd.select_expr(pgd.func("current_setting", "statement_timeout", returns=str))
+        )
+        assert leaked_stmt_timeout != "100ms"
 
 
 async def test_expired_lease_prevents_stale_runner_from_committing_concurrent_ddl(
@@ -448,6 +454,11 @@ async def test_non_tx_concurrent_index_retries_55p03_and_57014_and_recovers(
         assert [r.version for r in applied2] == ["20990101_000213"]
     finally:
         await blocker_pool.close()
+    if not pg_info.pgbouncer:
+        leaked_stmt_timeout = await pg_db.scalar(
+            pgd.select_expr(pgd.func("current_setting", "statement_timeout", returns=str))
+        )
+        assert leaked_stmt_timeout not in {"60ms", "100ms"}
 
 
 async def test_non_tx_lease_fencing_edge_paths_and_self_pid_cancel_guard(

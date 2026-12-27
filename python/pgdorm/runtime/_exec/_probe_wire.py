@@ -92,14 +92,25 @@ def _build_standalone_prefix(
     return batch
 
 
+_PROBE_SETUP_SQL = (
+    "SELECT set_config('_pgdorm.prev_st', current_setting('statement_timeout'), true), "
+    "set_config('jit', 'off', true), "
+    "set_config('statement_timeout', '0', true)"
+)
+_PROBE_RESTORE_SQL = (
+    "SELECT set_config('statement_timeout', current_setting('_pgdorm.prev_st'), true)"
+)
+
+
 async def _exec_silent_probe_savepoint(
     conn: PgConnection,
     probe_stmt: WireStmt,
 ) -> tuple[list[bool] | None, str | None]:
     sp_batch = [
         WireStmt(sql="SAVEPOINT _pgdorm_cov", cacheable=False, silent=True),
-        WireStmt(sql="SET LOCAL jit = off", cacheable=False, silent=True),
+        WireStmt(sql=_PROBE_SETUP_SQL, cacheable=False, silent=True),
         probe_stmt,
+        WireStmt(sql=_PROBE_RESTORE_SQL, cacheable=False, silent=True),
         WireStmt(sql="RELEASE SAVEPOINT _pgdorm_cov", cacheable=False, silent=True),
     ]
     try:

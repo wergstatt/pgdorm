@@ -209,13 +209,21 @@ async def expand_backfill_enforce_contract(pool: pgd.Pool) -> None:
         AfterContract.Guest,
         where=AfterContract.Guest.peanut_points == 0,
         values={AfterContract.Guest.peanut_points: 10},
-        batch_size=2,
+        batch_size=1,
     )
-    assert batched == 3
+    rerun = await pgdm.backfill_batches(
+        pool,
+        AfterContract.Guest,
+        where=AfterContract.Guest.peanut_points == 0,
+        values={AfterContract.Guest.peanut_points: 10},
+        batch_size=1,
+    )
+    assert batched == 2
+    assert rerun == 0
     drift = await pgdm.check_drift(pool, tables=FINAL_TABLES, schema="desk")
     assert drift.in_sync
-    print(f"batched={batched} live in_sync={drift.in_sync}")
-    # => batched=3 live in_sync=True
+    print(f"batched={batched} rerun={rerun} live in_sync={drift.in_sync}")
+    # => batched=2 rerun=0 live in_sync=True
 
 
 async def setup(pool: pgd.Pool) -> None:
@@ -236,6 +244,7 @@ async def setup(pool: pgd.Pool) -> None:
                     first_name="Bram",
                     last_name="Pleistocene",
                     phone="351 91-555-020",
+                    peanut_points=25,
                 ),
                 Guest(
                     email="pip@borneo.org",

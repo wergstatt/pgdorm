@@ -178,16 +178,19 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     assert len(enqueued_cqs) == 2
     assert all(cq.cacheable is False for cq in enqueued_cqs)
 
-    # _configure_non_tx_session sets session timeouts and returns integer backend PID.
+    # _configure_non_tx_session captures and sets timeouts; _reset_non_tx_session restores them.
     non_tx_mod = importlib.import_module("pgdorm.migrate._exec._non_tx")
     policy_mod = importlib.import_module("pgdorm.migrate._exec._policy")
     set_configs: list[tuple[str, str]] = []
+    fail_next = False
 
     class _FakeConnObj:
         is_closed = False
         poisoned = False
 
         async def execute_batch(self, stmts: list[object], **_kw: object) -> list[object]:
+            if fail_next:
+                raise RuntimeError("closed during reset")
             for s in stmts:
                 params = getattr(s, "params", ())
                 if len(params) >= 2:
@@ -209,16 +212,24 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
         _engine = _FakeEng()
         search_path = "public"
 
-        async def one(self, _q: object) -> tuple[int]:
-            return (4242,)
+        async def one(self, _q: object) -> tuple[int, str, str]:
+            return (4242, "0", "0")
 
-    pid = await non_tx_mod._configure_non_tx_session(
-        cast(Any, _FakeStepPool()),
+    fake_step_pool = cast(Any, _FakeStepPool())
+    pid, orig_lock, orig_stmt = await non_tx_mod._configure_non_tx_session(
+        fake_step_pool,
         policy_mod.LockPolicy(lock_timeout="1s", statement_timeout="5s"),
     )
-    assert pid == 4242
+    assert (pid, orig_lock, orig_stmt) == (4242, "0", "0")
     assert ("lock_timeout", "1s") in set_configs
     assert ("statement_timeout", "5s") in set_configs
+
+    await non_tx_mod._reset_non_tx_session(fake_step_pool, orig_lock, orig_stmt)
+    assert ("lock_timeout", "0") in set_configs
+    assert ("statement_timeout", "0") in set_configs
+
+    fail_next = True
+    await non_tx_mod._reset_non_tx_session(fake_step_pool, orig_lock, orig_stmt)
 
 
 def test_roles_from_ops_and_managed_scope_role_names() -> None:
