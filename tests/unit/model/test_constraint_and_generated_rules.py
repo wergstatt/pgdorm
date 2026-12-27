@@ -558,3 +558,119 @@ def test_virtual_generated_column_rejected_by_constraints_and_indexes(
     ns = _build_virtual_gen_ns(f"virt_{case_id}_id", extra_cols, gen_fn, constraints_fn)
     with pytest.raises(pgd.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
         type(cls_name, (pgd.Table,), ns, schema="app")
+
+
+def test_single_site_generated_and_partition_key_declarations_and_guardrails() -> None:
+    from pgdorm.query._internal import CompiledDdl
+    from tests.test_support.model_fixtures import (
+        TIMESCALEDB,
+        InlineGeneratedItem,
+        InlineHashFkPartEvent,
+        InlineListPartNote,
+        InlineRangePartLog,
+    )
+
+    # 1. Single-site pgd.generated(lambda t: ...) defaults to VIRTUAL, supports STORED opt-in
+    assert InlineGeneratedItem.label_virtual.generated is not None
+    assert InlineGeneratedItem.label_virtual.generated.mode is pgd.enums.GeneratedMode.VIRTUAL
+    assert InlineGeneratedItem.total_stored.generated is not None
+    assert InlineGeneratedItem.total_stored.generated.mode is pgd.enums.GeneratedMode.STORED
+    gen_ddls = "\n".join(
+        d.sql for d in CompiledDdl.create_table_from_ir(InlineGeneratedItem._to_ir_spec())
+    )
+    assert "GENERATED ALWAYS AS" in gen_ddls
+    assert "VIRTUAL" in gen_ddls
+    assert "STORED" in gen_ddls
+    item = InlineGeneratedItem(first_name="Ada", last_name="Lovelace", qty=2, unit_cents=500)
+    assert item.first_name == "Ada"
+
+    # Guardrails for pgd.generated(expr, ...)
+    with pytest.raises(TypeError, match=r"expects a callable"):
+        pgd.generated("first_name || last_name")  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(TypeError, match=r"must return a Col or Expr"):
+
+        class BadInlineGenReturn(pgd.Table, schema="public"):
+            bad_inline_gen_return_id: pgd.Col[int] = pgd.pk()
+            val: pgd.Col[int] = pgd.generated(lambda _t: "raw-sql")  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(pgd.SchemaLintError, match="duplicate expression"):
+
+        class DualInlineAndHookGen(pgd.Table, schema="public"):
+            dual_inline_and_hook_gen_id: pgd.Col[int] = pgd.pk()
+            a: pgd.Col[int]
+            x: pgd.Col[int] = pgd.generated(lambda t: t.a + 1)
+
+            @classmethod
+            def __generated__(cls) -> tuple[pgd.Generated, ...]:
+                return (pgd.Generated(cls.x, cls.a + 2),)
+
+    # 2. Single-site pgd.partition_key(strategy=...) synthesizes PartitionBy cleanly
+    assert InlineRangePartLog.__pg_partition_by__ == pgd.PartitionBy(
+        strategy=pgd.enums.PartitionStrategy.RANGE,
+        columns=("occurred_at",),
+        col_refs=(InlineRangePartLog.occurred_at,),
+    )
+    assert InlineRangePartLog.__pg_pk_order__ == ("inline_range_part_log_id", "occurred_at")
+    range_ddl = "\n".join(
+        d.sql for d in CompiledDdl.create_table_from_ir(InlineRangePartLog._to_ir_spec())
+    )
+    assert "PARTITION BY RANGE (occurred_at)" in range_ddl
+
+    assert InlineListPartNote.__pg_partition_by__ is not None
+    assert InlineListPartNote.__pg_partition_by__.strategy is pgd.enums.PartitionStrategy.LIST
+    assert InlineListPartNote.__pg_partition_by__.columns == ("region_code",)
+
+    assert InlineHashFkPartEvent.__pg_partition_by__ is not None
+    assert InlineHashFkPartEvent.__pg_partition_by__.strategy is pgd.enums.PartitionStrategy.HASH
+    assert InlineHashFkPartEvent.guest_id.fk is not None
+    assert InlineHashFkPartEvent.guest_id.fk.ref_table == "guest"
+
+    # Guardrails for pgd.partition_key(strategy=...)
+    with pytest.raises(pgd.SchemaLintError, match="both positionally and via strategy="):
+        pgd.partition_key(
+            pgd.enums.PartitionStrategy.RANGE,
+            strategy=pgd.enums.PartitionStrategy.LIST,
+        )
+
+    with pytest.raises(TypeError, match=r"strategy=\.\.\..*PartitionStrategy"):
+        pgd.partition_key(strategy="range")  # ty: ignore[invalid-argument-type]
+
+    with pytest.raises(pgd.SchemaLintError, match="only valid when `fk` is given"):
+        pgd.partition_key(
+            pgd.enums.PartitionStrategy.RANGE,
+            on_delete=pgd.enums.OnDelete.CASCADE,
+        )
+
+    with pytest.raises(pgd.SchemaLintError, match=r"multiple inline pg\.partition_key"):
+
+        class MultiInlinePartKeys(pgd.Table, schema="public"):
+            multi_inline_part_keys_id: pgd.Col[int] = pgd.pk()
+            a: pgd.Col[int] = pgd.partition_key(pgd.enums.PartitionStrategy.RANGE)
+            b: pgd.Col[int] = pgd.partition_key(pgd.enums.PartitionStrategy.LIST)
+
+    with pytest.raises(pgd.SchemaLintError, match="cannot combine inline"):
+
+        class InlineAndConstraintPartBy(pgd.Table, schema="public"):
+            inline_and_constraint_part_by_id: pgd.Col[int] = pgd.pk()
+            ts: pgd.Col[int] = pgd.partition_key(pgd.enums.PartitionStrategy.RANGE)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.PartitionBy.range(cls.ts),)
+
+    with pytest.raises(pgd.SchemaLintError, match="cannot combine inline"):
+
+        class InlineAndExternalPart(pgd.Table, schema="public"):
+            inline_and_external_part_id: pgd.Col[int] = pgd.pk()
+            ts: pgd.Col[int] = pgd.partition_key(pgd.enums.PartitionStrategy.RANGE)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.ExternalPartition(TIMESCALEDB, cls.ts),)
+
+    with pytest.raises(pgd.SchemaLintError, match="unlogged=True cannot be combined"):
+
+        class UnloggedInlinePart(pgd.Table, schema="public", unlogged=True):
+            unlogged_inline_part_id: pgd.Col[int] = pgd.pk()
+            ts: pgd.Col[int] = pgd.partition_key(pgd.enums.PartitionStrategy.RANGE)

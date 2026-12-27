@@ -390,6 +390,39 @@ def _check_duplicates(cls: type[object], bag: _ResolveBag) -> None:
     check_duplicate_names(cls, con_names, bag.indexes)
 
 
+def _apply_inline_partition_strategies(
+    cls: type[object],
+    cols: dict[str, ColBase],
+    col_order: list[str],
+    bag: _ResolveBag,
+) -> None:
+    inline = [
+        (cname, cols[cname].partition_strategy)
+        for cname in col_order
+        if cols[cname].partition_strategy is not None
+    ]
+    if not inline:
+        return
+    if len(inline) > 1:
+        raise SchemaLintError(
+            f"{cls.__name__}: multiple inline pg.partition_key(strategy=...) declarations "
+            "are forbidden; use pg.PartitionBy(...) in __constraints__() for composite keys."
+        )
+    cname, strat = inline[0]
+    assert strat is not None
+    if bag.part_by is not None or bag.ext_part is not None:
+        raise SchemaLintError(
+            f"{cls.__name__}: cannot combine inline pg.partition_key(strategy=...) "
+            "with PartitionBy or ExternalPartition in __constraints__()."
+        )
+    _apply_partition_by(
+        cls,
+        PartitionBy(strategy=strat, columns=(cname,), col_refs=(cols[cname],)),
+        cols,
+        bag,
+    )
+
+
 def resolve_constraints(cls: type[object], cols: dict[str, ColBase], col_order: list[str]) -> None:
     """Resolve inline FKs/indexes, `__constraints__()`, partitions, auto-FK indexes, extensions."""
     tbl_name = table_info(cls).table
@@ -409,6 +442,7 @@ def resolve_constraints(cls: type[object], cols: dict[str, ColBase], col_order: 
             )
         _dispatch_constraint(cls, item, cols, tbl_name, bag)
 
+    _apply_inline_partition_strategies(cls, cols, col_order, bag)
     part_cols = (
         bag.part_by.columns
         if bag.part_by is not None

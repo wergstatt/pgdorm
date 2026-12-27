@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, overload
 
-from pgdorm.enums import DeferMode, GeneratedMode, OnDelete
+from pgdorm.enums import DeferMode, GeneratedMode, OnDelete, PartitionStrategy
 from pgdorm.model._expr import (
     AliasedExpr,
     Assign,
@@ -146,6 +146,7 @@ class ColBase[T = _AnyCol](Expr[T]):
         "nulls",
         "owner",
         "partition_key",
+        "partition_strategy",
         "pg_type",
         "primary_key",
         "py_type",
@@ -196,6 +197,7 @@ class ColBase[T = _AnyCol](Expr[T]):
         self.secret = spec.secret
         self.comment = spec.comment
         self.partition_key = spec.is_partition_key
+        self.partition_strategy: PartitionStrategy | None = spec.partition_strategy
         self.is_created_at = spec.is_created_at
         self.is_updated_at = spec.is_updated_at
         self.updated_at_ignore = spec.updated_at_ignore

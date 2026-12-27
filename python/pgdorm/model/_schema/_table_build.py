@@ -320,14 +320,35 @@ def validate_primary_key_rules(
         )
 
 
+def _resolve_inline_generated(
+    cls: type[object], cols: dict[str, ColBase], specs: dict[str, _FieldSpec]
+) -> tuple[list[Generated], set[str]]:
+    resolved: list[Generated] = []
+    seen: set[str] = set()
+    for cname, sp in specs.items():
+        if sp.generated_expr is None:
+            continue
+        expr_res = sp.generated_expr(cls)
+        if not isinstance(expr_res, ExprBase):
+            raise TypeError(
+                f"{cls.__name__}.{cname}: pg.generated(lambda t: ...) must return a Col or Expr, "
+                f"got {type(expr_res).__name__}"
+            )
+        item = Generated(cols[cname], expr_res)
+        mode = sp.generated_mode or GeneratedMode.VIRTUAL
+        cols[cname].generated = GeneratedSpec(mode=mode, expr_sql=item.expr_sql, expr=item.expr)
+        seen.add(cname)
+        resolved.append(item)
+    return resolved, seen
+
+
 def resolve_generated_columns(
     cls: type[object], cols: dict[str, ColBase], specs: dict[str, _FieldSpec]
 ) -> tuple[Generated, ...]:
     gen_declared = {name for name, sp in specs.items() if sp.generated_mode is not None}
+    resolved_list, seen = _resolve_inline_generated(cls, cols, specs)
     gen_fn = getattr(cls, "__generated__", None)
     raw_gens = gen_fn() if callable(gen_fn) else ()
-    resolved_list: list[Generated] = []
-    seen: set[str] = set()
     for item in raw_gens:
         if not isinstance(item, Generated):
             raise TypeError(

@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -470,3 +470,41 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
             )
         )
     )
+
+
+async def test_single_site_generated_and_partition_key_live_pg_roundtrip(pg_db: TestDB) -> None:
+    from tests.test_support.model_fixtures import InlineGeneratedItem, InlineRangePartLog
+
+    await pg_db.create_all(InlineGeneratedItem, InlineRangePartLog)
+    await pg_db.create_partition(
+        InlineRangePartLog,
+        name="inline_range_part_log_2026_q1",
+        bounds=pgd.PartitionBounds.range(
+            datetime(2026, 1, 1, tzinfo=UTC),
+            datetime(2026, 4, 1, tzinfo=UTC),
+        ),
+    )
+
+    inserted = await pg_db.insert(
+        InlineGeneratedItem(first_name="Jumbo", last_name="Kalahari", qty=3, unit_cents=250)
+    )
+    assert inserted.label_virtual == "Jumbo Kalahari"
+    assert inserted.total_stored == 750
+
+    log_row = await pg_db.insert(
+        InlineRangePartLog(
+            occurred_at=datetime(2026, 2, 15, 12, 0, tzinfo=UTC),
+            message="gate opened",
+        )
+    )
+    assert log_row.message == "gate opened"
+    for cutoff, expected in (
+        (datetime(2026, 1, 1, tzinfo=UTC), [log_row]),
+        (datetime(2026, 3, 1, tzinfo=UTC), []),
+    ):
+        assert (
+            await pg_db.all(
+                pgd.select(InlineRangePartLog).where(InlineRangePartLog.occurred_at >= cutoff)
+            )
+            == expected
+        )

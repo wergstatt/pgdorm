@@ -8,7 +8,7 @@ from decimal import Decimal
 from enum import Enum
 from uuid import UUID, uuid4, uuid7
 
-from pgdorm.enums import GeneratedMode, OnDelete, UniqueNulls
+from pgdorm.enums import GeneratedMode, OnDelete, PartitionStrategy, UniqueNulls
 from pgdorm.model._expr._errors import SchemaLintError
 from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._idents import quote_literal
@@ -203,10 +203,12 @@ class _FieldSpec:
     is_jsonb: bool = False
     is_public_id: bool = False
     is_partition_key: bool = False
+    partition_strategy: PartitionStrategy | None = None
     is_created_at: bool = False
     is_updated_at: bool = False
     updated_at_ignore: tuple[str, ...] = ()
     generated_mode: GeneratedMode | None = None
+    generated_expr: Callable[[object], object] | None = None
     discriminator_target: object = None
 
     @property

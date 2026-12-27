@@ -3,9 +3,10 @@
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, overload
 
-from pgdorm.enums import DeferMode, GeneratedMode, OnDelete, UniqueNulls
+from pgdorm.enums import DeferMode, GeneratedMode, OnDelete, PartitionStrategy, UniqueNulls
 from pgdorm.model._expr import (
     UNSET,
+    ExprBase,
     ResolvedType,
     SchemaLintError,
     ServerDefault,
@@ -304,12 +305,18 @@ def updated_at(
 
 
 def generated(
+    expr: Callable[[_FieldReturn], ExprBase] | None = None,
     *,
     mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
     comment: str | None = None,
 ) -> _FieldReturn:
     validate_comment(comment)
+    if expr is not None and not callable(expr):
+        raise TypeError(
+            f"pg.generated(expr, ...) expects a callable (e.g. lambda t: ...), "
+            f"got {type(expr).__name__}"
+        )
     if not isinstance(mode, GeneratedMode):
         raise TypeError(f"pg.generated(mode=...) must be GeneratedMode, got {type(mode).__name__}")
     if init is not False:
@@ -318,6 +325,7 @@ def generated(
         server_managed=True,
         immutable=True,
         generated_mode=mode,
+        generated_expr=expr,
         comment=comment,
     )
 
@@ -361,22 +369,69 @@ def discriminator(
     )
 
 
+def _resolve_partition_strategy(
+    fk: object, strategy: PartitionStrategy | None
+) -> tuple[object, PartitionStrategy | None]:
+    if isinstance(fk, PartitionStrategy):
+        if strategy is not None:
+            raise SchemaLintError(
+                "pg.partition_key() cannot receive PartitionStrategy both positionally "
+                "and via strategy=."
+            )
+        return None, fk
+    if strategy is not None and not isinstance(strategy, PartitionStrategy):
+        raise TypeError(
+            f"pg.partition_key(strategy=...) must be PartitionStrategy, "
+            f"got {type(strategy).__name__}"
+        )
+    return fk, strategy
+
+
+@overload
+def partition_key(
+    fk: PartitionStrategy | None = None,
+    *,
+    strategy: PartitionStrategy | None = None,
+    comment: str | None = None,
+) -> _FieldReturn: ...
+
+
+@overload
+def partition_key(
+    fk: object,
+    *,
+    on_delete: OnDelete,
+    strategy: PartitionStrategy | None = None,
+    defer: DeferMode = DeferMode.NOT_DEFERRABLE,
+    options: FkOptions | None = None,
+    comment: str | None = None,
+) -> _FieldReturn: ...
+
+
 def partition_key(
     fk: object = None,
     *,
     on_delete: OnDelete | None = None,
+    strategy: PartitionStrategy | None = None,
     defer: DeferMode = DeferMode.NOT_DEFERRABLE,
     options: FkOptions | None = None,
     comment: str | None = None,
 ) -> _FieldReturn:
     validate_comment(comment)
-    if fk is None:
+    fk_arg, eff_strategy = _resolve_partition_strategy(fk, strategy)
+    if fk_arg is None:
         if on_delete is not None:
             raise SchemaLintError(
                 "pg.partition_key(on_delete=...) is only valid when `fk` is given."
             )
-        return _FieldSpec(primary_key=True, identity=False, is_partition_key=True, comment=comment)
-    validated_target = _validate_fk_target(fk)
+        return _FieldSpec(
+            primary_key=True,
+            identity=False,
+            is_partition_key=True,
+            partition_strategy=eff_strategy,
+            comment=comment,
+        )
+    validated_target = _validate_fk_target(fk_arg)
     if on_delete is None:
         raise SchemaLintError("pg.partition_key(fk) requires an explicit `on_delete=...`.")
     on_del = _validate_on_delete(on_delete)
@@ -386,6 +441,7 @@ def partition_key(
         primary_key=True,
         identity=False,
         is_partition_key=True,
+        partition_strategy=eff_strategy,
         fk_target=validated_target,
         fk_on_delete=on_del,
         fk_defer=defer_mode,

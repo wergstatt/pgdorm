@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 import pgdorm as pgd
-from pgdorm.enums import IndexMethod, OnDelete
+from pgdorm.enums import GeneratedMode, IndexMethod, OnDelete, PartitionStrategy
 from pgdorm.model import (
     BoolPredicate,
     Box,
@@ -26,7 +26,7 @@ from pgdorm.model import (
     Timestamp,
     jsonb,
 )
-from tests.test_support.dorm import Payment
+from tests.test_support.dorm import Guest, Payment
 
 PGVECTOR = Extension("vector", schema="public", version="0.8.0")
 POSTGIS = Extension("postgis")
@@ -389,3 +389,37 @@ class PaymentNote(pgd.Table, schema="ext"):
     payment_note_id: pgd.Col[int] = pgd.pk()
     payment_id: pgd.Col[int] = pgd.fk(Payment, on_delete=OnDelete.CASCADE)
     body: pgd.Col[str]
+
+
+class InlineGeneratedItem(pgd.Table, schema="ext"):
+    inline_generated_item_id: pgd.Col[int] = pgd.pk()
+    first_name: pgd.Col[str]
+    last_name: pgd.Col[str]
+    qty: pgd.Col[int]
+    unit_cents: pgd.Col[int]
+    label_virtual: pgd.Col[str] = pgd.generated(
+        lambda t: t.first_name.concat(" ").concat(t.last_name)
+    )
+    total_stored: pgd.Col[int] = pgd.generated(
+        lambda t: t.qty * t.unit_cents, mode=GeneratedMode.STORED
+    )
+
+
+class InlineRangePartLog(pgd.Table, schema="ext"):
+    inline_range_part_log_id: pgd.Col[int] = pgd.pk()
+    occurred_at: pgd.Col[datetime] = pgd.partition_key(PartitionStrategy.RANGE)
+    message: pgd.Col[str]
+
+
+class InlineListPartNote(pgd.Table, schema="ext"):
+    inline_list_part_note_id: pgd.Col[int] = pgd.pk()
+    region_code: pgd.Col[str] = pgd.partition_key(strategy=PartitionStrategy.LIST)
+    body: pgd.Col[str]
+
+
+class InlineHashFkPartEvent(pgd.Table, schema="ext"):
+    inline_hash_fk_part_event_id: pgd.Col[int] = pgd.pk()
+    guest_id: pgd.Col[int] = pgd.partition_key(
+        Guest, on_delete=OnDelete.CASCADE, strategy=PartitionStrategy.HASH
+    )
+    tag: pgd.Col[str]
