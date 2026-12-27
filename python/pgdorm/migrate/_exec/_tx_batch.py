@@ -31,7 +31,7 @@ from pgdorm.migrate._exec._policy import LockPolicy, StepRecordEvent
 from pgdorm.migrate._plan import Migration
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.model import ExprBase, func
-from pgdorm.query import CompiledQuery, insert, insert_many, select_expr, update
+from pgdorm.query import CompiledQuery, Insert, Select, insert, insert_many, select_expr, update
 from pgdorm.runtime import Pool, PostgresError, Transaction
 
 _LOG = logging.getLogger(__name__)
@@ -114,7 +114,9 @@ class LeaseHeartbeat:
             self._task = None
 
 
-def _build_prelude_stmt(lock_policy: LockPolicy, managed_schemas: tuple[str, ...]) -> object:
+def _build_prelude_stmt(
+    lock_policy: LockPolicy, managed_schemas: tuple[str, ...]
+) -> Select[tuple[object, ...]]:
     exprs: list[ExprBase] = [
         func("set_config", "lock_timeout", lock_policy.lock_timeout, True),
         func("set_config", "statement_timeout", lock_policy.statement_timeout, True),
@@ -152,11 +154,13 @@ def _make_step_event(rec_id: int, step_idx: int, dur_ms: int) -> MigrationEventR
     )
 
 
-def _step_record_insert(rec_id: int, step_idx: int, step: MigrationStep, dur_ms: int) -> object:
+def _step_record_insert(
+    rec_id: int, step_idx: int, step: MigrationStep, dur_ms: int
+) -> Insert[MigrationStepRecord]:
     return insert(MigrationStepRecord).values(_make_step_record(rec_id, step_idx, step, dur_ms))
 
 
-def _step_event_insert(rec_id: int, step_idx: int, dur_ms: int) -> object:
+def _step_event_insert(rec_id: int, step_idx: int, dur_ms: int) -> Insert[MigrationEventRecord]:
     return insert(MigrationEventRecord).values(_make_step_event(rec_id, step_idx, dur_ms))
 
 
@@ -215,7 +219,7 @@ async def _exec_pipelined_attempt(
     prelude = _build_prelude_stmt(lock_policy, managed_schemas)
     async with pool.transaction() as tx:
         async with tx.pipeline(commit=after_check is None) as pipe:
-            pipe.add(prelude)  # ty: ignore[invalid-argument-type]
+            pipe.add(prelude)
             for _, step in group_steps:
                 if isinstance(step.action, DdlAction):
                     cq = CompiledQuery(
@@ -227,8 +231,8 @@ async def _exec_pipelined_attempt(
                     pipe._enqueue(None, step.action.query, with_handle=False)
             if len(group_steps) == 1:
                 idx, step = group_steps[0]
-                pipe.add(_step_record_insert(rec_id, idx, step, 0))  # ty: ignore[invalid-argument-type]
-                pipe.add(_step_event_insert(rec_id, idx, 0))  # ty: ignore[invalid-argument-type]
+                pipe.add(_step_record_insert(rec_id, idx, step, 0))
+                pipe.add(_step_event_insert(rec_id, idx, 0))
             else:
                 step_rows = [_make_step_record(rec_id, idx, step, 0) for idx, step in group_steps]
                 event_rows = [_make_step_event(rec_id, idx, 0) for idx, _ in group_steps]
@@ -259,7 +263,7 @@ async def _exec_sequential_attempt(
     blamed = group_steps[0]
     try:
         async with pool.transaction() as tx:
-            await tx.one(prelude)  # ty: ignore[invalid-argument-type]
+            await tx.one(prelude)
             last_pos = len(group_steps) - 1
             for pos, (idx, step) in enumerate(group_steps):
                 blamed = (idx, step)
@@ -268,8 +272,8 @@ async def _exec_sequential_attempt(
                 dur = int((time.monotonic() - t0) * 1000)
                 fuse_commit = pos == last_pos and after_check is None
                 async with tx.pipeline(commit=fuse_commit) as pipe:
-                    pipe.add(_step_record_insert(rec_id, idx, step, dur))  # ty: ignore[invalid-argument-type]
-                    pipe.add(_step_event_insert(rec_id, idx, dur))  # ty: ignore[invalid-argument-type]
+                    pipe.add(_step_record_insert(rec_id, idx, step, dur))
+                    pipe.add(_step_event_insert(rec_id, idx, dur))
             if after_check is not None:
                 return await _verify_after_hash_in_tx(tx, after_check)
     except Exception as exc:

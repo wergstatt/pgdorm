@@ -1,6 +1,6 @@
 """Full read-write PostgreSQL connection pool facade (`Pool`)."""
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Literal, overload
 
 from pgdorm.enums import JsonMode
@@ -36,6 +36,8 @@ from pgdorm.runtime._primitives import (
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
+    LocalSettings,
+    NotifyPayload,
     RetryPolicy,
     TxOptions,
     build_notify_stmt,
@@ -62,7 +64,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
         self,
         role: Role,
         *,
-        local_settings: Mapping[object, object] | None = None,
+        local_settings: LocalSettings | None = None,
     ) -> ScopedPool:
         prepared = prepare_tx_settings(local_settings, role=role)
         assert prepared is not None
@@ -77,14 +79,14 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
     async def all[T](self, stmt: Executable[T]) -> list[T]:
         compiled = compile_for_write(stmt, self._search_path)
         res = await run_pool_query(self._engine, stmt, compiled, read_only=False)
-        return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
+        return hydrate_result(res, stmt)
 
     async def one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T:
         compiled = compile_for_write(stmt, self._search_path)
         if _is_multi_row_capable_dml(stmt):
             return await run_atomic_single_dml(
                 self._engine, stmt, compiled, allow_none=False, error=error
-            )  # ty: ignore[invalid-explicit-return]
+            )
         res = await run_pool_query(self._engine, stmt, compiled, read_only=False)
         return check_one(
             hydrate_result(res, stmt),
@@ -92,19 +94,19 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
             shape_hash=compiled.shape_hash,
             stmt=stmt,
             error=error,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
         compiled = compile_for_write(stmt, self._search_path)
         if _is_multi_row_capable_dml(stmt):
-            return await run_atomic_single_dml(self._engine, stmt, compiled, allow_none=True)  # ty: ignore[invalid-explicit-return]
+            return await run_atomic_single_dml(self._engine, stmt, compiled, allow_none=True)
         res = await run_pool_query(self._engine, stmt, compiled, read_only=False)
         return check_one_or_none(
             hydrate_result(res, stmt),
             op_tag=compiled.op_tag,
             shape_hash=compiled.shape_hash,
             stmt=stmt,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
@@ -112,7 +114,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
             compiled = compile_for_write(q, self._search_path)
             return await run_atomic_single_dml(
                 self._engine, q, compiled, allow_none=False, result_kind="scalar"
-            )  # ty: ignore[invalid-explicit-return]
+            )
         return extract_scalar_row(await self.one(q))
 
     async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
@@ -121,7 +123,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
             compiled = compile_for_write(q, self._search_path)
             return await run_atomic_single_dml(
                 self._engine, q, compiled, allow_none=True, result_kind="scalar"
-            )  # ty: ignore[invalid-explicit-return]
+            )
         row = await self.one_or_none(q)
         return None if row is None else extract_scalar_row(row)
 
@@ -146,7 +148,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
         if _is_multi_row_capable_dml(stmt):
             return await run_atomic_single_dml(
                 self._engine, stmt, compiled, allow_none=False, result_kind=mode
-            )  # ty: ignore[invalid-explicit-return]
+            )
         out = await run_pool_json(
             self._engine, stmt, compiled, mode=mode, single=True, allow_none=False, read_only=False
         )
@@ -162,7 +164,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
         if _is_multi_row_capable_dml(stmt):
             return await run_atomic_single_dml(
                 self._engine, stmt, compiled, allow_none=True, result_kind=mode
-            )  # ty: ignore[invalid-explicit-return]
+            )
         return await run_pool_json(
             self._engine, stmt, compiled, mode=mode, single=True, allow_none=True, read_only=False
         )
@@ -171,7 +173,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
         compiled = compile_for_write(stmt, self._search_path)
         return stream_from_pool(
             self._engine, stmt, compiled, batch_size=batch_size, read_only=False
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def explain(
         self,
@@ -180,7 +182,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
         *,
         policy: ExplainPolicy | None = None,
     ) -> ExplainPlan:
-        return await super().explain(stmt, options, policy=policy)  # ty: ignore[invalid-argument-type]
+        return await self._exec_explain(stmt, options, policy=policy)
 
     async def execute(self, stmt: Executable[object]) -> int:
         compiled = compile_for_write(stmt, self._search_path)
@@ -204,9 +206,18 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
             search_path=self._search_path,
         )
 
-    async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+    async def _notify_impl(self, channel: str | Channel[object], payload: object = "") -> None:
         ch_name, wire_payload = resolve_notify(channel, payload)
         await self.execute(build_notify_stmt(ch_name, wire_payload))
+
+    @overload
+    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+
+    @overload
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+
+    async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+        await self._notify_impl(channel, payload)
 
     def pipeline(self) -> Pipeline:
         return Pipeline(
@@ -234,7 +245,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
         role: Role | None = None,
     ) -> _TxContext[Transaction]: ...
 
-    def transaction(
+    def _open_tx(
         self,
         options: TxOptions | None = None,
         *,
@@ -249,6 +260,15 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
             options=resolved,
             read_only=(resolved.read_only is True),
         )
+
+    def transaction(
+        self,
+        options: TxOptions | None = None,
+        *,
+        read_only: bool | None = None,
+        role: Role | None = None,
+    ) -> _TxContext[ReadTransaction] | _TxContext[Transaction]:
+        return self._open_tx(options, read_only=read_only, role=role)
 
     @overload
     async def retry_transaction[R](
@@ -274,7 +294,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
 
     async def retry_transaction[R](
         self,
-        fn: Callable[[Transaction], Awaitable[R]] | Callable[[ReadTransaction], Awaitable[R]],
+        fn: Callable[..., Awaitable[R]],
         *,
         retry: RetryPolicy | None = None,
         options: TxOptions | None = None,
@@ -282,7 +302,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
         role: Role | None = None,
     ) -> R:
         return await run_retry_transaction(
-            lambda: self.transaction(options, read_only=read_only, role=role),  # ty: ignore[no-matching-overload]
+            lambda: self._open_tx(options, read_only=read_only, role=role),
             fn,
             retry=retry,
         )

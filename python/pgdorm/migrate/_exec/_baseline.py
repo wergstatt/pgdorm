@@ -20,6 +20,7 @@ from pgdorm.migrate._exec._ledger import (
 )
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
+    MigrationTablesArg,
     infer_target_schema,
     resolve_managed_schemas,
 )
@@ -67,7 +68,7 @@ def _resolve_baseline_version(
 
 async def baseline_schema(
     pool: Pool,
-    tables: object = (),
+    tables: MigrationTablesArg = (),
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,

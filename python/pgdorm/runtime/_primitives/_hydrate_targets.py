@@ -314,7 +314,11 @@ def _unpack_nested_node(
         return model_cls, "table", bool(optional), tuple(int(x) for x in pres), ()
     model_cls, kind, optional, presence_indices, _, fields = node
     assert isinstance(model_cls, type)
-    pres_t = (presence_indices,) if isinstance(presence_indices, int) else tuple(presence_indices)  # ty: ignore[invalid-argument-type]
+    if isinstance(presence_indices, int):
+        pres_t: tuple[int, ...] = (presence_indices,)
+    else:
+        assert isinstance(presence_indices, tuple)
+        pres_t = tuple(int(x) for x in presence_indices)
     assert isinstance(fields, tuple)
     kind_s = (
         kind

@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 from pgdorm.enums import ExtractField
+from pgdorm.model._expr._setting import OrderSpec, WindowFrame
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -221,8 +222,8 @@ class FuncNode(ExprNode):
     name: str
     args: tuple[ExprNode, ...] = ()
     distinct: bool = False
-    order_by: tuple[object, ...] = ()
-    within_group: tuple[object, ...] = ()
+    order_by: tuple[OrderSpec, ...] = ()
+    within_group: tuple[OrderSpec, ...] = ()
     star: bool = False
     is_aggregate: bool = False
     is_window: bool = False
@@ -251,8 +252,8 @@ class FilterNode(ExprNode):
 class WindowNode(ExprNode):
     expr: ExprNode
     partition_by: tuple[ExprNode, ...] = ()
-    order_by: tuple[object, ...] = ()
-    frame: object = None
+    order_by: tuple[OrderSpec, ...] = ()
+    frame: WindowFrame | None = None
 
     def children(self) -> tuple[ExprNode, ...]:
         return (self.expr, *self.partition_by)

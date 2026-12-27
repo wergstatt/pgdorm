@@ -1,9 +1,9 @@
 """Server-side streaming cursor (`RowStream`) helpers for pools and transactions."""
 
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from typing import Self
 
-from pgdorm.query import CompiledQuery
+from pgdorm.query import CompiledQuery, Executable
 from pgdorm.query._internal import hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
@@ -15,6 +15,7 @@ from pgdorm.runtime._exec._compile_wire import (
 from pgdorm.runtime._exec._exec_helpers import _RESTORE_ST_STMT, _SAVE_ST_STMT
 from pgdorm.runtime._exec._probe_pipeline import run_stream_probe_before_portal
 from pgdorm.runtime._exec._probe_wire import _merge_flushes, is_sql_cov_active
+from pgdorm.runtime._exec._read_executor import hydrate_rows_typed
 from pgdorm.runtime._primitives import (
     BatchFlushSummary,
     ColumnDesc,
@@ -22,7 +23,6 @@ from pgdorm.runtime._primitives import (
     PgWireError,
     PoolEngine,
     WireStmt,
-    hydrate_rows,
     stream_query_batches,
     table_row_factory_for_target,
     translate_wire_error,
@@ -66,16 +66,16 @@ class RowStream[RetT]:
                 engine.release(conn)
 
 
-async def _stream_from_pool_gen(
+async def _stream_from_pool_gen[T](
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[T],
     compiled: CompiledQuery,
     *,
     batch_size: int = 1000,
     read_only: bool = False,
     local_settings: Sequence[tuple[str, str]] = (),
     del_state: list[object],
-) -> AsyncGenerator[list[object]]:
+) -> AsyncGenerator[list[T]]:
     conn = await engine.acquire()
     del_state.extend((engine, conn))
     inner: AsyncGenerator[tuple[tuple[ColumnDesc, ...], list[object]]] | None = None
@@ -116,7 +116,7 @@ async def _stream_from_pool_gen(
             on_flush=engine.record_flush,
         )
         async for cols, batch_rows in inner:
-            yield hydrate_rows(batch_rows, cols, target=target)
+            yield hydrate_rows_typed(batch_rows, cols, target=target)
     except BaseException as exc:
         conn.poisoned = True
         if isinstance(exc, Exception):
@@ -130,15 +130,15 @@ async def _stream_from_pool_gen(
             engine.release(conn)
 
 
-def stream_from_pool(
+def stream_from_pool[T](
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[T],
     compiled: CompiledQuery,
     *,
     batch_size: int = 1000,
     read_only: bool = False,
     local_settings: Sequence[tuple[str, str]] = (),
-) -> RowStream[object]:
+) -> RowStream[T]:
     if batch_size < 1:
         raise ValueError(f"batch_size must be >= 1, got {batch_size}")
     del_state: list[object] = []
@@ -156,17 +156,17 @@ def stream_from_pool(
     )
 
 
-async def stream_from_tx(
+async def stream_from_tx[T](
     conn: PgConnection,
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[T],
     compiled: CompiledQuery,
     *,
     batch_size: int,
     begin_prefix: list[WireStmt],
     local_settings: Sequence[tuple[str, str]],
     on_done: Callable[[], None],
-) -> AsyncIterator[list[object]]:
+) -> AsyncGenerator[list[T]]:
     prefix = list(begin_prefix)
     suffix: list[WireStmt] = []
     pre_flushes: list[BatchFlushSummary] = []
@@ -219,7 +219,7 @@ async def stream_from_tx(
     )
     try:
         async for cols, batch_rows in inner:
-            yield hydrate_rows(batch_rows, cols, target=target)
+            yield hydrate_rows_typed(batch_rows, cols, target=target)
     except PgWireError as exc:
         raise translate_wire_error(exc) from exc
     finally:

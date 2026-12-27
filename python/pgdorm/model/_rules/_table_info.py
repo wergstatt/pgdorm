@@ -41,7 +41,7 @@ class TableInfo(TableMetaBase):
     col_bits: Mapping[str, int] = field(default_factory=frozendict)
     base_col_names: frozenset[str] = frozenset()
     codes: Mapping[int, str] = field(default_factory=frozendict)
-    code_fn: Callable[..., str] | None = None
+    code_fn: Callable[..., object] | None = None
     inheritance: DiscriminatedRootInfo | None = None
     sti_root: type[object] | None = None
     variant: object = None

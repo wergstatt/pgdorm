@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, Self
+from typing import Any, Protocol, Self
 
 from pgdorm.testing._native_pg import BOOTSTRAP_SQL, NATIVE_PG_TEST_PASSWORD
 from pgdorm.typing import PoolMode
@@ -344,7 +344,7 @@ class _LazyPostgresContainer:
     def exec(self, command: list[str] | str) -> tuple[int, bytes]:
         return self._materialize().exec(command)
 
-    def __getattr__(self, name: str) -> object:
+    def __getattr__(self, name: str) -> Any:  # typing-boundary: lazy testcontainers proxy
         if name.startswith("__") and name.endswith("__"):
             raise AttributeError(name)
         if self._inner is not None:

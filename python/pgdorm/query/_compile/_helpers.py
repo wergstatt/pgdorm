@@ -1,7 +1,7 @@
 """Batch staging, table locking, TypeTable seed, and COPY IN preparation helpers."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import timedelta
 
 from pgdorm.enums import OnCommit, PoolMode, TableLockMode
@@ -262,7 +262,11 @@ _LOCK_MODE_SQL: dict[TableLockMode, str] = {
 def _stage_index_ddls(tname: str, index_on: Sequence[object]) -> list[CompiledQuery]:
     out: list[CompiledQuery] = []
     for idx_item in index_on:
-        cols = (idx_item,) if isinstance(idx_item, ColBase) else tuple(idx_item)  # ty: ignore[invalid-argument-type]
+        if isinstance(idx_item, ColBase):
+            cols: tuple[object, ...] = (idx_item,)
+        else:
+            assert isinstance(idx_item, Iterable)
+            cols = tuple(idx_item)
         col_names = tuple(c.name if isinstance(c, ColBase) else str(c) for c in cols)
         idx_name = f"idx_{tname}_{'_'.join(col_names)}"
         idx_sql = sql_create_index(
@@ -278,7 +282,7 @@ def compile_stage_batch(
     options: StageOptions | None = None,
     *,
     by_name: bool = False,
-    exclude: Sequence[object] | None = None,
+    exclude: Sequence[ColBase | str] | None = None,
     pool_mode: PoolMode = PoolMode.DIRECT,
 ) -> list[CompiledQuery]:
     """Compile temp-table staging batch: CREATE TEMP TABLE, INSERT, CREATE INDEX, ANALYZE."""
@@ -438,7 +442,11 @@ def _validate_copy_in_target(
 ) -> tuple[type[Table], OnCommit | None]:
     if isinstance(table, TypeTableMeta):
         raise UnsafeDmlError(f"Cannot COPY IN into TypeTable '{table.__name__}'")
-    if not isinstance(table, TableMeta) or table is Table or table.__pg_meta__.abstract:
+    if (
+        not (isinstance(table, type) and issubclass(table, Table))
+        or table is Table
+        or table.__pg_meta__.abstract
+    ):
         raise QueryBuildError(f"copy_in() cannot target abstract or non-concrete Table {table!r}")
     meta = table.__pg_meta__
     if meta.read_only:
@@ -457,7 +465,7 @@ def _validate_copy_in_target(
             raise QueryBuildError("copy_in(exclude=...) requires by_name=True")
         if isinstance(exclude, (str, bytes)):
             raise QueryBuildError("copy_in(exclude=...) expects a sequence, not a bare str")
-    return table, temp_mode  # ty: ignore[invalid-explicit-return]
+    return table, temp_mode
 
 
 def _check_copy_in_consistency(

@@ -260,7 +260,7 @@ def validate_schema_name(schema: str, *, allow_reserved: bool = False) -> str:
     return validate_snake_ident(schema, kind="schema name")
 
 
-def validate_comment(comment: str | None) -> str | None:
+def validate_comment(comment: object) -> str | None:
     if comment is None:
         return None
     if not isinstance(comment, str):

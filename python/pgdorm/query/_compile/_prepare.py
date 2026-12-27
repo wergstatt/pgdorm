@@ -6,7 +6,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import FrameType
-from typing import Generic, Protocol, TypeVar, overload
+from typing import Generic, TypeVar, overload
 
 from pgdorm._compat import disjoint_base
 from pgdorm.model import (
@@ -22,19 +22,11 @@ from pgdorm.query._compile._compiled import CompiledQuery
 
 _T_co = TypeVar("_T_co", covariant=True)
 
-
-class _RegisteredPrepared(Protocol):
-    _cov_def_callsite: tuple[str, int, str] | None
-
-    @property
-    def param_names(self) -> tuple[str, ...]: ...
-
-
-_PREPARED_REGISTRY: weakref.WeakSet[_RegisteredPrepared] = weakref.WeakSet()
+_PREPARED_REGISTRY: weakref.WeakSet[PreparedQuery[object]] = weakref.WeakSet()
 _CACHE_MAX = 64
 
 
-def registered_prepared_queries() -> tuple[_RegisteredPrepared, ...]:
+def registered_prepared_queries() -> tuple[PreparedQuery[object], ...]:
     """Return all live `PreparedQuery` instances registered for coverage discovery."""
     return tuple(_PREPARED_REGISTRY)
 

@@ -13,11 +13,13 @@ from pgdorm.model import (
     ColNode,
     ExprBase,
     NamedExpr,
+    NamedExprBase,
     PgType,
     QueryBuildError,
     Table,
     TableAlias,
     TableInfo,
+    TypeTable,
     TypeTableAlias,
     UnsetType,
     coerce_bool_predicate,
@@ -37,6 +39,7 @@ from pgdorm.query._ast._sources import (
     _pg_types_compatible,
     as_select_like,
     is_concrete_table,
+    retype_replace,
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import UnsafeDmlError, validate_reason, validate_timeout_ms
@@ -204,7 +207,7 @@ def _extract_merge_source_col_name(s_col: object, src_cte: AnyCte | None) -> str
 
 def _resolve_single_merge_key(
     table: type[Table],
-    src_tbl: type[Table] | None,
+    src_tbl: type[Table | TypeTable] | None,
     src_cte: AnyCte | None,
     key: ColBase,
 ) -> tuple[str, str]:
@@ -221,7 +224,7 @@ def _resolve_single_merge_key(
 
 def _resolve_pair_merge_key(
     table: type[Table],
-    src_tbl: type[Table] | None,
+    src_tbl: type[Table | TypeTable] | None,
     src_cte: AnyCte | None,
     t_col: object,
     s_col: object,
@@ -250,9 +253,9 @@ def _resolve_one_merge_key(
 ) -> tuple[str, str]:
     src_tbl = unwrap_table_cls(source) if is_concrete_table(source) else None
     if isinstance(key, ColBase):
-        return _resolve_single_merge_key(table, src_tbl, src_cte, key)  # ty: ignore[invalid-argument-type]
+        return _resolve_single_merge_key(table, src_tbl, src_cte, key)
     if isinstance(key, tuple) and len(key) == 2:
-        return _resolve_pair_merge_key(table, src_tbl, src_cte, key[0], key[1])  # ty: ignore[invalid-argument-type]
+        return _resolve_pair_merge_key(table, src_tbl, src_cte, key[0], key[1])
     raise QueryBuildError(
         f"Unsupported Merge.on() key {key!r}; use .on(Target.col) or .on((Target.col, Source.col))"
     )
@@ -356,7 +359,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         if isinstance(
             source, (Cte, WriteCte, RecursiveCte, CteRef, ReadQuery)
         ) or is_concrete_table(source):
-            return replace(self, source=source, source_rows=(), source_row_type=None)  # ty: ignore[invalid-explicit-return]
+            return retype_replace(self, source=source, source_rows=(), source_row_type=None)
         raise QueryBuildError(
             f"Merge.using(...) expects a pg.Table subclass, Select, or CTE, "
             f"got {type(source).__name__}"
@@ -374,14 +377,14 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
                     f"Merge.using_rows() expected homogeneous {first_cls.__name__} rows, "
                     f"got {type(r).__name__}"
                 )
-        return replace(
+        return retype_replace(
             self,
             source=first_cls if is_concrete_table(first_cls) else None,
             source_rows=tuple(rows),
             source_row_type=first_cls,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
-    def on(self, *keys: object) -> Merge[T, S]:
+    def on(self, *keys: ColBase | tuple[ColBase, ColBase | NamedExprBase]) -> Merge[T, S]:
         if self.on_never_flag:
             raise QueryBuildError("Merge.on() and Merge.on_never() cannot be combined")
         if not keys:
@@ -484,9 +487,9 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         self,
         *assigns: Assign[T],
         by_name: bool = False,
-        exclude: Sequence[object] | None = None,
+        exclude: Sequence[ColBase | str] | None = None,
         where: BoolPredicate | None = None,
-        **kwargs: object,
+        **kwargs: ColBase | ExprBase | UnsetType,
     ) -> Merge[T, S]:
         excl = _normalize_exclude(exclude, by_name=by_name)
         pairs = self._validate_clause_assignments(
@@ -553,9 +556,9 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         self,
         *assigns: Assign[T],
         by_name: bool = False,
-        exclude: Sequence[object] | None = None,
+        exclude: Sequence[ColBase | str] | None = None,
         where: BoolPredicate | None = None,
-        **kwargs: object,
+        **kwargs: ColBase | ExprBase | UnsetType,
     ) -> Merge[T, S]:
         excl = _normalize_exclude(exclude, by_name=by_name)
         pairs = self._validate_clause_assignments(
@@ -601,7 +604,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         self,
         *assigns: Assign[T],
         where: BoolPredicate | None = None,
-        **kwargs: object,
+        **kwargs: ColBase | ExprBase | UnsetType,
     ) -> Merge[T, S]:
         pairs = self._validate_clause_assignments(
             assigns,

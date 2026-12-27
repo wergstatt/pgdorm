@@ -1,7 +1,6 @@
 """Join, lateral, semi/anti/every, temporal, and include builder methods for `Select`."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from typing import Self
@@ -15,6 +14,7 @@ from pgdorm.model import (
     QueryBuildError,
     TableAlias,
     TypeTableAlias,
+    ValueExpr,
     coerce_bool_predicate,
 )
 from pgdorm.query._ast._joins import (
@@ -38,26 +38,31 @@ from pgdorm.query._ast._select_ops import JoinBuildState, build_join_spec
 from pgdorm.query._ast._sources import (
     AnyCte,
     AnyTableLike,
+    FuncSource,
     LateralSource,
     UnnestSource,
+    dc_replace,
     is_concrete_table,
     source_alias_name,
 )
 from pgdorm.query._clauses import JoinLintError
+
+type _CteJoinCol = ColBase | ExprBase | str
+type _SpanArg = timedelta | float | Decimal | ValueExpr[timedelta | int | float | Decimal]
 
 
 def _resolve_include_parent_pair(
     existing_tables: Sequence[tuple[str, AnyTableLike]],
     target: AnyTableLike,
     *,
-    via: object,
+    via: ColBase | None,
 ) -> ResolvedJoinPair:
     if via is None and len(existing_tables) > 1:
         try:
             return resolve_fk_join(existing_tables[:1], target)
         except JoinLintError:
             pass
-    return resolve_fk_join(existing_tables, target, via=via)  # ty: ignore[invalid-argument-type]
+    return resolve_fk_join(existing_tables, target, via=via)
 
 
 def resolve_include_spec(
@@ -75,7 +80,8 @@ def resolve_include_spec(
         )
     alias = opts.get("alias")
     through = opts.get("through")
-    via = opts.get("via")
+    raw_via = opts.get("via")
+    via: ColBase | None = raw_via if isinstance(raw_via, ColBase) else None
     on = opts.get("on")
     where = opts.get("where")
     order_by = opts.get("order_by")
@@ -85,7 +91,7 @@ def resolve_include_spec(
     inc_alias = _validate_include_alias(
         target_tbl_like, alias if isinstance(alias, str) else None, existing_includes
     )
-    _validate_include_args(
+    through_like = _validate_include_args(
         target_tbl_like,
         existing_aliases,
         through=through,
@@ -106,8 +112,7 @@ def resolve_include_spec(
             order_by=order_specs,
             limit=limit,
         )
-    if through is not None:
-        through_like: AnyTableLike = through  # ty: ignore[invalid-assignment]
+    if through_like is not None:
         p_pair = _resolve_include_parent_pair(existing_tables, through_like, via=via)
         t_pair = resolve_fk_join([(source_alias_name(through_like), through_like)], target_tbl_like)
         return IncludeSpec(
@@ -126,7 +131,7 @@ def resolve_include_spec(
             fk_cols=p_pair.fk_cols,
             fk_auto_index=p_pair.fk_auto_index,
         )
-    pair = resolve_fk_join(existing_tables, target_tbl_like, via=via)  # ty: ignore[invalid-argument-type]
+    pair = resolve_fk_join(existing_tables, target_tbl_like, via=via)
     return IncludeSpec(
         target=target_tbl_like,
         alias=inc_alias,
@@ -166,7 +171,7 @@ def _validate_include_args(
     on: object | None,
     order_by: object | None,
     limit: object | None,
-) -> None:
+) -> AnyTableLike | None:
     if limit is not None:
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
             raise QueryBuildError("Select.include(limit=...) requires a non-negative integer")
@@ -189,6 +194,8 @@ def _validate_include_args(
             raise QueryBuildError(
                 f"through={source_alias_name(through)!r} is already part of the outer query"
             )
+        return through
+    return None
 
 
 def _normalize_include_order(order_by: object | None) -> tuple[OrderSpec, ...]:
@@ -207,13 +214,16 @@ class _SelectJoinsMixin:
     """Slotted mixin providing join/lateral/semi/anti/asof/knn/include fluent builders."""
 
     __slots__ = ()
-    source: object
     joins: tuple[JoinSpec, ...]
     laterals: tuple[LateralJoinSpec, ...]
     semi_anti_joins: tuple[SemiAntiJoinSpec, ...]
     asof_joins: tuple[AsofJoinSpec, ...]
     knn_joins: tuple[KnnJoinSpec, ...]
     includes: tuple[IncludeSpec, ...]
+
+    @property
+    def source(self) -> AnyTableLike | AnyCte | UnnestSource | FuncSource | None:
+        raise NotImplementedError
 
     def _existing_aliases(self) -> set[str]:
         raise NotImplementedError
@@ -239,7 +249,7 @@ class _SelectJoinsMixin:
         spec = build_join_spec(
             state, target, kind=kind, via=via, on=on, require_using=require_using
         )
-        return replace(self, joins=(*self.joins, spec))  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, joins=(*self.joins, spec))
 
     def left_join(
         self,
@@ -277,18 +287,18 @@ class _SelectJoinsMixin:
     def join_cte(
         self,
         cte_obj: AnyCte,
-        left_col: object = None,
-        right_col: object = None,
+        left_col: _CteJoinCol | Sequence[_CteJoinCol] | None = None,
+        right_col: _CteJoinCol | Sequence[_CteJoinCol] | None = None,
         *,
-        on: object = None,
+        on: BoolPredicate | Sequence[tuple[_CteJoinCol, _CteJoinCol]] | None = None,
         kind: JoinKind = JoinKind.INNER,
     ) -> Self:
         if self.source is None:
             raise TypeError("Cannot call .join_cte() on a table-less Select")
         pred = resolve_cte_join_on(cte_obj, left_col, right_col, on, kind)
         check_duplicate_alias(self._existing_aliases(), cte_obj.name)
-        return replace(
-            self,  # ty: ignore[invalid-argument-type]
+        return dc_replace(
+            self,
             joins=(*self.joins, JoinSpec(target=cte_obj, kind=kind, on_expr=pred)),
         )
 
@@ -312,7 +322,7 @@ class _SelectJoinsMixin:
             raise QueryBuildError("CROSS JOIN LATERAL cannot specify on=")
         pred = coerce_bool_predicate(on, context="join_lateral(on=...)") if on is not None else None
         spec = LateralJoinSpec(source=source, kind=kind, on_expr=pred)
-        return replace(self, laterals=(*self.laterals, spec))  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, laterals=(*self.laterals, spec))
 
     def _add_semi_anti(
         self,
@@ -353,7 +363,7 @@ class _SelectJoinsMixin:
             on_expr=on_expr,
             resolved_pair=pair,
         )
-        return replace(self, semi_anti_joins=(*self.semi_anti_joins, spec))  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, semi_anti_joins=(*self.semi_anti_joins, spec))
 
     def semi_join(
         self,
@@ -404,7 +414,7 @@ class _SelectJoinsMixin:
         by: tuple[ExprBase, ColBase] | Sequence[tuple[ExprBase, ColBase]] | None = None,
         via: ColBase | Sequence[ColBase] | None = None,
         direction: AsofDirection = AsofDirection.BACKWARD,
-        tolerance: object | None = None,
+        tolerance: _SpanArg | None = None,
         where: BoolPredicate | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
     ) -> Self:
@@ -434,7 +444,7 @@ class _SelectJoinsMixin:
             where_expr=where_expr,
             kind=kind,
         )
-        return replace(self, asof_joins=(*self.asof_joins, spec))  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, asof_joins=(*self.asof_joins, spec))
 
     def knn_join(
         self,
@@ -444,7 +454,7 @@ class _SelectJoinsMixin:
         k: int = 1,
         by: tuple[ExprBase, ColBase] | Sequence[tuple[ExprBase, ColBase]] | None = None,
         via: ColBase | Sequence[ColBase] | None = None,
-        max_distance: object | None = None,
+        max_distance: _SpanArg | None = None,
         where: BoolPredicate | None = None,
         kind: LateralJoinKind = LateralJoinKind.LEFT,
     ) -> Self:
@@ -476,7 +486,7 @@ class _SelectJoinsMixin:
             where_expr=where_expr,
             kind=kind,
         )
-        return replace(self, knn_joins=(*self.knn_joins, spec))  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, knn_joins=(*self.knn_joins, spec))
 
     def include(
         self,
@@ -508,7 +518,7 @@ class _SelectJoinsMixin:
             target,
             opts=opts,
         )
-        return replace(self, includes=(*self.includes, spec))  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, includes=(*self.includes, spec))
 
 
 def _validate_non_negative_span(val: object, *, label: str) -> None:

@@ -1,6 +1,6 @@
 """PostgreSQL SQLSTATE exception hierarchy and wire/runtime error classes."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Protocol
 
 from pgdorm.model import (
@@ -175,24 +175,27 @@ def _match_fk_obj(err: _PgErrorProto, target: ForeignKey | TemporalForeignKey) -
 
 def match_pg_error_target(err: _PgErrorProto, target: object, *, kind: str) -> bool:
     """Match a PostgresError against a constraint name, column, or constraint descriptor."""
-    if isinstance(target, str):
-        if kind == "not_null":
-            return target in (err.column_name, err.constraint_name)
-        return err.constraint_name == target
-    if isinstance(target, ColBase):
-        return _match_column_error(err, target, kind)
-    matchers: tuple[tuple[type[object], Callable[..., bool]], ...] = (
-        (Unique, _match_unique_obj),
-        (Check, _match_check_obj),
-        (TemporalUnique, _match_temporal_unique),
-        (Exclude, _match_exclude_obj),
-        (ForeignKey, _match_fk_obj),
-        (TemporalForeignKey, _match_fk_obj),
-    )
-    for cls, fn in matchers:
-        if isinstance(target, cls):
-            return fn(err, target)  # ty: ignore[invalid-argument-type]
-    return False
+    matched = False
+    match target:
+        case str():
+            matched = (
+                target in (err.column_name, err.constraint_name)
+                if kind == "not_null"
+                else err.constraint_name == target
+            )
+        case ColBase():
+            matched = _match_column_error(err, target, kind)
+        case Unique():
+            matched = _match_unique_obj(err, target)
+        case Check():
+            matched = _match_check_obj(err, target)
+        case TemporalUnique():
+            matched = _match_temporal_unique(err, target)
+        case Exclude():
+            matched = _match_exclude_obj(err, target)
+        case ForeignKey() | TemporalForeignKey():
+            matched = _match_fk_obj(err, target)
+    return matched
 
 
 class PostgresError(PgdormError, RuntimeError):
@@ -257,7 +260,17 @@ class PostgresError(PgdormError, RuntimeError):
 
     def matches(
         self,
-        target: object = None,
+        target: (
+            str
+            | ColBase
+            | Unique
+            | Check
+            | TemporalUnique
+            | Exclude
+            | ForeignKey
+            | TemporalForeignKey
+            | None
+        ) = None,
         *,
         sqlstate: str | None = None,
         constraint: str | None = None,

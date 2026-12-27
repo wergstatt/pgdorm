@@ -8,6 +8,7 @@ from typing import Protocol, Self, runtime_checkable
 from pgdorm.migrate._catalog import (
     DdlAction,
     MigrationError,
+    MigrationPlan,
     MigrationStep,
     PythonAction,
     QueryAction,
@@ -18,7 +19,7 @@ from pgdorm.migrate._exec._partition_index import (
 )
 from pgdorm.migrate._plan import PlanOp, normalize_migration_ops
 from pgdorm.query import CompiledQuery
-from pgdorm.runtime import Pool, PostgresError
+from pgdorm.runtime import Pool, PostgresError, Transaction
 
 
 class _AsyncCtx(Protocol):
@@ -251,11 +252,11 @@ def _can_pipeline_ddl_steps(steps: Sequence[MigrationStep]) -> bool:
 
 
 async def apply_ddl(
-    pool: Pool,
+    pool: Pool | Transaction,
     *ops: PlanOp,
     schema: str | None = None,
     online: bool = False,
-) -> object:
+) -> MigrationPlan:
     """Compile and immediately execute one or more typed `MigrationOp`s against `pool`."""
     from pgdorm.migrate._plan import compile_plan  # noqa: PLC0415
 
@@ -263,7 +264,7 @@ async def apply_ddl(
     raw_schema = str(schema or pool.search_path or "public")
     eff_schema = raw_schema.split(",", 1)[0].strip()
     plan = compile_plan(norm_ops, schema=eff_schema, title="apply_ddl", online=online)
-    if _can_pipeline_ddl_steps(plan.steps):
+    if isinstance(pool, Pool) and _can_pipeline_ddl_steps(plan.steps):
         async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             for step in plan.steps:
                 if isinstance(step.action, DdlAction):

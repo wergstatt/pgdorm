@@ -19,7 +19,7 @@ from pgdorm.codegraph._schema import (
     symbol_meta_from_raw,
 )
 from pgdorm.codegraph._sync._diff import EdgeRecordProto, FileRecordProto, SymbolRecordProto
-from pgdorm.query import delete, insert, insert_many, select
+from pgdorm.query import Executable, delete, insert, insert_many, select
 from pgdorm.runtime import Pool, Transaction
 
 _CHUNK_SIZE = 500
@@ -89,7 +89,9 @@ async def ensure_repo_and_workspace(
     return repo_id, ws_id, base_ws_id, is_base
 
 
-def _delete_stmts(ws_id: int, file_paths: Sequence[str]) -> tuple[object, object, object]:
+def _delete_stmts(
+    ws_id: int, file_paths: Sequence[str]
+) -> tuple[Executable[object], Executable[object], Executable[object]]:
     paths = tuple(file_paths)
     return (
         delete(SymbolEdge).where(
@@ -113,10 +115,12 @@ async def delete_workspace_files(
         return
     async with tx.pipeline() as pipe:
         for stmt in _delete_stmts(ws_id, file_paths):
-            pipe.add(stmt)  # ty: ignore[invalid-argument-type]
+            pipe.add(stmt)
 
 
-def _build_file_upsert_stmts(ws_id: int, files: Sequence[FileRecordProto]) -> list[object]:
+def _build_file_upsert_stmts(
+    ws_id: int, files: Sequence[FileRecordProto]
+) -> list[Executable[object]]:
     if not files:
         return []
     rows = [
@@ -138,7 +142,7 @@ def _build_file_upsert_stmts(ws_id: int, files: Sequence[FileRecordProto]) -> li
     ]
 
 
-def _build_tombstone_stmt(ws_id: int, paths: Sequence[str]) -> object | None:
+def _build_tombstone_stmt(ws_id: int, paths: Sequence[str]) -> Executable[object] | None:
     if not paths:
         return None
     rows = [
@@ -161,7 +165,7 @@ def _build_symbol_stmts(
     ws_id: int,
     dirty_paths: set[str],
     symbols: Sequence[SymbolRecordProto],
-) -> tuple[list[object], int]:
+) -> tuple[list[Executable[object]], int]:
     dedup = {sym.symbol_key: sym for sym in symbols if sym.file_path in dirty_paths}
     if not dedup:
         return [], 0
@@ -187,7 +191,7 @@ def _build_symbol_stmts(
                 param_count=sym.param_count,
             )
         )
-    stmts: list[object] = [
+    stmts: list[Executable[object]] = [
         insert_many(SymbolNode, rows[start : start + _CHUNK_SIZE]).on_conflict_do_update(
             SymbolNode.code_workspace_id,
             SymbolNode.symbol_key,
@@ -215,7 +219,7 @@ def _build_edge_stmts(
     ws_id: int,
     dirty_paths: set[str],
     edges: Sequence[EdgeRecordProto],
-) -> tuple[list[object], int]:
+) -> tuple[list[Executable[object]], int]:
     rows = [
         SymbolEdge(
             code_workspace_id=ws_id,
@@ -231,7 +235,7 @@ def _build_edge_stmts(
         for e in edges
         if e.file_path in dirty_paths
     ]
-    stmts: list[object] = [
+    stmts: list[Executable[object]] = [
         insert_many(SymbolEdge, rows[start : start + _CHUNK_SIZE])
         for start in range(0, len(rows), _CHUNK_SIZE)
     ]
@@ -249,7 +253,7 @@ async def apply_writes(
     dirty_paths = {f.file_path for f in batch.upsert_files}
     raw_purge = set(batch.delete_files) | set(batch.tombstones) | dirty_paths
     purge = sorted(raw_purge & existing_paths) if existing_paths is not None else sorted(raw_purge)
-    stmts: list[object] = []
+    stmts: list[Executable[object]] = []
     if purge:
         stmts.extend(_delete_stmts(ws_id, purge))
     stmts.extend(_build_file_upsert_stmts(ws_id, batch.upsert_files))
@@ -263,7 +267,7 @@ async def apply_writes(
     if stmts:
         async with tx.pipeline(commit=commit) as pipe:
             for stmt in stmts:
-                pipe.add(stmt)  # ty: ignore[invalid-argument-type]
+                pipe.add(stmt)
     return sym_count, edge_count
 
 

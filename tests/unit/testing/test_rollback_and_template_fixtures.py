@@ -164,8 +164,12 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
         async def exists(self, *_a: object) -> bool:
             return True
 
+        _exists_impl = exists
+
         async def get(self, _t: object, _pk: object) -> object:
             return "row"
+
+        _get_impl = get
 
         async def json(self, _s: object, **_kw: object) -> bytes:
             return b"[]"
@@ -188,17 +192,23 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
         async def insert(self, _r: object, **_kw: object) -> str:
             return "ins"
 
+        _insert_impl = insert
+
         async def insert_many(self, _rs: object) -> list[str]:
             return ["ins_many"]
 
         async def update(self, _t: object, _p: object, **_kw: object) -> str:
             return "upd"
 
+        _update_impl = update
+
         async def update_versioned(self, _i: object, _p: object, **_kw: object) -> str:
             return "upd_v"
 
         async def delete(self, *_a: object, **_kw: object) -> bool:
             return True
+
+        _delete_impl = delete
 
         async def delete_versioned(self, _i: object, **_kw: object) -> None:
             events.append("del_v")

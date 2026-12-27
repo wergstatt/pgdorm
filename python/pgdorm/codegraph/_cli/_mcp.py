@@ -519,7 +519,7 @@ async def _handle_tools_call(
     req_id: object,
     params: object,
     *,
-    pool: object,
+    pool: Pool | None,
     repo_key: str,
     workspace: str,
     root: Path | None,
@@ -537,7 +537,7 @@ async def _handle_tools_call(
         text = await execute_mcp_tool(
             tool_name,
             raw_args,
-            pool=pool,  # ty: ignore[invalid-argument-type]
+            pool=pool,
             repo_key=repo_key,
             workspace=workspace,
             root=root,
@@ -551,7 +551,7 @@ async def _handle_tools_call(
 async def dispatch_mcp_message(
     message: Mapping[str, object],
     *,
-    pool: object,
+    pool: Pool | None,
     repo_key: str,
     workspace: str = "main",
     root: Path | None = None,
@@ -593,7 +593,7 @@ async def dispatch_mcp_message(
 
 
 async def serve_mcp(
-    pool: object,
+    pool: Pool | None,
     *,
     repo_key: str,
     workspace: str = "main",

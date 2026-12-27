@@ -31,6 +31,7 @@ from pgdorm.migrate._exec._non_tx import exec_non_tx_ddl_step
 from pgdorm.migrate._exec._policy import (
     LockPolicy,
     MigrationPolicy,
+    MigrationTablesArg,
     PlanRunContext,
     StepRecordEvent,
     enforce_policy,
@@ -314,7 +315,7 @@ async def _run_compiled_plan(
 
 
 async def _check_sync_drift(
-    pool: Pool, tables: object, plan: MigrationPlan, pol: MigrationPolicy
+    pool: Pool, tables: MigrationTablesArg, plan: MigrationPlan, pol: MigrationPolicy
 ) -> str | None:
     latest, failed_rec = await latest_applied_and_failed(pool, schema=plan.schema)
     parent_ver = latest.version if latest is not None else None
@@ -361,7 +362,7 @@ async def _check_sync_drift(
 
 async def sync_schema(
     pool: Pool,
-    tables: object,
+    tables: MigrationTablesArg,
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,

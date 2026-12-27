@@ -90,6 +90,17 @@ class ExprBase:
         return OrderSpec(expr=self, descending=True, nulls_first=nulls_first, nulls_last=nulls_last)
 
 
+class NamedExprBase(ExprBase):
+    """Non-generic base for `NamedExpr[T]` / `AliasedExpr[T]` carrying the SQL column/alias name."""
+
+    __slots__ = ()
+    _name: str
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+
 def coerce_bool_predicate(val: object, *, context: str) -> ExprBase:
     """Validate that `val` is a boolean `Expr[bool]` or `Col[bool]` (never a raw string or int)."""
     if not isinstance(val, ExprBase):
@@ -104,6 +115,7 @@ def coerce_bool_predicate(val: object, *, context: str) -> ExprBase:
 
 __all__ = [
     "ExprBase",
+    "NamedExprBase",
     "_Binders",
     "_NodeBinders",
     "_NodeTyBinders",

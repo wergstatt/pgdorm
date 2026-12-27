@@ -1,11 +1,12 @@
 """PostgreSQL SAVEPOINT async context manager with nested on_commit and temp-table scoping."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from types import TracebackType
 from typing import Protocol
 
+from pgdorm.runtime._exec._exec_helpers import OnCommitCb
 from pgdorm.runtime._primitives import (
     OnCommitError,
     RetryablePgError,
@@ -13,6 +14,7 @@ from pgdorm.runtime._primitives import (
     SubtransactionLimitError,
     TxOptions,
     WireStmt,
+    WireStmtResult,
     duration_to_seconds,
 )
 
@@ -59,7 +61,7 @@ async def run_retry_transaction[TxT, R](
 
 class _SavepointTx(Protocol):
     _aborted: bool
-    _on_commit_cbs: list[object]
+    _on_commit_cbs: list[OnCommitCb]
     _options: TxOptions
     _pending_temp_tables: set[str]
     _savepoint_count: int
@@ -68,8 +70,8 @@ class _SavepointTx(Protocol):
 
     def _require_open(self) -> None: ...
     async def _drain_active_stream(self) -> None: ...
-    async def _ensure_begun_and_exec(self, stmts: list[WireStmt]) -> list[object]: ...
-    async def _exec_raw(self, stmts: list[WireStmt]) -> list[object]: ...
+    async def _ensure_begun_and_exec(self, stmts: list[WireStmt]) -> Sequence[WireStmtResult]: ...
+    async def _exec_raw(self, stmts: list[WireStmt]) -> Sequence[WireStmtResult]: ...
 
 
 class Savepoint:

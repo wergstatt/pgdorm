@@ -1,12 +1,12 @@
 """DualPool combining a transaction-pooled Pool (`tx`) and a direct Pool (`direct`)."""
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from types import TracebackType
 from typing import Literal, Self, overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, Col, Expr, PartitionBounds, Role, Table
-from pgdorm.query import CompiledQuery, Executable, Select
+from pgdorm.model import BoundCol, Col, Expr, PartitionBounds, RegistryItem, Role, Table
+from pgdorm.query import CompiledQuery, Executable, PreparedQuery, Select
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime._exec import (
     MissingErrorArg,
@@ -27,6 +27,8 @@ from pgdorm.runtime._primitives import (
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
+    LocalSettings,
+    NotifyPayload,
     PgKeyValue,
     PoolConfig,
     RetryPolicy,
@@ -47,10 +49,10 @@ class _DualDdlMixin:
     async def _execute_ddl(self, ddl: CompiledDdl) -> None:
         await self._direct._execute_ddl(ddl)
 
-    async def create_all(self, *targets: object) -> list[str]:
+    async def create_all(self, *targets: RegistryItem) -> list[str]:
         return await self._direct.create_all(*targets)
 
-    async def drop_all(self, *targets: object, cascade: bool = False) -> list[str]:
+    async def drop_all(self, *targets: RegistryItem, cascade: bool = False) -> list[str]:
         return await self._direct.drop_all(*targets, cascade=cascade)
 
     async def create_schema(self, name: str, *, if_not_exists: bool = True) -> str:
@@ -95,7 +97,7 @@ class _DualDdlMixin:
     async def detach_partition(
         self,
         parent: type[Table],
-        name: str,
+        name: type[Table] | str,
         *,
         concurrently: bool = False,
         finalize: bool = False,
@@ -255,18 +257,16 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     def trace(self) -> Trace:
         return make_multi_pool_trace([self._tx._engine.pool_id, self._direct._engine.pool_id])
 
-    def compile(self, stmt: object) -> CompiledQuery:
+    def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
         return self._tx.compile(stmt)
 
     def _compile(self, stmt: object) -> CompiledQuery:
-        return self.compile(stmt)
+        return self._tx._compile(stmt)
 
     def read_only(self) -> ReadPool:
         return self._tx.read_only()
 
-    def as_role(
-        self, role: Role, *, local_settings: Mapping[object, object] | None = None
-    ) -> ScopedPool:
+    def as_role(self, role: Role, *, local_settings: LocalSettings | None = None) -> ScopedPool:
         return self._tx.as_role(role, local_settings=local_settings)
 
     async def all[T](self, stmt: Executable[T]) -> list[T]:
@@ -349,8 +349,14 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     ) -> int:
         return await self._tx.copy_in(table, rows, by_name=by_name, exclude=exclude)
 
+    @overload
+    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+
+    @overload
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+
     async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
-        await self._tx.notify(channel, payload)
+        await self._tx._notify_impl(channel, payload)
 
     @overload
     def listen[P](
@@ -386,9 +392,9 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
         into: type[object] | None = None,
         auto_reconnect: bool = False,
     ) -> _ListenContext[object]:
-        return self._direct.listen(
-            channel, *extra_channels, into=into, auto_reconnect=auto_reconnect
-        )  # ty: ignore[no-matching-overload]
+        return self._direct._listen_impl(
+            channel, extra_channels, into=into, auto_reconnect=auto_reconnect
+        )
 
     def pipeline(self) -> Pipeline:
         return self._tx.pipeline()

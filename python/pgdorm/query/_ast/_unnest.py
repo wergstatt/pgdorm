@@ -80,9 +80,9 @@ class UnnestSource:
     def col[T](self, name: str, py_type: type[T]) -> NamedExpr[T]: ...
 
     @overload
-    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
+    def col(self, name: str, py_type: None = None) -> NamedExpr[object]: ...
 
-    def col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
+    def col[T](self, name: str, py_type: type[T] | None = None) -> NamedExpr[T]:
         if name == "ord" and self.with_ordinality:
             return NamedExpr(
                 ColNode(table=self.alias_name, name="ord", pg_type="int8"),
@@ -92,7 +92,7 @@ class UnnestSource:
         if name not in self.col_types:
             raise QueryBuildError(f"Unknown column {name!r} on UnnestSource '{self.alias_name}'")
         pg_t = self.col_types[name]
-        if py_type is not object:
+        if py_type is not None:
             pg_t = resolve_pg_type(py_type).pg_type
         return NamedExpr(
             ColNode(table=self.alias_name, name=name, pg_type=pg_t),

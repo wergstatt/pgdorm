@@ -52,15 +52,22 @@ def escape_like(value: str) -> str:
 
 
 def node_row_to_match(row: Sequence[object]) -> SymbolMatch:
+    raw_kind, raw_lang, raw_start, raw_end = row[3], row[4], row[6], row[7]
+    assert (
+        isinstance(raw_kind, int)
+        and isinstance(raw_lang, int)
+        and isinstance(raw_start, int)
+        and isinstance(raw_end, int)
+    )
     return SymbolMatch(
         symbol_key=str(row[0]),
         name=str(row[1]),
         qualified_name=str(row[2]),
-        kind=kind_name(int(row[3])),  # ty: ignore[invalid-argument-type]
-        language=language_name(int(row[4])),  # ty: ignore[invalid-argument-type]
+        kind=kind_name(int(raw_kind)),
+        language=language_name(int(raw_lang)),
         file_path=str(row[5]),
-        start_line=int(row[6]),  # ty: ignore[invalid-argument-type]
-        end_line=int(row[7]),  # ty: ignore[invalid-argument-type]
+        start_line=int(raw_start),
+        end_line=int(raw_end),
         signature=str(row[8]),
         is_exported=bool(row[9]),
         metadata=symbol_meta_from_raw(row[10]),

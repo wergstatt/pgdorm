@@ -9,6 +9,7 @@ from pgdorm.model import (
     FuncNode,
     OldNewNode,
     QueryBuildError,
+    ValueExpr,
 )
 
 
@@ -63,7 +64,7 @@ class NewRef[T]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class MergeActionRef:
+class MergeActionRef(ValueExpr[str]):
     """PG 17+ `MERGE ... RETURNING merge_action()` reference."""
 
     output_alias: str | None = None

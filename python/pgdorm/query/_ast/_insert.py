@@ -75,7 +75,7 @@ class Insert[T](_ReturningMixin, Executable[T]):
         row: _NamedTupleLike,
         *,
         by_name: Literal[True],
-        exclude: Sequence[object] | None = None,
+        exclude: Sequence[ColBase | str] | None = None,
         **overrides: object,
     ) -> Insert[T]: ...
 
@@ -95,7 +95,7 @@ class Insert[T](_ReturningMixin, Executable[T]):
         row: Sequence[object],
         *,
         by_name: Literal[True],
-        exclude: Sequence[object] | None = None,
+        exclude: Sequence[ColBase | str] | None = None,
         **overrides: object,
     ) -> InsertMany[T]: ...
 
@@ -115,7 +115,7 @@ class Insert[T](_ReturningMixin, Executable[T]):
         row: object,
         *,
         by_name: Literal[True],
-        exclude: Sequence[object] | None = None,
+        exclude: Sequence[ColBase | str] | None = None,
         **overrides: object,
     ) -> Insert[T]: ...
 
@@ -124,7 +124,7 @@ class Insert[T](_ReturningMixin, Executable[T]):
         row: object = None,
         *,
         by_name: bool = False,
-        exclude: Sequence[object] | None = None,
+        exclude: Sequence[ColBase | str] | None = None,
         **overrides: object,
     ) -> Insert[T] | InsertMany[Table]:
         if self.has_values:
@@ -195,7 +195,7 @@ class Insert[T](_ReturningMixin, Executable[T]):
         rows: Sequence[object],
         *,
         by_name: bool,
-        exclude: Sequence[object] | None,
+        exclude: Sequence[ColBase | str] | None,
         overrides: dict[str, object],
     ) -> InsertMany[Table]:
         eff_table = self.table
@@ -288,7 +288,7 @@ class Insert[T](_ReturningMixin, Executable[T]):
         update_cols: Sequence[ColBase] = (),
         assignments: Assign[T] | Sequence[Assign[T]] = (),
         by_name: bool = False,
-        exclude: Sequence[object] | None = None,
+        exclude: Sequence[ColBase | str] | None = None,
         where: BoolPredicate | None = None,
         **kwargs: object,
     ) -> Self:
@@ -368,7 +368,7 @@ class InsertMany[T](_ReturningMixin, Executable[T]):
         update_cols: Sequence[ColBase] = (),
         assignments: Assign[T] | Sequence[Assign[T]] = (),
         by_name: bool = False,
-        exclude: Sequence[object] | None = None,
+        exclude: Sequence[ColBase | str] | None = None,
         where: BoolPredicate | None = None,
         **kwargs: object,
     ) -> InsertMany[T]:
@@ -454,7 +454,7 @@ def insert_many[T](
     rows: Sequence[object],
     *,
     by_name: bool = False,
-    exclude: Sequence[object] | None = None,
+    exclude: Sequence[ColBase | str] | None = None,
     **overrides: object,
 ) -> InsertMany[T]:
     tbl = _check_writable_table(table, op="INSERT")

@@ -1,6 +1,7 @@
 """Resolved table constraint, index, and DDL IR specification dataclasses."""
 
 from dataclasses import dataclass
+from enum import IntEnum
 
 from pgdorm.enums import GeneratedMode, IndexMethod, IndexOrder, OnCommit, OnDelete
 from pgdorm.model._expr import ExprNode
@@ -86,7 +87,7 @@ class ResolvedCheck:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DiscriminatedRootInfo:
     discriminator_col: str
-    type_table: type[object]
+    type_table: type[IntEnum]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

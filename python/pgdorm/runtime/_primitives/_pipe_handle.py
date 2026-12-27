@@ -1,7 +1,7 @@
 """Deferred pipeline handle (`PipeHandle`) and 1-column scalar extraction helper."""
 
 from collections.abc import Callable, Sequence
-from typing import overload
+from typing import cast, overload
 
 from pgdorm.model import (
     MultipleResultsError,
@@ -82,7 +82,7 @@ class PipeHandle[T]:
         optimistic_lock_msg: str | None = None,
     ) -> None:
         self._flushed = False
-        self._rows: list[object] = []
+        self._rows: list[T] = []
         self._rows_affected = 0
         self._unwrap_scalar = unwrap_scalar
         self._table = table
@@ -90,11 +90,23 @@ class PipeHandle[T]:
         self._shape_hash = shape_hash
         self._optimistic_lock_msg = optimistic_lock_msg
 
+    def _bind_meta(
+        self,
+        *,
+        table: str | None,
+        tag: str | None,
+        shape_hash: int | None,
+        optimistic_lock_msg: str | None = None,
+    ) -> None:
+        self._table = table
+        self._tag = tag
+        self._shape_hash = shape_hash
+        self._optimistic_lock_msg = optimistic_lock_msg
+
     def _resolve(self, rows: Sequence[object], rows_affected: int) -> None:
-        if self._unwrap_scalar:
-            self._rows = [extract_scalar_row(r) for r in rows]
-        else:
-            self._rows = list(rows)
+        resolved = [extract_scalar_row(r) for r in rows] if self._unwrap_scalar else list(rows)
+        # typing-boundary: hydrated pipeline rows match PipeHandle[T] element type
+        self._rows = cast("list[T]", resolved)
         self._rows_affected = rows_affected
         self._flushed = True
         if self._optimistic_lock_msg is not None and rows_affected == 0 and not self._rows:
@@ -114,7 +126,7 @@ class PipeHandle[T]:
 
     def all(self) -> list[T]:
         self._require_flushed()
-        return list(self._rows)  # ty: ignore[invalid-explicit-return]
+        return list(self._rows)
 
     def one(self, *, error: _MissingErr = None) -> T:
         self._require_flushed()
@@ -128,7 +140,7 @@ class PipeHandle[T]:
             raise MultipleResultsError(
                 msg, tag=self._tag, table=self._table, shape_hash=self._shape_hash
             )
-        return self._rows[0]  # ty: ignore[invalid-explicit-return]
+        return self._rows[0]
 
     def one_or_none(self) -> T | None:
         self._require_flushed()
@@ -139,7 +151,7 @@ class PipeHandle[T]:
             raise MultipleResultsError(
                 msg, tag=self._tag, table=self._table, shape_hash=self._shape_hash
             )
-        return self._rows[0]  # ty: ignore[invalid-explicit-return]
+        return self._rows[0]
 
     @overload
     def scalar[S](self: PipeHandle[tuple[S]], *, error: _MissingErr = None) -> S: ...

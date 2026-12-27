@@ -23,6 +23,7 @@ from pgdorm.migrate._exec._policy import (
     AdoptResult,
     LockPolicy,
     MigrationPolicy,
+    MigrationTablesArg,
     UpgradeDryRunPlan,
 )
 from pgdorm.migrate._exec._runner import (
@@ -38,7 +39,16 @@ from pgdorm.migrate._exec._verify import (
     plan_upgrade,
 )
 from pgdorm.migrate._plan import Migration, discover_migrations, verify_migration_chain
-from pgdorm.model import RESERVED_INTERNAL_SCHEMAS, TableInfo
+from pgdorm.model import (
+    RESERVED_INTERNAL_SCHEMAS,
+    AnyTable,
+    Extension,
+    FrozenRegistry,
+    Registry,
+    Table,
+    TableInfo,
+    TypeTable,
+)
 from pgdorm.runtime import Pool, ReadPool
 
 
@@ -94,20 +104,26 @@ def _validate_app_tables(tables: Sequence[type], managed: tuple[str, ...], prim:
             raise MigrationError(f"Table {tsch}.{tname} is outside MigrationApp.schemas {managed}")
 
 
+def _coerce_extra_tables(tables: Sequence[AnyTable] | AnyTable) -> tuple[AnyTable, ...]:
+    if isinstance(tables, type) and issubclass(tables, (Table, TypeTable)):
+        return (tables,)
+    return tuple(tables)
+
+
 class MigrationApp:
     """Single-source migration app binding models/Registry, schemas, migrations, and policy."""
 
     def __init__(
         self,
-        registry: object = None,
+        registry: Registry | FrozenRegistry | None = None,
         *,
-        tables: Sequence[type] = (),
+        tables: Sequence[AnyTable] | AnyTable = (),
         schema: str | None = None,
         schemas: Sequence[str] = (),
         migrations: Sequence[Migration] = (),
         migrations_dir: Path | str | None = None,
         policy: MigrationPolicy | None = None,
-        extensions: Sequence[object] = (),
+        extensions: Sequence[Extension | str] = (),
     ) -> None:
         if policy is not None and not isinstance(policy, MigrationPolicy):
             raise TypeError(f"policy must be a MigrationPolicy, got {type(policy).__name__}")
@@ -123,7 +139,7 @@ class MigrationApp:
         reg_tbls, roles, grants, reg_exts = (
             _unpack_tables_arg(registry) if registry is not None else ((), (), (), ())
         )
-        extra_tbls = (tables,) if isinstance(tables, type) else tuple(tables)
+        extra_tbls = _coerce_extra_tables(tables)
         tbls = tuple(dict.fromkeys((*reg_tbls, *extra_tbls)))
         self.tables = tbls
         self.roles = roles
@@ -154,14 +170,12 @@ class MigrationApp:
     def migrations_path(self) -> Path | None:
         return self.migrations_dir
 
-    def _schema_source(self) -> object:
+    def _schema_source(self) -> MigrationTablesArg:
         if not self.roles and not self.extensions:
             return self.tables
-        from pgdorm.model import Registry  # noqa: PLC0415
-
         return Registry(
             *self.tables,
-            roles=self.roles,  # ty: ignore[invalid-argument-type]
+            roles=self.roles,
             extensions=self.extensions,
         )
 

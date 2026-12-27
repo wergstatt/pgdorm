@@ -1,12 +1,12 @@
 """Keyed fixpoint iteration (`tx.iterate_keyed(...)`) helper."""
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 from pgdorm.enums import OnCommit, PoolMode
 from pgdorm.model import QueryBuildError, Table, TableInfo
-from pgdorm.query import CompiledQuery, count, select
+from pgdorm.query import CompiledQuery, KeyedSeed, KeyedStepInput, count, select
 from pgdorm.query._internal import KeyedFixpointPlan, build_keyed_fixpoint_plan
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire, ddl_to_wire
 from pgdorm.runtime._exec._ddl_ops import ensure_temp_table_initialized
@@ -25,11 +25,13 @@ from pgdorm.runtime._primitives import (
 
 class _FixpointTx(Protocol):
     _begun: bool
-    _conn: PgConnection
     _engine: PoolEngine
     _pool_mode: PoolMode
     _tx_temp_tables: set[str]
     _pending_temp_tables: set[str]
+
+    @property
+    def _conn(self) -> PgConnection: ...
 
     @property
     def _local_settings(self) -> Sequence[tuple[str, str]]: ...
@@ -59,7 +61,7 @@ async def _exec_probed_fixpoint_round(
     return await run_probed_pipeline_ops(
         tx._conn,
         tx._engine,
-        ops,  # ty: ignore[invalid-argument-type]
+        ops,
         prefix=prefix,
         commit=False,
         in_tx=True,
@@ -114,8 +116,8 @@ async def run_iterate_keyed[T: Table](
     tx: _FixpointTx,
     state_table: type[T],
     *,
-    seed: object = None,
-    step: Callable[[type[T]], object] | object,
+    seed: KeyedSeed = None,
+    step: KeyedStepInput[T],
     max_rounds: int = 64,
 ) -> KeyedFixpointResult[T]:
     if isinstance(max_rounds, bool) or not isinstance(max_rounds, int) or max_rounds < 1:
@@ -133,8 +135,8 @@ async def run_iterate_keyed[T: Table](
     )
     plan = build_keyed_fixpoint_plan(
         state_table,
-        seed=seed,  # ty: ignore[invalid-argument-type]
-        step=step,  # ty: ignore[invalid-argument-type]
+        seed=seed,
+        step=step,
         create_ddl=create_ddl,
         reset_existing=(not create_ddl and seed is not None),
         pool_mode=tx._pool_mode,

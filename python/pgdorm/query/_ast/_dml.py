@@ -41,14 +41,18 @@ def _check_writable_table(table: object, *, op: str) -> type[Table]:
         raise UnsafeDmlError(
             f"Cannot {op} into read-only TypeTable '{table.__name__}' (lookup tables are read-only)"
         )
-    if not isinstance(table, TableMeta) or table is Table or table.__pg_meta__.abstract:
+    if (
+        not (isinstance(table, type) and issubclass(table, Table))
+        or table is Table
+        or table.__pg_meta__.abstract
+    ):
         raise QueryBuildError(f"{op}() requires a concrete pg.Table subclass, got {table!r}")
     meta = table.__pg_meta__
     if meta.read_only:
         raise UnsafeDmlError(f"Cannot {op} read-only table '{table.__name__}' (read_only=True)")
     if table.__pg_append_only__ and op in ("UPDATE", "DELETE", "TRUNCATE"):
         raise UnsafeDmlError(f"Cannot {op} append-only table '{table.__name__}' (append_only=True)")
-    return table  # ty: ignore[invalid-explicit-return]
+    return table
 
 
 def _check_not_sti_root(table: type[Table], *, op: str) -> None:

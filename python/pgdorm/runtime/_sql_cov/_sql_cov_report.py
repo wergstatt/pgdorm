@@ -1,10 +1,11 @@
 """Immutable `SqlCoverageReport` facade for merging, diffing, asserting, and exporting."""
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from pgdorm.model import JsonValue
 from pgdorm.runtime._sql_cov._export_formats import (
     render_cobertura,
     render_codequality,
@@ -160,14 +161,14 @@ class SqlCoverageReport:
             self.queries, show_missing=show_missing, base_dir=base_dir, root=self.root
         )
 
-    def to_payload(self) -> dict[str, object]:
+    def to_payload(self) -> dict[str, JsonValue]:
         return build_payload(self.queries, self.root)
 
     def to_json(self) -> str:
         return json.dumps(self.to_payload(), indent=2, sort_keys=True)
 
     @classmethod
-    def from_payload(cls, payload: object) -> SqlCoverageReport:
+    def from_payload(cls, payload: Mapping[str, JsonValue]) -> SqlCoverageReport:
         queries, root = parse_payload(payload)
         return cls(queries=queries, root=root)
 

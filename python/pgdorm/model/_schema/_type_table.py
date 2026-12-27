@@ -3,7 +3,7 @@
 import annotationlib
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from enum import EnumType, IntEnum
+from enum import EnumType, IntEnum, _EnumDict
 from typing import ClassVar, Self, overload
 
 from pgdorm.model._expr import (
@@ -21,12 +21,16 @@ from pgdorm.model._fields import Col, ColBase
 from pgdorm.model._rules import (
     TYPE_TABLE_BASE_SYNC_FIELDS,
     ColumnIrSpec,
+    Generated,
+    Policy,
+    TableConstraint,
     TableInfo,
     TableIrSpec,
     set_table_meta,
     sync_dunder_write,
     try_table_info,
 )
+from pgdorm.model._schema._meta_build import extract_own_annotations
 
 
 class TypeTableAlias:
@@ -77,17 +81,7 @@ class TypeTableAlias:
 
 
 def _extract_tt_anns(classdict: Mapping[str, object]) -> Mapping[str, object]:
-    if "__annotations__" in classdict:
-        anns = classdict.get("__annotations__", {})
-        return anns if isinstance(anns, Mapping) else {}
-    annotate = classdict.get("__annotate_func__")
-    if callable(annotate):
-        res = annotationlib.call_annotate_function(  # ty: ignore[no-matching-overload]
-            annotate,
-            annotationlib.Format.FORWARDREF,
-        )
-        return res if isinstance(res, Mapping) else {}
-    return {}
+    return extract_own_annotations(classdict, annotationlib.Format.FORWARDREF)
 
 
 def _check_type_table_class_body(
@@ -146,7 +140,7 @@ def _build_member_lookup(cls: type[object], members: list[IntEnum]) -> dict[obje
 
 def _resolve_member_code(
     member: IntEnum,
-    code_fn: Callable[..., str] | None,
+    code_fn: Callable[..., object] | None,
     codes: Mapping[object, str] | None,
 ) -> object:
     if codes is not None:
@@ -161,7 +155,7 @@ def _resolve_member_code(
 
 def _compute_member_codes(
     cls: type[IntEnum],
-    code_fn: Callable[..., str] | None,
+    code_fn: Callable[..., object] | None,
     codes: Mapping[object, str] | None,
 ) -> dict[int, str]:
     members = list(cls)
@@ -192,18 +186,18 @@ def _compute_member_codes(
 def _resolve_tt_class_options(
     bases: tuple[type, ...],
     class_kwargs: dict[str, object],
-) -> tuple[str | None, bool, Callable[..., str] | None, Mapping[object, str] | None, str | None]:
+) -> tuple[str | None, bool, Callable[..., object] | None, Mapping[object, str] | None, str | None]:
     schema_raw = class_kwargs.pop("schema", None)
     schema = schema_raw if isinstance(schema_raw, str) else None
     abstract = bool(class_kwargs.pop("abstract", False))
     code_fn_raw = class_kwargs.pop("code_fn", None)
-    code_fn: Callable[..., str] | None = code_fn_raw if callable(code_fn_raw) else None  # ty: ignore[invalid-assignment]
+    code_fn: Callable[..., object] | None = code_fn_raw if callable(code_fn_raw) else None
     codes_raw = class_kwargs.pop("codes", None)
     codes: Mapping[object, str] | None = codes_raw if isinstance(codes_raw, Mapping) else None
     comment_raw = class_kwargs.pop("comment", None)
     comment = comment_raw if isinstance(comment_raw, str) else None
     inherited_schema: str | None = None
-    inherited_code_fn: Callable[..., str] | None = None
+    inherited_code_fn: Callable[..., object] | None = None
     for b in bases:
         b_meta = try_table_info(b)
         if b_meta is None:
@@ -227,25 +221,26 @@ class TypeTableMeta(EnumType):
     __pg_meta__: TableInfo
 
     @classmethod
-    def __prepare__(  # ty: ignore[incompatible-method-override]
+    def __prepare__(
         metacls,  # noqa: N804
         cls: str,
         bases: tuple[type, ...],
         **kwds: object,
-    ) -> object:
+    ) -> _EnumDict:
+        del kwds
         return super().__prepare__(cls, bases)
 
     def __new__(
         metacls,
         cls_name: str,
         bases: tuple[type, ...],
-        classdict: object,
+        classdict: _EnumDict,
         **class_kwargs: object,
     ) -> TypeTableMeta:
         if cls_name == "TypeTable" and not any(
             (m := try_table_info(b)) is not None and m.is_type_table for b in bases
         ):
-            obj = super().__new__(metacls, cls_name, bases, classdict)  # ty: ignore[invalid-argument-type]
+            obj = super().__new__(metacls, cls_name, bases, classdict)
             set_table_meta(
                 obj,
                 TableInfo(is_type_table=True, abstract=True, table_cls=obj),
@@ -256,7 +251,7 @@ class TypeTableMeta(EnumType):
         eff_schema, abstract, eff_code_fn, codes, eff_comment = _resolve_tt_class_options(
             bases, class_kwargs
         )
-        cd_map: Mapping[str, object] = classdict if isinstance(classdict, Mapping) else {}
+        cd_map: Mapping[str, object] = classdict
         mod_name = str(cd_map.get("__module__", ""))
         allow_reserved = mod_name.startswith(("pgdorm.migrate.", "pgdorm.codegraph."))
 
@@ -269,7 +264,7 @@ class TypeTableMeta(EnumType):
             kwargs=class_kwargs,
             allow_reserved=allow_reserved,
         )
-        tt_obj = super().__new__(metacls, cls_name, bases, classdict)  # ty: ignore[invalid-argument-type]
+        tt_obj = super().__new__(metacls, cls_name, bases, classdict)
         base_info = TableInfo(
             is_type_table=True,
             abstract=abstract,
@@ -278,7 +273,8 @@ class TypeTableMeta(EnumType):
             comment=eff_comment,
             table_cls=tt_obj,
         )
-        tt_enum: type[IntEnum] = tt_obj  # ty: ignore[invalid-assignment]
+        assert issubclass(tt_obj, IntEnum)
+        tt_enum: type[IntEnum] = tt_obj
         if abstract:
             if list(tt_enum):
                 raise SchemaLintError(f"{cls_name}: abstract TypeTable cannot define enum members.")
@@ -332,7 +328,7 @@ class _PkProp:
         self._fn = fn
 
     @overload
-    def __get__(self, instance: None, owner: type[object]) -> ColBase: ...
+    def __get__[T](self, instance: None, owner: type[T]) -> Col[T]: ...
     @overload
     def __get__[T](self, instance: T, owner: type[T] | None = None) -> T: ...
     def __get__(self, instance: object, owner: type[object] | None = None) -> object:
@@ -372,9 +368,10 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
     __pg_column_order__: ClassVar[tuple[str, ...]]
     __pg_pk_order__: ClassVar[tuple[str, ...]]
     __pg_codes__: ClassVar[dict[int, str]]
-    __pg_code_fn__: ClassVar[Callable[..., str] | None]
+    __pg_code_fn__: ClassVar[Callable[..., object] | None]
     __pg_comment__: ClassVar[str | None]
     __pg_read_only__: ClassVar[bool]
+    __pg_unlogged__: ClassVar[bool] = False
     __pg_temp_mode__: ClassVar[object]
     __pg_rls_enabled__: ClassVar[bool]
     __pg_rls_forced__: ClassVar[bool]
@@ -404,15 +401,15 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
         return TypeTableAlias(cls, name)
 
     @classmethod
-    def __constraints__(cls) -> tuple[object, ...]:
+    def __constraints__(cls) -> tuple[TableConstraint, ...]:
         return ()
 
     @classmethod
-    def __generated__(cls) -> tuple[object, ...]:
+    def __generated__(cls) -> tuple[Generated, ...]:
         return ()
 
     @classmethod
-    def __policies__(cls) -> tuple[object, ...]:
+    def __policies__(cls) -> tuple[Policy, ...]:
         return ()
 
     @classmethod

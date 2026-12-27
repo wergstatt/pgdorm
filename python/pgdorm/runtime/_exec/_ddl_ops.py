@@ -389,7 +389,7 @@ async def execute_create_partitions(
 async def execute_detach_partition(
     engine: PoolEngine,
     parent: type[Table],
-    name: str,
+    name: type[Table] | str,
     *,
     concurrently: bool = False,
     finalize: bool = False,

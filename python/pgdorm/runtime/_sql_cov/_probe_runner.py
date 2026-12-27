@@ -4,7 +4,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from types import FrameType
-from typing import Protocol, runtime_checkable
+from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import Table, TableAlias, TableInfo, TypeTable, TypeTableAlias
@@ -45,7 +45,7 @@ class _CompiledProbeTarget(Protocol):
     @property
     def shape_hash(self) -> int: ...
 
-    def attach_coverage_probe(self, spec: object) -> tuple[object, PreparedProbe]: ...
+    def attach_coverage_probe(self, spec: object) -> tuple[Self, PreparedProbe]: ...
 
 
 @runtime_checkable
@@ -291,7 +291,7 @@ def prepare_query_probe[C: _CompiledProbeTarget](
             rollup_tables=rollup_tables,
         ),
     )
-    return probed_compiled, pending  # ty: ignore[invalid-explicit-return]
+    return probed_compiled, pending
 
 
 def _dml_match_hit(outcome: str, rows_affected: int | None) -> bool:

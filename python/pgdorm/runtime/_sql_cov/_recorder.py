@@ -12,7 +12,7 @@ from typing import Self
 
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import TableInfo
-from pgdorm.query import PreparedQuery
+from pgdorm.query import Executable, PreparedQuery
 from pgdorm.query._internal import (
     BranchSpec,
     PreparedProbe,
@@ -274,7 +274,7 @@ def _probe_specs_to_branches(probe: PreparedProbe) -> tuple[SqlBranch, ...]:
 
 
 def inspect_coverage(
-    stmt: object,
+    stmt: Executable[object] | PreparedQuery[object],
     *,
     search_path: str | None = None,
     safe_functions: Sequence[str] = (),
@@ -283,7 +283,7 @@ def inspect_coverage(
     param_names: tuple[str, ...] | None = (
         tuple(stmt.param_names) if isinstance(stmt, PreparedQuery) else None
     )
-    compiled = compile_statement(stmt, search_path=search_path)  # ty: ignore[invalid-argument-type]
+    compiled = compile_statement(stmt, search_path=search_path)
     not_null, range_cols = extract_coverage_cols(stmt)
     safe_pairs = tuple((fn.lower(), "scalar") for fn in safe_functions)
     spec = CoverageSchemaSpec(

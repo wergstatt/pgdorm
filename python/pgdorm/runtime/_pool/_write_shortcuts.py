@@ -146,9 +146,14 @@ class _WriteShortcutsMixin:
     ) -> Out: ...
 
     async def update_versioned(
-        self, instance: object, patch: object, *, into: object = None, tag: str | None = None
+        self,
+        instance: Table,
+        patch: Patch[Table],
+        *,
+        into: type[object] | None = None,
+        tag: str | None = None,
     ) -> object:
-        ret_stmt, cur_ver = build_versioned_update_stmt(instance, patch, into=into, tag=tag)  # ty: ignore[invalid-argument-type]
+        ret_stmt, cur_ver = build_versioned_update_stmt(instance, patch, into=into, tag=tag)
         res = await self.one_or_none(ret_stmt)
         if res is None:
             raise OptimisticLockError(
@@ -186,9 +191,9 @@ class _WriteShortcutsMixin:
     ) -> Out: ...
 
     @overload
-    async def delete[V](
+    async def delete[T: Table, V](
         self,
-        target: BoundCol[Table, V],
+        target: BoundCol[T, V],
         pk_value: V,
         *,
         into: None = None,
@@ -196,9 +201,9 @@ class _WriteShortcutsMixin:
     ) -> bool: ...
 
     @overload
-    async def delete[V, Out](
+    async def delete[T: Table, V, Out](
         self,
-        target: BoundCol[Table, V],
+        target: BoundCol[T, V],
         pk_value: V,
         *,
         into: type[Out],

@@ -66,7 +66,7 @@ class _ProbedOpProto(Protocol):
     def stmt(self) -> object: ...
 
     @property
-    def compiled(self) -> CompiledQuery: ...
+    def compiled(self) -> CompiledQuery | None: ...
 
     @property
     def wire(self) -> WireStmt: ...
@@ -85,7 +85,7 @@ async def _run_single_probed_op(
     stmt = op.stmt
     compiled = op.compiled
     wire = op.wire
-    if stmt is None or compiled.op_tag == "ddl":
+    if stmt is None or compiled is None or compiled.op_tag == "ddl":
         return (
             await conn.execute_batch(
                 [wire], on_flush=flushes.append, stmt_offset=-(stmt_offset + idx)

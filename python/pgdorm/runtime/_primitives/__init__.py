@@ -57,6 +57,7 @@ from pgdorm.runtime._primitives._hydrate import (
 from pgdorm.runtime._primitives._listen import (
     Channel,
     Notification,
+    NotifyPayload,
     build_payload_decoder,
     encode_notify_payload,
     resolve_listen,
@@ -163,6 +164,7 @@ __all__ = [
     "NPlusOnePattern",
     "NotNullViolationError",
     "Notification",
+    "NotifyPayload",
     "OnCommitError",
     "OutcomeUnknownError",
     "PasswordProvider",

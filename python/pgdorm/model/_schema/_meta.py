@@ -3,6 +3,9 @@
 from collections.abc import Callable
 from typing import ClassVar, Self, dataclass_transform
 
+from pydantic import GetCoreSchemaHandler
+from pydantic_core import CoreSchema
+
 from pgdorm._compat import disjoint_base
 from pgdorm.enums import OnCommit
 from pgdorm.model._expr import ExprBase, Extension, SchemaLintError
@@ -264,11 +267,13 @@ class Table(metaclass=TableMeta):
         return build_table_ir_spec(cls)
 
     @classmethod
-    def __get_pydantic_core_schema__(cls, source_type: object, handler: object) -> object:
+    def __get_pydantic_core_schema__(
+        cls, source_type: object, handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
         _ = source_type
         from pgdorm.model._schema._pydantic import build_table_core_schema  # noqa: PLC0415
 
-        return build_table_core_schema(cls, handler)  # ty: ignore[invalid-argument-type]
+        return build_table_core_schema(cls, handler)
 
 
 def _update_table_masks(instance: object, bit: int) -> None:

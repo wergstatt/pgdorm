@@ -8,6 +8,7 @@ from uuid import UUID
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot
 from pgdorm.migrate._catalog._snap_schema import SchemaSnapshot
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
+from pgdorm.model import Extension, Grant, Role
 from pgdorm.query import CompiledQuery
 from pgdorm.query._internal import CompiledDdl
 
@@ -290,19 +291,19 @@ class HasTablesProto(Protocol):
 @runtime_checkable
 class HasRolesProto(Protocol):
     @property
-    def roles(self) -> Iterable[object]: ...
+    def roles(self) -> Iterable[Role]: ...
 
 
 @runtime_checkable
 class HasGrantsProto(Protocol):
     @property
-    def grants(self) -> Iterable[object]: ...
+    def grants(self) -> Iterable[Grant]: ...
 
 
 @runtime_checkable
 class HasExtensionsProto(Protocol):
     @property
-    def extensions(self) -> Iterable[object]: ...
+    def extensions(self) -> Iterable[Extension | str]: ...
 
 
 @runtime_checkable

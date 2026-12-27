@@ -1,8 +1,9 @@
 """Metaclass finalization & IR spec helpers for `TableMeta` (abstract, concrete, STI)."""
 
 import annotationlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from typing import cast
 
 from pgdorm.enums import GeneratedMode, OnCommit, UniqueNulls
 from pgdorm.model._expr import (
@@ -121,19 +122,22 @@ def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> Table
         variant=raw_kwargs.get("variant"),
         rls=rls,
         force_rls=force_rls,
-        comment=validate_comment(raw_comment),  # ty: ignore[invalid-argument-type]
+        comment=validate_comment(raw_comment),
     )
 
 
-def extract_own_annotations(namespace: Mapping[str, object]) -> dict[str, object]:
+def extract_own_annotations(
+    namespace: Mapping[str, object],
+    fmt: annotationlib.Format = annotationlib.Format.VALUE,
+) -> dict[str, object]:
     anns = namespace.get("__annotations__")
     if isinstance(anns, Mapping):
         return dict(anns)
     annotate = namespace.get("__annotate_func__")
     if callable(annotate):
-        res = annotationlib.call_annotate_function(  # ty: ignore[no-matching-overload]
-            annotate, annotationlib.Format.VALUE
-        )
+        # typing-boundary: __annotate_func__ runtime callable narrowed to AnnotateFunc
+        fn = cast("Callable[[annotationlib.Format], dict[str, object]]", annotate)
+        res = annotationlib.call_annotate_function(fn, fmt)
         return dict(res) if isinstance(res, Mapping) else {}
     return {}
 

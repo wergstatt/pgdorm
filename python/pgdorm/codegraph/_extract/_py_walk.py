@@ -270,19 +270,19 @@ def _extract_class_body_items(
                 parent_aliases=aliases,
             )
             continue
-        attr_name: str | None = None
+        attr_pair: tuple[str, ast.AnnAssign | ast.Assign] | None = None
         if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
-            attr_name = item.target.id
+            attr_pair = (item.target.id, item)
         elif (
             isinstance(item, ast.Assign)
             and len(item.targets) == 1
             and isinstance(item.targets[0], ast.Name)
         ):
-            attr_name = item.targets[0].id
-        if attr_name is not None:
+            attr_pair = (item.targets[0].id, item)
+        if attr_pair is not None:
             _add_class_attr(
-                attr_name,
-                item,  # ty: ignore[invalid-argument-type]
+                attr_pair[0],
+                attr_pair[1],
                 cls_qname=cls_qname,
                 cls_key=cls_key,
                 acc=acc,

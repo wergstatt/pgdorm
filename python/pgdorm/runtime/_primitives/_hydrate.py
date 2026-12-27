@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+import types
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -15,13 +16,13 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Protocol, runtime_checkable
+from typing import Protocol, cast, runtime_checkable
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict
 from pydantic_core import SchemaSerializer, core_schema
 
-from pgdorm.model import Box, ColBase, Point, Range, Table, TableInfo
+from pgdorm.model import Box, ColBase, Point, Range, Table, TableInfo, build_type_adapter
 from pgdorm.query._internal import (
     FlatIntoTarget,
     NestedIntoTarget,
@@ -143,12 +144,13 @@ def _extract_dto_model_cls(target: object) -> type[object] | None:
 @lru_cache(maxsize=512)
 def _get_dto_json_serializer(model_cls: type[object], *, single: bool) -> Callable[[object], bytes]:
     cfg = None if is_pydantic_row_model(model_cls) else ConfigDict(ser_json_timedelta="float")
-    # typing-boundary: dynamic user DTO type serialized via Pydantic TypeAdapter
-    adapter: TypeAdapter[object] = TypeAdapter(
-        model_cls if single else list[model_cls],  # ty: ignore[invalid-type-form]
-        config=cfg,
-    )
-    return adapter.dump_json
+    schema: object = model_cls if single else types.GenericAlias(list, (model_cls,))
+    return build_type_adapter(schema, config=cfg).dump_json
+
+
+def _as_tuple_rows(rows: list[object]) -> list[tuple[object, ...]]:
+    # typing-boundary: non-RowFactory cursor rows are decoded tuples
+    return cast("list[tuple[object, ...]]", rows)
 
 
 def _is_plain_table_target(target: object) -> bool:
@@ -274,8 +276,7 @@ def serialize_rows_to_json(
         return _encode_payload(rows[0] if single else rows, has_bytea=has_bytea)
     if _is_plain_table_target(target) and rows and isinstance(rows[0], tuple):
         assert isinstance(target, type)
-        tuple_rows: list[tuple[object, ...]] = rows  # ty: ignore[invalid-assignment] # typing-boundary: non-RowFactory cursor rows are decoded tuples
-        dicts = _decoded_table_rows_to_dicts(target, tuple_rows, columns)
+        dicts = _decoded_table_rows_to_dicts(target, _as_tuple_rows(rows), columns)
         return _encode_payload(dicts[0] if single else dicts, has_bytea=has_bytea)
     hydrated = hydrate_fn(rows, columns, target=target)
     return _serialize_hydrated_items(
@@ -607,8 +608,9 @@ def hydrate_rows(
         return []
     if _is_table_cls(target) and isinstance(target, type) and type(rows[0]) is target:
         return rows
-    tuple_rows: list[tuple[object, ...]] = rows  # ty: ignore[invalid-assignment] # typing-boundary: non-RowFactory cursor rows are decoded tuples
-    return hydrate_decoded_rows(tuple_rows, columns, target=target, col_decorators=col_decorators)
+    return hydrate_decoded_rows(
+        _as_tuple_rows(rows), columns, target=target, col_decorators=col_decorators
+    )
 
 
 def decoded_rows_to_json_bytes(

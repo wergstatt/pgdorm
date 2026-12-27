@@ -14,6 +14,7 @@ from pgdorm.model._fields._col import (
 )
 from pgdorm.model._fields._jsonb import (
     _PydanticJsonbAdapter,
+    build_type_adapter,
     jsonb,
     resolve_jsonb_type,
 )
@@ -58,6 +59,7 @@ __all__ = [
     "GeneratedSpec",
     "SetNull",
     "_PydanticJsonbAdapter",
+    "build_type_adapter",
     "col",
     "created_at",
     "discriminator",

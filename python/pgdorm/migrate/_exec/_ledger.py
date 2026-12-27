@@ -51,7 +51,7 @@ from pgdorm.migrate.enums import (
     MigrationStatusEnum,
 )
 from pgdorm.model import TypeTable, func
-from pgdorm.query import CompiledQuery, insert, select, select_expr, update
+from pgdorm.query import CompiledQuery, Insert, Returning, insert, select, select_expr, update
 from pgdorm.query._internal import CompiledDdl, compile_type_table_seed
 from pgdorm.runtime import Pool, PostgresError, ReadPool
 
@@ -146,7 +146,7 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
     _BOOTSTRAPPED_POOLS.add(tok)
 
 
-def _reclaim_expired_stmt(target_schema: str, now: datetime) -> object:
+def _reclaim_expired_stmt(target_schema: str, now: datetime) -> Returning[tuple[int | None]]:
     return (
         update(MigrationRecord)
         .set(
@@ -165,7 +165,7 @@ def _reclaim_expired_stmt(target_schema: str, now: datetime) -> object:
     )
 
 
-def _start_event_insert(start_detail: str | None) -> object:
+def _start_event_insert(start_detail: str | None) -> Insert[MigrationEventRecord]:
     seq_expr = func(
         "pg_get_serial_sequence", f"{PGDORM_SCHEMA}.migration_record", "migration_record_id"
     )
@@ -209,7 +209,7 @@ async def check_no_active_running(
         now = datetime.now(UTC)
         try:
             async with pool.pipeline() as pipe:
-                h_reclaimed = pipe.add(_reclaim_expired_stmt(target_schema, now))  # ty: ignore[invalid-argument-type]
+                h_reclaimed = pipe.add(_reclaim_expired_stmt(target_schema, now))
                 h_active = pipe.add(
                     select(MigrationRecord)
                     .where(
@@ -250,15 +250,15 @@ async def _acquire_fast_1rtt(
     pool: Pool,
     *,
     eff_schema: str,
-    reclaim_stmt: object,
-    ins_stmt: object,
+    reclaim_stmt: Returning[tuple[int | None]],
+    ins_stmt: Returning[MigrationRecord],
     start_detail: str | None,
 ) -> int:
     try:
         async with pool.pipeline() as pipe:
-            h_reclaimed = pipe.add(reclaim_stmt)  # ty: ignore[invalid-argument-type]
-            h_ins = pipe.add(ins_stmt)  # ty: ignore[invalid-argument-type]
-            pipe.add(_start_event_insert(start_detail))  # ty: ignore[invalid-argument-type]
+            h_reclaimed = pipe.add(reclaim_stmt)
+            h_ins = pipe.add(ins_stmt)
+            pipe.add(_start_event_insert(start_detail))
         await maybe_cancel_reclaimed(pool, h_reclaimed.all())
         return h_ins.one().migration_record_id
     except Exception as exc:
@@ -274,8 +274,8 @@ async def _acquire_with_parent_check(
     *,
     eff_schema: str,
     lock_key: str,
-    reclaim_stmt: object,
-    ins_stmt: object,
+    reclaim_stmt: Returning[tuple[int | None]],
+    ins_stmt: Returning[MigrationRecord],
     parent_version: str | None,
     start_detail: str | None,
 ) -> int:
@@ -286,7 +286,7 @@ async def _acquire_with_parent_check(
                     func("pg_advisory_xact_lock", func("hashtext", lock_key))
                 ).allow_unprobeable(reason="migration lease advisory lock")
             )
-            h_reclaimed = pipe.add(reclaim_stmt)  # ty: ignore[invalid-argument-type]
+            h_reclaimed = pipe.add(reclaim_stmt)
             h_active = pipe.add(
                 select(MigrationRecord)
                 .where(
@@ -320,8 +320,8 @@ async def _acquire_with_parent_check(
                 f"expected {parent_version!r}, found {actual_ver!r}"
             )
         async with tx.pipeline(commit=True) as pipe2:
-            h_ins2 = pipe2.add(ins_stmt)  # ty: ignore[invalid-argument-type]
-            pipe2.add(_start_event_insert(start_detail))  # ty: ignore[invalid-argument-type]
+            h_ins2 = pipe2.add(ins_stmt)
+            pipe2.add(_start_event_insert(start_detail))
     await maybe_cancel_reclaimed(pool, reclaimed_rows)
     return h_ins2.one().migration_record_id
 
@@ -335,7 +335,7 @@ def _running_record_insert(
     opts: LeaseOptions,
     owner: str,
     now: datetime,
-) -> object:
+) -> Returning[MigrationRecord]:
     return (
         insert(MigrationRecord)
         .values(

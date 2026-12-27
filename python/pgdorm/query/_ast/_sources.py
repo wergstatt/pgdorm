@@ -1,7 +1,7 @@
 """Core query protocols and tabular sources (UnnestSource, FuncSource, LateralSource, CTEs)."""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass, replace
 from typing import (
     Concatenate,
     Generic,
@@ -10,6 +10,7 @@ from typing import (
     Self,
     TypeIs,
     TypeVar,
+    cast,
     overload,
     runtime_checkable,
 )
@@ -120,12 +121,27 @@ def is_concrete_table(obj: object) -> TypeIs[AnyTableLike]:
     return False
 
 
+def dc_replace[S](obj: S, /, **changes: object) -> S:
+    """Typed `dataclasses.replace` helper for non-dataclass AST mixins."""
+    if not is_dataclass(obj) or isinstance(obj, type):
+        raise TypeError(f"Expected a dataclass instance, got {type(obj).__name__}")
+    return replace(obj, **changes)
+
+
+def retype_replace[R](obj: object, /, **changes: object) -> R:
+    """Typed `dataclasses.replace` helper for immutable query row/source re-parameterization."""
+    # typing-boundary: dataclass replace() re-parameterizes immutable query generic type
+    return cast("R", dc_replace(obj, **changes))
+
+
 def unwrap_table_cls(obj: object) -> type[Table | TypeTable]:
     """Return the underlying `Table`/`TypeTable` class for a table class or alias."""
     if isinstance(obj, (TableAlias, TypeTableAlias)):
-        return obj.__pg_table_cls__  # ty: ignore[invalid-explicit-return]
-    if isinstance(obj, (TableMeta, TypeTableMeta)):
-        return obj  # ty: ignore[invalid-explicit-return]
+        cls = obj.__pg_table_cls__
+        assert issubclass(cls, (Table, TypeTable))
+        return cls
+    if isinstance(obj, type) and issubclass(obj, (Table, TypeTable)):
+        return obj
     raise TypeError(f"Expected a Table or TypeTable, got {type(obj).__name__}")
 
 
@@ -280,9 +296,9 @@ class _CteLookupMixin:
     def col[T](self, name: str, py_type: type[T]) -> NamedExpr[T]: ...
 
     @overload
-    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
+    def col(self, name: str, py_type: None = None) -> NamedExpr[object]: ...
 
-    def col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
+    def col[T](self, name: str, py_type: type[T] | None = None) -> NamedExpr[T]:
         if not isinstance(name, str) or not name.strip():
             raise QueryBuildError(f"CTE '{self.name}'.col() requires a non-empty column name")
         col_name = name.strip()
@@ -290,7 +306,7 @@ class _CteLookupMixin:
             raise QueryBuildError(f"CTE '{self.name}' does not project column {col_name!r}")
         pg_t = self._projected_cols.get(col_name)
         if pg_t is None:
-            pg_t = resolve_pg_type(py_type).pg_type if py_type is not object else "text"
+            pg_t = resolve_pg_type(py_type).pg_type if py_type is not None else "text"
         return NamedExpr(
             ColNode(table=self.name, name=col_name, pg_type=pg_t),
             name=col_name,
@@ -318,7 +334,7 @@ class Cte(_CteLookupMixin):
     _projected_cols: frozendict[str, str] = frozendict()
 
     @property
-    def search_col(self) -> NamedExpr[object]:
+    def search_col(self) -> NamedExpr[str]:
         raise QueryBuildError(f"CTE '{self.name}' has no SEARCH clause")
 
     @property
@@ -326,7 +342,7 @@ class Cte(_CteLookupMixin):
         raise QueryBuildError(f"CTE '{self.name}' has no CYCLE clause")
 
     @property
-    def cycle_path(self) -> NamedExpr[list[object]]:
+    def cycle_path(self) -> NamedExpr[list[str]]:
         raise QueryBuildError(f"CTE '{self.name}' has no CYCLE clause")
 
 
@@ -368,7 +384,7 @@ class RecursiveCte(_CteLookupMixin):
         )
 
     @property
-    def cycle_path(self) -> NamedExpr[list[object]]:
+    def cycle_path(self) -> NamedExpr[list[str]]:
         if self.cycle is None:
             raise QueryBuildError(f"RecursiveCte '{self.name}' has no CYCLE clause")
         return NamedExpr(
@@ -378,7 +394,7 @@ class RecursiveCte(_CteLookupMixin):
         )
 
     @property
-    def search_col(self) -> NamedExpr[object]:
+    def search_col(self) -> NamedExpr[str]:
         if self.search is None:
             raise QueryBuildError(f"RecursiveCte '{self.name}' has no SEARCH clause")
         return NamedExpr(

@@ -12,8 +12,10 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Annotated
+from typing import Annotated, Protocol
 from uuid import UUID
+
+from pydantic import BaseModel
 
 from pgdorm.model._expr._errors import SchemaLintError
 from pgdorm.model._expr._geom import Box, Point
@@ -31,6 +33,17 @@ from pgdorm.model._expr._setting import TypeDecorator
 type JsonScalar = bool | int | float | str | None
 type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
 type JsonObject = Mapping[str, JsonValue]
+
+
+class _DataclassLike(Protocol):
+    @property
+    def __dataclass_fields__(self) -> Mapping[str, object]: ...
+
+
+type JsonBInput = JsonValue | BaseModel | _DataclassLike
+type InetScalar = (
+    IPv4Network | IPv6Network | IPv4Interface | IPv6Interface | IPv4Address | IPv6Address | str
+)
 type PgScalar = (
     bool
     | int

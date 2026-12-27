@@ -156,7 +156,7 @@ def _walk_slot_attrs_mro(
 def render_cte_list(
     writer: SqlWriter,
     ctes: Sequence[Cte | WriteCte | RecursiveCte],
-    render_any_stmt: object,
+    render_any_stmt: Callable[[SqlWriter, object, bool], str],
 ) -> str:
     """Render `WITH [RECURSIVE] cte1 AS (...), cte2 AS (...)`."""
     prefix = "WITH RECURSIVE " if any(isinstance(c, RecursiveCte) for c in ctes) else "WITH "
@@ -167,17 +167,17 @@ def render_cte_list(
 def _render_single_cte(
     writer: SqlWriter,
     c: Cte | WriteCte | RecursiveCte,
-    render_any_stmt: object,
+    render_any_stmt: Callable[[SqlWriter, object, bool], str],
 ) -> str:
     if isinstance(c, RecursiveCte):
-        base_sql = render_any_stmt(writer, c.base, False)  # ty: ignore[not-callable]
-        step_sql = render_any_stmt(writer, c.step, False)  # ty: ignore[not-callable]
+        base_sql = render_any_stmt(writer, c.base, False)
+        step_sql = render_any_stmt(writer, c.step, False)
         comb = "UNION ALL" if c.union_all else "UNION"
         body = f"{base_sql}\n{comb}\n{step_sql}"
         tail = _render_search_cycle(c)
         return f"{format_cte_block(c.name, body, columns=c.columns)}{tail}"
     mat = c.materialized if isinstance(c, Cte) else None
-    body = render_any_stmt(writer, c.query, False)  # ty: ignore[not-callable]
+    body = render_any_stmt(writer, c.query, False)
     return format_cte_block(c.name, body, columns=c.columns, materialized=mat)
 
 

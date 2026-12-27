@@ -373,10 +373,14 @@ def _contains_matches(actual: object, item: object) -> bool:
             actual, (str, bytes, bytearray)
         )
         return is_collection and any(_matches_clean(elem, item) for elem in actual)
-    if not isinstance(actual, (str, bytes, bytearray, Sequence, set, frozenset, Mapping)):
+    if isinstance(actual, str):
+        return isinstance(item, str) and item in actual
+    if isinstance(actual, (bytes, bytearray)):
+        return isinstance(item, (int, bytes, bytearray)) and item in actual
+    if not isinstance(actual, (Sequence, set, frozenset, Mapping)):
         return False
     try:
-        return bool(item in actual)  # ty: ignore[unsupported-operator]
+        return bool(item in actual)
     except TypeError:
         return False
 

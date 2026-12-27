@@ -2,6 +2,7 @@
 
 import inspect
 from collections.abc import Callable
+from enum import IntEnum
 from typing import Annotated, ClassVar, get_args, get_origin
 
 from pgdorm.enums import DeferMode, GeneratedMode, OnDelete
@@ -439,6 +440,7 @@ def resolve_discriminator_info(
         return None
     cname, tt = disc_entries[0]
     tt_cls: type[object] = tt if isinstance(tt, type) else type(tt)
+    assert issubclass(tt_cls, IntEnum)
     return DiscriminatedRootInfo(discriminator_col=cname, type_table=tt_cls)
 
 

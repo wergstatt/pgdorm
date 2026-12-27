@@ -1,12 +1,21 @@
 """Read-only PostgreSQL connection pool facade (`ReadPool`)."""
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from types import TracebackType
 from typing import Literal, Self, overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, Col, Expr, ExprBase, PartitionBounds, Role, Table
-from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.model import (
+    BoundCol,
+    Col,
+    Expr,
+    ExprBase,
+    PartitionBounds,
+    RegistryItem,
+    Role,
+    Table,
+)
+from pgdorm.query import CompiledQuery, Executable, PreparedQuery, ReadQuery, Select, select_expr
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime._exec import (
     Connection,
@@ -41,10 +50,12 @@ from pgdorm.runtime._exec import (
 from pgdorm.runtime._pool._listener import _ListenContext
 from pgdorm.runtime._pool._scoped import _MISSING, ScopedReadPool
 from pgdorm.runtime._primitives import (
+    AfterConnectHook,
     Channel,
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
+    LocalSettings,
     PgConnection,
     PgKeyValue,
     PgWireError,
@@ -65,7 +76,7 @@ from pgdorm.runtime._primitives import (
 
 
 def make_after_connect_adapter(
-    after_hook: Callable[[object], Awaitable[None]] | None,
+    after_hook: AfterConnectHook | None,
     search_path: str | None,
 ) -> Callable[[PgConnection, PoolEngine], Awaitable[None]] | None:
     if after_hook is None:
@@ -109,10 +120,10 @@ class _PoolDdlMixin:
     async def _debug_leave_conn_in_tx(self) -> None:
         await self._engine.debug_leave_conn_in_tx()
 
-    async def create_all(self, *targets: object) -> list[str]:
+    async def create_all(self, *targets: RegistryItem) -> list[str]:
         return await execute_create_all(self._engine, targets, search_path=self._search_path)
 
-    async def drop_all(self, *targets: object, cascade: bool = False) -> list[str]:
+    async def drop_all(self, *targets: RegistryItem, cascade: bool = False) -> list[str]:
         return await execute_drop_all(self._engine, targets, cascade=cascade)
 
     async def create_schema(self, name: str, *, if_not_exists: bool = True) -> str:
@@ -162,7 +173,7 @@ class _PoolDdlMixin:
     async def detach_partition(
         self,
         parent: type[Table],
-        name: str,
+        name: type[Table] | str,
         *,
         concurrently: bool = False,
         finalize: bool = False,
@@ -338,17 +349,17 @@ class ReadPool:
     def trace(self) -> Trace:
         return Trace(self._engine.pool_id)
 
-    def compile(self, stmt: object) -> CompiledQuery:
+    def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
         return compile_for_pool(stmt, self._search_path)
 
     def _compile(self, stmt: object) -> CompiledQuery:
-        return self.compile(stmt)
+        return compile_for_pool(stmt, self._search_path)
 
     def as_role(
         self,
         role: Role,
         *,
-        local_settings: Mapping[object, object] | None = None,
+        local_settings: LocalSettings | None = None,
     ) -> ScopedReadPool:
         prepared = prepare_tx_settings(local_settings, role=role)
         assert prepared is not None
@@ -363,7 +374,7 @@ class ReadPool:
     async def all[T](self, stmt: ReadQuery[T]) -> list[T]:
         compiled = compile_for_pool(stmt, self._search_path)
         res = await run_pool_query(self._engine, stmt, compiled, read_only=True)
-        return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
+        return hydrate_result(res, stmt)
 
     async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
         compiled = compile_for_pool(stmt, self._search_path)
@@ -374,7 +385,7 @@ class ReadPool:
             shape_hash=compiled.shape_hash,
             stmt=stmt,
             error=error,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
         compiled = compile_for_pool(stmt, self._search_path)
@@ -384,7 +395,7 @@ class ReadPool:
             op_tag=compiled.op_tag,
             shape_hash=compiled.shape_hash,
             stmt=stmt,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
@@ -461,11 +472,11 @@ class ReadPool:
         compiled = compile_for_pool(stmt, self._search_path)
         return stream_from_pool(
             self._engine, stmt, compiled, batch_size=batch_size, read_only=self._read_only_pool
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
-    async def explain(
+    async def _exec_explain(
         self,
-        stmt: ReadQuery[object],
+        stmt: Executable[object],
         options: ExplainOptions | None = None,
         *,
         policy: ExplainPolicy | None = None,
@@ -495,6 +506,15 @@ class ReadPool:
             raise translate_wire_error(exc) from exc
         finally:
             self._engine.release(conn)
+
+    async def explain(
+        self,
+        stmt: ReadQuery[object],
+        options: ExplainOptions | None = None,
+        *,
+        policy: ExplainPolicy | None = None,
+    ) -> ExplainPlan:
+        return await self._exec_explain(stmt, options, policy=policy)
 
     def pipeline(self) -> ReadPipeline:
         return ReadPipeline(
@@ -546,10 +566,11 @@ class ReadPool:
         auto_reconnect: bool = False,
     ) -> _ListenContext[str]: ...
 
-    def listen(
+    def _listen_impl(
         self,
         channel: str | Channel[object],
-        *extra_channels: str,
+        extra_channels: tuple[str, ...],
+        *,
         into: type[object] | None = None,
         auto_reconnect: bool = False,
     ) -> _ListenContext[object]:
@@ -560,3 +581,12 @@ class ReadPool:
             into=into,
             auto_reconnect=auto_reconnect,
         )
+
+    def listen(
+        self,
+        channel: str | Channel[object],
+        *extra_channels: str,
+        into: type[object] | None = None,
+        auto_reconnect: bool = False,
+    ) -> _ListenContext[object]:
+        return self._listen_impl(channel, extra_channels, into=into, auto_reconnect=auto_reconnect)

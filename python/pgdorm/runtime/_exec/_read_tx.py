@@ -1,12 +1,12 @@
 """Read-only transactional handle (`ReadTransaction`)."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from typing import overload
 
 from pgdorm.enums import JsonMode, PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
-from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.query import CompiledQuery, Executable, PreparedQuery, ReadQuery, Select, select_expr
 from pgdorm.query._internal import CompiledDdl, compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
@@ -68,7 +68,7 @@ class ReadTransaction:
         "_active_stream",
         "_begun",
         "_committed",
-        "_conn",
+        "_conn_opt",
         "_engine",
         "_local_settings",
         "_on_commit_cbs",
@@ -93,7 +93,7 @@ class ReadTransaction:
         local_settings: list[tuple[str, str]] | None = None,
     ) -> None:
         self._engine = engine
-        self._conn: PgConnection = conn  # ty: ignore[invalid-assignment]
+        self._conn_opt: PgConnection | None = conn
         self._search_path = search_path
         self._pool_mode = pool_mode
         self._options = options or TxOptions()
@@ -108,6 +108,11 @@ class ReadTransaction:
         self._pending_temp_tables: set[str] = set()
         self._tx_temp_tables: set[str] = set()
         self._active_stream: AsyncIterator[object] | None = None
+
+    @property
+    def _conn(self) -> PgConnection:
+        assert self._conn_opt is not None
+        return self._conn_opt
 
     @property
     def search_path(self) -> str | None:
@@ -168,7 +173,7 @@ class ReadTransaction:
         return results[offset:]
 
     def _compile(self, stmt: object) -> CompiledQuery:
-        return compile_statement(stmt, search_path=self._search_path)  # ty: ignore[invalid-argument-type]
+        return compile_statement(stmt, search_path=self._search_path)
 
     async def _execute_compiled(
         self,
@@ -223,15 +228,15 @@ class ReadTransaction:
         await self._drain_active_stream()
         await self._ensure_begun_and_exec([ddl_to_wire(ddl)])
 
-    def compile(self, stmt: object) -> CompiledQuery:
+    def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
         return self._compile(stmt)
 
-    async def all[T](self, stmt: ReadQuery[T]) -> list[T]:
+    async def _exec_all[T](self, stmt: Executable[T]) -> list[T]:
         compiled = self._compile(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt)
-        return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
+        return hydrate_result(res, stmt)
 
-    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
+    async def _exec_one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T:
         compiled = self._compile(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt)
         return check_one(
@@ -240,9 +245,9 @@ class ReadTransaction:
             shape_hash=compiled.shape_hash,
             stmt=stmt,
             error=error,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
-    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
+    async def _exec_one_or_none[T](self, stmt: Executable[T]) -> T | None:
         compiled = self._compile(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt)
         return check_one_or_none(
@@ -250,7 +255,16 @@ class ReadTransaction:
             op_tag=compiled.op_tag,
             shape_hash=compiled.shape_hash,
             stmt=stmt,
-        )  # ty: ignore[invalid-explicit-return]
+        )
+
+    async def all[T](self, stmt: ReadQuery[T]) -> list[T]:
+        return await self._exec_all(stmt)
+
+    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
+        return await self._exec_one(stmt, error=error)
+
+    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
+        return await self._exec_one_or_none(stmt)
 
     async def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
@@ -265,6 +279,12 @@ class ReadTransaction:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
         return unpack_scalar_list(await self.all(q))
 
+    async def _get_impl(self, target: object, pk_value: object) -> object:
+        tbl, _, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
+        res = await self._execute_compiled(compiled, stmt=tbl)
+        rows = hydrate_rows(res.rows, res.columns, target=tbl)
+        return check_one_or_none(rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
+
     @overload
     async def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> T | None: ...
 
@@ -272,10 +292,18 @@ class ReadTransaction:
     async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
 
     async def get(self, target: object, pk_value: object) -> object:
-        tbl, _, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
-        res = await self._execute_compiled(compiled, stmt=tbl)
-        rows = hydrate_rows(res.rows, res.columns, target=tbl)
-        return check_one_or_none(rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
+        return await self._get_impl(target, pk_value)
+
+    async def _exists_impl(self, target: object, value: object = _MISSING) -> bool:
+        stmt, compiled = prepare_exists_query(
+            target,
+            None if value is _MISSING else value,
+            has_value=(value is not _MISSING),
+            search_path=self._search_path,
+        )
+        res = await self._execute_compiled(compiled, stmt=stmt)
+        rows = hydrate_rows(res.rows, res.columns)
+        return bool(extract_scalar_row(rows[0]))
 
     @overload
     async def exists(self, target: Select[object]) -> bool: ...
@@ -290,18 +318,10 @@ class ReadTransaction:
     async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
 
     async def exists(self, target: object, value: object = _MISSING) -> bool:
-        stmt, compiled = prepare_exists_query(
-            target,
-            None if value is _MISSING else value,
-            has_value=(value is not _MISSING),
-            search_path=self._search_path,
-        )
-        res = await self._execute_compiled(compiled, stmt=stmt)
-        rows = hydrate_rows(res.rows, res.columns)
-        return bool(extract_scalar_row(rows[0]))
+        return await self._exists_impl(target, value)
 
     async def _run_tx_json(
-        self, stmt: ReadQuery[object], *, mode: JsonMode, single: bool, allow_none: bool
+        self, stmt: Executable[object], *, mode: JsonMode, single: bool, allow_none: bool
     ) -> bytes | None:
         if not isinstance(mode, JsonMode):
             raise TypeError(f"mode must be a JsonMode enum member, got {mode!r}")
@@ -331,24 +351,39 @@ class ReadTransaction:
             shape_hash=compiled.shape_hash,
         )
 
-    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
+    async def _exec_json(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
+    ) -> bytes:
         out = await self._run_tx_json(stmt, mode=mode, single=False, allow_none=False)
         assert out is not None
         return out
 
-    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
+    async def _exec_json_one(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
+    ) -> bytes:
         out = await self._run_tx_json(stmt, mode=mode, single=True, allow_none=False)
         assert out is not None
         return out
 
-    async def json_one_or_none(
-        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER
+    async def _exec_json_one_or_none(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes | None:
         return await self._run_tx_json(stmt, mode=mode, single=True, allow_none=True)
 
-    async def explain(
+    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
+        return await self._exec_json(stmt, mode=mode)
+
+    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
+        return await self._exec_json_one(stmt, mode=mode)
+
+    async def json_one_or_none(
+        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER
+    ) -> bytes | None:
+        return await self._exec_json_one_or_none(stmt, mode=mode)
+
+    async def _exec_explain(
         self,
-        stmt: ReadQuery[object],
+        stmt: Executable[object],
         options: ExplainOptions | None = None,
         *,
         policy: ExplainPolicy | None = None,
@@ -372,14 +407,30 @@ class ReadTransaction:
         finally:
             self._begun = True
 
-    def stream[T](self, stmt: ReadQuery[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]:
+    async def explain(
+        self,
+        stmt: ReadQuery[object],
+        options: ExplainOptions | None = None,
+        *,
+        policy: ExplainPolicy | None = None,
+    ) -> ExplainPlan:
+        return await self._exec_explain(stmt, options, policy=policy)
+
+    def _exec_stream[T](
+        self, stmt: Executable[T], *, batch_size: int = 1000
+    ) -> AsyncIterator[list[T]]:
         if batch_size < 1:
             raise ValueError(f"batch_size must be >= 1, got {batch_size}")
         gen = self._stream_impl(stmt, batch_size)
         self._active_stream = gen
-        return gen  # ty: ignore[invalid-explicit-return]
+        return gen
 
-    async def _stream_impl(self, stmt: object, batch_size: int) -> AsyncIterator[list[object]]:
+    def stream[T](self, stmt: ReadQuery[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]:
+        return self._exec_stream(stmt, batch_size=batch_size)
+
+    async def _stream_impl[T](
+        self, stmt: Executable[T], batch_size: int
+    ) -> AsyncGenerator[list[T]]:
         self._require_open()
         compiled = self._compile(stmt)
         begin_prefix: list[WireStmt] = []
@@ -404,11 +455,11 @@ class ReadTransaction:
             async for batch in gen:
                 yield batch
         finally:
-            await gen.aclose()  # ty: ignore[missing-attribute]
+            await gen.aclose()
 
     def savepoint(self) -> Savepoint:
         self._require_open()
-        return Savepoint(self, f"sp_{self._savepoint_count + 1}")  # ty: ignore[invalid-argument-type]
+        return Savepoint(self, f"sp_{self._savepoint_count + 1}")
 
     def pipeline(self, *, commit: bool = False) -> ReadPipeline:
         self._require_open()

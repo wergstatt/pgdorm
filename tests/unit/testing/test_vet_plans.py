@@ -126,6 +126,8 @@ async def test_vet_plans_honors_allow_seq_scan_and_formats_violations() -> None:
             self.seen_options.append(options or pgd.ExplainOptions())
             return self._plans.pop(0)
 
+        _exec_explain = explain
+
     q_indexed = pgd.select(Guest).where(Guest.guest_id == 1).tag("guest.by_id")
     q_allowed_seq = pgd.select(Room).allow_seq_scan(reason="small lookup table").tag("room.all")
     q_bad_seq = pgd.select(Room).tag("room.unindexed")

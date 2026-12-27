@@ -8,15 +8,15 @@ from typing import Any, Protocol, Self, overload, runtime_checkable
 from pgdorm.model import (
     AliasedExpr,
     ColBase,
-    Expr,
     NamedExpr,
     QueryBuildError,
     Table,
     TableMeta,
     TypeTable,
     TypeTableMeta,
+    ValueExpr,
 )
-from pgdorm.query._ast._sources import Executable, is_concrete_table
+from pgdorm.query._ast._sources import Executable, dc_replace, is_concrete_table, retype_replace
 from pgdorm.query._clauses import (
     MergeActionRef,
     NestedIntoPlan,
@@ -35,7 +35,7 @@ from pgdorm.query._clauses import (
     wrap_nested_into_target,
 )
 
-type _RetExpr[R] = Expr[R] | OldRef[R] | NewRef[R]
+type _RetExpr[R] = ValueExpr[R] | OldRef[R] | NewRef[R]
 
 
 @runtime_checkable
@@ -140,14 +140,14 @@ class _DmlMetaMixin:
     def tag(self, op_tag: str) -> Self:
         if not isinstance(op_tag, str) or not op_tag.strip():
             raise QueryBuildError("tag() requires a non-empty operation name")
-        return replace(self, op_tag=op_tag.strip())  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, op_tag=op_tag.strip())
 
     def timeout(self, duration: float | timedelta) -> Self:
-        return replace(self, timeout_ms=validate_timeout_ms(duration))  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, timeout_ms=validate_timeout_ms(duration))
 
     def allow_unprobeable(self, *, reason: str) -> Self:
-        return replace(
-            self,  # ty: ignore[invalid-argument-type]
+        return dc_replace(
+            self,
             unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError),
         )
 
@@ -164,14 +164,19 @@ class Returning[T](_DmlMetaMixin, Executable[T]):
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
 
-    def into[M](self, model_cls: type[M]) -> Returning[M]:
+    def _resolve_into(self, model_cls: object) -> tuple[object, tuple[object, ...]]:
         tbl_stmt = _as_has_table(self.stmt)
         if tbl_stmt is None:
             raise QueryBuildError("Returning statement has no target table")
-        target, items = validate_returning_into_model(
-            model_cls, tbl_stmt.table, self.returning_items
-        )
-        return replace(self, returning_items=items, into_target=target)  # ty: ignore[invalid-explicit-return]
+        return validate_returning_into_model(model_cls, tbl_stmt.table, self.returning_items)
+
+    def _into_dynamic(self, model_cls: object) -> Returning[object]:
+        target, items = self._resolve_into(model_cls)
+        return retype_replace(self, returning_items=items, into_target=target)
+
+    def into[M](self, model_cls: type[M]) -> Returning[M]:
+        target, items = self._resolve_into(model_cls)
+        return retype_replace(self, returning_items=items, into_target=target)
 
     def allow_seq_scan(self, *, reason: str) -> Returning[T]:
         return replace(

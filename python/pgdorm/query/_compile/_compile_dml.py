@@ -4,6 +4,8 @@ from collections.abc import Sequence
 
 from pgdorm.model import AliasedExpr, ExprBase, QueryBuildError, Table
 from pgdorm.query._ast import (
+    AnyCte,
+    AnyTableLike,
     Cte,
     CteRef,
     Delete,
@@ -55,7 +57,9 @@ def _check_dml_source_aliases(table: type[Table], sources: Sequence[object]) -> 
         seen.add(alias)
 
 
-def _render_dml_sources(writer: SqlWriter, sources: Sequence[object]) -> str:
+def _render_dml_sources(
+    writer: SqlWriter, sources: Sequence[AnyTableLike | AnyCte | UnnestSource]
+) -> str:
     parts: list[str] = []
     for src in sources:
         if isinstance(src, UnnestSource):
@@ -63,7 +67,7 @@ def _render_dml_sources(writer: SqlWriter, sources: Sequence[object]) -> str:
         elif isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
             parts.append(quote_ident(src.name))
         else:
-            parts.append(writer.format_table_ref(src))  # ty: ignore[invalid-argument-type]
+            parts.append(writer.format_table_ref(src))
     return ", ".join(parts)
 
 

@@ -57,6 +57,7 @@ Merge = _ast_mod.Merge
 Returning = _ast_mod.Returning
 Select = _ast_mod.Select
 WithQuery = _ast_mod.WithQuery
+WriteWithQuery = _ast_mod.WriteWithQuery
 _has_nulls_not_distinct = _dml_mod._has_nulls_not_distinct
 _insert_source_cte_sql = _dml_mod._insert_source_cte_sql
 _rewrite_excluded_to_s = _dml_mod._rewrite_excluded_to_s
@@ -686,7 +687,7 @@ def test_remaining_compiler_branch_edge_cases() -> None:
         ctes=(cte1,), query=Returning(stmt=pgd.delete(Region), returning_items=(Region.code,))
     )
     unw_wq, unw_ret = _unwrap_stmt_and_returning(ret_wq)
-    assert isinstance(unw_wq, WithQuery)
+    assert isinstance(unw_wq, WriteWithQuery)
     assert unw_ret == (Region.code,)
     assert _compile_dml_probe(object(), (), st, SqlWriter(), NullContext()).branches == ()
 

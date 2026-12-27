@@ -5,6 +5,7 @@ import importlib
 import inspect
 import pkgutil
 from types import ModuleType
+from typing import TypeIs
 
 from pgdorm.typing import Executable, PreparedQuery
 
@@ -36,7 +37,7 @@ _QUERY_TYPE_NAMES: frozenset[str] = frozenset(
 )
 
 
-def _is_query_object(obj: object) -> bool:
+def _is_query_object(obj: object) -> TypeIs[DiscoveredQuery]:
     if isinstance(obj, type):
         return False
     return type(obj).__name__ in _QUERY_TYPE_NAMES
@@ -123,15 +124,19 @@ def _discover_in_module(mod: ModuleType, seen: set[int], found: list[DiscoveredQ
         candidate = _resolve_candidate(mod, value)
         if candidate is not None and id(candidate) not in seen:
             seen.add(id(candidate))
-            found.append(candidate)  # ty: ignore[invalid-argument-type]
+            found.append(candidate)
 
 
-def _resolve_candidate(mod: ModuleType, value: object) -> object:
+def _resolve_candidate(mod: ModuleType, value: object) -> DiscoveredQuery | None:
     if _is_query_object(value):
         return value
-    if getattr(value, "__module__", None) != mod.__name__ or not _is_zero_arg_sync_builder(value):
+    if (
+        getattr(value, "__module__", None) != mod.__name__
+        or not _is_zero_arg_sync_builder(value)
+        or not callable(value)
+    ):
         return None
-    built = value()  # ty: ignore[not-callable]
+    built = value()
     return built if built is not None and _is_query_object(built) else None
 
 

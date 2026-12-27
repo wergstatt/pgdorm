@@ -25,6 +25,7 @@ from pgdorm.model import (
     TableAlias,
     TypeTableAlias,
     UntypedParamRef,
+    ValueExpr,
     coerce_bool_predicate,
 )
 from pgdorm.query._ast._into_resolver import resolve_select_into
@@ -72,6 +73,7 @@ from pgdorm.query._ast._sources import (
     WriteCte,
     _T_co,
     is_concrete_table,
+    retype_replace,
     source_alias_name,
 )
 from pgdorm.query._clauses import (
@@ -322,7 +324,9 @@ class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP04
             raise QueryBuildError("Select.columns() requires at least one column or expression")
         return replace(self, explicit_columns=tuple(cols), into_target=None)
 
-    def select_except(self, *cols: object) -> Select[Any]:  # typing-boundary: dynamic projection
+    def select_except(
+        self, *cols: ColBase | str
+    ) -> Select[Any]:  # typing-boundary: dynamic projection
         remaining = resolve_select_except_cols(self.source, cols)
         return replace(self, explicit_columns=remaining, into_target=None)
 
@@ -435,11 +439,11 @@ class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP04
                 NamedExpr(ColNode(table=alias, name=fn, pg_type="text"), name=fn, pg_type="text")
                 for fn, _ in fields
             )
-            return replace(
+            return retype_replace(
                 self,
                 explicit_columns=cols,
                 into_target=wrap_flat_into_target(cls, dict.fromkeys(fn for fn, _ in fields)),
-            )  # ty: ignore[invalid-explicit-return]
+            )
         target, proj_cols, inc_slots = resolve_select_into(
             model_cls,
             self.source,
@@ -450,9 +454,9 @@ class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP04
             self.includes,
             self.explicit_columns,
         )
-        return replace(
+        return retype_replace(
             self, explicit_columns=proj_cols, into_target=target, include_slots=inc_slots
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     @property
     def _into(self) -> object | None:
@@ -509,11 +513,11 @@ class FuncSelect(Select[_T_co], Generic[_T_co]):  # noqa: UP046
     def col[C](self, name: str, py_type: type[C]) -> NamedExpr[C]: ...
 
     @overload
-    def col(self, name: str, py_type: object = ...) -> NamedExpr[object]: ...
+    def col(self, name: str, py_type: None = None) -> NamedExpr[object]: ...
 
-    def col[C](self, name: str, py_type: type[C] | object = object) -> NamedExpr[C]:
+    def col[C](self, name: str, py_type: type[C] | None = None) -> NamedExpr[C]:
         assert isinstance(self.source, FuncSource)
-        return func_select_col(self.source, name, py_type)
+        return func_select_col(self.source, name, object if py_type is None else py_type)
 
 
 _SelT = TypeVar("_SelT")
@@ -537,22 +541,22 @@ def select(  # noqa: UP047
 
 
 @overload
-def select_expr[C1](e1: Expr[C1], /) -> Select[tuple[C1]]: ...
+def select_expr[C1](e1: ValueExpr[C1], /) -> Select[tuple[C1]]: ...
 
 
 @overload
-def select_expr[C1, C2](e1: Expr[C1], e2: Expr[C2], /) -> Select[tuple[C1, C2]]: ...
+def select_expr[C1, C2](e1: ValueExpr[C1], e2: ValueExpr[C2], /) -> Select[tuple[C1, C2]]: ...
 
 
 @overload
 def select_expr[C1, C2, C3](
-    e1: Expr[C1], e2: Expr[C2], e3: Expr[C3], /
+    e1: ValueExpr[C1], e2: ValueExpr[C2], e3: ValueExpr[C3], /
 ) -> Select[tuple[C1, C2, C3]]: ...
 
 
 @overload
 def select_expr[C1, C2, C3, C4](
-    e1: Expr[C1], e2: Expr[C2], e3: Expr[C3], e4: Expr[C4], /
+    e1: ValueExpr[C1], e2: ValueExpr[C2], e3: ValueExpr[C3], e4: ValueExpr[C4], /
 ) -> Select[tuple[C1, C2, C3, C4]]: ...
 
 

@@ -12,6 +12,7 @@ from pgdorm.migrate._catalog._snap_parts import (
     to_json_value,
 )
 from pgdorm.migrate.enums import IndexMethod, IndexOrder, PartitionStrategy, PolicyCmd
+from pgdorm.model import JsonValue
 
 _ORDER_PARSE_MAP: dict[str, IndexOrder] = {
     "": IndexOrder.ASC,
@@ -71,8 +72,8 @@ class IndexSnapshot:
             tuple((str(k), str(v)) for k, v in self.storage_params),
         )
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [
             ("name", to_json_value(self.name)),
             ("columns", to_json_value(self.columns)),
             ("unique", to_json_value(self.unique)),
@@ -95,7 +96,7 @@ class IndexSnapshot:
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> IndexSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> IndexSnapshot:
         raw_orders = _expect_seq(data.get("column_orders", ()), "column_orders")
         orders = tuple(_coerce_index_order(o) for o in raw_orders)
         raw_opclasses = _expect_seq(data.get("opclasses", ()), "opclasses")
@@ -135,11 +136,11 @@ class PartitionSnapshot:
             raise TypeError(msg)
         object.__setattr__(self, "columns", tuple(self.columns))
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {"strategy": str(self.strategy.value), "columns": to_json_value(self.columns)}
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> PartitionSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> PartitionSnapshot:
         raw_strat = require_key(data, "strategy")
         strat = (
             raw_strat
@@ -169,7 +170,7 @@ class PolicySnapshot:
         roles = tuple("PUBLIC" if r.strip().upper() == "PUBLIC" else r.strip() for r in self.roles)
         object.__setattr__(self, "roles", roles or ("PUBLIC",))
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "name": to_json_value(self.name),
             "permissive": to_json_value(self.permissive),
@@ -180,7 +181,7 @@ class PolicySnapshot:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> PolicySnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> PolicySnapshot:
         raw_cmd = data.get("cmd", PolicyCmd.ALL)
         cmd = raw_cmd if isinstance(raw_cmd, PolicyCmd) else PolicyCmd(str(raw_cmd).strip().upper())
         roles = expect_str_seq(data.get("roles", ("PUBLIC",)), "roles")

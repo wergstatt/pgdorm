@@ -33,13 +33,13 @@ class Connection:
         compiled = compile_statement(stmt, search_path=self._search_path)
         if is_sql_cov_active() and self._engine is not None:
             res = await run_probed_silent(self._conn, self._engine, stmt, compiled)
-            return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
+            return hydrate_result(res, stmt)
         wire = compiled_to_wire(compiled, silent=True)
         try:
             res = (await self._conn.execute_batch([wire]))[0]
         except BaseException as exc:
             raise translate_wire_error(exc) from exc
-        return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
+        return hydrate_result(res, stmt)
 
     async def execute(self, stmt: Executable[object]) -> int:
         compiled = compile_statement(stmt, search_path=self._search_path)

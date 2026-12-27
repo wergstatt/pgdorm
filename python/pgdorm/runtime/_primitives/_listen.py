@@ -2,15 +2,34 @@
 
 import dataclasses
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Annotated, TypeAliasType, Union, get_origin, is_typeddict, overload
+from typing import (
+    Annotated,
+    Protocol,
+    TypeAliasType,
+    Union,
+    cast,
+    get_origin,
+    is_typeddict,
+    overload,
+)
 
 from pydantic import BaseModel, TypeAdapter
 
+from pgdorm.model import build_type_adapter
+
 _MAX_NOTIFY_BYTES = 8000
 _MAX_CHANNEL_BYTES = 63
+
+
+class _DataclassLike(Protocol):
+    @property
+    def __dataclass_fields__(self) -> Mapping[str, object]: ...
+
+
+type NotifyPayload = str | BaseModel | _DataclassLike
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -33,8 +52,7 @@ def _validate_channel_name(name: object) -> str:
 
 @lru_cache(maxsize=256)
 def _cached_type_adapter(schema: object) -> TypeAdapter[object]:
-    # typing-boundary: dynamic user LISTEN/NOTIFY payload schema passed to TypeAdapter
-    return TypeAdapter(schema)  # ty: ignore[invalid-type-form]
+    return build_type_adapter(schema)
 
 
 def _is_supported_payload_type(tp: object) -> bool:
@@ -138,7 +156,8 @@ class Channel[T = str]:
         return f"Channel({self._name!r}, {self._payload_type!r})"
 
     def build_decoder(self) -> Callable[[str], T]:
-        return build_payload_decoder(self._payload_type)  # ty: ignore[invalid-explicit-return]
+        # typing-boundary: payload decoder produces Channel[T] payload values
+        return cast("Callable[[str], T]", build_payload_decoder(self._payload_type))
 
     def encode_payload(self, payload: object) -> str:
         pt = self._payload_type

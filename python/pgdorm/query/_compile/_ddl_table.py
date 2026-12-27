@@ -62,9 +62,12 @@ class TableOpsDdlMixin:
 
     __slots__ = ()
 
+    def __init__(self, *, sql: str) -> None:
+        raise NotImplementedError  # pragma: no cover
+
     @classmethod
     def _mk(cls, sql: str) -> Self:
-        return cls(sql=sql)  # ty: ignore[unknown-argument]
+        return cls(sql=sql)
 
     @classmethod
     def rename_table(cls, schema: str | None, old_name: str, new_name: str) -> Self:

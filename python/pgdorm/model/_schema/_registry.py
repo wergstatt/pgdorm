@@ -58,6 +58,9 @@ def _is_concrete_table_or_type(item: object) -> bool:
     return isinstance(item, type) and issubclass(item, (Table, TypeTable))
 
 
+type RegistryItem = AnyTable | Registry | FrozenRegistry
+
+
 def _flatten_registry_items(
     items: tuple[object, ...],
 ) -> tuple[list[AnyTable], list[Role], list[Extension]]:
@@ -126,13 +129,13 @@ class FrozenRegistry:
             raise KeyError(f"Table {table_name!r} not found in FrozenRegistry.")
         return matches[0]
 
-    def replace(self, *items: object) -> Registry:
+    def replace(self, *items: RegistryItem) -> Registry:
         return Registry(*self.tables, roles=self.roles, extensions=self.extensions).replace(*items)
 
-    def __or__(self, other: object) -> Registry:
+    def __or__(self, other: RegistryItem) -> Registry:
         return Registry(*self.tables, roles=self.roles, extensions=self.extensions) | other
 
-    def __add__(self, other: object) -> Registry:
+    def __add__(self, other: RegistryItem) -> Registry:
         return self | other
 
     def schemas(self, *, default_schema: str | None = None) -> tuple[str, ...]:
@@ -167,7 +170,7 @@ class Registry:
 
     def __init__(
         self,
-        *items: object,
+        *items: RegistryItem,
         roles: Sequence[Role] = (),
         extensions: Sequence[Extension | str] = (),
     ) -> None:
@@ -193,7 +196,7 @@ class Registry:
 
     def register(
         self,
-        *items: object,
+        *items: RegistryItem,
         roles: Sequence[Role] = (),
         extensions: Sequence[Extension | str] = (),
     ) -> Registry:
@@ -209,7 +212,7 @@ class Registry:
         )
         return self
 
-    def replace(self, *items: object) -> Registry:
+    def replace(self, *items: RegistryItem) -> Registry:
         incoming, flat_roles, flat_exts = _flatten_registry_items(items)
         inc_keys = {(t.__pg_meta__.schema, t.__pg_meta__.table): t for t in incoming}
         kept = [
@@ -222,12 +225,12 @@ class Registry:
             extensions=_merge_extensions((*self._extensions, *flat_exts)),
         )
 
-    def __or__(self, other: object) -> Registry:
+    def __or__(self, other: RegistryItem) -> Registry:
         if isinstance(other, (Registry, FrozenRegistry)) or _is_concrete_table_or_type(other):
             return Registry(self, other)
         return NotImplemented
 
-    def __add__(self, other: object) -> Registry:
+    def __add__(self, other: RegistryItem) -> Registry:
         return self | other
 
     def freeze(self) -> FrozenRegistry:

@@ -1,6 +1,6 @@
 """Typed `Create[T]` and `Patch[T]` DTO wrappers with secret redaction and Pydantic hooks."""
 
-from typing import ClassVar, get_args, get_origin
+from typing import ClassVar, cast, get_args, get_origin
 
 from pydantic import MISSING, GetCoreSchemaHandler
 from pydantic_core import core_schema as cs
@@ -141,7 +141,8 @@ class Patch[T: Table = Table]:
 
     def get[V](self, col: ColBase[V]) -> V | UnsetType:
         self._check_col_belongs(col)
-        return self._values.get(col.name, UNSET)  # ty: ignore[invalid-explicit-return]
+        # typing-boundary: _values stores validated values keyed by ColBase[V].name
+        return cast("V | UnsetType", self._values.get(col.name, UNSET))
 
     def set[V](self, col: ColBase[V], value: V | UnsetType | MISSING) -> Patch[T]:
         self._check_col_belongs(col)

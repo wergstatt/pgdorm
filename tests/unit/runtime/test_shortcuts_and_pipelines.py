@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -459,6 +460,34 @@ async def test_read_tx_and_tx_scalar_wrappers() -> None:
             del stmt
             return cast(T, self._rows[0]) if self._rows else None
 
+        async def _exec_json(
+            self, stmt: pgt.Executable[object], *, mode: pgt.JsonMode = pgt.JsonMode.SERVER
+        ) -> bytes:
+            del stmt, mode
+            return b"[]"
+
+        async def _exec_json_one(
+            self, stmt: pgt.Executable[object], *, mode: pgt.JsonMode = pgt.JsonMode.SERVER
+        ) -> bytes:
+            del stmt, mode
+            return b"{}"
+
+        async def _exec_json_one_or_none(
+            self, stmt: pgt.Executable[object], *, mode: pgt.JsonMode = pgt.JsonMode.SERVER
+        ) -> bytes | None:
+            del stmt, mode
+            return b"{}" if self._rows else None
+
+        def _exec_stream[T](
+            self, stmt: pgt.Executable[T], *, batch_size: int = 1000
+        ) -> AsyncIterator[list[T]]:
+            del stmt, batch_size
+
+            async def _gen() -> AsyncGenerator[list[T]]:
+                yield cast(list[T], list(self._rows))
+
+            return _gen()
+
     class _StubTx(pgt.Transaction):
         def __init__(self, rows: list[tuple[int]]) -> None:
             self._rows = rows
@@ -489,6 +518,11 @@ async def test_read_tx_and_tx_scalar_wrappers() -> None:
     assert await rtx_hit.scalars(q_id) == [42]
     assert await rtx_hit.scalars(e_cnt) == [42]
     assert await rtx_empty.scalars(q_id) == []
+    assert await rtx_hit.json(q_id) == b"[]"
+    assert await rtx_hit.json_one(q_id) == b"{}"
+    assert await rtx_hit.json_one_or_none(q_id) == b"{}"
+    assert await rtx_empty.json_one_or_none(q_id) is None
+    assert [batch async for batch in rtx_hit.stream(q_id, batch_size=5)] == [[(42,)]]
 
     tx_hit = _StubTx([(7,)])
     tx_empty = _StubTx([])

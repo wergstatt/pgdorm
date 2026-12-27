@@ -12,7 +12,7 @@ from uuid import UUID
 from pydantic import BaseModel, TypeAdapter
 
 from pgdorm.enums import PgInfinity
-from pgdorm.model import Box, Point, Range
+from pgdorm.model import Box, Point, Range, build_type_adapter
 
 
 @runtime_checkable
@@ -177,8 +177,7 @@ def _coerce_range(val: object, pg_type: str) -> object:
 
 @lru_cache(maxsize=256)
 def _jsonb_type_adapter(target: object) -> TypeAdapter[object]:
-    # typing-boundary: dynamic user JSONB schema annotation passed to TypeAdapter
-    return TypeAdapter(target)  # ty: ignore[invalid-type-form]
+    return build_type_adapter(target)
 
 
 def _coerce_typed_json(val: object, py_type: object) -> object:

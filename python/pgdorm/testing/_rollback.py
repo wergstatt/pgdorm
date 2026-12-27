@@ -181,7 +181,7 @@ class RollbackTestDB(TestDB):
     async def detach_partition(
         self,
         parent: type[Table],
-        name: str,
+        name: type[Table] | str,
         *,
         concurrently: bool = False,
         finalize: bool = False,
@@ -194,6 +194,7 @@ class RollbackTestDB(TestDB):
 
     async def _execute_ddl(self, ddl: object) -> None:
         _guard_rollback_stmt(ddl)
+        # typing-boundary: forwards CompiledDdl without exposing internal DDL type in pgdorm.typing
         await self._inner_pool._execute_ddl(ddl)  # ty: ignore[invalid-argument-type]
 
     async def all[T](self, stmt: Executable[T]) -> list[T]:
@@ -234,10 +235,8 @@ class RollbackTestDB(TestDB):
 
     async def exists(self, target: object, pk_value: object = _MISSING) -> bool:
         if pk_value is _MISSING:
-            # typing-boundary: forwarding @overload impl to overloaded Transaction.exists
-            return await self._outer_tx.exists(target)  # ty: ignore[invalid-argument-type]
-        # typing-boundary: forwarding @overload impl to overloaded Transaction.exists
-        return await self._outer_tx.exists(target, pk_value)  # ty: ignore[no-matching-overload]
+            return await self._outer_tx._exists_impl(target)
+        return await self._outer_tx._exists_impl(target, pk_value)
 
     @overload
     async def get[T: Table](self, target: type[T], pk_value: _KeyVal) -> T | None: ...
@@ -246,8 +245,7 @@ class RollbackTestDB(TestDB):
     async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
 
     async def get(self, target: object, pk_value: object) -> object:
-        # typing-boundary: forwarding @overload impl to overloaded Transaction.get
-        return await self._outer_tx.get(target, pk_value)  # ty: ignore[no-matching-overload]
+        return await self._outer_tx._get_impl(target, pk_value)
 
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
         _guard_rollback_stmt(stmt)
@@ -313,7 +311,7 @@ class RollbackTestDB(TestDB):
         into: object = None,
         tag: str | None = None,
     ) -> object:
-        return await self._outer_tx.insert(row, into=into, tag=tag)  # ty: ignore[no-matching-overload]
+        return await self._outer_tx._insert_impl(row, into=into, tag=tag)
 
     async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]:
         return await self._outer_tx.insert_many(rows)
@@ -371,8 +369,7 @@ class RollbackTestDB(TestDB):
         into: type[object] | None = None,
         tag: str | None = None,
     ) -> object:
-        # typing-boundary: forwarding @overload impl to overloaded Transaction.update
-        return await self._outer_tx.update(target, patch, by=by, into=into, tag=tag)  # ty: ignore[no-matching-overload]
+        return await self._outer_tx._update_impl(target, patch, by=by, into=into, tag=tag)
 
     @overload
     async def update_versioned[T: Table](
@@ -423,9 +420,9 @@ class RollbackTestDB(TestDB):
     ) -> Out: ...
 
     @overload
-    async def delete[V](
+    async def delete[T: Table, V](
         self,
-        target: BoundCol[Table, V],
+        target: BoundCol[T, V],
         pk_value: V,
         *,
         into: None = None,
@@ -433,9 +430,9 @@ class RollbackTestDB(TestDB):
     ) -> bool: ...
 
     @overload
-    async def delete[V, Out](
+    async def delete[T: Table, V, Out](
         self,
-        target: BoundCol[Table, V],
+        target: BoundCol[T, V],
         pk_value: V,
         *,
         into: type[Out],
@@ -451,10 +448,8 @@ class RollbackTestDB(TestDB):
         tag: str | None = None,
     ) -> object:
         if pk_value is _MISSING:
-            # typing-boundary: forwarding @overload impl to overloaded Transaction.delete
-            return await self._outer_tx.delete(target, into=into, tag=tag)  # ty: ignore[no-matching-overload]
-        # typing-boundary: forwarding @overload impl to overloaded Transaction.delete
-        return await self._outer_tx.delete(target, pk_value, into=into, tag=tag)  # ty: ignore[no-matching-overload]
+            return await self._outer_tx._delete_impl(target, into=into, tag=tag)
+        return await self._outer_tx._delete_impl(target, pk_value, into=into, tag=tag)
 
     async def delete_versioned(self, instance: Table, *, tag: str | None = None) -> None:
         await self._outer_tx.delete_versioned(instance, tag=tag)

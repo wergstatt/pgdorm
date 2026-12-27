@@ -64,9 +64,11 @@ class _PrepManagerProto(Protocol):
     prepare_threshold: int | None
     prepared_max: int
     last_hit: bool
-    _names: dict[object, bytes]
-    _counts: dict[object, int]
 
+    @property
+    def _names(self) -> _ClearableProto: ...
+    @property
+    def _counts(self) -> _ClearableProto: ...
     @property
     def _to_flush(self) -> _ClearableProto: ...
     def clear(self) -> bool: ...
@@ -178,6 +180,7 @@ def _template_adapters() -> object:
 
 def _make_tracking_prepare_manager(*, threshold: int | None, cap: int) -> _PrepManagerProto:
     from psycopg._preparing import Prepare, PrepareManager  # noqa: PLC0415 — lazy driver import
+    from psycopg._queries import PostgresQuery  # noqa: PLC0415
 
     class _TrackingPrepareManager(PrepareManager):
         def __init__(self) -> None:
@@ -186,8 +189,8 @@ def _make_tracking_prepare_manager(*, threshold: int | None, cap: int) -> _PrepM
             self.prepared_max = cap
             self.last_hit = False
 
-        def get(self, query: object, prepare: bool | None = None) -> tuple[Prepare, bytes]:
-            prep, name = super().get(query, prepare=prepare)  # ty: ignore[invalid-argument-type] # typing-boundary: psycopg internal PostgresQuery
+        def get(self, query: PostgresQuery, prepare: bool | None = None) -> tuple[Prepare, bytes]:
+            prep, name = super().get(query, prepare=prepare)
             self.last_hit = prep is Prepare.YES
             return prep, name
 
@@ -201,7 +204,7 @@ def _make_tracking_prepare_manager(*, threshold: int | None, cap: int) -> _PrepM
             self._to_flush.extend(old_names)
             return True
 
-    return _TrackingPrepareManager()  # ty: ignore[invalid-explicit-return] # typing-boundary: structural protocol over psycopg PrepareManager
+    return _TrackingPrepareManager()
 
 
 def _extract_columns(cur: _DescCursorProto) -> tuple[ColumnDesc, ...]:
@@ -271,13 +274,14 @@ def _extract_client_json_rows(
     conn_adapters: object,
 ) -> list[object]:
     from psycopg import pq  # noqa: PLC0415 — lazy driver import
-    from psycopg.adapt import Transformer  # noqa: PLC0415
+    from psycopg.adapt import AdaptersMap, Transformer  # noqa: PLC0415
 
     pgres = cur.pgresult
     if pgres is None or pgres.ntuples == 0:
         return []
     get_val = pgres.get_value
-    tx = Transformer(conn_adapters)  # ty: ignore[invalid-argument-type] # typing-boundary: psycopg AdaptContext
+    assert isinstance(conn_adapters, AdaptersMap)
+    tx = Transformer(conn_adapters)
     bin_fmt, txt_fmt = pq.Format.BINARY, pq.Format.TEXT
     loaders = [tx.get_loader(c.type_oid, bin_fmt if c.format_code == 1 else txt_fmt) for c in cols]
     return [
@@ -424,6 +428,7 @@ class PgConnection:
     @classmethod
     async def connect(cls, dsn: str, options: PgConnOptions) -> PgConnection:
         from psycopg import AsyncConnection, AsyncRawCursor  # noqa: PLC0415 — lazy driver import
+        from psycopg._preparing import PrepareManager  # noqa: PLC0415
         from psycopg.adapt import AdaptersMap  # noqa: PLC0415
 
         conninfo_str, cb_opt = build_connect_conninfo(
@@ -433,7 +438,9 @@ class PgConnection:
             extra_options=options.startup_timeout_options,
         )
         eff_threshold = (options.prepare_threshold - 1) if options.prepared_statements else None
-        adapters = AdaptersMap(_template_adapters())  # ty: ignore[invalid-argument-type] # typing-boundary: cached AdaptersMap template
+        tmpl = _template_adapters()
+        assert isinstance(tmpl, AdaptersMap)
+        adapters = AdaptersMap(tmpl)
         try:
             raw_conn = await AsyncConnection.connect(
                 conninfo_str,
@@ -467,7 +474,8 @@ class PgConnection:
         prep_mgr = _make_tracking_prepare_manager(
             threshold=eff_threshold, cap=options.stmt_cache_capacity
         )
-        raw_conn._prepared = prep_mgr  # ty: ignore[invalid-assignment] # typing-boundary: PrepareManager tracker hook
+        assert isinstance(prep_mgr, PrepareManager)
+        raw_conn._prepared = prep_mgr
         handshake = HandshakeResult(
             server_version=ver_str,
             server_version_num=ver_num,

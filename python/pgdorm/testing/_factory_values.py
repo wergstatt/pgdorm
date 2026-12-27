@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import IntEnum
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network
-from typing import Protocol, runtime_checkable
+from typing import Protocol, overload, runtime_checkable
 from uuid import UUID
 
 from pgdorm.testing._factory_graph import FkSlot, is_sti_root_table, resolve_parent_table
@@ -24,6 +24,14 @@ class _InsertExecutor(Protocol):
 @runtime_checkable
 class _HasTransaction(Protocol):
     def transaction(self) -> AbstractAsyncContextManager[_InsertExecutor]: ...
+
+
+@overload
+def validate_target_table[T: Table](table: type[T]) -> type[T]: ...
+
+
+@overload
+def validate_target_table(table: object) -> type[Table]: ...
 
 
 def validate_target_table(table: object) -> type[Table]:
@@ -44,7 +52,7 @@ def validate_target_table(table: object) -> type[Table]:
     return table
 
 
-def validate_use_arg(use: Table | Sequence[Table]) -> dict[type[Table], Table]:
+def validate_use_arg(use: object) -> dict[type[Table], Table]:
     if isinstance(use, pgd.Table):
         items: Sequence[object] = (use,)
     elif isinstance(use, Sequence) and not isinstance(use, (str, bytes, bytearray)):

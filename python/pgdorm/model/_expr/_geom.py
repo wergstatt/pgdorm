@@ -3,6 +3,7 @@
 import math
 import re
 from collections.abc import Sequence
+from typing import Protocol
 
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import core_schema as cs
@@ -224,10 +225,15 @@ class _BoxCodec(TypeDecorator[object, object]):
         return parse_pg_box(value)
 
 
+class _GeomElemCodec[T](Protocol):
+    def process_bind_param(self, value: object) -> str: ...
+    def process_result_value(self, value: object) -> T: ...
+
+
 class _GeomArrayCodec[T](TypeDecorator[object, object]):
     def __init__(
         self,
-        elem_codec: _PointCodec | _BoxCodec,
+        elem_codec: _GeomElemCodec[T],
         elem_cls: type[T],
         *,
         sep: str,
@@ -261,7 +267,7 @@ class _GeomArrayCodec[T](TypeDecorator[object, object]):
             elif isinstance(item, self._elem_cls):
                 out.append(item)
             else:
-                out.append(self._elem.process_result_value(item))  # ty: ignore[invalid-argument-type]
+                out.append(self._elem.process_result_value(item))
         return out
 
 

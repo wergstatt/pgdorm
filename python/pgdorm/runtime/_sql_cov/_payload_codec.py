@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from pgdorm.enums import SqlBranchKind
+from pgdorm.model import JsonValue
 from pgdorm.runtime._sql_cov._report_model import (
     SqlBranch,
     SqlCallsite,
@@ -172,8 +173,8 @@ def parse_payload(payload: object) -> tuple[tuple[SqlQueryCoverage, ...], str | 
     return merged, root
 
 
-def _query_to_dict(q: SqlQueryCoverage) -> dict[str, object]:
-    out: dict[str, object] = {
+def _query_to_dict(q: SqlQueryCoverage) -> dict[str, JsonValue]:
+    out: dict[str, JsonValue] = {
         "shape_hash": q.shape_hash,
         "sql": q.sql,
         "op_tag": q.op_tag,
@@ -204,7 +205,7 @@ def _query_to_dict(q: SqlQueryCoverage) -> dict[str, object]:
         "unprobeable_ack_reason": q.unprobeable_ack_reason,
         "probe_errors": list(q.probe_errors),
     }
-    extras: dict[str, object] = {}
+    extras: dict[str, JsonValue] = {}
     if q.probe_sql is not None:
         extras.update(probe_sql=q.probe_sql)
     if q.probe_timing is not None:
@@ -216,7 +217,7 @@ def _query_to_dict(q: SqlQueryCoverage) -> dict[str, object]:
     return out
 
 
-def build_payload(queries: tuple[SqlQueryCoverage, ...], root: str | None) -> dict[str, object]:
+def build_payload(queries: tuple[SqlQueryCoverage, ...], root: str | None) -> dict[str, JsonValue]:
     total = sum(q.total_count for q in queries)
     covered = sum(q.covered_count for q in queries)
     pct = 100.0 if total == 0 else (covered / total) * 100.0

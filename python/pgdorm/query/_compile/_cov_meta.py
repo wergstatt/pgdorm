@@ -15,6 +15,7 @@ from pgdorm.model import (
     InSubqueryNode,
     LitNode,
     NamedExpr,
+    NamedExprBase,
     SubqueryNode,
     Table,
     TableInfo,
@@ -521,7 +522,7 @@ def _col_item_non_null(col: ColBase, outer_aliases: set[str], *, has_grouping_se
 
 
 def _named_item_non_null(
-    named: NamedExpr[object],
+    named: NamedExprBase,
     nn_map: Mapping[str, tuple[str, ...]],
     outer_aliases: set[str],
     *,

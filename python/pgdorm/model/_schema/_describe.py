@@ -1,9 +1,10 @@
 """Human- and AI-readable schema description dataclasses emitted by `Registry.describe()`."""
 
 from dataclasses import dataclass
+from enum import IntEnum
 from typing import Literal
 
-from pgdorm.model._expr import Extension
+from pgdorm.model._expr import Extension, JsonValue
 from pgdorm.model._fields import ColBase
 from pgdorm.model._rules import Role, try_table_info
 from pgdorm.model._schema._meta import AnyTable
@@ -23,7 +24,7 @@ class ForeignKeyDescription:
     on_delete: str | None = None
     logical: bool = False
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "column": self.column,
             "target_schema": self.target_schema,
@@ -62,7 +63,7 @@ class ColumnDescription:
     enum_values: tuple[EnumMemberPair, ...] = ()
     comment: str | None = None
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "name": self.name,
             "pg_type": self.pg_type,
@@ -119,7 +120,7 @@ class TableDescription:
     def qualified_name(self) -> str:
         return f"{self.schema}.{self.table_name}" if self.schema else self.table_name
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "schema": self.schema,
             "table_name": self.table_name,
@@ -143,7 +144,7 @@ class SchemaDescription:
     roles: tuple[str, ...] = ()
     extensions: tuple[str, ...] = ()
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "schemas": list(self.schemas),
             "roles": list(self.roles),
@@ -241,7 +242,7 @@ def _describe_table(tbl: AnyTable, *, exclude_secret: bool) -> TableDescription:
         if not (exclude_secret and meta.columns[cname].secret)
     )
     enum_vals: tuple[EnumMemberPair, ...] = (
-        tuple((m.name, int(m.value)) for m in tbl) if meta.is_type_table else ()  # ty: ignore[not-iterable]
+        tuple((m.name, int(m.value)) for m in tbl) if issubclass(tbl, IntEnum) else ()
     )
     return TableDescription(
         schema=meta.schema,

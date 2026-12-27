@@ -31,7 +31,13 @@ from pgdorm.query._ast._joins import (
     KnnJoinSpec,
     LateralJoinSpec,
 )
-from pgdorm.query._ast._sources import unwrap_table_cls
+from pgdorm.query._ast._sources import (
+    Cte,
+    CteRef,
+    RecursiveCte,
+    WriteCte,
+    unwrap_table_cls,
+)
 from pgdorm.query._clauses import (
     NestedIncludeSlot,
     NestedIntoPlan,
@@ -452,8 +458,8 @@ def resolve_select_into(
             build_slot_fn=_build_include_slot,
         )
     field_specs = extract_row_model_field_specs(model_cls)
-    if not bindings and hasattr(root, "_projected_cols") and not includes:
-        cte_cols = tuple(root.col(fs.primary_key, object) for fs in field_specs)  # ty: ignore[missing-attribute]
+    if not bindings and isinstance(root, (Cte, WriteCte, RecursiveCte, CteRef)) and not includes:
+        cte_cols = tuple(root.col(fs.primary_key) for fs in field_specs)
         col_map: dict[str, ColBase | None] = dict.fromkeys(fs.primary_key for fs in field_specs)
         return wrap_flat_into_target(model_cls, col_map), cte_cols, ()
     primary_opt = bindings[0] if bindings else None

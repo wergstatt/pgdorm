@@ -262,8 +262,8 @@ def _apply_returning(
         fnames = tuple(str(x) for x in into.model_fields)
     tbl_cols = tbl.__pg_meta__.columns
     if fnames and all(fn in tbl_cols for fn in fnames):
-        return stmt.returning(*(tbl_cols[fn] for fn in fnames)).into(into)  # ty: ignore[invalid-argument-type]
-    return stmt.returning(tbl).into(into)  # ty: ignore[invalid-argument-type]
+        return stmt.returning(*(tbl_cols[fn] for fn in fnames))._into_dynamic(into)
+    return stmt.returning(tbl)._into_dynamic(into)
 
 
 def is_insert_row_sequence(row: object) -> bool:

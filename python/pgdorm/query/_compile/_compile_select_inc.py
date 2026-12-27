@@ -82,7 +82,7 @@ def _resolve_source_col(src: object, col_name: str) -> object:
     if meta is not None:
         return meta.columns[col_name]
     if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef, LateralSource, FuncSource)):
-        return src.col(col_name, object)
+        return src.col(col_name)
     raise TypeError(
         f"Unsupported include outer source {type(src).__name__} for column {col_name!r}"
     )

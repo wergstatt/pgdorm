@@ -6,7 +6,7 @@ from typing import Literal, overload
 from pgdorm._compat import frozendict
 from pgdorm.enums import JsonMode, PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Role, Table
-from pgdorm.query import CompiledQuery, Executable, ReadQuery, Select, select_expr
+from pgdorm.query import CompiledQuery, Executable, PreparedQuery, ReadQuery, Select, select_expr
 from pgdorm.runtime._exec import (
     MissingErrorArg,
     Pipeline,
@@ -39,6 +39,7 @@ from pgdorm.runtime._primitives import (
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
+    NotifyPayload,
     PgKeyValue,
     PgWireError,
     PoolEngine,
@@ -100,11 +101,11 @@ class ScopedReadPool:
             f"dsn={self._engine.redacted_dsn!r})"
         )
 
-    def compile(self, stmt: object) -> CompiledQuery:
+    def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
         return compile_for_pool(stmt, self._search_path)
 
     def _compile(self, stmt: object) -> CompiledQuery:
-        return self.compile(stmt)
+        return compile_for_pool(stmt, self._search_path)
 
     def trace(self) -> Trace:
         return Trace(self._engine.pool_id)
@@ -114,7 +115,7 @@ class ScopedReadPool:
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=True, local_settings=self._base_settings
         )
-        return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
+        return hydrate_result(res, stmt)
 
     async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
         compiled = compile_for_pool(stmt, self._search_path)
@@ -127,7 +128,7 @@ class ScopedReadPool:
             shape_hash=compiled.shape_hash,
             stmt=stmt,
             error=error,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
         compiled = compile_for_pool(stmt, self._search_path)
@@ -139,7 +140,7 @@ class ScopedReadPool:
             op_tag=compiled.op_tag,
             shape_hash=compiled.shape_hash,
             stmt=stmt,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
@@ -245,11 +246,11 @@ class ScopedReadPool:
             batch_size=batch_size,
             read_only=True,
             local_settings=self._base_settings,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
-    async def explain(
+    async def _exec_explain(
         self,
-        stmt: ReadQuery[object],
+        stmt: Executable[object],
         options: ExplainOptions | None = None,
         *,
         policy: ExplainPolicy | None = None,
@@ -284,6 +285,15 @@ class ScopedReadPool:
             raise translate_wire_error(exc) from exc
         finally:
             self._engine.release(conn)
+
+    async def explain(
+        self,
+        stmt: ReadQuery[object],
+        options: ExplainOptions | None = None,
+        *,
+        policy: ExplainPolicy | None = None,
+    ) -> ExplainPlan:
+        return await self._exec_explain(stmt, options, policy=policy)
 
     def pipeline(self) -> ReadPipeline:
         return ReadPipeline(
@@ -328,7 +338,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=False, local_settings=self._base_settings
         )
-        return hydrate_result(res, stmt)  # ty: ignore[invalid-explicit-return]
+        return hydrate_result(res, stmt)
 
     async def one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T:
         compiled = compile_for_write(stmt, self._search_path)
@@ -340,7 +350,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
                 allow_none=False,
                 local_settings=self._base_settings,
                 error=error,
-            )  # ty: ignore[invalid-explicit-return]
+            )
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=False, local_settings=self._base_settings
         )
@@ -350,20 +360,20 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
             shape_hash=compiled.shape_hash,
             stmt=stmt,
             error=error,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
         compiled = compile_for_write(stmt, self._search_path)
         if _is_multi_row_capable_dml(stmt):
             return await run_atomic_single_dml(
                 self._engine, stmt, compiled, allow_none=True, local_settings=self._base_settings
-            )  # ty: ignore[invalid-explicit-return]
+            )
         res = await run_pool_query(
             self._engine, stmt, compiled, read_only=False, local_settings=self._base_settings
         )
         return check_one_or_none(
             hydrate_result(res, stmt), op_tag=compiled.op_tag, shape_hash=compiled.shape_hash
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
@@ -376,7 +386,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
                 allow_none=False,
                 local_settings=self._base_settings,
                 result_kind="scalar",
-            )  # ty: ignore[invalid-explicit-return]
+            )
         return extract_scalar_row(await self.one(q))
 
     async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
@@ -390,7 +400,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
                 allow_none=True,
                 local_settings=self._base_settings,
                 result_kind="scalar",
-            )  # ty: ignore[invalid-explicit-return]
+            )
         row = await self.one_or_none(q)
         return None if row is None else extract_scalar_row(row)
 
@@ -426,7 +436,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
                 allow_none=False,
                 local_settings=self._base_settings,
                 result_kind=mode,
-            )  # ty: ignore[invalid-explicit-return]
+            )
         out = await run_pool_json(
             self._engine,
             stmt,
@@ -454,7 +464,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
                 allow_none=True,
                 local_settings=self._base_settings,
                 result_kind=mode,
-            )  # ty: ignore[invalid-explicit-return]
+            )
         return await run_pool_json(
             self._engine,
             stmt,
@@ -475,7 +485,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
             batch_size=batch_size,
             read_only=False,
             local_settings=self._base_settings,
-        )  # ty: ignore[invalid-explicit-return]
+        )
 
     async def explain(
         self,
@@ -484,7 +494,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
         *,
         policy: ExplainPolicy | None = None,
     ) -> ExplainPlan:
-        return await super().explain(stmt, options, policy=policy)  # ty: ignore[invalid-argument-type]
+        return await self._exec_explain(stmt, options, policy=policy)
 
     async def execute(self, stmt: Executable[object]) -> int:
         compiled = compile_for_write(stmt, self._search_path)
@@ -511,6 +521,12 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
             local_settings=self._base_settings,
         )
 
+    @overload
+    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+
+    @overload
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+
     async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
         ch_name, wire_payload = resolve_notify(channel, payload)
         await self.execute(build_notify_stmt(ch_name, wire_payload))
@@ -534,7 +550,7 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
         self, options: TxOptions | None = None, *, read_only: Literal[False] | None = None
     ) -> _TxContext[Transaction]: ...
 
-    def transaction(
+    def _open_tx(
         self, options: TxOptions | None = None, *, read_only: bool | None = None
     ) -> _TxContext[ReadTransaction] | _TxContext[Transaction]:
         merged = prepare_scoped_tx_options(
@@ -547,6 +563,11 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
             options=merged,
             read_only=(merged.read_only is True),
         )
+
+    def transaction(
+        self, options: TxOptions | None = None, *, read_only: bool | None = None
+    ) -> _TxContext[ReadTransaction] | _TxContext[Transaction]:
+        return self._open_tx(options, read_only=read_only)
 
     @overload
     async def retry_transaction[R](
@@ -570,14 +591,14 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
 
     async def retry_transaction[R](
         self,
-        fn: Callable[[Transaction], Awaitable[R]] | Callable[[ReadTransaction], Awaitable[R]],
+        fn: Callable[..., Awaitable[R]],
         *,
         retry: RetryPolicy | None = None,
         options: TxOptions | None = None,
         read_only: bool | None = None,
     ) -> R:
         return await run_retry_transaction(
-            lambda: self.transaction(options, read_only=read_only),  # ty: ignore[no-matching-overload]
+            lambda: self._open_tx(options, read_only=read_only),
             fn,
             retry=retry,
         )

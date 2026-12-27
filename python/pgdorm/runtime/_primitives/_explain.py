@@ -184,9 +184,9 @@ def _extract_raw_plan(raw_json: str) -> tuple[dict[str, object], dict[str, objec
         raise ValueError("Invalid EXPLAIN JSON payload: expected non-empty JSON array")
     top: dict[str, object] = parsed[0]
     raw_plan = top.get("Plan")
-    if type(raw_plan) is not dict:
-        raise ValueError("Invalid EXPLAIN JSON payload: missing top-level 'Plan' object")
-    return top, raw_plan  # ty: ignore[invalid-explicit-return]
+    if isinstance(raw_plan, dict):
+        return top, raw_plan
+    raise ValueError("Invalid EXPLAIN JSON payload: missing top-level 'Plan' object")
 
 
 class ExplainPlan:

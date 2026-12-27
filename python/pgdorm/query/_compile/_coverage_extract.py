@@ -41,10 +41,14 @@ from pgdorm.query._compile._writer import SqlWriter
 
 
 class _CompiledLike(Protocol):
-    stmt_ast: object | None
-    params: tuple[object, ...]
-    param_names: tuple[str, ...]
-    search_path: str | None
+    @property
+    def stmt_ast(self) -> object | None: ...
+    @property
+    def params(self) -> tuple[object, ...]: ...
+    @property
+    def param_names(self) -> tuple[str, ...]: ...
+    @property
+    def search_path(self) -> str | None: ...
 
 
 @runtime_checkable
@@ -137,7 +141,7 @@ def _unwrap_stmt_and_returning(stmt: object) -> tuple[object, tuple[object, ...]
         return stmt.stmt, stmt.returning_items
     if isinstance(stmt, WithQuery) and (ret := _as_returning(stmt.query)) is not None:
         return (
-            WithQuery(ctes=stmt.ctes, query=ret.stmt),  # ty: ignore[invalid-argument-type]
+            WriteWithQuery(ctes=stmt.ctes, query=ret.stmt),
             ret.returning_items,
         )
     if isinstance(stmt, WriteWithQuery) and isinstance(stmt.query, Returning):

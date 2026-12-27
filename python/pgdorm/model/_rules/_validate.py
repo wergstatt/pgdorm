@@ -1,6 +1,7 @@
 """Schema-set validation and topological DDL ordering."""
 
 from collections.abc import Iterable, Sequence
+from typing import cast
 
 from pgdorm.model._expr import MAX_PG_IDENT_BYTES, PolicySubqueryCheck, SchemaLintError
 from pgdorm.model._rules._ir import ResolvedForeignKey
@@ -12,9 +13,10 @@ def _tbl_cls_name(tbl: object) -> str:
     return tbl.__name__ if isinstance(tbl, type) else str(tbl)
 
 
-def _concrete_root(tbl: object) -> object:
+def _concrete_root[T](tbl: T) -> T:
     root = table_info(tbl).sti_root
-    return root if root is not None else tbl
+    # typing-boundary: STI root table shares the table class hierarchy with variant T
+    return cast("T", root) if root is not None else tbl
 
 
 def _table_key(tbl: object) -> tuple[str | None, str]:
@@ -228,8 +230,8 @@ def validate_schema_set(tables: Iterable[object], *, roles: Sequence[Role] = ())
         _validate_policy_subqueries(tbl, role_map, by_key)
 
 
-def _build_fk_dep_graph(
-    deduped: list[object],
+def _build_fk_dep_graph[T](
+    deduped: list[T],
 ) -> tuple[dict[int, set[int]], dict[tuple[int, int], list[ResolvedForeignKey]]]:
     by_key = {_table_key(t): t for t in deduped}
     deps: dict[int, set[int]] = {id(t): set() for t in deduped}
@@ -253,7 +255,7 @@ def order_tables_for_ddl[T](
 ) -> tuple[tuple[T, ...], tuple[tuple[T, ResolvedForeignKey], ...]]:
     """Topologically sort tables so FK parents precede children; break cycles via deferred FKs."""
     _ = default_schema
-    deduped: list[object] = []
+    deduped: list[T] = []
     seen_ids: set[int] = set()
     for t in tables:
         if table_info(t).abstract:
@@ -265,9 +267,9 @@ def order_tables_for_ddl[T](
 
     deps, fk_edges = _build_fk_dep_graph(deduped)
     remaining = list(deduped)
-    placed: list[object] = []
+    placed: list[T] = []
     placed_ids: set[int] = set()
-    deferred: list[tuple[object, ResolvedForeignKey]] = []
+    deferred: list[tuple[T, ResolvedForeignKey]] = []
 
     while remaining:
         ready = [t for t in remaining if not (deps[id(t)] - placed_ids)]
@@ -280,7 +282,7 @@ def order_tables_for_ddl[T](
         remaining.remove(nxt)
         placed.append(nxt)
         placed_ids.add(id(nxt))
-    return tuple(placed), tuple(deferred)  # ty: ignore[invalid-explicit-return]
+    return tuple(placed), tuple(deferred)
 
 
 __all__ = [

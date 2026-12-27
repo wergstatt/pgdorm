@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
-from typing import Never, Protocol
+from typing import Never, Protocol, cast
 
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits
 from pgdorm.model._expr._errors import QueryBuildError
@@ -17,12 +17,14 @@ class TypeDecorator[PyT, DbT]:
     impl: str = "text"
 
     def process_bind_param(self, value: PyT) -> DbT:
-        return value  # ty: ignore[invalid-explicit-return]
+        # typing-boundary: default pass-through identity when PyT == DbT
+        return cast(DbT, value)
 
     def process_result_value(self, value: DbT) -> PyT:
-        return value  # ty: ignore[invalid-explicit-return]
+        # typing-boundary: default pass-through identity when PyT == DbT
+        return cast(PyT, value)
 
-    def validate_value(self, value: object) -> object:
+    def validate_value(self, value: PyT) -> PyT:
         return value
 
 

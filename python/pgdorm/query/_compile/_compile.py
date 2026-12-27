@@ -24,8 +24,8 @@ def compile_bound_query[T](
     return bound._compile_bound(search_path=search_path)
 
 
-def compile_statement[T](
-    stmt: Executable[T] | PreparedQuery[T],
+def compile_statement(
+    stmt: object,
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:

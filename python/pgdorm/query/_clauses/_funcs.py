@@ -201,7 +201,7 @@ def array_agg[T](
 
 def string_agg(
     expr: Expr[str] | Expr[str | None],
-    delimiter: str | Expr[str] | ParamRef[str],
+    delimiter: str | Expr[str] | ParamRef[str] | UntypedParamRef,
     *,
     distinct: bool = False,
     order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,

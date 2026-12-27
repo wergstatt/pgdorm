@@ -21,7 +21,7 @@ from pgdorm.migrate._plan._op_base import (
     resolve_table_ref,
     set_fields,
 )
-from pgdorm.migrate.enums import HazardLevel, LockMode
+from pgdorm.migrate.enums import HazardLevel, LockMode, PartitionStrategy
 from pgdorm.model import PartitionBounds, TableInfo
 from pgdorm.query._internal import CompiledDdl
 
@@ -168,7 +168,7 @@ class RepackTable:
         )
 
 
-def _extract_partition_strategy(table: TableRef) -> object:
+def _extract_partition_strategy(table: TableRef) -> PartitionStrategy | str | None:
     if not isinstance(table, type):
         return None
     part_by = TableInfo.of(table).partition_by
@@ -179,7 +179,9 @@ def _extract_partition_strategy(table: TableRef) -> object:
     return part_by.strategy
 
 
-def _coerce_partition_entry(entry: object, *, strategy: object) -> PartitionSpec:
+def _coerce_partition_entry(
+    entry: object, *, strategy: PartitionStrategy | str | None
+) -> PartitionSpec:
     if isinstance(entry, PartitionSpec):
         return entry
     if isinstance(entry, tuple) and len(entry) == 2:
@@ -194,7 +196,7 @@ def _coerce_partition_entry(entry: object, *, strategy: object) -> PartitionSpec
 
 
 def _coerce_partitions_seq(
-    partitions: Sequence[PartitionEntry], *, strategy: object
+    partitions: Sequence[PartitionEntry], *, strategy: PartitionStrategy | str | None
 ) -> tuple[PartitionSpec, ...]:
     if isinstance(partitions, (str, bytes)) or not isinstance(partitions, Sequence):
         msg = f"CreatePartitions `partitions` expects a sequence, got {type(partitions).__name__}"

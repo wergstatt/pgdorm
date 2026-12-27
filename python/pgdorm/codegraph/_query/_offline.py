@@ -165,12 +165,16 @@ def _existing_meta_and_seeds(
     for fp, entry in cached.items():
         if not isinstance(entry, dict):
             continue
-        lang_id = int(entry.get("lang", 1))  # ty: ignore[invalid-argument-type]
+        raw_lang = entry.get("lang", 1)
+        raw_sz = entry.get("sz", 0)
+        raw_mt = entry.get("mt", 0)
+        assert isinstance(raw_lang, int) and isinstance(raw_sz, int) and isinstance(raw_mt, int)
+        lang_id = int(raw_lang)
         existing[fp] = ExistingFileMeta(
             file_path=fp,
             content_hash=str(entry.get("h", "")),
-            size_bytes=int(entry.get("sz", 0)),  # ty: ignore[invalid-argument-type]
-            mtime_ns=int(entry.get("mt", 0)),  # ty: ignore[invalid-argument-type]
+            size_bytes=int(raw_sz),
+            mtime_ns=int(raw_mt),
             language_id=lang_id,
         )
         _append_file_seeds(fp, lang_id, entry.get("syms"), seeds)

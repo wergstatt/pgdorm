@@ -1,7 +1,7 @@
 """Pure-Python deterministic vector SVG ERD layout & renderer (`to_svg_erd`)."""
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from pgdorm.model._rules import HasTables, table_info, validate_schema_set
@@ -242,8 +242,9 @@ def _render_edges(
 
 
 def to_svg_erd(
-    *items: object, focus: Sequence[AnyTable] | None = None
-) -> str:  # typing-boundary: heterogeneous Table/Registry items
+    *items: AnyTable | HasTables | Iterable[AnyTable],
+    focus: Sequence[AnyTable] | None = None,
+) -> str:
     """Render a deterministic, dark-mode-aware pure-Python SVG Entity-Relationship Diagram."""
     tables = _flatten_erd_tables(items)
     validate_schema_set(tables)

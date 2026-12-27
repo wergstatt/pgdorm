@@ -1,7 +1,7 @@
 """Core SQL expression builders (`lit`, `param`, `and_`, `or_`, `func`, `cast`, `tuple_`)."""
 
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import overload
 
@@ -25,7 +25,7 @@ from pgdorm.model._expr._expr_domain import _normalize_order_by
 from pgdorm.model._expr._expr_ops import reject_setting, resolve_cast_target, to_expr_node
 from pgdorm.model._expr._guc import Setting, SettingValue
 from pgdorm.model._expr._idents import validate_sql_func_name
-from pgdorm.model._expr._pg_markers import CustomType
+from pgdorm.model._expr._pg_markers import CustomType, Interval
 from pgdorm.model._expr._setting import (
     FuncCallOptions,
     OrderSpec,
@@ -306,7 +306,10 @@ def cast(value: object, target: object, *, returns: object = None) -> Expr[objec
     return Expr(CastNode(expr=inner, pg_type=pg_t), pg_type=out_pg, slot_binders=binders)
 
 
-def extract(field: ExtractField, expr: object) -> Expr[Decimal]:
+def extract(
+    field: ExtractField,
+    expr: ExprBase | date | datetime | time | timedelta | Interval,
+) -> Expr[Decimal]:
     if not isinstance(field, ExtractField):
         raise TypeError(f"extract() field must be ExtractField, got {type(field).__name__}")
     inner, binders = to_expr_node(expr)

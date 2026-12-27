@@ -5,7 +5,7 @@ import types
 from collections.abc import Callable, Mapping
 from typing import Annotated, Union, get_args, get_origin, is_typeddict
 
-from pydantic import BaseModel, RootModel, TypeAdapter
+from pydantic import BaseModel, ConfigDict, RootModel, TypeAdapter
 
 from pgdorm._compat import frozendict
 from pgdorm.model._expr import (
@@ -84,6 +84,16 @@ def _strip_none_from_target(raw: object) -> object:
     return raw
 
 
+def build_type_adapter(
+    target_type: object,
+    *,
+    config: ConfigDict | None = None,
+) -> TypeAdapter[object]:
+    """Construct a `pydantic.TypeAdapter` from a runtime Python type annotation."""
+    # typing-boundary: dynamic runtime type form passed to pydantic.TypeAdapter
+    return TypeAdapter(target_type, config=config)  # ty: ignore[invalid-type-form]
+
+
 class _PydanticJsonbAdapter(TypeDecorator[object, object]):
     """Pydantic v2 `TypeAdapter`-backed JSONB bind/result adapter."""
 
@@ -91,8 +101,7 @@ class _PydanticJsonbAdapter(TypeDecorator[object, object]):
 
     def __init__(self, target_type: object) -> None:
         self._target = target_type
-        # typing-boundary: dynamic user JSONB schema annotation passed to TypeAdapter
-        self._adapter: TypeAdapter[object] = TypeAdapter(target_type)  # ty: ignore[invalid-type-form]
+        self._adapter: TypeAdapter[object] = build_type_adapter(target_type)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, _PydanticJsonbAdapter) and self._target == other._target
@@ -169,6 +178,7 @@ def jsonb(
 
 __all__ = [
     "_PydanticJsonbAdapter",
+    "build_type_adapter",
     "jsonb",
     "resolve_jsonb_type",
 ]

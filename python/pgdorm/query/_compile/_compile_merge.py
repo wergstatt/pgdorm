@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping, Sequence
 
-from pgdorm.model import ColBase, ExprBase, QueryBuildError, TableInfo
+from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, TableInfo
 from pgdorm.query._ast import (
     Cte,
     CteRef,
@@ -187,13 +187,12 @@ def _render_merge_using_rows(
     writer: SqlWriter, mrg: Merge[object, object]
 ) -> tuple[str, tuple[str, ...]]:
     row_cls = mrg.source_row_type or mrg.table
-    tbl = row_cls if is_concrete_table(row_cls) else mrg.table
+    tbl = row_cls if isinstance(row_cls, type) and issubclass(row_cls, Table) else mrg.table
     tbl_meta = TableInfo.of(tbl)
     t_cols = tbl_meta.columns
     tname = tbl_meta.table or tbl.__name__.lower()
     extracted = [
-        _extract_row_dict(tbl, r, by_name=False, exclude=(), overrides=())  # ty: ignore[invalid-argument-type]
-        for r in mrg.source_rows
+        _extract_row_dict(tbl, r, by_name=False, exclude=(), overrides=()) for r in mrg.source_rows
     ]
     col_names = [c for c in t_cols if any(c in d for d, _ in extracted)]
     if any(t_cols[c].pg_type.endswith("[]") for c in col_names):

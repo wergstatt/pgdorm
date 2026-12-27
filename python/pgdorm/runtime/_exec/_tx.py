@@ -1,7 +1,7 @@
 """Read-write `Transaction` supporting DML, COPY IN, staging, locks, and keyed fixpoint loops."""
 
 import dataclasses
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Sequence
 from datetime import timedelta
 from typing import overload
 
@@ -16,7 +16,14 @@ from pgdorm.model import (
     Patch,
     Table,
 )
-from pgdorm.query import Executable, StageOptions, insert_many, select_expr
+from pgdorm.query import (
+    Executable,
+    KeyedSeed,
+    KeyedStepInput,
+    StageOptions,
+    insert_many,
+    select_expr,
+)
 from pgdorm.query._internal import (
     compile_lock_table_batch,
     compile_stage_batch,
@@ -45,6 +52,7 @@ from pgdorm.runtime._primitives import (
     ExplainPlan,
     ExplainPolicy,
     KeyedFixpointResult,
+    NotifyPayload,
     PgKeyValue,
     PgWireError,
     PoolEngine,
@@ -75,13 +83,13 @@ class Transaction(ReadTransaction):
     __slots__ = ()
 
     async def all[T](self, stmt: Executable[T]) -> list[T]:
-        return await super().all(stmt)  # ty: ignore[invalid-argument-type]
+        return await self._exec_all(stmt)
 
     async def one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T:
-        return await super().one(stmt, error=error)  # ty: ignore[invalid-argument-type]
+        return await self._exec_one(stmt, error=error)
 
     async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
-        return await super().one_or_none(stmt)  # ty: ignore[invalid-argument-type]
+        return await self._exec_one_or_none(stmt)
 
     async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
@@ -97,17 +105,17 @@ class Transaction(ReadTransaction):
         return unpack_scalar_list(await self.all(q))
 
     async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
-        return await super().json(stmt, mode=mode)  # ty: ignore[invalid-argument-type]
+        return await self._exec_json(stmt, mode=mode)
 
     async def json_one(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes:
-        return await super().json_one(stmt, mode=mode)  # ty: ignore[invalid-argument-type]
+        return await self._exec_json_one(stmt, mode=mode)
 
     async def json_one_or_none(
         self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
     ) -> bytes | None:
-        return await super().json_one_or_none(stmt, mode=mode)  # ty: ignore[invalid-argument-type]
+        return await self._exec_json_one_or_none(stmt, mode=mode)
 
     async def explain(
         self,
@@ -116,10 +124,10 @@ class Transaction(ReadTransaction):
         *,
         policy: ExplainPolicy | None = None,
     ) -> ExplainPlan:
-        return await super().explain(stmt, options, policy=policy)  # ty: ignore[invalid-argument-type]
+        return await self._exec_explain(stmt, options, policy=policy)
 
     def stream[T](self, stmt: Executable[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]:
-        return super().stream(stmt, batch_size=batch_size)  # ty: ignore[invalid-argument-type]
+        return self._exec_stream(stmt, batch_size=batch_size)
 
     def on_commit(self, callback: OnCommitCb) -> None:
         self._require_open()
@@ -152,7 +160,9 @@ class Transaction(ReadTransaction):
         self, row: Sequence[T | Create[T]], *, into: type[Out], tag: str | None = None
     ) -> list[Out]: ...
 
-    async def insert(self, row: object, *, into: object = None, tag: str | None = None) -> object:
+    async def _insert_impl(
+        self, row: object, *, into: object = None, tag: str | None = None
+    ) -> object:
         if is_insert_row_sequence(row):
             assert isinstance(row, Sequence)
             self._require_open()
@@ -160,6 +170,9 @@ class Transaction(ReadTransaction):
                 return []
             return await self.all(build_insert_many_stmt(row, into=into, tag=tag))
         return await self.one(build_insert_stmt(row, into=into, tag=tag))
+
+    async def insert(self, row: object, *, into: object = None, tag: str | None = None) -> object:
+        return await self._insert_impl(row, into=into, tag=tag)
 
     async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]:
         self._require_open()
@@ -213,7 +226,7 @@ class Transaction(ReadTransaction):
         tag: str | None = None,
     ) -> Out: ...
 
-    async def update(
+    async def _update_impl(
         self,
         target: object,
         patch: object,
@@ -230,6 +243,17 @@ class Transaction(ReadTransaction):
             return res
         return await self.one(stmt)
 
+    async def update(
+        self,
+        target: object,
+        patch: object,
+        *,
+        by: object = None,
+        into: object = None,
+        tag: str | None = None,
+    ) -> object:
+        return await self._update_impl(target, patch, by=by, into=into, tag=tag)
+
     @overload
     async def update_versioned[T: Table](
         self, instance: T, patch: Patch[T], *, into: None = None, tag: str | None = None
@@ -241,9 +265,14 @@ class Transaction(ReadTransaction):
     ) -> Out: ...
 
     async def update_versioned(
-        self, instance: object, patch: object, *, into: object = None, tag: str | None = None
+        self,
+        instance: Table,
+        patch: Patch[Table],
+        *,
+        into: type[object] | None = None,
+        tag: str | None = None,
     ) -> object:
-        ret_stmt, cur_ver = build_versioned_update_stmt(instance, patch, into=into, tag=tag)  # ty: ignore[invalid-argument-type]
+        ret_stmt, cur_ver = build_versioned_update_stmt(instance, patch, into=into, tag=tag)
         res = await self.one_or_none(ret_stmt)
         if res is None:
             raise OptimisticLockError(
@@ -276,16 +305,16 @@ class Transaction(ReadTransaction):
     ) -> Out: ...
 
     @overload
-    async def delete[V](
-        self, target: BoundCol[Table, V], pk_value: V, *, into: None = None, tag: str | None = None
+    async def delete[T: Table, V](
+        self, target: BoundCol[T, V], pk_value: V, *, into: None = None, tag: str | None = None
     ) -> bool: ...
 
     @overload
-    async def delete[V, Out](
-        self, target: BoundCol[Table, V], pk_value: V, *, into: type[Out], tag: str | None = None
+    async def delete[T: Table, V, Out](
+        self, target: BoundCol[T, V], pk_value: V, *, into: type[Out], tag: str | None = None
     ) -> Out: ...
 
-    async def delete(
+    async def _delete_impl(
         self,
         target: object,
         pk_value: object = _MISSING,
@@ -312,6 +341,16 @@ class Transaction(ReadTransaction):
         if affected == 0 and conflict_msg is not None:
             raise OptimisticLockError(conflict_msg)
         return affected > 0
+
+    async def delete(
+        self,
+        target: object,
+        pk_value: object = _MISSING,
+        *,
+        into: object = None,
+        tag: str | None = None,
+    ) -> object:
+        return await self._delete_impl(target, pk_value, into=into, tag=tag)
 
     async def delete_versioned[T: Table](self, instance: T, *, tag: str | None = None) -> None:
         stmt, cur_ver = build_versioned_delete_stmt(instance, tag=tag)
@@ -403,6 +442,12 @@ class Transaction(ReadTransaction):
         )
         await self._ensure_begun_and_exec([compiled_to_wire(q) for q in batch])
 
+    @overload
+    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+
+    @overload
+    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+
     async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
         self._require_open()
         ch_name, wire_payload = resolve_notify(channel, payload)
@@ -457,8 +502,8 @@ class Transaction(ReadTransaction):
         self,
         state_table: type[T],
         *,
-        seed: object = None,
-        step: Callable[[type[T]], object] | object,
+        seed: KeyedSeed = None,
+        step: KeyedStepInput[T],
         max_rounds: int = 64,
     ) -> KeyedFixpointResult[T]:
         self._require_open()

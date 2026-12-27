@@ -1,6 +1,6 @@
 """Migration execution policies, target scopes, dry-run plans, and adoption option dataclasses."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from pgdorm.migrate._catalog import (
@@ -37,7 +37,9 @@ from pgdorm.migrate.enums import (
     MigrationModeEnum,
     MigrationStatusEnum,
 )
-from pgdorm.model import RESERVED_INTERNAL_SCHEMAS, SchemaLintError, TableInfo
+from pgdorm.model import RESERVED_INTERNAL_SCHEMAS, RegistryItem, SchemaLintError, TableInfo
+
+type MigrationTablesArg = RegistryItem | Iterable[RegistryItem] | MigrationTarget | None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -75,7 +77,7 @@ class MigrationPolicy:
 class MigrationTarget:
     """Target models/registry, schema(s), and ignored tables for migration execution."""
 
-    tables: object
+    tables: RegistryItem | Iterable[RegistryItem] = ()
     schema: str | None = None
     schemas: tuple[str, ...] = ()
     ignore_tables: frozenset[str] = field(default_factory=frozenset)
@@ -223,7 +225,7 @@ class AdoptResult:
 
 
 def resolve_target(
-    target: object,
+    target: MigrationTablesArg,
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
@@ -251,7 +253,7 @@ def resolve_target(
             ignore_tables=eff_ignore,
         )
     return MigrationTarget(
-        tables=target,
+        tables=() if target is None else target,
         schema=schema,
         schemas=tuple(schemas or ()),
         ignore_tables=frozenset(ignore_tables or ()),

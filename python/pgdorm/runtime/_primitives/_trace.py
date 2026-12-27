@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from types import TracebackType
 from typing import Self
 
+from pgdorm.model import JsonValue
 from pgdorm.runtime._primitives._options import WireFlushInfo
 from pgdorm.runtime._primitives._wire_types import ExecutedStmtInfo
 
@@ -184,7 +185,7 @@ class Trace:
                 lines.append(f"    - ({hit}){tag} {st.sql}")
         return "\n".join(lines)
 
-    def to_snapshot_dict(self) -> dict[str, object]:
+    def to_snapshot_dict(self) -> dict[str, JsonValue]:
         return {
             "rtts": self.rtts,
             "statement_count": self.statement_count,

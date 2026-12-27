@@ -1,6 +1,7 @@
 """Write execution helpers: multi-row DML rollback atomicity, binary/text COPY IN, staging."""
 
 from collections.abc import Sequence
+from typing import Literal, overload
 
 from pgdorm.enums import JsonMode, OnCommit, PoolMode
 from pgdorm.model import (
@@ -18,6 +19,7 @@ from pgdorm.query import (
     BoundQuery,
     CompiledQuery,
     Delete,
+    Executable,
     Insert,
     InsertMany,
     Merge,
@@ -170,9 +172,87 @@ def _raise_cardinality_error(
     raise _build_missing_error("Expected 1 row, got 0", ctx, error)
 
 
+@overload
+async def run_atomic_single_dml[T](
+    engine: PoolEngine,
+    stmt: Executable[T],
+    compiled: CompiledQuery,
+    *,
+    allow_none: Literal[False],
+    result_kind: Literal["row"] = "row",
+    local_settings: Sequence[tuple[str, str]] = (),
+    error: MissingErrorArg = None,
+) -> T: ...
+
+
+@overload
+async def run_atomic_single_dml[T](
+    engine: PoolEngine,
+    stmt: Executable[T],
+    compiled: CompiledQuery,
+    *,
+    allow_none: Literal[True],
+    result_kind: Literal["row"] = "row",
+    local_settings: Sequence[tuple[str, str]] = (),
+    error: MissingErrorArg = None,
+) -> T | None: ...
+
+
+@overload
+async def run_atomic_single_dml[V](
+    engine: PoolEngine,
+    stmt: Executable[tuple[V]],
+    compiled: CompiledQuery,
+    *,
+    allow_none: Literal[False],
+    result_kind: Literal["scalar"],
+    local_settings: Sequence[tuple[str, str]] = (),
+    error: MissingErrorArg = None,
+) -> V: ...
+
+
+@overload
+async def run_atomic_single_dml[V](
+    engine: PoolEngine,
+    stmt: Executable[tuple[V]],
+    compiled: CompiledQuery,
+    *,
+    allow_none: Literal[True],
+    result_kind: Literal["scalar"],
+    local_settings: Sequence[tuple[str, str]] = (),
+    error: MissingErrorArg = None,
+) -> V | None: ...
+
+
+@overload
 async def run_atomic_single_dml(
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object],
+    compiled: CompiledQuery,
+    *,
+    allow_none: Literal[False],
+    result_kind: JsonMode,
+    local_settings: Sequence[tuple[str, str]] = (),
+    error: MissingErrorArg = None,
+) -> bytes: ...
+
+
+@overload
+async def run_atomic_single_dml(
+    engine: PoolEngine,
+    stmt: Executable[object],
+    compiled: CompiledQuery,
+    *,
+    allow_none: Literal[True],
+    result_kind: JsonMode,
+    local_settings: Sequence[tuple[str, str]] = (),
+    error: MissingErrorArg = None,
+) -> bytes | None: ...
+
+
+async def run_atomic_single_dml(
+    engine: PoolEngine,
+    stmt: Executable[object],
     compiled: CompiledQuery,
     *,
     allow_none: bool,
@@ -261,7 +341,7 @@ async def _exec_compiled_in_tx(
 
 def _format_single_result(
     res: WireStmtResult,
-    stmt: object,
+    stmt: Executable[object],
     compiled: CompiledQuery,
     *,
     result_kind: str | JsonMode,
@@ -363,7 +443,7 @@ async def run_copy_in_standalone(
 
 
 def compile_for_write(stmt: object, search_path: str | None) -> CompiledQuery:
-    return compile_statement(stmt, search_path=search_path)  # ty: ignore[invalid-argument-type]
+    return compile_statement(stmt, search_path=search_path)
 
 
 class _WriteExecutor:

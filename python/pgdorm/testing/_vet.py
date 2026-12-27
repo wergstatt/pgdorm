@@ -115,7 +115,7 @@ async def vet_plans(
 
     for idx, stmt in enumerate(statements):
         op_tag, allow_seq = _extract_stmt_meta(stmt)
-        plan: ExplainPlan = await pool.explain(stmt, options=active_options)  # ty: ignore[invalid-argument-type]
+        plan: ExplainPlan = await pool._exec_explain(stmt, options=active_options)
         plans.append(plan)
         effective_policy = active_policy
         if allow_seq:

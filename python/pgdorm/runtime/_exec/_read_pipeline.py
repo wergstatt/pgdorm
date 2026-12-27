@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Self, overload
+from typing import Any, Protocol, Self, overload
 
 from pgdorm.enums import PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
@@ -42,11 +42,15 @@ from pgdorm.runtime._primitives import (
 _MISSING = MISSING_ARG
 
 
+class _ResolvableHandle(Protocol):
+    def _resolve(self, rows: Sequence[object], rows_affected: int) -> None: ...
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _QueuedOp:
     stmt: object
     compiled: CompiledQuery
-    handle: PipeHandle[object] | None
+    handle: _ResolvableHandle | None
     wire: WireStmt
 
 
@@ -121,18 +125,17 @@ class ReadPipeline:
             return
         await self._flush_all_waves(final_commit=self._commit)
 
-    def _enqueue(
+    def _enqueue_for[T](
         self,
         stmt: object,
         compiled: CompiledQuery,
+        handle: PipeHandle[T],
         *,
-        unwrap_scalar: bool = False,
         with_handle: bool = True,
         optimistic_lock_msg: str | None = None,
-    ) -> PipeHandle[object]:
+    ) -> PipeHandle[T]:
         ctx = extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
-        handle: PipeHandle[object] = PipeHandle(
-            unwrap_scalar=unwrap_scalar,
+        handle._bind_meta(
             table=ctx.table,
             tag=compiled.op_tag or ctx.tag,
             shape_hash=compiled.shape_hash,
@@ -151,9 +154,26 @@ class ReadPipeline:
         )
         return handle
 
+    def _enqueue(
+        self,
+        stmt: object,
+        compiled: CompiledQuery,
+        *,
+        unwrap_scalar: bool = False,
+        with_handle: bool = True,
+        optimistic_lock_msg: str | None = None,
+    ) -> PipeHandle[object]:
+        return self._enqueue_for(
+            stmt,
+            compiled,
+            PipeHandle[object](unwrap_scalar=unwrap_scalar),
+            with_handle=with_handle,
+            optimistic_lock_msg=optimistic_lock_msg,
+        )
+
     def add[T](self, stmt: ReadQuery[T]) -> PipeHandle[T]:
         compiled = compile_statement(stmt, search_path=self._search_path)
-        return self._enqueue(stmt, compiled)  # ty: ignore[invalid-explicit-return]
+        return self._enqueue_for(stmt, compiled, PipeHandle[T]())
 
     @overload
     def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> PipeHandle[T]: ...
@@ -184,12 +204,12 @@ class ReadPipeline:
             has_value=(value is not _MISSING),
             search_path=self._search_path,
         )
-        return self._enqueue(stmt, compiled, unwrap_scalar=True)  # ty: ignore[invalid-explicit-return]
+        return self._enqueue_for(stmt, compiled, PipeHandle[bool](unwrap_scalar=True))
 
     def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> PipeHandle[V]:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
         compiled = compile_statement(q, search_path=self._search_path)
-        return self._enqueue(q, compiled, unwrap_scalar=True)  # ty: ignore[invalid-explicit-return]
+        return self._enqueue_for(q, compiled, PipeHandle[V](unwrap_scalar=True))
 
     def wave(self, fn: Callable[[Self], None]) -> Callable[[Self], None]:
         self._waves.append(fn)

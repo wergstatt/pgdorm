@@ -11,16 +11,17 @@ from pgdorm.migrate._catalog._norm_types import (
     normalize_pg_type,
 )
 from pgdorm.migrate.enums import IndexMethod
+from pgdorm.model import JsonValue
 
 _BUILTIN_INDEX_METHODS: dict[str, IndexMethod] = {m.value: m for m in IndexMethod}
 
 
 @runtime_checkable
 class _HasToDict(Protocol):
-    def to_dict(self) -> dict[str, object]: ...
+    def to_dict(self) -> dict[str, JsonValue]: ...
 
 
-def require_key(data: Mapping[str, object], key: str) -> object:
+def require_key(data: Mapping[str, JsonValue], key: str) -> JsonValue:
     """Return `data[key]`, raising `KeyError(key)` if absent."""
     if key not in data:
         raise KeyError(key)
@@ -32,7 +33,7 @@ def opt_str(val: object) -> str | None:
     return None if val is None else str(val)
 
 
-def to_json_value(val: object) -> object:
+def to_json_value(val: object) -> JsonValue:
     """Convert snapshot values to plain JSON-serializable Python types."""
     if val is None or isinstance(val, (bool, int, float)):
         return val
@@ -57,10 +58,10 @@ def expect_str_seq(val: object, field_name: str) -> tuple[str, ...]:
     return tuple(str(item) for item in val)
 
 
-def expect_mapping_seq(val: object, field_name: str) -> tuple[Mapping[str, object], ...]:
+def expect_mapping_seq(val: object, field_name: str) -> tuple[Mapping[str, JsonValue], ...]:
     if isinstance(val, (str, bytes)) or not isinstance(val, Sequence):
         raise TypeError(f"Expected sequence for '{field_name}'")
-    out: list[Mapping[str, object]] = []
+    out: list[Mapping[str, JsonValue]] = []
     for item in val:
         if not isinstance(item, Mapping):
             raise TypeError(f"Expected mapping for '{field_name}'")
@@ -111,8 +112,8 @@ class ColumnSnapshot:
         if self.collation is not None:
             object.__setattr__(self, "collation", normalize_collation(self.collation))
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [
             ("name", to_json_value(self.name)),
             ("pg_type", to_json_value(self.pg_type)),
             ("nullable", to_json_value(self.nullable)),
@@ -135,7 +136,7 @@ class ColumnSnapshot:
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> ColumnSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> ColumnSnapshot:
         return cls(
             name=str(require_key(data, "name")),
             pg_type=str(require_key(data, "pg_type")),
@@ -174,8 +175,8 @@ class FkSnapshot:
         object.__setattr__(self, "ref_columns", tuple(self.ref_columns))
         object.__setattr__(self, "on_delete", normalize_on_delete(self.on_delete))
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [
             ("name", to_json_value(self.name)),
             ("columns", to_json_value(self.columns)),
             ("ref_schema", to_json_value(self.ref_schema)),
@@ -195,7 +196,7 @@ class FkSnapshot:
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> FkSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> FkSnapshot:
         return cls(
             name=str(require_key(data, "name")),
             columns=expect_str_seq(require_key(data, "columns"), "columns"),
@@ -222,8 +223,8 @@ class UniqueSnapshot:
     def __post_init__(self) -> None:
         object.__setattr__(self, "columns", tuple(self.columns))
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [
             ("name", to_json_value(self.name)),
             ("columns", to_json_value(self.columns)),
         ]
@@ -232,7 +233,7 @@ class UniqueSnapshot:
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> UniqueSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> UniqueSnapshot:
         return cls(
             name=str(require_key(data, "name")),
             columns=expect_str_seq(require_key(data, "columns"), "columns"),
@@ -249,8 +250,8 @@ class CheckSnapshot:
     validated: bool = True
     enforced: bool = True
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [
             ("name", to_json_value(self.name)),
             ("expr_sql", to_json_value(self.expr_sql)),
             ("validated", to_json_value(self.validated)),
@@ -260,7 +261,7 @@ class CheckSnapshot:
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> CheckSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CheckSnapshot:
         return cls(
             name=str(require_key(data, "name")),
             expr_sql=str(require_key(data, "expr_sql")),
@@ -281,7 +282,7 @@ class TemporalSnapshot:
     def __post_init__(self) -> None:
         object.__setattr__(self, "columns", tuple(self.columns))
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "name": to_json_value(self.name),
             "columns": to_json_value(self.columns),
@@ -290,7 +291,7 @@ class TemporalSnapshot:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> TemporalSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> TemporalSnapshot:
         return cls(
             name=str(require_key(data, "name")),
             columns=expect_str_seq(require_key(data, "columns"), "columns"),
@@ -312,8 +313,8 @@ class ExcludeSnapshot:
         object.__setattr__(self, "using", coerce_index_using(self.using))
         object.__setattr__(self, "elements", tuple((str(c), str(op)) for c, op in self.elements))
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [
             ("name", to_json_value(self.name)),
             ("using", to_json_value(self.using)),
             ("elements", [[c, op] for c, op in self.elements]),
@@ -323,7 +324,7 @@ class ExcludeSnapshot:
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> ExcludeSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> ExcludeSnapshot:
         return cls(
             name=str(require_key(data, "name")),
             using=coerce_index_using(data.get("using", IndexMethod.GIST)),

@@ -23,7 +23,7 @@ from pgdorm.migrate.enums import IndexMethod
 from pgdorm.model import ColumnIrSpec, ResolvedCheck, TableIrSpec, func
 from pgdorm.query import CompiledQuery, Executable, ReadQuery, select
 from pgdorm.query._internal import CompiledDdl
-from pgdorm.runtime import PostgresError, TxOptions
+from pgdorm.runtime import PostgresError, ReadPool, TxOptions
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -604,7 +604,7 @@ async def _run_fallback_canon(
 
 
 async def canonicalize_snapshot_with_pg(
-    pool: object,
+    pool: ReadPool,
     desired: SchemaSnapshot,
     *,
     installed_extensions: frozenset[str] | set[str] | tuple[str, ...] | None = None,

@@ -33,7 +33,7 @@ from pgdorm.codegraph._schema import (
     SymbolNode,
 )
 from pgdorm.model import BoolPredicate, func, lit
-from pgdorm.query import Cte, CycleClause, count, cte, recursive_cte, select, with_
+from pgdorm.query import Cte, CycleClause, ReadQuery, count, cte, recursive_cte, select, with_
 from pgdorm.runtime import Pool
 
 _HUB_IN_DEGREE = 30
@@ -119,7 +119,7 @@ def _build_recursive_walk_query(
     ws: ResolvedWorkspace,
     expand_seeds: tuple[str, ...],
     max_depth: int,
-) -> object:
+) -> ReadQuery[tuple[object, ...]]:
     eff_edges = _build_eff_edges_cte(ws)
     in_deg = cte(
         "in_deg",
@@ -205,7 +205,7 @@ async def _run_recursive_impact(
     reached: dict[str, tuple[int, int, int]] = {}
     if expand_seeds:
         q = _build_recursive_walk_query(ws, expand_seeds, max_depth)
-        rows = await pool.all(q)  # ty: ignore[invalid-argument-type]
+        rows = await pool.all(q)
         reached = _collect_reached_rows(rows, set(seed_keys))
     if reached:
         damped_keys.update(await _find_hub_keys(pool, ws, tuple(reached)))

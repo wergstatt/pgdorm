@@ -16,6 +16,7 @@ from pgdorm.migrate._exec._policy import (
     AdoptOptions,
     AdoptResult,
     MigrationPolicy,
+    MigrationTablesArg,
     infer_target_schema,
 )
 from pgdorm.migrate._exec._verify import _unpack_tables_arg
@@ -101,7 +102,7 @@ async def _read_legacy_rows(
 
 async def adopt_schema(
     pool: Pool,
-    tables: object,
+    tables: MigrationTablesArg,
     *,
     source: str,
     schema: str | None = None,

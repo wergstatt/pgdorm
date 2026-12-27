@@ -10,9 +10,10 @@ from pgdorm._compat import TypeForm
 from pgdorm.model._expr import _ast as _a
 from pgdorm.model._expr import _expr_base as _eb
 from pgdorm.model._expr import _expr_domain as _ed
+from pgdorm.model._expr import _pg_markers as _pm
 from pgdorm.model._expr import _setting as _s
-from pgdorm.model._expr._expr_base import ExprBase, coerce_bool_predicate
-from pgdorm.model._expr._pg_markers import CustomType, InfixOp, Interval, JsonValue
+from pgdorm.model._expr._expr_base import ExprBase, NamedExprBase, coerce_bool_predicate
+from pgdorm.model._expr._pg_markers import CustomType, InfixOp, Interval
 from pgdorm.model._expr._setting import ValueExpr
 
 type BoolPredicate = Expr[bool] | Expr[bool | None]
@@ -31,10 +32,12 @@ type _NumAny = _NumScalar | _NumV | _NumNullV | _s.UntypedParamRef
 type _NumSelf = _EOpt[int] | _EOpt[float] | _EOpt[Decimal] | Expr[int | Decimal | None]
 type _Int = int | _V[int]
 type _IntOpt = _Int | _V[int | None]
-type _Td = timedelta | Interval | _V[timedelta] | _V[Interval]
+type _Td = timedelta | _pm.Interval | _V[timedelta] | _V[_pm.Interval]
 type _Dt = datetime | _V[datetime]
 type _Date = date | _V[date]
 type _StrArg = str | _V[str] | _V[str | None] | _s.UntypedParamRef
+type _InetArg = _pm.InetScalar | _V[_pm.InetScalar] | _V[_pm.InetScalar | None] | _s.UntypedParamRef
+type _JsonArg = _pm.JsonBInput | _V[_pm.JsonBInput] | _s.UntypedParamRef
 type _JsonKey = str | int | _V[str] | _V[int] | _s.UntypedParamRef
 type _StrSeq = Sequence[str] | _V[list[str]] | _P[Sequence[str]] | _s.UntypedParamRef
 type _FDivRhs = _IntOpt | Decimal | _V[Decimal] | _V[Decimal | None]
@@ -295,7 +298,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def array_replace(self, old: object, new: object) -> Expr[list[object]]:
         return self._wt(_ed.arr_mut(self, "array_replace", old, new))
 
-    def json_get(self, key: _JsonKey) -> Expr[JsonValue]:
+    def json_get(self, key: _JsonKey) -> Expr[_pm.JsonValue]:
         n, b = _ed.json_key(self, "->", key)
         return self._mk(n, "jsonb", b)
 
@@ -303,7 +306,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         n, b = _ed.json_key(self, "->>", key)
         return self._mk(n, "text", b)
 
-    def json_contains(self, value: object) -> Expr[bool]:
+    def json_contains(self, value: _Op[T] | _JsonArg) -> Expr[bool]:
         return self._bb("@>", value, "jsonb")
 
     def json_has_key(self, key: _StrArg) -> Expr[bool]:
@@ -331,16 +334,16 @@ class Expr[T](ExprBase, ValueExpr[T]):
         n, b = _ed.typed_bin(self, "||", other, "custom:ltree")
         return self._mk(n, "custom:ltree", b)
 
-    def inet_contained_by(self, other: object) -> Expr[bool]:
+    def inet_contained_by(self, other: _InetArg) -> Expr[bool]:
         return self._bb("<<", other, "cidr")
 
-    def inet_contained_by_or_eq(self, other: object) -> Expr[bool]:
+    def inet_contained_by_or_eq(self, other: _InetArg) -> Expr[bool]:
         return self._bb("<<=", other, "cidr")
 
-    def inet_contains(self, other: object) -> Expr[bool]:
+    def inet_contains(self, other: _InetArg) -> Expr[bool]:
         return self._bb(">>", other, "inet")
 
-    def inet_contains_or_eq(self, other: object) -> Expr[bool]:
+    def inet_contains_or_eq(self, other: _InetArg) -> Expr[bool]:
         return self._bb(">>=", other, "inet")
 
     def op[R](self, operator: InfixOp[R], other: object) -> Expr[R]:
@@ -744,7 +747,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._mk(_ed.window_for(self, partition_by, order_by, frame), self._pg_type)
 
 
-class NamedExpr[T](Expr[T]):
+class NamedExpr[T](Expr[T], NamedExprBase):
     __slots__ = ("_col_ref", "_name")
 
     def __init__(
@@ -758,10 +761,6 @@ class NamedExpr[T](Expr[T]):
     ) -> None:
         super().__init__(node, pg_type=pg_type, slot_binders=slot_binders)
         self._col_ref, self._name = col_ref, _ed.resolve_named_name(node, name, col_ref)
-
-    @property
-    def name(self) -> str:
-        return self._name
 
 
 class AliasedExpr[T](NamedExpr[T]):
@@ -793,6 +792,7 @@ __all__ = [
     "ExprArg",
     "ExprBase",
     "NamedExpr",
+    "NamedExprBase",
     "ValueExpr",
     "coerce_bool_predicate",
 ]

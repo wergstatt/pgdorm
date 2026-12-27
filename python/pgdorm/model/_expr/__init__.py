@@ -98,6 +98,7 @@ from pgdorm.model._expr._expr import (
     ExprArg,
     ExprBase,
     NamedExpr,
+    NamedExprBase,
     ValueExpr,
     coerce_bool_predicate,
 )
@@ -267,6 +268,7 @@ __all__ = [
     "MaxLen",
     "MultipleResultsError",
     "NamedExpr",
+    "NamedExprBase",
     "NoResultError",
     "Numeric",
     "Oid8",

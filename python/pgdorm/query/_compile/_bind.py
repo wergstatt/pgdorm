@@ -175,7 +175,7 @@ def _try_fast_pass_elem_list(
     if (
         canon in _TIMESTAMPTZ_TYPES
         and set(map(type, values)) <= {datetime, _NONE_TYPE}
-        and all(v is None or v.tzinfo is not None for v in values)  # ty: ignore[missing-attribute]
+        and all(v is None or (isinstance(v, datetime) and v.tzinfo is not None) for v in values)
     ):
         return list(values), exact
     return None, exact

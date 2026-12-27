@@ -1,5 +1,6 @@
 """Row-Level Security policy resolution and `pg.policy_of(...)` delegation compiler."""
 
+from collections.abc import Iterable
 from dataclasses import replace
 
 from pgdorm.enums import PolicyCmd
@@ -17,7 +18,9 @@ from pgdorm.model._rules._table_info import set_table_meta, table_info
 def _validate_policy_items(base_name: str, items: object) -> list[Policy]:
     out: list[Policy] = []
     if not isinstance(items, (tuple, list)):
-        items = tuple(items)  # ty: ignore[invalid-argument-type]
+        if not isinstance(items, Iterable):
+            raise TypeError(f"{base_name}.__policies__() must return an iterable of pg.Policy")
+        items = tuple(items)
     for item in items:
         if not isinstance(item, Policy):
             raise TypeError(

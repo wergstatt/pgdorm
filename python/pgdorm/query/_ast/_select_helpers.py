@@ -372,7 +372,7 @@ def _build_cte_pair_eq(cte_obj: AnyCte, left_item: object, right_item: object) -
     if isinstance(right_item, str):
         if not right_item.strip():
             raise TypeError("Unsupported right join column in join_cte(): empty string")
-        r_expr: ExprBase = cte_obj.col(right_item, object)
+        r_expr: ExprBase = cte_obj.col(right_item)
     elif (
         isinstance(right_item, (ColBase, ExprBase)) and type(right_item.node).__name__ == "ColNode"
     ):

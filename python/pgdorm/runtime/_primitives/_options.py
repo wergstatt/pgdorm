@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.enums import CheckStatus, IsolationLevel, PoolMode
-from pgdorm.model import Table
+from pgdorm.model import JsonValue, Role, Table
 from pgdorm.runtime._primitives._wire_types import ExecutedStmtInfo
 
 type PgKeyValue = int | str | UUID | date | datetime | Decimal | bytes
@@ -18,7 +18,10 @@ type AdvisoryLockKey = int | str | tuple[int, int]
 type SettingValue = str | int | float | bool | UUID | Decimal | Enum
 type DurationArg = float | timedelta
 type PasswordProvider = str | Callable[[], str | Awaitable[str]]
-type AfterConnectHook = Callable[[object], Awaitable[None]]
+type AfterConnectHook = Callable[
+    [Any],  # typing-boundary: Connection lives in _exec above _primitives
+    Awaitable[None],
+]
 
 
 class _SettingKey(Protocol):
@@ -137,7 +140,7 @@ class TxOptions:
     read_only: bool | None = None
     deferrable: bool = False
     local_settings: LocalSettings | None = None
-    role: object | None = None
+    role: Role | None = None
     max_savepoints: int = 64
     statement_timeout: timedelta | None = None
     lock_timeout: timedelta | None = None
@@ -188,7 +191,7 @@ class ExplainOptions:
     timing: bool = True
     generic_plan: bool = False
     disable_seqscan: bool = False
-    role: object | None = None
+    role: Role | None = None
     local_settings: LocalSettings | None = None
 
     def __post_init__(self) -> None:
@@ -281,8 +284,8 @@ class DoctorCheck:
     detail: str
     remediation: str | None = None
 
-    def to_dict(self) -> dict[str, object]:
-        base: dict[str, object] = {
+    def to_dict(self) -> dict[str, JsonValue]:
+        base: dict[str, JsonValue] = {
             "name": self.name,
             "status": str(self.status),
             "detail": self.detail,
@@ -304,7 +307,7 @@ class DoctorReport:
     def ok(self) -> bool:
         return all(c.status is not CheckStatus.FAIL for c in self.checks)
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "ok": self.ok,
             "server_version": self.server_version,

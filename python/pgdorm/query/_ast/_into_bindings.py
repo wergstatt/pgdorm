@@ -1,8 +1,8 @@
 """Source-binding computation and outer-join nullability analysis for `.into(...)`."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import get_args, get_origin
+from typing import Protocol, get_args, get_origin
 
 from pgdorm.enums import JoinKind, LateralJoinKind
 from pgdorm.model import (
@@ -357,15 +357,23 @@ def _check_unused_explicit_and_includes(
         )
 
 
+class _BuildIncludeSlotFn(Protocol):
+    def __call__(
+        self, py_name: str, elem_cls: type[object], inc: IncludeSpec, /, *, as_tuple: bool
+    ) -> NestedIncludeSlot: ...
+
+
 def resolve_explicit_columns_with_includes(
     model_cls: type[object],
     columns: Sequence[object],
     includes: Sequence[IncludeSpec],
     outer_aliases: set[str],
     *,
-    is_coll_fn: object,
-    match_inc_fn: object,
-    build_slot_fn: object,
+    is_coll_fn: Callable[[object], tuple[bool, type[object] | None, bool]],
+    match_inc_fn: Callable[
+        [tuple[str, ...], type[object], Sequence[IncludeSpec]], IncludeSpec | None
+    ],
+    build_slot_fn: _BuildIncludeSlotFn,
 ) -> tuple[object, tuple[object, ...], tuple[tuple[IncludeSpec, NestedIncludeSlot], ...]]:
     """Validate 1-to-1 parity between `.columns(...)` + `.include(...)` and `model_cls`."""
     proj_map = _index_explicit_columns(columns)
@@ -380,15 +388,15 @@ def resolve_explicit_columns_with_includes(
     used_inc: set[str] = set()
     field_order: list[str] = []
     for fspec in extract_row_model_field_specs(model_cls):
-        is_coll, elem_cls, as_tuple = is_coll_fn(fspec.annotation)  # ty: ignore[not-callable]
+        is_coll, elem_cls, as_tuple = is_coll_fn(fspec.annotation)
         if is_coll and elem_cls is not None:
-            inc = match_inc_fn(fspec.candidates, elem_cls, includes)  # ty: ignore[not-callable]
+            inc = match_inc_fn(fspec.candidates, elem_cls, includes)
             if inc is None:
                 raise QueryBuildError(
                     f"Field '{fspec.primary_key}' on {model_cls.__name__} "
                     "does not match any .include(...)"
                 )
-            slot = build_slot_fn(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)  # ty: ignore[not-callable]
+            slot = build_slot_fn(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)
             inc_slots.append(slot)
             inc_pairs.append((inc, slot))
             used_inc.add(inc.alias)

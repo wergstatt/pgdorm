@@ -2,6 +2,7 @@
 
 import itertools
 from collections.abc import Callable, Mapping, Sequence
+from typing import cast
 from weakref import WeakKeyDictionary
 
 from pgdorm.testing._factory_graph import (
@@ -226,7 +227,7 @@ class Factory[T: Table](_FactoryBase):
             parent_fac = self._get_parent_factory(parent_cls)
             parent_use = dict(effective_use)
             if "use" in child_ov:
-                parent_use.update(validate_use_arg(child_ov.pop("use")))  # ty: ignore[invalid-argument-type]
+                parent_use.update(validate_use_arg(child_ov.pop("use")))
             next_visiting = visiting if slot.is_self else visiting | {self._table}
             parent_row = await parent_fac._create_one_with_cache(
                 exec_conn, parent_use, child_ov, created_cache, next_visiting
@@ -417,11 +418,12 @@ def make_factory[T: Table](
         raise TypeError(f"defaults must be a Mapping or callable, got {type(defaults).__name__}.")
     if factories is not None and not isinstance(factories, Mapping):
         raise TypeError(f"factories= expects a Mapping, got {type(factories).__name__}.")
-    return Factory(validated, defaults=defaults, factories=factories)  # ty: ignore[invalid-explicit-return]
+    return Factory(validated, defaults=defaults, factories=factories)
 
 
 def _one_shot_factory[T: Table](table: type[T]) -> Factory[T]:
-    return _ONE_SHOT_FACTORIES.setdefault(table, make_factory(table))  # ty: ignore[invalid-explicit-return]
+    # typing-boundary: WeakKeyDictionary cache stores Factory[Table] keyed by type[T]
+    return cast("Factory[T]", _ONE_SHOT_FACTORIES.setdefault(table, make_factory(table)))
 
 
 def build[T: Table](

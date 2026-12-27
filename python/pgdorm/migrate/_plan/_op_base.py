@@ -16,8 +16,8 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TableSnapshot,
 )
-from pgdorm.migrate.enums import DependencyState, HazardLevel
-from pgdorm.model import ColBase, PartitionBounds, Role, Table, TableInfo, TypeTable
+from pgdorm.migrate.enums import DependencyState, HazardLevel, PartitionStrategy
+from pgdorm.model import ColBase, JsonValue, PartitionBounds, Role, Table, TableInfo, TypeTable
 from pgdorm.query._internal import CompiledDdl
 
 _PG_MAX_IDENT_BYTES = 63
@@ -285,8 +285,8 @@ class PartitionSpec:
                 "PartitionSpec requires non-empty `for_values` unless `is_default=True`"
             )
 
-    def to_dict(self) -> dict[str, object]:
-        out: dict[str, object] = {"name": self.name}
+    def to_dict(self) -> dict[str, JsonValue]:
+        out: dict[str, JsonValue] = {"name": self.name}
         if self.is_default:
             out.update({"is_default": True})
         if self.for_values is not None:
@@ -294,7 +294,7 @@ class PartitionSpec:
         return out
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> PartitionSpec:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> PartitionSpec:
         raw_name = data.get("name")
         if raw_name is None:
             raise KeyError("name")
@@ -307,7 +307,11 @@ class PartitionSpec:
 
     @classmethod
     def from_bounds(
-        cls, name: str, bounds: PartitionBounds, *, strategy: object = None
+        cls,
+        name: str,
+        bounds: PartitionBounds,
+        *,
+        strategy: PartitionStrategy | str | None = None,
     ) -> PartitionSpec:
         if not isinstance(bounds, _BoundsToSql):
             raise TypeError(

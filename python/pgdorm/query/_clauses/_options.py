@@ -14,10 +14,18 @@ from pgdorm.enums import (
     RowLockWait,
     SearchOrder,
 )
-from pgdorm.model import AliasedExpr, ColBase, NamedExpr, QueryBuildError, WindowFrame
+from pgdorm.model import (
+    AliasedExpr,
+    ColBase,
+    NamedExpr,
+    NamedExprBase,
+    QueryBuildError,
+    WindowFrame,
+)
 
 type _IntFrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 type FrameBound = FrameBoundKind | tuple[int | float | Decimal | timedelta, FrameOffsetDir]
+type ClauseCol = ColBase | NamedExprBase | str
 
 _BIGINT_MAX = (1 << 63) - 1
 
@@ -75,7 +83,7 @@ class SearchClause:
     """PostgreSQL recursive CTE `SEARCH {DEPTH|BREADTH} FIRST BY ... SET ...` clause."""
 
     order: SearchOrder
-    by: object
+    by: ClauseCol | Sequence[ClauseCol]
     set_col: str
 
     def __post_init__(self) -> None:
@@ -95,7 +103,7 @@ class SearchClause:
 class CycleClause:
     """PostgreSQL recursive CTE `CYCLE ... SET ... USING ...` clause."""
 
-    columns: object
+    columns: ClauseCol | Sequence[ClauseCol]
     set_col: str = "is_cycle"
     using_col: str = "path"
     mark_value: bool | str | int = True
@@ -118,10 +126,10 @@ class CycleClause:
 class StageOptions:
     """Options for temp-table staging (`CREATE TEMP TABLE` + `INSERT` + optional index/ANALYZE)."""
 
-    index_on: tuple[object, ...] = ()
+    index_on: tuple[ColBase | str, ...] = ()
     analyze: bool = True
     by_name: bool = False
-    exclude: Sequence[object] | None = None
+    exclude: Sequence[ColBase | str] | None = None
 
     def __post_init__(self) -> None:
         if self.exclude is not None:

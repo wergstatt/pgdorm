@@ -18,6 +18,7 @@ from pgdorm.runtime._exec._read_pipeline import _MISSING, ReadPipeline
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
     Channel,
+    NotifyPayload,
     PgKeyValue,
     PipeHandle,
     build_advisory_lock_stmt,
@@ -41,12 +42,12 @@ class Pipeline(ReadPipeline):
 
     def add[T](self, stmt: Executable[T]) -> PipeHandle[T]:
         compiled = compile_statement(stmt, search_path=self._search_path)
-        return self._enqueue(stmt, compiled)  # ty: ignore[invalid-explicit-return]
+        return self._enqueue_for(stmt, compiled, PipeHandle[T]())
 
     def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> PipeHandle[V]:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
         compiled = compile_statement(q, search_path=self._search_path)
-        return self._enqueue(q, compiled, unwrap_scalar=True)  # ty: ignore[invalid-explicit-return]
+        return self._enqueue_for(q, compiled, PipeHandle[V](unwrap_scalar=True))
 
     @overload
     def insert[T: Table](
@@ -198,9 +199,9 @@ class Pipeline(ReadPipeline):
     ) -> PipeHandle[Out]: ...
 
     @overload
-    def delete[V](
+    def delete[T: Table, V](
         self,
-        target: BoundCol[Table, V],
+        target: BoundCol[T, V],
         pk_value: V,
         *,
         into: None = None,
@@ -208,9 +209,9 @@ class Pipeline(ReadPipeline):
     ) -> PipeHandle[object]: ...
 
     @overload
-    def delete[V, Out](
+    def delete[T: Table, V, Out](
         self,
-        target: BoundCol[Table, V],
+        target: BoundCol[T, V],
         pk_value: V,
         *,
         into: type[Out],
@@ -299,6 +300,12 @@ class Pipeline(ReadPipeline):
         )
         for q in compiled_batch:
             self._enqueue(None, q, with_handle=False)
+
+    @overload
+    def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+
+    @overload
+    def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
 
     def notify(self, channel: str | Channel[object], payload: object = "") -> None:
         ch_name, wire_payload = resolve_notify(channel, payload)

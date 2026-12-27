@@ -25,6 +25,7 @@ from pgdorm.migrate._catalog._snap_parts import (
 )
 from pgdorm.migrate._catalog._snapshots_hash import compute_schema_canonical_hash
 from pgdorm.migrate.enums import GrantTargetKind, Privilege
+from pgdorm.model import JsonValue
 
 
 def _parse_policy_entries(raw: object) -> tuple[PolicySnapshot, ...]:
@@ -53,14 +54,14 @@ class RoleSnapshot:
     def __post_init__(self) -> None:
         object.__setattr__(self, "members", tuple(sorted(set(self.members))))
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [("name", to_json_value(self.name))]
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [("name", to_json_value(self.name))]
         if self.members:
             entries.append(("members", to_json_value(self.members)))
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> RoleSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> RoleSnapshot:
         raw_members = data.get("members", ())
         members = expect_str_seq(raw_members, "members") if raw_members else ()
         return cls(name=str(require_key(data, "name")), members=members)
@@ -88,8 +89,8 @@ class GrantSnapshot:
         object.__setattr__(self, "role", role)
         object.__setattr__(self, "privileges", tuple(dict.fromkeys(privs)))
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [
             ("role", to_json_value(self.role)),
             ("target_kind", str(self.target_kind.value)),
             ("schema", to_json_value(self.schema)),
@@ -100,7 +101,7 @@ class GrantSnapshot:
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> GrantSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> GrantSnapshot:
         raw_kind = require_key(data, "target_kind")
         kind = (
             raw_kind
@@ -158,8 +159,8 @@ class TableSnapshot:
     def pk_columns(self) -> tuple[str, ...]:
         return self.primary_key_columns
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [
             ("name", to_json_value(self.name)),
             ("columns", [c.to_dict() for c in self.columns]),
             ("primary_key_columns", to_json_value(self.primary_key_columns)),
@@ -192,7 +193,7 @@ class TableSnapshot:
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> TableSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> TableSnapshot:
         raw_part = data.get("partition_by")
         part: PartitionSnapshot | None = None
         if raw_part is not None:
@@ -300,8 +301,8 @@ class SchemaSnapshot:
     def canonical_hash(self) -> str:
         return compute_schema_canonical_hash(self)
 
-    def to_dict(self) -> dict[str, object]:
-        entries: list[tuple[str, object]] = [
+    def to_dict(self) -> dict[str, JsonValue]:
+        entries: list[tuple[str, JsonValue]] = [
             ("schema", to_json_value(self.schema)),
             ("schemas", to_json_value(self.schemas)),
             ("tables", {k: v.to_dict() for k, v in sorted(self.tables.items())}),
@@ -314,7 +315,7 @@ class SchemaSnapshot:
         return dict(entries)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> SchemaSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> SchemaSnapshot:
         raw_tables = data.get("tables", {})
         if not isinstance(raw_tables, Mapping):
             raise TypeError("Expected mapping for 'tables'")

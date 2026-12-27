@@ -80,18 +80,18 @@ def _dedup_symbols(items: Sequence[SymbolMatch]) -> list[SymbolMatch]:
 def _collect_neighbor_hits(
     ws: ResolvedWorkspace,
     wid: int,
-    rows: Sequence[tuple[object, ...]],
+    rows: Sequence[tuple[str, str, str, int, int]],
     key_set: set[str],
     out: list[tuple[str, str, int]],
 ) -> None:
     for fp, src, tgt, ek_id, ln in rows:
-        ek_int = int(ek_id)  # ty: ignore[invalid-argument-type]
+        ek_int = int(ek_id)
         if is_masked_base_row(ws, wid, str(fp)) or ek_int in _SKIP_NEIGHBOR_EDGES:
             continue
         src_s, tgt_s = str(src), str(tgt)
         peer = src_s if (tgt_s in key_set and src_s not in key_set) else tgt_s
         if peer not in key_set:
-            out.append((peer, edge_kind_name(ek_int), int(ln)))  # ty: ignore[invalid-argument-type]
+            out.append((peer, edge_kind_name(ek_int), int(ln)))
 
 
 async def _fetch_neighbors(

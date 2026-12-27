@@ -7,7 +7,6 @@ import warnings
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from enum import IntEnum
 from typing import Self
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
@@ -15,7 +14,7 @@ from uuid import uuid4
 from pgdorm.testing._root import pgd
 from pgdorm.typing import FrozenRegistry, Pool, PoolMode, Registry, SqlCoverageRecorder, Table
 
-type _TableOrType = type[Table | IntEnum]
+type _TableOrType = type[Table | pgd.TypeTable]
 type _SchemaInput = Registry | FrozenRegistry | Sequence[_TableOrType]
 type _SetupCallback = Callable[[Pool], Awaitable[None]]
 

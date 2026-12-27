@@ -2,11 +2,11 @@
 
 import json
 from collections.abc import Sequence
-from typing import overload
+from typing import cast, overload
 
 from pgdorm.enums import JsonMode
 from pgdorm.model import MultipleResultsError, NoResultError
-from pgdorm.query import CompiledQuery
+from pgdorm.query import CompiledQuery, Executable
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
@@ -25,6 +25,7 @@ from pgdorm.runtime._exec._exec_helpers import (
 )
 from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_on_conn
 from pgdorm.runtime._primitives import (
+    ColumnDesc,
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
@@ -44,7 +45,7 @@ from pgdorm.runtime._primitives import (
 
 
 def compile_for_pool(stmt: object, search_path: str | None) -> CompiledQuery:
-    return compile_statement(stmt, search_path=search_path)  # ty: ignore[invalid-argument-type]
+    return compile_statement(stmt, search_path=search_path)
 
 
 def check_one[T](
@@ -82,11 +83,21 @@ def check_one_or_none[T](
     return pick_one_or_none(rows, ctx=ctx)
 
 
-def hydrate_result(res: WireStmtResult, stmt: object) -> list[object]:
+def hydrate_rows_typed[T](
+    rows: list[object],
+    columns: tuple[ColumnDesc, ...],
+    *,
+    target: object = None,
+) -> list[T]:
+    # typing-boundary: hydrated rows match Executable[T] result type
+    return cast("list[T]", hydrate_rows(rows, columns, target=target))
+
+
+def hydrate_result[T](res: WireStmtResult, stmt: Executable[T]) -> list[T]:
     target = hydration_target(stmt)
     if target is None and hasattr(stmt, "__pg_nested_plan__"):
         target = stmt
-    return hydrate_rows(res.rows, res.columns, target=target)
+    return hydrate_rows_typed(res.rows, res.columns, target=target)
 
 
 def _row_factory_for_stmt(stmt: object, *, client_json: bool = False) -> RowFactoryBuilder | None:

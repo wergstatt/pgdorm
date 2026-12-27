@@ -29,6 +29,7 @@ from pgdorm.migrate._exec._ledger import (
 )
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
+    MigrationTablesArg,
     PlannedMigrationUpgrade,
     UpgradeDryRunPlan,
     UpgradeStepGroup,
@@ -47,7 +48,7 @@ from pgdorm.migrate._plan import (
     verify_migration_chain,
 )
 from pgdorm.migrate.enums import MigrationStatusEnum
-from pgdorm.model import TableInfo
+from pgdorm.model import AnyTable, Extension, Grant, Role, Table, TableInfo, TypeTable
 from pgdorm.runtime import Pool, ReadPool
 
 __all__ = [
@@ -62,18 +63,30 @@ __all__ = [
 
 def _unpack_tables_arg(
     raw: object,
-) -> tuple[tuple[type, ...], tuple[object, ...], tuple[object, ...], tuple[object, ...]]:
+) -> tuple[
+    tuple[AnyTable, ...],
+    tuple[Role, ...],
+    tuple[Grant, ...],
+    tuple[Extension | str, ...],
+]:
     if isinstance(raw, HasTablesProto) and not isinstance(raw, type):
         return (
-            tuple(t for t in raw.tables if isinstance(t, type)),
+            tuple(
+                t for t in raw.tables if isinstance(t, type) and issubclass(t, (Table, TypeTable))
+            ),
             tuple(raw.roles) if isinstance(raw, HasRolesProto) else (),
             tuple(raw.grants) if isinstance(raw, HasGrantsProto) else (),
             tuple(raw.extensions) if isinstance(raw, HasExtensionsProto) else (),
         )
-    if isinstance(raw, type):
+    if isinstance(raw, type) and issubclass(raw, (Table, TypeTable)):
         return ((raw,), (), (), ())
     if isinstance(raw, Iterable):
-        return (tuple(t for t in raw if isinstance(t, type)), (), (), ())
+        return (
+            tuple(t for t in raw if isinstance(t, type) and issubclass(t, (Table, TypeTable))),
+            (),
+            (),
+            (),
+        )
     return ((), (), (), ())
 
 
@@ -93,7 +106,7 @@ async def introspect_schema(
     ignore_tables: frozenset[str] = frozenset(),
     type_tables: Sequence[type] = (),
     tracked_roles: frozenset[str] = frozenset(),
-    roles: Sequence[object] = (),
+    roles: Sequence[Role | str] = (),
 ) -> SchemaSnapshot:
     """Introspect one or more PostgreSQL schemas into a `SchemaSnapshot`."""
     prim = _first_schema(str(schema or _pool_search_path(pool) or "public"))
@@ -124,7 +137,7 @@ def _align_recorded_type_seeds(recorded: SchemaSnapshot, desired: SchemaSnapshot
 async def check_drift(
     pool: ReadPool,
     *,
-    tables: object = (),
+    tables: MigrationTablesArg = (),
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
     ignore_tables: frozenset[str] = frozenset(),
@@ -362,7 +375,7 @@ async def _plan_migration_core(
 
 async def plan_migration(
     pool: Pool,
-    tables: object = (),
+    tables: MigrationTablesArg = (),
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
@@ -389,7 +402,7 @@ async def plan_upgrade(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: object = (),
+    tables: MigrationTablesArg = (),
     to: str | None = None,
     policy: MigrationPolicy | None = None,
 ) -> UpgradeDryRunPlan:

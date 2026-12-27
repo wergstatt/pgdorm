@@ -23,6 +23,7 @@ from pgdorm.migrate._exec._ledger import (
 from pgdorm.migrate._exec._ledger_queries import _is_missing_ledger_error
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
+    MigrationTablesArg,
     PlanRunContext,
     infer_target_schema,
     resolve_managed_schemas,
@@ -363,7 +364,7 @@ async def upgrade_schema(
     *,
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
-    tables: object = None,
+    tables: MigrationTablesArg = None,
     to: str | None = None,
     target_version: str | None = None,
     policy: MigrationPolicy | None = None,

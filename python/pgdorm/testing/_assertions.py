@@ -345,7 +345,25 @@ def _serialize_list_val(data: list[object], indent: str = "") -> str:
     return _serialize_list(data, indent)
 
 
-def make_syrupy_extension() -> type[object]:
+class _SyrupyExtensionProto(Protocol):
+    @classmethod
+    def get_snapshot_name(
+        cls,
+        *,
+        test_location: object,
+        index: str | int = "",
+    ) -> str: ...
+    def serialize(
+        self,
+        data: object,
+        *,
+        exclude: object = None,
+        include: object = None,
+        matcher: object = None,
+    ) -> str: ...
+
+
+def make_syrupy_extension() -> type[_SyrupyExtensionProto]:
     try:
         amber_mod = importlib.import_module("syrupy.extensions.amber")
     except ImportError as exc:

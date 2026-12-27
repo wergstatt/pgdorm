@@ -25,7 +25,7 @@ from pgdorm.migrate._plan._op_base import (
     set_fields,
 )
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode, PolicyCmd
-from pgdorm.model import BoolPredicate, Expr, ExprBase, Policy, Role
+from pgdorm.model import BoolPredicate, Expr, ExprBase, JsonValue, Policy, Role
 from pgdorm.query._internal import CompiledDdl
 
 
@@ -432,7 +432,7 @@ class CreatePolicy:
     def from_snapshot(cls, table: TableRef, policy: PolicySnapshot) -> CreatePolicy:
         return cls(table=table, policy=policy)
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {"op_kind": self.op_kind, "table": self.table, "policy": self.policy.to_dict()}
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:

@@ -517,6 +517,8 @@ def test_fields_rules_and_schema_edge_cases() -> None:
         pol_m._check_rls_bool_args(Guest, "yes", None)
     with pytest.raises(TypeError):
         pol_m._check_rls_bool_args(Guest, None, "yes")
+    with pytest.raises(TypeError):
+        pol_m._validate_policy_items("Guest", 123)
     role = Role("app_ro")
     assert (role == "nope") is False
     with pytest.raises(SchemaLintError):

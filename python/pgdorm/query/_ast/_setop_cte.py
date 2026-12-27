@@ -33,7 +33,9 @@ from pgdorm.query._ast._sources import (
     SelectLike,
     WriteCte,
     _T_co,
+    dc_replace,
     is_concrete_table,
+    retype_replace,
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import (
@@ -116,20 +118,20 @@ class _QueryMetaMixin:
     def tag(self, op_tag: str) -> Self:
         if not isinstance(op_tag, str) or not op_tag.strip():
             raise QueryBuildError("tag() requires a non-empty operation name")
-        return replace(self, op_tag=op_tag.strip())  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, op_tag=op_tag.strip())
 
     def timeout(self, duration: float | timedelta) -> Self:
-        return replace(self, timeout_ms=validate_timeout_ms(duration))  # ty: ignore[invalid-argument-type]
+        return dc_replace(self, timeout_ms=validate_timeout_ms(duration))
 
     def allow_seq_scan(self, *, reason: str) -> Self:
-        return replace(
-            self,  # ty: ignore[invalid-argument-type]
+        return dc_replace(
+            self,
             allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError),
         )
 
     def allow_unprobeable(self, *, reason: str) -> Self:
-        return replace(
-            self,  # ty: ignore[invalid-argument-type]
+        return dc_replace(
+            self,
             unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError),
         )
 
@@ -192,7 +194,7 @@ class SetOp(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
 
     def into[M](self, model_cls: type[M]) -> SetOp[M]:
         cls = validate_into_model_cls(model_cls)
-        return replace(self, into_target=wrap_flat_into_target(cls, _col_map_for_into(self)))  # ty: ignore[invalid-explicit-return]
+        return retype_replace(self, into_target=wrap_flat_into_target(cls, _col_map_for_into(self)))
 
 
 def union[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]:
@@ -234,7 +236,7 @@ class WithQuery(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP0
     def into[M](self, model_cls: type[M]) -> WithQuery[M]:
         cls = validate_into_model_cls(model_cls)
         col_map = _col_map_for_into(self.query)
-        return replace(self, into_target=wrap_flat_into_target(cls, col_map))  # ty: ignore[invalid-explicit-return]
+        return retype_replace(self, into_target=wrap_flat_into_target(cls, col_map))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -252,7 +254,7 @@ class WriteWithQuery(_QueryMetaMixin, Executable[_T_co], Generic[_T_co]):  # noq
     def into[M](self, model_cls: type[M]) -> WriteWithQuery[M]:
         cls = validate_into_model_cls(model_cls)
         col_map = _col_map_for_into(self.query)
-        return replace(self, into_target=wrap_flat_into_target(cls, col_map))  # ty: ignore[invalid-explicit-return]
+        return retype_replace(self, into_target=wrap_flat_into_target(cls, col_map))
 
 
 @overload
@@ -333,13 +335,15 @@ def _validate_rec_search_cycle(
     if search is not None:
         if not isinstance(search, SearchClause):
             raise TypeError(f"search= expects a SearchClause, got {type(search).__name__}")
-        _check_clause_cols_in_base(base_proj, search.by, "SEARCH")  # ty: ignore[invalid-argument-type]
+        assert isinstance(search.by, tuple)
+        _check_clause_cols_in_base(base_proj, search.by, "SEARCH")
         _check_clause_out_col(proj, search.set_col, "SEARCH")
         proj[search.set_col] = "text"
     if cycle is not None:
         if not isinstance(cycle, CycleClause):
             raise TypeError(f"cycle= expects a CycleClause, got {type(cycle).__name__}")
-        _check_clause_cols_in_base(base_proj, cycle.columns, "CYCLE")  # ty: ignore[invalid-argument-type]
+        assert isinstance(cycle.columns, tuple)
+        _check_clause_cols_in_base(base_proj, cycle.columns, "CYCLE")
         _check_clause_out_col(proj, cycle.set_col, "CYCLE")
         _check_clause_out_col(proj, cycle.using_col, "CYCLE")
         proj[cycle.set_col], proj[cycle.using_col] = "bool", "text[]"

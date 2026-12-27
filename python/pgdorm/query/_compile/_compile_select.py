@@ -14,6 +14,8 @@ from pgdorm.model import (
     UntypedParamRef,
 )
 from pgdorm.query._ast import (
+    AnyCte,
+    AnyTableLike,
     Cte,
     CteRef,
     FuncSource,
@@ -285,14 +287,16 @@ def _render_proj_item(writer: SqlWriter, item: object) -> str:
     return writer.render_expr(item)
 
 
-def _render_from_source(writer: SqlWriter, src: object) -> str:
+def _render_from_source(
+    writer: SqlWriter, src: AnyTableLike | AnyCte | UnnestSource | FuncSource
+) -> str:
     if isinstance(src, UnnestSource):
         return render_unnest_source(writer, src)
     if isinstance(src, FuncSource):
         return _render_func_from(writer, src)
     if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
         return quote_ident(src.name)
-    return writer.format_table_ref(src)  # ty: ignore[invalid-argument-type]
+    return writer.format_table_ref(src)
 
 
 def _render_func_from(writer: SqlWriter, src: FuncSource) -> str:

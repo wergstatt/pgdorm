@@ -1,7 +1,7 @@
 """Build a normalized `SchemaSnapshot` from `pgdorm.Table` / `TypeTable` / `Registry` models."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import GeneratedMode
@@ -38,6 +38,7 @@ from pgdorm.model import (
     FrozenRegistry,
     Grant,
     Registry,
+    RegistryItem,
     ResolvedForeignKey,
     ResolvedPolicy,
     Role,
@@ -670,12 +671,12 @@ def _resolve_schemas(
 
 
 def snapshot_from_tables(
-    *tables: object,
+    *tables: RegistryItem | Iterable[RegistryItem],
     schema: str = "public",
     schemas: Sequence[str] | None = None,
-    roles: Sequence[object] = (),
-    grants: Sequence[object] = (),
-    extensions: Sequence[object] = (),
+    roles: Sequence[Role | RoleSnapshot | str] = (),
+    grants: Sequence[Grant | GrantSnapshot] = (),
+    extensions: Sequence[Extension | str] = (),
 ) -> SchemaSnapshot:
     """Build a normalized `SchemaSnapshot` from `Table`/`TypeTable` or `Registry` objects."""
     raw_tables, reg_roles, reg_grants, reg_exts = _flatten_tables(tables)
