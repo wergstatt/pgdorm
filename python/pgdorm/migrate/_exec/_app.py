@@ -1,0 +1,422 @@
+"""`MigrationApp`: single-source app binding models, schemas, migrations, and policy."""
+
+from collections.abc import Sequence
+from dataclasses import replace
+from pathlib import Path
+
+from pgdorm.migrate._catalog import (
+    PGDORM_SCHEMA,
+    DriftReport,
+    HistoryDivergenceError,
+    MigrationError,
+    MigrationPlan,
+)
+from pgdorm.migrate._exec._adopt import adopt_schema
+from pgdorm.migrate._exec._ledger import (
+    LegacyMigrationRecord,
+    MigrationRecord,
+    adopted_history,
+    migration_history,
+)
+from pgdorm.migrate._exec._policy import (
+    AdoptOptions,
+    AdoptResult,
+    LockPolicy,
+    MigrationPolicy,
+    UpgradeDryRunPlan,
+)
+from pgdorm.migrate._exec._runner import (
+    _validate_migration_entries,
+    baseline_schema,
+    sync_schema,
+)
+from pgdorm.migrate._exec._upgrade import upgrade_schema
+from pgdorm.migrate._exec._verify import (
+    _unpack_tables_arg,
+    check_drift,
+    plan_migration,
+    plan_upgrade,
+)
+from pgdorm.migrate._plan import Migration, discover_migrations, verify_migration_chain
+from pgdorm.runtime import Pool, ReadPool
+
+
+def _resolve_registry_schemas(registry: object) -> tuple[str, ...]:
+    if registry is None:
+        return ()
+    attr = getattr(registry, "schemas", None)
+    raw = attr() if callable(attr) else (attr or ())
+    return tuple(str(s) for s in raw)
+
+
+def _clean_app_schemas(raw_schemas: Sequence[str]) -> tuple[str, ...]:
+    cleaned: list[str] = []
+    for s in raw_schemas:
+        cs = s.strip()
+        if not cs:
+            raise ValueError("MigrationApp.schemas entries must be non-empty strings")
+        if cs == PGDORM_SCHEMA or cs.startswith("pg_"):
+            raise ValueError(f"Schema '{cs}' is reserved and cannot be managed by MigrationApp")
+        if cs not in cleaned:
+            cleaned.append(cs)
+    if not cleaned:
+        raise ValueError(
+            "MigrationApp requires at least one explicit schema (pass schema=, schemas=, "
+            "or a pg.Registry)"
+        )
+    return tuple(cleaned)
+
+
+def _validate_app_tables(tables: Sequence[type], managed: tuple[str, ...], prim: str) -> None:
+    for tbl in tables:
+        if (
+            getattr(tbl, "__pg_abstract__", False)
+            or getattr(tbl, "__pg_temp__", None) is not None
+            or getattr(tbl, "__pg_temp_mode__", None) is not None
+            or getattr(tbl, "__pg_read_only__", False)
+        ):
+            continue
+        tsch = str(getattr(tbl, "__pg_schema__", None) or prim)
+        if tsch not in managed:
+            tname = getattr(tbl, "__pg_table__", getattr(tbl, "__name__", str(tbl)))
+            raise MigrationError(f"Table {tsch}.{tname} is outside MigrationApp.schemas {managed}")
+
+
+class MigrationApp:
+    """Single-source migration app binding models/Registry, schemas, migrations, and policy."""
+
+    def __init__(
+        self,
+        registry: object = None,
+        *,
+        tables: Sequence[type] = (),
+        schema: str | None = None,
+        schemas: Sequence[str] = (),
+        migrations: Sequence[Migration] = (),
+        migrations_dir: Path | str | None = None,
+        policy: MigrationPolicy | None = None,
+        extensions: Sequence[object] = (),
+    ) -> None:
+        if policy is not None and not isinstance(policy, MigrationPolicy):
+            raise TypeError(f"policy must be a MigrationPolicy, got {type(policy).__name__}")
+        if registry is not None and not (
+            hasattr(registry, "tables") and not isinstance(registry, type)
+        ):
+            raise TypeError(
+                "MigrationApp positional argument must be a pg.Registry or FrozenRegistry; "
+                f"pass tables=(...) as a keyword argument instead of {type(registry).__name__}"
+            )
+        validated_migs = _validate_migration_entries(migrations, caller="MigrationApp()")
+        verify_migration_chain(validated_migs)
+        reg_tbls, roles, grants, reg_exts = (
+            _unpack_tables_arg(registry) if registry is not None else ((), (), (), ())
+        )
+        extra_tbls = (tables,) if isinstance(tables, type) else tuple(tables)
+        tbls = tuple(dict.fromkeys((*reg_tbls, *extra_tbls)))
+        self.tables = tbls
+        self.roles = roles
+        self.grants = grants
+        raw_exts = [str(getattr(e, "name", e)).strip() for e in (*reg_exts, *extensions)]
+        self.extensions = tuple(dict.fromkeys(e for e in raw_exts if e))
+        self.migrations = validated_migs
+        self.migrations_dir = Path(migrations_dir) if migrations_dir is not None else None
+
+        explicit_schemas = (
+            *schemas,
+            *(policy.schemas if policy else ()),
+            *_resolve_registry_schemas(registry),
+        )
+        raw_schemas = explicit_schemas or ((schema,) if schema is not None else ())
+        managed = _clean_app_schemas(raw_schemas)
+        prim = schema.strip() if schema is not None else managed[0]
+        if prim not in managed:
+            raise ValueError(f"Primary schema '{prim}' must be listed in MigrationApp.schemas")
+        _validate_app_tables(tbls, managed, prim)
+        self.schema = prim
+        self.schemas = managed
+        self.policy = replace(policy or MigrationPolicy(), schemas=managed)
+
+    @property
+    def migrations_path(self) -> Path | None:
+        return self.migrations_dir
+
+    def _schema_source(self) -> object:
+        if not self.roles and not self.extensions:
+            return self.tables
+        from pgdorm.model import Registry  # noqa: PLC0415
+
+        return Registry(
+            *self.tables,
+            roles=self.roles,  # ty: ignore[invalid-argument-type]
+            extensions=self.extensions,
+        )
+
+    @staticmethod
+    def _require_write_pool(pool: object) -> None:
+        ro_flag = getattr(pool, "read_only", False)
+        is_ro = isinstance(ro_flag, bool) and ro_flag
+        if not (hasattr(pool, "transaction") and callable(pool.transaction)) or is_ro:
+            raise TypeError(
+                f"MigrationApp requires a read-write `pgdorm.Pool`, got {type(pool).__name__}"
+            )
+
+    @property
+    def online(self) -> bool:
+        return self.policy.online
+
+    @property
+    def ignore_tables(self) -> frozenset[str]:
+        return self.policy.ignore_tables
+
+    @property
+    def lock_policy(self) -> LockPolicy:
+        return self.policy.lock_policy
+
+    def _effective_policy(self, override: MigrationPolicy | None = None) -> MigrationPolicy:
+        if override is None:
+            return self.policy
+        return MigrationPolicy(
+            online=override.online,
+            verify_checksums=override.verify_checksums and self.policy.verify_checksums,
+            allow_destructive=override.allow_destructive or self.policy.allow_destructive,
+            allow_breaking=override.allow_breaking or self.policy.allow_breaking,
+            allow_drift=override.allow_drift or self.policy.allow_drift,
+            allow_newer_migrations=(
+                override.allow_newer_migrations or self.policy.allow_newer_migrations
+            ),
+            schemas=override.schemas or self.policy.schemas,
+            ignore_tables=self.policy.ignore_tables | override.ignore_tables,
+            lock_policy=override.lock_policy,
+        )
+
+    def resolve_migrations(self, migrations_dir: Path | str | None = None) -> tuple[Migration, ...]:
+        if migrations_dir is not None:
+            p = Path(migrations_dir)
+            if not p.is_dir():
+                raise MigrationError(f"Migrations directory does not exist: {p}")
+            return discover_migrations(p)
+        if self.migrations:
+            return self.migrations
+        if self.migrations_dir is not None and self.migrations_dir.is_dir():
+            return discover_migrations(self.migrations_dir)
+        return ()
+
+    def plan_offline(
+        self,
+        *,
+        title: str = "migration",
+        schema: str | None = None,
+        migrations: Sequence[Migration] | None = None,
+        migrations_dir: Path | str | None = None,
+        from_empty: bool = False,
+        online: bool | None = None,
+        renames: Sequence[str] = (),
+        rename_tables: Sequence[str] = (),
+    ) -> MigrationPlan:
+        """Compute a `MigrationPlan` offline by replaying migrations (or from empty) vs models."""
+        from pgdorm.migrate._catalog import SchemaSnapshot, snapshot_from_tables  # noqa: PLC0415
+        from pgdorm.migrate._plan import (  # noqa: PLC0415
+            apply_rename_overrides,
+            compile_plan,
+            diff_snapshots,
+            replay_migrations_to_snapshot,
+        )
+
+        prim = schema or self.schema
+        schemas = self.schemas
+        desired = snapshot_from_tables(
+            *self.tables,
+            schema=prim,
+            schemas=schemas,
+            roles=self.roles,
+            grants=self.grants,
+            extensions=self.extensions,
+        )
+        managed_set = set(schemas)
+        for tbl in desired.tables.values():
+            for fk in tbl.foreign_keys:
+                ref_sch = fk.ref_schema or prim
+                if ref_sch not in managed_set:
+                    raise MigrationError(
+                        f"Closed-world FK boundary violation (OUTWARD): FK '{fk.name}' on "
+                        f"{tbl.name} references {ref_sch}.{fk.ref_table} outside managed "
+                        f"schemas {schemas}"
+                    )
+        if from_empty:
+            current = SchemaSnapshot(schema=prim, tables={})
+        else:
+            migs = (
+                _validate_migration_entries(migrations, caller="MigrationApp.plan_offline()")
+                if migrations is not None
+                else self.resolve_migrations(migrations_dir)
+            )
+            current = replay_migrations_to_snapshot(migs, schema=prim)
+        ops = diff_snapshots(current, desired)
+        if renames or rename_tables:
+            ops = apply_rename_overrides(
+                ops,
+                renames=renames,
+                rename_tables=rename_tables,
+                schema=prim,
+                current=current,
+            )
+        eff_online = self.policy.online if online is None else online
+        return compile_plan(
+            ops,
+            schema=prim,
+            title=title,
+            online=eff_online,
+            current_snapshot=None,
+            target_snapshot=None,
+        )
+
+    async def plan(
+        self,
+        pool: Pool,
+        *,
+        schema: str | None = None,
+        title: str = "migration",
+        policy: MigrationPolicy | None = None,
+    ) -> MigrationPlan:
+        self._require_write_pool(pool)
+        return await plan_migration(
+            pool,
+            self._schema_source(),
+            schema=schema or self.schema,
+            title=title,
+            policy=self._effective_policy(policy),
+        )
+
+    async def sync(
+        self,
+        pool: Pool,
+        *,
+        schema: str | None = None,
+        title: str = "sync",
+        policy: MigrationPolicy | None = None,
+    ) -> MigrationRecord | None:
+        self._require_write_pool(pool)
+        return await sync_schema(
+            pool,
+            self._schema_source(),
+            schema=schema or self.schema,
+            title=title,
+            policy=self._effective_policy(policy),
+        )
+
+    async def upgrade(
+        self,
+        pool: Pool,
+        *,
+        schema: str | None = None,
+        migrations: Sequence[Migration] | None = None,
+        migrations_dir: Path | str | None = None,
+        target_version: str | None = None,
+        policy: MigrationPolicy | None = None,
+    ) -> list[MigrationRecord]:
+        self._require_write_pool(pool)
+        migs = (
+            _validate_migration_entries(migrations, caller="MigrationApp.upgrade()")
+            if migrations is not None
+            else self.resolve_migrations(migrations_dir)
+        )
+        return await upgrade_schema(
+            pool,
+            migs,
+            schema=schema or self.schema,
+            tables=self._schema_source(),
+            target_version=target_version,
+            policy=self._effective_policy(policy),
+        )
+
+    async def plan_upgrade(
+        self,
+        pool: Pool,
+        *,
+        schema: str | None = None,
+        migrations: Sequence[Migration] | None = None,
+        migrations_dir: Path | str | None = None,
+        policy: MigrationPolicy | None = None,
+    ) -> UpgradeDryRunPlan:
+        self._require_write_pool(pool)
+        migs = (
+            _validate_migration_entries(migrations, caller="MigrationApp.plan_upgrade()")
+            if migrations is not None
+            else self.resolve_migrations(migrations_dir)
+        )
+        return await plan_upgrade(
+            pool,
+            migs,
+            schema=schema or self.schema,
+            tables=self._schema_source(),
+            policy=self._effective_policy(policy),
+        )
+
+    async def check_drift(
+        self,
+        pool: Pool,
+        *,
+        schema: str | None = None,
+        ignore_tables: frozenset[str] = frozenset(),
+    ) -> DriftReport:
+        self._require_write_pool(pool)
+        return await check_drift(
+            pool,
+            tables=self._schema_source(),
+            schema=schema or self.schema,
+            schemas=self.schemas,
+            ignore_tables=self.ignore_tables | ignore_tables,
+        )
+
+    async def baseline(
+        self,
+        pool: Pool,
+        *,
+        schema: str | None = None,
+        as_of: str | Migration | None = None,
+        title: str = "baseline",
+        policy: MigrationPolicy | None = None,
+    ) -> MigrationRecord:
+        as_of_ver = as_of.version if isinstance(as_of, Migration) else as_of
+        ver: str | None = None
+        if as_of_ver is not None:
+            migs = self.resolve_migrations()
+            if not any(m.version == as_of_ver for m in migs):
+                raise HistoryDivergenceError(
+                    f"Baseline version '{as_of_ver}' not found in app.migrations"
+                )
+            ver = as_of_ver
+        self._require_write_pool(pool)
+        return await baseline_schema(
+            pool,
+            self._schema_source(),
+            schema=schema or self.schema,
+            version=ver,
+            as_of=as_of if isinstance(as_of, Migration) else None,
+            title=title,
+            policy=self._effective_policy(policy),
+        )
+
+    async def adopt(
+        self,
+        pool: Pool,
+        *,
+        source: str,
+        schema: str | None = None,
+        options: AdoptOptions | None = None,
+    ) -> AdoptResult:
+        return await adopt_schema(
+            pool,
+            self._schema_source(),
+            source=source,
+            schema=schema or self.schema,
+            options=options,
+        )
+
+    async def history(self, pool: ReadPool, *, schema: str | None = None) -> list[MigrationRecord]:
+        return await migration_history(pool, schema=schema or self.schema)
+
+    async def adopted(
+        self, pool: ReadPool, *, schema: str | None = None
+    ) -> list[LegacyMigrationRecord]:
+        return await adopted_history(pool, schema=schema or self.schema)

@@ -1,0 +1,230 @@
+"""Batch grouping, pipelined flushing, concurrent role race recovery, and step execution."""
+
+import re
+from collections.abc import Sequence
+
+from pgdorm.migrate._catalog import (
+    DdlAction,
+    MigrationError,
+    MigrationStep,
+    PythonAction,
+    QueryAction,
+)
+from pgdorm.migrate._exec._partition_index import (
+    check_or_clean_concurrent_index,
+    execute_online_partitioned_index,
+)
+from pgdorm.migrate._plan import PlanOp, normalize_migration_ops
+from pgdorm.runtime import Pool
+
+_ADD_NN_NV_RE = re.compile(
+    r"ALTER\s+TABLE\s+(\S+)\s+ADD\s+CONSTRAINT\s+(\S+)\s+NOT\s+NULL\s+(\S+)\s+NOT\s+VALID",
+    re.IGNORECASE,
+)
+_VALIDATE_CON_RE = re.compile(
+    r"ALTER\s+TABLE\s+(\S+)\s+VALIDATE\s+CONSTRAINT\s+(\S+)",
+    re.IGNORECASE,
+)
+
+
+def parse_add_nn_nv(sql: str) -> tuple[str, str, str] | None:
+    """Parse `(table, constraint, column)` from `ADD CONSTRAINT ... NOT NULL ... NOT VALID`."""
+    m = _ADD_NN_NV_RE.search(sql)
+    if m is None:
+        return None
+    return m.group(1), m.group(2), m.group(3)
+
+
+def parse_validate_con(sql: str) -> tuple[str, str] | None:
+    """Parse `(table, constraint)` from `ALTER TABLE ... VALIDATE CONSTRAINT ...`."""
+    m = _VALIDATE_CON_RE.search(sql)
+    if m is None:
+        return None
+    return m.group(1), m.group(2)
+
+
+def is_duplicate_role_error(exc: Exception) -> bool:
+    """Return True when `exc` is PG `42710` duplicate_object or `pg_authid` 23505 race."""
+    sqlstate = getattr(exc, "sqlstate", "")
+    if sqlstate == "42710":
+        return True
+    if sqlstate == "23505":
+        cname = getattr(exc, "constraint_name", None)
+        if cname == "pg_authid_rolname_index":
+            return True
+        msg = f"{getattr(exc, 'message', '')} {exc}"
+        if "pg_authid_rolname_index" in msg:
+            return True
+    return False
+
+
+async def run_idempotent_create_role(pool: object, ddl: object) -> None:
+    """Execute a `CREATE ROLE` DDL statement, tolerating concurrent creation races."""
+    try:
+        sp = getattr(pool, "savepoint", None)
+        if callable(sp):
+            async with sp():
+                await _exec_ddl_on(pool, ddl)
+        else:
+            await _exec_ddl_on(pool, ddl)
+    except Exception as exc:
+        if is_duplicate_role_error(exc):
+            return
+        raise
+
+
+_STRUCTURAL_BARRIERS: frozenset[str] = frozenset(
+    {
+        "rename_table",
+        "rename_column",
+        "alter_column_type",
+        "drop_table",
+        "drop_schema",
+    }
+)
+
+
+def _flush_tx_group(
+    groups: list[tuple[bool, list[tuple[int, MigrationStep]]]],
+    current_tx: list[tuple[int, MigrationStep]],
+) -> None:
+    if current_tx:
+        groups.append((True, list(current_tx)))
+        current_tx.clear()
+
+
+def _group_steps(
+    steps: Sequence[MigrationStep],
+) -> list[tuple[bool, list[tuple[int, MigrationStep]]]]:
+    """Partition steps into transactional batches and standalone non-transactional groups."""
+    groups: list[tuple[bool, list[tuple[int, MigrationStep]]]] = []
+    current_tx: list[tuple[int, MigrationStep]] = []
+    for idx, step in enumerate(steps):
+        if not step.transactional:
+            _flush_tx_group(groups, current_tx)
+            groups.append((False, [(idx, step)]))
+        elif step.separate_tx:
+            _flush_tx_group(groups, current_tx)
+            groups.append((True, [(idx, step)]))
+        elif step.op_kind in _STRUCTURAL_BARRIERS:
+            _flush_tx_group(groups, current_tx)
+            current_tx.append((idx, step))
+        else:
+            current_tx.append((idx, step))
+    _flush_tx_group(groups, current_tx)
+    return groups
+
+
+async def _flush_batch(
+    tx: object,
+    pending_batch: list[object],
+    pending_owners: list[tuple[int, MigrationStep] | None],
+) -> None:
+    """Flush buffered compiled queries on `tx` via pipelined execution and clear buffers."""
+    if not pending_batch:
+        pending_owners.clear()
+        return
+    try:
+        eng = getattr(tx, "_engine", None)
+        eng_exec = getattr(eng, "execute_pipeline", None)
+        rust_obj = getattr(tx, "_rust", None)
+        pipe_fn = getattr(tx, "pipeline", None)
+        tx_exec = getattr(tx, "execute_pipeline", None)
+        if callable(eng_exec):
+            await eng_exec(list(pending_batch), commit=False)
+        elif rust_obj is not None and hasattr(rust_obj, "execute_pipeline"):
+            await rust_obj.execute_pipeline(list(pending_batch), commit=False)
+        elif callable(pipe_fn):
+            async with pipe_fn() as pipe:
+                for q in pending_batch:
+                    pipe.add(q)
+        elif callable(tx_exec):
+            await tx_exec(list(pending_batch), commit=False)
+    finally:
+        pending_batch.clear()
+        pending_owners.clear()
+
+
+async def _exec_ddl_on(conn: object, ddl: object) -> None:
+    fn = getattr(conn, "_execute_ddl", None)
+    if callable(fn):
+        await fn(ddl)
+        return
+    eng = getattr(conn, "_engine", None)
+    eng_fn = getattr(eng, "execute_ddl", None)
+    if callable(eng_fn):
+        await eng_fn(ddl)
+        return
+    rust_obj = getattr(conn, "_rust", None)
+    rust_fn = getattr(rust_obj, "execute_ddl", None)
+    if callable(rust_fn):
+        await rust_fn(ddl)
+        return
+    raise TypeError(f"Connection object {type(conn).__name__} does not support DDL execution")
+
+
+async def _exec_ddl_action(conn: object, step: MigrationStep, action: DdlAction) -> None:
+    if action.partitioned_index is not None:
+        await execute_online_partitioned_index(conn, step)
+        return
+    if action.concurrent_index is not None and isinstance(conn, Pool):
+        idx_sch, idx_name = action.concurrent_index
+        if await check_or_clean_concurrent_index(conn, idx_sch, idx_name):
+            return
+    if step.op_kind == "create_role":
+        await run_idempotent_create_role(conn, action.ddl)
+    else:
+        await _exec_ddl_on(conn, action.ddl)
+
+
+async def _exec_query_action(conn: object, action: QueryAction) -> None:
+    exec_comp = getattr(conn, "_execute_compiled", None)
+    tx_fn = getattr(conn, "transaction", None)
+    if callable(exec_comp):
+        await exec_comp(action.query)
+    elif callable(tx_fn):
+        async with tx_fn() as tx:
+            await tx._execute_compiled(action.query)
+    else:
+        runner = getattr(conn, "_rust", None) or conn
+        await runner.execute_pipeline([action.query], commit=False)  # ty: ignore[missing-attribute]
+
+
+async def execute_step(
+    conn: object,
+    step: MigrationStep,
+    *,
+    known_invalid_indexes: frozenset[tuple[str, str]] | None = None,
+) -> None:
+    """Execute a single compiled `MigrationStep` against a `Pool` or `Transaction`."""
+    del known_invalid_indexes
+    action = step.action
+    if isinstance(action, DdlAction):
+        await _exec_ddl_action(conn, step, action)
+    elif isinstance(action, QueryAction):
+        await _exec_query_action(conn, action)
+    elif isinstance(action, PythonAction):
+        if not step.transactional and not isinstance(conn, Pool):
+            raise MigrationError(
+                "Non-atomic RunPython(atomic=False) requires a Pool, not a Transaction"
+            )
+        await action.fn(conn)
+
+
+async def apply_ddl(
+    pool: Pool,
+    *ops: PlanOp,
+    schema: str | None = None,
+    online: bool = False,
+) -> object:
+    """Compile and immediately execute one or more typed `MigrationOp`s against `pool`."""
+    from pgdorm.migrate._plan import compile_plan  # noqa: PLC0415
+
+    norm_ops = normalize_migration_ops(ops)
+    eff_schema = schema or getattr(pool, "search_path", None) or "public"
+    if "," in str(eff_schema):
+        eff_schema = str(eff_schema).split(",", 1)[0].strip()
+    plan = compile_plan(norm_ops, schema=str(eff_schema), title="apply_ddl", online=online)
+    for step in plan.steps:
+        await execute_step(pool, step)
+    return plan

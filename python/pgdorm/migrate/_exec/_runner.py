@@ -1,0 +1,375 @@
+"""Migration runners (`sync_schema`, `baseline_schema`) and compiled-plan executor."""
+
+import time
+from collections.abc import Sequence
+from dataclasses import replace
+
+from pgdorm.migrate._catalog import (
+    DriftError,
+    DriftReport,
+    MigrationPlan,
+    MigrationStep,
+    introspect_schemas,
+)
+from pgdorm.migrate._exec._backfill import ACTIVE_MIGRATION_RECORD_ID
+from pgdorm.migrate._exec._baseline import baseline_schema
+from pgdorm.migrate._exec._batch import _group_steps, execute_step
+from pgdorm.migrate._exec._ledger import (
+    LeaseOptions,
+    MigrationRecord,
+    acquire_running,
+    complete_migration,
+    default_runner_id,
+    fail_migration,
+    latest_applied_and_failed,
+    record_step_event,
+    remember_recorded_snapshot,
+)
+from pgdorm.migrate._exec._policy import (
+    MigrationPolicy,
+    PlanRunContext,
+    StepRecordEvent,
+    enforce_policy,
+)
+from pgdorm.migrate._exec._tx_batch import (
+    AfterHashCheck,
+    LeaseHeartbeat,
+    _hoist_transactional_before_cic,
+    _require_rw_pool,
+    _validate_migration_entries,
+    run_tx_step_group,
+)
+from pgdorm.migrate._exec._verify import (
+    _unpack_tables_arg,
+    check_drift,
+    plan_migration,
+)
+from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationModeEnum, MigrationStatusEnum
+from pgdorm.runtime import Pool
+
+
+async def _exec_non_tx_step(pool: Pool, rec_id: int, step_idx: int, step: MigrationStep) -> None:
+    t0 = time.monotonic()
+    try:
+        await execute_step(pool, step)
+    except Exception as exc:
+        await record_step_event(
+            pool,
+            StepRecordEvent(
+                migration_record_id=rec_id,
+                step_index=step_idx,
+                step=step,
+                status=MigrationStatusEnum.FAILED,
+                duration_ms=int((time.monotonic() - t0) * 1000),
+                event_type=MigrationEventTypeEnum.STEP_FAIL,
+                error_detail=str(exc),
+            ),
+        )
+        raise
+    dur = int((time.monotonic() - t0) * 1000)
+    await record_step_event(
+        pool,
+        StepRecordEvent(
+            migration_record_id=rec_id,
+            step_index=step_idx,
+            step=step,
+            status=MigrationStatusEnum.APPLIED,
+            duration_ms=dur,
+            event_type=MigrationEventTypeEnum.STEP_OK,
+        ),
+    )
+
+
+async def _record_skipped_step(pool: Pool, rec_id: int, step_idx: int, step: MigrationStep) -> None:
+    await record_step_event(
+        pool,
+        StepRecordEvent(
+            migration_record_id=rec_id,
+            step_index=step_idx,
+            step=step,
+            status=MigrationStatusEnum.APPLIED,
+            duration_ms=0,
+            event_type=MigrationEventTypeEnum.STEP_SKIP,
+        ),
+    )
+
+
+async def _filter_pending_steps(
+    pool: Pool,
+    rec_id: int,
+    group_steps: Sequence[tuple[int, MigrationStep]],
+    already_applied: frozenset[int],
+) -> list[tuple[int, MigrationStep]]:
+    pending: list[tuple[int, MigrationStep]] = []
+    for idx, step in group_steps:
+        if idx in already_applied:
+            await _record_skipped_step(pool, rec_id, idx, step)
+        else:
+            pending.append((idx, step))
+    return pending
+
+
+async def _finalize_after_hash(
+    pool: Pool,
+    plan: MigrationPlan,
+    *,
+    rec_id: int,
+    t_start: float,
+    verified_after_hash: str | None,
+    ignore_tables: frozenset[str],
+    ctx: PlanRunContext,
+) -> str | None:
+    if verified_after_hash is not None or not ctx.after_hash_schemas:
+        return verified_after_hash
+    live_after = await introspect_schemas(
+        pool,
+        ctx.after_hash_schemas,
+        primary_schema=plan.schema,
+        ignore_tables=ignore_tables,
+        tracked_roles=ctx.tracked_roles,
+    )
+    actual_h = live_after.canonical_hash()
+    if ctx.expected_after_hash is not None:
+        alt_h = replace(live_after, extensions=ctx.expected_extensions).canonical_hash()
+        if ctx.expected_after_hash not in (actual_h, alt_h):
+            dur_ms = int((time.monotonic() - t_start) * 1000)
+            msg = (
+                f"Snapshot hash mismatch after migration '{plan.version}': "
+                f"expected {ctx.expected_after_hash[:12]}, got {actual_h[:12]}"
+            )
+            await fail_migration(pool, rec_id, error_detail=msg, duration_ms=dur_ms)
+            raise DriftError(
+                msg,
+                report=DriftReport(
+                    schema=plan.schema,
+                    items=(),
+                    has_baseline=True,
+                    recorded_hash=ctx.expected_after_hash,
+                    live_hash=actual_h,
+                ),
+            )
+    remember_recorded_snapshot(actual_h, live_after)
+    return actual_h
+
+
+async def _execute_step_groups(
+    pool: Pool,
+    plan: MigrationPlan,
+    groups: Sequence[tuple[bool, list[tuple[int, MigrationStep]]]],
+    *,
+    rec_id: int,
+    hb: LeaseHeartbeat,
+    policy: MigrationPolicy,
+    eff_managed: tuple[str, ...],
+    ctx: PlanRunContext,
+) -> str | None:
+    verified_after_hash: str | None = plan.after_snapshot_hash
+    for g_idx, (is_tx, group_steps) in enumerate(groups):
+        hb.check_alive()
+        pending = await _filter_pending_steps(pool, rec_id, group_steps, ctx.already_applied_steps)
+        if not pending:
+            continue
+        is_last = g_idx == len(groups) - 1
+        after_chk = (
+            AfterHashCheck(
+                schema=plan.schema,
+                version=plan.version,
+                schemas=ctx.after_hash_schemas,
+                expected_hash=ctx.expected_after_hash,
+                ignore_tables=policy.ignore_tables,
+                tracked_roles=ctx.tracked_roles,
+                expected_extensions=ctx.expected_extensions,
+            )
+            if is_last and ctx.expected_after_hash is not None and ctx.after_hash_schemas
+            else None
+        )
+        if is_tx:
+            chk_h = await run_tx_step_group(
+                pool,
+                rec_id,
+                pending,
+                lock_policy=policy.lock_policy,
+                managed_schemas=eff_managed,
+                after_check=after_chk,
+            )
+            if chk_h is not None:
+                verified_after_hash = chk_h
+        else:
+            for idx, step in pending:
+                hb.check_alive()
+                await _exec_non_tx_step(pool, rec_id, idx, step)
+    hb.check_alive()
+    return verified_after_hash
+
+
+async def _run_compiled_plan(
+    pool: Pool,
+    plan: MigrationPlan,
+    *,
+    mode: MigrationModeEnum,
+    policy: MigrationPolicy,
+    ctx: PlanRunContext | None = None,
+) -> MigrationRecord:
+    run_ctx = ctx or PlanRunContext()
+    enforce_policy(plan, policy)
+    eff_managed = run_ctx.managed_schemas or plan.schemas or (plan.schema,)
+    owner = default_runner_id()
+    t_start = time.monotonic()
+    rec_id = await acquire_running(
+        pool,
+        plan,
+        mode=mode,
+        lease=LeaseOptions(
+            lease_seconds=policy.lock_policy.lease_seconds,
+            managed_schemas=eff_managed,
+            locked_by=owner,
+        ),
+    )
+    exec_steps = (
+        list(plan.steps)
+        if run_ctx.already_applied_steps
+        else _hoist_transactional_before_cic(plan.steps)
+    )
+    groups = _group_steps(exec_steps)
+    token = ACTIVE_MIGRATION_RECORD_ID.set(rec_id)
+    try:
+        async with LeaseHeartbeat(
+            pool, rec_id, owner=owner, lease_seconds=policy.lock_policy.lease_seconds
+        ) as hb:
+            verified_after_hash = await _execute_step_groups(
+                pool,
+                plan,
+                groups,
+                rec_id=rec_id,
+                hb=hb,
+                policy=policy,
+                eff_managed=eff_managed,
+                ctx=run_ctx,
+            )
+    except Exception as exc:
+        dur_ms = int((time.monotonic() - t_start) * 1000)
+        await fail_migration(pool, rec_id, error_detail=str(exc), duration_ms=dur_ms)
+        raise
+    finally:
+        ACTIVE_MIGRATION_RECORD_ID.reset(token)
+
+    after_hash = await _finalize_after_hash(
+        pool,
+        plan,
+        rec_id=rec_id,
+        t_start=t_start,
+        verified_after_hash=verified_after_hash,
+        ignore_tables=policy.ignore_tables,
+        ctx=run_ctx,
+    )
+    dur_ms = int((time.monotonic() - t_start) * 1000)
+    return await complete_migration(
+        pool, rec_id, after_snapshot_hash=after_hash, duration_ms=dur_ms
+    )
+
+
+async def _check_sync_drift(
+    pool: Pool, tables: object, plan: MigrationPlan, pol: MigrationPolicy
+) -> None:
+    latest, failed_rec = await latest_applied_and_failed(pool, schema=plan.schema)
+    has_ver_fail = failed_rec is not None and failed_rec.migration_mode_type_id == int(
+        MigrationModeEnum.VERSIONED
+    )
+    hash_drifted = (
+        latest is not None
+        and latest.after_snapshot_hash is not None
+        and plan.before_snapshot_hash is not None
+        and latest.after_snapshot_hash != plan.before_snapshot_hash
+    )
+    if not (has_ver_fail or hash_drifted):
+        return
+    resumable = (
+        not has_ver_fail
+        and latest is not None
+        and failed_rec is not None
+        and failed_rec.migration_mode_type_id == int(MigrationModeEnum.SYNC)
+        and failed_rec.before_snapshot_hash == latest.after_snapshot_hash
+    )
+    if resumable:
+        return
+    report = await check_drift(
+        pool,
+        tables=tables,
+        schema=plan.schema,
+        schemas=pol.schemas or None,
+        ignore_tables=pol.ignore_tables,
+    )
+    extra = (
+        f" (after failed versioned migration '{failed_rec.slug}': {failed_rec.error_detail})"
+        if has_ver_fail and failed_rec is not None
+        else ""
+    )
+    base_h = latest.after_snapshot_hash[:12] if latest and latest.after_snapshot_hash else "none"
+    raise DriftError(
+        f"Live schema '{plan.schema}' drifted from recorded hash {base_h}{extra}",
+        report=report,
+    )
+
+
+async def sync_schema(
+    pool: Pool,
+    tables: object,
+    *,
+    schema: str | None = None,
+    schemas: Sequence[str] | None = None,
+    title: str = "sync",
+    policy: MigrationPolicy | None = None,
+) -> MigrationRecord | None:
+    """Declaratively diff live DB against `tables` and execute the resulting plan."""
+    _require_rw_pool(pool)
+    pol = policy or MigrationPolicy()
+    if schemas is not None:
+        pol = replace(pol, schemas=tuple(schemas))
+    plan = await plan_migration(pool, tables, schema=schema, title=title, policy=pol)
+    if plan.is_empty:
+        latest, failed_rec = await latest_applied_and_failed(pool, schema=plan.schema)
+        if (
+            failed_rec is not None
+            and failed_rec.migration_mode_type_id == int(MigrationModeEnum.SYNC)
+            and latest is not None
+            and latest.after_snapshot_hash != plan.before_snapshot_hash
+        ):
+            managed = plan.schemas or (plan.schema,)
+            rec_id = await acquire_running(
+                pool,
+                plan,
+                mode=MigrationModeEnum.SYNC,
+                lease=LeaseOptions(
+                    lease_seconds=pol.lock_policy.lease_seconds,
+                    managed_schemas=managed,
+                ),
+            )
+            return await complete_migration(
+                pool, rec_id, after_snapshot_hash=plan.before_snapshot_hash
+            )
+        return None
+    if not pol.allow_drift:
+        await _check_sync_drift(pool, tables, plan, pol)
+    managed = plan.schemas or (plan.schema,)
+    _, t_roles, _, _ = _unpack_tables_arg(tables)
+    tracked = frozenset(str(getattr(r, "name", r)) for r in t_roles)
+    return await _run_compiled_plan(
+        pool,
+        replace(plan, after_snapshot_hash=None),
+        mode=MigrationModeEnum.SYNC,
+        policy=pol,
+        ctx=PlanRunContext(
+            after_hash_schemas=managed,
+            tracked_roles=tracked,
+            managed_schemas=managed,
+        ),
+    )
+
+
+__all__ = [
+    "_require_rw_pool",
+    "_run_compiled_plan",
+    "_validate_migration_entries",
+    "baseline_schema",
+    "sync_schema",
+]

@@ -1,0 +1,392 @@
+"""Migration execution policies, target scopes, dry-run plans, and adoption option dataclasses."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from pgdorm.migrate._catalog import (
+    PGDORM_SCHEMA,
+    MigrationHazard,
+    MigrationPlan,
+    MigrationStep,
+    UnsafeMigrationError,
+)
+from pgdorm.migrate._exec._ledger_models import LegacyMigrationRecord, MigrationRecord
+from pgdorm.migrate._plan import Migration
+from pgdorm.migrate.enums import (
+    HazardLevel,
+    MigrationEventTypeEnum,
+    MigrationModeEnum,
+    MigrationStatusEnum,
+)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LockPolicy:
+    """Lock/statement timeout, retry, and lease policy for online DDL execution."""
+
+    lock_timeout: str = "2s"
+    statement_timeout: str = "30s"
+    lock_retries: int = 3
+    lock_retry_delay: float = 0.2
+    lease_seconds: int = 300
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MigrationPolicy:
+    """Bundled safety policy controlling hazards, drift, online DDL, and schema scope."""
+
+    online: bool = True
+    verify_checksums: bool = True
+    allow_destructive: bool = False
+    allow_breaking: bool = False
+    allow_drift: bool = False
+    allow_newer_migrations: bool = False
+    schemas: tuple[str, ...] = ()
+    ignore_tables: frozenset[str] = field(default_factory=frozenset)
+    lock_policy: LockPolicy = field(default_factory=LockPolicy)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.ignore_tables, frozenset):
+            object.__setattr__(self, "ignore_tables", frozenset(self.ignore_tables))
+        object.__setattr__(self, "schemas", tuple(dict.fromkeys(self.schemas)))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MigrationTarget:
+    """Target models/registry, schema(s), and ignored tables for migration execution."""
+
+    tables: object
+    schema: str | None = None
+    schemas: tuple[str, ...] = ()
+    ignore_tables: frozenset[str] = field(default_factory=frozenset)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.ignore_tables, frozenset):
+            object.__setattr__(self, "ignore_tables", frozenset(self.ignore_tables))
+        object.__setattr__(self, "schemas", tuple(dict.fromkeys(self.schemas)))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ManagedScope:
+    """Resolved execution scope containing target schema(s), tables, roles, and grants."""
+
+    target_schema: str
+    tables: tuple[type, ...] = ()
+    schemas: tuple[str, ...] = ()
+    ignore_tables: frozenset[str] = field(default_factory=frozenset)
+    roles: tuple[object, ...] = ()
+    grants: tuple[object, ...] = ()
+    extensions: tuple[object, ...] = ()
+    extra_role_names: tuple[str, ...] = ()
+
+    @property
+    def role_names(self) -> tuple[str, ...]:
+        seen: list[str] = []
+        for r in self.roles:
+            name = str(getattr(r, "name", r))
+            if name and name != "PUBLIC" and name not in seen:
+                seen.append(name)
+        for name in self.extra_role_names:
+            if name and name != "PUBLIC" and name not in seen:
+                seen.append(name)
+        return tuple(seen)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PlanRunContext:
+    """Bundled post-run verification and recovery context for `_run_compiled_plan`."""
+
+    after_hash_schemas: tuple[str, ...] = ()
+    expected_after_hash: str | None = None
+    tracked_roles: frozenset[str] = field(default_factory=frozenset)
+    expected_extensions: tuple[str, ...] = ()
+    already_applied_steps: frozenset[int] = field(default_factory=frozenset)
+    managed_schemas: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PlanExecutionSpec:
+    """Execution parameters for running a compiled `MigrationPlan` against PostgreSQL."""
+
+    scope: ManagedScope
+    mode: MigrationModeEnum
+    policy: MigrationPolicy = field(default_factory=MigrationPolicy)
+    already_applied_steps: frozenset[int] = field(default_factory=frozenset)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class StepRecordEvent:
+    """Payload for persisting a migration step record and audit event."""
+
+    migration_record_id: int
+    step_index: int
+    step: MigrationStep
+    status: MigrationStatusEnum
+    duration_ms: int
+    event_type: MigrationEventTypeEnum
+    error_detail: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UpgradeStepGroup:
+    """Contiguous group of migration steps executed in one transaction or standalone."""
+
+    steps: tuple[MigrationStep, ...]
+    transactional: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PlannedMigrationUpgrade:
+    """Preview of a single pending migration in `UpgradeDryRunPlan`."""
+
+    migration: Migration
+    plan: MigrationPlan
+    groups: tuple[UpgradeStepGroup, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UpgradeDryRunPlan:
+    """Read-only dry-run preview returned by `plan_upgrade`."""
+
+    schema: str
+    migrations: tuple[PlannedMigrationUpgrade, ...] = ()
+
+    @property
+    def is_empty(self) -> bool:
+        return len(self.migrations) == 0
+
+    @property
+    def total_steps(self) -> int:
+        return sum(len(m.plan.steps) for m in self.migrations)
+
+    @property
+    def hazards(self) -> tuple[MigrationHazard, ...]:
+        out: list[MigrationHazard] = []
+        for m in self.migrations:
+            out.extend(m.plan.hazards)
+        return tuple(out)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AdoptOptions:
+    """Options controlling Alembic / Django brownfield schema adoption."""
+
+    versions_dir: str | None = None
+    version_table: str | None = None
+    version_table_schema: str | None = None
+    ignore_tables: frozenset[str] = field(default_factory=frozenset)
+    as_of: Migration | str | None = None
+    title: str | None = None
+    render_initial: bool = False
+    out_dir: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.ignore_tables, frozenset):
+            object.__setattr__(self, "ignore_tables", frozenset(self.ignore_tables))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AdoptResult:
+    """Result returned by `adopt_schema` after importing legacy history and baselining."""
+
+    source: str
+    baseline_record: MigrationRecord
+    legacy_records: tuple[LegacyMigrationRecord, ...] = ()
+    rendered_path: str | None = None
+    recommended_ignore_table: str = ""
+
+    @property
+    def baseline(self) -> MigrationRecord:
+        return self.baseline_record
+
+
+def resolve_target(
+    target: object,
+    *,
+    schema: str | None = None,
+    schemas: Sequence[str] | None = None,
+    ignore_tables: frozenset[str] | set[str] | None = None,
+) -> MigrationTarget:
+    """Merge a `MigrationTarget`, `Registry`, or table sequence with per-call overrides."""
+    if isinstance(target, MigrationTarget):
+        eff_schema = schema if schema is not None else target.schema
+        eff_schemas = tuple(schemas) if schemas is not None else target.schemas
+        eff_ignore = (
+            target.ignore_tables | frozenset(ignore_tables)
+            if ignore_tables is not None
+            else target.ignore_tables
+        )
+        if (
+            eff_schema == target.schema
+            and eff_schemas == target.schemas
+            and eff_ignore == target.ignore_tables
+        ):
+            return target
+        return MigrationTarget(
+            tables=target.tables,
+            schema=eff_schema,
+            schemas=eff_schemas,
+            ignore_tables=eff_ignore,
+        )
+    return MigrationTarget(
+        tables=target,
+        schema=schema,
+        schemas=tuple(schemas or ()),
+        ignore_tables=frozenset(ignore_tables or ()),
+    )
+
+
+def _check_not_reserved_schema(sch: str) -> str:
+    clean = sch.strip()
+    if clean == PGDORM_SCHEMA:
+        from pgdorm.model import SchemaLintError  # noqa: PLC0415
+
+        raise SchemaLintError(
+            f"Schema '{PGDORM_SCHEMA}' is reserved for the internal pgdorm migration ledger"
+        )
+    return clean
+
+
+def _is_skippable_table_cls(cls: type) -> bool:
+    return bool(
+        getattr(cls, "__pg_abstract__", False)
+        or getattr(cls, "__pg_temp__", None) is not None
+        or getattr(cls, "__pg_temp_mode__", None) is not None
+        or getattr(cls, "__pg_read_only__", False)
+    )
+
+
+def _schema_from_table_list(tables: Sequence[type]) -> str | None:
+    for cls in tables:
+        if _is_skippable_table_cls(cls):
+            continue
+        sch = getattr(cls, "__pg_schema__", None)
+        if sch and sch != PGDORM_SCHEMA:
+            return str(sch)
+    return None
+
+
+def _schema_from_single_op(op: object, default: str) -> str | None:
+    op_kind = getattr(op, "op_kind", "")
+    if op_kind == "create_extension":
+        return None
+    if op_kind == "create_table":
+        t_sch = getattr(getattr(op, "table", None), "schema", None)
+        return str(t_sch) if (t_sch and t_sch != PGDORM_SCHEMA) else default
+    op_sch = getattr(op, "schema", None)
+    if isinstance(op_sch, str) and op_sch and op_sch != PGDORM_SCHEMA:
+        return op_sch
+    for attr in ("table", "target_table"):
+        ref = getattr(op, attr, None)
+        if isinstance(ref, str) and "." in ref:
+            sch = ref.split(".", 1)[0]
+            if sch and sch != PGDORM_SCHEMA:
+                return sch
+    return None
+
+
+def _schema_from_search_path(search_path: str | None) -> str | None:
+    if not isinstance(search_path, str) or not search_path.strip():
+        return None
+    first = _check_not_reserved_schema(search_path.split(",")[0].strip().strip('"'))
+    return first if (first and first != "$user") else None
+
+
+def _first_clean_schema(schemas: Sequence[str]) -> str | None:
+    for s in schemas:
+        if clean := _check_not_reserved_schema(s):
+            return clean
+    return None
+
+
+def _first_op_schema(ops: Sequence[object], default: str) -> str | None:
+    for op in ops:
+        if op_found := _schema_from_single_op(op, default):
+            return op_found
+    return None
+
+
+def infer_target_schema(
+    explicit_schema: str | None = None,
+    search_path: str | Sequence[type] | None = None,
+    *,
+    schemas: Sequence[str] = (),
+    tables: Sequence[type] | None = None,
+    ops: Sequence[object] = (),
+    default: str = "public",
+) -> str:
+    """Infer primary schema: explicit > search_path > schemas[0] > tables > ops > default."""
+    if isinstance(search_path, Sequence) and not isinstance(search_path, str):
+        tables = search_path
+        search_path = None
+    if explicit_schema is not None and (clean := _check_not_reserved_schema(explicit_schema)):
+        return clean
+    return (
+        _schema_from_search_path(search_path)
+        or _first_clean_schema(schemas)
+        or _schema_from_table_list(tables or ())
+        or _first_op_schema(ops, default)
+        or default
+    )
+
+
+def _schemas_for_single_op(op: object, primary_schema: str) -> list[str]:
+    if getattr(op, "op_kind", "") == "create_extension":
+        return []
+    found: list[str] = []
+    op_sch = getattr(op, "schema", None)
+    if isinstance(op_sch, str) and op_sch:
+        found.append(op_sch)
+    tbl = getattr(op, "table", None)
+    if hasattr(tbl, "schema"):
+        found.append(str(tbl.schema) if tbl.schema else primary_schema)
+    elif isinstance(tbl, str):
+        if "." in tbl:
+            found.append(tbl.split(".", 1)[0])
+        elif not op_sch:
+            found.append(primary_schema)
+    return found
+
+
+def _collect_op_schemas(ops: Sequence[object], primary_schema: str) -> list[str]:
+    candidates: list[str] = []
+    for op in ops:
+        candidates.extend(_schemas_for_single_op(op, primary_schema))
+    return candidates
+
+
+def resolve_managed_schemas(
+    primary_schema: str,
+    tables: Sequence[type],
+    *,
+    schemas: Sequence[str] = (),
+    ops: Sequence[object] = (),
+) -> tuple[str, ...]:
+    """Compute the deduplicated managed schema tuple, rejecting reserved `_pgdorm`."""
+    if schemas:
+        ordered = list(dict.fromkeys(c for s in schemas if (c := _check_not_reserved_schema(s))))
+        return tuple(ordered) if ordered else (_check_not_reserved_schema(primary_schema),)
+    candidates = [
+        str(sch)
+        for cls in tables
+        if not _is_skippable_table_cls(cls) and (sch := getattr(cls, "__pg_schema__", None))
+    ]
+    candidates.extend(_collect_op_schemas(ops, primary_schema))
+    cleaned = list(dict.fromkeys(c for s in candidates if (c := _check_not_reserved_schema(s))))
+    return tuple(sorted(cleaned)) if cleaned else (_check_not_reserved_schema(primary_schema),)
+
+
+def enforce_policy(plan: MigrationPlan, policy: MigrationPolicy) -> None:
+    """Raise `UnsafeMigrationError` if `plan` contains hazards blocked by `policy`."""
+    blocked = [
+        h
+        for h in plan.hazards
+        if (h.level is HazardLevel.DESTRUCTIVE and not policy.allow_destructive)
+        or (h.level is HazardLevel.BREAKING and not policy.allow_breaking)
+    ]
+    if blocked:
+        summary = "; ".join(f"[{h.level.label}:{h.code}] {h.message}" for h in blocked)
+        raise UnsafeMigrationError(
+            f"Migration '{plan.slug}' blocked by policy: {summary}",
+            hazards=tuple(blocked),
+        )

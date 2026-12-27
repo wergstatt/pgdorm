@@ -1,0 +1,158 @@
+"""Typed CLI option and subcommand dataclasses for `pgdorm.migrate._cli`."""
+
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CommonOptions:
+    """Shared connection, app, schema, and output flags across `pgdorm` CLI subcommands."""
+
+    app: str | None = None
+    dsn: str | None = None
+    config: str = "pyproject.toml"
+    schema: str | None = None
+    schemas: tuple[str, ...] = ()
+    pool_mode: str | None = None
+    ignore_tables: frozenset[str] = field(default_factory=frozenset)
+    json_output: bool = False
+    prepared_statements: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InitCmd:
+    package: str = "app"
+    project_dir: str = "."
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DoctorCmd:
+    write_probe: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PlanCmd:
+    title: str = "migration"
+    online: bool = True
+    sql: bool = False
+    check: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SyncCmd:
+    title: str = "sync"
+    online: bool = True
+    allow_destructive: bool = False
+    allow_breaking: bool = False
+    allow_drift: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class StatusCmd:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DriftCmd:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BaselineCmd:
+    title: str = "baseline"
+    as_of: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AdoptCmd:
+    from_alembic: str | bool = False
+    from_django: bool = False
+    version_table: str | None = None
+    version_table_schema: str | None = None
+    title: str | None = None
+    render_initial: bool = False
+    out_dir: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class NewCmd:
+    title: str = "migration"
+    out_dir: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RenderCmd:
+    title: str = "migration"
+    var_name: str | None = None
+    out_dir: str | None = None
+    from_empty: bool = False
+    offline: bool = False
+    online: bool = True
+    allow_empty: bool = False
+    no_rename: bool = False
+    renames: tuple[str, ...] = ()
+    rename_tables: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UpgradeCmd:
+    migrations_dir: str | None = None
+    target_version: str | None = None
+    dry_run: bool = False
+    check: bool = False
+    sql: bool = False
+    online: bool = True
+    allow_destructive: bool = False
+    allow_breaking: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class HistoryCmd:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RebaseCmd:
+    after: str | None = None
+    migrations_dir: str = "migrations"
+    versions: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SquashCmd:
+    through: str
+    title: str = "squashed"
+    migrations_dir: str = "migrations"
+    force: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SkillsInstallCmd:
+    dirs: tuple[str, ...] = ()
+    check: bool = False
+
+
+type CliCommand = (
+    InitCmd
+    | DoctorCmd
+    | PlanCmd
+    | SyncCmd
+    | StatusCmd
+    | DriftCmd
+    | BaselineCmd
+    | AdoptCmd
+    | NewCmd
+    | RenderCmd
+    | UpgradeCmd
+    | HistoryCmd
+    | RebaseCmd
+    | SquashCmd
+    | SkillsInstallCmd
+)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ParsedCli:
+    """Parsed CLI command paired with normalized `CommonOptions`."""
+
+    cmd: CliCommand
+    common: CommonOptions
