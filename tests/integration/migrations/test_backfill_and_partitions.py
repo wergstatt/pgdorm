@@ -148,6 +148,36 @@ async def test_run_python_non_atomic_lease_renewal_and_backfill_batches_resumabi
     remaining = await pg_db.all(pgd.select(Region).where(Region.name != "BACKFILLED"))
     assert remaining == []
 
+    # Keyset cursor advances cleanly even when `where=None` (non-invalidating update)
+    async with pg_db.trace() as tr_all:
+        touched = await pgdm.backfill_batches(
+            pg_db,
+            Region,
+            where=None,
+            values={Region.name: pgd.func("concat", Region.name, "!", returns=str)},
+            batch_size=3,
+        )
+    assert touched == 7
+    # 3 non-empty batches (3+3+1) + 1 terminal empty batch = 4 RTTs, each row updated once!
+    assert tr_all.rtts == 4
+    names = sorted(r.name for r in await pg_db.all(pgd.select(Region)))
+    assert names == ["BACKFILLED!"] * 7
+
+    # Empty table with where=None exits in 1 RTT with 0 updates
+    await pg_db.execute(
+        pgd.delete(Region).allow_full_table(reason="test empty-table where=None backfill")
+    )
+    async with pg_db.trace() as tr_none_empty:
+        zero = await pgdm.backfill_batches(
+            pg_db,
+            Region,
+            where=None,
+            values={Region.name: pgd.func("concat", Region.name, "!", returns=str)},
+            batch_size=3,
+        )
+    assert zero == 0
+    assert tr_none_empty.rtts == 1
+
 
 async def test_backfill_batches_retries_55p03_without_skipping_rows(pg_db: TestDB) -> None:
     await pg_db.drop_schema("core", cascade=True)

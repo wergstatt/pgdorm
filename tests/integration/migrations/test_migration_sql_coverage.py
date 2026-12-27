@@ -606,16 +606,25 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
         await part_mod.execute_online_partitioned_index(pg_db, part_step)
 
         # 3. Backfill active-lease update hitting 0 rows when active record id is missing (1 br),
-        # plus a non-matching Region row so `region.region_id = batch.region_id` hits FALSE.
+        # plus matching + non-matching Region rows across batches for full backfill SQL coverage.
         await pg_db.execute(
             pgd.insert_many(
-                Region, [Region(code="Z9", name="Zeta"), Region(code="Z0", name="Keep")]
+                Region,
+                [
+                    Region(code="Z9", name="Zeta"),
+                    Region(code="Z8", name="Zeta"),
+                    Region(code="Z0", name="Keep"),
+                ],
             )
         )
         tok = backfill_mod.ACTIVE_MIGRATION_RECORD_ID.set(999_999_999)
         try:
             await pgdm.backfill_batches(
-                pg_db, Region, where=Region.code == "Z9", values={"code": "Z8"}
+                pg_db,
+                Region,
+                where=Region.name == "Zeta",
+                values={"name": "ZetaDone"},
+                batch_size=1,
             )
         finally:
             backfill_mod.ACTIVE_MIGRATION_RECORD_ID.reset(tok)

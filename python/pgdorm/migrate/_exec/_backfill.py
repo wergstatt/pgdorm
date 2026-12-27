@@ -3,12 +3,14 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
-from datetime import UTC, datetime, timedelta
-from typing import Protocol, Self, runtime_checkable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Protocol, runtime_checkable
+from uuid import UUID
 
-from pgdorm.migrate._catalog import MigrationError
+from pgdorm.migrate._catalog import MigrationError, pooler_search_path
 from pgdorm.model import BoolPredicate, ColBase, Table, TableInfo
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, TxOptions
 
 
 @runtime_checkable
@@ -24,14 +26,37 @@ _BACKFILL_RETRY_DELAY_S = 0.05
 _BACKFILL_LEASE_TTL_S = 300.0
 
 
-class _SupportsOrder(Protocol):
-    def __lt__(self, other: Self, /) -> bool: ...
-    def __gt__(self, other: Self, /) -> bool: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _BatchSpec:
+    table: type[Table]
+    pk_col: ColBase[object]
+    where: BoolPredicate | None
+    resolved_values: dict[str, object]
+    batch_size: int
+    lock_timeout: str
 
 
-def _max_pk[T: _SupportsOrder](values: Sequence[T]) -> T:
+def _pk_greater(a: object, b: object) -> bool:
+    if isinstance(a, int) and isinstance(b, int):
+        return a > b
+    if isinstance(a, str) and isinstance(b, str):
+        return a > b
+    if isinstance(a, UUID) and isinstance(b, UUID):
+        return a > b
+    if isinstance(a, date) and isinstance(b, date):
+        return a > b
+    raise TypeError(
+        f"Unsupported primary key cursor type for backfill_batches(): {type(a).__name__}"
+    )
+
+
+def _max_pk(values: Sequence[object]) -> object:
     """Return the maximum primary-key cursor value from a non-empty batch."""
-    return max(values)
+    best = values[0]
+    for item in values[1:]:
+        if _pk_greater(item, best):
+            best = item
+    return best
 
 
 def _resolve_backfill_targets(
@@ -59,31 +84,40 @@ def _resolve_backfill_targets(
 
 async def _run_single_batch(
     pool: Pool,
-    table: type[Table],
-    pk_col: ColBase[object],
-    where: BoolPredicate | None,
-    resolved_values: dict[str, object],
-    *,
-    batch_size: int,
-    lock_timeout: str,
-) -> int:
+    spec: _BatchSpec,
+    cursor: object | None,
+) -> tuple[object | None, int]:
     from pgdorm.migrate._exec._ledger import MigrationRecord  # noqa: PLC0415
-    from pgdorm.model import func  # noqa: PLC0415
-    from pgdorm.query import cte, select, select_expr, update  # noqa: PLC0415
+    from pgdorm.query import cte, select, update  # noqa: PLC0415
 
+    pk_col = spec.pk_col
     pk_name = pk_col.name
+    pred: BoolPredicate | None = spec.where
+    if cursor is not None:
+        gt_pred = pk_col > cursor
+        pred = gt_pred if pred is None else (gt_pred & pred)
     batch = cte(
         "batch",
-        select(table).columns(pk_col).where(where).order_by(pk_col).limit(batch_size).for_update(),
+        select(spec.table)
+        .columns(pk_col)
+        .where(pred)
+        .order_by(pk_col)
+        .limit(spec.batch_size)
+        .for_update(),
     )
-    upd = update(table).from_(batch).set(**resolved_values).where(pk_col == batch.col(pk_name))
+    upd = (
+        update(spec.table)
+        .from_(batch)
+        .set(**spec.resolved_values)
+        .where(pk_col == batch.col(pk_name))
+        .returning(pk_col)
+    )
     active_rec_id = ACTIVE_MIGRATION_RECORD_ID.get()
-    async with pool.pipeline() as pipe:
-        pipe.add(
-            select_expr(func("set_config", "lock_timeout", lock_timeout, True)).allow_unprobeable(
-                reason="per-batch backfill lock_timeout configuration"
-            )
-        )
+    local_settings = {"lock_timeout": spec.lock_timeout, **pooler_search_path(pool)}
+    async with (
+        pool.transaction(TxOptions(local_settings=local_settings)) as tx,
+        tx.pipeline(commit=True) as pipe,
+    ):
         h_upd = pipe.add(upd)
         if active_rec_id is not None:
             pipe.add(
@@ -91,31 +125,21 @@ async def _run_single_batch(
                 .set(lease_expires_at=datetime.now(UTC) + timedelta(seconds=_BACKFILL_LEASE_TTL_S))
                 .where(MigrationRecord.migration_record_id == active_rec_id)
             )
-    return int(h_upd.rows_affected)
+    rows = h_upd.all()
+    if not rows:
+        return None, 0
+    return _max_pk([row[0] for row in rows]), len(rows)
 
 
 async def _run_batch_with_retry(
     pool: Pool,
-    table: type[Table],
-    pk_col: ColBase[object],
-    where: BoolPredicate | None,
-    resolved_values: dict[str, object],
-    *,
-    batch_size: int,
-    lock_timeout: str,
-) -> int:
+    spec: _BatchSpec,
+    cursor: object | None,
+) -> tuple[object | None, int]:
     attempt = 0
     while True:
         try:
-            return await _run_single_batch(
-                pool,
-                table,
-                pk_col,
-                where,
-                resolved_values,
-                batch_size=batch_size,
-                lock_timeout=lock_timeout,
-            )
+            return await _run_single_batch(pool, spec, cursor)
         except Exception as exc:
             if (
                 isinstance(exc, _HasSqlstate)
@@ -144,20 +168,22 @@ async def backfill_batches(
     if max_batches is not None and max_batches < 1:
         raise ValueError("max_batches must be >= 1")
     pk_col, resolved_values = _resolve_backfill_targets(table, values)
+    spec = _BatchSpec(
+        table=table,
+        pk_col=pk_col,
+        where=where,
+        resolved_values=resolved_values,
+        batch_size=batch_size,
+        lock_timeout=lock_timeout,
+    )
+    cursor: object | None = None
     total = 0
     batches_done = 0
     while max_batches is None or batches_done < max_batches:
-        updated = await _run_batch_with_retry(
-            pool,
-            table,
-            pk_col,
-            where,
-            resolved_values,
-            batch_size=batch_size,
-            lock_timeout=lock_timeout,
-        )
+        next_cursor, updated = await _run_batch_with_retry(pool, spec, cursor)
+        if next_cursor is None:
+            break
+        cursor = next_cursor
         total += updated
         batches_done += 1
-        if updated == 0:
-            break
     return total

@@ -1,7 +1,7 @@
 """Pooler search-path helpers and `pg_get_indexdef` expression/opclass extraction."""
 
 import re
-from typing import Protocol, runtime_checkable
+from typing import Protocol, overload, runtime_checkable
 
 from pgdorm.migrate._catalog._norm_types import next_quoted_end
 
@@ -68,6 +68,16 @@ def _dedupe_schemas(items: tuple[str, ...]) -> list[str]:
         if clean and clean not in seen:
             seen.append(clean)
     return seen
+
+
+@overload
+def pooler_search_path(schema_or_pool: str, *, extra_schemas: tuple[str, ...] = ()) -> str: ...
+
+
+@overload
+def pooler_search_path(
+    schema_or_pool: object, *, extra_schemas: tuple[str, ...] = ()
+) -> dict[str, str]: ...
 
 
 def pooler_search_path(
