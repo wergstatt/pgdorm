@@ -126,6 +126,13 @@ class _CursorProto(_DescCursorProto, Protocol):
     def rowcount(self) -> int: ...
     @property
     def statusmessage(self) -> str | None: ...
+    @property
+    def row_factory(self) -> object: ...
+    @row_factory.setter
+    def row_factory(
+        self,
+        value: Callable[[_DescCursorProto], Callable[[Sequence[object]], object]],
+    ) -> None: ...
     async def fetchall(self) -> list[object]: ...
 
 
@@ -219,7 +226,7 @@ def _extract_columns(cur: _DescCursorProto) -> tuple[ColumnDesc, ...]:
     return tuple(out)
 
 
-def _extract_raw_json_rows(cur: _CursorProto, cols: tuple[ColumnDesc, ...]) -> list[object]:
+def _extract_raw_json_rows(cur: _DescCursorProto, cols: tuple[ColumnDesc, ...]) -> list[object]:
     pgres = cur.pgresult
     if pgres is None or pgres.ntuples == 0:
         return []
@@ -269,7 +276,7 @@ def _decode_client_json_cell(raw: bytes | None, col: ColumnDesc, loader: _Loader
 
 
 def _extract_client_json_rows(
-    cur: _CursorProto,
+    cur: _DescCursorProto,
     cols: tuple[ColumnDesc, ...],
     conn_adapters: object,
 ) -> list[object]:
@@ -320,7 +327,7 @@ def _build_stmt_wire_error(
     return PgWireError(fields, stmt_index=adj_idx, sql=err_stmt.sql, op_tag=err_stmt.op_tag)
 
 
-def _find_failed_cursor_index(cursors: list[_CursorProto]) -> int:
+def _find_failed_cursor_index(cursors: Sequence[_DescCursorProto]) -> int:
     from psycopg import pq  # noqa: PLC0415 — lazy driver import
 
     for idx, cur in enumerate(cursors):
@@ -546,6 +553,8 @@ class PgConnection:
         ):
             rows = _extract_client_json_rows(cur, cols, self._conn.adapters)
         elif cur.description is not None:
+            if stmt.row_factory_builder is not None:
+                cur.row_factory = _make_psycopg_row_factory(stmt.row_factory_builder)
             rows = await cur.fetchall()
         else:
             rows = []
@@ -570,8 +579,8 @@ class PgConnection:
 
         conn = self._conn
         assert isinstance(conn, AsyncConnection)
-        async with conn.pipeline() as pipe:
-            try:
+        try:
+            async with conn.pipeline():
                 if self._dirty_stream_mode:
                     self._dirty_stream_mode = False
                     if self.tx_status != b"E":
@@ -584,11 +593,7 @@ class PgConnection:
                         and not stmt.silent
                         and stmt.sql not in self._bypass_sqls
                     )
-                    if stmt.row_factory_builder is not None:
-                        rf = _make_psycopg_row_factory(stmt.row_factory_builder)
-                        cur = conn.cursor(binary=use_bin, row_factory=rf)
-                    else:
-                        cur = conn.cursor(binary=use_bin)
+                    cur = conn.cursor(binary=use_bin)
                     cursors.append(cur)
                     self._prep_mgr.last_hit = False
                     await cur.execute(
@@ -598,11 +603,10 @@ class PgConnection:
                         binary=use_bin,
                     )
                     hits.append(self._prep_mgr.last_hit if use_prep else False)
-                await pipe.sync()
-            except asyncio.CancelledError:
-                self.poisoned = True
-                await conn.cancel_safe(timeout=0.5)
-                raise
+        except asyncio.CancelledError:
+            self.poisoned = True
+            await conn.cancel_safe(timeout=0.5)
+            raise
 
     async def execute_batch(
         self,

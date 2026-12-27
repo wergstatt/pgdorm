@@ -71,7 +71,6 @@ _TESTING_PLUMBING_FILES = frozenset(
     {
         "__init__.py",
         "_assertions.py",
-        "_fixtures.py",
         "_pytest_plugin.py",
         "_rls_cov.py",
         "_rollback.py",
