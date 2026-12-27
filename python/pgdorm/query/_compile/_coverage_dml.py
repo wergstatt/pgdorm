@@ -4,13 +4,16 @@ from pgdorm.enums import SqlBranchKind
 from pgdorm.model import (
     BoolCombineNode,
     CaseNode,
+    ColBase,
     ColNode,
     CompareNode,
     ExcludedNode,
     ExprBase,
     ExprNode,
     FuncNode,
+    ParamRef,
     Table,
+    UntypedParamRef,
 )
 from pgdorm.query._ast import (
     Cte,
@@ -43,6 +46,7 @@ from pgdorm.query._compile._coverage_joins import (
 from pgdorm.query._compile._coverage_nullability import NullContext
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._row_extract import apply_col_decorator, bind_cell, extract_row_dict
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
@@ -152,22 +156,23 @@ def emit_update_delete_probes(
 
 
 def _values_source_cte_sql(
-    rows: tuple[object, ...],
+    table: type[Table],
+    rows: list[dict[str, object]],
     col_names: tuple[str, ...],
-    cols_map: dict[str, object],
+    cols_map: dict[str, ColBase],
     writer: SqlWriter,
 ) -> str:
     row_tuples: list[str] = []
     for ord_idx, row in enumerate(rows, start=1):
         cells: list[str] = []
         for n in col_names:
-            val = getattr(row, n, None)
+            val = row.get(n)
             if isinstance(val, (ExprBase, ExprNode)):
                 cells.append(writer.render_expr(val))
             else:
-                raw_t = str(getattr(cols_map[n], "pg_type", "text")).removeprefix("custom:")
-                ph = writer.bind_value(val, raw_t)
-                cells.append(f"{ph}::{raw_t}")
+                col = cols_map[n]
+                raw_t = str(col.pg_type).removeprefix("custom:")
+                cells.append(f"{bind_cell(writer, table, col, val)}::{raw_t}")
         cells.append(str(ord_idx))
         row_tuples.append("(" + ", ".join(cells) + ")")
     u_defs = ", ".join([*(quote_ident(c) for c in col_names), "_cov_ord"])
@@ -180,7 +185,7 @@ def _insert_source_cte_sql(
     writer: SqlWriter,
     render_subq: SubqRenderer,
 ) -> tuple[str, tuple[str, ...]]:
-    cols_map = getattr(stmt.table, "__pg_columns__", {})
+    cols_map: dict[str, ColBase] = getattr(stmt.table, "__pg_columns__", {})
     if isinstance(stmt, InsertFromSelect) and stmt.from_select_query is not None:
         sub_sql = render_subq(writer, stmt.from_select_query, False)
         col_names = stmt.from_select_cols
@@ -197,23 +202,27 @@ def _insert_source_cte_sql(
     )
     if not rows:
         return "  SELECT 1 AS _cov_ord WHERE false", ()
-    col_names = tuple(
-        name
-        for name, col in cols_map.items()
-        if not (
-            getattr(col, "primary_key", False)
-            and getattr(col, "identity", False)
-            and getattr(rows[0], name, None) is None
-        )
-        and getattr(col, "generated", None) is None
-    )
-    if any(isinstance(getattr(r, n, None), (ExprBase, ExprNode)) for r in rows for n in col_names):
-        return _values_source_cte_sql(rows, col_names, cols_map, writer), col_names
+    extracted = [
+        extract_row_dict(
+            stmt.table, r, by_name=stmt.by_name, exclude=stmt.exclude_cols, overrides=stmt.overrides
+        )[0]
+        for r in rows
+    ]
+    col_names = tuple(n for n in cols_map if any(n in d for d in extracted))
+    if not col_names:
+        return "  SELECT 1 AS _cov_ord WHERE false", ()
+    needs_vals = any(
+        isinstance(d.get(n), (ExprBase, ExprNode, ParamRef, UntypedParamRef))
+        for d in extracted
+        for n in col_names
+    ) or any(str(cols_map[n].pg_type).endswith("[]") for n in col_names)
+    if needs_vals:
+        return _values_source_cte_sql(stmt.table, extracted, col_names, cols_map, writer), col_names
     arr_phs: list[str] = []
     for n in col_names:
-        raw_t = str(cols_map[n].pg_type).removeprefix("custom:")
-        arr_t = raw_t if raw_t.endswith("[]") else f"{raw_t}[]"
-        ph = writer.bind_value([getattr(r, n, None) for r in rows], arr_t)
+        col = cols_map[n]
+        arr_t = f"{str(col.pg_type).removeprefix('custom:')}[]"
+        ph = writer.bind_value([apply_col_decorator(col, d.get(n)) for d in extracted], arr_t)
         arr_phs.append(f"{ph}::{arr_t}")
     u_cols = ", ".join(f"u.{quote_ident(c)}" for c in col_names)
     u_defs = ", ".join([*(quote_ident(c) for c in col_names), "_cov_ord"])
@@ -368,35 +377,28 @@ def _emit_on_conflict_part(
     did = state.next_decision_id()
     frag = f"ON CONFLICT ({', '.join(oc.target_cols)})" if oc.target_cols else "ON CONFLICT"
     items: list[ProbeItem] = []
-    kind_val = SqlBranchKind.ON_CONFLICT_OUTCOME.value
-    b_ins = state.add_branch(
-        kind=kind_val,
-        outcome="inserted",
-        sql_fragment=frag,
-        description=f"{frag} inserted",
-        decision_id=did,
-    )
-    items.append(ProbeItem(b_ins.index, f"NOT ({conflict_cond})"))
+
+    def _add(outcome: str, desc: str) -> int:
+        return state.add_branch(
+            kind=SqlBranchKind.ON_CONFLICT_OUTCOME.value,
+            outcome=outcome,
+            sql_fragment=frag,
+            description=desc,
+            decision_id=did,
+        ).index
+
+    items.append(ProbeItem(_add("inserted", f"{frag} inserted"), f"NOT ({conflict_cond})"))
     if oc.kind == "update" and oc.update_where is not None:
         w = share_writer(writer, qualify=True)
         upd_w_sql = w.render_expr(_rewrite_excluded_to_s(oc.update_where.node))
-        b_upd = state.add_branch(
-            kind=kind_val,
-            outcome="conflict_updated",
-            sql_fragment=frag,
-            description=f"{frag} conflict updated",
-            decision_id=did,
-        )
-        b_skip = state.add_branch(
-            kind=kind_val,
-            outcome="conflict_skipped",
-            sql_fragment=frag,
-            description=f"{frag} conflict skipped",
-            decision_id=did,
-        )
         set_guard = f"({conflict_cond} AND ({upd_w_sql}) IS TRUE)"
-        items.append(ProbeItem(b_upd.index, set_guard))
-        items.append(ProbeItem(b_skip.index, f"({conflict_cond} AND ({upd_w_sql}) IS NOT TRUE)"))
+        items.append(ProbeItem(_add("conflict_updated", f"{frag} conflict updated"), set_guard))
+        items.append(
+            ProbeItem(
+                _add("conflict_skipped", f"{frag} conflict skipped"),
+                f"({conflict_cond} AND ({upd_w_sql}) IS NOT TRUE)",
+            )
+        )
         env = ExprExtractEnv(state=state, writer=w, ctx=ins_ctx, items=items)
         for _, val in oc.update_assignments:
             if (node := _as_node(val)) is not None:
@@ -404,14 +406,7 @@ def _emit_on_conflict_part(
                     _rewrite_excluded_to_s(node), env=env, guard_sql=set_guard
                 )
     else:
-        b_conf = state.add_branch(
-            kind=kind_val,
-            outcome="conflicted",
-            sql_fragment=frag,
-            description=f"{frag} conflicted",
-            decision_id=did,
-        )
-        items.append(ProbeItem(b_conf.index, conflict_cond))
+        items.append(ProbeItem(_add("conflicted", f"{frag} conflicted"), conflict_cond))
     parts.append(wrap_array_cte(len(parts), items, from_sql))
 
 
@@ -444,7 +439,4 @@ def emit_insert_probes(
             parts.append(wrap_array_cte(len(parts), ret_items, "_cov_msrc_0 AS s"))
 
 
-__all__ = [
-    "emit_insert_probes",
-    "emit_update_delete_probes",
-]
+__all__ = ["emit_insert_probes", "emit_update_delete_probes"]

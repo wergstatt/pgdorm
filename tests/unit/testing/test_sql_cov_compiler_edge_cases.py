@@ -159,11 +159,11 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
         table=nnd_tbl,
         row_value=Guest(email="a@b.c", first_name="A", last_name="B"),
         rows=(),
+        by_name=False,
+        exclude_cols=(),
+        overrides=(),
         on_conflict=SimpleNamespace(
-            target_cols=("email",),
-            kind="nothing",
-            update_where=None,
-            update_assignments=(),
+            target_cols=("email",), kind="nothing", update_where=None, update_assignments=()
         ),
     )
     st_nnd = ProbeBuilderState(search_path=None, strict=False, safe_functions=frozenset())
@@ -172,6 +172,30 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
         fake_nnd_ins, (), st_nnd, SqlWriter(), NullContext(), parts_nnd, _render_subquery_cb
     )
     assert parts_nnd
+    empty_ins = SimpleNamespace(
+        table=nnd_tbl, row_value={}, rows=(), by_name=True, exclude_cols=(), overrides=()
+    )
+    assert _dml_mod._insert_source_cte_sql(empty_ins, SqlWriter(), _render_subquery_cb)[1] == ()
+    p_dto = prepare_coverage_probe(
+        pgd.insert(
+            pgd.Create(Guest, email="u@b.c", first_name="U", last_name="S")
+        ).on_conflict_do_nothing(Guest.email)
+    )
+    assert p_dto.probe_sql is not None
+    p_arr = prepare_coverage_probe(
+        pgd.insert(Room)
+        .values(
+            dormitory_id=1,
+            number="1A",
+            floor=1,
+            room_category_type_id=1,
+            max_guests=2,
+            amenities=["tub"],
+        )
+        .on_conflict_do_nothing(Room.dormitory_id, Room.number)
+    )
+    assert p_arr.probe_sql is not None
+    assert "VALUES" in p_arr.probe_sql
 
     ins_do_nothing_any = (
         pgd.insert(Guest)
@@ -721,19 +745,11 @@ def test_remaining_compiler_branch_edge_cases() -> None:
 
     # 7. _coverage_safety: None, niladic FuncNode, LikeNode, volatile GROUP BY / WriteWithQuery
     assert check_probe_safety(None) == "no_ast"
-    assert (
-        check_probe_safety(
-            pgd.select(Guest).where(
-                Expr(FuncNode(name="current_date", args=(), niladic=True)) == Guest.created_at
-            )
-        )
-        is None
-    )
+    niladic = Expr(FuncNode(name="current_date", args=(), niladic=True))
+    assert check_probe_safety(pgd.select(Guest).where(niladic == Guest.created_at)) is None
     assert check_probe_safety(pgd.select(Guest).where(Guest.email.like("%a%"))) is None
-    assert (
-        check_probe_safety(pgd.select(Guest).where(pgd.func.ts_debug(Guest.email) > 0))
-        == "set_returning_expr:ts_debug"
-    )
+    srf_q = pgd.select(Guest).where(pgd.func.ts_debug(Guest.email) > 0)
+    assert check_probe_safety(srf_q) == "set_returning_expr:ts_debug"
     assert check_probe_safety(pgd.select(Guest).group_by(pgd.func.random())) is not None
     m_vol = (
         pgd.merge(Guest)
@@ -743,37 +759,25 @@ def test_remaining_compiler_branch_edge_cases() -> None:
     )
     assert check_probe_safety(m_vol) is not None
     bad_wcte = pgd.cte("bw", pgd.select(Region).columns(Region.code).where(pgd.func.random() > 0))
-    assert (
-        check_probe_safety(
-            pgd.delete(Region).using(bad_wcte).where(Region.code == bad_wcte.col("code"))
-        )
-        is not None
-    )
+    del_u = pgd.delete(Region).using(bad_wcte).where(Region.code == bad_wcte.col("code"))
+    assert check_probe_safety(del_u) is not None
     assert (
         check_probe_safety(pgd.with_(bad_wcte, query=pgd.delete(Region).where(Region.code == "X")))
         is not None
     )
-
     _emit_query_probes(None, st, SqlWriter(), NullContext(), [], _render_subquery_cb)
 
     # 8. _coverage_subquery: sourceless Select, unqualified ColNode, SetOp subq payloads
     s_setop = pgd.select(Region).columns(Region.code).union(pgd.select(Region).columns(Region.code))
-    assert (
-        is_correlated_select(
-            Select(source=None, where_preds=(Expr(ColNode(table=None, name="x")),))
-        )
-        is False
+    assert not is_correlated_select(
+        Select(source=None, where_preds=(Expr(ColNode(table=None, name="x")),))
     )
-    assert (
-        is_correlated_select(
-            Select(
-                source=Dormitory,
-                joins=(JoinSpec(kind=JoinKind.CROSS, target=Region),),
-                where_preds=(Expr(SubqueryNode(payload=s_setop)),),
-            )
-        )
-        is False
+    s_cross = Select(
+        source=Dormitory,
+        joins=(JoinSpec(kind=JoinKind.CROSS, target=Region),),
+        where_preds=(Expr(SubqueryNode(payload=s_setop)),),
     )
+    assert not is_correlated_select(s_cross)
     sub_with_nested_setop = Select(
         source=Room,
         where_preds=(
