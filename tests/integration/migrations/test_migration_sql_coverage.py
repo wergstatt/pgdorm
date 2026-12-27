@@ -63,8 +63,22 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
         )
         async with single_pool.transaction() as tx:
             for ddl in CompiledDdl.create_table_from_ir(neighbor_spec):
-                await tx._execute_ddl(ddl)
-            await tx._execute_ddl(CompiledDdl.create_index(idx_spec))
+                await pgdm.execute_step(
+                    tx,
+                    pgdm.MigrationStep(
+                        op_kind="create_table",
+                        description="setup temp table",
+                        action=pgm_catalog.DdlAction(ddl=ddl),
+                    ),
+                )
+            await pgdm.execute_step(
+                tx,
+                pgdm.MigrationStep(
+                    op_kind="create_index",
+                    description="setup temp index",
+                    action=pgm_catalog.DdlAction(ddl=CompiledDdl.create_index(idx_spec)),
+                ),
+            )
 
         pgm_catalog.clear_canon_cache()
         desired = pgm_catalog.snapshot_from_tables(Room, schema=pg_db.schema)
@@ -256,18 +270,27 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
         async with pg_db.transaction() as tx:
             for spec in (managed_reg, ext_reg, managed_dorm, ext_dorm):
                 for ddl in CompiledDdl.create_table_from_ir(spec):
-                    await tx._execute_ddl(ddl)
+                    await pgdm.execute_step(
+                        tx,
+                        pgdm.MigrationStep(
+                            op_kind="create_table",
+                            description="setup table",
+                            action=pgm_catalog.DdlAction(ddl=ddl),
+                        ),
+                    )
             # Enable RLS + policy in BOTH schemas so polrelid = ANY($1) hits TRUE and FALSE.
             for sch in (pg_db.schema, other_schema):
-                await tx._execute_ddl(CompiledDdl.enable_rls(sch, "region", False))
+                await pgdm.apply_ddl(tx, pgdm.EnableRls(table="region"), schema=sch)
                 await pgdm.apply_ddl(
                     tx,
                     pgdm.CreatePolicy(table="region", name="p_all", using=pgd.lit(True)),
                     schema=sch,
                 )
             # Drop a column on external target so _resolve_external_fk_targets hits attisdropped.
-            await tx._execute_ddl(
-                CompiledDdl.drop_column(other_schema, "region", "parent_region_id")
+            await pgdm.apply_ddl(
+                tx,
+                pgdm.DropColumn(table="region", column="parent_region_id"),
+                schema=other_schema,
             )
 
         # Add unmanaged GIN index, expression+DESC index, opclass index, constraint trigger,
@@ -318,7 +341,7 @@ async def test_audit_boundary_and_external_fk_dropped_column_coverage(
         async with pg_db.transaction() as tx:
             for step in fk_plan.steps:
                 assert isinstance(step.action, pgm_catalog.DdlAction)
-                await tx._execute_ddl(step.action.ddl)
+                await pgdm.execute_step(tx, step)
 
         with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
             cross_fks = await pgm_catalog.find_live_cross_boundary_fks(pg_db, (pg_db.schema,))

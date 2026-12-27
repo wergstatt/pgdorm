@@ -276,14 +276,30 @@ async def test_create_policy_with_correlated_exists_subquery_live(pg_db: TestDB)
 
     # Create a non-superuser role via RBAC DDL to prove RLS policy filters rows cleanly
     role_name = f"dorm_rls_tester_{uuid4().hex[:8]}"
-    from pgdorm.query._internal import CompiledDdl
-
-    ddl_cls = CompiledDdl
-    await pg_db._execute_ddl(ddl_cls.create_role(role_name))
-    await pg_db._execute_ddl(ddl_cls.grant_schema("core", role_name, ["USAGE"]))
-    await pg_db._execute_ddl(ddl_cls.grant_schema("ops", role_name, ["USAGE"]))
-    await pg_db._execute_ddl(ddl_cls.grant_table("core", "dormitory", role_name, ["SELECT"]))
-    await pg_db._execute_ddl(ddl_cls.grant_table("ops", "room", role_name, ["SELECT"]))
+    await pgdm.apply_ddl(pg_db, pgdm.CreateRole(name=role_name))
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.GrantSchema(schema="core", role=role_name, privileges=(pgd.enums.Privilege.USAGE,)),
+    )
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.GrantSchema(schema="ops", role=role_name, privileges=(pgd.enums.Privilege.USAGE,)),
+    )
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.GrantTable(
+            schema="core",
+            table="dormitory",
+            role=role_name,
+            privileges=(pgd.enums.Privilege.SELECT,),
+        ),
+    )
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.GrantTable(
+            schema="ops", table="room", role=role_name, privileges=(pgd.enums.Privilege.SELECT,)
+        ),
+    )
 
     async with pg_db.transaction(role=pgd.Role(role_name)) as tx:
         visible = await tx.all(pgd.select(Dormitory))

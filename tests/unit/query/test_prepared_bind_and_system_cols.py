@@ -97,7 +97,7 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
     )
     bound_tuple = pq_tuple.bind(a=42, b="KOFI@HERD.ORG")._compile_bound(search_path=None)
     assert bound_tuple.params == (42, "kofi@herd.org")
-    assert bound_tuple.param_types == ["BIGINT", "TEXT"]
+    assert bound_tuple.param_types == ("BIGINT", "TEXT")
     assert "(guest_id, email) > ($1, $2)" in bound_tuple.sql
 
     untyped_expr_tuple = pgd.tuple_(pgd.func("abs", Guest.guest_id), pgd.param("n", int))
