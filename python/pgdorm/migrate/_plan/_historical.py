@@ -93,12 +93,18 @@ class SnapshotTables(Mapping[str, type[Table]]):
         migrations: Sequence[object],
         *,
         schema: str = "public",
+        schemas: Sequence[str] | None = None,
         base_snapshot: SchemaSnapshot | None = None,
     ) -> SnapshotTables:
         """Replay `migrations` into a snapshot and wrap its tables in `SnapshotTables`."""
         from pgdorm.migrate._plan._replay import replay_migrations_to_snapshot  # noqa: PLC0415
 
-        snap = replay_migrations_to_snapshot(migrations, schema=schema, base_snapshot=base_snapshot)
+        snap = replay_migrations_to_snapshot(
+            migrations,
+            schema=schema,
+            schemas=tuple(schemas) if schemas is not None else (),
+            base_snapshot=base_snapshot,
+        )
         return cls(snap)
 
 
@@ -140,7 +146,10 @@ def _lookup_table_key(
 
 
 def _resolve_tbl_snap(
-    source: SchemaSnapshot | TableSnapshot, table_name: str | None
+    source: SchemaSnapshot | TableSnapshot,
+    table_name: str | None,
+    *,
+    schema: str | None = None,
 ) -> tuple[TableSnapshot, str]:
     if isinstance(source, TableSnapshot):
         if table_name is not None:
@@ -151,13 +160,14 @@ def _resolve_tbl_snap(
                 raise ValueError(
                     f"table_name {table_name!r} did not match TableSnapshot '{source.name}'"
                 )
-        return source, source.schema or "public"
+        eff_sch = schema or source.schema or "public"
+        return source, eff_sch
     if isinstance(source, SchemaSnapshot):
         if table_name is None:
             raise ValueError("historical_table(SchemaSnapshot, ...) requires a table name")
-        key = _lookup_table_key(source, table_name)
+        key = _lookup_table_key(source, table_name, schema=schema)
         tbl_snap = source.tables[key]
-        return tbl_snap, tbl_snap.schema or source.schema
+        return tbl_snap, tbl_snap.schema or schema or source.schema
     raise TypeError(
         f"historical_table expects a TableSnapshot or SchemaSnapshot, got {type(source).__name__}"
     )
@@ -307,9 +317,11 @@ def _apply_historical_col_meta(
 def historical_table(
     source: SchemaSnapshot | TableSnapshot,
     table_name: str | None = None,
+    *,
+    schema: str | None = None,
 ) -> type[Table]:
     """Synthesize a lightweight `pgd.Table` subclass matching a `TableSnapshot`."""
-    tbl_snap, sch = _resolve_tbl_snap(source, table_name)
+    tbl_snap, sch = _resolve_tbl_snap(source, table_name, schema=schema)
     if not tbl_snap.columns:
         raise ValueError(f"Table '{tbl_snap.name}' has no columns")
 
