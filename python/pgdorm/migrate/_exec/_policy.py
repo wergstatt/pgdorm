@@ -96,6 +96,7 @@ class ManagedScope:
 class PlanRunContext:
     """Bundled post-run verification and recovery context for `_run_compiled_plan`."""
 
+    parent_version: str | None = None
     after_hash_schemas: tuple[str, ...] = ()
     expected_after_hash: str | None = None
     tracked_roles: frozenset[str] = field(default_factory=frozenset)

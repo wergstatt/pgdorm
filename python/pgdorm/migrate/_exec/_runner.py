@@ -219,6 +219,7 @@ async def _run_compiled_plan(
         pool,
         plan,
         mode=mode,
+        parent_version=run_ctx.parent_version,
         lease=LeaseOptions(
             lease_seconds=policy.lock_policy.lease_seconds,
             managed_schemas=eff_managed,
@@ -270,8 +271,11 @@ async def _run_compiled_plan(
 
 async def _check_sync_drift(
     pool: Pool, tables: object, plan: MigrationPlan, pol: MigrationPolicy
-) -> None:
+) -> str | None:
     latest, failed_rec = await latest_applied_and_failed(pool, schema=plan.schema)
+    parent_ver = latest.version if latest is not None else None
+    if pol.allow_drift:
+        return parent_ver
     has_ver_fail = failed_rec is not None and failed_rec.migration_mode_type_id == int(
         MigrationModeEnum.VERSIONED
     )
@@ -282,7 +286,7 @@ async def _check_sync_drift(
         and latest.after_snapshot_hash != plan.before_snapshot_hash
     )
     if not (has_ver_fail or hash_drifted):
-        return
+        return parent_ver
     resumable = (
         not has_ver_fail
         and latest is not None
@@ -291,7 +295,7 @@ async def _check_sync_drift(
         and failed_rec.before_snapshot_hash == latest.after_snapshot_hash
     )
     if resumable:
-        return
+        return parent_ver
     report = await check_drift(
         pool,
         tables=tables,
@@ -339,6 +343,7 @@ async def sync_schema(
                 pool,
                 plan,
                 mode=MigrationModeEnum.SYNC,
+                parent_version=latest.version,
                 lease=LeaseOptions(
                     lease_seconds=pol.lock_policy.lease_seconds,
                     managed_schemas=managed,
@@ -348,8 +353,7 @@ async def sync_schema(
                 pool, rec_id, after_snapshot_hash=plan.before_snapshot_hash
             )
         return None
-    if not pol.allow_drift:
-        await _check_sync_drift(pool, tables, plan, pol)
+    parent_ver = await _check_sync_drift(pool, tables, plan, pol)
     managed = plan.schemas or (plan.schema,)
     _, t_roles, _, _ = _unpack_tables_arg(tables)
     tracked = frozenset(str(getattr(r, "name", r)) for r in t_roles)
@@ -359,6 +363,7 @@ async def sync_schema(
         mode=MigrationModeEnum.SYNC,
         policy=pol,
         ctx=PlanRunContext(
+            parent_version=parent_ver,
             after_hash_schemas=managed,
             tracked_roles=tracked,
             managed_schemas=managed,
