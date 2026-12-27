@@ -44,7 +44,7 @@ async def _create_database_fast(admin: Pool, name: str, *, template: str | None 
     """Create a PostgreSQL database using `STRATEGY = FILE_COPY` when supported by `Pool`."""
     create_fn = admin.create_database
     if template is not None and "strategy" in inspect.signature(create_fn).parameters:
-        return await create_fn(name, template=template, strategy="file_copy")  # ty: ignore[unknown-argument]
+        return await create_fn(name, template=template, strategy="file_copy")
     return await create_fn(name, template=template)
 
 

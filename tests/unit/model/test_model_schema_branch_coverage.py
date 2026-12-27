@@ -392,7 +392,6 @@ def test_model_range_decorator_builtins_and_truncation_guards() -> None:
     from pydantic import TypeAdapter
 
     builtins_m = importlib.import_module("pgdorm.model._expr._builtins")
-    idents_m = importlib.import_module("pgdorm.model._expr._idents")
     pg_type_m = importlib.import_module("pgdorm.model._expr._pg_type")
     pyd_m = importlib.import_module("pgdorm.model._schema._pydantic")
     types_m = importlib.import_module("pgdorm.model._expr._types")
@@ -442,8 +441,14 @@ def test_model_range_decorator_builtins_and_truncation_guards() -> None:
     with pytest.raises(SchemaLintError, match=r"Invalid TypeDecorator\.impl"):
         types_m.resolve_pg_type(Annotated[str, _BadImplDec()])
 
-    # _validate.py: duplicate root dedup + 63-byte table name truncation collision
+    # _validate.py: duplicate root dedup
     validate_m.validate_schema_set([Guest, Guest])
+
+
+@pytest.mark.negative_guardrail
+def test_validate_rejects_63_byte_table_name_collision() -> None:
+    idents_m = importlib.import_module("pgdorm.model._expr._idents")
+    validate_m = importlib.import_module("pgdorm.model._rules._validate")
 
     prefix = "VeryLongPostgreSQLTableNameCollisionPrefixExceedingSixtyThreeBytes"
     name_a = f"{prefix}Alpha"

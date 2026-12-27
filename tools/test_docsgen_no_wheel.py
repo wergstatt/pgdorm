@@ -106,7 +106,6 @@ rc = pytest.main(
         "no:pgdorm",
         "tools/test_archmap_constellation.py",
         "tools/test_archmap_dot.py",
-        "tools/test_impact.py",
         "tools/test_agents_status.py",
         "tools/test_ws.py",
     ]

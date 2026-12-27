@@ -3,6 +3,7 @@
 import re
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from pgdorm.testing._root import pgd
 from pgdorm.testing._template import TestDB
@@ -138,8 +139,14 @@ class RollbackTestDB(TestDB):
         del channels
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
-    async def create_database(self, name: str, *, template: str | None = None) -> str:
-        del name, template
+    async def create_database(
+        self,
+        name: str,
+        *,
+        template: str | None = None,
+        strategy: Literal["wal_log", "file_copy"] | None = None,
+    ) -> str:
+        del name, template, strategy
         raise RuntimeError(_DB_DDL_MSG)
 
     async def drop_database(self, name: str, *, if_exists: bool = True, force: bool = False) -> str:
