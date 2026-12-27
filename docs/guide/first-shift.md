@@ -115,7 +115,7 @@ Want to run all 17 standalone story chapters (plus 8 migration chapters, field n
 - **Python 3.14+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships `abi3` wheels for 3.14+ and free-threaded `abi3t` wheels for 3.15t)
 - **PostgreSQL 18 or newer** (run `pgdorm doctor` to verify server compatibility)
 - **`uv`** (recommended Python package manager)
-- **Prebuilt wheels vs. Rust toolchain** — prebuilt `abi3` and free-threaded `abi3t` wheels are published for Linux (`x86_64`/`aarch64` `manylinux` & `musllinux`) and Apple Silicon macOS (`arm64` when published); otherwise `uv` builds from source and requires Rust `>= 1.95` (MSRV declared as `rust-version` in [`Cargo.toml`](../../Cargo.toml); Rust edition `2021`)
+- **Pure-Python wheel (`dependencies = []`)** — installs directly from [`pyproject.toml`](../../pyproject.toml) on Python 3.14+, 3.15, and free-threaded 3.15t with zero native extension build required
 
 ### Clone and build the Rust extension
 

@@ -1,5 +1,7 @@
 """Pure static typing facade (`pgdorm.typing`) — exports types and type aliases only."""
 
+from typing import Literal
+
 from pgdorm.enums import (
     AsofDirection,
     CheckStatus,
@@ -45,6 +47,9 @@ from pgdorm.migrate import (
     MigrationHazard,
     MigrationPlan,
     MigrationStep,
+)
+from pgdorm.migrate import (
+    LockMode as DdlLockMode,
 )
 from pgdorm.migrate.enums import (
     CollationProvider,
@@ -144,6 +149,7 @@ from pgdorm.runtime import (
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
+    KeyedFixpointResult,
     Listener,
     LocalSettings,
     Notification,
@@ -174,6 +180,8 @@ from pgdorm.runtime import (
     WireFlushInfo,
 )
 
+type GrantKind = Literal["schema", "table", "tables", "sequences"]
+
 __all__ = [
     "AliasedExpr",
     "AsofDirection",
@@ -193,6 +201,7 @@ __all__ = [
     "CteRef",
     "CteTarget",
     "CurrvalRef",
+    "DdlLockMode",
     "DefaultPrivilegeObject",
     "DeferMode",
     "Delete",
@@ -222,6 +231,7 @@ __all__ = [
     "Generated",
     "GeneratedMode",
     "Grant",
+    "GrantKind",
     "GrantTargetKind",
     "GroupByKind",
     "GroupBySpec",
@@ -240,6 +250,7 @@ __all__ = [
     "JsonObject",
     "JsonScalar",
     "JsonValue",
+    "KeyedFixpointResult",
     "KeyedSeed",
     "KeyedStepInput",
     "LateralJoinKind",
