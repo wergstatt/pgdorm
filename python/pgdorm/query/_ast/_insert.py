@@ -1,0 +1,370 @@
+"""Immutable `Insert[T]`, `InsertFromSelect[T]`, and `InsertMany[T]` AST builders."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import timedelta
+from typing import Any
+
+from pgdorm.enums import RowLockMode
+from pgdorm.model import (
+    Assign,
+    BoolPredicate,
+    ColBase,
+    Create,
+    QueryBuildError,
+    Table,
+    UnsetType,
+)
+from pgdorm.query._ast._dml import (
+    Returning,
+    _check_not_sti_root,
+    _check_writable_table,
+    _normalize_exclude,
+)
+from pgdorm.query._ast._insert_helpers import (
+    OnConflictSpec,
+    build_on_conflict_update,
+    normalize_conflict_targets,
+    validate_by_name_source_obj,
+    validate_from_select_cols,
+    validate_homogeneous_supplied_sets,
+    validate_insert_many_rows,
+    validate_insert_values_args,
+)
+from pgdorm.query._ast._sources import Executable, ReadQuery
+from pgdorm.query._clauses import validate_reason, validate_timeout_ms
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Insert[T](Executable[T]):
+    """Immutable `INSERT INTO ... VALUES (...) | SELECT ...` AST."""
+
+    table: type[Table]
+    row_value: object | None = None
+    has_values: bool = False
+    by_name: bool = False
+    exclude_cols: tuple[str, ...] = ()
+    overrides: tuple[tuple[str, object], ...] = ()
+    from_select_query: ReadQuery[object] | None = None
+    from_select_cols: tuple[str, ...] = ()
+    on_conflict: OnConflictSpec | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
+
+    @property
+    def _on_conflict(self) -> OnConflictSpec | None:
+        return self.on_conflict
+
+    def values(
+        self,
+        row: object = None,
+        *,
+        by_name: bool = False,
+        exclude: Sequence[object] | None = None,
+        **overrides: object,
+    ) -> Insert[T]:
+        if self.has_values:
+            raise QueryBuildError("Insert.values() has already been called on this statement")
+        if self.from_select_query is not None:
+            raise QueryBuildError("Cannot combine Insert.values() with Insert.from_select()")
+        _check_not_sti_root(self.table, op="INSERT")
+        excl = _normalize_exclude(exclude, by_name=by_name)
+        if row is None:
+            if by_name:
+                raise QueryBuildError(
+                    "Insert.values(by_name=True) requires a source instance or mapping"
+                )
+            if not overrides:
+                raise QueryBuildError(
+                    "Insert.values() requires a row instance or at least one keyword column value"
+                )
+            unset_cols = tuple(k for k, v in overrides.items() if isinstance(v, UnsetType))
+            row_map = {k: v for k, v in overrides.items() if not isinstance(v, UnsetType)}
+            validate_insert_values_args(
+                self.table, None, by_name=False, exclude=excl, overrides=row_map
+            )
+            res = replace(
+                self,
+                row_value=row_map,
+                has_values=True,
+                by_name=False,
+                exclude_cols=(*excl, *unset_cols),
+                overrides=(),
+            )
+            self._check_eager_oc_by_name(res)
+            return res
+        if by_name:
+            validate_by_name_source_obj(row)
+        else:
+            self._validate_typed_row(row)
+        clean_ovr = tuple((k, v) for k, v in overrides.items() if not isinstance(v, UnsetType))
+        validate_insert_values_args(
+            self.table, row, by_name=by_name, exclude=excl, overrides=dict(clean_ovr)
+        )
+        res = replace(
+            self,
+            row_value=row,
+            has_values=True,
+            by_name=by_name,
+            exclude_cols=excl,
+            overrides=clean_ovr,
+        )
+        self._check_eager_oc_by_name(res)
+        return res
+
+    def _validate_typed_row(self, row: object) -> None:
+        if isinstance(row, list) or (isinstance(row, tuple) and not hasattr(type(row), "_fields")):
+            raise TypeError(
+                f"Insert.values() expects a single row; "
+                f"use pg.insert_many({self.table.__name__}, rows) for bulk inserts"
+            )
+        if isinstance(row, Create):
+            if row._target is not self.table:
+                raise TypeError(
+                    f"Insert.values() expects Create[{self.table.__name__}], "
+                    f"got Create[{row._target.__name__}]"
+                )
+            return
+        if not isinstance(row, self.table):
+            raise TypeError(
+                f"Insert.values() expects a {self.table.__name__} or Create instance "
+                "(or pass by_name=True)"
+            )
+
+    def _check_eager_oc_by_name(self, ins: Insert[T]) -> None:
+        oc = ins.on_conflict
+        if oc is None or not oc.update_by_name or oc.update_assignments:
+            return
+        if isinstance(ins.row_value, Mapping) and not ins.row_value and not ins.overrides:
+            raise QueryBuildError("on_conflict_do_update(by_name=True) matched 0 columns")
+
+    def from_select(
+        self,
+        query: ReadQuery[object],
+        columns: Sequence[ColBase] | None = None,
+    ) -> InsertFromSelect[T]:
+        if self.has_values:
+            raise QueryBuildError("Cannot combine Insert.values() with Insert.from_select()")
+        _check_not_sti_root(self.table, op="INSERT")
+        if columns is not None:
+            col_names = validate_from_select_cols(self.table, columns)
+        else:
+            t_cols: Mapping[str, ColBase] = getattr(self.table, "__pg_columns__", {})
+            col_names = tuple(
+                cname
+                for cname, col in t_cols.items()
+                if not getattr(col, "identity", False) and getattr(col, "generated", None) is None
+            )
+            if not col_names:
+                raise QueryBuildError(f"Table '{self.table.__name__}' has no writable columns")
+        return InsertFromSelect(
+            table=self.table,
+            from_select_query=query,
+            from_select_cols=col_names,
+            on_conflict=self.on_conflict,
+            op_tag=self.op_tag,
+            timeout_ms=self.timeout_ms,
+            allow_seq_scan_reason=self.allow_seq_scan_reason,
+            unprobeable_ack_reason=self.unprobeable_ack_reason,
+        )
+
+    def on_conflict_do_nothing(self, *targets: ColBase) -> Insert[T]:
+        target_names = normalize_conflict_targets(self.table, targets)
+        return replace(self, on_conflict=OnConflictSpec(kind="nothing", target_cols=target_names))
+
+    def on_conflict_do_update(
+        self,
+        *targets: ColBase,
+        update_cols: Sequence[ColBase] = (),
+        assignments: Sequence[Assign[object]] = (),
+        by_name: bool = False,
+        exclude: Sequence[object] | None = None,
+        where: BoolPredicate | None = None,
+        **kwargs: object,
+    ) -> Insert[T]:
+        spec = build_on_conflict_update(
+            self.table,
+            targets,
+            update_cols=update_cols,
+            assignments=assignments,
+            by_name=by_name,
+            exclude=exclude,
+            where=where,
+            kwargs=kwargs,
+        )
+        return replace(self, on_conflict=spec)
+
+    def on_conflict_do_select(
+        self, *targets: ColBase, for_lock: RowLockMode | None = None
+    ) -> Insert[T]:
+        if not targets:
+            raise QueryBuildError("on_conflict_do_select() requires at least one conflict target")
+        if for_lock is not None and not isinstance(for_lock, RowLockMode):
+            raise TypeError(f"for_lock expects a RowLockMode enum, got {type(for_lock).__name__}")
+        target_names = normalize_conflict_targets(self.table, targets)
+        return replace(
+            self,
+            on_conflict=OnConflictSpec(kind="select", target_cols=target_names, for_lock=for_lock),
+        )
+
+    def returning(self, *items: object) -> Returning[Any]:  # typing-boundary: dynamic projection
+        if not items:
+            raise QueryBuildError(
+                "returning() requires a Table or at least one column or expression"
+            )
+        return Returning(
+            stmt=self,
+            returning_items=tuple(items),
+            op_tag=self.op_tag,
+            timeout_ms=self.timeout_ms,
+            allow_seq_scan_reason=self.allow_seq_scan_reason,
+            unprobeable_ack_reason=self.unprobeable_ack_reason,
+        )
+
+    def tag(self, op_tag: str) -> Insert[T]:
+        if not isinstance(op_tag, str) or not op_tag.strip():
+            raise QueryBuildError("tag() requires a non-empty operation name")
+        return replace(self, op_tag=op_tag.strip())
+
+    def timeout(self, duration: float | timedelta) -> Insert[T]:
+        return replace(self, timeout_ms=validate_timeout_ms(duration))
+
+    def allow_seq_scan(self, *, reason: str) -> Insert[T]:
+        return replace(
+            self, allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError)
+        )
+
+    def allow_unprobeable(self, *, reason: str) -> Insert[T]:
+        return replace(
+            self, unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError)
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InsertFromSelect[T](Insert[T]):
+    """Typed `INSERT INTO ... SELECT ...` statement returned by `Insert.from_select(...)`."""
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InsertMany[T](Executable[T]):
+    """Immutable bulk `INSERT INTO ... SELECT FROM unnest(...)` / `VALUES (...)` AST."""
+
+    table: type[Table]
+    rows: tuple[object, ...]
+    by_name: bool = False
+    exclude_cols: tuple[str, ...] = ()
+    overrides: tuple[tuple[str, object], ...] = ()
+    on_conflict: OnConflictSpec | None = None
+    op_tag: str | None = None
+    timeout_ms: int | None = None
+    allow_seq_scan_reason: str | None = None
+    unprobeable_ack_reason: str | None = None
+
+    @property
+    def _on_conflict(self) -> OnConflictSpec | None:
+        return self.on_conflict
+
+    def on_conflict_do_nothing(self, *targets: ColBase) -> InsertMany[T]:
+        target_names = normalize_conflict_targets(self.table, targets)
+        return replace(self, on_conflict=OnConflictSpec(kind="nothing", target_cols=target_names))
+
+    def on_conflict_do_update(
+        self,
+        *targets: ColBase,
+        update_cols: Sequence[ColBase] = (),
+        assignments: Sequence[Assign[object]] = (),
+        by_name: bool = False,
+        exclude: Sequence[object] | None = None,
+        where: BoolPredicate | None = None,
+        **kwargs: object,
+    ) -> InsertMany[T]:
+        if by_name:
+            validate_homogeneous_supplied_sets(self.table, self.rows)
+        spec = build_on_conflict_update(
+            self.table,
+            targets,
+            update_cols=update_cols,
+            assignments=assignments,
+            by_name=by_name,
+            exclude=exclude,
+            where=where,
+            kwargs=kwargs,
+        )
+        return replace(self, on_conflict=spec)
+
+    def on_conflict_do_select(
+        self, *targets: ColBase, for_lock: RowLockMode | None = None
+    ) -> InsertMany[T]:
+        if not targets:
+            raise QueryBuildError("on_conflict_do_select() requires at least one conflict target")
+        if for_lock is not None and not isinstance(for_lock, RowLockMode):
+            raise TypeError(f"for_lock expects a RowLockMode enum, got {type(for_lock).__name__}")
+        target_names = normalize_conflict_targets(self.table, targets)
+        return replace(
+            self,
+            on_conflict=OnConflictSpec(kind="select", target_cols=target_names, for_lock=for_lock),
+        )
+
+    def returning(self, *items: object) -> Returning[Any]:  # typing-boundary: dynamic projection
+        if not items:
+            raise QueryBuildError(
+                "returning() requires a Table or at least one column or expression"
+            )
+        return Returning(
+            stmt=self,
+            returning_items=tuple(items),
+            op_tag=self.op_tag,
+            timeout_ms=self.timeout_ms,
+            allow_seq_scan_reason=self.allow_seq_scan_reason,
+            unprobeable_ack_reason=self.unprobeable_ack_reason,
+        )
+
+    def tag(self, op_tag: str) -> InsertMany[T]:
+        if not isinstance(op_tag, str) or not op_tag.strip():
+            raise QueryBuildError("tag() requires a non-empty operation name")
+        return replace(self, op_tag=op_tag.strip())
+
+    def timeout(self, duration: float | timedelta) -> InsertMany[T]:
+        return replace(self, timeout_ms=validate_timeout_ms(duration))
+
+    def allow_unprobeable(self, *, reason: str) -> InsertMany[T]:
+        return replace(
+            self, unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError)
+        )
+
+
+def insert[T: Table](table: type[T] | T | Create[T]) -> Insert[T]:
+    if isinstance(table, Create):
+        tbl = _check_writable_table(table._target, op="INSERT")
+        return Insert(table=tbl).values(table)
+    if isinstance(table, Table):
+        tbl = _check_writable_table(type(table), op="INSERT")
+        return Insert(table=tbl).values(table)
+    tbl = _check_writable_table(table, op="INSERT")
+    return Insert(table=tbl)
+
+
+def insert_many[T](
+    table: type[T],
+    rows: Sequence[object],
+    *,
+    by_name: bool = False,
+    exclude: Sequence[object] | None = None,
+    **overrides: object,
+) -> InsertMany[T]:
+    tbl = _check_writable_table(table, op="INSERT")
+    _check_not_sti_root(tbl, op="INSERT")
+    if isinstance(rows, (str, bytes)) or not isinstance(rows, Sequence):
+        raise TypeError("insert_many() expects a sequence of rows")
+    excl = _normalize_exclude(exclude, by_name=by_name)
+    row_tuple = tuple(rows)
+    validate_insert_many_rows(tbl, row_tuple, by_name=by_name, overrides=overrides, exclude=excl)
+    return InsertMany(
+        table=tbl,
+        rows=row_tuple,
+        by_name=by_name,
+        exclude_cols=excl,
+        overrides=tuple((k, v) for k, v in overrides.items() if not isinstance(v, UnsetType)),
+    )

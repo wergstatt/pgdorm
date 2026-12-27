@@ -1,0 +1,220 @@
+"""`PreparedQuery[T]` and `BoundQuery[T]` named-slot query preparation."""
+
+import inspect
+import weakref
+from collections import OrderedDict
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+from pgdorm.model import (
+    ExprBase,
+    ParamNode,
+    ParamRef,
+    QueryBuildError,
+    UntypedParamRef,
+)
+from pgdorm.query._ast import Executable, ReadQuery
+from pgdorm.query._compile._compile_core import ast_hydration_target, compile_ast_statement
+from pgdorm.query._compile._compiled import CompiledQuery
+
+_PREPARED_REGISTRY: weakref.WeakSet[PreparedQuery[object]] = weakref.WeakSet()
+_CACHE_MAX = 64
+
+
+def registered_prepared_queries() -> tuple[PreparedQuery[object], ...]:
+    """Return all live `PreparedQuery` instances registered for coverage discovery."""
+    return tuple(_PREPARED_REGISTRY)
+
+
+def _capture_callsite() -> tuple[str, int, str] | None:
+    frame = inspect.currentframe()
+    try:
+        cur = frame.f_back if frame is not None else None
+        while cur is not None:
+            fname = cur.f_code.co_filename
+            if "pgdorm/query/" not in fname and "pgdorm\\query\\" not in fname:
+                return (fname, cur.f_lineno, cur.f_code.co_name)
+            cur = cur.f_back
+    finally:
+        del frame
+    return None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BoundQuery[T](Executable[T]):
+    """Prepared query bound to concrete runtime parameter values."""
+
+    prepared: PreparedQuery[T]
+    bound_values: Mapping[str, object]
+    _cov_stmt: object | None = None
+    _cov_def_callsite: tuple[str, int, str] | None = None
+
+    @property
+    def _bound_hydrate_cls(self) -> object | None:
+        return ast_hydration_target(self.prepared._stmt)
+
+    def _compile_bound(self, *, search_path: str | None = None) -> CompiledQuery:
+        expected = set(self.prepared._param_names)
+        provided = set(self.bound_values.keys())
+        missing = sorted(expected - provided)
+        if missing:
+            raise QueryBuildError(f"missing bind parameter(s): {', '.join(missing)}")
+        unexpected = sorted(provided - expected)
+        if unexpected:
+            raise QueryBuildError(f"unexpected bind parameter(s): {', '.join(unexpected)}")
+        _ = self.prepared._template(search_path=search_path)
+        return compile_ast_statement(
+            self.prepared._stmt,
+            search_path=search_path,
+            is_template=False,
+            bound_values=dict(self.bound_values),
+        )
+
+
+class ReadBoundQuery[T](BoundQuery[T], ReadQuery[T]):
+    """Read-only subclass of `BoundQuery` accepted by `ReadPool` and `ReadTransaction`."""
+
+    __slots__ = ()
+
+
+class PreparedQuery[T]:
+    """Precompiled SQL template with named parameter slots and bounded search-path cache."""
+
+    __slots__ = (
+        "__weakref__",
+        "_cache",
+        "_cov_def_callsite",
+        "_is_read",
+        "_param_names",
+        "_stmt",
+    )
+
+    def __init__(
+        self,
+        stmt: Executable[T],
+        param_names: tuple[str, ...],
+        *,
+        callsite: tuple[str, int, str] | None = None,
+    ) -> None:
+        self._stmt = stmt
+        self._param_names = param_names
+        self._is_read = isinstance(stmt, ReadQuery)
+        self._cache: OrderedDict[str | None, CompiledQuery] = OrderedDict()
+        self._cov_def_callsite = callsite
+        _PREPARED_REGISTRY.add(self)
+
+    @property
+    def param_names(self) -> tuple[str, ...]:
+        return self._param_names
+
+    @property
+    def sql(self) -> str:
+        return self._template(search_path=None).sql
+
+    @property
+    def statement(self) -> Executable[T]:
+        return self._stmt
+
+    def _template(self, *, search_path: str | None = None) -> CompiledQuery:
+        if search_path in self._cache:
+            self._cache.move_to_end(search_path)
+            return self._cache[search_path]
+        compiled = compile_ast_statement(self._stmt, search_path=search_path, is_template=True)
+        self._cache[search_path] = compiled
+        while len(self._cache) > _CACHE_MAX:
+            self._cache.popitem(last=False)
+        return compiled
+
+    def bind(self, *args: object, **kwargs: object) -> BoundQuery[T]:
+        if len(args) > len(self._param_names):
+            raise TypeError(
+                f"PreparedQuery.bind() takes at most {len(self._param_names)} positional "
+                f"arguments ({len(args)} given)"
+            )
+        bound: dict[str, object] = dict(zip(self._param_names, args, strict=False))
+        for name, val in kwargs.items():
+            if name in bound:
+                raise TypeError(f"PreparedQuery.bind() got multiple values for parameter {name!r}")
+            bound[name] = val
+        cls = ReadBoundQuery if self._is_read else BoundQuery
+        return cls(
+            prepared=self,
+            bound_values=bound,
+            _cov_stmt=self._stmt,
+            _cov_def_callsite=self._cov_def_callsite,
+        )
+
+
+class ReadPreparedQuery[T](PreparedQuery[T]):
+    """Read-only `PreparedQuery` whose `.bind(...)` returns a `ReadBoundQuery[T]`."""
+
+    __slots__ = ()
+
+    def bind(self, *args: object, **kwargs: object) -> ReadBoundQuery[T]:
+        res = super().bind(*args, **kwargs)
+        assert isinstance(res, ReadBoundQuery)
+        return res
+
+
+def _collect_param_names(obj: object, seen: dict[str, None]) -> None:
+    if obj is None or isinstance(obj, (str, bytes, int, float, bool)):
+        return
+    if isinstance(obj, (ParamNode, ParamRef, UntypedParamRef)):
+        seen.setdefault(obj.name, None)
+        return
+    if isinstance(obj, ExprBase):
+        _collect_param_names(obj.node, seen)
+        return
+    if isinstance(obj, (tuple, list)):
+        for item in obj:
+            _collect_param_names(item, seen)
+        return
+    if isinstance(obj, Mapping):
+        for v in obj.values():
+            _collect_param_names(v, seen)
+        return
+    _collect_slot_attrs(obj, seen)
+
+
+def _collect_slot_attrs(obj: object, seen: dict[str, None]) -> None:
+    skip = {"__weakref__", "__dict__", "table", "into_target", "include_slots"}
+    seen_attrs: set[str] = set()
+    for cls in type(obj).__mro__:
+        slots = getattr(cls, "__slots__", ())
+        names = (slots,) if isinstance(slots, str) else slots
+        for attr in names:
+            if attr in skip or attr in seen_attrs:
+                continue
+            seen_attrs.add(attr)
+            val = getattr(obj, attr, None)
+            if val is not None and val is not obj:
+                _collect_param_names(val, seen)
+
+
+def prepare[T](query_or_fn: Executable[T] | Callable[..., Executable[T]]) -> PreparedQuery[T]:
+    """Prepare a query or lambda builder for cached O(1)-shape repeated execution."""
+    callsite = _capture_callsite()
+    if callable(query_or_fn) and not isinstance(query_or_fn, Executable):
+        unwrapped = inspect.unwrap(query_or_fn)
+        code = getattr(unwrapped, "__code__", None)
+        if code is not None:
+            callsite = (code.co_filename, code.co_firstlineno, code.co_name)
+        sig = inspect.signature(query_or_fn)
+        names: list[str] = []
+        param_refs: list[UntypedParamRef] = []
+        for pname, p in sig.parameters.items():
+            if p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                raise TypeError("prepare() does not support *args or **kwargs parameters")
+            names.append(pname)
+            param_refs.append(UntypedParamRef(name=pname))
+        stmt = query_or_fn(*param_refs)
+        if not isinstance(stmt, Executable):
+            raise TypeError(f"prepare() callable must return a query, got {type(stmt).__name__}")
+        pq_cls = ReadPreparedQuery if isinstance(stmt, ReadQuery) else PreparedQuery
+        return pq_cls(stmt, tuple(names), callsite=callsite)
+    if not isinstance(query_or_fn, Executable):
+        raise TypeError(f"prepare() expects a query or callable, got {type(query_or_fn).__name__}")
+    seen: dict[str, None] = {}
+    _collect_param_names(query_or_fn, seen)
+    pq_cls = ReadPreparedQuery if isinstance(query_or_fn, ReadQuery) else PreparedQuery
+    return pq_cls(query_or_fn, tuple(seen.keys()), callsite=callsite)

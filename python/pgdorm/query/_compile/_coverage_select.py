@@ -1,0 +1,345 @@
+"""6-stage `SELECT` SQL AST branch coverage probe emitter with correlated subquery dedup."""
+
+from pgdorm.enums import SqlBranchKind
+from pgdorm.model import BoolCombineNode, ColNode, ExistsNode, ExprNode, InSubqueryNode
+from pgdorm.query._ast import (
+    Cte,
+    CteRef,
+    RecursiveCte,
+    Select,
+    is_concrete_table,
+    source_alias_name,
+    unwrap_table_cls,
+)
+from pgdorm.query._compile._compile_includes import render_asof_join, render_knn_join
+from pgdorm.query._compile._compile_joins import (
+    render_lateral_clause,
+    sti_discriminator_predicate,
+)
+from pgdorm.query._compile._coverage_expr import (
+    ExprExtractEnv,
+    ProbeItem,
+    _as_node,
+    _emit_clause_pair,
+    collect_subquery_nodes,
+    contains_aggregate_or_window,
+    extract_predicate_branches,
+    extract_value_expr_branches,
+)
+from pgdorm.query._compile._coverage_expr_walk import (
+    SubqRenderer,
+    replace_nodes_by_id,
+    share_writer,
+)
+from pgdorm.query._compile._coverage_joins import (
+    ProbeCtePart,
+    emit_join_on_stage,
+    emit_outer_join_matches,
+    render_cov_join_clause,
+    render_from_source,
+    wrap_array_cte,
+)
+from pgdorm.query._compile._coverage_nullability import (
+    NullContext,
+    compute_join_nullified_tables,
+)
+from pgdorm.query._compile._coverage_select_stages import (
+    compound_group_by_nodes,
+    emit_bounded_stage6,
+    emit_group_having_stage,
+    emit_order_by_stage,
+    emit_strict_select_outcomes,
+)
+from pgdorm.query._compile._coverage_subquery import (
+    emit_collected_subquery_probes,
+    emit_correlated_select_probe,
+)
+from pgdorm.query._compile._coverage_sugar import emit_sugar_probes
+from pgdorm.query._compile._coverage_types import ProbeBuilderState
+from pgdorm.query._compile._writer import SqlWriter
+
+
+def _full_from_clause(stmt: Select[object], writer: SqlWriter, render_subq: SubqRenderer) -> str:
+    if stmt.source is None:
+        return "(SELECT 1) AS _cov_dual"
+    parts = [render_from_source(writer, stmt.source)]
+    parts.extend(render_cov_join_clause(writer, j) for j in stmt.joins)
+    parts.extend(render_lateral_clause(writer, lat, render_subq) for lat in stmt.laterals)
+    parts.extend(
+        render_asof_join(writer, af, allow_seq_scan=True, unfiltered=True) for af in stmt.asof_joins
+    )
+    parts.extend(
+        render_knn_join(writer, kn, allow_seq_scan=True, unfiltered=True) for kn in stmt.knn_joins
+    )
+    return "\n  ".join(parts)
+
+
+def _dedup_subqueries_in_node(
+    node: ExprNode, state: ProbeBuilderState, writer: SqlWriter
+) -> tuple[dict[int, ColNode], list[tuple[str, str]]]:
+    found: list[ExprNode] = []
+    collect_subquery_nodes(node, found)
+    if not found:
+        return {}, []
+    mapping: dict[int, ColNode] = {}
+    laterals: list[tuple[str, str]] = []
+    for sq in found:
+        alias = state.next_subq_alias()
+        laterals.append((alias, writer.render_expr(sq)))
+        pg_t = "bool" if isinstance(sq, (ExistsNode, InSubqueryNode)) else None
+        mapping[id(sq)] = ColNode(name=alias, pg_type=pg_t)
+    return mapping, laterals
+
+
+def _build_where_parts(
+    stmt: Select[object],
+) -> tuple[ExprNode | None, str | None, ExprNode | None]:
+    sti_node: ExprNode | None = None
+    sti_rollup: str | None = None
+    if stmt.source is not None and is_concrete_table(stmt.source):
+        sti_pred = sti_discriminator_predicate(stmt.source)  # ty: ignore[invalid-argument-type]
+        if sti_pred is not None:
+            sti_node = sti_pred.node
+            tbl = unwrap_table_cls(stmt.source)
+            schema = getattr(tbl, "__pg_schema__", None)
+            tbl_key = f"{schema}.{tbl.__pg_table__}" if schema else str(tbl.__pg_table__)
+            sti_rollup = f"table_filter:{tbl_key}:sti_discriminator"
+    user_preds = [p.node for p in stmt.where_preds]
+    user_node = (
+        None
+        if not user_preds
+        else (
+            user_preds[0]
+            if len(user_preds) == 1
+            else BoolCombineNode(op="AND", items=tuple(user_preds))
+        )
+    )
+    return sti_node, sti_rollup, user_node
+
+
+def _combine_where_parts(sti_node: ExprNode | None, user_node: ExprNode | None) -> ExprNode | None:
+    if sti_node is not None and user_node is not None:
+        return BoolCombineNode(op="AND", items=(sti_node, user_node))
+    return sti_node if sti_node is not None else user_node
+
+
+def _has_agg_or_win_select(stmt: Select[object]) -> tuple[bool, bool]:
+    has_agg = bool(stmt.group_by_items or stmt.having_preds)
+    has_win = False
+    for col in stmt.explicit_columns:
+        node = _as_node(col)
+        if node is not None:
+            a, w = contains_aggregate_or_window(node)
+            has_agg = has_agg or a
+            has_win = has_win or w
+    return has_agg, has_win
+
+
+def _emit_agg_and_proj_exprs(
+    stmt: Select[object],
+    base_env: ExprExtractEnv,
+    agg_env: ExprExtractEnv,
+    where_guard: str | None,
+    *,
+    has_group: bool,
+    has_stage6_bound: bool,
+) -> None:
+    for col in stmt.explicit_columns:
+        node = _as_node(col)
+        if node is not None and contains_aggregate_or_window(node)[0]:
+            extract_value_expr_branches(node, env=agg_env, guard_sql=where_guard)
+    for hp in stmt.having_preds:
+        extract_value_expr_branches(hp.node, env=agg_env, guard_sql=where_guard)
+    for gb_node in compound_group_by_nodes(stmt):
+        extract_value_expr_branches(gb_node, env=base_env, guard_sql=where_guard)
+    if not has_group and not has_stage6_bound:
+        for col in stmt.explicit_columns:
+            node = _as_node(col)
+            if node is not None:
+                extract_value_expr_branches(node, env=base_env, guard_sql=where_guard)
+
+
+def _emit_stage2_where_and_preagg(
+    stmt: Select[object],
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    sel_ctx: NullContext,
+    base_from: str,
+    *,
+    flags: tuple[bool, bool],
+    parts: list[ProbeCtePart],
+    collected_subqs: list[tuple[ExprNode, str | None]],
+) -> tuple[ExprNode | None, str]:
+    has_group, has_stage6_bound = flags
+    sti_node, sti_rollup, user_where = _build_where_parts(stmt)
+    where_node = _combine_where_parts(sti_node, user_where)
+    items: list[ProbeItem] = []
+    subq_laterals: list[tuple[str, str]] = []
+    where_guard: str | None = None
+
+    subq_aliases: dict[int, ColNode] = {}
+    if where_node is not None:
+        subq_aliases, subq_laterals = _dedup_subqueries_in_node(where_node, state, writer)
+
+    def _hook(sq: ExprNode, g: str | None) -> None:
+        collected_subqs.append((sq, g))
+
+    base_env = ExprExtractEnv(
+        state=state,
+        writer=writer,
+        ctx=sel_ctx,
+        items=items,
+        subq_hook=_hook,
+        subq_aliases=subq_aliases or None,
+    )
+    if sti_node is not None and user_where is not None and where_node is not None:
+        extract_predicate_branches(
+            sti_node,
+            clause_kind=None,
+            pred_kind=SqlBranchKind.WHERE_PREDICATE,
+            env=base_env,
+            rollup_key=sti_rollup,
+        )
+        sti_guard = f"({writer.render_expr(sti_node)}) IS NOT FALSE"
+        _emit_clause_pair(where_node, SqlBranchKind.WHERE_CLAUSE, base_env, None, None)
+        extract_predicate_branches(
+            user_where,
+            clause_kind=None,
+            pred_kind=SqlBranchKind.WHERE_PREDICATE,
+            env=base_env,
+            guard_sql=sti_guard,
+        )
+        eff_where = replace_nodes_by_id(where_node, subq_aliases) if subq_aliases else where_node
+        where_guard = f"({writer.render_expr(eff_where)}) IS TRUE"
+    elif where_node is not None:
+        extract_predicate_branches(
+            where_node,
+            clause_kind=SqlBranchKind.WHERE_CLAUSE,
+            pred_kind=SqlBranchKind.WHERE_PREDICATE,
+            env=base_env,
+            rollup_key=sti_rollup,
+        )
+        eff_where = replace_nodes_by_id(where_node, subq_aliases) if subq_aliases else where_node
+        where_guard = f"({writer.render_expr(eff_where)}) IS TRUE"
+
+    agg_env = ExprExtractEnv(
+        state=state, writer=writer, ctx=sel_ctx, items=items, subq_hook=_hook, only_agg_args=True
+    )
+    _emit_agg_and_proj_exprs(
+        stmt,
+        base_env,
+        agg_env,
+        where_guard,
+        has_group=has_group,
+        has_stage6_bound=has_stage6_bound,
+    )
+    s2_from = base_from
+    if subq_laterals:
+        lat_cols = ", ".join(f"({sq}) AS {al}" for al, sq in subq_laterals)
+        s2_from = f"{base_from}\n  CROSS JOIN LATERAL (SELECT {lat_cols}) AS _cov_sq_t"
+    if items:
+        parts.append(wrap_array_cte(len(parts), items, s2_from))
+    return where_node, s2_from
+
+
+def _emit_lateral_inner_probes(
+    stmt: Select[object],
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    sel_ctx: NullContext,
+    parts: list[ProbeCtePart],
+    render_subq: SubqRenderer,
+) -> None:
+    if not stmt.laterals or stmt.source is None:
+        return
+    outer_from = render_from_source(writer, stmt.source)
+    for lat in stmt.laterals:
+        if isinstance(lat.source.query, Select):
+            emit_correlated_select_probe(
+                lat.source.query,
+                outer_from,
+                None,
+                state=state,
+                writer=writer,
+                ctx=sel_ctx,
+                parts=parts,
+                from_builder=lambda s, w: _full_from_clause(s, w, render_subq),
+            )
+
+
+def emit_select_probes(
+    stmt: Select[object],
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    ctx: NullContext,
+    parts: list[ProbeCtePart],
+    render_subq: SubqRenderer,
+) -> None:
+    """Emit all 6 stages of shadow-probe CTEs for a `Select` statement."""
+    src_alias = source_alias_name(stmt.source) if stmt.source is not None else None
+    join_nulls = compute_join_nullified_tables(stmt)
+    cte_srcs = [
+        s
+        for s in (stmt.source, *(j.target for j in stmt.joins))
+        if isinstance(s, (Cte, RecursiveCte, CteRef))
+    ]
+    cte_nn = {s.name: ctx.not_null_cols.get(f"cte:{s.name}", frozenset()) for s in cte_srcs}
+    sel_ctx = ctx.with_overrides(
+        default_table=src_alias, extra_not_null=cte_nn or None
+    ).with_nullified_tables(join_nulls)
+    has_multi = bool(stmt.joins or stmt.laterals or stmt.asof_joins or stmt.knn_joins)
+    local_w = (
+        share_writer(writer, qualify=has_multi) if has_multi != writer.qualify_cols else writer
+    )
+
+    emit_join_on_stage(stmt, state, local_w, sel_ctx, parts, render_subq)
+    emit_outer_join_matches(stmt, state, local_w, sel_ctx, parts, render_subq)
+    base_from = _full_from_clause(stmt, local_w, render_subq)
+    emit_sugar_probes(stmt, state, local_w, base_from, parts)
+    _emit_lateral_inner_probes(stmt, state, local_w, sel_ctx, parts, render_subq)
+
+    has_group, has_win = _has_agg_or_win_select(stmt)
+    has_stage6_bound = (
+        stmt.limit_val is not None
+        or stmt.offset_val is not None
+        or bool(stmt.distinct_on)
+        or has_win
+    )
+    collected_subqs: list[tuple[ExprNode, str | None]] = []
+    where_node, s2_from = _emit_stage2_where_and_preagg(
+        stmt,
+        state,
+        local_w,
+        sel_ctx,
+        base_from,
+        flags=(has_group, has_stage6_bound),
+        parts=parts,
+        collected_subqs=collected_subqs,
+    )
+    if collected_subqs:
+        needs_lat = any(g is not None and "_cov_sq" in g for _, g in collected_subqs)
+        emit_collected_subquery_probes(
+            collected_subqs,
+            s2_from if needs_lat else base_from,
+            state=state,
+            writer=local_w,
+            ctx=sel_ctx,
+            parts=parts,
+            emit_select_fn=lambda sub, sp: emit_select_probes(
+                sub, state, local_w, sel_ctx, sp, render_subq
+            ),
+            from_builder=lambda s, w: _full_from_clause(s, w, render_subq),
+        )
+    if has_group:
+        emit_group_having_stage(stmt, state, local_w, sel_ctx, base_from, where_node, parts)
+    emit_order_by_stage(stmt, state, local_w, sel_ctx, base_from, where_node, has_group, parts)
+    if not has_group and has_stage6_bound:
+        emit_bounded_stage6(stmt, state, local_w, sel_ctx, base_from, where_node, parts)
+    if state.strict:
+        emit_strict_select_outcomes(stmt, state, local_w, base_from, where_node, parts)
+
+
+__all__ = [
+    "ProbeCtePart",
+    "emit_select_probes",
+]

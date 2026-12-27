@@ -1,0 +1,270 @@
+"""Typed RBAC, RLS policy, role, grant, and append-only trigger DDL emitters."""
+
+from collections.abc import Sequence
+
+from pgdorm.query._compile._ddl_validate import (
+    qual_ident,
+    quote_ident,
+    raise_value_error,
+)
+
+_VALID_POLICY_CMDS = frozenset({"ALL", "SELECT", "INSERT", "UPDATE", "DELETE"})
+_VALID_PRIVILEGES = frozenset(
+    {
+        "USAGE",
+        "CREATE",
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "TRUNCATE",
+        "REFERENCES",
+        "TRIGGER",
+        "ALL",
+        "ALL PRIVILEGES",
+    }
+)
+
+
+def sql_enable_rls(schema: str | None, table: str, *, force: bool = False) -> str:
+    """Emit `ALTER TABLE ... ENABLE [FORCE] ROW LEVEL SECURITY`."""
+    target = qual_ident(schema, table)
+    if force:
+        return f"ALTER TABLE {target}\n  FORCE ROW LEVEL SECURITY"
+    return f"ALTER TABLE {target}\n  ENABLE ROW LEVEL SECURITY"
+
+
+def sql_disable_rls(schema: str | None, table: str, *, no_force: bool = False) -> str:
+    """Emit `ALTER TABLE ... DISABLE / NO FORCE ROW LEVEL SECURITY`."""
+    target = qual_ident(schema, table)
+    if no_force:
+        return f"ALTER TABLE {target}\n  NO FORCE ROW LEVEL SECURITY"
+    return f"ALTER TABLE {target}\n  DISABLE ROW LEVEL SECURITY"
+
+
+def sql_create_policy(
+    schema: str | None,
+    table: str,
+    name: str,
+    *,
+    cmd: str = "ALL",
+    roles: Sequence[str] = (),
+    using_sql: str | None = None,
+    with_check_sql: str | None = None,
+    permissive: bool = True,
+) -> str:
+    """Emit `CREATE POLICY ... ON ...`."""
+    cmd_upper = cmd.strip().upper()
+    if cmd_upper not in _VALID_POLICY_CMDS:
+        raise_value_error(f"Invalid policy command: {cmd!r}")
+    target = qual_ident(schema, table)
+    parts = [f"CREATE POLICY {quote_ident(name)} ON {target}"]
+    if not permissive:
+        parts.append("AS RESTRICTIVE")
+    parts.append(f"FOR {cmd_upper}")
+    if roles:
+        role_list = ", ".join("PUBLIC" if r.upper() == "PUBLIC" else quote_ident(r) for r in roles)
+        parts.append(f"TO {role_list}")
+    if using_sql is not None:
+        parts.append(f"USING ({using_sql})")
+    if with_check_sql is not None:
+        parts.append(f"WITH CHECK ({with_check_sql})")
+    return " ".join(parts)
+
+
+def sql_create_policy_from_spec(spec: object) -> str:
+    """Emit `CREATE POLICY` from a policy spec object (`schema`, `table`, `name`, ...)."""
+    return sql_create_policy(
+        getattr(spec, "schema", None),
+        str(getattr(spec, "table", "")),
+        str(getattr(spec, "name", "")),
+        cmd=str(getattr(spec, "cmd", "ALL")),
+        roles=getattr(spec, "roles", ()),
+        using_sql=getattr(spec, "using_sql", None),
+        with_check_sql=getattr(spec, "with_check_sql", None),
+        permissive=bool(getattr(spec, "permissive", True)),
+    )
+
+
+def sql_drop_policy(
+    schema: str | None,
+    table: str,
+    name: str,
+    *,
+    if_exists: bool = True,
+) -> str:
+    """Emit `DROP POLICY [IF EXISTS] ... ON ...`."""
+    ie = "IF EXISTS " if if_exists else ""
+    return f"DROP POLICY {ie}{quote_ident(name)} ON {qual_ident(schema, table)}"
+
+
+def sql_create_role(
+    name: str,
+    *,
+    login: bool = False,
+    inherit: bool = True,
+    bypassrls: bool = False,
+    in_roles: Sequence[str] = (),
+) -> str:
+    """Emit `CREATE ROLE <ident> ...` DDL."""
+    if name.strip().upper() == "PUBLIC":
+        raise_value_error("cannot create pseudo-role PUBLIC")
+    opts = ["LOGIN" if login else "NOLOGIN"]
+    if not inherit:
+        opts.append("NOINHERIT")
+    opts.append("BYPASSRLS" if bypassrls else "NOBYPASSRLS")
+    if in_roles:
+        joined = ", ".join(quote_ident(r) for r in in_roles)
+        opts.append(f"IN ROLE {joined}")
+    return f"CREATE ROLE {quote_ident(name)} {' '.join(opts)}"
+
+
+def sql_drop_role(name: str, *, if_exists: bool = True) -> str:
+    """Emit `DROP ROLE [IF EXISTS] ...`."""
+    ie = "IF EXISTS " if if_exists else ""
+    return f"DROP ROLE {ie}{quote_ident(name)}"
+
+
+def _validate_privileges(privileges: Sequence[str]) -> str:
+    if not privileges:
+        raise_value_error("At least one privilege is required")
+    out: list[str] = []
+    for p in privileges:
+        u = p.strip().upper()
+        if u not in _VALID_PRIVILEGES:
+            raise_value_error(f"Invalid PostgreSQL privilege: {p!r}")
+        out.append(u)
+    return ", ".join(out)
+
+
+_SCHEMA_PRIVILEGES = frozenset({"USAGE", "CREATE", "ALL", "ALL PRIVILEGES"})
+_SEQUENCE_PRIVILEGES = frozenset({"USAGE", "SELECT", "UPDATE", "ALL", "ALL PRIVILEGES"})
+
+
+def sql_grant(
+    privileges: Sequence[str],
+    target_kind: str,
+    target_sql: str,
+    role: str,
+    *,
+    revoke: bool = False,
+) -> str:
+    """Emit `GRANT ... ON <kind> <target> TO <role>` or `REVOKE ... FROM <role>`."""
+    kind = target_kind.strip().upper()
+    if not privileges:
+        label = kind.lower()
+        raise_value_error(f"{label} privilege list must not be empty")
+    privs = _validate_privileges(privileges)
+    if kind == "SCHEMA":
+        for p in privileges:
+            if p.strip().upper() not in _SCHEMA_PRIVILEGES:
+                raise_value_error(f"invalid schema privilege: {p!r}")
+    elif kind == "ALL SEQUENCES IN SCHEMA":
+        for p in privileges:
+            if p.strip().upper() not in _SEQUENCE_PRIVILEGES:
+                raise_value_error(f"invalid sequences privilege: {p!r}")
+    role_sql = "PUBLIC" if role.upper() == "PUBLIC" else quote_ident(role)
+    if revoke:
+        return f"REVOKE {privs} ON {kind} {target_sql} FROM {role_sql}"
+    return f"GRANT {privs} ON {kind} {target_sql} TO {role_sql}"
+
+
+def sql_alter_default_privileges(
+    schema: str,
+    privileges: Sequence[str],
+    object_kind: str,
+    role: str,
+    *,
+    for_role: str | None = None,
+    revoke: bool = False,
+) -> str:
+    """Emit `ALTER DEFAULT PRIVILEGES [FOR ROLE ...] IN SCHEMA ... GRANT|REVOKE ...`."""
+    obj = object_kind.strip().upper()
+    if obj not in ("TABLES", "SEQUENCES"):
+        raise_value_error(f"invalid ALTER DEFAULT PRIVILEGES object_kind: {object_kind!r}")
+    privs = _validate_privileges(privileges)
+    if obj == "SEQUENCES":
+        for p in privileges:
+            if p.strip().upper() not in _SEQUENCE_PRIVILEGES:
+                raise_value_error(f"invalid sequences privilege: {p!r}")
+    role_sql = "PUBLIC" if role.upper() == "PUBLIC" else quote_ident(role)
+    prefix = (
+        f"ALTER DEFAULT PRIVILEGES FOR ROLE {quote_ident(for_role)} "
+        if for_role
+        else ("ALTER DEFAULT PRIVILEGES ")
+    )
+    if revoke:
+        return f"{prefix}IN SCHEMA {quote_ident(schema)} REVOKE {privs} ON {obj} FROM {role_sql}"
+    return f"{prefix}IN SCHEMA {quote_ident(schema)} GRANT {privs} ON {obj} TO {role_sql}"
+
+
+def sql_append_only_function(
+    schema: str,
+    *,
+    function_name: str = "_pgdorm_forbid_mutation",
+    message: str | None = None,
+) -> str:
+    """Emit the append-only trigger function in `schema`."""
+    fn_name = qual_ident(schema, function_name)
+    if message is not None:
+        escaped = message.replace("'", "''")
+        body = f"BEGIN\n  RAISE EXCEPTION '{escaped}';\nEND;"
+    else:
+        body = (
+            "BEGIN\n"
+            "  RAISE EXCEPTION 'table % is append-only (operation % forbidden)', "
+            "TG_TABLE_NAME, TG_OP\n"
+            "    USING ERRCODE = '55000';\n"
+            "END;"
+        )
+    tag = "$pgdorm$"
+    suffix = 1
+    while tag in body:
+        tag = f"$pgdorm_{suffix}$"
+        suffix += 1
+    return (
+        f"CREATE OR REPLACE FUNCTION {fn_name}()\n"
+        f"RETURNS trigger\n"
+        f"LANGUAGE plpgsql\n"
+        f"SET search_path = ''\n"
+        f"AS {tag}\n"
+        f"{body}\n"
+        f"{tag}"
+    )
+
+
+def sql_append_only_trigger(
+    schema: str,
+    table: str,
+    *,
+    trigger_name: str | None = None,
+    function_name: str = "_pgdorm_forbid_mutation",
+) -> str:
+    """Emit the BEFORE UPDATE OR DELETE trigger enforcing `append_only=True`."""
+    trg = quote_ident(trigger_name or f"trg__append_only__{table}")
+    target = qual_ident(schema, table)
+    fn_name = qual_ident(schema, function_name)
+    return (
+        f"CREATE OR REPLACE TRIGGER {trg}\n"
+        f"  BEFORE UPDATE OR DELETE ON {target}\n"
+        f"  FOR EACH ROW EXECUTE FUNCTION {fn_name}()"
+    )
+
+
+def sql_drop_append_only_trigger(
+    schema: str,
+    table: str,
+    *,
+    trigger_name: str | None = None,
+    if_exists: bool = True,
+) -> str:
+    """Emit `DROP TRIGGER [IF EXISTS] ... ON ...`."""
+    trg = quote_ident(trigger_name or f"trg__append_only__{table}")
+    ie = "IF EXISTS " if if_exists else ""
+    return f"DROP TRIGGER {ie}{trg} ON {qual_ident(schema, table)}"
+
+
+def sql_drop_function(schema: str, name: str, *, if_exists: bool = True) -> str:
+    """Emit `DROP FUNCTION [IF EXISTS] schema.name()`."""
+    ie = "IF EXISTS " if if_exists else ""
+    return f"DROP FUNCTION {ie}{qual_ident(schema, name)}()"

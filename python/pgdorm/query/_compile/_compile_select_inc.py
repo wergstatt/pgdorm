@@ -1,0 +1,277 @@
+"""`Select.include(...)` materialized-base CTE lowering helpers."""
+
+from collections.abc import Callable
+from dataclasses import replace
+
+from pgdorm.model import AliasedExpr, ColBase, ExprBase, OrderSpec
+from pgdorm.query._ast import IncludeSpec, Select, source_alias_name, unwrap_table_cls
+from pgdorm.query._clauses import NestedIncludeSlot
+from pgdorm.query._compile._compile_includes import (
+    lint_include_specs,
+    render_include_join_and_selects,
+)
+from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._writer import SqlWriter, indent_sql
+
+
+def _order_suffix(spec: OrderSpec) -> str:
+    direction = "DESC" if spec.descending else "ASC"
+    nulls = " NULLS FIRST" if spec.nulls_first else (" NULLS LAST" if spec.nulls_last else "")
+    return f"{direction}{nulls}"
+
+
+def _pick_base_cte_name(sel: Select[object]) -> str:
+    used: set[str] = set()
+    if sel.source is not None:
+        used.add(source_alias_name(sel.source))
+    for j in sel.joins:
+        used.add(source_alias_name(j.target))
+    for lat in sel.laterals:
+        used.add(lat.source.alias_name)
+    name = "_pgd_inc_base"
+    suffix = 1
+    while name in used:
+        name = f"_pgd_inc_base_{suffix}"
+        suffix += 1
+    return name
+
+
+def _find_mapped_order_col(
+    spec: OrderSpec, base_col_map: dict[tuple[str, str], str], base_cte: str
+) -> str | None:
+    if isinstance(spec.expr, ColBase):
+        owner = getattr(spec.expr, "table_alias", None) or getattr(
+            getattr(spec.expr, "owner", None), "__pg_table__", ""
+        )
+        mapped = base_col_map.get((str(owner), spec.expr.name))
+        if mapped is not None:
+            return f"{base_cte}.{mapped} {_order_suffix(spec)}"
+    return None
+
+
+def _find_source_by_alias(sel: Select[object], alias: str) -> object:
+    if sel.source is not None and source_alias_name(sel.source) == alias:
+        return sel.source
+    for j in sel.joins:
+        if source_alias_name(j.target) == alias:
+            return j.target
+    return sel.source
+
+
+def _append_unprojected_inc_keys(
+    sel: Select[object],
+    base_projs: list[tuple[object, str]],
+    base_col_map: dict[tuple[str, str], str],
+) -> None:
+    root_alias = source_alias_name(sel.source) if sel.source else ""
+    k_idx = 0
+    for inc in sel.includes:
+        p_alias = inc.parent_alias or root_alias
+        is_comp = len(inc.parent_cols) > 1
+        for pc in inc.parent_cols:
+            if (p_alias, pc) in base_col_map:
+                continue
+            cname = f"_k{k_idx}" if is_comp else f"_c{len(base_projs)}"
+            k_idx += int(is_comp)
+            base_projs.append((getattr(_find_source_by_alias(sel, p_alias), pc), cname))
+            base_col_map[(p_alias, pc)] = cname
+
+
+def _build_inc_base_projections(
+    sel: Select[object],
+) -> tuple[list[tuple[object, str]], dict[tuple[str, str], str]]:
+    base_projs: list[tuple[object, str]] = []
+    base_col_map: dict[tuple[str, str], str] = {}
+    for idx, col in enumerate(sel.explicit_columns):
+        cname = f"_c{idx}"
+        base_projs.append((col, cname))
+        if isinstance(col, ColBase):
+            base_col_map[_col_owner_key(col)] = cname
+    _append_unprojected_inc_keys(sel, base_projs, base_col_map)
+    return base_projs, base_col_map
+
+
+def _build_remapped_order_by(
+    sel: Select[object],
+    base_projs: list[tuple[object, str]],
+    base_col_map: dict[tuple[str, str], str],
+    base_cte: str,
+) -> list[str]:
+    remapped_obs: list[str] = []
+    for ob_idx, spec in enumerate(sel.order_by_specs):
+        mapped_ob = _find_mapped_order_col(spec, base_col_map, base_cte)
+        if mapped_ob is not None:
+            remapped_obs.append(mapped_ob)
+        else:
+            ob_alias = f"_ob{ob_idx}"
+            base_projs.append((spec.expr, ob_alias))
+            remapped_obs.append(f"{base_cte}.{ob_alias} {_order_suffix(spec)}")
+    return remapped_obs
+
+
+def _col_owner_key(col: ColBase) -> tuple[str, str]:
+    owner = getattr(col, "table_alias", None) or getattr(
+        getattr(col, "owner", None), "__pg_table__", ""
+    )
+    return str(owner), col.name
+
+
+def _effective_include_slots(
+    sel: Select[object],
+) -> list[tuple[IncludeSpec, NestedIncludeSlot]]:
+    if sel.include_slots:
+        bound = {inc.alias for inc, _ in sel.include_slots}
+        pairs = list(sel.include_slots)
+    else:
+        bound = set()
+        pairs = []
+    for inc in sel.includes:
+        if inc.alias in bound:
+            continue
+        tbl = unwrap_table_cls(inc.target)
+        cols = list(getattr(tbl, "__pg_columns__", {}).keys())
+        if getattr(tbl, "__pg_optimistic_lock__", False) and "xmin" not in cols:
+            cols.append("xmin")
+        pairs.append(
+            (
+                inc,
+                NestedIncludeSlot(
+                    field_name=inc.alias,
+                    alias=inc.alias,
+                    elem_cls=tbl,
+                    col_indices=(),
+                    col_names=tuple(cols),
+                    is_jsonb_rows=True,
+                ),
+            )
+        )
+    return pairs
+
+
+def _distinct_needs_lateral_fallback(sel: Select[object]) -> bool:
+    if not sel.distinct_flag:
+        return False
+    projected = {_col_owner_key(c) for c in sel.explicit_columns if isinstance(c, ColBase)}
+    root_alias = source_alias_name(sel.source) if sel.source else ""
+    for inc in sel.includes:
+        p_alias = inc.parent_alias or root_alias
+        if any((p_alias, pc) not in projected for pc in inc.parent_cols):
+            return True
+    return any(
+        not isinstance(spec.expr, ColBase) or _col_owner_key(spec.expr) not in projected
+        for spec in sel.order_by_specs
+    )
+
+
+def _render_distinct_lateral_select(
+    writer: SqlWriter,
+    sel: Select[object],
+    emit_plain: Callable[..., str],
+    *,
+    allow_seq: bool,
+    unfiltered: bool,
+) -> str:
+    root_alias = source_alias_name(sel.source) if sel.source else ""
+    prev_qual = writer.qualify_cols
+    writer.qualify_cols = True
+    try:
+        base_sel = replace(sel, includes=(), include_slots=(), into_target=None)
+        base_sql = emit_plain(
+            writer, base_sel, exists_mode=False, allow_seq=allow_seq, unfiltered=unfiltered
+        )
+        lines = base_sql.splitlines()
+        inc_cols: list[str] = []
+        inc_joins: list[str] = []
+        for inc, slot in sel.include_slots:
+            t_alias = source_alias_name(inc.target)
+            j_alias = f"_inc_{inc.alias}"
+            from_sql = writer.format_table_ref(inc.target)
+            order_s = (
+                " ORDER BY " + ", ".join(writer.write_order_spec(o) for o in inc.order_by)
+                if inc.order_by
+                else ""
+            )
+            aggs = [
+                f"array_agg({quote_ident(t_alias)}.{quote_ident(c)}{order_s}) AS _a{i}"
+                for i, c in enumerate(slot.col_names)
+            ]
+            p_alias = inc.parent_alias or root_alias
+            conds = [
+                f"{quote_ident(t_alias)}.{quote_ident(cc)} = "
+                f"{quote_ident(p_alias)}.{quote_ident(pc)}"
+                for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
+            ]
+            sub = f"SELECT {', '.join(aggs)}\nFROM {from_sql}\nWHERE {' AND '.join(conds)}"
+            lat_sql = f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(j_alias)}"
+            inc_joins.append(lat_sql)
+            inc_cols.extend(f"{quote_ident(j_alias)}._a{i}" for i in range(len(slot.col_names)))
+        lines[0] = f"{lines[0]}, {', '.join(inc_cols)}"
+        return "\n".join([*lines, *inc_joins])
+    finally:
+        writer.qualify_cols = prev_qual
+
+
+def compile_select_with_includes(
+    writer: SqlWriter,
+    sel: Select[object],
+    emit_plain: Callable[..., str],
+    *,
+    allow_seq: bool,
+    unfiltered: bool,
+) -> str:
+    """Lower `Select.include(...)` to materialized base CTE + aggregate joins."""
+    lint_include_specs(sel.includes, allow_seq_scan=allow_seq)
+    if _distinct_needs_lateral_fallback(sel):
+        return _render_distinct_lateral_select(
+            writer, sel, emit_plain, allow_seq=allow_seq, unfiltered=unfiltered
+        )
+    base_cte = _pick_base_cte_name(sel)
+    base_projs, base_col_map = _build_inc_base_projections(sel)
+    remapped_obs = _build_remapped_order_by(sel, base_projs, base_col_map, base_cte)
+    base_items = tuple(
+        item.inner.alias(cname)
+        if isinstance(item, AliasedExpr)
+        else (item.alias(cname) if isinstance(item, ExprBase) else item)
+        for item, cname in base_projs
+    )
+    base_sel = replace(
+        sel,
+        explicit_columns=base_items,
+        includes=(),
+        include_slots=(),
+        order_by_specs=sel.order_by_specs if sel.limit_val is not None else (),
+        into_target=None,
+    )
+    prev_qual = writer.qualify_cols
+    if bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins):
+        writer.qualify_cols = True
+    try:
+        base_sql = emit_plain(
+            writer, base_sel, exists_mode=False, allow_seq=allow_seq, unfiltered=unfiltered
+        )
+    finally:
+        writer.qualify_cols = prev_qual
+    outer_cols: list[str] = []
+    for i, item in enumerate(sel.explicit_columns):
+        if isinstance(item, AliasedExpr):
+            outer_cols.append(f"{base_cte}._c{i} AS {quote_ident(item.name)}")
+        else:
+            outer_cols.append(f"{base_cte}._c{i}")
+    inc_joins: list[str] = []
+    for inc, slot in _effective_include_slots(sel):
+        j_sql, j_cols = render_include_join_and_selects(
+            writer, inc, slot, base_col_map, unfiltered=unfiltered
+        )
+        if base_cte != "_pgd_inc_base":
+            j_sql = j_sql.replace("_pgd_inc_base", base_cte)
+        inc_joins.append(j_sql)
+        outer_cols.extend(j_cols)
+    outer_lines = [
+        f"WITH {base_cte} AS MATERIALIZED (\n{indent_sql(base_sql)}\n)",
+        "SELECT " + ", ".join(outer_cols),
+        f"FROM {base_cte}",
+        *inc_joins,
+    ]
+    if remapped_obs:
+        outer_lines.append("ORDER BY " + ", ".join(remapped_obs))
+    return "\n".join(outer_lines)

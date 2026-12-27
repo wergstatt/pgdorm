@@ -1,0 +1,437 @@
+"""Canonical SQL compiler for `Select` (projections, joins, seek, grouping, includes)."""
+
+from pgdorm.enums import GroupByKind, JoinKind, RowLockMode, RowLockWait
+from pgdorm.model import (
+    AliasedExpr,
+    ExprBase,
+    OrderSpec,
+    ParamNode,
+    ParamRef,
+    QueryBuildError,
+    TableAlias,
+    TypeTableAlias,
+    UntypedParamRef,
+)
+from pgdorm.query._ast import (
+    Cte,
+    CteRef,
+    FuncSource,
+    RecursiveCte,
+    Select,
+    UnnestSource,
+    WriteCte,
+    is_concrete_table,
+    source_alias_name,
+    unwrap_table_cls,
+)
+from pgdorm.query._clauses import GroupByItem, RowLock
+from pgdorm.query._compile._compile_cte import (
+    collect_unbound_ctes,
+    compile_set_op_body,
+    render_cte_list,
+)
+from pgdorm.query._compile._compile_includes import (
+    render_asof_join,
+    render_knn_join,
+)
+from pgdorm.query._compile._compile_joins import (
+    default_filter_predicate,
+    render_join_clause,
+    render_lateral_clause,
+    render_semi_anti_predicates,
+    render_unnest_source,
+    sti_discriminator_predicate,
+)
+from pgdorm.query._compile._compile_select_inc import compile_select_with_includes
+from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._compile._writer import SqlWriter
+
+_LOCK_MODE_SQL: dict[RowLockMode, str] = {
+    RowLockMode.UPDATE: "FOR UPDATE",
+    RowLockMode.NO_KEY_UPDATE: "FOR NO KEY UPDATE",
+    RowLockMode.SHARE: "FOR SHARE",
+    RowLockMode.KEY_SHARE: "FOR KEY SHARE",
+}
+
+
+def validate_row_lock(sel: Select[object]) -> None:
+    """Reject illegal PostgreSQL row-level locking combinations eagerly at compile time."""
+    if sel.row_lock is None:
+        return
+    if sel.source is None:
+        raise QueryBuildError("Row-level locking is not allowed on a scalar SELECT")
+    if sel.distinct_flag or sel.distinct_on:
+        raise QueryBuildError("Row-level locking cannot be combined with DISTINCT")
+    if sel.group_by_items:
+        raise QueryBuildError("Row-level locking cannot be combined with GROUP BY")
+    if sel.having_preds:
+        raise QueryBuildError("Row-level locking cannot be combined with HAVING")
+    _check_lock_projections(sel.explicit_columns)
+
+
+def _check_lock_projections(items: tuple[object, ...]) -> None:
+    for item in items:
+        inner = item.inner if isinstance(item, AliasedExpr) else item
+        if not isinstance(inner, ExprBase):
+            continue
+        if inner.contains_aggregate():
+            raise QueryBuildError("Row-level locking cannot be combined with aggregate projections")
+        if inner.contains_window():
+            raise QueryBuildError("Row-level locking cannot be combined with window projections")
+
+
+def compile_select_body(
+    writer: SqlWriter,
+    sel: Select[object],
+    *,
+    exists_mode: bool = False,
+    allow_seq_scan_override: bool = False,
+) -> str:
+    """Render a `Select` AST into canonical PostgreSQL SQL."""
+    validate_row_lock(sel)
+    allow_seq = allow_seq_scan_override or (sel.allow_seq_scan_reason is not None)
+    unfiltered = sel.unfiltered_reason is not None
+    if sel.includes:
+        if sel.into_target is None:
+            raise QueryBuildError("Select.include() requires .into(RowModel) before compiling")
+        return compile_select_with_includes(
+            writer, sel, _emit_plain_select, allow_seq=allow_seq, unfiltered=unfiltered
+        )
+    has_multi_source = bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins)
+    is_aliased_root = isinstance(sel.source, (TableAlias, TypeTableAlias, UnnestSource, FuncSource))
+    prev_qual = writer.qualify_cols
+    if has_multi_source or is_aliased_root or exists_mode:
+        writer.qualify_cols = True
+    try:
+        return _emit_plain_select(
+            writer, sel, exists_mode=exists_mode, allow_seq=allow_seq, unfiltered=unfiltered
+        )
+    finally:
+        writer.qualify_cols = prev_qual
+
+
+def _emit_plain_select(
+    writer: SqlWriter,
+    sel: Select[object],
+    *,
+    exists_mode: bool,
+    allow_seq: bool,
+    unfiltered: bool,
+) -> str:
+    prev_reuse = writer.reuse_exprs
+    prev_cache = writer.expr_cache
+    writer.expr_cache = {}
+    try:
+        if exists_mode:
+            select_line = "SELECT 1"
+        else:
+            writer.reuse_exprs = bool(sel.distinct_on or sel.group_by_items)
+            distinct_s = _render_distinct(writer, sel)
+            writer.reuse_exprs = bool(sel.group_by_items)
+            proj_s = _render_select_projection(writer, sel)
+            select_line = f"SELECT {distinct_s}{proj_s}"
+        lines = [select_line]
+        writer.reuse_exprs = False
+        if sel.source is not None:
+            lines.append(f"FROM {_render_from_source(writer, sel.source)}")
+        _append_join_lines(writer, sel, lines, allow_seq=allow_seq, unfiltered=unfiltered)
+        where_parts = _collect_where_parts(writer, sel, allow_seq=allow_seq, unfiltered=unfiltered)
+        if where_parts:
+            lines.append(f"WHERE {' AND '.join(where_parts)}")
+        writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
+        _append_tail_clauses(writer, sel, lines, exists_mode=exists_mode)
+        return "\n".join(lines)
+    finally:
+        writer.reuse_exprs = prev_reuse
+        writer.expr_cache = prev_cache
+
+
+def _append_join_lines(
+    writer: SqlWriter,
+    sel: Select[object],
+    lines: list[str],
+    *,
+    allow_seq: bool,
+    unfiltered: bool,
+) -> None:
+    for j in sel.joins:
+        lines.append(render_join_clause(writer, j, allow_seq_scan=allow_seq, unfiltered=unfiltered))
+    for lat in sel.laterals:
+        assert writer.subquery_renderer is not None
+        lines.append(render_lateral_clause(writer, lat, writer.subquery_renderer))
+    for af in sel.asof_joins:
+        lines.append(render_asof_join(writer, af, allow_seq_scan=allow_seq, unfiltered=unfiltered))
+    for kn in sel.knn_joins:
+        lines.append(render_knn_join(writer, kn, allow_seq_scan=allow_seq, unfiltered=unfiltered))
+
+
+def _append_source_scope_preds(
+    writer: SqlWriter, src: object, out: list[str], *, unfiltered: bool
+) -> None:
+    if not is_concrete_table(src):
+        return
+    if (sti_p := sti_discriminator_predicate(src)) is not None:  # ty: ignore[invalid-argument-type]
+        out.append(writer.render_expr(sti_p))
+    if (df_p := default_filter_predicate(src, unfiltered=unfiltered)) is not None:  # ty: ignore[invalid-argument-type]
+        out.append(writer.render_expr(df_p))
+
+
+def _collect_where_parts(
+    writer: SqlWriter, sel: Select[object], *, allow_seq: bool, unfiltered: bool
+) -> list[str]:
+    where_parts: list[str] = []
+    if sel.source is not None:
+        _append_source_scope_preds(writer, sel.source, where_parts, unfiltered=unfiltered)
+    for j in sel.joins:
+        if j.kind is JoinKind.CROSS:
+            _append_source_scope_preds(writer, j.target, where_parts, unfiltered=unfiltered)
+    where_parts.extend(writer.render_expr(p) for p in sel.where_preds)
+    if sel.seek_spec is not None:
+        where_parts.append(_render_seek_predicate(writer, sel))
+    if sel.semi_anti_joins:
+        where_parts.extend(
+            render_semi_anti_predicates(
+                writer, sel.semi_anti_joins, allow_seq_scan=allow_seq, unfiltered=unfiltered
+            )
+        )
+    return where_parts
+
+
+def _append_tail_clauses(
+    writer: SqlWriter,
+    sel: Select[object],
+    lines: list[str],
+    *,
+    exists_mode: bool,
+) -> None:
+    if sel.group_by_items:
+        gb = ", ".join(_render_group_by_item(writer, it) for it in sel.group_by_items)
+        lines.append(f"GROUP BY {gb}")
+    if sel.having_preds:
+        hv = " AND ".join(writer.render_expr(p) for p in sel.having_preds)
+        lines.append(f"HAVING {hv}")
+    if sel.order_by_specs and not exists_mode:
+        proj_aliases = {item.name for item in sel.explicit_columns if isinstance(item, AliasedExpr)}
+        ob = ", ".join(_render_order_item(writer, o, proj_aliases) for o in sel.order_by_specs)
+        lines.append(f"ORDER BY {ob}")
+    if sel.limit_val is not None:
+        lines.append(f"LIMIT {writer.bind_value(sel.limit_val, 'int8')}")
+    if sel.offset_val is not None:
+        lines.append(f"OFFSET {writer.bind_value(sel.offset_val, 'int8')}")
+    if sel.row_lock is not None:
+        lines.append(_render_row_lock(sel.row_lock))
+
+
+def _render_order_item(writer: SqlWriter, spec: OrderSpec, proj_aliases: set[str]) -> str:
+    if isinstance(spec.expr, AliasedExpr) and spec.expr.name in proj_aliases:
+        direction = "DESC" if spec.descending else "ASC"
+        nulls = " NULLS FIRST" if spec.nulls_first else (" NULLS LAST" if spec.nulls_last else "")
+        return f"{quote_ident(spec.expr.name)} {direction}{nulls}"
+    return writer.write_order_spec(spec, use_cache=True)
+
+
+def _render_distinct(writer: SqlWriter, sel: Select[object]) -> str:
+    if sel.distinct_on:
+        items = ", ".join(writer.render_expr(e, use_cache=True) for e in sel.distinct_on)
+        return f"DISTINCT ON ({items}) "
+    return "DISTINCT " if sel.distinct_flag else ""
+
+
+def _render_select_projection(writer: SqlWriter, sel: Select[object]) -> str:
+    if sel.explicit_columns:
+        return ", ".join(_render_proj_item(writer, item) for item in sel.explicit_columns)
+    src = sel.source
+    if src is None:
+        raise QueryBuildError("Scalar Select requires at least one column or expression")
+    if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
+        raise QueryBuildError(f"Selecting from CTE '{src.name}' requires .columns(...) explicitly")
+    if isinstance(src, UnnestSource):
+        return _render_unnest_projection(writer, src)
+    if isinstance(src, FuncSource):
+        alias_q = quote_ident(src.alias_name)
+        if src.column_defs:
+            return ", ".join(f"{alias_q}.{quote_ident(c)}" for c, _ in src.column_defs)
+        return f"{alias_q}.{alias_q}"
+    return _render_table_projection(writer, src)
+
+
+def _render_unnest_projection(writer: SqlWriter, src: UnnestSource) -> str:
+    cols = list(src.columns.keys())
+    if src.with_ordinality:
+        cols.append("ord")
+    prefix = f"{quote_ident(src.alias_name)}." if writer.qualify_cols else ""
+    return ", ".join(f"{prefix}{quote_ident(c)}" for c in cols)
+
+
+def _render_table_projection(writer: SqlWriter, src: object) -> str:
+    tbl = unwrap_table_cls(src)
+    alias = source_alias_name(src)
+    t_cols = list(getattr(tbl, "__pg_columns__", {}).keys())
+    if getattr(tbl, "__pg_optimistic_lock__", False) and "xmin" not in t_cols:
+        t_cols.append("xmin")
+    prefix = f"{quote_ident(alias)}." if writer.qualify_cols else ""
+    return ", ".join(f"{prefix}{quote_ident(c)}" for c in t_cols)
+
+
+def _render_proj_item(writer: SqlWriter, item: object) -> str:
+    if isinstance(item, AliasedExpr):
+        return f"{writer.render_expr(item.node)} AS {quote_ident(item.name)}"
+    return writer.render_expr(item)
+
+
+def _render_from_source(writer: SqlWriter, src: object) -> str:
+    if isinstance(src, UnnestSource):
+        return render_unnest_source(writer, src)
+    if isinstance(src, FuncSource):
+        return _render_func_from(writer, src)
+    if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
+        return quote_ident(src.name)
+    return writer.format_table_ref(src)  # ty: ignore[invalid-argument-type]
+
+
+def _render_func_from(writer: SqlWriter, src: FuncSource) -> str:
+    fn_sql = writer.render_expr(src.func_expr)
+    ord_s = " WITH ORDINALITY" if src.with_ordinality else ""
+    if src.column_defs:
+        cols = [quote_ident(c) for c, _ in src.column_defs]
+        if src.with_ordinality:
+            cols.append("ord")
+        return f"{fn_sql}{ord_s} AS {quote_ident(src.alias_name)}({', '.join(cols)})"
+    return f"{fn_sql}{ord_s} AS {quote_ident(src.alias_name)}"
+
+
+def _render_group_by_item(writer: SqlWriter, item: GroupByItem | ExprBase) -> str:
+    if not isinstance(item, GroupByItem):
+        return writer.render_expr(item, use_cache=True)
+    if item.kind is GroupByKind.ROLLUP:
+        return f"ROLLUP ({', '.join(writer.render_expr(e, use_cache=True) for e in item.exprs)})"
+    if item.kind is GroupByKind.CUBE:
+        return f"CUBE ({', '.join(writer.render_expr(e, use_cache=True) for e in item.exprs)})"
+    groups = [
+        f"({', '.join(writer.render_expr(e, use_cache=True) for e in grp)})" for grp in item.sets
+    ]
+    return f"GROUPING SETS ({', '.join(groups)})"
+
+
+def _seek_op(descending: bool, before: bool) -> str:
+    if before:
+        return ">" if descending else "<"
+    return "<" if descending else ">"
+
+
+def _seek_pg_type(spec: OrderSpec) -> str | None:
+    return getattr(spec.expr, "pg_type", None) or getattr(spec.expr, "_pg_type", None)
+
+
+def _render_seek_val(writer: SqlWriter, val: object, pg_type: str | None) -> str:
+    if isinstance(val, ParamRef):
+        node = ParamNode(
+            name=val.name, pg_type=val.pg_type or pg_type or "text", binder=val._slot_binder()
+        )
+        return writer.render_expr(node)
+    if isinstance(val, UntypedParamRef):
+        return writer.render_expr(ParamNode(name=val.name, pg_type=pg_type or "text"))
+    if isinstance(val, ExprBase):
+        return writer.render_expr(val)
+    return writer.bind_value(val, pg_type)
+
+
+def _render_seek_predicate(writer: SqlWriter, sel: Select[object]) -> str:
+    assert sel.seek_spec is not None
+    specs = sel.order_by_specs
+    vals = sel.seek_spec.values
+    before = sel.seek_spec.before
+    has_nullable = any(getattr(s.expr, "nullable", False) for s in specs)
+    if has_nullable:
+        return _render_nullable_seek(writer, specs, vals, before=before)
+    if len(specs) == 1:
+        s0 = specs[0]
+        op = _seek_op(s0.descending, before)
+        v0 = _render_seek_val(writer, vals[0], _seek_pg_type(s0))
+        return f"{writer.render_expr(s0.expr)} {op} {v0}"
+    if all(not s.descending for s in specs) or all(s.descending for s in specs):
+        op = _seek_op(specs[0].descending, before)
+        lhs = ", ".join(writer.render_expr(s.expr) for s in specs)
+        rhs = ", ".join(
+            _render_seek_val(writer, v, _seek_pg_type(s)) for s, v in zip(specs, vals, strict=True)
+        )
+        return f"({lhs}) {op} ({rhs})"
+    return _render_mixed_seek(writer, specs, vals, before=before)
+
+
+def _render_null_cursor_seek(col_sql: str, rest: str | None, *, nulls_after: bool) -> str:
+    if rest is None:
+        return f"{col_sql} IS NOT NULL"
+    return f"{col_sql} IS NULL AND {rest}" if nulls_after else f"{col_sql} IS NOT NULL OR {rest}"
+
+
+def _render_nullable_seek(
+    writer: SqlWriter,
+    specs: tuple[OrderSpec, ...],
+    vals: tuple[object, ...],
+    *,
+    before: bool,
+) -> str:
+    s0, v0 = specs[0], vals[0]
+    strict_op = _seek_op(s0.descending, before)
+    le_op = "<=" if strict_op == "<" else ">="
+    col_sql = writer.render_expr(s0.expr)
+    pg_t = _seek_pg_type(s0)
+    is_null_col = bool(getattr(s0.expr, "nullable", False))
+    nulls_after = bool(
+        is_null_col and ((s0.nulls_last and not before) or (s0.nulls_first and before))
+    )
+    has_rest = len(specs) > 1
+    if v0 is None:
+        rest = (
+            _render_nullable_seek(writer, specs[1:], vals[1:], before=before) if has_rest else None
+        )
+        return _render_null_cursor_seek(col_sql, rest, nulls_after=nulls_after)
+    if not has_rest:
+        p = _render_seek_val(writer, v0, pg_t)
+        return (
+            f"{col_sql} {strict_op} {p} OR {col_sql} IS NULL"
+            if nulls_after
+            else f"{col_sql} {strict_op} {p}"
+        )
+    p1, p2 = _render_seek_val(writer, v0, pg_t), _render_seek_val(writer, v0, pg_t)
+    rest = _render_nullable_seek(writer, specs[1:], vals[1:], before=before)
+    rest_s = f"({rest})" if " OR " in rest and not rest.startswith("(") else rest
+    if nulls_after:
+        return (
+            f"({col_sql} {le_op} {p1} OR {col_sql} IS NULL) AND "
+            f"({col_sql} {strict_op} {p2} OR {col_sql} IS NULL OR {rest_s})"
+        )
+    return f"{col_sql} {le_op} {p1} AND ({col_sql} {strict_op} {p2} OR {rest_s})"
+
+
+def _render_mixed_seek(
+    writer: SqlWriter, specs: tuple[OrderSpec, ...], vals: tuple[object, ...], *, before: bool
+) -> str:
+    s0, v0 = specs[0], vals[0]
+    strict_op = _seek_op(s0.descending, before)
+    col_sql, pg_t = writer.render_expr(s0.expr), _seek_pg_type(s0)
+    if len(specs) == 1:
+        return f"{col_sql} {strict_op} {_render_seek_val(writer, v0, pg_t)}"
+    le_op = "<=" if strict_op == "<" else ">="
+    p1, p2 = _render_seek_val(writer, v0, pg_t), _render_seek_val(writer, v0, pg_t)
+    rest = _render_mixed_seek(writer, specs[1:], vals[1:], before=before)
+    return f"{col_sql} {le_op} {p1} AND ({col_sql} {strict_op} {p2} OR {rest})"
+
+
+def _render_row_lock(lock: RowLock) -> str:
+    base = _LOCK_MODE_SQL[lock.mode]
+    if lock.of:
+        base += f" OF {', '.join(quote_ident(source_alias_name(t)) for t in lock.of)}"
+    if lock.wait is RowLockWait.NOWAIT:
+        return f"{base} NOWAIT"
+    return f"{base} SKIP LOCKED" if lock.wait is RowLockWait.SKIP_LOCKED else base
+
+
+__all__ = [
+    "collect_unbound_ctes",
+    "compile_select_body",
+    "compile_set_op_body",
+    "render_cte_list",
+    "validate_row_lock",
+]
