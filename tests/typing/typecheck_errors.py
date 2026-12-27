@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pgdorm as pgd
 from pgdorm import typing as pgt
+from pgdorm.testing import RollbackTestDB
 from tests.test_support.dorm import (
     BankTransfer,
     DoorEvent,
@@ -27,6 +28,7 @@ async def check_compile_fail_guardrails(
     pool: pgd.Pool,
     read_pool: pgt.ReadPool,
     read_tx: pgt.ReadTransaction,
+    rb: RollbackTestDB,
 ) -> None:
     # 1. Mismatched ordering comparison operand type on Col[int]
     _bad_lt = Guest.guest_id < "not-an-int"  # ty: ignore[unsupported-operator]
@@ -213,3 +215,19 @@ async def check_compile_fail_guardrails(
     _bad_param_untyped = pgd.param("x")  # ty: ignore[missing-argument]
     _bad_cast_str = pgd.cast(Guest.guest_id, "text")  # ty: ignore[unresolved-reference]
     _bad_expr_cast_str = Guest.guest_id.cast("text")  # ty: ignore[unresolved-reference]
+
+    # 27. Executable.__getattr__(Never) typo hole closed; strict Expr/cond/RollbackTestDB checks
+    _bad_exec_compile = pgd.select(Guest).compile()  # ty: ignore[invalid-attribute-access]
+    _bad_exec_typo = pgd.select(Guest).nonexistent_method()  # ty: ignore[invalid-attribute-access]
+    _bad_del_typo = pgd.delete(Guest).bogus_attr  # ty: ignore[invalid-attribute-access]
+    _bad_like_arg = Guest.first_name.like(123)  # ty: ignore[invalid-argument-type]
+    _bad_like_recv = Guest.guest_id.like("abc")  # ty: ignore[invalid-argument-type]
+    _bad_between = Guest.guest_id.between("a", "z")  # ty: ignore[no-matching-overload]
+    _bad_distinct = Guest.guest_id.is_distinct_from("abc")  # ty: ignore[no-matching-overload]
+    _bad_coalesce: pgd.Expr[int] = pgd.coalesce(Guest.guest_id, "fallback")  # ty: ignore[invalid-assignment]
+    _bad_case: pgd.Expr[str] = pgd.case((Guest.guest_id == 1, "a"), else_=42)  # ty: ignore[invalid-assignment]
+    _bad_nullif: pgd.Expr[int | None] = pgd.nullif(Guest.guest_id, "abc")  # ty: ignore[invalid-assignment]
+    _bad_greatest: pgd.Expr[int] = pgd.greatest(Guest.guest_id, "abc")  # ty: ignore[invalid-assignment]
+    await rb.scalar(pgd.select(Guest).columns(Guest.guest_id, Guest.email))  # ty: ignore[invalid-argument-type]
+    await rb.update(_reg_row, _g_patch)  # ty: ignore[invalid-argument-type]
+    await rb.get(Guest.email, 123)  # ty: ignore[no-matching-overload]

@@ -13,6 +13,7 @@ import pgdorm as pgd
 from pgdorm import Col
 from pgdorm import typing as pgt
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir, OnDelete, PoolMode
+from pgdorm.testing import RollbackTestDB
 
 
 class MemberTier(StrEnum):
@@ -82,6 +83,12 @@ class OrgSummary:
 class MemberWithOrg:
     member: Member
     organization: Organization
+
+
+class MemberResponse(BaseModel):
+    member_id: int
+    display_name: str
+    points: int
 
 
 def check_pyright_surface() -> None:
@@ -263,6 +270,139 @@ async def check_pyright_runtime_surface(pool: pgd.Pool, dual: pgd.DualPool, role
     assert_type(await dual.exists(Organization, 1), bool)
     session_pool = await pgd.Pool.connect("postgresql://localhost/db", pool_mode=PoolMode.SESSION)
     assert_type(session_pool, pgd.Pool)
+
+
+async def check_end_to_end_table_to_endpoint(
+    pool: pgd.Pool,
+    rb: RollbackTestDB,
+) -> list[OrgSummary]:
+    """End-to-end static proof from `Table` through query/pipeline/CRUD to response DTOs."""
+    req_uid = uuid4()
+    org_new = Organization(
+        required_uuid=req_uid,
+        owner_external_account_id=1,
+        name="Acme",
+        profile=ProfileMeta(bio="hi"),
+        audit=AuditMeta(actor="alice", seq=1),
+    )
+    org_patch = pgd.Patch(Organization).set(Organization.name, "Acme Prime")
+
+    # 1. Select + include + DTO hydration -> endpoint return value
+    q_org_summaries = (
+        pgd.select(Organization)
+        .columns(Organization.organization_id, Organization.name)
+        .include(Member, alias="members")
+        .into(OrgSummary)
+    )
+    summaries = await pool.all(q_org_summaries)
+    assert_type(summaries, list[OrgSummary])
+
+    # 2. Join + typed expressions (coalesce, case, like) -> exact tuple projection + BaseModel DTO
+    q_member_tuples = (
+        pgd.select(Member)
+        .join(Organization)
+        .where((Member.points >= 10) & Member.display_name.like("A%"))
+        .columns(
+            Member.member_id,
+            Member.display_name,
+            pgd.coalesce(Member.bonus, 0),
+            pgd.case((Member.points > 50, pgd.lit("vip")), else_=pgd.lit("std")),
+        )
+    )
+    assert_type(await pool.all(q_member_tuples), list[tuple[int, str, int, str]])
+
+    q_member_dto = (
+        pgd.select(Member)
+        .columns(Member.member_id, Member.display_name, Member.points)
+        .into(MemberResponse)
+    )
+    assert_type(await pool.one(q_member_dto), MemberResponse)
+
+    # 3. Wide 14-column Select.columns projection (C1..C14)
+    q_wide = pgd.select(Member).columns(
+        Member.member_id,
+        Member.organization_id,
+        Member.display_name,
+        Member.points,
+        Member.score,
+        Member.bonus,
+        Member.handle,
+        Member.joined_at,
+        pgd.coalesce(Member.bonus, 0),
+        pgd.case((Member.points > 0, pgd.lit("pos")), else_=pgd.lit("zero")),
+        Member.points + 1,
+        Member.score * 2.0,
+        Member.display_name.startswith("A"),
+        Member.points.between(0, 100),
+    )
+    assert_type(
+        q_wide,
+        pgt.Select[
+            tuple[
+                int,
+                int,
+                str,
+                int,
+                float,
+                int | None,
+                MemberHandle,
+                datetime,
+                int,
+                str,
+                int,
+                float,
+                bool,
+                bool,
+            ]
+        ],
+    )
+
+    # 4. Scalar, scalars, JSON, DML, and Merge typing
+    assert_type(await pool.scalar(pgd.count()), int)
+    assert_type(await pool.scalar_or_none(pgd.select(Member).columns(Member.points)), int | None)
+    assert_type(await pool.scalars(pgd.select(Member).columns(Member.display_name)), list[str])
+    assert_type(await pool.json(q_org_summaries), bytes)
+    assert_type(await pool.json_one_or_none(q_member_dto), bytes | None)
+
+    upd_row = await pool.one(
+        pgd.update(Member)
+        .set(Member.points.to(Member.points + 1))
+        .where(Member.member_id == 1)
+        .returning(Member)
+    )
+    assert_type(upd_row, Member)
+
+    mrg_rows = await pool.all(
+        pgd.merge(Member)
+        .using(Member)
+        .on(Member.member_id)
+        .when_matched_update(Member.points.to(10))
+        .returning(Member.member_id, Member.display_name)
+    )
+    assert_type(mrg_rows, list[tuple[int, str]])
+
+    # 5. 1-RTT transactional pipeline with PipeHandle scalar/scalars/into unpacking
+    async with pool.transaction() as tx:
+        async with tx.pipeline(commit=True) as pipe:
+            h_org = pipe.insert(org_new, into=OrgSummary)
+            h_cnt = pipe.scalar(pgd.count())
+            h_ids = pipe.add(pgd.select(Member).columns(Member.member_id))
+        assert_type(h_org.one(), OrgSummary)
+        assert_type(h_cnt.scalar(), int)
+        assert_type(h_ids.scalar(), int)
+        assert_type(h_ids.scalar_or_none(), int | None)
+        assert_type(h_ids.scalars(), list[int])
+
+    # 6. RollbackTestDB parity with Pool / Transaction
+    assert_type(rb.dsn, str)
+    assert_type(await rb.all(q_org_summaries), list[OrgSummary])
+    assert_type(await rb.scalar(pgd.count()), int)
+    assert_type(await rb.scalars(pgd.select(Member).columns(Member.display_name)), list[str])
+    assert_type(await rb.get(Organization, 1), Organization | None)
+    assert_type(await rb.insert(org_new), Organization)
+    assert_type(await rb.update(org_new, org_patch), Organization)
+    assert_type(await rb.delete(org_new), bool)
+    return summaries
 
 
 def test_pyright_surface_compiles_cleanly() -> None:

@@ -203,28 +203,28 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def ne_all(self, values: _IS[T]) -> Expr[bool]:
         return self._wb(_ed.in_any(self, values, negated=True))
 
-    def like(self, pattern: _StrArg) -> Expr[bool]:
+    def like[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
         return self._wb(_ed.like(self, pattern, ilike=False, negated=False))
 
-    def not_like(self, pattern: _StrArg) -> Expr[bool]:
+    def not_like[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
         return self._wb(_ed.like(self, pattern, ilike=False, negated=True))
 
-    def ilike(self, pattern: _StrArg) -> Expr[bool]:
+    def ilike[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
         return self._wb(_ed.like(self, pattern, ilike=True, negated=False))
 
-    def not_ilike(self, pattern: _StrArg) -> Expr[bool]:
+    def not_ilike[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
         return self._wb(_ed.like(self, pattern, ilike=True, negated=True))
 
-    def regex(self, pattern: _StrArg) -> Expr[bool]:
+    def regex[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
         return self._wb(_ed.regex(self, pattern, op="~", ctx="regex()"))
 
-    def not_regex(self, pattern: _StrArg) -> Expr[bool]:
+    def not_regex[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
         return self._wb(_ed.regex(self, pattern, op="!~", ctx="not_regex()"))
 
-    def iregex(self, pattern: _StrArg) -> Expr[bool]:
+    def iregex[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
         return self._wb(_ed.regex(self, pattern, op="~*", ctx="iregex()"))
 
-    def not_iregex(self, pattern: _StrArg) -> Expr[bool]:
+    def not_iregex[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
         return self._wb(_ed.regex(self, pattern, op="!~*", ctx="not_iregex()"))
 
     def startswith(self: _EOpt[str], prefix: str, *, case_sensitive: bool = True) -> Expr[bool]:
