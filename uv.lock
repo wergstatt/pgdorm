@@ -1335,6 +1335,7 @@ bench = [
     { name = "oxyde" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "sqldataclass" },
     { name = "sqlmodel" },
 ]
 dev = [
@@ -1385,6 +1386,7 @@ bench = [
     { name = "oxyde", specifier = ">=0.9" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
+    { name = "sqldataclass", specifier = ">=0.4.3" },
     { name = "sqlmodel", specifier = ">=0.0.24" },
 ]
 dev = [
@@ -1901,6 +1903,19 @@ wheels = [
 [package.optional-dependencies]
 asyncio = [
     { name = "greenlet" },
+]
+
+[[package]]
+name = "sqldataclass"
+version = "0.4.3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "sqlalchemy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e4/00/bf726334dd142a99b3ee499ededbd8c0ea1b3b75b6497fe17ec2b7abd8d7/sqldataclass-0.4.3.tar.gz", hash = "sha256:ad9b5491b88696457a1c412e000163179981d55d992e84a26263ed3ba423016b", size = 68068, upload-time = "2026-11-20T15:21:47.794Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7c/4b/053789cc9494dd62db45f0f8a087d57389d544c85396e140446df97e5182/sqldataclass-0.4.3-py3-none-any.whl", hash = "sha256:001ec43e0eea72095feef7b36fcb6a1e59b102658aa1144bfb548d4a37c1df86", size = 61261, upload-time = "2026-11-20T15:21:48.91Z" },
 ]
 
 [[package]]

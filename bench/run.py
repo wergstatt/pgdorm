@@ -321,10 +321,6 @@ def _run_cli(
     scenario_list = [s.strip() for s in scenarios.split(",") if s.strip()]
     if "pgdorm" in adapter_list:
         ensure_release_pgdorm(allow_debug=allow_debug)
-    if "seaorm" in adapter_list:
-        from bench.adapters.seaorm_adapter import ensure_seaorm_release_binary
-
-        ensure_seaorm_release_binary()
 
     if dsn:
         report = _run_suite(

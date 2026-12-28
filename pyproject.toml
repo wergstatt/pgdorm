@@ -101,6 +101,7 @@ bench = [
     "oxyde>=0.9",
     "psycopg[binary,pool]>=3.2",
     "sqlalchemy[asyncio]>=2.0",
+    "sqldataclass>=0.4.3",
     "sqlmodel>=0.0.24",
 ]
 

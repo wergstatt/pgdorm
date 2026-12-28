@@ -21,6 +21,13 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         roots=(("pgdorm", ("binary",)),),
     ),
     ContenderSpec(
+        key="sqldataclass",
+        label="SQLDataclass",
+        orm_pkg="sqldataclass",
+        driver_label="asyncpg",
+        roots=(("sqldataclass", ()), ("sqlalchemy", ("asyncio",)), ("asyncpg", ())),
+    ),
+    ContenderSpec(
         key="oxyde",
         label="Oxyde",
         orm_pkg="oxyde",
