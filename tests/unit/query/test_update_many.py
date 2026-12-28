@@ -150,3 +150,16 @@ def test_update_many_validation_and_guardrails() -> None:
             fields=(Guest.first_name,),
             by_name=True,
         )
+
+
+def test_update_many_col_arrays_skipped_in_cte_walk() -> None:
+    import importlib
+
+    cte_mod = importlib.import_module("pgdorm.query._compile._compile_cte")
+    upd_mod = importlib.import_module("pgdorm.query._ast._update_many")
+    assert "col_arrays" not in cte_mod._slot_attrs_for_type(upd_mod.UpdateMany)
+    g1 = Guest(guest_id=1, email="a@dorm.test", first_name="A", last_name="One", peanut_points=10)
+    stmt = pgd.update_many(Guest, [g1], fields=(Guest.first_name,))
+    out: list[Any] = []
+    cte_mod.collect_unbound_ctes(stmt, set(), out)
+    assert out == []

@@ -122,7 +122,16 @@ def _walk_children_for_ctes(
 
 
 _SKIP_SLOTS = frozenset(
-    {"__weakref__", "__dict__", "table", "into_target", "include_slots", "rows", "source_rows"}
+    {
+        "__weakref__",
+        "__dict__",
+        "table",
+        "into_target",
+        "include_slots",
+        "rows",
+        "source_rows",
+        "col_arrays",
+    }
 )
 
 
