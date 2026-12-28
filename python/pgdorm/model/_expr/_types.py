@@ -197,18 +197,19 @@ def _extract_meta_knobs(metas: list[object]) -> _MetaKnobs:
     collate: Collate | None = None
     decorator: TypeDecorator[object, object] | None = None
     for m in _flatten_meta_items(metas):
-        if isinstance(m, _PgMarker):
-            marker = m
-        elif isinstance(m, MaxLen):
-            max_len = m
-        elif isinstance(m, Numeric):
-            numeric = m
-        elif isinstance(m, CustomType):
-            custom = m
-        elif isinstance(m, Collate):
-            collate = m
-        elif isinstance(m, TypeDecorator):
-            decorator = m
+        match m:
+            case _PgMarker():
+                marker = m
+            case MaxLen():
+                max_len = m
+            case Numeric():
+                numeric = m
+            case CustomType():
+                custom = m
+            case Collate():
+                collate = m
+            case TypeDecorator():
+                decorator = m
     return _MetaKnobs(
         marker=marker,
         max_len=max_len,

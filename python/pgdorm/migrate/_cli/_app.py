@@ -220,24 +220,25 @@ async def _cmd_offline(
     cmd: CliCommand, common: CommonOptions, cfg: dict[str, object]
 ) -> int | None:
     rc: int | None = None
-    if isinstance(cmd, InitCmd):
-        rc = await _handle_init(cmd)
-    elif isinstance(cmd, SkillsInstallCmd):
-        rc, out = await asyncio.to_thread(
-            install_skills,
-            dirs=[Path(d) for d in cmd.dirs],
-            check=cmd.check,
-            as_json=common.json_output,
-        )
-        print(out)
-    elif isinstance(cmd, NewCmd):
-        rc = await _handle_new(cmd)
-    elif isinstance(cmd, RenderCmd):
-        rc = await _handle_render_dispatch(cmd, common, cfg)
-    elif isinstance(cmd, RebaseCmd):
-        rc = await _handle_rebase(cmd, common, cfg)
-    elif isinstance(cmd, SquashCmd):
-        rc = await _handle_squash(cmd, common, cfg)
+    match cmd:
+        case InitCmd():
+            rc = await _handle_init(cmd)
+        case SkillsInstallCmd():
+            rc, out = await asyncio.to_thread(
+                install_skills,
+                dirs=[Path(d) for d in cmd.dirs],
+                check=cmd.check,
+                as_json=common.json_output,
+            )
+            print(out)
+        case NewCmd():
+            rc = await _handle_new(cmd)
+        case RenderCmd():
+            rc = await _handle_render_dispatch(cmd, common, cfg)
+        case RebaseCmd():
+            rc = await _handle_rebase(cmd, common, cfg)
+        case SquashCmd():
+            rc = await _handle_squash(cmd, common, cfg)
     return rc
 
 

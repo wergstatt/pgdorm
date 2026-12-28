@@ -17,18 +17,19 @@ from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
 def _collect_col_nodes(obj: object, out: list[ColNode]) -> None:
-    if obj is None or isinstance(obj, (str, bytes, int, float, bool)):
-        return
-    if isinstance(obj, ColNode):
-        out.append(obj)
-    elif isinstance(obj, ExprBase):
-        _collect_col_nodes(obj.node, out)
-    elif isinstance(obj, ExprNode):
-        for child in obj.children():
-            _collect_col_nodes(child, out)
-    elif isinstance(obj, (tuple, list)):
-        for item in obj:
-            _collect_col_nodes(item, out)
+    match obj:
+        case None | str() | bytes() | int() | float() | bool():
+            return
+        case ColNode():
+            out.append(obj)
+        case ExprBase(node=inner):
+            _collect_col_nodes(inner, out)
+        case ExprNode():
+            for child in obj.children():
+                _collect_col_nodes(child, out)
+        case tuple() | list():
+            for item in obj:
+                _collect_col_nodes(item, out)
 
 
 def _extract_policy_checks(sel: Select[object]) -> tuple[PolicySubqueryCheck, ...]:
