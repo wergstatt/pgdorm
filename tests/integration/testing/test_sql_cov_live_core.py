@@ -1,8 +1,7 @@
 """Live PostgreSQL 19 + PgBouncer integration tests for structural SQL AST branch coverage."""
 
+import importlib
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -18,38 +17,29 @@ from pgdorm.testing import (
     sql_coverage,
 )
 from pgdorm.typing import Connection
-from tests.test_support.dorm import (
-    Dormitory,
-    Guest,
-    Room,
-    Species,
+from tests.integration.testing._branch_helpers import (
+    _guest,
+    _run_pytest_subproc,
 )
+from tests.test_support.dorm import Dormitory, Guest, Room, Species
 from tests.test_support.factories import DormSeededEnv
 from tests.test_support.fixtures import worker_db_dsn
-
-_THIS_FILE = str(Path(__file__).resolve())
 
 
 async def test_sql_coverage_live_where_case_join_and_trace_invisibility(
     dorm_seeded: DormSeededEnv,
 ) -> None:
     ro = dorm_seeded.pool
-    tier_label = pgd.case(
-        (Guest.peanut_points >= 50, pgd.lit("vip")),
-        else_=pgd.lit("regular"),
-    )
     stmt = (
         pgd.select(Guest)
         .columns(
             Guest.guest_id,
-            tier_label,
+            pgd.case((Guest.peanut_points >= 50, pgd.lit("vip")), else_=pgd.lit("regular")),
             pgd.coalesce(Guest.phone, pgd.lit("none")),
         )
         .where((Guest.country == "PT") | (Guest.peanut_points >= 0))
         .order_by(Guest.guest_id.asc())
     )
-
-    # Coverage probes must be 100% invisible to `pool.trace()` RTT and statement counts.
     async with ro.trace() as tr_baseline:
         await ro.all(stmt)
     with sql_coverage() as cov:
@@ -58,45 +48,38 @@ async def test_sql_coverage_live_where_case_join_and_trace_invisibility(
         assert tr.rtts == tr_baseline.rtts == 1
         assert tr.statement_count == tr_baseline.statement_count
         assert rows
-
-        # Outer LEFT JOIN probe (matched + unmatched rooms/dormitories).
-        left_join_q = (
+        await ro.all(
             pgd.select(Dormitory)
             .left_join(Room)
             .columns(Dormitory.code, Room.number)
             .order_by(Dormitory.dormitory_id.asc())
         )
-        await ro.all(left_join_q)
 
     report = cov.report()
     assert report.total_branches > 0
     assert report.covered_branches > 0
     assert report.probe_error_queries == ()
-
-    # JSON serialization round-trip preserves exact branch counts and hit masks.
-    raw_json = report.to_json()
-    roundtripped = SqlCoverageReport.from_json(raw_json)
-    assert roundtripped.total_branches == report.total_branches
-    assert roundtripped.covered_branches == report.covered_branches
+    rt = SqlCoverageReport.from_json(report.to_json())
+    assert (rt.total_branches, rt.covered_branches) == (
+        report.total_branches,
+        report.covered_branches,
+    )
 
 
 async def test_sql_cov_fixture_live_and_read_pool(
-    dorm_seeded: DormSeededEnv,
-    sql_cov: SqlCoverageRecorder,
+    dorm_seeded: DormSeededEnv, sql_cov: SqlCoverageRecorder
 ) -> None:
     ro = dorm_seeded.pool
-    existing_email = dorm_seeded.seed.guests[0].email
-    q_match = pgd.select(Guest).where(Guest.email == existing_email)
-    q_miss = pgd.select(Guest).where(Guest.email == "nobody@example.invalid")
-
     async with ro.trace() as tr:
-        found = await ro.one_or_none(q_match)
+        found = await ro.one_or_none(
+            pgd.select(Guest).where(Guest.email == dorm_seeded.seed.guests[0].email)
+        )
     assert found is not None
     assert tr.rtts == 1
-
-    missing = await ro.one_or_none(q_miss)
-    assert missing is None
-
+    assert (
+        await ro.one_or_none(pgd.select(Guest).where(Guest.email == "nobody@example.invalid"))
+        is None
+    )
     report = sql_cov.report()
     assert report.total_branches >= 2
     assert report.covered_branches == report.total_branches
@@ -104,19 +87,12 @@ async def test_sql_cov_fixture_live_and_read_pool(
     report.assert_min_coverage(100.0)
 
 
-async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(
-    dorm_db: TestDB,
-) -> None:
-    seed_guest = Guest(
-        email="cov-jumbo@savanna.org",
-        first_name="Jumbo",
-        last_name="Kalahari",
-        species_type_id=Species.SAVANNA,
-        country="KE",
-        peanut_points=10,
+async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(dorm_db: TestDB) -> None:
+    await dorm_db.one(
+        pgd.insert(Guest)
+        .values(_guest("cov-jumbo@savanna.org", last_name="Kalahari", peanut_points=10))
+        .returning(Guest)
     )
-    await dorm_db.one(pgd.insert(Guest).values(seed_guest).returning(Guest))
-
     with sql_coverage() as cov:
         async with (
             dorm_db.trace() as tr,
@@ -138,147 +114,96 @@ async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(
         assert tr.rtts == 1
         assert len(h_hit.all()) == 1
         assert h_zero.all() == []
-
-        # Exercise both ON CONFLICT inserted + conflicted outcomes.
-        upsert_rows = [
-            Guest(
-                email="cov-jumbo@savanna.org",
-                first_name="Jumbo",
-                last_name="Kalahari",
-                species_type_id=Species.SAVANNA,
-                country="KE",
-                peanut_points=25,
-            ),
-            Guest(
-                email="cov-pip@borneo.org",
-                first_name="Pip",
-                last_name="Kinabatangan",
-                species_type_id=Species.PYGMY,
-                country="MY",
-                peanut_points=40,
-            ),
-        ]
         await dorm_db.all(
-            pgd.insert_many(Guest, upsert_rows)
+            pgd.insert_many(
+                Guest,
+                [
+                    _guest("cov-jumbo@savanna.org", last_name="Kalahari", peanut_points=25),
+                    _guest(
+                        "cov-pip@borneo.org",
+                        first_name="Pip",
+                        last_name="Kinabatangan",
+                        species=Species.PYGMY,
+                        country="MY",
+                        peanut_points=40,
+                    ),
+                ],
+            )
             .on_conflict_do_update(Guest.email, by_name=True)
             .returning(Guest.email)
         )
-
     report = cov.report()
     assert report.probe_error_queries == ()
-    covered_kinds = {b.kind for q in report.queries for b in q.covered_branches}
-    assert SqlBranchKind.DML_MATCH in covered_kinds
-    assert SqlBranchKind.ON_CONFLICT_OUTCOME in covered_kinds
+    kinds = {b.kind for q in report.queries for b in q.covered_branches}
+    assert {SqlBranchKind.DML_MATCH, SqlBranchKind.ON_CONFLICT_OUTCOME} <= kinds
     report.assert_min_coverage(100.0)
 
 
 async def test_sql_coverage_live_sources_filter(dorm_db: TestDB) -> None:
-    # `sources=("pgdorm",)` excludes test-originated queries and attributes internal ORM queries.
     with sql_coverage(SqlCoverageConfig(sources=("pgdorm",))) as cov:
         await dorm_db.all(pgd.select(Guest).where(Guest.email == "missing@savanna.org"))
         await pgd.doctor(dorm_db)
-
     report = cov.report()
     assert report.probe_error_queries == ()
-    for q in report.queries:
-        assert all("tests/" not in cs.file for cs in q.callsites)
+    assert all("tests/" not in cs.file for q in report.queries for cs in q.callsites)
 
 
 @pytest.mark.pool_mode("direct")
 def test_sql_coverage_pytest_xdist_cli_live(
-    pg_info: PgContainerInfo,
-    dorm_seeded: DormSeededEnv,
-    tmp_path: Path,
+    pg_info: PgContainerInfo, dorm_seeded: DormSeededEnv, tmp_path: Path
 ) -> None:
-    # Spawn a real `pytest -n 2 --pgdorm-sql-cov` run against two test files hitting opposite
-    # branches of the same query shape, verifying pytest11 entry-point + xdist merge = 100%.
-    test_a = tmp_path / "test_worker_a.py"
-    test_b = tmp_path / "test_worker_b.py"
-    out_json = tmp_path / "xdist-sql-cov.json"
-    out_lcov = tmp_path / "xdist-sql-cov.lcov"
-    out_cob = tmp_path / "xdist-sql-cov.xml"
-    out_cq = tmp_path / "xdist-sql-cov-cq.json"
-    dsn = worker_db_dsn(pg_info, dorm_seeded.schema)
-    pool_mode = pg_info.pool_mode.value
-    existing_email = dorm_seeded.seed.guests[0].email
-
-    body_template = """
-import pgdorm as pgd
-from pgdorm.typing import Connection
-from tests.test_support.dorm import Guest
-
-async def test_branch_{side}() -> None:
-    pool = await pgd.Pool.connect(
-        {dsn!r},
-        max_size=2,
-        pool_mode=pgd.enums.PoolMode({pool_mode!r}),
+    out = {
+        k: tmp_path / f"xdist-sql-cov.{ext}"
+        for k, ext in (
+            ("json", "json"),
+            ("lcov", "lcov"),
+            ("cobertura", "xml"),
+            ("codequality", "cq.json"),
+        )
+    }
+    dsn, pool_mode, email = (
+        worker_db_dsn(pg_info, dorm_seeded.schema),
+        pg_info.pool_mode.value,
+        dorm_seeded.seed.guests[0].email,
     )
-    try:
-        rows = await pool.all(pgd.select(Guest).where(Guest.email == {email!r}))
-        assert len(rows) == {expected}
-    finally:
-        await pool.close()
-"""
-    test_a.write_text(
-        body_template.format(
-            side="true",
-            dsn=dsn,
-            pool_mode=pool_mode,
-            email=existing_email,
-            expected=1,
-        ),
+    tmpl = (
+        "import pgdorm as pgd\nfrom tests.test_support.dorm import Guest\n"
+        "async def test_branch_{side}() -> None:\n"
+        "    pool = await pgd.Pool.connect(\n"
+        "        {dsn!r}, max_size=2, pool_mode=pgd.enums.PoolMode({pm!r})\n"
+        "    )\n"
+        "    try:\n"
+        "        rows = await pool.all(pgd.select(Guest).where(Guest.email == {email!r}))\n"
+        "        assert len(rows) == {exp}\n"
+        "    finally: await pool.close()\n"
+    )
+    ta, tb = tmp_path / "test_worker_a.py", tmp_path / "test_worker_b.py"
+    ta.write_text(
+        tmpl.format(side="true", dsn=dsn, pm=pool_mode, email=email, exp=1), encoding="utf-8"
+    )
+    tb.write_text(
+        tmpl.format(side="false", dsn=dsn, pm=pool_mode, email="missing@savanna.org", exp=0),
         encoding="utf-8",
     )
-    test_b.write_text(
-        body_template.format(
-            side="false",
-            dsn=dsn,
-            pool_mode=pool_mode,
-            email="missing@savanna.org",
-            expected=0,
-        ),
-        encoding="utf-8",
-    )
-
-    res = subprocess.run(
+    res = _run_pytest_subproc(
+        tmp_path,
+        (ta, tb),
         [
-            sys.executable,
-            "-m",
-            "pytest",
             "-n",
             "2",
-            "--no-header",
-            "-o",
-            "addopts=-q",
-            "-o",
-            "asyncio_mode=auto",
-            "-o",
-            f"pythonpath={Path.cwd()} {Path.cwd() / 'examples'}",
             "--pgdorm-sql-cov",
             "--pgdorm-sql-cov-fail-under=100",
-            f"--pgdorm-sql-cov-report=json:{out_json}",
-            f"--pgdorm-sql-cov-report=lcov:{out_lcov}",
-            f"--pgdorm-sql-cov-report=cobertura:{out_cob}",
-            f"--pgdorm-sql-cov-report=codequality:{out_cq}",
             f"--pgdorm-sql-cov-base-dir={tmp_path}",
             "--pgdorm-sql-cov-fail-on-probe-error",
-            str(test_a),
-            str(test_b),
+            *(f"--pgdorm-sql-cov-report={k}:{p}" for k, p in out.items()),
         ],
-        capture_output=True,
-        text=True,
-        check=False,
     )
     assert res.returncode == 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
-    assert out_json.is_file()
-    assert out_lcov.is_file()
-    assert out_cob.is_file()
-    assert out_cq.is_file()
-    assert "BRDA:" in out_lcov.read_text(encoding="utf-8")
-    assert "coverage-04.dtd" in out_cob.read_text(encoding="utf-8")
-    assert json.loads(out_cq.read_text(encoding="utf-8")) == []
-    payload = json.loads(out_json.read_text(encoding="utf-8"))
-    merged = SqlCoverageReport.from_payload(payload)
+    assert all(p.is_file() for p in out.values())
+    assert "BRDA:" in out["lcov"].read_text(encoding="utf-8")
+    assert "coverage-04.dtd" in out["cobertura"].read_text(encoding="utf-8")
+    assert json.loads(out["codequality"].read_text(encoding="utf-8")) == []
+    merged = SqlCoverageReport.from_payload(json.loads(out["json"].read_text(encoding="utf-8")))
     assert merged.total_branches >= 2
     assert merged.coverage_pct == 100.0
 
@@ -287,40 +212,30 @@ async def test_sql_coverage_live_order_independence_and_exporters(
     dorm_seeded: DormSeededEnv,
 ) -> None:
     ro = dorm_seeded.pool
-    existing_email = dorm_seeded.seed.guests[0].email
-    q_hit = pgd.select(Guest).where(Guest.email == existing_email)
+    q_hit = pgd.select(Guest).where(Guest.email == dorm_seeded.seed.guests[0].email)
     q_miss = pgd.select(Guest).where(Guest.email == "nobody@example.invalid")
-
-    # Order A -> B vs B -> A must produce identical branch masks and LCOV/Cobertura/CodeQuality.
     with sql_coverage() as cov_ab:
         await ro.one_or_none(q_hit)
         await ro.one_or_none(q_miss)
     with sql_coverage() as cov_ba:
         await ro.one_or_none(q_miss)
         await ro.one_or_none(q_hit)
-
-    rep_ab = cov_ab.report()
-    rep_ba = cov_ba.report()
-    assert rep_ab.covered_branches == rep_ba.covered_branches == rep_ab.total_branches
-    assert [q.hit_mask for q in rep_ab.queries] == [q.hit_mask for q in rep_ba.queries]
-    assert "BRF:" in rep_ab.to_lcov()
-    assert "coverage-04.dtd" in rep_ab.to_cobertura()
-    assert json.loads(rep_ab.to_codequality()) == []
+    ab, ba = cov_ab.report(), cov_ba.report()
+    assert ab.covered_branches == ba.covered_branches == ab.total_branches
+    assert [q.hit_mask for q in ab.queries] == [q.hit_mask for q in ba.queries]
+    assert "BRF:" in ab.to_lcov()
+    assert "coverage-04.dtd" in ab.to_cobertura()
+    assert json.loads(ab.to_codequality()) == []
 
 
 @pytest.mark.pool_mode("direct")
 async def test_sql_coverage_inactive_fast_path_and_connection_execute(
-    dorm_db: TestDB,
-    pg_info: PgContainerInfo,
-    request: pytest.FixtureRequest,
+    dorm_db: TestDB, pg_info: PgContainerInfo, request: pytest.FixtureRequest
 ) -> None:
-    import importlib
-
     assert dorm_db.schema is not None
-    # 1. Exercise Connection.execute under active sql_coverage() via after_connect.
     dsn = worker_db_dsn(pg_info, dorm_db.schema)
 
-    async def _after_connect_exec(conn: Connection) -> None:
+    async def _after_connect(conn: Connection) -> None:
         await conn.all(pgd.select(Guest).where(Guest.guest_id == -1))
         await conn.execute(
             pgd.update(Guest).set(peanut_points=Guest.peanut_points).where(Guest.guest_id == -1)
@@ -331,14 +246,13 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
             dsn,
             max_size=1,
             pool_mode=pg_info.pool_mode,
-            config=pgd.PoolConfig(after_connect=_after_connect_exec),
+            config=pgd.PoolConfig(after_connect=_after_connect),
         )
         try:
             await p_active.all(pgd.select(Guest).where(Guest.guest_id == -1))
         finally:
             await p_active.close()
 
-    # 2. Temporarily pause any session recorder to exercise the zero-overhead inactive fast path.
     plugin_mod = importlib.import_module("pgdorm.testing._pytest_plugin")
     state = request.config.stash.get(plugin_mod._STATE_KEY, None)
     if state is not None:
@@ -359,7 +273,7 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
             dsn,
             max_size=1,
             pool_mode=pg_info.pool_mode,
-            config=pgd.PoolConfig(after_connect=_after_connect_exec),
+            config=pgd.PoolConfig(after_connect=_after_connect),
         )
         try:
             await p_inactive.all(q)
@@ -370,50 +284,40 @@ async def test_sql_coverage_inactive_fast_path_and_connection_execute(
             state.recorder.install_session()
 
 
-async def test_sql_coverage_live_allow_unprobeable_and_stale_ack(
-    dorm_db: TestDB,
-) -> None:
-    seed_guest = Guest(
-        email="ack-probe@savanna.org",
-        first_name="Ack",
-        last_name="Elephant",
-        species_type_id=Species.SAVANNA,
-        country="KE",
-        peanut_points=30,
+async def test_sql_coverage_live_allow_unprobeable_and_stale_ack(dorm_db: TestDB) -> None:
+    await dorm_db.one(
+        pgd.insert(Guest)
+        .values(
+            _guest(
+                "ack-probe@savanna.org", first_name="Ack", last_name="Elephant", peanut_points=30
+            )
+        )
+        .returning(Guest)
     )
-    await dorm_db.one(pgd.insert(Guest).values(seed_guest).returning(Guest))
-
     with sql_coverage() as cov:
-        # 1. Acknowledged unprobeable query (uuidv7)
         await dorm_db.one(
             pgd.select_expr(pgd.func("uuidv7")).allow_unprobeable(reason="live uuidv7 probe")
         )
-        # 2. Unacknowledged unprobeable query (random)
         await dorm_db.one(pgd.select_expr(pgd.func("random")))
-        # 3. Probeable query with stale .allow_unprobeable -> STILL probed & counted!
-        await dorm_db.one_or_none(
-            pgd.select(Guest)
-            .where(Guest.email == "ack-probe@savanna.org")
-            .allow_unprobeable(reason="stale workaround")
-        )
-        await dorm_db.one_or_none(
-            pgd.select(Guest)
-            .where(Guest.email == "missing-ack@savanna.org")
-            .allow_unprobeable(reason="stale workaround")
-        )
-
+        for email in ("ack-probe@savanna.org", "missing-ack@savanna.org"):
+            await dorm_db.one_or_none(
+                pgd.select(Guest)
+                .where(Guest.email == email)
+                .allow_unprobeable(reason="stale workaround")
+            )
     report = cov.report()
     assert report.probe_error_queries == ()
     assert len(report.acknowledged_unprobeable_queries) == 1
     assert report.acknowledged_unprobeable_queries[0].unprobeable_ack_reason == "live uuidv7 probe"
     assert len(report.unacknowledged_unprobeable_queries) == 1
-    assert report.unacknowledged_unprobeable_queries[0].unprobeable_reason == (
-        "volatile_function:random"
+    assert (
+        report.unacknowledged_unprobeable_queries[0].unprobeable_reason
+        == "volatile_function:random"
     )
     assert len(report.stale_unprobeable_acks) == 1
     assert report.total_branches >= 2
     assert report.covered_branches == report.total_branches
     term = report.format_term()
-    assert "SKIP (ack: live uuidv7 probe)" in term
-    assert "SKIP (UNACKNOWLEDGED)" in term
-    assert "STALE_ACK" in term
+    assert all(
+        s in term for s in ("SKIP (ack: live uuidv7 probe)", "SKIP (UNACKNOWLEDGED)", "STALE_ACK")
+    )

@@ -1,16 +1,34 @@
 """Shared builders and assertions for live SQL branch-semantics integration tests."""
 
+import os
+import subprocess
+import sys
+from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
+from typing import Any
 
-from pgdorm.testing import SqlBranchKind, SqlCoverageRecorder, SqlQueryCoverage
+from pgdorm.testing import (
+    SqlBranchKind,
+    SqlCoverageRecorder,
+    SqlQueryCoverage,
+    TestDB,
+    sql_coverage,
+)
 from tests.test_support.dorm import (
+    Booking,
+    BookingChannel,
+    BookingStatus,
     Dormitory,
     Guest,
     LoyaltyTier,
     Room,
     RoomCategory,
     Species,
+    StageGuestFeed,
 )
+
+_UNSET: Any = object()
 
 
 def _single_query(cov: SqlCoverageRecorder) -> SqlQueryCoverage:
@@ -44,6 +62,27 @@ def _hits_by_outcome(
     return out
 
 
+async def _run_cov(
+    db: TestDB,
+    stmt: Any,
+    *,
+    rows: Any = _UNSET,
+    count: int | None = None,
+    hits: tuple[tuple[SqlBranchKind, dict[str, bool]], ...] = (),
+) -> SqlQueryCoverage:
+    with sql_coverage() as cov:
+        got = await db.all(stmt)
+    if rows is not _UNSET:
+        assert got == rows
+    if count is not None:
+        assert len(got) == count
+    q = _single_query(cov)
+    assert q.probe_errors == ()
+    for kind, expected in hits:
+        assert _hits_by_outcome(q, kind) == expected
+    return q
+
+
 def _guest(
     email: str,
     *,
@@ -67,6 +106,23 @@ def _guest(
     )
 
 
+def _stage_guest(
+    email: str,
+    *,
+    first_name: str = "A",
+    last_name: str = "B",
+    species: Species = Species.SAVANNA,
+    peanut_points: int = 0,
+) -> StageGuestFeed:
+    return StageGuestFeed(
+        email=email,
+        first_name=first_name,
+        last_name=last_name,
+        species_type_id=species,
+        peanut_points=peanut_points,
+    )
+
+
 def _dorm(code: str, *, region_id: int | None = None) -> Dormitory:
     return Dormitory(
         code=code,
@@ -79,11 +135,59 @@ def _dorm(code: str, *, region_id: int | None = None) -> Dormitory:
     )
 
 
-def _room(dormitory_id: int, number: str, *, floor: int = 1) -> Room:
+def _room(
+    dormitory_id: int,
+    number: str,
+    *,
+    floor: int = 1,
+    category: RoomCategory = RoomCategory.BUNK,
+    max_guests: int = 2,
+) -> Room:
     return Room(
         dormitory_id=dormitory_id,
         number=number,
         floor=floor,
-        room_category_type_id=RoomCategory.BUNK,
-        max_guests=2,
+        room_category_type_id=category,
+        max_guests=max_guests,
+    )
+
+
+def _booking(dormitory_id: int, guest_id: int, ref: str, *, stay: Any) -> Booking:
+    return Booking(
+        dormitory_id=dormitory_id,
+        primary_guest_id=guest_id,
+        booking_status_type_id=BookingStatus.CONFIRMED,
+        booking_channel_type_id=BookingChannel.DIRECT,
+        stay=stay,
+        reference_code=ref,
+    )
+
+
+def _run_pytest_subproc(
+    tmp_path: Path,
+    files: Sequence[Path],
+    extra_args: Sequence[str],
+    *,
+    extra_pythonpath: Sequence[Path] = (),
+) -> subprocess.CompletedProcess[str]:
+    py_path = " ".join(str(p) for p in (*extra_pythonpath, Path.cwd(), Path.cwd() / "examples"))
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--no-header",
+            "-o",
+            "addopts=-q",
+            "-o",
+            "asyncio_mode=auto",
+            "-o",
+            f"pythonpath={py_path}",
+            *extra_args,
+            *(str(f) for f in files),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "COVERAGE_FILE": str(tmp_path / ".coverage")},
     )

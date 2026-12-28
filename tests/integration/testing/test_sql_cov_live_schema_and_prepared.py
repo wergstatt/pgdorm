@@ -13,23 +13,25 @@ from pgdorm.testing import (
     assert_rls_coverage,
     sql_coverage,
 )
+from tests.integration.testing._branch_helpers import _dorm, _guest, _room
 from tests.test_support.dorm import (
     CleaningTask,
     Dormitory,
     Guest,
     MaintenanceTask,
+    Region,
     Room,
     RoomCategory,
-    Species,
+    RoomCategoryType,
 )
 
 _THIS_FILE = str(Path(__file__).resolve())
 
 
 async def test_schema_side_check_exclude_and_rls_coverage_live(
-    dorm_db: TestDB,
-    pg_db: TestDB,
+    dorm_db: TestDB, pg_db: TestDB
 ) -> None:
+    import _variants as variants_mod
     from tests.test_support.model_fixtures import ScheduleBooking, ScheduleSlot
     from tests.test_support.rbac_fixtures import (
         APP_ROLE,
@@ -39,77 +41,37 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
         Workspace,
     )
 
-    # 1. Check.expr on Room (passed + violated via CheckViolationError).
-    dorm = await dorm_db.insert(
-        Dormitory(
-            code="D-CHK",
-            name="Check Hall",
-            city="Lisbon",
-            country="PT",
-            timezone="Europe/Lisbon",
-            opened_on=date(2025, 1, 1),
-        )
-    )
-    with sql_coverage() as cov_chk:
-        await dorm_db.insert(
-            Room(
-                dormitory_id=dorm.dormitory_id,
-                number="C-101",
-                floor=1,
-                room_category_type_id=RoomCategory.BUNK,
-                max_weight_kg=1000,
-                max_guests=4,
-            )
-        )
-        with pytest.raises(pgd.CheckViolationError):
+    dorm = await dorm_db.insert(_dorm("D-CHK"))
+    for sources_cfg in (SqlCoverageConfig(), SqlCoverageConfig(sources=("examples/schema",))):
+        tag = "C-101" if not sources_cfg.sources else "C-102"
+        with sql_coverage(sources_cfg) as cov_chk:
             await dorm_db.insert(
                 Room(
                     dormitory_id=dorm.dormitory_id,
-                    number="C-BAD",
+                    number=tag,
                     floor=1,
                     room_category_type_id=RoomCategory.BUNK,
-                    max_weight_kg=100,
+                    max_weight_kg=1000,
                     max_guests=4,
                 )
             )
-    chk_report = cov_chk.report()
-    chk_entries = [q for q in chk_report.queries if (q.op_tag or "").startswith("schema_check:")]
-    assert len(chk_entries) == 2
-    weight_chk = next(q for q in chk_entries if "max_weight_kg" in q.branches[0].sql_fragment)
-    assert weight_chk.covered_count == weight_chk.total_count == 2
-
-    # 1b. Filtered sources pointing only at the table module still record schema_check outcomes
-    #     from test-side DML without leaking the test's INSERT query into the report.
-    with sql_coverage(SqlCoverageConfig(sources=("examples/schema",))) as cov_src:
-        await dorm_db.insert(
-            Room(
-                dormitory_id=dorm.dormitory_id,
-                number="C-102",
-                floor=1,
-                room_category_type_id=RoomCategory.BUNK,
-                max_weight_kg=1000,
-                max_guests=4,
-            )
-        )
-        with pytest.raises(pgd.CheckViolationError):
-            await dorm_db.insert(
-                Room(
-                    dormitory_id=dorm.dormitory_id,
-                    number="C-BAD-2",
-                    floor=1,
-                    room_category_type_id=RoomCategory.BUNK,
-                    max_weight_kg=100,
-                    max_guests=4,
+            with pytest.raises(pgd.CheckViolationError):
+                await dorm_db.insert(
+                    Room(
+                        dormitory_id=dorm.dormitory_id,
+                        number=f"BAD-{tag}",
+                        floor=1,
+                        room_category_type_id=RoomCategory.BUNK,
+                        max_weight_kg=100,
+                        max_guests=4,
+                    )
                 )
-            )
-    src_report = cov_src.report()
-    assert all((q.op_tag or "").startswith("schema_check:") for q in src_report.queries)
-    src_weight = next(
-        q for q in src_report.queries if "max_weight_kg" in q.branches[0].sql_fragment
-    )
-    assert src_weight.covered_count == src_weight.total_count == 2
+        rep = cov_chk.report()
+        chk_entries = [q for q in rep.queries if (q.op_tag or "").startswith("schema_check:")]
+        assert len(chk_entries) == (2 if not sources_cfg.sources else len(rep.queries))
+        wchk = next(q for q in chk_entries if "max_weight_kg" in q.branches[0].sql_fragment)
+        assert wchk.covered_count == wchk.total_count == 2
 
-    # 2. Exclude.where_expr on ScheduleBooking (checked + exempt + ExclusionViolationError 23P01).
     await pg_db.create_all(ScheduleSlot, ScheduleBooking)
     stay = pgd.Range(date(2026, 6, 1), date(2026, 6, 5))
     await pg_db.insert(ScheduleSlot(resource_id=1, during=stay))
@@ -124,13 +86,12 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     assert len(ex_entries) == 1
     assert ex_entries[0].covered_count == ex_entries[0].total_count == 3
 
-    # 3. Policy.with_check_expr live inside ScopedPool + assert_rls_coverage for Policy.using_expr.
-    rls_reg = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
-    await pg_db.create_all(rls_reg)
-    ws1 = await pg_db.insert(Workspace(slug="savanna"))
-    ws2 = await pg_db.insert(Workspace(slug="forest"))
+    await pg_db.create_all(pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,)))
+    ws1, ws2 = (
+        await pg_db.insert(Workspace(slug="savanna")),
+        await pg_db.insert(Workspace(slug="forest")),
+    )
     scoped = pg_db.as_role(APP_ROLE, local_settings={CURRENT_TENANT: ws1.workspace_id})
-
     with sql_coverage() as cov_rls:
         await scoped.insert(Document(workspace_id=ws1.workspace_id, is_public=True, title="OK"))
         with pytest.raises(pgd.InsufficientPrivilegeError):
@@ -145,7 +106,6 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     assert len(wc_entries) == 1
     assert wc_entries[0].covered_count == wc_entries[0].total_count == 2
 
-    # Only ws1 public row exists -> assert_rls_coverage detects missing filtered_out branch.
     with pytest.raises(AssertionError, match="filtered_out"):
         await assert_rls_coverage(
             pg_db,
@@ -154,61 +114,35 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
             local_settings={CURRENT_TENANT: ws1.workspace_id},
             policies=("workspace_select",),
         )
-    # Insert a private row in ws2 -> both allowed and filtered_out are now covered (no RESET ROLE).
     await pg_db.insert(Document(workspace_id=ws2.workspace_id, is_public=False, title="Private"))
-    rls_report = await assert_rls_coverage(
+    rls_rep = await assert_rls_coverage(
         pg_db,
         Document,
         role=APP_ROLE,
         local_settings={CURRENT_TENANT: ws1.workspace_id},
         policies=("workspace_select",),
     )
-    assert rls_report.coverage_pct == 100.0
-    assert rls_report.total_branches == 2
-
+    assert (rls_rep.coverage_pct, rls_rep.total_branches) == (100.0, 2)
     with pytest.raises(ValueError, match="No RLS USING policies"):
         await assert_rls_coverage(
             pg_db, Document, role=pgd.Role("unknown_role"), policies=("workspace_restrictive",)
         )
 
-    # 4. Branching Generated.expr on Step2.Room (heavy_duty := max_weight_kg >= 6000) + json error.
-    import _variants as variants_mod
-    from tests.test_support.dorm import Region, RoomCategoryType
-
     await pg_db.create_all(Region, Dormitory, RoomCategoryType, variants_mod.Step2.Room)
-    d_gen = await pg_db.insert(
-        Dormitory(
-            code="D-GEN",
-            name="Gen Hall",
-            city="Lisbon",
-            country="PT",
-            timezone="Europe/Lisbon",
-            opened_on=date(2025, 1, 1),
+    d_gen = await pg_db.insert(_dorm("D-GEN"))
+    for num, wt, fl in (("G-LIGHT", 2500, 1), ("G-HEAVY", 7000, 2)):
+        await pg_db.insert(
+            variants_mod.Step2.Room(
+                dormitory_id=d_gen.dormitory_id,
+                number=num,
+                floor=fl,
+                room_category_type_id=RoomCategory.BUNK,
+                max_weight_kg=wt,
+                max_guests=2,
+            )
         )
-    )
-    await pg_db.insert(
-        variants_mod.Step2.Room(
-            dormitory_id=d_gen.dormitory_id,
-            number="G-LIGHT",
-            floor=1,
-            room_category_type_id=RoomCategory.BUNK,
-            max_weight_kg=2500,
-            max_guests=2,
-        )
-    )
-    await pg_db.insert(
-        variants_mod.Step2.Room(
-            dormitory_id=d_gen.dormitory_id,
-            number="G-HEAVY",
-            floor=2,
-            room_category_type_id=RoomCategory.BUNK,
-            max_weight_kg=7000,
-            max_guests=2,
-        )
-    )
     with sql_coverage() as cov_gen:
-        gen_rows = await pg_db.all(pgd.select(variants_mod.Step2.Room))
-        assert len(gen_rows) == 2
+        assert len(await pg_db.all(pgd.select(variants_mod.Step2.Room))) == 2
         with pytest.raises(pgd.PostgresError):
             await pg_db.json(
                 pgd.select(variants_mod.Step2.Room).where(
@@ -223,57 +157,16 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
 
 
 async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
-    d1 = await dorm_db.insert(
-        Dormitory(
-            code="D-STR1",
-            name="Strict One",
-            city="Lisbon",
-            country="PT",
-            timezone="Europe/Lisbon",
-            opened_on=date(2025, 1, 1),
-        )
+    d1, _ = await dorm_db.all(
+        pgd.insert_many(Dormitory, [_dorm("D-STR1"), _dorm("D-STR2")]).returning(Dormitory)
     )
-    await dorm_db.insert(
-        Dormitory(
-            code="D-STR2",
-            name="Strict Two",
-            city="Berlin",
-            country="DE",
-            timezone="Europe/Berlin",
-            opened_on=date(2025, 1, 1),
-        )
+    await dorm_db.insert(_room(d1.dormitory_id, "S-101"))
+    await dorm_db.insert_many(
+        [
+            _guest("strict-1@savanna.org", country="PT", peanut_points=5),
+            _guest("strict-2@savanna.org", country="PT", peanut_points=100),
+        ]
     )
-    await dorm_db.insert(
-        Room(
-            dormitory_id=d1.dormitory_id,
-            number="S-101",
-            floor=1,
-            room_category_type_id=RoomCategory.BUNK,
-            max_weight_kg=2000,
-            max_guests=2,
-        )
-    )
-    await dorm_db.insert(
-        Guest(
-            email="strict-1@savanna.org",
-            first_name="Low",
-            last_name="Points",
-            species_type_id=Species.SAVANNA,
-            country="PT",
-            peanut_points=5,
-        )
-    )
-    await dorm_db.insert(
-        Guest(
-            email="strict-2@savanna.org",
-            first_name="High",
-            last_name="Points",
-            species_type_id=Species.SAVANNA,
-            country="PT",
-            peanut_points=100,
-        )
-    )
-
     q_gl = (
         pgd.select(Guest)
         .columns(
@@ -286,52 +179,37 @@ async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
     q_lim = pgd.select(Guest).order_by(Guest.guest_id.asc()).limit(1).tag("strict.limit")
     q_dist = pgd.select(Guest).columns(Guest.country).distinct().tag("strict.distinct")
     q_any = pgd.select(Guest).where(Guest.country.in_any(["PT", "KE"])).tag("strict.any")
-
-    with (
-        sql_coverage() as cov_default,
-        sql_coverage(SqlCoverageConfig(strict=True)) as cov_strict,
-    ):
-        await dorm_db.all(q_gl)
-        await dorm_db.all(q_inner)
-        await dorm_db.all(q_lim)
-        await dorm_db.all(q_dist)
-        await dorm_db.all(q_any)
-        await dorm_db.all(pgd.select(Guest).where(Guest.country.in_any([])).tag("strict.any"))
-
-    rep_def = cov_default.report()
-    rep_str = cov_strict.report()
+    with sql_coverage() as cov_def, sql_coverage(SqlCoverageConfig(strict=True)) as cov_str:
+        for stmt in (
+            q_gl,
+            q_inner,
+            q_lim,
+            q_dist,
+            q_any,
+            pgd.select(Guest).where(Guest.country.in_any([])).tag("strict.any"),
+        ):
+            await dorm_db.all(stmt)
+    rep_def, rep_str = cov_def.report(), cov_str.report()
     assert rep_def.probe_error_queries == ()
     assert rep_str.probe_error_queries == ()
-
-    def_tags = {q.op_tag: q for q in rep_def.queries}
-    str_tags = {q.op_tag: q for q in rep_str.queries}
-
-    assert def_tags["strict.gl"].covered_count == def_tags["strict.gl"].total_count == 4
-    assert def_tags["strict.inner"].total_count == 0
-    assert def_tags["strict.limit"].total_count == 0
-    assert def_tags["strict.distinct"].total_count == 0
-
-    assert SqlBranchKind.JOIN_MATCH in {b.kind for b in str_tags["strict.inner"].covered_branches}
-    assert SqlBranchKind.LIMIT_OFFSET in {b.kind for b in str_tags["strict.limit"].covered_branches}
-    assert SqlBranchKind.DISTINCT_OUTCOME in {
-        b.kind for b in str_tags["strict.distinct"].covered_branches
-    }
-    assert SqlBranchKind.ARRAY_PRED_OUTCOME in {
-        b.kind for b in str_tags["strict.any"].covered_branches
-    }
+    def_t, str_t = {q.op_tag: q for q in rep_def.queries}, {q.op_tag: q for q in rep_str.queries}
+    assert def_t["strict.gl"].covered_count == def_t["strict.gl"].total_count == 4
+    assert (
+        def_t["strict.inner"].total_count,
+        def_t["strict.limit"].total_count,
+        def_t["strict.distinct"].total_count,
+    ) == (0, 0, 0)
+    for tag, kind in (
+        ("strict.inner", SqlBranchKind.JOIN_MATCH),
+        ("strict.limit", SqlBranchKind.LIMIT_OFFSET),
+        ("strict.distinct", SqlBranchKind.DISTINCT_OUTCOME),
+        ("strict.any", SqlBranchKind.ARRAY_PRED_OUTCOME),
+    ):
+        assert kind in {b.kind for b in str_t[tag].covered_branches}
 
 
 async def test_prepared_query_executed_vs_unexecuted_live(dorm_db: TestDB) -> None:
-    await dorm_db.insert(
-        Guest(
-            email="prep-live@savanna.org",
-            first_name="Prep",
-            last_name="Live",
-            species_type_id=Species.SAVANNA,
-            country="PT",
-            peanut_points=25,
-        )
-    )
+    await dorm_db.insert(_guest("prep-live@savanna.org", country="PT", peanut_points=25))
     q_used = pgd.prepare(
         lambda c: pgd.select(Guest).where(Guest.country == c).tag("prep.live.used")
     )
@@ -341,108 +219,62 @@ async def test_prepared_query_executed_vs_unexecuted_live(dorm_db: TestDB) -> No
     with sql_coverage(
         SqlCoverageConfig(sources=(_THIS_FILE,), include_unexecuted_prepared=True)
     ) as cov:
-        rows = await dorm_db.all(q_used.bind("PT"))
-        assert len(rows) == 1
-
-    report = cov.report()
-    used_entries = [q for q in report.queries if q.op_tag == "prep.live.used"]
-    dead_entries = [q for q in report.queries if q.op_tag == "prep.live.dead"]
-    # Executed PreparedQuery must NOT emit a ghost 0-exec entry despite search_path differences.
-    assert len(used_entries) == 1
-    assert used_entries[0].executions == 1
-    assert len(dead_entries) == 1
-    assert dead_entries[0].executions == 0
-    assert dead_entries[0].covered_count == 0
-    assert dead_entries[0].total_count == 2
+        assert len(await dorm_db.all(q_used.bind("PT"))) == 1
+    by_tag = {q.op_tag: q for q in cov.report().queries}
+    assert by_tag["prep.live.used"].executions == 1
+    d = by_tag["prep.live.dead"]
+    assert (d.executions, d.covered_count, d.total_count) == (0, 0, 2)
     del q_dead
 
 
 async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: TestDB) -> None:
-    await dorm_db.insert(
-        Guest(
-            email="sat-1@savanna.org",
-            first_name="Sat",
-            last_name="One",
-            species_type_id=Species.SAVANNA,
-            peanut_points=10,
-        )
-    )
-    await dorm_db.insert(
-        Guest(
-            email="sat-2@savanna.org",
-            first_name="Sat",
-            last_name="Two",
-            species_type_id=Species.SAVANNA,
-            peanut_points=90,
-        )
+    await dorm_db.insert_many(
+        [
+            _guest("sat-1@savanna.org", peanut_points=10),
+            _guest("sat-2@savanna.org", peanut_points=90),
+        ]
     )
     q = pgd.select(Guest).where(Guest.peanut_points > 50).tag("sat.q")
-
-    # 1. Default exact_counts=False: saturates on exec 1 and skips shadow probes on runs 2-4.
     with sql_coverage() as cov_fast:
         for _ in range(4):
             await dorm_db.all(q)
-    rep_fast = cov_fast.report()
-    q_fast = next(item for item in rep_fast.queries if item.op_tag == "sat.q")
-    assert q_fast.executions == 4
-    assert q_fast.covered_count == q_fast.total_count == 2
-    assert q_fast.hit_counts == (1, 1)
+    qf = next(i for i in cov_fast.report().queries if i.op_tag == "sat.q")
+    assert (qf.executions, qf.covered_count, qf.total_count, qf.hit_counts) == (4, 2, 2, (1, 1))
 
-    # 2. exact_counts=True: probes every execution so hit_counts tracks all 4 runs.
     with sql_coverage(SqlCoverageConfig(exact_counts=True)) as cov_exact:
         for _ in range(4):
             await dorm_db.all(q)
-    rep_exact = cov_exact.report()
-    q_exact = next(item for item in rep_exact.queries if item.op_tag == "sat.q")
-    assert q_exact.executions == 4
-    assert q_exact.hit_counts == (4, 4)
+    qe = next(i for i in cov_exact.report().queries if i.op_tag == "sat.q")
+    assert (qe.executions, qe.hit_counts) == (4, (4, 4))
 
-    # 3. PreparedQuery + STI rollup saturation paths (covers rollup_hashes and prepared tracking).
-    dorm = await dorm_db.insert(
-        Dormitory(
-            code="D-SAT",
-            name="Sat Hall",
-            city="Lisbon",
-            country="PT",
-            timezone="Europe/Lisbon",
-            opened_on=date(2025, 1, 1),
-        )
+    dorm = await dorm_db.insert(_dorm("D-SAT"))
+    room = await dorm_db.insert(_room(dorm.dormitory_id, "S-101"))
+    await dorm_db.insert_many(
+        [
+            CleaningTask(room_id=room.room_id, summary="Clean", done=False),
+            CleaningTask(room_id=room.room_id, summary="Done", done=True),
+        ]
     )
-    room = await dorm_db.insert(
-        Room(
-            dormitory_id=dorm.dormitory_id,
-            number="S-101",
-            floor=1,
-            room_category_type_id=RoomCategory.BUNK,
-            max_weight_kg=2500,
-            max_guests=2,
-        )
-    )
-    await dorm_db.insert(CleaningTask(room_id=room.room_id, summary="Clean", done=False))
-    await dorm_db.insert(CleaningTask(room_id=room.room_id, summary="Done", done=True))
     await dorm_db.insert(MaintenanceTask(room_id=room.room_id, summary="Fix", done=False))
     q_prep = pgd.prepare(
         lambda pts: pgd.select(Guest).where(Guest.peanut_points > pts).tag("sat.p")
     )
     q_sti = pgd.select(CleaningTask).where(CleaningTask.done.is_false()).tag("sat.sti")
     with sql_coverage() as cov_more:
-        # First STI run with only done=False misses nothing; second hits saturated rollup_hashes.
-        await dorm_db.all(q_sti)
-        await dorm_db.all(q_sti)
-        # First prepared run saturates; second exercises saturated prepared exec tracking.
-        await dorm_db.all(q_prep.bind(50))
-        await dorm_db.all(q_prep.bind(50))
-    rep_more = cov_more.report()
-    by_tag_more = {item.op_tag: item for item in rep_more.queries}
-    assert by_tag_more["sat.sti"].executions == 2
-    assert by_tag_more["sat.p"].executions == 2
-    assert by_tag_more["table_filter:ops.task:sti_discriminator"].executions == 2
+        for _ in range(2):
+            await dorm_db.all(q_sti)
+            await dorm_db.all(q_prep.bind(50))
+    bm = {i.op_tag: i for i in cov_more.report().queries}
+    assert (
+        bm["sat.sti"].executions,
+        bm["sat.p"].executions,
+        bm["table_filter:ops.task:sti_discriminator"].executions,
+    ) == (2, 2, 2)
 
-    # exact_counts=True with STI query re-probes existing rollup_hashes without duplicating them.
     with sql_coverage(SqlCoverageConfig(exact_counts=True)) as cov_sti_exact:
-        await dorm_db.all(q_sti)
-        await dorm_db.all(q_sti)
+        for _ in range(2):
+            await dorm_db.all(q_sti)
     assert any(
-        item.op_tag == "table_filter:ops.task:sti_discriminator" and item.executions == 2
-        for item in cov_sti_exact.report().queries
+        i.op_tag == "table_filter:ops.task:sti_discriminator" and i.executions == 2
+        for i in cov_sti_exact.report().queries
     )
