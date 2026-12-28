@@ -1,9 +1,12 @@
 """Unit tests for typed CTE/LATERAL handles, ORDER BY/search_path, soundness, and ergonomics."""
 
+from typing import Any
+
 import pytest
 
 import pgdorm as pgd
 from pgdorm.model import NamedExpr
+from pgdorm.query import CycleClause, SearchClause
 from tests.test_support.dorm import (
     Booking,
     Charge,
@@ -158,198 +161,156 @@ def test_subquery_propagates_search_path_for_unqualified_table(
     assert "FROM tenant_x.booking" in pgd.compile(q_in, search_path="tenant_x").sql
 
 
-def test_typed_cte_and_lateral_handles_validation_and_recursive_props() -> None:
-    # Empty alias rejected on Expr, Col, and _SubqueryCarrierExpr
-    with pytest.raises(pgd.QueryBuildError, match="non-empty alias"):
-        Guest.first_name.alias("   ")
-    with pytest.raises(pgd.QueryBuildError, match="non-empty alias"):
-        pgd.count().alias("")
-    with pytest.raises(pgd.QueryBuildError, match="non-empty alias"):
-        pgd.subquery(pgd.select(Guest).columns(Guest.guest_id)).alias("  ")
+_Q, _T = pgd.QueryBuildError, TypeError
+_SR = pgd.select(Region).columns(Region.region_id)
+_SG = pgd.select(Guest).columns(Guest.guest_id)
+_AGG = pgd.cte("agg_c", pgd.select(Guest).columns(Guest.guest_id, pgd.count()))
+_FAM = pgd.cte(
+    "fam", pgd.select(Room).columns(Room.room_id, Room.number, Room.amenities, Room.max_weight_kg)
+)
+_NUM = pgd.cte("num_c", pgd.select(Charge).columns(Charge.amount, Charge.description))
+_PLN = pgd.cte("plain", _SR)
+_NOOP = lambda _r: _SR  # noqa: E731
+_DEP = pgd.enums.SearchOrder.DEPTH
+_R_ID = Region.region_id
+_C_M = CycleClause(columns=(Region.name,), set_col="is_cyc", using_col="path")
+_C_C = CycleClause(columns=(_R_ID,), set_col="region_id", using_col="path")
+_S_RAW: Any = (_DEP, (_R_ID,), "ord_col")
+_C_RAW: Any = ((_R_ID,), "is_cyc", "path")
 
-    # Empty CTE name rejected
-    with pytest.raises(pgd.QueryBuildError, match="non-empty CTE name"):
-        pgd.cte("  ", pgd.select(Guest))
-    with pytest.raises(pgd.QueryBuildError, match="non-empty CTE name"):
-        pgd.recursive_cte(
-            " ",
-            pgd.select(Region).columns(Region.region_id),
-            lambda _r: pgd.select(Region).columns(Region.region_id),
-        )
 
-    # Duplicate output names rejected at CTE and LATERAL build time
-    with pytest.raises(pgd.QueryBuildError, match="duplicate column name"):
-        pgd.cte("dup_cols", pgd.select(Guest).columns(Guest.guest_id, Guest.guest_id))
-    with pytest.raises(pgd.QueryBuildError, match="duplicate column name"):
-        pgd.lateral(
-            pgd.select(Guest).columns(Guest.first_name.alias("x"), Guest.last_name.alias("x")),
-            alias="lat_dup",
-        )
-
-    # Explicit columns= length mismatch and empty name rejected
-    with pytest.raises(pgd.QueryBuildError, match="declares 2 explicit column"):
-        pgd.cte("bad_len", pgd.select(Guest).columns(Guest.guest_id), columns=("a", "b"))
-    with pytest.raises(pgd.QueryBuildError, match="empty/whitespace column name"):
-        pgd.cte("bad_empty", pgd.select(Guest).columns(Guest.guest_id), columns=("   ",))
-
-    # Unaliased expressions inside CTE are skipped cleanly while named columns remain accessible
-    agg_cte = pgd.cte("agg_c", pgd.select(Guest).columns(Guest.guest_id, pgd.count()))
-    ref_id = agg_cte[Guest.guest_id]
+def test_typed_cte_and_lateral_handles_and_recursive_props() -> None:
+    ref_id = _AGG[Guest.guest_id]
     assert isinstance(ref_id, NamedExpr)
     assert ref_id.name == "guest_id"
     assert ref_id._pg_type == "int8"
+    assert _FAM[Room.room_id]._pg_type == "int8"
+    assert _FAM[pgd.lit("a").alias("number")]._pg_type == "varchar(8)"
+    assert _FAM[Room.amenities]._pg_type == "text[]"
+    assert _NUM[pgd.lit(1.5).alias("amount")]._pg_type == "numeric(10,2)"
 
-    # Non-Col/NamedExpr key, missing column, and pg_type family mismatch rejected
-    with pytest.raises(pgd.QueryBuildError, match=r"expects a Col or aliased Expr"):
-        _ = agg_cte["guest_id"]  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="is not projected"):
-        _ = agg_cte[Guest.email]
-    with pytest.raises(pgd.QueryBuildError, match="incompatible with key type"):
-        _ = agg_cte[Guest.first_name.alias("guest_id")]
-
-    # Compatible pg_type families: int4/int8, varchar/text, numeric/float8, arrays, custom
-    fam_cte = pgd.cte(
-        "fam",
-        pgd.select(Room).columns(
-            Room.room_id,
-            Room.number,
-            Room.amenities,
-            Charge.amount if False else Room.max_weight_kg,
-        ),
-    )
-    assert fam_cte[Room.room_id]._pg_type == "int8"
-    assert fam_cte[pgd.lit("a").alias("number")]._pg_type == "varchar(8)"
-    assert fam_cte[Room.amenities]._pg_type == "text[]"
-    with pytest.raises(pgd.QueryBuildError, match="incompatible with key type"):
-        _ = fam_cte[pgd.lit([1]).alias("amenities")]
-
-    num_cte = pgd.cte("num_c", pgd.select(Charge).columns(Charge.amount, Charge.description))
-    assert num_cte[pgd.lit(1.5).alias("amount")]._pg_type == "numeric(10,2)"
-    with pytest.raises(pgd.QueryBuildError, match="incompatible with key type"):
-        _ = num_cte[Guest.created_at.alias("description")]
-
-    # AllTableCols on optimistic_lock=True table (FrontDeskNote), UnnestSource, and WriteCte
-    note_cte = pgd.cte("notes", pgd.select(FrontDeskNote))
-    assert "xmin" in note_cte._projected_cols
-    u_cte = pgd.cte("u_cte", pgd.select(pgd.unnest(id=[1, 2])))
-    assert "id" in u_cte._projected_cols
+    assert "xmin" in pgd.cte("notes", pgd.select(FrontDeskNote))._projected_cols
+    assert "id" in pgd.cte("u_cte", pgd.select(pgd.unnest(id=[1, 2])))._projected_cols
     empty_cte = pgd.cte("s_cte", pgd.select_expr(pgd.lit(1).alias("one")))
     assert empty_cte[pgd.lit(1).alias("one")]._pg_type == "int8"
-    # CteSource with AllTableCols
-    cte_of_cte = pgd.cte("wrap_c", pgd.select(empty_cte), columns=("one",))
-    assert "one" in cte_of_cte._projected_cols
+    assert "one" in pgd.cte("wrap_c", pgd.select(empty_cte), columns=("one",))._projected_cols
 
-    # WriteCte returning Table (with & without optimistic_lock) and returning expr/xmin
-    w_full = pgd.cte(
-        "w_full",
-        pgd.delete(FrontDeskNote)
-        .where(FrontDeskNote.front_desk_note_id == 1)
-        .returning(FrontDeskNote),
-    )
-    assert "xmin" in w_full._projected_cols
-    w_plain = pgd.cte(
-        "w_plain",
-        pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest),
-    )
+    d_note = pgd.delete(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == 1)
+    d_guest = pgd.delete(Guest).where(Guest.guest_id == 1)
+    assert "xmin" in pgd.cte("w_full", d_note.returning(FrontDeskNote))._projected_cols
+    w_plain = pgd.cte("w_plain", d_guest.returning(Guest))
     assert "guest_id" in w_plain._projected_cols
     assert "xmin" not in w_plain._projected_cols
-    w_expr = pgd.cte(
-        "w_expr",
-        pgd.delete(Guest).where(Guest.guest_id == 1).returning(pgd.lit(1).alias("flag")),
-    )
-    assert w_expr[pgd.lit(1).alias("flag")]._pg_type == "int8"
-    w_xmin = pgd.cte(
-        "w_xmin",
-        pgd.delete(FrontDeskNote)
-        .where(FrontDeskNote.front_desk_note_id == 1)
-        .returning(pgd.xmin(FrontDeskNote)),
-    )
-    assert w_xmin[pgd.xmin(FrontDeskNote)]._pg_type == "xid"
+    flag = pgd.lit(1).alias("flag")
+    assert pgd.cte("w_expr", d_guest.returning(flag))[flag]._pg_type == "int8"
+    xm = pgd.xmin(FrontDeskNote)
+    assert pgd.cte("w_xmin", d_note.returning(xm))[xm]._pg_type == "xid"
 
-    from pgdorm.query import CycleClause, SearchClause
-
-    # Recursive CTE search/cycle properties & validation
     depth_alias = pgd.lit(0).alias("depth")
     rec = pgd.recursive_cte(
         "tree",
-        pgd.select(Region).columns(Region.region_id, Region.name, depth_alias),
+        pgd.select(Region).columns(_R_ID, Region.name, depth_alias),
         lambda r: (
             pgd.select(Region)
-            .join_cte(r, Region.parent_region_id, r[Region.region_id])
-            .columns(Region.region_id, Region.name, (r[depth_alias] + 1).alias("depth"))
+            .join_cte(r, Region.parent_region_id, r[_R_ID])
+            .columns(_R_ID, Region.name, (r[depth_alias] + 1).alias("depth"))
         ),
-        search=SearchClause(
-            order=pgd.enums.SearchOrder.DEPTH,
-            by=(Region.name, depth_alias),
-            set_col="ord_col",
-        ),
-        cycle=CycleClause(columns=Region.region_id, set_col="is_cyc", using_col="cyc_path"),
+        search=SearchClause(order=_DEP, by=(Region.name, depth_alias), set_col="ord_col"),
+        cycle=CycleClause(columns=_R_ID, set_col="is_cyc", using_col="cyc_path"),
     )
-    assert rec.search_col.name == "ord_col"
-    assert rec.cycle_flag.name == "is_cyc"
+    assert (rec.search_col.name, rec.cycle_flag.name, rec.cycle_path.name) == (
+        "ord_col",
+        "is_cyc",
+        "cyc_path",
+    )
     assert rec.cycle_flag._pg_type == "bool"
-    assert rec.cycle_path.name == "cyc_path"
-    assert (
-        "ORDER BY ord_col ASC"
-        in pgd.compile(
-            pgd.select(rec)
-            .columns(rec[Region.name], rec.cycle_flag, rec.cycle_path)
-            .order_by(rec.search_col.asc())
-        ).sql
-    )
+    sel_rec = pgd.select(rec).columns(rec[Region.name], rec.cycle_flag, rec.cycle_path)
+    assert "ORDER BY ord_col ASC" in pgd.compile(sel_rec.order_by(rec.search_col.asc())).sql
 
-    plain_cte = pgd.cte("plain", pgd.select(Region).columns(Region.region_id))
-    with pytest.raises(pgd.QueryBuildError, match="has no SEARCH clause"):
-        _ = plain_cte.search_col
-    with pytest.raises(pgd.QueryBuildError, match="has no CYCLE clause"):
-        _ = plain_cte.cycle_flag
-    with pytest.raises(pgd.QueryBuildError, match="has no CYCLE clause"):
-        _ = plain_cte.cycle_path
 
-    # Invalid SearchClause / CycleClause keys, empty/duplicate output names, and raw tuple rejection
-    with pytest.raises(pgd.QueryBuildError, match="expects Col, aliased Expr"):
-        SearchClause(order=pgd.enums.SearchOrder.DEPTH, by=("  ",), set_col="ord_col")
-    with pytest.raises(pgd.QueryBuildError, match="expects Col, aliased Expr"):
-        SearchClause(
-            order=pgd.enums.SearchOrder.DEPTH,
-            by=123,  # ty: ignore[invalid-argument-type]
-            set_col="ord_col",
-        )
-    with pytest.raises(pgd.QueryBuildError, match="at least one column"):
-        SearchClause(order=pgd.enums.SearchOrder.DEPTH, by=(), set_col="ord_col")
-    with pytest.raises(pgd.QueryBuildError, match="non-empty output column"):
-        SearchClause(order=pgd.enums.SearchOrder.DEPTH, by=Region.region_id, set_col="  ")
-    with pytest.raises(pgd.QueryBuildError, match="non-empty output column"):
-        CycleClause(columns=Region.region_id, set_col="  ")
-    with pytest.raises(pgd.QueryBuildError, match="non-empty output column"):
-        CycleClause(columns=Region.region_id, using_col="  ")
-    with pytest.raises(pgd.QueryBuildError, match="must differ"):
-        CycleClause(columns=Region.region_id, set_col="dup", using_col="dup")
-    with pytest.raises(TypeError, match="SearchClause"):
-        pgd.recursive_cte(
-            "bad_raw_search",
-            pgd.select(Region).columns(Region.region_id),
-            lambda _r: pgd.select(Region).columns(Region.region_id),
-            search=(pgd.enums.SearchOrder.DEPTH, (Region.region_id,), "ord_col"),  # ty: ignore[invalid-argument-type]
-        )
-    with pytest.raises(TypeError, match="CycleClause"):
-        pgd.recursive_cte(
-            "bad_raw_cycle",
-            pgd.select(Region).columns(Region.region_id),
-            lambda _r: pgd.select(Region).columns(Region.region_id),
-            cycle=((Region.region_id,), "is_cyc", "path"),  # ty: ignore[invalid-argument-type]
-        )
-    with pytest.raises(pgd.QueryBuildError, match="is not projected by base query"):
-        pgd.recursive_cte(
-            "bad_missing",
-            pgd.select(Region).columns(Region.region_id),
-            lambda _r: pgd.select(Region).columns(Region.region_id),
-            cycle=CycleClause(columns=(Region.name,), set_col="is_cyc", using_col="path"),
-        )
-    with pytest.raises(pgd.QueryBuildError, match="collides with an existing projected column"):
-        pgd.recursive_cte(
-            "bad_collide",
-            pgd.select(Region).columns(Region.region_id),
-            lambda _r: pgd.select(Region).columns(Region.region_id),
-            cycle=CycleClause(columns=(Region.region_id,), set_col="region_id", using_col="path"),
-        )
+@pytest.mark.parametrize(
+    ("match", "fn", "args", "kw"),
+    [
+        ("non-empty alias", Guest.first_name.alias, ("   ",), {}),
+        ("non-empty alias", pgd.count().alias, ("",), {}),
+        ("non-empty alias", pgd.subquery(_SG).alias, ("  ",), {}),
+        ("non-empty CTE name", pgd.cte, ("  ", pgd.select(Guest)), {}),
+        (
+            "duplicate column name",
+            pgd.cte,
+            ("dup", pgd.select(Guest).columns(Guest.guest_id, Guest.guest_id)),
+            {},
+        ),
+        ("declares 2 explicit column", pgd.cte, ("bl", _SG), {"columns": ("a", "b")}),
+        ("empty/whitespace column name", pgd.cte, ("be", _SG), {"columns": ("   ",)}),
+        (
+            "expects Col, aliased Expr",
+            SearchClause,
+            (),
+            {"order": _DEP, "by": ("  ",), "set_col": "o"},
+        ),
+        ("expects Col, aliased Expr", SearchClause, (), {"order": _DEP, "by": 123, "set_col": "o"}),
+        ("at least one column", SearchClause, (), {"order": _DEP, "by": (), "set_col": "o"}),
+        (
+            "non-empty output column",
+            SearchClause,
+            (),
+            {"order": _DEP, "by": _R_ID, "set_col": "  "},
+        ),
+        ("non-empty output column", CycleClause, (), {"columns": _R_ID, "set_col": "  "}),
+        ("non-empty output column", CycleClause, (), {"columns": _R_ID, "using_col": "  "}),
+        ("must differ", CycleClause, (), {"columns": _R_ID, "set_col": "dup", "using_col": "dup"}),
+    ],
+)
+def test_cte_and_clause_builder_errors(match: str, fn: Any, args: Any, kw: Any) -> None:
+    with pytest.raises(_Q, match=match):
+        fn(*args, **kw)
+
+
+@pytest.mark.parametrize(
+    ("exc", "match", "name", "kw"),
+    [
+        (_Q, "non-empty CTE name", " ", {}),
+        (_T, "SearchClause", "bad_raw_search", {"search": _S_RAW}),
+        (_T, "CycleClause", "bad_raw_cycle", {"cycle": _C_RAW}),
+        (_Q, "is not projected by base query", "bad_missing", {"cycle": _C_M}),
+        (_Q, "collides with an existing projected column", "bad_collide", {"cycle": _C_C}),
+    ],
+)
+def test_recursive_cte_errors(exc: type[Exception], match: str, name: str, kw: Any) -> None:
+    with pytest.raises(exc, match=match):
+        pgd.recursive_cte(name, _SR, _NOOP, **kw)
+
+
+@pytest.mark.parametrize(
+    ("match", "cte", "key"),
+    [
+        (r"expects a Col or aliased Expr", _AGG, "guest_id"),
+        ("is not projected", _AGG, Guest.email),
+        ("incompatible with key type", _AGG, Guest.first_name.alias("guest_id")),
+        ("incompatible with key type", _FAM, pgd.lit([1]).alias("amenities")),
+        ("incompatible with key type", _NUM, Guest.created_at.alias("description")),
+    ],
+)
+def test_cte_getitem_errors(match: str, cte: Any, key: Any) -> None:
+    with pytest.raises(_Q, match=match):
+        _ = cte[key]
+
+
+@pytest.mark.parametrize(
+    ("match", "attr"),
+    [
+        ("has no SEARCH clause", "search_col"),
+        ("has no CYCLE clause", "cycle_flag"),
+        ("has no CYCLE clause", "cycle_path"),
+    ],
+)
+def test_plain_cte_missing_search_cycle(match: str, attr: str) -> None:
+    with pytest.raises(_Q, match=match):
+        _ = getattr(_PLN, attr)
+
+
+def test_lateral_duplicate_column_error() -> None:
+    q_dup = pgd.select(Guest).columns(Guest.first_name.alias("x"), Guest.last_name.alias("x"))
+    with pytest.raises(_Q, match="duplicate column name"):
+        pgd.lateral(q_dup, alias="lat_dup")

@@ -86,102 +86,71 @@ def test_update_many_constant_shape_keys_stamps_and_default_filter() -> None:
     assert "deleted_at IS NULL" not in c_unfiltered.sql
 
 
-def test_update_many_validation_and_guardrails() -> None:
-    g1 = Guest(guest_id=1, email="a@dorm.test", first_name="A", last_name="One")
+_Q, _T, _JL = pgd.QueryBuildError, TypeError, pgd.JoinLintError
+_G1 = Guest(guest_id=1, email="a@dorm.test", first_name="A", last_name="One")
+_G0 = Guest(email="a@dorm.test", first_name="A", last_name="One")
+_FEED = StageGuestFeed(
+    email="a@b.test", first_name="A", last_name="B", species_type_id=Species.SAVANNA
+)
+_F: dict[str, Any] = {"fields": (Guest.first_name,)}
+_FB: dict[str, Any] = {**_F, "by_name": True}
+_D0 = _GuestPointsDto(1, cast(Any, None), 5)
+_ADA = {"guest_id": 1, "first_name": "Ada"}
+_GN = {"guest_id": 1, "first_name": None}
+_GA = {"fields": (Guest.alias("g").first_name,)}
+_RA = {"fields": (Room.amenities,), "by_name": True}
+_GL = {"key": Guest.first_name, "fields": (Guest.last_name,)}
+_GD = {**_F, "key": (Guest.guest_id, Guest.guest_id)}
+_SF = {"fields": (StageGuestFeed.first_name,)}
+_RM = [{"room_id": 1, "amenities": ["spa"]}]
 
-    with pytest.raises(TypeError, match="expects a sequence of rows"):
-        pgd.update_many(Guest, cast(Any, "not_rows"), fields=(Guest.first_name,))
-    with pytest.raises(pgd.QueryBuildError, match="requires at least one row"):
-        pgd.update_many(Guest, [], fields=(Guest.first_name,))
-    with pytest.raises(TypeError, match="expects Guest instances"):
-        pgd.update_many(Guest, cast(Any, [{"guest_id": 1}]), fields=(Guest.first_name,))
 
-    with pytest.raises(TypeError, match="not raw strings"):
-        pgd.update_many(Guest, [g1], fields=cast(Any, ("first_name",)))
-    with pytest.raises(TypeError, match="expects Col descriptors"):
-        pgd.update_many(Guest, [g1], fields=cast(Any, (123,)))
-    with pytest.raises(TypeError, match="expects a sequence of Col descriptors"):
-        pgd.update_many(Guest, [g1], fields=cast(Any, "first_name"))
-    with pytest.raises(pgd.QueryBuildError, match="requires at least one column"):
-        pgd.update_many(Guest, [g1], fields=())
-    with pytest.raises(pgd.QueryBuildError, match="does not accept aliased columns"):
-        pgd.update_many(Guest, [g1], fields=(Guest.alias("g").first_name,))
-    with pytest.raises(pgd.QueryBuildError, match="does not belong to Guest"):
-        pgd.update_many(Guest, [g1], fields=(Room.number,))
-    with pytest.raises(pgd.QueryBuildError, match="cannot update join key column"):
-        pgd.update_many(Guest, [g1], fields=(Guest.guest_id,))
-    with pytest.raises(pgd.QueryBuildError, match="cannot bind array column"):
-        pgd.update_many(
-            Room,
-            [{"room_id": 1, "amenities": ["spa"]}],
-            fields=(Room.amenities,),
-            by_name=True,
-        )
+@pytest.mark.parametrize(
+    ("exc", "match", "tbl", "rows", "kw"),
+    [
+        (_T, "expects a sequence of rows", Guest, "not_rows", _F),
+        (_Q, "requires at least one row", Guest, [], _F),
+        (_T, "expects Guest instances", Guest, [{"guest_id": 1}], _F),
+        (_T, "not raw strings", Guest, [_G1], {"fields": ("first_name",)}),
+        (_T, "expects Col descriptors", Guest, [_G1], {"fields": (123,)}),
+        (_T, "expects a sequence of Col descriptors", Guest, [_G1], {"fields": "first_name"}),
+        (_Q, "requires at least one column", Guest, [_G1], {"fields": ()}),
+        (_Q, "does not accept aliased columns", Guest, [_G1], _GA),
+        (_Q, "does not belong to Guest", Guest, [_G1], {"fields": (Room.number,)}),
+        (_Q, "cannot update join key column", Guest, [_G1], {"fields": (Guest.guest_id,)}),
+        (_Q, "cannot bind array column", Room, _RM, _RA),
+        (_Q, "has no primary key", StageGuestFeed, [_FEED], _SF),
+        (_T, "expects a Col or sequence of Cols", Guest, [_G1], {**_F, "key": "guest_id"}),
+        (_Q, "requires at least one key column", Guest, [_G1], {**_F, "key": ()}),
+        (_Q, "Duplicate column", Guest, [_G1], _GD),
+        (_JL, "not a primary key or UNIQUE", Guest, [_G1], _GL),
+        (_Q, "received None for key column", Guest, [_G0], _F),
+        (_Q, "missing required key/field", Guest, [{"guest_id": 1}], _FB),
+        (_Q, "missing attribute", Guest, [object()], _FB),
+        (_Q, "received None for non-nullable column", Guest, [_GN], _FB),
+        (_Q, "received None for non-nullable column", Guest, [_D0], _FB),
+        (_Q, "missing attribute", Guest, [_ADA, object()], _FB),
+    ],
+)
+def test_update_many_validation_and_guardrails(
+    exc: type[Exception], match: str, tbl: Any, rows: Any, kw: dict[str, Any]
+) -> None:
+    with pytest.raises(exc, match=match):
+        pgd.update_many(tbl, rows, **kw)
 
-    # Key validation: missing PK, invalid key types, empty/duplicate/non-unique keys.
-    feed = StageGuestFeed(
-        email="a@b.test", first_name="A", last_name="B", species_type_id=Species.SAVANNA
-    )
-    with pytest.raises(pgd.QueryBuildError, match="has no primary key"):
-        pgd.update_many(StageGuestFeed, [feed], fields=(StageGuestFeed.first_name,))
-    with pytest.raises(TypeError, match="expects a Col or sequence of Cols"):
-        pgd.update_many(Guest, [g1], key=cast(Any, "guest_id"), fields=(Guest.first_name,))
-    with pytest.raises(pgd.QueryBuildError, match="requires at least one key column"):
-        pgd.update_many(Guest, [g1], key=(), fields=(Guest.first_name,))
-    with pytest.raises(pgd.QueryBuildError, match="Duplicate column"):
-        pgd.update_many(
-            Guest, [g1], key=(Guest.guest_id, Guest.guest_id), fields=(Guest.first_name,)
-        )
-    with pytest.raises(pgd.JoinLintError, match="not a primary key or UNIQUE"):
-        pgd.update_many(Guest, [g1], key=Guest.first_name, fields=(Guest.last_name,))
 
-    # Missing attributes/keys and NULL for key or non-nullable column.
-    g_no_id = Guest(email="a@dorm.test", first_name="A", last_name="One")
-    with pytest.raises(pgd.QueryBuildError, match="received None for key column"):
-        pgd.update_many(Guest, [g_no_id], fields=(Guest.first_name,))
-    with pytest.raises(pgd.QueryBuildError, match="missing required key/field"):
-        pgd.update_many(Guest, [{"guest_id": 1}], fields=(Guest.first_name,), by_name=True)
-    with pytest.raises(pgd.QueryBuildError, match="missing attribute"):
-        pgd.update_many(Guest, [object()], fields=(Guest.first_name,), by_name=True)
-    with pytest.raises(pgd.QueryBuildError, match="received None for non-nullable column"):
-        pgd.update_many(
-            Guest,
-            [{"guest_id": 1, "first_name": None}],
-            fields=(Guest.first_name,),
-            by_name=True,
-        )
-    # Homogeneous non-Mapping NULL on non-nullable column + nullable column + heterogeneous rows
-    with pytest.raises(pgd.QueryBuildError, match="received None for non-nullable column"):
-        pgd.update_many(
-            Guest,
-            [_GuestPointsDto(guest_id=1, first_name=cast(Any, None), peanut_points=5)],
-            fields=(Guest.first_name,),
-            by_name=True,
-        )
+def test_update_many_mixed_nullable_and_strict_eq() -> None:
     stmt_mixed = pgd.update_many(
         Guest,
-        [
-            {"guest_id": 1, "first_name": "Ada", "peanut_points": 5},
-            _GuestPointsDto(guest_id=2, first_name="Bram", peanut_points=10),
-        ],
+        [{"guest_id": 1, "first_name": "Ada", "peanut_points": 5}, _GuestPointsDto(2, "Bram", 10)],
         fields=(Guest.first_name, Guest.peanut_points),
         by_name=True,
     )
     assert stmt_mixed.col_arrays[1] == ("first_name", ("Ada", "Bram"))
-    with pytest.raises(pgd.QueryBuildError, match="missing attribute"):
-        pgd.update_many(
-            Guest,
-            [{"guest_id": 1, "first_name": "Ada"}, object()],
-            fields=(Guest.first_name,),
-            by_name=True,
-        )
-    note_null_del = SoftDeleteNote(soft_delete_note_id=1, body="ok", deleted_at=None)
-    stmt_nullable = pgd.update_many(
-        SoftDeleteNote, [note_null_del], fields=(SoftDeleteNote.deleted_at,)
-    )
-    assert stmt_nullable.col_arrays[1] == ("deleted_at", (None,))
+    note = SoftDeleteNote(soft_delete_note_id=1, body="ok", deleted_at=None)
+    stmt_null = pgd.update_many(SoftDeleteNote, [note], fields=(SoftDeleteNote.deleted_at,))
+    assert stmt_null.col_arrays[1] == ("deleted_at", (None,))
 
-    # Homogeneous None check uses identity/type rather than invoking __eq__(None)
     class _StrictEqVal:
         __hash__ = None
 
@@ -193,12 +162,7 @@ def test_update_many_validation_and_guardrails() -> None:
         guest_id: int
         first_name: object
 
-    stmt_eq = pgd.update_many(
-        Guest,
-        [_StrictRow(guest_id=1, first_name=_StrictEqVal())],
-        fields=(Guest.first_name,),
-        by_name=True,
-    )
+    stmt_eq = pgd.update_many(Guest, [_StrictRow(1, _StrictEqVal())], **_FB)
     assert len(stmt_eq.col_arrays) == 2
 
 

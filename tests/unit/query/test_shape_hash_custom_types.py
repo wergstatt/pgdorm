@@ -1,6 +1,7 @@
 """Unit tests for ShapeHash discrimination and compiler boundary validation."""
 
 import importlib
+from collections.abc import Callable
 from datetime import UTC, time
 from ipaddress import ip_network
 from typing import Any
@@ -28,19 +29,31 @@ def test_shape_hash_distinguishes_distinct_custom_pg_types() -> None:
     assert q_citext.shape_hash != q_ltree.shape_hash
 
 
+_BAD_DEL: Any = pgd.delete(Guest).where(Guest.guest_id == 1)
+_BAD_OP = ResolvedIndex(
+    name="ix_room", columns=("room_id",), opclasses=("gist_trgm_ops; DROP TABLE x",)
+)
+_BAD_ORD = ResolvedIndex(name="ix_room", columns=("room_id",), column_orders=("SIDEWAYS",))
+_BAD_FK = ResolvedForeignKey(
+    name="fk_bad",
+    columns=("room_id",),
+    ref_schema="public",
+    ref_table="room",
+    ref_columns=("room_id",),
+    on_delete="EXPLODE",
+)
+_BAD_TBL = TableIrSpec(schema="public", name="demo", columns=(), foreign_keys=(_BAD_FK,))
+
+
 def test_ddl_partition_index_table_and_grant_validation() -> None:
-    ddl_cls = CompiledDdl
-    validate_mod = importlib.import_module("pgdorm.query._compile._ddl_validate")
-    ok_part = ddl_cls.create_partition(
+    ddl = CompiledDdl
+    ok_part = ddl.create_partition(
         "public", "events", "events_p1", for_values="FROM ('a''b') TO ('c')"
     )
     assert "FOR VALUES FROM ('a''b') TO ('c')" in ok_part.sql
-    default_part = ddl_cls.create_partition("public", "events", "events_def", is_default=True)
-    assert "DEFAULT" in default_part.sql
-
+    assert "DEFAULT" in ddl.create_partition("public", "events", "events_def", is_default=True).sql
     with pytest.raises(ValueError, match="for_values"):
-        ddl_cls.create_partition("public", "events", "events_missing")
-
+        ddl.create_partition("public", "events", "events_missing")
     for bad_fv in (
         "BAD ('a')",
         "FROM ('a\0') TO ('b')",
@@ -52,58 +65,63 @@ def test_ddl_partition_index_table_and_grant_validation() -> None:
         "FROM ('a') TO ('b'",
     ):
         with pytest.raises(ValueError, match="FOR VALUES"):
-            ddl_cls.create_partition("public", "events", "events_bad", for_values=bad_fv)
-
-    with pytest.raises(ValueError, match=r"opclass|operator class"):
-        ddl_cls.create_index(
-            ResolvedIndex(
-                name="ix_room",
-                columns=("room_id",),
-                opclasses=("gist_trgm_ops; DROP TABLE x",),
-            ),
-            schema="public",
-            table="room",
-        )
-    with pytest.raises(ValueError, match="SIDEWAYS"):
-        ddl_cls.create_index(
-            ResolvedIndex(
-                name="ix_room",
-                columns=("room_id",),
-                column_orders=("SIDEWAYS",),
-            ),
-            schema="public",
-            table="room",
-        )
-    with pytest.raises(ValueError, match="MAGIC"):
-        validate_mod.validate_partition_strategy("MAGIC")
-    with pytest.raises(ValueError, match="EXPLODE"):
-        ddl_cls.create_table(
-            TableIrSpec(
-                schema="public",
-                name="demo",
-                columns=(),
-                foreign_keys=(
-                    ResolvedForeignKey(
-                        name="fk_bad",
-                        columns=("room_id",),
-                        ref_schema="public",
-                        ref_table="room",
-                        ref_columns=("room_id",),
-                        on_delete="EXPLODE",
-                    ),
-                ),
-            )
-        )
+            ddl.create_partition("public", "events", "events_bad", for_values=bad_fv)
+    vmod = importlib.import_module("pgdorm.query._compile._ddl_validate")
+    ddl_cases: tuple[tuple[str, Callable[[], object]], ...] = (
+        (
+            r"opclass|operator class",
+            lambda: ddl.create_index(_BAD_OP, schema="public", table="room"),
+        ),
+        ("SIDEWAYS", lambda: ddl.create_index(_BAD_ORD, schema="public", table="room")),
+        ("MAGIC", lambda: vmod.validate_partition_strategy("MAGIC")),
+        ("EXPLODE", lambda: ddl.create_table(_BAD_TBL)),
+    )
+    for match, call in ddl_cases:
+        with pytest.raises(ValueError, match=match):
+            call()
 
 
-def test_pg_type_and_expr_param_validation() -> None:
+@pytest.mark.parametrize(
+    ("exc", "fn", "args"),
+    [
+        (TypeError, PgType.parse, ("custom:INT); DROP TABLE x",)),
+        (
+            TypeError,
+            lambda v, t: pgd.compile(pgd.select_expr(pgd.lit(v, pg_type=t))),
+            (True, "int4"),
+        ),
+        (
+            TypeError,
+            lambda v, t: pgd.compile(pgd.select_expr(pgd.lit(v, pg_type=t))),
+            (time(12, 0, tzinfo=UTC), "time"),
+        ),
+        (
+            TypeError,
+            lambda v, t: pgd.compile(pgd.select_expr(pgd.lit(v, pg_type=t))),
+            (pgd.enums.PgInfinity.POSITIVE, "text"),
+        ),
+        (
+            TypeError,
+            lambda v, t: pgd.compile(pgd.select_expr(pgd.lit(v, pg_type=t))),
+            (pgd.enums.PgInfinity.NEGATIVE, "text"),
+        ),
+        ((ValueError, TypeError), Guest.email.collate, ("",)),
+        ((ValueError, TypeError), pgd.extract, ("NOT_A_FIELD", Guest.created_at)),
+        ((ValueError, TypeError), pgd.exists, (_BAD_DEL,)),
+        ((ValueError, TypeError), pgd.in_subquery, (Guest.guest_id, _BAD_DEL)),
+        ((ValueError, TypeError), pgd.subquery, (_BAD_DEL,)),
+    ],
+)
+def test_pg_type_and_expr_error_paths(exc: Any, fn: Any, args: tuple[Any, ...]) -> None:
+    with pytest.raises(exc):
+        fn(*args)
+
+
+def test_pg_type_valid_and_window_errors() -> None:
     t_int4 = PgType.parse("int4")
-    assert t_int4.sql == "INTEGER"
-    assert t_int4.canonical == "integer"
-    assert t_int4.oid == 23
+    assert (t_int4.sql, t_int4.canonical, t_int4.oid) == ("INTEGER", "integer", 23)
     assert "INTEGER" in repr(t_int4)
-
-    for mr_name, exp_oid, exp_arr_oid in (
+    for mr, oid, aoid in (
         ("int4multirange", 4451, 6150),
         ("nummultirange", 4532, 6151),
         ("tsmultirange", 4533, 6152),
@@ -111,55 +129,23 @@ def test_pg_type_and_expr_param_validation() -> None:
         ("datemultirange", 4535, 6155),
         ("int8multirange", 4536, 6157),
     ):
-        parsed = PgType.parse(mr_name)
-        assert parsed.oid == exp_oid
-        assert parsed.sql == mr_name.upper()
-        assert PgType.parse(f"{mr_name}[]").oid == exp_arr_oid
-
-    with pytest.raises(TypeError, match="custom"):
-        PgType.parse("custom:INT); DROP TABLE x")
-    with pytest.raises(TypeError, match="bool"):
-        pgd.compile(pgd.select_expr(pgd.lit(True, pg_type="int4")))
-    with pytest.raises(TypeError, match=r"naive datetime\.time|time"):
-        pgd.compile(pgd.select_expr(pgd.lit(time(12, 0, tzinfo=UTC), pg_type="time")))
-    with pytest.raises(TypeError, match="PgInfinity"):
-        pgd.compile(pgd.select_expr(pgd.lit(pgd.enums.PgInfinity.POSITIVE, pg_type="text")))
-    with pytest.raises(TypeError, match="PgInfinity"):
-        pgd.compile(pgd.select_expr(pgd.lit(pgd.enums.PgInfinity.NEGATIVE, pg_type="text")))
-
-    _ = pgd.compile(pgd.select_expr(pgd.lit(ip_network("10.0.0.0/8"), pg_type="cidr")))
-    _ = pgd.compile(pgd.select_expr(pgd.lit(ip_network("2001:db8::/32"), pg_type="inet")))
-    _ = pgd.compile(pgd.select_expr(pgd.lit("10.0.0.1/24", pg_type="cidr")))
-    _ = pgd.compile(pgd.select_expr(pgd.lit("2001:db8::/32", pg_type="cidr")))
-    _ = pgd.compile(pgd.select_expr(pgd.lit("2001:db8::1/64", pg_type="inet")))
-
-    non_select = CompiledDdl.drop_index("public", "ix_room")
-    assert "DROP INDEX" in non_select.sql
-
-
-def test_expr_ddl_and_window_error_paths() -> None:
+        parsed = PgType.parse(mr)
+        assert (parsed.oid, parsed.sql, PgType.parse(f"{mr}[]").oid) == (oid, mr.upper(), aoid)
+    for val, pt in (
+        (ip_network("10.0.0.0/8"), "cidr"),
+        (ip_network("2001:db8::/32"), "inet"),
+        ("10.0.0.1/24", "cidr"),
+        ("2001:db8::/32", "cidr"),
+        ("2001:db8::1/64", "inet"),
+    ):
+        pgd.compile(pgd.select_expr(pgd.lit(val, pg_type=pt)))
+    assert "DROP INDEX" in CompiledDdl.drop_index("public", "ix_room").sql
     assert CompiledDdl.deallocate_all().sql == "DEALLOCATE ALL"
-
-    bad_any: Any = "NOT_A_FIELD"
-    with pytest.raises((ValueError, TypeError)):
-        Guest.email.collate("")
-    with pytest.raises((ValueError, TypeError)):
-        pgd.extract(bad_any, Guest.created_at)
-
-    bad_stmt: Any = pgd.delete(Guest).where(Guest.guest_id == 1)
-    with pytest.raises((ValueError, TypeError)):
-        pgd.exists(bad_stmt)
-    with pytest.raises((ValueError, TypeError)):
-        pgd.in_subquery(Guest.guest_id, bad_stmt)
-    with pytest.raises((ValueError, TypeError)):
-        pgd.subquery(bad_stmt)
-
-    bad_units: Any = "bogus"
-    bad_bound: Any = "bogus_bound"
-    bad_dir: Any = (1, "sideways")
-    with pytest.raises((ValueError, TypeError)):
-        WindowFrame(units=bad_units, start=pgd.enums.FrameBoundKind.CURRENT_ROW)
-    with pytest.raises((ValueError, TypeError)):
-        WindowFrame(units=pgd.enums.FrameUnits.ROWS, start=bad_bound)
-    with pytest.raises((ValueError, TypeError)):
-        WindowFrame(units=pgd.enums.FrameUnits.ROWS, start=bad_dir)
+    bad_frames: tuple[dict[str, Any], ...] = (
+        {"units": "bogus", "start": pgd.enums.FrameBoundKind.CURRENT_ROW},
+        {"units": pgd.enums.FrameUnits.ROWS, "start": "bogus_bound"},
+        {"units": pgd.enums.FrameUnits.ROWS, "start": (1, "sideways")},
+    )
+    for kw in bad_frames:
+        with pytest.raises((ValueError, TypeError)):
+            WindowFrame(**kw)

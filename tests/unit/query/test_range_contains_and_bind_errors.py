@@ -5,45 +5,24 @@ import pytest
 import pgdorm as pgd
 from tests.test_support.dorm import Guest
 
+_G_BAD = {"email": "a@herd.org", "first_name": "A", "last_name": "Herd", "peanut_points": "bad"}
+_G_OK = {"email": "a@herd.org", "first_name": "A", "last_name": "Herd", "peanut_points": 1}
 
-def test_ffi_bind_errors_include_table_column_and_row_index() -> None:
-    with pytest.raises(TypeError, match=r"guest\.peanut_points"):
-        pgd.compile(
-            pgd.insert(Guest).values(
-                {
-                    "email": "a@herd.org",
-                    "first_name": "A",
-                    "last_name": "Herd",
-                    "peanut_points": "not-an-int",
-                },
-                by_name=True,
-            )
-        )
 
-    with pytest.raises(TypeError, match=r"guest\.peanut_points \(row 1\)"):
-        pgd.compile(
-            pgd.insert_many(
-                Guest,
-                [
-                    {
-                        "email": "a@herd.org",
-                        "first_name": "A",
-                        "last_name": "Herd",
-                        "peanut_points": 1,
-                    },
-                    {
-                        "email": "b@herd.org",
-                        "first_name": "B",
-                        "last_name": "Herd",
-                        "peanut_points": "bad-row",
-                    },
-                ],
-                by_name=True,
-            )
-        )
-
-    with pytest.raises(TypeError, match=r"guest\.peanut_points"):
-        pgd.compile(pgd.update(Guest).set(peanut_points="not-an-int").where(Guest.guest_id == 1))
+@pytest.mark.parametrize(
+    ("match", "stmt"),
+    [
+        (r"guest\.peanut_points", pgd.insert(Guest).values(_G_BAD, by_name=True)),
+        (r"guest\.peanut_points \(row 1\)", pgd.insert_many(Guest, [_G_OK, _G_BAD], by_name=True)),
+        (
+            r"guest\.peanut_points",
+            pgd.update(Guest).set(peanut_points="x").where(Guest.guest_id == 1),
+        ),
+    ],
+)
+def test_ffi_bind_errors_include_table_column_and_row_index(match: str, stmt: object) -> None:
+    with pytest.raises(TypeError, match=match):
+        pgd.compile(stmt)  # ty: ignore[invalid-argument-type]
 
 
 def test_uuid_string_coercion_and_error_types() -> None:
@@ -74,32 +53,16 @@ def test_uuid_string_coercion_and_error_types() -> None:
     assert u1_str in arr_expr.to_ddl_sql()
     assert u2_str in arr_expr.to_ddl_sql()
 
-    # Invalid UUID string raises ValueError with clear message.
-    with pytest.raises(ValueError, match=r'invalid UUID string "not-a-uuid"'):
-        pgd.compile(
-            pgd.select(Guest).where(
-                Guest.public_id == "not-a-uuid"  # ty: ignore[invalid-argument-type]
-            )
-        )
-
-    # Non-UUID/non-str raises TypeError naming actual Python type instead of AttributeError.
-    with pytest.raises(
-        TypeError, match=r"expected uuid\.UUID or UUID str for pg_type 'uuid', got int"
-    ):
-        pgd.compile(
-            pgd.select(Guest).where(Guest.public_id == 42)  # ty: ignore[invalid-argument-type]
-        )
-
-    # Object with non-16-byte .bytes attribute still raises TypeError.
     class _BadBytes:
         bytes = b"short"
 
-    with pytest.raises(TypeError, match=r"UUID|uuid"):
-        pgd.compile(
-            pgd.select(Guest).where(
-                Guest.public_id == _BadBytes()  # ty: ignore[invalid-argument-type]
-            )
-        )
+    for exc, match, bad_val in (
+        (ValueError, r'invalid UUID string "not-a-uuid"', "not-a-uuid"),
+        (TypeError, r"expected uuid\.UUID or UUID str for pg_type 'uuid', got int", 42),
+        (TypeError, r"UUID|uuid", _BadBytes()),
+    ):
+        with pytest.raises(exc, match=match):
+            pgd.compile(pgd.select(Guest).where(Guest.public_id == bad_val))  # ty: ignore[invalid-argument-type]
 
 
 def test_expr_unary_negation() -> None:

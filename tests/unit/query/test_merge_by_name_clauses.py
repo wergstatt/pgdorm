@@ -76,28 +76,19 @@ def test_merge_expr_values_and_on_validation() -> None:
     ).sql
     assert "first_name = upper(s.first_name)" in unnest_sql
 
-    # 4. Non-Col/Expr kwarg rejected in Merge.when_*
-    bad_val: object = "literal"
-    with pytest.raises(pgd.QueryBuildError, match="requires a source column or SQL Expr"):
-        pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
-            first_name=bad_val  # ty: ignore[invalid-argument-type]
-        )
-
-    # 5. Merge.on(...) validates Col or (TargetCol, SourceCol) pairs up front
-    bad_on_expr: object = Guest.email == StageGuestFeed.email
-    with pytest.raises(
-        pgd.QueryBuildError,
-        match=r"use \.on\(Target\.col\) or \.on\(\(Target\.col, Source\.col\)\)",
+    m = pgd.merge(Guest).using(StageGuestFeed)
+    for match, bad_on in (
+        (
+            r"use \.on\(Target\.col\) or \.on\(\(Target\.col, Source\.col\)\)",
+            Guest.email == StageGuestFeed.email,
+        ),
+        (r"Merge\.on", (Guest.email, "email")),
+        (r"Merge\.on", "email"),
     ):
-        pgd.merge(Guest).using(StageGuestFeed).on(bad_on_expr)  # ty: ignore[invalid-argument-type]
-
-    bad_on_tuple: object = (Guest.email, "email")
-    with pytest.raises(pgd.QueryBuildError, match=r"Merge\.on"):
-        pgd.merge(Guest).using(StageGuestFeed).on(bad_on_tuple)  # ty: ignore[invalid-argument-type]
-
-    bad_on_str: object = "email"
-    with pytest.raises(pgd.QueryBuildError, match=r"Merge\.on"):
-        pgd.merge(Guest).using(StageGuestFeed).on(bad_on_str)  # ty: ignore[invalid-argument-type]
+        with pytest.raises(pgd.QueryBuildError, match=match):
+            m.on(bad_on)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.QueryBuildError, match="requires a source column or SQL Expr"):
+        m.on(Guest.email).when_matched_update(first_name="literal")  # ty: ignore[invalid-argument-type]
 
 
 def test_merge_not_matched_by_source_and_conditional_clauses() -> None:

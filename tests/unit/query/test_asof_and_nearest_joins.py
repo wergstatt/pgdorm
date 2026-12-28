@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -71,27 +72,61 @@ def test_asof_join_compiles_backward_forward_tolerance_and_where() -> None:
     assert "ORDER BY asof_tariff.effective_at ASC" in q_fwd.sql
 
 
+_Q, _JL, _T = pgd.QueryBuildError, pgd.JoinLintError, TypeError
+_SB = pgd.select(Booking)
+_CAT = (Booking.created_at, AsofTariff.effective_at)
+_B_CTE = pgd.cte("b_cte", _SB.columns(Booking.created_at))
+_K_CAT: dict[str, Any] = {"on_at": _CAT}
+_K_DE: dict[str, Any] = {
+    "by": [(Booking.dormitory_id, DoorEvent.dormitory_id)],
+    "on_at": (Booking.created_at, DoorEvent.scanned_at),
+}
+_K_CROSS: dict[str, Any] = {**_K_CAT, "kind": pgd.enums.LateralJoinKind.CROSS}
+_K_BY_VIA: dict[str, Any] = {
+    "by": (Booking.booking_id, BookingGuest.booking_id),
+    "via": BookingGuest.booking_id,
+    "on_at": (Booking.primary_guest_id, BookingGuest.guest_id),
+}
+_K_SELF: dict[str, Any] = {"on_at": (Booking.created_at, Booking.created_at)}
+_K_BY_BAD: dict[str, Any] = {"by": (Booking.dormitory_id, Booking.dormitory_id), "on_at": _CAT}
+_K_VIA_REG: dict[str, Any] = {
+    "via": Booking.dormitory_id,
+    "on_at": (Booking.booking_id, Region.region_id),
+}
+_SE = pgd.select_expr(pgd.lit(1))
+
+
 @pytest.mark.unit
-def test_asof_join_auto_fk_cte_and_validation_guards() -> None:
-    # Auto-FK discovery (BookingGuest -> Booking) covered by Unique(booking_id, guest_id)
+@pytest.mark.parametrize(
+    ("exc", "match", "lhs", "rhs", "kw"),
+    [
+        (_JL, "composite B-tree index", _SB, DoorEvent, _K_DE),
+        (_T, "only joins schema Tables", _SB, _B_CTE, _K_CAT),
+        (_T, "table-less Select", _SE, AsofTariff, _K_CAT),
+        (_Q, "LEFT or INNER", _SB, AsofTariff, _K_CROSS),
+        (_Q, "Cannot combine by= with via=", _SB, BookingGuest, _K_BY_VIA),
+        (_Q, r"requires Table\.alias", _SB, Booking, _K_SELF),
+        (_Q, "on_at right column", _SB, Region, _K_CAT),
+        (_Q, "must not be empty", _SB, AsofTariff, {**_K_CAT, "by": []}),
+        (_Q, "by= right column", _SB, AsofTariff, _K_BY_BAD),
+        (_JL, "No foreign key", _SB, Region, _K_VIA_REG),
+    ],
+)
+def test_asof_join_validation_guards(
+    exc: type[Exception], match: str, lhs: Any, rhs: Any, kw: dict[str, Any]
+) -> None:
+    with pytest.raises(exc, match=match):
+        pgd.compile(lhs.asof_join(rhs, **kw))
+
+
+@pytest.mark.unit
+def test_asof_join_auto_fk_cte_and_opt_out() -> None:
     q_fk = pgd.compile(
         pgd.select(Booking)
         .asof_join(BookingGuest, on_at=(Booking.primary_guest_id, BookingGuest.guest_id))
         .columns(Booking.booking_id, BookingGuest.guest_id)
     )
     assert "booking_guest.booking_id = booking.booking_id" in q_fk.sql
-
-    # Missing composite B-tree index triggers JoinLintError
-    with pytest.raises(pgd.JoinLintError, match="composite B-tree index"):
-        pgd.compile(
-            pgd.select(Booking).asof_join(
-                DoorEvent,
-                by=[(Booking.dormitory_id, DoorEvent.dormitory_id)],
-                on_at=(Booking.created_at, DoorEvent.scanned_at),
-            )
-        )
-
-    # Explicit opt-out via allow_seq_scan succeeds
     q_opt = pgd.compile(
         pgd.select(Booking)
         .asof_join(
@@ -102,71 +137,19 @@ def test_asof_join_auto_fk_cte_and_validation_guards() -> None:
         .allow_seq_scan(reason="tiny test table")
     )
     assert "FROM security.door_event AS door_event" in q_opt.sql
-
-    # Validation guards
-    cte = pgd.cte("b_cte", pgd.select(Booking).columns(Booking.created_at))
-    with pytest.raises(TypeError, match="only joins schema Tables"):
-        pgd.select(Booking).asof_join(
-            cte,  # ty: ignore[invalid-argument-type]
-            on_at=(Booking.created_at, AsofTariff.effective_at),
-        )
-    with pytest.raises(TypeError, match="table-less Select"):
-        pgd.select_expr(pgd.lit(1)).asof_join(
-            AsofTariff, on_at=(Booking.created_at, AsofTariff.effective_at)
-        )
-    with pytest.raises(pgd.QueryBuildError, match="LEFT or INNER"):
-        pgd.select(Booking).asof_join(
-            AsofTariff,
-            on_at=(Booking.created_at, AsofTariff.effective_at),
-            kind=pgd.enums.LateralJoinKind.CROSS,
-        )
-    with pytest.raises(pgd.QueryBuildError, match="Cannot combine by= with via="):
-        pgd.select(Booking).asof_join(
-            BookingGuest,
-            by=(Booking.booking_id, BookingGuest.booking_id),
-            via=BookingGuest.booking_id,
-            on_at=(Booking.primary_guest_id, BookingGuest.guest_id),
-        )
-    with pytest.raises(pgd.QueryBuildError, match=r"requires Table\.alias"):
-        pgd.select(Booking).asof_join(Booking, on_at=(Booking.created_at, Booking.created_at))
-    with pytest.raises(pgd.QueryBuildError, match="on_at right column"):
-        pgd.select(Booking).asof_join(Region, on_at=(Booking.created_at, AsofTariff.effective_at))
-    with pytest.raises(pgd.QueryBuildError, match="must not be empty"):
-        pgd.select(Booking).asof_join(
-            AsofTariff, by=[], on_at=(Booking.created_at, AsofTariff.effective_at)
-        )
-    with pytest.raises(pgd.QueryBuildError, match="by= right column"):
-        pgd.select(Booking).asof_join(
-            AsofTariff,
-            by=(Booking.dormitory_id, Booking.dormitory_id),
-            on_at=(Booking.created_at, AsofTariff.effective_at),
-        )
-    with pytest.raises(pgd.JoinLintError, match="No foreign key"):
-        pgd.select(Booking).asof_join(
-            Region,
-            via=Booking.dormitory_id,
-            on_at=(Booking.booking_id, Region.region_id),
-        )
-
-    # CTE-rooted Select + Expr on_at + PK-covered order column
     q_cte = pgd.compile(
         pgd.with_(
-            cte,
-            query=pgd.select(cte)
-            .columns(cte[Booking.created_at])
-            .asof_join(AsofTariff, on_at=(cte[Booking.created_at], AsofTariff.effective_at)),
+            _B_CTE,
+            query=pgd.select(_B_CTE)
+            .columns(_B_CTE[Booking.created_at])
+            .asof_join(AsofTariff, on_at=(_B_CTE[Booking.created_at], AsofTariff.effective_at)),
         )
     )
     assert "asof_tariff.effective_at <= b_cte.created_at" in q_cte.sql
-
-    # Multi-hop outer join + PK-covered single-col asof_join
     q_pk = pgd.compile(
         pgd.select(Dormitory)
         .join(Booking)
-        .asof_join(
-            SecurityShift,
-            on_at=(Booking.booking_id, SecurityShift.security_shift_id),
-        )
+        .asof_join(SecurityShift, on_at=(Booking.booking_id, SecurityShift.security_shift_id))
     )
     assert "ORDER BY security_shift.security_shift_id DESC" in q_pk.sql
 

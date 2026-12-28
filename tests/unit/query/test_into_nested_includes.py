@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from pydantic import BaseModel
@@ -21,39 +22,54 @@ from tests.test_support.dorm import (
     SpeciesType,
 )
 
+_Q, _T = pgd.QueryBuildError, TypeError
+_CTE = pgd.cte("g_cte", pgd.select(Guest).columns(Guest.guest_id))
+_SB = pgd.select(Booking)
+_ON_BG = Booking.booking_id == BookingGuest.booking_id
+
+
+@pytest.mark.parametrize(
+    ("exc", "match", "base", "tbl", "kw"),
+    [
+        (_Q, "requires a Table-rooted Select", pgd.select(_CTE), Payment, {}),
+        (_T, r"expects a pg\.Table or pg\.TypeTable", _SB, _CTE, {}),
+        (_Q, "requires a non-empty alias", _SB, Payment, {"alias": "   "}),
+        (_Q, "requires a non-negative integer", _SB, Payment, {"limit": -1}),
+        (
+            _Q,
+            "cannot combine through= with on=",
+            _SB,
+            Guest,
+            {"through": BookingGuest, "on": _ON_BG},
+        ),
+        (_Q, "Duplicate Select\\.include", _SB.include(Payment), Payment, {}),
+        (_Q, "requires Table\\.alias", pgd.select(Region), Region, {}),
+        (_T, r"through=\.\.\.\) expects a pg\.Table", _SB, Guest, {"through": _CTE}),
+        (
+            _Q,
+            "already part of the outer query",
+            _SB.join(BookingGuest),
+            Guest,
+            {"through": BookingGuest},
+        ),
+    ],
+)
+def test_select_include_validation_errors(
+    exc: type[Exception], match: str, base: Any, tbl: Any, kw: dict[str, Any]
+) -> None:
+    with pytest.raises(exc, match=match):
+        base.include(tbl, **kw)
+
 
 def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     from pgdorm.model import ResolvedForeignKey
     from pgdorm.query._internal import extract_not_null_cols
 
-    # 1. Argument validation
-    cte = pgd.cte("g_cte", pgd.select(Guest).columns(Guest.guest_id))
-    with pytest.raises(pgd.QueryBuildError, match="requires a Table-rooted Select"):
-        pgd.select(cte).include(Payment)
-    with pytest.raises(TypeError, match=r"expects a pg\.Table or pg\.TypeTable"):
-        pgd.select(Booking).include(cte)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="requires a non-empty alias"):
-        pgd.select(Booking).include(Payment, alias="   ")
-    with pytest.raises(pgd.QueryBuildError, match="requires a non-negative integer"):
-        pgd.select(Booking).include(Payment, limit=-1)
-    with pytest.raises(pgd.QueryBuildError, match="cannot combine through= with on="):
-        pgd.select(Booking).include(
-            Guest, through=BookingGuest, on=Booking.booking_id == BookingGuest.booking_id
-        )
-    with pytest.raises(pgd.QueryBuildError, match="Duplicate Select\\.include"):
-        pgd.select(Booking).include(Payment).include(Payment)
-    with pytest.raises(pgd.QueryBuildError, match="requires Table\\.alias"):
-        pgd.select(Region).include(Region)
-    with pytest.raises(TypeError, match=r"through=\.\.\.\) expects a pg\.Table"):
-        pgd.select(Booking).include(Guest, through=cte)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="already part of the outer query"):
-        pgd.select(Booking).join(BookingGuest).include(Guest, through=BookingGuest)
-
     # 1b. limit= requires order_by=, and compile requires .into(...)
-    with pytest.raises(pgd.QueryBuildError, match=r"requires explicit order_by="):
-        pgd.select(Booking).include(Payment, limit=2)
-    with pytest.raises(pgd.QueryBuildError, match=r"requires \.into\(RowModel\)"):
-        pgd.compile(pgd.select(Booking).include(Payment))
+    with pytest.raises(_Q, match=r"requires explicit order_by="):
+        _SB.include(Payment, limit=2)
+    with pytest.raises(_Q, match=r"requires \.into\(RowModel\)"):
+        pgd.compile(_SB.include(Payment))
 
     class _BookingPaymentsRow(BaseModel):
         booking_id: int
@@ -360,24 +376,6 @@ def test_columns_include_and_into_composition_and_parity() -> None:
     assert "WITH reg_cte AS (" in sql_simple
     assert ",\n_pgd_inc_base AS MATERIALIZED (" in sql_simple
 
-    # Exact 1-to-1 parity error guardrails
-    with pytest.raises(pgd.QueryBuildError, match=r"requires \.alias\(\.\.\.\)"):
-        (
-            pgd.select(Dormitory)
-            .columns(Dormitory.dormitory_id, pgd.func("upper", Dormitory.name))
-            .include(Room, alias="rooms")
-            .into(_DormSimpleExprDto)
-        )
-
-    with pytest.raises(pgd.QueryBuildError, match="Duplicate projected column name"):
-        (
-            pgd.select(Dormitory)
-            .join(Region)
-            .columns(Dormitory.name, Region.name)
-            .include(Room, alias="rooms")
-            .into(_DormSimpleExprDto)
-        )
-
     @dataclass(frozen=True, slots=True)
     class _ExtraDto:
         booking_id: int
@@ -385,56 +383,45 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         ghost_field: str
         charges: list[_ChargeBrief]
 
-    with pytest.raises(pgd.QueryBuildError, match="ghost_field"):
-        (
-            pgd.select(Booking)
-            .columns(Booking.booking_id, Booking.booking_status_type_id)
-            .include(Charge, alias="charges")
-            .into(_ExtraDto)
-        )
-
     @dataclass(frozen=True, slots=True)
     class _MissingProjDto:
         booking_id: int
         charges: list[_ChargeBrief]
-
-    with pytest.raises(
-        pgd.QueryBuildError, match="Projected column\\(s\\) \\['booking_status_type_id'\\]"
-    ):
-        (
-            pgd.select(Booking)
-            .columns(Booking.booking_id, Booking.booking_status_type_id)
-            .include(Charge, alias="charges")
-            .into(_MissingProjDto)
-        )
 
     @dataclass(frozen=True, slots=True)
     class _MissingIncDto:
         booking_id: int
         booking_status_type_id: BookingStatusType
 
-    with pytest.raises(
-        pgd.QueryBuildError, match=r"Select\.include\(\.\.\.\) alias\(es\) \['charges'\]"
+    # Exact 1-to-1 parity error guardrails
+    d_inc = pgd.select(Dormitory)
+    b_inc = pgd.select(Booking).columns(Booking.booking_id, Booking.booking_status_type_id)
+    for match, q, dto in (
+        (
+            r"requires \.alias\(\.\.\.\)",
+            d_inc.columns(Dormitory.dormitory_id, pgd.func("upper", Dormitory.name)),
+            _DormSimpleExprDto,
+        ),
+        (
+            "Duplicate projected column name",
+            d_inc.join(Region).columns(Dormitory.name, Region.name),
+            _DormSimpleExprDto,
+        ),
+        ("ghost_field", b_inc, _ExtraDto),
+        (r"Projected column\(s\) \['booking_status_type_id'\]", b_inc, _MissingProjDto),
+        (r"Select\.include\(\.\.\.\) alias\(es\) \['charges'\]", b_inc, _MissingIncDto),
+        (
+            "collides between",
+            pgd.select(Booking).columns(
+                Booking.booking_id, Booking.reference_code.alias("charges")
+            ),
+            _MissingProjDto,
+        ),
     ):
-        (
-            pgd.select(Booking)
-            .columns(Booking.booking_id, Booking.booking_status_type_id)
-            .include(Charge, alias="charges")
-            .into(_MissingIncDto)
-        )
-
-    @dataclass(frozen=True, slots=True)
-    class _CollideDto:
-        booking_id: int
-        charges: list[_ChargeBrief]
-
-    with pytest.raises(pgd.QueryBuildError, match="collides between"):
-        (
-            pgd.select(Booking)
-            .columns(Booking.booking_id, Booking.reference_code.alias("charges"))
-            .include(Charge, alias="charges")
-            .into(_CollideDto)
-        )
+        inc_tbl = Room if dto is _DormSimpleExprDto else Charge
+        inc_alias = "rooms" if dto is _DormSimpleExprDto else "charges"
+        with pytest.raises(_Q, match=match):
+            q.include(inc_tbl, alias=inc_alias).into(dto)
 
 
 def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:

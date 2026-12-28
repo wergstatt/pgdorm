@@ -24,21 +24,17 @@ pytestmark = pytest.mark.unit
 
 
 def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
-    # Merge: 0 WHEN clauses, empty on(), wrong column ownership in on()
+    for match, cols in (
+        ("at least one join key", ()),
+        ("does not belong to Guest", (Region.code,)),
+        ("does not exist on source table StageGuestFeed", (Guest.guest_id,)),
+        (r"left column .* does not belong to Guest", ((StageGuestFeed.email, Guest.email),)),
+        (r"right column .* does not belong to source table", ((Guest.email, Region.code),)),
+    ):
+        with pytest.raises(pgd.QueryBuildError, match=match):
+            pgd.merge(Guest).using(StageGuestFeed).on(*cols)
     with pytest.raises(pgd.QueryBuildError, match="at least one WHEN clause"):
         pgd.compile(pgd.merge(Guest).using(StageGuestFeed).on(Guest.email))
-    with pytest.raises(pgd.QueryBuildError, match="at least one join key"):
-        pgd.merge(Guest).using(StageGuestFeed).on()
-    with pytest.raises(pgd.QueryBuildError, match="does not belong to Guest"):
-        pgd.merge(Guest).using(StageGuestFeed).on(Region.code)
-    with pytest.raises(pgd.QueryBuildError, match="does not exist on source table StageGuestFeed"):
-        pgd.merge(Guest).using(StageGuestFeed).on(Guest.guest_id)
-    with pytest.raises(pgd.QueryBuildError, match=r"left column .* does not belong to Guest"):
-        pgd.merge(Guest).using(StageGuestFeed).on((StageGuestFeed.email, Guest.email))
-    with pytest.raises(
-        pgd.QueryBuildError, match=r"right column .* does not belong to source table"
-    ):
-        pgd.merge(Guest).using(StageGuestFeed).on((Guest.email, Region.code))
 
     # 0-arg returning() rejected
     with pytest.raises(pgd.QueryBuildError, match="requires a Table or at least one"):
@@ -110,15 +106,14 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     )
     assert "WHERE peanut_points > $1 AND country = $2" in pgd.compile(folded).sql
 
-    # Update/Delete.where(None) & empty .fold((), ...) MUST still raise UnsafeDmlError!
-    with pytest.raises(pgd.UnsafeDmlError):
-        pgd.compile(pgd.update(Guest).set(peanut_points=0).where(None))
-    with pytest.raises(pgd.UnsafeDmlError):
-        pgd.compile(pgd.delete(Guest).where(None))
-    with pytest.raises(pgd.UnsafeDmlError):
-        pgd.compile(pgd.update(Guest).set(peanut_points=0).fold((), lambda q, p: q.where(p)))
-    with pytest.raises(pgd.UnsafeDmlError):
-        pgd.compile(pgd.delete(Guest).fold((), lambda q, p: q.where(p)))
+    for stmt in (
+        pgd.update(Guest).set(peanut_points=0).where(None),
+        pgd.delete(Guest).where(None),
+        pgd.update(Guest).set(peanut_points=0).fold((), lambda q, p: q.where(p)),
+        pgd.delete(Guest).fold((), lambda q, p: q.where(p)),
+    ):
+        with pytest.raises(pgd.UnsafeDmlError):
+            pgd.compile(stmt)
 
     # Python-type casting (Expr.cast & pg.cast)
     c1 = Guest.peanut_points.cast(Decimal)

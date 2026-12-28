@@ -1,12 +1,11 @@
 """Pure-Python unit tests for `pgdorm.query._keyed` (`USING KEY` fixpoint plans)."""
 
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
 import pgdorm as pgd
 from pgdorm.enums import PoolMode
-from pgdorm.query import KeyedSeed, KeyedStepInput
 from pgdorm.query._internal import (
     build_keyed_fixpoint_plan,
     target_table_of,
@@ -34,17 +33,21 @@ def test_target_table_of_dml_returning_cte_and_select() -> None:
     assert target_table_of(pgd.select(StageRegionDepth)) is None
 
 
-def test_validate_keyed_state_table_guardrails() -> None:
-    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table"):
-        validate_keyed_state_table(CoreTable, PoolMode.DIRECT)
-    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table"):
-        validate_keyed_state_table(cast(type[pgd.Table], object), PoolMode.DIRECT)
-    with pytest.raises(pgd.QueryBuildError, match=r"temp=OnCommit\.\*"):
-        validate_keyed_state_table(Region, PoolMode.DIRECT)
-    with pytest.raises(pgd.QueryBuildError, match=r"OnCommit\.DROP"):
-        validate_keyed_state_table(StageRegionDepthSession, PoolMode.TRANSACTION)
-    with pytest.raises(pgd.QueryBuildError, match=r"pg\.pk\(\)"):
-        validate_keyed_state_table(StageGuestFeed, PoolMode.DIRECT)
+@pytest.mark.parametrize(
+    ("match", "tbl", "mode"),
+    [
+        (r"concrete pg\.Table", CoreTable, PoolMode.DIRECT),
+        (r"concrete pg\.Table", cast(type[pgd.Table], object), PoolMode.DIRECT),
+        (r"temp=OnCommit\.\*", Region, PoolMode.DIRECT),
+        (r"OnCommit\.DROP", StageRegionDepthSession, PoolMode.TRANSACTION),
+        (r"pg\.pk\(\)", StageGuestFeed, PoolMode.DIRECT),
+    ],
+)
+def test_validate_keyed_state_table_guardrails(
+    match: str, tbl: type[pgd.Table], mode: PoolMode
+) -> None:
+    with pytest.raises(pgd.QueryBuildError, match=match):
+        validate_keyed_state_table(tbl, mode)
 
 
 def test_build_keyed_fixpoint_plan_variants_and_errors() -> None:
@@ -99,8 +102,6 @@ def test_build_keyed_fixpoint_plan_variants_and_errors() -> None:
 
     # 4. Error paths
     wrong_seed = pgd.delete(StageGuestFeed).allow_full_table(reason="wrong target")
-    with pytest.raises(pgd.QueryBuildError, match="seed statement must target StageRegionDepth"):
-        build_keyed_fixpoint_plan(StageRegionDepth, seed=wrong_seed, step=relax)
     wcte = pgd.cte(
         "w",
         pgd.insert(StageRegionDepth)
@@ -108,21 +109,14 @@ def test_build_keyed_fixpoint_plan_variants_and_errors() -> None:
         .returning(StageRegionDepth.region_id),
     )
     non_dml_main = pgd.with_(wcte, query=pgd.select(wcte))
-    with pytest.raises(pgd.QueryBuildError, match="seed statement must target StageRegionDepth"):
-        build_keyed_fixpoint_plan(StageRegionDepth, seed=cast(KeyedSeed, non_dml_main), step=relax)
-    with pytest.raises(pgd.QueryBuildError, match="seed must be a Select"):
-        build_keyed_fixpoint_plan(StageRegionDepth, seed=cast(KeyedSeed, "bad-seed"), step=relax)
-    with pytest.raises(pgd.QueryBuildError, match="Executable or sequence"):
-        build_keyed_fixpoint_plan(
-            StageRegionDepth,
-            step=cast(KeyedStepInput[StageRegionDepth], "not-a-step"),
-        )
-    with pytest.raises(pgd.QueryBuildError, match="at least one statement"):
-        build_keyed_fixpoint_plan(StageRegionDepth, step=())
-    with pytest.raises(pgd.QueryBuildError, match="must be Executable"):
-        build_keyed_fixpoint_plan(
-            StageRegionDepth,
-            step=cast(KeyedStepInput[StageRegionDepth], ("not-exec",)),
-        )
-    with pytest.raises(pgd.QueryBuildError, match="at least one DML statement targeting"):
-        build_keyed_fixpoint_plan(StageRegionDepth, step=(helper_reset,))
+    for match, kw in (
+        ("seed statement must target StageRegionDepth", {"seed": wrong_seed, "step": relax}),
+        ("seed statement must target StageRegionDepth", {"seed": non_dml_main, "step": relax}),
+        ("seed must be a Select", {"seed": "bad-seed", "step": relax}),
+        ("Executable or sequence", {"step": "not-a-step"}),
+        ("at least one statement", {"step": ()}),
+        ("must be Executable", {"step": ("not-exec",)}),
+        ("at least one DML statement targeting", {"step": (helper_reset,)}),
+    ):
+        with pytest.raises(pgd.QueryBuildError, match=match):
+            build_keyed_fixpoint_plan(StageRegionDepth, **cast(dict[str, Any], kw))

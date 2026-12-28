@@ -288,165 +288,136 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     assert "INSERT INTO desk.guest (" in typed_many.sql
 
 
-def test_insert_and_conflict_by_name_error_guards() -> None:
-    dto = GuestDto(email="a@herd.org", first_name="Alpha", last_name="Herd")
-    wrong_dto: Any = dto
-    wrong_create: Any = pgd.Create(
-        StageGuestFeed,
-        email="a@herd.org",
-        first_name="Alpha",
-        last_name="Herd",
-        species_type_id=Species.SAVANNA,
-    )
-    bad_exclude: Any = "peanut_points"
+_Q = pgd.QueryBuildError
+_T = TypeError
+_BN_DTO = GuestDto(email="a@herd.org", first_name="Alpha", last_name="Herd")
+_BN_DUCK = DuckBaseModel(email="b@herd.org", first_name="Two", last_name="Herd")
+_BN_EXTRA = ExtraGuestDto(email="a@herd.org", first_name="Alpha", last_name="Herd", scratch="x")
+_BN_G_A = Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
+_BN_G_B = Guest(email="b@herd.org", first_name="Two", last_name="Herd")
+_BN_S_A = StageGuestFeed(
+    email="a@herd.org", first_name="One", last_name="Herd", species_type_id=Species.SAVANNA
+)
+_BN_C_G = pgd.Create(Guest, email="a@herd.org", first_name="One", last_name="Herd")
+_BN_C_S = pgd.Create(
+    StageGuestFeed,
+    email="a@herd.org",
+    first_name="Alpha",
+    last_name="Herd",
+    species_type_id=Species.SAVANNA,
+)
+_BN_ROW = {"email": "a@herd.org", "first_name": "One", "last_name": "Herd"}
+_BN_ROW_MISS = {"email": "b@herd.org", "last_name": "Herd"}
+_BAD_EX: Any = "peanut_points"
+_BY_NAME: dict[str, Any] = {"by_name": True}
+_BN_EX_PT: dict[str, Any] = {"exclude": ("peanut_points",)}
+_BN_EX_STR: dict[str, Any] = {"by_name": True, "exclude": _BAD_EX}
+_BN_EX_BAD: dict[str, Any] = {"by_name": True, "exclude": ("bogus",)}
 
-    # Insert.values guards
-    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
-        pgd.insert(Guest).values(  # ty: ignore[no-matching-overload]
-            Guest(email="a@herd.org", first_name="Alpha", last_name="Herd"),
-            exclude=("peanut_points",),
-        )
-    # Keyword overrides work with by_name=False without mutating the source row
-    base_guest = Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
-    c_typed_ovr = pgd.compile(
-        pgd.insert(Guest).values(base_guest, peanut_points=2, phone=pgd.UNSET)
-    )
-    assert "peanut_points" in c_typed_ovr.sql
-    assert base_guest.peanut_points == 0
-    c_unset_only = pgd.compile(pgd.insert(Guest).values(base_guest, phone=pgd.UNSET))
-    assert "email" in c_unset_only.sql
-    c_create_ovr = pgd.compile(
+
+class _BnBadStage(pgd.Table, temp=pgd.enums.OnCommit.DROP):
+    email: Col[int] = pgd.col()
+    first_name: Col[str] = pgd.col()
+    last_name: Col[str] = pgd.col()
+
+
+_BN_BAD_ROW = _BnBadStage(email=123, first_name="Alpha", last_name="Herd")
+_BN_BAD_CR = pgd.Create(_BnBadStage, email=123, first_name="Alpha", last_name="Herd")
+
+
+def test_insert_values_keyword_overrides_without_mutating_source() -> None:
+    c_ovr = pgd.compile(pgd.insert(Guest).values(_BN_G_A, peanut_points=2, phone=pgd.UNSET))
+    assert "peanut_points" in c_ovr.sql
+    assert _BN_G_A.peanut_points == 0
+    assert "email" in pgd.compile(pgd.insert(Guest).values(_BN_G_A, phone=pgd.UNSET)).sql
+    c_cr = pgd.compile(
         pgd.insert(Guest).values(
             pgd.Create(Guest, email="a@herd.org", first_name="Alpha", last_name="Herd"),
             peanut_points=pgd.lit(1) + pgd.lit(2),
         )
     )
-    assert "$9 + $10" in c_create_ovr.sql
-    with pytest.raises(TypeError, match="pass by_name=True"):
-        pgd.insert(Guest).values(wrong_dto)
-    with pytest.raises(TypeError, match=r"got Create\[StageGuestFeed\]"):
-        pgd.insert(Guest).values(wrong_create)
-    with pytest.raises(pgd.QueryBuildError, match="not a bare str"):
-        pgd.insert(Guest).values(dto, by_name=True, exclude=bad_exclude)
-    with pytest.raises(pgd.QueryBuildError, match="Unknown exclude column"):
-        pgd.insert(Guest).values(dto, by_name=True, exclude=("bogus",))
-    with pytest.raises(pgd.QueryBuildError, match="Unknown override column"):
-        pgd.insert(Guest).values(dto, by_name=True, bogus=1)
-    with pytest.raises(pgd.QueryBuildError, match="generated column"):
-        pgd.insert(Guest).values(dto, by_name=True, full_name="bad")
-    with pytest.raises(pgd.QueryBuildError, match="does not match a writable column"):
-        pgd.insert(Guest).values(
-            ExtraGuestDto(email="a@herd.org", first_name="Alpha", last_name="Herd", scratch="x"),
-            by_name=True,
-        )
-    with pytest.raises(pgd.QueryBuildError, match="does not match a writable column"):
-        pgd.insert(Guest).values(
-            {"email": "a@herd.org", "first_name": "Alpha", "last_name": "Herd", "full_name": "x"},
-            by_name=True,
-        )
+    assert "$9 + $10" in c_cr.sql
+    _ = Room
 
-    class BnBadStage(pgd.Table, temp=pgd.enums.OnCommit.DROP):
-        email: Col[int] = pgd.col()
-        first_name: Col[str] = pgd.col()
-        last_name: Col[str] = pgd.col()
 
-    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
-        pgd.insert(Guest).values(
-            BnBadStage(email=123, first_name="Alpha", last_name="Herd"), by_name=True
-        )
-    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
-        pgd.insert(Guest).values(
-            pgd.Create(BnBadStage, email=123, first_name="Alpha", last_name="Herd"),
-            by_name=True,
-        )
-    with pytest.raises(pgd.QueryBuildError, match="missing required cols"):
-        pgd.insert(Guest).values(KeyOnlyDto(email="a@herd.org"), by_name=True)
-    with pytest.raises(pgd.QueryBuildError, match="unsupported source type"):
-        pgd.insert(Guest).values(42, by_name=True)
-    with pytest.raises(pgd.QueryBuildError, match="unsupported source type"):
-        pgd.insert(Guest).values(GuestDto, by_name=True)
+@pytest.mark.parametrize(
+    ("exc", "match", "src", "kw"),
+    [
+        (_Q, "requires by_name=True", _BN_G_A, _BN_EX_PT),
+        (_T, "pass by_name=True", _BN_DTO, {}),
+        (_T, r"got Create\[StageGuestFeed\]", _BN_C_S, {}),
+        (_Q, "not a bare str", _BN_DTO, _BN_EX_STR),
+        (_Q, "Unknown exclude column", _BN_DTO, _BN_EX_BAD),
+        (_Q, "Unknown override column", _BN_DTO, {**_BY_NAME, "bogus": 1}),
+        (_Q, "generated column", _BN_DTO, {**_BY_NAME, "full_name": "bad"}),
+        (_Q, "does not match a writable column", _BN_EXTRA, _BY_NAME),
+        (_Q, "does not match a writable column", {**_BN_ROW, "full_name": "x"}, _BY_NAME),
+        (_Q, "Incompatible column type", _BN_BAD_ROW, _BY_NAME),
+        (_Q, "Incompatible column type", _BN_BAD_CR, _BY_NAME),
+        (_Q, "missing required cols", KeyOnlyDto(email="a@herd.org"), _BY_NAME),
+        (_Q, "unsupported source type", 42, _BY_NAME),
+        (_Q, "unsupported source type", GuestDto, _BY_NAME),
+    ],
+)
+def test_insert_values_by_name_errors(exc: type[Exception], match: str, src: Any, kw: Any) -> None:
+    with pytest.raises(exc, match=match):
+        pgd.insert(Guest).values(src, **kw)
 
-    # insert_many guards
-    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
-        pgd.insert_many(Guest, [], exclude=("peanut_points",))
-    with pytest.raises(pgd.QueryBuildError, match="not a bare str"):
-        pgd.insert_many(Guest, [], by_name=True, exclude=bad_exclude)
-    with pytest.raises(TypeError, match="pass by_name=True"):
-        pgd.insert_many(Guest, [wrong_dto])
-    with pytest.raises(pgd.QueryBuildError, match="expected homogeneous StageGuestFeed"):
-        pgd.insert_many(
-            Guest,
-            [
-                StageGuestFeed(
-                    email="a@herd.org",
-                    first_name="One",
-                    last_name="Herd",
-                    species_type_id=Species.SAVANNA,
-                ),
-                Guest(email="b@herd.org", first_name="Two", last_name="Herd"),
-            ],
-            by_name=True,
-        )
-    with pytest.raises(pgd.QueryBuildError, match=r"expected Create\[Guest\]"):
-        pgd.insert_many(
-            Guest,
-            [
-                pgd.Create(Guest, email="a@herd.org", first_name="One", last_name="Herd"),
-                pgd.Create(
-                    StageGuestFeed,
-                    email="b@herd.org",
-                    first_name="Two",
-                    last_name="Herd",
-                    species_type_id=Species.SAVANNA,
-                ),
-            ],
-            by_name=True,
-        )
-    with pytest.raises(pgd.QueryBuildError, match="expected homogeneous Mapping"):
-        pgd.insert_many(
-            Guest,
-            [{"email": "a@herd.org", "first_name": "One", "last_name": "Herd"}, dto],
-            by_name=True,
-        )
-    with pytest.raises(pgd.QueryBuildError, match="expected homogeneous GuestDto"):
-        pgd.insert_many(
-            Guest,
-            [dto, DuckBaseModel(email="b@herd.org", first_name="Two", last_name="Herd")],
-            by_name=True,
-        )
-    with pytest.raises(pgd.QueryBuildError, match="unsupported source type"):
-        pgd.insert_many(Guest, [42], by_name=True)
-    with pytest.raises(pgd.QueryBuildError, match="matched 0 columns"):
-        pgd.insert_many(BnOptionalOnly, [{"label": "x"}], by_name=True, exclude=("label",))
-    with pytest.raises(pgd.QueryBuildError, match="missing required column 'first_name'"):
-        pgd.compile(
-            pgd.insert_many(
-                Guest,
-                [
-                    {"email": "a@herd.org", "first_name": "One", "last_name": "Herd"},
-                    {"email": "b@herd.org", "last_name": "Herd"},
-                ],
-                by_name=True,
-            )
-        )
 
-    # compile_stage_batch / StageOptions guards
-    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
-        StageOptions(exclude=("country",))
-    with pytest.raises(pgd.QueryBuildError, match="not a bare str"):
-        StageOptions(by_name=True, exclude=bad_exclude)
+@pytest.mark.parametrize(
+    ("exc", "match", "tbl", "rows", "kw"),
+    [
+        (_Q, "requires by_name=True", Guest, [], _BN_EX_PT),
+        (_Q, "not a bare str", Guest, [], _BN_EX_STR),
+        (_T, "pass by_name=True", Guest, [_BN_DTO], {}),
+        (_Q, "expected homogeneous StageGuestFeed", Guest, [_BN_S_A, _BN_G_B], _BY_NAME),
+        (_Q, r"expected Create\[Guest\]", Guest, [_BN_C_G, _BN_C_S], _BY_NAME),
+        (_Q, "expected homogeneous Mapping", Guest, [_BN_ROW, _BN_DTO], _BY_NAME),
+        (_Q, "expected homogeneous GuestDto", Guest, [_BN_DTO, _BN_DUCK], _BY_NAME),
+        (_Q, "unsupported source type", Guest, [42], _BY_NAME),
+        (
+            _Q,
+            "matched 0 columns",
+            BnOptionalOnly,
+            [{"label": "x"}],
+            {"by_name": True, "exclude": ("label",)},
+        ),
+        (_Q, "missing required column 'first_name'", Guest, [_BN_ROW, _BN_ROW_MISS], _BY_NAME),
+    ],
+)
+def test_insert_many_by_name_errors(
+    exc: type[Exception], match: str, tbl: Any, rows: Any, kw: Any
+) -> None:
+    with pytest.raises(exc, match=match):
+        pgd.compile(pgd.insert_many(tbl, rows, **kw))
+
+
+@pytest.mark.parametrize(
+    ("exc", "match", "col", "kw"),
+    [
+        (_Q, "does not belong", StageGuestFeed.email, {"first_name": "x"}),
+        (_Q, "requires by_name=True", Guest.email, {**_BN_EX_PT, "first_name": "x"}),
+        (_Q, "not a bare str", Guest.email, _BN_EX_STR),
+        (_Q, "Unknown exclude column", Guest.email, _BN_EX_BAD),
+    ],
+)
+def test_on_conflict_by_name_errors(exc: type[Exception], match: str, col: Any, kw: Any) -> None:
+    with pytest.raises(exc, match=match):
+        pgd.insert(Guest).on_conflict_do_update(col, **kw)
+
+
+@pytest.mark.parametrize(
+    ("exc", "match", "kw"),
+    [
+        (_Q, "requires by_name=True", {"exclude": ("country",)}),
+        (_Q, "not a bare str", _BN_EX_STR),
+    ],
+)
+def test_stage_options_errors(exc: type[Exception], match: str, kw: Any) -> None:
+    with pytest.raises(exc, match=match):
+        StageOptions(**kw)
+
+
+def test_compile_stage_batch_rejects_bad_options() -> None:
     with pytest.raises(TypeError, match="StageOptions instance"):
         compile_stage_batch(StageGuestFeed, [], "bad")  # ty: ignore[invalid-argument-type]
-
-    # on_conflict_do_update guards
-    with pytest.raises(pgd.QueryBuildError, match="does not belong"):
-        pgd.insert(Guest).on_conflict_do_update(StageGuestFeed.email, first_name="x")
-    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
-        pgd.insert(Guest).on_conflict_do_update(
-            Guest.email, exclude=("peanut_points",), first_name="x"
-        )
-    with pytest.raises(pgd.QueryBuildError, match="not a bare str"):
-        pgd.insert(Guest).on_conflict_do_update(Guest.email, by_name=True, exclude=bad_exclude)
-    with pytest.raises(pgd.QueryBuildError, match="Unknown exclude column"):
-        pgd.insert(Guest).on_conflict_do_update(Guest.email, by_name=True, exclude=("bogus",))
-    _ = Room
