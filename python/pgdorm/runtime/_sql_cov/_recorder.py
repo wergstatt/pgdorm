@@ -6,6 +6,7 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from contextvars import Token
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from types import FrameType
 from typing import Self
@@ -225,18 +226,31 @@ def _is_attributable_frame(resolved: Path) -> bool:
     return any(_path_in_root(resolved, d, True) for d in _ATTRIBUTABLE_PKG_DIRS)
 
 
+@lru_cache(maxsize=512)
+def _classify_co_filename(raw_file: str, cwd: str) -> tuple[bool, bool, str]:
+    resolved = (Path(cwd) / raw_file).resolve() if cwd else Path(raw_file).resolve()
+    if _is_plumbing_frame(resolved):
+        return True, False, ""
+    return False, _is_attributable_frame(resolved), str(resolved)
+
+
+def _classify_frame_file(raw_file: str) -> tuple[bool, bool, str]:
+    cwd = "" if Path(raw_file).is_absolute() else str(Path.cwd())
+    return _classify_co_filename(raw_file, cwd)
+
+
 def capture_callsite() -> SqlCallsite | None:
     frame: FrameType | None = sys._getframe(1)
     fallback: SqlCallsite | None = None
     while frame is not None:
         raw_file = frame.f_code.co_filename
         if raw_file and not raw_file.startswith("<"):
-            resolved = Path(raw_file).resolve()
-            if not _is_plumbing_frame(resolved):
+            is_plumbing, is_attr, resolved_str = _classify_frame_file(raw_file)
+            if not is_plumbing:
                 cs = SqlCallsite(
-                    file=str(resolved), line=frame.f_lineno, function=frame.f_code.co_name
+                    file=resolved_str, line=frame.f_lineno, function=frame.f_code.co_name
                 )
-                if _is_attributable_frame(resolved):
+                if is_attr:
                     return cs
                 if fallback is None:
                     fallback = cs

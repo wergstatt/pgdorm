@@ -556,3 +556,25 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
     assert ctx_l.not_null_cols == {"public.t": frozenset({"b"})}
     assert sf_l == frozenset()
     assert strict_l is False
+
+
+def test_classify_co_filename_handles_relative_paths_across_chdir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
+    d1 = tmp_path / "dir_a"
+    d2 = tmp_path / "dir_b"
+    d1.mkdir()
+    d2.mkdir()
+    f1 = d1 / "app.py"
+    f2 = d2 / "app.py"
+    f1.write_text("# a\n")
+    f2.write_text("# b\n")
+
+    monkeypatch.chdir(d1)
+    _, _, r1 = rec_mod._classify_frame_file("app.py")
+    monkeypatch.chdir(d2)
+    _, _, r2 = rec_mod._classify_frame_file("app.py")
+    assert Path(r1) == f1.resolve()
+    assert Path(r2) == f2.resolve()
+    assert r1 != r2
