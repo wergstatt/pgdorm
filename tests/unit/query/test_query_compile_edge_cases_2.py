@@ -115,9 +115,16 @@ def test_bind_coerce_all_scalar_and_system_types() -> None:
     with pytest.raises(TypeError, match="RECORD"):
         coerce(("a", 1), "record")
 
-    # JSON / JSONB coercion (dict, BaseModel with model_dump, fallback object)
+    # JSON / JSONB coercion (dict, EncodedJsonBytes, BaseModel, raw invalid bytes rejection)
+    from pgdorm.model import EncodedJsonBytes
+
+    writer_mod = importlib.import_module("pgdorm.query._compile._writer")
     assert coerce({"a": 1}, "jsonb")[0] == {"a": 1}
+    assert coerce(EncodedJsonBytes(b'{"a":1}'), "jsonb")[0] == b'{"a":1}'
+    assert writer_mod.format_inline_lit(EncodedJsonBytes(b'{"a":1}')) == "'{\"a\":1}'::jsonb"
     assert coerce(_MiniModel(label="ok"), "jsonb")[0] == {"label": "ok"}
+    with pytest.raises(TypeError):
+        coerce(b"not valid json \xff", "jsonb")
     with pytest.raises(TypeError):
         coerce(object(), "jsonb")
 

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, RootModel, TypeAdapter
 from pgdorm._compat import frozendict
 from pgdorm.model._expr import (
     UNSET,
+    EncodedJsonBytes,
     ResolvedType,
     SchemaLintError,
     ServerDefault,
@@ -121,9 +122,9 @@ class _PydanticJsonbAdapter(TypeDecorator[object, object]):
     def validate_value(self, value: object) -> object:
         return self._adapter.validate_python(value)
 
-    def process_bind_param(self, value: object) -> object:
+    def process_bind_param(self, value: object) -> EncodedJsonBytes:
         validated = self._adapter.validate_python(value)
-        return self._adapter.dump_python(validated, mode="json")
+        return EncodedJsonBytes(self._adapter.dump_json(validated))
 
     def process_result_value(self, value: object) -> object:
         if isinstance(value, (str, bytes)):

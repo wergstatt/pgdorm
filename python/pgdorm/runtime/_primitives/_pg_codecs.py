@@ -19,7 +19,7 @@ from typing import TypeIs
 from uuid import UUID
 
 from pgdorm.enums import PgInfinity
-from pgdorm.model import Box, Interval, Point, Range
+from pgdorm.model import Box, EncodedJsonBytes, Interval, Point, Range
 from pgdorm.runtime._primitives import _codecs_oids as oids
 
 _IP_TYPES = (
@@ -703,8 +703,14 @@ def _make_copy_col_norm(oid: int) -> Callable[[object], object]:
         return scalar
     elem_oid = oids.ARRAY_TO_ELEM_OID.get(oid)
     if elem_oid is not None:
-        arr_cls = _ARRAY_WRAPPERS[oid]
-        return lambda v: arr_cls(_norm_array_items(v, elem_oid))
+        if elem_oid in _TEXT_OIDS:
+            arr_cls = _ARRAY_WRAPPERS[oid]
+            return lambda v: (
+                arr_cls(v)
+                if isinstance(v, list) and all(type(x) is str for x in v)
+                else _norm_array_param(v, oid, elem_oid)
+            )
+        return lambda v: _norm_array_param(v, oid, elem_oid)
     return lambda v: normalize_param(v, oid)
 
 
@@ -721,6 +727,10 @@ def _is_int_seq(vals: Sequence[object]) -> TypeIs[Sequence[int]]:
     return set(map(type, vals)) == {int}
 
 
+def _is_bytes_seq(vals: Sequence[object]) -> TypeIs[Sequence[bytes]]:
+    return set(map(type, vals)) <= {bytes, EncodedJsonBytes}
+
+
 def _fast_int_seq(vals: Sequence[object], idx: int, lo: int, hi: int) -> list[object] | None:
     if not _is_int_seq(vals):
         return None
@@ -733,6 +743,8 @@ def _norm_copy_col(col_vals: Sequence[object], oid: int) -> Sequence[object]:
     native_t = _ARRAY_NATIVE_TYPES.get(oid)
     if native_t is not None and set(map(type, col_vals)) <= {native_t, _NONE_TYPE}:
         return col_vals
+    if oid == oids.OID_JSONB and _is_bytes_seq(col_vals):
+        return list(map(_RawJsonbBytes, col_vals))
     if oid == oids.OID_TIMESTAMPTZ and _fast_tz_array(col_vals) is not None:
         return col_vals
     int_spec = _COPY_INT_SPECS.get(oid)

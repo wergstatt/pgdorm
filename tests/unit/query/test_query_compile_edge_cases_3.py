@@ -625,13 +625,25 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
     with pytest.raises(pgd.QueryBuildError, match="at least one populated column"):
         helpers_mod.prepare_copy_in(Guest, [{}, {}], by_name=True)
 
-    # 5. Homogeneous Table copy_in hitting apply_col_decorator_list (Guest.email LowerEmail)
+    # 5. Homogeneous Table copy_in hitting apply_col_decorator_list (Guest.email + array decorator)
     copy_hom = helpers_mod.prepare_copy_in(
         Guest,
         [Guest(email="MIXED@H.ORG", first_name="M", last_name="N")],
     )
     assert copy_hom is not None
     assert copy_hom.column_arrays[0] == ["mixed@h.org"]
+
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from tests.test_support.dorm import LowerEmail
+
+    re_mod = importlib.import_module("pgdorm.query._compile._row_extract")
+    arr_col = SimpleNamespace(pg_type="text[]", type_decorator=LowerEmail())
+    arr_cm = SimpleNamespace(col=arr_col, decorator=arr_col.type_decorator)
+    assert re_mod.apply_col_decorator_list(cast(Any, arr_cm), [["A@H.ORG", "B@H.ORG"]]) == [
+        ["a@h.org", "b@h.org"]
+    ]
 
     # 6. Homogeneous STI variant Table + DTO rows (disc_col injection)
     @dataclass

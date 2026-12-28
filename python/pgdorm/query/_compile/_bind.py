@@ -16,7 +16,7 @@ from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.enums import PgInfinity
-from pgdorm.model import Box, Interval, PgType, Point, Range, dump_json
+from pgdorm.model import Box, EncodedJsonBytes, Interval, PgType, Point, Range, dump_json
 from pgdorm.query._clauses import coerce_uuid_str, raise_value_error
 
 _INT_TYPES = frozenset({"int2", "int4", "int8", "smallint", "integer", "bigint"})
@@ -294,6 +294,8 @@ def _coerce_time(value: object, _canon: str) -> time:
 
 
 def _coerce_json(value: object, _canon: str) -> object:
+    if isinstance(value, EncodedJsonBytes):
+        return value
     if isinstance(value, (dict, list, str, int, float, bool)):
         _ = dump_json(value)
         return value

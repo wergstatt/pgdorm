@@ -294,12 +294,30 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
     with pytest.raises(ValueError, match="Expected 1 columns per COPY batch"):
         pc.prepare_copy_columns([[1], [2]], (oids.OID_INT4,))
     col_out = pc.prepare_copy_columns(
-        [[dt_utc, dt_utc], [Decimal("1.25"), Decimal("2.50")], [1, 2]],
-        (oids.OID_TIMESTAMPTZ, oids.OID_NUMERIC, oids.OID_INT4),
+        [
+            [dt_utc, dt_utc],
+            [Decimal("1.25"), Decimal("2.50")],
+            [1, 2],
+            [b'{"a":1}', b'{"b":2}'],
+            [["alpha", "beta"], ["gamma", None]],
+            [[10, 20], [30]],
+        ],
+        (
+            oids.OID_TIMESTAMPTZ,
+            oids.OID_NUMERIC,
+            oids.OID_INT4,
+            oids.OID_JSONB,
+            oids.OID_TEXT_ARRAY,
+            oids.OID_INT4_ARRAY,
+        ),
     )
     assert len(col_out) == 2
     assert col_out[0][0] == dt_utc
     assert col_out[1][1] == Decimal("2.50")
+    assert isinstance(col_out[0][3], pc._RawJsonbBytes)
+    assert isinstance(col_out[0][4], pc._TypedArray)
+    assert isinstance(col_out[1][4], pc._TypedArray)
+    assert isinstance(col_out[0][5], pc._TypedArray)
 
 
 @pytest.mark.unit

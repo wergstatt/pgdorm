@@ -279,11 +279,13 @@ def test_prepared_dml_jsonb_and_geom_binders() -> None:
     bound_jsonb = pq_jsonb_sel.bind(
         p=prefs, k="theme", p_sub=prefs, raw={"theme": "dark"}
     )._compile_bound(search_path=None)
+    prefs_bytes = b'{"theme":"dark","alerts":true,"tags":["vip"]}'
+    audit_bytes = b'{"source":"cli","score":3}'
     assert bound_jsonb.params == (
-        {"theme": "dark", "alerts": True, "tags": ["vip"]},
+        prefs_bytes,
         "theme",
         "dark",
-        {"theme": "dark", "alerts": True, "tags": ["vip"]},
+        prefs_bytes,
         {"theme": "dark"},
     )
 
@@ -297,8 +299,8 @@ def test_prepared_dml_jsonb_and_geom_binders() -> None:
         )
     )
     ins_params = pq_jsonb_ins.bind(p=prefs, a=audit)._compile_bound(search_path=None).params
-    assert {"theme": "dark", "alerts": True, "tags": ["vip"]} in ins_params
-    assert {"source": "cli", "score": 3} in ins_params
+    assert prefs_bytes in ins_params
+    assert audit_bytes in ins_params
 
     pq_jsonb_upd = pgd.prepare(
         pgd.update(MemberProfile)
@@ -306,7 +308,7 @@ def test_prepared_dml_jsonb_and_geom_binders() -> None:
         .where(MemberProfile.member_profile_id == pgd.param("mid", int))
     )
     assert pq_jsonb_upd.bind(p=prefs, mid=1)._compile_bound(search_path=None).params == (
-        {"theme": "dark", "alerts": True, "tags": ["vip"]},
+        prefs_bytes,
         1,
     )
 

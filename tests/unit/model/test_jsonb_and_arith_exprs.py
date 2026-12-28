@@ -1,3 +1,4 @@
+import json
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -79,7 +80,23 @@ def test_typed_jsonb_columns_validation_hydration_and_pydantic_fastapi() -> None
     dec: Any = MemberProfile.prefs.type_decorator
     assert dec is not None
     bound = MemberProfile.prefs._bind_value(row.prefs)
-    assert bound == {"theme": "dark", "alerts": True, "tags": ["vip"]}
+    assert isinstance(bound, bytes)
+    assert json.loads(bound) == {"theme": "dark", "alerts": True, "tags": ["vip"]}
+
+    # Typed pg.jsonb() literals inside DDL Check / partial Index emit ::jsonb, never ::bytea
+    ck_sql = pgd.Check(
+        MemberProfile.prefs != ProfilePrefs(theme="banned"), name="ck_prefs_not_banned"
+    ).expr_sql
+    assert "::jsonb" in ck_sql
+    assert "::bytea" not in ck_sql
+    ix_sql = pgd.Index(
+        MemberProfile.member_profile_id,
+        name="ix_member_profile_dark",
+        where=(MemberProfile.prefs == ProfilePrefs(theme="dark")),
+    ).where_sql
+    assert ix_sql is not None
+    assert "::jsonb" in ix_sql
+    assert "::bytea" not in ix_sql
     assert dec.process_result_value(bound) == row.prefs
     assert dec.process_result_value('{"theme":"dark","alerts":true,"tags":["vip"]}') == row.prefs
 
@@ -150,7 +167,8 @@ def test_typed_jsonb_rejects_untyped_bags_and_supports_typeddict_and_frozendict(
     assert res.nullable is False
     ad: Any = res.type_decorator
     bound = ad.process_bind_param({"theme": "dark", "counts": frozendict({"a": 1})})
-    assert bound == {"theme": "dark", "counts": {"a": 1}}
+    assert isinstance(bound, bytes)
+    assert json.loads(bound) == {"theme": "dark", "counts": {"a": 1}}
     decoded = ad.process_result_value('{"theme":"dark","counts":{"a":1}}')
     assert decoded == {"theme": "dark", "counts": frozendict({"a": 1})}
     assert isinstance(decoded["counts"], frozendict)

@@ -433,9 +433,13 @@ def apply_col_decorator(col: ColBase, val: object) -> object:
 
 def apply_col_decorator_list(cm: ColExtractMeta, values: list[object]) -> list[object]:
     """Apply `cm.decorator` across `values`, or pass through in O(1) when absent."""
-    if cm.decorator is None:
+    dec = cm.col.type_decorator
+    if dec is None:
         return values
-    return [apply_col_decorator(cm.col, v) for v in values]
+    if cm.col.pg_type.endswith("[]") and not str(dec.impl).endswith("[]"):
+        return [apply_col_decorator(cm.col, v) for v in values]
+    fn = dec.process_bind_param
+    return [v if (v is None or isinstance(v, ExprBase)) else fn(v) for v in values]
 
 
 def _col_param_binder(col: ColBase) -> SlotBinder | None:

@@ -18,6 +18,7 @@ from pgdorm.model import (
     ColNode,
     CompareNode,
     CurrvalNode,
+    EncodedJsonBytes,
     ExcludedNode,
     ExistsNode,
     ExprBase,
@@ -116,6 +117,8 @@ def format_inline_lit(value: object) -> str:
         return "TRUE" if value else "FALSE"
     if isinstance(value, (int, float, Decimal)):
         return str(value)
+    if isinstance(value, EncodedJsonBytes):
+        return f"{quote_sql_str(value.decode('utf-8'))}::jsonb"
     return quote_sql_str(str(value))
 
 

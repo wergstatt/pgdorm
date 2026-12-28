@@ -522,21 +522,16 @@ def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
     assert p_prefs.pg_type == "jsonb"
     prefs_binder = p_prefs._slot_binder()
     assert prefs_binder is not None
-    assert prefs_binder.bind(ProfilePrefs(theme="dark")) == {
-        "theme": "dark",
-        "alerts": True,
-        "tags": [],
-    }
+    assert prefs_binder.bind(ProfilePrefs(theme="dark")) == (
+        b'{"theme":"dark","alerts":true,"tags":[]}'
+    )
     assert p_prefs == pgd.param("prefs", ProfilePrefs)
 
     p_audit = pgd.param("audit", AuditTag)
     assert p_audit.pg_type == "jsonb"
     audit_binder = p_audit._slot_binder()
     assert audit_binder is not None
-    assert audit_binder.bind(AuditTag(source="cli", score=5)) == {
-        "source": "cli",
-        "score": 5,
-    }
+    assert audit_binder.bind(AuditTag(source="cli", score=5)) == b'{"source":"cli","score":5}'
 
     p_event = pgd.param("ev", EventPayload)
     assert p_event.pg_type == "jsonb"

@@ -397,6 +397,12 @@ def _json_default(obj: object) -> object:
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 
+class EncodedJsonBytes(bytes):
+    """Pre-validated compact UTF-8 JSON bytes produced by typed `pg.jsonb()` adapters."""
+
+    __slots__ = ()
+
+
 def dump_json(value: object) -> str:
     """Serialize a Python value to canonical PostgreSQL JSON text (rejects NaN/Inf)."""
     return json.dumps(value, default=_json_default, allow_nan=False)
@@ -404,6 +410,7 @@ def dump_json(value: object) -> str:
 
 __all__ = [
     "SYSTEM_XID_COLS",
+    "EncodedJsonBytes",
     "Interval",
     "PgType",
     "Range",

@@ -692,6 +692,7 @@ def test_pg_codecs_copy_and_array_fastpath_edge_cases() -> None:
         (oids_mod.OID_NUMERIC_ARRAY, [Decimal("1.25"), None]),
         (oids_mod.OID_TEXT_ARRAY, ["alpha", "beta"]),
         (oids_mod.OID_TEXT_ARRAY, ["alpha", None, "beta"]),
+        (oids_mod.OID_TEXT_ARRAY, []),
         (oids_mod.OID_INT4_ARRAY, []),
     ]
     for arr_oid, raw_vals in roundtrip_cases:

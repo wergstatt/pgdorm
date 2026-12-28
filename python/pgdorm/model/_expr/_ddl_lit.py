@@ -18,7 +18,7 @@ from uuid import UUID
 from pgdorm.model._expr._ast import LitNode
 from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._idents import quote_literal
-from pgdorm.model._expr._pg_markers import Interval, Range, dump_json
+from pgdorm.model._expr._pg_markers import EncodedJsonBytes, Interval, Range, dump_json
 from pgdorm.model._expr._pg_values import PgType
 
 _UNCAST_STR_TYPES: frozenset[str] = frozenset(
@@ -127,6 +127,12 @@ def _emit_str_lit_ddl(val: str, pg_type: str | None) -> str:
     if pg_type and pg_type not in _UNCAST_STR_TYPES and not pg_type.startswith("varchar("):
         return f"{q}::{pg_type.removeprefix('custom:')}"
     return q
+
+
+@_emit_lit_value.register(EncodedJsonBytes)
+def _emit_encoded_json_lit_ddl(val: EncodedJsonBytes, pg_type: str | None) -> str:
+    cast_ty = pg_type if pg_type in ("json", "jsonb") else "jsonb"
+    return f"{quote_literal(val.decode('utf-8'))}::{cast_ty}"
 
 
 @_emit_lit_value.register(bytes)

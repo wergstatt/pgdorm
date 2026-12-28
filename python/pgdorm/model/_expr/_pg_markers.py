@@ -27,7 +27,13 @@ from pgdorm.model._expr._idents import (
     validate_pg_operator,
     validate_schema_name,
 )
-from pgdorm.model._expr._pg_values import Interval, Range, dump_json, validate_custom_pg_type
+from pgdorm.model._expr._pg_values import (
+    EncodedJsonBytes,
+    Interval,
+    Range,
+    dump_json,
+    validate_custom_pg_type,
+)
 from pgdorm.model._expr._setting import TypeDecorator
 
 type JsonScalar = bool | int | float | str | None
@@ -267,6 +273,7 @@ __all__ = [
     "Cidr",
     "Collate",
     "CustomType",
+    "EncodedJsonBytes",
     "Extension",
     "Float4",
     "IndexAccessMethod",

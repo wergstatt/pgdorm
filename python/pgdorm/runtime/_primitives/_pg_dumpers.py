@@ -395,12 +395,29 @@ def _dump_tx_fixed_bin[F](
     return _pack_array_hdr(dims, 0, elem_oid) + sep + sep.join(chunks)
 
 
+def _dump_1d_str_array_bin(items: Sequence[object], elem_oid: int) -> bytes | None:
+    if not items:
+        return _HDR_0D(0, 0, elem_oid)
+    parts: list[bytes] = [_HDR_1D(1, 0, elem_oid, len(items), 1)]
+    pack_i32 = _I32.pack
+    append = parts.append
+    for item in items:
+        if type(item) is not str:
+            return None
+        raw = item.encode("utf-8")
+        append(pack_i32(len(raw)))
+        append(raw)
+    return b"".join(parts)
+
+
 def _dump_array_bin[F](
     tx: _HasGetDumper[F],
     py_fmt: F,
     items: Sequence[object],
     elem_oid: int,
 ) -> bytes:
+    if elem_oid in _TEXT_OIDS and (fast_str := _dump_1d_str_array_bin(items, elem_oid)) is not None:
+        return fast_str
     dims, leaves = _array_dims_and_leaves(items)
     if not dims:
         return _HDR_0D(0, 0, elem_oid)
