@@ -14,6 +14,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
+from typing import TypeIs
 from uuid import UUID
 
 from pgdorm.enums import PgInfinity
@@ -658,13 +659,55 @@ def _make_copy_col_norm(oid: int) -> Callable[[object], object]:
     return lambda v: normalize_param(v, oid)
 
 
+_NONE_TYPE = type(None)
+
+_COPY_NATIVE_TYPES: dict[int, type[object]] = {
+    oids.OID_BOOL: bool,
+    oids.OID_FLOAT8: float,
+    **dict.fromkeys(_TEXT_OIDS, str),
+}
+
+_COPY_INT_SPECS: dict[int, tuple[int, int, int]] = {
+    oids.OID_INT2: (0, _I16_MIN, _I16_MAX),
+    oids.OID_INT4: (1, _I32_MIN, _I32_MAX),
+    oids.OID_INT8: (2, _I64_MIN, _I64_MAX),
+}
+
+
+def _is_int_seq(vals: Sequence[object]) -> TypeIs[Sequence[int]]:
+    return set(map(type, vals)) == {int}
+
+
+def _fast_int_seq(vals: Sequence[object], idx: int, lo: int, hi: int) -> list[object] | None:
+    if not _is_int_seq(vals):
+        return None
+    if min(vals) >= lo and max(vals) <= hi:
+        return list(map(_psy_wrappers()[idx], vals))
+    return None
+
+
+def _norm_copy_col(col_vals: tuple[object, ...], oid: int) -> tuple[object, ...] | list[object]:
+    native_t = _COPY_NATIVE_TYPES.get(oid)
+    if native_t is not None and set(map(type, col_vals)) <= {native_t, _NONE_TYPE}:
+        return col_vals
+    int_spec = _COPY_INT_SPECS.get(oid)
+    if int_spec is not None and (fast_ints := _fast_int_seq(col_vals, *int_spec)) is not None:
+        return fast_ints
+    norm = _make_copy_col_norm(oid)
+    return [None if val is None else norm(val) for val in col_vals]
+
+
 def prepare_copy_rows(
     rows: Sequence[tuple[object, ...]],
     col_oids: tuple[int, ...],
 ) -> list[tuple[object, ...]]:
     """Normalize rows once per column for high-throughput psycopg AsyncCopy.write_row."""
-    norms = tuple(_make_copy_col_norm(oid) for oid in col_oids)
-    return [
-        tuple(None if val is None else norm(val) for val, norm in zip(row, norms, strict=True))
-        for row in rows
-    ]
+    if not rows:
+        return []
+    raw_cols = list(zip(*rows, strict=True))
+    if len(raw_cols) != len(col_oids):
+        raise ValueError(f"Expected {len(col_oids)} columns per COPY row, got {len(raw_cols)}")
+    norm_cols = [_norm_copy_col(col, oid) for col, oid in zip(raw_cols, col_oids, strict=True)]
+    if all(nc is rc for nc, rc in zip(norm_cols, raw_cols, strict=True)):
+        return list(rows)
+    return list(zip(*norm_cols, strict=True))
