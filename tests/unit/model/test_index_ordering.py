@@ -69,72 +69,62 @@ def test_index_sort_orders_from_static_helpers_and_cols() -> None:
 
 
 def test_index_rejects_query_order_spec_invalid_items_and_bad_include() -> None:
-    with pytest.raises(pgd.SchemaLintError, match="does not accept OrderSpec"):
-
-        class OrderSpecIndex(pgd.Table, schema="public"):
-            order_spec_index_id: pgd.Col[int] = pgd.pk()
-            recorded_at: pgd.Col[str] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (pgd.Index(cls.recorded_at.desc()),)  # ty: ignore[invalid-argument-type]
-
-    with pytest.raises(TypeError, match="expects a Col descriptor or Expr"):
-        pgd.Index.col("nope")  # ty: ignore[invalid-argument-type]
-
-    with pytest.raises(TypeError, match=r"include=.*expects a sequence"):
-        pgd.Index(Dormitory.region_id, include=Dormitory.name)  # ty: ignore[invalid-argument-type]
-
-    with pytest.raises(TypeError, match=r"include=.*must be Col descriptors"):
-        pgd.Index(
-            Dormitory.region_id,
-            include=(pgd.func("lower", Dormitory.name),),  # ty: ignore[invalid-argument-type]
-        )
-
-    with pytest.raises(pgd.SchemaLintError, match="overlaps with index key"):
-
-        class OverlapIncludeIndex(pgd.Table, schema="public"):
-            overlap_include_index_id: pgd.Col[int] = pgd.pk()
-            code: pgd.Col[str] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (pgd.Index(cls.code, include=(cls.code,)),)
-
-    with pytest.raises(pgd.SchemaLintError, match="duplicate include column"):
-
-        class DupIncludeIndex(pgd.Table, schema="public"):
-            dup_include_index_id: pgd.Col[int] = pgd.pk()
-            code: pgd.Col[str] = pgd.col()
-            label: pgd.Col[str] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (pgd.Index(cls.code, include=(cls.label, cls.label)),)
-
-    with pytest.raises(pgd.SchemaLintError, match="does not belong"):
-
-        class ForeignIncludeIndex(pgd.Table, schema="public"):
-            foreign_include_index_id: pgd.Col[int] = pgd.pk()
-            code: pgd.Col[str] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (pgd.Index(cls.code, include=(Dormitory.name,)),)
-
-    with pytest.raises(ValueError, match="nulls_first=True and nulls_last=True"):
-
-        class BadMetric(pgd.Table, schema="public"):
-            bad_metric_id: pgd.Col[int] = pgd.pk()
-            recorded_at: pgd.Col[str] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (
-                    pgd.Index(
-                        pgd.Index.desc(cls.recorded_at, nulls_first=True, nulls_last=True),
-                    ),
-                )
+    for exc, match, fn in (
+        (TypeError, "expects a Col descriptor or Expr", lambda: pgd.Index.col("nope")),  # ty: ignore[invalid-argument-type]
+        (
+            TypeError,
+            r"include=.*expects a sequence",
+            lambda: pgd.Index(Dormitory.region_id, include=Dormitory.name),  # ty: ignore[invalid-argument-type]
+        ),
+        (
+            TypeError,
+            r"include=.*must be Col descriptors",
+            lambda: pgd.Index(Dormitory.region_id, include=(pgd.func("lower", Dormitory.name),)),  # ty: ignore[invalid-argument-type]
+        ),
+    ):
+        with pytest.raises(exc, match=match):
+            fn()
+    for exc, match, cols, con in (
+        (
+            pgd.SchemaLintError,
+            "does not accept OrderSpec",
+            {"recorded_at": pgd.Col[str]},
+            lambda c: (pgd.Index(c.recorded_at.desc()),),
+        ),
+        (
+            pgd.SchemaLintError,
+            "overlaps with index key",
+            {"code": pgd.Col[str]},
+            lambda c: (pgd.Index(c.code, include=(c.code,)),),
+        ),
+        (
+            pgd.SchemaLintError,
+            "duplicate include column",
+            {"code": pgd.Col[str], "label": pgd.Col[str]},
+            lambda c: (pgd.Index(c.code, include=(c.label, c.label)),),
+        ),
+        (
+            pgd.SchemaLintError,
+            "does not belong",
+            {"code": pgd.Col[str]},
+            lambda c: (pgd.Index(c.code, include=(Dormitory.name,)),),
+        ),
+        (
+            ValueError,
+            "nulls_first=True and nulls_last=True",
+            {"recorded_at": pgd.Col[str]},
+            lambda c: (
+                pgd.Index(pgd.Index.desc(c.recorded_at, nulls_first=True, nulls_last=True)),
+            ),
+        ),
+    ):
+        ns = {
+            "__annotations__": {"bad_ix_id": pgd.Col[int], **cols},
+            "bad_ix_id": pgd.pk(),
+            "__constraints__": classmethod(con),
+        }
+        with pytest.raises(exc, match=match):
+            type("BadIx", (pgd.Table,), ns, schema="public")
 
 
 def test_auto_ix_ident_opclasses_and_method_non_collision() -> None:
@@ -270,69 +260,27 @@ def test_cidr_inet_column_resolution_and_network_ops() -> None:
 @pytest.mark.parametrize(
     ("col_name", "ref_schema", "ref_table", "ref_col", "auto_index", "expected_auto_where"),
     [
-        pytest.param("auth_user_id", "auth", "auth_user", "id", True, None, id="non_null_full"),
-        pytest.param(
-            "owner_auth_user_id",
-            "auth",
-            "auth_user",
-            "id",
-            True,
-            "owner_auth_user_id IS NOT NULL",
-            id="nullable_partial",
-        ),
-        pytest.param(
-            "approver_auth_user_code",
-            "auth",
-            "auth_user",
-            "code",
-            False,
-            "NONE",
-            id="auto_index_disabled",
-        ),
-        pytest.param(
+        ("auth_user_id", "auth", "auth_user", "id", True, None),
+        ("owner_auth_user_id", "auth", "auth_user", "id", True, "owner_auth_user_id IS NOT NULL"),
+        ("approver_auth_user_code", "auth", "auth_user", "code", False, "NONE"),
+        (
             "legacy_customer_id",
             "legacy",
             "legacy_customer",
             "legacy_customer_id",
             True,
             "COVERED_BY_COMPOSITE_INDEX",
-            id="covered_by_composite_index",
         ),
-        pytest.param(
-            "unique_auth_user_id",
-            "auth",
-            "auth_user",
-            "id",
-            True,
-            "NONE",
-            id="covered_by_inline_unique",
-        ),
-        pytest.param(
-            "uq_auth_user_id",
-            "auth",
-            "auth_user",
-            "id",
-            True,
-            "NONE",
-            id="covered_by_table_unique",
-        ),
-        pytest.param(
-            "partial_auth_user_id",
-            "auth",
-            "auth_user",
-            "id",
-            True,
-            None,
-            id="partial_index_does_not_suppress_auto_index",
-        ),
-        pytest.param(
+        ("unique_auth_user_id", "auth", "auth_user", "id", True, "NONE"),
+        ("uq_auth_user_id", "auth", "auth_user", "id", True, "NONE"),
+        ("partial_auth_user_id", "auth", "auth_user", "id", True, None),
+        (
             "explicit_partial_auth_user_id",
             "auth",
             "auth_user",
             "id",
             True,
             "explicit_partial_auth_user_id IS NOT NULL",
-            id="explicit_matching_partial_deduplicated",
         ),
     ],
 )
@@ -530,68 +478,45 @@ def test_index_detail_formatting_and_mixed_expr_opclass_order_resolution() -> No
 @pytest.mark.parametrize(
     ("inline_index", "constraints_fn", "match_pat"),
     [
-        pytest.param(
-            True,
-            lambda cls: (pgd.Index(cls.code),),
-            "Duplicate index name",
-            id="inline_explicit_ix",
-        ),
-        pytest.param(
+        (True, lambda c: (pgd.Index(c.code),), "Duplicate index name"),
+        (
             False,
-            lambda cls: (pgd.Check(cls.num > 0), pgd.Check(cls.num > 0)),
+            lambda c: (pgd.Check(c.num > 0), pgd.Check(c.num > 0)),
             "Duplicate constraint name",
-            id="dup_check",
         ),
-        pytest.param(
+        (
             False,
-            lambda cls: (pgd.Exclude((cls.span, "&&")), pgd.Exclude((cls.span, "&&"))),
+            lambda c: (pgd.Exclude((c.span, "&&")), pgd.Exclude((c.span, "&&"))),
             "Duplicate constraint name",
-            id="dup_exclude",
         ),
-        pytest.param(
+        (
             False,
-            lambda cls: (
-                pgd.TemporalUnique(cls.num, cls.span),
-                pgd.TemporalUnique(cls.num, cls.span),
-            ),
+            lambda c: (pgd.TemporalUnique(c.num, c.span), pgd.TemporalUnique(c.num, c.span)),
             "Duplicate constraint name",
-            id="dup_temporal_unique",
         ),
-        pytest.param(
+        (False, lambda c: (pgd.TemporalUnique(c.span, c.num),), r"TemporalUnique.*range type"),
+        (False, lambda c: (pgd.Policy("bad_pol", using=c.num > 0),), r"__constraints__"),
+        (
             False,
-            lambda cls: (pgd.TemporalUnique(cls.span, cls.num),),
-            r"TemporalUnique.*requires a PostgreSQL range type",
-            id="temporal_non_range_trailing",
-        ),
-        pytest.param(
-            False,
-            lambda cls: (pgd.Policy("bad_pol", using=cls.num > 0),),
-            r"pg\.Policy\(\.\.\.\) cannot be returned from `__constraints__`",
-            id="policy_in_constraints",
-        ),
-        pytest.param(
-            False,
-            lambda cls: (
+            lambda c: (
                 pgd.TemporalForeignKey(
-                    (cls.resource_id, cls.num),
+                    (c.resource_id, c.num),
                     (ScheduleSlot.resource_id, ScheduleSlot.during),
                     on_delete=OnDelete.NO_ACTION,
                 ),
             ),
             r"TemporalForeignKey.*trailing local column",
-            id="period_fk_non_range_local",
         ),
-        pytest.param(
+        (
             False,
-            lambda cls: (
+            lambda c: (
                 pgd.TemporalForeignKey(
-                    (cls.resource_id, cls.span),
+                    (c.resource_id, c.span),
                     (ScheduleSlot.resource_id, ScheduleSlot.resource_id),
                     on_delete=OnDelete.NO_ACTION,
                 ),
             ),
             r"TemporalForeignKey.*trailing referenced column",
-            id="period_fk_non_range_ref",
         ),
     ],
 )

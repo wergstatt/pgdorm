@@ -75,83 +75,77 @@ def test_column_first_sugar_and_positional_constraints() -> None:
     )
 
 
+@pytest.mark.negative_guardrail
 def test_column_first_sugar_validation_errors() -> None:
-    with pytest.raises(pgd.SchemaLintError, match="positive int"):
-        pgd.MaxLen(0)
-    with pytest.raises(pgd.SchemaLintError, match="positive int"):
-        pgd.MaxLen(True)
-    with pytest.raises(pgd.SchemaLintError, match=">= 1"):
-        pgd.Numeric(0)
-    with pytest.raises(pgd.SchemaLintError, match="0 <= scale <= 5"):
-        pgd.Numeric(5, 6)
-    with pytest.raises(pgd.SchemaLintError, match="0 <= scale <= 5"):
-        pgd.Numeric(5, -1)
-    bad_defer: Any = "immediate"
-    with pytest.raises(TypeError, match="DeferMode"):
-        pgd.self_fk(defer=bad_defer, on_delete=pgd.enums.OnDelete.NO_ACTION)
-
-    with pytest.raises(TypeError, match="DeferMode"):
-        pgd.ForeignKey(
-            (DoorEvent.door_event_id,),
-            (DoorEvent.scanned_at,),
-            defer=bad_defer,
-            on_delete=pgd.enums.OnDelete.NO_ACTION,
-        )
-
-    with pytest.raises(pgd.SchemaLintError, match=r"MaxLen\(10\) only applies"):
-
-        class BadMaxLen(pgd.Table, schema="public"):
-            bad_max_len_id: pgd.Col[int] = pgd.pk()
-            n: pgd.Col[Annotated[int, pgd.MaxLen(10)]]
-
-    with pytest.raises(pgd.SchemaLintError, match=r"Numeric\(10\) only applies"):
-
-        class BadPrecision(pgd.Table, schema="public"):
-            bad_precision_id: pgd.Col[int] = pgd.pk()
-            s: pgd.Col[Annotated[str, pgd.Numeric(10, 2)]]
-
-    with pytest.raises(pgd.SchemaLintError, match="single-column primary key"):
-        pgd.fk(DoorEvent, on_delete=pgd.enums.OnDelete.NO_ACTION)
-
-    with pytest.raises(pgd.SchemaLintError, match="unknown column"):
-
-        class BadSelfFkCol(pgd.Table, schema="public"):
-            bad_self_fk_col_id: pgd.Col[int] = pgd.pk()
-            parent_id: pgd.Col[int | None] = pgd.self_fk(
-                target_col="nope", default=None, on_delete=pgd.enums.OnDelete.NO_ACTION
-            )
-
-    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
-        pgd.public_id(init=True)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
-        pgd.generated(init=True)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
-        pgd.created_at(init=True)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
-        pgd.updated_at(init=True)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.SchemaLintError, match=r"init=\.\.\.\) must be False"):
+    S, E, OD = pgd.SchemaLintError, pgd.enums, pgd.enums.OnDelete.NO_ACTION
+    for fn in (pgd.public_id, pgd.generated, pgd.created_at, pgd.updated_at):
+        with pytest.raises(S, match=r"init=\.\.\.\) must be False"):
+            fn(init=True)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(S, match=r"init=\.\.\.\) must be False"):
         pgd.discriminator(SpeciesType, init=True)  # ty: ignore[invalid-argument-type]
+    for fn_num, args, m in (
+        (pgd.MaxLen, (0,), "positive int"),
+        (pgd.MaxLen, (True,), "positive int"),
+        (pgd.Numeric, (0,), ">= 1"),
+        (pgd.Numeric, (5, 6), "0 <= scale <= 5"),
+        (pgd.Numeric, (5, -1), "0 <= scale <= 5"),
+    ):
+        num_ctor: Any = fn_num
+        with pytest.raises(S, match=m):
+            num_ctor(*args)
+    bd: Any = "immediate"
+    bs: Any = "a > 0"
+    de = DoorEvent.door_event_id
+    for exc, m, call in (
+        (TypeError, "DeferMode", lambda: pgd.self_fk(defer=bd, on_delete=OD)),
+        (
+            TypeError,
+            "DeferMode",
+            lambda: pgd.ForeignKey((de,), (DoorEvent.scanned_at,), defer=bd, on_delete=OD),
+        ),
+        (S, "single-column primary key", lambda: pgd.fk(DoorEvent, on_delete=OD)),
+        (TypeError, r"pg\.Check", lambda: pgd.Check(bs)),
+        (TypeError, r"pg\.Index", lambda: pgd.Index(de, where=bs)),
+        (TypeError, r"pg\.PartitionBy", lambda: pgd.PartitionBy.range(bs)),
+        (TypeError, r"pg\.Generated", lambda: pgd.Generated(bs, de)),
+        (TypeError, r"pg\.Generated", lambda: pgd.Generated(de, bs)),
+    ):
+        with pytest.raises(exc, match=m):
+            call()
 
-    with pytest.raises(pgd.SchemaLintError, match="single-column primary key"):
+    def _bad(m: str, n: str, ann: dict[str, Any], vals: dict[str, Any], **kw: Any) -> None:
+        with pytest.raises(S, match=m):
+            type(n, (pgd.Table,), {"__annotations__": ann, **vals}, **kw)
 
-        class BadSelfFkMultiPk(pgd.Table, temp=pgd.enums.OnCommit.DELETE_ROWS):
-            a: pgd.Col[int] = pgd.pk()
-            b: pgd.Col[int] = pgd.pk()
-            parent_id: pgd.Col[int | None] = pgd.self_fk(
-                default=None, on_delete=pgd.enums.OnDelete.NO_ACTION
-            )
-
-    bad_str: Any = "a > 0"
-    with pytest.raises(TypeError, match=r"pg\.Check"):
-        pgd.Check(bad_str)
-    with pytest.raises(TypeError, match=r"pg\.Index"):
-        pgd.Index(DoorEvent.door_event_id, where=bad_str)
-    with pytest.raises(TypeError, match=r"pg\.PartitionBy"):
-        pgd.PartitionBy.range(bad_str)
-    with pytest.raises(TypeError, match=r"pg\.Generated"):
-        pgd.Generated(bad_str, DoorEvent.door_event_id)
-    with pytest.raises(TypeError, match=r"pg\.Generated"):
-        pgd.Generated(DoorEvent.door_event_id, bad_str)
+    ci = pgd.Col[int]
+    _bad(
+        r"MaxLen\(10\) only applies",
+        "BadML",
+        {"bad_ml_id": ci, "n": pgd.Col[Annotated[int, pgd.MaxLen(10)]]},
+        {"bad_ml_id": pgd.pk()},
+        schema="public",
+    )
+    _bad(
+        r"Numeric\(10\) only applies",
+        "BadPr",
+        {"bad_pr_id": ci, "s": pgd.Col[Annotated[str, pgd.Numeric(10, 2)]]},
+        {"bad_pr_id": pgd.pk()},
+        schema="public",
+    )
+    _bad(
+        "unknown column",
+        "BadSf",
+        {"bad_sf_id": ci, "p": pgd.Col[int | None]},
+        {"bad_sf_id": pgd.pk(), "p": pgd.self_fk(target_col="nope", default=None, on_delete=OD)},
+        schema="public",
+    )
+    _bad(
+        "single-column primary key",
+        "BadMp",
+        {"a": ci, "b": ci, "p": pgd.Col[int | None]},
+        {"a": pgd.pk(), "b": pgd.pk(), "p": pgd.self_fk(default=None, on_delete=OD)},
+        temp=E.OnCommit.DELETE_ROWS,
+    )
 
 
 def test_constraint_name_exclude_and_schema_isolation() -> None:

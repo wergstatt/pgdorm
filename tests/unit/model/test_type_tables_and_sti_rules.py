@@ -155,43 +155,35 @@ def test_abstract_type_table_inheritance_overrides_and_guardrails() -> None:
         [AbstractSchemaTypeBase, AbstractUpperTypeBase, AbstractBareTypeBase, *reg.tables]
     )
 
-    with pytest.raises(pgd.SchemaLintError, match="cannot define enum members"):
+    import types
 
-        class AbstractWithMembers(pgd.TypeTable, schema="core", abstract=True):
-            A = 1
-
-    with pytest.raises(pgd.SchemaLintError, match="cannot specify `codes=`"):
-
-        class AbstractWithCodes(pgd.TypeTable, schema="core", codes={1: "a"}, abstract=True):
-            pass
-
-    with pytest.raises(pgd.SchemaLintError, match="reserved for pgdorm"):
-
-        class AbstractReserved(pgd.TypeTable, schema="_pgdm", abstract=True):
-            pass
-
-    with pytest.raises(
-        pgd.SchemaLintError,
-        match=r"cannot declare additional columns.*@property.*code_fn=.*pg\.Table",
+    for match, base, ns, kw in (
+        (
+            "cannot define enum members",
+            pgd.TypeTable,
+            {"A": 1},
+            {"schema": "core", "abstract": True},
+        ),
+        (
+            "cannot specify `codes=`",
+            pgd.TypeTable,
+            {},
+            {"schema": "core", "codes": {1: "a"}, "abstract": True},
+        ),
+        ("reserved for pgdorm", pgd.TypeTable, {}, {"schema": "_pgdm", "abstract": True}),
+        (
+            r"cannot declare additional columns.*@property.*code_fn=.*pg\.Table",
+            pgd.TypeTable,
+            {"__annotations__": {"extra": pgd.Col[str]}},
+            {"schema": "core", "abstract": True},
+        ),
+        (r'explicit `schema="\.\.\."` is required', AbstractBareTypeBase, {"A": 1}, {}),
+        ("must end with `Type`", AbstractSchemaTypeBase, {"A": 1}, {}),
     ):
-
-        class AbstractWithCol(pgd.TypeTable, schema="core", abstract=True):
-            extra: pgd.Col[str]
-
-    with pytest.raises(pgd.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
-
-        class MissingSchemaChildType(AbstractBareTypeBase):
-            A = 1
-
-    with pytest.raises(pgd.SchemaLintError, match="must end with `Type`"):
-
-        class MissingSuffixChild(AbstractSchemaTypeBase):
-            A = 1
-
+        with pytest.raises(pgd.SchemaLintError, match=match):
+            types.new_class("BadAbsTt", (base,), kw, lambda d, ns=ns: d.update(ns))
     with pytest.raises(pgd.SchemaLintError, match="at least one member"):
-
-        class EmptyChildType(AbstractSchemaTypeBase):
-            pass
+        types.new_class("EmptyChildType", (AbstractSchemaTypeBase,))
 
 
 def _assert_disc_lint_error(
@@ -371,79 +363,64 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
     assert ("ASC NULLS FIRST", "DESC NULLS LAST") in ord_tuples
     assert ("DESC NULLS LAST",) in ord_tuples
 
-    # 2. Wrong column name rejected for both explicit pg.fk(...) and auto-FK sugar.
-    with pytest.raises(pgd.SchemaLintError, match="must be named 'species_type_id'"):
-
-        class BadFkName(pgd.Table, schema="public"):
-            bad_fk_name_id: pgd.Col[int] = pgd.pk()
-            species_id: pgd.Col[SpeciesType] = pgd.fk(
-                SpeciesType, on_delete=pgd.enums.OnDelete.NO_ACTION
-            )
-
-    with pytest.raises(pgd.SchemaLintError, match="must be named 'species_type_id'"):
-
-        class BadAutoName(pgd.Table, schema="public"):
-            bad_auto_name_id: pgd.Col[int] = pgd.pk()
-            species: pgd.Col[SpeciesType]
-
-    # 3. Raw integer annotation rejected on TypeTable FK.
-    with pytest.raises(pgd.SchemaLintError, match=r"must be annotated with Col\[SpeciesType\]"):
-
-        class BadRawInt(pgd.Table, schema="public"):
-            bad_raw_int_id: pgd.Col[int] = pgd.pk()
-            species_type_id: pgd.Col[pgd.Int4] = pgd.fk(
-                SpeciesType, on_delete=pgd.enums.OnDelete.NO_ACTION
-            )
-
-    # 4. Table-level pg.ForeignKey targeting a TypeTable enforces exact name and Enum type.
-    with pytest.raises(pgd.SchemaLintError, match="must be named 'species_type_id'"):
-
-        class BadTableFkName(pgd.Table, schema="public"):
-            bad_table_fk_name_id: pgd.Col[int] = pgd.pk()
-            species_id: pgd.Col[pgd.Int4] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (
-                    pgd.ForeignKey(
-                        (cls.species_id,),
-                        (SpeciesType.pk,),
-                        on_delete=pgd.enums.OnDelete.NO_ACTION,
-                    ),
-                )
-
-    with pytest.raises(pgd.SchemaLintError, match=r"must be annotated with Col\[SpeciesType\]"):
-
-        class BadTableFkCol(pgd.Table, schema="public"):
-            bad_table_fk_col_id: pgd.Col[int] = pgd.pk()
-            species_type_id: pgd.Col[pgd.Int4] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (
-                    pgd.ForeignKey(
-                        (cls.species_type_id,),
-                        (SpeciesType.pk,),
-                        on_delete=pgd.enums.OnDelete.NO_ACTION,
-                    ),
-                )
-
-    # 4b. Redundant table-level ForeignKey on an auto-FK TypeTable column fails as duplicate name.
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate constraint name"):
-
-        class DupAutoAndTableTypeFk(pgd.Table, schema="public"):
-            dup_auto_and_table_type_fk_id: pgd.Col[int] = pgd.pk()
-            species_type_id: pgd.Col[SpeciesType]
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (
-                    pgd.ForeignKey(
-                        (cls.species_type_id,),
-                        (SpeciesType.pk,),
-                        on_delete=pgd.enums.OnDelete.RESTRICT,
-                    ),
-                )
+    # 2-4b. TypeTable FK name/type/duplicate lint errors
+    for match, col_name, ann, spec, con in (
+        (
+            "must be named 'species_type_id'",
+            "species_id",
+            SpeciesType,
+            pgd.fk(SpeciesType, on_delete=OnDelete.NO_ACTION),
+            None,
+        ),
+        ("must be named 'species_type_id'", "species", SpeciesType, pgd.col(), None),
+        (
+            r"must be annotated with Col\[SpeciesType\]",
+            "species_type_id",
+            pgd.Int4,
+            pgd.fk(SpeciesType, on_delete=OnDelete.NO_ACTION),
+            None,
+        ),
+        (
+            "must be named 'species_type_id'",
+            "species_id",
+            pgd.Int4,
+            pgd.col(),
+            lambda c: (
+                pgd.ForeignKey((c.species_id,), (SpeciesType.pk,), on_delete=OnDelete.NO_ACTION),
+            ),
+        ),
+        (
+            r"must be annotated with Col\[SpeciesType\]",
+            "species_type_id",
+            pgd.Int4,
+            pgd.col(),
+            lambda c: (
+                pgd.ForeignKey(
+                    (c.species_type_id,), (SpeciesType.pk,), on_delete=OnDelete.NO_ACTION
+                ),
+            ),
+        ),
+        (
+            "Duplicate constraint name",
+            "species_type_id",
+            SpeciesType,
+            pgd.col(),
+            lambda c: (
+                pgd.ForeignKey(
+                    (c.species_type_id,), (SpeciesType.pk,), on_delete=OnDelete.RESTRICT
+                ),
+            ),
+        ),
+    ):
+        ns_tt: dict[str, Any] = {
+            "__annotations__": {"bad_tt_fk_id": pgd.Col[int], col_name: pgd.Col[ann]},
+            "bad_tt_fk_id": pgd.pk(),
+            col_name: spec,
+        }
+        if con is not None:
+            ns_tt["__constraints__"] = classmethod(con)
+        with pytest.raises(pgd.SchemaLintError, match=match):
+            type("BadTtFk", (pgd.Table,), ns_tt, schema="public")
 
     # 5. Runtime DML on TypeTable is forbidden.
     tt_any: Any = SpeciesType
@@ -477,96 +454,37 @@ def test_abstract_mixin_diamond_and_private_fields() -> None:
 @pytest.mark.parametrize(
     ("action", "exc_cls", "match"),
     [
-        pytest.param(
-            lambda: _GUEST_ANY(email="a@herd.org", first_name="A", last_name="B", full_name="A B"),
+        (
+            lambda: _GUEST_ANY(email="a@h", first_name="A", last_name="B", full_name="X"),
             ValueError,
             "generated column",
-            id="assign-generated",
         ),
-        pytest.param(
+        (
             lambda: _PAYMENT_ANY(payment_method_type_id=PaymentMethodType.CARD),
             TypeError,
             "missing required argument",
-            id="missing-required",
         ),
-        pytest.param(
-            lambda: Payment.alias(""),
-            ValueError,
-            "non-empty string",
-            id="empty-alias",
-        ),
-        pytest.param(
+        (lambda: Payment.alias(""), ValueError, "non-empty string"),
+        (
             lambda: pgd.Create(SecurityDeskLog, logged_by="x", shift_code="S1"),
             TypeError,
             "abstract mixin",
-            id="create-abstract",
         ),
-        pytest.param(
-            lambda: pgd.Patch(SecurityDeskLog),
-            TypeError,
-            "abstract mixin",
-            id="patch-abstract",
-        ),
-        pytest.param(
+        (lambda: pgd.Patch(SecurityDeskLog), TypeError, "abstract mixin"),
+        (
             lambda: pgd.Create(Region, code="EU", name="Europe").nonexistent_field,
             AttributeError,
             "nonexistent_field",
-            id="create-bad-getattr",
         ),
-        pytest.param(
-            lambda: pgd.Create(Region, code="EU", name="Europe", bogus=1),
-            AttributeError,
-            "bogus",
-            id="create-unknown-kwarg",
-        ),
-        pytest.param(
-            lambda: pgd.Create(Region, code="EU", name=None),
-            TypeError,
-            "NOT NULL",
-            id="create-null-for-not-null",
-        ),
-        pytest.param(
-            lambda: pgd.Create(Region, code="EU").to_model(),
-            TypeError,
-            "missing required",
-            id="create-missing-required",
-        ),
-        pytest.param(
-            lambda: pgd.Patch(Region).nonexistent_field,
-            AttributeError,
-            "nonexistent_field",
-            id="patch-bad-getattr",
-        ),
-        pytest.param(
-            lambda: pgd.Patch(Region, bogus=1),
-            AttributeError,
-            "bogus",
-            id="patch-unknown-kwarg",
-        ),
-        pytest.param(
-            lambda: pgd.Patch(Region).set(Payment.booking_id, 1),
-            TypeError,
-            "does not belong to",
-            id="patch-wrong-table-col",
-        ),
-        pytest.param(
-            lambda: _PATCH_REGION_ANY.set(Region.name, None),
-            TypeError,
-            "NOT NULL",
-            id="patch-null-for-not-null",
-        ),
-        pytest.param(
-            lambda: TypeAdapter(pgd.Create),
-            TypeError,
-            r"Create\[T\]",
-            id="pydantic-unparam-create",
-        ),
-        pytest.param(
-            lambda: TypeAdapter(pgd.Patch),
-            TypeError,
-            r"Patch\[T\]",
-            id="pydantic-unparam-patch",
-        ),
+        (lambda: pgd.Create(Region, code="EU", name="Europe", bogus=1), AttributeError, "bogus"),
+        (lambda: pgd.Create(Region, code="EU", name=None), TypeError, "NOT NULL"),
+        (lambda: pgd.Create(Region, code="EU").to_model(), TypeError, "missing required"),
+        (lambda: pgd.Patch(Region).nonexistent_field, AttributeError, "nonexistent_field"),
+        (lambda: pgd.Patch(Region, bogus=1), AttributeError, "bogus"),
+        (lambda: pgd.Patch(Region).set(Payment.booking_id, 1), TypeError, "does not belong to"),
+        (lambda: _PATCH_REGION_ANY.set(Region.name, None), TypeError, "NOT NULL"),
+        (lambda: TypeAdapter(pgd.Create), TypeError, r"Create\[T\]"),
+        (lambda: TypeAdapter(pgd.Patch), TypeError, r"Patch\[T\]"),
     ],
 )
 def test_model_dto_and_pydantic_guardrails(

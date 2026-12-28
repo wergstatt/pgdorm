@@ -72,51 +72,56 @@ def test_registry_freeze_locks_sti_and_cti_against_late_registration(
         pgd.Registry(Region, Dormitory).freeze()
 
 
+def _bad_schema_tbl(
+    match: str,
+    cls_name: str,
+    base: type = pgd.Table,
+    cols: dict[str, tuple[Any, Any]] | None = None,
+    *,
+    constraints: Any = None,
+    **kw: Any,
+) -> None:
+    import types
+
+    pk = f"{''.join(f'_{c.lower()}' if c.isupper() else c for c in cls_name).lstrip('_')}_id"
+    c = cols or {}
+    ns: dict[str, Any] = (
+        {} if base is pgd.TypeTable else {"__annotations__": {pk: pgd.Col[int]}, pk: pgd.pk()}
+    )
+    if c:
+        if base is pgd.TypeTable:
+            ns.update({k: v[1] for k, v in c.items()})
+        else:
+            ns.setdefault("__annotations__", {}).update({k: v[0] for k, v in c.items()})
+            ns.update({k: v[1] for k, v in c.items()})
+    if constraints is not None:
+        ns["__constraints__"] = classmethod(constraints)
+    with pytest.raises(pgd.SchemaLintError, match=match):
+        types.new_class(cls_name, (base,), kw, lambda d: d.update(ns))
+
+
 def test_strict_naming_and_anti_duplication_guardrails(monkeypatch: pytest.MonkeyPatch) -> None:
-    # G1a: Explicit name= override forbidden
-    with pytest.raises(pgd.SchemaLintError, match="name="):
-
-        class Overridden(pgd.Table, name="custom_name", schema="public"):
-            custom_name_id: pgd.Col[int] = pgd.pk()
-
-    # G1b: Non-TypeTable ending in Type forbidden
-    with pytest.raises(pgd.SchemaLintError, match="TypeTable"):
-
-        class WidgetType(pgd.Table, schema="public"):
-            widget_type_id: pgd.Col[int] = pgd.pk()
-
-    # G1c: TypeTable NOT ending in Type forbidden
-    with pytest.raises(pgd.SchemaLintError, match="must end with `Type`"):
-
-        class MissingSuffix(pgd.TypeTable, schema="public"):
-            X = 1
-
-    # G6a: Reserved internal schema (`_pgdm`) forbidden for user tables
-    with pytest.raises(pgd.SchemaLintError, match="reserved"):
-
-        class UserLedger(pgd.Table, schema="_pgdm"):
-            user_ledger_id: pgd.Col[int] = pgd.pk()
-
-    # Duplicate index and constraint definitions on a single table
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate index name"):
-
-        class DupIdxTbl(pgd.Table, schema="public"):
-            dup_idx_tbl_id: pgd.Col[int] = pgd.pk()
-            a: pgd.Col[str] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (pgd.Index(cls.a), pgd.Index(cls.a))
-
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate constraint name"):
-
-        class DupConTbl(pgd.Table, schema="public"):
-            dup_con_tbl_id: pgd.Col[int] = pgd.pk()
-            a: pgd.Col[str] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (pgd.Unique(cls.a), pgd.Unique(cls.a))
+    s_col = {"a": (pgd.Col[str], pgd.col())}
+    _bad_schema_tbl("name=", "Overridden", name="custom_name", schema="public")
+    _bad_schema_tbl("TypeTable", "WidgetType", schema="public")
+    _bad_schema_tbl(
+        "must end with `Type`", "MissingSuffix", pgd.TypeTable, {"X": (int, 1)}, schema="public"
+    )
+    _bad_schema_tbl("reserved", "UserLedger", schema="_pgdm")
+    _bad_schema_tbl(
+        "Duplicate index name",
+        "DupIdxTbl",
+        cols=s_col,
+        constraints=lambda c: (pgd.Index(c.a), pgd.Index(c.a)),
+        schema="public",
+    )
+    _bad_schema_tbl(
+        "Duplicate constraint name",
+        "DupConTbl",
+        cols=s_col,
+        constraints=lambda c: (pgd.Unique(c.a), pgd.Unique(c.a)),
+        schema="public",
+    )
 
     # Different tables receive distinct auto-hashed index names
     assert Room.__pg_resolved_indexes__[0].name != FrontDeskNote.__pg_resolved_indexes__[0].name
@@ -494,73 +499,60 @@ def test_fk_naming_rule_exempts_read_only_and_temp_tables_in_every_fk_form() -> 
 
 
 def test_nullable_unique_requires_unique_nulls_and_emits_nulls_not_distinct() -> None:
-    with pytest.raises(pgd.SchemaLintError, match="UNIQUE on nullable column"):
-
-        class MissingNullsCol(pgd.Table, schema="public"):
-            missing_nulls_col_id: pgd.Col[int] = pgd.pk()
-            ext: pgd.Col[str | None] = pgd.col(unique=True, default=None)
-
+    cs, cs_n = pgd.Col[str], pgd.Col[str | None]
+    ab = {"a": (cs, pgd.col()), "b": (cs_n, pgd.col(default=None))}
+    _bad_schema_tbl(
+        "UNIQUE on nullable column",
+        "MissingNullsCol",
+        cols={"ext": (cs_n, pgd.col(unique=True, default=None))},
+        schema="public",
+    )
     bad_unique: Any = "distinct"
     with pytest.raises(TypeError, match="bool or UniqueNulls"):
         pgd.col(unique=bad_unique)
-
-    with pytest.raises(pgd.SchemaLintError, match="redundant when all UNIQUE columns are NOT NULL"):
-
-        class RedundantNullsNotNull(pgd.Table, schema="public"):
-            redundant_nulls_not_null_id: pgd.Col[int] = pgd.pk()
-            code: pgd.Col[str] = pgd.col(unique=pgd.enums.UniqueNulls.DISTINCT)
-
-    with pytest.raises(pgd.SchemaLintError, match="UNIQUE on nullable column"):
-
-        class MissingNullsTableUnique(pgd.Table, schema="public"):
-            missing_nulls_table_unique_id: pgd.Col[int] = pgd.pk()
-            a: pgd.Col[str]
-            b: pgd.Col[str | None] = pgd.col(default=None)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (pgd.Unique(cls.a, cls.b),)
-
-    with pytest.raises(pgd.SchemaLintError, match="UNIQUE on nullable column"):
-
-        class MissingNullsUniqueIndex(pgd.Table, schema="public"):
-            missing_nulls_unique_index_id: pgd.Col[int] = pgd.pk()
-            a: pgd.Col[str]
-            b: pgd.Col[str | None] = pgd.col(default=None)
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (pgd.Index(cls.a, cls.b, unique=True),)
+    _bad_schema_tbl(
+        "redundant when all UNIQUE columns are NOT NULL",
+        "RedundantNullsNotNull",
+        cols={"code": (cs, pgd.col(unique=pgd.enums.UniqueNulls.DISTINCT))},
+        schema="public",
+    )
+    _bad_schema_tbl(
+        "UNIQUE on nullable column",
+        "MissingNullsTableUnique",
+        cols=ab,
+        constraints=lambda c: (pgd.Unique(c.a, c.b),),
+        schema="public",
+    )
+    _bad_schema_tbl(
+        "UNIQUE on nullable column",
+        "MissingNullsUniqueIndex",
+        cols=ab,
+        constraints=lambda c: (pgd.Index(c.a, c.b, unique=True),),
+        schema="public",
+    )
 
 
 def test_pg18_keywords_and_non_snake_identifiers_rejected() -> None:
-    with pytest.raises(pgd.SchemaLintError, match="cannot use PostgreSQL keyword 'order'"):
-
-        class Order(pgd.Table, schema="public"):
-            order_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(pgd.SchemaLintError, match="cannot use PostgreSQL keyword 'user'"):
-
-        class User(pgd.Table, schema="public"):
-            user_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(pgd.SchemaLintError, match="cannot use PostgreSQL keyword 'time'"):
-
-        class BadTimeCol(pgd.Table, schema="public"):
-            bad_time_col_id: pgd.Col[int] = pgd.pk()
-            time: pgd.Col[str]
-
-    with pytest.raises(pgd.SchemaLintError, match="cannot use PostgreSQL keyword 'values'"):
-
-        class BadValuesCol(pgd.Table, schema="public"):
-            bad_values_col_id: pgd.Col[int] = pgd.pk()
-            values: pgd.Col[str]
-
-    with pytest.raises(pgd.SchemaLintError, match="lowercase snake_case"):
-
-        class BadUpperCol(pgd.Table, schema="public"):
-            bad_upper_col_id: pgd.Col[int] = pgd.pk()
-            CamelCol: pgd.Col[str]
+    _bad_schema_tbl("cannot use PostgreSQL keyword 'order'", "Order", schema="public")
+    _bad_schema_tbl("cannot use PostgreSQL keyword 'user'", "User", schema="public")
+    _bad_schema_tbl(
+        "cannot use PostgreSQL keyword 'time'",
+        "BadTimeCol",
+        cols={"time": (pgd.Col[str], pgd.col())},
+        schema="public",
+    )
+    _bad_schema_tbl(
+        "cannot use PostgreSQL keyword 'values'",
+        "BadValuesCol",
+        cols={"values": (pgd.Col[str], pgd.col())},
+        schema="public",
+    )
+    _bad_schema_tbl(
+        "lowercase snake_case",
+        "BadUpperCol",
+        cols={"CamelCol": (pgd.Col[str], pgd.col())},
+        schema="public",
+    )
 
 
 def test_schema_set_collision_check_sees_partial_auto_fk_index_names(
@@ -578,94 +570,78 @@ def test_schema_set_collision_check_sees_partial_auto_fk_index_names(
 
 
 def test_explicit_schema_required_on_concrete_tables_and_type_tables() -> None:
-    with pytest.raises(pgd.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
-
-        class NoSchemaTable(pgd.Table):
-            no_schema_table_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(pgd.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
-
-        class NoSchemaType(pgd.TypeTable):
-            A = 1
-
-    with pytest.raises(pgd.SchemaLintError, match=r'explicit `schema="\.\.\."` is required'):
-
-        class BlankSchemaTable(pgd.Table, schema="   "):
-            blank_schema_table_id: pgd.Col[int] = pgd.pk()
-
+    _bad_schema_tbl(r'explicit `schema="\.\.\."` is required', "NoSchemaTable")
+    _bad_schema_tbl(
+        r'explicit `schema="\.\.\."` is required', "NoSchemaType", pgd.TypeTable, {"A": (int, 1)}
+    )
+    _bad_schema_tbl(r'explicit `schema="\.\.\."` is required', "BlankSchemaTable", schema="   ")
     assert Region.__pg_schema__ == "core"
     assert StageGuestFeed.__pg_schema__ is None
 
 
+@pytest.mark.negative_guardrail
 def test_schema_validation_guardrails_and_sti_dispatch() -> None:
-    with pytest.raises(pgd.SchemaLintError, match="opclass"):
+    c_i, c_s, col = pgd.Col[int], pgd.Col[str], pgd.col()
+    bt, pk = pgd.SchemaLintError, "public"
+    with pytest.raises(bt, match="opclass"):
         pgd.Index.col(Region.code, opclass="text_pattern_ops) WHERE (1=1")
-
-    with pytest.raises(pgd.SchemaLintError, match="secret=True"):
-
-        class SecDef(pgd.Table, schema="public"):
-            sec_def_id: pgd.Col[int] = pgd.pk()
-            tok: pgd.Col[str] = pgd.col(secret=True, default="plain")
-
-    with pytest.raises(pgd.SchemaLintError, match="Mutable default"):
-
-        class MutDef(pgd.Table, schema="public"):
-            mut_def_id: pgd.Col[int] = pgd.pk()
-            buf: pgd.Col[bytes] = pgd.col(default=bytearray(b"x"))
-
-    with pytest.raises(pgd.SchemaLintError, match="at least one column"):
-
-        class EmptyPart(pgd.Table, schema="public"):
-            empty_part_id: pgd.Col[int] = pgd.pk()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (pgd.PartitionBy.range(),)
-
-    with pytest.raises(pgd.SchemaLintError, match="single table"):
-
-        class CrossFk(pgd.Table, schema="public"):
-            cross_fk_id: pgd.Col[int] = pgd.pk()
-            region_id: pgd.Col[int]
-            guest_id: pgd.Col[int]
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (
-                    pgd.ForeignKey(
-                        (cls.region_id, cls.guest_id),
-                        (Region.region_id, Guest.guest_id),
-                        on_delete=pgd.enums.OnDelete.CASCADE,
-                    ),
-                )
-
-    with pytest.raises(pgd.SchemaLintError, match="63-byte"):
-
-        class LongCol(pgd.Table, schema="public"):
-            long_col_id: pgd.Col[int] = pgd.pk()
-            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pgd.Col[str]
-            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pgd.Col[str]
-
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate constraint name"):
-
-        class LongArr(pgd.Table, schema="public"):
-            long_arr_id: pgd.Col[int] = pgd.pk()
-            matrix_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one: pgd.Col[list[list[int]]]
-            matrix_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: pgd.Col[list[list[int]]]
-
-    with pytest.raises(pgd.SchemaLintError, match="nullable"):
+    with pytest.raises(bt, match="secret=True"):
+        pgd.col(secret=True, default="plain")
+    _bad_schema_tbl(
+        "Mutable default",
+        "MutDef",
+        cols={"buf": (pgd.Col[bytes], pgd.col(default=bytearray(b"x")))},
+        schema=pk,
+    )
+    _bad_schema_tbl(
+        "at least one column",
+        "EmptyPart",
+        constraints=lambda _c: (pgd.PartitionBy.range(),),
+        schema=pk,
+    )
+    _bad_schema_tbl(
+        "single table",
+        "CrossFk",
+        cols={"region_id": (c_i, col), "guest_id": (c_i, col)},
+        constraints=lambda c: (
+            pgd.ForeignKey(
+                (c.region_id, c.guest_id),
+                (Region.region_id, Guest.guest_id),
+                on_delete=pgd.enums.OnDelete.CASCADE,
+            ),
+        ),
+        schema=pk,
+    )
+    p63, p51 = "a" * 63, "a" * 51
+    _bad_schema_tbl(
+        "63-byte", "LongCol", cols={f"{p63}_one": (c_s, col), f"{p63}_two": (c_s, col)}, schema=pk
+    )
+    _bad_schema_tbl(
+        "Duplicate constraint name",
+        "LongArr",
+        cols={
+            f"matrix_{p51}_one": (pgd.Col[list[list[int]]], col),
+            f"matrix_{p51}_two": (pgd.Col[list[list[int]]], col),
+        },
+        schema=pk,
+    )
+    with pytest.raises(bt, match="nullable"):
 
         class NullPk(pgd.Table, schema="public"):
             null_pk_id: pgd.Col[int | None] = pgd.pk()
 
-    with pytest.raises(pgd.SchemaLintError, match=r"more than one pg\.discriminator"):
-
-        class DualDisc(pgd.Table, schema="public"):
-            dual_disc_id: pgd.Col[int] = pgd.pk()
-            species_type_id: pgd.Col[SpeciesType] = pgd.discriminator(SpeciesType)
-            payment_method_type_id: pgd.Col[PaymentMethodType] = pgd.discriminator(
-                PaymentMethodType
-            )
+    _bad_schema_tbl(
+        r"more than one pg\.discriminator",
+        "DualDisc",
+        cols={
+            "species_type_id": (pgd.Col[SpeciesType], pgd.discriminator(SpeciesType)),
+            "payment_method_type_id": (
+                pgd.Col[PaymentMethodType],
+                pgd.discriminator(PaymentMethodType),
+            ),
+        },
+        schema=pk,
+    )
 
     with pytest.raises(ValueError, match="requires payment_method_type_id"):
         CardPayment(

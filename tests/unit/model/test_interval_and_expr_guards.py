@@ -95,37 +95,28 @@ def test_bool_and_null_operand_guards_on_columns_and_expressions() -> None:
         bool(pgd.lit(1))
 
     null_lit = pgd.lit(None)
+    pts, fn = Guest.peanut_points, Guest.first_name
     for bad in (None, null_lit):
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.peanut_points < cast(int, bad)
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.peanut_points <= cast(int, bad)
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.peanut_points > cast(int, bad)
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.peanut_points >= cast(int, bad)
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.peanut_points.between(cast(int, bad), 10)
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.peanut_points.not_between(1, cast(int, bad))
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.first_name.like(cast(str, bad))
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.first_name.ilike(cast(str, bad))
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.first_name.not_like(cast(str, bad))
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.first_name.not_ilike(cast(str, bad))
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.first_name.regex(cast(str, bad))
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.first_name.iregex(cast(str, bad))
-        with pytest.raises(TypeError, match="SQL NULL / None"):
-            _ = Guest.first_name.startswith(cast(str, bad))
-        with pytest.raises(TypeError, match="forbids None in literal values"):
-            _ = Guest.first_name.in_any([cast(str, bad)])
-        with pytest.raises(TypeError, match="forbids None in literal values"):
-            _ = Guest.first_name.ne_all([cast(str, bad)])
+        for expr_op in (
+            lambda b=bad: pts < cast(int, b),
+            lambda b=bad: pts <= cast(int, b),
+            lambda b=bad: pts > cast(int, b),
+            lambda b=bad: pts >= cast(int, b),
+            lambda b=bad: pts.between(cast(int, b), 10),
+            lambda b=bad: pts.not_between(1, cast(int, b)),
+            lambda b=bad: fn.like(cast(str, b)),
+            lambda b=bad: fn.ilike(cast(str, b)),
+            lambda b=bad: fn.not_like(cast(str, b)),
+            lambda b=bad: fn.not_ilike(cast(str, b)),
+            lambda b=bad: fn.regex(cast(str, b)),
+            lambda b=bad: fn.iregex(cast(str, b)),
+            lambda b=bad: fn.startswith(cast(str, b)),
+        ):
+            with pytest.raises(TypeError, match="SQL NULL / None"):
+                expr_op()
+        for arr_op in (fn.in_any, fn.ne_all):
+            with pytest.raises(TypeError, match="forbids None in literal values"):
+                arr_op([cast(str, bad)])
 
     for bare in ("abc", b"abc", bytearray(b"abc"), memoryview(b"abc")):
         with pytest.raises(TypeError, match="not a bare"):
@@ -324,26 +315,21 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
     assert "array_cat(" in pgd.compile(pgd.select_expr(untyped.array_cat([]))).sql
     from pgdorm import typing as pgt
 
-    with pytest.raises(TypeError, match="explicit Python or PG type"):
-        untyped.array_append(pgt.UntypedParamRef(name="p"))
-    with pytest.raises(TypeError, match="explicit Python or PG type"):
-        untyped.array_cat(pgt.UntypedParamRef(name="p"))
-
     # Guardrails: non-array column, NULL operands, bare str in array_cat, Setting operands.
-    with pytest.raises(TypeError, match="requires an array expression"):
-        cast(Any, Guest.first_name).array_append("x")
-    with pytest.raises(TypeError, match="SQL NULL / None"):
-        Room.amenities.array_append(cast(Any, None))
-    with pytest.raises(TypeError, match="SQL NULL / None"):
-        Room.amenities.array_cat(cast(Any, None))
-    with pytest.raises(TypeError, match="SQL NULL / None"):
-        Room.amenities.array_cat(cast(Any, ["ok", None]))
-    with pytest.raises(TypeError, match="expects a sequence or array expression"):
-        Room.amenities.array_cat(cast(Any, "oops"))
-    with pytest.raises(TypeError, match="expects a sequence or array expression"):
-        Room.amenities.array_cat(cast(Any, 123))
-    with pytest.raises(TypeError, match="Setting"):
-        Room.amenities.array_append(cast(Any, pgd.setting("app.tag", str)))
+    am = Room.amenities
+    for match, fn in (
+        ("explicit Python or PG type", lambda: untyped.array_append(pgt.UntypedParamRef(name="p"))),
+        ("explicit Python or PG type", lambda: untyped.array_cat(pgt.UntypedParamRef(name="p"))),
+        ("requires an array expression", lambda: cast(Any, Guest.first_name).array_append("x")),
+        ("SQL NULL / None", lambda: am.array_append(cast(Any, None))),
+        ("SQL NULL / None", lambda: am.array_cat(cast(Any, None))),
+        ("SQL NULL / None", lambda: am.array_cat(cast(Any, ["ok", None]))),
+        ("expects a sequence or array expression", lambda: am.array_cat(cast(Any, "oops"))),
+        ("expects a sequence or array expression", lambda: am.array_cat(cast(Any, 123))),
+        ("Setting", lambda: am.array_append(cast(Any, pgd.setting("app.tag", str)))),
+    ):
+        with pytest.raises(TypeError, match=match):
+            fn()
 
 
 def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
@@ -388,19 +374,27 @@ def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
     assert pgd.compile(pgd.select_expr(e_sub_like), search_path="tenant_a").sql
 
     # Guardrails: reject bare str, format_spec/conversion, None, unsupported types, Settings.
-    with pytest.raises(TypeError, match="PEP 750 t-string Template"):
-        pgd.concat_template(cast(Any, "SELECT 1"))
-    with pytest.raises(TypeError, match="PEP 750 t-string Template"):
-        Guest.email.like_template(cast(Any, "%admin%"))
-    with pytest.raises(ValueError, match="format specs"):
-        pgd.concat_template(t"{Guest.first_name!r}")
-    with pytest.raises(ValueError, match="format specs"):
-        Guest.email.like_template(t"{prefix:>10}%")
-    with pytest.raises(TypeError, match="SQL NULL / None"):
-        Guest.email.like_template(t"{none_val}%")
-    with pytest.raises(TypeError, match="interpolations must be str"):
-        Guest.email.ilike_template(t"{123}%")
-    with pytest.raises(TypeError, match="Col, Expr, ParamRef, or scalar"):
-        pgd.concat_template(t"{ {'bad': 1} }")
-    with pytest.raises(TypeError, match="Setting"):
-        pgd.concat_template(t"{pgd.setting('app.x', str)}")
+    for exc, match, fn in (
+        (
+            TypeError,
+            "PEP 750 t-string Template",
+            lambda: pgd.concat_template(cast(Any, "SELECT 1")),
+        ),
+        (
+            TypeError,
+            "PEP 750 t-string Template",
+            lambda: Guest.email.like_template(cast(Any, "%admin%")),
+        ),
+        (ValueError, "format specs", lambda: pgd.concat_template(t"{Guest.first_name!r}")),
+        (ValueError, "format specs", lambda: Guest.email.like_template(t"{prefix:>10}%")),
+        (TypeError, "SQL NULL / None", lambda: Guest.email.like_template(t"{none_val}%")),
+        (TypeError, "interpolations must be str", lambda: Guest.email.ilike_template(t"{123}%")),
+        (
+            TypeError,
+            "Col, Expr, ParamRef, or scalar",
+            lambda: pgd.concat_template(t"{ {'bad': 1} }"),
+        ),
+        (TypeError, "Setting", lambda: pgd.concat_template(t"{pgd.setting('app.x', str)}")),
+    ):
+        with pytest.raises(exc, match=match):
+            fn()

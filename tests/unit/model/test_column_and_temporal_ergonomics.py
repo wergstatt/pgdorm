@@ -436,89 +436,78 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
             (ScheduleSlot.during,),
             on_delete=OnDelete.NO_ACTION,
         )
-    with pytest.raises(pgd.SchemaLintError, match="trailing local column"):
-
-        class BadTfkLocal(pgd.Table, schema="ext"):
-            bad_tfk_local_id: pgd.Col[int] = pgd.pk()
-            resource_id: pgd.Col[int] = pgd.col()
-            during: pgd.Col[int] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (
-                    TemporalForeignKey(
-                        (cls.resource_id, cls.during),
-                        (ScheduleSlot.resource_id, ScheduleSlot.during),
-                        on_delete=OnDelete.NO_ACTION,
-                    ),
-                )
-
-    with pytest.raises(pgd.SchemaLintError, match="trailing referenced column"):
-
-        class BadTfkRef(pgd.Table, schema="ext"):
-            bad_tfk_ref_id: pgd.Col[int] = pgd.pk()
-            email: pgd.Col[str] = pgd.col()
-            first_name: pgd.Col[pgd.Range[date]] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (
-                    TemporalForeignKey(
-                        (cls.email, cls.first_name),
-                        (Guest.email, Guest.first_name),
-                        on_delete=OnDelete.NO_ACTION,
-                    ),
-                )
-
-    with pytest.raises(pgd.SchemaLintError, match="requires at least one"):
-        Exclude()
-    with pytest.raises(TypeError, match="2-tuples"):
-        Exclude(bad)
-    with pytest.raises(TypeError, match=r"operator must be str or pg\.InfixOp"):
-        Exclude((VectorDoc.embedding, bad))
-    with pytest.raises(TypeError, match=r"expects a pg\.Extension"):
-        ExternalPartition(bad, VectorDoc.embedding)
-    with pytest.raises(pgd.SchemaLintError, match="requires at least one column"):
-        ExternalPartition(TIMESCALEDB)
-    with pytest.raises(TypeError, match="Col descriptors or non-empty str"):
-        ExternalPartition(TIMESCALEDB, 123)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.SchemaLintError, match="unknown column"):
-
-        class BadExtPartUnknown(pgd.Table, schema="ext"):
-            bad_ext_part_unknown_id: pgd.Col[int] = pgd.pk()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (ExternalPartition(TIMESCALEDB, "missing_col"),)
-
-    with pytest.raises(
-        pgd.SchemaLintError, match="cannot combine PartitionBy and ExternalPartition"
+    for exc, m, fn in (
+        (pgd.SchemaLintError, "requires at least one", Exclude),
+        (TypeError, "2-tuples", lambda: Exclude(bad)),
+        (
+            TypeError,
+            r"operator must be str or pg\.InfixOp",
+            lambda: Exclude((VectorDoc.embedding, bad)),
+        ),
+        (
+            TypeError,
+            r"expects a pg\.Extension",
+            lambda: ExternalPartition(bad, VectorDoc.embedding),
+        ),
+        (
+            pgd.SchemaLintError,
+            "requires at least one column",
+            lambda: ExternalPartition(TIMESCALEDB),
+        ),
+        (
+            TypeError,
+            "Col descriptors or non-empty str",
+            lambda: ExternalPartition(TIMESCALEDB, 123),  # ty: ignore[invalid-argument-type]
+        ),
     ):
+        with pytest.raises(exc, match=m):
+            fn()
 
-        class BadBothPart(pgd.Table, schema="ext"):
-            bad_both_part_id: pgd.Col[int] = pgd.pk()
-            ts: pgd.Col[datetime] = pgd.partition_key()
+    def _be(m: str, n: str, pk: str, ann: dict[str, Any], c_fn: Any, **vals: Any) -> None:
+        ns: dict[str, Any] = {
+            "__annotations__": {pk: Col[int], **ann},
+            pk: pgd.pk(),
+            **vals,
+            "__constraints__": classmethod(c_fn),
+        }
+        with pytest.raises(pgd.SchemaLintError, match=m):
+            type(n, (pgd.Table,), ns, schema="ext")
 
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (
-                    ExternalPartition(TIMESCALEDB, cls.ts),
-                    pgd.PartitionBy.range(cls.ts),
-                )
-
-    with pytest.raises(pgd.SchemaLintError, match="multiple PartitionBy/ExternalPartition"):
-
-        class BadDupExtPart(pgd.Table, schema="ext"):
-            bad_dup_ext_part_id: pgd.Col[int] = pgd.pk()
-            ts: pgd.Col[datetime] = pgd.partition_key()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (
-                    pgd.PartitionBy.range(cls.ts),
-                    ExternalPartition(TIMESCALEDB, cls.ts),
-                )
-
+    na, ts_ep, pb = OnDelete.NO_ACTION, TIMESCALEDB, pgd.PartitionBy.range
+    sl, gu = ScheduleSlot, Guest
+    _be(
+        "trailing local column",
+        "BTL",
+        "btl_id",
+        {"r": Col[int], "d": Col[int]},
+        lambda c: (TemporalForeignKey((c.r, c.d), (sl.resource_id, sl.during), on_delete=na),),
+    )
+    _be(
+        "trailing referenced column",
+        "BTR",
+        "btr_id",
+        {"e": Col[str], "f": Col[pgd.Range[date]]},
+        lambda c: (TemporalForeignKey((c.e, c.f), (gu.email, gu.first_name), on_delete=na),),
+    )
+    _be(
+        "unknown column", "BEP", "bep_id", {}, lambda _c: (ExternalPartition(ts_ep, "missing_col"),)
+    )
+    _be(
+        "cannot combine PartitionBy and ExternalPartition",
+        "BBP",
+        "bbp_id",
+        {"ts": Col[datetime]},
+        lambda c: (ExternalPartition(ts_ep, c.ts), pb(c.ts)),
+        ts=pgd.partition_key(),
+    )
+    _be(
+        "multiple PartitionBy/ExternalPartition",
+        "BDP",
+        "bdp_id",
+        {"ts": Col[datetime]},
+        lambda c: (pb(c.ts), ExternalPartition(ts_ep, c.ts)),
+        ts=pgd.partition_key(),
+    )
     with pytest.raises(pgd.SchemaLintError, match=r"STI variant .* cannot declare Exclude"):
 
         class BadStiExclude(ExtItemBase, variant=ExtItemKindType.PRIMARY):

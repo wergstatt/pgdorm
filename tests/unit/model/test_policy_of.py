@@ -79,210 +79,123 @@ def test_policy_of_delegates_select_insert_delete_chaining_via_and_restrictive()
         pgd.Registry(DocumentNote, roles=(APP_ROLE,)).freeze()
 
 
+_PC = pgd.enums.PolicyCmd
+_OD = pgd.enums.OnDelete
+
+
+def _bad_pol_tbl(
+    match: str,
+    name: str,
+    pol_fn: Any,
+    *,
+    schema: str = "workspace",
+    cols: dict[str, tuple[Any, Any]] | None = None,
+) -> None:
+    pk = f"{''.join(f'_{ch.lower()}' if ch.isupper() else ch for ch in name).lstrip('_')}_id"
+    c = cols or {}
+    ns: dict[str, Any] = {
+        "__annotations__": {pk: pgd.Col[int], **{k: v[0] for k, v in c.items()}},
+        pk: pgd.pk(),
+        **{k: v[1] for k, v in c.items()},
+        "__policies__": classmethod(lambda cls: (pol_fn(cls),)),
+    }
+    with pytest.raises(pgd.SchemaLintError, match=match):
+        type(name, (pgd.Table,), ns, schema=schema)
+
+
 @pytest.mark.negative_guardrail
 def test_policy_of_guardrails_cycles_ambiguity_roles_and_fk_errors() -> None:
-    # Invalid policy_of arguments.
-    with pytest.raises(TypeError, match=r"concrete pg\.Table subclass"):
-        pgd.policy_of(cast(Any, "Document"))
-    with pytest.raises(TypeError, match=r"concrete pg\.Table subclass"):
-        pgd.policy_of(SpeciesType)
-    with pytest.raises(TypeError, match="cmd must be a PolicyCmd"):
-        pgd.policy_of(Document, cmd=cast(Any, "SELECT"))
-    with pytest.raises(TypeError, match=r"via=.*expects a Col descriptor"):
-        pgd.policy_of(Document, via=cast(Any, "document_id"))
-    with pytest.raises(pgd.SchemaLintError, match="does not accept aliased column"):
-        pgd.policy_of(Document, via=Document.alias("d").document_id)
-
-    # Clause rule enforcement still applies when passing PolicyOf.
-    with pytest.raises(pgd.SchemaLintError, match=r"PolicyCmd\.INSERT forbids `using`"):
-        pgd.Policy(
-            "bad_ins",
-            cmd=pgd.enums.PolicyCmd.INSERT,
-            using=pgd.policy_of(Document, cmd=pgd.enums.PolicyCmd.SELECT),
-        )
-
-    # Cyclic self-delegation rejected.
-    with pytest.raises(pgd.SchemaLintError, match=r"cyclic pg\.policy_of"):
-
-        class CyclicSelf(pgd.Table, schema="workspace"):
-            cyclic_self_id: pgd.Col[int] = pgd.pk()
-            parent_cyclic_self_id: pgd.Col[int | None] = pgd.self_fk(
-                on_delete=pgd.enums.OnDelete.SET_NULL
-            )
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy(
-                        "self_del",
-                        cmd=pgd.enums.PolicyCmd.SELECT,
-                        using=pgd.policy_of(cls, cmd=pgd.enums.PolicyCmd.SELECT),
-                    ),
-                )
-
-    # Same unqualified table name across schemas rejected cleanly.
-    def _define_same_name_child(ws_doc: type[pgd.Table]) -> None:
-        with pytest.raises(pgd.SchemaLintError, match="sharing unqualified name"):
-
-            class Document(pgd.Table, schema="other_ns"):
-                document_id: pgd.Col[int] = pgd.pk()
-                orig_document_id: pgd.Col[int] = pgd.fk(
-                    ws_doc, on_delete=pgd.enums.OnDelete.CASCADE
-                )
-
-                @classmethod
-                def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                    return (
-                        pgd.Policy(
-                            "same_name",
-                            cmd=pgd.enums.PolicyCmd.SELECT,
-                            using=pgd.policy_of(ws_doc, cmd=pgd.enums.PolicyCmd.SELECT),
-                        ),
-                    )
-
-    _define_same_name_child(Document)
-
-    # Missing FK, ambiguous FKs, wrong via= owner, non-FK via=.
-    with pytest.raises(pgd.SchemaLintError, match="found no foreign key"):
-
-        class NoFkChild(pgd.Table, schema="workspace"):
-            no_fk_child_id: pgd.Col[int] = pgd.pk()
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy(
-                        "no_fk",
-                        cmd=pgd.enums.PolicyCmd.SELECT,
-                        roles=(APP_ROLE,),
-                        using=pgd.policy_of(Document, cmd=pgd.enums.PolicyCmd.SELECT),
-                    ),
-                )
-
-    with pytest.raises(pgd.SchemaLintError, match="is ambiguous"):
-
-        class AmbigFkChild(pgd.Table, schema="workspace"):
-            ambig_fk_child_id: pgd.Col[int] = pgd.pk()
-            first_document_id: pgd.Col[int] = pgd.fk(Document, on_delete=pgd.enums.OnDelete.CASCADE)
-            second_document_id: pgd.Col[int] = pgd.fk(
-                Document, on_delete=pgd.enums.OnDelete.CASCADE
-            )
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy(
-                        "ambig_fk",
-                        cmd=pgd.enums.PolicyCmd.SELECT,
-                        roles=(APP_ROLE,),
-                        using=pgd.policy_of(Document, cmd=pgd.enums.PolicyCmd.SELECT),
-                    ),
-                )
-
-    with pytest.raises(pgd.SchemaLintError, match="does not belong to"):
-
-        class WrongViaOwner(pgd.Table, schema="workspace"):
-            wrong_via_owner_id: pgd.Col[int] = pgd.pk()
-            document_id: pgd.Col[int] = pgd.fk(Document, on_delete=pgd.enums.OnDelete.CASCADE)
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy(
-                        "bad_via_owner",
-                        cmd=pgd.enums.PolicyCmd.SELECT,
-                        roles=(APP_ROLE,),
-                        using=pgd.policy_of(
-                            Document, cmd=pgd.enums.PolicyCmd.SELECT, via=Guest.guest_id
-                        ),
-                    ),
-                )
-
-    with pytest.raises(pgd.SchemaLintError, match="is not a foreign key referencing"):
-
-        class NonFkVia(pgd.Table, schema="workspace"):
-            non_fk_via_id: pgd.Col[int] = pgd.pk()
-            label: pgd.Col[str]
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy(
-                        "bad_via_col",
-                        cmd=pgd.enums.PolicyCmd.SELECT,
-                        roles=(APP_ROLE,),
-                        using=pgd.policy_of(
-                            Document, cmd=pgd.enums.PolicyCmd.SELECT, via=cls.label
-                        ),
-                    ),
-                )
-
-    # No matching permissive policy for target cmd / role mismatch (including PUBLIC vs scoped).
-    with pytest.raises(pgd.SchemaLintError, match="found no matching permissive policy"):
-
-        class RoleMismatchChild(pgd.Table, schema="workspace"):
-            role_mismatch_child_id: pgd.Col[int] = pgd.pk()
-            document_id: pgd.Col[int] = pgd.fk(Document, on_delete=pgd.enums.OnDelete.CASCADE)
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy(
-                        "wrong_role",
-                        cmd=pgd.enums.PolicyCmd.INSERT,
-                        roles=(AUDITOR_ROLE,),
-                        with_check=pgd.policy_of(Document, cmd=pgd.enums.PolicyCmd.INSERT),
-                    ),
-                )
-
-    with pytest.raises(pgd.SchemaLintError, match="found no matching permissive policy"):
-
-        class PublicToScopedChild(pgd.Table, schema="workspace"):
-            public_to_scoped_child_id: pgd.Col[int] = pgd.pk()
-            document_id: pgd.Col[int] = pgd.fk(Document, on_delete=pgd.enums.OnDelete.CASCADE)
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy(
-                        "pub_mismatch",
-                        cmd=pgd.enums.PolicyCmd.INSERT,
-                        with_check=pgd.policy_of(Document, cmd=pgd.enums.PolicyCmd.INSERT),
-                    ),
-                )
-
-    # Parent has only a restrictive policy for UPDATE (no permissive policy).
-    with pytest.raises(pgd.SchemaLintError, match="found no matching permissive policy"):
-
-        class RestrictiveOnlyTarget(pgd.Table, schema="workspace"):
-            restrictive_only_target_id: pgd.Col[int] = pgd.pk()
-            document_id: pgd.Col[int] = pgd.fk(Document, on_delete=pgd.enums.OnDelete.CASCADE)
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy(
-                        "no_permissive_upd",
-                        cmd=pgd.enums.PolicyCmd.UPDATE,
-                        roles=(APP_ROLE,),
-                        using=pgd.policy_of(Document, cmd=pgd.enums.PolicyCmd.UPDATE),
-                    ),
-                )
-
-    # Parent has no policies at all.
-    with pytest.raises(pgd.SchemaLintError, match="found no matching permissive policy"):
-
-        class MemberChild(pgd.Table, schema="workspace"):
-            member_child_id: pgd.Col[int] = pgd.pk()
-            member_id: pgd.Col[int] = pgd.fk(Member, on_delete=pgd.enums.OnDelete.CASCADE)
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy(
-                        "no_parent_pol",
-                        cmd=pgd.enums.PolicyCmd.SELECT,
-                        roles=(APP_ROLE,),
-                        using=pgd.policy_of(Member, cmd=pgd.enums.PolicyCmd.SELECT),
-                    ),
-                )
+    doc_fk = (pgd.Col[int], pgd.fk(Document, on_delete=_OD.CASCADE))
+    for exc, match, fn in (
+        (TypeError, r"concrete pg\.Table subclass", lambda: pgd.policy_of(cast(Any, "Document"))),
+        (TypeError, r"concrete pg\.Table subclass", lambda: pgd.policy_of(SpeciesType)),
+        (TypeError, "cmd must be a PolicyCmd", lambda: pgd.policy_of(Document, cmd=cast(Any, "S"))),
+        (TypeError, r"via=.*Col descriptor", lambda: pgd.policy_of(Document, via=cast(Any, "id"))),
+        (
+            pgd.SchemaLintError,
+            "aliased",
+            lambda: pgd.policy_of(Document, via=Document.alias("d").document_id),
+        ),
+        (
+            pgd.SchemaLintError,
+            r"INSERT forbids",
+            lambda: pgd.Policy("b", cmd=_PC.INSERT, using=pgd.policy_of(Document, cmd=_PC.SELECT)),
+        ),
+    ):
+        with pytest.raises(exc, match=match):
+            fn()
+    p_sel = pgd.policy_of(Document, cmd=_PC.SELECT)
+    p_ins = pgd.policy_of(Document, cmd=_PC.INSERT)
+    p_upd = pgd.policy_of(Document, cmd=_PC.UPDATE)
+    _bad_pol_tbl(
+        r"cyclic pg\.policy_of",
+        "CyclicSelf",
+        lambda c: pgd.Policy("s", cmd=_PC.SELECT, using=pgd.policy_of(c, cmd=_PC.SELECT)),
+        cols={"parent_cyclic_self_id": (pgd.Col[int | None], pgd.self_fk(on_delete=_OD.SET_NULL))},
+    )
+    _bad_pol_tbl(
+        "sharing unqualified name",
+        "Document",
+        lambda _c: pgd.Policy("s", cmd=_PC.SELECT, using=p_sel),
+        schema="other_ns",
+        cols={"orig_document_id": doc_fk},
+    )
+    _bad_pol_tbl(
+        "found no foreign key",
+        "NoFkChild",
+        lambda _c: pgd.Policy("s", cmd=_PC.SELECT, roles=(APP_ROLE,), using=p_sel),
+    )
+    _bad_pol_tbl(
+        "is ambiguous",
+        "AmbigFkChild",
+        lambda _c: pgd.Policy("s", cmd=_PC.SELECT, roles=(APP_ROLE,), using=p_sel),
+        cols={"first_document_id": doc_fk, "second_document_id": doc_fk},
+    )
+    _bad_pol_tbl(
+        "does not belong to",
+        "WrongViaOwner",
+        lambda _c: pgd.Policy(
+            "s",
+            cmd=_PC.SELECT,
+            roles=(APP_ROLE,),
+            using=pgd.policy_of(Document, cmd=_PC.SELECT, via=Guest.guest_id),
+        ),
+        cols={"document_id": doc_fk},
+    )
+    _bad_pol_tbl(
+        "is not a foreign key referencing",
+        "NonFkVia",
+        lambda c: pgd.Policy(
+            "s",
+            cmd=_PC.SELECT,
+            roles=(APP_ROLE,),
+            using=pgd.policy_of(Document, cmd=_PC.SELECT, via=c.label),
+        ),
+        cols={"label": (pgd.Col[str], pgd.col())},
+    )
+    _bad_pol_tbl(
+        "found no matching permissive policy",
+        "RoleMismatchChild",
+        lambda _c: pgd.Policy("s", cmd=_PC.INSERT, roles=(AUDITOR_ROLE,), with_check=p_ins),
+        cols={"document_id": doc_fk},
+    )
+    _bad_pol_tbl(
+        "found no matching permissive policy",
+        "PublicToScopedChild",
+        lambda _c: pgd.Policy("s", cmd=_PC.INSERT, with_check=p_ins),
+        cols={"document_id": doc_fk},
+    )
+    _bad_pol_tbl(
+        "found no matching permissive policy",
+        "RestrictiveOnlyTarget",
+        lambda _c: pgd.Policy("s", cmd=_PC.UPDATE, roles=(APP_ROLE,), using=p_upd),
+        cols={"document_id": doc_fk},
+    )
+    _bad_pol_tbl(
+        "found no matching permissive policy",
+        "MemberChild",
+        lambda _c: pgd.Policy(
+            "s", cmd=_PC.SELECT, roles=(APP_ROLE,), using=pgd.policy_of(Member, cmd=_PC.SELECT)
+        ),
+        cols={"member_id": (pgd.Col[int], pgd.fk(Member, on_delete=_OD.CASCADE))},
+    )

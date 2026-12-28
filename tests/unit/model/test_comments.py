@@ -121,25 +121,24 @@ def test_table_and_type_table_comments_ir_ddl_erd_and_validation() -> None:
     plain_js = TypeAdapter(AuthUser).json_schema()
     assert "description" not in plain_js
 
-    with pytest.raises(pgd.SchemaLintError, match="empty string comment"):
-
-        class EmptyTableComment(pgd.Table, schema="app", comment=""):
-            empty_table_comment_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(pgd.SchemaLintError, match="NUL bytes"):
-
-        class NulTableComment(pgd.Table, schema="app", comment="bad\0"):
-            nul_table_comment_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(pgd.SchemaLintError, match="empty string comment"):
-
-        class EmptyTypeTableCommentType(pgd.TypeTable, schema="app", comment=""):
-            A = 1
-
-    with pytest.raises(pgd.SchemaLintError, match="NUL bytes"):
-
-        class NulTypeTableCommentType(pgd.TypeTable, schema="app", comment="a\0b"):
-            A = 1
+    for match, base, ns, comment in (
+        (
+            "empty string comment",
+            pgd.Table,
+            {"__annotations__": {"bad_c_id": pgd.Col[int]}, "bad_c_id": pgd.pk()},
+            "",
+        ),
+        (
+            "NUL bytes",
+            pgd.Table,
+            {"__annotations__": {"bad_c_id": pgd.Col[int]}, "bad_c_id": pgd.pk()},
+            "bad\0",
+        ),
+        ("empty string comment", pgd.TypeTable, {"A": 1}, ""),
+        ("NUL bytes", pgd.TypeTable, {"A": 1}, "a\0b"),
+    ):
+        with pytest.raises(pgd.SchemaLintError, match=match):
+            type("BadCmtType", (base,), ns, schema="app", comment=comment)
 
 
 def test_compiled_ddl_comment_helpers_and_ir_guardrails() -> None:

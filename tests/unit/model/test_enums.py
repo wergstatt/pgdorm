@@ -14,67 +14,64 @@ from tests.test_support.dorm import Region, StageGuestFeed
 
 
 @pytest.mark.unit
+@pytest.mark.negative_guardrail
 def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
-    bad: Any = "cascade"
-    with pytest.raises(TypeError, match="OnDelete"):
-        pgd.fk(Region, on_delete=bad)
-    with pytest.raises(TypeError, match="OnDelete"):
-        pgd.self_fk(on_delete=bad)
-    with pytest.raises(TypeError, match="OnDelete"):
-        pgd.ForeignKey((Region.code,), (Region.region_id,), on_delete=bad)
-
-    bad_commit: Any = "drop"
-    with pytest.raises(TypeError, match="OnCommit"):
-
-        class BadTemp(pgd.Table, temp=bad_commit):
-            code: pgd.Col[str]
-
-    with pytest.raises(TypeError, match="OnCommit"):
-
-        class BadTempBool(pgd.Table, temp=True):
-            code: pgd.Col[str]
-
-    bad_defer: Any = "deferred"
-    with pytest.raises(TypeError, match="DeferMode"):
-        pgd.fk(Region, on_delete=pgd.enums.OnDelete.NO_ACTION, defer=bad_defer)
-    with pytest.raises(TypeError, match="DeferMode"):
-        pgd.self_fk(on_delete=pgd.enums.OnDelete.NO_ACTION, defer=bad_defer)
-    with pytest.raises(TypeError, match="DeferMode"):
-        pgd.ForeignKey(
-            (Region.code,),
-            (Region.region_id,),
-            on_delete=pgd.enums.OnDelete.NO_ACTION,
-            defer=bad_defer,
-        )
-
-    bad_gen: Any = "stored"
-    with pytest.raises(TypeError, match="GeneratedMode"):
-        pgd.generated(mode=bad_gen)
-
-    bad_part: Any = "range"
-    with pytest.raises(TypeError, match="PartitionStrategy"):
-        pgd.PartitionBy(strategy=bad_part, columns=("code",))
-
-    bad_join: Any = "left"
-    with pytest.raises(TypeError, match="JoinKind"):
-        pgd.select(Region).join(Region, kind=bad_join)
-    with pytest.raises(TypeError, match="LateralJoinKind"):
-        pgd.select(Region).join_lateral(pgd.lateral(pgd.select(Region), alias="lat"), kind=bad_join)
-
-    bad_pool: Any = "direct"
-    with pytest.raises(TypeError, match="PoolMode"):
-        compile_stage_batch(StageGuestFeed, [], pool_mode=bad_pool)
-
-    bad_lock: Any = "update"
-    with pytest.raises(TypeError, match="RowLockMode"):
-        pgd.insert(Region).values(Region(code="a", name="A")).on_conflict_do_select(
-            Region.code, for_lock=bad_lock
-        )
-
-    bad_search: Any = "depth"
-    with pytest.raises(TypeError, match="SearchOrder"):
-        pgd.SearchClause(order=bad_search, by=("code",), set_col="ord")
-
+    b_od: Any = "cascade"
+    b_cm: Any = "drop"
+    b_df: Any = "deferred"
+    b_gn: Any = "stored"
+    b_pt: Any = "range"
+    b_jn: Any = "left"
+    b_pl: Any = "direct"
+    b_lk: Any = "update"
+    b_sr: Any = "depth"
+    b_un: Any = "rows"
+    na = pgd.enums.OnDelete.NO_ACTION
+    for match, fn in (
+        ("OnDelete", lambda: pgd.fk(Region, on_delete=b_od)),
+        ("OnDelete", lambda: pgd.self_fk(on_delete=b_od)),
+        ("OnDelete", lambda: pgd.ForeignKey((Region.code,), (Region.region_id,), on_delete=b_od)),
+        (
+            "OnCommit",
+            lambda: type(
+                "BadTemp", (pgd.Table,), {"__annotations__": {"code": pgd.Col[str]}}, temp=b_cm
+            ),
+        ),
+        (
+            "OnCommit",
+            lambda: type(
+                "BadTempBool", (pgd.Table,), {"__annotations__": {"code": pgd.Col[str]}}, temp=True
+            ),
+        ),
+        ("DeferMode", lambda: pgd.fk(Region, on_delete=na, defer=b_df)),
+        ("DeferMode", lambda: pgd.self_fk(on_delete=na, defer=b_df)),
+        (
+            "DeferMode",
+            lambda: pgd.ForeignKey((Region.code,), (Region.region_id,), on_delete=na, defer=b_df),
+        ),
+        ("GeneratedMode", lambda: pgd.generated(mode=b_gn)),
+        ("PartitionStrategy", lambda: pgd.PartitionBy(strategy=b_pt, columns=("code",))),
+        ("JoinKind", lambda: pgd.select(Region).join(Region, kind=b_jn)),
+        (
+            "LateralJoinKind",
+            lambda: pgd.select(Region).join_lateral(
+                pgd.lateral(pgd.select(Region), alias="lat"), kind=b_jn
+            ),
+        ),
+        ("PoolMode", lambda: compile_stage_batch(StageGuestFeed, [], pool_mode=b_pl)),
+        (
+            "RowLockMode",
+            lambda: (
+                pgd.insert(Region)
+                .values(Region(code="a", name="A"))
+                .on_conflict_do_select(Region.code, for_lock=b_lk)
+            ),
+        ),
+        ("SearchOrder", lambda: pgd.SearchClause(order=b_sr, by=("code",), set_col="ord")),
+        ("FrameUnits", lambda: pgt.WindowFrame(units=b_un)),
+    ):
+        with pytest.raises(TypeError, match=match):
+            fn()
     valid_cte = pgd.recursive_cte(
         "r",
         pgd.select(Region),
@@ -84,10 +81,6 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
     assert valid_cte.search == pgd.SearchClause(
         order=pgd.enums.SearchOrder.DEPTH, by=("code",), set_col="ord"
     )
-
-    bad_units: Any = "rows"
-    with pytest.raises(TypeError, match="FrameUnits"):
-        pgt.WindowFrame(units=bad_units)
 
 
 @pytest.mark.unit

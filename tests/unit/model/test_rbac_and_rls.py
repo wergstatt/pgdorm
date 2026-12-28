@@ -64,6 +64,7 @@ def test_rbac_enums_and_facade_identity() -> None:
 
 
 def test_role_and_grant_ergonomics_and_validation() -> None:
+    s_err = pgd.SchemaLintError
     g_schema = pgd.Grant.schema("workspace")
     assert g_schema.kind == "schema"
     assert g_schema.schema_name == "workspace"
@@ -121,69 +122,78 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
     assert hash(extended) == hash(pgd.Role("app_reader", grants=(g_schema, g_table)))
 
     # Role name & grant validation errors
-    with pytest.raises(TypeError, match="Role name must be a str"):
-        pgd.Role(_any(42))
-    for reserved in (
-        "public",
-        "PUBLIC",
-        "pg_read_all_data",
-        "_pgdm",
-        "_pgdm_admin",
+    g_u, g_s, g_d = (
+        pgd.enums.Privilege.USAGE,
+        pgd.enums.Privilege.SELECT,
+        pgd.enums.Privilege.DELETE,
+    )
+    for exc, match, fn in (
+        (TypeError, "Role name must be a str", lambda: pgd.Role(_any(42))),
+        (s_err, None, lambda: pgd.Role("public")),
+        (s_err, None, lambda: pgd.Role("PUBLIC")),
+        (s_err, None, lambda: pgd.Role("pg_read_all_data")),
+        (s_err, None, lambda: pgd.Role("_pgdm")),
+        (s_err, None, lambda: pgd.Role("_pgdm_admin")),
+        (s_err, "PostgreSQL keyword", lambda: pgd.Role("select")),
+        (s_err, "lowercase snake_case", lambda: pgd.Role("AppUser")),
+        (TypeError, r"pg\.Grant instances", lambda: pgd.Role("r", grants=_any(("bad",)))),
+        (TypeError, r"pg\.Grant instances", lambda: base_role.grant(_any("bad"))),
+        (
+            s_err,
+            "Unsupported Grant kind",
+            lambda: pgd.Grant(kind=_any("x"), schema_name="workspace", privileges=(g_u,)),
+        ),
+        (
+            s_err,
+            "non-empty table_name",
+            lambda: pgd.Grant(kind="table", schema_name="workspace", privileges=(g_s,)),
+        ),
+        (
+            s_err,
+            "cannot specify `table_name=`",
+            lambda: pgd.Grant(
+                kind="schema", schema_name="workspace", table_name="w", privileges=(g_u,)
+            ),
+        ),
+        (TypeError, "Grant schema must be a str", lambda: pgd.Grant.schema(_any(123))),
+        (s_err, "'_pgdm' is reserved", lambda: pgd.Grant.schema("_pgdm")),
+        (s_err, "'pg_' prefix", lambda: pgd.Grant.schema("pg_catalog")),
+        (TypeError, "not str", lambda: pgd.Grant.schema("workspace", privileges=_any("USAGE"))),
+        (
+            TypeError,
+            "Privilege enum member",
+            lambda: pgd.Grant.schema("workspace", privileges=_any(("USAGE",))),
+        ),
+        (s_err, "Invalid table privilege", lambda: pgd.Grant.table(Workspace, privileges=(g_u,))),
+        (
+            s_err,
+            "Invalid schema privilege",
+            lambda: pgd.Grant.schema("workspace", privileges=(g_d,)),
+        ),
+        (
+            s_err,
+            "Invalid sequences privilege",
+            lambda: pgd.Grant.sequences("workspace", privileges=(g_d,)),
+        ),
+        (
+            s_err,
+            "requires at least one Privilege",
+            lambda: pgd.Grant.tables("workspace", privileges=()),
+        ),
+        (s_err, r"concrete pg\.Table or pg\.TypeTable", lambda: pgd.Grant.table(_any("workspace"))),
+        (s_err, r"concrete pg\.Table or pg\.TypeTable", lambda: pgd.Grant.table(_any(int))),
+        (s_err, r"concrete pg\.Table or pg\.TypeTable", lambda: pgd.Grant.table(_any(pgd.Table))),
+        (
+            s_err,
+            r"concrete pg\.Table or pg\.TypeTable",
+            lambda: pgd.Grant.table(_any(pgd.TypeTable)),
+        ),
+        (s_err, "abstract table", lambda: pgd.Grant.table(SecurityDeskLog)),
+        (s_err, "temporary table", lambda: pgd.Grant.table(StageGuestFeed)),
+        (s_err, "read_only=True", lambda: pgd.Grant.table(DoorEventDefault)),
     ):
-        with pytest.raises(pgd.SchemaLintError):
-            pgd.Role(reserved)
-    with pytest.raises(pgd.SchemaLintError, match="PostgreSQL keyword"):
-        pgd.Role("select")
-    with pytest.raises(pgd.SchemaLintError, match="lowercase snake_case"):
-        pgd.Role("AppUser")
-    with pytest.raises(TypeError, match=r"pg\.Grant instances"):
-        pgd.Role("app_reader", grants=_any(("not-a-grant",)))
-    with pytest.raises(TypeError, match=r"pg\.Grant instances"):
-        base_role.grant(_any("not-a-grant"))
-
-    # Grant validation errors
-    with pytest.raises(pgd.SchemaLintError, match="Unsupported Grant kind"):
-        pgd.Grant(
-            kind=_any("bogus"), schema_name="workspace", privileges=(pgd.enums.Privilege.USAGE,)
-        )
-    with pytest.raises(pgd.SchemaLintError, match="non-empty table_name"):
-        pgd.Grant(kind="table", schema_name="workspace", privileges=(pgd.enums.Privilege.SELECT,))
-    with pytest.raises(pgd.SchemaLintError, match="cannot specify `table_name=`"):
-        pgd.Grant(
-            kind="schema",
-            schema_name="workspace",
-            table_name="workspace",
-            privileges=(pgd.enums.Privilege.USAGE,),
-        )
-    with pytest.raises(TypeError, match="Grant schema must be a str"):
-        pgd.Grant.schema(_any(123))
-    with pytest.raises(pgd.SchemaLintError, match="'_pgdm' is reserved"):
-        pgd.Grant.schema("_pgdm")
-    with pytest.raises(pgd.SchemaLintError, match="'pg_' prefix"):
-        pgd.Grant.schema("pg_catalog")
-    with pytest.raises(TypeError, match="not str"):
-        pgd.Grant.schema("workspace", privileges=_any("USAGE"))
-    with pytest.raises(TypeError, match="Privilege enum member"):
-        pgd.Grant.schema("workspace", privileges=_any(("USAGE",)))
-    with pytest.raises(pgd.SchemaLintError, match="Invalid table privilege"):
-        pgd.Grant.table(Workspace, privileges=(pgd.enums.Privilege.USAGE,))
-    with pytest.raises(pgd.SchemaLintError, match="Invalid schema privilege"):
-        pgd.Grant.schema("workspace", privileges=(pgd.enums.Privilege.DELETE,))
-    with pytest.raises(pgd.SchemaLintError, match="Invalid sequences privilege"):
-        pgd.Grant.sequences("workspace", privileges=(pgd.enums.Privilege.DELETE,))
-    with pytest.raises(pgd.SchemaLintError, match="requires at least one Privilege"):
-        pgd.Grant.tables("workspace", privileges=())
-
-    # Grant.table rejections
-    for bad_tbl in ("workspace", int, pgd.Table, pgd.TypeTable):
-        with pytest.raises(pgd.SchemaLintError, match=r"concrete pg\.Table or pg\.TypeTable"):
-            pgd.Grant.table(_any(bad_tbl))
-    with pytest.raises(pgd.SchemaLintError, match="abstract table"):
-        pgd.Grant.table(SecurityDeskLog)
-    with pytest.raises(pgd.SchemaLintError, match="temporary table"):
-        pgd.Grant.table(StageGuestFeed)
-    with pytest.raises(pgd.SchemaLintError, match="read_only=True"):
-        pgd.Grant.table(DoorEventDefault)
+        with pytest.raises(exc, match=match):
+            fn()
 
 
 def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
@@ -239,127 +249,111 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
     assert SpeciesType.__pg_resolved_policies__ == ()
 
     # Policy constructor validation errors
-    with pytest.raises(TypeError, match="Policy name must be a str"):
-        pgd.Policy(_any(123), using=Document.is_public)
-    with pytest.raises(pgd.SchemaLintError, match="lowercase snake_case"):
-        pgd.Policy("BadPolicy", using=Document.is_public)
-    with pytest.raises(TypeError, match="PolicyCmd enum member"):
-        pgd.Policy("good_name", cmd=_any("SELECT"), using=Document.is_public)
-    with pytest.raises(TypeError, match=r"permissive=.*must be a bool"):
-        pgd.Policy("good_name", permissive=_any("yes"), using=Document.is_public)
-    with pytest.raises(TypeError, match="sequence of Role or str"):
-        pgd.Policy("good_name", roles=_any("app_user"), using=Document.is_public)
-    with pytest.raises(TypeError, match="sequence of Role or str"):
-        pgd.Policy("good_name", roles=_any(APP_ROLE), using=Document.is_public)
-    with pytest.raises(TypeError, match="entries must be Role or str"):
-        pgd.Policy("good_name", roles=_any((123,)), using=Document.is_public)
-    with pytest.raises(pgd.SchemaLintError, match="'pg_' prefix"):
-        pgd.Policy("good_name", roles=("pg_read_all_data",), using=Document.is_public)
-    with pytest.raises(TypeError, match=r"boolean pg\.Expr\[bool\] or pg\.Col\[bool\]"):
-        pgd.Policy("good_name", using=_any(Document.document_id))
-    with pytest.raises(TypeError, match=r"typed pg\.Expr\[bool\]"):
-        pgd.Policy("good_name", using=_any("is_public = true"))
-    with pytest.raises(pgd.SchemaLintError, match="param"):
-        pgd.Policy("good_name", using=Document.workspace_id == pgd.param("wid", int))
-    with pytest.raises(pgd.SchemaLintError, match="INSERT forbids `using`"):
-        pgd.Policy("good_name", cmd=pgd.enums.PolicyCmd.INSERT, using=Document.is_public)
-    with pytest.raises(pgd.SchemaLintError, match="SELECT forbids `with_check`"):
-        pgd.Policy(
-            "good_name",
-            cmd=pgd.enums.PolicyCmd.SELECT,
-            using=Document.is_public,
-            with_check=Document.is_public,
-        )
-    with pytest.raises(pgd.SchemaLintError, match="DELETE forbids `with_check`"):
-        pgd.Policy(
-            "good_name",
-            cmd=pgd.enums.PolicyCmd.DELETE,
-            using=Document.is_public,
-            with_check=Document.is_public,
-        )
-    with pytest.raises(pgd.SchemaLintError, match="requires at least one"):
-        pgd.Policy("good_name")
+    pol_cls, pc, pub = pgd.Policy, pgd.enums.PolicyCmd, Document.is_public
+    s_err = pgd.SchemaLintError
+    for kw, exc, match in (
+        ({"name": _any(123), "using": pub}, TypeError, "Policy name must be a str"),
+        ({"name": "BadPolicy", "using": pub}, s_err, "lowercase snake_case"),
+        ({"name": "p", "cmd": _any("SELECT"), "using": pub}, TypeError, "PolicyCmd enum member"),
+        ({"name": "p", "permissive": _any("yes"), "using": pub}, TypeError, r"permissive=.*bool"),
+        ({"name": "p", "roles": _any("app_user"), "using": pub}, TypeError, "sequence of Role"),
+        ({"name": "p", "roles": _any(APP_ROLE), "using": pub}, TypeError, "sequence of Role"),
+        ({"name": "p", "roles": _any((123,)), "using": pub}, TypeError, "entries must be Role"),
+        ({"name": "p", "roles": ("pg_read_all_data",), "using": pub}, s_err, "'pg_' prefix"),
+        ({"name": "p", "using": _any(Document.document_id)}, TypeError, r"Expr\[bool\]"),
+        ({"name": "p", "using": _any("is_public = true")}, TypeError, r"typed pg\.Expr\[bool\]"),
+        ({"name": "p", "using": Document.workspace_id == pgd.param("wid", int)}, s_err, "param"),
+        ({"name": "p", "cmd": pc.INSERT, "using": pub}, s_err, "INSERT forbids `using`"),
+        ({"name": "p", "cmd": pc.SELECT, "using": pub, "with_check": pub}, s_err, "SELECT forbids"),
+        ({"name": "p", "cmd": pc.DELETE, "using": pub, "with_check": pub}, s_err, "DELETE forbids"),
+        ({"name": "p"}, s_err, "requires at least one"),
+    ):
+        with pytest.raises(exc, match=match):
+            pol_cls(**_any(kw))
 
     # Table-level RLS negative rules
-    with pytest.raises(TypeError, match="`rls=` must be a bool"):
+    def _bad_rls(
+        exc: type[Exception],
+        match: str,
+        name: str,
+        base: type[pgd.Table] = pgd.Table,
+        extra: dict[str, Any] | None = None,
+        **kw: Any,
+    ) -> None:
+        pk = f"{''.join(f'_{ch.lower()}' if ch.isupper() else ch for ch in name).lstrip('_')}_id"
+        ann = {pk: pgd.Col[int], **((extra or {}).get("__annotations__", {}))}
+        rest = {k: v for k, v in (extra or {}).items() if k != "__annotations__"}
+        ns: dict[str, Any] = {"__annotations__": ann, pk: pgd.pk(), **rest}
+        if base is pgd.Table and "temp" not in kw:
+            kw.setdefault("schema", "workspace")
+        with pytest.raises(exc, match=match):
+            type(name, (base,), ns, **kw)
 
-        class BadRlsType(pgd.Table, schema="workspace", rls="yes"):
-            bad_rls_type_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(TypeError, match="`force_rls=` must be a bool"):
-
-        class BadForceType(pgd.Table, schema="workspace", rls=True, force_rls="yes"):
-            bad_force_type_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(pgd.SchemaLintError, match="`force_rls=True` requires `rls=True`"):
-
-        class BadAbstractForce(pgd.Table, abstract=True, schema="workspace", force_rls=True):
-            code: pgd.Col[str] = pgd.col()
-
-    with pytest.raises(pgd.SchemaLintError, match="`force_rls=True` requires `rls=True`"):
-
-        class BadConcreteForce(pgd.Table, schema="workspace", force_rls=True):
-            bad_concrete_force_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(pgd.SchemaLintError, match="cannot set `rls=False`"):
-
-        class BadPolicyRlsFalse(pgd.Table, schema="workspace", rls=False):
-            bad_policy_rls_false_id: pgd.Col[int] = pgd.pk()
-            flag: pgd.Col[bool] = pgd.col()
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (pgd.Policy("p_read", using=cls.flag),)
-
-    with pytest.raises(pgd.SchemaLintError, match=r"resolved 0 pg\.Policy entries"):
-
-        class BadRlsNoPolicies(pgd.Table, schema="workspace", rls=True):
-            bad_rls_no_policies_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(pgd.SchemaLintError, match="__policies__"):
-
-        class BadPolicyInConstraints(pgd.Table, schema="workspace"):
-            bad_policy_in_constraints_id: pgd.Col[int] = pgd.pk()
-            flag: pgd.Col[bool] = pgd.col()
-
-            @classmethod
-            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-                return (_any(pgd.Policy("p_wrong_hook", using=cls.flag)),)
-
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate policy name"):
-
-        class BadDupPolicy(pgd.Table, schema="workspace"):
-            bad_dup_policy_id: pgd.Col[int] = pgd.pk()
-            flag: pgd.Col[bool] = pgd.col()
-
-            @classmethod
-            def __policies__(cls) -> tuple[pgd.Policy, ...]:
-                return (
-                    pgd.Policy("same_pol", using=cls.flag),
-                    pgd.Policy("same_pol", cmd=pgd.enums.PolicyCmd.SELECT, using=cls.flag),
+    flag_ns = {"__annotations__": {"flag": pgd.Col[bool]}, "flag": pgd.col()}
+    _bad_rls(TypeError, "`rls=` must be a bool", "BadRlsType", rls="yes")
+    _bad_rls(TypeError, "`force_rls=` must be a bool", "BadForceType", rls=True, force_rls="yes")
+    _bad_rls(
+        s_err,
+        "`force_rls=True` requires `rls=True`",
+        "BadAbstractForce",
+        abstract=True,
+        force_rls=True,
+    )
+    _bad_rls(s_err, "`force_rls=True` requires `rls=True`", "BadConcreteForce", force_rls=True)
+    _bad_rls(
+        s_err,
+        "cannot set `rls=False`",
+        "BadPolicyRlsFalse",
+        extra={
+            **flag_ns,
+            "__policies__": classmethod(lambda c: (pgd.Policy("p_read", using=c.flag),)),
+        },
+        rls=False,
+    )
+    _bad_rls(s_err, r"resolved 0 pg\.Policy entries", "BadRlsNoPolicies", rls=True)
+    _bad_rls(
+        s_err,
+        "__policies__",
+        "BadPolicyInConstraints",
+        extra={
+            **flag_ns,
+            "__constraints__": classmethod(lambda c: (_any(pgd.Policy("p_w", using=c.flag)),)),
+        },
+    )
+    _bad_rls(
+        s_err,
+        "Duplicate policy name",
+        "BadDupPolicy",
+        extra={
+            **flag_ns,
+            "__policies__": classmethod(
+                lambda c: (
+                    pgd.Policy("same_pol", using=c.flag),
+                    pgd.Policy("same_pol", cmd=pc.SELECT, using=c.flag),
                 )
-
-    with pytest.raises(pgd.SchemaLintError, match="cannot be assigned as a class attribute"):
-
-        class BadBarePolicy(pgd.Table, schema="workspace"):
-            bad_bare_policy_id: pgd.Col[int] = pgd.pk()
-            flag: pgd.Col[bool] = pgd.col()
-            p = pgd.Policy("bare_pol", using=Document.is_public)
-
-    with pytest.raises(pgd.SchemaLintError, match="temp tables cannot enable RLS"):
-
-        class BadTempRls(pgd.Table, temp=pgd.enums.OnCommit.DROP, rls=True):
-            val: pgd.Col[str] = pgd.col()
-
-    with pytest.raises(pgd.SchemaLintError, match="read_only=True tables cannot enable RLS"):
-
-        class BadReadOnlyRls(pgd.Table, schema="workspace", read_only=True, rls=True):
-            val: pgd.Col[str] = pgd.col()
-
-    with pytest.raises(pgd.SchemaLintError, match=r"STI variant .* cannot enable RLS"):
-
-        class BadStiRls(ItemBase, variant=ItemKindType.PRIMARY, rls=True):
-            extra_note: pgd.Col[str] = pgd.col()
+            ),
+        },
+    )
+    _bad_rls(
+        s_err,
+        "cannot be assigned as a class attribute",
+        "BadBarePolicy",
+        extra={**flag_ns, "p": pgd.Policy("bare_pol", using=pub)},
+    )
+    _bad_rls(
+        s_err, "temp tables cannot enable RLS", "BadTempRls", temp=pgd.enums.OnCommit.DROP, rls=True
+    )
+    _bad_rls(
+        s_err, "read_only=True tables cannot enable RLS", "BadReadOnlyRls", read_only=True, rls=True
+    )
+    _bad_rls(
+        s_err,
+        r"STI variant .* cannot enable RLS",
+        "BadStiRls",
+        base=ItemBase,
+        variant=ItemKindType.PRIMARY,
+        rls=True,
+    )
 
     # Abstract __policies__ inheritance, opt-out, __checks__ rejection, non-Policy/non-classmethod
     assert InheritedPolicyChild.__pg_rls_enabled__ is True
@@ -369,27 +363,16 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
     assert InheritedPolicyOptOut.__pg_resolved_policies__ == ()
     assert pgd.Table.__policies__() == ()
     assert SpeciesType.__policies__() == ()
-
-    with pytest.raises(pgd.SchemaLintError, match="__checks__"):
-
-        class BadChecksAttr(pgd.Table, schema="workspace"):
-            bad_checks_attr_id: pgd.Col[int] = pgd.pk()
-            __checks__ = ()
-
-    with pytest.raises(TypeError, match=r"__policies__\(\) items must be pg\.Policy"):
-
-        class BadPolicyReturnVal(pgd.Table, schema="workspace"):
-            bad_policy_return_val_id: pgd.Col[int] = pgd.pk()
-
-            @classmethod
-            def __policies__(cls) -> Any:
-                return ("not-a-policy",)
-
-    with pytest.raises(pgd.SchemaLintError, match="must be declared as a `@classmethod`"):
-
-        class BadAbsPolChild(BadAbstractPolicyBase):
-            bad_abs_pol_child_id: pgd.Col[int] = pgd.pk()
-
+    _bad_rls(s_err, "__checks__", "BadChecksAttr", extra={"__checks__": ()})
+    _bad_rls(
+        TypeError,
+        r"__policies__\(\) items must be pg\.Policy",
+        "BadPolicyReturnVal",
+        extra={"__policies__": classmethod(lambda _c: ("not-a-policy",))},
+    )
+    _bad_rls(
+        s_err, "must be declared as a `@classmethod`", "BadAbsPolChild", base=BadAbstractPolicyBase
+    )
     _ = CURRENT_TENANT
 
 
@@ -487,7 +470,7 @@ def test_registry_roles_merging_and_rbac_schema_linting() -> None:
 @pytest.mark.parametrize(
     ("name", "cmd", "permissive", "roles", "has_using", "has_check", "subquery_count"),
     [
-        pytest.param(
+        (
             "workspace_select",
             pgd.enums.PolicyCmd.SELECT,
             True,
@@ -495,38 +478,10 @@ def test_registry_roles_merging_and_rbac_schema_linting() -> None:
             True,
             False,
             1,
-            id="select_permissive_subquery",
         ),
-        pytest.param(
-            "workspace_insert",
-            pgd.enums.PolicyCmd.INSERT,
-            True,
-            ("app_user",),
-            False,
-            True,
-            0,
-            id="insert_with_check",
-        ),
-        pytest.param(
-            "workspace_restrictive",
-            pgd.enums.PolicyCmd.UPDATE,
-            False,
-            ("app_user",),
-            True,
-            True,
-            0,
-            id="update_restrictive",
-        ),
-        pytest.param(
-            "workspace_delete",
-            pgd.enums.PolicyCmd.DELETE,
-            True,
-            (),
-            True,
-            False,
-            0,
-            id="delete_public_default",
-        ),
+        ("workspace_insert", pgd.enums.PolicyCmd.INSERT, True, ("app_user",), False, True, 0),
+        ("workspace_restrictive", pgd.enums.PolicyCmd.UPDATE, False, ("app_user",), True, True, 0),
+        ("workspace_delete", pgd.enums.PolicyCmd.DELETE, True, (), True, False, 0),
     ],
 )
 def test_resolved_policy_fields_preserve_all_attributes(
