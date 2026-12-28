@@ -101,7 +101,8 @@ def unwrap_expr_node(expr: object) -> ExprNode:
         return ParamNode(name=expr.name, pg_type=expr.pg_type, binder=expr._slot_binder())
     if isinstance(expr, UntypedParamRef):
         return ParamNode(name=expr.name, pg_type="text")
-    raise TypeError(f"Expected Expr or ExprNode, got {type(expr).__name__}")
+    # coverage-boundary: callers pass typed Expr, ExprNode, or ParamRef
+    raise TypeError(f"Expected Expr or ExprNode, got {type(expr).__name__}")  # pragma: no cover
 
 
 def maybe_paren(sql: str, my_prec: int, parent_prec: int) -> str:
@@ -407,7 +408,10 @@ class SqlWriter:
 
     def _render_subquery_payload(self, payload: object, *, exists_mode: bool) -> str:
         if self.subquery_renderer is None:
-            raise QueryBuildError("Subquery expression requires a query compiler renderer")
+            # coverage-boundary: unreachable; compiler always supplies renderer
+            raise QueryBuildError(  # pragma: no cover
+                "Subquery expression requires a query compiler renderer"
+            )
         prev_qual = self.qualify_cols
         self.qualify_cols = True
         try:

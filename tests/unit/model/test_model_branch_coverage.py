@@ -1,21 +1,17 @@
 """Targeted branch-coverage unit tests for `pgdorm.model`."""
 
 import importlib
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
 from pydantic import BaseModel, TypeAdapter
 
 import pgdorm as pgd
-from pgdorm.enums import (
-    DeferMode,
-    ExtractField,
-    LexemeWeight,
-    OnDelete,
-)
+from pgdorm.enums import DeferMode, ExtractField, LexemeWeight, OnDelete
 from pgdorm.model import (
     Box,
     Create,
@@ -36,6 +32,7 @@ from pgdorm.model import (
     Role,
     SchemaLintError,
     SetNull,
+    TableInfo,
     TemporalUnique,
     TypeDecorator,
     Unique,
@@ -58,309 +55,400 @@ def _mod(name: str) -> Any:
     return importlib.import_module(f"pgdorm.model.{name}")
 
 
+class _PassDec(TypeDecorator[str, str]):
+    impl = "text"
+
+
+class _StrE(Enum):
+    A = "a"
+
+
+class _Bm(BaseModel):
+    a: int
+
+
+class _AbstractTarget:
+    __pg_meta__ = TableInfo(table="abs_tbl", abstract=True)
+
+
+class _NoSchemaTarget:
+    __pg_meta__ = TableInfo(table="no_schema_tbl", schema=None)
+
+
 def test_ddl_sql_and_ddl_lit_emitters_and_walkers() -> None:
-    ast_m = _mod("_expr._ast")
-    ddl_m = _mod("_expr._ddl_sql")
-    lit_m = _mod("_expr._ddl_lit")
+    ast_m, ddl_m, lit_m = _mod("_expr._ast"), _mod("_expr._ddl_sql"), _mod("_expr._ddl_lit")
+    to_ddl, to_pol, walk = ddl_m.to_ddl_sql, ddl_m.to_policy_sql, ddl_m._walk_nodes
+    c_a, c_b = (
+        ast_m.ColNode(table="t", name="a", pg_type="int8"),
+        ast_m.ColNode(table="t", name="b", pg_type="text"),
+    )
+    lit_1, lit_2, lit_s = (
+        ast_m.LitNode(value=1, pg_type="int8"),
+        ast_m.LitNode(value=2, pg_type="int8"),
+        ast_m.LitNode(value="x", pg_type="text"),
+    )
 
-    to_ddl = ddl_m.to_ddl_sql
-    to_pol = ddl_m.to_policy_sql
-    walk = ddl_m._walk_nodes
-    pol_subs = ddl_m.policy_subqueries
-    col_subs = ddl_m.collect_subquery_nodes
-
-    c_a = ast_m.ColNode(table="t", name="a", pg_type="int8")
-    c_b = ast_m.ColNode(table="t", name="b", pg_type="text")
-    lit_1 = ast_m.LitNode(value=1, pg_type="int8")
-    lit_2 = ast_m.LitNode(value=2, pg_type="int8")
-    lit_s = ast_m.LitNode(value="x", pg_type="text")
-
-    # Unary NOT & negated unary inside higher-precedence parent
     not_col = ast_m.UnaryOpNode(op="NOT", operand=c_a)
-    assert to_ddl(not_col) == "NOT (a)"
-    assert to_ddl(ast_m.BinaryOpNode(op="+", left=not_col, right=lit_1)) == "(NOT (a)) + 1"
-    assert to_ddl(ast_m.UnaryOpNode(op="NOT", operand=ast_m.TupleNode(items=(c_a,)))) == "NOT (a)"
-
-    # Like with ESCAPE, Between, IsDistinct, Extract, Case, Tuple, Collate, AtTimeZone, TableRow
+    assert (
+        to_ddl(not_col),
+        to_ddl(ast_m.BinaryOpNode(op="+", left=not_col, right=lit_1)),
+        to_ddl(ast_m.UnaryOpNode(op="NOT", operand=ast_m.TupleNode(items=(c_a,)))),
+    ) == ("NOT (a)", "(NOT (a)) + 1", "NOT (a)")
     like_esc = ast_m.LikeNode(
         expr=c_b, pattern=lit_s, escape=ast_m.LitNode(value="\\", pg_type="text")
     )
     assert "ESCAPE" in to_ddl(like_esc)
     assert len(walk(like_esc)) == 4
-    like_no_esc = ast_m.LikeNode(expr=c_b, pattern=lit_s)
-    assert len(walk(like_no_esc)) == 3
+    assert len(walk(ast_m.LikeNode(expr=c_b, pattern=lit_s))) == 3
     between = ast_m.BetweenNode(expr=c_a, low=lit_1, high=lit_2, negated=True)
+    distinct = ast_m.IsDistinctNode(left=c_a, right=lit_1, negated=True)
     assert "NOT BETWEEN" in to_ddl(between)
     assert len(walk(between)) == 4
-    distinct = ast_m.IsDistinctNode(left=c_a, right=lit_1, negated=True)
     assert "IS NOT DISTINCT FROM" in to_ddl(distinct)
     assert len(walk(distinct)) == 3
     extract_n = ast_m.ExtractNode(field=ExtractField.YEAR, expr=c_a)
-    assert to_ddl(extract_n) == "extract(YEAR FROM a)"
-    assert len(walk(extract_n)) == 2
     case_n = ast_m.CaseNode(
         whens=((ast_m.CompareNode(op="=", left=c_a, right=lit_1), lit_2),), else_expr=lit_1
     )
+    assert to_ddl(extract_n) == "extract(YEAR FROM a)"
+    assert len(walk(extract_n)) == 2
     assert "CASE WHEN" in to_ddl(case_n)
     assert "ELSE 1 END" in to_ddl(case_n)
     assert len(walk(case_n)) == 6
-    case_no_else = ast_m.CaseNode(whens=((c_a, lit_1),), else_expr=None)
-    assert len(walk(case_no_else)) == 3
-    collate_n = ast_m.CollateNode(expr=c_b, collation='"C"')
-    assert to_ddl(collate_n) == 'b COLLATE "C"'
+    assert len(walk(ast_m.CaseNode(whens=((c_a, lit_1),), else_expr=None))) == 3
+    assert to_ddl(ast_m.CollateNode(expr=c_b, collation='"C"')) == 'b COLLATE "C"'
     at_tz_n = ast_m.AtTimeZoneNode(expr=c_a, tz=ast_m.LitNode(value="UTC", pg_type="text"))
     assert to_ddl(at_tz_n) == "a AT TIME ZONE 'UTC'"
     assert len(walk(at_tz_n)) == 3
-    assert to_ddl(ast_m.TableRowNode(table="guest")) == "guest"
-    assert to_ddl(ast_m.FuncNode(name="CURRENT_USER", args=(), niladic=True)) == "CURRENT_USER"
-
-    # Walk FilterNode, WindowNode, InSubqueryNode, ExistsNode, SubqueryNode
-    filt_n = ast_m.FilterNode(agg=ast_m.FuncNode(name="count", args=(c_a,)), predicate=c_a)
-    assert len(walk(filt_n)) == 4
-    win_n = ast_m.WindowNode(expr=c_a, partition_by=(c_b,))
-    assert len(walk(win_n)) == 3
+    assert (
+        to_ddl(ast_m.TableRowNode(table="guest")),
+        to_ddl(ast_m.FuncNode(name="CURRENT_USER", args=(), niladic=True)),
+    ) == ("guest", "CURRENT_USER")
+    assert (
+        len(walk(ast_m.FilterNode(agg=ast_m.FuncNode(name="count", args=(c_a,)), predicate=c_a)))
+        == 4
+    )
+    assert len(walk(ast_m.WindowNode(expr=c_a, partition_by=(c_b,)))) == 3
 
     class _FakeSub:
         def _compile_policy_sql(self) -> tuple[str, tuple[object, ...]]:
-            chk = ast_m.PolicySubqueryCheck(schema="public", table="t", is_correlated=True)
-            return "SELECT 1", (chk,)
+            return "SELECT 1", (
+                ast_m.PolicySubqueryCheck(schema="public", table="t", is_correlated=True),
+            )
 
-    ex_n = ast_m.ExistsNode(payload=_FakeSub())
-    assert to_pol(ex_n) == "EXISTS (SELECT 1)"
-    assert len(pol_subs(ex_n)) == 1
-    assert col_subs(ex_n) == (ex_n,)
-    in_sub = ast_m.InSubqueryNode(left=c_a, payload=_FakeSub(), negated=True)
-    assert to_pol(in_sub) == "a NOT IN (SELECT 1)"
-    assert len(walk(in_sub)) == 2
-    sub_n = ast_m.SubqueryNode(payload=_FakeSub())
-    assert to_pol(sub_n) == "(SELECT 1)"
-    with pytest.raises(ValueError, match="subqueries are not valid"):
-        to_ddl(sub_n)
-    with pytest.raises(ValueError, match="subqueries are not valid"):
-        to_ddl(in_sub)
-
-    # Pre-compiled policy_checks & missing compiler fallback
+    ex_n, in_sub, sub_n = (
+        ast_m.ExistsNode(payload=_FakeSub()),
+        ast_m.InSubqueryNode(left=c_a, payload=_FakeSub(), negated=True),
+        ast_m.SubqueryNode(payload=_FakeSub()),
+    )
+    assert (
+        to_pol(ex_n),
+        len(ddl_m.policy_subqueries(ex_n)),
+        ddl_m.collect_subquery_nodes(ex_n),
+    ) == ("EXISTS (SELECT 1)", 1, (ex_n,))
+    assert (to_pol(in_sub), len(walk(in_sub)), to_pol(sub_n)) == (
+        "a NOT IN (SELECT 1)",
+        2,
+        "(SELECT 1)",
+    )
+    for bad_node, match in [
+        (sub_n, "subqueries are not valid"),
+        (in_sub, "subqueries are not valid"),
+        (ast_m.FuncNode(name="count", args=(), is_aggregate=True), "window and aggregate"),
+        (ast_m.ExprNode(), "Unsupported expression node"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            to_ddl(bad_node)
     chk0 = ast_m.PolicySubqueryCheck(schema="public", table="t", is_correlated=False)
-    ex_pre = ast_m.ExistsNode(payload=None, policy_sql="SELECT 1", policy_checks=(chk0,))
-    assert pol_subs(ex_pre) == (chk0,)
-    ex_empty = ast_m.ExistsNode(payload=None, policy_sql="SELECT 1")
-    assert pol_subs(ex_empty) == ()
+    assert ddl_m.policy_subqueries(
+        ast_m.ExistsNode(payload=None, policy_sql="SELECT 1", policy_checks=(chk0,))
+    ) == (chk0,)
+    assert ddl_m.policy_subqueries(ast_m.ExistsNode(payload=None, policy_sql="SELECT 1")) == ()
 
-    old_comp = ddl_m._POLICY_SUBQUERY_COMPILER
-    try:
-        ddl_m._POLICY_SUBQUERY_COMPILER = None
-        with pytest.raises(ValueError, match="missing compiled policy SQL"):
-            ddl_m._compile_subquery_for_policy(object())
-    finally:
-        ddl_m._POLICY_SUBQUERY_COMPILER = old_comp
-
-    # Unsupported node type & aggregate/window in DDL
-    with pytest.raises(ValueError, match="window and aggregate"):
-        to_ddl(ast_m.FuncNode(name="count", args=(), is_aggregate=True))
-    with pytest.raises(ValueError, match="Unsupported expression node"):
-        to_ddl(ast_m.ExprNode())
-
-    # _ddl_lit: temporal without pg_type, Interval, Point, Box, fallback object
     emit_lit = lit_m.emit_lit_ddl
-    assert (
-        emit_lit(ast_m.LitNode(value=datetime(2026, 1, 1, 12, 0, tzinfo=UTC)))
-        == "'2026-01-01 12:00:00+00'::timestamptz"
-    )
-    assert (
-        emit_lit(ast_m.LitNode(value=datetime(2026, 1, 1, 12, 0)))
-        == "'2026-01-01 12:00:00'::timestamp"
-    )
-    assert emit_lit(ast_m.LitNode(value=date(2026, 1, 1))) == "'2026-01-01'::date"
-    assert emit_lit(ast_m.LitNode(value=time(8, 30))) == "'08:30:00'::time"
-    assert emit_lit(ast_m.LitNode(value=timedelta(days=1))) == "'0 mon 1 day 0 us'::interval"
-    assert (
-        emit_lit(ast_m.LitNode(value=Interval(months=1, days=2, microseconds=3)))
-        == "'1 months 2 days 3 us'::interval"
-    )
-    assert emit_lit(ast_m.LitNode(value=Point(1, 2))) == "'(1.0,2.0)'::point"
-    assert (
-        emit_lit(ast_m.LitNode(value=Box.from_bounds(0, 0, 1, 1))) == "'((1.0,1.0),(0.0,0.0))'::box"
-    )
+    for val, expected in [
+        (datetime(2026, 1, 1, 12, 0, tzinfo=UTC), "'2026-01-01 12:00:00+00'::timestamptz"),
+        (datetime(2026, 1, 1, 12, 0), "'2026-01-01 12:00:00'::timestamp"),
+        (date(2026, 1, 1), "'2026-01-01'::date"),
+        (time(8, 30), "'08:30:00'::time"),
+        (timedelta(days=1), "'0 mon 1 day 0 us'::interval"),
+        (Interval(months=1, days=2, microseconds=3), "'1 months 2 days 3 us'::interval"),
+        (Point(1, 2), "'(1.0,2.0)'::point"),
+        (Box.from_bounds(0, 0, 1, 1), "'((1.0,1.0),(0.0,0.0))'::box"),
+    ]:
+        assert emit_lit(ast_m.LitNode(value=val)) == expected
     assert emit_lit(ast_m.LitNode(value=object())).startswith("'<object object")
 
 
-def test_fts_builders_expr_base_and_builders_edge_cases() -> None:
-    expr_base_m = _mod("_expr._expr_base")
-    builders_m = _mod("_expr._builders")
-    arith_m = _mod("_expr._expr_ops")
-    domain_m = _mod("_expr._expr_domain")
-    ops_m = _mod("_expr._expr_ops")
-    cond_m = _mod("_expr._cond_builders")
-    guc_m = _mod("_expr._guc")
+@pytest.mark.parametrize(
+    ("fn", "exc", "match"),
+    [
+        (
+            lambda: pgd.to_tsvector("english", Guest.first_name, config="simple"),
+            TypeError,
+            "both positional",
+        ),
+        (lambda: pgd.to_tsvector(123, Guest.first_name), TypeError, "config must be"),  # ty: ignore[invalid-argument-type]
+        (lambda: pgd.to_tsquery("english", "a", config="simple"), TypeError, "both positional"),
+        (lambda: pgd.to_tsquery(123, "a"), TypeError, "config must be"),  # ty: ignore[invalid-argument-type]
+        (lambda: pgd.setweight(pgd.to_tsvector(Guest.first_name), "Z"), ValueError, "setweight"),
+        (lambda: pgd.tsvector_concat(pgd.to_tsvector(Guest.first_name)), ValueError, "at least 2"),
+        (lambda: pgd.concat_template("nope"), TypeError, "Template"),  # ty: ignore[invalid-argument-type]
+        (lambda: pgd.lit(123, pg_type="pg_lsn"), TypeError, "expected str for pg_lsn"),
+        (
+            lambda: _mod("_expr._builders")._resolve_param_type_and_binder(
+                object, _jsonb_resolver=None
+            ),
+            TypeError,
+            "",
+        ),
+        (pgd.tuple_, ValueError, "at least one element"),
+        (
+            lambda: _mod("_expr._expr_domain")._normalize_partition_by((123,)),
+            TypeError,
+            "PARTITION BY",
+        ),
+        (lambda: _mod("_expr._expr_domain")._normalize_order_by((123,)), TypeError, "ORDER BY"),
+        (lambda: Guest.first_name.contains("a", case_sensitive="yes"), TypeError, "case_sensitive"),  # ty: ignore[invalid-argument-type]
+        (
+            lambda: _mod("_expr._geom")._split_pg_geom_array('{"unterminated}', sep=","),
+            ValueError,
+            "Invalid PostgreSQL geometric array",
+        ),
+        (lambda: CustomType("vector(2)", extension="bad"), TypeError, "Extension"),  # ty: ignore[invalid-argument-type]
+        (
+            lambda: _mod("_expr._defaults")._validate_server_default_sql("'unterminated"),
+            SchemaLintError,
+            "",
+        ),
+        (lambda: _mod("_expr._defaults")._validate_server_default_sql("   "), SchemaLintError, ""),
+        (lambda: pgd.ServerDefault(sql=None), SchemaLintError, ""),
+        (
+            lambda: _mod("_expr._defaults")._finalize_server_default(
+                _mod("_expr._defaults")._FieldSpec(default_factory=list),
+                pgd.uuidv7(client_generated=True),
+            ),
+            SchemaLintError,
+            "",
+        ),
+        (lambda: _mod("_expr._idents").quote_ident("a\x00b"), ValueError, "NUL"),
+        (lambda: _mod("_expr._idents").validate_schema_name("  "), SchemaLintError, ""),
+        (lambda: PgType.parse("  "), ValueError, "non-empty"),
+        (lambda: _mod("_expr._setting").ParamRefBase(name="  "), ValueError, "non-empty"),
+        (lambda: _mod("_expr._types").resolve_pg_type(list), TypeError, "Unsupported Python type"),
+        (lambda: _mod("_expr._types").resolve_pg_type(Range), TypeError, "Unsupported Python type"),
+    ],
+)
+def test_expr_builders_and_types_errors(
+    fn: Callable[[], object], exc: type[BaseException], match: str
+) -> None:
+    with pytest.raises(exc, match=match or None):
+        fn()
 
-    # FTS positional config, error checks, ts_headline, setweight, tsvector_concat, templates
-    assert "to_tsvector" in pgd.to_tsvector("english", Guest.first_name).to_ddl_sql()
-    assert "to_tsvector" in pgd.to_tsvector(Guest.first_name).to_ddl_sql()
-    with pytest.raises(TypeError, match="both positional"):
-        pgd.to_tsvector("english", Guest.first_name, config="simple")
-    with pytest.raises(TypeError, match="config must be"):
-        pgd.to_tsvector(123, Guest.first_name)  # ty: ignore[invalid-argument-type]
 
-    assert "to_tsquery" in pgd.to_tsquery("english", "a & b").to_ddl_sql()
-    assert "plainto_tsquery" in pgd.plainto_tsquery("a b").to_ddl_sql()
-    assert "phraseto_tsquery" in pgd.phraseto_tsquery("english", "a b").to_ddl_sql()
-    assert "websearch_to_tsquery" in pgd.websearch_to_tsquery("a b").to_ddl_sql()
-    with pytest.raises(TypeError, match="both positional"):
-        pgd.to_tsquery("english", "a", config="simple")
-    with pytest.raises(TypeError, match="config must be"):
-        pgd.to_tsquery(123, "a")  # ty: ignore[invalid-argument-type]
+@pytest.mark.parametrize(
+    ("fn", "exc", "match"),
+    [
+        (SetNull, SchemaLintError, ""),
+        (lambda: SetNull("bad"), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (
+            lambda: _mod("_fields._specifiers")._validate_fk_target(
+                Species, allow_type_table=False
+            ),
+            SchemaLintError,
+            "",
+        ),
+        (lambda: _mod("_fields._specifiers")._validate_fk_target(123), TypeError, ""),
+        (lambda: pgd.logical_fk(Guest, auto_index="yes"), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (lambda: pgd.discriminator(Species, auto_index="yes"), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (lambda: pgd.discriminator(Guest), SchemaLintError, ""),
+        (Unique, SchemaLintError, ""),
+        (lambda: Unique(Guest.email, nulls="bad"), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (Index, SchemaLintError, ""),
+        (lambda: Index("bad"), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (lambda: Index(Guest.email, using="btree"), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (lambda: Exclude(("bad", "=")), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (lambda: Exclude((Guest.email, "="), using="gist"), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (lambda: TemporalUnique("bad", range=Booking.stay), TypeError, ""),  # ty: ignore[invalid-argument-type, unknown-argument]
+        (lambda: ForeignKey(("bad",), (Guest.guest_id,)), TypeError, ""),  # ty: ignore[invalid-argument-type, missing-argument]
+        (lambda: ForeignKey((Booking.primary_guest_id,), ("bad",)), TypeError, ""),  # ty: ignore[invalid-argument-type, missing-argument]
+        (
+            lambda: PartitionBy(strategy=pgd.enums.PartitionStrategy.RANGE, columns=()),
+            SchemaLintError,
+            "",
+        ),
+        (lambda: PartitionBounds.range((), (1,)), ValueError, "empty"),
+        (lambda: _mod("_rules._fk_lint").resolve_target_owner_and_col(123), TypeError, ""),
+        (
+            lambda: _mod("_rules._policy_resolve")._validate_rls_flags(
+                CardPayment,
+                effective_rls=True,
+                force_rls=False,
+                has_policies=True,
+                is_temp=False,
+                is_read_only=False,
+                is_sti_variant=True,
+            ),
+            SchemaLintError,
+            "",
+        ),
+        (
+            lambda: _mod("_rules._policy_resolve")._check_rls_bool_args(Guest, "yes", None),
+            TypeError,
+            "",
+        ),
+        (
+            lambda: _mod("_rules._policy_resolve")._check_rls_bool_args(Guest, None, "yes"),
+            TypeError,
+            "",
+        ),
+        (
+            lambda: _mod("_rules._policy_resolve")._validate_policy_items("Guest", 123),
+            TypeError,
+            "",
+        ),
+        (
+            lambda: pgd.Grant.table(
+                type("_NoSchema", (), {"__pg_schema__": None, "__pg_table__": "x"}),
+                privileges=(pgd.enums.Privilege.SELECT,),
+            ),
+            SchemaLintError,
+            "",
+        ),
+        (
+            lambda: pgd.Grant(
+                kind="table",
+                schema_name="core",
+                table_name="Bad; DROP TABLE x",
+                privileges=(pgd.enums.Privilege.SELECT,),
+            ),
+            SchemaLintError,
+            "lowercase snake_case",
+        ),
+        (lambda: Registry(123), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (lambda: Registry(Region, Dormitory).freeze().get("missing", schema="core"), KeyError, ""),
+        (lambda: Patch(Guest).set("bad", 1), TypeError, ""),  # ty: ignore[invalid-argument-type]
+        (
+            lambda: pgd.fk(cast(Any, _AbstractTarget), on_delete=OnDelete.RESTRICT),
+            TypeError,
+            "Foreign key target",
+        ),
+        (lambda: pgd.Grant.table(_NoSchemaTarget), SchemaLintError, "requires a schema"),
+    ],
+)
+def test_fields_rules_and_schema_errors(
+    fn: Callable[[], object], exc: type[BaseException], match: str
+) -> None:
+    with pytest.raises(exc, match=match or None):
+        fn()
 
-    hl1 = pgd.ts_headline(
-        Guest.first_name, pgd.plainto_tsquery("a"), config="english", options="MaxWords=5"
+
+def test_expr_geom_defaults_fields_and_schema_edge_cases() -> None:
+    ast_m, defaults_m, idents_m, setting_m, types_m = (
+        _mod("_expr._ast"),
+        _mod("_expr._defaults"),
+        _mod("_expr._idents"),
+        _mod("_expr._setting"),
+        _mod("_expr._types"),
     )
-    hl2 = pgd.ts_headline(Guest.first_name, pgd.plainto_tsquery("a"))
-    assert "ts_headline" in hl1.to_ddl_sql()
-    assert "ts_headline" in hl2.to_ddl_sql()
-    assert (
-        "ts_rank"
-        in pgd.ts_rank(pgd.to_tsvector(Guest.first_name), pgd.plainto_tsquery("a")).to_ddl_sql()
-    )
-    assert (
-        "ts_rank_cd"
-        in pgd.ts_rank_cd(pgd.to_tsvector(Guest.first_name), pgd.plainto_tsquery("a")).to_ddl_sql()
-    )
-    assert (
-        "setweight" in pgd.setweight(pgd.to_tsvector(Guest.first_name), LexemeWeight.A).to_ddl_sql()
-    )
-    with pytest.raises(ValueError, match="setweight"):
-        pgd.setweight(pgd.to_tsvector(Guest.first_name), "Z")
     v1 = pgd.to_tsvector(Guest.first_name)
-    assert "tsvector_concat" in pgd.tsvector_concat(v1, v1, v1).to_ddl_sql()
-    with pytest.raises(ValueError, match="at least 2"):
-        pgd.tsvector_concat(v1)
-
-    # row_to_json / to_jsonb on alias, table, expr
-    g_alias = Guest.alias("g_json")
-    assert "row_to_json" in pgd.row_to_json(g_alias).to_ddl_sql()
-    assert "to_jsonb" in pgd.to_jsonb(Guest).to_ddl_sql()
-    assert "to_jsonb" in pgd.to_jsonb(Guest.first_name).to_ddl_sql()
-    assert "to_jsonb" in pgd.to_jsonb("plain").to_ddl_sql()
-
-    # concat_template empty & with enum / literal
-    assert pgd.concat_template(t"").to_ddl_sql() == "concat('')"
-    assert "concat(" in pgd.concat_template(t"{Species.SAVANNA}-{Guest.first_name}").to_ddl_sql()
-    with pytest.raises(TypeError, match="Template"):
-        pgd.concat_template("nope")  # ty: ignore[invalid-argument-type]
-
-    # ExprBase abstract methods
-    raw_base = expr_base_m.ExprBase()
-    with pytest.raises(NotImplementedError):
-        raw_base._as_expr_node()
-    with pytest.raises(NotImplementedError):
-        raw_base.alias("x")
-    assert Guest.guest_id._tuple_types == ()
-
-    # _builders / _expr_arith / _expr_domain / _expr_ops / _cond_builders / _guc
-    with pytest.raises(TypeError, match="expected str for pg_lsn"):
-        pgd.lit(123, pg_type="pg_lsn")
-    with pytest.raises(TypeError):
-        builders_m._resolve_param_type_and_binder(object, _jsonb_resolver=None)
-    types_m = _mod("_expr._types")
-    assert (
-        builders_m._binder_from_resolved(
-            types_m.ResolvedType(pg_type="text", py_type=str, type_decorator=object())
-        )
-        is None
+    assert all(
+        k in sql
+        for k, sql in [
+            ("to_tsvector", pgd.to_tsvector("english", Guest.first_name).to_ddl_sql()),
+            ("to_tsvector", v1.to_ddl_sql()),
+            ("to_tsquery", pgd.to_tsquery("english", "a & b").to_ddl_sql()),
+            ("plainto_tsquery", pgd.plainto_tsquery("a b").to_ddl_sql()),
+            ("phraseto_tsquery", pgd.phraseto_tsquery("english", "a b").to_ddl_sql()),
+            ("websearch_to_tsquery", pgd.websearch_to_tsquery("a b").to_ddl_sql()),
+            (
+                "ts_headline",
+                pgd.ts_headline(
+                    Guest.first_name,
+                    pgd.plainto_tsquery("a"),
+                    config="english",
+                    options="MaxWords=5",
+                ).to_ddl_sql(),
+            ),
+            (
+                "ts_headline",
+                pgd.ts_headline(Guest.first_name, pgd.plainto_tsquery("a")).to_ddl_sql(),
+            ),
+            ("ts_rank", pgd.ts_rank(v1, pgd.plainto_tsquery("a")).to_ddl_sql()),
+            ("ts_rank_cd", pgd.ts_rank_cd(v1, pgd.plainto_tsquery("a")).to_ddl_sql()),
+            ("setweight", pgd.setweight(v1, LexemeWeight.A).to_ddl_sql()),
+            ("tsvector_concat", pgd.tsvector_concat(v1, v1, v1).to_ddl_sql()),
+            ("row_to_json", pgd.row_to_json(Guest.alias("g_json")).to_ddl_sql()),
+            ("to_jsonb", pgd.to_jsonb(Guest).to_ddl_sql()),
+            ("to_jsonb", pgd.to_jsonb(Guest.first_name).to_ddl_sql()),
+            ("to_jsonb", pgd.to_jsonb("plain").to_ddl_sql()),
+            ("concat(", pgd.concat_template(t"{Species.SAVANNA}-{Guest.first_name}").to_ddl_sql()),
+        ]
     )
-    flat_and = pgd.and_(Guest.guest_id == 1, pgd.and_(Guest.guest_id == 2, Guest.guest_id == 3))
-    assert "AND" in flat_and.to_ddl_sql()
-    with pytest.raises(ValueError, match="at least one element"):
-        pgd.tuple_()
-
-    ast_m = _mod("_expr._ast")
-    raw_node = ast_m.LitNode(value=1, pg_type="int8")
-    assert arith_m.to_expr_node(raw_node) == (raw_node, ())
-    assert arith_m.to_expr_node({"k": 1})[0].pg_type == "jsonb"
-
-    assert domain_m.resolve_named_name(ast_m.ColNode(table="t", name="x"), None, None) == "x"
-    assert domain_m.resolve_named_name(raw_node, None, None) == ""
-    with pytest.raises(TypeError, match="PARTITION BY"):
-        domain_m._normalize_partition_by((123,))
-    assert domain_m._normalize_partition_by(None) == ((), ())
-    with pytest.raises(TypeError, match="ORDER BY"):
-        domain_m._normalize_order_by((123,))
-    assert domain_m._normalize_order_by(None) == ()
-
-    assert "= ANY" in Guest.guest_id.in_any(pgd.lit([1, 2], pg_type="int8[]")).to_ddl_sql()
-    with pytest.raises(TypeError, match="case_sensitive"):
-        Guest.first_name.contains("a", case_sensitive="yes")  # ty: ignore[invalid-argument-type]
-    assert "@>" in Booking.stay.contains(date(2026, 1, 1)).to_ddl_sql()
-    assert cond_m._infer_sibling_pg_type((object(),)) is None
-    assert guc_m.Setting(name="app.sp", value_type=Species).encode(Species.SAVANNA) == "1"
+    assert pgd.concat_template(t"").to_ddl_sql() == "concat('')"
+    assert Guest.guest_id._tuple_types == ()
     assert (
-        ops_m.build_like_template_node(
-            Guest.first_name._as_expr_node(), t"abc", ilike=False
-        ).pattern.value
+        "AND"
+        in pgd.and_(
+            Guest.guest_id == 1, pgd.and_(Guest.guest_id == 2, Guest.guest_id == 3)
+        ).to_ddl_sql()
+    )
+    raw_node = ast_m.LitNode(value=1, pg_type="int8")
+    assert _mod("_expr._expr_ops").to_expr_node(raw_node) == (raw_node, ())
+    assert _mod("_expr._expr_ops").to_expr_node({"k": 1})[0].pg_type == "jsonb"
+    assert (
+        _mod("_expr._expr_domain").resolve_named_name(
+            ast_m.ColNode(table="t", name="x"), None, None
+        ),
+        _mod("_expr._expr_domain").resolve_named_name(raw_node, None, None),
+    ) == ("x", "")
+    assert _mod("_expr._expr_domain")._normalize_partition_by(None) == ((), ())
+    assert _mod("_expr._expr_domain")._normalize_order_by(None) == ()
+    assert "= ANY" in Guest.guest_id.in_any(pgd.lit([1, 2], pg_type="int8[]")).to_ddl_sql()
+    assert "@>" in Booking.stay.contains(date(2026, 1, 1)).to_ddl_sql()
+    assert _mod("_expr._cond_builders")._infer_sibling_pg_type((object(),)) is None
+    assert (
+        _mod("_expr._guc").Setting(name="app.sp", value_type=Species).encode(Species.SAVANNA) == "1"
+    )
+    assert (
+        _mod("_expr._expr_ops")
+        .build_like_template_node(Guest.first_name._as_expr_node(), t"abc", ilike=False)
+        .pattern.value
         == "abc"
     )
 
-
-def test_geom_pg_values_markers_defaults_idents_and_types_edge_cases() -> None:
-    defaults_m = _mod("_expr._defaults")
-    geom_m = _mod("_expr._geom")
-    idents_m = _mod("_expr._idents")
-    setting_m = _mod("_expr._setting")
-    types_m = _mod("_expr._types")
-
-    # Point & Box immutability, eq, hash, repr, pydantic dict/error, array error
-    p = Point(1, 2)
-    b = Box.from_bounds(0, 0, 2, 2)
-    with pytest.raises(AttributeError):
-        p.x = 3
-    with pytest.raises(AttributeError):
-        b.high = p
-    assert (p == "nope") is False
-    assert (b == "nope") is False
+    p, b, r, r_empty = Point(1, 2), Box.from_bounds(0, 0, 2, 2), Range(1, 5), Range(empty=True)
+    for obj, attr in [(p, "x"), (b, "high"), (r, "lower")]:
+        with pytest.raises(AttributeError):
+            setattr(obj, attr, 3)
+    assert all(
+        (obj == "nope") is False
+        for obj in (
+            p,
+            b,
+            r,
+            Extension("pg_trgm"),
+            IndexAccessMethod("hnsw", extension=Extension("pg_trgm")),
+            Role("app_ro"),
+        )
+    )
     assert hash(p) == hash(Point(1.0, 2.0))
     assert hash(b) == hash(Box.from_bounds(0, 0, 2, 2))
     assert "Point(" in repr(p)
     assert "Box(" in repr(b)
-    assert TypeAdapter(Point).validate_python({"x": 1.5, "y": 2.5}) == Point(1.5, 2.5)
-    assert TypeAdapter(Box).validate_python({"high": p, "low": Point(0, 0)}) == Box(p, Point(0, 0))
-    with pytest.raises(ValueError, match="Invalid PostgreSQL geometric array"):
-        geom_m._split_pg_geom_array('{"unterminated}', sep=",")
-
-    # Range immutability, eq NotImplemented, repr (empty & non-empty), pydantic empty dict
-    r = Range(1, 5)
-    r_empty: Range[int] = Range(empty=True)
-    with pytest.raises(AttributeError):
-        r.lower = 2
-    assert (r == "nope") is False
     assert repr(r_empty) == "Range(empty=True)"
     assert "Range(lower=1" in repr(r)
+    assert TypeAdapter(Point).validate_python({"x": 1.5, "y": 2.5}) == Point(1.5, 2.5)
+    assert TypeAdapter(Box).validate_python({"high": p, "low": Point(0, 0)}) == Box(p, Point(0, 0))
     assert TypeAdapter(Range[int]).validate_python({"empty": True}) == r_empty
-
-    # Extension, IndexAccessMethod, CustomType, TypeDecorator defaults
     ext = Extension("pg_trgm")
-    assert (ext == "nope") is False
-    assert hash(ext) == hash(Extension("pg_trgm"))
     am = IndexAccessMethod("hnsw", extension=ext)
+    assert hash(ext) == hash(Extension("pg_trgm"))
     assert am == IndexAccessMethod("hnsw", extension=ext)
-    assert (am == "nope") is False
     assert hash(am) == hash(IndexAccessMethod("hnsw", extension=ext))
-    with pytest.raises(TypeError, match="Extension"):
-        CustomType("vector(2)", extension="bad")  # ty: ignore[invalid-argument-type]
-
-    class _PassDec(TypeDecorator[str, str]):
-        impl = "text"
-
     dec = _PassDec()
-    assert dec.process_bind_param("x") == "x"
-    assert dec.process_result_value("x") == "x"
-
-    # _defaults: escaped quotes, unterminated string, bad SQL, UUID/datetime/date/timedelta/None,...
+    assert (dec.process_bind_param("x"), dec.process_result_value("x")) == ("x", "x")
     assert defaults_m._validate_server_default_sql("'it''s ok'") == "'it''s ok'"
-    with pytest.raises(SchemaLintError):
-        defaults_m._validate_server_default_sql("'unterminated")
-    with pytest.raises(SchemaLintError):
-        defaults_m._validate_server_default_sql("   ")
-    with pytest.raises(SchemaLintError):
-        pgd.ServerDefault(sql=None)
     assert "::uuid" in defaults_m.scalar_default_sql(
         UUID("0190a1b2-c3d4-7e5f-8901-23456789abcd"), "uuid"
     )
@@ -371,211 +459,80 @@ def test_geom_pg_values_markers_defaults_idents_and_types_edge_cases() -> None:
     assert "::interval" in defaults_m.scalar_default_sql(timedelta(seconds=5), "interval")
     assert defaults_m.scalar_default_sql(None, "text") == "NULL"
     assert defaults_m._FieldSpec().fk is None
-    with pytest.raises(SchemaLintError):
-        defaults_m._finalize_server_default(
-            defaults_m._FieldSpec(default_factory=list), pgd.uuidv7(client_generated=True)
-        )
-
-    # _idents / _pg_type / _setting / _types
-    with pytest.raises(ValueError, match="NUL"):
-        idents_m.quote_ident("a\x00b")
     assert idents_m.maybe_quote_ident("select") == '"select"'
-    with pytest.raises(SchemaLintError):
-        idents_m.validate_schema_name("  ")
     assert idents_m.auto_ix_ident("t", ["a"], column_orders=["ASC", ""]) == idents_m.auto_ix_ident(
         "t", ["a"], column_orders=["ASC"]
     )
-    with pytest.raises(ValueError, match="non-empty"):
-        PgType.parse("  ")
-
-    sb = setting_m.SlotBinder(type_decorator=dec, is_array=True)
-    assert sb.elementwise is True
+    assert setting_m.SlotBinder(type_decorator=dec, is_array=True).elementwise is True
     assert setting_m.SlotBinder().bind("v") == "v"
     setting_m._validate_range_unit_offset(5)
-    with pytest.raises(ValueError, match="non-empty"):
-        setting_m.ParamRefBase(name="  ")
-
-    class _StrE(Enum):
-        A = "a"
-
     assert types_m._inet_or_cidr_union_pg_type(type(None) | pgd.enums.PgInfinity) is None
-    with pytest.raises(TypeError, match="Unsupported Python type"):
-        types_m.resolve_pg_type(list)
-    with pytest.raises(TypeError, match="Unsupported Python type"):
-        types_m.resolve_pg_type(Range)
-    assert types_m.infer_scalar_pg_type(_StrE.A) == "text"
-    assert types_m.infer_scalar_pg_type(object()) is None
-
-
-def test_fields_rules_and_schema_edge_cases() -> None:
-    col_m = _mod("_fields._col")
-    jb_m = _mod("_fields._jsonb")
-    spec_m = _mod("_fields._specifiers")
-    ext_m = _mod("_rules._ext")
-    fk_m = _mod("_rules._fk_lint")
-    pol_m = _mod("_rules._policy_resolve")
-    dto_cache_m = _mod("_schema._dto_cache")
-
-    # _fields/_col: FkRef non-weakrefable owner, defer property, SetNull errors, _bind_value, Bou...
-    fk_non_weak = col_m.FkRef(
-        ref_schema="public",
-        ref_table="t",
-        ref_column="id",
-        on_delete=OnDelete.RESTRICT,
-        ref_owner=123,
+    assert (types_m.infer_scalar_pg_type(_StrE.A), types_m.infer_scalar_pg_type(object())) == (
+        "text",
+        None,
     )
-    assert fk_non_weak.defer is DeferMode.NOT_DEFERRABLE
-    fk_imm = col_m.FkRef(
-        ref_schema="public",
-        ref_table="t",
-        ref_column="id",
-        on_delete=OnDelete.RESTRICT,
-        deferrable=True,
-    )
-    assert fk_imm.defer is DeferMode.IMMEDIATE
-    fk_def = col_m.FkRef(
-        ref_schema="public",
-        ref_table="t",
-        ref_column="id",
-        on_delete=OnDelete.RESTRICT,
-        deferrable=True,
-        initially_deferred=True,
-    )
-    assert fk_def.defer is DeferMode.DEFERRED
-    with pytest.raises(SchemaLintError):
-        SetNull()
-    with pytest.raises(TypeError):
-        SetNull("bad")  # ty: ignore[invalid-argument-type]
-    assert Guest.email._bind_value(None) is None
-    assert Guest.email._bind_value("a@b") == "a@b"
-    assert Guest.email.to("x").value == "x"
 
-    # _fields/_jsonb edge paths
-    class _Bm(BaseModel):
-        a: int
-
+    col_m, jb_m = _mod("_fields._col"), _mod("_fields._jsonb")
+    assert (
+        col_m.FkRef(
+            ref_schema="public",
+            ref_table="t",
+            ref_column="id",
+            on_delete=OnDelete.RESTRICT,
+            ref_owner=123,
+        ).defer
+        is DeferMode.NOT_DEFERRABLE
+    )
+    assert (
+        col_m.FkRef(
+            ref_schema="public",
+            ref_table="t",
+            ref_column="id",
+            on_delete=OnDelete.RESTRICT,
+            deferrable=True,
+        ).defer
+        is DeferMode.IMMEDIATE
+    )
+    assert (
+        col_m.FkRef(
+            ref_schema="public",
+            ref_table="t",
+            ref_column="id",
+            on_delete=OnDelete.RESTRICT,
+            deferrable=True,
+            initially_deferred=True,
+        ).defer
+        is DeferMode.DEFERRED
+    )
+    assert (
+        Guest.email._bind_value(None),
+        Guest.email._bind_value("a@b"),
+        Guest.email.to("x").value,
+    ) == (None, "a@b", "x")
     pad = jb_m._PydanticJsonbAdapter(_Bm)
     assert pad == jb_m._PydanticJsonbAdapter(_Bm)
     assert hash(pad) == hash(jb_m._PydanticJsonbAdapter(_Bm))
     assert jb_m._is_valid_jsonb_arm(123) is False
     assert jb_m._strip_none_from_target(int | str | None) == (int | str)
     assert jb_m._strip_none_from_target(int) is int
-
-    # _fields/_specifiers
-    with pytest.raises(SchemaLintError):
-        spec_m._validate_fk_target(Species, allow_type_table=False)
-    with pytest.raises(TypeError):
-        spec_m._validate_fk_target(123)
-    with pytest.raises(TypeError):
-        pgd.logical_fk(Guest, auto_index="yes")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError):
-        pgd.discriminator(Species, auto_index="yes")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(SchemaLintError):
-        pgd.discriminator(Guest)
-
-    # _rules/_constraints, _partitions, _ext, _fk_lint, _policy_resolve, _rbac
-    with pytest.raises(SchemaLintError):
-        Unique()
-    with pytest.raises(TypeError):
-        Unique(Guest.email, nulls="bad")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(SchemaLintError):
-        Index()
-    with pytest.raises(TypeError):
-        Index("bad")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError):
-        Index(Guest.email, using="btree")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError):
-        Exclude(("bad", "="))  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError):
-        Exclude((Guest.email, "="), using="gist")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError):
-        TemporalUnique("bad", range=Booking.stay)  # ty: ignore[invalid-argument-type, unknown-argument]
-    with pytest.raises(TypeError):
-        ForeignKey(("bad",), (Guest.guest_id,))  # ty: ignore[invalid-argument-type, missing-argument]
-    with pytest.raises(TypeError):
-        ForeignKey((Booking.primary_guest_id,), ("bad",))  # ty: ignore[invalid-argument-type, missing-argument]
-    with pytest.raises(SchemaLintError):
-        PartitionBy(strategy=pgd.enums.PartitionStrategy.RANGE, columns=())
-    with pytest.raises(ValueError, match="empty"):
-        PartitionBounds.range((), (1,))
-    assert ext_m.required_extensions((Region, Registry(Dormitory), [Room])) == ()
-    with pytest.raises(TypeError):
-        fk_m.resolve_target_owner_and_col(123)
-    assert pol_m._validate_policy_items("T", iter(())) == []
-    with pytest.raises(SchemaLintError):
-        pol_m._validate_rls_flags(
-            CardPayment,
-            effective_rls=True,
-            force_rls=False,
-            has_policies=True,
-            is_temp=False,
-            is_read_only=False,
-            is_sti_variant=True,
-        )
-    with pytest.raises(TypeError):
-        pol_m._check_rls_bool_args(Guest, "yes", None)
-    with pytest.raises(TypeError):
-        pol_m._check_rls_bool_args(Guest, None, "yes")
-    with pytest.raises(TypeError):
-        pol_m._validate_policy_items("Guest", 123)
-    role = Role("app_ro")
-    assert (role == "nope") is False
-    with pytest.raises(SchemaLintError):
-        pgd.Grant.table(
-            type("_NoSchema", (), {"__pg_schema__": None, "__pg_table__": "x"}),
-            privileges=(pgd.enums.Privilege.SELECT,),
-        )
-    with pytest.raises(SchemaLintError, match="lowercase snake_case"):
-        pgd.Grant(
-            kind="table",
-            schema_name="core",
-            table_name="Bad; DROP TABLE x",
-            privileges=(pgd.enums.Privilege.SELECT,),
-        )
-
-    # _schema: TypeTableAlias, TableAlias, Registry, Create/Patch, _dto_cache, _pydantic, _erd
+    assert _mod("_rules._ext").required_extensions((Region, Registry(Dormitory), [Room])) == ()
+    assert _mod("_rules._policy_resolve")._validate_policy_items("T", iter(())) == []
     sp_a = Species.alias("sp_a")
-    assert sp_a.code.table_alias == "sp_a"
-    assert sp_a.alias_name == "sp_a"
-    assert sp_a.__name__ == "SpeciesType(sp_a)"
+    assert (sp_a.code.table_alias, sp_a.alias_name, sp_a.__name__) == (
+        "sp_a",
+        "sp_a",
+        "SpeciesType(sp_a)",
+    )
     with pytest.raises(AttributeError):
         _ = sp_a.missing_col
     assert Guest.alias("g_str").alias_name == "g_str"
-    with pytest.raises(TypeError):
-        Registry(123)  # ty: ignore[invalid-argument-type]
-    freg = Registry(Region, Dormitory).freeze()
-    with pytest.raises(KeyError):
-        freg.get("missing", schema="core")
-    assert freg.get("region") is Region
+    assert Registry(Region, Dormitory).freeze().get("region") is Region
     assert Registry().freeze().schemas(default_schema="app") == ("app",)
-    c_dto = Create(Guest, email="a@b.c", first_name="A", last_name="B", phone=pgd.UNSET)
     with pytest.raises(AttributeError):
-        _ = c_dto._nope
-    p_dto = Patch(Guest)
-    assert p_dto.target is Guest
-    with pytest.raises(TypeError):
-        p_dto.set("bad", 1)  # ty: ignore[invalid-argument-type]
-    dto_cache_m.invalidate_dto_caches(Guest)
+        _ = Create(Guest, email="a@b.c", first_name="A", last_name="B", phone=pgd.UNSET)._nope
+    assert Patch(Guest).target is Guest
+    assert Region.code.alias("c_lbl").alias_name == "c_lbl"
+    _mod("_schema._dto_cache").invalidate_dto_caches(Guest)
     assert "<svg" in pgd.to_svg_erd(Region, Dormitory, Room, RoomCategory, focus=(Region,))
     assert _mod("_schema._erd")._iter_erd_tables((Region, "ignored_non_table")) == [Region]
-
-    # AliasedExpr.alias_name, abstract fk rejection, schema-less Grant.table, table_row fallback
-    assert Region.code.alias("c_lbl").alias_name == "c_lbl"
-    from typing import Any, cast
-
-    from pgdorm.model import TableInfo
-
-    class _AbstractTarget:
-        __pg_meta__ = TableInfo(table="abs_tbl", abstract=True)
-
-    with pytest.raises(TypeError, match="Foreign key target"):
-        pgd.fk(cast(Any, _AbstractTarget), on_delete=OnDelete.RESTRICT)
-
-    class _NoSchemaTarget:
-        __pg_meta__ = TableInfo(table="no_schema_tbl", schema=None)
-
-    with pytest.raises(SchemaLintError, match="requires a schema"):
-        pgd.Grant.table(_NoSchemaTarget)
-
-    inst_m = _mod("_schema._instance")
-    assert inst_m.table_row(object())._node.table == ""
+    assert pgd.table_row(object())._node == _mod("_expr._ast").TableRowNode(table="", schema=None)

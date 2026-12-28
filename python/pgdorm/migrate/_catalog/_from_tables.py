@@ -270,7 +270,7 @@ def _expand_role_grant(
     default_schema: str,
 ) -> list[GrantSnapshot]:
     if not isinstance(g, Grant):
-        return []
+        return []  # pragma: no cover  # defensive: Role.grants holds Grant instances
     kind = g.kind.lower()
     raw_privs = g.privileges
     privs = _expand_privs(kind, raw_privs)

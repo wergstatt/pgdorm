@@ -158,7 +158,8 @@ def _resolve_param_type_and_binder(
 def _binder_from_resolved(res: ResolvedType) -> SlotBinder | None:
     dec = res.type_decorator
     if not isinstance(dec, TypeDecorator):
-        return None
+        # coverage-boundary: ResolvedType.type_decorator is TypeDecorator or None
+        return None  # pragma: no cover
     is_arr = res.pg_type.endswith("[]") and not str(dec.impl).endswith("[]")
     return SlotBinder(fn=dec.process_bind_param, elementwise=is_arr)
 

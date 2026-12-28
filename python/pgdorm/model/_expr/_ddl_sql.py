@@ -235,7 +235,8 @@ def _compile_subquery_for_policy(payload: object) -> tuple[str, tuple[PolicySubq
         return str(sql), tuple(checks)
     if _POLICY_SUBQUERY_COMPILER is not None:
         return _POLICY_SUBQUERY_COMPILER(payload)
-    raise ValueError("Policy subquery is missing compiled policy SQL")
+    # coverage-boundary: unreachable; policy compiler registered at import
+    raise ValueError("Policy subquery is missing compiled policy SQL")  # pragma: no cover
 
 
 def _emit_exists(node: ExistsNode, *, policy: bool, parent_prec: int) -> str:

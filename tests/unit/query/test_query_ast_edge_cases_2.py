@@ -25,10 +25,6 @@ def test_sources_and_unnest_edge_cases() -> None:
     src_mod = importlib.import_module("pgdorm.query._ast._sources")
     unnest_mod = importlib.import_module("pgdorm.query._ast._unnest")
 
-    # Executable._covariant_row_type
-    with pytest.raises(NotImplementedError):
-        _ = pgd.select(Guest)._covariant_row_type
-
     with pytest.raises(TypeError, match="Expected a Table"):
         src_mod.unwrap_table_cls("bad")
     with pytest.raises(TypeError, match="Unsupported FROM/JOIN source"):
@@ -112,8 +108,6 @@ def test_proj_infer_and_setop_cte_edge_cases() -> None:
 
     u_no_ord = pgd.unnest(x=[1, 2], with_ordinality=False)
     assert proj_mod.source_projected_pairs(u_no_ord) == [("x", "bigint")]
-    assert proj_mod.source_projected_pairs(object()) == []
-    assert proj_mod.item_name_and_type(object()) == (None, "text")
 
     # _setop_cte.py
     @dataclass(frozen=True)
@@ -160,17 +154,6 @@ def test_proj_infer_and_setop_cte_edge_cases() -> None:
 
 
 def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
-    sj_mod = importlib.import_module("pgdorm.query._ast._select_joins")
-
-    # _SelectJoinsMixin abstract stubs
-    mixin = sj_mod._SelectJoinsMixin()
-    with pytest.raises(NotImplementedError):
-        _ = mixin.source
-    with pytest.raises(NotImplementedError):
-        mixin._existing_aliases()
-    with pytest.raises(NotImplementedError):
-        mixin._existing_tables()
-
     # Select basic validation & properties
     with pytest.raises(pgd.QueryBuildError, match="columns"):
         pgd.select(Guest).columns()

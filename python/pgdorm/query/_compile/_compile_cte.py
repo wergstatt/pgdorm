@@ -35,7 +35,7 @@ def _contains_row_lock(q: object) -> bool:
         return _contains_row_lock(q.left) or _contains_row_lock(q.right)
     if isinstance(q, (WithQuery, WriteWithQuery)):
         return _contains_row_lock(q.query)
-    return False
+    return False  # pragma: no cover  # defensive: non-query fallback
 
 
 def collect_unbound_ctes(

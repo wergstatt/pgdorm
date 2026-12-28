@@ -196,7 +196,7 @@ def _op_render_kwargs(op: object) -> list[tuple[str, object]]:
     if isinstance(op, CreatePolicy):
         return [("table", op.table), ("policy", op.policy)]
     if not is_dataclass(op) or isinstance(op, type):
-        return []
+        return []  # pragma: no cover  # defensive: MigrationOp instances are dataclasses
     op_kind = op.op_kind if isinstance(op, _HasOpKind) else ""
     pairs: list[tuple[str, object]] = []
     for f in fields(op):

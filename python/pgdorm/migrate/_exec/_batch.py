@@ -124,7 +124,10 @@ async def _exec_ddl_on(conn: object, ddl: object) -> None:
     if isinstance(conn, _HasExecuteDdl):
         await conn._execute_ddl(ddl)
         return
-    raise TypeError(f"Connection object {type(conn).__name__} does not support DDL execution")
+    # coverage-boundary: internal caller always passes Pool or Transaction
+    raise TypeError(  # pragma: no cover
+        f"Connection object {type(conn).__name__} does not support DDL execution"
+    )
 
 
 async def _exec_ddl_action(
@@ -154,7 +157,10 @@ async def _exec_query_action(conn: object, action: QueryAction) -> None:
         async with conn.pipeline() as pipe:
             pipe._enqueue(None, action.query, with_handle=False)
         return
-    raise TypeError(f"Connection object {type(conn).__name__} does not support query execution")
+    # coverage-boundary: internal caller always passes Pool or Transaction
+    raise TypeError(  # pragma: no cover
+        f"Connection object {type(conn).__name__} does not support query execution"
+    )
 
 
 async def execute_step(

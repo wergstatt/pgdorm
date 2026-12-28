@@ -276,7 +276,7 @@ def _grouping_item_nulls(item: object) -> set[tuple[str | None, str]]:
             return set()
         key_sets = [{ck for e in gs if (ck := _col_key_of(e)) is not None} for gs in item.sets]
         return set().union(*key_sets) - set.intersection(*key_sets)
-    return set()
+    return set()  # pragma: no cover  # defensive: closed GroupByKind enum
 
 
 def compute_grouping_nullified_cols(stmt: Select[object]) -> frozenset[tuple[str | None, str]]:
@@ -337,7 +337,7 @@ def _infer_query_not_null_cols(
             _infer_query_not_null_cols(query.right, base_ctx, explicit_names)
         )
     if not isinstance(query, Select):
-        return frozenset()
+        return frozenset()  # pragma: no cover  # defensive: non-Select CTE query fallback
     src_alias = source_alias_name(query.source) if query.source is not None else None
     join_nulls = compute_join_nullified_tables(query)
     grp_nulls = compute_grouping_nullified_cols(query)

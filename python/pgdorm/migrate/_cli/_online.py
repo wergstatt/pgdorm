@@ -646,7 +646,8 @@ async def dispatch_online_cmd(
         return await handle_upgrade(cmd, app, pool, common, prim, base_pol)
     if isinstance(cmd, HistoryCmd):
         return await _handle_history(app, pool, common, prim)
-    raise MigrationError(f"Unsupported command: {type(cmd).__name__}")
+    # coverage-boundary: closed online CLI command union
+    raise MigrationError(f"Unsupported command: {type(cmd).__name__}")  # pragma: no cover
 
 
 __all__ = [

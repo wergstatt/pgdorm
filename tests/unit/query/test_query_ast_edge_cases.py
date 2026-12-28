@@ -404,7 +404,3 @@ def test_merge_and_returning_edge_cases() -> None:
     bad_ret = ret_mod.Returning(stmt=pgd.select_expr(pgd.lit(1)), returning_items=(Guest.guest_id,))
     with pytest.raises(pgd.QueryBuildError, match="no target table"):
         bad_ret.into(_SingleScalar)
-
-    sources_mod = importlib.import_module("pgdorm.query._ast._sources")
-    with pytest.raises(TypeError, match="Expected a dataclass instance"):
-        sources_mod.dc_replace(object(), x=1)

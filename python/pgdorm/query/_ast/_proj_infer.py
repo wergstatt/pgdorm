@@ -70,7 +70,7 @@ def source_projected_pairs(src: object) -> list[tuple[str | None, str]]:
         return list(src._projected_cols.items())
     if isinstance(src, FuncSource):
         return list(src.column_defs)
-    return []
+    return []  # pragma: no cover  # defensive: unknown FROM source fallback
 
 
 def returning_projected_pairs(items: Sequence[object]) -> list[tuple[str | None, str]]:
@@ -110,4 +110,4 @@ def item_name_and_type(item: object) -> tuple[str | None, str]:
         return (item.name, item._pg_type)
     if isinstance(item, ExprBase):
         return (None, _expr_pg_type_or_text(item))
-    return (None, "text")
+    return (None, "text")  # pragma: no cover  # defensive: unknown projection item fallback

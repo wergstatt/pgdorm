@@ -83,7 +83,8 @@ def _resolve_source_col(src: object, col_name: str) -> object:
         return meta.columns[col_name]
     if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef, LateralSource, FuncSource)):
         return src.col(col_name)
-    raise TypeError(
+    # coverage-boundary: include outer sources are validated AST nodes
+    raise TypeError(  # pragma: no cover
         f"Unsupported include outer source {type(src).__name__} for column {col_name!r}"
     )
 

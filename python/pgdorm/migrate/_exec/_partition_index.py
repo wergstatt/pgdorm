@@ -200,9 +200,13 @@ async def execute_online_partitioned_index(conn: object, step: MigrationStep) ->
         action.partitioned_index if isinstance(action, DdlAction) else None
     )
     if target is None:
-        raise MigrationError("execute_online_partitioned_index called without partitioned_index")
+        # coverage-boundary: caller filters to partitioned_index actions
+        raise MigrationError(  # pragma: no cover
+            "execute_online_partitioned_index called without partitioned_index"
+        )
     if not isinstance(conn, Pool):
-        raise MigrationError(
+        # coverage-boundary: non-tx runner always passes Pool
+        raise MigrationError(  # pragma: no cover
             "Online partitioned CREATE INDEX cannot run inside a Transaction; pass a Pool"
         )
     idx: IndexSnapshot = target.index

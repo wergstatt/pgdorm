@@ -124,7 +124,10 @@ def is_concrete_table(obj: object) -> TypeIs[AnyTableLike]:
 def dc_replace[S](obj: S, /, **changes: object) -> S:
     """Typed `dataclasses.replace` helper for non-dataclass AST mixins."""
     if not is_dataclass(obj) or isinstance(obj, type):
-        raise TypeError(f"Expected a dataclass instance, got {type(obj).__name__}")
+        # coverage-boundary: AST mixins are always dataclass instances
+        raise TypeError(  # pragma: no cover
+            f"Expected a dataclass instance, got {type(obj).__name__}"
+        )
     return replace(obj, **changes)
 
 

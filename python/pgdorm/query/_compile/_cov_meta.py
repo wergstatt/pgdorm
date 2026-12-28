@@ -574,4 +574,4 @@ def _proj_item_non_null(
         return None, _expr_node_non_null(
             item.node, nn_map, outer_aliases, has_grouping_sets=has_grouping_sets
         )
-    return None, False
+    return None, False  # pragma: no cover  # defensive: unknown projection item fallback
