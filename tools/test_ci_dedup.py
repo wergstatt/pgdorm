@@ -178,3 +178,28 @@ def test_verify_release_writes_verify_suite_fail_closed(
     write_verify_suite_file(suite_out, ci_path=tmp_path / ".gitlab-ci.yml")
     doc = _parse_gitlab_yaml(suite_out.read_text(encoding="utf-8"))
     assert _job_names(doc) == set(VERIFY_JOBS) | {"build-dist"}
+
+
+def test_child_pipeline_avoids_server_side_ci_project_dir_uv_cache_expansion() -> None:
+    root_doc = _parse_gitlab_yaml(_REPO_CI.read_text(encoding="utf-8"))
+    root_vars = root_doc["variables"]
+    assert isinstance(root_vars, dict)
+    uv_cache_dir = root_vars["UV_CACHE_DIR"]
+    assert isinstance(uv_cache_dir, str)
+    assert "CI_PROJECT_DIR" not in uv_cache_dir
+    assert not uv_cache_dir.startswith("/")
+
+    bridge = root_doc["run-verify-suite"]
+    assert isinstance(bridge, dict)
+    trigger = bridge["trigger"]
+    assert isinstance(trigger, dict)
+    forward = trigger["forward"]
+    assert isinstance(forward, dict)
+    assert forward["yaml_variables"] is False
+    assert forward["pipeline_variables"] is True
+
+    rendered = render_verify_suite(set(), ci_path=_REPO_CI)
+    child_doc = _parse_gitlab_yaml(rendered)
+    child_vars = child_doc["variables"]
+    assert isinstance(child_vars, dict)
+    assert child_vars["UV_CACHE_DIR"] == uv_cache_dir
