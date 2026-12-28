@@ -11,13 +11,13 @@ Atomically claim the next **10 pending tasks** from a 500-row PostgreSQL job que
 <!-- dorm:bench work_queue_claim -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **5.5M** (3.0M + 2.5M) | 18.6 KiB | 0.14 ms | 114 B / 579 B | 1.68 ms |
-| Iceaxe | **4** | **5.6M** (1.9M + 3.8M) | 265.5 KiB | 0.15 ms | 321 B / 577 B | 2.49 ms |
-| Django ORM | **4** | **7.7M** (3.0M + 4.7M) | 25.5 KiB | 0.21 ms | 461 B / 898 B | 3.38 ms |
-| SQLAlchemy 2 | **4** | **9.0M** (4.3M + 4.7M) | 299.0 KiB | 0.17 ms | 327 B / 767 B | 3.75 ms |
-| SQLModel | **4** | **9.5M** (4.3M + 5.1M) | 299.7 KiB | 0.17 ms | 327 B / 767 B | 3.86 ms |
-| Oxyde | **5** | **6.7M** (2.1M + 4.6M) | 265.0 KiB | 0.17 ms | 294 B / 1.2 KiB | 3.30 ms |
-| SeaORM (Rust) | **6** | **5.5M** (843k + 4.6M) | 0 B | 0.12 ms | 303 B / 1.7 KiB | 2.31 ms |
+| **pgdorm** | **1** | **6.1M** (3.0M + 3.1M) | 18.8 KiB | 0.18 ms | 114 B / 579 B | 1.63 ms |
+| Iceaxe | **4** | **5.5M** (1.8M + 3.6M) | 265.5 KiB | 0.17 ms | 321 B / 577 B | 2.18 ms |
+| SQLDataclass | **4** | **6.8M** (3.1M + 3.7M) | 288.8 KiB | 0.15 ms | 327 B / 767 B | 2.91 ms |
+| Django ORM | **4** | **7.4M** (2.9M + 4.5M) | 25.5 KiB | 0.17 ms | 461 B / 898 B | 2.96 ms |
+| SQLModel | **4** | **8.4M** (4.4M + 4.0M) | 299.6 KiB | 0.21 ms | 327 B / 767 B | 3.45 ms |
+| SQLAlchemy 2 | **4** | **8.5M** (4.6M + 3.8M) | 299.1 KiB | 0.16 ms | 327 B / 767 B | 3.15 ms |
+| Oxyde | **5** | **6.4M** (2.0M + 4.4M) | 265.0 KiB | 0.18 ms | 294 B / 1.2 KiB | 2.63 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.132.0` (psycopg[binary] (libpq)) · **1 RTT** · **3.0M** instr · 1.68 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **1 RTT** · **3.0M** instr · 1.63 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 async def claim_job_batch(
@@ -63,43 +63,40 @@ async def claim_job_batch(
 
 </details>
 
-<details class="contender" data-label="SeaORM (Rust)" markdown="1">
-<summary>SeaORM (Rust)</summary>
+<details class="contender" data-label="SQLDataclass" markdown="1">
+<summary>SQLDataclass</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **843k** instr · 2.31 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
+**SQLDataclass** `0.4.3` (asyncpg) · **4 RTTs** · **3.1M** instr · 2.91 ms · [`pg_native_sqldataclass.py`](../../bench/adapters/pg_native_sqldataclass.py)
 
-```rust title="bench/rust_seaorm/src/scenarios/pg_native.rs"
-pub async fn claim_job_batch(
-    db: &DatabaseConnection,
-    queue_name: &str,
-    worker_id: &str,
-    limit: u64,
-) -> Result<Vec<(i64, String)>, String> {
-    let txn = db.begin().await.map_err(|e| e.to_string())?;
-    let candidates = job_task::Entity::find()
-        .filter(job_task::Column::QueueName.eq(queue_name))
-        .filter(job_task::Column::StateCode.eq(0))
-        .order_by_asc(job_task::Column::JobTaskId)
-        .limit(limit)
-        .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
-        .all(&txn)
-        .await
-        .map_err(|e| e.to_string())?;
-    if candidates.is_empty() {
-        txn.commit().await.map_err(|e| e.to_string())?;
-        return Ok(Vec::new());
-    }
-    let ids: Vec<i64> = candidates.iter().map(|t| t.job_task_id).collect();
-    let updated = job_task::Entity::update_many()
-        .col_expr(job_task::Column::ClaimedBy, Expr::value(worker_id))
-        .col_expr(job_task::Column::StateCode, Expr::value(1))
-        .filter(job_task::Column::JobTaskId.is_in(ids))
-        .exec_with_returning(&txn)
-        .await
-        .map_err(|e| e.to_string())?;
-    txn.commit().await.map_err(|e| e.to_string())?;
-    Ok(updated.into_iter().map(|t| (t.job_task_id, t.payload)).collect())
-}
+```python title="bench/adapters/pg_native_sqldataclass.py"
+async def claim_job_batch(
+    self, queue_name: str, worker_id: str, limit: int
+) -> list[tuple[int, str]]:
+    assert self._engine is not None
+    tj = SdcJobTask.__table__
+    async with self._engine.begin() as conn:
+        ids = list(
+            (
+                await conn.scalars(
+                    select(tj.c.job_task_id)
+                    .where(tj.c.queue_name == queue_name, tj.c.state_code == 0)
+                    .order_by(tj.c.job_task_id)
+                    .limit(limit)
+                    .with_for_update(skip_locked=True)
+                )
+            ).all()
+        )
+        if not ids:
+            return []
+        rows = (
+            await conn.execute(
+                update(tj)
+                .where(tj.c.job_task_id.in_(ids))
+                .values(claimed_by=worker_id, state_code=1)
+                .returning(tj.c.job_task_id, tj.c.payload)
+            )
+        ).all()
+    return [(int(tid), str(p)) for tid, p in rows]
 ```
 
 </details>
@@ -107,7 +104,7 @@ pub async fn claim_job_batch(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **5 RTTs** · **2.1M** instr · 3.30 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **5 RTTs** · **2.0M** instr · 2.63 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
 
 ```python title="bench/adapters/pg_native_oxyde.py"
 async def claim_job_batch(
@@ -134,7 +131,7 @@ async def claim_job_batch(
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **4 RTTs** · **1.9M** instr · 2.49 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **4 RTTs** · **1.8M** instr · 2.18 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
 
 ```python title="bench/adapters/pg_native_iceaxe.py"
 async def claim_job_batch(
@@ -166,7 +163,7 @@ async def claim_job_batch(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **4.3M** instr · 3.75 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **4.6M** instr · 3.15 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
 
 ```python title="bench/adapters/pg_native_sa.py"
 async def claim_job_batch(
@@ -203,7 +200,7 @@ async def claim_job_batch(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.3M** instr · 3.86 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.4M** instr · 3.45 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
 
 ```python title="bench/adapters/pg_native_sqlmodel.py"
 async def claim_job_batch(
@@ -243,13 +240,13 @@ async def claim_job_batch(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **3.0M** instr · 3.38 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **2.9M** instr · 2.96 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
 
 ```python title="bench/adapters/pg_native_django.py"
 async def claim_job_batch(
     self, queue_name: str, worker_id: str, limit: int
 ) -> list[tuple[int, str]]:
-    task_m, _, _ = build_django_native_models()
+    task_m, _, _, _ = build_django_native_models()
     with transaction.atomic():
         claimed = list(
             task_m.objects.select_for_update(skip_locked=True)
@@ -271,5 +268,5 @@ async def claim_job_batch(
 
 | Previous | Next |
 | :--- | ---: |
-| [← 14 · Multi-Tenant RLS](rls-tenant-query.md) | [16 · Check-In Workflow →](workflow-checkin.md) |
+| [← 15 · Rich Types Codec](rich-types-codec.md) | [17 · Check-In Workflow →](workflow-checkin.md) |
 <!-- /dorm:nav -->

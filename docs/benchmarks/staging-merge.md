@@ -11,13 +11,13 @@ Synchronize a **2,000-row partner feed** (1,000 rate updates + 1,000 new SKUs) a
 <!-- dorm:bench staging_merge -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **6** | **290.9M** (43.8M + 247.1M) | 0 B | 24.57 ms | 154.3 KiB / 110.4 KiB | 35.39 ms |
-| **pgdorm** | **1** | **322.8M** (155.9M + 166.9M) | 1.02 MiB | 12.84 ms | 97.8 KiB / 107.7 KiB | 26.62 ms |
-| SQLAlchemy 2 | **5** | **531.8M** (303.8M + 228.0M) | 3.94 MiB | 15.98 ms | 259.7 KiB / 112.3 KiB | 53.23 ms |
-| Oxyde | **6** | **544.5M** (297.5M + 247.0M) | 3.07 MiB | 19.84 ms | 187.6 KiB / 91.8 KiB | 50.32 ms |
-| SQLModel | **5** | **549.1M** (321.8M + 227.4M) | 4.15 MiB | 16.25 ms | 259.7 KiB / 112.3 KiB | 55.39 ms |
-| Iceaxe | **5** | **844.7M** (614.5M + 230.2M) | 2.56 MiB | 16.77 ms | 255.9 KiB / 130.8 KiB | 72.64 ms |
-| Django ORM | **6** | **2.88B** (2.61B + 272.3M) | 7.91 MiB | 19.02 ms | 262.0 KiB / 82.0 KiB | 222.2 ms |
+| **pgdorm** | **1** | **260.0M** (92.6M + 167.4M) | 917.5 KiB | 13.72 ms | 105.7 KiB / 107.7 KiB | 22.62 ms |
+| SQLDataclass | **5** | **461.1M** (234.4M + 226.7M) | 1.66 MiB | 16.31 ms | 259.7 KiB / 112.3 KiB | 46.74 ms |
+| SQLAlchemy 2 | **5** | **534.2M** (304.7M + 229.5M) | 3.94 MiB | 15.75 ms | 259.7 KiB / 112.3 KiB | 52.01 ms |
+| SQLModel | **5** | **545.5M** (316.9M + 228.5M) | 4.15 MiB | 15.55 ms | 259.7 KiB / 112.3 KiB | 52.13 ms |
+| Oxyde | **6** | **546.1M** (297.5M + 248.6M) | 3.07 MiB | 19.68 ms | 187.6 KiB / 91.8 KiB | 50.91 ms |
+| Iceaxe | **5** | **846.8M** (614.4M + 232.5M) | 2.56 MiB | 16.37 ms | 255.9 KiB / 130.8 KiB | 72.35 ms |
+| Django ORM | **6** | **2.88B** (2.60B + 278.5M) | 7.91 MiB | 22.69 ms | 262.0 KiB / 82.0 KiB | 226.9 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.132.0` (psycopg[binary] (libpq)) · **1 RTT** · **155.9M** instr · 26.62 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **1 RTT** · **92.6M** instr · 22.62 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _MERGE_FEED_STMT = (
@@ -67,73 +67,61 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 
 </details>
 
-<details class="contender" data-label="SeaORM (Rust)" markdown="1">
-<summary>SeaORM (Rust)</summary>
+<details class="contender" data-label="SQLDataclass" markdown="1">
+<summary>SQLDataclass</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **43.8M** instr · 35.39 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SQLDataclass** `0.4.3` (asyncpg) · **5 RTTs** · **234.4M** instr · 46.74 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
 
-```rust title="bench/rust_seaorm/src/scenarios/core.rs"
-pub async fn merge_feed_items(
-    db: &DatabaseConnection,
-    feed: &[FeedItemInput],
-) -> Result<Vec<MergeDelta>, String> {
-    let skus: Vec<String> = feed.iter().map(|r| r.sku.clone()).collect();
-    let txn = db.begin().await.map_err(|e| e.to_string())?;
-    let existing: HashMap<String, rate_feed::Model> = rate_feed::Entity::find()
-        .filter(rate_feed::Column::Sku.is_in(skus))
-        .all(&txn)
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|item| (item.sku.clone(), item))
-        .collect();
+```python title="bench/adapters/sqldataclass_adapter.py"
+async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
+    assert self._engine is not None
+    tf = _SDCFeedItem.__table__
+    skus = [r.sku for r in feed]
+    deltas: list[MergeDelta] = []
+    to_update: list[dict[str, Any]] = []
+    to_insert: list[dict[str, Any]] = []
 
-    let mut deltas = Vec::with_capacity(feed.len());
-    let mut models = Vec::with_capacity(feed.len());
-    for row in feed {
-        if let Some(prev) = existing.get(&row.sku) {
-            deltas.push(MergeDelta {
-                action: "UPDATE".to_string(),
-                sku: row.sku.clone(),
-                old_rate: Some(prev.rate),
-                new_rate: row.rate,
-            });
-        } else {
-            deltas.push(MergeDelta {
-                action: "INSERT".to_string(),
-                sku: row.sku.clone(),
-                old_rate: None,
-                new_rate: row.rate,
-            });
+    async with self._engine.begin() as conn:
+        existing = {
+            str(r["sku"]): _SDCFeedItem(**dict(r))
+            for r in (await conn.execute(select(tf).where(tf.c.sku.in_(skus)))).mappings()
         }
-        models.push(rate_feed::ActiveModel {
-            sku: Set(row.sku.clone()),
-            label: Set(row.label.clone()),
-            rate: Set(row.rate),
-            active: Set(row.active),
-            ..Default::default()
-        });
-    }
-
-    let chunk_size = PG_MAX_PARAMS / 4;
-    for chunk in models.chunks(chunk_size) {
-        rate_feed::Entity::insert_many(chunk.to_vec())
-            .on_conflict(
-                OnConflict::column(rate_feed::Column::Sku)
-                    .update_columns([
-                        rate_feed::Column::Label,
-                        rate_feed::Column::Rate,
-                        rate_feed::Column::Active,
-                    ])
-                    .to_owned(),
+        for row in feed:
+            if (prev := existing.get(row.sku)) is not None:
+                deltas.append(("UPDATE", row.sku, prev.rate, row.rate))
+                to_update.append(
+                    {
+                        "b_id": prev.rate_feed_id,
+                        "label": row.label,
+                        "rate": row.rate,
+                        "active": row.active,
+                    }
+                )
+            else:
+                deltas.append(("INSERT", row.sku, None, row.rate))
+                to_insert.append(
+                    {
+                        "sku": row.sku,
+                        "label": row.label,
+                        "rate": row.rate,
+                        "active": row.active,
+                    }
+                )
+        if to_update:
+            await conn.execute(
+                sa.update(tf)
+                .where(tf.c.rate_feed_id == sa.bindparam("b_id"))
+                .values(
+                    label=sa.bindparam("label"),
+                    rate=sa.bindparam("rate"),
+                    active=sa.bindparam("active"),
+                ),
+                to_update,
             )
-            .exec(&txn)
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    txn.commit().await.map_err(|e| e.to_string())?;
-    Ok(deltas)
-}
+        if to_insert:
+            await conn.execute(insert(tf), to_insert)
+
+    return deltas
 ```
 
 </details>
@@ -141,7 +129,7 @@ pub async fn merge_feed_items(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **297.5M** instr · 50.32 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **297.5M** instr · 50.91 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
 
 ```python title="bench/adapters/oxyde_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -184,7 +172,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **5 RTTs** · **614.5M** instr · 72.64 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **5 RTTs** · **614.4M** instr · 72.35 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
 
 ```python title="bench/adapters/iceaxe_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -226,7 +214,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **303.8M** instr · 53.23 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **304.7M** instr · 52.01 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -277,7 +265,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **321.8M** instr · 55.39 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **316.9M** instr · 52.13 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
@@ -328,7 +316,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **2.61B** instr · 222.2 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **6 RTTs** · **2.60B** instr · 226.9 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:

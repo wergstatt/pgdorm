@@ -20,13 +20,13 @@ Because hops 1–5 are strictly serial, **no ORM can pipeline them away**. `pgdo
 <!-- dorm:bench workflow_escalation -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **8.3M** (1.3M + 7.1M) | 11 | 0.14 ms | 3.30 ms |
-| Iceaxe | **10.5M** (4.1M + 6.3M) | 9 | 0.17 ms | 4.65 ms |
-| Oxyde | **11.6M** (4.9M + 6.7M) | 10 | 0.17 ms | 5.43 ms |
-| SQLModel | **12.7M** (6.8M + 5.9M) | 8 | 0.14 ms | 5.60 ms |
-| Django ORM | **13.2M** (6.1M + 7.1M) | 9 | 0.14 ms | 5.84 ms |
-| **pgdorm** | **15.6M** (10.3M + 5.3M) | 6 | 0.18 ms | 4.91 ms |
-| SQLAlchemy 2 | **17.9M** (6.6M + 11.3M) | 8 | 0.14 ms | 5.69 ms |
+| Iceaxe | **10.4M** (4.1M + 6.3M) | 9 | 0.17 ms | 4.45 ms |
+| Oxyde | **11.5M** (4.9M + 6.7M) | 10 | 0.17 ms | 4.61 ms |
+| SQLDataclass | **11.8M** (5.5M + 6.3M) | 9 | 0.16 ms | 4.84 ms |
+| SQLModel | **12.5M** (6.7M + 5.8M) | 8 | 0.14 ms | 5.48 ms |
+| SQLAlchemy 2 | **14.3M** (6.5M + 7.8M) | 8 | 0.14 ms | 5.06 ms |
+| **pgdorm** | **15.2M** (10.2M + 5.0M) | 6 | 0.16 ms | 4.25 ms |
+| Django ORM | **24.3M** (6.2M + 18.0M) | 9 | 0.14 ms | 5.52 ms |
 <!-- /dorm:bench -->
 
 > [!NOTE]
@@ -42,7 +42,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.132.0` (psycopg[binary] (libpq)) · **6 RTTs** · **10.3M** instr · 4.91 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **6 RTTs** · **10.2M** instr · 4.25 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -84,62 +84,68 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 
 </details>
 
-<details class="contender" data-label="SeaORM (Rust)" markdown="1">
-<summary>SeaORM (Rust)</summary>
+<details class="contender" data-label="SQLDataclass" markdown="1">
+<summary>SQLDataclass</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **11 RTTs** · **1.3M** instr · 3.30 ms · [`scenarios/workflow.rs`](../../bench/rust_seaorm/src/scenarios/workflow.rs)
+**SQLDataclass** `0.4.3` (asyncpg) · **9 RTTs** · **5.5M** instr · 4.84 ms · [`workflow_sqldataclass.py`](../../bench/adapters/workflow_sqldataclass.py)
 
-```rust title="bench/rust_seaorm/src/scenarios/workflow.rs"
-pub async fn workflow_escalation(
-    db: &DatabaseConnection,
-    booking_id: i64,
-) -> Result<(i64, Decimal, i32), String> {
-    let txn = db.begin().await.map_err(|e| e.to_string())?;
-    let bk = booking::Entity::find_by_id(booking_id)
-        .one(&txn)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("booking {booking_id} not found"))?;
-    let asn = room_assignment::Entity::find()
-        .filter(room_assignment::Column::BookingId.eq(bk.booking_id))
-        .one(&txn)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("assignment for booking {booking_id} not found"))?;
-    let rm = room::Entity::find_by_id(asn.room_id)
-        .one(&txn)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "room not found".to_string())?;
-    let dorm = dormitory::Entity::find_by_id(rm.dormitory_id)
-        .one(&txn)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "dormitory not found".to_string())?;
-    let reg = region::Entity::find_by_id(dorm.region_id)
-        .one(&txn)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "region not found".to_string())?;
-    let (surcharge, new_status) = compute_escalation_decision(&reg.code, rm.floor, bk.nights);
-    let created = charge::Entity::insert(charge::ActiveModel {
-        booking_id: Set(booking_id),
-        description: Set(format!("escalation:{}", reg.code)),
-        amount: Set(surcharge),
-        ..Default::default()
-    })
-    .exec_with_returning(&txn)
-    .await
-    .map_err(|e| e.to_string())?;
-    booking::Entity::update_many()
-        .col_expr(booking::Column::StatusId, sea_orm::sea_query::Expr::value(new_status))
-        .filter(booking::Column::BookingId.eq(booking_id))
-        .exec(&txn)
-        .await
-        .map_err(|e| e.to_string())?;
-    txn.commit().await.map_err(|e| e.to_string())?;
-    Ok((created.charge_id, surcharge, new_status))
-}
+```python title="bench/adapters/workflow_sqldataclass.py"
+async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
+    assert self._engine is not None
+    tb, ta, tr, td, treg, tc = (
+        SdcBooking.__table__,
+        SdcRoomAssignment.__table__,
+        SdcRoom.__table__,
+        SdcDormitory.__table__,
+        SdcRegion.__table__,
+        SdcCharge.__table__,
+    )
+    async with self._engine.begin() as conn:
+        bk_m = (
+            (await conn.execute(select(tb).where(tb.c.booking_id == booking_id)))
+            .mappings()
+            .one()
+        )
+        bk = SdcBooking(**dict(bk_m))
+        asn_m = (
+            (await conn.execute(select(ta).where(ta.c.booking_id == bk.booking_id)))
+            .mappings()
+            .one()
+        )
+        asn = SdcRoomAssignment(**dict(asn_m))
+        rm_m = (
+            (await conn.execute(select(tr).where(tr.c.room_id == asn.room_id))).mappings().one()
+        )
+        room = SdcRoom(**dict(rm_m))
+        dm_m = (
+            (await conn.execute(select(td).where(td.c.dormitory_id == room.dormitory_id)))
+            .mappings()
+            .one()
+        )
+        dorm = SdcDormitory(**dict(dm_m))
+        rg_m = (
+            (await conn.execute(select(treg).where(treg.c.region_id == dorm.region_id)))
+            .mappings()
+            .one()
+        )
+        region = SdcRegion(**dict(rg_m))
+        surcharge, new_status = compute_escalation_decision(
+            region_code=region.code, floor=room.floor, nights=bk.nights
+        )
+        ch_id = await conn.scalar(
+            insert(tc)
+            .values(
+                booking_id=booking_id,
+                description=f"escalation:{region.code}",
+                amount=surcharge,
+            )
+            .returning(tc.c.charge_id)
+        )
+        await conn.execute(
+            update(tb).where(tb.c.booking_id == booking_id).values(status_id=new_status)
+        )
+        assert ch_id is not None
+        return int(ch_id), surcharge, new_status
 ```
 
 </details>
@@ -147,7 +153,7 @@ pub async fn workflow_escalation(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **10 RTTs** · **4.9M** instr · 5.43 ms · [`workflow_oxyde.py`](../../bench/adapters/workflow_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **10 RTTs** · **4.9M** instr · 4.61 ms · [`workflow_oxyde.py`](../../bench/adapters/workflow_oxyde.py)
 
 ```python title="bench/adapters/workflow_oxyde.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -176,7 +182,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **9 RTTs** · **4.1M** instr · 4.65 ms · [`workflow_iceaxe.py`](../../bench/adapters/workflow_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **9 RTTs** · **4.1M** instr · 4.45 ms · [`workflow_iceaxe.py`](../../bench/adapters/workflow_iceaxe.py)
 
 ```python title="bench/adapters/workflow_iceaxe.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -213,7 +219,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **8 RTTs** · **6.6M** instr · 5.69 ms · [`workflow_sa.py`](../../bench/adapters/workflow_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **8 RTTs** · **6.5M** instr · 5.06 ms · [`workflow_sa.py`](../../bench/adapters/workflow_sa.py)
 
 ```python title="bench/adapters/workflow_sa.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -250,7 +256,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **8 RTTs** · **6.8M** instr · 5.60 ms · [`workflow_sqlmodel.py`](../../bench/adapters/workflow_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **8 RTTs** · **6.7M** instr · 5.48 ms · [`workflow_sqlmodel.py`](../../bench/adapters/workflow_sqlmodel.py)
 
 ```python title="bench/adapters/workflow_sqlmodel.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -288,7 +294,7 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **9 RTTs** · **6.1M** instr · 5.84 ms · [`workflow_django.py`](../../bench/adapters/workflow_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **9 RTTs** · **6.2M** instr · 5.52 ms · [`workflow_django.py`](../../bench/adapters/workflow_django.py)
 
 ```python title="bench/adapters/workflow_django.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
@@ -321,5 +327,5 @@ async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]
 
 | Previous | Next |
 | :--- | ---: |
-| [← 16 · Check-In Workflow](workflow-checkin.md) | [Trade-Offs & Design Choices →](trade-offs.md) |
+| [← 17 · Check-In Workflow](workflow-checkin.md) | [Trade-Offs & Design Choices →](trade-offs.md) |
 <!-- /dorm:nav -->

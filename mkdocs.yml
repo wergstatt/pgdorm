@@ -210,24 +210,25 @@ nav:
       - "Everyday OLTP & CRUD":
           - "1 · Multi-Stmt Tx": benchmarks/pipeline-tx.md
           - "2 · Bulk Insert": benchmarks/bulk-insert.md
-          - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
-          - "4 · Point Lookup": benchmarks/point-lookup.md
+          - "3 · Bulk Update": benchmarks/bulk-update.md
+          - "4 · OLTP Read": benchmarks/bulk-read-oltp.md
+          - "5 · Point Lookup": benchmarks/point-lookup.md
+          - "6 · Keyset Pagination": benchmarks/keyset-pagination.md
       - "Graphs, Joins & APIs":
-          - "5 · Split Load": benchmarks/split-load.md
-          - "6 · Deep Stay Graph": benchmarks/deep-join-graph.md
-          - "7 · M:N Pydantic DTO": benchmarks/nested-m2m-api.md
-          - "8 · DISTINCT ON Latest": benchmarks/distinct-on-latest.md
-          - "9 · API JSON": benchmarks/api-json.md
+          - "7 · Deep Stay Graph": benchmarks/deep-join-graph.md
+          - "8 · M:N Pydantic DTO": benchmarks/nested-m2m-api.md
+          - "9 · DISTINCT ON Latest": benchmarks/distinct-on-latest.md
           - "10 · Nested JSON API": benchmarks/nested-json-api.md
       - "PG Native & Data Pipelines":
           - "11 · Binary COPY": benchmarks/copy-ingest.md
           - "12 · Nightly Merge": benchmarks/staging-merge.md
           - "13 · ON CONFLICT DO SELECT": benchmarks/get-or-create-batch.md
           - "14 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
+          - "15 · Rich Types Codec": benchmarks/rich-types-codec.md
       - "Queues & Multi-Step Workflows":
-          - "15 · Job Queue Claim": benchmarks/work-queue-claim.md
-          - "16 · Check-In Workflow": benchmarks/workflow-checkin.md
-          - "17 · Escalation Chain": benchmarks/workflow-escalation.md
+          - "16 · Job Queue Claim": benchmarks/work-queue-claim.md
+          - "17 · Check-In Workflow": benchmarks/workflow-checkin.md
+          - "18 · Escalation Chain": benchmarks/workflow-escalation.md
           - "Trade-Offs & Design Choices": benchmarks/trade-offs.md
       - "Install Footprint":
           - "Package & Wheel Footprint": benchmarks/package-footprint.md

@@ -1,14 +1,15 @@
 {
-  "generated_at": "2026-12-27T13:26:02+00:00",
+  "generated_at": "2026-12-28T06:46:51+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
     "python": "3.15.2",
     "wheel_tag": "cp315-cp315-macosx_26_0_arm64",
-    "vcs_revision": "kromomvsszkk/52e2f53b6906"
+    "vcs_revision": "muuvpszmunzp/9ee6bd715245"
   },
   "contender_order": [
     "pgdorm",
+    "sqldataclass",
     "oxyde",
     "iceaxe",
     "sqlalchemy",
@@ -19,25 +20,25 @@
     "pgdorm": {
       "key": "pgdorm",
       "label": "pgdorm",
-      "version": "0.132.0",
+      "version": "0.133.0",
       "driver": "psycopg[binary]",
       "package_count": 15,
-      "orm_wheel_bytes": 940222,
+      "orm_wheel_bytes": 953204,
       "driver_wheel_bytes": 4353682,
       "deps_wheel_bytes": 4492153,
-      "total_wheel_bytes": 9786057,
-      "orm_unpacked_bytes": 3548399,
+      "total_wheel_bytes": 9799039,
+      "orm_unpacked_bytes": 3599376,
       "driver_unpacked_bytes": 11029362,
       "deps_unpacked_bytes": 13822673,
-      "total_unpacked_bytes": 28400434,
+      "total_unpacked_bytes": 28451411,
       "packages": [
         {
           "name": "pgdorm",
-          "version": "0.132.0",
+          "version": "0.133.0",
           "bucket": "orm",
-          "wheel_filename": "pgdorm-0.132.0-py3-none-any.whl",
-          "wheel_bytes": 940222,
-          "unpacked_bytes": 3548399
+          "wheel_filename": "pgdorm-0.133.0-py3-none-any.whl",
+          "wheel_bytes": 953204,
+          "unpacked_bytes": 3599376
         },
         {
           "name": "psycopg-binary",
@@ -150,6 +151,95 @@
           "wheel_filename": "annotated_doc-0.0.7-py3-none-any.whl",
           "wheel_bytes": 5286,
           "unpacked_bytes": 9636
+        }
+      ]
+    },
+    "sqldataclass": {
+      "key": "sqldataclass",
+      "label": "SQLDataclass",
+      "version": "0.4.3",
+      "driver": "asyncpg",
+      "package_count": 9,
+      "orm_wheel_bytes": 61261,
+      "driver_wheel_bytes": 689708,
+      "deps_wheel_bytes": 5468101,
+      "total_wheel_bytes": 6219070,
+      "orm_unpacked_bytes": 211921,
+      "driver_unpacked_bytes": 2310833,
+      "deps_unpacked_bytes": 18387806,
+      "total_unpacked_bytes": 20910560,
+      "packages": [
+        {
+          "name": "sqldataclass",
+          "version": "0.4.3",
+          "bucket": "orm",
+          "wheel_filename": "sqldataclass-0.4.3-py3-none-any.whl",
+          "wheel_bytes": 61261,
+          "unpacked_bytes": 211921
+        },
+        {
+          "name": "asyncpg",
+          "version": "0.32.0",
+          "bucket": "driver",
+          "wheel_filename": "asyncpg-0.32.0-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 689708,
+          "unpacked_bytes": 2310833
+        },
+        {
+          "name": "sqlalchemy",
+          "version": "2.1.10",
+          "bucket": "deps",
+          "wheel_filename": "sqlalchemy-2.1.10-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 2487049,
+          "unpacked_bytes": 10181358
+        },
+        {
+          "name": "pydantic-core",
+          "version": "2.50.5",
+          "bucket": "deps",
+          "wheel_filename": "pydantic_core-2.50.5-cp315-cp315-macosx_11_0_arm64.whl",
+          "wheel_bytes": 2116389,
+          "unpacked_bytes": 4898252
+        },
+        {
+          "name": "pydantic",
+          "version": "2.14.4",
+          "bucket": "deps",
+          "wheel_filename": "pydantic-2.14.4-py3-none-any.whl",
+          "wheel_bytes": 494865,
+          "unpacked_bytes": 1991078
+        },
+        {
+          "name": "greenlet",
+          "version": "3.5.6",
+          "bucket": "deps",
+          "wheel_filename": "greenlet-3.5.6-cp315-cp315-macosx_11_0_universal2.whl",
+          "wheel_bytes": 295926,
+          "unpacked_bytes": 1042152
+        },
+        {
+          "name": "typing-extensions",
+          "version": "4.16.0",
+          "bucket": "deps",
+          "wheel_filename": "typing_extensions-4.16.0-py3-none-any.whl",
+          "wheel_bytes": 45571,
+          "unpacked_bytes": 182965
+        },
+        {
+          "name": "typing-inspection",
+          "version": "0.4.5",
+          "bucket": "deps",
+          "wheel_filename": "typing_inspection-0.4.5-py3-none-any.whl",
+          "wheel_bytes": 14874,
+          "unpacked_bytes": 55462
+        },
+        {
+          "name": "annotated-types",
+          "version": "0.8.0",
+          "bucket": "deps",
+          "wheel_filename": "annotated_types-0.8.0-py3-none-any.whl",
+          "wheel_bytes": 13427,
+          "unpacked_bytes": 36539
         }
       ]
     },

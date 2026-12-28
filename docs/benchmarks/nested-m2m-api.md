@@ -11,13 +11,13 @@ Hydrate **200 confirmed bookings** across **6 relational tables** — joining th
 <!-- dorm:bench nested_m2m_api -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **84.5M** (53.7M + 30.9M) | 1.11 MiB | 1.91 ms | 58 B / 151.1 KiB | 6.86 ms |
-| Iceaxe | **3** | **63.3M** (42.9M + 20.3M) | 1.86 MiB | 1.29 ms | 7.2 KiB / 107.6 KiB | 6.27 ms |
-| Django ORM | **3** | **229.6M** (199.5M + 30.1M) | 2.76 MiB | 0.99 ms | 5.0 KiB / 102.2 KiB | 18.56 ms |
-| SQLAlchemy 2 | **5** | **198.6M** (176.4M + 22.2M) | 4.09 MiB | 0.90 ms | 8.4 KiB / 121.7 KiB | 19.14 ms |
-| SQLModel | **5** | **218.1M** (193.2M + 24.9M) | 4.42 MiB | 1.52 ms | 8.4 KiB / 121.7 KiB | 20.70 ms |
-| Oxyde | **10** | **138.9M** (114.2M + 24.6M) | 3.14 MiB | 1.04 ms | 10.1 KiB / 131.0 KiB | 12.07 ms |
-| SeaORM (Rust) | **24** | **49.4M** (18.0M + 31.4M) | 0 B | 0.80 ms | 25.9 KiB / 101.7 KiB | 8.35 ms |
+| **pgdorm** | **1** | **78.0M** (47.4M + 30.5M) | 1.11 MiB | 1.89 ms | 58 B / 151.1 KiB | 6.45 ms |
+| Iceaxe | **3** | **63.4M** (42.9M + 20.4M) | 1.86 MiB | 1.20 ms | 7.2 KiB / 107.6 KiB | 6.36 ms |
+| Django ORM | **3** | **229.4M** (199.1M + 30.3M) | 2.76 MiB | 1.00 ms | 5.0 KiB / 102.2 KiB | 18.35 ms |
+| SQLDataclass | **5** | **152.1M** (128.8M + 23.3M) | 2.02 MiB | 1.08 ms | 8.4 KiB / 100.6 KiB | 13.54 ms |
+| SQLAlchemy 2 | **5** | **199.2M** (176.7M + 22.5M) | 4.10 MiB | 0.91 ms | 8.4 KiB / 121.7 KiB | 18.42 ms |
+| SQLModel | **5** | **214.9M** (189.6M + 25.2M) | 4.42 MiB | 1.32 ms | 8.4 KiB / 121.7 KiB | 19.80 ms |
+| Oxyde | **10** | **137.2M** (113.4M + 23.8M) | 3.14 MiB | 1.25 ms | 10.1 KiB / 131.0 KiB | 12.10 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.132.0` (psycopg[binary] (libpq)) · **1 RTT** · **53.7M** instr · 6.86 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **1 RTT** · **47.4M** instr · 6.45 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 class BookingM2mDetail(BaseModel):
@@ -69,86 +69,84 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 
 </details>
 
-<details class="contender" data-label="SeaORM (Rust)" markdown="1">
-<summary>SeaORM (Rust)</summary>
+<details class="contender" data-label="SQLDataclass" markdown="1">
+<summary>SQLDataclass</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **24 RTTs** · **18.0M** instr · 8.35 ms · [`scenarios/pg_native.rs`](../../bench/rust_seaorm/src/scenarios/pg_native.rs)
+**SQLDataclass** `0.4.3` (asyncpg) · **5 RTTs** · **128.8M** instr · 13.54 ms · [`pg_native_sqldataclass.py`](../../bench/adapters/pg_native_sqldataclass.py)
 
-```rust title="bench/rust_seaorm/src/scenarios/pg_native.rs"
-pub async fn load_nested_m2m_bookings(
-    db: &DatabaseConnection,
-) -> Result<Vec<NestedM2mRow>, String> {
-    let bookings = booking::Entity::find()
-        .filter(booking::Column::StatusId.eq(STATUS_CONFIRMED))
-        .order_by_asc(booking::Column::BookingId)
-        .all(db)
-        .await
-        .map_err(|e| e.to_string())?;
-    if bookings.is_empty() {
-        return Ok(Vec::new());
-    }
-    let bk_ids: Vec<i64> = bookings.iter().map(|b| b.booking_id).collect();
-    let guests = bookings.load_one(guest::Entity, db).await.map_err(|e| e.to_string())?;
-    let assignments = bookings
-        .load_one(room_assignment::Entity, db)
-        .await
-        .map_err(|e| e.to_string())?;
-    let room_ids: Vec<i64> =
-        assignments.iter().filter_map(|a| a.as_ref().map(|x| x.room_id)).collect();
-    let rooms: HashMap<i64, room::Model> = room::Entity::find()
-        .filter(room::Column::RoomId.is_in(room_ids))
-        .all(db)
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|r| (r.room_id, r))
-        .collect();
-    let dorm_ids: Vec<i64> = rooms.values().map(|r| r.dormitory_id).collect();
-    let dorms: HashMap<i64, dormitory::Model> = dormitory::Entity::find()
-        .filter(dormitory::Column::DormitoryId.is_in(dorm_ids))
-        .all(db)
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|d| (d.dormitory_id, d))
-        .collect();
-    let payments_by_bk =
-        bookings.load_many(payment::Entity, db).await.map_err(|e| e.to_string())?;
-    let links = booking_companion::Entity::find()
-        .filter(booking_companion::Column::BookingId.is_in(bk_ids))
-        .order_by_asc(booking_companion::Column::GuestId)
-        .all(db)
-        .await
-        .map_err(|e| e.to_string())?;
-    let comp_gids: Vec<i64> = links.iter().map(|l| l.guest_id).collect();
-    let comp_guests: HashMap<i64, guest::Model> = guest::Entity::find()
-        .filter(guest::Column::GuestId.is_in(comp_gids))
-        .all(db)
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|g| (g.guest_id, g))
-        .collect();
-    let mut comp_by_bk: HashMap<i64, Vec<guest::Model>> = HashMap::new();
-    for l in links {
-        if let Some(g) = comp_guests.get(&l.guest_id) {
-            comp_by_bk.entry(l.booking_id).or_default().push(g.clone());
-        }
-    }
-
-    let mut out = Vec::with_capacity(bookings.len());
-    for (((bk, g_opt), a_opt), pms) in
-        bookings.into_iter().zip(guests).zip(assignments).zip(payments_by_bk)
-    {
-        let lead = g_opt.ok_or_else(|| "missing lead guest".to_string())?;
-        let asn = a_opt.ok_or_else(|| "missing assignment".to_string())?;
-        let rm = rooms.get(&asn.room_id).cloned().ok_or_else(|| "missing room".to_string())?;
-        let dorm = dorms.get(&rm.dormitory_id).cloned().ok_or_else(|| "missing dorm".to_string())?;
-        let companions = comp_by_bk.remove(&bk.booking_id).unwrap_or_default();
-        out.push(NestedM2mRow { booking: bk, lead, room: rm, dormitory: dorm, companions, payments: pms });
-    }
-    Ok(out)
-}
+```python title="bench/adapters/pg_native_sqldataclass.py"
+async def load_nested_m2m_bookings(self) -> Sequence[Any]:
+    assert self._engine is not None
+    tg, tp, tbc = SdcGuest.__table__, SdcPayment.__table__, SdcBookingCompanion.__table__
+    async with self._engine.connect() as conn:
+        chain_rows = (await conn.execute(_m2m_chain_stmt())).mappings().all()
+        if not chain_rows:
+            return []
+        bk_ids = [int(r["booking_id"]) for r in chain_rows]
+        pm_map: dict[int, list[SdcPayment]] = {}
+        for r in (
+            await conn.execute(
+                select(tp).where(tp.c.booking_id.in_(bk_ids)).order_by(tp.c.payment_id)
+            )
+        ).mappings():
+            pm_map.setdefault(int(r["booking_id"]), []).append(SdcPayment(**dict(r)))
+        comp_map: dict[int, list[SdcGuest]] = {}
+        comp_rows = (
+            await conn.execute(
+                select(tbc.c.booking_id, tg)
+                .join(tg, tbc.c.guest_id == tg.c.guest_id)
+                .where(tbc.c.booking_id.in_(bk_ids))
+                .order_by(tg.c.guest_id)
+            )
+        ).mappings()
+        for r in comp_rows:
+            bid = int(r["booking_id"])
+            comp_map.setdefault(bid, []).append(
+                SdcGuest(
+                    guest_id=r["guest_id"],
+                    first_name=r["first_name"],
+                    last_name=r["last_name"],
+                    loyalty_tier_id=r["loyalty_tier_id"],
+                )
+            )
+    out: list[SaBookingM2mOut] = []
+    for r in chain_rows:
+        bid = int(r["booking_id"])
+        bk = SdcBooking(
+            booking_id=bid,
+            guest_id=int(r["guest_id"]),
+            reference_code=str(r["reference_code"]),
+            status_id=int(r["status_id"]),
+            nights=int(r["nights"]),
+        )
+        lead = SdcGuest(
+            guest_id=int(r["guest_id"]),
+            first_name=str(r["first_name"]),
+            last_name=str(r["last_name"]),
+            loyalty_tier_id=int(r["loyalty_tier_id"]),
+        )
+        room = SdcRoom(
+            room_id=int(r["room_id"]),
+            dormitory_id=int(r["dormitory_id"]),
+            number=str(r["number"]),
+            floor=int(r["floor"]),
+        )
+        dorm = SdcDormitory(
+            dormitory_id=int(r["dormitory_id"]),
+            region_id=int(r["region_id"]),
+            name=str(r["dorm_name"]),
+        )
+        out.append(
+            SaBookingM2mOut(
+                booking=_BookingCoreOut.model_validate(bk),
+                lead=_GuestOut.model_validate(lead),
+                room=_RoomOut.model_validate(room),
+                dormitory=_DormOut.model_validate(dorm),
+                companions=[_GuestOut.model_validate(g) for g in comp_map.get(bid, [])],
+                payments=[_PaymentOut.model_validate(p) for p in pm_map.get(bid, [])],
+            )
+        )
+    return out
 ```
 
 </details>
@@ -156,7 +154,7 @@ pub async fn load_nested_m2m_bookings(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **10 RTTs** · **114.2M** instr · 12.07 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **10 RTTs** · **113.4M** instr · 12.10 ms · [`pg_native_oxyde.py`](../../bench/adapters/pg_native_oxyde.py)
 
 ```python title="bench/adapters/pg_native_oxyde.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:
@@ -219,7 +217,7 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **3 RTTs** · **42.9M** instr · 6.27 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **3 RTTs** · **42.9M** instr · 6.36 ms · [`pg_native_iceaxe.py`](../../bench/adapters/pg_native_iceaxe.py)
 
 ```python title="bench/adapters/pg_native_iceaxe.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:
@@ -270,7 +268,7 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **176.4M** instr · 19.14 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **5 RTTs** · **176.7M** instr · 18.42 ms · [`pg_native_sa.py`](../../bench/adapters/pg_native_sa.py)
 
 ```python title="bench/adapters/pg_native_sa.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:
@@ -308,7 +306,7 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **193.2M** instr · 20.70 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **189.6M** instr · 19.80 ms · [`pg_native_sqlmodel.py`](../../bench/adapters/pg_native_sqlmodel.py)
 
 ```python title="bench/adapters/pg_native_sqlmodel.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:
@@ -359,12 +357,12 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **199.5M** instr · 18.56 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **3 RTTs** · **199.1M** instr · 18.35 ms · [`pg_native_django.py`](../../bench/adapters/pg_native_django.py)
 
 ```python title="bench/adapters/pg_native_django.py"
 async def load_nested_m2m_bookings(self) -> Sequence[Any]:
     _, _, _, _, _, asn_m, _, pm_m = build_django_stay_models()
-    _, _, comp_m = build_django_native_models()
+    _, _, comp_m, _ = build_django_native_models()
     asns = list(
         asn_m.objects.filter(booking__status_id=int(BookingStatus.CONFIRMED))
         .select_related("booking", "booking__guest", "room", "room__dormitory")
@@ -402,5 +400,5 @@ async def load_nested_m2m_bookings(self) -> Sequence[Any]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 6 · Deep Stay Graph](deep-join-graph.md) | [8 · DISTINCT ON Latest →](distinct-on-latest.md) |
+| [← 7 · Deep Stay Graph](deep-join-graph.md) | [9 · DISTINCT ON Latest →](distinct-on-latest.md) |
 <!-- /dorm:nav -->

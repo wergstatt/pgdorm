@@ -3,7 +3,7 @@
 How much code and how many transitive packages does each ORM pull into a clean PostgreSQL application environment?
 
 > [!NOTE]
-> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`pgdorm[binary]`, `sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` itself ships as a single `0.90 MiB` universal pure-Python `py3-none-any` wheel (compiler, migrations, SQL AST branch coverage, testing toolkit, and CodeGraph included) built on three ecosystem pillars: `psycopg`, `pydantic`, and lazy-loaded `typer` CLIs.
+> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`pgdorm[binary]`, `sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` itself ships as a single `0.91 MiB` universal pure-Python `py3-none-any` wheel (compiler, migrations, SQL AST branch coverage, testing toolkit, and CodeGraph included) built on three ecosystem pillars: `psycopg`, `pydantic`, and lazy-loaded `typer` CLIs.
 
 ## Compressed Wheel Download Size
 
@@ -21,23 +21,24 @@ How much code and how many transitive packages does each ORM pull into a clean P
 | SQLAlchemy 2 `2.1.10` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.36 MiB** | 13.08 MiB | 4 |
 | Iceaxe `0.18.0` | asyncpg | 0.52 MiB | 0.66 MiB | 4.27 MiB | **5.45 MiB** | 17.83 MiB | 12 |
 | SQLModel `0.0.50` | asyncpg | 0.03 MiB | 0.66 MiB | 5.21 MiB | **5.90 MiB** | 19.84 MiB | 9 |
-| **pgdorm** `0.132.0` | psycopg[binary] | 0.90 MiB | 4.15 MiB | 4.28 MiB | **9.33 MiB** | 27.08 MiB | 15 |
+| SQLDataclass `0.4.3` | asyncpg | 0.06 MiB | 0.66 MiB | 5.21 MiB | **5.93 MiB** | 19.94 MiB | 9 |
+| **pgdorm** `0.133.0` | psycopg[binary] | 0.91 MiB | 4.15 MiB | 4.28 MiB | **9.35 MiB** | 27.13 MiB | 15 |
 | Oxyde `0.9.0` | oxyde-core (sqlx) | 0.14 MiB | 5.43 MiB | 4.37 MiB | **9.94 MiB** | 27.75 MiB | 15 |
 | Django ORM `6.1.4` | psycopg[binary] | 8.05 MiB | 4.15 MiB | 0.08 MiB | **12.28 MiB** | 33.50 MiB | 5 |
 <!-- /dorm:bench-footprint -->
 
 ### Key Observations
 
-- **Compact universal pure-Python ORM wheel (`0.90 MiB`, zero platform-wheel matrix):** `pgdorm` itself is only `0.90 MiB` compressed (`3.38 MiB` unpacked) — containing the typed AST compiler, 1-RTT pipeline runtime, online migrations, SQL AST branch coverage, testing toolkit, and CodeGraph MCP server in one universal `py3-none-any` wheel with zero custom Rust extension to compile or cross-build.
-- **Smaller than Rust-backed `Oxyde`, even with bundled `libpq` (`9.33 MiB` wheel):** Standing on `psycopg[binary]` (`4.15 MiB` including bundled `libpq`), `pydantic` / `pydantic-core` (`2.50 MiB`), and lazy-loaded `typer` / `rich` CLIs brings the full `pgdorm[binary]` closure to **`9.33 MiB` wheel (`27.08 MiB` unpacked, 15 packages)** — smaller than Rust-backed **Oxyde** (`9.94 MiB`, `27.75 MiB` unpacked, where the platform-specific `oxyde-core` Rust binary alone weighs `5.43 MiB` compressed / `13.80 MiB` unpacked) and **Django ORM** (`12.28 MiB`, `33.50 MiB` unpacked), while trailing slimmer driver-only stacks (**SQLAlchemy 2** at `3.36 MiB`, **Iceaxe** at `5.45 MiB`, **SQLModel** at `5.90 MiB`).
-- **System `libpq` & shared-stack savings (`5.40 MiB` without `psycopg-binary`):** Installing plain `uv add pgdorm` against system `libpq` (the default on Linux/macOS containers with `libpq` installed and on free-threaded Python `3.15t`) drops the `3.93 MiB` `psycopg-binary` wheel (`9.76 MiB` unpacked) entirely to `5.40 MiB` compressed (`17.32 MiB` unpacked); and in FastAPI / Pydantic services, `pydantic` + `pydantic-core` (`2.50 MiB` wheel) are already present at zero marginal cost.
+- **Compact universal pure-Python ORM wheel (`0.91 MiB`, zero platform-wheel matrix):** `pgdorm` itself is only `0.91 MiB` compressed (`3.43 MiB` unpacked) — containing the typed AST compiler, 1-RTT pipeline runtime, online migrations, SQL AST branch coverage, testing toolkit, and CodeGraph MCP server in one universal `py3-none-any` wheel with zero custom Rust extension to compile or cross-build.
+- **Smaller than Rust-backed `Oxyde`, even with bundled `libpq` (`9.35 MiB` wheel):** Standing on `psycopg[binary]` (`4.15 MiB` including bundled `libpq`), `pydantic` / `pydantic-core` (`2.50 MiB`), and lazy-loaded `typer` / `rich` CLIs brings the full `pgdorm[binary]` closure to **`9.35 MiB` wheel (`27.13 MiB` unpacked, 15 packages)** — smaller than Rust-backed **Oxyde** (`9.94 MiB`, `27.75 MiB` unpacked, where the platform-specific `oxyde-core` Rust binary alone weighs `5.43 MiB` compressed / `13.80 MiB` unpacked) and **Django ORM** (`12.28 MiB`, `33.50 MiB` unpacked), while trailing slimmer driver-only stacks (**SQLAlchemy 2** at `3.36 MiB`, **Iceaxe** at `5.45 MiB`, **SQLModel** at `5.90 MiB`, **SQLDataclass** at `5.93 MiB`).
+- **System `libpq` & shared-stack savings (`5.42 MiB` without `psycopg-binary`):** Installing plain `uv add pgdorm` against system `libpq` (the default on Linux/macOS containers with `libpq` installed and on free-threaded Python `3.15t`) drops the `3.93 MiB` `psycopg-binary` wheel (`9.76 MiB` unpacked) entirely to `5.42 MiB` compressed (`17.37 MiB` unpacked); and in FastAPI / Pydantic services, `pydantic` + `pydantic-core` (`2.50 MiB` wheel) are already present at zero marginal cost.
 
 ## Measurement Methodology
 
 <!-- dorm:bench-footprint meta -->
 - **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built pure-Python universal wheel (`uv build --wheel`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
-- **Snapshot:** `2026-12-27T13:26:02+00:00` · rev `kromomvsszkk/52e2f53b6906`
+- **Snapshot:** `2026-12-28T06:46:51+00:00` · rev `muuvpszmunzp/9ee6bd715245`
 <!-- /dorm:bench-footprint -->
 
 ```bash
@@ -89,11 +90,25 @@ uv run --no-sync python tools/docsgen sync
 | `deps` | `typing-inspection` | `0.4.5` | 14.5 KiB | 54.2 KiB |
 | `deps` | `annotated-types` | `0.8.0` | 13.1 KiB | 35.7 KiB |
 
-### pgdorm `0.132.0` (psycopg[binary]) — 9.33 MiB wheel · 27.08 MiB unpacked · 15 packages
+### SQLDataclass `0.4.3` (asyncpg) — 5.93 MiB wheel · 19.94 MiB unpacked · 9 packages
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
-| `orm` | `pgdorm` | `0.132.0` | 918.2 KiB | 3.38 MiB |
+| `orm` | `sqldataclass` | `0.4.3` | 59.8 KiB | 207.0 KiB |
+| `driver` | `asyncpg` | `0.32.0` | 673.5 KiB | 2.20 MiB |
+| `deps` | `sqlalchemy` | `2.1.10` | 2.37 MiB | 9.71 MiB |
+| `deps` | `pydantic-core` | `2.50.5` | 2.02 MiB | 4.67 MiB |
+| `deps` | `pydantic` | `2.14.4` | 483.3 KiB | 1.90 MiB |
+| `deps` | `greenlet` | `3.5.6` | 289.0 KiB | 1017.7 KiB |
+| `deps` | `typing-extensions` | `4.16.0` | 44.5 KiB | 178.7 KiB |
+| `deps` | `typing-inspection` | `0.4.5` | 14.5 KiB | 54.2 KiB |
+| `deps` | `annotated-types` | `0.8.0` | 13.1 KiB | 35.7 KiB |
+
+### pgdorm `0.133.0` (psycopg[binary]) — 9.35 MiB wheel · 27.13 MiB unpacked · 15 packages
+
+| Role | Package | Version | Wheel | Unpacked |
+| :--- | :--- | :--- | ---: | ---: |
+| `orm` | `pgdorm` | `0.133.0` | 930.9 KiB | 3.43 MiB |
 | `driver` | `psycopg-binary` | `3.3.10` | 3.93 MiB | 9.76 MiB |
 | `driver` | `psycopg` | `3.3.10` | 222.9 KiB | 779.6 KiB |
 | `deps` | `pydantic-core` | `2.50.5` | 2.02 MiB | 4.67 MiB |

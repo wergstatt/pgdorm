@@ -17,13 +17,13 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **8.9M** (1.3M + 7.6M) | 11 | 0.25 ms | 3.72 ms |
-| Iceaxe | **11.8M** (4.8M + 7.0M) | 9 | 0.27 ms | 5.18 ms |
-| Oxyde | **13.1M** (5.3M + 7.8M) | 12 | 0.26 ms | 5.90 ms |
-| **pgdorm** | **13.9M** (10.0M + 3.9M) | 2 | 0.64 ms | 4.46 ms |
-| Django ORM | **14.8M** (7.0M + 7.8M) | 9 | 0.18 ms | 5.86 ms |
-| SQLAlchemy 2 | **16.0M** (8.7M + 7.2M) | 9 | 0.29 ms | 6.93 ms |
-| SQLModel | **17.1M** (9.5M + 7.6M) | 9 | 0.30 ms | 6.90 ms |
+| **pgdorm** | **11.2M** (7.0M + 4.1M) | 2 | 0.66 ms | 4.02 ms |
+| SQLDataclass | **11.7M** (5.8M + 5.9M) | 9 | 0.26 ms | 4.82 ms |
+| Iceaxe | **11.7M** (4.8M + 6.9M) | 9 | 0.27 ms | 5.26 ms |
+| Oxyde | **13.4M** (5.3M + 8.1M) | 11 | 0.23 ms | 5.07 ms |
+| Django ORM | **15.0M** (7.0M + 8.0M) | 9 | 0.22 ms | 6.23 ms |
+| SQLModel | **16.6M** (9.5M + 7.1M) | 9 | 0.27 ms | 6.53 ms |
+| SQLAlchemy 2 | **18.4M** (9.0M + 9.4M) | 9 | 0.28 ms | 6.25 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -42,7 +42,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.132.0` (psycopg[binary] (libpq)) · **2 RTTs** · **10.2M** instr · 3.17 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **2 RTTs** · **7.0M** instr (`pgd.prepare()`) / **10.2M** instr (ad-hoc) · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 _PREP_WF_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))
@@ -211,89 +211,74 @@ async def workflow_checkin_prepared(
 
 </details>
 
-<details class="contender" data-label="SeaORM (Rust)" markdown="1">
-<summary>SeaORM (Rust)</summary>
+<details class="contender" data-label="SQLDataclass" markdown="1">
+<summary>SQLDataclass</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **11 RTTs** · **1.3M** instr · 3.72 ms · [`scenarios/workflow.rs`](../../bench/rust_seaorm/src/scenarios/workflow.rs)
+**SQLDataclass** `0.4.3` (asyncpg) · **9 RTTs** · **5.8M** instr · 4.82 ms · [`workflow_sqldataclass.py`](../../bench/adapters/workflow_sqldataclass.py)
 
-```rust title="bench/rust_seaorm/src/scenarios/workflow.rs"
-pub async fn workflow_checkin(
-    db: &DatabaseConnection,
-    guest_id: i64,
-    assignment_id: i64,
-    ref_code: &str,
-    nights: i32,
-) -> Result<(i64, Decimal), String> {
-    let txn = db.begin().await.map_err(|e| e.to_string())?;
-    let g = guest::Entity::find_by_id(guest_id)
-        .one(&txn)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("guest {guest_id} not found"))?;
-    let (floor, room_number): (i32, String) = room::Entity::find()
-        .select_only()
-        .column(room::Column::Floor)
-        .column(room::Column::Number)
-        .join(JoinType::InnerJoin, room::Relation::Assignments.def())
-        .filter(room_assignment::Column::RoomAssignmentId.eq(assignment_id))
-        .into_tuple()
-        .one(&txn)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("assignment {assignment_id} not found"))?;
-    let prior_ids: Vec<i64> = booking::Entity::find()
-        .select_only()
-        .column(booking::Column::BookingId)
-        .filter(booking::Column::GuestId.eq(guest_id))
-        .limit(10)
-        .into_tuple()
-        .all(&txn)
-        .await
-        .map_err(|e| e.to_string())?;
-    let (charges, total_eur, new_tier) =
-        compute_checkin_billing(floor, &room_number, g.loyalty_tier_id, prior_ids.len(), nights);
-
-    let created = booking::Entity::insert(booking::ActiveModel {
-        guest_id: Set(guest_id),
-        reference_code: Set(ref_code.to_string()),
-        status_id: Set(STATUS_CHECKED_IN),
-        nights: Set(nights),
-        ..Default::default()
-    })
-    .exec_with_returning(&txn)
-    .await
-    .map_err(|e| e.to_string())?;
-    let charge_models: Vec<charge::ActiveModel> = charges
-        .into_iter()
-        .map(|(desc, amount)| charge::ActiveModel {
-            booking_id: Set(created.booking_id),
-            description: Set(desc),
-            amount: Set(amount),
-            ..Default::default()
-        })
-        .collect();
-    charge::Entity::insert_many(charge_models)
-        .exec(&txn)
-        .await
-        .map_err(|e| e.to_string())?;
-    payment::Entity::insert(payment::ActiveModel {
-        booking_id: Set(created.booking_id),
-        payment_method_id: Set(PAYMENT_CARD),
-        amount: Set(total_eur),
-        ..Default::default()
-    })
-    .exec(&txn)
-    .await
-    .map_err(|e| e.to_string())?;
-    guest::Entity::update_many()
-        .col_expr(guest::Column::LoyaltyTierId, sea_orm::sea_query::Expr::value(new_tier))
-        .filter(guest::Column::GuestId.eq(guest_id))
-        .exec(&txn)
-        .await
-        .map_err(|e| e.to_string())?;
-    txn.commit().await.map_err(|e| e.to_string())?;
-    Ok((created.booking_id, total_eur))
-}
+```python title="bench/adapters/workflow_sqldataclass.py"
+async def workflow_checkin(
+    self, guest_id: int, assignment_id: int, ref_code: str, nights: int
+) -> tuple[int, Decimal]:
+    assert self._engine is not None
+    tg, tr, ta, tb, tc, tp = (
+        SdcGuest.__table__,
+        SdcRoom.__table__,
+        SdcRoomAssignment.__table__,
+        SdcBooking.__table__,
+        SdcCharge.__table__,
+        SdcPayment.__table__,
+    )
+    async with self._engine.begin() as conn:
+        g_row = (
+            (await conn.execute(select(tg).where(tg.c.guest_id == guest_id))).mappings().one()
+        )
+        guest = SdcGuest(**dict(g_row))
+        room_row = (
+            await conn.execute(
+                select(tr.c.floor, tr.c.number)
+                .join(ta, ta.c.room_id == tr.c.room_id)
+                .where(ta.c.room_assignment_id == assignment_id)
+            )
+        ).one()
+        prior_ids = (
+            await conn.scalars(
+                select(tb.c.booking_id).where(tb.c.guest_id == guest_id).limit(10)
+            )
+        ).all()
+        charges, total_eur, new_tier = compute_checkin_billing(
+            floor=int(room_row[0]),
+            room_number=str(room_row[1]),
+            loyalty_tier_id=guest.loyalty_tier_id,
+            prior_count=len(prior_ids),
+            nights=nights,
+        )
+        bk_id = await conn.scalar(
+            insert(tb)
+            .values(
+                guest_id=guest_id,
+                reference_code=ref_code,
+                status_id=int(BookingStatus.CHECKED_IN),
+                nights=nights,
+            )
+            .returning(tb.c.booking_id)
+        )
+        assert bk_id is not None
+        await conn.execute(
+            insert(tc),
+            [{"booking_id": int(bk_id), "description": d, "amount": a} for d, a in charges],
+        )
+        await conn.execute(
+            insert(tp).values(
+                booking_id=int(bk_id),
+                payment_method_id=int(PaymentMethod.CARD),
+                amount=total_eur,
+            )
+        )
+        await conn.execute(
+            update(tg).where(tg.c.guest_id == guest_id).values(loyalty_tier_id=new_tier)
+        )
+        return int(bk_id), total_eur
 ```
 
 </details>
@@ -301,7 +286,7 @@ pub async fn workflow_checkin(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **12 RTTs** · **5.3M** instr · 5.90 ms · [`workflow_oxyde.py`](../../bench/adapters/workflow_oxyde.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **11 RTTs** · **5.3M** instr · 5.07 ms · [`workflow_oxyde.py`](../../bench/adapters/workflow_oxyde.py)
 
 ```python title="bench/adapters/workflow_oxyde.py"
 async def workflow_checkin(
@@ -353,7 +338,7 @@ async def workflow_checkin(
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **9 RTTs** · **4.8M** instr · 5.18 ms · [`workflow_iceaxe.py`](../../bench/adapters/workflow_iceaxe.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **9 RTTs** · **4.8M** instr · 5.26 ms · [`workflow_iceaxe.py`](../../bench/adapters/workflow_iceaxe.py)
 
 ```python title="bench/adapters/workflow_iceaxe.py"
 async def workflow_checkin(
@@ -415,7 +400,7 @@ async def workflow_checkin(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **9 RTTs** · **8.7M** instr · 6.93 ms · [`workflow_sa.py`](../../bench/adapters/workflow_sa.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **9 RTTs** · **9.0M** instr · 6.25 ms · [`workflow_sa.py`](../../bench/adapters/workflow_sa.py)
 
 ```python title="bench/adapters/workflow_sa.py"
 async def workflow_checkin(
@@ -472,7 +457,7 @@ async def workflow_checkin(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.5M** instr · 6.90 ms · [`workflow_sqlmodel.py`](../../bench/adapters/workflow_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **9 RTTs** · **9.5M** instr · 6.53 ms · [`workflow_sqlmodel.py`](../../bench/adapters/workflow_sqlmodel.py)
 
 ```python title="bench/adapters/workflow_sqlmodel.py"
 async def workflow_checkin(
@@ -534,7 +519,7 @@ async def workflow_checkin(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **9 RTTs** · **7.0M** instr · 5.86 ms · [`workflow_django.py`](../../bench/adapters/workflow_django.py)
+**Django ORM** `6.1.4` (psycopg3) · **9 RTTs** · **7.0M** instr · 6.23 ms · [`workflow_django.py`](../../bench/adapters/workflow_django.py)
 
 ```python title="bench/adapters/workflow_django.py"
 async def workflow_checkin(
@@ -580,5 +565,5 @@ async def workflow_checkin(
 
 | Previous | Next |
 | :--- | ---: |
-| [← 15 · Job Queue Claim](work-queue-claim.md) | [17 · Escalation Chain →](workflow-escalation.md) |
+| [← 16 · Job Queue Claim](work-queue-claim.md) | [18 · Escalation Chain →](workflow-escalation.md) |
 <!-- /dorm:nav -->

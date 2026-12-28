@@ -11,13 +11,13 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 <!-- dorm:bench pipeline_tx -->
 | ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **9.0M** (6.6M + 2.4M) | 0.31 ms | 442 B / 1.1 KiB | 3.06 ms (IQR 0.68) |
-| Iceaxe | **4** | **5.4M** (2.1M + 3.4M) | 0.11 ms | 479 B / 207 B | 2.64 ms (IQR 1.04) |
-| Django ORM | **4** | **6.1M** (2.4M + 3.7M) | 0.06 ms | 589 B / 220 B | 3.13 ms (IQR 1.06) |
-| SQLAlchemy 2 | **4** | **6.8M** (3.8M + 3.0M) | 0.11 ms | 395 B / 201 B | 3.34 ms (IQR 0.58) |
-| SQLModel | **4** | **7.4M** (4.4M + 3.0M) | 0.12 ms | 395 B / 201 B | 3.50 ms (IQR 0.31) |
-| SeaORM (Rust) | **6** | **4.5M** (689k + 3.8M) | 0.06 ms | 358 B / 236 B | 1.25 ms (IQR 0.18) |
-| Oxyde | **6** | **6.1M** (2.3M + 3.8M) | 0.10 ms | 545 B / 429 B | 3.01 ms (IQR 0.25) |
+| **pgdorm** | **1** | **6.7M** (4.8M + 2.0M) | 0.32 ms | 442 B / 1.1 KiB | 2.68 ms (IQR 0.94) |
+| Iceaxe | **4** | **5.3M** (2.1M + 3.3M) | 0.11 ms | 479 B / 207 B | 2.56 ms (IQR 0.42) |
+| SQLDataclass | **4** | **5.4M** (2.2M + 3.2M) | 0.12 ms | 483 B / 150 B | 2.98 ms (IQR 0.79) |
+| Django ORM | **4** | **6.1M** (2.4M + 3.7M) | 0.06 ms | 589 B / 220 B | 2.92 ms (IQR 0.29) |
+| SQLAlchemy 2 | **4** | **7.3M** (3.8M + 3.4M) | 0.11 ms | 395 B / 201 B | 3.24 ms (IQR 0.37) |
+| SQLModel | **4** | **8.0M** (4.4M + 3.6M) | 0.12 ms | 395 B / 201 B | 3.51 ms (IQR 0.37) |
+| Oxyde | **6** | **6.2M** (2.3M + 3.9M) | 0.08 ms | 545 B / 429 B | 2.51 ms (IQR 0.26) |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -25,7 +25,7 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 >
 > Every ORM above ran against local Docker, where 4 extra round trips cost under a millisecond. On a networked deployment, `RTTs × your DB ping` sets the network latency floor delta: at a **2 ms** ping, `1 RTT` adds **2 ms** while `4–6 RTTs` add **8–12 ms** before PostgreSQL executes a single byte. Keep the client-side cost in view too: on tiny sub-millisecond localhost transactions, per-call client overhead can outweigh 1–2 extra RTTs, so measure on your actual network path to confirm the crossover.
 >
-> Note the client CPU trade-off on `0 ms` localhost: `pgdorm`'s pure-Python pipeline execution (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->6.3M<!-- /dorm:benchval -->` ad-hoc / `<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->6.6M<!-- /dorm:benchval -->` prepared client instructions) retires more client instructions than sync Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`) or Cython `Iceaxe`, yet holds **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT** vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->4–6<!-- /dorm:benchval -->` RTTs — winning across every contender as soon as network ping reaches `1 ms/RTT`. Hoisting [`pgd.prepare()`](../guide/prepared-queries.md) keeps SQL templates pre-compiled at import time even when `prepared_statements=False` behind PgBouncer.
+> Note the client CPU trade-off on `0 ms` localhost: `pgdorm`'s pure-Python pipeline execution (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->6.3M<!-- /dorm:benchval -->` ad-hoc / `<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->4.8M<!-- /dorm:benchval -->` prepared client instructions) retires more client instructions than sync Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`) or Cython `Iceaxe`, yet holds **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT** vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->4–6<!-- /dorm:benchval -->` RTTs — winning across every contender as soon as network ping reaches `1 ms/RTT`. Hoisting [`pgd.prepare()`](../guide/prepared-queries.md) keeps SQL templates pre-compiled at import time even when `prepared_statements=False` behind PgBouncer.
 
 ## Contender implementations
 
@@ -35,7 +35,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.132.0` (psycopg[binary] (libpq)) · **1 RTT** · **6.6M** instr (`pgd.prepare()`) / **6.3M** instr (ad-hoc) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **1 RTT** · **4.8M** instr (`pgd.prepare()`) / **6.3M** instr (ad-hoc) · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _PREP_BOOKING = pgd.prepare(
@@ -109,46 +109,42 @@ async def tx_checkout_prepared(
 
 </details>
 
-<details class="contender" data-label="SeaORM (Rust)" markdown="1">
-<summary>SeaORM (Rust)</summary>
+<details class="contender" data-label="SQLDataclass" markdown="1">
+<summary>SQLDataclass</summary>
 
-**SeaORM (Rust)** `1.1.20` (sqlx-postgres) · **6 RTTs** · **689k** instr · 1.25 ms · [`scenarios/core.rs`](../../bench/rust_seaorm/src/scenarios/core.rs)
+**SQLDataclass** `0.4.3` (asyncpg) · **4 RTTs** · **2.2M** instr · 2.98 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
 
-```rust title="bench/rust_seaorm/src/scenarios/core.rs"
-pub async fn tx_checkout(
-    db: &DatabaseConnection,
-    booking: &BookingInput,
-    charges: &[ChargeInput],
-) -> Result<(i64, usize), String> {
-    let txn = db.begin().await.map_err(|e| e.to_string())?;
-    let b = checkout_booking::ActiveModel {
-        reference_code: Set(booking.reference_code.clone()),
-        guest_name: Set(booking.guest_name.clone()),
-        nights: Set(booking.nights),
-        total_eur: Set(booking.total_eur),
-        ..Default::default()
-    };
-    let created = checkout_booking::Entity::insert(b)
-        .exec_with_returning(&txn)
-        .await
-        .map_err(|e| e.to_string())?;
-    let charge_models: Vec<checkout_charge::ActiveModel> = charges
-        .iter()
-        .map(|c| checkout_charge::ActiveModel {
-            checkout_booking_id: Set(created.checkout_booking_id),
-            description: Set(c.description.clone()),
-            quantity: Set(c.quantity),
-            unit_price: Set(c.unit_price),
-            ..Default::default()
-        })
-        .collect();
-    checkout_charge::Entity::insert_many(charge_models)
-        .exec(&txn)
-        .await
-        .map_err(|e| e.to_string())?;
-    txn.commit().await.map_err(|e| e.to_string())?;
-    Ok((created.checkout_booking_id, charges.len()))
-}
+```python title="bench/adapters/sqldataclass_adapter.py"
+async def tx_checkout(
+    self, booking: BookingInput, charges: list[ChargeInput]
+) -> tuple[int, int]:
+    assert self._engine is not None
+    tb, tc = _SDCBooking.__table__, _SDCCharge.__table__
+    async with self._engine.begin() as conn:
+        bid = await conn.scalar(
+            insert(tb)
+            .values(
+                reference_code=booking.reference_code,
+                guest_name=booking.guest_name,
+                nights=booking.nights,
+                total_eur=booking.total_eur,
+            )
+            .returning(tb.c.checkout_booking_id)
+        )
+        assert bid is not None
+        await conn.execute(
+            insert(tc),
+            [
+                {
+                    "checkout_booking_id": int(bid),
+                    "description": c.description,
+                    "quantity": c.quantity,
+                    "unit_price": c.unit_price,
+                }
+                for c in charges
+            ],
+        )
+    return int(bid), len(charges)
 ```
 
 </details>
@@ -156,7 +152,7 @@ pub async fn tx_checkout(
 <details class="contender" data-label="Oxyde" markdown="1">
 <summary>Oxyde</summary>
 
-**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **2.3M** instr · 3.01 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
+**Oxyde** `0.9.0` (oxyde-core (sqlx)) · **6 RTTs** · **2.3M** instr · 2.51 ms · [`oxyde_adapter.py`](../../bench/adapters/oxyde_adapter.py)
 
 ```python title="bench/adapters/oxyde_adapter.py"
 async def tx_checkout(
@@ -189,7 +185,7 @@ async def tx_checkout(
 <details class="contender" data-label="Iceaxe" markdown="1">
 <summary>Iceaxe</summary>
 
-**Iceaxe** `0.18.0` (asyncpg + Cython) · **4 RTTs** · **2.1M** instr · 2.64 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
+**Iceaxe** `0.18.0` (asyncpg + Cython) · **4 RTTs** · **2.1M** instr · 2.56 ms · [`iceaxe_adapter.py`](../../bench/adapters/iceaxe_adapter.py)
 
 ```python title="bench/adapters/iceaxe_adapter.py"
 async def tx_checkout(
@@ -224,7 +220,7 @@ async def tx_checkout(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **3.8M** instr · 3.34 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.10` (asyncpg) · **4 RTTs** · **3.8M** instr · 3.24 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def tx_checkout(
@@ -257,7 +253,7 @@ async def tx_checkout(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.4M** instr · 3.50 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **4.4M** instr · 3.51 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def tx_checkout(
@@ -291,7 +287,7 @@ async def tx_checkout(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **2.4M** instr · 3.13 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.4` (psycopg3) · **4 RTTs** · **2.4M** instr · 2.92 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def tx_checkout(
