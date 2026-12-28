@@ -73,9 +73,10 @@
       const scale = ["normalized", "raw"].includes(s.scale) ? s.scale : "normalized";
       const rawLat = Number(s.latency);
       const latency = Number.isFinite(rawLat) && rawLat >= 0 && rawLat <= 25 ? rawLat : 1;
-      return { metric, scale, latency };
+      const sort = ["order", "lead", "tightest"].includes(s.sort) ? s.sort : "order";
+      return { metric, scale, latency, sort };
     } catch {
-      return { metric: "duration", scale: "normalized", latency: 1 };
+      return { metric: "duration", scale: "normalized", latency: 1, sort: "order" };
     }
   };
 
@@ -88,6 +89,53 @@
   };
 
   const isNorm = (state) => state.metric !== "rtts" && state.scale === "normalized";
+
+  const entryMetricValue = (e, state) => {
+    if (state.metric === "duration") {
+      return e.cpu_ms + e.server_ms + e.rtts * state.latency;
+    }
+    if (state.metric === "instructions") {
+      return e.client_instr + e.server_instr;
+    }
+    if (state.metric === "memory") {
+      return e.has_py_heap === false ? NaN : Number(e.peak_py_bytes) || 0;
+    }
+    return Number(e.rtts) || 0;
+  };
+
+  const geoMeanPeerRatio = (entries, state) => {
+    const primary = entries.find((e) => e.is_primary) || entries[0];
+    if (!primary) return null;
+    const pgVal = entryMetricValue(primary, state);
+    if (!Number.isFinite(pgVal) || pgVal <= 0) return null;
+    let logSum = 0;
+    let count = 0;
+    for (const e of entries) {
+      if (e.is_pgdorm) continue;
+      const peerVal = entryMetricValue(e, state);
+      if (Number.isFinite(peerVal) && peerVal > 0) {
+        logSum += Math.log(peerVal / pgVal);
+        count += 1;
+      }
+    }
+    return count > 0 ? Math.exp(logSum / count) : null;
+  };
+
+  const specGeoMeanRatio = (spec, state) => {
+    if (!spec) return null;
+    if (spec.kind === "dual") {
+      const l = geoMeanPeerRatio(spec.left || [], state);
+      const r = geoMeanPeerRatio(spec.right || [], state);
+      if (l !== null && r !== null) return Math.sqrt(l * r);
+      return l !== null ? l : r;
+    }
+    return geoMeanPeerRatio(spec.rows || [], state);
+  };
+
+  const fmtRatio = (ratio) => {
+    if (ratio >= 10) return `${ratio.toFixed(1)}×`;
+    return `${ratio.toFixed(2)}×`;
+  };
 
   const computeBase = (entries, state) => {
     const primary = entries.find((e) => e.is_primary) || entries[0];
@@ -223,17 +271,7 @@
       return { axisMax, ticks };
     }
     if (state.metric === "rtts") {
-      if (state.metric === "memory") {
-      const k = 1024;
-      const m = k * 1024;
-      const cands = [256, 512, k, 2 * k, 5 * k, 10 * k, 25 * k, 50 * k, 100 * k, 250 * k, 512 * k, m, 2 * m, 5 * m, 10 * m, 20 * m, 50 * m];
-      const step = cands.find((s) => safeMax / s <= targetCount) || Math.ceil(safeMax / targetCount / m) * m;
-      const axisMax = Math.max(step, Math.ceil(safeMax / step) * step);
-      const ticks = [];
-      for (let v = 0; v <= axisMax + 1e-6; v += step) ticks.push(v);
-      return { axisMax, ticks };
-    }
-    const rawStep = safeMax / targetCount;
+      const rawStep = safeMax / targetCount;
       const step = rawStep <= 1 ? 1 : rawStep <= 2 ? 2 : rawStep <= 5 ? 5 : Math.ceil(rawStep / 5) * 5;
       const axisMax = Math.max(step, Math.ceil(safeMax / step) * step);
       const ticks = [];
@@ -604,7 +642,7 @@
     });
   };
 
-  const syncToolbar = (state) => {
+  const syncToolbar = (state, hasMosaic) => {
     document.querySelectorAll("[data-bench-metric]").forEach((btn) => {
       btn.setAttribute("aria-checked", String(btn.dataset.benchMetric === state.metric));
     });
@@ -633,6 +671,13 @@
       btn.disabled = !showLat;
     });
 
+    const sortGroup = document.querySelector(".dorm-bbar__sort");
+    if (sortGroup) sortGroup.hidden = !hasMosaic;
+    document.querySelectorAll("[data-bench-sort]").forEach((btn) => {
+      btn.setAttribute("aria-checked", String(btn.dataset.benchSort === state.sort));
+      btn.disabled = !hasMosaic;
+    });
+
     const showSrv = state.metric === "duration" || state.metric === "instructions" || state.metric === "memory";
     const showNet = state.metric === "duration" && state.latency > 0;
     const legS = document.querySelector('[data-leg="server"]');
@@ -649,6 +694,60 @@
     if (legN) legN.hidden = !showNet;
   };
 
+  const syncMosaicTiles = (mosaic, data, state) => {
+    if (!mosaic) return;
+    const tiles = Array.from(mosaic.querySelectorAll(":scope > .dorm-tile"));
+    if (tiles.length < 2) return;
+    const scored = tiles.map((tile, idx) => {
+      if (!tile.dataset.benchOrder) {
+        tile.dataset.benchOrder = String(idx);
+      }
+      const order = Number(tile.dataset.benchOrder);
+      const chart = tile.querySelector(".dorm-bchart[data-bench-scenario]");
+      const sc = chart ? chart.dataset.benchScenario : null;
+      const ratio = sc ? specGeoMeanRatio(data[sc], state) : null;
+      const kicker = tile.querySelector(".dorm-tile__kicker");
+      if (kicker && ratio !== null) {
+        let badge = kicker.querySelector(".dorm-tile__geo");
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "dorm-tile__geo";
+          kicker.appendChild(badge);
+        }
+        const tone = ratio >= 1.15 ? "ok" : ratio < 0.95 ? "warn" : "muted";
+        badge.className = `dorm-tile__geo dorm-tile__geo--${tone}`;
+        badge.textContent = `GeoMean peers ${fmtRatio(ratio)}`;
+        badge.title =
+          `Geometric mean of peer / pgdorm ratio (${fmtRatio(ratio)}) for active metric — ` +
+          `higher means pgdorm leads more, <1.00× means peers average lower`;
+      } else if (kicker) {
+        const stale = kicker.querySelector(".dorm-tile__geo");
+        if (stale) stale.remove();
+      }
+      return { tile, order, ratio };
+    });
+    if (state.sort === "order") {
+      scored.sort((a, b) => a.order - b.order);
+    } else if (state.sort === "lead") {
+      scored.sort((a, b) => {
+        const ra = a.ratio === null ? -Infinity : a.ratio;
+        const rb = b.ratio === null ? -Infinity : b.ratio;
+        return rb !== ra ? rb - ra : a.order - b.order;
+      });
+    } else if (state.sort === "tightest") {
+      scored.sort((a, b) => {
+        const ra = a.ratio === null ? Infinity : a.ratio;
+        const rb = b.ratio === null ? Infinity : b.ratio;
+        return ra !== rb ? ra - rb : a.order - b.order;
+      });
+    }
+    const frag = document.createDocumentFragment();
+    for (const item of scored) {
+      frag.appendChild(item.tile);
+    }
+    mosaic.appendChild(frag);
+  };
+
   const init = () => {
     const dataEl = document.getElementById("dorm-bench-data");
     const tip = document.getElementById("dorm-btip");
@@ -658,13 +757,18 @@
     const state = loadState();
     const prevFrames = new Map();
     let rafId = 0;
+    const mosaic = document.querySelector(".dorm-mosaic:not(.dorm-mosaic--single)");
+    const hasMosaic = Boolean(mosaic && mosaic.querySelectorAll(":scope > .dorm-tile").length > 1);
 
     const renderAll = (animate) => {
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      syncToolbar(state);
+      syncToolbar(state, hasMosaic);
+      if (hasMosaic) {
+        syncMosaicTiles(mosaic, data, state);
+      }
       tip.hidden = true;
       const items = [];
       document.querySelectorAll(".dorm-bchart[data-bench-scenario]").forEach((box) => {
@@ -738,6 +842,14 @@
       sl.addEventListener("input", () => {
         if (sl.disabled) return;
         state.latency = posToLatency(Number(sl.value));
+        saveState(state);
+        renderAll(false);
+      });
+    });
+    document.querySelectorAll("[data-bench-sort]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        state.sort = btn.dataset.benchSort;
         saveState(state);
         renderAll(false);
       });

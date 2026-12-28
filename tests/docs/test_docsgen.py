@@ -500,6 +500,14 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
     assert bench.render_value("pipeline_tx.peers.rtts_range", sample) == "4"
     assert bench.render_value("meta.pipeline_iqr_max_pct", sample) == "5.0%"
 
+    from docsgen import bench_grid
+
+    bar = bench_grid.toolbar_html()
+    assert 'data-bench-sort="order"' in bar
+    assert 'data-bench-sort="lead"' in bar
+    assert 'data-bench-sort="tightest"' in bar
+    assert "dorm-bbar__sort" in bar
+
 
 def test_bench_stacked_server_instructions_hatch_svg(tmp_path: Path) -> None:
     single = bench.render_single_chart(

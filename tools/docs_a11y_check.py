@@ -170,10 +170,15 @@ def _check_benchmarks_interactive(page: Any) -> list[str]:
     errors: list[str] = []
     if page.locator(".dorm-bbar").count() != 1:
         return ["[light-1440] /benchmarks/: expected 1 .dorm-bbar control bar"]
-    if page.locator(".dorm-bchart").count() != 17:
+    if page.locator(".dorm-bchart").count() != 18:
         errors.append(
-            f"[light-1440] /benchmarks/: expected 17 .dorm-bchart widgets, "
+            f"[light-1440] /benchmarks/: expected 18 .dorm-bchart widgets, "
             f"got {page.locator('.dorm-bchart').count()}"
+        )
+    if page.locator(".dorm-tile__geo").count() != 18:
+        errors.append(
+            f"[light-1440] /benchmarks/: expected 18 .dorm-tile__geo badges, "
+            f"got {page.locator('.dorm-tile__geo').count()}"
         )
     row = page.locator('.dorm-bchart[data-bench-scenario="point_lookup"] .b-row').first
     row.hover()
@@ -198,6 +203,27 @@ def _check_benchmarks_interactive(page: Any) -> list[str]:
         )
     page.locator('[data-bench-metric="duration"]').click()
     page.locator('[data-bench-latency="1"]').click()
+    first_order = page.locator(".dorm-mosaic > .dorm-tile .dorm-bchart").first.get_attribute(
+        "data-bench-scenario"
+    )
+    page.locator('[data-bench-sort="lead"]').click()
+    first_lead = page.locator(".dorm-mosaic > .dorm-tile .dorm-bchart").first.get_attribute(
+        "data-bench-scenario"
+    )
+    page.locator('[data-bench-sort="tightest"]').click()
+    first_tight = page.locator(".dorm-mosaic > .dorm-tile .dorm-bchart").first.get_attribute(
+        "data-bench-scenario"
+    )
+    page.locator('[data-bench-sort="order"]').click()
+    restored = page.locator(".dorm-mosaic > .dorm-tile .dorm-bchart").first.get_attribute(
+        "data-bench-scenario"
+    )
+    if first_lead == first_tight or restored != first_order:
+        errors.append(
+            "[light-1440] /benchmarks/: GeoMean tile sort did not reorder/restore "
+            f"(order={first_order!r}, lead={first_lead!r}, tight={first_tight!r}, "
+            f"restored={restored!r})"
+        )
     return errors
 
 

@@ -153,6 +153,13 @@ def toolbar_html() -> str:
             _radio("latency", "10", "10 ms"),
         ]
     )
+    sorts = "".join(
+        [
+            _radio("sort", "order", "Order", checked=True),
+            _radio("sort", "lead", "Best Lead"),
+            _radio("sort", "tightest", "Tightest"),
+        ]
+    )
     lat_slider = (
         '<div class="dorm-bbar__latwrap">'
         '<input type="range" class="dorm-bbar__slider" data-bench-latency-slider '
@@ -179,6 +186,10 @@ def toolbar_html() -> str:
         '<div class="dorm-bbar__group dorm-bbar__lat" aria-label="Network round-trip latency">'
         '<span class="dorm-bbar__label">Latency</span>'
         f"{lat_slider}</div>"
+        '<div class="dorm-bbar__group dorm-bbar__sort" role="radiogroup" '
+        'aria-label="Sort workload tiles by geometric mean peer ratio">'
+        '<span class="dorm-bbar__label">Sort</span>'
+        f'<div class="dorm-bbar__track">{sorts}</div></div>'
         f'<div class="dorm-bbar__legend" aria-label="Bar shading legend">{legend}</div>'
         "</div>"
     )
