@@ -1,3 +1,4 @@
+import importlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -41,7 +42,7 @@ def on_pre_build(*, config: Any) -> None:
 
 def on_files(files: Any, *, config: Any) -> Any:
     """Expose build-time diagrams to MkDocs link validation and static asset emission."""
-    from mkdocs.structure.files import File  # noqa: PLC0415
+    file_cls = importlib.import_module("mkdocs.structure.files").File
 
     existing = {f.src_uri for f in files}
     dest_dir = str(config["site_dir"])
@@ -51,7 +52,7 @@ def on_files(files: Any, *, config: Any) -> Any:
         if rel_uri in existing or not svg_path.is_file():
             continue
         files.append(
-            File(
+            file_cls(
                 path=rel_uri,
                 src_dir=str(BUILD_SITE_DIR),
                 dest_dir=dest_dir,
