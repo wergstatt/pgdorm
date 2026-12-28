@@ -314,7 +314,7 @@ def check_public_api_imports(examples_dir: Path = EXAMPLES_DIR) -> list[str]:
     return errors
 
 
-def check_all() -> list[str]:
+def check_all(*, build_diagrams: bool = True) -> list[str]:
     _ensure_import_paths()
     from docsgen import lint as docs_lint  # noqa: PLC0415
     from docsgen.examples import discover_examples  # noqa: PLC0415
@@ -339,7 +339,7 @@ def check_all() -> list[str]:
             *check_example_companions(),
             *check_guide_snippet_collisions(),
             *check_public_api_imports(),
-            *docs_lint.check_all(),
+            *docs_lint.check_all(build_diagrams=build_diagrams),
         ]
     )
     return errors

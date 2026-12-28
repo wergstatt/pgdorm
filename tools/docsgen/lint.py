@@ -5,7 +5,12 @@ import tokenize
 from pathlib import Path
 
 from docsgen import comics, wire
-from docsgen.build_diagrams import build_generated_diagrams, generated_diagram_paths
+from docsgen.build_diagrams import (
+    build_bench_diagrams,
+    build_generated_diagrams,
+    generated_diagram_names,
+    generated_diagram_paths,
+)
 from docsgen.cast import CAST, character
 from docsgen.code_fence_check import check_no_unlinked_python
 from docsgen.examples import discover_examples
@@ -210,12 +215,14 @@ def check_links(src: Path, text: str) -> list[str]:
     errors: list[str] = []
     stripped = _FENCED_RE.sub("", text)
     targets = _MD_TARGET_RE.findall(stripped) + _SRC_RE.findall(stripped)
+    gen_names = frozenset(generated_diagram_names()) if targets else frozenset()
     for target in targets:
         if "://" in target or target.startswith(("#", "mailto:", "{")):
             continue
         path = (src.parent / target.split("#")[0]).resolve()
         if not path.exists() and not (
-            path.parent == DIAGRAMS_DIR.resolve() and (BUILD_DIAGRAMS_DIR / path.name).is_file()
+            path.parent == DIAGRAMS_DIR.resolve()
+            and ((BUILD_DIAGRAMS_DIR / path.name).is_file() or path.name in gen_names)
         ):
             errors.append(f"{_rel(src)}: broken link {target}")
     return errors
@@ -259,9 +266,12 @@ def _collect_asset_corpus(texts: dict[Path, str]) -> str:
     return corpus
 
 
-def check_assets(texts: dict[Path, str]) -> list[str]:
+def check_assets(texts: dict[Path, str], *, build_diagrams: bool = True) -> list[str]:
     errors: list[str] = []
-    build_generated_diagrams(BUILD_DIAGRAMS_DIR)
+    if build_diagrams:
+        build_generated_diagrams(BUILD_DIAGRAMS_DIR)
+    else:
+        build_bench_diagrams(BUILD_DIAGRAMS_DIR)
     committed_art = sorted(ART_DIR.rglob("*.svg")) if ART_DIR.exists() else []
     built_art = [p for p in generated_diagram_paths(BUILD_DIAGRAMS_DIR) if p.is_file()]
     art = [*committed_art, *built_art]
@@ -369,8 +379,11 @@ def _check_prose_truth(src: Path, text: str) -> list[str]:
     return errors
 
 
-def check_all() -> list[str]:
-    build_generated_diagrams(BUILD_DIAGRAMS_DIR)
+def check_all(*, build_diagrams: bool = True) -> list[str]:
+    if build_diagrams:
+        build_generated_diagrams(BUILD_DIAGRAMS_DIR)
+    else:
+        build_bench_diagrams(BUILD_DIAGRAMS_DIR)
     errors = check_registry()
     texts = {
         src: expand_build_time_regions(src, src.read_text(encoding="utf-8"))
@@ -383,7 +396,7 @@ def check_all() -> list[str]:
         errors += check_prose_api_names(src, text)
         errors += _check_prose_truth(src, text)
     errors += check_act_chapter_markers(texts)
-    errors += check_assets(texts)
+    errors += check_assets(texts, build_diagrams=build_diagrams)
     errors += check_no_rasters()
     errors += check_token_contrast()
     errors += check_hazard_suggestions()

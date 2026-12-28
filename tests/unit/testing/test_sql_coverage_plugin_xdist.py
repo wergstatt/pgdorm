@@ -9,7 +9,7 @@ from tools.sql_cov_combine import combine_sql_coverage
 from tools.sql_cov_combine import main as combine_main
 
 from pgdorm.testing import SqlCoverageReport
-from tests.unit.runtime._sql_cov_helpers import make_payload, make_query
+from tests.test_support.sql_cov_helpers import make_payload, make_query
 from tests.unit.testing._plugin_helpers import (
     _DummySession,
     _DummyTerminalReporter,

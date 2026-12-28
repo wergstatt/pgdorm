@@ -11,7 +11,7 @@ Insert **5,000 rows** with mixed types (`TEXT`, `INT4`, `NUMERIC(12,2)`, `BOOLEA
 <!-- dorm:bench bulk_insert -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | Sent | Ins / IN Shapes | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | :---: | ---: |
-| **pgdorm** | **543.6M** (356.8M + 186.9M) | 1 | 13.01 ms | 267.7 KiB | 1 / 1 | 39.63 ms |
+| **pgdorm** | **326.5M** (155.6M + 170.9M) | 1 | 11.79 ms | 264.4 KiB | 1 / 1 | 25.48 ms |
 | SQLDataclass | **635.4M** (277.9M + 357.5M) | 3 | 16.24 ms | 528.0 KiB | 1 / 5 | 47.26 ms |
 | SQLAlchemy 2 | **751.8M** (396.8M + 355.1M) | 3 | 16.48 ms | 528.0 KiB | 1 / 5 | 55.81 ms |
 | SQLModel | **756.6M** (396.5M + 360.0M) | 3 | 15.93 ms | 528.0 KiB | 1 / 5 | 54.29 ms |

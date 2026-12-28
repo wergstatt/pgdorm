@@ -18,7 +18,7 @@ from pgdorm.testing import (
     normalize_sql_for_docs,
     sql_coverage,
 )
-from tests.unit.runtime._sql_cov_helpers import make_branch, make_query
+from tests.test_support.sql_cov_helpers import make_branch, make_query
 from tests.unit.testing._plugin_helpers import (
     _make_config,
     _PluginProto,

@@ -59,7 +59,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
                 await dorm_db.insert(
                     Room(
                         dormitory_id=dorm.dormitory_id,
-                        number=f"BAD-{tag}",
+                        number=f"B-{tag}",
                         floor=1,
                         room_category_type_id=RoomCategory.BUNK,
                         max_weight_kg=100,

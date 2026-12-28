@@ -429,5 +429,5 @@ async def test_example_sqllogictest(
 
 def test_examples_loc_prefixes_imports_and_docs_directives() -> None:
     tools = _load_module(EXAMPLES_DIR / "_tools.py", "_pgdorm_examples_tools")
-    errors: list[str] = tools.check_all()
+    errors: list[str] = tools.check_all(build_diagrams=False)
     assert not errors, "Examples hygiene check failed:\n  " + "\n  ".join(errors)

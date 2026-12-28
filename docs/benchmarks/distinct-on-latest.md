@@ -12,7 +12,7 @@ Fetch the **latest active tariff quote for each of 1,000 sites** across **20,000
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Iceaxe | **1** | **66.1M** (23.6M + 42.5M) | 769.9 KiB | 3.03 ms | 51 B / 53.7 KiB | 4.65 ms |
-| **pgdorm** | **1** | **73.3M** (30.3M + 43.0M) | 300.7 KiB | 2.83 ms | 48 B / 53.9 KiB | 5.36 ms |
+| **pgdorm** | **1** | **68.7M** (25.7M + 43.0M) | 301.1 KiB | 2.83 ms | 48 B / 53.9 KiB | 5.07 ms |
 | Django ORM | **1** | **80.7M** (36.6M + 44.1M) | 507.8 KiB | 3.08 ms | 269 B / 57.0 KiB | 6.19 ms |
 | Oxyde | **2** | **83.2M** (39.5M + 43.7M) | 1.01 MiB | 2.82 ms | 52 B / 57.7 KiB | 5.41 ms |
 | SQLAlchemy 2 | **3** | **86.4M** (42.0M + 44.4M) | 2.01 MiB | 2.98 ms | 79 B / 53.8 KiB | 7.15 ms |

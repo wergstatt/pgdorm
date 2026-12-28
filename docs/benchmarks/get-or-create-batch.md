@@ -11,7 +11,7 @@ Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% alrea
 <!-- dorm:bench get_or_create_batch -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **53.9M** (18.9M + 35.0M) | 195.8 KiB | 4.58 ms | 20.8 KiB / 16.2 KiB | 7.50 ms |
+| **pgdorm** | **1** | **51.0M** (16.3M + 34.7M) | 179.2 KiB | 4.17 ms | 25.9 KiB / 16.2 KiB | 6.79 ms |
 | SQLModel | **4** | **102.4M** (45.3M + 57.1M) | 621.3 KiB | 5.07 ms | 60.5 KiB / 26.4 KiB | 13.41 ms |
 | SQLDataclass | **4** | **102.9M** (45.8M + 57.1M) | 616.5 KiB | 5.74 ms | 60.5 KiB / 26.4 KiB | 13.94 ms |
 | SQLAlchemy 2 | **4** | **103.0M** (45.3M + 57.8M) | 598.2 KiB | 5.21 ms | 60.5 KiB / 26.4 KiB | 13.43 ms |

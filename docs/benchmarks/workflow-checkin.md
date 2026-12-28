@@ -17,7 +17,7 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **11.2M** (7.0M + 4.1M) | 2 | 0.66 ms | 4.02 ms |
+| **pgdorm** | **10.6M** (7.0M + 3.6M) | 2 | 0.71 ms | 4.03 ms |
 | SQLDataclass | **11.7M** (5.8M + 5.9M) | 9 | 0.26 ms | 4.82 ms |
 | Iceaxe | **11.7M** (4.8M + 6.9M) | 9 | 0.27 ms | 5.26 ms |
 | Oxyde | **13.4M** (5.3M + 8.1M) | 11 | 0.23 ms | 5.07 ms |

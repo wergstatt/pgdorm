@@ -9,7 +9,7 @@ from pgdorm.runtime import SqlCallsite, SqlCoverageRecorder, SqlCoverageReport
 from pgdorm.testing import SqlCoverageConfig, assert_sql_cov, sql_coverage
 from pgdorm.typing import JsonValue
 from tests.test_support.dorm import Guest, Region
-from tests.unit.runtime._sql_cov_helpers import (
+from tests.test_support.sql_cov_helpers import (
     make_branch,
     make_branch_payload,
     make_payload,

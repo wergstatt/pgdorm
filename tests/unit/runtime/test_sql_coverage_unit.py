@@ -30,7 +30,7 @@ from pgdorm.typing import (
 from pgdorm.typing import (
     SqlQueryCoverage as TypingSqlQueryCoverage,
 )
-from tests.unit.runtime._sql_cov_helpers import make_branch, make_query
+from tests.test_support.sql_cov_helpers import make_branch, make_query
 
 pytestmark = pytest.mark.unit
 

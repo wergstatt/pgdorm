@@ -14,7 +14,7 @@ from pgdorm.enums import PolicyCmd, SqlBranchKind
 from pgdorm.model import TableInfo
 from pgdorm.runtime import SqlCallsite, SqlCoverageConfig, SqlCoverageRecorder
 from tests.test_support.dorm import Dormitory, Guest, Room
-from tests.unit.runtime._sql_cov_helpers import make_branch
+from tests.test_support.sql_cov_helpers import make_branch
 
 _codec = importlib.import_module("pgdorm.runtime._sql_cov._payload_codec")
 _runner = importlib.import_module("pgdorm.runtime._sql_cov._probe_runner")

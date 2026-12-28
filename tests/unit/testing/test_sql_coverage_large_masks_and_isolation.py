@@ -20,7 +20,7 @@ from pgdorm.testing import (
     sql_coverage,
 )
 from tests.test_support.dorm import Dormitory, Guest, Room
-from tests.unit.runtime._sql_cov_helpers import make_query
+from tests.test_support.sql_cov_helpers import make_query
 from tests.unit.testing._plugin_helpers import _subprocess_env_without_cov
 from tests.unit.testing._sql_cov_helpers import (
     load_plugin,

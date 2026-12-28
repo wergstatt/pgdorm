@@ -12,7 +12,7 @@ from pgdorm.query._internal import registered_prepared_queries
 from pgdorm.runtime import SqlCallsite, SqlCoverageReport
 from pgdorm.testing import SqlCoverageConfig, discover_queries, inspect_coverage, sql_coverage
 from tests.test_support.dorm import Booking, Guest
-from tests.unit.runtime._sql_cov_helpers import make_branch, make_query
+from tests.test_support.sql_cov_helpers import make_branch, make_query
 
 pytestmark = pytest.mark.unit
 

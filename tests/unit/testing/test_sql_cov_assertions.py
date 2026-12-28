@@ -26,7 +26,7 @@ from pgdorm.testing import (
 )
 from pgdorm.typing import Trace
 from tests.test_support.dorm import Booking, Dormitory, Guest, Region, RoomAvailability, SpeciesType
-from tests.unit.runtime._sql_cov_helpers import make_branch, make_query
+from tests.test_support.sql_cov_helpers import make_branch, make_query
 
 pytestmark = pytest.mark.unit
 

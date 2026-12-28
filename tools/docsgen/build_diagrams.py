@@ -65,6 +65,12 @@ def _build_bench_diagrams(out_dir: Path) -> list[Path]:
     return written
 
 
+def build_bench_diagrams(out_dir: Path = BUILD_DIAGRAMS_DIR) -> list[Path]:
+    """Render stale or missing pure-Python `bench-*.svg` diagrams into `out_dir`."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    return _build_bench_diagrams(out_dir)
+
+
 def build_generated_diagrams(out_dir: Path = BUILD_DIAGRAMS_DIR) -> list[Path]:
     """Render stale or missing `arch-*.svg` and `bench-*.svg` diagrams into `out_dir`."""
     out_dir.mkdir(parents=True, exist_ok=True)

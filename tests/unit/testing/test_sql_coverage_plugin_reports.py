@@ -8,7 +8,7 @@ import pytest
 
 from pgdorm.testing import SqlCallsite, SqlCoverageReport
 from pgdorm.typing import SqlBranchDelta, SqlCoverageDiff, SqlReportTargets
-from tests.unit.runtime._sql_cov_helpers import make_branch, make_query
+from tests.test_support.sql_cov_helpers import make_branch, make_query
 from tests.unit.testing._plugin_helpers import _make_config, _sample_report
 from tests.unit.testing._sql_cov_helpers import load_plugin, run_plugin_session
 

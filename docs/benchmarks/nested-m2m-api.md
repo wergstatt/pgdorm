@@ -11,7 +11,7 @@ Hydrate **200 confirmed bookings** across **6 relational tables** — joining th
 <!-- dorm:bench nested_m2m_api -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **78.0M** (47.4M + 30.5M) | 1.11 MiB | 1.89 ms | 58 B / 151.1 KiB | 6.45 ms |
+| **pgdorm** | **1** | **77.7M** (47.2M + 30.5M) | 1.11 MiB | 2.00 ms | 58 B / 151.1 KiB | 6.43 ms |
 | Iceaxe | **3** | **63.4M** (42.9M + 20.4M) | 1.86 MiB | 1.20 ms | 7.2 KiB / 107.6 KiB | 6.36 ms |
 | Django ORM | **3** | **229.4M** (199.1M + 30.3M) | 2.76 MiB | 1.00 ms | 5.0 KiB / 102.2 KiB | 18.35 ms |
 | SQLDataclass | **5** | **152.1M** (128.8M + 23.3M) | 2.02 MiB | 1.08 ms | 8.4 KiB / 100.6 KiB | 13.54 ms |

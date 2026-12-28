@@ -12,7 +12,7 @@ Walk **10 consecutive cursor pages of 50 rows** (`500` hydrated `DoorEvent` rows
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Iceaxe | **10** | **35.4M** (23.2M + 12.2M) | 347.6 KiB | 0.60 ms | 870 B / 36.0 KiB | 5.73 ms |
-| **pgdorm** | **10** | **37.7M** (27.9M + 9.8M) | 72.9 KiB | 0.84 ms | 872 B / 37.6 KiB | 10.31 ms |
+| **pgdorm** | **10** | **35.9M** (25.4M + 10.4M) | 73.4 KiB | 0.61 ms | 872 B / 37.6 KiB | 11.32 ms |
 | Django ORM | **10** | **55.0M** (39.2M + 15.8M) | 110.4 KiB | 0.63 ms | 4.3 KiB / 40.0 KiB | 9.29 ms |
 | SQLAlchemy 2 | **12** | **47.5M** (36.5M + 11.0M) | 437.7 KiB | 0.36 ms | 833 B / 36.0 KiB | 8.75 ms |
 | SQLModel | **12** | **52.7M** (41.7M + 11.0M) | 449.7 KiB | 0.36 ms | 833 B / 36.0 KiB | 9.64 ms |

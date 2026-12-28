@@ -181,6 +181,7 @@ def test_schema_constraints_and_policies_retain_typed_expr_asts() -> None:
 
     assert Guest.full_name.generated is not None
     assert isinstance(Guest.full_name.generated.expr, ExprNode)
+    assert isinstance(Guest.full_name.generated.stored, bool)
     assert to_ddl_sql(Guest.full_name.generated.expr) == Guest.full_name.generated.expr_sql
 
     room_checks_with_ast = [c for c in Room.__pg_resolved_checks__ if c.expr is not None]

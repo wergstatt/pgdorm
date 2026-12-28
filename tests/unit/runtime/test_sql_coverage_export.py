@@ -9,7 +9,7 @@ import pytest
 import pgdorm as pgd
 from pgdorm.enums import SqlBranchKind
 from pgdorm.runtime import SqlCallsite, SqlCoverageConfig, SqlCoverageRecorder, SqlCoverageReport
-from tests.unit.runtime._sql_cov_helpers import make_branch, make_query
+from tests.test_support.sql_cov_helpers import make_branch, make_query
 
 pytestmark = pytest.mark.unit
 

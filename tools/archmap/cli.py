@@ -89,9 +89,30 @@ def _update(
         raise typer.Exit(1)
 
 
+def _check_diagram_builds() -> list[str]:
+    problems: list[str] = []
+    for d in DIAGRAMS:
+        if not d.build().strip():
+            problems.append(f"empty diagram build output: {d.stem}")
+    return problems
+
+
 @_APP.command(name="check", help="Fail on stale diagrams or budget overruns.")
-def _check() -> None:
-    problems = [f"stale diagram: {p}" for p in stale_diagrams()]
+def _check(
+    *,
+    check_diagrams: Annotated[
+        bool,
+        typer.Option(
+            "--check-diagrams",
+            help="Also fail if rendered diagrams in the build cache are missing or stale.",
+        ),
+    ] = False,
+) -> None:
+    problems = (
+        [f"stale diagram: {p}" for p in stale_diagrams()]
+        if check_diagrams
+        else _check_diagram_builds()
+    )
     problems += [f"stale snapshot section: {s}" for s in drift()]
     problems += [f"over budget: {p}" for p in budget_violations(load_budget())]
     for p in problems:

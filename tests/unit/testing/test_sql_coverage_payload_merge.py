@@ -8,7 +8,7 @@ from tools.sql_cov_combine import main as combine_main
 
 from pgdorm.testing import SqlBranchKind, SqlCoverageReport
 from pgdorm.typing import JsonValue
-from tests.unit.runtime._sql_cov_helpers import make_branch, make_payload, make_query
+from tests.test_support.sql_cov_helpers import make_branch, make_payload, make_query
 from tests.unit.testing._plugin_helpers import _make_config
 from tests.unit.testing._sql_cov_helpers import load_plugin, run_plugin_session
 

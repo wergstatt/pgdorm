@@ -130,6 +130,9 @@ def test_bench_charts_svg_has_title_desc_role_and_no_double_escape() -> None:
 
 
 def test_inline_diagrams_does_not_double_escape_entities() -> None:
+    from docsgen.build_diagrams import build_bench_diagrams
+
+    build_bench_diagrams()
     sample = (
         '<img alt="Bulk Insert &amp; Plan Hygiene benchmark chart" '
         'src="../assets/art/diagrams/bench-bulk-insert.svg" />'

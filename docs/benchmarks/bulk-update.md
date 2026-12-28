@@ -11,7 +11,7 @@ Update **2,000 existing rows by primary key** (`label`, `rate`, `active` on `rat
 <!-- dorm:bench bulk_update -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **279.9M** (148.5M + 131.4M) | 875.7 KiB | 11.12 ms | 68.0 KiB / 33 B | 21.72 ms |
+| **pgdorm** | **1** | **198.7M** (65.8M + 132.8M) | 720.3 KiB | 11.66 ms | 106.5 KiB / 33 B | 18.27 ms |
 | SQLDataclass | **3** | **385.3M** (105.8M + 279.5M) | 1.19 MiB | 24.18 ms | 207.9 KiB / 37.1 KiB | 47.92 ms |
 | SQLAlchemy 2 | **3** | **444.7M** (164.4M + 280.3M) | 2.80 MiB | 23.51 ms | 207.9 KiB / 37.1 KiB | 51.15 ms |
 | SQLModel | **3** | **447.2M** (163.8M + 283.4M) | 2.80 MiB | 23.91 ms | 207.9 KiB / 37.1 KiB | 51.70 ms |

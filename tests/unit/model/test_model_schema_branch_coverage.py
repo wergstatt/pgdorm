@@ -610,6 +610,7 @@ def test_schema_rls_nullable_unique_typetable_sti_and_registry_guardrails() -> N
         freg_amb.get("shared_tbl")
 
 
+@pytest.mark.negative_guardrail
 def test_model_range_builtins_63_byte_collision_and_null_guard() -> None:
     builtins_m, pg_type_m, pyd_m = (
         _mod("_expr._builtins"),
