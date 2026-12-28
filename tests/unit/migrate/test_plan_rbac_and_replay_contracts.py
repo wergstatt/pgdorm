@@ -7,37 +7,20 @@ import pytest
 import pgdorm.migrate as pgdm
 from pgdorm.enums import DefaultPrivilegeObject, IndexMethod, PolicyCmd, Privilege
 from pgdorm.migrate._plan import OperationDependency
-from pgdorm.migrate.enums import ConstraintKind, DependencyState, GrantTargetKind
+from pgdorm.migrate.enums import ConstraintKind, GrantTargetKind
+from tests.test_support.plan_builders import (
+    BRK,
+    NONE,
+    SAFE,
+    HazardSpec,
+    absent,
+    col,
+    dep,
+    hz_tuples,
+    replay_ops,
+)
 
 pytestmark = pytest.mark.unit
-
-
-def _dep(
-    kind: str,
-    schema: str,
-    table: str,
-    name: str = "",
-    state: DependencyState = DependencyState.PRESENT,
-) -> OperationDependency:
-    return OperationDependency(kind=kind, schema=schema, table=table, name=name, state=state)
-
-
-def _col(
-    name: str,
-    pg_type: str = "bigint",
-    *,
-    primary_key: bool = False,
-    not_null_constraint: str | None = None,
-    not_null_validated: bool = True,
-) -> pgdm.ColumnSnapshot:
-    return pgdm.ColumnSnapshot(
-        name=name,
-        pg_type=pg_type,
-        nullable=not primary_key,
-        primary_key=primary_key,
-        not_null_constraint=not_null_constraint,
-        not_null_validated=not_null_validated,
-    )
 
 
 @pytest.mark.parametrize(
@@ -53,51 +36,51 @@ def _col(
         pytest.param(
             pgdm.CreateRole(name=" app_rw "),
             (),
-            frozenset({_dep("role", "", "", "app_rw"), _dep("cluster_roles", "", "")}),
+            frozenset({dep("role", "", "", "app_rw"), dep("cluster_roles", "", "")}),
             frozenset(),
-            pgdm.HazardLevel.SAFE,
+            SAFE,
             "CREATE ROLE app_rw NOLOGIN NOBYPASSRLS",
             id="create-role",
         ),
         pytest.param(
             pgdm.GrantRole(role="app_ro", grantee="app_rw"),
             (),
-            frozenset({_dep("role_grant", "", "app_rw", "app_ro")}),
-            frozenset({_dep("role", "", "", "app_ro"), _dep("role", "", "", "app_rw")}),
-            pgdm.HazardLevel.SAFE,
+            frozenset({dep("role_grant", "", "app_rw", "app_ro")}),
+            frozenset({dep("role", "", "", "app_ro"), dep("role", "", "", "app_rw")}),
+            SAFE,
             "GRANT app_ro TO app_rw",
             id="grant-role",
         ),
         pytest.param(
             pgdm.RevokeRole(role="app_ro", grantee="app_rw"),
-            ((pgdm.HazardLevel.BREAKING, "revoke_role", None),),
-            frozenset({_dep("role_grant", "", "app_rw", "app_ro", DependencyState.ABSENT)}),
-            frozenset({_dep("role", "", "", "app_ro"), _dep("role", "", "", "app_rw")}),
-            pgdm.HazardLevel.BREAKING,
+            ((BRK, "revoke_role", None),),
+            frozenset({absent("role_grant", "", "app_rw", "app_ro")}),
+            frozenset({dep("role", "", "", "app_ro"), dep("role", "", "", "app_rw")}),
+            BRK,
             "REVOKE app_ro FROM app_rw",
             id="revoke-role",
         ),
         pytest.param(
             pgdm.GrantSchema(schema=" app ", role="app_rw", privileges=(Privilege.USAGE,)),
             (),
-            frozenset({_dep("schema_grant", "app", "", "app_rw"), _dep("rbac_grants", "app", "")}),
+            frozenset({dep("schema_grant", "app", "", "app_rw"), dep("rbac_grants", "app", "")}),
             frozenset(
                 {
-                    _dep("schema", "app", ""),
-                    _dep("role", "", "", "app_rw"),
-                    _dep("schema_tables", "app", ""),
+                    dep("schema", "app", ""),
+                    dep("role", "", "", "app_rw"),
+                    dep("schema_tables", "app", ""),
                 }
             ),
-            pgdm.HazardLevel.SAFE,
+            SAFE,
             "GRANT USAGE ON SCHEMA app TO app_rw",
             id="grant-schema",
         ),
         pytest.param(
             pgdm.RevokeSchema(schema="app", role="public", privileges=(Privilege.CREATE,)),
-            ((pgdm.HazardLevel.BREAKING, "revoke_schema", None),),
-            frozenset({_dep("schema_grant", "app", "", "PUBLIC", DependencyState.ABSENT)}),
-            frozenset({_dep("schema", "app", "")}),
-            pgdm.HazardLevel.BREAKING,
+            ((BRK, "revoke_schema", None),),
+            frozenset({absent("schema_grant", "app", "", "PUBLIC")}),
+            frozenset({dep("schema", "app", "")}),
+            BRK,
             "REVOKE CREATE ON SCHEMA app FROM PUBLIC",
             id="revoke-schema-public",
         ),
@@ -108,29 +91,29 @@ def _col(
             (),
             frozenset(
                 {
-                    _dep("table_grant", "app", "item", "app_rw"),
-                    _dep("rbac_grants", "app", ""),
-                    _dep("rbac_grants", "app", "item"),
+                    dep("table_grant", "app", "item", "app_rw"),
+                    dep("rbac_grants", "app", ""),
+                    dep("rbac_grants", "app", "item"),
                 }
             ),
             frozenset(
                 {
-                    _dep("table", "app", "item"),
-                    _dep("role", "", "", "app_rw"),
-                    _dep("schema", "app", ""),
-                    _dep("schema_tables", "app", ""),
+                    dep("table", "app", "item"),
+                    dep("role", "", "", "app_rw"),
+                    dep("schema", "app", ""),
+                    dep("schema_tables", "app", ""),
                 }
             ),
-            pgdm.HazardLevel.SAFE,
+            SAFE,
             "GRANT SELECT ON TABLE app.item TO app_rw",
             id="grant-table-explicit-schema",
         ),
         pytest.param(
             pgdm.RevokeTable(table="app.item", role="PUBLIC", privileges=(Privilege.DELETE,)),
-            ((pgdm.HazardLevel.BREAKING, "revoke_table", "app.item"),),
-            frozenset({_dep("table_grant", "app", "item", "PUBLIC", DependencyState.ABSENT)}),
-            frozenset({_dep("table", "app", "item")}),
-            pgdm.HazardLevel.BREAKING,
+            ((BRK, "revoke_table", "app.item"),),
+            frozenset({absent("table_grant", "app", "item", "PUBLIC")}),
+            frozenset({dep("table", "app", "item")}),
+            BRK,
             "REVOKE DELETE ON TABLE app.item FROM PUBLIC",
             id="revoke-table-public",
         ),
@@ -138,30 +121,25 @@ def _col(
             pgdm.GrantSchemaSequences(schema="app", role="app_rw", privileges=(Privilege.USAGE,)),
             (),
             frozenset(
-                {
-                    _dep("schema_sequences_grant", "app", "", "app_rw"),
-                    _dep("rbac_grants", "app", ""),
-                }
+                {dep("schema_sequences_grant", "app", "", "app_rw"), dep("rbac_grants", "app", "")}
             ),
             frozenset(
                 {
-                    _dep("schema", "app", ""),
-                    _dep("role", "", "", "app_rw"),
-                    _dep("schema_tables", "app", ""),
+                    dep("schema", "app", ""),
+                    dep("role", "", "", "app_rw"),
+                    dep("schema_tables", "app", ""),
                 }
             ),
-            pgdm.HazardLevel.SAFE,
+            SAFE,
             "GRANT USAGE ON ALL SEQUENCES IN SCHEMA app TO app_rw",
             id="grant-schema-sequences",
         ),
         pytest.param(
             pgdm.RevokeSchemaSequences(schema="app", role="app_rw", privileges=(Privilege.UPDATE,)),
-            ((pgdm.HazardLevel.BREAKING, "revoke_schema_sequences", None),),
-            frozenset(
-                {_dep("schema_sequences_grant", "app", "", "app_rw", DependencyState.ABSENT)}
-            ),
-            frozenset({_dep("schema", "app", ""), _dep("role", "", "", "app_rw")}),
-            pgdm.HazardLevel.BREAKING,
+            ((BRK, "revoke_schema_sequences", None),),
+            frozenset({absent("schema_sequences_grant", "app", "", "app_rw")}),
+            frozenset({dep("schema", "app", ""), dep("role", "", "", "app_rw")}),
+            BRK,
             "REVOKE UPDATE ON ALL SEQUENCES IN SCHEMA app FROM app_rw",
             id="revoke-schema-sequences",
         ),
@@ -173,17 +151,15 @@ def _col(
                 privileges=(Privilege.SELECT,),
             ),
             (),
-            frozenset(
-                {_dep("default_tables", "app", "", "app_rw"), _dep("rbac_grants", "app", "")}
-            ),
+            frozenset({dep("default_tables", "app", "", "app_rw"), dep("rbac_grants", "app", "")}),
             frozenset(
                 {
-                    _dep("schema", "app", ""),
-                    _dep("role", "", "", "app_rw"),
-                    _dep("schema_tables", "app", ""),
+                    dep("schema", "app", ""),
+                    dep("role", "", "", "app_rw"),
+                    dep("schema_tables", "app", ""),
                 }
             ),
-            pgdm.HazardLevel.SAFE,
+            SAFE,
             "ALTER DEFAULT PRIVILEGES IN SCHEMA app GRANT SELECT ON TABLES TO app_rw",
             id="alter-default-privs-grant-tables",
         ),
@@ -195,10 +171,10 @@ def _col(
                 privileges=(Privilege.USAGE,),
                 revoke=True,
             ),
-            ((pgdm.HazardLevel.BREAKING, "revoke_default_privileges", None),),
-            frozenset({_dep("default_sequences", "app", "", "app_rw", DependencyState.ABSENT)}),
-            frozenset({_dep("schema", "app", ""), _dep("role", "", "", "app_rw")}),
-            pgdm.HazardLevel.BREAKING,
+            ((BRK, "revoke_default_privileges", None),),
+            frozenset({absent("default_sequences", "app", "", "app_rw")}),
+            frozenset({dep("schema", "app", ""), dep("role", "", "", "app_rw")}),
+            BRK,
             "ALTER DEFAULT PRIVILEGES IN SCHEMA app REVOKE USAGE ON SEQUENCES FROM app_rw",
             id="alter-default-privs-revoke-sequences",
         ),
@@ -206,24 +182,24 @@ def _col(
 )
 def test_rbac_ops_hazards_dependencies_locks_and_sql(
     op: pgdm.MigrationOp,
-    expected_hazards: tuple[tuple[pgdm.HazardLevel, str, str | None], ...],
+    expected_hazards: tuple[HazardSpec, ...],
     expected_provides: frozenset[OperationDependency],
     expected_requires: frozenset[OperationDependency],
     expected_step_hazard: pgdm.HazardLevel,
     expected_sql: str,
 ) -> None:
-    assert tuple((h.level, h.code, h.table) for h in op.hazards(is_new_table=False)) == (
-        expected_hazards
-    )
+    assert hz_tuples(op) == expected_hazards
     assert op.provides("app") == expected_provides
     assert op.requires("app", known_cols_by_table={}) == expected_requires
     plan = pgdm.compile_plan((op,), schema="app")
     assert len(plan.steps) == 1
-    step = plan.steps[0]
-    assert step.lock_mode is pgdm.LockMode.NONE
-    assert step.hazard_level is expected_step_hazard
-    assert step.retry_on_lock_timeout is False
-    assert step.sql == expected_sql
+    st = plan.steps[0]
+    assert (st.lock_mode, st.hazard_level, st.retry_on_lock_timeout, st.sql) == (
+        NONE,
+        expected_step_hazard,
+        False,
+        expected_sql,
+    )
 
 
 @pytest.mark.parametrize(
@@ -271,11 +247,7 @@ def test_rbac_ops_hazards_dependencies_locks_and_sql(
         ),
     ],
 )
-def test_rbac_validation_edge_cases(
-    factory: object,
-    exc_type: type[Exception],
-    match: str,
-) -> None:
+def test_rbac_validation_edge_cases(factory: object, exc_type: type[Exception], match: str) -> None:
     assert callable(factory)
     with pytest.raises(exc_type, match=match):
         factory()
@@ -286,10 +258,10 @@ def _rich_table() -> pgdm.TableSnapshot:
         name="item",
         schema="app",
         columns=(
-            _col("item_id", primary_key=True),
-            _col("alt_id"),
-            _col("code", "text", not_null_constraint="nn_code", not_null_validated=False),
-            _col("note", "text", not_null_constraint="nn_note", not_null_validated=False),
+            col("item_id", primary_key=True),
+            col("alt_id"),
+            replace(col("code", "text"), not_null_constraint="nn_code", not_null_validated=False),
+            replace(col("note", "text"), not_null_constraint="nn_note", not_null_validated=False),
         ),
         primary_key_columns=("item_id",),
         primary_key_name="pk_item",
@@ -341,17 +313,9 @@ def _rich_table() -> pgdm.TableSnapshot:
     )
 
 
-def _replay(ops: tuple[pgdm.MigrationOp, ...]) -> pgdm.SchemaSnapshot:
-    return pgdm.replay_migrations_to_snapshot(
-        (pgdm.Migration(version="20261201_000001", title="replay_case", ops=ops),),
-        schema="app",
-    )
-
-
 def test_replay_constraint_drop_rename_pk_validate_and_enforced_transitions() -> None:
     base = _rich_table()
-    # Non-PK DropConstraint removes only the target across every constraint bucket
-    replayed = _replay(
+    replayed = replay_ops(
         (
             pgdm.CreateTable(table=base),
             pgdm.DropConstraint(
@@ -369,7 +333,6 @@ def test_replay_constraint_drop_rename_pk_validate_and_enforced_transitions() ->
             pgdm.DropConstraint(
                 table="app.item", name="ex_drop", constraint_kind=ConstraintKind.EXCLUDE
             ),
-            # Rename one constraint of each kind (leaving siblings intact)
             pgdm.RenameConstraint(table="app.item", old_name="pk_item", new_name="pk_item_v2"),
             pgdm.RenameConstraint(table="app.item", old_name="nn_code", new_name="nn_code_v2"),
             pgdm.RenameConstraint(table="app.item", old_name="fk_keep", new_name="fk_keep_v2"),
@@ -377,47 +340,39 @@ def test_replay_constraint_drop_rename_pk_validate_and_enforced_transitions() ->
             pgdm.RenameConstraint(table="app.item", old_name="ck_keep", new_name="ck_keep_v2"),
             pgdm.RenameConstraint(table="app.item", old_name="tq_keep", new_name="tq_keep_v2"),
             pgdm.RenameConstraint(table="app.item", old_name="ex_keep", new_name="ex_keep_v2"),
-            # Validate only nn_code_v2 and ck_keep_v2 (nn_note remains unvalidated)
             pgdm.ValidateConstraint(table="app.item", name="nn_code_v2"),
             pgdm.ValidateConstraint(table="app.item", name="ck_keep_v2"),
-            # AlterConstraintEnforced(True) syncs both enforced=True and validated=True
             pgdm.AlterConstraintEnforced(table="app.item", name="fk_keep_v2", enforced=True),
         )
     )
     tbl = replayed.tables["item"]
     assert tbl.primary_key_name == "pk_item_v2"
     assert [fk.name for fk in tbl.foreign_keys] == ["fk_keep_v2"]
-    assert tbl.foreign_keys[0].enforced is True
-    assert tbl.foreign_keys[0].validated is True
+    assert (tbl.foreign_keys[0].enforced, tbl.foreign_keys[0].validated) == (True, True)
     assert [u.name for u in tbl.unique_constraints] == ["uq_keep_v2"]
     assert [c.name for c in tbl.checks] == ["ck_keep_v2"]
     assert tbl.checks[0].validated is True
     assert [t.name for t in tbl.temporal_constraints] == ["tq_keep_v2"]
     assert [e.name for e in tbl.excludes] == ["ex_keep_v2"]
     cols = tbl.column_map()
-    assert cols["code"].not_null_constraint == "nn_code_v2"
-    assert cols["code"].not_null_validated is True
-    assert cols["note"].not_null_constraint == "nn_note"
-    assert cols["note"].not_null_validated is False
+    assert (cols["code"].not_null_constraint, cols["code"].not_null_validated) == (
+        "nn_code_v2",
+        True,
+    )
+    assert (cols["note"].not_null_constraint, cols["note"].not_null_validated) == ("nn_note", False)
+    assert pgdm.diff_snapshots(replayed, replace(replayed)) == ()
 
-    # Replaying AlterConstraintEnforced(True) converges cleanly against desired enforced snapshot
-    desired_after = replace(replayed)
-    assert pgdm.diff_snapshots(replayed, desired_after) == ()
-
-    # AlterConstraintEnforced(False) clears both enforced and validated on matching FK & CHECK
-    un_replayed = _replay(
+    un_tbl = replay_ops(
         (
             pgdm.CreateTable(table=tbl),
             pgdm.AlterConstraintEnforced(table="app.item", name="fk_keep_v2", enforced=False),
             pgdm.AlterConstraintEnforced(table="app.item", name="ck_keep_v2", enforced=False),
         )
-    )
-    un_tbl = un_replayed.tables["item"]
+    ).tables["item"]
     assert (un_tbl.foreign_keys[0].enforced, un_tbl.foreign_keys[0].validated) == (False, False)
     assert (un_tbl.checks[0].enforced, un_tbl.checks[0].validated) == (False, False)
 
-    # Drop PK clears column primary_key flags; AddPrimaryKey sets primary_key only on new PK cols
-    pk_swap = _replay(
+    swapped = replay_ops(
         (
             pgdm.CreateTable(table=base),
             pgdm.DropConstraint(
@@ -425,28 +380,22 @@ def test_replay_constraint_drop_rename_pk_validate_and_enforced_transitions() ->
             ),
             pgdm.AddPrimaryKey(table="app.item", name="pk_alt", columns=("alt_id",)),
         )
-    )
-    swapped = pk_swap.tables["item"]
-    assert swapped.primary_key_name == "pk_alt"
-    assert swapped.primary_key_columns == ("alt_id",)
+    ).tables["item"]
+    assert (swapped.primary_key_name, swapped.primary_key_columns) == ("pk_alt", ("alt_id",))
     assert swapped.column_map()["item_id"].primary_key is False
     assert swapped.column_map()["alt_id"].primary_key is True
 
 
 def test_replay_rls_sync_type_table_and_rbac_all_expansion() -> None:
     base = _rich_table()
-    # DisableRls(no_force=False) preserves rls_forced; EnableRls(force=False) preserves rls_forced
-    rls_snap = _replay(
-        (
-            pgdm.CreateTable(table=base),
-            pgdm.DisableRls(table="app.item", no_force=False),
-        )
+    rls_snap = replay_ops(
+        (pgdm.CreateTable(table=base), pgdm.DisableRls(table="app.item", no_force=False))
     )
     assert (rls_snap.tables["item"].rls_enabled, rls_snap.tables["item"].rls_forced) == (
         False,
         True,
     )
-    re_en = _replay(
+    re_en = replay_ops(
         (
             pgdm.CreateTable(table=rls_snap.tables["item"]),
             pgdm.EnableRls(table="app.item", force=False),
@@ -464,8 +413,7 @@ def test_replay_rls_sync_type_table_and_rbac_all_expansion() -> None:
     assert (re_en.tables["item"].rls_enabled, re_en.tables["item"].rls_forced) == (True, True)
     assert [p.name for p in re_en.tables["item"].policies] == ["p_two"]
 
-    # SyncTypeTable prune=True replaces seeds whereas prune=False merges and sorts
-    pruned = _replay(
+    pruned = replay_ops(
         (
             pgdm.CreateTable(table=base),
             pgdm.SyncTypeTable(
@@ -479,8 +427,7 @@ def test_replay_rls_sync_type_table_and_rbac_all_expansion() -> None:
     )
     assert pruned.tables["item"].type_seeds == (("3", "archived"),)
 
-    # RBAC replay: Privilege.ALL expands to 7 table privs and 3 sequence privs across defaults too
-    rbac = _replay(
+    rbac = replay_ops(
         (
             pgdm.CreateTable(table=base),
             pgdm.CreateRole(name="app_rw"),

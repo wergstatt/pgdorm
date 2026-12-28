@@ -153,24 +153,21 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
     assert pgdm.EnableRls(table=RoomCategoryType).table == "core.room_category_type"
 
     # Validation: raw string predicate, abstract table, bare base classes, and invalid refs fail
+    for bad_tbl in (pgd.Table, pgd.TypeTable, 123):
+        with pytest.raises(
+            TypeError, match=r"Expected a pg\.Table or pg\.TypeTable subclass or str"
+        ):
+            pgdm.EnableRls(table=bad_tbl)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match=r"requires a typed pg\.Expr"):
         pgdm.CreatePolicy(table=Dormitory, name="raw", using="true")  # ty: ignore[invalid-argument-type]
     with pytest.raises(pgd.SchemaLintError, match="abstract Table"):
         pgdm.EnableRls(table=SecurityDeskLog)
-    with pytest.raises(TypeError, match=r"Expected a pg\.Table or pg\.TypeTable subclass or str"):
-        pgdm.EnableRls(table=pgd.Table)
-    with pytest.raises(TypeError, match=r"Expected a pg\.Table or pg\.TypeTable subclass or str"):
-        pgdm.EnableRls(table=pgd.TypeTable)
-    with pytest.raises(TypeError, match=r"Expected a pg\.Table or pg\.TypeTable subclass or str"):
-        pgdm.EnableRls(table=123)  # ty: ignore[invalid-argument-type]
-
-    with pytest.raises(ValueError, match="requires at least one of"):
-        pgdm.compile_plan((pgdm.CreatePolicy(table="guest", name="bad"),), schema="desk")
-    with pytest.raises(ValueError, match="invalid RLS policy command"):
-        pgdm.compile_plan(
-            (pgdm.CreatePolicy(table="guest", name="bad", using=pgd.lit(True), cmd="TRUNCATE"),),
-            schema="desk",
-        )
+    for kwargs, match in (
+        ({"name": "bad"}, "requires at least one of"),
+        ({"name": "bad", "using": pgd.lit(True), "cmd": "TRUNCATE"}, "invalid RLS policy command"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            pgdm.compile_plan((pgdm.CreatePolicy(table="guest", **kwargs),), schema="desk")  # ty: ignore[invalid-argument-type]
 
     snap0 = pgdm.snapshot_from_tables(Guest, schema="desk")
     guest_tbl = snap0.tables["guest"]

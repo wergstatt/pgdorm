@@ -12,6 +12,7 @@ from pgdorm import typing as pgt
 from pgdorm.enums import IndexMethod, PolicyCmd
 from pgdorm.model import IndexAccessMethod
 from tests.test_support.dorm import DoorEvent, Dormitory, Region
+from tests.test_support.plan_builders import col as _col
 
 pytestmark = pytest.mark.unit
 
@@ -157,17 +158,9 @@ def test_diff_rejects_unsupported_inplace_unlogged_identity_and_collation_change
                     schema="core",
                     unlogged=unlogged,
                     columns=(
+                        _col("room_id", primary_key=True, identity=identity),
                         pgdm.ColumnSnapshot(
-                            name="room_id",
-                            pg_type="bigint",
-                            primary_key=True,
-                            identity=identity,
-                        ),
-                        pgdm.ColumnSnapshot(
-                            name="code",
-                            pg_type="text",
-                            nullable=False,
-                            collation=collation,
+                            name="code", pg_type="text", nullable=False, collation=collation
                         ),
                     ),
                     primary_key_columns=("room_id",),
@@ -176,14 +169,14 @@ def test_diff_rejects_unsupported_inplace_unlogged_identity_and_collation_change
         )
 
     base = _snap()
-    with pytest.raises(pgdm.MigrationError, match="changing unlogged"):
-        pgdm.diff_snapshots(base, _snap(unlogged=True))
-    with pytest.raises(pgdm.MigrationError, match="changing unlogged"):
-        pgdm.diff_snapshots(_snap(unlogged=True), base)
-    with pytest.raises(pgdm.MigrationError, match="changing identity"):
-        pgdm.diff_snapshots(base, _snap(identity=False))
-    with pytest.raises(pgdm.MigrationError, match="changing identity"):
-        pgdm.diff_snapshots(_snap(identity=False), base)
+    for cur_s, des_s, match in (
+        (base, _snap(unlogged=True), "changing unlogged"),
+        (_snap(unlogged=True), base, "changing unlogged"),
+        (base, _snap(identity=False), "changing identity"),
+        (_snap(identity=False), base, "changing identity"),
+    ):
+        with pytest.raises(pgdm.MigrationError, match=match):
+            pgdm.diff_snapshots(cur_s, des_s)
     for bad_cur, bad_des in (
         (None, "C"),
         ("C", None),
@@ -215,11 +208,11 @@ def test_drop_index_releases_include_where_and_expr_column_deps_and_qualified_ta
                 name="room",
                 schema="ops",
                 columns=(
-                    pgdm.ColumnSnapshot(name="room_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="code", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="inc_col", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="flag_col", pg_type="boolean"),
-                    pgdm.ColumnSnapshot(name="expr_col", pg_type="text"),
+                    _col("room_id", primary_key=True),
+                    _col("code", "text"),
+                    _col("inc_col", "text"),
+                    _col("flag_col", "boolean"),
+                    _col("expr_col", "text"),
                 ),
                 indexes=(
                     pgdm.IndexSnapshot(

@@ -16,6 +16,7 @@ from pgdorm.enums import (
 )
 from pgdorm.migrate.enums import CollationProvider, ConstraintKind, GrantTargetKind
 from tests.test_support.dorm import Dormitory, Region, Room
+from tests.test_support.plan_builders import col as _col
 from tests.test_support.rbac_fixtures import APP_ROLE, Document, Member, Workspace
 
 pytestmark = pytest.mark.unit
@@ -35,11 +36,9 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
         name="account",
         schema="app",
         columns=(
-            pgdm.ColumnSnapshot(
-                name="account_id", pg_type="bigint", primary_key=True, identity=True
-            ),
-            pgdm.ColumnSnapshot(name="code", pg_type="text"),
-            pgdm.ColumnSnapshot(name="span", pg_type="daterange"),
+            _col("account_id", primary_key=True, identity=True),
+            _col("code", "text"),
+            _col("span", "daterange"),
         ),
         primary_key_columns=("account_id",),
         primary_key_name="account_pkey",
@@ -51,16 +50,11 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
         name="entry",
         schema="app",
         columns=(
-            pgdm.ColumnSnapshot(name="entry_id", pg_type="bigint", primary_key=True, identity=True),
-            pgdm.ColumnSnapshot(name="account_id", pg_type="bigint"),
-            pgdm.ColumnSnapshot(name="amount", pg_type="integer", nullable=True),
-            pgdm.ColumnSnapshot(
-                name="double_amt",
-                pg_type="integer",
-                generated_expr="amount * 2",
-                generated_stored=True,
-            ),
-            pgdm.ColumnSnapshot(name="legacy_col", pg_type="text", nullable=True),
+            _col("entry_id", primary_key=True, identity=True),
+            _col("account_id"),
+            _col("amount", "integer", nullable=True),
+            _col("double_amt", "integer", generated_expr="amount * 2", generated_stored=True),
+            _col("legacy_col", "text", nullable=True),
         ),
         primary_key_columns=("entry_id",),
         primary_key_name="entry_pkey",
@@ -78,17 +72,14 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
     type_tbl = pgdm.TableSnapshot(
         name="status_type",
         schema="app",
-        columns=(
-            pgdm.ColumnSnapshot(name="status_type_id", pg_type="integer", primary_key=True),
-            pgdm.ColumnSnapshot(name="label", pg_type="text"),
-        ),
+        columns=(_col("status_type_id", "integer", primary_key=True), _col("label", "text")),
         primary_key_columns=("status_type_id",),
         type_seeds=(("1", "open"),),
     )
     temp_tbl = pgdm.TableSnapshot(
         name="scratch",
         schema="scratch_sch",
-        columns=(pgdm.ColumnSnapshot(name="scratch_id", pg_type="bigint", primary_key=True),),
+        columns=(_col("scratch_id", primary_key=True),),
         primary_key_columns=("scratch_id",),
     )
 
@@ -142,7 +133,7 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
                 table=pgdm.TableSnapshot(
                     name="scratch_orphan",
                     schema="scratch_sch",
-                    columns=(pgdm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),),
+                    columns=(_col("id", primary_key=True),),
                 )
             ),
             pgdm.GrantTable(table="app.status_type", role="app_rw", privileges=(Privilege.SELECT,)),
@@ -162,10 +153,7 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
                     name="note", pg_type="text", nullable=True, not_null_constraint="nn_note"
                 ),
             ),
-            pgdm.AddColumn(
-                table="app.entry",
-                column=pgdm.ColumnSnapshot(name="extra_pk", pg_type="bigint", primary_key=True),
-            ),
+            pgdm.AddColumn(table="app.entry", column=_col("extra_pk", primary_key=True)),
             pgdm.AlterColumnType(table="app.entry", column="amount", new_type="bigint"),
             pgdm.AlterColumnExpression(
                 table="app.entry", column="double_amt", new_expr="amount * 3", stored=False
@@ -344,10 +332,7 @@ def test_replay_migrations_covers_full_ddl_and_rbac_surface() -> None:
     tbl_a = pgdm.TableSnapshot(
         name="a",
         schema="app",
-        columns=(
-            pgdm.ColumnSnapshot(name="a_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="b_id", pg_type="bigint"),
-        ),
+        columns=(_col("a_id", primary_key=True), _col("b_id")),
         primary_key_columns=("a_id",),
         foreign_keys=(fk_ab,),
     )

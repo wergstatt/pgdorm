@@ -12,6 +12,7 @@ from tests.test_support.dorm import (
     SecurityDeskLog,
     StageGuestFeed,
 )
+from tests.test_support.plan_builders import col as _col
 
 pytestmark = pytest.mark.unit
 
@@ -29,10 +30,10 @@ def test_migration_app_schemas_single_and_multi() -> None:
 
 
 def test_multischema_diff_emits_create_schema_and_breaks_cross_schema_fk_cycle() -> None:
-    col_a = pgdm.ColumnSnapshot(name="a_id", pg_type="bigint", primary_key=True, identity=True)
-    col_b_fk = pgdm.ColumnSnapshot(name="b_id", pg_type="bigint", nullable=True)
-    col_b = pgdm.ColumnSnapshot(name="b_id", pg_type="bigint", primary_key=True, identity=True)
-    col_a_fk = pgdm.ColumnSnapshot(name="a_id", pg_type="bigint", nullable=True)
+    col_a = _col("a_id", primary_key=True, identity=True)
+    col_b_fk = _col("b_id", nullable=True)
+    col_b = _col("b_id", primary_key=True, identity=True)
+    col_a_fk = _col("a_id", nullable=True)
 
     tbl_a = pgdm.TableSnapshot(
         name="alpha",
@@ -87,18 +88,18 @@ def test_qualified_enum_diff_no_op_and_array_mismatch() -> None:
         name="booking",
         schema="desk",
         columns=(
-            pgdm.ColumnSnapshot(name="booking_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="status", pg_type="desk.booking_status"),
-            pgdm.ColumnSnapshot(name="tags", pg_type="desk.booking_status[]"),
+            _col("booking_id", primary_key=True),
+            _col("status", "desk.booking_status"),
+            _col("tags", "desk.booking_status[]"),
         ),
     )
     des_same = pgdm.TableSnapshot(
         name="booking",
         schema="desk",
         columns=(
-            pgdm.ColumnSnapshot(name="booking_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="status", pg_type="booking_status"),
-            pgdm.ColumnSnapshot(name="tags", pg_type="booking_status[]"),
+            _col("booking_id", primary_key=True),
+            _col("status", "booking_status"),
+            _col("tags", "booking_status[]"),
         ),
     )
     cur = pgdm.SchemaSnapshot(schema="desk", tables={"booking": cur_tbl})
@@ -117,9 +118,9 @@ def test_qualified_enum_diff_no_op_and_array_mismatch() -> None:
         name="booking",
         schema="desk",
         columns=(
-            pgdm.ColumnSnapshot(name="booking_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="status", pg_type="booking_status"),
-            pgdm.ColumnSnapshot(name="tags", pg_type="desk.booking_status"),
+            _col("booking_id", primary_key=True),
+            _col("status", "booking_status"),
+            _col("tags", "desk.booking_status"),
         ),
     )
     ops = pgdm.diff_snapshots(
@@ -132,18 +133,16 @@ def test_infer_target_schema_and_resolve_managed_schemas() -> None:
     async def _noop_py(_tx: pgd.Transaction) -> None:
         return None
 
-    col = pgdm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True)
-    unqualified_tbl = pgdm.CreateTable(table=pgdm.TableSnapshot(name="item", columns=(col,)))
+    item_col = _col("item_id", primary_key=True)
+    unqualified_tbl = pgdm.CreateTable(table=pgdm.TableSnapshot(name="item", columns=(item_col,)))
     qualified_tbl = pgdm.CreateTable(
-        table=pgdm.TableSnapshot(name="room", schema="ops", columns=(col,))
+        table=pgdm.TableSnapshot(name="room", schema="ops", columns=(item_col,))
     )
     ext_op = pgdm.CreateExtension(name="pg_trgm")
     py_op = pgdm.RunPython(name="seed_item", fn=_noop_py, target_table="item")
     py_dotted = pgdm.RunPython(name="seed_room", fn=_noop_py, target_table="ops.room")
-    bare_add = pgdm.AddColumn(table="item", column=pgdm.ColumnSnapshot(name="x", pg_type="text"))
-    dotted_add = pgdm.AddColumn(
-        table="desk.guest", column=pgdm.ColumnSnapshot(name="x", pg_type="text")
-    )
+    bare_add = pgdm.AddColumn(table="item", column=_col("x", "text"))
+    dotted_add = pgdm.AddColumn(table="desk.guest", column=_col("x", "text"))
     scoped_drop = pgdm.DropTable(table="old_tbl", schema="audit")
     unscoped_drop = pgdm.DropTable(table="old_tbl")
 

@@ -6,19 +6,26 @@ import pgdorm as pgd
 import pgdorm.migrate as pgdm
 from pgdorm.migrate._catalog import PythonAction, QueryAction
 from pgdorm.migrate._plan import OperationDependency
-from pgdorm.migrate.enums import CollationProvider, DependencyState, PolicyCmd
+from pgdorm.migrate.enums import CollationProvider, PolicyCmd
+from tests.test_support.plan_builders import (
+    AE,
+    BRK,
+    DEST,
+    NONE,
+    SAFE,
+    SENS,
+    SUE,
+    HazardSpec,
+    StepSpec,
+    absent,
+    assert_steps,
+    base_tbl,
+    dep,
+    hz_tuples,
+    step,
+)
 
 pytestmark = pytest.mark.unit
-
-
-def _dep(
-    kind: str,
-    schema: str,
-    table: str,
-    name: str = "",
-    state: DependencyState = DependencyState.PRESENT,
-) -> OperationDependency:
-    return OperationDependency(kind=kind, schema=schema, table=table, name=name, state=state)
 
 
 async def _noop_migration(tx: pgd.Transaction) -> None:
@@ -62,24 +69,28 @@ def test_sync_type_table_hazards_deps_wire_types_and_steps(
         seeds=seeds,
         prune=prune,
     )
-    expected_hz = (
-        ((pgdm.HazardLevel.DESTRUCTIVE, "prune_type_table_rows", "status_type"),) if prune else ()
-    )
-    assert tuple((h.level, h.code, h.table) for h in op.hazards(is_new_table=False)) == expected_hz
-    assert op.provides("public") == frozenset({_dep("type_seeds", "core", "status_type")})
+    expected_hz = ((DEST, "prune_type_table_rows", "status_type"),) if prune else ()
+    assert hz_tuples(op) == expected_hz
+    assert op.provides("public") == frozenset({dep("type_seeds", "core", "status_type")})
     assert op.requires("public", known_cols_by_table={}) == frozenset(
-        {_dep("table", "core", "status_type")}
+        {dep("table", "core", "status_type")}
     )
 
     plan = pgdm.compile_plan((op,), schema="public")
     assert len(plan.steps) == (2 if prune else 1)
-
     seed_step = plan.steps[0]
     assert isinstance(seed_step.action, QueryAction)
-    assert seed_step.op_kind == "sync_type_table"
-    assert seed_step.target_table == "status_type"
-    assert seed_step.lock_mode is pgdm.LockMode.NONE
-    assert seed_step.hazard_level is pgdm.HazardLevel.SAFE
+    assert (
+        seed_step.op_kind,
+        seed_step.target_table,
+        seed_step.lock_mode,
+        seed_step.hazard_level,
+    ) == (
+        "sync_type_table",
+        "status_type",
+        NONE,
+        SAFE,
+    )
     assert seed_step.sql is not None
     assert "INSERT INTO core.status_type" in seed_step.sql
     assert tuple(seed_step.action.query.param_types) == expected_seed_ptypes
@@ -87,10 +98,17 @@ def test_sync_type_table_hazards_deps_wire_types_and_steps(
     if prune:
         prune_step = plan.steps[1]
         assert isinstance(prune_step.action, QueryAction)
-        assert prune_step.op_kind == "sync_type_table"
-        assert prune_step.target_table == "status_type"
-        assert prune_step.lock_mode is pgdm.LockMode.NONE
-        assert prune_step.hazard_level is pgdm.HazardLevel.DESTRUCTIVE
+        assert (
+            prune_step.op_kind,
+            prune_step.target_table,
+            prune_step.lock_mode,
+            prune_step.hazard_level,
+        ) == (
+            "sync_type_table",
+            "status_type",
+            NONE,
+            DEST,
+        )
         assert prune_step.sql is not None
         assert "DELETE FROM core.status_type" in prune_step.sql
         assert tuple(prune_step.action.query.param_types) == expected_prune_ptypes
@@ -105,40 +123,25 @@ def test_sync_type_table_empty_seeds_and_diff_immutability() -> None:
     def _snap(seeds: tuple[tuple[str, str], ...]) -> pgdm.SchemaSnapshot:
         return pgdm.SchemaSnapshot(
             schema="core",
-            tables={
-                "status_type": pgdm.TableSnapshot(
-                    name="status_type",
-                    schema="core",
-                    columns=(
-                        pgdm.ColumnSnapshot(
-                            name="status_type_id", pg_type="integer", primary_key=True
-                        ),
-                        pgdm.ColumnSnapshot(name="code", pg_type="text"),
-                    ),
-                    primary_key_columns=("status_type_id",),
-                    type_seeds=seeds,
-                )
-            },
+            tables={"status_type": base_tbl("status_type", schema="core", type_seeds=seeds)},
         )
 
     assert pgdm.diff_snapshots(_snap((("1", "a"),)), _snap(())) == ()
     assert pgdm.diff_snapshots(_snap((("1", "a"),)), _snap((("1", "a"),))) == ()
-    add_ops = pgdm.diff_snapshots(_snap((("1", "a"),)), _snap((("1", "a"), ("2", "b"))))
-    assert add_ops == (
+    assert pgdm.diff_snapshots(_snap((("1", "a"),)), _snap((("1", "a"), ("2", "b")))) == (
         pgdm.SyncTypeTable(
             table="status_type",
             pk_column="status_type_id",
-            pk_pg_type="integer",
+            pk_pg_type="bigint",
             seeds=(("1", "a"), ("2", "b")),
             prune=False,
         ),
     )
-    prune_ops = pgdm.diff_snapshots(_snap((("1", "a"), ("2", "b"))), _snap((("1", "a"),)))
-    assert prune_ops == (
+    assert pgdm.diff_snapshots(_snap((("1", "a"), ("2", "b"))), _snap((("1", "a"),))) == (
         pgdm.SyncTypeTable(
             table="status_type",
             pk_column="status_type_id",
-            pk_pg_type="integer",
+            pk_pg_type="bigint",
             seeds=(("1", "a"),),
             prune=True,
         ),
@@ -160,78 +163,68 @@ def test_run_python_compile_step_contracts(atomic: bool, target_table: str | Non
     )
     plan = pgdm.compile_plan((op,), schema="app")
     assert len(plan.steps) == 1
-    step = plan.steps[0]
-    assert isinstance(step.action, PythonAction)
-    assert step.action.name == "backfill_items"
-    assert step.action.fn is _noop_migration
-    assert step.action.atomic is atomic
-    assert step.op_kind == "run_python"
-    assert step.target_table == target_table
-    assert step.transactional is atomic
-    assert step.separate_tx is atomic
-    assert step.lock_mode is pgdm.LockMode.NONE
-    assert step.hazard_level is pgdm.HazardLevel.SAFE
-    assert step.retry_on_lock_timeout is False
-    assert step.sql is None
+    st = plan.steps[0]
+    assert isinstance(st.action, PythonAction)
+    assert (st.action.name, st.action.fn, st.action.atomic) == (
+        "backfill_items",
+        _noop_migration,
+        atomic,
+    )
+    assert (st.op_kind, st.target_table, st.transactional, st.separate_tx) == (
+        "run_python",
+        target_table,
+        atomic,
+        atomic,
+    )
+    assert (st.lock_mode, st.hazard_level, st.retry_on_lock_timeout, st.sql) == (
+        NONE,
+        SAFE,
+        False,
+        None,
+    )
 
 
 @pytest.mark.parametrize(
-    (
-        "op",
-        "expected_hazards",
-        "expected_provides",
-        "expected_requires",
-        "expected_step",
-    ),
+    ("op", "expected_hazards", "expected_provides", "expected_requires", "expected_step"),
     [
         pytest.param(
             pgdm.AnalyzeTable(table="app.item"),
             (),
             frozenset(),
             frozenset(),
-            (pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE, pgdm.HazardLevel.SAFE, True, "ANALYZE app.item"),
+            step(SUE, SAFE, "ANALYZE app.item", retry=True),
             id="analyze-table",
         ),
         pytest.param(
             pgdm.SetComment(table="item", schema="app", comment="Items table"),
             (),
             frozenset(),
-            frozenset({_dep("table", "app", "item")}),
-            (
-                pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE,
-                pgdm.HazardLevel.SAFE,
-                True,
-                "COMMENT ON TABLE app.item IS 'Items table'",
-            ),
+            frozenset({dep("table", "app", "item")}),
+            step(SUE, SAFE, "COMMENT ON TABLE app.item IS 'Items table'", retry=True),
             id="set-table-comment",
         ),
         pytest.param(
             pgdm.SetComment(table="item", schema="app", column="code", comment=None),
             (),
             frozenset(),
-            frozenset({_dep("table", "app", "item"), _dep("col", "app", "item", "code")}),
-            (
-                pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE,
-                pgdm.HazardLevel.SAFE,
-                True,
-                "COMMENT ON COLUMN app.item.code IS NULL",
-            ),
+            frozenset({dep("table", "app", "item"), dep("col", "app", "item", "code")}),
+            step(SUE, SAFE, "COMMENT ON COLUMN app.item.code IS NULL", retry=True),
             id="clear-column-comment",
         ),
         pytest.param(
             pgdm.CreateExtension(name="pg_trgm"),
             (),
-            frozenset({_dep("extensions", "", "")}),
+            frozenset({dep("extensions", "", "")}),
             frozenset(),
-            (pgdm.LockMode.NONE, pgdm.HazardLevel.SAFE, False, "CREATE EXTENSION IF NOT EXISTS"),
+            step(NONE, SAFE, "CREATE EXTENSION IF NOT EXISTS"),
             id="create-extension-default-schema",
         ),
         pytest.param(
             pgdm.CreateExtension(name="btree_gist", schema="ext_sch"),
             (),
-            frozenset({_dep("extensions", "", "")}),
-            frozenset({_dep("schema", "ext_sch", "")}),
-            (pgdm.LockMode.NONE, pgdm.HazardLevel.SAFE, False, "SCHEMA ext_sch"),
+            frozenset({dep("extensions", "", "")}),
+            frozenset({dep("schema", "ext_sch", "")}),
+            step(NONE, SAFE, "SCHEMA ext_sch"),
             id="create-extension-custom-schema",
         ),
         pytest.param(
@@ -244,60 +237,40 @@ def test_run_python_compile_step_contracts(atomic: bool, target_table: str | Non
                 if_not_exists=False,
             ),
             (),
-            frozenset({_dep("collation", "app", "", "ci_text")}),
-            frozenset({_dep("schema", "app", "")}),
-            (pgdm.LockMode.NONE, pgdm.HazardLevel.SAFE, False, "CREATE COLLATION app.ci_text"),
+            frozenset({dep("collation", "app", "", "ci_text")}),
+            frozenset({dep("schema", "app", "")}),
+            step(NONE, SAFE, "CREATE COLLATION app.ci_text"),
             id="create-collation-explicit-schema",
         ),
         pytest.param(
             pgdm.CreateCollation(name="c_plain", locale="C", provider=CollationProvider.LIBC),
             (),
-            frozenset({_dep("collation", "app", "", "c_plain")}),
+            frozenset({dep("collation", "app", "", "c_plain")}),
             frozenset(),
-            (
-                pgdm.LockMode.NONE,
-                pgdm.HazardLevel.SAFE,
-                False,
-                "CREATE COLLATION IF NOT EXISTS app.c_plain",
-            ),
+            step(NONE, SAFE, "CREATE COLLATION IF NOT EXISTS app.c_plain"),
             id="create-collation-default-schema",
         ),
         pytest.param(
             pgdm.DropCollation(name="ci_text", schema="app", if_exists=False, cascade=True),
-            ((pgdm.HazardLevel.DESTRUCTIVE, "drop_collation", None),),
+            ((DEST, "drop_collation", None),),
             frozenset(),
             frozenset(),
-            (
-                pgdm.LockMode.ACCESS_EXCLUSIVE,
-                pgdm.HazardLevel.DESTRUCTIVE,
-                True,
-                "DROP COLLATION app.ci_text CASCADE",
-            ),
+            step(AE, DEST, "DROP COLLATION app.ci_text CASCADE", retry=True),
             id="drop-collation-cascade",
         ),
     ],
 )
 def test_misc_object_ops_contracts(
     op: pgdm.MigrationOp,
-    expected_hazards: tuple[tuple[pgdm.HazardLevel, str, str | None], ...],
+    expected_hazards: tuple[HazardSpec, ...],
     expected_provides: frozenset[OperationDependency],
     expected_requires: frozenset[OperationDependency],
-    expected_step: tuple[pgdm.LockMode, pgdm.HazardLevel, bool, str],
+    expected_step: StepSpec,
 ) -> None:
-    lock, h_lvl, retry, sql_frag = expected_step
-    assert tuple((h.level, h.code, h.table) for h in op.hazards(is_new_table=False)) == (
-        expected_hazards
-    )
+    assert hz_tuples(op) == expected_hazards
     assert op.provides("app") == expected_provides
     assert op.requires("app", known_cols_by_table={}) == expected_requires
-    plan = pgdm.compile_plan((op,), schema="app")
-    assert len(plan.steps) == 1
-    step = plan.steps[0]
-    assert step.lock_mode is lock
-    assert step.hazard_level is h_lvl
-    assert step.retry_on_lock_timeout is retry
-    assert step.sql is not None
-    assert sql_frag in step.sql
+    assert_steps(pgdm.compile_plan((op,), schema="app").steps, (expected_step,))
 
 
 def test_create_policy_provides_requires_hazards_and_compile_steps() -> None:
@@ -310,29 +283,27 @@ def test_create_policy_provides_requires_hazards_and_compile_steps() -> None:
         with_check_sql="status <> 'locked'",
     )
     op = pgdm.CreatePolicy(table="app.item", policy=pol_snap)
-    assert op.provides("app") == frozenset({_dep("policy", "app", "item", "p_upd_rw")})
+    assert op.provides("app") == frozenset({dep("policy", "app", "item", "p_upd_rw")})
     expected_req = frozenset(
         {
-            _dep("table", "app", "item"),
-            _dep("all_tables", "", ""),
-            _dep("rls", "app", "item"),
-            _dep("rls_force", "app", "item"),
-            _dep("rbac_grants", "app", ""),
-            _dep("rbac_grants", "app", "item"),
-            _dep("policy", "app", "item", "p_upd_rw", DependencyState.ABSENT),
-            _dep("role", "", "", "app_rw"),
-            _dep("col", "app", "item", "tenant_id"),
-            _dep("col", "app", "item", "status"),
+            dep("table", "app", "item"),
+            dep("all_tables", "", ""),
+            dep("rls", "app", "item"),
+            dep("rls_force", "app", "item"),
+            dep("rbac_grants", "app", ""),
+            dep("rbac_grants", "app", "item"),
+            absent("policy", "app", "item", "p_upd_rw"),
+            dep("role", "", "", "app_rw"),
+            dep("col", "app", "item", "tenant_id"),
+            dep("col", "app", "item", "status"),
         }
     )
-    # Lookup works via both qualified key and bare fallback key in known_cols_by_table
     assert (
         op.requires("app", known_cols_by_table={"app.item": {"tenant_id", "status", "other"}})
         == expected_req
     )
     assert op.requires("app", known_cols_by_table={"item": {"tenant_id", "status"}}) == expected_req
 
-    # PUBLIC-only policy emits zero role dependencies
     pub_op = pgdm.CreatePolicy(
         table="app.item",
         policy=pgdm.PolicySnapshot(
@@ -341,26 +312,19 @@ def test_create_policy_provides_requires_hazards_and_compile_steps() -> None:
     )
     assert all(d.kind != "role" for d in pub_op.requires("app", known_cols_by_table={}))
 
-    # Long policy name emits identifier_too_long BREAKING hazard
-    long_name = "p" * 64
     long_op = pgdm.CreatePolicy(
         table="app.item",
-        policy=pgdm.PolicySnapshot(name=long_name, cmd=PolicyCmd.SELECT, using_sql="true"),
+        policy=pgdm.PolicySnapshot(name="p" * 64, cmd=PolicyCmd.SELECT, using_sql="true"),
     )
-    assert [(h.level, h.code, h.table) for h in long_op.hazards(is_new_table=False)] == [
-        (pgdm.HazardLevel.BREAKING, "identifier_too_long", "app.item")
-    ]
+    assert hz_tuples(long_op) == ((BRK, "identifier_too_long", "app.item"),)
 
-    # Step locks, hazard, retry, and RESTRICTIVE/UPDATE/USING/WITH CHECK SQL
-    plan = pgdm.compile_plan((op,), schema="app")
-    assert len(plan.steps) == 1
-    step = plan.steps[0]
-    assert step.lock_mode is pgdm.LockMode.ACCESS_EXCLUSIVE
-    assert step.hazard_level is pgdm.HazardLevel.LOCK_SENSITIVE
-    assert step.retry_on_lock_timeout is True
-    assert step.sql is not None
-    assert "AS RESTRICTIVE" in step.sql
-    assert "FOR UPDATE" in step.sql
-    assert "TO app_rw, PUBLIC" in step.sql
-    assert "USING (tenant_id > 0)" in step.sql
-    assert "WITH CHECK (status <> 'locked')" in step.sql
+    steps = pgdm.compile_plan((op,), schema="app").steps
+    assert_steps(steps, (step(AE, SENS, "AS RESTRICTIVE", retry=True),))
+    sql = steps[0].sql or ""
+    for frag in (
+        "FOR UPDATE",
+        "TO app_rw, PUBLIC",
+        "USING (tenant_id > 0)",
+        "WITH CHECK (status <> 'locked')",
+    ):
+        assert frag in sql

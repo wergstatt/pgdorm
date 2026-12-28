@@ -82,49 +82,29 @@ def test_policy_cmd_enum_and_create_policy_validation() -> None:
     )
     assert pgdm.PolicySnapshot.from_dict(snap_pol.to_dict()) == snap_pol
 
-    # Empty / whitespace policy name rejected
-    with pytest.raises(ValueError, match="non-empty policy `name`"):
-        pgdm.CreatePolicy(table=Dormitory, name="", using=pgd.lit(True))
-    with pytest.raises(ValueError, match="non-empty policy `name`"):
-        pgdm.CreatePolicy(table=Dormitory, name="   ", using=pgd.lit(True))
-
-    # Invalid cmd string or non-str rejected
-    with pytest.raises(ValueError, match="invalid RLS policy command"):
-        pgdm.CreatePolicy(table=Dormitory, name="p_bad", using=pgd.lit(True), cmd="MERGE")
-    with pytest.raises(ValueError, match="invalid RLS policy command"):
-        pgdm.CreatePolicy(
-            table=Dormitory,
-            name="p_bad_type",
-            using=pgd.lit(True),
-            cmd=123,  # ty: ignore[invalid-argument-type]
-        )
-
-    # PostgreSQL clause matrix: FOR INSERT forbids using; FOR SELECT/DELETE forbid with_check
-    with pytest.raises(ValueError, match=r"PolicyCmd\.INSERT forbids `using`"):
-        pgdm.CreatePolicy(
-            table=Dormitory,
-            name="p_ins_bad",
-            using=Dormitory.dormitory_id > 0,
-            with_check=Dormitory.dormitory_id > 0,
-            cmd=PolicyCmd.INSERT,
-        )
-    with pytest.raises(ValueError, match=r"PolicyCmd\.SELECT forbids `with_check`"):
-        pgdm.CreatePolicy(
-            table=Dormitory,
-            name="p_sel_bad",
-            using=Dormitory.dormitory_id > 0,
-            with_check=Dormitory.dormitory_id > 0,
-            cmd=PolicyCmd.SELECT,
-        )
-    with pytest.raises(ValueError, match=r"PolicyCmd\.DELETE forbids `with_check`"):
-        pgdm.CreatePolicy(
-            table=Dormitory,
-            name="p_del_bad",
-            with_check=Dormitory.dormitory_id > 0,
-            cmd=PolicyCmd.DELETE,
-        )
-    with pytest.raises(ValueError, match="requires at least one of"):
-        pgdm.CreatePolicy(table=Dormitory, name="p_empty", cmd=PolicyCmd.UPDATE)
+    # Policy validation matrix
+    pred = Dormitory.dormitory_id > 0
+    for kwargs, match in (
+        ({"name": "", "using": pgd.lit(True)}, "non-empty policy `name`"),
+        ({"name": "   ", "using": pgd.lit(True)}, "non-empty policy `name`"),
+        ({"name": "p_bad", "using": pgd.lit(True), "cmd": "MERGE"}, "invalid RLS policy command"),
+        ({"name": "p_bad_type", "using": pgd.lit(True), "cmd": 123}, "invalid RLS policy command"),
+        (
+            {"name": "p_ins_bad", "using": pred, "with_check": pred, "cmd": PolicyCmd.INSERT},
+            r"PolicyCmd\.INSERT forbids `using`",
+        ),
+        (
+            {"name": "p_sel_bad", "using": pred, "with_check": pred, "cmd": PolicyCmd.SELECT},
+            r"PolicyCmd\.SELECT forbids `with_check`",
+        ),
+        (
+            {"name": "p_del_bad", "with_check": pred, "cmd": PolicyCmd.DELETE},
+            r"PolicyCmd\.DELETE forbids `with_check`",
+        ),
+        ({"name": "p_empty", "cmd": PolicyCmd.UPDATE}, "requires at least one of"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            pgdm.CreatePolicy(table=Dormitory, **kwargs)  # ty: ignore[invalid-argument-type]
 
 
 def test_rls_op_dependency_ordering() -> None:
@@ -380,34 +360,61 @@ def test_column_ref_validation_and_table_ownership_checks() -> None:
         == "peanut_points"
     )
 
-    # Mismatched table / schema raises SchemaLintError
-    with pytest.raises(pgd.SchemaLintError, match="does not belong to target table"):
-        pgdm.DropColumn(table=Room, column=Guest.phone)
-    with pytest.raises(pgd.SchemaLintError, match="does not belong to target table"):
-        pgdm.DropColumn(table="ops.guest", column=Guest.phone)
-    with pytest.raises(pgd.SchemaLintError, match="does not belong to target table"):
-        pgdm.DropColumn(table="room", column=Guest.phone)
-    with pytest.raises(pgd.SchemaLintError, match="does not belong to target table"):
-        pgdm.RenameColumn(table=Room, old_name=Guest.phone, new_name="mobile")
-    with pytest.raises(pgd.SchemaLintError, match="does not belong to target table"):
-        pgdm.AddPrimaryKey(table=Room, name="pk_bad", columns=(Guest.guest_id,))
-    with pytest.raises(pgd.SchemaLintError, match="does not belong to target table"):
-        pgdm.SyncTypeTable(
-            table=RoomCategoryType,
-            pk_column=Guest.guest_id,
-            pk_pg_type="integer",
-            seeds=(("1", "bunk"),),
-        )
-
-    # Non-ColBase / non-str column raises TypeError
-    with pytest.raises(TypeError, match=r"Expected a pg\.Col or str"):
-        pgdm.DropColumn(table=Guest, column=123)  # ty: ignore[invalid-argument-type]
-
-    # Abstract tables and invalid refs rejected across former string-only _TableOp subclasses too
-    with pytest.raises(pgd.SchemaLintError, match="abstract Table"):
-        pgdm.DropConstraint(table=SecurityDeskLog, name="ck_any")
-    with pytest.raises(TypeError, match=r"Expected a pg\.Table or pg\.TypeTable subclass or str"):
-        pgdm.AnalyzeTable(table=pgd.Table)
+    # Mismatched table / schema / column / abstract refs
+    for fn, exc_type, match in (
+        (
+            lambda: pgdm.DropColumn(table=Room, column=Guest.phone),
+            pgd.SchemaLintError,
+            "does not belong to target table",
+        ),
+        (
+            lambda: pgdm.DropColumn(table="ops.guest", column=Guest.phone),
+            pgd.SchemaLintError,
+            "does not belong to target table",
+        ),
+        (
+            lambda: pgdm.DropColumn(table="room", column=Guest.phone),
+            pgd.SchemaLintError,
+            "does not belong to target table",
+        ),
+        (
+            lambda: pgdm.RenameColumn(table=Room, old_name=Guest.phone, new_name="mobile"),
+            pgd.SchemaLintError,
+            "does not belong to target table",
+        ),
+        (
+            lambda: pgdm.AddPrimaryKey(table=Room, name="pk_bad", columns=(Guest.guest_id,)),
+            pgd.SchemaLintError,
+            "does not belong to target table",
+        ),
+        (
+            lambda: pgdm.SyncTypeTable(
+                table=RoomCategoryType,
+                pk_column=Guest.guest_id,
+                pk_pg_type="integer",
+                seeds=(("1", "bunk"),),
+            ),
+            pgd.SchemaLintError,
+            "does not belong to target table",
+        ),
+        (
+            lambda: pgdm.DropColumn(table=Guest, column=123),  # ty: ignore[invalid-argument-type]
+            TypeError,
+            r"Expected a pg\.Col or str",
+        ),
+        (
+            lambda: pgdm.DropConstraint(table=SecurityDeskLog, name="ck_any"),
+            pgd.SchemaLintError,
+            "abstract Table",
+        ),
+        (
+            lambda: pgdm.AnalyzeTable(table=pgd.Table),
+            TypeError,
+            r"Expected a pg\.Table or pg\.TypeTable subclass or str",
+        ),
+    ):
+        with pytest.raises(exc_type, match=match):
+            fn()
 
 
 def test_create_policy_subquery_compilation_and_inspection() -> None:
@@ -534,13 +541,26 @@ def test_compiled_ddl_rbac_role_and_privilege_statements() -> None:
         "ALTER DEFAULT PRIVILEGES IN SCHEMA core REVOKE USAGE, SELECT ON SEQUENCES FROM app_writer"
     )
 
-    with pytest.raises(ValueError, match="invalid schema privilege"):
-        ddl_cls.grant_schema("core", "app_reader", ["SELECT"])
-    with pytest.raises(ValueError, match="table privilege list must not be empty"):
-        ddl_cls.grant_table("core", "room", "app_reader", [])
-    with pytest.raises(ValueError, match="invalid sequences privilege"):
-        ddl_cls.grant_schema_sequences("core", "app_reader", ["DELETE"])
-    with pytest.raises(ValueError, match="invalid ALTER DEFAULT PRIVILEGES object_kind"):
-        ddl_cls.alter_default_privileges("core", "app_reader", "FUNCTIONS", ["EXECUTE"])
-    with pytest.raises(ValueError, match="pseudo-role PUBLIC"):
-        ddl_cls.create_role("PUBLIC")
+    for fn, match in (
+        (
+            lambda: ddl_cls.grant_schema("core", "app_reader", ["SELECT"]),
+            "invalid schema privilege",
+        ),
+        (
+            lambda: ddl_cls.grant_table("core", "room", "app_reader", []),
+            "table privilege list must not be empty",
+        ),
+        (
+            lambda: ddl_cls.grant_schema_sequences("core", "app_reader", ["DELETE"]),
+            "invalid sequences privilege",
+        ),
+        (
+            lambda: ddl_cls.alter_default_privileges(
+                "core", "app_reader", "FUNCTIONS", ["EXECUTE"]
+            ),
+            "invalid ALTER DEFAULT PRIVILEGES object_kind",
+        ),
+        (lambda: ddl_cls.create_role("PUBLIC"), "pseudo-role PUBLIC"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            fn()

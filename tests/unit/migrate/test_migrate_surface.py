@@ -23,6 +23,7 @@ from tests.test_support.dorm import (
     StageGuestFeed,
     StayQuote,
 )
+from tests.test_support.plan_builders import col as _col
 
 
 async def _noop_python_op(_tx: pgd.Transaction) -> None:
@@ -30,12 +31,10 @@ async def _noop_python_op(_tx: pgd.Transaction) -> None:
 
 
 def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
-    col_id = pgdm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True, identity=True)
-    col_name = pgdm.ColumnSnapshot(name="name", pg_type="character varying(50)", nullable=True)
-    col_vol = pgdm.ColumnSnapshot(name="uid", pg_type="uuid", default_sql="gen_random_uuid()")
-    col_gen = pgdm.ColumnSnapshot(
-        name="upper_name", pg_type="text", generated_expr="upper(name)", generated_stored=True
-    )
+    col_id = _col("item_id", primary_key=True, identity=True)
+    col_name = _col("name", "character varying(50)", nullable=True)
+    col_vol = _col("uid", "uuid", default_sql="gen_random_uuid()")
+    col_gen = _col("upper_name", "text", generated_expr="upper(name)", generated_stored=True)
     fk_snap = pgdm.FkSnapshot(
         name="fk_item_parent",
         columns=("parent_id",),
@@ -153,10 +152,7 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     # Immutable TypeTable (id, code) contract: updating an existing id's code is rejected
     tt_old = pgdm.TableSnapshot(
         name="tag_enum_type",
-        columns=(
-            pgdm.ColumnSnapshot(name="tag_enum_type_id", pg_type="integer", primary_key=True),
-            pgdm.ColumnSnapshot(name="code", pg_type="text"),
-        ),
+        columns=(_col("tag_enum_type_id", "integer", primary_key=True), _col("code", "text")),
         type_seeds=(("1", "one"), ("2", "two")),
     )
     tt_bad = pgdm.TableSnapshot(
@@ -173,21 +169,12 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     all_ops: tuple[pgdm.MigrationOp, ...] = (
         pgdm.CreateSchema(schema="app"),
         pgdm.CreateTable(table=tbl_snap, defer_fks=()),
-        pgdm.AddColumn(
-            table="item",
-            column=pgdm.ColumnSnapshot(name="extra_new", pg_type="text", nullable=True),
-        ),
+        pgdm.AddColumn(table="item", column=_col("extra_new", "text", nullable=True)),
         pgdm.RenameTable(old_name="item", new_name="item_v2"),
         pgdm.AddColumn(table="existing", column=col_vol),
         pgdm.AddColumn(table="existing", column=col_gen),
         pgdm.AddColumn(
-            table="existing",
-            column=pgdm.ColumnSnapshot(
-                name="virt_gen",
-                pg_type="text",
-                generated_expr="lower(name)",
-                generated_stored=False,
-            ),
+            table="existing", column=_col("virt_gen", "text", generated_expr="lower(name)")
         ),
         pgdm.DropColumn(table="existing", column="old_c"),
         pgdm.RenameColumn(table="existing", old_name="a", new_name="b"),

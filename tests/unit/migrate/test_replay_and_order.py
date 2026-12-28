@@ -1,62 +1,75 @@
 import pgdorm.migrate as pgdm
+from tests.test_support.plan_builders import col
+
+
+def _tbl(
+    name: str,
+    *cols: pgdm.ColumnSnapshot,
+    primary_key_name: str | None = None,
+    foreign_keys: tuple[pgdm.FkSnapshot, ...] = (),
+    unique_constraints: tuple[pgdm.UniqueSnapshot, ...] = (),
+    indexes: tuple[pgdm.IndexSnapshot, ...] = (),
+) -> pgdm.TableSnapshot:
+    return pgdm.TableSnapshot(
+        name=name,
+        columns=cols,
+        primary_key_name=primary_key_name,
+        foreign_keys=foreign_keys,
+        unique_constraints=unique_constraints,
+        indexes=indexes,
+    )
+
+
+def _fk(
+    name: str,
+    cols: tuple[str, ...],
+    ref_table: str,
+    ref_cols: tuple[str, ...],
+    ref_schema: str | None = None,
+) -> pgdm.FkSnapshot:
+    return pgdm.FkSnapshot(
+        name=name, columns=cols, ref_schema=ref_schema, ref_table=ref_table, ref_columns=ref_cols
+    )
 
 
 def test_topological_order_generated_col_alter_type_and_incoming_fk_drop() -> None:
-    # Altering `price` type requires dropping dependent generated `gross` first, then re-adding.
-    cur_t = pgdm.TableSnapshot(
-        name="item",
-        columns=(
-            pgdm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="price", pg_type="integer"),
-            pgdm.ColumnSnapshot(name="gross", pg_type="integer", generated_expr="price * 2"),
-        ),
+    cur_t = _tbl(
+        "item",
+        col("item_id", primary_key=True),
+        col("price", "integer"),
+        col("gross", "integer", generated_expr="price * 2"),
     )
-    des_t = pgdm.TableSnapshot(
-        name="item",
-        columns=(
-            pgdm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="price", pg_type="bigint"),
-            pgdm.ColumnSnapshot(name="gross", pg_type="bigint", generated_expr="price * 2"),
-        ),
+    des_t = _tbl(
+        "item",
+        col("item_id", primary_key=True),
+        col("price", "bigint"),
+        col("gross", "bigint", generated_expr="price * 2"),
     )
-    cur = pgdm.SchemaSnapshot(schema="app", tables={"item": cur_t})
-    des = pgdm.SchemaSnapshot(schema="app", tables={"item": des_t})
-    ops = pgdm.diff_snapshots(cur, des)
+    ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="app", tables={"item": cur_t}),
+        pgdm.SchemaSnapshot(schema="app", tables={"item": des_t}),
+    )
     kinds = [op.op_kind for op in ops]
     assert kinds.index("drop_column") < kinds.index("alter_column_type") < kinds.index("add_column")
 
-    # Dropping a referenced parent table waits until child's incoming FK is dropped.
-    parent = pgdm.TableSnapshot(
-        name="parent",
-        columns=(pgdm.ColumnSnapshot(name="parent_id", pg_type="bigint", primary_key=True),),
-    )
-    child_cur = pgdm.TableSnapshot(
-        name="child",
-        columns=(
-            pgdm.ColumnSnapshot(name="child_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="parent_id", pg_type="bigint"),
-            pgdm.ColumnSnapshot(name="old_u", pg_type="text"),
-            pgdm.ColumnSnapshot(name="old_i", pg_type="text"),
-        ),
+    parent = _tbl("parent", col("parent_id", primary_key=True))
+    child_cur = _tbl(
+        "child",
+        col("child_id", primary_key=True),
+        col("parent_id"),
+        col("old_u", "text"),
+        col("old_i", "text"),
         foreign_keys=(
-            pgdm.FkSnapshot(
-                name="child_parent_id_fkey",
-                columns=("parent_id",),
-                ref_schema="app",
-                ref_table="parent",
-                ref_columns=("parent_id",),
-            ),
+            _fk("child_parent_id_fkey", ("parent_id",), "parent", ("parent_id",), "app"),
         ),
         unique_constraints=(pgdm.UniqueSnapshot(name="child_old_u_key", columns=("old_u",)),),
         indexes=(pgdm.IndexSnapshot(name="idx_child_old_i", columns=("old_i",)),),
     )
-    child_des = pgdm.TableSnapshot(
-        name="child",
-        columns=(pgdm.ColumnSnapshot(name="child_id", pg_type="bigint", primary_key=True),),
+    child_des = _tbl("child", col("child_id", primary_key=True))
+    drop_ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="app", tables={"parent": parent, "child": child_cur}),
+        pgdm.SchemaSnapshot(schema="app", tables={"child": child_des}),
     )
-    snap_cur = pgdm.SchemaSnapshot(schema="app", tables={"parent": parent, "child": child_cur})
-    snap_des = pgdm.SchemaSnapshot(schema="app", tables={"child": child_des})
-    drop_ops = pgdm.diff_snapshots(snap_cur, snap_des)
     drop_fk_idx = next(
         i
         for i, op in enumerate(drop_ops)
@@ -77,14 +90,12 @@ def test_topological_order_generated_col_alter_type_and_incoming_fk_drop() -> No
 
 
 def test_order_ops_pk_swap_rename_and_dependencies() -> None:
-    cur_tbl = pgdm.TableSnapshot(
-        name="link",
-        columns=(
-            pgdm.ColumnSnapshot(name="a_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="b_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="link_id", pg_type="bigint", default_sql="nextval('s')"),
-            pgdm.ColumnSnapshot(name="extra", pg_type="text", generated_expr="upper(label)"),
-        ),
+    cur_tbl = _tbl(
+        "link",
+        col("a_id", primary_key=True),
+        col("b_id", primary_key=True),
+        col("link_id", default_sql="nextval('s')"),
+        col("extra", "text", generated_expr="upper(label)"),
         indexes=(
             pgdm.IndexSnapshot(name="idx_link_keep", columns=("b_id",)),
             pgdm.IndexSnapshot(name="idx_link_a", columns=("a_id",)),
@@ -96,13 +107,12 @@ def test_order_ops_pk_swap_rename_and_dependencies() -> None:
         pgdm.AddPrimaryKey(table="link", name="link_pkey", columns=("link_id",)),
         pgdm.DropConstraint(table="link", name="link_pkey"),
         pgdm.AddUnique(
-            table="link",
-            unique=pgdm.UniqueSnapshot(name="link_a_b_key", columns=("a_id", "b_id")),
+            table="link", unique=pgdm.UniqueSnapshot(name="link_a_b_key", columns=("a_id", "b_id"))
         ),
         pgdm.AlterColumnExpression(
             table="link", column="extra", old_expr="upper(label)", new_expr="lower(label)"
         ),
-        pgdm.AddColumn(table="link", column=pgdm.ColumnSnapshot(name="label", pg_type="text")),
+        pgdm.AddColumn(table="link", column=col("label", "text")),
         pgdm.AddCheck(
             table="link", check=pgdm.CheckSnapshot(name="chk_lbl", expr_sql="length(label) > 0")
         ),
@@ -112,7 +122,7 @@ def test_order_ops_pk_swap_rename_and_dependencies() -> None:
                 name="uq_span", columns=("a_id",), range_column="span", is_primary_key=False
             ),
         ),
-        pgdm.AddColumn(table="link", column=pgdm.ColumnSnapshot(name="span", pg_type="daterange")),
+        pgdm.AddColumn(table="link", column=col("span", "daterange")),
         pgdm.SetNotNull(table="link", column="label"),
         pgdm.RenameTable(old_name="old_t", new_name="new_t"),
         pgdm.RenameColumn(table="new_t", old_name="old_c", new_name="new_c"),
@@ -121,12 +131,13 @@ def test_order_ops_pk_swap_rename_and_dependencies() -> None:
             table="link", index=pgdm.IndexSnapshot(name="idx_link_a", columns=("a_id",))
         ),
     ]
-    ordered = pgdm.order_ops_by_dependencies(ops, schema="app", current=cur)
-    pos = {op.op_kind: i for i, op in enumerate(ordered)}
+    pos = {
+        op.op_kind: i
+        for i, op in enumerate(pgdm.order_ops_by_dependencies(ops, schema="app", current=cur))
+    }
     assert pos["drop_constraint"] < pos["add_primary_key"]
     assert pos["drop_index"] < pos["create_index"]
 
-    # Also verify standalone ordering when `current=None` (e.g. ad-hoc Migration ops).
     adhoc = pgdm.order_ops_by_dependencies(
         (
             pgdm.DropColumn(table="t", column="c"),
@@ -139,47 +150,23 @@ def test_order_ops_pk_swap_rename_and_dependencies() -> None:
 
 
 def test_order_ops_breaks_mutual_create_table_fk_cycles() -> None:
-    alpha = pgdm.TableSnapshot(
-        name="alpha",
-        columns=(
-            pgdm.ColumnSnapshot(name="alpha_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="beta_id", pg_type="bigint", nullable=True),
-        ),
+    alpha = _tbl(
+        "alpha",
+        col("alpha_id", primary_key=True),
+        col("beta_id", nullable=True),
         primary_key_name="pk_alpha_custom",
         foreign_keys=(
-            pgdm.FkSnapshot(
-                name="fk_alpha_beta",
-                columns=("beta_id",),
-                ref_table="beta",
-                ref_columns=("beta_id",),
-            ),
-            pgdm.FkSnapshot(
-                name="fk_alpha_self",
-                columns=("alpha_id",),
-                ref_table="alpha",
-                ref_columns=("alpha_id",),
-            ),
+            _fk("fk_alpha_beta", ("beta_id",), "beta", ("beta_id",)),
+            _fk("fk_alpha_self", ("alpha_id",), "alpha", ("alpha_id",)),
         ),
     )
-    beta = pgdm.TableSnapshot(
-        name="beta",
-        columns=(
-            pgdm.ColumnSnapshot(name="beta_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="alpha_id", pg_type="bigint", nullable=True),
-        ),
-        foreign_keys=(
-            pgdm.FkSnapshot(
-                name="fk_beta_alpha",
-                columns=("alpha_id",),
-                ref_table="alpha",
-                ref_columns=("alpha_id",),
-            ),
-        ),
+    beta = _tbl(
+        "beta",
+        col("beta_id", primary_key=True),
+        col("alpha_id", nullable=True),
+        foreign_keys=(_fk("fk_beta_alpha", ("alpha_id",), "alpha", ("alpha_id",)),),
     )
-    gamma = pgdm.TableSnapshot(
-        name="gamma",
-        columns=(pgdm.ColumnSnapshot(name="gamma_id", pg_type="bigint", primary_key=True),),
-    )
+    gamma = _tbl("gamma", col("gamma_id", primary_key=True))
     ordered = pgdm.order_ops_by_dependencies(
         (
             pgdm.CreateTable(table=alpha, defer_fks=("fk_alpha_self",)),
@@ -220,11 +207,7 @@ def test_index_order_asc_normalization_and_drop_constraint_contracts() -> None:
         }
     )
     idx_default = pgdm.IndexSnapshot.from_dict(
-        {
-            "name": "ix_item_label",
-            "columns": ["label", "created_at"],
-            "column_orders": ["", "DESC"],
-        }
+        {"name": "ix_item_label", "columns": ["label", "created_at"], "column_orders": ["", "DESC"]}
     )
     assert idx_asc.column_orders == (pgdm.enums.IndexOrder.ASC, pgdm.enums.IndexOrder.DESC)
     assert idx_default.column_orders == (pgdm.enums.IndexOrder.ASC, pgdm.enums.IndexOrder.DESC)
@@ -233,29 +216,16 @@ def test_index_order_asc_normalization_and_drop_constraint_contracts() -> None:
         "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_item_label\n"
         "  ON app.item (label, created_at DESC)"
     )
-    cur = pgdm.SchemaSnapshot(
-        schema="app",
-        tables={
-            "item": pgdm.TableSnapshot(
-                name="item",
-                columns=(
-                    pgdm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="label", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="created_at", pg_type="timestamp with time zone"),
-                ),
-                indexes=(idx_default,),
-            )
-        },
+    base_item = _tbl(
+        "item",
+        col("item_id", primary_key=True),
+        col("label", "text"),
+        col("created_at", "timestamp with time zone"),
+        indexes=(idx_default,),
     )
+    cur = pgdm.SchemaSnapshot(schema="app", tables={"item": base_item})
     des = pgdm.SchemaSnapshot(
-        schema="app",
-        tables={
-            "item": pgdm.TableSnapshot(
-                name="item",
-                columns=cur.tables["item"].columns,
-                indexes=(idx_asc,),
-            )
-        },
+        schema="app", tables={"item": _tbl("item", *base_item.columns, indexes=(idx_asc,))}
     )
     assert pgdm.diff_snapshots(cur, des) == ()
 

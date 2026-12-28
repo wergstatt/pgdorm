@@ -13,61 +13,34 @@ from pgdorm.enums import (
     Privilege,
 )
 from pgdorm.migrate.enums import ConstraintKind, GrantTargetKind
+from tests.test_support.plan_builders import DEST, SENS, base_tbl, col, hz_tuples, replay_ops
 
 pytestmark = pytest.mark.unit
 
 
-def _col(
-    name: str,
-    pg_type: str = "bigint",
-    *,
-    nullable: bool = False,
-    primary_key: bool = False,
-) -> pgdm.ColumnSnapshot:
-    return pgdm.ColumnSnapshot(
-        name=name, pg_type=pg_type, nullable=nullable, primary_key=primary_key
-    )
+def _nn(name: str, pg_type: str = "bigint", *, primary_key: bool = False) -> pgdm.ColumnSnapshot:
+    return col(name, pg_type, nullable=False, primary_key=primary_key)
 
 
 def test_canonical_hash_stays_invariant_to_type_seeds_for_mode_b_interop() -> None:
-    # Mode B `upgrade_schema` introspects without Python `TypeTable` classes (`type_seeds=()`),
-    # whereas Mode A `sync_schema` populates `type_seeds`. Keeping `canonical_hash()` structural
-    # prevents false-positive `snapshot_hash_mismatch` across Mode A <-> Mode B transitions;
-    # wiped TypeTable rows are caught separately by `_wiped_type_table_items` and `detect_drift`.
-    base_tbl = pgdm.TableSnapshot(
-        name="status_type",
-        schema="core",
-        columns=(_col("status_type_id", "integer", primary_key=True), _col("code", "text")),
-        primary_key_columns=("status_type_id",),
-    )
-    snap_empty = pgdm.SchemaSnapshot(schema="core", tables={"status_type": base_tbl})
+    tbl = base_tbl("status_type", schema="core")
+    snap_empty = pgdm.SchemaSnapshot(schema="core", tables={"status_type": tbl})
     snap_seeded = pgdm.SchemaSnapshot(
         schema="core",
-        tables={"status_type": replace(base_tbl, type_seeds=(("1", "open"), ("2", "closed")))},
+        tables={"status_type": replace(tbl, type_seeds=(("1", "open"), ("2", "closed")))},
     )
     assert snap_empty.canonical_hash() == snap_seeded.canonical_hash()
 
 
 def test_partition_rebuild_preserves_type_seeds_and_drops_readds_sibling_fks() -> None:
-    parent_cur = pgdm.TableSnapshot(
-        name="status_type",
-        schema="core",
-        columns=(_col("status_type_id", "integer", primary_key=True), _col("code", "text")),
-        primary_key_columns=("status_type_id",),
-        type_seeds=(("1", "open"), ("2", "closed")),
-    )
+    parent_cur = base_tbl("status_type", schema="core", type_seeds=(("1", "open"), ("2", "closed")))
     parent_des = replace(
         parent_cur,
         partition_by=pgdm.PartitionSnapshot(
             strategy=PartitionStrategy.LIST, columns=("status_type_id",)
         ),
     )
-    other_tbl = pgdm.TableSnapshot(
-        name="other",
-        schema="core",
-        columns=(_col("other_id", primary_key=True),),
-        primary_key_columns=("other_id",),
-    )
+    other_tbl = base_tbl("other", schema="core", include_code=False)
     fk_unchanged = pgdm.FkSnapshot(
         name="fk_child_status",
         columns=("status_type_id",),
@@ -83,7 +56,6 @@ def test_partition_rebuild_preserves_type_seeds_and_drops_readds_sibling_fks() -
         ref_columns=("status_type_id",),
         on_delete="RESTRICT",
     )
-    fk_modified_des = replace(fk_modified_cur, on_delete="CASCADE")
     fk_unrelated = pgdm.FkSnapshot(
         name="fk_child_other",
         columns=("other_id",),
@@ -95,61 +67,54 @@ def test_partition_rebuild_preserves_type_seeds_and_drops_readds_sibling_fks() -
         name="child",
         schema="core",
         columns=(
-            _col("child_id", primary_key=True),
-            _col("status_type_id", "integer"),
-            _col("alt_status_id", "integer"),
-            _col("other_id"),
+            _nn("child_id", primary_key=True),
+            _nn("status_type_id", "integer"),
+            _nn("alt_status_id", "integer"),
+            _nn("other_id"),
         ),
         primary_key_columns=("child_id",),
         foreign_keys=(fk_unchanged, fk_modified_cur, fk_unrelated),
     )
-    child_des = replace(child_cur, foreign_keys=(fk_unchanged, fk_modified_des, fk_unrelated))
+    child_des = replace(
+        child_cur,
+        foreign_keys=(fk_unchanged, replace(fk_modified_cur, on_delete="CASCADE"), fk_unrelated),
+    )
 
     cur = pgdm.SchemaSnapshot(
-        schema="core",
-        tables={"status_type": parent_cur, "child": child_cur, "other": other_tbl},
+        schema="core", tables={"status_type": parent_cur, "child": child_cur, "other": other_tbl}
     )
     des = pgdm.SchemaSnapshot(
-        schema="core",
-        tables={"status_type": parent_des, "child": child_des, "other": other_tbl},
+        schema="core", tables={"status_type": parent_des, "child": child_des, "other": other_tbl}
     )
     ops = pgdm.diff_snapshots(cur, des)
 
-    drop_fk_i = next(
-        i
-        for i, op in enumerate(ops)
-        if isinstance(op, pgdm.DropConstraint)
-        and op.table == "child"
-        and op.name == "fk_child_status"
-        and op.constraint_kind is ConstraintKind.FK
+    def _idx(pred: object) -> int:
+        assert callable(pred)
+        return next(i for i, op in enumerate(ops) if pred(op))
+
+    drop_fk_i = _idx(
+        lambda op: (
+            isinstance(op, pgdm.DropConstraint)
+            and op.name == "fk_child_status"
+            and op.constraint_kind is ConstraintKind.FK
+        )
     )
-    drop_tbl_i = next(
-        i
-        for i, op in enumerate(ops)
-        if isinstance(op, pgdm.DropTable) and op.table == "status_type"
+    drop_tbl_i = _idx(lambda op: isinstance(op, pgdm.DropTable) and op.table == "status_type")
+    create_tbl_i = _idx(
+        lambda op: isinstance(op, pgdm.CreateTable) and op.table.name == "status_type"
     )
-    create_tbl_i = next(
-        i
-        for i, op in enumerate(ops)
-        if isinstance(op, pgdm.CreateTable) and op.table.name == "status_type"
+    sync_i = _idx(
+        lambda op: (
+            isinstance(op, pgdm.SyncTypeTable)
+            and op.table == "status_type"
+            and op.seeds == (("1", "open"), ("2", "closed"))
+        )
     )
-    sync_i = next(
-        i
-        for i, op in enumerate(ops)
-        if isinstance(op, pgdm.SyncTypeTable)
-        and op.table == "status_type"
-        and op.seeds == (("1", "open"), ("2", "closed"))
-    )
-    add_fk_i = next(
-        i
-        for i, op in enumerate(ops)
-        if isinstance(op, pgdm.AddForeignKey)
-        and op.table == "child"
-        and op.fk.name == "fk_child_status"
+    add_fk_i = _idx(
+        lambda op: isinstance(op, pgdm.AddForeignKey) and op.fk.name == "fk_child_status"
     )
     assert drop_fk_i < drop_tbl_i < create_tbl_i < add_fk_i
     assert create_tbl_i < sync_i
-    # Modified FK is dropped/re-added once (no duplicate DropConstraint/AddForeignKey)
     assert (
         sum(
             1
@@ -166,7 +131,6 @@ def test_partition_rebuild_preserves_type_seeds_and_drops_readds_sibling_fks() -
         )
         == 1
     )
-    # Unrelated FK is untouched
     assert not any(
         isinstance(op, pgdm.DropConstraint) and op.name == "fk_child_other" for op in ops
     )
@@ -177,10 +141,10 @@ def test_replay_rename_column_preserves_siblings_and_scopes_cross_table_fks() ->
         name="item",
         schema="app",
         columns=(
-            _col("old_key", primary_key=True),
-            _col("keep_col", primary_key=True),
-            _col("old_span", "daterange"),
-            _col("keep_span", "daterange"),
+            _nn("old_key", primary_key=True),
+            _nn("keep_col", primary_key=True),
+            _nn("old_span", "daterange"),
+            _nn("keep_span", "daterange"),
         ),
         primary_key_columns=("old_key", "keep_col"),
         unique_constraints=(pgdm.UniqueSnapshot(name="uq_pair", columns=("old_key", "keep_col")),),
@@ -195,9 +159,7 @@ def test_replay_rename_column_preserves_siblings_and_scopes_cross_table_fks() ->
         ),
         indexes=(
             pgdm.IndexSnapshot(
-                name="ix_pair",
-                columns=("old_key", "keep_col"),
-                include=("old_key", "keep_col"),
+                name="ix_pair", columns=("old_key", "keep_col"), include=("old_key", "keep_col")
             ),
         ),
         temporal_constraints=(
@@ -222,7 +184,7 @@ def test_replay_rename_column_preserves_siblings_and_scopes_cross_table_fks() ->
     app_other = pgdm.TableSnapshot(
         name="other",
         schema="app",
-        columns=(_col("old_key", primary_key=True), _col("keep_col", primary_key=True)),
+        columns=(_nn("old_key", primary_key=True), _nn("keep_col", primary_key=True)),
         primary_key_columns=("old_key", "keep_col"),
         foreign_keys=(
             pgdm.FkSnapshot(
@@ -244,13 +206,13 @@ def test_replay_rename_column_preserves_siblings_and_scopes_cross_table_fks() ->
     desk_item = pgdm.TableSnapshot(
         name="item",
         schema="desk",
-        columns=(_col("old_key", primary_key=True),),
+        columns=(_nn("old_key", primary_key=True),),
         primary_key_columns=("old_key",),
     )
     desk_child = pgdm.TableSnapshot(
         name="child",
         schema="desk",
-        columns=(_col("child_id", primary_key=True), _col("a_key"), _col("d_key")),
+        columns=(_nn("child_id", primary_key=True), _nn("a_key"), _nn("d_key")),
         primary_key_columns=("child_id",),
         foreign_keys=(
             pgdm.FkSnapshot(
@@ -270,26 +232,16 @@ def test_replay_rename_column_preserves_siblings_and_scopes_cross_table_fks() ->
         ),
     )
 
-    replayed = pgdm.replay_migrations_to_snapshot(
+    replayed = replay_ops(
         (
-            pgdm.Migration(
-                version="20261201_000001",
-                title="rename_col_matrix",
-                ops=(
-                    pgdm.CreateSchema(schema="app"),
-                    pgdm.CreateSchema(schema="desk"),
-                    pgdm.CreateTable(table=app_other),
-                    pgdm.CreateTable(table=app_item),
-                    pgdm.CreateTable(table=desk_item),
-                    pgdm.CreateTable(table=desk_child),
-                    pgdm.RenameColumn(
-                        table="item", schema="app", old_name="old_key", new_name="new_key"
-                    ),
-                    pgdm.RenameColumn(
-                        table="item", schema="app", old_name="old_span", new_name="new_span"
-                    ),
-                ),
-            ),
+            pgdm.CreateSchema(schema="app"),
+            pgdm.CreateSchema(schema="desk"),
+            pgdm.CreateTable(table=app_other),
+            pgdm.CreateTable(table=app_item),
+            pgdm.CreateTable(table=desk_item),
+            pgdm.CreateTable(table=desk_child),
+            pgdm.RenameColumn(table="item", schema="app", old_name="old_key", new_name="new_key"),
+            pgdm.RenameColumn(table="item", schema="app", old_name="old_span", new_name="new_span"),
         ),
         schema="public",
     )
@@ -307,95 +259,77 @@ def test_replay_rename_column_preserves_siblings_and_scopes_cross_table_fks() ->
     assert t_item.partition_by is not None
     assert t_item.partition_by.columns == ("new_key", "keep_col")
 
-    # Cross-table FKs targeting app.item update; FKs targeting app.other or desk.item stay intact
     other_fks = {fk.name: fk.ref_columns for fk in replayed.tables["app.other"].foreign_keys}
-    assert other_fks["fk_same_schema_implicit"] == ("new_key", "keep_col")
-    assert other_fks["fk_self_other"] == ("old_key",)
-
+    assert other_fks == {
+        "fk_same_schema_implicit": ("new_key", "keep_col"),
+        "fk_self_other": ("old_key",),
+    }
     desk_fks = {fk.name: fk.ref_columns for fk in replayed.tables["desk.child"].foreign_keys}
-    assert desk_fks["fk_to_app_item"] == ("new_key",)
-    assert desk_fks["fk_to_desk_item"] == ("old_key",)
+    assert desk_fks == {"fk_to_app_item": ("new_key",), "fk_to_desk_item": ("old_key",)}
 
-    # Non-partitioned table stays partition_by=None after RenameColumn
     plain = pgdm.TableSnapshot(
-        name="plain", schema="app", columns=(_col("old_c", primary_key=True),)
+        name="plain", schema="app", columns=(_nn("old_c", primary_key=True),)
     )
-    plain_replayed = pgdm.replay_migrations_to_snapshot(
+    plain_replayed = replay_ops(
         (
-            pgdm.Migration(
-                version="20261201_000002",
-                title="rename_plain",
-                ops=(
-                    pgdm.CreateTable(table=plain),
-                    pgdm.RenameColumn(
-                        table="plain", schema="app", old_name="old_c", new_name="new_c"
-                    ),
-                ),
-            ),
-        ),
-        schema="app",
+            pgdm.CreateTable(table=plain),
+            pgdm.RenameColumn(table="plain", schema="app", old_name="old_c", new_name="new_c"),
+        )
     )
     assert plain_replayed.tables["plain"].partition_by is None
     assert [c.name for c in plain_replayed.tables["plain"].columns] == ["new_c"]
 
 
 def test_replay_drop_table_state_scopes_grants_strictly_to_dropped_table() -> None:
-    app_item = pgdm.TableSnapshot(
-        name="item", schema="app", columns=(_col("id", primary_key=True),)
-    )
-    app_keep = pgdm.TableSnapshot(
-        name="keep", schema="app", columns=(_col("id", primary_key=True),)
-    )
-    desk_item = pgdm.TableSnapshot(
-        name="item", schema="desk", columns=(_col("id", primary_key=True),)
-    )
-    replayed = pgdm.replay_migrations_to_snapshot(
+    replayed = replay_ops(
         (
-            pgdm.Migration(
-                version="20261201_000001",
-                title="drop_scoped",
-                ops=(
-                    pgdm.CreateSchema(schema="app"),
-                    pgdm.CreateSchema(schema="desk"),
-                    pgdm.CreateTable(table=app_item),
-                    pgdm.CreateTable(table=app_keep),
-                    pgdm.CreateTable(table=desk_item),
-                    pgdm.CreateRole(name="app_rw"),
-                    pgdm.GrantSchema(schema="app", role="app_rw", privileges=(Privilege.USAGE,)),
-                    pgdm.GrantSchemaSequences(
-                        schema="app", role="app_rw", privileges=(Privilege.USAGE,)
-                    ),
-                    pgdm.AlterDefaultPrivileges(
-                        schema="app",
-                        role="app_rw",
-                        object_kind=DefaultPrivilegeObject.TABLES,
-                        privileges=(Privilege.SELECT,),
-                    ),
-                    pgdm.GrantTable(
-                        table="item", schema="app", role="app_rw", privileges=(Privilege.SELECT,)
-                    ),
-                    pgdm.GrantTable(
-                        table="keep", schema="app", role="app_rw", privileges=(Privilege.SELECT,)
-                    ),
-                    pgdm.GrantTable(
-                        table="item", schema="desk", role="app_rw", privileges=(Privilege.SELECT,)
-                    ),
-                    pgdm.DropTable(table="item", schema="app"),
-                ),
+            pgdm.CreateSchema(schema="app"),
+            pgdm.CreateSchema(schema="desk"),
+            pgdm.CreateTable(
+                table=pgdm.TableSnapshot(
+                    name="item", schema="app", columns=(_nn("id", primary_key=True),)
+                )
             ),
+            pgdm.CreateTable(
+                table=pgdm.TableSnapshot(
+                    name="keep", schema="app", columns=(_nn("id", primary_key=True),)
+                )
+            ),
+            pgdm.CreateTable(
+                table=pgdm.TableSnapshot(
+                    name="item", schema="desk", columns=(_nn("id", primary_key=True),)
+                )
+            ),
+            pgdm.CreateRole(name="app_rw"),
+            pgdm.GrantSchema(schema="app", role="app_rw", privileges=(Privilege.USAGE,)),
+            pgdm.GrantSchemaSequences(schema="app", role="app_rw", privileges=(Privilege.USAGE,)),
+            pgdm.AlterDefaultPrivileges(
+                schema="app",
+                role="app_rw",
+                object_kind=DefaultPrivilegeObject.TABLES,
+                privileges=(Privilege.SELECT,),
+            ),
+            pgdm.GrantTable(
+                table="item", schema="app", role="app_rw", privileges=(Privilege.SELECT,)
+            ),
+            pgdm.GrantTable(
+                table="keep", schema="app", role="app_rw", privileges=(Privilege.SELECT,)
+            ),
+            pgdm.GrantTable(
+                table="item", schema="desk", role="app_rw", privileges=(Privilege.SELECT,)
+            ),
+            pgdm.DropTable(table="item", schema="app"),
         ),
         schema="public",
     )
     assert set(replayed.tables) == {"app.keep", "desk.item"}
-    grant_keys = {(g.role, g.target_kind, g.schema, g.table) for g in replayed.grants}
-    assert ("app_rw", GrantTargetKind.TABLE, "app", "item") not in grant_keys
-    assert {
+    assert {(g.role, g.target_kind, g.schema, g.table) for g in replayed.grants} == {
         ("app_rw", GrantTargetKind.SCHEMA, "app", None),
         ("app_rw", GrantTargetKind.SEQUENCES, "app", None),
         ("app_rw", GrantTargetKind.DEFAULT_TABLES, "app", None),
         ("app_rw", GrantTargetKind.TABLE, "app", "keep"),
         ("app_rw", GrantTargetKind.TABLE, "desk", "item"),
-    } == grant_keys
+    }
 
 
 @pytest.mark.parametrize(
@@ -474,20 +408,19 @@ def test_replay_drop_table_state_scopes_grants_strictly_to_dropped_table() -> No
     ],
 )
 def test_policy_signature_normalization_matrix(
-    cur_pol: pgdm.PolicySnapshot,
-    des_pol: pgdm.PolicySnapshot,
-    expect_replace: bool,
+    cur_pol: pgdm.PolicySnapshot, des_pol: pgdm.PolicySnapshot, expect_replace: bool
 ) -> None:
     base = pgdm.TableSnapshot(
-        name="item", schema="app", columns=(_col("id", primary_key=True),), rls_enabled=True
+        name="item", schema="app", columns=(_nn("id", primary_key=True),), rls_enabled=True
     )
     cur = pgdm.SchemaSnapshot(schema="app", tables={"item": replace(base, policies=(cur_pol,))})
     des = pgdm.SchemaSnapshot(schema="app", tables={"item": replace(base, policies=(des_pol,))})
     ops = pgdm.diff_snapshots(cur, des)
-    if expect_replace:
-        assert [op.op_kind for op in ops] == ["drop_policy", "create_policy"]
-    else:
-        assert ops == ()
+    assert (
+        ([op.op_kind for op in ops] == ["drop_policy", "create_policy"])
+        if expect_replace
+        else (ops == ())
+    )
 
 
 @pytest.mark.parametrize(
@@ -510,18 +443,13 @@ def test_policy_signature_normalization_matrix(
     ],
 )
 def test_numeric_and_varchar_type_widening_matrix(
-    old_type: str | None,
-    new_type: str,
-    is_safe: bool,
+    old_type: str | None, new_type: str, is_safe: bool
 ) -> None:
     op = pgdm.AlterColumnType(table="app.item", column="val", old_type=old_type, new_type=new_type)
-    hazards = op.hazards(is_new_table=False)
-    step = pgdm.compile_plan((op,), schema="app").steps[0]
+    st = pgdm.compile_plan((op,), schema="app").steps[0]
     if is_safe:
-        assert hazards == ()
-        assert step.hazard_level is pgdm.HazardLevel.LOCK_SENSITIVE
+        assert hz_tuples(op) == ()
+        assert st.hazard_level is SENS
     else:
-        assert [(h.level, h.code, h.table) for h in hazards] == [
-            (pgdm.HazardLevel.DESTRUCTIVE, "alter_column_type_rewrite", "app.item")
-        ]
-        assert step.hazard_level is pgdm.HazardLevel.DESTRUCTIVE
+        assert hz_tuples(op) == ((DEST, "alter_column_type_rewrite", "app.item"),)
+        assert st.hazard_level is DEST

@@ -6,6 +6,7 @@ import pgdorm.migrate as pgdm
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm.enums import IndexOrder, PolicyCmd, Privilege
 from pgdorm.migrate.enums import GrantTargetKind
+from tests.test_support.plan_builders import col as _col
 
 pytestmark = pytest.mark.unit
 
@@ -77,10 +78,10 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
         name="embedding",
         schema="vault",
         columns=(
-            pgdm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="v", pg_type="public.vector(384)"),
-            pgdm.ColumnSnapshot(name="vs", pg_type="public.vector(384)[]"),
-            pgdm.ColumnSnapshot(name="mood", pg_type="vault.mood"),
+            _col("embedding_id", primary_key=True),
+            _col("v", "public.vector(384)"),
+            _col("vs", "public.vector(384)[]"),
+            _col("mood", "vault.mood"),
         ),
         primary_key_columns=("embedding_id",),
         indexes=(
@@ -97,10 +98,10 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
         name="embedding",
         schema="vault",
         columns=(
-            pgdm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="v", pg_type="vector(384)"),
-            pgdm.ColumnSnapshot(name="vs", pg_type="vector(384)[]"),
-            pgdm.ColumnSnapshot(name="mood", pg_type="mood"),
+            _col("embedding_id", primary_key=True),
+            _col("v", "vector(384)"),
+            _col("vs", "vector(384)[]"),
+            _col("mood", "mood"),
         ),
         primary_key_columns=("embedding_id",),
         indexes=(
@@ -128,10 +129,10 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
         name="embedding",
         schema="vault",
         columns=(
-            pgdm.ColumnSnapshot(name="embedding_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="v", pg_type="vector(768)"),
-            pgdm.ColumnSnapshot(name="vs", pg_type="vector(384)"),
-            pgdm.ColumnSnapshot(name="mood", pg_type="public.mood"),
+            _col("embedding_id", primary_key=True),
+            _col("v", "vector(768)"),
+            _col("vs", "vector(384)"),
+            _col("mood", "public.mood"),
         ),
         primary_key_columns=("embedding_id",),
         indexes=(
@@ -163,16 +164,16 @@ def test_normalize_pg_type_quotes_char_time_and_numeric() -> None:
     snap = pgdm.TableSnapshot(
         name="t",
         columns=(
-            pgdm.ColumnSnapshot(name="a", pg_type='"Role"'),
-            pgdm.ColumnSnapshot(name="b", pg_type='"MySchema"."Role"[]'),
-            pgdm.ColumnSnapshot(name="c", pg_type="char(5)"),
-            pgdm.ColumnSnapshot(name="d", pg_type="bpchar(10)"),
-            pgdm.ColumnSnapshot(name="e", pg_type="time"),
-            pgdm.ColumnSnapshot(name="f", pg_type="timetz"),
-            pgdm.ColumnSnapshot(name="g", pg_type="timestamp(3)"),
-            pgdm.ColumnSnapshot(name="h", pg_type="timestamptz(6)"),
-            pgdm.ColumnSnapshot(name="i", pg_type="time(2) with time zone"),
-            pgdm.ColumnSnapshot(name="j", pg_type="numeric(10)"),
+            _col("a", '"Role"'),
+            _col("b", '"MySchema"."Role"[]'),
+            _col("c", "char(5)"),
+            _col("d", "bpchar(10)"),
+            _col("e", "time"),
+            _col("f", "timetz"),
+            _col("g", "timestamp(3)"),
+            _col("h", "timestamptz(6)"),
+            _col("i", "time(2) with time zone"),
+            _col("j", "numeric(10)"),
         ),
     )
     rt = pgdm.TableSnapshot.from_dict(snap.to_dict())
@@ -209,14 +210,14 @@ def test_diff_check_matches_raw_desired_when_reparse_diverges() -> None:
         "(lifecycle_stage)::text = ANY "
         "(ARRAY[('active'::character varying)::text, ('deleted'::character varying)::text])"
     )
-    col = pgdm.ColumnSnapshot(name="experiment_id", pg_type="integer", primary_key=True)
+    pk_col = _col("experiment_id", "integer", primary_key=True)
     chk_name = "experiments_lifecycle_stage_check"
     cur = pgdm.SchemaSnapshot(
         schema="public",
         tables={
             "experiments": pgdm.TableSnapshot(
                 name="experiments",
-                columns=(col,),
+                columns=(pk_col,),
                 checks=(pgdm.CheckSnapshot(name=chk_name, expr_sql=raw_expr),),
             )
         },
@@ -226,7 +227,7 @@ def test_diff_check_matches_raw_desired_when_reparse_diverges() -> None:
         tables={
             "experiments": pgdm.TableSnapshot(
                 name="experiments",
-                columns=(col,),
+                columns=(pk_col,),
                 checks=(pgdm.CheckSnapshot(name=chk_name, expr_sql=raw_expr),),
             )
         },
@@ -236,7 +237,7 @@ def test_diff_check_matches_raw_desired_when_reparse_diverges() -> None:
         tables={
             "experiments": pgdm.TableSnapshot(
                 name="experiments",
-                columns=(col,),
+                columns=(pk_col,),
                 checks=(pgdm.CheckSnapshot(name=chk_name, expr_sql=reparsed_expr),),
             )
         },
@@ -251,8 +252,8 @@ def test_pk_drift_and_preserved_pk_diff_branches() -> None:
             "w": pgdm.TableSnapshot(
                 name="w",
                 columns=(
-                    pgdm.ColumnSnapshot(name="a", pg_type="integer", primary_key=True),
-                    pgdm.ColumnSnapshot(name="b", pg_type="integer"),
+                    _col("a", "integer", nullable=False, primary_key=True),
+                    _col("b", "integer", nullable=False),
                 ),
                 primary_key_columns=("a",),
                 primary_key_name="w_pkey",
@@ -265,8 +266,8 @@ def test_pk_drift_and_preserved_pk_diff_branches() -> None:
             "w": pgdm.TableSnapshot(
                 name="w",
                 columns=(
-                    pgdm.ColumnSnapshot(name="a", pg_type="integer"),
-                    pgdm.ColumnSnapshot(name="b", pg_type="integer"),
+                    _col("a", "integer", nullable=False),
+                    _col("b", "integer", nullable=False),
                 ),
                 preserved_constraints=("w_pkey",),
             )
@@ -280,8 +281,8 @@ def test_pk_drift_and_preserved_pk_diff_branches() -> None:
             "w": pgdm.TableSnapshot(
                 name="w",
                 columns=(
-                    pgdm.ColumnSnapshot(name="a", pg_type="integer"),
-                    pgdm.ColumnSnapshot(name="b", pg_type="integer", primary_key=True),
+                    _col("a", "integer", nullable=False),
+                    _col("b", "integer", nullable=False, primary_key=True),
                 ),
                 primary_key_columns=("b",),
                 primary_key_name="w_pkey",
@@ -295,10 +296,7 @@ def test_pk_drift_and_preserved_pk_diff_branches() -> None:
     # Temporal PK tables skip regular PK diffing.
     temp_tbl = pgdm.TableSnapshot(
         name="t",
-        columns=(
-            pgdm.ColumnSnapshot(name="t_id", pg_type="bigint"),
-            pgdm.ColumnSnapshot(name="span", pg_type="daterange"),
-        ),
+        columns=(_col("t_id"), _col("span", "daterange")),
         temporal_constraints=(
             pgdm.TemporalSnapshot(
                 name="t_pkey", columns=("t_id",), range_column="span", is_primary_key=True
@@ -314,12 +312,7 @@ def test_drop_constraint_and_identity_add_hazards() -> None:
         pgdm.DropConstraint(
             table="memo", name="memo_staff_fkey", constraint_kind=pgdm.enums.ConstraintKind.FK
         ),
-        pgdm.AddColumn(
-            table="memo",
-            column=pgdm.ColumnSnapshot(
-                name="memo_id", pg_type="bigint", primary_key=True, identity=True
-            ),
-        ),
+        pgdm.AddColumn(table="memo", column=_col("memo_id", primary_key=True, identity=True)),
     )
     plan = pgdm.compile_plan(ops, schema="public", version="20261203_aaaaaa", title="hazards")
     codes = {h.code for h in plan.hazards}
@@ -439,44 +432,27 @@ def test_canonical_hash_matches_catalog_equivalent_snapshots_and_rejects_drift()
         desired_tbl,
         schema=None,
         columns=(
-            pgdm.ColumnSnapshot(
-                name="item_id",
-                pg_type="bigint",
-                primary_key=True,
-                identity=True,
-                not_null_constraint="item_item_id_not_null",
-            ),
-            pgdm.ColumnSnapshot(
-                name="code",
-                pg_type="text",
+            replace(desired_tbl.columns[0], not_null_constraint="item_item_id_not_null"),
+            replace(
+                desired_tbl.columns[1],
                 not_null_constraint="item_code_not_null",
                 default_sql="coalesce(label, 'KeepCase')",
                 server_managed=False,
             ),
-            pgdm.ColumnSnapshot(
-                name="label",
-                pg_type="text",
-                nullable=True,
-            ),
-            pgdm.ColumnSnapshot(
-                name="upper_code",
-                pg_type="text",
+            desired_tbl.columns[2],
+            replace(
+                desired_tbl.columns[3],
                 generated_expr="upper(code)",
-                generated_stored=False,
                 not_null_constraint="item_upper_code_not_null",
             ),
-            pgdm.ColumnSnapshot(
-                name="created_at",
+            replace(
+                desired_tbl.columns[4],
                 pg_type="timestamp with time zone",
                 not_null_constraint="item_created_at_not_null",
                 default_sql="now()",
                 server_managed=False,
             ),
-            pgdm.ColumnSnapshot(
-                name="slots",
-                pg_type="time without time zone[]",
-                nullable=True,
-            ),
+            replace(desired_tbl.columns[5], pg_type="time without time zone[]"),
         ),
         foreign_keys=(
             replace(desired_tbl.foreign_keys[0], ref_schema=None, on_delete="CASCADE"),

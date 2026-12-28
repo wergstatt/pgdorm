@@ -6,47 +6,36 @@ import pgdorm as pgd
 import pgdorm.migrate as pgdm
 from pgdorm.enums import IndexOrder, UniqueNulls
 from pgdorm.migrate._catalog import DdlAction
-from pgdorm.migrate._plan import OperationDependency, PartitionSpec
-from pgdorm.migrate.enums import DependencyState
+from pgdorm.migrate._plan import PartitionSpec
 from tests.test_support.dorm import DoorEvent, Room
+from tests.test_support.plan_builders import (
+    AE,
+    BRK,
+    NONE,
+    SAFE,
+    SENS,
+    SRE,
+    SUE,
+    absent,
+    assert_steps,
+    base_tbl,
+    col,
+    dep,
+    hz_tuples,
+    step,
+)
 
 pytestmark = pytest.mark.unit
 
 
-def _dep(
-    kind: str,
-    schema: str,
-    table: str,
-    name: str = "",
-    state: DependencyState = DependencyState.PRESENT,
-) -> OperationDependency:
-    return OperationDependency(kind=kind, schema=schema, table=table, name=name, state=state)
-
-
-def _base_tbl(name: str = "item", *, schema: str = "app") -> pgdm.TableSnapshot:
-    return pgdm.TableSnapshot(
-        name=name,
-        schema=schema,
-        columns=(
-            pgdm.ColumnSnapshot(name=f"{name}_id", pg_type="bigint", primary_key=True),
-            pgdm.ColumnSnapshot(name="code", pg_type="text"),
-            pgdm.ColumnSnapshot(name="note", pg_type="text"),
-            pgdm.ColumnSnapshot(name="active", pg_type="boolean"),
-        ),
-        primary_key_columns=(f"{name}_id",),
-    )
+def _ix_tbl() -> pgdm.TableSnapshot:
+    return base_tbl("item", col("note", "text"), col("active", "boolean"))
 
 
 @pytest.mark.parametrize(
     ("decl_index", "expected_orders", "expected_opclasses", "has_exprs"),
     [
-        pytest.param(
-            pgd.Index(Room.number),
-            (),
-            (),
-            False,
-            id="plain-col-default-asc",
-        ),
+        pytest.param(pgd.Index(Room.number), (), (), False, id="plain-col-default-asc"),
         pytest.param(
             pgd.Index(pgd.Index.asc(Room.number, nulls_first=True)),
             (IndexOrder.ASC_NULLS_FIRST,),
@@ -112,15 +101,18 @@ def test_create_index_coercion_storage_params_include_where_and_requires() -> No
         using=pgd.IndexAccessMethod("btree"),
     )
     op = pgdm.CreateIndex(table=Room, index=decl, name="ix_room_custom")
-    assert op.index.name == "ix_room_custom"
-    assert op.index.unique is True
-    assert op.index.nulls_not_distinct is True
-    assert op.index.include == ("dormitory_id",)
-    assert op.index.storage_params == (("fillfactor", "80"),)
-    assert op.index.using == "btree"
+    assert (op.index.name, op.index.unique, op.index.nulls_not_distinct) == (
+        "ix_room_custom",
+        True,
+        True,
+    )
+    assert (op.index.include, op.index.storage_params, op.index.using) == (
+        ("dormitory_id",),
+        (("fillfactor", "80"),),
+        "btree",
+    )
     assert op.index.where_sql is not None
 
-    # CreateIndex.requires excludes synthetic expr slugs and extracts expr/where/include cols
     idx_snap = pgdm.IndexSnapshot(
         name="ix_item_expr",
         columns=("code", "expr_deadbeef"),
@@ -132,25 +124,21 @@ def test_create_index_coercion_storage_params_include_where_and_requires() -> No
     known = {"app.item": {"item_id", "code", "note", "active", "unused"}}
     assert ci_op.requires("app", known_cols_by_table=known) == frozenset(
         {
-            _dep("extensions", "", ""),
-            _dep("table", "app", "item"),
-            _dep("index", "app", "item", "ix_item_expr", DependencyState.ABSENT),
-            _dep("col", "app", "item", "code"),
-            _dep("col", "app", "item", "item_id"),
-            _dep("col", "app", "item", "note"),
-            _dep("col", "app", "item", "active"),
+            dep("extensions", "", ""),
+            dep("table", "app", "item"),
+            absent("index", "app", "item", "ix_item_expr"),
+            dep("col", "app", "item", "code"),
+            dep("col", "app", "item", "item_id"),
+            dep("col", "app", "item", "note"),
+            dep("col", "app", "item", "active"),
         }
     )
 
-    # DropIndex.provides emits col_dep absent for all referenced cols and handles missing table
     cur_snap = pgdm.SchemaSnapshot(
         schema="app",
         tables={
             "item": pgdm.TableSnapshot(
-                name="item",
-                schema="app",
-                columns=_base_tbl().columns,
-                indexes=(idx_snap,),
+                name="item", schema="app", columns=_ix_tbl().columns, indexes=(idx_snap,)
             )
         },
     )
@@ -158,24 +146,21 @@ def test_create_index_coercion_storage_params_include_where_and_requires() -> No
         "app", current=cur_snap
     ) == frozenset(
         {
-            _dep("index", "app", "item", "ix_item_expr", DependencyState.ABSENT),
-            _dep("col_dep", "app", "item", "code", DependencyState.ABSENT),
-            _dep("col_dep", "app", "item", "item_id", DependencyState.ABSENT),
-            _dep("col_dep", "app", "item", "note", DependencyState.ABSENT),
-            _dep("col_dep", "app", "item", "active", DependencyState.ABSENT),
+            absent("index", "app", "item", "ix_item_expr"),
+            absent("col_dep", "app", "item", "code"),
+            absent("col_dep", "app", "item", "item_id"),
+            absent("col_dep", "app", "item", "note"),
+            absent("col_dep", "app", "item", "active"),
         }
     )
     assert pgdm.DropIndex(table="app.missing", name="ix_x").provides(
         "app", current=cur_snap
-    ) == frozenset({_dep("index", "app", "missing", "ix_x", DependencyState.ABSENT)})
+    ) == frozenset({absent("index", "app", "missing", "ix_x")})
 
-    # 64-byte index name triggers identifier_too_long hazard
     long_ix = pgdm.CreateIndex(
         table="app.item", index=pgdm.IndexSnapshot(name="i" * 64, columns=("code",))
     )
-    assert [(h.level, h.code, h.table) for h in long_ix.hazards(is_new_table=False)] == [
-        (pgdm.HazardLevel.BREAKING, "identifier_too_long", "app.item")
-    ]
+    assert hz_tuples(long_ix) == ((BRK, "identifier_too_long", "app.item"),)
 
 
 @pytest.mark.parametrize(
@@ -201,27 +186,19 @@ def test_create_index_concurrency_lock_and_action_matrix(
         partitioned=partitioned,
     )
     ops: tuple[pgdm.MigrationOp, ...] = (
-        (pgdm.CreateTable(table=_base_tbl()), ci) if is_new_table else (ci,)
+        (pgdm.CreateTable(table=_ix_tbl()), ci) if is_new_table else (ci,)
     )
-    plan = pgdm.compile_plan(ops, schema="app", online=online)
-    step = plan.steps[-1]
-    assert isinstance(step.action, DdlAction)
+    st = pgdm.compile_plan(ops, schema="app", online=online).steps[-1]
+    assert isinstance(st.action, DdlAction)
     non_tx = expect_concurrent or expect_part_online
-    assert step.transactional is (not non_tx)
-    assert step.lock_mode is (
-        pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE if non_tx else pgdm.LockMode.SHARE
-    )
-    expected_hazard = (
-        pgdm.HazardLevel.LOCK_SENSITIVE
-        if (partitioned and not is_new_table and not online)
-        else pgdm.HazardLevel.SAFE
-    )
-    assert step.hazard_level is expected_hazard
-    assert step.action.concurrent_index == (("app", "ix_item_code") if expect_concurrent else None)
-    assert (step.action.partitioned_index is not None) is expect_part_online
-    assert step.sql is not None
-    assert ("CONCURRENTLY" in step.sql) is expect_concurrent
-    assert ("ON ONLY" in step.sql) is expect_part_online
+    assert st.transactional is (not non_tx)
+    assert st.lock_mode is (SUE if non_tx else pgdm.LockMode.SHARE)
+    assert st.hazard_level is (SENS if (partitioned and not is_new_table and not online) else SAFE)
+    assert st.action.concurrent_index == (("app", "ix_item_code") if expect_concurrent else None)
+    assert (st.action.partitioned_index is not None) is expect_part_online
+    assert st.sql is not None
+    assert ("CONCURRENTLY" in st.sql) is expect_concurrent
+    assert ("ON ONLY" in st.sql) is expect_part_online
 
 
 @pytest.mark.parametrize(
@@ -238,29 +215,24 @@ def test_drop_index_and_reindex_compile_contracts(
     expect_concurrent: bool,
 ) -> None:
     di = pgdm.DropIndex(table="app.item", name="ix_item_code", partitioned=partitioned)
-    plan = pgdm.compile_plan((di,), schema="app", online=online)
-    step = plan.steps[0]
-    assert step.transactional is (not expect_concurrent)
-    assert step.lock_mode is (
-        pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE
-        if expect_concurrent
-        else pgdm.LockMode.ACCESS_EXCLUSIVE
+    di_step = pgdm.compile_plan((di,), schema="app", online=online).steps[0]
+    assert (di_step.transactional, di_step.retry_on_lock_timeout, di_step.hazard_level) == (
+        not expect_concurrent,
+        not expect_concurrent,
+        SENS,
     )
-    assert step.hazard_level is pgdm.HazardLevel.LOCK_SENSITIVE
-    assert step.retry_on_lock_timeout is (not expect_concurrent)
-    assert step.sql is not None
-    assert ("CONCURRENTLY" in step.sql) is expect_concurrent
+    assert di_step.lock_mode is (SUE if expect_concurrent else AE)
+    assert di_step.sql is not None
+    assert ("CONCURRENTLY" in di_step.sql) is expect_concurrent
 
     ri = pgdm.ReindexIndex(name="ix_item_code", schema="app", concurrently=expect_concurrent)
     ri_step = pgdm.compile_plan((ri,), schema="public").steps[0]
-    assert ri_step.transactional is (not expect_concurrent)
-    assert ri_step.lock_mode is (
-        pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE if expect_concurrent else pgdm.LockMode.SHARE
+    assert (ri_step.transactional, ri_step.retry_on_lock_timeout) == (
+        not expect_concurrent,
+        not expect_concurrent,
     )
-    assert ri_step.hazard_level is (
-        pgdm.HazardLevel.SAFE if expect_concurrent else pgdm.HazardLevel.LOCK_SENSITIVE
-    )
-    assert ri_step.retry_on_lock_timeout is (not expect_concurrent)
+    assert ri_step.lock_mode is (SUE if expect_concurrent else pgdm.LockMode.SHARE)
+    assert ri_step.hazard_level is (SAFE if expect_concurrent else SENS)
     assert ri_step.sql is not None
     assert ("CONCURRENTLY" in ri_step.sql) is expect_concurrent
 
@@ -269,41 +241,37 @@ def test_lifecycle_ops_partitions_and_append_only_triggers_contracts() -> None:
     p_def = PartitionSpec(name="item_default", is_default=True)
     p_range = PartitionSpec(name="item_2026", for_values="FROM ('2026-01-01') TO ('2027-01-01')")
     cp = pgdm.CreatePartitions(
-        table="item",
-        schema="app",
-        partitions=(p_def, p_range),
-        if_not_exists=False,
+        table="item", schema="app", partitions=(p_def, p_range), if_not_exists=False
     )
     assert cp.provides("public") == frozenset(
         {
-            _dep("partition", "app", "item", "item_default"),
-            _dep("partition", "app", "item", "item_2026"),
+            dep("partition", "app", "item", "item_default"),
+            dep("partition", "app", "item", "item_2026"),
         }
     )
-    assert cp.requires("public", known_cols_by_table={}) == frozenset(
-        {_dep("table", "app", "item")}
-    )
+    assert cp.requires("public", known_cols_by_table={}) == frozenset({dep("table", "app", "item")})
     cp_plan = pgdm.compile_plan((cp,), schema="public")
     assert len(cp_plan.steps) == 2
     assert all(
-        s.lock_mode is pgdm.LockMode.SHARE_UPDATE_EXCLUSIVE
-        and s.hazard_level is pgdm.HazardLevel.SAFE
+        s.lock_mode is SUE
+        and s.hazard_level is SAFE
         and s.retry_on_lock_timeout is True
         and s.sql is not None
         and "IF NOT EXISTS" not in s.sql
         for s in cp_plan.steps
     )
-    cp_new = pgdm.compile_plan((pgdm.CreateTable(table=_base_tbl()), cp), schema="app")
-    assert cp_new.steps[-1].retry_on_lock_timeout is False
+    assert (
+        pgdm.compile_plan((pgdm.CreateTable(table=_ix_tbl()), cp), schema="app")
+        .steps[-1]
+        .retry_on_lock_timeout
+        is False
+    )
 
     long_part = pgdm.CreatePartitions(
         table="app.item", partitions=(PartitionSpec(name="p" * 64, is_default=True),)
     )
-    assert [(h.level, h.code, h.table) for h in long_part.hazards(is_new_table=False)] == [
-        (pgdm.HazardLevel.BREAKING, "identifier_too_long", "app.item")
-    ]
+    assert hz_tuples(long_part) == ((BRK, "identifier_too_long", "app.item"),)
 
-    # CreateAppendOnlyTrigger provides, requires, hazards, and 2-step compilation
     cat = pgdm.CreateAppendOnlyTrigger(
         table="item",
         schema="app",
@@ -312,71 +280,90 @@ def test_lifecycle_ops_partitions_and_append_only_triggers_contracts() -> None:
         message="Immutable audit row",
     )
     assert cat.provides("public") == frozenset(
-        {_dep("append_only_trigger", "app", "item", "trg_item_ro")}
+        {dep("append_only_trigger", "app", "item", "trg_item_ro")}
     )
     assert cat.requires("public", known_cols_by_table={}) == frozenset(
-        {
-            _dep("table", "app", "item"),
-            _dep("append_only_trigger", "app", "item", "trg_item_ro", DependencyState.ABSENT),
-        }
+        {dep("table", "app", "item"), absent("append_only_trigger", "app", "item", "trg_item_ro")}
     )
-    cat_steps = pgdm.compile_plan((cat,), schema="public").steps
-    assert len(cat_steps) == 2
-    assert cat_steps[0].lock_mode is pgdm.LockMode.NONE
-    assert cat_steps[0].hazard_level is pgdm.HazardLevel.SAFE
-    assert cat_steps[0].retry_on_lock_timeout is False
-    assert cat_steps[0].sql is not None
-    assert "Immutable audit row" in cat_steps[0].sql
-    assert cat_steps[1].lock_mode is pgdm.LockMode.SHARE_ROW_EXCLUSIVE
-    assert cat_steps[1].hazard_level is pgdm.HazardLevel.LOCK_SENSITIVE
-    assert cat_steps[1].retry_on_lock_timeout is True
-
-    cat_new_steps = pgdm.compile_plan(
-        (pgdm.CreateTable(table=_base_tbl()), cat), schema="app"
-    ).steps
-    assert cat_new_steps[-1].hazard_level is pgdm.HazardLevel.SAFE
-    assert cat_new_steps[-1].retry_on_lock_timeout is False
+    assert_steps(
+        pgdm.compile_plan((cat,), schema="public").steps,
+        (
+            step(NONE, SAFE, "Immutable audit row"),
+            step(SRE, SENS, "TRIGGER", retry=True),
+        ),
+    )
+    cat_new_steps = pgdm.compile_plan((pgdm.CreateTable(table=_ix_tbl()), cat), schema="app").steps
+    assert (cat_new_steps[-1].hazard_level, cat_new_steps[-1].retry_on_lock_timeout) == (
+        SAFE,
+        False,
+    )
 
     long_cat = pgdm.CreateAppendOnlyTrigger(table="app.item", name="t" * 64, function_name="f" * 64)
-    assert [(h.level, h.code, h.table) for h in long_cat.hazards(is_new_table=False)] == [
-        (pgdm.HazardLevel.BREAKING, "identifier_too_long", "app.item"),
-        (pgdm.HazardLevel.BREAKING, "identifier_too_long", "app.item"),
-    ]
-
-    # DropAppendOnlyTrigger hazards (BREAKING), provides, requires, and 2-step BREAKING compile
-    dat = pgdm.DropAppendOnlyTrigger(
-        table="item",
-        schema="app",
-        name="trg_item_ro",
-        function_name="fn_item_ro",
-        if_exists=False,
+    assert hz_tuples(long_cat) == (
+        (BRK, "identifier_too_long", "app.item"),
+        (BRK, "identifier_too_long", "app.item"),
     )
-    assert [(h.level, h.code, h.table) for h in dat.hazards(is_new_table=False)] == [
-        (pgdm.HazardLevel.BREAKING, "drop_append_only_trigger", "item")
-    ]
+
+    dat = pgdm.DropAppendOnlyTrigger(
+        table="item", schema="app", name="trg_item_ro", function_name="fn_item_ro", if_exists=False
+    )
+    assert hz_tuples(dat) == ((BRK, "drop_append_only_trigger", "item"),)
     assert dat.provides("public") == frozenset(
-        {_dep("append_only_trigger", "app", "item", "trg_item_ro", DependencyState.ABSENT)}
+        {absent("append_only_trigger", "app", "item", "trg_item_ro")}
     )
     assert dat.requires("public", known_cols_by_table={}) == frozenset(
-        {_dep("table", "app", "item")}
+        {dep("table", "app", "item")}
     )
     dat_steps = pgdm.compile_plan((dat,), schema="public").steps
-    assert len(dat_steps) == 2
-    assert dat_steps[0].lock_mode is pgdm.LockMode.ACCESS_EXCLUSIVE
-    assert dat_steps[0].hazard_level is pgdm.HazardLevel.BREAKING
-    assert dat_steps[0].retry_on_lock_timeout is True
+    assert_steps(
+        dat_steps, (step(AE, BRK, "DROP TRIGGER", retry=True), step(NONE, BRK, "DROP FUNCTION"))
+    )
     assert dat_steps[0].sql is not None
     assert "IF EXISTS" not in dat_steps[0].sql
-    assert dat_steps[1].lock_mode is pgdm.LockMode.NONE
-    assert dat_steps[1].hazard_level is pgdm.HazardLevel.BREAKING
-    assert dat_steps[1].retry_on_lock_timeout is False
 
-    # Validation edge cases on lifecycle ops
-    with pytest.raises(pgd.SchemaLintError, match="partition_by"):
-        pgdm.CreatePartitions(table=Room, partitions=(p_def,))
-    with pytest.raises(ValueError, match="Duplicate partition name"):
-        pgdm.CreatePartitions(table=DoorEvent, partitions=(p_def, p_def))
-    with pytest.raises(ValueError, match="non-empty schema name"):
-        pgdm.CreatePartitions(table="app.item", schema="bad\x00", partitions=(p_def,))
-    with pytest.raises(ValueError, match="non-empty string without NUL"):
-        pgdm.CreateAppendOnlyTrigger(table="app.item", message="bad\x00msg")
+
+@pytest.mark.parametrize(
+    ("fn", "exc_type", "match"),
+    [
+        pytest.param(
+            lambda: pgdm.CreatePartitions(
+                table=Room, partitions=(PartitionSpec(name="d", is_default=True),)
+            ),
+            pgd.SchemaLintError,
+            "partition_by",
+            id="unpartitioned-table",
+        ),
+        pytest.param(
+            lambda: pgdm.CreatePartitions(
+                table=DoorEvent,
+                partitions=(
+                    PartitionSpec(name="d", is_default=True),
+                    PartitionSpec(name="d", is_default=True),
+                ),
+            ),
+            ValueError,
+            "Duplicate partition name",
+            id="duplicate-partition-name",
+        ),
+        pytest.param(
+            lambda: pgdm.CreatePartitions(
+                table="app.item",
+                schema="bad\x00",
+                partitions=(PartitionSpec(name="d", is_default=True),),
+            ),
+            ValueError,
+            "non-empty schema name",
+            id="schema-nul-byte",
+        ),
+        pytest.param(
+            lambda: pgdm.CreateAppendOnlyTrigger(table="app.item", message="bad\x00msg"),
+            ValueError,
+            "non-empty string without NUL",
+            id="trigger-message-nul-byte",
+        ),
+    ],
+)
+def test_lifecycle_ops_validation_errors(fn: object, exc_type: type[Exception], match: str) -> None:
+    assert callable(fn)
+    with pytest.raises(exc_type, match=match):
+        fn()

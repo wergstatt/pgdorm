@@ -5,6 +5,7 @@ import pytest
 import pgdorm.migrate as pgdm
 from pgdorm.migrate._exec import _group_steps
 from pgdorm.migrate._plan import apply_rename_overrides, format_rename_hints
+from tests.test_support.plan_builders import col as _col
 
 pytestmark = pytest.mark.unit
 
@@ -92,18 +93,15 @@ def test_rename_overrides_reorders_dependents_and_ranks_type_hints() -> None:
             "region": pgdm.TableSnapshot(
                 name="region",
                 columns=(
-                    pgdm.ColumnSnapshot(name="region_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="phone", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="rank_num", pg_type="integer"),
-                    pgdm.ColumnSnapshot(name="legacy_flag", pg_type="boolean"),
+                    _col("region_id", primary_key=True),
+                    _col("phone", "text"),
+                    _col("rank_num", "integer"),
+                    _col("legacy_flag", "boolean"),
                 ),
             ),
             "dormitory": pgdm.TableSnapshot(
                 name="dormitory",
-                columns=(
-                    pgdm.ColumnSnapshot(name="dormitory_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="code", pg_type="text"),
-                ),
+                columns=(_col("dormitory_id", primary_key=True), _col("code", "text")),
             ),
         },
     )
@@ -111,13 +109,9 @@ def test_rename_overrides_reorders_dependents_and_ranks_type_hints() -> None:
         pgdm.DropColumn(table="region", column="phone"),
         pgdm.DropColumn(table="region", column="rank_num"),
         pgdm.DropColumn(table="region", column="legacy_flag"),
-        pgdm.AddColumn(
-            table="region", column=pgdm.ColumnSnapshot(name="phone_e164", pg_type="text")
-        ),
-        pgdm.AddColumn(
-            table="region", column=pgdm.ColumnSnapshot(name="rank_big", pg_type="bigint")
-        ),
-        pgdm.AddColumn(table="region", column=pgdm.ColumnSnapshot(name="trace_id", pg_type="uuid")),
+        pgdm.AddColumn(table="region", column=_col("phone_e164", "text")),
+        pgdm.AddColumn(table="region", column=_col("rank_big")),
+        pgdm.AddColumn(table="region", column=_col("trace_id", "uuid")),
         pgdm.CreateIndex(
             table="region",
             index=pgdm.IndexSnapshot(
@@ -142,10 +136,7 @@ def test_rename_overrides_reorders_dependents_and_ranks_type_hints() -> None:
         pgdm.CreateTable(
             table=pgdm.TableSnapshot(
                 name="hostel",
-                columns=(
-                    pgdm.ColumnSnapshot(name="hostel_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="code", pg_type="text"),
-                ),
+                columns=(_col("hostel_id", primary_key=True), _col("code", "text")),
             )
         ),
         pgdm.CreateIndex(
@@ -250,54 +241,44 @@ def test_multischema_rename_overrides_and_table_rename_hints() -> None:
             "core.region": pgdm.TableSnapshot(
                 name="region",
                 schema="core",
-                columns=(
-                    pgdm.ColumnSnapshot(name="region_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="phone", pg_type="text"),
-                ),
+                columns=(_col("region_id", primary_key=True), _col("phone", "text")),
             ),
             "ops.room": pgdm.TableSnapshot(
                 name="room",
                 schema="ops",
                 columns=(
-                    pgdm.ColumnSnapshot(name="room_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="number", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="floor", pg_type="integer"),
+                    _col("room_id", primary_key=True),
+                    _col("number", "text"),
+                    _col("floor", "integer"),
                 ),
             ),
             "ops.pk_only": pgdm.TableSnapshot(
-                name="pk_only",
-                schema="ops",
-                columns=(
-                    pgdm.ColumnSnapshot(name="pk_only_id", pg_type="bigint", primary_key=True),
-                ),
+                name="pk_only", schema="ops", columns=(_col("pk_only_id", primary_key=True),)
             ),
             "ops.low_overlap": pgdm.TableSnapshot(
                 name="low_overlap",
                 schema="ops",
                 columns=(
-                    pgdm.ColumnSnapshot(name="low_overlap_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="a", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="b", pg_type="text"),
+                    _col("low_overlap_id", primary_key=True),
+                    _col("a", "text"),
+                    _col("b", "text"),
                 ),
             ),
         },
     )
     ops: tuple[pgdm.MigrationOp, ...] = (
         pgdm.DropColumn(table="core.region", column="phone"),
-        pgdm.AddColumn(
-            table="core.region",
-            column=pgdm.ColumnSnapshot(name="phone_e164", pg_type="text"),
-        ),
+        pgdm.AddColumn(table="core.region", column=_col("phone_e164", "text")),
         pgdm.DropTable(table="room", schema="ops"),
         pgdm.CreateTable(
             table=pgdm.TableSnapshot(
                 name="suite",
                 schema="ops",
                 columns=(
-                    pgdm.ColumnSnapshot(name="suite_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="number", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="floor", pg_type="integer"),
-                    pgdm.ColumnSnapshot(name="balcony", pg_type="boolean"),
+                    _col("suite_id", primary_key=True),
+                    _col("number", "text"),
+                    _col("floor", "integer"),
+                    _col("balcony", "boolean"),
                 ),
             )
         ),
@@ -306,9 +287,9 @@ def test_multischema_rename_overrides_and_table_rename_hints() -> None:
                 name="room_clone",
                 schema="core",
                 columns=(
-                    pgdm.ColumnSnapshot(name="room_clone_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="number", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="floor", pg_type="integer"),
+                    _col("room_clone_id", primary_key=True),
+                    _col("number", "text"),
+                    _col("floor", "integer"),
                 ),
             )
         ),
@@ -317,9 +298,7 @@ def test_multischema_rename_overrides_and_table_rename_hints() -> None:
             table=pgdm.TableSnapshot(
                 name="pk_only_new",
                 schema="ops",
-                columns=(
-                    pgdm.ColumnSnapshot(name="pk_only_new_id", pg_type="bigint", primary_key=True),
-                ),
+                columns=(_col("pk_only_new_id", primary_key=True),),
             )
         ),
         pgdm.DropTable(table="low_overlap", schema="ops"),
@@ -328,10 +307,10 @@ def test_multischema_rename_overrides_and_table_rename_hints() -> None:
                 name="unrelated",
                 schema="ops",
                 columns=(
-                    pgdm.ColumnSnapshot(name="unrelated_id", pg_type="bigint", primary_key=True),
-                    pgdm.ColumnSnapshot(name="a", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="c", pg_type="text"),
-                    pgdm.ColumnSnapshot(name="d", pg_type="text"),
+                    _col("unrelated_id", primary_key=True),
+                    _col("a", "text"),
+                    _col("c", "text"),
+                    _col("d", "text"),
                 ),
             )
         ),
