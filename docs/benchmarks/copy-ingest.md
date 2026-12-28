@@ -11,7 +11,7 @@ Ingest **20,000 typed event rows** into `door_event`. `pgdorm` streams PostgreSQ
 <!-- dorm:bench copy_ingest -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **2** | **1.15B** (585.7M + 561.6M) | 6.69 MiB | 39.67 ms | 1.07 MiB / 40 B | 67.04 ms |
+| **pgdorm** | **2** | **998.3M** (434.8M + 563.5M) | 3.75 MiB | 45.24 ms | 1.07 MiB / 40 B | 60.74 ms |
 | Django ORM | **3** | **5.10B** (4.22B + 873.8M) | 12.70 MiB | 56.97 ms | 1.00 MiB / 332.1 KiB | 346.2 ms |
 | SQLDataclass | **4** | **2.51B** (1.12B + 1.39B) | 7.91 MiB | 64.46 ms | 2.08 MiB / 410.2 KiB | 179.4 ms |
 | SQLModel | **4** | **2.99B** (1.58B + 1.40B) | 14.00 MiB | 67.19 ms | 2.08 MiB / 410.2 KiB | 206.9 ms |
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **2 RTTs** · **585.7M** instr · 67.04 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **2 RTTs** · **434.8M** instr · 60.74 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 async def copy_ingest_events(self, rows: list[EventInput]) -> int:

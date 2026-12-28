@@ -11,7 +11,7 @@ Atomically claim the next **10 pending tasks** from a 500-row PostgreSQL job que
 <!-- dorm:bench work_queue_claim -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **6.1M** (3.0M + 3.1M) | 18.8 KiB | 0.18 ms | 114 B / 579 B | 1.63 ms |
+| **pgdorm** | **1** | **5.3M** (3.0M + 2.3M) | 18.7 KiB | 0.16 ms | 114 B / 579 B | 1.71 ms |
 | Iceaxe | **4** | **5.5M** (1.8M + 3.6M) | 265.5 KiB | 0.17 ms | 321 B / 577 B | 2.18 ms |
 | SQLDataclass | **4** | **6.8M** (3.1M + 3.7M) | 288.8 KiB | 0.15 ms | 327 B / 767 B | 2.91 ms |
 | Django ORM | **4** | **7.4M** (2.9M + 4.5M) | 25.5 KiB | 0.17 ms | 461 B / 898 B | 2.96 ms |
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **1 RTT** · **3.0M** instr · 1.63 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **1 RTT** · **3.0M** instr · 1.71 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 async def claim_job_batch(

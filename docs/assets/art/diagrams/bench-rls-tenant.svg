@@ -12,12 +12,12 @@
 <pattern id="bench-rls-tenant-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#61564c)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-rls-tenant-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#61564c)" fill-opacity="0.62"/></pattern>
 <clipPath id="bench-rls-tenant-clip-0"><rect x="166" y="72" width="141.5" height="18" rx="4"/></clipPath>
-<clipPath id="bench-rls-tenant-clip-1"><rect x="166" y="102" width="394.5" height="18" rx="4"/></clipPath>
-<clipPath id="bench-rls-tenant-clip-2"><rect x="166" y="132" width="445.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-rls-tenant-clip-3"><rect x="166" y="162" width="460.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-rls-tenant-clip-4"><rect x="166" y="192" width="465.2" height="18" rx="4"/></clipPath>
-<clipPath id="bench-rls-tenant-clip-5"><rect x="166" y="222" width="494.2" height="18" rx="4"/></clipPath>
-<clipPath id="bench-rls-tenant-clip-6"><rect x="166" y="252" width="510.2" height="18" rx="4"/></clipPath>
+<clipPath id="bench-rls-tenant-clip-1"><rect x="166" y="102" width="391.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-rls-tenant-clip-2"><rect x="166" y="132" width="442.7" height="18" rx="4"/></clipPath>
+<clipPath id="bench-rls-tenant-clip-3"><rect x="166" y="162" width="457.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-rls-tenant-clip-4"><rect x="166" y="192" width="462.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-rls-tenant-clip-5"><rect x="166" y="222" width="490.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-rls-tenant-clip-6"><rect x="166" y="252" width="506.7" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="334" class="b-bg"/>
 <text x="20" y="28" class="b-h">14. Multi-Tenant RLS Request</text>
@@ -39,95 +39,95 @@
 <line x1="732.0" y1="68.0" x2="732.0" y2="276.0" class="b-grid"/>
 <text x="732.0" y="290.0" text-anchor="end" class="b-axis">400</text>
 <g class="b-row">
-<title>pgdorm: 100 (2.07 ms — Client 0.95 ms + PG 0.12 ms (6%) + Net 1.00 ms (48%, 1 RTT))</title>
+<title>pgdorm: 100 (2.08 ms — Client 0.96 ms + PG 0.12 ms (6%) + Net 1.00 ms (48%, 1 RTT))</title>
 <text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-rls-tenant-clip-0)">
-<rect x="166.0" y="72" width="65.0" height="18" class="b-fast"/>
-<line x1="231.0" y1="72" x2="231.0" y2="90" class="b-div"/>
-<rect x="231.0" y="72" width="8.1" height="18" fill="url(#bench-rls-tenant-hatch-fast)"/>
-<line x1="239.1" y1="72" x2="239.1" y2="90" class="b-div"/>
-<rect x="239.1" y="72" width="68.4" height="18" fill="url(#bench-rls-tenant-dots-fast)"/>
+<rect x="166.0" y="72" width="65.5" height="18" class="b-fast"/>
+<line x1="231.5" y1="72" x2="231.5" y2="90" class="b-div"/>
+<rect x="231.5" y="72" width="8.0" height="18" fill="url(#bench-rls-tenant-hatch-fast)"/>
+<line x1="239.5" y1="72" x2="239.5" y2="90" class="b-div"/>
+<rect x="239.5" y="72" width="68.0" height="18" fill="url(#bench-rls-tenant-dots-fast)"/>
 </g>
-<text x="273.3" y="84.5" text-anchor="middle" class="b-pgpct">48%</text>
+<text x="273.5" y="84.5" text-anchor="middle" class="b-pgpct">48%</text>
 </g>
 <g class="b-row">
-<title>Iceaxe: 279 (5.76 ms — Client 0.67 ms + PG 0.099 ms (2%) + Net 5.00 ms (87%, 5 RTT))</title>
+<title>Iceaxe: 277 (5.76 ms — Client 0.67 ms + PG 0.099 ms (2%) + Net 5.00 ms (87%, 5 RTT))</title>
 <text x="156" y="115.0" text-anchor="end" class="b-lbl">Iceaxe</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-rls-tenant-clip-1)">
-<rect x="166.0" y="102" width="45.6" height="18" class="b-peer"/>
-<line x1="211.6" y1="102" x2="211.6" y2="120" class="b-div"/>
-<rect x="211.6" y="102" width="6.8" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
-<line x1="218.3" y1="102" x2="218.3" y2="120" class="b-div"/>
-<rect x="218.3" y="102" width="342.1" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
+<rect x="166.0" y="102" width="45.3" height="18" class="b-peer"/>
+<line x1="211.3" y1="102" x2="211.3" y2="120" class="b-div"/>
+<rect x="211.3" y="102" width="6.7" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
+<line x1="218.0" y1="102" x2="218.0" y2="120" class="b-div"/>
+<rect x="218.0" y="102" width="339.8" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
 </g>
-<text x="389.4" y="114.5" text-anchor="middle" class="b-pgpct">87%</text>
+<text x="387.9" y="114.5" text-anchor="middle" class="b-pgpct">87%</text>
 </g>
 <g class="b-row">
-<title>SQLDataclass: 315 (6.51 ms — Client 1.40 ms + PG 0.11 ms (2%) + Net 5.00 ms (77%, 5 RTT))</title>
+<title>SQLDataclass: 313 (6.51 ms — Client 1.40 ms + PG 0.11 ms (2%) + Net 5.00 ms (77%, 5 RTT))</title>
 <text x="156" y="145.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-rls-tenant-clip-2)">
-<rect x="166.0" y="132" width="95.8" height="18" class="b-peer"/>
-<line x1="261.8" y1="132" x2="261.8" y2="150" class="b-div"/>
-<rect x="261.8" y="132" width="7.8" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
-<line x1="269.6" y1="132" x2="269.6" y2="150" class="b-div"/>
-<rect x="269.6" y="132" width="342.1" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
+<rect x="166.0" y="132" width="95.1" height="18" class="b-peer"/>
+<line x1="261.1" y1="132" x2="261.1" y2="150" class="b-div"/>
+<rect x="261.1" y="132" width="7.7" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
+<line x1="268.9" y1="132" x2="268.9" y2="150" class="b-div"/>
+<rect x="268.9" y="132" width="339.8" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
 </g>
-<text x="440.7" y="144.5" text-anchor="middle" class="b-pgpct">77%</text>
+<text x="438.8" y="144.5" text-anchor="middle" class="b-pgpct">77%</text>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 325 (6.73 ms — Client 1.62 ms + PG 0.11 ms (2%) + Net 5.00 ms (74%, 5 RTT))</title>
+<title>SQLAlchemy 2: 323 (6.73 ms — Client 1.62 ms + PG 0.11 ms (2%) + Net 5.00 ms (74%, 5 RTT))</title>
 <text x="156" y="175.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-rls-tenant-clip-3)">
-<rect x="166.0" y="162" width="110.8" height="18" class="b-peer"/>
-<line x1="276.8" y1="162" x2="276.8" y2="180" class="b-div"/>
-<rect x="276.8" y="162" width="7.5" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
-<line x1="284.3" y1="162" x2="284.3" y2="180" class="b-div"/>
-<rect x="284.3" y="162" width="342.1" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
+<rect x="166.0" y="162" width="110.1" height="18" class="b-peer"/>
+<line x1="276.1" y1="162" x2="276.1" y2="180" class="b-div"/>
+<rect x="276.1" y="162" width="7.4" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
+<line x1="283.5" y1="162" x2="283.5" y2="180" class="b-div"/>
+<rect x="283.5" y="162" width="339.8" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
 </g>
-<text x="455.4" y="174.5" text-anchor="middle" class="b-pgpct">74%</text>
+<text x="453.4" y="174.5" text-anchor="middle" class="b-pgpct">74%</text>
 </g>
 <g class="b-row">
-<title>SQLModel: 329 (6.80 ms — Client 1.69 ms + PG 0.11 ms (2%) + Net 5.00 ms (74%, 5 RTT))</title>
+<title>SQLModel: 327 (6.80 ms — Client 1.69 ms + PG 0.11 ms (2%) + Net 5.00 ms (74%, 5 RTT))</title>
 <text x="156" y="205.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-rls-tenant-clip-4)">
-<rect x="166.0" y="192" width="115.3" height="18" class="b-peer"/>
-<line x1="281.3" y1="192" x2="281.3" y2="210" class="b-div"/>
-<rect x="281.3" y="192" width="7.8" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
-<line x1="289.1" y1="192" x2="289.1" y2="210" class="b-div"/>
-<rect x="289.1" y="192" width="342.1" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
+<rect x="166.0" y="192" width="114.5" height="18" class="b-peer"/>
+<line x1="280.5" y1="192" x2="280.5" y2="210" class="b-div"/>
+<rect x="280.5" y="192" width="7.7" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
+<line x1="288.3" y1="192" x2="288.3" y2="210" class="b-div"/>
+<rect x="288.3" y="192" width="339.8" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
 </g>
-<text x="460.2" y="204.5" text-anchor="middle" class="b-pgpct">74%</text>
+<text x="458.2" y="204.5" text-anchor="middle" class="b-pgpct">74%</text>
 </g>
 <g class="b-row">
-<title>Oxyde: 349 (7.22 ms — Client 1.09 ms + PG 0.13 ms (2%) + Net 6.00 ms (83%, 6 RTT))</title>
+<title>Oxyde: 347 (7.22 ms — Client 1.09 ms + PG 0.13 ms (2%) + Net 6.00 ms (83%, 6 RTT))</title>
 <text x="156" y="235.0" text-anchor="end" class="b-lbl">Oxyde</text>
 <rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-rls-tenant-clip-5)">
-<rect x="166.0" y="222" width="74.8" height="18" class="b-peer"/>
-<line x1="240.8" y1="222" x2="240.8" y2="240" class="b-div"/>
-<rect x="240.8" y="222" width="8.8" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
-<line x1="249.6" y1="222" x2="249.6" y2="240" class="b-div"/>
-<rect x="249.6" y="222" width="410.5" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
+<rect x="166.0" y="222" width="74.3" height="18" class="b-peer"/>
+<line x1="240.3" y1="222" x2="240.3" y2="240" class="b-div"/>
+<rect x="240.3" y="222" width="8.8" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
+<line x1="249.1" y1="222" x2="249.1" y2="240" class="b-div"/>
+<rect x="249.1" y="222" width="407.8" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
 </g>
-<text x="454.9" y="234.5" text-anchor="middle" class="b-pgpct">83%</text>
+<text x="452.9" y="234.5" text-anchor="middle" class="b-pgpct">83%</text>
 </g>
 <g class="b-row">
-<title>Django ORM: 361 (7.46 ms — Client 1.33 ms + PG 0.13 ms (2%) + Net 6.00 ms (80%, 6 RTT))</title>
+<title>Django ORM: 358 (7.46 ms — Client 1.33 ms + PG 0.13 ms (2%) + Net 6.00 ms (80%, 6 RTT))</title>
 <text x="156" y="265.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-rls-tenant-clip-6)">
-<rect x="166.0" y="252" width="90.9" height="18" class="b-peer"/>
-<line x1="256.9" y1="252" x2="256.9" y2="270" class="b-div"/>
-<rect x="256.9" y="252" width="8.8" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
-<line x1="265.6" y1="252" x2="265.6" y2="270" class="b-div"/>
-<rect x="265.6" y="252" width="410.5" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
+<rect x="166.0" y="252" width="90.3" height="18" class="b-peer"/>
+<line x1="256.3" y1="252" x2="256.3" y2="270" class="b-div"/>
+<rect x="256.3" y="252" width="8.7" height="18" fill="url(#bench-rls-tenant-hatch-peer)"/>
+<line x1="265.0" y1="252" x2="265.0" y2="270" class="b-div"/>
+<rect x="265.0" y="252" width="407.8" height="18" fill="url(#bench-rls-tenant-dots-peer)"/>
 </g>
-<text x="470.9" y="264.5" text-anchor="middle" class="b-pgpct">80%</text>
+<text x="468.8" y="264.5" text-anchor="middle" class="b-pgpct">80%</text>
 </g>
 <text x="20" y="324" class="b-s">Dashed blue line = 100 (pgdorm baseline) · % inside hatched / dotted segments = PG Server / Network share · lower is better</text>
 </svg>

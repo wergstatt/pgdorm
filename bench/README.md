@@ -22,7 +22,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 - **Runtime:** Python `3.15.2` · PostgreSQL `19.0` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`) (client + PostgreSQL server)
 - **Scale (`full`):** 5,000 OLTP/bulk · 2,000 bulk update · 20,000 COPY · 200×10 nested JSON · 10×50 keyset · 1,000u+1,000i merge · 500 DO SELECT · 1,000 rich types · 1,000 DISTINCT ON sites · warmup=2, repeats=7 (medians)
 - **Libraries:** **pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **SQLDataclass** `0.4.3` (asyncpg) · **Oxyde** `0.9.0` (oxyde-core (sqlx)) · **Iceaxe** `0.18.0` (asyncpg + Cython) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
-- **Snapshot:** `2026-12-28T06:52:40+00:00` · rev `muuvpszmunzp/64d84b4bc1df`
+- **Snapshot:** `2026-12-28T07:56:33+00:00` · rev `nonxyrlwmrkz/c862c27e449c`
 <!-- /dorm:bench -->
 
 ## Executive Summary
@@ -30,24 +30,24 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench summary -->
 | Scenario | RTTs (`pgdorm` vs Best Peer) | `pgdorm` Instr (Client + PG) | Best Peer Instr | CPU Ratio |
 | :--- | ---: | ---: | ---: | ---: |
-| [1. Multi-Stmt Tx (`pgd.prepare()`)](../docs/benchmarks/pipeline-tx.md) | **1** vs 4 | **6.7M** (4.8M + 2.0M) | 5.3M (Iceaxe) | 0.8× |
-| [2. Bulk Insert (5k)](../docs/benchmarks/bulk-insert.md) | **1** vs 3 | **543.6M** (356.8M + 186.9M) | 635.4M (SQLDataclass) | 1.2× |
-| [3. Bulk Update (2k)](../docs/benchmarks/bulk-update.md) | **1** vs 3 | **279.9M** (148.5M + 131.4M) | 385.3M (SQLDataclass) | 1.4× |
-| [4. OLTP Read (5k)](../docs/benchmarks/bulk-read-oltp.md) | **1** vs 1 | **188.0M** (158.5M + 29.5M) | 163.8M (Iceaxe) | 0.9× |
-| [5. Point Lookup (`pgd.prepare()`)](../docs/benchmarks/point-lookup.md) | **1** vs 1 | **2.2M** (1.3M + 868k) | 1.2M (Iceaxe) | 0.6× |
-| [6. Keyset Pagination (`pgd.prepare()`)](../docs/benchmarks/keyset-pagination.md) | **10** vs 10 | **37.7M** (27.9M + 9.8M) | 35.4M (Iceaxe) | 0.9× |
-| [7. Deep 7-Table Stay Graph](../docs/benchmarks/deep-join-graph.md) | **2** vs 3 | **88.0M** (69.0M + 19.0M) | 71.3M (Iceaxe) | 0.8× |
-| [8. M:N Pydantic DTO (6 tables)](../docs/benchmarks/nested-m2m-api.md) | **1** vs 3 | **78.0M** (47.4M + 30.5M) | 63.4M (Iceaxe) | 0.8× |
-| [9. Latest per Group (DISTINCT ON)](../docs/benchmarks/distinct-on-latest.md) | **1** vs 1 | **73.3M** (30.3M + 43.0M) | 66.1M (Iceaxe) | 0.9× |
-| [10. Nested JSON API (200+2k)](../docs/benchmarks/nested-json-api.md) | **1** vs 2 | **49.5M** (3.5M + 46.0M) | 80.3M (Iceaxe) | 1.6× |
-| [11. Binary COPY Ingest (20k)](../docs/benchmarks/copy-ingest.md) | **2** vs 3 | **1.15B** (585.7M + 561.6M) | 2.51B (SQLDataclass) | 2.2× |
-| [12. Nightly Merge (2k)](../docs/benchmarks/staging-merge.md) | **1** vs 5 | **260.0M** (92.6M + 167.4M) | 461.1M (SQLDataclass) | 1.8× |
-| [13. PG 19 ON CONFLICT DO SELECT](../docs/benchmarks/get-or-create-batch.md) | **1** vs 4 | **53.9M** (18.9M + 35.0M) | 74.0M (Oxyde) | 1.4× |
-| [14. Multi-Tenant RLS](../docs/benchmarks/rls-tenant-query.md) | **1** vs 5 | **6.3M** (4.1M + 2.2M) | 5.5M (Iceaxe) | 0.9× |
-| [15. Rich PG Types (1k)](../docs/benchmarks/rich-types-codec.md) | **3** vs 4 | **230.0M** (164.0M + 65.9M) | 235.0M (SQLDataclass) | 1.0× |
-| [16. SKIP LOCKED Job Queue](../docs/benchmarks/work-queue-claim.md) | **1** vs 4 | **6.1M** (3.0M + 3.1M) | 5.5M (Iceaxe) | 0.9× |
-| [17. Check-In Workflow (`pgd.prepare()`)](../docs/benchmarks/workflow-checkin.md) | **2** vs 9 | **11.2M** (7.0M + 4.1M) | 11.7M (SQLDataclass) | 1.0× |
-| [18. Sequential Escalation](../docs/benchmarks/workflow-escalation.md) | **6** vs 8 | **15.2M** (10.2M + 5.0M) | 10.4M (Iceaxe) | 0.7× |
+| [1. Multi-Stmt Tx (`pgd.prepare()`)](../docs/benchmarks/pipeline-tx.md) | **1** vs 4 | **7.3M** (4.7M + 2.6M) | 5.3M (Iceaxe) | 0.7× |
+| [2. Bulk Insert (5k)](../docs/benchmarks/bulk-insert.md) | **1** vs 3 | **326.5M** (155.6M + 170.9M) | 635.4M (SQLDataclass) | 1.9× |
+| [3. Bulk Update (2k)](../docs/benchmarks/bulk-update.md) | **1** vs 3 | **198.7M** (65.8M + 132.8M) | 385.3M (SQLDataclass) | 1.9× |
+| [4. OLTP Read (5k)](../docs/benchmarks/bulk-read-oltp.md) | **1** vs 1 | **163.1M** (133.8M + 29.3M) | 163.8M (Iceaxe) | 1.0× |
+| [5. Point Lookup (`pgd.prepare()`)](../docs/benchmarks/point-lookup.md) | **1** vs 1 | **2.0M** (1.3M + 669k) | 1.2M (Iceaxe) | 0.6× |
+| [6. Keyset Pagination (`pgd.prepare()`)](../docs/benchmarks/keyset-pagination.md) | **10** vs 10 | **35.9M** (25.4M + 10.4M) | 35.4M (Iceaxe) | 1.0× |
+| [7. Deep 7-Table Stay Graph](../docs/benchmarks/deep-join-graph.md) | **2** vs 3 | **78.9M** (60.2M + 18.7M) | 71.3M (Iceaxe) | 0.9× |
+| [8. M:N Pydantic DTO (6 tables)](../docs/benchmarks/nested-m2m-api.md) | **1** vs 3 | **77.7M** (47.2M + 30.5M) | 63.4M (Iceaxe) | 0.8× |
+| [9. Latest per Group (DISTINCT ON)](../docs/benchmarks/distinct-on-latest.md) | **1** vs 1 | **68.7M** (25.7M + 43.0M) | 66.1M (Iceaxe) | 1.0× |
+| [10. Nested JSON API (200+2k)](../docs/benchmarks/nested-json-api.md) | **1** vs 2 | **49.8M** (3.6M + 46.2M) | 80.3M (Iceaxe) | 1.6× |
+| [11. Binary COPY Ingest (20k)](../docs/benchmarks/copy-ingest.md) | **2** vs 3 | **998.3M** (434.8M + 563.5M) | 2.51B (SQLDataclass) | 2.5× |
+| [12. Nightly Merge (2k)](../docs/benchmarks/staging-merge.md) | **1** vs 5 | **248.4M** (81.5M + 166.9M) | 461.1M (SQLDataclass) | 1.9× |
+| [13. PG 19 ON CONFLICT DO SELECT](../docs/benchmarks/get-or-create-batch.md) | **1** vs 4 | **51.0M** (16.3M + 34.7M) | 74.0M (Oxyde) | 1.5× |
+| [14. Multi-Tenant RLS](../docs/benchmarks/rls-tenant-query.md) | **1** vs 5 | **6.2M** (4.0M + 2.3M) | 5.5M (Iceaxe) | 0.9× |
+| [15. Rich PG Types (1k)](../docs/benchmarks/rich-types-codec.md) | **3** vs 4 | **147.3M** (81.4M + 65.9M) | 235.0M (SQLDataclass) | 1.6× |
+| [16. SKIP LOCKED Job Queue](../docs/benchmarks/work-queue-claim.md) | **1** vs 4 | **5.3M** (3.0M + 2.3M) | 5.5M (Iceaxe) | 1.0× |
+| [17. Check-In Workflow (`pgd.prepare()`)](../docs/benchmarks/workflow-checkin.md) | **2** vs 9 | **10.6M** (7.0M + 3.6M) | 11.7M (SQLDataclass) | 1.1× |
+| [18. Sequential Escalation](../docs/benchmarks/workflow-escalation.md) | **6** vs 8 | **14.7M** (10.2M + 4.5M) | 10.4M (Iceaxe) | 0.7× |
 <!-- /dorm:bench -->
 
 ## Detailed Results
@@ -59,7 +59,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench pipeline_tx -->
 | ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **6.7M** (4.8M + 2.0M) | 0.32 ms | 442 B / 1.1 KiB | 2.68 ms (IQR 0.94) |
+| **pgdorm** | **1** | **7.3M** (4.7M + 2.6M) | 0.38 ms | 442 B / 1.1 KiB | 3.54 ms (IQR 1.16) |
 | Iceaxe | **4** | **5.3M** (2.1M + 3.3M) | 0.11 ms | 479 B / 207 B | 2.56 ms (IQR 0.42) |
 | SQLDataclass | **4** | **5.4M** (2.2M + 3.2M) | 0.12 ms | 483 B / 150 B | 2.98 ms (IQR 0.79) |
 | Django ORM | **4** | **6.1M** (2.4M + 3.7M) | 0.06 ms | 589 B / 220 B | 2.92 ms (IQR 0.29) |
@@ -68,7 +68,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 | Oxyde | **6** | **6.2M** (2.3M + 3.9M) | 0.08 ms | 545 B / 429 B | 2.51 ms (IQR 0.26) |
 <!-- /dorm:bench -->
 
-*Honest note:* Compiling four fresh ad-hoc ASTs per call on 0 ms localhost, `pgdorm` (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->6.3M<!-- /dorm:benchval -->` instr) retires more client instructions than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`). Using compile-once `pg.prepare()` drops `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->4.8M<!-- /dorm:benchval -->` instr** — beating every peer on total CPU **and** keeping **<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval --> RTT vs <!-- dorm:benchval pipeline_tx.peers.rtts_range -->4–6<!-- /dorm:benchval --> RTTs**.
+*Honest note:* Compiling four fresh ad-hoc ASTs per call on 0 ms localhost, `pgdorm` (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->6.3M<!-- /dorm:benchval -->` instr) retires more client instructions than Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`). Using compile-once `pg.prepare()` drops `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->4.7M<!-- /dorm:benchval -->` instr** — beating every peer on total CPU **and** keeping **<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval --> RTT vs <!-- dorm:benchval pipeline_tx.peers.rtts_range -->4–6<!-- /dorm:benchval --> RTTs**.
 
 ### 2. Bulk Insert & Plan Hygiene (`bulk_insert`)
 
@@ -77,7 +77,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench bulk_insert -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | Sent | Ins / IN Shapes | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | :---: | ---: |
-| **pgdorm** | **543.6M** (356.8M + 186.9M) | 1 | 13.01 ms | 267.7 KiB | 1 / 1 | 39.63 ms |
+| **pgdorm** | **326.5M** (155.6M + 170.9M) | 1 | 11.79 ms | 264.4 KiB | 1 / 1 | 25.48 ms |
 | SQLDataclass | **635.4M** (277.9M + 357.5M) | 3 | 16.24 ms | 528.0 KiB | 1 / 5 | 47.26 ms |
 | SQLAlchemy 2 | **751.8M** (396.8M + 355.1M) | 3 | 16.48 ms | 528.0 KiB | 1 / 5 | 55.81 ms |
 | SQLModel | **756.6M** (396.5M + 360.0M) | 3 | 15.93 ms | 528.0 KiB | 1 / 5 | 54.29 ms |
@@ -93,7 +93,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench bulk_update -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **279.9M** (148.5M + 131.4M) | 875.7 KiB | 11.12 ms | 68.0 KiB / 33 B | 21.72 ms |
+| **pgdorm** | **1** | **198.7M** (65.8M + 132.8M) | 720.3 KiB | 11.66 ms | 106.5 KiB / 33 B | 18.27 ms |
 | SQLDataclass | **3** | **385.3M** (105.8M + 279.5M) | 1.19 MiB | 24.18 ms | 207.9 KiB / 37.1 KiB | 47.92 ms |
 | SQLAlchemy 2 | **3** | **444.7M** (164.4M + 280.3M) | 2.80 MiB | 23.51 ms | 207.9 KiB / 37.1 KiB | 51.15 ms |
 | SQLModel | **3** | **447.2M** (163.8M + 283.4M) | 2.80 MiB | 23.91 ms | 207.9 KiB / 37.1 KiB | 51.70 ms |
@@ -109,8 +109,8 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench bulk_read_oltp -->
 | ORM | Instr (Client + PG) | Heap/row | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **pgdorm** | **163.1M** (133.8M + 29.3M) | 389 B | 1.86 MiB | 1 | 2.00 ms | 9.98 ms |
 | Iceaxe | **163.8M** (134.8M + 29.0M) | 1275 B | 6.08 MiB | 1 | 1.90 ms | 9.90 ms |
-| **pgdorm** | **188.0M** (158.5M + 29.5M) | 389 B | 1.86 MiB | 1 | 2.05 ms | 11.66 ms |
 | Oxyde | **212.1M** (182.7M + 29.4M) | 1435 B | 8.71 MiB | 2 | 2.07 ms | 13.68 ms |
 | Django ORM | **230.6M** (194.9M + 35.7M) | 549 B | 2.94 MiB | 1 | 2.68 ms | 15.35 ms |
 | SQLAlchemy 2 | **261.6M** (231.0M + 30.6M) | 1880 B | 9.83 MiB | 3 | 2.05 ms | 19.05 ms |
@@ -126,7 +126,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Iceaxe | **10** | **35.4M** (23.2M + 12.2M) | 347.6 KiB | 0.60 ms | 870 B / 36.0 KiB | 5.73 ms |
-| **pgdorm** | **10** | **37.7M** (27.9M + 9.8M) | 72.9 KiB | 0.84 ms | 872 B / 37.6 KiB | 10.31 ms |
+| **pgdorm** | **10** | **35.9M** (25.4M + 10.4M) | 73.4 KiB | 0.61 ms | 872 B / 37.6 KiB | 11.32 ms |
 | Django ORM | **10** | **55.0M** (39.2M + 15.8M) | 110.4 KiB | 0.63 ms | 4.3 KiB / 40.0 KiB | 9.29 ms |
 | SQLAlchemy 2 | **12** | **47.5M** (36.5M + 11.0M) | 437.7 KiB | 0.36 ms | 833 B / 36.0 KiB | 8.75 ms |
 | SQLModel | **12** | **52.7M** (41.7M + 11.0M) | 449.7 KiB | 0.36 ms | 833 B / 36.0 KiB | 9.64 ms |
@@ -141,7 +141,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench staging_merge -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **260.0M** (92.6M + 167.4M) | 917.5 KiB | 13.72 ms | 105.7 KiB / 107.7 KiB | 22.62 ms |
+| **pgdorm** | **1** | **248.4M** (81.5M + 166.9M) | 916.9 KiB | 13.43 ms | 127.5 KiB / 107.7 KiB | 22.07 ms |
 | SQLDataclass | **5** | **461.1M** (234.4M + 226.7M) | 1.66 MiB | 16.31 ms | 259.7 KiB / 112.3 KiB | 46.74 ms |
 | SQLAlchemy 2 | **5** | **534.2M** (304.7M + 229.5M) | 3.94 MiB | 15.75 ms | 259.7 KiB / 112.3 KiB | 52.01 ms |
 | SQLModel | **5** | **545.5M** (316.9M + 228.5M) | 4.15 MiB | 15.55 ms | 259.7 KiB / 112.3 KiB | 52.13 ms |
@@ -157,7 +157,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench rls_tenant_query -->
 | ORM | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **6.3M** (4.1M + 2.2M) | 0.12 ms | 335 B / 1.8 KiB | 1.75 ms |
+| **pgdorm** | **1** | **6.2M** (4.0M + 2.3M) | 0.12 ms | 335 B / 1.8 KiB | 1.80 ms |
 | Iceaxe | **5** | **5.5M** (1.8M + 3.6M) | 0.10 ms | 239 B / 1.7 KiB | 2.78 ms |
 | SQLDataclass | **5** | **8.2M** (4.4M + 3.8M) | 0.11 ms | 287 B / 1.7 KiB | 3.33 ms |
 | SQLModel | **5** | **10.2M** (6.1M + 4.0M) | 0.11 ms | 287 B / 1.7 KiB | 3.99 ms |
@@ -173,7 +173,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench rich_types_codec -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **3** | **230.0M** (164.0M + 65.9M) | 877.3 KiB | 9.61 ms | 192.0 KiB / 41.5 KiB | 16.69 ms |
+| **pgdorm** | **3** | **147.3M** (81.4M + 65.9M) | 446.7 KiB | 6.45 ms | 183.2 KiB / 41.5 KiB | 12.13 ms |
 | Django ORM | **4** | **576.4M** (467.1M + 109.3M) | 2.87 MiB | 3.49 ms | 223.8 KiB / 56.9 KiB | 46.36 ms |
 | Iceaxe | **4** | **592.8M** (484.1M + 108.6M) | 1.88 MiB | 4.80 ms | 243.6 KiB / 80.2 KiB | 44.92 ms |
 | SQLDataclass | **6** | **235.0M** (136.5M + 98.5M) | 1.20 MiB | 4.67 ms | 244.6 KiB / 61.9 KiB | 21.51 ms |
@@ -189,7 +189,7 @@ For the full illustrated write-up (including day/night interactive charts and te
 <!-- dorm:bench nested_json_api -->
 | ORM | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **49.5M** (3.5M + 46.0M) | 270.5 KiB | **1** | 3.08 ms | 4.37 ms |
+| **pgdorm** | **49.8M** (3.6M + 46.2M) | 270.8 KiB | **1** | 3.31 ms | 4.67 ms |
 | Iceaxe | **80.3M** (67.1M + 13.2M) | 2.80 MiB | **2** | 0.79 ms | 6.10 ms |
 | Oxyde | **109.7M** (95.2M + 14.4M) | 3.32 MiB | **4** | 0.80 ms | 7.85 ms |
 | SQLAlchemy 2 | **150.2M** (135.6M + 14.6M) | 4.42 MiB | **4** | 0.76 ms | 13.17 ms |
@@ -206,8 +206,8 @@ For the full illustrated write-up (including day/night interactive charts and te
 | ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Iceaxe | **71.3M** (51.4M + 19.8M) | 6.4 KiB | 3 | 3 | 1.21 ms | 6.38 ms |
+| **pgdorm** | **78.9M** (60.2M + 18.7M) | 2.9 KiB | 2 | 3 | 1.16 ms | 6.72 ms |
 | Oxyde | **87.1M** (65.9M + 21.2M) | 7.7 KiB | 14 | 6 | 0.78 ms | 9.25 ms |
-| **pgdorm** | **88.0M** (69.0M + 19.0M) | 2.9 KiB | 2 | 3 | 1.11 ms | 7.54 ms |
 | SQLDataclass | **126.9M** (105.5M + 21.5M) | 2.9 KiB | 5 | 6 | 1.11 ms | 11.47 ms |
 | SQLAlchemy 2 | **140.4M** (110.2M + 30.2M) | 17.2 KiB | 5 | 6 | 1.46 ms | 14.35 ms |
 | Django ORM | **144.9M** (120.3M + 24.6M) | 6.8 KiB | 3 | 6 | 1.26 ms | 12.28 ms |

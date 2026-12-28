@@ -11,7 +11,7 @@ Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), 
 <!-- dorm:bench rls_tenant_query -->
 | ORM | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **6.3M** (4.1M + 2.2M) | 0.12 ms | 335 B / 1.8 KiB | 1.75 ms |
+| **pgdorm** | **1** | **6.2M** (4.0M + 2.3M) | 0.12 ms | 335 B / 1.8 KiB | 1.80 ms |
 | Iceaxe | **5** | **5.5M** (1.8M + 3.6M) | 0.10 ms | 239 B / 1.7 KiB | 2.78 ms |
 | SQLDataclass | **5** | **8.2M** (4.4M + 3.8M) | 0.11 ms | 287 B / 1.7 KiB | 3.33 ms |
 | SQLModel | **5** | **10.2M** (6.1M + 4.0M) | 0.11 ms | 287 B / 1.7 KiB | 3.99 ms |
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **1 RTT** · **4.1M** instr · 1.75 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **1 RTT** · **4.0M** instr · 1.80 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def rls_tenant_request(

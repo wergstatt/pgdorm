@@ -17,7 +17,7 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **11.2M** (7.0M + 4.1M) | 2 | 0.66 ms | 4.02 ms |
+| **pgdorm** | **10.6M** (7.0M + 3.6M) | 2 | 0.71 ms | 4.03 ms |
 | SQLDataclass | **11.7M** (5.8M + 5.9M) | 9 | 0.26 ms | 4.82 ms |
 | Iceaxe | **11.7M** (4.8M + 6.9M) | 9 | 0.27 ms | 5.26 ms |
 | Oxyde | **13.4M** (5.3M + 8.1M) | 11 | 0.23 ms | 5.07 ms |
@@ -42,7 +42,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **2 RTTs** · **7.0M** instr (`pgd.prepare()`) / **10.2M** instr (ad-hoc) · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **2 RTTs** · **7.0M** instr (`pgd.prepare()`) / **10.1M** instr (ad-hoc) · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 _PREP_WF_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))

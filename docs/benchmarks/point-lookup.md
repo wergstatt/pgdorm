@@ -4,7 +4,7 @@
 
 Fetch **1 single row by primary key** using a fresh, un-prepared query (`pgd.select(Guest).where(Guest.guest_id == gid)`), without pre-compiling.
 
-This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: lightweight Cython/Rust-backed drivers (`Iceaxe`, `Oxyde`) and sync `Django ORM` edge out `pgdorm` on raw localhost wall-clock latency (`asyncio` + `psycopg` driver overhead + per-call Python AST compilation). Pre-compiling hot lookups once with `pgd.prepare()` eliminates per-call AST compilation (`<!-- dorm:benchval point_lookup.pgdorm.instr -->1.6M<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->1.3M<!-- /dorm:benchval -->`, trimming median latency from `<!-- dorm:benchval point_lookup.pgdorm.wall_ms -->1.20 ms<!-- /dorm:benchval -->` to `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.wall_ms -->1.38 ms<!-- /dorm:benchval -->`) while keeping **1 RTT** vs `2–3` RTTs in pooled `asyncpg` and `sqlx` peers.
+This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localhost link: lightweight Cython/Rust-backed drivers (`Iceaxe`, `Oxyde`) and sync `Django ORM` edge out `pgdorm` on raw localhost wall-clock latency (`asyncio` + `psycopg` driver overhead + per-call Python AST compilation). Pre-compiling hot lookups once with `pgd.prepare()` eliminates per-call AST compilation (`<!-- dorm:benchval point_lookup.pgdorm.instr -->1.6M<!-- /dorm:benchval -->` → `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.instr -->1.3M<!-- /dorm:benchval -->`, trimming median latency from `<!-- dorm:benchval point_lookup.pgdorm.wall_ms -->1.20 ms<!-- /dorm:benchval -->` to `<!-- dorm:benchval point_lookup.prepared_variant.pgdorm.wall_ms -->1.07 ms<!-- /dorm:benchval -->`) while keeping **1 RTT** vs `2–3` RTTs in pooled `asyncpg` and `sqlx` peers.
 
 ## Chart & metrics
 
@@ -16,7 +16,7 @@ This is the simplest everyday ORM query, and a clear trade-off on a 0 ms localho
 | Iceaxe | **1.2M** (602k + 638k) | 1 | 0.03 ms | 0.67 ms |
 | Oxyde | **1.6M** (694k + 876k) | 2 | 0.03 ms | 0.82 ms |
 | Django ORM | **1.7M** (932k + 803k) | 1 | 0.02 ms | 0.92 ms |
-| **pgdorm** | **2.2M** (1.3M + 868k) | 1 | 0.06 ms | 1.38 ms |
+| **pgdorm** | **2.0M** (1.3M + 669k) | 1 | 0.05 ms | 1.07 ms |
 | SQLDataclass | **3.0M** (1.3M + 1.7M) | 3 | 0.03 ms | 1.52 ms |
 | SQLAlchemy 2 | **3.3M** (1.5M + 1.8M) | 3 | 0.03 ms | 1.81 ms |
 | SQLModel | **3.4M** (1.5M + 1.8M) | 3 | 0.03 ms | 1.73 ms |

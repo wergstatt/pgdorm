@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-28T06:52:40+00:00",
+  "generated_at": "2026-12-28T07:56:33+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
@@ -11,7 +11,7 @@
     "postgresql": "19.0",
     "hw_counters": true,
     "server_hw_counters": true,
-    "vcs_revision": "muuvpszmunzp/64d84b4bc1df"
+    "vcs_revision": "nonxyrlwmrkz/c862c27e449c"
   },
   "scale": {
     "name": "full",
@@ -97,22 +97,22 @@
       "scenarios": {
         "pipeline_tx": {
           "work": {
-            "instructions_median": 6273794,
-            "instructions_iqr": 45958,
-            "server_instructions_median": 2404963,
-            "server_instructions_iqr": 853319,
-            "total_instructions_median": 8678757,
-            "cycles_median": 3804757,
-            "cpu_ms_median": 1.25,
-            "wall_ms_median": 2.373,
-            "wall_ms_iqr": 2.162,
-            "server_ms_median": 0.151,
+            "instructions_median": 6259397,
+            "instructions_iqr": 70108,
+            "server_instructions_median": 2801147,
+            "server_instructions_iqr": 542163,
+            "total_instructions_median": 9060544,
+            "cycles_median": 3755584,
+            "cpu_ms_median": 1.221,
+            "wall_ms_median": 2.17,
+            "wall_ms_iqr": 0.696,
+            "server_ms_median": 0.138,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 16188,
-            "retained_bytes_per_row": 4047.0,
-            "peak_py_bytes": 47864,
+            "retained_py_bytes": 16172,
+            "retained_bytes_per_row": 4043.0,
+            "peak_py_bytes": 49288,
             "phys_delta_bytes": 114688
           },
           "wire": {
@@ -122,23 +122,23 @@
           },
           "prepared_variant": {
             "work": {
-              "instructions_median": 4751737,
-              "instructions_iqr": 17220,
-              "server_instructions_median": 1990450,
-              "server_instructions_iqr": 442845,
-              "total_instructions_median": 6742187,
-              "cycles_median": 2527579,
-              "cpu_ms_median": 0.815,
-              "wall_ms_median": 2.678,
-              "wall_ms_iqr": 0.945,
-              "server_ms_median": 0.315,
+              "instructions_median": 4746692,
+              "instructions_iqr": 8900,
+              "server_instructions_median": 2566522,
+              "server_instructions_iqr": 431768,
+              "total_instructions_median": 7313214,
+              "cycles_median": 3026091,
+              "cpu_ms_median": 0.967,
+              "wall_ms_median": 3.535,
+              "wall_ms_iqr": 1.16,
+              "server_ms_median": 0.378,
               "repeats": 7
             },
             "memory": {
-              "retained_py_bytes": 14645,
-              "retained_bytes_per_row": 3661.2,
-              "peak_py_bytes": 44190,
-              "phys_delta_bytes": 0
+              "retained_py_bytes": 14677,
+              "retained_bytes_per_row": 3669.2,
+              "peak_py_bytes": 45662,
+              "phys_delta_bytes": 32768
             },
             "wire": {
               "rtts": 1,
@@ -149,27 +149,27 @@
         },
         "bulk_insert": {
           "work": {
-            "instructions_median": 356757423,
-            "instructions_iqr": 1082360,
-            "server_instructions_median": 186860832,
-            "server_instructions_iqr": 23547526,
-            "total_instructions_median": 543618255,
-            "cycles_median": 69252467,
-            "cpu_ms_median": 21.668,
-            "wall_ms_median": 39.629,
-            "wall_ms_iqr": 2.799,
-            "server_ms_median": 13.01,
+            "instructions_median": 155632386,
+            "instructions_iqr": 82684,
+            "server_instructions_median": 170864989,
+            "server_instructions_iqr": 21923989,
+            "total_instructions_median": 326497375,
+            "cycles_median": 29861268,
+            "cpu_ms_median": 9.636,
+            "wall_ms_median": 25.479,
+            "wall_ms_iqr": 4.027,
+            "server_ms_median": 11.791,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 9168,
-            "retained_bytes_per_row": 1.8,
-            "peak_py_bytes": 2146928,
-            "phys_delta_bytes": 704512
+            "retained_py_bytes": 6400,
+            "retained_bytes_per_row": 1.3,
+            "peak_py_bytes": 1602462,
+            "phys_delta_bytes": 524288
           },
           "wire": {
             "rtts": 1,
-            "bytes_tx": 274082,
+            "bytes_tx": 270703,
             "bytes_rx": 35
           },
           "plan_hygiene": {
@@ -195,49 +195,49 @@
         },
         "bulk_update": {
           "work": {
-            "instructions_median": 148475443,
-            "instructions_iqr": 53266,
-            "server_instructions_median": 131419328,
-            "server_instructions_iqr": 7201111,
-            "total_instructions_median": 279894771,
-            "cycles_median": 28634285,
-            "cpu_ms_median": 8.976,
-            "wall_ms_median": 21.721,
-            "wall_ms_iqr": 2.373,
-            "server_ms_median": 11.121,
+            "instructions_median": 65848366,
+            "instructions_iqr": 118653,
+            "server_instructions_median": 132814767,
+            "server_instructions_iqr": 5599805,
+            "total_instructions_median": 198663133,
+            "cycles_median": 14277302,
+            "cpu_ms_median": 4.628,
+            "wall_ms_median": 18.265,
+            "wall_ms_iqr": 1.405,
+            "server_ms_median": 11.664,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 7024,
-            "retained_bytes_per_row": 3.5,
-            "peak_py_bytes": 896706,
-            "phys_delta_bytes": 294912
+            "retained_py_bytes": 6352,
+            "retained_bytes_per_row": 3.2,
+            "peak_py_bytes": 737563,
+            "phys_delta_bytes": 147456
           },
           "wire": {
             "rtts": 1,
-            "bytes_tx": 69583,
+            "bytes_tx": 109042,
             "bytes_rx": 33
           }
         },
         "bulk_read_oltp": {
           "work": {
-            "instructions_median": 158484919,
-            "instructions_iqr": 1401366,
-            "server_instructions_median": 29546778,
-            "server_instructions_iqr": 1396325,
-            "total_instructions_median": 188031697,
-            "cycles_median": 33882381,
-            "cpu_ms_median": 10.637,
-            "wall_ms_median": 11.662,
-            "wall_ms_iqr": 1.204,
-            "server_ms_median": 2.047,
+            "instructions_median": 133786528,
+            "instructions_iqr": 406980,
+            "server_instructions_median": 29333248,
+            "server_instructions_iqr": 1188764,
+            "total_instructions_median": 163119776,
+            "cycles_median": 28607043,
+            "cpu_ms_median": 8.974,
+            "wall_ms_median": 9.982,
+            "wall_ms_iqr": 0.351,
+            "server_ms_median": 2.003,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 1943609,
+            "retained_py_bytes": 1943721,
             "retained_bytes_per_row": 388.7,
-            "peak_py_bytes": 1951359,
-            "phys_delta_bytes": 671744
+            "peak_py_bytes": 1951871,
+            "phys_delta_bytes": 901120
           },
           "wire": {
             "rtts": 1,
@@ -247,22 +247,22 @@
         },
         "keyset_pagination": {
           "work": {
-            "instructions_median": 34023850,
-            "instructions_iqr": 86155,
-            "server_instructions_median": 9065811,
-            "server_instructions_iqr": 1111167,
-            "total_instructions_median": 43089661,
-            "cycles_median": 13868043,
-            "cpu_ms_median": 4.439,
-            "wall_ms_median": 6.836,
-            "wall_ms_iqr": 1.13,
-            "server_ms_median": 0.311,
+            "instructions_median": 31616782,
+            "instructions_iqr": 115642,
+            "server_instructions_median": 10008867,
+            "server_instructions_iqr": 473992,
+            "total_instructions_median": 41625649,
+            "cycles_median": 12577115,
+            "cpu_ms_median": 4.032,
+            "wall_ms_median": 6.918,
+            "wall_ms_iqr": 1.131,
+            "server_ms_median": 0.3,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 33592,
-            "retained_bytes_per_row": 67.2,
-            "peak_py_bytes": 75072,
+            "retained_py_bytes": 33752,
+            "retained_bytes_per_row": 67.5,
+            "peak_py_bytes": 75632,
             "phys_delta_bytes": 0
           },
           "wire": {
@@ -272,22 +272,22 @@
           },
           "prepared_variant": {
             "work": {
-              "instructions_median": 27854146,
-              "instructions_iqr": 71943,
-              "server_instructions_median": 9838389,
-              "server_instructions_iqr": 603988,
-              "total_instructions_median": 37692535,
-              "cycles_median": 9718790,
-              "cpu_ms_median": 3.083,
-              "wall_ms_median": 10.312,
-              "wall_ms_iqr": 2.709,
-              "server_ms_median": 0.839,
+              "instructions_median": 25423575,
+              "instructions_iqr": 66803,
+              "server_instructions_median": 10432299,
+              "server_instructions_iqr": 1484452,
+              "total_instructions_median": 35855874,
+              "cycles_median": 10610988,
+              "cpu_ms_median": 3.443,
+              "wall_ms_median": 11.32,
+              "wall_ms_iqr": 5.646,
+              "server_ms_median": 0.608,
               "repeats": 7
             },
             "memory": {
-              "retained_py_bytes": 33984,
-              "retained_bytes_per_row": 68.0,
-              "peak_py_bytes": 74616,
+              "retained_py_bytes": 34144,
+              "retained_bytes_per_row": 68.3,
+              "peak_py_bytes": 75176,
               "phys_delta_bytes": 0
             },
             "wire": {
@@ -299,48 +299,48 @@
         },
         "staging_merge": {
           "work": {
-            "instructions_median": 92592630,
-            "instructions_iqr": 52668,
-            "server_instructions_median": 167381409,
-            "server_instructions_iqr": 1894422,
-            "total_instructions_median": 259974039,
-            "cycles_median": 20588494,
-            "cpu_ms_median": 6.756,
-            "wall_ms_median": 22.62,
-            "wall_ms_iqr": 0.837,
-            "server_ms_median": 13.717,
+            "instructions_median": 81516555,
+            "instructions_iqr": 206012,
+            "server_instructions_median": 166890605,
+            "server_instructions_iqr": 1461013,
+            "total_instructions_median": 248407160,
+            "cycles_median": 18491970,
+            "cpu_ms_median": 6.351,
+            "wall_ms_median": 22.067,
+            "wall_ms_iqr": 1.391,
+            "server_ms_median": 13.433,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 905291,
-            "retained_bytes_per_row": 452.6,
-            "peak_py_bytes": 939535,
-            "phys_delta_bytes": 32768
+            "retained_py_bytes": 904612,
+            "retained_bytes_per_row": 452.3,
+            "peak_py_bytes": 938856,
+            "phys_delta_bytes": 49152
           },
           "wire": {
             "rtts": 1,
-            "bytes_tx": 108195,
+            "bytes_tx": 130563,
             "bytes_rx": 110299
           }
         },
         "rls_tenant_query": {
           "work": {
-            "instructions_median": 4129656,
-            "instructions_iqr": 74360,
-            "server_instructions_median": 2178019,
-            "server_instructions_iqr": 397224,
-            "total_instructions_median": 6307675,
-            "cycles_median": 2776414,
-            "cpu_ms_median": 0.95,
-            "wall_ms_median": 1.753,
-            "wall_ms_iqr": 0.233,
+            "instructions_median": 3989186,
+            "instructions_iqr": 27247,
+            "server_instructions_median": 2258317,
+            "server_instructions_iqr": 394531,
+            "total_instructions_median": 6247503,
+            "cycles_median": 2797229,
+            "cpu_ms_median": 0.964,
+            "wall_ms_median": 1.803,
+            "wall_ms_iqr": 0.209,
             "server_ms_median": 0.118,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 12550,
-            "retained_bytes_per_row": 502.0,
-            "peak_py_bytes": 39491,
+            "retained_py_bytes": 12566,
+            "retained_bytes_per_row": 502.6,
+            "peak_py_bytes": 39827,
             "phys_delta_bytes": 0
           },
           "wire": {
@@ -351,22 +351,22 @@
         },
         "nested_json_api": {
           "work": {
-            "instructions_median": 3524472,
-            "instructions_iqr": 349140,
-            "server_instructions_median": 45996506,
-            "server_instructions_iqr": 351304,
-            "total_instructions_median": 49520978,
-            "cycles_median": 2519869,
-            "cpu_ms_median": 0.828,
-            "wall_ms_median": 4.37,
-            "wall_ms_iqr": 0.295,
-            "server_ms_median": 3.082,
+            "instructions_median": 3586042,
+            "instructions_iqr": 302271,
+            "server_instructions_median": 46211604,
+            "server_instructions_iqr": 497363,
+            "total_instructions_median": 49797646,
+            "cycles_median": 2752589,
+            "cpu_ms_median": 0.902,
+            "wall_ms_median": 4.671,
+            "wall_ms_iqr": 0.783,
+            "server_ms_median": 3.309,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 267930,
-            "retained_bytes_per_row": 121.8,
-            "peak_py_bytes": 277028,
+            "retained_py_bytes": 268154,
+            "retained_bytes_per_row": 121.9,
+            "peak_py_bytes": 277252,
             "phys_delta_bytes": 0
           },
           "wire": {
@@ -377,53 +377,53 @@
         },
         "rich_types_codec": {
           "work": {
-            "instructions_median": 164045882,
-            "instructions_iqr": 148199,
-            "server_instructions_median": 65934808,
-            "server_instructions_iqr": 591566,
-            "total_instructions_median": 229980690,
-            "cycles_median": 37425542,
-            "cpu_ms_median": 11.984,
-            "wall_ms_median": 16.693,
-            "wall_ms_iqr": 0.382,
-            "server_ms_median": 9.614,
+            "instructions_median": 81382158,
+            "instructions_iqr": 206691,
+            "server_instructions_median": 65949526,
+            "server_instructions_iqr": 1389572,
+            "total_instructions_median": 147331684,
+            "cycles_median": 19325119,
+            "cpu_ms_median": 6.269,
+            "wall_ms_median": 12.126,
+            "wall_ms_iqr": 1.695,
+            "server_ms_median": 6.449,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 542798,
-            "retained_bytes_per_row": 452.3,
-            "peak_py_bytes": 898371,
-            "phys_delta_bytes": 49152
+            "retained_py_bytes": 446566,
+            "retained_bytes_per_row": 372.1,
+            "peak_py_bytes": 457390,
+            "phys_delta_bytes": 32768
           },
           "wire": {
             "rtts": 3,
-            "bytes_tx": 196607,
+            "bytes_tx": 187607,
             "bytes_rx": 42545
           }
         },
         "deep_join_graph": {
           "work": {
-            "instructions_median": 69003112,
-            "instructions_iqr": 400030,
-            "server_instructions_median": 18977359,
-            "server_instructions_iqr": 773804,
-            "total_instructions_median": 87980471,
-            "cycles_median": 17309844,
-            "cpu_ms_median": 5.444,
-            "wall_ms_median": 7.54,
-            "wall_ms_iqr": 0.658,
-            "server_ms_median": 1.114,
+            "instructions_median": 60192509,
+            "instructions_iqr": 337007,
+            "server_instructions_median": 18734538,
+            "server_instructions_iqr": 2471881,
+            "total_instructions_median": 78927047,
+            "cycles_median": 15909234,
+            "cpu_ms_median": 5.032,
+            "wall_ms_median": 6.72,
+            "wall_ms_iqr": 0.955,
+            "server_ms_median": 1.16,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 587518,
-            "retained_bytes_per_row": 2937.6,
-            "peak_py_bytes": 636814,
-            "phys_delta_bytes": 16384
+            "retained_py_bytes": 587342,
+            "retained_bytes_per_row": 2936.7,
+            "peak_py_bytes": 636638,
+            "phys_delta_bytes": 0
           },
           "wire": {
             "rtts": 2,
-            "bytes_tx": 1694,
+            "bytes_tx": 5042,
             "bytes_rx": 124354
           },
           "plan_hygiene": {
@@ -433,21 +433,21 @@
         },
         "point_lookup": {
           "work": {
-            "instructions_median": 1580811,
-            "instructions_iqr": 10775,
-            "server_instructions_median": 733263,
-            "server_instructions_iqr": 55141,
-            "total_instructions_median": 2314074,
-            "cycles_median": 1355883,
-            "cpu_ms_median": 0.429,
-            "wall_ms_median": 1.196,
-            "wall_ms_iqr": 0.248,
-            "server_ms_median": 0.047,
+            "instructions_median": 1583050,
+            "instructions_iqr": 7490,
+            "server_instructions_median": 722505,
+            "server_instructions_iqr": 192533,
+            "total_instructions_median": 2305555,
+            "cycles_median": 1549268,
+            "cpu_ms_median": 0.494,
+            "wall_ms_median": 1.201,
+            "wall_ms_iqr": 0.305,
+            "server_ms_median": 0.054,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 5947,
-            "retained_bytes_per_row": 5947.0,
+            "retained_py_bytes": 5963,
+            "retained_bytes_per_row": 5963.0,
             "peak_py_bytes": 15705,
             "phys_delta_bytes": 0
           },
@@ -458,22 +458,22 @@
           },
           "prepared_variant": {
             "work": {
-              "instructions_median": 1290894,
-              "instructions_iqr": 23457,
-              "server_instructions_median": 867929,
-              "server_instructions_iqr": 265336,
-              "total_instructions_median": 2158823,
-              "cycles_median": 1303373,
-              "cpu_ms_median": 0.413,
-              "wall_ms_median": 1.376,
-              "wall_ms_iqr": 0.528,
-              "server_ms_median": 0.062,
+              "instructions_median": 1282140,
+              "instructions_iqr": 16915,
+              "server_instructions_median": 668692,
+              "server_instructions_iqr": 159538,
+              "total_instructions_median": 1950832,
+              "cycles_median": 1174401,
+              "cpu_ms_median": 0.386,
+              "wall_ms_median": 1.067,
+              "wall_ms_iqr": 0.518,
+              "server_ms_median": 0.051,
               "repeats": 7
             },
             "memory": {
-              "retained_py_bytes": 5963,
-              "retained_bytes_per_row": 5963.0,
-              "peak_py_bytes": 15247,
+              "retained_py_bytes": 6187,
+              "retained_bytes_per_row": 6187.0,
+              "peak_py_bytes": 15407,
               "phys_delta_bytes": 0
             },
             "wire": {
@@ -485,22 +485,22 @@
         },
         "workflow_checkin": {
           "work": {
-            "instructions_median": 10150031,
-            "instructions_iqr": 13711,
-            "server_instructions_median": 4296975,
-            "server_instructions_iqr": 714176,
-            "total_instructions_median": 14447006,
-            "cycles_median": 5325835,
-            "cpu_ms_median": 1.706,
-            "wall_ms_median": 3.032,
-            "wall_ms_iqr": 0.516,
-            "server_ms_median": 0.268,
+            "instructions_median": 10133221,
+            "instructions_iqr": 26578,
+            "server_instructions_median": 4588476,
+            "server_instructions_iqr": 1004652,
+            "total_instructions_median": 14721697,
+            "cycles_median": 5472780,
+            "cpu_ms_median": 1.78,
+            "wall_ms_median": 3.265,
+            "wall_ms_iqr": 0.319,
+            "server_ms_median": 0.309,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 19655,
-            "retained_bytes_per_row": 3275.8,
-            "peak_py_bytes": 49320,
+            "retained_py_bytes": 19625,
+            "retained_bytes_per_row": 3270.8,
+            "peak_py_bytes": 49290,
             "phys_delta_bytes": 0
           },
           "wire": {
@@ -510,22 +510,22 @@
           },
           "prepared_variant": {
             "work": {
-              "instructions_median": 7026339,
-              "instructions_iqr": 38979,
-              "server_instructions_median": 4138847,
-              "server_instructions_iqr": 1198700,
-              "total_instructions_median": 11165186,
-              "cycles_median": 3938471,
-              "cpu_ms_median": 1.261,
-              "wall_ms_median": 4.016,
-              "wall_ms_iqr": 1.626,
-              "server_ms_median": 0.655,
+              "instructions_median": 7017436,
+              "instructions_iqr": 58245,
+              "server_instructions_median": 3589690,
+              "server_instructions_iqr": 673012,
+              "total_instructions_median": 10607126,
+              "cycles_median": 4115179,
+              "cpu_ms_median": 1.339,
+              "wall_ms_median": 4.026,
+              "wall_ms_iqr": 6.151,
+              "server_ms_median": 0.712,
               "repeats": 7
             },
             "memory": {
-              "retained_py_bytes": 17257,
-              "retained_bytes_per_row": 2876.2,
-              "peak_py_bytes": 43500,
+              "retained_py_bytes": 17401,
+              "retained_bytes_per_row": 2900.2,
+              "peak_py_bytes": 43644,
               "phys_delta_bytes": 0
             },
             "wire": {
@@ -537,23 +537,23 @@
         },
         "workflow_escalation": {
           "work": {
-            "instructions_median": 10241871,
-            "instructions_iqr": 44961,
-            "server_instructions_median": 5006144,
-            "server_instructions_iqr": 529082,
-            "total_instructions_median": 15248015,
-            "cycles_median": 6152382,
-            "cpu_ms_median": 2.177,
-            "wall_ms_median": 4.25,
-            "wall_ms_iqr": 0.486,
-            "server_ms_median": 0.159,
+            "instructions_median": 10236065,
+            "instructions_iqr": 38360,
+            "server_instructions_median": 4507177,
+            "server_instructions_iqr": 429024,
+            "total_instructions_median": 14743242,
+            "cycles_median": 7310356,
+            "cpu_ms_median": 2.361,
+            "wall_ms_median": 4.336,
+            "wall_ms_iqr": 0.511,
+            "server_ms_median": 0.176,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 11326,
-            "retained_bytes_per_row": 1887.7,
-            "peak_py_bytes": 27694,
-            "phys_delta_bytes": 16384
+            "retained_py_bytes": 11478,
+            "retained_bytes_per_row": 1913.0,
+            "peak_py_bytes": 27846,
+            "phys_delta_bytes": 0
           },
           "wire": {
             "rtts": 6,
@@ -563,23 +563,23 @@
         },
         "copy_ingest": {
           "work": {
-            "instructions_median": 585656197,
-            "instructions_iqr": 244660,
-            "server_instructions_median": 561577710,
-            "server_instructions_iqr": 73546107,
-            "total_instructions_median": 1147233907,
-            "cycles_median": 113913067,
-            "cpu_ms_median": 36.561,
-            "wall_ms_median": 67.036,
-            "wall_ms_iqr": 16.802,
-            "server_ms_median": 39.668,
+            "instructions_median": 434802899,
+            "instructions_iqr": 391881,
+            "server_instructions_median": 563485921,
+            "server_instructions_iqr": 78824513,
+            "total_instructions_median": 998288820,
+            "cycles_median": 84413600,
+            "cpu_ms_median": 27.417,
+            "wall_ms_median": 60.739,
+            "wall_ms_iqr": 29.98,
+            "server_ms_median": 45.238,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 180888,
+            "retained_py_bytes": 180448,
             "retained_bytes_per_row": 9.0,
-            "peak_py_bytes": 7015267,
-            "phys_delta_bytes": 4390912
+            "peak_py_bytes": 3935587,
+            "phys_delta_bytes": 2932736
           },
           "wire": {
             "rtts": 2,
@@ -589,48 +589,48 @@
         },
         "get_or_create_batch": {
           "work": {
-            "instructions_median": 18912044,
-            "instructions_iqr": 16010,
-            "server_instructions_median": 35009038,
-            "server_instructions_iqr": 421915,
-            "total_instructions_median": 53921082,
-            "cycles_median": 5384482,
-            "cpu_ms_median": 1.764,
-            "wall_ms_median": 7.498,
-            "wall_ms_iqr": 0.709,
-            "server_ms_median": 4.585,
+            "instructions_median": 16251778,
+            "instructions_iqr": 16726,
+            "server_instructions_median": 34711818,
+            "server_instructions_iqr": 676356,
+            "total_instructions_median": 50963596,
+            "cycles_median": 5236391,
+            "cpu_ms_median": 1.719,
+            "wall_ms_median": 6.793,
+            "wall_ms_iqr": 0.741,
+            "server_ms_median": 4.172,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 116480,
-            "retained_bytes_per_row": 233.0,
-            "peak_py_bytes": 200536,
+            "retained_py_bytes": 115916,
+            "retained_bytes_per_row": 231.8,
+            "peak_py_bytes": 183501,
             "phys_delta_bytes": 16384
           },
           "wire": {
             "rtts": 1,
-            "bytes_tx": 21304,
+            "bytes_tx": 26542,
             "bytes_rx": 16589
           }
         },
         "work_queue_claim": {
           "work": {
-            "instructions_median": 3027297,
-            "instructions_iqr": 18173,
-            "server_instructions_median": 3090155,
-            "server_instructions_iqr": 2149881,
-            "total_instructions_median": 6117452,
-            "cycles_median": 2160635,
-            "cpu_ms_median": 0.7,
-            "wall_ms_median": 1.634,
-            "wall_ms_iqr": 0.2,
-            "server_ms_median": 0.176,
+            "instructions_median": 3033732,
+            "instructions_iqr": 26516,
+            "server_instructions_median": 2299114,
+            "server_instructions_iqr": 1583342,
+            "total_instructions_median": 5332846,
+            "cycles_median": 2322814,
+            "cpu_ms_median": 0.743,
+            "wall_ms_median": 1.708,
+            "wall_ms_iqr": 0.159,
+            "server_ms_median": 0.159,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 9390,
-            "retained_bytes_per_row": 939.0,
-            "peak_py_bytes": 19292,
+            "retained_py_bytes": 9230,
+            "retained_bytes_per_row": 923.0,
+            "peak_py_bytes": 19132,
             "phys_delta_bytes": 0
           },
           "wire": {
@@ -641,16 +641,16 @@
         },
         "nested_m2m_api": {
           "work": {
-            "instructions_median": 47436294,
-            "instructions_iqr": 127361,
-            "server_instructions_median": 30528015,
-            "server_instructions_iqr": 3627261,
-            "total_instructions_median": 77964309,
-            "cycles_median": 12601009,
-            "cpu_ms_median": 4.081,
-            "wall_ms_median": 6.448,
-            "wall_ms_iqr": 1.034,
-            "server_ms_median": 1.887,
+            "instructions_median": 47246439,
+            "instructions_iqr": 206941,
+            "server_instructions_median": 30496428,
+            "server_instructions_iqr": 3616082,
+            "total_instructions_median": 77742867,
+            "cycles_median": 12916708,
+            "cpu_ms_median": 4.152,
+            "wall_ms_median": 6.428,
+            "wall_ms_iqr": 1.289,
+            "server_ms_median": 1.998,
             "repeats": 7
           },
           "memory": {
@@ -667,22 +667,22 @@
         },
         "distinct_on_latest": {
           "work": {
-            "instructions_median": 30321651,
-            "instructions_iqr": 149258,
-            "server_instructions_median": 42967273,
-            "server_instructions_iqr": 315488,
-            "total_instructions_median": 73288924,
-            "cycles_median": 7934226,
-            "cpu_ms_median": 2.522,
-            "wall_ms_median": 5.361,
-            "wall_ms_iqr": 0.161,
-            "server_ms_median": 2.832,
+            "instructions_median": 25744624,
+            "instructions_iqr": 153064,
+            "server_instructions_median": 42995452,
+            "server_instructions_iqr": 213356,
+            "total_instructions_median": 68740076,
+            "cycles_median": 7079275,
+            "cpu_ms_median": 2.261,
+            "wall_ms_median": 5.072,
+            "wall_ms_iqr": 0.271,
+            "server_ms_median": 2.83,
             "repeats": 7
           },
           "memory": {
-            "retained_py_bytes": 300992,
+            "retained_py_bytes": 301008,
             "retained_bytes_per_row": 301.0,
-            "peak_py_bytes": 307967,
+            "peak_py_bytes": 308303,
             "phys_delta_bytes": 0
           },
           "wire": {

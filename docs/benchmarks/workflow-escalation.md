@@ -25,7 +25,7 @@ Because hops 1–5 are strictly serial, **no ORM can pipeline them away**. `pgdo
 | SQLDataclass | **11.8M** (5.5M + 6.3M) | 9 | 0.16 ms | 4.84 ms |
 | SQLModel | **12.5M** (6.7M + 5.8M) | 8 | 0.14 ms | 5.48 ms |
 | SQLAlchemy 2 | **14.3M** (6.5M + 7.8M) | 8 | 0.14 ms | 5.06 ms |
-| **pgdorm** | **15.2M** (10.2M + 5.0M) | 6 | 0.16 ms | 4.25 ms |
+| **pgdorm** | **14.7M** (10.2M + 4.5M) | 6 | 0.18 ms | 4.34 ms |
 | Django ORM | **24.3M** (6.2M + 18.0M) | 9 | 0.14 ms | 5.52 ms |
 <!-- /dorm:bench -->
 
@@ -42,7 +42,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **6 RTTs** · **10.2M** instr · 4.25 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **6 RTTs** · **10.2M** instr · 4.34 ms · [`workflow_pgdorm.py`](../../bench/adapters/workflow_pgdorm.py)
 
 ```python title="bench/adapters/workflow_pgdorm.py"
 async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:

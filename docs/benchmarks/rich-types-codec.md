@@ -11,7 +11,7 @@ Write **1,000 structured audit envelopes** containing native PostgreSQL **`UUID`
 <!-- dorm:bench rich_types_codec -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **3** | **230.0M** (164.0M + 65.9M) | 877.3 KiB | 9.61 ms | 192.0 KiB / 41.5 KiB | 16.69 ms |
+| **pgdorm** | **3** | **147.3M** (81.4M + 65.9M) | 446.7 KiB | 6.45 ms | 183.2 KiB / 41.5 KiB | 12.13 ms |
 | Django ORM | **4** | **576.4M** (467.1M + 109.3M) | 2.87 MiB | 3.49 ms | 223.8 KiB / 56.9 KiB | 46.36 ms |
 | Iceaxe | **4** | **592.8M** (484.1M + 108.6M) | 1.88 MiB | 4.80 ms | 243.6 KiB / 80.2 KiB | 44.92 ms |
 | SQLDataclass | **6** | **235.0M** (136.5M + 98.5M) | 1.20 MiB | 4.67 ms | 244.6 KiB / 61.9 KiB | 21.51 ms |
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **3 RTTs** · **164.0M** instr · 16.69 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
+**pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **3 RTTs** · **81.4M** instr · 12.13 ms · [`pg_native_pgdorm.py`](../../bench/adapters/pg_native_pgdorm.py)
 
 ```python title="bench/adapters/pg_native_pgdorm.py"
 class AuditEnvelope(pgd.Table, schema="bench_pgdorm"):
