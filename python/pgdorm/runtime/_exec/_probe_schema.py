@@ -144,7 +144,7 @@ class _ConnSilentExecutor:
         elif isinstance(compiled, CompiledQuery):
             wire = compiled_to_wire(compiled, silent=True)
         else:
-            return (), 0
+            return (), 0  # pragma: no cover  # executor only receives override_sql or CompiledQuery
 
         if self._in_tx:
             sp = [

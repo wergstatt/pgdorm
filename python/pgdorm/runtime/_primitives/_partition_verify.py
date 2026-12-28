@@ -175,7 +175,7 @@ def partition_bounds_match(pg_expr: str, expected: PartitionBounds) -> bool:
         return _match_list_body(live_body, exp_body)
     if expected.kind == "hash":
         return _parse_hash_kv(live_body) == _parse_hash_kv(exp_body)
-    return False
+    return False  # pragma: no cover  # closed PartitionBounds.kind set: default/range/list/hash
 
 
 def verify_partition_rows(

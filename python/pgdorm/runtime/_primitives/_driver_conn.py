@@ -252,13 +252,13 @@ def _extract_raw_json_rows(cur: _DescCursorProto, cols: tuple[ColumnDesc, ...]) 
 def _format_tid_val(val: object) -> object:
     if isinstance(val, tuple) and len(val) == 2:
         return f"({val[0]},{val[1]})"
-    return val
+    return val  # pragma: no cover  # non-(block,offset) tid unreachable from psycopg tid loader
 
 
 def _format_tid_arr(val: object) -> object:
     if isinstance(val, list):
         return [_format_tid_val(x) for x in val]
-    return val
+    return val  # pragma: no cover  # non-list tid[] unreachable from psycopg tid[] loader
 
 
 class _LoaderProto(Protocol):
@@ -385,7 +385,7 @@ def _build_tx_status_bytes(status: int) -> bytes:
         return b"T"
     if status == 3:
         return b"E"
-    return b"?"
+    return b"?"  # pragma: no cover  # unknown libpq PGTransactionStatusType sentinel
 
 
 def _emit_batch_flush(
@@ -527,7 +527,7 @@ class PgConnection:
     def tx_status(self) -> bytes:
         pgconn = self._conn.pgconn
         if pgconn is None:
-            return b"?"
+            return b"?"  # pragma: no cover  # open psycopg AsyncConnection always holds pgconn
         return _build_tx_status_bytes(int(pgconn.transaction_status))
 
     @property

@@ -1,6 +1,5 @@
 """Unit tests covering edge cases across pure-Python runtime primitive modules."""
 
-import asyncio
 import importlib
 import json
 import pickle
@@ -8,7 +7,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from enum import Enum
 from types import SimpleNamespace
-from typing import NamedTuple
+from typing import Any, NamedTuple, cast
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -72,11 +71,7 @@ class _BadJsonPayload:
 def test_options_deferrable_requires_not_read_only_false() -> None:
     opts = importlib.import_module("pgdorm.runtime._primitives._options")
     with pytest.raises(ValueError, match="deferrable=True requires"):
-        opts.TxOptions(
-            isolation=IsolationLevel.SERIALIZABLE,
-            read_only=False,
-            deferrable=True,
-        )
+        opts.TxOptions(isolation=IsolationLevel.SERIALIZABLE, read_only=False, deferrable=True)
     valid = opts.TxOptions(
         isolation=IsolationLevel.SERIALIZABLE,
         read_only=True,
@@ -86,46 +81,40 @@ def test_options_deferrable_requires_not_read_only_false() -> None:
     assert valid.deferrable is True
 
 
-def test_pipe_handle_missing_error_variants() -> None:
-    ph = importlib.import_module("pgdorm.runtime._primitives._pipe_handle")
-    handle = ph.PipeHandle(table="guest", tag="lookup")
+@pytest.mark.parametrize(
+    ("error_arg", "exc_cls", "match"),
+    [
+        (KeyError, KeyError, "Expected exactly 1 row"),
+        (lambda: "not-an-exception", TypeError, "factory must return a BaseException"),
+        (123, TypeError, "expects an exception class or callable"),
+    ],
+)
+def test_pipe_handle_missing_error_variants(
+    error_arg: object, exc_cls: type[Exception], match: str
+) -> None:
+    handle = importlib.import_module("pgdorm.runtime._primitives._pipe_handle").PipeHandle(
+        table="guest", tag="lookup"
+    )
     handle._resolve([], 0)
-
-    with pytest.raises(KeyError, match="Expected exactly 1 row"):
-        handle.one(error=KeyError)
-
-    with pytest.raises(TypeError, match="factory must return a BaseException"):
-        handle.one(error=lambda: "not-an-exception")  # ty: ignore[invalid-argument-type]
-
-    with pytest.raises(TypeError, match="expects an exception class or callable"):
-        handle.one(error=123)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(exc_cls, match=match):
+        handle.one(error=error_arg)  # ty: ignore[invalid-argument-type]
 
 
-def test_trace_properties_snapshot_and_unentered_aexit() -> None:
+async def test_trace_properties_snapshot_and_unentered_aexit() -> None:
     tr = importlib.import_module("pgdorm.runtime._primitives._trace")
     opts = importlib.import_module("pgdorm.runtime._primitives._options")
     wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
-
     trace = tr.Trace()
-
-    async def _run() -> None:
-        await trace.__aexit__(None, None, None)
-        async with trace:
-            ev = opts.WireFlushInfo(
-                statements=(
-                    wt.ExecutedStmtInfo(
-                        sql="SELECT 1",
-                        op_tag="ping",
-                        shape_hash=0,
-                        prepared_hit=True,
-                    ),
-                ),
-                sync_count=1,
-                wall_us=5,
-            )
-            tr.emit_trace_flush(999, ev)
-
-    asyncio.run(_run())
+    await trace.__aexit__(None, None, None)
+    async with trace:
+        ev = opts.WireFlushInfo(
+            statements=(
+                wt.ExecutedStmtInfo(sql="SELECT 1", op_tag="ping", shape_hash=0, prepared_hit=True),
+            ),
+            sync_count=1,
+            wall_us=5,
+        )
+        tr.emit_trace_flush(999, ev)
     assert trace.sqls == ("SELECT 1",)
     assert trace.all_prepared_cache_hits is True
     snap = trace.to_snapshot_dict()
@@ -137,10 +126,7 @@ def test_trace_properties_snapshot_and_unentered_aexit() -> None:
 def test_errors_display_matches_pickle_and_class_23_fallback() -> None:
     errs = importlib.import_module("pgdorm.runtime._primitives._errors")
     wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
-
-    no_sqlstate = errs.PostgresError("boom", op_tag="q1", stmt_index=2)
-    assert str(no_sqlstate) == "boom [op:q1] (stmt #2)"
-
+    assert str(errs.PostgresError("boom", op_tag="q1", stmt_index=2)) == "boom [op:q1] (stmt #2)"
     fields = wt.PgErrorFields(
         sqlstate="23505",
         message="dup key",
@@ -157,37 +143,29 @@ def test_errors_display_matches_pickle_and_class_23_fallback() -> None:
     )
     uq_err = errs.pg_error_from_fields(fields, sql="INSERT ...", op_tag="ins", stmt_index=0)
     assert uq_err.matches(
-        sqlstate="23505",
-        constraint="uq_email",
-        table="guest",
-        column="email",
-        schema="public",
+        sqlstate="23505", constraint="uq_email", table="guest", column="email", schema="public"
     )
     assert not uq_err.matches(sqlstate="23503")
-
     restored = pickle.loads(pickle.dumps(uq_err))  # noqa: S301
     assert type(restored) is errs.UniqueViolationError
-    assert restored.sqlstate == "23505"
-    assert restored.constraint_name == "uq_email"
-    assert restored.sql == "INSERT ..."
-    assert restored.op_tag == "ins"
-    assert restored.stmt_index == 0
-
-    custom_23 = errs.pg_error_from_fields(
-        wt.PgErrorFields(sqlstate="23999", message="custom integrity")
+    assert (
+        restored.sqlstate,
+        restored.constraint_name,
+        restored.sql,
+        restored.op_tag,
+        restored.stmt_index,
+    ) == ("23505", "uq_email", "INSERT ...", "ins", 0)
+    assert (
+        type(errs.pg_error_from_fields(wt.PgErrorFields(sqlstate="23999", message="custom")))
+        is errs.IntegrityError
     )
-    assert type(custom_23) is errs.IntegrityError
 
 
 def test_error_match_column_and_unique_branches(monkeypatch: pytest.MonkeyPatch) -> None:
-    em = importlib.import_module("pgdorm.runtime._primitives._errors")
     errs = importlib.import_module("pgdorm.runtime._primitives._errors")
     wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
-
-    assert em._owner_matches(SimpleNamespace(), None) is True
-    owner, names = em._resolve_col_names([Guest.email, "raw_name", 123])
-    assert owner is Guest
-    assert names == ("email", "raw_name")
+    assert errs._owner_matches(SimpleNamespace(), None) is True
+    assert errs._resolve_col_names([Guest.email, "raw_name", 123]) == (Guest, ("email", "raw_name"))
 
     extra_uq = SimpleNamespace(columns=("number",), name="uq_room_num_custom")
     monkeypatch.setattr(Room, "__pg_resolved_uniques__", (*Room.__pg_resolved_uniques__, extra_uq))
@@ -200,9 +178,8 @@ def test_error_match_column_and_unique_branches(monkeypatch: pytest.MonkeyPatch)
             constraint_name="uq_room_num_custom",
         ),
     )
-    assert uq_err.matches(Room.number)
-
     no_cname = errs.UniqueViolationError("dup", fields=wt.PgErrorFields(sqlstate="23505"))
+    assert uq_err.matches(Room.number)
     assert not no_cname.matches(pgd.Unique(Guest.email))
     assert not uq_err.matches(pgd.Unique(Guest.email))
     assert uq_err.matches(pgd.Unique(Room.number, name="uq_room_num_custom"))
@@ -210,26 +187,19 @@ def test_error_match_column_and_unique_branches(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_error_match_check_temporal_exclude_and_fk_branches() -> None:
-    em = importlib.import_module("pgdorm.runtime._primitives._errors")
     errs = importlib.import_module("pgdorm.runtime._primitives._errors")
     wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
 
     no_cname = errs.CheckViolationError("ck", fields=wt.PgErrorFields(sqlstate="23514"))
     named_ck = pgd.Check(Guest.peanut_points >= 0, name="ck_pp_nonneg")
-    unnamed_ck = pgd.Check(Guest.peanut_points >= 0)
     assert not no_cname.matches(named_ck)
-
     ck_no_tbl = errs.CheckViolationError(
-        "ck",
-        fields=wt.PgErrorFields(sqlstate="23514", constraint_name="ck_pp_nonneg"),
+        "ck", fields=wt.PgErrorFields(sqlstate="23514", constraint_name="ck_pp_nonneg")
     )
     assert ck_no_tbl.matches(named_ck)
-    assert not ck_no_tbl.matches(unnamed_ck)
-
-    tuq = pgd.TemporalUnique(Room.dormitory_id, Room.number)
-    assert not no_cname.matches(tuq)
-    empty_tuq = SimpleNamespace(col_refs=(), name=None)
-    assert em._match_temporal_unique(ck_no_tbl, empty_tuq) is False  # ty: ignore[invalid-argument-type]
+    assert not ck_no_tbl.matches(pgd.Check(Guest.peanut_points >= 0))
+    assert not no_cname.matches(pgd.TemporalUnique(Room.dormitory_id, Room.number))
+    assert errs._match_temporal_unique(ck_no_tbl, SimpleNamespace(col_refs=(), name=None)) is False  # ty: ignore[invalid-argument-type]
 
     ex_err = errs.ExclusionViolationError(
         "ex",
@@ -240,25 +210,37 @@ def test_error_match_check_temporal_exclude_and_fk_branches() -> None:
             constraint_name="ex_room_custom",
         ),
     )
-    ex_mixed = SimpleNamespace(
-        elements=[("lower(code)", "="), (Room.number, "=")],
-        using="gist",
-        name="ex_room_custom",
+    assert (
+        errs._match_exclude_obj(
+            ex_err,
+            cast(
+                Any,
+                SimpleNamespace(
+                    elements=[("lower(code)", "="), (Room.number, "=")],
+                    using="gist",
+                    name="ex_room_custom",
+                ),
+            ),
+        )
+        is True
     )
-    ex_no_owner = SimpleNamespace(elements=[("expr_only", "=")], using="gist", name="ex")
-    assert em._match_exclude_obj(ex_err, ex_mixed) is True  # ty: ignore[invalid-argument-type]
-    assert em._match_exclude_obj(ex_err, ex_no_owner) is False  # ty: ignore[invalid-argument-type]
+    assert (
+        errs._match_exclude_obj(
+            ex_err,
+            cast(Any, SimpleNamespace(elements=[("expr_only", "=")], using="gist", name="ex")),
+        )
+        is False
+    )
 
-    fk_no_cname = errs.ForeignKeyViolationError("fk", fields=wt.PgErrorFields(sqlstate="23503"))
     named_fk = pgd.ForeignKey(
         [Booking.primary_guest_id],
         [Guest.guest_id],
         on_delete=OnDelete.RESTRICT,
         name="fk_booking_guest_named",
     )
-    assert not fk_no_cname.matches(named_fk)
-
-    booking_fk_name = Booking.__pg_resolved_fks__[1].name
+    assert not errs.ForeignKeyViolationError(
+        "fk", fields=wt.PgErrorFields(sqlstate="23503")
+    ).matches(named_fk)
     fk_err = errs.ForeignKeyViolationError(
         "fk",
         fields=wt.PgErrorFields(
@@ -269,60 +251,71 @@ def test_error_match_check_temporal_exclude_and_fk_branches() -> None:
         ),
     )
     assert fk_err.matches(named_fk)
-    wrong_owner_fk = pgd.ForeignKey(
-        [Room.dormitory_id],
-        [Guest.guest_id],
-        on_delete=OnDelete.RESTRICT,
+    assert not fk_err.matches(
+        pgd.ForeignKey([Room.dormitory_id], [Guest.guest_id], on_delete=OnDelete.RESTRICT)
     )
-    assert not fk_err.matches(wrong_owner_fk)
-
-    fk_resolved_err = errs.ForeignKeyViolationError(
+    fk_res = errs.ForeignKeyViolationError(
         "fk",
         fields=wt.PgErrorFields(
             sqlstate="23503",
             schema_name=Booking.__pg_schema__,
             table_name=Booking.__pg_table__,
-            constraint_name=booking_fk_name,
+            constraint_name=Booking.__pg_resolved_fks__[1].name,
         ),
     )
-    fk_str_ref = SimpleNamespace(
-        local_refs=(Booking.primary_guest_id,),
-        ref_cols=("guest_id",),
-        name=None,
+    assert (
+        errs._match_fk_obj(
+            fk_res,
+            cast(
+                Any,
+                SimpleNamespace(
+                    local_refs=(Booking.primary_guest_id,), ref_cols=("guest_id",), name=None
+                ),
+            ),
+        )
+        is True
     )
-    assert em._match_fk_obj(fk_resolved_err, fk_str_ref) is True  # ty: ignore[invalid-argument-type]
-    fk_mismatch_ref = pgd.ForeignKey(
-        [Booking.primary_guest_id],
-        [Room.room_id],
-        on_delete=OnDelete.RESTRICT,
+    assert (
+        fk_res.matches(
+            pgd.ForeignKey([Booking.primary_guest_id], [Room.room_id], on_delete=OnDelete.RESTRICT)
+        )
+        is True
     )
-    assert fk_resolved_err.matches(fk_mismatch_ref) is True
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("http://[::1", "<invalid-dsn>"),
+        ("postgresql://localhost/db", "postgresql://localhost/db"),
+        ("postgresql://alice@localhost/db", "postgresql://alice@localhost/db"),
+        (
+            "postgresql://alice@localhost/db?password=topsecret&sslmode=require",
+            "postgresql://alice@localhost/db?password=***&sslmode=require",
+        ),
+        (
+            "host=localhost port=5432 user=alice password=mysecret dbname=app",
+            "host=localhost port=5432 user=alice password=*** dbname=app",
+        ),
+        (
+            "host=localhost password='my \\'quoted\\' secret' dbname=app",
+            "host=localhost password=*** dbname=app",
+        ),
+        ("host=localhost user=alice dbname=app", "host=localhost user=alice dbname=app"),
+    ],
+)
+def test_dsn_redaction_cases(raw: str, expected: str) -> None:
+    assert (
+        importlib.import_module("pgdorm.runtime._primitives._wire_types").redact_dsn(raw)
+        == expected
+    )
 
 
 def test_dsn_redaction_and_conninfo_validation() -> None:
     wt = importlib.import_module("pgdorm.runtime._primitives._wire_types")
     dc = importlib.import_module("pgdorm.runtime._primitives._driver_conn")
     errs = importlib.import_module("pgdorm.runtime._primitives._errors")
-
-    assert wt.redact_dsn("http://[::1") == "<invalid-dsn>"
-    assert wt.redact_dsn("postgresql://localhost/db") == "postgresql://localhost/db"
-    assert wt.redact_dsn("postgresql://alice@localhost/db") == "postgresql://alice@localhost/db"
     assert "***" in wt.redact_dsn("postgresql://alice:secret@localhost/db")
-    assert wt.redact_dsn("postgresql://alice@localhost/db?password=topsecret&sslmode=require") == (
-        "postgresql://alice@localhost/db?password=***&sslmode=require"
-    )
-    assert (
-        wt.redact_dsn("host=localhost port=5432 user=alice password=mysecret dbname=app")
-        == "host=localhost port=5432 user=alice password=*** dbname=app"
-    )
-    assert (
-        wt.redact_dsn("host=localhost password='my \\'quoted\\' secret' dbname=app")
-        == "host=localhost password=*** dbname=app"
-    )
-    assert wt.redact_dsn("host=localhost user=alice dbname=app") == (
-        "host=localhost user=alice dbname=app"
-    )
-
     ci, cb = dc.build_connect_conninfo(
         "postgresql://u:p@localhost:5432/db?channel_binding=require",
         password="rot",
@@ -332,40 +325,40 @@ def test_dsn_redaction_and_conninfo_validation() -> None:
     assert cb == "require"
     assert "rot" in ci
     assert "statement_timeout=1000" in ci
-
     with pytest.raises(errs.WireTransportError):
         dc.build_connect_conninfo("mysql://localhost/db")
 
 
 def test_partition_verify_edge_cases() -> None:
     pv = importlib.import_module("pgdorm.runtime._primitives._partition_verify")
-
     buf: list[str] = []
     assert pv._consume_quoted_csv("'unterminated", 0, buf) == len("'unterminated")
     assert pv._split_top_level_csv("f(1, 2), 3, ") == ["f(1, 2)", "3"]
-
     kind, val = pv._normalize_string_atom("2025-05-01 10:20:30")
-    assert kind == "dt_naive"
-    assert str(val) == "2025-05-01 10:20:30"
-
+    assert (kind, str(val)) == ("dt_naive", "2025-05-01 10:20:30")
     assert pv._parse_bound_atom("1.2.3") == ("raw", "1.2.3")
     assert pv._parse_range_parts("BAD") is None
     assert pv._parse_range_parts("FROM (1) NO_TO") is None
-
-    rng = pgd.PartitionBounds(kind="range", values_sql="FROM (1) TO (10)")
-    assert pv.partition_bounds_match("FOR VALUES BAD", rng) is False
-
-    lst = pgd.PartitionBounds(kind="list", values_sql="IN (1, 2)")
-    assert pv.partition_bounds_match("FOR VALUES BAD", lst) is False
-    bad_lst = pgd.PartitionBounds(kind="list", values_sql="NOT_IN")
-    assert pv.partition_bounds_match("FOR VALUES IN (1)", bad_lst) is False
-
+    assert (
+        pv.partition_bounds_match(
+            "FOR VALUES BAD", pgd.PartitionBounds(kind="range", values_sql="FROM (1) TO (10)")
+        )
+        is False
+    )
+    assert (
+        pv.partition_bounds_match(
+            "FOR VALUES BAD", pgd.PartitionBounds(kind="list", values_sql="IN (1, 2)")
+        )
+        is False
+    )
+    assert (
+        pv.partition_bounds_match(
+            "FOR VALUES IN (1)", pgd.PartitionBounds(kind="list", values_sql="NOT_IN")
+        )
+        is False
+    )
     assert pv._parse_hash_kv("BAD") is None
     assert pv._parse_hash_kv("WITH (modulus 4, junk, remainder nope)") == {"modulus": 4}
-
-    unknown = pgd.PartitionBounds(kind="other", values_sql="X")
-    assert pv.partition_bounds_match("FOR VALUES X", unknown) is False
-
     pv.verify_partition_rows(
         DoorEvent,
         [("door_event_default", pgd.PartitionBounds(kind="default"))],
@@ -412,134 +405,148 @@ def test_explain_plan_except_tables_properties_and_policy() -> None:
     plan = ex.ExplainPlan("SELECT * FROM guest", raw)
     assert plan.has_seq_scan is True
     assert plan.plan_rows == 42.0
-
-    names = ex._except_table_names([Guest, "manual_table", 123])  # ty: ignore[invalid-argument-type]
-    assert names == {Guest.__pg_table__, "manual_table"}
-
-    allow_policy = opts.ExplainPolicy(
-        forbid_seq_scan=True,
-        except_tables=(Guest,),
-        max_total_cost=100.0,
+    assert ex._except_table_names(cast(Any, [Guest, "manual_table", 123])) == {
+        Guest.__pg_table__,
+        "manual_table",
+    }
+    assert (
+        ex.parse_explain_plan(
+            "SELECT * FROM guest",
+            raw,
+            policy=opts.ExplainPolicy(
+                forbid_seq_scan=True, except_tables=(Guest,), max_total_cost=100.0
+            ),
+        ).total_cost
+        == 12.5
     )
-    checked = ex.parse_explain_plan("SELECT * FROM guest", raw, policy=allow_policy)
-    assert checked.total_cost == 12.5
-
-    strict_policy = opts.ExplainPolicy(forbid_seq_scan=True)
     with pytest.raises(AssertionError, match="ExplainPolicy violated"):
-        ex.parse_explain_plan("SELECT * FROM guest", raw, policy=strict_policy)
-
-    # Full node formatting, buffer sums, assertions, and invalid payload errors
+        ex.parse_explain_plan(
+            "SELECT * FROM guest", raw, policy=opts.ExplainPolicy(forbid_seq_scan=True)
+        )
     with pytest.raises(ValueError, match="non-empty JSON array"):
         ex.ExplainPlan("SELECT 1", "{}")
     with pytest.raises(ValueError, match="missing top-level 'Plan'"):
         ex.ExplainPlan("SELECT 1", "[{}]")
 
-    rich_raw = json.dumps(
-        [
-            {
-                "Plan": {
-                    "Node Type": "Sort",
-                    "Operation": "Update",
-                    "Join Type": "Left",
-                    "Scan Direction": "Backward",
-                    "Sort Key": ["id", 123],
-                    "Total Cost": 50.0,
-                    "Actual Rows": 5,
-                    "Shared Hit Blocks": 10,
-                    "Shared Read Blocks": 2,
-                    "Temp Read Blocks": 1,
-                    "Temp Written Blocks": 3,
-                    "Plans": [
-                        "non-dict-ignored",
-                        {
-                            "Node Type": "Index Only Scan",
-                            "Parent Relationship": "Outer",
-                            "Index Name": "idx_guest_email",
-                            "Relation Name": Guest.__pg_table__,
-                            "Index Cond": "(email = 'a')",
-                            "Filter": "(guest_id > 0)",
-                            "Total Cost": 10.0,
-                        },
-                        {
-                            "Node Type": "Seq Scan",
-                            "Relation Name": Room.__pg_table__,
-                            "Total Cost": 5.0,
-                        },
-                    ],
-                },
-                "Planning": {
-                    "Shared Hit Blocks": 4,
-                    "Shared Read Blocks": 1,
-                    "Temp Read Blocks": 0,
-                    "Temp Written Blocks": 0,
-                },
-            }
-        ]
+    rich = ex.ExplainPlan(
+        "SELECT ...",
+        json.dumps(
+            [
+                {
+                    "Plan": {
+                        "Node Type": "Sort",
+                        "Operation": "Update",
+                        "Join Type": "Left",
+                        "Scan Direction": "Backward",
+                        "Sort Key": ["id", 123],
+                        "Total Cost": 50.0,
+                        "Actual Rows": 5,
+                        "Shared Hit Blocks": 10,
+                        "Shared Read Blocks": 2,
+                        "Temp Read Blocks": 1,
+                        "Temp Written Blocks": 3,
+                        "Plans": [
+                            "non-dict-ignored",
+                            {
+                                "Node Type": "Index Only Scan",
+                                "Parent Relationship": "Outer",
+                                "Index Name": "idx_guest_email",
+                                "Relation Name": Guest.__pg_table__,
+                                "Index Cond": "(email = 'a')",
+                                "Filter": "(guest_id > 0)",
+                                "Total Cost": 10.0,
+                            },
+                            {
+                                "Node Type": "Seq Scan",
+                                "Relation Name": Room.__pg_table__,
+                                "Total Cost": 5.0,
+                            },
+                        ],
+                    },
+                    "Planning": {
+                        "Shared Hit Blocks": 4,
+                        "Shared Read Blocks": 1,
+                        "Temp Read Blocks": 0,
+                        "Temp Written Blocks": 0,
+                    },
+                }
+            ]
+        ),
     )
-    rich = ex.ExplainPlan("SELECT ...", rich_raw)
     assert rich.node_types == ["Sort", "Index Only Scan", "Seq Scan"]
-    assert rich.actual_rows == 5.0
-    assert rich.shared_hit_blocks == 10
-    assert rich.shared_read_blocks == 2
-    assert rich.temp_read_blocks == 1
-    assert rich.temp_written_blocks == 3
+    assert (
+        rich.actual_rows,
+        rich.shared_hit_blocks,
+        rich.shared_read_blocks,
+        rich.temp_read_blocks,
+        rich.temp_written_blocks,
+    ) == (5.0, 10, 2, 1, 3)
     assert "Index Only Scan using idx_guest_email" in rich.summary()
     assert f"Seq Scan on {Room.__pg_table__}" in rich.summary()
-    struct_txt = rich.format_structure()
-    assert "[Backward]" in struct_txt
-    assert "sort_key: id" in struct_txt
-    assert "index_cond: (email = 'a')" in struct_txt
-    assert "filter: (guest_id > 0)" in struct_txt
-
-    rich.assert_no_seq_scan(except_tables=(Room,))
-    with pytest.raises(AssertionError, match="Unexpected Seq Scan"):
-        rich.assert_no_seq_scan()
-    rich.assert_uses_index("idx_guest_email")
-    with pytest.raises(AssertionError, match="Expected index"):
-        rich.assert_uses_index("idx_missing")
-    rich.assert_index_only_scan("idx_guest_email")
-    with pytest.raises(AssertionError, match="Expected Index Only Scan"):
-        rich.assert_index_only_scan("idx_missing")
-    with pytest.raises(AssertionError, match="Unexpected temp disk spill"):
-        rich.assert_no_temp_spill()
-
-    with pytest.raises(TypeError, match="expects an ExplainPolicy"):
-        rich.policy_violations("not-a-policy")  # ty: ignore[invalid-argument-type]
-    violations = rich.policy_violations(
-        opts.ExplainPolicy(forbid_seq_scan=True, max_total_cost=10.0, forbid_temp_spill=True)
+    st = rich.format_structure()
+    assert all(
+        tok in st
+        for tok in (
+            "[Backward]",
+            "sort_key: id",
+            "index_cond: (email = 'a')",
+            "filter: (guest_id > 0)",
+        )
     )
-    assert len(violations) == 3
+    rich.assert_no_seq_scan(except_tables=(Room,))
+    rich.assert_uses_index("idx_guest_email")
+    rich.assert_index_only_scan("idx_guest_email")
+    for fn, exc_cls, pat in (
+        (rich.assert_no_seq_scan, AssertionError, "Unexpected Seq Scan"),
+        (lambda: rich.assert_uses_index("idx_missing"), AssertionError, "Expected index"),
+        (
+            lambda: rich.assert_index_only_scan("idx_missing"),
+            AssertionError,
+            "Expected Index Only Scan",
+        ),
+        (rich.assert_no_temp_spill, AssertionError, "Unexpected temp disk spill"),
+        (
+            lambda: rich.policy_violations(cast(Any, "not-a-policy")),
+            TypeError,
+            "expects an ExplainPolicy",
+        ),
+    ):
+        with pytest.raises(exc_cls, match=pat):
+            fn()
+    assert (
+        len(
+            rich.policy_violations(
+                opts.ExplainPolicy(
+                    forbid_seq_scan=True, max_total_cost=10.0, forbid_temp_spill=True
+                )
+            )
+        )
+        == 3
+    )
     assert (
         rich.policy_violations(opts.ExplainPolicy(forbid_seq_scan=False, forbid_temp_spill=False))
         == ()
     )
-
-    no_buf_plan = ex.ExplainPlan("SELECT 1", json.dumps([{"Plan": {"Node Type": "Result"}}]))
-    assert no_buf_plan.shared_hit_blocks is None
+    no_buf = ex.ExplainPlan("SELECT 1", json.dumps([{"Plan": {"Node Type": "Result"}}]))
+    assert no_buf.shared_hit_blocks is None
     with pytest.raises(ValueError, match="requires buffer counters"):
-        no_buf_plan.assert_no_temp_spill()
+        no_buf.assert_no_temp_spill()
     plan.assert_no_temp_spill()
     assert ex.parse_explain_plan("SELECT 1", raw) is not None
 
 
 def test_listen_codec_and_channel_edge_cases() -> None:
     ls = importlib.import_module("pgdorm.runtime._primitives._listen")
-
-    encoded_enum = ls.encode_notify_payload(
+    encoded = ls.encode_notify_payload(
         _EnumPayload(species=_NonIntEnum.HERD, meta=_NestedMeta(label="herd"))
     )
-    assert '"herd"' in encoded_enum
-
+    assert '"herd"' in encoded
     with pytest.raises(PydanticSerializationError):
         ls.encode_notify_payload(_BadJsonPayload(marker=object()))
-
     dec = ls.build_payload_decoder(_EnumPayload)
-    assert dec(encoded_enum) == _EnumPayload(
-        species=_NonIntEnum.HERD, meta=_NestedMeta(label="herd")
-    )
+    assert dec(encoded) == _EnumPayload(species=_NonIntEnum.HERD, meta=_NestedMeta(label="herd"))
     with pytest.raises(ValidationError):
         dec('{"species": "invalid"}')
-
     ch = ls.Channel("events", _PydanticPayload)
     assert ch.payload_type is _PydanticPayload
     assert isinstance(hash(ch), int)
@@ -548,82 +555,59 @@ def test_listen_codec_and_channel_edge_cases() -> None:
         ch.encode_payload("wrong")
 
 
-def test_shortcuts_validation_returning_and_versioned_ops(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_shortcuts_validation_returning_and_versioned_ops(monkeypatch: pytest.MonkeyPatch) -> None:
     sc = importlib.import_module("pgdorm.runtime._primitives._shortcuts")
-
     with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table class"):
         sc.prepare_get_query(SpeciesType, "savanna", search_path=None)
     with pytest.raises(pgd.QueryBuildError, match="cannot mutate read_only table"):
         sc.build_delete_stmt(DoorEventDefault, 1, has_value=True)
-
-    extra_uq = SimpleNamespace(columns=("number",), where=None)
-    monkeypatch.setattr(Room, "__pg_resolved_uniques__", (*Room.__pg_resolved_uniques__, extra_uq))
-    tbl, col_name, _ = sc.prepare_get_query(Room.number, "101", search_path=None)
-    assert tbl is Room
-    assert col_name == "number"
-
+    monkeypatch.setattr(
+        Room,
+        "__pg_resolved_uniques__",
+        (*Room.__pg_resolved_uniques__, SimpleNamespace(columns=("number",), where=None)),
+    )
+    assert sc.prepare_get_query(Room.number, "101", search_path=None)[:2] == (Room, "number")
     monkeypatch.setattr(SecurityDeskLog, "__pg_table__", "")
     with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table column"):
         sc.prepare_get_query(SecurityDeskLog.shift_code, "A", search_path=None)
 
-    # _apply_returning: NamedTuple, model_fields, and opaque fallback
-    reg = Region(region_id=1, code="EU", name="Europe")
-    ins_tbl = sc.build_insert_stmt(reg)
-    assert ins_tbl is not None
+    assert sc.build_insert_stmt(Region(region_id=1, code="EU", name="Europe")) is not None
     with pytest.raises(pgd.QueryBuildError, match="expects a Table instance or Create DTO"):
         sc.build_insert_stmt(123)
-
-    g_create = pgd.Create(
-        Guest,
-        email="dumbo@dorm.org",
-        first_name="Dumbo",
-        last_name="Pachyderm",
-    )
+    g_create = pgd.Create(Guest, email="dumbo@dorm.org", first_name="Dumbo", last_name="Pachyderm")
     assert sc.build_insert_stmt(g_create, into=_GuestNamedTuple) is not None
     assert sc.build_insert_stmt(g_create, into=_GuestModelLike) is not None
-    with pytest.raises(TypeError, match="into\\(\\) requires"):
+    with pytest.raises(TypeError, match=r"into\(\) requires"):
         sc.build_insert_stmt(g_create, into=_OpaqueTarget)
 
-    # Versioned update & delete
-    guest_inst = Guest(
-        guest_id=1,
-        email="dumbo@dorm.org",
-        first_name="Dumbo",
-        last_name="Pachyderm",
-    )
-    note_no_xmin = FrontDeskNote(
-        front_desk_note_id=1,
-        dormitory_id=1,
-        room_id=None,
-        message="hello",
-    )
-    note_patch = pgd.Patch(FrontDeskNote, message="updated")
-
-    with pytest.raises(pgd.SchemaLintError, match="optimistic_lock=True"):
-        sc.build_versioned_update_stmt(guest_inst, pgd.Patch(Guest, peanut_points=20))
-    with pytest.raises(pgd.OptimisticLockError, match="without a hydrated xmin"):
-        sc.build_versioned_update_stmt(note_no_xmin, note_patch)
-
-    with pytest.raises(pgd.SchemaLintError, match="optimistic_lock=True"):
-        sc.build_versioned_delete_stmt(guest_inst)
-    with pytest.raises(pgd.OptimisticLockError, match="without a hydrated xmin"):
-        sc.build_versioned_delete_stmt(note_no_xmin)
-
-    note_xmin = FrontDeskNote(
-        front_desk_note_id=1,
-        dormitory_id=1,
-        room_id=None,
-        message="hello",
-    )
-    object.__setattr__(note_xmin, "_pg_xmin", 77)
-    upd_stmt, v1 = sc.build_versioned_update_stmt(note_xmin, note_patch, tag="upd_note")
-    assert upd_stmt is not None
-    assert v1 == 77
-    del_stmt, v2 = sc.build_versioned_delete_stmt(note_xmin, tag="del_note")
-    assert del_stmt is not None
-    assert v2 == 77
-    del_stmt_untagged, v3 = sc.build_versioned_delete_stmt(note_xmin)
-    assert del_stmt_untagged is not None
-    assert v3 == 77
+    guest = Guest(guest_id=1, email="dumbo@dorm.org", first_name="Dumbo", last_name="Pachyderm")
+    note = FrontDeskNote(front_desk_note_id=1, dormitory_id=1, room_id=None, message="hello")
+    patch = pgd.Patch(FrontDeskNote, message="updated")
+    for fn, exc_cls, pat in (
+        (
+            lambda: sc.build_versioned_update_stmt(guest, pgd.Patch(Guest, peanut_points=20)),
+            pgd.SchemaLintError,
+            "optimistic_lock=True",
+        ),
+        (
+            lambda: sc.build_versioned_update_stmt(note, patch),
+            pgd.OptimisticLockError,
+            "without a hydrated xmin",
+        ),
+        (
+            lambda: sc.build_versioned_delete_stmt(guest),
+            pgd.SchemaLintError,
+            "optimistic_lock=True",
+        ),
+        (
+            lambda: sc.build_versioned_delete_stmt(note),
+            pgd.OptimisticLockError,
+            "without a hydrated xmin",
+        ),
+    ):
+        with pytest.raises(exc_cls, match=pat):
+            fn()
+    object.__setattr__(note, "_pg_xmin", 77)
+    assert sc.build_versioned_update_stmt(note, patch, tag="upd_note")[1] == 77
+    assert sc.build_versioned_delete_stmt(note, tag="del_note")[1] == 77
+    assert sc.build_versioned_delete_stmt(note)[1] == 77

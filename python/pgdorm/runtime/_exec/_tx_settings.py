@@ -269,7 +269,7 @@ class _TxContext[TxT: ReadTransaction]:
     ) -> None:
         tx = self._tx
         if tx is None:
-            return
+            return  # pragma: no cover  # _TxContext.__aexit__ called without prior __aenter__
         try:
             if exc_type is not None:
                 try:
