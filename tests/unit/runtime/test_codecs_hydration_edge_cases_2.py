@@ -656,3 +656,27 @@ def test_pg_codecs_copy_and_array_fastpath_edge_cases() -> None:
     # _fast_native_array non-native element fallback (e.g., int mixed into float8[])
     res_f8 = codecs_mod.normalize_param([1.5, 2], oids_mod.OID_FLOAT8_ARRAY)
     assert res_f8 == [1.5, 2.0]
+
+
+@pytest.mark.unit
+def test_unrolled_plain_slot_ctors() -> None:
+    hydrate_mod = importlib.import_module("pgdorm.runtime._primitives._hydrate")
+
+    class _S4:
+        __slots__ = ("a", "b", "c", "d")
+
+    class _S5:
+        __slots__ = ("a", "b", "c", "d", "e")
+
+    class _S6:
+        __slots__ = ("a", "b", "c", "d", "e", "f")
+
+    class _S7:
+        __slots__ = ("a", "b", "c", "d", "e", "f", "g")
+
+    for cls in (_S4, _S5, _S6, _S7):
+        setters = tuple(getattr(cls, s).__set__ for s in cls.__slots__)
+        ctor = hydrate_mod._make_ctor_plain(cls, setters, ())
+        vals = tuple(range(len(cls.__slots__)))
+        obj = ctor(vals)
+        assert tuple(getattr(obj, s) for s in cls.__slots__) == vals

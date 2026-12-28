@@ -458,11 +458,95 @@ def _make_ctor_post(
     return _ctor_post
 
 
+type _SlotSetter = Callable[[object, object], None]
+type _RowCtor = Callable[[Sequence[object]], object]
+
+
+def _make_unrolled_ctor_4(cls: type[object], setters: tuple[_SlotSetter, ...]) -> _RowCtor:
+    _new = object.__new__
+    s0, s1, s2, s3 = setters
+
+    def _c(vals: Sequence[object]) -> object:
+        v0, v1, v2, v3 = vals
+        obj = _new(cls)
+        s0(obj, v0)
+        s1(obj, v1)
+        s2(obj, v2)
+        s3(obj, v3)
+        return obj
+
+    return _c
+
+
+def _make_unrolled_ctor_5(cls: type[object], setters: tuple[_SlotSetter, ...]) -> _RowCtor:
+    _new = object.__new__
+    s0, s1, s2, s3, s4 = setters
+
+    def _c(vals: Sequence[object]) -> object:
+        v0, v1, v2, v3, v4 = vals
+        obj = _new(cls)
+        s0(obj, v0)
+        s1(obj, v1)
+        s2(obj, v2)
+        s3(obj, v3)
+        s4(obj, v4)
+        return obj
+
+    return _c
+
+
+def _make_unrolled_ctor_6(cls: type[object], setters: tuple[_SlotSetter, ...]) -> _RowCtor:
+    _new = object.__new__
+    s0, s1, s2, s3, s4, s5 = setters
+
+    def _c(vals: Sequence[object]) -> object:
+        v0, v1, v2, v3, v4, v5 = vals
+        obj = _new(cls)
+        s0(obj, v0)
+        s1(obj, v1)
+        s2(obj, v2)
+        s3(obj, v3)
+        s4(obj, v4)
+        s5(obj, v5)
+        return obj
+
+    return _c
+
+
+def _make_unrolled_ctor_7(cls: type[object], setters: tuple[_SlotSetter, ...]) -> _RowCtor:
+    _new = object.__new__
+    s0, s1, s2, s3, s4, s5, s6 = setters
+
+    def _c(vals: Sequence[object]) -> object:
+        v0, v1, v2, v3, v4, v5, v6 = vals
+        obj = _new(cls)
+        s0(obj, v0)
+        s1(obj, v1)
+        s2(obj, v2)
+        s3(obj, v3)
+        s4(obj, v4)
+        s5(obj, v5)
+        s6(obj, v6)
+        return obj
+
+    return _c
+
+
+_UNROLLED_CTORS: dict[int, Callable[[type[object], tuple[_SlotSetter, ...]], _RowCtor]] = {
+    4: _make_unrolled_ctor_4,
+    5: _make_unrolled_ctor_5,
+    6: _make_unrolled_ctor_6,
+    7: _make_unrolled_ctor_7,
+}
+
+
 def _make_ctor_plain(
     table_cls: type[object],
     setters: tuple[Callable[[object, object], None], ...],
     meta_inits: tuple[_MetaInit, ...],
 ) -> Callable[[Sequence[object]], object]:
+    if not meta_inits and (unrolled := _UNROLLED_CTORS.get(len(setters))) is not None:
+        return unrolled(table_cls, setters)
     _new = object.__new__
 
     def _ctor_plain(vals: Sequence[object]) -> object:

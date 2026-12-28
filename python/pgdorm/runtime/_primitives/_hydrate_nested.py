@@ -4,6 +4,7 @@ import dataclasses
 from collections.abc import Callable
 from enum import Enum
 from functools import lru_cache
+from operator import itemgetter
 from typing import Protocol, runtime_checkable
 
 from pgdorm.model import Table, TableInfo, TypeTable
@@ -388,8 +389,7 @@ def compile_field_eval(
 ) -> _EvalFn:
     """Compile a pre-bound evaluator for a single nested plan field specification."""
     if isinstance(spec, int):
-        idx = spec
-        return lambda row: row[idx]
+        return itemgetter(spec)
     if isinstance(spec, tuple) and spec:
         if spec[0] == "include":
             return compile_include_eval(spec[1], apply_post, as_pydantic_dict=as_pydantic_dict)
@@ -413,6 +413,26 @@ def _make_presence_guard(model_cls: type[object], optional: bool) -> Callable[[]
     return _raise_null
 
 
+def _build_plain_node_eval(
+    plain_indices: list[int],
+    presence_indices: tuple[int, ...],
+    on_all_null: Callable[[], object] | None,
+    check_all_none_vals: bool,
+    ctor: _ItemCtor,
+) -> _EvalFn:
+    row_getter = itemgetter(plain_indices[0], plain_indices[1], *plain_indices[2:])
+
+    def _eval_plain(row: _Row) -> object:
+        if on_all_null is not None and all(row[i] is None for i in presence_indices):
+            return on_all_null()
+        vals = row_getter(row)
+        if check_all_none_vals and all(v is None for v in vals):
+            return None
+        return ctor(vals)
+
+    return _eval_plain
+
+
 def _compile_node(
     node: tuple[object, ...],
     unpack_fn: _UnpackFn,
@@ -422,27 +442,34 @@ def _compile_node(
 ) -> _EvalFn:
     model_cls, kind, optional, presence_indices, fields = unpack_fn(node)
     field_names = tuple(fn for fn, _ in fields)
-    child_as_dict = as_pydantic_dict and kind != "table" and is_pydantic_row_model(model_cls)
-    field_evals = tuple(
-        compile_field_eval(spec, unpack_fn, apply_post, as_pydantic_dict=child_as_dict)
-        for _, spec in fields
-    )
     ctor = (
         _build_table_ctor(model_cls, field_names)
         if kind == "table"
         else _build_model_ctor(model_cls, field_names, as_pydantic_dict=as_pydantic_dict)
     )
-    check_all_none_vals = optional and kind != "table" and bool(field_evals)
+    check_all_none_vals = optional and kind != "table" and bool(fields)
     on_all_null = (
         _make_presence_guard(model_cls, optional)
         if presence_indices and (optional or kind == "table")
         else None
     )
 
+    plain_indices = [spec for _, spec in fields if isinstance(spec, int)]
+    if len(plain_indices) == len(fields) and len(plain_indices) >= 2:
+        return _build_plain_node_eval(
+            plain_indices, presence_indices, on_all_null, check_all_none_vals, ctor
+        )
+
+    child_as_dict = as_pydantic_dict and kind != "table" and is_pydantic_row_model(model_cls)
+    field_evals = tuple(
+        compile_field_eval(spec, unpack_fn, apply_post, as_pydantic_dict=child_as_dict)
+        for _, spec in fields
+    )
+
     def _eval(row: _Row) -> object:
         if on_all_null is not None and all(row[i] is None for i in presence_indices):
             return on_all_null()
-        vals = tuple(ev(row) for ev in field_evals)
+        vals = tuple([ev(row) for ev in field_evals])
         if check_all_none_vals and all(v is None for v in vals):
             return None
         return ctor(vals)
