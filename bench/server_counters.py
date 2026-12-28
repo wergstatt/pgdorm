@@ -26,42 +26,42 @@ def _ps_comm(pid: int) -> str:
         return ""
 
 
-def _discover_native_pg_pids(dsn: str) -> tuple[int, ...]:
-    """Return all local native postgres PIDs if the DSN points to a user-owned macOS postgres."""
+def _discover_native_postmaster_pid(dsn: str) -> int | None:
+    """Return the local native postgres postmaster PID if reachable and readable."""
     try:
         psycopg = importlib.import_module("psycopg")
         with psycopg.connect(dsn, autocommit=True) as conn, conn.cursor() as cur:
             cur.execute("SELECT pg_backend_pid()")
             row = cur.fetchone()
             if not row:
-                return ()
+                return None
             backend_pid = int(row[0])
             if read_pid_instructions(backend_pid) is None:
-                return ()
+                return None
             if "postgres" not in _ps_comm(backend_pid).lower():
-                return ()
-            cur.execute("SELECT pid FROM pg_stat_activity WHERE pid IS NOT NULL")
-            pids = {int(r[0]) for r in cur.fetchall()}
-    except Exception:  # noqa: BLE001 — optional best-effort probe
-        return ()
-
-    # Include postmaster parent and any auxiliary children sharing the same postmaster.
-    try:
+                return None
         ppid_out = subprocess.check_output(
             ["ps", "-p", str(backend_pid), "-o", "ppid="], text=True
         ).strip()
         ppid = int(ppid_out)
         if ppid > 1 and "postgres" in _ps_comm(ppid).lower():
-            pids.add(ppid)
-            ps_all = subprocess.check_output(["ps", "-axo", "pid=,ppid="], text=True)
-            for line in ps_all.splitlines():
-                parts = line.split()
-                if len(parts) == 2 and int(parts[1]) == ppid:
-                    pids.add(int(parts[0]))
+            return ppid
+    except Exception:  # noqa: BLE001 — optional best-effort probe
+        return None
+    return None
+
+
+def _live_tree_pids(postmaster_pid: int) -> tuple[int, ...]:
+    pids = {postmaster_pid}
+    try:
+        ps_all = subprocess.check_output(["ps", "-axo", "pid=,ppid="], text=True)
+        for line in ps_all.splitlines():
+            parts = line.split()
+            if len(parts) == 2 and int(parts[1]) == postmaster_pid:
+                pids.add(int(parts[0]))
     except OSError, ValueError, subprocess.CalledProcessError:
         pass
-
-    return tuple(sorted(p for p in pids if read_pid_instructions(p) is not None))
+    return tuple(sorted(pids))
 
 
 def _matches_vm_comm(comm: str) -> bool:
@@ -100,21 +100,29 @@ def _discover_vm_pids() -> tuple[int, ...]:
 class ServerInstructionReader:
     """Read retired hardware CPU instructions for a local PostgreSQL server or Docker Linux VM."""
 
-    __slots__ = ("_pids",)
+    __slots__ = ("_pids", "_postmaster_pid")
 
     def __init__(self, dsn: str) -> None:
         host = (urlparse(dsn).hostname or "127.0.0.1").lower()
         if not has_hw_counters() or host not in _LOCAL_HOSTS:
+            self._postmaster_pid: int | None = None
             self._pids: tuple[int, ...] = ()
             return
-        native = _discover_native_pg_pids(dsn)
-        self._pids = native or _discover_vm_pids()
+        self._postmaster_pid = _discover_native_postmaster_pid(dsn)
+        self._pids = () if self._postmaster_pid is not None else _discover_vm_pids()
 
     @property
     def active(self) -> bool:
-        return bool(self._pids)
+        return self._postmaster_pid is not None or bool(self._pids)
 
     def read_instructions(self) -> int | None:
+        if self._postmaster_pid is not None:
+            total = 0
+            for pid in _live_tree_pids(self._postmaster_pid):
+                val = read_pid_instructions(pid)
+                if val is not None:
+                    total += val
+            return total
         if not self._pids:
             return None
         total = 0
