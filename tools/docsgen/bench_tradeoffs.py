@@ -21,14 +21,13 @@ TRADEOFF_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="point_lookup",
         slug="point-lookup",
-        number=4,
+        number=5,
         title="Single-Row Point Lookup",
         short_title="Point Lookup",
         chart="bench-point-lookup.svg",
         blurb=(
-            "1 single-row PK lookup: compares `pgd.prepare()` (1 RTT, ahead of Rust `SeaORM`, "
-            "`Oxyde`, `SQLAlchemy 2`, and `SQLModel` at 1 ms/RTT) and fresh ad-hoc AST "
-            "compilation against lightweight peers."
+            "1 single-row PK lookup: compares `pgd.prepare()` (1 RTT) and fresh ad-hoc AST "
+            "compilation against lightweight Python peers."
         ),
         methods=("point_lookup_guests",),
         pgdorm_extra_methods=("point_lookup_guests_prepared",),
@@ -99,7 +98,7 @@ def render_point_lookup_chart(
     return render_single_chart(
         ChartSpec(
             aria_label="Single-row ad-hoc point lookups total CPU instructions across ORMs.",
-            title=f"10. Single-Row Ad-Hoc Point Lookups ({n} PKs) — Total CPU: Client + PG",
+            title=f"5. Single-Row Ad-Hoc Point Lookups ({n} PKs) — Total CPU: Client + PG",
             subtitle=(
                 "Fresh un-prepared query per row: per-call AST compilation vs lightweight peers"
             ),

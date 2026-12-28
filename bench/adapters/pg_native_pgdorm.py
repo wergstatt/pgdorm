@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
+from functools import cache
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -113,6 +114,26 @@ _LATEST_TARIFF_STMT = (
     .distinct(TariffQuote.site_num)
     .order_by(TariffQuote.site_num.asc(), TariffQuote.effective_at.desc())
 )
+
+
+@cache
+def _prep_keyset_pair(page_size: int) -> tuple[Any, Any]:
+    from bench.adapters.pgdorm_adapter import DoorEvent
+
+    first = pgd.prepare(
+        pgd.select(DoorEvent)
+        .order_by(DoorEvent.recorded_at.desc(), DoorEvent.door_event_id.desc())
+        .limit(page_size)
+    )
+    nxt = pgd.prepare(
+        lambda ts, eid: (
+            pgd.select(DoorEvent)
+            .order_by(DoorEvent.recorded_at.desc(), DoorEvent.door_event_id.desc())
+            .seek_after(ts, eid)
+            .limit(page_size)
+        )
+    )
+    return first, nxt
 
 
 class PgdormNativeMixin:
@@ -255,8 +276,6 @@ class PgdormNativeMixin:
         return out
 
     async def keyset_paginate_events_prepared(self, pages: int, page_size: int) -> list[int]:
-        from bench.adapters.pgdorm_adapter import _prep_keyset_pair
-
         assert self._pool is not None
         prep_first, prep_next = _prep_keyset_pair(page_size)
         out: list[int] = []

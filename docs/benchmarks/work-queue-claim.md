@@ -1,4 +1,4 @@
-# 15 · SKIP LOCKED Job Queue Claim (`work_queue_claim`)
+# 16 · SKIP LOCKED Job Queue Claim (`work_queue_claim`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 8 · Transactions, Locks & Queue](../story/08_transactions_locks_queue.md)
 

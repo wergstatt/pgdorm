@@ -1,17 +1,17 @@
-# Package & Wheel Footprint (6 Python ORMs)
+# Package & Wheel Footprint (7 Python ORMs)
 
 How much code and how many transitive packages does each ORM pull into a clean PostgreSQL application environment?
 
 > [!NOTE]
-> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`pgdorm[binary]`, `sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` itself ships as a single `0.90 MiB` universal pure-Python `py3-none-any` wheel (compiler, migrations, SQL AST branch coverage, testing toolkit, and CodeGraph included) built on three ecosystem pillars: `psycopg`, `pydantic`, and lazy-loaded `typer` CLIs. Rust `SeaORM` is excluded because it is distributed as a Cargo crate rather than a Python wheel.
+> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`pgdorm[binary]`, `sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` itself ships as a single `0.90 MiB` universal pure-Python `py3-none-any` wheel (compiler, migrations, SQL AST branch coverage, testing toolkit, and CodeGraph included) built on three ecosystem pillars: `psycopg`, `pydantic`, and lazy-loaded `typer` CLIs.
 
 ## Compressed Wheel Download Size
 
-![Compressed wheel download footprint across 6 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)
+![Compressed wheel download footprint across 7 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)
 
 ## Unpacked On-Disk Install Size
 
-![Unpacked on-disk install footprint across 6 Python ORMs](../assets/art/diagrams/bench-footprint-unpacked.svg)
+![Unpacked on-disk install footprint across 7 Python ORMs](../assets/art/diagrams/bench-footprint-unpacked.svg)
 
 ## Summary Comparison
 

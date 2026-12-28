@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from functools import cache
 from typing import Annotated, Any
 
 import pgdorm as pgd
@@ -104,24 +103,6 @@ BENCH_ERD_TABLES: tuple[type[pgd.Table], ...] = (
     RateFeed,
     FrontDeskNote,
 )
-
-
-@cache
-def _prep_keyset_pair(page_size: int) -> tuple[Any, Any]:
-    first = pgd.prepare(
-        pgd.select(DoorEvent)
-        .order_by(DoorEvent.recorded_at.desc(), DoorEvent.door_event_id.desc())
-        .limit(page_size)
-    )
-    nxt = pgd.prepare(
-        lambda ts, eid: (
-            pgd.select(DoorEvent)
-            .order_by(DoorEvent.recorded_at.desc(), DoorEvent.door_event_id.desc())
-            .seek_after(ts, eid)
-            .limit(page_size)
-        )
-    )
-    return first, nxt
 
 
 _PREP_BOOKING = pgd.prepare(

@@ -1,4 +1,4 @@
-# 7 · M:N Junction & Nested Pydantic DTO (`nested_m2m_api`)
+# 8 · M:N Junction & Nested Pydantic DTO (`nested_m2m_api`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 5 · Group Bookings & Folios](../story/05_joins_and_folios.md)
 

@@ -1,4 +1,4 @@
-# 3 · Bulk OLTP Read & Slotted Memory (`bulk_read_oltp`)
+# 4 · Bulk OLTP Read & Slotted Memory (`bulk_read_oltp`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 1 · First Check-In](../story/01_hello_dorm.md)
 

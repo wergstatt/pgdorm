@@ -401,13 +401,14 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
                 },
             },
             "bulk_read_oltp": {"work": work, "memory": mem, "wire": w},
-            "api_json": {
+            "bulk_update": {"work": work, "memory": mem, "wire": w},
+            "keyset_pagination": {
                 "work": work,
                 "memory": mem,
                 "wire": w,
-                "pydantic_variant": {"work": work, "memory": mem, "wire": w},
+                "prepared_variant": {"work": work, "memory": mem, "wire": w},
             },
-            "split_load": {"work": work, "memory": mem, "wire": w},
+            "rich_types_codec": {"work": work, "memory": mem, "wire": w},
             "staging_merge": {"work": work, "memory": mem, "wire": w},
         }
 
@@ -428,6 +429,10 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
         "scale": {
             "name": "full",
             "oltp_rows": 10_000,
+            "bulk_update_rows": 2_000,
+            "keyset_pages": 10,
+            "keyset_page_size": 50,
+            "rich_rows": 2_000,
             "json_rows": 2_000,
             "split_parents": 200,
             "split_children_per_parent": 10,
@@ -443,16 +448,17 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
         "scenario_order": [
             "pipeline_tx",
             "bulk_insert",
+            "bulk_update",
             "bulk_read_oltp",
-            "api_json",
-            "split_load",
+            "keyset_pagination",
             "staging_merge",
+            "rich_types_codec",
         ],
         "adapters": {
             "pgdorm": {
                 "name": "pgdorm",
                 "label": "pgdorm",
-                "driver": "pgdorm-wire",
+                "driver": "psycopg[binary]",
                 "sync_orm": False,
                 "version": "0.1.0",
                 "scenarios": _adapter_block(1, 2_000_000, 360.0, 1),
@@ -473,16 +479,17 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
         "summary",
         "pipeline_tx",
         "bulk_insert",
+        "bulk_update",
         "bulk_read_oltp",
-        "api_json",
-        "split_load",
+        "keyset_pagination",
         "staging_merge",
+        "rich_types_codec",
     ):
         md = bench.render_section(section, sample)
         assert "pgdorm" in md
 
     charts = bench.chart_files(sample)
-    assert len(charts) == 6
+    assert len(charts) == 7
     for dest, svg in charts.items():
         tmp_svg = tmp_path / dest.name
         tmp_svg.write_text(svg, encoding="utf-8")

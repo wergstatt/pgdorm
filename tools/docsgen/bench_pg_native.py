@@ -19,8 +19,11 @@ from docsgen.paths import DIAGRAMS_DIR
 
 PG_NATIVE_SCENARIO_KEYS: frozenset[str] = frozenset(
     {
+        "bulk_update",
+        "keyset_pagination",
         "copy_ingest",
         "get_or_create_batch",
+        "rich_types_codec",
         "work_queue_claim",
         "nested_m2m_api",
         "distinct_on_latest",
@@ -29,9 +32,41 @@ PG_NATIVE_SCENARIO_KEYS: frozenset[str] = frozenset(
 
 PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
+        key="bulk_update",
+        slug="bulk-update",
+        number=3,
+        title="Bulk Update (UNNEST)",
+        short_title="Bulk Update",
+        chart="bench-bulk-update.svg",
+        blurb=(
+            "Update 2,000 existing rows by PK in 1 constant-shape "
+            "`UPDATE … FROM UNNEST` statement (`pgd.update_many`) vs executemany/bulk_update."
+        ),
+        methods=("bulk_update_feed_items",),
+        story_path="story/03_bulk_insert_and_upsert.md",
+        story_label="Chapter 3 · The 01:00 Herd",
+    ),
+    BenchScenarioMeta(
+        key="keyset_pagination",
+        slug="keyset-pagination",
+        number=6,
+        title="Keyset Pagination",
+        short_title="Keyset Pagination",
+        chart="bench-keyset-pagination.svg",
+        blurb=(
+            "Walk 10 pages of 50 rows with composite `(recorded_at DESC, door_event_id DESC)` "
+            "keyset cursors (`Select.seek_after` + `pgd.prepare()`) vs peer tuple/OR filters."
+        ),
+        methods=("keyset_paginate_events",),
+        pgdorm_extra_methods=("keyset_paginate_events_prepared",),
+        pgdorm_helpers=("_prep_keyset_pair",),
+        story_path="story/09_keyset_pagination_plans.md",
+        story_label="Chapter 9 · The Endless Guest List",
+    ),
+    BenchScenarioMeta(
         key="nested_m2m_api",
         slug="nested-m2m-api",
-        number=7,
+        number=8,
         title="M:N Junction & Nested Pydantic DTO",
         short_title="M:N Pydantic DTO",
         chart="bench-nested-m2m.svg",
@@ -47,7 +82,7 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="distinct_on_latest",
         slug="distinct-on-latest",
-        number=8,
+        number=9,
         title="Latest per Group (DISTINCT ON)",
         short_title="DISTINCT ON Latest",
         chart="bench-distinct-on.svg",
@@ -69,7 +104,7 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-copy-ingest.svg",
         blurb=(
             "Stream 20,000 rows straight into PostgreSQL via 1-line `pool.copy_in()` binary "
-            "COPY — beating Rust `SeaORM` and slashing server CPU 2.2\u00d7\u20134.4\u00d7."
+            "COPY — slashing PostgreSQL server CPU and peak Python heap."
         ),
         methods=("copy_ingest_events",),
         story_path="story/03_bulk_insert_and_upsert.md",
@@ -91,9 +126,25 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         story_label="Chapter 3 · The 01:00 Herd",
     ),
     BenchScenarioMeta(
+        key="rich_types_codec",
+        slug="rich-types-codec",
+        number=15,
+        title="Rich PostgreSQL Types Codec",
+        short_title="Rich Types Codec",
+        chart="bench-rich-types.svg",
+        blurb=(
+            "Round-trip 1,000 rows of `UUID`, `TEXT[]` arrays, `TIMESTAMPTZ`, and typed "
+            "Pydantic `JSONB` payloads via binary COPY + slotted binary decoding."
+        ),
+        methods=("rich_types_roundtrip",),
+        pgdorm_helpers=("AuditEnvelope",),
+        story_path="story/04_column_types_and_ddl.md",
+        story_label="Chapter 4 · A Mammoth at the Kiosk",
+    ),
+    BenchScenarioMeta(
         key="work_queue_claim",
         slug="work-queue-claim",
-        number=15,
+        number=16,
         title="SKIP LOCKED Job Queue Claim",
         short_title="Job Queue Claim",
         chart="bench-work-queue.svg",
@@ -108,23 +159,35 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
 )
 
 _CHART_META: dict[str, tuple[str, str, str, str]] = {
+    "bulk_update": (
+        "bench-bulk-update",
+        "3. Bulk Update (2,000 rows) — Total CPU: Client + PG",
+        "1-RTT UPDATE ... FROM UNNEST (pgd.update_many) vs ORM bulk_update / executemany",
+        "Constant O(1) UNNEST UPDATE shape with zero per-row statement framing.",
+    ),
+    "keyset_pagination": (
+        "bench-keyset-pagination",
+        "6. Keyset Pagination (10 pages x 50 rows) — Total CPU: Client + PG",
+        "Composite (recorded_at DESC, door_event_id DESC) cursor seek_after + pgd.prepare()",
+        "Row-value index seek (recorded_at, door_event_id) < ($1, $2) with 1 RTT per page.",
+    ),
     "nested_m2m_api": (
         "bench-nested-m2m",
-        "7. M:N Junction & Nested Pydantic DTO — Total CPU: Client + PG",
+        "8. M:N Junction & Nested Pydantic DTO — Total CPU: Client + PG",
         "Select.include(..., through=).into(PydanticDTO) (1 RTT) vs ORM eager-load + Pydantic",
         "pgdorm hydrates nested Pydantic v2 DTOs including M:N junctions in 1 single RTT.",
     ),
     "distinct_on_latest": (
         "bench-distinct-on",
-        "8. Latest per Group (DISTINCT ON, 1k of 20k) — Total CPU: Client + PG",
-        "PostgreSQL SELECT DISTINCT ON (site_num) across all 7 ORMs (100% apples-to-apples)",
-        "All 7 ORMs run native DISTINCT ON; pgdorm hydrates 1,000 slotted rows in 1 RTT.",
+        "9. Latest per Group (DISTINCT ON, 1k of 20k) — Total CPU: Client + PG",
+        "PostgreSQL SELECT DISTINCT ON (site_num) across all 7 Python ORMs (100% apples-to-apples)",
+        "All 7 Python ORMs run native DISTINCT ON; pgdorm hydrates 1,000 slotted rows in 1 RTT.",
     ),
     "copy_ingest": (
         "bench-copy-ingest",
         "11. Native Binary COPY Ingest (20,000 rows) — Total CPU: Client + PG",
         "pool.copy_in() binary COPY protocol vs chunked multi-row INSERT",
-        "Binary COPY bypasses SQL parsing on PostgreSQL and cuts Python peak heap 2.3x-6.2x.",
+        "Binary COPY bypasses SQL parsing on PostgreSQL and slashes Python peak heap.",
     ),
     "get_or_create_batch": (
         "bench-get-or-create",
@@ -132,13 +195,27 @@ _CHART_META: dict[str, tuple[str, str, str, str]] = {
         "PG 19 ON CONFLICT DO SELECT RETURNING (1 RTT) vs DO NOTHING + SELECT (4\u20136 RTT)",
         "Zero dead-tuple bloat (no dummy UPDATE) and 1 round trip on PostgreSQL 19.",
     ),
+    "rich_types_codec": (
+        "bench-rich-types",
+        "15. Rich PG Types Codec (1,000 UUID + TEXT[] + JSONB) — Total CPU",
+        "Binary COPY + slotted binary decoding + Pydantic JSONB validation",
+        "Exercises native UUID, TEXT[] array, TIMESTAMPTZ, and Pydantic JSONB codecs end-to-end.",
+    ),
     "work_queue_claim": (
         "bench-work-queue",
-        "15. SKIP LOCKED Job Queue Claim (batch 10) — Total CPU: Client + PG",
+        "16. SKIP LOCKED Job Queue Claim (batch 10) — Total CPU: Client + PG",
         "Writable CTE WITH … FOR UPDATE SKIP LOCKED + UPDATE RETURNING (1 RTT) vs 4\u20136 RTT",
         "Single-statement atomic claim with no client-side lock hold across round trips.",
     ),
 }
+
+
+def _select_sc(key: str, name: str, sc: dict[str, Any]) -> dict[str, Any]:
+    if key == "keyset_pagination" and name == "pgdorm" and "prepared_variant" in sc:
+        pv = dict(sc["prepared_variant"])
+        pv.setdefault("memory", sc.get("memory", {}))
+        return pv
+    return sc
 
 
 def render_pg_native_table(key: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
@@ -146,15 +223,9 @@ def render_pg_native_table(key: str, adapters: list[tuple[str, dict[str, Any]]])
         "| ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    ordered = sorted(
-        adapters,
-        key=lambda kv: (
-            int(kv[1]["scenarios"][key]["wire"]["rtts"]),
-            instr_key(kv[1]["scenarios"][key]),
-        ),
-    )
-    for name, info in ordered:
-        sc = info["scenarios"][key]
+    rows = [(name, info, _select_sc(key, name, info["scenarios"][key])) for name, info in adapters]
+    rows.sort(key=lambda r: (int(r[2]["wire"]["rtts"]), instr_key(r[2])))
+    for name, info, sc in rows:
         w, mem, wire = sc["work"], sc["memory"], sc["wire"]
         lbl = f"**{info['label']}**" if name == "pgdorm" else str(info["label"])
         wire_io = f"{fmt_bytes(wire['bytes_tx'])} / {fmt_bytes(wire['bytes_rx'])}"
@@ -175,9 +246,10 @@ def maybe_add_pg_native_charts(
             continue
         rows: list[BarRow] = []
         for name, info in adapters:
-            sc = info["scenarios"].get(key)
-            if sc is None:
+            raw_sc = info["scenarios"].get(key)
+            if raw_sc is None:
                 continue
+            sc = _select_sc(key, name, raw_sc)
             val, sval, val_txt = metric_parts(sc["work"])
             rtts = int(sc["wire"]["rtts"])
             ms_s = fmt_ms(float(sc["work"]["wall_ms_median"]))

@@ -21,9 +21,9 @@ Ingest **20,000 typed event rows** into `door_event`. `pgdorm` streams PostgreSQ
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
-> **Under the hood: Why binary `COPY` beats even compiled Rust multi-row `INSERT`**
+> **Under the hood: Why binary `COPY` beats chunked multi-row `INSERT`**
 >
-> PostgreSQL's binary `COPY` path bypasses the SQL parser, planner, and parameter-binding machinery entirely. Streaming binary `PGCOPY` frames over `psycopg` cuts PostgreSQL server CPU **2.2×–4.4×** versus every peer (including Rust `SeaORM`), shrinks Python peak heap **2.3×–6.2×** versus Python peers, and drops server response traffic to **40 bytes** — all in **one line of Python**.
+> PostgreSQL's binary `COPY` path bypasses the SQL parser, planner, and parameter-binding machinery entirely. Streaming binary `PGCOPY` frames over `psycopg` slashes PostgreSQL server CPU and Python peak heap across every Python peer and drops server response traffic to **40 bytes** — all in **one line of Python**.
 
 ## Contender implementations
 

@@ -38,11 +38,14 @@ def _render_meta(loaded: dict[str, Any], adapters: _AdapterList) -> str:
         f"**{info['label']}** `{info['version']}` ({info['driver']})" for _, info in adapters
     )
     scale_desc = (
-        f"{scale['oltp_rows']:,} OLTP/bulk · {scale.get('copy_rows', 20_000):,} COPY · "
-        f"{scale['json_rows']:,} JSON · "
-        f"{scale['split_parents']}{MULT}{scale['split_children_per_parent']} split/nested · "
+        f"{scale['oltp_rows']:,} OLTP/bulk · "
+        f"{scale.get('bulk_update_rows', 2_000):,} bulk update · "
+        f"{scale.get('copy_rows', 20_000):,} COPY · "
+        f"{scale['split_parents']}{MULT}{scale['split_children_per_parent']} nested JSON · "
+        f"{scale.get('keyset_pages', 10)}{MULT}{scale.get('keyset_page_size', 50)} keyset · "
         f"{scale['merge_updates']:,}u+{scale['merge_inserts']:,}i merge · "
         f"{scale.get('get_or_create_batch', 500):,} DO SELECT · "
+        f"{scale.get('rich_rows', 2_000):,} rich types · "
         f"{scale.get('distinct_sites', 1000):,} DISTINCT ON sites · "
         f"warmup={scale['warmup']}, repeats={scale['repeats']} (medians)"
     )
@@ -105,23 +108,28 @@ _SUMMARY_SPECS: tuple[tuple[str, str, str, Callable[[dict[str, Any]], dict[str, 
         lambda s: s["pipeline_tx"].get("prepared_variant", s["pipeline_tx"]),
     ),
     ("bulk_insert", "2. Bulk Insert (5k)", "bulk-insert", _sc("bulk_insert")),
-    ("bulk_read_oltp", "3. OLTP Read (5k)", "bulk-read-oltp", _sc("bulk_read_oltp")),
+    ("bulk_update", "3. Bulk Update (2k)", "bulk-update", _sc("bulk_update")),
+    ("bulk_read_oltp", "4. OLTP Read (5k)", "bulk-read-oltp", _sc("bulk_read_oltp")),
     (
         "point_lookup",
-        "4. Point Lookup (`pgd.prepare()`)",
+        "5. Point Lookup (`pgd.prepare()`)",
         "point-lookup",
         lambda s: s["point_lookup"].get("prepared_variant", s["point_lookup"]),
     ),
-    ("split_load", "5. Split Load (200+2k)", "split-load", _sc("split_load")),
-    ("deep_join_graph", "6. Deep 7-Table Stay Graph", "deep-join-graph", _sc("deep_join_graph")),
-    ("nested_m2m_api", "7. M:N Pydantic DTO (6 tables)", "nested-m2m-api", _sc("nested_m2m_api")),
+    (
+        "keyset_pagination",
+        "6. Keyset Pagination (`pgd.prepare()`)",
+        "keyset-pagination",
+        lambda s: s["keyset_pagination"].get("prepared_variant", s["keyset_pagination"]),
+    ),
+    ("deep_join_graph", "7. Deep 7-Table Stay Graph", "deep-join-graph", _sc("deep_join_graph")),
+    ("nested_m2m_api", "8. M:N Pydantic DTO (6 tables)", "nested-m2m-api", _sc("nested_m2m_api")),
     (
         "distinct_on_latest",
-        "8. Latest per Group (DISTINCT ON)",
+        "9. Latest per Group (DISTINCT ON)",
         "distinct-on-latest",
         _sc("distinct_on_latest"),
     ),
-    ("api_json", "9. API JSON (2k)", "api-json", _sc("api_json")),
     ("nested_json_api", "10. Nested JSON API (200+2k)", "nested-json-api", _sc("nested_json_api")),
     ("copy_ingest", "11. Binary COPY Ingest (20k)", "copy-ingest", _sc("copy_ingest")),
     ("staging_merge", "12. Nightly Merge (2k)", "staging-merge", _sc("staging_merge")),
@@ -132,16 +140,17 @@ _SUMMARY_SPECS: tuple[tuple[str, str, str, Callable[[dict[str, Any]], dict[str, 
         _sc("get_or_create_batch"),
     ),
     ("rls_tenant_query", "14. Multi-Tenant RLS", "rls-tenant-query", _sc("rls_tenant_query")),
-    ("work_queue_claim", "15. SKIP LOCKED Job Queue", "work-queue-claim", _sc("work_queue_claim")),
+    ("rich_types_codec", "15. Rich PG Types (1k)", "rich-types-codec", _sc("rich_types_codec")),
+    ("work_queue_claim", "16. SKIP LOCKED Job Queue", "work-queue-claim", _sc("work_queue_claim")),
     (
         "workflow_checkin",
-        "16. Check-In Workflow (`pgd.prepare()`)",
+        "17. Check-In Workflow (`pgd.prepare()`)",
         "workflow-checkin",
         lambda s: s["workflow_checkin"].get("prepared_variant", s["workflow_checkin"]),
     ),
     (
         "workflow_escalation",
-        "17. Sequential Escalation",
+        "18. Sequential Escalation",
         "workflow-escalation",
         _sc("workflow_escalation"),
     ),
@@ -306,8 +315,6 @@ _SCENARIO_TABLES: frozendict[str, _TableFn] = frozendict(
         "pipeline_tx": _table_pipeline_tx,
         "bulk_insert": _table_bulk_insert,
         "bulk_read_oltp": _table_bulk_read_oltp,
-        "api_json": _table_std_peak_rtt("api_json", header_orm="ORM / Path"),
-        "split_load": _table_std_peak_rtt("split_load", rtt_first=True),
         "staging_merge": _table_staging_merge,
         "rls_tenant_query": _table_rls_tenant,
         "nested_json_api": _table_std_peak_rtt("nested_json_api", bold_rtt=True),

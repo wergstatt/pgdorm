@@ -8,8 +8,6 @@ from docsgen.bench_chart_extended import (
     chart_nested_json,
     chart_rls_tenant,
     chart_staging_merge,
-    first_by_tone,
-    json_bar,
     rtt_aria,
 )
 from docsgen.bench_charts import (
@@ -125,7 +123,7 @@ def _chart_oltp_read(adapters: AdapterList, scale: dict[str, Any]) -> str:
         ChartSpec(
             aria_label=aria,
             title=(
-                f"3. Bulk OLTP Read ({scale['oltp_rows']:,} rows) "
+                f"4. Bulk OLTP Read ({scale['oltp_rows']:,} rows) "
                 "— Total CPU & Retained Memory (lower is better)"
             ),
             subtitle="Full typed ORM hydration; CPU and tracemalloc measured in separate passes",
@@ -135,82 +133,6 @@ def _chart_oltp_read(adapters: AdapterList, scale: dict[str, Any]) -> str:
         rows,
         left_heading="Total CPU (Client + PG)",
         right_heading="Retained Python heap (B/row)",
-    )
-
-
-def _chart_api_json(adapters: AdapterList, scale: dict[str, Any]) -> str:
-    rows: list[BarRow] = []
-    for name, info in adapters:
-        if (sc := info["scenarios"].get("api_json")) is None:
-            continue
-        label = "pgdorm (pool.json)" if name == "pgdorm" else info["label"]
-        rows.append(json_bar(label, sc, "fast" if name == "pgdorm" else "peer"))
-        if name == "pgdorm" and "server_json_variant" in sc:
-            rows.append(json_bar("pgdorm (server JSON)", sc["server_json_variant"], "fast"))
-        if name == "pgdorm" and "pydantic_variant" in sc:
-            rows.append(json_bar("pgdorm (OLTP+Pyd)", sc["pydantic_variant"], "pgdorm"))
-    rows.sort(key=lambda r: r.value)
-    pg_js, peer = first_by_tone(rows, "fast"), first_by_tone(rows, "peer")
-    aria = (
-        f"API JSON endpoint total CPU instructions: pgdorm {pg_js.value_text}; "
-        f"best peer {peer.label} {peer.value_text}"
-        if pg_js and peer
-        else "API JSON serialization total CPU instructions across Python ORMs"
-    )
-    return render_single_chart(
-        ChartSpec(
-            aria_label=aria,
-            title=(
-                f"4. API JSON Endpoint ({scale['json_rows']:,} rows) "
-                "— Total CPU Instructions: Client + PG Server"
-            ),
-            subtitle="Query to UTF-8 JSON bytes: PG server JSON, client JSON, and OLTP+Pydantic",
-            footer="Peer ORMs use their fastest idiomatic ORM path (zero raw SQL strings).",
-            id_prefix="bench-api-json",
-        ),
-        rows,
-    )
-
-
-def _chart_split_load(adapters: AdapterList, scale: dict[str, Any]) -> str:
-    rows: list[BarRow] = []
-    for name, info in adapters:
-        if (sc := info["scenarios"].get("split_load")) is None:
-            continue
-        val, sval, val_txt = metric_parts(sc["work"])
-        rtts = int(sc["wire"]["rtts"])
-        rows.append(
-            BarRow(
-                label=info["label"],
-                value=val,
-                server_value=sval,
-                value_text=val_txt,
-                note=f"{rtts} RTT, {fmt_ms(float(sc['work']['wall_ms_median']))}",
-                tone="pgdorm" if name == "pgdorm" else "peer",
-            )
-        )
-    rows.sort(key=lambda r: r.value)
-    n_parents = scale["split_parents"]
-    n_children = n_parents * scale["split_children_per_parent"]
-    pg_sp, peer = first_by_tone(rows, "pgdorm"), first_by_tone(rows, "peer")
-    aria = (
-        f"Parent-child graph load: pgdorm {pg_sp.value_text}; "
-        f"best peer {peer.label} {peer.value_text}"
-        if pg_sp and peer
-        else "Parent-child graph loading CPU instructions and wire RTTs across Python ORMs"
-    )
-    return render_single_chart(
-        ChartSpec(
-            aria_label=aria,
-            title=(
-                f"5. Parent + Children ({n_parents} + {n_children:,} rows) "
-                "— Total CPU: Client + PG Server"
-            ),
-            subtitle="pgdorm Select.include() (1 RTT) vs selectinload / prefetch_related",
-            footer="RTT differences come from session BEGIN/ROLLBACK and asyncpg pool RESET ALL.",
-            id_prefix="bench-split-load",
-        ),
-        rows,
     )
 
 
@@ -225,8 +147,6 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         DIAGRAMS_DIR / "bench-pipeline-tx.svg": _chart_pipeline_tx(loaded, adapters),
         DIAGRAMS_DIR / "bench-bulk-insert.svg": _chart_bulk_insert(adapters, scale),
         DIAGRAMS_DIR / "bench-oltp-read.svg": _chart_oltp_read(adapters, scale),
-        DIAGRAMS_DIR / "bench-api-json.svg": _chart_api_json(adapters, scale),
-        DIAGRAMS_DIR / "bench-split-load.svg": _chart_split_load(adapters, scale),
         DIAGRAMS_DIR / "bench-staging-merge.svg": chart_staging_merge(adapters, scale),
     }
     if any("rls_tenant_query" in info["scenarios"] for _, info in adapters):

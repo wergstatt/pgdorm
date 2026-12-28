@@ -1,8 +1,8 @@
-# 8 · Latest per Group — DISTINCT ON (`distinct_on_latest`)
+# 9 · Latest per Group — DISTINCT ON (`distinct_on_latest`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 5 · Group Bookings & Folios](../story/05_joins_and_folios.md)
 
-Fetch the **latest active tariff quote for each of 1,000 sites** across **20,000 historical rows** (`SELECT DISTINCT ON (site_num) ... ORDER BY site_num ASC, effective_at DESC`), returning 1,000 full typed ORM model instances in order. Every contender — including Rust `SeaORM` — has native `DISTINCT ON` support in its ORM query builder, making this a clean apples-to-apples test of PostgreSQL's top-1-per-group primitive combined with binary decoding and slotted hydration.
+Fetch the **latest active tariff quote for each of 1,000 sites** across **20,000 historical rows** (`SELECT DISTINCT ON (site_num) ... ORDER BY site_num ASC, effective_at DESC`), returning 1,000 full typed ORM model instances in order. Every contender emits PostgreSQL's native `DISTINCT ON` query against the same composite `(site_num, effective_at)` index, making this a clean apples-to-apples test of PostgreSQL's top-1-per-group primitive combined with binary decoding and slotted hydration.
 
 ## Chart & metrics
 
@@ -23,7 +23,7 @@ Fetch the **latest active tariff quote for each of 1,000 sites** across **20,000
 > [!IMPORTANT]
 > **Under the hood: Native `DISTINCT ON` + binary decoding into `__slots__`**
 >
-> All 7 ORMs emit the exact same PostgreSQL `SELECT DISTINCT ON (site_num)` query against the composite `(site_num, effective_at)` index. `pgdorm` executes it in **1 RTT** with zero session `BEGIN`/`ROLLBACK` framing and decodes all 1,000 rows directly from PG v3 binary wire frames into `__slots__` objects — using **1.7×–7.6× less peak Python heap** than every peer Python ORM, retiring **1.2×–1.8× fewer client instructions** than Django, Oxyde, SQLAlchemy 2, and SQLModel, and beating compiled Rust `SeaORM` (3 RTTs) — plus `Oxyde`, `SQLAlchemy 2`, `SQLModel`, and `Django ORM` — at every networked latency (`1 ms/RTT` One-Zone and `10 ms/RTT` Remote).
+> All 7 Python ORMs emit the exact same PostgreSQL `SELECT DISTINCT ON (site_num)` query against the composite `(site_num, effective_at)` index. `pgdorm` executes it in **1 RTT** with zero session `BEGIN`/`ROLLBACK` framing and decodes all 1,000 rows directly from PG v3 binary wire frames into `__slots__` objects — keeping peak Python heap and client CPU lean while beating `Oxyde`, `SQLDataclass`, `SQLAlchemy 2`, `SQLModel`, and `Django ORM` across networked latencies (`1 ms/RTT` One-Zone and `10 ms/RTT` Remote).
 
 ## Contender implementations
 

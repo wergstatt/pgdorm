@@ -16,21 +16,29 @@ WORKFLOW_SCENARIO_KEYS: frozenset[str] = frozenset({"workflow_checkin", "workflo
 BENCH_GROUPS: tuple[BenchGroup, ...] = (
     BenchGroup(
         title="Everyday OLTP & CRUD",
-        blurb="Transactions, bulk writes, slotted hydration, and prepared single-row lookups.",
-        keys=("pipeline_tx", "bulk_insert", "bulk_read_oltp", "point_lookup"),
+        blurb=(
+            "Transactions, bulk writes and updates, slotted hydration, prepared lookups, "
+            "and keyset pagination."
+        ),
+        keys=(
+            "pipeline_tx",
+            "bulk_insert",
+            "bulk_update",
+            "bulk_read_oltp",
+            "point_lookup",
+            "keyset_pagination",
+        ),
     ),
     BenchGroup(
         title="Graphs, Joins & APIs",
         blurb=(
-            "Relational graphs, M:N Pydantic DTOs, DISTINCT ON latest-per-group, "
-            "and server-aggregated JSON."
+            "Deep 7-table graphs, M:N Pydantic DTOs, DISTINCT ON latest-per-group, "
+            "and decorrelated server-aggregated JSON."
         ),
         keys=(
-            "split_load",
             "deep_join_graph",
             "nested_m2m_api",
             "distinct_on_latest",
-            "api_json",
             "nested_json_api",
         ),
     ),
@@ -38,9 +46,15 @@ BENCH_GROUPS: tuple[BenchGroup, ...] = (
         title="PG Native & Data Pipelines",
         blurb=(
             "Binary COPY ingest, staged MERGE, PG 19 ON CONFLICT DO SELECT, "
-            "and transaction-safe RLS."
+            "transaction-safe RLS, and rich PG types."
         ),
-        keys=("copy_ingest", "staging_merge", "get_or_create_batch", "rls_tenant_query"),
+        keys=(
+            "copy_ingest",
+            "staging_merge",
+            "get_or_create_batch",
+            "rls_tenant_query",
+            "rich_types_codec",
+        ),
     ),
     BenchGroup(
         title="Queues & Multi-Step Workflows",
@@ -56,7 +70,7 @@ WORKFLOW_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="workflow_checkin",
         slug="workflow-checkin",
-        number=16,
+        number=17,
         title="Check-In & Billing Workflow",
         short_title="Check-In Workflow",
         chart="bench-workflow-checkin.svg",
@@ -81,7 +95,7 @@ WORKFLOW_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="workflow_escalation",
         slug="workflow-escalation",
-        number=17,
+        number=18,
         title="Sequential Chain Escalation",
         short_title="Escalation Chain",
         chart="bench-workflow-escalation.svg",

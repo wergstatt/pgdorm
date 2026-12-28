@@ -44,7 +44,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="bulk_read_oltp",
         slug="bulk-read-oltp",
-        number=3,
+        number=4,
         title="Bulk OLTP Read & Slotted Memory",
         short_title="OLTP Read",
         chart="bench-oltp-read.svg",
@@ -52,39 +52,6 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         methods=("bulk_read_events",),
         story_path="story/01_hello_dorm.md",
         story_label="Chapter 1 · First Check-In",
-    ),
-    BenchScenarioMeta(
-        key="api_json",
-        slug="api-json",
-        number=9,
-        title="API JSON Endpoint",
-        short_title="API JSON",
-        chart="bench-api-json.svg",
-        blurb=(
-            "Query 2,000 rows and emit verified UTF-8 JSON bytes ready for HTTP — "
-            "comparing server-side `pool.json()` and OLTP+Pydantic."
-        ),
-        methods=("api_json_events",),
-        pgdorm_extra_methods=("api_json_server", "api_json_events_pydantic"),
-        pgdorm_helpers=("_TA_EVENTS",),
-        story_path="story/18_web_api_and_telemetry.md",
-        story_label="Chapter 18 · The Booking Desk API",
-    ),
-    BenchScenarioMeta(
-        key="split_load",
-        slug="split-load",
-        number=5,
-        title="Parent + Children Graph Load",
-        short_title="Split Load",
-        chart="bench-split-load.svg",
-        blurb=(
-            "Load 200 bookings + 2,000 charges with zero N+1 queries and zero Cartesian blowup: "
-            "`Select.include().into()` (1 RTT) vs `selectinload()` / `prefetch_related()`."
-        ),
-        methods=("load_bookings_with_charges",),
-        pgdorm_helpers=("_BOOKINGS_WITH_CHARGES_STMT",),
-        story_path="story/05_joins_and_folios.md",
-        story_label="Chapter 5 · Group Bookings & Folios",
     ),
     BenchScenarioMeta(
         key="staging_merge",
@@ -164,10 +131,17 @@ def _extract_helpers(tree: ast.Module, lines: list[str], wanted: set[str]) -> li
     out: list[str] = []
     for node in tree.body:
         if (_assigned_names(node) & wanted) or (
-            isinstance(node, ast.ClassDef) and node.name in wanted
+            isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name in wanted
         ):
+            start = node.lineno - 1
+            if (
+                isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.decorator_list
+            ):
+                start = min(start, *(d.lineno - 1 for d in node.decorator_list))
             end = node.end_lineno or node.lineno
-            out.append("\n".join(lines[node.lineno - 1 : end]))
+            out.append("\n".join(lines[start:end]))
     return out
 
 
@@ -191,61 +165,14 @@ def _extract_methods(
     return out
 
 
-def _find_rust_fn_end(source: str, open_brace: int) -> int:
-    depth = 0
-    in_str = False
-    escaped = False
-    for idx in range(open_brace, len(source)):
-        ch = source[idx]
-        if in_str:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_str = False
-            continue
-        if ch == '"':
-            in_str = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                return idx + 1
-    raise ValueError("unterminated Rust function body")
-
-
-def _extract_rust_methods(
-    source: str,
-    method_names: tuple[str, ...],
-    filename: str,
-) -> str:
-    """Extract `pub async fn <name>(...) { ... }` blocks from a Rust scenario module."""
-    out: list[str] = []
-    for m_name in method_names:
-        marker = f"pub async fn {m_name}("
-        start = source.find(marker)
-        if start < 0:
-            raise KeyError(f"Rust function {m_name!r} not found in {filename}")
-        open_brace = source.find("{", start)
-        if open_brace < 0:
-            raise ValueError(f"Missing body for Rust function {m_name!r} in {filename}")
-        end = _find_rust_fn_end(source, open_brace)
-        out.append(source[start:end].rstrip())
-    return "\n\n".join(out)
-
-
 def _extract_adapter_snippets(
     adapter_path: Path,
     *,
     helper_names: tuple[str, ...],
     method_names: tuple[str, ...],
 ) -> str:
-    """AST-extract module-level helper assignments and OrmAdapter methods (or Rust pub async fn)."""
+    """AST-extract module-level helper assignments/functions and OrmAdapter methods."""
     source = adapter_path.read_text(encoding="utf-8")
-    if adapter_path.suffix == ".rs":
-        return _extract_rust_methods(source, method_names, adapter_path.name)
     lines = source.splitlines()
     tree = ast.parse(source, filename=str(adapter_path))
 
@@ -300,19 +227,17 @@ def _contender_stats_line(
 ) -> str:
     sc = info["scenarios"][key]
     head = f"**{info['label']}** `{info['version']}` ({info['driver']})"
-    if key == "pipeline_tx" and name == "pgdorm" and "prepared_variant" in sc:
+    if (
+        key in {"pipeline_tx", "keyset_pagination", "point_lookup", "workflow_checkin"}
+        and name == "pgdorm"
+        and "prepared_variant" in sc
+    ):
         pv = sc["prepared_variant"]
+        rtt_lbl = "RTT" if pv["wire"]["rtts"] == 1 else "RTTs"
         stats = (
-            f"**{pv['wire']['rtts']} RTT** · "
+            f"**{pv['wire']['rtts']} {rtt_lbl}** · "
             f"**{bench.fmt_instr(pv['work']['instructions_median'])}** instr (`pgd.prepare()`) / "
             f"**{bench.fmt_instr(sc['work']['instructions_median'])}** instr (ad-hoc)"
-        )
-    elif key == "api_json" and name == "pgdorm" and "pydantic_variant" in sc:
-        pv = sc["pydantic_variant"]
-        stats = (
-            f"**{sc['wire']['rtts']} RTT** · "
-            f"**{bench.fmt_instr(sc['work']['instructions_median'])}** instr (`pool.json()`) / "
-            f"**{bench.fmt_instr(pv['work']['instructions_median'])}** instr (OLTP+Pydantic)"
         )
     else:
         rtts = sc["wire"]["rtts"]
@@ -320,10 +245,7 @@ def _contender_stats_line(
         wall = bench.fmt_ms(float(sc["work"]["wall_ms_median"]))
         rtt_lbl = "RTT" if rtts == 1 else "RTTs"
         stats = f"**{rtts} {rtt_lbl}** · **{instr}** instr · {wall}"
-    display = (
-        f"scenarios/{adapter_path.name}" if adapter_path.suffix == ".rs" else adapter_path.name
-    )
-    return f"{head} · {stats} · [`{display}`]({adapter_href})"
+    return f"{head} · {stats} · [`{adapter_path.name}`]({adapter_href})"
 
 
 def _methods_for(meta: BenchScenarioMeta, scenario_key: str, name: str) -> tuple[str, ...]:
@@ -358,13 +280,7 @@ def render_contender_code(
         )
         label = info["label"]
         stats_line = _contender_stats_line(name, info, scenario_key, adapter_path, adapter_href)
-        is_rust = adapter_path.suffix == ".rs"
-        fence_lang = "rust" if is_rust else "python"
-        fence_title = (
-            f"bench/rust_seaorm/src/scenarios/{adapter_path.name}"
-            if is_rust
-            else f"bench/adapters/{adapter_path.name}"
-        )
+        fence_title = f"bench/adapters/{adapter_path.name}"
         blocks.append(
             "\n".join(
                 (
@@ -373,7 +289,7 @@ def render_contender_code(
                     "",
                     stats_line,
                     "",
-                    f'```{fence_lang} title="{fence_title}"',
+                    f'```python title="{fence_title}"',
                     code,
                     "```",
                     "",

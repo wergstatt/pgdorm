@@ -1,8 +1,8 @@
-# 17 · Sequential Chain Escalation (`workflow_escalation`)
+# 18 · Sequential Chain Escalation (`workflow_escalation`)
 
 [← All benchmarks](index.md) · **Related chapter:** [Field Note 3 · Nested Hydration & Graphs](../story/field_notes_nested_hydration.md)
 
-The flip side of [Workload 16](workflow-checkin.md): a **strictly data-dependent 6-hop approval & escalation chain** inside one transaction, where every read depends on the foreign key returned by the previous query:
+The flip side of [Workload 17](workflow-checkin.md): a **strictly data-dependent 6-hop approval & escalation chain** inside one transaction, where every read depends on the foreign key returned by the previous query:
 
 1. `Booking` → reads `nights`
 2. `RoomAssignment` → looks up by `booking_id` and reads `room_id`
@@ -32,7 +32,7 @@ Because hops 1–5 are strictly serial, **no ORM can pipeline them away**. `pgdo
 > [!NOTE]
 > **The architectural lesson behind the "network-dominant" malaise**
 >
-> Flip the **Network Latency** switcher to **Remote (10 ms)**: every ORM spends 60–110 ms waiting on TCP sockets even though PostgreSQL executes all 7 queries in under 1 ms of server CPU. Pipelining fixes independent waves ([Workload 16](workflow-checkin.md)); for strictly serial metadata chains, the only true cure is collapsing hops 1–5 into a single typed `JOIN` (like [Workload 6](deep-join-graph.md)) so the whole workflow drops from 6 RTTs back to **2 RTTs**.
+> Flip the **Network Latency** switcher to **Remote (10 ms)**: every ORM spends 60–110 ms waiting on TCP sockets even though PostgreSQL executes all 7 queries in under 1 ms of server CPU. Pipelining fixes independent waves ([Workload 17](workflow-checkin.md)); for strictly serial metadata chains, the only true cure is collapsing hops 1–5 into a single typed `JOIN` (like [Workload 7](deep-join-graph.md)) so the whole workflow drops from 6 RTTs back to **2 RTTs**.
 
 ## Contender implementations
 

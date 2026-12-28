@@ -1,12 +1,12 @@
 # `bench/` — Opinionated PostgreSQL ORM Benchmarks
 
-> **Full disclosure:** This is an **openly opinionated benchmark** built to show what specializing exclusively for **PostgreSQL 18+ + Python 3.15+ + Rust** can achieve. It is **not** meant to blame general-purpose ORMs like SQLAlchemy, SQLModel, or Django — they solve a much broader cross-database problem. Our goal is simply to measure what single-database specialization buys in wire round trips, hardware CPU instructions, memory footprint, and SQL plan hygiene — and to be equally honest wherever `pgdorm` does *not* come out ahead.
+> **Full disclosure:** This is an **openly opinionated benchmark** built to show what specializing exclusively for **PostgreSQL 18+ + pure Python 3.14+/3.15+** can achieve. It is **not** meant to blame general-purpose ORMs like SQLAlchemy, SQLModel, or Django — they solve a much broader cross-database problem. Our goal is simply to measure what single-database specialization buys in wire round trips, hardware CPU instructions, memory footprint, and SQL plan hygiene — and to be equally honest wherever `pgdorm` does *not* come out ahead.
 
 For the full illustrated write-up (including day/night interactive charts and technical deep dives), see **[Benchmarks in The Elephant Dormitory](../docs/benchmarks/index.md)**.
 
 ## Methodology
 
-- **Isolated subprocess per ORM ([`worker.py`](./worker.py)):** Each of the 7 ORMs runs in a clean isolated process (Python subprocess or native `--release` Rust binary for SeaORM) so physical memory (`ri_phys_footprint`), CPU counters, and global ORM registries (`django.setup`) never cross-contaminate.
+- **Isolated subprocess per ORM ([`worker.py`](./worker.py)):** Each of the 7 Python ORMs runs in a clean isolated Python subprocess so physical memory (`ri_phys_footprint`), CPU counters, and global ORM registries (`django.setup`) never cross-contaminate.
 - **Deterministic metrics first ([`metrics.py`](./metrics.py), [`proxy.py`](./proxy.py)):**
   - **Wire RTTs & bytes:** Measured objectively on the PostgreSQL v3 TCP stream via a local thread-hosted proxy counting true network turnarounds (client→server burst starting after server bytes have arrived, post-startup). No artificial sleep delays — `RTTs × your DB ping` gives the network floor delta (note that on tiny localhost transactions client CPU can outweigh 1–2 RTTs).
   - **Hardware CPU instructions & cycles:** Read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (captures both Python bytecode and Rust/C extensions; low-single-digit IQR jitter, ~1–2% on bulk workloads and up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->3.4%<!-- /dorm:benchval --> on the 4-row checkout). Falls back to `time.process_time_ns()` on Linux.
@@ -85,55 +85,28 @@ For the full illustrated write-up (including day/night interactive charts and te
 | Iceaxe | **2.12B** (1.78B + 337.5M) | 3 | 12.66 ms | 523.1 KiB | 1 / 1 | 143.6 ms |
 <!-- /dorm:bench -->
 
-### 3. Bulk OLTP Read & Slotted Memory (`bulk_read_oltp`)
+### 3. Bulk Update (`bulk_update`)
+
+![Bulk update CPU instructions and RTTs](../docs/assets/art/diagrams/bench-bulk-update.svg)
+
+<!-- dorm:bench bulk_update -->
+<!-- /dorm:bench -->
+
+### 4. Bulk OLTP Read & Slotted Memory (`bulk_read_oltp`)
 
 ![Bulk OLTP read CPU instructions and retained memory](../docs/assets/art/diagrams/bench-oltp-read.svg)
 
 <!-- dorm:bench bulk_read_oltp -->
-| ORM | Instr (Client + PG) | Heap/row | Peak Py | RTTs | Server ms | ms (med) |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **61.6M** (30.5M + 31.1M) | 0 B | 0 B | 3 | 2.21 ms | 4.55 ms |
-| Iceaxe | **163.5M** (134.7M + 28.8M) | 1280 B | 6.11 MiB | 1 | 1.98 ms | 10.15 ms |
-| **pgdorm** | **183.7M** (156.9M + 26.7M) | 389 B | 1.86 MiB | 1 | 2.15 ms | 13.20 ms |
-| Oxyde | **213.0M** (183.2M + 29.8M) | 1435 B | 8.71 MiB | 2 | 2.18 ms | 14.09 ms |
-| Django ORM | **231.1M** (195.8M + 35.3M) | 549 B | 2.94 MiB | 1 | 2.55 ms | 15.89 ms |
-| SQLAlchemy 2 | **262.3M** (232.1M + 30.3M) | 1896 B | 9.84 MiB | 3 | 2.06 ms | 19.78 ms |
-| SQLModel | **327.0M** (295.6M + 31.5M) | 2126 B | 10.98 MiB | 3 | 2.10 ms | 25.51 ms |
 <!-- /dorm:bench -->
 
-### 4. API JSON Endpoint (`api_json`)
+### 6. Keyset Pagination (`keyset_pagination`)
 
-![API JSON endpoint CPU instructions](../docs/assets/art/diagrams/bench-api-json.svg)
+![Keyset pagination CPU instructions and RTTs](../docs/assets/art/diagrams/bench-keyset-pagination.svg)
 
-<!-- dorm:bench api_json -->
-| ORM / Path | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **32.9M** (1.7M + 31.1M) | 269.9 KiB | 1 | 3.97 ms | 6.13 ms |
-| SeaORM (Rust) | **35.0M** (20.6M + 14.5M) | 0 B | 3 | 1.01 ms | 2.88 ms |
-| Iceaxe | **91.4M** (77.9M + 13.5M) | 2.55 MiB | 1 | 1.49 ms | 6.19 ms |
-| Django ORM | **97.0M** (81.5M + 15.5M) | 1.77 MiB | 1 | 1.21 ms | 6.92 ms |
-| Oxyde | **109.2M** (95.1M + 14.1M) | 3.47 MiB | 2 | 1.04 ms | 7.50 ms |
-| SQLAlchemy 2 | **136.0M** (121.6M + 14.3M) | 3.97 MiB | 3 | 1.44 ms | 10.65 ms |
-| SQLModel | **168.8M** (154.3M + 14.4M) | 4.43 MiB | 3 | 0.96 ms | 14.10 ms |
+<!-- dorm:bench keyset_pagination -->
 <!-- /dorm:bench -->
 
-### 5. Parent + Children Graph Load (`split_load`)
-
-![Parent and children graph load CPU instructions and RTTs](../docs/assets/art/diagrams/bench-split-load.svg)
-
-<!-- dorm:bench split_load -->
-| ORM | Instr (Client + PG) | RTTs | Peak Py | Server ms | ms (med) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **33.4M** (18.4M + 14.9M) | 6 | 0 B | 0.74 ms | 3.17 ms |
-| Iceaxe | **61.9M** (48.7M + 13.2M) | 2 | 2.27 MiB | 0.77 ms | 5.00 ms |
-| Oxyde | **92.5M** (78.9M + 13.7M) | 4 | 3.32 MiB | 0.75 ms | 6.77 ms |
-| **pgdorm** | **104.8M** (81.8M + 23.0M) | 1 | 859.7 KiB | 3.05 ms | 9.63 ms |
-| SQLAlchemy 2 | **136.3M** (121.8M + 14.5M) | 4 | 4.42 MiB | 0.76 ms | 12.20 ms |
-| SQLModel | **164.9M** (150.3M + 14.6M) | 4 | 4.90 MiB | 1.36 ms | 14.74 ms |
-| Django ORM | **182.1M** (166.8M + 15.3M) | 2 | 2.21 MiB | 0.79 ms | 12.91 ms |
-<!-- /dorm:bench -->
-
-### 7. Nightly Feed Merge (`staging_merge`)
+### 12. Nightly Feed Merge (`staging_merge`)
 
 ![Nightly feed merge CPU instructions and RTTs](../docs/assets/art/diagrams/bench-staging-merge.svg)
 
@@ -149,74 +122,55 @@ For the full illustrated write-up (including day/night interactive charts and te
 | Django ORM | **6** | **2.88B** (2.61B + 272.3M) | 7.91 MiB | 19.02 ms | 262.0 KiB / 82.0 KiB | 222.2 ms |
 <!-- /dorm:bench -->
 
-### 8. Multi-Tenant RLS Request (`rls_tenant_query`)
+### 14. Multi-Tenant RLS Request (`rls_tenant_query`)
 
 ![Multi-tenant RLS request wire RTTs](../docs/assets/art/diagrams/bench-rls-tenant.svg)
 
 <!-- dorm:bench rls_tenant_query -->
-| ORM | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (med) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **6.3M** (4.2M + 2.1M) | 0.11 ms | 285 B / 1.8 KiB | 1.68 ms |
-| Iceaxe | **5** | **5.7M** (1.8M + 3.9M) | 0.12 ms | 239 B / 1.7 KiB | 3.15 ms |
-| SQLModel | **5** | **10.3M** (6.2M + 4.0M) | 0.11 ms | 287 B / 1.7 KiB | 4.13 ms |
-| SQLAlchemy 2 | **5** | **10.3M** (6.0M + 4.3M) | 0.12 ms | 287 B / 1.7 KiB | 4.22 ms |
-| Django ORM | **6** | **9.0M** (4.0M + 5.0M) | 0.12 ms | 686 B / 1.8 KiB | 4.00 ms |
-| Oxyde | **6** | **11.6M** (2.9M + 8.7M) | 0.10 ms | 229 B / 1.8 KiB | 2.80 ms |
-| SeaORM (Rust) | **7** | **5.4M** (871k + 4.6M) | 0.11 ms | 269 B / 1.8 KiB | 2.07 ms |
 <!-- /dorm:bench -->
 
-### 9. Nested Parent + Children JSON API (`nested_json_api`)
+### 15. Rich PostgreSQL Types Codec (`rich_types_codec`)
+
+![Rich PostgreSQL types codec CPU instructions](../docs/assets/art/diagrams/bench-rich-types.svg)
+
+<!-- dorm:bench rich_types_codec -->
+<!-- /dorm:bench -->
+
+### 10. Nested Parent + Children JSON API (`nested_json_api`)
 
 ![Nested parent and children JSON API CPU instructions](../docs/assets/art/diagrams/bench-nested-json.svg)
 
 <!-- dorm:bench nested_json_api -->
-| ORM | Instr (Client + PG) | Peak Py | RTTs | Server ms | ms (med) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **37.0M** (21.9M + 15.1M) | 0 B | **6** | 0.87 ms | 3.66 ms |
-| **pgdorm** | **49.7M** (3.4M + 46.3M) | 271.5 KiB | **1** | 3.28 ms | 4.53 ms |
-| Iceaxe | **80.1M** (66.8M + 13.3M) | 2.83 MiB | **2** | 0.81 ms | 5.98 ms |
-| Oxyde | **111.6M** (95.0M + 16.6M) | 3.35 MiB | **4** | 0.78 ms | 8.13 ms |
-| SQLAlchemy 2 | **150.7M** (136.1M + 14.6M) | 4.42 MiB | **4** | 1.28 ms | 13.35 ms |
-| SQLModel | **178.1M** (164.1M + 14.0M) | 4.95 MiB | **4** | 0.73 ms | 15.82 ms |
-| Django ORM | **209.3M** (194.1M + 15.2M) | 3.12 MiB | **2** | 0.79 ms | 15.05 ms |
 <!-- /dorm:bench -->
 
-### 11. Deep 7-Table Stay Graph (`deep_join_graph`)
+### 7. Deep 7-Table Stay Graph (`deep_join_graph`)
 
 ![Deep 7-table stay graph CPU instructions and RTTs](../docs/assets/art/diagrams/bench-deep-join-graph.svg)
 
 <!-- dorm:bench deep_join_graph -->
-| ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SeaORM (Rust) | **48.5M** (18.1M + 30.4M) | 0 B | 24 | 8 | 1.01 ms | 8.08 ms |
-| Iceaxe | **71.3M** (51.4M + 19.9M) | 6.4 KiB | 3 | 3 | 1.49 ms | 6.87 ms |
-| Oxyde | **86.6M** (66.2M + 20.4M) | 7.7 KiB | 14 | 6 | 0.91 ms | 9.38 ms |
-| SQLAlchemy 2 | **140.6M** (110.3M + 30.3M) | 17.2 KiB | 5 | 6 | 1.92 ms | 14.80 ms |
-| Django ORM | **145.2M** (120.7M + 24.6M) | 6.8 KiB | 3 | 6 | 1.05 ms | 12.09 ms |
-| SQLModel | **164.2M** (133.7M + 30.5M) | 19.3 KiB | 5 | 6 | 1.58 ms | 16.88 ms |
-| **pgdorm** | **213.2M** (193.8M + 19.5M) | 2.9 KiB | 2 | 3 | 2.68 ms | 19.11 ms |
 <!-- /dorm:bench -->
 
 ## Adapters
 
-Every adapter lives in [`bench/adapters/`](./adapters/__init__.py) and implements the shared [`OrmAdapter`](./base.py) contract (7 ORMs total):
+Every adapter lives in [`bench/adapters/`](./adapters/__init__.py) and implements the shared [`OrmAdapter`](./base.py) contract (7 Python ORMs total):
 
-- [`pgdorm_adapter.py`](./adapters/pgdorm_adapter.py) — `pgdorm` (`pgdorm-wire` Rust binary client)
-- [`seaorm_adapter.py`](./adapters/seaorm_adapter.py) + [`bench/rust_seaorm/`](./rust_seaorm/Cargo.toml) — SeaORM (standalone `--release` Rust binary, `sqlx-postgres`)
+- [`pgdorm_adapter.py`](./adapters/pgdorm_adapter.py) — `pgdorm` (pure Python + `psycopg[binary]`)
+- [`sqldataclass_adapter.py`](./adapters/sqldataclass_adapter.py) — SQLDataclass (`dataclass` + SQLAlchemy Core + `asyncpg`)
+- [`oxyde_adapter.py`](./adapters/oxyde_adapter.py) — Oxyde (PyO3 + `oxyde-core` `sqlx` + Pydantic)
+- [`iceaxe_adapter.py`](./adapters/iceaxe_adapter.py) — Iceaxe (`asyncpg` + Cython + Pydantic)
 - [`sqlalchemy_adapter.py`](./adapters/sqlalchemy_adapter.py) — SQLAlchemy 2 (`asyncio` + `asyncpg`)
 - [`sqlmodel_adapter.py`](./adapters/sqlmodel_adapter.py) — SQLModel (`asyncio` + `asyncpg`)
 - [`django_adapter.py`](./adapters/django_adapter.py) — Django ORM (`psycopg` v3, persistent connection)
 
 ## Reproducing Locally
 
-Requires **Python 3.15+** and **PostgreSQL 18+** (tested on PostgreSQL 18 and 19).
+Requires **Python 3.14+/3.15+** and **PostgreSQL 18+** (tested on PostgreSQL 18 and 19).
 
 ```bash
-# 1. Install the optional `bench` dependency group and build `pgdorm` in --release mode
+# 1. Install the optional `bench` dependency group (zero custom native builds)
 uv sync --group dev --group docs --group bench
-uv run --no-sync maturin develop --release
 
-# 2. Quick smoke test (~15s across all 7 ORMs using testcontainers postgres:18-alpine)
+# 2. Quick smoke test (~20s across all 7 Python ORMs using testcontainers postgres:19)
 uv run --no-sync python -m bench.run --scale quick
 
 # 3. Full benchmark run (writes bench/results.json)

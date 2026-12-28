@@ -23,18 +23,19 @@ CHART_FILE_TO_SCENARIO: frozendict[str, str] = frozendict(
     {
         "bench-pipeline-tx.svg": "pipeline_tx",
         "bench-bulk-insert.svg": "bulk_insert",
+        "bench-bulk-update.svg": "bulk_update",
         "bench-oltp-read.svg": "bulk_read_oltp",
         "bench-point-lookup.svg": "point_lookup",
-        "bench-split-load.svg": "split_load",
+        "bench-keyset-pagination.svg": "keyset_pagination",
         "bench-deep-join-graph.svg": "deep_join_graph",
         "bench-nested-m2m.svg": "nested_m2m_api",
         "bench-distinct-on.svg": "distinct_on_latest",
-        "bench-api-json.svg": "api_json",
         "bench-nested-json.svg": "nested_json_api",
         "bench-copy-ingest.svg": "copy_ingest",
         "bench-staging-merge.svg": "staging_merge",
         "bench-get-or-create.svg": "get_or_create_batch",
         "bench-rls-tenant.svg": "rls_tenant_query",
+        "bench-rich-types.svg": "rich_types_codec",
         "bench-work-queue.svg": "work_queue_claim",
         "bench-workflow-checkin.svg": "workflow_checkin",
         "bench-workflow-escalation.svg": "workflow_escalation",
@@ -47,16 +48,19 @@ _SCENARIO_TITLES: frozendict[str, tuple[str, str]] = frozendict(
     {
         "pipeline_tx": ("1. Multi-Statement Transaction", "1 booking + 3 charges + commit"),
         "bulk_insert": ("2. Bulk Insert & Plan Hygiene", "Insert rows in one batch"),
-        "bulk_read_oltp": ("3. Bulk OLTP Read", "Hydrate typed ORM instances in order"),
-        "point_lookup": ("4. Single-Row Point Lookup", "1 PK lookup (prepared vs ad-hoc)"),
-        "split_load": ("5. Parent + Children Graph Load", "200 bookings + 2,000 charges"),
-        "deep_join_graph": ("6. Deep 7-Table Stay Graph", "200 stays across 7 linked tables"),
-        "nested_m2m_api": ("7. M:N Junction & Pydantic DTO", "200 stays + M:N companions -> DTO"),
+        "bulk_update": ("3. Bulk Update (UNNEST)", "Update 2,000 rows by PK in 1 statement"),
+        "bulk_read_oltp": ("4. Bulk OLTP Read", "Hydrate typed ORM instances in order"),
+        "point_lookup": ("5. Single-Row Point Lookup", "1 PK lookup (prepared vs ad-hoc)"),
+        "keyset_pagination": (
+            "6. Keyset Pagination",
+            "10 cursor pages x 50 rows via seek_after",
+        ),
+        "deep_join_graph": ("7. Deep 7-Table Stay Graph", "200 stays across 7 linked tables"),
+        "nested_m2m_api": ("8. M:N Junction & Pydantic DTO", "200 stays + M:N companions -> DTO"),
         "distinct_on_latest": (
-            "8. Latest per Group (DISTINCT ON)",
+            "9. Latest per Group (DISTINCT ON)",
             "1,000 latest tariffs across 20,000 rows",
         ),
-        "api_json": ("9. API JSON Endpoint", "Query 2,000 rows -> UTF-8 JSON bytes"),
         "nested_json_api": ("10. Nested Parent + Children JSON", "200 bookings + 2,000 charges"),
         "copy_ingest": ("11. Native Binary COPY Ingest", "Stream 20,000 rows via binary COPY"),
         "staging_merge": ("12. Nightly Feed Merge", "1,000 updates + 1,000 inserts + deltas"),
@@ -65,9 +69,13 @@ _SCENARIO_TITLES: frozendict[str, tuple[str, str]] = frozendict(
             "500 SKUs (80% existing) in 1 RTT",
         ),
         "rls_tenant_query": ("14. Multi-Tenant RLS Request", "Tenant context + SELECT + UPDATE"),
-        "work_queue_claim": ("15. SKIP LOCKED Job Queue Claim", "Claim 10 tasks in 1 writable CTE"),
-        "workflow_checkin": ("16. Check-In & Billing Workflow", "3 reads -> billing -> 6 writes"),
-        "workflow_escalation": ("17. Sequential Chain Escalation", "5 dependent hops -> write"),
+        "rich_types_codec": (
+            "15. Rich PG Types Codec",
+            "1,000 UUID + TEXT[] + Pydantic JSONB rows",
+        ),
+        "work_queue_claim": ("16. SKIP LOCKED Job Queue Claim", "Claim 10 tasks in 1 writable CTE"),
+        "workflow_checkin": ("17. Check-In & Billing Workflow", "3 reads -> billing -> 6 writes"),
+        "workflow_escalation": ("18. Sequential Chain Escalation", "5 dependent hops -> write"),
     }
 )
 
@@ -101,7 +109,7 @@ def _entry(
 
 
 def _pgdorm_rows(key: str, sc: dict[str, Any], label: str) -> list[dict[str, Any]]:
-    if key in {"pipeline_tx", "point_lookup", "workflow_checkin"}:
+    if key in {"pipeline_tx", "point_lookup", "keyset_pagination", "workflow_checkin"}:
         best = sc.get("prepared_variant") or sc
         return [
             _entry(
@@ -125,7 +133,7 @@ def _single_entries(key: str, adapters: list[tuple[str, dict[str, Any]]]) -> lis
         if name == "pgdorm":
             rows.extend(_pgdorm_rows(key, sc, str(info["label"])))
         else:
-            rows.append(_entry(str(info["label"]), "peer", sc, has_py_heap=(name != "seaorm")))
+            rows.append(_entry(str(info["label"]), "peer", sc, has_py_heap=True))
     return rows
 
 
@@ -139,12 +147,11 @@ def _dual_entries(adapters: list[tuple[str, dict[str, Any]]]) -> dict[str, list[
         is_pg = name == "pgdorm"
         tone = "fast" if is_pg else "peer"
         lbl = str(info["label"])
-        has_py = name != "seaorm"
         exp.append(
-            _entry(lbl, tone, sc["export"], has_py_heap=has_py, is_pgdorm=is_pg, is_primary=is_pg)
+            _entry(lbl, tone, sc["export"], has_py_heap=True, is_pgdorm=is_pg, is_primary=is_pg)
         )
         ing.append(
-            _entry(lbl, tone, sc["ingest"], has_py_heap=has_py, is_pgdorm=is_pg, is_primary=is_pg)
+            _entry(lbl, tone, sc["ingest"], has_py_heap=True, is_pgdorm=is_pg, is_primary=is_pg)
         )
     return {"export": exp, "ingest": ing}
 

@@ -437,6 +437,4 @@ def test_fmt_duration_ms_and_three_part_interactive_bench_ui() -> None:
     rows_by_lbl = {r["label"]: r for r in parsed_payload["point_lookup"]["rows"]}
     assert rows_by_lbl["pgdorm"]["peak_py_bytes"] > 0
     assert rows_by_lbl["pgdorm"]["has_py_heap"] is True
-    if "SeaORM (Rust)" in rows_by_lbl:
-        assert rows_by_lbl["SeaORM (Rust)"]["has_py_heap"] is False
     assert bench_interactive.inject_bench_ui(sample_html, "guide/first-shift/") == sample_html

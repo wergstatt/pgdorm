@@ -40,7 +40,7 @@ EXTRA_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     BenchScenarioMeta(
         key="deep_join_graph",
         slug="deep-join-graph",
-        number=6,
+        number=7,
         title="Deep Multi-Join Stay Graph",
         short_title="Deep Stay Graph",
         chart="bench-deep-join-graph.svg",
@@ -69,22 +69,7 @@ def maybe_add_deep_join_chart(
     maybe_add_pg_native_charts(out, adapters)
 
 
-def _seaorm_scenario_path(scenario_key: str) -> Path:
-    base = BENCH_DIR / "rust_seaorm" / "src" / "scenarios"
-    if scenario_key == "copy_ingest":
-        return base / "core.rs"
-    if scenario_key in PG_NATIVE_SCENARIO_KEYS:
-        return base / "pg_native.rs"
-    if scenario_key in WORKFLOW_SCENARIO_KEYS:
-        return base / "workflow.rs"
-    if scenario_key in {"deep_join_graph", "point_lookup"}:
-        return base / "stay.rs"
-    return base / "core.rs"
-
-
 def adapter_path_for(scenario_key: str, name: str) -> Path:
-    if name == "seaorm":
-        return _seaorm_scenario_path(scenario_key)
     adapters_dir = BENCH_DIR / "adapters"
     if scenario_key == "copy_ingest":
         return adapters_dir / ("pg_native_pgdorm.py" if name == "pgdorm" else f"{name}_adapter.py")
@@ -148,7 +133,7 @@ def render_deep_join_chart(
     return render_single_chart(
         ChartSpec(
             aria_label=aria,
-            title=f"9. Deep 7-Table Stay Graph ({n_bk:,} stays) — Total CPU: Client + PG",
+            title=f"7. Deep 7-Table Stay Graph ({n_bk:,} stays) — Total CPU: Client + PG",
             subtitle="pgdorm nested .into() + = ANY($1) (2 RTT) vs ORM eager-load graphs",
             footer="Zero Cartesian blowup; constant = ANY($1) shapes vs variable-length IN (...).",
             id_prefix="bench-deep-join-graph",
