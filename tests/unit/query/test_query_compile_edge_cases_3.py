@@ -686,3 +686,32 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
     )
     assert "audit" in c_fac.sql
     assert "opt_audit" in c_fac.sql
+
+    @dataclass
+    class _ExprRegionDto:
+        code: str
+        name: object
+
+    with pytest.raises(pgd.QueryBuildError, match="does not support SQL Expr"):
+        pgd.compile(
+            pgd.insert_many(
+                Region,
+                [
+                    _ExprRegionDto(code="EX1", name=pgd.func.lower("Alpha")),
+                    _ExprRegionDto(code="EX2", name=pgd.func.lower("Beta")),
+                ],
+                by_name=True,
+            )
+        )
+    with pytest.raises(pgd.QueryBuildError, match="does not support SQL Expr"):
+        pgd.compile(
+            pgd.insert_many(
+                Region,
+                [
+                    _ExprRegionDto(code="EX3", name="Gamma"),
+                    _ExprRegionDto(code="EX4", name="Delta"),
+                ],
+                by_name=True,
+                name=pgd.func.lower("Override"),
+            )
+        )

@@ -272,7 +272,12 @@ def _try_compile_insert_many_homogeneous(
 ) -> str | None:
     meta = get_table_extract_meta(ins.table)
     hom = extract_homogeneous_columns(
-        ins.table, ins.rows, by_name=ins.by_name, exclude=ins.exclude_cols, overrides=ins.overrides
+        ins.table,
+        ins.rows,
+        by_name=ins.by_name,
+        exclude=ins.exclude_cols,
+        overrides=ins.overrides,
+        reject_expr=True,
     )
     if hom is None:
         return None
@@ -285,11 +290,6 @@ def _try_compile_insert_many_homogeneous(
                     f"insert_many() row 0 is missing required column {cname!r} "
                     f"on {ins.table.__name__}"
                 )
-    if any(issubclass(t, ExprBase) for arr in col_arrays for t in set(map(type, arr))):
-        raise QueryBuildError(
-            "insert_many() does not support SQL Expr values; "
-            "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
-        )
     if any(meta.col_map[c].pg_type.endswith("[]") for c in col_names):
         return None
     return _compile_insert_many_unnest_columnar(

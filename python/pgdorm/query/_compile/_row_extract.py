@@ -14,6 +14,7 @@ from pgdorm.model import (
     ParamNode,
     ParamRef,
     PgType,
+    QueryBuildError,
     SlotBinder,
     Table,
     UnsetType,
@@ -277,7 +278,7 @@ def _homogeneous_source_fields(
 ) -> tuple[frozenset[str], bool] | None:
     first = rows[0]
     first_cls = type(first)
-    if isinstance(first, (Mapping, Create)) or not all(type(r) is first_cls for r in rows):
+    if isinstance(first, (Mapping, Create)) or set(map(type, rows)) != {first_cls}:
         return None
     if first_cls is table and isinstance(first, Table):
         mask0 = first._pg_supplied_mask
@@ -295,15 +296,31 @@ def _homogeneous_source_fields(
     )
 
 
+def _check_no_expr_types(types: set[type[object]]) -> None:
+    if any(issubclass(t, ExprBase) for t in types):
+        raise QueryBuildError(
+            "insert_many() does not support SQL Expr values; "
+            "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
+        )
+
+
 def _extract_hom_table_col(
     cm: ColExtractMeta,
     rows: Sequence[object],
     src_fields: frozenset[str],
+    *,
+    reject_expr: bool,
 ) -> tuple[list[object] | None, bool]:
     if cm.name in src_fields:
-        return list(map(cm.getter, rows)), True
+        vals = list(map(cm.getter, rows))
+        if reject_expr:
+            _check_no_expr_types(set(map(type, vals)))
+        return vals, True
     if not cm.is_server_managed and cm.has_py_default:
-        return list(map(cm.getter, rows)), False
+        vals = list(map(cm.getter, rows))
+        if reject_expr:
+            _check_no_expr_types(set(map(type, vals)))
+        return vals, False
     return None, False
 
 
@@ -314,11 +331,15 @@ def _extract_hom_dto_col(
     src_fields: frozenset[str],
     *,
     by_name: bool,
+    reject_expr: bool,
 ) -> tuple[list[object] | None, bool, bool]:
     if cm.name in src_fields:
         vals = list(map(cm.getter, rows))
-        if UnsetType in set(map(type, vals)):
+        types = set(map(type, vals))
+        if UnsetType in types:
             return None, False, True
+        if reject_expr:
+            _check_no_expr_types(types)
         return vals, True, False
     if (
         by_name
@@ -341,15 +362,18 @@ def _resolve_hom_col(
     *,
     is_table_rows: bool,
     by_name: bool,
+    reject_expr: bool,
 ) -> tuple[list[object] | None, bool, bool]:
     if cm.name in ov_map:
         return [ov_map[cm.name]] * len(rows), True, False
     if by_name and cm.is_server_managed:
         return None, False, False
     if is_table_rows:
-        vals, is_sup = _extract_hom_table_col(cm, rows, src_fields)
+        vals, is_sup = _extract_hom_table_col(cm, rows, src_fields, reject_expr=reject_expr)
         return vals, is_sup, False
-    return _extract_hom_dto_col(cm, meta, rows, src_fields, by_name=by_name)
+    return _extract_hom_dto_col(
+        cm, meta, rows, src_fields, by_name=by_name, reject_expr=reject_expr
+    )
 
 
 def extract_homogeneous_columns(
@@ -359,6 +383,7 @@ def extract_homogeneous_columns(
     by_name: bool,
     exclude: Sequence[str],
     overrides: Sequence[tuple[str, object]],
+    reject_expr: bool = False,
 ) -> tuple[list[str], list[list[object]], list[str]] | None:
     """Zero-dict columnar fast path for homogeneous Table/dataclass/Pydantic/NamedTuple batches."""
     meta = get_table_extract_meta(table)
@@ -374,7 +399,14 @@ def extract_homogeneous_columns(
         if cm.name in excl_set:
             continue
         vals, is_sup, abort = _resolve_hom_col(
-            cm, meta, rows, src_fields, ov_map, is_table_rows=is_table_rows, by_name=by_name
+            cm,
+            meta,
+            rows,
+            src_fields,
+            ov_map,
+            is_table_rows=is_table_rows,
+            by_name=by_name,
+            reject_expr=reject_expr,
         )
         if abort:
             return None
