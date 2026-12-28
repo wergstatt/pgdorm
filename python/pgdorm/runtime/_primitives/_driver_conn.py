@@ -319,9 +319,11 @@ def _unwrap_pipeline_aborted(exc: _PsyErrorProto) -> _PsyErrorProto:
     if exc.sqlstate:
         return exc
     from psycopg import Error as PsyError  # noqa: PLC0415
-    from psycopg.errors import PipelineAborted  # noqa: PLC0415
+    from psycopg.errors import OperationalError, PipelineAborted  # noqa: PLC0415
 
-    if not isinstance(exc, PipelineAborted):
+    if not isinstance(exc, PipelineAborted) and not (
+        isinstance(exc, OperationalError) and "exit pipeline mode" in str(exc)
+    ):
         return exc
     cur: BaseException | None = exc.__cause__ or exc.__context__
     while cur is not None:
@@ -665,6 +667,8 @@ class PgConnection:
             if not err_info.fields.sqlstate:
                 self.poisoned = True
                 raise translate_wire_error(exc) from exc
+            if root_exc is not exc and "exit pipeline mode" in str(exc):
+                self.poisoned = True
         except asyncio.CancelledError:
             raise
         except BaseException:

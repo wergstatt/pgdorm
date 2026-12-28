@@ -675,6 +675,27 @@ async def test_unwrap_pipeline_aborted_recovers_root_sqlstate_without_poisoning(
     assert exc_info.value.fields.sqlstate == "42P01"
     assert pg_conn.poisoned is False
 
+    # 5. OperationalError('cannot exit pipeline mode while busy') wrapping root SQLSTATE
+    #    recovers the root PgWireError AND marks the stuck pipeline connection poisoned.
+    exit_busy = psy_errors.OperationalError("cannot exit pipeline mode while busy")
+    exit_busy.__context__ = root
+    assert _dc._unwrap_pipeline_aborted(exit_busy) is root
+    exit_busy_orphan = psy_errors.OperationalError("cannot exit pipeline mode while busy")
+    assert _dc._unwrap_pipeline_aborted(exit_busy_orphan) is exit_busy_orphan
+
+    class _ExitBusyBurstConn(_dc.PgConnection):
+        async def _send_pipeline_burst(self, *args: Any, **kwargs: Any) -> None:
+            _ = args, kwargs
+            raise exit_busy
+
+    busy_conn = _ExitBusyBurstConn(
+        _StubRaw(closed=False, status=0), pg_conn.handshake, prep_mgr=_StubPrepMgr()
+    )
+    with pytest.raises(_wt.PgWireError) as exc_info2:
+        await busy_conn.execute_batch([_wt.WireStmt(sql="DROP INDEX CONCURRENTLY idx")])
+    assert exc_info2.value.fields.sqlstate == "42P01"
+    assert busy_conn.poisoned is True
+
 
 async def test_tx_aborted_normal_exit_and_probed_warm_tx_fused_commit() -> None:
     # 1. Normal exit from transaction block while tx._aborted is True rolls back and raises 25P02.
