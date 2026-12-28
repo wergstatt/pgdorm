@@ -1305,7 +1305,7 @@ wheels = [
 
 [[package]]
 name = "pgdorm"
-version = "0.134.0"
+version = "0.134.1"
 source = { editable = "." }
 dependencies = [
     { name = "psycopg" },

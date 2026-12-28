@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pgdorm"
-version = "0.134.0"
+version = "0.134.1"
 description = "A 100%-PostgreSQL (18+) typed Python 3.14+ ORM powered by pure Python and wire pipelining."
 readme = "README.md"
 license = "MIT"

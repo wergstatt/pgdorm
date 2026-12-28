@@ -35,7 +35,7 @@ class LocalSettings(Protocol):
 
 MISSING_ARG: object = object()
 
-_ENGINE_VERSION = "0.134.0"
+_ENGINE_VERSION = "0.134.1"
 _MIN_POSTGRES_VERSION = 180_000
 
 
