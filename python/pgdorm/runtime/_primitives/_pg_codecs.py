@@ -697,9 +697,10 @@ _COPY_FAST_NORMS: dict[int, Callable[[object], object]] = {
 
 
 def _make_copy_col_norm(oid: int) -> Callable[[object], object]:
-    fast = _COPY_FAST_NORMS.get(oid)
-    if fast is not None:
+    if (fast := _COPY_FAST_NORMS.get(oid)) is not None:
         return fast
+    if (scalar := _SCALAR_NORMALIZERS.get(oid)) is not None:
+        return scalar
     elem_oid = oids.ARRAY_TO_ELEM_OID.get(oid)
     if elem_oid is not None:
         arr_cls = _ARRAY_WRAPPERS[oid]
@@ -708,12 +709,6 @@ def _make_copy_col_norm(oid: int) -> Callable[[object], object]:
 
 
 _NONE_TYPE = type(None)
-
-_COPY_NATIVE_TYPES: dict[int, type[object]] = {
-    oids.OID_BOOL: bool,
-    oids.OID_FLOAT8: float,
-    **dict.fromkeys(_TEXT_OIDS, str),
-}
 
 _COPY_INT_SPECS: dict[int, tuple[int, int, int]] = {
     oids.OID_INT2: (0, _I16_MIN, _I16_MAX),
@@ -734,15 +729,32 @@ def _fast_int_seq(vals: Sequence[object], idx: int, lo: int, hi: int) -> list[ob
     return None
 
 
-def _norm_copy_col(col_vals: tuple[object, ...], oid: int) -> tuple[object, ...] | list[object]:
-    native_t = _COPY_NATIVE_TYPES.get(oid)
+def _norm_copy_col(col_vals: Sequence[object], oid: int) -> Sequence[object]:
+    native_t = _ARRAY_NATIVE_TYPES.get(oid)
     if native_t is not None and set(map(type, col_vals)) <= {native_t, _NONE_TYPE}:
+        return col_vals
+    if oid == oids.OID_TIMESTAMPTZ and _fast_tz_array(col_vals) is not None:
         return col_vals
     int_spec = _COPY_INT_SPECS.get(oid)
     if int_spec is not None and (fast_ints := _fast_int_seq(col_vals, *int_spec)) is not None:
         return fast_ints
     norm = _make_copy_col_norm(oid)
     return [None if val is None else norm(val) for val in col_vals]
+
+
+def prepare_copy_columns(
+    column_arrays: Sequence[Sequence[object]],
+    col_oids: tuple[int, ...],
+) -> list[tuple[object, ...]]:
+    """Normalize column-oriented COPY batches directly with a single transpose."""
+    if len(column_arrays) != len(col_oids):
+        raise ValueError(
+            f"Expected {len(col_oids)} columns per COPY batch, got {len(column_arrays)}"
+        )
+    if not column_arrays or not column_arrays[0]:
+        return []
+    norm_cols = [_norm_copy_col(col, oid) for col, oid in zip(column_arrays, col_oids, strict=True)]
+    return list(zip(*norm_cols, strict=True))
 
 
 def prepare_copy_rows(

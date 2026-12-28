@@ -665,9 +665,13 @@ def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
         with pytest.raises(RuntimeError, match="PostgreSQL 19"):
             await bare_conn.execute_batch([_wt_mod.WireStmt(sql="SELECT 1", requires_pg19=True)])
 
-        # execute_copy_in: on_flush=None success, PsyError without sqlstate, BaseException
+        # execute_copy_in: on_flush=None success, column_arrays path, PsyError, BaseException
         ok_copy_conn = dc.PgConnection(_FakeCopyConn(None), hs18, prep_mgr=_StubPrepMgr())
         assert await ok_copy_conn.execute_copy_in("COPY t FROM STDIN", (23,), [(1,)]) == 1
+        assert (
+            await ok_copy_conn.execute_copy_in("COPY t FROM STDIN", (23,), (), column_arrays=[[1]])
+            == 1
+        )
 
         err_copy_conn = dc.PgConnection(
             _FakeCopyConn(psycopg.OperationalError("dropped")), hs18, prep_mgr=_StubPrepMgr()

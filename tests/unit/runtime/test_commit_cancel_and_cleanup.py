@@ -131,11 +131,13 @@ class _ScriptedConn(_dc.PgConnection):
         *,
         binary: bool = True,
         on_flush: object = None,
+        column_arrays: Sequence[Sequence[object]] | None = None,
     ) -> int:
         _ = (col_oids, binary, on_flush)
         self.recorded_batches.append([copy_sql])
         out = self._handler([_wt.WireStmt(sql=copy_sql)])
-        return len(rows) if out is not None else 0
+        n_rows = len(column_arrays[0]) if column_arrays else len(rows)
+        return n_rows if out is not None else 0
 
 
 class _ScriptedEngine(_eng.PoolEngine):

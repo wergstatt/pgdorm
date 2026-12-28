@@ -16,7 +16,11 @@ from pgdorm.runtime._primitives._errors import (
     pg_error_from_fields,
     translate_wire_error,
 )
-from pgdorm.runtime._primitives._pg_codecs import normalize_params, prepare_copy_rows
+from pgdorm.runtime._primitives._pg_codecs import (
+    normalize_params,
+    prepare_copy_columns,
+    prepare_copy_rows,
+)
 from pgdorm.runtime._primitives._pg_dumpers import register_pgdorm_dumpers
 from pgdorm.runtime._primitives._pg_loaders import (
     format_pg_date_days_iso,
@@ -703,6 +707,7 @@ class PgConnection:
         *,
         binary: bool = True,
         on_flush: Callable[[BatchFlushSummary], None] | None = None,
+        column_arrays: Sequence[Sequence[object]] | None = None,
     ) -> int:
         """Execute COPY ... FROM STDIN via psycopg Cython AsyncCopy.write_row."""
         from psycopg import AsyncConnection  # noqa: PLC0415
@@ -712,7 +717,11 @@ class PgConnection:
         assert isinstance(conn, AsyncConnection)
         t0 = time.perf_counter_ns()
         _ = binary
-        norm_rows = prepare_copy_rows(rows, col_oids)
+        norm_rows = (
+            prepare_copy_columns(column_arrays, col_oids)
+            if column_arrays is not None
+            else prepare_copy_rows(rows, col_oids)
+        )
         self._in_flight = True
         rows_copied = 0
         err_info: PgWireError | None = None

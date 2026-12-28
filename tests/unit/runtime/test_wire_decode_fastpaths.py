@@ -231,7 +231,8 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
         with pytest.raises(exc_cls):
             pc.normalize_param(bad_val, bad_oid)
 
-    # prepare_copy_rows fast paths (bool, float8, int2/4/8, text, array, other, None)
+    # prepare_copy_rows & prepare_copy_columns fast paths (native, tz, scalar, array, range)
+    dt_utc = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     copy_cols = (
         oids.OID_BOOL,
         oids.OID_FLOAT8,
@@ -241,11 +242,38 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
         oids.OID_TEXT,
         oids.OID_TEXT_ARRAY,
         oids.OID_DATE,
+        oids.OID_TIMESTAMPTZ,
+        oids.OID_NUMERIC,
+        oids.OID_INT4RANGE,
     )
     rows = pc.prepare_copy_rows(
         [
-            (True, 1.5, 1, 2, 3, "a", ["x"], date(2026, 1, 1)),
-            (None, 2, _Num.ONE, _Num.ONE, _Num.ONE, _Txt.HI, [], None),
+            (
+                True,
+                1.5,
+                1,
+                2,
+                3,
+                "a",
+                ["x"],
+                date(2026, 1, 1),
+                dt_utc,
+                Decimal("1.5"),
+                Range(1, 5),
+            ),
+            (
+                None,
+                2,
+                _Num.ONE,
+                _Num.ONE,
+                _Num.ONE,
+                _Txt.HI,
+                [],
+                PgInfinity.POSITIVE,
+                PgInfinity.POSITIVE,
+                3,
+                None,
+            ),
         ],
         copy_cols,
     )
@@ -253,8 +281,25 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
     assert rows[1][0] is None
     assert rows[1][1] == 2.0
     assert rows[1][5] == "hi"
+    assert isinstance(rows[1][7], pc._InfDate)
+    assert isinstance(rows[1][8], pc._InfTimestamptz)
+    assert rows[1][9] == Decimal(3)
+    assert isinstance(rows[0][10], pc._Int4Range)
     with pytest.raises(TypeError):
         pc.prepare_copy_rows([(1,)], (oids.OID_BOOL,))
+
+    # prepare_copy_columns direct single-transpose path
+    assert pc.prepare_copy_columns([], ()) == []
+    assert pc.prepare_copy_columns([[]], (oids.OID_INT4,)) == []
+    with pytest.raises(ValueError, match="Expected 1 columns per COPY batch"):
+        pc.prepare_copy_columns([[1], [2]], (oids.OID_INT4,))
+    col_out = pc.prepare_copy_columns(
+        [[dt_utc, dt_utc], [Decimal("1.25"), Decimal("2.50")], [1, 2]],
+        (oids.OID_TIMESTAMPTZ, oids.OID_NUMERIC, oids.OID_INT4),
+    )
+    assert len(col_out) == 2
+    assert col_out[0][0] == dt_utc
+    assert col_out[1][1] == Decimal("2.50")
 
 
 @pytest.mark.unit

@@ -154,11 +154,17 @@ class _FakeConn(_prim.PgConnection):
         *,
         binary: bool = True,
         on_flush: Callable[[_prim.BatchFlushSummary], None] | None = None,
+        column_arrays: Sequence[Sequence[object]] | None = None,
     ) -> int:
         _ = on_flush
+        eff_rows = (
+            list(zip(*column_arrays, strict=True))
+            if column_arrays is not None and not rows
+            else rows
+        )
         if self._copy_handler is not None:
-            return self._copy_handler(copy_sql, col_oids, rows, binary)
-        return len(rows)
+            return self._copy_handler(copy_sql, col_oids, eff_rows, binary)
+        return len(eff_rows)
 
 
 class _FakeEngine(_prim.PoolEngine):

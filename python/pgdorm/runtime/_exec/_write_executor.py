@@ -391,7 +391,6 @@ async def run_copy_in_on_conn(
         o or oid_for_pg_type_name(t)
         for o, t in zip(payload.param_oids, payload.param_types, strict=True)
     )
-    row_tuples = list(zip(*payload.column_arrays, strict=True))
     qual = (
         f"{quote_ident(payload.schema)}.{quote_ident(payload.table)}"
         if payload.schema
@@ -402,7 +401,12 @@ async def run_copy_in_on_conn(
     fmt = "binary" if use_binary else "text"
     sql = f"COPY {qual} ({cols_sql}) FROM STDIN WITH (FORMAT {fmt})"
     return await conn.execute_copy_in(
-        sql, col_oids, row_tuples, binary=use_binary, on_flush=engine.record_flush
+        sql,
+        col_oids,
+        (),
+        binary=use_binary,
+        on_flush=engine.record_flush,
+        column_arrays=payload.column_arrays,
     )
 
 
