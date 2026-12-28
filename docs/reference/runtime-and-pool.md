@@ -11,27 +11,6 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md), [Pi
 ### `PoolConfig` {#PoolConfig}
 
 <!-- dorm:sig pgdorm:PoolConfig -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class PoolConfig:
-    acquire_timeout: DurationArg | None = 30.0
-    max_lifetime: DurationArg | None = None
-    idle_timeout: DurationArg | None = None
-    statement_timeout: DurationArg | None = None
-    lock_timeout: DurationArg | None = None
-    idle_in_transaction_session_timeout: DurationArg | None = None
-    max_queries: int | None = None
-    max_waiting: int | None = None
-    prepare_threshold: int = 1
-    prepared_statements: bool | None = None
-    stmt_cache_capacity: int = 256
-    test_before_acquire: bool = False
-    application_name: str | None = None
-    after_connect: AfterConnectHook | None = None
-    password: PasswordProvider | None = None
-```
-
-Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md)
 <!-- /dorm:sig -->
 
 Immutable connection-pool tuning, startup timeouts, and authentication configuration (`acquire_timeout`, `idle_timeout`, `max_lifetime`, `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `max_queries`, `max_waiting`, `prepare_threshold`, `application_name`, `password`, `after_connect`, `test_before_acquire`) passed via `config=` to `Pool.connect()` and `ReadPool.connect()`.
@@ -46,246 +25,6 @@ See [Cloud & Managed Postgres](../guide/cloud-postgres.md).
 ### `Pool` {#Pool}
 
 <!-- dorm:sig pgdorm:Pool -->
-```python title="signature"
-class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
-    def read_only(self) -> ReadPool: ...
-    def as_role(
-        self,
-        role: Role,
-        *,
-        local_settings: LocalSettings | None = None,
-    ) -> ScopedPool: ...
-    async def all[T](self, stmt: Executable[T]) -> list[T]: ...
-    async def one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T: ...
-    async def one_or_none[T](self, stmt: Executable[T]) -> T | None: ...
-    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V: ...
-    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None: ...
-    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]: ...
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes: ...
-    async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None: ...
-    def stream[T](self, stmt: Executable[T], *, batch_size: int = 1000) -> RowStream[T]: ...
-    async def explain(
-        self,
-        stmt: Executable[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan: ...
-    async def execute(self, stmt: Executable[object]) -> int: ...
-    async def copy_in(
-        self,
-        table: type[Table],
-        rows: Sequence[object],
-        *,
-        by_name: bool = False,
-        exclude: Sequence[str] | None = None,
-    ) -> int: ...
-    @overload
-    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
-    @overload
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
-    def pipeline(self) -> Pipeline: ...
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: Literal[True],
-        role: Role | None = None,
-    ) -> _TxContext[ReadTransaction]: ...
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: Literal[False] | None = None,
-        role: Role | None = None,
-    ) -> _TxContext[Transaction]: ...
-    @overload
-    async def retry_transaction[R](
-        self,
-        fn: Callable[[ReadTransaction], Awaitable[R]],
-        *,
-        retry: RetryPolicy | None = None,
-        options: TxOptions | None = None,
-        read_only: Literal[True],
-        role: Role | None = None,
-    ) -> R: ...
-    @overload
-    async def retry_transaction[R](
-        self,
-        fn: Callable[[Transaction], Awaitable[R]],
-        *,
-        retry: RetryPolicy | None = None,
-        options: TxOptions | None = None,
-        read_only: Literal[False] | None = None,
-        role: Role | None = None,
-    ) -> R: ...
-    async def create_all(self, *targets: RegistryItem) -> list[str]: ...
-    async def drop_all(self, *targets: RegistryItem, cascade: bool = False) -> list[str]: ...
-    async def create_schema(self, name: str, *, if_not_exists: bool = True) -> str: ...
-    async def drop_schema(self, name: str, *, if_exists: bool = True, cascade: bool = False) -> str: ...
-    async def create_database(
-        self,
-        name: str,
-        *,
-        template: str | None = None,
-        strategy: Literal["wal_log", "file_copy"] | None = None,
-    ) -> str: ...
-    async def drop_database(self, name: str, *, if_exists: bool = True, force: bool = False) -> str: ...
-    async def create_partition(
-        self,
-        parent: type[Table],
-        *,
-        name: str,
-        bounds: PartitionBounds,
-        if_not_exists: bool = True,
-    ) -> str: ...
-    async def create_partitions(
-        self,
-        parent: type[Table],
-        specs: Sequence[tuple[str, PartitionBounds]],
-        *,
-        if_not_exists: bool = True,
-    ) -> list[str]: ...
-    async def detach_partition(
-        self,
-        parent: type[Table],
-        name: type[Table] | str,
-        *,
-        concurrently: bool = False,
-        finalize: bool = False,
-    ) -> str: ...
-    async def attach_partition(
-        self,
-        parent: type[Table],
-        partition: type[Table] | str,
-        *,
-        bounds: PartitionBounds,
-    ) -> str: ...
-    async def simulate_scale(
-        self,
-        table: type[Table],
-        *,
-        relpages: int,
-        reltuples: float,
-    ) -> None: ...
-    @overload
-    async def insert[T: Table](
-        self, row: T | Create[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-    @overload
-    async def insert[T: Table, Out](
-        self, row: T | Create[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def insert[T: Table](
-        self, row: Sequence[T | Create[T]], *, into: None = None, tag: str | None = None
-    ) -> list[T]: ...
-    @overload
-    async def insert[T: Table, Out](
-        self, row: Sequence[T | Create[T]], *, into: type[Out], tag: str | None = None
-    ) -> list[Out]: ...
-    async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]: ...
-    @overload
-    async def update[T: Table](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, Out](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, V, Out](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def update_versioned[T: Table](
-        self, instance: T, patch: Patch[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-    @overload
-    async def update_versioned[T: Table, Out](
-        self, instance: T, patch: Patch[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def delete(self, target: Table, *, into: None = None, tag: str | None = None) -> bool: ...
-    @overload
-    async def delete[Out](
-        self, target: Table, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def delete(
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-    @overload
-    async def delete[Out](
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def delete[T: Table, V](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-    @overload
-    async def delete[T: Table, V, Out](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    async def delete_versioned[T: Table](self, instance: T, *, tag: str | None = None) -> None: ...
-```
-
-Used in: [Ch. 1 — First Check-In](../story/01_hello_dorm.md) · [Ch. 2 — Partial Updates & Guardrails](../story/02_patch_and_returning.md) · [Ch. 3 — The 01:00 Herd](../story/03_bulk_insert_and_upsert.md) · [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · +45 more
 <!-- /dorm:sig -->
 
 Async PostgreSQL connection pool built on `psycopg` and `libpq 18+` with 1-RTT `autocommit=True` `conn.pipeline()` execution. Supports `async with await Pool.connect(...) as pool:`.
@@ -299,113 +38,6 @@ Async PostgreSQL connection pool built on `psycopg` and `libpq 18+` with 1-RTT `
 ### `ReadPool` {#ReadPool}
 
 <!-- dorm:sig pgdorm.typing:ReadPool -->
-```python title="signature"
-class ReadPool:
-    @classmethod
-    async def connect(
-        cls,
-        dsn: str,
-        *,
-        max_size: int = 10,
-        search_path: str | Sequence[str] | None = None,
-        pool_mode: PoolMode = PoolMode.DIRECT,
-        prepared_statements: bool = True,
-        telemetry: TelemetryHook | None = None,
-        config: PoolConfig | None = None,
-    ) -> Self: ...
-    @property
-    def dsn(self) -> str: ...
-    @property
-    def search_path(self) -> str | None: ...
-    @property
-    def pool_mode(self) -> PoolMode: ...
-    @property
-    def prepared_statements(self) -> bool: ...
-    @property
-    def server_version(self) -> str: ...
-    @property
-    def server_version_num(self) -> int: ...
-    @property
-    def is_pg19(self) -> bool: ...
-    @property
-    def tls_active(self) -> bool: ...
-    @property
-    def channel_binding(self) -> bool: ...
-    async def close(self) -> None: ...
-    def drain(self) -> None: ...
-    def stats(self) -> PoolStats: ...
-    def set_telemetry(self, hook: TelemetryHook | None) -> None: ...
-    def trace(self) -> Trace: ...
-    def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery: ...
-    def as_role(
-        self,
-        role: Role,
-        *,
-        local_settings: LocalSettings | None = None,
-    ) -> ScopedReadPool: ...
-    async def all[T](self, stmt: ReadQuery[T]) -> list[T]: ...
-    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T: ...
-    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None: ...
-    async def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V: ...
-    async def scalar_or_none[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V | None: ...
-    async def scalars[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> list[V]: ...
-    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one_or_none(
-        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None: ...
-    @overload
-    async def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> T | None: ...
-    @overload
-    async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
-    @overload
-    async def exists(self, target: Select[object]) -> bool: ...
-    @overload
-    async def exists(self, target: type[Table], pk_value: PgKeyValue) -> bool: ...
-    @overload
-    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
-    @overload
-    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
-    def stream[T](self, stmt: ReadQuery[T], *, batch_size: int = 1000) -> RowStream[T]: ...
-    async def explain(
-        self,
-        stmt: ReadQuery[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan: ...
-    def pipeline(self) -> ReadPipeline: ...
-    def read_transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        role: Role | None = None,
-    ) -> _TxContext[ReadTransaction]: ...
-    @overload
-    def listen[P](
-        self,
-        channel: Channel[P],
-        *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[P]: ...
-    @overload
-    def listen[P](
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: type[P],
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[P]: ...
-    @overload
-    def listen(
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[str]: ...
-```
 <!-- /dorm:sig -->
 
 Read-only view returned by `Pool.read_only()`. Statically restricts execution to `ReadQuery[RetT]` statements (type checkers reject `Insert`, `Update`, `Delete`, and `Merge`).
@@ -413,181 +45,6 @@ Read-only view returned by `Pool.read_only()`. Statically restricts execution to
 ### `ScopedPool` {#ScopedPool}
 
 <!-- dorm:sig pgdorm:ScopedPool -->
-```python title="signature"
-class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
-    def read_only(self) -> ScopedReadPool: ...
-    async def all[T](self, stmt: Executable[T]) -> list[T]: ...
-    async def one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T: ...
-    async def one_or_none[T](self, stmt: Executable[T]) -> T | None: ...
-    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V: ...
-    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None: ...
-    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]: ...
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes: ...
-    async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None: ...
-    def stream[T](self, stmt: Executable[T], *, batch_size: int = 1000) -> RowStream[T]: ...
-    async def explain(
-        self,
-        stmt: Executable[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan: ...
-    async def execute(self, stmt: Executable[object]) -> int: ...
-    async def copy_in(
-        self,
-        table: type[Table],
-        rows: Sequence[object],
-        *,
-        by_name: bool = False,
-        exclude: Sequence[str] | None = None,
-    ) -> int: ...
-    @overload
-    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
-    @overload
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
-    def pipeline(self) -> Pipeline: ...
-    @overload
-    def transaction(
-        self, options: TxOptions | None = None, *, read_only: Literal[True]
-    ) -> _TxContext[ReadTransaction]: ...
-    @overload
-    def transaction(
-        self, options: TxOptions | None = None, *, read_only: Literal[False] | None = None
-    ) -> _TxContext[Transaction]: ...
-    @overload
-    async def retry_transaction[R](
-        self,
-        fn: Callable[[ReadTransaction], Awaitable[R]],
-        *,
-        retry: RetryPolicy | None = None,
-        options: TxOptions | None = None,
-        read_only: Literal[True],
-    ) -> R: ...
-    @overload
-    async def retry_transaction[R](
-        self,
-        fn: Callable[[Transaction], Awaitable[R]],
-        *,
-        retry: RetryPolicy | None = None,
-        options: TxOptions | None = None,
-        read_only: Literal[False] | None = None,
-    ) -> R: ...
-    @overload
-    async def insert[T: Table](
-        self, row: T | Create[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-    @overload
-    async def insert[T: Table, Out](
-        self, row: T | Create[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def insert[T: Table](
-        self, row: Sequence[T | Create[T]], *, into: None = None, tag: str | None = None
-    ) -> list[T]: ...
-    @overload
-    async def insert[T: Table, Out](
-        self, row: Sequence[T | Create[T]], *, into: type[Out], tag: str | None = None
-    ) -> list[Out]: ...
-    async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]: ...
-    @overload
-    async def update[T: Table](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, Out](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, V, Out](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def update_versioned[T: Table](
-        self, instance: T, patch: Patch[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-    @overload
-    async def update_versioned[T: Table, Out](
-        self, instance: T, patch: Patch[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def delete(self, target: Table, *, into: None = None, tag: str | None = None) -> bool: ...
-    @overload
-    async def delete[Out](
-        self, target: Table, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def delete(
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-    @overload
-    async def delete[Out](
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def delete[T: Table, V](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-    @overload
-    async def delete[T: Table, V, Out](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    async def delete_versioned[T: Table](self, instance: T, *, tag: str | None = None) -> None: ...
-```
-
-Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
 Zero-cost, PgBouncer-safe read-write pool view returned by `Pool.as_role(role, local_settings=...)`. Fuses `BEGIN`, `set_config('role', ..., true)`, transaction-local settings, query, and `COMMIT` into 1 RTT. See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
@@ -595,57 +52,6 @@ Zero-cost, PgBouncer-safe read-write pool view returned by `Pool.as_role(role, l
 ### `ScopedReadPool` {#ScopedReadPool}
 
 <!-- dorm:sig pgdorm:ScopedReadPool -->
-```python title="signature"
-class ScopedReadPool:
-    @property
-    def role(self) -> Role: ...
-    @property
-    def local_settings(self) -> frozendict[str, str]: ...
-    @property
-    def pool_mode(self) -> PoolMode: ...
-    @property
-    def search_path(self) -> str | None: ...
-    def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery: ...
-    def trace(self) -> Trace: ...
-    async def all[T](self, stmt: ReadQuery[T]) -> list[T]: ...
-    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T: ...
-    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None: ...
-    async def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V: ...
-    async def scalar_or_none[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V | None: ...
-    async def scalars[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> list[V]: ...
-    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one_or_none(
-        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None: ...
-    @overload
-    async def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> T | None: ...
-    @overload
-    async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
-    @overload
-    async def exists(self, target: Select[object]) -> bool: ...
-    @overload
-    async def exists(self, target: type[Table], pk_value: PgKeyValue) -> bool: ...
-    @overload
-    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
-    @overload
-    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
-    def stream[T](self, stmt: ReadQuery[T], *, batch_size: int = 1000) -> RowStream[T]: ...
-    async def explain(
-        self,
-        stmt: ReadQuery[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan: ...
-    def pipeline(self) -> ReadPipeline: ...
-    def read_transaction(
-        self,
-        options: TxOptions | None = None,
-    ) -> _TxContext[ReadTransaction]: ...
-```
-
-Used in: [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
 Zero-cost, PgBouncer-safe read-only pool view returned by `ReadPool.as_role(...)` or `ScopedPool.read_only()`. Statically enforces read-only queries under a declarative `pgd.Role` in 1 RTT. See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
@@ -653,12 +59,6 @@ Zero-cost, PgBouncer-safe read-only pool view returned by `ReadPool.as_role(...)
 ### `PoolMode` {#PoolMode}
 
 <!-- dorm:sig pgdorm.typing:PoolMode -->
-```python title="signature"
-class PoolMode(StrEnum):
-    DIRECT = "direct"
-    SESSION = "session"
-    TRANSACTION = "transaction"
-```
 <!-- /dorm:sig -->
 
 Connection pooling mode: `"direct"` (default, direct PostgreSQL or session pooler) or `"transaction"` (PgBouncer / Supavisor transaction pooling). See [Cloud Postgres](../guide/cloud-postgres.md).
@@ -666,22 +66,6 @@ Connection pooling mode: `"direct"` (default, direct PostgreSQL or session poole
 ### `PoolStats` {#PoolStats}
 
 <!-- dorm:sig pgdorm.typing:PoolStats -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class PoolStats:
-    max_size: int
-    connections_open: int
-    connections_idle: int
-    connections_in_use: int
-    connections_opened: int
-    connections_closed: int
-    queries_executed: int
-    rtts_total: int
-    prepared_hits: int
-    prepared_misses: int
-    errors_total: int
-    wall_us_total: int
-```
 <!-- /dorm:sig -->
 
 Point-in-time snapshot of pool capacity, active/idle connections, waiter queue depth, and prepared statement cache size returned by `Pool.stats()`.
@@ -689,12 +73,6 @@ Point-in-time snapshot of pool capacity, active/idle connections, waiter queue d
 ### `Connection` {#Connection}
 
 <!-- dorm:sig pgdorm.typing:Connection -->
-```python title="signature"
-class Connection:
-    async def all[T](self, stmt: Executable[T]) -> list[T]: ...
-    async def execute(self, stmt: Executable[object]) -> int: ...
-    async def set_config(self, name: str, value: str) -> None: ...
-```
 <!-- /dorm:sig -->
 
 Dedicated session wrapper passed to `Pool.connect(..., config=pgd.PoolConfig(after_connect=...))` for per-connection initialization.
@@ -702,319 +80,6 @@ Dedicated session wrapper passed to `Pool.connect(..., config=pgd.PoolConfig(aft
 ### `DualPool` {#DualPool}
 
 <!-- dorm:sig pgdorm:DualPool -->
-```python title="signature"
-class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
-    @classmethod
-    async def connect(
-        cls,
-        tx_dsn: str,
-        direct_dsn: str,
-        *,
-        tx_max_size: int = 10,
-        direct_max_size: int = 4,
-        search_path: str | Sequence[str] | None = None,
-        prepared_statements: bool = True,
-        tx_config: PoolConfig | None = None,
-        direct_config: PoolConfig | None = None,
-    ) -> Self: ...
-    @property
-    def tx(self) -> Pool: ...
-    @property
-    def direct(self) -> Pool: ...
-    @property
-    def dsn(self) -> str: ...
-    @property
-    def search_path(self) -> str | None: ...
-    @property
-    def prepared_statements(self) -> bool: ...
-    @property
-    def server_version(self) -> str: ...
-    @property
-    def server_version_num(self) -> int: ...
-    @property
-    def is_pg19(self) -> bool: ...
-    @property
-    def tls_active(self) -> bool: ...
-    @property
-    def channel_binding(self) -> bool: ...
-    async def close(self) -> None: ...
-    def drain(self) -> None: ...
-    def stats(self) -> DualPoolStats: ...
-    def set_telemetry(self, hook: TelemetryHook | None) -> None: ...
-    def trace(self) -> Trace: ...
-    def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery: ...
-    def read_only(self) -> ReadPool: ...
-    def as_role(self, role: Role, *, local_settings: LocalSettings | None = None) -> ScopedPool: ...
-    async def all[T](self, stmt: Executable[T]) -> list[T]: ...
-    async def one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T: ...
-    async def one_or_none[T](self, stmt: Executable[T]) -> T | None: ...
-    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V: ...
-    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None: ...
-    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]: ...
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes: ...
-    async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None: ...
-    @overload
-    async def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> T | None: ...
-    @overload
-    async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
-    @overload
-    async def exists(self, target: Select[object]) -> bool: ...
-    @overload
-    async def exists(self, target: type[Table], pk_value: PgKeyValue) -> bool: ...
-    @overload
-    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
-    @overload
-    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
-    def stream[T](self, stmt: Executable[T], *, batch_size: int = 1000) -> RowStream[T]: ...
-    async def explain(
-        self,
-        stmt: Executable[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan: ...
-    async def execute(self, stmt: Executable[object]) -> int: ...
-    async def copy_in(
-        self,
-        table: type[Table],
-        rows: Sequence[object],
-        *,
-        by_name: bool = False,
-        exclude: Sequence[str] | None = None,
-    ) -> int: ...
-    @overload
-    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
-    @overload
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
-    @overload
-    def listen[P](
-        self,
-        channel: Channel[P],
-        *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[P]: ...
-    @overload
-    def listen[P](
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: type[P],
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[P]: ...
-    @overload
-    def listen(
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[str]: ...
-    def pipeline(self) -> Pipeline: ...
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: Literal[True],
-        role: Role | None = None,
-    ) -> _TxContext[ReadTransaction]: ...
-    @overload
-    def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: Literal[False] | None = None,
-        role: Role | None = None,
-    ) -> _TxContext[Transaction]: ...
-    def read_transaction(
-        self, options: TxOptions | None = None, *, role: Role | None = None
-    ) -> _TxContext[ReadTransaction]: ...
-    @overload
-    async def retry_transaction[R](
-        self,
-        fn: Callable[[ReadTransaction], Awaitable[R]],
-        *,
-        retry: RetryPolicy | None = None,
-        options: TxOptions | None = None,
-        read_only: Literal[True],
-        role: Role | None = None,
-    ) -> R: ...
-    @overload
-    async def retry_transaction[R](
-        self,
-        fn: Callable[[Transaction], Awaitable[R]],
-        *,
-        retry: RetryPolicy | None = None,
-        options: TxOptions | None = None,
-        read_only: Literal[False] | None = None,
-        role: Role | None = None,
-    ) -> R: ...
-    async def create_all(self, *targets: RegistryItem) -> list[str]: ...
-    async def drop_all(self, *targets: RegistryItem, cascade: bool = False) -> list[str]: ...
-    async def create_schema(self, name: str, *, if_not_exists: bool = True) -> str: ...
-    async def drop_schema(self, name: str, *, if_exists: bool = True, cascade: bool = False) -> str: ...
-    async def create_database(
-        self,
-        name: str,
-        *,
-        template: str | None = None,
-        strategy: Literal["wal_log", "file_copy"] | None = None,
-    ) -> str: ...
-    async def drop_database(self, name: str, *, if_exists: bool = True, force: bool = False) -> str: ...
-    async def create_partition(
-        self,
-        parent: type[Table],
-        *,
-        name: str,
-        bounds: PartitionBounds,
-        if_not_exists: bool = True,
-    ) -> str: ...
-    async def create_partitions(
-        self,
-        parent: type[Table],
-        specs: Sequence[tuple[str, PartitionBounds]],
-        *,
-        if_not_exists: bool = True,
-    ) -> list[str]: ...
-    async def detach_partition(
-        self,
-        parent: type[Table],
-        name: type[Table] | str,
-        *,
-        concurrently: bool = False,
-        finalize: bool = False,
-    ) -> str: ...
-    async def attach_partition(
-        self,
-        parent: type[Table],
-        partition: type[Table] | str,
-        *,
-        bounds: PartitionBounds,
-    ) -> str: ...
-    async def simulate_scale(
-        self,
-        table: type[Table],
-        *,
-        relpages: int,
-        reltuples: float,
-    ) -> None: ...
-    @overload
-    async def insert[T: Table](
-        self, row: T | Create[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-    @overload
-    async def insert[T: Table, Out](
-        self, row: T | Create[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def insert[T: Table](
-        self, row: Sequence[T | Create[T]], *, into: None = None, tag: str | None = None
-    ) -> list[T]: ...
-    @overload
-    async def insert[T: Table, Out](
-        self, row: Sequence[T | Create[T]], *, into: type[Out], tag: str | None = None
-    ) -> list[Out]: ...
-    async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]: ...
-    @overload
-    async def update[T: Table](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, Out](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, V, Out](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def update_versioned[T: Table](
-        self, instance: T, patch: Patch[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-    @overload
-    async def update_versioned[T: Table, Out](
-        self, instance: T, patch: Patch[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def delete(self, target: Table, *, into: None = None, tag: str | None = None) -> bool: ...
-    @overload
-    async def delete[Out](
-        self, target: Table, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def delete(
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-    @overload
-    async def delete[Out](
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def delete[T: Table, V](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-    @overload
-    async def delete[T: Table, V, Out](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    async def delete_versioned[T: Table](self, instance: T, *, tag: str | None = None) -> None: ...
-```
-
-Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 Paired connection pool manager for PgBouncer and transaction-pooler deployments: opens `tx` (`PoolMode.TRANSACTION`) for everyday request queries and `direct` (`PoolMode.DIRECT`) for `LISTEN`/`NOTIFY`, advisory locks, `pgd.doctor(...)`, and migrations. See [Production Apps & Wiring](../guide/production-apps.md#pgbouncer-deployments-pgddualpool).
@@ -1022,14 +87,6 @@ Paired connection pool manager for PgBouncer and transaction-pooler deployments:
 ### `DualPoolStats` {#DualPoolStats}
 
 <!-- dorm:sig pgdorm.typing:DualPoolStats -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DualPoolStats:
-    tx: PoolStats
-    direct: PoolStats
-```
-
-Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 Combined `PoolStats` snapshot returned by `DualPool.stats()`, exposing separate `.tx` and `.direct` pool counters.
@@ -1037,15 +94,6 @@ Combined `PoolStats` snapshot returned by `DualPool.stats()`, exposing separate 
 ### `RetryPolicy` {#RetryPolicy}
 
 <!-- dorm:sig pgdorm:RetryPolicy -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RetryPolicy:
-    max_attempts: int = 3
-    base_delay: DurationArg = 0.05
-    max_delay: DurationArg = 1.0
-```
-
-Used in: [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md)
 <!-- /dorm:sig -->
 
 Immutable retry and exponential-backoff configuration (`max_attempts`, `base_delay`, `max_delay`) passed to `Pool.retry_transaction(..., retry=pgd.RetryPolicy(...))` for transient PostgreSQL `40001` / `40P01` failures. See [House Rules & Error Fixes](../guide/house-rules-and-errors.md).
@@ -1053,21 +101,6 @@ Immutable retry and exponential-backoff configuration (`max_attempts`, `base_del
 ### `TxOptions` {#TxOptions}
 
 <!-- dorm:sig pgdorm:TxOptions -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TxOptions:
-    isolation: IsolationLevel | None = None
-    read_only: bool | None = None
-    deferrable: bool = False
-    local_settings: LocalSettings | None = None
-    role: Role | None = None
-    max_savepoints: int = 64
-    statement_timeout: timedelta | None = None
-    lock_timeout: timedelta | None = None
-    idle_in_transaction_session_timeout: timedelta | None = None
-```
-
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Ch. 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md) · [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md) · [RBAC & Row-Level Security](../guide/rbac-and-rls.md)
 <!-- /dorm:sig -->
 
 Immutable transaction configuration (`isolation`, `read_only`, `deferrable`, `local_settings`, `max_savepoints`, `role`) passed to `Pool.transaction(...)`, `Pool.read_transaction(...)`, and `Pool.retry_transaction(...)`. See [Multitenancy & RLS](../story/14_multitenancy_rls.md).
@@ -1075,21 +108,6 @@ Immutable transaction configuration (`isolation`, `read_only`, `deferrable`, `lo
 ### `ExplainOptions` {#ExplainOptions}
 
 <!-- dorm:sig pgdorm:ExplainOptions -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ExplainOptions:
-    analyze: bool = False
-    buffers: bool = False
-    settings: bool = False
-    wal: bool = False
-    timing: bool = True
-    generic_plan: bool = False
-    disable_seqscan: bool = False
-    role: Role | None = None
-    local_settings: LocalSettings | None = None
-```
-
-Used in: [Ch. 4 — A Mammoth at the Kiosk](../story/04_column_types_and_ddl.md) · [Ch. 6 — No Double Bookings](../story/06_temporal_bookings.md) · [Ch. 9 — The Endless Guest List](../story/09_keyset_pagination_plans.md) · [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · +1 more
 <!-- /dorm:sig -->
 
 Immutable `EXPLAIN` configuration (`disable_seqscan=True`, `analyze=False`, `buffers=False`, `generic_plan=False`, `local_settings=None`, `role=None`) passed to `Pool.explain(...)` and `ReadTransaction.explain(...)`. See [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).
@@ -1097,16 +115,6 @@ Immutable `EXPLAIN` configuration (`disable_seqscan=True`, `analyze=False`, `buf
 ### `StageOptions` {#StageOptions}
 
 <!-- dorm:sig pgdorm:StageOptions -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class StageOptions:
-    index_on: tuple[ColBase | str, ...] = ()
-    analyze: bool = True
-    by_name: bool = False
-    exclude: Sequence[ColBase | str] | None = None
-```
-
-Used in: [Ch. 13 — The Nightly Feed](../story/13_staging_and_merge_import.md) · [Cookbook · Bulk Reconciliation & Staging](../cookbook/bulk_reconciliation_staging.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md)
 <!-- /dorm:sig -->
 
 Immutable ephemeral staging configuration (`index_on=()`, `analyze=True`, `by_name=False`, `exclude=()`) passed to `Pipeline.stage(...)` for 1-RTT `pg_temp` bulk staging. See [Staging & MERGE Import](../story/13_staging_and_merge_import.md).
@@ -1118,178 +126,6 @@ Immutable ephemeral staging configuration (`index_on=()`, `analyze=True`, `by_na
 ### `Transaction` {#Transaction}
 
 <!-- dorm:sig pgdorm:Transaction -->
-```python title="signature"
-class Transaction(ReadTransaction):
-    async def all[T](self, stmt: Executable[T]) -> list[T]: ...
-    async def one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T: ...
-    async def one_or_none[T](self, stmt: Executable[T]) -> T | None: ...
-    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V: ...
-    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None: ...
-    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]: ...
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes: ...
-    async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None: ...
-    async def explain(
-        self,
-        stmt: Executable[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan: ...
-    def stream[T](self, stmt: Executable[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]: ...
-    def on_commit(self, callback: OnCommitCb) -> None: ...
-    async def execute(self, stmt: Executable[object]) -> int: ...
-    @overload
-    async def insert[T: Table](
-        self, row: T | Create[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-    @overload
-    async def insert[T: Table, Out](
-        self, row: T | Create[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def insert[T: Table](
-        self, row: Sequence[T | Create[T]], *, into: None = None, tag: str | None = None
-    ) -> list[T]: ...
-    @overload
-    async def insert[T: Table, Out](
-        self, row: Sequence[T | Create[T]], *, into: type[Out], tag: str | None = None
-    ) -> list[Out]: ...
-    async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]: ...
-    @overload
-    async def update[T: Table](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, Out](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-    @overload
-    async def update[T: Table, V, Out](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-    @overload
-    async def update_versioned[T: Table](
-        self, instance: T, patch: Patch[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-    @overload
-    async def update_versioned[T: Table, Out](
-        self, instance: T, patch: Patch[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def delete(self, target: Table, *, into: None = None, tag: str | None = None) -> bool: ...
-    @overload
-    async def delete[Out](
-        self, target: Table, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def delete(
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-    @overload
-    async def delete[Out](
-        self, target: type[Table], pk_value: PgKeyValue, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    @overload
-    async def delete[T: Table, V](
-        self, target: BoundCol[T, V], pk_value: V, *, into: None = None, tag: str | None = None
-    ) -> bool: ...
-    @overload
-    async def delete[T: Table, V, Out](
-        self, target: BoundCol[T, V], pk_value: V, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-    async def delete_versioned[T: Table](self, instance: T, *, tag: str | None = None) -> None: ...
-    async def copy_in(
-        self,
-        table: type[Table],
-        rows: Sequence[object],
-        *,
-        by_name: bool = False,
-        exclude: Sequence[str] | None = None,
-    ) -> int: ...
-    async def stage(
-        self,
-        table: type[Table],
-        rows: Sequence[object],
-        options: StageOptions | None = None,
-    ) -> None: ...
-    async def lock(
-        self,
-        *tables: type[Table],
-        mode: TableLockMode = TableLockMode.SHARE_UPDATE_EXCLUSIVE,
-        timeout: float | timedelta | None = None,
-        nowait: bool = False,
-        reason: str | None = None,
-    ) -> None: ...
-    @overload
-    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
-    @overload
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
-    async def advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> None: ...
-    async def try_advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> bool: ...
-    async def create_partitions(
-        self,
-        parent: type[Table],
-        specs: Sequence[tuple[str, PartitionBounds]],
-        *,
-        if_not_exists: bool = True,
-    ) -> list[str]: ...
-    async def attach_partition(
-        self,
-        parent: type[Table],
-        partition: type[Table] | str,
-        *,
-        bounds: PartitionBounds,
-    ) -> str: ...
-    async def iterate_keyed[T: Table](
-        self,
-        state_table: type[T],
-        *,
-        seed: KeyedSeed = None,
-        step: KeyedStepInput[T],
-        max_rounds: int = 64,
-    ) -> KeyedFixpointResult[T]: ...
-    def pipeline(self, *, commit: bool = False) -> Pipeline: ...
-```
-
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md) · [Renovations Ch. 3 — Signed Work Orders](../migrations/03_versioned_migrations.md) · [Renovations Ch. 4 — Moving Elephants Mid-Renovation](../migrations/04_backfills_expand_contract.md) · [Cookbook · Graph Topology & Shortest Paths](../cookbook/graph-topology-and-paths.md) · +1 more
 <!-- /dorm:sig -->
 
 Active read-write transaction context returned by `async with pool.transaction() as tx:`. Fuses lazy `BEGIN`, `local_settings` (`set_config(..., true)`), and `COMMIT` into minimal round-trips. Enforces `max_savepoints` (`SubtransactionLimitError`).
@@ -1299,14 +135,6 @@ Active read-write transaction context returned by `async with pool.transaction()
 ### `KeyedFixpointResult` {#KeyedFixpointResult}
 
 <!-- dorm:sig pgdorm.typing:KeyedFixpointResult -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class KeyedFixpointResult[T: Table]:
-    table: type[T]
-    rounds: int
-    total_updates: int
-    row_count: int
-```
 <!-- /dorm:sig -->
 
 Convergence summary returned by `Transaction.iterate_keyed(...)`, exposing the keyed `pg_temp` `table`, executed `rounds`, cumulative `total_updates` across tracked state-table DML statements, and final `row_count`.
@@ -1314,47 +142,6 @@ Convergence summary returned by `Transaction.iterate_keyed(...)`, exposing the k
 ### `ReadTransaction` {#ReadTransaction}
 
 <!-- dorm:sig pgdorm.typing:ReadTransaction -->
-```python title="signature"
-class ReadTransaction:
-    @property
-    def search_path(self) -> str | None: ...
-    @property
-    def pool_mode(self) -> PoolMode: ...
-    def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery: ...
-    async def all[T](self, stmt: ReadQuery[T]) -> list[T]: ...
-    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T: ...
-    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None: ...
-    async def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V: ...
-    async def scalar_or_none[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V | None: ...
-    async def scalars[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> list[V]: ...
-    @overload
-    async def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> T | None: ...
-    @overload
-    async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
-    @overload
-    async def exists(self, target: Select[object]) -> bool: ...
-    @overload
-    async def exists(self, target: type[Table], pk_value: PgKeyValue) -> bool: ...
-    @overload
-    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
-    @overload
-    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
-    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes: ...
-    async def json_one_or_none(
-        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None: ...
-    async def explain(
-        self,
-        stmt: ReadQuery[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan: ...
-    def stream[T](self, stmt: ReadQuery[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]: ...
-    def savepoint(self) -> Savepoint: ...
-    def pipeline(self, *, commit: bool = False) -> ReadPipeline: ...
-```
 <!-- /dorm:sig -->
 
 Read-only transaction context returned by `pool.read_transaction(...)` or `pool.transaction(read_only=True)`. Statically restricts execution to `ReadQuery[RetT]`.
@@ -1362,12 +149,6 @@ Read-only transaction context returned by `pool.read_transaction(...)` or `pool.
 ### `IsolationLevel` {#IsolationLevel}
 
 <!-- dorm:sig pgdorm.typing:IsolationLevel -->
-```python title="signature"
-class IsolationLevel(StrEnum):
-    READ_COMMITTED = "read_committed"
-    REPEATABLE_READ = "repeatable_read"
-    SERIALIZABLE = "serializable"
-```
 <!-- /dorm:sig -->
 
 PostgreSQL transaction isolation level configured on `pgd.TxOptions(isolation=...)` and passed to `Pool.transaction(...)` and `Pool.retry_transaction(...)`.
@@ -1375,17 +156,6 @@ PostgreSQL transaction isolation level configured on `pgd.TxOptions(isolation=..
 ### `TableLockMode` {#TableLockMode}
 
 <!-- dorm:sig pgdorm.typing:TableLockMode -->
-```python title="signature"
-class TableLockMode(StrEnum):
-    ACCESS_SHARE = "access_share"
-    ROW_SHARE = "row_share"
-    ROW_EXCLUSIVE = "row_exclusive"
-    SHARE_UPDATE_EXCLUSIVE = "share_update_exclusive"
-    SHARE = "share"
-    SHARE_ROW_EXCLUSIVE = "share_row_exclusive"
-    EXCLUSIVE = "exclusive"
-    ACCESS_EXCLUSIVE = "access_exclusive"
-```
 <!-- /dorm:sig -->
 
 PostgreSQL table lock mode passed to `Transaction.lock(...)` and `Pipeline.lock(...)`. Always pair with `timeout=` or `nowait=True`; `ACCESS_EXCLUSIVE` also requires `reason=...`.
@@ -1393,159 +163,6 @@ PostgreSQL table lock mode passed to `Transaction.lock(...)` and `Pipeline.lock(
 ### `Pipeline` {#Pipeline}
 
 <!-- dorm:sig pgdorm.typing:Pipeline -->
-```python title="signature"
-class Pipeline(ReadPipeline):
-    def add[T](self, stmt: Executable[T]) -> PipeHandle[T]: ...
-    def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> PipeHandle[V]: ...
-    @overload
-    def insert[T: Table](
-        self,
-        row: T | Create[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-    @overload
-    def insert[T: Table, Out](
-        self,
-        row: T | Create[T],
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-    @overload
-    def insert[T: Table](
-        self,
-        row: Sequence[T | Create[T]],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-    @overload
-    def insert[T: Table, Out](
-        self,
-        row: Sequence[T | Create[T]],
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-    @overload
-    def update[T: Table](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-    @overload
-    def update[T: Table, Out](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-    @overload
-    def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-    @overload
-    def update[T: Table, V, Out](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-    @overload
-    def delete(
-        self,
-        target: Table,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[object]: ...
-    @overload
-    def delete[Out](
-        self,
-        target: Table,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-    @overload
-    def delete(
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[object]: ...
-    @overload
-    def delete[Out](
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-    @overload
-    def delete[T: Table, V](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[object]: ...
-    @overload
-    def delete[T: Table, V, Out](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-    def stage(
-        self,
-        table: type[Table],
-        rows: Sequence[object],
-        options: StageOptions | None = None,
-    ) -> None: ...
-    def lock(
-        self,
-        *tables: type[Table],
-        mode: TableLockMode = TableLockMode.SHARE_UPDATE_EXCLUSIVE,
-        timeout: float | timedelta | None = None,
-        nowait: bool = False,
-        reason: str | None = None,
-    ) -> None: ...
-    @overload
-    def notify[P](self, channel: Channel[P], payload: P) -> None: ...
-    @overload
-    def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
-    def advisory_xact_lock(
-        self,
-        key: AdvisoryLockKey,
-        *,
-        shared: bool = False,
-    ) -> None: ...
-```
 <!-- /dorm:sig -->
 
 Batches multiple statements into a single PostgreSQL v3 `Sync` flush (1 RTT). Statements queued via `pipe.add(...)` resolve when the `async with pool.pipeline() as pipe:` block exits. See [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md).
@@ -1553,26 +170,6 @@ Batches multiple statements into a single PostgreSQL v3 `Sync` flush (1 RTT). St
 ### `PipeHandle` {#PipeHandle}
 
 <!-- dorm:sig pgdorm.typing:PipeHandle -->
-```python title="signature"
-class PipeHandle[T]:
-    @property
-    def rows_affected(self) -> int: ...
-    def all(self) -> list[T]: ...
-    def one(self, *, error: _MissingErr = None) -> T: ...
-    def one_or_none(self) -> T | None: ...
-    @overload
-    def scalar[S](self: PipeHandle[tuple[S]], *, error: _MissingErr = None) -> S: ...
-    @overload
-    def scalar(self, *, error: _MissingErr = None) -> T: ...
-    @overload
-    def scalar_or_none[S](self: PipeHandle[tuple[S]]) -> S | None: ...
-    @overload
-    def scalar_or_none(self) -> T | None: ...
-    @overload
-    def scalars[S](self: PipeHandle[tuple[S]]) -> list[S]: ...
-    @overload
-    def scalars(self) -> list[T]: ...
-```
 <!-- /dorm:sig -->
 
 Future-like result handle returned by `Pipeline.add(...)`. Read its hydrated rows after the `pipeline()` context manager completes.
@@ -1584,10 +181,6 @@ Future-like result handle returned by `Pipeline.add(...)`. Read its hydrated row
 ### `RowStream` {#RowStream}
 
 <!-- dorm:sig pgdorm.typing:RowStream -->
-```python title="signature"
-class RowStream[RetT]:
-    async def aclose(self) -> None: ...
-```
 <!-- /dorm:sig -->
 
 Async iterator returned by `Pool.stream(...)`, fetching rows in server-side portal batches (`batch_size`) without buffering the entire result set in memory.
@@ -1597,17 +190,6 @@ Async iterator returned by `Pool.stream(...)`, fetching rows in server-side port
 ### `Channel` {#Channel}
 
 <!-- dorm:sig pgdorm:Channel -->
-```python title="signature"
-class Channel[T = str]:
-    @property
-    def name(self) -> str: ...
-    @property
-    def payload_type(self) -> object: ...
-    def build_decoder(self) -> Callable[[str], T]: ...
-    def encode_payload(self, payload: object) -> str: ...
-```
-
-Used in: [Ch. 8 — The 3 AM Task Board](../story/08_transactions_locks_queue.md)
 <!-- /dorm:sig -->
 
 Typed PostgreSQL `LISTEN`/`NOTIFY` channel descriptor binding a validated channel name to a payload type (Pydantic `BaseModel`, dataclass, discriminated union, or scalar), enabling typed `pool.notify(channel, payload)` encoding and `pool.listen(channel)` decoding.
@@ -1615,18 +197,6 @@ Typed PostgreSQL `LISTEN`/`NOTIFY` channel descriptor binding a validated channe
 ### `Listener` {#Listener}
 
 <!-- dorm:sig pgdorm.typing:Listener -->
-```python title="signature"
-class Listener[T = str]:
-    async def listen(self, channel: str | Channel[object]) -> None: ...
-    async def unlisten(self, channel: str | Channel[object]) -> None: ...
-    async def unlisten_all(self) -> None: ...
-    async def recv(
-        self,
-        *,
-        timeout: float | timedelta | None = None,
-    ) -> Notification[T] | None: ...
-    async def close(self) -> None: ...
-```
 <!-- /dorm:sig -->
 
 Dedicated PostgreSQL `LISTEN` session returned by `async with pool.listen(...) as listener:`.
@@ -1634,14 +204,6 @@ Dedicated PostgreSQL `LISTEN` session returned by `async with pool.listen(...) a
 ### `Notification` {#Notification}
 
 <!-- dorm:sig pgdorm.typing:Notification -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Notification[T = str]:
-    pid: int
-    channel: str
-    payload: T
-    reconnected: bool = False
-```
 <!-- /dorm:sig -->
 
 Payload delivered by PostgreSQL `NOTIFY` and yielded by `Listener`.
@@ -1653,39 +215,6 @@ Payload delivered by PostgreSQL `NOTIFY` and yielded by `Listener`.
 ### `ExplainPlan` {#ExplainPlan}
 
 <!-- dorm:sig pgdorm.typing:ExplainPlan -->
-```python title="signature"
-class ExplainPlan:
-    @property
-    def node_types(self) -> list[str]: ...
-    @property
-    def index_names(self) -> list[str]: ...
-    @property
-    def seq_scan_tables(self) -> tuple[str, ...]: ...
-    @property
-    def has_seq_scan(self) -> bool: ...
-    @property
-    def total_cost(self) -> float: ...
-    @property
-    def plan_rows(self) -> float: ...
-    @property
-    def actual_rows(self) -> float | None: ...
-    @property
-    def shared_hit_blocks(self) -> int | None: ...
-    @property
-    def shared_read_blocks(self) -> int | None: ...
-    @property
-    def temp_read_blocks(self) -> int | None: ...
-    @property
-    def temp_written_blocks(self) -> int | None: ...
-    def summary(self) -> str: ...
-    def format_structure(self) -> str: ...
-    def assert_no_seq_scan(self, *, except_tables: Iterable[type[Table]] = ()) -> None: ...
-    def assert_uses_index(self, index_name: str) -> None: ...
-    def assert_index_only_scan(self, index_name: str) -> None: ...
-    def assert_no_temp_spill(self) -> None: ...
-    def policy_violations(self, policy: ExplainPolicy) -> tuple[str, ...]: ...
-    def assert_policy(self, policy: ExplainPolicy) -> None: ...
-```
 <!-- /dorm:sig -->
 
 Parsed PostgreSQL `EXPLAIN (FORMAT JSON)` plan returned by `Pool.explain(...)`, `ReadPool.explain(...)`, `Transaction.explain(...)`, and `ScopedPool.explain(...)`. Exposes structural plan assertions (`assert_no_seq_scan`, `assert_uses_index`, `assert_index_only_scan`), a cost- and timing-free `format_structure()` tree for Syrupy snapshots, and optional runtime timing/buffer counters (`planning_time_ms`, `execution_time_ms`, `actual_rows`, `shared_hit_blocks`, `shared_read_blocks`, `temp_read_blocks`, `temp_written_blocks`, `assert_no_temp_spill()`) when run with `ExplainOptions(analyze=True, buffers=True)`. See [Planner Guardrails](../guide/house-rules-and-errors.md#planner-guardrails-poolexplain) and [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).
@@ -1693,38 +222,6 @@ Parsed PostgreSQL `EXPLAIN (FORMAT JSON)` plan returned by `Pool.explain(...)`, 
 ### `PlanNode` {#PlanNode}
 
 <!-- dorm:sig pgdorm.typing:PlanNode -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class PlanNode:
-    node_type: str
-    operation: str | None = None
-    join_type: str | None = None
-    relation_name: str | None = None
-    index_name: str | None = None
-    scan_direction: str | None = None
-    parent_relationship: str | None = None
-    startup_cost: float = 0.0
-    total_cost: float = 0.0
-    plan_rows: int | None = None
-    plan_width: int | None = None
-    actual_rows: float | None = None
-    actual_loops: int | None = None
-    actual_total_time_ms: float | None = None
-    rows_removed_by_filter: int | None = None
-    heap_fetches: int | None = None
-    shared_hit_blocks: int | None = None
-    shared_read_blocks: int | None = None
-    temp_read_blocks: int | None = None
-    temp_written_blocks: int | None = None
-    sort_key: tuple[str, ...] = ()
-    index_cond: str | None = None
-    recheck_cond: str | None = None
-    hash_cond: str | None = None
-    merge_cond: str | None = None
-    join_filter: str | None = None
-    filter: str | None = None
-    plans: tuple[PlanNode, ...] = ()
-```
 <!-- /dorm:sig -->
 
 Typed node in an `ExplainPlan` tree, including optional `ANALYZE` / `BUFFERS` metrics (`startup_cost`, `plan_rows`, `plan_width`, `actual_rows`, `actual_loops`, `actual_total_time_ms`, `rows_removed_by_filter`, `heap_fetches`, `shared_hit_blocks`, `shared_read_blocks`, `temp_read_blocks`, `temp_written_blocks`).
@@ -1732,16 +229,6 @@ Typed node in an `ExplainPlan` tree, including optional `ANALYZE` / `BUFFERS` me
 ### `ExplainPolicy` {#ExplainPolicy}
 
 <!-- dorm:sig pgdorm:ExplainPolicy -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ExplainPolicy:
-    max_total_cost: float | None = None
-    forbid_seq_scan: bool = True
-    forbid_temp_spill: bool = True
-    except_tables: tuple[type[Table], ...] = ()
-```
-
-Used in: [Cookbook · Zero-Mock Testing & Factories](../cookbook/testing_factories_and_matchers.md) · [Testing Your App](../story/20_testing_your_app.md)
 <!-- /dorm:sig -->
 
 Declarative query-plan guardrail policy (`forbid_seq_scan`, `forbid_temp_spill`, `max_total_cost`, `except_tables`) evaluated by `ExplainPlan.policy_violations(...)`, `ExplainPlan.assert_policy(...)`, and `pgdorm.testing.vet_plans(...)`.
@@ -1749,29 +236,6 @@ Declarative query-plan guardrail policy (`forbid_seq_scan`, `forbid_temp_spill`,
 ### `Trace` {#Trace}
 
 <!-- dorm:sig pgdorm.typing:Trace -->
-```python title="signature"
-class Trace:
-    @property
-    def events(self) -> list[WireFlushInfo]: ...
-    @property
-    def flushes(self) -> list[WireFlushInfo]: ...
-    @property
-    def rtts(self) -> int: ...
-    @property
-    def wall_us(self) -> int: ...
-    @property
-    def statements(self) -> list[ExecutedStmtInfo]: ...
-    @property
-    def statement_count(self) -> int: ...
-    @property
-    def sqls(self) -> tuple[str, ...]: ...
-    @property
-    def all_prepared_cache_hits(self) -> bool: ...
-    def n_plus_1_patterns(self, *, threshold: int = 3) -> list[NPlusOnePattern]: ...
-    def assert_no_n_plus_1(self, *, threshold: int = 3) -> None: ...
-    def format_report(self) -> str: ...
-    def to_snapshot_dict(self) -> dict[str, JsonValue]: ...
-```
 <!-- /dorm:sig -->
 
 Wire-level execution trace captured by `async with pool.trace() as tr:`. Records exact round-trip count (`tr.rtts`), wire flushes, and executed statements for deterministic 1-RTT assertions.
@@ -1779,14 +243,6 @@ Wire-level execution trace captured by `async with pool.trace() as tr:`. Records
 ### `NPlusOnePattern` {#NPlusOnePattern}
 
 <!-- dorm:sig pgdorm.typing:NPlusOnePattern -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class NPlusOnePattern:
-    count: int
-    shape_hash: int
-    op_tag: str | None
-    sql: str
-```
 <!-- /dorm:sig -->
 
 Structured N+1 pattern entry returned by `Trace.n_plus_1_patterns()`.
@@ -1794,17 +250,6 @@ Structured N+1 pattern entry returned by `Trace.n_plus_1_patterns()`.
 ### `WireFlushInfo` {#WireFlushInfo}
 
 <!-- dorm:sig pgdorm.typing:WireFlushInfo -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class WireFlushInfo:
-    wave_index: int = 0
-    statements: tuple[ExecutedStmtInfo, ...] = ()
-    sync_count: int = 1
-    wall_us: int = 0
-    pool_wait_us: int = 0
-    error_sqlstate: str | None = None
-    error_message: str | None = None
-```
 <!-- /dorm:sig -->
 
 Metadata for a single PostgreSQL wire `Sync` flush recorded inside `Trace.flushes`.
@@ -1812,16 +257,6 @@ Metadata for a single PostgreSQL wire `Sync` flush recorded inside `Trace.flushe
 ### `ExecutedStmtInfo` {#ExecutedStmtInfo}
 
 <!-- dorm:sig pgdorm.typing:ExecutedStmtInfo -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ExecutedStmtInfo:
-    sql: str
-    op_tag: str | None = None
-    shape_hash: int = 0
-    prepared_hit: bool = False
-    rows: int = 0
-    rows_affected: int = 0
-```
 <!-- /dorm:sig -->
 
 Per-statement execution metadata recorded inside `Trace.statements`.
@@ -1829,10 +264,6 @@ Per-statement execution metadata recorded inside `Trace.statements`.
 ### `TelemetryHook` {#TelemetryHook}
 
 <!-- dorm:sig pgdorm.typing:TelemetryHook -->
-```python title="signature"
-class TelemetryHook(Protocol):
-    def on_flush(self, event: WireFlushInfo) -> None: ...
-```
 <!-- /dorm:sig -->
 
 Zero-dependency observability protocol passed to `Pool.connect(..., telemetry=...)`, `Pool.set_telemetry(...)`, or `pgdorm.runtime.set_telemetry(...)` (module-level default hook). See [Web API & Telemetry](../story/18_web_api_and_telemetry.md).
@@ -1840,11 +271,6 @@ Zero-dependency observability protocol passed to `Pool.connect(..., telemetry=..
 ### `doctor` {#doctor}
 
 <!-- dorm:sig pgdorm:doctor -->
-```python title="signature"
-async def doctor(pool: ReadPool | DualPool, *, write_probe: bool = False) -> DoctorReport: ...
-```
-
-Used in: [Ch. 18 — The Booking Desk API](../story/18_web_api_and_telemetry.md) · [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Runs non-destructive PostgreSQL readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, and an optional `write_probe=True` round-trip). Returns a `DoctorReport`.
@@ -1852,19 +278,6 @@ Runs non-destructive PostgreSQL readiness checks against `pool` (server version,
 ### `DoctorReport` {#DoctorReport}
 
 <!-- dorm:sig pgdorm.typing:DoctorReport -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DoctorReport:
-    server_version: str
-    server_version_num: int
-    pool_mode: PoolMode
-    tls_active: bool
-    channel_binding: bool
-    checks: tuple[DoctorCheck, ...]
-    recommended_connect_snippet: str
-```
-
-Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Structured diagnostic report returned by `doctor(...)`.
@@ -1872,16 +285,6 @@ Structured diagnostic report returned by `doctor(...)`.
 ### `DoctorCheck` {#DoctorCheck}
 
 <!-- dorm:sig pgdorm.typing:DoctorCheck -->
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DoctorCheck:
-    name: str
-    status: CheckStatus
-    detail: str
-    remediation: str | None = None
-```
-
-Used in: [Cookbook · Operational Doctor & Types](../cookbook/operational_doctor_and_types.md)
 <!-- /dorm:sig -->
 
 Individual check result inside `DoctorReport.checks`.
@@ -1889,13 +292,6 @@ Individual check result inside `DoctorReport.checks`.
 ### `CheckStatus` {#CheckStatus}
 
 <!-- dorm:sig pgdorm.typing:CheckStatus -->
-```python title="signature"
-class CheckStatus(StrEnum):
-    PASS = "pass"
-    WARN = "warn"
-    FAIL = "fail"
-    SKIP = "skip"
-```
 <!-- /dorm:sig -->
 
 Outcome status of a `DoctorCheck`.

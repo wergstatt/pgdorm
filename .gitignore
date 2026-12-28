@@ -33,4 +33,7 @@ public/
 *~
 .import_linter_cache/
 .cache/
+.cache/docs-build/
+docs/assets/art/diagrams/arch-*.svg
+docs/assets/art/diagrams/bench-*.svg
 bench/rust_seaorm/target/

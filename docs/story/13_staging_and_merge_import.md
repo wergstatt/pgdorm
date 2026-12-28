@@ -35,21 +35,6 @@ Nightly batch syncs are the classic place where `for`-loops turn into 30-minute 
 Temporary staging tables don't need a permanent `<table_name>_id` primary key (`temp=pgd.enums.OnCommit.*` is an explicit exemption). Setting `temp=pgd.enums.OnCommit.DROP` ensures PostgreSQL drops the table automatically when the transaction finishes — required whenever you sit behind a transaction pooler like PgBouncer:
 
 <!-- dorm:schema StageGuestFeed -->
-```python title="examples/schema/ · StageGuestFeed"
-class StageGuestFeed(pgd.Table, temp=pgd.enums.OnCommit.DROP):
-    email: Col[str]
-    first_name: Col[str]
-    last_name: Col[str]
-    species_type_id: Col[Species]
-    country: Col[str | None] = pgd.col(default=None)
-    loyalty_tier_type_id: Col[LoyaltyTier] = pgd.col(default=LoyaltyTier.CALF)
-    peanut_points: Col[int] = pgd.col(default=0)
-    reinforced_floor: Col[bool] = pgd.col(default=False)
-    extra_peanuts: Col[bool] = pgd.col(default=False)
-    mud_bath_access: Col[bool] = pgd.col(default=False)
-    pillow: Col[str | None] = pgd.col(default=None)
-    marketing_opt_in: Col[bool] = pgd.col(default=False)
-```
 <!-- /dorm:schema -->
 
 ## 2. Stage, index, analyze, and `MERGE … RETURNING` in 1 RTT

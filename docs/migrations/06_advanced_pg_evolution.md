@@ -46,51 +46,12 @@ Edit `RoomCategory` and `RoomCategoryType` in place to add `SUITE = 5`:
 <!-- /dorm:schema-diff -->
 
 <!-- dorm:schema Region -->
-```python title="examples/schema/ · Region"
-class Region(CoreTable):
-    region_id: Col[int] = pgd.pk()
-    code: Col[Code] = pgd.col(unique=True)
-    name: Col[str]
-    parent_region_id: Col[int | None] = pgd.self_fk(
-        on_delete=pgd.enums.OnDelete.SET_NULL,
-        defer=pgd.enums.DeferMode.DEFERRED,
-        default=None,
-    )
-```
 <!-- /dorm:schema -->
 
 <!-- dorm:schema FrontDeskNote -->
-```python title="examples/schema/ · FrontDeskNote"
-class FrontDeskNote(OpsTable, optimistic_lock=True):
-    front_desk_note_id: Col[int] = pgd.pk()
-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
-    room_id: Col[int | None] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
-    message: Col[str]
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.Index(cls.dormitory_id, cls.room_id),)
-```
 <!-- /dorm:schema -->
 
 <!-- dorm:schema DoorEvent -->
-```python title="examples/schema/ · DoorEvent"
-class DoorEvent(SecurityTable):
-    door_event_id: Col[int] = pgd.pk()
-    scanned_at: Col[datetime] = pgd.partition_key()
-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.RESTRICT)
-    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.RESTRICT)
-    badge_code: Col[str]
-    species_type_id: Col[Species]
-    granted: Col[bool]
-    weight_kg: Col[float]
-    tariff_eur: Col[Money]
-    tags: Col[list[str]] = pgd.col(default_factory=list)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.PartitionBy.range(cls.scanned_at),)
-```
 <!-- /dorm:schema -->
 
 ## 2. Evolving `TypeTable` lookups at `LockMode.NONE`

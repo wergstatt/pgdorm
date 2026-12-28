@@ -37,43 +37,6 @@ Schema changes under live traffic are where careless DDL causes outages. `pgdorm
 Real projects keep **one** canonical `Guest` model in `models.py` — never copy-pasted `V1` / `V2` wrapper classes. When you add `badge_code: Col[str | None] = pgd.col(default=None, unique=pgd.enums.UniqueNulls.DISTINCT)` and `tusk_span_cm` with a `CHECK` constraint to `Guest` and run `pgdorm migration render --title add_badge_and_tusk` (or `pgdorm migration render --offline --title add_badge_and_tusk`), `pgdorm.migrate` emits a self-contained `pgdm.Migration` targeting `desk.guest`:
 
 <!-- dorm:schema Guest -->
-```python title="examples/schema/ · Guest"
-class Guest(DeskTable, comment="Registered elephant guests across all dormitories."):
-    guest_id: Col[int] = pgd.pk()
-    public_id: Col[UUID] = pgd.public_id()
-    email: Col[Email] = pgd.col(
-        unique=True, comment="Primary contact email for booking confirmations."
-    )
-    first_name: Col[str]
-    last_name: Col[str]
-    full_name: Col[str] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
-    species_type_id: Col[Species] = pgd.col(default=Species.SAVANNA)
-    phone: Col[str | None] = pgd.col(default=None)
-    country: Col[Country | None] = pgd.col(default=None)
-    birth_date: Col[date | None] = pgd.col(default=None)
-    loyalty_tier_type_id: Col[LoyaltyTier] = pgd.col(default=LoyaltyTier.CALF)
-    peanut_points: Col[int] = pgd.col(default=0)
-    reinforced_floor: Col[bool] = pgd.col(default=False)
-    extra_peanuts: Col[bool] = pgd.col(default=False)
-    mud_bath_access: Col[bool] = pgd.col(default=False)
-    pillow: Col[str | None] = pgd.col(default=None)
-    marketing_opt_in: Col[bool] = pgd.col(default=False)
-    created_at: Col[datetime] = pgd.created_at()
-
-    @classmethod
-    def __generated__(cls) -> tuple[pgd.Generated, ...]:
-        return (pgd.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (
-            pgd.Index(cls.last_name, cls.guest_id),
-            pgd.Index(
-                pgd.Index.col(pgd.func("lower", cls.last_name), opclass="gin_trgm_ops"),
-                using=pgd.enums.IndexMethod.GIN,
-            ),
-        )
-```
 <!-- /dorm:schema -->
 
 ## 2. Plan, inspect hazards, apply online, and verify zero drift

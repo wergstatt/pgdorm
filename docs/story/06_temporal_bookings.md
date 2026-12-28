@@ -41,29 +41,6 @@ Checking "is this room free?" in Python before inserting a booking is a classic 
 Look at `RoomAssignment` and `Rate` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py):
 
 <!-- dorm:schema RoomAssignment, Rate -->
-```python title="examples/schema/ · RoomAssignment, Rate"
-class RoomAssignment(DeskTable):
-    room_assignment_id: Col[int] = pgd.pk()
-    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.CASCADE)
-    stay: Col[Range[date]]
-    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.TemporalUnique(cls.room_id, cls.stay),)
-
-
-class Rate(DeskTable):
-    rate_id: Col[int] = pgd.pk()
-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
-    room_category_type_id: Col[RoomCategory]
-    valid_during: Col[Range[date]]
-    nightly_price: Col[Money]
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.TemporalUnique(cls.dormitory_id, cls.room_category_type_id, cls.valid_during),)
-```
 <!-- /dorm:schema -->
 
 `pgd.TemporalUnique(cls.room_id, cls.stay)` compiles to PostgreSQL's native `UNIQUE (room_id, stay WITHOUT OVERLAPS)`, backed automatically by a GiST index while keeping `room_assignment_id` as a standard surrogate `BIGINT` primary key. `Rate` uses the exact same `pgd.TemporalUnique(...)` constraint on `(dormitory_id, room_category_type_id, valid_during)`.

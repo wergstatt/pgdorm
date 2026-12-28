@@ -39,18 +39,6 @@ Make the **schema** do the boring work, so no service, script or intern can stor
 A **TypeTable** is a small lookup table generated from a Python `IntEnum`. `create_all()` seeds it with the enum's values, and every column that uses the enum becomes a foreign key to it:
 
 <!-- dorm:schema LowerEmail -->
-```python title="examples/schema/ · LowerEmail"
-class LowerEmail(pgd.TypeDecorator[str, str]):
-    """Normalize guest email addresses to lowercase before binding and on hydration."""
-
-    impl = "text"
-
-    def process_bind_param(self, value: str) -> str:
-        return value.strip().lower()
-
-    def process_result_value(self, value: str) -> str:
-        return value.lower()
-```
 <!-- /dorm:schema -->
 
 `LowerEmail` is a **TypeDecorator**: a tiny class that transforms values on their way into and out of PostgreSQL. Guest stay preferences (`reinforced_floor`, `extra_peanuts`, `mud_bath_access`, `pillow`) are modeled directly as typed columns on `Guest`.
@@ -114,29 +102,6 @@ async def inspect_type_table_and_codecs(pool: pgd.Pool) -> None:
 Room 302 is closed for floor reinforcement. The `Room` table declares an unnamed **partial index** (`pgd.Index(cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false())`) that only covers rooms in service, plus a `TEXT[]` column of amenities:
 
 <!-- dorm:schema Room -->
-```python title="examples/schema/ · Room"
-class Room(OpsTable):
-    room_id: Col[int] = pgd.pk()
-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
-    number: Col[Code]
-    floor: Col[pgd.Int2]
-    room_category_type_id: Col[RoomCategory]
-    max_weight_kg: Col[pgd.Int4] = pgd.col(default=6_000)
-    max_guests: Col[pgd.Int2]
-    amenities: Col[list[str]] = pgd.col(default_factory=list)
-    out_of_service: Col[bool] = pgd.col(default=False)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (
-            pgd.Check(cls.max_weight_kg >= 500),
-            pgd.Check(cls.max_guests.between(1, 8)),
-            pgd.Unique(cls.dormitory_id, cls.number),
-            pgd.Index(
-                cls.dormitory_id, cls.room_category_type_id, where=cls.out_of_service.is_false()
-            ),
-        )
-```
 <!-- /dorm:schema -->
 
 <!-- dorm:code column_types_and_ddl#query_arrays_and_partial_index -->

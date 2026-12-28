@@ -37,23 +37,6 @@ Time-series telemetry like `DoorEvent` begs for PostgreSQL's built-in declarativ
 Look at `DoorEvent` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py): PostgreSQL requires the partition key (`scanned_at`) to be part of any primary key on a partitioned table, so pgdorm's strict PK check explicitly allows `(door_event_id, scanned_at)`:
 
 <!-- dorm:schema DoorEvent -->
-```python title="examples/schema/ · DoorEvent"
-class DoorEvent(SecurityTable):
-    door_event_id: Col[int] = pgd.pk()
-    scanned_at: Col[datetime] = pgd.partition_key()
-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.RESTRICT)
-    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.RESTRICT)
-    badge_code: Col[str]
-    species_type_id: Col[Species]
-    granted: Col[bool]
-    weight_kg: Col[float]
-    tariff_eur: Col[Money]
-    tags: Col[list[str]] = pgd.col(default_factory=list)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.PartitionBy.range(cls.scanned_at),)
-```
 <!-- /dorm:schema -->
 
 Now create the monthly partitions, add a catch-all default partition, and insert events spanning May, June, and August:
@@ -201,15 +184,6 @@ async def verify_partition_pruning(pool: pgd.Pool) -> None:
 Scans that fall outside every planned month land in `door_event_default`. That partition is an ordinary relation, so a `read_only=True` model can map it. `create_all` never creates it, and pgdorm refuses any write to it:
 
 <!-- dorm:schema DoorEventDefault -->
-```python title="examples/schema/ · DoorEventDefault"
-class DoorEventDefault(SecurityTable, read_only=True):
-    """The night auditor's read-only view of DoorEvent's catch-all partition (late scans)."""
-
-    door_event_id: Col[int]
-    scanned_at: Col[datetime]
-    room_id: Col[int]
-    badge_code: Col[str]
-```
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#night_auditor_reads_the_catch_all -->
@@ -232,34 +206,6 @@ async def night_auditor_reads_the_catch_all(pool: pgd.Pool) -> None:
 Door scans are partitioned by time. The security desk splits its data differently: alerts by **wing** (`LIST`), so the east wing's night shift reads only its own partition, and keycards by **guest** (`HASH`), so a busy herd never piles into one partition. Both tables share the abstract `SecurityDeskLog` mixin, which is never a table of its own:
 
 <!-- dorm:schema SecurityDeskLog, SecurityAlert, KeycardIssue -->
-```python title="examples/schema/ · SecurityDeskLog, SecurityAlert, KeycardIssue"
-class SecurityDeskLog(SecurityTable, abstract=True):
-    """Columns every security-desk table shares (an abstract mixin, never a table itself)."""
-
-    logged_by: Col[str]
-    shift_code: Col[Code]
-
-
-class SecurityAlert(SecurityDeskLog):
-    security_alert_id: Col[int] = pgd.pk()
-    wing: Col[Code] = pgd.partition_key()
-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
-    message: Col[str]
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.PartitionBy.list(cls.wing),)
-
-
-class KeycardIssue(SecurityDeskLog):
-    keycard_issue_id: Col[int] = pgd.pk()
-    guest_id: Col[int] = pgd.partition_key(Guest, on_delete=pgd.enums.OnDelete.CASCADE)
-    badge_code: Col[str]
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.PartitionBy.hash(cls.guest_id),)
-```
 <!-- /dorm:schema -->
 
 <!-- dorm:code partitioning_door_events#security_desk_partitions -->

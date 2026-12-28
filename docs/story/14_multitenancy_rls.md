@@ -44,17 +44,6 @@ Application-level `WHERE tenant_id = ...` filters fail open: forget it once and 
 Notice we use `pgdorm.migrate` (`pgm`) for typed DDL operations, including grants and RLS policies:
 
 <!-- dorm:schema FrontDeskNote -->
-```python title="examples/schema/ · FrontDeskNote"
-class FrontDeskNote(OpsTable, optimistic_lock=True):
-    front_desk_note_id: Col[int] = pgd.pk()
-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
-    room_id: Col[int | None] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
-    message: Col[str]
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.Index(cls.dormitory_id, cls.room_id),)
-```
 <!-- /dorm:schema -->
 
 <!-- dorm:code multitenancy_rls#configure_rls -->
@@ -194,42 +183,6 @@ async def exercise_tenant_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) ->
 Row-level security hides rows, but a foreign key could still point across tenants. A `StayQuote` therefore cites a `RatePlan` through the composite key `(dormitory_id, rate_plan_id)`, which can only match a plan of the quote's own dormitory:
 
 <!-- dorm:schema RatePlan, StayQuote -->
-```python title="examples/schema/ · RatePlan, StayQuote"
-class RatePlan(DeskTable):
-    """A dormitory's own named price plan; `(dormitory_id, rate_plan_id)` keys tenant-safe refs."""
-
-    rate_plan_id: Col[int] = pgd.pk()
-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
-    name: Col[str]
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.Unique(cls.dormitory_id, cls.rate_plan_id),)
-
-
-class StayQuote(DeskTable):
-    """A price quoted to a guest; it can only cite its own dormitory's plans.
-
-    Retiring a plan clears just `rate_plan_id` (`ON DELETE SET NULL (rate_plan_id)`), so the quote
-    keeps its NOT NULL `dormitory_id` and never leaks across tenants.
-    """
-
-    stay_quote_id: Col[int] = pgd.pk()
-    dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
-    guest_id: Col[int] = pgd.fk(Guest, on_delete=pgd.enums.OnDelete.CASCADE)
-    rate_plan_id: Col[int | None] = pgd.col(default=None)
-    nightly_price: Col[Money]
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (
-            pgd.ForeignKey(
-                local_refs=(cls.dormitory_id, cls.rate_plan_id),
-                ref_cols=(RatePlan.dormitory_id, RatePlan.rate_plan_id),
-                on_delete=pgd.SetNull(cls.rate_plan_id),
-            ),
-        )
-```
 <!-- /dorm:schema -->
 
 <!-- dorm:code multitenancy_rls#tenant_safe_rate_plans -->

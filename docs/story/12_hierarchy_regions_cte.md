@@ -37,17 +37,6 @@ Trees and hierarchies (`Region.parent_region_id → Region.region_id`) show up e
 Look at the self-referencing foreign key on `Region` in [`examples/schema/__init__.py`](../../examples/schema/__init__.py):
 
 <!-- dorm:schema Region -->
-```python title="examples/schema/ · Region"
-class Region(CoreTable):
-    region_id: Col[int] = pgd.pk()
-    code: Col[Code] = pgd.col(unique=True)
-    name: Col[str]
-    parent_region_id: Col[int | None] = pgd.self_fk(
-        on_delete=pgd.enums.OnDelete.SET_NULL,
-        defer=pgd.enums.DeferMode.DEFERRED,
-        default=None,
-    )
-```
 <!-- /dorm:schema -->
 
 First, seed the 6-node European tree and assign Lisbon and Madrid dormitories to their leaf regions:

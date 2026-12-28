@@ -38,45 +38,6 @@ Both polymorphic tables use a **TypeTable integer discriminator** (`pgd.discrimi
 Look at how both hierarchies are declared in [`examples/schema/__init__.py`](../../examples/schema/__init__.py):
 
 <!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask -->
-```python title="examples/schema/ · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
-class Payment(DeskTable):
-    payment_id: Col[int] = pgd.pk()
-    payment_method_type_id: Col[PaymentMethodType] = pgd.discriminator(PaymentMethodType)
-    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
-    amount: Col[Money]
-    paid_at: Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
-
-
-class CardPayment(Payment, variant=PaymentMethodType.CARD):
-    card_last4: Col[str]
-
-
-class BankTransfer(Payment, variant=PaymentMethodType.TRANSFER):
-    iban: Col[str] = pgd.col(secret=True)
-
-
-class VoucherPayment(Payment, variant=PaymentMethodType.VOUCHER):
-    voucher_code: Col[str]
-
-
-class Task(OpsTable):
-    task_id: Col[int] = pgd.pk()
-    task_kind_type_id: Col[TaskKindType] = pgd.discriminator(TaskKindType)
-    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.CASCADE)
-    summary: Col[str]
-    claimed_by: Col[str | None] = pgd.col(default=None)
-    done: Col[bool] = pgd.col(default=False)
-
-
-class CleaningTask(Task, variant=TaskKindType.CLEANING):
-    extra_towels: Col[pgd.Int2] = pgd.col(default=2)
-    peanut_refill_kg: Col[pgd.Int2] = pgd.col(default=5)
-
-
-class MaintenanceTask(Task, variant=TaskKindType.MAINTENANCE):
-    requires_welder: Col[bool] = pgd.col(default=False)
-    parts_cost: Col[Money] = pgd.col(default=Decimal("0.00"))
-```
 <!-- /dorm:schema -->
 
 Notice that `pgd.discriminator(PaymentMethodType)` references the `TypeTable` directly (emitting an `ON DELETE RESTRICT` FK), and each subclass passes `variant=PaymentMethodType.CARD` (an `IntEnum` member, never a raw string). Any foreign keys, unique constraints, or indexes declared on an STI variant (including `TypeTable` columns) are automatically propagated to the root table in PostgreSQL, and `pool.create_all(...)` deduplicates STI variants and sorts tables topologically.
@@ -231,36 +192,6 @@ async def polymorphic_tasks_sti(pool: pgd.Pool, rooms: list[Room]) -> None:
 Not every hierarchy is a set of mutually exclusive kinds. A mammoth-sized mud bath can also carry a trunk shower, so `RoomFixture` acts as the anchor table and each role (`Bath`, `MudBath`, `TrunkShower`) attaches via a 1:1 `unique=True` foreign key:
 
 <!-- dorm:schema RoomFixture, Bath, MudBath, TrunkShower -->
-```python title="examples/schema/ · RoomFixture, Bath, MudBath, TrunkShower"
-class RoomFixture(OpsTable):
-    """Composable fixture anchor: one fixture may play several roles via 1:1 unique FKs."""
-
-    room_fixture_id: Col[int] = pgd.pk()
-    room_id: Col[int] = pgd.fk(Room, on_delete=pgd.enums.OnDelete.CASCADE)
-    installed_on: Col[date]
-
-
-class Bath(OpsTable):
-    bath_id: Col[int] = pgd.pk()
-    room_fixture_id: Col[int] = pgd.fk(
-        RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True
-    )
-    capacity_liters: Col[pgd.Int4]
-
-
-class MudBath(OpsTable):
-    mud_bath_id: Col[int] = pgd.pk()
-    bath_id: Col[int] = pgd.fk(Bath, on_delete=pgd.enums.OnDelete.CASCADE, unique=True)
-    mud_temp_c: Col[pgd.Int2]
-
-
-class TrunkShower(OpsTable):
-    trunk_shower_id: Col[int] = pgd.pk()
-    room_fixture_id: Col[int] = pgd.fk(
-        RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True
-    )
-    nozzle_count: Col[pgd.Int2]
-```
 <!-- /dorm:schema -->
 
 <!-- dorm:code inheritance_payments_tasks#fixtures_one_to_one_composition -->

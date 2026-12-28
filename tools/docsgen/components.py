@@ -3,9 +3,10 @@ import posixpath
 import re
 from pathlib import Path
 
+from docsgen.build_diagrams import resolve_diagram_path
 from docsgen.examples import find_example_by_slug
 from docsgen.nav_swap import pager_md, swap_nav_links
-from docsgen.paths import ART_DIR, DOCS_DIR, ERD_DIR, REPO_ROOT
+from docsgen.paths import DOCS_DIR, ERD_DIR, REPO_ROOT
 from docsgen.regions import REGION_RE
 from docsgen.render import peanuts
 from docsgen.story import Page, acts_for_section
@@ -186,8 +187,8 @@ def inline_diagrams(page_html: str) -> str:
     """Inline theme-aware diagrams so dark mode can re-skin them through CSS variables."""
 
     def _sub(m: re.Match[str]) -> str:
-        path = ART_DIR / "diagrams" / m.group("file")
-        if not path.is_file():
+        path = resolve_diagram_path(m.group("file"))
+        if path is None:
             return m.group(0)
         svg = path.read_text(encoding="utf-8")
         svg = svg[svg.index("<svg") :]

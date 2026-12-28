@@ -4,9 +4,6 @@ from pathlib import Path
 
 from _compat import frozendict
 from docsgen.art import avatar_files
-from docsgen.bench import chart_files
-from docsgen.bench_footprint import chart_files as footprint_chart_files
-from docsgen.bench_interactive import render_duration_svg_files
 from docsgen.examples import discover_examples
 from docsgen.paths import (
     BENCH_README,
@@ -16,7 +13,13 @@ from docsgen.paths import (
     REPO_ROOT,
     rel_link,
 )
-from docsgen.regions import REGION_KINDS, Region, replace_regions
+from docsgen.regions import (
+    BUILD_TIME_REGION_KINDS,
+    REGION_KINDS,
+    Region,
+    replace_regions,
+    strip_region_bodies,
+)
 from docsgen.render import RENDERERS, Ctx
 from docsgen.schema_diff import render_schema_diff
 from docsgen.sig_sync import render_sig
@@ -73,12 +76,23 @@ def _renderer(src: Path, page: Page | None, text: str) -> Callable[[Region], str
     return _render
 
 
-def render_text(src: Path, text: str) -> str:
-    rel = src.relative_to(DOCS_DIR).as_posix() if src.is_relative_to(DOCS_DIR) else None
+def render_build_time_regions(src: Path, text: str) -> str:
+    resolved = src.resolve()
+    rel = resolved.relative_to(DOCS_DIR).as_posix() if resolved.is_relative_to(DOCS_DIR) else None
+    page = page_by_path(rel) if rel else None
+    return replace_regions(text, _renderer(resolved, page, text), only=BUILD_TIME_REGION_KINDS)
+
+
+def render_text(src: Path, text: str, *, strip_build_time: bool = False) -> str:
+    resolved = src.resolve()
+    rel = resolved.relative_to(DOCS_DIR).as_posix() if resolved.is_relative_to(DOCS_DIR) else None
     page = page_by_path(rel) if rel else None
     # Hero renders last: its reading time is measured on the fully regenerated page.
-    first = replace_regions(text, _renderer(src, page, text), only=REGION_KINDS - {"hero"})
-    return replace_regions(first, _renderer(src, page, first), only=frozenset({"hero"}))
+    first = replace_regions(text, _renderer(resolved, page, text), only=REGION_KINDS - {"hero"})
+    rendered = replace_regions(first, _renderer(resolved, page, first), only=frozenset({"hero"}))
+    if strip_build_time:
+        return strip_region_bodies(rendered, BUILD_TIME_REGION_KINDS)
+    return rendered
 
 
 def _yaml_str(s: str) -> str:
@@ -218,17 +232,12 @@ def planned_changes() -> list[Change]:
     changes: list[Change] = []
     for src in markdown_sources():
         text = src.read_text(encoding="utf-8")
-        expected = render_text(src, text)
+        expected = render_text(src, text, strip_build_time=True)
         if expected != text:
             changes.append(Change(path=src, expected=expected))
     yml = MKDOCS_YML.read_text(encoding="utf-8")
     _append_if_changed(changes, MKDOCS_YML, render_mkdocs_yml(yml))
-    charts = {
-        **chart_files(),
-        **render_duration_svg_files(),
-        **footprint_chart_files(),
-    }
-    for path, svg in (*avatar_files().items(), *charts.items()):
+    for path, svg in avatar_files().items():
         _append_if_changed(changes, path, svg)
     _append_if_changed(changes, EXAMPLES_README, render_examples_readme())
     _append_if_changed(changes, URLS_TXT_PATH, render_urls_manifest())

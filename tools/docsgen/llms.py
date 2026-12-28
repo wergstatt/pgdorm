@@ -6,6 +6,7 @@ from pathlib import Path
 
 from docsgen import comics, components
 from docsgen.paths import DOCS_DIR
+from docsgen.regions import expand_build_time_regions
 from docsgen.story import PAGES, page_by_path
 
 DEFAULT_REPO_URL = "https://gitlab.com/wergstatt/pgdorm"
@@ -301,7 +302,7 @@ def render_llms_full_txt(
         if not src.is_file():
             continue
         cleaned = strip_markdown_twin(
-            src.read_text(encoding="utf-8"),
+            expand_build_time_regions(src, src.read_text(encoding="utf-8")),
             src_path=rel,
             repo_url=repo_url,
             site_url=site_url,
@@ -346,7 +347,7 @@ def write_agent_outputs(site_dir: Path, *, site_url: str, repo_url: str | None) 
         twin = site_dir / rel
         twin.parent.mkdir(parents=True, exist_ok=True)
         cleaned = strip_markdown_twin(
-            src.read_text(encoding="utf-8"),
+            expand_build_time_regions(src, src.read_text(encoding="utf-8")),
             src_path=rel,
             repo_url=repo_url,
             keep_site_skip=(rel == "index.md"),

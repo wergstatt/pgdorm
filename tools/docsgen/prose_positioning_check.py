@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from docsgen.paths import DOCS_DIR, REPO_ROOT
+from docsgen.regions import expand_build_time_regions
 from docsgen.story import PAGES, Page
 
 __all__ = (
@@ -109,7 +110,8 @@ def check_competitor_positioning(
             rel = md.relative_to(docs_dir).as_posix()
             if is_positioning_allowlisted(rel):
                 continue
-            errors += _scan_text(_display_path(md, repo_root), md.read_text(encoding="utf-8"))
+            expanded = expand_build_time_regions(md, md.read_text(encoding="utf-8"))
+            errors += _scan_text(_display_path(md, repo_root), expanded)
     if overrides_dir.is_dir():
         for tpl in sorted(overrides_dir.rglob("*.html")):
             errors += _scan_text(_display_path(tpl, repo_root), tpl.read_text(encoding="utf-8"))

@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from docsgen.paths import DOCS_DIR, REPO_ROOT
+from docsgen.regions import expand_build_time_regions
 
 PYTHON_ROOT = REPO_ROOT / "python"
 REFERENCE_DIR = DOCS_DIR / "reference"
@@ -175,7 +176,10 @@ type RefDocs = tuple[tuple[str, str], ...]
 
 
 def _load_reference_docs(ref_dir: Path) -> RefDocs:
-    return tuple((md.name, md.read_text(encoding="utf-8")) for md in sorted(ref_dir.glob("*.md")))
+    return tuple(
+        (md.name, expand_build_time_regions(md, md.read_text(encoding="utf-8")))
+        for md in sorted(ref_dir.glob("*.md"))
+    )
 
 
 def collect_reference_anchors(ref_dir: Path, *, docs: RefDocs | None = None) -> set[str]:

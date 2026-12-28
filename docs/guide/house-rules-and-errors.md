@@ -40,16 +40,6 @@ class _Users(
 **Fix:** Name the class in singular `PascalCase`; `pgdorm` derives singular `snake_case`, as the Dormitory's `BookingGuest` -> `booking_guest` shows. Avoid PostgreSQL reserved/type/column keywords (`user`, `order`, `group`, `window`, etc.) — they raise `SchemaLintError` so compiled SQL stays cleanly unquoted:
 
 <!-- dorm:schema BookingGuest -->
-```python title="examples/schema/ · BookingGuest"
-class BookingGuest(DeskTable):
-    booking_guest_id: Col[int] = pgd.pk()
-    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
-    guest_id: Col[int] = pgd.fk(Guest, on_delete=pgd.enums.OnDelete.RESTRICT)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
-        return (pgd.Unique(cls.booking_id, cls.guest_id),)
-```
 <!-- /dorm:schema -->
 
 ### 2. Generic `id` primary key instead of `<table_name>_id`
@@ -66,17 +56,6 @@ class _Guest(pgd.Table, schema="public"):
 **Fix:** Declare `<table_name>_id` (the Dormitory's `Region` owns `region_id`) so joins emit `JOIN ... USING (region_id)` cleanly. For existing brownfield databases with non-conforming legacy schemas, keep legacy tables in their own schema and build new `pgdorm`-owned schemas alongside them (see [Adopting Existing Databases](../assimilation/index.md)):
 
 <!-- dorm:schema Region -->
-```python title="examples/schema/ · Region"
-class Region(CoreTable):
-    region_id: Col[int] = pgd.pk()
-    code: Col[Code] = pgd.col(unique=True)
-    name: Col[str]
-    parent_region_id: Col[int | None] = pgd.self_fk(
-        on_delete=pgd.enums.OnDelete.SET_NULL,
-        defer=pgd.enums.DeferMode.DEFERRED,
-        default=None,
-    )
-```
 <!-- /dorm:schema -->
 
 ### 3. `TypeTable` missing `*Type` suffix (or regular `Table` ending in `Type`)
@@ -95,13 +74,6 @@ class _BadRoomStatus(
 **Fix:** `pgd.TypeTable` subclasses must end with `Type` (`_type`), and regular `pgd.Table` subclasses cannot. Every `TypeTable` has strictly `(<table_name>_id, code)` — attach extra domain metadata via Python `@property` methods on the `IntEnum` subclass, customize code formatting with `code_fn=`, or share a schema and code convention across lookup tables via an abstract base `pgd.TypeTable(..., abstract=True, schema=..., code_fn=...)` (if stateful columns are needed, model them in a separate `pgd.Table`):
 
 <!-- dorm:schema SpeciesType -->
-```python title="examples/schema/ · SpeciesType"
-class SpeciesType(pgd.TypeTable, schema="core"):
-    SAVANNA = 1
-    FOREST = 2
-    PYGMY = 3
-    MAMMOTH = 4
-```
 <!-- /dorm:schema -->
 
 <!-- dorm:test-code tests/test_support/abstract_types.py#good_abstract_type_table -->
@@ -149,14 +121,6 @@ class _Payment(pgd.Table, schema="public"):
 **Fix:** Point `pgd.discriminator(...)` at a `TypeTable` primary key backed by an `IntEnum` (see [Chapter 7](../story/07_inheritance_payments_tasks.md)):
 
 <!-- dorm:schema Payment -->
-```python title="examples/schema/ · Payment"
-class Payment(DeskTable):
-    payment_id: Col[int] = pgd.pk()
-    payment_method_type_id: Col[PaymentMethodType] = pgd.discriminator(PaymentMethodType)
-    booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
-    amount: Col[Money]
-    paid_at: Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
-```
 <!-- /dorm:schema -->
 
 ### 5. Partitioned table primary key missing the partition key

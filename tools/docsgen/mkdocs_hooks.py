@@ -5,6 +5,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from docsgen import bench_interactive, callouts, comics, components, llms, urls
+from docsgen.build_diagrams import build_generated_diagrams, generated_diagram_paths
 from docsgen.cast import CAST
 from docsgen.llms import (
     render_llms_full_txt,
@@ -12,21 +13,52 @@ from docsgen.llms import (
     render_robots_txt,
     strip_markdown_twin,
 )
-from docsgen.paths import EXAMPLES_DIR
+from docsgen.paths import BUILD_DIAGRAMS_DIR, BUILD_SITE_DIR, DOCS_DIR, EXAMPLES_DIR
+from docsgen.regions import expand_build_time_regions
 from docsgen.render import stats
 from docsgen.story import ACTS, PAGES, chapters, page_by_path
 
 __all__ = (
+    "on_files",
     "on_page_content",
     "on_page_context",
     "on_page_markdown",
     "on_post_build",
     "on_post_page",
+    "on_pre_build",
     "render_llms_full_txt",
     "render_llms_txt",
     "render_robots_txt",
     "strip_markdown_twin",
 )
+
+
+def on_pre_build(*, config: Any) -> None:
+    """Render input-hash-cached build-time `arch-*.svg` and `bench-*.svg` diagrams."""
+    _ = config
+    build_generated_diagrams(BUILD_DIAGRAMS_DIR)
+
+
+def on_files(files: Any, *, config: Any) -> Any:
+    """Expose build-time diagrams to MkDocs link validation and static asset emission."""
+    from mkdocs.structure.files import File  # noqa: PLC0415
+
+    existing = {f.src_uri for f in files}
+    dest_dir = str(config["site_dir"])
+    use_dir_urls = bool(config.get("use_directory_urls", True))
+    for svg_path in generated_diagram_paths(BUILD_DIAGRAMS_DIR):
+        rel_uri = f"assets/art/diagrams/{svg_path.name}"
+        if rel_uri in existing or not svg_path.is_file():
+            continue
+        files.append(
+            File(
+                path=rel_uri,
+                src_dir=str(BUILD_SITE_DIR),
+                dest_dir=dest_dir,
+                use_directory_urls=use_dir_urls,
+            )
+        )
+    return files
 
 
 def on_page_markdown(markdown: str, *, page: Any, config: Any, files: Any) -> str:
@@ -43,7 +75,8 @@ def on_page_markdown(markdown: str, *, page: Any, config: Any, files: Any) -> st
     if story_page is not None and story_page.kind in {"chapter", "act", "prologue", "epilogue"}:
         page.meta.setdefault("dorm_kind", story_page.kind)
     base = components.site_base(page.url)
-    text = components.strip_site_skip(markdown)
+    text = expand_build_time_regions(DOCS_DIR / src_path, markdown)
+    text = components.strip_site_skip(text)
     text = components.upgrade_regions(text, story_page, repo_url)
     text = comics.render_all(text, base)
     text = callouts.to_admonitions(text)
@@ -82,6 +115,12 @@ def on_post_build(*, config: Any) -> None:
                 script_src.read_text(encoding="utf-8"), encoding="utf-8"
             )
     urls.emit_redirects(site_dir)
+    out_diagrams = site_dir / "assets" / "art" / "diagrams"
+    out_diagrams.mkdir(parents=True, exist_ok=True)
+    for svg_path in generated_diagram_paths(BUILD_DIAGRAMS_DIR):
+        target = out_diagrams / svg_path.name
+        if svg_path.is_file() and not target.is_file():
+            target.write_text(svg_path.read_text(encoding="utf-8"), encoding="utf-8")
 
 
 def _site_url(doc_path: str) -> str:

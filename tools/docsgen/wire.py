@@ -133,6 +133,18 @@ def _resolve_stmt_ref(ref: str, seen: dict[str, str]) -> str:
     return resolved
 
 
+def _handle_stmt_line(
+    match: re.Match[str], seen: dict[str, str]
+) -> tuple[tuple[int, int] | None, Stmt | None]:
+    count = int(match.group(2) or 0)
+    parsed_meta = (0, count) if match.group(3) == "affected" else (count, 0)
+    if (ref := match.group(4)) is not None:
+        return None, Stmt(
+            sql=_resolve_stmt_ref(ref, seen), rows=parsed_meta[0], affected=parsed_meta[1]
+        )
+    return parsed_meta, None
+
+
 def parse_transcript(text: str) -> list[Flush]:
     flushes: list[Flush] = []
     header: tuple[int, str | None] | None = None
@@ -163,18 +175,9 @@ def parse_transcript(text: str) -> list[Flush]:
             header = (int(m.group(1)), m.group(2))
         elif m := _STMT_RE.match(line):
             close_stmt()
-            count = int(m.group(2) or 0)
-            parsed_meta = (0, count) if m.group(3) == "affected" else (count, 0)
-            if (ref := m.group(4)) is not None:
-                stmts.append(
-                    Stmt(
-                        sql=_resolve_stmt_ref(ref, seen),
-                        rows=parsed_meta[0],
-                        affected=parsed_meta[1],
-                    )
-                )
-            else:
-                meta = parsed_meta
+            meta, ref_stmt = _handle_stmt_line(m, seen)
+            if ref_stmt is not None:
+                stmts.append(ref_stmt)
         elif meta is not None:
             sql.append(line)
     close_flush()

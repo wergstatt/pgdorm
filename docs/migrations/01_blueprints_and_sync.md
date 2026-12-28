@@ -44,20 +44,6 @@ dsn = "postgresql://postgres@localhost:5432/myapp"
 From that point on, your normal loop is simply: edit a model in `models.py`, run `pgdorm plan`, then run `pgdorm sync --title "..."`. Here is the starting `Dormitory` model from the Dormitory schema:
 
 <!-- dorm:schema Dormitory -->
-```python title="examples/schema/ · Dormitory"
-class Dormitory(CoreTable):
-    dormitory_id: Col[int] = pgd.pk()
-    region_id: Col[int | None] = pgd.fk(Region, on_delete=pgd.enums.OnDelete.SET_NULL, default=None)
-    code: Col[Code] = pgd.col(unique=True)
-    name: Col[str]
-    city: Col[str]
-    country: Col[Country]
-    timezone: Col[str]
-    check_in: Col[time] = pgd.col(default=time(15, 0))
-    check_out: Col[time] = pgd.col(default=time(11, 0))
-    city_tax: Col[Money] = pgd.col(default=Decimal("2.50"))
-    opened_on: Col[date]
-```
 <!-- /dorm:schema -->
 
 > [!NOTE]

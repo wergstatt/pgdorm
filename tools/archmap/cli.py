@@ -8,21 +8,29 @@ from archmap.history import hotspots
 from archmap.loc_chart import LOC_CHART_SVG, write_loc_chart
 from archmap.maps import DIAGRAMS, Diagram
 from archmap.metrics import budget_violations, load_budget, render_budget
-from archmap.paths import BUDGET_TOML, SNAPSHOT_JSON, rel
+from archmap.paths import BUDGET_TOML, BUILD_DIAGRAMS_DIR, SNAPSHOT_JSON, rel
 from archmap.snapshot import build, drift, dump
 from archmap.svg import digest, graphviz_available, render, stamp, stamp_text
 from docsgen.sync import sync
 
 
-def _is_stale(d: Diagram) -> bool:
+def _diagram_target(d: Diagram, *, write_diagrams: bool = False) -> Path:
+    return d.path if write_diagrams else BUILD_DIAGRAMS_DIR / d.path.name
+
+
+def _is_stale(d: Diagram, *, write_diagrams: bool = False) -> bool:
     built = d.build()
     expected = stamp_text(built) if d.kind == "svg" else digest(built)
-    return stamp(d.path) != expected
+    return stamp(_diagram_target(d, write_diagrams=write_diagrams)) != expected
 
 
-def stale_diagrams() -> list[str]:
-    """Diagrams whose committed SVG was rendered from a different source."""
-    return [rel(d.path) for d in DIAGRAMS if _is_stale(d)]
+def stale_diagrams(*, write_diagrams: bool = False) -> list[str]:
+    """Diagrams whose rendered SVG in the target dir differs from current source."""
+    return [
+        rel(_diagram_target(d, write_diagrams=write_diagrams))
+        for d in DIAGRAMS
+        if _is_stale(d, write_diagrams=write_diagrams)
+    ]
 
 
 def _write(path: Path, text: str) -> None:
@@ -47,18 +55,27 @@ def _update(
     accept_new_debt: Annotated[
         bool, typer.Option("--accept-new-debt", help="Grandfather new overruns.")
     ] = False,
+    write_diagrams: Annotated[
+        bool,
+        typer.Option(
+            "--write-diagrams",
+            help="Write arch-*.svg into docs/assets/art/diagrams/ instead of the build cache.",
+        ),
+    ] = False,
 ) -> None:
     if not graphviz_available():
         print("archmap: update needs Graphviz (`brew install graphviz`)")
         raise typer.Exit(1)
     for d in DIAGRAMS:
+        target = _diagram_target(d, write_diagrams=write_diagrams)
         built = d.build()
         expected = stamp_text(built) if d.kind == "svg" else digest(built)
-        if stamp(d.path) == expected:
+        if stamp(target) == expected:
             continue
+        target.parent.mkdir(parents=True, exist_ok=True)
         rendered = built if d.kind == "svg" else render(built, title=d.title)
-        d.path.write_text(rendered, encoding="utf-8")
-        print(f"archmap: rendered {rel(d.path)}")
+        target.write_text(rendered, encoding="utf-8")
+        print(f"archmap: rendered {rel(target)}")
     _write(SNAPSHOT_JSON, dump(build()))
     _write(BUDGET_TOML, render_budget(load_budget(), accept_new_debt=accept_new_debt))
     write_loc_chart()

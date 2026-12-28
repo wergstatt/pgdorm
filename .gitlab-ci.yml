@@ -231,6 +231,7 @@ docs-check:
     - .runner-local
   before_script:
     - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
+    - command -v dot >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq --no-install-recommends graphviz)
   script:
     - uv sync --locked --no-install-project --no-build --only-group docs
     - uv run --no-sync --only-group docs python tools/docsgen check
@@ -839,6 +840,8 @@ pages:
     - job: run-verify-suite
     - job: release-smoke-test
       artifacts: false
+  before_script:
+    - command -v dot >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq --no-install-recommends graphviz)
   script:
     - uv sync --locked --no-install-project --no-build --only-group docs
     - uv run --no-sync --only-group docs python tools/docsgen check

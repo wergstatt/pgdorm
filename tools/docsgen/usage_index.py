@@ -15,6 +15,7 @@ from docsgen.reference_check import (
     collect_public_exports,
     collect_reference_anchors,
 )
+from docsgen.regions import expand_build_time_regions
 from docsgen.story import PAGES, Page, chapter_for_example
 
 MAX_USED_IN_LINKS = 4
@@ -212,7 +213,9 @@ def build_cli_usage_index() -> frozendict[str, tuple[Page, ...]]:
         doc_path = DOCS_DIR / page.path
         if page.path.startswith("reference/") or not doc_path.is_file():
             continue
-        for sub in _scan_doc_cli_subcommands(doc_path.read_text(encoding="utf-8"), subcommands):
+        raw = doc_path.read_text(encoding="utf-8")
+        expanded = expand_build_time_regions(doc_path, raw)
+        for sub in _scan_doc_cli_subcommands(expanded, subcommands):
             by_sub.setdefault(sub, []).append(page)
     return _sort_pages(by_sub)
 

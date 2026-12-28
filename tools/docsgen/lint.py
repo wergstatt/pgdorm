@@ -5,10 +5,19 @@ import tokenize
 from pathlib import Path
 
 from docsgen import comics, wire
+from docsgen.build_diagrams import build_generated_diagrams, generated_diagram_paths
 from docsgen.cast import CAST, character
 from docsgen.code_fence_check import check_no_unlinked_python
 from docsgen.examples import discover_examples
-from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, MKDOCS_YML, REPO_ROOT
+from docsgen.paths import (
+    ART_DIR,
+    ASSETS_DIR,
+    BUILD_DIAGRAMS_DIR,
+    DIAGRAMS_DIR,
+    DOCS_DIR,
+    MKDOCS_YML,
+    REPO_ROOT,
+)
 from docsgen.prose_api_check import (
     check_hazard_suggestions,
     check_prose_api_names,
@@ -21,7 +30,13 @@ from docsgen.prose_truth_check import (
     check_unreferenced_public_api,
 )
 from docsgen.reference_check import check_reference
-from docsgen.regions import REGION_KINDS, find_regions, strip_regions, unclosed_markers
+from docsgen.regions import (
+    REGION_KINDS,
+    expand_build_time_regions,
+    find_regions,
+    strip_regions,
+    unclosed_markers,
+)
 from docsgen.renovation_pages import RENOVATION_ACTS
 from docsgen.story import ACTS, PAGES
 from docsgen.sync import markdown_sources, planned_changes
@@ -199,7 +214,9 @@ def check_links(src: Path, text: str) -> list[str]:
         if "://" in target or target.startswith(("#", "mailto:", "{")):
             continue
         path = (src.parent / target.split("#")[0]).resolve()
-        if not path.exists():
+        if not path.exists() and not (
+            path.parent == DIAGRAMS_DIR.resolve() and (BUILD_DIAGRAMS_DIR / path.name).is_file()
+        ):
             errors.append(f"{_rel(src)}: broken link {target}")
     return errors
 
@@ -226,9 +243,28 @@ def check_svg(path: Path) -> list[str]:
     return errors
 
 
+def _asset_rel_and_kind(svg: Path) -> tuple[str, str]:
+    if svg.is_relative_to(BUILD_DIAGRAMS_DIR):
+        return f"art/diagrams/{svg.name}", "diagrams"
+    return svg.relative_to(ASSETS_DIR).as_posix(), svg.parent.name
+
+
+def _collect_asset_corpus(texts: dict[Path, str]) -> str:
+    corpus = "\n".join(texts.values()) + "\n" + MKDOCS_YML.read_text(encoding="utf-8")
+    for folder in (REPO_ROOT / "tools/docsgen/overrides", DOCS_DIR / "stylesheets"):
+        if folder.exists():
+            corpus += "\n".join(
+                p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file()
+            )
+    return corpus
+
+
 def check_assets(texts: dict[Path, str]) -> list[str]:
     errors: list[str] = []
-    art = sorted(ART_DIR.rglob("*.svg")) if ART_DIR.exists() else []
+    build_generated_diagrams(BUILD_DIAGRAMS_DIR)
+    committed_art = sorted(ART_DIR.rglob("*.svg")) if ART_DIR.exists() else []
+    built_art = [p for p in generated_diagram_paths(BUILD_DIAGRAMS_DIR) if p.is_file()]
+    art = [*committed_art, *built_art]
     for svg in art:
         errors += check_svg(svg)
     used_scenes = (
@@ -237,16 +273,9 @@ def check_assets(texts: dict[Path, str]) -> list[str]:
         | {a.scene for a in RENOVATION_ACTS}
     )
     used_avatars = {f"{c.key}-{e}.svg" for c in CAST for e in c.expressions}
-    corpus = "\n".join(texts.values()) + "\n" + MKDOCS_YML.read_text(encoding="utf-8")
-    extra = [REPO_ROOT / "tools/docsgen/overrides", DOCS_DIR / "stylesheets"]
-    for folder in extra:
-        if folder.exists():
-            corpus += "\n".join(
-                p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file()
-            )
+    corpus = _collect_asset_corpus(texts)
     for svg in art:
-        rel_asset = svg.relative_to(ASSETS_DIR).as_posix()
-        kind = svg.parent.name
+        rel_asset, kind = _asset_rel_and_kind(svg)
         if kind == "cast" and svg.name in used_avatars:
             continue
         if kind == "scenes" and svg.stem in used_scenes:
@@ -341,8 +370,12 @@ def _check_prose_truth(src: Path, text: str) -> list[str]:
 
 
 def check_all() -> list[str]:
+    build_generated_diagrams(BUILD_DIAGRAMS_DIR)
     errors = check_registry()
-    texts = {src: src.read_text(encoding="utf-8") for src in markdown_sources()}
+    texts = {
+        src: expand_build_time_regions(src, src.read_text(encoding="utf-8"))
+        for src in markdown_sources()
+    }
     for src, text in texts.items():
         errors += check_markdown(src, text)
         errors += timeless_errors(src, text)

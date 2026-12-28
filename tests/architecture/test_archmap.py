@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from importlinter import cli as importlinter_cli
 
-from archmap.cli import stale_diagrams
+from archmap.maps import DIAGRAMS
 from archmap.metrics import budget_violations, load_budget
 from archmap.snapshot import drift
 
@@ -35,5 +35,10 @@ def test_size_and_complexity_stay_within_budget() -> None:
 
 @pytest.mark.parametrize("kind", ["snapshot", "diagrams"])
 def test_architecture_map_is_fresh(kind: str) -> None:
-    stale = drift() if kind == "snapshot" else stale_diagrams()
-    assert not stale, f"Stale architecture {kind} {stale}: {_FIX}"
+    if kind == "snapshot":
+        stale = drift()
+        assert not stale, f"Stale architecture snapshot {stale}: {_FIX}"
+        return
+    for diagram in DIAGRAMS:
+        built = diagram.build()
+        assert built.strip(), f"Empty architecture diagram build output for {diagram.stem}"
