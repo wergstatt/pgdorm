@@ -680,3 +680,14 @@ def test_unrolled_plain_slot_ctors() -> None:
         vals = tuple(range(len(cls.__slots__)))
         obj = ctor(vals)
         assert tuple(getattr(obj, s) for s in cls.__slots__) == vals
+
+
+@pytest.mark.unit
+def test_hydrate_tuple_post_noop_fastpath_and_arity() -> None:
+    assert _targets.hydrate_tuple_post((None, None), [(1, "a"), (2, "b")]) == [(1, "a"), (2, "b")]
+    with pytest.raises(ValueError, match="Row arity"):
+        _targets.hydrate_tuple_post((None, None), [(1,)])
+    spec = (_Color, None, False, False, None, "color")
+    assert _targets.hydrate_tuple_post((None, spec), [(1, "red")]) == [(1, _Color.RED)]
+    with pytest.raises(ValueError, match="Row arity"):
+        _targets.hydrate_tuple_post((None, spec), [(1, "red", "extra")])

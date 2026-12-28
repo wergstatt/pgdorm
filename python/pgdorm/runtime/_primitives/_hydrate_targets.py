@@ -193,13 +193,28 @@ def hydrate_flat_into(
     return out
 
 
+def _check_row_arity(row: tuple[object, ...], expected: int) -> None:
+    if len(row) != expected:
+        raise ValueError(f"Row arity {len(row)} does not match {expected} post specs")
+
+
 def hydrate_tuple_post(
     posts: tuple[_PostSpec | None, ...],
     rows: list[tuple[object, ...]],
 ) -> list[object]:
+    n_posts = len(posts)
+    active = tuple((i, ps) for i, ps in enumerate(posts) if ps is not None)
+    if not active:
+        for r in rows:
+            _check_row_arity(r, n_posts)
+        return list(rows)
     out: list[object] = []
     for r in rows:
-        out.append(tuple(apply_field_post(v, ps) for v, ps in zip(r, posts, strict=True)))
+        _check_row_arity(r, n_posts)
+        buf = list(r)
+        for i, ps in active:
+            buf[i] = apply_field_post(buf[i], ps)
+        out.append(tuple(buf))
     return out
 
 
