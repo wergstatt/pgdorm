@@ -636,3 +636,23 @@ def test_targets_nested_plans_unpacking_oid_drift_and_null_rules() -> None:
     )
     out = _targets.hydrate_nested_into(outer_plan, [(None, None, [1, 2], "red")], ())
     assert out == [_OuterDto(inner=None, items=[1, 2], tag=_Color.RED)]
+
+
+@pytest.mark.unit
+def test_pg_codecs_copy_and_array_fastpath_edge_cases() -> None:
+    codecs_mod = importlib.import_module("pgdorm.runtime._primitives._pg_codecs")
+    oids_mod = codecs_mod.oids
+
+    # prepare_copy_rows: empty batch, column arity mismatch, all-native zero-copy, overflow fallback
+    assert codecs_mod.prepare_copy_rows([], (oids_mod.OID_INT4,)) == []
+    with pytest.raises(ValueError, match="Expected 1 columns per COPY row"):
+        codecs_mod.prepare_copy_rows([(1, 2)], (oids_mod.OID_INT4,))
+    assert codecs_mod.prepare_copy_rows(
+        [("alpha", True), ("beta", False)], (oids_mod.OID_TEXT, oids_mod.OID_BOOL)
+    ) == [("alpha", True), ("beta", False)]
+    with pytest.raises(OverflowError):
+        codecs_mod.prepare_copy_rows([(2**40,)], (oids_mod.OID_INT4,))
+
+    # _fast_native_array non-native element fallback (e.g., int mixed into float8[])
+    res_f8 = codecs_mod.normalize_param([1.5, 2], oids_mod.OID_FLOAT8_ARRAY)
+    assert res_f8 == [1.5, 2.0]

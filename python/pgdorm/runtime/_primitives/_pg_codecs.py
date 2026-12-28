@@ -108,7 +108,7 @@ _NULL_SINGLETONS: dict[int, _TypedNull] = {oid: cls() for oid, cls in _NULL_WRAP
 class _TypedArray:
     __slots__ = ("items",)
 
-    def __init__(self, items: list[object]) -> None:
+    def __init__(self, items: Sequence[object]) -> None:
         self.items = items
 
 
@@ -594,6 +594,34 @@ _SCALAR_NORMALIZERS: dict[int, Callable[[object], object]] = {
 }
 
 
+def _fast_native_array(
+    val: Sequence[object], oid: int, elem_oid: int, native_t: type[object]
+) -> object | None:
+    types = set(map(type, val))
+    if not (types <= {native_t, _NONE_TYPE}):
+        return None
+    out_list = val if isinstance(val, list) else list(val)
+    if elem_oid in _TEXT_OIDS or native_t not in types:
+        return _ARRAY_WRAPPERS[oid](out_list)
+    return out_list
+
+
+def _norm_array_param(val: object, oid: int, elem_oid: int) -> object:
+    if isinstance(val, (list, tuple)) and val:
+        native_t = _COPY_NATIVE_TYPES.get(elem_oid)
+        if (
+            native_t is not None
+            and (fast := _fast_native_array(val, oid, elem_oid, native_t)) is not None
+        ):
+            return fast
+        int_spec = _COPY_INT_SPECS.get(elem_oid)
+        if int_spec is not None and (fast_ints := _fast_int_seq(val, *int_spec)) is not None:
+            return fast_ints
+    items = _norm_array_items(val, elem_oid)
+    uniform, leaf_t = _single_leaf_type(items)
+    return items if uniform and leaf_t is not None else _ARRAY_WRAPPERS[oid](items)
+
+
 def normalize_param(val: object, oid: int) -> object:
     """Validate and adapt a single Python parameter to a psycopg-ready value for `oid`."""
     if val is None:
@@ -607,9 +635,7 @@ def normalize_param(val: object, oid: int) -> object:
         return _norm_multirange(val, oid)
     elem_oid = oids.ARRAY_TO_ELEM_OID.get(oid)
     if elem_oid is not None:
-        items = _norm_array_items(val, elem_oid)
-        uniform, leaf_t = _single_leaf_type(items)
-        return items if uniform and leaf_t is not None else _ARRAY_WRAPPERS[oid](items)
+        return _norm_array_param(val, oid, elem_oid)
     return _norm_unknown(val)
 
 

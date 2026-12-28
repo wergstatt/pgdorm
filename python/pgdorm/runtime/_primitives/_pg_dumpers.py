@@ -1,7 +1,8 @@
 """Custom psycopg 3.3+ Dumper overrides for PG 18/19 lossless types."""
 
 import struct
-from collections.abc import Buffer, Callable
+from collections.abc import Buffer, Callable, Sequence
+from typing import Protocol
 
 from pgdorm.model import Box, Interval, Point
 from pgdorm.runtime._primitives import _codecs_oids as oids
@@ -10,6 +11,7 @@ from pgdorm.runtime._primitives._pg_codecs import (
     _MULTIRANGE_WRAPPERS,
     _NULL_WRAPPERS,
     _RANGE_WRAPPERS,
+    _TEXT_OIDS,
     _TEXT_WRAPPERS,
     _InfBase,
     _InfDate,
@@ -217,7 +219,9 @@ def _reg_scalar_pairs(
         adapters.register_dumper(cls, _BinDumper)
 
 
-def _flatten_array(node: list[object], dims: list[int], depth: int, leaves: list[object]) -> None:
+def _flatten_array(
+    node: Sequence[object], dims: list[int], depth: int, leaves: list[object]
+) -> None:
     if len(node) != dims[depth]:
         raise ValueError("Ragged multidimensional arrays are not supported by PostgreSQL")
     if depth + 1 == len(dims):
@@ -229,7 +233,7 @@ def _flatten_array(node: list[object], dims: list[int], depth: int, leaves: list
         _flatten_array(child, dims, depth + 1, leaves)
 
 
-def _ensure_all_empty_lists(node: list[object], depth: int) -> None:
+def _ensure_all_empty_lists(node: Sequence[object], depth: int) -> None:
     for child in node:
         if not isinstance(child, list):
             raise TypeError("Ragged multidimensional arrays are not supported")
@@ -240,11 +244,13 @@ def _ensure_all_empty_lists(node: list[object], depth: int) -> None:
             _ensure_all_empty_lists(child, depth - 1)
 
 
-def _array_dims_and_leaves(items: list[object]) -> tuple[list[int], list[object]]:
+def _array_dims_and_leaves(items: Sequence[object]) -> tuple[list[int], Sequence[object]]:
     if not items:
         return [], []
     dims: list[int] = [len(items)]
     cur: object = items[0]
+    if not isinstance(cur, list) and list not in set(map(type, items)):
+        return dims, items
     while isinstance(cur, list):
         if not cur:
             _ensure_all_empty_lists(items, len(dims) - 1)
@@ -264,7 +270,7 @@ def _quote_pg_array_text_elem(raw: bytes) -> bytes:
     return raw
 
 
-def _dump_array_text(dump_elem: _DumpElemFn, node: list[object], sep: bytes) -> bytes:
+def _dump_array_text(dump_elem: _DumpElemFn, node: Sequence[object], sep: bytes) -> bytes:
     parts: list[bytes] = []
     for item in node:
         if item is None:
@@ -278,25 +284,73 @@ def _dump_array_text(dump_elem: _DumpElemFn, node: list[object], sep: bytes) -> 
     return b"{" + sep.join(parts) + b"}"
 
 
-def _dump_array_bin(dump_elem: _DumpElemFn, items: list[object], elem_oid: int) -> bytes:
+def _dump_text_leaves_bin(dims: list[int], leaves: Sequence[object], elem_oid: int) -> bytes | None:
+    types = set(map(type, leaves))
+    if not (types <= {str, type(None)}):
+        return None
+    pack_i32 = _I32.pack
+    has_null = 1 if type(None) in types else 0
+    parts: list[bytes] = [pack_i32(len(dims)), pack_i32(has_null), _U32.pack(elem_oid)]
+    for d in dims:
+        parts.append(pack_i32(d))
+        parts.append(pack_i32(1))
+    null_hdr = pack_i32(-1)
+    append = parts.append
+    for leaf in leaves:
+        if isinstance(leaf, str):
+            raw = leaf.encode("utf-8")
+            append(pack_i32(len(raw)))
+            append(raw)
+        else:
+            append(null_hdr)
+    return b"".join(parts)
+
+
+def _dump_array_bin(dump_elem: _DumpElemFn, items: Sequence[object], elem_oid: int) -> bytes:
     dims, leaves = _array_dims_and_leaves(items)
     if not dims:
         return _I32.pack(0) + _I32.pack(0) + _U32.pack(elem_oid)
+    if elem_oid in _TEXT_OIDS and (fast_txt := _dump_text_leaves_bin(dims, leaves, elem_oid)):
+        return fast_txt
+    pack_i32 = _I32.pack
     has_null = 1 if any(x is None for x in leaves) else 0
-    buf = bytearray(_I32.pack(len(dims)) + _I32.pack(has_null) + _U32.pack(elem_oid))
+    buf = bytearray(pack_i32(len(dims)) + pack_i32(has_null) + _U32.pack(elem_oid))
     for d in dims:
-        buf.extend(_I32.pack(d))
-        buf.extend(_I32.pack(1))
+        buf.extend(pack_i32(d))
+        buf.extend(pack_i32(1))
+    null_hdr = pack_i32(-1)
     for leaf in leaves:
         if leaf is None:
-            buf.extend(_I32.pack(-1))
+            buf.extend(null_hdr)
         else:
             b = dump_elem(leaf)
             assert b is not None
-            raw = bytes(b)
-            buf.extend(_I32.pack(len(raw)))
+            raw = b if isinstance(b, (bytes, bytearray, memoryview)) else memoryview(b)
+            buf.extend(pack_i32(len(raw)))
             buf.extend(raw)
     return bytes(buf)
+
+
+class _HasDump(Protocol):
+    def dump(self, obj: object, /) -> Buffer | None: ...
+
+
+class _HasGetDumper[F](Protocol):
+    def get_dumper(self, obj: object, py_fmt: F, /) -> _HasDump: ...
+
+
+def _make_cached_elem_dumper[F](tx: _HasGetDumper[F], py_fmt: F) -> _DumpElemFn:
+    cache: dict[type[object], _DumpElemFn] = {}
+
+    def _dump(x: object) -> Buffer | None:
+        t = type(x)
+        fn = cache.get(t)
+        if fn is None:
+            fn = tx.get_dumper(x, py_fmt).dump
+            cache[t] = fn
+        return fn(x)
+
+    return _dump
 
 
 def _reg_array_dumpers(adapters: object) -> None:
@@ -314,7 +368,7 @@ def _reg_array_dumpers(adapters: object) -> None:
 
             def dump(self, obj: _TypedArray, _sep: bytes = sep) -> bytes:
                 return _dump_array_text(
-                    lambda x: self._tx.get_dumper(x, PyFormat.TEXT).dump(x), obj.items, _sep
+                    _make_cached_elem_dumper(self._tx, PyFormat.TEXT), obj.items, _sep
                 )
 
         class _ArrBin(RecursiveDumper):
@@ -323,7 +377,7 @@ def _reg_array_dumpers(adapters: object) -> None:
 
             def dump(self, obj: _TypedArray, _elem_oid: int = elem_oid) -> bytes:
                 return _dump_array_bin(
-                    lambda x: self._tx.get_dumper(x, PyFormat.BINARY).dump(x), obj.items, _elem_oid
+                    _make_cached_elem_dumper(self._tx, PyFormat.BINARY), obj.items, _elem_oid
                 )
 
         adapters.register_dumper(arr_cls, _ArrTxt)
