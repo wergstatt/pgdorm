@@ -73,8 +73,9 @@ def apply_field_post(val: object, spec: _PostSpec | None) -> object:
                 f"Column {label!r} returned PostgreSQL {val.value!r} for non-PgInfinity field"
             )
         return val
-    val = _coerce_interval_post(val, interval_kind, label)
-    if isinstance(type_dec, _HasProcessResult):
+    if interval_kind is not None:
+        val = _coerce_interval_post(val, interval_kind, label)
+    if type_dec is not None and isinstance(type_dec, _HasProcessResult):
         val = type_dec.process_result_value(val)
     if enum_cls is not None and not isinstance(val, enum_cls):
         return enum_cls(val)
