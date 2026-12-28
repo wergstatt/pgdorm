@@ -1,5 +1,6 @@
 """Constant-shape bulk `UpdateMany[T]` AST builder."""
 
+import operator
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -55,15 +56,14 @@ def update_many[T](
         raise TypeError("update_many() expects a sequence of rows")
     if not rows:
         raise QueryBuildError("update_many() requires at least one row")
-    if not by_name:
-        for r in rows:
-            if not isinstance(r, tbl):
-                raise TypeError(
-                    f"update_many() expects {tbl.__name__} instances (or pass by_name=True)"
-                )
+    row_types = set(map(type, rows))
+    if not by_name and not all(issubclass(t, tbl) for t in row_types):
+        raise TypeError(f"update_many() expects {tbl.__name__} instances (or pass by_name=True)")
     key_cols = _resolve_update_many_keys(tbl, key)
     field_cols = _resolve_update_many_fields(tbl, fields, key_cols)
-    col_arrays = _extract_update_many_arrays(tbl, rows, key_cols, field_cols, by_name=by_name)
+    col_arrays = _extract_update_many_arrays(
+        tbl, rows, key_cols, field_cols, row_types=row_types, by_name=by_name
+    )
     return UpdateMany(
         table=tbl,
         key_cols=key_cols,
@@ -179,17 +179,41 @@ def _check_update_many_null(
         raise QueryBuildError(f"update_many() received None for non-nullable column '{cname}'")
 
 
+_NONE_TYPE = type(None)
+
+
+def _extract_homogeneous_attr_arrays(
+    rows: Sequence[object],
+    all_cols: tuple[str, ...],
+    key_set: set[str],
+    t_cols: Mapping[str, ColBase],
+) -> tuple[tuple[str, tuple[object, ...]], ...]:
+    out: list[tuple[str, tuple[object, ...]]] = []
+    for cname in all_cols:
+        try:
+            vals = tuple(map(operator.attrgetter(cname), rows))
+        except AttributeError:
+            raise QueryBuildError(f"update_many() row missing attribute '{cname}'") from None
+        if (cname in key_set or not t_cols[cname].nullable) and _NONE_TYPE in set(map(type, vals)):
+            _check_update_many_null(cname, None, key_set, t_cols)
+        out.append((cname, vals))
+    return tuple(out)
+
+
 def _extract_update_many_arrays(
     tbl: type[Table],
     rows: Sequence[object],
     key_cols: tuple[str, ...],
     field_cols: tuple[str, ...],
     *,
+    row_types: set[type[object]],
     by_name: bool,
 ) -> tuple[tuple[str, tuple[object, ...]], ...]:
     t_cols = tbl.__pg_meta__.columns
     all_cols = (*key_cols, *field_cols)
     key_set = set(key_cols)
+    if len(row_types) == 1 and not issubclass(next(iter(row_types)), Mapping):
+        return _extract_homogeneous_attr_arrays(rows, all_cols, key_set, t_cols)
     buckets: dict[str, list[object]] = {c: [] for c in all_cols}
     for row in rows:
         for cname in all_cols:

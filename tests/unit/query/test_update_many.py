@@ -150,6 +150,56 @@ def test_update_many_validation_and_guardrails() -> None:
             fields=(Guest.first_name,),
             by_name=True,
         )
+    # Homogeneous non-Mapping NULL on non-nullable column + nullable column + heterogeneous rows
+    with pytest.raises(pgd.QueryBuildError, match="received None for non-nullable column"):
+        pgd.update_many(
+            Guest,
+            [_GuestPointsDto(guest_id=1, first_name=cast(Any, None), peanut_points=5)],
+            fields=(Guest.first_name,),
+            by_name=True,
+        )
+    stmt_mixed = pgd.update_many(
+        Guest,
+        [
+            {"guest_id": 1, "first_name": "Ada", "peanut_points": 5},
+            _GuestPointsDto(guest_id=2, first_name="Bram", peanut_points=10),
+        ],
+        fields=(Guest.first_name, Guest.peanut_points),
+        by_name=True,
+    )
+    assert stmt_mixed.col_arrays[1] == ("first_name", ("Ada", "Bram"))
+    with pytest.raises(pgd.QueryBuildError, match="missing attribute"):
+        pgd.update_many(
+            Guest,
+            [{"guest_id": 1, "first_name": "Ada"}, object()],
+            fields=(Guest.first_name,),
+            by_name=True,
+        )
+    note_null_del = SoftDeleteNote(soft_delete_note_id=1, body="ok", deleted_at=None)
+    stmt_nullable = pgd.update_many(
+        SoftDeleteNote, [note_null_del], fields=(SoftDeleteNote.deleted_at,)
+    )
+    assert stmt_nullable.col_arrays[1] == ("deleted_at", (None,))
+
+    # Homogeneous None check uses identity/type rather than invoking __eq__(None)
+    class _StrictEqVal:
+        __hash__ = None
+
+        def __eq__(self, other: object) -> bool:
+            raise AssertionError(f"unexpected __eq__({other!r})")
+
+    @dataclass(frozen=True, slots=True)
+    class _StrictRow:
+        guest_id: int
+        first_name: object
+
+    stmt_eq = pgd.update_many(
+        Guest,
+        [_StrictRow(guest_id=1, first_name=_StrictEqVal())],
+        fields=(Guest.first_name,),
+        by_name=True,
+    )
+    assert len(stmt_eq.col_arrays) == 2
 
 
 def test_update_many_col_arrays_skipped_in_cte_walk() -> None:
