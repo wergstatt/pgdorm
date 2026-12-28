@@ -1,3 +1,4 @@
+import hashlib
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -6,7 +7,7 @@ from pathlib import Path
 from docsgen.paths import WIRE_DIR
 
 _FLUSH_RE = re.compile(r"^-- flush(?: \d+)? · (\d+) RTT(?: · error (\w+))?$")
-_STMT_RE = re.compile(r"^-- \[(\d+)\](?: → (\d+) (rows?|affected))?$")
+_STMT_RE = re.compile(r"^-- \[(\d+)\](?: → (\d+) (rows?|affected))?(?: · ref:([0-9a-f]{8}))?$")
 _SETUP_RE = re.compile(r"^(BEGIN|COMMIT|CREATE |ALTER |COMMENT )")
 _TYPE_SEED_RE = re.compile(
     r'^INSERT INTO (?:"?[a-z_][a-z0-9_]*"?\.)?"?[a-z_]+_type"? .*ON CONFLICT', re.DOTALL
@@ -34,12 +35,33 @@ def wire_path(slug: str) -> Path:
     return WIRE_DIR / f"{slug}.sql"
 
 
+def _is_dedupable_meta_sql(sql: str) -> bool:
+    return ("pg_catalog." in sql or "_pgdm." in sql) and "CREATE " not in sql
+
+
+def _stmt_digest(sql: str) -> str:
+    return hashlib.sha256(sql.rstrip().encode("utf-8")).hexdigest()[:8]
+
+
 def _stmt_meta(idx: int, st: Stmt) -> str:
     if st.rows:
         return f"-- [{idx}] → {st.rows} {'row' if st.rows == 1 else 'rows'}"
     if st.affected:
         return f"-- [{idx}] → {st.affected} affected"
     return f"-- [{idx}]"
+
+
+def _format_stmt_lines(idx: int, st: Stmt, seen: dict[str, str]) -> tuple[str, ...]:
+    body = st.sql.rstrip()
+    meta = _stmt_meta(idx, st)
+    if _is_dedupable_meta_sql(body):
+        digest = _stmt_digest(body)
+        if digest in seen:
+            if seen[digest] == body:
+                return (f"{meta} · ref:{digest}",)
+        else:
+            seen[digest] = body
+    return (meta, body)
 
 
 def format_transcript(slug: str, flushes: list[Flush]) -> str:
@@ -49,12 +71,12 @@ def format_transcript(slug: str, flushes: list[Flush]) -> str:
         "-- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples",
         f"-- round trips: {sum(fl.rtts for fl in flushes)}",
     ]
+    seen: dict[str, str] = {}
     for fl in flushes:
         err = f" · error {fl.error}" if fl.error else ""
         lines.extend(("", f"-- flush · {fl.rtts} RTT{err}"))
         for j, st in enumerate(fl.statements, start=1):
-            lines.append(_stmt_meta(j, st))
-            lines.append(st.sql.rstrip())
+            lines.extend(_format_stmt_lines(j, st, seen))
     return "\n".join(lines) + "\n"
 
 
@@ -104,17 +126,28 @@ def check_wire_budget(
     )
 
 
+def _resolve_stmt_ref(ref: str, seen: dict[str, str]) -> str:
+    resolved = seen.get(ref)
+    if resolved is None:
+        raise ValueError(f"Unknown wire transcript statement ref: {ref}")
+    return resolved
+
+
 def parse_transcript(text: str) -> list[Flush]:
     flushes: list[Flush] = []
     header: tuple[int, str | None] | None = None
     stmts: list[Stmt] = []
     meta: tuple[int, int] | None = None
     sql: list[str] = []
+    seen: dict[str, str] = {}
 
     def close_stmt() -> None:
         nonlocal meta, sql
         if meta is not None:
-            stmts.append(Stmt(sql="\n".join(sql).strip(), rows=meta[0], affected=meta[1]))
+            body = "\n".join(sql).strip()
+            stmts.append(Stmt(sql=body, rows=meta[0], affected=meta[1]))
+            if _is_dedupable_meta_sql(body):
+                seen.setdefault(_stmt_digest(body), body)
         meta, sql = None, []
 
     def close_flush() -> None:
@@ -131,7 +164,17 @@ def parse_transcript(text: str) -> list[Flush]:
         elif m := _STMT_RE.match(line):
             close_stmt()
             count = int(m.group(2) or 0)
-            meta = (0, count) if m.group(3) == "affected" else (count, 0)
+            parsed_meta = (0, count) if m.group(3) == "affected" else (count, 0)
+            if (ref := m.group(4)) is not None:
+                stmts.append(
+                    Stmt(
+                        sql=_resolve_stmt_ref(ref, seen),
+                        rows=parsed_meta[0],
+                        affected=parsed_meta[1],
+                    )
+                )
+            else:
+                meta = parsed_meta
         elif meta is not None:
             sql.append(line)
     close_flush()

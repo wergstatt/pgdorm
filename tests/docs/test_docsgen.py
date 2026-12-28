@@ -158,6 +158,82 @@ def test_wire_roundtrip_setup_split_and_book_render() -> None:
     assert "SQLSTATE 23505" in book_sql
 
 
+def test_wire_meta_sql_dedup_collision_and_dangling_ref(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cat_sql = (
+        "SELECT pg_class.oid, pg_class.relname\n"
+        "FROM pg_catalog.pg_class\n"
+        "WHERE pg_class.relkind = $1"
+    )
+    pgdm_sql = "SELECT version FROM _pgdm.migration_record WHERE target_schema = $1"
+    create_sql = "CREATE TABLE _pgdm.migration_record (version TEXT)"
+    app_sql = "SELECT id FROM core.dormitory"
+    flushes = [
+        wire.Flush(rtts=1, statements=(wire.Stmt(sql=create_sql),)),
+        wire.Flush(
+            rtts=1,
+            statements=(
+                wire.Stmt(sql=cat_sql, rows=3),
+                wire.Stmt(sql=pgdm_sql, rows=1),
+                wire.Stmt(sql=app_sql, rows=2),
+            ),
+        ),
+        wire.Flush(
+            rtts=1,
+            statements=(
+                wire.Stmt(sql=cat_sql, rows=4),
+                wire.Stmt(sql=pgdm_sql, affected=1),
+                wire.Stmt(sql=app_sql, rows=5),
+            ),
+        ),
+    ]
+    text = wire.format_transcript("dedup_demo", flushes)
+    cat_digest = wire._stmt_digest(cat_sql)
+    pgdm_digest = wire._stmt_digest(pgdm_sql)
+
+    assert text.count(cat_sql) == 1
+    assert text.count(pgdm_sql) == 1
+    assert text.count(app_sql) == 2
+    assert f"-- [1] → 4 rows · ref:{cat_digest}" in text
+    assert f"-- [2] → 1 affected · ref:{pgdm_digest}" in text
+    assert wire.parse_transcript(text) == flushes
+
+    book_sql, n_stmts, n_rtts = wire.render_book_sql("dedup_demo", wire.parse_transcript(text))
+    assert (n_stmts, n_rtts) == (6, 2)
+    assert book_sql.count(cat_sql) == 2
+    assert "ref:" not in book_sql
+
+    # Simulated hash collision: differing meta SQL sharing a digest stays inline and lossless.
+    colliding_sql = "SELECT pg_namespace.nspname FROM pg_catalog.pg_namespace"
+    monkeypatch.setattr(wire, "_stmt_digest", lambda _sql: "deadbeef")
+    colliding_flushes = [
+        wire.Flush(
+            rtts=1,
+            statements=(
+                wire.Stmt(sql=cat_sql, rows=1),
+                wire.Stmt(sql=colliding_sql, rows=2),
+                wire.Stmt(sql=cat_sql, rows=3),
+                wire.Stmt(sql=colliding_sql, rows=4),
+            ),
+        ),
+    ]
+    colliding_text = wire.format_transcript("collision_demo", colliding_flushes)
+    assert colliding_text.count(cat_sql) == 1
+    assert colliding_text.count(colliding_sql) == 2
+    assert "-- [3] → 3 rows · ref:deadbeef" in colliding_text
+    assert wire.parse_transcript(colliding_text) == colliding_flushes
+
+    dangling = (
+        "-- pgdorm wire transcript · example `bad`\n"
+        "-- round trips: 1\n\n"
+        "-- flush · 1 RTT\n"
+        "-- [1] → 1 row · ref:01234567\n"
+    )
+    with pytest.raises(ValueError, match="01234567"):
+        wire.parse_transcript(dangling)
+
+
 def test_wire_budget_ratchets_round_trips_and_statements() -> None:
     pinned_flushes = [
         wire.Flush(
