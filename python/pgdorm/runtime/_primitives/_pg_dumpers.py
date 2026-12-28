@@ -1,5 +1,6 @@
 """Custom psycopg 3.3+ Dumper overrides for PG 18/19 lossless types."""
 
+import operator
 import struct
 from collections.abc import Buffer, Callable, Sequence
 from typing import Protocol
@@ -31,14 +32,55 @@ from pgdorm.runtime._primitives._pg_codecs import (
     _TypedRange,
 )
 
+_I16 = struct.Struct("!h")
 _I32 = struct.Struct("!i")
 _U32 = struct.Struct("!I")
 _I64 = struct.Struct("!q")
 _U64 = struct.Struct("!Q")
+_F32 = struct.Struct("!f")
+_F64 = struct.Struct("!d")
 _TID = struct.Struct("!IH")
 _INTERVAL = struct.Struct("!qii")
 _POINT = struct.Struct("!dd")
 _BOX = struct.Struct("!dddd")
+_HDR_0D = struct.Struct("!iiI").pack
+_HDR_1D = struct.Struct("!iiIii").pack
+_NULL_HDR = _I32.pack(-1)
+_SEP1 = _I32.pack(1)
+_SEP2 = _I32.pack(2)
+_SEP4 = _I32.pack(4)
+_SEP8 = _I32.pack(8)
+_SEP16 = _I32.pack(16)
+_SEP32 = _I32.pack(32)
+_NONE_TYPE = type(None)
+_UUID_BYTES = operator.attrgetter("bytes")
+_BOOL_BIN_MAP: dict[object, bytes] = {
+    False: b"\x00\x00\x00\x01\x00",
+    True: b"\x00\x00\x00\x01\x01",
+    None: _NULL_HDR,
+}
+_DIRECT_FIXED_BIN: dict[int, tuple[bytes, Callable[[object], bytes]]] = {
+    oids.OID_INT2: (_SEP2, _I16.pack),
+    oids.OID_INT4: (_SEP4, _I32.pack),
+    oids.OID_INT8: (_SEP8, _I64.pack),
+    oids.OID_FLOAT4: (_SEP4, _F32.pack),
+    oids.OID_FLOAT8: (_SEP8, _F64.pack),
+    oids.OID_UUID: (_SEP16, _UUID_BYTES),
+}
+_TX_FIXED_BIN_SEP: dict[int, bytes] = {
+    oids.OID_TIMESTAMPTZ: _SEP8,
+    oids.OID_TIMESTAMP: _SEP8,
+    oids.OID_DATE: _SEP4,
+    oids.OID_TIME: _SEP8,
+    oids.OID_INTERVAL: _SEP16,
+    oids.OID_PG_LSN: _SEP8,
+    oids.OID_OID: _SEP4,
+    oids.OID_XID: _SEP4,
+    oids.OID_XID8: _SEP8,
+    oids.OID_OID8: _SEP8,
+    oids.OID_POINT: _SEP16,
+    oids.OID_BOX: _SEP32,
+}
 
 _PG_DATE_POS_INF = 0x7FFFFFFF
 _PG_DATE_NEG_INF = -0x80000000
@@ -284,17 +326,27 @@ def _dump_array_text(dump_elem: _DumpElemFn, node: Sequence[object], sep: bytes)
     return b"{" + sep.join(parts) + b"}"
 
 
-def _dump_text_leaves_bin(dims: list[int], leaves: Sequence[object], elem_oid: int) -> bytes | None:
-    types = set(map(type, leaves))
-    if not (types <= {str, type(None)}):
+def _pack_array_hdr(dims: list[int], has_null: int, elem_oid: int) -> bytes:
+    if len(dims) == 1:
+        return _HDR_1D(1, has_null, elem_oid, dims[0], 1)
+    parts: list[bytes] = [_HDR_0D(len(dims), has_null, elem_oid)]
+    for d in dims:
+        parts.append(_I32.pack(d))
+        parts.append(_SEP1)
+    return b"".join(parts)
+
+
+def _dump_text_leaves_bin(
+    dims: list[int],
+    leaves: Sequence[object],
+    elem_oid: int,
+    types: set[type[object]],
+) -> bytes | None:
+    if not (types <= {str, _NONE_TYPE}):
         return None
     pack_i32 = _I32.pack
-    has_null = 1 if type(None) in types else 0
-    parts: list[bytes] = [pack_i32(len(dims)), pack_i32(has_null), _U32.pack(elem_oid)]
-    for d in dims:
-        parts.append(pack_i32(d))
-        parts.append(pack_i32(1))
-    null_hdr = pack_i32(-1)
+    has_null = 1 if _NONE_TYPE in types else 0
+    parts: list[bytes] = [_pack_array_hdr(dims, has_null, elem_oid)]
     append = parts.append
     for leaf in leaves:
         if isinstance(leaf, str):
@@ -302,26 +354,70 @@ def _dump_text_leaves_bin(dims: list[int], leaves: Sequence[object], elem_oid: i
             append(pack_i32(len(raw)))
             append(raw)
         else:
-            append(null_hdr)
+            append(_NULL_HDR)
     return b"".join(parts)
 
 
-def _dump_array_bin(dump_elem: _DumpElemFn, items: Sequence[object], elem_oid: int) -> bytes:
+def _dump_fixed_direct_bin(
+    dims: list[int],
+    leaves: Sequence[object],
+    elem_oid: int,
+    types: set[type[object]],
+) -> bytes | None:
+    if elem_oid == oids.OID_BOOL:
+        has_null = 1 if _NONE_TYPE in types else 0
+        return _pack_array_hdr(dims, has_null, elem_oid) + b"".join(
+            map(_BOOL_BIN_MAP.__getitem__, leaves)
+        )
+    spec = _DIRECT_FIXED_BIN.get(elem_oid)
+    if spec is None:
+        return None
+    sep, pack_fn = spec
+    if _NONE_TYPE not in types:
+        return _pack_array_hdr(dims, 0, elem_oid) + sep + sep.join(map(pack_fn, leaves))
+    hdr = _pack_array_hdr(dims, 1, elem_oid)
+    return hdr + b"".join(_NULL_HDR if x is None else sep + pack_fn(x) for x in leaves)
+
+
+def _dump_tx_fixed_bin[F](
+    tx: _HasGetDumper[F],
+    py_fmt: F,
+    dims: list[int],
+    leaves: Sequence[object],
+    elem_oid: int,
+    types: set[type[object]],
+) -> bytes | None:
+    sep = _TX_FIXED_BIN_SEP.get(elem_oid)
+    if sep is None or len(types) != 1 or _NONE_TYPE in types:
+        return None
+    elem_fn = tx.get_dumper(leaves[0], py_fmt).dump
+    chunks = [b for x in leaves if (b := elem_fn(x)) is not None]
+    return _pack_array_hdr(dims, 0, elem_oid) + sep + sep.join(chunks)
+
+
+def _dump_array_bin[F](
+    tx: _HasGetDumper[F],
+    py_fmt: F,
+    items: Sequence[object],
+    elem_oid: int,
+) -> bytes:
     dims, leaves = _array_dims_and_leaves(items)
     if not dims:
-        return _I32.pack(0) + _I32.pack(0) + _U32.pack(elem_oid)
-    if elem_oid in _TEXT_OIDS and (fast_txt := _dump_text_leaves_bin(dims, leaves, elem_oid)):
-        return fast_txt
+        return _HDR_0D(0, 0, elem_oid)
+    types = set(map(type, leaves))
+    if elem_oid in _TEXT_OIDS and (fast := _dump_text_leaves_bin(dims, leaves, elem_oid, types)):
+        return fast
+    if (fast := _dump_fixed_direct_bin(dims, leaves, elem_oid, types)) is not None:
+        return fast
+    if (fast := _dump_tx_fixed_bin(tx, py_fmt, dims, leaves, elem_oid, types)) is not None:
+        return fast
+    dump_elem = _make_cached_elem_dumper(tx, py_fmt)
     pack_i32 = _I32.pack
-    has_null = 1 if any(x is None for x in leaves) else 0
-    buf = bytearray(pack_i32(len(dims)) + pack_i32(has_null) + _U32.pack(elem_oid))
-    for d in dims:
-        buf.extend(pack_i32(d))
-        buf.extend(pack_i32(1))
-    null_hdr = pack_i32(-1)
+    has_null = 1 if _NONE_TYPE in types else 0
+    buf = bytearray(_pack_array_hdr(dims, has_null, elem_oid))
     for leaf in leaves:
         if leaf is None:
-            buf.extend(null_hdr)
+            buf.extend(_NULL_HDR)
         else:
             b = dump_elem(leaf)
             assert b is not None
@@ -376,9 +472,7 @@ def _reg_array_dumpers(adapters: object) -> None:
             oid = arr_oid
 
             def dump(self, obj: _TypedArray, _elem_oid: int = elem_oid) -> bytes:
-                return _dump_array_bin(
-                    _make_cached_elem_dumper(self._tx, PyFormat.BINARY), obj.items, _elem_oid
-                )
+                return _dump_array_bin(self._tx, PyFormat.BINARY, obj.items, _elem_oid)
 
         adapters.register_dumper(arr_cls, _ArrTxt)
         adapters.register_dumper(arr_cls, _ArrBin)

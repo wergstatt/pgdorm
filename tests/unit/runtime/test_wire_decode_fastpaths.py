@@ -149,11 +149,13 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
         pc.normalize_param([[date(2026, 1, 1)], [PgInfinity.POSITIVE]], oids.OID_DATE_ARRAY),
         pc._TypedArray,
     )
-    assert pc.normalize_param([[1, None], [2, 3]], oids.OID_INT4_ARRAY) == [[1, None], [2, 3]]
+    int_2d = pc.normalize_param([[1, None], [2, 3]], oids.OID_INT4_ARRAY)
+    assert isinstance(int_2d, pc._TypedArray)
+    assert int_2d.items == [[1, None], [2, 3]]
     tid_arr = pc.normalize_param([(1, 2)], oids.OID_TID_ARRAY)
-    assert isinstance(tid_arr, list)
-    assert isinstance(tid_arr[0], pc._PgTid)
-    assert tid_arr[0].block == 1
+    assert isinstance(tid_arr, pc._TypedArray)
+    assert isinstance(tid_arr.items[0], pc._PgTid)
+    assert tid_arr.items[0].block == 1
 
     # Unknown OID formatting (Enum, nested list w/ None & Enum, dict, passthrough)
     assert pc.normalize_param(_Color.RED, 0) == "red"

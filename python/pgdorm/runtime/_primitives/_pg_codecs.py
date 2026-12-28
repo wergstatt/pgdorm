@@ -1,6 +1,7 @@
 """Parameter validation, deterministic OID wrapping, and custom psycopg 3.3+ Dumpers."""
 
 import json
+import operator
 from collections.abc import Callable, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -499,24 +500,6 @@ def _norm_multirange(val: object, mr_oid: int) -> _TypedMultirange:
     return _MULTIRANGE_WRAPPERS[mr_oid](tuple(_norm_range(item, r_oid) for item in val))
 
 
-def _single_leaf_type(
-    items: list[object],
-    seen: type | None = None,
-) -> tuple[bool, type | None]:
-    for item in items:
-        if isinstance(item, list):
-            ok, seen = _single_leaf_type(item, seen)
-            if not ok:
-                return False, None
-        elif item is not None:
-            t = type(item)
-            if seen is None:
-                seen = t
-            elif seen is not t:
-                return False, None
-    return True, seen
-
-
 def _norm_xid(val: object) -> _PgXid:
     n = _reject_bool_int(val, "xid")
     if n < 0 or n > 0xFFFFFFFF:
@@ -594,32 +577,71 @@ _SCALAR_NORMALIZERS: dict[int, Callable[[object], object]] = {
 }
 
 
-def _fast_native_array(
-    val: Sequence[object], oid: int, elem_oid: int, native_t: type[object]
-) -> object | None:
-    types = set(map(type, val))
-    if not (types <= {native_t, _NONE_TYPE}):
-        return None
-    out_list = val if isinstance(val, list) else list(val)
-    if elem_oid in _TEXT_OIDS or native_t not in types:
-        return _ARRAY_WRAPPERS[oid](out_list)
-    return out_list
+_ATTR_TZINFO = operator.attrgetter("tzinfo")
+
+_ARRAY_NATIVE_TYPES: dict[int, type[object]] = {
+    oids.OID_BOOL: bool,
+    oids.OID_FLOAT8: float,
+    oids.OID_NUMERIC: Decimal,
+    oids.OID_UUID: UUID,
+    oids.OID_DATE: date,
+    oids.OID_BYTEA: bytes,
+    **dict.fromkeys(_TEXT_OIDS, str),
+}
+
+_INT_BOUNDS: dict[int, tuple[int, int]] = {
+    oids.OID_INT2: (_I16_MIN, _I16_MAX),
+    oids.OID_INT4: (_I32_MIN, _I32_MAX),
+    oids.OID_INT8: (_I64_MIN, _I64_MAX),
+}
 
 
-def _norm_array_param(val: object, oid: int, elem_oid: int) -> object:
-    if isinstance(val, (list, tuple)) and val:
-        native_t = _COPY_NATIVE_TYPES.get(elem_oid)
-        if (
-            native_t is not None
-            and (fast := _fast_native_array(val, oid, elem_oid, native_t)) is not None
-        ):
-            return fast
-        int_spec = _COPY_INT_SPECS.get(elem_oid)
-        if int_spec is not None and (fast_ints := _fast_int_seq(val, *int_spec)) is not None:
-            return fast_ints
-    items = _norm_array_items(val, elem_oid)
-    uniform, leaf_t = _single_leaf_type(items)
-    return items if uniform and leaf_t is not None else _ARRAY_WRAPPERS[oid](items)
+def _is_int_or_none_seq(vals: Sequence[object]) -> TypeIs[Sequence[int | None]]:
+    return set(map(type, vals)) <= {int, _NONE_TYPE}
+
+
+def _is_datetime_seq(vals: Sequence[object]) -> TypeIs[Sequence[datetime]]:
+    return set(map(type, vals)) == {datetime}
+
+
+def _is_datetime_or_none_seq(vals: Sequence[object]) -> TypeIs[Sequence[datetime | None]]:
+    return set(map(type, vals)) <= {datetime, _NONE_TYPE}
+
+
+def _fast_int_array(vals: Sequence[object], lo: int, hi: int) -> Sequence[object] | None:
+    if _is_int_seq(vals):
+        return vals if min(vals) >= lo and max(vals) <= hi else None
+    if _is_int_or_none_seq(vals):
+        non_null = [x for x in vals if x is not None]
+        return vals if (not non_null or (min(non_null) >= lo and max(non_null) <= hi)) else None
+    return None
+
+
+def _fast_tz_array(vals: Sequence[object]) -> Sequence[object] | None:
+    if _is_datetime_seq(vals):
+        return vals if None not in map(_ATTR_TZINFO, vals) else None
+    if _is_datetime_or_none_seq(vals):
+        return vals if all(x.tzinfo is not None for x in vals if x is not None) else None
+    return None
+
+
+def _fast_array_seq(val: Sequence[object], elem_oid: int) -> Sequence[object] | None:
+    if (native_t := _ARRAY_NATIVE_TYPES.get(elem_oid)) is not None:
+        return val if set(map(type, val)) <= {native_t, _NONE_TYPE} else None
+    if (bounds := _INT_BOUNDS.get(elem_oid)) is not None:
+        return _fast_int_array(val, *bounds)
+    if elem_oid == oids.OID_TIMESTAMPTZ:
+        return _fast_tz_array(val)
+    return None
+
+
+def _norm_array_param(val: object, oid: int, elem_oid: int) -> _TypedArray:
+    if isinstance(val, (list, tuple)):
+        if not val:
+            return _ARRAY_WRAPPERS[oid](())
+        if (fast := _fast_array_seq(val, elem_oid)) is not None:
+            return _ARRAY_WRAPPERS[oid](fast)
+    return _ARRAY_WRAPPERS[oid](_norm_array_items(val, elem_oid))
 
 
 def normalize_param(val: object, oid: int) -> object:

@@ -653,9 +653,77 @@ def test_pg_codecs_copy_and_array_fastpath_edge_cases() -> None:
     with pytest.raises(OverflowError):
         codecs_mod.prepare_copy_rows([(2**40,)], (oids_mod.OID_INT4,))
 
-    # _fast_native_array non-native element fallback (e.g., int mixed into float8[])
+    # _fast_array_seq non-native element fallback (e.g., int mixed into float8[])
     res_f8 = codecs_mod.normalize_param([1.5, 2], oids_mod.OID_FLOAT8_ARRAY)
-    assert res_f8 == [1.5, 2.0]
+    assert isinstance(res_f8, codecs_mod._TypedArray)
+    assert res_f8.items == [1.5, 2.0]
+
+    # Binary typed-array fast paths & psycopg wire round-trips
+    from datetime import UTC, date, datetime
+    from decimal import Decimal
+    from uuid import UUID
+
+    from psycopg import pq
+    from psycopg.adapt import PyFormat, Transformer
+
+    from pgdorm.enums import PgInfinity
+
+    dc = importlib.import_module("pgdorm.runtime._primitives._driver_conn")
+    tx = Transformer(dc._template_adapters())
+    dt_utc = datetime(2026, 6, 15, 12, 30, 0, tzinfo=UTC)
+    u1 = UUID("11111111-2222-3333-4444-555555555555")
+    u2 = UUID("66666666-7777-8888-9999-aaaaaaaaaaaa")
+
+    roundtrip_cases: list[tuple[int, list[object]]] = [
+        (oids_mod.OID_BOOL_ARRAY, [True, False]),
+        (oids_mod.OID_BOOL_ARRAY, [True, None, False]),
+        (oids_mod.OID_INT2_ARRAY, [1, -2, 32767]),
+        (oids_mod.OID_INT4_ARRAY, [10, 20, 30]),
+        (oids_mod.OID_INT4_ARRAY, [10, None, -5]),
+        (oids_mod.OID_INT8_ARRAY, [1, 2**40]),
+        (oids_mod.OID_FLOAT4_ARRAY, [1.5, 2.5]),
+        (oids_mod.OID_FLOAT8_ARRAY, [1.5, None, 2.5]),
+        (oids_mod.OID_UUID_ARRAY, [u1, u2]),
+        (oids_mod.OID_UUID_ARRAY, [u1, None, u2]),
+        (oids_mod.OID_TIMESTAMPTZ_ARRAY, [dt_utc]),
+        (oids_mod.OID_TIMESTAMPTZ_ARRAY, [dt_utc, None]),
+        (oids_mod.OID_DATE_ARRAY, [date(2026, 1, 1), date(2026, 1, 2)]),
+        (oids_mod.OID_NUMERIC_ARRAY, [Decimal("1.25"), Decimal("2.50")]),
+        (oids_mod.OID_NUMERIC_ARRAY, [Decimal("1.25"), None]),
+        (oids_mod.OID_TEXT_ARRAY, ["alpha", "beta"]),
+        (oids_mod.OID_TEXT_ARRAY, ["alpha", None, "beta"]),
+        (oids_mod.OID_INT4_ARRAY, []),
+    ]
+    for arr_oid, raw_vals in roundtrip_cases:
+        wrapped = codecs_mod.normalize_param(raw_vals, arr_oid)
+        assert isinstance(wrapped, codecs_mod._TypedArray)
+        dumper = tx.get_dumper(wrapped, PyFormat.AUTO)
+        assert dumper.format == pq.Format.BINARY
+        wire = dumper.dump(wrapped)
+        assert wire is not None
+        assert tx.get_loader(arr_oid, pq.Format.BINARY).load(wire) == raw_vals
+
+    # TEXT fallback on raw-int _TypedArray still dumps validly
+    raw_i4 = codecs_mod.normalize_param([1, None, 3], oids_mod.OID_INT4_ARRAY)
+    assert tx.get_dumper(raw_i4, PyFormat.TEXT).dump(raw_i4) == b"{1,NULL,3}"
+
+    # Int bounds & TIMESTAMPTZ tz-aware validation errors still trigger via fallback
+    with pytest.raises(OverflowError):
+        codecs_mod.normalize_param([1, 2**40], oids_mod.OID_INT4_ARRAY)
+    with pytest.raises(OverflowError):
+        codecs_mod.normalize_param([None, 2**40], oids_mod.OID_INT4_ARRAY)
+    with pytest.raises(TypeError, match="timezone-aware"):
+        codecs_mod.normalize_param([datetime(2026, 1, 1)], oids_mod.OID_TIMESTAMPTZ_ARRAY)
+    with pytest.raises(TypeError, match="timezone-aware"):
+        codecs_mod.normalize_param([None, datetime(2026, 1, 1)], oids_mod.OID_TIMESTAMPTZ_ARRAY)
+    tz_inf = codecs_mod.normalize_param(
+        [dt_utc, PgInfinity.POSITIVE], oids_mod.OID_TIMESTAMPTZ_ARRAY
+    )
+    assert isinstance(tz_inf, codecs_mod._TypedArray)
+    assert tx.get_dumper(tz_inf, PyFormat.BINARY).dump(tz_inf) is not None
+    # Non-str leaves inside TEXT[] (e.g. 2D text array with _TypedText wrappers)
+    txt_2d = codecs_mod.normalize_param([["a", "b"], ["c", None]], oids_mod.OID_TEXT_ARRAY)
+    assert tx.get_dumper(txt_2d, PyFormat.BINARY).dump(txt_2d) is not None
 
 
 @pytest.mark.unit
