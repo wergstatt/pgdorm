@@ -285,6 +285,7 @@ skip_covered = false
 exclude_also = [
     "assert_never\\(",
     "^\\s*case _:\\s*$",
+    "^\\s*raise NotImplementedError\\b",
     "if __name__ == .__main__.:",
     "pragma: no cover",
 ]

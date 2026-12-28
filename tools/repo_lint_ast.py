@@ -11,6 +11,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _TYPING_BOUNDARY_RE = re.compile(r"#\s*typing-boundary:\s*\S+")
 _GETATTR_BOUNDARY_RE = re.compile(r"#\s*getattr-boundary:\s*\S+")
+_COVERAGE_PRAGMA_INLINE_RE = re.compile(r"#\s*pragma:\s*no\s+cover\b.*#\s*\S+")
+_COVERAGE_BOUNDARY_RE = re.compile(r"#\s*coverage-boundary:\s*\S+")
 _ALLOWED_PRIVATE_GETATTR_ATTRS: frozenset[str] = frozenset({"_fields", "_pgdorm_test_failed"})
 _ALLOWED_TYPED_DICTS: frozenset[tuple[str, str]] = frozenset(
     {
@@ -40,6 +42,7 @@ class LintReport:
     issues: tuple[LintIssue, ...]
     typing_cast_count: int = 0
     ty_ignore_count: int = 0
+    coverage_pragma_count: int = 0
     public_object_count: int = 0
     getattr_call_count: int = 0
 
@@ -52,6 +55,7 @@ class LintReport:
 class LintLimits:
     typing_casts: int = 15
     ty_ignores: int = 350
+    coverage_pragmas: int | None = None
     typing_public_objects: int = 600
     getattr_calls: int | None = None
 
@@ -62,10 +66,12 @@ def load_lint_limits(root: Path = REPO_ROOT) -> LintLimits:
         return LintLimits()
     data = tomllib.loads(budget_path.read_text(encoding="utf-8"))
     lim = data.get("limits", {})
+    raw_cov_pragmas = lim.get("coverage_pragmas")
     raw_getattrs = lim.get("getattr_calls")
     return LintLimits(
         typing_casts=int(lim.get("typing_casts", 15)),
         ty_ignores=int(lim.get("ty_ignores", 350)),
+        coverage_pragmas=int(raw_cov_pragmas) if raw_cov_pragmas is not None else None,
         typing_public_objects=int(lim.get("typing_public_objects", 600)),
         getattr_calls=int(raw_getattrs) if raw_getattrs is not None else None,
     )
@@ -89,6 +95,15 @@ def has_typing_boundary_comment(lines: Sequence[str], lineno: int) -> bool:
 
 def has_getattr_boundary_comment(lines: Sequence[str], lineno: int) -> bool:
     return _has_line_comment(lines, lineno, _GETATTR_BOUNDARY_RE)
+
+
+def has_coverage_reason(lines: Sequence[str], lineno: int, tok_text: str) -> bool:
+    if _COVERAGE_PRAGMA_INLINE_RE.search(tok_text):
+        return True
+    prev = lineno - 2
+    while prev >= 0 and not lines[prev].strip():
+        prev -= 1
+    return prev >= 0 and bool(_COVERAGE_BOUNDARY_RE.search(lines[prev]))
 
 
 def is_dataclass_class(node: ast.ClassDef) -> ast.AST | None:

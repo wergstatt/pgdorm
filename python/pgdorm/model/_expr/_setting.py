@@ -170,7 +170,7 @@ class ValueExpr[T]:
     __slots__ = ()
 
     def _expr_value_type(self) -> T:
-        raise NotImplementedError  # pragma: no cover
+        raise NotImplementedError
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -181,7 +181,7 @@ class Assign[OwnerT = Never]:
     value: object
 
     def _accepts_owner(self, _owner: OwnerT) -> None:
-        raise NotImplementedError  # pragma: no cover
+        raise NotImplementedError
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

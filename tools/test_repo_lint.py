@@ -9,6 +9,7 @@ from repo_lint import lint_repo_report
 from repo_lint_rules import (
     STR_SUBSCRIPT_ALLOWLIST,
     LintIssue,
+    check_coverage_pragmas,
     check_getattr_hygiene,
     check_getattr_never_return,
     check_str_subscript,
@@ -322,3 +323,49 @@ def test_lint_repo_report_enforces_getattr_calls_cap(tmp_path: Path) -> None:
     report = lint_repo_report(root=tmp_path, dirs=("python",))
     assert report.getattr_call_count == 1
     assert report.errors_for("getattr-calls-cap")
+
+
+def test_check_coverage_pragmas_requires_reason_inside_pkg_only() -> None:
+    src = (
+        'msg = "# pragma: no cover inside string literal is fine"\n'
+        "def f(x: int) -> int:\n"
+        "    if x == 1:  # pragma: no cover\n"
+        "        return 1\n"
+        "    if x == 2:  # pragma: no cover  # impossible sentinel\n"
+        "        return 2\n"
+        "    # coverage-boundary: unreachable fallback\n"
+        "    if x == 3:  # pragma: no cover\n"
+        "        return 3\n"
+        "    s = '#'  # pragma: no cover  #   \n"
+        "    return len(s) + x\n"
+    )
+    pkg_issues: list[LintIssue] = []
+    assert check_coverage_pragmas(src, src.splitlines(), "python/pgdorm/m.py", pkg_issues) == 4
+    assert [(i.rule, i.line) for i in pkg_issues] == [
+        ("coverage-pragma-no-reason", 3),
+        ("coverage-pragma-no-reason", 10),
+    ]
+
+    # Outside python/pgdorm/, pragmas are not restricted or counted.
+    other_issues: list[LintIssue] = []
+    assert check_coverage_pragmas(src, src.splitlines(), "tests/unit/test_m.py", other_issues) == 0
+    assert other_issues == []
+
+
+def test_lint_repo_report_enforces_coverage_pragmas_cap(tmp_path: Path) -> None:
+    pkg = tmp_path / "python" / "pgdorm"
+    pkg.mkdir(parents=True)
+    (pkg / "_cov.py").write_text(
+        "def f() -> None:\n    pass  # pragma: no cover  # dead stub\n",
+        encoding="utf-8",
+    )
+    budget_dir = tmp_path / "tools" / "archmap"
+    budget_dir.mkdir(parents=True)
+    (budget_dir / "budget.toml").write_text(
+        "[limits]\nfunction_args = 8\nfunction_cognitive = 15\n"
+        "typing_casts = 5\ncoverage_pragmas = 0\n",
+        encoding="utf-8",
+    )
+    report = lint_repo_report(root=tmp_path, dirs=("python",))
+    assert report.coverage_pragma_count == 1
+    assert report.errors_for("coverage-pragmas-cap")

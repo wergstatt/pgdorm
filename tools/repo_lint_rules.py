@@ -39,9 +39,11 @@ from repo_lint_subproc import (
 )
 from repo_lint_typing import (
     TY_IGNORE_BOUNDARY_THRESHOLD,
+    check_coverage_pragmas,
     check_getattr_never_return,
     check_ty_ignore_comments,
     collect_public_object_hits,
+    count_coverage_pragmas,
     count_public_objects,
     count_ty_ignores,
 )
@@ -63,6 +65,7 @@ __all__ = [
     "LintLimits",
     "LintReport",
     "check_cli_no_getattr",
+    "check_coverage_pragmas",
     "check_dataclass_rules",
     "check_getattr_hygiene",
     "check_getattr_never_return",
@@ -82,6 +85,7 @@ __all__ = [
     "check_typing_boundaries",
     "collect_public_object_hits",
     "collect_typing_aliases",
+    "count_coverage_pragmas",
     "count_public_objects",
     "count_ty_ignores",
     "is_getattr_call",

@@ -65,7 +65,7 @@ class TableOpsDdlMixin:
     __slots__ = ()
 
     def __init__(self, *, sql: str) -> None:
-        raise NotImplementedError  # pragma: no cover
+        raise NotImplementedError
 
     @classmethod
     def _mk(cls, sql: str) -> Self:

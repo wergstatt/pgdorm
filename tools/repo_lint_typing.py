@@ -7,10 +7,11 @@ import tokenize
 from collections.abc import Sequence
 from pathlib import Path
 
-from repo_lint_ast import LintIssue, has_typing_boundary_comment
+from repo_lint_ast import LintIssue, has_coverage_reason, has_typing_boundary_comment
 
 _TY_IGNORE_BARE_RE = re.compile(r"#\s*ty:\s*ignore\b(?!\[)")
 _TY_IGNORE_BRACKET_RE = re.compile(r"#\s*ty:\s*ignore\[")
+_COVERAGE_PRAGMA_RE = re.compile(r"#\s*pragma:\s*no\s+cover\b")
 _NEVER_NAMES: frozenset[str] = frozenset({"Never", "NoReturn"})
 
 TY_IGNORE_BOUNDARY_THRESHOLD = 20
@@ -174,6 +175,57 @@ def _count_file_ty_ignores(path: Path) -> int:
 def count_ty_ignores(pkg_root: Path) -> int:
     """Count `# ty: ignore[...]` comment lines across `python/pgdorm/`."""
     return sum(_count_file_ty_ignores(p) for p in sorted(pkg_root.rglob("*.py")))
+
+
+def check_coverage_pragmas(
+    text: str,
+    lines: Sequence[str],
+    rel: str,
+    out: list[LintIssue],
+) -> int:
+    """Require `# pragma: no cover  # <reason>` (or `# coverage-boundary:`) in `python/pgdorm/`."""
+    if not rel.startswith("python/pgdorm/") or "pragma" not in text:
+        return 0
+    pragmas = 0
+    seen_lines: set[int] = set()
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type != tokenize.COMMENT or tok.start[0] in seen_lines:
+            continue
+        if not _COVERAGE_PRAGMA_RE.search(tok.string):
+            continue
+        lineno = tok.start[0]
+        seen_lines.add(lineno)
+        if not has_coverage_reason(lines, lineno, tok.string):
+            out.append(
+                LintIssue(
+                    rule="coverage-pragma-no-reason",
+                    path=rel,
+                    line=lineno,
+                    message=(
+                        "`# pragma: no cover` in python/pgdorm/ requires "
+                        "`# pragma: no cover  # <reason>` (or preceding "
+                        "`# coverage-boundary: <reason>`)"
+                    ),
+                )
+            )
+        pragmas += 1
+    return pragmas
+
+
+def _count_file_coverage_pragmas(path: Path) -> int:
+    text = path.read_text(encoding="utf-8")
+    if "pragma" not in text:
+        return 0
+    seen: set[int] = set()
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type == tokenize.COMMENT and _COVERAGE_PRAGMA_RE.search(tok.string):
+            seen.add(tok.start[0])
+    return len(seen)
+
+
+def count_coverage_pragmas(pkg_root: Path) -> int:
+    """Count `# pragma: no cover` comment lines across `python/pgdorm/`."""
+    return sum(_count_file_coverage_pragmas(p) for p in sorted(pkg_root.rglob("*.py")))
 
 
 def _is_never_annotation(expr: ast.expr | None) -> bool:

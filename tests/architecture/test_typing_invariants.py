@@ -73,6 +73,19 @@ def test_ty_ignore_hygiene_and_budget() -> None:
         )
 
 
+def test_coverage_pragma_hygiene_and_budget() -> None:
+    """Require reasoned `# pragma: no cover` comments and cap them in `python/pgdorm/`."""
+    report = lint_repo_cached()
+    violations = report.errors_for("coverage-pragma-no-reason", "coverage-pragmas-cap")
+    assert not violations, "Coverage pragma hygiene violations:\n  " + "\n  ".join(violations)
+    max_pragmas = load_budget().limits.coverage_pragmas
+    assert max_pragmas is not None, "[limits].coverage_pragmas must be configured in budget.toml"
+    assert report.coverage_pragma_count <= max_pragmas, (
+        f"`# pragma: no cover` count in python/pgdorm/ regressed to {report.coverage_pragma_count} "
+        f"(budget: <= {max_pragmas})."
+    )
+
+
 def test_unconditional_raising_getattr_annotates_never() -> None:
     """Raising-only `__getattr__` in `python/pgdorm/` must take and return `Never`."""
     violations = lint_repo_cached().errors_for("getattr-never-return")
