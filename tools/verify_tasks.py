@@ -51,6 +51,7 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_agents_status.py",
     "tools/test_ws.py",
     "tools/test_repo_lint.py",
+    "tools/test_profile_bench.py",
 )
 
 SHARED_PG_TASKS: frozenset[str] = frozenset(

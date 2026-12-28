@@ -15,7 +15,7 @@ Python user code (model/, query/, runtime/)
 | `python/pgdorm/` | [python/pgdorm/AGENTS.md](python/pgdorm/AGENTS.md) | 9-layer pure-Python package spine (`codegraph` > `testing` > `typing` > `migrate` > `runtime` > `query` > `model` > `enums` > `_compat`), ecosystem pillars, PEP 750 SQL templates, Four-Wall typing |
 | `tests/` | [tests/AGENTS.md](tests/AGENTS.md) | 4-tier 0-mock test pyramid (`unit/`, `integration/`, `docs/`, `typing/`, `architecture/`), `NativePgCluster`, 3 live-PG Hypothesis oracles, 100% Python + SQL AST branch coverage |
 | `docs/` & `examples/` | [examples/AGENTS.md](examples/AGENTS.md) | Executable *Elephant Dormitory* tutorials, cookbook recipes, MkDocs site, marketing positioning |
-| `tools/` & `bench/` | *(this file)* | `impact.py`, `verify.py`, `sync.py`, `repo_lint.py`, `repo_hygiene.py`, `archmap/`, `docsgen/`, `release.py`, 7-ORM benchmarks |
+| `tools/` & `bench/` | *(this file)* | `impact.py`, `verify.py`, `sync.py`, `profile_bench.py`, `repo_lint.py`, `repo_hygiene.py`, `archmap/`, `docsgen/`, `release.py`, 7-ORM benchmarks |
 
 Internal PostgreSQL metadata schemas are **`_pgdm`** (migrations ledger) and **`_pgdc`** (CodeGraph).
 
@@ -47,6 +47,8 @@ Use **`pgdorm-codegraph`** (built into `pgdorm`; MCP server and CLI backed by Po
   - Inspect impacted modules and exact tests via `tools/impact.py` (auto-probes local `_pgdc` with line-span diff precision and silent offline fallback):
     `uv run --no-sync python tools/impact.py` (or `--files ...` / `--symbol ...`; `--run` runs impacted unit tests + scoped `ruff` + `repo_lint`; add `--integration` for live-PG tests)
   - Fast guardrail shortcuts: `uv run --no-sync pytest tests/architecture/test_{layers,archmap,typing_invariants,runtime_parity}.py --snapshot-warn-unused` and `uv run --no-sync griffe check pgdorm -s python -a <prev_tag>`.
+- **Tachyon 5 kHz benchmark profiling** (run after large runtime, compiler, or codec changes to spot regressions and remaining hotspots; auto-uses Linux native or Docker `CAP_SYS_PTRACE` on macOS with zero `sudo`):
+  `uv run --no-sync python tools/profile_bench.py` (or pass scenario names like `bulk_insert copy_ingest` to iterate on a subset; prints per-scenario + global `pgdorm` leaf/inclusive hotspots directly to stdout).
 - **Sync generated artifacts** (`gen-erds` -> `archmap update` -> `docsgen sync` -> `tests/README.md`):
   `uv run --no-sync python tools/sync.py` (pass `--live` for PG 19 examples/plans/onboarding snapshots). When `archmap update` renders a new `arch-<pkg>.svg`, add its `<details>` link in `docs/backstage/architecture.md`.
 - **Ruff, type checkers & VCS hygiene:** Always pass `jj --no-pager`. Run Ruff only on code directories (`python tests examples tools bench`) — bare `ruff format` touches fenced code inside `docs/**/*.md`. Run `ty check --error unused-ignore-comment` on the explicit target list in `.pre-commit-config.yaml` (and `basedpyright` / `mypy --strict` on `examples tests/typing/test_pyright_surface.py`). In isolated worktrees, include `examples/` in `PYTHONPATH` and pass `--python <venv-py>` to `ty`, `--pythonpath <venv-py>` to `basedpyright`, and `--python-executable <venv-py>` to `mypy`.
