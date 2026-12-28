@@ -17,7 +17,7 @@ def repo_categories() -> tuple[Category, ...]:
     return loc_chart.collect_categories()
 
 
-def test_collect_categories_splits_six_python_subsystems_and_four_test_tiers(
+def test_collect_categories_splits_five_python_subsystems_and_four_test_tiers(
     repo_categories: tuple[Category, ...],
 ) -> None:
     by_name = {cat.name: cat for cat in repo_categories}
@@ -30,7 +30,6 @@ def test_collect_categories_splits_six_python_subsystems_and_four_test_tiers(
         "Typed SQL compiler & query AST",
         "1-RTT binary wire & runtime",
         "Models, schema IR & enums",
-        "CodeGraph indexer & MCP",
         "SQL coverage & testing toolkit",
     }
 
@@ -63,9 +62,6 @@ def test_label_classifiers_bucket_python_subsystems_and_test_tiers() -> None:
     )
     assert loc_chart.python_label(("python", "pgdorm", "_compat.py")) == (
         "Models, schema IR & enums"
-    )
-    assert loc_chart.python_label(("python", "pgdorm", "codegraph", "_cli", "_app.py")) == (
-        "CodeGraph indexer & MCP"
     )
     assert loc_chart.python_label(("python", "pgdorm", "runtime", "_sql_cov", "_recorder.py")) == (
         "SQL coverage & testing toolkit"
@@ -106,7 +102,6 @@ def test_collect_categories_prunes_skipped_dirs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_text(tmp_path / "python/pgdorm/query/_compile/_select.py", "# comment\nx = 1\ny = 2\n")
-    _write_text(tmp_path / "python/pgdorm/codegraph/_sync/_sync.py", "a = 1\n")
     _write_text(tmp_path / "tests/unit/migrate/test_plan.py", "assert True\n")
     _write_text(tmp_path / "tests/integration/crud/test_crud.py", "assert True\n")
     _write_text(tmp_path / "tests/docs/test_examples.py", "assert True\n")
@@ -152,7 +147,6 @@ def test_collect_categories_prunes_skipped_dirs(
     assert by_name == {
         "Python": {
             "Typed SQL compiler & query AST": 2,
-            "CodeGraph indexer & MCP": 1,
         },
         "Tests": {
             "Unit tests": 1,

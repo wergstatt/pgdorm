@@ -1,13 +1,11 @@
-"""Manage isolated Jujutsu workspaces seeded with CodeGraph overlays (`_pgdc`).
+"""Manage isolated Jujutsu workspaces under `/tmp/pgdorm-ws`.
 
 Usage:
     uv run --no-sync python tools/ws.py add my-ws [-r @]
-    uv run --no-sync python tools/ws.py seed [--target .] [--source /path/to/repo]
     uv run --no-sync python tools/ws.py list
     uv run --no-sync python tools/ws.py clean [my-ws]
 """
 
-import os
 import shutil
 import subprocess
 import sys
@@ -21,16 +19,12 @@ import typer
 from subproc import REPO_ROOT, run_jj
 
 type JjRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
-type SyncRunner = Callable[[Path, Path], subprocess.CompletedProcess[str]]
-type CgDropRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
 
-DEFAULT_SOURCE = Path("/Users/jawerg/wergstatt/pgdorm")
 DEFAULT_WS_BASE = Path("/tmp/pgdorm-ws")  # noqa: S108
-_CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
 
 app = typer.Typer(
     name="ws.py",
-    help="Create, seed, list, and clean isolated Jujutsu workspaces.",
+    help="Create, list, and clean isolated Jujutsu workspaces.",
     pretty_exceptions_show_locals=False,
     add_completion=False,
     no_args_is_help=True,
@@ -39,36 +33,13 @@ app = typer.Typer(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SeedResult:
-    target: Path
-    source: Path
-    synced_codegraph: bool
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class CleanResult:
     removed: tuple[str, ...]
     forgotten_errors: tuple[str, ...]
-    cg_warnings: tuple[str, ...] = ()
 
 
 def _default_jj_runner(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return run_jj(args, cwd=cwd)
-
-
-def find_codegraph_bin(source: Path = REPO_ROOT) -> Path | None:
-    """Locate `pgdorm-codegraph` in `<source>/.venv/bin` or on `PATH`."""
-    return find_pgdorm_codegraph_bin(source)
-
-
-def _default_sync_runner(codegraph_bin: Path, target: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [str(codegraph_bin), "sync", "--root", str(target)],
-        cwd=target,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
 
 
 def _validate_ws_name(name: str) -> str:
@@ -78,69 +49,15 @@ def _validate_ws_name(name: str) -> str:
     return cleaned
 
 
-def _maybe_sync_codegraph(
-    target: Path,
-    source: Path,
-    *,
-    codegraph_bin: Path | None,
-    sync_runner: SyncRunner | None,
-) -> bool:
-    if codegraph_bin is None and not os.environ.get(_CG_DSN_ENV, "").strip():
-        return False
-    cg_bin = codegraph_bin if codegraph_bin is not None else find_codegraph_bin(source)
-    if cg_bin is None:
-        return False
-    runner = sync_runner or _default_sync_runner
-    proc = runner(cg_bin, target)
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout).strip()
-        raise RuntimeError(f"pgdorm-codegraph sync failed (exit {proc.returncode}): {detail}")
-    return True
-
-
-def seed_workspace(
-    *,
-    target: Path,
-    source: Path = DEFAULT_SOURCE,
-    sync_codegraph: bool = True,
-    codegraph_bin: Path | None = None,
-    sync_runner: SyncRunner | None = None,
-) -> SeedResult:
-    """Optionally sync the `_pgdc` CodeGraph workspace overlay for `target`."""
-    resolved_target = target.resolve()
-    resolved_source = source.resolve()
-    if not resolved_target.is_dir():
-        raise FileNotFoundError(f"Target workspace directory does not exist: {resolved_target}")
-
-    synced = (
-        _maybe_sync_codegraph(
-            resolved_target,
-            resolved_source,
-            codegraph_bin=codegraph_bin,
-            sync_runner=sync_runner,
-        )
-        if sync_codegraph
-        else False
-    )
-
-    return SeedResult(
-        target=resolved_target,
-        source=resolved_source,
-        synced_codegraph=synced,
-    )
-
-
 def add_workspace(
     name: str,
     *,
     rev: str = "@",
     base: Path = DEFAULT_WS_BASE,
-    source: Path = DEFAULT_SOURCE,
     jj_root: Path = REPO_ROOT,
-    sync_codegraph: bool = True,
     runner: JjRunner | None = None,
-) -> SeedResult:
-    """Create an isolated jj workspace under `base / name` and seed its `_pgdc` overlay."""
+) -> Path:
+    """Create an isolated jj workspace under `base / name` and return its resolved path."""
     valid_name = _validate_ws_name(name)
     base.mkdir(parents=True, exist_ok=True)
     target = base / valid_name
@@ -152,7 +69,7 @@ def add_workspace(
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip()
         raise RuntimeError(f"jj workspace add failed (exit {proc.returncode}): {detail}")
-    return seed_workspace(target=target, source=source, sync_codegraph=sync_codegraph)
+    return target.resolve()
 
 
 def list_workspaces(
@@ -180,49 +97,12 @@ def _forget_and_remove(name: str, target: Path, jj_root: Path, exec_jj: JjRunner
     return forget_err
 
 
-def find_pgdorm_codegraph_bin(jj_root: Path) -> Path | None:
-    """Locate `pgdorm-codegraph` in `<jj_root>/.venv/bin` or on `PATH`."""
-    venv_bin = jj_root / ".venv" / "bin" / "pgdorm-codegraph"
-    if venv_bin.is_file():
-        return venv_bin
-    found = shutil.which("pgdorm-codegraph")
-    return Path(found) if found else None
-
-
-def _default_cg_drop_runner(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(args, cwd=cwd, text=True, capture_output=True, check=False)
-
-
-def _maybe_drop_codegraph_workspace(
-    ws_name: str,
-    jj_root: Path,
-    *,
-    cg_drop_runner: CgDropRunner | None,
-) -> str | None:
-    if not os.environ.get(_CG_DSN_ENV, "").strip():
-        return None
-    cg_bin = find_pgdorm_codegraph_bin(jj_root)
-    if cg_bin is None:
-        return None
-    exec_cg = cg_drop_runner or _default_cg_drop_runner
-    cmd = [str(cg_bin), "drop-workspace", ws_name, "--repo-key", jj_root.name]
-    try:
-        proc = exec_cg(cmd, jj_root)
-    except OSError as exc:
-        return f"{ws_name}: {exc}"
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout).strip()
-        return f"{ws_name}: {detail or f'exit {proc.returncode}'}"
-    return None
-
-
 def clean_workspaces(
     name: str | None = None,
     *,
     base: Path = DEFAULT_WS_BASE,
     jj_root: Path = REPO_ROOT,
     runner: JjRunner | None = None,
-    cg_drop_runner: CgDropRunner | None = None,
 ) -> CleanResult:
     """Forget and delete one workspace under `base`, or all workspaces under `base`."""
     exec_jj = runner or _default_jj_runner
@@ -236,55 +116,15 @@ def clean_workspaces(
 
     removed: list[str] = []
     errors: list[str] = []
-    cg_warnings: list[str] = []
     for ws_name, ws_path in targets:
         err = _forget_and_remove(ws_name, ws_path, jj_root, exec_jj)
         if err is not None:
             errors.append(err)
-        cg_warn = _maybe_drop_codegraph_workspace(ws_name, jj_root, cg_drop_runner=cg_drop_runner)
-        if cg_warn is not None:
-            cg_warnings.append(cg_warn)
         removed.append(ws_name)
-    return CleanResult(
-        removed=tuple(removed),
-        forgotten_errors=tuple(errors),
-        cg_warnings=tuple(cg_warnings),
-    )
+    return CleanResult(removed=tuple(removed), forgotten_errors=tuple(errors))
 
 
-def _format_seed_summary(res: SeedResult) -> str:
-    return f"Seeded {res.target} (codegraph_sync={'ok' if res.synced_codegraph else 'skipped'})"
-
-
-@app.command(name="seed", help="Sync `_pgdc` CodeGraph overlay for a workspace.")
-def _cmd_seed(
-    *,
-    target: Annotated[
-        Path | None,
-        typer.Option("--target", help="Target workspace directory (default: current directory)."),
-    ] = None,
-    source: Annotated[
-        Path,
-        typer.Option("--source", help="Source repository providing `.venv/bin/pgdorm-codegraph`."),
-    ] = DEFAULT_SOURCE,
-    sync: Annotated[
-        bool,
-        typer.Option(
-            "--sync/--no-sync",
-            help="Run `pgdorm-codegraph sync --root <target>` when PGDORM_CODEGRAPH_DSN is set.",
-        ),
-    ] = True,
-) -> None:
-    resolved_target = target if target is not None else Path.cwd()
-    try:
-        res = seed_workspace(target=resolved_target, source=source, sync_codegraph=sync)
-    except (FileNotFoundError, RuntimeError) as exc:
-        print(f"Seed failed: {exc}", file=sys.stderr)
-        raise typer.Exit(1) from exc
-    print(_format_seed_summary(res))
-
-
-@app.command(name="add", help="Create and seed an isolated jj workspace under /tmp/pgdorm-ws.")
+@app.command(name="add", help="Create an isolated jj workspace under /tmp/pgdorm-ws.")
 def _cmd_add(
     name: Annotated[str, typer.Argument(help="Workspace name (single directory segment).")],
     *,
@@ -295,17 +135,13 @@ def _cmd_add(
     base: Annotated[
         Path, typer.Option("--base", help="Parent directory for workspaces.")
     ] = DEFAULT_WS_BASE,
-    source: Annotated[
-        Path,
-        typer.Option("--source", help="Source repository providing `.venv/bin/pgdorm-codegraph`."),
-    ] = DEFAULT_SOURCE,
 ) -> None:
     try:
-        res = add_workspace(name, rev=rev, base=base, source=source)
+        target = add_workspace(name, rev=rev, base=base)
     except (FileNotFoundError, RuntimeError, ValueError) as exc:
         print(f"Workspace add failed: {exc}", file=sys.stderr)
         raise typer.Exit(1) from exc
-    print(_format_seed_summary(res))
+    print(f"Created {target}")
 
 
 @app.command(name="list", help="List Jujutsu workspaces.")
@@ -340,8 +176,6 @@ def _cmd_clean(
         print(f"Cleaned workspace(s): {', '.join(res.removed)}")
     for err in res.forgotten_errors:
         print(f"Warning (jj forget): {err}", file=sys.stderr)
-    for warn in res.cg_warnings:
-        print(f"Warning (codegraph drop-workspace): {warn}", file=sys.stderr)
     if res.forgotten_errors:
         raise typer.Exit(1)
 

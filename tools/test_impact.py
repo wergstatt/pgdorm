@@ -1,8 +1,8 @@
-"""Unit tests for `tools/impact.py` backed by pure-Python `pgdorm.codegraph`."""
+"""Unit tests for offline AST `tools/impact.py`."""
 
 from pathlib import Path
 
-from impact import _default_live_dsn, _parse_diff_specs, compute_impact
+from impact import _parse_diff_specs, compute_impact
 
 
 def _seed_mini_workspace(tmp_path: Path) -> Path:
@@ -66,7 +66,7 @@ def _seed_mini_workspace(tmp_path: Path) -> Path:
 
 def test_compute_impact_traces_python_unit_integration_and_docs(tmp_path: Path) -> None:
     ws = _seed_mini_workspace(tmp_path)
-    report = compute_impact(ws, files=["python/pgdorm/query/_select_cols.py"], dsn="")
+    report = compute_impact(ws, files=["python/pgdorm/query/_select_cols.py"])
 
     assert report.source == "offline"
     assert report.py_unit_tests == ("tests/unit/query/test_query_compile.py",)
@@ -75,7 +75,6 @@ def test_compute_impact_traces_python_unit_integration_and_docs(tmp_path: Path) 
     assert "tests/unit/model/test_enums.py" not in report.py_unit_tests
     assert "tests/unit/query/test_query_compile.py::test_returning" in report.test_node_ids
 
-    # Deleted files stay in changed_files but are excluded from runnable pytest/ruff lists.
     rep_del = compute_impact(
         ws,
         files=[
@@ -83,7 +82,6 @@ def test_compute_impact_traces_python_unit_integration_and_docs(tmp_path: Path) 
             "tests/unit/query/test_deleted.py",
             "python/pgdorm/query/_deleted.py",
         ],
-        dsn="",
     )
     assert "tests/unit/query/test_deleted.py" in rep_del.changed_files
     assert "tests/unit/query/test_deleted.py" not in rep_del.py_unit_tests
@@ -92,17 +90,17 @@ def test_compute_impact_traces_python_unit_integration_and_docs(tmp_path: Path) 
 
 def test_compute_impact_by_symbol_and_docs_mapping(tmp_path: Path) -> None:
     ws = _seed_mini_workspace(tmp_path)
-    by_sym = compute_impact(ws, symbols=["build_returning"], dsn="")
+    by_sym = compute_impact(ws, symbols=["build_returning"])
     assert by_sym.py_unit_tests == ("tests/unit/query/test_query_compile.py",)
     assert by_sym.py_integration_tests == ("tests/integration/crud/test_crud_verbs.py",)
 
-    doc_rep = compute_impact(ws, files=["docs/guide/queries.md"], dsn="")
+    doc_rep = compute_impact(ws, files=["docs/guide/queries.md"])
     assert doc_rep.py_docs_tests == ("tests/docs/test_docsgen.py",)
 
 
-def test_impact_diff_spans_and_default_dsn(tmp_path: Path, monkeypatch: object) -> None:
+def test_impact_diff_spans(tmp_path: Path) -> None:
     ws = _seed_mini_workspace(tmp_path)
-    span_rep = compute_impact(ws, files=["python/pgdorm/query/_select_cols.py:4-5"], dsn="")
+    span_rep = compute_impact(ws, files=["python/pgdorm/query/_select_cols.py:4-5"])
     assert span_rep.changed_files == ("python/pgdorm/query/_select_cols.py",)
     assert "build_returning" in span_rep.seed_symbols
     assert "tests/unit/query/test_query_compile.py" in span_rep.py_unit_tests
@@ -116,8 +114,3 @@ def test_impact_diff_spans_and_default_dsn(tmp_path: Path, monkeypatch: object) 
         "+++ /dev/null\n"
     )
     assert _parse_diff_specs(diff_text) == ["python/a.py:11-12,~22", "python/gone.py"]
-
-    mp: object = monkeypatch
-    assert hasattr(mp, "setenv")
-    assert _default_live_dsn("") == ""
-    assert _default_live_dsn("postgresql://x@h/db") == "postgresql://x@h/db"

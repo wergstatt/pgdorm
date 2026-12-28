@@ -53,7 +53,7 @@ Schema evolution lives inside the same typed system rather than an external bolt
 
 ### 5. AI-Native Codebase & Schema Awareness
 
-A closed, strictly typed pure-Python ORM does not just help compilers and human reviewers — it gives coding agents ground truth instead of guesswork. Built directly into `pgdorm`, **`pgdorm.codegraph`** (`pgdorm-codegraph`) stores a PostgreSQL-backed code and schema graph in the disposable `_pgdc` schema with Copy-on-Write worktree overlays, selective test execution (`pgdorm-codegraph test`), blast-radius analysis, and a 10-tool MCP server and CLI, complemented by version-pinned bundled Agent Skills (`pgdorm skills install`) and machine-readable documentation (`/llms.txt`, `/llms-full.txt`).
+A closed, strictly typed pure-Python ORM does not just help compilers and human reviewers — it gives coding agents ground truth instead of guesswork, complemented by version-pinned bundled Agent Skills (`pgdorm skills install`) and machine-readable documentation (`/llms.txt`, `/llms-full.txt`).
 
 ---
 
@@ -77,5 +77,5 @@ Nobody should move a mission-critical production database onto a pre-v1 ORM on f
 | **Testing, coverage & guardrails** | [SQL Branch Coverage](https://pgdorm.wergstatt.eu/guide/sql-branch-coverage/) · [Testing Your App](https://pgdorm.wergstatt.eu/story/20_testing_your_app/) · [House Rules & Error Fixes](https://pgdorm.wergstatt.eu/guide/house-rules-and-errors/) |
 | **Production recipes & security** | [Cookbook](https://pgdorm.wergstatt.eu/cookbook/) · [Production Apps](https://pgdorm.wergstatt.eu/guide/production-apps/) · [Declarative RBAC & RLS](https://pgdorm.wergstatt.eu/guide/rbac-and-rls/) · [Cloud PostgreSQL](https://pgdorm.wergstatt.eu/guide/cloud-postgres/) |
 | **Benchmarks & comparing stacks** | [Benchmarks](https://pgdorm.wergstatt.eu/benchmarks/) · [Trade-Offs](https://pgdorm.wergstatt.eu/benchmarks/trade-offs/) · [Package Footprint](https://pgdorm.wergstatt.eu/benchmarks/package-footprint/) · [Coming From Another ORM](https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/) · [Schema Coexistence](https://pgdorm.wergstatt.eu/assimilation/) |
-| **Reference & AI tooling** | [API Reference](https://pgdorm.wergstatt.eu/reference/) · [CLI & Skills Reference](https://pgdorm.wergstatt.eu/reference/cli/) · [Postgres CodeGraph](https://pgdorm.wergstatt.eu/guide/codegraph/) · [`/llms.txt`](https://pgdorm.wergstatt.eu/llms.txt) · [`/llms-full.txt`](https://pgdorm.wergstatt.eu/llms-full.txt) |
+| **Reference & AI tooling** | [API Reference](https://pgdorm.wergstatt.eu/reference/) · [CLI & Skills Reference](https://pgdorm.wergstatt.eu/reference/cli/) · [`/llms.txt`](https://pgdorm.wergstatt.eu/llms.txt) · [`/llms-full.txt`](https://pgdorm.wergstatt.eu/llms-full.txt) |
 | **Architecture & licensing** | [Backstage Architecture](https://pgdorm.wergstatt.eu/backstage/architecture/) · [Stability & SemVer](https://pgdorm.wergstatt.eu/guide/stability-and-semver/) · [MIT License](https://gitlab.com/wergstatt/pgdorm/-/blob/main/LICENSE) |

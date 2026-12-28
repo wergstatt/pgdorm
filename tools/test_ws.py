@@ -6,57 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from ws import add_workspace, clean_workspaces, list_workspaces, main, seed_workspace
+from ws import add_workspace, clean_workspaces, list_workspaces, main
 
 
 def _make_source(root: Path) -> Path:
     src = root / "source"
     src.mkdir(parents=True)
     return src
-
-
-def test_seed_workspace_syncs_codegraph_and_respects_no_sync(tmp_path: Path) -> None:
-    src = _make_source(tmp_path)
-    dst = tmp_path / "target"
-    dst.mkdir()
-
-    sync_calls: list[tuple[Path, Path]] = []
-
-    def fake_sync(cg_bin: Path, target: Path) -> subprocess.CompletedProcess[str]:
-        sync_calls.append((cg_bin, target))
-        return subprocess.CompletedProcess([str(cg_bin), "sync", "--root", str(target)], 0, "", "")
-
-    res = seed_workspace(
-        target=dst,
-        source=src,
-        codegraph_bin=tmp_path / "pgdorm-codegraph",
-        sync_runner=fake_sync,
-    )
-    assert res.synced_codegraph is True
-    assert sync_calls == [(tmp_path / "pgdorm-codegraph", dst.resolve())]
-
-    self_res = seed_workspace(target=src, source=src, sync_codegraph=False)
-    assert self_res.synced_codegraph is False
-
-
-def test_seed_workspace_errors_on_missing_target_or_failed_sync(tmp_path: Path) -> None:
-    src = _make_source(tmp_path)
-    with pytest.raises(FileNotFoundError, match="does not exist"):
-        seed_workspace(target=tmp_path / "missing", source=src, sync_codegraph=False)
-
-    dst = tmp_path / "dst"
-    dst.mkdir()
-
-    def failing_sync(cg_bin: Path, _target: Path) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess([str(cg_bin)], 2, "", "sync boom")
-
-    with pytest.raises(RuntimeError, match="pgdorm-codegraph sync failed"):
-        seed_workspace(
-            target=dst,
-            source=src,
-            codegraph_bin=tmp_path / "pgdorm-codegraph",
-            sync_runner=failing_sync,
-        )
 
 
 def test_add_list_and_clean_workspaces(tmp_path: Path) -> None:
@@ -73,17 +29,15 @@ def test_add_list_and_clean_workspaces(tmp_path: Path) -> None:
             return subprocess.CompletedProcess(["jj", *args], 0, "default: .\nalpha: /tmp/a\n", "")
         return subprocess.CompletedProcess(["jj", *args], 0, "", "")
 
-    res = add_workspace(
+    target = add_workspace(
         "alpha",
         rev="main",
         base=base,
-        source=src,
         jj_root=src,
-        sync_codegraph=False,
         runner=fake_jj,
     )
-    assert res.synced_codegraph is False
-    assert (base / "alpha").is_dir()
+    assert target == (base / "alpha").resolve()
+    assert target.is_dir()
     assert commands[0] == [
         "--no-pager",
         "workspace",
@@ -110,7 +64,7 @@ def test_add_list_and_clean_workspaces(tmp_path: Path) -> None:
     assert not (base / "beta").exists()
 
 
-def test_clean_empty_base_and_invalid_names_and_cli_seed(tmp_path: Path) -> None:
+def test_clean_empty_base_and_invalid_names_and_cli_clean(tmp_path: Path) -> None:
     empty_res = clean_workspaces(base=tmp_path / "nonexistent")
     assert empty_res.removed == ()
     assert empty_res.forgotten_errors == ()
@@ -120,79 +74,5 @@ def test_clean_empty_base_and_invalid_names_and_cli_seed(tmp_path: Path) -> None
     with pytest.raises(ValueError, match="Invalid workspace name"):
         clean_workspaces("a/b", base=tmp_path)
 
-    src = _make_source(tmp_path)
-    dst = tmp_path / "cli-target"
-    dst.mkdir()
-    rc = main(["seed", "--target", str(dst), "--source", str(src), "--no-sync"])
+    rc = main(["clean", "--base", str(tmp_path / "missing")])
     assert rc == 0
-
-
-def test_clean_codegraph_drop_hook_unset_ok_and_warning(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo = tmp_path / "pgdorm"
-    repo.mkdir()
-    base = tmp_path / "ws-base"
-    (base / "alpha").mkdir(parents=True)
-    cg_bin = repo / ".venv" / "bin" / "pgdorm-codegraph"
-    cg_bin.parent.mkdir(parents=True)
-    cg_bin.write_text("#!/bin/sh\n", encoding="utf-8")
-
-    jj_calls: list[list[str]] = []
-    cg_calls: list[tuple[list[str], Path]] = []
-
-    def fake_jj(args: Sequence[str], _cwd: Path) -> subprocess.CompletedProcess[str]:
-        jj_calls.append(list(args))
-        return subprocess.CompletedProcess(["jj", *args], 0, "", "")
-
-    def ok_cg(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-        cg_calls.append((list(args), cwd))
-        return subprocess.CompletedProcess(list(args), 0, "Dropped pgdorm/alpha\n", "")
-
-    def failing_cg(args: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-        cg_calls.append((list(args), cwd))
-        return subprocess.CompletedProcess(list(args), 1, "", "db unreachable")
-
-    monkeypatch.delenv("PGDORM_CODEGRAPH_DSN", raising=False)
-    res_unset = clean_workspaces(
-        "alpha", base=base, jj_root=repo, runner=fake_jj, cg_drop_runner=ok_cg
-    )
-    assert res_unset.removed == ("alpha",)
-    assert res_unset.cg_warnings == ()
-    assert cg_calls == []
-
-    monkeypatch.setenv("PGDORM_CODEGRAPH_DSN", "postgresql://postgres@localhost:5432/pgd")
-    (base / "beta").mkdir()
-    res_ok = clean_workspaces("beta", base=base, jj_root=repo, runner=fake_jj, cg_drop_runner=ok_cg)
-    assert res_ok.forgotten_errors == ()
-    assert res_ok.cg_warnings == ()
-    assert cg_calls == [
-        ([str(cg_bin), "drop-workspace", "beta", "--repo-key", "pgdorm"], repo),
-    ]
-
-    (base / "gamma").mkdir()
-    res_warn = clean_workspaces(
-        "gamma", base=base, jj_root=repo, runner=fake_jj, cg_drop_runner=failing_cg
-    )
-    assert res_warn.removed == ("gamma",)
-    assert res_warn.forgotten_errors == ()
-    assert res_warn.cg_warnings == ("gamma: db unreachable",)
-    assert len(jj_calls) == 3
-
-    def oserror_cg(_args: Sequence[str], _cwd: Path) -> subprocess.CompletedProcess[str]:
-        raise OSError("exec failed")
-
-    (base / "delta").mkdir()
-    res_oserr = clean_workspaces(
-        "delta", base=base, jj_root=repo, runner=fake_jj, cg_drop_runner=oserror_cg
-    )
-    assert res_oserr.cg_warnings == ("delta: exec failed",)
-
-    no_bin_repo = tmp_path / "no_bin_repo"
-    no_bin_repo.mkdir()
-    (base / "epsilon").mkdir()
-    monkeypatch.setenv("PATH", "")
-    res_nobin = clean_workspaces(
-        "epsilon", base=base, jj_root=no_bin_repo, runner=fake_jj, cg_drop_runner=ok_cg
-    )
-    assert res_nobin.cg_warnings == ()

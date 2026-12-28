@@ -32,7 +32,7 @@ less try.py && uv run try.py
 ```bash
 uv python install 3.14
 uv init my-pgdorm-app --python 3.14 && cd my-pgdorm-app
-uv add "pgdorm[binary]"  # core `pgdorm` bundles psycopg, pydantic, typer CLIs, codegraph & SQL coverage; `[binary]` adds bundled libpq/Cython wheels (use plain `uv add pgdorm` with system libpq on free-threaded 3.15t); optional extras: [binary], [testing], [all]
+uv add "pgdorm[binary]"  # core `pgdorm` bundles psycopg, pydantic, typer CLI & SQL coverage; `[binary]` adds bundled libpq/Cython wheels (use plain `uv add pgdorm` with system libpq on free-threaded 3.15t); optional extras: [binary], [testing], [all]
 
 docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18-alpine
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"

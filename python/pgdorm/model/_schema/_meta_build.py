@@ -196,7 +196,7 @@ def build_slot_namespace(
     return clean_ns, own_specs, own_anns
 
 
-_INTERNAL_SCHEMA_MODULES: tuple[str, ...] = ("pgdorm.migrate.", "pgdorm.codegraph.")
+_INTERNAL_SCHEMA_MODULES: tuple[str, ...] = ("pgdorm.migrate.",)
 
 
 def finalize_abstract_table(

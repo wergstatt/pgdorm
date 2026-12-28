@@ -71,7 +71,6 @@ _TESTING_DIR = _PGDORM_PKG_ROOT / "testing"
 _ATTRIBUTABLE_PKG_DIRS = (
     _TESTING_DIR,
     _PGDORM_PKG_ROOT / "migrate",
-    _PGDORM_PKG_ROOT / "codegraph",
 )
 
 

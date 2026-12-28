@@ -17,10 +17,10 @@ uv run pre-commit install --hook-type commit-msg
 uv run pre-commit install --hook-type pre-push
 ```
 
-Run selective tests for your diff with `pgdorm-codegraph test`, or run the full verification DAG before opening a Merge Request:
+Run selective tests for your diff with `tools/impact.py`, or run the full verification DAG before opening a Merge Request:
 
 ```bash
-uv run --no-sync pgdorm-codegraph test --from main@origin
+uv run --no-sync python tools/impact.py --run
 uv run --no-sync python tools/verify.py --stage pre-push
 ```
 

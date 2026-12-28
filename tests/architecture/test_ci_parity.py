@@ -431,18 +431,16 @@ def test_ci_container_binaries_match_scoped_subprocess_allowlists() -> None:
     )
 
 
-def test_ci_and_pre_push_codegraph_wheel_smoke_parity(tmp_path: Path) -> None:
-    """`wheel-smoke`, `wheel-smoke-test`, and `release-smoke-test` smoke both CLIs on base wheel."""
+def test_ci_and_pre_push_wheel_smoke_parity(tmp_path: Path) -> None:
+    """`wheel-smoke`, `wheel-smoke-test`, and `release-smoke-test` smoke the CLI on base wheel."""
     tasks = {t.name: t for t in build_tasks(stage="pre-push", cpus=8, cov_dir=tmp_path)}
     wheel_cmd = " ".join(tasks["wheel-smoke"].cmd)
     assert 'pgdorm" --help >/dev/null' in wheel_cmd
-    assert 'pgdorm-codegraph" --help >/dev/null' in wheel_cmd
 
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
     for job_name in ("wheel-smoke-test", "release-smoke-test"):
         job_body = ci_text.split(f"\n{job_name}:\n", 1)[1].split("\n\n", 1)[0]
         assert 'pgdorm" --help >/dev/null' in job_body
-        assert 'pgdorm-codegraph" --help >/dev/null' in job_body
 
 
 def test_hermetic_subprocess_guard_blocks_host_binary() -> None:

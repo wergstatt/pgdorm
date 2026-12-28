@@ -33,5 +33,4 @@ public/
 *~
 .import_linter_cache/
 .cache/
-.codegraph/
 bench/rust_seaorm/target/

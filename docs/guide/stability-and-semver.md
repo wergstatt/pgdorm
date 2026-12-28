@@ -15,13 +15,11 @@ This document defines what `pgdorm` treats as its stable public contract, how br
 | `pgdorm.typing` | Static typing protocols and generic aliases (`Select`, `Insert`, `Update`, `Delete`, `Merge`, `Executable`, etc.) |
 | `pgdorm.enums` | Public `StrEnum` / `IntEnum` definitions (`OnDelete`, `PoolMode`, `OnCommit`, `GeneratedMode`, `IndexMethod`, `FrameBoundKind`, `FrameOffsetDir`, `UniqueNulls`, etc.) |
 | `pgdorm.testing` | Local PostgreSQL helpers (`NativePgCluster`, `postgres_container`, `make_db_fixtures`), `TestDB`, `SqlCoverageRecorder`, pytest plugin hooks |
-| `pgdorm.codegraph` | Repository indexing into PostgreSQL `_pgdc` schema, CoW workspace overlays, selective test runner, impact/trace/audit/viz helpers, 10-tool MCP server |
 | `pgdorm` CLI | Built-in Typer CLI (`init`, `doctor`, `status`, `drift`, `plan`, `sync`, `baseline`, `adopt`, `migration new/render/upgrade/history/rebase/squash`, `skills install`) |
-| `pgdorm-codegraph` CLI | Built-in Typer CLI (`init`, `sync`, `status`, `stats`, `query`, `explore`, `node`, `callers`, `callees`, `impact`, `affected`, `test`, `trace`, `schema`, `audit`, `viz`, `drop-workspace`, `serve`) |
 
 ### Out of scope (internal)
 
-Any module, class, function, or attribute whose name starts with a leading underscore (`pgdorm._compat`, `pgdorm.model._*`, `pgdorm.query._*`, `pgdorm.runtime._*`, `pgdorm.migrate._*`, `pgdorm.codegraph._*`) is private and may change without notice in any release.
+Any module, class, function, or attribute whose name starts with a leading underscore (`pgdorm._compat`, `pgdorm.model._*`, `pgdorm.query._*`, `pgdorm.runtime._*`, `pgdorm.migrate._*`) is private and may change without notice in any release.
 
 ---
 

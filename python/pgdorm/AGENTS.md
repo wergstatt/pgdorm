@@ -2,12 +2,12 @@
 
 This guide applies to all production code under `python/pgdorm/` and `python/_pgdorm_pytest/`.
 
-## 9-Layer Import Spine (`pyproject.toml` `[tool.importlinter]`)
+## 8-Layer Import Spine (`pyproject.toml` `[tool.importlinter]`)
 
 Dependencies flow strictly downward with zero import cycles and zero private cross-package imports (checked by `lint-imports` and `tests/architecture/test_layers.py`):
 
 ```
-codegraph > testing > typing > migrate > runtime > query > model > enums > _compat
+testing > typing > migrate > runtime > query > model > enums > _compat
 ```
 
 - **Nested sub-layer spines:**
@@ -15,12 +15,11 @@ codegraph > testing > typing > migrate > runtime > query > model > enums > _comp
   - `pgdorm.query`: `_internal > _compile > _ast > _clauses`
   - `pgdorm.runtime`: `_pool > _exec > _sql_cov > _primitives`
   - `pgdorm.migrate`: `__main__ > _cli > _exec > _plan > _catalog > enums`
-  - `pgdorm.codegraph`: `__main__ > _cli > _query > _sync > _schema > _extract`
 - **Facade & bridge rules:**
   - Internal modules are `_`-prefixed and never import their own or any enclosing package facade (`__init__.py`).
-  - Only `pgdorm.testing` and `pgdorm.codegraph` import the root `pgdorm` facade; `pgdorm.testing` builds exclusively on `pgdorm` and `pgdorm.typing`.
+  - Only `pgdorm.testing` imports the root `pgdorm` facade; `pgdorm.testing` builds exclusively on `pgdorm` and `pgdorm.typing`.
   - `pgdorm.query._internal` is a protected bridge importable only by `pgdorm.runtime` and `pgdorm.migrate`.
-  - **`no-typer-rich-outside-cli`**: `typer` and `rich` are imported strictly inside `pgdorm.migrate._cli` and `pgdorm.codegraph._cli` so library imports stay fast and clean.
+  - **`no-typer-rich-outside-cli`**: `typer` and `rich` are imported strictly inside `pgdorm.migrate._cli` so library imports stay fast and clean.
   - `pgdorm.typing` exports pure static types, protocols, and aliases only (zero runtime helper functions). All facade `__all__` lists stay RUF022-sorted (`test_typing_invariants.py`).
 
 ## Three Ecosystem Pillars & Performance Contracts
@@ -33,7 +32,7 @@ codegraph > testing > typing > migrate > runtime > query > model > enums > _comp
   - `pgd.Table` instances remain lightweight, zero-`__dict__` `__slots__` objects hydrated via pre-bound slot setters (`_hydrate.py`) — never inherit `pgd.Table` from `BaseModel`.
   - `pgd.Create[T]` and `pgd.Patch[T]` accept both `pgd.UNSET` and `pydantic.MISSING` and expose `__get_pydantic_core_schema__`; `.into(BaseModel)` honors `validation_alias`, `AliasChoices`, and `by_name=True`; `pgd.jsonb()` validates typed `BaseModel`/`@dataclass`/discriminated `Union` payloads via cached `TypeAdapter`s.
 - **`typer>=0.29.1` (lazy-loaded CLIs):**
-  - Both `pgdorm` (`pgdorm.migrate._cli`) and `pgdorm-codegraph` (`pgdorm.codegraph._cli`) use `typer.Typer(add_completion=True)` with narrow `@*.command()` / `@*.callback()` exemptions from the 8-argument signature cap.
+  - `pgdorm` (`pgdorm.migrate._cli`) uses `typer.Typer(add_completion=True)` with narrow `@*.command()` / `@*.callback()` exemptions from the 8-argument signature cap.
 
 ## Compiler, IR & Internal Schema Invariants
 
@@ -46,7 +45,7 @@ codegraph > testing > typing > migrate > runtime > query > model > enums > _comp
   - Constant O(1) SQL shapes (`= ANY($1)`, `UNNEST(...) WITH ORDINALITY`), `ShapeHash`, and 6-stage SQL AST branch coverage probes live together in `pgdorm.query._compile`.
 - **Shortcuts & ergonomics:**
   - `pgd.generated(lambda t: ...)` and `pgd.partition_key(strategy=...)` provide inline shorthands alongside `__generated__` and `PartitionBy`; `pool.insert(rows)` / `pgd.insert(rows)` handle both single rows and sequences; `pool.update(instance, patch)` and `pool.delete(instance)` enforce automatic `xmin` optimistic locking whenever `instance.xmin` is populated.
-- **Internal schemas:** Migrations ledger owns **`_pgdm`**; CodeGraph owns **`_pgdc`**. Both are reserved and rejected for user tables (`SchemaLintError`).
+- **Internal schema:** Migrations ledger owns **`_pgdm`**, which is reserved and rejected for user tables (`SchemaLintError`).
 
 ## Python 3.14+/3.15+ & Four-Wall Typing Discipline
 

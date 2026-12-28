@@ -680,7 +680,6 @@ def test_llms_txt_includes_missing_guides_and_adopt_section() -> None:
 
     txt = mkdocs_hooks.render_llms_txt("https://pgdorm.wergstatt.eu")
     assert "## Adopt Existing Databases" in txt
-    assert "guide/codegraph.md" in txt
     assert "guide/rbac-and-rls.md" in txt
     assert "guide/extensions-and-jsonb.md" in txt
     assert "guide/stability-and-semver.md" in txt

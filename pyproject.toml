@@ -61,7 +61,6 @@ Changelog = "https://gitlab.com/wergstatt/pgdorm/-/releases"
 
 [project.scripts]
 pgdorm = "pgdorm.migrate._cli:main"
-pgdorm-codegraph = "pgdorm.codegraph._cli:main"
 
 [project.entry-points.pytest11]
 pgdorm = "_pgdorm_pytest"
@@ -171,7 +170,6 @@ extend-immutable-calls = ["pgdorm._compat.frozendict", "_compat.frozendict"]
 "python/pgdorm/query/_compile/_compile.py" = ["A001"]
 "python/pgdorm/migrate/_cli/**" = ["PLR0913"]
 "python/pgdorm/migrate/_cli/_app.py" = ["T201"]
-"python/pgdorm/codegraph/_cli/**" = ["PLR0913"]
 "examples/**" = ["PT", "T201", "INP001"]
 "examples/transactions_locks_queue.py" = ["TRY301"]
 "bench/**" = ["PT", "T201", "PLC0415", "S603", "S607"]
@@ -298,10 +296,10 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "spine"
-name = "Subpackages flow strictly downward (codegraph > testing > typing > migrate > runtime > query > model > enums > _compat)"
+name = "Subpackages flow strictly downward (testing > typing > migrate > runtime > query > model > enums > _compat)"
 type = "layers"
 containers = ["pgdorm"]
-layers = ["codegraph", "testing", "typing", "migrate", "runtime", "query", "model", "enums", "_compat"]
+layers = ["testing", "typing", "migrate", "runtime", "query", "model", "enums", "_compat"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -334,14 +332,6 @@ name = "pgdorm.migrate sub-layers flow strictly downward (_cli > _exec > _plan >
 type = "layers"
 containers = ["pgdorm.migrate"]
 layers = ["__main__", "_cli", "_exec", "_plan", "_catalog", "enums"]
-exhaustive = true
-
-[[tool.importlinter.contracts]]
-id = "codegraph-layers"
-name = "pgdorm.codegraph sub-layers flow strictly downward (__main__ > _cli > _query > _sync > _schema > _extract)"
-type = "layers"
-containers = ["pgdorm.codegraph"]
-layers = ["__main__", "_cli", "_query", "_sync", "_schema", "_extract"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -378,22 +368,20 @@ allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 id = "root-facade"
-name = "Only pgdorm.testing and pgdorm.codegraph import the root `pgdorm` facade (no internal module reaches back up)"
+name = "Only pgdorm.testing imports the root `pgdorm` facade (no internal module reaches back up)"
 type = "protected"
 protected_modules = ["pgdorm"]
-allowed_importers = ["pgdorm.testing", "pgdorm.codegraph"]
+allowed_importers = ["pgdorm.testing"]
 as_packages = false
 
 [[tool.importlinter.contracts]]
 id = "no-typer-rich-outside-cli"
-name = "typer and rich are imported only inside pgdorm.{migrate,codegraph}._cli"
+name = "typer and rich are imported only inside pgdorm.migrate._cli"
 type = "forbidden"
 source_modules = ["pgdorm"]
 forbidden_modules = ["typer", "rich"]
 ignore_imports = [
     "pgdorm.migrate._cli.** -> typer",
     "pgdorm.migrate._cli.** -> rich",
-    "pgdorm.codegraph._cli.** -> typer",
-    "pgdorm.codegraph._cli.** -> rich",
 ]
 unmatched_ignore_imports_alerting = "none"

@@ -4,12 +4,10 @@ This guide applies to all tests under `tests/` (`unit/`, `integration/`, `docs/`
 
 ## Fast Targeted Testing
 
-Use `pgdorm-codegraph test` or `tools/impact.py` to run only the tests affected by your changes:
+Use `tools/impact.py` to run only the tests affected by your changes:
 
 ```bash
-# Selective pytest from current diff (note jj uses main@origin):
-uv run --no-sync pgdorm-codegraph test --from main@origin --tier unit
-# Or via tools/impact.py (impacted unit tests + scoped ruff + repo_lint):
+# Selective pytest from current diff (impacted unit tests + scoped ruff + repo_lint):
 uv run --no-sync python tools/impact.py --run
 # Include impacted live-PG integration tests:
 uv run --no-sync python tools/impact.py --run --integration
@@ -21,7 +19,7 @@ uv run --no-sync pytest -m "unit or typing or architecture" --snapshot-warn-unus
 
 - **Zero mocking & bare-container hermeticity:** `unittest.mock`, `mock`, and `pytest_mock` are AST-forbidden in `tests/`. Unit and integration suites also enforce `trixie-slim` CI subprocess hermeticity (`tools/repo_lint_subproc.py` + `tests/test_support/hermetic.py`): never spawn `git`, `jj`, `dot`, `tred`, or `glab` in tests (use `sys.executable` or `#!{sys.executable}` shims in `tmp_path/bin`).
 - **Concept-scoped & Dormitory-first (`0` new local-table debt):** Organize tests by domain concept (global `asyncio_mode = "auto"`, no redundant `@pytest.mark.asyncio`). Reuse the shared Elephant Dormitory schema (`examples/schema/` via `tests/test_support/dorm.py`) or `tests/test_support/{model_fixtures,rbac_fixtures,external_fk_fixtures}.py` (public facades only per `test_layers.py`); never declare `pgd.Table`/`pgd.TypeTable` subclasses (even `temp=OnCommit.DROP`) in tests outside negative `with pytest.raises(...)` blocks or `@pytest.mark.negative_guardrail` tests (`[test_local_tables]` in `tools/archmap/budget.toml` only shrinks — check with `pytest tests/architecture/test_{layers,archmap}.py`). Grow the Dormitory through `examples/_features.py` when new schema shapes are needed.
-- **File size budget (`<= 800` LOC / `<= 46,080` bytes):** Keep test files focused by domain concept so `pgdorm-codegraph affected`, `pgdorm-codegraph test`, and parallel workers stay fast and conflict-free. Note that `dorm:test-code` markers in `docs/**/*.md` pin exact test file paths — update doc markers if renaming/moving referenced tests.
+- **File size budget (`<= 800` LOC / `<= 46,080` bytes):** Keep test files focused by domain concept so `tools/impact.py` and parallel workers stay fast and conflict-free. Note that `dorm:test-code` markers in `docs/**/*.md` pin exact test file paths — update doc markers if renaming/moving referenced tests.
 - **Local PostgreSQL providers, isolation & wire assertions:**
   - When no `--dsn` / `PGDORM_TEST_DSN` is passed, `pgdorm.testing` resolves PostgreSQL in order: **`native` (`NativePgCluster`, APFS `cp -c` clone in ~40–80 ms, `FileLock` xdist-shared) -> `warm-docker` -> `ephemeral-testcontainers`** (override via `PGDORM_TEST_BACKEND=auto|native|docker`; never touch host PG on `localhost:5432`).
   - Per-test database cloning uses `CREATE DATABASE ... TEMPLATE ... STRATEGY = FILE_COPY` over a reused session `admin_pool`; `make_db_fixtures(...)` supports `isolation="template"`, `"reset"`, and `"rollback"` (single-connection rollback for fast pure-CRUD suites; rejects `CONCURRENTLY` / `LISTEN`/`NOTIFY`).

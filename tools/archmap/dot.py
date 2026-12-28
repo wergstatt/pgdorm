@@ -18,7 +18,6 @@ PACKAGES_HEADER = (
 )
 
 _PACKAGE_CLUSTERS: tuple[tuple[str, str, str, str, bool], ...] = (
-    ("codegraph", "pgdorm.codegraph", "c-codegraph", "k-codegraph", True),
     ("testing", "pgdorm.testing", "c-testing", "k-testing", False),
     ("facades", "public facades", "c-facades", "k-surface", False),
     ("migrate", "pgdorm.migrate", "c-migrate", "k-migrate", True),
@@ -28,7 +27,6 @@ _PACKAGE_CLUSTERS: tuple[tuple[str, str, str, str, bool], ...] = (
     ("foundation", "foundation", "c-foundation", "k-foundation", False),
 )
 _PACKAGE_BANDS: tuple[tuple[str, ...], ...] = (
-    ("pgdorm.codegraph", "pgdorm.testing"),
     ("pgdorm.migrate", "pgdorm.runtime"),
     ("pgdorm.query", "pgdorm.model"),
     ("pgdorm.enums", "pgdorm._compat"),
@@ -58,7 +56,7 @@ def _group_cluster(group: str) -> str:
     if group in ("pgdorm", "pgdorm.typing"):
         return "facades"
     top = group.removeprefix("pgdorm.").split(".", 1)[0]
-    return top if top in {"codegraph", "testing", "migrate", "runtime", "query"} else "model"
+    return top if top in {"testing", "migrate", "runtime", "query"} else "model"
 
 
 def _instability_labels(counts: Counter[tuple[str, str]]) -> dict[str, str]:
@@ -82,7 +80,7 @@ def _package_node_line(
     inst: dict[str, str],
 ) -> str:
     short = _short(group)
-    if cid in {"codegraph", "migrate", "runtime", "query", "model"} and short != cid:
+    if cid in {"migrate", "runtime", "query", "model"} and short != cid:
         short = short.removeprefix(f"{cid}.")
     n = len(graph.members(group))
     text = f"{short}\n{n} mod · {inst[group]}"

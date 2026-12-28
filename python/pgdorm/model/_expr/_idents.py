@@ -178,7 +178,7 @@ PG_KEYWORDS: frozenset[str] = frozenset(
     }
 )
 
-RESERVED_INTERNAL_SCHEMAS: frozenset[str] = frozenset({"_pgdm", "_pgdc"})
+RESERVED_INTERNAL_SCHEMAS: frozenset[str] = frozenset({"_pgdm"})
 
 _SNAKE_IDENT_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 

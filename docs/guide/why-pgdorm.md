@@ -59,9 +59,6 @@ Versioned migrations are planned from your models, checked for lock hazards, and
 - **Pure Python beats Rust-core ORMs across real network traffic:** Because fixing protocol round trips and relational shapes beats shaving microseconds off SQL formatting behind an FFI boundary, `pgdorm` outperforms both chatty Python ORMs and Rust-core contenders across networked workloads — while staying 100% debuggable, agent-navigable pure Python (`py3-none-any`, zero FFI walls, zero platform-wheel matrices).
 - **Honest trade-offs published alongside the wins:** `0 ms` localhost single-row CPU crossover against compiled Rust binaries (mitigated by `pgd.prepare()`) and repeated-PK session-cache workloads where Identity Map ORMs win are measured and documented explicitly.
 
-> [!TIP]
-> **Built for humans and coding agents (`pgdorm.codegraph`):** Strict schemas, zero raw SQL, and deterministic ASTs also power **`pgdorm-codegraph`** (built straight into `pgdorm`), indexing Python packages, `pgd.Table` models, migrations, and live Markdown docs directly inside PostgreSQL's disposable `_pgdc` schema — with Copy-on-Write worktree overlays, selective test execution (`pgdorm-codegraph test`), `schema` topology queries, architectural `audit` checks, Python Graphviz `viz` diagrams, and a **10-tool MCP server** ([Postgres CodeGraph](codegraph.md)).
-
 - See it: [Benchmarks](../benchmarks/index.md), [Where pgdorm Does Not Win](../benchmarks/trade-offs.md).
 
 ## Where to go next

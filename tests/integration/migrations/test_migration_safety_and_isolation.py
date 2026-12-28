@@ -68,7 +68,7 @@ async def test_upgrade_schema_rejects_reserved_pgdorm_target_schema(pg_db: TestD
     with pytest.raises((ValueError, pgd.SchemaLintError, pgdm.MigrationError)):
         await pgdm.upgrade_schema(pg_db, [mig], schema="_pgdm")
     with pytest.raises((ValueError, pgd.SchemaLintError, pgdm.MigrationError)):
-        await pgdm.upgrade_schema(pg_db, [mig], schema="_pgdc")
+        await pgdm.upgrade_schema(pg_db, [mig], schema="_pgdm")
 
     ledger_snap = await pgdm.introspect_schema(pg_db, "_pgdm")
     col_names = [c.name for c in ledger_snap.tables["migration_record"].columns]

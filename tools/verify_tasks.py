@@ -43,7 +43,6 @@ TOOL_TESTS: tuple[str, ...] = (
     "tools/test_docsgen_schema_diff.py",
     "tools/test_docsgen_timeless.py",
     "tools/test_verify.py",
-    "tools/test_archmap_constellation.py",
     "tools/test_archmap_dot.py",
     "tools/test_archmap_local_tables.py",
     "tools/test_loc_chart.py",
@@ -167,7 +166,6 @@ def _wheel_smoke_task() -> TaskSpec:
         "assert 'pytest' not in sys.modules; "
         "assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()\""
         ' && "$tmp/venv/bin/pgdorm" --help >/dev/null'
-        ' && "$tmp/venv/bin/pgdorm-codegraph" --help >/dev/null'
         ' && if uv python find 3.14 >/dev/null 2>&1; then uv venv "$tmp/py314" --python 3.14'
         ' && uv pip install --python "$tmp/py314/bin/python" "$whl"'
         ' && "$tmp/py314/bin/python" -c "'

@@ -64,11 +64,9 @@ def test_docsgen_and_examples_check_run_without_pgdorm_wheel() -> None:
 _TIER0_TOOLS_NO_WHEEL_CHECK = """\
 import importlib.abc
 import importlib.machinery
-import os
 import sys
 from pathlib import Path
 
-os.environ.pop("PGDORM_CODEGRAPH_DSN", None)
 repo = Path.cwd()
 py_src = str((repo / "python").resolve())
 sys.path = [p for p in sys.path if Path(p).resolve() != Path(py_src)]
@@ -104,7 +102,6 @@ rc = pytest.main(
         "-q",
         "-p",
         "no:pgdorm",
-        "tools/test_archmap_constellation.py",
         "tools/test_archmap_dot.py",
         "tools/test_agents_status.py",
         "tools/test_ws.py",

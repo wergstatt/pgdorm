@@ -28,7 +28,7 @@ def test_managed_schema_validation_and_app_membership() -> None:
     with pytest.raises(ValueError, match="reserved"):
         pgdm.MigrationApp(schemas=("_pgdm",), tables=())
     with pytest.raises(ValueError, match="reserved"):
-        pgdm.MigrationApp(schemas=("_pgdc",), tables=())
+        pgdm.MigrationApp(schemas=("_pgdm",), tables=())
     with pytest.raises(ValueError, match=r"must be listed in MigrationApp\.schemas"):
         pgdm.MigrationApp(schemas=("core",), tables=(), schema="ops")
     with pytest.raises(pgdm.MigrationError, match="Table ops"):

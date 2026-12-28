@@ -18,7 +18,6 @@ def test_packages_dot_emits_nested_clusters_and_instability_badges() -> None:
             "pgdorm.query",
             "pgdorm.runtime",
             "pgdorm.migrate",
-            "pgdorm.codegraph",
         ),
         edges=(
             Edge(src="pgdorm.testing", dst="pgdorm", lazy=False),
@@ -32,7 +31,6 @@ def test_packages_dot_emits_nested_clusters_and_instability_badges() -> None:
     assert "compound=true" in dot
     assert "concentrate=true" in dot
     for cluster in (
-        "cluster_codegraph",
         "cluster_testing",
         "cluster_facades",
         "cluster_migrate",
@@ -54,7 +52,6 @@ def test_svg_css_has_theme_tints() -> None:
     assert RENDERER_REV == "2"
     assert "@media (prefers-color-scheme: dark)" in CSS
     for cls in (
-        ".c-codegraph",
         ".c-testing",
         ".c-migrate",
         ".c-foundation",

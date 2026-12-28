@@ -91,16 +91,11 @@ def test_strict_naming_and_anti_duplication_guardrails(monkeypatch: pytest.Monke
         class MissingSuffix(pgd.TypeTable, schema="public"):
             X = 1
 
-    # G6a: Reserved internal schemas (`_pgdm`, `_pgdc`) forbidden for user tables
+    # G6a: Reserved internal schema (`_pgdm`) forbidden for user tables
     with pytest.raises(pgd.SchemaLintError, match="reserved"):
 
         class UserLedger(pgd.Table, schema="_pgdm"):
             user_ledger_id: pgd.Col[int] = pgd.pk()
-
-    with pytest.raises(pgd.SchemaLintError, match="reserved"):
-
-        class UserCodeGraph(pgd.Table, schema="_pgdc"):
-            user_code_graph_id: pgd.Col[int] = pgd.pk()
 
     # Duplicate index and constraint definitions on a single table
     with pytest.raises(pgd.SchemaLintError, match="Duplicate index name"):

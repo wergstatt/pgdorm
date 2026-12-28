@@ -13,7 +13,6 @@ LOC_CHART_SVG = DIAGRAMS_DIR / "codebase_loc.svg"
 _SKIP_DIRS = frozenset(
     {
         ".cache",
-        ".codegraph",
         ".complexipy_cache",
         ".git",
         ".grimp_cache",
@@ -45,7 +44,7 @@ _TEXT_SUFFIXES = frozenset(
 _FONT_MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
 _FONT_SANS = '"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif'
 
-# Fixed slice order and distinct shades across 6 pure-Python subsystems and 4 test tiers.
+# Fixed slice order and distinct shades across 5 pure-Python subsystems and 4 test tiers.
 _COLORS: frozendict[str, str] = frozendict(
     {
         "Python": "#1e508c",
@@ -61,7 +60,6 @@ _SLICES: frozendict[str, tuple[tuple[str, str], ...]] = frozendict(
             ("Typed SQL compiler & query AST", "#3b4bdb"),
             ("1-RTT binary wire & runtime", "#5b6cf0"),
             ("Models, schema IR & enums", "#24608d"),
-            ("CodeGraph indexer & MCP", "#7b4b94"),
             ("SQL coverage & testing toolkit", "#9333ea"),
         ),
         "Tests": (
@@ -135,14 +133,13 @@ _PYTHON_SUB_LABELS: frozendict[str, str] = frozendict(
     {
         "migrate": "Migrations & assimilation",
         "query": "Typed SQL compiler & query AST",
-        "codegraph": "CodeGraph indexer & MCP",
         "testing": "SQL coverage & testing toolkit",
     }
 )
 
 
 def python_label(rel_parts: tuple[str, ...]) -> str:
-    """Bucket a `python/...` file into one of the 6 pure-Python production subsystems."""
+    """Bucket a `python/...` file into one of the 5 pure-Python production subsystems."""
     if len(rel_parts) >= 2 and rel_parts[1] == "_pgdorm_pytest":
         return "SQL coverage & testing toolkit"
     sub = rel_parts[2] if len(rel_parts) >= 3 and rel_parts[1] == "pgdorm" else ""

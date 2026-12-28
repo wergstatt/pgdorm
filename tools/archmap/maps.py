@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from archmap.constellation import render_constellation_svg
 from archmap.dot import modules_dot, packages_dot
 from archmap.paths import DIAGRAMS_DIR
 from archmap.pygraph import python_graph
@@ -14,9 +13,6 @@ MODEL = tuple(f"pgdorm.model.{n}" for n in ("_expr", "_fields", "_rules", "_sche
 QUERY = tuple(f"pgdorm.query.{n}" for n in ("_clauses", "_ast", "_compile"))
 RUNTIME = tuple(f"pgdorm.runtime.{n}" for n in ("_primitives", "_sql_cov", "_exec", "_pool"))
 MIGRATE = tuple(f"pgdorm.migrate.{n}" for n in ("_catalog", "_plan", "_exec", "_cli"))
-CODEGRAPH = tuple(
-    f"pgdorm.codegraph.{n}" for n in ("_extract", "_schema", "_sync", "_query", "_cli")
-)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -35,7 +31,7 @@ class Diagram:
 DIAGRAMS: tuple[Diagram, ...] = (
     Diagram(
         stem="arch-packages",
-        title="pgdorm Python package layers, from pgdorm.codegraph down to pgdorm._compat",
+        title="pgdorm Python package layers, from pgdorm.testing down to pgdorm._compat",
         source="python",
         build=lambda: packages_dot(python_graph()),
     ),
@@ -68,18 +64,5 @@ DIAGRAMS: tuple[Diagram, ...] = (
         title="Module dependencies inside pgdorm.testing",
         source="python",
         build=lambda: modules_dot(python_graph(), ("pgdorm.testing",), "testing"),
-    ),
-    Diagram(
-        stem="arch-codegraph",
-        title="Module dependencies inside the five pgdorm.codegraph sub-layers",
-        source="python",
-        build=lambda: modules_dot(python_graph(), CODEGRAPH, "codegraph"),
-    ),
-    Diagram(
-        stem="arch-constellation",
-        title="pgdorm Pure-Python Architectural Constellation",
-        source="python",
-        kind="svg",
-        build=render_constellation_svg,
     ),
 )

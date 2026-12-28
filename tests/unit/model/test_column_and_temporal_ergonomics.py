@@ -334,7 +334,7 @@ def test_extension_toolkit_custom_index_ops_and_registry_extensions() -> None:
     with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL extension schema"):
         Extension("vector", schema="_pgdm")
     with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL extension schema"):
-        Extension("vector", schema="_pgdc")
+        Extension("vector", schema="_pgdm")
     with pytest.raises(TypeError, match="Extension version must be a str or None"):
         Extension("vector", version=bad)
     with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL extension version"):

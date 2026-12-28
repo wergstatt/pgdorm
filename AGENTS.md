@@ -12,12 +12,12 @@ Python user code (model/, query/, runtime/)
 
 | Area | Scoped Guide | What lives there |
 | :--- | :--- | :--- |
-| `python/pgdorm/` | [python/pgdorm/AGENTS.md](python/pgdorm/AGENTS.md) | 9-layer pure-Python package spine (`codegraph` > `testing` > `typing` > `migrate` > `runtime` > `query` > `model` > `enums` > `_compat`), ecosystem pillars, PEP 750 SQL templates, Four-Wall typing |
+| `python/pgdorm/` | [python/pgdorm/AGENTS.md](python/pgdorm/AGENTS.md) | 8-layer pure-Python package spine (`testing` > `typing` > `migrate` > `runtime` > `query` > `model` > `enums` > `_compat`), ecosystem pillars, PEP 750 SQL templates, Four-Wall typing |
 | `tests/` | [tests/AGENTS.md](tests/AGENTS.md) | 4-tier 0-mock test pyramid (`unit/`, `integration/`, `docs/`, `typing/`, `architecture/`), `NativePgCluster`, 3 live-PG Hypothesis oracles, 100% Python + SQL AST branch coverage |
 | `docs/` & `examples/` | [examples/AGENTS.md](examples/AGENTS.md) | Executable *Elephant Dormitory* tutorials, cookbook recipes, MkDocs site, marketing positioning |
 | `tools/` & `bench/` | *(this file)* | `impact.py`, `verify.py`, `sync.py`, `profile_bench.py`, `repo_lint.py`, `repo_hygiene.py`, `archmap/`, `docsgen/`, `release.py`, 7-ORM benchmarks |
 
-Internal PostgreSQL metadata schemas are **`_pgdm`** (migrations ledger) and **`_pgdc`** (CodeGraph).
+Internal PostgreSQL metadata schema is **`_pgdm`** (migrations ledger).
 
 ---
 
@@ -31,21 +31,11 @@ Internal PostgreSQL metadata schemas are **`_pgdm`** (migrations ledger) and **`
 
 ---
 
-## CodeGraph Navigation & Fast Verification Loop
+## Navigation & Fast Verification Loop
 
-Use **`pgdorm-codegraph`** (built into `pgdorm`; MCP server and CLI backed by PostgreSQL `_pgdc`) as your default navigation reflex. Every MCP/CLI read **auto-syncs dirty files transparently** (zero manual `sync` needed), returns code before tests/docs, and prints a `[cg: <ws> | fresh]` header.
-
-- **3-Moment CodeGraph Reflex Playbook:**
-  1. **Orient** (unfamiliar module, feature, or cross-layer concept): call `pgdorm_cg_explore(query)` for ranked code-first hits + verbatim snippets + code callers (pass `include_docs=True`/`include_tests=True` only when needed), or `pgdorm_cg_node("path/to/file.py")` to get a ~25-line structural outline with complexity and caller counts before reading a large file.
-  2. **Pre-Edit** (before renaming, changing a signature, or crossing package layers): call `pgdorm_cg_callers(symbol, scope="code", show_snippets=True)` for deduplicated code callers with inline call-site snippets, `pgdorm_cg_impact(symbol)` for blast radius, or `pgdorm_cg_trace(source, target)` for the shortest cross-layer path.
-  3. **Post-Edit** (before choosing tests or committing): call `pgdorm_cg_affected()` with **zero arguments** — it auto-diffs `.jj`/`.git` hunks, auto-syncs, and returns changed symbols, unreferenced private helpers, impacted modules/tests/docs, and exact inner-loop commands.
-- **When to use `grep` / `read_file` instead:** Literal error strings, config files (`TOML`/`YAML`/`JSON`), or reading exact line ranges of a file CodeGraph already pinpointed.
-- **Worktrees & CLI parity:** On macOS, pass the realpath `project_path="/private/tmp/pgdorm-ws/<ws>"` (`os.path.realpath`) to any MCP tool inside an isolated workspace; CLI mirrors every tool (`uv run --no-sync pgdorm-codegraph explore|node|callers|affected|test|schema|audit|viz|stats ...`; `--no-sync` skips auto-sync).
 - **Fast Inner Loop (seconds, 0 Docker):**
-  - Selective test execution from current diff (note `jj` tracks `main@origin`):
-    `uv run --no-sync pgdorm-codegraph test --from main@origin` (add `--tier unit|integration|docs|all`, `--dry-run`, or `--stack`)
-  - Inspect impacted modules and exact tests via `tools/impact.py` (auto-probes local `_pgdc` with line-span diff precision and silent offline fallback):
-    `uv run --no-sync python tools/impact.py` (or `--files ...` / `--symbol ...`; `--run` runs impacted unit tests + scoped `ruff` + `repo_lint`; add `--integration` for live-PG tests)
+  - Inspect impacted modules and exact tests via `tools/impact.py` (offline AST import-graph & VCS diff analysis):
+    `uv run --no-sync python tools/impact.py` (or `--files ...` / `--symbol ...`; `--run` runs impacted unit tests + scoped `ruff` + `repo_lint`; add `--integration` for live-PG tests; add `--stack` to diff full current stack against `main@origin`).
   - Fast guardrail shortcuts: `uv run --no-sync pytest tests/architecture/test_{layers,archmap,typing_invariants,runtime_parity}.py --snapshot-warn-unused` and `uv run --no-sync griffe check pgdorm -s python -a <prev_tag>`.
 - **Tachyon 5 kHz benchmark profiling** (run after large runtime, compiler, or codec changes to spot regressions and remaining hotspots; auto-uses Linux native or Docker `CAP_SYS_PTRACE` on macOS with zero `sudo`):
   `uv run --no-sync python tools/profile_bench.py` (or pass scenario names like `bulk_insert copy_ingest` to iterate on a subset; prints per-scenario + global `pgdorm` leaf/inclusive hotspots directly to stdout).
@@ -74,6 +64,6 @@ Use **`pgdorm-codegraph`** (built into `pgdorm`; MCP server and CLI backed by Po
 - **Container-scoped subprocess hermeticity (`tools/repo_lint_subproc.py` + `tests/test_support/hermetic.py`):** Bare `trixie-slim` CI containers lack `git`, `jj`, `dot`, `tred`, and `glab`. Unit/integration tests must never spawn unallowlisted host CLIs (use `sys.executable` / `#!{sys.executable}` shims in `tmp_path/bin`).
 - **Stacked Conventional Commits (`jj`) & single release MR:** Never auto-merge MRs into `main` (merging into `main` triggers tagged GitLab Releases and PyPI OIDC publishing). Always run `tools/verify.py --stage pre-push` after any `jj --no-pager rebase` / `jj --no-pager duplicate` stack before pushing. Never touch host PostgreSQL on `localhost:5432`.
 - **CI bash hygiene:** Under `set -o pipefail`, never pipe Python/Rich CLI output directly into `grep -q` (buffer first: `out=$(...) && printf '%s\n' "$out" | grep ... >/dev/null`). Never introduce a new PyPI package name without verifying OIDC Pending Publisher registration first.
-- **Multi-workspace isolation (`JJ_Git`) & free-threaded `3.15t`:** Isolate parallel workers with `uv run --no-sync python tools/ws.py add <ws> -r <rev>` (creates `/private/tmp/pgdorm-ws/<ws>` on macOS via `os.path.realpath`, syncs `_pgdc` overlay, and cleans up via `tools/ws.py clean <ws>`). On macOS free-threaded `3.15t` runs (pure `psycopg` + system `libpq`), invoke `python -m pytest` with `DYLD_FALLBACK_LIBRARY_PATH` pointing at the Homebrew `libpq` directory. Parallel workers must not edit shared generated/ratchet files (`tools/archmap/{budget.toml,snapshot.json}`, `docs/assets/art/diagrams/*.svg`, `docs/urls.txt`, `tests/README.md`); run `tools/sync.py --live` once at the stack tip.
+- **Multi-workspace isolation (`JJ_Git`) & free-threaded `3.15t`:** Isolate parallel workers with `uv run --no-sync python tools/ws.py add <ws> -r <rev>` (creates `/private/tmp/pgdorm-ws/<ws>` on macOS via `os.path.realpath`, and cleans up via `tools/ws.py clean <ws>`). On macOS free-threaded `3.15t` runs (pure `psycopg` + system `libpq`), invoke `python -m pytest` with `DYLD_FALLBACK_LIBRARY_PATH` pointing at the Homebrew `libpq` directory. Parallel workers must not edit shared generated/ratchet files (`tools/archmap/{budget.toml,snapshot.json}`, `docs/assets/art/diagrams/*.svg`, `docs/urls.txt`, `tests/README.md`); run `tools/sync.py --live` once at the stack tip.
 - **Proactive issue filing (`wergstatt/pgdorm` via `glab`):** When spotting suspicious behavior or out-of-scope hazards, check `glab issue list --repo wergstatt/pgdorm` for duplicates and file a crisp issue (`glab issue create`) with `file:line` citations and repro steps.
-- **`AGENTS.md` & CodeGraph friction feedback:** Workers must not edit `AGENTS.md` files during feature/bugfix tasks unless explicitly assigned. Instead, every worker's final handoff includes a 3-bullet **AGENTS.md & CodeGraph Friction Check** (stale guidance with `file:line`, any CodeGraph miss/latency friction — inspect aggregate hit rates via `pgdorm-codegraph stats` — and a proposed 1–2 line patch, or *"None — docs and CodeGraph matched reality"*). The orchestrator deduplicates high-signal proposals into GitLab issues labeled `agents-md` (`uv run --no-sync python tools/agents_status.py propose ...`) and holds rewrites until reviewed with the user in a `/grill-me` session. View pending proposals anytime via `uv run --no-sync python tools/agents_status.py`.
+- **`AGENTS.md` friction feedback:** Workers must not edit `AGENTS.md` files during feature/bugfix tasks unless explicitly assigned. Instead, every worker's final handoff includes a brief **AGENTS.md Friction Check** (stale guidance with `file:line` and a proposed 1–2 line patch, or *"None — docs matched reality"*). The orchestrator deduplicates high-signal proposals into GitLab issues labeled `agents-md` (`uv run --no-sync python tools/agents_status.py propose ...`) and holds rewrites until reviewed with the user in a `/grill-me` session. View pending proposals anytime via `uv run --no-sync python tools/agents_status.py`.

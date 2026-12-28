@@ -65,7 +65,6 @@ _LLMS_INDEX_SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "Feature Guides",
         (
             "guide/sql-branch-coverage.md",
-            "guide/codegraph.md",
             "story/20_testing_your_app.md",
             "guide/migrations-quickstart.md",
             "migrations/cookbook.md",
@@ -275,8 +274,6 @@ def render_llms_txt(site_url: str = "", *, full_text: str | None = None) -> str:
         "`pydantic`, and `typer` CLIs; optional extras: `[binary]`, `[testing]`, `[all]`).",
         f"- Zero-install sandboxes: `uv run {try_url}` (1-RTT + SQL coverage demo) "
         f"and `uv run {audit_url}` (read-only schema audit).",
-        "- MCP code graph: `pgdorm-codegraph serve --mcp` "
-        "(PostgreSQL-backed `_pgdc` symbol, call, and schema graph).",
         '- Core idioms: explicit `schema="..."` on every `pgd.Table`, `<table_name>_id` '
         "identity PK, zero raw SQL (typed AST + `Select.include()` + "
         "`tx.pipeline(commit=True)`), and `.md` twins on every page.",

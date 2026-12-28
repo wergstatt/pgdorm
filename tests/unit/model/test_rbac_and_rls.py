@@ -129,8 +129,6 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
         "pg_read_all_data",
         "_pgdm",
         "_pgdm_admin",
-        "_pgdc",
-        "_pgdc_admin",
     ):
         with pytest.raises(pgd.SchemaLintError):
             pgd.Role(reserved)
@@ -161,8 +159,6 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
         pgd.Grant.schema(_any(123))
     with pytest.raises(pgd.SchemaLintError, match="'_pgdm' is reserved"):
         pgd.Grant.schema("_pgdm")
-    with pytest.raises(pgd.SchemaLintError, match="'_pgdc' is reserved"):
-        pgd.Grant.schema("_pgdc")
     with pytest.raises(pgd.SchemaLintError, match="'pg_' prefix"):
         pgd.Grant.schema("pg_catalog")
     with pytest.raises(TypeError, match="not str"):

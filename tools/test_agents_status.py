@@ -7,7 +7,6 @@ from agents_status import (
     format_proposal_body,
     list_agents_files,
     parse_glab_issues,
-    read_codegraph_stats,
 )
 
 
@@ -19,21 +18,6 @@ def test_list_agents_files_skips_ignored_dirs(tmp_path: Path) -> None:
     (tmp_path / "target" / "AGENTS.md").write_text("ignored\n", encoding="utf-8")
 
     assert list_agents_files(tmp_path) == [("AGENTS.md", 2), ("python/pgdorm/AGENTS.md", 1)]
-
-
-def test_read_codegraph_stats(tmp_path: Path) -> None:
-    assert read_codegraph_stats(tmp_path, dsn="") is None
-    (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg" / "mod.py").write_text(
-        "def helper() -> int:\n    return 1\n\ndef entry() -> int:\n    return helper()\n",
-        encoding="utf-8",
-    )
-    stats = read_codegraph_stats(tmp_path, dsn="")
-    assert stats is not None
-    files_n, nodes_n, edges_n = stats
-    assert files_n == 1
-    assert nodes_n >= 3
-    assert edges_n >= 3
 
 
 def test_parse_glab_issues_and_format_body() -> None:

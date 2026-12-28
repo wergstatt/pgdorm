@@ -1,12 +1,10 @@
-<!-- archmap source sha256=959ad5715928afae7d685d8efede138dcee73ec117e8c39a3dcd66a18b783d65 -->
+<!-- archmap source sha256=3cef088eed6d6130a22df3a4c0ba60b3ec8cc7180dee6808c50d7ff2fea7d5f4 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 1564.00 1189.00" role="img" aria-label="Module dependencies inside the four pgdorm.runtime sub-layers" style="max-width:2085px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#fffdf8);stroke:none}
 .archmap text{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#1e1915)}
 .archmap .cluster path{fill:var(--dorm-d-tint-surface,#f5f0e6);stroke:var(--dorm-d-line,#d4cab8);stroke-width:1.15}
 .archmap .cluster>text{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:650;fill:var(--dorm-d-muted,#61564c)}
-.archmap .c-codegraph path{fill:var(--dorm-d-tint-violet,#f3edf8);stroke:var(--dorm-d-violet,#7b4b94);stroke-opacity:0.45}
-.archmap .c-codegraph>text{fill:var(--dorm-d-violet,#7b4b94)}
 .archmap .c-testing path{fill:var(--dorm-d-tint-amber,#fbf1d9);stroke:var(--dorm-d-amber,#b37412);stroke-opacity:0.45}
 .archmap .c-testing>text{fill:var(--dorm-d-amber,#b37412)}
 .archmap .c-facades path{fill:var(--dorm-d-tint-surface,#f5f0e6);stroke:var(--dorm-d-line,#d4cab8);stroke-width:1.2}
@@ -27,7 +25,6 @@
 .archmap .k-core path{stroke:var(--dorm-d-primary,#1e508c);stroke-width:1.45}
 .archmap .k-foundation path{stroke:var(--dorm-d-foundation,#163b68);stroke-width:1.45}
 .archmap .k-migrate path{stroke:var(--dorm-d-ok,#146352);stroke-width:1.45}
-.archmap .k-codegraph path{stroke:var(--dorm-d-violet,#7b4b94);stroke-width:1.45}
 .archmap .k-testing path{stroke:var(--dorm-d-amber,#b37412);stroke-width:1.45}
 .archmap .k-surface path{stroke:var(--dorm-d-ink,#1e1915);stroke-width:1.3}
 .archmap .k-pg path{fill:var(--dorm-d-tint-pg,#e8f0f9);stroke:var(--dorm-d-pg,#245c96);stroke-width:1.8}

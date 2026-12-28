@@ -195,7 +195,7 @@ def _validate_role_name(name: object, *, allow_public: bool = False) -> str:
         raise SchemaLintError("Role name 'public' is reserved by PostgreSQL.")
     if low.startswith("pg_"):
         raise SchemaLintError(f"Role name {name!r} cannot use the reserved 'pg_' prefix.")
-    if low.startswith(("_pgdm", "_pgdc")):
+    if low.startswith("_pgdm"):
         raise SchemaLintError(f"Role name {name!r} is reserved for pgdorm internal metadata.")
     return validate_snake_ident(name, kind="role name")
 

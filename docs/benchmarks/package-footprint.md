@@ -3,7 +3,7 @@
 How much code and how many transitive packages does each ORM pull into a clean PostgreSQL application environment?
 
 > [!NOTE]
-> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`pgdorm[binary]`, `sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` itself ships as a single `0.91 MiB` universal pure-Python `py3-none-any` wheel (compiler, migrations, SQL AST branch coverage, testing toolkit, and CodeGraph included) built on three ecosystem pillars: `psycopg`, `pydantic`, and lazy-loaded `typer` CLIs.
+> **Accounting scope:** every ORM is measured as its **required PostgreSQL install** — the ORM, its PostgreSQL driver, and the required transitive closure from `uv.lock` (`pgdorm[binary]`, `sqlalchemy[asyncio]`, `psycopg[binary]` where needed). `pgdorm` itself ships as a single universal pure-Python `py3-none-any` wheel (compiler, migrations, SQL AST branch coverage, and testing toolkit included) built on three ecosystem pillars: `psycopg`, `pydantic`, and lazy-loaded `typer` CLIs.
 
 ## Compressed Wheel Download Size
 
@@ -29,7 +29,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 
 ### Key Observations
 
-- **Compact universal pure-Python ORM wheel (`0.91 MiB`, zero platform-wheel matrix):** `pgdorm` itself is only `0.91 MiB` compressed (`3.43 MiB` unpacked) — containing the typed AST compiler, 1-RTT pipeline runtime, online migrations, SQL AST branch coverage, testing toolkit, and CodeGraph MCP server in one universal `py3-none-any` wheel with zero custom Rust extension to compile or cross-build.
+- **Compact universal pure-Python ORM wheel (`0.91 MiB`, zero platform-wheel matrix):** `pgdorm` itself is only `0.91 MiB` compressed (`3.43 MiB` unpacked) — containing the typed AST compiler, 1-RTT pipeline runtime, online migrations, SQL AST branch coverage, and testing toolkit in one universal `py3-none-any` wheel with zero custom Rust extension to compile or cross-build.
 - **Smaller than Rust-backed `Oxyde`, even with bundled `libpq` (`9.35 MiB` wheel):** Standing on `psycopg[binary]` (`4.15 MiB` including bundled `libpq`), `pydantic` / `pydantic-core` (`2.50 MiB`), and lazy-loaded `typer` / `rich` CLIs brings the full `pgdorm[binary]` closure to **`9.35 MiB` wheel (`27.13 MiB` unpacked, 15 packages)** — smaller than Rust-backed **Oxyde** (`9.94 MiB`, `27.75 MiB` unpacked, where the platform-specific `oxyde-core` Rust binary alone weighs `5.43 MiB` compressed / `13.80 MiB` unpacked) and **Django ORM** (`12.28 MiB`, `33.50 MiB` unpacked), while trailing slimmer driver-only stacks (**SQLAlchemy 2** at `3.36 MiB`, **Iceaxe** at `5.45 MiB`, **SQLModel** at `5.90 MiB`, **SQLDataclass** at `5.93 MiB`).
 - **System `libpq` & shared-stack savings (`5.42 MiB` without `psycopg-binary`):** Installing plain `uv add pgdorm` against system `libpq` (the default on Linux/macOS containers with `libpq` installed and on free-threaded Python `3.15t`) drops the `3.93 MiB` `psycopg-binary` wheel (`9.76 MiB` unpacked) entirely to `5.42 MiB` compressed (`17.37 MiB` unpacked); and in FastAPI / Pydantic services, `pydantic` + `pydantic-core` (`2.50 MiB` wheel) are already present at zero marginal cost.
 

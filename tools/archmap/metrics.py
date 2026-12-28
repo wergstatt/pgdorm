@@ -108,7 +108,6 @@ def module_sizes() -> dict[str, int]:
 
 _TYPER_CLI_PREFIXES: tuple[str, ...] = (
     "python/pgdorm/migrate/_cli/",
-    "python/pgdorm/codegraph/_cli/",
     "tools/",
     "bench/",
 )

@@ -1,8 +1,7 @@
 """Visibility dashboard and proposal helper for `AGENTS.md` governance.
 
-Shows open GitLab issues labeled `agents-md`, current `AGENTS.md` file sizes,
-and CodeGraph index stats so the user can review queued proposals in a
-`/grill-me` session.
+Shows open GitLab issues labeled `agents-md` and current `AGENTS.md` file sizes
+so the user can review queued proposals in a `/grill-me` session.
 
 Usage:
     uv run --no-sync python tools/agents_status.py
@@ -13,9 +12,7 @@ Usage:
         --proposal "Add 1-line rule Z"
 """
 
-import asyncio
 import json
-import os
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -25,16 +22,13 @@ from typing import Annotated
 
 import typer
 
-from cg_offline import extract_repository
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GITLAB_REPO = "wergstatt/pgdorm"
 AGENTS_LABEL = "agents-md"
-_CG_DSN_ENV = "PGDORM_CODEGRAPH_DSN"
 
 app = typer.Typer(
     name="agents_status.py",
-    help="Inspect queued AGENTS.md proposals and codebase-accessibility status.",
+    help="Inspect queued AGENTS.md proposals and file sizes.",
     pretty_exceptions_show_locals=False,
     add_completion=False,
     context_settings={"help_option_names": ["-h", "--help"]},
@@ -60,38 +54,6 @@ def list_agents_files(root: Path = REPO_ROOT) -> list[tuple[str, int]]:
         lines = len(path.read_text(encoding="utf-8").splitlines())
         results.append((rel, lines))
     return results
-
-
-async def _query_live_codegraph_stats(dsn: str, root: Path) -> tuple[int, int, int] | None:
-    from pgdorm.codegraph import codegraph_status, detect_workspace_context  # noqa: PLC0415
-    from pgdorm.runtime import Pool  # noqa: PLC0415
-
-    repo_key, workspace = detect_workspace_context(root)
-    try:
-        async with await Pool.connect(dsn, max_size=1) as pool:
-            st = await codegraph_status(pool, repo_key=repo_key, workspace=workspace)
-    except Exception:  # noqa: BLE001
-        return None
-    if not st.indexed:
-        return None
-    return (st.file_count, st.node_count, st.edge_count)
-
-
-def read_codegraph_stats(
-    root: Path = REPO_ROOT,
-    *,
-    dsn: str | None = None,
-) -> tuple[int, int, int] | None:
-    """Return `(files, nodes, edges)` from `_pgdc` CodeGraph or offline extraction."""
-    resolved_dsn = (dsn if dsn is not None else os.environ.get(_CG_DSN_ENV, "")).strip()
-    if resolved_dsn:
-        live = asyncio.run(_query_live_codegraph_stats(resolved_dsn, root))
-        if live is not None:
-            return live
-    extracted = extract_repository(root)
-    if not extracted.files:
-        return None
-    return (len(extracted.files), len(extracted.symbols), len(extracted.edges))
 
 
 def parse_glab_issues(raw_json: str) -> list[AgentsProposal]:
@@ -151,18 +113,12 @@ def format_proposal_body(*, target: str, friction: str, proposal: str) -> str:
 
 
 def status(*, root: Path = REPO_ROOT, repo: str = GITLAB_REPO) -> int:
-    """Show AGENTS.md files, CodeGraph index stats, and queued GitLab proposals."""
+    """Show AGENTS.md files and queued GitLab proposals."""
     resolved = root.resolve()
     files = list_agents_files(resolved)
     print(f"AGENTS.md hierarchy ({len(files)} files):")
     for rel, lines in files:
         print(f"  {rel:<30} {lines:>4} lines")
-
-    stats = read_codegraph_stats(resolved)
-    if stats is None:
-        print("\nCodeGraph index: not initialized (run `pgdorm-codegraph sync`)")
-    else:
-        print(f"\nCodeGraph index: {stats[0]:,} files, {stats[1]:,} nodes, {stats[2]:,} edges")
 
     proposals, err = fetch_open_proposals(repo)
     if err is not None:
@@ -187,7 +143,7 @@ def _cmd_status(
     root: Annotated[Path, typer.Option("--root", help="Repository root directory.")] = REPO_ROOT,
     repo: Annotated[str, typer.Option("--repo", help="GitLab repo slug.")] = GITLAB_REPO,
 ) -> None:
-    """Show AGENTS.md files, CodeGraph index stats, and queued GitLab proposals."""
+    """Show AGENTS.md files and queued GitLab proposals."""
     if ctx.invoked_subcommand is not None:
         return
     rc = status(root=root, repo=repo)

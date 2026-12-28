@@ -445,5 +445,5 @@ FROM desk.guest;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Postgres CodeGraph](../guide/codegraph.md) |  |
+| [← SQL Branch Coverage](../guide/sql-branch-coverage.md) |  |
 <!-- /dorm:nav -->

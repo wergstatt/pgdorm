@@ -190,7 +190,7 @@ python-lint:
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
     - uv run --no-sync python tools/repo_lint.py
-    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_dist_smoke_check.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_constellation.py tools/test_archmap_dot.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_impact.py tools/test_agents_status.py tools/test_ws.py tools/test_repo_lint.py tools/test_profile_bench.py -q
+    - uv run --no-sync pytest tools/test_ci_dedup.py tools/test_dist_smoke_check.py tools/test_release.py tools/test_repo_hygiene.py tools/test_compat.py tools/test_docsgen_no_wheel.py tools/test_docsgen_bench_footprint.py tools/test_docsgen_positioning.py tools/test_docsgen_prose_api.py tools/test_docsgen_schema_diff.py tools/test_docsgen_timeless.py tools/test_verify.py tools/test_archmap_dot.py tools/test_archmap_local_tables.py tools/test_loc_chart.py tools/test_impact.py tools/test_agents_status.py tools/test_ws.py tools/test_repo_lint.py tools/test_profile_bench.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |
@@ -416,7 +416,6 @@ wheel-smoke-test:
       uv pip install --python "$SMOKE_DIR/py315/bin/python" "$whl"
       "$SMOKE_DIR/py315/bin/python" -c "import pathlib, sys, pgdorm, pgdorm.migrate, pgdorm.testing; print('pgdorm', pgdorm.__version__); assert 'typer' not in sys.modules; assert 'rich' not in sys.modules; assert 'psycopg' not in sys.modules; assert 'pytest' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
       "$SMOKE_DIR/py315/bin/pgdorm" --help >/dev/null
-      "$SMOKE_DIR/py315/bin/pgdorm-codegraph" --help >/dev/null
       uv venv "$SMOKE_DIR/py315t" --python 3.15t
       uv pip install --python "$SMOKE_DIR/py315t/bin/python" --no-build "$whl"
       DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib/postgresql:/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
@@ -483,7 +482,6 @@ release-smoke-test:
       uv pip install --python "$SMOKE_DIR/py315/bin/python" "$whl"
       "$SMOKE_DIR/py315/bin/python" -c "import os, sys, pgdorm, pgdorm.migrate, pgdorm.testing; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'typer' not in sys.modules; assert 'rich' not in sys.modules; assert 'psycopg' not in sys.modules; assert 'pytest' not in sys.modules"
       "$SMOKE_DIR/py315/bin/pgdorm" --help >/dev/null
-      "$SMOKE_DIR/py315/bin/pgdorm-codegraph" --help >/dev/null
       uv venv "$SMOKE_DIR/py315t" --python 3.15t
       uv pip install --python "$SMOKE_DIR/py315t/bin/python" --no-build "$whl"
       DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib/postgresql:/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"

@@ -25,7 +25,6 @@ _PUBLIC_FACADES: tuple[str, ...] = (
     "migrate/__init__.py",
     "migrate/enums.py",
     "testing/__init__.py",
-    "codegraph/__init__.py",
 )
 
 # Python protocol dunders where PEP 484 / Liskov requires `object` parameters or returns.

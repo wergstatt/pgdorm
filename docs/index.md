@@ -5,7 +5,7 @@
 
 **Database latency was never bottlenecked on Python formatting SQL strings — and 100% Python coverage stops at the database driver.** `pgdorm` is the 100%-PostgreSQL pure-Python (`py3-none-any`) antidote to "rewrite everything in Rust" ORMs, built on `psycopg` (`libpq`), `pydantic` (`pydantic-core`), and lazy-loaded `typer` CLIs: lightweight `__slots__` models, 1-RTT binary wire pipelining, server-side `JsonMode.SERVER` JSON aggregation, compile-time join guardrails, lock-safe online migrations, and live **Structural SQL AST Branch Coverage** proved directly inside PostgreSQL — with zero FFI walls, zero opaque native panics, and full free-threaded CPython readiness.
 
-**[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Benchmarks](benchmarks/index.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Postgres CodeGraph](guide/codegraph.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md)
+**[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Benchmarks](benchmarks/index.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md)
 
 !!! tip "Evaluating `pgdorm` for production?"
     Jump straight to **[SQL Branch Coverage](guide/sql-branch-coverage.md)**, **[House Rules & Error Fixes](guide/house-rules-and-errors.md)**, and the **[API Reference](reference/index.md)** — or fetch any page's clean `.md` twin via its `<link rel="alternate" type="text/markdown">` URL (`guide/first-shift.md`, `reference/index.md`).
@@ -180,7 +180,7 @@ async def hazard_guardrails_and_opt_ins(pool: pgd.Pool) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**50** runnable programs · **374** outputs verified on every test run · **2,936** SQL statements captured live from PostgreSQL
+**49** runnable programs · **367** outputs verified on every test run · **2,881** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md) or the live integration suite. Every `# =>` output is diffed against live PostgreSQL, and every SQL statement crossing the wire is snapshotted. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.
