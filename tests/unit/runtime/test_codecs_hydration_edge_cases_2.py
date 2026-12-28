@@ -664,12 +664,14 @@ def test_pg_codecs_copy_and_array_fastpath_edge_cases() -> None:
     from uuid import UUID
 
     from psycopg import pq
-    from psycopg.adapt import PyFormat, Transformer
+    from psycopg.adapt import AdaptersMap, PyFormat, Transformer
 
     from pgdorm.enums import PgInfinity
 
     dc = importlib.import_module("pgdorm.runtime._primitives._driver_conn")
-    tx = Transformer(dc._template_adapters())
+    amap = dc._template_adapters()
+    assert isinstance(amap, AdaptersMap)
+    tx = Transformer(amap)
     dt_utc = datetime(2026, 6, 15, 12, 30, 0, tzinfo=UTC)
     u1 = UUID("11111111-2222-3333-4444-555555555555")
     u2 = UUID("66666666-7777-8888-9999-aaaaaaaaaaaa")
@@ -730,25 +732,29 @@ def test_pg_codecs_copy_and_array_fastpath_edge_cases() -> None:
 @pytest.mark.unit
 def test_unrolled_plain_slot_ctors() -> None:
     hydrate_mod = importlib.import_module("pgdorm.runtime._primitives._hydrate")
+    meta_slots = ("_m0", "_m1", "_m2")
 
-    class _S4:
-        __slots__ = ("a", "b", "c", "d")
-
-    class _S5:
-        __slots__ = ("a", "b", "c", "d", "e")
-
-    class _S6:
-        __slots__ = ("a", "b", "c", "d", "e", "f")
-
-    class _S7:
-        __slots__ = ("a", "b", "c", "d", "e", "f", "g")
-
-    for cls in (_S4, _S5, _S6, _S7):
-        setters = tuple(getattr(cls, s).__set__ for s in cls.__slots__)
-        ctor = hydrate_mod._make_ctor_plain(cls, setters, ())
-        vals = tuple(range(len(cls.__slots__)))
+    for n in (3, 4, 5, 6, 7, 8):
+        col_slots = tuple(f"c{i}" for i in range(n))
+        cls = type(f"_S{n}", (), {"__slots__": (*meta_slots, *col_slots)})
+        setters = tuple(getattr(cls, s).__set__ for s in col_slots)
+        meta_inits = tuple((getattr(cls, m).__set__, idx) for idx, m in enumerate(meta_slots))
+        ctor = hydrate_mod._make_ctor_plain(cls, setters, meta_inits)
+        vals = tuple(range(n))
         obj = ctor(vals)
-        assert tuple(getattr(obj, s) for s in cls.__slots__) == vals
+        assert tuple(getattr(obj, s) for s in col_slots) == vals
+        assert tuple(getattr(obj, m) for m in meta_slots) == (0, 1, 2)
+
+    # Fallback loop when meta_inits length != 3
+    class _S2:
+        __slots__ = ("_m0", "c0", "c1")
+
+    fb = hydrate_mod._make_ctor_plain(
+        _S2, (_S2.c0.__set__, _S2.c1.__set__), ((_S2._m0.__set__, 9),)
+    )
+    obj2 = fb((10, 20))
+    assert isinstance(obj2, _S2)
+    assert (obj2._m0, obj2.c0, obj2.c1) == (9, 10, 20)
 
 
 @pytest.mark.unit

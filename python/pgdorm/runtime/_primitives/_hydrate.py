@@ -440,35 +440,54 @@ def _merge_slot_decorators(
     return tuple(merged)
 
 
-def _make_ctor_post(
-    table_cls: type[object],
-    slot_ops: tuple[_SlotOp, ...],
-    meta_inits: tuple[_MetaInit, ...],
-) -> Callable[[Sequence[object]], object]:
-    _new = object.__new__
-
-    def _ctor_post(vals: Sequence[object]) -> object:
-        obj = _new(table_cls)
-        for init_fn, init_val in meta_inits:
-            init_fn(obj, init_val)
-        for (setter, post), val in zip(slot_ops, vals, strict=True):
-            setter(obj, None if val is None else (post(val) if post is not None else val))
-        return obj
-
-    return _ctor_post
-
-
 type _SlotSetter = Callable[[object, object], None]
 type _RowCtor = Callable[[Sequence[object]], object]
+type _TableCtorFactory = Callable[
+    [type[object], tuple[_SlotSetter, ...], tuple[_MetaInit, ...]], _RowCtor
+]
 
 
-def _make_unrolled_ctor_4(cls: type[object], setters: tuple[_SlotSetter, ...]) -> _RowCtor:
+def _wrap_post_setter(setter: _SlotSetter, post: Callable[[object], object]) -> _SlotSetter:
+    def _set(obj: object, val: object) -> None:
+        setter(obj, None if val is None else post(val))
+
+    return _set
+
+
+def _make_table_ctor_3(
+    cls: type[object], setters: tuple[_SlotSetter, ...], meta_inits: tuple[_MetaInit, ...]
+) -> _RowCtor:
+    _new = object.__new__
+    s0, s1, s2 = setters
+    (m0, mv0), (m1, mv1), (m2, mv2) = meta_inits
+
+    def _c(vals: Sequence[object]) -> object:
+        v0, v1, v2 = vals
+        obj = _new(cls)
+        m0(obj, mv0)
+        m1(obj, mv1)
+        m2(obj, mv2)
+        s0(obj, v0)
+        s1(obj, v1)
+        s2(obj, v2)
+        return obj
+
+    return _c
+
+
+def _make_table_ctor_4(
+    cls: type[object], setters: tuple[_SlotSetter, ...], meta_inits: tuple[_MetaInit, ...]
+) -> _RowCtor:
     _new = object.__new__
     s0, s1, s2, s3 = setters
+    (m0, mv0), (m1, mv1), (m2, mv2) = meta_inits
 
     def _c(vals: Sequence[object]) -> object:
         v0, v1, v2, v3 = vals
         obj = _new(cls)
+        m0(obj, mv0)
+        m1(obj, mv1)
+        m2(obj, mv2)
         s0(obj, v0)
         s1(obj, v1)
         s2(obj, v2)
@@ -478,13 +497,19 @@ def _make_unrolled_ctor_4(cls: type[object], setters: tuple[_SlotSetter, ...]) -
     return _c
 
 
-def _make_unrolled_ctor_5(cls: type[object], setters: tuple[_SlotSetter, ...]) -> _RowCtor:
+def _make_table_ctor_5(
+    cls: type[object], setters: tuple[_SlotSetter, ...], meta_inits: tuple[_MetaInit, ...]
+) -> _RowCtor:
     _new = object.__new__
     s0, s1, s2, s3, s4 = setters
+    (m0, mv0), (m1, mv1), (m2, mv2) = meta_inits
 
     def _c(vals: Sequence[object]) -> object:
         v0, v1, v2, v3, v4 = vals
         obj = _new(cls)
+        m0(obj, mv0)
+        m1(obj, mv1)
+        m2(obj, mv2)
         s0(obj, v0)
         s1(obj, v1)
         s2(obj, v2)
@@ -495,13 +520,19 @@ def _make_unrolled_ctor_5(cls: type[object], setters: tuple[_SlotSetter, ...]) -
     return _c
 
 
-def _make_unrolled_ctor_6(cls: type[object], setters: tuple[_SlotSetter, ...]) -> _RowCtor:
+def _make_table_ctor_6(
+    cls: type[object], setters: tuple[_SlotSetter, ...], meta_inits: tuple[_MetaInit, ...]
+) -> _RowCtor:
     _new = object.__new__
     s0, s1, s2, s3, s4, s5 = setters
+    (m0, mv0), (m1, mv1), (m2, mv2) = meta_inits
 
     def _c(vals: Sequence[object]) -> object:
         v0, v1, v2, v3, v4, v5 = vals
         obj = _new(cls)
+        m0(obj, mv0)
+        m1(obj, mv1)
+        m2(obj, mv2)
         s0(obj, v0)
         s1(obj, v1)
         s2(obj, v2)
@@ -513,13 +544,19 @@ def _make_unrolled_ctor_6(cls: type[object], setters: tuple[_SlotSetter, ...]) -
     return _c
 
 
-def _make_unrolled_ctor_7(cls: type[object], setters: tuple[_SlotSetter, ...]) -> _RowCtor:
+def _make_table_ctor_7(
+    cls: type[object], setters: tuple[_SlotSetter, ...], meta_inits: tuple[_MetaInit, ...]
+) -> _RowCtor:
     _new = object.__new__
     s0, s1, s2, s3, s4, s5, s6 = setters
+    (m0, mv0), (m1, mv1), (m2, mv2) = meta_inits
 
     def _c(vals: Sequence[object]) -> object:
         v0, v1, v2, v3, v4, v5, v6 = vals
         obj = _new(cls)
+        m0(obj, mv0)
+        m1(obj, mv1)
+        m2(obj, mv2)
         s0(obj, v0)
         s1(obj, v1)
         s2(obj, v2)
@@ -532,21 +569,49 @@ def _make_unrolled_ctor_7(cls: type[object], setters: tuple[_SlotSetter, ...]) -
     return _c
 
 
-_UNROLLED_CTORS: dict[int, Callable[[type[object], tuple[_SlotSetter, ...]], _RowCtor]] = {
-    4: _make_unrolled_ctor_4,
-    5: _make_unrolled_ctor_5,
-    6: _make_unrolled_ctor_6,
-    7: _make_unrolled_ctor_7,
+def _make_table_ctor_8(
+    cls: type[object], setters: tuple[_SlotSetter, ...], meta_inits: tuple[_MetaInit, ...]
+) -> _RowCtor:
+    _new = object.__new__
+    s0, s1, s2, s3, s4, s5, s6, s7 = setters
+    (m0, mv0), (m1, mv1), (m2, mv2) = meta_inits
+
+    def _c(vals: Sequence[object]) -> object:
+        v0, v1, v2, v3, v4, v5, v6, v7 = vals
+        obj = _new(cls)
+        m0(obj, mv0)
+        m1(obj, mv1)
+        m2(obj, mv2)
+        s0(obj, v0)
+        s1(obj, v1)
+        s2(obj, v2)
+        s3(obj, v3)
+        s4(obj, v4)
+        s5(obj, v5)
+        s6(obj, v6)
+        s7(obj, v7)
+        return obj
+
+    return _c
+
+
+_UNROLLED_TABLE_CTORS: dict[int, _TableCtorFactory] = {
+    3: _make_table_ctor_3,
+    4: _make_table_ctor_4,
+    5: _make_table_ctor_5,
+    6: _make_table_ctor_6,
+    7: _make_table_ctor_7,
+    8: _make_table_ctor_8,
 }
 
 
 def _make_ctor_plain(
     table_cls: type[object],
-    setters: tuple[Callable[[object, object], None], ...],
+    setters: tuple[_SlotSetter, ...],
     meta_inits: tuple[_MetaInit, ...],
-) -> Callable[[Sequence[object]], object]:
-    if not meta_inits and (unrolled := _UNROLLED_CTORS.get(len(setters))) is not None:
-        return unrolled(table_cls, setters)
+) -> _RowCtor:
+    if len(meta_inits) == 3 and (unrolled := _UNROLLED_TABLE_CTORS.get(len(setters))) is not None:
+        return unrolled(table_cls, setters, meta_inits)
     _new = object.__new__
 
     def _ctor_plain(vals: Sequence[object]) -> object:
@@ -570,9 +635,10 @@ def build_table_tuple_hydrator(
     slot_ops, meta_inits = _build_table_slot_plan(table_cls, columns)
     if col_decorators:
         slot_ops = _merge_slot_decorators(slot_ops, col_decorators)
-    if any(post is not None for _, post in slot_ops):
-        return _make_ctor_post(table_cls, slot_ops, meta_inits)
-    return _make_ctor_plain(table_cls, tuple(s for s, _ in slot_ops), meta_inits)
+    setters = tuple(
+        setter if post is None else _wrap_post_setter(setter, post) for setter, post in slot_ops
+    )
+    return _make_ctor_plain(table_cls, setters, meta_inits)
 
 
 def hydrate_table_from_tuples(
