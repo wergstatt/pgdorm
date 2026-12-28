@@ -107,6 +107,12 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
             class Meta:
                 app_label = "bench"
                 db_table = "door_event"
+                indexes: ClassVar[list[models.Index]] = [
+                    models.Index(
+                        fields=["-recorded_at", "-door_event_id"],
+                        name="idx_dj_door_event_keyset",
+                    )
+                ]
 
         class _DJBooking(models.Model):
             checkout_booking_id = models.BigAutoField(primary_key=True)
@@ -260,15 +266,6 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
         assert self._Event is not None
         return list(self._Event.objects.order_by("door_event_id"))
 
-    async def api_json_events(self, limit: int) -> bytes:
-        assert self._Event is not None
-        rows = list(
-            self._Event.objects.order_by("door_event_id").values(
-                "door_event_id", "category", "code", "amount", "active", "recorded_at"
-            )[:limit]
-        )
-        return json.dumps(rows, default=json_default).encode("utf-8")
-
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
     ) -> None:
@@ -297,13 +294,6 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
                 for c in chs
             ]
             self._Charge.objects.bulk_create(charges, batch_size=1000)
-
-    async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
-        assert self._Booking is not None
-        bookings: Any = list(
-            self._Booking.objects.prefetch_related("charges").order_by("checkout_booking_id")
-        )
-        return [(b.reference_code, len(list(b.charges.all()))) for b in bookings]
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
         assert self._FeedItem is not None

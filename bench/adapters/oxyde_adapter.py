@@ -56,6 +56,9 @@ class OxEvent(Model):
     class Meta:
         is_table = True
         table_name = "door_event"
+        indexes: ClassVar[list[Index]] = [
+            Index(("recorded_at", "door_event_id"), name="idx_ox_door_event_keyset"),
+        ]
 
 
 class OxCheckoutBooking(Model):
@@ -115,7 +118,6 @@ class OxTenantItem(Model):
         ]
 
 
-_TA_OX_EVENTS = TypeAdapter(list[OxEvent])
 _TA_OX_BOOKINGS = TypeAdapter(list[OxCheckoutBooking])
 
 
@@ -241,16 +243,6 @@ class OxydeAdapter(OxNativeMixin, OxWorkflowMixin, OxStayMixin, OrmAdapter):
 
     async def bulk_read_events(self) -> Sequence[Any]:
         return await OxEvent.objects.order_by("door_event_id").all()
-
-    async def api_json_events(self, limit: int) -> bytes:
-        rows = await OxEvent.objects.order_by("door_event_id").limit(limit).all()
-        return _TA_OX_EVENTS.dump_json(rows)
-
-    async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
-        bookings = await (
-            OxCheckoutBooking.objects.prefetch("charges").order_by("checkout_booking_id").all()
-        )
-        return [(b.reference_code, len(b.charges)) for b in bookings]
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         skus = [r.sku for r in feed]

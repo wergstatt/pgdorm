@@ -5,12 +5,16 @@ from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from bench.dataset import (
+    AuditEnvelopeInput,
     BookingInput,
     ChargeInput,
+    EnvelopePayload,
     EventInput,
     FeedItemInput,
+    FeedUpdateInput,
     TenantItemInput,
 )
 from bench.pg_native_dataset import JobTaskInput, TariffQuoteInput
@@ -72,25 +76,11 @@ class OrmAdapter(ABC):
     @abstractmethod
     async def bulk_read_events(self) -> Sequence[Any]: ...
 
-    # Scenario 4: API JSON bytes (fastest idiomatic ORM path)
-    @abstractmethod
-    async def api_json_events(self, limit: int) -> bytes: ...
-
-    # Optional secondary JSON variants (used by pgdorm for OLTP+Pydantic and mode="server")
-    async def api_json_events_pydantic(self, limit: int) -> bytes:
-        raise NotImplementedError
-
-    async def api_json_server(self, limit: int) -> bytes:
-        raise NotImplementedError
-
-    # Scenario 5: Parent + children graph load (200 bookings + 2,000 charges)
+    # Seed helper for parent + children benchmarks (nested_json_api)
     @abstractmethod
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
     ) -> None: ...
-
-    @abstractmethod
-    async def load_bookings_with_charges(self) -> list[tuple[str, int]]: ...
 
     # Scenario 6: Nightly feed merge returning (action, sku, old_rate, new_rate) deltas
     @abstractmethod
@@ -191,6 +181,25 @@ class OrmAdapter(ABC):
     async def query_latest_tariffs(self) -> Sequence[Any]:
         raise NotImplementedError
 
+    # Extended profiler benchmarks: bulk_update, keyset_pagination, rich_types_codec
+    async def list_feed_item_ids(self) -> list[int]:
+        raise NotImplementedError
+
+    async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
+        raise NotImplementedError
+
+    async def keyset_paginate_events(self, pages: int, page_size: int) -> list[int]:
+        raise NotImplementedError
+
+    async def keyset_paginate_events_prepared(self, pages: int, page_size: int) -> list[int]:
+        raise NotImplementedError
+
+    async def clear_audit_envelopes(self) -> None:
+        raise NotImplementedError
+
+    async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
+        raise NotImplementedError
+
 
 def verify_nested_json_payload(
     payload: bytes, expected_parents: int, expected_children: int
@@ -214,17 +223,34 @@ def verify_nested_json_payload(
             raise AssertionError(f"missing nested charge key {ckey!r} in {charges[0]!r}")
 
 
-def verify_json_payload(payload: bytes, expected_rows: int) -> None:
-    parsed = json.loads(payload)
-    if not isinstance(parsed, list) or len(parsed) != expected_rows:
-        msg = f"expected JSON list of {expected_rows} items, got {type(parsed)} len={len(parsed)}"
-        raise AssertionError(msg)
-    first = parsed[0]
-    for key in ("category", "code", "amount", "active"):
-        if key not in first:
-            raise AssertionError(f"missing JSON key {key!r} in {first!r}")
-    # Accept both exact string ("12.34", mode="client") and JSON number (12.34, mode="server").
-    Decimal(str(first["amount"]))
+def verify_keyset_page_ids(ids: list[int], expected_count: int) -> None:
+    if len(ids) != expected_count:
+        raise AssertionError(
+            f"keyset pagination returned {len(ids)} ids, expected {expected_count}"
+        )
+    if len(set(ids)) != expected_count:
+        raise AssertionError(f"keyset pagination returned duplicate ids ({len(set(ids))} unique)")
+    if ids != sorted(ids, reverse=True):
+        raise AssertionError("keyset pagination ids are not strictly descending")
+
+
+def verify_audit_envelopes(rows: Sequence[Any], expected_count: int) -> None:
+    if len(rows) != expected_count:
+        raise AssertionError(
+            f"rich_types_codec returned {len(rows)} envelopes, expected {expected_count}"
+        )
+    first = rows[0]
+    trace_id = first.trace_id if hasattr(first, "trace_id") else first["trace_id"]
+    if not isinstance(trace_id, UUID):
+        raise TypeError(f"invalid trace_id on envelope: {trace_id!r}")
+    tags = first.tags if hasattr(first, "tags") else first["tags"]
+    if not isinstance(tags, list) or "desk" not in tags:
+        raise AssertionError(f"invalid tags on envelope: {tags!r}")
+    payload = first.payload if hasattr(first, "payload") else first["payload"]
+    if not isinstance(payload, EnvelopePayload):
+        raise TypeError(f"expected typed EnvelopePayload, got {type(payload)!r}")
+    if not payload.actor.startswith("staff-"):
+        raise AssertionError(f"invalid payload.actor on envelope: {payload.actor!r}")
 
 
 def verify_merge_deltas(actual: list[MergeDelta], expected: list[MergeDelta]) -> None:

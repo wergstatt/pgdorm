@@ -7,7 +7,6 @@ from typing import Any
 
 import sqlalchemy as sa
 import sqldataclass
-from pydantic import TypeAdapter
 from sqlalchemy import BigInteger, DateTime, Index, Numeric, delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqldataclass import Field, SQLDataclass
@@ -33,6 +32,9 @@ from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput, 
 
 class _SDCEvent(SdcBase, table=True):
     __tablename__ = "door_event"
+    __table_args__ = (
+        Index("idx_sdc_door_event_keyset", sa.desc("recorded_at"), sa.desc("door_event_id")),
+    )
 
     door_event_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger)
     category: str
@@ -82,9 +84,6 @@ class _SDCTenantItem(SdcBase, table=True):
     tenant_id: str
     code: str = Field(unique=True)
     balance: Decimal = Field(sa_type=Numeric(12, 2))
-
-
-_TA_SDC_EVENTS = TypeAdapter(list[_SDCEvent])
 
 
 class SqlDataclassAdapter(SdcNativeMixin, SdcWorkflowMixin, SdcStayMixin, OrmAdapter):
@@ -227,44 +226,6 @@ class SqlDataclassAdapter(SdcNativeMixin, SdcWorkflowMixin, SdcStayMixin, OrmAda
                 _SDCEvent(**dict(r))
                 for r in (await conn.execute(select(te).order_by(te.c.door_event_id))).mappings()
             ]
-
-    async def api_json_events(self, limit: int) -> bytes:
-        assert self._engine is not None
-        te = _SDCEvent.__table__
-        async with self._engine.connect() as conn:
-            rows = [
-                _SDCEvent(**dict(r))
-                for r in (
-                    await conn.execute(select(te).order_by(te.c.door_event_id).limit(limit))
-                ).mappings()
-            ]
-        return _TA_SDC_EVENTS.dump_json(rows)
-
-    async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
-        assert self._engine is not None
-        tb, tc = _SDCBooking.__table__, _SDCCharge.__table__
-        async with self._engine.connect() as conn:
-            bookings = [
-                _SDCBooking(**dict(r))
-                for r in (
-                    await conn.execute(select(tb).order_by(tb.c.checkout_booking_id))
-                ).mappings()
-            ]
-            bk_ids = [b.checkout_booking_id for b in bookings if b.checkout_booking_id is not None]
-            ch_map: dict[int, list[_SDCCharge]] = {}
-            for r in (
-                await conn.execute(
-                    select(tc)
-                    .where(tc.c.checkout_booking_id.in_(bk_ids))
-                    .order_by(tc.c.checkout_charge_id)
-                )
-            ).mappings():
-                ch = _SDCCharge(**dict(r))
-                ch_map.setdefault(ch.checkout_booking_id, []).append(ch)
-        return [
-            (b.reference_code, len(ch_map.get(int(b.checkout_booking_id or 0), [])))
-            for b in bookings
-        ]
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         assert self._engine is not None

@@ -13,7 +13,6 @@ import typer
 from bench.adapters import load_adapter
 from bench.base import (
     OrmAdapter,
-    verify_json_payload,
     verify_merge_deltas,
     verify_nested_json_payload,
 )
@@ -29,6 +28,7 @@ from bench.dataset import (
 from bench.metrics import WorkStats, ensure_release_pgdorm, measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats, normalize_sql_shape, rewrite_dsn_for_proxy
 from bench.server_counters import ServerInstructionReader, ServerProbes, ServerTimeReader
+from bench.worker_extended import EXTENDED_RUNNERS
 from bench.worker_pg_native import PG_NATIVE_RUNNERS, PG_NATIVE_SCENARIO_NAMES
 from bench.worker_stay import run_deep_join_graph
 from bench.worker_tradeoffs import (
@@ -40,12 +40,13 @@ from bench.worker_workflows import maybe_measure_native
 ALL_SCENARIOS: tuple[str, ...] = (
     "pipeline_tx",
     "bulk_insert",
+    "bulk_update",
     "bulk_read_oltp",
-    "api_json",
-    "split_load",
+    "keyset_pagination",
     "staging_merge",
     "rls_tenant_query",
     "nested_json_api",
+    "rich_types_codec",
     "deep_join_graph",
     *TRADEOFF_SCENARIO_NAMES,
     *PG_NATIVE_SCENARIO_NAMES,
@@ -316,113 +317,6 @@ async def _run_bulk_read_oltp(
     return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
 
 
-async def _run_api_json(
-    adapter: OrmAdapter,
-    dsn: str,
-    schema: str,
-    cfg: ScaleConfig,
-    probes: ServerProbes,
-) -> dict[str, Any]:
-    await adapter.clear_events()
-    await adapter.bulk_insert_events(make_events(cfg.json_rows))
-
-    async def op() -> bytes:
-        return await adapter.api_json_events(cfg.json_rows)
-
-    def verify(payload: bytes) -> None:
-        verify_json_payload(payload, cfg.json_rows)
-
-    work_d, mem_d = await _measure_pair(
-        adapter, "api_json", op, probes, cfg, rows=cfg.json_rows, verify=verify
-    )
-
-    async def wire_run(a: OrmAdapter) -> None:
-        verify(await a.api_json_events(cfg.json_rows))
-
-    wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
-    result: dict[str, Any] = {
-        "work": work_d,
-        "memory": mem_d,
-        "wire": wire.to_dict(),
-    }
-
-    if adapter.name == "pgdorm":
-
-        async def op_pyd() -> bytes:
-            return await adapter.api_json_events_pydantic(cfg.json_rows)
-
-        work_p = await _measure(op_pyd, probes, cfg, verify=verify)
-        mem_p = await measure_memory(op_pyd, verify=verify, rows=cfg.json_rows)
-
-        async def wire_run_p(a: OrmAdapter) -> None:
-            verify(await a.api_json_events_pydantic(cfg.json_rows))
-
-        wire_p = await _wire_audit(adapter, dsn, schema, None, wire_run_p)
-        result["pydantic_variant"] = {
-            "work": work_p.to_dict(),
-            "memory": mem_p.to_dict(),
-            "wire": wire_p.to_dict(),
-        }
-
-    if type(adapter).api_json_server is not OrmAdapter.api_json_server:
-
-        async def op_srv() -> bytes:
-            return await adapter.api_json_server(cfg.json_rows)
-
-        work_s = await _measure(op_srv, probes, cfg, verify=verify)
-        mem_s = await measure_memory(op_srv, verify=verify, rows=cfg.json_rows)
-
-        async def wire_run_s(a: OrmAdapter) -> None:
-            verify(await a.api_json_server(cfg.json_rows))
-
-        wire_s = await _wire_audit(adapter, dsn, schema, None, wire_run_s)
-        result["server_json_variant"] = {
-            "work": work_s.to_dict(),
-            "memory": mem_s.to_dict(),
-            "wire": wire_s.to_dict(),
-        }
-
-    return result
-
-
-async def _run_split_load(
-    adapter: OrmAdapter,
-    dsn: str,
-    schema: str,
-    cfg: ScaleConfig,
-    probes: ServerProbes,
-) -> dict[str, Any]:
-    await adapter.clear_bookings()
-    items = make_bookings_and_charges(cfg.split_parents, cfg.split_children_per_parent)
-    await adapter.seed_bookings_with_charges(items)
-    expected_total_rows = cfg.split_parents * (1 + cfg.split_children_per_parent)
-
-    def verify(res: list[tuple[str, int]]) -> None:
-        assert len(res) == cfg.split_parents, (
-            f"got {len(res)} parents, expected {cfg.split_parents}"
-        )
-        for _, n_ch in res:
-            assert n_ch == cfg.split_children_per_parent, (
-                f"expected {cfg.split_children_per_parent} charges, got {n_ch}"
-            )
-
-    work_d, mem_d = await _measure_pair(
-        adapter,
-        "split_load",
-        adapter.load_bookings_with_charges,
-        probes,
-        cfg,
-        rows=expected_total_rows,
-        verify=verify,
-    )
-
-    async def wire_run(a: OrmAdapter) -> None:
-        verify(await a.load_bookings_with_charges())
-
-    wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
-    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
-
-
 async def _run_staging_merge(
     adapter: OrmAdapter,
     dsn: str,
@@ -551,12 +445,11 @@ SCENARIO_RUNNERS = {
     "pipeline_tx": _run_pipeline_tx,
     "bulk_insert": _run_bulk_insert,
     "bulk_read_oltp": _run_bulk_read_oltp,
-    "api_json": _run_api_json,
-    "split_load": _run_split_load,
     "staging_merge": _run_staging_merge,
     "rls_tenant_query": _run_rls_tenant_query,
     "nested_json_api": _run_nested_json_api,
     "deep_join_graph": run_deep_join_graph,
+    **EXTENDED_RUNNERS,
     **TRADEOFF_RUNNERS,
     **PG_NATIVE_RUNNERS,
 }

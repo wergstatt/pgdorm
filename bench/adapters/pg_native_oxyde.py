@@ -4,8 +4,9 @@ from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, ClassVar
+from uuid import UUID
 
-from oxyde import Field, Index, Model, atomic, execute_raw
+from oxyde import Field, Index, Model, Q, atomic, execute_raw
 
 from bench.adapters.pg_native_sa import (
     SaBookingM2mOut,
@@ -22,7 +23,7 @@ from bench.adapters.stay_oxyde import (
     OxPayment,
     OxRoomAssignment,
 )
-from bench.dataset import FeedItemInput
+from bench.dataset import AuditEnvelopeInput, EnvelopePayload, FeedItemInput, FeedUpdateInput
 from bench.pg_native_dataset import (
     JobTaskInput,
     TariffQuoteInput,
@@ -59,6 +60,23 @@ class OxTariffQuote(Model):
         table_name = "tariff_quote"
         indexes: ClassVar[list[Index]] = [
             Index(("site_num", "effective_at"), name="idx_ox_tariff_quote_site_eff"),
+        ]
+
+
+class OxAuditEnvelope(Model):
+    audit_envelope_id: int | None = Field(default=None, db_pk=True)
+    trace_id: UUID
+    source: str = Field(db_type="TEXT")
+    severity: int
+    tags: list[str]
+    payload: Any = Field(db_type="JSONB")
+    created_at: datetime = Field(db_type="TIMESTAMPTZ")
+
+    class Meta:
+        is_table = True
+        table_name = "audit_envelope"
+        indexes: ClassVar[list[Index]] = [
+            Index(("source", "severity"), name="idx_ox_audit_envelope_src_sev"),
         ]
 
 
@@ -248,3 +266,69 @@ class OxNativeMixin:
             "FROM tariff_quote ORDER BY site_num, effective_at DESC"
         )
         return [OxTariffQuote.model_validate(r) for r in rows]
+
+    async def list_feed_item_ids(self) -> list[int]:
+        rows = await self._feed_item_cls.objects.order_by("rate_feed_id").all()
+        return [int(r.rate_feed_id) for r in rows]
+
+    async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
+        objs = [
+            self._feed_item_cls(
+                rate_feed_id=u.rate_feed_id,
+                sku="",
+                label=u.label,
+                rate=u.rate,
+                active=u.active,
+            )
+            for u in updates
+        ]
+        async with atomic():
+            await self._feed_item_cls.objects.bulk_update(objs, ["label", "rate", "active"])
+        return len(updates)
+
+    async def keyset_paginate_events(self, pages: int, page_size: int) -> list[int]:
+        from bench.adapters.oxyde_adapter import OxEvent
+
+        out: list[int] = []
+        cursor: tuple[datetime, int] | None = None
+        for _ in range(pages):
+            qs = OxEvent.objects.query()
+            if cursor is not None:
+                qs = qs.filter(
+                    Q(recorded_at__lt=cursor[0])
+                    | (Q(recorded_at=cursor[0]) & Q(door_event_id__lt=cursor[1]))
+                )
+            batch = await qs.order_by("-recorded_at", "-door_event_id").limit(page_size).all()
+            if not batch:
+                break
+            out.extend(int(r.door_event_id) for r in batch if r.door_event_id is not None)
+            last = batch[-1]
+            cursor = (last.recorded_at, int(last.door_event_id or 0))
+        return out
+
+    async def clear_audit_envelopes(self) -> None:
+        await OxAuditEnvelope.objects.query().delete()
+
+    async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
+        objs = [
+            OxAuditEnvelope(
+                trace_id=r.trace_id,
+                source=r.source,
+                severity=r.severity,
+                tags=r.tags,
+                payload=r.payload,
+                created_at=r.created_at,
+            )
+            for r in rows
+        ]
+        async with atomic():
+            await OxAuditEnvelope.objects.bulk_create(objs, batch_size=_PG_MAX_PARAMS // 6)
+        out = await (
+            OxAuditEnvelope.objects.filter(source="desk", severity__gte=3)
+            .order_by("audit_envelope_id")
+            .all()
+        )
+        for row in out:
+            if not isinstance(row.payload, EnvelopePayload):
+                row.payload = EnvelopePayload.model_validate(row.payload)
+        return out

@@ -6,7 +6,6 @@ from decimal import Decimal
 from typing import Any
 
 import sqlalchemy as sa
-from pydantic import BaseModel, ConfigDict, TypeAdapter
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -39,6 +38,9 @@ class _Base(DeclarativeBase):
 
 class _Event(_Base):
     __tablename__ = "door_event"
+    __table_args__ = (
+        Index("idx_sa_door_event_keyset", sa.desc("recorded_at"), sa.desc("door_event_id")),
+    )
 
     door_event_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     category: Mapped[str] = mapped_column(Text, nullable=False)
@@ -103,20 +105,6 @@ class _TenantItem(_Base):
     balance: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
 
-class _EventOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    door_event_id: int
-    category: str
-    code: int
-    amount: Decimal
-    active: bool
-    recorded_at: datetime
-
-
-_TA_EVENTS = TypeAdapter(list[_EventOut])
-
-
 class SqlAlchemyAdapter(SaNativeMixin, SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
     name = "sqlalchemy"
     label = "SQLAlchemy 2"
@@ -174,26 +162,6 @@ class SqlAlchemyAdapter(SaNativeMixin, SaWorkflowMixin, SaStayMixin, SqlAlchemyF
         assert self._session_factory is not None
         async with self._session_factory() as s:
             return (await s.scalars(select(_Event).order_by(_Event.door_event_id))).all()
-
-    async def api_json_events(self, limit: int) -> bytes:
-        assert self._session_factory is not None
-        async with self._session_factory() as s:
-            rows = (
-                await s.scalars(select(_Event).order_by(_Event.door_event_id).limit(limit))
-            ).all()
-        return _TA_EVENTS.dump_json(rows)
-
-    async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
-        assert self._session_factory is not None
-        async with self._session_factory() as s:
-            bookings = (
-                await s.scalars(
-                    select(_Booking)
-                    .options(selectinload(_Booking.charges))
-                    .order_by(_Booking.checkout_booking_id)
-                )
-            ).all()
-        return [(b.reference_code, len(b.charges)) for b in bookings]
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         assert self._session_factory is not None

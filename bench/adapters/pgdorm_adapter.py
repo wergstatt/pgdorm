@@ -4,9 +4,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from functools import cache
 from typing import Annotated, Any
-
-from pydantic import TypeAdapter
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
@@ -31,6 +30,10 @@ class DoorEvent(pgd.Table, schema="bench_pgdorm"):
     amount: Col[Annotated[Decimal, pgd.Numeric(12, 2)]] = pgd.col()
     active: Col[bool]
     recorded_at: Col[datetime]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Index(pgd.Index.desc(cls.recorded_at), pgd.Index.desc(cls.door_event_id)),)
 
 
 class CheckoutBooking(pgd.Table, schema="bench_pgdorm"):
@@ -76,16 +79,6 @@ class FrontDeskNote(pgd.Table, schema="bench_pgdorm"):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _BookingWithCharges:
-    checkout_booking_id: int
-    reference_code: str
-    guest_name: str
-    nights: int
-    total_eur: Decimal
-    charges: list[CheckoutCharge]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class _ChargeJsonOut:
     checkout_charge_id: int
     description: str
@@ -111,6 +104,24 @@ BENCH_ERD_TABLES: tuple[type[pgd.Table], ...] = (
     RateFeed,
     FrontDeskNote,
 )
+
+
+@cache
+def _prep_keyset_pair(page_size: int) -> tuple[Any, Any]:
+    first = pgd.prepare(
+        pgd.select(DoorEvent)
+        .order_by(DoorEvent.recorded_at.desc(), DoorEvent.door_event_id.desc())
+        .limit(page_size)
+    )
+    nxt = pgd.prepare(
+        lambda ts, eid: (
+            pgd.select(DoorEvent)
+            .order_by(DoorEvent.recorded_at.desc(), DoorEvent.door_event_id.desc())
+            .seek_after(ts, eid)
+            .limit(page_size)
+        )
+    )
+    return first, nxt
 
 
 _PREP_BOOKING = pgd.prepare(
@@ -146,7 +157,6 @@ _BOOKINGS_WITH_CHARGES_STMT = (
     .order_by(CheckoutBooking.checkout_booking_id.asc())
 )
 _NESTED_JSON_BOOKINGS_STMT = _BOOKINGS_WITH_CHARGES_STMT.into(_BookingNestedOut)
-_TA_EVENTS = TypeAdapter(list[DoorEvent])
 _MERGE_FEED_STMT = (
     pgd.merge(RateFeed)
     .using(StageRateFeed)
@@ -271,26 +281,6 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
         assert self._pool is not None
         return await self._pool.all(pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()))
 
-    async def api_json_events(self, limit: int) -> bytes:
-        assert self._pool is not None
-        return await self._pool.json(
-            pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit)
-        )
-
-    async def api_json_server(self, limit: int) -> bytes:
-        assert self._pool is not None
-        return await self._pool.json(
-            pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit),
-            mode=pgd.enums.JsonMode.SERVER,
-        )
-
-    async def api_json_events_pydantic(self, limit: int) -> bytes:
-        assert self._pool is not None
-        rows = await self._pool.all(
-            pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()).limit(limit)
-        )
-        return _TA_EVENTS.dump_json(rows)
-
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
     ) -> None:
@@ -312,11 +302,6 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
                 for c in chs
             ]
             await tx.execute(pgd.insert_many(CheckoutCharge, charges))
-
-    async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
-        assert self._pool is not None
-        rows = await self._pool.all(_BOOKINGS_WITH_CHARGES_STMT.into(_BookingWithCharges))
-        return [(b.reference_code, len(b.charges)) for b in rows]
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
         assert self._pool is not None

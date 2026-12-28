@@ -4,9 +4,12 @@ from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import sqlalchemy as sa
-from sqlalchemy import BigInteger, DateTime, Index, Numeric, delete, insert, select, update
+from sqlalchemy import BigInteger, DateTime, Index, Numeric, Text, delete, insert, select, update
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqldataclass import Field
 
@@ -15,6 +18,7 @@ from bench.adapters.pg_native_sa import (
     SaBookingM2mOut,
     _BookingCoreOut,
     _DormOut,
+    _EnvelopeJsonb,
     _GuestOut,
     _PaymentOut,
     _RoomOut,
@@ -28,7 +32,7 @@ from bench.adapters.stay_sqldataclass import (
     SdcRoom,
     SdcRoomAssignment,
 )
-from bench.dataset import FeedItemInput
+from bench.dataset import AuditEnvelopeInput, FeedItemInput, FeedUpdateInput
 from bench.pg_native_dataset import (
     JobTaskInput,
     TariffQuoteInput,
@@ -64,6 +68,19 @@ class SdcBookingCompanion(SdcBase, table=True):
     booking_companion_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger)
     booking_id: int = Field(foreign_key="booking.booking_id", index=True, sa_type=BigInteger)
     guest_id: int = Field(foreign_key="guest.guest_id", index=True, sa_type=BigInteger)
+
+
+class SdcAuditEnvelope(SdcBase, table=True):
+    __tablename__ = "audit_envelope"
+    __table_args__ = (Index("idx_sdc_audit_envelope_src_sev", "source", "severity"),)
+
+    audit_envelope_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger)
+    trace_id: UUID = Field(sa_type=PG_UUID(as_uuid=True))
+    source: str
+    severity: int
+    tags: list[str] = Field(sa_type=ARRAY(Text))
+    payload: Any = Field(sa_type=_EnvelopeJsonb)
+    created_at: datetime = Field(sa_type=DateTime(timezone=True))
 
 
 def _m2m_chain_stmt() -> Any:
@@ -294,3 +311,85 @@ class SdcNativeMixin:
         stmt = select(tq).distinct(tq.c.site_num).order_by(tq.c.site_num, tq.c.effective_at.desc())
         async with self._engine.connect() as conn:
             return [SdcTariffQuote(**dict(r)) for r in (await conn.execute(stmt)).mappings()]
+
+    async def list_feed_item_ids(self) -> list[int]:
+        assert self._engine is not None
+        tf = self._feed_item_tbl
+        async with self._engine.connect() as conn:
+            rows = (await conn.scalars(select(tf.c.rate_feed_id).order_by(tf.c.rate_feed_id))).all()
+        return [int(fid) for fid in rows]
+
+    async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
+        assert self._engine is not None
+        tf = self._feed_item_tbl
+        params = [
+            {"b_id": u.rate_feed_id, "label": u.label, "rate": u.rate, "active": u.active}
+            for u in updates
+        ]
+        async with self._engine.begin() as conn:
+            await conn.execute(
+                update(tf)
+                .where(tf.c.rate_feed_id == sa.bindparam("b_id"))
+                .values(
+                    label=sa.bindparam("label"),
+                    rate=sa.bindparam("rate"),
+                    active=sa.bindparam("active"),
+                ),
+                params,
+            )
+        return len(updates)
+
+    async def keyset_paginate_events(self, pages: int, page_size: int) -> list[int]:
+        from bench.adapters.sqldataclass_adapter import _SDCEvent
+
+        assert self._engine is not None
+        te = _SDCEvent.__table__
+        out: list[int] = []
+        cursor: tuple[datetime, int] | None = None
+        async with self._engine.connect() as conn:
+            for _ in range(pages):
+                stmt = select(te)
+                if cursor is not None:
+                    stmt = stmt.where(
+                        sa.tuple_(te.c.recorded_at, te.c.door_event_id)
+                        < sa.tuple_(cursor[0], cursor[1])
+                    )
+                stmt = stmt.order_by(te.c.recorded_at.desc(), te.c.door_event_id.desc()).limit(
+                    page_size
+                )
+                batch = [_SDCEvent(**dict(r)) for r in (await conn.execute(stmt)).mappings()]
+                if not batch:
+                    break
+                out.extend(int(r.door_event_id or 0) for r in batch)
+                last = batch[-1]
+                cursor = (last.recorded_at, int(last.door_event_id or 0))
+        return out
+
+    async def clear_audit_envelopes(self) -> None:
+        assert self._engine is not None
+        async with self._engine.begin() as conn:
+            await conn.execute(delete(SdcAuditEnvelope.__table__))
+
+    async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
+        assert self._engine is not None
+        ta = SdcAuditEnvelope.__table__
+        dicts = [
+            {
+                "trace_id": r.trace_id,
+                "source": r.source,
+                "severity": r.severity,
+                "tags": r.tags,
+                "payload": r.payload,
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ]
+        async with self._engine.begin() as conn:
+            await conn.execute(insert(ta), dicts)
+        async with self._engine.connect() as conn:
+            res = await conn.execute(
+                select(ta)
+                .where(ta.c.source == "desk", ta.c.severity >= 3)
+                .order_by(ta.c.audit_envelope_id)
+            )
+            return [SdcAuditEnvelope(**dict(r)) for r in res.mappings()]

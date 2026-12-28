@@ -3,6 +3,10 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from pydantic import BaseModel, ConfigDict
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -31,6 +35,10 @@ class ScaleConfig:
     queue_claim_batch: int
     distinct_sites: int
     distinct_quotes_per_site: int
+    bulk_update_rows: int
+    keyset_pages: int
+    keyset_page_size: int
+    rich_rows: int
     batch_sizes: tuple[int, ...]
     in_list_sizes: tuple[int, ...]
     warmup: int
@@ -63,6 +71,10 @@ SCALES: dict[str, ScaleConfig] = {
         queue_claim_batch=10,
         distinct_sites=100,
         distinct_quotes_per_site=20,
+        bulk_update_rows=300,
+        keyset_pages=5,
+        keyset_page_size=25,
+        rich_rows=200,
         batch_sizes=(10, 23, 50, 80, 120),
         in_list_sizes=(3, 11, 25, 60, 100),
         warmup=1,
@@ -93,6 +105,10 @@ SCALES: dict[str, ScaleConfig] = {
         queue_claim_batch=10,
         distinct_sites=1_000,
         distinct_quotes_per_site=20,
+        bulk_update_rows=2_000,
+        keyset_pages=10,
+        keyset_page_size=50,
+        rich_rows=1_000,
         batch_sizes=(10, 37, 100, 250, 500),
         in_list_sizes=(3, 17, 50, 120, 300),
         warmup=2,
@@ -265,3 +281,79 @@ def make_feed_dataset(
 
     expected.sort(key=lambda r: r[1])
     return seed, feed, expected
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FeedUpdateInput:
+    rate_feed_id: int
+    label: str
+    rate: Decimal
+    active: bool
+
+
+def make_feed_updates(ids: list[int]) -> list[FeedUpdateInput]:
+    return [
+        FeedUpdateInput(
+            rate_feed_id=fid,
+            label=f"Updated rate #{idx}",
+            rate=Decimal(f"{75 + (idx % 180)}.25"),
+            active=(idx % 3 != 0),
+        )
+        for idx, fid in enumerate(ids)
+    ]
+
+
+class EnvelopePayload(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    actor: str
+    retries: int
+    region: str
+    ok: bool
+    score: float
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AuditEnvelopeInput:
+    trace_id: UUID
+    source: str
+    severity: int
+    tags: list[str]
+    payload: dict[str, Any]
+    created_at: datetime
+
+
+_ENVELOPE_SOURCES = ("desk", "door", "billing")
+_ENVELOPE_REGIONS = ("eu-west", "eu-central", "ap-south", "us-east")
+
+
+def make_audit_envelopes(n: int) -> tuple[list[AuditEnvelopeInput], int]:
+    """Build `n` UUID + TEXT[] + JSONB audit envelopes and expected filtered count."""
+    rows: list[AuditEnvelopeInput] = []
+    expected_filtered = 0
+    for i in range(n):
+        source = _ENVELOPE_SOURCES[i % 3]
+        severity = (i % 5) + 1
+        region = _ENVELOPE_REGIONS[i & 3]
+        if source == "desk" and severity >= 3:
+            expected_filtered += 1
+        tags = [source, region, f"sev-{severity}"]
+        if i % 4 == 0:
+            tags.append("vip")
+        rows.append(
+            AuditEnvelopeInput(
+                trace_id=uuid5(NAMESPACE_URL, f"pgdorm-bench-envelope-{i}"),
+                source=source,
+                severity=severity,
+                tags=tags,
+                payload={
+                    "actor": f"staff-{i % 50:02d}",
+                    "retries": i % 4,
+                    "region": region,
+                    "ok": (i % 7 != 0),
+                    "score": round(0.5 + (i % 100) * 0.005, 3),
+                },
+                created_at=BASE_TS + timedelta(seconds=i * 3),
+            )
+        )
+    return rows, expected_filtered

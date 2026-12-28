@@ -1,6 +1,7 @@
 """Iceaxe (PostgreSQL-only, Pydantic + asyncpg + Cython hydration) benchmark adapter."""
 
 import importlib.metadata
+import json
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
@@ -101,13 +102,13 @@ class _IxBookingNested(BaseModel):
     charges: list[_IxCharge]
 
 
-_TA_IX_EVENTS = TypeAdapter(list[_IxEvent])
 _TA_IX_BOOKINGS_NESTED = TypeAdapter(list[_IxBookingNested])
 
 _CORE_SCHEMA_DDL: tuple[str, ...] = (
     "CREATE TABLE door_event (door_event_id BIGSERIAL PRIMARY KEY, category TEXT NOT NULL, "
     "code INTEGER NOT NULL, amount NUMERIC(12, 2) NOT NULL, active BOOLEAN NOT NULL, "
     "recorded_at TIMESTAMPTZ NOT NULL)",
+    "CREATE INDEX idx_door_event_keyset ON door_event (recorded_at DESC, door_event_id DESC)",
     "CREATE TABLE checkout_booking (checkout_booking_id BIGSERIAL PRIMARY KEY, "
     "reference_code TEXT NOT NULL, guest_name TEXT NOT NULL, nights INTEGER NOT NULL, "
     "total_eur NUMERIC(12, 2) NOT NULL)",
@@ -142,6 +143,9 @@ class IceaxeAdapter(IxNativeMixin, IxWorkflowMixin, IxStayMixin, OrmAdapter):
     async def connect(self, dsn: str, schema: str) -> None:
         self._schema = schema
         raw = await asyncpg.connect(dsn, server_settings={"search_path": schema})
+        await raw.set_type_codec(
+            "jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog"
+        )
         self._conn = DBConnection(raw)
 
     async def setup_schema(self) -> None:
@@ -231,11 +235,6 @@ class IceaxeAdapter(IxNativeMixin, IxWorkflowMixin, IxStayMixin, OrmAdapter):
         assert self._conn is not None
         return await self._conn.exec(select(_IxEvent).order_by(_IxEvent.door_event_id))
 
-    async def api_json_events(self, limit: int) -> bytes:
-        assert self._conn is not None
-        rows = await self._conn.exec(select(_IxEvent).order_by(_IxEvent.door_event_id).limit(limit))
-        return _TA_IX_EVENTS.dump_json(rows)
-
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
     ) -> None:
@@ -262,26 +261,6 @@ class IceaxeAdapter(IxNativeMixin, IxWorkflowMixin, IxStayMixin, OrmAdapter):
                 for c in charges
             ]
             await self._conn.insert(ch_objs)
-
-    async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
-        assert self._conn is not None
-        bookings = await self._conn.exec(
-            select(_IxBooking).order_by(_IxBooking.checkout_booking_id)
-        )
-        if not bookings:
-            return []
-        bk_ids = [int(b.checkout_booking_id or 0) for b in bookings]
-        charges = await self._conn.exec(
-            select(_IxCharge)
-            .where(_IxCharge.checkout_booking_id.in_(bk_ids))
-            .order_by(_IxCharge.checkout_charge_id)
-        )
-        counts: dict[int, int] = {}
-        for ch in charges:
-            counts[ch.checkout_booking_id] = counts.get(ch.checkout_booking_id, 0) + 1
-        return [
-            (b.reference_code, counts.get(int(b.checkout_booking_id or 0), 0)) for b in bookings
-        ]
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
         assert self._conn is not None

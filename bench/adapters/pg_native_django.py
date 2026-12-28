@@ -2,10 +2,13 @@
 # ruff: noqa: DJ001, DJ008
 
 from collections.abc import Sequence
+from datetime import datetime
 from functools import cache
 from typing import Any, ClassVar
 
+from django.contrib.postgres.fields import ArrayField
 from django.db import models, transaction
+from django.db.models import Q
 
 from bench.adapters.pg_native_sa import (
     SaBookingM2mOut,
@@ -16,13 +19,21 @@ from bench.adapters.pg_native_sa import (
     _RoomOut,
 )
 from bench.adapters.stay_django import build_django_stay_models
-from bench.dataset import FeedItemInput
+from bench.dataset import AuditEnvelopeInput, EnvelopePayload, FeedItemInput, FeedUpdateInput
 from bench.pg_native_dataset import (
     JobTaskInput,
     TariffQuoteInput,
     make_booking_companions,
 )
 from bench.stay_graph import BookingStatus
+
+
+class _EnvelopeJsonField(models.JSONField):
+    def from_db_value(self, value: Any, expression: Any, connection: Any) -> Any:
+        parsed = super().from_db_value(value, expression, connection)
+        if parsed is None or isinstance(parsed, EnvelopePayload):
+            return parsed
+        return EnvelopePayload.model_validate(parsed)
 
 
 @cache
@@ -70,11 +81,28 @@ def build_django_native_models() -> tuple[Any, ...]:
             app_label = "bench"
             db_table = "booking_companion"
 
-    return (DjJobTask, DjTariffQuote, DjBookingCompanion)
+    class DjAuditEnvelope(models.Model):
+        audit_envelope_id = models.BigAutoField(primary_key=True)
+        trace_id = models.UUIDField()
+        source = models.TextField()
+        severity = models.IntegerField()
+        tags = ArrayField(models.TextField())
+        payload = _EnvelopeJsonField()
+        created_at = models.DateTimeField()
+
+        class Meta:
+            app_label = "bench"
+            db_table = "audit_envelope"
+            indexes: ClassVar[list[models.Index]] = [
+                models.Index(fields=["source", "severity"], name="idx_dj_audit_env_src_sev"),
+            ]
+
+    return (DjJobTask, DjTariffQuote, DjBookingCompanion, DjAuditEnvelope)
 
 
 class DjangoNativeMixin:
     _FeedItem: Any
+    _Event: Any
 
     async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
         assert self._FeedItem is not None
@@ -90,11 +118,11 @@ class DjangoNativeMixin:
         return [(int(rid), str(sku)) for rid, sku in rows]
 
     async def clear_job_tasks(self) -> None:
-        task_m, _, _ = build_django_native_models()
+        task_m, _, _, _ = build_django_native_models()
         task_m.objects.all().delete()
 
     async def seed_job_tasks(self, tasks: list[JobTaskInput]) -> None:
-        task_m, _, _ = build_django_native_models()
+        task_m, _, _, _ = build_django_native_models()
         with transaction.atomic():
             task_m.objects.bulk_create(
                 [
@@ -104,13 +132,13 @@ class DjangoNativeMixin:
             )
 
     async def reset_claimed_tasks(self) -> None:
-        task_m, _, _ = build_django_native_models()
+        task_m, _, _, _ = build_django_native_models()
         task_m.objects.exclude(state_code=0).update(claimed_by=None, state_code=0)
 
     async def claim_job_batch(
         self, queue_name: str, worker_id: str, limit: int
     ) -> list[tuple[int, str]]:
-        task_m, _, _ = build_django_native_models()
+        task_m, _, _, _ = build_django_native_models()
         with transaction.atomic():
             claimed = list(
                 task_m.objects.select_for_update(skip_locked=True)
@@ -124,12 +152,12 @@ class DjangoNativeMixin:
         return [(int(t.job_task_id), str(t.payload)) for t in claimed]
 
     async def clear_booking_companions(self) -> None:
-        _, _, comp_m = build_django_native_models()
+        _, _, comp_m, _ = build_django_native_models()
         comp_m.objects.all().delete()
 
     async def seed_booking_companions(self, companions_per_booking: int) -> None:
         _, _, _, guest_m, bk_m, _, _, _ = build_django_stay_models()
-        _, _, comp_m = build_django_native_models()
+        _, _, comp_m, _ = build_django_native_models()
         bk_ids = list(bk_m.objects.order_by("booking_id").values_list("booking_id", flat=True))
         guest_ids = list(guest_m.objects.order_by("guest_id").values_list("guest_id", flat=True))
         pairs = make_booking_companions(len(bk_ids), len(guest_ids), companions_per_booking)
@@ -140,7 +168,7 @@ class DjangoNativeMixin:
 
     async def load_nested_m2m_bookings(self) -> Sequence[Any]:
         _, _, _, _, _, asn_m, _, pm_m = build_django_stay_models()
-        _, _, comp_m = build_django_native_models()
+        _, _, comp_m, _ = build_django_native_models()
         asns = list(
             asn_m.objects.filter(booking__status_id=int(BookingStatus.CONFIRMED))
             .select_related("booking", "booking__guest", "room", "room__dormitory")
@@ -170,11 +198,11 @@ class DjangoNativeMixin:
         ]
 
     async def clear_tariff_data(self) -> None:
-        _, q_m, _ = build_django_native_models()
+        _, q_m, _, _ = build_django_native_models()
         q_m.objects.all().delete()
 
     async def seed_tariff_quotes(self, quotes: list[TariffQuoteInput]) -> None:
-        _, q_m, _ = build_django_native_models()
+        _, q_m, _, _ = build_django_native_models()
         with transaction.atomic():
             q_m.objects.bulk_create(
                 [
@@ -189,5 +217,71 @@ class DjangoNativeMixin:
             )
 
     async def query_latest_tariffs(self) -> Sequence[Any]:
-        _, q_m, _ = build_django_native_models()
+        _, q_m, _, _ = build_django_native_models()
         return list(q_m.objects.order_by("site_num", "-effective_at").distinct("site_num"))
+
+    async def list_feed_item_ids(self) -> list[int]:
+        assert self._FeedItem is not None
+        return [
+            int(fid)
+            for fid in self._FeedItem.objects.order_by("rate_feed_id").values_list(
+                "rate_feed_id", flat=True
+            )
+        ]
+
+    async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
+        assert self._FeedItem is not None
+        objs = [
+            self._FeedItem(
+                rate_feed_id=u.rate_feed_id,
+                label=u.label,
+                rate=u.rate,
+                active=u.active,
+            )
+            for u in updates
+        ]
+        with transaction.atomic():
+            self._FeedItem.objects.bulk_update(objs, ["label", "rate", "active"], batch_size=500)
+        return len(updates)
+
+    async def keyset_paginate_events(self, pages: int, page_size: int) -> list[int]:
+        assert self._Event is not None
+        out: list[int] = []
+        cursor: tuple[datetime, int] | None = None
+        for _ in range(pages):
+            qs = self._Event.objects.all()
+            if cursor is not None:
+                qs = qs.filter(
+                    Q(recorded_at__lt=cursor[0])
+                    | Q(recorded_at=cursor[0], door_event_id__lt=cursor[1])
+                )
+            batch = list(qs.order_by("-recorded_at", "-door_event_id")[:page_size])
+            if not batch:
+                break
+            out.extend(int(r.door_event_id) for r in batch)
+            last = batch[-1]
+            cursor = (last.recorded_at, int(last.door_event_id))
+        return out
+
+    async def clear_audit_envelopes(self) -> None:
+        _, _, _, env_m = build_django_native_models()
+        env_m.objects.all().delete()
+
+    async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
+        _, _, _, env_m = build_django_native_models()
+        objs = [
+            env_m(
+                trace_id=r.trace_id,
+                source=r.source,
+                severity=r.severity,
+                tags=r.tags,
+                payload=r.payload,
+                created_at=r.created_at,
+            )
+            for r in rows
+        ]
+        with transaction.atomic():
+            env_m.objects.bulk_create(objs, batch_size=1000)
+        return list(
+            env_m.objects.filter(source="desk", severity__gte=3).order_by("audit_envelope_id")
+        )

@@ -7,7 +7,6 @@ from typing import Any
 
 import sqlalchemy as sa
 import sqlmodel
-from pydantic import TypeAdapter
 from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Index, Numeric, insert
 from sqlalchemy.orm import selectinload
 from sqlmodel import Field, Relationship, SQLModel, col, select
@@ -31,6 +30,9 @@ class _SMBase(SQLModel):
 
 class _SMEvent(_SMBase, table=True):
     __tablename__ = "door_event"
+    __table_args__ = (
+        Index("idx_sm_door_event_keyset", sa.desc("recorded_at"), sa.desc("door_event_id")),
+    )
 
     door_event_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
@@ -101,9 +103,6 @@ class _SMTenantItem(_SMBase, table=True):
     balance: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
 
 
-_TA_SM_EVENTS = TypeAdapter(list[_SMEvent])
-
-
 class SqlModelAdapter(SmNativeMixin, SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
     name = "sqlmodel"
     label = "SQLModel"
@@ -162,26 +161,6 @@ class SqlModelAdapter(SmNativeMixin, SmWorkflowMixin, SmStayMixin, SqlAlchemyFam
         assert self._session_factory is not None
         async with self._session_factory() as s:
             return (await s.exec(select(_SMEvent).order_by(col(_SMEvent.door_event_id)))).all()
-
-    async def api_json_events(self, limit: int) -> bytes:
-        assert self._session_factory is not None
-        async with self._session_factory() as s:
-            rows = (
-                await s.exec(select(_SMEvent).order_by(col(_SMEvent.door_event_id)).limit(limit))
-            ).all()
-        return _TA_SM_EVENTS.dump_json(rows)
-
-    async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
-        assert self._session_factory is not None
-        async with self._session_factory() as s:
-            bookings = (
-                await s.exec(
-                    select(_SMBooking)
-                    .options(selectinload(_SMBooking.charges))  # type: ignore[arg-type]
-                    .order_by(col(_SMBooking.checkout_booking_id))
-                )
-            ).all()
-        return [(b.reference_code, len(b.charges)) for b in bookings]
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         assert self._session_factory is not None

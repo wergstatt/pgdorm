@@ -19,6 +19,7 @@ from typing import Annotated, Any
 import typer
 
 from bench.base import RLS_ROLE
+from bench.dataset import SCALES
 from bench.metrics import ensure_release_pgdorm
 from bench.worker import ALL_SCENARIOS, run_worker
 from pgdorm.testing import PG19_IMAGE, postgres_container
@@ -29,12 +30,13 @@ BASELINE_PATH = REPO_ROOT / "bench" / "results.json"
 EXPECTED_RTTS: dict[str, int] = {
     "pipeline_tx": 1,
     "bulk_insert": 1,
+    "bulk_update": 1,
     "bulk_read_oltp": 1,
-    "api_json": 1,
-    "split_load": 1,
+    "keyset_pagination": 5,
     "staging_merge": 1,
     "rls_tenant_query": 1,
     "nested_json_api": 1,
+    "rich_types_codec": 3,
     "deep_join_graph": 2,
     "point_lookup": 1,
     "workflow_checkin": 2,
@@ -46,6 +48,7 @@ EXPECTED_RTTS: dict[str, int] = {
     "distinct_on_latest": 1,
 }
 MAX_RETAINED_BYTES_PER_ROW = 450.0
+MAX_NESTED_JSON_PEAK_BYTES = 512 * 1024
 MAX_CPU_REGRESSION_RATIO = 1.35
 # Fixed per-query compile/wire dispatch overhead amortized over smaller quick-scale row counts.
 FIXED_CALL_OVERHEAD_INSTR = 1_800_000
@@ -83,12 +86,11 @@ def check_invariants(
             f"({MAX_RETAINED_BYTES_PER_ROW:.0f} B/row)"
         )
 
-    json_peak = int(scenarios["api_json"]["memory"]["peak_py_bytes"])
-    pyd_peak = int(scenarios["api_json"]["pydantic_variant"]["memory"]["peak_py_bytes"])
-    if json_peak >= pyd_peak * 0.5:
+    json_peak = int(scenarios["nested_json_api"]["memory"]["peak_py_bytes"])
+    if json_peak > MAX_NESTED_JSON_PEAK_BYTES:
         errors.append(
-            f"api_json: zero-hydration pool.json() peak heap ({json_peak:,} B) is not <50% "
-            f"of OLTP+Pydantic peak heap ({pyd_peak:,} B)"
+            f"nested_json_api: server-aggregated pool.json() peak heap ({json_peak:,} B) "
+            f"exceeds budget ({MAX_NESTED_JSON_PEAK_BYTES:,} B)"
         )
 
     errors.extend(_check_optional_scenarios(scenarios))
@@ -114,8 +116,8 @@ def _check_variant_rtts(
 def _check_optional_scenarios(scenarios: dict[str, Any]) -> list[str]:
     errors = [
         *_check_variant_rtts(scenarios, "pipeline_tx", "prepared_variant", 1),
+        *_check_variant_rtts(scenarios, "keyset_pagination", "prepared_variant", 5),
         *_check_variant_rtts(scenarios, "workflow_checkin", "prepared_variant", 2),
-        *_check_variant_rtts(scenarios, "api_json", "server_json_variant", 1),
     ]
     if "deep_join_graph" in scenarios:
         stay_shapes = int(scenarios["deep_join_graph"]["plan_hygiene"]["select_sql_shapes"])
@@ -132,15 +134,22 @@ def _check_cpu_against_baseline(scenarios: dict[str, Any], baseline: dict[str, A
     base_scale = baseline["scale"]
     base_sc = baseline["adapters"]["pgdorm"]["scenarios"]
 
+    quick = SCALES["quick"]
     checks = (
         (
             "bulk_read_oltp",
             scenarios["bulk_read_oltp"],
             base_sc["bulk_read_oltp"],
-            500,
+            quick.oltp_rows,
             base_scale["oltp_rows"],
         ),
-        ("api_json", scenarios["api_json"], base_sc["api_json"], 200, base_scale["json_rows"]),
+        (
+            "bulk_update",
+            scenarios["bulk_update"],
+            base_sc["bulk_update"],
+            quick.bulk_update_rows,
+            base_scale.get("bulk_update_rows", 2_000),
+        ),
     )
     for label, cur, base, cur_rows, base_rows in checks:
         cur_instr = cur["work"].get("instructions_median")

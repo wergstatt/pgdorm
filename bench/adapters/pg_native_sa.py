@@ -4,7 +4,9 @@ from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
+import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import (
     BigInteger,
@@ -19,6 +21,8 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Mapped, joinedload, mapped_column, selectinload
 
@@ -30,7 +34,7 @@ from bench.adapters.stay_sa import (
     SaRoomAssignment,
     StaySaBase,
 )
-from bench.dataset import FeedItemInput
+from bench.dataset import AuditEnvelopeInput, EnvelopePayload, FeedItemInput, FeedUpdateInput
 from bench.pg_native_dataset import (
     JobTaskInput,
     TariffQuoteInput,
@@ -72,6 +76,34 @@ class SaBookingCompanion(StaySaBase):
     guest_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("guest.guest_id", ondelete="CASCADE"), index=True, nullable=False
     )
+
+
+class _EnvelopeJsonb(sa.TypeDecorator[Any]):
+    impl = JSONB
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Any) -> Any:
+        if isinstance(value, EnvelopePayload):
+            return value.model_dump()
+        return value
+
+    def process_result_value(self, value: Any, dialect: Any) -> Any:
+        if value is None or isinstance(value, EnvelopePayload):
+            return value
+        return EnvelopePayload.model_validate(value)
+
+
+class SaAuditEnvelope(StaySaBase):
+    __tablename__ = "audit_envelope"
+    __table_args__ = (Index("idx_sa_audit_envelope_src_sev", "source", "severity"),)
+
+    audit_envelope_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    trace_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[int] = mapped_column(Integer, nullable=False)
+    tags: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+    payload: Mapped[EnvelopePayload] = mapped_column(_EnvelopeJsonb, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class _GuestOut(BaseModel):
@@ -273,3 +305,80 @@ class SaNativeMixin:
         )
         async with self._session_factory() as s:
             return list((await s.scalars(stmt)).all())
+
+    async def list_feed_item_ids(self) -> list[int]:
+        assert self._session_factory is not None
+        tbl = self._feed_item_cls.__table__
+        async with self._session_factory() as s:
+            rows = (await s.scalars(select(tbl.c.rate_feed_id).order_by(tbl.c.rate_feed_id))).all()
+        return [int(fid) for fid in rows]
+
+    async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
+        assert self._session_factory is not None
+        dicts = [
+            {
+                "rate_feed_id": u.rate_feed_id,
+                "label": u.label,
+                "rate": u.rate,
+                "active": u.active,
+            }
+            for u in updates
+        ]
+        async with self._session_factory() as s, s.begin():
+            await s.execute(update(self._feed_item_cls), dicts)
+        return len(updates)
+
+    async def keyset_paginate_events(self, pages: int, page_size: int) -> list[int]:
+        assert self._session_factory is not None
+        ev_cls = self._event_cls
+        out: list[int] = []
+        cursor: tuple[datetime, int] | None = None
+        async with self._session_factory() as s:
+            for _ in range(pages):
+                stmt = select(ev_cls)
+                if cursor is not None:
+                    stmt = stmt.where(
+                        sa.tuple_(ev_cls.recorded_at, ev_cls.door_event_id)
+                        < sa.tuple_(cursor[0], cursor[1])
+                    )
+                stmt = stmt.order_by(ev_cls.recorded_at.desc(), ev_cls.door_event_id.desc()).limit(
+                    page_size
+                )
+                batch = list((await s.scalars(stmt)).all())
+                if not batch:
+                    break
+                out.extend(int(r.door_event_id) for r in batch)
+                last = batch[-1]
+                cursor = (last.recorded_at, int(last.door_event_id))
+        return out
+
+    async def clear_audit_envelopes(self) -> None:
+        assert self._session_factory is not None
+        async with self._session_factory() as s, s.begin():
+            await s.execute(delete(SaAuditEnvelope))
+
+    async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
+        assert self._session_factory is not None
+        dicts = [
+            {
+                "trace_id": r.trace_id,
+                "source": r.source,
+                "severity": r.severity,
+                "tags": r.tags,
+                "payload": r.payload,
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ]
+        async with self._session_factory() as s, s.begin():
+            await s.execute(insert(SaAuditEnvelope), dicts)
+        async with self._session_factory() as s:
+            return list(
+                (
+                    await s.scalars(
+                        select(SaAuditEnvelope)
+                        .where(SaAuditEnvelope.source == "desk", SaAuditEnvelope.severity >= 3)
+                        .order_by(SaAuditEnvelope.audit_envelope_id)
+                    )
+                ).all()
+            )

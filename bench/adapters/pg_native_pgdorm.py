@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any
+from uuid import UUID
 
 from pydantic import BaseModel
 
@@ -16,7 +17,13 @@ from bench.adapters.stay_pgdorm import (
     Room,
     RoomAssignment,
 )
-from bench.dataset import EventInput, FeedItemInput
+from bench.dataset import (
+    AuditEnvelopeInput,
+    EnvelopePayload,
+    EventInput,
+    FeedItemInput,
+    FeedUpdateInput,
+)
 from bench.pg_native_dataset import (
     JobTaskInput,
     TariffQuoteInput,
@@ -55,10 +62,25 @@ class BookingCompanion(pgd.Table, schema="public"):
     guest_id: Col[int] = pgd.fk(Guest.guest_id, on_delete=pgd.enums.OnDelete.CASCADE)
 
 
+class AuditEnvelope(pgd.Table, schema="bench_pgdorm"):
+    audit_envelope_id: Col[int] = pgd.pk()
+    trace_id: Col[UUID]
+    source: Col[str]
+    severity: Col[pgd.Int4]
+    tags: Col[list[str]]
+    payload: Col[EnvelopePayload] = pgd.jsonb()
+    created_at: Col[datetime]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Index(cls.source, cls.severity),)
+
+
 PG_NATIVE_TABLES: tuple[type[pgd.Table], ...] = (
     JobTask,
     TariffQuote,
     BookingCompanion,
+    AuditEnvelope,
 )
 
 
@@ -186,3 +208,83 @@ class PgdormNativeMixin:
     async def query_latest_tariffs(self) -> Sequence[Any]:
         assert self._pool is not None
         return await self._pool.all(_LATEST_TARIFF_STMT)
+
+    async def list_feed_item_ids(self) -> list[int]:
+        from bench.adapters.pgdorm_adapter import RateFeed
+
+        assert self._pool is not None
+        rows = await self._pool.scalars(
+            pgd.select(RateFeed)
+            .columns(RateFeed.rate_feed_id)
+            .order_by(RateFeed.rate_feed_id.asc())
+        )
+        return [int(fid) for fid in rows]
+
+    async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
+        from bench.adapters.pgdorm_adapter import RateFeed
+
+        assert self._pool is not None
+        return await self._pool.execute(
+            pgd.update_many(
+                RateFeed,
+                updates,
+                fields=(RateFeed.label, RateFeed.rate, RateFeed.active),
+                by_name=True,
+            )
+        )
+
+    async def keyset_paginate_events(self, pages: int, page_size: int) -> list[int]:
+        from bench.adapters.pgdorm_adapter import DoorEvent
+
+        assert self._pool is not None
+        base = (
+            pgd.select(DoorEvent)
+            .order_by(DoorEvent.recorded_at.desc(), DoorEvent.door_event_id.desc())
+            .limit(page_size)
+        )
+        out: list[int] = []
+        cursor: tuple[datetime, int] | None = None
+        for _ in range(pages):
+            stmt = base if cursor is None else base.seek_after(*cursor)
+            batch = await self._pool.all(stmt)
+            if not batch:
+                break
+            out.extend(int(r.door_event_id) for r in batch)
+            last = batch[-1]
+            cursor = (last.recorded_at, int(last.door_event_id))
+        return out
+
+    async def keyset_paginate_events_prepared(self, pages: int, page_size: int) -> list[int]:
+        from bench.adapters.pgdorm_adapter import _prep_keyset_pair
+
+        assert self._pool is not None
+        prep_first, prep_next = _prep_keyset_pair(page_size)
+        out: list[int] = []
+        cursor: tuple[datetime, int] | None = None
+        for _ in range(pages):
+            batch = (
+                await self._pool.all(prep_first.bind())
+                if cursor is None
+                else await self._pool.all(prep_next.bind(ts=cursor[0], eid=cursor[1]))
+            )
+            if not batch:
+                break
+            out.extend(int(r.door_event_id) for r in batch)
+            last = batch[-1]
+            cursor = (last.recorded_at, int(last.door_event_id))
+        return out
+
+    async def clear_audit_envelopes(self) -> None:
+        assert self._pool is not None
+        await self._pool.execute(
+            pgd.delete(AuditEnvelope).allow_full_table(reason="benchmark reset")
+        )
+
+    async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
+        assert self._pool is not None
+        await self._pool.copy_in(AuditEnvelope, rows, by_name=True)
+        return await self._pool.all(
+            pgd.select(AuditEnvelope)
+            .where((AuditEnvelope.source == "desk") & (AuditEnvelope.severity >= 3))
+            .order_by(AuditEnvelope.audit_envelope_id.asc())
+        )

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, ClassVar
+from uuid import UUID
 
 from iceaxe import (
     DBConnection,
@@ -12,7 +13,9 @@ from iceaxe import (
     PostgresDateTime,
     TableBase,
     UniqueConstraint,
+    and_,
     delete,
+    or_,
     select,
     update,
 )
@@ -28,7 +31,7 @@ from bench.adapters.stay_iceaxe import (
     IxRoom,
     IxRoomAssignment,
 )
-from bench.dataset import FeedItemInput
+from bench.dataset import AuditEnvelopeInput, EnvelopePayload, FeedItemInput, FeedUpdateInput
 from bench.pg_native_dataset import (
     JobTaskInput,
     TariffQuoteInput,
@@ -48,6 +51,10 @@ PG_NATIVE_SCHEMA_DDL: tuple[str, ...] = (
     "guest_id BIGINT NOT NULL REFERENCES guest(guest_id) ON DELETE CASCADE)",
     "CREATE INDEX idx_booking_companion_booking_id ON booking_companion (booking_id)",
     "CREATE INDEX idx_booking_companion_guest_id ON booking_companion (guest_id)",
+    "CREATE TABLE audit_envelope (audit_envelope_id BIGSERIAL PRIMARY KEY, trace_id UUID NOT NULL, "
+    "source TEXT NOT NULL, severity INTEGER NOT NULL, tags TEXT[] NOT NULL, "
+    "payload JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL)",
+    "CREATE INDEX idx_ix_audit_envelope_src_sev ON audit_envelope (source, severity)",
 )
 
 
@@ -90,6 +97,21 @@ class IxBookingCompanion(TableBase, autodetect=False):
         index=True,
         postgres_config=PostgresForeignKey(on_delete="CASCADE"),
     )
+
+
+class IxAuditEnvelope(TableBase, autodetect=False):
+    table_name = "audit_envelope"
+    table_args: ClassVar[list[UniqueConstraint | IndexConstraint]] = [
+        IndexConstraint(columns=["source", "severity"])
+    ]
+
+    audit_envelope_id: int | None = Field(default=None, primary_key=True)
+    trace_id: UUID = Field(explicit_type=ColumnType.UUID)
+    source: str
+    severity: int
+    tags: list[str]
+    payload: Any = Field(explicit_type=ColumnType.JSONB)
+    created_at: datetime = Field(postgres_config=PostgresDateTime(timezone=True))
 
 
 class IxBookingM2mOut(BaseModel):
@@ -255,3 +277,88 @@ class IxNativeMixin:
             .order_by(IxTariffQuote.site_num, "ASC")
             .order_by(IxTariffQuote.effective_at, "DESC")
         )
+
+    async def list_feed_item_ids(self) -> list[int]:
+        assert self._conn is not None
+        rows = await self._conn.exec(
+            select(self._feed_item_cls.rate_feed_id).order_by(self._feed_item_cls.rate_feed_id)
+        )
+        return [int(fid) for fid in rows if fid is not None]
+
+    async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
+        assert self._conn is not None
+        async with self._conn.transaction():
+            existing = {
+                int(item.rate_feed_id or 0): item
+                for item in await self._conn.exec(select(self._feed_item_cls))
+            }
+            to_update = []
+            for u in updates:
+                obj = existing[u.rate_feed_id]
+                obj.label = u.label
+                obj.rate = u.rate
+                obj.active = u.active
+                to_update.append(obj)
+            await self._conn.update(to_update)
+        return len(updates)
+
+    async def keyset_paginate_events(self, pages: int, page_size: int) -> list[int]:
+        from bench.adapters.iceaxe_adapter import _IxEvent
+
+        assert self._conn is not None
+        out: list[int] = []
+        cursor: tuple[datetime, int] | None = None
+        for _ in range(pages):
+            stmt = select(_IxEvent)
+            if cursor is not None:
+                stmt = stmt.where(
+                    or_(
+                        _IxEvent.recorded_at < cursor[0],
+                        and_(
+                            _IxEvent.recorded_at == cursor[0],
+                            _IxEvent.door_event_id < cursor[1],
+                        ),
+                    )
+                )
+            stmt = (
+                stmt.order_by(_IxEvent.recorded_at, "DESC")
+                .order_by(_IxEvent.door_event_id, "DESC")
+                .limit(page_size)
+            )
+            batch = await self._conn.exec(stmt)
+            if not batch:
+                break
+            out.extend(int(r.door_event_id or 0) for r in batch)
+            last = batch[-1]
+            cursor = (last.recorded_at, int(last.door_event_id or 0))
+        return out
+
+    async def clear_audit_envelopes(self) -> None:
+        assert self._conn is not None
+        async with self._conn.transaction():
+            await self._conn.exec(delete(IxAuditEnvelope))
+
+    async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
+        assert self._conn is not None
+        objs = [
+            IxAuditEnvelope(
+                trace_id=r.trace_id,
+                source=r.source,
+                severity=r.severity,
+                tags=r.tags,
+                payload=r.payload,
+                created_at=r.created_at,
+            )
+            for r in rows
+        ]
+        async with self._conn.transaction():
+            await self._conn.insert(objs)
+        out = await self._conn.exec(
+            select(IxAuditEnvelope)
+            .where(and_(IxAuditEnvelope.source == "desk", IxAuditEnvelope.severity >= 3))
+            .order_by(IxAuditEnvelope.audit_envelope_id, "ASC")
+        )
+        for row in out:
+            if not isinstance(row.payload, EnvelopePayload):
+                row.payload = EnvelopePayload.model_validate(row.payload)
+        return out

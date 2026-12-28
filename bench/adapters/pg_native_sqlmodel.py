@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy import (
@@ -13,10 +14,13 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Numeric,
+    Text,
     delete,
     insert,
     update,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import joinedload, selectinload
 from sqlmodel import Field, SQLModel, col, select
@@ -26,6 +30,7 @@ from bench.adapters.pg_native_sa import (
     SaBookingM2mOut,
     _BookingCoreOut,
     _DormOut,
+    _EnvelopeJsonb,
     _GuestOut,
     _PaymentOut,
     _RoomOut,
@@ -36,7 +41,7 @@ from bench.adapters.stay_sqlmodel import (
     SmRoom,
     SmRoomAssignment,
 )
-from bench.dataset import FeedItemInput
+from bench.dataset import AuditEnvelopeInput, FeedItemInput, FeedUpdateInput
 from bench.pg_native_dataset import (
     JobTaskInput,
     TariffQuoteInput,
@@ -92,6 +97,21 @@ class SmBookingCompanion(SQLModel, table=True):
             nullable=False,
         )
     )
+
+
+class SmAuditEnvelope(SQLModel, table=True):
+    __tablename__ = "audit_envelope"
+    __table_args__ = (Index("idx_sm_audit_envelope_src_sev", "source", "severity"),)
+
+    audit_envelope_id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
+    trace_id: UUID = Field(sa_column=Column(PG_UUID(as_uuid=True), nullable=False))
+    source: str
+    severity: int
+    tags: list[str] = Field(sa_column=Column(ARRAY(Text), nullable=False))
+    payload: Any = Field(sa_column=Column(_EnvelopeJsonb, nullable=False))
+    created_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
 
 
 class SmNativeMixin:
@@ -262,3 +282,85 @@ class SmNativeMixin:
         )
         async with self._session_factory() as s:
             return list((await s.exec(stmt)).all())
+
+    async def list_feed_item_ids(self) -> list[int]:
+        assert self._session_factory is not None
+        tbl = self._feed_item_cls.__table__
+        async with self._session_factory() as s:
+            rows = (
+                await s.scalars(sa.select(tbl.c.rate_feed_id).order_by(tbl.c.rate_feed_id))
+            ).all()
+        return [int(fid) for fid in rows]
+
+    async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
+        assert self._session_factory is not None
+        dicts = [
+            {
+                "rate_feed_id": u.rate_feed_id,
+                "label": u.label,
+                "rate": u.rate,
+                "active": u.active,
+            }
+            for u in updates
+        ]
+        async with self._session_factory() as s, s.begin():
+            await s.execute(update(self._feed_item_cls), dicts)
+        return len(updates)
+
+    async def keyset_paginate_events(self, pages: int, page_size: int) -> list[int]:
+        assert self._session_factory is not None
+        ev_cls = self._event_cls
+        out: list[int] = []
+        cursor: tuple[datetime, int] | None = None
+        async with self._session_factory() as s:
+            for _ in range(pages):
+                stmt = select(ev_cls)
+                if cursor is not None:
+                    stmt = stmt.where(
+                        sa.tuple_(col(ev_cls.recorded_at), col(ev_cls.door_event_id))
+                        < sa.tuple_(cursor[0], cursor[1])
+                    )
+                stmt = stmt.order_by(
+                    col(ev_cls.recorded_at).desc(), col(ev_cls.door_event_id).desc()
+                ).limit(page_size)
+                batch = list((await s.exec(stmt)).all())
+                if not batch:
+                    break
+                out.extend(int(r.door_event_id) for r in batch)
+                last = batch[-1]
+                cursor = (last.recorded_at, int(last.door_event_id))
+        return out
+
+    async def clear_audit_envelopes(self) -> None:
+        assert self._session_factory is not None
+        async with self._session_factory() as s, s.begin():
+            await s.execute(delete(SmAuditEnvelope))
+
+    async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
+        assert self._session_factory is not None
+        dicts = [
+            {
+                "trace_id": r.trace_id,
+                "source": r.source,
+                "severity": r.severity,
+                "tags": r.tags,
+                "payload": r.payload,
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ]
+        async with self._session_factory() as s, s.begin():
+            await s.execute(insert(SmAuditEnvelope), dicts)
+        async with self._session_factory() as s:
+            return list(
+                (
+                    await s.exec(
+                        select(SmAuditEnvelope)
+                        .where(
+                            col(SmAuditEnvelope.source) == "desk",
+                            col(SmAuditEnvelope.severity) >= 3,
+                        )
+                        .order_by(col(SmAuditEnvelope.audit_envelope_id))
+                    )
+                ).all()
+            )
