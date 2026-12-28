@@ -1,6 +1,7 @@
 """Entry points (`inspect_compiled_coverage`, `attach_compiled_probe`) for SQL AST coverage."""
 
 from collections.abc import Iterable, Mapping
+from functools import lru_cache
 from typing import Protocol, runtime_checkable
 
 from pgdorm.query._ast import (
@@ -68,6 +69,30 @@ class _CoverageSpecProto(Protocol):
     def shortcut_dml(self) -> bool: ...
 
 
+@lru_cache(maxsize=64)
+def _build_null_context_cached(
+    raw_nn: tuple[tuple[str, tuple[str, ...]], ...],
+    raw_rc: tuple[tuple[str, tuple[str, ...]], ...],
+    raw_sf: tuple[tuple[str, object], ...],
+    strict: bool,
+) -> tuple[NullContext, frozenset[str], bool]:
+    nn_map = {str(tbl): frozenset(cols) for tbl, cols in raw_nn}
+    rc_map = {str(tbl): frozenset(cols) for tbl, cols in raw_rc}
+    sf_set = frozenset(str(name).lower() for name, _ in raw_sf)
+    return NullContext(not_null_cols=nn_map, range_cols=rc_map), sf_set, strict
+
+
+def _try_cached_null_context(
+    raw_nn: object, raw_rc: object, raw_sf: object, strict: bool
+) -> tuple[NullContext, frozenset[str], bool] | None:
+    if not (isinstance(raw_nn, tuple) and isinstance(raw_rc, tuple) and isinstance(raw_sf, tuple)):
+        return None
+    try:
+        return _build_null_context_cached(raw_nn, raw_rc, raw_sf, strict)
+    except TypeError:
+        return None
+
+
 def _build_null_context(spec: object) -> tuple[NullContext, frozenset[str], bool]:
     if isinstance(spec, Mapping):
         raw_nn = spec.get("not_null_cols", ()) or ()
@@ -79,6 +104,8 @@ def _build_null_context(spec: object) -> tuple[NullContext, frozenset[str], bool
         raw_rc = spec.range_cols
         raw_sf = spec.safe_functions
         strict = spec.strict
+        if (cached := _try_cached_null_context(raw_nn, raw_rc, raw_sf, strict)) is not None:
+            return cached
     else:
         raw_nn, raw_rc, raw_sf, strict = (), (), (), False
 

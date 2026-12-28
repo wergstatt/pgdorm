@@ -520,3 +520,39 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
     assert q_cov_zero.hit_mask == 0b10
     assert q_cov_zero.hit_counts == (0, 1)
     assert missing_zero == ["ops.room.p_select: missing `allowed` row"]
+
+    # _build_null_context caches hashable tuple specs and falls back on unhashable inner lists
+    hashable_spec = SimpleNamespace(
+        not_null_cols=(("public.t", ("a",)),),
+        range_cols=(),
+        safe_functions=(("Lower", True),),
+        strict=False,
+        shortcut_dml=False,
+    )
+    ctx_a, sf_a, _ = ext_mod._build_null_context(hashable_spec)
+    ctx_b, sf_b, _ = ext_mod._build_null_context(hashable_spec)
+    assert ctx_a is ctx_b
+    assert sf_a == frozenset({"lower"})
+    assert sf_a is sf_b
+    unhashable_spec = SimpleNamespace(
+        not_null_cols=(("public.t", ["a"]),),
+        range_cols=(),
+        safe_functions=(("Upper", True),),
+        strict=True,
+        shortcut_dml=False,
+    )
+    ctx_u, sf_u, strict_u = ext_mod._build_null_context(unhashable_spec)
+    assert ctx_u.not_null_cols == {"public.t": frozenset({"a"})}
+    assert sf_u == frozenset({"upper"})
+    assert strict_u is True
+    list_spec = SimpleNamespace(
+        not_null_cols=[("public.t", ("b",))],
+        range_cols=[],
+        safe_functions=[],
+        strict=False,
+        shortcut_dml=False,
+    )
+    ctx_l, sf_l, strict_l = ext_mod._build_null_context(list_spec)
+    assert ctx_l.not_null_cols == {"public.t": frozenset({"b"})}
+    assert sf_l == frozenset()
+    assert strict_l is False
