@@ -301,7 +301,6 @@ _COMPATIBLE_OID_GROUPS: tuple[frozenset[int], ...] = (
     frozenset({20, 21, 23, 24, 26, 28, 29, 2202, 2203, 2204, 2205, 2206, 5069, 6437}),
     frozenset({700, 701}),
     frozenset({114, 3802}),
-    frozenset({1114, 1184}),
     frozenset({650, 869}),
     frozenset({1560, 1562}),
     frozenset({22, 30, 1005, 1007, 1011, 1016, 1028, 6442}),

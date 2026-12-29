@@ -3,7 +3,12 @@
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
-from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name, oids_compatible
+from pgdorm.runtime._primitives._codecs_oids import (
+    OID_TIMESTAMP,
+    OID_TIMESTAMPTZ,
+    oid_for_pg_type_name,
+    oids_compatible,
+)
 
 
 @runtime_checkable
@@ -66,6 +71,14 @@ def require_slot_setter(cls: type[object], name: str) -> Callable[[object, objec
     return setter
 
 
+def _timestamp_drift_hint(expected_oid: int, live_oid: int) -> str:
+    if expected_oid == OID_TIMESTAMPTZ and live_oid == OID_TIMESTAMP:
+        return "; use Col[pgd.types.Timestamp] for timestamp without time zone columns"
+    if expected_oid == OID_TIMESTAMP and live_oid == OID_TIMESTAMPTZ:
+        return "; use Col[datetime] instead of pgd.types.Timestamp for timestamptz columns"
+    return ""
+
+
 def check_column_oid_drift(
     owner_cls: type[object], col_name: str, col_obj: object, live_oid: int
 ) -> None:
@@ -79,7 +92,8 @@ def check_column_oid_drift(
         return
     expected_oid = oid_for_pg_type_name(pg_type)
     if not oids_compatible(expected_oid, live_oid):
+        hint = _timestamp_drift_hint(expected_oid, live_oid)
         raise ValueError(
             f'Schema drift hydrating column "{col_name}" on {owner_cls.__name__}: '
-            f"expected {pg_type} (OID {expected_oid}), got OID {live_oid}"
+            f"expected {pg_type} (OID {expected_oid}), got OID {live_oid}{hint}"
         )
