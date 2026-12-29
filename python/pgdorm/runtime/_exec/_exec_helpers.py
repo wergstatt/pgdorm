@@ -2,10 +2,9 @@
 
 import inspect
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from pgdorm.model import MultipleResultsError, NoResultError, Table, TableAlias
+from pgdorm.model import MultipleResultsError, Table, TableAlias
 from pgdorm.query import (
     BoundQuery,
     CompiledQuery,
@@ -23,9 +22,17 @@ from pgdorm.query import (
     WriteWithQuery,
 )
 from pgdorm.runtime._exec._compile_wire import make_set_config_stmt, rollback_if_in_tx
-from pgdorm.runtime._primitives import ExplainOptions, OnCommitError, WireStmt
+from pgdorm.runtime._primitives import (
+    ExplainOptions,
+    MissingErrorArg,
+    OnCommitError,
+    QueryErrorContext,
+    WireStmt,
+    build_missing_error,
+    format_cardinality_msg,
+    require_cardinality,
+)
 
-type MissingErrorArg = type[BaseException] | Callable[[], BaseException] | None
 type OnCommitCb = Callable[[], object | Awaitable[object]]
 
 
@@ -47,13 +54,6 @@ async def run_on_commit_callbacks(cbs: list[OnCommitCb]) -> None:
             errors.append(exc)
     if errors:
         raise OnCommitError("One or more tx.on_commit() callbacks failed", errors)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class QueryErrorContext:
-    table: str | None = None
-    tag: str | None = None
-    shape_hash: int | None = None
 
 
 def _pg_table_name(candidate: object) -> str | None:
@@ -112,26 +112,26 @@ def extract_query_error_context(
     return QueryErrorContext(table=tbl_name, tag=tag, shape_hash=shape_hash)
 
 
-def _format_lookup_msg(expected: str, count: int, ctx: QueryErrorContext) -> str:
-    parts = [f"Expected {expected}"]
-    if ctx.table:
-        parts.append(f"from '{ctx.table}'")
-    if ctx.tag:
-        parts.append(f"[tag={ctx.tag}]")
-    return " ".join(parts) + f", got {count}"
-
-
-def _build_missing_error(msg: str, ctx: QueryErrorContext, error: MissingErrorArg) -> BaseException:
-    if error is None:
-        return NoResultError(msg, tag=ctx.tag, table=ctx.table, shape_hash=ctx.shape_hash)
-    if isinstance(error, type) and issubclass(error, BaseException):
-        return error(msg)
-    if callable(error):
-        exc = error()
-        if not isinstance(exc, BaseException):
-            raise TypeError(f"error= factory must return a BaseException, got {type(exc).__name__}")
-        return exc
-    raise TypeError(f"error= expects an exception class or callable, got {type(error).__name__}")
+def resolve_query_error_context(
+    stmt: Executable[object] | PreparedQuery[object] | None = None,
+    *,
+    compiled: CompiledQuery | None = None,
+    op_tag: str | None = None,
+    shape_hash: int | None = None,
+) -> QueryErrorContext:
+    """Resolve full QueryErrorContext from statement AST plus compiled metadata."""
+    eff_hash = (
+        shape_hash
+        if shape_hash is not None
+        else (compiled.shape_hash if compiled is not None else None)
+    )
+    eff_tag = op_tag if op_tag is not None else (compiled.op_tag if compiled is not None else None)
+    if stmt is None:
+        return QueryErrorContext(tag=eff_tag, shape_hash=eff_hash)
+    ctx = extract_query_error_context(stmt, shape_hash=eff_hash)
+    if eff_tag is not None and ctx.tag is None:
+        return QueryErrorContext(table=ctx.table, tag=eff_tag, shape_hash=ctx.shape_hash)
+    return ctx
 
 
 def pick_one[T](
@@ -140,18 +140,8 @@ def pick_one[T](
     ctx: QueryErrorContext | None = None,
     error: MissingErrorArg = None,
 ) -> T:
-    eff = ctx or QueryErrorContext()
-    count = len(rows)
-    if count == 1:
-        return rows[0]
-    if count > 1:
-        raise MultipleResultsError(
-            _format_lookup_msg("exactly 1 row", count, eff),
-            tag=eff.tag,
-            table=eff.table,
-            shape_hash=eff.shape_hash,
-        )
-    raise _build_missing_error(_format_lookup_msg("exactly 1 row", 0, eff), eff, error)
+    require_cardinality(len(rows), allow_none=False, ctx=ctx, error=error)
+    return rows[0]
 
 
 def pick_one_or_none[T](
@@ -159,17 +149,8 @@ def pick_one_or_none[T](
     *,
     ctx: QueryErrorContext | None = None,
 ) -> T | None:
-    eff = ctx or QueryErrorContext()
-    count = len(rows)
-    if count == 0:
+    if not require_cardinality(len(rows), allow_none=True, ctx=ctx):
         return None
-    if count > 1:
-        raise MultipleResultsError(
-            _format_lookup_msg("at most 1 row", count, eff),
-            tag=eff.tag,
-            table=eff.table,
-            shape_hash=eff.shape_hash,
-        )
     return rows[0]
 
 
@@ -182,7 +163,7 @@ def translate_json_lookup_error(
     eff = ctx or QueryErrorContext()
     raw = str(exc)
     if "got 0" in raw or "0 row" in raw:
-        return _build_missing_error(_format_lookup_msg("1 row", 0, eff), eff, error)
+        return build_missing_error(format_cardinality_msg("1 row", 0, eff), eff, error)
     return MultipleResultsError(
         raw,
         tag=eff.tag,

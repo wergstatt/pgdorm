@@ -380,8 +380,12 @@ async def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     assert merged[0][1](3) == 8
     assert hyd.hydrate_table_from_tuples(object, [], ()) == []
     assert (
-        re_mod._check_single_raw_rows(
-            0, allow_none=True, compiled=pgd.compile(pgd.select_expr(pgd.lit(1)))
+        re_mod.require_cardinality(
+            0,
+            allow_none=True,
+            ctx=re_mod.resolve_query_error_context(
+                compiled=pgd.compile(pgd.select_expr(pgd.lit(1)))
+            ),
         )
         is False
     )

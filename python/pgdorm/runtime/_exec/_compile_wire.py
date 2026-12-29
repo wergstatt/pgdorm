@@ -13,8 +13,8 @@ from pgdorm.runtime._primitives import (
     RowFactoryBuilder,
     WireStmt,
     WireStmtResult,
-    oid_for_pg_type_name,
     reraise_wire_error,
+    resolve_param_oids,
 )
 
 _ISOLATION_SQL: dict[IsolationLevel, str] = {
@@ -93,26 +93,11 @@ def compiled_to_wire(
     row_factory_builder: RowFactoryBuilder | None = None,
 ) -> WireStmt:
     params_in = compiled.params
-    param_types = compiled.param_types
-    param_oids_raw = compiled.param_oids
-    oids: list[int] = []
-
-    for i in range(len(params_in)):
-        oid = param_oids_raw[i] if i < len(param_oids_raw) else 0
-        if oid == 0 and i < len(param_types):
-            oid = oid_for_pg_type_name(param_types[i])
-        oids.append(oid)
-
-    raw_rf: tuple[int, ...] = tuple(compiled.result_formats)
-    if len(raw_rf) > 1 and (
-        compiled.sql.startswith("SELECT row_to_json(_pgdorm_j)")
-        or compiled.sql.startswith("SELECT coalesce(json_agg(row_to_json(_pgdorm_j))")
-    ):
-        raw_rf = ()
+    raw_rf: tuple[int, ...] = () if compiled.is_server_json else tuple(compiled.result_formats)
     return WireStmt(
         sql=compiled.sql,
         params=tuple(params_in),
-        param_oids=tuple(oids),
+        param_oids=resolve_param_oids(len(params_in), compiled.param_oids, compiled.param_types),
         result_binary=True,
         result_formats=raw_rf,
         op_tag=None if silent else compiled.op_tag,

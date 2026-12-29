@@ -1,8 +1,11 @@
 """PostgreSQL 18/19 built-in type OID registry for binary wire encoding & decoding."""
 
+from collections.abc import Sequence
 from functools import lru_cache
 
 from pgdorm._compat import frozendict
+
+STALE_PLAN_SQLSTATES: frozenset[str] = frozenset({"0A000", "26000"})
 
 OID_BOOL = 16
 OID_BYTEA = 17
@@ -317,6 +320,25 @@ def oid_for_pg_type_name(pg_type: str) -> int:
     if paren > 0:
         norm = norm[:paren].strip()
     return TYPE_NAME_TO_OID.get(norm, 0)
+
+
+def resolve_param_oids(
+    param_count: int,
+    param_oids: Sequence[int],
+    param_types: Sequence[str],
+) -> tuple[int, ...]:
+    """Resolve PostgreSQL parameter OIDs using pre-collected OIDs with type-name fallback."""
+    if param_count == 0:
+        return ()
+    if len(param_oids) == param_count and all(param_oids):
+        return param_oids if isinstance(param_oids, tuple) else tuple(param_oids)
+    n_oids = len(param_oids)
+    n_types = len(param_types)
+    return tuple(
+        (param_oids[i] if i < n_oids else 0)
+        or (oid_for_pg_type_name(param_types[i]) if i < n_types else 0)
+        for i in range(param_count)
+    )
 
 
 _COMPATIBLE_OID_GROUPS: tuple[frozenset[int], ...] = (

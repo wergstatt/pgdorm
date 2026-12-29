@@ -253,7 +253,9 @@ class _ReadExecutor:
         tbl, stmt, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
         res = await self._exec_query(stmt, compiled)
         rows = hydrate_rows(res.rows, res.columns, target=tbl)
-        return check_one_or_none(rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
+        return check_one_or_none(
+            rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash, stmt=stmt
+        )
 
     @overload
     async def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> T | None: ...

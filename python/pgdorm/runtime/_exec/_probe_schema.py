@@ -14,7 +14,7 @@ from pgdorm.runtime._primitives import (
     PoolEngine,
     WireStmt,
     WireStmtResult,
-    oid_for_pg_type_name,
+    resolve_param_oids,
 )
 from pgdorm.runtime._sql_cov import (
     SqlBranch,
@@ -50,18 +50,12 @@ _PG_PROC_SQL = (
 def encode_probe_wire(probe: PreparedProbe) -> WireStmt:
     probe_sql = probe.probe_sql or ""
     params_in = probe.probe_params
-    param_types = probe.probe_param_types
-    param_oids_raw = probe.probe_param_oids
-    oids: list[int] = []
-    for i in range(len(params_in)):
-        oid = param_oids_raw[i] if i < len(param_oids_raw) else 0
-        if oid == 0 and i < len(param_types):
-            oid = oid_for_pg_type_name(param_types[i])
-        oids.append(oid)
     return WireStmt(
         sql=probe_sql,
         params=tuple(params_in),
-        param_oids=tuple(oids),
+        param_oids=resolve_param_oids(
+            len(params_in), probe.probe_param_oids, probe.probe_param_types
+        ),
         result_binary=True,
         cacheable=False,
         silent=True,

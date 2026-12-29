@@ -50,6 +50,7 @@ class CompiledQuery:
     param_binders: tuple[SlotBinder | None, ...] = ()
     custom_tags: tuple[str, ...] = ()
     is_template: bool = False
+    is_server_json: bool = False
     result_formats: list[int] = field(default_factory=list)
 
     def wrap_server_json(self, single: bool, *, include_secrets: bool = False) -> CompiledQuery:

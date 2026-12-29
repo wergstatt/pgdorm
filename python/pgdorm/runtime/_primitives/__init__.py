@@ -2,7 +2,9 @@
 
 from pgdorm.runtime._primitives._codecs_oids import (
     BINARY_CAPABLE_OIDS,
+    STALE_PLAN_SQLSTATES,
     oid_for_pg_type_name,
+    resolve_param_oids,
 )
 from pgdorm.runtime._primitives._describe import (
     DescribedColumn,
@@ -109,6 +111,13 @@ from pgdorm.runtime._primitives._partition_verify import (
     partition_bounds_match,
     verify_partition_rows,
 )
+from pgdorm.runtime._primitives._pipe_handle import (
+    MissingErrorArg,
+    QueryErrorContext,
+    build_missing_error,
+    format_cardinality_msg,
+    require_cardinality,
+)
 from pgdorm.runtime._primitives._shortcuts import (
     PipeHandle,
     build_advisory_lock_stmt,
@@ -150,6 +159,7 @@ from pgdorm.runtime._primitives._wire_types import (
 __all__ = [
     "BINARY_CAPABLE_OIDS",
     "MISSING_ARG",
+    "STALE_PLAN_SQLSTATES",
     "AdminShutdownError",
     "AdvisoryLockKey",
     "AfterConnectHook",
@@ -177,6 +187,7 @@ __all__ = [
     "KeyedFixpointResult",
     "LocalSettings",
     "LockNotAvailableError",
+    "MissingErrorArg",
     "NPlusOnePattern",
     "NotNullViolationError",
     "Notification",
@@ -200,6 +211,7 @@ __all__ = [
     "PreparedVerifyReport",
     "QueryCanceledError",
     "QueryDescription",
+    "QueryErrorContext",
     "RawDescribeOutcome",
     "RawListener",
     "RawNotification",
@@ -230,6 +242,7 @@ __all__ = [
     "build_delete_stmt",
     "build_insert_many_stmt",
     "build_insert_stmt",
+    "build_missing_error",
     "build_notify_stmt",
     "build_payload_decoder",
     "build_table_tuple_hydrator",
@@ -243,6 +256,7 @@ __all__ = [
     "encode_notify_payload",
     "engine_version",
     "extract_scalar_row",
+    "format_cardinality_msg",
     "format_search_path",
     "hydrate_decoded_rows",
     "hydrate_rows",
@@ -262,11 +276,13 @@ __all__ = [
     "prepare_exists_query",
     "prepare_get_query",
     "redact_dsn",
+    "require_cardinality",
     "require_channel",
     "reraise_commit_error",
     "reraise_wire_error",
     "resolve_listen",
     "resolve_notify",
+    "resolve_param_oids",
     "rows_to_json_bytes",
     "stream_query_batches",
     "table_row_factory_for_target",

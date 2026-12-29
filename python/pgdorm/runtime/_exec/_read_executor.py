@@ -5,7 +5,6 @@ from collections.abc import Sequence
 from typing import cast, overload
 
 from pgdorm.enums import JsonMode
-from pgdorm.model import MultipleResultsError, NoResultError
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
@@ -19,10 +18,10 @@ from pgdorm.runtime._exec._compile_wire import (
 )
 from pgdorm.runtime._exec._exec_helpers import (
     MissingErrorArg,
-    QueryErrorContext,
-    extract_query_error_context,
     pick_one,
     pick_one_or_none,
+    require_cardinality,
+    resolve_query_error_context,
 )
 from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_on_conn
 from pgdorm.runtime._primitives import (
@@ -60,13 +59,7 @@ def check_one[T](
     stmt: Executable[object] | PreparedQuery[object] | None = None,
     error: MissingErrorArg = None,
 ) -> T:
-    ctx = (
-        extract_query_error_context(stmt, shape_hash=shape_hash)
-        if stmt is not None
-        else QueryErrorContext(tag=op_tag, shape_hash=shape_hash)
-    )
-    if op_tag is not None and ctx.tag is None:
-        ctx = QueryErrorContext(table=ctx.table, tag=op_tag, shape_hash=ctx.shape_hash)
+    ctx = resolve_query_error_context(stmt, op_tag=op_tag, shape_hash=shape_hash)
     return pick_one(rows, ctx=ctx, error=error)
 
 
@@ -77,13 +70,7 @@ def check_one_or_none[T](
     shape_hash: int | None = None,
     stmt: Executable[object] | PreparedQuery[object] | None = None,
 ) -> T | None:
-    ctx = (
-        extract_query_error_context(stmt, shape_hash=shape_hash)
-        if stmt is not None
-        else QueryErrorContext(tag=op_tag, shape_hash=shape_hash)
-    )
-    if op_tag is not None and ctx.tag is None:
-        ctx = QueryErrorContext(table=ctx.table, tag=op_tag, shape_hash=ctx.shape_hash)
+    ctx = resolve_query_error_context(stmt, op_tag=op_tag, shape_hash=shape_hash)
     return pick_one_or_none(rows, ctx=ctx)
 
 
@@ -193,23 +180,9 @@ async def _run_server_json(
             local_settings=local_settings,
             raw_json=True,
         )
-    return _extract_server_json(res, single=single, allow_none=allow_none, compiled=compiled)
-
-
-def _check_single_raw_rows(count: int, *, allow_none: bool, compiled: CompiledQuery) -> bool:
-    if count > 1:
-        raise MultipleResultsError(
-            f"Expected {'at most' if allow_none else 'exactly'} 1 row, got {count}",
-            tag=compiled.op_tag,
-            shape_hash=compiled.shape_hash,
-        )
-    if count == 0:
-        if allow_none:
-            return False
-        raise NoResultError(
-            "Expected exactly 1 row, got 0", tag=compiled.op_tag, shape_hash=compiled.shape_hash
-        )
-    return True
+    return _extract_server_json(
+        res, single=single, allow_none=allow_none, compiled=compiled, stmt=stmt
+    )
 
 
 async def run_pool_json(
@@ -244,8 +217,10 @@ async def run_pool_json(
         local_settings=local_settings,
         client_json=(target is None),
     )
-    if single and not _check_single_raw_rows(
-        len(res.rows), allow_none=allow_none, compiled=compiled
+    if single and not require_cardinality(
+        len(res.rows),
+        allow_none=allow_none,
+        ctx=resolve_query_error_context(stmt, compiled=compiled),
     ):
         return None
     return rows_to_json_bytes(
@@ -282,21 +257,19 @@ def _extract_server_json(
     single: bool,
     allow_none: bool,
     compiled: CompiledQuery,
+    stmt: Executable[object] | PreparedQuery[object] | None = None,
 ) -> bytes | None:
-    if single and len(res.rows) > 1:
-        raise MultipleResultsError(
-            f"Expected {'at most' if allow_none else 'exactly'} 1 row, got {len(res.rows)}",
-            tag=compiled.op_tag,
-            shape_hash=compiled.shape_hash,
-        )
+    ctx = resolve_query_error_context(stmt, compiled=compiled)
+    if single:
+        if len(res.rows) > 1:
+            require_cardinality(len(res.rows), allow_none=allow_none, ctx=ctx)
+        raw_bytes = _read_first_json_cell(res)
+        if raw_bytes is not None:
+            return raw_bytes
+        require_cardinality(0, allow_none=allow_none, ctx=ctx)
+        return None
     raw_bytes = _read_first_json_cell(res)
-    if raw_bytes is not None:
-        return raw_bytes
-    if single and not allow_none:
-        raise NoResultError(
-            "Expected exactly 1 row, got 0", tag=compiled.op_tag, shape_hash=compiled.shape_hash
-        )
-    return None if single else b"[]"
+    return raw_bytes if raw_bytes is not None else b"[]"
 
 
 def build_explain_sql(compiled_sql: str, options: ExplainOptions) -> str:

@@ -1,6 +1,7 @@
 """Deferred pipeline handle (`PipeHandle`) and 1-column scalar extraction helper."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import cast, overload
 
 from pgdorm.model import (
@@ -10,7 +11,14 @@ from pgdorm.model import (
     QueryBuildError,
 )
 
-type _MissingErr = type[BaseException] | Callable[[], BaseException] | None
+type MissingErrorArg = type[BaseException] | Callable[[], BaseException] | None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class QueryErrorContext:
+    table: str | None = None
+    tag: str | None = None
+    shape_hash: int | None = None
 
 
 @overload
@@ -29,25 +37,18 @@ def extract_scalar_row(row: object) -> object:
     return row[0]
 
 
-def _format_card_msg(expected: str, count: int, table: str | None, tag: str | None) -> str:
+def format_cardinality_msg(expected: str, count: int, ctx: QueryErrorContext) -> str:
     parts = [f"Expected {expected}"]
-    if table:
-        parts.append(f"from '{table}'")
-    if tag:
-        parts.append(f"[tag={tag}]")
+    if ctx.table:
+        parts.append(f"from '{ctx.table}'")
+    if ctx.tag:
+        parts.append(f"[tag={ctx.tag}]")
     return " ".join(parts) + f", got {count}"
 
 
-def _make_missing_exc(
-    msg: str,
-    *,
-    table: str | None,
-    tag: str | None,
-    shape_hash: int | None,
-    error: _MissingErr,
-) -> BaseException:
+def build_missing_error(msg: str, ctx: QueryErrorContext, error: MissingErrorArg) -> BaseException:
     if error is None:
-        return NoResultError(msg, tag=tag, table=table, shape_hash=shape_hash)
+        return NoResultError(msg, tag=ctx.tag, table=ctx.table, shape_hash=ctx.shape_hash)
     if isinstance(error, type) and issubclass(error, BaseException):
         return error(msg)
     if callable(error):
@@ -56,6 +57,30 @@ def _make_missing_exc(
             raise TypeError(f"error= factory must return a BaseException, got {type(exc).__name__}")
         return exc
     raise TypeError(f"error= expects an exception class or callable, got {type(error).__name__}")
+
+
+def require_cardinality(
+    count: int,
+    *,
+    allow_none: bool,
+    ctx: QueryErrorContext | None = None,
+    error: MissingErrorArg = None,
+) -> bool:
+    """Validate 1-row cardinality; return True for 1, False for 0 if allow_none, else raise."""
+    if count == 1:
+        return True
+    eff = ctx or QueryErrorContext()
+    if count == 0:
+        if allow_none:
+            return False
+        raise build_missing_error(format_cardinality_msg("exactly 1 row", 0, eff), eff, error)
+    expected = "at most 1 row" if allow_none else "exactly 1 row"
+    raise MultipleResultsError(
+        format_cardinality_msg(expected, count, eff),
+        tag=eff.tag,
+        table=eff.table,
+        shape_hash=eff.shape_hash,
+    )
 
 
 class PipeHandle[T]:
@@ -128,38 +153,27 @@ class PipeHandle[T]:
         self._require_flushed()
         return list(self._rows)
 
-    def one(self, *, error: _MissingErr = None) -> T:
+    def _error_ctx(self) -> QueryErrorContext:
+        return QueryErrorContext(table=self._table, tag=self._tag, shape_hash=self._shape_hash)
+
+    def one(self, *, error: MissingErrorArg = None) -> T:
         self._require_flushed()
-        if len(self._rows) == 0:
-            msg = _format_card_msg("exactly 1 row", 0, self._table, self._tag)
-            raise _make_missing_exc(
-                msg, table=self._table, tag=self._tag, shape_hash=self._shape_hash, error=error
-            )
-        if len(self._rows) > 1:
-            msg = _format_card_msg("exactly 1 row", len(self._rows), self._table, self._tag)
-            raise MultipleResultsError(
-                msg, tag=self._tag, table=self._table, shape_hash=self._shape_hash
-            )
+        require_cardinality(len(self._rows), allow_none=False, ctx=self._error_ctx(), error=error)
         return self._rows[0]
 
     def one_or_none(self) -> T | None:
         self._require_flushed()
-        if len(self._rows) == 0:
+        if not require_cardinality(len(self._rows), allow_none=True, ctx=self._error_ctx()):
             return None
-        if len(self._rows) > 1:
-            msg = _format_card_msg("at most 1 row", len(self._rows), self._table, self._tag)
-            raise MultipleResultsError(
-                msg, tag=self._tag, table=self._table, shape_hash=self._shape_hash
-            )
         return self._rows[0]
 
     @overload
-    def scalar[S](self: PipeHandle[tuple[S]], *, error: _MissingErr = None) -> S: ...
+    def scalar[S](self: PipeHandle[tuple[S]], *, error: MissingErrorArg = None) -> S: ...
 
     @overload
-    def scalar(self, *, error: _MissingErr = None) -> T: ...
+    def scalar(self, *, error: MissingErrorArg = None) -> T: ...
 
-    def scalar(self, *, error: _MissingErr = None) -> object:
+    def scalar(self, *, error: MissingErrorArg = None) -> object:
         row = self.one(error=error)
         return row if self._unwrap_scalar else extract_scalar_row(row)
 

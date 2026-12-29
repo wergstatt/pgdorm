@@ -13,7 +13,7 @@ from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import PoolMode
 from pgdorm.model import PgdormError
-from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
+from pgdorm.runtime._primitives._codecs_oids import resolve_param_oids
 from pgdorm.runtime._primitives._driver_conn import PgConnection, PgConnOptions
 from pgdorm.runtime._primitives._driver_listener import RawListener
 from pgdorm.runtime._primitives._errors import (
@@ -84,16 +84,10 @@ def compiled_to_silent_wire(compiled: object) -> WireStmt:
     params_in = compiled.params if isinstance(compiled, _HasParamsProto) else ()
     param_types = compiled.param_types if isinstance(compiled, _HasParamTypesProto) else ()
     param_oids_raw = compiled.param_oids if isinstance(compiled, _HasParamOidsProto) else ()
-    oids_list: list[int] = []
-    for i in range(len(params_in)):
-        oid = param_oids_raw[i] if i < len(param_oids_raw) else 0
-        if oid == 0 and i < len(param_types):
-            oid = oid_for_pg_type_name(param_types[i])
-        oids_list.append(oid)
     return WireStmt(
         sql=sql,
         params=tuple(params_in),
-        param_oids=tuple(oids_list),
+        param_oids=resolve_param_oids(len(params_in), param_oids_raw, param_types),
         result_binary=True,
         cacheable=False,
         silent=True,

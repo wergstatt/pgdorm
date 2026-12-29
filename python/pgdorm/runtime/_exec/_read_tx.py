@@ -19,6 +19,8 @@ from pgdorm.runtime._exec._exec_api import _MISSING, _ReadExecutor
 from pgdorm.runtime._exec._exec_helpers import (
     OnCommitCb,
     close_active_stream,
+    require_cardinality,
+    resolve_query_error_context,
     run_on_commit_callbacks,
     validate_tx_explain_options,
     wrap_tx_timeout_batch,
@@ -26,8 +28,6 @@ from pgdorm.runtime._exec._exec_helpers import (
 from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_in_tx
 from pgdorm.runtime._exec._read_executor import (
     _extract_server_json,
-    check_one,
-    check_one_or_none,
     run_tx_explain_on_conn,
 )
 from pgdorm.runtime._exec._read_pipeline import ReadPipeline
@@ -302,18 +302,16 @@ class ReadTransaction(_ReadExecutor):
                 compiled, stmt=stmt, wire_compiled=compiled.wrap_server_json(single=single)
             )
             return _extract_server_json(
-                res, single=single, allow_none=allow_none, compiled=compiled
+                res, single=single, allow_none=allow_none, compiled=compiled, stmt=stmt
             )
         target = hydration_target(stmt)
         res = await self._execute_compiled(compiled, stmt=stmt, client_json=(target is None))
-        if single and allow_none:
-            if (
-                check_one_or_none(res.rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
-                is None
-            ):
-                return None
-        elif single:
-            check_one(res.rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
+        if single and not require_cardinality(
+            len(res.rows),
+            allow_none=allow_none,
+            ctx=resolve_query_error_context(stmt, compiled=compiled),
+        ):
+            return None
         return rows_to_json_bytes(
             res.rows,
             res.columns,

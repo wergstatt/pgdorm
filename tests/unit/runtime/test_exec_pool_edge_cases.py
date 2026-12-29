@@ -207,6 +207,7 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
         shape_hash = 1
         cacheable = True
         requires_pg19 = False
+        is_server_json = True
 
     assert _exec_cw.compiled_to_wire(cast(Any, _FakeCompiled())).result_formats == ()
 
@@ -272,7 +273,7 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
 
     ctx = _exec_hlp.extract_query_error_context(pg.select_expr(pg.lit(1)))
     assert (ctx.table, ctx.tag) == (None, None)
-    assert _exec_hlp._format_lookup_msg("1 row", 0, ctx) == "Expected 1 row, got 0"
+    assert _exec_hlp.format_cardinality_msg("1 row", 0, ctx) == "Expected 1 row, got 0"
 
     class _Op:
         def __init__(self, t_ms: int | None) -> None:

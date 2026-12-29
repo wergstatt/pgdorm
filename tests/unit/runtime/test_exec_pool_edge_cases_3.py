@@ -161,7 +161,11 @@ async def test_read_write_executor_and_pool_branches() -> None:
 
     assert _exec_re.hydrate_result(empty_res(), cast(Any, _Carrier())) == []
     with pytest.raises(MultipleResultsError):
-        _exec_re._check_single_raw_rows(2, allow_none=False, compiled=compiled)
+        _exec_re.require_cardinality(
+            2,
+            allow_none=False,
+            ctx=_exec_re.resolve_query_error_context(q, compiled=compiled),
+        )
     with pytest.raises(TypeError, match="JsonMode"):
         await _exec_re.run_pool_json(FakeEngine(), q, compiled, mode="bad")  # ty: ignore[invalid-argument-type]
     assert _exec_re._read_first_json_cell(empty_res()) is None

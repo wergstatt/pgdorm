@@ -538,6 +538,7 @@ def _compile_nested_select_json(
         param_oids=tuple(writer.param_oids),
         custom_tags=c_tags,
         shape_hash=compute_shape_hash(wrapped, p_types, custom_tags=c_tags),
+        is_server_json=True,
         result_formats=[],
     )
 
@@ -580,6 +581,7 @@ def _wrap_write_with_server_json(
         param_oids=tuple(writer.param_oids),
         custom_tags=c_tags,
         shape_hash=compute_shape_hash(wrapped, p_types, custom_tags=c_tags),
+        is_server_json=True,
         result_formats=[],
     )
 
@@ -630,4 +632,6 @@ def compile_server_json(
             f"FROM (\n{indent_sql(body_sql)}\n) AS _pgdorm_j{tag_suffix}"
         )
     new_hash = compute_shape_hash(wrapped, compiled.param_types, custom_tags=compiled.custom_tags)
-    return replace(compiled, sql=wrapped, shape_hash=new_hash, result_formats=[])
+    return replace(
+        compiled, sql=wrapped, shape_hash=new_hash, is_server_json=True, result_formats=[]
+    )

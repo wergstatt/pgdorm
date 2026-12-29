@@ -47,8 +47,8 @@ from pgdorm.runtime._exec._compile_wire import (
 )
 from pgdorm.runtime._exec._exec_helpers import (
     MissingErrorArg,
-    _build_missing_error,
-    extract_query_error_context,
+    require_cardinality,
+    resolve_query_error_context,
 )
 from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_in_tx
 from pgdorm.runtime._exec._read_executor import _extract_server_json, hydrate_result
@@ -59,9 +59,9 @@ from pgdorm.runtime._primitives import (
     WireStmt,
     WireStmtResult,
     extract_scalar_row,
-    oid_for_pg_type_name,
     reraise_commit_error,
     reraise_wire_error,
+    resolve_param_oids,
     rows_to_json_bytes,
 )
 
@@ -155,25 +155,6 @@ def reject_temp_delete_rows_in_tx_pooler(table: type[Table], pool_mode: PoolMode
             f"temp=OnCommit.DELETE_ROWS table {table.__name__} is incompatible with "
             "pool_mode=PoolMode.TRANSACTION; use temp=OnCommit.DROP instead"
         )
-
-
-def _raise_cardinality_error(
-    count: int,
-    *,
-    allow_none: bool,
-    compiled: CompiledQuery,
-    stmt: Executable[object] | None = None,
-    error: MissingErrorArg = None,
-) -> None:
-    ctx = extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
-    if count > 1:
-        raise MultipleResultsError(
-            f"Expected {'at most' if allow_none else 'exactly'} 1 row, got {count}",
-            tag=compiled.op_tag or ctx.tag,
-            table=ctx.table,
-            shape_hash=compiled.shape_hash,
-        )
-    raise _build_missing_error("Expected 1 row, got 0", ctx, error)
 
 
 @overload
@@ -275,6 +256,7 @@ async def run_atomic_single_dml(
     wire_compiled = (
         compiled.wrap_server_json(single=True) if result_kind is JsonMode.SERVER else None
     )
+    ctx = resolve_query_error_context(stmt, compiled=compiled)
     settings_pairs = list(local_settings)
     if compiled.timeout_ms is not None:
         settings_pairs.append(("statement_timeout", f"{compiled.timeout_ms}ms"))
@@ -303,9 +285,7 @@ async def run_atomic_single_dml(
             await conn.execute_batch(
                 [WireStmt(sql="ROLLBACK", cacheable=False)], on_flush=engine.record_flush
             )
-            _raise_cardinality_error(
-                len(res.rows), allow_none=allow_none, compiled=compiled, stmt=stmt
-            )
+            require_cardinality(len(res.rows), allow_none=allow_none, ctx=ctx)
         await _commit_with_outcome_guard(conn, engine)
     except MultipleResultsError, NoResultError:
         raise
@@ -315,10 +295,8 @@ async def run_atomic_single_dml(
     finally:
         engine.release(conn)
 
-    if len(res.rows) == 0:
-        if allow_none:
-            return None
-        _raise_cardinality_error(0, allow_none=False, compiled=compiled, stmt=stmt, error=error)
+    if not require_cardinality(len(res.rows), allow_none=allow_none, ctx=ctx, error=error):
+        return None
     return _format_single_result(res, stmt, compiled, result_kind=result_kind)
 
 
@@ -359,7 +337,9 @@ def _format_single_result(
     result_kind: str | JsonMode,
 ) -> object:
     if result_kind is JsonMode.SERVER:
-        return _extract_server_json(res, single=True, allow_none=False, compiled=compiled)
+        return _extract_server_json(
+            res, single=True, allow_none=False, compiled=compiled, stmt=stmt
+        )
     if isinstance(result_kind, JsonMode):
         return rows_to_json_bytes(
             res.rows,
@@ -390,10 +370,7 @@ async def run_copy_in_on_conn(
         table, rows, by_name=by_name, exclude=exclude, pool_mode=engine.pool_mode
     )
     assert payload is not None
-    col_oids = tuple(
-        o or oid_for_pg_type_name(t)
-        for o, t in zip(payload.param_oids, payload.param_types, strict=True)
-    )
+    col_oids = resolve_param_oids(len(payload.columns), payload.param_oids, payload.param_types)
     qual = (
         f"{quote_ident(payload.schema)}.{quote_ident(payload.table)}"
         if payload.schema

@@ -559,7 +559,7 @@ class PgConnection:
         self._prep_mgr._to_flush.clear()
 
     def _handle_batch_err_cache(self, sqlstate: str, err_sql: str | None) -> None:
-        if sqlstate in ("0A000", "26000"):
+        if sqlstate in oids.STALE_PLAN_SQLSTATES:
             self.clear_prepared_cache()
             if sqlstate == "0A000" and err_sql:
                 self._bypass_sqls.add(err_sql)
