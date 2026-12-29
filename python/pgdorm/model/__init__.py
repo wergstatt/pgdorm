@@ -117,6 +117,7 @@ from pgdorm.model._expr import (
     dump_json,
     escape_like,
     extract,
+    format_storage_param_value,
     func,
     greatest,
     is_session_mutating_builtin,
@@ -149,6 +150,7 @@ from pgdorm.model._expr import (
     tuple_,
     uuidv4,
     uuidv7,
+    validate_storage_param_key,
     websearch_to_tsquery,
 )
 from pgdorm.model._fields import (
@@ -406,6 +408,7 @@ __all__ = [
     "escape_like",
     "extract",
     "fk",
+    "format_storage_param_value",
     "func",
     "generated",
     "greatest",
@@ -457,6 +460,7 @@ __all__ = [
     "uuidv4",
     "uuidv7",
     "validate_schema_set",
+    "validate_storage_param_key",
     "websearch_to_tsquery",
     "xmax",
     "xmin",

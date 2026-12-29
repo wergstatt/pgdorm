@@ -12,7 +12,7 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
 )
 from pgdorm.migrate._plan._op_base import PlanOp, resolve_op_target
-from pgdorm.migrate._plan._ops_columns import RenameColumn
+from pgdorm.migrate._plan._ops_columns import DropColumn, RenameColumn
 from pgdorm.migrate._plan._ops_data import RunPython
 from pgdorm.migrate._plan._ops_ext_coll import CreateCollation, CreateExtension, DropCollation
 from pgdorm.migrate._plan._ops_maint import (
@@ -120,12 +120,14 @@ class _ReplayState:
         self.roles: dict[str, set[str]] = (
             {r.name: set(r.members) for r in base.roles} if base else {}
         )
-        self.grants: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]] = {}
+        self.grants: dict[
+            tuple[str, GrantTargetKind, str, str | None, tuple[str, ...]], set[Privilege]
+        ] = {}
         if base is not None:
             for g in base.grants:
-                self.grants.setdefault((g.role, g.target_kind, g.schema, g.table), set()).update(
-                    g.privileges
-                )
+                self.grants.setdefault(
+                    (g.role, g.target_kind, g.schema, g.table, g.columns), set()
+                ).update(g.privileges)
 
     def _find_key(self, table_ref: str, explicit_schema: str | None = None) -> tuple[str, str]:
         sch, bare = resolve_op_target(table_ref, self.schema, explicit_schema=explicit_schema)
@@ -189,10 +191,21 @@ class _ReplayState:
         for gk in [
             gk
             for gk in self.grants
+            if gk[1] is GrantTargetKind.TABLE
+            and gk[2] == key[0]
+            and gk[3] == key[1]
+            and op.old_name in gk[4]
+        ]:
+            privs = self.grants.pop(gk)
+            new_cols = tuple(sorted(op.new_name if c == op.old_name else c for c in gk[4]))
+            self.grants.setdefault((gk[0], gk[1], gk[2], gk[3], new_cols), set()).update(privs)
+        for gk in [
+            gk
+            for gk in self.grants
             if gk[1] is GrantTargetKind.TABLE and gk[2] == key[0] and gk[3] == key[1]
         ]:
             privs = self.grants.pop(gk)
-            self.grants.setdefault((gk[0], gk[1], gk[2], op.new_name), set()).update(privs)
+            self.grants.setdefault((gk[0], gk[1], gk[2], op.new_name, gk[4]), set()).update(privs)
 
     def _apply_rename_column(self, op: RenameColumn) -> None:
         key = self._find_key(op.table, op.schema)
@@ -216,6 +229,17 @@ class _ReplayState:
             )
             if new_fks != other_tbl.foreign_keys:
                 self.tables[other_k] = replace(other_tbl, foreign_keys=new_fks)
+        for gk in [
+            gk
+            for gk in self.grants
+            if gk[1] is GrantTargetKind.TABLE
+            and gk[2] == key[0]
+            and gk[3] == key[1]
+            and op.old_name in gk[4]
+        ]:
+            privs = self.grants.pop(gk)
+            new_cols = tuple(sorted(op.new_name if c == op.old_name else c for c in gk[4]))
+            self.grants.setdefault((gk[0], gk[1], gk[2], gk[3], new_cols), set()).update(privs)
 
     def _apply_create_role(self, op: CreateRole) -> None:
         self.roles.setdefault(op.name, set())
@@ -234,11 +258,15 @@ class _ReplayState:
 
     def _apply_grant_table(self, op: GrantTable) -> None:
         sch, bare = self._find_key(op.table, op.schema)
-        self._mut_grant(op.role, GrantTargetKind.TABLE, sch, bare, op.privileges, False)
+        self._mut_grant(
+            op.role, GrantTargetKind.TABLE, sch, bare, op.privileges, False, columns=op.columns
+        )
 
     def _apply_revoke_table(self, op: RevokeTable) -> None:
         sch, bare = self._find_key(op.table, op.schema)
-        self._mut_grant(op.role, GrantTargetKind.TABLE, sch, bare, op.privileges, True)
+        self._mut_grant(
+            op.role, GrantTargetKind.TABLE, sch, bare, op.privileges, True, columns=op.columns
+        )
 
     def _apply_grant_schema_sequences(self, op: GrantSchemaSequences) -> None:
         self._mut_grant(op.role, GrantTargetKind.SEQUENCES, op.schema, None, op.privileges, False)
@@ -270,8 +298,10 @@ class _ReplayState:
         table: str | None,
         privs: tuple[Privilege, ...],
         revoke: bool,
+        *,
+        columns: tuple[str, ...] = (),
     ) -> None:
-        key = (role, kind, schema, table)
+        key = (role, kind, schema, table, columns)
         expanded = _expand_replay_privs(kind, privs)
         cur = self.grants.setdefault(key, set())
         if revoke:
@@ -294,6 +324,21 @@ class _ReplayState:
                 return
             raise MigrationError(f"Cannot replay {op.op_kind}: unknown table '{op.table}'")
         self.tables[key] = _mutate_table(tbl, op)
+        if isinstance(op, DropColumn):
+            for gk in [
+                gk
+                for gk in self.grants
+                if gk[1] is GrantTargetKind.TABLE
+                and gk[2] == key[0]
+                and gk[3] == key[1]
+                and op.column in gk[4]
+            ]:
+                privs = self.grants.pop(gk)
+                rem_cols = tuple(c for c in gk[4] if c != op.column)
+                if rem_cols:
+                    self.grants.setdefault((gk[0], gk[1], gk[2], gk[3], rem_cols), set()).update(
+                        privs
+                    )
 
     def to_snapshot(self) -> SchemaSnapshot:
         multi = len(set(self.schemas) | {s for s, _ in self.tables}) > 1
@@ -310,11 +355,12 @@ class _ReplayState:
                 target_kind=kind,
                 schema=sch,
                 table=tbl,
+                columns=cols,
                 privileges=tuple(sorted(privs, key=lambda p: p.value)),
             )
-            for (role, kind, sch, tbl), privs in sorted(
+            for (role, kind, sch, tbl, cols), privs in sorted(
                 self.grants.items(),
-                key=lambda kv: (kv[0][2], kv[0][1].value, kv[0][3] or "", kv[0][0]),
+                key=lambda kv: (kv[0][2], kv[0][1].value, kv[0][3] or "", kv[0][4], kv[0][0]),
             )
             if privs
         )

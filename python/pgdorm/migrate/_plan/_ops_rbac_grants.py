@@ -1,5 +1,6 @@
 """Table, sequence, and default-privilege RBAC migration operations."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -29,7 +30,27 @@ from pgdorm.migrate.enums import (
     LockMode,
     Privilege,
 )
+from pgdorm.model import ColBase
 from pgdorm.query._internal import CompiledDdl
+
+_COL_TABLE_PRIVS: frozenset[Privilege] = frozenset(
+    {Privilege.SELECT, Privilege.INSERT, Privilege.UPDATE, Privilege.REFERENCES}
+)
+
+
+def _normalize_grant_columns(columns: Sequence[str | ColBase]) -> tuple[str, ...]:
+    if not columns:
+        return ()
+    if isinstance(columns, (str, bytes, ColBase)) or not isinstance(columns, Sequence):
+        raise TypeError("GrantTable/RevokeTable `columns` must be a sequence of column names/Cols")
+    names: list[str] = []
+    for c in columns:
+        cname = c.name if isinstance(c, ColBase) else c.strip()
+        if not cname:
+            raise ValueError("GrantTable/RevokeTable `columns` entries must be non-empty")
+        if cname not in names:
+            names.append(cname)
+    return tuple(sorted(names))
 
 
 def _grant_step(
@@ -58,12 +79,13 @@ def _grant_step(
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class GrantTable:
-    """Grant table-level privileges."""
+    """Grant table-level or column-level privileges."""
 
     op_kind: ClassVar[str] = "grant_table"
     table: str
     role: str
     privileges: tuple[Privilege, ...]
+    columns: tuple[str, ...] = ()
     schema: str | None = None
 
     def __init__(
@@ -72,13 +94,17 @@ class GrantTable:
         table: TableRef,
         role: RoleRef,
         privileges: PrivilegeInput,
+        columns: Sequence[str | ColBase] = (),
         schema: str | None = None,
     ) -> None:
+        norm_cols = _normalize_grant_columns(columns)
+        allowed = _COL_TABLE_PRIVS if norm_cols else _TABLE_PRIVS
         set_fields(
             self,
             table=resolve_table_ref(table),
             role=resolve_role_ref(role),
-            privileges=_normalize_privileges(privileges, allowed=_TABLE_PRIVS, label="table"),
+            privileges=_normalize_privileges(privileges, allowed=allowed, label="table"),
+            columns=norm_cols,
             schema=schema,
         )
 
@@ -136,10 +162,17 @@ class GrantTable:
         sch, bare = resolve_op_target(
             self.table, default_schema, explicit_schema=self.schema, current=current, target=target
         )
-        ddl = CompiledDdl.grant_table(sch, bare, self.role, tuple(p.value for p in self.privileges))
+        ddl = CompiledDdl.grant_table(
+            sch,
+            bare,
+            self.role,
+            tuple(p.value for p in self.privileges),
+            columns=self.columns,
+        )
+        col_part = f" ({', '.join(self.columns)})" if self.columns else ""
         return _grant_step(
             self.op_kind,
-            f"Grant {_privs_sql(self.privileges)} on {bare} to {self.role}",
+            f"Grant {_privs_sql(self.privileges)}{col_part} on {bare} to {self.role}",
             ddl,
             hazard_level=HazardLevel.SAFE,
             target_table=self.table,
@@ -149,12 +182,13 @@ class GrantTable:
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class RevokeTable:
-    """Revoke table-level privileges."""
+    """Revoke table-level or column-level privileges."""
 
     op_kind: ClassVar[str] = "revoke_table"
     table: str
     role: str
     privileges: tuple[Privilege, ...]
+    columns: tuple[str, ...] = ()
     schema: str | None = None
 
     def __init__(
@@ -163,13 +197,17 @@ class RevokeTable:
         table: TableRef,
         role: RoleRef,
         privileges: PrivilegeInput,
+        columns: Sequence[str | ColBase] = (),
         schema: str | None = None,
     ) -> None:
+        norm_cols = _normalize_grant_columns(columns)
+        allowed = _COL_TABLE_PRIVS if norm_cols else _TABLE_PRIVS
         set_fields(
             self,
             table=resolve_table_ref(table),
             role=resolve_role_ref(role),
-            privileges=_normalize_privileges(privileges, allowed=_TABLE_PRIVS, label="table"),
+            privileges=_normalize_privileges(privileges, allowed=allowed, label="table"),
+            columns=norm_cols,
             schema=schema,
         )
 
@@ -225,11 +263,16 @@ class RevokeTable:
             self.table, default_schema, explicit_schema=self.schema, current=current, target=target
         )
         ddl = CompiledDdl.revoke_table(
-            sch, bare, self.role, tuple(p.value for p in self.privileges)
+            sch,
+            bare,
+            self.role,
+            tuple(p.value for p in self.privileges),
+            columns=self.columns,
         )
+        col_part = f" ({', '.join(self.columns)})" if self.columns else ""
         return _grant_step(
             self.op_kind,
-            f"Revoke {_privs_sql(self.privileges)} on {bare} from {self.role}",
+            f"Revoke {_privs_sql(self.privileges)}{col_part} on {bare} from {self.role}",
             ddl,
             hazard_level=HazardLevel.BREAKING,
             target_table=self.table,

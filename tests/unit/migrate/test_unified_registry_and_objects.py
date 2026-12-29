@@ -146,7 +146,7 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
     )
     assert (
         pub_pol.using_sql
-        == "peanut_points = cast(current_setting('app.tenant_id', TRUE) AS BIGINT)"
+        == "peanut_points = (SELECT cast(current_setting('app.tenant_id', TRUE) AS BIGINT))"
     )
 
     # TypeTable subclasses are accepted by TableRef; bare base classes and abstract tables rejected

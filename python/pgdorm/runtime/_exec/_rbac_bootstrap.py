@@ -96,7 +96,9 @@ def _plan_role_grants(
                 _append_unique(
                     out,
                     seen,
-                    CompiledDdl.grant_table(schema, grant.table_name, role.name, privs),
+                    CompiledDdl.grant_table(
+                        schema, grant.table_name, role.name, privs, columns=grant.columns
+                    ),
                 )
         elif grant.kind == "tables":
             _plan_schema_tables_grant(role.name, grant, eligible_tables, out, seen)

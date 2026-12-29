@@ -32,6 +32,7 @@ class TableInfo(TableMetaBase):
     """Unified immutable metadata attached at `__pg_meta__` on Table, TypeTable, and aliases."""
 
     unlogged: bool = False
+    storage_params: tuple[tuple[str, str], ...] = ()
     optimistic_lock: bool = False
     comment: str | None = None
     frozen: bool = False
@@ -130,6 +131,7 @@ _FIELD_TO_DUNDER: dict[str, str] = {
     "read_only": "__pg_read_only__",
     "temp_mode": "__pg_temp_mode__",
     "unlogged": "__pg_unlogged__",
+    "storage_params": "__pg_storage_params__",
     "optimistic_lock": "__pg_optimistic_lock__",
     "comment": "__pg_comment__",
     "frozen": "__pg_frozen__",

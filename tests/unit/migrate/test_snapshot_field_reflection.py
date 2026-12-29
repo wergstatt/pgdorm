@@ -107,6 +107,7 @@ def test_table_snapshot_field_reflection_invariant() -> None:
         "policies": lambda t: replace(
             t, policies=(pgdm.PolicySnapshot(name="p_read", using_sql="true"),)
         ),
+        "storage_params": lambda t: replace(t, storage_params=(("fillfactor", "70"),)),
     }
     error_mutations: dict[str, Callable[[pgdm.TableSnapshot], pgdm.TableSnapshot]] = {
         "unlogged": lambda t: replace(t, unlogged=True),

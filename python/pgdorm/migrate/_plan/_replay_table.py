@@ -32,6 +32,7 @@ from pgdorm.migrate._plan._ops_policy import (
     EnableRls,
     ForceRls,
 )
+from pgdorm.migrate._plan._ops_table import AlterTableStorageParams
 
 
 def _drop_column_cascade(tbl: TableSnapshot, col_name: str) -> TableSnapshot:
@@ -344,11 +345,22 @@ def _mut_sync_type_table(tbl: TableSnapshot, op: SyncTypeTable) -> TableSnapshot
     return replace(tbl, type_seeds=tuple(sorted(merged.items())))
 
 
+def _mut_alter_table_storage_params(
+    tbl: TableSnapshot, op: AlterTableStorageParams
+) -> TableSnapshot:
+    params = dict(tbl.storage_params)
+    for k in op.reset_params:
+        params.pop(k, None)
+    params.update(op.set_params)
+    return replace(tbl, storage_params=tuple(sorted(params.items())))
+
+
 _TABLE_MUTATORS: dict[type[PlanOp], Callable[..., TableSnapshot]] = {
     AddColumn: _mut_add_column,
     DropColumn: _mut_drop_column,
     AlterColumnType: _mut_alter_col_type,
     AlterColumnExpression: _mut_alter_col_expr,
+    AlterTableStorageParams: _mut_alter_table_storage_params,
     SetColumnDefault: _mut_set_col_default,
     DropColumnDefault: _mut_drop_col_default,
     SetNotNull: _mut_set_not_null,

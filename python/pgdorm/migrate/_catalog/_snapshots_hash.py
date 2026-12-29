@@ -65,6 +65,8 @@ class _GrantLike(Protocol):
     @property
     def table(self) -> str | None: ...
     @property
+    def columns(self) -> tuple[str, ...]: ...
+    @property
     def privileges(self) -> tuple[Privilege, ...]: ...
 
 
@@ -93,6 +95,8 @@ class _TableLike(Protocol):
     def partition_by(self) -> PartitionSnapshot | None: ...
     @property
     def unlogged(self) -> bool: ...
+    @property
+    def storage_params(self) -> tuple[tuple[str, str], ...]: ...
     @property
     def comment(self) -> str | None: ...
     @property
@@ -301,6 +305,16 @@ def _canon_table(
                 ],
             )
         )
+    if tbl.storage_params:
+        entries.append(
+            (
+                "storage_params",
+                [
+                    [k.lower(), normalize_storage_param_value(v)]
+                    for k, v in sorted(tbl.storage_params)
+                ],
+            )
+        )
     if tbl.comment is not None:
         entries.append(("comment", tbl.comment))
     if tbl.rls_enabled:
@@ -328,12 +342,12 @@ def _canon_table(
 
 
 def _canon_grants(grants: tuple[_GrantLike, ...]) -> list[dict[str, object]]:
-    merged: dict[tuple[str, str, str, str | None], set[str]] = {}
+    merged: dict[tuple[str, str, str, str | None, tuple[str, ...]], set[str]] = {}
     for g in grants:
-        key = (g.role, g.target_kind.value, g.schema, g.table)
+        key = (g.role, g.target_kind.value, g.schema, g.table, g.columns)
         merged.setdefault(key, set()).update(_expand_privileges(g.target_kind, g.privileges))
     out: list[dict[str, object]] = []
-    for (role, kind, schema, table), privs in sorted(merged.items()):
+    for (role, kind, schema, table, cols), privs in sorted(merged.items()):
         entries: list[tuple[str, object]] = [
             ("role", role),
             ("target_kind", kind),
@@ -342,6 +356,8 @@ def _canon_grants(grants: tuple[_GrantLike, ...]) -> list[dict[str, object]]:
         ]
         if table is not None:
             entries.append(("table", table))
+        if cols:
+            entries.append(("columns", list(cols)))
         out.append(dict(entries))
     return out
 

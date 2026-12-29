@@ -139,5 +139,6 @@ def build_create_table_sql(
             else None
         ),
         unlogged=tbl.unlogged,
+        storage_params=tbl.storage_params,
     )
     return CompiledDdl.create_table(spec, if_not_exists=True).sql

@@ -64,6 +64,7 @@ _OMIT_NONE_SCHEMA_OPS: frozenset[str] = frozenset(
         "create_append_only_trigger",
         "drop_append_only_trigger",
         "reindex_index",
+        "alter_table_storage_params",
     }
 )
 _OMIT_NONE_OPT_FIELDS: frozenset[str] = frozenset(
@@ -183,6 +184,14 @@ def _render_arg_value(val: object, indent: int) -> str:
 
 
 def _should_omit_field(op_kind: str, field_name: str, val: object) -> bool:
+    if field_name == "columns" and op_kind in ("grant_table", "revoke_table") and val == ():
+        return True
+    if (
+        field_name in ("set_params", "reset_params")
+        and op_kind == "alter_table_storage_params"
+        and val == ()
+    ):
+        return True
     if val is not None:
         return False
     if field_name == "name" and op_kind in _OMIT_NONE_NAME_OPS:

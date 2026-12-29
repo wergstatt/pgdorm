@@ -298,8 +298,35 @@ def sql_grant_table(
     role: str,
     *,
     revoke: bool = False,
+    columns: Sequence[str] = (),
 ) -> str:
-    return sql_grant(privileges, "TABLE", qual_ident(schema, table), role, revoke=revoke)
+    return sql_grant(
+        privileges,
+        "TABLE",
+        qual_ident(schema, table),
+        role,
+        revoke=revoke,
+        columns=columns,
+    )
+
+
+def sql_alter_table_storage_params(
+    schema: str | None,
+    table: str,
+    *,
+    set_params: Sequence[tuple[str, str]] = (),
+    reset_params: Sequence[str] = (),
+) -> str:
+    actions: list[str] = []
+    if set_params:
+        joined = ", ".join(f"{quote_ident(k)} = {v}" for k, v in set_params)
+        actions.append(f"SET ({joined})")
+    if reset_params:
+        joined_r = ", ".join(quote_ident(k) for k in reset_params)
+        actions.append(f"RESET ({joined_r})")
+    if not actions:
+        raise ValueError("sql_alter_table_storage_params requires set_params or reset_params")
+    return f"ALTER TABLE {qual_ident(schema, table)}\n  {', '.join(actions)}"
 
 
 def sql_grant_schema_sequences(

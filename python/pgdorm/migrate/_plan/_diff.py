@@ -15,6 +15,7 @@ from pgdorm.migrate._catalog import (
     canonicalize_sql_expr_for_hash,
     canonicalize_type_for_compare,
     normalize_collation,
+    normalize_storage_param_value,
 )
 from pgdorm.migrate._plan._diff_constraints import (
     _diff_checks,
@@ -48,7 +49,12 @@ from pgdorm.migrate._plan._ops_ext_coll import CreateExtension
 from pgdorm.migrate._plan._ops_index import DropIndex
 from pgdorm.migrate._plan._ops_maint import SetComment
 from pgdorm.migrate._plan._ops_policy import CreatePolicy, EnableRls
-from pgdorm.migrate._plan._ops_table import CreateSchema, CreateTable, DropTable
+from pgdorm.migrate._plan._ops_table import (
+    AlterTableStorageParams,
+    CreateSchema,
+    CreateTable,
+    DropTable,
+)
 from pgdorm.migrate._plan._order import order_ops_by_dependencies
 from pgdorm.migrate._plan._renames import apply_rename_overrides, format_rename_hints
 from pgdorm.migrate.enums import ConstraintKind
@@ -251,6 +257,16 @@ def diff_existing_table(
     ops.extend(_diff_checks(tref, cur, des, canon_des))
     ops.extend(_diff_indexes(tref, cur, des, canon_des, table_schema))
     ops.extend(_diff_rls_and_policies(tref, cur, des, canon_des))
+    cur_sp = {k.lower(): normalize_storage_param_value(v) for k, v in cur.storage_params}
+    des_sp_raw = {k.lower(): v for k, v in des.storage_params}
+    des_sp = {k: normalize_storage_param_value(v) for k, v in des_sp_raw.items()}
+    if cur_sp != des_sp:
+        to_set = tuple(sorted((k, des_sp_raw[k]) for k, v in des_sp.items() if cur_sp.get(k) != v))
+        to_reset = tuple(sorted(k for k in cur_sp if k not in des_sp))
+        if to_set or to_reset:
+            ops.append(
+                AlterTableStorageParams(table=tref, set_params=to_set, reset_params=to_reset)
+            )
     if cur.comment != des.comment:
         ops.append(SetComment(table=tref, comment=des.comment))
     return ops

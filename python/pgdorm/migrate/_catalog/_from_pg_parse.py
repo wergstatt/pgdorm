@@ -394,6 +394,7 @@ def build_live_table(inputs: LiveTableInputs) -> TableSnapshot:
         indexes=idxs,
         partition_by=_parse_partition(inputs.part_row, attnum_to_name),
         unlogged=str(rel[4]) == "u",
+        storage_params=parse_reloptions(_as_opt_str_seq(rel[8])) if len(rel) > 8 else (),
         comment=(inputs.desc_map or {}).get((oid_i, 0)),
         rls_enabled=bool(rel[5]),
         rls_forced=bool(rel[6]),

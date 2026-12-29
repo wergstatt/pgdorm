@@ -11,10 +11,12 @@ from pgdorm.model._expr import (
     _FieldSpec,
     auto_pk_ident,
     auto_uq_ident,
+    format_storage_param_value,
     to_snake_case,
     validate_comment,
     validate_schema_name,
     validate_snake_ident,
+    validate_storage_param_key,
 )
 from pgdorm.model._fields import ColBase
 from pgdorm.model._rules import (
@@ -52,8 +54,25 @@ _TABLE_KNOWN_KWARGS = frozenset(
         "rls",
         "force_rls",
         "comment",
+        "with_",
     }
 )
+
+
+def _validate_table_with_params(cls_name: str, with_: object) -> tuple[tuple[str, str], ...]:
+    if with_ is None:
+        return ()
+    if not isinstance(with_, Mapping):
+        raise TypeError(
+            f"{cls_name}: `with_=` expects a Mapping of storage parameters, "
+            f"got {type(with_).__name__}"
+        )
+    return tuple(
+        sorted(
+            (validate_storage_param_key(k).lower(), format_storage_param_value(v))
+            for k, v in with_.items()
+        )
+    )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -70,6 +89,7 @@ class TableMetaOpts:
     rls: bool | None = None
     force_rls: bool | None = None
     comment: str | None = None
+    storage_params: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -113,17 +133,26 @@ def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> Table
     if raw_schema is not None and not isinstance(raw_schema, str):
         raise TypeError(f"{cls_name}: `schema=` must be a str, got {type(raw_schema).__name__}")
     raw_comment = raw_kwargs.get("comment")
+    storage_params = _validate_table_with_params(cls_name, raw_kwargs.get("with_"))
+    abstract = bool(raw_kwargs.get("abstract", False))
+    read_only = bool(raw_kwargs.get("read_only", False))
+    variant = raw_kwargs.get("variant")
+    if storage_params and (abstract or read_only or variant is not None):
+        raise SchemaLintError(
+            f"{cls_name}: `with_=` storage parameters are only valid on concrete managed tables."
+        )
     return TableMetaOpts(
         schema=raw_schema,
-        abstract=bool(raw_kwargs.get("abstract", False)),
+        abstract=abstract,
         temp=temp,
         unlogged=unlogged,
-        read_only=bool(raw_kwargs.get("read_only", False)),
+        read_only=read_only,
         optimistic_lock=bool(raw_kwargs.get("optimistic_lock", False)),
-        variant=raw_kwargs.get("variant"),
+        variant=variant,
         rls=rls,
         force_rls=force_rls,
         comment=validate_comment(raw_comment),
+        storage_params=storage_params,
     )
 
 
@@ -511,6 +540,7 @@ def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
         external_partition=root_meta.external_partition is not None,
         temp_mode=root_meta.temp_mode,
         unlogged=root_meta.unlogged,
+        storage_params=root_meta.storage_params,
         comment=root_meta.comment,
         preserved_constraints=root_meta.preserved_constraints,
         rls_enabled=root_meta.rls_enabled,

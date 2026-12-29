@@ -34,6 +34,7 @@ from pgdorm.query._compile._ddl_table_ops import (
     sql_alter_column_expression,
     sql_alter_column_type,
     sql_alter_constraint_enforced,
+    sql_alter_table_storage_params,
     sql_attach_index_partition,
     sql_drop_column,
     sql_drop_column_default,
@@ -293,15 +294,46 @@ class TableOpsDdlMixin:
 
     @classmethod
     def grant_table(
-        cls, schema: str | None, table: str, role: str, privileges: Sequence[str]
+        cls,
+        schema: str | None,
+        table: str,
+        role: str,
+        privileges: Sequence[str],
+        *,
+        columns: Sequence[str] = (),
     ) -> Self:
-        return cls._mk(sql_grant_table(privileges, schema, table, role, revoke=False))
+        return cls._mk(
+            sql_grant_table(privileges, schema, table, role, revoke=False, columns=columns)
+        )
 
     @classmethod
     def revoke_table(
-        cls, schema: str | None, table: str, role: str, privileges: Sequence[str]
+        cls,
+        schema: str | None,
+        table: str,
+        role: str,
+        privileges: Sequence[str],
+        *,
+        columns: Sequence[str] = (),
     ) -> Self:
-        return cls._mk(sql_grant_table(privileges, schema, table, role, revoke=True))
+        return cls._mk(
+            sql_grant_table(privileges, schema, table, role, revoke=True, columns=columns)
+        )
+
+    @classmethod
+    def alter_table_storage_params(
+        cls,
+        schema: str | None,
+        table: str,
+        *,
+        set_params: Sequence[tuple[str, str]] = (),
+        reset_params: Sequence[str] = (),
+    ) -> Self:
+        return cls._mk(
+            sql_alter_table_storage_params(
+                schema, table, set_params=set_params, reset_params=reset_params
+            )
+        )
 
     @classmethod
     def grant_schema_sequences(cls, schema: str, role: str, privileges: Sequence[str]) -> Self:
@@ -489,6 +521,9 @@ def build_create_table_sql(spec: TableIrSpec, *, if_not_exists: bool = True) -> 
         strategy = validate_partition_strategy(spec.partition_by.strategy.value)
         p_cols = ", ".join(quote_ident(c) for c in spec.partition_by.columns)
         tail_parts.append(f"PARTITION BY {strategy} ({p_cols})")
+    if spec.storage_params:
+        params_s = ", ".join(f"{quote_ident(k)} = {v}" for k, v in spec.storage_params)
+        tail_parts.append(f"WITH ({params_s})")
     if temp_mode is not None:
         tail_parts.append(
             "ON COMMIT DROP" if temp_mode is OnCommit.DROP else "ON COMMIT DELETE ROWS"

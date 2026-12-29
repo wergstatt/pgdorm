@@ -81,6 +81,7 @@ from pgdorm.migrate._plan._ops_rbac_grants import (
     RevokeTable,
 )
 from pgdorm.migrate._plan._ops_table import (
+    AlterTableStorageParams,
     CreateSchema,
     CreateTable,
     DropSchema,
@@ -119,6 +120,7 @@ type MigrationOp = (
     | CreateTable
     | DropTable
     | RenameTable
+    | AlterTableStorageParams
     | AddColumn
     | DropColumn
     | RenameColumn
@@ -183,6 +185,7 @@ __all__ = [
     "AlterColumnType",
     "AlterConstraintEnforced",
     "AlterDefaultPrivileges",
+    "AlterTableStorageParams",
     "AnalyzeTable",
     "ColumnDdlSpec",
     "CreateAppendOnlyTrigger",

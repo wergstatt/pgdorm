@@ -1,7 +1,8 @@
 """Declarative PostgreSQL RBAC (`Role`, `Grant`) and RLS (`Policy`, `policy_of`) primitives."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import PolicyCmd, Privilege
 from pgdorm.model._expr import (
@@ -35,6 +36,14 @@ _TABLE_PRIVILEGES = frozenset(
         Privilege.REFERENCES,
         Privilege.TRIGGER,
         Privilege.ALL,
+    }
+)
+_COL_TABLE_PRIVILEGES = frozenset(
+    {
+        Privilege.SELECT,
+        Privilege.INSERT,
+        Privilege.UPDATE,
+        Privilege.REFERENCES,
     }
 )
 _DEFAULT_TABLE_PRIVS = (
@@ -75,6 +84,47 @@ def _validate_grant_schema(schema: object) -> str:
     return validate_schema_name(schema)
 
 
+@runtime_checkable
+class _HasColumns(Protocol):
+    columns: Mapping[str, object]
+
+
+def _validate_grant_columns(
+    table: type[object],
+    table_cols: Mapping[str, object],
+    columns: Sequence[ColBase],
+) -> tuple[str, ...]:
+    if isinstance(columns, (str, bytes, ColBase)) or not isinstance(columns, Sequence):
+        raise TypeError(
+            f"Grant.table(..., columns=...) expects a sequence of Col descriptors, "
+            f"got {type(columns).__name__}"
+        )
+    if not columns:
+        return ()
+    names: list[str] = []
+    for c in columns:
+        if not isinstance(c, ColBase):
+            raise TypeError(
+                f"Grant.table(..., columns=...) items must be Col descriptors, got {c!r}"
+            )
+        if c.is_system:
+            raise SchemaLintError(
+                f"Grant.table(..., columns=...) cannot target system column '{c.name}'."
+            )
+        if c.owner is not None and not issubclass(table, c.owner):
+            raise SchemaLintError(
+                f"Grant.table(..., columns=...): column '{c.name}' does not belong to "
+                f"{table.__name__}."
+            )
+        if c.name not in table_cols:
+            raise SchemaLintError(
+                f"Grant.table(..., columns=...): unknown column '{c.name}' on {table.__name__}."
+            )
+        if c.name not in names:
+            names.append(c.name)
+    return tuple(sorted(names))
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Grant:
     """Declarative PostgreSQL privilege grant attached to a `Role`."""
@@ -83,6 +133,7 @@ class Grant:
     schema_name: str
     table_name: str | None = None
     privileges: tuple[Privilege, ...] = ()
+    columns: tuple[str, ...] = ()
     include_schema: bool = True
     include_sequences: bool = True
     default_privileges: bool = True
@@ -95,8 +146,15 @@ class Grant:
             if not self.table_name:
                 raise SchemaLintError("Grant(kind='table') requires a non-empty table_name.")
             validate_snake_ident(self.table_name, kind="table name")
+            if self.columns:
+                clean_cols = tuple(
+                    sorted({validate_snake_ident(c, kind="column name") for c in self.columns})
+                )
+                object.__setattr__(self, "columns", clean_cols)
         elif self.table_name is not None:
             raise SchemaLintError(f"Grant(kind={self.kind!r}) cannot specify `table_name=`.")
+        elif self.columns:
+            raise SchemaLintError(f"Grant(kind={self.kind!r}) cannot specify `columns=`.")
 
     @classmethod
     def schema(
@@ -121,6 +179,7 @@ class Grant:
         table: object,
         *,
         privileges: Sequence[Privilege] = _DEFAULT_TABLE_PRIVS,
+        columns: Sequence[ColBase] = (),
     ) -> Grant:
         meta = try_table_meta(table) if isinstance(table, type) else None
         if meta is None or not isinstance(table, type) or table.__name__ in ("Table", "TypeTable"):
@@ -142,12 +201,16 @@ class Grant:
             )
         if not meta.schema:
             raise SchemaLintError(f"Grant.table(...) requires a schema on {table.__name__}.")
-        privs = _validate_privileges(privileges, allowed=_TABLE_PRIVILEGES, kind_label="table")
+        table_cols: Mapping[str, object] = meta.columns if isinstance(meta, _HasColumns) else {}
+        col_names = _validate_grant_columns(table, table_cols, columns)
+        allowed = _COL_TABLE_PRIVILEGES if col_names else _TABLE_PRIVILEGES
+        privs = _validate_privileges(privileges, allowed=allowed, kind_label="table")
         return cls(
             kind="table",
             schema_name=meta.schema,
             table_name=meta.table,
             privileges=privs,
+            columns=col_names,
         )
 
     @classmethod

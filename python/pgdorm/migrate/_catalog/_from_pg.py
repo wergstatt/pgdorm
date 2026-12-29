@@ -256,6 +256,7 @@ async def _fetch_pass1(
                 PgClass.relrowsecurity,
                 PgClass.relforcerowsecurity,
                 PgClass.relispartition,
+                PgClass.reloptions,
             )
             .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
             .where(PgNamespace.nspname.in_any(sch_list), PgClass.relkind.in_any(["r", "p"]))

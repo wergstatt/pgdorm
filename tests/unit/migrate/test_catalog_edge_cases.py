@@ -290,7 +290,7 @@ async def test_from_pg_empty_schemas_and_objects_acl_parsing() -> None:
                 ("core",), frozenset({"app_reader"}), include_default_acl=False
             )
         )
-        == 4
+        == 5
     )
 
     str_snap = pgdm.snapshot_from_tables(

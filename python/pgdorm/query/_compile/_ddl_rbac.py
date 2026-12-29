@@ -132,6 +132,7 @@ def _validate_privileges(privileges: Sequence[str]) -> str:
 
 _SCHEMA_PRIVILEGES = frozenset({"USAGE", "CREATE", "ALL", "ALL PRIVILEGES"})
 _SEQUENCE_PRIVILEGES = frozenset({"USAGE", "SELECT", "UPDATE", "ALL", "ALL PRIVILEGES"})
+_COL_PRIVILEGES = frozenset({"SELECT", "INSERT", "UPDATE", "REFERENCES"})
 
 
 def sql_grant(
@@ -141,6 +142,7 @@ def sql_grant(
     role: str,
     *,
     revoke: bool = False,
+    columns: Sequence[str] = (),
 ) -> str:
     """Emit `GRANT ... ON <kind> <target> TO <role>` or `REVOKE ... FROM <role>`."""
     kind = target_kind.strip().upper()
@@ -148,7 +150,18 @@ def sql_grant(
         label = kind.lower()
         raise_value_error(f"{label} privilege list must not be empty")
     privs = _validate_privileges(privileges)
-    if kind == "SCHEMA":
+    if columns:
+        if kind != "TABLE":
+            raise_value_error(f"column-level privileges are only valid on TABLE, got {kind!r}")
+        cols_s = ", ".join(quote_ident(c) for c in columns)
+        col_privs: list[str] = []
+        for p in privileges:
+            u = p.strip().upper()
+            if u not in _COL_PRIVILEGES:
+                raise_value_error(f"invalid column privilege: {p!r}")
+            col_privs.append(f"{u} ({cols_s})")
+        privs = ", ".join(col_privs)
+    elif kind == "SCHEMA":
         for p in privileges:
             if p.strip().upper() not in _SCHEMA_PRIVILEGES:
                 raise_value_error(f"invalid schema privilege: {p!r}")

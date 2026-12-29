@@ -127,6 +127,7 @@ class TableIrSpec:
     external_partition: bool = False
     temp_mode: OnCommit | None = None
     unlogged: bool = False
+    storage_params: tuple[tuple[str, str], ...] = ()
     append_only: bool = False
     comment: str | None = None
     preserved_constraints: tuple[str, ...] = ()

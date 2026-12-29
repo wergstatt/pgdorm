@@ -26,9 +26,17 @@ class _AclCatalog:
         relkind: Col[str] = col()
         relacl: Col[list[str] | None] = col(default=None)
 
+    class PgAttribute(Table, schema="pg_catalog", read_only=True):
+        attrelid: Col[int] = pk()
+        attnum: Col[int] = pk()
+        attname: Col[str] = col()
+        attisdropped: Col[bool] = col()
+        attacl: Col[list[str] | None] = col(default=None)
+
 
 _PgNamespaceAcl = _AclCatalog.PgNamespace
 _PgClassAcl = _AclCatalog.PgClass
+_PgAttributeAcl = _AclCatalog.PgAttribute
 
 _ACL_CHAR_TO_PRIV: dict[str, Privilege] = {
     "r": Privilege.SELECT,
@@ -54,6 +62,28 @@ def parse_acl_item(acl: str) -> tuple[str, tuple[Privilege, ...]]:
         dict.fromkeys(_ACL_CHAR_TO_PRIV[ch] for ch in priv_chars if ch in _ACL_CHAR_TO_PRIV)
     )
     return role, tuple(privs)
+
+
+def _build_col_acl_select(sch_list: list[str]) -> ReadQuery[object]:
+    return (
+        select(_PgAttributeAcl)
+        .columns(
+            _PgNamespaceAcl.nspname,
+            _PgClassAcl.relname,
+            _PgAttributeAcl.attname,
+            _PgAttributeAcl.attacl.cast("text[]", returns=list[str]),
+        )
+        .join(_PgClassAcl, on=_PgAttributeAcl.attrelid == _PgClassAcl.oid)
+        .join(_PgNamespaceAcl, on=_PgClassAcl.relnamespace == _PgNamespaceAcl.oid)
+        .where(
+            _PgNamespaceAcl.nspname.in_any(sch_list),
+            _PgClassAcl.relkind.in_any(["r", "p"]),
+            _PgAttributeAcl.attnum > 0,
+            _PgAttributeAcl.attisdropped == False,  # noqa: E712
+            _PgAttributeAcl.attacl.is_not_null(),
+        )
+        .allow_seq_scan(reason="pg_catalog column ACL introspection")
+    )
 
 
 def _build_default_acl_select(sch_list: list[str]) -> ReadQuery[object]:
@@ -120,7 +150,7 @@ def _build_role_and_grant_selects(
         )
         .allow_seq_scan(reason="pg_catalog relation ACL introspection")
     )
-    selects.extend((q_members, q_ns, q_rel))
+    selects.extend((q_members, q_ns, q_rel, _build_col_acl_select(sch_list)))
     if include_default_acl:
         selects.append(_build_default_acl_select(sch_list))
     return selects
@@ -234,6 +264,38 @@ def _parse_default_acl_grants(
     return out
 
 
+def _parse_column_grants(
+    rows: Sequence[Sequence[object]],
+    tracked_with_pub: set[str],
+    allowed_rels: set[tuple[str, str]] | None = None,
+) -> list[GrantSnapshot]:
+    by_priv: dict[tuple[str, str, str, Privilege], set[str]] = {}
+    for row in rows:
+        sch_name, rel_name, col_name, acl_arr = str(row[0]), str(row[1]), str(row[2]), row[3]
+        if allowed_rels is not None and (sch_name, rel_name) not in allowed_rels:
+            continue
+        for item in _iter_acl_items(acl_arr):
+            grantee, privs = parse_acl_item(str(item))
+            if grantee not in tracked_with_pub:
+                continue
+            for priv in privs:
+                by_priv.setdefault((grantee, sch_name, rel_name, priv), set()).add(col_name)
+    by_colset: dict[tuple[str, str, str, tuple[str, ...]], set[Privilege]] = {}
+    for (grantee, sch_name, rel_name, priv), cols in by_priv.items():
+        by_colset.setdefault((grantee, sch_name, rel_name, tuple(sorted(cols))), set()).add(priv)
+    return [
+        GrantSnapshot(
+            role=grantee,
+            target_kind=GrantTargetKind.TABLE,
+            schema=sch_name,
+            table=rel_name,
+            columns=cols_t,
+            privileges=tuple(sorted(privs_set, key=lambda p: p.value)),
+        )
+        for (grantee, sch_name, rel_name, cols_t), privs_set in sorted(by_colset.items())
+    ]
+
+
 def _parse_roles_and_grants_rows(
     rows_list: Sequence[Sequence[Sequence[object]]],
     *,
@@ -264,5 +326,7 @@ def _parse_roles_and_grants_rows(
     if len(rows_list) >= 4:
         grants.extend(_parse_relation_grants(rows_list[3], tracked_with_pub, allowed_rels))
     if len(rows_list) >= 5:
-        grants.extend(_parse_default_acl_grants(rows_list[4], tracked_with_pub))
+        grants.extend(_parse_column_grants(rows_list[4], tracked_with_pub, allowed_rels))
+    if len(rows_list) >= 6:
+        grants.extend(_parse_default_acl_grants(rows_list[5], tracked_with_pub))
     return roles_out, tuple(grants)

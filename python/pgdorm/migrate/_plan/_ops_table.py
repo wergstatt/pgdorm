@@ -1,5 +1,6 @@
 """Schema and table lifecycle migration operations."""
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -24,6 +25,7 @@ from pgdorm.migrate._plan._op_base import (
 )
 from pgdorm.migrate._plan._table_sql import build_create_table_sql
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
+from pgdorm.model import format_storage_param_value, validate_storage_param_key
 from pgdorm.query._internal import CompiledDdl
 
 
@@ -426,6 +428,108 @@ class RenameTable:
                 transactional=True,
                 retry_on_lock_timeout=True,
                 target_table=self.old_name,
+                target_schema=sch,
+            ),
+        )
+
+
+def _normalize_set_params(
+    set_params: Mapping[str, bool | int | float | str] | Sequence[tuple[str, str]],
+) -> tuple[tuple[str, str], ...]:
+    if isinstance(set_params, Mapping):
+        items = [
+            (validate_storage_param_key(k).lower(), format_storage_param_value(v))
+            for k, v in set_params.items()
+        ]
+    else:
+        items = [(validate_storage_param_key(k).lower(), str(v)) for k, v in set_params]
+    return tuple(sorted(items))
+
+
+def _normalize_reset_params(reset_params: Sequence[str]) -> tuple[str, ...]:
+    return tuple(sorted({validate_storage_param_key(k).lower() for k in reset_params}))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class AlterTableStorageParams:
+    """Modify table-level storage parameters (`ALTER TABLE ... SET (...) / RESET (...)`)."""
+
+    op_kind: ClassVar[str] = "alter_table_storage_params"
+    table: str
+    set_params: tuple[tuple[str, str], ...] = ()
+    reset_params: tuple[str, ...] = ()
+    schema: str | None = None
+
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        set_params: Mapping[str, bool | int | float | str] | Sequence[tuple[str, str]] = (),
+        reset_params: Sequence[str] = (),
+        schema: str | None = None,
+    ) -> None:
+        norm_set = _normalize_set_params(set_params)
+        norm_reset = _normalize_reset_params(reset_params)
+        if not norm_set and not norm_reset:
+            raise ValueError("AlterTableStorageParams requires set_params or reset_params")
+        object.__setattr__(self, "table", resolve_table_ref(table))
+        object.__setattr__(self, "set_params", norm_set)
+        object.__setattr__(self, "reset_params", norm_reset)
+        object.__setattr__(self, "schema", schema)
+
+    @property
+    def target_table(self) -> str:
+        if self.schema and "." not in self.table:
+            return f"{self.schema}.{self.table}"
+        return self.table
+
+    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
+        del is_new_table
+        return ()
+
+    def provides(
+        self, default_schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        del default_schema, current
+        return frozenset()
+
+    def requires(
+        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        del known_cols_by_table
+        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
+        return frozenset({dep("table", sch, bare)})
+
+    def compile_steps(
+        self,
+        default_schema: str,
+        *,
+        online: bool = True,
+        is_new_table: bool = False,
+        current: SchemaSnapshot | None = None,
+        target: SchemaSnapshot | None = None,
+    ) -> tuple[MigrationStep, ...]:
+        del online, is_new_table
+        sch, bare = resolve_op_target(
+            self.table,
+            default_schema,
+            explicit_schema=self.schema,
+            current=current,
+            target=target,
+        )
+        ddl = CompiledDdl.alter_table_storage_params(
+            sch, bare, set_params=self.set_params, reset_params=self.reset_params
+        )
+        return (
+            MigrationStep(
+                op_kind=self.op_kind,
+                description=f"Alter storage parameters on {bare}",
+                action=DdlAction(ddl=ddl),
+                lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
+                hazard_level=HazardLevel.SAFE,
+                transactional=True,
+                retry_on_lock_timeout=True,
+                target_table=self.table,
                 target_schema=sch,
             ),
         )

@@ -180,6 +180,7 @@ def _expand_single_table_grant(
             target_kind=GrantTargetKind.TABLE,
             schema=sch,
             table=tname,
+            columns=g.columns,
             privileges=privs,
         )
     )
@@ -576,6 +577,7 @@ def _table_cls_to_snapshot(cls: type, default_schema: str) -> TableSnapshot:
         indexes=idxs,
         partition_by=_build_partition(ir),
         unlogged=ir.unlogged,
+        storage_params=ir.storage_params,
         type_seeds=_extract_type_seeds(cls),
         comment=ir.comment,
         rls_enabled=ir.rls_enabled,

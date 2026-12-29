@@ -194,12 +194,15 @@ def _expand_priv_set(kind: GrantTargetKind, privs: tuple[Privilege, ...]) -> set
     return out
 
 
+type _GrantKey = tuple[str, GrantTargetKind, str, str | None, tuple[str, ...]]
+
+
 def _merge_grants(
     grants: tuple[GrantSnapshot, ...],
-) -> dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]]:
-    merged: dict[tuple[str, GrantTargetKind, str, str | None], set[Privilege]] = {}
+) -> dict[_GrantKey, set[Privilege]]:
+    merged: dict[_GrantKey, set[Privilege]] = {}
     for g in grants:
-        key = (g.role, g.target_kind, g.schema, g.table)
+        key = (g.role, g.target_kind, g.schema, g.table, g.columns)
         merged.setdefault(key, set()).update(_expand_priv_set(g.target_kind, g.privileges))
     return merged
 
@@ -214,16 +217,14 @@ def _table_grant_ref(
 
 
 def _grant_op(
-    role: str,
-    kind: GrantTargetKind,
-    schema: str,
-    table: str | None,
+    key: _GrantKey,
     privileges: tuple[Privilege, ...],
     *,
     revoke: bool,
     default_schema: str = "public",
     multi_schema: bool = False,
 ) -> PlanOp:
+    role, kind, schema, table, columns = key
     if kind is GrantTargetKind.SCHEMA:
         cls_s = RevokeSchema if revoke else GrantSchema
         return cls_s(schema=schema, role=role, privileges=privileges)
@@ -232,7 +233,7 @@ def _grant_op(
             schema, table, default_schema=default_schema, multi_schema=multi_schema
         )
         cls_t = RevokeTable if revoke else GrantTable
-        return cls_t(table=tref, role=role, privileges=privileges)
+        return cls_t(table=tref, role=role, privileges=privileges, columns=columns)
     if kind is GrantTargetKind.SEQUENCES:
         cls_q = RevokeSchemaSequences if revoke else GrantSchemaSequences
         return cls_q(schema=schema, role=role, privileges=privileges)
@@ -273,20 +274,18 @@ def _diff_roles_and_grants(
     des_g = _merge_grants(des.grants)
     all_keys = sorted(
         set(cur_g) | set(des_g),
-        key=lambda k: (k[2], k[1].value, k[3] or "", k[0]),
+        key=lambda k: (k[2], k[1].value, k[3] or "", k[4], k[0]),
     )
-    for role, kind, sch, tbl in all_keys:
-        c_privs = cur_g.get((role, kind, sch, tbl), set())
-        d_privs = des_g.get((role, kind, sch, tbl), set())
+    for key in all_keys:
+        _, kind, sch, tbl, _ = key
+        c_privs = cur_g.get(key, set())
+        d_privs = des_g.get(key, set())
         to_grant = tuple(sorted(d_privs - c_privs, key=lambda p: p.value))
         to_revoke = tuple(sorted(c_privs - d_privs, key=lambda p: p.value))
         if to_grant:
             ops.append(
                 _grant_op(
-                    role,
-                    kind,
-                    sch,
-                    tbl,
+                    key,
                     to_grant,
                     revoke=False,
                     default_schema=default_schema,
@@ -299,10 +298,7 @@ def _diff_roles_and_grants(
         if to_revoke and not is_dropped_tbl:
             ops.append(
                 _grant_op(
-                    role,
-                    kind,
-                    sch,
-                    tbl,
+                    key,
                     to_revoke,
                     revoke=True,
                     default_schema=default_schema,

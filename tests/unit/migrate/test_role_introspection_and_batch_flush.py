@@ -18,7 +18,7 @@ def test_build_and_parse_role_and_grant_rows_edge_cases() -> None:
     selects_with_schema = from_pg_objects._build_role_and_grant_selects(
         ("workspace",), frozenset({"missing_role_a", "missing_role_b"})
     )
-    assert len(selects_with_schema) == 5
+    assert len(selects_with_schema) == 6
 
     selects_no_schema = from_pg_objects._build_role_and_grant_selects(
         (), frozenset({"missing_role_c"})

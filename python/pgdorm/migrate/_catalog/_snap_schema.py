@@ -75,6 +75,7 @@ class GrantSnapshot:
     target_kind: GrantTargetKind
     schema: str
     table: str | None = None
+    columns: tuple[str, ...] = ()
     privileges: tuple[Privilege, ...] = ()
 
     def __post_init__(self) -> None:
@@ -88,6 +89,8 @@ class GrantSnapshot:
         role = "PUBLIC" if self.role.strip().upper() == "PUBLIC" else self.role.strip()
         object.__setattr__(self, "role", role)
         object.__setattr__(self, "privileges", tuple(dict.fromkeys(privs)))
+        if self.columns:
+            object.__setattr__(self, "columns", tuple(sorted(set(self.columns))))
 
     def to_dict(self) -> dict[str, JsonValue]:
         entries: list[tuple[str, JsonValue]] = [
@@ -98,6 +101,8 @@ class GrantSnapshot:
         ]
         if self.table is not None:
             entries.append(("table", to_json_value(self.table)))
+        if self.columns:
+            entries.append(("columns", to_json_value(self.columns)))
         return dict(entries)
 
     @classmethod
@@ -114,11 +119,13 @@ class GrantSnapshot:
         privs = tuple(
             p if isinstance(p, Privilege) else Privilege(str(p).strip().upper()) for p in raw_privs
         )
+        raw_cols = data.get("columns", ())
         return cls(
             role=str(require_key(data, "role")),
             target_kind=kind,
             schema=str(require_key(data, "schema")),
             table=opt_str(data.get("table")),
+            columns=expect_str_seq(raw_cols, "columns") if raw_cols else (),
             privileges=privs,
         )
 
@@ -140,6 +147,7 @@ class TableSnapshot:
     indexes: tuple[IndexSnapshot, ...] = ()
     partition_by: PartitionSnapshot | None = None
     unlogged: bool = False
+    storage_params: tuple[tuple[str, str], ...] = ()
     type_seeds: tuple[tuple[str, str], ...] = ()
     comment: str | None = None
     rls_enabled: bool = False
@@ -152,6 +160,9 @@ class TableSnapshot:
             pk_cols = tuple(c.name for c in self.columns if c.primary_key)
             if pk_cols:
                 object.__setattr__(self, "primary_key_columns", pk_cols)
+        if self.storage_params:
+            norm = tuple(sorted((k.lower(), v) for k, v in self.storage_params))
+            object.__setattr__(self, "storage_params", norm)
 
     def column_map(self) -> frozendict[str, ColumnSnapshot]:
         return frozendict({c.name: c for c in self.columns})
@@ -178,6 +189,8 @@ class TableSnapshot:
             entries.append(("primary_key_name", to_json_value(self.primary_key_name)))
         if self.excludes:
             entries.append(("excludes", [ex.to_dict() for ex in self.excludes]))
+        if self.storage_params:
+            entries.append(("storage_params", [[k, v] for k, v in self.storage_params]))
         if self.type_seeds:
             entries.append(("type_seeds", [[k, v] for k, v in self.type_seeds]))
         if self.comment is not None:
@@ -201,6 +214,7 @@ class TableSnapshot:
                 raise TypeError("Expected mapping for 'partition_by'")
             part = PartitionSnapshot.from_dict(raw_part)
         raw_seeds = data.get("type_seeds", ())
+        raw_sp = data.get("storage_params", ())
         raw_pk = data.get("primary_key_columns", ())
         raw_pres = data.get("preserved_constraints", ())
         return cls(
@@ -242,6 +256,7 @@ class TableSnapshot:
             ),
             partition_by=part,
             unlogged=bool(data.get("unlogged", False)),
+            storage_params=expect_str_pairs(raw_sp, "storage_params") if raw_sp else (),
             type_seeds=expect_str_pairs(raw_seeds, "type_seeds") if raw_seeds else (),
             comment=opt_str(data.get("comment")),
             rls_enabled=bool(data.get("rls_enabled", False)),
