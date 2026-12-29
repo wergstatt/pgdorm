@@ -107,7 +107,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._cli` | 8 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `enums` | 1 | 0.86 |
 | `migrate._exec` | 17 | `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums` | 2 | 0.80 |
 | `migrate._plan` | 31 | `migrate._catalog`, `migrate.enums`, `query`, `query._internal`, `model`, `enums` | 3 | 0.67 |
-| `migrate._catalog` | 14 | `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.64 |
+| `migrate._catalog` | 16 | `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.64 |
 | `migrate.enums` | 1 | `enums` | 6 | 0.14 |
 | `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._sql_cov`, `runtime._primitives`, `query` | 6 | 0.45 |
 | `runtime._pool` | 8 | `runtime._exec`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 1 | 0.88 |
@@ -127,7 +127,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `enums` | 1 | — | 18 | 0.00 |
 | `_compat` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (138), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (50), `pgdorm.query._internal` (49), `pgdorm.migrate.enums` (44).
+**Most imported from other packages:** `pgdorm.model` (136), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (50), `pgdorm.query._internal` (49), `pgdorm.migrate.enums` (44).
 
 **Widest importers:** `pgdorm.migrate._plan` (24), `pgdorm.model._expr` (20), `pgdorm.migrate._plan._diff` (17), `pgdorm.query._compile` (17), `pgdorm.runtime._exec` (16).
 <!-- /dorm:arch -->

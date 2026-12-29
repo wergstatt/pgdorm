@@ -478,21 +478,25 @@ def test_from_tables_rbac_norm_pooler_and_canon_fallback_branches() -> None:
             lambda: pgdm.IndexSnapshot.from_dict(
                 {"name": "ix_a", "columns": ["a"], "column_orders": ["SIDEWAYS"]}
             ),
-            ValueError,
-            "Invalid IndexOrder value",
+            pgdm.MigrationError,
+            r"IndexSnapshot\.column_orders\.0.*Invalid IndexOrder value",
         ),
         (
             lambda: pgdm.IndexSnapshot.from_dict(
                 {"name": "ix_a", "columns": ["a"], "opclasses": "gin_ops"}
             ),
-            TypeError,
-            "Expected sequence for 'opclasses'",
+            pgdm.MigrationError,
+            r"IndexSnapshot\.opclasses",
         ),
-        (lambda: pgdm.ColumnSnapshot.from_dict({"pg_type": "text"}), KeyError, "name"),
+        (
+            lambda: pgdm.ColumnSnapshot.from_dict({"pg_type": "text"}),
+            pgdm.MigrationError,
+            r"ColumnSnapshot\.name",
+        ),
         (
             lambda: pgdm.UniqueSnapshot.from_dict({"name": "uq_a", "columns": [123]}),
-            TypeError,
-            "Expected sequence of strings",
+            pgdm.MigrationError,
+            r"UniqueSnapshot\.columns\.0",
         ),
         (
             lambda: pgdm.IndexSnapshot(name="ix_a", columns=("a",), using="   "),
@@ -501,20 +505,20 @@ def test_from_tables_rbac_norm_pooler_and_canon_fallback_branches() -> None:
         ),
         (
             lambda: pgdm.TableSnapshot.from_dict({"name": "t", "policies": "not_a_seq"}),
-            TypeError,
-            "Expected sequence for 'policies'",
+            pgdm.MigrationError,
+            r"TableSnapshot\.policies",
         ),
         (
             lambda: pgdm.TableSnapshot.from_dict({"name": "t", "policies": [123]}),
-            TypeError,
-            "Expected mapping or string in 'policies'",
+            pgdm.MigrationError,
+            r"TableSnapshot\.policies\.0.*Expected mapping or string",
         ),
         (
             lambda: pgdm.GrantSnapshot.from_dict(
                 {"role": "app", "target_kind": "schema", "schema": "public", "privileges": "USAGE"}
             ),
-            TypeError,
-            "Expected sequence for 'privileges'",
+            pgdm.MigrationError,
+            r"GrantSnapshot\.privileges",
         ),
     ],
 )

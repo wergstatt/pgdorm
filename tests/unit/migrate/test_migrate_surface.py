@@ -406,28 +406,28 @@ def test_snapshot_from_dict_and_to_dict_reject_malformed_types() -> None:
     with pytest.raises(TypeError, match="Unsupported value in migration JSON data"):
         pgdm.ColumnSnapshot(name="c", pg_type="text", default_sql=bad_obj).to_dict()
 
-    with pytest.raises(TypeError, match="Expected sequence of strings"):
+    with pytest.raises(pgdm.MigrationError, match=r"UniqueSnapshot\.columns"):
         pgdm.UniqueSnapshot.from_dict({"name": "uq_t", "columns": "not_a_seq"})
 
-    with pytest.raises(TypeError, match="Expected mapping for 'partition_by'"):
+    with pytest.raises(pgdm.MigrationError, match=r"TableSnapshot\.partition_by"):
         pgdm.TableSnapshot.from_dict({"name": "t", "partition_by": "bad"})
 
-    with pytest.raises(TypeError, match="Expected sequence for 'columns'"):
+    with pytest.raises(pgdm.MigrationError, match=r"TableSnapshot\.columns"):
         pgdm.TableSnapshot.from_dict({"name": "t", "columns": "bad"})
 
-    with pytest.raises(TypeError, match="Expected mapping for 'columns'"):
+    with pytest.raises(pgdm.MigrationError, match=r"TableSnapshot\.columns\.0"):
         pgdm.TableSnapshot.from_dict({"name": "t", "columns": ["not_a_mapping"]})
 
-    with pytest.raises(TypeError, match="Expected sequence for 'type_seeds'"):
+    with pytest.raises(pgdm.MigrationError, match=r"TableSnapshot\.type_seeds"):
         pgdm.TableSnapshot.from_dict({"name": "t", "type_seeds": "bad"})
 
-    with pytest.raises(TypeError, match="Expected 2-item pair in 'type_seeds'"):
+    with pytest.raises(pgdm.MigrationError, match=r"TableSnapshot\.type_seeds\.0"):
         pgdm.TableSnapshot.from_dict({"name": "t", "type_seeds": [["only_one"]]})
 
-    with pytest.raises(TypeError, match="Expected mapping for 'tables'"):
+    with pytest.raises(pgdm.MigrationError, match=r"SchemaSnapshot\.tables"):
         pgdm.SchemaSnapshot.from_dict({"schema": "public", "tables": ["bad"]})
 
-    with pytest.raises(TypeError, match=r"Expected mapping for \"tables\['t'\]\""):
+    with pytest.raises(pgdm.MigrationError, match=r"SchemaSnapshot\.tables\.t"):
         pgdm.SchemaSnapshot.from_dict({"schema": "public", "tables": {"t": "bad"}})
 
 

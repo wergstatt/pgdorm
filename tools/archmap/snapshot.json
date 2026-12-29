@@ -3,7 +3,7 @@
     "fan_in": [
       [
         "pgdorm.model",
-        138
+        136
       ],
       [
         "pgdorm.enums",
@@ -133,7 +133,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm._compat",
-        1
+        2
       ],
       [
         "pgdorm.migrate._catalog",
@@ -148,7 +148,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm.model",
-        9
+        7
       ],
       [
         "pgdorm.migrate._catalog",
@@ -633,7 +633,7 @@
       "pgdorm.errors": 1,
       "pgdorm.fn": 1,
       "pgdorm.migrate": 2,
-      "pgdorm.migrate._catalog": 14,
+      "pgdorm.migrate._catalog": 16,
       "pgdorm.migrate._cli": 8,
       "pgdorm.migrate._exec": 17,
       "pgdorm.migrate._plan": 31,

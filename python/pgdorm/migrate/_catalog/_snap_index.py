@@ -1,59 +1,55 @@
-"""Immutable snapshot dataclasses for indexes, partitions, and RLS policies."""
+"""Immutable snapshot dataclasses for indexes, partitions, policies, RBAC, and tables."""
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Annotated
 
+from pydantic import BeforeValidator
+
+from pgdorm._compat import frozendict
 from pgdorm.migrate._catalog._snap_parts import (
-    coerce_index_using,
-    expect_str_pairs,
-    expect_str_seq,
-    opt_str,
-    require_key,
-    to_json_value,
+    CheckSnapshot,
+    ColumnSnapshot,
+    ExcludeSnapshot,
+    FkSnapshot,
+    TemporalSnapshot,
+    UniqueSnapshot,
 )
-from pgdorm.migrate.enums import IndexMethod, IndexOrder, PartitionStrategy, PolicyCmd
-from pgdorm.model import JsonValue
-
-_ORDER_PARSE_MAP: dict[str, IndexOrder] = {
-    "": IndexOrder.ASC,
-    "ASC": IndexOrder.ASC,
-    "DESC": IndexOrder.DESC,
-    "ASC NULLS FIRST": IndexOrder.ASC_NULLS_FIRST,
-    "DESC NULLS LAST": IndexOrder.DESC_NULLS_LAST,
-}
-
-
-def _coerce_index_order(raw: object) -> IndexOrder:
-    if isinstance(raw, IndexOrder):
-        return raw
-    norm = " ".join(str(raw).strip().upper().split())
-    if norm in _ORDER_PARSE_MAP:
-        return _ORDER_PARSE_MAP[norm]
-    raise ValueError(f"Invalid IndexOrder value: {raw!r}")
-
-
-def _expect_seq(val: object, field_name: str) -> Sequence[object]:
-    if isinstance(val, (str, bytes)) or not isinstance(val, Sequence):
-        raise TypeError(f"Expected sequence for '{field_name}'")
-    return val
+from pgdorm.migrate._catalog._snap_serde import (
+    _SnapshotBase,
+    coerce_index_using,
+    enum_validator,
+    validate_index_order,
+    validate_index_using,
+    validate_policy_entry,
+)
+from pgdorm.migrate.enums import (
+    GrantTargetKind,
+    IndexMethod,
+    IndexOrder,
+    PartitionStrategy,
+    PolicyCmd,
+    Privilege,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class IndexSnapshot:
+class IndexSnapshot(_SnapshotBase):
     """Normalized snapshot of a PostgreSQL index."""
 
     name: str
     columns: tuple[str, ...]
     unique: bool = False
-    using: IndexMethod | str = IndexMethod.BTREE
+    using: Annotated[IndexMethod | str, BeforeValidator(validate_index_using)] = IndexMethod.BTREE
     where_sql: str | None = None
     valid: bool = True
-    nulls_not_distinct: bool = False
-    column_orders: tuple[IndexOrder, ...] = ()
-    opclasses: tuple[str | None, ...] = ()
-    exprs: tuple[str | None, ...] = ()
-    include: tuple[str, ...] = ()
-    storage_params: tuple[tuple[str, str], ...] = ()
+    nulls_not_distinct: bool = field(default=False, metadata={"omit_default": True})
+    column_orders: tuple[Annotated[IndexOrder, BeforeValidator(validate_index_order)], ...] = field(
+        default=(), metadata={"omit_default": True}
+    )
+    opclasses: tuple[str | None, ...] = field(default=(), metadata={"omit_default": True})
+    exprs: tuple[str | None, ...] = field(default=(), metadata={"omit_default": True})
+    include: tuple[str, ...] = field(default=(), metadata={"omit_default": True})
+    storage_params: tuple[tuple[str, str], ...] = field(default=(), metadata={"omit_default": True})
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "columns", tuple(self.columns))
@@ -72,62 +68,12 @@ class IndexSnapshot:
             tuple((str(k), str(v)) for k, v in self.storage_params),
         )
 
-    def to_dict(self) -> dict[str, JsonValue]:
-        entries: list[tuple[str, JsonValue]] = [
-            ("name", to_json_value(self.name)),
-            ("columns", to_json_value(self.columns)),
-            ("unique", to_json_value(self.unique)),
-            ("using", to_json_value(self.using)),
-            ("where_sql", to_json_value(self.where_sql)),
-            ("valid", to_json_value(self.valid)),
-        ]
-        if self.nulls_not_distinct:
-            entries.append(("nulls_not_distinct", True))
-        if self.column_orders:
-            entries.append(("column_orders", [o.value for o in self.column_orders]))
-        if self.opclasses:
-            entries.append(("opclasses", list(self.opclasses)))
-        if self.exprs:
-            entries.append(("exprs", list(self.exprs)))
-        if self.include:
-            entries.append(("include", list(self.include)))
-        if self.storage_params:
-            entries.append(("storage_params", [[k, v] for k, v in self.storage_params]))
-        return dict(entries)
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> IndexSnapshot:
-        raw_orders = _expect_seq(data.get("column_orders", ()), "column_orders")
-        orders = tuple(_coerce_index_order(o) for o in raw_orders)
-        raw_opclasses = _expect_seq(data.get("opclasses", ()), "opclasses")
-        opclasses = tuple(opt_str(x) for x in raw_opclasses)
-        raw_exprs = _expect_seq(data.get("exprs", ()), "exprs")
-        exprs = tuple(opt_str(x) for x in raw_exprs)
-        raw_inc = data.get("include", ())
-        include = expect_str_seq(raw_inc, "include") if raw_inc else ()
-        raw_sp = data.get("storage_params", ())
-        storage_params = expect_str_pairs(raw_sp, "storage_params") if raw_sp else ()
-        return cls(
-            name=str(require_key(data, "name")),
-            columns=expect_str_seq(require_key(data, "columns"), "columns"),
-            unique=bool(data.get("unique", False)),
-            using=coerce_index_using(data.get("using", IndexMethod.BTREE)),
-            where_sql=opt_str(data.get("where_sql")),
-            valid=bool(data.get("valid", True)),
-            nulls_not_distinct=bool(data.get("nulls_not_distinct", False)),
-            column_orders=orders,
-            opclasses=opclasses,
-            exprs=exprs,
-            include=include,
-            storage_params=storage_params,
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class PartitionSnapshot:
+class PartitionSnapshot(_SnapshotBase):
     """Normalized snapshot of a partitioned table's strategy and key columns."""
 
-    strategy: PartitionStrategy
+    strategy: Annotated[PartitionStrategy, enum_validator(PartitionStrategy)]
     columns: tuple[str, ...]
 
     def __post_init__(self) -> None:
@@ -136,30 +82,14 @@ class PartitionSnapshot:
             raise TypeError(msg)
         object.__setattr__(self, "columns", tuple(self.columns))
 
-    def to_dict(self) -> dict[str, JsonValue]:
-        return {"strategy": str(self.strategy.value), "columns": to_json_value(self.columns)}
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> PartitionSnapshot:
-        raw_strat = require_key(data, "strategy")
-        strat = (
-            raw_strat
-            if isinstance(raw_strat, PartitionStrategy)
-            else PartitionStrategy(str(raw_strat).strip().lower())
-        )
-        return cls(
-            strategy=strat,
-            columns=expect_str_seq(require_key(data, "columns"), "columns"),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class PolicySnapshot:
+class PolicySnapshot(_SnapshotBase):
     """Normalized snapshot of a PostgreSQL Row-Level Security policy."""
 
     name: str
     permissive: bool = True
-    cmd: PolicyCmd = PolicyCmd.ALL
+    cmd: Annotated[PolicyCmd, enum_validator(PolicyCmd, upper=True)] = PolicyCmd.ALL
     roles: tuple[str, ...] = ("PUBLIC",)
     using_sql: str | None = None
     with_check_sql: str | None = None
@@ -170,26 +100,82 @@ class PolicySnapshot:
         roles = tuple("PUBLIC" if r.strip().upper() == "PUBLIC" else r.strip() for r in self.roles)
         object.__setattr__(self, "roles", roles or ("PUBLIC",))
 
-    def to_dict(self) -> dict[str, JsonValue]:
-        return {
-            "name": to_json_value(self.name),
-            "permissive": to_json_value(self.permissive),
-            "cmd": str(self.cmd.value),
-            "roles": to_json_value(self.roles),
-            "using_sql": to_json_value(self.using_sql),
-            "with_check_sql": to_json_value(self.with_check_sql),
-        }
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, JsonValue]) -> PolicySnapshot:
-        raw_cmd = data.get("cmd", PolicyCmd.ALL)
-        cmd = raw_cmd if isinstance(raw_cmd, PolicyCmd) else PolicyCmd(str(raw_cmd).strip().upper())
-        roles = expect_str_seq(data.get("roles", ("PUBLIC",)), "roles")
-        return cls(
-            name=str(require_key(data, "name")),
-            permissive=bool(data.get("permissive", True)),
-            cmd=cmd,
-            roles=roles,
-            using_sql=opt_str(data.get("using_sql")),
-            with_check_sql=opt_str(data.get("with_check_sql")),
-        )
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RoleSnapshot(_SnapshotBase):
+    """Normalized snapshot of a managed database role and its memberships."""
+
+    name: str
+    members: tuple[str, ...] = field(default=(), metadata={"omit_default": True})
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "members", tuple(sorted(set(self.members))))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantSnapshot(_SnapshotBase):
+    """Normalized snapshot of a declarative privilege grant."""
+
+    role: str
+    target_kind: Annotated[GrantTargetKind, enum_validator(GrantTargetKind)]
+    schema: str
+    privileges: tuple[Annotated[Privilege, enum_validator(Privilege, upper=True)], ...] = ()
+    table: str | None = field(default=None, metadata={"omit_default": True})
+    columns: tuple[str, ...] = field(default=(), metadata={"omit_default": True})
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.target_kind, GrantTargetKind):
+            msg = f"target_kind must be a GrantTargetKind, got {type(self.target_kind).__name__}"
+            raise TypeError(msg)
+        privs = tuple(self.privileges)
+        for priv in privs:
+            if not isinstance(priv, Privilege):
+                raise TypeError(f"privileges must be a Privilege, got {type(priv).__name__}")
+        role = "PUBLIC" if self.role.strip().upper() == "PUBLIC" else self.role.strip()
+        object.__setattr__(self, "role", role)
+        object.__setattr__(self, "privileges", tuple(dict.fromkeys(privs)))
+        if self.columns:
+            object.__setattr__(self, "columns", tuple(sorted(set(self.columns))))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TableSnapshot(_SnapshotBase):
+    """Normalized snapshot of a PostgreSQL table and all attached schema objects."""
+
+    name: str
+    columns: tuple[ColumnSnapshot, ...] = ()
+    primary_key_columns: tuple[str, ...] = ()
+    foreign_keys: tuple[FkSnapshot, ...] = ()
+    unique_constraints: tuple[UniqueSnapshot, ...] = ()
+    checks: tuple[CheckSnapshot, ...] = ()
+    temporal_constraints: tuple[TemporalSnapshot, ...] = ()
+    indexes: tuple[IndexSnapshot, ...] = ()
+    partition_by: PartitionSnapshot | None = None
+    unlogged: bool = False
+    schema: str | None = field(default=None, metadata={"omit_default": True})
+    primary_key_name: str | None = field(default=None, metadata={"omit_default": True})
+    excludes: tuple[ExcludeSnapshot, ...] = field(default=(), metadata={"omit_default": True})
+    storage_params: tuple[tuple[str, str], ...] = field(default=(), metadata={"omit_default": True})
+    type_seeds: tuple[tuple[str, str], ...] = field(default=(), metadata={"omit_default": True})
+    comment: str | None = field(default=None, metadata={"omit_default": True})
+    rls_enabled: bool = field(default=False, metadata={"omit_default": True})
+    rls_forced: bool = field(default=False, metadata={"omit_default": True})
+    policies: tuple[Annotated[PolicySnapshot, BeforeValidator(validate_policy_entry)], ...] = field(
+        default=(), metadata={"omit_default": True}
+    )
+    preserved_constraints: tuple[str, ...] = field(default=(), metadata={"omit_default": True})
+
+    def __post_init__(self) -> None:
+        if not self.primary_key_columns and self.columns:
+            pk_cols = tuple(c.name for c in self.columns if c.primary_key)
+            if pk_cols:
+                object.__setattr__(self, "primary_key_columns", pk_cols)
+        if self.storage_params:
+            norm = tuple(sorted((k.lower(), v) for k, v in self.storage_params))
+            object.__setattr__(self, "storage_params", norm)
+
+    def column_map(self) -> frozendict[str, ColumnSnapshot]:
+        return frozendict({c.name: c for c in self.columns})
+
+    def pk_columns(self) -> tuple[str, ...]:
+        return self.primary_key_columns

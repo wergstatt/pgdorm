@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar, Protocol, runtime_checkable
 from uuid import UUID
 
+from pgdorm.migrate._catalog._errors import MigrationError
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot
 from pgdorm.migrate._catalog._snap_schema import SchemaSnapshot
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
@@ -13,10 +14,6 @@ from pgdorm.query import CompiledQuery
 from pgdorm.query._internal import CompiledDdl
 
 PGDORM_SCHEMA = "_pgdm"
-
-
-class MigrationError(RuntimeError):
-    """Base error for all `pgdorm.migrate` planning, verification, and execution failures."""
 
 
 class UnsafeMigrationError(MigrationError):
@@ -38,18 +35,6 @@ class DriftError(MigrationError):
     def __init__(self, message: str, *, report: DriftReport) -> None:
         super().__init__(message)
         self.report = report
-
-
-class ChecksumMismatchError(MigrationError):
-    """Raised when an applied migration's checksum diverges from the local definition."""
-
-
-class HistoryDivergenceError(MigrationError):
-    """Raised when migration version history is out of order, duplicated, or chain-broken."""
-
-
-class MigrationLockError(MigrationError):
-    """Raised when the migration advisory lock cannot be acquired."""
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

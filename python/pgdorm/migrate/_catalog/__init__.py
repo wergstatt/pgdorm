@@ -1,6 +1,12 @@
 """`pgdorm.migrate._catalog` facade: snapshots, normalization, and live introspection."""
 
 from pgdorm.migrate._catalog._canon import canonicalize_snapshot_with_pg, clear_canon_cache
+from pgdorm.migrate._catalog._errors import (
+    ChecksumMismatchError,
+    HistoryDivergenceError,
+    MigrationError,
+    MigrationLockError,
+)
 from pgdorm.migrate._catalog._from_pg import (
     build_cross_boundary_fk_select,
     extension_installed,
@@ -67,7 +73,6 @@ from pgdorm.migrate._catalog._snap_schema import (
 from pgdorm.migrate._catalog._snapshots_hash import expand_privileges
 from pgdorm.migrate._catalog._types import (
     PGDORM_SCHEMA,
-    ChecksumMismatchError,
     CreateIndexDdlSpec,
     CrossBoundaryFk,
     DdlAction,
@@ -82,10 +87,7 @@ from pgdorm.migrate._catalog._types import (
     HasTableAttr,
     HasTablesProto,
     HasTargetTableAttr,
-    HistoryDivergenceError,
-    MigrationError,
     MigrationHazard,
-    MigrationLockError,
     MigrationPlan,
     MigrationStep,
     NamedProto,
