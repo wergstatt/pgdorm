@@ -648,11 +648,11 @@ def test_diff_named_constraints_and_indexes_exact_order() -> None:
         pgdm.RenameIndex(table="item", old_name="ix_old", new_name="ix_new"),
         pgdm.RenameIndex(table="item", old_name="ix_dup1", new_name="ix_dup_r"),
         pgdm.DropIndex(table="item", name="ix_chg", partitioned=False),
-        pgdm.DropIndex(table="item", name="ix_drop", partitioned=False),
-        pgdm.DropIndex(table="item", name="ix_dup2", partitioned=False),
         pgdm.CreateIndex(table="item", index=ix_inv_des, partitioned=False),
         pgdm.CreateIndex(table="item", index=ix_chg_des, partitioned=False),
         pgdm.CreateIndex(table="item", index=ix_add, partitioned=False),
+        pgdm.DropIndex(table="item", name="ix_drop", partitioned=False),
+        pgdm.DropIndex(table="item", name="ix_dup2", partitioned=False),
     ]
 
     # 4. Uniques, temporals, excludes: unchanged, renamed, changed, dropped, preserved, dup, added.
@@ -679,10 +679,10 @@ def test_diff_named_constraints_and_indexes_exact_order() -> None:
         pgdm.RenameConstraint(table="item", old_name="uq_old", new_name="uq_new"),
         pgdm.RenameConstraint(table="item", old_name="uq_dup1", new_name="uq_dup_r"),
         pgdm.DropConstraint(table="item", name="uq_chg", constraint_kind=ConstraintKind.UNIQUE),
-        pgdm.DropConstraint(table="item", name="uq_drop", constraint_kind=ConstraintKind.UNIQUE),
-        pgdm.DropConstraint(table="item", name="uq_dup2", constraint_kind=ConstraintKind.UNIQUE),
         pgdm.AddUnique(table="item", unique=uq_chg_des, transactional_only=False),
         pgdm.AddUnique(table="item", unique=uq_add, transactional_only=False),
+        pgdm.DropConstraint(table="item", name="uq_drop", constraint_kind=ConstraintKind.UNIQUE),
+        pgdm.DropConstraint(table="item", name="uq_dup2", constraint_kind=ConstraintKind.UNIQUE),
     ]
 
     tq_same = pgdm.TemporalSnapshot(name="tq_same", columns=("a_id",), range_column="span")

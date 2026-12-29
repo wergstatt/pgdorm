@@ -4,12 +4,14 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from pgdorm.migrate._catalog import SchemaSnapshot
-from pgdorm.migrate._plan._op_base import OperationDependency, PlanOp, dep
+from pgdorm.migrate._plan._op_base import OperationDependency, PlanOp, dep, resolve_op_target
 from pgdorm.migrate._plan._ops_columns import AddColumn, RenameColumn
-from pgdorm.migrate._plan._ops_constraints import AddForeignKey
+from pgdorm.migrate._plan._ops_constraints import AddForeignKey, AddUnique
+from pgdorm.migrate._plan._ops_constraints_misc import DropConstraint
+from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex
 from pgdorm.migrate._plan._ops_rbac import UnmanageRole
 from pgdorm.migrate._plan._ops_table import CreateTable
-from pgdorm.migrate.enums import DependencyState
+from pgdorm.migrate.enums import ConstraintKind, DependencyState
 
 
 def _record_op_known_cols(op: PlanOp, default_schema: str, known: dict[str, set[str]]) -> None:
@@ -158,6 +160,66 @@ def _add_dep_edges(
             in_deg[idx] += 1
 
 
+def _can_reach(adj: list[list[int]], src: int, dst: int) -> bool:
+    stack = [src]
+    visited = {src}
+    while stack:
+        cur = stack.pop()
+        if cur == dst:
+            return True
+        for nxt in adj[cur]:
+            if nxt not in visited:
+                visited.add(nxt)
+                stack.append(nxt)
+    return False
+
+
+def _op_index_or_unique_name(op: PlanOp) -> str | None:
+    if isinstance(op, CreateIndex):
+        return op.index.name
+    if isinstance(op, AddUnique):
+        return op.unique.name
+    if isinstance(op, DropIndex):
+        return op.name
+    if isinstance(op, DropConstraint) and op.constraint_kind is ConstraintKind.UNIQUE:
+        return op.name
+    return None
+
+
+def _add_build_before_drop_edges(
+    ops: Sequence[PlanOp],
+    default_schema: str,
+    seen_edges: set[tuple[int, int]],
+    adj: list[list[int]],
+    in_deg: list[int],
+) -> None:
+    """Order replacement `CreateIndex`/`AddUnique` before `DropIndex`/`DropConstraint(UNIQUE)`."""
+    builds_by_tbl: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    drops_by_tbl: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    for idx, op in enumerate(ops):
+        obj_name = _op_index_or_unique_name(op)
+        if obj_name is None:
+            continue
+        if isinstance(op, (CreateIndex, AddUnique)):
+            tkey = resolve_op_target(op.table, default_schema)
+            builds_by_tbl.setdefault(tkey, []).append((idx, obj_name))
+        else:
+            explicit = op.schema if isinstance(op, DropConstraint) else None
+            tkey = resolve_op_target(op.table, default_schema, explicit_schema=explicit)
+            drops_by_tbl.setdefault(tkey, []).append((idx, obj_name))
+    for tkey, b_entries in builds_by_tbl.items():
+        d_entries = drops_by_tbl.get(tkey)
+        if not d_entries:
+            continue
+        built_names = {name for _, name in b_entries}
+        for d_idx, d_name in d_entries:
+            if d_name in built_names:
+                continue
+            for b_idx, _ in b_entries:
+                if not _can_reach(adj, d_idx, b_idx):
+                    _add_dep_edges(d_idx, (b_idx,), seen_edges, adj, in_deg)
+
+
 def _build_dependency_edges(
     ops: Sequence[PlanOp],
     default_schema: str,
@@ -200,6 +262,7 @@ def _build_dependency_edges(
                 for p_idx in p_idxs
             ]
             _add_dep_edges(idx, revokers, seen_edges, adj, in_deg)
+    _add_build_before_drop_edges(ops, default_schema, seen_edges, adj, in_deg)
     return in_deg, adj
 
 
