@@ -35,6 +35,7 @@ from repo_lint_rules import (
     check_no_duplicate_protocols,
     check_no_json_table_columns,
     check_no_path_str_union,
+    check_no_private_dunder_all,
     check_non_narrowing_assert,
     check_raw_sql_ast,
     check_redundant_asyncio_mark,
@@ -120,6 +121,7 @@ def _lint_file_full(
     check_redundant_asyncio_mark(tree, rel, issues)
     check_no_json_table_columns(tree, rel, issues)
     check_no_path_str_union(tree, rel, issues)
+    check_no_private_dunder_all(tree, rel, issues)
     check_no_compile_value_error(tree, rel, issues)
     check_getattr_never_return(tree, rel, issues)
     casts = check_typing_boundaries(tree, lines, rel, issues)

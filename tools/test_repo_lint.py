@@ -399,3 +399,19 @@ def test_lint_repo_report_rejects_duplicate_protocol_names(tmp_path: Path) -> No
     assert "_Shared" in dups[0]
     assert "python/pgdorm/_a.py:2" in dups[0]
     assert "python/pgdorm/_b.py:2" in dups[0]
+
+
+def test_lint_repo_report_rejects_private_dunder_all(tmp_path: Path) -> None:
+    pkg = tmp_path / "python" / "pgdorm"
+    (pkg / "model" / "_expr").mkdir(parents=True)
+    (pkg / "__init__.py").write_text('X = 1\n__all__ = ["X"]\n', encoding="utf-8")
+    (pkg / "model" / "__init__.py").write_text('Y = 2\n__all__ = ["Y"]\n', encoding="utf-8")
+    (pkg / "model" / "_expr" / "__init__.py").write_text(
+        'Z = 3\n__all__ = ["Z"]\n', encoding="utf-8"
+    )
+    (pkg / "model" / "_expr" / "_priv.py").write_text('W = 4\n__all__ = ["W"]\n', encoding="utf-8")
+    report = lint_repo_report(root=tmp_path, dirs=("python",))
+    errs = report.errors_for("no-private-dunder-all")
+    assert len(errs) == 2
+    assert any("python/pgdorm/model/_expr/__init__.py:2" in e for e in errs)
+    assert any("python/pgdorm/model/_expr/_priv.py:2" in e for e in errs)

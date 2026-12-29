@@ -467,6 +467,8 @@ def _collect_facade_griffe_targets(
     except ValueError:
         return
     for sym in mod.exports or ():
+        if not isinstance(sym, str):
+            continue
         member = mod.members.get(sym)
         if member is None:
             continue

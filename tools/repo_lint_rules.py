@@ -57,6 +57,7 @@ __all__ = [
     "INTEGRATION_TEST_ALLOWED_BINARIES",
     "LIBRARY_ALLOWED_BINARIES",
     "PSQL_SUBPROCESS_ALLOWLIST",
+    "PUBLIC_FACADE_PATHS",
     "REPO_ROOT",
     "SQL_DEDENT_ALLOWLIST",
     "STR_SUBSCRIPT_ALLOWLIST",
@@ -75,6 +76,7 @@ __all__ = [
     "check_no_duplicate_protocols",
     "check_no_json_table_columns",
     "check_no_path_str_union",
+    "check_no_private_dunder_all",
     "check_non_narrowing_assert",
     "check_raw_sql_ast",
     "check_redundant_asyncio_mark",
@@ -328,3 +330,48 @@ def check_raw_sql_ast(tree: ast.AST, rel: str, out: list[LintIssue]) -> None:
         _check_raw_sql_node(
             node, rel, in_pkg=in_pkg, in_ddl_pkg=in_ddl_pkg, in_tests=in_tests, out=out
         )
+
+
+PUBLIC_FACADE_PATHS: frozenset[str] = frozenset(
+    {
+        "python/pgdorm/__init__.py",
+        "python/pgdorm/enums.py",
+        "python/pgdorm/errors.py",
+        "python/pgdorm/fn.py",
+        "python/pgdorm/types.py",
+        "python/pgdorm/typing.py",
+        "python/pgdorm/model/__init__.py",
+        "python/pgdorm/query/__init__.py",
+        "python/pgdorm/runtime/__init__.py",
+        "python/pgdorm/migrate/__init__.py",
+        "python/pgdorm/migrate/enums.py",
+        "python/pgdorm/testing/__init__.py",
+    }
+)
+
+
+def _is_dunder_all_stmt(stmt: ast.stmt) -> bool:
+    if isinstance(stmt, ast.Assign):
+        return any(isinstance(t, ast.Name) and t.id == "__all__" for t in stmt.targets)
+    if isinstance(stmt, ast.AnnAssign):
+        return isinstance(stmt.target, ast.Name) and stmt.target.id == "__all__"
+    return False
+
+
+def check_no_private_dunder_all(tree: ast.Module, rel: str, out: list[LintIssue]) -> None:
+    """Allow `__all__` in `python/pgdorm/` exclusively in the 12 public facade modules."""
+    if not rel.startswith("python/pgdorm/") or rel in PUBLIC_FACADE_PATHS:
+        return
+    for stmt in tree.body:
+        if _is_dunder_all_stmt(stmt):
+            out.append(
+                LintIssue(
+                    rule="no-private-dunder-all",
+                    path=rel,
+                    line=stmt.lineno,
+                    message=(
+                        "`__all__` is restricted to public facades; delete it in private modules "
+                        "or use `from ... import X as X` in internal package `__init__.py`"
+                    ),
+                )
+            )

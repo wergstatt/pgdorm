@@ -116,7 +116,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `runtime._primitives` | 24 | `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.56 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses` | 12 | 0.20 |
 | `query._internal` | 1 | `query._compile`, `query._clauses` | 7 | 0.22 |
-| `query._compile` | 41 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |
+| `query._compile` | 40 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |
 | `query._ast` | 18 | `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.67 |
 | `query._clauses` | 10 | `model`, `enums`, `_compat` | 4 | 0.43 |
 | `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr` | 15 | 0.21 |
@@ -127,9 +127,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `enums` | 1 | — | 18 | 0.00 |
 | `_compat` | 1 | — | 11 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (137), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (50), `pgdorm.query._internal` (49), `pgdorm.migrate.enums` (44).
+**Most imported from other packages:** `pgdorm.model` (137), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (50), `pgdorm.query._internal` (49), `pgdorm.query._clauses` (46).
 
-**Widest importers:** `pgdorm.migrate._plan` (24), `pgdorm.model._expr` (20), `pgdorm.migrate._plan._diff` (17), `pgdorm.query._compile` (17), `pgdorm.runtime._exec` (16).
+**Widest importers:** `pgdorm.migrate._plan` (26), `pgdorm.model._expr` (21), `pgdorm.query._compile` (18), `pgdorm.migrate._plan._diff` (16), `pgdorm.runtime._exec` (16).
 <!-- /dorm:arch -->
 
 ## Structural SQL AST branch coverage

@@ -18,26 +18,26 @@
         49
       ],
       [
-        "pgdorm.migrate.enums",
-        44
+        "pgdorm.query._clauses",
+        46
       ]
     ],
     "fan_out": [
       [
         "pgdorm.migrate._plan",
-        24
+        26
       ],
       [
         "pgdorm.model._expr",
-        20
-      ],
-      [
-        "pgdorm.migrate._plan._diff",
-        17
+        21
       ],
       [
         "pgdorm.query._compile",
-        17
+        18
+      ],
+      [
+        "pgdorm.migrate._plan._diff",
+        16
       ],
       [
         "pgdorm.runtime._exec",
@@ -433,7 +433,7 @@
       [
         "pgdorm.query._compile",
         "pgdorm.query._clauses",
-        20
+        29
       ],
       [
         "pgdorm.query._internal",
@@ -656,7 +656,7 @@
       "pgdorm.query": 1,
       "pgdorm.query._ast": 18,
       "pgdorm.query._clauses": 10,
-      "pgdorm.query._compile": 41,
+      "pgdorm.query._compile": 40,
       "pgdorm.query._internal": 1,
       "pgdorm.runtime": 1,
       "pgdorm.runtime._exec": 23,

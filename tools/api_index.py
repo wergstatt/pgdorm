@@ -18,7 +18,10 @@ class _OfflineGriffeLoader(griffe.GriffeLoader):
     def _post_load(self, module: griffe.Module, obj_path: str) -> griffe.Object | griffe.Alias:
         self.expand_exports(module)
         self.expand_wildcards(module, external=False)
-        return self.modules_collection.get_member(obj_path)
+        obj = self.modules_collection.get_member(obj_path)
+        if not isinstance(obj, (griffe.Object, griffe.Alias)):
+            raise TypeError(f"Expected Griffe Object or Alias for {obj_path!r}")
+        return obj
 
 
 @cache
