@@ -20,6 +20,7 @@ from pgdorm.model._expr._ast import (
     IsDistinctNode,
     LikeNode,
     LitNode,
+    OrderSpec,
     TupleNode,
     UnaryOpNode,
     WindowNode,
@@ -51,7 +52,7 @@ from pgdorm.model._expr._idents import validate_collation
 from pgdorm.model._expr._op_specs import OP_SPECS, check_op_receiver, check_receiver
 from pgdorm.model._expr._pg_markers import InfixOp
 from pgdorm.model._expr._pg_values import is_forbidden_json_pg_type
-from pgdorm.model._expr._setting import OrderSpec, SlotBinder, WindowFrame
+from pgdorm.model._expr._setting import SlotBinder, WindowFrame
 
 _INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
 type _Binders = tuple[tuple[str, SlotBinder], ...]

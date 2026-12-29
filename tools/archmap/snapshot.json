@@ -29,7 +29,7 @@
       ],
       [
         "pgdorm.model._expr",
-        19
+        20
       ],
       [
         "pgdorm.migrate._plan._diff",
@@ -298,7 +298,7 @@
       [
         "pgdorm.model._expr",
         "pgdorm.enums",
-        7
+        8
       ],
       [
         "pgdorm.model._fields",
@@ -413,7 +413,7 @@
       [
         "pgdorm.query._compile",
         "pgdorm.enums",
-        21
+        20
       ],
       [
         "pgdorm.query._compile",

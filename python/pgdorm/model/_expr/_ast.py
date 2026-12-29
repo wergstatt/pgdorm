@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 from pgdorm.enums import ExtractField
-from pgdorm.model._expr._setting import OrderSpec, WindowFrame
+from pgdorm.model._expr._setting import WindowFrame
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -27,6 +27,34 @@ class SupportsExprNode(Protocol):
     """Structural protocol for AST wrappers convertible to an algebraic `ExprNode`."""
 
     def to_expr_node(self) -> ExprNode: ...
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OrderSpec:
+    """Ordering item (`expr ASC|DESC [NULLS FIRST|LAST]`)."""
+
+    expr: SupportsExprNode
+    descending: bool = False
+    nulls_first: bool | None = None
+    nulls_last: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.nulls_first and self.nulls_last:
+            raise ValueError("Cannot specify both nulls_first=True and nulls_last=True")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FuncCallOptions:
+    """Bundled optional knobs for `build_func_expr` (keeps parameter count <= 8)."""
+
+    pg_type: str | None = None
+    named_args: tuple[tuple[str, object], ...] = ()
+    distinct: bool = False
+    order_by: tuple[OrderSpec, ...] = ()
+    within_group: tuple[OrderSpec, ...] = ()
+    filter_expr: object = None
+    is_aggregate: bool = False
+    is_window: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -456,6 +484,7 @@ __all__ = [
     "ExprNode",
     "ExtractNode",
     "FilterNode",
+    "FuncCallOptions",
     "FuncNode",
     "InAnyNode",
     "InSubqueryNode",
@@ -465,6 +494,7 @@ __all__ = [
     "LikeNode",
     "LitNode",
     "OldNewNode",
+    "OrderSpec",
     "ParamNode",
     "PolicySubqueryCheck",
     "SubqueryNode",

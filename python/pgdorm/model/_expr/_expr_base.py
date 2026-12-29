@@ -15,9 +15,10 @@ from typing import Never, Protocol
 
 from pgdorm._compat import disjoint_base
 from pgdorm.model._expr import _ast as _a
-from pgdorm.model._expr import _ddl_sql as _ds
 from pgdorm.model._expr import _pg_markers as _pm
-from pgdorm.model._expr._setting import OrderSpec, ParamRef, SlotBinder, UntypedParamRef, ValueExpr
+from pgdorm.model._expr import _render as _ds
+from pgdorm.model._expr._ast import OrderSpec
+from pgdorm.model._expr._setting import ParamRef, SlotBinder, UntypedParamRef, ValueExpr
 
 type _Binders = tuple[tuple[str, SlotBinder], ...]
 type _NodeBinders = tuple[_a.ExprNode, _Binders]

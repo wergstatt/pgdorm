@@ -76,7 +76,7 @@ class _NoSchemaTarget:
 
 
 def test_ddl_sql_and_ddl_lit_emitters_and_walkers() -> None:
-    ast_m, ddl_m, lit_m = _mod("_expr._ast"), _mod("_expr._ddl_sql"), _mod("_expr._ddl_lit")
+    ast_m, ddl_m, lit_m = _mod("_expr._ast"), _mod("_expr._render"), _mod("_expr._lit_fmt")
     to_ddl, to_pol, walk = ddl_m.to_ddl_sql, ddl_m.to_policy_sql, ddl_m._walk_nodes
     c_a, c_b = (
         ast_m.ColNode(table="t", name="a", pg_type="int8"),
@@ -152,17 +152,20 @@ def test_ddl_sql_and_ddl_lit_emitters_and_walkers() -> None:
         (sub_n, "subqueries are not valid"),
         (in_sub, "subqueries are not valid"),
         (ast_m.FuncNode(name="count", args=(), is_aggregate=True), "window and aggregate"),
-        (ast_m.ExprNode(), "Unsupported expression node"),
     ]:
         with pytest.raises(ValueError, match=match):
             to_ddl(bad_node)
+    with pytest.raises(TypeError, match="Unsupported ExprNode"):
+        to_ddl(ast_m.ExprNode())
     chk0 = ast_m.PolicySubqueryCheck(schema="public", table="t", is_correlated=False)
     assert ddl_m.policy_subqueries(
         ast_m.ExistsNode(payload=None, policy_sql="SELECT 1", policy_checks=(chk0,))
     ) == (chk0,)
-    assert ddl_m.policy_subqueries(ast_m.ExistsNode(payload=None, policy_sql="SELECT 1")) == ()
+    pre_sub = ast_m.ExistsNode(payload=None, policy_sql="SELECT 1")
+    assert to_pol(pre_sub) == "EXISTS (SELECT 1)"
+    assert ddl_m.policy_subqueries(pre_sub) == ()
 
-    emit_lit = lit_m.emit_lit_ddl
+    emit_lit = lit_m.format_lit_node
     for val, expected in [
         (datetime(2026, 1, 1, 12, 0, tzinfo=UTC), "'2026-01-01 12:00:00+00'::timestamptz"),
         (datetime(2026, 1, 1, 12, 0), "'2026-01-01 12:00:00'::timestamp"),

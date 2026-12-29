@@ -755,7 +755,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def filter(self, predicate: BoolPredicate) -> Expr[T]:
         return self._mt(_ed.filter_node(self, predicate), self._pg_type)
 
-    def within_group(self, *order_by: _s.OrderSpec | ExprBase) -> Expr[T]:
+    def within_group(self, *order_by: _a.OrderSpec | ExprBase) -> Expr[T]:
         return self._mt(_ed.within_group_node(self, order_by), self._pg_type)
 
     def over(

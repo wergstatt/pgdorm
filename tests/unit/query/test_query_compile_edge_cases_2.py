@@ -182,8 +182,9 @@ def test_bind_coerce_valid_and_writer_edge_cases() -> None:
         w2.render_expr(UnaryOpNode(op="-", operand=neg)),
         w2.render_expr(UnaryOpNode(op="~", operand=c_node)),
     ) == ("-n", "-(-n)", "~ n")
+    render_m = importlib.import_module("pgdorm.model._expr._render")
     with pytest.raises(QueryBuildError, match="Invalid window frame bound"):
-        w2._format_frame_bound("bad")
+        render_m._format_frame_bound(w2, "bad")
     assert "PRECEDING AND" in w2.write_window_frame(
         WindowFrame(
             units=FrameUnits.RANGE,
@@ -191,8 +192,10 @@ def test_bind_coerce_valid_and_writer_edge_cases() -> None:
             end=(Decimal("2.5"), FrameOffsetDir.FOLLOWING),
         )
     )
-    assert "PRECEDING" in w2._format_frame_bound((1.5, FrameOffsetDir.PRECEDING))
-    assert w2._format_frame_bound(("1 day", FrameOffsetDir.FOLLOWING)) == "1 day FOLLOWING"
+    assert "PRECEDING" in render_m._format_frame_bound(w2, (1.5, FrameOffsetDir.PRECEDING))
+    assert (
+        render_m._format_frame_bound(w2, ("1 day", FrameOffsetDir.FOLLOWING)) == "1 day FOLLOWING"
+    )
     assert (
         w2.write_window_frame(
             WindowFrame(units=FrameUnits.ROWS, start=FrameBoundKind.CURRENT_ROW, end=None)
@@ -293,11 +296,11 @@ def test_compiler_and_coverage_dispatch_tables_are_closed_world_exhaustive() -> 
     cov_meta_m = importlib.import_module("pgdorm.query._compile._cov_meta")
     sources_m = importlib.import_module("pgdorm.query._ast._sources")
 
+    render_m = importlib.import_module("pgdorm.model._expr._render")
     concrete_expr_nodes = {c for c in _all_subclasses(ExprNode) if c.__module__ == ast_m.__name__}
-    assert (
-        set(_writer_mod._NODE_DISPATCH) | set(_writer_mod._SIMPLE_DISPATCH) | {ast_m.BinaryOpNode}
-        == concrete_expr_nodes
-    )
+    assert set(render_m._EXPR_DISPATCH) == concrete_expr_nodes
+    assert set(render_m.DDL_MODE.forbidden) <= concrete_expr_nodes
+    assert set(render_m.POLICY_MODE.forbidden) <= concrete_expr_nodes
     assert set(null_m._NON_NULL_DISPATCH) == concrete_expr_nodes
     abstract_or_wrappers = {
         sources_m.ReadQuery,

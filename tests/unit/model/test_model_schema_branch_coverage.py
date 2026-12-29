@@ -164,7 +164,7 @@ def cast_any(val: object) -> Any:
 
 @pytest.mark.negative_guardrail
 def test_remaining_model_branches() -> None:
-    ast_m, ddl_m, fts_m = _mod("_expr._ast"), _mod("_expr._ddl_sql"), _mod("_expr._fts_builders")
+    ast_m, ddl_m, fts_m = _mod("_expr._ast"), _mod("_expr._render"), _mod("_expr._fts_builders")
     arith_m, idents_m, setting_m = (
         _mod("_expr._expr_ops"),
         _mod("_expr._idents"),

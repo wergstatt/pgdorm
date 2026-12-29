@@ -16,7 +16,6 @@ _from_pg_obj = importlib.import_module("pgdorm.migrate._catalog._from_pg_objects
 _from_pg_parse = importlib.import_module("pgdorm.migrate._catalog._from_pg_parse")
 _ddl_rbac = importlib.import_module("pgdorm.query._compile._ddl_rbac")
 _ddl_table_ops = importlib.import_module("pgdorm.query._compile._ddl_table_ops")
-_ddl_sql = importlib.import_module("pgdorm.model._expr._ddl_sql")
 
 pytestmark = pytest.mark.unit
 
@@ -93,7 +92,7 @@ def test_column_level_grant_model_ddl_diff_replay_and_introspect() -> None:
         _ddl_table_ops.sql_alter_table_storage_params("desk", "guest")
 
     # Non-current_setting FuncNode in policy & expression ON CONFLICT coverage probe skip
-    pol_other = _ddl_sql.to_policy_sql((Guest.first_name == pgd.func.lower("x")).node)
+    pol_other = pgd.model.to_policy_sql((Guest.first_name == pgd.func.lower("x")).node)
     assert "lower('x')" in pol_other
     ins_expr_oc = (
         pgd.insert(Guest)

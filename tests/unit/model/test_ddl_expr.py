@@ -315,7 +315,7 @@ def test_table_constraint_dispatch_tables_and_singledispatch_mro() -> None:
 
     resolve_m = importlib.import_module("pgdorm.model._rules._resolve")
     sti_m = importlib.import_module("pgdorm.model._schema._sti")
-    lit_m = importlib.import_module("pgdorm.model._expr._ddl_lit")
+    lit_m = importlib.import_module("pgdorm.model._expr._lit_fmt")
     def_m = importlib.import_module("pgdorm.model._expr._defaults")
 
     all_constraints = {
@@ -329,23 +329,25 @@ def test_table_constraint_dispatch_tables_and_singledispatch_mro() -> None:
     assert not (set(sti_m._VARIANT_CONSTRAINT_HANDLERS) & sti_m._FORBIDDEN_STI_CONSTRAINTS)
 
     # @singledispatch MRO trap proofs: bool < int, datetime < date, IPInterface < IPAddress
-    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=True, pg_type="bool")) == "TRUE"
-    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=1, pg_type="int4")) == "1"
+    assert lit_m.format_lit_node(pgd.model.LitNode(value=True, pg_type="bool")) == "TRUE"
+    assert lit_m.format_lit_node(pgd.model.LitNode(value=1, pg_type="int4")) == "1"
     assert (
-        lit_m.emit_lit_ddl(pgd.model.LitNode(value=datetime(2026, 1, 2, 3, 4, tzinfo=UTC)))
+        lit_m.format_lit_node(pgd.model.LitNode(value=datetime(2026, 1, 2, 3, 4, tzinfo=UTC)))
         == "'2026-01-02 03:04:00+00'::timestamptz"
     )
-    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=date(2026, 1, 2))) == "'2026-01-02'::date"
+    assert lit_m.format_lit_node(pgd.model.LitNode(value=date(2026, 1, 2))) == "'2026-01-02'::date"
     assert (
-        lit_m.emit_lit_ddl(pgd.model.LitNode(value=IPv4Interface("10.0.0.1/24")))
+        lit_m.format_lit_node(pgd.model.LitNode(value=IPv4Interface("10.0.0.1/24")))
         == "'10.0.0.1/24'::inet"
     )
     assert (
-        lit_m.emit_lit_ddl(pgd.model.LitNode(value=IPv4Address("10.0.0.1")))
+        lit_m.format_lit_node(pgd.model.LitNode(value=IPv4Address("10.0.0.1")))
         == "'10.0.0.1/32'::inet"
     )
-    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=IPv6Interface("::1/64"))) == "'::1/64'::inet"
-    assert lit_m.emit_lit_ddl(pgd.model.LitNode(value=IPv6Address("::1"))) == "'::1/128'::inet"
+    assert (
+        lit_m.format_lit_node(pgd.model.LitNode(value=IPv6Interface("::1/64"))) == "'::1/64'::inet"
+    )
+    assert lit_m.format_lit_node(pgd.model.LitNode(value=IPv6Address("::1"))) == "'::1/128'::inet"
 
     # scalar_default_sql & finalize_field_defaults fallbacks for non-SQL-literal values
     assert def_m.scalar_default_sql(True, "bool") == "true"

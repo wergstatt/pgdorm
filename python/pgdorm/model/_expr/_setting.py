@@ -150,20 +150,6 @@ def _validate_range_frame_offset(val: timedelta | Decimal | float) -> None:
         raise QueryBuildError(f"Window frame float offset must be finite >= 0, got {val!r}")
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OrderSpec:
-    """Ordering item (`expr ASC|DESC [NULLS FIRST|LAST]`)."""
-
-    expr: object
-    descending: bool = False
-    nulls_first: bool | None = None
-    nulls_last: bool | None = None
-
-    def __post_init__(self) -> None:
-        if self.nulls_first and self.nulls_last:
-            raise ValueError("Cannot specify both nulls_first=True and nulls_last=True")
-
-
 class ValueExpr[T]:
     """Covariant read-only expression value carrier (`Expr[T]` and `ParamRef[T]`)."""
 
@@ -185,20 +171,6 @@ class Assign[OwnerT = Never]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class FuncCallOptions:
-    """Bundled optional knobs for `build_func_expr` (keeps parameter count <= 8)."""
-
-    pg_type: str | None = None
-    named_args: tuple[tuple[str, object], ...] = ()
-    distinct: bool = False
-    order_by: tuple[OrderSpec, ...] = ()
-    within_group: tuple[OrderSpec, ...] = ()
-    filter_expr: object = None
-    is_aggregate: bool = False
-    is_window: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class ParamRefBase:
     """Common frozen base for typed and untyped named parameter references."""
 
@@ -207,6 +179,9 @@ class ParamRefBase:
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("param name must be non-empty")
+
+    def _param_spec(self) -> tuple[str, str, SlotBinder | None]:
+        return (self.name, "text", None)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -225,6 +200,9 @@ class ParamRef[T](ParamRefBase, ValueExpr[T]):
     def _slot_binder(self) -> SlotBinder | None:
         return self.binder
 
+    def _param_spec(self) -> tuple[str, str, SlotBinder | None]:
+        return (self.name, self.pg_type, self.binder)
+
 
 class SettingBase:
     """Marker base class for `Setting[T]` so expression guards avoid circular imports."""
@@ -235,8 +213,6 @@ class SettingBase:
 
 __all__ = [
     "Assign",
-    "FuncCallOptions",
-    "OrderSpec",
     "ParamRef",
     "ParamRefBase",
     "SettingBase",

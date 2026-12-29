@@ -501,15 +501,15 @@ def test_json_sql_side_doors_blocked_and_typed_literals() -> None:
 
 def test_domain_operator_receiver_runtime_checks_and_op_specs_single_source() -> None:
     """Wrong receivers with a known pg_type raise QueryBuildError; OP_SPECS is single-source."""
-    # Single-source precedence & operator table shared identically by DDL and DML renderers.
-    ddl_mod = importlib.import_module("pgdorm.model._expr._ddl_sql")
+    # Single-source renderer & operator table shared identically by DDL, policy, and DML.
+    render_mod = importlib.import_module("pgdorm.model._expr._render")
     writer_mod = importlib.import_module("pgdorm.query._compile._writer")
-    assert ddl_mod.Prec is Prec
-    assert writer_mod.Prec is Prec
-    assert ddl_mod.BINOP_PREC is BINOP_PREC
-    assert writer_mod.BINOP_PREC is BINOP_PREC
-    assert ddl_mod.ASSOC_BINOPS is ASSOC_BINOPS
-    assert writer_mod.ASSOC_BINOPS is ASSOC_BINOPS
+    assert render_mod.Prec is Prec
+    assert render_mod.BINOP_PREC is BINOP_PREC
+    assert render_mod.ASSOC_BINOPS is ASSOC_BINOPS
+    assert render_mod.NON_ASSOC_BINOPS is NON_ASSOC_BINOPS
+    assert issubclass(writer_mod.SqlWriter, render_mod.ExprRenderCtx)
+    assert not hasattr(writer_mod, "_NODE_DISPATCH")
     assert {"=", "<>", "!=", "<", "<=", ">", ">="} <= NON_ASSOC_BINOPS
     assert OP_SPECS["ts_match"].sql == "@@"
     assert OP_SPECS["ltree_match"].receivers == frozenset({"ltree", "custom:ltree"})

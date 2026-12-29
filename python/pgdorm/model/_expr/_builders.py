@@ -14,8 +14,10 @@ from pgdorm.model._expr._ast import (
     ExprNode,
     ExtractNode,
     FilterNode,
+    FuncCallOptions,
     FuncNode,
     LitNode,
+    OrderSpec,
     TupleNode,
 )
 from pgdorm.model._expr._builtins import (
@@ -32,8 +34,6 @@ from pgdorm.model._expr._guc import Setting, SettingValue
 from pgdorm.model._expr._idents import validate_sql_func_name
 from pgdorm.model._expr._pg_markers import CustomType, Interval
 from pgdorm.model._expr._setting import (
-    FuncCallOptions,
-    OrderSpec,
     ParamRef,
     SlotBinder,
     TypeDecorator,
