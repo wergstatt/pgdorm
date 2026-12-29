@@ -8,7 +8,7 @@ A real-world, **network-dominant** check-in workflow inside a single PostgreSQL 
 2. **Python business rules** (compute floor-adjusted nightly rate, loyalty-tier discount, city tax, repeat-guest service fee, and loyalty tier promotion).
 3. **Wave 2 — 6 writes + `COMMIT`** (insert `booking`, 3 itemized `charge` rows, 1 `payment`, update `guest.loyalty_tier_id`, and commit).
 
-Because Wave 2 genuinely depends on Python business logic computed from Wave 1, **2 network round-trips** is the physical lower bound. Conventional ORMs execute each statement sequentially (`BEGIN`, 3 `SELECT`s, `INSERT booking`, `INSERT charges`, `INSERT payment`, `UPDATE guest`, `COMMIT`), burning **9–12 RTTs** per request — **90–120 ms of pure wire waiting** at 10 ms/RTT. `pgdorm` fuses Wave 1 (`BEGIN` + 3 reads) into **RTT 1** and Wave 2 (`INSERT booking` + 3× `currval()` charges + payment + `UPDATE guest` + `COMMIT`) into **RTT 2**.
+Because Wave 2 genuinely depends on Python business logic computed from Wave 1, **2 network round-trips** is the physical lower bound inside a real PostgreSQL transaction. Even when `SQLDataclass`, `SQLAlchemy 2`, and `SQLModel` fuse Wave 1 into a single scalar-subquery `SELECT` and Wave 2 into a single writable CTE inside `BEGIN…COMMIT`, they still require **4 RTTs** (`BEGIN` + Wave 1 + Wave 2 + `COMMIT`, **40 ms** of wire waiting at 10 ms/RTT); sequential ORMs (`Iceaxe`, `Django ORM`, `Oxyde`) burn **9–12 RTTs** (**90–120 ms** at 10 ms/RTT). `pgdorm` fuses `BEGIN` + all 3 Wave 1 reads into **RTT 1** and all 6 Wave 2 writes (`INSERT booking` + 3× `currval()` charges + payment + `UPDATE guest`) + `COMMIT` into **RTT 2**.
 
 ## Chart & metrics
 
@@ -17,13 +17,13 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm** | **10.6M** (7.0M + 3.6M) | 2 | 0.71 ms | 4.03 ms |
-| SQLDataclass | **11.7M** (5.8M + 5.9M) | 9 | 0.26 ms | 4.82 ms |
-| Iceaxe | **11.7M** (4.8M + 6.9M) | 9 | 0.27 ms | 5.26 ms |
-| Oxyde | **13.4M** (5.3M + 8.1M) | 11 | 0.23 ms | 5.07 ms |
-| Django ORM | **15.0M** (7.0M + 8.0M) | 9 | 0.22 ms | 6.23 ms |
-| SQLModel | **16.6M** (9.5M + 7.1M) | 9 | 0.27 ms | 6.53 ms |
-| SQLAlchemy 2 | **18.4M** (9.0M + 9.4M) | 9 | 0.28 ms | 6.25 ms |
+| SQLDataclass | **6.0M** (1.6M + 4.4M) | 4 | 0.22 ms | 3.23 ms |
+| SQLAlchemy 2 | **6.6M** (2.0M + 4.6M) | 4 | 0.23 ms | 3.08 ms |
+| SQLModel | **6.9M** (2.2M + 4.8M) | 4 | 0.21 ms | 3.12 ms |
+| **pgdorm** | **10.9M** (7.0M + 3.9M) | 2 | 0.71 ms | 3.94 ms |
+| Iceaxe | **11.9M** (4.8M + 7.1M) | 9 | 0.31 ms | 5.28 ms |
+| Oxyde | **13.6M** (5.3M + 8.3M) | 12 | 0.27 ms | 5.64 ms |
+| Django ORM | **15.3M** (7.0M + 8.4M) | 9 | 0.21 ms | 6.06 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -32,7 +32,7 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 > Flip the **Network Latency** switcher above from **Localhost (0 ms)** to **One-Zone (1 ms)** and **Remote (10 ms)**:
 >
 > - Every eliminated round-trip saves a full network turnaround *and* avoids holding row locks across idle TCP waits.
-> - Pairing `tx.pipeline(commit=True)` with [`pgd.prepare()`](../guide/prepared-queries.md) eliminates per-call AST compilation across all 9 statements on top of the **4.5×–6× RTT reduction** (`2` RTTs vs `9–12` RTTs across peers), beating every Python contender even on `0 ms` localhost and widening the lead dramatically at `1 ms/RTT` and `10 ms/RTT`.
+> - Pairing `tx.pipeline(commit=True)` with [`pgd.prepare()`](../guide/prepared-queries.md) eliminates per-call AST compilation across all 9 statements while achieving a **2×–6× RTT reduction** (`2` RTTs vs `4–12` RTTs across every peer inside a real `BEGIN…COMMIT` transaction). On `0 ms` localhost, the 4-RTT SA Core adapters (`SQLDataclass`/`SQLAlchemy 2`/`SQLModel`) edge ahead on client CPU (`6.0M–6.9M` vs `10.9M` total instr), but as soon as traffic hits a real network (`1 ms/RTT` One-Zone and `10 ms/RTT` Remote), `pgdorm`'s 2-RTT pipeline beats **every single peer** cleanly.
 
 ## Contender implementations
 

@@ -11,22 +11,22 @@ Hydrate **5,000 typed ORM model instances** in deterministic order. No pipelinin
 <!-- dorm:bench bulk_read_oltp -->
 | ORM | Instr (Client + PG) | Heap/row | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **163.1M** (133.8M + 29.3M) | 389 B | 1.86 MiB | 1 | 2.00 ms | 9.98 ms |
-| Iceaxe | **163.8M** (134.8M + 29.0M) | 1275 B | 6.08 MiB | 1 | 1.90 ms | 9.90 ms |
-| Oxyde | **212.1M** (182.7M + 29.4M) | 1435 B | 8.71 MiB | 2 | 2.07 ms | 13.68 ms |
-| Django ORM | **230.6M** (194.9M + 35.7M) | 549 B | 2.94 MiB | 1 | 2.68 ms | 15.35 ms |
-| SQLAlchemy 2 | **261.6M** (231.0M + 30.6M) | 1880 B | 9.83 MiB | 3 | 2.05 ms | 19.05 ms |
-| SQLModel | **309.4M** (278.8M + 30.6M) | 2133 B | 10.98 MiB | 3 | 2.00 ms | 23.21 ms |
-| SQLDataclass | **360.1M** (330.5M + 29.6M) | 456 B | 2.54 MiB | 3 | 2.00 ms | 26.45 ms |
+| **pgdorm** | **163.8M** (134.0M + 29.8M) | 389 B | 1.86 MiB | 1 | 2.10 ms | 10.15 ms |
+| Iceaxe | **164.4M** (134.9M + 29.6M) | 1275 B | 6.08 MiB | 1 | 3.24 ms | 10.30 ms |
+| Oxyde | **212.9M** (183.2M + 29.7M) | 1435 B | 8.71 MiB | 2 | 2.13 ms | 13.94 ms |
+| SQLDataclass | **222.3M** (193.5M + 28.7M) | 474 B | 2.42 MiB | 1 | 1.98 ms | 14.53 ms |
+| Django ORM | **235.0M** (199.9M + 35.1M) | 549 B | 2.94 MiB | 1 | 2.76 ms | 16.20 ms |
+| SQLAlchemy 2 | **253.7M** (223.8M + 29.9M) | 1458 B | 7.57 MiB | 1 | 2.21 ms | 17.78 ms |
+| SQLModel | **299.0M** (269.4M + 29.6M) | 1700 B | 8.72 MiB | 1 | 2.12 ms | 21.83 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
-> **Under the hood: Why some peers need 3 RTTs for one `SELECT`**
+> **Under the hood: Clean `1 RTT` reads by default + `__slots__` memory density**
 >
-> Watching the raw PostgreSQL v3 wire caught a real-world protocol cost you never see in SQL logs:
+> Watching the raw PostgreSQL v3 wire highlights two structural costs you never see in SQL logs:
 >
-> - **SQLAlchemy 2 & SQLModel (`3 RTTs`)**: `AsyncSession` implicitly issues `BEGIN` before the first `SELECT` and `ROLLBACK` on session close unless explicitly placed in `AUTOCOMMIT` mode.
-> - **`pgdorm` (`1 RTT`)** keeps pooled connections clean **by construction**: no raw SQL execution, no session-mutating functions in `pgd.func()`, transaction-scoped `local_settings=`, and immediate discard of non-idle connections on drop — so idle checkouts never pay an extra `BEGIN`/`ROLLBACK` or `RESET ALL` round trip.
+> - **Explicit `AUTOCOMMIT` vs implicit session transactions**: `SQLAlchemy 2`, `SQLModel`, and `SQLDataclass` reach `1 RTT` here by explicitly configuring an `AUTOCOMMIT` connection/session factory (avoiding `AsyncSession`'s default 3-RTT `BEGIN` / `SELECT` / `ROLLBACK` framing), while `Oxyde` still emits `2 RTTs`. `pgdorm` achieves **`1 RTT` by default** because pooled connections stay clean by construction — no raw SQL execution, no session-mutating functions in `pgd.func()`, transaction-scoped `local_settings=`, and immediate discard of non-idle connections on drop.
+> - **Slotted binary hydration**: Even when every peer runs in `1 RTT`, `pgdorm`'s direct binary decoding into `__slots__` models achieves the **lowest total CPU (`163.8M`)**, **fastest wall time (`10.15 ms`)**, and **lowest retained heap (`389 B/row` vs `474–1,700 B/row`)** across all 7 Python ORMs.
 
 ## Contender implementations
 

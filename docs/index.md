@@ -3,7 +3,7 @@
 
 ![The Elephant Dormitory, a hostel for elephants in Lisbon, at night](assets/art/brand/cover.svg)
 
-**Database latency was never bottlenecked on Python formatting SQL strings — and 100% Python coverage stops at the database driver.** `pgdorm` is the 100%-PostgreSQL pure-Python (`py3-none-any`) antidote to "rewrite everything in Rust" ORMs, built on `psycopg` (`libpq`), `pydantic` (`pydantic-core`), and lazy-loaded `typer` CLIs: lightweight `__slots__` models, 1-RTT binary wire pipelining, server-side `JsonMode.SERVER` JSON aggregation, compile-time join guardrails, lock-safe online migrations, and live **Structural SQL AST Branch Coverage** proved directly inside PostgreSQL — with zero FFI walls, zero opaque native panics, and full free-threaded CPython readiness.
+**Database latency was never bottlenecked on Python formatting SQL strings — and test coverage is an illusion once an application talks to a database.** `pgdorm` is the pure-Python antidote to "rewrite everything in Rust" ORMs — weaving typed PostgreSQL schemas, 1-RTT pipelining, server-side JSON aggregation, and live SQL branch verification into one transparent package built on `psycopg` (`libpq`), `pydantic`, and PostgreSQL.
 
 **[60-Second Quickstart →](guide/first-shift.md)** · [SQL Branch Coverage](guide/sql-branch-coverage.md) · [Benchmarks](benchmarks/index.md) · [Read The Story](story/00_prologue.md) · [Renovations (Migrations)](migrations/index.md) · [Coming From Another ORM?](guide/coming-from-other-orms.md) · [API Reference](reference/index.md)
 
@@ -172,10 +172,10 @@ async def hazard_guardrails_and_opt_ins(pool: pgd.Pool) -> None:
 <!-- site:skip -->
 ## Four pillars built around PostgreSQL
 
-- **Close the SQL Coverage Gap (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with `NOT NULL` 3VL pruning, `pytest-xdist` merging, and zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
-- **1-RTT Binary Wire (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fix the wire and relational model instead of hiding chatty queries behind an FFI wall — fuse multi-statement transactions into single-`Sync` `psycopg` pipelines with O(1) `= ANY($1)` / `UNNEST` shapes, aggregate JSON directly in PostgreSQL (`JsonMode.SERVER` default), and assert `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
-- **Guardrails Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous or unindexed joins at compile time with zero raw SQL strings, and verify PostgreSQL picks your index under `disable_seqscan=True`. **[Read House Rules →](guide/house-rules-and-errors.md)**
-- **Lock-Safe Online Migrations (`pgdorm plan` &amp; `pgdm.check_drift()`)**: plan `CONCURRENTLY` + `NOT VALID` DDL, fail closed on table rewrites and destructive drops, run 1-RTT CTE backfills, and detect live `pg_catalog` drift. **[Explore Migrations →](migrations/index.md)**
+- **Close the SQL Coverage Gap (`pytest --pgdorm-sql-cov`)**: prove every `WHERE`, `CASE WHEN`, `COALESCE`, `LEFT JOIN`, `ON CONFLICT`, and `MERGE` branch actually ran inside PostgreSQL — with zero production overhead. **[Read the SQL Branch Coverage Guide →](guide/sql-branch-coverage.md)**
+- **Respect the Network (`tx.pipeline(commit=True)`, `pool.json()` &amp; `pool.trace()`)**: fix the wire instead of rewriting the ORM in Rust — fuse multi-statement transactions into single round-trip `psycopg` pipelines, keep query shapes predictable, aggregate JSON directly in PostgreSQL, and assert `tr.rtts == 1` in CI. **[See Benchmarks →](benchmarks/index.md)** · **[Ch. 10 · Harbour Wi-Fi →](story/10_pipelining_prepared_stream.md)**
+- **Catch Mistakes Before the Wire (`JoinLintError` &amp; `pool.explain()`)**: reject ambiguous foreign keys and unindexed joins before anything hits the network, and verify PostgreSQL picks your index in live tests. **[Read House Rules →](guide/house-rules-and-errors.md)**
+- **Evolve Schemas Safely (`pgdorm plan` &amp; `pgdm.check_drift()`)**: plan lock-friendly `CONCURRENTLY` and `NOT VALID` steps, fail closed on table rewrites and destructive drops, and catch live schema drift. **[Explore Migrations →](migrations/index.md)**
 
 ## A tutorial that can't lie to you
 

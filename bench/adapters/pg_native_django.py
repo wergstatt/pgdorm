@@ -123,13 +123,12 @@ class DjangoNativeMixin:
 
     async def seed_job_tasks(self, tasks: list[JobTaskInput]) -> None:
         task_m, _, _, _ = build_django_native_models()
-        with transaction.atomic():
-            task_m.objects.bulk_create(
-                [
-                    task_m(queue_name=t.queue_name, payload=t.payload, state_code=t.state_code)
-                    for t in tasks
-                ]
-            )
+        task_m.objects.bulk_create(
+            [
+                task_m(queue_name=t.queue_name, payload=t.payload, state_code=t.state_code)
+                for t in tasks
+            ]
+        )
 
     async def reset_claimed_tasks(self) -> None:
         task_m, _, _, _ = build_django_native_models()
@@ -143,13 +142,14 @@ class DjangoNativeMixin:
             claimed = list(
                 task_m.objects.select_for_update(skip_locked=True)
                 .filter(queue_name=queue_name, state_code=0)
-                .order_by("job_task_id")[:limit]
+                .order_by("job_task_id")
+                .values_list("job_task_id", "payload")[:limit]
             )
             if not claimed:
                 return []
-            ids = [t.job_task_id for t in claimed]
+            ids = [tid for tid, _ in claimed]
             task_m.objects.filter(job_task_id__in=ids).update(claimed_by=worker_id, state_code=1)
-        return [(int(t.job_task_id), str(t.payload)) for t in claimed]
+        return [(int(tid), str(payload)) for tid, payload in claimed]
 
     async def clear_booking_companions(self) -> None:
         _, _, comp_m, _ = build_django_native_models()
@@ -161,40 +161,91 @@ class DjangoNativeMixin:
         bk_ids = list(bk_m.objects.order_by("booking_id").values_list("booking_id", flat=True))
         guest_ids = list(guest_m.objects.order_by("guest_id").values_list("guest_id", flat=True))
         pairs = make_booking_companions(len(bk_ids), len(guest_ids), companions_per_booking)
-        with transaction.atomic():
-            comp_m.objects.bulk_create(
-                [comp_m(booking_id=bk_ids[b], guest_id=guest_ids[g]) for b, g in pairs]
-            )
+        comp_m.objects.bulk_create(
+            [comp_m(booking_id=bk_ids[b], guest_id=guest_ids[g]) for b, g in pairs]
+        )
 
     async def load_nested_m2m_bookings(self) -> Sequence[Any]:
         _, _, _, _, _, asn_m, _, pm_m = build_django_stay_models()
         _, _, comp_m, _ = build_django_native_models()
         asns = list(
             asn_m.objects.filter(booking__status_id=int(BookingStatus.CONFIRMED))
-            .select_related("booking", "booking__guest", "room", "room__dormitory")
+            .values(
+                "booking_id",
+                "booking__guest_id",
+                "booking__reference_code",
+                "booking__status_id",
+                "booking__nights",
+                "booking__guest__first_name",
+                "booking__guest__last_name",
+                "booking__guest__loyalty_tier_id",
+                "room_id",
+                "room__dormitory_id",
+                "room__number",
+                "room__floor",
+                "room__dormitory__region_id",
+                "room__dormitory__name",
+            )
             .order_by("booking_id")
         )
-        bk_ids = [a.booking_id for a in asns]
-        pm_map: dict[int, list[Any]] = {}
-        for pm in pm_m.objects.filter(booking_id__in=bk_ids).order_by("payment_id"):
-            pm_map.setdefault(pm.booking_id, []).append(pm)
-        comp_map: dict[int, list[Any]] = {}
+        bk_ids = [r["booking_id"] for r in asns]
+        pm_map: dict[int, list[_PaymentOut]] = {}
+        for pm in (
+            pm_m.objects.filter(booking_id__in=bk_ids)
+            .values("payment_id", "booking_id", "payment_method_id", "amount")
+            .order_by("payment_id")
+        ):
+            pm_map.setdefault(pm["booking_id"], []).append(_PaymentOut(**pm))
+        comp_map: dict[int, list[_GuestOut]] = {}
         for link in (
             comp_m.objects.filter(booking_id__in=bk_ids)
-            .select_related("guest")
+            .values(
+                "booking_id",
+                "guest_id",
+                "guest__first_name",
+                "guest__last_name",
+                "guest__loyalty_tier_id",
+            )
             .order_by("guest_id")
         ):
-            comp_map.setdefault(link.booking_id, []).append(link.guest)
+            comp_map.setdefault(link["booking_id"], []).append(
+                _GuestOut(
+                    guest_id=link["guest_id"],
+                    first_name=link["guest__first_name"],
+                    last_name=link["guest__last_name"],
+                    loyalty_tier_id=link["guest__loyalty_tier_id"],
+                )
+            )
         return [
             SaBookingM2mOut(
-                booking=_BookingCoreOut.model_validate(a.booking),
-                lead=_GuestOut.model_validate(a.booking.guest),
-                room=_RoomOut.model_validate(a.room),
-                dormitory=_DormOut.model_validate(a.room.dormitory),
-                companions=[_GuestOut.model_validate(g) for g in comp_map.get(a.booking_id, [])],
-                payments=[_PaymentOut.model_validate(p) for p in pm_map.get(a.booking_id, [])],
+                booking=_BookingCoreOut(
+                    booking_id=r["booking_id"],
+                    guest_id=r["booking__guest_id"],
+                    reference_code=r["booking__reference_code"],
+                    status_id=r["booking__status_id"],
+                    nights=r["booking__nights"],
+                ),
+                lead=_GuestOut(
+                    guest_id=r["booking__guest_id"],
+                    first_name=r["booking__guest__first_name"],
+                    last_name=r["booking__guest__last_name"],
+                    loyalty_tier_id=r["booking__guest__loyalty_tier_id"],
+                ),
+                room=_RoomOut(
+                    room_id=r["room_id"],
+                    dormitory_id=r["room__dormitory_id"],
+                    number=r["room__number"],
+                    floor=r["room__floor"],
+                ),
+                dormitory=_DormOut(
+                    dormitory_id=r["room__dormitory_id"],
+                    region_id=r["room__dormitory__region_id"],
+                    name=r["room__dormitory__name"],
+                ),
+                companions=comp_map.get(r["booking_id"], []),
+                payments=pm_map.get(r["booking_id"], []),
             )
-            for a in asns
+            for r in asns
         ]
 
     async def clear_tariff_data(self) -> None:
@@ -203,18 +254,17 @@ class DjangoNativeMixin:
 
     async def seed_tariff_quotes(self, quotes: list[TariffQuoteInput]) -> None:
         _, q_m, _, _ = build_django_native_models()
-        with transaction.atomic():
-            q_m.objects.bulk_create(
-                [
-                    q_m(
-                        site_num=q.site_num,
-                        effective_at=q.effective_at,
-                        nightly_rate=q.nightly_rate,
-                    )
-                    for q in quotes
-                ],
-                batch_size=2000,
-            )
+        q_m.objects.bulk_create(
+            [
+                q_m(
+                    site_num=q.site_num,
+                    effective_at=q.effective_at,
+                    nightly_rate=q.nightly_rate,
+                )
+                for q in quotes
+            ],
+            batch_size=2000,
+        )
 
     async def query_latest_tariffs(self) -> Sequence[Any]:
         _, q_m, _, _ = build_django_native_models()
@@ -251,9 +301,9 @@ class DjangoNativeMixin:
         for _ in range(pages):
             qs = self._Event.objects.all()
             if cursor is not None:
-                qs = qs.filter(
-                    Q(recorded_at__lt=cursor[0])
-                    | Q(recorded_at=cursor[0], door_event_id__lt=cursor[1])
+                # Leading range bound lets PostgreSQL push recorded_at <= cursor into Index Cond.
+                qs = qs.filter(recorded_at__lte=cursor[0]).filter(
+                    Q(recorded_at__lt=cursor[0]) | Q(door_event_id__lt=cursor[1])
                 )
             batch = list(qs.order_by("-recorded_at", "-door_event_id")[:page_size])
             if not batch:
@@ -280,8 +330,7 @@ class DjangoNativeMixin:
             )
             for r in rows
         ]
-        with transaction.atomic():
-            env_m.objects.bulk_create(objs, batch_size=1000)
+        env_m.objects.bulk_create(objs, batch_size=1000)
         return list(
             env_m.objects.filter(source="desk", severity__gte=3).order_by("audit_envelope_id")
         )

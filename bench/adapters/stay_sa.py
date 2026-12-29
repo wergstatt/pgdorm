@@ -4,7 +4,19 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, ForeignKey, Integer, Numeric, Text, delete, insert, select
+from sqlalchemy import (
+    BigInteger,
+    ForeignKey,
+    Integer,
+    Numeric,
+    Text,
+    any_,
+    bindparam,
+    delete,
+    insert,
+    select,
+)
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -118,6 +130,7 @@ class SaBooking(StaySaBase):
 
 class SaStayMixin:
     _session_factory: Any
+    _autocommit_session_factory: Any
 
     async def clear_stay_graph(self) -> None:
         assert self._session_factory is not None
@@ -237,7 +250,7 @@ class SaStayMixin:
             )
 
     async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
-        assert self._session_factory is not None
+        assert self._autocommit_session_factory is not None
         stmt = (
             select(SaBooking)
             .join(SaBooking.room_assignment)
@@ -246,7 +259,7 @@ class SaStayMixin:
             .join(SaDormitory.region)
             .where(
                 SaBooking.status_id == int(BookingStatus.CONFIRMED),
-                SaRegion.code.in_(region_codes),
+                SaRegion.code == any_(bindparam("region_codes", type_=ARRAY(Text))),
             )
             .options(
                 joinedload(SaBooking.guest),
@@ -259,19 +272,21 @@ class SaStayMixin:
             )
             .order_by(SaBooking.booking_id)
         )
-        async with self._session_factory() as s:
-            return list((await s.scalars(stmt)).unique().all())
+        async with self._autocommit_session_factory() as s:
+            return list(
+                (await s.scalars(stmt, {"region_codes": list(region_codes)})).unique().all()
+            )
 
     async def list_stay_guest_ids(self, limit: int) -> list[int]:
-        assert self._session_factory is not None
+        assert self._autocommit_session_factory is not None
         stmt = select(SaGuest.guest_id).order_by(SaGuest.guest_id).limit(limit)
-        async with self._session_factory() as s:
+        async with self._autocommit_session_factory() as s:
             return list((await s.scalars(stmt)).all())
 
     async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-        assert self._session_factory is not None
+        assert self._autocommit_session_factory is not None
         out: list[str] = []
-        async with self._session_factory() as s:
+        async with self._autocommit_session_factory() as s:
             for gid in ids:
                 row = await s.get(SaGuest, gid)
                 assert row is not None

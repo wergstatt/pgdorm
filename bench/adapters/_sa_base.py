@@ -49,7 +49,9 @@ class SqlAlchemyFamilyBase(OrmAdapter):
 
     def __init__(self) -> None:
         self._engine: AsyncEngine | None = None
+        self._autocommit_engine: AsyncEngine | None = None
         self._session_factory: async_sessionmaker[Any] | None = None
+        self._autocommit_session_factory: async_sessionmaker[Any] | None = None
         self._schema = ""
 
     async def connect(self, dsn: str, schema: str) -> None:
@@ -60,8 +62,12 @@ class SqlAlchemyFamilyBase(OrmAdapter):
             max_overflow=0,
             connect_args={"server_settings": {"search_path": schema}},
         )
+        self._autocommit_engine = self._engine.execution_options(isolation_level="AUTOCOMMIT")
         self._session_factory = async_sessionmaker(
             self._engine, class_=self._session_cls, expire_on_commit=False
+        )
+        self._autocommit_session_factory = async_sessionmaker(
+            self._autocommit_engine, class_=self._session_cls, expire_on_commit=False
         )
 
     async def setup_schema(self) -> None:
@@ -80,7 +86,9 @@ class SqlAlchemyFamilyBase(OrmAdapter):
         if self._engine is not None:
             await self._engine.dispose()
             self._engine = None
+            self._autocommit_engine = None
             self._session_factory = None
+            self._autocommit_session_factory = None
 
     async def clear_events(self) -> None:
         assert self._session_factory is not None

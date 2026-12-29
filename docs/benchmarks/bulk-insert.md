@@ -11,19 +11,19 @@ Insert **5,000 rows** with mixed types (`TEXT`, `INT4`, `NUMERIC(12,2)`, `BOOLEA
 <!-- dorm:bench bulk_insert -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | Sent | Ins / IN Shapes | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | :---: | ---: |
-| **pgdorm** | **326.5M** (155.6M + 170.9M) | 1 | 11.79 ms | 264.4 KiB | 1 / 1 | 25.48 ms |
-| SQLDataclass | **635.4M** (277.9M + 357.5M) | 3 | 16.24 ms | 528.0 KiB | 1 / 5 | 47.26 ms |
-| SQLAlchemy 2 | **751.8M** (396.8M + 355.1M) | 3 | 16.48 ms | 528.0 KiB | 1 / 5 | 55.81 ms |
-| SQLModel | **756.6M** (396.5M + 360.0M) | 3 | 15.93 ms | 528.0 KiB | 1 / 5 | 54.29 ms |
-| Oxyde | **1.02B** (790.8M + 233.4M) | 4 | 14.06 ms | 283.8 KiB | 5 / 5 | 74.07 ms |
-| Django ORM | **1.26B** (1.05B + 209.4M) | 3 | 13.07 ms | 253.2 KiB | 5 / 5 | 85.23 ms |
-| Iceaxe | **2.16B** (1.75B + 405.3M) | 3 | 17.45 ms | 523.1 KiB | 1 / 1 | 147.3 ms |
+| **pgdorm** | **324.7M** (155.4M + 169.3M) | 1 | 12.23 ms | 264.4 KiB | 1 / 1 | 24.73 ms |
+| SQLAlchemy 2 | **363.3M** (189.4M + 173.9M) | 1 | 11.53 ms | 264.5 KiB | 1 / 1 | 27.48 ms |
+| SQLDataclass | **378.2M** (188.9M + 189.3M) | 1 | 11.88 ms | 264.5 KiB | 1 / 1 | 28.20 ms |
+| SQLModel | **379.0M** (189.4M + 189.6M) | 1 | 11.03 ms | 264.5 KiB | 1 / 1 | 28.10 ms |
+| Oxyde | **1.03B** (792.9M + 239.8M) | 4 | 14.62 ms | 283.8 KiB | 5 / 5 | 74.55 ms |
+| Django ORM | **1.25B** (1.05B + 201.4M) | 1 | 13.08 ms | 253.2 KiB | 1 / 5 | 84.49 ms |
+| Iceaxe | **2.17B** (1.75B + 411.8M) | 3 | 18.64 ms | 523.1 KiB | 1 / 1 | 146.8 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
 > **Under the hood: Why `1` SQL shape protects prepared statements and plan caches**
 >
-> Multi-row `VALUES ($1..$5), ($6..$10), ...` and variable-length `WHERE code IN ($1, ..., $N)` emit a different SQL text for every distinct batch or list length — forcing auto-preparing drivers to parse and cache a separate prepared statement per length, splitting query logs, and creating separate `pg_stat_statements` entries for multi-row inserts. (Django 6.1+ also uses `UNNEST` on PostgreSQL under the hood, though its client-side parameter binding still produces 5 distinct wire shapes here.) With binary `UNNEST` and `= ANY($1)` parameters, `pgdorm` guarantees **1 insert shape** and **1 lookup shape** at the protocol level across every batch and list size.
+> Multi-row `VALUES ($1..$5), ($6..$10), ...` and variable-length `WHERE code IN ($1, ..., $N)` emit a different SQL text for every distinct batch or list length — forcing auto-preparing drivers to parse and cache a separate prepared statement per length, splitting query logs, and creating separate `pg_stat_statements` entries for multi-row inserts. `SQLAlchemy 2`, `SQLModel`, `SQLDataclass`, and `Iceaxe` reach `1 / 1` shapes here by explicitly opting into `func.unnest()` / pipelined `executemany` and `= ANY($1)`, and Django 6.1+ emits `1` insert shape via `UNNEST` with `server_side_binding=True` (while still emitting `5` distinct `IN` shapes; `Oxyde` emits `5 / 5`). With binary `UNNEST` and `= ANY($1)` parameters enforced unconditionally by the compiler, `pgdorm` guarantees **1 insert shape** and **1 lookup shape** by default while retiring the **fewest total CPU instructions (`324.7M`)** and fastest localhost wall time (`24.73 ms`).
 
 ## Contender implementations
 

@@ -7,29 +7,36 @@ from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
     Integer,
     Numeric,
     Text,
+    any_,
+    bindparam,
     delete,
+    func,
     insert,
     select,
+    union_all,
     update,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, aggregate_order_by
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Mapped, joinedload, mapped_column, selectinload
+from sqlalchemy.orm import Mapped, mapped_column
 
 from bench.adapters._sa_base import PG_MAX_PARAMS
 from bench.adapters.stay_sa import (
     SaBooking,
+    SaDormitory,
     SaGuest,
+    SaPayment,
     SaRoom,
     SaRoomAssignment,
     StaySaBase,
@@ -155,25 +162,223 @@ class SaBookingM2mOut(BaseModel):
     payments: list[_PaymentOut]
 
 
+_TA_BOOKING_M2M = TypeAdapter(list[SaBookingM2mOut])
+
+_NEXT_TASKS_CTE = (
+    select(SaJobTask.job_task_id)
+    .where(
+        SaJobTask.queue_name == bindparam("q_name", type_=Text),
+        SaJobTask.state_code == 0,
+    )
+    .order_by(SaJobTask.job_task_id)
+    .limit(bindparam("batch_limit", type_=Integer))
+    .with_for_update(skip_locked=True)
+    .cte("next_tasks")
+)
+_CLAIM_JOB_STMT = (
+    update(SaJobTask)
+    .values(claimed_by=bindparam("w_id", type_=Text), state_code=1)
+    .where(SaJobTask.job_task_id == _NEXT_TASKS_CTE.c.job_task_id)
+    .returning(SaJobTask.job_task_id, SaJobTask.payload)
+)
+
+_COMP_AGG_CTE = (
+    select(
+        SaBookingCompanion.booking_id,
+        func.json_agg(
+            aggregate_order_by(
+                func.json_build_object(
+                    "guest_id",
+                    SaGuest.guest_id,
+                    "first_name",
+                    SaGuest.first_name,
+                    "last_name",
+                    SaGuest.last_name,
+                    "loyalty_tier_id",
+                    SaGuest.loyalty_tier_id,
+                ),
+                SaGuest.guest_id,
+            )
+        ).label("companions_json"),
+    )
+    .select_from(
+        SaBookingCompanion.__table__.join(
+            SaGuest.__table__, SaBookingCompanion.guest_id == SaGuest.guest_id
+        )
+    )
+    .group_by(SaBookingCompanion.booking_id)
+    .cte("comp_agg")
+)
+_PM_AGG_CTE = (
+    select(
+        SaPayment.booking_id,
+        func.json_agg(
+            aggregate_order_by(
+                func.json_build_object(
+                    "payment_id",
+                    SaPayment.payment_id,
+                    "booking_id",
+                    SaPayment.booking_id,
+                    "payment_method_id",
+                    SaPayment.payment_method_id,
+                    "amount",
+                    SaPayment.amount,
+                ),
+                SaPayment.payment_id,
+            )
+        ).label("payments_json"),
+    )
+    .group_by(SaPayment.booking_id)
+    .cte("pm_agg")
+)
+_NESTED_M2M_JSON_STMT = (
+    select(
+        sa.cast(
+            func.coalesce(
+                func.json_agg(
+                    aggregate_order_by(
+                        func.json_build_object(
+                            "booking",
+                            func.json_build_object(
+                                "booking_id",
+                                SaBooking.booking_id,
+                                "guest_id",
+                                SaBooking.guest_id,
+                                "reference_code",
+                                SaBooking.reference_code,
+                                "status_id",
+                                SaBooking.status_id,
+                                "nights",
+                                SaBooking.nights,
+                            ),
+                            "lead",
+                            func.json_build_object(
+                                "guest_id",
+                                SaGuest.guest_id,
+                                "first_name",
+                                SaGuest.first_name,
+                                "last_name",
+                                SaGuest.last_name,
+                                "loyalty_tier_id",
+                                SaGuest.loyalty_tier_id,
+                            ),
+                            "room",
+                            func.json_build_object(
+                                "room_id",
+                                SaRoom.room_id,
+                                "dormitory_id",
+                                SaRoom.dormitory_id,
+                                "number",
+                                SaRoom.number,
+                                "floor",
+                                SaRoom.floor,
+                            ),
+                            "dormitory",
+                            func.json_build_object(
+                                "dormitory_id",
+                                SaDormitory.dormitory_id,
+                                "region_id",
+                                SaDormitory.region_id,
+                                "name",
+                                SaDormitory.name,
+                            ),
+                            "companions",
+                            func.coalesce(_COMP_AGG_CTE.c.companions_json, func.json_build_array()),
+                            "payments",
+                            func.coalesce(_PM_AGG_CTE.c.payments_json, func.json_build_array()),
+                        ),
+                        SaBooking.booking_id,
+                    )
+                ),
+                func.json_build_array(),
+            ),
+            Text,
+        )
+    )
+    .select_from(
+        SaBooking.__table__.join(SaGuest.__table__, SaBooking.guest_id == SaGuest.guest_id)
+        .join(SaRoomAssignment.__table__, SaBooking.booking_id == SaRoomAssignment.booking_id)
+        .join(SaRoom.__table__, SaRoomAssignment.room_id == SaRoom.room_id)
+        .join(SaDormitory.__table__, SaRoom.dormitory_id == SaDormitory.dormitory_id)
+        .outerjoin(_COMP_AGG_CTE, _COMP_AGG_CTE.c.booking_id == SaBooking.booking_id)
+        .outerjoin(_PM_AGG_CTE, _PM_AGG_CTE.c.booking_id == SaBooking.booking_id)
+    )
+    .where(SaBooking.status_id == int(BookingStatus.CONFIRMED))
+)
+
+_LATEST_TARIFFS_STMT = (
+    select(SaTariffQuote)
+    .distinct(SaTariffQuote.site_num)
+    .order_by(SaTariffQuote.site_num, SaTariffQuote.effective_at.desc())
+)
+
+
+def _build_goc_feed_stmt(tbl: Any) -> Any:
+    skus_bp = bindparam("skus", type_=ARRAY(Text))
+    src = (
+        func.unnest(
+            skus_bp,
+            bindparam("labels", type_=ARRAY(Text)),
+            bindparam("rates", type_=ARRAY(Numeric(10, 2))),
+            bindparam("actives", type_=ARRAY(Boolean)),
+        )
+        .table_valued("sku", "label", "rate", "active")
+        .render_derived(name="iu")
+    )
+    ins_cte = (
+        pg_insert(tbl)
+        .from_select(
+            ["sku", "label", "rate", "active"],
+            select(src.c.sku, src.c.label, src.c.rate, src.c.active),
+        )
+        .on_conflict_do_nothing(index_elements=["sku"])
+        .returning(tbl.c.rate_feed_id, tbl.c.sku)
+        .cte("ins")
+    )
+    existing = select(tbl.c.rate_feed_id, tbl.c.sku).where(tbl.c.sku == any_(skus_bp))
+    return union_all(select(ins_cte.c.rate_feed_id, ins_cte.c.sku), existing)
+
+
+def _build_bulk_update_feed_stmt(tbl: Any) -> Any:
+    src = (
+        func.unnest(
+            bindparam("ids", type_=ARRAY(BigInteger)),
+            bindparam("labels", type_=ARRAY(Text)),
+            bindparam("rates", type_=ARRAY(Numeric(10, 2))),
+            bindparam("actives", type_=ARRAY(Boolean)),
+        )
+        .table_valued("rate_feed_id", "label", "rate", "active")
+        .render_derived(name="u")
+    )
+    return (
+        update(tbl)
+        .values(label=src.c.label, rate=src.c.rate, active=src.c.active)
+        .where(tbl.c.rate_feed_id == src.c.rate_feed_id)
+    )
+
+
 class SaNativeMixin:
     _session_factory: Any
+    _autocommit_session_factory: Any
     _feed_item_cls: Any
+    _event_cls: Any
+    _goc_feed_stmt: Any = None
+    _bulk_update_feed_stmt: Any = None
 
     async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
-        assert self._session_factory is not None
-        dicts = [
-            {"sku": r.sku, "label": r.label, "rate": r.rate, "active": r.active} for r in batch
-        ]
-        skus = [r.sku for r in batch]
-        tbl = self._feed_item_cls.__table__
-        async with self._session_factory() as s, s.begin():
-            await s.execute(
-                pg_insert(tbl).on_conflict_do_nothing(index_elements=["sku"]),
-                dicts,
-            )
-            rows = (
-                await s.execute(select(tbl.c.rate_feed_id, tbl.c.sku).where(tbl.c.sku.in_(skus)))
-            ).all()
+        assert self._autocommit_session_factory is not None
+        stmt = self._goc_feed_stmt
+        if stmt is None:
+            stmt = _build_goc_feed_stmt(self._feed_item_cls.__table__)
+            self._goc_feed_stmt = stmt
+        params = {
+            "skus": [r.sku for r in batch],
+            "labels": [r.label for r in batch],
+            "rates": [r.rate for r in batch],
+            "actives": [r.active for r in batch],
+        }
+        async with self._autocommit_session_factory() as s:
+            rows = (await s.execute(stmt, params)).all()
         return [(int(rid), str(sku)) for rid, sku in rows]
 
     async def clear_job_tasks(self) -> None:
@@ -202,29 +407,10 @@ class SaNativeMixin:
     async def claim_job_batch(
         self, queue_name: str, worker_id: str, limit: int
     ) -> list[tuple[int, str]]:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            ids = list(
-                (
-                    await s.scalars(
-                        select(SaJobTask.job_task_id)
-                        .where(SaJobTask.queue_name == queue_name, SaJobTask.state_code == 0)
-                        .order_by(SaJobTask.job_task_id)
-                        .limit(limit)
-                        .with_for_update(skip_locked=True)
-                    )
-                ).all()
-            )
-            if not ids:
-                return []
-            rows = (
-                await s.execute(
-                    update(SaJobTask)
-                    .where(SaJobTask.job_task_id.in_(ids))
-                    .values(claimed_by=worker_id, state_code=1)
-                    .returning(SaJobTask.job_task_id, SaJobTask.payload)
-                )
-            ).all()
+        assert self._autocommit_session_factory is not None
+        params = {"q_name": queue_name, "w_id": worker_id, "batch_limit": limit}
+        async with self._autocommit_session_factory() as s:
+            rows = (await s.execute(_CLAIM_JOB_STMT, params)).all()
         return [(int(tid), str(p)) for tid, p in rows]
 
     async def clear_booking_companions(self) -> None:
@@ -248,33 +434,10 @@ class SaNativeMixin:
             )
 
     async def load_nested_m2m_bookings(self) -> Sequence[Any]:
-        assert self._session_factory is not None
-        stmt = (
-            select(SaBooking)
-            .where(SaBooking.status_id == int(BookingStatus.CONFIRMED))
-            .options(
-                joinedload(SaBooking.guest),
-                joinedload(SaBooking.room_assignment)
-                .joinedload(SaRoomAssignment.room)
-                .joinedload(SaRoom.dormitory),
-                selectinload(SaBooking.payments),
-                selectinload(SaBooking.companions),
-            )
-            .order_by(SaBooking.booking_id)
-        )
-        async with self._session_factory() as s:
-            bookings = list((await s.scalars(stmt)).unique().all())
-        return [
-            SaBookingM2mOut(
-                booking=_BookingCoreOut.model_validate(b),
-                lead=_GuestOut.model_validate(b.guest),
-                room=_RoomOut.model_validate(b.room_assignment.room),
-                dormitory=_DormOut.model_validate(b.room_assignment.room.dormitory),
-                companions=[_GuestOut.model_validate(g) for g in b.companions],
-                payments=[_PaymentOut.model_validate(p) for p in b.payments],
-            )
-            for b in bookings
-        ]
+        assert self._autocommit_session_factory is not None
+        async with self._autocommit_session_factory() as s:
+            raw = await s.scalar(_NESTED_M2M_JSON_STMT)
+        return _TA_BOOKING_M2M.validate_json(raw) if raw is not None else []
 
     async def clear_tariff_data(self) -> None:
         assert self._session_factory is not None
@@ -297,54 +460,64 @@ class SaNativeMixin:
                 await s.execute(insert(SaTariffQuote), q_dicts[i : i + chunk])
 
     async def query_latest_tariffs(self) -> Sequence[Any]:
-        assert self._session_factory is not None
-        stmt = (
-            select(SaTariffQuote)
-            .distinct(SaTariffQuote.site_num)
-            .order_by(SaTariffQuote.site_num, SaTariffQuote.effective_at.desc())
-        )
-        async with self._session_factory() as s:
-            return list((await s.scalars(stmt)).all())
+        assert self._autocommit_session_factory is not None
+        async with self._autocommit_session_factory() as s:
+            return list((await s.scalars(_LATEST_TARIFFS_STMT)).all())
 
     async def list_feed_item_ids(self) -> list[int]:
-        assert self._session_factory is not None
+        assert self._autocommit_session_factory is not None
         tbl = self._feed_item_cls.__table__
-        async with self._session_factory() as s:
+        async with self._autocommit_session_factory() as s:
             rows = (await s.scalars(select(tbl.c.rate_feed_id).order_by(tbl.c.rate_feed_id))).all()
         return [int(fid) for fid in rows]
 
     async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
-        assert self._session_factory is not None
-        dicts = [
-            {
-                "rate_feed_id": u.rate_feed_id,
-                "label": u.label,
-                "rate": u.rate,
-                "active": u.active,
-            }
-            for u in updates
-        ]
-        async with self._session_factory() as s, s.begin():
-            await s.execute(update(self._feed_item_cls), dicts)
+        assert self._autocommit_session_factory is not None
+        stmt = self._bulk_update_feed_stmt
+        if stmt is None:
+            stmt = _build_bulk_update_feed_stmt(self._feed_item_cls.__table__)
+            self._bulk_update_feed_stmt = stmt
+        params = {
+            "ids": [u.rate_feed_id for u in updates],
+            "labels": [u.label for u in updates],
+            "rates": [u.rate for u in updates],
+            "actives": [u.active for u in updates],
+        }
+        async with self._autocommit_session_factory() as s:
+            await s.execute(stmt, params)
         return len(updates)
 
     async def keyset_paginate_events(self, pages: int, page_size: int) -> list[int]:
-        assert self._session_factory is not None
+        assert self._autocommit_session_factory is not None
         ev_cls = self._event_cls
+        first_stmt = (
+            select(ev_cls)
+            .order_by(ev_cls.recorded_at.desc(), ev_cls.door_event_id.desc())
+            .limit(page_size)
+        )
+        next_stmt = (
+            select(ev_cls)
+            .where(
+                sa.tuple_(ev_cls.recorded_at, ev_cls.door_event_id)
+                < sa.tuple_(
+                    bindparam("ts", type_=DateTime(timezone=True)),
+                    bindparam("eid", type_=BigInteger),
+                )
+            )
+            .order_by(ev_cls.recorded_at.desc(), ev_cls.door_event_id.desc())
+            .limit(page_size)
+        )
         out: list[int] = []
         cursor: tuple[datetime, int] | None = None
-        async with self._session_factory() as s:
+        async with self._autocommit_session_factory() as s:
             for _ in range(pages):
-                stmt = select(ev_cls)
-                if cursor is not None:
-                    stmt = stmt.where(
-                        sa.tuple_(ev_cls.recorded_at, ev_cls.door_event_id)
-                        < sa.tuple_(cursor[0], cursor[1])
+                batch = (
+                    list((await s.scalars(first_stmt)).all())
+                    if cursor is None
+                    else list(
+                        (await s.scalars(next_stmt, {"ts": cursor[0], "eid": cursor[1]})).all()
                     )
-                stmt = stmt.order_by(ev_cls.recorded_at.desc(), ev_cls.door_event_id.desc()).limit(
-                    page_size
                 )
-                batch = list((await s.scalars(stmt)).all())
                 if not batch:
                     break
                 out.extend(int(r.door_event_id) for r in batch)
@@ -358,7 +531,7 @@ class SaNativeMixin:
             await s.execute(delete(SaAuditEnvelope))
 
     async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
-        assert self._session_factory is not None
+        assert self._autocommit_session_factory is not None
         dicts = [
             {
                 "trace_id": r.trace_id,
@@ -370,9 +543,8 @@ class SaNativeMixin:
             }
             for r in rows
         ]
-        async with self._session_factory() as s, s.begin():
+        async with self._autocommit_session_factory() as s:
             await s.execute(insert(SaAuditEnvelope), dicts)
-        async with self._session_factory() as s:
             return list(
                 (
                     await s.scalars(

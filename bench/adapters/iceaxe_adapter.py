@@ -3,6 +3,7 @@
 import importlib.metadata
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, ClassVar
@@ -20,7 +21,7 @@ from iceaxe import (
 )
 from iceaxe.postgres import PostgresForeignKey
 from iceaxe.sql_types import ColumnType
-from pydantic import BaseModel, TypeAdapter
+from pydantic import TypeAdapter
 
 from bench.adapters._common import rls_setup_ddl
 from bench.adapters.pg_native_iceaxe import PG_NATIVE_SCHEMA_DDL, IxNativeMixin
@@ -93,7 +94,8 @@ class _IxTenantItem(TableBase, autodetect=False):
     balance: Decimal = Field(explicit_type=ColumnType.NUMERIC)
 
 
-class _IxBookingNested(BaseModel):
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _IxBookingNested:
     checkout_booking_id: int
     reference_code: str
     guest_name: str
@@ -143,9 +145,7 @@ class IceaxeAdapter(IxNativeMixin, IxWorkflowMixin, IxStayMixin, OrmAdapter):
     async def connect(self, dsn: str, schema: str) -> None:
         self._schema = schema
         raw = await asyncpg.connect(dsn, server_settings={"search_path": schema})
-        await raw.set_type_codec(
-            "jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog"
-        )
+        await raw.set_type_codec("jsonb", encoder=json.dumps, decoder=str, schema="pg_catalog")
         self._conn = DBConnection(raw)
 
     async def setup_schema(self) -> None:

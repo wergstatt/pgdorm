@@ -3,7 +3,7 @@
 <div class="dorm-bscope" markdown="1">
 
 > [!NOTE]
-> **The pure-Python antidote to "oxidize everything" ORMs — measured live across 7 Python ORMs on PostgreSQL 19.0.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. This suite tests a sharper thesis: *database latency was never bottlenecked on Python formatting SQL strings — rewriting an ORM core behind a Rust FFI boundary still pays every network round trip and chatty query pattern.* When you commit exclusively to PostgreSQL + pure Python 3.14+/3.15+ (`py3-none-any`, zero FFI walls) with 1-RTT `psycopg` binary pipelining, constant O(1) SQL shapes, lightweight `__slots__` models, and `JsonMode.SERVER` decorrelated CTE JSON, pure-Python `pgdorm` achieves **18 of 18** wire RTT wins or ties (**14 of 18** strictly fewer RTTs than every peer), **15 of 18** lowest peak Python heap scores, beats Rust-backed Python ORM **Oxyde** in **17 of 18** workloads on `0 ms` localhost and **18 of 18** at `1 ms/RTT` One-Zone and `10 ms/RTT` Remote, and beats **SQLDataclass**, **SQLAlchemy 2**, and **SQLModel** in **18 of 18** across `0 ms`, `1 ms/RTT`, and `10 ms/RTT`.
+> **The pure-Python antidote to "oxidize everything" ORMs — measured live across 7 Python ORMs on PostgreSQL 19.0.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. This suite tests a sharper thesis: *database latency was never bottlenecked on Python formatting SQL strings — rewriting an ORM core behind a Rust FFI boundary still pays every network round trip and chatty query pattern.* Even with peer adapters tuned to their sharpest zero-raw-SQL idioms (including `AUTOCOMMIT`, `func.unnest`, writable CTEs, and `func.json_agg` in SQLAlchemy Core / SQLModel / SQLDataclass), pure-Python `pgdorm` (`py3-none-any`, zero FFI walls) achieves **16 of 18** wire RTT wins or ties (**4 of 18** strictly fewer RTTs than every peer — `rls_tenant_query`, `deep_join_graph`, `workflow_checkin`, and `workflow_escalation`), **12 of 18** lowest peak Python heap scores (and lowest retained OLTP memory at `389 B/row`), beats Rust-backed **Oxyde** in **15 of 18** workloads on `0 ms` localhost and **18 of 18** at both `1 ms/RTT` One-Zone and `10 ms/RTT` Remote, beats **Django ORM** in **17 of 18** and **Iceaxe** in **15 of 18** at `1 ms/RTT` and `10 ms/RTT`, and beats hand-tuned **SQLDataclass**, **SQLAlchemy 2**, and **SQLModel** in **12–14 of 18** workloads at `1 ms/RTT` One-Zone (**11–13 of 18** at `10 ms/RTT` Remote).
 >
 > Use the interactive controls below to switch between **Total Duration** (an analytical model over proxy-counted wire RTTs across Localhost, One-Zone, and Remote latencies), **Hardware Instructions**, **Wire Round-Trips**, and **Peak Py Memory** (`tracemalloc` Retained + Transient Python heap), or **sort workload tiles** by canonical order or geometric-mean peer ratio vs `pgdorm` (`Best Lead` / `Tightest`). Click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py). All 18 runtime workloads run on **PostgreSQL 19.0**.
 
@@ -23,7 +23,7 @@
 ![Multi-Statement Transaction benchmark chart](../assets/art/diagrams/bench-pipeline-tx.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Insert 1 booking + 3 charges + commit: 1-RTT pipeline vs 4–6 RTT peers.</p>
+<p class="dorm-tile__blurb" markdown="span">Insert 1 booking + 3 charges + commit: 1-RTT `tx.pipeline()` vs 1-RTT SA Core writable CTEs and 4–6 RTT ORM peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -51,7 +51,7 @@
 ![Bulk Update (UNNEST) benchmark chart](../assets/art/diagrams/bench-bulk-update.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Update 2,000 existing rows by PK in 1 constant-shape `UPDATE … FROM UNNEST` statement (`pgd.update_many`) vs executemany/bulk_update.</p>
+<p class="dorm-tile__blurb" markdown="span">Update 2,000 existing rows by PK in 1 constant-shape `UPDATE … FROM UNNEST` statement (`pgd.update_many`) vs SA Core `UNNEST` and 3–6 RTT executemany/bulk_update peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -149,7 +149,7 @@
 ![Nested Parent + Children JSON API benchmark chart](../assets/art/diagrams/bench-nested-json.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — 1-RTT decorrelated CTE `Select.include().into()` + `pool.json()` (`JsonMode.SERVER`) vs prefetch + Python encode.</p>
+<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — 1-RTT decorrelated CTE `Select.include().into()` + `pool.json()` (`JsonMode.SERVER`) vs SA Core/Django `json_agg` and multi-RTT prefetch peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -163,7 +163,7 @@
 ![Native Binary COPY Ingest benchmark chart](../assets/art/diagrams/bench-copy-ingest.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Stream 20,000 rows straight into PostgreSQL via 1-line `pool.copy_in()` binary COPY — slashing PostgreSQL server CPU and peak Python heap.</p>
+<p class="dorm-tile__blurb" markdown="span">Stream 20,000 rows straight into PostgreSQL via 1-line `pool.copy_in()` binary COPY — cutting total CPU 1.5× and wall time ~1.8× even vs 1-RTT `UNNEST` INSERT peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -191,7 +191,7 @@
 ![PG 19 ON CONFLICT DO SELECT benchmark chart](../assets/art/diagrams/bench-get-or-create.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Idempotently insert-or-fetch 500 SKUs (80% existing) with zero dead-tuple bloat: 3-line PG 19 `on_conflict_do_select()` (1 RTT) vs insert + select (4–6 RTT).</p>
+<p class="dorm-tile__blurb" markdown="span">Idempotently insert-or-fetch 500 SKUs (80% existing) with zero dead-tuple bloat: 3-line PG 19 `on_conflict_do_select()` (1 RTT) vs 1-RTT `DO NOTHING` CTEs and 4–5 RTT insert+select peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -233,7 +233,7 @@
 ![SKIP LOCKED Job Queue Claim benchmark chart](../assets/art/diagrams/bench-work-queue.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Atomically claim 10 pending tasks via `WITH … FOR UPDATE SKIP LOCKED` + `UPDATE … RETURNING` in 1 single RTT vs 4–6 RTT transaction loops.</p>
+<p class="dorm-tile__blurb" markdown="span">Atomically claim 10 pending tasks via `WITH … FOR UPDATE SKIP LOCKED` + `UPDATE … RETURNING` in 1 single RTT vs 1-RTT SA Core CTEs and 4–5 RTT transaction loops.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -247,7 +247,7 @@
 ![Check-In & Billing Workflow benchmark chart](../assets/art/diagrams/bench-workflow-checkin.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">3 independent reads → Python billing rules → 6 writes + commit: 2-RTT pipelined waves vs 9–12 RTT sequential peers.</p>
+<p class="dorm-tile__blurb" markdown="span">3 independent reads → Python billing rules → 6 writes + commit inside one transaction: 2-RTT pipelined waves vs 4–12 RTT peers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -277,7 +277,7 @@
 Single-database specialization and statelessness are deliberate engineering choices with concrete trade-offs:
 
 - **Stateless by design (no hidden Identity Map):** `pgdorm` never silently caches rows across calls inside a transaction, eliminating stale-object bugs and implicit flushes. When multiple layers need the same rows, load them once with `in_any()` in 1 RTT and pass the slotted objects explicitly.
-- **Loopback crossover vs Cython/Rust drivers & ad-hoc AST cost:** On `0 ms` localhost, Cython-compiled `Iceaxe` (`asyncpg`) or Rust-backed `Oxyde` can edge ahead on tiny single-row CPU-bound queries before real network latency (`1 ms/RTT`) flips multi-statement workloads to `pgdorm`'s 1–2 RTT pipelining; hoist `pgd.prepare()` on hot single-row and keyset-paginated paths.
+- **Loopback & single-statement CPU crossover vs Cython/Rust drivers and SA Core:** On `0 ms` localhost or single-statement `AUTOCOMMIT` CTEs, Cython-compiled `Iceaxe` (`asyncpg`), Rust-backed `Oxyde`, or hand-assembled SQLAlchemy Core (`SQLDataclass`/`SQLAlchemy 2`/`SQLModel`) can edge ahead on per-call client CPU before multi-statement transactions, binary `COPY`, slotted hydration, or real network latency (`1 ms/RTT`) shift the advantage to `pgdorm`; hoist `pgd.prepare()` on hot single-row and keyset-paginated paths.
 - **Zero-hydration nested JSON (`Select.include().into()` + `pool.json()`):** Passing declarative `Select.include().into(Dto)` straight to `pool.json()` (default `JsonMode.SERVER`) compiles a decorrelated materialized CTE + grouped `json_agg(json_build_object(...))` directly in PostgreSQL, streaming ready-to-send UTF-8 JSON bytes in **1 RTT** with minimal Python heap (`JsonMode.CLIENT` available as explicit opt-in) (Workload 10).
 
 Read the full architectural discussion and remedies in **[Trade-Offs & Design Choices](trade-offs.md)**.
@@ -316,7 +316,7 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 
 1. **Interactive Total Duration, Instructions, RTTs & Peak Py Memory** — use the sticky toggle above to switch between **Total Duration** (`Client CPU + PG Server + RTTs × latency`) at **Localhost (`0 ms`)**, **One-Zone (`1 ms/RTT`)**, and **Remote (`10 ms/RTT`)**, flip directly to **Hardware Instructions**, **Wire Round-Trips**, and **Peak Py Memory** (`tracemalloc` **solid** = Retained Py Heap, **45° hatch** = Transient Peak), or reorder tiles by geometric-mean peer ratio vs `pgdorm`. In Duration and Instructions views, bars use three distinct shadings (**solid** = Client CPU, **45° hatch** = PG Server, **dotted** = Network) and reveal exact numbers on hover or keyboard focus.
 2. **Exact wire round trips (RTTs) & bytes** — counted objectively off the PostgreSQL v3 TCP stream by a local proxy (`bench/proxy.py`) as **network turnarounds** (each client→server write burst that begins after server bytes have arrived, post-startup). We never inject fake sleep delays during measurement: the `0 / 1 / 10 ms` latency toggle multiplies measured RTTs against clean Client CPU + PG Server execution times so the network crossover stays exact.
-3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native extensions across contenders: pure-Python `pgdorm`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, `oxyde-core`, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->4.1%<!-- /dorm:benchval --> on the 4-row checkout).
+3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native extensions across contenders: pure-Python `pgdorm`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, `oxyde-core`, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->3.0%<!-- /dorm:benchval --> on the 4-row checkout).
 4. **PostgreSQL server execution time (`Server ms`)** — measured via `pg_stat_statements.total_exec_time` (`WHERE toplevel`, avoiding nested `COPY (SELECT ...)` double-counting) outside client CPU/time brackets so work moved onto PostgreSQL (`UNNEST`, `MERGE`, `ANALYZE`, `LATERAL`) stays visible alongside client CPU.
 5. **Memory in a strictly separate pass** — `tracemalloc` slows Python allocations ~3×, so retained Python heap (`Heap/row`) and peak Python heap (`Peak Py`) are always measured separately from CPU/time. (Note: `tracemalloc` measures Python heap only; native Rust/C buffers live outside it.)
 6. **SQL shape stability** — counted directly from `Parse` (`P`) and `Query` (`Q`) wire frames across 5 varying batch sizes and 5 varying `IN` / `= ANY($1)` list lengths.
@@ -324,7 +324,7 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 
 ### Fairness rules
 
-- **Idiomatic ORM paths** — every peer uses its own idiomatic ORM query builder (`insert().values()`, `bulk_create()`, `selectinload()`, `prefetch_related()`, `.distinct()`, `.with_for_update(skip_locked=True)`, `.on_conflict_do_nothing()`), falling back to minimal `set_config` calls only where an ORM has no typed RLS helper and using driver/ORM-safe batch chunking where required.
+- **Idiomatic, zero-new-raw-SQL ORM/Core paths** — every peer uses its own typed ORM or SQL Core query builder (including `AUTOCOMMIT`, `func.unnest`, writable CTEs, `func.json_agg`, `selectinload()`, `prefetch_related()`, `.distinct()`, `.with_for_update(skip_locked=True)`, and `.on_conflict_do_nothing()`), with library-safe batch chunking where required. The only raw-SQL exceptions in measured workloads are: (1) minimal `SELECT set_config(...)` calls on `rls_tenant_query` for `Django ORM`, `Iceaxe`, and `Oxyde` where those ORMs lack a typed `set_config` helper (`SQLAlchemy 2`, `SQLModel`, and `SQLDataclass` use typed `sa.func.set_config`), and (2) three pre-existing `execute_raw` fallbacks retained in `Oxyde` `0.9.0` on `get_or_create_batch`, `work_queue_claim`, and `distinct_on_latest` because Oxyde's Python ORM currently lacks `ON CONFLICT`, `SKIP LOCKED`, and `DISTINCT ON` query-builder APIs.
 - **Correctness asserted on every iteration** — row counts, foreign keys, JSON schemas, latest per-site tariffs, claimed task counts, and sorted `(action, sku, old_rate, new_rate)` merge deltas are verified outside the measured window.
 - **Native sync paths respected** — Django ORM (`CONN_MAX_AGE=None`, `psycopg` v3) runs directly without artificial `sync_to_async` thread-hop overhead.
 
@@ -334,8 +334,8 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
 - **Runtime:** Python `3.15.2` · PostgreSQL `19.0` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`) (client + PostgreSQL server)
 - **Scale (`full`):** 5,000 OLTP/bulk · 2,000 bulk update · 20,000 COPY · 200×10 nested JSON · 10×50 keyset · 1,000u+1,000i merge · 500 DO SELECT · 1,000 rich types · 1,000 DISTINCT ON sites · warmup=2, repeats=7 (medians)
-- **Libraries:** **pgdorm** `0.133.0` (psycopg[binary] (libpq)) · **SQLDataclass** `0.4.3` (asyncpg) · **Oxyde** `0.9.0` (oxyde-core (sqlx)) · **Iceaxe** `0.18.0` (asyncpg + Cython) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
-- **Snapshot:** `2026-12-28T07:56:33+00:00` · rev `nonxyrlwmrkz/c862c27e449c`
+- **Libraries:** **pgdorm** `0.135.0` (psycopg[binary] (libpq)) · **SQLDataclass** `0.4.3` (asyncpg) · **Oxyde** `0.9.0` (oxyde-core (sqlx)) · **Iceaxe** `0.18.0` (asyncpg + Cython) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
+- **Snapshot:** `2026-12-29T07:46:25+00:00` · rev `mqurzpmpqnmq/c2d341bad825`
 <!-- /dorm:bench -->
 
 ---
@@ -364,18 +364,17 @@ Performance is only half of what single-database specialization unlocks. Many of
 
 | Capability | `pgdorm` (100% PostgreSQL) | General multi-DB Python ORMs |
 | :--- | :--- | :--- |
-| **1-RTT multi-statement pipelines** (`BEGIN` + DML + `currval` + `COMMIT`) | Native (`tx.pipeline(commit=True)`) | Not exposed by the ORM (driver-level pipeline mode in `psycopg` 3) |
-| **Native binary `COPY FROM STDIN`** | Native 1-line (`pool.copy_in()`) | Chunked multi-row `INSERT` or raw driver `copy()` |
-| **PG 19 `ON CONFLICT DO SELECT`** (zero dead-tuple bloat) | Native 1-RTT (`on_conflict_do_select()`) | 2-step `DO NOTHING` + `SELECT` (4–6 RTTs) or dummy `DO UPDATE` bloat |
-| **`MERGE … RETURNING OLD/NEW` + `pg_temp` staging** | Native 1-RTT (`pipe.stage()` + `pgd.merge()`) | Select + Python diff + bulk write, or raw SQL |
-| **Time-series `ASOF` lateral joins & `DISTINCT ON`** | Native (`Select.asof_join()`, `Select.distinct()`) | Manual `.lateral()`, correlated subqueries, or dialect-specific workarounds |
-| **M:N `through=` + nested Pydantic v2 DTOs** | Native 1-RTT (`include(..., through=).into(DTO)`) | Multi-RTT `selectinload()` + manual `model_validate()` loops |
-| **Atomic `WITH … FOR UPDATE SKIP LOCKED` job claim** | Native 1-RTT writable CTE (`pgd.with_()`) | Multi-step `BEGIN` + `SELECT FOR UPDATE` + `UPDATE` + `COMMIT` |
+| **1-RTT multi-statement pipelines inside real `BEGIN…COMMIT`** (`BEGIN` + `SET LOCAL` + DML + `currval` + `COMMIT`) | Native (`tx.pipeline(commit=True)`) — saves RTTs on multi-wave workflows & RLS (`1 vs 5–6`, `2 vs 4–12`, `6 vs 8–11`) | Not exposed by ORM sessions; multi-statement transactions must pay separate `BEGIN` / statement / `COMMIT` round trips |
+| **Native binary `COPY FROM STDIN`** | Native 1-line (`pool.copy_in()`) — 1.5× lower CPU than even 1-RTT `UNNEST` INSERT | Chunked multi-row `INSERT`, manual `func.unnest` Core `INSERT`, or raw driver `copy()` |
+| **PG 19 `ON CONFLICT DO SELECT`** (concurrency-safe, zero bloat) | Native 1-RTT (`on_conflict_do_select()`) — atomic under `READ COMMITTED` | Hand-crafted `DO NOTHING` + `UNION ALL` CTE (1 RTT, `READ COMMITTED` concurrent-insert gap), 2-step `DO NOTHING` + `SELECT` (4–5 RTTs), or dummy `DO UPDATE` bloat |
+| **`MERGE … RETURNING OLD/NEW` + `pg_temp` staging** | Native 1-RTT (`pipe.stage()` + `pgd.merge()`) with indexed, `ANALYZE`d temp staging | Multi-branch writable CTE (`SQLAlchemy` Core, no `MERGE` / temp index) or multi-RTT select + Python diff |
+| **Time-series `ASOF` lateral joins & `DISTINCT ON`** | Native (`Select.asof_join()`, `Select.distinct()`) | `DISTINCT ON` supported in SA/Django/Iceaxe (missing in Oxyde 0.9); `ASOF` requires manual `.lateral()` or subqueries |
+| **Declarative M:N `through=` + nested Pydantic DTOs & wire JSON** | Native 1-RTT (`include(..., through=).into(DTO)` via binary `array_agg`; `pool.json()` `JsonMode.SERVER` default) | Hand-authored multi-CTE `func.json_agg` + `TypeAdapter.validate_json()`, or multi-RTT `selectinload()` + Python validation |
+| **Atomic `WITH … FOR UPDATE SKIP LOCKED` job claim** | Native 1-RTT writable CTE (`pgd.with_()`) | Expressible in typed SA Core via `.add_cte()` / `.cte()`; 4–5 RTT transaction loops in Django / Iceaxe / Oxyde |
 | **Enforced keyset pagination** | Default (`.seek_after()` enforces unique `ORDER BY`; `.offset(n, reason=...)` requires a reason) | Naive `.offset()` default; manual tuple filters |
-| **Zero-hydration wire JSON (`pool.json()`)** | Native (decorrelated CTE `JsonMode.SERVER` default, plus `JsonMode.CLIENT` opt-in) | Hydrate rows/dicts + Python serializer |
 | **Temporal `UNIQUE (… WITHOUT OVERLAPS)` & `VIRTUAL` cols** | Native (`pgd.TemporalUnique`, `pgd.generated()`, `pgd.public_id()`) | Dialect-specific DDL or client-side UUIDs |
-| **Constant SQL shapes (`UNNEST` + `= ANY($1)`)** | Enforced by compiler (1 prepared statement per query) | Varies; `IN (...)` defaults to N shapes (opt-in `any_()` in SQLAlchemy) |
-| **Query-build-time guardrails & PgBouncer RLS** | Enforced before the wire (`JoinLintError`, `pool.as_role()`, `local_settings=`) | Opt-in linters & manual `SET LOCAL` session care |
+| **Constant SQL shapes (`UNNEST` + `= ANY($1)`)** | Enforced unconditionally by compiler (`1 / 1` shapes by default) | Opt-in in SQLAlchemy Core (`func.unnest` + `any_()`); `IN (...)` defaults to N shapes in Django / Oxyde |
+| **Query-build-time guardrails & PgBouncer RLS** | Enforced before the wire (`JoinLintError`, `pool.as_role()`, `local_settings=`) | Opt-in linters & manual `SET LOCAL` session management |
 
 ---
 

@@ -7,24 +7,40 @@ from typing import Any
 
 import sqlalchemy as sa
 import sqldataclass
-from sqlalchemy import BigInteger, DateTime, Index, Numeric, delete, insert, select
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Boolean,
+    DateTime,
+    Index,
+    Integer,
+    Numeric,
+    Text,
+    any_,
+    bindparam,
+    cast,
+    delete,
+    func,
+    insert,
+    literal,
+    select,
+    union_all,
+    update,
+)
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqldataclass import Field, SQLDataclass
 
 from bench.adapters._common import (
-    TA_BOOKINGS_NESTED,
-    BookingNestedOut,
-    ChargeOut,
     booking_dicts,
     charge_dicts,
-    event_dicts,
     feed_item_dicts,
     rls_setup_ddl,
     tenant_item_dicts,
 )
-from bench.adapters._sa_base import PG_MAX_PARAMS, asyncpg_dsn
+from bench.adapters._sa_base import asyncpg_dsn
 from bench.adapters.pg_native_sqldataclass import SdcNativeMixin
-from bench.adapters.stay_sqldataclass import SdcBase, SdcStayMixin
+from bench.adapters.stay_sqldataclass import SdcBase, SdcStayMixin, autocommit_conn, load_sdc_rows
 from bench.adapters.workflow_sqldataclass import SdcWorkflowMixin
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter
 from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput, TenantItemInput
@@ -86,11 +102,217 @@ class _SDCTenantItem(SdcBase, table=True):
     balance: Decimal = Field(sa_type=Numeric(12, 2))
 
 
+_TB = _SDCBooking.__table__
+_TC = _SDCCharge.__table__
+_TE = _SDCEvent.__table__
+_TF = _SDCFeedItem.__table__
+_TT = _SDCTenantItem.__table__
+
+_TX_BOOKING_CTE = (
+    insert(_TB)
+    .values(
+        reference_code=bindparam("ref", type_=Text),
+        guest_name=bindparam("guest", type_=Text),
+        nights=bindparam("nights", type_=Integer),
+        total_eur=bindparam("total", type_=Numeric(12, 2)),
+    )
+    .returning(_TB.c.checkout_booking_id)
+    .cte("b")
+)
+_TX_CHARGES_UNNEST = (
+    func.unnest(
+        bindparam("descs", type_=ARRAY(Text)),
+        bindparam("qtys", type_=ARRAY(Integer)),
+        bindparam("prices", type_=ARRAY(Numeric(12, 2))),
+    )
+    .table_valued("description", "quantity", "unit_price")
+    .render_derived(name="c")
+)
+_TX_CHARGES_CTE = (
+    insert(_TC)
+    .from_select(
+        ["checkout_booking_id", "description", "quantity", "unit_price"],
+        select(
+            _TX_BOOKING_CTE.c.checkout_booking_id,
+            _TX_CHARGES_UNNEST.c.description,
+            _TX_CHARGES_UNNEST.c.quantity,
+            _TX_CHARGES_UNNEST.c.unit_price,
+        ).select_from(_TX_BOOKING_CTE.join(_TX_CHARGES_UNNEST, sa.true())),
+    )
+    .returning(_TC.c.checkout_charge_id)
+    .cte("ins_c")
+)
+_TX_CHECKOUT_STMT = select(
+    _TX_BOOKING_CTE.c.checkout_booking_id,
+    select(func.count()).select_from(_TX_CHARGES_CTE).scalar_subquery(),
+)
+
+_EVENTS_UNNEST = (
+    func.unnest(
+        bindparam("categories", type_=ARRAY(Text)),
+        bindparam("codes", type_=ARRAY(Integer)),
+        bindparam("amounts", type_=ARRAY(Numeric(12, 2))),
+        bindparam("actives", type_=ARRAY(Boolean)),
+        bindparam("recorded_ats", type_=ARRAY(DateTime(timezone=True))),
+    )
+    .table_valued("category", "code", "amount", "active", "recorded_at")
+    .render_derived(name="u")
+)
+_BULK_INSERT_EVENTS_STMT = insert(_TE).from_select(
+    ["category", "code", "amount", "active", "recorded_at"],
+    select(
+        _EVENTS_UNNEST.c.category,
+        _EVENTS_UNNEST.c.code,
+        _EVENTS_UNNEST.c.amount,
+        _EVENTS_UNNEST.c.active,
+        _EVENTS_UNNEST.c.recorded_at,
+    ),
+)
+_IN_LOOKUP_EVENTS_STMT = select(_TE).where(
+    _TE.c.code == any_(bindparam("codes", type_=ARRAY(Integer)))
+)
+_BULK_READ_EVENTS_STMT = select(_TE).order_by(_TE.c.door_event_id)
+
+_MERGE_SKUS_BP = bindparam("skus", type_=ARRAY(Text))
+_MERGE_UNNEST = (
+    func.unnest(
+        _MERGE_SKUS_BP,
+        bindparam("labels", type_=ARRAY(Text)),
+        bindparam("rates", type_=ARRAY(Numeric(10, 2))),
+        bindparam("actives", type_=ARRAY(Boolean)),
+    )
+    .table_valued("sku", "label", "rate", "active")
+    .render_derived(name="i")
+)
+_MERGE_INC_CTE = select(
+    _MERGE_UNNEST.c.sku,
+    _MERGE_UNNEST.c.label,
+    _MERGE_UNNEST.c.rate,
+    _MERGE_UNNEST.c.active,
+).cte("incoming")
+_MERGE_EX_CTE = (
+    select(_TF.c.rate_feed_id, _TF.c.sku, _TF.c.rate)
+    .where(_TF.c.sku == any_(_MERGE_SKUS_BP))
+    .cte("existing")
+)
+_MERGE_UPD_CTE = (
+    update(_TF)
+    .values(
+        label=_MERGE_INC_CTE.c.label,
+        rate=_MERGE_INC_CTE.c.rate,
+        active=_MERGE_INC_CTE.c.active,
+    )
+    .where(
+        _TF.c.rate_feed_id == _MERGE_EX_CTE.c.rate_feed_id,
+        _MERGE_INC_CTE.c.sku == _MERGE_EX_CTE.c.sku,
+    )
+    .returning(
+        literal("UPDATE", type_=Text).label("action"),
+        _MERGE_EX_CTE.c.sku,
+        _MERGE_EX_CTE.c.rate.label("old_rate"),
+        _MERGE_INC_CTE.c.rate.label("new_rate"),
+    )
+    .cte("upd")
+)
+_MERGE_INS_CTE = (
+    insert(_TF)
+    .from_select(
+        ["sku", "label", "rate", "active"],
+        select(
+            _MERGE_INC_CTE.c.sku,
+            _MERGE_INC_CTE.c.label,
+            _MERGE_INC_CTE.c.rate,
+            _MERGE_INC_CTE.c.active,
+        )
+        .select_from(
+            _MERGE_INC_CTE.outerjoin(_MERGE_EX_CTE, _MERGE_INC_CTE.c.sku == _MERGE_EX_CTE.c.sku)
+        )
+        .where(_MERGE_EX_CTE.c.sku.is_(None)),
+    )
+    .returning(
+        literal("INSERT", type_=Text).label("action"),
+        _TF.c.sku,
+        cast(literal(None), Numeric(10, 2)).label("old_rate"),
+        _TF.c.rate.label("new_rate"),
+    )
+    .cte("ins")
+)
+_MERGE_FEED_STMT = union_all(
+    select(
+        _MERGE_UPD_CTE.c.action,
+        _MERGE_UPD_CTE.c.sku,
+        _MERGE_UPD_CTE.c.old_rate,
+        _MERGE_UPD_CTE.c.new_rate,
+    ),
+    select(
+        _MERGE_INS_CTE.c.action,
+        _MERGE_INS_CTE.c.sku,
+        _MERGE_INS_CTE.c.old_rate,
+        _MERGE_INS_CTE.c.new_rate,
+    ),
+)
+
+_CHARGES_AGG_CTE = (
+    select(
+        _TC.c.checkout_booking_id,
+        func.json_agg(
+            aggregate_order_by(
+                func.json_build_object(
+                    "checkout_charge_id",
+                    _TC.c.checkout_charge_id,
+                    "description",
+                    _TC.c.description,
+                    "quantity",
+                    _TC.c.quantity,
+                    "unit_price",
+                    _TC.c.unit_price,
+                ),
+                _TC.c.checkout_charge_id,
+            )
+        ).label("charges_json"),
+    )
+    .group_by(_TC.c.checkout_booking_id)
+    .cte("c_agg")
+)
+_NESTED_JSON_BOOKINGS_STMT = select(
+    cast(
+        func.coalesce(
+            func.json_agg(
+                aggregate_order_by(
+                    func.json_build_object(
+                        "checkout_booking_id",
+                        _TB.c.checkout_booking_id,
+                        "reference_code",
+                        _TB.c.reference_code,
+                        "guest_name",
+                        _TB.c.guest_name,
+                        "nights",
+                        _TB.c.nights,
+                        "total_eur",
+                        _TB.c.total_eur,
+                        "charges",
+                        func.coalesce(_CHARGES_AGG_CTE.c.charges_json, func.json_build_array()),
+                    ),
+                    _TB.c.checkout_booking_id,
+                )
+            ),
+            func.json_build_array(),
+        ),
+        Text,
+    )
+).select_from(
+    _TB.outerjoin(
+        _CHARGES_AGG_CTE,
+        _CHARGES_AGG_CTE.c.checkout_booking_id == _TB.c.checkout_booking_id,
+    )
+)
+
+
 class SqlDataclassAdapter(SdcNativeMixin, SdcWorkflowMixin, SdcStayMixin, OrmAdapter):
     name = "sqldataclass"
     label = "SQLDataclass"
     driver = "asyncpg"
-    _feed_item_tbl = _SDCFeedItem.__table__
+    _feed_item_tbl = _TF
 
     def __init__(self) -> None:
         self._engine: AsyncEngine | None = None
@@ -126,217 +348,127 @@ class SqlDataclassAdapter(SdcNativeMixin, SdcWorkflowMixin, SdcStayMixin, OrmAda
     async def clear_events(self) -> None:
         assert self._engine is not None
         async with self._engine.begin() as conn:
-            await conn.execute(delete(_SDCEvent.__table__))
+            await conn.execute(delete(_TE))
 
     async def clear_bookings(self) -> None:
         assert self._engine is not None
         async with self._engine.begin() as conn:
-            await conn.execute(delete(_SDCCharge.__table__))
-            await conn.execute(delete(_SDCBooking.__table__))
+            await conn.execute(delete(_TC))
+            await conn.execute(delete(_TB))
 
     async def clear_feed_items(self) -> None:
         assert self._engine is not None
         async with self._engine.begin() as conn:
-            await conn.execute(delete(_SDCFeedItem.__table__))
+            await conn.execute(delete(_TF))
 
     async def clear_tenant_items(self) -> None:
         assert self._engine is not None
         async with self._engine.begin() as conn:
-            await conn.execute(delete(_SDCTenantItem.__table__))
+            await conn.execute(delete(_TT))
 
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
     ) -> None:
         assert self._engine is not None
-        tb = _SDCBooking.__table__
         async with self._engine.begin() as conn:
             ids = (
                 await conn.scalars(
-                    insert(tb).returning(tb.c.checkout_booking_id),
+                    insert(_TB).returning(_TB.c.checkout_booking_id),
                     booking_dicts(items),
                 )
             ).all()
-            await conn.execute(insert(_SDCCharge.__table__), charge_dicts(ids, items))
+            await conn.execute(insert(_TC), charge_dicts(ids, items))
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
         assert self._engine is not None
         async with self._engine.begin() as conn:
-            await conn.execute(insert(_SDCFeedItem.__table__), feed_item_dicts(rows))
+            await conn.execute(insert(_TF), feed_item_dicts(rows))
 
     async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
         assert self._engine is not None
         async with self._engine.begin() as conn:
-            await conn.execute(insert(_SDCTenantItem.__table__), tenant_item_dicts(rows))
+            await conn.execute(insert(_TT), tenant_item_dicts(rows))
 
     async def tx_checkout(
         self, booking: BookingInput, charges: list[ChargeInput]
     ) -> tuple[int, int]:
         assert self._engine is not None
-        tb, tc = _SDCBooking.__table__, _SDCCharge.__table__
-        async with self._engine.begin() as conn:
-            bid = await conn.scalar(
-                insert(tb)
-                .values(
-                    reference_code=booking.reference_code,
-                    guest_name=booking.guest_name,
-                    nights=booking.nights,
-                    total_eur=booking.total_eur,
-                )
-                .returning(tb.c.checkout_booking_id)
-            )
-            assert bid is not None
-            await conn.execute(
-                insert(tc),
-                [
-                    {
-                        "checkout_booking_id": int(bid),
-                        "description": c.description,
-                        "quantity": c.quantity,
-                        "unit_price": c.unit_price,
-                    }
-                    for c in charges
-                ],
-            )
-        return int(bid), len(charges)
+        params = {
+            "ref": booking.reference_code,
+            "guest": booking.guest_name,
+            "nights": booking.nights,
+            "total": booking.total_eur,
+            "descs": [c.description for c in charges],
+            "qtys": [c.quantity for c in charges],
+            "prices": [c.unit_price for c in charges],
+        }
+        async with autocommit_conn(self._engine) as conn:
+            bid, n_charges = (await conn.execute(_TX_CHECKOUT_STMT, params)).one()
+        return int(bid), int(n_charges)
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         assert self._engine is not None
-        dicts = event_dicts(rows)
-        chunk_size = PG_MAX_PARAMS // 5
-        async with self._engine.begin() as conn:
-            for i in range(0, len(dicts), chunk_size):
-                await conn.execute(insert(_SDCEvent.__table__), dicts[i : i + chunk_size])
+        params = {
+            "categories": [r.category for r in rows],
+            "codes": [r.code for r in rows],
+            "amounts": [r.amount for r in rows],
+            "actives": [r.active for r in rows],
+            "recorded_ats": [r.recorded_at for r in rows],
+        }
+        async with autocommit_conn(self._engine) as conn:
+            await conn.execute(_BULK_INSERT_EVENTS_STMT, params)
         return len(rows)
 
     async def in_lookup_events(self, codes: list[int]) -> int:
         assert self._engine is not None
-        te = _SDCEvent.__table__
-        async with self._engine.connect() as conn:
-            rows = [
-                _SDCEvent(**dict(r))
-                for r in (await conn.execute(select(te).where(te.c.code.in_(codes)))).mappings()
-            ]
+        async with autocommit_conn(self._engine) as conn:
+            rows = load_sdc_rows(
+                await conn.execute(_IN_LOOKUP_EVENTS_STMT, {"codes": codes}), _SDCEvent
+            )
         return len(rows)
 
     async def bulk_read_events(self) -> Sequence[Any]:
         assert self._engine is not None
-        te = _SDCEvent.__table__
-        async with self._engine.connect() as conn:
-            return [
-                _SDCEvent(**dict(r))
-                for r in (await conn.execute(select(te).order_by(te.c.door_event_id))).mappings()
-            ]
+        async with autocommit_conn(self._engine) as conn:
+            return load_sdc_rows(await conn.execute(_BULK_READ_EVENTS_STMT), _SDCEvent)
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         assert self._engine is not None
-        tf = _SDCFeedItem.__table__
-        skus = [r.sku for r in feed]
-        deltas: list[MergeDelta] = []
-        to_update: list[dict[str, Any]] = []
-        to_insert: list[dict[str, Any]] = []
-
-        async with self._engine.begin() as conn:
-            existing = {
-                str(r["sku"]): _SDCFeedItem(**dict(r))
-                for r in (await conn.execute(select(tf).where(tf.c.sku.in_(skus)))).mappings()
-            }
-            for row in feed:
-                if (prev := existing.get(row.sku)) is not None:
-                    deltas.append(("UPDATE", row.sku, prev.rate, row.rate))
-                    to_update.append(
-                        {
-                            "b_id": prev.rate_feed_id,
-                            "label": row.label,
-                            "rate": row.rate,
-                            "active": row.active,
-                        }
-                    )
-                else:
-                    deltas.append(("INSERT", row.sku, None, row.rate))
-                    to_insert.append(
-                        {
-                            "sku": row.sku,
-                            "label": row.label,
-                            "rate": row.rate,
-                            "active": row.active,
-                        }
-                    )
-            if to_update:
-                await conn.execute(
-                    sa.update(tf)
-                    .where(tf.c.rate_feed_id == sa.bindparam("b_id"))
-                    .values(
-                        label=sa.bindparam("label"),
-                        rate=sa.bindparam("rate"),
-                        active=sa.bindparam("active"),
-                    ),
-                    to_update,
-                )
-            if to_insert:
-                await conn.execute(insert(tf), to_insert)
-
-        return deltas
+        params = {
+            "skus": [r.sku for r in feed],
+            "labels": [r.label for r in feed],
+            "rates": [r.rate for r in feed],
+            "actives": [r.active for r in feed],
+        }
+        async with autocommit_conn(self._engine) as conn:
+            rows = (await conn.execute(_MERGE_FEED_STMT, params)).all()
+        return [(str(action), str(sku), old, new) for action, sku, old, new in rows]
 
     async def rls_tenant_request(
         self, tenant_id: str, target_code: str, delta: Decimal
     ) -> tuple[int, Decimal]:
         assert self._engine is not None
-        tt = _SDCTenantItem.__table__
         async with self._engine.begin() as conn:
             await conn.execute(
-                sa.select(
-                    sa.func.set_config("role", RLS_ROLE, True),
-                    sa.func.set_config("app.tenant_id", tenant_id, True),
+                select(
+                    func.set_config("role", RLS_ROLE, True),
+                    func.set_config("app.tenant_id", tenant_id, True),
                 )
             )
-            rows = [
-                _SDCTenantItem(**dict(r))
-                for r in (
-                    await conn.execute(select(tt).order_by(tt.c.front_desk_note_id))
-                ).mappings()
-            ]
+            rows = load_sdc_rows(
+                await conn.execute(select(_TT).order_by(_TT.c.front_desk_note_id)), _SDCTenantItem
+            )
             new_bal = await conn.scalar(
-                sa.update(tt)
-                .where(tt.c.code == target_code)
-                .values(balance=tt.c.balance + delta)
-                .returning(tt.c.balance)
+                update(_TT)
+                .where(_TT.c.code == target_code)
+                .values(balance=_TT.c.balance + delta)
+                .returning(_TT.c.balance)
             )
         assert new_bal is not None
         return len(rows), Decimal(new_bal)
 
     async def nested_json_bookings(self) -> bytes:
         assert self._engine is not None
-        tb, tc = _SDCBooking.__table__, _SDCCharge.__table__
-        async with self._engine.connect() as conn:
-            bookings = [
-                _SDCBooking(**dict(r))
-                for r in (
-                    await conn.execute(select(tb).order_by(tb.c.checkout_booking_id))
-                ).mappings()
-            ]
-            bk_ids = [b.checkout_booking_id for b in bookings if b.checkout_booking_id is not None]
-            ch_map: dict[int, list[_SDCCharge]] = {}
-            for r in (
-                await conn.execute(
-                    select(tc)
-                    .where(tc.c.checkout_booking_id.in_(bk_ids))
-                    .order_by(tc.c.checkout_charge_id)
-                )
-            ).mappings():
-                ch = _SDCCharge(**dict(r))
-                ch_map.setdefault(ch.checkout_booking_id, []).append(ch)
-        payload = [
-            BookingNestedOut(
-                checkout_booking_id=int(b.checkout_booking_id or 0),
-                reference_code=b.reference_code,
-                guest_name=b.guest_name,
-                nights=b.nights,
-                total_eur=b.total_eur,
-                charges=[
-                    ChargeOut.model_validate(c)
-                    for c in ch_map.get(int(b.checkout_booking_id or 0), [])
-                ],
-            )
-            for b in bookings
-        ]
-        return TA_BOOKINGS_NESTED.dump_json(payload)
+        async with autocommit_conn(self._engine) as conn:
+            raw_json = await conn.scalar(_NESTED_JSON_BOOKINGS_STMT)
+        return str(raw_json).encode("utf-8") if raw_json is not None else b"[]"

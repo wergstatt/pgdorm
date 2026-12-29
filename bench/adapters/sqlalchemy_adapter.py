@@ -1,4 +1,4 @@
-"""SQLAlchemy 2.0 (asyncio + asyncpg) benchmark adapter."""
+"""SQLAlchemy 2.1 (asyncio + asyncpg) benchmark adapter."""
 
 from collections.abc import Sequence
 from datetime import datetime
@@ -15,16 +15,20 @@ from sqlalchemy import (
     Integer,
     Numeric,
     Text,
+    any_,
+    bindparam,
+    cast,
+    func,
     insert,
+    literal,
     select,
+    union_all,
+    update,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, selectinload
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-from bench.adapters._common import (
-    TA_BOOKINGS_NESTED,
-    event_dicts,
-)
-from bench.adapters._sa_base import PG_MAX_PARAMS, SqlAlchemyFamilyBase
+from bench.adapters._sa_base import SqlAlchemyFamilyBase
 from bench.adapters.pg_native_sa import SaNativeMixin
 from bench.adapters.stay_sa import SaStayMixin, StaySaBase
 from bench.adapters.workflow_sa import SaWorkflowMixin
@@ -105,6 +109,206 @@ class _TenantItem(_Base):
     balance: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
 
+_TX_BOOKING_CTE = (
+    insert(_Booking)
+    .values(
+        reference_code=bindparam("ref", type_=Text),
+        guest_name=bindparam("guest", type_=Text),
+        nights=bindparam("nights", type_=Integer),
+        total_eur=bindparam("total", type_=Numeric(12, 2)),
+    )
+    .returning(_Booking.checkout_booking_id)
+    .cte("b")
+)
+_TX_CHARGES_UNNEST = (
+    func.unnest(
+        bindparam("descs", type_=ARRAY(Text)),
+        bindparam("qtys", type_=ARRAY(Integer)),
+        bindparam("prices", type_=ARRAY(Numeric(12, 2))),
+    )
+    .table_valued("description", "quantity", "unit_price")
+    .render_derived(name="c")
+)
+_TX_CHARGES_CTE = (
+    insert(_Charge.__table__)
+    .from_select(
+        ["checkout_booking_id", "description", "quantity", "unit_price"],
+        select(
+            _TX_BOOKING_CTE.c.checkout_booking_id,
+            _TX_CHARGES_UNNEST.c.description,
+            _TX_CHARGES_UNNEST.c.quantity,
+            _TX_CHARGES_UNNEST.c.unit_price,
+        ).select_from(_TX_BOOKING_CTE.join(_TX_CHARGES_UNNEST, sa.true())),
+    )
+    .returning(_Charge.__table__.c.checkout_charge_id)
+    .cte("ins_c")
+)
+_TX_CHECKOUT_STMT = select(
+    _TX_BOOKING_CTE.c.checkout_booking_id,
+    select(func.count()).select_from(_TX_CHARGES_CTE).scalar_subquery(),
+)
+
+_EVENTS_UNNEST = (
+    func.unnest(
+        bindparam("categories", type_=ARRAY(Text)),
+        bindparam("codes", type_=ARRAY(Integer)),
+        bindparam("amounts", type_=ARRAY(Numeric(12, 2))),
+        bindparam("actives", type_=ARRAY(Boolean)),
+        bindparam("recorded_ats", type_=ARRAY(DateTime(timezone=True))),
+    )
+    .table_valued("category", "code", "amount", "active", "recorded_at")
+    .render_derived(name="u")
+)
+_BULK_INSERT_EVENTS_STMT = insert(_Event.__table__).from_select(
+    ["category", "code", "amount", "active", "recorded_at"],
+    select(
+        _EVENTS_UNNEST.c.category,
+        _EVENTS_UNNEST.c.code,
+        _EVENTS_UNNEST.c.amount,
+        _EVENTS_UNNEST.c.active,
+        _EVENTS_UNNEST.c.recorded_at,
+    ),
+)
+_IN_LOOKUP_EVENTS_STMT = select(_Event).where(
+    _Event.code == any_(bindparam("codes", type_=ARRAY(Integer)))
+)
+_BULK_READ_EVENTS_STMT = select(_Event).order_by(_Event.door_event_id)
+
+_MERGE_SKUS_BP = bindparam("skus", type_=ARRAY(Text))
+_MERGE_UNNEST = (
+    func.unnest(
+        _MERGE_SKUS_BP,
+        bindparam("labels", type_=ARRAY(Text)),
+        bindparam("rates", type_=ARRAY(Numeric(10, 2))),
+        bindparam("actives", type_=ARRAY(Boolean)),
+    )
+    .table_valued("sku", "label", "rate", "active")
+    .render_derived(name="i")
+)
+_MERGE_INC_CTE = select(
+    _MERGE_UNNEST.c.sku,
+    _MERGE_UNNEST.c.label,
+    _MERGE_UNNEST.c.rate,
+    _MERGE_UNNEST.c.active,
+).cte("incoming")
+_MERGE_EX_CTE = (
+    select(_FeedItem.rate_feed_id, _FeedItem.sku, _FeedItem.rate)
+    .where(_FeedItem.sku == any_(_MERGE_SKUS_BP))
+    .cte("existing")
+)
+_MERGE_UPD_CTE = (
+    update(_FeedItem)
+    .values(
+        label=_MERGE_INC_CTE.c.label,
+        rate=_MERGE_INC_CTE.c.rate,
+        active=_MERGE_INC_CTE.c.active,
+    )
+    .where(
+        _FeedItem.rate_feed_id == _MERGE_EX_CTE.c.rate_feed_id,
+        _MERGE_INC_CTE.c.sku == _MERGE_EX_CTE.c.sku,
+    )
+    .returning(
+        literal("UPDATE", type_=Text).label("action"),
+        _MERGE_EX_CTE.c.sku,
+        _MERGE_EX_CTE.c.rate.label("old_rate"),
+        _MERGE_INC_CTE.c.rate.label("new_rate"),
+    )
+    .cte("upd")
+)
+_MERGE_INS_CTE = (
+    insert(_FeedItem.__table__)
+    .from_select(
+        ["sku", "label", "rate", "active"],
+        select(
+            _MERGE_INC_CTE.c.sku,
+            _MERGE_INC_CTE.c.label,
+            _MERGE_INC_CTE.c.rate,
+            _MERGE_INC_CTE.c.active,
+        )
+        .select_from(
+            _MERGE_INC_CTE.outerjoin(_MERGE_EX_CTE, _MERGE_INC_CTE.c.sku == _MERGE_EX_CTE.c.sku)
+        )
+        .where(_MERGE_EX_CTE.c.sku.is_(None)),
+    )
+    .returning(
+        literal("INSERT", type_=Text).label("action"),
+        _FeedItem.__table__.c.sku,
+        cast(literal(None), Numeric(10, 2)).label("old_rate"),
+        _FeedItem.__table__.c.rate.label("new_rate"),
+    )
+    .cte("ins")
+)
+_MERGE_FEED_STMT = union_all(
+    select(
+        _MERGE_UPD_CTE.c.action,
+        _MERGE_UPD_CTE.c.sku,
+        _MERGE_UPD_CTE.c.old_rate,
+        _MERGE_UPD_CTE.c.new_rate,
+    ),
+    select(
+        _MERGE_INS_CTE.c.action,
+        _MERGE_INS_CTE.c.sku,
+        _MERGE_INS_CTE.c.old_rate,
+        _MERGE_INS_CTE.c.new_rate,
+    ),
+)
+
+_CHARGES_AGG_CTE = (
+    select(
+        _Charge.checkout_booking_id,
+        func.json_agg(
+            aggregate_order_by(
+                func.json_build_object(
+                    "checkout_charge_id",
+                    _Charge.checkout_charge_id,
+                    "description",
+                    _Charge.description,
+                    "quantity",
+                    _Charge.quantity,
+                    "unit_price",
+                    _Charge.unit_price,
+                ),
+                _Charge.checkout_charge_id,
+            )
+        ).label("charges_json"),
+    )
+    .group_by(_Charge.checkout_booking_id)
+    .cte("c_agg")
+)
+_NESTED_JSON_BOOKINGS_STMT = select(
+    cast(
+        func.coalesce(
+            func.json_agg(
+                aggregate_order_by(
+                    func.json_build_object(
+                        "checkout_booking_id",
+                        _Booking.checkout_booking_id,
+                        "reference_code",
+                        _Booking.reference_code,
+                        "guest_name",
+                        _Booking.guest_name,
+                        "nights",
+                        _Booking.nights,
+                        "total_eur",
+                        _Booking.total_eur,
+                        "charges",
+                        func.coalesce(_CHARGES_AGG_CTE.c.charges_json, func.json_build_array()),
+                    ),
+                    _Booking.checkout_booking_id,
+                )
+            ),
+            func.json_build_array(),
+        ),
+        Text,
+    )
+).select_from(
+    _Booking.__table__.outerjoin(
+        _CHARGES_AGG_CTE,
+        _CHARGES_AGG_CTE.c.checkout_booking_id == _Booking.checkout_booking_id,
+    )
+)
+
+
 class SqlAlchemyAdapter(SaNativeMixin, SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
     name = "sqlalchemy"
     label = "SQLAlchemy 2"
@@ -122,88 +326,55 @@ class SqlAlchemyAdapter(SaNativeMixin, SaWorkflowMixin, SaStayMixin, SqlAlchemyF
     async def tx_checkout(
         self, booking: BookingInput, charges: list[ChargeInput]
     ) -> tuple[int, int]:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            b = _Booking(
-                reference_code=booking.reference_code,
-                guest_name=booking.guest_name,
-                nights=booking.nights,
-                total_eur=booking.total_eur,
-            )
-            s.add(b)
-            await s.flush()
-            for c in charges:
-                s.add(
-                    _Charge(
-                        checkout_booking_id=b.checkout_booking_id,
-                        description=c.description,
-                        quantity=c.quantity,
-                        unit_price=c.unit_price,
-                    )
-                )
-        return b.checkout_booking_id, len(charges)
+        assert self._autocommit_session_factory is not None
+        params = {
+            "ref": booking.reference_code,
+            "guest": booking.guest_name,
+            "nights": booking.nights,
+            "total": booking.total_eur,
+            "descs": [c.description for c in charges],
+            "qtys": [c.quantity for c in charges],
+            "prices": [c.unit_price for c in charges],
+        }
+        async with self._autocommit_session_factory() as s:
+            bid, n_charges = (await s.execute(_TX_CHECKOUT_STMT, params)).one()
+        return int(bid), int(n_charges)
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
-        assert self._session_factory is not None
-        dicts = event_dicts(rows)
-        chunk_size = PG_MAX_PARAMS // 5
-        async with self._session_factory() as s, s.begin():
-            for i in range(0, len(dicts), chunk_size):
-                await s.execute(insert(_Event), dicts[i : i + chunk_size])
+        assert self._autocommit_session_factory is not None
+        params = {
+            "categories": [r.category for r in rows],
+            "codes": [r.code for r in rows],
+            "amounts": [r.amount for r in rows],
+            "actives": [r.active for r in rows],
+            "recorded_ats": [r.recorded_at for r in rows],
+        }
+        async with self._autocommit_session_factory() as s:
+            await s.execute(_BULK_INSERT_EVENTS_STMT, params)
         return len(rows)
 
     async def in_lookup_events(self, codes: list[int]) -> int:
-        assert self._session_factory is not None
-        async with self._session_factory() as s:
-            rows = (await s.scalars(select(_Event).where(_Event.code.in_(codes)))).all()
+        assert self._autocommit_session_factory is not None
+        async with self._autocommit_session_factory() as s:
+            rows = (await s.scalars(_IN_LOOKUP_EVENTS_STMT, {"codes": codes})).all()
         return len(rows)
 
     async def bulk_read_events(self) -> Sequence[Any]:
-        assert self._session_factory is not None
-        async with self._session_factory() as s:
-            return (await s.scalars(select(_Event).order_by(_Event.door_event_id))).all()
+        assert self._autocommit_session_factory is not None
+        async with self._autocommit_session_factory() as s:
+            return (await s.scalars(_BULK_READ_EVENTS_STMT)).all()
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
-        assert self._session_factory is not None
-        skus = [r.sku for r in feed]
-        deltas: list[MergeDelta] = []
-        to_update: list[dict[str, Any]] = []
-        to_insert: list[dict[str, Any]] = []
-
-        async with self._session_factory() as s, s.begin():
-            existing = {
-                item.sku: item
-                for item in (
-                    await s.scalars(select(_FeedItem).where(_FeedItem.sku.in_(skus)))
-                ).all()
-            }
-            for row in feed:
-                if (prev := existing.get(row.sku)) is not None:
-                    deltas.append(("UPDATE", row.sku, prev.rate, row.rate))
-                    to_update.append(
-                        {
-                            "rate_feed_id": prev.rate_feed_id,
-                            "label": row.label,
-                            "rate": row.rate,
-                            "active": row.active,
-                        }
-                    )
-                else:
-                    deltas.append(("INSERT", row.sku, None, row.rate))
-                    to_insert.append(
-                        {
-                            "sku": row.sku,
-                            "label": row.label,
-                            "rate": row.rate,
-                            "active": row.active,
-                        }
-                    )
-            if to_update:
-                await s.execute(sa.update(_FeedItem), to_update)
-            if to_insert:
-                await s.execute(insert(_FeedItem), to_insert)
-
-        return deltas
+        assert self._autocommit_session_factory is not None
+        params = {
+            "skus": [r.sku for r in feed],
+            "labels": [r.label for r in feed],
+            "rates": [r.rate for r in feed],
+            "actives": [r.active for r in feed],
+        }
+        async with self._autocommit_session_factory() as s:
+            rows = (await s.execute(_MERGE_FEED_STMT, params)).all()
+        return [(str(action), str(sku), old, new) for action, sku, old, new in rows]
 
     async def rls_tenant_request(
         self, tenant_id: str, target_code: str, delta: Decimal
@@ -229,13 +400,7 @@ class SqlAlchemyAdapter(SaNativeMixin, SaWorkflowMixin, SaStayMixin, SqlAlchemyF
         return len(rows), Decimal(new_bal)
 
     async def nested_json_bookings(self) -> bytes:
-        assert self._session_factory is not None
-        async with self._session_factory() as s:
-            bookings = (
-                await s.scalars(
-                    select(_Booking)
-                    .options(selectinload(_Booking.charges))
-                    .order_by(_Booking.checkout_booking_id)
-                )
-            ).all()
-        return TA_BOOKINGS_NESTED.dump_json(bookings)
+        assert self._autocommit_session_factory is not None
+        async with self._autocommit_session_factory() as s:
+            raw_json = await s.scalar(_NESTED_JSON_BOOKINGS_STMT)
+        return str(raw_json).encode("utf-8") if raw_json is not None else b"[]"

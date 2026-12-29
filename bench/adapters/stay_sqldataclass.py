@@ -1,16 +1,40 @@
 """Workload 11 (8-table Dormitory Stay Graph) models and Core-load mixin for SQLDataclass."""
 
 import annotationlib
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import BigInteger, Numeric, delete, insert, select
+from sqlalchemy import ARRAY, BigInteger, Numeric, Text, bindparam, delete, insert, select
 from sqldataclass import Field, SQLDataclass
 from sqldataclass.model import SQLDataclassMeta
+from sqldataclass.query import row_dicts
 
 from bench.stay_graph import BookingStatus, StayGraphDataset
+
+
+def load_sdc_rows[T](result: Any, cls: type[T]) -> list[T]:
+    """Hydrate rows via row_dicts + Pydantic validate_python (skips RowMapping & __init__)."""
+    validator_cls: Any = cls
+    validate = validator_cls.__pydantic_validator__.validate_python
+    return [validate(row) for row in row_dicts(result)]
+
+
+def load_sdc_one[T](result: Any, cls: type[T]) -> T:
+    """Hydrate a single row without constructing a SQLAlchemy RowMapping view."""
+    keys = tuple(result.keys())
+    validator_cls: Any = cls
+    validate = validator_cls.__pydantic_validator__.validate_python
+    return validate(dict(zip(keys, result.one(), strict=True)))
+
+
+@asynccontextmanager
+async def autocommit_conn(engine: Any) -> AsyncIterator[Any]:
+    """Yield a connection in AUTOCOMMIT mode so single-statement ops avoid BEGIN/ROLLBACK."""
+    async with engine.connect() as conn:
+        yield await conn.execution_options(isolation_level="AUTOCOMMIT")
 
 
 class _Py315SdcMeta(SQLDataclassMeta):
@@ -143,7 +167,7 @@ class _StayNode:
     payments: list[SdcPayment]
 
 
-def _stay_chain_stmt(region_codes: tuple[str, ...]) -> Any:
+def _stay_chain_stmt() -> Any:
     tb, tg, ta, tr, td, treg = (
         SdcBooking.__table__,
         SdcGuest.__table__,
@@ -179,7 +203,7 @@ def _stay_chain_stmt(region_codes: tuple[str, ...]) -> Any:
         .join(td, td.c.dormitory_id == tr.c.dormitory_id)
         .join(treg, treg.c.region_id == td.c.region_id)
         .where(
-            treg.c.code.in_(region_codes),
+            treg.c.code == bindparam("region_codes", type_=ARRAY(Text)).any_(),
             tb.c.status_id == int(BookingStatus.CONFIRMED),
         )
         .order_by(tb.c.booking_id)
@@ -301,65 +325,68 @@ class SdcStayMixin:
     async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
         assert self._engine is not None
         tc, tp = SdcCharge.__table__, SdcPayment.__table__
-        async with self._engine.connect() as conn:
-            chain_rows = (await conn.execute(_stay_chain_stmt(region_codes))).mappings().all()
+        ids_param = bindparam("bk_ids", type_=ARRAY(BigInteger))
+        async with autocommit_conn(self._engine) as conn:
+            chain_rows = (
+                await conn.execute(_stay_chain_stmt(), {"region_codes": list(region_codes)})
+            ).all()
             if not chain_rows:
                 return []
-            bk_ids = [int(r["booking_id"]) for r in chain_rows]
+            bk_ids = [int(r[0]) for r in chain_rows]
             ch_map: dict[int, list[SdcCharge]] = {}
-            for r in (
-                await conn.execute(
-                    select(tc).where(tc.c.booking_id.in_(bk_ids)).order_by(tc.c.charge_id)
-                )
-            ).mappings():
-                ch_map.setdefault(int(r["booking_id"]), []).append(SdcCharge(**dict(r)))
+            ch_res = await conn.execute(
+                select(tc).where(tc.c.booking_id == ids_param.any_()).order_by(tc.c.charge_id),
+                {"bk_ids": bk_ids},
+            )
+            for ch in load_sdc_rows(ch_res, SdcCharge):
+                ch_map.setdefault(ch.booking_id, []).append(ch)
             pm_map: dict[int, list[SdcPayment]] = {}
-            for r in (
-                await conn.execute(
-                    select(tp).where(tp.c.booking_id.in_(bk_ids)).order_by(tp.c.payment_id)
-                )
-            ).mappings():
-                pm_map.setdefault(int(r["booking_id"]), []).append(SdcPayment(**dict(r)))
+            pm_res = await conn.execute(
+                select(tp).where(tp.c.booking_id == ids_param.any_()).order_by(tp.c.payment_id),
+                {"bk_ids": bk_ids},
+            )
+            for pm in load_sdc_rows(pm_res, SdcPayment):
+                pm_map.setdefault(pm.booking_id, []).append(pm)
         out: list[_StayNode] = []
         for r in chain_rows:
-            bid = int(r["booking_id"])
+            bid = int(r[0])
             rg = SdcRegion(
-                region_id=int(r["region_id"]),
-                code=str(r["region_code"]),
-                name=str(r["region_name"]),
+                region_id=int(r[14]),
+                code=str(r[16]),
+                name=str(r[17]),
             )
             dm = _DormNode(
-                dormitory_id=int(r["dormitory_id"]),
-                region_id=int(r["region_id"]),
-                name=str(r["dorm_name"]),
+                dormitory_id=int(r[11]),
+                region_id=int(r[14]),
+                name=str(r[15]),
                 region=rg,
             )
             rm = _RoomNode(
-                room_id=int(r["room_id"]),
-                dormitory_id=int(r["dormitory_id"]),
-                number=str(r["number"]),
-                floor=int(r["floor"]),
+                room_id=int(r[9]),
+                dormitory_id=int(r[11]),
+                number=str(r[12]),
+                floor=int(r[13]),
                 dormitory=dm,
             )
             asn = _AssignNode(
-                room_assignment_id=int(r["room_assignment_id"]),
+                room_assignment_id=int(r[8]),
                 booking_id=bid,
-                room_id=int(r["room_id"]),
-                assigned_label=str(r["assigned_label"]),
+                room_id=int(r[9]),
+                assigned_label=str(r[10]),
                 room=rm,
             )
             out.append(
                 _StayNode(
                     booking_id=bid,
-                    guest_id=int(r["guest_id"]),
-                    reference_code=str(r["reference_code"]),
-                    status_id=int(r["status_id"]),
-                    nights=int(r["nights"]),
+                    guest_id=int(r[1]),
+                    reference_code=str(r[2]),
+                    status_id=int(r[3]),
+                    nights=int(r[4]),
                     guest=SdcGuest(
-                        guest_id=int(r["guest_id"]),
-                        first_name=str(r["first_name"]),
-                        last_name=str(r["last_name"]),
-                        loyalty_tier_id=int(r["loyalty_tier_id"]),
+                        guest_id=int(r[1]),
+                        first_name=str(r[5]),
+                        last_name=str(r[6]),
+                        loyalty_tier_id=int(r[7]),
                     ),
                     room_assignment=asn,
                     charges=ch_map.get(bid, []),
@@ -371,7 +398,7 @@ class SdcStayMixin:
     async def list_stay_guest_ids(self, limit: int) -> list[int]:
         assert self._engine is not None
         tg = SdcGuest.__table__
-        async with self._engine.connect() as conn:
+        async with autocommit_conn(self._engine) as conn:
             rows = (
                 await conn.scalars(select(tg.c.guest_id).order_by(tg.c.guest_id).limit(limit))
             ).all()
@@ -381,9 +408,10 @@ class SdcStayMixin:
         assert self._engine is not None
         tg = SdcGuest.__table__
         out: list[str] = []
-        async with self._engine.connect() as conn:
+        async with autocommit_conn(self._engine) as conn:
             for gid in ids:
-                row = (await conn.execute(select(tg).where(tg.c.guest_id == gid))).mappings().one()
-                g = SdcGuest(**dict(row))
+                g = load_sdc_one(
+                    await conn.execute(select(tg).where(tg.c.guest_id == gid)), SdcGuest
+                )
                 out.append(f"{g.first_name} {g.last_name}")
         return out

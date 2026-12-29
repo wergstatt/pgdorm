@@ -6,16 +6,15 @@
     <div class="md-grid dorm-home__hero">
       <div class="dorm-home__copy">
         <p class="dorm-home__kicker">
-          Pure Python · Zero FFI Walls <span aria-hidden="true">◆</span> 1-RTT Binary Wire <span aria-hidden="true">◆</span> SQL AST Coverage <span aria-hidden="true">◆</span> PostgreSQL&nbsp;18+
+          Pure Python · PostgreSQL Only <span aria-hidden="true">◆</span> 1-RTT Pipelining <span aria-hidden="true">◆</span> SQL Branch Coverage <span aria-hidden="true">◆</span> Lock-Safe Migrations
         </p>
         <h1>pgdorm — Close the <em>SQL coverage gap</em> in Python</h1>
         <p class="dorm-home__lead">
-          Database latency was never bottlenecked on Python formatting SQL strings — and 100% Python
-          coverage stops at the driver. The pure-Python (<code>py3-none-any</code>, Python 3.14+ &amp;
-          free-threaded <code>3.15t</code>) antidote to "oxidize everything" ORMs: lightweight
-          <code>__slots__</code> models, 1-RTT <code>psycopg</code> binary pipelining, server-side
-          <code>JsonMode.SERVER</code> JSON, live <strong>Structural SQL AST Branch Coverage</strong>,
-          and lock-safe online migrations.
+          Database latency was never bottlenecked on Python formatting SQL strings — and test
+          coverage is an illusion once an application talks to a database. <code>pgdorm</code> is
+          the pure-Python antidote to "rewrite everything in Rust" ORMs: typed PostgreSQL schemas,
+          1-RTT pipelining, server-side JSON aggregation, and live SQL branch verification in one
+          transparent package.
         </p>
         <div class="dorm-home__ctas">
           <a class="dorm-btn dorm-btn--primary" href="{{ 'guide/first-shift/' | url }}">60-Second Quickstart →</a>
@@ -47,12 +46,12 @@
   <div class="md-typeset dorm-home-body">
     <section id="edge" class="dorm-edge" aria-label="The pgdorm Edge">
       <h2 class="dorm-section-title">Four pillars built around PostgreSQL</h2>
-      <p class="dorm-section-lead">100% pure Python (<code>py3-none-any</code>), zero raw SQL, zero opaque FFI walls. Every query, migration, and test stays fast, debuggable, and verifiable end to end.</p>
+      <p class="dorm-section-lead">100% pure Python, zero raw SQL, zero opaque native layers. Every query, migration, and test stays readable, debuggable, and verifiable end to end.</p>
       <div class="dorm-edge__grid">
         <a class="dorm-edge__card dorm-edge__card--cov" href="{{ 'guide/sql-branch-coverage/' | url }}">
           <div class="dorm-edge__head">
             <span class="dorm-edge__num" aria-hidden="true">01</span>
-            <span class="dorm-edge__kicker">SQL AST Verification</span>
+            <span class="dorm-edge__kicker">SQL Verification</span>
           </div>
           <strong>Close the SQL Coverage Gap</strong>
           <span class="dorm-edge__desc">Prove every <code>WHERE</code>, <code>CASE</code>, <code>COALESCE</code>, <code>LEFT JOIN</code>, and <code>MERGE</code> branch actually ran inside PostgreSQL — with zero production overhead.</span>
@@ -61,28 +60,28 @@
         <a class="dorm-edge__card dorm-edge__card--wire" href="{{ 'story/10_pipelining_prepared_stream/' | url }}">
           <div class="dorm-edge__head">
             <span class="dorm-edge__num" aria-hidden="true">02</span>
-            <span class="dorm-edge__kicker">1-RTT Wire Pipelining</span>
+            <span class="dorm-edge__kicker">1-RTT Pipelining</span>
           </div>
-          <strong>1-RTT Binary Wire</strong>
-          <span class="dorm-edge__desc">Fix the wire instead of rewriting the ORM in Rust: fuse transactions into single-<code>Sync</code> <code>psycopg</code> pipelines with O(1) <code>= ANY($1)</code> / <code>UNNEST</code> shapes and <code>JsonMode.SERVER</code> JSON.</span>
+          <strong>Respect the Network</strong>
+          <span class="dorm-edge__desc">Fix the wire instead of rewriting the ORM in Rust: fuse multi-statement work into single round-trip <code>psycopg</code> pipelines, keep query shapes predictable, and aggregate JSON right inside PostgreSQL.</span>
           <span class="dorm-edge__chips"><code>tx.pipeline(commit=True)</code><code>tr.rtts == 1</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--guard" href="{{ 'guide/house-rules-and-errors/' | url }}">
           <div class="dorm-edge__head">
             <span class="dorm-edge__num" aria-hidden="true">03</span>
-            <span class="dorm-edge__kicker">Compile-Time &amp; Planner Proofs</span>
+            <span class="dorm-edge__kicker">Schema &amp; Planner Guardrails</span>
           </div>
-          <strong>Guardrails Before the Wire</strong>
-          <span class="dorm-edge__desc">Catch ambiguous FKs and unindexed joins at compile time via <code>JoinLintError</code>, and assert live <code>EXPLAIN</code> index plans in tests.</span>
+          <strong>Catch Mistakes Before the Wire</strong>
+          <span class="dorm-edge__desc">Reject ambiguous foreign keys and unindexed joins before a single query runs, and verify real PostgreSQL index plans right inside your tests.</span>
           <span class="dorm-edge__chips"><code>JoinLintError</code><code>pool.explain()</code></span>
         </a>
         <a class="dorm-edge__card dorm-edge__card--ops" href="{{ 'migrations/' | url }}">
           <div class="dorm-edge__head">
             <span class="dorm-edge__num" aria-hidden="true">04</span>
-            <span class="dorm-edge__kicker">Production Operations</span>
+            <span class="dorm-edge__kicker">Online Migrations</span>
           </div>
-          <strong>Lock-Safe Online Migrations</strong>
-          <span class="dorm-edge__desc">Plan <code>CONCURRENTLY</code> + <code>NOT VALID</code> DDL, 1-RTT CTE backfills, and live <code>pg_catalog</code> drift checks that fail closed on rewrites.</span>
+          <strong>Evolve Schemas Safely</strong>
+          <span class="dorm-edge__desc">Plan lock-friendly <code>CONCURRENTLY</code> and <code>NOT VALID</code> steps, run safe backfills, and fail closed on table rewrites or live schema drift.</span>
           <span class="dorm-edge__chips"><code>pgdorm plan</code><code>check_drift()</code></span>
         </a>
       </div>
@@ -125,7 +124,7 @@
         <div class="dorm-desk__card dorm-desk__card--adopt">
           <span class="dorm-desk__kicker">Incremental Adoption</span>
           <h2>Coexisting with an existing database?</h2>
-          <p>Adopt PostgreSQL schemas incrementally with explicit <code>schemas=</code>, <code>read_only=True</code> FK stubs, <code>baseline_schema()</code>, and a read-only audit script.</p>
+          <p>Adopt PostgreSQL schemas one namespace at a time alongside existing tables, baseline safely, and start with a read-only hygiene report.</p>
           <div class="dorm-desk__links">
             <a class="dorm-agent-strip__link" href="{{ 'assimilation/' | url }}">Assimilation Guide</a>
             <a class="dorm-agent-strip__link" href="{{ 'audit.py' | url }}">audit.py</a>
@@ -135,7 +134,7 @@
         <div class="dorm-desk__card dorm-desk__card--agent">
           <span class="dorm-desk__kicker">Plain Markdown &amp; Agent Docs</span>
           <h2>Bringing a coding agent to the front desk?</h2>
-          <p>Zero FFI walls, 100% readable pure Python, clean <code>.md</code> twins with decorative markup stripped, verified <code>llms.txt</code> maps, and zero-install <code>uv</code> sandboxes.</p>
+          <p>Once you've decided <code>pgdorm</code> fits, hand it off cleanly: readable pure-Python source, plain Markdown page twins, verified <code>llms.txt</code> maps, and a zero-install sandbox.</p>
           <div class="dorm-desk__links">
             <a class="dorm-agent-strip__link" href="{{ 'llms.txt' | url }}">llms.txt</a>
             <a class="dorm-agent-strip__link" href="{{ 'llms-full.txt' | url }}">llms-full.txt</a>
@@ -149,7 +148,7 @@
     <section class="dorm-cta" aria-label="Start building">
       <p class="dorm-cta__kicker">Friday, 23:45, Lisbon</p>
       <h2>Close the SQL coverage gap tonight.</h2>
-      <p>One typed schema, 1-RTT binary pipelines, and live PostgreSQL branch proofs from your first query.</p>
+      <p>One typed schema, 1-RTT pipelines, and live PostgreSQL branch verification from your first query.</p>
       <div class="dorm-cta__actions">
         <a class="dorm-btn dorm-btn--primary" href="{{ 'guide/first-shift/' | url }}">60-Second Quickstart →</a>
         <a class="dorm-btn dorm-btn--walnut" href="{{ 'story/00_prologue/' | url }}">Clock in to The Story →</a>

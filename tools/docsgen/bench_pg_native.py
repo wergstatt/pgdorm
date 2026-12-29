@@ -40,7 +40,8 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-bulk-update.svg",
         blurb=(
             "Update 2,000 existing rows by PK in 1 constant-shape "
-            "`UPDATE … FROM UNNEST` statement (`pgd.update_many`) vs executemany/bulk_update."
+            "`UPDATE … FROM UNNEST` statement (`pgd.update_many`) vs SA Core `UNNEST` "
+            "and 3\u20136 RTT executemany/bulk_update peers."
         ),
         methods=("bulk_update_feed_items",),
         story_path="story/03_bulk_insert_and_upsert.md",
@@ -104,7 +105,8 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-copy-ingest.svg",
         blurb=(
             "Stream 20,000 rows straight into PostgreSQL via 1-line `pool.copy_in()` binary "
-            "COPY — slashing PostgreSQL server CPU and peak Python heap."
+            "COPY — cutting total CPU 1.5\u00d7 and wall time ~1.8\u00d7 even vs 1-RTT `UNNEST` "
+            "INSERT peers."
         ),
         methods=("copy_ingest_events",),
         story_path="story/03_bulk_insert_and_upsert.md",
@@ -119,7 +121,8 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-get-or-create.svg",
         blurb=(
             "Idempotently insert-or-fetch 500 SKUs (80% existing) with zero dead-tuple bloat: "
-            "3-line PG 19 `on_conflict_do_select()` (1 RTT) vs insert + select (4\u20136 RTT)."
+            "3-line PG 19 `on_conflict_do_select()` (1 RTT) vs 1-RTT `DO NOTHING` CTEs "
+            "and 4\u20135 RTT insert+select peers."
         ),
         methods=("get_or_create_feed_items",),
         story_path="story/03_bulk_insert_and_upsert.md",
@@ -150,7 +153,8 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         chart="bench-work-queue.svg",
         blurb=(
             "Atomically claim 10 pending tasks via `WITH … FOR UPDATE SKIP LOCKED` + "
-            "`UPDATE … RETURNING` in 1 single RTT vs 4\u20136 RTT transaction loops."
+            "`UPDATE … RETURNING` in 1 single RTT vs 1-RTT SA Core CTEs and 4\u20135 RTT "
+            "transaction loops."
         ),
         methods=("claim_job_batch",),
         story_path="story/08_transactions_locks_queue.md",
@@ -162,7 +166,10 @@ _CHART_META: dict[str, tuple[str, str, str, str]] = {
     "bulk_update": (
         "bench-bulk-update",
         "3. Bulk Update (2,000 rows) — Total CPU: Client + PG",
-        "1-RTT UPDATE ... FROM UNNEST (pgd.update_many) vs ORM bulk_update / executemany",
+        (
+            "1-RTT UPDATE ... FROM UNNEST (pgd.update_many) vs SA Core UNNEST "
+            "and executemany/bulk_update"
+        ),
         "Constant O(1) UNNEST UPDATE shape with zero per-row statement framing.",
     ),
     "keyset_pagination": (
@@ -174,8 +181,11 @@ _CHART_META: dict[str, tuple[str, str, str, str]] = {
     "nested_m2m_api": (
         "bench-nested-m2m",
         "8. M:N Junction & Nested Pydantic DTO — Total CPU: Client + PG",
-        "Select.include(..., through=).into(PydanticDTO) (1 RTT) vs ORM eager-load + Pydantic",
-        "pgdorm hydrates nested Pydantic v2 DTOs including M:N junctions in 1 single RTT.",
+        "Binary array_agg (1 RTT) vs SA Core json_agg CTEs (1 RTT) and ORM eager loaders",
+        (
+            "pgdorm hydrates nested Pydantic v2 DTOs including M:N junctions via binary "
+            "array_agg in 1 RTT."
+        ),
     ),
     "distinct_on_latest": (
         "bench-distinct-on",
@@ -186,14 +196,17 @@ _CHART_META: dict[str, tuple[str, str, str, str]] = {
     "copy_ingest": (
         "bench-copy-ingest",
         "11. Native Binary COPY Ingest (20,000 rows) — Total CPU: Client + PG",
-        "pool.copy_in() binary COPY protocol vs chunked multi-row INSERT",
-        "Binary COPY bypasses SQL parsing on PostgreSQL and slashes Python peak heap.",
+        "pool.copy_in() binary COPY vs 1-RTT UNNEST INSERT and chunked multi-row INSERT",
+        "Binary COPY bypasses SQL parsing and UNNEST projection on PostgreSQL (~1.5x less CPU).",
     ),
     "get_or_create_batch": (
         "bench-get-or-create",
         "13. PG 19 ON CONFLICT DO SELECT (500 rows, 80% overlap) — Total CPU",
-        "PG 19 ON CONFLICT DO SELECT RETURNING (1 RTT) vs DO NOTHING + SELECT (4\u20136 RTT)",
-        "Zero dead-tuple bloat (no dummy UPDATE) and 1 round trip on PostgreSQL 19.",
+        "PG 19 ON CONFLICT DO SELECT (1 RTT) vs 1-RTT DO NOTHING CTEs and 4\u20135 RTT loops",
+        (
+            "Zero dead-tuple bloat and concurrency-safe under READ COMMITTED in 1 RTT "
+            "on PostgreSQL 19."
+        ),
     ),
     "rich_types_codec": (
         "bench-rich-types",
@@ -204,7 +217,10 @@ _CHART_META: dict[str, tuple[str, str, str, str]] = {
     "work_queue_claim": (
         "bench-work-queue",
         "16. SKIP LOCKED Job Queue Claim (batch 10) — Total CPU: Client + PG",
-        "Writable CTE WITH … FOR UPDATE SKIP LOCKED + UPDATE RETURNING (1 RTT) vs 4\u20136 RTT",
+        (
+            "Writable CTE WITH … FOR UPDATE SKIP LOCKED + UPDATE RETURNING (1 RTT) "
+            "vs 1\u20135 RTT peers"
+        ),
         "Single-statement atomic claim with no client-side lock hold across round trips.",
     ),
 }

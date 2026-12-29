@@ -19,7 +19,7 @@ from oxyde import (
     disconnect_all,
     execute_raw,
 )
-from pydantic import TypeAdapter
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from bench.adapters._common import (
     booking_dicts,
@@ -118,7 +118,27 @@ class OxTenantItem(Model):
         ]
 
 
-_TA_OX_BOOKINGS = TypeAdapter(list[OxCheckoutBooking])
+class _ChargeJsonOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    checkout_charge_id: int
+    description: str
+    quantity: int
+    unit_price: Decimal
+
+
+class _BookingJsonOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    checkout_booking_id: int
+    reference_code: str
+    guest_name: str
+    nights: int
+    total_eur: Decimal
+    charges: list[_ChargeJsonOut]
+
+
+_TA_OX_BOOKINGS = TypeAdapter(list[_BookingJsonOut])
 
 
 def _dsn_with_search_path(dsn: str, schema: str) -> str:

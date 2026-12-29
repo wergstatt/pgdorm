@@ -287,18 +287,21 @@ class IxNativeMixin:
 
     async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
         assert self._conn is not None
+        cls: Any = self._feed_item_cls
+        to_update = []
+        for u in updates:
+            obj = cls(
+                rate_feed_id=u.rate_feed_id,
+                sku="",
+                label=u.label,
+                rate=u.rate,
+                active=u.active,
+            )
+            obj.label = u.label
+            obj.rate = u.rate
+            obj.active = u.active
+            to_update.append(obj)
         async with self._conn.transaction():
-            existing = {
-                int(item.rate_feed_id or 0): item
-                for item in await self._conn.exec(select(self._feed_item_cls))
-            }
-            to_update = []
-            for u in updates:
-                obj = existing[u.rate_feed_id]
-                obj.label = u.label
-                obj.rate = u.rate
-                obj.active = u.active
-                to_update.append(obj)
             await self._conn.update(to_update)
         return len(updates)
 
@@ -359,6 +362,9 @@ class IxNativeMixin:
             .order_by(IxAuditEnvelope.audit_envelope_id, "ASC")
         )
         for row in out:
-            if not isinstance(row.payload, EnvelopePayload):
-                row.payload = EnvelopePayload.model_validate(row.payload)
+            payload = row.payload
+            if isinstance(payload, str):
+                row.payload = EnvelopePayload.model_validate_json(payload)
+            elif not isinstance(payload, EnvelopePayload):
+                row.payload = EnvelopePayload.model_validate(payload)
         return out

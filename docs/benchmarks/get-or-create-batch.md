@@ -2,7 +2,7 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 3 · The 01:00 Herd](../story/03_bulk_insert_and_upsert.md)
 
-Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% already exist** in the table and **20% are new**, returning every row's `(rate_feed_id, sku)` without writing dummy no-op updates. `pgdorm` targets **PostgreSQL 19's native `INSERT ... ON CONFLICT DO SELECT RETURNING`** via `.on_conflict_do_select(RateFeed.sku).returning(...)` — finishing in **1 RTT**, **3 lines of Python**, and **zero dead-tuple bloat**. Peer ORMs must run a transactional 2-step `INSERT ... ON CONFLICT DO NOTHING` followed by `SELECT ... WHERE sku IN (...)` across **4–6 RTTs**.
+Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% already exist** in the table and **20% are new**, returning every row's `(rate_feed_id, sku)` without writing dummy no-op updates. `pgdorm` targets **PostgreSQL 19's native `INSERT ... ON CONFLICT DO SELECT RETURNING`** via `.on_conflict_do_select(RateFeed.sku).returning(...)` — finishing in **1 RTT**, **3 lines of Python**, and **zero dead-tuple bloat**. `SQLDataclass`, `SQLModel`, and `SQLAlchemy 2` also complete in **1 RTT** via a hand-crafted `WITH ins AS (INSERT ... ON CONFLICT DO NOTHING RETURNING) UNION ALL existing` CTE (see concurrency caveat below), while `Django ORM` (`4` RTTs), `Iceaxe` (`4` RTTs), and `Oxyde` (`5` RTTs — note `Oxyde` `0.9.0` lacks an `ON CONFLICT` Python ORM API and retains a pre-existing `execute_raw` fallback) run a transactional 2-step `DO NOTHING` + `SELECT`.
 
 ## Chart & metrics
 
@@ -11,19 +11,19 @@ Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% alrea
 <!-- dorm:bench get_or_create_batch -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **51.0M** (16.3M + 34.7M) | 179.2 KiB | 4.17 ms | 25.9 KiB / 16.2 KiB | 6.79 ms |
-| SQLModel | **4** | **102.4M** (45.3M + 57.1M) | 621.3 KiB | 5.07 ms | 60.5 KiB / 26.4 KiB | 13.41 ms |
-| SQLDataclass | **4** | **102.9M** (45.8M + 57.1M) | 616.5 KiB | 5.74 ms | 60.5 KiB / 26.4 KiB | 13.94 ms |
-| SQLAlchemy 2 | **4** | **103.0M** (45.3M + 57.8M) | 598.2 KiB | 5.21 ms | 60.5 KiB / 26.4 KiB | 13.43 ms |
-| Django ORM | **4** | **162.0M** (95.4M + 66.6M) | 371.9 KiB | 7.43 ms | 25.9 KiB / 14.8 KiB | 17.01 ms |
-| Iceaxe | **4** | **191.4M** (136.2M + 55.2M) | 622.6 KiB | 5.18 ms | 59.1 KiB / 26.4 KiB | 18.16 ms |
-| Oxyde | **5** | **74.0M** (23.3M + 50.7M) | 338.6 KiB | 4.22 ms | 30.6 KiB / 16.2 KiB | 9.79 ms |
+| **pgdorm** | **1** | **51.0M** (16.3M + 34.7M) | 179.2 KiB | 4.33 ms | 25.9 KiB / 16.2 KiB | 7.05 ms |
+| SQLDataclass | **1** | **55.4M** (18.2M + 37.2M) | 429.8 KiB | 4.87 ms | 26.9 KiB / 16.1 KiB | 7.54 ms |
+| SQLModel | **1** | **55.8M** (18.5M + 37.3M) | 435.0 KiB | 4.45 ms | 26.9 KiB / 16.1 KiB | 7.41 ms |
+| SQLAlchemy 2 | **1** | **64.9M** (18.5M + 46.5M) | 433.9 KiB | 4.20 ms | 26.9 KiB / 16.1 KiB | 7.25 ms |
+| Django ORM | **4** | **155.8M** (94.2M + 61.5M) | 395.7 KiB | 7.29 ms | 31.8 KiB / 14.8 KiB | 16.85 ms |
+| Iceaxe | **4** | **191.6M** (136.1M + 55.5M) | 617.5 KiB | 5.45 ms | 59.1 KiB / 26.4 KiB | 18.78 ms |
+| Oxyde | **5** | **74.1M** (23.2M + 50.9M) | 338.6 KiB | 4.35 ms | 30.6 KiB / 16.2 KiB | 10.47 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
-> **Under the hood: PostgreSQL 19 `ON CONFLICT DO SELECT` — zero dead tuples, 1 RTT**
+> **Under the hood: PostgreSQL 19 `ON CONFLICT DO SELECT` — zero dead tuples, concurrency-safe in 1 RTT**
 >
-> Before PostgreSQL 19, bulk `get_or_create` forced an ugly dilemma: either issue a dummy `DO UPDATE SET sku = EXCLUDED.sku` (rewriting 80% of existing heap tuples, churning WAL, and firing `UPDATE` triggers) or split the operation into `DO NOTHING` + a follow-up `SELECT` across 4–6 round trips. Because `pgdorm` commits 100% to modern PostgreSQL, `on_conflict_do_select()` ships as a first-class typed primitive — retiring the **fewest PostgreSQL server instructions**, using the **lowest peak Python heap**, and completing in **1 RTT** across all 7 Python ORMs.
+> Before PostgreSQL 19, bulk `get_or_create` forced an ugly three-way compromise: (1) issue a dummy `DO UPDATE SET sku = EXCLUDED.sku` (rewriting 80% of existing heap tuples, churning WAL, and firing `UPDATE` triggers); (2) split the operation into `DO NOTHING` + a follow-up `SELECT` across 4–5 round trips (`Django ORM`, `Iceaxe`, `Oxyde`); or (3) fold `INSERT ... ON CONFLICT DO NOTHING RETURNING` + `UNION ALL SELECT existing` into a single CTE (`SQLDataclass`, `SQLModel`, `SQLAlchemy 2`). While that CTE runs in `1` RTT under single-writer load, it has a real **`READ COMMITTED` concurrent-insert snapshot gap**: both CTE branches read the statement's starting snapshot, so if another transaction inserts and commits a brand-new SKU concurrently, `DO NOTHING` skips it *and* the `existing` branch cannot see it — silently dropping that row from the result set. PostgreSQL 19's native `ON CONFLICT DO SELECT` eliminates that race atomically, and `pgdorm` delivers it in 3 lines while retiring the **fewest total CPU instructions (`51.0M`)**, **fewest PostgreSQL server instructions (`34.7M`)**, **lowest Peak Python heap (`179.2 KiB`)**, and **fastest wall time (`7.05 ms`)** across all 7 ORMs.
 
 ## Contender implementations
 

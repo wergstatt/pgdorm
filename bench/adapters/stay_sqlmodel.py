@@ -4,7 +4,9 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy import BigInteger, Column, ForeignKey, Numeric, delete, insert
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import joinedload, selectinload
 from sqlmodel import Field, Relationship, SQLModel, col, select
 
@@ -125,8 +127,37 @@ class SmBooking(StaySmBase, table=True):
     payments: list[SmPayment] = Relationship()
 
 
+_DEEP_STAY_STMT = (
+    select(SmBooking)
+    .join(SmRoomAssignment)
+    .join(SmRoom)
+    .join(SmDormitory)
+    .join(SmRegion)
+    .where(
+        SmBooking.status_id == int(BookingStatus.CONFIRMED),
+        col(SmRegion.code) == sa.any_(sa.bindparam("codes", type_=ARRAY(sa.Text))),
+    )
+    .options(
+        joinedload(SmBooking.guest),  # type: ignore[arg-type]
+        joinedload(SmBooking.room_assignment)  # type: ignore[arg-type]
+        .joinedload(SmRoomAssignment.room)  # type: ignore[arg-type]
+        .joinedload(SmRoom.dormitory)  # type: ignore[arg-type]
+        .joinedload(SmDormitory.region),  # type: ignore[arg-type]
+        selectinload(SmBooking.charges),  # type: ignore[arg-type]
+        selectinload(SmBooking.payments),  # type: ignore[arg-type]
+    )
+    .order_by(col(SmBooking.booking_id))
+)
+_LIST_GUEST_IDS_STMT = (
+    select(SmGuest.guest_id)
+    .order_by(col(SmGuest.guest_id))
+    .limit(sa.bindparam("lim", type_=sa.Integer))
+)
+
+
 class SmStayMixin:
     _session_factory: Any
+    _autocommit_session_factory: Any
 
     async def clear_stay_graph(self) -> None:
         assert self._session_factory is not None
@@ -246,41 +277,25 @@ class SmStayMixin:
             )
 
     async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
-        assert self._session_factory is not None
-        stmt = (
-            select(SmBooking)
-            .join(SmRoomAssignment)
-            .join(SmRoom)
-            .join(SmDormitory)
-            .join(SmRegion)
-            .where(
-                SmBooking.status_id == int(BookingStatus.CONFIRMED),
-                col(SmRegion.code).in_(region_codes),
+        assert self._autocommit_session_factory is not None
+        async with self._autocommit_session_factory() as s:
+            return list(
+                (await s.exec(_DEEP_STAY_STMT, params={"codes": list(region_codes)})).unique().all()
             )
-            .options(
-                joinedload(SmBooking.guest),  # type: ignore[arg-type]
-                joinedload(SmBooking.room_assignment)  # type: ignore[arg-type]
-                .joinedload(SmRoomAssignment.room)  # type: ignore[arg-type]
-                .joinedload(SmRoom.dormitory)  # type: ignore[arg-type]
-                .joinedload(SmDormitory.region),  # type: ignore[arg-type]
-                selectinload(SmBooking.charges),  # type: ignore[arg-type]
-                selectinload(SmBooking.payments),  # type: ignore[arg-type]
-            )
-            .order_by(col(SmBooking.booking_id))
-        )
-        async with self._session_factory() as s:
-            return list((await s.exec(stmt)).unique().all())
 
     async def list_stay_guest_ids(self, limit: int) -> list[int]:
-        assert self._session_factory is not None
-        stmt = select(SmGuest.guest_id).order_by(col(SmGuest.guest_id)).limit(limit)
-        async with self._session_factory() as s:
-            return [int(v) for v in (await s.exec(stmt)).all() if v is not None]
+        assert self._autocommit_session_factory is not None
+        async with self._autocommit_session_factory() as s:
+            return [
+                int(v)
+                for v in (await s.exec(_LIST_GUEST_IDS_STMT, params={"lim": limit})).all()
+                if v is not None
+            ]
 
     async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-        assert self._session_factory is not None
+        assert self._autocommit_session_factory is not None
         out: list[str] = []
-        async with self._session_factory() as s:
+        async with self._autocommit_session_factory() as s:
             for gid in ids:
                 row = await s.get(SmGuest, gid)
                 assert row is not None

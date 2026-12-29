@@ -1,6 +1,5 @@
 """Django ORM (psycopg v3, persistent connection) benchmark adapter."""
 
-import json
 import os
 from collections.abc import Sequence
 from decimal import Decimal
@@ -11,10 +10,12 @@ os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
 import django
 from django.conf import settings
+from django.contrib.postgres.aggregates import JSONBAgg
 from django.db import connection, models, transaction
-from django.db.models import F
+from django.db.models import F, JSONField, OuterRef, Subquery, TextField, Value
+from django.db.models.functions import Cast, Coalesce, JSONObject
 
-from bench.adapters._common import json_default, rls_setup_ddl
+from bench.adapters._common import rls_setup_ddl
 from bench.adapters.pg_native_django import DjangoNativeMixin, build_django_native_models
 from bench.adapters.stay_django import DjangoStayMixin, build_django_stay_models
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter
@@ -49,6 +50,10 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
     async def connect(self, dsn: str, schema: str) -> None:
         self._schema = schema
         parsed = urlparse(dsn)
+        options = {
+            "options": f"-c search_path={schema}",
+            "server_side_binding": True,
+        }
         if not settings.configured:
             settings.configure(
                 INSTALLED_APPS=[],
@@ -61,7 +66,7 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
                         "HOST": parsed.hostname or "127.0.0.1",
                         "PORT": str(parsed.port or 5432),
                         "CONN_MAX_AGE": None,
-                        "OPTIONS": {"options": f"-c search_path={schema}"},
+                        "OPTIONS": options,
                     }
                 },
                 USE_TZ=True,
@@ -79,7 +84,7 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
                     "HOST": parsed.hostname or "127.0.0.1",
                     "PORT": str(parsed.port or 5432),
                     "CONN_MAX_AGE": None,
-                    "OPTIONS": {"options": f"-c search_path={schema}"},
+                    "OPTIONS": options,
                 }
             )
 
@@ -254,8 +259,8 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
             )
             for r in rows
         ]
-        with transaction.atomic():
-            self._Event.objects.bulk_create(objs)
+        # Django's _batched_insert opens its own atomic block only when len(batches) > 1.
+        self._Event.objects.bulk_create(objs)
         return len(rows)
 
     async def in_lookup_events(self, codes: list[int]) -> int:
@@ -300,8 +305,7 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
         objs = [
             self._FeedItem(sku=r.sku, label=r.label, rate=r.rate, active=r.active) for r in rows
         ]
-        with transaction.atomic():
-            self._FeedItem.objects.bulk_create(objs, batch_size=1000)
+        self._FeedItem.objects.bulk_create(objs, batch_size=1000)
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         assert self._FeedItem is not None
@@ -311,16 +315,24 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
         to_insert: list[Any] = []
 
         with transaction.atomic():
-            existing: dict[str, Any] = {
-                item.sku: item for item in self._FeedItem.objects.filter(sku__in=skus)
+            existing: dict[str, tuple[int, Decimal]] = {
+                sku: (pk, rate)
+                for pk, sku, rate in self._FeedItem.objects.filter(sku__in=skus).values_list(
+                    "rate_feed_id", "sku", "rate"
+                )
             }
             for row in feed:
                 if (prev := existing.get(row.sku)) is not None:
-                    deltas.append(("UPDATE", row.sku, Decimal(prev.rate), row.rate))
-                    prev.label = row.label
-                    prev.rate = row.rate
-                    prev.active = row.active
-                    to_update.append(prev)
+                    pk, old_rate = prev
+                    deltas.append(("UPDATE", row.sku, Decimal(old_rate), row.rate))
+                    to_update.append(
+                        self._FeedItem(
+                            rate_feed_id=pk,
+                            label=row.label,
+                            rate=row.rate,
+                            active=row.active,
+                        )
+                    )
                 else:
                     deltas.append(("INSERT", row.sku, None, row.rate))
                     to_insert.append(
@@ -349,8 +361,7 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
         objs = [
             self._TenantItem(tenant_id=r.tenant_id, code=r.code, balance=r.balance) for r in rows
         ]
-        with transaction.atomic():
-            self._TenantItem.objects.bulk_create(objs)
+        self._TenantItem.objects.bulk_create(objs)
 
     async def rls_tenant_request(
         self, tenant_id: str, target_code: str, delta: Decimal
@@ -369,26 +380,37 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
 
     async def nested_json_bookings(self) -> bytes:
         assert self._Booking is not None
-        bookings: Any = list(
-            self._Booking.objects.prefetch_related("charges").order_by("checkout_booking_id")
+        assert self._Charge is not None
+        empty_array = Value([], output_field=JSONField())
+        charges_sub = (
+            self._Charge.objects.filter(checkout_booking_id=OuterRef("pk"))
+            .values("checkout_booking_id")
+            .annotate(
+                items=JSONBAgg(
+                    JSONObject(
+                        checkout_charge_id=F("checkout_charge_id"),
+                        description=F("description"),
+                        quantity=F("quantity"),
+                        unit_price=F("unit_price"),
+                    ),
+                    order_by="checkout_charge_id",
+                )
+            )
+            .values("items")[:1]
         )
-        payload = [
-            {
-                "checkout_booking_id": b.checkout_booking_id,
-                "reference_code": b.reference_code,
-                "guest_name": b.guest_name,
-                "nights": b.nights,
-                "total_eur": b.total_eur,
-                "charges": [
-                    {
-                        "checkout_charge_id": c.checkout_charge_id,
-                        "description": c.description,
-                        "quantity": c.quantity,
-                        "unit_price": c.unit_price,
-                    }
-                    for c in b.charges.all()
-                ],
-            }
-            for b in bookings
-        ]
-        return json.dumps(payload, default=json_default).encode("utf-8")
+        raw_json: str = self._Booking.objects.annotate(
+            obj=JSONObject(
+                checkout_booking_id=F("checkout_booking_id"),
+                reference_code=F("reference_code"),
+                guest_name=F("guest_name"),
+                nights=F("nights"),
+                total_eur=F("total_eur"),
+                charges=Coalesce(Subquery(charges_sub, output_field=JSONField()), empty_array),
+            )
+        ).aggregate(
+            payload=Cast(
+                JSONBAgg("obj", order_by="checkout_booking_id", default=empty_array),
+                output_field=TextField(),
+            )
+        )["payload"]
+        return raw_json.encode("utf-8")

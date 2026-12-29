@@ -221,30 +221,18 @@ class OxStayMixin:
             )
 
     async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
-        regions = await OxRegion.objects.filter(code__in=list(region_codes)).all()
-        region_map = {int(r.region_id): r for r in regions if r.region_id is not None}
-        if not region_map:
-            return []
-        dorms = await OxDormitory.objects.filter(region_id__in=list(region_map)).all()
-        dorm_map: dict[int, OxDormitory] = {}
-        for dorm in dorms:
-            if dorm.dormitory_id is not None:
-                dorm.region = region_map[int(dorm.region_id)]
-                dorm_map[int(dorm.dormitory_id)] = dorm
+        # Oxyde 0.9.0 matches JOIN column prefixes in list order (encoder.rs), so 2-hop
+        # joins fail; pair two 1-hop joins to cut 7 queries / 14 RTTs down to 5 / 10.
+        dorms = await (
+            OxDormitory.objects.join("region").filter(region__code__in=list(region_codes)).all()
+        )
+        dorm_map = {int(d.dormitory_id): d for d in dorms if d.dormitory_id is not None}
         if not dorm_map:
             return []
-        rooms = await OxRoom.objects.filter(dormitory_id__in=list(dorm_map)).all()
-        room_map: dict[int, OxRoom] = {}
-        for room in rooms:
-            if room.room_id is not None:
-                room.dormitory = dorm_map[int(room.dormitory_id)]
-                room_map[int(room.room_id)] = room
-        if not room_map:
-            return []
         asns = await (
-            OxRoomAssignment.objects.join("booking")
+            OxRoomAssignment.objects.join("booking", "room")
             .filter(
-                room_id__in=list(room_map),
+                room__dormitory_id__in=list(dorm_map),
                 booking__status_id=int(BookingStatus.CONFIRMED),
             )
             .order_by("booking_id")
@@ -267,9 +255,9 @@ class OxStayMixin:
             pm_map.setdefault(int(pm.booking_id), []).append(pm)
         out: list[_OxStay] = []
         for asn in asns:
-            bk = asn.booking
-            assert bk is not None
-            asn.room = room_map[int(asn.room_id)]
+            bk, room = asn.booking, asn.room
+            assert bk is not None and room is not None
+            room.dormitory = dorm_map[int(room.dormitory_id)]
             bid = int(asn.booking_id)
             out.append(
                 _OxStay(

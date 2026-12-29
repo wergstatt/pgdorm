@@ -75,8 +75,8 @@ WORKFLOW_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         short_title="Check-In Workflow",
         chart="bench-workflow-checkin.svg",
         blurb=(
-            "3 independent reads \u2192 Python billing rules \u2192 6 writes + commit: "
-            "2-RTT pipelined waves vs 9\u201312 RTT sequential peers."
+            "3 independent reads \u2192 Python billing rules \u2192 6 writes + commit inside one "
+            "transaction: 2-RTT pipelined waves vs 4\u201312 RTT peers."
         ),
         methods=("workflow_checkin",),
         pgdorm_extra_methods=("workflow_checkin_prepared",),

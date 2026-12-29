@@ -22,7 +22,10 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         title="Multi-Statement Transaction",
         short_title="Multi-Stmt Tx",
         chart="bench-pipeline-tx.svg",
-        blurb="Insert 1 booking + 3 charges + commit: 1-RTT pipeline vs 4\u20136 RTT peers.",
+        blurb=(
+            "Insert 1 booking + 3 charges + commit: 1-RTT `tx.pipeline()` vs "
+            "1-RTT SA Core writable CTEs and 4\u20136 RTT ORM peers."
+        ),
         methods=("tx_checkout",),
         pgdorm_extra_methods=("tx_checkout_prepared",),
         pgdorm_helpers=("_PREP_BOOKING", "_PREP_CHARGE"),
@@ -94,7 +97,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         blurb=(
             "Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — "
             "1-RTT decorrelated CTE `Select.include().into()` + `pool.json()` (`JsonMode.SERVER`) "
-            "vs prefetch + Python encode."
+            "vs SA Core/Django `json_agg` and multi-RTT prefetch peers."
         ),
         methods=("nested_json_bookings",),
         pgdorm_helpers=(

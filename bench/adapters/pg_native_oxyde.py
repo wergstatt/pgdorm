@@ -69,7 +69,7 @@ class OxAuditEnvelope(Model):
     source: str = Field(db_type="TEXT")
     severity: int
     tags: list[str]
-    payload: Any = Field(db_type="JSONB")
+    payload: EnvelopePayload = Field(db_type="JSONB")
     created_at: datetime = Field(db_type="TIMESTAMPTZ")
 
     class Meta:
@@ -268,8 +268,12 @@ class OxNativeMixin:
         return [OxTariffQuote.model_validate(r) for r in rows]
 
     async def list_feed_item_ids(self) -> list[int]:
-        rows = await self._feed_item_cls.objects.order_by("rate_feed_id").all()
-        return [int(r.rate_feed_id) for r in rows]
+        ids = await (
+            self._feed_item_cls.objects.order_by("rate_feed_id")
+            .values_list("rate_feed_id", flat=True)
+            .all()
+        )
+        return [int(v) for v in ids]
 
     async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
         objs = [
@@ -310,25 +314,21 @@ class OxNativeMixin:
         await OxAuditEnvelope.objects.query().delete()
 
     async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
-        objs = [
-            OxAuditEnvelope(
-                trace_id=r.trace_id,
-                source=r.source,
-                severity=r.severity,
-                tags=r.tags,
-                payload=r.payload,
-                created_at=r.created_at,
-            )
+        payloads = [
+            {
+                "trace_id": r.trace_id,
+                "source": r.source,
+                "severity": r.severity,
+                "tags": r.tags,
+                "payload": r.payload,
+                "created_at": r.created_at,
+            }
             for r in rows
         ]
         async with atomic():
-            await OxAuditEnvelope.objects.bulk_create(objs, batch_size=_PG_MAX_PARAMS // 6)
-        out = await (
+            await OxAuditEnvelope.objects.bulk_create(payloads, batch_size=_PG_MAX_PARAMS // 6)
+        return await (
             OxAuditEnvelope.objects.filter(source="desk", severity__gte=3)
             .order_by("audit_envelope_id")
             .all()
         )
-        for row in out:
-            if not isinstance(row.payload, EnvelopePayload):
-                row.payload = EnvelopePayload.model_validate(row.payload)
-        return out

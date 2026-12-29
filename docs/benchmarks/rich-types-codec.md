@@ -11,19 +11,19 @@ Write **1,000 structured audit envelopes** containing native PostgreSQL **`UUID`
 <!-- dorm:bench rich_types_codec -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **3** | **147.3M** (81.4M + 65.9M) | 446.7 KiB | 6.45 ms | 183.2 KiB / 41.5 KiB | 12.13 ms |
-| Django ORM | **4** | **576.4M** (467.1M + 109.3M) | 2.87 MiB | 3.49 ms | 223.8 KiB / 56.9 KiB | 46.36 ms |
-| Iceaxe | **4** | **592.8M** (484.1M + 108.6M) | 1.88 MiB | 4.80 ms | 243.6 KiB / 80.2 KiB | 44.92 ms |
-| SQLDataclass | **6** | **235.0M** (136.5M + 98.5M) | 1.20 MiB | 4.67 ms | 244.6 KiB / 61.9 KiB | 21.51 ms |
-| SQLAlchemy 2 | **6** | **253.1M** (154.0M + 99.1M) | 1.85 MiB | 4.24 ms | 244.6 KiB / 61.9 KiB | 22.97 ms |
-| SQLModel | **6** | **254.8M** (156.2M + 98.5M) | 1.85 MiB | 4.19 ms | 244.6 KiB / 61.9 KiB | 22.83 ms |
-| Oxyde | **6** | **369.9M** (280.3M + 89.6M) | 2.82 MiB | 4.07 ms | 185.0 KiB / 60.7 KiB | 30.10 ms |
+| SQLDataclass | **2** | **221.3M** (123.9M + 97.4M) | 1.20 MiB | 4.34 ms | 244.5 KiB / 61.8 KiB | 18.60 ms |
+| SQLAlchemy 2 | **2** | **246.5M** (148.7M + 97.9M) | 1.86 MiB | 4.21 ms | 244.5 KiB / 61.8 KiB | 20.45 ms |
+| SQLModel | **2** | **248.1M** (150.2M + 97.9M) | 1.86 MiB | 4.24 ms | 244.5 KiB / 61.8 KiB | 20.57 ms |
+| Django ORM | **2** | **543.5M** (436.2M + 107.3M) | 3.14 MiB | 3.62 ms | 246.2 KiB / 56.9 KiB | 42.41 ms |
+| **pgdorm** | **3** | **148.6M** (83.0M + 65.6M) | 453.8 KiB | 6.48 ms | 183.2 KiB / 41.5 KiB | 12.25 ms |
+| Iceaxe | **4** | **587.6M** (479.1M + 108.5M) | 1.85 MiB | 5.08 ms | 243.6 KiB / 80.2 KiB | 44.40 ms |
+| Oxyde | **6** | **384.7M** (291.9M + 92.8M) | 4.03 MiB | 3.62 ms | 185.0 KiB / 60.7 KiB | 32.51 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
 > **Under the hood: Binary `COPY` + zero-boilerplate typed `JSONB` hydration**
 >
-> In `pgdorm`, declaring `payload: Col[EnvelopePayload] = pgd.jsonb()` alongside `trace_id: Col[UUID]` and `tags: Col[list[str]]` requires zero custom `TypeDecorator`, custom `JSONField`, or post-query validation loop: `pool.copy_in()` streams native binary `UUID`, `TEXT[]`, `TIMESTAMPTZ`, and `JSONB` frames directly into PostgreSQL, and `pool.all()` decodes binary `JSONB` straight through `pydantic-core` into `EnvelopePayload` instances on lightweight `__slots__` rows.
+> In `pgdorm`, declaring `payload: Col[EnvelopePayload] = pgd.jsonb()` alongside `trace_id: Col[UUID]` and `tags: Col[list[str]]` requires zero custom `TypeDecorator`, custom `JSONField`, or post-query validation loop: `pool.copy_in()` streams native binary `UUID`, `TEXT[]`, `TIMESTAMPTZ`, and `JSONB` frames directly into PostgreSQL, and `pool.all()` decodes binary `JSONB` straight through `pydantic-core` into `EnvelopePayload` instances on lightweight `__slots__` rows. Note the RTT vs. CPU trade-off: `SQLDataclass`, `SQLAlchemy 2`, `SQLModel`, and `Django ORM` complete `AUTOCOMMIT` `INSERT` + `SELECT` in **2 RTTs** versus `pgdorm`'s **3 RTTs** (2-RTT `COPY` handshake + 1-RTT `SELECT`), yet `pgdorm`'s binary `COPY` + slotted decoding cuts **total CPU by 1.5×–3.9×** (`148.6M` vs `221.3M–587.6M`), **Peak Python heap by 2.7×–9.1×** (`453.8 KiB` vs `1.20–4.03 MiB`), and leads every peer on `0 ms` localhost (`12.25 ms` vs `18.60–44.40 ms`) and `1 ms/RTT` One-Zone — only crossing behind the 2-RTT `AUTOCOMMIT` `INSERT` peers once network ping reaches `10 ms/RTT`.
 
 ## Contender implementations
 
