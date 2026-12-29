@@ -30,8 +30,16 @@ from bench.metrics import WorkStats, ensure_release_pgdorm, measure_memory, meas
 from bench.proxy import PgWireProxy, WireStats, normalize_sql_shape, rewrite_dsn_for_proxy
 from bench.server_counters import ServerInstructionReader, ServerProbes, ServerTimeReader
 from bench.worker_extended import EXTENDED_RUNNERS
+from bench.worker_load import LOAD_SCENARIO_NAMES, run_contended_booking, run_dashboard_queries
 from bench.worker_pg_native import PG_NATIVE_RUNNERS, PG_NATIVE_SCENARIO_NAMES
 from bench.worker_stay import run_deep_join_graph
+from bench.worker_stream_topn import (
+    STREAM_TOPN_SCENARIO_NAMES,
+    EverydaySpec,
+    measure_everyday_variant,
+    run_nested_top_n,
+    run_stream_export,
+)
 from bench.worker_tradeoffs import (
     TRADEOFF_RUNNERS,
     TRADEOFF_SCENARIO_NAMES,
@@ -51,6 +59,8 @@ ALL_SCENARIOS: tuple[str, ...] = (
     "deep_join_graph",
     *TRADEOFF_SCENARIO_NAMES,
     *PG_NATIVE_SCENARIO_NAMES,
+    *STREAM_TOPN_SCENARIO_NAMES,
+    *LOAD_SCENARIO_NAMES,
 )
 
 
@@ -188,6 +198,36 @@ async def _run_pipeline_tx(
             "memory": mem_p.to_dict(),
             "wire": wire_p.to_dict(),
         }
+
+    async def op_ev() -> tuple[int, int]:
+        nonlocal seq
+        seq += 1
+        b, chs = make_checkout_payload(seq)
+        return await adapter.tx_checkout_everyday(b, chs)
+
+    async def wire_run_ev(a: OrmAdapter) -> None:
+        nonlocal seq
+        seq += 1
+        b, chs = make_checkout_payload(seq)
+        verify(await a.tx_checkout_everyday(b, chs))
+
+    ev = await measure_everyday_variant(
+        adapter,
+        dsn,
+        schema,
+        cfg,
+        probes,
+        EverydaySpec(
+            scenario="pipeline_tx",
+            op=op_ev,
+            wire_run=wire_run_ev,
+            verify=verify,
+            rows=4,
+            wire_audit=_wire_audit,
+        ),
+    )
+    if ev is not None:
+        result["everyday_variant"] = ev
 
     return result
 
@@ -439,7 +479,51 @@ async def _run_nested_json_api(
         verify(await a.nested_json_bookings())
 
     wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
-    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+    result: dict[str, Any] = {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+    ev = await measure_everyday_variant(
+        adapter,
+        dsn,
+        schema,
+        cfg,
+        probes,
+        EverydaySpec(
+            scenario="nested_json_api",
+            op=adapter.nested_json_bookings_everyday,
+            wire_run=lambda a: a.nested_json_bookings_everyday(),
+            verify=verify,
+            rows=expected_total_rows,
+            wire_audit=_wire_audit,
+        ),
+    )
+    if ev is not None:
+        result["everyday_variant"] = ev
+    return result
+
+
+async def _run_stream_export(
+    adapter: OrmAdapter, dsn: str, schema: str, cfg: ScaleConfig, probes: ServerProbes
+) -> dict[str, Any]:
+    return await run_stream_export(adapter, dsn, schema, cfg, probes, _wire_audit)
+
+
+async def _run_nested_top_n(
+    adapter: OrmAdapter, dsn: str, schema: str, cfg: ScaleConfig, probes: ServerProbes
+) -> dict[str, Any]:
+    return await run_nested_top_n(adapter, dsn, schema, cfg, probes, _wire_audit)
+
+
+async def _run_contended_booking(
+    adapter: OrmAdapter, dsn: str, schema: str, cfg: ScaleConfig, probes: ServerProbes
+) -> dict[str, Any]:
+    _ = probes
+    return await run_contended_booking(adapter, dsn, schema, cfg)
+
+
+async def _run_dashboard_queries(
+    adapter: OrmAdapter, dsn: str, schema: str, cfg: ScaleConfig, probes: ServerProbes
+) -> dict[str, Any]:
+    _ = probes
+    return await run_dashboard_queries(adapter, dsn, schema, cfg)
 
 
 SCENARIO_RUNNERS = {
@@ -453,6 +537,10 @@ SCENARIO_RUNNERS = {
     **EXTENDED_RUNNERS,
     **TRADEOFF_RUNNERS,
     **PG_NATIVE_RUNNERS,
+    "stream_export": _run_stream_export,
+    "nested_top_n": _run_nested_top_n,
+    "contended_booking": _run_contended_booking,
+    "dashboard_queries": _run_dashboard_queries,
 }
 
 

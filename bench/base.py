@@ -11,10 +11,13 @@ from bench.dataset import (
     AuditEnvelopeInput,
     BookingInput,
     ChargeInput,
+    DashboardSeeds,
+    DashboardSummary,
     EnvelopePayload,
     EventInput,
     FeedItemInput,
     FeedUpdateInput,
+    StreamSummary,
     TenantItemInput,
 )
 from bench.pg_native_dataset import JobTaskInput, TariffQuoteInput
@@ -36,7 +39,7 @@ class OrmAdapter(ABC):
     def version(self) -> str: ...
 
     @abstractmethod
-    async def connect(self, dsn: str, schema: str) -> None: ...
+    async def connect(self, dsn: str, schema: str, *, max_size: int = 4) -> None: ...
 
     @abstractmethod
     async def setup_schema(self) -> None: ...
@@ -200,6 +203,79 @@ class OrmAdapter(ABC):
     async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
         raise NotImplementedError
 
+    # Streaming export (server-side cursor), 2-level nested top-N, contended lock, dashboard load
+    async def stream_events(self, batch_size: int) -> StreamSummary:
+        raise NotImplementedError
+
+    async def seed_top_n_dataset(
+        self, n_guests: int, bookings_per_guest: int, charges_per_booking: int
+    ) -> None:
+        raise NotImplementedError
+
+    async def query_nested_top_n(self, limit: int) -> Sequence[Any]:
+        raise NotImplementedError
+
+    async def explain_nested_top_n_rows(self, limit: int) -> int | None:
+        return None
+
+    async def seed_room_stock(self, initial_free: int, price: Decimal) -> int:
+        raise NotImplementedError
+
+    async def read_room_stock_audit(self, stock_id: int) -> tuple[int, int, int]:
+        raise NotImplementedError
+
+    async def contended_book_one(self, stock_id: int, seq: int) -> int:
+        raise NotImplementedError
+
+    def contended_book_one_sync(self, stock_id: int, seq: int) -> int:
+        raise NotImplementedError
+
+    async def get_dashboard_seeds(self) -> DashboardSeeds:
+        raise NotImplementedError
+
+    async def dashboard_queries_seq(self, seeds: DashboardSeeds) -> DashboardSummary:
+        raise NotImplementedError
+
+    def dashboard_queries_seq_sync(self, seeds: DashboardSeeds) -> DashboardSummary:
+        raise NotImplementedError
+
+    async def dashboard_queries_gather(self, seeds: DashboardSeeds) -> DashboardSummary:
+        raise NotImplementedError
+
+    def thread_cleanup(self) -> None:
+        return None
+
+    # Optional everyday (docs-first) peer variants for side-by-side detail-page comparison
+    async def tx_checkout_everyday(
+        self, booking: BookingInput, charges: list[ChargeInput]
+    ) -> tuple[int, int]:
+        raise NotImplementedError
+
+    async def bulk_update_feed_items_everyday(self, updates: list[FeedUpdateInput]) -> int:
+        raise NotImplementedError
+
+    async def nested_json_bookings_everyday(self) -> bytes:
+        raise NotImplementedError
+
+    async def get_or_create_feed_items_everyday(
+        self, batch: list[FeedItemInput]
+    ) -> list[tuple[int, str]]:
+        raise NotImplementedError
+
+    async def workflow_checkin_everyday(
+        self, guest_id: int, assignment_id: int, ref_code: str, nights: int
+    ) -> tuple[int, Decimal]:
+        raise NotImplementedError
+
+    async def contended_book_one_everyday(self, stock_id: int, seq: int) -> int:
+        raise NotImplementedError
+
+    def contended_book_one_everyday_sync(self, stock_id: int, seq: int) -> int:
+        raise NotImplementedError
+
+    async def query_nested_top_n_everyday(self, limit: int) -> Sequence[Any]:
+        raise NotImplementedError
+
 
 def verify_nested_json_payload(
     payload: bytes, expected_parents: int, expected_children: int
@@ -265,4 +341,54 @@ def verify_merge_deltas(actual: list[MergeDelta], expected: list[MergeDelta]) ->
         raise AssertionError(
             f"merge deltas mismatch: got {len(normalized)} rows (first={normalized[:2]}), "
             f"expected {len(expected)} rows (first={expected[:2]})"
+        )
+
+
+def verify_stream_summary(
+    actual: StreamSummary,
+    *,
+    expected_count: int,
+    expected_categories: int,
+    expected_total: Decimal,
+) -> None:
+    if actual.count != expected_count:
+        raise AssertionError(f"stream count {actual.count} != expected {expected_count}")
+    if actual.distinct_categories != expected_categories:
+        raise AssertionError(
+            f"stream distinct categories {actual.distinct_categories} != {expected_categories}"
+        )
+    if actual.total_amount != expected_total:
+        raise AssertionError(f"stream total {actual.total_amount} != expected {expected_total}")
+
+
+def verify_nested_top_n(
+    guests: Sequence[Any],
+    *,
+    expected_guests: int,
+    expected_limit: int,
+    expected_charges: int,
+) -> None:
+    if len(guests) != expected_guests:
+        raise AssertionError(
+            f"nested_top_n returned {len(guests)} guests, expected {expected_guests}"
+        )
+    for g in guests:
+        bks = g.bookings if hasattr(g, "bookings") else g["bookings"]
+        if len(bks) != expected_limit:
+            raise AssertionError(f"guest returned {len(bks)} bookings, expected {expected_limit}")
+        bk_ids = [int(b.booking_id if hasattr(b, "booking_id") else b["booking_id"]) for b in bks]
+        if bk_ids != sorted(bk_ids, reverse=True) or len(set(bk_ids)) != expected_limit:
+            raise AssertionError(f"nested_top_n booking_ids not strictly descending: {bk_ids}")
+        for b in bks:
+            chs = b.charges if hasattr(b, "charges") else b["charges"]
+            if len(chs) != expected_charges:
+                raise AssertionError(
+                    f"booking returned {len(chs)} charges, expected {expected_charges}"
+                )
+
+
+def verify_dashboard_summary(actual: DashboardSummary, expected: DashboardSummary) -> None:
+    if actual != expected:
+        raise AssertionError(
+            f"dashboard summary mismatch:\n  got:      {actual}\n  expected: {expected}"
         )

@@ -7,11 +7,13 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     Text,
     any_,
     bindparam,
+    desc,
     insert,
     select,
 )
@@ -70,6 +72,7 @@ class SaGuest(StaySaBase):
     first_name: Mapped[str] = mapped_column(Text, nullable=False)
     last_name: Mapped[str] = mapped_column(Text, nullable=False)
     loyalty_tier_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    bookings: Mapped[list[SaBooking]] = relationship(back_populates="guest")
 
 
 class SaRoomAssignment(StaySaBase):
@@ -112,6 +115,7 @@ class SaPayment(StaySaBase):
 
 class SaBooking(StaySaBase):
     __tablename__ = "booking"
+    __table_args__ = (Index("idx_sa_booking_guest_desc", "guest_id", desc("booking_id")),)
 
     booking_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     guest_id: Mapped[int] = mapped_column(
@@ -120,7 +124,7 @@ class SaBooking(StaySaBase):
     reference_code: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     status_id: Mapped[int] = mapped_column(Integer, nullable=False)
     nights: Mapped[int] = mapped_column(Integer, nullable=False)
-    guest: Mapped[SaGuest] = relationship()
+    guest: Mapped[SaGuest] = relationship(back_populates="bookings")
     room_assignment: Mapped[SaRoomAssignment] = relationship(uselist=False)
     charges: Mapped[list[SaCharge]] = relationship()
     payments: Mapped[list[SaPayment]] = relationship()

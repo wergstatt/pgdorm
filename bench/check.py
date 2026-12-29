@@ -47,6 +47,9 @@ EXPECTED_RTTS: dict[str, int] = {
     "work_queue_claim": 1,
     "nested_m2m_api": 1,
     "distinct_on_latest": 1,
+    "nested_top_n": 1,
+    "contended_booking": 2,
+    "dashboard_queries": 1,
 }
 MAX_RETAINED_BYTES_PER_ROW = 450.0
 MAX_NESTED_JSON_PEAK_BYTES = 512 * 1024
@@ -126,6 +129,27 @@ def _check_optional_scenarios(scenarios: dict[str, Any]) -> list[str]:
             errors.append(
                 f"deep_join_graph: expected <=3 constant SQL shapes (= ANY($1)), got {stay_shapes}"
             )
+    if "stream_export" in scenarios:
+        st = scenarios["stream_export"]
+        st_wire = int(st["wire"]["rtts"])
+        if st_wire != 1:
+            errors.append(f"stream_export: expected 1 RTT chunked wire stream, got {st_wire}")
+        b1000 = st.get("by_batch_size", {}).get("1000", {})
+        peak_1000 = int(b1000.get("memory", {}).get("peak_py_bytes", 0))
+        if peak_1000 > 4 * 1024 * 1024:
+            errors.append(
+                f"stream_export(1000): peak heap {peak_1000:,} B exceeds 4 MiB streaming budget"
+            )
+    if "contended_booking" in scenarios:
+        cb_rtts = float(scenarios["contended_booking"]["load"]["delay_1ms"]["rtts_per_op"])
+        if abs(cb_rtts - 2.0) > 0.25:
+            errors.append(
+                f"contended_booking: expected ~2.0 RTTs/op at 1ms delay, got {cb_rtts:.2f}"
+            )
+    if "dashboard_queries" in scenarios:
+        dq_rtts = float(scenarios["dashboard_queries"]["load"]["loaded_1ms"]["rtts_per_op"])
+        if abs(dq_rtts - 1.0) > 0.25:
+            errors.append(f"dashboard_queries: expected ~1.0 RTTs/op under load, got {dq_rtts:.2f}")
     return errors
 
 

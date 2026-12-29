@@ -26,6 +26,7 @@ STAY_SCHEMA_DDL: tuple[str, ...] = (
     "guest_id BIGINT NOT NULL REFERENCES guest(guest_id), "
     "reference_code TEXT NOT NULL UNIQUE, status_id INTEGER NOT NULL, nights INTEGER NOT NULL)",
     "CREATE INDEX idx_booking_guest_id ON booking (guest_id)",
+    "CREATE INDEX idx_booking_guest_desc ON booking (guest_id, booking_id DESC)",
     "CREATE TABLE room_assignment (room_assignment_id BIGSERIAL PRIMARY KEY, "
     "booking_id BIGINT NOT NULL REFERENCES booking(booking_id), "
     "room_id BIGINT NOT NULL REFERENCES room(room_id), assigned_label TEXT NOT NULL)",

@@ -43,6 +43,10 @@ class Booking(pgd.Table, schema="public"):
     status_id: Col[pgd.types.Int4] = pgd.col()
     nights: Col[pgd.types.Int4] = pgd.col()
 
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Index(cls.guest_id, pgd.Index.desc(cls.booking_id)),)
+
 
 class RoomAssignment(pgd.Table, schema="public"):
     room_assignment_id: Col[int] = pgd.pk()

@@ -7,7 +7,18 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import ARRAY, BigInteger, Numeric, Text, bindparam, delete, insert, select
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Index,
+    Numeric,
+    Text,
+    bindparam,
+    delete,
+    desc,
+    insert,
+    select,
+)
 from sqldataclass import Field, SQLDataclass
 from sqldataclass.model import SQLDataclassMeta
 from sqldataclass.query import row_dicts
@@ -93,6 +104,7 @@ class SdcGuest(SdcBase, table=True):
 
 class SdcBooking(SdcBase, table=True):
     __tablename__ = "booking"
+    __table_args__ = (Index("idx_sdc_booking_guest_desc", "guest_id", desc("booking_id")),)
 
     booking_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger)
     guest_id: int = Field(foreign_key="guest.guest_id", index=True, sa_type=BigInteger)

@@ -7,7 +7,7 @@ from typing import Any, cast
 from urllib.parse import urlparse
 
 from bench.base import OrmAdapter
-from bench.dataset import ScaleConfig
+from bench.dataset import EVERYDAY_DOCS, ScaleConfig
 from bench.metrics import measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats, rewrite_dsn_for_proxy
 from bench.server_counters import ServerProbes
@@ -120,30 +120,62 @@ async def run_workflow_checkin(
     try:
         verify(await adapter.workflow_checkin_prepared(guest_id, assignment_id, next_ref(), 3))
     except NotImplementedError:
+        pass
+    else:
+
+        async def prep_op() -> tuple[int, Decimal]:
+            return await adapter.workflow_checkin_prepared(guest_id, assignment_id, next_ref(), 3)
+
+        prep_work = await measure_work(
+            prep_op,
+            verify=verify,
+            read_server_ms=probes.read_ms,
+            read_server_instr=probes.read_instr,
+            warmup=cfg.warmup,
+            repeats=cfg.repeats,
+        )
+        prep_mem = await measure_memory(prep_op, verify=verify, rows=6)
+        prep_wire = await measure_wire(
+            adapter,
+            dsn,
+            schema,
+            lambda a: a.workflow_checkin_prepared(guest_id, assignment_id, next_ref(), 3),
+        )
+        out["prepared_variant"] = {
+            "work": prep_work.to_dict(),
+            "memory": prep_mem.to_dict(),
+            "wire": prep_wire.to_dict(),
+        }
+
+    try:
+        verify(await adapter.workflow_checkin_everyday(guest_id, assignment_id, next_ref(), 3))
+    except NotImplementedError:
         return out
 
-    async def prep_op() -> tuple[int, Decimal]:
-        return await adapter.workflow_checkin_prepared(guest_id, assignment_id, next_ref(), 3)
+    async def ev_op() -> tuple[int, Decimal]:
+        return await adapter.workflow_checkin_everyday(guest_id, assignment_id, next_ref(), 3)
 
-    prep_work = await measure_work(
-        prep_op,
+    ev_work = await measure_work(
+        ev_op,
         verify=verify,
         read_server_ms=probes.read_ms,
         read_server_instr=probes.read_instr,
         warmup=cfg.warmup,
         repeats=cfg.repeats,
     )
-    prep_mem = await measure_memory(prep_op, verify=verify, rows=6)
-    prep_wire = await measure_wire(
+    ev_mem = await measure_memory(ev_op, verify=verify, rows=6)
+    ev_wire = await measure_wire(
         adapter,
         dsn,
         schema,
-        lambda a: a.workflow_checkin_prepared(guest_id, assignment_id, next_ref(), 3),
+        lambda a: a.workflow_checkin_everyday(guest_id, assignment_id, next_ref(), 3),
     )
-    out["prepared_variant"] = {
-        "work": prep_work.to_dict(),
-        "memory": prep_mem.to_dict(),
-        "wire": prep_wire.to_dict(),
+    meta = EVERYDAY_DOCS.get((adapter.name, "workflow_checkin"), {})
+    out["everyday_variant"] = {
+        "work": ev_work.to_dict(),
+        "memory": ev_mem.to_dict(),
+        "wire": ev_wire.to_dict(),
+        **meta,
     }
     return out
 

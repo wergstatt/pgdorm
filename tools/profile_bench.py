@@ -71,6 +71,10 @@ SCENARIO_REPEATS: dict[str, int] = {
     "work_queue_claim": 80,
     "nested_m2m_api": 120,
     "distinct_on_latest": 25,
+    "stream_export": 5,
+    "nested_top_n": 40,
+    "contended_booking": 1,
+    "dashboard_queries": 1,
 }
 
 _NON_TIMED_FN_PREFIXES: tuple[str, ...] = (

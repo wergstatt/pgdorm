@@ -29,6 +29,7 @@ from bench.adapters._common import (
     rls_setup_ddl,
     tenant_item_dicts,
 )
+from bench.adapters.load_oxyde import OxLoadMixin, OxRoomStock
 from bench.adapters.pg_native_oxyde import OxNativeMixin
 from bench.adapters.stay_oxyde import OxStayMixin
 from bench.adapters.workflow_oxyde import OxWorkflowMixin
@@ -148,7 +149,10 @@ def _dsn_with_search_path(dsn: str, schema: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
 
 
-class OxydeAdapter(OxNativeMixin, OxWorkflowMixin, OxStayMixin, OrmAdapter):
+_ = OxRoomStock
+
+
+class OxydeAdapter(OxLoadMixin, OxNativeMixin, OxWorkflowMixin, OxStayMixin, OrmAdapter):
     name = "oxyde"
     label = "Oxyde"
     driver = "oxyde-core (sqlx)"
@@ -161,12 +165,12 @@ class OxydeAdapter(OxNativeMixin, OxWorkflowMixin, OxStayMixin, OrmAdapter):
     def version(self) -> str:
         return oxyde.__version__
 
-    async def connect(self, dsn: str, schema: str) -> None:
+    async def connect(self, dsn: str, schema: str, *, max_size: int = 4) -> None:
         self._schema = schema
         self._db = AsyncDatabase(
             _dsn_with_search_path(dsn, schema),
             name="default",
-            settings=PoolSettings(max_connections=4),
+            settings=PoolSettings(max_connections=max_size),
             overwrite=True,
         )
         await self._db.connect()

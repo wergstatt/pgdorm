@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
+from bench.adapters.load_pgdorm import LOAD_PGDORM_TABLES, PgdormLoadMixin
 from bench.adapters.pg_native_pgdorm import PG_NATIVE_TABLES, PgdormNativeMixin
 from bench.adapters.stay_pgdorm import STAY_TABLES, PgdormStayMixin
 from bench.adapters.workflow_pgdorm import PgdormWorkflowMixin
@@ -168,7 +169,9 @@ _PREP_RLS_UPDATE = pgd.prepare(
 )
 
 
-class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
+class PgdormAdapter(
+    PgdormLoadMixin, PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter
+):
     name = "pgdorm"
     label = "pgdorm"
     driver = "psycopg[binary] (libpq)"
@@ -180,16 +183,18 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
     def version(self) -> str:
         return pgd.__version__
 
-    async def connect(self, dsn: str, schema: str) -> None:
+    async def connect(self, dsn: str, schema: str, *, max_size: int = 4) -> None:
         self._schema = schema
-        self._pool = await pgd.Pool.connect(dsn, max_size=4, search_path=schema)
+        self._pool = await pgd.Pool.connect(dsn, max_size=max_size, search_path=schema)
 
     async def setup_schema(self) -> None:
         assert self._pool is not None
         await self._pool.drop_schema(self._schema, cascade=True)
         await self._pool.create_schema(self._schema)
         await self._pool.create_all(DoorEvent, CheckoutBooking, CheckoutCharge, RateFeed)
-        await self._pool.create_all(FrontDeskNote, *STAY_TABLES, *PG_NATIVE_TABLES)
+        await self._pool.create_all(
+            FrontDeskNote, *STAY_TABLES, *PG_NATIVE_TABLES, *LOAD_PGDORM_TABLES
+        )
         pred = FrontDeskNote.tenant_id == pgd.func(
             "current_setting", "app.tenant_id", True, returns=str
         )

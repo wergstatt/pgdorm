@@ -247,6 +247,18 @@ def _run_suite(
             "keyset_pages": cfg.keyset_pages,
             "keyset_page_size": cfg.keyset_page_size,
             "rich_rows": cfg.rich_rows,
+            "stream_rows": cfg.stream_rows,
+            "stream_batch_sizes": list(cfg.stream_batch_sizes),
+            "top_n_guests": cfg.top_n_guests,
+            "top_n_bookings_per_guest": cfg.top_n_bookings_per_guest,
+            "top_n_limit": cfg.top_n_limit,
+            "top_n_charges_per_booking": cfg.top_n_charges_per_booking,
+            "contended_clients": cfg.contended_clients,
+            "contended_pool": cfg.contended_pool,
+            "dashboard_clients": cfg.dashboard_clients,
+            "dashboard_pool": cfg.dashboard_pool,
+            "load_duration_s": cfg.load_duration_s,
+            "load_warmup_s": cfg.load_warmup_s,
             "batch_sizes": list(cfg.batch_sizes),
             "in_list_sizes": list(cfg.in_list_sizes),
             "warmup": warmup if warmup is not None else cfg.warmup,
@@ -269,6 +281,18 @@ def _fmt_m(n: int | None) -> str:
 def _print_adapter_summary(data: dict[str, Any]) -> None:
     print(f"  {data['label']} {data['version']} ({data['driver']})")
     for sc, info in data["scenarios"].items():
+        if info.get("not_available"):
+            print(f"    {sc:18s}: n/a ({info.get('reason', 'not available')})")
+            continue
+        if info.get("kind") == "load":
+            load = info["load"]
+            parts = [
+                f"{k}={v['ops_per_sec']:.0f} ops/s (p50={v['p50_ms']:.2f}ms, "
+                f"{v['rtts_per_op']:.2f} RTT/op)"
+                for k, v in load.items()
+            ]
+            print(f"    {sc:18s}: " + " | ".join(parts))
+            continue
         w = info["work"]
         wire = info["wire"]
         mem = info["memory"]
@@ -278,6 +302,10 @@ def _print_adapter_summary(data: dict[str, Any]) -> None:
             extra = f" | shapes: ins={ph['insert_sql_shapes']}, in={ph['in_sql_shapes']}"
         elif sc == "bulk_read_oltp" and mem["retained_bytes_per_row"] is not None:
             extra = f" | {mem['retained_bytes_per_row']:.0f} B/row"
+        elif sc == "stream_export":
+            extra = f" | batch={info['batch_size']}, 1st={info['first_batch_ms']:.2f}ms"
+        elif sc == "nested_top_n" and info.get("explain_rows_read") is not None:
+            extra = f" | plan_rows={info['explain_rows_read']}"
         print(
             f"    {sc:18s}: {wire['rtts']:2d} RTT | {_fmt_m(w['instructions_median']):>8s} instr | "
             f"{w['wall_ms_median']:7.2f} ms{extra}"
@@ -288,6 +316,13 @@ def _print_adapter_summary(data: dict[str, Any]) -> None:
             print(
                 f"    {'  (prepared)':18s}: {pwire['rtts']:2d} RTT | "
                 f"{_fmt_m(pw['instructions_median']):>8s} instr | {pw['wall_ms_median']:7.2f} ms"
+            )
+        if "everyday_variant" in info and "work" in info["everyday_variant"]:
+            ew = info["everyday_variant"]["work"]
+            ewire = info["everyday_variant"]["wire"]
+            print(
+                f"    {'  (everyday)':18s}: {ewire['rtts']:2d} RTT | "
+                f"{_fmt_m(ew['instructions_median']):>8s} instr | {ew['wall_ms_median']:7.2f} ms"
             )
 
 

@@ -1,7 +1,7 @@
 """Workload 11 (8-table Dormitory Stay Graph) models and eager-load mixin for Django."""
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, ClassVar
 
 from django.db import models, transaction
 
@@ -58,7 +58,9 @@ def build_django_stay_models() -> tuple[Any, ...]:
 
     class DjBooking(models.Model):
         booking_id = models.BigAutoField(primary_key=True)
-        guest = models.ForeignKey(DjGuest, on_delete=models.CASCADE, db_column="guest_id")
+        guest = models.ForeignKey(
+            DjGuest, on_delete=models.CASCADE, db_column="guest_id", related_name="bookings"
+        )
         reference_code = models.TextField(unique=True)
         status_id = models.IntegerField()
         nights = models.IntegerField()
@@ -66,6 +68,9 @@ def build_django_stay_models() -> tuple[Any, ...]:
         class Meta:
             app_label = "bench"
             db_table = "booking"
+            indexes: ClassVar[list[models.Index]] = [
+                models.Index(fields=["guest", "-booking_id"], name="idx_dj_booking_guest_desc")
+            ]
 
     class DjRoomAssignment(models.Model):
         room_assignment_id = models.BigAutoField(primary_key=True)

@@ -29,8 +29,21 @@ from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from bench.adapters._sa_base import SqlAlchemyFamilyBase
+from bench.adapters.everyday_sa import SaEverydayMixin
+from bench.adapters.load_sa import SaCoreLoadMixin
 from bench.adapters.pg_native_sa import SaNativeMixin
-from bench.adapters.stay_sa import SaStayMixin, StaySaBase
+from bench.adapters.stay_sa import (
+    SaBooking,
+    SaCharge,
+    SaDormitory,
+    SaGuest,
+    SaPayment,
+    SaRegion,
+    SaRoom,
+    SaRoomAssignment,
+    SaStayMixin,
+    StaySaBase,
+)
 from bench.adapters.workflow_sa import SaWorkflowMixin
 from bench.base import RLS_ROLE
 
@@ -94,6 +107,15 @@ class _FeedItem(_Base):
     label: Mapped[str] = mapped_column(Text, nullable=False)
     rate: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class _RoomStock(_Base):
+    __tablename__ = "room_stock"
+
+    room_stock_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    sku: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    free: Mapped[int] = mapped_column(Integer, nullable=False)
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 
 
 class _TenantItem(_Base):
@@ -308,7 +330,14 @@ _NESTED_JSON_BOOKINGS_STMT = select(
 )
 
 
-class SqlAlchemyAdapter(SaNativeMixin, SaWorkflowMixin, SaStayMixin, SqlAlchemyFamilyBase):
+class SqlAlchemyAdapter(
+    SaEverydayMixin,
+    SaCoreLoadMixin,
+    SaNativeMixin,
+    SaWorkflowMixin,
+    SaStayMixin,
+    SqlAlchemyFamilyBase,
+):
     name = "sqlalchemy"
     label = "SQLAlchemy 2"
     _metadata = _Base.metadata
@@ -318,9 +347,28 @@ class SqlAlchemyAdapter(SaNativeMixin, SaWorkflowMixin, SaStayMixin, SqlAlchemyF
     _charge_cls = _Charge
     _feed_item_cls = _FeedItem
     _tenant_item_cls = _TenantItem
+    _stock_cls = _RoomStock
     _tx_checkout_stmt = _TX_CHECKOUT_STMT
     _bulk_insert_events_stmt = _BULK_INSERT_EVENTS_STMT
     _merge_feed_stmt = _MERGE_FEED_STMT
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._load_tables = {
+            "event": _Event.__table__,
+            "booking": _Booking.__table__,
+            "charge": _Charge.__table__,
+            "feed": _FeedItem.__table__,
+            "stock": _RoomStock.__table__,
+            "stay_guest": SaGuest.__table__,
+            "stay_booking": SaBooking.__table__,
+            "stay_charge": SaCharge.__table__,
+            "stay_payment": SaPayment.__table__,
+            "stay_assign": SaRoomAssignment.__table__,
+            "stay_room": SaRoom.__table__,
+            "stay_dorm": SaDormitory.__table__,
+            "stay_region": SaRegion.__table__,
+        }
 
     def version(self) -> str:
         return sa.__version__

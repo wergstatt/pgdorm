@@ -39,8 +39,22 @@ from bench.adapters._common import (
     tenant_item_dicts,
 )
 from bench.adapters._sa_base import asyncpg_dsn
+from bench.adapters.load_sa import SaCoreLoadMixin
 from bench.adapters.pg_native_sqldataclass import SdcNativeMixin
-from bench.adapters.stay_sqldataclass import SdcBase, SdcStayMixin, autocommit_conn, load_sdc_rows
+from bench.adapters.stay_sqldataclass import (
+    SdcBase,
+    SdcBooking,
+    SdcCharge,
+    SdcDormitory,
+    SdcGuest,
+    SdcPayment,
+    SdcRegion,
+    SdcRoom,
+    SdcRoomAssignment,
+    SdcStayMixin,
+    autocommit_conn,
+    load_sdc_rows,
+)
 from bench.adapters.workflow_sqldataclass import SdcWorkflowMixin
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter
 from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput, TenantItemInput
@@ -90,6 +104,15 @@ class _SDCFeedItem(SdcBase, table=True):
     label: str
     rate: Decimal = Field(sa_type=Numeric(10, 2))
     active: bool
+
+
+class _SDCRoomStock(SdcBase, table=True):
+    __tablename__ = "room_stock"
+
+    room_stock_id: int | None = Field(default=None, primary_key=True, sa_type=BigInteger)
+    sku: str = Field(unique=True)
+    free: int
+    price: Decimal = Field(sa_type=Numeric(10, 2))
 
 
 class _SDCTenantItem(SdcBase, table=True):
@@ -308,27 +331,49 @@ _NESTED_JSON_BOOKINGS_STMT = select(
 )
 
 
-class SqlDataclassAdapter(SdcNativeMixin, SdcWorkflowMixin, SdcStayMixin, OrmAdapter):
+class SqlDataclassAdapter(
+    SaCoreLoadMixin, SdcNativeMixin, SdcWorkflowMixin, SdcStayMixin, OrmAdapter
+):
     name = "sqldataclass"
     label = "SQLDataclass"
     driver = "asyncpg"
     _feed_item_tbl = _TF
+    _event_cls = _SDCEvent
+    _use_sdc_stream = True
 
     def __init__(self) -> None:
         self._engine: AsyncEngine | None = None
+        self._autocommit_engine: AsyncEngine | None = None
+        self._session_factory: Any = None
         self._schema = ""
+        self._load_tables = {
+            "event": _TE,
+            "booking": _TB,
+            "charge": _TC,
+            "feed": _TF,
+            "stock": _SDCRoomStock.__table__,
+            "stay_guest": SdcGuest.__table__,
+            "stay_booking": SdcBooking.__table__,
+            "stay_charge": SdcCharge.__table__,
+            "stay_payment": SdcPayment.__table__,
+            "stay_assign": SdcRoomAssignment.__table__,
+            "stay_room": SdcRoom.__table__,
+            "stay_dorm": SdcDormitory.__table__,
+            "stay_region": SdcRegion.__table__,
+        }
 
     def version(self) -> str:
         return sqldataclass.__version__
 
-    async def connect(self, dsn: str, schema: str) -> None:
+    async def connect(self, dsn: str, schema: str, *, max_size: int = 4) -> None:
         self._schema = schema
         self._engine = create_async_engine(
             asyncpg_dsn(dsn),
-            pool_size=4,
+            pool_size=max_size,
             max_overflow=0,
             connect_args={"server_settings": {"search_path": schema}},
         )
+        self._autocommit_engine = self._engine.execution_options(isolation_level="AUTOCOMMIT")
 
     async def setup_schema(self) -> None:
         assert self._engine is not None

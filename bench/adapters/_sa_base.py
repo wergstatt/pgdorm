@@ -128,11 +128,11 @@ class SqlAlchemyFamilyBase(OrmAdapter):
         self._autocommit_session_factory: async_sessionmaker[Any] | None = None
         self._schema = ""
 
-    async def connect(self, dsn: str, schema: str) -> None:
+    async def connect(self, dsn: str, schema: str, *, max_size: int = 4) -> None:
         self._schema = schema
         self._engine = create_async_engine(
             asyncpg_dsn(dsn),
-            pool_size=4,
+            pool_size=max_size,
             max_overflow=0,
             connect_args={"server_settings": {"search_path": schema}},
         )

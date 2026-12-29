@@ -16,6 +16,7 @@ from bench.pg_native_dataset import (
 from bench.proxy import PgWireProxy, WireStats, rewrite_dsn_for_proxy
 from bench.server_counters import ServerProbes
 from bench.stay_graph import BookingStatus, make_stay_graph_dataset
+from bench.worker_stream_topn import EverydaySpec, measure_everyday_variant
 from bench.worker_workflows import maybe_measure_native
 
 
@@ -138,7 +139,27 @@ async def run_get_or_create_batch(
     wire = await _wire_with_setup(
         adapter, dsn, schema, wire_reset, lambda a: a.get_or_create_feed_items(batch)
     )
-    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+    result: dict[str, Any] = {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+    ev = await measure_everyday_variant(
+        adapter,
+        dsn,
+        schema,
+        cfg,
+        probes,
+        EverydaySpec(
+            scenario="get_or_create_batch",
+            op=lambda: adapter.get_or_create_feed_items_everyday(batch),
+            wire_run=lambda a: a.get_or_create_feed_items_everyday(batch),
+            verify=verify,
+            rows=len(batch),
+            wire_audit=_wire_with_setup,
+            before_each=reset,
+            wire_setup=wire_reset,
+        ),
+    )
+    if ev is not None:
+        result["everyday_variant"] = ev
+    return result
 
 
 async def run_work_queue_claim(

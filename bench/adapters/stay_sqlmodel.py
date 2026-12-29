@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy import BigInteger, Column, ForeignKey, Numeric, insert
+from sqlalchemy import BigInteger, Column, ForeignKey, Index, Numeric, desc, insert
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import joinedload, selectinload
 from sqlmodel import Field, Relationship, SQLModel, col, select
@@ -111,6 +111,7 @@ class SmPayment(StaySmBase, table=True):
 
 class SmBooking(StaySmBase, table=True):
     __tablename__ = "booking"
+    __table_args__ = (Index("idx_sm_booking_guest_desc", "guest_id", desc("booking_id")),)
 
     booking_id: int | None = Field(
         default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)

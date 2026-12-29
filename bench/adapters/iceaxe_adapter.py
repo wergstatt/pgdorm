@@ -24,6 +24,7 @@ from iceaxe.sql_types import ColumnType
 from pydantic import TypeAdapter
 
 from bench.adapters._common import rls_setup_ddl
+from bench.adapters.load_iceaxe import LOAD_ICEAXE_SCHEMA_DDL, IxLoadMixin
 from bench.adapters.pg_native_iceaxe import PG_NATIVE_SCHEMA_DDL, IxNativeMixin
 from bench.adapters.stay_iceaxe import STAY_SCHEMA_DDL, IxStayMixin
 from bench.adapters.workflow_iceaxe import IxWorkflowMixin
@@ -126,10 +127,15 @@ _CORE_SCHEMA_DDL: tuple[str, ...] = (
     "CREATE INDEX idx_front_desk_note_tenant_code ON front_desk_note (tenant_id, code)",
 )
 
-_SCHEMA_DDL: tuple[str, ...] = (*_CORE_SCHEMA_DDL, *STAY_SCHEMA_DDL, *PG_NATIVE_SCHEMA_DDL)
+_SCHEMA_DDL: tuple[str, ...] = (
+    *_CORE_SCHEMA_DDL,
+    *STAY_SCHEMA_DDL,
+    *PG_NATIVE_SCHEMA_DDL,
+    *LOAD_ICEAXE_SCHEMA_DDL,
+)
 
 
-class IceaxeAdapter(IxNativeMixin, IxWorkflowMixin, IxStayMixin, OrmAdapter):
+class IceaxeAdapter(IxLoadMixin, IxNativeMixin, IxWorkflowMixin, IxStayMixin, OrmAdapter):
     name = "iceaxe"
     label = "Iceaxe"
     driver = "asyncpg + Cython"
@@ -137,16 +143,31 @@ class IceaxeAdapter(IxNativeMixin, IxWorkflowMixin, IxStayMixin, OrmAdapter):
 
     def __init__(self) -> None:
         self._conn: DBConnection | None = None
+        self._pool: asyncpg.Pool | None = None
         self._schema = ""
 
     def version(self) -> str:
         return importlib.metadata.version("iceaxe")
 
-    async def connect(self, dsn: str, schema: str) -> None:
+    async def connect(self, dsn: str, schema: str, *, max_size: int = 4) -> None:
         self._schema = schema
+
+        async def _init_raw(raw_conn: asyncpg.Connection) -> None:
+            await raw_conn.set_type_codec(
+                "jsonb", encoder=json.dumps, decoder=str, schema="pg_catalog"
+            )
+
         raw = await asyncpg.connect(dsn, server_settings={"search_path": schema})
-        await raw.set_type_codec("jsonb", encoder=json.dumps, decoder=str, schema="pg_catalog")
+        await _init_raw(raw)
         self._conn = DBConnection(raw)
+        if max_size > 1:
+            self._pool = await asyncpg.create_pool(
+                dsn,
+                min_size=1,
+                max_size=max_size,
+                init=_init_raw,
+                server_settings={"search_path": schema},
+            )
 
     async def setup_schema(self) -> None:
         assert self._conn is not None
@@ -160,6 +181,9 @@ class IceaxeAdapter(IxNativeMixin, IxWorkflowMixin, IxStayMixin, OrmAdapter):
                 await self._conn.conn.execute(stmt)
 
     async def close(self) -> None:
+        if self._pool is not None:
+            await self._pool.close()
+            self._pool = None
         if self._conn is not None:
             await self._conn.close()
             self._conn = None

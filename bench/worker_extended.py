@@ -14,6 +14,7 @@ from bench.dataset import (
 from bench.metrics import measure_memory, measure_work
 from bench.server_counters import ServerProbes
 from bench.worker_pg_native import _run_pair, _wire_with_setup
+from bench.worker_stream_topn import EverydaySpec, measure_everyday_variant
 
 EXTENDED_SCENARIO_NAMES: tuple[str, ...] = (
     "bulk_update",
@@ -49,7 +50,25 @@ async def run_bulk_update(
         verify(await a.bulk_update_feed_items(updates))
 
     wire = await _wire_with_setup(adapter, dsn, schema, None, wire_run)
-    return {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+    result: dict[str, Any] = {"work": work_d, "memory": mem_d, "wire": wire.to_dict()}
+    ev = await measure_everyday_variant(
+        adapter,
+        dsn,
+        schema,
+        cfg,
+        probes,
+        EverydaySpec(
+            scenario="bulk_update",
+            op=lambda: adapter.bulk_update_feed_items_everyday(updates),
+            wire_run=lambda a: a.bulk_update_feed_items_everyday(updates),
+            verify=verify,
+            rows=len(updates),
+            wire_audit=_wire_with_setup,
+        ),
+    )
+    if ev is not None:
+        result["everyday_variant"] = ev
+    return result
 
 
 async def run_keyset_pagination(

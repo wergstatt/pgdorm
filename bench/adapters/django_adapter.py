@@ -16,6 +16,8 @@ from django.db.models import F, JSONField, OuterRef, Subquery, TextField, Value
 from django.db.models.functions import Cast, Coalesce, JSONObject
 
 from bench.adapters._common import rls_setup_ddl
+from bench.adapters.everyday_django import DjangoEverydayMixin
+from bench.adapters.load_django import DjangoLoadMixin, build_django_load_models
 from bench.adapters.pg_native_django import DjangoNativeMixin, build_django_native_models
 from bench.adapters.stay_django import DjangoStayMixin, build_django_stay_models
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter
@@ -28,7 +30,9 @@ from bench.dataset import (
 )
 
 
-class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
+class DjangoAdapter(
+    DjangoEverydayMixin, DjangoLoadMixin, DjangoNativeMixin, DjangoStayMixin, OrmAdapter
+):
     name = "django"
     label = "Django ORM"
     driver = "psycopg3"
@@ -47,7 +51,8 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
     def version(self) -> str:
         return django.get_version()
 
-    async def connect(self, dsn: str, schema: str) -> None:
+    async def connect(self, dsn: str, schema: str, *, max_size: int = 4) -> None:
+        _ = max_size
         self._schema = schema
         parsed = urlparse(dsn)
         options = {
@@ -193,6 +198,7 @@ class DjangoAdapter(DjangoNativeMixin, DjangoStayMixin, OrmAdapter):
             self._TenantItem,
             *build_django_stay_models(),
             *build_django_native_models(),
+            *build_django_load_models(),
         )
         with connection.cursor() as cur:
             cur.execute(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')

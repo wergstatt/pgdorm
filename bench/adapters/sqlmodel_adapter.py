@@ -31,8 +31,19 @@ from sqlmodel import Field, Relationship, SQLModel, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from bench.adapters._sa_base import SqlAlchemyFamilyBase
+from bench.adapters.load_sa import SaCoreLoadMixin
 from bench.adapters.pg_native_sqlmodel import SmNativeMixin
-from bench.adapters.stay_sqlmodel import SmStayMixin
+from bench.adapters.stay_sqlmodel import (
+    SmBooking,
+    SmCharge,
+    SmDormitory,
+    SmGuest,
+    SmPayment,
+    SmRegion,
+    SmRoom,
+    SmRoomAssignment,
+    SmStayMixin,
+)
 from bench.adapters.workflow_sqlmodel import SmWorkflowMixin
 from bench.base import RLS_ROLE
 
@@ -102,6 +113,17 @@ class _SMFeedItem(_SMBase, table=True):
     label: str
     rate: Decimal = Field(sa_column=Column(Numeric(10, 2), nullable=False))
     active: bool
+
+
+class _SMRoomStock(_SMBase, table=True):
+    __tablename__ = "room_stock"
+
+    room_stock_id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
+    sku: str = Field(unique=True)
+    free: int
+    price: Decimal = Field(sa_column=Column(Numeric(10, 2), nullable=False))
 
 
 class _SMTenantItem(_SMBase, table=True):
@@ -321,7 +343,9 @@ _NESTED_JSON_BOOKINGS_STMT = sa.select(
 )
 
 
-class SqlModelAdapter(SmNativeMixin, SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase):
+class SqlModelAdapter(
+    SaCoreLoadMixin, SmNativeMixin, SmWorkflowMixin, SmStayMixin, SqlAlchemyFamilyBase
+):
     name = "sqlmodel"
     label = "SQLModel"
     _metadata = SQLModel.metadata
@@ -334,6 +358,24 @@ class SqlModelAdapter(SmNativeMixin, SmWorkflowMixin, SmStayMixin, SqlAlchemyFam
     _tx_checkout_stmt = _TX_CHECKOUT_STMT
     _bulk_insert_events_stmt = _BULK_INSERT_EVENTS_STMT
     _merge_feed_stmt = _MERGE_FEED_STMT
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._load_tables = {
+            "event": _SMEvent.__table__,
+            "booking": _SMBooking.__table__,
+            "charge": _SMCharge.__table__,
+            "feed": _SMFeedItem.__table__,
+            "stock": _SMRoomStock.__table__,
+            "stay_guest": SmGuest.__table__,
+            "stay_booking": SmBooking.__table__,
+            "stay_charge": SmCharge.__table__,
+            "stay_payment": SmPayment.__table__,
+            "stay_assign": SmRoomAssignment.__table__,
+            "stay_room": SmRoom.__table__,
+            "stay_dorm": SmDormitory.__table__,
+            "stay_region": SmRegion.__table__,
+        }
 
     def version(self) -> str:
         return sqlmodel.__version__
