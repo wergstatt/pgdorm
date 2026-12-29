@@ -1,11 +1,13 @@
 import asyncio
 from datetime import timedelta
+from urllib.parse import urlparse
 
 import pytest
 from examples.schema_guardrails import AccessZoneType, Keycard, KeycardBatch
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
+from bench.proxy import PgWireProxy, rewrite_dsn_for_proxy
 from pgdorm import typing as pgt
 from pgdorm.query import StageOptions
 from pgdorm.runtime import RetryPolicy
@@ -612,3 +614,77 @@ async def test_transaction_rollback_is_traced_like_commit(pg_db: TestDB) -> None
             await _abandoned_transaction(pg_db)
     assert [s.sql for s in tr.statements][-1] == "ROLLBACK"
     assert tr.rtts == 2
+
+
+@pytest.mark.pool_mode("direct")
+async def test_prepared_single_statement_direct_path_and_proxy_rtt(
+    dorm_db: TestDB,
+) -> None:
+    """First and repeat single statements use 1 wire RTT; prepared hits bypass pipeline()."""
+    parsed = urlparse(dorm_db.dsn)
+    proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
+    port = await proxy.start()
+    proxied_dsn = rewrite_dsn_for_proxy(dorm_db.dsn, port)
+    try:
+        async with await pgd.Pool.connect(
+            proxied_dsn,
+            max_size=1,
+            search_path="core",
+            config=pgd.PoolConfig(stmt_cache_capacity=3),
+        ) as pool:
+            ins = (
+                pgd.insert(Region)
+                .values(Region(code="DP1", name="Direct Path 1"))
+                .returning(Region)
+            )
+            q_sel = pgd.select(Region).where(Region.code == "DP1")
+            q_upd = pgd.update(Region).set(name="Direct Path Updated").where(Region.code == "DP1")
+
+            # Warm connection acquisition then measure exact wire RTTs via proxy.
+            await pool.one(ins)
+            proxy.reset()
+
+            # 1st SELECT: unprepared -> 1-RTT pipeline Parse+Bind+Execute+Sync.
+            r1 = await pool.one(q_sel)
+            assert r1.name == "Direct Path 1"
+            assert proxy.snapshot().rtts == 1
+
+            # 2nd SELECT: already prepared -> 1-RTT direct execution (no pipeline block).
+            proxy.reset()
+            r2 = await pool.one(q_sel)
+            assert r2.name == "Direct Path 1"
+            assert proxy.snapshot().rtts == 1
+
+            # 1st & 2nd UPDATE: both 1 RTT.
+            proxy.reset()
+            assert await pool.execute(q_upd) == 1
+            assert proxy.snapshot().rtts == 1
+            proxy.reset()
+            assert await pool.execute(q_upd) == 1
+            assert proxy.snapshot().rtts == 1
+
+            # Failing prepared statement still uses 1 RTT and counts as a prepared hit.
+            before_hits = pool.stats().prepared_hits
+            proxy.reset()
+            with pytest.raises(pgd.errors.UniqueViolationError):
+                await pool.execute(ins)
+            assert proxy.snapshot().rtts == 1
+            assert pool.stats().prepared_hits == before_hits + 1
+
+            # Statement right after stream() flushes stream mode in 1 RTT.
+            streamed = [row async for row in pool.stream(q_sel, batch_size=1)]
+            assert len(streamed) == 1
+            proxy.reset()
+            assert (await pool.one(q_sel)).code == "DP1"
+            assert proxy.snapshot().rtts == 1
+
+            # Cache eviction (stmt_cache_capacity=2) queues DEALLOCATE; next query stays 1 RTT.
+            q_extra = pgd.select(Region).where(Region.region_id > 0).order_by(Region.region_id)
+            proxy.reset()
+            assert len(await pool.all(q_extra)) >= 1
+            assert proxy.snapshot().rtts == 1
+            proxy.reset()
+            assert (await pool.one(q_sel)).code == "DP1"
+            assert proxy.snapshot().rtts == 1
+    finally:
+        await proxy.close()

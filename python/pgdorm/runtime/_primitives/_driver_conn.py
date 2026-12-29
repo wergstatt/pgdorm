@@ -61,8 +61,10 @@ class PgConnOptions:
     startup_timeout_options: str | None = None
 
 
-class _ClearableProto(Protocol):
+class _PrepMapProto(Protocol):
     def clear(self) -> None: ...
+    def __contains__(self, key: object, /) -> bool: ...
+    def __len__(self) -> int: ...
 
 
 class _PrepManagerProto(Protocol):
@@ -71,11 +73,11 @@ class _PrepManagerProto(Protocol):
     last_hit: bool
 
     @property
-    def _names(self) -> _ClearableProto: ...
+    def _names(self) -> _PrepMapProto: ...
     @property
-    def _counts(self) -> _ClearableProto: ...
+    def _counts(self) -> _PrepMapProto: ...
     @property
-    def _to_flush(self) -> _ClearableProto: ...
+    def _to_flush(self) -> _PrepMapProto: ...
     def clear(self) -> bool: ...
 
 
@@ -143,10 +145,8 @@ class _CursorProto(_DescCursorProto, Protocol):
 
 def merge_startup_options(dsn_options: str | None, extra_options: str | None) -> str | None:
     """Concatenate DSN `?options=` with optional startup GUC flags (`-c ...`)."""
-    if not extra_options:
-        return dsn_options
-    if not dsn_options:
-        return extra_options
+    if not extra_options or not dsn_options:
+        return dsn_options or extra_options
     return f"{dsn_options} {extra_options}"
 
 
@@ -219,16 +219,38 @@ def _make_tracking_prepare_manager(*, threshold: int | None, cap: int) -> _PrepM
     return _TrackingPrepareManager()
 
 
+def _is_stmt_prepared(
+    prep_mgr: _PrepManagerProto,
+    sql_bytes: bytes,
+    param_oids: tuple[int, ...],
+    norm_p: tuple[object, ...] | None,
+) -> bool:
+    """Return True when `(sql_bytes, param_oids)` is already prepared with zero pending flushes."""
+    if prep_mgr._to_flush:
+        return False
+    if norm_p is None:
+        return (sql_bytes, ()) in prep_mgr._names
+    if len(param_oids) != len(norm_p):
+        return False
+    for oid, val in zip(param_oids, norm_p, strict=True):
+        if (oid == 0 and val is not None and type(val) is not str) or (oid != 0 and val is None):
+            return False
+    return (sql_bytes, param_oids) in prep_mgr._names
+
+
 def _extract_columns(cur: _DescCursorProto) -> tuple[ColumnDesc, ...]:
     desc = cur.description
     if not desc:
         return ()
     pgres = cur.pgresult
-    out: list[ColumnDesc] = []
-    for idx, col in enumerate(desc):
-        fmt = int(pgres.fformat(idx)) if pgres is not None else 1
-        out.append(ColumnDesc(name=str(col.name), type_oid=int(col.type_code), format_code=fmt))
-    return tuple(out)
+    return tuple(
+        ColumnDesc(
+            name=str(col.name),
+            type_oid=int(col.type_code),
+            format_code=int(pgres.fformat(idx)) if pgres is not None else 1,
+        )
+        for idx, col in enumerate(desc)
+    )
 
 
 def _extract_raw_json_rows(cur: _DescCursorProto, cols: tuple[ColumnDesc, ...]) -> list[object]:
@@ -237,16 +259,10 @@ def _extract_raw_json_rows(cur: _DescCursorProto, cols: tuple[ColumnDesc, ...]) 
         return []
     get_val = pgres.get_value
     is_bin_jsonb = bool(cols and cols[0].type_oid == oids.OID_JSONB and cols[0].format_code == 1)
-    out: list[object] = []
-    for r in range(pgres.ntuples):
-        raw = get_val(r, 0)
-        if raw is None:
-            out.append(None)
-        elif is_bin_jsonb:
-            out.append(bytes(raw[1:]))
-        else:
-            out.append(bytes(raw))
-    return out
+    return [
+        None if (raw := get_val(r, 0)) is None else bytes(raw[1:] if is_bin_jsonb else raw)
+        for r in range(pgres.ntuples)
+    ]
 
 
 def _format_tid_val(val: object) -> object:
@@ -308,10 +324,7 @@ def _extract_client_json_rows(
 def _make_psycopg_row_factory(
     builder: RowFactoryBuilder,
 ) -> Callable[[_DescCursorProto], Callable[[Sequence[object]], object]]:
-    def _factory(cursor: _DescCursorProto) -> Callable[[Sequence[object]], object]:
-        return builder(_extract_columns(cursor))
-
-    return _factory
+    return lambda cursor: builder(_extract_columns(cursor))
 
 
 def _unwrap_pipeline_aborted(exc: _PsyErrorProto) -> _PsyErrorProto:
@@ -380,22 +393,16 @@ def _build_exec_infos(
     )
 
 
+_TX_STATUS_BYTES: dict[int, bytes] = {0: b"I", 2: b"T", 3: b"E"}
+
+
 def _build_tx_status_bytes(status: int) -> bytes:
-    if status == 0:
-        return b"I"
-    if status == 2:
-        return b"T"
-    if status == 3:
-        return b"E"
-    return b"?"  # pragma: no cover  # unknown libpq PGTransactionStatusType sentinel
+    return _TX_STATUS_BYTES.get(status, b"?")
 
 
-def _emit_batch_flush(
+def _emit_flush(
     on_flush: Callable[[BatchFlushSummary], None] | None,
-    *,
-    stmts: list[WireStmt],
-    hits: list[bool],
-    results: list[WireStmtResult],
+    statements: tuple[ExecutedStmtInfo, ...],
     wall_us: int,
     err_info: PgWireError | None,
 ) -> None:
@@ -405,7 +412,7 @@ def _emit_batch_flush(
         BatchFlushSummary(
             sync_count=1,
             wall_us=wall_us,
-            statements=_build_exec_infos(stmts, hits, results),
+            statements=statements,
             error_sqlstate=err_info.fields.sqlstate if err_info is not None else None,
             error_message=err_info.fields.message if err_info is not None else None,
         )
@@ -441,19 +448,14 @@ class PgConnection:
         prepared_statements: bool = True,
     ) -> None:
         self._conn = conn
-        self._closed = False
         self.handshake = handshake
         self._prep_mgr = prep_mgr
         self._prepared_enabled = prepared_statements
         self._bypass_sqls: set[str] = set()
         self._notify_buf: deque[RawNotification] = deque()
-        now = time.monotonic()
-        self._created_at = now
-        self._last_used_at = now
+        self._created_at = self._last_used_at = time.monotonic()
         self._queries_run = 0
-        self._dirty_stream_mode = False
-        self._in_flight = False
-        self.poisoned = False
+        self._closed = self._dirty_stream_mode = self._in_flight = self.poisoned = False
         self.initialized_temps: set[str] = set()
 
     @classmethod
@@ -471,14 +473,13 @@ class PgConnection:
         eff_threshold = (options.prepare_threshold - 1) if options.prepared_statements else None
         tmpl = _template_adapters()
         assert isinstance(tmpl, AdaptersMap)
-        adapters = AdaptersMap(tmpl)
         try:
             raw_conn = await AsyncConnection.connect(
                 conninfo_str,
                 autocommit=True,
                 cursor_factory=AsyncRawCursor,
                 prepare_threshold=eff_threshold,
-                context=adapters,
+                context=AdaptersMap(tmpl),
             )
         except BaseException as exc:
             raise translate_wire_error(exc) from exc
@@ -489,17 +490,13 @@ class PgConnection:
         ver_str = raw_ver.decode("utf-8", errors="replace") if raw_ver else str(ver_num)
         if 0 < ver_num < _MIN_PG_VERSION_NUM:
             pgconn.finish()
-            raise pg_error_from_fields(
-                PgErrorFields(
-                    sqlstate="0A000",
-                    message=(
-                        f"pgdorm requires PostgreSQL 18+, connected server reports "
-                        f"PostgreSQL {ver_str} (upgrade to e.g. postgres:19-alpine)"
-                    ),
-                )
+            msg = (
+                f"pgdorm requires PostgreSQL 18+, connected server reports "
+                f"PostgreSQL {ver_str} (upgrade to e.g. postgres:19-alpine)"
             )
+            raise pg_error_from_fields(PgErrorFields(sqlstate="0A000", message=msg))
         tls_active = bool(pgconn.ssl_in_use)
-        channel_binding = bool(
+        cb = bool(
             tls_active and cb_opt != "disable" and (cb_opt == "require" or pgconn.used_password)
         )
         prep_mgr = _make_tracking_prepare_manager(
@@ -512,13 +509,10 @@ class PgConnection:
             server_version_num=ver_num,
             backend_pid=int(pgconn.backend_pid),
             tls_active=tls_active,
-            channel_binding=channel_binding,
+            channel_binding=cb,
         )
         return cls(
-            raw_conn,
-            handshake,
-            prep_mgr=prep_mgr,
-            prepared_statements=options.prepared_statements,
+            raw_conn, handshake, prep_mgr=prep_mgr, prepared_statements=options.prepared_statements
         )
 
     @property
@@ -592,6 +586,28 @@ class PgConnection:
             op_tag=stmt.op_tag,
         )
 
+    def _use_prepared(self, stmt: WireStmt) -> bool:
+        return (
+            self._prepared_enabled
+            and stmt.cacheable
+            and not stmt.silent
+            and stmt.sql not in self._bypass_sqls
+        )
+
+    def _direct_prepared_sql(
+        self, stmt: WireStmt, norm_p: tuple[object, ...] | None
+    ) -> bytes | None:
+        if (
+            self._dirty_stream_mode
+            or not (stmt.result_binary and 0 not in stmt.result_formats)
+            or not self._use_prepared(stmt)
+        ):
+            return None
+        sql_bytes = stmt.sql.encode("utf-8")
+        if _is_stmt_prepared(self._prep_mgr, sql_bytes, stmt.param_oids, norm_p):
+            return sql_bytes
+        return None
+
     async def _send_pipeline_burst(
         self,
         stmts: list[WireStmt],
@@ -604,6 +620,19 @@ class PgConnection:
         conn = self._conn
         assert isinstance(conn, AsyncConnection)
         try:
+            if (
+                len(stmts) == 1
+                and (sql_bytes := self._direct_prepared_sql(stmts[0], prepared_params[0]))
+                is not None
+            ):
+                cur = conn.cursor(binary=True)
+                cursors.append(cur)
+                self._prep_mgr.last_hit = False
+                try:
+                    await cur.execute(sql_bytes, prepared_params[0], prepare=None, binary=True)
+                finally:
+                    hits.append(self._prep_mgr.last_hit)
+                return
             async with conn.pipeline():
                 if self._dirty_stream_mode:
                     self._dirty_stream_mode = False
@@ -611,12 +640,7 @@ class PgConnection:
                         await conn.cursor().execute(b"", prepare=False)
                 for stmt, norm_p in zip(stmts, prepared_params, strict=True):
                     use_bin = stmt.result_binary and (0 not in stmt.result_formats)
-                    use_prep = (
-                        self._prepared_enabled
-                        and stmt.cacheable
-                        and not stmt.silent
-                        and stmt.sql not in self._bypass_sqls
-                    )
+                    use_prep = self._use_prepared(stmt)
                     cur = conn.cursor(binary=use_bin)
                     cursors.append(cur)
                     self._prep_mgr.last_hit = False
@@ -691,14 +715,7 @@ class PgConnection:
         self.touch()
 
         if non_silent_count > 0:
-            _emit_batch_flush(
-                on_flush,
-                stmts=stmts,
-                hits=hits,
-                results=results,
-                wall_us=wall_us,
-                err_info=err_info,
-            )
+            _emit_flush(on_flush, _build_exec_infos(stmts, hits, results), wall_us, err_info)
         if err_info is not None:
             raise err_info
         return results
@@ -737,10 +754,8 @@ class PgConnection:
                 rows_copied = cur.rowcount if cur.rowcount >= 0 else len(norm_rows)
         except PsyError as exc:
             if exc.sqlstate:
-                err_info = PgWireError(
-                    pg_error_fields_from_diagnostic(exc.diag, fallback_message=str(exc)),
-                    sql=copy_sql,
-                )
+                fields = pg_error_fields_from_diagnostic(exc.diag, fallback_message=str(exc))
+                err_info = PgWireError(fields, sql=copy_sql)
             else:
                 self.poisoned = True
                 raise translate_wire_error(exc) from exc
@@ -757,21 +772,14 @@ class PgConnection:
             self._queries_run += 1
             self.touch()
             if on_flush is not None:
-                on_flush(
-                    BatchFlushSummary(
-                        sync_count=1,
-                        wall_us=max(1, (time.perf_counter_ns() - t0) // 1000),
-                        statements=(
-                            ExecutedStmtInfo(
-                                sql=copy_sql,
-                                op_tag=None,
-                                prepared_hit=False,
-                                rows_affected=rows_copied,
-                            ),
-                        ),
-                        error_sqlstate=err_info.fields.sqlstate if err_info else None,
-                        error_message=err_info.fields.message if err_info else None,
-                    )
+                stmt_info = ExecutedStmtInfo(
+                    sql=copy_sql, op_tag=None, prepared_hit=False, rows_affected=rows_copied
+                )
+                _emit_flush(
+                    on_flush,
+                    (stmt_info,),
+                    max(1, (time.perf_counter_ns() - t0) // 1000),
+                    err_info,
                 )
         if err_info is not None:
             raise err_info

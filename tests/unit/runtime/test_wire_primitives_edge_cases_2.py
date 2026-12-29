@@ -550,3 +550,106 @@ async def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
         )
         == []
     )
+
+
+async def test_direct_prepared_single_statement_guardrails() -> None:
+    pm = StubPrepMgr()
+    sql_b = b"SELECT $1::int4"
+    assert _conn_mod._is_stmt_prepared(pm, sql_b, (23,), (1,)) is False
+    pm._names[(sql_b, (23,))] = b"_pg3_0"
+    assert _conn_mod._is_stmt_prepared(pm, sql_b, (23,), (1,)) is True
+    assert _conn_mod._is_stmt_prepared(pm, sql_b, (), (1,)) is False
+    assert _conn_mod._is_stmt_prepared(pm, sql_b, (23,), (None,)) is False
+    pm._names[(b"SELECT $1", (0,))] = b"_pg3_1"
+    assert _conn_mod._is_stmt_prepared(pm, b"SELECT $1", (0,), ("ok",)) is True
+    assert _conn_mod._is_stmt_prepared(pm, b"SELECT $1", (0,), (None,)) is True
+    assert _conn_mod._is_stmt_prepared(pm, b"SELECT $1", (0,), (42,)) is False
+    pm._names[(b"SELECT 1", ())] = b"_pg3_2"
+    assert _conn_mod._is_stmt_prepared(pm, b"SELECT 1", (), None) is True
+    pm._to_flush.append(b"_pg3_old")
+    assert _conn_mod._is_stmt_prepared(pm, sql_b, (23,), (1,)) is False
+    pm._to_flush.clear()
+
+    pipeline_calls = 0
+    direct_calls = 0
+    cancel_calls = 0
+    fail_mode: str | None = None
+
+    class _CountingConn(psycopg.AsyncConnection):
+        pgconn = cast(Any, SimpleNamespace(transaction_status=0, status=pq.ConnStatus.BAD))
+
+        @asynccontextmanager
+        async def pipeline(self) -> AsyncGenerator[object]:
+            nonlocal pipeline_calls
+            pipeline_calls += 1
+            yield self
+
+        def cursor(self, *_args: object, **_kwargs: object) -> Any:
+            in_pipe = pipeline_calls
+
+            class _Cur:
+                async def execute(self, *_a: object, **_k: object) -> None:
+                    nonlocal direct_calls
+                    if in_pipe == pipeline_calls:
+                        direct_calls += 1
+                    pm.last_hit = True
+                    if fail_mode == "psy":
+                        raise psycopg.errors.UniqueViolation("dup")
+                    if fail_mode == "cancel":
+                        raise asyncio.CancelledError
+
+            return _Cur()
+
+        async def cancel_safe(
+            self,
+            *,
+            timeout: float = 30.0,  # noqa: ASYNC109 — mirrors psycopg AsyncConnection.cancel_safe
+        ) -> None:
+            nonlocal cancel_calls
+            _ = timeout
+            cancel_calls += 1
+
+    raw = _CountingConn.__new__(_CountingConn)
+    conn = _conn_mod.PgConnection(raw, HS_18, prep_mgr=pm, prepared_statements=True)
+
+    # Prepared single binary statement bypasses pipeline().
+    stmt = _wt_mod.WireStmt(sql="SELECT 1", cacheable=True, result_binary=True)
+    hits: list[bool] = []
+    await conn._send_pipeline_burst([stmt], [None], [], hits)
+    assert pipeline_calls == 0
+    assert hits == [True]
+
+    # Direct path records prepared_hit=True even when cur.execute() raises a PG error.
+    fail_mode = "psy"
+    err_hits: list[bool] = []
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        await conn._send_pipeline_burst([stmt], [None], [], err_hits)
+    assert pipeline_calls == 0
+    assert err_hits == [True]
+
+    # Direct path cancellation poisons the connection and invokes cancel_safe().
+    fail_mode = "cancel"
+    with pytest.raises(asyncio.CancelledError):
+        await conn._send_pipeline_burst([stmt], [None], [], [])
+    assert conn.poisoned is True
+    assert cancel_calls == 1
+    conn.poisoned = False
+    fail_mode = None
+
+    # Guardrails fall back to pipeline(): dirty stream mode, text result format, uncached, batch.
+    conn._dirty_stream_mode = True
+    await conn._send_pipeline_burst([stmt], [None], [], [])
+    assert pipeline_calls == 1
+    assert conn._dirty_stream_mode is False
+
+    txt_stmt = _wt_mod.WireStmt(sql="SELECT 1", cacheable=True, result_formats=(0,))
+    await conn._send_pipeline_burst([txt_stmt], [None], [], [])
+    assert pipeline_calls == 2
+
+    uncached = _wt_mod.WireStmt(sql="SELECT 1", cacheable=False)
+    await conn._send_pipeline_burst([uncached], [None], [], [])
+    assert pipeline_calls == 3
+
+    await conn._send_pipeline_burst([stmt, stmt], [None, None], [], [])
+    assert pipeline_calls == 4
+    assert direct_calls >= 3
