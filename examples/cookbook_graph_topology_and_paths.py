@@ -446,6 +446,7 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
     async with pool.transaction() as tx:
         async with tx.pipeline() as pipe:
             pipe.stage(SpEdge, [], pgd.StageOptions(analyze=False))
+            sp_edge_cols = (SpEdge.src_id, SpEdge.dst_id, SpEdge.weight)
             pipe.add(
                 pgd.insert(SpEdge).from_select(
                     pgd.select(WaterPipe)
@@ -454,7 +455,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         WaterPipe.from_pipe_junction_id,
                         WaterPipe.to_pipe_junction_id,
                         WaterPipe.length_m,
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
             pipe.add(
@@ -465,7 +467,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         WaterPipe.to_pipe_junction_id,
                         WaterPipe.from_pipe_junction_id,
                         WaterPipe.length_m,
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
             pipe.add(
@@ -476,7 +479,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         PipeValve.from_pipe_junction_id,
                         PipeValve.to_pipe_junction_id,
                         pgd.lit(1),
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
             pipe.add(
@@ -487,7 +491,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         PipeValve.to_pipe_junction_id,
                         PipeValve.from_pipe_junction_id,
                         pgd.lit(1),
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
             pipe.add(
@@ -498,7 +503,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         PressureReducer.inlet_pipe_junction_id,
                         PressureReducer.outlet_pipe_junction_id,
                         pgd.lit(2),
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
 
@@ -524,7 +530,14 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         cand_hops.asc(),
                         state.source_node_id.asc(),
                         state.node_id.asc(),
-                    )
+                    ),
+                    columns=(
+                        state.node_id,
+                        state.source_node_id,
+                        state.prev_node_id,
+                        state.min_cost,
+                        state.hops,
+                    ),
                 )
                 .on_conflict_do_update(
                     state.node_id,
@@ -538,14 +551,23 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
 
         sp = await tx.iterate_keyed(
             SpState,
-            seed=pgd.select(WaterPump)
-            .where(WaterPump.in_service)
-            .columns(
-                WaterPump.pipe_junction_id,
-                WaterPump.pipe_junction_id,
-                pgd.cast(pgd.lit(None), pgd.types.BigInt),
-                pgd.lit(0),
-                pgd.lit(0),
+            seed=pgd.insert(SpState).from_select(
+                pgd.select(WaterPump)
+                .where(WaterPump.in_service)
+                .columns(
+                    WaterPump.pipe_junction_id,
+                    WaterPump.pipe_junction_id,
+                    pgd.cast(pgd.lit(None), pgd.types.BigInt),
+                    pgd.lit(0),
+                    pgd.lit(0),
+                ),
+                columns=(
+                    SpState.node_id,
+                    SpState.source_node_id,
+                    SpState.prev_node_id,
+                    SpState.min_cost,
+                    SpState.hops,
+                ),
             ),
             step=relax_step,
         )
@@ -598,7 +620,11 @@ async def _solve_barrier_cut_sv(
     async with tx.pipeline() as pipe:
         for tbl in (SvBarrier, SvRawEdge, SvPairEdge, SvHook, SvSnap):
             pipe.stage(tbl, [], pgd.StageOptions(analyze=False))
-        pipe.add(pgd.insert(SvBarrier).from_select(barrier_select.distinct()))
+        pipe.add(
+            pgd.insert(SvBarrier).from_select(
+                barrier_select.distinct(), columns=(SvBarrier.node_id,)
+            )
+        )
 
         src_col = WaterPipe.from_pipe_junction_id.alias("src_id")
         dst_col = WaterPipe.to_pipe_junction_id.alias("dst_id")
@@ -642,7 +668,13 @@ async def _solve_barrier_cut_sv(
                         raw_cte[dst_col],
                         raw_cte[rooms_col],
                     ),
-                )
+                ),
+                columns=(
+                    SvRawEdge.edge_seq,
+                    SvRawEdge.src_id,
+                    SvRawEdge.dst_id,
+                    SvRawEdge.served_rooms,
+                ),
             )
         )
         # Keep only non-barrier-to-non-barrier edges for union-find so components stop at barriers.
@@ -672,7 +704,8 @@ async def _solve_barrier_cut_sv(
                 .columns(
                     pgd.fn.greatest(pu.parent_id, pv.parent_id),
                     pgd.fn.min(pgd.fn.least(pu.parent_id, pv.parent_id)),
-                )
+                ),
+                columns=(SvHook.target_id, SvHook.new_parent_id),
             ),
             pgd.update(parent)
             .from_(SvHook)
@@ -695,9 +728,12 @@ async def _solve_barrier_cut_sv(
     )
     sv = await tx.iterate_keyed(
         SvParent,
-        seed=pgd.select(PipeJunction)
-        .where(~is_barrier_j)
-        .columns(PipeJunction.pipe_junction_id, PipeJunction.pipe_junction_id),
+        seed=pgd.insert(SvParent).from_select(
+            pgd.select(PipeJunction)
+            .where(~is_barrier_j)
+            .columns(PipeJunction.pipe_junction_id, PipeJunction.pipe_junction_id),
+            columns=(SvParent.node_id, SvParent.parent_id),
+        ),
         step=sv_round,
     )
 

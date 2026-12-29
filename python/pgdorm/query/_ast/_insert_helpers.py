@@ -22,7 +22,8 @@ from pgdorm.model import (
     coerce_bool_predicate,
 )
 from pgdorm.query._ast._dml import _check_assign_column, _normalize_exclude
-from pgdorm.query._ast._sources import _pg_types_compatible
+from pgdorm.query._ast._setop_cte import raw_projected_entries
+from pgdorm.query._ast._sources import ReadQuery, _pg_types_compatible
 from pgdorm.query._clauses import excluded
 
 
@@ -208,6 +209,44 @@ def validate_from_select_cols(table: type[Table], columns: Sequence[ColBase]) ->
             raise QueryBuildError(f"Duplicate target column '{c.name}' in Insert.from_select()")
         seen.add(c.name)
         col_names.append(c.name)
+    return tuple(col_names)
+
+
+def infer_from_select_cols(table: type[Table], query: ReadQuery[object]) -> tuple[str, ...]:
+    """Match projected column names of `query` against writable columns on `table`."""
+    entries = raw_projected_entries(query)
+    if not entries:
+        raise QueryBuildError(
+            f"Insert.from_select() could not infer projected column names for {table.__name__}; "
+            "use .columns(...) on the source query or pass columns=(...)"
+        )
+    t_cols = table.__pg_meta__.columns
+    seen: set[str] = set()
+    col_names: list[str] = []
+    for idx, (cname, _, _) in enumerate(entries):
+        if cname is None:
+            raise QueryBuildError(
+                f"Insert.from_select() projection at position {idx} has no column name; "
+                "use .alias(...) or pass columns=(...)"
+            )
+        if cname in seen:
+            raise QueryBuildError(
+                f"Insert.from_select() has duplicate projected column name {cname!r}; "
+                "use .alias(...) or pass columns=(...)"
+            )
+        col = t_cols.get(cname)
+        if col is None:
+            raise QueryBuildError(
+                f"Insert.from_select() column {cname!r} does not exist on {table.__name__}; "
+                "use .alias(...) or pass columns=(...)"
+            )
+        if col.generated is not None:
+            raise QueryBuildError(
+                f"Cannot insert into generated column {cname!r} on {table.__name__}; "
+                "use .select_except(...) or pass columns=(...)"
+            )
+        seen.add(cname)
+        col_names.append(cname)
     return tuple(col_names)
 
 

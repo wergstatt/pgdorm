@@ -11,13 +11,31 @@ def test_insert_from_select_variants_and_validations() -> None:
         .columns(DoorEvent.badge_code, DoorEvent.badge_code, DoorEvent.badge_code)
         .where(DoorEvent.door_event_id > 0)
     )
+    named_src = (
+        pgd.select(DoorEvent)
+        .columns(
+            DoorEvent.badge_code.alias("last_name"),
+            DoorEvent.badge_code.alias("first_name"),
+            DoorEvent.badge_code.alias("email"),
+        )
+        .where(DoorEvent.door_event_id > 0)
+    )
 
-    # Default columns skip identity and generated columns
-    q_def = pgd.compile(pgd.insert(Guest).from_select(src))
-    assert q_def.sql.startswith("INSERT INTO desk.guest (")
-    assert "guest_id" not in q_def.sql.splitlines()[0]
-    assert "full_name" not in q_def.sql.splitlines()[0]
-    assert "SELECT badge_code, badge_code, badge_code\nFROM security.door_event" in q_def.sql
+    # Without columns=, target column list matches the SELECT projection names in order
+    q_def = pgd.compile(pgd.insert(Guest).from_select(named_src))
+    assert q_def.sql.startswith("INSERT INTO desk.guest (last_name, first_name, email)\nSELECT")
+
+    # Explicit PK selected by name is included in the target column list
+    q_with_pk = pgd.compile(
+        pgd.insert(Guest).from_select(
+            pgd.select(Guest).columns(
+                Guest.guest_id, Guest.email, Guest.first_name, Guest.last_name
+            )
+        )
+    )
+    assert q_with_pk.sql.startswith(
+        "INSERT INTO desk.guest (guest_id, email, first_name, last_name)\nSELECT"
+    )
 
     # Explicit columns + ON CONFLICT DO UPDATE (by_name & explicit where) + RETURNING + tag
     stmt_upsert = (
@@ -39,9 +57,10 @@ def test_insert_from_select_variants_and_validations() -> None:
     assert q_up.sql.endswith("\n/* op:target.sync */")
     assert hydration_target(stmt_upsert) is Guest
 
-    # SetOp and WithQuery sources
-    set_src = pgd.union_all(src, src)
+    # SetOp and WithQuery sources match by name without columns=
+    set_src = pgd.union_all(named_src, named_src)
     q_set = pgd.compile(pgd.insert(Guest).from_select(set_src).on_conflict_do_nothing())
+    assert q_set.sql.startswith("INSERT INTO desk.guest (last_name, first_name, email)\n")
     assert "UNION ALL" in q_set.sql
     assert "ON CONFLICT DO NOTHING" in q_set.sql
 
@@ -68,7 +87,42 @@ def test_insert_from_select_variants_and_validations() -> None:
     assert q_with.sql.count("pending AS") == 1
     assert "RETURNING guest_id" in q_with.sql
 
-    # Validation errors
+    # CTE matched by name without columns=
+    named_cte = pgd.cte(
+        "named_pending",
+        pgd.select(Guest).columns(Guest.last_name, Guest.first_name, Guest.email),
+    )
+    q_cte_named = pgd.compile(
+        pgd.insert(Guest).from_select(
+            pgd.with_(
+                named_cte,
+                query=pgd.select(named_cte).columns(
+                    named_cte[Guest.last_name], named_cte[Guest.first_name], named_cte[Guest.email]
+                ),
+            )
+        )
+    )
+    assert q_cte_named.sql.startswith("INSERT INTO desk.guest (last_name, first_name, email)\nWITH")
+
+    # Whole-table source matched by name (and rejected when table contains generated columns)
+    from tests.test_support.dorm import Region
+
+    q_whole = pgd.compile(pgd.insert(Region).from_select(pgd.select(Region)))
+    assert q_whole.sql.startswith(
+        "INSERT INTO core.region (region_id, code, name, parent_region_id)\nSELECT"
+    )
+    with pytest.raises(pgd.errors.QueryBuildError, match="generated column 'full_name'"):
+        pgd.insert(Guest).from_select(pgd.select(Guest))
+
+    # Validation errors (name-matching + explicit columns=)
+    with pytest.raises(pgd.errors.QueryBuildError, match="duplicate projected column name"):
+        pgd.insert(Guest).from_select(pgd.select(Guest).columns(Guest.email, Guest.email))
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"does not exist on Guest; use \.alias"):
+        pgd.insert(Guest).from_select(pgd.select(DoorEvent).columns(DoorEvent.badge_code))
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"has no column name; use \.alias"):
+        pgd.insert(Guest).from_select(pgd.select(DoorEvent).columns(pgd.lit("x")))
+    with pytest.raises(pgd.errors.QueryBuildError, match="could not infer projected column names"):
+        pgd.insert(Guest).from_select(pgd.select_from_func(pgd.func("generate_series", 1, 2)))
     with pytest.raises(pgd.errors.QueryBuildError, match="Cannot combine"):
         pgd.insert(Guest).values(
             Guest(email="a@dorm.pt", first_name="A", last_name="B")
@@ -84,12 +138,52 @@ def test_insert_from_select_variants_and_validations() -> None:
 
 
 @pytest.mark.negative_guardrail
-def test_insert_from_select_rejects_identity_only_table() -> None:
+def test_insert_from_select_and_whole_table_setop_name_guards() -> None:
     class IdentityOnly(pgd.Table, schema="public"):
         identity_only_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pgd.errors.QueryBuildError, match="no writable columns"):
+    class ContactA(pgd.Table, schema="public"):
+        contact_a_id: pgd.Col[int] = pgd.pk()
+        first_name: pgd.Col[str]
+        last_name: pgd.Col[str]
+
+    class ContactB(pgd.Table, schema="public"):
+        contact_b_id: pgd.Col[int] = pgd.pk()
+        last_name: pgd.Col[str]
+        first_name: pgd.Col[str]
+
+    class ContactSame(pgd.Table, schema="public"):
+        contact_same_id: pgd.Col[int] = pgd.pk()
+        first_name: pgd.Col[str]
+        last_name: pgd.Col[str]
+
+    # Unknown column rejected; explicit PK column accepted
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not exist on IdentityOnly"):
         pgd.insert(IdentityOnly).from_select(pgd.select(DoorEvent).columns(DoorEvent.door_event_id))
+    q_pk = pgd.compile(
+        pgd.insert(IdentityOnly).from_select(
+            pgd.select(IdentityOnly).columns(IdentityOnly.identity_only_id)
+        )
+    )
+    assert q_pk.sql.startswith("INSERT INTO public.identity_only (identity_only_id)\n")
+
+    # Reordered fields match by name so values never swap
+    q_reordered = pgd.compile(
+        pgd.insert(ContactB).from_select(
+            pgd.select(ContactA).columns(ContactA.first_name, ContactA.last_name)
+        )
+    )
+    assert q_reordered.sql.startswith("INSERT INTO public.contact_b (first_name, last_name)\n")
+
+    # Whole-table SetOp rejects mismatched column order while allowing different PK names
+    with pytest.raises(pgd.errors.QueryBuildError, match="mismatched column order"):
+        pgd.select(ContactA).union_all(pgd.select(ContactB))
+    pgd.compile(pgd.select(ContactA).union_all(pgd.select(ContactSame)))
+    pgd.compile(
+        pgd.select(ContactA)
+        .columns(ContactA.first_name, ContactA.last_name)
+        .union_all(pgd.select(ContactB).columns(ContactB.first_name, ContactB.last_name))
+    )
 
 
 def test_multi_column_join_cte_and_validation() -> None:
@@ -292,9 +386,7 @@ def test_nested_with_query_does_not_duplicate_locally_bound_ctes() -> None:
 
     # Outer unbound CTE referenced inside a nested WithQuery is still hoisted once
     outer_cte = pgd.cte("outer_c", a)
-    inner_cte = pgd.cte(
-        "inner_c", pgd.select(outer_cte).columns(outer_cte.col("guest_id", int))
-    )
+    inner_cte = pgd.cte("inner_c", pgd.select(outer_cte).columns(outer_cte.col("guest_id", int)))
     nested_wq = pgd.with_(
         inner_cte, query=pgd.select(inner_cte).columns(inner_cte.col("guest_id", int))
     )

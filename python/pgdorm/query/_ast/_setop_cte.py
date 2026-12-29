@@ -13,6 +13,8 @@ from pgdorm.model import (
     NamedExpr,
     OrderSpec,
     QueryBuildError,
+    Table,
+    TypeTable,
 )
 from pgdorm.query._ast._proj_infer import (
     ProjectedEntry,
@@ -113,18 +115,56 @@ def infer_projected_cols(
     return infer_projected_meta(query, explicit_names=explicit_names)[0]
 
 
-def _raw_projected_entries(query: Executable[object]) -> list[ProjectedEntry]:
+def raw_projected_entries(query: Executable[object]) -> list[ProjectedEntry]:
+    """Return ordered `(output_name | None, pg_type, source_col)` entries for a query."""
     if (sel := as_select_like(query)) is not None:
         if sel.explicit_columns:
             return [item_projected_entry(item) for item in sel.explicit_columns]
         return source_projected_entries(sel.source) if sel.source is not None else []
     if isinstance(query, SetOp):
-        return _raw_projected_entries(query.left)
+        return raw_projected_entries(query.left)
     if isinstance(query, (WithQuery, WriteWithQuery)):
-        return _raw_projected_entries(query.query)
+        return raw_projected_entries(query.query)
     if isinstance(query, Returning) and query.returning_items:
         return returning_projected_entries(query.returning_items)
     return []
+
+
+_raw_projected_entries = raw_projected_entries
+
+
+def _whole_table_cls_of(q: ReadQuery[object]) -> type[Table | TypeTable] | None:
+    cur: ReadQuery[object] = q
+    while isinstance(cur, WithQuery):
+        cur = cur.query
+    if isinstance(cur, SetOp):
+        return _whole_table_cls_of(cur.left)
+    if (
+        (sel := as_select_like(cur)) is not None
+        and not sel.explicit_columns
+        and sel.source is not None
+        and is_concrete_table(sel.source)
+    ):
+        return unwrap_table_cls(sel.source)
+    return None
+
+
+def _validate_whole_table_set_op(left: ReadQuery[object], right: ReadQuery[object]) -> None:
+    l_tbl = _whole_table_cls_of(left)
+    r_tbl = _whole_table_cls_of(right)
+    if l_tbl is None or r_tbl is None or l_tbl is r_tbl:
+        return
+    l_meta, r_meta = l_tbl.__pg_meta__, r_tbl.__pg_meta__
+    l_cols, r_cols = list(l_meta.columns.keys()), list(r_meta.columns.keys())
+    l_pk, r_pk = set(l_meta.pk_order), set(r_meta.pk_order)
+    if len(l_cols) != len(r_cols) or any(
+        lc != rc and not (lc in l_pk and rc in r_pk) for lc, rc in zip(l_cols, r_cols, strict=True)
+    ):
+        raise QueryBuildError(
+            f"Set operation between whole tables {l_tbl.__name__} and {r_tbl.__name__} "
+            f"has mismatched column order ({l_cols} vs {r_cols}); "
+            "pass .columns(...) explicitly on both arms"
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -144,6 +184,9 @@ class SetOp(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     timeout_ms: int | None = None
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate_whole_table_set_op(self.left, self.right)
 
     def children(self) -> StmtChildren:
         return StmtChildren(stmts=(self.left, self.right), exprs=self.order_by_specs)

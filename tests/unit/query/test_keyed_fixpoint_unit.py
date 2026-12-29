@@ -54,14 +54,14 @@ def test_build_keyed_fixpoint_plan_variants_and_errors() -> None:
     seed_sel = (
         pgd.select(Region)
         .where(Region.parent_region_id.is_null())
-        .columns(Region.region_id, pgd.lit(0))
+        .columns(Region.region_id, pgd.lit(0).alias("depth"))
     )
     relax = (
         pgd.insert(StageRegionDepth)
         .from_select(
             pgd.select(StageRegionDepth)
             .join(Region, on=Region.parent_region_id == StageRegionDepth.region_id)
-            .columns(Region.region_id, StageRegionDepth.depth + pgd.lit(1))
+            .columns(Region.region_id, (StageRegionDepth.depth + pgd.lit(1)).alias("depth"))
         )
         .on_conflict_do_update(
             StageRegionDepth.region_id,

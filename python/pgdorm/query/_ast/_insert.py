@@ -27,6 +27,7 @@ from pgdorm.query._ast._insert_helpers import (
     OnConflictSpec,
     build_on_conflict_update,
     coerce_conflict_target_where,
+    infer_from_select_cols,
     normalize_conflict_targets,
     validate_by_name_source_obj,
     validate_from_select_cols,
@@ -302,12 +303,7 @@ class Insert[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
         if columns is not None:
             col_names = validate_from_select_cols(self.table, columns)
         else:
-            t_cols = self.table.__pg_meta__.columns
-            col_names = tuple(
-                cname for cname, col in t_cols.items() if not col.identity and col.generated is None
-            )
-            if not col_names:
-                raise QueryBuildError(f"Table '{self.table.__name__}' has no writable columns")
+            col_names = infer_from_select_cols(self.table, query)
         return InsertFromSelect(
             table=self.table,
             from_select_query=query,

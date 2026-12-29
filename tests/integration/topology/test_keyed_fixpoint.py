@@ -37,7 +37,7 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
             .from_select(
                 pgd.select(state)
                 .join(Region, on=Region.parent_region_id == state.region_id)
-                .columns(Region.region_id, state.depth + pgd.lit(1))
+                .columns(Region.region_id, (state.depth + pgd.lit(1)).alias("depth"))
             )
             .on_conflict_do_update(
                 state.region_id,
@@ -53,7 +53,7 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
             seed=(
                 pgd.select(Region)
                 .where(Region.parent_region_id.is_null())
-                .columns(Region.region_id, pgd.lit(0))
+                .columns(Region.region_id, pgd.lit(0).alias("depth"))
             ),
             step=make_step,
         )
@@ -78,7 +78,7 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
             seed=(
                 pgd.select(Region)
                 .where(Region.region_id == iber.region_id)
-                .columns(Region.region_id, pgd.lit(10))
+                .columns(Region.region_id, pgd.lit(10).alias("depth"))
             ),
             step=make_step,
         )
@@ -117,7 +117,7 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
             seed=(
                 pgd.select(Region)
                 .where(Region.region_id == -1)
-                .columns(Region.region_id, pgd.lit(0))
+                .columns(Region.region_id, pgd.lit(0).alias("depth"))
             ),
             step=make_step,
         )
@@ -130,7 +130,7 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
             seed=(
                 pgd.select(Region)
                 .where(Region.parent_region_id.is_null())
-                .columns(Region.region_id, pgd.lit(0))
+                .columns(Region.region_id, pgd.lit(0).alias("depth"))
             ),
             step=make_step,
         )
@@ -153,7 +153,7 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
                 seed=(
                     pgd.select(Region)
                     .where(Region.parent_region_id.is_null())
-                    .columns(Region.region_id, pgd.lit(0))
+                    .columns(Region.region_id, pgd.lit(0).alias("depth"))
                 ),
                 step=make_step,
                 max_rounds=1,

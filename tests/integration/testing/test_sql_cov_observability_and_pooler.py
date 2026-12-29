@@ -426,7 +426,7 @@ async def test_iterate_keyed_and_try_advisory_xact_lock_attribution(pg_db: TestD
             .from_select(
                 pgd.select(state)
                 .join(Region, on=Region.parent_region_id == state.region_id)
-                .columns(Region.region_id, state.depth + pgd.lit(1))
+                .columns(Region.region_id, (state.depth + pgd.lit(1)).alias("depth"))
             )
             .on_conflict_do_update(
                 state.region_id,
@@ -439,7 +439,7 @@ async def test_iterate_keyed_and_try_advisory_xact_lock_attribution(pg_db: TestD
     seed_stmt = (
         pgd.select(Region)
         .where(Region.parent_region_id.is_null())
-        .columns(Region.region_id, pgd.lit(0))
+        .columns(Region.region_id, pgd.lit(0).alias("depth"))
         .tag("keyed.seed")
     )
 
