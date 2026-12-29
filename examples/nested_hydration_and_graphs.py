@@ -1,6 +1,7 @@
 # Explicit Nested Select.into(), 1-RTT Select.include() anti-Cartesian loading, and pool.json().
 
 import asyncio
+import json
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -80,6 +81,23 @@ class BookingWithFolio:
     payments: list[PaymentRef]
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BookingRef:
+    reference_code: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DormBookings:
+    code: str
+    bookings: list[BookingRef]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RegionPortfolio:
+    code: str
+    dormitories: list[DormBookings]
+
+
 async def nested_into_multi_hop_board(pool: pgd.Pool) -> None:
     # Explicit multi-hop JOIN + LEFT JOIN hydrated into nested __slots__ dataclasses in 1 RTT.
     # Zero implicit auto-joins, zero global state, and NULL-safe SubDto | None handling.
@@ -120,8 +138,8 @@ async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
     async with pool.trace() as tr:
         folios = await pool.all(
             pgd.select(Booking)
-            .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
-            .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
+            .include(pgd.include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),)))
+            .include(pgd.include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),)))
             .order_by(Booking.reference_code.asc())
             .into(BookingWithFolio)
         )
@@ -131,15 +149,23 @@ async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
     print(f"include ({tr.rtts} RTT, {tr.statement_count} stmt): {counts}")
     # => include (1 RTT, 1 stmt): FN-NH-001(c=3,p=2), FN-NH-002(c=1,p=0)
 
-    # 3. For API endpoints returning JSON directly, pool.json() serializes in PostgreSQL (1 RTT).
+    # 3. Nest pgd.include() arbitrarily deep and serialize straight in PostgreSQL via pool.json().
     async with pool.trace() as tr_json:
         payload = await pool.json(
-            pgd.select(Booking)
-            .columns(Booking.reference_code)
-            .order_by(Booking.reference_code.asc())
+            pgd.select(Region)
+            .include(
+                pgd.include(Dormitory, alias="dormitories", order_by=Dormitory.code.asc()).include(
+                    pgd.include(Booking, alias="bookings", order_by=Booking.reference_code.asc())
+                )
+            )
+            .order_by(Region.code.asc())
+            .into(RegionPortfolio)
         )
-    print(f"pool.json ({tr_json.rtts} RTT): {payload.decode()}")
-    # => pool.json (1 RTT): [{"reference_code":"FN-NH-001"}, {"reference_code":"FN-NH-002"}]
+    tree = json.loads(payload)
+    dorm_json = tree[0]["dormitories"][0]
+    refs = [b["reference_code"] for b in dorm_json["bookings"]]
+    print(f"pool.json ({tr_json.rtts} RTT): {tree[0]['code']} -> {dorm_json['code']} ({refs})")
+    # => pool.json (1 RTT): IBE -> LIS (['FN-NH-001', 'FN-NH-002'])
 
 
 async def setup(pool: pgd.Pool) -> None:

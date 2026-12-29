@@ -236,7 +236,9 @@ async def load_guests_with_reviews(pool: pgd.Pool) -> list[GuestWithReviews]:
     # Replaces `guest.reviews` lazy attributes: 1 RTT total, zero N+1, zero __dict__.
     return await pool.all(
         pgd.select(Guest)
-        .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        .include(
+            pgd.include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        )
         .order_by(Guest.guest_id.asc())
         .into(GuestWithReviews)
     )
@@ -388,7 +390,9 @@ async def query_ergonomics_examples(pool: pgd.Pool, guest_id: int) -> list[Guest
     q = (
         pgd.select(Guest)
         .columns(Guest.guest_id, Guest.species_type_id)
-        .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        .include(
+            pgd.include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        )
         .where(Guest.guest_id == guest_id)
         .into(GuestSpeciesReviewsDto)
     )
@@ -404,7 +408,9 @@ def test_query_ergonomics_snippet() -> None:
     q = (
         pgd.select(Guest)
         .columns(Guest.guest_id, Guest.species_type_id)
-        .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        .include(
+            pgd.include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        )
         .into(GuestSpeciesReviewsDto)
     )
     compiled = pgd.compile(q)

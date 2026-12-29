@@ -169,8 +169,8 @@ async def demonstrate_joins_and_include(pool: pgd.Pool) -> None:
     async with pool.trace() as tr:
         folios = await pool.all(
             pgd.select(Booking)
-            .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
-            .include(BookingGuest, alias="members")
+            .include(pgd.include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),)))
+            .include(pgd.include(BookingGuest, alias="members"))
             .order_by(Booking.reference_code.asc())
             .into(BookingFolio)
         )

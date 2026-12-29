@@ -165,7 +165,11 @@ async def test_or_default_filter_and_where_isolation_across_joins_and_includes(
         q = (
             pgd.select(Dormitory)
             .columns(Dormitory.dormitory_id, Dormitory.code)
-            .include(Room, alias="rooms", where=or_where, limit=lim, order_by=Room.number.asc())
+            .include(
+                pgd.include(
+                    Room, alias="rooms", where=or_where, limit=lim, order_by=Room.number.asc()
+                )
+            )
             .order_by(Dormitory.dormitory_id.asc())
             .into(_DormWithRooms)
         )
@@ -244,7 +248,9 @@ async def test_randomized_or_predicates_match_python_oracle(pg_db: TestDB) -> No
         q_inc = (
             pgd.select(Dormitory)
             .columns(Dormitory.dormitory_id, Dormitory.code)
-            .include(Room, alias="rooms", where=pred, limit=10, order_by=Room.number.asc())
+            .include(
+                pgd.include(Room, alias="rooms", where=pred, limit=10, order_by=Room.number.asc())
+            )
             .order_by(Dormitory.dormitory_id.asc())
             .into(_DormWithRooms)
         )

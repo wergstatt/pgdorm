@@ -29,6 +29,10 @@ from pgdorm.query._compile._compile_json_obj import (
     render_include_item_json,
     render_nested_plan_json,
 )
+from pgdorm.query._compile._compile_nested_inc import (
+    NestedIncludeEmitCtx,
+    emit_nested_include_ctes,
+)
 from pgdorm.query._compile._compile_select import (
     _emit_plain_select,
     reverse_order_spec,
@@ -36,6 +40,7 @@ from pgdorm.query._compile._compile_select import (
     validate_unordered_limit,
 )
 from pgdorm.query._compile._compile_select_inc import (
+    _append_base_cte_blocks,
     _build_inc_base_projections,
     _build_remapped_order_by,
     _distinct_needs_lateral_fallback,
@@ -434,13 +439,36 @@ def _render_base_cte_sql(
 
 def _emit_include_ctes_and_joins(
     ctx: _JsonEmitCtx,
-    sel: Select[object],
+    effective_slots: Sequence[tuple[IncludeSpec, NestedIncludeSlot]],
     used: set[str],
     cte_blocks: list[str],
+    *,
+    parent_rid_col: str | None = None,
 ) -> tuple[dict[str, str], list[str]]:
     inc_expr_map: dict[str, str] = {}
     outer_joins: list[str] = []
-    for idx, (inc, slot) in enumerate(_effective_include_slots(sel)):
+    nested_ctx = NestedIncludeEmitCtx(
+        writer=ctx.writer,
+        used_names=used,
+        cte_blocks=cte_blocks,
+        unfiltered=ctx.unfiltered,
+        json_mode=True,
+        include_secrets=ctx.include_secrets,
+    )
+    for idx, (inc, slot) in enumerate(effective_slots):
+        if slot.packed_record:
+            c_join, c_expr = emit_nested_include_ctes(
+                nested_ctx,
+                inc,
+                slot,
+                parent_cte=ctx.base_cte,
+                parent_col_map=ctx.base_col_map,
+                parent_rid_col=parent_rid_col,
+                prefix=f"_c{idx}",
+            )
+            inc_expr_map[inc.alias] = c_expr
+            outer_joins.append(c_join)
+            continue
         child_alias = _pick_unique_alias(f"_c{idx}", used)
         inc_expr_map[inc.alias] = f"coalesce({quote_ident(child_alias)}.items, '[]'::json)"
         if inc.on_expr is None and inc.limit is None:
@@ -450,6 +478,62 @@ def _emit_include_ctes_and_joins(
         else:
             outer_joins.append(_render_lateral_json_join(ctx, inc, slot, child_alias))
     return inc_expr_map, outer_joins
+
+
+def _build_nested_json_ctes(
+    writer: SqlWriter,
+    sel: Select[object],
+    base_cte: str,
+    used: set[str],
+    cte_blocks: list[str],
+    *,
+    flags: tuple[bool, bool, bool],
+) -> tuple[dict[str, str], list[str], list[str]]:
+    allow_seq, unfiltered, include_secrets = flags
+    if _distinct_needs_lateral_fallback(sel):
+        if any(inc.children for inc in sel.includes):
+            raise QueryBuildError(
+                "SELECT DISTINCT with nested includes requires projecting the parent join key"
+            )
+        base_cte_sql, inc_expr_map, col_map = build_distinct_lateral_cte(
+            writer,
+            sel,
+            base_cte,
+            _emit_plain_select,
+            _effective_include_slots(sel),
+            lambda pfx: _pick_unique_alias(pfx, used),
+            flags=flags,
+        )
+        remapped_obs = [
+            mapped
+            for spec in sel.order_by_specs
+            if (mapped := _find_mapped_order_col(spec, col_map, base_cte)) is not None
+        ]
+        cte_blocks.append(base_cte_sql)
+        return inc_expr_map, [], remapped_obs
+    effective_slots = _effective_include_slots(sel)
+    needs_rid = any(slot.packed_record and inc.on_expr is not None for inc, slot in effective_slots)
+    base_projs, base_col_map = _build_inc_base_projections(sel)
+    remapped_obs = _build_remapped_order_by(sel, base_projs, base_col_map, base_cte)
+    base_sql = _render_base_cte_sql(
+        writer, sel, base_projs, allow_seq=allow_seq, unfiltered=unfiltered
+    )
+    _append_base_cte_blocks(cte_blocks, used, base_cte, base_sql, needs_rid=needs_rid)
+    ctx = _JsonEmitCtx(
+        writer=writer,
+        base_cte=base_cte,
+        base_col_map=base_col_map,
+        unfiltered=unfiltered,
+        include_secrets=include_secrets,
+    )
+    inc_expr_map, outer_joins = _emit_include_ctes_and_joins(
+        ctx,
+        effective_slots,
+        used,
+        cte_blocks,
+        parent_rid_col="_pgd_rid" if needs_rid else None,
+    )
+    return inc_expr_map, outer_joins, remapped_obs
 
 
 def _compile_nested_select_json(
@@ -489,38 +573,14 @@ def _compile_nested_select_json(
         cte_blocks.append(
             render_cte_list(writer, all_ctes, render_stmt_recursive).removeprefix("WITH ")
         )
-    if _distinct_needs_lateral_fallback(sel):
-        base_cte_sql, inc_expr_map, col_map = build_distinct_lateral_cte(
-            writer,
-            sel,
-            base_cte,
-            _emit_plain_select,
-            _effective_include_slots(sel),
-            lambda pfx: _pick_unique_alias(pfx, used),
-            flags=(allow_seq, unfiltered, include_secrets),
-        )
-        remapped_obs = [
-            mapped
-            for spec in sel.order_by_specs
-            if (mapped := _find_mapped_order_col(spec, col_map, base_cte)) is not None
-        ]
-        cte_blocks.append(base_cte_sql)
-        outer_joins: list[str] = []
-    else:
-        base_projs, base_col_map = _build_inc_base_projections(sel)
-        remapped_obs = _build_remapped_order_by(sel, base_projs, base_col_map, base_cte)
-        base_sql = _render_base_cte_sql(
-            writer, sel, base_projs, allow_seq=allow_seq, unfiltered=unfiltered
-        )
-        cte_blocks.append(format_cte_block(base_cte, base_sql, materialized=True))
-        ctx = _JsonEmitCtx(
-            writer=writer,
-            base_cte=base_cte,
-            base_col_map=base_col_map,
-            unfiltered=unfiltered,
-            include_secrets=include_secrets,
-        )
-        inc_expr_map, outer_joins = _emit_include_ctes_and_joins(ctx, sel, used, cte_blocks)
+    inc_expr_map, outer_joins, remapped_obs = _build_nested_json_ctes(
+        writer,
+        sel,
+        base_cte,
+        used,
+        cte_blocks,
+        flags=(allow_seq, unfiltered, include_secrets),
+    )
     root_obj = render_nested_plan_json(
         plan, base_cte, inc_expr_map, sel.explicit_columns, include_secrets=include_secrets
     )

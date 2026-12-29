@@ -11,6 +11,7 @@ from pgdorm.model import (
     ExprBase,
     ExprNode,
     OrderSpec,
+    QueryBuildError,
     TableAlias,
     TableInfo,
     TypeTableAlias,
@@ -36,6 +37,11 @@ from pgdorm.query._compile._compile_includes import (
     include_agg_select,
     lint_include_specs,
     render_include_join_and_selects,
+)
+from pgdorm.query._compile._compile_nested_inc import (
+    NestedIncludeEmitCtx,
+    emit_nested_include_ctes,
+    pick_unique_cte,
 )
 from pgdorm.query._compile._sql_fmt import Sql, SqlJoin, format_cte_block, render_sql_template
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
@@ -196,6 +202,35 @@ def _col_owner_key(col: ColBase) -> tuple[str, str]:
     return owner, col.name
 
 
+def _default_include_slot(inc: IncludeSpec, *, ancestor_packed: bool = False) -> NestedIncludeSlot:
+    tbl = unwrap_table_cls(inc.target)
+    meta = tbl.__pg_meta__
+    cols = list(meta.columns.keys())
+    if meta.optimistic_lock and "xmin" not in cols:
+        cols.append("xmin")
+    packed = ancestor_packed or bool(inc.children)
+    child_slots = tuple(_default_include_slot(c, ancestor_packed=True) for c in inc.children)
+    return NestedIncludeSlot(
+        field_name=inc.alias,
+        alias=inc.alias,
+        elem_cls=tbl,
+        col_indices=(),
+        col_names=tuple(cols),
+        row_wrapped_cols=(
+            ()
+            if packed
+            else tuple(
+                i
+                for i, c in enumerate(cols)
+                if c in meta.columns and meta.columns[c].pg_type.endswith("[]")
+            )
+        ),
+        children=child_slots,
+        field_order=(*cols, *(c.field_name for c in child_slots)),
+        packed_record=packed,
+    )
+
+
 def _effective_include_slots(
     sel: Select[object],
 ) -> list[tuple[IncludeSpec, NestedIncludeSlot]]:
@@ -208,28 +243,7 @@ def _effective_include_slots(
     for inc in sel.includes:
         if inc.alias in bound:
             continue
-        tbl = unwrap_table_cls(inc.target)
-        meta = tbl.__pg_meta__
-        cols = list(meta.columns.keys())
-        if meta.optimistic_lock and "xmin" not in cols:
-            cols.append("xmin")
-        pairs.append(
-            (
-                inc,
-                NestedIncludeSlot(
-                    field_name=inc.alias,
-                    alias=inc.alias,
-                    elem_cls=tbl,
-                    col_indices=(),
-                    col_names=tuple(cols),
-                    row_wrapped_cols=tuple(
-                        i
-                        for i, c in enumerate(cols)
-                        if c in meta.columns and meta.columns[c].pg_type.endswith("[]")
-                    ),
-                ),
-            )
-        )
+        pairs.append((inc, _default_include_slot(inc)))
     return pairs
 
 
@@ -322,23 +336,32 @@ def _render_distinct_lateral_select(
         writer.qualify_cols = prev_qual
 
 
-def compile_select_with_includes(
+def _append_base_cte_blocks(
+    cte_blocks: list[str],
+    used: set[str],
+    base_cte: str,
+    base_sql: str,
+    *,
+    needs_rid: bool,
+) -> None:
+    if needs_rid:
+        raw_cte = pick_unique_cte(f"{base_cte}_raw", used)
+        cte_blocks.append(format_cte_block(raw_cte, base_sql))
+        rid_sql = f"SELECT {raw_cte}.*, row_number() OVER () AS _pgd_rid\nFROM {raw_cte}"
+        cte_blocks.append(format_cte_block(base_cte, rid_sql, materialized=True))
+    else:
+        cte_blocks.append(format_cte_block(base_cte, base_sql, materialized=True))
+
+
+def _render_inc_base_sql(
     writer: SqlWriter,
     sel: Select[object],
+    base_projs: list[tuple[object, str]],
     emit_plain: Callable[..., str],
     *,
     allow_seq: bool,
     unfiltered: bool,
 ) -> str:
-    """Lower `Select.include(...)` to materialized base CTE + aggregate joins."""
-    lint_include_specs(sel.includes, allow_seq_scan=allow_seq)
-    if _distinct_needs_lateral_fallback(sel):
-        return _render_distinct_lateral_select(
-            writer, sel, emit_plain, allow_seq=allow_seq, unfiltered=unfiltered
-        )
-    base_cte = _pick_base_cte_name(sel)
-    base_projs, base_col_map = _build_inc_base_projections(sel)
-    remapped_obs = _build_remapped_order_by(sel, base_projs, base_col_map, base_cte)
     base_items = tuple(
         item.inner.alias(cname)
         if isinstance(item, AliasedExpr)
@@ -359,7 +382,7 @@ def compile_select_with_includes(
     if bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins):
         writer.qualify_cols = True
     try:
-        base_sql = emit_plain(
+        return emit_plain(
             writer,
             base_sel,
             exists_mode=False,
@@ -370,21 +393,89 @@ def compile_select_with_includes(
         )
     finally:
         writer.qualify_cols = prev_qual
-    outer_cols: list[str] = []
-    for i, item in enumerate(sel.explicit_columns):
-        if isinstance(item, AliasedExpr):
-            outer_cols.append(f"{base_cte}._c{i} AS {quote_ident(item.name)}")
-        else:
-            outer_cols.append(f"{base_cte}._c{i}")
+
+
+def _emit_outer_include_joins(
+    nested_ctx: NestedIncludeEmitCtx,
+    effective_slots: list[tuple[IncludeSpec, NestedIncludeSlot]],
+    base_col_map: dict[tuple[str, str], str],
+    *,
+    base_cte: str,
+    needs_rid: bool,
+) -> tuple[list[str], list[str]]:
     inc_joins: list[str] = []
-    for inc, slot in _effective_include_slots(sel):
-        j_sql, j_cols = render_include_join_and_selects(
-            writer, inc, slot, base_col_map, base_cte=base_cte, unfiltered=unfiltered
+    inc_cols: list[str] = []
+    for idx, (inc, slot) in enumerate(effective_slots):
+        if slot.packed_record:
+            j_sql, j_expr = emit_nested_include_ctes(
+                nested_ctx,
+                inc,
+                slot,
+                parent_cte=base_cte,
+                parent_col_map=base_col_map,
+                parent_rid_col="_pgd_rid" if needs_rid else None,
+                prefix=f"_inc_{idx}",
+            )
+            inc_joins.append(j_sql)
+            inc_cols.append(j_expr)
+        else:
+            j_sql, j_cols = render_include_join_and_selects(
+                nested_ctx.writer,
+                inc,
+                slot,
+                base_col_map,
+                base_cte=base_cte,
+                unfiltered=nested_ctx.unfiltered,
+            )
+            inc_joins.append(j_sql)
+            inc_cols.extend(j_cols)
+    return inc_joins, inc_cols
+
+
+def compile_select_with_includes(
+    writer: SqlWriter,
+    sel: Select[object],
+    emit_plain: Callable[..., str],
+    *,
+    allow_seq: bool,
+    unfiltered: bool,
+) -> str:
+    """Lower `Select.include(...)` to materialized base CTE + aggregate joins."""
+    lint_include_specs(sel.includes, allow_seq_scan=allow_seq)
+    if _distinct_needs_lateral_fallback(sel):
+        if any(inc.children for inc in sel.includes):
+            raise QueryBuildError(
+                "SELECT DISTINCT with nested includes requires projecting the parent join key"
+            )
+        return _render_distinct_lateral_select(
+            writer, sel, emit_plain, allow_seq=allow_seq, unfiltered=unfiltered
         )
-        inc_joins.append(j_sql)
-        outer_cols.extend(j_cols)
+    base_cte = _pick_base_cte_name(sel)
+    base_projs, base_col_map = _build_inc_base_projections(sel)
+    remapped_obs = _build_remapped_order_by(sel, base_projs, base_col_map, base_cte)
+    base_sql = _render_inc_base_sql(
+        writer, sel, base_projs, emit_plain, allow_seq=allow_seq, unfiltered=unfiltered
+    )
+    outer_cols = [
+        f"{base_cte}._c{i} AS {quote_ident(item.name)}"
+        if isinstance(item, AliasedExpr)
+        else f"{base_cte}._c{i}"
+        for i, item in enumerate(sel.explicit_columns)
+    ]
+    effective_slots = _effective_include_slots(sel)
+    needs_rid = any(slot.packed_record and inc.on_expr is not None for inc, slot in effective_slots)
+    used_names: set[str] = {base_cte, *_outer_source_aliases(sel)}
+    cte_blocks: list[str] = []
+    _append_base_cte_blocks(cte_blocks, used_names, base_cte, base_sql, needs_rid=needs_rid)
+    nested_ctx = NestedIncludeEmitCtx(
+        writer=writer, used_names=used_names, cte_blocks=cte_blocks, unfiltered=unfiltered
+    )
+    inc_joins, inc_cols = _emit_outer_include_joins(
+        nested_ctx, effective_slots, base_col_map, base_cte=base_cte, needs_rid=needs_rid
+    )
+    outer_cols.extend(inc_cols)
     outer_lines = [
-        f"WITH {format_cte_block(base_cte, base_sql, materialized=True)}",
+        "WITH " + ",\n".join(cte_blocks),
         render_sql_template(t"SELECT {SqlJoin(outer_cols)}\nFROM {Sql(base_cte)}"),
         *inc_joins,
     ]

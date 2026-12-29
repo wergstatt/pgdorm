@@ -174,7 +174,7 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     class _BookingOnly:
         booking_id: int
 
-    q_inc_unbound = pgd.select(Booking).include(Payment).into(_BookingOnly)
+    q_inc_unbound = pgd.select(Booking).include(pgd.include(Payment)).into(_BookingOnly)
     assert "array_agg(payment.payment_id) AS _a0" in pgd.compile(q_inc_unbound).sql
 
     # Nested optimistic_lock=True table & include() both project system `xmin`
@@ -195,10 +195,14 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     sql_nested = pgd.compile(pgd.select(Dormitory).join(FrontDeskNote).into(_DormWithNote)).sql
     assert "front_desk_note.xmin" in sql_nested
     sql_inc = pgd.compile(
-        pgd.select(Dormitory).include(FrontDeskNote, alias="notes").into(_DormWithNotes)
+        pgd.select(Dormitory)
+        .include(pgd.include(FrontDeskNote, alias="notes"))
+        .into(_DormWithNotes)
     ).sql
     assert "front_desk_note.xmin" in sql_inc
-    sql_inc_unbound = pgd.compile(pgd.select(Dormitory).include(FrontDeskNote).into(_DormOnly)).sql
+    sql_inc_unbound = pgd.compile(
+        pgd.select(Dormitory).include(pgd.include(FrontDeskNote)).into(_DormOnly)
+    ).sql
     assert "front_desk_note.xmin" in sql_inc_unbound
 
 

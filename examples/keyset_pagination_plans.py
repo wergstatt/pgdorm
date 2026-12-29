@@ -78,7 +78,7 @@ async def nested_rooms_with_include(pool: pgd.Pool) -> None:
     # Select.include() hydrates nested 1:N child collections in 1 RTT without Cartesian row bloat.
     q_inc = (
         pgd.select(Dormitory)
-        .include(Room, alias="rooms", order_by=Room.number.asc())
+        .include(pgd.include(Room, alias="rooms", order_by=Room.number.asc()))
         .where(Dormitory.code == "LIS")
         .into(DormWithRooms)
         .tag("examples.dorm_include_rooms")

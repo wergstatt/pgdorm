@@ -441,10 +441,12 @@ async def test_server_json_include_unprojected_on_and_distinct_parity(dorm_db: T
     on_unproj_q = (
         pgd.select(Booking)
         .include(
-            Charge,
-            alias="charges",
-            on=(Charge.booking_id == Booking.booking_id) & (Booking.dormitory_id > 0),
-            order_by=(Charge.charge_id.asc(),),
+            pgd.include(
+                Charge,
+                alias="charges",
+                on=(Charge.booking_id == Booking.booking_id) & (Booking.dormitory_id > 0),
+                order_by=(Charge.charge_id.asc(),),
+            )
         )
         .order_by(Booking.booking_id.asc())
         .into(_BookingOnUnproj)
@@ -491,7 +493,7 @@ async def test_server_json_include_unprojected_on_and_distinct_parity(dorm_db: T
         pgd.select(Dormitory)
         .distinct()
         .where(Dormitory.city == "DupCity")
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .order_by(Dormitory.city.asc())
         .into(_DormCityRooms)
     )

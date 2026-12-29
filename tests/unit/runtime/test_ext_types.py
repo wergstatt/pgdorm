@@ -245,7 +245,9 @@ def test_compile_result_meta_branches_and_ddl_helpers() -> None:
     assert q_flat.str_result_cols == (1,)
 
     q_nested = compile_ast_statement(
-        pgd.select(Region).include(Dormitory, alias="dormitories").into(_NestedRegionDto)
+        pgd.select(Region)
+        .include(pgd.include(Dormitory, alias="dormitories"))
+        .into(_NestedRegionDto)
     )
     assert 1 in q_nested.str_result_cols
 
@@ -322,7 +324,9 @@ def test_compile_result_meta_branches_and_ddl_helpers() -> None:
 
     # 9. PostGIS include() and pgvector Vector3/HNSW compilation invariants
     q_gis = compile_ast_statement(
-        pgd.select(GisZone).include(GisLandmark, alias="landmarks").into(GisZoneWithLandmarks)
+        pgd.select(GisZone)
+        .include(pgd.include(GisLandmark, alias="landmarks"))
+        .into(GisZoneWithLandmarks)
     )
     assert "AS TEXT)" in q_gis.sql
     q_vec = compile_ast_statement(

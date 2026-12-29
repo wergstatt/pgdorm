@@ -365,11 +365,13 @@ def test_extract_wrappers_joins_merge_and_sugar_edge_cases() -> None:
     # include() 1:N with where= and M:N through= (both with and without where=)
     from tests.test_support.dorm import BookingGuest
 
+    _inc = pgd.include
     inc_probe = prepare_coverage_probe(
-        pgd.select(Booking)
-        .include(Guest, through=BookingGuest, alias="companions", where=Guest.peanut_points > 0)
-        .include(Guest, through=BookingGuest, alias="all_companions")
-        .include(BookingGuest, alias="bg_rows", where=BookingGuest.guest_id > 0)
+        pgd.select(Booking).include(
+            _inc(Guest, through=BookingGuest, alias="companions", where=Guest.peanut_points > 0),
+            _inc(Guest, through=BookingGuest, alias="all_companions"),
+            _inc(BookingGuest, alias="bg_rows", where=BookingGuest.guest_id > 0),
+        )
     )
     assert inc_probe.probe_sql is not None
     assert "booking_guest" in inc_probe.probe_sql
@@ -750,23 +752,19 @@ def test_remaining_compiler_branch_edge_cases() -> None:
     niladic = Expr(FuncNode(name="current_date", args=(), niladic=True))
     assert check_probe_safety(pgd.select(Guest).where(niladic == Guest.created_at)) is None
     assert check_probe_safety(pgd.select(Guest).where(Guest.email.like("%a%"))) is None
-    assert (
-        check_probe_safety(pgd.select(Guest).where(pgd.func.ts_debug(Guest.email) > 0))
-        == "set_returning_expr:ts_debug"
-    )
-    assert check_probe_safety(pgd.select(Guest).group_by(pgd.func.random())) is not None
-    m_vol = (
+    srf_q = pgd.select(Guest).where(pgd.func.ts_debug(Guest.email) > 0)
+    assert check_probe_safety(srf_q) == "set_returning_expr:ts_debug"
+    bad_wcte = pgd.cte("bw", pgd.select(Region).columns(Region.code).where(pgd.func.random() > 0))
+    for unsafe_q in (
+        pgd.select(Guest).group_by(pgd.func.random()),
         pgd.merge(Guest)
         .using(Guest)
         .on(Guest.email)
-        .when_matched_delete(where=pgd.func.random() > 0)
-    )
-    assert check_probe_safety(m_vol) is not None
-    bad_wcte = pgd.cte("bw", pgd.select(Region).columns(Region.code).where(pgd.func.random() > 0))
-    del_u = pgd.delete(Region).using(bad_wcte).where(Region.code == bad_wcte.col("code"))
-    assert check_probe_safety(del_u) is not None
-    w_del = pgd.with_(bad_wcte, query=pgd.delete(Region).where(Region.code == "X"))
-    assert check_probe_safety(w_del) is not None
+        .when_matched_delete(where=pgd.func.random() > 0),
+        pgd.delete(Region).using(bad_wcte).where(Region.code == bad_wcte.col("code")),
+        pgd.with_(bad_wcte, query=pgd.delete(Region).where(Region.code == "X")),
+    ):
+        assert check_probe_safety(unsafe_q) is not None
     _emit_query_probes(None, st, SqlWriter(), NullContext(), [], _render_subquery_cb)
 
     # 8. _coverage_subquery: sourceless Select, unqualified ColNode, SetOp subq payloads
@@ -787,13 +785,12 @@ def test_remaining_compiler_branch_edge_cases() -> None:
             Expr(SubqueryNode(payload=s_setop)) == "EU",
         ),
     )
-    w_sub = SqlWriter(subquery_renderer=_render_subquery_cb)
     emit_correlated_select_probe(
         sub_with_nested_setop,
         outer_from="core.dormitory",
         outer_guard=None,
         state=st,
-        writer=w_sub,
+        writer=SqlWriter(subquery_renderer=_render_subquery_cb),
         ctx=NullContext(),
         parts=[],
         from_builder=lambda _s, _w: "ops.room",

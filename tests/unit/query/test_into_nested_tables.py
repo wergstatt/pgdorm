@@ -332,7 +332,7 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
 
     q_inc = (
         pgd.select(MemberProfile)
-        .include(MemberProfileNote, alias="notes")
+        .include(pgd.include(MemberProfileNote, alias="notes"))
         .into(_ProfileWithNotesModel)
     )
     inc_target = hydration_target(q_inc)

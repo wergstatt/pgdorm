@@ -205,8 +205,8 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
     async with dorm_db.trace() as tr_inc:
         folios = await dorm_db.all(
             pgd.select(Booking)
-            .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
-            .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
+            .include(pgd.include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),)))
+            .include(pgd.include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),)))
             .order_by(Booking.reference_code.asc())
             .into(_BookingWithFolioDto)
         )

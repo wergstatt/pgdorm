@@ -131,9 +131,11 @@ _PREP_CHARGE = pgd.prepare(
 _BOOKINGS_WITH_CHARGES_STMT = (
     pgd.select(CheckoutBooking)
     .include(
-        CheckoutCharge,
-        alias="charges",
-        order_by=(CheckoutCharge.checkout_charge_id.asc(),),
+        pgd.include(
+            CheckoutCharge,
+            alias="charges",
+            order_by=(CheckoutCharge.checkout_charge_id.asc(),),
+        )
     )
     .order_by(CheckoutBooking.checkout_booking_id.asc())
 )

@@ -84,7 +84,9 @@ async def relational_review_tags(pool: pgd.Pool) -> None:
     async with pool.trace() as tr:
         reviews = await pool.all(
             pgd.select(GuestReview)
-            .include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
+            .include(
+                pgd.include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
+            )
             .where(GuestReview.score >= Decimal("80.00"))
             .order_by(GuestReview.guest_review_id.asc())
             .into(TaggedReview)

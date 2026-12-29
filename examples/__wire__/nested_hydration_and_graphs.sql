@@ -52,9 +52,37 @@ ORDER BY _pgd_inc_base._c1 ASC
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)
-FROM (
-  SELECT reference_code
-  FROM desk.booking
-  ORDER BY reference_code ASC
-) AS _pgdorm_j
+WITH _p AS MATERIALIZED (
+  SELECT code AS _c0, region_id AS _c1
+  FROM core.region
+),
+_c0_r AS MATERIALIZED (
+  SELECT dormitory.region_id AS _pk0, dormitory.code AS _s0, dormitory.dormitory_id AS _x1
+  FROM core.dormitory AS dormitory
+  WHERE dormitory.region_id = ANY (ARRAY (
+    SELECT _p._c1
+    FROM _p
+  ))
+),
+_c0_0_r AS MATERIALIZED (
+  SELECT booking.dormitory_id AS _pk0, booking.reference_code AS _s0
+  FROM desk.booking AS booking
+  WHERE booking.dormitory_id = ANY (ARRAY (
+    SELECT DISTINCT _c0_r._x1
+    FROM _c0_r
+  ))
+),
+_c0_0_a AS (
+  SELECT _c0_0_r._pk0 AS _k0, json_agg(json_build_object('reference_code', _c0_0_r._s0) ORDER BY _c0_0_r._s0 ASC) AS items
+  FROM _c0_0_r
+  GROUP BY _c0_0_r._pk0
+),
+_c0_a AS (
+  SELECT _c0_r._pk0 AS _k0, json_agg(json_build_object('code', _c0_r._s0, 'bookings', coalesce(_c0_0_a.items, '[]'::json)) ORDER BY _c0_r._s0 ASC) AS items
+  FROM _c0_r
+  LEFT JOIN _c0_0_a ON _c0_0_a._k0 = _c0_r._x1
+  GROUP BY _c0_r._pk0
+)
+SELECT coalesce(json_agg(json_build_object('code', _p._c0, 'dormitories', coalesce(_c0_a.items, '[]'::json)) ORDER BY _p._c0 ASC), '[]'::json)
+FROM _p
+LEFT JOIN _c0_a ON _c0_a._k0 = _p._c1

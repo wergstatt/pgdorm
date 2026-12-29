@@ -98,17 +98,31 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
 
     q_graph = (
         pgd.select(Booking)
-        .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
-        .include(Payment, alias="top_payment", order_by=Payment.amount.desc(), limit=1)
-        .include(Payment, alias="pay_kw", order_by=Payment.payment_id.asc())
-        .include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc())
-        .include(Guest, through=BookingGuest, alias="comp_dc", order_by=Guest.first_name.asc())
-        .include(Guest, through=BookingGuest, alias="comp_nt", order_by=Guest.first_name.asc())
+        .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc()))
+        .include(pgd.include(Payment, alias="top_payment", order_by=Payment.amount.desc(), limit=1))
+        .include(pgd.include(Payment, alias="pay_kw", order_by=Payment.payment_id.asc()))
         .include(
-            SpeciesType,
-            alias="species_list",
-            on=SpeciesType.pk == SpeciesType.SAVANNA,
-            order_by=SpeciesType.pk.asc(),
+            pgd.include(
+                Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc()
+            )
+        )
+        .include(
+            pgd.include(
+                Guest, through=BookingGuest, alias="comp_dc", order_by=Guest.first_name.asc()
+            )
+        )
+        .include(
+            pgd.include(
+                Guest, through=BookingGuest, alias="comp_nt", order_by=Guest.first_name.asc()
+            )
+        )
+        .include(
+            pgd.include(
+                SpeciesType,
+                alias="species_list",
+                on=SpeciesType.pk == SpeciesType.SAVANNA,
+                order_by=SpeciesType.pk.asc(),
+            )
         )
         .order_by(Booking.reference_code.asc())
         .into(_BookingGraph)
@@ -152,7 +166,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
 
     room_rows = await dorm_db.all(
         pgd.select(Room)
-        .include(CleaningTask, alias="tasks", order_by=CleaningTask.task_id.asc())
+        .include(pgd.include(CleaningTask, alias="tasks", order_by=CleaningTask.task_id.asc()))
         .where(Room.room_id == r1.room_id)
         .into(_RoomWithTasks)
     )
@@ -178,7 +192,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
 
     dorm_rows = await dorm_db.all(
         pgd.select(Dormitory)
-        .include(Booking, alias="bookings", order_by=Booking.reference_code.asc())
+        .include(pgd.include(Booking, alias="bookings", order_by=Booking.reference_code.asc()))
         .where(Dormitory.dormitory_id == dorm.dormitory_id)
         .into(_DormWithBookings)
     )
@@ -225,7 +239,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
 
     reg_rows = await dorm_db.all(
         pgd.select(Region)
-        .include(Dormitory, alias="dorms", order_by=Dormitory.code.asc())
+        .include(pgd.include(Dormitory, alias="dorms", order_by=Dormitory.code.asc()))
         .where(Region.region_id == reg.region_id)
         .into(_RegionWithDorms)
     )
@@ -246,9 +260,9 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
 
     full_dorm = await dorm_db.one(
         pgd.select(Dormitory)
-        .include(Room, alias="rooms", order_by=Room.number.asc())
-        .include(DoorEvent, alias="events", order_by=DoorEvent.scanned_at.asc())
-        .include(Booking, alias="bookings", order_by=Booking.reference_code.asc())
+        .include(pgd.include(Room, alias="rooms", order_by=Room.number.asc()))
+        .include(pgd.include(DoorEvent, alias="events", order_by=DoorEvent.scanned_at.asc()))
+        .include(pgd.include(Booking, alias="bookings", order_by=Booking.reference_code.asc()))
         .where(Dormitory.dormitory_id == dorm.dormitory_id)
         .into(_DormFullGraph)
     )

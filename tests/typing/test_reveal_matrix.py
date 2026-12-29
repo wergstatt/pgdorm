@@ -344,9 +344,9 @@ def check_positive_type_reveals(
 
     q_inc = (
         pgd.select(Booking)
-        .include(Payment, alias="payments", order_by=Payment.payment_id.asc(), limit=5)
-        .include(Payment, alias="payment_dtos")
-        .include(Guest, through=BookingGuest, alias="companions")
+        .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc(), limit=5))
+        .include(pgd.include(Payment, alias="payment_dtos"))
+        .include(pgd.include(Guest, through=BookingGuest, alias="companions"))
     )
     assert_type(q_inc, pgt.Select[Booking])
     assert_type(q_inc.into(_BookingIncluded), pgt.Select[_BookingIncluded])

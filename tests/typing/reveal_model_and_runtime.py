@@ -247,7 +247,7 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         _q_proj_inc = (
             pgd.select(Dormitory)
             .columns(Dormitory.dormitory_id, Dormitory.name)
-            .include(Room, alias="rooms")
+            .include(pgd.include(Room, alias="rooms"))
             .into(_DormRoomsDto)
         )
         assert_type(_q_proj_inc, pgt.Select[_DormRoomsDto])

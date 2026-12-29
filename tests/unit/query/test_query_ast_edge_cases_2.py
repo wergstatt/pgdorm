@@ -308,10 +308,10 @@ def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
         pgd.select(Guest).join_cte(c, on=123)  # ty: ignore[invalid-argument-type]
 
     # _select_include.py: fallback when parent table 0 has no FK to through, and bad order_by
-    q_inc = pgd.select(Dormitory).join(Room).include(Booking, through=RoomAssignment)
+    q_inc = pgd.select(Dormitory).join(Room).include(pgd.include(Booking, through=RoomAssignment))
     assert len(q_inc.includes) == 1
     with pytest.raises(pgd.errors.QueryBuildError, match="include\\(order_by="):
-        pgd.select(Dormitory).include(Room, order_by=123)  # ty: ignore[invalid-argument-type]
+        pgd.select(Dormitory).include(pgd.include(Room, order_by=123))  # ty: ignore[invalid-argument-type]
 
 
 def test_joins_into_bindings_and_resolver_edge_cases() -> None:
@@ -409,7 +409,7 @@ def test_joins_into_bindings_and_resolver_edge_cases() -> None:
             pgd.select(Dormitory)
             .left_join(Room)
             .columns(Room.number)
-            .include(Rate, alias="rates")
+            .include(pgd.include(Rate, alias="rates"))
             .into(_OuterIncDto)
         )
 
@@ -422,7 +422,7 @@ def test_joins_into_bindings_and_resolver_edge_cases() -> None:
         (
             pgd.select(Dormitory)
             .columns(Dormitory.dormitory_id)
-            .include(Room, alias="rooms")
+            .include(pgd.include(Room, alias="rooms"))
             .into(_MissingIncDto)
         )
 
@@ -439,8 +439,8 @@ def test_joins_into_bindings_and_resolver_edge_cases() -> None:
     with pytest.raises(pgd.errors.QueryBuildError, match="ambiguously matches multiple includes"):
         (
             pgd.select(Dormitory)
-            .include(Room, alias="r_one")
-            .include(Room, alias="r_two")
+            .include(pgd.include(Room, alias="r_one"))
+            .include(pgd.include(Room, alias="r_two"))
             .into(_AmbigIncDto)
         )
 

@@ -63,8 +63,8 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     async with dorm_seeded.pool.trace() as tr_inc:
         loaded = await dorm_seeded.pool.all(
             pgd.select(Dormitory)
-            .include(Room, alias="rooms", order_by=(Room.number.asc(),))
-            .include(Booking, alias="bookings", order_by=(Booking.booking_id.asc(),))
+            .include(pgd.include(Room, alias="rooms", order_by=(Room.number.asc(),)))
+            .include(pgd.include(Booking, alias="bookings", order_by=(Booking.booking_id.asc(),)))
             .where(Dormitory.code.in_any(["LIS", "OPO"]))
             .order_by(Dormitory.dormitory_id.asc())
             .into(DormWithChildren)
@@ -78,7 +78,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     # Filtered child include + empty-parent result
     f_loaded = await dorm_seeded.pool.all(
         pgd.select(Dormitory)
-        .include(Room, alias="floor1", where=Room.floor == 1)
+        .include(pgd.include(Room, alias="floor1", where=Room.floor == 1))
         .where(Dormitory.dormitory_id == lis.dormitory_id)
         .into(DormWithFloor1)
     )
@@ -86,8 +86,8 @@ async def test_include_single_rtt_empty_and_explain_helpers(
 
     empty = await dorm_seeded.pool.all(
         pgd.select(Dormitory)
-        .include(Room, alias="rooms")
-        .include(Booking, alias="bookings")
+        .include(pgd.include(Room, alias="rooms"))
+        .include(pgd.include(Booking, alias="bookings"))
         .where(Dormitory.code == "NONE")
         .into(DormWithChildren)
     )
@@ -142,7 +142,9 @@ async def test_include_single_rtt_empty_and_explain_helpers(
     async with dorm_db.trace() as tr_tags:
         tagged = await dorm_db.all(
             pgd.select(GuestReview)
-            .include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
+            .include(
+                pgd.include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
+            )
             .where(GuestReview.guest_review_id == review.guest_review_id)
             .into(ReviewWithTags)
         )

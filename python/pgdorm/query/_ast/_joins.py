@@ -1,13 +1,15 @@
 """Join AST nodes, FK resolution, USING-collision detection, and index-coverage linting."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pgdorm.enums import AsofDirection, JoinKind, LateralJoinKind
 from pgdorm.model import (
+    BoolPredicate,
     ColBase,
     ExprBase,
     OrderSpec,
+    QueryBuildError,
     ResolvedForeignKey,
     ResolvedIndex,
     Table,
@@ -103,6 +105,61 @@ class KnnJoinSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class IncludeBuilder:
+    """Composable 1:N or M:N child-collection tree passed to `Select.include(...)`."""
+
+    target: AnyTableLike
+    alias: str | None = None
+    through: AnyTableLike | None = None
+    via: ColBase | Sequence[ColBase] | None = None
+    on: BoolPredicate | None = None
+    where: BoolPredicate | None = None
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None
+    limit: int | None = None
+    children: tuple[IncludeBuilder, ...] = ()
+
+    def include(self, *children: IncludeBuilder) -> IncludeBuilder:
+        """Attach one or more nested child `pg.include(...)` specs under this include."""
+        if not children:
+            raise QueryBuildError("IncludeBuilder.include() requires at least one pg.include(...)")
+        for child in children:
+            if not isinstance(child, IncludeBuilder):
+                raise TypeError(
+                    "IncludeBuilder.include() expects pg.include(...) specs; "
+                    f"got {type(child).__name__}"
+                )
+        return replace(self, children=(*self.children, *children))
+
+
+def include(
+    target: AnyTableLike,
+    *,
+    alias: str | None = None,
+    through: AnyTableLike | None = None,
+    via: ColBase | Sequence[ColBase] | None = None,
+    on: BoolPredicate | None = None,
+    where: BoolPredicate | None = None,
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    limit: int | None = None,
+) -> IncludeBuilder:
+    """Build a typed `IncludeBuilder` spec for `Select.include(...)` (supports nesting)."""
+    if not is_concrete_table(target):
+        raise TypeError(
+            f"include() expects a pg.Table or pg.TypeTable, got {type(target).__name__}"
+        )
+    return IncludeBuilder(
+        target=target,
+        alias=alias,
+        through=through,
+        via=via,
+        on=on,
+        where=where,
+        order_by=order_by,
+        limit=limit,
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class IncludeSpec:
     """1:N or M:N `Select.include(...)` child-collection AST node."""
 
@@ -122,6 +179,7 @@ class IncludeSpec:
     fk_table: type[Table | TypeTable] | None = None
     fk_cols: tuple[str, ...] = ()
     fk_auto_index: bool = True
+    children: tuple[IncludeSpec, ...] = ()
 
 
 def _table_schema_and_name(tbl: type[Table | TypeTable]) -> tuple[str | None, str]:

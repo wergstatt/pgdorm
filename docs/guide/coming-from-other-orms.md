@@ -28,7 +28,7 @@ For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML
 | `bulk_insert_mappings` / `bulk_create` | `await pool.insert(rows)` or `pgd.insert(rows)` / `pgd.insert_many(T, rows)` (`UNNEST WITH ORDINALITY`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `.where(User.id.in_(values))` | `Col.in_any(values)` (always `= ANY($1)`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `and_(a, b)` / `or_(a, b)` / query composition | `pgd.and_(a, b)`, `pgd.or_(a, b)`, and `query.pipe(fn)` | [Queries & DML Reference](../reference/queries-and-dml.md) |
-| `selectinload()` / `prefetch_related()` | `Select.include(Child, alias="...").into(Dto)` (1 RTT) | [Ch. 5](../story/05_joins_and_folios.md) |
+| `selectinload()` / `prefetch_related()` | `Select.include(pgd.include(Child, alias="...")).into(Dto)` (1 RTT) | [Ch. 5](../story/05_joins_and_folios.md) |
 | Correlated `LATERAL` subquery / Top-K per group | `Select.join_lateral(subq, ...)` | [Field Note 6](../story/field_notes_search_json_and_dml.md) |
 | `UPDATE ... FROM` / `DELETE ... USING` | `pgd.update(T).from_(S)` / `pgd.delete(T).using(S)` | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 13](../story/13_staging_and_merge_import.md) |
 | Data-modifying CTE (`WITH x AS (UPDATE ... RETURNING ...)`) | `pgd.cte("x", dml_stmt)` (`WriteCte`) | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
@@ -58,7 +58,7 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 | `.annotate(n=Count("booking")).values(...)` | `pgd.select(Guest).join(Booking).columns(Guest.guest_id, pgd.fn.count()).group_by(Guest.guest_id)` |
 | `.aggregate(total=Sum("amount"))` | `await pool.one(pgd.select(Charge).columns(pgd.fn.sum(Charge.amount)))` |
 | `.select_related("dormitory")` | `pgd.select(Room).join(Dormitory).into(RoomWithDorm)` (1 RTT) |
-| `.prefetch_related("charges")` | `pgd.select(Booking).include(Charge, alias="charges").into(BookingCard)` (1 RTT) |
+| `.prefetch_related("charges")` | `pgd.select(Booking).include(pgd.include(Charge, alias="charges")).into(BookingCard)` (1 RTT) |
 | `get_or_create(...)` / `update_or_create(...)` | `pgd.insert(T).values(row).on_conflict_do_nothing().returning(T)` / `.on_conflict_do_update(...)` |
 | `bulk_create(rows)` | `await pool.insert(rows)` or `await pool.execute(pgd.insert_many(T, rows))` (`UNNEST WITH ORDINALITY`) |
 | `with transaction.atomic():` | `async with pool.transaction() as tx:` (or `tx.savepoint()` for nested) |
@@ -76,7 +76,7 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 | Peer Pattern | `pgdorm` Equivalent |
 | :--- | :--- |
 | `select(User).options(joinedload(User.org))` | `pgd.select(User).join(Org).into(UserWithOrg)` (1 RTT) |
-| `select(User).options(selectinload(User.orders))` | `pgd.select(User).include(Order, alias="orders").into(UserWithOrders)` (1 RTT) |
+| `select(User).options(selectinload(User.orders))` | `pgd.select(User).include(pgd.include(Order, alias="orders")).into(UserWithOrders)` (1 RTT) |
 | `session.merge(obj)` | `pgd.insert(T).values(obj).on_conflict_do_update(T.key, by_name=True).returning(T)` |
 | `async with session.begin():` | `async with pool.transaction() as tx:` (or `tx.pipeline(commit=True)` for 1 RTT) |
 

@@ -214,7 +214,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
 
     nested_filtered = await pg_db.all(
         pgd.select(Workspace)
-        .include(Doc, alias="docs", order_by=Doc.title.asc())
+        .include(pgd.include(Doc, alias="docs", order_by=Doc.title.asc()))
         .into(WorkspaceWithDocs)
     )
     assert [w.name for w in nested_filtered] == ["live"]
@@ -222,7 +222,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
 
     nested_unfiltered = await pg_db.all(
         pgd.select(Workspace)
-        .include(Doc, alias="docs", order_by=Doc.title.asc())
+        .include(pgd.include(Doc, alias="docs", order_by=Doc.title.asc()))
         .where(Workspace.rf_workspace_id == w_live.rf_workspace_id)
         .unfiltered(reason="audit include")
         .into(WorkspaceWithDocs)

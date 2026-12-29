@@ -347,6 +347,9 @@ class NestedIncludeSlot:
     as_tuple: bool = False
     row_wrapped_cols: tuple[int, ...] = ()
     post_specs: tuple[FieldPostSpec | None, ...] = ()
+    children: tuple[NestedIncludeSlot, ...] = ()
+    field_order: tuple[str, ...] = ()
+    packed_record: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

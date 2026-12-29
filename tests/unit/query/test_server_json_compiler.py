@@ -230,7 +230,7 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
     p_alias = Dormitory.alias("_p")
     coll_q = (
         pgd.select(p_alias)
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .into(_DormRoomsColl)
     )
     coll_sql = pgd.compile(coll_q).wrap_server_json(single=False).sql
@@ -244,7 +244,7 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
             c_dorm,
             query=pgd.select(Dormitory)
             .where(Dormitory.dormitory_id >= min_id)
-            .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+            .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
             .order_by(Dormitory.dormitory_id.asc())
             .into(_DormRoomsColl),
         )
@@ -260,9 +260,11 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
     comp_q = (
         pgd.select(ScheduleSlot)
         .include(
-            ScheduleBooking,
-            alias="bookings",
-            order_by=(ScheduleBooking.schedule_booking_id.asc(),),
+            pgd.include(
+                ScheduleBooking,
+                alias="bookings",
+                order_by=(ScheduleBooking.schedule_booking_id.asc(),),
+            )
         )
         .allow_seq_scan(reason="composite FK unit compilation check")
         .into(_ScheduleSlotDto)
@@ -279,10 +281,12 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
         pgd.select(Booking)
         .join_lateral(lat_sub, kind=LateralJoinKind.LEFT)
         .include(
-            Charge,
-            alias="charges",
-            on=(Charge.booking_id == Booking.booking_id) & (Booking.dormitory_id > 0),
-            order_by=(Charge.charge_id.asc(),),
+            pgd.include(
+                Charge,
+                alias="charges",
+                on=(Charge.booking_id == Booking.booking_id) & (Booking.dormitory_id > 0),
+                order_by=(Charge.charge_id.asc(),),
+            )
         )
         .into(_BookingCustomOn)
     )
@@ -328,7 +332,7 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
     dist_q = (
         pgd.select(Dormitory)
         .distinct()
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .order_by(Dormitory.city.asc())
         .into(_DormCityRooms)
     )
@@ -342,11 +346,13 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
         pgd.select(Dormitory)
         .distinct()
         .include(
-            Room,
-            alias="rooms",
-            on=Room.dormitory_id == Dormitory.dormitory_id,
-            order_by=(Room.room_id.asc(),),
-            limit=2,
+            pgd.include(
+                Room,
+                alias="rooms",
+                on=Room.dormitory_id == Dormitory.dormitory_id,
+                order_by=(Room.room_id.asc(),),
+                limit=2,
+            )
         )
         .order_by(Dormitory.city.asc())
         .limit(5)
@@ -362,7 +368,7 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
         pgd.select(Dormitory)
         .distinct()
         .columns(Dormitory.city.alias("city"))
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .limit(3, allow_unordered=True, reason="verify distinct lateral without order_by")
         .into(_DormCityRooms)
     )
@@ -377,7 +383,7 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
     dist_off_only = (
         pgd.select(Dormitory)
         .distinct()
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .offset(1)
         .into(_DormCityRooms)
     )
@@ -387,10 +393,12 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
         pgd.select(Booking)
         .distinct()
         .include(
-            Charge,
-            alias="charges",
-            on=Charge.booking_id == Booking.booking_id,
-            order_by=(Charge.charge_id.asc(),),
+            pgd.include(
+                Charge,
+                alias="charges",
+                on=Charge.booking_id == Booking.booking_id,
+                order_by=(Charge.charge_id.asc(),),
+            )
         )
         .into(_BookingCustomOn)
     )
@@ -432,7 +440,7 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
     single_inc_sql = (
         pgd.compile(
             pgd.select(Dormitory)
-            .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+            .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
             .into(_DormRoomsColl)
         )
         .wrap_server_json(single=False)
@@ -509,7 +517,7 @@ def test_server_json_returning_secrets_aliases_write_with_and_sanitized_op_tag()
     tbl_inc_sql = (
         pgd.compile(
             pgd.select(Dormitory)
-            .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+            .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
             .into(_DormFullRooms)
         )
         .wrap_server_json(single=False)
@@ -560,7 +568,7 @@ def test_server_json_returning_secrets_aliases_write_with_and_sanitized_op_tag()
                 Dormitory.dormitory_id, pgd.select(u_cte).columns(u_cte.col("dormitory_id"))
             )
         )
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .into(_DormFullRooms),
     )
     ww_inc_sql = pgd.compile(ww_inc).wrap_server_json(single=False).sql

@@ -42,7 +42,7 @@ _ON_BG = Booking.booking_id == BookingGuest.booking_id
             Guest,
             {"through": BookingGuest, "on": _ON_BG},
         ),
-        (_Q, "Duplicate Select\\.include", _SB.include(Payment), Payment, {}),
+        (_Q, "Duplicate Select\\.include", _SB.include(pgd.include(Payment)), Payment, {}),
         (_Q, "requires Table\\.alias", pgd.select(Region), Region, {}),
         (_T, r"through=\.\.\.\) expects a pg\.Table", _SB, Guest, {"through": _CTE}),
         (
@@ -58,7 +58,7 @@ def test_select_include_validation_errors(
     exc: type[Exception], match: str, base: Any, tbl: Any, kw: dict[str, Any]
 ) -> None:
     with pytest.raises(exc, match=match):
-        base.include(tbl, **kw)
+        base.include(pgd.include(tbl, **kw))
 
 
 def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -67,9 +67,9 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
 
     # 1b. limit= requires order_by=, and compile requires .into(...)
     with pytest.raises(_Q, match=r"requires explicit order_by="):
-        _SB.include(Payment, limit=2)
+        _SB.include(pgd.include(Payment, limit=2))
     with pytest.raises(_Q, match=r"requires \.into\(RowModel\)"):
-        pgd.compile(_SB.include(Payment))
+        pgd.compile(_SB.include(pgd.include(Payment)))
 
     class _BookingPaymentsRow(BaseModel):
         booking_id: int
@@ -89,10 +89,12 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     q_1n = (
         pgd.select(Booking)
         .include(
-            Payment,
-            alias="payments",
-            where=Payment.amount > Decimal(0),
-            order_by=Payment.payment_id.asc(),
+            pgd.include(
+                Payment,
+                alias="payments",
+                where=Payment.amount > Decimal(0),
+                order_by=Payment.payment_id.asc(),
+            )
         )
         .into(_BookingPaymentsRow)
     )
@@ -110,13 +112,15 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     q_lim = (
         pgd.select(Booking)
         .include(
-            Payment,
-            alias="payments",
-            where=pgd.in_subquery(
-                Payment.payment_id, pgd.select(sub_cte).columns(sub_cte[Payment.payment_id])
-            ),
-            order_by=[Payment.payment_id, Payment.amount.desc()],
-            limit=2,
+            pgd.include(
+                Payment,
+                alias="payments",
+                where=pgd.in_subquery(
+                    Payment.payment_id, pgd.select(sub_cte).columns(sub_cte[Payment.payment_id])
+                ),
+                order_by=[Payment.payment_id, Payment.amount.desc()],
+                limit=2,
+            )
         )
         .into(_BookingPaymentsRow)
     )
@@ -130,12 +134,16 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     q_mn = (
         pgd.select(b_alias)
         .join(Dormitory)
-        .include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name)
-        .include(Room, alias="dorm_rooms")
         .include(
-            SpeciesType,
-            alias="species",
-            on=SpeciesType.pk == SpeciesType.SAVANNA,
+            pgd.include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name)
+        )
+        .include(pgd.include(Room, alias="dorm_rooms"))
+        .include(
+            pgd.include(
+                SpeciesType,
+                alias="species",
+                on=SpeciesType.pk == SpeciesType.SAVANNA,
+            )
         )
         .into(_BookingCompanionsRow)
     )
@@ -161,11 +169,14 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     )
     monkeypatch.setattr(Room, "__pg_resolved_fks__", (unindexed_fk,))
     with pytest.raises(pgd.errors.JoinLintError, match="unindexed FK"):
-        pgd.compile(pgd.select(Guest).include(Room).into(_GuestRoomsRow))
+        pgd.compile(pgd.select(Guest).include(pgd.include(Room)).into(_GuestRoomsRow))
     assert (
         "WITH _pgd_inc_base AS MATERIALIZED"
         in pgd.compile(
-            pgd.select(Guest).include(Room).into(_GuestRoomsRow).allow_seq_scan(reason="audit")
+            pgd.select(Guest)
+            .include(pgd.include(Room))
+            .into(_GuestRoomsRow)
+            .allow_seq_scan(reason="audit")
         ).sql
     )
 
@@ -178,7 +189,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         booking_id: int
         payments: list[_PayDto]
 
-    q_dto = pgd.select(Booking).include(Payment).into(_BookingWithDtoList)
+    q_dto = pgd.select(Booking).include(pgd.include(Payment)).into(_BookingWithDtoList)
     sql_dto = pgd.compile(q_dto).sql
     assert "array_agg(payment.payment_id) AS _a0, array_agg(payment.amount) AS _a1" in sql_dto
     assert "_inc_payment._a0, _inc_payment._a1" in sql_dto
@@ -187,7 +198,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         booking_id: int
         transfers: list[Payment]
 
-    q_sub = pgd.select(Booking).include(BankTransfer).into(_BookingWithSubTable)
+    q_sub = pgd.select(Booking).include(pgd.include(BankTransfer)).into(_BookingWithSubTable)
     sql_sub = pgd.compile(q_sub).sql
     assert "_inc_payment._a0" in sql_sub
     assert "payment.payment_method_type_id = $1" in sql_sub
@@ -198,12 +209,16 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
 
     assert (
         "_inc_payment._a0"
-        in pgd.compile(pgd.select(Booking).include(Payment).into(_BookingWithTuple)).sql
+        in pgd.compile(
+            pgd.select(Booking).include(pgd.include(Payment)).into(_BookingWithTuple)
+        ).sql
     )
     assert (
         "_inc_payments._a0"
         in pgd.compile(
-            pgd.select(Booking).include(Payment, alias="payments").into(_BookingWithTuple)
+            pgd.select(Booking)
+            .include(pgd.include(Payment, alias="payments"))
+            .into(_BookingWithTuple)
         ).sql
     )
 
@@ -226,7 +241,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         payments: list[Guest]
 
     with pytest.raises(pgd.errors.QueryBuildError, match="which is not a Guest"):
-        pgd.select(Booking).include(Payment, alias="payments").into(_WrongType)
+        pgd.select(Booking).include(pgd.include(Payment, alias="payments")).into(_WrongType)
 
     # Ambiguous includes
     class _AmbigTbl(BaseModel):
@@ -236,8 +251,8 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     with pytest.raises(pgd.errors.QueryBuildError, match="ambiguously matches multiple includes"):
         (
             pgd.select(Booking)
-            .include(Payment, alias="p1")
-            .include(Payment, alias="p2")
+            .include(pgd.include(Payment, alias="p1"))
+            .include(pgd.include(Payment, alias="p2"))
             .into(_AmbigTbl)
         )
 
@@ -251,7 +266,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         payments: list[_BadPayDto]
 
     with pytest.raises(pgd.errors.QueryBuildError, match="do not exist on Payment"):
-        pgd.select(Booking).include(Payment, alias="payments").into(_BookingBadDto)
+        pgd.select(Booking).include(pgd.include(Payment, alias="payments")).into(_BookingBadDto)
 
     # Conflicting projections on same include
     class _OtherPayDto(BaseModel):
@@ -263,19 +278,25 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         b: list[_OtherPayDto]
 
     with pytest.raises(pgd.errors.QueryBuildError, match="conflicting projections"):
-        pgd.select(Booking).include(Payment).into(_ConflictProj)
+        pgd.select(Booking).include(pgd.include(Payment)).into(_ConflictProj)
 
     # Array and custom extension columns use ROW(...) and TEXT casts inside array_agg
     monkeypatch.setattr(Payment.amount, "pg_type", "numeric(10,2)[]")
-    row_sql = pgd.compile(pgd.select(Booking).include(Payment).into(_BookingPaymentsRow)).sql
+    row_sql = pgd.compile(
+        pgd.select(Booking).include(pgd.include(Payment)).into(_BookingPaymentsRow)
+    ).sql
     assert "array_agg(ROW(payment.amount))" in row_sql
 
     monkeypatch.setattr(Payment.amount, "pg_type", "custom:vector(8)")
-    vec_sql = pgd.compile(pgd.select(Booking).include(Payment).into(_BookingPaymentsRow)).sql
+    vec_sql = pgd.compile(
+        pgd.select(Booking).include(pgd.include(Payment)).into(_BookingPaymentsRow)
+    ).sql
     assert "array_agg(cast(payment.amount AS TEXT))" in vec_sql
 
     monkeypatch.setattr(Payment.amount, "pg_type", "custom:vector(8)[]")
-    vec_arr_sql = pgd.compile(pgd.select(Booking).include(Payment).into(_BookingPaymentsRow)).sql
+    vec_arr_sql = pgd.compile(
+        pgd.select(Booking).include(pgd.include(Payment)).into(_BookingPaymentsRow)
+    ).sql
     assert "array_agg(ROW(cast(payment.amount AS TEXT[])))" in vec_arr_sql
 
 
@@ -295,7 +316,7 @@ def test_columns_include_and_into_composition_and_parity() -> None:
     q_cols_first = (
         pgd.select(Booking)
         .columns(Booking.booking_id, Booking.booking_status_type_id)
-        .include(Charge, alias="charges")
+        .include(pgd.include(Charge, alias="charges"))
         .into(_BookingProjectedDto)
     )
     sql_cols_first = pgd.compile(q_cols_first).sql
@@ -324,7 +345,7 @@ def test_columns_include_and_into_composition_and_parity() -> None:
     # Order 2: .include(...) before .columns(...).into(...)
     q_inc_first = (
         pgd.select(Booking)
-        .include(Charge, alias="charges")
+        .include(pgd.include(Charge, alias="charges"))
         .columns(Booking.booking_id, Booking.booking_status_type_id)
         .into(_BookingProjectedDto)
     )
@@ -354,7 +375,7 @@ def test_columns_include_and_into_composition_and_parity() -> None:
             r_alias.name.alias("region_name"),
             sub_cnt.alias("room_total"),
         )
-        .include(Room, alias="rooms")
+        .include(pgd.include(Room, alias="rooms"))
         .into(_DormExprDto)
     )
     sql_exprs = pgd.compile(q_exprs, search_path="core").sql
@@ -377,7 +398,7 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         .join(Region)
         .join_cte(reg_cte, Dormitory.region_id, reg_cte[Region.region_id])
         .columns(Dormitory.dormitory_id, Dormitory.name.alias("dorm_title"))
-        .include(Room, alias="rooms")
+        .include(pgd.include(Room, alias="rooms"))
         .into(_DormSimpleExprDto)
     )
     sql_simple = pgd.compile(q_simple_expr).sql
@@ -431,7 +452,7 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         inc_tbl = Room if dto is _DormSimpleExprDto else Charge
         inc_alias = "rooms" if dto is _DormSimpleExprDto else "charges"
         with pytest.raises(_Q, match=match):
-            q.include(inc_tbl, alias=inc_alias).into(dto)
+            q.include(pgd.include(inc_tbl, alias=inc_alias)).into(dto)
 
 
 def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
@@ -448,7 +469,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
     # 1. Unprojected FK key + unprojected ORDER BY + LIMIT/OFFSET + expression ORDER BY
     q_paged = (
         pgd.select(Booking)
-        .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+        .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc()))
         .order_by(Booking.created_at.desc(), pgd.func("lower", Booking.reference_code).asc())
         .limit(5)
         .offset(2, reason="unit pagination check")
@@ -469,8 +490,10 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
 
     q_mixed = (
         pgd.select(Booking)
-        .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
-        .include(Charge, alias="top_charges", order_by=Charge.charge_id.desc(), limit=2)
+        .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc()))
+        .include(
+            pgd.include(Charge, alias="top_charges", order_by=Charge.charge_id.desc(), limit=2)
+        )
         .into(_BookingMixed)
     )
     sql_mixed = pgd.compile(q_mixed).sql
@@ -481,7 +504,10 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
 
     # 3. SELECT DISTINCT with unprojected correlation key falls back cleanly to LATERAL columnar
     q_dist = (
-        pgd.select(Booking).distinct().include(Payment, alias="payments").into(_BookingRefPayments)
+        pgd.select(Booking)
+        .distinct()
+        .include(pgd.include(Payment, alias="payments"))
+        .into(_BookingRefPayments)
     )
     sql_dist = pgd.compile(q_dist).sql
     assert "CROSS JOIN LATERAL (" in sql_dist
@@ -496,8 +522,8 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
 
     q_custom = (
         pgd.select(Booking)
-        .include(Payment, alias="payments")
-        .include(Charge, alias="charges", on=Charge.booking_id == Booking.booking_id)
+        .include(pgd.include(Payment, alias="payments"))
+        .include(pgd.include(Charge, alias="charges", on=Charge.booking_id == Booking.booking_id))
         .into(_BookingCustomOn)
     )
     sql_custom = pgd.compile(q_custom).sql
@@ -509,7 +535,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
         code: str
         rooms: list[Room]
 
-    q_arr = pgd.select(Dormitory).include(Room, alias="rooms").into(_DormFullRooms)
+    q_arr = pgd.select(Dormitory).include(pgd.include(Room, alias="rooms")).into(_DormFullRooms)
     sql_arr = pgd.compile(q_arr).sql
     assert "WITH _pgd_inc_base AS MATERIALIZED (" in sql_arr
     assert "room.dormitory_id = ANY (ARRAY (" in sql_arr
@@ -523,7 +549,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
         query=(
             pgd.select(Booking)
             .join_cte(user_cte, Booking.booking_id, user_cte[Booking.booking_id])
-            .include(Payment, alias="payments")
+            .include(pgd.include(Payment, alias="payments"))
             .into(_BookingRefPayments)
         ),
     )
@@ -534,7 +560,11 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
 
     # 7. Base CTE name collision avoids clashing with an outer alias named `_pgd_inc_base`
     base_clash = Booking.alias("_pgd_inc_base")
-    q_clash = pgd.select(base_clash).include(Payment, alias="payments").into(_BookingRefPayments)
+    q_clash = (
+        pgd.select(base_clash)
+        .include(pgd.include(Payment, alias="payments"))
+        .into(_BookingRefPayments)
+    )
     assert "WITH _pgd_inc_base_1 AS MATERIALIZED (" in pgd.compile(q_clash).sql
 
     # 8. SELECT DISTINCT + expression/unprojected ORDER BY falls back cleanly to LATERAL columnar
@@ -546,7 +576,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
     q_dist_expr_ob = (
         pgd.select(Booking)
         .distinct()
-        .include(Payment, alias="payments")
+        .include(pgd.include(Payment, alias="payments"))
         .order_by(pgd.func("lower", Booking.reference_code).asc())
         .into(_BookingIdPayments)
     )
@@ -555,7 +585,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
     q_dist_col_ob = (
         pgd.select(Booking)
         .distinct()
-        .include(Payment, alias="payments")
+        .include(pgd.include(Payment, alias="payments"))
         .order_by(Booking.created_at.asc())
         .into(_BookingIdPayments)
     )
@@ -566,7 +596,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
         pgd.select(Booking)
         .distinct()
         .columns(Booking.booking_id)
-        .include(Payment, alias="payments")
+        .include(pgd.include(Payment, alias="payments"))
         .into(_BookingIdPayments)
     )
     sql_dist_proj = pgd.compile(q_dist_projected).sql
@@ -585,7 +615,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
     q_with_lat = (
         pgd.select(Booking)
         .join_lateral(lat_note, kind=pgd.enums.LateralJoinKind.LEFT)
-        .include(Payment, alias="payments")
+        .include(pgd.include(Payment, alias="payments"))
         .into(_BookingIdPayments)
     )
     assert "WITH _pgd_inc_base AS MATERIALIZED (" in pgd.compile(q_with_lat).sql
@@ -604,7 +634,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
 
     q_comp = (
         pgd.select(RatePlan)
-        .include(StayQuote, alias="quotes", order_by=StayQuote.stay_quote_id.asc())
+        .include(pgd.include(StayQuote, alias="quotes", order_by=StayQuote.stay_quote_id.asc()))
         .into(_RatePlanQuotes)
     )
     sql_comp = pgd.compile(q_comp).sql
@@ -623,11 +653,13 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
     q_m2m_lim = (
         pgd.select(Booking)
         .include(
-            Guest,
-            through=BookingGuest,
-            alias="companions",
-            order_by=Guest.first_name.asc(),
-            limit=2,
+            pgd.include(
+                Guest,
+                through=BookingGuest,
+                alias="companions",
+                order_by=Guest.first_name.asc(),
+                limit=2,
+            )
         )
         .into(_BookingTopCompanions)
     )

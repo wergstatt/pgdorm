@@ -201,7 +201,7 @@ def _asof_direction_sql(direction: AsofDirection) -> tuple[str, str, str, str]:
 
 
 def lint_include_specs(includes: Sequence[IncludeSpec], *, allow_seq_scan: bool) -> None:
-    """Validate FK index coverage on all `Select.include(...)` specs."""
+    """Validate FK index coverage recursively on all `Select.include(...)` specs."""
     if allow_seq_scan:
         return
     for inc in includes:
@@ -219,6 +219,8 @@ def lint_include_specs(includes: Sequence[IncludeSpec], *, allow_seq_scan: bool)
                 ),
                 allow_seq_scan=False,
             )
+        if inc.children:
+            lint_include_specs(inc.children, allow_seq_scan=False)
 
 
 def render_include_join_and_selects(
@@ -264,10 +266,8 @@ _BINARY_CUSTOM_TYPES = frozenset({"custom:point", "custom:box", "custom:point[]"
 _TEXT_ONLY_INCL_TYPES = frozenset({"tsquery", "regconfig", "jsonpath"})
 
 
-def include_agg_item(ref_sql: str, col: ColBase | None) -> str:
-    """Format one column expression for `array_agg(...)` inside `Select.include()`."""
-    pg_t = col.pg_type if col is not None else ""
-    is_custom_cast = (
+def _needs_custom_incl_cast(pg_t: str) -> bool:
+    return (
         bool(pg_t)
         and (
             pg_t.startswith("custom:")
@@ -276,10 +276,24 @@ def include_agg_item(ref_sql: str, col: ColBase | None) -> str:
         )
         and pg_t not in _BINARY_CUSTOM_TYPES
     )
+
+
+def include_agg_item(ref_sql: str, col: ColBase | None) -> str:
+    """Format one column expression for `array_agg(...)` inside `Select.include()`."""
+    pg_t = col.pg_type if col is not None else ""
+    is_custom_cast = _needs_custom_incl_cast(pg_t)
     if pg_t.endswith("[]"):
         inner = f"cast({ref_sql} AS TEXT[])" if is_custom_cast else ref_sql
         return f"ROW({inner})"
     return f"cast({ref_sql} AS TEXT)" if is_custom_cast else ref_sql
+
+
+def packed_record_item(ref_sql: str, col: ColBase | None) -> str:
+    """Format one scalar column inside a packed `ROW(...)` nested include record."""
+    pg_t = col.pg_type if col is not None else ""
+    if not _needs_custom_incl_cast(pg_t):
+        return ref_sql
+    return f"cast({ref_sql} AS TEXT[])" if pg_t.endswith("[]") else f"cast({ref_sql} AS TEXT)"
 
 
 def include_agg_select(

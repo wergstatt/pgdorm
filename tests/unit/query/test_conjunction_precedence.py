@@ -100,7 +100,9 @@ def test_or_predicates_parenthesized_across_joins_includes_temporal_and_dml(
     q_inc_lim = (
         pgd.select(Dormitory)
         .columns(Dormitory.dormitory_id, Dormitory.name)
-        .include(Room, alias="rooms", where=or_pred, limit=2, order_by=Room.room_id.asc())
+        .include(
+            pgd.include(Room, alias="rooms", where=or_pred, limit=2, order_by=Room.room_id.asc())
+        )
         .into(_DormRoomsRow)
     )
     c_inc_lim = pgd.compile(q_inc_lim)

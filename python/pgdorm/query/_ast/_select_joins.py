@@ -1,6 +1,6 @@
 """Join, lateral, semi/anti/every, temporal, and include builder methods for `Select`."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from datetime import timedelta
 from decimal import Decimal
 from typing import Self
@@ -19,6 +19,7 @@ from pgdorm.model import (
 )
 from pgdorm.query._ast._joins import (
     AsofJoinSpec,
+    IncludeBuilder,
     IncludeSpec,
     JoinSpec,
     KnnJoinSpec,
@@ -44,6 +45,7 @@ from pgdorm.query._ast._sources import (
     dc_replace,
     is_concrete_table,
     source_alias_name,
+    unwrap_table_cls,
 )
 from pgdorm.query._clauses import JoinLintError
 
@@ -51,69 +53,108 @@ type _CteJoinCol = ColBase | ExprBase | str
 type _SpanArg = timedelta | float | Decimal | ValueExpr[timedelta | int | float | Decimal]
 
 
+def _find_nested_parent_hint(
+    existing_includes: Sequence[IncludeSpec],
+    join_target: AnyTableLike,
+) -> IncludeSpec | None:
+    for inc in existing_includes:
+        try:
+            resolve_fk_join([(source_alias_name(inc.target), inc.target)], join_target)
+        except JoinLintError:
+            if (nested := _find_nested_parent_hint(inc.children, join_target)) is not None:
+                return nested
+        else:
+            return inc
+    return None
+
+
 def _resolve_include_parent_pair(
     existing_tables: Sequence[tuple[str, AnyTableLike]],
     target: AnyTableLike,
     *,
-    via: ColBase | None,
+    via: ColBase | Sequence[ColBase] | None,
+    existing_includes: Sequence[IncludeSpec] = (),
+    display_target: AnyTableLike | None = None,
 ) -> ResolvedJoinPair:
     if via is None and len(existing_tables) > 1:
         try:
             return resolve_fk_join(existing_tables[:1], target)
         except JoinLintError:
             pass
-    return resolve_fk_join(existing_tables, target, via=via)
+    try:
+        return resolve_fk_join(existing_tables, target, via=via)
+    except JoinLintError as exc:
+        if via is None and "ambiguous" not in str(exc).lower():
+            hint_inc = _find_nested_parent_hint(existing_includes, target)
+            if hint_inc is not None:
+                p_cls = unwrap_table_cls(hint_inc.target).__name__
+                c_cls = unwrap_table_cls(display_target or target).__name__
+                raise JoinLintError(
+                    f"{exc}; '{source_alias_name(target)}' relates to included "
+                    f"'{hint_inc.alias}' — nest it via "
+                    f"pg.include({p_cls}).include(pg.include({c_cls}))"
+                ) from exc
+        raise
 
 
-def resolve_include_spec(
+def _resolve_include_children(
+    parent_target: AnyTableLike,
+    children: tuple[IncludeBuilder, ...],
+) -> tuple[IncludeSpec, ...]:
+    if not children:
+        return ()
+    p_alias = source_alias_name(parent_target)
+    p_tables: list[tuple[str, AnyTableLike]] = [(p_alias, parent_target)]
+    p_aliases = {p_alias}
+    resolved: list[IncludeSpec] = []
+    for child in children:
+        resolved.append(resolve_include_builder(p_tables, p_aliases, resolved, child))
+    return tuple(resolved)
+
+
+def resolve_include_builder(
     existing_tables: Sequence[tuple[str, AnyTableLike]],
     existing_aliases: set[str],
     existing_includes: Sequence[IncludeSpec],
-    target: AnyTableLike,
-    *,
-    opts: Mapping[str, object],
+    builder: IncludeBuilder,
 ) -> IncludeSpec:
-    """Validate and resolve a `Select.include(...)` 1:N or M:N specification."""
-    if not is_concrete_table(target):
-        raise TypeError(
-            f"include() expects a pg.Table or pg.TypeTable, got {type(target).__name__}"
-        )
-    alias = opts.get("alias")
-    through = opts.get("through")
-    raw_via = opts.get("via")
-    via: ColBase | None = raw_via if isinstance(raw_via, ColBase) else None
-    on = opts.get("on")
-    where = opts.get("where")
-    order_by = opts.get("order_by")
-    limit_raw = opts.get("limit")
-    limit = limit_raw if isinstance(limit_raw, int) else None
-    target_tbl_like: AnyTableLike = target
-    inc_alias = _validate_include_alias(
-        target_tbl_like, alias if isinstance(alias, str) else None, existing_includes
-    )
+    """Validate and recursively resolve an `IncludeBuilder` into a typed `IncludeSpec` tree."""
+    target_tbl_like = builder.target
+    inc_alias = _validate_include_alias(target_tbl_like, builder.alias, existing_includes)
     through_like = _validate_include_args(
         target_tbl_like,
         existing_aliases,
-        through=through,
-        on=on,
-        order_by=order_by,
-        limit=limit_raw,
+        through=builder.through,
+        on=builder.on,
+        order_by=builder.order_by,
+        limit=builder.limit,
     )
     where_expr = (
-        coerce_bool_predicate(where, context="include(where=...)") if where is not None else None
+        coerce_bool_predicate(builder.where, context="include(where=...)")
+        if builder.where is not None
+        else None
     )
-    order_specs = _normalize_include_order(order_by)
-    if on is not None:
+    order_specs = _normalize_include_order(builder.order_by)
+    limit = builder.limit if isinstance(builder.limit, int) else None
+    children = _resolve_include_children(target_tbl_like, builder.children)
+    if builder.on is not None:
         return IncludeSpec(
             target=target_tbl_like,
             alias=inc_alias,
-            on_expr=coerce_bool_predicate(on, context="include(on=...)"),
+            on_expr=coerce_bool_predicate(builder.on, context="include(on=...)"),
             where_expr=where_expr,
             order_by=order_specs,
             limit=limit,
+            children=children,
         )
     if through_like is not None:
-        p_pair = _resolve_include_parent_pair(existing_tables, through_like, via=via)
+        p_pair = _resolve_include_parent_pair(
+            existing_tables,
+            through_like,
+            via=builder.via,
+            existing_includes=existing_includes,
+            display_target=target_tbl_like,
+        )
         t_pair = resolve_fk_join([(source_alias_name(through_like), through_like)], target_tbl_like)
         return IncludeSpec(
             target=target_tbl_like,
@@ -130,8 +171,14 @@ def resolve_include_spec(
             fk_table=p_pair.fk_table,
             fk_cols=p_pair.fk_cols,
             fk_auto_index=p_pair.fk_auto_index,
+            children=children,
         )
-    pair = resolve_fk_join(existing_tables, target_tbl_like, via=via)
+    pair = _resolve_include_parent_pair(
+        existing_tables,
+        target_tbl_like,
+        via=builder.via,
+        existing_includes=existing_includes,
+    )
     return IncludeSpec(
         target=target_tbl_like,
         alias=inc_alias,
@@ -144,6 +191,7 @@ def resolve_include_spec(
         fk_table=pair.fk_table,
         fk_cols=pair.fk_cols,
         fk_auto_index=pair.fk_auto_index,
+        children=children,
     )
 
 
@@ -488,37 +536,30 @@ class _SelectJoinsMixin:
         )
         return dc_replace(self, knn_joins=(*self.knn_joins, spec))
 
-    def include(
-        self,
-        target: AnyTableLike,
-        *,
-        alias: str | None = None,
-        through: AnyTableLike | None = None,
-        via: ColBase | Sequence[ColBase] | None = None,
-        on: BoolPredicate | None = None,
-        where: BoolPredicate | None = None,
-        order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
-        limit: int | None = None,
-    ) -> Self:
+    def include(self, *includes: IncludeBuilder) -> Self:
+        """Attach one or more `pg.include(...)` child-collection trees to this `Select`."""
         if self.source is None or not is_concrete_table(self.source):
             raise QueryBuildError("Select.include() requires a Table-rooted Select")
-        opts: dict[str, object] = {
-            "alias": alias,
-            "through": through,
-            "via": via,
-            "on": on,
-            "where": where,
-            "order_by": order_by,
-            "limit": limit,
-        }
-        spec = resolve_include_spec(
-            self._existing_tables(),
-            self._existing_aliases(),
-            self.includes,
-            target,
-            opts=opts,
-        )
-        return dc_replace(self, includes=(*self.includes, spec))
+        if not includes:
+            raise QueryBuildError("Select.include() requires at least one pg.include(...)")
+        existing_tables = self._existing_tables()
+        existing_aliases = self._existing_aliases()
+        cur_includes = list(self.includes)
+        for item in includes:
+            if not isinstance(item, IncludeBuilder):
+                if is_concrete_table(item):
+                    name = unwrap_table_cls(item).__name__
+                    raise TypeError(
+                        "Select.include() expects pg.include(...) specs; "
+                        f"wrap tables as .include(pg.include({name}, ...))"
+                    )
+                raise TypeError(
+                    f"Select.include() expects pg.include(...) specs, got {type(item).__name__}"
+                )
+            cur_includes.append(
+                resolve_include_builder(existing_tables, existing_aliases, cur_includes, item)
+            )
+        return dc_replace(self, includes=tuple(cur_includes))
 
 
 def _validate_non_negative_span(val: object, *, label: str) -> None:

@@ -231,6 +231,8 @@ async def check_compile_fail_guardrails(
     await rb.scalar(pgd.select(Guest).columns(Guest.guest_id, Guest.email))  # ty: ignore[invalid-argument-type]
     await rb.update(_reg_row, _g_patch)  # ty: ignore[no-matching-overload]
     await rb.get(Guest.email, 123)  # ty: ignore[no-matching-overload]
+    _bad_inc_bare = pgd.select(Region).include(Room)  # ty: ignore[invalid-argument-type]
+    _bad_inc_child = pgd.include(Region).include(Room)  # ty: ignore[invalid-argument-type]
 
 
 def check_domain_operator_receiver_errors() -> None:

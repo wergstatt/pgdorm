@@ -145,7 +145,7 @@ Call `bridge.connect(DATABASE_URL, pool_mode=pgd.enums.PoolMode.TRANSACTION)` on
 
 `pgd.Table` models use `__slots__` and have **no `__dict__`**, no lazy relationship descriptors (`user.orders`), and no hidden session state:
 
-- **1:N navigation (`user.orders`)**: replace with `Select.include(Order, alias="orders").into(UserWithOrders)` (1 RTT, zero N+1) and hydrate straight into a frozen `@dataclass(frozen=True, kw_only=True, slots=True)` or Pydantic DTO.
+- **1:N navigation (`user.orders`)**: replace with `Select.include(pgd.include(Order, alias="orders")).into(UserWithOrders)` (1 RTT, zero N+1) and hydrate straight into a frozen `@dataclass(frozen=True, kw_only=True, slots=True)` or Pydantic DTO.
 - **N:1 / 1:1 navigation (`order.user`)**: project straight into a nested dataclass DTO via `Select.into(OrderCard)` in **1 RTT** (see [Field Note 3](../story/field_notes_nested_hydration.md)).
 - **Legacy UUIDs & write-once fields**: use `pgd.public_id(version=7, server_managed=False)` to accept client/legacy UUIDs on `INSERT` while blocking mutations on `UPDATE`/`Patch`, and mark write-once audit or ownership columns with `immutable=True` on `pgd.col()` / `pgd.fk()` / `pgd.logical_fk()`.
 - **Computed `@property` & pure methods**: work identically on `pgd.Table` subclasses as long as they only read declared columns (no ad-hoc `self._cache = ...` attributes).

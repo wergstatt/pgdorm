@@ -358,12 +358,25 @@ class _Gen:
         )
         return f"(x[0] for x in {seq})" if wrapped else seq
 
+    def _packed_collection_expr(
+        self, inc: NestedIncludeSlot, src_var: str, *, as_dict: bool
+    ) -> str:
+        batch = None if as_dict else compile_pydantic_list_validator(inc.elem_cls)
+        make = self.bind(_compile_packed_child(inc, as_dict=as_dict or batch is not None))
+        src = self._inc_col_expr(src_var, inc.field_name, wrapped=False)
+        items = f"[{make}(r) for r in {src}]"
+        if batch is not None:
+            items = f"{self.bind(batch.validate_python)}({items}, by_alias=True, by_name=True)"
+        return f"tuple({items})" if inc.as_tuple else items
+
     def include(self, inc: NestedIncludeSlot, *, as_dict: bool) -> str:
         """Compile a child `include()` collection using the same row compiler."""
         names, cls, idx = inc.col_names, inc.elem_cls, inc.col_indices
         wrap = "tuple" if inc.as_tuple else "list"
         if not idx:
             return f"{wrap}()"
+        if inc.packed_record:
+            return self._packed_collection_expr(inc, f"v{idx[0]}", as_dict=as_dict)
         posts = tuple(inc.post_specs) + (None,) * max(0, len(names) - len(inc.post_specs))
         wrapped = set(inc.row_wrapped_cols)
         labels = [
@@ -437,6 +450,23 @@ class _Gen:
         return out[0]
 
 
+def _compile_packed_child(slot: NestedIncludeSlot, *, as_dict: bool) -> _Make:
+    n_scalars = len(slot.col_names)
+    gen = _Gen(n_scalars + len(slot.children), ())
+    posts = tuple(slot.post_specs) + (None,) * max(0, n_scalars - len(slot.post_specs))
+    by_field: dict[str, str] = {
+        cname: gen.field_post(f"v{i}", post)
+        for i, (cname, post) in enumerate(zip(slot.col_names, posts, strict=True))
+    }
+    for j, child in enumerate(slot.children):
+        by_field[child.field_name] = gen._packed_collection_expr(
+            child, f"v{n_scalars + j}", as_dict=as_dict
+        )
+    order = slot.field_order or (*slot.col_names, *(c.field_name for c in slot.children))
+    fields = [(fn, by_field[fn]) for fn in order if fn in by_field]
+    return gen.finish(gen.model(slot.elem_cls, fields, as_dict=as_dict), slot.elem_cls.__name__)
+
+
 def _compile_child(
     cls: type[object],
     names: tuple[str, ...],
@@ -484,13 +514,14 @@ def _root_class(target: RowTarget) -> object:
     return target
 
 
+def _slot_variants(slot: NestedIncludeSlot) -> int:
+    own = len(i.variants) if (i := TableInfo.try_of(slot.elem_cls)) is not None else 0
+    return own + sum(_slot_variants(c) for c in slot.children)
+
+
 def _plan_variants(plan: NestedIntoPlan) -> int:
     own = len(info.variants) if (info := TableInfo.try_of(plan.model_cls)) is not None else 0
-    inc_v = sum(
-        len(i.variants)
-        for inc in plan.includes
-        if (i := TableInfo.try_of(inc.elem_cls)) is not None
-    )
+    inc_v = sum(_slot_variants(inc) for inc in plan.includes)
     return own + inc_v + sum(_plan_variants(c) for _, c in plan.children)
 
 

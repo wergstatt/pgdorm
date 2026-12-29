@@ -298,7 +298,11 @@ async def test_dynamic_non_comma_typdelim_arrays_unnest_and_include_live(pg_db: 
     # Select.include() hydrates non-comma custom scalar and array columns cleanly
     included = await pg_db.one(
         pgd.select(BoxDomainParent)
-        .include(BoxDomainChild, alias="children", order_by=BoxDomainChild.box_domain_child_id)
+        .include(
+            pgd.include(
+                BoxDomainChild, alias="children", order_by=BoxDomainChild.box_domain_child_id
+            )
+        )
         .where(BoxDomainParent.box_domain_parent_id == parent.box_domain_parent_id)
         .into(BoxDomainParentRow)
     )
@@ -389,7 +393,11 @@ async def test_include_enum_citext_domain_and_arrays_single_and_multi_col_live(
     async with await pgd.Pool.connect(pg_db.dsn, max_size=2, pool_mode=pg_db.pool_mode) as pool:
         base = (
             pgd.select(CustomAccount)
-            .include(CustomInvoice, alias="invoices", order_by=CustomInvoice.custom_invoice_id)
+            .include(
+                pgd.include(
+                    CustomInvoice, alias="invoices", order_by=CustomInvoice.custom_invoice_id
+                )
+            )
             .order_by(CustomAccount.custom_account_id)
         )
 

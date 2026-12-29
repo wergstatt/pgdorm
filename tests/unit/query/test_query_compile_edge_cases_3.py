@@ -82,7 +82,7 @@ def test_compile_core_cte_and_select_edge_cases() -> None:
             c_nomat,
             query=pgd.select(Guest)
             .columns(Guest.guest_id, Guest.first_name)
-            .include(GuestReview, alias="reviews")
+            .include(pgd.include(GuestReview, alias="reviews"))
             .into(_GuestWithReviews),
         )
     ).sql
@@ -177,7 +177,7 @@ def test_select_includes_and_joins_edge_cases() -> None:
     sql_inc = pgd.compile(
         pgd.select(Dormitory)
         .columns(Dormitory.dormitory_id, Dormitory.name)
-        .include(Room, alias="rooms", limit=3, order_by=Room.number.asc())
+        .include(pgd.include(Room, alias="rooms", limit=3, order_by=Room.number.asc()))
         .order_by(
             Dormitory.name.asc(), Dormitory.region_id.asc(), (Dormitory.dormitory_id + 1).desc()
         )
@@ -190,7 +190,9 @@ def test_select_includes_and_joins_edge_cases() -> None:
         in pgd.compile(
             pgd.select(Dormitory)
             .columns(Dormitory.dormitory_id, Dormitory.name)
-            .include(Room, alias="rooms", on=Room.dormitory_id == Dormitory.dormitory_id)
+            .include(
+                pgd.include(Room, alias="rooms", on=Room.dormitory_id == Dormitory.dormitory_id)
+            )
             .into(_DormWithRooms)
         ).sql
     )

@@ -16,12 +16,14 @@ from pgdorm.query._ast._into_resolver import SourceBinding as SourceBinding
 from pgdorm.query._ast._into_resolver import compute_source_bindings as compute_source_bindings
 from pgdorm.query._ast._into_resolver import resolve_select_into as resolve_select_into
 from pgdorm.query._ast._joins import AsofJoinSpec as AsofJoinSpec
+from pgdorm.query._ast._joins import IncludeBuilder as IncludeBuilder
 from pgdorm.query._ast._joins import IncludeSpec as IncludeSpec
 from pgdorm.query._ast._joins import JoinSpec as JoinSpec
 from pgdorm.query._ast._joins import KnnJoinSpec as KnnJoinSpec
 from pgdorm.query._ast._joins import LateralJoinSpec as LateralJoinSpec
 from pgdorm.query._ast._joins import ResolvedJoinPair as ResolvedJoinPair
 from pgdorm.query._ast._joins import SemiAntiJoinSpec as SemiAntiJoinSpec
+from pgdorm.query._ast._joins import include as include
 from pgdorm.query._ast._joins import is_cols_indexed_btree as is_cols_indexed_btree
 from pgdorm.query._ast._joins import lint_join_pair_indexed as lint_join_pair_indexed
 from pgdorm.query._ast._joins import resolve_fk_join as resolve_fk_join

@@ -197,7 +197,7 @@ async def test_select_include_lateral_uses_child_fk_index(
 ) -> None:
     q = (
         pgd.select(Dormitory)
-        .include(Room, alias="rooms", order_by=Room.number.asc())
+        .include(pgd.include(Room, alias="rooms", order_by=Room.number.asc()))
         .where(Dormitory.code == "LIS")
         .into(_DormWithRooms)
     )

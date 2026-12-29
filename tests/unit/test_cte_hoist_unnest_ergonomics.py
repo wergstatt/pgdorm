@@ -331,10 +331,12 @@ def test_cte_precheck_covers_all_positions() -> None:
             where=sub_exists,
         ),
         pgd.select(Dormitory).include(
-            Room, alias="rooms", where=sub_exists, order_by=[sub_scalar.asc()]
+            pgd.include(Room, alias="rooms", where=sub_exists, order_by=[sub_scalar.asc()])
         ),
         pgd.select(Dormitory).include(
-            Room, alias="rooms", on=(Room.dormitory_id == Dormitory.dormitory_id) & sub_exists
+            pgd.include(
+                Room, alias="rooms", on=(Room.dormitory_id == Dormitory.dormitory_id) & sub_exists
+            )
         ),
         # FuncNode named_args / order_by / within_group & WindowNode partition_by / order_by
         pgd.select(Room).columns(

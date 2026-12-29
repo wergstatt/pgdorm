@@ -485,7 +485,7 @@ def test_query_internal_bridge_is_disjoint_from_public_query_facade() -> None:
 
     pqi_public = {k for k in vars(pqi) if not k.startswith("_")}
     assert set(pq.__all__).isdisjoint(pqi_public)
-    assert len(pq.__all__) == 120
+    assert len(pq.__all__) == 122
     for sym in (
         "compile_stage_batch",
         "compile_lock_table_batch",

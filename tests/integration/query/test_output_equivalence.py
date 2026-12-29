@@ -493,7 +493,7 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
     pool = dorm_seeded.pool
     include_q = (
         pgd.select(Dormitory)
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .order_by(Dormitory.dormitory_id.asc())
         .into(_DormWithRooms)
     )
@@ -589,22 +589,28 @@ async def test_nested_json_zero_hydration_all_variants(dorm_db: TestDB) -> None:
         return (
             q.join(Guest)
             .left_join(Dormitory)
-            .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
+            .include(pgd.include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),)))
             .include(
-                ChargeKindType,
-                through=Charge,
-                alias="charge_kinds",
-                order_by=(ChargeKindType.code.asc(),),
+                pgd.include(
+                    ChargeKindType,
+                    through=Charge,
+                    alias="charge_kinds",
+                    order_by=(ChargeKindType.code.asc(),),
+                )
             )
             .include(
-                Payment, alias="recent_payments", order_by=(Payment.payment_id.asc(),), limit=1
+                pgd.include(
+                    Payment, alias="recent_payments", order_by=(Payment.payment_id.asc(),), limit=1
+                )
             )
             .include(
-                ChargeKindType,
-                through=Charge,
-                alias="limited_kinds",
-                order_by=(ChargeKindType.code.asc(),),
-                limit=1,
+                pgd.include(
+                    ChargeKindType,
+                    through=Charge,
+                    alias="limited_kinds",
+                    order_by=(ChargeKindType.code.asc(),),
+                    limit=1,
+                )
             )
             .order_by(Booking.booking_id.asc())
             .into(_BookingFullJson)
@@ -704,23 +710,29 @@ async def test_nested_json_zero_hydration_all_variants(dorm_db: TestDB) -> None:
         pgd.select(Booking)
         .left_join(Payment, on=Payment.booking_id == Booking.booking_id)
         .include(
-            pay_lim,
-            alias="limited_payments",
-            order_by=(pay_lim.payment_id.desc(),),
-            limit=1,
+            pgd.include(
+                pay_lim,
+                alias="limited_payments",
+                order_by=(pay_lim.payment_id.desc(),),
+                limit=1,
+            )
         )
         .include(
-            Guest,
-            through=BookingGuest,
-            alias="companions_col",
-            order_by=(Guest.guest_id.asc(),),
+            pgd.include(
+                Guest,
+                through=BookingGuest,
+                alias="companions_col",
+                order_by=(Guest.guest_id.asc(),),
+            )
         )
         .include(
-            Guest,
-            through=BookingGuest,
-            alias="companions_lim",
-            order_by=(Guest.guest_id.asc(),),
-            limit=1,
+            pgd.include(
+                Guest,
+                through=BookingGuest,
+                alias="companions_lim",
+                order_by=(Guest.guest_id.asc(),),
+                limit=1,
+            )
         )
         .order_by(Booking.booking_id.asc(), Payment.payment_id.desc())
         .into(_BookingStiAndDecorated)
@@ -745,7 +757,7 @@ async def test_nested_json_zero_hydration_all_variants(dorm_db: TestDB) -> None:
 
     dorm_rooms_q = (
         pgd.select(Dormitory)
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .order_by(Dormitory.dormitory_id.asc())
         .into(_DormRoomsFull)
     )

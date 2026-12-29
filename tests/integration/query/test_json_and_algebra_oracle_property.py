@@ -337,7 +337,7 @@ async def test_json_mode_parity_and_query_algebra_oracle(
     # 4. Nested .include() JsonMode.SERVER vs JsonMode.CLIENT vs hydrated .all() parity
     inc_q = (
         pgd.select(Dormitory)
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .where(Dormitory.country.in_any(list(case.dorm_countries)))
         .order_by(Dormitory.code.desc() if case.order_desc else Dormitory.code.asc())
         .into(_DormWithRooms)

@@ -479,9 +479,11 @@ async def test_nested_and_included_optimistic_lock_xmin_hydration(dorm_db: TestD
     included_rows = await dorm_db.all(
         pgd.select(Dormitory)
         .include(
-            FrontDeskNote,
-            alias="notes",
-            order_by=FrontDeskNote.front_desk_note_id.asc(),
+            pgd.include(
+                FrontDeskNote,
+                alias="notes",
+                order_by=FrontDeskNote.front_desk_note_id.asc(),
+            )
         )
         .where(Dormitory.dormitory_id == dorm_with_note.dormitory_id)
         .into(_DormWithNotes)
@@ -635,9 +637,15 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
     q_mixed = (
         pgd.select(Booking)
         .where(Booking.booking_id.in_any([b1.booking_id, b2.booking_id, b3.booking_id]))
-        .include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc())
-        .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
-        .include(Charge, alias="top_charges", order_by=Charge.charge_id.desc(), limit=2)
+        .include(
+            pgd.include(
+                Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc()
+            )
+        )
+        .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc()))
+        .include(
+            pgd.include(Charge, alias="top_charges", order_by=Charge.charge_id.desc(), limit=2)
+        )
         .order_by(Booking.booking_id.desc())
         .limit(2)
         .offset(1, reason="verify offset order preservation")
@@ -670,10 +678,12 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
             Dormitory.dormitory_id.in_any([dorm_with_rooms.dormitory_id, dorm_empty.dormitory_id])
         )
         .include(
-            Room,
-            alias="rooms",
-            where=Room.room_id.in_any([extra_rooms[0].room_id, extra_rooms[1].room_id]),
-            order_by=Room.number.asc(),
+            pgd.include(
+                Room,
+                alias="rooms",
+                where=Room.room_id.in_any([extra_rooms[0].room_id, extra_rooms[1].room_id]),
+                order_by=Room.number.asc(),
+            )
         )
         .order_by(Dormitory.code.asc())
         .into(_DormRoomsFull)
@@ -702,7 +712,7 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
             query=(
                 pgd.select(Booking)
                 .join_cte(user_cte, Booking.booking_id, user_cte[Booking.booking_id])
-                .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+                .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc()))
                 .order_by(Booking.booking_id.asc())
                 .into(_BkWithPay)
             ),
@@ -724,10 +734,12 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
             pgd.select(Booking)
             .where(Booking.booking_id.in_any([b1.booking_id, b2.booking_id]))
             .include(
-                Payment,
-                alias="payments",
-                where=Payment.amount > Decimal("20.00"),
-                order_by=Payment.payment_id.asc(),
+                pgd.include(
+                    Payment,
+                    alias="payments",
+                    where=Payment.amount > Decimal("20.00"),
+                    order_by=Payment.payment_id.asc(),
+                )
             )
             .order_by(Booking.booking_id.asc())
             .into(_BkFilteredPay)
@@ -764,12 +776,14 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
         pgd.select(Booking)
         .where(Booking.booking_id.in_any([b1.booking_id, b2.booking_id]))
         .include(
-            ChargeKindType,
-            through=Charge,
-            alias="charge_kinds",
-            order_by=ChargeKindType.code.asc(),
+            pgd.include(
+                ChargeKindType,
+                through=Charge,
+                alias="charge_kinds",
+                order_by=ChargeKindType.code.asc(),
+            )
         )
-        .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+        .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc()))
         .order_by(Booking.booking_id.asc())
         .into(_BookingTypesAndPyd)
     )

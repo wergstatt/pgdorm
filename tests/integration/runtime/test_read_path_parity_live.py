@@ -339,7 +339,7 @@ async def test_read_path_hydration_parity_live(pg_db: TestDB) -> None:
     for wrapper_cls in (_ParentChildrenDc, _ParentChildrenModel):
         inc_row = await pg_db.one(
             pgd.select(ReadParityParent)
-            .include(ReadParityChild, alias="children")
+            .include(pgd.include(ReadParityChild, alias="children"))
             .into(wrapper_cls)
         )
         _assert_row_parity(ref_parent, inc_row.parent, label=f"include {wrapper_cls.__name__} p")
@@ -350,10 +350,12 @@ async def test_read_path_hydration_parity_live(pg_db: TestDB) -> None:
     inc_lim = await pg_db.one(
         pgd.select(ReadParityParent)
         .include(
-            ReadParityChild,
-            alias="children",
-            order_by=(ReadParityChild.read_parity_child_id.asc(),),
-            limit=5,
+            pgd.include(
+                ReadParityChild,
+                alias="children",
+                order_by=(ReadParityChild.read_parity_child_id.asc(),),
+                limit=5,
+            )
         )
         .into(_ParentChildrenDc)
     )

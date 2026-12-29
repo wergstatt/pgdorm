@@ -494,7 +494,7 @@ def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset()
         pgd.select(Dormitory)
         .order_by(Dormitory.dormitory_id.asc())
         .offset(5)
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
         .into(_DormOffsetDto)
     )
     assert "ORDER BY dormitory_id ASC\n  OFFSET $1\n)" in q_off.sql
@@ -502,7 +502,7 @@ def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset()
     # Include with limit (no custom on=) + single=True without ORDER BY in JsonMode.SERVER
     q_inc_lim = (
         pgd.select(Dormitory)
-        .include(Room, alias="rooms", order_by=(Room.room_id.asc(),), limit=2)
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),), limit=2))
         .into(_DormOffsetDto)
     )
     lim_json = pgd.compile(q_inc_lim).wrap_server_json(single=True).sql

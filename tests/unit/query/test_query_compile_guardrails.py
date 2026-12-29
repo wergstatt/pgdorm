@@ -460,7 +460,7 @@ def test_logical_fk_auto_joins_include_and_join_lint() -> None:
         external_order_mirror: list[ExternalOrderMirror]
 
     q_inc = pgd.compile(
-        pgd.select(AuthUser).include(ExternalOrderMirror).into(_AuthUserWithMirrors)
+        pgd.select(AuthUser).include(pgd.include(ExternalOrderMirror)).into(_AuthUserWithMirrors)
     )
     assert "WITH _pgd_inc_base AS MATERIALIZED" in q_inc.sql
     assert "external_order_mirror.auth_user_id = ANY (ARRAY (" in q_inc.sql

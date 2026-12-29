@@ -76,9 +76,11 @@ async def test_read_only_leading_underscore_column_read_alias_include_and_json(
         pgd.select(ExternalDoc)
         .where(ExternalDoc.external_doc_id == 1)
         .include(
-            ExternalDocNote,
-            on=ExternalDocNote.external_doc_id == ExternalDoc.external_doc_id,
-            alias="notes",
+            pgd.include(
+                ExternalDocNote,
+                on=ExternalDocNote.external_doc_id == ExternalDoc.external_doc_id,
+                alias="notes",
+            )
         )
         .into(ExternalDocWithNotes)
         .allow_seq_scan(reason="tiny include underscore-column parent test")
@@ -90,9 +92,11 @@ async def test_read_only_leading_underscore_column_read_alias_include_and_json(
     notes_with_docs = await pg_db.all(
         pgd.select(ExternalDocNote)
         .include(
-            ExternalDoc,
-            on=ExternalDoc.external_doc_id == ExternalDocNote.external_doc_id,
-            alias="docs",
+            pgd.include(
+                ExternalDoc,
+                on=ExternalDoc.external_doc_id == ExternalDocNote.external_doc_id,
+                alias="docs",
+            )
         )
         .into(ExternalDocNoteWithDoc)
         .allow_seq_scan(reason="tiny include underscore-column child test")

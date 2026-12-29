@@ -113,7 +113,7 @@ def test_into_validation_alias_choices_and_camel_by_name_compilation() -> None:
     nested_q = (
         pgd.select(Booking)
         .join(Guest)
-        .include(Charge, alias="charges")
+        .include(pgd.include(Charge, alias="charges"))
         .into(_CamelBookingWithCharges)
     )
     nested_sql = pgd.compile(nested_q).sql

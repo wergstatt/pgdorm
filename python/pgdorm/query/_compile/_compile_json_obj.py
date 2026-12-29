@@ -22,6 +22,7 @@ from pgdorm.query._ast import (
 from pgdorm.query._clauses import (
     FlatIntoTarget,
     MergeActionRef,
+    NestedIncludeSlot,
     NestedIntoPlan,
     NewRef,
     OldRef,
@@ -167,6 +168,32 @@ def render_include_item_json(
         )
         for cn in col_names
     ]
+    return build_json_object_sql(pairs)
+
+
+def render_packed_include_item_json(
+    target_tbl: type[Table | TypeTable],
+    rows_cte: str,
+    slot: NestedIncludeSlot,
+    child_json_map: Mapping[str, str],
+    *,
+    include_secrets: bool,
+) -> str:
+    """Render one node in a multi-level `Select.include(...)` CTE tree as SQL JSON."""
+    cte_q = quote_ident(rows_cte)
+    col_ref_map = {cn: f"{cte_q}._s{i}" for i, cn in enumerate(slot.col_names)}
+    if isinstance(slot.elem_cls, type) and issubclass(slot.elem_cls, (Table, TypeTable)):
+        return render_table_json_obj(slot.elem_cls, col_ref_map, include_secrets=include_secrets)
+    pg_cols = target_tbl.__pg_meta__.columns
+    key_map = model_json_key_map(slot.elem_cls)
+    by_name: dict[str, str] = {
+        cn: redact_col_expr(col_ref_map[cn], pg_cols.get(cn), include_secrets=include_secrets)
+        for cn in slot.col_names
+    }
+    for child in slot.children:
+        by_name[child.field_name] = child_json_map[child.field_name]
+    order = slot.field_order or (*slot.col_names, *(c.field_name for c in slot.children))
+    pairs = [(key_map.get(fn, fn), by_name[fn]) for fn in order if fn in by_name]
     return build_json_object_sql(pairs)
 
 

@@ -26,7 +26,9 @@ def test_through_unique_bridge_emits_no_distinct_subquery() -> None:
     q = (
         pgd.select(Booking)
         .columns(Booking.booking_id)
-        .include(Guest, through=BookingGuest, alias="guests", order_by=Guest.guest_id.asc())
+        .include(
+            pgd.include(Guest, through=BookingGuest, alias="guests", order_by=Guest.guest_id.asc())
+        )
         .into(_BookingWithGuests)
     )
     compiled = pgd.compile(q)
@@ -39,7 +41,9 @@ def test_through_non_unique_bridge_deduplicates_before_join_and_limit() -> None:
     q = (
         pgd.select(Booking)
         .columns(Booking.booking_id)
-        .include(Room, through=RoomAssignment, alias="rooms", order_by=Room.room_id.asc())
+        .include(
+            pgd.include(Room, through=RoomAssignment, alias="rooms", order_by=Room.room_id.asc())
+        )
         .into(_BookingWithRooms)
     )
     sql = pgd.compile(q).sql
@@ -50,7 +54,11 @@ def test_through_non_unique_bridge_deduplicates_before_join_and_limit() -> None:
     q_lim = (
         pgd.select(Booking)
         .columns(Booking.booking_id)
-        .include(Room, through=RoomAssignment, alias="rooms", order_by=Room.room_id.asc(), limit=2)
+        .include(
+            pgd.include(
+                Room, through=RoomAssignment, alias="rooms", order_by=Room.room_id.asc(), limit=2
+            )
+        )
         .into(_BookingWithRooms)
     )
     sql_lim = pgd.compile(q_lim).sql
@@ -68,7 +76,9 @@ def test_through_pair_uniqueness_checks_pk_col_unique_and_unconditional_index(
     q = (
         pgd.select(Booking)
         .columns(Booking.booking_id)
-        .include(Room, through=RoomAssignment, alias="rooms", order_by=Room.room_id.asc())
+        .include(
+            pgd.include(Room, through=RoomAssignment, alias="rooms", order_by=Room.room_id.asc())
+        )
         .into(_BookingWithRooms)
     )
 

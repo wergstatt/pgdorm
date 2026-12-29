@@ -102,8 +102,12 @@ _NESTED_M2M_STMT = (
     .join(RoomAssignment)
     .join(Room)
     .join(Dormitory)
-    .include(Guest, through=BookingCompanion, alias="companions", order_by=Guest.guest_id.asc())
-    .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+    .include(
+        pgd.include(
+            Guest, through=BookingCompanion, alias="companions", order_by=Guest.guest_id.asc()
+        )
+    )
+    .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc()))
     .where(Booking.status_id == int(BookingStatus.CONFIRMED))
     .order_by(Booking.booking_id.asc())
     .into(BookingM2mDetail)

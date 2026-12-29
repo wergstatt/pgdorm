@@ -183,9 +183,11 @@ async def test_include_preserves_exact_values_and_types_across_all_modes_live(
             "plain",
             pgd.select(IncludeParityParent)
             .include(
-                IncludeParityItem,
-                alias="items",
-                order_by=IncludeParityItem.include_parity_item_id.asc(),
+                pgd.include(
+                    IncludeParityItem,
+                    alias="items",
+                    order_by=IncludeParityItem.include_parity_item_id.asc(),
+                )
             )
             .order_by(IncludeParityParent.include_parity_parent_id.asc())
             .into(_ParentItems),
@@ -195,10 +197,12 @@ async def test_include_preserves_exact_values_and_types_across_all_modes_live(
             "limit",
             pgd.select(IncludeParityParent)
             .include(
-                IncludeParityItem,
-                alias="items",
-                order_by=IncludeParityItem.include_parity_item_id.asc(),
-                limit=2,
+                pgd.include(
+                    IncludeParityItem,
+                    alias="items",
+                    order_by=IncludeParityItem.include_parity_item_id.asc(),
+                    limit=2,
+                )
             )
             .order_by(IncludeParityParent.include_parity_parent_id.asc())
             .into(_ParentItems),
@@ -208,11 +212,13 @@ async def test_include_preserves_exact_values_and_types_across_all_modes_live(
             "on",
             pgd.select(IncludeParityParent)
             .include(
-                IncludeParityItem,
-                alias="items",
-                on=IncludeParityItem.include_parity_parent_id
-                == IncludeParityParent.include_parity_parent_id,
-                order_by=IncludeParityItem.include_parity_item_id.asc(),
+                pgd.include(
+                    IncludeParityItem,
+                    alias="items",
+                    on=IncludeParityItem.include_parity_parent_id
+                    == IncludeParityParent.include_parity_parent_id,
+                    order_by=IncludeParityItem.include_parity_item_id.asc(),
+                )
             )
             .order_by(IncludeParityParent.include_parity_parent_id.asc())
             .into(_ParentItems),
@@ -222,10 +228,12 @@ async def test_include_preserves_exact_values_and_types_across_all_modes_live(
             "through",
             pgd.select(IncludeParityParent)
             .include(
-                IncludeParityItem,
-                through=IncludeParityLink,
-                alias="items",
-                order_by=IncludeParityItem.include_parity_item_id.asc(),
+                pgd.include(
+                    IncludeParityItem,
+                    through=IncludeParityLink,
+                    alias="items",
+                    order_by=IncludeParityItem.include_parity_item_id.asc(),
+                )
             )
             .order_by(IncludeParityParent.include_parity_parent_id.asc())
             .into(_ParentItems),
@@ -235,11 +243,13 @@ async def test_include_preserves_exact_values_and_types_across_all_modes_live(
             "through_limit",
             pgd.select(IncludeParityParent)
             .include(
-                IncludeParityItem,
-                through=IncludeParityLink,
-                alias="items",
-                order_by=IncludeParityItem.include_parity_item_id.asc(),
-                limit=2,
+                pgd.include(
+                    IncludeParityItem,
+                    through=IncludeParityLink,
+                    alias="items",
+                    order_by=IncludeParityItem.include_parity_item_id.asc(),
+                    limit=2,
+                )
             )
             .order_by(IncludeParityParent.include_parity_parent_id.asc())
             .into(_ParentItems),
@@ -294,9 +304,11 @@ async def test_distinct_include_with_ragged_empty_and_null_arrays_live(pg_db: Te
                     IncludeParityParent.include_parity_parent_id == parent.include_parity_parent_id
                 )
                 .include(
-                    IncludeDistinctItem,
-                    alias="items",
-                    order_by=IncludeDistinctItem.include_distinct_item_id.asc(),
+                    pgd.include(
+                        IncludeDistinctItem,
+                        alias="items",
+                        order_by=IncludeDistinctItem.include_distinct_item_id.asc(),
+                    )
                 )
                 .into(_ParentDistinctItems)
             )

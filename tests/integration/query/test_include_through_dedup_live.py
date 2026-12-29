@@ -140,7 +140,9 @@ async def test_include_through_non_unique_bridge_deduplicates_children_and_limit
     q_all = (
         pgd.select(Booking)
         .columns(Booking.booking_id, Booking.reference_code)
-        .include(Room, through=RoomAssignment, alias="rooms", order_by=Room.number.asc())
+        .include(
+            pgd.include(Room, through=RoomAssignment, alias="rooms", order_by=Room.number.asc())
+        )
         .into(_BookingWithRoomsLive)
     )
     row_obj = await pg_db.one(q_all)
@@ -153,7 +155,11 @@ async def test_include_through_non_unique_bridge_deduplicates_children_and_limit
     q_lim = (
         pgd.select(Booking)
         .columns(Booking.booking_id, Booking.reference_code)
-        .include(Room, through=RoomAssignment, alias="rooms", order_by=Room.number.asc(), limit=2)
+        .include(
+            pgd.include(
+                Room, through=RoomAssignment, alias="rooms", order_by=Room.number.asc(), limit=2
+            )
+        )
         .into(_BookingWithRoomsLive)
     )
     row_lim = await pg_db.one(q_lim)

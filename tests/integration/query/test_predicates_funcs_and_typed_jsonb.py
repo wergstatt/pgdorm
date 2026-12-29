@@ -158,7 +158,7 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
     # Bare Expr in Select.order_by + include(where=Col[bool])
     included = await dorm_db.all(
         pgd.select(Guest)
-        .include(GuestReview, where=GuestReview.featured, order_by=GuestReview.title)
+        .include(pgd.include(GuestReview, where=GuestReview.featured, order_by=GuestReview.title))
         .order_by(pgd.func("length", Guest.first_name), Guest.first_name)
         .into(GuestReviewsView)
     )
@@ -422,9 +422,11 @@ async def test_typed_jsonb_roundtrip_and_whole_doc_ops_live(pg_db: TestDB) -> No
         nested_models = await pg_db.all(
             pgd.select(MemberProfile)
             .include(
-                MemberProfileNote,
-                alias="notes",
-                order_by=MemberProfileNote.member_profile_note_id,
+                pgd.include(
+                    MemberProfileNote,
+                    alias="notes",
+                    order_by=MemberProfileNote.member_profile_note_id,
+                )
             )
             .order_by(MemberProfile.member_profile_id)
             .into(_ProfileWithNotesModel)
@@ -444,9 +446,11 @@ async def test_typed_jsonb_roundtrip_and_whole_doc_ops_live(pg_db: TestDB) -> No
         nested_dcs = await pg_db.all(
             pgd.select(MemberProfile)
             .include(
-                MemberProfileNote,
-                alias="notes",
-                order_by=MemberProfileNote.member_profile_note_id,
+                pgd.include(
+                    MemberProfileNote,
+                    alias="notes",
+                    order_by=MemberProfileNote.member_profile_note_id,
+                )
             )
             .order_by(MemberProfile.member_profile_id)
             .into(_ProfileWithNotesDc)
@@ -489,9 +493,11 @@ async def test_logical_fk_immutable_public_id_uuid_str_unary_neg_and_alias_dml_l
         cust_rows = await pg_db.all(
             pgd.select(LegacyCustomer)
             .include(
-                ExternalCustomerNote,
-                alias="notes",
-                order_by=ExternalCustomerNote.label,
+                pgd.include(
+                    ExternalCustomerNote,
+                    alias="notes",
+                    order_by=ExternalCustomerNote.label,
+                )
             )
             .into(_CustomerWithNotes)
         )

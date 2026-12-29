@@ -38,7 +38,23 @@ Immutable `SELECT` query builder. Every fluent method returns a new `Select` ins
 
 Use `.select_except(*cols)` on a `Table` or `TypeTable` query to project every column except the excluded ones in declaration order (returns `Select[ResultRow]`; raises `QueryBuildError` on non-column arguments, columns not belonging to the target table, non-table sources, or excluding every column).
 
+Use `.include(pgd.include(...), ...)` to attach 1:N or M:N child collections (and nest arbitrary depths via `pgd.include(Parent).include(pgd.include(Child, ...))`) in a single round trip with zero Cartesian row explosion.
+
 Use `.into(Model)` to hydrate into any `@dataclass`, `NamedTuple`, or Pydantic `BaseModel` — including nested DTO containers, Pydantic `validation_alias` / `AliasChoices` / `by_name=True` field matching, and embedded `pgd.Table` / `pgd.TypeTable` fields (regular, STI polymorphic, and repeated `Table.alias(...)` roles) at any nesting depth. Outer-joined tables (`LEFT`/`RIGHT`/`FULL`, or inner joins chained after an outer join) must be annotated `T | None`; unreferenced bridge tables are omitted from `SELECT`. See [Cookbook · FastAPI Nested Endpoints](../cookbook/fastapi_nested_endpoints.md).
+
+### `include` {#include}
+
+<!-- dorm:sig pgdorm:include -->
+<!-- /dorm:sig -->
+
+Constructs a composable `IncludeBuilder` for `Select.include(...)`, supporting 1:N foreign-key children, M:N `through=` bridge tables, custom `on=` predicates, `where=` filters, `order_by=`, per-parent `limit=`, and arbitrary multi-level nesting via `.include(...)` in 1 RTT (both native binary `record[]` hydration and `JsonMode.SERVER`).
+
+### `IncludeBuilder` {#IncludeBuilder}
+
+<!-- dorm:sig pgdorm.typing:IncludeBuilder -->
+<!-- /dorm:sig -->
+
+Immutable composable child-collection tree returned by `pgd.include(...)` and passed to `Select.include(...)` or nested via `IncludeBuilder.include(...)`.
 
 ---
 

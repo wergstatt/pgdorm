@@ -135,7 +135,7 @@ def check_pyright_surface() -> None:
     q_inc = (
         pgd.select(Organization)
         .columns(Organization.organization_id, Organization.name)
-        .include(Member, alias="members")
+        .include(pgd.include(Member, alias="members"))
         .into(OrgSummary)
     )
     assert_type(q_inc, pgt.Select[OrgSummary])
@@ -355,10 +355,15 @@ async def check_end_to_end_table_to_endpoint(
     org_patch = pgd.Patch(Organization).set(Organization.name, "Acme Prime")
 
     # 1. Select + include + DTO hydration -> endpoint return value
+    inc_members: pgt.IncludeBuilder = pgd.include(
+        Member, alias="members", order_by=Member.member_id.asc()
+    )
+    inc_nested: pgt.IncludeBuilder = pgd.include(Organization).include(inc_members)
+    assert_type(inc_nested, pgt.IncludeBuilder)
     q_org_summaries = (
         pgd.select(Organization)
         .columns(Organization.organization_id, Organization.name)
-        .include(Member, alias="members")
+        .include(inc_members)
         .into(OrgSummary)
     )
     summaries = await pool.all(q_org_summaries)

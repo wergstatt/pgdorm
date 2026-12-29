@@ -108,10 +108,12 @@ def test_bare_bool_column_predicates_across_all_query_positions() -> None:
     c_inc = pgd.compile(
         pgd.select(Guest)
         .include(
-            GuestReview,
-            on=GuestReview.featured,
-            where=GuestReview.featured,
-            order_by=pgd.func("lower", GuestReview.title),
+            pgd.include(
+                GuestReview,
+                on=GuestReview.featured,
+                where=GuestReview.featured,
+                order_by=pgd.func("lower", GuestReview.title),
+            )
         )
         .into(GuestWithReviewsDto)
     )

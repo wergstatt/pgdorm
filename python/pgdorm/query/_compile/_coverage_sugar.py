@@ -15,9 +15,9 @@ from pgdorm.query._compile._sql_fmt import format_exists_probe
 from pgdorm.query._compile._writer import SqlWriter
 
 
-def _include_exists_sql(stmt: Select[object], inc: IncludeSpec, writer: SqlWriter) -> str:
+def _include_exists_sql(inc: IncludeSpec, parent_alias: str, writer: SqlWriter) -> str:
     child_sql = writer.format_table_ref(inc.target)
-    p_alias = inc.parent_alias or (source_alias_name(stmt.source) if stmt.source else "")
+    p_alias = inc.parent_alias or parent_alias
     c_alias = source_alias_name(inc.target)
     if inc.through is not None:
         th_sql = writer.format_table_ref(inc.through)
@@ -38,25 +38,74 @@ def _include_exists_sql(stmt: Select[object], inc: IncludeSpec, writer: SqlWrite
         where_sql = writer.render_conjunction(p_parts) or "true"
         q_from = f"{th_sql} JOIN {child_sql} ON {c_cond or 'true'}"
         return format_exists_probe(q_from, where_sql)
-    conds: list[str | ExprBase] = [
-        f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
-        for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
-    ]
+    conds: list[str | ExprBase]
+    if inc.on_expr is not None:
+        conds = [inc.on_expr]
+    else:
+        conds = [
+            f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
+            for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
+        ]
     if inc.where_expr is not None:
         conds.append(inc.where_expr)
     return format_exists_probe(child_sql, writer.render_conjunction(conds) or "true")
 
 
+def _extend_from_for_child_include(
+    base_from: str, inc: IncludeSpec, parent_alias: str, writer: SqlWriter
+) -> str:
+    child_sql = writer.format_table_ref(inc.target)
+    p_alias = inc.parent_alias or parent_alias
+    c_alias = source_alias_name(inc.target)
+    if inc.through is not None:
+        th_sql = writer.format_table_ref(inc.through)
+        th_alias = source_alias_name(inc.through)
+        p_cond = (
+            writer.render_conjunction(
+                [
+                    f"{quote_ident(th_alias)}.{quote_ident(tc)} = "
+                    f"{quote_ident(p_alias)}.{quote_ident(pc)}"
+                    for pc, tc in zip(inc.parent_cols, inc.through_parent_cols, strict=True)
+                ]
+            )
+            or "true"
+        )
+        c_conds: list[str | ExprBase] = [
+            f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(th_alias)}.{quote_ident(tc)}"
+            for tc, cc in zip(inc.through_child_cols, inc.through_target_cols, strict=True)
+        ]
+        if inc.where_expr is not None:
+            c_conds.append(inc.where_expr)
+        return (
+            f"{base_from}\nJOIN {th_sql} ON {p_cond}\n"
+            f"JOIN {child_sql} ON {writer.render_conjunction(c_conds) or 'true'}"
+        )
+    conds: list[str | ExprBase]
+    if inc.on_expr is not None:
+        conds = [inc.on_expr]
+    else:
+        conds = [
+            f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
+            for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
+        ]
+    if inc.where_expr is not None:
+        conds.append(inc.where_expr)
+    return f"{base_from}\nJOIN {child_sql} ON {writer.render_conjunction(conds) or 'true'}"
+
+
 def _emit_include_probe(
-    stmt: Select[object],
     inc: IncludeSpec,
+    parent_alias: str,
     state: ProbeBuilderState,
     writer: SqlWriter,
     base_from: str,
     parts: list[ProbeCtePart],
+    *,
+    path: str = "",
 ) -> None:
-    frag = f"include({inc.alias})"
-    ex_sql = _include_exists_sql(stmt, inc, writer)
+    cur_path = f"{path}.{inc.alias}" if path else inc.alias
+    frag = f"include({cur_path})"
+    ex_sql = _include_exists_sql(inc, parent_alias, writer)
     items = emit_decision_items(
         state,
         kind=SqlBranchKind.INCLUDE_CHILDREN,
@@ -67,6 +116,13 @@ def _emit_include_probe(
         ),
     )
     parts.append(wrap_array_cte(len(parts), items, base_from))
+    if inc.children:
+        child_from = _extend_from_for_child_include(base_from, inc, parent_alias, writer)
+        child_parent = source_alias_name(inc.target)
+        for child in inc.children:
+            _emit_include_probe(
+                child, child_parent, state, writer, child_from, parts, path=cur_path
+            )
 
 
 def emit_sugar_probes(
@@ -77,8 +133,9 @@ def emit_sugar_probes(
     parts: list[ProbeCtePart],
 ) -> None:
     """Emit probes for `include` and `seek_after`/`seek_before`."""
+    root_alias = source_alias_name(stmt.source) if stmt.source else ""
     for inc in stmt.includes:
-        _emit_include_probe(stmt, inc, state, writer, base_from, parts)
+        _emit_include_probe(inc, root_alias, state, writer, base_from, parts)
     if stmt.seek_spec is not None and stmt.order_by_specs:
         frag = "seek_before" if stmt.seek_spec.before else "seek_after"
         seek_sql = render_seek_predicate(writer, stmt)

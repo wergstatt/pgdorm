@@ -39,6 +39,7 @@ from pgdorm.query._ast._sources import (
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import (
+    FieldPostSpec,
     NestedIncludeSlot,
     NestedIntoPlan,
     NestedScalarSlot,
@@ -167,19 +168,27 @@ def _match_include(
     if len(matching) > 1:
         raise QueryBuildError(f"Field '{primary_name}' ambiguously matches multiple includes")
     if is_row_model_cls(elem_cls):
-        dto_specs = extract_row_model_field_specs(elem_cls)
-        cov = [
-            inc
-            for inc in includes
-            if all(
-                resolve_model_field_key(sf, table_col_map(unwrap_table_cls(inc.target))) is not None
-                for sf in dto_specs
-            )
+        dto_specs = [
+            sf
+            for sf in extract_row_model_field_specs(elem_cls)
+            if not is_collection_of_model(sf.annotation)[0]
         ]
-        if len(cov) == 1:
-            return cov[0]
-        if len(cov) > 1:
-            raise QueryBuildError(f"Field '{primary_name}' ambiguously matches multiple includes")
+        if dto_specs:
+            cov = [
+                inc
+                for inc in includes
+                if all(
+                    resolve_model_field_key(sf, table_col_map(unwrap_table_cls(inc.target)))
+                    is not None
+                    for sf in dto_specs
+                )
+            ]
+            if len(cov) == 1:
+                return cov[0]
+            if len(cov) > 1:
+                raise QueryBuildError(
+                    f"Field '{primary_name}' ambiguously matches multiple includes"
+                )
     return None
 
 
@@ -311,7 +320,9 @@ def _check_include_proj_conflict(
     slot: NestedIncludeSlot,
 ) -> None:
     for prev_inc, prev_slot in include_slots_out:
-        if prev_inc.alias == inc.alias and prev_slot.col_names != slot.col_names:
+        if prev_inc.alias == inc.alias and (
+            prev_slot.col_names != slot.col_names or prev_slot.children != slot.children
+        ):
             raise QueryBuildError(
                 f"Include '{inc.alias}' bound with conflicting projections "
                 f"{prev_slot.col_names!r} vs {slot.col_names!r}"
@@ -382,40 +393,126 @@ def _build_dto_plan(
     )
 
 
-def _build_include_slot(
-    field_name: str, elem_cls: type[object], inc: IncludeSpec, *, as_tuple: bool
+def _build_dto_include_slot(
+    field_name: str,
+    elem_cls: type[object],
+    inc: IncludeSpec,
+    *,
+    as_tuple: bool,
+    packed: bool,
 ) -> NestedIncludeSlot:
     target_tbl = unwrap_table_cls(inc.target)
     t_cols = table_col_map(target_tbl)
-    if isinstance(elem_cls, (TableMeta, TypeTableMeta)):
-        names = list(t_cols.keys())
-        if target_tbl.__pg_meta__.optimistic_lock and "xmin" not in names:
-            names.append("xmin")
-        col_names = tuple(names)
-        posts = tuple(
-            resolve_field_post(
-                t_cols[c],
-                Any,  # typing-boundary: Table-typed child hydrates via table column metadata
-                label=f"{target_tbl.__name__}.{c}",
+    scalar_names: list[str] = []
+    scalar_posts: list[FieldPostSpec | None] = []
+    child_slots: list[NestedIncludeSlot] = []
+    used_child_aliases: set[str] = set()
+    field_order: list[str] = []
+    missing: list[str] = []
+    for fspec in extract_row_model_field_specs(elem_cls):
+        is_coll, child_elem_cls, child_as_tuple = is_collection_of_model(fspec.annotation)
+        if is_coll and child_elem_cls is not None:
+            child_inc = _match_include(fspec.candidates, child_elem_cls, inc.children)
+            if child_inc is None:
+                raise QueryBuildError(
+                    f"Field '{fspec.primary_key}' on {elem_cls.__name__} "
+                    "does not match any nested .include(...)"
+                )
+            child_slots.append(
+                _build_include_slot(
+                    fspec.py_name,
+                    child_elem_cls,
+                    child_inc,
+                    as_tuple=child_as_tuple,
+                    ancestor_packed=True,
+                )
             )
-            if c in t_cols
-            else None
-            for c in col_names
+            used_child_aliases.add(child_inc.alias)
+            field_order.append(fspec.py_name)
+            continue
+        key = resolve_model_field_key(fspec, t_cols)
+        if key is None:
+            missing.append(fspec.primary_key)
+        else:
+            scalar_names.append(key)
+            scalar_posts.append(
+                resolve_field_post(
+                    t_cols[key], fspec.annotation, label=f"{elem_cls.__name__}.{key}"
+                )
+            )
+            field_order.append(key)
+    if missing:
+        raise QueryBuildError(
+            f"Fields {missing} on {elem_cls.__name__} do not exist on {target_tbl.__name__}"
         )
-    else:
-        resolved_pairs = resolve_required_model_fields(
-            elem_cls,
-            extract_row_model_field_specs(elem_cls),
-            t_cols,
-            target_name=target_tbl.__name__,
+    unused_children = [c.alias for c in inc.children if c.alias not in used_child_aliases]
+    if unused_children:
+        raise QueryBuildError(
+            f"Nested include(s) {unused_children!r} under '{inc.alias}' "
+            f"are not mapped on {elem_cls.__name__}"
         )
-        col_names = tuple(k for k, _ in resolved_pairs)
-        posts = tuple(
-            resolve_field_post(t_cols[k], ann, label=f"{elem_cls.__name__}.{k}")
-            for k, ann in resolved_pairs
+    col_names = tuple(scalar_names)
+    row_wrapped = (
+        ()
+        if packed
+        else tuple(
+            i for i, c in enumerate(col_names) if c in t_cols and t_cols[c].pg_type.endswith("[]")
         )
-    row_wrapped = tuple(
-        i for i, c in enumerate(col_names) if c in t_cols and t_cols[c].pg_type.endswith("[]")
+    )
+    return NestedIncludeSlot(
+        field_name=field_name,
+        alias=inc.alias,
+        elem_cls=elem_cls,
+        col_indices=(),
+        col_names=col_names,
+        as_tuple=as_tuple,
+        row_wrapped_cols=row_wrapped,
+        post_specs=tuple(scalar_posts),
+        children=tuple(child_slots),
+        field_order=tuple(field_order),
+        packed_record=packed,
+    )
+
+
+def _build_include_slot(
+    field_name: str,
+    elem_cls: type[object],
+    inc: IncludeSpec,
+    *,
+    as_tuple: bool,
+    ancestor_packed: bool = False,
+) -> NestedIncludeSlot:
+    packed = ancestor_packed or bool(inc.children)
+    if not isinstance(elem_cls, (TableMeta, TypeTableMeta)):
+        return _build_dto_include_slot(field_name, elem_cls, inc, as_tuple=as_tuple, packed=packed)
+    if inc.children:
+        nested = [c.alias for c in inc.children]
+        raise QueryBuildError(
+            f"Nested include(s) {nested!r} under '{inc.alias}' "
+            f"require a row-model DTO (not {elem_cls.__name__})"
+        )
+    target_tbl = unwrap_table_cls(inc.target)
+    t_cols = table_col_map(target_tbl)
+    names = list(t_cols.keys())
+    if target_tbl.__pg_meta__.optimistic_lock and "xmin" not in names:
+        names.append("xmin")
+    col_names = tuple(names)
+    posts = tuple(
+        resolve_field_post(
+            t_cols[c],
+            Any,  # typing-boundary: Table-typed child hydrates via table column metadata
+            label=f"{target_tbl.__name__}.{c}",
+        )
+        if c in t_cols
+        else None
+        for c in col_names
+    )
+    row_wrapped = (
+        ()
+        if packed
+        else tuple(
+            i for i, c in enumerate(col_names) if c in t_cols and t_cols[c].pg_type.endswith("[]")
+        )
     )
     return NestedIncludeSlot(
         field_name=field_name,
@@ -426,6 +523,9 @@ def _build_include_slot(
         as_tuple=as_tuple,
         row_wrapped_cols=row_wrapped,
         post_specs=posts,
+        children=(),
+        field_order=col_names,
+        packed_record=packed,
     )
 
 

@@ -583,7 +583,11 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
 
     nested_reg = await pg_db.one(
         pgd.select(Region)
-        .include(ExtendedCodecRow, alias="rows", order_by=ExtendedCodecRow.extended_codec_row_id)
+        .include(
+            pgd.include(
+                ExtendedCodecRow, alias="rows", order_by=ExtendedCodecRow.extended_codec_row_id
+            )
+        )
         .where(Region.region_id == reg.region_id)
         .into(_RegionWithExtended)
     )

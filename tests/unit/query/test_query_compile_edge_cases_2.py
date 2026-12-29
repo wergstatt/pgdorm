@@ -580,3 +580,37 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
         )[1]
         == "int4"
     )
+
+
+def test_nested_include_parent_hint_and_correlated_subquery_coverage_branches() -> None:
+    """Cover nested include parent-hint recursion, explicit via error, and corr-subquery probes."""
+    from pgdorm.testing import inspect_coverage
+    from tests.test_support.dorm import FrontDeskNote, RoomFixture
+    from tests.test_support.model_fixtures import VectorDoc
+
+    with pytest.raises(
+        pgd.errors.JoinLintError,
+        match=r"pg\.include\(Room\)\.include\(pg\.include\(RoomFixture\)\)",
+    ):
+        pgd.select(Region).include(
+            pgd.include(Dormitory).include(pgd.include(FrontDeskNote), pgd.include(Room)),
+            pgd.include(RoomFixture),
+        )
+    with pytest.raises(pgd.errors.JoinLintError):
+        pgd.select(Region).include(pgd.include(Guest))
+    with pytest.raises(pgd.errors.JoinLintError):
+        pgd.select(Region).include(pgd.include(Dormitory, via=Room.dormitory_id))
+
+    cte_reg = pgd.cte("c_reg_cov", pgd.select(Region).columns(Region.region_id))
+    q_cte = pgd.with_(
+        cte_reg,
+        query=pgd.select(Dormitory).where(
+            pgd.exists(pgd.select(cte_reg).where(cte_reg[Region.region_id] == Dormitory.region_id))
+        ),
+    )
+    assert inspect_coverage(q_cte).probe_sql is not None
+
+    q_df = pgd.select(Region).where(
+        pgd.exists(pgd.select(VectorDoc).where(VectorDoc.vector_doc_id == Region.region_id))
+    )
+    assert inspect_coverage(q_df).probe_sql is not None

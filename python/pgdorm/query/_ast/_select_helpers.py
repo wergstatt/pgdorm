@@ -470,6 +470,23 @@ def track_uncoalesced_cols(
     return {cname for cname, cnt in counts.items() if cnt >= 2}
 
 
+def _collect_include_children(
+    inc: IncludeSpec,
+    sources: list[object],
+    exprs: list[object],
+) -> None:
+    if inc.through is not None:
+        sources.append(inc.through)
+    sources.append(inc.target)
+    if inc.on_expr is not None:
+        exprs.append(inc.on_expr)
+    if inc.where_expr is not None:
+        exprs.append(inc.where_expr)
+    exprs.extend(inc.order_by)
+    for child in inc.children:
+        _collect_include_children(child, sources, exprs)
+
+
 def _append_temporal_and_include_children(
     asof_joins: Sequence[AsofJoinSpec],
     knn_joins: Sequence[KnnJoinSpec],
@@ -484,14 +501,7 @@ def _append_temporal_and_include_children(
         if spec.where_expr is not None:
             exprs.append(spec.where_expr)
     for inc in includes:
-        if inc.through is not None:
-            sources.append(inc.through)
-        sources.append(inc.target)
-        if inc.on_expr is not None:
-            exprs.append(inc.on_expr)
-        if inc.where_expr is not None:
-            exprs.append(inc.where_expr)
-        exprs.extend(inc.order_by)
+        _collect_include_children(inc, sources, exprs)
 
 
 def collect_select_join_children(

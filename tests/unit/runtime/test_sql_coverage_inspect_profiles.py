@@ -93,7 +93,9 @@ def test_range_cols_srf_and_session_mutators_inspection() -> None:
 
 
 def test_sugar_provenance_and_sti_inspection() -> None:
-    inc_cov = inspect_coverage(pgd.select(Dormitory).include(Room).into(_DormWithRooms))
+    inc_cov = inspect_coverage(
+        pgd.select(Dormitory).include(pgd.include(Room)).into(_DormWithRooms)
+    )
     assert {b.kind for b in inc_cov.branches} == {SqlBranchKind.INCLUDE_CHILDREN}
 
     seek_q = pgd.select(Guest).order_by(Guest.guest_id.asc()).seek_after(10).limit(5)
