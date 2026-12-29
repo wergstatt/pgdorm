@@ -11,6 +11,7 @@ from pgdorm.model._schema._meta import AnyTable as AnyTable
 from pgdorm.model._schema._meta import Table as Table
 from pgdorm.model._schema._meta import TableAlias as TableAlias
 from pgdorm.model._schema._meta import TableMeta as TableMeta
+from pgdorm.model._schema._meta import alias as alias
 from pgdorm.model._schema._registry import FrozenRegistry as FrozenRegistry
 from pgdorm.model._schema._registry import Registry as Registry
 from pgdorm.model._schema._registry import RegistryItem as RegistryItem

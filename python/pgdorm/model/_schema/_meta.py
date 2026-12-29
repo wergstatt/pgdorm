@@ -1,7 +1,7 @@
 """`Table` metaclass (`@dataclass_transform`) and `@disjoint_base` slotted base class."""
 
 from collections.abc import Callable
-from typing import ClassVar, Self, dataclass_transform
+from typing import ClassVar, Self, dataclass_transform, overload
 
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import CoreSchema
@@ -64,7 +64,7 @@ from pgdorm.model._schema._table_build import (
     capture_source_location,
     validate_class_namespace_guardrails,
 )
-from pgdorm.model._schema._type_table import TypeTable
+from pgdorm.model._schema._type_table import TypeTable, TypeTableAlias
 
 type AnyTable = type[Table | TypeTable]
 
@@ -286,3 +286,22 @@ def _update_table_masks(instance: object, bit: int) -> None:
 
 
 ColBase._mask_updater = staticmethod(_update_table_masks)
+
+
+@overload
+def alias(table: type[Table], name: str) -> TableAlias: ...
+@overload
+def alias(table: type[TypeTable], name: str) -> TypeTableAlias: ...
+def alias(table: AnyTable, name: str) -> TableAlias | TypeTableAlias:
+    """Create a `TableAlias` or `TypeTableAlias` even when a table declares an `alias` column."""
+    meta = try_table_info(table)
+    if meta is None or (not meta.is_table and not meta.is_type_table):
+        raise TypeError(f"pgd.alias() expects a Table or TypeTable subclass, got {table!r}")
+    if meta.abstract:
+        raise TypeError(f"Cannot alias abstract {table.__name__}.")
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Table alias must be a non-empty string.")
+    if meta.is_type_table:
+        assert issubclass(table, TypeTable)
+        return TypeTableAlias(table, name)
+    return TableAlias(table, name)

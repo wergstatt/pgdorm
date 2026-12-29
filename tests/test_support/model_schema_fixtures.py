@@ -68,4 +68,11 @@ class ReadOnlyUtf8Boundary(pgd.Table, schema="ext", read_only=True):
     äääääääääääääääääääääääääääääääx: pgd.Col[str]
 
 
+class ModelAlias(pgd.Table, schema="ext"):
+    model_alias_id: pgd.Col[int] = pgd.pk()
+    alias: pgd.Col[str]
+    target_version: pgd.Col[int]
+
+
+
 

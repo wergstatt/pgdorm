@@ -3,7 +3,7 @@
 import weakref
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, overload
+from typing import Any, ClassVar, Never, overload
 
 from pgdorm.enums import DeferMode, GeneratedMode, OnDelete, PartitionStrategy
 from pgdorm.model._expr import (
@@ -321,3 +321,16 @@ class BoundCol[OwnerT, T](Col[T]):
 
     def to(self, value: T | ValueExpr[T] | UntypedParamRef | UnsetType) -> Assign[OwnerT]:
         return Assign(col=self, value=value)
+
+
+class _ShadowedAliasCol[T](Col[T]):
+    """Column descriptor named `alias` that points callers to `pgd.alias(Model, ...)`."""
+
+    __slots__ = ()
+
+    def __call__(self, *args: object, **kwargs: object) -> Never:
+        _ = (args, kwargs)
+        raise TypeError(
+            f"{self.owner.__name__}.alias is a column descriptor and shadows Table.alias(); "
+            f"use `pgd.alias({self.owner.__name__}, ...)` instead."
+        )

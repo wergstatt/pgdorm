@@ -10,6 +10,7 @@ from pgdorm.model._fields._col import FkOptions as FkOptions
 from pgdorm.model._fields._col import FkRef as FkRef
 from pgdorm.model._fields._col import GeneratedSpec as GeneratedSpec
 from pgdorm.model._fields._col import SetNull as SetNull
+from pgdorm.model._fields._col import _ShadowedAliasCol as _ShadowedAliasCol
 from pgdorm.model._fields._jsonb import _PydanticJsonbAdapter as _PydanticJsonbAdapter
 from pgdorm.model._fields._jsonb import build_type_adapter as build_type_adapter
 from pgdorm.model._fields._jsonb import jsonb as jsonb

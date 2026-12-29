@@ -242,6 +242,7 @@ from pgdorm.model._schema import (
     TypeTable,
     TypeTableAlias,
     TypeTableMeta,
+    alias,
     to_svg_erd,
 )
 
@@ -394,6 +395,7 @@ __all__ = [
     "WindowFrame",
     "WindowNode",
     "Xid8",
+    "alias",
     "and_",
     "auto_ck_ident",
     "auto_ex_ident",

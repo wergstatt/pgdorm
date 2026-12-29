@@ -18,7 +18,14 @@ from pgdorm.model._expr import (
     resolve_pg_type,
     validate_snake_ident,
 )
-from pgdorm.model._fields import Col, ColBase, FkRef, GeneratedSpec, resolve_jsonb_type
+from pgdorm.model._fields import (
+    Col,
+    ColBase,
+    FkRef,
+    GeneratedSpec,
+    _ShadowedAliasCol,
+    resolve_jsonb_type,
+)
 from pgdorm.model._rules import (
     DiscriminatedRootInfo,
     Generated,
@@ -177,9 +184,19 @@ def _should_include_own_col(cls: type[object], cname: str, ann: object) -> bool:
     return not cname.startswith("_") or contains_col_origin(ann)
 
 
+_PG_SYSTEM_COL_NAMES: frozenset[str] = frozenset(
+    {"cmax", "cmin", "ctid", "tableoid", "xmax", "xmin"}
+)
+
+
 def _resolve_col_annotation(
-    col_name: str, ann: object, spec: _FieldSpec, *, check_ident: bool
+    cls_name: str, col_name: str, ann: object, spec: _FieldSpec, *, check_ident: bool
 ) -> ResolvedType:
+    if col_name in _PG_SYSTEM_COL_NAMES:
+        raise SchemaLintError(
+            f"{cls_name}.{col_name}: '{col_name}' is a PostgreSQL system column name and cannot "
+            "be declared as a table column."
+        )
     if check_ident:
         validate_snake_ident(col_name, kind="column name")
     if spec.is_jsonb:
@@ -217,9 +234,10 @@ def build_table_columns(
         if not _should_include_own_col(cls, cname, ann):
             continue
         spec = own_specs.get(cname, _FieldSpec())
-        resolved = _resolve_col_annotation(cname, ann, spec, check_ident=check_ident)
+        resolved = _resolve_col_annotation(cls.__name__, cname, ann, spec, check_ident=check_ident)
         spec = finalize_field_defaults(spec, resolved.pg_type)
-        col = Col(name=cname, resolved=resolved, owner=cls, spec=spec)
+        col_cls: type[Col[object]] = _ShadowedAliasCol if cname == "alias" else Col
+        col = col_cls(name=cname, resolved=resolved, owner=cls, spec=spec)
         _validate_special_field_spec(cls, col, spec, is_read_only=is_read_only, is_temp=is_temp)
         _attach_column_fk(
             cls,

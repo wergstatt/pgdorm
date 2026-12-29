@@ -9,7 +9,7 @@ from pydantic import TypeAdapter
 import pgdorm as pgd
 from pgdorm.enums import JsonMode
 from pgdorm.testing import TestDB
-from tests.test_support.model_schema_fixtures import ExternalDoc, ExternalDocNote
+from tests.test_support.model_schema_fixtures import ExternalDoc, ExternalDocNote, ModelAlias
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -107,3 +107,30 @@ async def test_read_only_leading_underscore_column_read_alias_include_and_json(
         "external_doc_id": 1,
         "_version": 2,
     }
+
+
+async def test_table_with_alias_column_self_joins_via_top_level_alias(pg_db: TestDB) -> None:
+    await pg_db.create_all(ModelAlias)
+    await pg_db.insert(
+        [
+            ModelAlias(alias="champion", target_version=3),
+            ModelAlias(alias="prod", target_version=3),
+            ModelAlias(alias="staging", target_version=4),
+        ]
+    )
+
+    other = pgd.alias(ModelAlias, "other")
+    pairs = await pg_db.all(
+        pgd.select(ModelAlias)
+        .join(
+            other,
+            on=(
+                (ModelAlias.target_version == other.target_version)
+                & (ModelAlias.alias < other.alias)
+            ),
+        )
+        .columns(ModelAlias.alias.alias("lhs"), other.alias.alias("rhs"))
+        .allow_seq_scan(reason="tiny self-join alias-column test")
+    )
+    assert pairs == [("champion", "prod")]
+

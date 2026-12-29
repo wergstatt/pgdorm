@@ -266,3 +266,59 @@ def test_duplicate_unique_rules_rejected() -> None:
                 )
 
 
+def test_top_level_alias_supports_shadowed_alias_column_and_system_cols_rejected() -> None:
+    from tests.test_support.dorm import Guest, SpeciesType
+    from tests.test_support.model_schema_fixtures import ModelAlias
+
+    # Top-level pgd.alias works on tables whose column shadows Table.alias(), and on regular/TypeTables
+    other = pgd.alias(ModelAlias, "other")
+    assert other.alias_name == "other"
+    assert other.alias.name == "alias"
+    assert other.alias.table_alias == "other"
+
+    g_alias = pgd.alias(Guest, "g2")
+    assert g_alias.alias_name == "g2"
+    assert Guest.alias("g3").alias_name == "g3"
+
+    st_alias = pgd.alias(SpeciesType, "st")
+    assert st_alias.alias_name == "st"
+
+    # Calling the shadowed ModelAlias.alias("other") explains pgd.alias(...)
+    with pytest.raises(TypeError, match=r"ModelAlias\.alias.*shadows.*pgd\.alias\(ModelAlias"):
+        ModelAlias.alias("other")  # ty: ignore[call-non-callable]
+
+    with pytest.raises(TypeError, match=r"pgd\.alias\(\) expects a Table or TypeTable"):
+        pgd.alias(int, "bad")  # ty: ignore[no-matching-overload]
+
+    with pytest.raises(TypeError, match="Cannot alias abstract"):
+        pgd.alias(pgd.Table, "bad")
+
+    with pytest.raises(ValueError, match="non-empty string"):
+        pgd.alias(ModelAlias, "   ")
+
+    # PostgreSQL system column names rejected at class definition time (managed and read_only)
+    for sys_col in ("xmin", "xmax", "ctid", "cmin", "cmax", "tableoid"):
+        with pytest.raises(SchemaLintError, match=rf"{sys_col}.*system column"):
+            type(
+                f"SysCol{sys_col.title()}",
+                (pgd.Table,),
+                {
+                    "__annotations__": {f"sys_col_{sys_col}_id": pgd.Col[int], sys_col: pgd.Col[int]},
+                    f"sys_col_{sys_col}_id": pgd.pk(),
+                },
+                schema="app",
+            )
+        with pytest.raises(SchemaLintError, match=rf"{sys_col}.*system column"):
+            type(
+                f"RoSysCol{sys_col.title()}",
+                (pgd.Table,),
+                {
+                    "__annotations__": {"id": pgd.Col[int], sys_col: pgd.Col[int]},
+                    "id": pgd.pk(),
+                },
+                schema="ext",
+                read_only=True,
+            )
+
+
+
