@@ -3,6 +3,7 @@
 import annotationlib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from typing import Generic, Protocol
 
 from pgdorm.enums import GeneratedMode, OnCommit, UniqueNulls
 from pgdorm.model._expr import (
@@ -35,6 +36,7 @@ from pgdorm.model._schema._sti import (
 )
 from pgdorm.model._schema._table_build import (
     build_table_columns,
+    contains_col_origin,
     is_column_annotation,
     resolve_default_filters,
     resolve_discriminator_info,
@@ -172,6 +174,57 @@ def extract_own_annotations(
     if annotate is not None:
         return dict(annotationlib.call_annotate_function(annotate, fmt))
     return {}
+
+
+def _own_anns_safe(base: type) -> dict[str, object]:
+    try:
+        return extract_own_annotations(base.__dict__, annotationlib.Format.VALUE)
+    except NameError:
+        return extract_own_annotations(base.__dict__, annotationlib.Format.FORWARDREF)
+
+
+def _base_declares_columns(base: type) -> bool:
+    if any(isinstance(v, _FieldSpec) for v in base.__dict__.values()):
+        return True
+    return any(contains_col_origin(ann) for ann in _own_anns_safe(base).values())
+
+
+def _is_typing_base(base: type) -> bool:
+    return base is Generic or base is Protocol or base.__dict__.get("_is_protocol") is True
+
+
+def _base_lacks_slots(base: type) -> bool:
+    raw_slots = base.__dict__.get("__slots__")
+    if raw_slots is None:
+        return True
+    slots = (raw_slots,) if isinstance(raw_slots, str) else raw_slots
+    return "__dict__" in slots
+
+
+def validate_base_classes(cls_name: str, bases: tuple[type, ...]) -> None:
+    """Reject non-Table mixins that declare columns or omit `__slots__`."""
+    seen: set[type] = set()
+    for base in bases:
+        for anc in base.__mro__:
+            if (
+                anc is object
+                or anc in seen
+                or _is_typing_base(anc)
+                or try_table_info(anc) is not None
+            ):
+                continue
+            seen.add(anc)
+            if _base_declares_columns(anc):
+                raise SchemaLintError(
+                    f"{cls_name}: base class {anc.__name__} declares columns but is not a "
+                    f"Table. Write `class {anc.__name__}(pgd.Table, abstract=True):`."
+                )
+            if _base_lacks_slots(anc):
+                raise SchemaLintError(
+                    f"{cls_name}: non-Table mixin {anc.__name__} must define `__slots__ = ()` "
+                    "(or subclass `pgd.Table` with `abstract=True`) so rows do not get "
+                    "a `__dict__`."
+                )
 
 
 def extract_inherited_meta(bases: tuple[type, ...]) -> InheritedTableMeta:

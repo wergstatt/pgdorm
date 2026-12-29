@@ -253,12 +253,12 @@ def _is_classvar(ann: object) -> bool:
     return ann is ClassVar or get_origin(ann) is ClassVar
 
 
-def _contains_col_origin(ann: object) -> bool:
+def contains_col_origin(ann: object) -> bool:
     if get_origin(ann) is Col:
         return True
     if get_origin(ann) is Annotated:
         args = get_args(ann)
-        return bool(args) and _contains_col_origin(args[0])
+        return bool(args) and contains_col_origin(args[0])
     return False
 
 
@@ -266,27 +266,27 @@ def is_column_annotation(name: str, ann: object) -> bool:
     """Return True when an annotated class attribute declares a table column."""
     if name.startswith("__") or _is_classvar(ann):
         return False
-    return not name.startswith("_") or _contains_col_origin(ann)
+    return not name.startswith("_") or contains_col_origin(ann)
 
 
 def _should_include_own_col(cls: type[object], cname: str, ann: object) -> bool:
     if _is_classvar(ann):
         return False
     if cname.startswith("__"):
-        if _contains_col_origin(ann):
+        if contains_col_origin(ann):
             raise SchemaLintError(
                 f"{cls.__name__}.{cname}: column names starting with '__' are not allowed."
             )
         return False
     stripped = cls.__name__.lstrip("_")
     mangle_prefix = f"_{stripped}__" if stripped else ""
-    if mangle_prefix and cname.startswith(mangle_prefix) and _contains_col_origin(ann):
+    if mangle_prefix and cname.startswith(mangle_prefix) and contains_col_origin(ann):
         orig = f"__{cname.removeprefix(mangle_prefix)}"
         raise SchemaLintError(
             f"{cls.__name__}.{orig}: column names starting with '__' are not allowed "
             f"(Python name-mangled to '{cname}')."
         )
-    return not cname.startswith("_") or _contains_col_origin(ann)
+    return not cname.startswith("_") or contains_col_origin(ann)
 
 
 def _resolve_col_annotation(

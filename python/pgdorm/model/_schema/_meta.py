@@ -58,6 +58,7 @@ from pgdorm.model._schema._meta_build import (
     finalize_concrete_table,
     finalize_sti_variant,
     parse_table_meta_opts,
+    validate_base_classes,
 )
 from pgdorm.model._schema._table_build import (
     capture_source_location,
@@ -110,6 +111,7 @@ class TableMeta(type):
 
         opts = parse_table_meta_opts(cls_name, class_kwargs)
         validate_class_namespace_guardrails(cls_name, namespace)
+        validate_base_classes(cls_name, bases)
 
         inh = extract_inherited_meta(bases)
         is_sti_variant = opts.variant is not None

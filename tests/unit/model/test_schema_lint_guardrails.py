@@ -75,3 +75,75 @@ def test_standard_python_and_pgdorm_dunders_remain_accepted() -> None:
     row = PythonDunderTable(label="hello")
     assert str(row) == "PythonDunderTable:hello"
     assert PythonDunderTable.__doc__ == "Standard Python dunders stay accepted."
+
+
+def test_non_table_mixin_with_columns_or_without_slots_rejected() -> None:
+    from datetime import datetime
+
+    class StampedMixin:
+        created_at: pgd.Col[datetime] = pgd.created_at()
+
+    with pytest.raises(
+        SchemaLintError, match=r"StampedMixin declares columns.*pgd\.Table, abstract=True"
+    ):
+
+        class ThemeFromStamped(StampedMixin, pgd.Table, schema="app"):
+            theme_from_stamped_id: pgd.Col[int] = pgd.pk()
+
+    class ColOnlyMixin:
+        __slots__ = ()
+        tag: pgd.Col[str]
+
+    with pytest.raises(
+        SchemaLintError, match=r"ColOnlyMixin declares columns.*pgd\.Table, abstract=True"
+    ):
+
+        class ThemeFromColOnly(ColOnlyMixin, pgd.Table, schema="app"):
+            theme_from_col_only_id: pgd.Col[int] = pgd.pk()
+
+    class ForwardRefColMixin:
+        __slots__ = ()
+        note: pgd.Col["UndefinedTypeForForwardRef"]  # ty: ignore[unresolved-reference]
+
+    with pytest.raises(SchemaLintError, match=r"ForwardRefColMixin declares columns"):
+
+        class ThemeFromForwardRef(ForwardRefColMixin, pgd.Table, schema="app"):
+            theme_from_forward_ref_id: pgd.Col[int] = pgd.pk()
+
+    class UnslottedMethodMixin:
+        def helper(self) -> str:
+            return "ok"
+
+    with pytest.raises(SchemaLintError, match=r"UnslottedMethodMixin must define `__slots__ = \(\)`"):
+
+        class ThemeFromUnslotted(UnslottedMethodMixin, pgd.Table, schema="app"):
+            theme_from_unslotted_id: pgd.Col[int] = pgd.pk()
+
+    class DictSlotMixin:
+        __slots__ = ("__dict__",)
+
+    with pytest.raises(SchemaLintError, match=r"DictSlotMixin must define `__slots__ = \(\)`"):
+
+        class ThemeFromDictSlot(DictSlotMixin, pgd.Table, schema="app"):
+            theme_from_dict_slot_id: pgd.Col[int] = pgd.pk()
+
+    class SubOfUnslotted(UnslottedMethodMixin):
+        __slots__ = ()
+
+    with pytest.raises(SchemaLintError, match=r"UnslottedMethodMixin must define `__slots__ = \(\)`"):
+
+        class ThemeFromTransitiveUnslotted(SubOfUnslotted, pgd.Table, schema="app"):
+            theme_from_transitive_unslotted_id: pgd.Col[int] = pgd.pk()
+
+
+def test_slotted_method_mixin_protocol_and_generic_keep_working() -> None:
+    from pgdorm.model._schema._meta_build import validate_base_classes
+    from tests.test_support.model_schema_fixtures import HasLabelProto, SlottedMixinTable
+
+    validate_base_classes("ProtoChecked", (HasLabelProto, pgd.Table))
+    row = SlottedMixinTable(label="hello")
+    assert row.upper_label() == "HELLO"
+    assert not hasattr(row, "__dict__")
+    with pytest.raises(AttributeError):
+        row.nmae = "x"  # ty: ignore[unresolved-attribute]
+

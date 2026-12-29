@@ -1,6 +1,19 @@
 """Positive model-schema fixtures covering read-only underscore columns, aliases, defaults, and DTOs."""
 
+from typing import Protocol
+
 import pgdorm as pgd
+
+
+class SlottedMethodMixin:
+    __slots__ = ()
+
+    def upper_label(self) -> str:
+        return getattr(self, "label", "").upper()
+
+
+class HasLabelProto(Protocol):
+    label: pgd.Col[str]
 
 
 class ExternalDoc(pgd.Table, schema="ext", read_only=True):
@@ -24,4 +37,10 @@ class PythonDunderTable(pgd.Table, schema="ext"):
 
     def __str__(self) -> str:
         return f"PythonDunderTable:{self.label}"
+
+
+class SlottedMixinTable[T](SlottedMethodMixin, pgd.Table, schema="ext"):
+    slotted_mixin_table_id: pgd.Col[int] = pgd.pk()
+    label: pgd.Col[str]
+
 
