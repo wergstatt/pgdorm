@@ -9,7 +9,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, Self
 
-from pgdorm.testing._native_pg import BOOTSTRAP_SQL, NATIVE_PG_TEST_PASSWORD
+from pgdorm.testing._native_pg import (
+    BOOTSTRAP_SQL,
+    NATIVE_PG_TEST_PASSWORD,
+    _acquire_cache_lock,
+)
 from pgdorm.typing import PoolMode
 
 WARM_DOCKER_LABEL = "org.pgdorm.testing.pg"
@@ -407,9 +411,7 @@ class _SharedPgState:
 
 
 def _acquire_file_lock(lock_path: Path) -> AbstractContextManager[object]:
-    filelock = importlib.import_module("filelock")
-    lock: AbstractContextManager[object] = filelock.FileLock(str(lock_path))
-    return lock
+    return _acquire_cache_lock(lock_path)
 
 
 def _register_worker(

@@ -600,8 +600,6 @@ def test_warm_docker_and_provider_priority(tmp_path: Path, monkeypatch: pytest.M
         stop_img()
 
         # _release_shared_pg waits for remaining peer worker then stops cleanly
-        from filelock import FileLock
-
         sp = tmp_path / "shared_wait.json"
         sp.write_text(
             _ctr._SharedPgState(
@@ -622,9 +620,62 @@ def test_warm_docker_and_provider_priority(tmp_path: Path, monkeypatch: pytest.M
         mp.setattr(_ctr.time, "sleep", _fake_sleep)
         _ctr._release_worker(
             sp,
-            FileLock(str(tmp_path / "shared_wait.lock")),
+            _ctr._acquire_file_lock(tmp_path / "shared_wait.lock"),
             "gw0",
             lambda: release_stopped.append(True),
         )
         assert release_stopped == [True]
         assert not sp.exists()
+
+
+def test_stdlib_file_lock_works_without_filelock_and_serializes_threads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """NativePgCluster and shared-PG locks use stdlib locking without requiring `filelock`."""
+    import threading
+
+    monkeypatch.setitem(sys.modules, "filelock", None)
+    lock_path = tmp_path / "nested" / "pgdorm.lock"
+    entered = threading.Event()
+    order: list[str] = []
+
+    def _contender() -> None:
+        entered.wait(timeout=3.0)
+        with _ctr._acquire_file_lock(lock_path):
+            order.append("second")
+
+    t = threading.Thread(target=_contender, daemon=True)
+    with _native._acquire_cache_lock(lock_path):
+        order.append("first-start")
+        t.start()
+        entered.set()
+        threading.Event().wait(0.05)
+        order.append("first-end")
+    t.join(timeout=3.0)
+    assert not t.is_alive()
+    assert order == ["first-start", "first-end", "second"]
+
+    # Windows msvcrt locking path and lock-failure fd cleanup.
+    win_calls: list[tuple[int, int, int]] = []
+    fake_msvcrt = SimpleNamespace(
+        LK_LOCK=1,
+        LK_UNLCK=0,
+        locking=lambda fd, mode, nbytes: win_calls.append((fd, mode, nbytes)),
+    )
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+    win_file = tmp_path / "win.lock"
+    win_file.write_bytes(b"\0")
+    with win_file.open("r+b") as fh:
+        _native._flock_fd(fh.fileno(), lock=True, platform="win32")
+        _native._flock_fd(fh.fileno(), lock=False, platform="win32")
+    assert [(m, n) for _, m, n in win_calls] == [(1, 1), (0, 1)]
+
+    def _boom_lock(fd: int, *, lock: bool, platform: str | None = None) -> None:
+        raise OSError("simulated lock failure")
+
+    monkeypatch.setattr(_native, "_flock_fd", _boom_lock)
+    with (
+        pytest.raises(OSError, match="simulated lock failure"),
+        _native._acquire_cache_lock(tmp_path / "fail.lock"),
+    ):
+        pass  # pragma: no cover

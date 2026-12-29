@@ -18,7 +18,8 @@ from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Literal, Self
+from types import TracebackType
+from typing import IO, Literal, Protocol, Self, runtime_checkable
 
 NATIVE_PG_TEST_PASSWORD = "pgdorm_test_password"  # noqa: S105 — ephemeral local test cluster default
 
@@ -234,10 +235,63 @@ def _clone_cluster_dir(src: Path, dst: Path, *, platform: str | None = None) -> 
     (dst / "postmaster.pid").unlink(missing_ok=True)
 
 
+@runtime_checkable
+class _MsvcrtProto(Protocol):
+    LK_LOCK: int
+    LK_UNLCK: int
+
+    def locking(self, fd: int, mode: int, nbytes: int, /) -> None: ...
+
+
+def _flock_fd(fd: int, *, lock: bool, platform: str | None = None) -> None:
+    if (sys.platform if platform is None else platform) == "win32":
+        mod: object = importlib.import_module("msvcrt")
+        assert isinstance(mod, _MsvcrtProto)
+        os.lseek(fd, 0, os.SEEK_SET)
+        mod.locking(fd, mod.LK_LOCK if lock else mod.LK_UNLCK, 1)
+        return
+    import fcntl  # noqa: PLC0415
+
+    fcntl.flock(fd, fcntl.LOCK_EX if lock else fcntl.LOCK_UN)
+
+
+class _PathFileLock:
+    """Cross-platform stdlib file lock (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows)."""
+
+    __slots__ = ("_fd", "_path")
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._fd: int | None = None
+
+    def __enter__(self) -> Self:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self._path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            _flock_fd(fd, lock=True)
+        except BaseException:
+            os.close(fd)
+            raise
+        self._fd = fd
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        fd = self._fd
+        self._fd = None
+        assert fd is not None
+        try:
+            _flock_fd(fd, lock=False)
+        finally:
+            os.close(fd)
+
+
 def _acquire_cache_lock(lock_path: Path) -> AbstractContextManager[object]:
-    filelock = importlib.import_module("filelock")
-    lock: AbstractContextManager[object] = filelock.FileLock(str(lock_path))
-    return lock
+    return _PathFileLock(lock_path)
 
 
 def _default_cache_root() -> Path:
