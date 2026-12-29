@@ -530,3 +530,47 @@ def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset()
     dist_json = pgd.compile(q_dist_no_inc).wrap_server_json(single=False).sql
     assert ", \n" not in dist_json
     assert "SELECT DISTINCT booking.booking_id AS _c0, dormitory.city AS _c1\n" in dist_json
+
+
+def test_distinct_on_reuses_cached_expression_slots_in_projection_and_order_by() -> None:
+    from dataclasses import dataclass
+
+    bucket = pgd.case((Guest.first_name.in_any(["Ada", "Grace"]), Guest.first_name), else_="Others")
+    q = (
+        pgd.select(Guest)
+        .distinct(bucket)
+        .columns(bucket, Guest.peanut_points)
+        .order_by(bucket.asc(), Guest.peanut_points.desc())
+    )
+    compiled = pgd.compile(q)
+    assert compiled.params == (["Ada", "Grace"], "Others")
+    assert "$3" not in compiled.sql
+
+    q_seek_before = (
+        pgd.select(Guest)
+        .distinct(Guest.guest_id, bucket)
+        .columns(Guest.guest_id, bucket)
+        .order_by(Guest.guest_id.asc())
+        .seek_before(10)
+        .limit(5)
+    )
+    c_seek = pgd.compile(q_seek_before)
+    # 2 slots for `bucket` + 1 seek cursor slot + 1 LIMIT slot = 4 (not 6).
+    assert len(c_seek.params) == 4
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DormBucketRooms:
+        dormitory_id: int
+        bucket: str
+        rooms: list[Room]
+
+    dorm_bucket = pgd.case((Dormitory.city == "Lisbon", Dormitory.city), else_="Other")
+    q_inc = (
+        pgd.select(Dormitory)
+        .distinct(dorm_bucket)
+        .columns(Dormitory.dormitory_id, dorm_bucket.alias("bucket"))
+        .order_by(dorm_bucket.asc())
+        .include(pgd.include(Room, alias="rooms"))
+        .into(_DormBucketRooms)
+    )
+    assert pgd.compile(q_inc).params == ("Lisbon", "Other")

@@ -321,6 +321,7 @@ def _append_distinct_tail(
     writer: SqlWriter, sel: Select[object], tail_lines: list[str], *, emit_order: bool
 ) -> None:
     if emit_order and sel.order_by_specs:
+        writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
         rev = sel.seek_spec is not None and sel.seek_spec.before and sel.limit_val is not None
         tail_lines.append(f"ORDER BY {render_order_clause(writer, sel, reverse_order=rev)}")
     if sel.limit_val is not None:
@@ -353,7 +354,7 @@ def build_distinct_lateral_sql(
         offset_val=None,
         into_target=None,
     )
-    with writer.scope(qualify_cols=True):
+    with writer.scope(qualify_cols=True, reset_cache=True):
         parts = emit_parts(
             writer, base_sel, allow_seq=allow_seq, unfiltered=unfiltered, emit_order_by=False
         )

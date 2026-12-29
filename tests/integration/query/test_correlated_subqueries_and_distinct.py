@@ -104,7 +104,9 @@ async def test_distinct_on_date_trunc_at_time_zone_reuses_order_by_bind_params(
     )
     compiled = pgd.compile(stmt)
     assert "ORDER BY date_trunc($1, closed_at AT TIME ZONE $2) DESC" in compiled.sql
-    assert compiled.sql.count("$1") == 2
+    assert compiled.sql.count("$1") == 3
+    assert compiled.sql.count("$2") == 3
+    assert len(compiled.params) == 2
 
     rows = await dorm_db.all(stmt)
     assert [code for code, _ in rows] == ["D2-ONLY", "D1-LATE"]

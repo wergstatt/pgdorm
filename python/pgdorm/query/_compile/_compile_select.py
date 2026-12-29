@@ -325,7 +325,6 @@ def _emit_select_core(
         else:
             writer.reuse_exprs = bool(sel.distinct_on or sel.group_by_items)
             distinct_s = _render_distinct(writer, sel)
-            writer.reuse_exprs = bool(sel.group_by_items)
             proj_s = _render_select_projection(writer, sel)
             select_line = f"SELECT {distinct_s}{proj_s}"
         return _append_select_body_lines(
@@ -351,7 +350,6 @@ def _emit_seek_before_page(
     with writer.scope(reset_cache=True, table_scope=_select_table_scope(sel)):
         writer.reuse_exprs = bool(sel.distinct_on or sel.group_by_items)
         distinct_s = _render_distinct(writer, sel)
-        writer.reuse_exprs = bool(sel.group_by_items)
         proj_pairs = _render_proj_pairs(writer, sel)
         inner_items = [f"{expr_sql} AS _c{i}" for i, (expr_sql, _, _) in enumerate(proj_pairs)]
         inner_items.extend(
@@ -437,10 +435,9 @@ def emit_select_parts(
 ) -> RenderedSelectParts:
     """Decompose `sel` into structured `RenderedSelectParts` without string splitting."""
     assert sel.source is not None
-    with writer.scope(reset_cache=True, table_scope=_select_table_scope(sel)):
+    with writer.scope(table_scope=_select_table_scope(sel)):
         writer.reuse_exprs = bool(sel.distinct_on or sel.group_by_items)
         distinct_s = _render_distinct(writer, sel)
-        writer.reuse_exprs = bool(sel.group_by_items)
         projs = tuple(
             f"{expr_sql} AS {quote_ident(name)}" if is_alias and name is not None else expr_sql
             for expr_sql, name, is_alias in _render_proj_pairs(writer, sel)
@@ -450,7 +447,6 @@ def emit_select_parts(
         joins: list[str] = []
         _append_join_lines(writer, sel, joins, allow_seq=allow_seq, unfiltered=unfiltered)
         where_sql = _collect_where_sql(writer, sel, unfiltered=unfiltered)
-        writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
         tail: list[str] = []
         _append_tail_clauses(
             writer, sel, tail, exists_mode=False, emit_order_by=emit_order_by, reverse_order=False
