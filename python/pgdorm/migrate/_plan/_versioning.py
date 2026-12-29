@@ -246,8 +246,9 @@ def verify_migration_chain(migrations: Sequence[Migration]) -> None:
         prev = mig
 
 
-def _collect_module_migrations(mod: object, path: Path) -> list[DiscoveredMigrationFile]:
-    seen_ids: set[int] = set()
+def _collect_module_migrations(
+    mod: object, path: Path, seen_ids: set[int]
+) -> list[DiscoveredMigrationFile]:
     out: list[DiscoveredMigrationFile] = []
     for name, val in vars(mod).items():
         if isinstance(val, Migration) and id(val) not in seen_ids:
@@ -256,14 +257,17 @@ def _collect_module_migrations(mod: object, path: Path) -> list[DiscoveredMigrat
     return out
 
 
-def _load_migrations_from_file(path: Path) -> list[DiscoveredMigrationFile]:
+def _load_migrations_from_file(
+    path: Path, seen_ids: set[int] | None = None
+) -> list[DiscoveredMigrationFile]:
+    seen = set() if seen_ids is None else seen_ids
     mod_name = f"_pgdorm_mig_{hashlib.sha256(str(path).encode()).hexdigest()[:12]}"
     spec = importlib.util.spec_from_file_location(mod_name, path)
     if spec is None or spec.loader is None:
         return []
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return _collect_module_migrations(mod, path)
+    return _collect_module_migrations(mod, path, seen)
 
 
 def _discover_from_package(pkg_name: str) -> list[DiscoveredMigrationFile]:
@@ -275,10 +279,13 @@ def _discover_from_package(pkg_name: str) -> list[DiscoveredMigrationFile]:
     if pkg_paths is None:
         raise ValueError(f"Module '{pkg_name}' is not a package")
     found: list[DiscoveredMigrationFile] = []
+    seen_ids: set[int] = set()
     for mod_info in sorted(pkgutil.iter_modules(pkg_paths), key=lambda m: m.name):
         if not mod_info.name.startswith("_"):
             sub = importlib.import_module(f"{pkg_name}.{mod_info.name}")
-            found.extend(_collect_module_migrations(sub, Path(sub.__file__ or mod_info.name)))
+            found.extend(
+                _collect_module_migrations(sub, Path(sub.__file__ or mod_info.name), seen_ids)
+            )
     return found
 
 
@@ -309,11 +316,12 @@ def discover_migration_files(
             )
         if not directory.is_dir():
             raise ValueError(f"Migrations directory does not exist: {directory}")
+        seen_ids: set[int] = set()
         found = [
             m
             for p in sorted(directory.glob("*.py"))
             if not p.name.startswith("_")
-            for m in _load_migrations_from_file(p)
+            for m in _load_migrations_from_file(p, seen_ids)
         ]
     found.sort(key=lambda item: (item.migration.version, item.path.name, item.var_name))
     return tuple(found)

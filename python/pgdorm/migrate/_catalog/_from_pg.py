@@ -19,7 +19,6 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgDescription,
     PgExtension,
     PgIndex,
-    PgInherits,
     PgNamespace,
     PgPartitionedTable,
     PgPolicies,
@@ -99,7 +98,7 @@ def build_cross_boundary_fk_select() -> Select[tuple[str, str, str, str, str]]:
         .join(src_ns, on=src_cls.relnamespace == src_ns.oid)
         .join(ref_cls, on=PgConstraint.confrelid == ref_cls.oid)
         .join(ref_ns, on=ref_cls.relnamespace == ref_ns.oid)
-        .anti_join(PgInherits, on=PgInherits.inhrelid == PgConstraint.conrelid)
+        .where(PgConstraint.conparentid == 0)
         .allow_seq_scan(reason="pg_catalog constraint introspection")
     )
 

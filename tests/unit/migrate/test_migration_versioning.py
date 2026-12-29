@@ -444,3 +444,61 @@ def test_run_python_checksum_is_folder_independent_with_legacy_match(tmp_path: P
     mig_edited = pgdm.discover_migrations(dir_b)[0]
     assert not mig_edited.checksum_matches(mig_a.checksum)
     assert not mig_edited.checksum_matches(mig_a.legacy_checksum)
+
+
+def test_discover_migrations_deduplicates_reimported_migration_across_package_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    pkg_dir = tmp_path / "chain_pkg"
+    pkg_dir.mkdir()
+    (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+    (pkg_dir / "m0001.py").write_text(
+        "import pgdorm.migrate as pgdm\n"
+        "first = pgdm.Migration(\n"
+        "    version='20260101_aaaaaa',\n"
+        "    title='first',\n"
+        "    ops=(),\n"
+        "    after_snapshot_hash='abc123',\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    (pkg_dir / "m0002.py").write_text(
+        "import pgdorm.migrate as pgdm\n"
+        "from chain_pkg.m0001 import first\n"
+        "second = pgdm.Migration(\n"
+        "    version='20260102_aaaaaa',\n"
+        "    title='second',\n"
+        "    ops=(),\n"
+        "    before_snapshot_hash=first.after_snapshot_hash,\n"
+        ")\n",
+        encoding="utf-8",
+    )
+
+    dup_dir = tmp_path / "dup_pkg"
+    dup_dir.mkdir()
+    (dup_dir / "__init__.py").write_text("", encoding="utf-8")
+    (dup_dir / "m0001.py").write_text(
+        "import pgdorm.migrate as pgdm\n"
+        "first = pgdm.Migration(version='20260101_aaaaaa', title='first', ops=())\n",
+        encoding="utf-8",
+    )
+    (dup_dir / "m0002.py").write_text(
+        "import pgdorm.migrate as pgdm\n"
+        "duplicate = pgdm.Migration(version='20260101_aaaaaa', title='dup', ops=())\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        migs = pgdm.discover_migrations(package="chain_pkg")
+        assert [m.version for m in migs] == ["20260101_aaaaaa", "20260102_aaaaaa"]
+        assert migs[1].before_snapshot_hash == "abc123"
+
+        with pytest.raises(pgdm.HistoryDivergenceError, match="Duplicate migration version"):
+            pgdm.discover_migrations(package="dup_pkg")
+    finally:
+        for name in list(sys.modules):
+            if name in ("chain_pkg", "dup_pkg") or name.startswith(("chain_pkg.", "dup_pkg.")):
+                sys.modules.pop(name, None)
