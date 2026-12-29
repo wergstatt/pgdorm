@@ -6,6 +6,8 @@ from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     GrantSnapshot,
+    HasSchemaAttr,
+    HasTableAttr,
     MigrationError,
     RoleSnapshot,
     SchemaSnapshot,
@@ -50,16 +52,6 @@ from pgdorm.migrate._plan._replay_table import (
     _rename_column_in_tbl,
 )
 from pgdorm.migrate.enums import DefaultPrivilegeObject, GrantTargetKind, Privilege
-
-
-@runtime_checkable
-class _HasTableAttr(Protocol):
-    table: object
-
-
-@runtime_checkable
-class _HasSchemaAttr(Protocol):
-    schema: str | None
 
 
 @runtime_checkable
@@ -280,10 +272,10 @@ class _ReplayState:
             cur.update(expanded)
 
     def _apply_table_op(self, op: PlanOp) -> None:
-        assert isinstance(op, _HasTableAttr)
+        assert isinstance(op, HasTableAttr)
         tbl_ref = str(op.table)
         exp_sch = (
-            op.schema if isinstance(op, _HasSchemaAttr) and isinstance(op.schema, str) else None
+            op.schema if isinstance(op, HasSchemaAttr) and isinstance(op.schema, str) else None
         )
         key = self._find_key(tbl_ref, exp_sch)
         tbl = self.tables.get(key)

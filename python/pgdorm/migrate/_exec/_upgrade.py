@@ -2,15 +2,17 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
     CrossBoundaryFk,
     DriftError,
     DriftReport,
+    HasSchemaAttr,
+    HasTableAttr,
     HistoryDivergenceError,
     MigrationError,
+    NamedProto,
     build_cross_boundary_fk_select,
     find_live_cross_boundary_fks,
     introspect_schemas,
@@ -45,30 +47,14 @@ from pgdorm.query import select
 from pgdorm.runtime import Pool, PostgresError
 
 
-@runtime_checkable
-class _Named(Protocol):
-    @property
-    def name(self) -> str: ...
-
-
-@runtime_checkable
-class _HasSchemaAttr(Protocol):
-    schema: str | None
-
-
-@runtime_checkable
-class _HasTableAttr(Protocol):
-    table: object
-
-
 def _op_schema_hint(op: object) -> str | None:
     if isinstance(op, (CreateSchema, DropSchema)):
         return op.schema or None
     if isinstance(op, CreateTable):
         return op.table.schema or None
-    if isinstance(op, _HasSchemaAttr) and isinstance(op.schema, str) and op.schema:
+    if isinstance(op, HasSchemaAttr) and isinstance(op.schema, str) and op.schema:
         return op.schema
-    if isinstance(op, _HasTableAttr) and isinstance(op.table, str) and "." in op.table:
+    if isinstance(op, HasTableAttr) and isinstance(op.table, str) and "." in op.table:
         return op.table.split(".", 1)[0]
     return None
 
@@ -199,7 +185,7 @@ def _collect_chain_roles(migs: Sequence[Migration], t_roles: Sequence[object]) -
     for mig in migs:
         found.update(roles_from_ops(mig.ops))
     for r in t_roles:
-        found.add(r.name if isinstance(r, _Named) else str(r))
+        found.add(r.name if isinstance(r, NamedProto) else str(r))
     return frozenset(found)
 
 
@@ -406,7 +392,7 @@ async def upgrade_schema(
         type_tbls=tuple(
             t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table
         ),
-        exp_exts=tuple(sorted({e.name if isinstance(e, _Named) else str(e) for e in t_exts})),
+        exp_exts=tuple(sorted({e.name if isinstance(e, NamedProto) else str(e) for e in t_exts})),
         pol=pol,
         failed_keys=_failed_retry_keys(history),
     )

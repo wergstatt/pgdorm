@@ -32,6 +32,10 @@ from pgdorm.query._internal import (
 )
 from pgdorm.runtime._primitives._codecs_oids import OID_BYTEA, OID_BYTEA_ARRAY
 from pgdorm.runtime._primitives._hydrate_jsonb_coerce import (
+    HasEnumType,
+    HasProcessResult,
+    HasSlotName,
+    HasTypeDecorator,
     check_column_oid_drift,
     find_slot_getter,
 )
@@ -316,28 +320,8 @@ def serialize_rows_to_json(
 
 
 @runtime_checkable
-class _HasSlotName(Protocol):
-    _slot_name: str | None
-
-
-@runtime_checkable
 class _HasAttrName(Protocol):
     attr_name: str
-
-
-@runtime_checkable
-class _HasTypeDecorator(Protocol):
-    type_decorator: object
-
-
-@runtime_checkable
-class _HasEnumType(Protocol):
-    enum_type: type[object] | None
-
-
-@runtime_checkable
-class _HasProcessResult(Protocol):
-    def process_result_value(self, value: object) -> object: ...
 
 
 @runtime_checkable
@@ -366,7 +350,7 @@ def _resolve_slot_setter(
     if col_name == "xmin" and (xmin_setter := find_slot_setter(table_cls, "_pg_xmin")) is not None:
         return xmin_setter
     slot_name = (
-        col_obj._slot_name if isinstance(col_obj, _HasSlotName) else None
+        col_obj._slot_name if isinstance(col_obj, HasSlotName) else None
     ) or f"_col_{col_name}"
     if (slot_setter := find_slot_setter(table_cls, slot_name)) is not None:
         return slot_setter
@@ -410,9 +394,9 @@ def _build_table_slot_plan(
             has_xmin = True
         supplied_mask |= col_bits.get(col_desc.name, 0)
         setter = _resolve_slot_setter(table_cls, col_desc.name, col_obj)
-        td = col_obj.type_decorator if isinstance(col_obj, _HasTypeDecorator) else None
-        proc = td.process_result_value if isinstance(td, _HasProcessResult) else None
-        enum_cls = col_obj.enum_type if isinstance(col_obj, _HasEnumType) else None
+        td = col_obj.type_decorator if isinstance(col_obj, HasTypeDecorator) else None
+        proc = td.process_result_value if isinstance(td, HasProcessResult) else None
+        enum_cls = col_obj.enum_type if isinstance(col_obj, HasEnumType) else None
         slot_ops.append((setter, _compose_value_post(proc, enum_cls)))
     meta_inits: list[_MetaInit] = []
     if issubclass(table_cls, Table):

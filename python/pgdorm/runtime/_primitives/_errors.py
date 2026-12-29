@@ -1,7 +1,7 @@
 """PostgreSQL SQLSTATE exception hierarchy and wire/runtime error classes."""
 
 from collections.abc import Sequence
-from typing import Never, Protocol
+from typing import Never, Protocol, runtime_checkable
 
 from pgdorm.model import (
     Check,
@@ -580,6 +580,20 @@ def reraise_wire_error(exc: BaseException) -> Never:
     if err is not exc:
         raise err from exc
     raise exc
+
+
+@runtime_checkable
+class _SqlstateCarrier(Protocol):
+    sqlstate: str | None
+
+
+def sqlstate_of(exc: BaseException | None) -> str | None:
+    """Return the 5-character PostgreSQL SQLSTATE code from a driver or runtime error, if any."""
+    if isinstance(exc, PostgresError):
+        return exc.sqlstate
+    if isinstance(exc, _SqlstateCarrier):
+        return exc.sqlstate
+    return None
 
 
 def reraise_commit_error(exc: BaseException) -> Never:

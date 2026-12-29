@@ -3,8 +3,8 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import fields as dc_fields
 from dataclasses import is_dataclass
-from typing import Protocol, runtime_checkable
 
+from pgdorm._compat import HasModelFieldsProto, NamedTupleProto
 from pgdorm.model import (
     BoolPredicate,
     ColBase,
@@ -107,16 +107,6 @@ _GET_CACHE: dict[
     tuple[ColBase, Select[Table], PreparedQuery[Table]],
 ] = {}
 _EXISTS_CACHE: dict[tuple[type[Table], str, str | None], PreparedQuery[object]] = {}
-
-
-@runtime_checkable
-class _HasNamedTupleFields(Protocol):
-    _fields: tuple[str, ...]
-
-
-@runtime_checkable
-class _HasModelFields(Protocol):
-    model_fields: dict[str, object]
 
 
 def _require_concrete_table(tbl: object, verb: str) -> type[Table]:
@@ -257,9 +247,9 @@ def _apply_returning(
     fnames: tuple[str, ...] = ()
     if is_dataclass(into):
         fnames = tuple(f.name for f in dc_fields(into))
-    elif isinstance(into, _HasNamedTupleFields):
+    elif isinstance(into, NamedTupleProto):
         fnames = tuple(str(x) for x in into._fields)
-    elif isinstance(into, _HasModelFields):
+    elif isinstance(into, HasModelFieldsProto):
         fnames = tuple(str(x) for x in into.model_fields)
     tbl_cols = tbl.__pg_meta__.columns
     if fnames and all(fn in tbl_cols for fn in fnames):

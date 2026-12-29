@@ -1,6 +1,14 @@
 import sys
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Self, overload
+from typing import Protocol, Self, overload, runtime_checkable
+
+@runtime_checkable
+class NamedTupleProto(Protocol):
+    _fields: tuple[str, ...]
+
+@runtime_checkable
+class HasModelFieldsProto(Protocol):
+    model_fields: Mapping[str, object]
 
 if sys.version_info >= (3, 15):
     from builtins import frozendict as frozendict
@@ -46,6 +54,8 @@ else:
         def fromkeys[K2, V2](iterable: Iterable[K2], value: V2, /) -> frozendict[K2, V2]: ...
 
 __all__ = [
+    "HasModelFieldsProto",
+    "NamedTupleProto",
     "TypeForm",
     "disjoint_base",
     "frozendict",

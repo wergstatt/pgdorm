@@ -3,8 +3,8 @@
 import dataclasses
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
 
+from pgdorm._compat import HasModelFieldsProto, NamedTupleProto
 from pgdorm.enums import RowLockMode
 from pgdorm.model import (
     Assign,
@@ -224,16 +224,6 @@ def validate_by_name_source_obj(row: object) -> None:
     raise QueryBuildError(f"by_name=True unsupported source type: {cls.__name__}")
 
 
-@runtime_checkable
-class _HasModelFields(Protocol):
-    model_fields: Mapping[str, object]
-
-
-@runtime_checkable
-class _NamedTupleCls(Protocol):
-    _fields: tuple[str, ...]
-
-
 def _source_field_names(row: object) -> set[str]:
     if row is None:
         return set()
@@ -248,10 +238,10 @@ def _source_field_names(row: object) -> set[str]:
         return set(cls.__dataclass_fields__.keys())
     return (
         set(cls.model_fields.keys())
-        if isinstance(cls, _HasModelFields) and isinstance(cls.model_fields, Mapping)
+        if isinstance(cls, HasModelFieldsProto) and isinstance(cls.model_fields, Mapping)
         else (
             set(cls._fields)
-            if isinstance(row, tuple) and isinstance(cls, _NamedTupleCls)
+            if isinstance(row, tuple) and isinstance(cls, NamedTupleProto)
             else set()
         )
     )

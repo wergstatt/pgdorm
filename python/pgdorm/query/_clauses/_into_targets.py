@@ -11,17 +11,16 @@ from typing import (
     Annotated,
     Any,
     NewType,
-    Protocol,
     TypeAliasType,
     Union,
     get_args,
     get_origin,
-    runtime_checkable,
 )
 
 from pydantic import AliasChoices, BaseModel
 from pydantic.fields import FieldInfo
 
+from pgdorm._compat import NamedTupleProto
 from pgdorm.enums import PgInfinity
 from pgdorm.model import ColBase, Interval, QueryBuildError, TableMeta, TypeTableMeta
 from pgdorm.query._clauses._pydantic import is_pydantic_row_model
@@ -36,11 +35,6 @@ type FieldPostSpec = tuple[
 ]
 
 _TEMPORAL_INF_TYPES = (date, datetime, timedelta, Interval)
-
-
-@runtime_checkable
-class _NamedTupleCls(Protocol):
-    _fields: tuple[str, ...]
 
 
 def unwrap_type_annotation(ann: object) -> object:
@@ -145,7 +139,7 @@ def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...
             for f in dataclasses.fields(cls)
             if f.init
         )
-    if issubclass(cls, tuple) and isinstance(cls, _NamedTupleCls):
+    if issubclass(cls, tuple) and isinstance(cls, NamedTupleProto):
         return tuple(
             RowModelField(
                 py_name=name,

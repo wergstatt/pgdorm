@@ -58,6 +58,7 @@ from pgdorm.runtime._primitives._errors import (
     pg_error_from_fields,
     reraise_commit_error,
     reraise_wire_error,
+    sqlstate_of,
     translate_wire_error,
 )
 from pgdorm.runtime._primitives._explain import ExplainPlan, PlanNode, parse_explain_plan
@@ -135,6 +136,7 @@ from pgdorm.runtime._primitives._shortcuts import (
     prepare_get_query,
 )
 from pgdorm.runtime._primitives._trace import (
+    HasPoolId,
     NPlusOnePattern,
     Trace,
     TraceRecorder,
@@ -181,6 +183,7 @@ __all__ = [
     "ExplainPolicy",
     "ForeignKeyViolationError",
     "HandshakeResult",
+    "HasPoolId",
     "InFailedSqlTransactionError",
     "InsufficientPrivilegeError",
     "IntegrityError",
@@ -284,6 +287,7 @@ __all__ = [
     "resolve_notify",
     "resolve_param_oids",
     "rows_to_json_bytes",
+    "sqlstate_of",
     "stream_query_batches",
     "table_row_factory_for_target",
     "translate_wire_error",

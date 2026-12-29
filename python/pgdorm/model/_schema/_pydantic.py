@@ -13,7 +13,7 @@ from pgdorm.model._rules import table_info
 from pgdorm.model._schema._dto_cache import create_fields_for, patch_meta_for
 
 
-class _HasToDict(Protocol):
+class _DtoToDict(Protocol):
     def to_dict(self) -> dict[str, object]: ...
 
 
@@ -254,7 +254,7 @@ def _build_dto_core_schema(
     def _validate(val: dict[str, object]) -> object:
         return dto_cls(target, **val)
 
-    def _serialize(dto: _HasToDict) -> dict[str, object]:
+    def _serialize(dto: _DtoToDict) -> dict[str, object]:
         return _redact_dump_dict(cols, dto.to_dict())
 
     return cs.no_info_after_validator_function(

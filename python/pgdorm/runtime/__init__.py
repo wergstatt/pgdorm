@@ -80,6 +80,7 @@ from pgdorm.runtime._primitives import (
     WireTransportError,
     engine_version,
     min_postgres_version,
+    sqlstate_of,
 )
 from pgdorm.runtime._sql_cov import (
     SqlBranch,
@@ -183,4 +184,5 @@ __all__ = [
     "engine_version",
     "inspect_coverage",
     "min_postgres_version",
+    "sqlstate_of",
 ]

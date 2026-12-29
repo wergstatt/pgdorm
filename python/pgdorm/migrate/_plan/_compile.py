@@ -1,9 +1,10 @@
 """Plan compiler converting typed `MigrationOp` sequences into a hazard-checked `MigrationPlan`."""
 
 from collections.abc import Sequence
-from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
+    HasSchemaAttr,
+    HasTableAttr,
     MigrationHazard,
     MigrationPlan,
     MigrationStep,
@@ -17,16 +18,6 @@ from pgdorm.migrate._plan._versioning import (
     format_migration_slug,
     new_migration_version,
 )
-
-
-@runtime_checkable
-class _HasSchemaAttr(Protocol):
-    schema: str | None
-
-
-@runtime_checkable
-class _HasTableAttr(Protocol):
-    table: object
 
 
 def _collect_invalid_index_names(
@@ -55,9 +46,9 @@ def _track_op_target(
         created_tables.add((sch, op.table.name))
         return sch, True
     explicit_str = (
-        op.schema if isinstance(op, _HasSchemaAttr) and isinstance(op.schema, str) else None
+        op.schema if isinstance(op, HasSchemaAttr) and isinstance(op.schema, str) else None
     )
-    if isinstance(op, _HasTableAttr) and isinstance(op.table, str):
+    if isinstance(op, HasTableAttr) and isinstance(op.table, str):
         sch, bare = resolve_op_target(
             op.table,
             schema,

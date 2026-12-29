@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-from typing import Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     DdlAction,
@@ -15,7 +14,7 @@ from pgdorm.migrate._exec._policy import LockPolicy
 from pgdorm.model import func
 from pgdorm.query import select_expr
 from pgdorm.query._internal import CompiledDdl
-from pgdorm.runtime import Connection, Pool, PostgresError
+from pgdorm.runtime import Connection, Pool, PostgresError, sqlstate_of
 
 
 class _LeaseLostError(Exception):
@@ -24,19 +23,11 @@ class _LeaseLostError(Exception):
         self.cause = cause
 
 
-@runtime_checkable
-class _HasSqlstate(Protocol):
-    sqlstate: str | None
-
-
 def _is_non_tx_timeout_error(exc: Exception) -> bool:
-    if isinstance(exc, _HasSqlstate) and exc.sqlstate == "55P03":
+    code = sqlstate_of(exc)
+    if code == "55P03":
         return True
-    return (
-        isinstance(exc, _HasSqlstate)
-        and exc.sqlstate == "57014"
-        and "statement timeout" in str(exc).lower()
-    )
+    return code == "57014" and "statement timeout" in str(exc).lower()
 
 
 async def _set_session_timeouts(step_pool: Pool, lock_timeout: str, statement_timeout: str) -> None:

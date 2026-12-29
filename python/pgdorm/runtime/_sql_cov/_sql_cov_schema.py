@@ -7,6 +7,7 @@ from pgdorm.enums import PolicyCmd, SqlBranchKind
 from pgdorm.model import ColBase, Expr, ExprNode, Table, TableInfo
 from pgdorm.query import count, select
 from pgdorm.query._internal import compile_statement
+from pgdorm.runtime._primitives import sqlstate_of
 from pgdorm.runtime._sql_cov._report_model import SqlBranch
 
 type _RollupCallback = Callable[[type[object], str, tuple[SqlBranch, ...], list[bool]], None]
@@ -21,11 +22,6 @@ class _SilentSchemaEngine(Protocol):
 @runtime_checkable
 class _HasConstraintName(Protocol):
     constraint_name: str | None
-
-
-@runtime_checkable
-class _HasSqlstate(Protocol):
-    sqlstate: str | None
 
 
 def cols_for_tables[T: type[object]](
@@ -178,13 +174,13 @@ def _record_policy_with_check(
     dml_verb: str,
     active_role: str | None,
     wrote_rows: bool,
-    exc: object,
+    exc: BaseException | None,
     record_rollup: _RollupCallback,
 ) -> None:
     meta = TableInfo.try_of(tbl)
     if active_role is None or meta is None:
         return
-    is_rls_violation = isinstance(exc, _HasSqlstate) and exc.sqlstate == "42501"
+    is_rls_violation = sqlstate_of(exc) == "42501"
     for pol in meta.resolved_policies:
         if pol.with_check_expr is None or not _policy_matches_verb(pol.cmd, dml_verb):
             continue

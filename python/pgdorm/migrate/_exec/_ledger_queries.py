@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
-from pgdorm.migrate._catalog import MigrationLockError, SchemaSnapshot
+from pgdorm.migrate._catalog import HasEngineProto, MigrationLockError, SchemaSnapshot
 from pgdorm.migrate._exec._ledger_models import (
     LegacyMigrationRecord,
     MigrationEventRecord,
@@ -17,16 +17,11 @@ from pgdorm.migrate._exec._policy import StepRecordEvent
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.model import Int4, cast, func, lit
 from pgdorm.query import insert, select, select_expr, update
-from pgdorm.runtime import Pool, PostgresError, ReadPool
+from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
 _MISSING_LEDGER_SQLSTATES: frozenset[str] = frozenset({"42P01", "3F000", "42703"})
 _BOOTSTRAPPED_POOLS: set[tuple[int, str]] = set()
 _RECORDED_SNAPSHOTS: dict[str, SchemaSnapshot] = {}
-
-
-@runtime_checkable
-class _HasEngine(Protocol):
-    _engine: object
 
 
 @runtime_checkable
@@ -35,13 +30,8 @@ class _HasDsn(Protocol):
     def dsn(self) -> str: ...
 
 
-@runtime_checkable
-class _HasSqlstate(Protocol):
-    sqlstate: str | None
-
-
 def _pool_token(pool: object) -> tuple[int, str]:
-    eng = pool._engine if isinstance(pool, _HasEngine) else pool
+    eng = pool._engine if isinstance(pool, HasEngineProto) else pool
     dsn = (
         pool.dsn
         if isinstance(pool, _HasDsn) and pool.dsn
@@ -51,7 +41,7 @@ def _pool_token(pool: object) -> tuple[int, str]:
 
 
 def _is_missing_ledger_error(exc: Exception) -> bool:
-    return isinstance(exc, _HasSqlstate) and exc.sqlstate in _MISSING_LEDGER_SQLSTATES
+    return sqlstate_of(exc) in _MISSING_LEDGER_SQLSTATES
 
 
 def _reraise_unless_missing_ledger(pool: ReadPool, exc: Exception) -> None:

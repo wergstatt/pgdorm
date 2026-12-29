@@ -112,20 +112,20 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._sql_cov`, `runtime._primitives`, `query` | 6 | 0.45 |
 | `runtime._pool` | 8 | `runtime._exec`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 1 | 0.88 |
 | `runtime._exec` | 23 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 2 | 0.78 |
-| `runtime._sql_cov` | 9 | `query`, `query._internal`, `model`, `enums` | 2 | 0.67 |
-| `runtime._primitives` | 24 | `query`, `query._internal`, `model`, `enums`, `_compat` | 3 | 0.62 |
+| `runtime._sql_cov` | 9 | `runtime._primitives`, `query`, `query._internal`, `model`, `enums` | 2 | 0.71 |
+| `runtime._primitives` | 24 | `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.56 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses` | 12 | 0.20 |
 | `query._internal` | 1 | `query._compile`, `query._clauses` | 7 | 0.22 |
 | `query._compile` | 41 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |
 | `query._ast` | 18 | `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.67 |
-| `query._clauses` | 10 | `model`, `enums` | 4 | 0.33 |
+| `query._clauses` | 10 | `model`, `enums`, `_compat` | 4 | 0.43 |
 | `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr` | 15 | 0.21 |
 | `model._schema` | 13 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_compat` | 1 | 0.83 |
 | `model._rules` | 12 | `model._fields`, `model._expr`, `enums`, `_compat` | 2 | 0.67 |
 | `model._fields` | 4 | `model._expr`, `enums`, `_compat` | 3 | 0.50 |
 | `model._expr` | 23 | `enums`, `_compat` | 4 | 0.33 |
 | `enums` | 1 | — | 18 | 0.00 |
-| `_compat` | 1 | — | 10 | 0.00 |
+| `_compat` | 1 | — | 11 | 0.00 |
 
 **Most imported from other packages:** `pgdorm.model` (137), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (50), `pgdorm.query._internal` (49), `pgdorm.migrate.enums` (44).
 

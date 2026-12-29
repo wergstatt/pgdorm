@@ -32,14 +32,9 @@ from pgdorm.migrate._plan import Migration
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.model import ExprBase, func
 from pgdorm.query import CompiledQuery, Insert, Select, insert, insert_many, select_expr, update
-from pgdorm.runtime import Pool, PostgresError, Transaction
+from pgdorm.runtime import Pool, PostgresError, Transaction, sqlstate_of
 
 _LOG = logging.getLogger(__name__)
-
-
-@runtime_checkable
-class _HasSqlstate(Protocol):
-    sqlstate: str | None
 
 
 @runtime_checkable
@@ -313,7 +308,7 @@ async def _record_and_raise_failure(
 
 
 def _is_lock_timeout_error(exc: Exception) -> bool:
-    return isinstance(exc, _HasSqlstate) and exc.sqlstate == "55P03"
+    return sqlstate_of(exc) == "55P03"
 
 
 def _unwrap_tx_failure(

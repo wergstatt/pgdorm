@@ -3,7 +3,21 @@
 import builtins
 import typing
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Self, cast, overload
+from typing import Protocol, Self, cast, overload, runtime_checkable
+
+
+@runtime_checkable
+class NamedTupleProto(Protocol):
+    """Structural protocol for `NamedTuple` classes exposing `_fields`."""
+
+    _fields: tuple[str, ...]
+
+
+@runtime_checkable
+class HasModelFieldsProto(Protocol):
+    """Structural protocol for model classes exposing `model_fields`."""
+
+    model_fields: Mapping[str, object]
 
 
 class _FrozenDictFallback[K, V](Mapping[K, V]):
@@ -126,6 +140,8 @@ TypeForm = getattr(typing, "TypeForm", _RuntimeTypeForm())
 disjoint_base = getattr(typing, "disjoint_base", _identity_disjoint_base)
 
 __all__ = [
+    "HasModelFieldsProto",
+    "NamedTupleProto",
     "TypeForm",
     "disjoint_base",
     "frozendict",

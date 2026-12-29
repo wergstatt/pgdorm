@@ -13,18 +13,13 @@ from pathlib import Path
 from typing import Protocol, overload, runtime_checkable
 from uuid import UUID
 
-from pgdorm.migrate._catalog import HistoryDivergenceError, to_json_value
+from pgdorm.migrate._catalog import HasOpKind, HistoryDivergenceError, to_json_value
 from pgdorm.migrate._plan._op_base import PlanOp
 
 
 @runtime_checkable
 class _HasToDict(Protocol):
     def to_dict(self) -> object: ...
-
-
-@runtime_checkable
-class _HasOpKind(Protocol):
-    op_kind: str
 
 
 @runtime_checkable
@@ -163,7 +158,7 @@ def op_to_dict(op: object) -> dict[str, object]:
         raw = op.to_dict()
         if isinstance(raw, Mapping):
             return {str(k): v for k, v in raw.items()}
-    out: dict[str, object] = {"op_kind": op.op_kind if isinstance(op, _HasOpKind) else ""}
+    out: dict[str, object] = {"op_kind": op.op_kind if isinstance(op, HasOpKind) else ""}
     if is_dataclass(op) and not isinstance(op, type):
         for f in fields(op):
             out[f.name] = _serialize_op_field(getattr(op, f.name))

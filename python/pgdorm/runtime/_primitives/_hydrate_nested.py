@@ -7,6 +7,7 @@ from functools import lru_cache
 from operator import itemgetter
 from typing import Protocol, runtime_checkable
 
+from pgdorm._compat import NamedTupleProto
 from pgdorm.model import Table, TableInfo, TypeTable
 from pgdorm.query._internal import (
     compile_pydantic_dict_validator,
@@ -30,11 +31,6 @@ type _UnpackFn = Callable[
     [tuple[object, ...]],
     tuple[type[object], str, bool, tuple[int, ...], tuple[tuple[str, object], ...]],
 ]
-
-
-@runtime_checkable
-class _HasNamedTupleFields(Protocol):
-    _fields: tuple[str, ...]
 
 
 @runtime_checkable
@@ -186,7 +182,7 @@ def _build_non_table_ctor(
         return slotted
     if dataclasses.is_dataclass(model_cls):
         return lambda vals: model_cls(**dict(zip(field_names, vals, strict=True)))
-    if isinstance(model_cls, _HasNamedTupleFields):
+    if isinstance(model_cls, NamedTupleProto):
         order = tuple(field_names.index(f) for f in model_cls._fields)
         return lambda vals: model_cls(*(vals[i] for i in order))
     if as_pydantic_dict and is_pydantic_row_model(model_cls):

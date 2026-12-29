@@ -5,8 +5,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from operator import attrgetter
-from typing import Protocol, runtime_checkable
 
+from pgdorm._compat import HasModelFieldsProto, NamedTupleProto
 from pgdorm.model import (
     ColBase,
     Create,
@@ -263,16 +263,6 @@ def _extract_object_row(
     return values, supplied
 
 
-@runtime_checkable
-class _HasModelFields(Protocol):
-    model_fields: Mapping[str, object]
-
-
-@runtime_checkable
-class _NamedTupleCls(Protocol):
-    _fields: tuple[str, ...]
-
-
 def _homogeneous_source_fields(
     table: type[Table], meta: TableExtractMeta, rows: Sequence[object]
 ) -> tuple[frozenset[str], bool] | None:
@@ -287,11 +277,11 @@ def _homogeneous_source_fields(
         return frozenset(cname for cname, bit in meta.col_bits.items() if mask0 & bit), True
     if dataclasses.is_dataclass(first_cls):
         return frozenset(first_cls.__dataclass_fields__.keys()), False
-    if isinstance(first_cls, _HasModelFields) and isinstance(first_cls.model_fields, Mapping):
+    if isinstance(first_cls, HasModelFieldsProto) and isinstance(first_cls.model_fields, Mapping):
         return frozenset(first_cls.model_fields.keys()), False
     return (
         (frozenset(first_cls._fields), False)
-        if isinstance(first, tuple) and isinstance(first_cls, _NamedTupleCls)
+        if isinstance(first, tuple) and isinstance(first_cls, NamedTupleProto)
         else None
     )
 

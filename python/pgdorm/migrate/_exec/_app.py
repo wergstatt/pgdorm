@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog import (
     HistoryDivergenceError,
     MigrationError,
     MigrationPlan,
+    NamedProto,
 )
 from pgdorm.migrate._exec._adopt import adopt_schema
 from pgdorm.migrate._exec._ledger import (
@@ -60,12 +61,6 @@ from pgdorm.runtime import Pool, ReadPool
 @runtime_checkable
 class _HasSchemas(Protocol):
     def schemas(self) -> Sequence[str]: ...
-
-
-@runtime_checkable
-class _Named(Protocol):
-    @property
-    def name(self) -> str: ...
 
 
 @runtime_checkable
@@ -150,7 +145,8 @@ class MigrationApp:
         self.roles = roles
         self.grants = grants
         raw_exts = [
-            (e.name if isinstance(e, _Named) else str(e)).strip() for e in (*reg_exts, *extensions)
+            (e.name if isinstance(e, NamedProto) else str(e)).strip()
+            for e in (*reg_exts, *extensions)
         ]
         self.extensions = tuple(dict.fromkeys(e for e in raw_exts if e))
         self.migrations = validated_migs

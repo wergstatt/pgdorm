@@ -1,7 +1,6 @@
 """Silent schema-side SQL coverage hooks (CHECK, EXCLUDE, RLS WITH CHECK, GENERATED, pg_proc)."""
 
 from collections.abc import Callable, Sequence
-from typing import Protocol, runtime_checkable
 
 from pgdorm.model import Table, TableInfo
 from pgdorm.query import CompiledQuery
@@ -15,6 +14,7 @@ from pgdorm.runtime._primitives import (
     WireStmt,
     WireStmtResult,
     resolve_param_oids,
+    sqlstate_of,
 )
 from pgdorm.runtime._sql_cov import (
     SqlBranch,
@@ -32,11 +32,6 @@ from pgdorm.runtime._sql_cov import (
 )
 
 type _RollupCallback = Callable[[type[object], str, tuple[SqlBranch, ...], list[bool]], None]
-
-
-@runtime_checkable
-class _HasSqlstate(Protocol):
-    sqlstate: str | None
 
 
 _PG_PROC_SQL = (
@@ -278,7 +273,7 @@ async def record_schema_cov_after_dml(
     pending: _PendingProbe | None,
     *,
     rows_affected: int | None,
-    exec_error: object = None,
+    exec_error: BaseException | None = None,
     in_tx: bool = False,
     local_settings: Sequence[tuple[str, str]] = (),
     search_path: str | None = None,
@@ -327,7 +322,7 @@ async def record_schema_cov_after_dml(
             exc=exec_error,
             record_rollup=cb,
         )
-    if isinstance(exec_error, _HasSqlstate) and exec_error.sqlstate == "23P01":
+    if sqlstate_of(exec_error) == "23P01":
         _record_exclude_violation(tbl, tbl_key, exec_error, cb)
     if exec_error is None and wrote_rows:
         await _probe_post_dml_schema(

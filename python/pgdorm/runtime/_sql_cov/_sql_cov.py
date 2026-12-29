@@ -14,6 +14,7 @@ from typing import Protocol, runtime_checkable
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import deceptive_stable_builtins
 from pgdorm.query._internal import BranchSpec, PreparedProbe
+from pgdorm.runtime._primitives import HasPoolId
 from pgdorm.runtime._sql_cov._report_model import SqlBranch, SqlCallsite
 
 
@@ -26,11 +27,6 @@ class _SilentCatalogEngine(Protocol):
 @runtime_checkable
 class _HasUnknownFunctions(Protocol):
     def has_unknown_functions(self) -> bool: ...
-
-
-@runtime_checkable
-class _HasPoolId(Protocol):
-    pool_id: int
 
 
 _MAX_CACHED_POOLS = 64
@@ -116,7 +112,7 @@ async def ensure_safe_functions(
 ) -> tuple[tuple[str, str], ...]:
     if not _needs_catalog_lookup(compiled):
         return ()
-    pool_id = int(engine.pool_id) if isinstance(engine, _HasPoolId) else id(engine)
+    pool_id = int(engine.pool_id) if isinstance(engine, HasPoolId) else id(engine)
     key = (pool_id, search_path)
     with _POOL_SAFE_FUNCS_LOCK:
         if key in _POOL_SAFE_FUNCS:

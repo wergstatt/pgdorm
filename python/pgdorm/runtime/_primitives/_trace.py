@@ -51,14 +51,14 @@ class TraceRecorder:
 
 
 @runtime_checkable
-class _HasPoolId(Protocol):
+class HasPoolId(Protocol):
     pool_id: int
 
 
 def _pool_id_of(obj: object) -> int:
     if isinstance(obj, int):
         return obj
-    if isinstance(obj, _HasPoolId):
+    if isinstance(obj, HasPoolId):
         return obj.pool_id
     return id(obj)
 

@@ -378,7 +378,7 @@
       [
         "pgdorm.query._ast",
         "pgdorm._compat",
-        3
+        4
       ],
       [
         "pgdorm.query._ast",
@@ -397,6 +397,11 @@
       ],
       [
         "pgdorm.query._clauses",
+        "pgdorm._compat",
+        1
+      ],
+      [
+        "pgdorm.query._clauses",
         "pgdorm.enums",
         3
       ],
@@ -408,7 +413,7 @@
       [
         "pgdorm.query._compile",
         "pgdorm._compat",
-        1
+        2
       ],
       [
         "pgdorm.query._compile",
@@ -538,7 +543,7 @@
       [
         "pgdorm.runtime._primitives",
         "pgdorm._compat",
-        1
+        4
       ],
       [
         "pgdorm.runtime._primitives",
@@ -579,6 +584,11 @@
         "pgdorm.runtime._sql_cov",
         "pgdorm.query._internal",
         4
+      ],
+      [
+        "pgdorm.runtime._sql_cov",
+        "pgdorm.runtime._primitives",
+        2
       ],
       [
         "pgdorm.testing",

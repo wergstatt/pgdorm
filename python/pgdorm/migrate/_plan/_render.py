@@ -11,6 +11,7 @@ from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     ExcludeSnapshot,
     FkSnapshot,
+    HasOpKind,
     IndexSnapshot,
     MigrationPlan,
     PartitionSnapshot,
@@ -124,11 +125,6 @@ class _HasDunderName(Protocol):
     __name__: str
 
 
-@runtime_checkable
-class _HasOpKind(Protocol):
-    op_kind: str
-
-
 def _render_scalar_arg(val: object) -> str | None:
     if isinstance(val, (Privilege, DefaultPrivilegeObject)):
         return _quote_str(str(val.value))
@@ -176,7 +172,7 @@ def _render_op(op: object, indent: int = 8) -> str:
     kwargs = _op_render_kwargs(op)
     rendered_parts = [f"{k}={_render_arg_value(v, indent + 4)}" for k, v in kwargs]
     inline = f"{pad}pgdm.{cls_name}({', '.join(rendered_parts)}),"
-    op_kind = op.op_kind if isinstance(op, _HasOpKind) else ""
+    op_kind = op.op_kind if isinstance(op, HasOpKind) else ""
     if "\n" not in inline and len(inline) <= 100 and op_kind != "run_python":
         return inline
     body = "\n".join(f"{inner}{part}," for part in rendered_parts)

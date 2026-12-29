@@ -4,15 +4,20 @@ import dataclasses
 from collections.abc import Callable, Mapping
 from datetime import timedelta
 from enum import Enum
-from typing import Protocol, runtime_checkable
 
+from pgdorm._compat import NamedTupleProto
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Interval, Table, TableInfo, TypeTable
 from pgdorm.query._internal import (
     compile_pydantic_dict_validator,
     compile_pydantic_list_validator,
 )
-from pgdorm.runtime._primitives._hydrate_jsonb_coerce import check_column_oid_drift
+from pgdorm.runtime._primitives._hydrate_jsonb_coerce import (
+    HasEnumType,
+    HasProcessResult,
+    HasSlotName,
+    check_column_oid_drift,
+)
 from pgdorm.runtime._primitives._hydrate_nested import (
     compile_field_eval,
     compile_include_eval,
@@ -22,26 +27,6 @@ from pgdorm.runtime._primitives._hydrate_nested import (
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
 type _PostSpec = tuple[type[Enum] | None, object | None, bool, bool, str | None, str]
-
-
-@runtime_checkable
-class _HasProcessResult(Protocol):
-    def process_result_value(self, value: object) -> object: ...
-
-
-@runtime_checkable
-class _HasNamedTupleFields(Protocol):
-    _fields: tuple[str, ...]
-
-
-@runtime_checkable
-class _HasEnumType(Protocol):
-    enum_type: type[object] | None
-
-
-@runtime_checkable
-class _HasSlotName(Protocol):
-    _slot_name: str | None
 
 
 def _coerce_interval_post(val: object, interval_kind: str | None, label: str) -> object:
@@ -75,7 +60,7 @@ def apply_field_post(val: object, spec: _PostSpec | None) -> object:
         return val
     if interval_kind is not None:
         val = _coerce_interval_post(val, interval_kind, label)
-    if type_dec is not None and isinstance(type_dec, _HasProcessResult):
+    if type_dec is not None and isinstance(type_dec, HasProcessResult):
         val = type_dec.process_result_value(val)
     if enum_cls is not None and not isinstance(val, enum_cls):
         return enum_cls(val)
@@ -86,7 +71,7 @@ def instantiate_row_model(model_cls: type[object], values: dict[str, object]) ->
     """Instantiate a dataclass, NamedTuple, or Pydantic BaseModel from field dict."""
     if dataclasses.is_dataclass(model_cls):
         return model_cls(**values)
-    if isinstance(model_cls, _HasNamedTupleFields):
+    if isinstance(model_cls, NamedTupleProto):
         return model_cls(*(values[f] for f in model_cls._fields))
     validator = compile_pydantic_dict_validator(model_cls)
     if validator is not None:
@@ -97,11 +82,11 @@ def instantiate_row_model(model_cls: type[object], values: dict[str, object]) ->
 def _set_table_col_slot(
     actual_cls: type[object], obj: object, cname: str, val: object, col_obj: object
 ) -> None:
-    enum_cls = col_obj.enum_type if isinstance(col_obj, _HasEnumType) else None
+    enum_cls = col_obj.enum_type if isinstance(col_obj, HasEnumType) else None
     if val is not None and enum_cls is not None and not isinstance(val, enum_cls):
         val = enum_cls(val)
     slot_name = (
-        col_obj._slot_name if isinstance(col_obj, _HasSlotName) else None
+        col_obj._slot_name if isinstance(col_obj, HasSlotName) else None
     ) or f"_col_{cname}"
     require_slot_setter(actual_cls, slot_name)(obj, val)
 

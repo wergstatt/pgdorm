@@ -292,6 +292,16 @@ class HasExtensionsProto(Protocol):
 
 
 @runtime_checkable
+class HasOpKind(Protocol):
+    op_kind: str
+
+
+@runtime_checkable
+class HasEngineProto(Protocol):
+    _engine: object
+
+
+@runtime_checkable
 class HasSearchPathProto(Protocol):
     @property
     def search_path(self) -> str | None: ...

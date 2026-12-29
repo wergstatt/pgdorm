@@ -25,6 +25,7 @@ from pgdorm.migrate._catalog._snap_schema import (
     SchemaSnapshot,
     TableSnapshot,
 )
+from pgdorm.migrate._catalog._types import NamedProto
 from pgdorm.migrate.enums import (
     GrantTargetKind,
     IndexOrder,
@@ -67,12 +68,6 @@ _ALL_SCHEMA_PRIVS: tuple[Privilege, ...] = (Privilege.CREATE, Privilege.USAGE)
 
 
 @runtime_checkable
-class _Named(Protocol):
-    @property
-    def name(self) -> str: ...
-
-
-@runtime_checkable
 class _RoleGrantProto(Protocol):
     @property
     def kind(self) -> str: ...
@@ -83,7 +78,7 @@ class _RoleGrantProto(Protocol):
 
 
 def _obj_name(val: object) -> str:
-    return val.name if isinstance(val, _Named) else str(val)
+    return val.name if isinstance(val, NamedProto) else str(val)
 
 
 def _grant_to_snapshot(g: object, default_schema: str) -> GrantSnapshot | None:

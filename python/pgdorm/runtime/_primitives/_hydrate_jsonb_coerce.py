@@ -24,13 +24,23 @@ from pgdorm.runtime._primitives._pg_text_parse import (
 
 
 @runtime_checkable
-class _HasTypeDecorator(Protocol):
+class HasTypeDecorator(Protocol):
     type_decorator: object
 
 
 @runtime_checkable
-class _HasProcessResult(Protocol):
+class HasProcessResult(Protocol):
     def process_result_value(self, value: object) -> object: ...
+
+
+@runtime_checkable
+class HasEnumType(Protocol):
+    enum_type: type[object] | None
+
+
+@runtime_checkable
+class HasSlotName(Protocol):
+    _slot_name: str | None
 
 
 @runtime_checkable
@@ -84,7 +94,7 @@ def check_column_oid_drift(
     """Raise ValueError when a live wire OID drifts from the column's declared PG type."""
     if col_obj is None:
         return
-    if isinstance(col_obj, _HasTypeDecorator) and col_obj.type_decorator is not None:
+    if isinstance(col_obj, HasTypeDecorator) and col_obj.type_decorator is not None:
         return
     pg_type = col_obj.pg_type if isinstance(col_obj, _HasPgType) else None
     if not isinstance(pg_type, str) or not pg_type:
@@ -216,8 +226,8 @@ def coerce_jsonb_table_value(val: object, col_obj: object) -> object:
     if pg_type == "inet":
         return _coerce_inet(val, py_type)
     if pg_type in ("json", "jsonb"):
-        td = col_obj.type_decorator if isinstance(col_obj, _HasTypeDecorator) else None
-        if isinstance(td, _HasProcessResult):
+        td = col_obj.type_decorator if isinstance(col_obj, HasTypeDecorator) else None
+        if isinstance(td, HasProcessResult):
             return td.process_result_value(val)
         return _coerce_typed_json(val, py_type)
     if pg_type in RANGE_BOUND_PARSERS_BY_NAME:
