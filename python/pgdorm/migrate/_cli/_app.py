@@ -180,6 +180,7 @@ async def _handle_render_offline(
     app = _resolve_app(common, cfg)
     schemas = _effective_schemas(app, common)
     prim = schemas[0] if schemas else app.schema
+    target_dir = None if cmd.stdout else (cmd.out_dir or app.migrations_dir)
     out_is_dir = await asyncio.to_thread(cmd.out_dir.is_dir) if cmd.out_dir is not None else False
     migs = (
         None
@@ -191,7 +192,7 @@ async def _handle_render_offline(
         )
     )
     plan = _plan_offline_render(app, cmd, migs, prim)
-    if cmd.out_dir and plan.is_empty and not cmd.allow_empty:
+    if target_dir is not None and plan.is_empty and not cmd.allow_empty:
         print("No schema changes detected (pass --allow-empty to write an empty migration).")
         return 0
     if hints := _check_offline_rename_hints(cmd, migs, plan.ops, prim):
@@ -201,8 +202,8 @@ async def _handle_render_offline(
         )
         return 2
     rendered = render_python_migration(plan, var_name=cmd.var_name)
-    if cmd.out_dir:
-        out_file = await asyncio.to_thread(write_migration_file, cmd.out_dir, plan.slug, rendered)
+    if target_dir is not None:
+        out_file = await asyncio.to_thread(write_migration_file, target_dir, plan.slug, rendered)
         print(f"Wrote {out_file}")
     else:
         print(rendered, end="")

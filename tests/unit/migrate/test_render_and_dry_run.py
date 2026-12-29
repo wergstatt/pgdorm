@@ -84,6 +84,64 @@ async def test_render_from_empty_offline_stdout_and_out_dir(
     ast.parse(files[0].read_text(encoding="utf-8"))
 
 
+async def test_render_defaults_to_app_migrations_dir_and_stdout_flag(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    default_dir = tmp_path / "app_migrations"
+    app_mod = tmp_path / "default_dir_dorm_app.py"
+    app_mod.write_text(
+        "from pathlib import Path\n"
+        "import pgdorm as pgd\n"
+        "import pgdorm.migrate as pgdm\n"
+        "from tests.test_support.dorm import Region\n\n"
+        "APP = pgdm.MigrationApp(\n"
+        "    pgd.Registry(Region),\n"
+        '    schema="core",\n'
+        f"    migrations_dir=Path({str(default_dir)!r}),\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    # --stdout prints to stdout without creating or writing into app.migrations_dir
+    rc_out, out, err = await _invoke(
+        capsys,
+        "migration",
+        "render",
+        "--from-empty",
+        "--stdout",
+        "--title",
+        "preview_only",
+        "--app",
+        "default_dir_dorm_app:APP",
+        "--config",
+        str(tmp_path / "missing.toml"),
+    )
+    assert rc_out == 0, err
+    assert "pgdm.Migration(" in out
+    assert not default_dir.exists()
+
+    # Without --dir or --stdout, render writes into app.migrations_dir automatically
+    rc_write, write_msg, err_w = await _invoke(
+        capsys,
+        "migration",
+        "render",
+        "--from-empty",
+        "--title",
+        "written_to_app_dir",
+        "--app",
+        "default_dir_dorm_app:APP",
+        "--config",
+        str(tmp_path / "missing.toml"),
+    )
+    assert rc_write == 0, err_w
+    assert "Wrote " in write_msg
+    assert len(list(default_dir.glob("*_written_to_app_dir.py"))) == 1
+
+
 async def test_render_from_empty_offline_rejects_cross_boundary_fk(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

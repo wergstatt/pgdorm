@@ -402,7 +402,17 @@ def cmd_migration_render(
     var_name: Annotated[
         str | None, typer.Option("--var-name", help="Python variable name for Migration.")
     ] = None,
-    out_dir: OptDir = None,
+    out_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--dir",
+            help="Migrations directory path (defaults to app.migrations_dir, else stdout).",
+        ),
+    ] = None,
+    stdout: Annotated[
+        bool,
+        typer.Option("--stdout", help="Print rendered migration to stdout instead of writing."),
+    ] = False,
     from_empty: Annotated[
         bool, typer.Option("--from-empty", help="Diff against an empty schema.")
     ] = False,
@@ -443,6 +453,7 @@ def cmd_migration_render(
         title=title,
         var_name=var_name,
         out_dir=out_dir,
+        stdout=stdout,
         from_empty=from_empty,
         offline=offline,
         online=not offline,

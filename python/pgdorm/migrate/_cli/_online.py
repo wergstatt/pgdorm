@@ -304,6 +304,7 @@ async def _handle_render_online(
     prim: str,
     base_pol: MigrationPolicy,
 ) -> int:
+    target_dir = None if cmd.stdout else (cmd.out_dir or app.migrations_dir)
     if cmd.from_empty:
         plan = await _plan_render_from_empty(cmd, app, pool, prim, base_pol)
     elif cmd.renames or cmd.rename_tables:
@@ -316,9 +317,12 @@ async def _handle_render_online(
             policy=base_pol,
             migrations_dir=cmd.out_dir,
         )
+    if target_dir is not None and plan.is_empty and not cmd.allow_empty:
+        emit("No schema changes detected (pass --allow-empty to write an empty migration).")
+        return 0
     rendered = render_python_migration(plan, var_name=cmd.var_name)
-    if cmd.out_dir:
-        out_file = await asyncio.to_thread(write_migration_file, cmd.out_dir, plan.slug, rendered)
+    if target_dir is not None:
+        out_file = await asyncio.to_thread(write_migration_file, target_dir, plan.slug, rendered)
         emit(f"Wrote {out_file}")
     else:
         emit(rendered, end="")

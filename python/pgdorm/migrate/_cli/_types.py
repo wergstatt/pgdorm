@@ -74,6 +74,7 @@ class RenderCmd:
     title: str = "migration"
     var_name: str | None = None
     out_dir: Path | None = None
+    stdout: bool = False
     from_empty: bool = False
     offline: bool = False
     online: bool = True

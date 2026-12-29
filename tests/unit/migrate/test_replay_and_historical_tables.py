@@ -382,7 +382,7 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
     assert created_tables == ["dormitory", "room"]
     assert "region" not in created_tables
 
-    # CLI incremental render works automatically offline when --dir has committed migrations!
+    # CLI incremental render works automatically offline and defaults output to app.migrations_dir!
     app_mod = tmp_path / "offline_evol_app.py"
     app_mod.write_text(
         "from pathlib import Path\n"
@@ -401,8 +401,6 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
         "render",
         "--title",
         "add_dorm_and_room",
-        "--dir",
-        str(mig_dir),
         "--app",
         "offline_evol_app:APP",
         "--config",
@@ -417,7 +415,7 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
     assert '"dormitory"' in v2_src
     assert '"room"' in v2_src
 
-    # Explicit --offline overrides DATABASE_URL and produces an empty delta once caught up!
+    # Explicit --offline overrides DATABASE_URL; caught-up app.migrations_dir skips writing
     monkeypatch.setenv("DATABASE_URL", "postgresql://unused@127.0.0.1:1/never_connected")
     rc3, out3, err3 = await _invoke(
         capsys,
@@ -432,7 +430,26 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
         str(tmp_path / "missing.toml"),
     )
     assert rc3 == 0, err3
-    assert "ops=()," in out3
+    assert "No schema changes detected" in out3
+    assert len(list(mig_dir.glob("*.py"))) == 2
+
+    # --stdout prints the rendered migration without writing to app.migrations_dir
+    rc_stdout, out_stdout, err_stdout = await _invoke(
+        capsys,
+        "migration",
+        "render",
+        "--offline",
+        "--stdout",
+        "--title",
+        "noop_stdout",
+        "--app",
+        "offline_evol_app:APP",
+        "--config",
+        str(tmp_path / "missing.toml"),
+    )
+    assert rc_stdout == 0, err_stdout
+    assert "ops=()," in out_stdout
+    assert len(list(mig_dir.glob("*.py"))) == 2
 
     # Clear error message when neither DSN nor committed migrations exist
     monkeypatch.delenv("DATABASE_URL", raising=False)
@@ -455,11 +472,12 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
     assert "--offline" in err_msg
     assert "--from-empty" in err_msg
 
-    # Auto-offline without --dir uses app.migrations_path; --offline with empty --dir falls back
+    # Auto-offline without --dir uses app.migrations_dir; --stdout prints instead of writing
     rc_auto, out_auto, err_auto = await _invoke(
         capsys,
         "migration",
         "render",
+        "--stdout",
         "--title",
         "auto_no_dir",
         "--app",
@@ -469,6 +487,7 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
     )
     assert rc_auto == 0, err_auto
     assert "ops=()," in out_auto
+    assert len(list(mig_dir.glob("*.py"))) == 2
 
     rc_empty, out_empty, err_empty = await _invoke(
         capsys,
