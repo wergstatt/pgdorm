@@ -27,7 +27,11 @@ from pgdorm.migrate._plan._op_base import (
 )
 from pgdorm.migrate._plan._table_sql import build_create_table_sql
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
-from pgdorm.model import format_storage_param_value, validate_storage_param_key
+from pgdorm.model import (
+    format_storage_param_value,
+    validate_storage_param_key,
+    validate_storage_param_value,
+)
 from pgdorm.query._internal import CompiledDdl
 
 
@@ -311,7 +315,10 @@ def _normalize_set_params(
             for k, v in set_params.items()
         ]
     else:
-        items = [(validate_storage_param_key(k).lower(), str(v)) for k, v in set_params]
+        items = [
+            (validate_storage_param_key(k).lower(), validate_storage_param_value(v))
+            for k, v in set_params
+        ]
     return tuple(sorted(items))
 
 

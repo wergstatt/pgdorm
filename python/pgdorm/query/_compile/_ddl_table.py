@@ -16,7 +16,11 @@ from pgdorm.query._clauses import (
     quote_ident,
     validate_partition_strategy,
 )
-from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_fk_constraint
+from pgdorm.query._compile._ddl_alter import (
+    FkDdlOptions,
+    format_storage_params_sql,
+    sql_fk_constraint,
+)
 from pgdorm.query._compile._sql_fmt import format_constraint_prefix, format_period_cols
 
 
@@ -152,8 +156,7 @@ def build_create_table_sql(spec: TableIrSpec, *, if_not_exists: bool = True) -> 
         p_cols = ", ".join(quote_ident(c) for c in spec.partition_by.columns)
         tail_parts.append(f"PARTITION BY {strategy} ({p_cols})")
     if spec.storage_params:
-        params_s = ", ".join(f"{quote_ident(k)} = {v}" for k, v in spec.storage_params)
-        tail_parts.append(f"WITH ({params_s})")
+        tail_parts.append(f"WITH ({format_storage_params_sql(spec.storage_params)})")
     if temp_mode is not None:
         tail_parts.append(
             "ON COMMIT DROP" if temp_mode is OnCommit.DROP else "ON COMMIT DELETE ROWS"

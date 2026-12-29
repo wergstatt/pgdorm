@@ -200,6 +200,8 @@ _STORAGE_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 _STORAGE_UNQUOTED_VAL_RE = re.compile(r"^[a-zA-Z0-9._\-]+$")
 
+_STORAGE_FLOAT_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$")
+
 _COLLATION_SIMPLE_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?$")
 
 _COLLATION_QUOTED_RE = re.compile(r'^"(?:[^"\x00]|"")+"(?:\."(?:[^"\x00]|"")+")?$')
@@ -353,6 +355,23 @@ def validate_storage_param_key(key: str) -> str:
     if not _STORAGE_KEY_RE.match(key):
         raise SchemaLintError(f"Invalid index storage parameter key: {key!r}")
     return key
+
+
+def validate_storage_param_value(val: str) -> str:
+    """Validate a pre-formatted PostgreSQL storage-parameter SQL literal (fail-closed)."""
+    if not isinstance(val, str):
+        raise TypeError(f"Storage parameter value must be str, got {type(val).__name__}")
+    if not val or "\x00" in val:
+        raise SchemaLintError(f"Invalid storage parameter value: {val!r}")
+    if val.startswith("'") and val.endswith("'") and len(val) >= 2:
+        if "'" in val[1:-1].replace("''", ""):
+            raise SchemaLintError(f"Invalid storage parameter value: {val!r}")
+        return val
+    if "--" in val:
+        raise SchemaLintError(f"Invalid storage parameter value: {val!r}")
+    if _STORAGE_UNQUOTED_VAL_RE.match(val) or _STORAGE_FLOAT_RE.match(val):
+        return val
+    raise SchemaLintError(f"Invalid storage parameter value: {val!r}")
 
 
 def format_storage_param_value(val: object) -> str:

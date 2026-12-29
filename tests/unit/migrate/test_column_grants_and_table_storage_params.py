@@ -7,8 +7,20 @@ import pytest
 import pgdorm as pgd
 import pgdorm.migrate as pgm
 from pgdorm.enums import Privilege
-from pgdorm.migrate._catalog import DdlAction, GrantSnapshot, SchemaSnapshot, TableSnapshot
+from pgdorm.migrate._catalog import (
+    CreateIndexDdlSpec,
+    DdlAction,
+    GrantSnapshot,
+    IndexSnapshot,
+    SchemaSnapshot,
+    TableSnapshot,
+)
 from pgdorm.migrate.enums import GrantTargetKind
+from pgdorm.model import (
+    ResolvedIndex,
+    TableIrSpec,
+    validate_storage_param_value,
+)
 from pgdorm.query._internal import CompiledDdl
 from tests.test_support.dorm import Guest, Room
 
@@ -309,3 +321,128 @@ def test_table_storage_params_ddl_diff_replay_and_validation() -> None:
 
         class _RoWith(pgd.Table, schema="desk", read_only=True, with_={"fillfactor": 70}):
             ro_with_id: pgd.Col[int] = pgd.pk()
+
+
+@pytest.mark.parametrize(
+    "valid_val",
+    [
+        "true",
+        "false",
+        "off",
+        "70",
+        "-1",
+        "+10",
+        "0.01",
+        "1e+5",
+        "'v1'",
+        "'it''s'",
+        "''",
+    ],
+)
+def test_validate_storage_param_value_accepts_valid_sql_literals(valid_val: str) -> None:
+    assert validate_storage_param_value(valid_val) == valid_val
+
+
+@pytest.mark.parametrize(
+    "bad_val",
+    [
+        "",
+        "a\x00b",
+        "70); DROP TABLE desk.guest; --",
+        "70; DROP TABLE x",
+        "70--comment",
+        "--",
+        "70/*c*/",
+        "'unterminated",
+        "'",
+        "'ok'); DROP TABLE x; --'",
+        "'a'''b'",
+        " 70",
+        "70\nDROP TABLE x",
+    ],
+)
+def test_validate_storage_param_value_rejects_injection_and_bad_literals(bad_val: str) -> None:
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid storage parameter value"):
+        validate_storage_param_value(bad_val)
+
+
+def test_storage_params_fail_closed_across_ddl_and_migrate_boundaries() -> None:
+    inj_val = "70); DROP TABLE desk.guest; --"
+    inj_key = "fillfactor); DROP TABLE desk.guest; --"
+
+    with pytest.raises(TypeError, match="must be str"):
+        validate_storage_param_value(70)  # ty: ignore[invalid-argument-type]
+
+    # 1. AlterTableStorageParams Sequence branch
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid storage parameter value"):
+        pgm.AlterTableStorageParams(table="desk.guest", set_params=[("fillfactor", inj_val)])
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
+        pgm.AlterTableStorageParams(table="desk.guest", set_params=[(inj_key, "70")])
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
+        pgm.AlterTableStorageParams(table="desk.guest", reset_params=(inj_key,))
+
+    # 2. IndexSnapshot, TableSnapshot, CreateIndexDdlSpec
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid storage parameter value"):
+        IndexSnapshot(name="ix_a", columns=("id",), storage_params=(("fillfactor", inj_val),))
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
+        IndexSnapshot(name="ix_a", columns=("id",), storage_params=((inj_key, "70"),))
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid storage parameter value"):
+        TableSnapshot(name="guest", schema="desk", storage_params=(("fillfactor", inj_val),))
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
+        TableSnapshot(name="guest", schema="desk", storage_params=((inj_key, "70"),))
+    valid_spec = CreateIndexDdlSpec(
+        schema="desk",
+        table="guest",
+        name="ix_a",
+        columns=("id",),
+        storage_params=(("fillfactor", "80"),),
+    )
+    assert valid_spec.storage_params == (("fillfactor", "80"),)
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid storage parameter value"):
+        CreateIndexDdlSpec(
+            schema="desk",
+            table="guest",
+            name="ix_a",
+            columns=("id",),
+            storage_params=(("fillfactor", inj_val),),
+        )
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
+        CreateIndexDdlSpec(
+            schema="desk",
+            table="guest",
+            name="ix_a",
+            columns=("id",),
+            storage_params=((inj_key, "80"),),
+        )
+
+    # 3. CompiledDdl emission boundaries (create_table, create_index, alter_table_storage_params)
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid storage parameter value"):
+        CompiledDdl.create_table(
+            TableIrSpec(
+                schema="desk", name="guest", columns=(), storage_params=(("fillfactor", inj_val),)
+            )
+        )
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
+        CompiledDdl.create_table(
+            TableIrSpec(schema="desk", name="guest", columns=(), storage_params=((inj_key, "70"),))
+        )
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid storage parameter value"):
+        CompiledDdl.create_index(
+            ResolvedIndex(name="ix_a", columns=("id",), storage_params=(("fillfactor", inj_val),)),
+            schema="desk",
+            table="guest",
+        )
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
+        CompiledDdl.create_index(
+            ResolvedIndex(name="ix_a", columns=("id",), storage_params=((inj_key, "80"),)),
+            schema="desk",
+            table="guest",
+        )
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid storage parameter value"):
+        CompiledDdl.alter_table_storage_params(
+            "desk", "guest", set_params=(("fillfactor", inj_val),)
+        )
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
+        CompiledDdl.alter_table_storage_params("desk", "guest", set_params=((inj_key, "70"),))
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
+        CompiledDdl.alter_table_storage_params("desk", "guest", reset_params=(inj_key,))

@@ -4,9 +4,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Self
 
-from pgdorm.model import QueryBuildError
+from pgdorm.model import QueryBuildError, validate_storage_param_key
 from pgdorm.query._clauses import qual_ident, quote_ident
-from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_fk_constraint
+from pgdorm.query._compile._ddl_alter import (
+    FkDdlOptions,
+    format_storage_params_sql,
+    sql_fk_constraint,
+)
 from pgdorm.query._compile._sql_fmt import (
     format_constraint_prefix,
     format_ddl_drop,
@@ -276,9 +280,10 @@ class TableOpsDdlMixin:
     ) -> Self:
         actions: list[str] = []
         if set_params:
-            actions.append(f"SET ({', '.join(f'{quote_ident(k)} = {v}' for k, v in set_params)})")
+            actions.append(f"SET ({format_storage_params_sql(set_params)})")
         if reset_params:
-            actions.append(f"RESET ({', '.join(quote_ident(k) for k in reset_params)})")
+            reset_sql = ", ".join(quote_ident(validate_storage_param_key(k)) for k in reset_params)
+            actions.append(f"RESET ({reset_sql})")
         if not actions:
             raise QueryBuildError("alter_table_storage_params requires set_params or reset_params")
         return cls._alter(schema, table, ", ".join(actions))

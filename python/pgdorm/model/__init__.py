@@ -167,6 +167,7 @@ from pgdorm.model._expr import (
     uuidv4,
     uuidv7,
     validate_storage_param_key,
+    validate_storage_param_value,
     websearch_to_tsquery,
 )
 from pgdorm.model._fields import (
@@ -505,6 +506,7 @@ __all__ = [
     "uuidv7",
     "validate_schema_set",
     "validate_storage_param_key",
+    "validate_storage_param_value",
     "websearch_to_tsquery",
     "xmax",
     "xmin",

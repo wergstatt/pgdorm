@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.enums import IndexMethod, IndexOrder
+from pgdorm.model import validate_storage_param_key, validate_storage_param_value
 from pgdorm.query._clauses import (
     normalize_on_delete,
     qual_ident,
@@ -117,6 +118,14 @@ def _format_index_items(spec: IndexSpecProto) -> list[str]:
     ]
 
 
+def format_storage_params_sql(params: Sequence[tuple[str, str]]) -> str:
+    """Validate and format storage-parameter `(key, value)` pairs for `WITH (...)` / `SET (...)`."""
+    return ", ".join(
+        f"{quote_ident(validate_storage_param_key(k))} = {validate_storage_param_value(v)}"
+        for k, v in params
+    )
+
+
 def _format_create_index_sql(
     schema: _S,
     table: str,
@@ -141,8 +150,7 @@ def _format_create_index_sql(
     if spec.nulls_not_distinct and spec.unique:
         lines.append("  NULLS NOT DISTINCT")
     if spec.storage_params:
-        params_sql = ", ".join(f"{k} = {v}" for k, v in spec.storage_params)
-        lines.append(f"  WITH ({params_sql})")
+        lines.append(f"  WITH ({format_storage_params_sql(spec.storage_params)})")
     if spec.where_sql:
         lines.append(f"  WHERE {spec.where_sql}")
     return "\n".join(lines)

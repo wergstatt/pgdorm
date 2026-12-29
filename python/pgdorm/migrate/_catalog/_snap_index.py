@@ -30,6 +30,7 @@ from pgdorm.migrate.enums import (
     PolicyCmd,
     Privilege,
 )
+from pgdorm.model import validate_storage_param_key, validate_storage_param_value
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -65,7 +66,10 @@ class IndexSnapshot(_SnapshotBase):
         object.__setattr__(
             self,
             "storage_params",
-            tuple((str(k), str(v)) for k, v in self.storage_params),
+            tuple(
+                (validate_storage_param_key(k), validate_storage_param_value(v))
+                for k, v in self.storage_params
+            ),
         )
 
 
@@ -171,7 +175,12 @@ class TableSnapshot(_SnapshotBase):
             if pk_cols:
                 object.__setattr__(self, "primary_key_columns", pk_cols)
         if self.storage_params:
-            norm = tuple(sorted((k.lower(), v) for k, v in self.storage_params))
+            norm = tuple(
+                sorted(
+                    (validate_storage_param_key(k), validate_storage_param_value(v))
+                    for k, v in self.storage_params
+                )
+            )
             object.__setattr__(self, "storage_params", norm)
 
     def column_map(self) -> frozendict[str, ColumnSnapshot]:

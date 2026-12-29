@@ -130,6 +130,9 @@ from pgdorm.model._expr._idents import validate_schema_name as validate_schema_n
 from pgdorm.model._expr._idents import validate_snake_ident as validate_snake_ident
 from pgdorm.model._expr._idents import validate_sql_func_name as validate_sql_func_name
 from pgdorm.model._expr._idents import validate_storage_param_key as validate_storage_param_key
+from pgdorm.model._expr._idents import (
+    validate_storage_param_value as validate_storage_param_value,
+)
 from pgdorm.model._expr._lit_fmt import format_inline_lit as format_inline_lit
 from pgdorm.model._expr._lit_fmt import format_lit_node as format_lit_node
 from pgdorm.model._expr._lit_fmt import format_temporal_literal as format_temporal_literal

@@ -9,7 +9,13 @@ from pgdorm.migrate._catalog._errors import MigrationError
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot
 from pgdorm.migrate._catalog._snap_schema import SchemaSnapshot
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
-from pgdorm.model import Extension, Grant, Role
+from pgdorm.model import (
+    Extension,
+    Grant,
+    Role,
+    validate_storage_param_key,
+    validate_storage_param_value,
+)
 from pgdorm.query import CompiledQuery
 from pgdorm.query._internal import CompiledDdl
 
@@ -57,6 +63,17 @@ class CreateIndexDdlSpec:
     include: tuple[str, ...] = ()
     storage_params: tuple[tuple[str, str], ...] = ()
     only: bool = False
+
+    def __post_init__(self) -> None:
+        if self.storage_params:
+            object.__setattr__(
+                self,
+                "storage_params",
+                tuple(
+                    (validate_storage_param_key(k), validate_storage_param_value(v))
+                    for k, v in self.storage_params
+                ),
+            )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
