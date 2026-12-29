@@ -87,7 +87,7 @@ async def run_cli_lifecycle(pool: pgd.Pool) -> None:
 
 
 async def verify_offline_migration_tools(pool: pgd.Pool) -> None:
-    # Exercise offline render --from-empty, migration rebase/squash, and legacy adoption guards.
+    # Exercise offline render --from-empty, migration rebase/squash, and plan_upgrade previews.
     with tempfile.TemporaryDirectory() as tmp_dir:
         migs_dir = Path(tmp_dir)
         rc_init, _ = await _cli(
@@ -191,19 +191,6 @@ async def verify_offline_migration_tools(pool: pgd.Pool) -> None:
         pool, rebased, schema=SCHEMA, tables=ACT1_TABLES
     )
     assert isinstance(dry_plan, pgdm.UpgradeDryRunPlan)
-
-    # Verify LegacyMigrationRecord ledger table, adopted_history, AdoptOptions & AdoptResult.
-    adopted_rows = await pgdm.adopted_history(pool, schema=SCHEMA)
-    assert all(isinstance(row, pgdm.LegacyMigrationRecord) for row in adopted_rows)
-    assert adopted_rows == []
-    adopt_opts = pgdm.AdoptOptions(ignore_tables=frozenset())
-    try:
-        adopt_res: pgdm.AdoptResult = await pgdm.adopt_schema(
-            pool, ACT1_TABLES, source="alembic", options=adopt_opts
-        )
-        assert isinstance(adopt_res, pgdm.AdoptResult)
-    except pgdm.MigrationError as exc:
-        assert "alembic_version" in str(exc)
 
 
 async def run(pool: pgd.Pool) -> None:

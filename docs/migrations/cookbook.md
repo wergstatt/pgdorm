@@ -269,14 +269,18 @@ pgdorm migration squash --through 20260715_cccccc --title "baseline_q3"
 
 ---
 
-## 17. Adopt an existing external ledger (`pgdorm adopt`)
+## 17. Take over a database with an existing external migration table (`render --from-empty` + `baseline`)
 
-Transition an existing database into `_pgdm` without losing audit history by importing `alembic_version` (plus optional versions directory lineage) or `django_migrations` into `_pgdm.legacy_migration_record`:
+When transitioning an existing database whose tables already follow `pgdorm` naming rules (for instance alongside an `alembic_version` or `django_migrations` metadata table), render a canonical initial migration and baseline the live database at that revision while ignoring the legacy metadata table:
 
 ```bash
-pgdorm adopt --from-alembic path/to/versions --render-initial --dsn "$DATABASE_URL"
-pgdorm adopt --from-django --dsn "$DATABASE_URL"
+pgdorm migration render --from-empty --title "initial" --dir dorm/migrations --dsn "$DATABASE_URL"
+pgdorm baseline --as-of <version> --ignore-table alembic_version --dsn "$DATABASE_URL"
 ```
+
+Add `ignore_tables=frozenset({"alembic_version"})` (or `"django_migrations"`) to `pgdm.MigrationPolicy(...)` or `[tool.pgdorm]` so `plan`, `sync`, and `drift` leave the old table and its historical revision rows untouched.
+
+**When existing constraint or index names differ:** `pgdorm baseline --as-of <version>` verifies the live schema hash strictly and raises `DriftError` if existing tables use different constraint or index names (such as `<table>_pkey`, `<table>_<col>_key`, or custom `ix_*` names) instead of `pgdorm`'s deterministic names (`pk__*`, `uq__*`, `fk__*`, `ix__*`). Run `pgdorm plan --sql --ignore-table alembic_version --dsn "$DATABASE_URL"` first — `pgdorm` matches structurally identical constraints and indexes and emits metadata-only `ALTER TABLE ... RENAME CONSTRAINT` and `ALTER INDEX ... RENAME TO` statements (no index rebuilds or drops). Either apply those renames once before running `baseline --as-of <version>`, or run `pgdorm baseline --title initial --ignore-table alembic_version` without `--as-of`, then `pgdorm migration render --title align_constraint_names --dir dorm/migrations` and `pgdorm migration upgrade`.
 
 See [Coming From Another ORM?](../guide/coming-from-other-orms.md) and [Adopting Existing Databases](../assimilation/index.md) for full adoption walkthroughs.
 

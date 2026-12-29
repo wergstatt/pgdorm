@@ -182,7 +182,7 @@ WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2)
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 13 rows
+-- [9] → 12 rows
 SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
@@ -311,7 +311,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 13 rows · ref:1f50c727
+-- [9] → 12 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1]
@@ -377,7 +377,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 13 rows · ref:1f50c727
+-- [9] → 12 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b
@@ -464,7 +464,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 14 rows · ref:1f50c727
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
@@ -482,7 +482,7 @@ FROM core.room_category_type
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 14 rows · ref:1f50c727
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b
@@ -504,7 +504,7 @@ FROM core.room_category_type
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 14 rows · ref:1f50c727
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1]
@@ -551,7 +551,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 14 rows · ref:1f50c727
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b
@@ -616,7 +616,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 14 rows · ref:1f50c727
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1]
@@ -662,7 +662,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 14 rows · ref:1f50c727
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b
@@ -684,7 +684,7 @@ FROM core.room_category_type
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 14 rows · ref:1f50c727
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b
@@ -817,7 +817,7 @@ FROM core.room_category_type
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 14 rows · ref:1f50c727
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b
@@ -879,7 +879,7 @@ FROM core.room_category_type
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 14 rows · ref:1f50c727
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b

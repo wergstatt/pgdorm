@@ -52,13 +52,9 @@ def _display_path(path: Path, repo_root: Path) -> str:
     return path.relative_to(repo_root).as_posix() if path.is_relative_to(repo_root) else path.name
 
 
-_CLI_ADOPT_FLAG_RE = re.compile(r"--from-(?:alembic|django)\b", re.IGNORECASE)
-
-
 def _dedup_matches(text: str) -> list[str]:
-    cleaned = _CLI_ADOPT_FLAG_RE.sub("", text)
     seen: dict[str, str] = {}
-    for hit in BANNED_COMPETITOR_RE.findall(cleaned):
+    for hit in BANNED_COMPETITOR_RE.findall(text):
         seen.setdefault(hit.lower(), hit)
     return list(seen.values())
 

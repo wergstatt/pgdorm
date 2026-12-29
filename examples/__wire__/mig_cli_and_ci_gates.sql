@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_cli_and_ci_gates`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 4
+-- round trips: 2
 
 -- flush · 1 RTT
 -- [1]
@@ -24,17 +24,3 @@ SELECT migration_record_id, target_schema, version, parent_version, title, migra
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_record_id ASC
-
--- flush · 1 RTT
--- [1]
-SELECT legacy_migration_record_id, migration_record_id, target_schema, source, legacy_id, parent_ids, title, source_file, applied_at, imported_at
-FROM _pgdm.legacy_migration_record
-WHERE target_schema = $1
-ORDER BY legacy_migration_record_id ASC
-
--- flush · 1 RTT
--- [1]
-SELECT pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2

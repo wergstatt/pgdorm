@@ -356,7 +356,6 @@ def test_exec_policy_upgrade_baseline_and_verify_helpers() -> None:
     raw_set: object = {"t1"}
     assert pgdm.MigrationPolicy(ignore_tables=raw_set).ignore_tables == frozenset({"t1"})  # ty: ignore[invalid-argument-type]
     assert pgdm.MigrationTarget(tables=(), ignore_tables=raw_set).ignore_tables == frozenset({"t1"})  # ty: ignore[invalid-argument-type]
-    assert pgdm.AdoptOptions(ignore_tables=raw_set).ignore_tables == frozenset({"t1"})  # ty: ignore[invalid-argument-type]
     assert (
         policy_mod._schema_from_table_list((type("_NoSchemaTable", (), {"__pg_schema__": None}),))
         is None
@@ -447,7 +446,6 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
     miss_pool = _FakePool(all_exc=_pg_err("42P01", "missing"))
     for coro in [
         lq_mod.latest_applied(bad_pool),
-        lq_mod.adopted_history(bad_pool),
         ledger_mod._read_layout_fingerprint(bad_pool),
         ledger_mod._acquire_fast_1rtt(
             _FakePool(pipe_exc=_pg_err("42501")),
@@ -469,8 +467,6 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
         )
 
     uid = uuid4()
-    assert await lq_mod.adopted_history(miss_pool) == []
-    assert await lq_mod.adopted_history(miss_pool, schema="core") == []
     assert (
         await lq_mod.find_already_applied_steps(
             miss_pool, target_schema="public", version="v1", checksum=uid
@@ -533,7 +529,6 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
         == 5
     )
     assert Region in pgdm.MigrationApp(tables=Region, schema="core").tables
-    assert await pgdm.MigrationApp(schema="public").adopted(cast(Any, miss_pool)) == []
 
     assert len(part_mod._child_index_name("ix_" + "a" * 50, "child_" + "b" * 30)) == 63
     p_sub = _FakePoolSub()
@@ -652,3 +647,30 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
     sync_pool = _SyncEmptyPool()
     lq_mod._BOOTSTRAPPED_POOLS.add(lq_mod._pool_token(sync_pool))
     assert await runner_mod.sync_schema(sync_pool, (), schema="public") is rec_done
+
+
+async def test_handle_plan_render_sync_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    online_mod = _mod("pgdorm.migrate._cli._online")
+    types_mod = _mod("pgdorm.migrate._cli._types")
+    calls: list[str] = []
+
+    async def _fake_render(*_a: object, **_kw: object) -> int:
+        calls.append("render")
+        return 17
+
+    monkeypatch.setattr(online_mod, "_handle_render_online", _fake_render)
+
+    class _FakeApp:
+        async def sync(self, *_a: object, **_kw: object) -> None:
+            calls.append("sync")
+
+    common = types_mod.CommonOptions(json_output=True)
+    pol = pgdm.MigrationPolicy()
+    rc_render = await online_mod.handle_plan_render_sync(
+        types_mod.RenderCmd(), cast(Any, _FakeApp()), _FakePool(), common, "core", pol
+    )
+    rc_sync = await online_mod.handle_plan_render_sync(
+        types_mod.SyncCmd(), cast(Any, _FakeApp()), _FakePool(), common, "core", pol
+    )
+    assert (rc_render, rc_sync) == (17, 0)
+    assert calls == ["render", "sync"]

@@ -34,34 +34,6 @@ Shared execution policy (`schemas`, `online`, `lock_policy`, `ignore_tables`, `v
 
 Adopt an existing schema (e.g. from `create_all()`) into `_pgdm.migration_record`. Enforces closed-world foreign-key closure across the managed `schemas=` boundary so unmanaged cross-schema FK targets fail loudly before recording a baseline. Returns a persisted `MigrationRecord` ledger row — **not** a code-defined `pgdm.Migration`. Do not pass the return value of `baseline_schema()` (or `sync_schema()`) into `MigrationApp(..., migrations=...)` or `upgrade_schema(..., migrations=...)`, both of which reject `MigrationRecord` entries with `TypeError`.
 
-### `AdoptOptions` {#AdoptOptions}
-
-<!-- dorm:sig pgdorm.migrate:AdoptOptions -->
-<!-- /dorm:sig -->
-
-Configuration dataclass for `adopt_schema(...)` (ignore tables, title override, and adoption flags). See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
-
-### `AdoptResult` {#AdoptResult}
-
-<!-- dorm:sig pgdorm.migrate:AdoptResult -->
-<!-- /dorm:sig -->
-
-Result returned by `adopt_schema(...)`, containing the recorded baseline row, imported `LegacyMigrationRecord` provenance rows, and inferred ignore tables. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
-
-### `adopted_history` {#adopted_history}
-
-<!-- dorm:sig pgdorm.migrate:adopted_history -->
-<!-- /dorm:sig -->
-
-Returns imported `LegacyMigrationRecord` provenance rows from `_pgdm.legacy_migration_record` for `schema=`. Accepts any `ReadPool`. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
-
-### `adopt_schema` {#adopt_schema}
-
-<!-- dorm:sig pgdorm.migrate:adopt_schema -->
-<!-- /dorm:sig -->
-
-Baseline an existing schema whose history lives in an external version table (`alembic_version` or `django_migrations`) and record imported provenance rows in `_pgdm.legacy_migration_record` alongside the new `_pgdm.migration_record` baseline row. Automatically adds the external version table to `ignore_tables` so subsequent `check_drift()` calls stay clean. Pass `versions_dir=` to parse full revision lineage graphs when adopting from an `alembic_version` directory. See [Adopting Existing Databases](../assimilation/index.md) and [Coming From Another ORM?](../guide/coming-from-other-orms.md).
-
 ### `check_drift` {#check_drift}
 
 <!-- dorm:sig pgdorm.migrate:check_drift -->
@@ -226,13 +198,6 @@ Immutable append-only migration audit event stored in `_pgdm.migration_event_rec
 <!-- /dorm:sig -->
 
 Lookup `TypeTable` in `_pgdm` classifying migration audit events: `START`, `STEP_OK`, `STEP_FAIL`, `COMPLETE`, `BASELINE`, `DRIFT`, and `STEP_SKIP` (emitted when resuming a partially failed mixed transactional / non-transactional migration past already-committed steps).
-
-### `LegacyMigrationRecord` {#LegacyMigrationRecord}
-
-<!-- dorm:sig pgdorm.migrate:LegacyMigrationRecord -->
-<!-- /dorm:sig -->
-
-Imported provenance row stored in `_pgdm.legacy_migration_record` by `adopt_schema()` / `pgdorm adopt`, preserving external `source_tool`, `legacy_id`, `app_label`, `title`, `parent_ids`, and `applied_at` metadata linked to the adopting `MigrationRecord`.
 
 ---
 

@@ -90,7 +90,7 @@ pgdorm baseline --title "adopt_existing" --dsn "$DATABASE_URL"
 pgdorm migration render --title "next_change" --dir dorm/migrations --dsn "$DATABASE_URL"
 ```
 
-Adopting a database with an existing external migration ledger (`alembic_version` or `django_migrations`)? Use `pgdorm adopt --from-alembic` or `pgdorm adopt --from-django` to record the baseline and import full revision provenance into `_pgdm.legacy_migration_record` in one command (see [Coming From Another ORM?](coming-from-other-orms.md) and [Adopting Existing Databases](../assimilation/index.md)).
+Taking over a database with an existing external migration table (`alembic_version` or `django_migrations`)? Render an initial migration with `pgdorm migration render --from-empty --title initial --dir dorm/migrations` and baseline with `pgdorm baseline --as-of <version> --ignore-table alembic_version` (see [Coming From Another ORM?](coming-from-other-orms.md) and [Adopting Existing Databases](../assimilation/index.md)).
 
 ---
 

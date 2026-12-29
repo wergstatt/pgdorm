@@ -111,7 +111,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid;
--- → 21 rows
+-- → 20 rows
 
 -- ── round trip 2 · 3 statements pipelined ──
 UPDATE _pgdm.migration_record
@@ -323,7 +323,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid;
--- → 21 rows
+-- → 20 rows
 
 -- ── round trip 11 · 2 statements pipelined ──
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
@@ -337,7 +337,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid;
--- → 21 rows
+-- → 20 rows
 
 -- … 17 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
 ```

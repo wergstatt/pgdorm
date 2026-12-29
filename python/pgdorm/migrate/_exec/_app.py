@@ -12,13 +12,10 @@ from pgdorm.migrate._catalog import (
     MigrationPlan,
     NamedProto,
 )
-from pgdorm.migrate._exec._adopt import adopt_schema
 from pgdorm.migrate._exec._baseline import baseline_schema
-from pgdorm.migrate._exec._ledger_models import LegacyMigrationRecord, MigrationRecord
-from pgdorm.migrate._exec._ledger_queries import adopted_history, migration_history
+from pgdorm.migrate._exec._ledger_models import MigrationRecord
+from pgdorm.migrate._exec._ledger_queries import migration_history
 from pgdorm.migrate._exec._policy import (
-    AdoptOptions,
-    AdoptResult,
     LockPolicy,
     MigrationPolicy,
     MigrationTablesArg,
@@ -423,29 +420,8 @@ class MigrationApp:
             policy=self._effective_policy(policy),
         )
 
-    async def adopt(
-        self,
-        pool: Pool,
-        *,
-        source: str,
-        schema: str | None = None,
-        options: AdoptOptions | None = None,
-    ) -> AdoptResult:
-        return await adopt_schema(
-            pool,
-            self._schema_source(),
-            source=source,
-            schema=schema or self.schema,
-            options=options,
-        )
-
     async def history(self, pool: ReadPool, *, schema: str | None = None) -> list[MigrationRecord]:
         return await migration_history(pool, schema=schema or self.schema)
-
-    async def adopted(
-        self, pool: ReadPool, *, schema: str | None = None
-    ) -> list[LegacyMigrationRecord]:
-        return await adopted_history(pool, schema=schema or self.schema)
 
     async def verify_queries(self, pool: ReadPool, *, against: ManifestSource) -> QueryCompatReport:
         """Verify queries in `against` via zero-execution PG `Describe` against `pool`."""

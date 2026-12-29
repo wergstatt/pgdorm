@@ -26,13 +26,8 @@ def _tbl(
     return pgdm.TableSnapshot(name=name, schema=schema, columns=cols, primary_key_columns=pk)
 
 
-def test_alembic_drop_index_diff_drift_renames_and_rbac(tmp_path: Path) -> None:
-    alembic_mod = importlib.import_module("pgdorm.migrate._plan._alembic")
+def test_drop_index_diff_drift_renames_and_rbac(tmp_path: Path) -> None:
     diff_rbac = importlib.import_module("pgdorm.migrate._plan._diff_rbac")
-    assert alembic_mod._parse_docstring_meta(
-        "\n\n  Add audit log  \nCreate Date: 2026-01-02 03:04:05"
-    ) == ("Add audit log", datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC))
-    assert alembic_mod._parse_docstring_meta("   \n\t\n  ") == ("", None)
 
     cur_ix = pgdm.SchemaSnapshot(
         schema="public",

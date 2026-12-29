@@ -64,17 +64,6 @@ class BaselineCmd:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class AdoptCmd:
-    from_alembic: Path | bool = False
-    from_django: bool = False
-    version_table: str | None = None
-    version_table_schema: str | None = None
-    title: str | None = None
-    render_initial: bool = False
-    out_dir: Path | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class NewCmd:
     title: str = "migration"
     out_dir: Path | None = None
@@ -153,7 +142,6 @@ type CliCommand = (
     | StatusCmd
     | DriftCmd
     | BaselineCmd
-    | AdoptCmd
     | NewCmd
     | RenderCmd
     | UpgradeCmd

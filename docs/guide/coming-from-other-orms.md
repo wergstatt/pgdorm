@@ -38,7 +38,7 @@ For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML
 | `with_for_update(skip_locked=True)` | `.for_update(skip_locked=True)` | [Ch. 8](../story/08_transactions_locks_queue.md) |
 | Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pgd.fn.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
 | Server-side `json_agg` / fast JSON APIs | `await pool.json(q)` (`JsonMode.SERVER` default, or `mode=pgd.enums.JsonMode.CLIENT`) | [Ch. 18](../story/18_web_api_and_telemetry.md), [Runtime Reference](../reference/runtime-and-pool.md) |
-| Alembic / Django migrations | `pgdorm.migrate` (`pgdorm adopt --from-alembic` / `--from-django`, `plan --sql`, `migration render --from-empty`, `upgrade --dry-run`, `rebase`, `squash`) | [Ch. 19](../story/19_online_migrations.md), [Migration Cookbook](../migrations/cookbook.md) |
+| Alembic / Django migrations | `pgdorm.migrate` (`migration render --from-empty`, `baseline --as-of`, `plan --sql`, `upgrade --dry-run`, `rebase`, `squash`) | [Ch. 19](../story/19_online_migrations.md), [Migration Cookbook](../migrations/cookbook.md) |
 | Existing DB adoption | `schemas=` + `read_only=True` stubs + logical `on=` joins + `baseline_schema` | [Adopting Existing Databases](../assimilation/index.md) |
 | `BaseModel` Create/Patch DTOs | `pgd.Create[T]` and `pgd.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
 | Soft-delete mixins / default query scopes | `@classmethod def __default_filter__(cls)` + `.unfiltered(reason=...)` | [Soft-Delete & Default Scoping](#soft-delete-default-scoping-with-__default_filter__) |
@@ -136,16 +136,18 @@ Unlike repository-only read scopes that silently skip `UPDATE` and `DELETE`, `pg
 
 ### Adopting Existing Databases (Alembic & Django Cutover)
 
-- **One-command Alembic or Django adoption (`pgdorm adopt`):** Import your existing `alembic_version` (including full `alembic/versions/` revision DAG lineage) or `django_migrations` history directly into `_pgdm.legacy_migration_record`, record a `_pgdm` baseline snapshot (automatically ignoring the legacy version table), and optionally emit a canonical initial `Migration` with `--render-initial`:
+- **Two-command Alembic or Django cutover (`migration render --from-empty` + `baseline`):** Render an initial `Migration` from your models and record a `_pgdm` baseline at that version while leaving `alembic_version` or `django_migrations` untouched:
   ```bash
-  # From Alembic (pass path to alembic/versions for full parent lineage)
-  pgdorm adopt --from-alembic alembic/versions --render-initial --dsn "$DATABASE_URL"
+  # Render canonical initial migration and baseline an existing Alembic-managed DB
+  pgdorm migration render --from-empty --title initial --dir shop/migrations --dsn "$DATABASE_URL"
+  pgdorm baseline --as-of <version> --ignore-table alembic_version --dsn "$DATABASE_URL"
 
-  # From Django's django_migrations table
-  pgdorm adopt --from-django --dsn "$DATABASE_URL"
+  # Same workflow for Django (leave django_migrations untouched)
+  pgdorm baseline --as-of <version> --ignore-table django_migrations --dsn "$DATABASE_URL"
   ```
+  If existing constraint or index names differ from `pgdorm`'s deterministic names, run `pgdorm plan --sql --ignore-table alembic_version` first to inspect the metadata-only `RENAME CONSTRAINT` / `RENAME INDEX` statements — see [Adopting Existing Databases](../assimilation/index.md).
 - **Offline rendering, dry-run SQL review, branch rebase & squash:** Generate initial migrations offline (`pgdorm migration render --from-empty`), preview reviewable SQL (`pgdorm plan --sql` and `pgdorm migration upgrade --dry-run --sql`), resolve parallel branch timestamp collisions (`pgdorm migration rebase`), and compact history (`pgdorm migration squash --through <version>`).
-- [Adopting Existing Databases](../assimilation/index.md) — incremental adoption with `schemas=`, `read_only=True` stubs + indexed logical joins, and `pgdm.baseline_schema(...)` / `pgdm.adopt_schema(...)`.
+- [Adopting Existing Databases](../assimilation/index.md) — incremental adoption with `schemas=`, `read_only=True` stubs + indexed logical joins, and `pgdm.baseline_schema(...)`.
 
 ## House rules that will surprise you (in a good way)
 

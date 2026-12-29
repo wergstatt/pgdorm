@@ -7,7 +7,6 @@ from uuid import UUID
 
 from pgdorm.migrate._catalog import HasEngineProto, MigrationLockError, SchemaSnapshot
 from pgdorm.migrate._exec._ledger_models import (
-    LegacyMigrationRecord,
     MigrationEventRecord,
     MigrationRecord,
     MigrationStatusType,
@@ -393,19 +392,3 @@ async def is_lease_running(pool: ReadPool, migration_record_id: int) -> bool:
         .where(MigrationRecord.migration_record_id == migration_record_id)
     )
     return row is not None and int(row[0]) == int(MigrationStatusEnum.RUNNING)
-
-
-async def adopted_history(
-    pool: ReadPool,
-    *,
-    schema: str | None = None,
-) -> list[LegacyMigrationRecord]:
-    """Return imported Alembic / Django legacy migration provenance records."""
-    q = select(LegacyMigrationRecord).order_by(LegacyMigrationRecord.legacy_migration_record_id)
-    if schema is not None:
-        q = q.where(LegacyMigrationRecord.target_schema == schema)
-    try:
-        return list(await pool.all(q))
-    except PostgresError as exc:
-        _reraise_unless_missing_ledger(pool, exc)
-        return []

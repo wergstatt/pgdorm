@@ -35,7 +35,7 @@ from pgdorm.query import CompiledQuery, Insert, Returning, insert, select, selec
 from pgdorm.query._internal import CompiledDdl, compile_type_table_seed
 from pgdorm.runtime import Pool, PostgresError, ReadPool
 
-_LEDGER_LAYOUT_VERSION = 4
+_LEDGER_LAYOUT_VERSION = 5
 _LEDGER_FINGERPRINT_CACHE: UUID | None = None
 _RECLAIM_DETAIL = "Migration lease expired and was reclaimed"
 _BOOTSTRAP_LOCK_KEY = "pgdorm:_pgdm_bootstrap"

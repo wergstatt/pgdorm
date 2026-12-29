@@ -1,8 +1,5 @@
 """`pgdorm.migrate._plan` facade: ops, diff, ordering, compilation, render, replay, and rebase."""
 
-from pgdorm.migrate._plan._alembic import AlembicRevision as AlembicRevision
-from pgdorm.migrate._plan._alembic import parse_alembic_versions_dir as parse_alembic_versions_dir
-from pgdorm.migrate._plan._alembic import resolve_alembic_lineage as resolve_alembic_lineage
 from pgdorm.migrate._plan._compile import compile_plan as compile_plan
 from pgdorm.migrate._plan._diff import detect_drift as detect_drift
 from pgdorm.migrate._plan._diff import detect_potential_renames as detect_potential_renames

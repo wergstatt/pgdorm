@@ -1,6 +1,5 @@
 """`pgdorm.migrate._exec` facade: ledger tables, execution policies, runners, and `MigrationApp`."""
 
-from pgdorm.migrate._exec._adopt import adopt_schema as adopt_schema
 from pgdorm.migrate._exec._app import MigrationApp as MigrationApp
 from pgdorm.migrate._exec._backfill import backfill_batches as backfill_batches
 from pgdorm.migrate._exec._baseline import baseline_schema as baseline_schema
@@ -14,7 +13,6 @@ from pgdorm.migrate._exec._ledger import ensure_pgdorm_schema as ensure_pgdorm_s
 from pgdorm.migrate._exec._ledger_models import PGDORM_LEDGER_TABLES as PGDORM_LEDGER_TABLES
 from pgdorm.migrate._exec._ledger_models import HazardLevelType as HazardLevelType
 from pgdorm.migrate._exec._ledger_models import LedgerLayout as LedgerLayout
-from pgdorm.migrate._exec._ledger_models import LegacyMigrationRecord as LegacyMigrationRecord
 from pgdorm.migrate._exec._ledger_models import LockModeType as LockModeType
 from pgdorm.migrate._exec._ledger_models import MigrationEventRecord as MigrationEventRecord
 from pgdorm.migrate._exec._ledger_models import MigrationEventType as MigrationEventType
@@ -22,15 +20,12 @@ from pgdorm.migrate._exec._ledger_models import MigrationMode as MigrationMode
 from pgdorm.migrate._exec._ledger_models import MigrationRecord as MigrationRecord
 from pgdorm.migrate._exec._ledger_models import MigrationStatus as MigrationStatus
 from pgdorm.migrate._exec._ledger_models import MigrationStepRecord as MigrationStepRecord
-from pgdorm.migrate._exec._ledger_queries import adopted_history as adopted_history
 from pgdorm.migrate._exec._ledger_queries import complete_migration as complete_migration
 from pgdorm.migrate._exec._ledger_queries import fail_migration as fail_migration
 from pgdorm.migrate._exec._ledger_queries import latest_applied as latest_applied
 from pgdorm.migrate._exec._ledger_queries import migration_events as migration_events
 from pgdorm.migrate._exec._ledger_queries import migration_history as migration_history
 from pgdorm.migrate._exec._ledger_queries import migration_steps as migration_steps
-from pgdorm.migrate._exec._policy import AdoptOptions as AdoptOptions
-from pgdorm.migrate._exec._policy import AdoptResult as AdoptResult
 from pgdorm.migrate._exec._policy import LockPolicy as LockPolicy
 from pgdorm.migrate._exec._policy import MigrationPolicy as MigrationPolicy
 from pgdorm.migrate._exec._policy import MigrationTarget as MigrationTarget

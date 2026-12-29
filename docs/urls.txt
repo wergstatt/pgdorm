@@ -205,7 +205,7 @@
 /migrations/cookbook/#14-offline-initial-render-sql-review-previews-from-empty-sql-dry-run
 /migrations/cookbook/#15-document-tables-and-columns-comment-pgdmsetcomment
 /migrations/cookbook/#16-rebase-colliding-branches-squash-history-rebase-squash
-/migrations/cookbook/#17-adopt-an-existing-external-ledger-pgdorm-adopt
+/migrations/cookbook/#17-take-over-a-database-with-an-existing-external-migration-table-render-from-empty-baseline
 /migrations/cookbook/#18-crash-recovery-partial-resume-step_skip-pgbouncer-dualpool-production-runbook
 /migrations/
 /migrations/#the-renovations-online-migrations-story
@@ -1051,10 +1051,6 @@
 /reference/migrations-runner/#backfill_batches
 /reference/migrations-runner/#migrationpolicy
 /reference/migrations-runner/#baseline_schema
-/reference/migrations-runner/#adoptoptions
-/reference/migrations-runner/#adoptresult
-/reference/migrations-runner/#adopted_history
-/reference/migrations-runner/#adopt_schema
 /reference/migrations-runner/#check_drift
 /reference/migrations-runner/#ensure_pgdorm_schema
 /reference/migrations-runner/#execute_step
@@ -1079,7 +1075,6 @@
 /reference/migrations-runner/#migrationsteprecord
 /reference/migrations-runner/#migrationeventrecord
 /reference/migrations-runner/#migrationeventtype
-/reference/migrations-runner/#legacymigrationrecord
 /reference/migrations-runner/#migration-exceptions
 /reference/migrations-runner/#checksummismatcherror
 /reference/migrations-runner/#drifterror
@@ -1212,7 +1207,6 @@
 /reference/cli/#plan
 /reference/cli/#sync
 /reference/cli/#baseline
-/reference/cli/#adopt
 /reference/cli/#migration-command-group
 /reference/cli/#migration-new
 /reference/cli/#migration-render

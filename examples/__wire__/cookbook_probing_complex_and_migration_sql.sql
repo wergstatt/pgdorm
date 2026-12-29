@@ -226,7 +226,7 @@ FROM core.booking_status_type
 -- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS TEXT), code
 FROM core.booking_channel_type
--- [13] → 19 rows
+-- [13] → 18 rows
 SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
@@ -272,7 +272,7 @@ SELECT migration_record_id, target_schema, version, parent_version, title, migra
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_record_id ASC
--- [2] → 19 rows · ref:1f50c727
+-- [2] → 18 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] · ref:92fbf42c

@@ -15,7 +15,7 @@ For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_
 
 ```text
 pgdorm
-├── init | doctor | status | drift | plan | sync | baseline | adopt
+├── init | doctor | status | drift | plan | sync | baseline
 ├── migration   → new | render | upgrade | history | rebase | squash
 └── skills      → install
 ```
@@ -134,20 +134,6 @@ Adopt an existing live schema into the `_pgdm` ledger without executing DDL, rec
 - `--title` (default `"baseline"`): Baseline migration title.
 - `--as-of` (default `None`): Optional existing `Migration.version` in `app.migrations` to mark as the baseline point.
 
-### `adopt`
-
-<!-- dorm:cli-usage adopt -->
-<!-- /dorm:cli-usage -->
-
-Adopt an existing database managed by an external migration tool into `_pgdm`, importing its applied revision provenance into `_pgdm.legacy_migration_record` and recording a baseline snapshot (automatically ignoring the legacy version table). See [Adopting Existing Databases](../assimilation/index.md) and [Coming From Another ORM?](../guide/coming-from-other-orms.md).
-
-- `--from-alembic` (`PATH | flag`, default `None`): Adopt from `alembic_version` (optionally pass the versions directory path to import the full DAG lineage).
-- `--from-django`: Adopt from `django_migrations`, importing all applied `(app, name)` rows and per-app heads.
-- `--version-table-schema` (default `None`): Schema holding `alembic_version` or `django_migrations` (defaults to the target schema).
-- `--render-initial`: Render a canonical initial `Migration` file from the app's models and baseline `--as-of` it.
-- `--out-dir` (`PATH`, default `--dir`): Directory to write the rendered initial migration when `--render-initial` is set.
-- `--title` (default `None`): Optional custom title for the baseline/initial migration.
-
 ---
 
 ## `migration` Command Group
@@ -198,7 +184,7 @@ Apply code-defined `pgdm.Migration` values registered on the `MigrationApp` (or 
 <!-- dorm:cli-usage migration history -->
 <!-- /dorm:cli-usage -->
 
-Print the migration history stored in the `_pgdm` ledger table, including UTC version, mode, status, short MD5 `UUID` checksum, title, duration, and any imported `LegacyMigrationRecord` provenance rows.
+Print the migration history stored in the `_pgdm` ledger table, including UTC version, mode, status, short MD5 `UUID` checksum, title, and duration.
 
 ### `migration rebase`
 

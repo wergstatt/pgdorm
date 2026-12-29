@@ -194,7 +194,7 @@ async def retire_category_safely(pool: pgd.Pool) -> None:
 
 <!-- dorm:wire type_table_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 164 statements in 35 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 162 statements in 35 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 13 statements omitted · full transcript in examples/__wire__/type_table_evolution.sql
@@ -430,7 +430,7 @@ ORDER BY migration_record_id DESC
 LIMIT $3;
 -- ✗ PostgreSQL rejected this round trip: SQLSTATE 42P01
 
--- … 124 more statements in examples/__wire__/type_table_evolution.sql
+-- … 122 more statements in examples/__wire__/type_table_evolution.sql
 ```
 
 </details>

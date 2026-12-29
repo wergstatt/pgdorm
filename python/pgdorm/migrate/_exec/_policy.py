@@ -1,8 +1,7 @@
-"""Migration execution policies, target scopes, dry-run plans, and adoption option dataclasses."""
+"""Migration execution policies, target scopes, and dry-run plan dataclasses."""
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from pgdorm.migrate._catalog import (
     HasSchemaAttr,
@@ -14,7 +13,6 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
     UnsafeMigrationError,
 )
-from pgdorm.migrate._exec._ledger_models import LegacyMigrationRecord, MigrationRecord
 from pgdorm.migrate._plan import (
     AlterDefaultPrivileges,
     CreateExtension,
@@ -152,39 +150,6 @@ class UpgradeDryRunPlan:
         for m in self.migrations:
             out.extend(m.plan.hazards)
         return tuple(out)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AdoptOptions:
-    """Options controlling Alembic / Django brownfield schema adoption."""
-
-    versions_dir: Path | None = None
-    version_table: str | None = None
-    version_table_schema: str | None = None
-    ignore_tables: frozenset[str] = field(default_factory=frozenset)
-    as_of: Migration | str | None = None
-    title: str | None = None
-    render_initial: bool = False
-    out_dir: Path | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.ignore_tables, frozenset):
-            object.__setattr__(self, "ignore_tables", frozenset(self.ignore_tables))
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AdoptResult:
-    """Result returned by `adopt_schema` after importing legacy history and baselining."""
-
-    source: str
-    baseline_record: MigrationRecord
-    legacy_records: tuple[LegacyMigrationRecord, ...] = ()
-    rendered_path: str | None = None
-    recommended_ignore_table: str = ""
-
-    @property
-    def baseline(self) -> MigrationRecord:
-        return self.baseline_record
 
 
 def resolve_target(

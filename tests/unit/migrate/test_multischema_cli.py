@@ -266,18 +266,23 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
 
     # Public facade exports
     for sym in (
-        "AdoptOptions",
-        "AdoptResult",
         "CreateCollation",
         "DropCollation",
         "ReindexIndex",
         "RepackTable",
         "UpgradeDryRunPlan",
-        "adopted_history",
         "plan_upgrade",
     ):
         assert sym in pgdm.__all__
-    assert "PartitionBounds" not in pgdm.__all__
+    for gone in (
+        "AdoptOptions",
+        "AdoptResult",
+        "LegacyMigrationRecord",
+        "PartitionBounds",
+        "adopt_schema",
+        "adopted_history",
+    ):
+        assert gone not in pgdm.__all__
 
 
 def test_cli_typer_help_validation_and_secret_safety() -> None:
@@ -312,6 +317,7 @@ def test_cli_typer_help_validation_and_secret_safety() -> None:
         ["plan", "--title"],
         ["plan", "--bogus-flag"],
         ["doctor", "--through", "20260101_aaaaaa"],
+        ["adopt"],
         ["nonexistent-cmd"],
         ["migration", "squash"],
         ["migration", "bogus"],
@@ -319,26 +325,6 @@ def test_cli_typer_help_validation_and_secret_safety() -> None:
     ):
         res_bad = runner.invoke(typer_mod.APP, bad_argv)
         assert res_bad.exit_code == 2, f"{bad_argv}: expected exit 2, got {res_bad.exit_code}"
-
-    # Verify `--from-alembic` supports bare, space-separated, and `=`-separated forms.
-    parsed_eq, rc_eq = typer_mod.parse_with_typer(["adopt", "--from-alembic=alembic/versions"])
-    assert rc_eq == 0
-    assert parsed_eq is not None
-    assert isinstance(parsed_eq.cmd, cli_types.AdoptCmd)
-    assert parsed_eq.cmd.from_alembic == Path("alembic/versions")
-
-    parsed_sp, rc_sp = typer_mod.parse_with_typer(["adopt", "--from-alembic", "alembic/v2"])
-    assert rc_sp == 0
-    assert parsed_sp is not None
-    assert isinstance(parsed_sp.cmd, cli_types.AdoptCmd)
-    assert parsed_sp.cmd.from_alembic == Path("alembic/v2")
-
-    parsed_bare, rc_bare = typer_mod.parse_with_typer(["adopt", "--from-alembic", "--from-django"])
-    assert rc_bare == 0
-    assert parsed_bare is not None
-    assert isinstance(parsed_bare.cmd, cli_types.AdoptCmd)
-    assert parsed_bare.cmd.from_alembic is True
-    assert parsed_bare.cmd.from_django is True
 
     # Cover remaining subcommands, repeatable flags, and boolean pairs.
     parsed_sync, rc_sync = typer_mod.parse_with_typer(

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.migrate._catalog import DriftReport, MigrationPlan
-from pgdorm.migrate._exec import LegacyMigrationRecord, MigrationRecord
+from pgdorm.migrate._exec import MigrationRecord
 from pgdorm.runtime import PostgresError
 
 
@@ -125,15 +125,13 @@ def format_drift(report: DriftReport, *, as_json: bool = False) -> str:
     return "\n".join(lines)
 
 
-def format_record_dict(
-    rec: MigrationRecord, *, adopted: Sequence[LegacyMigrationRecord] = ()
-) -> dict[str, object]:
-    """Serialize a `MigrationRecord` and optional legacy provenance rows to a JSON-ready dict."""
+def format_record_dict(rec: MigrationRecord) -> dict[str, object]:
+    """Serialize a `MigrationRecord` to a JSON-ready dict."""
     mode_map = {1: "SYNC", 2: "VERSIONED", 3: "BASELINE"}
     status_map = {1: "RUNNING", 2: "APPLIED", 3: "FAILED"}
     mode_id = int(rec.migration_mode_type_id)
     status_id = int(rec.migration_status_type_id)
-    out: dict[str, object] = {
+    return {
         "migration_record_id": rec.migration_record_id,
         "target_schema": rec.target_schema,
         "version": rec.version,
@@ -145,37 +143,16 @@ def format_record_dict(
         "before_snapshot_hash": rec.before_snapshot_hash,
         "after_snapshot_hash": rec.after_snapshot_hash,
     }
-    if adopted:
-        adopted_list = [
-            {
-                "source": a.source,
-                "legacy_id": a.legacy_id,
-                "parent_ids": a.parent_ids,
-                "title": a.title,
-                "source_file": a.source_file,
-            }
-            for a in adopted
-        ]
-        return {**out, "adopted": adopted_list}
-    return out
 
 
 def format_history(
     records: Sequence[MigrationRecord],
     *,
-    adopted_by_rec: dict[int, list[LegacyMigrationRecord]] | None = None,
     as_json: bool = False,
 ) -> str:
-    """Format migration ledger history rows and nested adopted legacy provenance."""
-    adopted_map = adopted_by_rec or {}
+    """Format migration ledger history rows."""
     if as_json:
-        return json.dumps(
-            [
-                format_record_dict(r, adopted=adopted_map.get(r.migration_record_id, ()))
-                for r in records
-            ],
-            indent=2,
-        )
+        return json.dumps([format_record_dict(r) for r in records], indent=2)
     if not records:
         return "No migrations applied."
     mode_map = {1: "SYNC", 2: "VERSIONED", 3: "BASELINE"}
@@ -186,10 +163,6 @@ def format_history(
         status = status_map.get(int(rec.migration_status_type_id), "?")
         ck8 = str(rec.checksum)[:8]
         lines.append(f"{rec.version}  {mode:<9}  {status:<7}  {ck8}  {rec.title}")
-        for leg in adopted_map.get(rec.migration_record_id, ()):
-            title_part = f" ({leg.title})" if leg.title else ""
-            parent_part = f" <- {leg.parent_ids}" if leg.parent_ids else ""
-            lines.append(f"    adopted [{leg.source}] {leg.legacy_id}{title_part}{parent_part}")
     return "\n".join(lines)
 
 

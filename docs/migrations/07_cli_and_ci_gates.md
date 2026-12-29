@@ -165,7 +165,7 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 
 <!-- dorm:wire mig_cli_and_ci_gates -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 3 statements in 3 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 1 statement in 1 round trip (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/mig_cli_and_ci_gates.sql
@@ -175,18 +175,6 @@ SELECT migration_record_id, target_schema, version, parent_version, title, migra
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_record_id ASC;
-
--- ── round trip 2 ──
-SELECT legacy_migration_record_id, migration_record_id, target_schema, source, legacy_id, parent_ids, title, source_file, applied_at, imported_at
-FROM _pgdm.legacy_migration_record
-WHERE target_schema = $1
-ORDER BY legacy_migration_record_id ASC;
-
--- ── round trip 3 ──
-SELECT pg_class.relname
-FROM pg_catalog.pg_class
-JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
-WHERE pg_namespace.nspname = $1 AND pg_class.relname = $2;
 ```
 
 </details>

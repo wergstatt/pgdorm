@@ -284,7 +284,7 @@ FROM core.species_type
 -- [9] → 4 rows
 SELECT cast(loyalty_tier_type_id AS TEXT), code
 FROM core.loyalty_tier_type
--- [10] → 11 rows
+-- [10] → 10 rows
 SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
@@ -326,7 +326,7 @@ SELECT migration_record_id, target_schema, version, parent_version, title, migra
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_record_id ASC
--- [2] → 11 rows · ref:1f50c727
+-- [2] → 10 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] · ref:92fbf42c

@@ -129,7 +129,7 @@ FROM core.booking_status_type
 -- [11] → 3 rows
 SELECT cast(booking_channel_type_id AS TEXT), code
 FROM core.booking_channel_type
--- [12] → 17 rows
+-- [12] → 16 rows
 SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
@@ -213,7 +213,7 @@ FROM core.booking_status_type
 -- [11] → 3 rows
 SELECT cast(booking_channel_type_id AS TEXT), code
 FROM core.booking_channel_type
--- [12] → 17 rows · ref:1f50c727
+-- [12] → 16 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b
@@ -371,7 +371,7 @@ FROM core.booking_status_type
 -- [11] → 3 rows
 SELECT cast(booking_channel_type_id AS TEXT), code
 FROM core.booking_channel_type
--- [12] → 17 rows · ref:1f50c727
+-- [12] → 16 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1]
@@ -436,7 +436,7 @@ FROM core.booking_status_type
 -- [11] → 3 rows
 SELECT cast(booking_channel_type_id AS TEXT), code
 FROM core.booking_channel_type
--- [12] → 17 rows · ref:1f50c727
+-- [12] → 16 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b

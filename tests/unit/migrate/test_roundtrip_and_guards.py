@@ -388,8 +388,11 @@ def test_historical_table_preserves_collation_and_index_using_methods() -> None:
 
 
 def test_migrate_surface_trim_and_sparse_snapshot_serialization() -> None:
-    assert len(pgdm.__all__) == 127
+    assert len(pgdm.__all__) == 122
     removed = {
+        "AdoptOptions",
+        "AdoptResult",
+        "LegacyMigrationRecord",
         "UnmanagedIndexSnapshot",
         "PolicyCmd",
         "CrossBoundaryFk",
@@ -398,9 +401,19 @@ def test_migrate_surface_trim_and_sparse_snapshot_serialization() -> None:
         "MigrationHazard",
         "MigrationPlan",
         "MigrationStep",
+        "adopt_schema",
+        "adopted_history",
     }
     assert not (removed & set(pgdm.__all__))
-    for gone in ("UnmanagedIndexSnapshot", "PolicyCmd"):
+    for gone in (
+        "AdoptOptions",
+        "AdoptResult",
+        "LegacyMigrationRecord",
+        "UnmanagedIndexSnapshot",
+        "PolicyCmd",
+        "adopt_schema",
+        "adopted_history",
+    ):
         assert not hasattr(pgdm, gone)
     # Re-bound for `pgdorm.typing` facade re-export without polluting `pgdorm.migrate.__all__`.
     assert hasattr(pgdm, "CrossBoundaryFk")

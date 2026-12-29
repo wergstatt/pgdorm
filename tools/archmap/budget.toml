@@ -12,13 +12,13 @@ typing_public_objects = 196  # Max non-exempt public-API `object` annotations in
 typing_ast_objects = 49  # Max `stmt`/`query`/`source`/`target` parameters annotated `object` (ratcheted)
 getattr_calls = 80  # Max `getattr(...)` calls in `python/pgdorm/` (ratcheted)
 public_api_root = 111  # Max symbols in `pgdorm.__all__`
-public_api_migrate = 127  # Max symbols in `pgdorm.migrate.__all__`
+public_api_migrate = 122  # Max symbols in `pgdorm.migrate.__all__`
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
 sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 
 # Formatted lines per `python/pgdorm/<layer>` (rounded up to 250; only shrinks).
 [package_lines]
-migrate = 21750
+migrate = 21000
 query = 22250
 runtime = 21000
 model = 16750

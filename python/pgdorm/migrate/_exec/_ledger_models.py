@@ -131,19 +131,6 @@ class MigrationEventRecord(Table, schema=PGDORM_SCHEMA):
     created_at: Col[datetime] = created_at()
 
 
-class LegacyMigrationRecord(Table, schema=PGDORM_SCHEMA):
-    legacy_migration_record_id: Col[int] = pk()
-    migration_record_id: Col[int] = fk(MigrationRecord, on_delete=OnDelete.CASCADE)
-    target_schema: Col[str] = col()
-    source: Col[str] = col()
-    legacy_id: Col[str] = col()
-    parent_ids: Col[str | None] = col(default=None)
-    title: Col[str] = col(default="")
-    source_file: Col[str] = col(default="")
-    applied_at: Col[datetime | None] = col(default=None)
-    imported_at: Col[datetime] = created_at()
-
-
 PGDORM_LEDGER_TABLES: tuple[type[Table | TypeTable], ...] = (
     MigrationMode,
     MigrationStatus,
@@ -154,5 +141,4 @@ PGDORM_LEDGER_TABLES: tuple[type[Table | TypeTable], ...] = (
     MigrationRecord,
     MigrationStepRecord,
     MigrationEventRecord,
-    LegacyMigrationRecord,
 )

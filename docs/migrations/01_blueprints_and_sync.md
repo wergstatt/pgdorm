@@ -285,7 +285,7 @@ async def inspect_catalog_and_ledger(pool: pgd.Pool) -> None:
 
 **What just happened**
 
-- `pgdm.baseline_schema()` bootstrapped the self-hosted `_pgdm` ledger (`migration_record`, `migration_step_record`, `migration_event_record`, `ledger_layout`, and `legacy_migration_record`, plus five `TypeTable` lookups) and recorded an automatic UTC-indexed revision with `mode=BASELINE`.
+- `pgdm.baseline_schema()` bootstrapped the self-hosted `_pgdm` ledger (`migration_record`, `migration_step_record`, `migration_event_record`, and `ledger_layout`, plus five `TypeTable` lookups) and recorded an automatic UTC-indexed revision with `mode=BASELINE`.
 - `pgdm.canonicalize_snapshot_with_pg()` normalized default/check expressions through PostgreSQL's own parser so `pgdm.diff_snapshots(live, canon)` compares canonical PostgreSQL definitions rather than raw text.
 - `pool.read_only()` queried `pg_catalog.pg_class` joined to `pg_catalog.pg_namespace` using typed `pgdorm` models, hydrated straight into slotted `PgClass` instances.
 
@@ -442,7 +442,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid;
--- → 13 rows
+-- → 12 rows
 
 -- ── round trip 5 · 3 statements pipelined ──
 UPDATE _pgdm.migration_record

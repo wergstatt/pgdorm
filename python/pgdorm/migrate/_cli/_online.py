@@ -1,9 +1,8 @@
-"""Online PostgreSQL CLI handlers (`doctor`, `status`, `drift`, `baseline`, `adopt`, `history`)."""
+"""Online PostgreSQL CLI handlers (`doctor`, `status`, `drift`, `baseline`, `history`)."""
 
 import asyncio
 import json
 import re
-from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -29,7 +28,6 @@ from pgdorm.migrate._cli._format import (
     format_record_dict,
 )
 from pgdorm.migrate._cli._types import (
-    AdoptCmd,
     BaselineCmd,
     CliCommand,
     CommonOptions,
@@ -44,13 +42,10 @@ from pgdorm.migrate._cli._types import (
     VerifyCmd,
 )
 from pgdorm.migrate._exec import (
-    AdoptOptions,
-    LegacyMigrationRecord,
     MigrationApp,
     MigrationPolicy,
     UpgradeDryRunPlan,
     UpgradeStepGroup,
-    adopted_history,
     migration_history,
     verify_queries_against_pool,
 )
@@ -457,80 +452,6 @@ def _report_doctor_connect_error(exc: Exception, dsn: str, as_json: bool) -> int
     return 1
 
 
-def _legacy_heads(source: str, legacy_records: Sequence[LegacyMigrationRecord]) -> list[str]:
-    if source == "django":
-        per_app: dict[str, str] = {}
-        for rec in legacy_records:
-            app_name = rec.legacy_id.split(".", 1)[0] if "." in rec.legacy_id else ""
-            per_app[app_name] = rec.legacy_id
-        return list(per_app.values())
-    referenced = {
-        p.strip()
-        for r in legacy_records
-        if r.parent_ids
-        for p in r.parent_ids.split(",")
-        if p.strip()
-    }
-    return [r.legacy_id for r in legacy_records if r.legacy_id not in referenced]
-
-
-async def _handle_adopt(
-    cmd: AdoptCmd, app: MigrationApp, pool: Pool, common: CommonOptions, prim: str
-) -> int:
-    has_al, has_dj = bool(cmd.from_alembic), bool(cmd.from_django)
-    if has_al == has_dj:
-        raise MigrationError("Specify exactly one of --from-alembic or --from-django")
-    source = "alembic" if has_al else "django"
-    ver_dir = cmd.from_alembic if isinstance(cmd.from_alembic, Path) else None
-    opts = AdoptOptions(
-        versions_dir=ver_dir,
-        version_table=cmd.version_table,
-        version_table_schema=cmd.version_table_schema,
-        ignore_tables=common.ignore_tables,
-        title=cmd.title,
-        render_initial=cmd.render_initial,
-        out_dir=cmd.out_dir,
-    )
-    res = await app.adopt(pool, source=source, schema=prim, options=opts)
-    vt_name = cmd.version_table or (
-        "alembic_version" if source == "alembic" else "django_migrations"
-    )
-    vt_sch = cmd.version_table_schema or prim
-    heads_out = _legacy_heads(source, res.legacy_records)
-    if common.json_output:
-        emit(
-            json.dumps(
-                {
-                    "source": res.source,
-                    "source_tool": res.source,
-                    "version_table": vt_name,
-                    "version_table_schema": vt_sch,
-                    "baseline": format_record_dict(res.baseline_record),
-                    "legacy_count": len(res.legacy_records),
-                    "imported_count": len(res.legacy_records),
-                    "heads": heads_out,
-                    "rendered_path": res.rendered_path,
-                    "rendered_initial": res.rendered_path,
-                    "reminder": (
-                        f"Add '{res.recommended_ignore_table}' to ignore_tables until dropped."
-                    ),
-                },
-                indent=2,
-            )
-        )
-        return 0
-    lines = [
-        f"Adopted {res.source} schema '{prim}' "
-        f"({len(res.legacy_records)} legacy revision(s) imported).",
-        f"Heads: {', '.join(heads_out)}",
-        f"Tip: add '{res.recommended_ignore_table}' to ignore_tables until dropped.",
-    ]
-    if res.rendered_path:
-        lines.append(f"Wrote initial migration: {res.rendered_path}")
-    emit("\n".join(lines))
-    return 0
-
-
 async def _handle_status_or_drift(
     cmd: StatusCmd | DriftCmd,
     app: MigrationApp,
@@ -588,11 +509,7 @@ async def _handle_status_or_drift(
 
 async def _handle_history(app: MigrationApp, pool: Pool, common: CommonOptions, prim: str) -> int:
     recs = await app.history(pool, schema=prim)
-    adopted_rows = await adopted_history(pool, schema=prim)
-    by_rec: dict[int, list[LegacyMigrationRecord]] = {}
-    for row in adopted_rows:
-        by_rec.setdefault(row.migration_record_id, []).append(row)
-    emit(format_history(recs, adopted_by_rec=by_rec, as_json=common.json_output))
+    emit(format_history(recs, as_json=common.json_output))
     return 0
 
 
@@ -640,8 +557,6 @@ async def dispatch_online_cmd(
         )
         emit(out)
         return 0
-    if isinstance(cmd, AdoptCmd):
-        return await _handle_adopt(cmd, app, pool, common, prim)
     if isinstance(cmd, UpgradeCmd):
         return await handle_upgrade(cmd, app, pool, common, prim, base_pol)
     if isinstance(cmd, HistoryCmd):

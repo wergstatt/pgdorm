@@ -325,7 +325,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 13 rows
+-- [9] → 12 rows
 SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
@@ -380,7 +380,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 13 rows · ref:1f50c727
+-- [9] → 12 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b
@@ -542,7 +542,7 @@ ALTER TABLE ops.room
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 13 rows · ref:1f50c727
+-- [9] → 12 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1]
@@ -597,7 +597,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 13 rows · ref:1f50c727
+-- [9] → 12 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1]
@@ -645,7 +645,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 13 rows · ref:1f50c727
+-- [9] → 12 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:eece991b

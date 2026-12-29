@@ -106,8 +106,8 @@ Server JSON Aggregation (`pool.json(...)` — `JsonMode.SERVER` default)
 
 ## Migrations & Assimilation
 
-Migration Adoption (`pgdorm adopt`)
-: Non-destructive onboarding workflow that introspects an existing live database, baselines its current schema into the `_pgdm` migration ledger without rewriting existing tables, and verifies drift against typed models. See [CLI & CI Gates](../migrations/07_cli_and_ci_gates.md).
+Schema Baseline (`pgdorm baseline`)
+: Non-destructive onboarding workflow that introspects an existing live database, baselines its current schema into the `_pgdm` migration ledger (optionally `--as-of <version>`) without rewriting existing tables, and verifies drift against typed models. See [Adopting Existing Databases](../assimilation/index.md).
 
 Online Maintenance (`ReindexIndex` & `RepackTable`)
 : Lock-safe index rebuilds (`REINDEX INDEX CONCURRENTLY`) and online heap repacking (`REPACK (CONCURRENTLY)`) modeled as typed non-transactional migration ops. `RepackTable` is capability-gated before hitting the wire on older servers. See [Online DDL & Hazards](../migrations/02_online_ddl_and_hazards.md).

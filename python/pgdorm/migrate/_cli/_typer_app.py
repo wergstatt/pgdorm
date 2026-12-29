@@ -8,7 +8,6 @@ import typer
 
 from pgdorm.migrate._cli._skills import _package_version
 from pgdorm.migrate._cli._types import (
-    AdoptCmd,
     BaselineCmd,
     CliCommand,
     CommonOptions,
@@ -30,7 +29,6 @@ from pgdorm.migrate._cli._types import (
     VerifyCmd,
 )
 
-_ALEMBIC_DEFAULT_SENTINEL = "__ALEMBIC_DEFAULT__"
 _DEFAULT_CONFIG = Path("pyproject.toml")
 _DEFAULT_PROJECT_DIR = Path()
 _DEFAULT_MIGRATIONS_DIR = Path("migrations")
@@ -118,26 +116,6 @@ def _make_common(
 def _store(ctx: typer.Context, cmd: CliCommand, common: CommonOptions) -> None:
     if isinstance(ctx.obj, _ParseBox):
         ctx.obj.parsed = ParsedCli(cmd=cmd, common=common)
-
-
-def _normalize_adopt_argv(args: list[str]) -> list[str]:
-    if not args or args[0] != "adopt":
-        return args
-    out: list[str] = ["adopt"]
-    i = 1
-    while i < len(args):
-        tok = args[i]
-        if tok == "--from-alembic":
-            if i + 1 < len(args) and not args[i + 1].startswith("-"):
-                out.append(f"--from-alembic={args[i + 1]}")
-                i += 2
-                continue
-            out.append(f"--from-alembic={_ALEMBIC_DEFAULT_SENTINEL}")
-            i += 1
-            continue
-        out.append(tok)
-        i += 1
-    return out
 
 
 _HELP_CTX: dict[str, object] = {"help_option_names": ["-h", "--help"]}
@@ -405,65 +383,6 @@ def cmd_baseline(
     _store(ctx, BaselineCmd(title=title, as_of=as_of), common)
 
 
-@APP.command("adopt")
-def cmd_adopt(
-    ctx: typer.Context,
-    *,
-    from_alembic: Annotated[
-        str | None,
-        typer.Option("--from-alembic", help="Adopt from Alembic (optional versions dir)."),
-    ] = None,
-    from_django: Annotated[
-        bool, typer.Option("--from-django", help="Adopt from Django django_migrations.")
-    ] = False,
-    version_table: Annotated[
-        str | None, typer.Option("--version-table", help="Legacy version table name.")
-    ] = None,
-    version_table_schema: Annotated[
-        str | None, typer.Option("--version-table-schema", help="Legacy version table schema.")
-    ] = None,
-    title: Annotated[str | None, typer.Option("--title", help="Baseline/initial title.")] = None,
-    render_initial: Annotated[
-        bool, typer.Option("--render-initial", help="Render canonical initial migration file.")
-    ] = False,
-    out_dir: OptDir = None,
-    app: OptApp = None,
-    dsn: OptDsn = None,
-    config: OptConfig = _DEFAULT_CONFIG,
-    schema: OptSchema = None,
-    pool_mode: OptPoolMode = None,
-    ignore_table: OptIgnoreTable = None,
-    json_output: OptJson = False,
-    prepared_statements: OptPrepared = True,
-) -> None:
-    """Adopt existing Alembic or Django schema into _pgdm."""
-    alembic_val: Path | bool = (
-        False
-        if from_alembic is None
-        else (True if from_alembic == _ALEMBIC_DEFAULT_SENTINEL else Path(from_alembic))
-    )
-    common = _make_common(
-        app=app,
-        dsn=dsn,
-        config=config,
-        schema=schema,
-        pool_mode=pool_mode,
-        ignore_table=ignore_table,
-        json_output=json_output,
-        prepared_statements=prepared_statements,
-    )
-    cmd = AdoptCmd(
-        from_alembic=alembic_val,
-        from_django=from_django,
-        version_table=version_table,
-        version_table_schema=version_table_schema,
-        title=title,
-        render_initial=render_initial,
-        out_dir=out_dir,
-    )
-    _store(ctx, cmd, common)
-
-
 @MIGRATION_APP.command("new")
 def cmd_migration_new(
     ctx: typer.Context,
@@ -601,7 +520,7 @@ def cmd_migration_history(
     json_output: OptJson = False,
     prepared_statements: OptPrepared = True,
 ) -> None:
-    """List applied migrations and adopted legacy provenance."""
+    """List applied migrations stored in `_pgdm`."""
     common = _make_common(
         app=app,
         dsn=dsn,
@@ -777,7 +696,7 @@ def parse_with_typer(argv: Sequence[str]) -> tuple[ParsedCli | None, int]:
     rc = 0
     try:
         cmd.main(
-            args=_normalize_adopt_argv(list(argv)),
+            args=list(argv),
             prog_name="pgdorm",
             standalone_mode=True,
             obj=box,

@@ -179,7 +179,7 @@ SELECT pg_namespace.nspname, pg_default_acl.defaclobjtype, cast(pg_default_acl.d
 FROM pg_catalog.pg_default_acl
 JOIN pg_catalog.pg_namespace ON pg_default_acl.defaclnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1)
--- [14] → 12 rows
+-- [14] → 11 rows
 SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
