@@ -103,7 +103,9 @@ async def _stream_from_pool_gen[T](
             local_settings=local_settings,
         )
         target = hydration_target(stmt)
-        wire = compiled_to_wire(compiled, row_factory_builder=table_row_factory_for_target(target))
+        wire = compiled_to_wire(
+            compiled, row_factory_builder=table_row_factory_for_target(target), engine=engine
+        )
         env = TxEnvelope.for_standalone(
             engine,
             read_only=read_only,
@@ -195,7 +197,9 @@ async def stream_from_tx[T](
         )
         suffix.append(_RESTORE_ST_STMT)
     target = hydration_target(stmt)
-    wire = compiled_to_wire(compiled, row_factory_builder=table_row_factory_for_target(target))
+    wire = compiled_to_wire(
+        compiled, row_factory_builder=table_row_factory_for_target(target), engine=engine
+    )
 
     def _on_stream_flush(summary: BatchFlushSummary) -> None:
         merged = _merge_flushes([*pre_flushes, summary])

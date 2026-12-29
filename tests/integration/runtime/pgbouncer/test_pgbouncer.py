@@ -446,3 +446,109 @@ async def test_dual_pool_routes_tx_and_direct_and_cleans_up_on_partial_failure(
 
         dual.set_telemetry(None)
         dual.drain()
+
+
+async def test_transaction_mode_prepared_statements_isolated_by_search_path(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    ext_schema = f"t_{uuid.uuid4().hex[:8]}_ext"
+    s_a = f"t_{uuid.uuid4().hex[:8]}_a"
+    s_b = f"t_{uuid.uuid4().hex[:8]}_b"
+    await apply_ddl(
+        pg_db,
+        CreateSchema(schema=ext_schema),
+        CreateSchema(schema=s_a),
+        CreateSchema(schema=s_b),
+        schema=s_a,
+    )
+    try:
+        load_sql_schema(
+            pg_db,
+            pg_info,
+            (
+                f"CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA {ext_schema};"
+                f"CREATE FUNCTION {s_a}.sp_tag() RETURNS text LANGUAGE sql AS $$ SELECT 'a' $$;"
+                f"CREATE FUNCTION {s_b}.sp_tag() RETURNS text LANGUAGE sql AS $$ SELECT 'b' $$;"
+            ),
+        )
+        ci_eq = pgd.select_expr(
+            pgd.cast(pgd.lit("Ada@Example.COM"), f"{ext_schema}.citext", returns=str)
+            == pgd.cast(pgd.lit("ada@example.com"), f"{ext_schema}.citext", returns=str)
+        )
+        fn_q = pgd.select_expr(pgd.func("sp_tag", returns=str))
+
+        async with (
+            await pgd.Pool.connect(
+                pg_db.dsn,
+                max_size=1,
+                search_path=None,
+                pool_mode=pgd.enums.PoolMode.TRANSACTION,
+                prepared_statements=True,
+            ) as default_pool,
+            await pgd.Pool.connect(
+                pg_db.dsn,
+                max_size=1,
+                search_path=["public", ext_schema],
+                pool_mode=pgd.enums.PoolMode.TRANSACTION,
+                prepared_statements=True,
+            ) as ext_pool,
+            await pgd.Pool.connect(
+                pg_db.dsn,
+                max_size=1,
+                search_path=[s_a],
+                pool_mode=pgd.enums.PoolMode.TRANSACTION,
+                prepared_statements=True,
+            ) as pool_a,
+            await pgd.Pool.connect(
+                pg_db.dsn,
+                max_size=1,
+                search_path=[s_b],
+                pool_mode=pgd.enums.PoolMode.TRANSACTION,
+                prepared_statements=True,
+            ) as pool_b,
+        ):
+            # Prime prepared statement under default search_path (case-sensitive text `=`).
+            async with default_pool.trace() as tr_default:
+                assert await default_pool.scalar(ci_eq) is False
+                assert await default_pool.scalar(ci_eq) is False
+            default_selects = [
+                s
+                for s in tr_default.statements
+                if s.sql.startswith("SELECT") and "set_config" not in s.sql
+            ]
+            assert len(default_selects) == 2
+            assert "/* search_path:" not in default_selects[0].sql
+            assert default_selects[1].prepared_hit is True
+
+            # Pool with ext_schema on search_path resolves citext case-insensitive `=` cleanly
+            # and still hits its own O(1) prepared statement cache on repeat calls.
+            async with ext_pool.trace() as tr_ext:
+                assert await ext_pool.scalar(ci_eq) is True
+                assert await ext_pool.scalar(ci_eq) is True
+            ext_selects = [
+                s
+                for s in tr_ext.statements
+                if s.sql.startswith("SELECT") and "set_config" not in s.sql
+            ]
+            assert len(ext_selects) == 2
+            assert f'/* search_path:"public", "{ext_schema}" */' in ext_selects[0].sql
+            assert ext_selects[0].sql == ext_selects[1].sql
+            assert ext_selects[1].prepared_hit is True
+
+            # Two distinct non-empty search_path pools resolve unqualified functions independently
+            # in both standalone and transactional execution.
+            assert await pool_a.scalar(fn_q) == "a"
+            assert await pool_b.scalar(fn_q) == "b"
+            async with pool_a.transaction() as tx_a:
+                assert await tx_a.scalar(fn_q) == "a"
+            async with pool_b.transaction() as tx_b:
+                assert await tx_b.scalar(fn_q) == "b"
+    finally:
+        await apply_ddl(
+            pg_db,
+            DropSchema(schema=ext_schema, if_exists=True, cascade=True),
+            DropSchema(schema=s_a, if_exists=True, cascade=True),
+            DropSchema(schema=s_b, if_exists=True, cascade=True),
+            schema=s_a,
+        )

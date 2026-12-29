@@ -164,7 +164,7 @@ class ReadPipeline:
             if (with_handle and stmt is not None)
             else None
         )
-        wire = compiled_to_wire(compiled, row_factory_builder=rf)
+        wire = compiled_to_wire(compiled, row_factory_builder=rf, engine=self._engine)
         self._entries.append(
             _QueuedOp(
                 stmt=stmt,

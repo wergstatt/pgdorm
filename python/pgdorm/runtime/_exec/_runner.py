@@ -184,6 +184,7 @@ class _DirectRunner:
             raw_json=raw_json,
             client_json=client_json,
             row_factory_builder=rf,
+            engine=engine,
         )
         tx_batch, res_idx = wrap_tx_timeout_batch(wire, exec_q.timeout_ms)
         batch = [*pre_stmts, *tx_batch] if pre_stmts else tx_batch

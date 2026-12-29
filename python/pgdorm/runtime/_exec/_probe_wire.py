@@ -183,6 +183,7 @@ def _build_unprobed_batch(
         silent=ctx.silent_main,
         raw_json=ctx.raw_json,
         client_json=ctx.client_json,
+        engine=engine,
     )
     if ctx.in_tx:
         tx_batch, tx_idx = wrap_tx_timeout_batch(main, timeout_ms)
@@ -322,6 +323,7 @@ async def _run_with_savepoint_probe(
         silent=ctx.silent_main,
         raw_json=ctx.raw_json,
         client_json=ctx.client_json,
+        engine=engine,
     )
     timeout_ms = compiled.timeout_ms
     probe_env, wrap_tx = _resolve_probe_envelope(engine, ctx, timeout_ms)

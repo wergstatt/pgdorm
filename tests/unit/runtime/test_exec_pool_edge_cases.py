@@ -448,3 +448,33 @@ async def test_exec_and_pool_mutation_guards() -> None:
     )
     tx_pipe.lock(Region, nowait=True)
     assert any("LOCK TABLE" in item.compiled.sql for item in tx_pipe._entries)
+
+
+def test_compiled_to_wire_search_path_tag_isolation_and_escaping() -> None:
+    q = pg.compile(pg.select_expr(pg.lit(1)))
+    eng_tx_sp = FakeEngine(
+        pool_mode=PoolMode.TRANSACTION,
+        search_path_sql='"public", "ext_tools"',
+    )
+    eng_tx_none = FakeEngine(pool_mode=PoolMode.TRANSACTION, search_path_sql=None)
+    eng_direct_sp = FakeEngine(
+        pool_mode=PoolMode.DIRECT,
+        search_path_sql='"public", "ext_tools"',
+    )
+    eng_tx_tricky = FakeEngine(
+        pool_mode=PoolMode.TRANSACTION,
+        search_path_sql='"a/*b", "c*/d%e"',
+    )
+
+    w_tx = _exec_cw.compiled_to_wire(q, engine=eng_tx_sp)
+    assert w_tx.sql == f'{q.sql}\n/* search_path:"public", "ext_tools" */'
+    assert _exec_cw.compiled_to_wire(q, engine=eng_tx_sp, silent=True).sql == q.sql
+    assert _exec_cw.compiled_to_wire(q, engine=eng_tx_none).sql == q.sql
+    assert _exec_cw.compiled_to_wire(q, engine=eng_direct_sp).sql == q.sql
+    assert _exec_cw.compiled_to_wire(q).sql == q.sql
+
+    w_tricky = _exec_cw.compiled_to_wire(q, engine=eng_tx_tricky)
+    comment_body = w_tricky.sql.split("/* search_path:", 1)[1].removesuffix(" */")
+    assert "/*" not in comment_body
+    assert "*/" not in comment_body
+    assert w_tricky.sql.endswith('/* search_path:"a%2F*b", "c*%2Fd%25e" */')

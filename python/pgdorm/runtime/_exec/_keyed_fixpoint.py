@@ -89,7 +89,7 @@ async def _run_keyed_rounds[T: Table](
     on_first_round: Callable[[], None] | None = None,
 ) -> KeyedFixpointResult[T]:
     step_compiled = [tx._compile(s) for s in plan.step_stmts]
-    step_wires = [compiled_to_wire(c) for c in step_compiled]
+    step_wires = [compiled_to_wire(c, engine=tx._engine) for c in step_compiled]
     step_ops = [
         _KeyedOp(stmt=s, compiled=c, wire=w)
         for s, c, w in zip(plan.step_stmts, step_compiled, step_wires, strict=True)
@@ -105,7 +105,9 @@ async def _run_keyed_rounds[T: Table](
         delta = sum(results[i].rows_affected for i in plan.tracked_indices)
         total_updates += delta
         if delta == 0:
-            cnt_wire = compiled_to_wire(tx._compile(select(state_table).columns(count())))
+            cnt_wire = compiled_to_wire(
+                tx._compile(select(state_table).columns(count())), engine=tx._engine
+            )
             cnt_res = (await tx._ensure_begun_and_exec([cnt_wire]))[0]
             raw_cnt = extract_scalar_row(hydrate_rows(cnt_res.rows, cnt_res.columns)[0])
             row_count = int(str(raw_cnt))
@@ -160,10 +162,14 @@ async def run_iterate_keyed[T: Table](
     ]
     if plan.reset_stmt is not None:
         rc = tx._compile(plan.reset_stmt)
-        prep_ops.append(_KeyedOp(stmt=None, compiled=rc, wire=compiled_to_wire(rc)))
+        prep_ops.append(
+            _KeyedOp(stmt=None, compiled=rc, wire=compiled_to_wire(rc, engine=tx._engine))
+        )
     if plan.seed_stmt is not None:
         sc = tx._compile(plan.seed_stmt)
-        prep_ops.append(_KeyedOp(stmt=plan.seed_stmt, compiled=sc, wire=compiled_to_wire(sc)))
+        prep_ops.append(
+            _KeyedOp(stmt=plan.seed_stmt, compiled=sc, wire=compiled_to_wire(sc, engine=tx._engine))
+        )
     return await _run_keyed_rounds(
         tx,
         state_table,

@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Literal
 
 from pgdorm.enums import IsolationLevel, PoolMode
@@ -118,6 +119,19 @@ def _tx_search_path(engine: PoolEngine, *, pool_mode: PoolMode | None = None) ->
     if eff_mode is PoolMode.TRANSACTION:
         return engine.search_path_sql
     return None
+
+
+@lru_cache(maxsize=64)
+def _format_search_path_tag(search_path_sql: str) -> str:
+    safe = search_path_sql.replace("%", "%25").replace("/", "%2F")
+    return f"\n/* search_path:{safe} */"
+
+
+def _tx_search_path_tag(engine: PoolEngine | None) -> str | None:
+    if not isinstance(engine, PoolEngine):
+        return None
+    sp = _tx_search_path(engine)
+    return _format_search_path_tag(sp) if sp else None
 
 
 def _collect_env_pairs(
@@ -237,11 +251,14 @@ def compiled_to_wire(
     raw_json: bool = False,
     client_json: bool = False,
     row_factory_builder: RowFactoryBuilder | None = None,
+    engine: PoolEngine | None = None,
 ) -> WireStmt:
     params_in = compiled.params
     raw_rf: tuple[int, ...] = () if compiled.is_server_json else tuple(compiled.result_formats)
+    tag = None if silent else _tx_search_path_tag(engine)
+    sql = f"{compiled.sql}{tag}" if tag is not None else compiled.sql
     return WireStmt(
-        sql=compiled.sql,
+        sql=sql,
         params=tuple(params_in),
         param_oids=resolve_param_oids(len(params_in), compiled.param_oids, compiled.param_types),
         param_types=compiled.param_types,
@@ -365,6 +382,7 @@ async def execute_standalone_compiled(
         raw_json=raw_json,
         client_json=client_json,
         row_factory_builder=row_factory_builder,
+        engine=engine,
     )
     env = (
         envelope

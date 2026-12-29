@@ -118,7 +118,9 @@ class Transaction(_WriteExecutor, ReadTransaction):
                 ensure_temp_table_initialized(self._conn, table) and k not in self._tx_temp_tables
             ),
         )
-        await self._ensure_begun_and_exec([compiled_to_wire(q) for q in compiled_batch])
+        await self._ensure_begun_and_exec(
+            [compiled_to_wire(q, engine=self._engine) for q in compiled_batch]
+        )
         self._tx_temp_tables.add(key)
         if create_ddl and table.__pg_meta__.temp_mode is OnCommit.DELETE_ROWS:
             self._pending_temp_tables.add(key)
@@ -136,19 +138,21 @@ class Transaction(_WriteExecutor, ReadTransaction):
         batch = compile_lock_table_batch(
             tables, mode=mode, timeout=timeout, nowait=nowait, reason=reason
         )
-        await self._ensure_begun_and_exec([compiled_to_wire(q) for q in batch])
+        await self._ensure_begun_and_exec([compiled_to_wire(q, engine=self._engine) for q in batch])
 
     async def advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> None:
         self._require_open()
         await self._drain_active_stream()
         compiled = self._compile(build_advisory_lock_stmt(key, shared=shared, try_lock=False))
-        await self._ensure_begun_and_exec([compiled_to_wire(compiled)])
+        await self._ensure_begun_and_exec([compiled_to_wire(compiled, engine=self._engine)])
 
     async def try_advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> bool:
         self._require_open()
         await self._drain_active_stream()
         compiled = self._compile(build_advisory_lock_stmt(key, shared=shared, try_lock=True))
-        res = (await self._ensure_begun_and_exec([compiled_to_wire(compiled)]))[0]
+        res = (
+            await self._ensure_begun_and_exec([compiled_to_wire(compiled, engine=self._engine)])
+        )[0]
         return bool(extract_scalar_row(hydrate_rows(res.rows, res.columns)[0]))
 
     async def _begin_unlocked(self) -> None:
