@@ -6,7 +6,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import timedelta
 from functools import lru_cache
-from typing import Protocol, runtime_checkable
+from typing import Never, Protocol, runtime_checkable
 
 from pydantic import ValidationError
 from pydantic_core import ArgsKwargs
@@ -31,6 +31,7 @@ from pgdorm.runtime._primitives._hydrate_jsonb_coerce import (
     HasProcessResult,
     check_column_oid_drift,
     find_slot_setter,
+    lookup_table_col,
     require_slot_setter,
 )
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
@@ -140,6 +141,12 @@ def _null_nested(cls: type[object]) -> object:
     raise ValueError(f"Non-optional nested {kind} field {cls.__name__} received all-NULL columns")
 
 
+def _bad_include_col(val: object, label: str) -> Never:
+    raise TypeError(
+        f"Expected list or None for include() column {label!r}, got {type(val).__name__}"
+    )
+
+
 def _try_pyd_dc_pos(
     cls: type[object], field_names: Sequence[str]
 ) -> tuple[Callable[[tuple[object, ...]], object], tuple[str, ...]] | None:
@@ -185,15 +192,6 @@ def _fills_slots(cls: type[object], names: Sequence[str]) -> bool:
     )
 
 
-def _lookup_table_col(info: TableInfo, name: str) -> ColBase[object] | None:
-    if (col := info.columns.get(name)) is not None:
-        return col
-    return next(
-        (c for v in info.variants.values() if (c := TableInfo.of(v).columns.get(name)) is not None),
-        None,
-    )
-
-
 def _ordered_plan_entries(plan: NestedIntoPlan) -> list[tuple[str, _PlanEntry]]:
     by_name: dict[str, _PlanEntry] = (
         {sc.field_name: sc for sc in plan.scalars}
@@ -214,7 +212,11 @@ class _Gen:
 
     def __init__(self, width: int, columns: tuple[ColumnDesc, ...]) -> None:
         self.columns, self.depth = columns, 0
-        self.env: dict[str, object] = {"new": object.__new__, "_null": _null}
+        self.env: dict[str, object] = {
+            "new": object.__new__,
+            "_null": _null,
+            "_bad_inc": _bad_include_col,
+        }
         self.lines = [f"{', '.join(f'v{i}' for i in range(width))}, = row"] if width else []
 
     def bind(self, obj: object, prefix: str = "k") -> str:
@@ -272,7 +274,7 @@ class _Gen:
         for name, idx in col_pairs:
             if idx < len(self.columns):
                 check_column_oid_drift(
-                    cls, name, _lookup_table_col(info, name), self.columns[idx].type_oid
+                    cls, name, lookup_table_col(info, name), self.columns[idx].type_oid
                 )
 
     def plain_table(self, cls: type[object], fields: _Fields) -> str:
@@ -349,6 +351,13 @@ class _Gen:
             return self.table(cls, fields)
         return self._non_table_model(cls, fields, as_dict=as_dict)
 
+    def _inc_col_expr(self, var: str, label: str, *, wrapped: bool) -> str:
+        seq = (
+            f"(() if {var} is None else {var} if isinstance({var}, list) "
+            f"else _bad_inc({var}, {label!r}))"
+        )
+        return f"(x[0] for x in {seq})" if wrapped else seq
+
     def include(self, inc: NestedIncludeSlot, *, as_dict: bool) -> str:
         """Compile a child `include()` collection using the same row compiler."""
         names, cls, idx = inc.col_names, inc.elem_cls, inc.col_indices
@@ -357,12 +366,16 @@ class _Gen:
             return f"{wrap}()"
         posts = tuple(inc.post_specs) + (None,) * max(0, len(names) - len(inc.post_specs))
         wrapped = set(inc.row_wrapped_cols)
+        labels = [
+            f"{inc.field_name}.{names[pos]}" if pos < len(names) else inc.field_name
+            for pos in range(len(idx))
+        ]
         if len(idx) == 1 and not (names and cls is not object):
-            src = f"(x[0] for x in v{idx[0]} or ())" if 0 in wrapped else f"v{idx[0]} or ()"
+            src = self._inc_col_expr(f"v{idx[0]}", labels[0], wrapped=0 in wrapped)
             item = self.field_post("x", posts[0] if posts else None)
             return f"{wrap}([{item} for x in {src}])"
         cols_expr = ", ".join(
-            f"(x[0] for x in v{i} or ())" if pos in wrapped else f"v{i} or ()"
+            self._inc_col_expr(f"v{i}", labels[pos], wrapped=pos in wrapped)
             for pos, i in enumerate(idx)
         )
         rows = f"zip({cols_expr}, strict=True)"

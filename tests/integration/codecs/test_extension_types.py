@@ -8,6 +8,25 @@ import pytest
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
 from pgdorm.testing import TestDB
+from tests.test_support.codecs_ddl_fixtures import (
+    AccountWithAllCustom,
+    AccountWithCi,
+    AccountWithCis,
+    AccountWithDom,
+    AccountWithDoms,
+    AccountWithStatus,
+    AccountWithStatuses,
+    CustomAccount,
+    CustomInvoice,
+    InvoiceAllCustom,
+    InvoiceCiOnly,
+    InvoiceCisOnly,
+    InvoiceDomOnly,
+    InvoiceDomsOnly,
+    InvoiceStatus,
+    InvoiceStatusesOnly,
+    InvoiceStatusOnly,
+)
 from tests.test_support.dorm import Region
 from tests.test_support.ext_fixtures import (
     CITEXT_CUSTOM_SCHEMA_EXT,
@@ -327,3 +346,132 @@ async def test_extension_oid_discovery_zero_extra_rtts_and_recreate_invalidation
         assert agg_after == ["m.n"]
         after_recreate = await pool.all(pgd.select(LtreeItem))
         assert after_recreate[0].paths == ["m.n", "m.p"]
+
+
+async def test_include_enum_citext_domain_and_arrays_single_and_multi_col_live(
+    pg_db: TestDB,
+) -> None:
+    """`include()` hydrates enum, citext, domain, and arrays of each on cold pools."""
+    async with await psycopg.AsyncConnection.connect(pg_db.dsn, autocommit=True) as conn:
+        await conn.execute("CREATE SCHEMA IF NOT EXISTS codecs_inc")
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS citext")
+        await conn.execute("CREATE TYPE codecs_inc.invoice_status AS ENUM ('open', 'paid')")
+        await conn.execute(
+            "CREATE DOMAIN codecs_inc.email_domain AS text CHECK (length(VALUE) > 0)"
+        )
+
+    await pg_db.create_all(CustomAccount, CustomInvoice)
+    acc_full = await pg_db.insert(CustomAccount(name="WithInvoices"))
+    acc_empty = await pg_db.insert(CustomAccount(name="EmptyAccount"))
+    await pg_db.insert(
+        [
+            CustomInvoice(
+                custom_account_id=acc_full.custom_account_id,
+                status=InvoiceStatus.OPEN,
+                statuses=[InvoiceStatus.OPEN, InvoiceStatus.PAID],
+                ci="Ab",
+                cis=["Ab", "cd"],
+                email_dom="a@savanna.org",
+                email_doms=["a@savanna.org", "b@savanna.org"],
+            ),
+            CustomInvoice(
+                custom_account_id=acc_full.custom_account_id,
+                status=InvoiceStatus.PAID,
+                statuses=[InvoiceStatus.PAID],
+                ci="cd",
+                cis=["ef"],
+                email_dom="c@savanna.org",
+                email_doms=["c@savanna.org"],
+            ),
+        ],
+    )
+
+    # Fresh cold pool with zero pre-discovered extension OIDs.
+    async with await pgd.Pool.connect(pg_db.dsn, max_size=2, pool_mode=pg_db.pool_mode) as pool:
+        base = (
+            pgd.select(CustomAccount)
+            .include(CustomInvoice, alias="invoices", order_by=CustomInvoice.custom_invoice_id)
+            .order_by(CustomAccount.custom_account_id)
+        )
+
+        # Single-column include DTOs for enum, citext, domain, and arrays of each.
+        assert await pool.all(base.into(AccountWithStatus)) == [
+            AccountWithStatus(
+                custom_account_id=acc_full.custom_account_id,
+                invoices=[
+                    InvoiceStatusOnly(status=InvoiceStatus.OPEN),
+                    InvoiceStatusOnly(status=InvoiceStatus.PAID),
+                ],
+            ),
+            AccountWithStatus(custom_account_id=acc_empty.custom_account_id, invoices=[]),
+        ]
+        assert await pool.all(base.into(AccountWithStatuses)) == [
+            AccountWithStatuses(
+                custom_account_id=acc_full.custom_account_id,
+                invoices=[
+                    InvoiceStatusesOnly(statuses=[InvoiceStatus.OPEN, InvoiceStatus.PAID]),
+                    InvoiceStatusesOnly(statuses=[InvoiceStatus.PAID]),
+                ],
+            ),
+            AccountWithStatuses(custom_account_id=acc_empty.custom_account_id, invoices=[]),
+        ]
+        assert await pool.all(base.into(AccountWithCi)) == [
+            AccountWithCi(
+                custom_account_id=acc_full.custom_account_id,
+                invoices=[InvoiceCiOnly(ci="Ab"), InvoiceCiOnly(ci="cd")],
+            ),
+            AccountWithCi(custom_account_id=acc_empty.custom_account_id, invoices=[]),
+        ]
+        assert await pool.all(base.into(AccountWithCis)) == [
+            AccountWithCis(
+                custom_account_id=acc_full.custom_account_id,
+                invoices=[InvoiceCisOnly(cis=["Ab", "cd"]), InvoiceCisOnly(cis=["ef"])],
+            ),
+            AccountWithCis(custom_account_id=acc_empty.custom_account_id, invoices=[]),
+        ]
+        assert await pool.all(base.into(AccountWithDom)) == [
+            AccountWithDom(
+                custom_account_id=acc_full.custom_account_id,
+                invoices=[
+                    InvoiceDomOnly(email_dom="a@savanna.org"),
+                    InvoiceDomOnly(email_dom="c@savanna.org"),
+                ],
+            ),
+            AccountWithDom(custom_account_id=acc_empty.custom_account_id, invoices=[]),
+        ]
+        assert await pool.all(base.into(AccountWithDoms)) == [
+            AccountWithDoms(
+                custom_account_id=acc_full.custom_account_id,
+                invoices=[
+                    InvoiceDomsOnly(email_doms=["a@savanna.org", "b@savanna.org"]),
+                    InvoiceDomsOnly(email_doms=["c@savanna.org"]),
+                ],
+            ),
+            AccountWithDoms(custom_account_id=acc_empty.custom_account_id, invoices=[]),
+        ]
+
+        # Multi-column include DTO combining all 6 custom scalar and array columns.
+        assert await pool.all(base.into(AccountWithAllCustom)) == [
+            AccountWithAllCustom(
+                custom_account_id=acc_full.custom_account_id,
+                invoices=[
+                    InvoiceAllCustom(
+                        status=InvoiceStatus.OPEN,
+                        statuses=[InvoiceStatus.OPEN, InvoiceStatus.PAID],
+                        ci="Ab",
+                        cis=["Ab", "cd"],
+                        email_dom="a@savanna.org",
+                        email_doms=["a@savanna.org", "b@savanna.org"],
+                    ),
+                    InvoiceAllCustom(
+                        status=InvoiceStatus.PAID,
+                        statuses=[InvoiceStatus.PAID],
+                        ci="cd",
+                        cis=["ef"],
+                        email_dom="c@savanna.org",
+                        email_doms=["c@savanna.org"],
+                    ),
+                ],
+            ),
+            AccountWithAllCustom(custom_account_id=acc_empty.custom_account_id, invoices=[]),
+        ]
