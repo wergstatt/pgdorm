@@ -70,9 +70,7 @@ class PreparedVerifyReport:
     def format_text(self) -> str:
         if self.ok:
             return f"Verified {self.checked} prepared query(ies): all OK."
-        lines = [
-            f"Verified {self.checked} prepared query(ies): {len(self.issues)} issue(s) found."
-        ]
+        lines = [f"Verified {self.checked} prepared query(ies): {len(self.issues)} issue(s) found."]
         for issue in self.issues:
             code = f" [{issue.sqlstate}]" if issue.sqlstate else ""
             lines.append(f"  - {issue.label}{code}: {issue.message}")
@@ -259,7 +257,6 @@ async def describe_wire_statements(
     if not stmts:
         return []
     from psycopg import AsyncConnection, pq  # noqa: PLC0415 — lazy driver import
-    from psycopg import Error as PsyError  # noqa: PLC0415
     from psycopg.waiting import Ready, Wait  # noqa: PLC0415
 
     raw_conn = conn._conn
@@ -279,17 +276,13 @@ async def describe_wire_statements(
         )
         groups = await raw_conn.wait(gen)
         pgconn.exit_pipeline_mode()
-    except asyncio.CancelledError:
+    except BaseException as exc:
         conn.poisoned = True
-        with contextlib.suppress(Exception):
-            await raw_conn.cancel_safe(timeout=0.5)
-        raise
-    except PsyError as exc:
-        conn.poisoned = True
+        if isinstance(exc, asyncio.CancelledError):
+            with contextlib.suppress(Exception):
+                await raw_conn.cancel_safe(timeout=0.5)
+            raise
         raise translate_wire_error(exc) from exc
-    except BaseException:
-        conn.poisoned = True
-        raise
     finally:
         conn._in_flight = False
         conn.touch()

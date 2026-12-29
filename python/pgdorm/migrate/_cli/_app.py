@@ -219,9 +219,7 @@ async def _handle_init(cmd: InitCmd) -> int:
     return 0
 
 
-def _render_sql_cov_format(
-    report: SqlCoverageReport, fmt: str, *, base_dir: str | None
-) -> str:
+def _render_sql_cov_format(report: SqlCoverageReport, fmt: str, *, base_dir: str | None) -> str:
     clean = fmt.strip().lower()
     if clean == "manifest":
         return report.to_manifest(base_dir=base_dir)

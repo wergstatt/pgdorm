@@ -458,8 +458,6 @@ class MigrationApp:
     ) -> list[LegacyMigrationRecord]:
         return await adopted_history(pool, schema=schema or self.schema)
 
-    async def verify_queries(
-        self, pool: ReadPool, *, against: ManifestSource
-    ) -> QueryCompatReport:
+    async def verify_queries(self, pool: ReadPool, *, against: ManifestSource) -> QueryCompatReport:
         """Verify queries in `against` via zero-execution PG `Describe` against `pool`."""
         return await verify_queries_against_pool(pool, against)

@@ -92,7 +92,7 @@ SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 -- [2] → 4 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition, pg_class.reloptions
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
@@ -168,12 +168,18 @@ SELECT pg_namespace.nspname, pg_class.relname, pg_class.relkind, cast(pg_class.r
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
--- [12] → 2 rows
+-- [12]
+SELECT pg_namespace.nspname, pg_class.relname, pg_attribute.attname, cast(pg_attribute.attacl AS TEXT[])
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
+WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4 AND pg_attribute.attacl IS NOT NULL
+-- [13] → 2 rows
 SELECT pg_namespace.nspname, pg_default_acl.defaclobjtype, cast(pg_default_acl.defaclacl AS TEXT[])
 FROM pg_catalog.pg_default_acl
 JOIN pg_catalog.pg_namespace ON pg_default_acl.defaclnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1)
--- [13] → 12 rows
+-- [14] → 12 rows
 SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
@@ -198,7 +204,7 @@ CREATE POLICY wing_read ON pg_temp.wing_journal FOR SELECT TO PUBLIC USING (is_p
   WHERE wing_staff.dorm_wing_id = wing_journal.dorm_wing_id AND wing_staff.staff_handle = nullif(current_setting('app.staff_handle', TRUE), '')
 ))
 -- [4]
-CREATE POLICY wing_write ON pg_temp.wing_journal FOR INSERT TO PUBLIC WITH CHECK (dorm_wing_id = cast(nullif(current_setting('app.wing_id', TRUE), '') AS BIGINT))
+CREATE POLICY wing_write ON pg_temp.wing_journal FOR INSERT TO PUBLIC WITH CHECK (dorm_wing_id = (SELECT cast(nullif(current_setting('app.wing_id', TRUE), '') AS BIGINT)))
 -- [5]
 CREATE TEMP TABLE wing_journal_note (
   wing_journal_note_id BIGINT,

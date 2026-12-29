@@ -34,6 +34,22 @@ class PgType(Table, schema="pg_catalog", read_only=True):
     typname: Col[str]
 
 
+def _parse_attr_rows(rows: Sequence[object]) -> dict[tuple[int, int], bool]:
+    out: dict[tuple[int, int], bool] = {}
+    for row in rows:
+        assert isinstance(row, (tuple, list))
+        out[(int(row[0]), int(row[1]))] = bool(row[2])
+    return out
+
+
+def _parse_type_rows(rows: Sequence[object]) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for row in rows:
+        assert isinstance(row, (tuple, list))
+        out[int(row[0])] = str(row[1])
+    return out
+
+
 async def _fetch_describe_enrichment(
     conn: PgConnection,
     outcomes: Sequence[RawDescribeOutcome],
@@ -67,16 +83,8 @@ async def _fetch_describe_enrichment(
     if not stmts:
         return {}, {}
     results = await conn.execute_batch(stmts)
-    notnull_map: dict[tuple[int, int], bool] = {}
-    if attr_idx is not None:
-        for row in results[attr_idx].rows:
-            if isinstance(row, (tuple, list)) and len(row) >= 3:
-                notnull_map[(int(row[0]), int(row[1]))] = bool(row[2])
-    type_map: dict[int, str] = {}
-    if type_idx is not None:
-        for row in results[type_idx].rows:
-            if isinstance(row, (tuple, list)) and len(row) >= 2:
-                type_map[int(row[0])] = str(row[1])
+    notnull_map = _parse_attr_rows(results[attr_idx].rows) if attr_idx is not None else {}
+    type_map = _parse_type_rows(results[type_idx].rows) if type_idx is not None else {}
     return notnull_map, type_map
 
 
@@ -145,8 +153,6 @@ async def run_describe_on_pool(
         return _build_query_description(
             compiled, outcome, notnull_map=notnull_map, type_map=type_map
         )
-    except PgWireError as exc:
-        raise translate_wire_error(exc) from exc
     finally:
         engine.release(conn)
 
@@ -161,8 +167,6 @@ async def run_describe_raw_on_pool(
     conn = await engine.acquire()
     try:
         return await describe_wire_statements(conn, stmts)
-    except PgWireError as exc:
-        raise translate_wire_error(exc) from exc
     finally:
         engine.release(conn)
 
@@ -194,28 +198,13 @@ async def run_verify_prepared_on_pool(
     for idx, ((stmt, compiled), outcome) in enumerate(
         zip(compiled_pairs, outcomes, strict=True), start=1
     ):
-        label = _query_label(idx, stmt, compiled)
         if outcome.error is not None:
             issues.append(
                 PreparedContractIssue(
-                    label=label,
+                    label=_query_label(idx, stmt, compiled),
                     sql=compiled.sql,
                     sqlstate=outcome.error.sqlstate or None,
                     message=outcome.error.message,
-                    shape_hash=compiled.shape_hash,
-                )
-            )
-            continue
-        expected_nparams = len(compiled.param_oids)
-        if expected_nparams and len(outcome.params) != expected_nparams:
-            issues.append(
-                PreparedContractIssue(
-                    label=label,
-                    sql=compiled.sql,
-                    message=(
-                        f"Expected {expected_nparams} parameter(s), "
-                        f"PostgreSQL described {len(outcome.params)}."
-                    ),
                     shape_hash=compiled.shape_hash,
                 )
             )

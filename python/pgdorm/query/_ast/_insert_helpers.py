@@ -60,6 +60,18 @@ def _validate_conflict_expr(table: type[Table], expr: ExprBase) -> None:
         stack.extend(cur.children())
 
 
+def _validate_conflict_col(
+    table: type[Table], t_cols: Mapping[str, ColBase], item: ColBase, col_names: list[str]
+) -> str:
+    if item.owner is not None and not issubclass(table, item.owner):
+        raise QueryBuildError(f"Column '{item.name}' does not belong to {table.__name__}")
+    if item.name not in t_cols:
+        raise QueryBuildError(f"Unknown column '{item.name}' on {table.__name__}")
+    if item.name in col_names:
+        raise QueryBuildError(f"Duplicate conflict target column '{item.name}'")
+    return item.name
+
+
 def normalize_conflict_targets(
     table: type[Table], targets: Sequence[object]
 ) -> tuple[tuple[str, ...], tuple[str | ExprBase, ...]]:
@@ -69,14 +81,9 @@ def normalize_conflict_targets(
     seen_expr_nodes: list[object] = []
     for item in targets:
         if isinstance(item, ColBase):
-            if item.owner is not None and not issubclass(table, item.owner):
-                raise QueryBuildError(f"Column '{item.name}' does not belong to {table.__name__}")
-            if item.name not in t_cols:
-                raise QueryBuildError(f"Unknown column '{item.name}' on {table.__name__}")
-            if item.name in col_names:
-                raise QueryBuildError(f"Duplicate conflict target column '{item.name}'")
-            col_names.append(item.name)
-            items.append(item.name)
+            cname = _validate_conflict_col(table, t_cols, item, col_names)
+            col_names.append(cname)
+            items.append(cname)
         elif isinstance(item, ExprBase):
             _validate_conflict_expr(table, item)
             if item.node in seen_expr_nodes:

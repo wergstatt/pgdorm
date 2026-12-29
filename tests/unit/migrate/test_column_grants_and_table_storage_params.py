@@ -1,4 +1,4 @@
-"""Unit tests for column-level Grant.table privileges (#326) and table storage params (#334)."""
+"""Unit tests for column-level Grant.table privileges and table storage parameters."""
 
 import importlib
 
@@ -14,6 +14,9 @@ from tests.test_support.dorm import Guest, Room
 
 _from_pg_obj = importlib.import_module("pgdorm.migrate._catalog._from_pg_objects")
 _from_pg_parse = importlib.import_module("pgdorm.migrate._catalog._from_pg_parse")
+_ddl_rbac = importlib.import_module("pgdorm.query._compile._ddl_rbac")
+_ddl_table_ops = importlib.import_module("pgdorm.query._compile._ddl_table_ops")
+_ddl_sql = importlib.import_module("pgdorm.model._expr._ddl_sql")
 
 pytestmark = pytest.mark.unit
 
@@ -39,6 +42,66 @@ def test_column_level_grant_model_ddl_diff_replay_and_introspect() -> None:
             privileges=(Privilege.SELECT,),
             columns=Guest.first_name,  # ty: ignore[invalid-argument-type]
         )
+    with pytest.raises(TypeError, match="Col descriptors"):
+        pgd.Grant.table(
+            Guest,
+            privileges=(Privilege.SELECT,),
+            columns=("first_name",),  # ty: ignore[invalid-argument-type]
+        )
+    _col_mod = importlib.import_module("pgdorm.model._fields._col")
+    _types_mod = importlib.import_module("pgdorm.model._expr._types")
+    fake_col = pgd.Col(
+        name="ghost_col",
+        resolved=_types_mod.resolve_pg_type(str),
+        owner=Guest,
+        spec=_col_mod._FieldSpec(),
+    )
+    with pytest.raises(pgd.SchemaLintError, match="unknown column"):
+        pgd.Grant.table(Guest, privileges=(Privilege.SELECT,), columns=(fake_col,))
+    assert pgd.Grant.table(
+        Guest, privileges=(Privilege.SELECT,), columns=(Guest.first_name, Guest.first_name)
+    ).columns == ("first_name",)
+    with pytest.raises(pgd.SchemaLintError, match="cannot specify `columns=`"):
+        pgd.Grant(kind="schema", schema_name="desk", columns=("first_name",))
+    with pytest.raises(TypeError, match="sequence of column"):
+        pgm.GrantTable(
+            table="desk.guest",
+            role="dorm_auditor",
+            privileges=(Privilege.SELECT,),
+            columns="first_name",
+        )
+    with pytest.raises(ValueError, match="non-empty"):
+        pgm.GrantTable(
+            table="desk.guest",
+            role="dorm_auditor",
+            privileges=(Privilege.SELECT,),
+            columns=("  ",),
+        )
+    assert pgm.GrantTable(
+        table="desk.guest",
+        role="dorm_auditor",
+        privileges=(Privilege.SELECT,),
+        columns=("first_name", "first_name"),
+    ).columns == ("first_name",)
+    with pytest.raises(ValueError, match="only valid on TABLE"):
+        _ddl_rbac.sql_grant(("SELECT",), "SCHEMA", "desk", "dorm_auditor", columns=("first_name",))
+    with pytest.raises(ValueError, match="invalid column privilege"):
+        _ddl_rbac.sql_grant(
+            ("DELETE",), "TABLE", "desk.guest", "dorm_auditor", columns=("first_name",)
+        )
+    with pytest.raises(pgd.QueryBuildError, match="set_params or reset_params"):
+        _ddl_table_ops.sql_alter_table_storage_params("desk", "guest")
+
+    # Non-current_setting FuncNode in policy & expression ON CONFLICT coverage probe skip
+    pol_other = _ddl_sql.to_policy_sql((Guest.first_name == pgd.func.lower("x")).node)
+    assert "lower('x')" in pol_other
+    ins_expr_oc = (
+        pgd.insert(Guest)
+        .values(Guest(email="x@y.z", first_name="X", last_name="Y"))
+        .on_conflict_do_nothing(pgd.func.lower(Guest.email))
+    )
+    _cov_ext = importlib.import_module("pgdorm.query._compile._coverage_extract")
+    _cov_ext.inspect_compiled_coverage(pgd.compile(ins_expr_oc), None)
 
     # DDL compilation
     ddl_grant = CompiledDdl.grant_table(
@@ -146,8 +209,9 @@ def test_column_level_grant_model_ddl_diff_replay_and_introspect() -> None:
             [],
             [],
             [
-                ("desk", "guest", "guest_id", ["dorm_auditor=r/postgres"]),
+                ("desk", "guest", "guest_id", ["dorm_auditor=r/postgres", "other_role=r/postgres"]),
                 ("desk", "guest", "first_name", ["dorm_auditor=r/postgres"]),
+                ("desk", "other_table", "id", ["dorm_auditor=r/postgres"]),
             ],
             [],
         ],
@@ -220,7 +284,23 @@ def test_table_storage_params_ddl_diff_replay_and_validation() -> None:
     )
     assert live_tbl.storage_params == (("fillfactor", "70"),)
 
-    # Validation guards
+    # Validation guards & AlterTableStorageParams Mapping/protocol helpers
+    sp_map = pgm.AlterTableStorageParams(
+        table="queue_job", schema="desk", set_params={"fillfactor": 75}
+    )
+    assert sp_map.target_table == "desk.queue_job"
+    assert (
+        pgm.AlterTableStorageParams(
+            table="desk.queue_job", set_params={"fillfactor": 75}
+        ).target_table
+        == "desk.queue_job"
+    )
+    assert sp_map.provides("desk") == frozenset()
+    assert sp_map.requires("desk", known_cols_by_table={})
+    rendered_only_set = pgm.render_python_migration(
+        pgm.MigrationPlan(version="0002", title="sp_set_only", ops=(sp_map,))
+    )
+    assert "reset_params" not in rendered_only_set
     with pytest.raises(ValueError, match="set_params or reset_params"):
         pgm.AlterTableStorageParams(table="desk.queue_job")
     with pytest.raises(TypeError, match="expects a Mapping"):

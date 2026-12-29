@@ -159,6 +159,10 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
         },
     )
     assert len(_target_conflict_cols(nnd_tbl, ())) >= 2
+    oc_stub = SimpleNamespace(
+        target_cols=("email",), target_items=(), target_where=None, kind="nothing"
+    )
+    oc_stub.update_where, oc_stub.update_assignments = None, ()
     fake_nnd_ins = SimpleNamespace(
         table=nnd_tbl,
         row_value=Guest(email="a@b.c", first_name="A", last_name="B"),
@@ -166,9 +170,7 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
         by_name=False,
         exclude_cols=(),
         overrides=(),
-        on_conflict=SimpleNamespace(
-            target_cols=("email",), kind="nothing", update_where=None, update_assignments=()
-        ),
+        on_conflict=oc_stub,
     )
     st_nnd = ProbeBuilderState(search_path=None, strict=False, safe_functions=frozenset())
     parts_nnd: list[object] = []
@@ -626,13 +628,10 @@ def test_remaining_compiler_branch_edge_cases() -> None:
         },
     )
     assert _target_conflict_cols(no_key_tbl, ()) == []
+    oc_empty = SimpleNamespace(target_cols=(), target_items=(), target_where=None)
+    oc_empty.action, oc_empty.where, oc_empty.update_assignments = "nothing", None, ()
     fake_ins = SimpleNamespace(
-        table=no_key_tbl,
-        row_value=None,
-        rows=(SimpleNamespace(),),
-        on_conflict=SimpleNamespace(
-            target_cols=(), action="nothing", where=None, update_assignments=()
-        ),
+        table=no_key_tbl, row_value=None, rows=(SimpleNamespace(),), on_conflict=oc_empty
     )
     st = ProbeBuilderState(search_path=None, strict=False, safe_functions=frozenset())
     emit_insert_probes(fake_ins, (), st, SqlWriter(), NullContext(), [], _render_subquery_cb)

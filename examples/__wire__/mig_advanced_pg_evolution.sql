@@ -9,7 +9,7 @@ SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 -- [2]
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition, pg_class.reloptions
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
@@ -301,7 +301,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 3 rows · ref:aa97dff4
--- [2] → 7 rows · ref:324dc984
+-- [2] → 7 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -376,7 +376,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 3 rows · ref:aa97dff4
--- [2] → 7 rows · ref:324dc984
+-- [2] → 7 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -403,7 +403,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 
 -- flush · 1 RTT
 -- [1] → 3 rows · ref:aa97dff4
--- [2] → 7 rows · ref:324dc984
+-- [2] → 7 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -452,7 +452,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 3 rows · ref:aa97dff4
--- [2] → 7 rows · ref:324dc984
+-- [2] → 7 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -519,7 +519,7 @@ ALTER TABLE ops.front_desk_note
 ALTER TABLE ops.front_desk_note
   FORCE ROW LEVEL SECURITY
 -- [5]
-CREATE POLICY front_desk_note_dorm_iso ON ops.front_desk_note FOR ALL TO PUBLIC USING (cast(dormitory_id AS TEXT) = current_setting('app.dormitory_id', TRUE))
+CREATE POLICY front_desk_note_dorm_iso ON ops.front_desk_note FOR ALL TO PUBLIC USING (cast(dormitory_id AS TEXT) = (SELECT current_setting('app.dormitory_id', TRUE)))
 -- [6] → 3 affected · ref:362ce3e2
 -- [7] → 3 affected · ref:168bdce8
 -- [8]
@@ -527,7 +527,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 3 rows · ref:aa97dff4
--- [2] → 7 rows · ref:324dc984
+-- [2] → 7 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -560,7 +560,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:aa97dff4
--- [2] → 1 row · ref:324dc984
+-- [2] → 1 row · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -574,7 +574,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:aa97dff4
--- [2] → 2 rows · ref:324dc984
+-- [2] → 2 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -609,7 +609,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 3 rows · ref:aa97dff4
--- [2] → 7 rows · ref:324dc984
+-- [2] → 7 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -631,7 +631,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 3 rows · ref:aa97dff4
--- [2] → 7 rows · ref:324dc984
+-- [2] → 7 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -665,7 +665,7 @@ CREATE INDEX _pgd_cix_0_1
   ON pg_temp.front_desk_note (room_id)
   WHERE room_id IS NOT NULL
 -- [4]
-CREATE POLICY front_desk_note_dorm_iso ON pg_temp.front_desk_note FOR ALL TO PUBLIC USING (cast(dormitory_id AS TEXT) = current_setting('app.dormitory_id', TRUE))
+CREATE POLICY front_desk_note_dorm_iso ON pg_temp.front_desk_note FOR ALL TO PUBLIC USING (cast(dormitory_id AS TEXT) = (SELECT current_setting('app.dormitory_id', TRUE)))
 -- [5] → 4 rows · ref:92bad176
 -- [6] · ref:b6151e0c
 -- [7] · ref:ed02906b
@@ -722,7 +722,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 4 rows · ref:aa97dff4
--- [2] → 8 rows · ref:324dc984
+-- [2] → 8 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -781,7 +781,7 @@ ORDER BY label ASC
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:aa97dff4
--- [2] → 3 rows · ref:324dc984
+-- [2] → 3 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT

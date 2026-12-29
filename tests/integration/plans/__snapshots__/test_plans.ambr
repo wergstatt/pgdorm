@@ -136,9 +136,10 @@
       FROM ops.front_desk_note
     plan:
       Bitmap Heap Scan on front_desk_note
-        recheck_cond: (dormitory_id = (NULLIF(current_setting('app.dormitory_id'::text, true), ''::text))::bigint)
+        recheck_cond: (dormitory_id = (InitPlan expr_1).col1)
+        -> [InitPlan] Result
         -> [Outer] Bitmap Index Scan using ix__front_desk_note__dormitory_id__room_id__oiwxpd
-             index_cond: (dormitory_id = (NULLIF(current_setting('app.dormitory_id'::text, true), ''::text))::bigint)
+             index_cond: (dormitory_id = (InitPlan expr_1).col1)
   )
 # ---
 # name: test_select_include_lateral_uses_child_fk_index

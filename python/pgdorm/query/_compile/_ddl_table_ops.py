@@ -325,7 +325,7 @@ def sql_alter_table_storage_params(
         joined_r = ", ".join(quote_ident(k) for k in reset_params)
         actions.append(f"RESET ({joined_r})")
     if not actions:
-        raise ValueError("sql_alter_table_storage_params requires set_params or reset_params")
+        raise QueryBuildError("sql_alter_table_storage_params requires set_params or reset_params")
     return f"ALTER TABLE {qual_ident(schema, table)}\n  {', '.join(actions)}"
 
 

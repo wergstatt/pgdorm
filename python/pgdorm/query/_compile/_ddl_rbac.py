@@ -135,6 +135,35 @@ _SEQUENCE_PRIVILEGES = frozenset({"USAGE", "SELECT", "UPDATE", "ALL", "ALL PRIVI
 _COL_PRIVILEGES = frozenset({"SELECT", "INSERT", "UPDATE", "REFERENCES"})
 
 
+def _format_column_privileges(privileges: Sequence[str], kind: str, columns: Sequence[str]) -> str:
+    if kind != "TABLE":
+        raise_value_error(f"column-level privileges are only valid on TABLE, got {kind!r}")
+    cols_s = ", ".join(quote_ident(c) for c in columns)
+    col_privs: list[str] = []
+    for p in privileges:
+        u = p.strip().upper()
+        if u not in _COL_PRIVILEGES:
+            raise_value_error(f"invalid column privilege: {p!r}")
+        col_privs.append(f"{u} ({cols_s})")
+    return ", ".join(col_privs)
+
+
+def _check_kind_privileges(privileges: Sequence[str], kind: str) -> None:
+    allowed = (
+        _SCHEMA_PRIVILEGES
+        if kind == "SCHEMA"
+        else _SEQUENCE_PRIVILEGES
+        if kind == "ALL SEQUENCES IN SCHEMA"
+        else None
+    )
+    if allowed is None:
+        return
+    label = "schema" if kind == "SCHEMA" else "sequences"
+    for p in privileges:
+        if p.strip().upper() not in allowed:
+            raise_value_error(f"invalid {label} privilege: {p!r}")
+
+
 def sql_grant(
     privileges: Sequence[str],
     target_kind: str,
@@ -147,28 +176,12 @@ def sql_grant(
     """Emit `GRANT ... ON <kind> <target> TO <role>` or `REVOKE ... FROM <role>`."""
     kind = target_kind.strip().upper()
     if not privileges:
-        label = kind.lower()
-        raise_value_error(f"{label} privilege list must not be empty")
+        raise_value_error(f"{kind.lower()} privilege list must not be empty")
     privs = _validate_privileges(privileges)
     if columns:
-        if kind != "TABLE":
-            raise_value_error(f"column-level privileges are only valid on TABLE, got {kind!r}")
-        cols_s = ", ".join(quote_ident(c) for c in columns)
-        col_privs: list[str] = []
-        for p in privileges:
-            u = p.strip().upper()
-            if u not in _COL_PRIVILEGES:
-                raise_value_error(f"invalid column privilege: {p!r}")
-            col_privs.append(f"{u} ({cols_s})")
-        privs = ", ".join(col_privs)
-    elif kind == "SCHEMA":
-        for p in privileges:
-            if p.strip().upper() not in _SCHEMA_PRIVILEGES:
-                raise_value_error(f"invalid schema privilege: {p!r}")
-    elif kind == "ALL SEQUENCES IN SCHEMA":
-        for p in privileges:
-            if p.strip().upper() not in _SEQUENCE_PRIVILEGES:
-                raise_value_error(f"invalid sequences privilege: {p!r}")
+        privs = _format_column_privileges(privileges, kind, columns)
+    else:
+        _check_kind_privileges(privileges, kind)
     role_sql = "PUBLIC" if role.upper() == "PUBLIC" else quote_ident(role)
     if revoke:
         return f"REVOKE {privs} ON {kind} {target_sql} FROM {role_sql}"

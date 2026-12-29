@@ -14,6 +14,7 @@ from pgdorm.model import (
     ExprNode,
     FilterNode,
     FuncNode,
+    JsonValue,
     LitNode,
     OrderSpec,
     ParamNode,
@@ -274,7 +275,7 @@ def jsonb_agg(
     order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
     filter: BoolPredicate | None = None,
     default: None = None,
-) -> Expr[list[object] | None]: ...
+) -> Expr[list[JsonValue] | None]: ...
 @overload
 def jsonb_agg(
     expr: ExprBase,
@@ -282,16 +283,18 @@ def jsonb_agg(
     distinct: bool = False,
     order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
     filter: BoolPredicate | None = None,
-    default: Sequence[object] | Expr[list[object]] | ParamRef[Sequence[object]],
-) -> Expr[list[object]]: ...
+    default: Sequence[JsonValue] | Expr[list[JsonValue]] | ParamRef[Sequence[JsonValue]],
+) -> Expr[list[JsonValue]]: ...
 def jsonb_agg(
     expr: ExprBase,
     *,
     distinct: bool = False,
     order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
     filter: BoolPredicate | None = None,
-    default: object = None,
-) -> Expr[list[object]] | Expr[list[object] | None]:
+    default: (
+        Sequence[JsonValue] | Expr[list[JsonValue]] | ParamRef[Sequence[JsonValue]] | None
+    ) = None,
+) -> Expr[list[JsonValue]] | Expr[list[JsonValue] | None]:
     """SQL `jsonb_agg([DISTINCT] expr [ORDER BY ...]) [FILTER]`, optional `COALESCE`."""
     node = FuncNode(
         name="jsonb_agg",

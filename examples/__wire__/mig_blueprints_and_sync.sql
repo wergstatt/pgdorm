@@ -123,7 +123,7 @@ SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1)
 -- [2] → 4 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition, pg_class.reloptions
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
@@ -224,7 +224,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:aa97dff4
--- [2] → 3 rows · ref:324dc984
+-- [2] → 3 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -297,7 +297,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 4 rows · ref:324dc984
+-- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -363,7 +363,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 4 rows · ref:324dc984
+-- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -424,7 +424,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -450,7 +450,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -468,7 +468,7 @@ FROM core.room_category_type
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -490,7 +490,7 @@ FROM core.room_category_type
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -537,7 +537,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -580,7 +580,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -602,7 +602,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -648,7 +648,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -670,7 +670,7 @@ FROM core.room_category_type
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -714,7 +714,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -786,7 +786,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 6 rows · ref:324dc984
+-- [2] → 6 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -803,7 +803,7 @@ FROM core.room_category_type
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 6 rows · ref:324dc984
+-- [2] → 6 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -828,7 +828,7 @@ FROM core.room_category_type
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 6 rows · ref:324dc984
+-- [2] → 6 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -848,7 +848,7 @@ FROM core.room_category_type
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 6 rows · ref:324dc984
+-- [2] → 6 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -865,7 +865,7 @@ FROM core.room_category_type
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 6 rows · ref:324dc984
+-- [2] → 6 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -904,7 +904,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT
@@ -929,7 +929,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
--- [2] → 5 rows · ref:324dc984
+-- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
 
 -- flush · 1 RTT

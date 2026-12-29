@@ -248,18 +248,23 @@ async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Ro
 When a batch job needs a deterministic table-level lock without risking unbounded lock waits or AB-BA lock-order deadlocks, `tx.lock(...)` and `pipe.lock(...)` sort target tables deterministically, require an explicit `timeout=` or `nowait=True`, and fuse `set_config('lock_timeout', ..., true)` with `LOCK TABLE ...` into a single 1-RTT pipeline:
 
 <!-- dorm:code transactions_locks_queue#table_locks_with_timeout -->
-```python title="examples/transactions_locks_queue.py · table_locks_with_timeout" hl_lines="13"
+```python title="examples/transactions_locks_queue.py · table_locks_with_timeout" hl_lines="18"
 async def table_locks_with_timeout(pool: pgd.Pool, guest: Guest) -> None:
     # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
-    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+    assert issubclass(pgd.TransactionTimeoutError, pgd.WireTimeoutError)
+    async with (
+        pool.transaction(pgd.TxOptions(timeout=timedelta(seconds=5))) as tx,
+        tx.pipeline(commit=True) as pipe,
+    ):
         pipe.lock(Guest, mode=pgd.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout=2.0)
         h_pts = pipe.add(
             pgd.select(Guest)
-            .columns(Guest.peanut_points, pgd.xmax(Guest))
+            .columns(Guest.peanut_points, pgd.xmax(Guest), pgd.ctid(Guest))
             .where(Guest.guest_id == guest.guest_id)
         )
-    pts, row_xmax = h_pts.one()
+    pts, row_xmax, row_ctid = h_pts.one()
     assert isinstance(row_xmax, int) and row_xmax >= 0
+    assert isinstance(row_ctid, tuple)
     print(f"pipelined table lock verified peanut_points: {pts}")
     # => pipelined table lock verified peanut_points: 250
 ```
@@ -443,7 +448,7 @@ BEGIN;
 SELECT set_config($1, $2, $3);
 -- → 1 row
 LOCK TABLE desk.guest IN SHARE ROW EXCLUSIVE MODE;
-SELECT peanut_points, xmax
+SELECT peanut_points, xmax, ctid
 FROM desk.guest
 WHERE guest_id = $1;
 -- → 1 row

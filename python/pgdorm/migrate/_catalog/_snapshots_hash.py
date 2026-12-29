@@ -230,6 +230,19 @@ def _canon_index(ix: IndexSnapshot, *, table_schema: str) -> dict[str, object]:
     return dict(entries)
 
 
+def _canon_exclude_entry(ex: ExcludeSnapshot) -> dict[str, object]:
+    return {
+        "name": ex.name,
+        "using": str(ex.using.value) if isinstance(ex.using, IndexMethod) else str(ex.using),
+        "elements": [[c, op] for c, op in ex.elements],
+        **(
+            {"where_sql": canonicalize_sql_expr_for_hash(ex.where_sql)}
+            if ex.where_sql is not None
+            else {}
+        ),
+    }
+
+
 def _canon_table(
     tbl: _TableLike, *, default_schema: str, extensions: tuple[str, ...]
 ) -> dict[str, object]:
@@ -286,23 +299,7 @@ def _canon_table(
         entries.append(
             (
                 "excludes",
-                [
-                    {
-                        "name": ex.name,
-                        "using": (
-                            str(ex.using.value)
-                            if isinstance(ex.using, IndexMethod)
-                            else str(ex.using)
-                        ),
-                        "elements": [[c, op] for c, op in ex.elements],
-                        **(
-                            {"where_sql": canonicalize_sql_expr_for_hash(ex.where_sql)}
-                            if ex.where_sql is not None
-                            else {}
-                        ),
-                    }
-                    for ex in sorted(tbl.excludes, key=lambda e: e.name)
-                ],
+                [_canon_exclude_entry(ex) for ex in sorted(tbl.excludes, key=lambda e: e.name)],
             )
         )
     if tbl.storage_params:

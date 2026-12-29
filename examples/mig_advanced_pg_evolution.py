@@ -300,6 +300,12 @@ async def collations_covering_and_opclasses(pool: pgd.Pool) -> None:
     idx = ops_snap.tables["room_label"].indexes[0]
     print(f"index include={idx.include} opclasses={idx.opclasses}")
     # => index include=('wing',) opclasses=('text_pattern_ops', None)
+    sp_plan = pgdm.compile_plan(
+        (pgdm.AlterTableStorageParams(table=Room, set_params=(("fillfactor", "85"),)),),
+        schema="ops",
+        title="tune_room_fillfactor",
+    )
+    assert "SET (fillfactor = 85)" in (sp_plan.steps[0].sql or "")
     await pgdm.apply_ddl(
         pool,
         pgdm.DropTable(table="ops.room_label"),

@@ -176,6 +176,13 @@ Declares an `IntEnum`/`TypeTable`-backed discriminator column for Single-Table I
 
 Returns a typed `Col[int]` descriptor for PostgreSQL's `xmin` system column on `table`, used for optimistic concurrency control.
 
+### `ctid` {#ctid}
+
+<!-- dorm:sig pgdorm:ctid -->
+<!-- /dorm:sig -->
+
+Returns a typed `Col[Tid]` descriptor for PostgreSQL's `ctid` physical row-location system column on `table`, used for bounded batch `UPDATE` / `DELETE` chunks and physical deduplication.
+
 ---
 
 ## Table Constraints & Partitioning

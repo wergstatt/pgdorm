@@ -402,6 +402,23 @@ async def check_end_to_end_table_to_endpoint(
     assert_type(await rb.insert(org_new), Organization)
     assert_type(await rb.update(org_new, org_patch), Organization)
     assert_type(await rb.delete(org_new), bool)
+
+    # 7. Array subscripting, ctid, aggregate default=, tx.set_local(), and Describe typing
+    q_extra = pgd.select(Member).columns(
+        pgd.ctid(Member),
+        pgd.array_agg(Member.display_name, default=[]),
+        pgd.string_agg(Member.display_name, ",", default=""),
+    )
+    assert_type(
+        await pool.all(q_extra),
+        list[tuple[pgd.Tid, list[str], str]],
+    )
+    async with pool.transaction(pgd.TxOptions(timeout=timedelta(seconds=2))) as tx_local:
+        await tx_local.set_local("app.request_id", "req-1")
+    desc = await pool.describe(q_extra)
+    assert_type(desc.sql, str)
+    prep_rep = await pool.verify_prepared([q_extra])
+    assert_type(prep_rep.ok, bool)
     return summaries
 
 

@@ -522,9 +522,7 @@ class ReadPool:
     ) -> ExplainPlan:
         return await self._exec_explain(stmt, options, policy=policy)
 
-    async def describe[T](
-        self, stmt: Executable[T] | PreparedQuery[T]
-    ) -> QueryDescription:
+    async def describe[T](self, stmt: Executable[T] | PreparedQuery[T]) -> QueryDescription:
         """Describe parameter and result column metadata via PG `Describe` with zero execution."""
         return await run_describe_on_pool(self._engine, stmt, search_path=self._search_path)
 

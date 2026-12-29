@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
+from pgdorm.runtime import SqlCoverageReport, SqlQueryCoverage
 from schema import ACT1_TABLES, DATABASE_URL
 
 SCHEMA = "ex_mig_cli_and_ci_gates"
@@ -149,6 +150,41 @@ async def verify_offline_migration_tools(pool: pgd.Pool) -> None:
                 ["skills", "install", "--dir", str(skills_dir), "--check"]
             )
         assert rc_sk_inst == 0 and rc_sk_chk == 0
+
+        # Export a query manifest from SQL coverage JSON and verify it via zero-execution Describe.
+        cov_json = Path(tmp_dir) / "cov.json"
+        cov_json.write_text(
+            SqlCoverageReport(
+                queries=(
+                    SqlQueryCoverage(
+                        shape_hash="ex_act1_region",
+                        sql="SELECT region_id FROM core.region WHERE region_id = $1",
+                        op_tag="get_region",
+                        executions=1,
+                    ),
+                )
+            ).to_json(),
+            encoding="utf-8",
+        )
+        manifest_path = Path(tmp_dir) / "queries.manifest.json"
+        dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
+        with contextlib.redirect_stdout(io.StringIO()):
+            rc_exp = await pgdm.run_cli(
+                [
+                    "sql-cov",
+                    "export",
+                    "--input",
+                    str(cov_json),
+                    "--format",
+                    "manifest",
+                    "--output",
+                    str(manifest_path),
+                ]
+            )
+            rc_ver = await pgdm.run_cli(
+                ["migration", "verify", "--against", str(manifest_path), "--dsn", dsn]
+            )
+        assert rc_exp == 0 and rc_ver == 0
 
     # Preview pending upgrades read-only via plan_upgrade -> UpgradeDryRunPlan.
     dry_plan: pgdm.UpgradeDryRunPlan = await pgdm.plan_upgrade(

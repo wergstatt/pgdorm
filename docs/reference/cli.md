@@ -221,6 +221,31 @@ Collapse a prefix of local migration files through `--through` into a single con
 - `--title` (default `None`): Optional title for the squashed migration (defaults to the tip migration's title).
 - `--force`: Permit squashing migrations that are already recorded as live-applied `VERSIONED` entries in `_pgdm`.
 
+### `migration verify`
+
+<!-- dorm:cli-usage migration verify -->
+<!-- /dorm:cli-usage -->
+
+Verify every compiler-emitted query in a previous release's query manifest (or `SqlCoverageReport` JSON) against the target PostgreSQL database using zero-execution `Parse` + `Describe('S')` + `Close('S')` in a single pipeline round-trip. Exits with code `0` when all queries are compatible and code `2` when PostgreSQL reports schema incompatibilities (such as `42702` ambiguous column or `42703` undefined column).
+
+- `--against` (`PATH`, required): Path to a `pgdorm-query-manifest` JSON file or `SqlCoverageReport` JSON file to verify against the database.
+
+---
+
+## `sql-cov` Command Group
+
+### `sql-cov export`
+
+<!-- dorm:cli-usage sql-cov export -->
+<!-- /dorm:cli-usage -->
+
+Export a saved `SqlCoverageReport` JSON file into a deterministic cross-release query manifest (`manifest`) or CI coverage report (`lcov`, `cobertura`, `codequality`, `probes`, `term`) offline.
+
+- `--input` / `-i` (`PATH`, required): Path to the input `SqlCoverageReport` JSON file.
+- `--format` / `-f` (default `manifest`): Target output format (`manifest`, `lcov`, `cobertura`, `codequality`, `probes`, or `term`).
+- `--output` / `-o` (`PATH`, default stdout): Destination file path to write instead of stdout.
+- `--base-dir` (`PATH`, default current directory): Base directory used to relativize callsite paths.
+
 ---
 
 ## `skills` Command Group

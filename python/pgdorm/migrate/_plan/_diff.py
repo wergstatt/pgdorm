@@ -212,6 +212,17 @@ def _diff_col_nullability_and_comment(
         ops.append(SetComment(table=tref, column=cur_c.name, comment=des_c.comment))
 
 
+def _diff_storage_params(tref: str, cur: TableSnapshot, des: TableSnapshot) -> list[PlanOp]:
+    cur_sp = {k.lower(): normalize_storage_param_value(v) for k, v in cur.storage_params}
+    des_sp_raw = {k.lower(): v for k, v in des.storage_params}
+    des_sp = {k: normalize_storage_param_value(v) for k, v in des_sp_raw.items()}
+    if cur_sp == des_sp:
+        return []
+    to_set = tuple(sorted((k, des_sp_raw[k]) for k, v in des_sp.items() if cur_sp.get(k) != v))
+    to_reset = tuple(sorted(k for k in cur_sp if k not in des_sp))
+    return [AlterTableStorageParams(table=tref, set_params=to_set, reset_params=to_reset)]
+
+
 def diff_existing_table(
     cur: TableSnapshot,
     des: TableSnapshot,
@@ -257,16 +268,7 @@ def diff_existing_table(
     ops.extend(_diff_checks(tref, cur, des, canon_des))
     ops.extend(_diff_indexes(tref, cur, des, canon_des, table_schema))
     ops.extend(_diff_rls_and_policies(tref, cur, des, canon_des))
-    cur_sp = {k.lower(): normalize_storage_param_value(v) for k, v in cur.storage_params}
-    des_sp_raw = {k.lower(): v for k, v in des.storage_params}
-    des_sp = {k: normalize_storage_param_value(v) for k, v in des_sp_raw.items()}
-    if cur_sp != des_sp:
-        to_set = tuple(sorted((k, des_sp_raw[k]) for k, v in des_sp.items() if cur_sp.get(k) != v))
-        to_reset = tuple(sorted(k for k in cur_sp if k not in des_sp))
-        if to_set or to_reset:
-            ops.append(
-                AlterTableStorageParams(table=tref, set_params=to_set, reset_params=to_reset)
-            )
+    ops.extend(_diff_storage_params(tref, cur, des))
     if cur.comment != des.comment:
         ops.append(SetComment(table=tref, comment=des.comment))
     return ops

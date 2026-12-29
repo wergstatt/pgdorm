@@ -105,7 +105,7 @@ class InheritedTableMeta:
     concrete_parent: type[object] | None
 
 
-def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> TableMetaOpts:
+def _reject_unknown_table_kwargs(cls_name: str, raw_kwargs: dict[str, object]) -> None:
     extra = {k: v for k, v in raw_kwargs.items() if k not in _TABLE_KNOWN_KWARGS}
     if "name" in extra:
         raise SchemaLintError(
@@ -115,6 +115,10 @@ def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> Table
         raise SchemaLintError(f"{cls_name}: `enum=` is only valid on pg.TypeTable.")
     if extra:
         raise TypeError(f"{cls_name}: unexpected Table keyword argument(s): {sorted(extra)}")
+
+
+def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> TableMetaOpts:
+    _reject_unknown_table_kwargs(cls_name, raw_kwargs)
     temp = raw_kwargs.get("temp")
     if temp is not None and not isinstance(temp, OnCommit):
         raise TypeError(f"{cls_name}: temp must be a OnCommit enum member, got {temp!r}")

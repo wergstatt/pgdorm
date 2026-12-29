@@ -296,6 +296,21 @@ def _parse_column_grants(
     ]
 
 
+def _collect_role_members(
+    rows_list: Sequence[Sequence[Sequence[object]]],
+    existing_role_names: list[str],
+) -> tuple[RoleSnapshot, ...]:
+    members_map: dict[str, set[str]] = {r: set() for r in existing_role_names}
+    if len(rows_list) >= 2:
+        for row in rows_list[1]:
+            role_name, member_name = str(row[0]), str(row[1])
+            if role_name in members_map and member_name in members_map:
+                members_map[role_name].add(member_name)
+    return tuple(
+        RoleSnapshot(name=rn, members=tuple(sorted(members_map[rn]))) for rn in existing_role_names
+    )
+
+
 def _parse_roles_and_grants_rows(
     rows_list: Sequence[Sequence[Sequence[object]]],
     *,
@@ -306,17 +321,7 @@ def _parse_roles_and_grants_rows(
     existing_role_names = sorted({str(r[0]) for r in (rows_list[0] if rows_list else ())})
     if not existing_role_names and "PUBLIC" not in tracked_roles:
         return (), ()
-
-    members_map: dict[str, set[str]] = {r: set() for r in existing_role_names}
-    if len(rows_list) >= 2:
-        for row in rows_list[1]:
-            role_name, member_name = str(row[0]), str(row[1])
-            if role_name in members_map and member_name in members_map:
-                members_map[role_name].add(member_name)
-
-    roles_out = tuple(
-        RoleSnapshot(name=rn, members=tuple(sorted(members_map[rn]))) for rn in existing_role_names
-    )
+    roles_out = _collect_role_members(rows_list, existing_role_names)
     tracked_with_pub = set(existing_role_names) | (
         {"PUBLIC"} if "PUBLIC" in tracked_roles else set()
     )

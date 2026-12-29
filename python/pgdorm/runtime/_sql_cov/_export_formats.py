@@ -442,9 +442,7 @@ def render_query_manifest(
     resolved = _resolve_base_dir(base_dir, root)
     items: list[dict[str, object]] = []
     for q in sorted(queries, key=lambda item: (item.shape_hash, item.sql)):
-        callsites = [
-            f"{_normalize_path_posix(cs.file, resolved)}:{cs.line}" for cs in q.callsites
-        ]
+        callsites = [f"{_normalize_path_posix(cs.file, resolved)}:{cs.line}" for cs in q.callsites]
         items.append(
             {
                 "shape_hash": q.shape_hash,

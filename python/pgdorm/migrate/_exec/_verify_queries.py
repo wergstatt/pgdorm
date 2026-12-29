@@ -101,8 +101,11 @@ def _parse_callsites(raw: object) -> tuple[str, ...]:
     for item in raw:
         if isinstance(item, str):
             out.append(item)
-        elif isinstance(item, Mapping) and "file" in item and "line" in item:
-            out.append(f"{item['file']}:{item['line']}")
+        elif isinstance(item, Mapping):
+            f_val = item.get("file")
+            l_val = item.get("line")
+            if f_val is not None and l_val is not None:
+                out.append(f"{f_val}:{l_val}")
     return tuple(out)
 
 

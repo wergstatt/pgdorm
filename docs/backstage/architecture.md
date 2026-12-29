@@ -102,15 +102,15 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
 | `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.83 |
 | `migrate._cli` | 8 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `enums` | 1 | 0.86 |
-| `migrate._exec` | 16 | `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums` | 2 | 0.80 |
+| `migrate._exec` | 17 | `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums` | 2 | 0.80 |
 | `migrate._plan` | 31 | `migrate._catalog`, `migrate.enums`, `query`, `query._internal`, `model`, `enums` | 3 | 0.67 |
 | `migrate._catalog` | 14 | `migrate.enums`, `runtime`, `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.64 |
 | `migrate.enums` | 1 | `enums` | 6 | 0.14 |
 | `runtime` | 1 | `runtime._pool`, `runtime._exec`, `runtime._sql_cov`, `runtime._primitives`, `query` | 5 | 0.50 |
 | `runtime._pool` | 8 | `runtime._exec`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 1 | 0.88 |
-| `runtime._exec` | 20 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 2 | 0.78 |
+| `runtime._exec` | 21 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 2 | 0.78 |
 | `runtime._sql_cov` | 9 | `query`, `query._internal`, `model`, `enums` | 2 | 0.67 |
-| `runtime._primitives` | 22 | `query`, `query._internal`, `model`, `enums`, `_compat` | 3 | 0.62 |
+| `runtime._primitives` | 23 | `query`, `query._internal`, `model`, `enums`, `_compat` | 3 | 0.62 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses` | 10 | 0.23 |
 | `query._internal` | 1 | `query._compile`, `query._clauses` | 7 | 0.22 |
 | `query._compile` | 41 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |
@@ -124,9 +124,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `enums` | 1 | — | 18 | 0.00 |
 | `_compat` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (131), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (49), `pgdorm.query._internal` (47), `pgdorm.migrate.enums` (44).
+**Most imported from other packages:** `pgdorm.model` (135), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (50), `pgdorm.query._internal` (48), `pgdorm.migrate.enums` (44).
 
-**Widest importers:** `pgdorm.migrate._plan` (24), `pgdorm.migrate._plan._diff` (17), `pgdorm.model._expr` (17), `pgdorm.query._compile` (17), `pgdorm.runtime._exec._tx` (15).
+**Widest importers:** `pgdorm.migrate._plan` (24), `pgdorm.model._expr` (18), `pgdorm.migrate._plan._diff` (17), `pgdorm.query._compile` (17), `pgdorm.runtime._exec` (15).
 <!-- /dorm:arch -->
 
 ## Structural SQL AST branch coverage
@@ -177,7 +177,7 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
 <!-- dorm:arch budget -->
 - **Parameter count:** 0 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 208, `pgdorm.__all__` ≤ 217, `pgdorm.migrate.__all__` ≤ 126.
+- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 207, `pgdorm.__all__` ≤ 219, `pgdorm.migrate.__all__` ≤ 127.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%.
 
 <details markdown="1">

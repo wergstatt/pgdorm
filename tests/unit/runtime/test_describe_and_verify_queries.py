@@ -1,11 +1,13 @@
-"""Unit tests for zero-execution PG Describe (#324) and query compatibility manifest (#313)."""
+"""Unit tests for zero-execution PG Describe and cross-release query compatibility manifests."""
 
+import importlib
 import json
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
+import pgdorm as pgd
 import pgdorm.migrate as pgdm
 from pgdorm.migrate._catalog import MigrationError
 from pgdorm.migrate._exec import (
@@ -24,8 +26,10 @@ from pgdorm.runtime import (
     SqlQueryCoverage,
     SqlReportTargets,
 )
-from pgdorm.runtime._primitives import parse_describe_group
-from pgdorm.runtime._primitives._describe import _describe_pipeline_gen
+
+_desc_mod = importlib.import_module("pgdorm.runtime._primitives._describe")
+_desc_runner_mod = importlib.import_module("pgdorm.runtime._exec._describe_runner")
+_tx_settings_mod = importlib.import_module("pgdorm.runtime._exec._tx_settings")
 
 pytestmark = pytest.mark.unit
 
@@ -172,7 +176,7 @@ def test_describe_dataclasses_pipeline_gen_and_group_parsing() -> None:
     conn = _StubPgConn(
         [ok_prep, None, ok_desc, None, ok_close, None, sync, err_prep, None, sync, None]
     )
-    gen = _describe_pipeline_gen(
+    gen = _desc_mod._describe_pipeline_gen(
         conn,
         [("SELECT guest_id FROM guest WHERE guest_id = $1", (20,)), ("SELECT created_at", ())],
         wait_rw=3,
@@ -194,12 +198,12 @@ def test_describe_dataclasses_pipeline_gen_and_group_parsing() -> None:
     assert len(groups) == 2
     assert len(conn.sent) == 8
 
-    o1 = parse_describe_group(groups[0], fatal_status=7)
+    o1 = _desc_mod.parse_describe_group(groups[0], fatal_status=7)
     assert o1.error is None
     assert o1.params == (20,)
     assert o1.columns == (("guest_id", 20, 500, 1, -1),)
 
-    o2 = parse_describe_group(groups[1], fatal_status=7)
+    o2 = _desc_mod.parse_describe_group(groups[1], fatal_status=7)
     assert o2.error is not None
     assert o2.error.sqlstate == "42702"
     assert o2.error.position == 8
@@ -256,7 +260,7 @@ async def test_query_manifest_export_load_report_and_cli_sql_cov_export(
                 {
                     "shape_hash": "h1",
                     "sql": "SELECT 1",
-                    "callsites": [{"file": "a.py", "line": 3}],
+                    "callsites": [{"file": "a.py", "line": 3}, {"file": "missing_line.py"}, 999],
                     "param_oids": [23],
                 }
             ],
@@ -354,8 +358,50 @@ async def test_query_manifest_export_load_report_and_cli_sql_cov_export(
         assert rc == 0
         capsys.readouterr()
 
-    rc_bad = await pgdm.run_cli(
-        ["sql-cov", "export", "--input", str(cov_path), "--format", "xml"]
-    )
+    rc_bad = await pgdm.run_cli(["sql-cov", "export", "--input", str(cov_path), "--format", "xml"])
     assert rc_bad == 1
     assert "Unsupported sql-cov export format" in capsys.readouterr().err
+
+    rc_missing = await pgdm.run_cli(["sql-cov", "export", "--input", str(tmp_path / "nope.json")])
+    assert rc_missing == 1
+    assert "Failed to read SQL coverage file" in capsys.readouterr().err
+
+    bad_cov = tmp_path / "bad_cov.json"
+    bad_cov.write_text("{not-json", encoding="utf-8")
+    rc_invalid = await pgdm.run_cli(["sql-cov", "export", "--input", str(bad_cov)])
+    assert rc_invalid == 1
+    assert "Invalid SQL coverage report" in capsys.readouterr().err
+
+    # `pgdorm sql-cov` with no subcommand displays help and exits 0
+    rc_help = await pgdm.run_cli(["sql-cov"])
+    assert rc_help == 0
+    capsys.readouterr()
+
+    # Empty manifest short-circuits verify_queries_against_pool without touching DB
+    exec_mod = importlib.import_module("pgdorm.migrate._exec._verify_queries")
+    empty_rep = await exec_mod.verify_queries_against_pool(
+        None,  # ty: ignore[invalid-argument-type]
+        {"format": "pgdorm-query-manifest", "queries": []},
+    )
+    assert empty_rep.ok is True
+    assert empty_rep.checked == 0
+
+    # Empty describe_wire_statements & _query_label branches & TransactionTimeoutError on COMMIT
+    assert await _desc_mod.describe_wire_statements(None, []) == []  # ty: ignore[invalid-argument-type]
+    q_plain = pgd.select_expr(pgd.lit(1))
+    c_plain = pgd.compile(q_plain)
+    assert _desc_runner_mod._query_label(1, q_plain, c_plain) == "query[1]"
+    q_tagged = pgd.select_expr(pgd.lit(1)).tag("my_tag")
+    assert _desc_runner_mod._query_label(1, q_tagged, pgd.compile(q_tagged)) == "my_tag"
+
+    class _TimeoutCommitTx:
+        _begun = True
+        _aborted = False
+
+        async def _exec_raw(self, _stmts: object) -> None:
+            raise pgd.TransactionTimeoutError("deadline exceeded on commit")
+
+    tx_stub = _TimeoutCommitTx()
+    with pytest.raises(pgd.TransactionTimeoutError):
+        await _tx_settings_mod._commit_tx_on_exit(tx_stub)  # ty: ignore[invalid-argument-type]
+    assert tx_stub._aborted is True

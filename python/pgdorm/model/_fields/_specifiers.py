@@ -469,17 +469,17 @@ def _system_col[T](table: object, col_name: str, *, pg_type: str, py_type: objec
     )
 
 
-def xmin(table: object) -> Col[int]:
+def xmin[T](table: T) -> Col[int]:
     """PostgreSQL `xmin` system column descriptor for optimistic concurrency checks."""
     return _system_col(table, "xmin", pg_type="xid", py_type=int)
 
 
-def xmax(table: object) -> Col[int]:
+def xmax[T](table: T) -> Col[int]:
     """PostgreSQL `xmax` system column descriptor (`xmax = 0` detects freshly inserted rows)."""
     return _system_col(table, "xmax", pg_type="xid", py_type=int)
 
 
-def ctid(table: object) -> Col[Tid]:
+def ctid[T](table: T) -> Col[Tid]:
     """PostgreSQL `ctid` physical row-location system column (`tid`) for bounded batch DML."""
     return _system_col(table, "ctid", pg_type="tid", py_type=Tid)
 

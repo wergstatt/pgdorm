@@ -339,9 +339,7 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     ) -> ExplainPlan:
         return await self._tx.explain(stmt, options, policy=policy)
 
-    async def describe[T](
-        self, stmt: Executable[T] | PreparedQuery[T]
-    ) -> QueryDescription:
+    async def describe[T](self, stmt: Executable[T] | PreparedQuery[T]) -> QueryDescription:
         """Describe parameter and result column metadata via PG `Describe` with zero execution."""
         return await self._tx.describe(stmt)
 

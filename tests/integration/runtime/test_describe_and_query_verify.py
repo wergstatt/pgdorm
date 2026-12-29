@@ -1,5 +1,7 @@
-"""Live PostgreSQL integration tests for Describe (#324) and query compatibility verify (#313)."""
+"""Live PostgreSQL integration tests for wire Describe and cross-release query compatibility."""
 
+import asyncio
+import importlib
 import json
 from pathlib import Path
 
@@ -7,7 +9,12 @@ import pytest
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
-from pgdorm.runtime import SqlCoverageConfig, SqlCoverageRecorder
+from pgdorm.runtime import (
+    SqlCoverageConfig,
+    SqlCoverageRecorder,
+    UndefinedColumnError,
+    WireTransportError,
+)
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Guest, LoyaltyTierType, SpeciesType
 
@@ -18,7 +25,9 @@ def _guest_registry() -> pgd.Registry:
     return pgd.Registry(SpeciesType, LoyaltyTierType, Guest)
 
 
-async def test_pool_describe_and_verify_prepared_zero_execution(pg_db: TestDB) -> None:
+async def test_pool_describe_and_verify_prepared_zero_execution(
+    pg_db: TestDB, monkeypatch: pytest.MonkeyPatch
+) -> None:
     reg = _guest_registry()
     async with await pgd.Pool.connect(pg_db.dsn) as pool:
         await pool.create_schema("core")
@@ -52,6 +61,16 @@ async def test_pool_describe_and_verify_prepared_zero_execution(pg_db: TestDB) -
         assert by_name["next_pts"].nullable is None
         assert by_name["next_pts"].table_oid == 0
 
+        # 1b. Describe 0-param queries (with & without columns) and empty batches
+        const_desc = await pool.describe(pgd.select_expr(pgd.now()))
+        assert const_desc.params == ()
+        assert len(const_desc.columns) == 1
+        noparam_del = await pool.describe(pgd.delete(Guest).where(Guest.pillow.is_null()))
+        assert noparam_del.params == ()
+        assert noparam_del.columns == ()
+        assert await pool._describe_raw([]) == []
+        assert (await pool.verify_prepared([])).checked == 0
+
         # 2. Describe DML (INSERT & DELETE) executes ZERO rows (no Bind/Execute)
         ins = (
             pgd.insert(Guest)
@@ -69,9 +88,7 @@ async def test_pool_describe_and_verify_prepared_zero_execution(pg_db: TestDB) -
         )
         assert count_after_ins_desc == 0
 
-        await pool.insert(
-            Guest(email="real@dorm.example", first_name="Real", last_name="Elephant")
-        )
+        await pool.insert(Guest(email="real@dorm.example", first_name="Real", last_name="Elephant"))
         del_stmt = pgd.delete(Guest).where(Guest.email == "real@dorm.example")
         del_desc = await pool.describe(del_stmt)
         assert del_desc.columns == ()
@@ -82,14 +99,16 @@ async def test_pool_describe_and_verify_prepared_zero_execution(pg_db: TestDB) -
 
         # 3. verify_prepared() succeeds in 1 RTT for valid queries and catches dropped columns
         p_pillow = pgd.prepare(
-            lambda email: pgd.select(Guest)
-            .columns(Guest.guest_id, Guest.pillow)
-            .where(Guest.email == email)
+            lambda email: (
+                pgd.select(Guest).columns(Guest.guest_id, Guest.pillow).where(Guest.email == email)
+            )
         )
         p_basic = pgd.prepare(
-            lambda email: pgd.select(Guest)
-            .columns(Guest.guest_id, Guest.first_name)
-            .where(Guest.email == email)
+            lambda email: (
+                pgd.select(Guest)
+                .columns(Guest.guest_id, Guest.first_name)
+                .where(Guest.email == email)
+            )
         )
         report_ok = await pool.verify_prepared([p_pillow, p_basic])
         assert report_ok.ok is True
@@ -113,13 +132,44 @@ async def test_pool_describe_and_verify_prepared_zero_execution(pg_db: TestDB) -
         assert report_bad.checked == 2
         assert len(report_bad.issues) == 1
         assert report_bad.issues[0].sqlstate == "42703"
+        with pytest.raises(UndefinedColumnError):
+            await pool.describe(p_pillow)
 
-        # 4. DualPool delegates describe() and verify_prepared() identically
+        # Verify describe_wire_statements error + cancel poisoning cleanly
+        desc_mod = importlib.import_module("pgdorm.runtime._primitives._describe")
+        conn_bad = await pool._engine.acquire()
+        try:
+            conn_bad.close()
+            with pytest.raises(WireTransportError):
+                await desc_mod.describe_wire_statements(conn_bad, [("SELECT 1", ())])
+            assert conn_bad.poisoned is True
+        finally:
+            pool._engine.release(conn_bad)
+
+        # Cancelled describe poisons connection and propagates CancelledError
+        conn_c = await pool._engine.acquire()
+        try:
+
+            async def _cancel_wait(_gen: object) -> object:
+                raise asyncio.CancelledError
+
+            monkeypatch.setattr(conn_c._conn, "wait", _cancel_wait)
+            with pytest.raises(asyncio.CancelledError):
+                await desc_mod.describe_wire_statements(conn_c, [("SELECT 1", ())])
+            assert conn_c.poisoned is True
+        finally:
+            monkeypatch.undo()
+            pool._engine.release(conn_c)
+
+        # 4. DualPool delegates describe(), verify_prepared(), and _describe_raw() identically
         async with await pgd.DualPool.connect(pg_db.dsn, pg_db.dsn) as dual:
             d_desc = await dual.describe(p_basic)
             assert [c.name for c in d_desc.columns] == ["guest_id", "first_name"]
             d_rep = await dual.verify_prepared([p_basic])
             assert d_rep.ok is True
+            raw_dual = await dual._describe_raw([("SELECT 1", ())])
+            assert len(raw_dual) == 1
+            assert raw_dual[0].error is None
 
 
 async def test_migration_verify_against_manifest_catches_breaking_schema_drift(
@@ -183,7 +233,16 @@ async def test_migration_verify_against_manifest_catches_breaking_schema_drift(
         assert ok_rep.checked == 2
 
         rc_ok = await pgdm.run_cli(
-            ["migration", "verify", "--against", str(manifest_file), "--dsn", pg_db.dsn]
+            [
+                "migration",
+                "verify",
+                "--against",
+                str(manifest_file),
+                "--dsn",
+                pg_db.dsn,
+                "--app",
+                "tests.integration.migrations.schema:CLI_APP",
+            ]
         )
         assert rc_ok == 0
         assert "all compatible" in capsys.readouterr().out

@@ -226,6 +226,13 @@ PostgreSQL SQLSTATE `25P02` (`in_failed_sql_transaction`). Raised when further s
 
 Inherits from `PgdormError` and `TimeoutError`. Raised when a PostgreSQL wire round-trip or connect/read deadline expires before the server finishes responding.
 
+### `TransactionTimeoutError` {#TransactionTimeoutError}
+
+<!-- dorm:sig pgdorm:TransactionTimeoutError -->
+<!-- /dorm:sig -->
+
+Inherits from `WireTimeoutError` (`PgdormError`, `TimeoutError`). Raised when a client-side `TxOptions(timeout=...)` wall-clock transaction deadline expires before an operation or commit completes; the underlying connection is poisoned and discarded on exit.
+
 ### `OutcomeUnknownError` {#OutcomeUnknownError}
 
 <!-- dorm:sig pgdorm:OutcomeUnknownError -->

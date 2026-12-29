@@ -191,21 +191,24 @@ class _ReplayState:
         for gk in [
             gk
             for gk in self.grants
-            if gk[1] is GrantTargetKind.TABLE
-            and gk[2] == key[0]
-            and gk[3] == key[1]
-            and op.old_name in gk[4]
-        ]:
-            privs = self.grants.pop(gk)
-            new_cols = tuple(sorted(op.new_name if c == op.old_name else c for c in gk[4]))
-            self.grants.setdefault((gk[0], gk[1], gk[2], gk[3], new_cols), set()).update(privs)
-        for gk in [
-            gk
-            for gk in self.grants
             if gk[1] is GrantTargetKind.TABLE and gk[2] == key[0] and gk[3] == key[1]
         ]:
             privs = self.grants.pop(gk)
             self.grants.setdefault((gk[0], gk[1], gk[2], op.new_name, gk[4]), set()).update(privs)
+
+    def _rename_column_grants(self, key: tuple[str, str], old_name: str, new_name: str) -> None:
+        matching = [
+            gk
+            for gk in self.grants
+            if gk[1] is GrantTargetKind.TABLE
+            and gk[2] == key[0]
+            and gk[3] == key[1]
+            and old_name in gk[4]
+        ]
+        for gk in matching:
+            privs = self.grants.pop(gk)
+            new_cols = tuple(sorted(new_name if c == old_name else c for c in gk[4]))
+            self.grants.setdefault((gk[0], gk[1], gk[2], gk[3], new_cols), set()).update(privs)
 
     def _apply_rename_column(self, op: RenameColumn) -> None:
         key = self._find_key(op.table, op.schema)
@@ -229,17 +232,7 @@ class _ReplayState:
             )
             if new_fks != other_tbl.foreign_keys:
                 self.tables[other_k] = replace(other_tbl, foreign_keys=new_fks)
-        for gk in [
-            gk
-            for gk in self.grants
-            if gk[1] is GrantTargetKind.TABLE
-            and gk[2] == key[0]
-            and gk[3] == key[1]
-            and op.old_name in gk[4]
-        ]:
-            privs = self.grants.pop(gk)
-            new_cols = tuple(sorted(op.new_name if c == op.old_name else c for c in gk[4]))
-            self.grants.setdefault((gk[0], gk[1], gk[2], gk[3], new_cols), set()).update(privs)
+        self._rename_column_grants(key, op.old_name, op.new_name)
 
     def _apply_create_role(self, op: CreateRole) -> None:
         self.roles.setdefault(op.name, set())

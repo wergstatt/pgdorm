@@ -737,6 +737,7 @@
 /reference/models-and-types/#current_date
 /reference/models-and-types/#discriminator
 /reference/models-and-types/#xmin
+/reference/models-and-types/#ctid
 /reference/models-and-types/#table-constraints-partitioning
 /reference/models-and-types/#foreignkey
 /reference/models-and-types/#fkoptions
@@ -1044,6 +1045,7 @@
 /reference/errors-and-linters/#subtransactionlimiterror
 /reference/errors-and-linters/#infailedsqltransactionerror
 /reference/errors-and-linters/#wiretimeouterror
+/reference/errors-and-linters/#transactiontimeouterror
 /reference/errors-and-linters/#outcomeunknownerror
 /reference/errors-and-linters/#oncommiterror
 /reference/migrations-runner/
@@ -1148,6 +1150,7 @@
 /reference/migrations-ops/#altercolumnexpression
 /reference/migrations-ops/#altercolumntype
 /reference/migrations-ops/#alterconstraintenforced
+/reference/migrations-ops/#altertablestorageparams
 /reference/migrations-ops/#analyzetable
 /reference/migrations-ops/#createindex
 /reference/migrations-ops/#createpolicy
@@ -1221,6 +1224,9 @@
 /reference/cli/#migration-history
 /reference/cli/#migration-rebase
 /reference/cli/#migration-squash
+/reference/cli/#migration-verify
+/reference/cli/#sql-cov-command-group
+/reference/cli/#sql-cov-export
 /reference/cli/#skills-command-group
 /reference/cli/#skills-install
 /reference/typing-and-testing/

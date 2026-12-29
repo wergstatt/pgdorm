@@ -3,6 +3,7 @@
 import asyncio
 import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 
 import pgdorm as pgd
 from _seed import seed_lisbon_dorm
@@ -192,15 +193,20 @@ async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Ro
 
 async def table_locks_with_timeout(pool: pgd.Pool, guest: Guest) -> None:
     # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
-    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+    assert issubclass(pgd.TransactionTimeoutError, pgd.WireTimeoutError)
+    async with (
+        pool.transaction(pgd.TxOptions(timeout=timedelta(seconds=5))) as tx,
+        tx.pipeline(commit=True) as pipe,
+    ):
         pipe.lock(Guest, mode=pgd.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, timeout=2.0)
         h_pts = pipe.add(
             pgd.select(Guest)
-            .columns(Guest.peanut_points, pgd.xmax(Guest))
+            .columns(Guest.peanut_points, pgd.xmax(Guest), pgd.ctid(Guest))
             .where(Guest.guest_id == guest.guest_id)
         )
-    pts, row_xmax = h_pts.one()
+    pts, row_xmax, row_ctid = h_pts.one()
     assert isinstance(row_xmax, int) and row_xmax >= 0
+    assert isinstance(row_ctid, tuple)
     print(f"pipelined table lock verified peanut_points: {pts}")
     # => pipelined table lock verified peanut_points: 250
 

@@ -394,7 +394,7 @@ To enforce closed-world FK boundaries across managed schemas in a single round t
 
 <!-- dorm:probe cookbook_probing_complex_and_migration_sql match="pg_class AS src_cls" -->
 ```sql title="examples/__probes__/cookbook_probing_complex_and_migration_sql.sql · pg_class AS src_cls"
--- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 2 execs · timing: read_only
 --
 -- application SQL:
@@ -688,7 +688,7 @@ SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1);
 -- → 3 rows
-SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition
+SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition, pg_class.reloptions
 FROM pg_catalog.pg_class
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2);
@@ -1032,7 +1032,7 @@ FROM _cov_p1;
 -- coverage: 8/8 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
---   SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition
+--   SELECT pg_class.oid, pg_namespace.nspname, pg_class.relname, pg_class.relkind, pg_class.relpersistence, pg_class.relrowsecurity, pg_class.relforcerowsecurity, pg_class.relispartition, pg_class.reloptions
 --   FROM pg_catalog.pg_class
 --   JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 --   WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2)
@@ -1090,7 +1090,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_namespace;
 
--- ══ query 10 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 10 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1101,7 +1101,7 @@ FROM pg_catalog.pg_namespace;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 11 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 11 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 5/6 branches (83.3%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1128,7 +1128,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_description;
 
--- ══ query 12 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 12 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1139,7 +1139,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 13 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1150,7 +1150,7 @@ FROM pg_catalog.pg_description;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 14 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 28/32 branches (87.5%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1335,7 +1335,7 @@ _cov_p10 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b || _cov_p7.b || _cov_p8.b || _cov_p9.b || _cov_p10.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6, _cov_p7, _cov_p8, _cov_p9, _cov_p10;
 
--- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 15 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 0/6 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1383,7 +1383,7 @@ _cov_p2 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b
 FROM _cov_p0, _cov_p1, _cov_p2;
 
--- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 16 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1394,7 +1394,7 @@ FROM _cov_p0, _cov_p1, _cov_p2;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 17 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1456,7 +1456,7 @@ _cov_p3 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
--- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 18 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 0/2 branches (0.0%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1475,7 +1475,7 @@ SELECT ARRAY[
 ]
 FROM pg_catalog.pg_policies;
 
--- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 19 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 18/19 branches (94.7%) · 3 execs · timing: read_only
 --
 -- application SQL:
@@ -1587,7 +1587,7 @@ _cov_p6 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b || _cov_p4.b || _cov_p5.b || _cov_p6.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3, _cov_p4, _cov_p5, _cov_p6;
 
--- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 20 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 8/8 branches (100.0%) · 2 execs · timing: read_only
 --
 -- application SQL:
@@ -1650,7 +1650,7 @@ _cov_p3 AS (
 SELECT _cov_p0.b || _cov_p1.b || _cov_p2.b || _cov_p3.b
 FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 
--- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 21 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 0/0 branches (100.0%) · 2 execs
 --
 -- application SQL:
@@ -1661,7 +1661,7 @@ FROM _cov_p0, _cov_p1, _cov_p2, _cov_p3;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:438 (_fetch_pass2) ══
+-- ══ query 22 · python/pgdorm/migrate/_catalog/_from_pg.py:439 (_fetch_pass2) ══
 -- coverage: 6/6 branches (100.0%) · 3 execs · timing: read_only
 --
 -- application SQL:

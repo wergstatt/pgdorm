@@ -76,6 +76,13 @@ AlterColumnType(*, table: str, column: str, old_type: str | None = None, new_typ
 
 AlterConstraintEnforced(*, table: str, name: str, enforced: bool)
 
+### `AlterTableStorageParams` {#AlterTableStorageParams}
+
+<!-- dorm:sig pgdorm.migrate:AlterTableStorageParams -->
+<!-- /dorm:sig -->
+
+Alter table-level PostgreSQL storage parameters (`ALTER TABLE ... SET (...)` / `RESET (...)`, e.g. `fillfactor` or `autovacuum_*`).
+
 ### `AnalyzeTable` {#AnalyzeTable}
 
 <!-- dorm:sig pgdorm.migrate:AnalyzeTable -->

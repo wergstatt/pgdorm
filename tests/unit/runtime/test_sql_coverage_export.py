@@ -195,9 +195,18 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(tmp_
         (ab.to_lcov(base_dir=root_dir), ba.to_lcov(base_dir=root_dir)),
         (ab.to_cobertura(base_dir=root_dir), ba.to_cobertura(base_dir=root_dir)),
         (ab.to_codequality(base_dir=root_dir), ba.to_codequality(base_dir=root_dir)),
+        (ab.to_manifest(base_dir=root_dir), ba.to_manifest(base_dir=root_dir)),
         (ab.format_term(base_dir=root_dir), ba.format_term(base_dir=root_dir)),
     ):
         assert out_a == out_b
+    manifest_file = tmp_path / "cov-manifest.json"
+    pgdorm_targets = importlib.import_module("pgdorm.runtime._sql_cov._report_model")
+    pgdorm_targets.SqlReportTargets.parse([f"manifest:{manifest_file}"]).write_files(
+        ab, base_dir=root_dir
+    )
+    assert (
+        json.loads(manifest_file.read_text(encoding="utf-8"))["format"] == "pgdorm-query-manifest"
+    )
 
     merged_q1 = next(q for q in ab.queries if q.shape_hash == "aaa1111111111111")
     assert merged_q1.callsites[0] == cs_def
