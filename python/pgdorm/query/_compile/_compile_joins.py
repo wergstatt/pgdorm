@@ -262,12 +262,8 @@ def render_lateral_clause(
             f"pg.lateral() expects a Select query, got {type(lat.source.query).__name__}"
         )
     kw = _LAT_JOIN_KW[lat.kind]
-    prev_qual = writer.qualify_cols
-    writer.qualify_cols = True
-    try:
+    with writer.scope(qualify_cols=True):
         sub_sql = render_subquery(writer, lat.source.query, False)
-    finally:
-        writer.qualify_cols = prev_qual
     ind = indent_sql(sub_sql)
     alias = quote_ident(lat.source.alias_name)
     if lat.kind is LateralJoinKind.CROSS:

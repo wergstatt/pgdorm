@@ -227,9 +227,7 @@ def _render_single_cte(
     c: Cte | WriteCte | RecursiveCte,
     render_any_stmt: StmtRenderer,
 ) -> str:
-    prev_scope = writer.table_scope
-    writer.table_scope = None
-    try:
+    with writer.scope(table_scope=None):
         if isinstance(c, RecursiveCte):
             base_sql = render_any_stmt(writer, c.base, False)
             step_sql = render_any_stmt(writer, c.step, False)
@@ -240,8 +238,6 @@ def _render_single_cte(
         mat = c.materialized if isinstance(c, Cte) else None
         body = render_any_stmt(writer, c.query, False)
         return format_cte_block(c.name, body, columns=c.columns, materialized=mat)
-    finally:
-        writer.table_scope = prev_scope
 
 
 def _fmt_ident_list(raw: object) -> str:
@@ -313,15 +309,8 @@ def compile_set_op_body(
         _render_arm(writer, set_op.right, None, render_any_stmt),
     ]
     if set_op.order_by_specs:
-        prev_qual = writer.qualify_cols
-        prev_scope = writer.table_scope
-        writer.qualify_cols = False
-        writer.table_scope = None
-        try:
+        with writer.scope(qualify_cols=False, table_scope=None):
             ob = ", ".join(writer.write_order_spec(o) for o in set_op.order_by_specs)
-        finally:
-            writer.qualify_cols = prev_qual
-            writer.table_scope = prev_scope
         lines.append(f"ORDER BY {ob}")
     if set_op.limit_val is not None:
         if (

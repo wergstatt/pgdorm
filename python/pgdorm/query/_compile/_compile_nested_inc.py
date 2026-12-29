@@ -404,9 +404,7 @@ def emit_nested_include_ctes(
     prefix: str = "_inc",
 ) -> tuple[str, str]:
     """Emit top-down rows CTEs and bottom-up agg CTEs for a multi-level include tree."""
-    prev_qual = ctx.writer.qualify_cols
-    ctx.writer.qualify_cols = True
-    try:
+    with ctx.writer.scope(qualify_cols=True):
         plan = _emit_rows_tree(
             ctx,
             inc,
@@ -418,8 +416,6 @@ def emit_nested_include_ctes(
             depth=0,
         )
         _emit_agg_tree(ctx, plan, inc, slot)
-    finally:
-        ctx.writer.qualify_cols = prev_qual
     agg_q = quote_ident(plan.agg_cte)
     p_q = quote_ident(parent_cte)
     on_parts = [f"{agg_q}._k{i} = {p_q}.{pcol}" for i, pcol in enumerate(plan.parent_join_cols)]

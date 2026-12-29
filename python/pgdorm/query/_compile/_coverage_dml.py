@@ -34,7 +34,6 @@ from pgdorm.query._compile._coverage_expr import (
     assignment_subs,
     extract_predicate_branches,
     extract_value_expr_branches,
-    share_writer,
     substitute_col_exprs,
 )
 from pgdorm.query._compile._coverage_joins import (
@@ -124,7 +123,6 @@ def emit_update_delete_probes(
     if optimistic or state.shortcut_dml:
         return
     extra_sources = stmt.from_sources if isinstance(stmt, Update) else stmt.using_sources
-    w = share_writer(writer, qualify=bool(extra_sources))
     cte_nn = {
         s.name: ctx.not_null_cols.get(f"cte:{s.name}", frozenset())
         for s in extra_sources
@@ -133,30 +131,30 @@ def emit_update_delete_probes(
     dml_ctx = ctx.with_overrides(
         default_table=str(stmt.table.__pg_table__), extra_not_null=cte_nn or None
     )
-    from_parts = [
-        w.format_table_ref(stmt.table),
-        *(render_from_source(w, s) for s in extra_sources),
-    ]
-    from_sql = "\n  CROSS JOIN ".join(from_parts)
-
     items: list[ProbeItem] = []
-    env = ExprExtractEnv(state=state, writer=w, ctx=dml_ctx, items=items)
-    where_guard: str | None = None
-    if stmt.where_preds:
-        w_node = (
-            stmt.where_preds[0].node
-            if len(stmt.where_preds) == 1
-            else BoolCombineNode(op="AND", items=tuple(p.node for p in stmt.where_preds))
-        )
-        extract_predicate_branches(
-            w_node,
-            clause_kind=SqlBranchKind.WHERE_CLAUSE,
-            pred_kind=SqlBranchKind.WHERE_PREDICATE,
-            env=env,
-        )
-        where_guard = f"({w.render_expr(w_node)}) IS TRUE"
+    with writer.scope(qualify_cols=bool(extra_sources)) as w:
+        from_parts = [
+            w.format_table_ref(stmt.table),
+            *(render_from_source(w, s) for s in extra_sources),
+        ]
+        from_sql = "\n  CROSS JOIN ".join(from_parts)
+        env = ExprExtractEnv(state=state, writer=w, ctx=dml_ctx, items=items)
+        where_guard: str | None = None
+        if stmt.where_preds:
+            w_node = (
+                stmt.where_preds[0].node
+                if len(stmt.where_preds) == 1
+                else BoolCombineNode(op="AND", items=tuple(p.node for p in stmt.where_preds))
+            )
+            extract_predicate_branches(
+                w_node,
+                clause_kind=SqlBranchKind.WHERE_CLAUSE,
+                pred_kind=SqlBranchKind.WHERE_PREDICATE,
+                env=env,
+            )
+            where_guard = f"({w.render_expr(w_node)}) IS TRUE"
 
-    _emit_dml_set_and_returning(stmt, returning_items, env, where_guard)
+        _emit_dml_set_and_returning(stmt, returning_items, env, where_guard)
     if items:
         parts.append(wrap_array_cte(len(parts), items, from_sql))
 
@@ -371,33 +369,33 @@ def _emit_on_conflict_part(
         name="inserted", sql=f"NOT ({conflict_cond})", description=f"{frag} inserted"
     )
     if oc.kind == "update" and oc.update_where is not None:
-        w = share_writer(writer, qualify=True)
-        upd_w_sql = w.render_expr(_rewrite_excluded_to_s(oc.update_where.node))
-        set_guard = f"({conflict_cond} AND ({upd_w_sql}) IS TRUE)"
-        items = emit_decision_items(
-            state,
-            kind=SqlBranchKind.ON_CONFLICT_OUTCOME,
-            fragment=frag,
-            outcomes=(
-                ins_outcome,
-                Outcome(
-                    name="conflict_updated",
-                    sql=set_guard,
-                    description=f"{frag} conflict updated",
+        with writer.scope(qualify_cols=True) as w:
+            upd_w_sql = w.render_expr(_rewrite_excluded_to_s(oc.update_where.node))
+            set_guard = f"({conflict_cond} AND ({upd_w_sql}) IS TRUE)"
+            items = emit_decision_items(
+                state,
+                kind=SqlBranchKind.ON_CONFLICT_OUTCOME,
+                fragment=frag,
+                outcomes=(
+                    ins_outcome,
+                    Outcome(
+                        name="conflict_updated",
+                        sql=set_guard,
+                        description=f"{frag} conflict updated",
+                    ),
+                    Outcome(
+                        name="conflict_skipped",
+                        sql=f"({conflict_cond} AND ({upd_w_sql}) IS NOT TRUE)",
+                        description=f"{frag} conflict skipped",
+                    ),
                 ),
-                Outcome(
-                    name="conflict_skipped",
-                    sql=f"({conflict_cond} AND ({upd_w_sql}) IS NOT TRUE)",
-                    description=f"{frag} conflict skipped",
-                ),
-            ),
-        )
-        env = ExprExtractEnv(state=state, writer=w, ctx=ins_ctx, items=items)
-        for _, val in oc.update_assignments:
-            if (node := as_expr_node(val)) is not None:
-                extract_value_expr_branches(
-                    _rewrite_excluded_to_s(node), env=env, guard_sql=set_guard
-                )
+            )
+            env = ExprExtractEnv(state=state, writer=w, ctx=ins_ctx, items=items)
+            for _, val in oc.update_assignments:
+                if (node := as_expr_node(val)) is not None:
+                    extract_value_expr_branches(
+                        _rewrite_excluded_to_s(node), env=env, guard_sql=set_guard
+                    )
     else:
         items = emit_decision_items(
             state,
@@ -431,10 +429,12 @@ def emit_insert_probes(
 
     if returning_items:
         ret_items: list[ProbeItem] = []
-        w_ret = share_writer(writer, qualify=False, alias_remap={tbl_name: "s"})
-        env = ExprExtractEnv(state=state, writer=w_ret, ctx=ins_ctx, items=ret_items)
-        for item in returning_items:
-            if (node := as_expr_node(item)) is not None:
-                extract_value_expr_branches(node, env=env)
+        with writer.scope(
+            qualify_cols=False, alias_remap={tbl_name: "s"}, replace_remap=True
+        ) as w_ret:
+            env = ExprExtractEnv(state=state, writer=w_ret, ctx=ins_ctx, items=ret_items)
+            for item in returning_items:
+                if (node := as_expr_node(item)) is not None:
+                    extract_value_expr_branches(node, env=env)
         if ret_items:
             parts.append(wrap_array_cte(len(parts), ret_items, "_cov_msrc_0 AS s"))

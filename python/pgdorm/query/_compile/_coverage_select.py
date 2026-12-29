@@ -37,7 +37,6 @@ from pgdorm.query._compile._coverage_expr import (
     extract_value_expr_branches,
     replace_nodes_by_eq,
     replace_nodes_by_id,
-    share_writer,
 )
 from pgdorm.query._compile._coverage_joins import (
     ProbeCtePart,
@@ -535,52 +534,51 @@ def emit_select_probes(
     base_ctx = ctx.with_overrides(default_table=src_alias, extra_not_null=cte_nn or None)
     sel_ctx = base_ctx.with_nullified_tables(join_nulls)
     has_multi = bool(stmt.joins or stmt.laterals or stmt.asof_joins or stmt.knn_joins)
-    local_w = share_writer(writer, qualify=has_multi)
-    local_w.allow_seq_scan = stmt.allow_seq_scan_reason is not None or writer.allow_seq_scan
-    local_w.unfiltered = stmt.unfiltered_reason is not None or writer.unfiltered
+    allow_seq = stmt.allow_seq_scan_reason is not None or writer.allow_seq_scan
+    unf = stmt.unfiltered_reason is not None or writer.unfiltered
+    with writer.scope(qualify_cols=has_multi, allow_seq_scan=allow_seq, unfiltered=unf) as local_w:
+        emit_join_on_stage(stmt, state, local_w, base_ctx, parts, render_subq)
+        emit_outer_join_matches(stmt, state, local_w, sel_ctx, parts, render_subq)
+        base_from = _full_from_clause(stmt, local_w, render_subq)
+        emit_sugar_probes(stmt, state, local_w, base_from, parts)
+        _emit_lateral_inner_probes(stmt, state, local_w, sel_ctx, parts, render_subq)
 
-    emit_join_on_stage(stmt, state, local_w, base_ctx, parts, render_subq)
-    emit_outer_join_matches(stmt, state, local_w, sel_ctx, parts, render_subq)
-    base_from = _full_from_clause(stmt, local_w, render_subq)
-    emit_sugar_probes(stmt, state, local_w, base_from, parts)
-    _emit_lateral_inner_probes(stmt, state, local_w, sel_ctx, parts, render_subq)
-
-    has_group, has_win = _has_agg_or_win_select(stmt)
-    has_stage6_bound = (
-        stmt.limit_val is not None
-        or stmt.offset_val is not None
-        or bool(stmt.distinct_on)
-        or has_win
-    )
-    collected_subqs: list[tuple[ExprNode, str | None]] = []
-    where_node, s2_from = _emit_stage2_where_and_preagg(
-        stmt,
-        state,
-        local_w,
-        sel_ctx,
-        base_from,
-        flags=(has_group, has_stage6_bound),
-        parts=parts,
-        collected_subqs=collected_subqs,
-    )
-    if collected_subqs:
-        needs_lat = any(g is not None and "_cov_sq" in g for _, g in collected_subqs)
-        emit_collected_subquery_probes(
-            collected_subqs,
-            s2_from if needs_lat else base_from,
-            state=state,
-            writer=local_w,
-            ctx=sel_ctx,
-            parts=parts,
-            emit_select_fn=lambda sub, sp: emit_select_probes(
-                sub, state, local_w, sel_ctx, sp, render_subq
-            ),
-            from_builder=lambda s, w: _full_from_clause(s, w, render_subq),
+        has_group, has_win = _has_agg_or_win_select(stmt)
+        has_stage6_bound = (
+            stmt.limit_val is not None
+            or stmt.offset_val is not None
+            or bool(stmt.distinct_on)
+            or has_win
         )
-    if has_group:
-        emit_group_having_stage(stmt, state, local_w, sel_ctx, base_from, where_node, parts)
-    emit_order_by_stage(stmt, state, local_w, sel_ctx, base_from, where_node, has_group, parts)
-    if not has_group and has_stage6_bound:
-        emit_bounded_stage6(stmt, state, local_w, sel_ctx, base_from, where_node, parts)
-    if state.strict:
-        emit_strict_select_outcomes(stmt, state, local_w, base_from, where_node, parts)
+        collected_subqs: list[tuple[ExprNode, str | None]] = []
+        where_node, s2_from = _emit_stage2_where_and_preagg(
+            stmt,
+            state,
+            local_w,
+            sel_ctx,
+            base_from,
+            flags=(has_group, has_stage6_bound),
+            parts=parts,
+            collected_subqs=collected_subqs,
+        )
+        if collected_subqs:
+            needs_lat = any(g is not None and "_cov_sq" in g for _, g in collected_subqs)
+            emit_collected_subquery_probes(
+                collected_subqs,
+                s2_from if needs_lat else base_from,
+                state=state,
+                writer=local_w,
+                ctx=sel_ctx,
+                parts=parts,
+                emit_select_fn=lambda sub, sp: emit_select_probes(
+                    sub, state, local_w, sel_ctx, sp, render_subq
+                ),
+                from_builder=lambda s, w: _full_from_clause(s, w, render_subq),
+            )
+        if has_group:
+            emit_group_having_stage(stmt, state, local_w, sel_ctx, base_from, where_node, parts)
+        emit_order_by_stage(stmt, state, local_w, sel_ctx, base_from, where_node, has_group, parts)
+        if not has_group and has_stage6_bound:
+            emit_bounded_stage6(stmt, state, local_w, sel_ctx, base_from, where_node, parts)
+        if state.strict:
+            emit_strict_select_outcomes(stmt, state, local_w, base_from, where_node, parts)

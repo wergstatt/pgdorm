@@ -614,3 +614,96 @@ def test_nested_include_parent_hint_and_correlated_subquery_coverage_branches() 
         pgd.exists(pgd.select(VectorDoc).where(VectorDoc.vector_doc_id == Region.region_id))
     )
     assert inspect_coverage(q_df).probe_sql is not None
+
+
+def test_sql_writer_scope_fast_noop_and_shared_param_sink_across_probe_writers() -> None:
+    SqlWriter = _writer_mod.SqlWriter
+    cov_expr_mod = importlib.import_module("pgdorm.query._compile._coverage_expr")
+    SlotBinder = importlib.import_module("pgdorm.model").SlotBinder
+
+    base = SqlWriter(is_template=True)
+    # No-op scope returns `base` directly without allocating a scope guard.
+    noop_guard = base.scope(qualify_cols=False, replace_remap=True, table_scope=None)
+    assert noop_guard is base
+    with noop_guard as entered:
+        assert entered is base
+
+    base.check_table_scope = False
+    assert base.scope(table_scope={"guest": "desk"}) is base
+    base.check_table_scope = True
+
+    sentinel_node = LitNode(value=1, pg_type="int4")
+    base.expr_cache[sentinel_node] = "$cached"
+    with base.scope(
+        qualify_cols=True,
+        alias_remap={"guest": "g"},
+        table_scope={"guest": "desk"},
+        reset_cache=True,
+        allow_seq_scan=True,
+        unfiltered=True,
+        is_template=False,
+    ) as scoped:
+        assert scoped is base
+        scoped.reuse_exprs = True
+        assert (
+            scoped.qualify_cols,
+            scoped.alias_remap,
+            scoped.table_scope,
+            scoped.reuse_exprs,
+            scoped.expr_cache,
+            scoped.allow_seq_scan,
+            scoped.unfiltered,
+            scoped.is_template,
+        ) == (True, {"guest": "g"}, {"guest": "desk"}, True, {}, True, True, False)
+        scoped_fork = scoped.fork()
+        assert scoped_fork.table_scope == {"guest": "desk"}
+        with scoped.scope(table_scope={"room": "core"}):
+            assert scoped.table_scope == {"guest": "desk", "room": "core"}
+            with scoped.scope(table_scope=None):
+                assert scoped.table_scope is None
+            assert scoped.table_scope == {"guest": "desk", "room": "core"}
+        with scoped.scope(alias_remap=None, replace_remap=True):
+            assert scoped.alias_remap == {}
+        assert scoped.alias_remap == {"guest": "g"}
+        assert scoped.table_scope == {"guest": "desk"}
+    assert (
+        base.qualify_cols,
+        base.alias_remap,
+        base.table_scope,
+        base.reuse_exprs,
+        base.expr_cache,
+        base.allow_seq_scan,
+        base.unfiltered,
+        base.is_template,
+    ) == (False, {}, None, False, {sentinel_node: "$cached"}, False, False, True)
+
+    binder = SlotBinder(is_jsonb=True, pg_type="jsonb")
+    forked = cov_expr_mod.share_writer(base, qualify=True, alias_remap={"guest": "s"})
+    direct_fork = base.fork()
+    assert (forked.qualify_cols, forked.alias_remap, direct_fork.qualify_cols) == (
+        True,
+        {"guest": "s"},
+        False,
+    )
+    assert (
+        forked.render_expr(
+            ParamNode(name="pt", pg_type="custom:point", binder=binder),
+        )
+        == "$1"
+    )
+    with base.scope(qualify_cols=True, alias_remap={"room": "r"}, replace_remap=True) as probe_w:
+        assert (
+            probe_w.render_expr(
+                ParamNode(name="bx", pg_type="custom:box", binder=binder),
+            )
+            == "$2"
+        )
+    forked.requires_pg19 = True
+    assert base.params == [None, None]
+    assert base.param_types == ["point", "box"]
+    assert base.param_oids == [600, 603]
+    assert base.param_names == ["pt", "bx"]
+    assert base.param_raw_types == ["custom:point", "custom:box"]
+    assert base.param_binders == [binder, binder]
+    assert base.custom_tags == ["custom:point", "custom:box"]
+    assert base.requires_pg19 is True

@@ -174,9 +174,7 @@ def build_distinct_lateral_cte(
         offset_val=None,
         into_target=None,
     )
-    prev_qual = writer.qualify_cols
-    writer.qualify_cols = True
-    try:
+    with writer.scope(qualify_cols=True):
         lines = emit_plain(
             writer,
             base_sel,
@@ -216,8 +214,6 @@ def build_distinct_lateral_cte(
             inc_expr_map,
             col_map,
         )
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -276,9 +272,7 @@ def _render_equi_json_cte(
     writer = ctx.writer
     target_alias = source_alias_name(inc.target)
     target_tbl = unwrap_table_cls(inc.target)
-    prev_qual = writer.qualify_cols
-    writer.qualify_cols = True
-    try:
+    with writer.scope(qualify_cols=True):
         item_sql = render_include_item_json(
             target_tbl,
             target_alias,
@@ -327,8 +321,6 @@ def _render_equi_json_cte(
         ]
         join_sql = f"LEFT JOIN {quote_ident(child_cte)} ON {writer.render_conjunction(on_parts)}"
         return cte_sql, join_sql
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 def _render_lateral_json_join(
@@ -340,9 +332,7 @@ def _render_lateral_json_join(
     writer = ctx.writer
     target_alias = source_alias_name(inc.target)
     target_tbl = unwrap_table_cls(inc.target)
-    prev_qual = writer.qualify_cols
-    writer.qualify_cols = True
-    try:
+    with writer.scope(qualify_cols=True):
         item_sql = render_include_item_json(
             target_tbl,
             target_alias,
@@ -368,8 +358,6 @@ def _render_lateral_json_join(
             writer, item_sql, from_sql, where_line, order_s, limit=inc.limit
         )
         return f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(child_alias)}"
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 def _render_lateral_json_sub(
@@ -420,10 +408,8 @@ def _render_base_cte_sql(
         include_slots=(),
         into_target=None,
     )
-    prev_qual = writer.qualify_cols
-    if bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins):
-        writer.qualify_cols = True
-    try:
+    qual = True if bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins) else None
+    with writer.scope(qualify_cols=qual):
         return _emit_plain_select(
             writer,
             base_sel,
@@ -433,8 +419,6 @@ def _render_base_cte_sql(
             emit_order_by=keep_inner_order,
             outer_reorders=True,
         )
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 def _emit_include_ctes_and_joins(

@@ -62,9 +62,7 @@ def _render_conflict_arbiter(writer: SqlWriter, oc: OnConflictSpec) -> str:
     items = oc.target_items or oc.target_cols
     if not items:
         return ""
-    prev_qual = writer.qualify_cols
-    writer.qualify_cols = False
-    try:
+    with writer.scope(qualify_cols=False):
         rendered = [
             quote_ident(it) if isinstance(it, str) else f"({writer.render_expr(it)})"
             for it in items
@@ -73,8 +71,6 @@ def _render_conflict_arbiter(writer: SqlWriter, oc: OnConflictSpec) -> str:
         if oc.target_where is not None:
             target_sql += f" WHERE {writer.render_expr(oc.target_where)}"
         return target_sql
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 def _render_on_conflict(
@@ -98,10 +94,10 @@ def _render_on_conflict(
     stamp_col = updated_at_stamp_col(table, set(assign_map.keys()))
     if not assign_map and stamp_col is None:
         raise QueryBuildError("on_conflict_do_update(by_name=True) matched 0 columns")
-    prev_qual = writer.qualify_cols
-    prev_scope = writer.push_table_scope({table.__pg_meta__.table: table.__pg_meta__.schema})
-    writer.qualify_cols = True
-    try:
+    with writer.scope(
+        qualify_cols=True,
+        table_scope={table.__pg_meta__.table: table.__pg_meta__.schema},
+    ):
         set_parts = [
             f"{quote_ident(cname)} = {bind_cell(writer, table, t_cols[cname], val)}"
             for cname, val in assign_map.items()
@@ -112,9 +108,6 @@ def _render_on_conflict(
         if oc.update_where is not None:
             sql += f"\nWHERE {writer.render_expr(oc.update_where)}"
         return sql
-    finally:
-        writer.qualify_cols = prev_qual
-        writer.table_scope = prev_scope
 
 
 def compile_insert_body(
@@ -130,12 +123,8 @@ def compile_insert_body(
     t_cols = ins.table.__pg_meta__.columns
     if ins.from_select_query is not None:
         cols_s = ", ".join(quote_ident(c) for c in ins.from_select_cols)
-        prev_scope = writer.table_scope
-        writer.table_scope = None
-        try:
+        with writer.scope(table_scope=None):
             sub_sql = render_any_stmt(writer, ins.from_select_query, False)
-        finally:
-            writer.table_scope = prev_scope
         oc_sql = _render_on_conflict(
             writer, ins.table, ins.on_conflict, supplied_cols=ins.from_select_cols
         )
@@ -154,13 +143,8 @@ def compile_insert_body(
         return f"INSERT INTO {tbl_sql}\nDEFAULT VALUES{oc_sql}"
     col_names = list(vals.keys())
     cols_s = ", ".join(quote_ident(c) for c in col_names)
-    prev_scope = writer.push_table_scope(
-        {ins.table.__pg_meta__.table: ins.table.__pg_meta__.schema}
-    )
-    try:
+    with writer.scope(table_scope={ins.table.__pg_meta__.table: ins.table.__pg_meta__.schema}):
         phs = ", ".join(bind_cell(writer, ins.table, t_cols[c], vals[c]) for c in col_names)
-    finally:
-        writer.table_scope = prev_scope
     oc_sql = _render_on_conflict(
         writer, ins.table, ins.on_conflict, supplied_cols=[c for c in col_names if c in supplied]
     )

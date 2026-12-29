@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from typing import Self
 
 from pgdorm.model import (
     ExistsNode,
@@ -57,10 +58,98 @@ def format_inline_lit(value: object, pg_type: str | None = None) -> str:
     return format_lit_node(LitNode(value=value, pg_type=pg_type))
 
 
+class _ParamSink:
+    """Shared append-only parameter accumulator across `SqlWriter` and forked probe writers."""
+
+    __slots__ = (
+        "custom_tags",
+        "param_binders",
+        "param_names",
+        "param_oids",
+        "param_raw_types",
+        "param_types",
+        "params",
+        "requires_pg19",
+    )
+
+    def __init__(self) -> None:
+        self.params: list[object] = []
+        self.param_types: list[str] = []
+        self.param_oids: list[int] = []
+        self.param_names: list[str] = []
+        self.param_raw_types: list[str | None] = []
+        self.param_binders: list[SlotBinder | None] = []
+        self.custom_tags: list[str] = []
+        self.requires_pg19 = False
+
+
+class _KeepScope:
+    __slots__ = ()
+
+
+_KEEP_SCOPE = _KeepScope()
+
+
+class _WriterScope:
+    """Slotted lexical scope guard restoring `SqlWriter` formatting flags on exit."""
+
+    __slots__ = (
+        "_prev_cache",
+        "_prev_flags",
+        "_prev_remap",
+        "_prev_table_scope",
+        "_reset_cache",
+        "_restore_table_scope",
+        "_w",
+    )
+
+    def __init__(
+        self,
+        writer: SqlWriter,
+        prev_remap: dict[str, str] | None,
+        *,
+        reset_cache: bool,
+        restore_table_scope: bool,
+    ) -> None:
+        self._w = writer
+        self._prev_flags = (
+            writer.qualify_cols,
+            writer.allow_seq_scan,
+            writer.unfiltered,
+            writer.is_template,
+            writer.reuse_exprs,
+        )
+        self._prev_cache = writer.expr_cache
+        self._prev_remap = prev_remap
+        self._prev_table_scope = writer.table_scope
+        self._reset_cache = reset_cache
+        self._restore_table_scope = restore_table_scope
+
+    def __enter__(self) -> SqlWriter:
+        return self._w
+
+    def __exit__(self, *_: object) -> None:
+        w = self._w
+        (
+            w.qualify_cols,
+            w.allow_seq_scan,
+            w.unfiltered,
+            w.is_template,
+            w.reuse_exprs,
+        ) = self._prev_flags
+        if self._reset_cache:
+            w.expr_cache = self._prev_cache
+        if self._prev_remap is not None:
+            w.alias_remap = self._prev_remap
+        if self._restore_table_scope:
+            w.table_scope = self._prev_table_scope
+
+
 class SqlWriter(ExprRenderCtx):
     """Deterministic PG 18/19 SQL writer with bind-parameter tracking and slot reuse."""
 
     __slots__ = (
+        "_sink",
         "allow_seq_scan",
         "bound_values",
         "check_table_scope",
@@ -74,7 +163,6 @@ class SqlWriter(ExprRenderCtx):
         "param_raw_types",
         "param_types",
         "params",
-        "requires_pg19",
         "subquery_renderer",
         "unfiltered",
     )
@@ -103,22 +191,144 @@ class SqlWriter(ExprRenderCtx):
         self.inline_literals = inline_literals
         self.forbid_params = forbid_params
         self.check_table_scope = not forbid_params
-        self.params: list[object] = []
-        self.param_types: list[str] = []
-        self.param_oids: list[int] = []
-        self.param_names: list[str] = []
-        self.param_raw_types: list[str | None] = []
-        self.param_binders: list[SlotBinder | None] = []
-        self.custom_tags: list[str] = []
-        self.requires_pg19 = False
         self.allow_seq_scan = False
         self.unfiltered = False
+        self._attach_sink(_ParamSink())
 
-    def push_table_scope(self, entries: Mapping[str, str | None]) -> dict[str, str | None] | None:
-        """Layer `entries` onto visible-table scope when table-scope validation is enabled."""
+    def _attach_sink(self, sink: _ParamSink) -> None:
+        self._sink = sink
+        self.params, self.param_types, self.param_oids = (
+            sink.params,
+            sink.param_types,
+            sink.param_oids,
+        )
+        self.param_names, self.param_raw_types, self.param_binders, self.custom_tags = (
+            sink.param_names,
+            sink.param_raw_types,
+            sink.param_binders,
+            sink.custom_tags,
+        )
+
+    @property
+    def requires_pg19(self) -> bool:
+        return self._sink.requires_pg19
+
+    @requires_pg19.setter
+    def requires_pg19(self, value: bool) -> None:
+        self._sink.requires_pg19 = value
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def _compute_next_remap(
+        self, alias_remap: Mapping[str, str] | None, *, replace_remap: bool
+    ) -> dict[str, str] | None:
+        if replace_remap:
+            if not alias_remap and not self.alias_remap:
+                return None
+            return dict(alias_remap) if alias_remap else {}
+        return {**self.alias_remap, **alias_remap} if alias_remap else None
+
+    def _compute_next_table_scope(
+        self, table_scope: Mapping[str, str | None] | _KeepScope | None
+    ) -> tuple[bool, dict[str, str | None] | None]:
+        if isinstance(table_scope, _KeepScope):
+            return False, None
+        if table_scope is None:
+            return (self.table_scope is not None), None
         if not self.check_table_scope:
-            return self.table_scope
-        return super().push_table_scope(entries)
+            return False, None
+        merged = (
+            {**self.table_scope, **table_scope}
+            if self.table_scope is not None
+            else dict(table_scope)
+        )
+        return True, merged
+
+    def scope(
+        self,
+        *,
+        qualify_cols: bool | None = None,
+        alias_remap: Mapping[str, str] | None = None,
+        replace_remap: bool = False,
+        table_scope: Mapping[str, str | None] | _KeepScope | None = _KEEP_SCOPE,
+        reset_cache: bool = False,
+        allow_seq_scan: bool | None = None,
+        unfiltered: bool | None = None,
+        is_template: bool | None = None,
+    ) -> _WriterScope | SqlWriter:
+        """Enter a lexical formatting scope, returning `self` with zero allocation on no-op."""
+        next_flags = (
+            self.qualify_cols if qualify_cols is None else qualify_cols,
+            self.allow_seq_scan if allow_seq_scan is None else allow_seq_scan,
+            self.unfiltered if unfiltered is None else unfiltered,
+            self.is_template if is_template is None else is_template,
+        )
+        cur_flags = (self.qualify_cols, self.allow_seq_scan, self.unfiltered, self.is_template)
+        next_remap = self._compute_next_remap(alias_remap, replace_remap=replace_remap)
+        has_ts, next_ts = self._compute_next_table_scope(table_scope)
+        if not reset_cache and next_remap is None and not has_ts and next_flags == cur_flags:
+            return self
+        guard = _WriterScope(
+            self,
+            self.alias_remap if next_remap is not None else None,
+            reset_cache=reset_cache,
+            restore_table_scope=has_ts,
+        )
+        self.qualify_cols, self.allow_seq_scan, self.unfiltered, self.is_template = next_flags
+        if next_remap is not None:
+            self.alias_remap = next_remap
+        if has_ts:
+            self.table_scope = next_ts
+        if reset_cache:
+            self.expr_cache = {}
+        return guard
+
+    def fork(
+        self,
+        *,
+        qualify_cols: bool | None = None,
+        alias_remap: Mapping[str, str] | None = None,
+    ) -> SqlWriter:
+        """Return a child `SqlWriter` sharing this writer's `_ParamSink` across all 8 fields."""
+        child = SqlWriter(
+            search_path=self.search_path,
+            qualify_cols=self.qualify_cols if qualify_cols is None else qualify_cols,
+            is_template=self.is_template,
+            bound_values=self.bound_values,
+            alias_remap=self.alias_remap if alias_remap is None else alias_remap,
+            subquery_renderer=self.subquery_renderer,
+            inline_literals=self.inline_literals,
+            forbid_params=self.forbid_params,
+        )
+        child._attach_sink(self._sink)
+        child.check_table_scope = self.check_table_scope
+        child.table_scope = dict(self.table_scope) if self.table_scope is not None else None
+        child.allow_seq_scan = self.allow_seq_scan
+        child.unfiltered = self.unfiltered
+        return child
+
+    def _record_param(
+        self,
+        value: object,
+        pg_info: PgType,
+        custom_tag: str | None,
+        param_name: str,
+        raw_type: str | None,
+        binder: SlotBinder | None,
+    ) -> str:
+        if custom_tag is not None:
+            self.custom_tags.append(custom_tag)
+        self.params.append(value)
+        self.param_types.append(pg_info.sql)
+        self.param_oids.append(pg_info.oid)
+        self.param_names.append(param_name)
+        self.param_raw_types.append(raw_type)
+        self.param_binders.append(binder)
+        return f"${len(self.params)}"
 
     def bind_value(
         self,
@@ -134,41 +344,17 @@ class SqlWriter(ExprRenderCtx):
             return format_inline_lit(value, pg_type)
         if self.is_template and param_name:
             raw_pg = pg_type or "text"
-            if raw_pg.startswith("custom:"):
-                self.custom_tags.append(raw_pg)
-            pg_info = PgType.parse(raw_pg)
-            self.params.append(None)
-            self.param_types.append(pg_info.sql)
-            self.param_oids.append(pg_info.oid)
-            self.param_names.append(param_name)
-            self.param_raw_types.append(pg_type)
-            self.param_binders.append(binder)
-            return f"${len(self.params)}"
+            tag = raw_pg if raw_pg.startswith("custom:") else None
+            return self._record_param(None, PgType.parse(raw_pg), tag, param_name, pg_type, binder)
         actual = binder.bind(value) if binder is not None else value
         coerced, pg_info, custom_tag = coerce_bind_value(actual, pg_type, context=context)
-        if custom_tag is not None:
-            self.custom_tags.append(custom_tag)
-        self.params.append(coerced)
-        self.param_types.append(pg_info.sql)
-        self.param_oids.append(pg_info.oid)
-        self.param_names.append(param_name)
-        self.param_raw_types.append(pg_type)
-        self.param_binders.append(binder)
-        return f"${len(self.params)}"
+        return self._record_param(coerced, pg_info, custom_tag, param_name, pg_type, binder)
 
     def bind_prevalidated(
         self, value: object, pg_info: PgType, *, custom_tag: str | None = None
     ) -> str:
         """Bind an already-validated value with pre-parsed `PgType` in O(1)."""
-        if custom_tag is not None:
-            self.custom_tags.append(custom_tag)
-        self.params.append(value)
-        self.param_types.append(pg_info.sql)
-        self.param_oids.append(pg_info.oid)
-        self.param_names.append("")
-        self.param_raw_types.append(pg_info.canonical)
-        self.param_binders.append(None)
-        return f"${len(self.params)}"
+        return self._record_param(value, pg_info, custom_tag, "", pg_info.canonical, None)
 
     def format_table_ref(self, tbl: type[Table | TypeTable] | TableAlias | TypeTableAlias) -> str:
         """Format `[schema.]table [AS alias]` respecting `temp=`, schema, and `search_path`."""
@@ -196,12 +382,8 @@ class SqlWriter(ExprRenderCtx):
             raise_value_error(_POLICY_PARAM_ERROR)
         binder = node.binder if isinstance(node.binder, SlotBinder) else None
         if self.is_template or self.bound_values is None:
-            prev = self.is_template
-            self.is_template = True
-            try:
+            with self.scope(is_template=True):
                 return self.bind_value(None, node.pg_type, param_name=node.name, binder=binder)
-            finally:
-                self.is_template = prev
         if node.name not in self.bound_values:
             raise QueryBuildError(f"missing bind parameter {node.name!r}")
         val = self.bound_values[node.name]
@@ -221,12 +403,8 @@ class SqlWriter(ExprRenderCtx):
             )
         payload = node.payload
         assert isinstance(payload, Executable)
-        prev_qual = self.qualify_cols
-        self.qualify_cols = True
-        try:
+        with self.scope(qualify_cols=True):
             sub_sql = self.subquery_renderer(self, payload, exists_mode)
-        finally:
-            self.qualify_cols = prev_qual
         return f"\n{indent_sql(sub_sql)}\n"
 
     def render_expr(

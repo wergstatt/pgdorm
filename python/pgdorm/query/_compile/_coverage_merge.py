@@ -15,7 +15,6 @@ from pgdorm.query._compile._coverage_expr import (
     combine_guard,
     expr_nodes,
     extract_value_expr_branches,
-    share_writer,
     substitute_col_exprs,
 )
 from pgdorm.query._compile._coverage_joins import (
@@ -172,34 +171,33 @@ def emit_merge_probes(
     remap = {tbl_name: "t"}
     if src_alias != tbl_name:
         remap[src_alias] = "s"
-    w = share_writer(writer, qualify=True, alias_remap=remap)
-    on_sql, t_key_col = _merge_on_and_key(stmt, w)
+    with writer.scope(qualify_cols=True, alias_remap=remap, replace_remap=True) as w:
+        on_sql, t_key_col = _merge_on_and_key(stmt, w)
+        s_marker = "s._cov_s IS NOT NULL" if has_by_source else "true"
+        t_marker = f"t.{quote_ident(t_key_col)} IS NOT NULL"
+        mg_src_from = (
+            "(SELECT true AS _cov_s, * FROM _cov_mgsrc_0) AS s"
+            if has_by_source
+            else "_cov_mgsrc_0 AS s"
+        )
+        from_sql = f"{mg_src_from}\n  {join_kw} {t_ref} AS t ON {on_sql}"
 
-    s_marker = "s._cov_s IS NOT NULL" if has_by_source else "true"
-    t_marker = f"t.{quote_ident(t_key_col)} IS NOT NULL"
-    mg_src_from = (
-        "(SELECT true AS _cov_s, * FROM _cov_mgsrc_0) AS s"
-        if has_by_source
-        else "_cov_mgsrc_0 AS s"
-    )
-    from_sql = f"{mg_src_from}\n  {join_kw} {t_ref} AS t ON {on_sql}"
-
-    items: list[ProbeItem] = []
-    env = ExprExtractEnv(
-        state=state, writer=w, ctx=ctx.with_overrides(default_table="t"), items=items
-    )
-    mctx = _MergeLoopCtx(
-        did=state.next_decision_id(),
-        s_marker=s_marker,
-        t_marker=t_marker,
-        priors={"matched": None, "not_matched": None, "not_matched_by_source": None},
-        last_cond={"matched": False, "not_matched": False, "not_matched_by_source": False},
-        env=env,
-    )
-    action_guards: list[tuple[str, dict[str, ExprNode]]] = []
-    for idx, clause in enumerate(stmt.when_clauses):
-        if (res := _emit_merge_clause(stmt, idx, clause, mctx)) is not None:
-            action_guards.append(res)
-    _emit_merge_fallthroughs(mctx)
-    _emit_merge_returning(returning_items, action_guards, env)
+        items: list[ProbeItem] = []
+        env = ExprExtractEnv(
+            state=state, writer=w, ctx=ctx.with_overrides(default_table="t"), items=items
+        )
+        mctx = _MergeLoopCtx(
+            did=state.next_decision_id(),
+            s_marker=s_marker,
+            t_marker=t_marker,
+            priors={"matched": None, "not_matched": None, "not_matched_by_source": None},
+            last_cond={"matched": False, "not_matched": False, "not_matched_by_source": False},
+            env=env,
+        )
+        action_guards: list[tuple[str, dict[str, ExprNode]]] = []
+        for idx, clause in enumerate(stmt.when_clauses):
+            if (res := _emit_merge_clause(stmt, idx, clause, mctx)) is not None:
+                action_guards.append(res)
+        _emit_merge_fallthroughs(mctx)
+        _emit_merge_returning(returning_items, action_guards, env)
     parts.append(wrap_array_cte(len(parts), items, from_sql))

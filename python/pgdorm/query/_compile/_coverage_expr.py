@@ -1,6 +1,6 @@
 """Expression-level SQL AST branch extraction with 3VL pruning and short-circuit guards."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -130,20 +130,10 @@ def assignment_subs(
 
 
 def share_writer(
-    base: SqlWriter, *, qualify: bool, alias_remap: dict[str, str] | None = None
+    base: SqlWriter, *, qualify: bool, alias_remap: Mapping[str, str] | None = None
 ) -> SqlWriter:
-    w = SqlWriter(
-        search_path=base.search_path,
-        qualify_cols=qualify,
-        is_template=base.is_template,
-        bound_values=base.bound_values,
-        subquery_renderer=base.subquery_renderer,
-    )
-    w.check_table_scope = base.check_table_scope
-    w.alias_remap = dict(alias_remap) if alias_remap is not None else dict(base.alias_remap)
-    w.params, w.param_types, w.param_oids = base.params, base.param_types, base.param_oids
-    w.allow_seq_scan, w.unfiltered = base.allow_seq_scan, base.unfiltered
-    return w
+    """Fork `base` with scoped qualification/remap while sharing its full `_ParamSink`."""
+    return base.fork(qualify_cols=qualify, alias_remap=alias_remap)
 
 
 def replace_nodes_by_id(node: ExprNode, mapping: dict[int, ColNode]) -> ExprNode:

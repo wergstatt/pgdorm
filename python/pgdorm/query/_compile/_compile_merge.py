@@ -71,21 +71,15 @@ def compile_merge_body(
         raise QueryBuildError("Merge statement requires at least one WHEN clause")
     _check_merge_by_source_safety(mrg)
     tbl_sql = writer.format_table_ref(mrg.table)
-    prev_scope = writer.table_scope
-    writer.table_scope = None
-    try:
+    with writer.scope(table_scope=None):
         using_sql, source_cols = _render_merge_using(writer, mrg, render_any_stmt)
-    finally:
-        writer.table_scope = prev_scope
-    remap = merge_alias_map(mrg)
     src = mrg.source
     s_schema = unwrap_table_cls(src).__pg_meta__.schema if is_concrete_table(src) else None
-    prev_qual = writer.qualify_cols
-    prev_remap = dict(writer.alias_remap)
-    prev_scope = writer.push_table_scope({"t": mrg.table.__pg_meta__.schema, "s": s_schema})
-    writer.qualify_cols = True
-    writer.alias_remap.update(remap)
-    try:
+    with writer.scope(
+        qualify_cols=True,
+        alias_remap=merge_alias_map(mrg),
+        table_scope={"t": mrg.table.__pg_meta__.schema, "s": s_schema},
+    ):
         if mrg.on_never_flag:
             on_sql = "ON FALSE"
         else:
@@ -103,10 +97,6 @@ def compile_merge_body(
         for clause in mrg.when_clauses:
             lines.append(_render_merge_when(writer, mrg, clause, source_cols))
         return "\n".join(lines)
-    finally:
-        writer.qualify_cols = prev_qual
-        writer.alias_remap = prev_remap
-        writer.table_scope = prev_scope
 
 
 def _check_merge_by_source_safety(mrg: Merge[object, object]) -> None:

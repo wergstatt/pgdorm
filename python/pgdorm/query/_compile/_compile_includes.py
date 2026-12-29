@@ -44,9 +44,7 @@ def render_asof_join(
     alias = source_alias_name(spec.target)
     t_cols = tbl.__pg_meta__.columns
     kw = _LAT_JOIN_KW[spec.kind]
-    prev_qual = writer.qualify_cols
-    writer.qualify_cols = True
-    try:
+    with writer.scope(qualify_cols=True):
         proj = ", ".join(f"{quote_ident(alias)}.{quote_ident(c)}" for c in t_cols)
         from_ref = _temporal_from_ref(writer, spec.target, alias)
         wheres = _temporal_base_wheres(writer, spec.target, spec.by_pairs, unfiltered=unfiltered)
@@ -69,8 +67,6 @@ def render_asof_join(
             f"LIMIT {lim_ph}"
         )
         return f"{kw} (\n{indent_sql(inner)}\n) AS {quote_ident(alias)} ON TRUE"
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 def render_knn_join(
@@ -86,9 +82,7 @@ def render_knn_join(
     alias = source_alias_name(spec.target)
     t_cols = tbl.__pg_meta__.columns
     kw = _LAT_JOIN_KW[spec.kind]
-    prev_qual = writer.qualify_cols
-    writer.qualify_cols = True
-    try:
+    with writer.scope(qualify_cols=True):
         proj = ", ".join(f"{quote_ident(alias)}.{quote_ident(c)}" for c in t_cols)
         from_ref = _temporal_from_ref(writer, spec.target, alias)
         r_at = f"{quote_ident(alias)}.{quote_ident(spec.on_at_right.name)}"
@@ -122,8 +116,6 @@ def render_knn_join(
             f"LIMIT {k_outer}"
         )
         return f"{kw} (\n{indent_sql(body)}\n) AS {quote_ident(alias)} ON TRUE"
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 def _render_knn_arm(
@@ -235,9 +227,7 @@ def render_include_join_and_selects(
     """Render one `include()` lowering (materialized CTE `= ANY(ARRAY(...))` or LATERAL)."""
     target_alias = source_alias_name(inc.target)
     inc_join_alias = f"_inc_{inc.alias}"
-    prev_qual = writer.qualify_cols
-    writer.qualify_cols = True
-    try:
+    with writer.scope(qualify_cols=True):
         if inc.on_expr is not None or inc.limit is not None:
             return _render_lateral_include(
                 writer,
@@ -258,8 +248,6 @@ def render_include_join_and_selects(
             base_cte=base_cte,
             unfiltered=unfiltered,
         )
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 _BINARY_CUSTOM_TYPES = frozenset({"custom:point", "custom:box", "custom:point[]", "custom:box[]"})

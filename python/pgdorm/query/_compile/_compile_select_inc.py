@@ -281,9 +281,7 @@ def _render_distinct_lateral_select(
     unfiltered: bool,
 ) -> str:
     root_alias = source_alias_name(sel.source) if sel.source else ""
-    prev_qual = writer.qualify_cols
-    writer.qualify_cols = True
-    try:
+    with writer.scope(qualify_cols=True):
         base_sel = replace(sel, includes=(), include_slots=(), into_target=None)
         base_sql = emit_plain(
             writer, base_sel, exists_mode=False, allow_seq=allow_seq, unfiltered=unfiltered
@@ -332,8 +330,6 @@ def _render_distinct_lateral_select(
         )
         lines[insert_at:insert_at] = inc_joins
         return "\n".join(lines)
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 def _append_base_cte_blocks(
@@ -378,10 +374,8 @@ def _render_inc_base_sql(
         include_slots=(),
         into_target=None,
     )
-    prev_qual = writer.qualify_cols
-    if bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins):
-        writer.qualify_cols = True
-    try:
+    qual = True if bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins) else None
+    with writer.scope(qualify_cols=qual):
         return emit_plain(
             writer,
             base_sel,
@@ -391,8 +385,6 @@ def _render_inc_base_sql(
             emit_order_by=keep_inner_order,
             outer_reorders=True,
         )
-    finally:
-        writer.qualify_cols = prev_qual
 
 
 def _emit_outer_include_joins(

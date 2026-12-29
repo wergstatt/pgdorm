@@ -188,30 +188,20 @@ def compile_select_body(
     )
     if sel.corr_fk_pair is not None:
         lint_join_pair_indexed(sel.corr_fk_pair, allow_seq_scan=allow_seq)
-    prev_allow, prev_unf = writer.allow_seq_scan, writer.unfiltered
-    writer.allow_seq_scan, writer.unfiltered = allow_seq, unfiltered
-    try:
-        if sel.includes:
-            if sel.into_target is None:
-                raise QueryBuildError("Select.include() requires .into(RowModel) before compiling")
+    if sel.includes:
+        if sel.into_target is None:
+            raise QueryBuildError("Select.include() requires .into(RowModel) before compiling")
+        with writer.scope(allow_seq_scan=allow_seq, unfiltered=unfiltered):
             return compile_select_with_includes(
                 writer, sel, _emit_plain_select, allow_seq=allow_seq, unfiltered=unfiltered
             )
-        has_multi_source = bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins)
-        is_aliased_root = isinstance(
-            sel.source, (TableAlias, TypeTableAlias, UnnestSource, FuncSource)
+    has_multi_source = bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins)
+    is_aliased_root = isinstance(sel.source, (TableAlias, TypeTableAlias, UnnestSource, FuncSource))
+    qual = True if (has_multi_source or is_aliased_root or exists_mode) else None
+    with writer.scope(qualify_cols=qual, allow_seq_scan=allow_seq, unfiltered=unfiltered):
+        return _emit_plain_select(
+            writer, sel, exists_mode=exists_mode, allow_seq=allow_seq, unfiltered=unfiltered
         )
-        prev_qual = writer.qualify_cols
-        if has_multi_source or is_aliased_root or exists_mode:
-            writer.qualify_cols = True
-        try:
-            return _emit_plain_select(
-                writer, sel, exists_mode=exists_mode, allow_seq=allow_seq, unfiltered=unfiltered
-            )
-        finally:
-            writer.qualify_cols = prev_qual
-    finally:
-        writer.allow_seq_scan, writer.unfiltered = prev_allow, prev_unf
 
 
 def reverse_order_spec(spec: OrderSpec) -> OrderSpec:
@@ -310,11 +300,7 @@ def _emit_select_core(
     emit_order_by: bool = True,
     reverse_order: bool = False,
 ) -> str:
-    prev_reuse = writer.reuse_exprs
-    prev_cache = writer.expr_cache
-    prev_scope = writer.push_table_scope(_select_table_scope(sel))
-    writer.expr_cache = {}
-    try:
+    with writer.scope(reset_cache=True, table_scope=_select_table_scope(sel)):
         if exists_mode:
             select_line = "SELECT 1"
         else:
@@ -333,10 +319,6 @@ def _emit_select_core(
             emit_order_by=emit_order_by,
             reverse_order=reverse_order,
         )
-    finally:
-        writer.reuse_exprs = prev_reuse
-        writer.expr_cache = prev_cache
-        writer.table_scope = prev_scope
 
 
 def _emit_seek_before_page(
@@ -347,10 +329,7 @@ def _emit_seek_before_page(
     unfiltered: bool,
 ) -> str:
     """Emit reversed-ORDER BY inner page wrapped in an outer ORDER BY restoring query order."""
-    prev_reuse = writer.reuse_exprs
-    prev_cache = writer.expr_cache
-    writer.expr_cache = {}
-    try:
+    with writer.scope(reset_cache=True, table_scope=_select_table_scope(sel)):
         writer.reuse_exprs = bool(sel.distinct_on or sel.group_by_items)
         distinct_s = _render_distinct(writer, sel)
         writer.reuse_exprs = bool(sel.group_by_items)
@@ -370,9 +349,6 @@ def _emit_seek_before_page(
             emit_order_by=True,
             reverse_order=True,
         )
-    finally:
-        writer.reuse_exprs = prev_reuse
-        writer.expr_cache = prev_cache
     outer_cols = [
         f"_pgd_seek._c{i} AS {quote_ident(name)}" if name is not None else f"_pgd_seek._c{i}"
         for i, (_, name, _) in enumerate(proj_pairs)

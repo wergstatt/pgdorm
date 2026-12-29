@@ -84,12 +84,12 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
         _check_dml_source_aliases(upd.table, upd.from_sources)
     tbl_sql = writer.format_table_ref(upd.table)
     t_cols = upd.table.__pg_meta__.columns
-    prev_qual, prev_allow, prev_unf = writer.qualify_cols, writer.allow_seq_scan, writer.unfiltered
-    prev_scope = writer.push_table_scope(source_scope_entries((upd.table, *upd.from_sources)))
-    writer.qualify_cols = bool(upd.from_sources)
-    writer.allow_seq_scan = upd.allow_seq_scan_reason is not None
-    writer.unfiltered = upd.unfiltered_reason is not None
-    try:
+    with writer.scope(
+        qualify_cols=bool(upd.from_sources),
+        allow_seq_scan=upd.allow_seq_scan_reason is not None,
+        unfiltered=upd.unfiltered_reason is not None,
+        table_scope=source_scope_entries((upd.table, *upd.from_sources)),
+    ):
         set_parts = [
             f"{quote_ident(cname)} = {bind_cell(writer, upd.table, t_cols[cname], val)}"
             for cname, val in upd.assignments
@@ -110,13 +110,6 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
         if where_sql:
             lines.append(f"WHERE {where_sql}")
         return "\n".join(lines)
-    finally:
-        writer.qualify_cols, writer.allow_seq_scan, writer.unfiltered = (
-            prev_qual,
-            prev_allow,
-            prev_unf,
-        )
-        writer.table_scope = prev_scope
 
 
 def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
@@ -139,10 +132,10 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
     where_parts: list[str | ExprBase] = [
         f"{quote_ident(tname)}.{quote_ident(k)} = _u.{quote_ident(k)}" for k in upd.key_cols
     ]
-    prev_qual = writer.qualify_cols
-    prev_scope = writer.push_table_scope({**source_scope_entries((upd.table,)), "_u": None})
-    writer.qualify_cols = True
-    try:
+    with writer.scope(
+        qualify_cols=True,
+        table_scope={**source_scope_entries((upd.table,)), "_u": None},
+    ):
         sti_p = sti_discriminator_predicate(upd.table)
         if sti_p is not None:
             where_parts.append(sti_p)
@@ -150,9 +143,6 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
         if df_p is not None:
             where_parts.append(df_p)
         where_sql = writer.render_conjunction(where_parts)
-    finally:
-        writer.qualify_cols = prev_qual
-        writer.table_scope = prev_scope
     set_line = format_set_clause(set_parts)
     unnest_sql = format_unnest_with_ordinality(phs, u_col_names, alias="_u")
     return f"UPDATE {tbl_sql}\n{set_line}\nFROM {unnest_sql}\nWHERE {where_sql}"
@@ -168,14 +158,12 @@ def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:
     if del_stmt.using_sources:
         _check_dml_source_aliases(del_stmt.table, del_stmt.using_sources)
     tbl_sql = writer.format_table_ref(del_stmt.table)
-    prev_qual, prev_allow, prev_unf = writer.qualify_cols, writer.allow_seq_scan, writer.unfiltered
-    prev_scope = writer.push_table_scope(
-        source_scope_entries((del_stmt.table, *del_stmt.using_sources))
-    )
-    writer.qualify_cols = bool(del_stmt.using_sources)
-    writer.allow_seq_scan = del_stmt.allow_seq_scan_reason is not None
-    writer.unfiltered = del_stmt.unfiltered_reason is not None
-    try:
+    with writer.scope(
+        qualify_cols=bool(del_stmt.using_sources),
+        allow_seq_scan=del_stmt.allow_seq_scan_reason is not None,
+        unfiltered=del_stmt.unfiltered_reason is not None,
+        table_scope=source_scope_entries((del_stmt.table, *del_stmt.using_sources)),
+    ):
         lines = [render_sql_template(t"DELETE FROM {Sql(tbl_sql)}")]
         if del_stmt.using_sources:
             lines.append(f"USING {_render_dml_sources(writer, del_stmt.using_sources)}")
@@ -189,13 +177,6 @@ def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:
         if where_sql:
             lines.append(f"WHERE {where_sql}")
         return "\n".join(lines)
-    finally:
-        writer.qualify_cols, writer.allow_seq_scan, writer.unfiltered = (
-            prev_qual,
-            prev_allow,
-            prev_unf,
-        )
-        writer.table_scope = prev_scope
 
 
 def compile_truncate_body(writer: SqlWriter, trunc: Truncate[object]) -> str:
@@ -248,20 +229,16 @@ def render_returning_clause(
     source_alias_map: dict[str, str] | None = None,
 ) -> str:
     """Render `RETURNING ...` for INSERT/UPDATE/DELETE/MERGE."""
-    prev_qual = writer.qualify_cols
-    prev_remap = dict(writer.alias_remap)
     stmt = ret.stmt
-    prev_scope = writer.push_table_scope(_returning_scope(stmt))
     has_extra_sources = bool(
         isinstance(stmt, UpdateMany)
         or (isinstance(stmt, Update) and stmt.from_sources)
         or (isinstance(stmt, Delete) and stmt.using_sources)
     )
-    if qualify_target_as or has_extra_sources:
-        writer.qualify_cols = True
-    if source_alias_map:
-        writer.alias_remap.update(source_alias_map)
-    try:
+    qual = True if (qualify_target_as or has_extra_sources) else None
+    with writer.scope(
+        qualify_cols=qual, alias_remap=source_alias_map, table_scope=_returning_scope(stmt)
+    ):
         items_sql: list[str] = []
         for item in ret.returning_items:
             items_sql.extend(
@@ -270,10 +247,6 @@ def render_returning_clause(
         if qualify_target_as and len(items_sql) >= 4:
             return "RETURNING\n" + ",\n".join(f"  {p}" for p in items_sql)
         return f"RETURNING {', '.join(items_sql)}"
-    finally:
-        writer.qualify_cols = prev_qual
-        writer.alias_remap = prev_remap
-        writer.table_scope = prev_scope
 
 
 def _render_returning_item(
