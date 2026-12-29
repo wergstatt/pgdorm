@@ -207,3 +207,70 @@ async def test_pool_engine_concurrent_threads_acquire_and_close_no_deadlock_or_b
         await eng_c.execute_silent([_wt.WireStmt(sql="SELECT 1")])
     assert cancel_info.value.__cause__ is None
     await eng_c.close()
+
+
+def test_socket_probe_all_liveness_branches() -> None:
+    import socket
+
+    sp = importlib.import_module("pgdorm.runtime._primitives._socket_probe")
+
+    # Non-socket handle and negative fd return None poller and stay alive.
+    assert sp.make_socket_poller(object()) is None
+    assert sp.poll_socket_alive(None, object()) is True
+
+    class _FakePg:
+        def __init__(
+            self, fd: int, *, status: int = 0, tx_status: int = 0, boom: bool = False
+        ) -> None:
+            self.socket = fd
+            self.status = status
+            self.transaction_status = tx_status
+            self._boom = boom
+            self.consumed = 0
+
+        def consume_input(self) -> None:
+            self.consumed += 1
+            if self._boom:
+                raise OSError("reset by peer")
+
+    assert sp.make_socket_poller(_FakePg(-1)) is None
+
+    s1, s2 = socket.socketpair()
+    try:
+        pg = _FakePg(s1.fileno())
+        poller = sp.make_socket_poller(pg)
+        assert poller is not None
+        # 1. Idle quiet socket -> alive without calling consume_input.
+        assert sp.poll_socket_alive(poller, pg) is True
+        assert pg.consumed == 0
+
+        # 2. POLLIN with healthy async message (e.g. notification): stays alive.
+        s2.sendall(b"A")
+        assert sp.poll_socket_alive(poller, pg) is True
+        assert pg.consumed == 1
+
+        # 3. POLLIN when pgconn does not satisfy protocol -> False.
+        assert sp.poll_socket_alive(poller, object()) is False
+
+        # 4. POLLIN when consume_input raises -> False.
+        pg_boom = _FakePg(s1.fileno(), boom=True)
+        assert sp.poll_socket_alive(poller, pg_boom) is False
+
+        # 5. POLLIN when status != OK or tx_status != IDLE -> False.
+        pg_bad = _FakePg(s1.fileno(), status=1)
+        assert sp.poll_socket_alive(poller, pg_bad) is False
+        pg_tx = _FakePg(s1.fileno(), status=0, tx_status=2)
+        assert sp.poll_socket_alive(poller, pg_tx) is False
+
+        # Drain the byte, then close peer -> EOF/POLLHUP evicts connection.
+        s1.recv(1)
+        s2.close()
+        pg_eof = _FakePg(s1.fileno(), status=1)
+        assert sp.poll_socket_alive(poller, pg_eof) is False
+    finally:
+        s1.close()
+        s2.close()
+
+    # Closed fd triggers POLLNVAL (_POLL_DEAD) -> False immediately.
+    dead_pg = _FakePg(s1.fileno())
+    assert sp.poll_socket_alive(poller, dead_pg) is False

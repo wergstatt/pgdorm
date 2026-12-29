@@ -4,6 +4,7 @@ import asyncio
 import importlib
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
@@ -226,6 +227,7 @@ async def test_send_pipeline_burst_suppresses_cancel_safe_error() -> None:
         channel_binding=False,
     )
     raw = _CancelBoomConn.__new__(_CancelBoomConn)
+    object.__setattr__(raw, "pgconn", SimpleNamespace(status=psycopg.pq.ConnStatus.BAD, socket=-1))
     conn = _dc.PgConnection(raw, hs, prep_mgr=_StubPrepMgr(), prepared_statements=False)
     with pytest.raises(asyncio.CancelledError):
         await conn._send_pipeline_burst([_wt.WireStmt(sql="SELECT 1")], [None], [], [])

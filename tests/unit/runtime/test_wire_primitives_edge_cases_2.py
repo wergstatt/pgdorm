@@ -430,6 +430,9 @@ async def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     class _FakeCopyConn(psycopg.AsyncConnection):
         def __init__(self, exc: BaseException | None) -> None:
             self._exc = exc
+            object.__setattr__(
+                self, "pgconn", SimpleNamespace(status=psycopg.pq.ConnStatus.BAD, socket=-1)
+            )
 
         @asynccontextmanager
         async def cursor(self) -> AsyncGenerator[object]:

@@ -131,34 +131,64 @@ async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB)
     finally:
         await pool.close()
 
-    # Also verify recovery when test_before_acquire=False (lazy eviction on dead socket).
+    # Also verify zero-RTT dead-socket eviction when test_before_acquire=False (default):
+    # warm 5 idle connections, terminate all 5 backends, and verify all operation types succeed
+    # immediately without any WireTransportError or retry.
+    lazy_size = 5
     lazy_pool = await pgd.Pool.connect(
         dorm_db.dsn,
-        max_size=1,
+        max_size=lazy_size,
         pool_mode=pgd.enums.PoolMode.DIRECT,
     )
     try:
-        old_pid = await lazy_pool.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
-        await dorm_db.scalar(
-            pgd.select_expr(
-                pgd.func("pg_terminate_backend", pgd.cast(old_pid, pgd.types.Int4), returns=bool)
+        lazy_barrier = asyncio.Barrier(lazy_size)
+
+        async def _warm_lazy_pid() -> int:
+            async with lazy_pool.transaction() as tx:
+                pid = await tx.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
+                await lazy_barrier.wait()
+                return pid
+
+        lazy_pids = set(await asyncio.gather(*(_warm_lazy_pid() for _ in range(lazy_size))))
+        assert len(lazy_pids) == lazy_size
+        assert lazy_pool.stats().connections_idle == lazy_size
+
+        for pid in lazy_pids:
+            terminated = await dorm_db.scalar(
+                pgd.select_expr(
+                    pgd.func("pg_terminate_backend", pgd.cast(pid, pgd.types.Int4), returns=bool)
+                )
             )
-        )
+            assert terminated is True
         await asyncio.sleep(0.05)
 
-        # Dead idle socket may raise or reconnect transparently; a retry always recovers.
-        recovered_pid: int | None = None
-        for _ in range(2):
-            try:
-                recovered_pid = await lazy_pool.scalar(
-                    pgd.select_expr(pgd.func("pg_backend_pid", returns=int))
-                )
-                break
-            except pgd.errors.PostgresError, RuntimeError:
-                continue
-        assert recovered_pid is not None
-        assert recovered_pid != old_pid
+        # Every operation path succeeds on the very first attempt with zero WireTransportError.
+        rows = await lazy_pool.all(pgd.select(Region).order_by(Region.code.asc()))
+        assert isinstance(rows, list)
+        ins = await lazy_pool.insert(Region(code="Z-REC", name="Recovered"))
+        assert ins.code == "Z-REC"
+        async with lazy_pool.pipeline() as pipe:
+            h_pid = pipe.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
+        assert h_pid.scalar() not in lazy_pids
+        streamed = [
+            chunk
+            async for chunk in lazy_pool.stream(pgd.select(Region).order_by(Region.code.asc()))
+        ]
+        assert any(r.code == "Z-REC" for chunk in streamed for r in chunk)
+        raw_json = await lazy_pool.json(pgd.select(Region).order_by(Region.code.asc()))
+        assert b"Z-REC" in raw_json
+        async with lazy_pool.transaction() as tx:
+            assert await tx.scalar(pgd.select_expr(pgd.lit(7))) == 7
+        assert lazy_pool.stats().connections_closed >= lazy_size
         assert lazy_pool.stats().connections_in_use == 0
+
+        # LISTEN / NOTIFY continues working alongside zero-RTT socket probing.
+        ch = pgd.Channel("pool_probe_ch", str)
+        async with lazy_pool.listen(ch) as listener:
+            await lazy_pool.notify(ch, "alive")
+            note = await listener.recv(timeout=2.0)
+            assert note is not None
+            assert note.payload == "alive"
     finally:
         await lazy_pool.close()
 

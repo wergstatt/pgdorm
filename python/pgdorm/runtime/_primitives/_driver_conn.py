@@ -32,6 +32,7 @@ from pgdorm.runtime._primitives._pg_loaders import (
     _extract_raw_json_rows,
     register_pgdorm_loaders,
 )
+from pgdorm.runtime._primitives._socket_probe import make_socket_poller, poll_socket_alive
 from pgdorm.runtime._primitives._wire_types import (
     BatchFlushSummary,
     ColumnDesc,
@@ -369,6 +370,7 @@ class PgConnection:
         "_in_flight",
         "_last_used_at",
         "_notify_buf",
+        "_poller",
         "_prep_mgr",
         "_prepared_enabled",
         "_queries_run",
@@ -397,6 +399,7 @@ class PgConnection:
         )
         self._bypass_sqls: set[str] = set()
         self._notify_buf: deque[RawNotification] = deque()
+        self._poller = make_socket_poller(conn.pgconn)
         self._created_at = self._last_used_at = time.monotonic()
         self._queries_run = 0
         self._closed = self._dirty_stream_mode = self._in_flight = self.poisoned = False
@@ -490,8 +493,12 @@ class PgConnection:
     def touch(self) -> None:
         self._last_used_at = time.monotonic()
 
+    def is_socket_alive(self) -> bool:
+        return not self.is_closed and poll_socket_alive(self._poller, self._conn.pgconn)
+
     def close(self) -> None:
         self._closed = True
+        self._poller = None
         pgconn = self._conn.pgconn
         if pgconn is not None:
             pgconn.finish()

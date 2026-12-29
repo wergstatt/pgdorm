@@ -445,7 +445,7 @@ class PoolEngine:
     async def _checkout_healthy_conn(self, bucket: LoopBucket) -> PgConnection:
         now = time.monotonic()
         while (conn := self._pop_idle_conn(bucket)) is not None:
-            if self._is_conn_expired(conn, now):
+            if self._is_conn_expired(conn, now) or not conn.is_socket_alive():
                 self._close_conn(conn)
                 continue
             if self._config.test_before_acquire and not await self._ping_conn(conn):
