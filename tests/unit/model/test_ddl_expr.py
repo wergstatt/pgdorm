@@ -500,11 +500,11 @@ def test_ddl_and_dml_same_precedence_parentheses_and_at_time_zone() -> None:
     assert to_ddl_sql(rhs_op.node) == "'pfx:' || (first_name || 'sfx')"
     assert "|| (first_name || $2)" in pgd.compile(pgd.select(Guest).columns(rhs_op)).sql
 
-    # 5. Same-precedence mixed operators keep left parentheses; associative `||` stays flat
+    # 5. Left-associative same-precedence chains stay flat (matching PostgreSQL evaluation order)
     mixed_left = Guest.email.regex(Guest.first_name).op(
         pgd.InfixOp("||", returns=str), pgd.lit("x")
     )
-    assert to_ddl_sql(mixed_left.node) == "(email ~ first_name) || 'x'"
-    assert "(email ~ first_name) || $1" in pgd.compile(pgd.select(Guest).columns(mixed_left)).sql
+    assert to_ddl_sql(mixed_left.node) == "email ~ first_name || 'x'"
+    assert "email ~ first_name || $1" in pgd.compile(pgd.select(Guest).columns(mixed_left)).sql
     flat_concat = Guest.first_name.concat(Guest.last_name).concat(Guest.email)
     assert to_ddl_sql(flat_concat.node) == "first_name || last_name || email"

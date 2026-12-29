@@ -45,7 +45,7 @@ from pgdorm.model._expr._ast import (
 from pgdorm.model._expr._errors import QueryBuildError
 from pgdorm.model._expr._idents import maybe_quote_ident, quote_ident, quote_literal
 from pgdorm.model._expr._lit_fmt import format_lit_node
-from pgdorm.model._expr._op_specs import ASSOC_BINOPS, BINOP_PREC, NON_ASSOC_BINOPS, Prec
+from pgdorm.model._expr._op_specs import BINOP_PREC, NON_ASSOC_BINOPS, Prec
 from pgdorm.model._expr._pg_values import PgType
 from pgdorm.model._expr._setting import ParamRefBase, WindowFrame
 
@@ -331,12 +331,7 @@ def _emit_unary(ctx: ExprRenderCtx, node: UnaryOpNode, parent_prec: int) -> str:
 
 def _emit_binary(ctx: ExprRenderCtx, node: BinaryOpNode, parent_prec: int) -> str:
     prec = BINOP_PREC.get(node.op, Prec.OTHER)
-    needs_left_paren = node.op in NON_ASSOC_BINOPS or (
-        isinstance(node.left, BinaryOpNode)
-        and BINOP_PREC.get(node.left.op, Prec.OTHER) == prec
-        and (node.left.op != node.op or node.op not in ASSOC_BINOPS)
-    )
-    left_prec = prec + 1 if needs_left_paren else prec
+    left_prec = prec + 1 if node.op in NON_ASSOC_BINOPS else prec
     lhs = render_expr_node(ctx, node.left, left_prec)
     rhs = render_expr_node(ctx, node.right, prec + 1)
     return maybe_paren(f"{lhs} {node.op} {rhs}", prec, parent_prec)

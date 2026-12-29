@@ -506,8 +506,8 @@ def test_domain_operator_receiver_runtime_checks_and_op_specs_single_source() ->
     writer_mod = importlib.import_module("pgdorm.query._compile._writer")
     assert render_mod.Prec is Prec
     assert render_mod.BINOP_PREC is BINOP_PREC
-    assert render_mod.ASSOC_BINOPS is ASSOC_BINOPS
     assert render_mod.NON_ASSOC_BINOPS is NON_ASSOC_BINOPS
+    assert {"+", "*", "||"} <= ASSOC_BINOPS
     assert issubclass(writer_mod.SqlWriter, render_mod.ExprRenderCtx)
     assert not hasattr(writer_mod, "_NODE_DISPATCH")
     assert {"=", "<>", "!=", "<", "<=", ">", ">="} <= NON_ASSOC_BINOPS
