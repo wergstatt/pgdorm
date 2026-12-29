@@ -86,25 +86,25 @@ def test_index_rejects_query_order_spec_invalid_items_and_bad_include() -> None:
             fn()
     for exc, match, cols, con in (
         (
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "does not accept OrderSpec",
             {"recorded_at": pgd.Col[str]},
             lambda c: (pgd.Index(c.recorded_at.desc()),),
         ),
         (
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "overlaps with index key",
             {"code": pgd.Col[str]},
             lambda c: (pgd.Index(c.code, include=(c.code,)),),
         ),
         (
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "duplicate include column",
             {"code": pgd.Col[str], "label": pgd.Col[str]},
             lambda c: (pgd.Index(c.code, include=(c.label, c.label)),),
         ),
         (
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "does not belong",
             {"code": pgd.Col[str]},
             lambda c: (pgd.Index(c.code, include=(Dormitory.name,)),),
@@ -161,7 +161,7 @@ def test_auto_ix_ident_opclasses_and_method_non_collision() -> None:
     assert long_ix[-6:].islower()
 
     with pytest.raises(
-        pgd.SchemaLintError,
+        pgd.errors.SchemaLintError,
         match=r"Duplicate index name.*columns=\(code\).*using=btree",
     ):
 
@@ -198,9 +198,9 @@ def test_collate_annotation_auto_ex_ident_and_unlogged_external_partition() -> N
 
     with pytest.raises(TypeError, match="Collate name must be a str"):
         Collate(123)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL collation"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid PostgreSQL collation"):
         Collate("C\0bad")
-    with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL collation"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid PostgreSQL collation"):
         Collate("en-US-x-icu")
 
     ex_id = auto_ex_ident("booking", "GIST", [("room_id", "="), ("during", "&&")], "active")
@@ -208,7 +208,9 @@ def test_collate_annotation_auto_ex_ident_and_unlogged_external_partition() -> N
     assert ex_id.startswith("ex__booking__")
     assert len(ex_id.encode("utf-8")) <= 63
 
-    with pytest.raises(pgd.SchemaLintError, match=r"unlogged=True.*ExternalPartition") as exc_info:
+    with pytest.raises(
+        pgd.errors.SchemaLintError, match=r"unlogged=True.*ExternalPartition"
+    ) as exc_info:
 
         class UnloggedExtPart(pgd.Table, schema="public", unlogged=True):
             unlogged_ext_part_id: pgd.Col[int] = pgd.pk()
@@ -451,7 +453,7 @@ def test_index_detail_formatting_and_mixed_expr_opclass_order_resolution() -> No
 
     # Duplicate index error surfaces opclasses, include, and where details from format_index_details
     with pytest.raises(
-        pgd.SchemaLintError,
+        pgd.errors.SchemaLintError,
         match=(
             r"Duplicate index name.*columns=\(code\).*using=btree.*"
             r"opclasses=\('varchar_pattern_ops',\).*include=\(label\).*where='active'"
@@ -525,7 +527,7 @@ def test_constraint_and_index_lint_invariants(
     constraints_fn: Callable[[Any], tuple[Any, ...]],
     match_pat: str,
 ) -> None:
-    with pytest.raises(pgd.SchemaLintError, match=match_pat):
+    with pytest.raises(pgd.errors.SchemaLintError, match=match_pat):
 
         class ConstraintLintProbe(pgd.Table, schema="public"):
             constraint_lint_probe_id: pgd.Col[int] = pgd.pk()
@@ -684,7 +686,7 @@ def test_runtime_inline_index_methods_exclude_exts_ndims_and_logical_fk_btree_ru
     assert ExtPartExtProbe.__pg_extensions__ == (TIMESCALEDB,)
 
     # 2D arrays register ck_<table>_<col>_ndims (unlike 1D arrays above); 63-byte collision fails.
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate constraint name"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Duplicate constraint name"):
 
         class Arr2dCollision(pgd.Table, schema="ext"):
             arr2d_collision_id: pgd.Col[int] = pgd.pk()

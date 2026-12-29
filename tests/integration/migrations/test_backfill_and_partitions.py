@@ -232,7 +232,7 @@ async def test_backfill_batches_retries_55p03_without_skipping_rows(pg_db: TestD
     blocker2 = asyncio.create_task(_hold_long_lock())
     await lock2.wait()
     try:
-        with pytest.raises(pgd.LockNotAvailableError):
+        with pytest.raises(pgd.errors.LockNotAvailableError):
             await pgdm.backfill_batches(
                 pg_db,
                 Region,
@@ -356,11 +356,11 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(
     assert "MODULUS 2, REMAINDER 0" in sql_hash
 
     # Cross-schema and missing-partition mismatches fail closed without false matches
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pg_db.detach_partition(Region, "core.no_such_part", concurrently=True)
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pg_db.detach_partition(DoorEvent, "core.door_event_2026_05", concurrently=True)
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pg_db.detach_partition(DoorEvent, "security.no_such_part", concurrently=True)
 
     # Concurrent detach (schema-qualified string) -> re-attach -> synchronous detach -> re-attach
@@ -391,7 +391,7 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(
                 pgd.TxOptions(isolation=pgd.enums.IsolationLevel.REPEATABLE_READ)
             ) as tx:
                 await tx.all(pgd.select(DoorEvent))
-                with pytest.raises(pgd.QueryCanceledError):
+                with pytest.raises(pgd.errors.QueryCanceledError):
                     await timeout_pool.detach_partition(
                         DoorEvent, "door_event_2026_05", concurrently=True
                     )
@@ -410,7 +410,7 @@ async def test_partition_bounds_attach_detach_and_finalize_auto_resume(
     )
     assert sql_def.endswith("DEFAULT")
     # PG rejects CONCURRENTLY when a DEFAULT partition exists (55000); synchronous detach succeeds.
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pg_db.detach_partition(DoorEvent, DoorEventDefault, concurrently=True)
     det_cls = await pg_db.detach_partition(DoorEvent, DoorEventDefault, concurrently=False)
     assert det_cls.endswith("security.door_event_default")
@@ -570,13 +570,17 @@ async def test_append_only_trigger_enforces_immutability_and_drops_cleanly(
 
     # INSERT succeeds; UPDATE and DELETE fail with P0001 and our custom message
     inserted = await pg_db.insert(Region(code="IMM", name="Immutable"))
-    with pytest.raises(pgd.PostgresError, match="append-only; mutations are forbidden") as upd_exc:
+    with pytest.raises(
+        pgd.errors.PostgresError, match="append-only; mutations are forbidden"
+    ) as upd_exc:
         await pg_db.execute(
             pgd.update(Region).where(Region.region_id == inserted.region_id).set(name="Tampered")
         )
     assert upd_exc.value.sqlstate == "P0001"
 
-    with pytest.raises(pgd.PostgresError, match="append-only; mutations are forbidden") as del_exc:
+    with pytest.raises(
+        pgd.errors.PostgresError, match="append-only; mutations are forbidden"
+    ) as del_exc:
         await pg_db.execute(pgd.delete(Region).where(Region.region_id == inserted.region_id))
     assert del_exc.value.sqlstate == "P0001"
 

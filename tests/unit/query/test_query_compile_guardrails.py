@@ -65,7 +65,7 @@ _BAD_TBL_AS_CTE: Any = Region
         ),
         pytest.param(
             lambda: pgd.cte("c", _BAD_DELETE),
-            pgd.QueryBuildError,
+            pgd.errors.QueryBuildError,
             "returning",
             id="write-cte-missing-returning",
         ),
@@ -143,7 +143,7 @@ def test_expr_and_statement_guardrails(
     [
         pytest.param(
             lambda: pgd.select(Dormitory).join(Region, via=(Dormitory.region_id, Region.region_id)),
-            pgd.JoinLintError,
+            pgd.errors.JoinLintError,
             "single table",
             id="via-multi-table",
         ),
@@ -155,13 +155,13 @@ def test_expr_and_statement_guardrails(
         ),
         pytest.param(
             lambda: pgd.select(Dormitory).join(Region, via=Dormitory.name),
-            pgd.JoinLintError,
+            pgd.errors.JoinLintError,
             "No foreign key matching",
             id="via-non-fk-col",
         ),
         pytest.param(
             lambda: pgd.select(Dormitory).join(_REG_ALIAS, via=Dormitory.name),
-            pgd.JoinLintError,
+            pgd.errors.JoinLintError,
             "No foreign key matching",
             id="aliased-non-fk-rejected",
         ),
@@ -169,31 +169,31 @@ def test_expr_and_statement_guardrails(
             lambda: pgd.select(Dormitory).join(
                 _REG_ALIAS, via=Dormitory.region_id, require_using=True
             ),
-            pgd.JoinLintError,
+            pgd.errors.JoinLintError,
             "cannot use USING",
             id="aliased-require-using",
         ),
         pytest.param(
             lambda: pgd.compile(pgd.select(Guest).join(GuestReviewArchive)),
-            pgd.JoinLintError,
+            pgd.errors.JoinLintError,
             "unindexed FK",
             id="unindexed-fk-lint",
         ),
         pytest.param(
             lambda: pgd.select(Room).join(Dormitory).join(DoorEvent),
-            pgd.JoinLintError,
+            pgd.errors.JoinLintError,
             r"ambiguous join.*door_event\(room_id\) -> room\(room_id\)",
             id="ambiguous-reverse-fk",
         ),
         pytest.param(
             lambda: pgd.select(Region).join(SecurityShift),
-            pgd.JoinLintError,
+            pgd.errors.JoinLintError,
             "No foreign key relationship",
             id="unrelated-tables",
         ),
         pytest.param(
             lambda: pgd.select(Region).join(_BAD_CTE_AS_TBL),
-            pgd.QueryBuildError,
+            pgd.errors.QueryBuildError,
             "requires on=<predicate> or kind=JoinKind.CROSS",
             id="join-cte-requires-predicate",
         ),
@@ -227,13 +227,13 @@ def test_expr_and_statement_guardrails(
         ),
         pytest.param(
             lambda: pgd.compile(pgd.with_(_CTE_REGION, query=pgd.select(_CTE_REGION))),
-            pgd.QueryBuildError,
+            pgd.errors.QueryBuildError,
             r"requires \.columns\(",
             id="select-cte-requires-columns",
         ),
         pytest.param(
             lambda: pgd.select(Dormitory).join(Region, via=Region.region_id),
-            pgd.JoinLintError,
+            pgd.errors.JoinLintError,
             r"expects the child FK column.*try omitting via= or passing via=dormitory\.region_id",
             id="via-parent-pk-hint",
         ),
@@ -267,7 +267,7 @@ def test_fk_index_lint_checks_pk_unique_partial_and_column_unique(
         auto_index=False,
     )
     monkeypatch.setattr(Room, "__pg_resolved_fks__", (fk_unindexed_1col,))
-    with pytest.raises(pgd.JoinLintError, match="unindexed FK"):
+    with pytest.raises(pgd.errors.JoinLintError, match="unindexed FK"):
         pgd.compile(pgd.select(Guest).join(Room))
 
     # 2. Exact-length Unique(dormitory_id, number) satisfies auto_index=False composite FK:
@@ -292,7 +292,7 @@ def test_fk_index_lint_checks_pk_unique_partial_and_column_unique(
         auto_index=False,
     )
     monkeypatch.setattr(Room, "__pg_resolved_fks__", (fk_partial_only,))
-    with pytest.raises(pgd.JoinLintError, match="unindexed FK"):
+    with pytest.raises(pgd.errors.JoinLintError, match="unindexed FK"):
         pgd.compile(pgd.select(Guest).join(Room))
 
     # 4. Composite FK starting with a 1-col unique=True column (Guest.email) is NOT fully indexed:
@@ -305,7 +305,7 @@ def test_fk_index_lint_checks_pk_unique_partial_and_column_unique(
         auto_index=False,
     )
     monkeypatch.setattr(Guest, "__pg_resolved_fks__", (fk_comp_with_unique_lead,))
-    with pytest.raises(pgd.JoinLintError, match="unindexed FK"):
+    with pytest.raises(pgd.errors.JoinLintError, match="unindexed FK"):
         pgd.compile(pgd.select(Region).join(Guest))
 
 
@@ -324,7 +324,7 @@ def test_multi_hop_using_collision_falls_back_to_on() -> None:
     sql_on = pgd.compile(q_on).sql
     assert "JOIN ops.task ON room.room_id = task.room_id" in sql_on
 
-    with pytest.raises(pgd.JoinLintError, match=r"JoinLint\(require_using=True\)"):
+    with pytest.raises(pgd.errors.JoinLintError, match=r"JoinLint\(require_using=True\)"):
         (
             pgd.select(Room)
             .join(RoomAssignment, on=Room.room_id == RoomAssignment.room_id)
@@ -335,15 +335,15 @@ def test_multi_hop_using_collision_falls_back_to_on() -> None:
 def test_multi_arg_select_raises_guided_query_build_error() -> None:
     multi_select: Any = pgd.select
     with pytest.raises(
-        pgd.QueryBuildError,
+        pgd.errors.QueryBuildError,
         match=r"pg\.select\(Guest\)\.columns\(Guest\.email, Guest\.first_name\)",
     ):
         multi_select(Guest.email, Guest.first_name)
 
-    with pytest.raises(pgd.QueryBuildError, match=r"pg\.select_expr"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"pg\.select_expr"):
         multi_select(Guest.email, pgd.func("upper", Guest.first_name))
 
-    with pytest.raises(pgd.QueryBuildError, match=r"pg\.select_expr"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"pg\.select_expr"):
         multi_select(Guest, Booking)
 
 
@@ -359,7 +359,7 @@ def test_query_guardrails_sti_merge_and_subquery_ctes() -> None:
     assert "payment_method_type_id" in merge_sti.sql
 
     # Explicit on= with require_using=True raises JoinLintError.
-    with pytest.raises(pgd.JoinLintError, match=r"require_using=True"):
+    with pytest.raises(pgd.errors.JoinLintError, match=r"require_using=True"):
         pgd.select(Room).join(
             Dormitory, on=Room.dormitory_id == Dormitory.dormitory_id, require_using=True
         )
@@ -434,7 +434,7 @@ def test_query_dx_hints_for_compile_attr_and_insert_bulk_rows() -> None:
     assert "unnest(" in pgd.compile(ins_sti_many).sql
 
     # Empty & non-row sequence guardrails on pgd.insert(rows)
-    with pytest.raises(pgd.QueryBuildError, match="cannot infer target table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot infer target table"):
         pgd.insert([])
     with pytest.raises(TypeError, match="expects a sequence of Table or Create"):
         pgd.insert(["not-a-row"])  # ty: ignore[no-matching-overload]
@@ -471,14 +471,14 @@ def test_logical_fk_auto_joins_include_and_join_lint() -> None:
     assert "JOIN legacy.legacy_customer USING (legacy_customer_id)" in q_using.sql
 
     # Multiple logical FKs require via= disambiguation
-    with pytest.raises(pgd.JoinLintError, match="ambiguous join"):
+    with pytest.raises(pgd.errors.JoinLintError, match="ambiguous join"):
         pgd.select(ExternalOrder).join(AuthUser)
     q_via = pgd.compile(pgd.select(ExternalOrder).join(AuthUser, via=ExternalOrder.auth_user_id))
     assert "ON external_order.auth_user_id = auth_user.id" in q_via.sql
 
     # Unindexed logical_fk (auto_index=False) trips JoinLintError unless allow_seq_scan is set
     unindexed = pgd.select(AuthUser).join(ExternalOrder, via=ExternalOrder.approver_auth_user_code)
-    with pytest.raises(pgd.JoinLintError, match="unindexed FK"):
+    with pytest.raises(pgd.errors.JoinLintError, match="unindexed FK"):
         pgd.compile(unindexed)
     assert (
         "ON auth_user.code = external_order.approver_auth_user_code"

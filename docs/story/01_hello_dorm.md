@@ -123,7 +123,7 @@ async def look_up(pool: pgd.Pool, guest_id: int) -> None:
 **What just happened**
 
 - `.where(Guest.guest_id == guest_id)` is ordinary Python comparison syntax that compiles into a parameterised `WHERE "guest_id" = $1`. Values travel separately from the SQL text, so there's no string concatenation and no SQL injection.
-- `pool.pipeline()` batches both `SELECT` queries into one round trip; `h_found.one()` enforces "exactly one row" (raising `pgd.NoResultError` when nothing matches), while `next(iter(h_missing.all()), None)` handles an expected miss. Outside a pipeline, `pool.one_or_none(...)` returns `Guest | None` directly.
+- `pool.pipeline()` batches both `SELECT` queries into one round trip; `h_found.one()` enforces "exactly one row" (raising `pgd.errors.NoResultError` when nothing matches), while `next(iter(h_missing.all()), None)` handles an expected miss. Outside a pipeline, `pool.one_or_none(...)` returns `Guest | None` directly.
 
 ## 4. Upgrade, then check out
 

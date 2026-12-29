@@ -31,18 +31,18 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
         (r"left column .* does not belong to Guest", ((StageGuestFeed.email, Guest.email),)),
         (r"right column .* does not belong to source table", ((Guest.email, Region.code),)),
     ):
-        with pytest.raises(pgd.QueryBuildError, match=match):
+        with pytest.raises(pgd.errors.QueryBuildError, match=match):
             pgd.merge(Guest).using(StageGuestFeed).on(*cols)
-    with pytest.raises(pgd.QueryBuildError, match="at least one WHEN clause"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one WHEN clause"):
         pgd.compile(pgd.merge(Guest).using(StageGuestFeed).on(Guest.email))
 
     # 0-arg returning() rejected
-    with pytest.raises(pgd.QueryBuildError, match="requires a Table or at least one"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires a Table or at least one"):
         pgd.insert(Guest).returning()
 
     # Double Insert.values() rejected
     g = Guest(email="a@dorm.pt", first_name="A", last_name="B")
-    with pytest.raises(pgd.QueryBuildError, match="already been called"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="already been called"):
         pgd.insert(Guest).values(g).values(g)
 
     # Row/DTO insert & update entrypoints: pg.insert(row | Create[T]) & pg.update(Patch[T])
@@ -112,7 +112,7 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
         pgd.update(Guest).set(peanut_points=0).fold((), lambda q, p: q.where(p)),
         pgd.delete(Guest).fold((), lambda q, p: q.where(p)),
     ):
-        with pytest.raises(pgd.UnsafeDmlError):
+        with pytest.raises(pgd.errors.UnsafeDmlError):
             pgd.compile(stmt)
 
     # Python-type casting (Expr.cast & pg.cast)
@@ -125,9 +125,9 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     assert "cast($1 AS INTEGER)" in pgd.compile(pgd.select_expr(c3)).sql
     c4 = Guest.email.cast(Annotated[str, pgd.CustomType(pg_type="citext")])
     assert "cast(email AS citext)" in pgd.compile(pgd.select(Guest).columns(c4)).sql
-    with pytest.raises(pgd.QueryBuildError, match="do not pass returns="):
+    with pytest.raises(pgd.errors.QueryBuildError, match="do not pass returns="):
         Guest.peanut_points.cast(Decimal, returns=Decimal)  # ty: ignore[no-matching-overload]
-    with pytest.raises(pgd.QueryBuildError, match="requires returns="):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires returns="):
         Guest.peanut_points.cast("text")  # ty: ignore[unresolved-reference]
 
     # List-free & auto-ASC window / aggregate ordering

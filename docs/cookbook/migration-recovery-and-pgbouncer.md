@@ -118,7 +118,7 @@ When `CREATE [UNIQUE] INDEX CONCURRENTLY` aborts midway (e.g., on duplicate rows
 ### Operator recovery procedure
 
 1. **Detect**: Run `pgdorm drift` (`await app.check_drift(pool)`). Any invalid index appears in `drift.invalid_indexes` as `(table, index_name)` and blocks unsafe syncs with `pgdm.DriftError`.
-2. **Fix the root cause** (for example, deduplicate colliding rows if a unique index build failed with `pgd.UniqueViolationError`).
+2. **Fix the root cause** (for example, deduplicate colliding rows if a unique index build failed with `pgd.errors.UniqueViolationError`).
 3. **Retry `MigrationApp.upgrade()` (Mode B) or `MigrationApp.sync(allow_drift=True)` (Mode A)**:
    - Before executing a concurrent `CreateIndex` / `AddUnique` step, `pgdorm.migrate` queries `pg_index.indisvalid`.
    - If an `INVALID` index with that name exists, `pgdorm.migrate` automatically executes `DROP INDEX CONCURRENTLY` and rebuilds a valid index in place.
@@ -154,7 +154,7 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
 
     with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
         # Step 1: CREATE UNIQUE INDEX CONCURRENTLY fails on duplicates -> leaves an INVALID index.
-        with pytest.raises(pgd.UniqueViolationError):
+        with pytest.raises(pgd.errors.UniqueViolationError):
             await app.upgrade(pg_db)
 
         drift = await app.check_drift(pg_db)
@@ -182,7 +182,7 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
         assert (await app.check_drift(pg_db)).invalid_indexes == ()
 
         # Uniqueness is genuinely enforced by the rebuilt valid index.
-        with pytest.raises(pgd.UniqueViolationError):
+        with pytest.raises(pgd.errors.UniqueViolationError):
             await pg_db.execute(pgd.insert(Region).values(Region(code="R3", name="Savanna")))
 
         # Step 3: re-applying CreateIndex on an already-VALID index is an idempotent no-op.
@@ -204,7 +204,7 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
             pgd.insert(Region).values(Region(code="R5", name="Delta", parent_region_id=1))
         )
         broken_parent_idx = "ix_region_parent_broken"
-        with pytest.raises(pgd.UniqueViolationError):
+        with pytest.raises(pgd.errors.UniqueViolationError):
             await pgdm.apply_ddl(
                 pg_db,
                 pgdm.CreateIndex(

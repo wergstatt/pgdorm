@@ -213,7 +213,7 @@ async def isolated_db(
                     admin, dsn, f"pgdorm_iso_{suffix}", cfg, template=template
                 ) as db:
                     yield db
-            except pgd.InsufficientPrivilegeError:
+            except pgd.errors.InsufficientPrivilegeError:
                 pass
             else:
                 return

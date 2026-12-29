@@ -154,7 +154,7 @@ async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB)
                     pgd.select_expr(pgd.func("pg_backend_pid", returns=int))
                 )
                 break
-            except pgd.PostgresError, RuntimeError:
+            except pgd.errors.PostgresError, RuntimeError:
                 continue
         assert recovered_pid is not None
         assert recovered_pid != old_pid

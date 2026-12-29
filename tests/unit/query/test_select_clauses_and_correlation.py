@@ -83,19 +83,19 @@ def test_select_except_projection_and_validation() -> None:
     assert "summary" not in q_cti.sql
     assert "cleaning_task.task_id" in q_cti.sql or "task_id" in q_cti.sql
 
-    with pytest.raises(pgd.QueryBuildError, match="requires a Table or TypeTable source"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires a Table or TypeTable source"):
         pgd.select_expr(pgd.lit(1)).select_except(Region.code)
 
-    with pytest.raises(pgd.QueryBuildError, match="expects column references"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="expects column references"):
         pgd.select(Region).select_except("code")
 
-    with pytest.raises(pgd.QueryBuildError, match="does not belong to Region"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not belong to Region"):
         pgd.select(Region).select_except(Guest.email)
 
-    with pytest.raises(pgd.QueryBuildError, match="does not belong to Region"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not belong to Region"):
         pgd.select(Region).select_except(Dormitory.name)
 
-    with pytest.raises(pgd.QueryBuildError, match="excluded all columns"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="excluded all columns"):
         pgd.select(Region).select_except(
             Region.region_id,
             Region.code,
@@ -163,25 +163,25 @@ def test_pipe_handle_one_or_none() -> None:
 
     many: PipeHandle[int] = PipeHandle()
     many._resolve([1, 2], 2)
-    with pytest.raises(pgd.MultipleResultsError, match="Expected at most 1 row, got 2"):
+    with pytest.raises(pgd.errors.MultipleResultsError, match="Expected at most 1 row, got 2"):
         many.one_or_none()
 
 
 def test_seek_after_and_seek_before_sql_and_errors() -> None:
-    with pytest.raises(pgd.QueryBuildError, match=r"requires \.order_by"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires \.order_by"):
         pgd.select(Guest).seek_after(1)
-    with pytest.raises(pgd.QueryBuildError, match="expects 2 cursor value"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="expects 2 cursor value"):
         pgd.select(Guest).order_by(Guest.last_name.asc(), Guest.guest_id.asc()).seek_after("A")
-    with pytest.raises(pgd.QueryBuildError, match="only supports column ORDER BY"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="only supports column ORDER BY"):
         pgd.select(Guest).order_by((Guest.peanut_points + 1).asc()).seek_after(1)
     cte = pgd.cte("g_cte", pgd.select(Guest).columns(Guest.guest_id))
-    with pytest.raises(pgd.QueryBuildError, match="could not resolve ORDER BY column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="could not resolve ORDER BY column"):
         pgd.select(cte).columns(cte[Guest.guest_id]).order_by(Guest.guest_id.asc()).seek_after(1)
     with pytest.raises(
-        pgd.QueryBuildError, match="requires explicit nulls_first=True or nulls_last=True"
+        pgd.errors.QueryBuildError, match="requires explicit nulls_first=True or nulls_last=True"
     ):
         pgd.select(Guest).order_by(Guest.country.asc(), Guest.guest_id.asc()).seek_after("PT", 1)
-    with pytest.raises(pgd.QueryBuildError, match="cannot be None"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot be None"):
         pgd.select(Guest).order_by(Guest.guest_id.asc()).seek_after(None)
 
     # Single non-null column
@@ -278,13 +278,15 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
         .seek_after(None, 3)
     )
     assert "WHERE country IS NULL AND guest_id > $1" in pgd.compile(q_nl_none).sql
-    with pytest.raises(pgd.QueryBuildError, match="unique tie-breaker"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="unique tie-breaker"):
         pgd.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(None)
-    with pytest.raises(pgd.QueryBuildError, match="Cannot seek past NULL on terminal ORDER BY"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match="Cannot seek past NULL on terminal ORDER BY"
+    ):
         pgd.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(
             None, allow_non_unique_reason="terminal NULL guard check"
         )
-    with pytest.raises(pgd.QueryBuildError, match=r"cannot bind pg\.param"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"cannot bind pg\.param"):
         pgd.select(Guest).order_by(Guest.country.asc(nulls_last=True)).seek_after(
             pgd.param("c", str), allow_non_unique_reason="nullable param guard check"
         )
@@ -403,11 +405,11 @@ def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset()
 
     # Duplicate distinct CTE name across nested WithQuery & unbound CTEs raises QueryBuildError
     c1_dup = pgd.cte("c1", pgd.select(Room).columns(Room.floor))
-    with pytest.raises(pgd.QueryBuildError, match="Duplicate CTE name 'c1'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Duplicate CTE name 'c1'"):
         pgd.compile(
             pgd.with_(c1, query=pgd.with_(c1_dup, query=pgd.select(c1).columns(c1.col("room_id"))))
         )
-    with pytest.raises(pgd.QueryBuildError, match="Duplicate CTE name 'c1'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Duplicate CTE name 'c1'"):
         pgd.compile(pgd.with_(c1, query=pgd.select(c1_dup).columns(c1_dup.col("floor"))))
     same_nested = pgd.compile(
         pgd.with_(c1, query=pgd.with_(c1, query=pgd.select(c1).columns(c1.col("room_id"))))

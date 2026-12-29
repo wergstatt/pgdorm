@@ -113,22 +113,22 @@ async def demonstrate_typed_error_contracts(pool: pgd.Pool, dorm: Dormitory) -> 
                 )
             )
         )
-    except pgd.NotNullViolationError as exc:
-        assert isinstance(exc, pgd.IntegrityError)
+    except pgd.errors.NotNullViolationError as exc:
+        assert isinstance(exc, pgd.errors.IntegrityError)
         print(f"not-null caught: {type(exc).__name__} ({exc.sqlstate})")
         # => not-null caught: NotNullViolationError (23502)
 
     # 2. MultipleResultsError when .one() receives more than one row.
     try:
         await pool.one(pgd.select(Room).order_by(Room.room_id.asc()))
-    except pgd.MultipleResultsError:
+    except pgd.errors.MultipleResultsError:
         print("cardinality caught: MultipleResultsError")
         # => cardinality caught: MultipleResultsError
 
     # 3. QueryBuildError when an invalid query shape is constructed before touching the wire.
     try:
         pgd.grouping_sets()
-    except pgd.QueryBuildError:
+    except pgd.errors.QueryBuildError:
         print("query build caught: QueryBuildError")
         # => query build caught: QueryBuildError
 
@@ -136,16 +136,16 @@ async def demonstrate_typed_error_contracts(pool: pgd.Pool, dorm: Dormitory) -> 
     try:
         pgd.Registry(Guest).freeze()
         pgd.Registry(pgd.Table)
-    except pgd.SchemaLintError:
+    except pgd.errors.SchemaLintError:
         print("schema lint caught: SchemaLintError")
         # => schema lint caught: SchemaLintError
 
     # 5. Compile INET/CIDR/Interval/LIKE escaping and verify PgInfinity & typed error hierarchy.
-    assert issubclass(pgd.DatumVersionMismatchError, pgd.PostgresError)
-    assert issubclass(pgd.InFailedSqlTransactionError, pgd.PostgresError)
-    assert issubclass(pgd.OnCommitError, (pgd.PgdormError, ExceptionGroup))
-    assert issubclass(pgd.OutcomeUnknownError, pgd.PgdormError)
-    assert issubclass(pgd.WireTimeoutError, pgd.PgdormError)
+    assert issubclass(pgd.errors.DatumVersionMismatchError, pgd.errors.PostgresError)
+    assert issubclass(pgd.errors.InFailedSqlTransactionError, pgd.errors.PostgresError)
+    assert issubclass(pgd.errors.OnCommitError, (pgd.errors.PgdormError, ExceptionGroup))
+    assert issubclass(pgd.errors.OutcomeUnknownError, pgd.errors.PgdormError)
+    assert issubclass(pgd.errors.WireTimeoutError, pgd.errors.PgdormError)
     assert pgd.Interval(months=1, days=15).months == 1
     assert pgd.escape_like("100%_vip") == r"100\%\_vip"
     assert date(2026, 1, 1) < pgd.enums.PgInfinity.POSITIVE

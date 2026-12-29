@@ -199,7 +199,7 @@ async def test_online_set_not_null_is_idempotent_when_already_validated(
             """
         ),
     )
-    with pytest.raises(pgd.PostgresError) as exc_info:
+    with pytest.raises(pgd.errors.PostgresError) as exc_info:
         await pgdm.apply_ddl(
             pg_db,
             pgdm.SetNotNull(table="unval_item", column="label"),

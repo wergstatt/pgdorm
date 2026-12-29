@@ -190,7 +190,7 @@ async def test_tx_shortcuts_batch_insert_optimistic_update_and_delete_into(
 
         updated = await tx.update(note, pgd.Patch(FrontDeskNote, message="v2"))
         assert updated.message == "v2"
-        with pytest.raises(pgd.OptimisticLockError):
+        with pytest.raises(pgd.errors.OptimisticLockError):
             await tx.update(note, pgd.Patch(FrontDeskNote, message="stale"))
 
         deleted = await tx.delete(inserted[0], into=_DeletedRegionDto)

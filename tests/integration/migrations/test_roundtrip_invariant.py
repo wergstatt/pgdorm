@@ -234,10 +234,10 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
 
     # Append-only trigger installed by the rendered migration rejects UPDATE and DELETE live.
     assert isinstance(reg_id, int)
-    with pytest.raises(pgd.PostgresError, match="append-only"):
+    with pytest.raises(pgd.errors.PostgresError, match="append-only"):
         await pg_db.execute(
             pgd.update(Region).set(name="Tampered").where(Region.region_id == reg_id)
         )
-    with pytest.raises(pgd.PostgresError, match="append-only"):
+    with pytest.raises(pgd.errors.PostgresError, match="append-only"):
         await pg_db.execute(pgd.delete(Region).where(Region.region_id == reg_id))
     assert await pg_db.scalar(pgd.select(Dormitory).columns(Dormitory.name)) == "North Trunk Hall"

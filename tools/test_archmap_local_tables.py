@@ -44,10 +44,10 @@ import pytest
 import pgdorm as pgd
 
 def test_bad() -> None:
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         class Bad(pgd.Table):
             x: pgd.Col[int]
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         types.new_class("AlsoBad", (pgd.Table,))
 
 def test_built() -> None:
@@ -80,7 +80,7 @@ import pytest
 import pgdorm as pgd
 
 def test_masked() -> None:
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         class Masked(pgd.Table):
             masked_id: pgd.Col[int] = pgd.pk()
         do_work(Masked)
@@ -97,7 +97,7 @@ async def test_clean_guardrail() -> None:
     class GuardTable(pgd.Table):
         guard_table_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         pgd.Registry(GuardTable).freeze()
 """
     assert count_local_tables(clean_src) == 0
@@ -116,7 +116,7 @@ def test_no_raises() -> None:
 def test_multi_stmt_raises_only() -> None:
     class AlsoCounted(pgd.Table):
         also_counted_id: pgd.Col[int] = pgd.pk()
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         step_one(AlsoCounted)
         step_two(AlsoCounted)
 """

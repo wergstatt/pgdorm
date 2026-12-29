@@ -38,7 +38,7 @@ async def test_sti_variant_enforces_unique_index_in_postgres(pg_db: TestDB) -> N
 
     await pg_db.create_all(StiUniqueKindType, StiUniqueRoot)
     await pg_db.execute(pgd.insert(StiUniqueAlpha).values(StiUniqueAlpha(tag="dup")))
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pg_db.execute(pgd.insert(StiUniqueAlpha).values(StiUniqueAlpha(tag="dup")))
 
 
@@ -58,7 +58,7 @@ async def test_sti_variant_enforces_max_len_and_numeric_precision_in_postgres(
         price: Col[Annotated[Decimal, pgd.Numeric(6, 2)]] = pgd.col()
 
     await pg_db.create_all(StiModKindType, StiModRoot)
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pg_db.execute(
             pgd.insert(StiModAlpha).values(
                 StiModAlpha(short_code="WAY_LONGER_THAN_FOUR", price=Decimal("1234567.8901"))
@@ -83,7 +83,7 @@ async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db
             MixinConsumer(mixin_lookup_type_id=MixinLookupType.PRIMARY)
         )
     )
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pg_db.drop_all(MixinLookupType, cascade=False)
 
     class BadKeywordMixin(pgd.Table, abstract=True, schema=pg_db.schema):
@@ -91,7 +91,7 @@ async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db
         species_type_id: Col[Species]
         maybe_uniq: Col[str | None] = pgd.col(unique=True, default=None)
 
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class BadKeywordConsumer(BadKeywordMixin):
             bad_keyword_consumer_id: Col[int] = pgd.pk()
@@ -101,7 +101,7 @@ async def test_abstract_mixin_enforces_auto_type_table_fk_and_column_lints(pg_db
 async def test_sti_variants_reject_mismatched_discriminator_values(
     pg_db: TestDB,
 ) -> None:
-    with pytest.raises((ValueError, pgd.SchemaLintError)):
+    with pytest.raises((ValueError, pgd.errors.SchemaLintError)):
         CardPayment(
             booking_id=1,
             amount=Decimal("10.00"),
@@ -109,7 +109,7 @@ async def test_sti_variants_reject_mismatched_discriminator_values(
             payment_method_type_id=PaymentMethod.VOUCHER,  # ty: ignore[unknown-argument]
         )
 
-    with pytest.raises((ValueError, pgd.SchemaLintError)):
+    with pytest.raises((ValueError, pgd.errors.SchemaLintError)):
         CleaningTask(
             room_id=1,
             summary="clean",
@@ -132,7 +132,7 @@ async def test_sti_variants_reject_mismatched_discriminator_values(
         opt_b: Col[str | None] = pgd.col(default=None)
 
     await pg_db.create_all(LooseKindType, LooseRoot)
-    with pytest.raises((ValueError, pgd.SchemaLintError)):
+    with pytest.raises((ValueError, pgd.errors.SchemaLintError)):
         LooseFirst(
             note="spoofed",
             loose_kind_type_id=LooseKindType.SECOND,  # ty: ignore[unknown-argument]
@@ -169,12 +169,12 @@ async def test_registry_freeze_blocks_late_sti_variant_and_table_rejects_duplica
         alpha_col: Col[str]
 
     pgd.Registry(FreezeKindType, FreezeRoot).freeze()
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class FreezeBeta(FreezeRoot, variant=FreezeKindType.BETA):
             beta_col: Col[str]
 
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class DualDiscriminatorTable(pgd.Table, schema=pg_db.schema):
             dual_discriminator_table_id: Col[int] = pgd.pk()
@@ -254,13 +254,13 @@ async def test_composite_fk_subtype_exclusivity_and_floordiv_in_postgres(pg_db: 
     assert msg.entry_type_id is EntryType.MESSAGE
 
     # 1. Wrong subtype rejected by composite FK
-    with pytest.raises(pgd.ForeignKeyViolationError):
+    with pytest.raises(pgd.errors.ForeignKeyViolationError):
         await pg_db.execute(
             pgd.insert(Message).values(Message(entry_id=cmt_entry.entry_id, body="Wrong subtype"))
         )
 
     # 2. Mutating parent entry_type_id rejected by composite FK
-    with pytest.raises(pgd.ForeignKeyViolationError):
+    with pytest.raises(pgd.errors.ForeignKeyViolationError):
         await pg_db.execute(
             pgd.update(Entry)
             .set(entry_type_id=EntryType.COMMENT)
@@ -268,7 +268,7 @@ async def test_composite_fk_subtype_exclusivity_and_floordiv_in_postgres(pg_db: 
         )
 
     # 3. Duplicate 1:1 child rejected by composite UNIQUE
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pg_db.execute(
             pgd.insert(Message).values(Message(entry_id=msg_entry.entry_id, body="Duplicate child"))
         )

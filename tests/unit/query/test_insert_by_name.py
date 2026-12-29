@@ -288,7 +288,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     assert "INSERT INTO desk.guest (" in typed_many.sql
 
 
-_Q = pgd.QueryBuildError
+_Q = pgd.errors.QueryBuildError
 _T = TypeError
 _BN_DTO = GuestDto(email="a@herd.org", first_name="Alpha", last_name="Herd")
 _BN_DUCK = DuckBaseModel(email="b@herd.org", first_name="Two", last_name="Herd")

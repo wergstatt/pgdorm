@@ -54,7 +54,7 @@ async def test_live_rename_constraint_and_index_convergence(pg_db: TestDB) -> No
 
     # Verify Error.matches against a real PG 18 UniqueViolationError.
     await pg_db.insert(Region(code="EU", name="Europe"))
-    with pytest.raises(pgd.UniqueViolationError) as exc_info:
+    with pytest.raises(pgd.errors.UniqueViolationError) as exc_info:
         await pg_db.insert(Region(code="EU", name="Europe 2"))
     assert exc_info.value.matches(Region.code)
     assert exc_info.value.matches(pgd.Unique(Region.code))
@@ -91,12 +91,12 @@ async def test_live_check_constraint_preserves_boolean_equality_precedence(pg_db
     )
     assert child.parent_region_id == root.region_id
 
-    with pytest.raises(pgd.CheckViolationError):
+    with pytest.raises(pgd.errors.CheckViolationError):
         await pg_db.insert(
             Region(code="CHILD2", name="Invalid Child", parent_region_id=root.region_id)
         )
 
-    with pytest.raises(pgd.CheckViolationError):
+    with pytest.raises(pgd.errors.CheckViolationError):
         await pg_db.insert(Region(code="CHILD", name="Orphan Child", parent_region_id=None))
 
 

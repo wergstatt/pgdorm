@@ -243,15 +243,15 @@ def test_unlogged_create_table_ddl_and_wire_pgdorm_error_hierarchy() -> None:
     assert logged_sql is not None
     assert logged_sql.startswith("CREATE TABLE IF NOT EXISTS core.dormitory")
 
-    assert issubclass(pgd.PgdormError, Exception)
+    assert issubclass(pgd.errors.PgdormError, Exception)
     for exc_cls in (
-        pgd.PostgresError,
-        pgd.SubtransactionLimitError,
-        pgd.TooManyRequestsError,
-        pgd.UniqueViolationError,
-        pgd.CheckViolationError,
+        pgd.errors.PostgresError,
+        pgd.errors.SubtransactionLimitError,
+        pgd.errors.TooManyRequestsError,
+        pgd.errors.UniqueViolationError,
+        pgd.errors.CheckViolationError,
     ):
-        assert issubclass(exc_cls, pgd.PgdormError)
+        assert issubclass(exc_cls, pgd.errors.PgdormError)
         assert issubclass(exc_cls, RuntimeError)
 
 

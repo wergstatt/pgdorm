@@ -123,9 +123,9 @@ def test_report_json_shard_and_merge_errors(tmp_path: Path) -> None:
 @pytest.mark.parametrize("bad", ["", "   ", "\t\n", None, 42])
 def test_unprobeable_reason_rejects_blank_or_non_str(bad: object) -> None:
     upd = pgd.update(Guest).set(peanut_points=1).where(Guest.guest_id == 1)
-    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty reason"):
         pgd.select(Region).allow_unprobeable(reason=bad)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty reason"):
         upd.returning(Guest.guest_id).allow_unprobeable(reason=bad)  # ty: ignore[invalid-argument-type]
 
 

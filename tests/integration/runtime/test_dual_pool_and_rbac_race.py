@@ -152,7 +152,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         # update (PK, by=, instance) + update_versioned (hit & miss for 100% SQL coverage)
         upd_pk = await dual.update(g_view.guest_id, pgd.Patch(Guest, peanut_points=15))
         assert upd_pk.peanut_points == 15
-        with pytest.raises(pgd.NoResultError):
+        with pytest.raises(pgd.errors.NoResultError):
             await dual.update(-999, pgd.Patch(Guest, peanut_points=15))
         upd_by = await dual.update(
             "dual-1@savanna.org",
@@ -161,7 +161,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
             into=_GuestView,
         )
         assert upd_by.peanut_points == 25
-        with pytest.raises(pgd.NoResultError):
+        with pytest.raises(pgd.errors.NoResultError):
             await dual.update(
                 "missing@savanna.org",
                 pgd.Patch(Guest, peanut_points=25),
@@ -178,9 +178,9 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         note = await dual.insert(FrontDeskNote(dormitory_id=dorm.dormitory_id, message="v1"))
         note_v2 = await dual.update_versioned(note, pgd.Patch(FrontDeskNote, message="v2"))
         assert note_v2.message == "v2"
-        with pytest.raises(pgd.OptimisticLockError):
+        with pytest.raises(pgd.errors.OptimisticLockError):
             await dual.update_versioned(note, pgd.Patch(FrontDeskNote, message="stale"))
-        with pytest.raises(pgd.OptimisticLockError):
+        with pytest.raises(pgd.errors.OptimisticLockError):
             await dual.delete_versioned(note)
         await dual.delete_versioned(note_v2)
 
@@ -276,9 +276,9 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
 
         # copy_in(temp=OnCommit.DROP) must fail fast outside Transaction on Pool/DualPool/ScopedPool
         stage_row = build(StageGuestFeed, email="tmp@savanna.org", species_type_id=Species.SAVANNA)
-        with pytest.raises(pgd.QueryBuildError, match=r"pool\.transaction"):
+        with pytest.raises(pgd.errors.QueryBuildError, match=r"pool\.transaction"):
             await dorm_db.copy_in(StageGuestFeed, [stage_row])
-        with pytest.raises(pgd.QueryBuildError, match=r"pool\.transaction"):
+        with pytest.raises(pgd.errors.QueryBuildError, match=r"pool\.transaction"):
             await dual.copy_in(StageGuestFeed, [stage_row])
 
         # Live untraced query in a fresh subprocess must NOT eagerly load optional deps.

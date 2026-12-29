@@ -142,12 +142,12 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
             == 1
         )
         # PoolMode.TRANSACTION rejects temp=OnCommit.DELETE_ROWS across pool/tx/scoped copy_in.
-        with pytest.raises(pgd.QueryBuildError, match=r"OnCommit\.DROP"):
+        with pytest.raises(pgd.errors.QueryBuildError, match=r"OnCommit\.DROP"):
             await dual.copy_in(ExternalOrderTemp, [ExternalOrderTemp(user_id=1)])
         async with dual.transaction() as dual_tx:
-            with pytest.raises(pgd.QueryBuildError, match=r"OnCommit\.DROP"):
+            with pytest.raises(pgd.errors.QueryBuildError, match=r"OnCommit\.DROP"):
                 await dual_tx.copy_in(ExternalOrderTemp, [ExternalOrderTemp(user_id=1)])
-        with pytest.raises(pgd.QueryBuildError, match=r"OnCommit\.DROP"):
+        with pytest.raises(pgd.errors.QueryBuildError, match=r"OnCommit\.DROP"):
             await dual.as_role(APP_ROLE).copy_in(ExternalOrderTemp, [ExternalOrderTemp(user_id=1)])
     assert await dorm_db.exists(Guest.email, "dual-copy@savanna.org") is True
     assert await dorm_db.exists(Guest.email, "dual-dict@savanna.org") is True
@@ -170,7 +170,7 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
 
     # ScopedPool.copy_in rejects temp=OnCommit.DROP outside Transaction, and
     # ScopedPool.retry_transaction preserves role & local_settings on both rw and ro paths.
-    with pytest.raises(pgd.QueryBuildError, match=r"pool\.transaction"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"pool\.transaction"):
         await scoped_a.copy_in(StageGuestFeed, [build(StageGuestFeed)])
 
     from pgdorm.runtime import RetryPolicy
@@ -191,7 +191,7 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
     assert rw_scoped == (APP_ROLE.name, str(ws_a.workspace_id))
 
     # PG forbids COPY FROM on RLS-enabled tables for non-BYPASSRLS roles (0A000) -> rolls back.
-    with pytest.raises(pgd.PostgresError) as rls_copy_err:
+    with pytest.raises(pgd.errors.PostgresError) as rls_copy_err:
         await scoped_a.copy_in(Document, [build(Document, workspace=ws_a, is_public=True)])
     assert rls_copy_err.value.sqlstate == "0A000"
 

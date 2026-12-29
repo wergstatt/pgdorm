@@ -77,7 +77,7 @@ async def test_create_all_bootstraps_rbac_rls_and_is_idempotent(pg_db: TestDB) -
         permissive=True,
         roles=(),
     )
-    with pytest.raises(pgd.PostgresError) as err_info:
+    with pytest.raises(pgd.errors.PostgresError) as err_info:
         await boot._exec_ddl_if_absent(pg_db._engine, bad_policy)
     assert err_info.value.sqlstate == "42P01"
     # Existing role returns False (42710), fresh role returns True.
@@ -244,7 +244,7 @@ async def test_as_role_enforces_rls_isolation_correlated_exists_and_1rtt(pg_db: 
     await unopened_stream.aclose()
 
     # ReadOnly enforcement on ScopedReadPool.
-    with pytest.raises(pgd.ReadOnlyTransactionError) as ro_err:
+    with pytest.raises(pgd.errors.ReadOnlyTransactionError) as ro_err:
         await scoped_ro.all(
             pgd.insert(Document)
             .values(Document(workspace_id=ws_a.workspace_id, is_public=True, title="NoWrite"))
@@ -260,7 +260,7 @@ async def test_as_role_enforces_rls_isolation_correlated_exists_and_1rtt(pg_db: 
     assert tr_ins.rtts == 1
     assert created.title == "Alpha New"
 
-    with pytest.raises(pgd.InsufficientPrivilegeError) as rls_err:
+    with pytest.raises(pgd.errors.InsufficientPrivilegeError) as rls_err:
         await scoped_a.insert(
             Document(workspace_id=ws_b.workspace_id, is_public=True, title="Cross Tenant")
         )
@@ -328,7 +328,7 @@ async def test_as_role_enforces_rls_isolation_correlated_exists_and_1rtt(pg_db: 
     with pytest.raises(ValueError, match="abort-scoped-pipe"):
         await _abort_pipe_body()
 
-    with pytest.raises(pgd.InsufficientPrivilegeError) as pipe_rls_err:
+    with pytest.raises(pgd.errors.InsufficientPrivilegeError) as pipe_rls_err:
         async with scoped_a.pipeline() as wpipe_rls:
             wpipe_rls.insert(
                 Document(workspace_id=ws_b.workspace_id, is_public=True, title="Bad Pipe")
@@ -428,7 +428,7 @@ async def test_as_role_and_create_all_work_in_transaction_pool_mode(pg_db: TestD
         assert tr_w.rtts == 1
         assert created.title == "Tx Alpha Inserted"
 
-        with pytest.raises(pgd.InsufficientPrivilegeError) as exc_info:
+        with pytest.raises(pgd.errors.InsufficientPrivilegeError) as exc_info:
             await scoped_a.insert(
                 Document(workspace_id=ws_b.workspace_id, is_public=True, title="Tx Cross Tenant")
             )
@@ -515,7 +515,7 @@ async def test_retry_transaction_role_parity_and_explain_in_tx_and_scoped_views(
 
     # AUDITOR_ROLE lacks SELECT on workspace.document -> rtx.explain() enforces RBAC.
     async with pg_db.read_transaction(role=AUDITOR_ROLE) as aud_rtx:
-        with pytest.raises(pgd.InsufficientPrivilegeError):
+        with pytest.raises(pgd.errors.InsufficientPrivilegeError):
             await aud_rtx.explain(q_docs, ExplainOptions(analyze=True))
 
     # Pool.explain, ReadPool.explain, ScopedPool.explain, and ScopedReadPool.explain.
@@ -595,6 +595,6 @@ async def test_policy_of_delegation_enforced_by_live_force_rls(pg_db: TestDB) ->
     assert created.body == "Alice added"
 
     # ...and blocks inserting onto ws_b doc (even a public one!) with SQLSTATE 42501.
-    with pytest.raises(pgd.PostgresError) as exc_info:
+    with pytest.raises(pgd.errors.PostgresError) as exc_info:
         await scoped_a.insert(DocumentNote(document_id=doc_b_pub.document_id, body="Sneaky write"))
     assert exc_info.value.sqlstate == "42501"

@@ -56,19 +56,19 @@ def test_registry_freeze_locks_sti_and_cti_against_late_registration(
         frozen.get("missing_tbl")
 
     # Late STI variant registration MUST fail loudly after freeze()
-    with pytest.raises(pgd.SchemaLintError, match="frozen table"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="frozen table"):
 
         class RegVarB(Payment, variant=PaymentMethodType.CARD):
             val_b: pgd.Col[int] = pgd.col()
 
     # Registering after freeze, abstract mixin, or duplicate physical table name rejected
-    with pytest.raises(pgd.SchemaLintError, match="already-frozen"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="already-frozen"):
         reg.register(Region)
-    with pytest.raises(pgd.SchemaLintError, match="concrete"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="concrete"):
         pgd.Registry().register(SecurityDeskLog)
 
     monkeypatch.setattr(Dormitory, "__pg_table__", Region.__pg_table__)
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate physical table"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Duplicate physical table"):
         pgd.Registry(Region, Dormitory).freeze()
 
 
@@ -96,7 +96,7 @@ def _bad_schema_tbl(
             ns.update({k: v[1] for k, v in c.items()})
     if constraints is not None:
         ns["__constraints__"] = classmethod(constraints)
-    with pytest.raises(pgd.SchemaLintError, match=match):
+    with pytest.raises(pgd.errors.SchemaLintError, match=match):
         types.new_class(cls_name, (base,), kw, lambda d: d.update(ns))
 
 
@@ -129,7 +129,7 @@ def test_strict_naming_and_anti_duplication_guardrails(monkeypatch: pytest.Monke
 
     # Cross-table schema-wide collision guard still fires if two tables share a resolved index name
     monkeypatch.setattr(FrontDeskNote, "__pg_resolved_indexes__", Room.__pg_resolved_indexes__)
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate index name"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Duplicate index name"):
         pgd.to_svg_erd(Room, FrontDeskNote)
     monkeypatch.undo()
 
@@ -140,7 +140,7 @@ def test_strict_naming_and_anti_duplication_guardrails(monkeypatch: pytest.Monke
 
     # G6b: Duplicate TypeTable in the same schema (same physical table name)
     monkeypatch.setattr(RoomCategoryType, "__pg_table__", SpeciesType.__pg_table__)
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate physical table"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Duplicate physical table"):
         pgd.model.validate_schema_set([SpeciesType, RoomCategoryType])
 
 
@@ -214,7 +214,7 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
         amount: pgd.Col[int] = pgd.col()
 
     assert StiFkVarA.__pg_columns__["amount"].pg_type == "int8"
-    with pytest.raises(pgd.SchemaLintError, match="amount"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="amount"):
 
         class ConflictTypeVar(StiFkRoot, variant=BookingStatusType.CANCELLED):
             amount: pgd.Col[str] = pgd.col()
@@ -285,7 +285,7 @@ def test_sti_variant_propagates_fks_indexes_checks_and_validates_conflicts() -> 
     )
 
     # Conflicting FK on a shared STI column raises SchemaLintError:
-    with pytest.raises(pgd.SchemaLintError, match="conflicting foreign key target"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="conflicting foreign key target"):
 
         class ConflictVarC(StiFkRoot, variant=BookingStatusType.CHECKED_OUT):
             shared_code: pgd.Col[Code] = pgd.fk(
@@ -314,7 +314,7 @@ def test_fk_column_naming_accepts_exact_and_role_prefixed_and_rejects_others() -
     assert any(fk.columns == ("primary_guest_id",) for fk in Booking.__pg_resolved_fks__)
 
     with pytest.raises(
-        pgd.SchemaLintError, match="must be named 'region_id' or '<role>_region_id'"
+        pgd.errors.SchemaLintError, match="must be named 'region_id' or '<role>_region_id'"
     ):
 
         class BadEntityFk(pgd.Table, schema="public"):
@@ -322,7 +322,8 @@ def test_fk_column_naming_accepts_exact_and_role_prefixed_and_rejects_others() -
             owner_id: pgd.Col[int] = pgd.fk(Region, on_delete=pgd.enums.OnDelete.RESTRICT)
 
     with pytest.raises(
-        pgd.SchemaLintError, match="must be named 'bad_self_fk_id' or '<role>_bad_self_fk_id'"
+        pgd.errors.SchemaLintError,
+        match="must be named 'bad_self_fk_id' or '<role>_bad_self_fk_id'",
     ):
 
         class BadSelfFk(pgd.Table, schema="public"):
@@ -332,7 +333,7 @@ def test_fk_column_naming_accepts_exact_and_role_prefixed_and_rejects_others() -
             )
 
     with pytest.raises(
-        pgd.SchemaLintError,
+        pgd.errors.SchemaLintError,
         match="must be named 'species_type_id' or '<role>_species_type_id'",
     ):
 
@@ -565,7 +566,7 @@ def test_schema_set_collision_check_sees_partial_auto_fk_index_names(
         "__pg_resolved_indexes__",
         (dataclasses.replace(Room.__pg_resolved_indexes__[0], name=partial_name),),
     )
-    with pytest.raises(pgd.SchemaLintError, match=f"Duplicate index name '{partial_name}'"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=f"Duplicate index name '{partial_name}'"):
         pgd.model.validate_schema_set([Region, Dormitory])
 
 
@@ -582,7 +583,7 @@ def test_explicit_schema_required_on_concrete_tables_and_type_tables() -> None:
 @pytest.mark.negative_guardrail
 def test_schema_validation_guardrails_and_sti_dispatch() -> None:
     c_i, c_s, col = pgd.Col[int], pgd.Col[str], pgd.col()
-    bt, pk = pgd.SchemaLintError, "public"
+    bt, pk = pgd.errors.SchemaLintError, "public"
     with pytest.raises(bt, match="opclass"):
         pgd.Index.col(Region.code, opclass="text_pattern_ops) WHERE (1=1")
     with pytest.raises(bt, match="secret=True"):
@@ -668,7 +669,7 @@ def test_guardrail_hints_and_unreferenced_id_column_lint(
 ) -> None:
     # Sharpened untyped JSON/JSONB error directs users to typed pg.jsonb() and removes stale CTI.
     with pytest.raises(
-        pgd.SchemaLintError,
+        pgd.errors.SchemaLintError,
         match=r"Untyped JSON/JSONB.*Col\[MyModel\] = pg\.jsonb\(\).*normalized child tables",
     ) as json_exc:
 
@@ -698,7 +699,7 @@ def test_guardrail_hints_and_unreferenced_id_column_lint(
     )
     monkeypatch.setitem(Dormitory.__pg_columns__, "external_vendor_id", ext_col_2)
     with pytest.raises(
-        pgd.SchemaLintError,
+        pgd.errors.SchemaLintError,
         match=r"Unreferenced `\*_id` column 'external_vendor_id' repeats across permanent tables",
     ):
         pgd.model.validate_schema_set([Region, Dormitory])
@@ -711,9 +712,9 @@ def test_guardrail_hints_and_unreferenced_id_column_lint(
     region_pk_match = (
         r"Guest\.region_id: unreferenced `\*_id` column matches primary key Region\.region_id"
     )
-    with pytest.raises(pgd.SchemaLintError, match=region_pk_match):
+    with pytest.raises(pgd.errors.SchemaLintError, match=region_pk_match):
         pgd.model.validate_schema_set([Region, Guest])
-    with pytest.raises(pgd.SchemaLintError, match=region_pk_match):
+    with pytest.raises(pgd.errors.SchemaLintError, match=region_pk_match):
         pgd.model.validate_schema_set([Guest, Region])
     monkeypatch.undo()
 
@@ -725,7 +726,7 @@ def test_guardrail_hints_and_unreferenced_id_column_lint(
         r"Region\.species_type_id: unreferenced `\*_id` column matches primary key "
         r"SpeciesType\.species_type_id"
     )
-    with pytest.raises(pgd.SchemaLintError, match=species_pk_match):
+    with pytest.raises(pgd.errors.SchemaLintError, match=species_pk_match):
         pgd.model.validate_schema_set([Region, SpeciesType])
     monkeypatch.undo()
 

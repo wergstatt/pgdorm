@@ -118,21 +118,21 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
     ):
         assert "FOR " in compile_statement(locked).sql
 
-    with pytest.raises(pgd.QueryBuildError, match="nowait=True and skip_locked=True"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="nowait=True and skip_locked=True"):
         pgd.select(Guest).for_update(nowait=True, skip_locked=True)
     with pytest.raises(ValueError, match="positive finite duration"):
         pgd.select(Guest).timeout(0)
     with pytest.raises(ValueError, match="positive finite duration"):
         pgd.select(Guest).timeout(float("inf"))
-    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty reason"):
         pgd.select(FilteredAccount).unfiltered(reason="   ")
-    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty reason"):
         pgd.select(Guest).allow_seq_scan(reason="  ")
 
     q_seq = pgd.select(Guest).join(GuestReviewArchive).allow_seq_scan(reason="batch")
     assert "JOIN" in compile_statement(q_seq).sql
 
-    with pytest.raises(pgd.JoinLintError, match="booking\\(primary_guest_id\\) -> guest"):
+    with pytest.raises(pgd.errors.JoinLintError, match="booking\\(primary_guest_id\\) -> guest"):
         pgd.select(Booking).join(BookingGuest).join(Guest)
 
     fixture_q = pgd.select(Bath).join(RoomFixture)
@@ -214,7 +214,7 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
         pgd.select(Guest).into(Guest)
     with pytest.raises(TypeError, match="requires a @dataclass"):
         pgd.select(Guest).into(dict)
-    with pytest.raises(pgd.QueryBuildError, match="do not exist on Guest"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="do not exist on Guest"):
         pgd.select(Guest).into(BadSummaryDC)
 
     s1 = pgd.select(Guest).where(Guest.guest_id == 1)
@@ -329,7 +329,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     )
     assert charge_plan is not None
     assert charge_plan[0] is ChargeSummaryDC
-    with pytest.raises(pgd.QueryBuildError, match="do not exist on Charge"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="do not exist on Charge"):
         ins_curr.into(GuestSummaryDC)
 
     ins_note = (
@@ -373,17 +373,17 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     )
     assert "UPDATE" in compile_statement(upd_patch).sql
 
-    with pytest.raises(pgd.QueryBuildError, match="Unknown columns"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Unknown columns"):
         pgd.update(Guest).set(no_such_col=1)
-    with pytest.raises(pgd.QueryBuildError, match="generated column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="generated column"):
         pgd.update(Guest).set(full_name="X")
-    with pytest.raises(pgd.QueryBuildError, match="empty Patch"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="empty Patch"):
         pgd.update(Guest).patch(pgd.Patch(Guest))
-    with pytest.raises(pgd.UnsafeDmlError):
+    with pytest.raises(pgd.errors.UnsafeDmlError):
         compile_statement(pgd.update(Guest).set(first_name="x"))
-    with pytest.raises(pgd.UnsafeDmlError):
+    with pytest.raises(pgd.errors.UnsafeDmlError):
         compile_statement(pgd.delete(Guest))
-    with pytest.raises(pgd.UnsafeDmlError):
+    with pytest.raises(pgd.errors.UnsafeDmlError):
         pgd.merge(DoorEventDefault)
 
     assert (

@@ -329,7 +329,7 @@ def test_lifecycle_ops_partitions_and_append_only_triggers_contracts() -> None:
             lambda: pgdm.CreatePartitions(
                 table=Room, partitions=(PartitionSpec(name="d", is_default=True),)
             ),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "partition_by",
             id="unpartitioned-table",
         ),

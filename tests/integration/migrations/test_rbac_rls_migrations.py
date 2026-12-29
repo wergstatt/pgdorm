@@ -325,7 +325,7 @@ async def test_rbac_introspection_filtering_policy_canon_and_role_errors_live(
     #    both in direct apply_ddl and inside transactional upgrade_schema batches.
     denied_role = pgd.Role(f"rbac_denied_{uuid4().hex[:8]}")
     async with pg_db.transaction(role=pgd.Role("pgdorm_rls_user")) as tx:
-        with pytest.raises(pgd.InsufficientPrivilegeError):
+        with pytest.raises(pgd.errors.InsufficientPrivilegeError):
             await pgdm.apply_ddl(tx, pgdm.CreateRole(name=denied_role))
 
     await pgdm.ensure_pgdorm_schema(pg_db)
@@ -347,7 +347,7 @@ async def test_rbac_introspection_filtering_policy_canon_and_role_errors_live(
             title="denied_create_role_in_tx",
             ops=(pgdm.CreateRole(name=denied_role),),
         )
-        with pytest.raises(pgd.InsufficientPrivilegeError):
+        with pytest.raises(pgd.errors.InsufficientPrivilegeError):
             await pgdm.upgrade_schema(
                 nonpriv_pool, (m_denied,), schema="workspace_other", schemas=("workspace_other",)
             )

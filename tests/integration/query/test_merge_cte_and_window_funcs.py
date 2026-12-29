@@ -255,7 +255,7 @@ async def test_create_partition_if_not_exists_live(dorm_db: TestDB) -> None:
     await dorm_db.create_partition(DoorEvent, name=part_name, bounds=bounds, if_not_exists=True)
 
     # Strict mode raises PostgreSQL 42P07 duplicate_table.
-    with pytest.raises(pgd.PostgresError) as exc_info:
+    with pytest.raises(pgd.errors.PostgresError) as exc_info:
         await dorm_db.create_partition(
             DoorEvent, name=part_name, bounds=bounds, if_not_exists=False
         )

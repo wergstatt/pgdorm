@@ -54,7 +54,7 @@ def test_leading_underscore_columns_rejected_and_private_attrs_ignored() -> None
     row = Guest(email="anne@dorm.pt", first_name="Anne", last_name="Herd")
     assert row.first_name == "Anne"
     assert row.last_name == "Herd"
-    with pytest.raises(pgd.SchemaLintError, match="lowercase snake_case"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="lowercase snake_case"):
 
         class BadLeadingUnderscore(Table, schema="public"):
             bad_leading_underscore_id: Col[int] = pgd.pk()
@@ -266,7 +266,7 @@ def test_missing_attr_in_any_dx_hints_and_string_fk_rejection() -> None:
         ),
     ):
         with pytest.raises(
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             match=r"string foreign-key targets are forbidden.*pg\.self_fk\(.*bridge table",
         ):
             bad_call()
@@ -327,28 +327,28 @@ def test_extension_toolkit_custom_index_ops_and_registry_extensions() -> None:
     bad: Any = 123
     with pytest.raises(TypeError, match="Extension name must be a str"):
         Extension(bad)
-    with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL extension name"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid PostgreSQL extension name"):
         Extension("bad ext;")
     with pytest.raises(TypeError, match="Extension schema must be a str"):
         Extension("vector", schema=bad)
-    with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL extension schema"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid PostgreSQL extension schema"):
         Extension("vector", schema="_pgdm")
-    with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL extension schema"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid PostgreSQL extension schema"):
         Extension("vector", schema="_pgdm")
     with pytest.raises(TypeError, match="Extension version must be a str or None"):
         Extension("vector", version=bad)
-    with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL extension version"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid PostgreSQL extension version"):
         Extension("vector", version="1.0; DROP")
     with pytest.raises(TypeError, match="IndexAccessMethod name must be a str"):
         IndexAccessMethod(bad)
-    with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL index access method"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid PostgreSQL index access method"):
         IndexAccessMethod("Bad-AM")
     with pytest.raises(TypeError, match=r"expects a pg\.Extension or None"):
         IndexAccessMethod("hnsw", extension=bad)
     with pytest.raises(TypeError, match="operator symbol must be a str"):
         InfixOp(bad, returns=bool)
     for bad_op in ("", "a", "--", "/*", "*/", "<+", "+-"):
-        with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL operator symbol"):
+        with pytest.raises(pgd.errors.SchemaLintError, match="Invalid PostgreSQL operator symbol"):
             InfixOp(bad_op, returns=bool)
     with pytest.raises(TypeError, match=r"returns=.*must be a Python type"):
         InfixOp("<->", returns=bad)
@@ -358,26 +358,26 @@ def test_extension_toolkit_custom_index_ops_and_registry_extensions() -> None:
         CustomType("vector(8)", extension=bad)
     with pytest.raises(TypeError, match="not a bare str"):
         pgd.Registry(VectorDoc, extensions="pg_trgm")
-    with pytest.raises(pgd.SchemaLintError, match=r"must be pg\.Extension or str"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"must be pg\.Extension or str"):
         pgd.Registry(VectorDoc, extensions=(bad,))
-    with pytest.raises(pgd.SchemaLintError, match=r"Conflicting pg\.Extension"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Extension"):
         pgd.Registry(VectorDoc, extensions=(PGVECTOR, Extension("vector", version="0.9.0")))
 
     with pytest.raises(TypeError, match=r"with_=.*expects a Mapping"):
         pgd.Index(VectorDoc.embedding, with_=bad)
     with pytest.raises(TypeError, match="parameter key must be str"):
         pgd.Index(VectorDoc.embedding, with_={bad: 1})
-    with pytest.raises(pgd.SchemaLintError, match="Invalid index storage parameter key"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter key"):
         pgd.Index(VectorDoc.embedding, with_={"Bad-Key": 1})
     with pytest.raises(ValueError, match="finite float"):
         pgd.Index(VectorDoc.embedding, with_={"ratio": float("nan")})
     with pytest.raises(TypeError, match=r"bool \| int \| float \| str"):
         pgd.Index(VectorDoc.embedding, with_={"m": [1]})  # ty: ignore[invalid-argument-type]
     for bad_sv in ("", "a\x00b", "1; DROP TABLE x", "'unterminated", "'bad'quote'", "'a\x00b'"):
-        with pytest.raises(pgd.SchemaLintError, match="Invalid index storage parameter"):
+        with pytest.raises(pgd.errors.SchemaLintError, match="Invalid index storage parameter"):
             pgd.Index(VectorDoc.embedding, with_={"mode": bad_sv})
 
-    with pytest.raises(pgd.SchemaLintError, match=r"Conflicting pg\.Extension"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Extension"):
         required_extension_specs((VectorDoc, AltVectorDoc))
 
 
@@ -394,7 +394,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
         (ScheduleSlot.resource_id, ScheduleSlot.during),
         on_delete=OnDelete.NO_ACTION,
     )
-    fk_err = pgd.ForeignKeyViolationError("boom")
+    fk_err = pgd.errors.ForeignKeyViolationError("boom")
     fk_err.constraint_name = ScheduleBooking.__pg_resolved_fks__[0].name
     fk_err.table_name = ScheduleBooking.__pg_table__
     assert fk_err.matches(tfk) is True
@@ -424,20 +424,22 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
     with pytest.raises(TypeError, match=r"typed pg\.Expr\[bool\] or pg\.Col\[bool\]"):
         coerce_bool_predicate("true", context="ctx")
 
-    with pytest.raises(pgd.SchemaLintError, match=r"OnDelete\.RESTRICT.*OnDelete\.NO_ACTION"):
+    with pytest.raises(
+        pgd.errors.SchemaLintError, match=r"OnDelete\.RESTRICT.*OnDelete\.NO_ACTION"
+    ):
         TemporalForeignKey(
             (ScheduleBooking.resource_id, ScheduleBooking.during),
             (ScheduleSlot.resource_id, ScheduleSlot.during),
             on_delete=OnDelete.RESTRICT,
         )
-    with pytest.raises(pgd.SchemaLintError, match="at least two columns"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="at least two columns"):
         TemporalForeignKey(
             (ScheduleBooking.during,),
             (ScheduleSlot.during,),
             on_delete=OnDelete.NO_ACTION,
         )
     for exc, m, fn in (
-        (pgd.SchemaLintError, "requires at least one", Exclude),
+        (pgd.errors.SchemaLintError, "requires at least one", Exclude),
         (TypeError, "2-tuples", lambda: Exclude(bad)),
         (
             TypeError,
@@ -450,7 +452,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
             lambda: ExternalPartition(bad, VectorDoc.embedding),
         ),
         (
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "requires at least one column",
             lambda: ExternalPartition(TIMESCALEDB),
         ),
@@ -470,7 +472,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
             **vals,
             "__constraints__": classmethod(c_fn),
         }
-        with pytest.raises(pgd.SchemaLintError, match=m):
+        with pytest.raises(pgd.errors.SchemaLintError, match=m):
             type(n, (pgd.Table,), ns, schema="ext")
 
     na, ts_ep, pb = OnDelete.NO_ACTION, TIMESCALEDB, pgd.PartitionBy.range
@@ -508,7 +510,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
         lambda c: (pb(c.ts), ExternalPartition(ts_ep, c.ts)),
         ts=pgd.partition_key(),
     )
-    with pytest.raises(pgd.SchemaLintError, match=r"STI variant .* cannot declare Exclude"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"STI variant .* cannot declare Exclude"):
 
         class BadStiExclude(ExtItemBase, variant=ExtItemKindType.PRIMARY):
             span: pgd.Col[pgd.Range[date]] = pgd.col()

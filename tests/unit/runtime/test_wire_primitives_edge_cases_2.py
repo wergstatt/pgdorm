@@ -186,7 +186,7 @@ async def test_pool_engine_lifecycle_guards_and_silent_exec() -> None:
     with pytest.raises(RuntimeError, match="pool_mode='direct'"):
         await tx_engine.open_listener(["ch1"])
     tx_engine._created_pid = os.getpid() + 1
-    with pytest.raises(pgd.PgdormError, match=r"os\.fork"):
+    with pytest.raises(pgd.errors.PgdormError, match=r"os\.fork"):
         await tx_engine.acquire()
     tx_engine._created_pid, tx_engine._closed = os.getpid(), True
     with pytest.raises(_errs.WireTransportError, match="Pool is closed"):

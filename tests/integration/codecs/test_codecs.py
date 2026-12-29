@@ -650,7 +650,7 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
         Box.from_bounds(20, 20, 30, 30),
         Box.from_bounds(40, 40, 50, 50),
     ]
-    with pytest.raises(pgd.ExclusionViolationError):
+    with pytest.raises(pgd.errors.ExclusionViolationError):
         await pg_db.execute(
             pgd.insert(ExtendedCodecRow).values(
                 ExtendedCodecRow(

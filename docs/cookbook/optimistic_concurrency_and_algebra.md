@@ -38,7 +38,7 @@ async def allocate_note_with_xmin_lock(pool: pgd.Pool, note_id: int) -> None:
     # Clerk B tries to save using the stale snapshot and is stopped by OptimisticLockError.
     try:
         await pool.update_versioned(note, pgd.Patch(FrontDeskNote, message="Stale overwrite"))
-    except pgd.OptimisticLockError:
+    except pgd.errors.OptimisticLockError:
         print("clerk B blocked: OptimisticLockError (stale xmin)")
         # => clerk B blocked: OptimisticLockError (stale xmin)
 ```

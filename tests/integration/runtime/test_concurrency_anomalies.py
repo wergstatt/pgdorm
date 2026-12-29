@@ -54,7 +54,7 @@ async def test_serializable_write_skew_raises_40001(dorm_db: TestDB) -> None:
     )
     assert_matches(
         results,
-        unordered([instance_of(str), instance_of(pgd.RetryablePgError, sqlstate="40001")]),
+        unordered([instance_of(str), instance_of(pgd.errors.RetryablePgError, sqlstate="40001")]),
     )
 
     remaining = await dorm_db.all(pgd.select(Guest).where(Guest.marketing_opt_in.is_true()))
@@ -126,7 +126,7 @@ async def test_deadlock_40p01_aborts_victim_and_keeps_pool_healthy(dorm_db: Test
     )
     assert_matches(
         results,
-        unordered([instance_of(str), instance_of(pgd.RetryablePgError, sqlstate="40P01")]),
+        unordered([instance_of(str), instance_of(pgd.errors.RetryablePgError, sqlstate="40P01")]),
     )
 
     # Both connections return healthy to the pool.
@@ -235,13 +235,13 @@ async def test_transaction_lock_modes_timeout_nowait_and_1rtt_pipeline(dorm_db: 
         assert cnt == (1,)
 
         # NOWAIT raises LockNotAvailableError (SQLSTATE 55P03) immediately.
-        with pytest.raises(pgd.LockNotAvailableError) as nw_exc:
+        with pytest.raises(pgd.errors.LockNotAvailableError) as nw_exc:
             async with dorm_db.transaction() as tx2:
                 await tx2.lock(Guest, mode=pgd.enums.TableLockMode.SHARE_ROW_EXCLUSIVE, nowait=True)
         assert nw_exc.value.sqlstate == "55P03"
 
         # Bounded timeout raises LockNotAvailableError (55P03) when lock is held.
-        with pytest.raises(pgd.LockNotAvailableError) as to_exc:
+        with pytest.raises(pgd.errors.LockNotAvailableError) as to_exc:
             async with dorm_db.transaction() as tx3:
                 await tx3.lock(
                     Guest,

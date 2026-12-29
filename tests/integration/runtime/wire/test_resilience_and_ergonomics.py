@@ -37,7 +37,7 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
                 pgd.insert(Region).values(Region(code="LOCK-1", name="Dup")).tag("test.pipe_dup")
             )
 
-    with pytest.raises(pgd.UniqueViolationError) as dup_exc:
+    with pytest.raises(pgd.errors.UniqueViolationError) as dup_exc:
         await _run_dup_pipeline()
     assert_matches(
         dup_exc.value,
@@ -49,7 +49,7 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
     assert "op:test.pipe_dup" in str(dup_exc.value)
 
     # 2. ReadOnlyTransactionError (25006) on read-only transaction attempting write
-    with pytest.raises(pgd.ReadOnlyTransactionError) as ro_exc:
+    with pytest.raises(pgd.errors.ReadOnlyTransactionError) as ro_exc:
         async with dorm_db.transaction(read_only=True) as ro_tx:
             await ro_tx._execute_compiled(
                 ro_tx._compile(pgd.insert(Region).values(Region(code="RO-FAIL", name="Fail")))
@@ -61,7 +61,7 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
     try:
         async with dorm_db.transaction() as holder:
             _ = await holder.one(pgd.select(Region).where(Region.code == "LOCK-1").for_update())
-            with pytest.raises(pgd.LockNotAvailableError) as lock_exc:
+            with pytest.raises(pgd.errors.LockNotAvailableError) as lock_exc:
                 async with pool2.transaction() as contender:
                     await contender.one(
                         pgd.select(Region).where(Region.code == "LOCK-1").for_update(nowait=True)
@@ -69,7 +69,7 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
             assert lock_exc.value.sqlstate == "55P03"
 
         # 4. QueryCanceledError (57014) via statement_timeout
-        with pytest.raises(pgd.QueryCanceledError) as cancel_exc:
+        with pytest.raises(pgd.errors.QueryCanceledError) as cancel_exc:
             await pool2.one(pgd.select_expr(pgd.func("pg_sleep", 2.0)).timeout(0.05))
         assert cancel_exc.value.sqlstate == "57014"
     finally:
@@ -168,7 +168,7 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
     try:
         async with shed_pool.transaction() as tx:
             _ = await tx.all(pgd.select(Region))
-            with pytest.raises(pgd.TooManyRequestsError):
+            with pytest.raises(pgd.errors.TooManyRequestsError):
                 await shed_pool.all(pgd.select(Region))
     finally:
         await shed_pool.close()
@@ -297,7 +297,7 @@ async def test_simulate_scale_and_oid_drift_and_n_plus_1(pg_db: TestDB) -> None:
 @pytest.mark.integration
 async def test_postgres_error_structured_diagnostics(dorm_db: TestDB) -> None:
     await create(dorm_db, Region, code="dup", name="Dup")
-    with pytest.raises(pgd.UniqueViolationError) as exc_info:
+    with pytest.raises(pgd.errors.UniqueViolationError) as exc_info:
         await dorm_db.one(
             pgd.insert(Region).values(Region(code="dup", name="Dup")).returning(Region.region_id)
         )
@@ -466,7 +466,7 @@ async def test_pool_config_startup_timeouts_apply_at_zero_extra_rtts(
         config=pgd.PoolConfig(statement_timeout=0.05),
     )
     try:
-        with pytest.raises(pgd.QueryCanceledError) as cancel_exc:
+        with pytest.raises(pgd.errors.QueryCanceledError) as cancel_exc:
             await tight_pool.one(pgd.select_expr(pgd.func("pg_sleep", 2.0)))
         assert cancel_exc.value.sqlstate == "57014"
     finally:

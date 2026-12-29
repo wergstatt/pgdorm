@@ -11,6 +11,7 @@ PYTHON_ROOT = REPO_ROOT / "python"
 REFERENCE_DIR = DOCS_DIR / "reference"
 EXPORT_MODULES: tuple[str, ...] = (
     "pgdorm",
+    "pgdorm.errors",
     "pgdorm.migrate",
     "pgdorm.typing",
     "pgdorm.testing",

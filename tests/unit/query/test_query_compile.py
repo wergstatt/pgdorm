@@ -208,7 +208,7 @@ def test_join_resolution_respects_referenced_schema() -> None:
         class Dormitory(pgd.Table, schema="unit_other"):
             dormitory_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pgd.JoinLintError):
+    with pytest.raises(pgd.errors.JoinLintError):
         pgd.compile(pgd.select(Room).join(_OtherSchema.Dormitory))
 
 
@@ -253,10 +253,12 @@ def test_updated_at_is_touched_on_every_update_and_stamps_are_never_written() ->
     assert "updated_at" not in pgd.compile(guest_upd).sql
 
     for stamp in ("created_at", "updated_at"):
-        with pytest.raises(pgd.QueryBuildError, match="maintains created_at/updated_at stamps"):
+        with pytest.raises(
+            pgd.errors.QueryBuildError, match="maintains created_at/updated_at stamps"
+        ):
             pgd.update(Booking).set(**{stamp: datetime(2026, 1, 1, tzinfo=UTC)})
 
-    with pytest.raises(pgd.SchemaLintError, match=r"requires `Col\[datetime\]`"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"requires `Col\[datetime\]`"):
 
         class NaiveStamp(pgd.Table, schema="public"):
             naive_stamp_id: pgd.Col[int] = pgd.pk()
@@ -322,17 +324,17 @@ def test_updated_at_ignore_skips_noisy_only_updates_and_validates_names() -> Non
     assert "updated_at = now()" not in noisy_merge.sql
 
     # Validation guardrails on ignore=
-    with pytest.raises(pgd.SchemaLintError, match="not a bare str"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="not a bare str"):
         pgd.updated_at(ignore="view_count")
-    with pytest.raises(pgd.SchemaLintError, match="non-empty column names"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="non-empty column names"):
         pgd.updated_at(ignore=("",))
-    with pytest.raises(pgd.SchemaLintError, match="unknown column"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="unknown column"):
 
         class BadUnknownIgnore(pgd.Table, schema="ext"):
             bad_unknown_ignore_id: pgd.Col[int] = pgd.pk()
             updated_at: pgd.Col[datetime] = pgd.updated_at(ignore=("nope",))
 
-    with pytest.raises(pgd.SchemaLintError, match="cannot ignore itself"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="cannot ignore itself"):
 
         class BadSelfIgnore(pgd.Table, schema="ext"):
             bad_self_ignore_id: pgd.Col[int] = pgd.pk()

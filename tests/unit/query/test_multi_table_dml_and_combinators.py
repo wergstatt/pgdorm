@@ -66,9 +66,9 @@ def test_multi_table_update_and_delete() -> None:
     assert "DELETE FROM desk.guest_review" in del_sql
     assert "USING security.door_event" in del_sql
 
-    with pytest.raises(pgd.QueryBuildError, match="at least one source"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one source"):
         pgd.update(GuestReview).from_()
-    with pytest.raises(pgd.QueryBuildError, match="at least one source"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one source"):
         pgd.delete(GuestReview).using()
 
     # Valid TypeTable & UnnestSource sources are accepted alongside Table/alias/CTE.
@@ -98,7 +98,7 @@ def test_update_from_and_delete_using_reject_unsupported_sources_eagerly(
     bad_source: object, expected_type: str
 ) -> None:
     with pytest.raises(
-        pgd.QueryBuildError,
+        pgd.errors.QueryBuildError,
         match=(
             rf"Update\.from_\(\.\.\.\) expects a concrete Table/TypeTable, CTE, or "
             rf"UnnestSource, got {expected_type}"
@@ -106,7 +106,7 @@ def test_update_from_and_delete_using_reject_unsupported_sources_eagerly(
     ):
         pgd.update(GuestReview).from_(bad_source)  # ty: ignore[invalid-argument-type]
     with pytest.raises(
-        pgd.QueryBuildError,
+        pgd.errors.QueryBuildError,
         match=(
             rf"Delete\.using\(\.\.\.\) expects a concrete Table/TypeTable, CTE, or "
             rf"UnnestSource, got {expected_type}"
@@ -158,11 +158,11 @@ def test_writable_ctes_and_with_query_typing() -> None:
         ).sql
     )
 
-    with pytest.raises(pgd.QueryBuildError, match="non-empty"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty"):
         pgd.cte("bad_del", pgd.delete(GuestReview).where(GuestReview.guest_review_id == 1))
-    with pytest.raises(pgd.QueryBuildError, match="non-empty"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty"):
         pgd.cte("bad_merge", pgd.merge(GuestReview))
-    with pytest.raises(pgd.QueryBuildError, match="does not support"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not support"):
         pgd.cte("bad_with", wq)
 
 
@@ -238,19 +238,19 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
     )
     assert "FULL JOIN desk.guest_review ON" in pgd.compile(q_cte_join).sql
 
-    with pytest.raises(pgd.QueryBuildError, match="non-empty alias"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty alias"):
         pgd.lateral(pgd.select(GuestReview), alias="  ")
-    with pytest.raises(pgd.QueryBuildError, match="CROSS JOIN LATERAL"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="CROSS JOIN LATERAL"):
         pgd.select(DoorEvent).join_lateral(
             top_reviews, kind=pgd.enums.LateralJoinKind.CROSS, on=pgd.lit(True)
         )
-    with pytest.raises(pgd.QueryBuildError, match="CROSS JOIN cannot"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="CROSS JOIN cannot"):
         pgd.select(DoorEvent).join(
             GuestReview,
             kind=pgd.enums.JoinKind.CROSS,
             on=(DoorEvent.badge_code == GuestReview.body),
         )
-    with pytest.raises(pgd.QueryBuildError, match="Cannot combine"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Cannot combine"):
         pgd.select(DoorEvent).join(
             GuestReview,
             via=GuestReview.guest_review_id,
@@ -349,13 +349,13 @@ def test_pipe_combinators_funcs_grouping_and_operators() -> None:
     for op in ("NOT ILIKE", " ~ ", " ~* ", " !~ ", " !~* "):
         assert op in osql
 
-    with pytest.raises(pgd.QueryBuildError, match="at least two"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least two"):
         pgd.coalesce(GuestReview.title)
-    with pytest.raises(pgd.QueryBuildError, match="at least two"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least two"):
         pgd.greatest(GuestReview.guest_id)
-    with pytest.raises(pgd.QueryBuildError, match="at least two"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least two"):
         pgd.least(GuestReview.guest_id)
-    with pytest.raises(pgd.QueryBuildError, match="at least one grouping set"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one grouping set"):
         pgd.grouping_sets()
     with pytest.raises(TypeError, match="within_group"):
         pgd.lit(1).within_group(GuestReview.guest_id)

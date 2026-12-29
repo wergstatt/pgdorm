@@ -38,12 +38,12 @@ def test_unlogged_table_lint_and_ddl() -> None:
     assert RoomAvailability.__pg_unlogged__ is True
     assert RoomAvailability._to_ir_spec().unlogged is True
 
-    with pytest.raises(pgd.SchemaLintError, match=r"unlogged=True.*temp=OnCommit"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"unlogged=True.*temp=OnCommit"):
 
         class BadTempUnlogged(pgd.Table, unlogged=True, temp=pgd.enums.OnCommit.DELETE_ROWS):
             bad_temp_unlogged_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pgd.SchemaLintError, match=r"unlogged=True.*PartitionBy"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"unlogged=True.*PartitionBy"):
 
         class BadPartUnlogged(pgd.Table, schema="dorm", unlogged=True):
             bad_part_unlogged_id: pgd.Col[int] = pgd.pk()
@@ -145,7 +145,7 @@ def test_non_btree_and_expression_index_snapshots() -> None:
     assert "gin_trgm_ops" in step_sql
     assert "(lower(email))" in step_sql
 
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate index name"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Duplicate index name"):
 
         class DupExprIdx(pgd.Table, schema="dorm"):
             dup_expr_idx_id: pgd.Col[int] = pgd.pk()

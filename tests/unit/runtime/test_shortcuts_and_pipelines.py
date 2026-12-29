@@ -63,7 +63,7 @@ def test_prepare_get_query_validation_and_template_caching() -> None:
         (Room.number, "101", "not a single-column primary key or UNIQUE"),
         (DoorEvent.door_event_id, 1, "not a single-column primary key or UNIQUE"),
     ):
-        with pytest.raises(pgd.QueryBuildError, match=match):
+        with pytest.raises(pgd.errors.QueryBuildError, match=match):
             sc.prepare_get_query(target, val, search_path=None)
 
 
@@ -93,7 +93,7 @@ def test_prepare_exists_query_validation_and_template_caching() -> None:
         (SecurityDeskLog, 1, True, r"concrete pg\.Table class"),
         (DoorEvent, 1, True, "single-column primary key"),
     ):
-        with pytest.raises(pgd.QueryBuildError, match=match):
+        with pytest.raises(pgd.errors.QueryBuildError, match=match):
             sc.prepare_exists_query(target, val, has_value=has_val, search_path=None)
 
 
@@ -157,7 +157,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
         (unsaved, patch, None, "unset primary key"),
         ("bad", "not-a-patch", None, "expects a Patch"),
     ):
-        with pytest.raises(pgd.QueryBuildError, match=match):
+        with pytest.raises(pgd.errors.QueryBuildError, match=match):
             sc.build_update_stmt(target, p, by=by_col)
 
     del_inst = pgd.compile(sc.build_delete_stmt(g_inst, None, has_value=False, tag="guests.del"))
@@ -190,7 +190,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
         (unsaved, None, False, "unset primary key"),
         ("not-a-table", 1, True, "expects a Table instance"),
     ):
-        with pytest.raises(pgd.QueryBuildError, match=match):
+        with pytest.raises(pgd.errors.QueryBuildError, match=match):
             sc.build_delete_stmt(target, val, has_value=has_val)
 
     h_tup: PipeHandle[tuple[int]] = PipeHandle()
@@ -202,7 +202,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     h_empty: PipeHandle[tuple[int]] = PipeHandle()
     h_empty._resolve([], 0)
     assert (h_empty.scalar_or_none(), h_empty.scalars()) == (None, [])
-    with pytest.raises(pgd.NoResultError):
+    with pytest.raises(pgd.errors.NoResultError):
         h_empty.scalar()
     with pytest.raises(RuntimeError, match="not flushed"):
         PipeHandle().scalars()
@@ -210,7 +210,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     h_wide: PipeHandle[tuple[int, str]] = PipeHandle()
     h_wide._resolve([(1, "a")], 1)
     for fn in (h_wide.scalar, h_wide.scalar_or_none, h_wide.scalars):
-        with pytest.raises(pgd.QueryBuildError, match="tuple of length 2"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="tuple of length 2"):
             fn()
 
     h_bool: PipeHandle[bool] = PipeHandle(unwrap_scalar=True)
@@ -220,11 +220,11 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     h_bool_one._resolve([(True,)], 1)
     assert h_bool_one.scalar() is True
     assert h_bool_one.scalar_or_none() is True
-    with pytest.raises(pgd.QueryBuildError, match="got int"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="got int"):
         PipeHandle(unwrap_scalar=True)._resolve([123], 1)
     h_entity: PipeHandle[Guest] = PipeHandle()
     h_entity._resolve([g_inst], 1)
-    with pytest.raises(pgd.QueryBuildError, match="got Guest"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="got Guest"):
         h_entity.scalars()
 
     for name in (
@@ -310,9 +310,13 @@ def test_auto_xmin_optimistic_lock_shortcuts_and_pipe_handle() -> None:
     sc = importlib.import_module("pgdorm.runtime._primitives._shortcuts")
     unsaved = FrontDeskNote(front_desk_note_id=1, dormitory_id=1, message="draft")
     note_patch = pgd.Patch(FrontDeskNote, message="edited")
-    with pytest.raises(pgd.OptimisticLockError, match=r"update\(\).*without a hydrated xmin"):
+    with pytest.raises(
+        pgd.errors.OptimisticLockError, match=r"update\(\).*without a hydrated xmin"
+    ):
         sc.build_update_stmt(unsaved, note_patch)
-    with pytest.raises(pgd.OptimisticLockError, match=r"delete\(\).*without a hydrated xmin"):
+    with pytest.raises(
+        pgd.errors.OptimisticLockError, match=r"delete\(\).*without a hydrated xmin"
+    ):
         sc.build_delete_stmt(unsaved, None, has_value=False)
 
     hydrated = FrontDeskNote(front_desk_note_id=1, dormitory_id=1, message="draft")
@@ -344,7 +348,7 @@ def test_auto_xmin_optimistic_lock_shortcuts_and_pipe_handle() -> None:
     h_del_ok: PipeHandle[object] = PipeHandle(optimistic_lock_msg="conflict")
     h_del_ok._resolve([], 1)
     assert h_del_ok.rows_affected == 1
-    with pytest.raises(pgd.OptimisticLockError, match="conflict updating"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="conflict updating"):
         PipeHandle(optimistic_lock_msg="conflict updating")._resolve([], 0)
 
     pipe = pgt.Pipeline(object())  # ty: ignore[invalid-argument-type]
@@ -367,7 +371,7 @@ def test_auto_xmin_optimistic_lock_shortcuts_and_pipe_handle() -> None:
             sc.build_insert_many_stmt([pgd.Create(Region, code="BULK2", name="Bulk Two")])
         ).sql
     )
-    with pytest.raises(pgd.QueryBuildError, match="expects a Table instance or Create DTO"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="expects a Table instance or Create DTO"):
         sc.build_insert_many_stmt(["bad"])
 
     pipe2 = pgt.Pipeline(object())  # ty: ignore[invalid-argument-type]

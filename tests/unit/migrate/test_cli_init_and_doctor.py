@@ -128,7 +128,7 @@ async def test_doctor_cli_and_wire_errors_for_pg17_shutdown_and_connection_failu
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     async with _loopback_pg_server(_pg_handshake_frames("17.4")) as dsn:
-        with pytest.raises(pgd.PostgresError, match=r"PostgreSQL 17\.4") as exc_info:
+        with pytest.raises(pgd.errors.PostgresError, match=r"PostgreSQL 17\.4") as exc_info:
             await pgd.Pool.connect(dsn, max_size=1)
         assert isinstance(exc_info.value, RuntimeError)
         assert "postgres:19-alpine" in str(exc_info.value)
@@ -155,7 +155,7 @@ async def test_doctor_cli_and_wire_errors_for_pg17_shutdown_and_connection_failu
         ("57P03", "the database system is starting up"),
     ):
         async with _loopback_pg_server(_pg_error_frame(sqlstate, msg)) as dsn:
-            with pytest.raises(pgd.AdminShutdownError) as exc_info:
+            with pytest.raises(pgd.errors.AdminShutdownError) as exc_info:
                 await pgd.Pool.connect(dsn, max_size=1)
             assert exc_info.value.sqlstate == sqlstate
 

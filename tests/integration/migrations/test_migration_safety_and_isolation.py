@@ -17,7 +17,7 @@ async def test_apply_ddl_rejects_multi_statement_payloads_in_index_opclass_and_c
     await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
     await pg_db.execute(pgd.insert(Region).values(Region(code="NA", name="North America")))
 
-    with pytest.raises((ValueError, pgdm.MigrationError, pgd.PostgresError)):
+    with pytest.raises((ValueError, pgdm.MigrationError, pgd.errors.PostgresError)):
         await pgdm.apply_ddl(
             pg_db,
             pgdm.CreateIndex(
@@ -34,7 +34,7 @@ async def test_apply_ddl_rejects_multi_statement_payloads_in_index_opclass_and_c
 
     assert len(await pg_db.all(pgd.select(Region))) == 1
 
-    with pytest.raises((ValueError, pgdm.MigrationError, pgd.PostgresError)):
+    with pytest.raises((ValueError, pgdm.MigrationError, pgd.errors.PostgresError)):
         await pgdm.apply_ddl(
             pg_db,
             pgdm.AddCheck(
@@ -65,9 +65,9 @@ async def test_upgrade_schema_rejects_reserved_pgdorm_target_schema(pg_db: TestD
             ),
         ),
     )
-    with pytest.raises((ValueError, pgd.SchemaLintError, pgdm.MigrationError)):
+    with pytest.raises((ValueError, pgd.errors.SchemaLintError, pgdm.MigrationError)):
         await pgdm.upgrade_schema(pg_db, [mig], schema="_pgdm")
-    with pytest.raises((ValueError, pgd.SchemaLintError, pgdm.MigrationError)):
+    with pytest.raises((ValueError, pgd.errors.SchemaLintError, pgdm.MigrationError)):
         await pgdm.upgrade_schema(pg_db, [mig], schema="_pgdm")
 
     ledger_snap = await pgdm.introspect_schema(pg_db, "_pgdm")
@@ -234,7 +234,7 @@ async def test_baseline_schema_succeeds_after_failed_migration_attempt(pg_db: Te
         title="failed_before_baseline",
         ops=(pgdm.DropColumn(table="nonexistent_region_tbl", column="x"),),
     )
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pgdm.upgrade_schema(
             pg_db, [bad_mig], schema="core", policy=pgdm.MigrationPolicy(allow_destructive=True)
         )

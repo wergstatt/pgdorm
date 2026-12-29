@@ -104,7 +104,7 @@ async def test_merge_target_column_rhs_and_self_merge_preserve_target_alias(
 async def test_full_join_nested_into_enforces_optional_types(
     dorm_seeded: DormSeededEnv,
 ) -> None:
-    with pytest.raises(pgd.QueryBuildError):
+    with pytest.raises(pgd.errors.QueryBuildError):
         await dorm_seeded.pool.all(
             pgd.select(Booking)
             .join(
@@ -182,7 +182,7 @@ async def test_upsert_and_merge_reject_overwriting_created_at_stamp(dorm_db: Tes
             .on_conflict_do_update(Guest.email, created_at=backdated)
             .returning(Guest.created_at)
         )
-    except pgd.QueryBuildError:
+    except pgd.errors.QueryBuildError:
         upsert_rejected = True
 
     merge_rejected = False
@@ -194,7 +194,7 @@ async def test_upsert_and_merge_reject_overwriting_created_at_stamp(dorm_db: Tes
             .when_matched_update(Guest.created_at.to(pgd.lit(backdated)))
             .returning(Guest.created_at)
         )
-    except pgd.QueryBuildError:
+    except pgd.errors.QueryBuildError:
         merge_rejected = True
 
     assert upsert_rejected
@@ -218,7 +218,7 @@ async def test_update_from_returning_target_column_qualifies_ambiguous_name(
 async def test_join_require_using_rejects_explicit_on_predicate(
     dorm_seeded: DormSeededEnv,
 ) -> None:
-    with pytest.raises(pgd.JoinLintError):
+    with pytest.raises(pgd.errors.JoinLintError):
         await dorm_seeded.pool.all(
             pgd.select(Room).join(
                 Dormitory,

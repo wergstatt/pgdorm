@@ -85,7 +85,7 @@ def test_registry_and_migration_app_extensions_and_custom_extension_schema() -> 
     assert {e.name for e in source.extensions} == {"pg_trgm", "unaccent", "vector"}
 
     # Conflicting Extension definitions raise SchemaLintError.
-    with pytest.raises(pgd.SchemaLintError, match=r"Conflicting pg\.Extension"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Extension"):
         pgdm.snapshot_from_tables(VectorDoc, schema="ext", extensions=(PGVECTOR_ALT,))
 
     # Custom extension schema emits CreateSchema -> CreateExtension -> CreateTable.

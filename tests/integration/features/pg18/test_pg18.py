@@ -99,7 +99,7 @@ async def test_temporal_without_overlaps_and_range_codec(dorm_db: TestDB) -> Non
     )
 
     # Overlapping range for the same room is rejected natively by PG 18 WITHOUT OVERLAPS PK!
-    with pytest.raises(pgd.ExclusionViolationError) as exc_info:
+    with pytest.raises(pgd.errors.ExclusionViolationError) as exc_info:
         await dorm_db.execute(
             pgd.insert(RoomAssignment).values(
                 RoomAssignment(
@@ -143,9 +143,9 @@ async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestD
         def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (pgd.TemporalUnique(cls.tags, cls.during),)
 
-    with pytest.raises(pgd.SchemaLintError, match="btree_gist") as exc_info:
+    with pytest.raises(pgd.errors.SchemaLintError, match="btree_gist") as exc_info:
         await pg_db.create_all(ArrayTemporalSlot)
-    assert isinstance(exc_info.value.__cause__, pgd.PostgresError)
+    assert isinstance(exc_info.value.__cause__, pgd.errors.PostgresError)
     assert exc_info.value.__cause__.sqlstate == "42704"
 
     # Unrelated DDL PostgresErrors still propagate directly as PostgresError.
@@ -162,7 +162,7 @@ async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestD
                 ),
             )
 
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pg_db.create_all(BadGeneratedExpr)
 
 
@@ -183,7 +183,7 @@ async def test_unique_nulls_distinct_and_not_distinct_roundtrip(pg_db: TestDB) -
     )
 
     # Second NULL in `nfc_uid` (UNIQUE NULLS NOT DISTINCT) is rejected by Postgres.
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pg_db.execute(
             pgd.insert(Keycard).values(
                 Keycard(
@@ -235,7 +235,7 @@ async def test_unique_nulls_distinct_and_not_distinct_roundtrip(pg_db: TestDB) -
         schema="ops",
         policy=pgdm.MigrationPolicy(schemas=("core", "ops")),
     )
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pg_db.execute(
             pgd.insert(Keycard).values(
                 Keycard(
@@ -260,7 +260,7 @@ async def test_rate_temporal_unique_rejects_overlapping_prices(dorm_db: TestDB) 
         valid_during=Range(lower=date(2026, 5, 20), upper=date(2026, 6, 10)),
         nightly_price=Decimal("299.00"),
     )
-    with pytest.raises(pgd.ExclusionViolationError):
+    with pytest.raises(pgd.errors.ExclusionViolationError):
         await dorm_db.execute(pgd.insert(Rate).values(overlapping))
 
     june = Rate(
@@ -408,7 +408,7 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
 
     live_en = await pgdm.introspect_schema(pg_db, "ops")
     assert pgdm.diff_snapshots(live_en, snap_en, canonical_desired=canon_en) == ()
-    with pytest.raises(pgd.CheckViolationError):
+    with pytest.raises(pgd.errors.CheckViolationError):
         await pg_db.execute(
             pgd.insert(Room).values(
                 Room(
@@ -421,7 +421,7 @@ async def test_not_enforced_constraints_ddl_introspect_and_alter_roundtrip(pg_db
                 )
             )
         )
-    with pytest.raises(pgd.ForeignKeyViolationError):
+    with pytest.raises(pgd.errors.ForeignKeyViolationError):
         await pg_db.execute(
             pgd.insert(Room).values(
                 Room(

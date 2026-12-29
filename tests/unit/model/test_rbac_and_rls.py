@@ -64,7 +64,7 @@ def test_rbac_enums_and_facade_identity() -> None:
 
 
 def test_role_and_grant_ergonomics_and_validation() -> None:
-    s_err = pgd.SchemaLintError
+    s_err = pgd.errors.SchemaLintError
     g_schema = pgd.Grant.schema("workspace")
     assert g_schema.kind == "schema"
     assert g_schema.schema_name == "workspace"
@@ -250,7 +250,7 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
 
     # Policy constructor validation errors
     pol_cls, pc, pub = pgd.Policy, pgd.enums.PolicyCmd, Document.is_public
-    s_err = pgd.SchemaLintError
+    s_err = pgd.errors.SchemaLintError
     for kw, exc, match in (
         ({"name": _any(123), "using": pub}, TypeError, "Policy name must be a str"),
         ({"name": "BadPolicy", "using": pub}, s_err, "lowercase snake_case"),
@@ -427,43 +427,47 @@ def test_registry_roles_merging_and_rbac_schema_linting() -> None:
 
     # Conflicting Role definitions with the same name raise SchemaLintError
     conflicting = pgd.Role("app_user", grants=(pgd.Grant.schema("workspace"),))
-    with pytest.raises(pgd.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
         _ = reg_a | pgd.Registry(Workspace, roles=(conflicting,))
-    with pytest.raises(pgd.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
         validate_schema_set([Workspace], roles=(APP_ROLE, conflicting))
 
     # Non-Role in roles= raises SchemaLintError
-    with pytest.raises(pgd.SchemaLintError, match=r"Registry roles must be pg\.Role"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Registry roles must be pg\.Role"):
         pgd.Registry(Workspace, roles=_any(("app_user",)))
-    with pytest.raises(pgd.SchemaLintError, match=r"Registry roles must be pg\.Role"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Registry roles must be pg\.Role"):
         validate_schema_set([Workspace], roles=_any(("app_user",)))
 
     # Grant targeting unregistered table raises SchemaLintError
     bad_tbl_role = pgd.Role("bad_tbl_role", grants=(pgd.Grant.table(AnalyticsMetric),))
-    with pytest.raises(pgd.SchemaLintError, match=r"not registered in this pg\.Registry"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"not registered in this pg\.Registry"):
         pgd.Registry(Workspace, roles=(bad_tbl_role,)).freeze()
 
     # Grant targeting schema with no managed tables raises SchemaLintError
     bad_schema_role = pgd.Role("bad_schema_role", grants=(pgd.Grant.tables("analytics"),))
-    with pytest.raises(pgd.SchemaLintError, match=r"has no managed tables in this pg\.Registry"):
+    with pytest.raises(
+        pgd.errors.SchemaLintError, match=r"has no managed tables in this pg\.Registry"
+    ):
         pgd.Registry(Workspace, roles=(bad_schema_role,)).freeze()
 
     # Policy referencing undeclared role raises SchemaLintError
-    with pytest.raises(pgd.SchemaLintError, match="undeclared role 'ghost_role'"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="undeclared role 'ghost_role'"):
         pgd.Registry(DocumentUndeclaredRole, roles=(APP_ROLE,)).freeze()
 
     # Policy subquery referencing unmanaged table raises SchemaLintError (closed-world)
     with pytest.raises(
-        pgd.SchemaLintError, match=r"references unmanaged table 'workspace\.member'"
+        pgd.errors.SchemaLintError, match=r"references unmanaged table 'workspace\.member'"
     ):
         pgd.Registry(Workspace, Document, roles=(APP_ROLE,)).freeze()
 
     # Policy correlated subquery on unindexed column raises SchemaLintError
-    with pytest.raises(pgd.SchemaLintError, match=r"add `pg\.Index\(\.\.\.\)`.*allow_seq_scan"):
+    with pytest.raises(
+        pgd.errors.SchemaLintError, match=r"add `pg\.Index\(\.\.\.\)`.*allow_seq_scan"
+    ):
         pgd.Registry(Workspace, Member, DocumentUnindexedSubquery, roles=(APP_ROLE,)).freeze()
 
     # Policy correlated subquery on expression-only indexed column raises SchemaLintError
-    with pytest.raises(pgd.SchemaLintError, match=r"none of which is the leftmost column"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"none of which is the leftmost column"):
         pgd.Registry(Workspace, Member, DocumentExprIndexOnly, roles=(APP_ROLE,)).freeze()
 
 
@@ -507,7 +511,7 @@ def test_resolved_policy_fields_preserve_all_attributes(
 @pytest.mark.negative_guardrail
 def test_policy_63_byte_collision_and_abstract_merge_order() -> None:
     prefix = "pol_" + "a" * 59
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate policy name"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Duplicate policy name"):
 
         class TruncatedDupPolicy(pgd.Table, schema="workspace"):
             truncated_dup_policy_id: pgd.Col[int] = pgd.pk()
@@ -536,7 +540,7 @@ def test_policy_63_byte_collision_and_abstract_merge_order() -> None:
 
     assert [p.name for p in MergedPolChild.__pg_resolved_policies__] == ["base_pol", "child_pol"]
 
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate policy name 'base_pol'"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Duplicate policy name 'base_pol'"):
 
         class DupInheritedPolChild(MergedPolBase):
             dup_inherited_pol_child_id: pgd.Col[int] = pgd.pk()
@@ -651,5 +655,5 @@ def test_runtime_policy_resolution_abstract_hops_and_leftmost_pk_coverage() -> N
                 ),
             )
 
-    with pytest.raises(pgd.SchemaLintError, match=r"none of which is the leftmost column"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"none of which is the leftmost column"):
         validate_schema_set([DoorEvent, BadSecondPkColPolicy], roles=(APP_ROLE,))

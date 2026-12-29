@@ -191,7 +191,7 @@ async def temporal_fk_and_exclude(pool: pgd.Pool) -> None:
                 )
             )
         )
-    except pgd.ExclusionViolationError as exc:
+    except pgd.errors.ExclusionViolationError as exc:
         print(f"overlap blocked: sqlstate={exc.sqlstate}")
         # => overlap blocked: sqlstate=23P01
 
@@ -205,7 +205,7 @@ async def temporal_fk_and_exclude(pool: pgd.Pool) -> None:
                 )
             )
         )
-    except pgd.ForeignKeyViolationError as exc:
+    except pgd.errors.ForeignKeyViolationError as exc:
         print(f"outside window blocked: sqlstate={exc.sqlstate}")
         # => outside window blocked: sqlstate=23503
 

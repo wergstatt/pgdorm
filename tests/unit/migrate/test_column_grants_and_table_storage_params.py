@@ -30,11 +30,11 @@ def test_column_level_grant_model_ddl_diff_replay_and_introspect() -> None:
     assert g.columns == ("first_name", "guest_id")
 
     # Rejects non-column-grantable privileges, wrong-table columns, system columns, bad types
-    with pytest.raises(pgd.SchemaLintError, match="Invalid table privilege"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Invalid table privilege"):
         pgd.Grant.table(Guest, privileges=(Privilege.DELETE,), columns=(Guest.first_name,))
-    with pytest.raises(pgd.SchemaLintError, match="does not belong"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="does not belong"):
         pgd.Grant.table(Guest, privileges=(Privilege.SELECT,), columns=(Room.number,))
-    with pytest.raises(pgd.SchemaLintError, match="system column"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="system column"):
         pgd.Grant.table(Guest, privileges=(Privilege.SELECT,), columns=(pgd.xmin(Guest),))
     with pytest.raises(TypeError, match="sequence of Col"):
         pgd.Grant.table(
@@ -56,12 +56,12 @@ def test_column_level_grant_model_ddl_diff_replay_and_introspect() -> None:
         owner=Guest,
         spec=_col_mod._FieldSpec(),
     )
-    with pytest.raises(pgd.SchemaLintError, match="unknown column"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="unknown column"):
         pgd.Grant.table(Guest, privileges=(Privilege.SELECT,), columns=(fake_col,))
     assert pgd.Grant.table(
         Guest, privileges=(Privilege.SELECT,), columns=(Guest.first_name, Guest.first_name)
     ).columns == ("first_name",)
-    with pytest.raises(pgd.SchemaLintError, match="cannot specify `columns=`"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="cannot specify `columns=`"):
         pgd.Grant(kind="schema", schema_name="desk", columns=("first_name",))
     with pytest.raises(TypeError, match="sequence of column"):
         pgm.GrantTable(
@@ -89,7 +89,7 @@ def test_column_level_grant_model_ddl_diff_replay_and_introspect() -> None:
         _ddl_rbac.sql_grant(
             ("DELETE",), "TABLE", "desk.guest", "dorm_auditor", columns=("first_name",)
         )
-    with pytest.raises(pgd.QueryBuildError, match="set_params or reset_params"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="set_params or reset_params"):
         _ddl_table_ops.sql_alter_table_storage_params("desk", "guest")
 
     # Non-current_setting FuncNode in policy & expression ON CONFLICT coverage probe skip
@@ -308,7 +308,7 @@ def test_table_storage_params_ddl_diff_replay_and_validation() -> None:
         class _BadWith(pgd.Table, schema="desk", with_="fillfactor=70"):
             bad_with_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pgd.SchemaLintError, match="concrete managed tables"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="concrete managed tables"):
 
         class _RoWith(pgd.Table, schema="desk", read_only=True, with_={"fillfactor": 70}):
             ro_with_id: pgd.Col[int] = pgd.pk()

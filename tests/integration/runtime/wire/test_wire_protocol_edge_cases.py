@@ -185,7 +185,7 @@ async def test_tuple_array_parameters_and_invalid_type_rejection(dorm_db: TestDB
 async def test_execute_ddl_error_attaches_sql_and_unsupported_server_attrs(
     dorm_db: TestDB,
 ) -> None:
-    with pytest.raises(pgd.PostgresError) as exc_info:
+    with pytest.raises(pgd.errors.PostgresError) as exc_info:
         await pgdm.apply_ddl(
             dorm_db,
             pgdm.DropColumn(table="nonexistent_ddl_err_tbl", column="id"),
@@ -199,7 +199,7 @@ async def test_execute_ddl_error_attaches_sql_and_unsupported_server_attrs(
     server = await asyncio.start_server(_serve_pg17_version, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
     try:
-        with pytest.raises(pgd.PostgresError) as ver_exc:
+        with pytest.raises(pgd.errors.PostgresError) as ver_exc:
             await pgd.Pool.connect(
                 f"postgresql://u@127.0.0.1:{port}/db?sslmode=disable", max_size=1
             )

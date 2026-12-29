@@ -137,7 +137,7 @@ async def test_upgrade_schema_transactional_atomicity_with_interleaved_cic(
             pgdm.SetColumnDefault(table="customer", column="does_not_exist", default_sql="'boom'"),
         ),
     )
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pgdm.upgrade_schema(
             pg_db,
             (failing_mig,),

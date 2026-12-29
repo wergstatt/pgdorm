@@ -192,7 +192,7 @@ def test_by_name_select_sources_all_projections() -> None:
 
     # 4. CTE/scalar Select without .columns(...) fails
     cte = pgd.cte("stage_cte", pgd.select(StageGuestFeed))
-    with pytest.raises(pgd.QueryBuildError, match=r"needs \.columns"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"needs \.columns"):
         pgd.merge(Guest).using(pgd.select(cte)).on(Guest.email).when_not_matched_insert(
             by_name=True
         )
@@ -201,12 +201,12 @@ def test_by_name_select_sources_all_projections() -> None:
     q_unaliased = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email, StageGuestFeed.peanut_points * 2
     )
-    with pytest.raises(pgd.QueryBuildError, match=r"requires \.alias"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires \.alias"):
         pgd.merge(Guest).using(q_unaliased).on(Guest.email).when_not_matched_insert(by_name=True)
 
     # 6. Duplicate projected column names fail
     q_dup = pgd.select(StageGuestFeed).columns(StageGuestFeed.email, StageGuestFeed.email)
-    with pytest.raises(pgd.QueryBuildError, match="Duplicate source column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Duplicate source column"):
         pgd.merge(Guest).using(q_dup).on(Guest.email).when_not_matched_insert(by_name=True)
 
 
@@ -243,7 +243,7 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
         StageGuestFeed.last_name,
         StageGuestFeed.first_name.alias("peanut_points"),
     )
-    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Incompatible column type"):
         pgd.merge(Guest).using(bad_text_to_int).on(Guest.email).when_not_matched_insert(
             by_name=True
         )
@@ -252,7 +252,7 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
         StageGuestFeed.email,
         StageGuestFeed.marketing_opt_in.alias("peanut_points"),
     )
-    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Incompatible column type"):
         pgd.merge(Guest).using(bad_bool_to_int).on(Guest.email).when_matched_update(by_name=True)
 
     class BadCustomStage(pgd.Table, temp=pgd.enums.OnCommit.DROP):
@@ -262,7 +262,7 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
         ext_id: Col[UUID] = pgd.col()
         tags: Col[list[str]] = pgd.col()
 
-    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Incompatible column type"):
         pgd.merge(CustomTarget).using(BadCustomStage).on(CustomTarget.code).when_matched_update(
             by_name=True
         )
@@ -272,7 +272,7 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
         Room.number,
         pgd.cast(pgd.lit([1, 2]), list[int]).alias("amenities"),
     )
-    with pytest.raises(pgd.QueryBuildError, match="Incompatible column type"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Incompatible column type"):
         pgd.merge(Room).using(bad_array_src).on(Room.dormitory_id, Room.number).when_matched_update(
             by_name=True
         )
@@ -280,23 +280,23 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
 
 def test_by_name_error_guards() -> None:
     # 1. Ordering & flag guards
-    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires by_name=True"):
         pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             exclude=("country",), first_name=StageGuestFeed.first_name
         )
-    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires by_name=True"):
         pgd.merge(Guest).using(StageGuestFeed).when_not_matched_insert(
             exclude=("country",), email=StageGuestFeed.email
         )
-    with pytest.raises(pgd.QueryBuildError, match=r"requires \.using"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires \.using"):
         pgd.merge(Guest).when_not_matched_insert(by_name=True)
-    with pytest.raises(pgd.QueryBuildError, match=r"requires \.on"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires \.on"):
         pgd.merge(Guest).using(StageGuestFeed).when_matched_update(by_name=True)
-    with pytest.raises(pgd.QueryBuildError, match="not a bare str"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="not a bare str"):
         pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             by_name=True, exclude="country"
         )
-    with pytest.raises(pgd.QueryBuildError, match="Unknown exclude column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Unknown exclude column"):
         pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             by_name=True, exclude=("nonexistent",)
         )
@@ -305,7 +305,7 @@ def test_by_name_error_guards() -> None:
     typo_src = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email, StageGuestFeed.first_name.alias("frst_name")
     )
-    with pytest.raises(pgd.QueryBuildError, match="does not match a writable column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not match a writable column"):
         pgd.merge(Guest).using(typo_src).on(Guest.email).when_matched_update(by_name=True)
 
     gen_hit_src = pgd.select(StageGuestFeed).columns(
@@ -314,19 +314,19 @@ def test_by_name_error_guards() -> None:
         StageGuestFeed.last_name,
         StageGuestFeed.first_name.alias("full_name"),
     )
-    with pytest.raises(pgd.QueryBuildError, match="does not match a writable column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not match a writable column"):
         pgd.merge(Guest).using(gen_hit_src).on(Guest.email).when_not_matched_insert(by_name=True)
 
     # 3. 0 update assignments remaining
     key_only_src = pgd.select(StageGuestFeed).columns(StageGuestFeed.email)
-    with pytest.raises(pgd.QueryBuildError, match="matched 0 columns"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="matched 0 columns"):
         pgd.merge(Guest).using(key_only_src).on(Guest.email).when_matched_update(by_name=True)
 
     # 4. Missing required target column on insert
     missing_req_src = pgd.select(StageGuestFeed).columns(
         StageGuestFeed.email, StageGuestFeed.first_name
     )
-    with pytest.raises(pgd.QueryBuildError, match="missing required cols"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="missing required cols"):
         pgd.merge(Guest).using(missing_req_src).on(Guest.email).when_not_matched_insert(
             by_name=True
         )

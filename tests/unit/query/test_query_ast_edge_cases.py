@@ -54,7 +54,7 @@ def test_funcs_edge_cases() -> None:
     assert e_untyped._pg_type == "text"
 
     # _normalize_order_specs invalid item
-    with pytest.raises(pgd.QueryBuildError, match="order_by expects"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="order_by expects"):
         pgd.array_agg(Guest.first_name, order_by=[123])  # ty: ignore[invalid-argument-type]
 
     # _expr_pg_type non-Col ExprBase
@@ -76,13 +76,13 @@ def test_funcs_edge_cases() -> None:
     assert pgd.avg(raw_iv)._pg_type == "interval"
 
     # count(distinct=True) without expr
-    with pytest.raises(pgd.QueryBuildError, match="distinct=True"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="distinct=True"):
         pgd.count(distinct=True)
 
     # percentile_cont / percentile_disc without order_by/within_group
-    with pytest.raises(pgd.QueryBuildError, match="percentile_cont"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="percentile_cont"):
         pgd.percentile_cont(0.5)
-    with pytest.raises(pgd.QueryBuildError, match="percentile_disc"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="percentile_disc"):
         pgd.percentile_disc(0.5)
 
     # ts_headline with Expr config
@@ -99,44 +99,44 @@ def test_funcs_edge_cases() -> None:
         owner=None,  # ty: ignore[invalid-argument-type]
         spec=pgd.col(),
     )
-    with pytest.raises(pgd.QueryBuildError, match="Table-bound"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Table-bound"):
         pgd.currval(unbound_col)
 
     class _DummyOwner:
         pass
 
     orphan_col = ColBase(name="x", resolved=resolve_pg_type(int), owner=_DummyOwner, spec=pgd.col())
-    with pytest.raises(pgd.QueryBuildError, match="concrete Table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="concrete Table"):
         funcs.currval(orphan_col)
 
 
 def test_grouping_options_returning_refs_edge_cases() -> None:
     opts = importlib.import_module("pgdorm.query._clauses._options")
 
-    with pytest.raises(pgd.QueryBuildError, match="rollup"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="rollup"):
         pgd.rollup()
-    with pytest.raises(pgd.QueryBuildError, match="rollup"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="rollup"):
         pgd.rollup("bad")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="cube"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="cube"):
         pgd.cube()
-    with pytest.raises(pgd.QueryBuildError, match="grouping_sets"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="grouping_sets"):
         pgd.grouping_sets()
-    with pytest.raises(pgd.QueryBuildError, match="grouping_sets"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="grouping_sets"):
         pgd.grouping_sets(123)  # ty: ignore[invalid-argument-type]
     assert len(pgd.grouping_sets(Guest.first_name).sets) == 1
-    with pytest.raises(pgd.QueryBuildError, match="grouping"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="grouping"):
         pgd.grouping()
 
     # _options edge cases
     with pytest.raises(TypeError, match="SearchOrder"):
         pgd.SearchClause(order="DEPTH", by=Guest.guest_id, set_col="seq")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="at least one column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one column"):
         pgd.SearchClause(order=SearchOrder.DEPTH, by=None, set_col="seq")  # ty: ignore[invalid-argument-type]
     sc = pgd.SearchClause(order=SearchOrder.DEPTH, by="guest_id", set_col="seq")
     assert sc.by == ("guest_id",)
-    with pytest.raises(pgd.QueryBuildError, match="at least one column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one column"):
         pgd.CycleClause(columns=[])
-    with pytest.raises(pgd.QueryBuildError, match="using_col"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="using_col"):
         pgd.CycleClause(columns=Guest.guest_id, using_col="   ")
     with pytest.raises(ValueError, match="non-negative integer"):
         opts.validate_non_negative_bigint(-1, label="limit()")
@@ -191,7 +191,7 @@ def test_dml_append_only_and_guards() -> None:
         note: pgd.Col[str]
 
     AppendOnlyAudit.__pg_append_only__ = True
-    with pytest.raises(pgd.UnsafeDmlError, match="append-only"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="append-only"):
         pgd.update(AppendOnlyAudit)
 
 
@@ -199,15 +199,15 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
     ins_helpers = importlib.import_module("pgdorm.query._ast._insert_helpers")
 
     # _dml.py guards
-    with pytest.raises(pgd.UnsafeDmlError, match="TypeTable"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="TypeTable"):
         pgd.insert(SpeciesType)  # ty: ignore[no-matching-overload]
-    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"concrete pg\.Table"):
         pgd.insert(pgd.Table)
     with pytest.raises(TypeError, match="exclude= item"):
         pgd.insert(Guest).values({"email": "a@b"}, by_name=True, exclude=[123])  # ty: ignore[no-matching-overload]
     with pytest.raises(TypeError, match="Patch instance"):
         pgd.update(Guest).patch("not_a_patch")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="empty Patch"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="empty Patch"):
         pgd.update(Guest).patch(pgd.Patch(Guest))
 
     del_q = pgd.delete(Guest).allow_full_table(reason="cleanup").unfiltered(reason="cleanup")
@@ -215,7 +215,7 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
     assert del_q.unfiltered_reason == "cleanup"
 
     tr = pgd.truncate(StageGuestFeed)
-    with pytest.raises(pgd.QueryBuildError, match="tag"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="tag"):
         tr.tag("  ")
     tr2 = tr.tag("clear_stage").timeout(5.0)
     assert tr2.op_tag == "clear_stage"
@@ -225,11 +225,11 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
     ins = pgd.insert(Room)
     assert ins._on_conflict is None
     fs = ins.from_select(pgd.select(Room).columns(Room.number), columns=[Room.number])
-    with pytest.raises(pgd.QueryBuildError, match="Cannot combine"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Cannot combine"):
         fs.values(number="101")
     with pytest.raises(TypeError, match="RowLockMode"):
         ins.on_conflict_do_select(Room.room_id, for_lock="bad")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="tag"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="tag"):
         ins.tag("")
     ins2 = (
         ins.tag("ins_room")
@@ -261,11 +261,11 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
     im = pgd.insert_many(Room, [r1, r2], by_name=True)
     im_oc = im.on_conflict_do_update(Room.room_id, by_name=True)
     assert im_oc._on_conflict is not None
-    with pytest.raises(pgd.QueryBuildError, match="at least one conflict target"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one conflict target"):
         im.on_conflict_do_select()
     with pytest.raises(TypeError, match="RowLockMode"):
         im.on_conflict_do_select(Room.room_id, for_lock="bad")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="tag"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="tag"):
         im.tag("")
     im2 = im.tag("bulk_ins").timeout(3.0).allow_unprobeable(reason="bulk")
     assert im2.op_tag == "bulk_ins"
@@ -279,13 +279,13 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
         owner=None,  # ty: ignore[invalid-argument-type]
         spec=pgd.col(),
     )
-    with pytest.raises(pgd.QueryBuildError, match="Unknown column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Unknown column"):
         ins_helpers.normalize_conflict_targets(Room, [bogus_col])
     with pytest.raises(TypeError, match=r"Col\.to"):
         pgd.insert(Room).on_conflict_do_update(Room.room_id, assignments=["bad"])  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="does not belong"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not belong"):
         pgd.insert(Room).on_conflict_do_update(Room.room_id, assignments=[Guest.email.to("x")])  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="SQL Expr override"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="SQL Expr override"):
         pgd.insert_many(Room, [{"number": "101"}], by_name=True, floor=Room.floor + 1)
     im_ovr = pgd.insert_many(Room, [{"number": "101"}], by_name=True, floor=1)
     assert im_ovr.overrides == (("floor", 1),)
@@ -310,7 +310,7 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
         key=Guest.email,
         by_name=True,
     )
-    with pytest.raises(pgd.QueryBuildError, match="tag"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="tag"):
         um.tag(" ")
     um2 = um.tag("upd_phone").timeout(4.0).allow_unprobeable(reason="ok")
     assert um2.op_tag == "upd_phone"
@@ -330,7 +330,7 @@ def test_merge_and_returning_edge_cases() -> None:
             external_partition=pgd.ExternalPartition(pgd.Extension("timescaledb"), "ts")
         )
 
-    with pytest.raises(pgd.UnsafeDmlError, match="external partition"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="external partition"):
         pgd.merge(_ExtPart)
 
     m = pgd.merge(Room)
@@ -344,11 +344,11 @@ def test_merge_and_returning_edge_cases() -> None:
     )
     assert m_unset.when_clauses[0].assignments == (("number", Room.number),)
 
-    with pytest.raises(pgd.QueryBuildError, match="at least one column mapping"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one column mapping"):
         m.using(Room).on(Room.room_id).when_not_matched_insert()
-    with pytest.raises(pgd.QueryBuildError, match="at least one assignment"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one assignment"):
         m.using(Room).on(Room.room_id).when_not_matched_by_source_update()
-    with pytest.raises(pgd.QueryBuildError, match="tag"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="tag"):
         m.tag("")
     m2 = m.tag("sync_rooms").timeout(1.5).allow_unprobeable(reason="ok")
     assert m2.op_tag == "sync_rooms"
@@ -357,11 +357,11 @@ def test_merge_and_returning_edge_cases() -> None:
 
     # _merge_helpers edge cases
     empty_fs = pgd.select_from_func(pgd.func("generate_series", 1, 2))
-    with pytest.raises(pgd.QueryBuildError, match=r"needs \.columns"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"needs \.columns"):
         pgd.merge(Room).using(empty_fs).on(Room.room_id).when_matched_update(by_name=True)
-    with pytest.raises(pgd.QueryBuildError, match="expects target Col"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="expects target Col"):
         pgd.merge(Room).using(Guest).on(("bad", Guest.guest_id))  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="does not belong to source table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not belong to source table"):
         pgd.merge(Room).using(Guest).on((Room.room_id, Dormitory.dormitory_id))
 
     assert "room_id" in merge_helpers.resolve_merge_source_col_types(None, (object(),), Room)
@@ -388,7 +388,7 @@ def test_merge_and_returning_edge_cases() -> None:
     )
     assert r_exprs.into_target is not None
 
-    with pytest.raises(pgd.QueryBuildError, match="tag"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="tag"):
         r_exprs.tag("")
     r_meta = (
         r_exprs.tag("del_g")
@@ -402,5 +402,5 @@ def test_merge_and_returning_edge_cases() -> None:
     assert r_meta.unprobeable_ack_reason == "ok"
 
     bad_ret = ret_mod.Returning(stmt=pgd.select_expr(pgd.lit(1)), returning_items=(Guest.guest_id,))
-    with pytest.raises(pgd.QueryBuildError, match="no target table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="no target table"):
         bad_ret.into(_SingleScalar)

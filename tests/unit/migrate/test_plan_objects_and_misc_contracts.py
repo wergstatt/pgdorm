@@ -146,7 +146,7 @@ def test_sync_type_table_empty_seeds_and_diff_immutability() -> None:
             prune=True,
         ),
     )
-    with pytest.raises(pgd.SchemaLintError, match="immutable"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="immutable"):
         pgdm.diff_snapshots(_snap((("1", "a"),)), _snap((("1", "renamed"),)))
 
 

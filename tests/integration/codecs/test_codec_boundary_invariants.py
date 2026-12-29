@@ -203,7 +203,7 @@ async def test_pg_lsn_xid8_and_tid_binary_arrays_json_and_validation(pg_db: Test
         pgd.lit((0, 1, 2), pg_type="tid")
 
     # Python type aliases resolve cleanly and DatumVersionMismatchError subclasses PostgresError
-    assert issubclass(pgd.DatumVersionMismatchError, pgd.PostgresError)
+    assert issubclass(pgd.errors.DatumVersionMismatchError, pgd.errors.PostgresError)
     from pgdorm.model import Col, resolve_pg_type
 
     assert resolve_pg_type(pgd.Oid8, col_origin=Col).pg_type == "oid8"

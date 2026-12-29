@@ -132,7 +132,7 @@ async def test_isolated_db_and_teardown_connection_leak_warning(pg_info: PgConta
                 assert db.stats().connections_in_use == 1
         finally:
             if dangling_tx_cm is not None:
-                with contextlib.suppress(RuntimeError, pgd.PostgresError):
+                with contextlib.suppress(RuntimeError, pgd.errors.PostgresError):
                     await dangling_tx_cm.__aexit__(RuntimeError, RuntimeError("teardown"), None)
 
     with pytest.warns(ResourceWarning, match=r"connection\(s\) still checked out"):
@@ -303,7 +303,7 @@ async def test_template_setup_error_keep_on_failure_and_strict_leaks(
                     assert db.stats().connections_in_use == 1
             finally:
                 if dangling_tx_cm is not None:
-                    with contextlib.suppress(RuntimeError, pgd.PostgresError):
+                    with contextlib.suppress(RuntimeError, pgd.errors.PostgresError):
                         await dangling_tx_cm.__aexit__(RuntimeError, RuntimeError("teardown"), None)
 
         with pytest.raises(RuntimeError, match=r"connection\(s\) still checked out"):
@@ -352,7 +352,7 @@ async def test_restricted_role_schema_fallback_and_create_db_error(
             assert len(await db.all(pgd.select(Region).where(Region.code == "AF"))) == 1
 
         # Read-only role fails CREATE DATABASE with 25006 (non-42501) -> closes admin & re-raises.
-        with pytest.raises(pgd.PostgresError):
+        with pytest.raises(pgd.errors.PostgresError):
             async with TemplateDatabase(readonly_dsn, tables=(Region,)):
                 pass  # pragma: no cover
     finally:

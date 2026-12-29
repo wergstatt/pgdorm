@@ -169,7 +169,7 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(dorm_db: TestD
         )
 
         # Savepoint 1: duplicate unique `code` rolls back cleanly without poisoning outer tx!
-        with pytest.raises(pgd.UniqueViolationError) as uq_exc:
+        with pytest.raises(pgd.errors.UniqueViolationError) as uq_exc:
             async with tx.savepoint():
                 await tx.one(
                     pgd.insert(Region)
@@ -195,7 +195,9 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(dorm_db: TestD
             )
 
         # Savepoint 4 exceeds `max_savepoints=3` (default 64 for PG's SubXact cache cliff)!
-        with pytest.raises(pgd.SubtransactionLimitError, match="subtransaction limit exceeded"):
+        with pytest.raises(
+            pgd.errors.SubtransactionLimitError, match="subtransaction limit exceeded"
+        ):
             async with tx.savepoint():
                 pass
 
@@ -349,7 +351,7 @@ async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(dorm_db: 
             )
             h_miss = pipe.add(pgd.select(Region).where(Region.region_id == -999))
         assert h_upd.rows_affected == 1
-        with pytest.raises(pgd.NoResultError, match="exactly 1"):
+        with pytest.raises(pgd.errors.NoResultError, match="exactly 1"):
             h_miss.one()
 
     # Empty pipeline inside transaction (commit=False & commit=True) and directly on pool
@@ -369,7 +371,7 @@ async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(dorm_db: 
             await tx.one_or_none(pgd.select(Region))
         async with tx.pipeline() as pipe_multi:
             h_multi = pipe_multi.add(pgd.select(Region))
-        with pytest.raises(pgd.MultipleResultsError, match="exactly 1"):
+        with pytest.raises(pgd.errors.MultipleResultsError, match="exactly 1"):
             h_multi.one()
 
     with pytest.raises(ValueError, match="max_attempts must be >= 1"):

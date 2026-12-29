@@ -34,7 +34,7 @@ def test_closed_world_fk_forbids_managed_table_referencing_read_only() -> None:
     assert any(fk.ref_table == "pg_namespace" for fk in PgType.__pg_resolved_fks__)
 
     # Permanent managed Table -> read_only=True via inline pg.fk(...) is rejected
-    with pytest.raises(pgd.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
 
         class BadInlineRoFk(pgd.Table, schema="public"):
             bad_inline_ro_fk_id: pgd.Col[int] = pgd.pk()
@@ -43,7 +43,7 @@ def test_closed_world_fk_forbids_managed_table_referencing_read_only() -> None:
             )
 
     # Permanent managed Table -> read_only=True via table-level pg.ForeignKey(...) is rejected
-    with pytest.raises(pgd.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
 
         class BadTableRoFk(pgd.Table, schema="public"):
             bad_table_ro_fk_id: pgd.Col[int] = pgd.pk()
@@ -62,32 +62,36 @@ def test_closed_world_fk_forbids_managed_table_referencing_read_only() -> None:
 
 def test_logical_fk_validation_naming_indexes_and_zero_ddl_fk() -> None:
     # Reject managed (non-read_only) target immediately
-    with pytest.raises(pgd.SchemaLintError, match=r"only for `read_only=True` external tables"):
+    with pytest.raises(
+        pgd.errors.SchemaLintError, match=r"only for `read_only=True` external tables"
+    ):
         pgd.logical_fk(Region)
-    with pytest.raises(pgd.SchemaLintError, match=r"only for `read_only=True` external tables"):
+    with pytest.raises(
+        pgd.errors.SchemaLintError, match=r"only for `read_only=True` external tables"
+    ):
         pgd.logical_fk(Region.region_id)
 
     # Reject wrong column names (must match <ref_table>_<ref_col> or <role>_<expected>)
-    with pytest.raises(pgd.SchemaLintError, match=r"must be named 'auth_user_id'"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"must be named 'auth_user_id'"):
 
         class BadLogicalFkShortName(pgd.Table, schema="public"):
             bad_logical_fk_short_name_id: pgd.Col[int] = pgd.pk()
             user_id: pgd.Col[int] = pgd.logical_fk(AuthUser)
 
-    with pytest.raises(pgd.SchemaLintError, match=r"must be named 'auth_user_code'"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"must be named 'auth_user_code'"):
 
         class BadLogicalFkCodeName(pgd.Table, schema="public"):
             bad_logical_fk_code_name_id: pgd.Col[int] = pgd.pk()
             code: pgd.Col[str] = pgd.logical_fk(AuthUser.code)
 
-    with pytest.raises(pgd.SchemaLintError, match=r"must be named 'legacy_customer_id'"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"must be named 'legacy_customer_id'"):
 
         class BadLogicalFkPrefixedName(pgd.Table, schema="public"):
             bad_logical_fk_prefixed_name_id: pgd.Col[int] = pgd.pk()
             customer_id: pgd.Col[int] = pgd.logical_fk(LegacyCustomer)
 
     # Reject pg_type mismatch against external column
-    with pytest.raises(pgd.SchemaLintError, match="does not match referenced column"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="does not match referenced column"):
 
         class BadLogicalFkWidth(pgd.Table, schema="public"):
             bad_logical_fk_width_id: pgd.Col[int] = pgd.pk()
@@ -165,7 +169,7 @@ def _bad_fk_tbl(
     }
     if constraints is not None:
         ns["__constraints__"] = classmethod(constraints)
-    with pytest.raises(pgd.SchemaLintError, match=match):
+    with pytest.raises(pgd.errors.SchemaLintError, match=match):
         type(name, (pgd.Table,), ns, schema="public")
 
 
@@ -202,7 +206,7 @@ def test_fk_pg_type_mismatch_rejected() -> None:
 
 
 def test_temporal_unique_requires_range_trailing_column() -> None:
-    with pytest.raises(pgd.SchemaLintError, match="PostgreSQL range type"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="PostgreSQL range type"):
 
         class BadTemporalCol(pgd.Table, schema="public"):
             bad_temporal_col_id: pgd.Col[int] = pgd.pk()
@@ -232,7 +236,7 @@ def test_sti_variant_rejects_unsupported_constraints_and_column_attributes() -> 
             _sti_root_ns(pk_col, TaskKindType, pgd.Col[TaskKindType]),
             schema="public",
         )
-        with pytest.raises(pgd.SchemaLintError, match=match):
+        with pytest.raises(pgd.errors.SchemaLintError, match=match):
             type(f"{root_name}Var", (root,), ns, variant=TaskKindType.CLEANING)
 
     def _bad_conflict(match: str, root_name: str, pk_col: str, field: str, spec: Any) -> None:
@@ -248,7 +252,7 @@ def test_sti_variant_rejects_unsupported_constraints_and_column_attributes() -> 
             {"__annotations__": {field: pgd.Col[str]}, field: spec},
             variant=BookingChannelType.DIRECT,
         )
-        with pytest.raises(pgd.SchemaLintError, match=match):
+        with pytest.raises(pgd.errors.SchemaLintError, match=match):
             type(
                 f"{root_name}B",
                 (root,),
@@ -352,7 +356,7 @@ def test_setting_descriptor_validation_encode_and_current() -> None:
 
     # Invalid GUC names
     for bad_name in ("", "   ", "1app.x", "app..x", ".app", "app.", "app.x; DROP TABLE"):
-        with pytest.raises(pgd.SchemaLintError, match="Invalid PostgreSQL GUC setting name"):
+        with pytest.raises(pgd.errors.SchemaLintError, match="Invalid PostgreSQL GUC setting name"):
             pgd.setting(bad_name, str)
 
     # Unsupported value_type

@@ -14,7 +14,9 @@ def test_select_rejects_duplicate_unnest_lateral_cte_and_table_aliases() -> None
     c_reg = pgd.cte("active_regions", pgd.select(Region).columns(Region.region_id))
 
     # 1. Two default-aliased UnnestSource joins ("u").
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate join alias.*UnnestSource\.as_"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match=r"Duplicate join alias.*UnnestSource\.as_"
+    ):
         (
             pgd.select(Guest)
             .join(u1, on=Guest.guest_id == u1.gid)
@@ -23,35 +25,37 @@ def test_select_rejects_duplicate_unnest_lateral_cte_and_table_aliases() -> None
 
     # 2. UnnestSource colliding with root Table name or root UnnestSource.
     u_shadow = pgd.unnest(gid=[1]).as_("guest")
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate join alias 'guest'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate join alias 'guest'"):
         pgd.select(Guest).join(u_shadow, on=Guest.guest_id == u_shadow.gid)
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate join alias 'u'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate join alias 'u'"):
         pgd.select(u1).join(u2, on=u1.gid == u2.pts)
 
     # 3. Duplicate LATERAL alias and LATERAL colliding with root Table.
     lat_a = pgd.lateral(pgd.select(Room).where(Room.room_id == 1), alias="lat_room")
     lat_b = pgd.lateral(pgd.select(Room).where(Room.room_id == 2), alias="lat_room")
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate join alias 'lat_room'.*pg\.lateral"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match=r"Duplicate join alias 'lat_room'.*pg\.lateral"
+    ):
         pgd.select(Guest).join_lateral(lat_a).join_lateral(lat_b)
 
     lat_shadow = pgd.lateral(pgd.select(Room), alias="guest")
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate join alias 'guest'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate join alias 'guest'"):
         pgd.select(Guest).join_lateral(lat_shadow)
 
     # 4. Duplicate CTE join via both join_cte() and join(cte, on=...), and CTE-rooted self-join.
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate join alias 'active_regions'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate join alias 'active_regions'"):
         (
             pgd.select(Region)
             .join_cte(c_reg, Region.region_id, c_reg[Region.region_id])
             .join_cte(c_reg, Region.parent_region_id, c_reg[Region.region_id])
         )
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate join alias 'active_regions'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate join alias 'active_regions'"):
         (
             pgd.select(Region)
             .join(c_reg, on=Region.region_id == c_reg[Region.region_id])
             .join(c_reg, on=Region.parent_region_id == c_reg[Region.region_id])
         )
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate join alias 'active_regions'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate join alias 'active_regions'"):
         pgd.select(c_reg).join_cte(c_reg, c_reg[Region.region_id], c_reg[Region.region_id])
 
     # 5. Disambiguated aliases compile cleanly.
@@ -81,7 +85,7 @@ def test_update_from_and_delete_using_reject_duplicate_and_target_aliases() -> N
     c_reg = pgd.cte("c_reg", pgd.select(Region).columns(Region.region_id))
 
     # UPDATE ... FROM collisions: duplicate unnest, target table shadow, duplicate CTE, target self.
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate FROM/USING alias 'u'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate FROM/USING alias 'u'"):
         pgd.compile(
             pgd.update(Guest)
             .set(peanut_points=u2.pts)
@@ -89,7 +93,7 @@ def test_update_from_and_delete_using_reject_duplicate_and_target_aliases() -> N
             .where(Guest.guest_id == u1.gid)
         )
     u_shadow = pgd.unnest(gid=[1], pts=[50]).as_("guest")
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate FROM/USING alias 'guest'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate FROM/USING alias 'guest'"):
         pgd.compile(
             pgd.update(Guest)
             .set(peanut_points=u_shadow.pts)
@@ -97,10 +101,10 @@ def test_update_from_and_delete_using_reject_duplicate_and_target_aliases() -> N
             .where(Guest.guest_id == u_shadow.gid)
         )
     with pytest.raises(
-        pgd.QueryBuildError, match=r"Duplicate FROM/USING alias 'guest'.*Table\.alias"
+        pgd.errors.QueryBuildError, match=r"Duplicate FROM/USING alias 'guest'.*Table\.alias"
     ):
         pgd.compile(pgd.update(Guest).set(peanut_points=1).from_(Guest).where(Guest.guest_id == 1))
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate FROM/USING alias 'c_reg'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate FROM/USING alias 'c_reg'"):
         pgd.compile(
             pgd.update(Guest)
             .set(peanut_points=1)
@@ -109,11 +113,11 @@ def test_update_from_and_delete_using_reject_duplicate_and_target_aliases() -> N
         )
 
     # DELETE ... USING collisions: duplicate unnest, target table self, target alias shadow.
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate FROM/USING alias 'u'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate FROM/USING alias 'u'"):
         pgd.compile(pgd.delete(Guest).using(u1, u2).where(Guest.guest_id == u1.gid))
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate FROM/USING alias 'guest'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate FROM/USING alias 'guest'"):
         pgd.compile(pgd.delete(Guest).using(Guest).where(Guest.guest_id == 1))
-    with pytest.raises(pgd.QueryBuildError, match=r"Duplicate FROM/USING alias 'guest'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Duplicate FROM/USING alias 'guest'"):
         pgd.compile(pgd.delete(Guest).using(u_shadow).where(Guest.guest_id == u_shadow.gid))
 
     # Disambiguated FROM/USING aliases compile cleanly.

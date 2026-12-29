@@ -80,18 +80,18 @@ def test_on_conflict_target_where_and_expression_targets() -> None:
 
     # Validation guards
     base_ins = pgd.insert(Guest).values(first_name="A", last_name="B", email="a@dorm.pg")
-    with pytest.raises(pgd.QueryBuildError, match="requires at least one conflict target"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires at least one conflict target"):
         base_ins.on_conflict_do_nothing(target_where=Guest.peanut_points > 0)
-    with pytest.raises(pgd.QueryBuildError, match="aggregates or windows"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="aggregates or windows"):
         base_ins.on_conflict_do_nothing(pgd.count(Guest.guest_id))
     sub = pgd.subquery(pgd.select(Guest).columns(Guest.guest_id).limit(1))
-    with pytest.raises(pgd.QueryBuildError, match="subqueries"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="subqueries"):
         base_ins.on_conflict_do_nothing(sub)
-    with pytest.raises(pgd.QueryBuildError, match="unknown column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="unknown column"):
         base_ins.on_conflict_do_nothing(pgd.func.lower(Room.number))
-    with pytest.raises(pgd.QueryBuildError, match="Duplicate conflict target expression"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Duplicate conflict target expression"):
         base_ins.on_conflict_do_nothing(lower_email, lower_email)
-    with pytest.raises(pgd.QueryBuildError, match="Table column or Expr"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Table column or Expr"):
         base_ins.on_conflict_do_nothing("email")  # ty: ignore[invalid-argument-type]
 
 
@@ -201,7 +201,7 @@ async def test_tx_options_wall_clock_timeout_and_poisoning() -> None:
             await asyncio.sleep(0.025)
             await tx.set_local("app.x", "1")
 
-    with pytest.raises(pgd.TransactionTimeoutError, match="wall-clock timeout"):
+    with pytest.raises(pgd.errors.TransactionTimeoutError, match="wall-clock timeout"):
         await _run_expired_before_dispatch()
     assert eng1.released == [conn1]
 
@@ -215,7 +215,7 @@ async def test_tx_options_wall_clock_timeout_and_poisoning() -> None:
         options=pgd.TxOptions(timeout=timedelta(milliseconds=15)),
         tx_cls=_read_tx.ReadTransaction,
     )
-    with pytest.raises(pgd.TransactionTimeoutError, match="wall-clock timeout"):
+    with pytest.raises(pgd.errors.TransactionTimeoutError, match="wall-clock timeout"):
         async with ctx2 as tx:
             await tx.set_local("app.x", "1")
     assert conn2.poisoned is True
@@ -237,7 +237,7 @@ async def test_tx_options_wall_clock_timeout_and_poisoning() -> None:
             await tx.set_local("app.x", "1")
             await asyncio.sleep(0.025)
 
-    with pytest.raises(pgd.TransactionTimeoutError, match="wall-clock timeout"):
+    with pytest.raises(pgd.errors.TransactionTimeoutError, match="wall-clock timeout"):
         await _run_expired_before_commit()
     assert any(
         st.sql == "ROLLBACK"  # ty: ignore[missing-attribute]

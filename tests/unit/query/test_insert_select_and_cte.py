@@ -66,17 +66,17 @@ def test_insert_from_select_variants_and_validations() -> None:
     assert "RETURNING guest_id" in q_with.sql
 
     # Validation errors
-    with pytest.raises(pgd.QueryBuildError, match="Cannot combine"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Cannot combine"):
         pgd.insert(Guest).values(
             Guest(email="a@dorm.pt", first_name="A", last_name="B")
         ).from_select(src)
-    with pytest.raises(pgd.QueryBuildError, match="at least one column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one column"):
         pgd.insert(Guest).from_select(src, columns=[])
-    with pytest.raises(pgd.QueryBuildError, match="does not belong"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not belong"):
         pgd.insert(Guest).from_select(src, columns=[DoorEvent.badge_code])
-    with pytest.raises(pgd.QueryBuildError, match="generated column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="generated column"):
         pgd.insert(Guest).from_select(src, columns=[Guest.full_name])
-    with pytest.raises(pgd.QueryBuildError, match="Duplicate target column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Duplicate target column"):
         pgd.insert(Guest).from_select(src, columns=[Guest.email, Guest.email])
 
 
@@ -85,7 +85,7 @@ def test_insert_from_select_rejects_identity_only_table() -> None:
     class IdentityOnly(pgd.Table, schema="public"):
         identity_only_id: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pgd.QueryBuildError, match="no writable columns"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="no writable columns"):
         pgd.insert(IdentityOnly).from_select(pgd.select(DoorEvent).columns(DoorEvent.door_event_id))
 
 
@@ -134,22 +134,22 @@ def test_multi_column_join_cte_and_validation() -> None:
 
     # Error cases
     q_src = pgd.select(DoorEvent)
-    with pytest.raises(pgd.QueryBuildError, match="not both"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="not both"):
         q_src.join_cte(
             counts,
             DoorEvent.badge_code,
             "badge_code",
             on=[(DoorEvent.badge_code, "badge_code")],
         )
-    with pytest.raises(pgd.QueryBuildError, match="at least one column pair"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one column pair"):
         pgd.select(DoorEvent).join_cte(counts, on=[])
     with pytest.raises(TypeError, match=r"Select\.join_cte\(on=\.\.\.\)"):
         pgd.select(DoorEvent).join_cte(counts, on="bad_str")  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match=r"Select\.join_cte\(on=\.\.\.\)"):
         pgd.select(DoorEvent).join_cte(counts, on=b"bad")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="requires"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires"):
         pgd.select(DoorEvent).join_cte(counts)
-    with pytest.raises(pgd.QueryBuildError, match="non-empty and equal"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty and equal"):
         pgd.select(DoorEvent).join_cte(
             counts, (DoorEvent.badge_code,), (counts[DoorEvent.badge_code], "room_id")
         )
@@ -199,30 +199,30 @@ def test_multi_column_join_cte_and_validation() -> None:
     assert "CROSS JOIN counts" in q_cross_direct.sql
 
     u_src = pgd.unnest(code=["A", "B"])
-    with pytest.raises(pgd.QueryBuildError, match="CROSS JOIN cannot specify on="):
+    with pytest.raises(pgd.errors.QueryBuildError, match="CROSS JOIN cannot specify on="):
         pgd.select(DoorEvent).join(
             u_src, kind=pgd.enums.JoinKind.CROSS, on=DoorEvent.badge_code == u_src.code
         )
-    with pytest.raises(pgd.QueryBuildError, match="CROSS JOIN cannot specify on="):
+    with pytest.raises(pgd.errors.QueryBuildError, match="CROSS JOIN cannot specify on="):
         pgd.select(DoorEvent).join(
             counts,
             kind=pgd.enums.JoinKind.CROSS,
             on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
         )
-    with pytest.raises(pgd.QueryBuildError, match="CROSS JOIN cannot specify"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="CROSS JOIN cannot specify"):
         pgd.select(DoorEvent).join_cte(
             counts,
             kind=pgd.enums.JoinKind.CROSS,
             on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
         )
-    with pytest.raises(pgd.QueryBuildError, match="not both"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="not both"):
         pgd.select(DoorEvent).join_cte(
             counts,
             DoorEvent.badge_code,
             counts[DoorEvent.badge_code],
             on=DoorEvent.badge_code == counts[DoorEvent.badge_code],
         )
-    with pytest.raises(pgd.QueryBuildError, match="does not support via= or require_using="):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not support via= or require_using="):
         pgd.select(DoorEvent).join(counts, via=DoorEvent.room_id)
     with pytest.raises(TypeError, match="table-less Select"):
         pgd.select_expr(pgd.lit(1)).join(counts, kind=pgd.enums.JoinKind.CROSS)

@@ -9,7 +9,7 @@ from tests.test_support.factories import DormSeededEnv
 
 async def test_recursive_cte_search_depth_and_cycle_guard(dorm_seeded: DormSeededEnv) -> None:
     bad_dml: Any = pgd.delete(Region).where(Region.region_id == 1)
-    with pytest.raises(pgd.QueryBuildError, match="must include a non-empty"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="must include a non-empty"):
         pgd.cte("bad", bad_dml)
 
     region_tree = pgd.recursive_cte(

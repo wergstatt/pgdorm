@@ -83,14 +83,14 @@ async def test_multi_row_dml_rollback_atomicity_and_1rtt_pk_shortcuts(dorm_db: T
         lambda: dorm_db.json_one_or_none(upd),
         lambda: dorm_db.one(dele),
     ):
-        with pytest.raises(pgd.MultipleResultsError):
+        with pytest.raises(pgd.errors.MultipleResultsError):
             await call()
         rows = await dorm_db.all(pgd.select(Region).where(Region.code.in_any(["AT-1", "AT-2"])))
         assert_matches(rows, has_length(2) & each(name="alpha"))
 
     # ScopedPool rolls back multi-row DML too.
     scoped = dorm_db.as_role(pgd.Role("pgdorm_rls_user"))
-    with pytest.raises(pgd.MultipleResultsError):
+    with pytest.raises(pgd.errors.MultipleResultsError):
         await scoped.one(upd)
     after_scoped = await dorm_db.all(pgd.select(Region).where(Region.code.in_any(["AT-1", "AT-2"])))
     assert_matches(after_scoped, has_length(2) & each(name="alpha"))
@@ -129,7 +129,7 @@ async def test_on_commit_aggregates_all_failures_and_retry_never_replays_committ
             tx.on_commit(_async_fail)
             await tx.execute(pgd.insert(Region).values(Region(code="OC-1", name="committed")))
 
-    with pytest.raises(pgd.OnCommitError) as exc_info:
+    with pytest.raises(pgd.errors.OnCommitError) as exc_info:
         await _commit_with_failing_hooks()
 
     assert events == ["sync_fail", "sync_ok", "async_fail"]
@@ -145,7 +145,7 @@ async def test_on_commit_aggregates_all_failures_and_retry_never_replays_committ
         attempts += 1
 
         def _raise_retryable() -> None:
-            raise pgd.RetryablePgError("post-commit transient failure")
+            raise pgd.errors.RetryablePgError("post-commit transient failure")
 
         tx.on_commit(_raise_retryable)
         row = await tx.one(
@@ -153,7 +153,7 @@ async def test_on_commit_aggregates_all_failures_and_retry_never_replays_committ
         )
         return row.region_id
 
-    with pytest.raises(pgd.OnCommitError):
+    with pytest.raises(pgd.errors.OnCommitError):
         await dorm_db.retry_transaction(_commit_then_fail_hook)
     assert attempts == 1
     assert (await dorm_db.one(pgd.select(Region).where(Region.code == "OC-2"))).name == "once"
@@ -214,7 +214,7 @@ async def test_partition_idempotency_and_bounds_verification_live(pg_db: TestDB)
     assert tr.rtts == 1
 
     # Mismatched bounds raise SchemaLintError even with if_not_exists=True.
-    with pytest.raises(pgd.SchemaLintError, match="has bounds"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
         await pg_db.create_partition(DoorEvent, name="door_event_2026_01", bounds=bounds_diff)
 
     # LIST reordered + HASH + DEFAULT idempotency.
@@ -409,7 +409,7 @@ async def test_interval_infinity_floored_mod_like_upsert_copy_replace_and_fork_g
         "    try:\n"
         "        asyncio.run(pool.scalar(pg.select_expr(pg.lit(2))))\n"
         "        os._exit(2)\n"
-        "    except pg.PgdormError as exc:\n"
+        "    except pg.errors.PgdormError as exc:\n"
         "        os._exit(0 if 'fork' in str(exc).lower() else 3)\n"
         "_, status = os.waitpid(pid, 0)\n"
         "assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, status\n"

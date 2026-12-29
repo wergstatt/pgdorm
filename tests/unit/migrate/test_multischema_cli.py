@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 
 import pgdorm.migrate as pgdm
-from pgdorm import PostgresError
+from pgdorm.errors import PostgresError
 
 pytestmark = pytest.mark.unit
 

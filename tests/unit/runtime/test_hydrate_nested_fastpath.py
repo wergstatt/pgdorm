@@ -682,7 +682,7 @@ async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
         __pg_read_only__ = True
         __pg_meta__ = TableInfo(read_only=True)
 
-    with pytest.raises(pgd.SchemaLintError, match="read_only=True"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="read_only=True"):
         _exec_ext.validate_create_all_targets(PoolMode.DIRECT, [_RoTable])
 
     rollback_calls: list[list[str]] = []
@@ -758,7 +758,7 @@ async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
         search_path=None,
         pool_mode=PoolMode.DIRECT,
     )
-    with pytest.raises(pgd.MultipleResultsError, match="region"):
+    with pytest.raises(pgd.errors.MultipleResultsError, match="region"):
         await scoped.one_or_none(pgd.select(Region))
 
 

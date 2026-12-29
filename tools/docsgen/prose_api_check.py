@@ -21,6 +21,7 @@ _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 
 _PG_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgd\.([A-Za-z_][A-Za-z0-9_]*)")
+_PG_SUBNS_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgd\.(enums|errors)\.([A-Za-z_][A-Za-z0-9_]*)")
 _PGM_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgdm\.([A-Za-z_][A-Za-z0-9_]*)")
 _POOL_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pool\.([A-Za-z_][A-Za-z0-9_]*)\(")
 _TX_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])tx\.([A-Za-z_][A-Za-z0-9_]*)\(")
@@ -165,6 +166,16 @@ def _public_surface() -> tuple[
     return pg_all, pgm_all, pool_methods, tx_methods, pipe_methods, allow_methods
 
 
+@lru_cache(maxsize=1)
+def _subns_exports() -> frozendict[str, frozenset[str]]:
+    out: dict[str, frozenset[str]] = {}
+    for sub in ("enums", "errors"):
+        path = _PGDORM_DIR / f"{sub}.py"
+        if path.is_file():
+            out[sub] = _parse_all(path)
+    return frozendict(out)
+
+
 def _check_snippet(
     rel: str,
     snippet: str,
@@ -192,6 +203,11 @@ def _check_snippet(
             name = match.group(1)
             if name not in valid and name not in allowed_missing:
                 errors.append(f"{rel}: prose references unknown API `{prefix}{name}`")
+    subns_map = _subns_exports()
+    for match in _PG_SUBNS_ATTR_RE.finditer(snippet):
+        sub, name = match.group(1), match.group(2)
+        if name not in subns_map.get(sub, frozenset()):
+            errors.append(f"{rel}: prose references unknown API `pgd.{sub}.{name}`")
     return errors
 
 

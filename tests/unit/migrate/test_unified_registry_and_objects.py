@@ -38,9 +38,9 @@ def test_unified_registry_and_migration_app_guards() -> None:
         assert frozen.get("dormitory", schema="core") is Dormitory
         assert "<svg" in frozen.to_svg_erd()
 
-        with pytest.raises(pgd.SchemaLintError, match="already-frozen"):
+        with pytest.raises(pgd.errors.SchemaLintError, match="already-frozen"):
             reg.register(Guest)
-        with pytest.raises(pgd.SchemaLintError, match="concrete"):
+        with pytest.raises(pgd.errors.SchemaLintError, match="concrete"):
             pgd.Registry(SecurityDeskLog)
 
         # MigrationApp auto-infers schemas from Registry and validates positional arg
@@ -160,7 +160,7 @@ def test_full_policy_snapshot_ddl_serialization_and_hash() -> None:
             pgdm.EnableRls(table=bad_tbl)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match=r"requires a typed pg\.Expr"):
         pgdm.CreatePolicy(table=Dormitory, name="raw", using="true")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.SchemaLintError, match="abstract Table"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="abstract Table"):
         pgdm.EnableRls(table=SecurityDeskLog)
     for kwargs, match in (
         ({"name": "bad"}, "requires at least one of"),

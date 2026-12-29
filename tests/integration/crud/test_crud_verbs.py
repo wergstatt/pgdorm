@@ -87,7 +87,7 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
     assert updated.name == "Europe Updated"
 
     # 6. Key-less table raises QueryBuildError on get()
-    with pytest.raises(pgd.QueryBuildError, match="single-column primary key"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="single-column primary key"):
         await pg_db.get(StageGuestFeed, 1)
 
 

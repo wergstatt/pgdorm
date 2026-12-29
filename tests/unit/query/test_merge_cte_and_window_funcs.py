@@ -216,7 +216,7 @@ def test_merge_cte_on_keys_by_name_and_validations() -> None:
     assert "RETURNING t.guest_id, s.email" in pgd.compile(ret_sel).sql
 
     # Unbound WriteCte used directly in Merge.using(...) raises helpful QueryBuildError.
-    with pytest.raises(pgd.QueryBuildError, match="Writable CTE 'ins_regions'"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Writable CTE 'ins_regions'"):
         pgd.compile(
             pgd.merge(Region)
             .using(ins_regions)
@@ -225,29 +225,29 @@ def test_merge_cte_on_keys_by_name_and_validations() -> None:
         )
 
     # Validation errors for on_never / on / CTE columns / by_name / not_matched_by_source.
-    with pytest.raises(pgd.QueryBuildError, match="cannot be combined"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot be combined"):
         pgd.merge(Guest).using(src_cte).on(Guest.email).on_never()
-    with pytest.raises(pgd.QueryBuildError, match="cannot be combined"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot be combined"):
         pgd.merge(Guest).using(src_cte).on_never().on(Guest.email)
-    with pytest.raises(pgd.QueryBuildError, match="on_never"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="on_never"):
         pgd.compile(
             pgd.merge(Guest)
             .using(src_cte)
             .when_not_matched_insert(email=src_cte[StageGuestFeed.email])
         )
-    with pytest.raises(pgd.QueryBuildError, match="not projected by CTE"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="not projected by CTE"):
         pgd.merge(Guest).using(src_cte).on(Guest.guest_id)
     other_cte = pgd.cte("other_stage", pgd.select(Region).columns(Region.code))
-    with pytest.raises(pgd.QueryBuildError, match="does not belong to source CTE"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not belong to source CTE"):
         pgd.merge(Guest).using(src_cte).on((Guest.email, other_cte[Region.code]))
-    with pytest.raises(pgd.QueryBuildError, match="does not belong to source CTE"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not belong to source CTE"):
         pgd.merge(Guest).using(Guest).on((Guest.email, other_cte[Region.code]))
-    with pytest.raises(pgd.QueryBuildError, match="cannot reference source column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot reference source column"):
         pgd.merge(Guest).using(src_cte).on(Guest.email).when_not_matched_by_source_update(
             first_name=src_cte[StageGuestFeed.first_name]
         )
     empty_proj_cte = pgd.cte("unaliased_stage", pgd.select_expr(pgd.lit(1)))
-    with pytest.raises(pgd.QueryBuildError, match="project named columns"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="project named columns"):
         pgd.merge(Guest).using(empty_proj_cte).on_never().when_not_matched_insert(by_name=True)
 
     # Merge.returning with unaliased Expr still builds and maps col name as None.

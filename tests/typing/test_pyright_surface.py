@@ -248,10 +248,10 @@ def check_pyright_surface() -> None:
     strict_role = pgd.Role("app_user").require_settings(tenant_setting)
     assert_type(strict_role, pgd.Role)
     assert PoolMode.SESSION.value == "session"
-    assert issubclass(pgd.OnCommitError, (pgd.PgdormError, ExceptionGroup))
-    assert issubclass(pgd.OutcomeUnknownError, pgd.PgdormError)
-    assert issubclass(pgd.WireTimeoutError, pgd.PgdormError)
-    assert issubclass(pgd.InFailedSqlTransactionError, pgd.PostgresError)
+    assert issubclass(pgd.errors.OnCommitError, (pgd.errors.PgdormError, ExceptionGroup))
+    assert issubclass(pgd.errors.OutcomeUnknownError, pgd.errors.PgdormError)
+    assert issubclass(pgd.errors.WireTimeoutError, pgd.errors.PgdormError)
+    assert issubclass(pgd.errors.InFailedSqlTransactionError, pgd.errors.PostgresError)
 
 
 async def check_pyright_runtime_surface(pool: pgd.Pool, dual: pgd.DualPool, role: pgd.Role) -> None:

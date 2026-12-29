@@ -163,7 +163,7 @@ async def test_typed_projections_and_xmin_optimistic_locking(
     assert ret_2 == (ada.front_desk_note_id, "Mathematician")
 
     # E9: Stale `ada.xmin` after the concurrent UPDATE above MUST raise OptimisticLockError!
-    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
         await dorm_db.update_versioned(ada, pgd.Patch(FrontDeskNote, message="Stale write"))
 
     # Freshly loaded `ada_fresh` has updated `xmin`; update_versioned succeeds in 1 RTT!
@@ -182,24 +182,24 @@ async def test_typed_projections_and_xmin_optimistic_locking(
     assert ada_v2.xmin != ada_fresh.xmin
 
     # E9 guardrails: unsaved instance (xmin=None) and non-locked table
-    with pytest.raises(pgd.OptimisticLockError, match="without a hydrated xmin"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="without a hydrated xmin"):
         await dorm_db.update_versioned(
             FrontDeskNote(dormitory_id=dorm_id, message="Unsaved"),
             pgd.Patch(FrontDeskNote, message="x"),
         )
 
-    with pytest.raises(pgd.SchemaLintError, match="optimistic_lock=True"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="optimistic_lock=True"):
         await dorm_db.update_versioned(
             Region(region_id=1, code="EUR", name="Europe"),
             pgd.Patch(Region, name="Updated"),
         )
 
     # Symmetric delete_versioned(instance): stale xmin fails, current xmin deletes in 1 RTT
-    with pytest.raises(pgd.OptimisticLockError, match="without a hydrated xmin"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="without a hydrated xmin"):
         await dorm_db.delete_versioned(FrontDeskNote(dormitory_id=dorm_id, message="Unsaved"))
-    with pytest.raises(pgd.SchemaLintError, match="optimistic_lock=True"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="optimistic_lock=True"):
         await dorm_db.delete_versioned(Region(region_id=1, code="EUR", name="Europe"))
-    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
         await dorm_db.delete_versioned(ada_fresh)
     async with dorm_db.trace() as tr_del:
         await dorm_db.delete_versioned(ada_v2)
@@ -234,7 +234,7 @@ async def test_front_desk_note_rejects_stale_xmin_updates(dorm_db: TestDB) -> No
     )
     first, stale = await dorm_db.one(by_id), await dorm_db.one(by_id)
     await dorm_db.update_versioned(first, pgd.Patch(FrontDeskNote, message="Extra hay + peanuts"))
-    with pytest.raises(pgd.OptimisticLockError):
+    with pytest.raises(pgd.errors.OptimisticLockError):
         await dorm_db.update_versioned(stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
     assert (await dorm_db.one(by_id)).message == "Extra hay + peanuts"
 
@@ -253,11 +253,11 @@ async def test_update_and_delete_instance_auto_enforce_optimistic_lock(dorm_db: 
     n1_v2 = await dorm_db.update(n1, pgd.Patch(FrontDeskNote, message="v2"))
     assert n1_v2.message == "v2"
     assert n1_v2.xmin != n1.xmin
-    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
         await dorm_db.update(n1, pgd.Patch(FrontDeskNote, message="stale"))
-    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
         await dorm_db.delete(n1)
-    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
         await dorm_db.delete(n1, into=_NoteView)
     deleted_view = await dorm_db.delete(n1_v2, into=_NoteView)
     assert deleted_view == _NoteView(front_desk_note_id=n1_v2.front_desk_note_id, message="v2")
@@ -269,7 +269,7 @@ async def test_update_and_delete_instance_auto_enforce_optimistic_lock(dorm_db: 
     n3 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="pk-escape"))
     n3_upd = await dorm_db.update(n3.front_desk_note_id, pgd.Patch(FrontDeskNote, message="pk-v2"))
     assert n3_upd.message == "pk-v2"
-    with pytest.raises(pgd.NoResultError):
+    with pytest.raises(pgd.errors.NoResultError):
         await dorm_db.update(999_999, pgd.Patch(FrontDeskNote, message="pk-miss"))
     assert await dorm_db.delete(FrontDeskNote, n3.front_desk_note_id) is True
     assert await dorm_db.delete(FrontDeskNote, n3.front_desk_note_id) is False
@@ -279,11 +279,11 @@ async def test_update_and_delete_instance_auto_enforce_optimistic_lock(dorm_db: 
     async with dorm_db.transaction() as tx:
         n4_v2 = await tx.update(n4, pgd.Patch(FrontDeskNote, message="tx-v2"))
         assert n4_v2.message == "tx-v2"
-        with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+        with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
             await tx.update(n4, pgd.Patch(FrontDeskNote, message="tx-stale"))
-        with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+        with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
             await tx.delete(n4)
-        with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+        with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
             await tx.delete(n4, into=_NoteView)
         tx_view = await tx.delete(n4_v2, into=_NoteView)
         assert tx_view.message == "tx-v2"
@@ -295,7 +295,7 @@ async def test_update_and_delete_instance_auto_enforce_optimistic_lock(dorm_db: 
         reg = await tx.insert(Region(code="TXOPT", name="TxOpt"))
         reg_del = await tx.delete(reg, into=Region)
         assert reg_del.code == "TXOPT"
-        with pytest.raises(pgd.NoResultError):
+        with pytest.raises(pgd.errors.NoResultError):
             await tx.delete(reg, into=Region)
 
     # 3. Pipeline.update(instance, patch) & Pipeline.delete(instance) auto-enforce xmin on flush
@@ -304,10 +304,10 @@ async def test_update_and_delete_instance_auto_enforce_optimistic_lock(dorm_db: 
         h_upd = pipe.update(n6, pgd.Patch(FrontDeskNote, message="pipe-v2"))
     n6_v2 = h_upd.one()
     assert n6_v2.message == "pipe-v2"
-    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
         async with dorm_db.pipeline() as pipe:
             pipe.update(n6, pgd.Patch(FrontDeskNote, message="pipe-stale"))
-    with pytest.raises(pgd.OptimisticLockError, match="Concurrent modification"):
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
         async with dorm_db.pipeline() as pipe:
             pipe.delete(n6)
     async with dorm_db.pipeline() as pipe:
@@ -430,7 +430,7 @@ async def test_nested_and_included_optimistic_lock_xmin_hydration(dorm_db: TestD
         inc_note, pgd.Patch(FrontDeskNote, message="Fresh hay + water + peanuts")
     )
     assert updated_from_inc.message == "Fresh hay + water + peanuts"
-    with pytest.raises(pgd.OptimisticLockError):
+    with pytest.raises(pgd.errors.OptimisticLockError):
         await dorm_db.update_versioned(inc_note, pgd.Patch(FrontDeskNote, message="Stale"))
 
 

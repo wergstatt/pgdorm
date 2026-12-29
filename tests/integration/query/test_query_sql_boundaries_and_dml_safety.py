@@ -67,7 +67,7 @@ async def test_custom_type_cast_rejects_raw_sql_fragments_on_select_and_delete(
                 )
             )
         )
-    except TypeError, ValueError, pgd.QueryBuildError:
+    except TypeError, ValueError, pgd.errors.QueryBuildError:
         direct_rejected = True
 
     in_any_rejected = False
@@ -75,7 +75,7 @@ async def test_custom_type_cast_rejects_raw_sql_fragments_on_select_and_delete(
         pgd.compile(
             pgd.select(Room).where(pgd.lit("a", pg_type="custom:TEXT) OR TRUE --").in_any(["a"]))
         )
-    except TypeError, ValueError, pgd.QueryBuildError:
+    except TypeError, ValueError, pgd.errors.QueryBuildError:
         in_any_rejected = True
 
     tx_pool = await pgd.Pool.connect(
@@ -97,7 +97,7 @@ async def test_custom_type_cast_rejects_raw_sql_fragments_on_select_and_delete(
                     == -999_999
                 )
             )
-        except TypeError, ValueError, pgd.QueryBuildError:
+        except TypeError, ValueError, pgd.errors.QueryBuildError:
             tx_rejected = True
         remaining = await tx_pool.all(pgd.select(Payment))
     finally:

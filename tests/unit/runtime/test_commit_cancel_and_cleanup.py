@@ -172,19 +172,19 @@ class _ScriptedEngine(_eng.PoolEngine):
 
 
 def test_outcome_unknown_and_wire_timeout_hierarchy() -> None:
-    assert issubclass(pgd.OutcomeUnknownError, _errs.WireTransportError)
-    assert issubclass(pgd.WireTimeoutError, _errs.WireTransportError)
-    assert issubclass(pgd.WireTimeoutError, TimeoutError)
+    assert issubclass(pgd.errors.OutcomeUnknownError, _errs.WireTransportError)
+    assert issubclass(pgd.errors.WireTimeoutError, _errs.WireTransportError)
+    assert issubclass(pgd.errors.WireTimeoutError, TimeoutError)
 
-    existing = pgd.OutcomeUnknownError("already unknown")
+    existing = pgd.errors.OutcomeUnknownError("already unknown")
     assert _errs.outcome_unknown_on_commit(existing) is existing
 
     from_transport = _errs.outcome_unknown_on_commit(ConnectionResetError("eof"))
-    assert isinstance(from_transport, pgd.OutcomeUnknownError)
+    assert isinstance(from_transport, pgd.errors.OutcomeUnknownError)
     assert "mid-COMMIT" in str(from_transport)
 
-    from_timeout = _errs.outcome_unknown_on_commit(pgd.WireTimeoutError("timed out"))
-    assert isinstance(from_timeout, pgd.OutcomeUnknownError)
+    from_timeout = _errs.outcome_unknown_on_commit(pgd.errors.WireTimeoutError("timed out"))
+    assert isinstance(from_timeout, pgd.errors.OutcomeUnknownError)
 
     ser_err = _errs.pg_error_from_fields(_wt.PgErrorFields(sqlstate="40001", message="serialize"))
     assert _errs.outcome_unknown_on_commit(ser_err) is ser_err
@@ -314,7 +314,7 @@ async def test_tx_context_unwinding_cleanup_and_commit_outcome_unknown() -> None
 
     conn5 = _ScriptedConn(_drop_commit)
     eng5 = _ScriptedEngine(conn5)
-    with pytest.raises(pgd.OutcomeUnknownError, match="mid-COMMIT"):
+    with pytest.raises(pgd.errors.OutcomeUnknownError, match="mid-COMMIT"):
         await _run_tx_case(eng5, setup=lambda tx: setattr(tx, "_begun", True))
 
     # 6. Normal exit where COMMIT hits SQLSTATE 40001 raises SerializationFailureError.
@@ -416,7 +416,7 @@ async def test_pipeline_cancel_outcome_unknown_and_deferred_stage_temps() -> Non
 
     conn3 = _ScriptedConn(_drop_all)
     tx3 = _tx.Transaction(_ScriptedEngine(conn3), conn3)
-    with pytest.raises(pgd.OutcomeUnknownError, match="mid-COMMIT"):
+    with pytest.raises(pgd.errors.OutcomeUnknownError, match="mid-COMMIT"):
         async with tx3.pipeline(commit=True) as pipe:
             pipe.add(pgd.select_expr(pgd.lit(1)))
     assert tx3._aborted is True
@@ -434,7 +434,7 @@ async def test_pipeline_cancel_outcome_unknown_and_deferred_stage_temps() -> Non
 
         conn5 = _ScriptedConn(_drop_all)
         tx5 = _tx.Transaction(_ScriptedEngine(conn5), conn5)
-        with pytest.raises(pgd.OutcomeUnknownError, match="mid-COMMIT"):
+        with pytest.raises(pgd.errors.OutcomeUnknownError, match="mid-COMMIT"):
             async with tx5.pipeline(commit=True) as pipe:
                 pipe.add(pgd.select_expr(pgd.lit(1)))
         assert tx5._aborted is True
@@ -519,7 +519,7 @@ async def test_write_executor_atomic_dml_and_copy_in_commit_guard() -> None:
 
     conn2 = _ScriptedConn(_drop_commit)
     eng2 = _ScriptedEngine(conn2)
-    with pytest.raises(pgd.OutcomeUnknownError, match="mid-COMMIT") as dml_ou:
+    with pytest.raises(pgd.errors.OutcomeUnknownError, match="mid-COMMIT") as dml_ou:
         await _we.run_atomic_single_dml(eng2, upd, compiled, allow_none=False, error=_NotFoundError)
     assert dml_ou.value.__cause__ is not dml_ou.value
     assert isinstance(dml_ou.value.__cause__, ConnectionResetError)
@@ -538,7 +538,7 @@ async def test_write_executor_atomic_dml_and_copy_in_commit_guard() -> None:
     # 4. run_copy_in_standalone COMMIT transport drop raises OutcomeUnknownError preserving cause.
     conn4 = _ScriptedConn(_drop_commit)
     eng4 = _ScriptedEngine(conn4, pool_mode=PoolMode.TRANSACTION, search_path_sql='"app"')
-    with pytest.raises(pgd.OutcomeUnknownError, match="mid-COMMIT") as copy_ou:
+    with pytest.raises(pgd.errors.OutcomeUnknownError, match="mid-COMMIT") as copy_ou:
         await _we.run_copy_in_standalone(eng4, Region, [Region(code="EU", name="Europe")])
     assert copy_ou.value.__cause__ is not copy_ou.value
     assert isinstance(copy_ou.value.__cause__, ConnectionResetError)
@@ -552,15 +552,15 @@ async def test_ddl_ops_partition_error_translation_and_probe_schema_guard() -> N
     eng_err = _ScriptedEngine(conn_err)
     bounds = pgd.PartitionBounds.default()
 
-    with pytest.raises(pgd.PostgresError, match="duplicate table"):
+    with pytest.raises(pgd.errors.PostgresError, match="duplicate table"):
         await _ddl.execute_attach_partition(
             eng_err, DoorEvent, "door_event_def", bounds=bounds, conn=conn_err
         )
-    with pytest.raises(pgd.PostgresError, match="duplicate table"):
+    with pytest.raises(pgd.errors.PostgresError, match="duplicate table"):
         await _ddl.execute_create_partitions(
             eng_err, DoorEvent, [("door_event_def", bounds)], if_not_exists=False, conn=conn_err
         )
-    with pytest.raises(pgd.PostgresError, match="duplicate table"):
+    with pytest.raises(pgd.errors.PostgresError, match="duplicate table"):
         await _ddl.execute_create_partitions(
             eng_err, DoorEvent, [("door_event_def", bounds)], if_not_exists=True, conn=conn_err
         )
@@ -577,7 +577,7 @@ async def test_ddl_ops_partition_error_translation_and_probe_schema_guard() -> N
     eng_sp_err = _ScriptedEngine(
         conn_sp_err, pool_mode=PoolMode.TRANSACTION, search_path_sql='"sec"'
     )
-    with pytest.raises(pgd.PostgresError, match="duplicate table"):
+    with pytest.raises(pgd.errors.PostgresError, match="duplicate table"):
         await _ddl._exec_partition_batch(eng_sp_err, [_wt.WireStmt(sql="SELECT 1")], None)
 
     # _ConnSilentExecutor: poisoned conn skips savepoint rollback; failing rollback poisons conn.
@@ -714,7 +714,7 @@ async def test_tx_aborted_normal_exit_and_probed_warm_tx_fused_commit() -> None:
             tx_ab._begun = True
             tx_ab._aborted = True
 
-    with pytest.raises(pgd.PostgresError) as exc_25p02:
+    with pytest.raises(pgd.errors.PostgresError) as exc_25p02:
         await _exit_aborted()
     assert exc_25p02.value.sqlstate == "25P02"
     assert any("ROLLBACK" in b for b in conn_ab.recorded_batches)

@@ -166,7 +166,7 @@ async def claim_idempotent(pool: pgd.Pool, job_id: int) -> bool:
         await pool.execute(
             pgd.insert(Job).values(Job(job_id=job_id, queue="default", payload=f"job:{job_id}"))
         )
-    except pgd.UniqueViolationError:
+    except pgd.errors.UniqueViolationError:
         return False
     return True
 
@@ -259,20 +259,20 @@ type PoolDep = Annotated[pgd.Pool, Depends(get_pool)]
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
 
-    @app.exception_handler(pgd.NoResultError)
-    async def _not_found(_req: Request, _exc: pgd.NoResultError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.NoResultError)
+    async def _not_found(_req: Request, _exc: pgd.errors.NoResultError) -> JSONResponse:
         return JSONResponse({"detail": "Not found"}, status_code=404)
 
-    @app.exception_handler(pgd.UniqueViolationError)
-    async def _conflict(_req: Request, exc: pgd.UniqueViolationError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.UniqueViolationError)
+    async def _conflict(_req: Request, exc: pgd.errors.UniqueViolationError) -> JSONResponse:
         return JSONResponse({"detail": exc.constraint_name or "Already exists"}, status_code=409)
 
-    @app.exception_handler(pgd.OptimisticLockError)
-    async def _stale(_req: Request, _exc: pgd.OptimisticLockError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.OptimisticLockError)
+    async def _stale(_req: Request, _exc: pgd.errors.OptimisticLockError) -> JSONResponse:
         return JSONResponse({"detail": "Concurrent edit conflict"}, status_code=409)
 
-    @app.exception_handler(pgd.RetryablePgError)
-    async def _retryable(_req: Request, _exc: pgd.RetryablePgError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.RetryablePgError)
+    async def _retryable(_req: Request, _exc: pgd.errors.RetryablePgError) -> JSONResponse:
         return JSONResponse({"detail": "Transient database contention"}, status_code=503)
 
     @app.get("/healthz")

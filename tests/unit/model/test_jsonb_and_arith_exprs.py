@@ -146,7 +146,7 @@ def test_typed_jsonb_rejects_untyped_bags_and_supports_typeddict_and_frozendict(
         Annotated[dict[str, str], "meta"],
     )
     for bad_ty in bad_types:
-        with pytest.raises(pgd.SchemaLintError, match="Untyped JSONB bags"):
+        with pytest.raises(pgd.errors.SchemaLintError, match="Untyped JSONB bags"):
             type(
                 "BadJsonbBag",
                 (pgd.Table,),

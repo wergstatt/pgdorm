@@ -20,7 +20,7 @@ from docsgen.story import PAGES, Page, chapter_for_example
 
 MAX_USED_IN_LINKS = 4
 
-_SUBNS = frozenset({"enums"})
+_SUBNS = frozenset({"enums", "errors"})
 # fmt: off
 _BUILTIN_METHOD_NAMES = frozenset({
     "add", "clear", "close", "copy", "count", "delete", "format", "get", "index", "insert",
@@ -112,6 +112,8 @@ def _record_attr_ref(
     if len(chain) < 3 or chain[1] not in _SUBNS:
         return
     refs.add((pkg, chain[2]))
+    if pkg == "pgdorm" and f"pgdorm.{chain[1]}" in EXPORT_MODULES:
+        refs.add((f"pgdorm.{chain[1]}", chain[2]))
     if pkg == "pgdorm.migrate" and chain[1] == "enums":
         refs.add(("pgdorm.typing", chain[2]))
 

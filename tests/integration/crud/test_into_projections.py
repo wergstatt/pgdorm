@@ -178,7 +178,7 @@ def test_into_guardrails() -> None:
         TypeError, match=r"requires a @dataclass, NamedTuple, or Pydantic BaseModel"
     ):
         pgd.select(Guest).into(int)
-    with pytest.raises(pgd.QueryBuildError, match="do not exist on Guest"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="do not exist on Guest"):
         pgd.select(Guest).into(_BadFieldDto)
 
 

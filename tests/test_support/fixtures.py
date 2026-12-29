@@ -112,7 +112,7 @@ async def create_test_database(
             await create_fn(db_name, template=template, strategy="file_copy")
         else:
             await create_fn(db_name, template=template)
-    except pgd.PostgresError as exc:
+    except pgd.errors.PostgresError as exc:
         if template == "pgdorm_template" and exc.sqlstate == "3D000":
             await create_fn(db_name)
         else:

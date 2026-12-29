@@ -134,7 +134,7 @@ async def test_named_args_array_subscripts_ctid_agg_default_and_tx_ergonomics(
             assert seen == "req-live-42"
 
         # TxOptions(timeout=...) raises TransactionTimeoutError & leaves pool healthy
-        with pytest.raises(pgd.TransactionTimeoutError):
+        with pytest.raises(pgd.errors.TransactionTimeoutError):
             async with pool.transaction(pgd.TxOptions(timeout=timedelta(milliseconds=60))) as tx_to:
                 await tx_to.execute(pgd.select_expr(pgd.func.pg_sleep(0.3)))
         assert await pool.scalar(pgd.select_expr(pgd.lit(1))) == 1
@@ -177,7 +177,7 @@ async def test_column_grants_and_table_storage_params_live_roundtrip(pg_db: Test
         )
         assert len(rows) == 1
         assert rows[0][1] == "Hidden"
-        with pytest.raises(pgd.InsufficientPrivilegeError):
+        with pytest.raises(pgd.errors.InsufficientPrivilegeError):
             await scoped.all(
                 pgd.select(Guest)
                 .columns(Guest.email)

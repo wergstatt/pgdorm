@@ -55,7 +55,7 @@ async def recover_invalid_index_and_constraint(pool: pgd.Pool) -> None:
             online=True,
             schema="desk",
         )
-    except pgd.UniqueViolationError:
+    except pgd.errors.UniqueViolationError:
         print("concurrent index failed on duplicate rows (left INVALID)")
         # => concurrent index failed on duplicate rows (left INVALID)
 
@@ -238,7 +238,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
         ),
     )
 
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pgdm.upgrade_schema(pg_db, [m_fail], schema="core")
 
     hist = await pgdm.migration_history(pg_db, schema="core")

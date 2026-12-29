@@ -209,7 +209,7 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     assert "first_name = EXCLUDED.first_name" in q_many_dto.sql
 
     # 5. Reversed order fails if 0 sets remain, succeeds if explicit set present
-    with pytest.raises(pgd.QueryBuildError, match="matched 0 columns"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="matched 0 columns"):
         pgd.insert(BnOptionalOnly).on_conflict_do_update(
             BnOptionalOnly.bn_optional_only_id, by_name=True
         ).values({}, by_name=True)
@@ -265,15 +265,15 @@ def test_insert_expr_values_and_insert_many_expr_rejection() -> None:
 
     # 3. insert_many rejects SQL Expr on standard & TypeDecorator columns (both by_name modes)
     bad_row = Guest(email="a@herd.org", first_name=expr_first, last_name="Herd")
-    with pytest.raises(pgd.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
         pgd.compile(pgd.insert_many(Guest, [bad_row]))
 
     # TypeDecorator column (Guest.email uses LowerEmail) rejects SQL Expr before _bind_value.
     bad_dec_row = Guest(email=expr_first, first_name="A", last_name="Herd")
-    with pytest.raises(pgd.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
         pgd.compile(pgd.insert_many(Guest, [bad_dec_row]))
 
-    with pytest.raises(pgd.QueryBuildError, match=r"pipe\.stage\(\.\.\.\) \+ pg\.merge"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"pipe\.stage\(\.\.\.\) \+ pg\.merge"):
         pgd.compile(
             pgd.insert_many(
                 Guest,
@@ -297,10 +297,10 @@ def test_by_name_namedtuple_and_preserve_removal() -> None:
     q_many = pgd.compile(pgd.insert_many(Guest, [row], by_name=True))
     assert "unnest(" in q_many.sql
 
-    with pytest.raises(pgd.QueryBuildError, match="unsupported source type: tuple"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="unsupported source type: tuple"):
         pgd.insert_many(Guest, [("a@b.c", "A", "B")], by_name=True)
 
-    with pytest.raises(pgd.QueryBuildError, match="preserve"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="preserve"):
         pgd.insert(Guest).values(
             Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")
         ).on_conflict_do_update(Guest.email, preserve=(Guest.first_name,))

@@ -110,7 +110,7 @@ compile_statement = _internal_mod.compile_statement
 def prepare_coverage_probe(stmt: object, spec: object = None) -> Any:
     try:
         compiled = compile_statement(stmt)
-    except ValueError, TypeError, pgd.QueryBuildError:
+    except ValueError, TypeError, pgd.errors.QueryBuildError:
         compiled = SimpleNamespace(stmt_ast=stmt, params=(), param_names=(), search_path=None)
     return inspect_compiled_coverage(compiled, spec)
 

@@ -139,15 +139,15 @@ async def test_iterate_keyed_region_depth_reuse_pre_staged_and_guards(pg_db: Tes
         assert res_reseed.total_updates == 3
 
         # 5. max_rounds & non-Table guards
-        with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table"):
+        with pytest.raises(pgd.errors.QueryBuildError, match=r"concrete pg\.Table"):
             await tx.iterate_keyed(cast(type[StageRegionDepth], object), seed=None, step=make_step)
-        with pytest.raises(pgd.QueryBuildError, match="positive int"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="positive int"):
             await tx.iterate_keyed(StageRegionDepth, seed=None, step=make_step, max_rounds=0)
-        with pytest.raises(pgd.QueryBuildError, match="positive int"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="positive int"):
             await tx.iterate_keyed(
                 StageRegionDepth, seed=None, step=make_step, max_rounds=cast(int, True)
             )
-        with pytest.raises(pgd.QueryBuildError, match="did not converge"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="did not converge"):
             await tx.iterate_keyed(
                 StageRegionDepth,
                 seed=(

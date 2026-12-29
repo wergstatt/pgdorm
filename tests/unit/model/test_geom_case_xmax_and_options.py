@@ -207,7 +207,7 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
 
     with pytest.raises(ValueError, match="Invalid SQL function name"):
         build_func_expr("bad;name", ())
-    with pytest.raises(pgd.QueryBuildError, match="at least two arguments"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least two arguments"):
         pgd.coalesce(Guest.first_name)
     assert pgd.greatest(1, 2)._pg_type is None
     assert Guest.first_name.alias("fn").name == "fn"
@@ -287,7 +287,7 @@ def test_fk_options_defer_mode_defaults_and_negative_guardrails() -> None:
     with pytest.raises(TypeError, match=r"options must be a pg\.FkOptions instance"):
         pgd.self_fk(on_delete=OnDelete.SET_NULL, options=bad_opts)
 
-    with pytest.raises(pgd.SchemaLintError, match="Cannot combine ServerDefault"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Cannot combine ServerDefault"):
         pgd.jsonb(
             default=pgd.ServerDefault(sql="'{}'::jsonb", client_factory=ProfilePrefs),
             default_factory=ProfilePrefs,
@@ -314,7 +314,9 @@ def test_fk_options_defer_mode_defaults_and_negative_guardrails() -> None:
 
     assert pgd.Table.__preserved_constraints__() == ()
 
-    with pytest.raises(pgd.SchemaLintError, match=r"__preserved_constraints__.*non-empty str"):
+    with pytest.raises(
+        pgd.errors.SchemaLintError, match=r"__preserved_constraints__.*non-empty str"
+    ):
 
         class BadPreservedEntry(pgd.Table, schema="public"):
             bad_preserved_entry_id: pgd.Col[int] = pgd.pk()
@@ -323,18 +325,18 @@ def test_fk_options_defer_mode_defaults_and_negative_guardrails() -> None:
             def __preserved_constraints__(cls) -> tuple[str, ...]:
                 return ("   ",)
 
-    with pytest.raises(pgd.SchemaLintError, match=r"must be declared as a .*@classmethod"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"must be declared as a .*@classmethod"):
 
         class BadPreservedAttr(pgd.Table, schema="public"):
             bad_preserved_attr_id: pgd.Col[int] = pgd.pk()
             __preserved_constraints__ = ("ck_old",)
 
-    with pytest.raises(pgd.SchemaLintError, match=r"unlogged=True.*temporary tables"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"unlogged=True.*temporary tables"):
 
         class BadUnloggedTemp(pgd.Table, unlogged=True, temp=OnCommit.DROP):
             label: pgd.Col[str]
 
-    with pytest.raises(pgd.SchemaLintError, match=r"unlogged=True.*PartitionBy"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"unlogged=True.*PartitionBy"):
 
         class BadUnloggedPart(pgd.Table, schema="public", unlogged=True):
             bad_unlogged_part_id: pgd.Col[int] = pgd.pk()
@@ -344,7 +346,7 @@ def test_fk_options_defer_mode_defaults_and_negative_guardrails() -> None:
             def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (pgd.PartitionBy.list(cls.part_k),)
 
-    with pytest.raises(pgd.SchemaLintError, match=r"pg\.created_at\(\) requires"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"pg\.created_at\(\) requires"):
 
         class BadCreatedAt(pgd.Table, schema="public"):
             bad_created_at_id: pgd.Col[int] = pgd.pk()
@@ -480,7 +482,7 @@ def test_server_default_array_literals_and_historical_table_roundtrip() -> None:
         "ARRAY['a']; DROP TABLE x",
     )
     for bad_expr in invalid_exprs:
-        with pytest.raises(pgd.SchemaLintError, match="ServerDefault requires"):
+        with pytest.raises(pgd.errors.SchemaLintError, match="ServerDefault requires"):
             pgd.ServerDefault(sql=bad_expr)
 
     snap = pgdm.TableSnapshot(
@@ -581,7 +583,7 @@ def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
 
     with pytest.raises(TypeError, match="Unsupported Python type"):
         pgd.param("bad", object)
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         pgd.param("bad_dict", dict[str, str])
 
     # Expr.in_any subquery recompile path + typed param binder propagation

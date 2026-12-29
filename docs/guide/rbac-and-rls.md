@@ -38,7 +38,7 @@ RBAC_REGISTRY = pgd.Registry(
 ```
 <!-- /dorm:code -->
 
-Every `pgd.Grant` is statically validated when freezing the registry (`RBAC_REGISTRY.freeze()`) and during `create_all(...)`, `to_svg_erd(...)`, or migration planning: granting privileges on an unregistered table or unmanaged schema raises `pgd.SchemaLintError` immediately.
+Every `pgd.Grant` is statically validated when freezing the registry (`RBAC_REGISTRY.freeze()`) and during `create_all(...)`, `to_svg_erd(...)`, or migration planning: granting privileges on an unregistered table or unmanaged schema raises `pgd.errors.SchemaLintError` immediately.
 
 ---
 
@@ -86,7 +86,7 @@ class WingJournal(pgd.Table, schema=SCHEMA):
 - **Typed predicates & subqueries:** Both `using=` and `with_check=` accept typed `pgd.Expr[bool]` or bare `pgd.Col[bool]` columns — including correlated `pgd.exists(...)` and `pgd.in_subquery(...)` expressions compiled through PostgreSQL-canonical policy SQL.
 - **Command hygiene:** `pgd.enums.PolicyCmd.INSERT` forbids `using=`; `pgd.enums.PolicyCmd.SELECT` and `pgd.enums.PolicyCmd.DELETE` forbid `with_check=`.
 - **Closed-world role & table checks:** Every role in `roles=(...)` (other than `"PUBLIC"`) must be registered in `pgd.Registry(..., roles=...)`, and every table referenced inside a policy subquery must belong to the same `pgd.Registry`.
-- **Static leftmost-index linting:** Correlated subqueries inside RLS policies run per candidate row. `pgdorm` verifies that at least one filtered column on the subquery target is the leftmost column of a PK, `Unique`, `TemporalUnique`, `Index`, or auto-indexed `pgd.fk(...)` — failing with `pgd.SchemaLintError` otherwise unless you opt in explicitly with `.allow_seq_scan(reason="...")` on the subquery `Select`.
+- **Static leftmost-index linting:** Correlated subqueries inside RLS policies run per candidate row. `pgdorm` verifies that at least one filtered column on the subquery target is the leftmost column of a PK, `Unique`, `TemporalUnique`, `Index`, or auto-indexed `pgd.fk(...)` — failing with `pgd.errors.SchemaLintError` otherwise unless you opt in explicitly with `.allow_seq_scan(reason="...")` on the subquery `Select`.
 
 ### When to use `pgd.Policy` vs `Table.__default_filter__`
 
@@ -224,7 +224,7 @@ async def scoped_pool_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) -> Non
                 WingJournal(dorm_wing_id=opo_id, is_public=False, entry="Cross-wing write")
             )
         )
-    except pgd.PostgresError as err:
+    except pgd.errors.PostgresError as err:
         print(f"cross-wing insert blocked: sqlstate={err.sqlstate}")
         # => cross-wing insert blocked: sqlstate=42501
 

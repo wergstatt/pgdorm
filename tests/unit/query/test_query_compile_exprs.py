@@ -160,15 +160,15 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
     assert q_many_ds.requires_pg19
 
     # Guardrails
-    with pytest.raises(pgd.QueryBuildError, match="at least one conflict target"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one conflict target"):
         pgd.insert(Guest).on_conflict_do_update(first_name="x")
-    with pytest.raises(pgd.QueryBuildError, match="Unknown column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Unknown column"):
         pgd.insert(Guest).on_conflict_do_update(Guest.email, update_cols=(Region.name,))
-    with pytest.raises(pgd.QueryBuildError, match="Unknown columns"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Unknown columns"):
         pgd.insert(Guest).on_conflict_do_update(Guest.email, bogus=1)
-    with pytest.raises(pgd.QueryBuildError, match="generated column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="generated column"):
         pgd.insert(Guest).on_conflict_do_update(Guest.email, full_name=1)
-    with pytest.raises(pgd.QueryBuildError, match="at least one column assignment"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one column assignment"):
         pgd.insert(Guest).on_conflict_do_update(Guest.email, first_name=pgd.UNSET)
 
 
@@ -240,13 +240,13 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
 
 def test_merge_target_validation_and_unnest_select_sources() -> None:
 
-    with pytest.raises(pgd.QueryBuildError, match="at least one column mapping"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one column mapping"):
         pgd.merge(Guest).when_matched_update()
-    with pytest.raises(pgd.QueryBuildError, match="Unknown target column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Unknown target column"):
         pgd.merge(Guest).when_matched_update(typo=Guest.peanut_points)
-    with pytest.raises(pgd.QueryBuildError, match="generated column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="generated column"):
         pgd.merge(Guest).when_not_matched_insert(full_name=Guest.peanut_points)
-    with pytest.raises(pgd.QueryBuildError, match="at least 1 row"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least 1 row"):
         pgd.merge(Guest).using_rows([])
 
     c1 = pgd.compile(

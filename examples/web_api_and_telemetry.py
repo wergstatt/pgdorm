@@ -53,12 +53,14 @@ def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAP
 
     app = FastAPI(title="The Elephant Dormitory Desk API", lifespan=lifespan)
 
-    @app.exception_handler(pgd.NoResultError)
-    async def handle_not_found(_request: Request, exc: pgd.NoResultError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.NoResultError)
+    async def handle_not_found(_request: Request, exc: pgd.errors.NoResultError) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
 
-    @app.exception_handler(pgd.UniqueViolationError)
-    async def handle_conflict(_request: Request, exc: pgd.UniqueViolationError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.UniqueViolationError)
+    async def handle_conflict(
+        _request: Request, exc: pgd.errors.UniqueViolationError
+    ) -> JSONResponse:
         return JSONResponse(
             status_code=409,
             content={"detail": f"conflict on {exc.constraint_name or 'unique constraint'}"},
@@ -72,7 +74,7 @@ def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAP
     async def get_guest_by_badge(public_id: UUID, db: PoolDep) -> Guest:
         guest = await db.get(Guest.public_id, public_id)
         if guest is None:
-            raise pgd.NoResultError(f"Guest badge {public_id} not found")
+            raise pgd.errors.NoResultError(f"Guest badge {public_id} not found")
         return guest
 
     @app.patch("/guests/{guest_id}")
@@ -120,7 +122,7 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
         )
         # => POST /guests -> 200 Raja Ngorongoro (raja@savanna.org) badge=<UUIDv7>
 
-        # 2. Duplicate email -> @app.exception_handler(pgd.UniqueViolationError) returns 409.
+        # 2. Duplicate email -> @app.exception_handler(pgd.errors.UniqueViolationError) returns 409.
         r_dup = await client.post("/guests", json=guest_payload)
         assert r_dup.status_code == 409
         print(f"POST /guests (dup) -> {r_dup.status_code}")
@@ -143,7 +145,7 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
         print(f"PATCH /guests (clear) -> dirty={cleared['dirty_fields']} phone={cleared['phone']}")
         # => PATCH /guests (clear) -> dirty=['phone'] phone=None
 
-        # 5. Missing guest -> @app.exception_handler(pgd.NoResultError) returns 404.
+        # 5. Missing guest -> @app.exception_handler(pgd.errors.NoResultError) returns 404.
         r_miss = await client.patch("/guests/999999", json={"phone": "+255 000"})
         assert r_miss.status_code == 404
         print(f"PATCH /guests/999999 -> {r_miss.status_code}")

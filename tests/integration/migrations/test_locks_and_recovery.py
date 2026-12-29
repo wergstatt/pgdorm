@@ -36,7 +36,7 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     await pg_db.execute(
         pgd.insert_many(Tag, [Tag(slug="dup", label="a"), Tag(slug="dup", label="b")])
     )
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pgdm.apply_ddl(
             pg_db,
             pgdm.CreateIndex(
@@ -217,7 +217,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
         ),
     )
 
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pgdm.upgrade_schema(pg_db, [m_fail], schema="core")
 
     hist = await pgdm.migration_history(pg_db, schema="core")
@@ -292,7 +292,7 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
         title="boom",
         ops=(pgdm.DropColumn(table="nonexistent_table_xyz", column="x"),),
     )
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pgdm.upgrade_schema(
             pg_db, [bad_mig], policy=pgdm.MigrationPolicy(allow_destructive=True)
         )
@@ -329,7 +329,7 @@ async def test_tx_batch_failing_step_attribution_and_lock_error_blame(
             pgdm.DropColumn(table="nonexistent_tbl_attr", column="missing_col"),
         ),
     )
-    with pytest.raises(pgd.PostgresError) as exc_info:
+    with pytest.raises(pgd.errors.PostgresError) as exc_info:
         await pgdm.upgrade_schema(
             pg_db,
             [m_step2_fail],
@@ -435,7 +435,7 @@ async def test_resume_partially_failed_mixed_tx_and_concurrent_index(pg_db: Test
         title="unrelated_failed_attempt",
         ops=(pgdm.DropColumn(table="nonexistent_region_other", column="x"),),
     )
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pgdm.upgrade_schema(
             pg_db,
             [m_unrelated_fail],
@@ -461,7 +461,7 @@ async def test_resume_partially_failed_mixed_tx_and_concurrent_index(pg_db: Test
     )
 
     # Attempt 1: TX AddColumn succeeds, non-TX CREATE UNIQUE INDEX CONCURRENTLY fails on duplicates
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pgdm.upgrade_schema(pg_db, [m_mixed], schema="core")
 
     # Deduplicate and resume the exact same migration without editing ops
@@ -555,13 +555,13 @@ async def test_resume_with_snapshot_hashes_and_multi_attempt_cumulative_skip(
     )
 
     # Attempt 1: step 0 (AddColumn) commits, step 1 (unique on name) fails
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pgdm.upgrade_schema(pg_db, [m_cumul], schema="core")
 
     # Fix name duplicates; Attempt 2 bypasses before_snapshot_hash, skips step 0, applies step 1,
     # and fails on step 2 (unique on parent_region_id)
     await pg_db.execute(pgd.update(Region).set(name="UniqueA").where(Region.code == "CM2"))
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pgdm.upgrade_schema(pg_db, [m_cumul], schema="core")
 
     # Seed an unrelated FAILED attempt in another schema so failed-attempt lookup exercises

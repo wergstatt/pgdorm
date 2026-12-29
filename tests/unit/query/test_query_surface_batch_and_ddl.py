@@ -91,11 +91,11 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
     assert hydration_target(trunc) is None
     assert target_table_of(trunc) is StageDel
 
-    with pytest.raises(pgd.QueryBuildError, match=r"temp=OnCommit\.\*"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"temp=OnCommit\.\*"):
         truncate(Guest)
-    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"concrete pg\.Table"):
         truncate(pgd.Table)
-    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"concrete pg\.Table"):
         truncate(ChargeKindType)  # ty: ignore[invalid-argument-type]
 
     bounds_a = pgd.PartitionBounds.range(
@@ -116,7 +116,7 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
         "ATTACH PARTITION"
         in compile_attach_partition(DoorEvent, "door_event_2026_01", bounds=bounds_a).sql
     )
-    with pytest.raises(pgd.QueryBuildError, match="PartitionBounds"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="PartitionBounds"):
         compile_create_partition(
             DoorEvent,
             name="bad",
@@ -125,10 +125,10 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
 
     assert pgd.compile(pgd.select(Guest).limit(0)).sql.endswith("LIMIT $1")
     for bad_limit in (-1, True, 1.5):
-        with pytest.raises(pgd.QueryBuildError, match="non-negative integer"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="non-negative integer"):
             pgd.select(Guest).limit(bad_limit)  # ty: ignore[invalid-argument-type]
 
-    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty reason"):
         pgd.delete(Guest).allow_full_table(reason="   ")
 
     u = pgd.unnest(email=["a@herd.org"], score=[10]).as_("u")
@@ -137,7 +137,7 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
     assert u.col("ord", int)._pg_type == "int8"
     u_cte = pgd.cte("u_cte", pgd.select(u))
     assert u_cte[u.score]._pg_type == "bigint"
-    with pytest.raises(pgd.QueryBuildError, match="incompatible"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="incompatible"):
         _ = u_cte[pgd.lit("wrong").alias("score")]
 
     ret5 = pgd.compile(

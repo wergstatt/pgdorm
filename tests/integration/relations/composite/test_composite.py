@@ -45,7 +45,7 @@ async def test_pg15_composite_fk_set_null_column_list(dorm_db: TestDB) -> None:
         dorm_db, RatePlan, dormitory_id=quote.dormitory_id, name="Lisbon Autumn"
     )
     porto = await dorm_db.one(pgd.select(Booking).where(Booking.dormitory_id != quote.dormitory_id))
-    with pytest.raises(pgd.ForeignKeyViolationError):
+    with pytest.raises(pgd.errors.ForeignKeyViolationError):
         await dorm_db.insert(
             StayQuote(
                 dormitory_id=porto.dormitory_id,
@@ -74,7 +74,7 @@ async def test_using_joins_and_join_lint(dorm_db: TestDB) -> None:
 
     # Role-named asymmetric FK (`primary_guest_id` -> `guest_id`):
     # `require_using=True` fails loudly via JoinLintError; default emits clean `JOIN ... ON`.
-    with pytest.raises(pgd.JoinLintError, match="require_using=True"):
+    with pytest.raises(pgd.errors.JoinLintError, match="require_using=True"):
         pgd.select(Booking).join(Guest, kind=pgd.enums.JoinKind.LEFT, require_using=True)
 
     q_on = (
@@ -103,7 +103,7 @@ async def test_using_joins_and_join_lint(dorm_db: TestDB) -> None:
         .join(GuestReviewArchive)
         .columns(Guest.first_name, GuestReviewArchive.title)
     )
-    with pytest.raises(pgd.JoinLintError, match="unindexed FK"):
+    with pytest.raises(pgd.errors.JoinLintError, match="unindexed FK"):
         await dorm_db.all(q_unindexed)
     archived = await dorm_db.all(q_unindexed.allow_seq_scan(reason="tiny archive table"))
     assert archived == [("Jumbo", "Spacious reinforced floor")]

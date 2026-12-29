@@ -49,20 +49,20 @@ type PoolDep = Annotated[pgd.Pool, Depends(get_pool)]
 def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
 
-    @app.exception_handler(pgd.NoResultError)
-    async def _not_found(_req: Request, _exc: pgd.NoResultError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.NoResultError)
+    async def _not_found(_req: Request, _exc: pgd.errors.NoResultError) -> JSONResponse:
         return JSONResponse({"detail": "Not found"}, status_code=404)
 
-    @app.exception_handler(pgd.UniqueViolationError)
-    async def _conflict(_req: Request, exc: pgd.UniqueViolationError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.UniqueViolationError)
+    async def _conflict(_req: Request, exc: pgd.errors.UniqueViolationError) -> JSONResponse:
         return JSONResponse({"detail": exc.constraint_name or "Already exists"}, status_code=409)
 
-    @app.exception_handler(pgd.OptimisticLockError)
-    async def _stale(_req: Request, _exc: pgd.OptimisticLockError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.OptimisticLockError)
+    async def _stale(_req: Request, _exc: pgd.errors.OptimisticLockError) -> JSONResponse:
         return JSONResponse({"detail": "Concurrent edit conflict"}, status_code=409)
 
-    @app.exception_handler(pgd.RetryablePgError)
-    async def _retryable(_req: Request, _exc: pgd.RetryablePgError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.RetryablePgError)
+    async def _retryable(_req: Request, _exc: pgd.errors.RetryablePgError) -> JSONResponse:
         return JSONResponse({"detail": "Transient database contention"}, status_code=503)
 
     @app.get("/healthz")
@@ -256,19 +256,19 @@ def create_pgbouncer_app() -> FastAPI:
 
 | `pgdorm` Exception | Suggested HTTP Status | Notes |
 | :--- | :---: | :--- |
-| `pgd.NoResultError` | `404` | Raised by `pool.one(q)` when 0 rows match |
-| `pgd.UniqueViolationError` | `409` | Inspect `exc.constraint_name` for the exact unique index/constraint |
-| `pgd.OptimisticLockError` | `409` | Stale `xmin` on `pool.update(instance, patch)`, `pool.delete(instance)`, or `pool.update_versioned(...)` |
-| `pgd.ForeignKeyViolationError` | `409` / `422` | Inspect `exc.constraint_name` |
-| `pgd.CheckViolationError` | `422` | Inspect `exc.constraint_name` |
-| `pgd.RetryablePgError` | `503` (or retry) | SQLSTATE `40001` / `40P01` — safe to retry the transaction |
-| `pgd.InFailedSqlTransactionError` | `500` | SQLSTATE `25P02` — transaction aborted after an error or in-flight cancellation; roll back or use a savepoint |
-| `pgd.WireTimeoutError` | `504` | Per-statement or connection wire deadline exceeded |
-| `pgd.OutcomeUnknownError` | `503` | Transport drop after sending `COMMIT` (or non-idempotent write) — inspect state before retrying |
-| `pgd.OnCommitError` | `500` | Transaction committed in PostgreSQL, then one or more `tx.on_commit(...)` hooks failed (`ExceptionGroup`) |
+| `pgd.errors.NoResultError` | `404` | Raised by `pool.one(q)` when 0 rows match |
+| `pgd.errors.UniqueViolationError` | `409` | Inspect `exc.constraint_name` for the exact unique index/constraint |
+| `pgd.errors.OptimisticLockError` | `409` | Stale `xmin` on `pool.update(instance, patch)`, `pool.delete(instance)`, or `pool.update_versioned(...)` |
+| `pgd.errors.ForeignKeyViolationError` | `409` / `422` | Inspect `exc.constraint_name` |
+| `pgd.errors.CheckViolationError` | `422` | Inspect `exc.constraint_name` |
+| `pgd.errors.RetryablePgError` | `503` (or retry) | SQLSTATE `40001` / `40P01` — safe to retry the transaction |
+| `pgd.errors.InFailedSqlTransactionError` | `500` | SQLSTATE `25P02` — transaction aborted after an error or in-flight cancellation; roll back or use a savepoint |
+| `pgd.errors.WireTimeoutError` | `504` | Per-statement or connection wire deadline exceeded |
+| `pgd.errors.OutcomeUnknownError` | `503` | Transport drop after sending `COMMIT` (or non-idempotent write) — inspect state before retrying |
+| `pgd.errors.OnCommitError` | `500` | Transaction committed in PostgreSQL, then one or more `tx.on_commit(...)` hooks failed (`ExceptionGroup`) |
 
 > [!TIP]
-> **Multi-worker servers, dead peers & pooler modes:** `pgd.Pool` binds to the active `asyncio` event loop per process and fails fast with `pgd.PgdormError` if reused across `os.fork()` — always open it inside `lifespan` (after fork), never at module import time. Sockets enable TCP keepalives (plus `TCP_USER_TIMEOUT` on Linux) so silently dropped NAT/load-balancer connections fail fast instead of hanging. Behind session-mode poolers, pass `pool_mode=pgd.enums.PoolMode.SESSION`; `pgd.doctor(pool)` probes the connection and warns when `PoolMode.DIRECT` is pointed at PgBouncer.
+> **Multi-worker servers, dead peers & pooler modes:** `pgd.Pool` binds to the active `asyncio` event loop per process and fails fast with `pgd.errors.PgdormError` if reused across `os.fork()` — always open it inside `lifespan` (after fork), never at module import time. Sockets enable TCP keepalives (plus `TCP_USER_TIMEOUT` on Linux) so silently dropped NAT/load-balancer connections fail fast instead of hanging. Behind session-mode poolers, pass `pool_mode=pgd.enums.PoolMode.SESSION`; `pgd.doctor(pool)` probes the connection and warns when `PoolMode.DIRECT` is pointed at PgBouncer.
 
 ---
 

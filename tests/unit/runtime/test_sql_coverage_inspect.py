@@ -133,7 +133,7 @@ def test_inspect_coverage_zero_docker_verifiable_and_all_skip_reasons() -> None:
 
 @pytest.mark.parametrize("bad", ["", "   ", "\t\n"])
 def test_allow_unprobeable_rejects_blank(bad: str) -> None:
-    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty reason"):
         pgd.select(Region).allow_unprobeable(reason=bad)
 
 
@@ -194,7 +194,7 @@ def test_allow_unprobeable_all_builders_and_invariance() -> None:
     ],
 )
 def test_builtins_session_mutators_rejection(banned: str) -> None:
-    with pytest.raises(pgd.QueryBuildError, match="mutates session state"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="mutates session state"):
         pgd.func(banned)
 
 

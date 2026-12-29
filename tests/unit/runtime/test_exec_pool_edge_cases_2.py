@@ -9,15 +9,9 @@ from typing import Any, cast
 import pytest
 
 import pgdorm as pg
-from pgdorm import (
-    ExplainOptions,
-    MultipleResultsError,
-    NoResultError,
-    OptimisticLockError,
-    PostgresError,
-    TxOptions,
-)
+from pgdorm import ExplainOptions, TxOptions
 from pgdorm.enums import JsonMode, PoolMode
+from pgdorm.errors import MultipleResultsError, NoResultError, OptimisticLockError, PostgresError
 from pgdorm.model import BoolCombineNode, PartitionBounds, TableInfo
 from tests.test_support.dorm import Dormitory, FrontDeskNote, RoomAssignment
 from tests.test_support.wire_stubs import (
@@ -671,7 +665,7 @@ async def test_probe_helpers_edge_cases() -> None:
         raise _prim.PgWireError(_prim.PgErrorFields(sqlstate="26000", message="stale stmt"))
 
     eng_stale = FakeEngine(lambda: FakeConn(_always_26000))
-    with pytest.raises(pg.PostgresError):
+    with pytest.raises(pg.errors.PostgresError):
         await _exec_cw._run_with_stale_retry(eng_stale, [_prim.WireStmt(sql="SELECT 1")], 0)
     assert retry_attempts == 3
 

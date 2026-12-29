@@ -28,13 +28,13 @@ pytestmark = pytest.mark.unit
 def test_on_commit_error_preserves_subclass_on_split_and_except_star() -> None:
     err1 = ValueError("hook 1 failed")
     err2 = KeyError("hook 2 failed")
-    grp = pgd.OnCommitError("on_commit failed", [err1, err2])
-    assert isinstance(grp, pgd.PgdormError)
+    grp = pgd.errors.OnCommitError("on_commit failed", [err1, err2])
+    assert isinstance(grp, pgd.errors.PgdormError)
     assert isinstance(grp, ExceptionGroup)
 
     matched, rest = grp.split(ValueError)
-    assert isinstance(matched, pgd.OnCommitError)
-    assert isinstance(rest, pgd.OnCommitError)
+    assert isinstance(matched, pgd.errors.OnCommitError)
+    assert isinstance(rest, pgd.errors.OnCommitError)
     assert len(matched.exceptions) == 1
     assert len(rest.exceptions) == 1
 
@@ -240,11 +240,13 @@ def test_partition_bounds_match_and_verify_partition_rows() -> None:
             )
         ],
     )
-    with pytest.raises(pgd.SchemaLintError, match="standalone non-partition table"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="standalone non-partition table"):
         verify_partition_rows(
             DoorEvent, specs, [("door_event_2026_01", None, None, None, "security")]
         )
-    with pytest.raises(pgd.SchemaLintError, match="does not match expected partition parent"):
+    with pytest.raises(
+        pgd.errors.SchemaLintError, match="does not match expected partition parent"
+    ):
         verify_partition_rows(
             DoorEvent,
             specs,
@@ -258,7 +260,7 @@ def test_partition_bounds_match_and_verify_partition_rows() -> None:
                 )
             ],
         )
-    with pytest.raises(pgd.SchemaLintError, match="has bounds"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
         verify_partition_rows(
             DoorEvent,
             specs,
@@ -268,10 +270,10 @@ def test_partition_bounds_match_and_verify_partition_rows() -> None:
 
 def test_postgres_and_wire_exceptions_pickle_roundtrip() -> None:
     for exc_cls in (
-        pgd.PostgresError,
-        pgd.UniqueViolationError,
-        pgd.InFailedSqlTransactionError,
-        pgd.RetryablePgError,
+        pgd.errors.PostgresError,
+        pgd.errors.UniqueViolationError,
+        pgd.errors.InFailedSqlTransactionError,
+        pgd.errors.RetryablePgError,
     ):
         exc = exc_cls("boom")
         restored = pickle.loads(pickle.dumps(exc))  # noqa: S301
@@ -279,21 +281,21 @@ def test_postgres_and_wire_exceptions_pickle_roundtrip() -> None:
         assert str(restored) == "boom"
 
     for runtime_exc in (
-        pgd.OutcomeUnknownError("commit lost"),
-        pgd.WireTimeoutError("deadline exceeded"),
+        pgd.errors.OutcomeUnknownError("commit lost"),
+        pgd.errors.WireTimeoutError("deadline exceeded"),
     ):
         restored_rt = pickle.loads(pickle.dumps(runtime_exc))  # noqa: S301
         assert type(restored_rt) is type(runtime_exc)
         assert str(restored_rt) == str(runtime_exc)
 
     for lookup_exc in (
-        pgd.NoResultError(
+        pgd.errors.NoResultError(
             "Expected exactly 1 row from 'room' [tag=get_room], got 0",
             tag="get_room",
             table="room",
             shape_hash=12345,
         ),
-        pgd.MultipleResultsError(
+        pgd.errors.MultipleResultsError(
             "Expected exactly 1 row from 'guest' [tag=by_email], got 2",
             tag="by_email",
             table="guest",
@@ -307,7 +309,7 @@ def test_postgres_and_wire_exceptions_pickle_roundtrip() -> None:
         assert restored_lu.table == lookup_exc.table
         assert restored_lu.shape_hash == lookup_exc.shape_hash
 
-    assert cast(object, pgd.OnCommitError) is not None
+    assert cast(object, pgd.errors.OnCommitError) is not None
 
 
 def test_lookup_error_context_extraction_and_custom_error_hook() -> None:
@@ -326,7 +328,7 @@ def test_lookup_error_context_extraction_and_custom_error_hook() -> None:
     assert ctx.shape_hash == 999
 
     # Default NoResultError carries table/tag/shape_hash and NEVER leaks parameter values
-    with pytest.raises(pgd.NoResultError) as exc_info:
+    with pytest.raises(pgd.errors.NoResultError) as exc_info:
         helpers.pick_one([], ctx=ctx)
     assert "from 'guest'" in str(exc_info.value)
     assert "[tag=lookup_guest]" in str(exc_info.value)
@@ -344,7 +346,7 @@ def test_lookup_error_context_extraction_and_custom_error_hook() -> None:
         helpers.pick_one([], ctx=ctx, error=lambda: KeyError("custom-404"))
 
     # >1 rows ALWAYS raises MultipleResultsError even when error= is supplied
-    with pytest.raises(pgd.MultipleResultsError, match="got 2") as multi_info:
+    with pytest.raises(pgd.errors.MultipleResultsError, match="got 2") as multi_info:
         helpers.pick_one([1, 2], ctx=ctx, error=_CustomNotFoundError)
     assert multi_info.value.table == "guest"
     assert multi_info.value.tag == "lookup_guest"
@@ -372,9 +374,9 @@ def test_lookup_error_context_extraction_and_custom_error_hook() -> None:
     assert scalar_ctx.tag is None
 
     j0 = helpers.translate_json_lookup_error(LookupError("Expected 1 row, got 0"), ctx=ctx)
-    assert isinstance(j0, pgd.NoResultError)
+    assert isinstance(j0, pgd.errors.NoResultError)
     assert j0.table == "guest"
     assert j0.tag == "lookup_guest"
     jm = helpers.translate_json_lookup_error(LookupError("Expected 1 row, got 2"), ctx=ctx)
-    assert isinstance(jm, pgd.MultipleResultsError)
+    assert isinstance(jm, pgd.errors.MultipleResultsError)
     assert jm.shape_hash == 999

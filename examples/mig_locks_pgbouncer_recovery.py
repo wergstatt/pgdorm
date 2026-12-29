@@ -115,7 +115,7 @@ async def recover_invalid_index_and_constraint(pool: pgd.Pool) -> None:
             online=True,
             schema="desk",
         )
-    except pgd.UniqueViolationError:
+    except pgd.errors.UniqueViolationError:
         print("concurrent index failed on duplicate rows (left INVALID)")
         # => concurrent index failed on duplicate rows (left INVALID)
 

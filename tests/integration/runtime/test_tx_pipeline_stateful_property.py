@@ -208,7 +208,7 @@ def test_tx_savepoint_pipeline_stateful_machine(dorm_db: TestDB) -> None:
                             else:
                                 await tx.insert(Region(code=existing_code, name="DupBoom"))
 
-                    with pytest.raises(pgd.UniqueViolationError):
+                    with pytest.raises(pgd.errors.UniqueViolationError):
                         runner.run(_trigger_dup())
 
                 @precondition(lambda self: self.tx is not None and not self.sp_cms)

@@ -169,7 +169,7 @@ async def retire_category_safely(pool: pgd.Pool) -> None:
             title="retire_pod_blocked",
             policy=pgdm.MigrationPolicy(allow_destructive=True),
         )
-    except pgd.RestrictViolationError as exc:
+    except pgd.errors.RestrictViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
         # => orphan blocked: sqlstate=23001 table=room
 

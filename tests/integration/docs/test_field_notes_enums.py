@@ -81,7 +81,7 @@ async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
 
     # 2. Removing POD while room 201 references it is blocked by PostgreSQL's FK!
     v3_tables = (Region, Dormitory, V3.RoomCategoryType, V3Tables.Room)
-    with pytest.raises(pgd.RestrictViolationError):
+    with pytest.raises(pgd.errors.RestrictViolationError):
         await pgdm.sync_schema(
             pg_db,
             v3_tables,

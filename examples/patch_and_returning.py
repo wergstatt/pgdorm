@@ -106,7 +106,7 @@ async def reject_bad_writes(pool: pgd.Pool, dorm: Dormitory) -> None:
     # Constraint violations surface as typed exceptions carrying the exact constraint name.
     try:
         await pool.execute(pgd.insert(Room).values(room_101))
-    except pgd.UniqueViolationError as err:
+    except pgd.errors.UniqueViolationError as err:
         print(f"duplicate room blocked: {err.constraint_name}")
         # => duplicate room blocked: uq__room__dormitory_id__number__zpapyc
 
@@ -122,7 +122,7 @@ async def reject_bad_writes(pool: pgd.Pool, dorm: Dormitory) -> None:
                 )
             )
         )
-    except pgd.CheckViolationError as err:
+    except pgd.errors.CheckViolationError as err:
         print(f"overcrowded room blocked: {err.constraint_name}")
         # => overcrowded room blocked: ck__room__max_guests_between_1_and_8__rklvfl
 
@@ -138,14 +138,14 @@ async def reject_bad_writes(pool: pgd.Pool, dorm: Dormitory) -> None:
                 )
             )
         )
-    except pgd.ForeignKeyViolationError as err:
+    except pgd.errors.ForeignKeyViolationError as err:
         print(f"orphan room blocked: {err.constraint_name}")
         # => orphan room blocked: fk__room__dormitory_id__dormitory__mwnhzk
 
     # Bare DELETE / UPDATE without WHERE is refused at compile time unless explicitly justified.
     try:
         pgd.compile(pgd.delete(Room))
-    except pgd.UnsafeDmlError:
+    except pgd.errors.UnsafeDmlError:
         print("full-table delete refused by UnsafeDmlError")
         # => full-table delete refused by UnsafeDmlError
 

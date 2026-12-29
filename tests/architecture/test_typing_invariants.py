@@ -141,6 +141,7 @@ def test_facade_dunder_all_hygiene_and_pure_typing_facade() -> None:
     required_facades = (
         "pgdorm",
         "pgdorm.enums",
+        "pgdorm.errors",
         "pgdorm.model",
         "pgdorm.query",
         "pgdorm.runtime",

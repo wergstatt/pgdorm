@@ -120,7 +120,7 @@ def test_array_subscripting_compile_ddl_and_validation() -> None:
         tags_col.array_get(True)
     with pytest.raises(TypeError, match="expects an int or integer Expr"):
         tags_col.array_get("1")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="step value"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="step value"):
         _ = tags_col[1:3:2]
 
 
@@ -198,13 +198,13 @@ def test_rls_policy_wraps_setting_current_in_initplan() -> None:
 
 @pytest.mark.negative_guardrail
 def test_logical_fk_reason_opt_out_for_managed_tables() -> None:
-    with pytest.raises(pgd.SchemaLintError, match="reason="):
+    with pytest.raises(pgd.errors.SchemaLintError, match="reason="):
 
         class _NoReasonAudit(pgd.Table, schema="desk"):
             no_reason_audit_id: pgd.Col[int] = pgd.pk()
             guest_id: pgd.Col[int] = pgd.logical_fk(Guest.guest_id)
 
-    with pytest.raises(pgd.SchemaLintError, match="non-empty string"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="non-empty string"):
 
         class _BlankReasonAudit(pgd.Table, schema="desk"):
             blank_reason_audit_id: pgd.Col[int] = pgd.pk()

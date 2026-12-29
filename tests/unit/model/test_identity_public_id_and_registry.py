@@ -43,7 +43,7 @@ def test_bigint_identity_pk_enforcement_and_exemptions() -> None:
         return "".join(f"_{ch.lower()}" if ch.isupper() else ch for ch in s).lstrip("_")
 
     def _bad_pk(match: str, name: str, ns: dict[str, Any]) -> None:
-        with pytest.raises(pgd.SchemaLintError, match=match):
+        with pytest.raises(pgd.errors.SchemaLintError, match=match):
             type(name, (pgd.Table,), ns, schema="public")
 
     for name, pk_ann in (("UuidPk", UUID), ("Int4Pk", pgd.Int4), ("StrPk", str)):
@@ -75,9 +75,9 @@ def test_bigint_identity_pk_enforcement_and_exemptions() -> None:
             "__constraints__": classmethod(lambda c: (pgd.PartitionBy.range(c.scanned_at),)),
         },
     )
-    with pytest.raises(pgd.SchemaLintError, match="requires an explicit `on_delete="):
+    with pytest.raises(pgd.errors.SchemaLintError, match="requires an explicit `on_delete="):
         pgd.partition_key(Guest)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.SchemaLintError, match="only valid when `fk` is given"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="only valid when `fk` is given"):
         pgd.partition_key(on_delete=pgd.enums.OnDelete.CASCADE)  # ty: ignore[no-matching-overload]
 
     assert DoorEvent.door_event_id.identity is True
@@ -108,13 +108,13 @@ def test_public_id_ddl_dto_exclusion_and_validation() -> None:
     assert "guest_id" not in create_props
 
     bad_ver: Any = 5
-    with pytest.raises(pgd.SchemaLintError, match="must be 4 or 7"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="must be 4 or 7"):
         pgd.public_id(bad_ver)
-    with pytest.raises(pgd.SchemaLintError, match="must be 4 or 7"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="must be 4 or 7"):
         pgd.public_id(True)  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError, match=r"server_managed=.*must be a bool"):
         pgd.public_id(server_managed="no")  # ty: ignore[no-matching-overload]
-    with pytest.raises(pgd.SchemaLintError, match="cannot take a custom default"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="cannot take a custom default"):
         pgd.public_id(server_managed=False, default=uuid4())  # ty: ignore[invalid-argument-type]
 
     # Write-once immutable flags on PK, public_id, col, fk, self_fk, jsonb, logical_fk
@@ -202,13 +202,13 @@ def test_public_id_ddl_dto_exclusion_and_validation() -> None:
             pgd.Patch(ExternalOrder, **{imm_field: custom_uid})
     assert pgd.Patch(ExternalOrder, notes="updated").notes == "updated"
 
-    with pytest.raises(pgd.SchemaLintError, match=r"requires `Col\[UUID\]`"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"requires `Col\[UUID\]`"):
 
         class BadPubCol(pgd.Table, schema="public"):
             bad_pub_col_id: pgd.Col[int] = pgd.pk()
             public_id: pgd.Col[str] = pgd.public_id()
 
-    with pytest.raises(pgd.SchemaLintError, match=r"requires `Col\[UUID\]`"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"requires `Col\[UUID\]`"):
 
         class BadPubNull(pgd.Table, schema="public"):
             bad_pub_null_id: pgd.Col[int] = pgd.pk()
@@ -223,7 +223,7 @@ def test_json_and_jsonb_table_columns_are_forbidden() -> None:
         impl = "pg_catalog.jsonb"
 
     def _bad_json(match: str, ann: Any) -> None:
-        with pytest.raises(pgd.SchemaLintError, match=match):
+        with pytest.raises(pgd.errors.SchemaLintError, match=match):
             type(
                 "BadJson",
                 (pgd.Table,),
@@ -234,7 +234,9 @@ def test_json_and_jsonb_table_columns_are_forbidden() -> None:
                 schema="public",
             )
 
-    with pytest.raises(pgd.SchemaLintError, match=r"Untyped JSON/JSONB.*pg\.jsonb\(\)") as exc_info:
+    with pytest.raises(
+        pgd.errors.SchemaLintError, match=r"Untyped JSON/JSONB.*pg\.jsonb\(\)"
+    ) as exc_info:
         type(
             "DictColTable",
             (pgd.Table,),
@@ -255,7 +257,7 @@ def test_json_and_jsonb_table_columns_are_forbidden() -> None:
         Annotated[str, _QualJsonbDec()],
     ):
         _bad_json("JSON/JSONB table columns are forbidden", ann)
-    with pytest.raises(pgd.SchemaLintError, match="JSON/JSONB table columns are forbidden"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="JSON/JSONB table columns are forbidden"):
         _bad_json(
             "JSON/JSONB table columns are forbidden",
             Annotated[str, pgd.CustomType(pg_type="jsonb")],
@@ -267,7 +269,9 @@ def test_json_and_jsonb_table_columns_are_forbidden() -> None:
         "pg_catalog.jsonpath",
         "JSONB[]",
     ):
-        with pytest.raises(pgd.SchemaLintError, match="JSON/JSONB table columns are forbidden"):
+        with pytest.raises(
+            pgd.errors.SchemaLintError, match="JSON/JSONB table columns are forbidden"
+        ):
             pgd.CustomType(pg_type=bypass)
     assert not hasattr(pgd, "Json")
     assert not hasattr(pgd, "Jsonb")
@@ -471,7 +475,7 @@ def test_col_attach_and_fk_guardrail_matrix(
         "col_attach_probe_id": pgd.pk(),
         col_name: col_spec,
     }
-    with pytest.raises(pgd.SchemaLintError, match=match_pat):
+    with pytest.raises(pgd.errors.SchemaLintError, match=match_pat):
         type("ColAttachProbe", (pgd.Table,), ns, schema="public")
 
 
@@ -540,14 +544,14 @@ def test_self_fk_target_col_set_null_cols_and_read_only_exemptions() -> None:
     assert LegacyReadOnlyProbe.order.identity is False
 
     # Composite-PK self_fk without target_col=, table-level FK to read_only, and FK pg_type mismatch
-    with pytest.raises(pgd.SchemaLintError, match="single-column primary key"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="single-column primary key"):
 
         class CompositePkSelfFk(pgd.Table, temp=OnCommit.DROP):
             a: pgd.Col[int] = pgd.pk()
             b: pgd.Col[int] = pgd.pk()
             parent_a: pgd.Col[int | None] = pgd.self_fk(on_delete=OnDelete.SET_NULL, default=None)
 
-    with pytest.raises(pgd.SchemaLintError, match="read_only=True table 'auth_user'"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="read_only=True table 'auth_user'"):
 
         class TableFkToReadOnly(pgd.Table, schema="public"):
             table_fk_to_read_only_id: pgd.Col[int] = pgd.pk()
@@ -557,7 +561,7 @@ def test_self_fk_target_col_set_null_cols_and_read_only_exemptions() -> None:
             def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (pgd.ForeignKey((cls.id,), (AuthUser.id,), on_delete=OnDelete.RESTRICT),)
 
-    with pytest.raises(pgd.SchemaLintError, match="does not match referenced column"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="does not match referenced column"):
 
         class TableFkTypeMismatch(pgd.Table, schema="public"):
             table_fk_type_mismatch_id: pgd.Col[int] = pgd.pk()

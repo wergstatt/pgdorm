@@ -13,7 +13,7 @@ from tests.test_support.dorm import (
     Region,
 )
 
-_S = pgd.SchemaLintError
+_S = pgd.errors.SchemaLintError
 _C = pgd.Col
 _ON_DEL = pgd.enums.OnDelete
 
@@ -211,7 +211,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
     with pytest.raises(ValueError, match="Out of range float"):
         pgd.compile(pgd.select_expr(pgd.lit({"bad": float("nan")}, pg_type="jsonb")))
 
-    with pytest.raises(pgd.SchemaLintError, match="non-empty"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="non-empty"):
 
         class UnitBadCustom(pgd.Table, schema="public"):
             unit_bad_custom_id: pgd.Col[int] = pgd.pk()
@@ -315,7 +315,7 @@ def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() ->
     assert VirtualNote.__pg_resolved_fks__ == ()
 
     # PG 18 fail-fast lints: VIRTUAL generated columns cannot participate in FKs (local or parent).
-    with pytest.raises(pgd.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
 
         class VirtualFkChild(pgd.Table, schema="app"):
             virtual_fk_child_id: pgd.Col[int] = pgd.pk()
@@ -336,7 +336,7 @@ def test_generated_type_table_skips_auto_fk_and_rejects_virtual_constraints() ->
                     ),
                 )
 
-    with pytest.raises(pgd.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
 
         class VirtualRefParentFk(pgd.Table, schema="app"):
             virtual_ref_parent_fk_id: pgd.Col[int] = pgd.pk()
@@ -458,7 +458,7 @@ def test_virtual_generated_column_rejected_by_constraints_and_indexes(
 ) -> None:
     cls_name = f"Virt{''.join(part.title() for part in case_id.split('_'))}"
     ns = _build_virtual_gen_ns(f"virt_{case_id}_id", extra_cols, gen_fn, constraints_fn)
-    with pytest.raises(pgd.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"VIRTUAL.*GeneratedMode\.STORED"):
         type(cls_name, (pgd.Table,), ns, schema="app")
 
 

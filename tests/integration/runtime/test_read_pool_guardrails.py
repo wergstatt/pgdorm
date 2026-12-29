@@ -18,7 +18,7 @@ async def test_read_pool_json_enforces_read_only_transaction(
         .returning(Region.region_id, Region.code)
     )
 
-    with pytest.raises(pgd.ReadOnlyTransactionError) as exc_info:
+    with pytest.raises(pgd.errors.ReadOnlyTransactionError) as exc_info:
         await ro.json(write_stmt)  # ty: ignore[invalid-argument-type]
     assert exc_info.value.sqlstate == "25006"
 
@@ -32,7 +32,7 @@ async def test_read_pool_explain_analyze_rejects_dml_mutations(
     ro = dorm_db.read_only()
     before = await dorm_db.insert(Region(code="SEQ-A", name="Before"))
 
-    with pytest.raises(pgd.ReadOnlyTransactionError) as exc_info:
+    with pytest.raises(pgd.errors.ReadOnlyTransactionError) as exc_info:
         await ro.explain(
             pgd.insert(Region).values(Region(code="SEQ-RO", name="ExplainWrite")),  # ty: ignore[invalid-argument-type]
             ExplainOptions(analyze=True),
@@ -53,7 +53,7 @@ async def test_read_pool_stream_releases_connection_on_sql_error(
         ro = pool.read_only()
         stream = ro.stream(pgd.select_expr(pgd.lit(1) / pgd.lit(0)))
         try:
-            with pytest.raises(pgd.PostgresError) as err_info:
+            with pytest.raises(pgd.errors.PostgresError) as err_info:
                 async for _ in stream:
                     pass
             assert err_info.value.sqlstate == "22012"

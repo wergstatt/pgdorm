@@ -450,7 +450,7 @@ def test_snapshot_from_tables_roles_grants_rls_and_serde() -> None:
 
     # Conflicting role definitions raise SchemaLintError
     conflicting = pgd.Role("app_user", grants=(pgd.Grant.schema("workspace"),))
-    with pytest.raises(pgd.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
         pgdm.snapshot_from_tables(reg, schema="workspace", roles=(conflicting,))
 
 

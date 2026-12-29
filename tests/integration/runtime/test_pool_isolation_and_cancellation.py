@@ -42,7 +42,7 @@ async def test_cancelled_query_in_transaction_cannot_shift_responses_or_swallow_
             await tx1.one(pgd.select_expr(pgd.lit("FRESH_ROW")))
 
     try:
-        with pytest.raises(pgd.InFailedSqlTransactionError):
+        with pytest.raises(pgd.errors.InFailedSqlTransactionError):
             await _run_conflicting_tx()
 
         fresh = await pool.one(pgd.select_expr(pgd.lit("FRESH_ROW")))
@@ -93,12 +93,12 @@ async def test_query_timeout_enforced_in_pool_pipeline_and_streams(
 ) -> None:
     slow = pgd.select_expr(pgd.func("pg_sleep", 0.15)).timeout(0.03)
 
-    with pytest.raises(pgd.QueryCanceledError) as pipe_exc:
+    with pytest.raises(pgd.errors.QueryCanceledError) as pipe_exc:
         async with dorm_db.pipeline() as pipe:
             pipe.add(slow)
     assert pipe_exc.value.sqlstate == "57014"
 
-    with pytest.raises(pgd.QueryCanceledError) as pool_stream_exc:
+    with pytest.raises(pgd.errors.QueryCanceledError) as pool_stream_exc:
         async for _ in dorm_db.stream(slow):
             pass
     assert pool_stream_exc.value.sqlstate == "57014"
@@ -108,6 +108,6 @@ async def test_query_timeout_enforced_in_pool_pipeline_and_streams(
             async for _ in tx.stream(slow):
                 pass
 
-    with pytest.raises(pgd.QueryCanceledError) as tx_stream_exc:
+    with pytest.raises(pgd.errors.QueryCanceledError) as tx_stream_exc:
         await _run_tx_stream()
     assert tx_stream_exc.value.sqlstate == "57014"

@@ -82,7 +82,7 @@ async def savepoints_and_advisory_lock(pool: pgd.Pool, guest: Guest) -> None:
 
 - `tx.advisory_xact_lock("guest:1:loyalty")` hashes the string key into a PostgreSQL advisory lock that releases **automatically** when the transaction commits or rolls back — no leaked locks on crash.
 - Inside `async with tx.savepoint():`, the bogus `+9,999` bonus raises `ValueError`. PostgreSQL rolls back **only** to the savepoint, leaving Jumbo's earlier `+200` points intact.
-- `pool.retry_transaction(award_bonus, options=pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE))` runs the callback under `SERIALIZABLE` isolation and transparently retries PostgreSQL serialization failures (`40001`) and deadlocks (`40P01`) with backoff. Once PostgreSQL commits, `retry_transaction` never replays the callback: if a `tx.on_commit(...)` hook raises, all remaining hooks still run and their failures surface together in `pgd.OnCommitError`; if the connection drops during `COMMIT`, `pgd.OutcomeUnknownError` is raised instead of silently retrying.
+- `pool.retry_transaction(award_bonus, options=pgd.TxOptions(isolation=pgd.enums.IsolationLevel.SERIALIZABLE))` runs the callback under `SERIALIZABLE` isolation and transparently retries PostgreSQL serialization failures (`40001`) and deadlocks (`40P01`) with backoff. Once PostgreSQL commits, `retry_transaction` never replays the callback: if a `tx.on_commit(...)` hook raises, all remaining hooks still run and their failures surface together in `pgd.errors.OnCommitError`; if the connection drops during `COMMIT`, `pgd.errors.OutcomeUnknownError` is raised instead of silently retrying.
 
 ## 2. A transactional work queue with `SKIP LOCKED` and `LISTEN/NOTIFY`
 
@@ -224,7 +224,7 @@ async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Ro
     # Maya's stale `xmin` is rejected cleanly with OptimisticLockError instead of clobbering Oskar.
     try:
         await pool.update_versioned(maya_stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
-    except pgd.OptimisticLockError:
+    except pgd.errors.OptimisticLockError:
         fresh = await pool.one(
             pgd.select(FrontDeskNote).where(
                 FrontDeskNote.front_desk_note_id == note.front_desk_note_id
@@ -241,7 +241,7 @@ async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Ro
 **What just happened**
 
 - Oskar's `update_versioned` succeeded and advanced the row's PostgreSQL `xmin`.
-- Maya's stale `update_versioned` matched zero rows and raised `pgd.OptimisticLockError` instead of silently overwriting Oskar's edit — so Maya reloaded the fresh row, merged her change, and retried cleanly.
+- Maya's stale `update_versioned` matched zero rows and raised `pgd.errors.OptimisticLockError` instead of silently overwriting Oskar's edit — so Maya reloaded the fresh row, merged her change, and retried cleanly.
 
 ## 4. Transaction-scoped table locks (`tx.lock` / `pipe.lock`)
 
@@ -251,7 +251,7 @@ When a batch job needs a deterministic table-level lock without risking unbounde
 ```python title="examples/transactions_locks_queue.py · table_locks_with_timeout" hl_lines="18"
 async def table_locks_with_timeout(pool: pgd.Pool, guest: Guest) -> None:
     # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
-    assert issubclass(pgd.TransactionTimeoutError, pgd.WireTimeoutError)
+    assert issubclass(pgd.errors.TransactionTimeoutError, pgd.errors.WireTimeoutError)
     async with (
         pool.transaction(pgd.TxOptions(timeout=timedelta(seconds=5))) as tx,
         tx.pipeline(commit=True) as pipe,

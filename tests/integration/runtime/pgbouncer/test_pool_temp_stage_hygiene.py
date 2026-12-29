@@ -73,5 +73,5 @@ async def test_transaction_pool_mode_rejects_delete_rows_temp_table_in_create_al
         max_size=2,
         pool_mode=pgd.enums.PoolMode.TRANSACTION,
     ) as tx_pool:
-        with pytest.raises((pgd.QueryBuildError, pgd.SchemaLintError)):
+        with pytest.raises((pgd.errors.QueryBuildError, pgd.errors.SchemaLintError)):
             await tx_pool.create_all(StageDeleteRows)

@@ -64,7 +64,7 @@ async def query_asof_and_knn(pool: pgd.Pool) -> None:
                 on_at=(Booking.created_at, UnindexedQuote.effective_at),
             )
         )
-    except pgd.JoinLintError as exc:
+    except pgd.errors.JoinLintError as exc:
         print(f"missing_index_blocked={type(exc).__name__}")
         # => missing_index_blocked=JoinLintError
 

@@ -86,7 +86,7 @@ async def guard_room_assignments(
                 )
             )
         )
-    except pgd.ExclusionViolationError as err:
+    except pgd.errors.ExclusionViolationError as err:
         print(f"blocked: sqlstate={err.sqlstate} constraint={err.constraint_name}")
         # => blocked: sqlstate=23P01 constraint=tu__room_assignment__room_id__stay__qpzdqk
 
@@ -165,7 +165,7 @@ async def guard_seasonal_rates(pool: pgd.Pool, dorm: Dormitory) -> None:
                 )
             )
         )
-    except pgd.ExclusionViolationError as err:
+    except pgd.errors.ExclusionViolationError as err:
         print(f"overlapping seasonal rate blocked: {err.sqlstate}")
         # => overlapping seasonal rate blocked: 23P01
 

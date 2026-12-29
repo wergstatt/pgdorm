@@ -109,7 +109,7 @@ async def test_online_partitioned_create_index_empty_leaves_subpartition_and_ide
 
     # 5. Missing partitioned table falls through cleanly and raises PostgresError (42P01);
     # non-matching parent OIDs are ignored by _fetch_attached_child_tables.
-    with pytest.raises(pgd.PostgresError) as missing_exc:
+    with pytest.raises(pgd.errors.PostgresError) as missing_exc:
         await pgdm.apply_ddl(
             pg_db,
             pgdm.CreateIndex(table="nonexistent_part_table", index=idx_empty, partitioned=True),
@@ -155,7 +155,7 @@ async def test_online_create_index_refuses_active_build_and_cleans_dead_invalid(
 
     # Create a dead INVALID index on Dormitory via a failing UNIQUE CONCURRENTLY build.
     dead_idx = pgdm.IndexSnapshot(name="ix_dorm_dead_name", columns=("name",), unique=True)
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pgdm.apply_ddl(
             pg_db,
             pgdm.CreateIndex(table="dormitory", index=dead_idx),

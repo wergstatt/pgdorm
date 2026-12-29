@@ -100,11 +100,11 @@ async def test_server_side_json_mode_and_json_object_chunking(dorm_db: pgd.Pool)
     assert json.loads(await dorm_db.json_one(one_q, mode=pgd.enums.JsonMode.SERVER)) == json.loads(
         await dorm_db.json_one(one_q, mode=pgd.enums.JsonMode.CLIENT)
     )
-    with pytest.raises(pgd.NoResultError):
+    with pytest.raises(pgd.errors.NoResultError):
         await dorm_db.json_one(
             pgd.select(Guest).where(Guest.peanut_points < 0), mode=pgd.enums.JsonMode.SERVER
         )
-    with pytest.raises(pgd.MultipleResultsError):
+    with pytest.raises(pgd.errors.MultipleResultsError):
         await dorm_db.json_one(q, mode=pgd.enums.JsonMode.SERVER)
 
     # DML with RETURNING works in server mode; DML without RETURNING raises QueryBuildError
@@ -116,7 +116,7 @@ async def test_server_side_json_mode_and_json_object_chunking(dorm_db: pgd.Pool)
     dml_obj = json.loads(await dorm_db.json_one(ins_ret, mode=pgd.enums.JsonMode.SERVER))
     assert dml_obj == {"code": "DML-JSON", "name": "7"}
 
-    with pytest.raises(pgd.QueryBuildError, match="returning"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="returning"):
         await dorm_db.json(
             pgd.delete(GuestReview).where(GuestReview.title == "rust-pg"),
             mode=pgd.enums.JsonMode.SERVER,

@@ -364,27 +364,27 @@ def test_column_ref_validation_and_table_ownership_checks() -> None:
     for fn, exc_type, match in (
         (
             lambda: pgdm.DropColumn(table=Room, column=Guest.phone),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "does not belong to target table",
         ),
         (
             lambda: pgdm.DropColumn(table="ops.guest", column=Guest.phone),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "does not belong to target table",
         ),
         (
             lambda: pgdm.DropColumn(table="room", column=Guest.phone),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "does not belong to target table",
         ),
         (
             lambda: pgdm.RenameColumn(table=Room, old_name=Guest.phone, new_name="mobile"),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "does not belong to target table",
         ),
         (
             lambda: pgdm.AddPrimaryKey(table=Room, name="pk_bad", columns=(Guest.guest_id,)),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "does not belong to target table",
         ),
         (
@@ -394,7 +394,7 @@ def test_column_ref_validation_and_table_ownership_checks() -> None:
                 pk_pg_type="integer",
                 seeds=(("1", "bunk"),),
             ),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "does not belong to target table",
         ),
         (
@@ -404,7 +404,7 @@ def test_column_ref_validation_and_table_ownership_checks() -> None:
         ),
         (
             lambda: pgdm.DropConstraint(table=SecurityDeskLog, name="ck_any"),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "abstract Table",
         ),
         (

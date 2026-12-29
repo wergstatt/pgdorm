@@ -28,19 +28,19 @@ from tests.test_support.factories import create_dorm_schema, seed_lisbon
 
 def test_sti_schema_lint_rules() -> None:
     # Subclassing a concrete Table without `variant=...` fails loudly
-    with pytest.raises(pgd.SchemaLintError, match="variant="):
+    with pytest.raises(pgd.errors.SchemaLintError, match="variant="):
 
         class AmbiguousChild(RoomFixture):
             extra: Col[str] = pgd.col()
 
     # Passing `variant=...` requires parent to declare `pg.discriminator(...)`
-    with pytest.raises(pgd.SchemaLintError, match="discriminator"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="discriminator"):
 
         class UndiscriminatedVariant(RoomFixture, variant=TaskKind.CLEANING):
             extra: Col[str] = pgd.col()
 
     # Discriminated parent requires typed `variant=<EnumMember>` on subtypes
-    with pytest.raises(pgd.SchemaLintError, match="variant="):
+    with pytest.raises(pgd.errors.SchemaLintError, match="variant="):
 
         class MissingVariant(Task):
             extra: Col[str] = pgd.col()
@@ -177,13 +177,13 @@ async def test_fixture_composition_and_sti_tasks(
     assert task_catalog == [("Deep scrub", "cleaning"), ("Weld rail", "maintenance")]
 
     # DB-enforced 1:1 unique FK prevents duplicate Bath role on the same RoomFixture
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pg_db.execute(
             pgd.insert(Bath).values(Bath(room_fixture_id=fix1.room_fixture_id, capacity_liters=500))
         )
 
     # Bare STI root inserts are rejected at query-build time (use concrete variant tables)
-    with pytest.raises(pgd.QueryBuildError, match="Cannot INSERT STI root"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Cannot INSERT STI root"):
         pgd.insert(Task).values(
             Task(
                 room_id=rooms[0].room_id,
@@ -205,7 +205,7 @@ async def test_fixture_composition_and_sti_tasks(
 
     # Graph traversal: multiple FKs to same target are ambiguous without `via=`;
     # STI subtype joins cleanly via its inherited FK!
-    with pytest.raises(pgd.JoinLintError, match="ambiguous join"):
+    with pytest.raises(pgd.errors.JoinLintError, match="ambiguous join"):
         pgd.select(Keycard).join(AccessZoneType)
 
     q_clean_room = (
@@ -238,7 +238,7 @@ async def test_fixture_composition_and_sti_tasks(
         )
         .returning(Booking)
     )
-    with pytest.raises(pgd.RestrictViolationError) as rest_exc:
+    with pytest.raises(pgd.errors.RestrictViolationError) as rest_exc:
         await pg_db.execute(pgd.delete(Guest).where(Guest.guest_id == guests[0].guest_id))
     assert rest_exc.value.sqlstate == "23001"
     await pg_db.execute(pgd.delete(Booking).where(Booking.booking_id == booking.booking_id))

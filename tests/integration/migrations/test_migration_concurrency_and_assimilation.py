@@ -35,7 +35,7 @@ async def test_non_transactional_steps_enforce_lock_and_statement_timeouts(
     try:
         async with blocker_pool.transaction() as btx:
             await btx.execute(pgd.insert(Region).values(Region(code="BLK", name="Blocker")))
-            with pytest.raises((pgdm.MigrationLockError, pgd.PostgresError)):
+            with pytest.raises((pgdm.MigrationLockError, pgd.errors.PostgresError)):
                 await asyncio.wait_for(
                     pgdm.upgrade_schema(
                         pg_db,
@@ -119,7 +119,7 @@ async def test_expired_lease_prevents_stale_runner_from_committing_concurrent_dd
             await asyncio.sleep(0.5)
             await pgdm.upgrade_schema(pg_db, [mig_b], schema="core")
 
-        with contextlib.suppress(pgdm.MigrationError, pgd.PostgresError):
+        with contextlib.suppress(pgdm.MigrationError, pgd.errors.PostgresError):
             await task_a
 
         snap = await pgdm.introspect_schema(pg_db, "core")
@@ -298,7 +298,7 @@ async def test_baseline_schema_respects_active_running_migration_lock(pg_db: Tes
             await pgdm.baseline_schema(pg_db, schema="core", title="concurrent_baseline")
     finally:
         proceed.set()
-        with contextlib.suppress(pgd.PostgresError):
+        with contextlib.suppress(pgd.errors.PostgresError):
             await task
 
 

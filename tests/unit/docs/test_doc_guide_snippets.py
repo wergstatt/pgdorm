@@ -32,7 +32,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_house_rules_table_name() -> None:
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         # --- doc:bad_table_name ---
         class _Users(
             pgd.Table, name="users", schema="public"
@@ -45,7 +45,7 @@ def test_house_rules_table_name() -> None:
 
 
 def test_house_rules_pk_name() -> None:
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         # --- doc:bad_pk_name ---
         class _Guest(pgd.Table, schema="public"):
             id: pgd.Col[int] = pgd.pk()  # SchemaLintError: expected guest_id
@@ -56,7 +56,7 @@ def test_house_rules_pk_name() -> None:
 
 
 def test_house_rules_type_table_suffix() -> None:
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         # --- doc:bad_type_table_suffix ---
         class _BadRoomStatus(
             pgd.TypeTable, schema="public"
@@ -69,7 +69,7 @@ def test_house_rules_type_table_suffix() -> None:
 
 
 def test_house_rules_discriminator() -> None:
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         # --- doc:bad_discriminator ---
         class _Payment(pgd.Table, schema="public"):
             payment_id: pgd.Col[int] = pgd.pk()
@@ -81,7 +81,7 @@ def test_house_rules_discriminator() -> None:
 
 
 def test_house_rules_ambiguous_join() -> None:
-    with pytest.raises(pgd.JoinLintError):
+    with pytest.raises(pgd.errors.JoinLintError):
         # --- doc:bad_ambiguous_join ---
         # Both booking.primary_guest_id and booking_guest.guest_id reference guest
         pgd.select(Booking).join(BookingGuest).join(Guest)  # JoinLintError: ambiguous FK path
@@ -94,7 +94,7 @@ def test_house_rules_ambiguous_join() -> None:
 
 
 def test_house_rules_unindexed_fk_join() -> None:
-    with pytest.raises(pgd.JoinLintError):
+    with pytest.raises(pgd.errors.JoinLintError):
         pgd.compile(pgd.select(Guest).join(GuestReviewArchive))
     # --- doc:good_allow_seq_scan ---
     q = (
@@ -107,7 +107,7 @@ def test_house_rules_unindexed_fk_join() -> None:
 
 
 def test_house_rules_unsafe_dml() -> None:
-    with pytest.raises(pgd.UnsafeDmlError):
+    with pytest.raises(pgd.errors.UnsafeDmlError):
         # --- doc:bad_unsafe_dml ---
         pgd.compile(pgd.delete(GuestReviewArchive))  # UnsafeDmlError: full-table DELETE blocked
         # --- /doc:bad_unsafe_dml ---
@@ -126,7 +126,7 @@ def test_house_rules_unsafe_dml() -> None:
 
 
 def test_house_rules_write_cte() -> None:
-    with pytest.raises(pgd.QueryBuildError):
+    with pytest.raises(pgd.errors.QueryBuildError):
         # --- doc:bad_write_cte ---
         # Missing .returning(...) — outer query cannot reference columns from the CTE
         pgd.cte(
@@ -193,7 +193,7 @@ def test_house_rules_unreferenced_id() -> None:
         pgd.Registry(Booking, UnlinkedCharge).freeze()
         # --- /doc:bad_unreferenced_id ---
 
-    with pytest.raises(pgd.SchemaLintError, match="unreferenced"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="unreferenced"):
         _build()
 
 

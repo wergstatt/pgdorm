@@ -63,9 +63,9 @@ def test_niladic_sql_keywords_emit_parentheseless_sql_and_func_lint_hint() -> No
         "current_schema",
         "current_catalog",
     ):
-        with pytest.raises(pgd.SchemaLintError, match=rf"use pg\.{kw}\(\) instead"):
+        with pytest.raises(pgd.errors.SchemaLintError, match=rf"use pg\.{kw}\(\) instead"):
             pgd.func(kw)
-        with pytest.raises(pgd.SchemaLintError, match=rf"use pg\.{kw}\(\) instead"):
+        with pytest.raises(pgd.errors.SchemaLintError, match=rf"use pg\.{kw}\(\) instead"):
             pgd.func(f"pg_catalog.{kw.upper()}")
 
 
@@ -114,9 +114,9 @@ def test_update_from_and_delete_using_accept_unnest_source() -> None:
     assert "active_rooms" in mixed_sql
     assert "ops.room" in mixed_sql
 
-    with pytest.raises(pgd.QueryBuildError, match="requires at least one source"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires at least one source"):
         pgd.update(Guest).from_()
-    with pytest.raises(pgd.QueryBuildError, match="requires at least one source"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires at least one source"):
         pgd.delete(Guest).using()
 
 
@@ -128,15 +128,15 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
 
     # Empty rows returns None after validating target writability and exclude flags.
     assert prepare_copy_in(Guest, []) is None
-    with pytest.raises(pgd.UnsafeDmlError, match="read_only=True"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="read_only=True"):
         prepare_copy_in(READ_ONLY_TABLES[0], [])
-    with pytest.raises(pgd.QueryBuildError, match="abstract"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="abstract"):
         prepare_copy_in(SecurityDeskLog, [])
-    with pytest.raises(pgd.UnsafeDmlError, match="TypeTable"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="TypeTable"):
         prepare_copy_in(SpeciesType, [])  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires by_name=True"):
         prepare_copy_in(Guest, [], exclude=("country",))
-    with pytest.raises(pgd.QueryBuildError, match="not a bare str"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="not a bare str"):
         prepare_copy_in(Guest, [], by_name=True, exclude="country")
 
     # Table instances extract non-generated populated columns and apply TypeDecorators.
@@ -198,7 +198,7 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
         )
         is not None
     )
-    with pytest.raises(pgd.QueryBuildError, match=r"OnCommit\.DROP"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"OnCommit\.DROP"):
         prepare_copy_in(
             ExternalOrderTemp,
             [ExternalOrderTemp(user_id=2)],
@@ -206,7 +206,7 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
         )
 
     # Mixed omitted server-default values across rows fail fast instead of silently writing NULL.
-    with pytest.raises(pgd.QueryBuildError, match="cannot mix omitted server-default"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot mix omitted server-default"):
         prepare_copy_in(
             Guest,
             [
@@ -221,5 +221,5 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
         )
 
     # All-default rows with zero populated columns fail fast.
-    with pytest.raises(pgd.QueryBuildError, match="requires at least one populated column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires at least one populated column"):
         prepare_copy_in(ExplicitNoneFilterTable, [ExplicitNoneFilterTable()], by_name=False)

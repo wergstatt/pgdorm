@@ -83,7 +83,7 @@ def test_range_cols_srf_and_session_mutators_inspection() -> None:
         assert inspect_coverage(stmt).unprobeable_reason == f"set_returning_expr:{expected_fn}"
 
     for bad_fn in ("loread", "lowrite", "setseed", "lo_open", "pg_catalog.lo_unlink"):
-        with pytest.raises(pgd.QueryBuildError, match="mutates session state"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="mutates session state"):
             pgd.func(bad_fn, 1)
 
     pg_fn = pgd.func("pg_catalog.lower", Guest.first_name, returns=str)

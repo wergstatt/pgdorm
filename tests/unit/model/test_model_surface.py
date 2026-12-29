@@ -270,7 +270,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert pb_list.strategy == "list"
     assert pb_hash.strategy == "hash"
 
-    with pytest.raises(pgd.SchemaLintError, match="non-empty"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="non-empty"):
 
         class EmptyCustom(pgd.Table, schema="public"):
             empty_custom_id: pgd.Col[int] = pgd.pk()
@@ -285,11 +285,11 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     with pytest.raises(TypeError, match="abstract mixin"):
         SecurityDeskLog._to_ir_spec()
 
-    with pytest.raises(pgd.SchemaLintError, match="read_only=True"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="read_only=True"):
         DoorEventDefault._to_ir_spec()
 
     # __default_filter__ validation errors & inheritance on subclass
-    with pytest.raises(pgd.SchemaLintError, match="must be a"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="must be a"):
         type(
             "BadFilter1",
             (pgd.Table,),
@@ -300,7 +300,7 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
             },
         )
 
-    with pytest.raises(pgd.SchemaLintError, match=r"must return pg\.Expr"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"must return pg\.Expr"):
 
         class BadFilter2(pgd.Table, schema="public"):
             bad_filter2_id: pgd.Col[int] = pgd.pk()
@@ -326,46 +326,46 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert ta_single.dump_python(sc_obj) == {"none_filter_table_id": 7}
 
     # Subclass concrete table without variant
-    with pytest.raises(pgd.SchemaLintError, match="Single-Table Inheritance"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Single-Table Inheritance"):
 
         class BadSub(Region):
             extra: pgd.Col[str] = pgd.col()
 
     # TypeTable enum= rejection, unknown codes key, duplicate variant
-    with pytest.raises(pgd.SchemaLintError, match="subclasses IntEnum directly"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="subclasses IntEnum directly"):
 
         class EnumKwBadType(pgd.TypeTable, enum=TaskKindType, schema="public"):
             A = 1
 
-    with pytest.raises(pgd.SchemaLintError, match="contains keys not in"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="contains keys not in"):
 
         class BadCodesType(pgd.TypeTable, codes={"NOPE": "z"}, schema="public"):
             ALPHA = 1
 
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate variant"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Duplicate variant"):
 
         class DupSti(Payment, variant=PaymentMethodType.CARD):
             y: pgd.Col[str] = pgd.col()
 
     # Primary key lint branches: missing PK, composite PK, wrong PK name, partitioned PK mismatch
-    with pytest.raises(pgd.SchemaLintError, match="must declare primary key"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="must declare primary key"):
 
         class NoPk(pgd.Table, schema="public"):
             val: pgd.Col[str] = pgd.col()
 
-    with pytest.raises(pgd.SchemaLintError, match="composite PK"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="composite PK"):
 
         class CompPk(pgd.Table, schema="public"):
             a: pgd.Col[int] = pgd.pk()
             b: pgd.Col[int] = pgd.pk()
 
-    with pytest.raises(pgd.SchemaLintError, match="primary key must be named"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="primary key must be named"):
 
         class WrongPk(pgd.Table, schema="public"):
             id: pgd.Col[int] = pgd.pk()
 
     with pytest.raises(
-        pgd.SchemaLintError,
+        pgd.errors.SchemaLintError,
         match=r"Partitioned table .* must declare primary key \(bad_part_id, ts\)",
     ):
 
@@ -420,7 +420,7 @@ def test_func_session_state_guardrails() -> None:
         ("lo_open", (1, 0)),
     )
     for fn_name, fn_args in bad_calls:
-        with pytest.raises(pgd.QueryBuildError):
+        with pytest.raises(pgd.errors.QueryBuildError):
             pgd.func(fn_name, *fn_args)
 
     assert pgd.Table.__constraints__() == ()

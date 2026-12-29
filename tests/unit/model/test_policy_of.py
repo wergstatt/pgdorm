@@ -75,7 +75,7 @@ def test_policy_of_delegates_select_insert_delete_chaining_via_and_restrictive()
     assert len(frozen.tables) == 8
 
     # Omitting parent Document from Registry fails closed-world validation.
-    with pytest.raises(pgd.SchemaLintError, match=r"unmanaged table 'workspace\.document'"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"unmanaged table 'workspace\.document'"):
         pgd.Registry(DocumentNote, roles=(APP_ROLE,)).freeze()
 
 
@@ -99,7 +99,7 @@ def _bad_pol_tbl(
         **{k: v[1] for k, v in c.items()},
         "__policies__": classmethod(lambda cls: (pol_fn(cls),)),
     }
-    with pytest.raises(pgd.SchemaLintError, match=match):
+    with pytest.raises(pgd.errors.SchemaLintError, match=match):
         type(name, (pgd.Table,), ns, schema=schema)
 
 
@@ -112,12 +112,12 @@ def test_policy_of_guardrails_cycles_ambiguity_roles_and_fk_errors() -> None:
         (TypeError, "cmd must be a PolicyCmd", lambda: pgd.policy_of(Document, cmd=cast(Any, "S"))),
         (TypeError, r"via=.*Col descriptor", lambda: pgd.policy_of(Document, via=cast(Any, "id"))),
         (
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "aliased",
             lambda: pgd.policy_of(Document, via=Document.alias("d").document_id),
         ),
         (
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             r"INSERT forbids",
             lambda: pgd.Policy("b", cmd=_PC.INSERT, using=pgd.policy_of(Document, cmd=_PC.SELECT)),
         ),

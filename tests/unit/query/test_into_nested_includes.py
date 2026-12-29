@@ -22,7 +22,7 @@ from tests.test_support.dorm import (
     SpeciesType,
 )
 
-_Q, _T = pgd.QueryBuildError, TypeError
+_Q, _T = pgd.errors.QueryBuildError, TypeError
 _CTE = pgd.cte("g_cte", pgd.select(Guest).columns(Guest.guest_id))
 _SB = pgd.select(Booking)
 _ON_BG = Booking.booking_id == BookingGuest.booking_id
@@ -160,7 +160,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         auto_index=False,
     )
     monkeypatch.setattr(Room, "__pg_resolved_fks__", (unindexed_fk,))
-    with pytest.raises(pgd.JoinLintError, match="unindexed FK"):
+    with pytest.raises(pgd.errors.JoinLintError, match="unindexed FK"):
         pgd.compile(pgd.select(Guest).include(Room).into(_GuestRoomsRow))
     assert (
         "WITH _pgd_inc_base AS MATERIALIZED"
@@ -215,9 +215,9 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     assert "door_event_id, tags" in pgd.compile(pgd.select(DoorEvent).into(_DoorFlat)).sql
 
     # Missing include errors
-    with pytest.raises(pgd.QueryBuildError, match=r"does not match any \.include"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"does not match any \.include"):
         pgd.select(Booking).into(_BookingWithTuple)
-    with pytest.raises(pgd.QueryBuildError, match=r"does not match any \.include"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"does not match any \.include"):
         pgd.select(Booking).into(_BookingWithDtoList)
 
     # Wrong table class matched by name
@@ -225,7 +225,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         booking_id: int
         payments: list[Guest]
 
-    with pytest.raises(pgd.QueryBuildError, match="which is not a Guest"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="which is not a Guest"):
         pgd.select(Booking).include(Payment, alias="payments").into(_WrongType)
 
     # Ambiguous includes
@@ -233,7 +233,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         booking_id: int
         items: list[Payment]
 
-    with pytest.raises(pgd.QueryBuildError, match="ambiguously matches multiple includes"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="ambiguously matches multiple includes"):
         (
             pgd.select(Booking)
             .include(Payment, alias="p1")
@@ -250,7 +250,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         booking_id: int
         payments: list[_BadPayDto]
 
-    with pytest.raises(pgd.QueryBuildError, match="do not exist on Payment"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="do not exist on Payment"):
         pgd.select(Booking).include(Payment, alias="payments").into(_BookingBadDto)
 
     # Conflicting projections on same include
@@ -262,7 +262,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
         a: list[_PayDto]
         b: list[_OtherPayDto]
 
-    with pytest.raises(pgd.QueryBuildError, match="conflicting projections"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="conflicting projections"):
         pgd.select(Booking).include(Payment).into(_ConflictProj)
 
     # numeric[] cast inside jsonb_build_array

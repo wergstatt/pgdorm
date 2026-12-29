@@ -203,9 +203,9 @@ async def _assert_json_modes(pool: pgd.Pool, expected: list[dict[str, object]]) 
         one_raw = await pool.json_one(one_q, mode=mode)
         assert _canonicalize_guest(json.loads(one_raw, parse_float=Decimal)) == expected[2]
         assert await pool.json(empty_q, mode=mode) == b"[]"
-        with pytest.raises(pgd.NoResultError):
+        with pytest.raises(pgd.errors.NoResultError):
             await pool.json_one(empty_q, mode=mode)
-        with pytest.raises(pgd.MultipleResultsError):
+        with pytest.raises(pgd.errors.MultipleResultsError):
             await pool.json_one(q, mode=mode)
 
     ins_ret = (
@@ -642,10 +642,10 @@ async def test_nested_json_zero_hydration_all_variants(dorm_db: TestDB) -> None:
 
     missing_stmt = _full_q(-999_999)
     assert await pool.json_one_or_none(missing_stmt) is None
-    with pytest.raises(pgd.NoResultError):
+    with pytest.raises(pgd.errors.NoResultError):
         await pool.json_one(missing_stmt)
     if len(seed.bookings) > 1:
-        with pytest.raises(pgd.MultipleResultsError):
+        with pytest.raises(pgd.errors.MultipleResultsError):
             await pool.json_one(stmt)
 
     # Nullable LEFT JOIN Child DTO + Table | None emitting JSON null.

@@ -6,8 +6,9 @@ from typing import Any, cast
 import pytest
 
 import pgdorm as pg
-from pgdorm import DualPool, ExplainOptions, PostgresError, SchemaLintError
+from pgdorm import DualPool, ExplainOptions
 from pgdorm.enums import CheckStatus, JsonMode, PoolMode
+from pgdorm.errors import PostgresError, SchemaLintError
 from pgdorm.runtime import ReadPool
 from tests.test_support.dorm import Dormitory
 from tests.test_support.wire_stubs import (

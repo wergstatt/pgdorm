@@ -75,11 +75,11 @@ def test_seek_after_and_seek_before_enforce_unique_order_by() -> None:
     )
 
     # Non-unique ordering is rejected unless an explicit non-empty reason is given.
-    with pytest.raises(pgd.QueryBuildError, match="unique tie-breaker"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="unique tie-breaker"):
         pgd.select(Guest).order_by(Guest.last_name.asc()).seek_after("Kalahari")
-    with pytest.raises(pgd.QueryBuildError, match="unique tie-breaker"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="unique tie-breaker"):
         pgd.select(Room).order_by(Room.dormitory_id.asc()).seek_before(1)
-    with pytest.raises(pgd.QueryBuildError, match="unique tie-breaker"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="unique tie-breaker"):
         (
             pgd.select(Room)
             .columns(Room.floor, Room.max_guests)
@@ -87,7 +87,7 @@ def test_seek_after_and_seek_before_enforce_unique_order_by() -> None:
             .order_by(Room.floor.asc())
             .seek_after(1)
         )
-    with pytest.raises(pgd.QueryBuildError, match="non-empty reason"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty reason"):
         pgd.select(Guest).order_by(Guest.last_name.asc()).seek_after(
             "Kalahari", allow_non_unique_reason="   "
         )
@@ -136,7 +136,7 @@ def test_outer_join_projected_into_nullability_validation() -> None:
         ),
         ((d_gid, pgd.coalesce(Room.number, pgd.lit(None)).alias("label")), _OuterExprStrictDto),
     ):
-        with pytest.raises(pgd.QueryBuildError, match="outer-joined table"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="outer-joined table"):
             base_lj.columns(*cols).into(dto)
 
     pgd.compile(base_lj.columns(Dormitory.dormitory_id, Room.number).into(_OptionalColsOnly))
@@ -185,7 +185,7 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
         ("heterogeneous supplied sets", [g1, g_extra], False),
         ("heterogeneous keys", [r1, {**r2, "phone": "1"}], True),
     ):
-        with pytest.raises(pgd.QueryBuildError, match=match):
+        with pytest.raises(pgd.errors.QueryBuildError, match=match):
             pgd.insert_many(Guest, rows, by_name=by_n).on_conflict_do_update(
                 Guest.email, by_name=True
             )
@@ -213,25 +213,37 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
     cte = pgd.cte("rev_cte", pgd.select(GuestReview).columns(GuestReview.guest_review_id))
     for exc, match, fn in (
         (
-            pgd.QueryBuildError,
+            pgd.errors.QueryBuildError,
             "conflict target",
             lambda: pgd.insert(Guest).values(g1).on_conflict_do_select(),
         ),
         (
-            pgd.QueryBuildError,
+            pgd.errors.QueryBuildError,
             r"requires a \.returning",
             lambda: pgd.compile(pgd.insert(Guest).values(g1).on_conflict_do_select(Guest.email)),
         ),
-        (pgd.QueryBuildError, "Cannot INSERT STI root", lambda: pgd.insert(Task).values(bare)),
-        (pgd.QueryBuildError, "Cannot INSERT STI root", lambda: pgd.insert_many(Task, [bare])),
+        (
+            pgd.errors.QueryBuildError,
+            "Cannot INSERT STI root",
+            lambda: pgd.insert(Task).values(bare),
+        ),
+        (
+            pgd.errors.QueryBuildError,
+            "Cannot INSERT STI root",
+            lambda: pgd.insert_many(Task, [bare]),
+        ),
         (ValueError, "BIGINT max", lambda: pgd.select(Guest).limit(2**63)),
         (
             ValueError,
             "BIGINT max",
             lambda: pgd.select(Guest).offset(2**63, reason="overflow check"),
         ),
-        (pgd.QueryBuildError, "non-empty column name", lambda: cte.col("   ", int)),
-        (pgd.QueryBuildError, "does not project column", lambda: cte.col("missing_col", int)),
+        (pgd.errors.QueryBuildError, "non-empty column name", lambda: cte.col("   ", int)),
+        (
+            pgd.errors.QueryBuildError,
+            "does not project column",
+            lambda: cte.col("missing_col", int),
+        ),
     ):
         with pytest.raises(exc, match=match):
             fn()

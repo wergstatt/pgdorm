@@ -158,7 +158,7 @@ def test_into_validation_alias_choices_and_camel_by_name_compilation() -> None:
         "SELECT gs.val, gs.ord\nFROM generate_series($1, $2) WITH ORDINALITY AS gs(val, ord)"
         in (f_sql)
     )
-    with pytest.raises(pgd.QueryBuildError, match="non-negative integer"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-negative integer"):
         pgd.select(Guest).offset(-1)
-    with pytest.raises(pgd.QueryBuildError, match=r"select\(\) expects"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"select\(\) expects"):
         pgd.select(object())  # ty: ignore[invalid-argument-type]

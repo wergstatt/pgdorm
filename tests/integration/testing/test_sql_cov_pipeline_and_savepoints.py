@@ -62,7 +62,7 @@ async def test_pipeline_partial_failure_error_fidelity_and_state_invariance(
                 pipe.add(ok_ins)
                 pipe.add(dup_ins)
 
-        with sql_coverage(), pytest.raises(pgd.UniqueViolationError) as pool_err:
+        with sql_coverage(), pytest.raises(pgd.errors.UniqueViolationError) as pool_err:
             await _run_failing_pool_pipeline()
 
         assert pool_err.value.sqlstate == "23505"
@@ -109,12 +109,12 @@ async def _assert_tx_pipeline_partial_failure(
         async with pool.transaction() as tx:
             if already_started:
                 await tx.all(sel_stmt)
-            with pytest.raises(pgd.UniqueViolationError) as tx_err:
+            with pytest.raises(pgd.errors.UniqueViolationError) as tx_err:
                 await _run_failing_tx_pipeline(tx)
             assert tx_err.value.sqlstate == "23505"
             assert tx_err.value.stmt_index == 1
             assert tx_err.value.op_tag == "safety.pipe_fail_dup"
-            with pytest.raises(pgd.PostgresError) as aborted_err:
+            with pytest.raises(pgd.errors.PostgresError) as aborted_err:
                 await tx.all(sel_stmt)
             assert aborted_err.value.sqlstate == "25P02"
             raise RuntimeError("trigger_rollback")
@@ -145,7 +145,7 @@ async def test_pipeline_partial_failure_preserves_stmt0_probe_outcome(
 
     with sql_coverage() as cov:
         async with dorm_db.transaction() as tx:
-            with pytest.raises(pgd.UniqueViolationError) as err_info:
+            with pytest.raises(pgd.errors.UniqueViolationError) as err_info:
                 await _run_sp_pipeline(tx)
             assert err_info.value.stmt_index == 1
 
@@ -173,10 +173,10 @@ async def test_pipeline_deferred_commit_failure_stmt_index_matches_unprobed(
             pipe.add(sel_reg)
             pipe.add(bad_child)
 
-    with pytest.raises(pgd.ForeignKeyViolationError) as base_err:
+    with pytest.raises(pgd.errors.ForeignKeyViolationError) as base_err:
         await _run_deferred_commit()
 
-    with sql_coverage(), pytest.raises(pgd.ForeignKeyViolationError) as cov_err:
+    with sql_coverage(), pytest.raises(pgd.errors.ForeignKeyViolationError) as cov_err:
         await _run_deferred_commit()
 
     assert base_err.value.sqlstate == cov_err.value.sqlstate == "23503"
@@ -265,7 +265,7 @@ async def test_nested_savepoints_and_max_savepoints_hygiene(
                     .where(Guest.email == "sp-anchor@savanna.org")
                     .tag("safety.sp1_upd")
                 )
-                with pytest.raises(pgd.UniqueViolationError):
+                with pytest.raises(pgd.errors.UniqueViolationError):
                     await _fail_nested_savepoint(tx)
 
                 mid = await tx.one(
@@ -404,7 +404,7 @@ async def test_read_pool_read_only_safety_and_dml_rejection(
                 .where(Region.code == "RO-REG")
                 .tag("safety.ro_bad_write")
             )
-            with pytest.raises(pgd.ReadOnlyTransactionError) as ro_err:
+            with pytest.raises(pgd.errors.ReadOnlyTransactionError) as ro_err:
                 await ro.all(bad_write)
             assert ro_err.value.sqlstate == "25006"
 
@@ -426,14 +426,14 @@ async def test_single_query_failed_dml_salvages_pre_mutation_probe_hits(
     g2 = await dorm_db.insert(_guest("salvage-2@savanna.org", points=20))
 
     with sql_coverage() as cov:
-        with pytest.raises(pgd.UniqueViolationError):
+        with pytest.raises(pgd.errors.UniqueViolationError):
             await dorm_db.execute(
                 pgd.update(Guest)
                 .set(email=g2.email)
                 .where(Guest.guest_id == g1.guest_id)
                 .tag("salvage.unique_err")
             )
-        with pytest.raises(pgd.PostgresError):
+        with pytest.raises(pgd.errors.PostgresError):
             await dorm_db.all(
                 pgd.select(Guest)
                 .where((Guest.peanut_points / pgd.lit(0)) > 0)

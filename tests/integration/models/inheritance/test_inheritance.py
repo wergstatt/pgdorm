@@ -26,45 +26,45 @@ from tests.test_support.factories import seed_full_dorm
 
 def test_strict_type_table_and_non_string_discriminator_lint() -> None:
     # 1. Extra columns on TypeTable are forbidden
-    with pytest.raises(pgd.SchemaLintError, match="cannot declare additional columns"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="cannot declare additional columns"):
 
         class BadTypeTable(pgd.TypeTable, schema="public"):
             CARD = 1
             extra: Col[str]
 
     # 2. pg.discriminator() cannot point to a regular Table (must be a pg.TypeTable)
-    with pytest.raises(pgd.SchemaLintError, match=r"pg\.TypeTable"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"pg\.TypeTable"):
 
         class BadDiscTarget(pgd.Table, schema="public"):
             bad_disc_target_id: Col[int] = pgd.pk()
             ref_id: Col[int] = pgd.discriminator(Region.region_id)
 
     # 3. String-annotated discriminator column is forbidden even when referencing a TypeTable
-    with pytest.raises(pgd.SchemaLintError, match="string"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="string"):
 
         class BadStrCol(pgd.Table, schema="public"):
             bad_str_col_id: Col[int] = pgd.pk()
             payment_method_type_id: Col[str] = pgd.discriminator(PaymentMethodType)
 
     # 4. Raw string / raw int / wrong enum `variant=` are all forbidden
-    with pytest.raises(pgd.SchemaLintError, match="PaymentMethodType"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="PaymentMethodType"):
 
         class BadStrVariant(Payment, variant="card"):
             extra: Col[str] = pgd.col()
 
-    with pytest.raises(pgd.SchemaLintError, match="PaymentMethodType"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="PaymentMethodType"):
 
         class BadIntVariant(Payment, variant=1):
             extra: Col[str] = pgd.col()
 
     # 5. Duplicate variant registration is rejected
-    with pytest.raises(pgd.SchemaLintError, match="Duplicate variant"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Duplicate variant"):
 
         class DupCard(Payment, variant=PaymentMethod.CARD):
             extra: Col[str] = pgd.col()
 
     # 6. Unknown key in explicit `codes=` mapping is rejected
-    with pytest.raises(pgd.SchemaLintError, match="not in BadCodesType"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="not in BadCodesType"):
 
         class BadCodesType(pgd.TypeTable, codes={"UNKNOWN": "a"}, schema="public"):
             CARD = 1
@@ -175,7 +175,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     ]
 
     # Auto-generated PostgreSQL CHECK + FK constraints enforce strict variant invariants!
-    with pytest.raises(pgd.CheckViolationError) as chk_card:
+    with pytest.raises(pgd.errors.CheckViolationError) as chk_card:
         await dorm_db.execute(
             pgd.insert(CardPayment).values(
                 CardPayment(
@@ -194,7 +194,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     assert chk_card.value.constraint_name == card_chk
 
     # Strict disjointness: a CARD row cannot also populate the transfer-only `iban` column!
-    with pytest.raises(pgd.CheckViolationError) as chk_disjoint:
+    with pytest.raises(pgd.errors.CheckViolationError) as chk_disjoint:
         await dorm_db.execute(
             pgd.update(Payment).set(iban="DE89").where(Payment.payment_id == card.payment_id)
         )
@@ -202,7 +202,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(dorm_db: T
     assert chk_disjoint.value.constraint_name == card_chk
 
     # Unknown numeric type ID rejected by CHECK / FK before hitting the table
-    with pytest.raises((pgd.CheckViolationError, pgd.ForeignKeyViolationError)):
+    with pytest.raises((pgd.errors.CheckViolationError, pgd.errors.ForeignKeyViolationError)):
         await dorm_db.execute(
             pgd.update(Payment)
             .set(payment_method_type_id=99)
@@ -247,7 +247,7 @@ async def test_sti_variant_type_table_fks_enforced_in_postgres(dorm_db: TestDB) 
     assert "payment_method_type" in fk_refs
 
     # Pruning a referenced PaymentMethodType member via migration is blocked by the Postgres FK!
-    with pytest.raises(pgd.RestrictViolationError):
+    with pytest.raises(pgd.errors.RestrictViolationError):
         await pgdm.apply_ddl(
             dorm_db,
             pgdm.SyncTypeTable(
@@ -292,13 +292,13 @@ async def test_sti_variant_uniques_and_checks_bind_only_their_own_rows(pg_db: Te
             PeanutVoucherToken(serial="V-1", voucher_code="NUTS-1", peanuts_kg=5)
         )
     )
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pg_db.execute(
             pgd.insert(PeanutVoucherToken).values(
                 PeanutVoucherToken(serial="V-2", voucher_code="NUTS-1", peanuts_kg=3)
             )
         )
-    with pytest.raises(pgd.CheckViolationError):
+    with pytest.raises(pgd.errors.CheckViolationError):
         await pg_db.execute(
             pgd.insert(PeanutVoucherToken).values(
                 PeanutVoucherToken(serial="V-3", voucher_code="NUTS-3", peanuts_kg=0)

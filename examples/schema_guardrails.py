@@ -69,7 +69,7 @@ async def enforce_null_safe_uniqueness_and_drop(pool: pgd.Pool) -> None:
                 Keycard(keycard_batch_id=1, nfc_uid=None, printed_label="SPARE-2")
             )
         )
-    except pgd.UniqueViolationError as exc:
+    except pgd.errors.UniqueViolationError as exc:
         print(f"duplicate NULL blocked: sqlstate={exc.sqlstate}")
         # => duplicate NULL blocked: sqlstate=23505
 
@@ -87,7 +87,7 @@ async def enforce_null_safe_uniqueness_and_drop(pool: pgd.Pool) -> None:
         pgd.delete(cast(type[pgd.Table], AccessZoneType)).where(
             AccessZoneType.pk == AccessZoneType.SPA
         )
-    except pgd.UnsafeDmlError as exc:
+    except pgd.errors.UnsafeDmlError as exc:
         print(f"TypeTable DML blocked at query build: {type(exc).__name__}")
         # => TypeTable DML blocked at query build: UnsafeDmlError
 

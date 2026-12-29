@@ -31,7 +31,7 @@ async def test_deferrable_initially_deferred_allows_child_before_parent(pg_db: T
     assert rows[0].parent_region_id == 10
 
     # Omitting the referenced parent fails with ForeignKeyViolationError at COMMIT
-    with pytest.raises(pgd.ForeignKeyViolationError):
+    with pytest.raises(pgd.errors.ForeignKeyViolationError):
         async with pg_db.transaction() as tx:
             await tx.insert(Region(region_id=2, code="ORP", name="orphan", parent_region_id=999))
 
@@ -49,10 +49,10 @@ async def test_deferrable_initially_immediate_checks_immediately(pg_db: TestDB) 
 
     async def _swallow_fk_violation() -> None:
         async with pg_db.transaction() as tx:
-            with pytest.raises(pgd.ForeignKeyViolationError):
+            with pytest.raises(pgd.errors.ForeignKeyViolationError):
                 await tx.insert(ImmediateChild(immediate_child_id=1, region_id=404))
 
-    with pytest.raises(pgd.InFailedSqlTransactionError):
+    with pytest.raises(pgd.errors.InFailedSqlTransactionError):
         await _swallow_fk_violation()
 
 

@@ -133,7 +133,7 @@ async def test_period_fk_and_exclude_live_lifecycle_introspect_diff_and_rollback
         )
     )
     # Outside parent range -> FK violation.
-    with pytest.raises(pgd.ForeignKeyViolationError):
+    with pytest.raises(pgd.errors.ForeignKeyViolationError):
         await fresh_pool.execute(
             pgd.insert(RangeOnlyBooking).values(
                 RangeOnlyBooking(
@@ -143,7 +143,7 @@ async def test_period_fk_and_exclude_live_lifecycle_introspect_diff_and_rollback
             )
         )
     # Overlapping booking -> exclusion violation (SQLSTATE 23P01).
-    with pytest.raises(pgd.PostgresError) as exc_info:
+    with pytest.raises(pgd.errors.PostgresError) as exc_info:
         await fresh_pool.execute(
             pgd.insert(RangeOnlyBooking).values(
                 RangeOnlyBooking(

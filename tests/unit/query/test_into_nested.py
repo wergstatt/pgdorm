@@ -106,7 +106,7 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         guest: _GuestNT
 
-    with pytest.raises(pgd.QueryBuildError, match="does not match any joined table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not match any joined table"):
         pgd.select(Booking).into(_MissingJoin)
 
     @dataclass(frozen=True, slots=True)
@@ -114,7 +114,7 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         payment: _PaymentBM
 
-    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as _PaymentBM \| None"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"must be typed as _PaymentBM \| None"):
         pgd.select(Booking).join(Payment, kind=pgd.enums.JoinKind.LEFT).into(_NonOptionalLeft)
 
     @dataclass(frozen=True, slots=True)
@@ -123,7 +123,7 @@ def test_nested_into_error_guardrails() -> None:
         name: str
 
     # Both dormitory.name and region.name could fill `name`.
-    with pytest.raises(pgd.QueryBuildError, match="is ambiguous across joined tables"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="is ambiguous across joined tables"):
         pgd.select(Booking).join(Dormitory).join(Region).into(_AmbiguousScalar)
 
     @dataclass(frozen=True, slots=True)
@@ -131,7 +131,7 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         nonexistent: str
 
-    with pytest.raises(pgd.QueryBuildError, match="does not exist on Booking"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not exist on Booking"):
         pgd.select(Booking).join(Guest).into(_MissingScalar)
 
     @dataclass(frozen=True, slots=True)
@@ -143,7 +143,9 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         thing: _NameOnly
 
-    with pytest.raises(pgd.QueryBuildError, match="ambiguously matches multiple joined tables"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match="ambiguously matches multiple joined tables"
+    ):
         pgd.select(Booking).join(Dormitory).join(Region).into(_AmbiguousNestedByCols)
 
     @dataclass(frozen=True, slots=True)
@@ -155,14 +157,14 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         missing_empty: _EmptyNested
 
-    with pytest.raises(pgd.QueryBuildError, match="does not match any joined table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not match any joined table"):
         pgd.select(Booking).join(Guest).into(_WithEmpty)
 
     Lead1 = Guest.alias("lead")
     Lead2 = Guest.alias("lead")
 
     # A repeated alias is rejected at join time, before into() could map it ambiguously.
-    with pytest.raises(pgd.QueryBuildError, match="'lead' is already part of this query"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="'lead' is already part of this query"):
         (
             pgd.select(Booking)
             .join(Lead1, via=Booking.primary_guest_id)
@@ -176,7 +178,9 @@ def test_nested_into_error_guardrails() -> None:
         guest: _GuestNT
 
     # The plain join and the aliased join both answer to the table name `guest`.
-    with pytest.raises(pgd.QueryBuildError, match="ambiguously matches multiple joined tables"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match="ambiguously matches multiple joined tables"
+    ):
         (
             pgd.select(Booking)
             .join(Guest, via=Booking.primary_guest_id)
@@ -200,7 +204,7 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         dormitory: Dormitory
 
-    with pytest.raises(pgd.QueryBuildError, match="does not match any FROM/JOIN table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not match any FROM/JOIN table"):
         pgd.select(Booking).join(Guest).into(_UnjoinedTableField)
 
     @dataclass(frozen=True, slots=True)
@@ -213,7 +217,7 @@ def test_nested_into_error_guardrails() -> None:
         booking_id: int
         guest: _BadChildDto
 
-    with pytest.raises(pgd.QueryBuildError, match="does not exist on Guest"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not exist on Guest"):
         pgd.select(Booking).join(Guest).into(_ParentWithBadChild)
 
 
@@ -223,7 +227,9 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         booking_id: int
         payment: _PaymentBM
 
-    with pytest.raises(pgd.QueryBuildError, match=r"targets an outer-joined table.*optional"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match=r"targets an outer-joined table.*optional"
+    ):
         pgd.select(Booking).join(Payment, kind=pgd.enums.JoinKind.RIGHT).into(
             _RightWithRequiredRoot
         )
@@ -248,7 +254,7 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         guest: _GuestNT
         payment: _PaymentBM
 
-    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
         (
             pgd.select(Booking)
             .join(Guest)
@@ -262,7 +268,7 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         guest: _GuestNT
         payment: _PaymentBM | None
 
-    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"must be typed as _GuestNT \| None"):
         (
             pgd.select(Booking)
             .join(Guest)
@@ -290,7 +296,9 @@ def test_right_and_full_join_into_propagate_nullability_to_root_and_prior_joins(
         booking_id: int
         email: str
 
-    with pytest.raises(pgd.QueryBuildError, match=r"targets an outer-joined table.*optional"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match=r"targets an outer-joined table.*optional"
+    ):
         pgd.select(Booking).join(Guest, kind=pgd.enums.JoinKind.LEFT).into(_LeftFlatRequiredScalar)
 
     @dataclass(frozen=True, slots=True)

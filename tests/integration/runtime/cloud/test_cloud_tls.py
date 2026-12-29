@@ -312,7 +312,7 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
 
         # 4. mTLS (sslcert + sslkey required by pg_hba clientcert=verify-ca)
         mtls_base = f"postgresql://mtls_user:mtls_secret@{host}:{port}/pgdorm_tls"
-        with pytest.raises(pgd.PostgresError):
+        with pytest.raises(pgd.errors.PostgresError):
             await pgd.Pool.connect(
                 f"{mtls_base}?sslmode=verify-ca&sslrootcert={pki['ca']}",
                 max_size=1,

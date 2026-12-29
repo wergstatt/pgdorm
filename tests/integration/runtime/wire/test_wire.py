@@ -60,7 +60,7 @@ async def test_mid_pipeline_failure_recovers_on_single_connection(
                 p.add(pgd.insert(Region).values(Region(code="A3", name="30")))
                 p.add(pgd.insert(Region).values(Region(code="A4", name="40")))
 
-        with pytest.raises(pgd.UniqueViolationError) as exc_info:
+        with pytest.raises(pgd.errors.UniqueViolationError) as exc_info:
             await _run_failing_pipeline()
         from pgdorm.migrate import snapshot_from_tables
 
@@ -148,23 +148,23 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
 
 async def test_typed_postgres_error_subclasses(dorm_db: TestDB) -> None:
     # ForeignKeyViolationError (23503) exposes table + constraint + detail
-    with pytest.raises(pgd.ForeignKeyViolationError) as fk_exc:
+    with pytest.raises(pgd.errors.ForeignKeyViolationError) as fk_exc:
         await dorm_db.execute(
             pgd.insert(RatePlan).values(RatePlan(dormitory_id=999, name="orphan"))
         )
     assert_matches(
         fk_exc.value,
         instance_of(
-            pgd.IntegrityError,
+            pgd.errors.IntegrityError,
             sqlstate="23503",
             table_name="rate_plan",
             constraint_name=not_none(),
         )
-        & instance_of(pgd.PostgresError),
+        & instance_of(pgd.errors.PostgresError),
     )
 
     # NotNullViolationError (23502) exposes table + column
-    with pytest.raises(pgd.NotNullViolationError) as nn_exc:
+    with pytest.raises(pgd.errors.NotNullViolationError) as nn_exc:
         await dorm_db.execute(pgd.insert(Region).values(Region(code=None, name="x")))
     assert_matches(nn_exc.value, sqlstate="23502", table_name="region", column_name="code")
 
@@ -249,7 +249,7 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
     )
 
     # Two FKs from Keycard -> AccessZoneType: implicit .join(AccessZoneType) MUST fail loudly!
-    with pytest.raises(pgd.JoinLintError, match="ambiguous join") as exc_info:
+    with pytest.raises(pgd.errors.JoinLintError, match="ambiguous join") as exc_info:
         pgd.select(Keycard).join(AccessZoneType)
     assert "primary_access_zone_type_id" in str(exc_info.value)
     assert "backup_access_zone_type_id" in str(exc_info.value)
@@ -322,15 +322,15 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
     )
 
     # M7: NoResultError / MultipleResultsError inherit from PgdormError & LookupError
-    with pytest.raises(pgd.NoResultError) as no_res:
+    with pytest.raises(pgd.errors.NoResultError) as no_res:
         await pg_db.one(pgd.select(Region).where(Region.code == "MISSING"))
-    assert_matches(no_res.value, instance_of(pgd.PgdormError) & instance_of(LookupError))
+    assert_matches(no_res.value, instance_of(pgd.errors.PgdormError) & instance_of(LookupError))
 
-    with pytest.raises(pgd.MultipleResultsError) as multi_res:
+    with pytest.raises(pgd.errors.MultipleResultsError) as multi_res:
         await pg_db.one(pgd.select(Region))
-    assert isinstance(multi_res.value, pgd.PgdormError)
+    assert isinstance(multi_res.value, pgd.errors.PgdormError)
 
-    with pytest.raises(pgd.MultipleResultsError):
+    with pytest.raises(pgd.errors.MultipleResultsError):
         await pg_db.one_or_none(pgd.select(Region))
 
     # O10: RetryPolicy validation + backoff + exhaustion
@@ -342,9 +342,9 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
     async def always_retryable(_tx: pgd.Transaction) -> int:
         nonlocal attempts
         attempts += 1
-        raise pgd.RetryablePgError("simulated 40001")
+        raise pgd.errors.RetryablePgError("simulated 40001")
 
-    with pytest.raises(pgd.RetryablePgError):
+    with pytest.raises(pgd.errors.RetryablePgError):
         await pg_db.retry_transaction(
             always_retryable,
             retry=RetryPolicy(max_attempts=2, base_delay=0.001, max_delay=0.005),
@@ -353,7 +353,7 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
 
     # Zero-delay retry path also covered cleanly
     attempts = 0
-    with pytest.raises(pgd.RetryablePgError):
+    with pytest.raises(pgd.errors.RetryablePgError):
         await pg_db.retry_transaction(
             always_retryable,
             retry=RetryPolicy(max_attempts=2, base_delay=0.0),
@@ -362,7 +362,7 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
 
     # O13: rollback paths on ReadPool._run_read_compiled, read_transaction, and split_load
     ro = pg_db.read_only()
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await ro.all(pgd.select_expr(pgd.func("pg_catalog.int4", "not-an-int")))
 
     with pytest.raises(RuntimeError, match="boom-ro"):
@@ -370,7 +370,7 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
             raise RuntimeError("boom-ro")
 
     # `RatePlan` is not created in `pg_db`, so json() hits a real PG 42P01 error.
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await ro.json(pgd.select(RatePlan))
 
 
@@ -391,7 +391,7 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
     assert tr_fast.rtts == 1
 
     slow_q = pgd.select_expr(pgd.func("pg_sleep", 0.5)).timeout(0.05)
-    with pytest.raises(pgd.PostgresError) as pool_to:
+    with pytest.raises(pgd.errors.PostgresError) as pool_to:
         await pg_db.all(slow_q)
     assert pool_to.value.sqlstate == "57014"
     # Pool connection recovered cleanly after statement_timeout
@@ -401,7 +401,7 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
         assert await tx.all(pgd.select_expr(pgd.lit(11)).timeout(1.0)) == [(11,)]
     assert tr_tx_to.rtts == 2  # query + commit; timeout fused at 0 extra RTT
 
-    with pytest.raises(pgd.PostgresError) as tx_to:
+    with pytest.raises(pgd.errors.PostgresError) as tx_to:
         async with pg_db.transaction() as tx:
             await tx.all(slow_q)
     assert tx_to.value.sqlstate == "57014"

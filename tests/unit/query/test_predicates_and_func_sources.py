@@ -235,7 +235,7 @@ def test_order_by_accepts_bare_expr_and_rejects_invalid_items() -> None:
     assert "ORDER BY lower(first_name) ASC" in c_set.sql
 
     bad_item: Any = "first_name"
-    with pytest.raises(pgd.QueryBuildError, match=r"order_by\(\.\.\.\) expects OrderSpec"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"order_by\(\.\.\.\) expects OrderSpec"):
         pgd.select(Guest).order_by(bad_item)
 
 
@@ -300,14 +300,14 @@ def test_compiled_query_params_select_from_func_and_ts_headline() -> None:
     assert any(tbl == "guest" for tbl, _ in nn_cols)
 
     # Error guards for select_from_func and FuncSelect.col
-    with pytest.raises(pgd.QueryBuildError, match=r"requires a pg\.func"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires a pg\.func"):
         select_from_func(Guest.peanut_points + 1)
     bad_fn: Any = "generate_series(1, 5)"
-    with pytest.raises(pgd.QueryBuildError, match=r"requires a pg\.func"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires a pg\.func"):
         select_from_func(bad_fn)
-    with pytest.raises(pgd.QueryBuildError, match="non-empty alias"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty alias"):
         select_from_func(pgd.func("generate_series", 1, 5), alias="  ")
-    with pytest.raises(pgd.QueryBuildError, match="non-empty column name"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty column name"):
         gen.col("  ", int)
 
     # ts_headline with all config/options combinations
@@ -338,10 +338,12 @@ def test_update_set_guards_and_keyword_insert_values_with_sql_overrides() -> Non
     # Update.set rejects Patch positionally with crisp guidance + rejects arbitrary non-Assign
     patch = pgd.Patch(Guest, first_name="Updated")
     bad_patch: Any = patch
-    with pytest.raises(pgd.QueryBuildError, match=r"Pass pg\.Patch\[T\] to `\.patch\(body\)`"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match=r"Pass pg\.Patch\[T\] to `\.patch\(body\)`"
+    ):
         pgd.update(Guest).set(bad_patch)
     bad_arg: Any = "first_name"
-    with pytest.raises(pgd.QueryBuildError, match=r"Col\.to\(value\) assignments"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Col\.to\(value\) assignments"):
         pgd.update(Guest).set(bad_arg)
 
     # Keyword-only Insert.values(...) without dummy Table(...) placeholders
@@ -424,17 +426,17 @@ def test_update_set_guards_and_keyword_insert_values_with_sql_overrides() -> Non
     assert "first_name = EXCLUDED.first_name" in c_upsert.sql
 
     # Validation errors on keyword-only Insert.values(...)
-    with pytest.raises(pgd.QueryBuildError, match="requires a row instance or at least one"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires a row instance or at least one"):
         pgd.insert(Guest).values()
-    with pytest.raises(pgd.QueryBuildError, match="requires a source instance"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires a source instance"):
         pgd.insert(Guest).values(by_name=True)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="requires by_name=True"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires by_name=True"):
         pgd.insert(Guest).values(exclude=("email",))  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="missing required cols"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="missing required cols"):
         pgd.insert(Guest).values(email="missing@dorm.test")
-    with pytest.raises(pgd.QueryBuildError, match="Unknown override column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Unknown override column"):
         pgd.insert(Guest).values(nope=1)
-    with pytest.raises(pgd.QueryBuildError, match="generated column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="generated column"):
         pgd.insert(Guest).values(
             email="g@dorm.test", first_name="A", last_name="B", full_name="A B"
         )

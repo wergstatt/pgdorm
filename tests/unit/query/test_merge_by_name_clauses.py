@@ -85,9 +85,9 @@ def test_merge_expr_values_and_on_validation() -> None:
         (r"Merge\.on", (Guest.email, "email")),
         (r"Merge\.on", "email"),
     ):
-        with pytest.raises(pgd.QueryBuildError, match=match):
+        with pytest.raises(pgd.errors.QueryBuildError, match=match):
             m.on(bad_on)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="requires a source column or SQL Expr"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires a source column or SQL Expr"):
         m.on(Guest.email).when_matched_update(first_name="literal")  # ty: ignore[invalid-argument-type]
 
 
@@ -134,14 +134,14 @@ def test_merge_not_matched_by_source_and_conditional_clauses() -> None:
     assert "WHEN NOT MATCHED BY SOURCE THEN\n  DO NOTHING" in sql_all
     assert "WHEN NOT MATCHED BY SOURCE AND t.peanut_points < $9 THEN\n  DO NOTHING" in sql_all
 
-    with pytest.raises(pgd.UnsafeDmlError, match="WHEN NOT MATCHED BY SOURCE DELETE"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="WHEN NOT MATCHED BY SOURCE DELETE"):
         pgd.compile(
             pgd.merge(Guest)
             .using(StageGuestFeed)
             .on(Guest.email)
             .when_not_matched_by_source_delete()
         )
-    with pytest.raises(pgd.UnsafeDmlError, match="WHEN NOT MATCHED BY SOURCE UPDATE"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="WHEN NOT MATCHED BY SOURCE UPDATE"):
         pgd.compile(
             pgd.merge(Guest)
             .using(StageGuestFeed)
@@ -158,7 +158,7 @@ def test_merge_not_matched_by_source_and_conditional_clauses() -> None:
     assert "WHEN NOT MATCHED BY SOURCE THEN\n  DELETE" in sql_uncond
 
     with pytest.raises(
-        pgd.QueryBuildError,
+        pgd.errors.QueryBuildError,
         match=r"when_not_matched_by_source_update cannot reference source column",
     ):
         pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_not_matched_by_source_update(
@@ -188,7 +188,7 @@ def test_merge_using_rejects_unsupported_sources_eagerly(
     bad_source: object, expected_type: str
 ) -> None:
     with pytest.raises(
-        pgd.QueryBuildError,
+        pgd.errors.QueryBuildError,
         match=(
             rf"Merge\.using\(\.\.\.\) expects a pg\.Table subclass, Select, or CTE, "
             rf"got {expected_type}"

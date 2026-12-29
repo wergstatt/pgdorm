@@ -88,7 +88,7 @@ def test_semi_join_reverse_direction_via_on_multihop_composite_and_alias() -> No
         pgd.select(Room).semi_join(room_cte)  # ty: ignore[invalid-argument-type]
 
     # Self semi-join requires alias
-    with pytest.raises(pgd.QueryBuildError, match=r"requires Table\.alias"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires Table\.alias"):
         pgd.select(Region).semi_join(Region)
 
     child = Region.alias("child")
@@ -101,7 +101,7 @@ def test_semi_join_reverse_direction_via_on_multihop_composite_and_alias() -> No
 @pytest.mark.unit
 def test_semi_join_enforces_fk_index_lint_and_chaining() -> None:
     # GuestReviewArchive intentionally omits the FK index on guest_id.
-    with pytest.raises(pgd.JoinLintError, match="unindexed FK"):
+    with pytest.raises(pgd.errors.JoinLintError, match="unindexed FK"):
         pgd.compile(pgd.select(Guest).semi_join(GuestReviewArchive))
 
     q_ok = pgd.compile(
@@ -148,10 +148,10 @@ def test_every_join_compiles_null_safe_universal_quantifier() -> None:
         q_non_empty.sql
     )
 
-    with pytest.raises(pgd.QueryBuildError, match="requires a non-None where="):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires a non-None where="):
         pgd.select(Room).every_join(Task, where=None)  # ty: ignore[invalid-argument-type]
 
-    with pytest.raises(pgd.JoinLintError, match="unindexed FK"):
+    with pytest.raises(pgd.errors.JoinLintError, match="unindexed FK"):
         pgd.compile(
             pgd.select(Guest).every_join(GuestReviewArchive, where=GuestReviewArchive.title == "ok")
         )

@@ -263,7 +263,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     # Guardrails
     with pytest.raises(ValueError, match="non-empty reason"):
         pgd.select(Workspace).unfiltered(reason="  ")
-    with pytest.raises(pgd.SchemaLintError, match="must be a"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="must be a"):
         type(
             "BadFilterNotCallable",
             (pgd.Table,),
@@ -274,7 +274,7 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
             },
         )
 
-    with pytest.raises(pgd.SchemaLintError, match=r"pg\.Expr"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"pg\.Expr"):
 
         class BadFilterReturn(pgd.Table, schema="public"):
             bad_filter_return_id: pgd.Col[int] = pgd.pk()

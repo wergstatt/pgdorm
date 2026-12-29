@@ -187,7 +187,7 @@ def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
 
     conflicting_role = pgd.Role(APP_ROLE.name).grant(pgd.Grant.schema("analytics"))
     reg_conflict = pgd.Registry(AnalyticsMetric, roles=(conflicting_role,))
-    with pytest.raises(pgd.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
         boot.extract_registry_roles((reg_a, reg_conflict))
 
     assert boot.needs_rbac_bootstrap((Member, AnalyticsMetric), ()) is False
@@ -314,7 +314,7 @@ async def test_create_all_rejects_undeclared_policy_role_before_io() -> None:
         search_path=None,
         pool_mode=PoolMode.DIRECT,
     )
-    with pytest.raises(pgd.SchemaLintError, match="targets undeclared role 'app_user'"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="targets undeclared role 'app_user'"):
         await raw_pool.create_all(Workspace, Member, Document)
 
     # Scoped and transaction explain() fail fast on invalid option combinations & role override.
@@ -352,7 +352,7 @@ def test_is_role_exists_race_detection() -> None:
     boot = importlib.import_module("pgdorm.runtime._exec._rbac_bootstrap")
     is_race = boot.is_role_exists_race
 
-    class _FakeErr(pgd.PostgresError):
+    class _FakeErr(pgd.errors.PostgresError):
         def __init__(
             self,
             sqlstate: str,

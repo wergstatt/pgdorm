@@ -20,7 +20,7 @@
 Glue code between an ORM and a web framework is where subtle drift hides: add a column to your table, forget to add it to `GuestPatch`, and the API silently ignores it. Maya wires FastAPI directly to `pgdorm` with zero boilerplate:
 
 1. manage the pool cleanly through FastAPI's `lifespan` context manager and inject it via `Depends(get_pool)`,
-2. map `pgd.NoResultError` (`404`) and `pgd.UniqueViolationError` (`409`) centrally with `@app.exception_handler`,
+2. map `pgd.errors.NoResultError` (`404`) and `pgd.errors.UniqueViolationError` (`409`) centrally with `@app.exception_handler`,
 3. derive validated `POST` and `PATCH` Pydantic payloads straight from `Guest` using `pgd.Create[Guest]` and `pgd.Patch[Guest]` (including clearing nullable fields with explicit `null` and verifying `/openapi.json`),
 4. return read-heavy JSON endpoints directly from PostgreSQL via `pool.json()` (`JsonMode.SERVER` default, with decorrelated CTE JSON aggregation and zero Python object hydration), and observe live query counts via `pool.stats()` and `.tag(...)`.
 
@@ -65,12 +65,14 @@ def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAP
 
     app = FastAPI(title="The Elephant Dormitory Desk API", lifespan=lifespan)
 
-    @app.exception_handler(pgd.NoResultError)
-    async def handle_not_found(_request: Request, exc: pgd.NoResultError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.NoResultError)
+    async def handle_not_found(_request: Request, exc: pgd.errors.NoResultError) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
 
-    @app.exception_handler(pgd.UniqueViolationError)
-    async def handle_conflict(_request: Request, exc: pgd.UniqueViolationError) -> JSONResponse:
+    @app.exception_handler(pgd.errors.UniqueViolationError)
+    async def handle_conflict(
+        _request: Request, exc: pgd.errors.UniqueViolationError
+    ) -> JSONResponse:
         return JSONResponse(
             status_code=409,
             content={"detail": f"conflict on {exc.constraint_name or 'unique constraint'}"},
@@ -84,7 +86,7 @@ def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAP
     async def get_guest_by_badge(public_id: UUID, db: PoolDep) -> Guest:
         guest = await db.get(Guest.public_id, public_id)
         if guest is None:
-            raise pgd.NoResultError(f"Guest badge {public_id} not found")
+            raise pgd.errors.NoResultError(f"Guest badge {public_id} not found")
         return guest
 
     @app.patch("/guests/{guest_id}")
@@ -111,7 +113,7 @@ def build_app(dsn: str | None = None, *, pool: pgd.Pool | None = None) -> FastAP
 **What just happened**
 
 - `lifespan` opens `pgd.Pool.connect(dsn)` on startup and closes it cleanly on shutdown (accepting an injected `pool` in tests), while `PoolDep = Annotated[pgd.Pool, Depends(get_pool)]` injects `request.app.state.pool` into every route without global singletons.
-- `@app.exception_handler(pgd.NoResultError)` and `@app.exception_handler(pgd.UniqueViolationError)` translate database errors into `404` and `409` JSON responses once at the app boundary, keeping route handlers free of repetitive `try`/`except` blocks.
+- `@app.exception_handler(pgd.errors.NoResultError)` and `@app.exception_handler(pgd.errors.UniqueViolationError)` translate database errors into `404` and `409` JSON responses once at the app boundary, keeping route handlers free of repetitive `try`/`except` blocks.
 - `body: pgd.Create[Guest]` generates a Pydantic-validated input schema automatically, **excluding** server-generated columns (`guest_id`, `public_id`, `full_name`, `created_at`) while enforcing required fields and types.
 - `body: pgd.Patch[Guest]` generates a partial-update schema that tracks `body.dirty_fields()` accurately. Passing it to `await db.update(guest_id, body, tag=...)` emits SQL `SET` clauses **only** for the keys that actually arrived in the JSON request body (distinguishing omitted fields from explicit `null`!).
 - `await db.json(pgd.select(Guest)...)` defaults to `JsonMode.SERVER`, compiling the typed `SELECT` into a decorrelated CTE JSON aggregation directly inside PostgreSQL and returning ready-to-send UTF-8 JSON `bytes` for `Response(content=payload, media_type="application/json")` — skipping Python model hydration and Pydantic serialization altogether. Pass `mode=pgd.enums.JsonMode.CLIENT` to opt into client-side encoding.
@@ -147,7 +149,7 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
         )
         # => POST /guests -> 200 Raja Ngorongoro (raja@savanna.org) badge=<UUIDv7>
 
-        # 2. Duplicate email -> @app.exception_handler(pgd.UniqueViolationError) returns 409.
+        # 2. Duplicate email -> @app.exception_handler(pgd.errors.UniqueViolationError) returns 409.
         r_dup = await client.post("/guests", json=guest_payload)
         assert r_dup.status_code == 409
         print(f"POST /guests (dup) -> {r_dup.status_code}")
@@ -170,7 +172,7 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
         print(f"PATCH /guests (clear) -> dirty={cleared['dirty_fields']} phone={cleared['phone']}")
         # => PATCH /guests (clear) -> dirty=['phone'] phone=None
 
-        # 5. Missing guest -> @app.exception_handler(pgd.NoResultError) returns 404.
+        # 5. Missing guest -> @app.exception_handler(pgd.errors.NoResultError) returns 404.
         r_miss = await client.patch("/guests/999999", json={"phone": "+255 000"})
         assert r_miss.status_code == 404
         print(f"PATCH /guests/999999 -> {r_miss.status_code}")
@@ -218,8 +220,8 @@ async def exercise_desk_api(pool: pgd.Pool) -> None:
 
 **What just happened**
 
-- `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL virtual `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge; re-posting the same email triggered `@app.exception_handler(pgd.UniqueViolationError)` and returned `409`.
-- `PATCH /guests/{id}` with `{"phone": "+255 754 000 111"}` marked **only** `dirty=['phone']`, and a follow-up `PATCH` with `{"phone": None}` cleared `phone` back to `None` while still leaving every omitted column untouched. Patching a missing ID triggered `@app.exception_handler(pgd.NoResultError)` for a clean `404`.
+- `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL virtual `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge; re-posting the same email triggered `@app.exception_handler(pgd.errors.UniqueViolationError)` and returned `409`.
+- `PATCH /guests/{id}` with `{"phone": "+255 754 000 111"}` marked **only** `dirty=['phone']`, and a follow-up `PATCH` with `{"phone": None}` cleared `phone` back to `None` while still leaving every omitted column untouched. Patching a missing ID triggered `@app.exception_handler(pgd.errors.NoResultError)` for a clean `404`.
 - `GET /guests-raw` returned valid UTF-8 JSON aggregated directly by PostgreSQL without constructing a single Python `Guest` object.
 - `GET /openapi.json` confirmed FastAPI's generated OpenAPI contract exposes all four routes and that `GuestCreate` includes `email` while excluding server-generated columns (`guest_id`, `full_name`).
 - `pool.stats()` confirmed `+7 queries executed, open_conns=1` — and every query carried its `/* op:api.* */` comment tag for `pg_stat_statements` and APM dashboards.
@@ -352,7 +354,7 @@ WHERE email = $1;
 > **📋 Shift report**
 >
 > - [x] Managed the pool lifecycle with FastAPI `lifespan` and `Depends(get_pool)`
-> - [x] Mapped `pgd.NoResultError` → `404` and `pgd.UniqueViolationError` → `409` via `@app.exception_handler`
+> - [x] Mapped `pgd.errors.NoResultError` → `404` and `pgd.errors.UniqueViolationError` → `409` via `@app.exception_handler`
 > - [x] Derived FastAPI request & OpenAPI schemas automatically with `pgd.Create[T]` and `pgd.Patch[T]`
 > - [x] Applied dirty-only updates (including explicit `null` clears) with `db.update(guest_id, body)`
 > - [x] Aggregated JSON bytes directly in PostgreSQL in 1 RTT with `pool.json()`
@@ -361,7 +363,7 @@ WHERE email = $1;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add a `GET /guests/{guest_id}` route that calls `await db.one(pgd.select(Guest).where(Guest.guest_id == guest_id))` and hit it with an unknown ID — the `pgd.NoResultError` handler automatically turns it into a `404` response without any extra boilerplate!
+> Add a `GET /guests/{guest_id}` route that calls `await db.one(pgd.select(Guest).where(Guest.guest_id == guest_id))` and hit it with an unknown ID — the `pgd.errors.NoResultError` handler automatically turns it into a `404` response without any extra boilerplate!
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/runtime/web/test_web.py`](../../tests/integration/runtime/web/test_web.py) · [`tests/integration/runtime/telemetry/test_telemetry.py`](../../tests/integration/runtime/telemetry/test_telemetry.py) (live PostgreSQL test suites & snapshots)

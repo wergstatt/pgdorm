@@ -46,7 +46,7 @@ def test_target_table_of_dml_returning_cte_and_select() -> None:
 def test_validate_keyed_state_table_guardrails(
     match: str, tbl: type[pgd.Table], mode: PoolMode
 ) -> None:
-    with pytest.raises(pgd.QueryBuildError, match=match):
+    with pytest.raises(pgd.errors.QueryBuildError, match=match):
         validate_keyed_state_table(tbl, mode)
 
 
@@ -118,5 +118,5 @@ def test_build_keyed_fixpoint_plan_variants_and_errors() -> None:
         ("must be Executable", {"step": ("not-exec",)}),
         ("at least one DML statement targeting", {"step": (helper_reset,)}),
     ):
-        with pytest.raises(pgd.QueryBuildError, match=match):
+        with pytest.raises(pgd.errors.QueryBuildError, match=match):
             build_keyed_fixpoint_plan(StageRegionDepth, **cast(dict[str, Any], kw))

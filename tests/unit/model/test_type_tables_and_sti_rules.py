@@ -55,8 +55,8 @@ class FloatEnum(Enum):
 @pytest.mark.parametrize(
     ("bad_type", "exc_cls", "match"),
     [
-        pytest.param(EmptyEnum, pgd.SchemaLintError, "at least one member", id="empty-enum"),
-        pytest.param(StrEnum, pgd.SchemaLintError, "uses string values", id="str-enum"),
+        pytest.param(EmptyEnum, pgd.errors.SchemaLintError, "at least one member", id="empty-enum"),
+        pytest.param(StrEnum, pgd.errors.SchemaLintError, "uses string values", id="str-enum"),
         pytest.param(FloatEnum, TypeError, "Unsupported Enum", id="float-enum"),
         pytest.param(int | str, TypeError, "Unsupported union", id="multi-union"),
         pytest.param(pgd.Range[str], TypeError, "Unsupported PostgreSQL Range", id="range-str"),
@@ -93,7 +93,7 @@ def _assert_type_table_lint_error(
     if annotations is not None:
         ns_vals["__annotations__"] = annotations
     kw.setdefault("schema", "public")
-    with pytest.raises(pgd.SchemaLintError, match=match):
+    with pytest.raises(pgd.errors.SchemaLintError, match=match):
         types.new_class(cls_name, (pgd.TypeTable,), kw, lambda ns: ns.update(ns_vals))
 
 
@@ -111,7 +111,7 @@ def test_type_table_lint_errors() -> None:
         "cannot declare additional columns", annotations={"extra": pgd.Col[float]}
     )
     _assert_type_table_lint_error("collides with reserved attribute", members={"code": 1})
-    with pytest.raises(pgd.SchemaLintError, match="only valid on"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="only valid on"):
         type("BadTbl", (pgd.Table,), {}, enum=TaskKindType)
 
 
@@ -146,7 +146,7 @@ def test_abstract_type_table_inheritance_overrides_and_guardrails() -> None:
     assert BareChildType.__pg_schema__ == "desk"
     assert BareChildType.STANDARD.code == "standard"
 
-    with pytest.raises(pgd.SchemaLintError, match="concrete"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="concrete"):
         pgd.Registry(AbstractSchemaTypeBase)
 
     reg = pgd.Registry(InheritedLookupType, OverriddenLookupType, BareChildType)
@@ -180,9 +180,9 @@ def test_abstract_type_table_inheritance_overrides_and_guardrails() -> None:
         (r'explicit `schema="\.\.\."` is required', AbstractBareTypeBase, {"A": 1}, {}),
         ("must end with `Type`", AbstractSchemaTypeBase, {"A": 1}, {}),
     ):
-        with pytest.raises(pgd.SchemaLintError, match=match):
+        with pytest.raises(pgd.errors.SchemaLintError, match=match):
             types.new_class("BadAbsTt", (base,), kw, lambda d, ns=ns: d.update(ns))
-    with pytest.raises(pgd.SchemaLintError, match="at least one member"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="at least one member"):
         types.new_class("EmptyChildType", (AbstractSchemaTypeBase,))
 
 
@@ -190,7 +190,7 @@ def _assert_disc_lint_error(
     match: str, ann: Any, target: Any, *, col_name: str | None = None
 ) -> None:
     cname = col_name or (target.name if hasattr(target, "name") else f"{target.__pg_table__}_id")
-    with pytest.raises(pgd.SchemaLintError, match=match):
+    with pytest.raises(pgd.errors.SchemaLintError, match=match):
         type(
             "BadDisc",
             (pgd.Table,),
@@ -216,11 +216,11 @@ _PATCH_REGION_ANY: Any = pgd.Patch(Region)
 
 
 def test_discriminator_and_variant_lint_errors() -> None:
-    with pytest.raises(pgd.SchemaLintError, match="string discriminators are forbidden"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="string discriminators are forbidden"):
         pgd.discriminator(_RAW_STR_COL)
-    with pytest.raises(pgd.SchemaLintError, match=r"belong to a pg\.TypeTable"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"belong to a pg\.TypeTable"):
         pgd.discriminator(Region.region_id)
-    with pytest.raises(pgd.SchemaLintError, match="primary key column"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="primary key column"):
         pgd.discriminator(TaskKindType.code)
 
     _assert_disc_lint_error("cannot be nullable", TaskKindType | None, TaskKindType)
@@ -246,9 +246,9 @@ def test_discriminator_and_variant_lint_errors() -> None:
         float,
         BookingChannelType,
     )
-    with pytest.raises(pgd.SchemaLintError, match="must be a member of"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="must be a member of"):
         type("BadVar", (Payment,), {}, variant=99)
-    with pytest.raises(pgd.SchemaLintError, match="discriminator"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="discriminator"):
         type("BadSti", (Region,), {}, variant=BookingChannelType.DIRECT)
 
 
@@ -419,16 +419,16 @@ def test_type_table_fk_forced_name_enum_and_auto_fk_sugar() -> None:
         }
         if con is not None:
             ns_tt["__constraints__"] = classmethod(con)
-        with pytest.raises(pgd.SchemaLintError, match=match):
+        with pytest.raises(pgd.errors.SchemaLintError, match=match):
             type("BadTtFk", (pgd.Table,), ns_tt, schema="public")
 
     # 5. Runtime DML on TypeTable is forbidden.
     tt_any: Any = SpeciesType
-    with pytest.raises(pgd.UnsafeDmlError, match="read-only TypeTable"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="read-only TypeTable"):
         pgd.insert(tt_any)
-    with pytest.raises(pgd.UnsafeDmlError, match="read-only TypeTable"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="read-only TypeTable"):
         pgd.update(tt_any)
-    with pytest.raises(pgd.UnsafeDmlError, match="read-only TypeTable"):
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="read-only TypeTable"):
         pgd.delete(tt_any)
 
 
@@ -565,7 +565,9 @@ def test_failed_sti_variant_does_not_leak_onto_parent_and_allows_repeat_calls() 
     # Repeating failed variant definitions (Exclude, RLS, TemporalUnique, bad default_filter)
     # in one process must never leak variant registrations or columns onto the STI root.
     for _ in range(2):
-        with pytest.raises(pgd.SchemaLintError, match=r"STI variant .* cannot declare Exclude"):
+        with pytest.raises(
+            pgd.errors.SchemaLintError, match=r"STI variant .* cannot declare Exclude"
+        ):
 
             class BadStiExclude(StiLeakRoot, variant=StiLeakKindType.ALPHA):
                 span: pgd.Col[pgd.Range[date]] = pgd.col()
@@ -574,12 +576,12 @@ def test_failed_sti_variant_does_not_leak_onto_parent_and_allows_repeat_calls() 
                 def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                     return (pgd.Exclude((cls.span, "&&")),)
 
-        with pytest.raises(pgd.SchemaLintError, match=r"STI variant .* cannot enable RLS"):
+        with pytest.raises(pgd.errors.SchemaLintError, match=r"STI variant .* cannot enable RLS"):
 
             class BadStiRls(StiLeakRoot, variant=StiLeakKindType.ALPHA, rls=True):
                 extra_note: pgd.Col[str] = pgd.col()
 
-        with pytest.raises(pgd.SchemaLintError, match=r"__default_filter__ must return"):
+        with pytest.raises(pgd.errors.SchemaLintError, match=r"__default_filter__ must return"):
 
             class BadStiFilter(StiLeakRoot, variant=StiLeakKindType.ALPHA):
                 extra_flag: pgd.Col[str] = pgd.col()
@@ -663,12 +665,12 @@ def test_runtime_pk_identity_auto_fk_and_partitioned_pk_invariants() -> None:
     assert RuntimePartOk.bucket.identity is False
 
     # _validate_own_bigint_identity_pk: int4 with identity=True fails; int8 without identity fails
-    with pytest.raises(pgd.SchemaLintError, match="BIGINT GENERATED BY DEFAULT AS IDENTITY"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="BIGINT GENERATED BY DEFAULT AS IDENTITY"):
 
         class Int4IdentityPk(pgd.Table, schema="public"):
             int4_identity_pk_id: pgd.Col[pgd.Int4] = dataclasses.replace(pgd.pk(), identity=True)
 
-    with pytest.raises(pgd.SchemaLintError, match="BIGINT GENERATED BY DEFAULT AS IDENTITY"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="BIGINT GENERATED BY DEFAULT AS IDENTITY"):
 
         class PartNonBigintPk(pgd.Table, schema="public"):
             part_non_bigint_pk_id: pgd.Col[pgd.Int4] = pgd.pk()
@@ -678,7 +680,7 @@ def test_runtime_pk_identity_auto_fk_and_partitioned_pk_invariants() -> None:
             def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (pgd.PartitionBy.range(cls.bucket),)
 
-    with pytest.raises(pgd.SchemaLintError, match="must declare primary key"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="must declare primary key"):
 
         class PartMissingKeyInPk(pgd.Table, schema="public"):
             part_missing_key_in_pk_id: pgd.Col[int] = pgd.pk()

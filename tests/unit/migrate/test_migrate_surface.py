@@ -160,7 +160,7 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         columns=tt_old.columns,
         type_seeds=(("1", "renamed"), ("2", "two")),
     )
-    with pytest.raises(pgd.SchemaLintError, match="immutable"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="immutable"):
         pgdm.diff_snapshots(
             pgdm.SchemaSnapshot(schema="public", tables={"tag_enum_type": tt_old}),
             pgdm.SchemaSnapshot(schema="public", tables={"tag_enum_type": tt_bad}),

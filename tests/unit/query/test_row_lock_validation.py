@@ -44,7 +44,7 @@ def test_row_lock_rejects_distinct_group_by_having_and_scalar(
         (apply_lock(pgd.select_expr(pgd.lit(1))), "scalar SELECT"),
     )
     for stmt, expected_msg in cases:
-        with pytest.raises(pgd.QueryBuildError, match=expected_msg):
+        with pytest.raises(pgd.errors.QueryBuildError, match=expected_msg):
             pgd.compile(stmt)
 
 
@@ -73,7 +73,7 @@ def test_row_lock_rejects_aggregates_and_window_projections(
         (apply_lock(pgd.select(Guest)).columns(Guest.guest_id, win_expr), "window"),
     )
     for stmt, expected_msg in cases:
-        with pytest.raises(pgd.QueryBuildError, match=expected_msg):
+        with pytest.raises(pgd.errors.QueryBuildError, match=expected_msg):
             pgd.compile(stmt)
 
 
@@ -89,18 +89,18 @@ def test_row_lock_rejects_set_ops_on_either_arm_and_nested(
     locked = apply_lock(pgd.select(Guest))
     plain = pgd.select(Guest)
 
-    with pytest.raises(pgd.QueryBuildError, match="Row-level locking"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Row-level locking"):
         pgd.compile(make_set_op(locked, plain))  # ty: ignore[invalid-argument-type]
 
-    with pytest.raises(pgd.QueryBuildError, match="Row-level locking"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Row-level locking"):
         pgd.compile(make_set_op(plain, locked))  # ty: ignore[invalid-argument-type]
 
     nested_left = make_set_op(plain, plain).union(locked)
-    with pytest.raises(pgd.QueryBuildError, match="Row-level locking"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Row-level locking"):
         pgd.compile(nested_left)
 
     nested_deep = pgd.union(make_set_op(locked, plain), plain)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="Row-level locking"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="Row-level locking"):
         pgd.compile(nested_deep)
 
 

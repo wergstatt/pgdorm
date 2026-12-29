@@ -399,9 +399,9 @@ async def test_query_manifest_export_load_report_and_cli_sql_cov_export(
         _aborted = False
 
         async def _exec_raw(self, _stmts: object) -> None:
-            raise pgd.TransactionTimeoutError("deadline exceeded on commit")
+            raise pgd.errors.TransactionTimeoutError("deadline exceeded on commit")
 
     tx_stub = _TimeoutCommitTx()
-    with pytest.raises(pgd.TransactionTimeoutError):
+    with pytest.raises(pgd.errors.TransactionTimeoutError):
         await _tx_settings_mod._commit_tx_on_exit(tx_stub)  # ty: ignore[invalid-argument-type]
     assert tx_stub._aborted is True

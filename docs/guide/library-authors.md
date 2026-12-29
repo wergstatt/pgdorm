@@ -97,10 +97,10 @@ For development or ephemeral test databases, `await sync_schema(pool, tables=LIB
 
 Catch specific `pgdorm` exceptions rather than parsing error strings (see [Errors & Linters Reference](../reference/errors-and-linters.md)):
 
-- **`pgd.UniqueViolationError`** (`23505`): Idempotent inserts or duplicate natural keys.
-- **`pgd.LockNotAvailableError`** (`55P03`): `NOWAIT` lock contention when claiming a resource.
-- **`pgd.RetryablePgError`** (`40001` serialization failure, `40P01` deadlock): Wrap retryable library operations in `pool.retry_transaction(...)`.
-- **`pgd.PostgresError`**: Base class for all server-returned PostgreSQL errors (exposes `.sqlstate`, `.message`, `.constraint_name`).
+- **`pgd.errors.UniqueViolationError`** (`23505`): Idempotent inserts or duplicate natural keys.
+- **`pgd.errors.LockNotAvailableError`** (`55P03`): `NOWAIT` lock contention when claiming a resource.
+- **`pgd.errors.RetryablePgError`** (`40001` serialization failure, `40P01` deadlock): Wrap retryable library operations in `pool.retry_transaction(...)`.
+- **`pgd.errors.PostgresError`**: Base class for all server-returned PostgreSQL errors (exposes `.sqlstate`, `.message`, `.constraint_name`).
 
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_idempotent -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_idempotent"
@@ -109,7 +109,7 @@ async def claim_idempotent(pool: pgd.Pool, job_id: int) -> bool:
         await pool.execute(
             pgd.insert(Job).values(Job(job_id=job_id, queue="default", payload=f"job:{job_id}"))
         )
-    except pgd.UniqueViolationError:
+    except pgd.errors.UniqueViolationError:
         return False
     return True
 ```

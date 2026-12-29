@@ -45,9 +45,9 @@ def test_all_field_specifiers_accept_comment_and_reject_invalid() -> None:
     ]
 
     for bad in ("", "has\0nul"):
-        with pytest.raises(pgd.SchemaLintError):
+        with pytest.raises(pgd.errors.SchemaLintError):
             pgd.col(comment=bad)
-        with pytest.raises(pgd.SchemaLintError):
+        with pytest.raises(pgd.errors.SchemaLintError):
             pgd.pk(comment=bad)
 
     with pytest.raises(TypeError, match="comment must be str or None"):
@@ -137,7 +137,7 @@ def test_table_and_type_table_comments_ir_ddl_erd_and_validation() -> None:
         ("empty string comment", pgd.TypeTable, {"A": 1}, ""),
         ("NUL bytes", pgd.TypeTable, {"A": 1}, "a\0b"),
     ):
-        with pytest.raises(pgd.SchemaLintError, match=match):
+        with pytest.raises(pgd.errors.SchemaLintError, match=match):
             type("BadCmtType", (base,), ns, schema="app", comment=comment)
 
 

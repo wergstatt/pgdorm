@@ -124,7 +124,7 @@ async def test_fluent_where_agg_filters_and_pipe_one_or_none(
         h_many = pipe.add(pgd.select(Guest).limit(2))
     assert h_hit.one_or_none() == filtered[0]
     assert h_miss.one_or_none() is None
-    with pytest.raises(pgd.MultipleResultsError):
+    with pytest.raises(pgd.errors.MultipleResultsError):
         h_many.one_or_none()
 
 

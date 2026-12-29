@@ -52,7 +52,7 @@ def test_immutable_column_dml_guards_and_auto_skip() -> None:
         ("external_order_id", 5),
     ):
         pat = rf"Cannot UPDATE immutable column '{col_name}' in Update\.set on ExternalOrder"
-        with pytest.raises(pgd.QueryBuildError, match=pat):
+        with pytest.raises(pgd.errors.QueryBuildError, match=pat):
             pgd.update(eo).set(**{col_name: bad_val})
 
     assert (
@@ -77,7 +77,8 @@ def test_immutable_column_dml_guards_and_auto_skip() -> None:
         ),
     ):
         with pytest.raises(
-            pgd.QueryBuildError, match=rf"Cannot UPDATE immutable column 'created_code' in {ctx}"
+            pgd.errors.QueryBuildError,
+            match=rf"Cannot UPDATE immutable column 'created_code' in {ctx}",
         ):
             fn()
 

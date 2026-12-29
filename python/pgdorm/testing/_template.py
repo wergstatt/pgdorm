@@ -265,7 +265,7 @@ class TemplateDatabase:
                     async with await pgd.Pool.connect(tpl_dsn, max_size=2) as tpl_pool:
                         with SqlCoverageRecorder.pause():
                             await _apply_tables_and_setup(tpl_pool, self._tables, self._setup)
-                except pgd.InsufficientPrivilegeError:
+                except pgd.errors.InsufficientPrivilegeError:
                     self._name, self._can_create_db = None, False
                 else:
                     self._can_create_db = True

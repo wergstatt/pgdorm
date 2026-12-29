@@ -77,7 +77,7 @@ def test_column_first_sugar_and_positional_constraints() -> None:
 
 @pytest.mark.negative_guardrail
 def test_column_first_sugar_validation_errors() -> None:
-    S, E, OD = pgd.SchemaLintError, pgd.enums, pgd.enums.OnDelete.NO_ACTION
+    S, E, OD = pgd.errors.SchemaLintError, pgd.enums, pgd.enums.OnDelete.NO_ACTION
     for fn in (pgd.public_id, pgd.generated, pgd.created_at, pgd.updated_at):
         with pytest.raises(S, match=r"init=\.\.\.\) must be False"):
             fn(init=True)  # ty: ignore[invalid-argument-type]
@@ -172,7 +172,7 @@ def test_error_match_schema_checks_and_new_violation_matchers() -> None:
     tu_name = auto_temporal_ident("slot_hold", ("room_code",), "span", is_pk=False)
     ex_name = auto_ex_ident("slot_hold", "gist", [("room_code", "="), ("span", "&&")])
 
-    ev = pgd.ExclusionViolationError("exclusion")
+    ev = pgd.errors.ExclusionViolationError("exclusion")
     ev.schema_name = "booking_s"
     ev.table_name = "slot_hold"
     ev.constraint_name = tu_name
@@ -187,7 +187,7 @@ def test_error_match_schema_checks_and_new_violation_matchers() -> None:
     ev.constraint_name = None
     assert not ev.matches(ex)
 
-    nn = pgd.NotNullViolationError("not null")
+    nn = pgd.errors.NotNullViolationError("not null")
     nn.schema_name = "booking_s"
     nn.table_name = "slot_hold"
     nn.column_name = "room_code"
@@ -198,14 +198,14 @@ def test_error_match_schema_checks_and_new_violation_matchers() -> None:
     nn.schema_name = "other_s"
     assert not nn.matches(SlotHold.room_code)
 
-    rv = pgd.RestrictViolationError("restrict")
+    rv = pgd.errors.RestrictViolationError("restrict")
     rv.schema_name = "booking_s"
     rv.table_name = "slot_hold"
     rv.constraint_name = "fk__custom"
     assert rv.matches("fk__custom")
     assert not rv.matches(SlotHold.room_code)
 
-    uv = pgd.UniqueViolationError("unique")
+    uv = pgd.errors.UniqueViolationError("unique")
     uv.schema_name = "other_s"
     uv.table_name = "slot_hold"
     uv.constraint_name = auto_uq_ident("slot_hold", ("room_code",))

@@ -161,7 +161,7 @@ def test_subquery_propagates_search_path_for_unqualified_table(
     assert "FROM tenant_x.booking" in pgd.compile(q_in, search_path="tenant_x").sql
 
 
-_Q, _T = pgd.QueryBuildError, TypeError
+_Q, _T = pgd.errors.QueryBuildError, TypeError
 _SR = pgd.select(Region).columns(Region.region_id)
 _SG = pgd.select(Guest).columns(Guest.guest_id)
 _AGG = pgd.cte("agg_c", pgd.select(Guest).columns(Guest.guest_id, pgd.count()))

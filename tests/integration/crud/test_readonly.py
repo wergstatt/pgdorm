@@ -84,14 +84,14 @@ async def test_readonly_pool_and_transaction_capabilities(
     async def _swallow_ro_write() -> None:
         async with ro.read_transaction() as rtx2:
             assert isinstance(rtx2, pgt.ReadTransaction)
-            with pytest.raises(pgd.PostgresError) as exc_info:
+            with pytest.raises(pgd.errors.PostgresError) as exc_info:
                 await rtx2.all(sneaky_delete)
             assert exc_info.value.sqlstate == "25006"
 
-    with pytest.raises(pgd.InFailedSqlTransactionError):
+    with pytest.raises(pgd.errors.InFailedSqlTransactionError):
         await _swallow_ro_write()
 
-    with pytest.raises(pgd.PostgresError) as exc_info2:
+    with pytest.raises(pgd.errors.PostgresError) as exc_info2:
         await ro.all(sneaky_delete)
     assert exc_info2.value.sqlstate == "25006"
 

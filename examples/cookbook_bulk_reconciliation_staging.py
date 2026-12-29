@@ -165,7 +165,7 @@ async def record_batch_and_enforce_fk(pool: pgd.Pool, dorm: Dormitory, processed
                 )
             )
         )
-    except pgd.ForeignKeyViolationError as exc:
+    except pgd.errors.ForeignKeyViolationError as exc:
         print(f"enforced FK rejected orphan batch: {exc.sqlstate}")
         # => enforced FK rejected orphan batch: 23503
 

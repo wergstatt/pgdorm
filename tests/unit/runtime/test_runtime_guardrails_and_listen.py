@@ -212,7 +212,7 @@ def test_registry_extension_extraction_and_merging() -> None:
     assert extract((Region, reg_a, reg_b)) == (ext_custom, ext_trgm)
 
     reg_conflict = pgd.Registry(Region, extensions=(ext_other,))
-    with pytest.raises(pgd.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
         extract((reg_a, reg_conflict))
 
     # Explicit custom schema overrides default auto-detected spec, and vice versa.
@@ -220,7 +220,7 @@ def test_registry_extension_extraction_and_merging() -> None:
     assert merge((ext_custom,), (ext_default,)) == (ext_custom,)
     assert merge((ext_default,), (ext_custom,)) == (ext_custom,)
     assert merge((), (ext_default, ext_trgm)) == (ext_default, ext_trgm)
-    with pytest.raises(pgd.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="Conflicting pg\\.Extension definitions"):
         merge((ext_custom,), (ext_other,))
 
 
@@ -650,7 +650,7 @@ async def test_copy_in_temp_drop_rejected_outside_transaction_and_scoped_retry_v
     from tests.test_support.dorm import Guest, StageGuestFeed
 
     write_mod.reject_temp_drop_copy_outside_tx(Guest)
-    with pytest.raises(pgd.QueryBuildError, match=r"temp=OnCommit\.DROP.*pool\.transaction"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"temp=OnCommit\.DROP.*pool\.transaction"):
         write_mod.reject_temp_drop_copy_outside_tx(StageGuestFeed)
 
     ext_mod = importlib.import_module("pgdorm.runtime._exec._extensions")

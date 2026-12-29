@@ -452,7 +452,7 @@ async def pg_db(pg_info: PgContainerInfo, admin_pool: pgd.Pool) -> AsyncIterator
 
     try:
         await create_test_database(admin_pool, db_name, template="pgdorm_template")
-    except pgd.PostgresError:
+    except pgd.errors.PostgresError:
         admin = await pgd.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
         await admin.create_schema(db_name, if_not_exists=False)
         pool = await pgd.Pool.connect(

@@ -125,5 +125,5 @@ async def test_list_and_hash_partitions_and_the_read_only_catch_all(dorm_db: Tes
     )
     late = await dorm_db.all(pgd.select(DoorEventDefault).columns(DoorEventDefault.badge_code))
     assert late == [("AUG-DEF",)]
-    with pytest.raises(pgd.UnsafeDmlError):
+    with pytest.raises(pgd.errors.UnsafeDmlError):
         pgd.delete(DoorEventDefault)

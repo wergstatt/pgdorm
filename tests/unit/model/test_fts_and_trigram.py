@@ -298,7 +298,7 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
 
     # Validation edge cases: bad tuple arity, bool, negatives, NaN, Inf, non-RANGE units
     bad_tuple: Any = (1,)
-    with pytest.raises(pgd.QueryBuildError, match="2-tuple"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="2-tuple"):
         pgt.WindowFrame(units=FrameUnits.RANGE, start=bad_tuple)
 
     for bad_val in (
@@ -316,12 +316,12 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
         float("-inf"),
     ):
         bad_bound: Any = (bad_val, FrameOffsetDir.PRECEDING)
-        with pytest.raises(pgd.QueryBuildError):
+        with pytest.raises(pgd.errors.QueryBuildError):
             pgt.WindowFrame(units=FrameUnits.RANGE, start=bad_bound)
 
     for non_range_unit in (FrameUnits.ROWS, FrameUnits.GROUPS):
         for non_int_off in (timedelta(minutes=5), Decimal("1.5"), 2.5):
-            with pytest.raises(pgd.QueryBuildError, match=r"requires FrameUnits\.RANGE"):
+            with pytest.raises(pgd.errors.QueryBuildError, match=r"requires FrameUnits\.RANGE"):
                 pgt.WindowFrame(
                     units=non_range_unit,
                     start=(non_int_off, FrameOffsetDir.PRECEDING),
@@ -441,9 +441,9 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
     assert "AS vector(2)" in q_lits.sql
     assert "AS citext" in q_lits.sql
 
-    with pytest.raises(pgd.QueryBuildError, match="requires returns="):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires returns="):
         pgd.cast("[1,2]", CustomType("vector(2)"))  # ty: ignore[invalid-type-form]
-    with pytest.raises(pgd.QueryBuildError, match="requires returns="):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires returns="):
         MemberProfile.prefs.json_text("theme").cast(CustomType("citext"))  # ty: ignore[invalid-type-form]
 
     with pytest.raises(ValueError, match="Multiple indexes match"):

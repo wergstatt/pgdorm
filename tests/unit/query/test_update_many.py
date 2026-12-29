@@ -86,7 +86,7 @@ def test_update_many_constant_shape_keys_stamps_and_default_filter() -> None:
     assert "deleted_at IS NULL" not in c_unfiltered.sql
 
 
-_Q, _T, _JL = pgd.QueryBuildError, TypeError, pgd.JoinLintError
+_Q, _T, _JL = pgd.errors.QueryBuildError, TypeError, pgd.errors.JoinLintError
 _G1 = Guest(guest_id=1, email="a@dorm.test", first_name="A", last_name="One")
 _G0 = Guest(email="a@dorm.test", first_name="A", last_name="One")
 _FEED = StageGuestFeed(

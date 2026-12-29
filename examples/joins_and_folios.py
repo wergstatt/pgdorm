@@ -158,7 +158,7 @@ async def demonstrate_joins_and_include(pool: pgd.Pool) -> None:
     # fails loudly via JoinLintError so asymmetric joins are always deliberate.
     try:
         pgd.compile(pgd.select(Booking).join(Guest, require_using=True))
-    except pgd.JoinLintError:
+    except pgd.errors.JoinLintError:
         print("role-named FK rejected by require_using=True (JoinLintError)")
         # => role-named FK rejected by require_using=True (JoinLintError)
 

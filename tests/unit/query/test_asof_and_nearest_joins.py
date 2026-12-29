@@ -72,7 +72,7 @@ def test_asof_join_compiles_backward_forward_tolerance_and_where() -> None:
     assert "ORDER BY asof_tariff.effective_at ASC" in q_fwd.sql
 
 
-_Q, _JL, _T = pgd.QueryBuildError, pgd.JoinLintError, TypeError
+_Q, _JL, _T = pgd.errors.QueryBuildError, pgd.errors.JoinLintError, TypeError
 _SB = pgd.select(Booking)
 _CAT = (Booking.created_at, AsofTariff.effective_at)
 _B_CTE = pgd.cte("b_cte", _SB.columns(Booking.created_at))
@@ -190,11 +190,11 @@ def test_knn_join_compiles_two_way_union_all_and_validates_k() -> None:
     assert "UNION ALL" in q_glob.sql
 
     # Invalid k values rejected
-    with pytest.raises(pgd.QueryBuildError, match="integer >= 1"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="integer >= 1"):
         pgd.select(Booking).knn_join(
             AsofTariff, on_at=(Booking.created_at, AsofTariff.effective_at), k=0
         )
-    with pytest.raises(pgd.QueryBuildError, match="integer >= 1"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="integer >= 1"):
         pgd.select(Booking).knn_join(
             AsofTariff, on_at=(Booking.created_at, AsofTariff.effective_at), k=True
         )
@@ -206,7 +206,7 @@ def test_temporal_join_rejects_ambiguous_foreign_keys(join_name: str) -> None:
     """DoorEvent references both Room and Dormitory: picking neither key would match globally."""
     at = pgd.lit(datetime(2026, 6, 1, tzinfo=UTC))
     scanned_at_lookup = getattr(pgd.select(Room).join(Dormitory), join_name)
-    with pytest.raises(pgd.JoinLintError, match="ambiguous"):
+    with pytest.raises(pgd.errors.JoinLintError, match="ambiguous"):
         scanned_at_lookup(DoorEvent, on_at=(at, DoorEvent.scanned_at))
 
     by_room = getattr(pgd.select(Room).join(Dormitory), join_name)(
@@ -223,11 +223,15 @@ def test_repeated_join_targets_require_an_alias() -> None:
     last_scan = pgd.select(Room).asof_join(
         DoorEvent, on_at=(at, DoorEvent.scanned_at), via=DoorEvent.room_id
     )
-    with pytest.raises(pgd.QueryBuildError, match=r"requires Table\.alias"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires Table\.alias"):
         last_scan.asof_join(DoorEvent, on_at=(at, DoorEvent.scanned_at), via=DoorEvent.room_id)
-    with pytest.raises(pgd.QueryBuildError, match="'door_event' is already part of this query"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match="'door_event' is already part of this query"
+    ):
         last_scan.join(DoorEvent)
-    with pytest.raises(pgd.QueryBuildError, match="'dormitory' is already part of this query"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match="'dormitory' is already part of this query"
+    ):
         pgd.select(Room).join(Dormitory).join(Dormitory, kind=pgd.enums.JoinKind.CROSS)
 
 
@@ -243,21 +247,21 @@ def test_asof_index_lint_reads_the_single_table_root_for_variants() -> None:
 @pytest.mark.unit
 def test_temporal_join_rejects_negative_tolerance_and_max_distance() -> None:
     at = pgd.lit(datetime(2026, 6, 1, tzinfo=UTC))
-    with pytest.raises(pgd.QueryBuildError, match=r"tolerance.*non-negative"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"tolerance.*non-negative"):
         pgd.select(Booking).asof_join(
             AsofTariff,
             by=(Booking.dormitory_id, AsofTariff.dormitory_id),
             on_at=(Booking.created_at, AsofTariff.effective_at),
             tolerance=timedelta(seconds=-1),
         )
-    with pytest.raises(pgd.QueryBuildError, match=r"max_distance.*non-negative"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"max_distance.*non-negative"):
         pgd.select(Booking).knn_join(
             AsofTariff,
             by=(Booking.dormitory_id, AsofTariff.dormitory_id),
             on_at=(Booking.created_at, AsofTariff.effective_at),
             max_distance=-1,
         )
-    with pytest.raises(pgd.QueryBuildError, match=r"max_distance.*non-negative"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"max_distance.*non-negative"):
         pgd.select(Booking).knn_join(
             AsofTariff,
             by=(Booking.dormitory_id, AsofTariff.dormitory_id),

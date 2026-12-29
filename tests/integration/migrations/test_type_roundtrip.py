@@ -101,7 +101,7 @@ async def test_multiline_literals_survive_ddl_layout_without_drift(pg_db: TestDB
     row = await pg_db.one(pgd.insert(HouseRule).returning(HouseRule))
     assert row.rule == house_rule
     assert row.meta == RuleMeta(kind="srv")
-    with pytest.raises(pgd.CheckViolationError):
+    with pytest.raises(pgd.errors.CheckViolationError):
         await pg_db.execute(pgd.insert(HouseRule).values(HouseRule(rule=f"{house_rule}!")))
 
 
@@ -137,7 +137,7 @@ async def test_unique_nulls_and_keyword_like_columns_round_trip_without_drift(
     )
     assert (first.name, first.type) == ("tusk", "locker")
     # NULLS NOT DISTINCT on `key`: a second NULL key collides.
-    with pytest.raises(pgd.UniqueViolationError):
+    with pytest.raises(pgd.errors.UniqueViolationError):
         await pg_db.execute(
             pgd.insert(LockerSlot).values(LockerSlot(name="trunk", type="hook", key=None))
         )

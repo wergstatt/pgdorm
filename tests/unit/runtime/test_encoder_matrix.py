@@ -425,13 +425,13 @@ def test_wire_error_hierarchy_and_runtime_exports(
     assert getattr(pgd.runtime, attr_name) is exc_cls
     assert attr_name in pgd.runtime.__all__
     assert attr_name not in pgd.__all__
-    assert issubclass(exc_cls, pgd.PgdormError)
+    assert issubclass(exc_cls, pgd.errors.PgdormError)
     assert issubclass(exc_cls, stdlib_base)
 
     err = exc_cls("boom")
-    assert isinstance(err, pgd.PgdormError)
+    assert isinstance(err, pgd.errors.PgdormError)
     assert isinstance(err, stdlib_base)
-    with pytest.raises(pgd.PgdormError, match="boom"):
+    with pytest.raises(pgd.errors.PgdormError, match="boom"):
         raise err
     with pytest.raises(stdlib_base, match="boom"):
         raise err
@@ -441,7 +441,7 @@ def test_wire_error_hierarchy_and_runtime_exports(
 def test_invalid_dsn_raises_wire_transport_error() -> None:
     with pytest.raises(WireTransportError) as exc_info:
         asyncio.run(pgd.Pool.connect("not-a-valid-dsn"))
-    assert isinstance(exc_info.value, pgd.PgdormError)
+    assert isinstance(exc_info.value, pgd.errors.PgdormError)
     assert isinstance(exc_info.value, RuntimeError)
 
 

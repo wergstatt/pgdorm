@@ -565,7 +565,7 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
         code: str
         name: object
 
-    with pytest.raises(pgd.QueryBuildError, match="missing required column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="missing required column"):
         pgd.compile(pgd.insert_many(Guest, [_PartialGuest(first_name="A")], by_name=True))
     for bad_fn in (
         lambda: pgd.insert_many(
@@ -590,7 +590,7 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
             name=pgd.func.lower("Override"),
         ),
     ):
-        with pytest.raises(pgd.QueryBuildError, match="does not support SQL Expr"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="does not support SQL Expr"):
             pgd.compile(bad_fn())
 
     copy_ok = helpers_mod.prepare_copy_in(
@@ -603,7 +603,7 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
     )
     assert copy_ok is not None
     assert copy_ok.column_arrays[1] == ["a@h.org", "b@h.org"]
-    with pytest.raises(pgd.QueryBuildError, match="at least one populated column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="at least one populated column"):
         helpers_mod.prepare_copy_in(Guest, [{}, {}], by_name=True)
     copy_hom = helpers_mod.prepare_copy_in(
         Guest, [Guest(email="MIXED@H.ORG", first_name="M", last_name="N")]

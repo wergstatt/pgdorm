@@ -14,7 +14,9 @@ async def test_create_partition_rejects_injected_for_values_clause(dorm_db: Test
     env = await seed_full_dorm(dorm_db)
     assert len(env.bookings) > 0
 
-    with pytest.raises((pgd.QueryBuildError, pgd.SchemaLintError, ValueError, TypeError)):
+    with pytest.raises(
+        (pgd.errors.QueryBuildError, pgd.errors.SchemaLintError, ValueError, TypeError)
+    ):
         await dorm_db.create_partition(
             DoorEvent,
             name="door_event_injected_bounds",
@@ -26,7 +28,7 @@ async def test_create_partition_rejects_injected_for_values_clause(dorm_db: Test
 
 
 async def test_custom_type_rejects_ddl_fragment_injection(pg_db: TestDB) -> None:
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class CustomTypeTarget(pgd.Table, schema=pg_db.schema):
             custom_type_target_id: Col[int] = pgd.pk()
@@ -48,7 +50,7 @@ async def test_type_decorator_impl_rejects_ddl_fragment_injection(pg_db: TestDB)
         def process_result_value(self, value: str) -> str:
             return value
 
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class DecoratorTarget(pgd.Table, schema=pg_db.schema):
             decorator_target_id: Col[int] = pgd.pk()
@@ -56,7 +58,7 @@ async def test_type_decorator_impl_rejects_ddl_fragment_injection(pg_db: TestDB)
 
 
 async def test_server_default_rejects_column_breakout_fragment(pg_db: TestDB) -> None:
-    with pytest.raises((pgd.SchemaLintError, ValueError)):
+    with pytest.raises((pgd.errors.SchemaLintError, ValueError)):
 
         class DefaultBreakoutTarget(pgd.Table, schema=pg_db.schema):
             default_breakout_target_id: Col[int] = pgd.pk()
@@ -66,7 +68,7 @@ async def test_server_default_rejects_column_breakout_fragment(pg_db: TestDB) ->
 
 
 async def test_index_opclass_rejects_raw_sql_fragment(pg_db: TestDB) -> None:
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class OpclassTarget(pgd.Table, schema=pg_db.schema):
             opclass_target_id: Col[int] = pgd.pk()
@@ -98,7 +100,7 @@ async def test_schema_set_rejects_sixty_three_byte_table_name_collision(pg_db: T
         aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two_id: Col[int] = pgd.pk()
         label: Col[str]
 
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         pgd.Registry(
             AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOne,
             AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTwo,
@@ -106,7 +108,7 @@ async def test_schema_set_rejects_sixty_three_byte_table_name_collision(pg_db: T
 
 
 async def test_secret_column_rejects_plaintext_default_literal_in_ddl(pg_db: TestDB) -> None:
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class SecretDefaultVault(pgd.Table, schema=pg_db.schema):
             secret_default_vault_id: Col[int] = pgd.pk()
@@ -116,7 +118,7 @@ async def test_secret_column_rejects_plaintext_default_literal_in_ddl(pg_db: Tes
 async def test_mutable_list_and_bytearray_defaults_rejected_without_default_factory(
     pg_db: TestDB,
 ) -> None:
-    with pytest.raises((pgd.SchemaLintError, ValueError)):
+    with pytest.raises((pgd.errors.SchemaLintError, ValueError)):
 
         class MutableDefaultHolder(pgd.Table, schema=pg_db.schema):
             mutable_default_holder_id: Col[int] = pgd.pk()
@@ -128,7 +130,7 @@ async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_er
     pg_db: TestDB,
 ) -> None:
     # 1. Duplicate inline FK + table-level ForeignKey produce identical auto_fk_ident (PG 42710)
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class DuplicateFkChild(pgd.Table, schema=pg_db.schema):
             duplicate_fk_child_id: Col[int] = pgd.pk()
@@ -145,7 +147,7 @@ async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_er
                 )
 
     # 2. Two columns sharing a 63-byte prefix collide in PostgreSQL (PG 42701)
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class CollidingLongColumns(pgd.Table, schema=pg_db.schema):
             colliding_long_columns_id: Col[int] = pgd.pk()
@@ -153,7 +155,7 @@ async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_er
             aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: Col[str]
 
     # 3. Unclamped ck_<table>_<col>_ndims check names collide at 63 bytes in PostgreSQL (PG 42710)
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class CollidingArrayChecks(pgd.Table, schema=pg_db.schema):
             colliding_array_checks_id: Col[int] = pgd.pk()
@@ -161,7 +163,7 @@ async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_er
             matrix_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two: Col[list[list[int]]]
 
     # 4. Composite ForeignKey referencing columns from two different tables
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class CrossTableCompositeFk(pgd.Table, schema=pg_db.schema):
             cross_table_composite_fk_id: Col[int] = pgd.pk()
@@ -179,7 +181,7 @@ async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_er
                 )
 
     # 5. Empty PartitionBy.range() compiles invalid PARTITION BY RANGE () (PG 42601)
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class EmptyPartitionKey(pgd.Table, schema=pg_db.schema):
             empty_partition_key_id: Col[int] = pgd.pk()
@@ -189,7 +191,7 @@ async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_er
                 return (pgd.PartitionBy.range(),)
 
     # 6. Single-column TemporalUnique compiles invalid WITHOUT OVERLAPS (PG 42601)
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class SingleColTemporal(pgd.Table, schema=pg_db.schema):
             single_col_temporal_id: Col[int] = pgd.pk()
@@ -200,7 +202,7 @@ async def test_schema_lint_rejects_duplicate_fk_long_col_ndims_and_structural_er
                 return (pgd.TemporalUnique(cls.stay),)
 
     # 7. Nullable primary key column allows None in Python but fails with PG 23502
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
 
         class NullablePkTable(pgd.Table, schema=pg_db.schema):
             nullable_pk_table_id: Col[int | None] = pgd.pk()
@@ -226,5 +228,5 @@ async def test_schema_set_rejects_colliding_temp_tables_across_schemas(pg_db: Te
     first_temp = _make_temp_a()
     second_temp = _make_temp_b()
 
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         pgd.Registry(first_temp, second_temp).freeze()

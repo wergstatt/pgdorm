@@ -170,7 +170,7 @@ async def demonstrate_joins_and_include(pool: pgd.Pool) -> None:
     # fails loudly via JoinLintError so asymmetric joins are always deliberate.
     try:
         pgd.compile(pgd.select(Booking).join(Guest, require_using=True))
-    except pgd.JoinLintError:
+    except pgd.errors.JoinLintError:
         print("role-named FK rejected by require_using=True (JoinLintError)")
         # => role-named FK rejected by require_using=True (JoinLintError)
 
@@ -214,7 +214,7 @@ async def demonstrate_joins_and_include(pool: pgd.Pool) -> None:
 
 - `.join(Booking, require_using=True)` emits `JOIN booking USING (booking_id)` with zero manual `ON` condition.
 - Joining `Guest` after `Booking` and `BookingGuest` has two paths (`Booking.primary_guest_id` and `BookingGuest.guest_id`), so `via=BookingGuest.guest_id` picks the exact foreign key unambiguously.
-- `Booking.primary_guest_id` does **not** share a column name with `Guest.guest_id`, so `.join(Guest, require_using=True)` fails immediately with `pgd.JoinLintError`. Without `require_using=True`, pgdorm falls back cleanly to `ON "booking"."primary_guest_id" = "guest"."guest_id"`.
+- `Booking.primary_guest_id` does **not** share a column name with `Guest.guest_id`, so `.join(Guest, require_using=True)` fails immediately with `pgd.errors.JoinLintError`. Without `require_using=True`, pgdorm falls back cleanly to `ON "booking"."primary_guest_id" = "guest"."guest_id"`.
 - `Select.include(...)` + `.into(BookingFolio)` decorrelates each 1:N child collection (`Charge` and `BookingGuest`) through a materialized base CTE and single-probe `= ANY (ARRAY (...))` `LEFT JOIN` with native binary columnar `array_agg(...)` — fetching bookings, charges, and co-travellers in **1 round trip** with zero Cartesian explosion and zero JSONB serialization overhead.
 
 > [!TIP]

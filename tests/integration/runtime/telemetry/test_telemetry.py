@@ -53,7 +53,7 @@ async def test_pool_stats_and_op_tag_counters(
         await pool.one(q)
 
         # Duplicate unique key increments errors_total.
-        with pytest.raises(pgd.UniqueViolationError):
+        with pytest.raises(pgd.errors.UniqueViolationError):
             await pool.execute(ins)
 
         stats = pool.stats()
@@ -93,7 +93,7 @@ async def test_telemetry_hook_connect_swap_and_detach(
             .tag("telemetry.hook_insert")
         )
         await pool.one(ins)
-        with pytest.raises(pgd.UniqueViolationError):
+        with pytest.raises(pgd.errors.UniqueViolationError):
             await pool.execute(ins)
 
         assert len(hook1.events) == 2

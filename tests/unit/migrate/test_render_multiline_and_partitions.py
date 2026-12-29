@@ -226,7 +226,7 @@ def test_create_partitions_spec_compile_order_render_and_validation() -> None:
         pgdm.PartitionSpec(name="p_bad", for_values=None, is_default=False)
     with pytest.raises(TypeError, match="expected PartitionBounds"):
         pgdm.PartitionSpec.from_bounds("p_bad", "IN (1)")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.SchemaLintError, match="not declared with `partition_by=`"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="not declared with `partition_by=`"):
         pgdm.CreatePartitions(table=Region, partitions=(("region_p0", default_b),))
     with pytest.raises(ValueError, match="does not match parent table"):
         pgdm.CreatePartitions(

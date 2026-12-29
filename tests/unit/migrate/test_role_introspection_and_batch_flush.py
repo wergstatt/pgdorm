@@ -69,7 +69,7 @@ def test_build_and_parse_role_and_grant_rows_edge_cases() -> None:
     assert g4[0].privileges == (Privilege.SELECT,)
 
 
-class _FakePgError(pgd.PostgresError):
+class _FakePgError(pgd.errors.PostgresError):
     def __init__(
         self,
         sqlstate: str,
@@ -141,7 +141,7 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     assert ok_pool.calls == 1
 
     bad_pool = _RaisingRolePool(_FakePgError("23505", "dup", constraint_name="some_other_idx"))
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await run_role(bad_pool, ddl)
 
     # apply_ddl pipelines DDL with cacheable=False so utility DDL is never prepared.

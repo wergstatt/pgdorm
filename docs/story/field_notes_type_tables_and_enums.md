@@ -143,7 +143,7 @@ DROP TYPE room_category;
 ALTER TYPE room_category_new RENAME TO room_category;
 ```
 
-With a `pgd.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`pgd.RestrictViolationError`, `SQLSTATE 23001`), and retiring `POD` is a plain transactional `UPDATE` + `DELETE` with zero table rewrite:
+With a `pgd.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`pgd.errors.RestrictViolationError`, `SQLSTATE 23001`), and retiring `POD` is a plain transactional `UPDATE` + `DELETE` with zero table rewrite:
 
 <!-- dorm:code type_table_evolution#retire_category_safely -->
 ```python title="examples/type_table_evolution.py · retire_category_safely" hl_lines="12 33"
@@ -156,7 +156,7 @@ async def retire_category_safely(pool: pgd.Pool) -> None:
             title="retire_pod_blocked",
             policy=pgdm.MigrationPolicy(allow_destructive=True),
         )
-    except pgd.RestrictViolationError as exc:
+    except pgd.errors.RestrictViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
         # => orphan blocked: sqlstate=23001 table=room
 

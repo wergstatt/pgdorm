@@ -12,15 +12,15 @@ import pytest
 
 import pgdorm as pg
 from cookbook_operational_doctor_and_types import DoorGateway
-from pgdorm import (
+from pgdorm import TxOptions
+from pgdorm.enums import JsonMode, OnCommit, PoolMode
+from pgdorm.errors import (
     MultipleResultsError,
     OptimisticLockError,
     PostgresError,
     QueryBuildError,
     SchemaLintError,
-    TxOptions,
 )
-from pgdorm.enums import JsonMode, OnCommit, PoolMode
 from pgdorm.model import PartitionBounds, ResolvedUnique, TableInfo
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime import ReadPool

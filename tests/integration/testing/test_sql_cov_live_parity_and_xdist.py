@@ -148,13 +148,13 @@ async def test_shortcut_dml_and_sti_rollup_live(dorm_db: TestDB) -> None:
 
     with sql_coverage() as cov:
         await dorm_db.update(g.guest_id, pgd.Patch(Guest, peanut_points=99), tag="sc.upd")
-        with pytest.raises(pgd.NoResultError):
+        with pytest.raises(pgd.errors.NoResultError):
             await dorm_db.update(-999, pgd.Patch(Guest, peanut_points=100), tag="sc.upd")
         fresh = await dorm_db.update_versioned(note, pgd.Patch(FrontDeskNote, message="Updated"))
-        with pytest.raises(pgd.OptimisticLockError):
+        with pytest.raises(pgd.errors.OptimisticLockError):
             await dorm_db.update_versioned(note, pgd.Patch(FrontDeskNote, message="Stale"))
         assert fresh.message == "Updated"
-        with pytest.raises(pgd.OptimisticLockError):
+        with pytest.raises(pgd.errors.OptimisticLockError):
             await dorm_db.delete_versioned(note)
         await dorm_db.delete_versioned(fresh)
         await dorm_db.all(

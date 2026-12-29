@@ -225,13 +225,13 @@ async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) ->
     assert all(c.convalidated for c in nn_rows)
 
     # `read_only=True` tables reject both DML mutations AND DDL generation loudly!
-    with pytest.raises(pgd.UnsafeDmlError):
+    with pytest.raises(pgd.errors.UnsafeDmlError):
         pgd.insert(pgdm.PgClass)
-    with pytest.raises(pgd.UnsafeDmlError):
+    with pytest.raises(pgd.errors.UnsafeDmlError):
         pgd.update(pgdm.PgNamespace)
-    with pytest.raises(pgd.UnsafeDmlError):
+    with pytest.raises(pgd.errors.UnsafeDmlError):
         pgd.delete(pgm_catalog.PgConstraint)
-    with pytest.raises(pgd.SchemaLintError):
+    with pytest.raises(pgd.errors.SchemaLintError):
         await pg_db.create_all(pgdm.PgNamespace)
 
     # Passing read_only=True tables to snapshot_from_tables safely ignores them.
@@ -312,7 +312,7 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
         def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
             return (pgd.Check(pgd.func("nonexistent_fn", cls.mig_atomic_bad_id, returns=int) > 0),)
 
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pg_db.create_all(SecurityShift, MigAtomicBad)
     live = await pgdm.introspect_schema(pg_db, "security")
     assert "security_shift" not in live.tables
@@ -365,7 +365,7 @@ async def test_a_failing_group_commits_none_of_its_ledger_rows(pg_db: TestDB) ->
             ),
         ),
     )
-    with pytest.raises(pgd.PostgresError):
+    with pytest.raises(pgd.errors.PostgresError):
         await pgdm.upgrade_schema(pg_db, [clash])
 
     failed = (await pgdm.migration_history(pg_db))[-1]

@@ -92,7 +92,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking_id: int
         status: BookingStatusType
 
-    with pytest.raises(pgd.QueryBuildError, match="does not match any FROM/JOIN table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not match any FROM/JOIN table"):
         pgd.select(Booking).into(_UnjoinedTypeTableField)
 
     class _StiParentHolder(BaseModel):
@@ -114,13 +114,15 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking: Booking
         card: CardPayment
 
-    with pytest.raises(pgd.QueryBuildError, match="does not match any FROM/JOIN table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not match any FROM/JOIN table"):
         pgd.select(Booking).join(Payment).into(_StiNarrowHolder)
 
     # Ambiguous subclass match (two STI variants joined without matching field alias).
     cp = CardPayment.alias("cp")
     bt = BankTransfer.alias("bt")
-    with pytest.raises(pgd.QueryBuildError, match="ambiguously matches multiple joined tables"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match="ambiguously matches multiple joined tables"
+    ):
         (
             pgd.select(Booking)
             .join(cp, via=cp.booking_id)
@@ -132,7 +134,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
     class _WrongAliasType(BaseModel):
         lead: Dormitory
 
-    with pytest.raises(pgd.QueryBuildError, match="which is not a Dormitory"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="which is not a Dormitory"):
         pgd.select(Booking).join(Lead, via=Booking.primary_guest_id).into(_WrongAliasType)
 
     # STI subtype expansion (including aliased subtype) & exact-class Task match.
@@ -163,10 +165,10 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking: Booking
         room: Room
 
-    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Room \| None"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"must be typed as Room \| None"):
         pgd.select(Booking).left_join(RoomAssignment).join(Room).into(_ChainedRequiredRoom)
 
-    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Room \| None"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"must be typed as Room \| None"):
         (
             pgd.select(Booking)
             .left_join(RoomAssignment)
@@ -174,7 +176,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
             .into(_ChainedRequiredRoom)
         )
 
-    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Room \| None"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"must be typed as Room \| None"):
         (
             pgd.select(Booking)
             .left_join(RoomAssignment)
@@ -209,7 +211,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         booking: Booking
         companion: Guest
 
-    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Guest \| None"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"must be typed as Guest \| None"):
         (
             pgd.select(Booking)
             .left_join(BookingGuest, via=BookingGuest.booking_id)
@@ -239,7 +241,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
         reference_code: str
         dormitory: _DormWithRequiredRegion | None
 
-    with pytest.raises(pgd.QueryBuildError, match=r"must be typed as Region \| None"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"must be typed as Region \| None"):
         (
             pgd.select(Booking)
             .left_join(Dormitory)

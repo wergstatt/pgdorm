@@ -185,9 +185,9 @@ def test_returning_ref_alias_across_dml_merge_cte_and_dto() -> None:
 
     # Empty / whitespace aliases fail eagerly with QueryBuildError.
     for bad in ("", "   "):
-        with pytest.raises(pgd.QueryBuildError, match="non-empty alias name"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="non-empty alias name"):
             pgd.old(Guest.first_name).alias(bad)
-        with pytest.raises(pgd.QueryBuildError, match="non-empty alias name"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="non-empty alias name"):
             pgd.new(Guest.first_name).alias(bad)
-        with pytest.raises(pgd.QueryBuildError, match="non-empty alias name"):
+        with pytest.raises(pgd.errors.QueryBuildError, match="non-empty alias name"):
             pgd.merge_action().alias(bad)

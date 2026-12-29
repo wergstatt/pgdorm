@@ -137,7 +137,7 @@ async def scoped_pool_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) -> Non
                 WingJournal(dorm_wing_id=opo_id, is_public=False, entry="Cross-wing write")
             )
         )
-    except pgd.PostgresError as err:
+    except pgd.errors.PostgresError as err:
         print(f"cross-wing insert blocked: sqlstate={err.sqlstate}")
         # => cross-wing insert blocked: sqlstate=42501
 

@@ -557,9 +557,9 @@ def test_listen_codec_and_channel_edge_cases() -> None:
 
 def test_shortcuts_validation_returning_and_versioned_ops(monkeypatch: pytest.MonkeyPatch) -> None:
     sc = importlib.import_module("pgdorm.runtime._primitives._shortcuts")
-    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table class"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"concrete pg\.Table class"):
         sc.prepare_get_query(SpeciesType, "savanna", search_path=None)
-    with pytest.raises(pgd.QueryBuildError, match="cannot mutate read_only table"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot mutate read_only table"):
         sc.build_delete_stmt(DoorEventDefault, 1, has_value=True)
     monkeypatch.setattr(
         Room,
@@ -568,11 +568,11 @@ def test_shortcuts_validation_returning_and_versioned_ops(monkeypatch: pytest.Mo
     )
     assert sc.prepare_get_query(Room.number, "101", search_path=None)[:2] == (Room, "number")
     monkeypatch.setattr(SecurityDeskLog, "__pg_table__", "")
-    with pytest.raises(pgd.QueryBuildError, match=r"concrete pg\.Table column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"concrete pg\.Table column"):
         sc.prepare_get_query(SecurityDeskLog.shift_code, "A", search_path=None)
 
     assert sc.build_insert_stmt(Region(region_id=1, code="EU", name="Europe")) is not None
-    with pytest.raises(pgd.QueryBuildError, match="expects a Table instance or Create DTO"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="expects a Table instance or Create DTO"):
         sc.build_insert_stmt(123)
     g_create = pgd.Create(Guest, email="dumbo@dorm.org", first_name="Dumbo", last_name="Pachyderm")
     assert sc.build_insert_stmt(g_create, into=_GuestNamedTuple) is not None
@@ -586,22 +586,22 @@ def test_shortcuts_validation_returning_and_versioned_ops(monkeypatch: pytest.Mo
     for fn, exc_cls, pat in (
         (
             lambda: sc.build_versioned_update_stmt(guest, pgd.Patch(Guest, peanut_points=20)),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "optimistic_lock=True",
         ),
         (
             lambda: sc.build_versioned_update_stmt(note, patch),
-            pgd.OptimisticLockError,
+            pgd.errors.OptimisticLockError,
             "without a hydrated xmin",
         ),
         (
             lambda: sc.build_versioned_delete_stmt(guest),
-            pgd.SchemaLintError,
+            pgd.errors.SchemaLintError,
             "optimistic_lock=True",
         ),
         (
             lambda: sc.build_versioned_delete_stmt(note),
-            pgd.OptimisticLockError,
+            pgd.errors.OptimisticLockError,
             "without a hydrated xmin",
         ),
     ):

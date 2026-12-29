@@ -160,7 +160,7 @@ async def exercise_tenant_isolation(pool: pgd.Pool, lis_id: int, opo_id: int) ->
                     FrontDeskNote(dormitory_id=opo_id, message="Sneaky cross-tenant note")
                 )
             )
-    except pgd.PostgresError as err:
+    except pgd.errors.PostgresError as err:
         print(f"cross-tenant insert blocked by RLS: sqlstate={err.sqlstate}")
         # => cross-tenant insert blocked by RLS: sqlstate=42501
 ```
@@ -219,7 +219,7 @@ async def tenant_safe_rate_plans(pool: pgd.Pool, lis_id: int, opo_id: int) -> No
     summer = await pool.one(pgd.insert(StayQuote).values(quote(lis_plan)).returning(StayQuote))
     try:
         await pool.execute(pgd.insert(StayQuote).values(quote(opo_plan)))
-    except pgd.ForeignKeyViolationError:
+    except pgd.errors.ForeignKeyViolationError:
         print("Lisbon cannot quote Porto's plan")
         # => Lisbon cannot quote Porto's plan
 

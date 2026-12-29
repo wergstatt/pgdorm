@@ -178,7 +178,7 @@ async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Ro
     # Maya's stale `xmin` is rejected cleanly with OptimisticLockError instead of clobbering Oskar.
     try:
         await pool.update_versioned(maya_stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
-    except pgd.OptimisticLockError:
+    except pgd.errors.OptimisticLockError:
         fresh = await pool.one(
             pgd.select(FrontDeskNote).where(
                 FrontDeskNote.front_desk_note_id == note.front_desk_note_id
@@ -193,7 +193,7 @@ async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Ro
 
 async def table_locks_with_timeout(pool: pgd.Pool, guest: Guest) -> None:
     # Acquire a deterministic, timeout-guarded table lock fused with the query + COMMIT in 1 RTT.
-    assert issubclass(pgd.TransactionTimeoutError, pgd.WireTimeoutError)
+    assert issubclass(pgd.errors.TransactionTimeoutError, pgd.errors.WireTimeoutError)
     async with (
         pool.transaction(pgd.TxOptions(timeout=timedelta(seconds=5))) as tx,
         tx.pipeline(commit=True) as pipe,

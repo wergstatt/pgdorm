@@ -133,19 +133,19 @@ async def test_one_one_or_none_and_json_one_record_probe_on_cardinality_errors(
     q_js_many = pgd.select(Guest).where(Guest.peanut_points > 10).tag("safety.card_js_many")
 
     with sql_coverage() as cov:
-        with pytest.raises(pgd.NoResultError):
+        with pytest.raises(pgd.errors.NoResultError):
             await dorm_db.one(q_one_miss)
-        with pytest.raises(pgd.MultipleResultsError):
+        with pytest.raises(pgd.errors.MultipleResultsError):
             await dorm_db.one(q_one_many)
-        with pytest.raises(pgd.MultipleResultsError):
+        with pytest.raises(pgd.errors.MultipleResultsError):
             await dorm_db.one_or_none(q_opt_many)
-        with pytest.raises(pgd.NoResultError):
+        with pytest.raises(pgd.errors.NoResultError):
             await dorm_db.json_one(q_jc_miss, mode=pgd.enums.JsonMode.CLIENT)
-        with pytest.raises(pgd.MultipleResultsError):
+        with pytest.raises(pgd.errors.MultipleResultsError):
             await dorm_db.json_one(q_jc_many, mode=pgd.enums.JsonMode.CLIENT)
-        with pytest.raises(pgd.NoResultError):
+        with pytest.raises(pgd.errors.NoResultError):
             await dorm_db.json_one(q_js_miss, mode=pgd.enums.JsonMode.SERVER)
-        with pytest.raises(pgd.MultipleResultsError):
+        with pytest.raises(pgd.errors.MultipleResultsError):
             await dorm_db.json_one(q_js_many, mode=pgd.enums.JsonMode.SERVER)
 
     report = cov.report()

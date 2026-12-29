@@ -34,7 +34,7 @@ def test_new_uuidv7_stdlib_monotonic() -> None:
 @pytest.mark.unit
 def test_ir_validator_exports_and_temporal_type_aliases() -> None:
     assert pgd.InfixOp("=", returns=bool).symbol == "="
-    with pytest.raises(pgd.SchemaLintError, match="operator"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="operator"):
         pgd.InfixOp("invalid op", returns=bool)
 
     idx_ok = pgd.Index(Region.code, with_={"fillfactor": 80, "fastupdate": True, "mode": "fast"})
@@ -43,11 +43,11 @@ def test_ir_validator_exports_and_temporal_type_aliases() -> None:
         "fastupdate": "true",
         "mode": "'fast'",
     }
-    with pytest.raises(pgd.SchemaLintError, match="storage parameter"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="storage parameter"):
         pgd.Index(Region.code, with_={"Bad-Key": "1"})
 
     assert pgd.CustomType("vector(1536)").pg_type == "vector(1536)"
-    with pytest.raises(pgd.SchemaLintError, match="type"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="type"):
         pgd.CustomType("not;valid")
 
     assert PgType.parse("time without time zone").canonical == "time"

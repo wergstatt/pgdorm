@@ -55,7 +55,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
                     max_guests=4,
                 )
             )
-            with pytest.raises(pgd.CheckViolationError):
+            with pytest.raises(pgd.errors.CheckViolationError):
                 await dorm_db.insert(
                     Room(
                         dormitory_id=dorm.dormitory_id,
@@ -78,7 +78,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     with sql_coverage() as cov_ex:
         await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=True))
         await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=False))
-        with pytest.raises(pgd.ExclusionViolationError):
+        with pytest.raises(pgd.errors.ExclusionViolationError):
             await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=True))
     ex_entries = [
         q for q in cov_ex.report().queries if (q.op_tag or "").startswith("schema_exclude:")
@@ -94,7 +94,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     scoped = pg_db.as_role(APP_ROLE, local_settings={CURRENT_TENANT: ws1.workspace_id})
     with sql_coverage() as cov_rls:
         await scoped.insert(Document(workspace_id=ws1.workspace_id, is_public=True, title="OK"))
-        with pytest.raises(pgd.InsufficientPrivilegeError):
+        with pytest.raises(pgd.errors.InsufficientPrivilegeError):
             await scoped.insert(
                 Document(workspace_id=ws2.workspace_id, is_public=False, title="Denied")
             )
@@ -143,7 +143,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
         )
     with sql_coverage() as cov_gen:
         assert len(await pg_db.all(pgd.select(variants_mod.Step2.Room))) == 2
-        with pytest.raises(pgd.PostgresError):
+        with pytest.raises(pgd.errors.PostgresError):
             await pg_db.json(
                 pgd.select(variants_mod.Step2.Room).where(
                     (variants_mod.Step2.Room.max_weight_kg / pgd.lit(0)) > 0

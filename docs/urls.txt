@@ -1017,6 +1017,7 @@
 /reference/errors-and-linters/#errors-linters
 /reference/errors-and-linters/#master-sqlstate-retryability-matrix
 /reference/errors-and-linters/#client-linter-errors
+/reference/errors-and-linters/#errors
 /reference/errors-and-linters/#pgdormerror
 /reference/errors-and-linters/#schemalinterror
 /reference/errors-and-linters/#joinlinterror

@@ -585,7 +585,9 @@ def test_server_json_returning_secrets_aliases_write_with_and_sanitized_op_tag()
         pgd.cte("c", pgd.select(Room).columns(Room.room_id)),
         query=pgd.delete(Room).where(Room.room_id == 1),
     )
-    with pytest.raises(pgd.QueryBuildError, match="requires a SELECT query or DML with returning"):
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match="requires a SELECT query or DML with returning"
+    ):
         pgd.compile(wwq_bad).wrap_server_json(single=False)
 
     # 3. Sanitized op_tag (containing /* or whitespace) relocates cleanly outside _pgdorm_j

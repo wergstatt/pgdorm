@@ -416,7 +416,7 @@ WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2);
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> After `evolve_schema_online` finishes, try updating Jumbo's badge with `tusk_span_cm=-5`. Watch PostgreSQL's newly validated `ck__guest__tusk_positive` constraint reject it with `pgd.CheckViolationError`.
+> After `evolve_schema_online` finishes, try updating Jumbo's badge with `tusk_span_cm=-5`. Watch PostgreSQL's newly validated `ck__guest__tusk_positive` constraint reject it with `pgd.errors.CheckViolationError`.
 
 > [!TIP]
 > **🏗️ Want the full 8-chapter migration story?**

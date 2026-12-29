@@ -167,7 +167,7 @@ def test_set_comment_op_validation_refs_deps_and_compilation() -> None:
         SetComment(table=Guest, comment="")
     with pytest.raises(ValueError, match="NUL bytes"):
         SetComment(table=Guest, column=Guest.email, comment="bad\0text")
-    with pytest.raises(pgd.SchemaLintError, match="does not belong"):
+    with pytest.raises(pgd.errors.SchemaLintError, match="does not belong"):
         SetComment(table=Room, column=Guest.email, comment="wrong owner")
 
 

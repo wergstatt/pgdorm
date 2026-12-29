@@ -238,9 +238,9 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
     assert_type(ins_many_dto, pgt.InsertMany[Guest])
     assert "EXCLUDED" in pgd.compile(ins_many_dto).sql
 
-    with pytest.raises(pgd.QueryBuildError, match="does not belong"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not belong"):
         pgd.update(Guest).set(Region.name.to("wrong"))  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.QueryBuildError, match="does not belong"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="does not belong"):
         pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             Region.name.to(StageGuestFeed.first_name)  # ty: ignore[invalid-argument-type]
         )
@@ -251,7 +251,7 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
         .when_matched_update(Guest.first_name.to("renamed"))
     )
     assert "first_name = $1" in pgd.compile(mrg_expr).sql
-    with pytest.raises(pgd.QueryBuildError, match="requires a source column"):
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires a source column"):
         pgd.merge(Guest).using(StageGuestFeed).on(Guest.email).when_matched_update(
             Guest.first_name.to(pgd.UNSET)
         )

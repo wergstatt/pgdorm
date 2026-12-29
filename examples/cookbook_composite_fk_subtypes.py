@@ -223,7 +223,7 @@ async def verify_db_enforced_exclusivity(
                 )
             )
         )
-    except pgd.ForeignKeyViolationError:
+    except pgd.errors.ForeignKeyViolationError:
         print("wrong subtype blocked by composite FK: ForeignKeyViolationError")
         # => wrong subtype blocked by composite FK: ForeignKeyViolationError
 
@@ -233,7 +233,7 @@ async def verify_db_enforced_exclusivity(
             .set(concierge_entry_type_id=ConciergeEntryType.SHUTTLE)
             .where(ConciergeEntry.concierge_entry_id == incident_entry.concierge_entry_id)
         )
-    except pgd.ForeignKeyViolationError:
+    except pgd.errors.ForeignKeyViolationError:
         print("parent type mutation blocked by composite FK: ForeignKeyViolationError")
         # => parent type mutation blocked by composite FK: ForeignKeyViolationError
 
@@ -247,7 +247,7 @@ async def verify_db_enforced_exclusivity(
                 )
             )
         )
-    except pgd.UniqueViolationError:
+    except pgd.errors.UniqueViolationError:
         print("duplicate 1:1 extension blocked by composite UNIQUE: UniqueViolationError")
         # => duplicate 1:1 extension blocked by composite UNIQUE: UniqueViolationError
 
