@@ -96,7 +96,7 @@ class BookingM2mDetail(BaseModel):
 
 LeadGuest = Guest.alias("lead")
 
-_NESTED_M2M_STMT = (
+_PREP_NESTED_M2M = pgd.prepare(
     pgd.select(Booking)
     .join(LeadGuest, via=Booking.guest_id)
     .join(RoomAssignment)
@@ -113,11 +113,40 @@ _NESTED_M2M_STMT = (
     .into(BookingM2mDetail)
 )
 
-_LATEST_TARIFF_STMT = (
+_PREP_LATEST_TARIFF = pgd.prepare(
     pgd.select(TariffQuote)
     .distinct(TariffQuote.site_num)
     .order_by(TariffQuote.site_num.asc(), TariffQuote.effective_at.desc())
 )
+
+_PREP_AUDIT_SELECT = pgd.prepare(
+    pgd.select(AuditEnvelope)
+    .where((AuditEnvelope.source == "desk") & (AuditEnvelope.severity >= 3))
+    .order_by(AuditEnvelope.audit_envelope_id.asc())
+)
+
+
+@cache
+def _prep_claim_job(limit: int) -> Any:
+    next_tasks = pgd.cte(
+        "next_tasks",
+        pgd.select(JobTask)
+        .columns(JobTask.job_task_id)
+        .where((JobTask.queue_name == pgd.param("queue", str)) & (JobTask.state_code == 0))
+        .order_by(JobTask.job_task_id.asc())
+        .limit(limit)
+        .for_update(skip_locked=True),
+    )
+    return pgd.prepare(
+        pgd.with_(
+            next_tasks,
+            query=pgd.update(JobTask)
+            .from_(next_tasks)
+            .set(claimed_by=pgd.param("worker", str), state_code=1)
+            .where(JobTask.job_task_id == next_tasks[JobTask.job_task_id])
+            .returning(JobTask.job_task_id, JobTask.payload),
+        )
+    )
 
 
 @cache
@@ -180,24 +209,7 @@ class PgdormNativeMixin:
         self, queue_name: str, worker_id: str, limit: int
     ) -> list[tuple[int, str]]:
         assert self._pool is not None
-        next_tasks = pgd.cte(
-            "next_tasks",
-            pgd.select(JobTask)
-            .columns(JobTask.job_task_id)
-            .where((JobTask.queue_name == queue_name) & (JobTask.state_code == 0))
-            .order_by(JobTask.job_task_id.asc())
-            .limit(limit)
-            .for_update(skip_locked=True),
-        )
-        stmt = pgd.with_(
-            next_tasks,
-            query=pgd.update(JobTask)
-            .from_(next_tasks)
-            .set(claimed_by=worker_id, state_code=1)
-            .where(JobTask.job_task_id == next_tasks[JobTask.job_task_id])
-            .returning(JobTask.job_task_id, JobTask.payload),
-        )
-        rows = await self._pool.all(stmt)
+        rows = await self._pool.all(_prep_claim_job(limit).bind(queue=queue_name, worker=worker_id))
         return [(int(tid), str(p)) for tid, p in rows]
 
     async def clear_booking_companions(self) -> None:
@@ -220,7 +232,7 @@ class PgdormNativeMixin:
 
     async def load_nested_m2m_bookings(self) -> Sequence[Any]:
         assert self._pool is not None
-        return await self._pool.all(_NESTED_M2M_STMT)
+        return await self._pool.all(_PREP_NESTED_M2M.bind())
 
     async def clear_tariff_data(self) -> None:
         assert self._pool is not None
@@ -232,7 +244,7 @@ class PgdormNativeMixin:
 
     async def query_latest_tariffs(self) -> Sequence[Any]:
         assert self._pool is not None
-        return await self._pool.all(_LATEST_TARIFF_STMT)
+        return await self._pool.all(_PREP_LATEST_TARIFF.bind())
 
     async def list_feed_item_ids(self) -> list[int]:
         from bench.adapters.pgdorm_adapter import RateFeed
@@ -306,8 +318,4 @@ class PgdormNativeMixin:
     async def rich_types_roundtrip(self, rows: list[AuditEnvelopeInput]) -> Sequence[Any]:
         assert self._pool is not None
         await self._pool.copy_in(AuditEnvelope, rows, by_name=True)
-        return await self._pool.all(
-            pgd.select(AuditEnvelope)
-            .where((AuditEnvelope.source == "desk") & (AuditEnvelope.severity >= 3))
-            .order_by(AuditEnvelope.audit_envelope_id.asc())
-        )
+        return await self._pool.all(_PREP_AUDIT_SELECT.bind())

@@ -139,8 +139,8 @@ _BOOKINGS_WITH_CHARGES_STMT = (
     )
     .order_by(CheckoutBooking.checkout_booking_id.asc())
 )
-_NESTED_JSON_BOOKINGS_STMT = _BOOKINGS_WITH_CHARGES_STMT.into(_BookingNestedOut)
-_MERGE_FEED_STMT = (
+_PREP_NESTED_JSON_BOOKINGS = pgd.prepare(_BOOKINGS_WITH_CHARGES_STMT.into(_BookingNestedOut))
+_PREP_MERGE_FEED = pgd.prepare(
     pgd.merge(RateFeed)
     .using(StageRateFeed)
     .on(RateFeed.sku)
@@ -152,6 +152,19 @@ _MERGE_FEED_STMT = (
         pgd.old(RateFeed.rate),
         pgd.new(RateFeed.rate),
     )
+)
+_PREP_IN_LOOKUP_EVENTS = pgd.prepare(
+    pgd.select(DoorEvent).where(DoorEvent.code.in_any(pgd.param("codes", list[int])))
+)
+_PREP_BULK_READ_EVENTS = pgd.prepare(pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()))
+_PREP_RLS_READ = pgd.prepare(
+    pgd.select(FrontDeskNote).order_by(FrontDeskNote.front_desk_note_id.asc())
+)
+_PREP_RLS_UPDATE = pgd.prepare(
+    pgd.update(FrontDeskNote)
+    .set(balance=FrontDeskNote.balance + pgd.param("delta", Decimal))
+    .where(FrontDeskNote.code == pgd.param("target_code", str))
+    .returning(FrontDeskNote.balance)
 )
 
 
@@ -257,12 +270,12 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
 
     async def in_lookup_events(self, codes: list[int]) -> int:
         assert self._pool is not None
-        rows = await self._pool.all(pgd.select(DoorEvent).where(DoorEvent.code.in_any(codes)))
+        rows = await self._pool.all(_PREP_IN_LOOKUP_EVENTS.bind(codes=codes))
         return len(rows)
 
     async def bulk_read_events(self) -> Sequence[Any]:
         assert self._pool is not None
-        return await self._pool.all(pgd.select(DoorEvent).order_by(DoorEvent.door_event_id.asc()))
+        return await self._pool.all(_PREP_BULK_READ_EVENTS.bind())
 
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
@@ -300,7 +313,7 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
                 feed,
                 pgd.StageOptions(by_name=True, index_on=(StageRateFeed.sku,), analyze=True),
             )
-            h_deltas = pipe.add(_MERGE_FEED_STMT)
+            h_deltas = pipe.add(_PREP_MERGE_FEED.bind())
         return [(str(a), str(sku), old, new) for a, sku, old, new in h_deltas.all()]
 
     async def clear_tenant_items(self) -> None:
@@ -323,18 +336,11 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
             ) as tx,
             tx.pipeline(commit=True) as pipe,
         ):
-            h_rows = pipe.add(
-                pgd.select(FrontDeskNote).order_by(FrontDeskNote.front_desk_note_id.asc())
-            )
-            h_upd = pipe.add(
-                pgd.update(FrontDeskNote)
-                .set(balance=FrontDeskNote.balance + delta)
-                .where(FrontDeskNote.code == target_code)
-                .returning(FrontDeskNote.balance)
-            )
+            h_rows = pipe.add(_PREP_RLS_READ.bind())
+            h_upd = pipe.add(_PREP_RLS_UPDATE.bind(delta=delta, target_code=target_code))
         (new_bal,) = h_upd.one()
         return len(h_rows.all()), Decimal(new_bal)
 
     async def nested_json_bookings(self) -> bytes:
         assert self._pool is not None
-        return await self._pool.json(_NESTED_JSON_BOOKINGS_STMT)
+        return await self._pool.json(_PREP_NESTED_JSON_BOOKINGS.bind())

@@ -70,6 +70,31 @@ _PREP_WF_TIER = pgd.prepare(
     .set(loyalty_tier_id=pgd.param("tier", int))
     .where(Guest.guest_id == pgd.param("gid", int))
 )
+_PREP_ESC_BOOKING = pgd.prepare(
+    pgd.select(Booking).where(Booking.booking_id == pgd.param("bid", int))
+)
+_PREP_ESC_ASSIGN = pgd.prepare(
+    pgd.select(RoomAssignment).where(RoomAssignment.booking_id == pgd.param("bid", int))
+)
+_PREP_ESC_ROOM = pgd.prepare(pgd.select(Room).where(Room.room_id == pgd.param("rid", int)))
+_PREP_ESC_DORM = pgd.prepare(
+    pgd.select(Dormitory).where(Dormitory.dormitory_id == pgd.param("did", int))
+)
+_PREP_ESC_REGION = pgd.prepare(
+    pgd.select(Region).where(Region.region_id == pgd.param("reg_id", int))
+)
+_PREP_ESC_CHARGE = pgd.prepare(
+    lambda bid, desc, amount: (
+        pgd.insert(Charge)
+        .values(Charge(booking_id=bid, description=desc, amount=amount))
+        .returning(Charge.charge_id)
+    )
+)
+_PREP_ESC_STATUS = pgd.prepare(
+    pgd.update(Booking)
+    .set(status_id=pgd.param("status_id", int))
+    .where(Booking.booking_id == pgd.param("bid", int))
+)
 
 
 class PgdormWorkflowMixin:
@@ -197,34 +222,20 @@ class PgdormWorkflowMixin:
         assert self._pool is not None
         async with self._pool.transaction() as tx:
             # 5 strictly data-dependent hops — each query needs the FK from the previous row.
-            bk = await tx.one(pgd.select(Booking).where(Booking.booking_id == booking_id))
-            asn = await tx.one(
-                pgd.select(RoomAssignment).where(RoomAssignment.booking_id == bk.booking_id)
-            )
-            room = await tx.one(pgd.select(Room).where(Room.room_id == asn.room_id))
-            dorm = await tx.one(
-                pgd.select(Dormitory).where(Dormitory.dormitory_id == room.dormitory_id)
-            )
-            region = await tx.one(pgd.select(Region).where(Region.region_id == dorm.region_id))
+            bk = await tx.one(_PREP_ESC_BOOKING.bind(bid=booking_id))
+            asn = await tx.one(_PREP_ESC_ASSIGN.bind(bid=bk.booking_id))
+            room = await tx.one(_PREP_ESC_ROOM.bind(rid=asn.room_id))
+            dorm = await tx.one(_PREP_ESC_DORM.bind(did=room.dormitory_id))
+            region = await tx.one(_PREP_ESC_REGION.bind(reg_id=dorm.region_id))
             surcharge, new_status = compute_escalation_decision(
                 region_code=region.code, floor=room.floor, nights=bk.nights
             )
             # Final write wave: INSERT escalation charge + UPDATE booking status + COMMIT (1 RTT).
             async with tx.pipeline(commit=True) as pipe:
                 h_ch = pipe.add(
-                    pgd.insert(Charge)
-                    .values(
-                        Charge(
-                            booking_id=booking_id,
-                            description=f"escalation:{region.code}",
-                            amount=surcharge,
-                        )
+                    _PREP_ESC_CHARGE.bind(
+                        bid=booking_id, desc=f"escalation:{region.code}", amount=surcharge
                     )
-                    .returning(Charge.charge_id)
                 )
-                pipe.add(
-                    pgd.update(Booking)
-                    .set(status_id=new_status)
-                    .where(Booking.booking_id == booking_id)
-                )
+                pipe.add(_PREP_ESC_STATUS.bind(status_id=new_status, bid=booking_id))
         return h_ch.one()[0], surcharge, new_status

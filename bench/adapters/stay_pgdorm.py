@@ -249,34 +249,13 @@ class PgdormStayMixin:
 
     async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
         assert self._pool is not None
-        cards = await self._pool.all(
-            pgd.select(Booking)
-            .join(Guest)
-            .join(RoomAssignment)
-            .join(Room)
-            .join(Dormitory)
-            .join(Region)
-            .where(
-                (Booking.status_id == int(BookingStatus.CONFIRMED))
-                & Region.code.in_any(list(region_codes))
-            )
-            .order_by(Booking.booking_id.asc())
-            .into(BookingCard)
-        )
+        cards = await self._pool.all(_PREP_DEEP_BOOKINGS.bind(codes=list(region_codes)))
         if not cards:
             return []
         bk_ids = [c.booking_id for c in cards]
         async with self._pool.pipeline() as pipe:
-            ch_f = pipe.add(
-                pgd.select(Charge)
-                .where(Charge.booking_id.in_any(bk_ids))
-                .order_by(Charge.charge_id.asc())
-            )
-            pm_f = pipe.add(
-                pgd.select(Payment)
-                .where(Payment.booking_id.in_any(bk_ids))
-                .order_by(Payment.payment_id.asc())
-            )
+            ch_f = pipe.add(_PREP_DEEP_CHARGES.bind(bk_ids=bk_ids))
+            pm_f = pipe.add(_PREP_DEEP_PAYMENTS.bind(bk_ids=bk_ids))
         charges_by_bk: dict[int, list[Charge]] = {}
         for ch in ch_f.all():
             charges_by_bk.setdefault(ch.booking_id, []).append(ch)
@@ -322,3 +301,27 @@ class PgdormStayMixin:
 
 
 _PREP_GUEST = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)))
+_PREP_DEEP_BOOKINGS = pgd.prepare(
+    pgd.select(Booking)
+    .join(Guest)
+    .join(RoomAssignment)
+    .join(Room)
+    .join(Dormitory)
+    .join(Region)
+    .where(
+        (Booking.status_id == int(BookingStatus.CONFIRMED))
+        & Region.code.in_any(pgd.param("codes", list[str]))
+    )
+    .order_by(Booking.booking_id.asc())
+    .into(BookingCard)
+)
+_PREP_DEEP_CHARGES = pgd.prepare(
+    pgd.select(Charge)
+    .where(Charge.booking_id.in_any(pgd.param("bk_ids", list[int])))
+    .order_by(Charge.charge_id.asc())
+)
+_PREP_DEEP_PAYMENTS = pgd.prepare(
+    pgd.select(Payment)
+    .where(Payment.booking_id.in_any(pgd.param("bk_ids", list[int])))
+    .order_by(Payment.payment_id.asc())
+)
