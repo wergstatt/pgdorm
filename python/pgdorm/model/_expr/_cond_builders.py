@@ -6,7 +6,7 @@ from typing import overload
 from pgdorm._compat import TypeForm
 from pgdorm.model._expr._ast import CaseNode, ExprNode, FuncNode
 from pgdorm.model._expr._errors import QueryBuildError
-from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, ValueExpr
+from pgdorm.model._expr._expr import BoolPredicate, BoundExpr, Expr, ExprBase, NamedExpr, ValueExpr
 from pgdorm.model._expr._expr_base import coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import reject_setting, to_expr_node
 from pgdorm.model._expr._setting import ParamRef, SlotBinder
@@ -42,11 +42,17 @@ def _has_typed_expr_sibling(values: Sequence[object]) -> str | None:
     return None
 
 
-def _infer_sibling_binder(values: Sequence[object]) -> SlotBinder | None:
+def _infer_sibling_source(
+    values: Sequence[object],
+) -> tuple[ExprBase | None, SlotBinder | None]:
     for v in values:
-        if isinstance(v, ExprBase) and (b := v._col_slot_binder()) is not None:
-            return b
-    return None
+        if isinstance(v, ExprBase):
+            if v._source_col is not None:
+                return v._source_col, v._col_slot_binder()
+            if (b := v._col_slot_binder()) is not None:
+                src = None if isinstance(v, (NamedExpr, BoundExpr)) else v
+                return src, b
+    return None, None
 
 
 @overload
@@ -80,7 +86,7 @@ def case(
         explicit_pg = pg_type if isinstance(pg_type, str) else resolve_pg_type(pg_type).pg_type
     expr_sibling = _has_typed_expr_sibling(results)
     bind_sibling = explicit_pg or _infer_sibling_pg_type(results)
-    sib_binder = _infer_sibling_binder(results)
+    sib_src, sib_binder = _infer_sibling_source(results)
     when_nodes: list[tuple[ExprNode, ExprNode]] = []
     binders: list[tuple[str, SlotBinder]] = []
     for cond, val in whens:
@@ -100,11 +106,16 @@ def case(
         and not any(isinstance(v, ParamRef) for v in results)
     ):
         out_pg = out_pg.removeprefix("custom:")
-    return Expr(
-        CaseNode(whens=tuple(when_nodes), else_expr=else_node),
-        pg_type=out_pg,
-        slot_binders=tuple(binders),
-    )
+    node = CaseNode(whens=tuple(when_nodes), else_expr=else_node)
+    if sib_src is not None or sib_binder is not None:
+        return BoundExpr(
+            node,
+            pg_type=out_pg,
+            slot_binders=tuple(binders),
+            source_col=sib_src,
+            col_binder=sib_binder,
+        )
+    return Expr(node, pg_type=out_pg, slot_binders=tuple(binders))
 
 
 def _variadic_sibling_func(
@@ -117,16 +128,23 @@ def _variadic_sibling_func(
         reject_setting(a)
     expr_sibling = _has_typed_expr_sibling(args)
     bind_sibling = _infer_sibling_pg_type(args)
-    sib_binder = _infer_sibling_binder(args)
+    sib_src, sib_binder = _infer_sibling_source(args)
     nodes: list[ExprNode] = []
     binders: list[tuple[str, SlotBinder]] = []
     for a in args:
         n, b = to_expr_node(a, expected_pg_type=bind_sibling, col_binder=sib_binder)
         nodes.append(n)
         binders.extend(b)
-    return Expr(
-        FuncNode(name=name, args=tuple(nodes)), pg_type=expr_sibling, slot_binders=tuple(binders)
-    )
+    node = FuncNode(name=name, args=tuple(nodes))
+    if sib_src is not None or sib_binder is not None:
+        return BoundExpr(
+            node,
+            pg_type=expr_sibling,
+            slot_binders=tuple(binders),
+            source_col=sib_src,
+            col_binder=sib_binder,
+        )
+    return Expr(node, pg_type=expr_sibling, slot_binders=tuple(binders))
 
 
 @overload

@@ -439,6 +439,18 @@ def build_array_slice_node(
     )
 
 
+def unwrap_array_elem_binder(col_binder: SlotBinder | None) -> SlotBinder | None:
+    """Extract the element-level `SlotBinder` from an array column's `SlotBinder`."""
+    if col_binder is None:
+        return None
+    dec = col_binder.type_decorator
+    if isinstance(dec, _ArrayDecorator):
+        return SlotBinder(type_decorator=dec._elem)
+    if col_binder.elementwise:
+        return SlotBinder(fn=col_binder.fn, type_decorator=dec, elementwise=False)
+    return None
+
+
 def build_array_mut_node(
     fn_name: str,
     lhs: ExprNode,
@@ -452,12 +464,7 @@ def build_array_mut_node(
         rnode, b = _coerce_array_cat_rhs(args[0], lhs_pg_type, col_binder=col_binder)
         return FuncNode(name="array_cat", args=(lhs, rnode)), lhs_pg_type, b
     elem_ty = lhs_pg_type[:-2] if lhs_pg_type else None
-    elem_dec = (
-        col_binder.type_decorator._elem
-        if col_binder is not None and isinstance(col_binder.type_decorator, _ArrayDecorator)
-        else None
-    )
-    elem_binder = SlotBinder(type_decorator=elem_dec) if elem_dec is not None else None
+    elem_binder = unwrap_array_elem_binder(col_binder)
     coerced: list[ExprNode] = []
     binders: list[tuple[str, SlotBinder]] = []
     for arg in args:

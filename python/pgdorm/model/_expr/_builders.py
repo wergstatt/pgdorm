@@ -65,8 +65,7 @@ _BUILDER_GRAMMAR_KEYWORDS: dict[str, str] = {
         "use pg.extract(ExtractField.<FIELD>, expr) instead."
     ),
     "cast": (
-        "Cannot call SQL grammar keyword 'cast' via pg.func(); "
-        "use pg.cast(expr, target) instead."
+        "Cannot call SQL grammar keyword 'cast' via pg.func(); use pg.cast(expr, target) instead."
     ),
 }
 _SPECIAL_GRAMMAR_ONLY_KEYWORDS = frozenset(

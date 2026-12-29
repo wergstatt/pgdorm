@@ -79,6 +79,8 @@ class ExprBase:
     _pg_type: str | None
     _slot_binders: _Binders
     _is_null_lit: bool
+    _source_col: ExprBase | None = None
+    _col_binder: SlotBinder | None = None
 
     def _as_expr_node(self) -> _a.ExprNode:
         raise NotImplementedError
@@ -91,7 +93,9 @@ class ExprBase:
         return self._as_expr_node()
 
     def _col_slot_binder(self) -> SlotBinder | None:
-        return None
+        if self._col_binder is not None:
+            return self._col_binder
+        return None if self._source_col is None else self._source_col._col_slot_binder()
 
     def to_ddl_sql(self) -> str:
         return _ds.to_ddl_sql(self._as_expr_node())

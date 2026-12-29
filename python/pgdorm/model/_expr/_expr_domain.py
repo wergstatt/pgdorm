@@ -48,6 +48,7 @@ from pgdorm.model._expr._expr_ops import (
     reject_setting,
     resolve_cast_target,
     to_expr_node,
+    unwrap_array_elem_binder,
 )
 from pgdorm.model._expr._idents import validate_collation
 from pgdorm.model._expr._op_specs import OP_SPECS, check_op_receiver, check_receiver
@@ -277,12 +278,20 @@ def arr_slice(expr: _ExprLike, lower: object, upper: object) -> _NodeTyBinders:
     return build_array_slice_node(expr._as_expr_node(), expr._pg_type, lower, upper)
 
 
-def arr_getitem(expr: _ExprLike, key: object) -> _NodeTyBinders:
+def arr_elem_binder(expr: _ExprLike) -> SlotBinder | None:
+    return unwrap_array_elem_binder(expr._col_slot_binder())
+
+
+def arr_getitem(
+    expr: _ExprLike, key: object
+) -> tuple[ExprNode, str | None, _Binders, SlotBinder | None]:
     if isinstance(key, slice):
         if key.step is not None:
             raise QueryBuildError("PostgreSQL array slices do not support a step value")
-        return arr_slice(expr, key.start, key.stop)
-    return arr_get(expr, key)
+        n, ty, b = arr_slice(expr, key.start, key.stop)
+        return n, ty, b, expr._col_slot_binder()
+    n, ty, b = arr_get(expr, key)
+    return n, ty, b, arr_elem_binder(expr)
 
 
 def infix_op[R](expr: _ExprLike, operator: InfixOp[R], other: object) -> _NodeTyBinders:
