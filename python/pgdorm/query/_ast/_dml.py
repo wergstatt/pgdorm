@@ -270,7 +270,7 @@ def update[T: Table](table: type[T] | Patch[T]) -> Update[T]:
     return Update(table=tbl)
 
 
-def delete[T](table: type[T]) -> Delete[T]:
+def delete[T: Table](table: type[T]) -> Delete[T]:
     tbl = _check_writable_table(table, op="DELETE")
     return Delete(table=tbl)
 

@@ -199,7 +199,10 @@ from pgdorm.model._expr._setting import SlotBinder as SlotBinder
 from pgdorm.model._expr._setting import TypeDecorator as TypeDecorator
 from pgdorm.model._expr._setting import UntypedParamRef as UntypedParamRef
 from pgdorm.model._expr._setting import WindowFrame as WindowFrame
+from pgdorm.model._expr._table_meta import ScopeSource as ScopeSource
 from pgdorm.model._expr._table_meta import TableMetaBase as TableMetaBase
+from pgdorm.model._expr._table_meta import scope_entry_of as scope_entry_of
+from pgdorm.model._expr._table_meta import table_scope_for as table_scope_for
 from pgdorm.model._expr._table_meta import try_table_meta as try_table_meta
 from pgdorm.model._expr._types import ResolvedType as ResolvedType
 from pgdorm.model._expr._types import infer_scalar_pg_type as infer_scalar_pg_type

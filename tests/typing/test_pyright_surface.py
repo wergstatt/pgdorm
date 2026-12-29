@@ -105,6 +105,22 @@ class MemberResponse(BaseModel):
     points: int
 
 
+class PerGroup(pgd.Shape):
+    grp: Col[str]
+    n: Col[int]
+    top: Col[int | None]
+
+
+class SeriesVal(pgd.Shape):
+    val: Col[int]
+    ord: Col[int]
+
+
+class DeletedMemberShape(pgd.Shape):
+    member_id: Col[int]
+    bonus: Col[int | None]
+
+
 def check_pyright_surface() -> None:
     req_uid = uuid4()
     opt_uid = uuid4()
@@ -288,6 +304,54 @@ def check_pyright_surface() -> None:
     cte = pgd.cte("top_members", pgd.select(Member).columns(Member.member_id, Member.points))
     assert_type(cte.col("points", int), pgt.NamedExpr[int])
 
+    # Typed pgd.Shape across CTEs, lateral subqueries, and select_from_func
+    per_group_q = (
+        pgd.select(Member)
+        .columns(
+            Member.display_name.alias("grp"),
+            pgd.fn.count().alias("n"),
+            pgd.fn.max(Member.points).alias("top"),
+        )
+        .group_by(Member.display_name)
+    )
+    per_group = pgd.cte(PerGroup, per_group_q)
+    assert_type(per_group, pgt.Cte)
+    q_shape_cte = (
+        pgd.select(per_group).columns(PerGroup.grp, PerGroup.n, PerGroup.top).where(PerGroup.n > 1)
+    )
+    assert_type(q_shape_cte, pgt.Select[tuple[str, int, int | None]])
+
+    other_pg = PerGroup.alias("other_group")
+    assert_type(other_pg, pgt.ShapeAlias)
+    c_other_pg = pgd.cte(other_pg, per_group_q)
+    assert_type(c_other_pg[PerGroup.top], pgt.NamedExpr[int | None])
+
+    w_shape_cte = pgd.cte(
+        DeletedMemberShape,
+        pgd.delete(Member).where(Member.member_id == 1).returning(Member.member_id, Member.bonus),
+    )
+    assert_type(w_shape_cte, pgt.WriteCte)
+
+    lat_pg = pgd.lateral(
+        per_group_q.where(Member.organization_id == Organization.organization_id),
+        PerGroup,
+    )
+    assert_type(lat_pg, pgt.LateralSubquery)
+    q_shape_lat = (
+        pgd.select(Organization)
+        .join_lateral(lat_pg)
+        .columns(PerGroup.grp, PerGroup.n, PerGroup.top)
+    )
+    assert_type(q_shape_lat, pgt.Select[tuple[str, int, int | None]])
+
+    fn_shape = pgd.select_from_func(
+        pgd.func("generate_series", 1, 5, returns=int),
+        SeriesVal,
+        with_ordinality=True,
+    )
+    assert_type(fn_shape, pgt.FuncSelect[pgt.ResultRow])
+    assert_type(fn_shape.columns(SeriesVal.val, SeriesVal.ord), pgt.Select[tuple[int, int]])
+
     def _min_points(q: pgt.Select[Member], floor: int) -> pgt.Select[Member]:
         return q.where(Member.points > floor)
 
@@ -382,6 +446,21 @@ async def check_end_to_end_table_to_endpoint(
         )
     )
     assert_type(await pool.all(q_member_tuples), list[tuple[int, str, int, str]])
+
+    per_group_live = pgd.cte(
+        PerGroup,
+        pgd.select(Member)
+        .columns(
+            Member.display_name.alias("grp"),
+            pgd.fn.count().alias("n"),
+            pgd.fn.max(Member.points).alias("top"),
+        )
+        .group_by(Member.display_name),
+    )
+    assert_type(
+        await pool.all(pgd.select(per_group_live).columns(PerGroup.grp, PerGroup.n, PerGroup.top)),
+        list[tuple[str, int, int | None]],
+    )
 
     q_member_dto = (
         pgd.select(Member)

@@ -8,18 +8,26 @@ from pgdorm._compat import frozendict
 from pgdorm.enums import SetOpKind
 from pgdorm.model import (
     AliasedExpr,
+    AnyShape,
     ColBase,
     ExprBase,
     NamedExpr,
     OrderSpec,
+    PgType,
     QueryBuildError,
+    ShapeAlias,
+    ShapeInfo,
+    ShapeMeta,
     Table,
     TypeTable,
+    is_concrete_shape,
 )
 from pgdorm.query._ast._proj_infer import (
     ProjectedEntry,
     clean_explicit_cte_names,
     explicit_col_map,
+    infer_returning_nullability,
+    infer_select_nullability,
     item_projected_entry,
     returning_projected_entries,
     source_projected_entries,
@@ -35,6 +43,7 @@ from pgdorm.query._ast._sources import (
     SelectLike,
     StmtChildren,
     WriteCte,
+    _pg_types_compatible,
     _SeqScanMixin,
     _T_co,
     as_select_like,
@@ -78,26 +87,76 @@ def infer_projected_types(query: Executable[object]) -> tuple[str, ...]:
     return tuple(pg_t for _, pg_t, _ in _raw_projected_entries(query))
 
 
-def infer_projected_meta(
-    query: Executable[object], *, explicit_names: Sequence[str] = ()
-) -> tuple[frozendict[str, str], frozendict[str, ColBase]]:
-    """Infer `({col_name: pg_type}, {col_name: ColBase})` for a CTE or LATERAL query body."""
-    raw = _raw_projected_entries(query)
-    if explicit_names:
-        cleaned = clean_explicit_cte_names(explicit_names)
-        if raw and len(cleaned) != len(raw):
-            raise QueryBuildError(
-                f"CTE declares {len(cleaned)} explicit column(s) but query projects {len(raw)}"
-            )
-        if not raw:
-            return frozendict((c, "text") for c in cleaned), frozendict()
-        pairs = list(zip(cleaned, raw, strict=True))
-        return (
-            frozendict((c, pg_t) for c, (_, pg_t, _) in pairs),
-            frozendict((c, col) for c, (_, _, col) in pairs if col is not None),
+def _combine_setop_null(op: SetOpKind, ln: bool | None, rn: bool | None) -> bool | None:
+    if op in (SetOpKind.EXCEPT, SetOpKind.EXCEPT_ALL):
+        return ln
+    if op in (SetOpKind.INTERSECT, SetOpKind.INTERSECT_ALL):
+        if ln is False or rn is False:
+            return False
+        return True if (ln is True and rn is True) else None
+    if ln is True or rn is True:
+        return True
+    return False if (ln is False and rn is False) else None
+
+
+def infer_query_nullability(query: Executable[object]) -> list[bool | None]:
+    """Return ordered `bool | None` nullability flags for a query's projection."""
+    if (sel := as_select_like(query)) is not None:
+        return infer_select_nullability(sel)
+    if isinstance(query, SetOp):
+        left_n = infer_query_nullability(query.left)
+        right_n = infer_query_nullability(query.right)
+        if len(left_n) != len(right_n):
+            return [None] * len(left_n)
+        return [
+            _combine_setop_null(query.op, ln, rn) for ln, rn in zip(left_n, right_n, strict=True)
+        ]
+    if isinstance(query, (WithQuery, WriteWithQuery)):
+        return infer_query_nullability(query.query)
+    if isinstance(query, Returning):
+        return infer_returning_nullability(type(query.stmt).__name__, query.returning_items)
+    return []
+
+
+def _explicit_projected_meta_with_nulls(
+    raw: list[ProjectedEntry],
+    nulls_list: list[bool | None],
+    explicit_names: Sequence[str],
+) -> tuple[frozendict[str, str], frozendict[str, ColBase], frozendict[str, bool | None]]:
+    cleaned = clean_explicit_cte_names(explicit_names)
+    if raw and len(cleaned) != len(raw):
+        raise QueryBuildError(
+            f"CTE declares {len(cleaned)} explicit column(s) but query projects {len(raw)}"
         )
-    out, defs_out = {}, {}
-    for cname, pg_t, col in raw:
+    if not raw:
+        return (
+            frozendict((c, "text") for c in cleaned),
+            frozendict(),
+            frozendict((c, None) for c in cleaned),
+        )
+    triples = [
+        (c, raw[i][1], raw[i][2], nulls_list[i] if i < len(nulls_list) else None)
+        for i, c in enumerate(cleaned)
+    ]
+    return (
+        frozendict((c, pg_t) for c, pg_t, _, _ in triples),
+        frozendict((c, col) for c, _, col, _ in triples if col is not None),
+        frozendict((c, is_n) for c, _, _, is_n in triples),
+    )
+
+
+def infer_projected_meta_with_nulls(
+    query: Executable[object], *, explicit_names: Sequence[str] = ()
+) -> tuple[frozendict[str, str], frozendict[str, ColBase], frozendict[str, bool | None]]:
+    """Infer `({col_name: pg_type}, {col_name: ColBase}, {col_name: nullable})` for a query."""
+    raw = _raw_projected_entries(query)
+    nulls_list = infer_query_nullability(query)
+    if explicit_names:
+        return _explicit_projected_meta_with_nulls(raw, nulls_list, explicit_names)
+    out: dict[str, str] = {}
+    defs_out: dict[str, ColBase] = {}
+    nulls_out: dict[str, bool | None] = {}
+    for idx, (cname, pg_t, col) in enumerate(raw):
         if cname is None:
             continue
         if cname in out:
@@ -105,7 +164,68 @@ def infer_projected_meta(
         out[cname] = pg_t
         if col is not None:
             defs_out[cname] = col
-    return frozendict(out), frozendict(defs_out)
+        nulls_out[cname] = nulls_list[idx] if idx < len(nulls_list) else None
+    return frozendict(out), frozendict(defs_out), frozendict(nulls_out)
+
+
+def infer_projected_meta(
+    query: Executable[object], *, explicit_names: Sequence[str] = ()
+) -> tuple[frozendict[str, str], frozendict[str, ColBase]]:
+    """Infer `({col_name: pg_type}, {col_name: ColBase})` for a CTE or LATERAL query body."""
+    proj, defs, _ = infer_projected_meta_with_nulls(query, explicit_names=explicit_names)
+    return proj, defs
+
+
+def _check_shape_col_match(
+    col: ColBase,
+    proj_cols: frozendict[str, str],
+    proj_nulls: frozendict[str, bool | None],
+) -> str | None:
+    cname = col.name
+    if cname not in proj_cols:
+        return f"{cname}: {col.pg_type}, but the query returns no such column"
+    actual_pg = proj_cols[cname]
+    actual_norm = PgType.parse(actual_pg).canonical
+    exp_norm = PgType.parse(col.pg_type).canonical
+    if not _pg_types_compatible(actual_norm, exp_norm):
+        return f"{cname}: {col.pg_type}, but the query returns {actual_pg}"
+    if not col.nullable and proj_nulls.get(cname) is True:
+        return f"{cname}: declared non-nullable Col, but the query can return NULL (use | None)"
+    return None
+
+
+def validate_shape_against_query(
+    shape: AnyShape,
+    query: Executable[object],
+    *,
+    source_label: str,
+) -> ShapeInfo:
+    """Validate that `shape`'s column names, PG types, and nullability match `query`."""
+    if not is_concrete_shape(shape):
+        raise QueryBuildError(
+            f"{source_label} expects a concrete pgd.Shape subclass or alias, got {shape!r}"
+        )
+    s_info = ShapeInfo.of(shape)
+    cls_label = s_info.shape_cls.__name__ if s_info.shape_cls is not None else s_info.name
+    raw = _raw_projected_entries(query)
+    proj_cols, _, proj_nulls = infer_projected_meta_with_nulls(query)
+    problems = [
+        f"column #{idx + 1} ({pg_t}) has no name (add .alias(...))"
+        for idx, (cname, pg_t, _) in enumerate(raw)
+        if cname is None
+    ]
+    for cname in s_info.column_order:
+        err = _check_shape_col_match(s_info.columns[cname], proj_cols, proj_nulls)
+        if err is not None:
+            problems.append(err)
+    for qname, qpg in proj_cols.items():
+        if qname not in s_info.columns:
+            problems.append(f"{qname}: returned by query ({qpg}), but not declared on {cls_label}")
+    if problems:
+        raise QueryBuildError(
+            f"{cls_label} does not match {source_label} {s_info.name!r}: {'; '.join(problems)}"
+        )
+    return s_info
 
 
 def infer_projected_cols(
@@ -310,7 +430,7 @@ class WriteWithQuery(_SeqScanMixin, Executable[_T_co], Generic[_T_co]):  # noqa:
 
 @overload
 def cte(
-    name: str,
+    name: str | AnyShape,
     query: ReadQuery[object],
     *,
     columns: Sequence[str] = (),
@@ -320,7 +440,7 @@ def cte(
 
 @overload
 def cte(
-    name: str,
+    name: str | AnyShape,
     query: Executable[object],
     *,
     columns: Sequence[str] = (),
@@ -328,42 +448,85 @@ def cte(
 ) -> WriteCte: ...
 
 
+def _resolve_cte_name_and_shape(
+    name: object, columns: Sequence[str], *, fn_name: str
+) -> tuple[str, tuple[str, ...], AnyShape | None]:
+    col_names = tuple(columns)
+    if isinstance(name, (ShapeMeta, ShapeAlias)):
+        if not is_concrete_shape(name):
+            raise QueryBuildError(
+                f"{fn_name}() expects a concrete pgd.Shape subclass or alias, got {name!r}"
+            )
+        if col_names:
+            raise QueryBuildError(
+                f"{fn_name}() with a pgd.Shape cannot specify columns=; "
+                "declare columns on the Shape class"
+            )
+        return ShapeInfo.of(name).name, (), name
+    if not isinstance(name, str) or not name.strip():
+        raise QueryBuildError(f"{fn_name}() requires a non-empty CTE name or pgd.Shape")
+    return name.strip(), col_names, None
+
+
+def _shape_cte_meta(
+    s_info: ShapeInfo,
+) -> tuple[frozendict[str, str], frozendict[str, ColBase], frozendict[str, bool | None]]:
+    return (
+        frozendict((c, col.pg_type) for c, col in s_info.columns.items()),
+        frozendict(s_info.columns),
+        frozendict((c, col.nullable) for c, col in s_info.columns.items()),
+    )
+
+
 def cte(
-    name: str,
+    name: str | AnyShape,
     query: Executable[object],
     *,
     columns: Sequence[str] = (),
     materialized: bool | None = None,
 ) -> Cte | WriteCte:
-    """Define a named read CTE or writable data-modifying CTE (requiring `RETURNING`)."""
-    if not isinstance(name, str) or not name.strip():
-        raise QueryBuildError("cte() requires a non-empty CTE name")
-    clean = name.strip()
-    col_names = tuple(columns)
+    """Define a named or `pgd.Shape`-typed read CTE or writable data-modifying CTE."""
+    clean, col_names, shape = _resolve_cte_name_and_shape(name, columns, fn_name="cte")
     if isinstance(query, (WithQuery, WriteWithQuery)):
         raise QueryBuildError("cte() does not support nesting a WithQuery directly")
     if isinstance(query, ReadQuery):
-        proj, col_defs = infer_projected_meta(query, explicit_names=col_names)
+        if shape is not None:
+            s_info = validate_shape_against_query(shape, query, source_label="CTE")
+            proj, col_defs, proj_nulls = _shape_cte_meta(s_info)
+        else:
+            proj, col_defs, proj_nulls = infer_projected_meta_with_nulls(
+                query, explicit_names=col_names
+            )
         return Cte(
             name=clean,
             query=query,
             columns=col_names,
             materialized=materialized,
+            shape=shape,
             _projected_cols=proj,
             _projected_col_defs=col_defs,
+            _projected_nulls=proj_nulls,
         )
     if isinstance(query, Executable):
         if not isinstance(query, Returning) or not query.returning_items:
             raise QueryBuildError(
                 f"Writable CTE '{clean}' must include a non-empty .returning(...) clause"
             )
-        proj, col_defs = infer_projected_meta(query, explicit_names=col_names)
+        if shape is not None:
+            s_info = validate_shape_against_query(shape, query, source_label="CTE")
+            proj, col_defs, proj_nulls = _shape_cte_meta(s_info)
+        else:
+            proj, col_defs, proj_nulls = infer_projected_meta_with_nulls(
+                query, explicit_names=col_names
+            )
         return WriteCte(
             name=clean,
             query=query,
             columns=col_names,
+            shape=shape,
             _projected_cols=proj,
             _projected_col_defs=col_defs,
+            _projected_nulls=proj_nulls,
         )
     raise TypeError(
         f"cte() expects a Select, SetOp, or Returning DML query, got {type(query).__name__}"
@@ -409,7 +572,7 @@ def _validate_rec_search_cycle(
 
 
 def recursive_cte(
-    name: str,
+    name: str | AnyShape,
     base: ReadQuery[object],
     step: Callable[[CteRef], ReadQuery[object]],
     *,
@@ -419,18 +582,29 @@ def recursive_cte(
     cycle: CycleClause | None = None,
 ) -> RecursiveCte:
     """Define a `WITH RECURSIVE` CTE with optional PG 14+ `SEARCH` and `CYCLE` clauses."""
-    if not isinstance(name, str) or not name.strip():
-        raise QueryBuildError("recursive_cte() requires a non-empty CTE name")
-    clean = name.strip()
-    col_names = tuple(columns)
-    base_proj, base_col_defs = infer_projected_meta(base, explicit_names=col_names)
+    clean, col_names, shape = _resolve_cte_name_and_shape(name, columns, fn_name="recursive_cte")
+    if shape is not None:
+        s_info = validate_shape_against_query(shape, base, source_label="recursive CTE base")
+        base_proj, base_col_defs, base_nulls = _shape_cte_meta(s_info)
+    else:
+        base_proj, base_col_defs, base_nulls = infer_projected_meta_with_nulls(
+            base, explicit_names=col_names
+        )
     proj = _validate_rec_search_cycle(base_proj, search, cycle)
-    ref = CteRef(name=clean, _projected_cols=base_proj, _projected_col_defs=base_col_defs)
+    ref = CteRef(
+        name=clean,
+        shape=shape,
+        _projected_cols=base_proj,
+        _projected_col_defs=base_col_defs,
+        _projected_nulls=base_nulls,
+    )
     step_q = step(ref)
     if not isinstance(step_q, ReadQuery):
         raise TypeError(
             f"recursive_cte() step must return a ReadQuery, got {type(step_q).__name__}"
         )
+    if shape is not None:
+        validate_shape_against_query(shape, step_q, source_label="recursive CTE step")
     return RecursiveCte(
         name=clean,
         base=base,
@@ -439,8 +613,10 @@ def recursive_cte(
         union_all=union_all,
         search=search,
         cycle=cycle,
+        shape=shape,
         _projected_cols=frozendict(proj),
         _projected_col_defs=base_col_defs,
+        _projected_nulls=base_nulls,
     )
 
 

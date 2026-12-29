@@ -92,10 +92,11 @@ def check_merge_value_source(
         return
     ctx = context.removeprefix("Merge.")
     if (
-        isinstance(value, NamedExpr)
+        isinstance(value, (NamedExpr, ColBase))
         and src_cte_name is not None
         and isinstance(value.node, ColNode)
         and value.node.table == src_cte_name
+        and not (isinstance(value, ColBase) and value.owner is table)
     ):
         raise QueryBuildError(f"{ctx} cannot reference source column '{src_cte_name}.{value.name}'")
     if (

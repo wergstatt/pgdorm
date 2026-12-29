@@ -19,6 +19,7 @@ from typing import (
 from pgdorm._compat import disjoint_base, frozendict
 from pgdorm.model import (
     AliasedExpr,
+    AnyShape,
     ColBase,
     ColNode,
     ExprBase,
@@ -27,6 +28,9 @@ from pgdorm.model import (
     OrderSpec,
     PgType,
     QueryBuildError,
+    ShapeAlias,
+    ShapeInfo,
+    ShapeMeta,
     Table,
     TableAlias,
     TableMeta,
@@ -181,6 +185,14 @@ class SelectLike(Protocol):
     def source(self) -> SelectSource | None: ...
     @property
     def joins(self) -> tuple[object, ...]: ...
+    @property
+    def laterals(self) -> tuple[object, ...]: ...
+    @property
+    def asof_joins(self) -> tuple[object, ...]: ...
+    @property
+    def knn_joins(self) -> tuple[object, ...]: ...
+    @property
+    def group_by_items(self) -> tuple[object, ...]: ...
 
 
 def as_select_like(obj: object) -> SelectLike | None:
@@ -227,11 +239,13 @@ def unwrap_table_cls(obj: object) -> type[Table | TypeTable]:
 
 
 def source_alias_name(obj: object) -> str:
-    """Return the SQL alias / qualifier name of a table, alias, CTE, unnest, lateral, or func."""
+    """Return the SQL alias or qualifier name of a table, alias, shape, CTE, unnest, or func."""
     if isinstance(obj, (TableAlias, TypeTableAlias)):
         return obj.__pg_alias__
     if isinstance(obj, (TableMeta, TypeTableMeta)):
         return obj.__pg_meta__.table or obj.__name__.lower()
+    if isinstance(obj, (ShapeMeta, ShapeAlias)):
+        return ShapeInfo.of(obj).name
     if isinstance(obj, (Cte, WriteCte, RecursiveCte, CteRef)):
         return obj.name
     if isinstance(obj, (UnnestSource, LateralSource, FuncSource)):
@@ -247,6 +261,8 @@ class FuncSource:
     alias_name: str
     column_defs: tuple[tuple[str, str], ...] = ()
     with_ordinality: bool = False
+    shape: AnyShape | None = None
+    _projected_col_defs: frozendict[str, ColBase] = frozendict()
 
     @overload
     def col[T](self, name: str, py_type: type[T]) -> NamedExpr[T]: ...
@@ -282,6 +298,7 @@ class FuncSource:
             ColNode(table=self.alias_name, name=clean, pg_type=pg_t),
             name=clean,
             pg_type=pg_t,
+            source_col=self._projected_col_defs.get(clean),
         )
 
 
@@ -305,12 +322,19 @@ class LateralSource:
 
     query: ReadQuery[object]
     alias_name: str
+    shape: AnyShape | None = None
     _projected_cols: frozendict[str, str] = frozendict()
     _projected_col_defs: frozendict[str, ColBase] = frozendict()
+    _projected_nulls: frozendict[str, bool | None] = frozendict()
 
     def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T]) -> NamedExpr[T]:
         col_name, col_pg_type = _extract_cte_lookup_key(col, owner=f"LATERAL '{self.alias_name}'")
-        resolved = self._projected_cols.get(col_name, col_pg_type or "text")
+        if self.shape is not None:
+            resolved = _check_cte_col_compat(
+                self.alias_name, self._projected_cols, col_name, col_pg_type, kind="LATERAL"
+            )
+        else:
+            resolved = self._projected_cols.get(col_name, col_pg_type or "text")
         return NamedExpr(
             ColNode(table=self.alias_name, name=col_name, pg_type=resolved),
             name=col_name,
@@ -327,14 +351,21 @@ class LateralSource:
     def col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
         if not isinstance(name, str) or not name.strip():
             raise QueryBuildError("lateral.col() requires a non-empty column name")
-        pg_t = self._projected_cols.get(name)
+        clean = name.strip()
+        if self.shape is not None and clean not in self._projected_cols:
+            valid = ", ".join(self._projected_cols)
+            raise QueryBuildError(
+                f"Unknown column {clean!r} on LateralSource '{self.alias_name}'; "
+                f"valid columns: {valid}"
+            )
+        pg_t = self._projected_cols.get(clean)
         if pg_t is None:
             pg_t = resolve_pg_type(py_type).pg_type if py_type is not object else "text"
         return NamedExpr(
-            ColNode(table=self.alias_name, name=name, pg_type=pg_t),
-            name=name,
+            ColNode(table=self.alias_name, name=clean, pg_type=pg_t),
+            name=clean,
             pg_type=pg_t,
-            source_col=self._projected_col_defs.get(name),
+            source_col=self._projected_col_defs.get(clean),
         )
 
 
@@ -354,16 +385,18 @@ def _check_cte_col_compat(
     projected: Mapping[str, str],
     col_name: str,
     expected_pg_type: str | None,
+    *,
+    kind: str = "CTE",
 ) -> str:
     if projected and col_name not in projected:
-        raise QueryBuildError(f"Column {col_name!r} is not projected by CTE '{cte_name}'")
+        raise QueryBuildError(f"Column {col_name!r} is not projected by {kind} '{cte_name}'")
     actual_pg = projected.get(col_name, expected_pg_type or "text")
     if expected_pg_type and col_name in projected:
         actual_norm = PgType.parse(actual_pg).canonical
         exp_norm = PgType.parse(expected_pg_type).canonical
         if not _pg_types_compatible(actual_norm, exp_norm):
             raise QueryBuildError(
-                f"CTE '{cte_name}' column {col_name!r} has type {actual_pg!r}, "
+                f"{kind} '{cte_name}' column {col_name!r} has type {actual_pg!r}, "
                 f"incompatible with key type {expected_pg_type!r}"
             )
     return actual_pg
@@ -434,8 +467,10 @@ class CteRef(_CteLookupMixin):
     """Self-reference handle passed to `recursive_cte` step builders."""
 
     name: str
+    shape: AnyShape | None = None
     _projected_cols: frozendict[str, str] = frozendict()
     _projected_col_defs: frozendict[str, ColBase] = frozendict()
+    _projected_nulls: frozendict[str, bool | None] = frozendict()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -446,8 +481,10 @@ class Cte(_CteLookupMixin):
     query: ReadQuery[object]
     columns: tuple[str, ...] = ()
     materialized: bool | None = None
+    shape: AnyShape | None = None
     _projected_cols: frozendict[str, str] = frozendict()
     _projected_col_defs: frozendict[str, ColBase] = frozendict()
+    _projected_nulls: frozendict[str, bool | None] = frozendict()
 
     @property
     def search_col(self) -> NamedExpr[str]:
@@ -469,8 +506,10 @@ class WriteCte(_CteLookupMixin):
     name: str
     query: Executable[object]
     columns: tuple[str, ...] = ()
+    shape: AnyShape | None = None
     _projected_cols: frozendict[str, str] = frozendict()
     _projected_col_defs: frozendict[str, ColBase] = frozendict()
+    _projected_nulls: frozendict[str, bool | None] = frozendict()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -484,8 +523,10 @@ class RecursiveCte(_CteLookupMixin):
     union_all: bool = True
     search: SearchClause | None = None
     cycle: CycleClause | None = None
+    shape: AnyShape | None = None
     _projected_cols: frozendict[str, str] = frozendict()
     _projected_col_defs: frozendict[str, ColBase] = frozendict()
+    _projected_nulls: frozendict[str, bool | None] = frozendict()
 
     @property
     def recursive(self) -> bool:

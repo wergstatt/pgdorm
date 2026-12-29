@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pgdorm as pgd
 from pgdorm import typing as pgt
+from pgdorm.migrate import MigrationApp
 from pgdorm.testing import RollbackTestDB
 from tests.test_support.dorm import (
     BankTransfer,
@@ -233,6 +234,21 @@ async def check_compile_fail_guardrails(
     await rb.get(Guest.email, 123)  # ty: ignore[no-matching-overload]
     _bad_inc_bare = pgd.select(Region).include(Room)  # ty: ignore[invalid-argument-type]
     _bad_inc_child = pgd.include(Region).include(Room)  # ty: ignore[invalid-argument-type]
+
+    # 28. pgd.Shape is NOT a Table: typos, instantiation, Registry, DDL, MigrationApp, and DML fail
+    class StatsShape(pgd.Shape):
+        grp: pgd.Col[str]
+        n: pgd.Col[int]
+        top: pgd.Col[int | None]
+
+    _bad_shape_col = StatsShape.nn  # ty: ignore[missing-attribute]
+    _bad_shape_inst = StatsShape()  # ty: ignore[missing-argument]
+    _bad_shape_reg = pgd.Registry(StatsShape)  # ty: ignore[invalid-argument-type]
+    await pool.create_all(StatsShape)  # ty: ignore[invalid-argument-type]
+    _bad_shape_mig = MigrationApp(tables=StatsShape, schema="desk")  # ty: ignore[invalid-argument-type]
+    _bad_shape_ins = pgd.insert(StatsShape)  # ty: ignore[no-matching-overload]
+    _bad_shape_upd = pgd.update(StatsShape)  # ty: ignore[invalid-argument-type]
+    _bad_shape_del = pgd.delete(StatsShape)  # ty: ignore[invalid-argument-type]
 
 
 def check_domain_operator_receiver_errors() -> None:

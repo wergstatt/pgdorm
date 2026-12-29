@@ -15,6 +15,12 @@ from pgdorm.model._schema._meta import alias as alias
 from pgdorm.model._schema._registry import FrozenRegistry as FrozenRegistry
 from pgdorm.model._schema._registry import Registry as Registry
 from pgdorm.model._schema._registry import RegistryItem as RegistryItem
+from pgdorm.model._schema._shape import AnyShape as AnyShape
+from pgdorm.model._schema._shape import Shape as Shape
+from pgdorm.model._schema._shape import ShapeAlias as ShapeAlias
+from pgdorm.model._schema._shape import ShapeInfo as ShapeInfo
+from pgdorm.model._schema._shape import ShapeMeta as ShapeMeta
+from pgdorm.model._schema._shape import is_concrete_shape as is_concrete_shape
 from pgdorm.model._schema._type_table import TypeTable as TypeTable
 from pgdorm.model._schema._type_table import TypeTableAlias as TypeTableAlias
 from pgdorm.model._schema._type_table import TypeTableMeta as TypeTableMeta

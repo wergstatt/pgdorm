@@ -121,7 +121,20 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
     _t_policy: type[pgt.PolicyCmd] = pgt.PolicyCmd
     _t_rpipe: type[pgt.ReadPipeline] = pgt.ReadPipeline
     _t_setting: type[pgt.Setting[int]] = pgt.Setting
-    _ = (_t_aliased, _t_bound, _t_named, _t_policy, _t_rpipe, _t_setting)
+    _t_shape: type[pgt.Shape] = pgd.Shape
+    _t_shape_alias: type[pgt.ShapeAlias] = pgt.ShapeAlias
+    _t_shape_meta: type[pgt.ShapeMeta] = pgt.ShapeMeta
+    _ = (
+        _t_aliased,
+        _t_bound,
+        _t_named,
+        _t_policy,
+        _t_rpipe,
+        _t_setting,
+        _t_shape,
+        _t_shape_alias,
+        _t_shape_meta,
+    )
 
     dorm_id_setting: pgt.Setting[int] = pgd.setting("app.dormitory_id", int)
     role_setting: pgt.Setting[str] = pgd.setting("app.role", str)

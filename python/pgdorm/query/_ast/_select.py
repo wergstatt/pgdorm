@@ -10,7 +10,9 @@ from pgdorm.enums import (
     SetOpKind,
 )
 from pgdorm.model import (
+    UNSET,
     AliasedExpr,
+    AnyShape,
     BoolPredicate,
     ColBase,
     ColNode,
@@ -24,8 +26,11 @@ from pgdorm.model import (
     ParamRef,
     QueryBuildError,
     Setting,
+    ShapeAlias,
+    ShapeMeta,
     TableAlias,
     TypeTableAlias,
+    UnsetType,
     UntypedParamRef,
     ValueExpr,
     coerce_bool_predicate,
@@ -52,6 +57,7 @@ from pgdorm.query._ast._select_ops import (
     ResultRow,
     func_select_col,
     multi_arg_select_error,
+    resolve_func_source_into,
     resolve_select_except_cols,
     validate_select_from_func_args,
 )
@@ -78,13 +84,9 @@ from pgdorm.query._clauses import (
     GroupByItem,
     NestedIncludeSlot,
     RowLock,
-    extract_row_model_field_specs,
-    resolve_model_field_key,
-    validate_into_model_cls,
     validate_limit_args,
     validate_non_negative_bigint,
     validate_reason,
-    wrap_flat_into_target,
 )
 
 
@@ -500,28 +502,8 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
 
     def into[M](self, model_cls: type[M]) -> Select[M]:
         if isinstance(self.source, FuncSource) and not self.explicit_columns:
-            cls = validate_into_model_cls(model_cls)
-            field_specs = extract_row_model_field_specs(cls)
-            alias = self.source.alias_name
-            def_types = dict(self.source.column_defs)
-            if self.source.with_ordinality:
-                def_types.setdefault("ord", "int8")
-            keys = tuple(
-                resolve_model_field_key(fs, def_types) or fs.primary_key for fs in field_specs
-            )
-            cols = tuple(
-                NamedExpr(
-                    ColNode(table=alias, name=k, pg_type=def_types.get(k, "text")),
-                    name=k,
-                    pg_type=def_types.get(k, "text"),
-                )
-                for k in keys
-            )
-            return retype_replace(
-                self,
-                explicit_columns=cols,
-                into_target=wrap_flat_into_target(cls, dict.fromkeys(keys)),
-            )
+            cols, flat_target = resolve_func_source_into(self.source, model_cls)
+            return retype_replace(self, explicit_columns=cols, into_target=flat_target)
         target, proj_cols, inc_slots = resolve_select_into(
             model_cls,
             self.source,
@@ -597,6 +579,13 @@ def select(  # noqa: UP047
         return Select(source=source)
     if is_concrete_table(source):
         return Select(source=source)
+    if isinstance(source, (ShapeMeta, ShapeAlias)):
+        sname = source.__name__
+        raise QueryBuildError(
+            f"select() cannot query pgd.Shape '{sname}' directly; bind it to a query with "
+            f"pgd.cte({sname}, ...), pgd.lateral(..., {sname}), or "
+            f"pgd.select_from_func(..., {sname})"
+        )
     raise QueryBuildError(f"select() expects a Table, Cte, or UnnestSource, got {source!r}")
 
 
@@ -653,19 +642,42 @@ def select_expr(*exprs: object) -> Select[Any]:  # typing-boundary: dynamic expr
     return Select(source=None, explicit_columns=tuple(exprs))
 
 
+@overload
+def select_from_func(
+    func_expr: ExprBase,
+    shape: AnyShape,
+    *,
+    with_ordinality: bool = False,
+) -> FuncSelect[ResultRow]: ...
+
+
+@overload
 def select_from_func(
     func_expr: ExprBase,
     *,
     alias: str = "f",
     columns: Sequence[tuple[str, type[object] | str]] = (),
     with_ordinality: bool = False,
+) -> FuncSelect[ResultRow]: ...
+
+
+def select_from_func(
+    func_expr: ExprBase,
+    shape: AnyShape | None = None,
+    *,
+    alias: str | UnsetType = UNSET,
+    columns: Sequence[tuple[str, type[object] | str]] = (),
+    with_ordinality: bool = False,
 ) -> FuncSelect[ResultRow]:
     """Start a `SELECT ... FROM func(...) AS alias` set-returning function query.
 
-    When `with_ordinality=True`, PostgreSQL appends a 1-based `int8` position column
-    named `ord` (included in default projections and accessible via `.col("ord")`).
+    Pass a `pgd.Shape` subclass (or `Shape.alias(...)`) to derive the function alias and
+    typed column definitions automatically, or pass `alias=` / `columns=`. When
+    `with_ordinality=True`, PostgreSQL appends a 1-based `int8` position column named `ord`
+    (included in default projections and accessible via `.col("ord")` or a trailing `ord`
+    column on the `Shape`).
     """
-    src = validate_select_from_func_args(func_expr, alias, columns, with_ordinality)
+    src = validate_select_from_func_args(func_expr, alias, columns, with_ordinality, shape=shape)
     return FuncSelect(source=src)
 
 

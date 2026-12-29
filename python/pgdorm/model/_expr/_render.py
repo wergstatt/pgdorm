@@ -48,6 +48,7 @@ from pgdorm.model._expr._lit_fmt import format_lit_node
 from pgdorm.model._expr._op_specs import BINOP_PREC, NON_ASSOC_BINOPS, Prec
 from pgdorm.model._expr._pg_values import PgType
 from pgdorm.model._expr._setting import ParamRefBase, WindowFrame
+from pgdorm.model._expr._table_meta import ScopeSource, table_scope_for
 
 FRAME_BOUND_SQL: dict[FrameBoundKind, str] = {
     FrameBoundKind.UNBOUNDED_PRECEDING: "UNBOUNDED PRECEDING",
@@ -119,12 +120,10 @@ POLICY_MODE = replace(
 
 
 def maybe_paren(sql: str, my_prec: int, parent_prec: int) -> str:
-    """Parenthesize `sql` when its precedence is strictly lower than `parent_prec`."""
     return f"({sql})" if my_prec < parent_prec else sql
 
 
 def indent_sql(sql: str, spaces: int = 2) -> str:
-    """Indent every non-empty line of `sql` by `spaces` spaces."""
     pad = " " * spaces
     return "\n".join(f"{pad}{line}" if line else "" for line in sql.splitlines())
 
@@ -227,26 +226,27 @@ class ExprRenderCtx:
         self.table_scope = {**prev, **entries} if prev is not None else dict(entries)
         return prev
 
+    def push_sources_scope(self, *sources: ScopeSource) -> dict[str, str | None] | None:
+        """Layer typed Table/Shape/CTE/lateral/func sources onto `table_scope`."""
+        return self.push_table_scope(table_scope_for(*sources))
+
     def emit_literal(self, node: LitNode) -> str:
-        """Render a non-inline `LitNode` (inline SQL by default; overridden for `$N` binding)."""
         return format_lit_node(node)
 
     def emit_param(self, node: ParamNode) -> str:
-        """Render a `ParamNode` (forbidden by default; overridden by `SqlWriter`)."""
         _ = node
         raise ValueError(self.mode.param_error)
 
     def render_subquery(
-        self,
-        node: ExistsNode | InSubqueryNode | SubqueryNode,
-        *,
-        exists_mode: bool,
+        self, node: ExistsNode | InSubqueryNode | SubqueryNode, *, exists_mode: bool
     ) -> str:
         """Render a subquery payload (policy SQL by default; overridden by `SqlWriter`)."""
         _ = exists_mode
-        if node.policy_sql is not None:
-            return node.policy_sql
-        return _compile_subquery_for_policy(node.payload)[0]
+        return (
+            node.policy_sql
+            if node.policy_sql is not None
+            else _compile_subquery_for_policy(node.payload)[0]
+        )
 
     def render_expr(
         self,
@@ -739,12 +739,10 @@ _DDL_CTX = ExprRenderCtx(mode=DDL_MODE)
 
 
 def to_ddl_sql(node: ExprNode) -> str:
-    """Compile an `ExprNode` to deterministic unqualified PostgreSQL DDL SQL."""
     return _DDL_CTX.render_expr(node)
 
 
 def to_policy_sql(node: ExprNode) -> str:
-    """Compile an `ExprNode` to deterministic PostgreSQL RLS policy SQL."""
     return ExprRenderCtx(mode=POLICY_MODE).render_expr(node)
 
 
