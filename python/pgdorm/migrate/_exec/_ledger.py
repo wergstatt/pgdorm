@@ -625,13 +625,18 @@ class MigrationLease:
         after_snapshot_hash: str | None = None,
         error_detail: str | None = None,
         duration_ms: int | None = None,
+        detail: str | None = None,
     ) -> MigrationRecord | None:
         if error_detail is not None:
             return await fail_migration(
                 pool, self.rec_id, error_detail=error_detail, duration_ms=duration_ms
             )
         return await complete_migration(
-            pool, self.rec_id, after_snapshot_hash=after_snapshot_hash, duration_ms=duration_ms
+            pool,
+            self.rec_id,
+            after_snapshot_hash=after_snapshot_hash,
+            duration_ms=duration_ms,
+            detail=detail,
         )
 
 

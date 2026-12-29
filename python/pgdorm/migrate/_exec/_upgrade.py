@@ -209,7 +209,7 @@ class _UpgradeChainCtx:
     type_tbls: tuple[type, ...]
     exp_exts: tuple[str, ...]
     pol: MigrationPolicy
-    failed_keys: frozenset[tuple[str, object]] = frozenset()
+    failed_keys: frozenset[str] = frozenset()
 
 
 async def _fetch_history_and_live_fks(
@@ -250,7 +250,7 @@ async def _fetch_history_and_live_fks(
     return history, live_fks
 
 
-def _failed_retry_keys(history: Sequence[MigrationRecord]) -> frozenset[tuple[str, object]]:
+def _failed_retry_keys(history: Sequence[MigrationRecord]) -> frozenset[str]:
     applied_ids = [
         r.migration_record_id
         for r in history
@@ -258,7 +258,7 @@ def _failed_retry_keys(history: Sequence[MigrationRecord]) -> frozenset[tuple[st
     ]
     min_id = max(applied_ids) if applied_ids else 0
     return frozenset(
-        (r.version, r.checksum)
+        r.version
         for r in history
         if r.migration_status_type_id == int(MigrationStatusEnum.FAILED)
         and r.migration_record_id > min_id
@@ -286,10 +286,8 @@ async def _apply_single_migration(
         pool, managed_schs, ops=mig.ops, primary_schema=chain.prim, check_live=False
     )
     already: Mapping[StepKey, int] = (
-        await find_already_applied_steps(
-            pool, target_schema=chain.prim, version=mig.version, checksum=mig.checksum
-        )
-        if (mig.version, mig.checksum) in chain.failed_keys
+        await find_already_applied_steps(pool, target_schema=chain.prim, version=mig.version)
+        if mig.version in chain.failed_keys
         else {}
     )
     if not already:

@@ -92,6 +92,7 @@ async def test_cancelled_task_and_double_cancellation_during_release_do_not_leak
         after_snapshot_hash: str | None = None,
         error_detail: str | None = None,
         duration_ms: int | None = None,
+        detail: str | None = None,
     ) -> Any:
         if error_detail is not None:
             release_entered.set()
@@ -102,6 +103,7 @@ async def test_cancelled_task_and_double_cancellation_during_release_do_not_leak
             after_snapshot_hash=after_snapshot_hash,
             error_detail=error_detail,
             duration_ms=duration_ms,
+            detail=detail,
         )
 
     monkeypatch.setattr(ledger_mod.MigrationLease, "release", _delayed_fail_release)

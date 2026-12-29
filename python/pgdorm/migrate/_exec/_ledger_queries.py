@@ -125,9 +125,10 @@ async def find_already_applied_steps(
     *,
     target_schema: str,
     version: str,
-    checksum: UUID,
+    checksum: UUID | None = None,
 ) -> dict[StepKey, int]:
     """Return per-step applied counts across prior FAILED attempts after latest APPLIED."""
+    del checksum
     applied = await latest_applied(pool, schema=target_schema)
     min_id = applied.migration_record_id if applied is not None else 0
     try:
@@ -137,7 +138,6 @@ async def find_already_applied_steps(
             .where(
                 MigrationRecord.target_schema == target_schema,
                 MigrationRecord.version == version,
-                MigrationRecord.checksum == checksum,
                 MigrationRecord.migration_status_type_id == MigrationStatusType.FAILED,
                 MigrationRecord.migration_record_id > min_id,
             )

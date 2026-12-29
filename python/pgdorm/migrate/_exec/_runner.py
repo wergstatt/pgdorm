@@ -213,6 +213,27 @@ def _build_after_hash_check(
     )
 
 
+def _format_orphaned_steps(
+    already_applied: Mapping[StepKey, int],
+    seen_steps: Mapping[StepKey, int],
+) -> str | None:
+    orphaned: list[str] = []
+    for key, count in already_applied.items():
+        missing = count - seen_steps.get(key, 0)
+        if missing > 0:
+            target = f" ({key.target_table})" if key.target_table else ""
+            sql_hint = f": {key.sql_text}" if key.sql_text else ""
+            orphaned.extend([f"{key.op_kind}{target}{sql_hint}"] * missing)
+    if not orphaned:
+        return None
+    msg = (
+        "Previously completed step(s) from a failed attempt are no longer in the "
+        f"migration and remain in the database: {'; '.join(orphaned)}"
+    )
+    _LOG.warning("%s", msg)
+    return msg
+
+
 async def _execute_step_groups(
     pool: Pool,
     plan: MigrationPlan,
@@ -223,7 +244,7 @@ async def _execute_step_groups(
     policy: MigrationPolicy,
     eff_managed: tuple[str, ...],
     ctx: PlanRunContext,
-) -> str | None:
+) -> tuple[str | None, str | None]:
     verified_after_hash: str | None = plan.after_snapshot_hash
     known_indexes = None if ctx.already_applied_steps else ctx.known_live_indexes
     seen_steps: dict[StepKey, int] = {}
@@ -260,7 +281,7 @@ async def _execute_step_groups(
                     known_indexes=known_indexes,
                 )
     hb.check_alive()
-    return verified_after_hash
+    return verified_after_hash, _format_orphaned_steps(ctx.already_applied_steps, seen_steps)
 
 
 async def _run_compiled_plan(
@@ -293,7 +314,7 @@ async def _run_compiled_plan(
     token = ACTIVE_MIGRATION_LEASE.set(lease)
     try:
         async with LeaseHeartbeat(pool, lease) as hb:
-            verified_after_hash = await _execute_step_groups(
+            verified_after_hash, orphaned_detail = await _execute_step_groups(
                 pool,
                 plan,
                 groups,
@@ -322,7 +343,9 @@ async def _run_compiled_plan(
         ACTIVE_MIGRATION_LEASE.reset(token)
 
     dur_ms = int((time.monotonic() - t_start) * 1000)
-    done = await lease.release(pool, after_snapshot_hash=after_hash, duration_ms=dur_ms)
+    done = await lease.release(
+        pool, after_snapshot_hash=after_hash, duration_ms=dur_ms, detail=orphaned_detail
+    )
     assert done is not None
     return done
 
