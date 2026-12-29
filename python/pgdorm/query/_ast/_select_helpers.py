@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from pgdorm.enums import JoinKind
+from pgdorm.enums import JoinKind, LateralJoinKind
 from pgdorm.model import (
     ColBase,
     CompareNode,
@@ -108,6 +108,52 @@ def _has_not_null_unique_key(tbl: type[Table | TypeTable], order_col_names: set[
     return False
 
 
+def outer_join_nullified_aliases(
+    source: object,
+    joins: Sequence[JoinSpec],
+    laterals: Sequence[LateralJoinSpec] = (),
+    asof_joins: Sequence[AsofJoinSpec] = (),
+    knn_joins: Sequence[KnnJoinSpec] = (),
+) -> frozenset[str]:
+    """Return relation aliases whose columns can become NULL due to outer joins."""
+    if source is None:
+        return frozenset()
+    seen_left: set[str] = {source_alias_name(source)}
+    nullified: set[str] = set()
+    for j in joins:
+        r_alias = source_alias_name(j.target)
+        if j.kind is JoinKind.LEFT:
+            nullified.add(r_alias)
+        elif j.kind is JoinKind.RIGHT:
+            nullified.update(seen_left)
+        elif j.kind is JoinKind.FULL:
+            nullified.update(seen_left)
+            nullified.add(r_alias)
+        seen_left.add(r_alias)
+    for lat in laterals:
+        if lat.kind is LateralJoinKind.LEFT:
+            nullified.add(lat.source.alias_name)
+    for af in asof_joins:
+        if af.kind is LateralJoinKind.LEFT:
+            nullified.add(source_alias_name(af.target))
+    for kn in knn_joins:
+        if kn.kind is LateralJoinKind.LEFT:
+            nullified.add(source_alias_name(kn.target))
+    return frozenset(nullified)
+
+
+def is_seek_col_nullable(col: ColBase, nullified_aliases: frozenset[str]) -> bool:
+    """Return True if `col` can be SQL NULL in this query (declared nullable or outer-joined)."""
+    if col.nullable:
+        return True
+    if not nullified_aliases:
+        return False
+    alias = col.table_alias
+    if alias is None and col.owner is not None:
+        alias = source_alias_name(col.owner)
+    return alias in nullified_aliases
+
+
 def _seek_available_tables(root: object, joins: Sequence[JoinSpec]) -> set[type[Table | TypeTable]]:
     tbls: set[type[Table | TypeTable]] = set()
     if is_concrete_table(root):
@@ -122,6 +168,7 @@ def _check_one_seek_col(
     avail_tables: set[type[Table | TypeTable]],
     spec: OrderSpec,
     val: object,
+    nullified_aliases: frozenset[str],
 ) -> None:
     if not isinstance(spec.expr, ColBase):
         raise QueryBuildError("seek_after/seek_before only supports column ORDER BY expressions")
@@ -130,7 +177,7 @@ def _check_one_seek_col(
         raise QueryBuildError(
             f"seek_after/seek_before could not resolve ORDER BY column '{col.name}'"
         )
-    if not col.nullable:
+    if not is_seek_col_nullable(col, nullified_aliases):
         if val is None:
             raise QueryBuildError(
                 f"seek cursor value for non-null column '{col.name}' cannot be None"
@@ -163,12 +210,13 @@ def _validate_seek_order_cols(
     joins: Sequence[JoinSpec],
     order_by: tuple[OrderSpec, ...],
     values: tuple[object, ...],
+    nullified_aliases: frozenset[str],
 ) -> None:
     if len(values) != len(order_by):
         raise QueryBuildError(f"seek expects {len(order_by)} cursor value(s), got {len(values)}")
     avail_tables = _seek_available_tables(root, joins)
     for spec, val in zip(order_by, values, strict=True):
-        _check_one_seek_col(avail_tables, spec, val)
+        _check_one_seek_col(avail_tables, spec, val, nullified_aliases)
 
 
 def _check_root_seek_uniqueness(
@@ -205,11 +253,17 @@ def validate_seek_uniqueness(
     values: tuple[object, ...] = (),
     before: bool = False,
     allow_non_unique_reason: str | None,
+    nullified_aliases: frozenset[str] | None = None,
 ) -> None:
     """Enforce that `.seek_after`/`.seek_before` orders by a unique tie-breaker."""
     if not order_by:
         raise QueryBuildError("seek_after/seek_before requires .order_by(...)")
-    _validate_seek_order_cols(root, joins, order_by, values)
+    eff_nullified = (
+        outer_join_nullified_aliases(root, joins)
+        if nullified_aliases is None
+        else nullified_aliases
+    )
+    _validate_seek_order_cols(root, joins, order_by, values, eff_nullified)
     if allow_non_unique_reason is not None:
         if not isinstance(allow_non_unique_reason, str) or not allow_non_unique_reason.strip():
             raise QueryBuildError("allow_non_unique_reason requires a non-empty reason")

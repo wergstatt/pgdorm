@@ -320,6 +320,38 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
         "WHERE last_name >= $1 AND (last_name > $2 OR (country > $3 OR country IS NULL))"
     ) in pgd.compile(q_mixed_null_tail).sql
 
+    # Two nullable columns with NULL cursor parenthesizes OR tail after AND
+    q_two_nulls = (
+        pgd.select(Guest)
+        .order_by(
+            Guest.country.asc(nulls_last=True),
+            Guest.pillow.asc(nulls_first=True),
+            Guest.guest_id.asc(),
+        )
+        .seek_after(None, None, 2)
+    )
+    assert "WHERE country IS NULL AND (pillow IS NOT NULL OR guest_id > $1)" in pgd.compile(
+        q_two_nulls
+    ).sql
+
+    # Outer-joined NOT NULL column requires explicit nulls_first/nulls_last and allows None cursor
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match="requires explicit nulls_first=True or nulls_last=True"
+    ):
+        (
+            pgd.select(Dormitory)
+            .left_join(Room)
+            .order_by(Room.floor.asc(), Dormitory.dormitory_id.asc())
+            .seek_after(1, 1)
+        )
+    q_lj_seek = (
+        pgd.select(Dormitory)
+        .left_join(Room)
+        .order_by(Room.floor.asc(nulls_last=True), Dormitory.dormitory_id.asc())
+        .seek_after(None, 2)
+    )
+    assert "WHERE room.floor IS NULL AND dormitory.dormitory_id > $1" in pgd.compile(q_lj_seek).sql
+
 
 def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset() -> None:
     import importlib

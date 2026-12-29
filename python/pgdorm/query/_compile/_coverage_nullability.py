@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import assert_never
 
-from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
+from pgdorm.enums import GroupByKind
 from pgdorm.model import (
     AliasedExpr,
     AtTimeZoneNode,
@@ -49,6 +49,7 @@ from pgdorm.query._ast import (
     RecursiveCte,
     Select,
     SetOp,
+    outer_join_nullified_aliases,
     source_alias_name,
 )
 from pgdorm.query._clauses import GroupByItem
@@ -222,33 +223,9 @@ def is_2vl_predicate(node: ExprNode, ctx: NullContext) -> bool:
 
 def compute_join_nullified_tables(stmt: Select[object]) -> frozenset[str]:
     """Compute aliases whose columns can be NULL-extended by LEFT/RIGHT/FULL outer joins."""
-    if stmt.source is None:
-        return frozenset()
-    seen_left: set[str] = {source_alias_name(stmt.source)}
-    nullified: set[str] = set()
-    for j in stmt.joins:
-        r_alias = source_alias_name(j.target)
-        if j.kind is JoinKind.LEFT:
-            nullified.add(r_alias)
-        elif j.kind is JoinKind.RIGHT:
-            nullified.update(seen_left)
-        elif j.kind is JoinKind.FULL:
-            nullified.update(seen_left)
-            nullified.add(r_alias)
-        seen_left.add(r_alias)
-    for lat in stmt.laterals:
-        if lat.kind is LateralJoinKind.LEFT:
-            nullified.add(lat.source.alias_name)
-        seen_left.add(lat.source.alias_name)
-    for af in stmt.asof_joins:
-        if af.kind is LateralJoinKind.LEFT:
-            nullified.add(source_alias_name(af.target))
-        seen_left.add(source_alias_name(af.target))
-    for kn in stmt.knn_joins:
-        if kn.kind is LateralJoinKind.LEFT:
-            nullified.add(source_alias_name(kn.target))
-        seen_left.add(source_alias_name(kn.target))
-    return frozenset(nullified)
+    return outer_join_nullified_aliases(
+        stmt.source, stmt.joins, stmt.laterals, stmt.asof_joins, stmt.knn_joins
+    )
 
 
 def _col_key_of(expr: object) -> tuple[str | None, str] | None:

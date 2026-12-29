@@ -39,6 +39,7 @@ from pgdorm.query._ast._joins import (
 from pgdorm.query._ast._select_helpers import (
     collect_select_join_children,
     normalize_order_items,
+    outer_join_nullified_aliases,
     validate_seek_uniqueness,
 )
 from pgdorm.query._ast._select_joins import _SelectJoinsMixin
@@ -426,6 +427,9 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
     def _seek(
         self, values: tuple[object, ...], *, before: bool, allow_non_unique_reason: str | None
     ) -> Self:
+        nullified = outer_join_nullified_aliases(
+            self.source, self.joins, self.laterals, self.asof_joins, self.knn_joins
+        )
         validate_seek_uniqueness(
             self.source,
             self.order_by_specs,
@@ -434,6 +438,7 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
             values=values,
             before=before,
             allow_non_unique_reason=allow_non_unique_reason,
+            nullified_aliases=nullified,
         )
         return replace(self, seek_spec=SeekSpec(values=values, before=before))
 

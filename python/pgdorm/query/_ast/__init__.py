@@ -39,7 +39,11 @@ from pgdorm.query._ast._select import Select as Select
 from pgdorm.query._ast._select import select as select
 from pgdorm.query._ast._select import select_expr as select_expr
 from pgdorm.query._ast._select import select_from_func as select_from_func
+from pgdorm.query._ast._select_helpers import is_seek_col_nullable as is_seek_col_nullable
 from pgdorm.query._ast._select_helpers import lint_temporal_index as lint_temporal_index
+from pgdorm.query._ast._select_helpers import (
+    outer_join_nullified_aliases as outer_join_nullified_aliases,
+)
 from pgdorm.query._ast._select_ops import CteTarget as CteTarget
 from pgdorm.query._ast._select_ops import HydrationTarget as HydrationTarget
 from pgdorm.query._ast._select_ops import LateralSubquery as LateralSubquery

@@ -28,6 +28,8 @@ from pgdorm.query._ast import (
     UnnestSource,
     WriteCte,
     is_concrete_table,
+    is_seek_col_nullable,
+    outer_join_nullified_aliases,
     source_alias_name,
     unwrap_table_cls,
 )
@@ -428,9 +430,15 @@ def render_seek_predicate(writer: SqlWriter, sel: Select[object]) -> str:
     specs = sel.order_by_specs
     vals = sel.seek_spec.values
     before = sel.seek_spec.before
-    has_nullable = any(isinstance(s.expr, ColBase) and s.expr.nullable for s in specs)
+    nullified = outer_join_nullified_aliases(
+        sel.source, sel.joins, sel.laterals, sel.asof_joins, sel.knn_joins
+    )
+    has_nullable = any(
+        isinstance(s.expr, ColBase) and is_seek_col_nullable(s.expr, nullified) for s in specs
+    )
     if has_nullable:
-        return _render_nullable_seek(writer, specs, vals, before=before)
+        sql, _ = _render_nullable_seek(writer, specs, vals, before=before, nullified=nullified)
+        return sql
     if len(specs) == 1:
         s0 = specs[0]
         op = _seek_op(s0.descending, before)
@@ -446,10 +454,15 @@ def render_seek_predicate(writer: SqlWriter, sel: Select[object]) -> str:
     return _render_mixed_seek(writer, specs, vals, before=before)
 
 
-def _render_null_cursor_seek(col_sql: str, rest: str | None, *, nulls_after: bool) -> str:
+def _render_null_cursor_seek(
+    col_sql: str, rest: str | None, *, rest_is_or: bool, nulls_after: bool
+) -> tuple[str, bool]:
     if rest is None:
-        return f"{col_sql} IS NOT NULL"
-    return f"{col_sql} IS NULL AND {rest}" if nulls_after else f"{col_sql} IS NOT NULL OR {rest}"
+        return f"{col_sql} IS NOT NULL", False
+    if nulls_after:
+        rhs = f"({rest})" if rest_is_or else rest
+        return f"{col_sql} IS NULL AND {rhs}", False
+    return f"{col_sql} IS NOT NULL OR {rest}", True
 
 
 def _render_nullable_seek(
@@ -458,38 +471,44 @@ def _render_nullable_seek(
     vals: tuple[object, ...],
     *,
     before: bool,
-) -> str:
+    nullified: frozenset[str],
+) -> tuple[str, bool]:
     s0, v0 = specs[0], vals[0]
     strict_op = _seek_op(s0.descending, before)
     le_op = "<=" if strict_op == "<" else ">="
     col_sql = writer.render_expr(s0.expr)
     pg_t = _seek_pg_type(s0)
-    is_null_col = isinstance(s0.expr, ColBase) and s0.expr.nullable
+    is_null_col = isinstance(s0.expr, ColBase) and is_seek_col_nullable(s0.expr, nullified)
     nulls_after = bool(
         is_null_col and ((s0.nulls_last and not before) or (s0.nulls_first and before))
     )
     has_rest = len(specs) > 1
     if v0 is None:
-        rest = (
-            _render_nullable_seek(writer, specs[1:], vals[1:], before=before) if has_rest else None
+        rest, rest_is_or = (
+            _render_nullable_seek(writer, specs[1:], vals[1:], before=before, nullified=nullified)
+            if has_rest
+            else (None, False)
         )
-        return _render_null_cursor_seek(col_sql, rest, nulls_after=nulls_after)
+        return _render_null_cursor_seek(
+            col_sql, rest, rest_is_or=rest_is_or, nulls_after=nulls_after
+        )
     if not has_rest:
         p = _render_seek_val(writer, v0, pg_t)
-        return (
-            f"{col_sql} {strict_op} {p} OR {col_sql} IS NULL"
-            if nulls_after
-            else f"{col_sql} {strict_op} {p}"
-        )
+        if nulls_after:
+            return f"{col_sql} {strict_op} {p} OR {col_sql} IS NULL", True
+        return f"{col_sql} {strict_op} {p}", False
     p1, p2 = _render_seek_val(writer, v0, pg_t), _render_seek_val(writer, v0, pg_t)
-    rest = _render_nullable_seek(writer, specs[1:], vals[1:], before=before)
-    rest_s = f"({rest})" if " OR " in rest and not rest.startswith("(") else rest
+    rest, rest_is_or = _render_nullable_seek(
+        writer, specs[1:], vals[1:], before=before, nullified=nullified
+    )
+    rest_s = f"({rest})" if rest_is_or else rest
     if nulls_after:
         return (
             f"({col_sql} {le_op} {p1} OR {col_sql} IS NULL) AND "
-            f"({col_sql} {strict_op} {p2} OR {col_sql} IS NULL OR {rest_s})"
+            f"({col_sql} {strict_op} {p2} OR {col_sql} IS NULL OR {rest_s})",
+            False,
         )
-    return f"{col_sql} {le_op} {p1} AND ({col_sql} {strict_op} {p2} OR {rest_s})"
+    return f"{col_sql} {le_op} {p1} AND ({col_sql} {strict_op} {p2} OR {rest_s})", False
 
 
 def _render_mixed_seek(
