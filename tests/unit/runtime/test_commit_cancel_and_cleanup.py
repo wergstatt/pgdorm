@@ -579,6 +579,9 @@ async def test_ddl_ops_partition_error_translation_and_probe_schema_guard() -> N
     )
     with pytest.raises(pgd.errors.PostgresError, match="duplicate table"):
         await _ddl._exec_partition_batch(eng_sp_err, [_wt.WireStmt(sql="SELECT 1")], None)
+    assert _ddl._extract_session_tz([]) is None
+    assert _ddl._extract_session_tz([("only_5", "s", "t", "DEFAULT", "s")]) is None
+    assert _ddl._extract_session_tz([("p", "s", "t", "DEFAULT", "s", "UTC")]) == "UTC"
 
     # _ConnSilentExecutor: poisoned conn skips savepoint rollback; failing rollback poisons conn.
     def _fail_all(_stmts: list[Any]) -> list[Any]:

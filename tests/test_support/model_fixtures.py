@@ -591,3 +591,38 @@ async def convert_metric_hypertable(tx: pgd.Transaction) -> None:
 
 
 # --- /doc:timescaledb_hypertable_fk ---
+
+
+class PartIntRangeTable(pgd.Table, schema="ext"):
+    part_int_range_table_id: pgd.Col[int] = pgd.pk()
+    bucket: pgd.Col[int] = pgd.partition_key(PartitionStrategy.RANGE)
+
+
+class PartIntListTable(pgd.Table, schema="ext"):
+    part_int_list_table_id: pgd.Col[int] = pgd.pk()
+    shard: pgd.Col[int] = pgd.partition_key(PartitionStrategy.LIST)
+
+
+class PartDecimalRangeTable(pgd.Table, schema="ext"):
+    part_decimal_range_table_id: pgd.Col[int] = pgd.pk()
+    amount: pgd.Col[Decimal] = pgd.partition_key(PartitionStrategy.RANGE)
+
+
+class PartTimestampRangeTable(pgd.Table, schema="ext"):
+    part_timestamp_range_table_id: pgd.Col[int] = pgd.pk()
+    recorded_at: pgd.Col[Timestamp] = pgd.partition_key(PartitionStrategy.RANGE)
+
+
+class PartDateRangeTable(pgd.Table, schema="ext"):
+    part_date_range_table_id: pgd.Col[int] = pgd.pk()
+    day: pgd.Col[date] = pgd.partition_key(PartitionStrategy.RANGE)
+
+
+class PartUuidListTable(pgd.Table, schema="ext"):
+    part_uuid_list_table_id: pgd.Col[int] = pgd.pk()
+    tenant_uid: pgd.Col[UUID] = pgd.partition_key(PartitionStrategy.LIST)
+
+
+class PartBoolListTable(pgd.Table, schema="ext"):
+    part_bool_list_table_id: pgd.Col[int] = pgd.pk()
+    active: pgd.Col[bool] = pgd.partition_key(PartitionStrategy.LIST)

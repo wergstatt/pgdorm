@@ -318,9 +318,27 @@ def _coerce_partition_live_row(
     )
 
 
+def _build_partition_precheck_stmt(schema: str, names: list[str]) -> WireStmt:
+    pre_sql = (
+        "SELECT c.relname "
+        "FROM pg_catalog.pg_class c "
+        "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = $1 AND c.relname = ANY($2)"
+    )
+    return WireStmt(
+        sql=pre_sql,
+        params=(schema, names),
+        param_oids=(25, 1009),
+        result_binary=True,
+        cacheable=True,
+        silent=True,
+    )
+
+
 def _build_partition_verify_stmt(schema: str, names: list[str]) -> WireStmt:
     check_sql = (
-        "SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname "
+        "SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), "
+        "n.nspname, current_setting('TimeZone') "
         "FROM pg_catalog.pg_class c "
         "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
         "LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid "
@@ -335,6 +353,13 @@ def _build_partition_verify_stmt(schema: str, names: list[str]) -> WireStmt:
         result_binary=True,
         cacheable=True,
     )
+
+
+def _extract_session_tz(rows: Sequence[object]) -> str | None:
+    for r in rows:
+        if isinstance(r, tuple) and len(r) >= 6 and r[5] is not None:
+            return str(r[5])
+    return None
 
 
 async def _exec_partition_batch(
@@ -358,6 +383,19 @@ async def _exec_partition_batch(
     return res[offset : offset + len(batch)] if env.is_wrapped else res
 
 
+async def _exec_strict_partition_ddls(
+    engine: PoolEngine, ddls: Sequence[CompiledDdl], conn: PgConnection | None
+) -> None:
+    for ddl in ddls:
+        if conn is not None:
+            try:
+                await conn.execute_batch([ddl_to_wire(ddl)], on_flush=engine.record_flush)
+            except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
+                reraise_wire_error(exc)
+        else:
+            await execute_standalone_ddl(engine, ddl)
+
+
 async def execute_create_partitions(
     engine: PoolEngine,
     parent: type[Table],
@@ -373,23 +411,30 @@ async def execute_create_partitions(
         for name, bounds in specs
     ]
     if not if_not_exists:
-        for ddl in ddls:
-            if conn is not None:
-                try:
-                    await conn.execute_batch([ddl_to_wire(ddl)], on_flush=engine.record_flush)
-                except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
-                    reraise_wire_error(exc)
-            else:
-                await execute_standalone_ddl(engine, ddl)
+        await _exec_strict_partition_ddls(engine, ddls, conn)
         return [d.sql for d in ddls]
 
     schema = parent.__pg_meta__.schema or "public"
-    verify_stmt = _build_partition_verify_stmt(schema, [n for n, _ in specs])
+    names = [n for n, _ in specs]
+    pre_stmt = _build_partition_precheck_stmt(schema, names)
+    verify_stmt = _build_partition_verify_stmt(schema, names)
     results = await _exec_partition_batch(
-        engine, [*(ddl_to_wire(d) for d in ddls), verify_stmt], conn
+        engine, [pre_stmt, *(ddl_to_wire(d) for d in ddls), verify_stmt], conn
     )
+    pre_existing = {str(r[0]) for r in results[0].rows if isinstance(r, tuple) and r}
     live_rows = [_coerce_partition_live_row(r) for r in results[-1].rows]
-    verify_partition_rows(parent, specs, live_rows)
+    session_tz = _extract_session_tz(results[-1].rows)
+    try:
+        verify_partition_rows(parent, specs, live_rows, session_tz=session_tz)
+    except SchemaLintError:
+        newly_created = [n for n in names if n not in pre_existing]
+        if newly_created:
+            drop_stmts = [
+                ddl_to_wire(CompiledDdl.drop_table(schema, n, if_exists=True))
+                for n in newly_created
+            ]
+            await _exec_partition_batch(engine, drop_stmts, conn)
+        raise
     return [d.sql for d in ddls]
 
 

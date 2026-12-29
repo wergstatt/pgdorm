@@ -267,6 +267,120 @@ def test_partition_bounds_match_and_verify_partition_rows() -> None:
             [("door_event_2026_01", "security", "door_event", "DEFAULT", "security")],
         )
 
+    # Typed coercion handles PG-quoted numeric/int/date/timestamp/bool/uuid/text & TZ resolution.
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('0') TO ('1000')",
+            pgd.PartitionBounds.range(0, 1000),
+            col_types=("bigint",),
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('0') TO ('1000')",
+            pgd.PartitionBounds.range(0, 1001),
+            col_types=("bigint",),
+        )
+        is False
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('0') TO ('1000')",
+            pgd.PartitionBounds.range(0, Decimal("1000.00")),
+            col_types=("numeric",),
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('2026-01-01 00:00:00+01') TO ('2026-02-01 00:00:00+01')",
+            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
+            col_types=("timestamptz",),
+            session_tz="Europe/Berlin",
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('2025-12-31 19:00:00-05') TO ('2026-01-31 19:00:00-05')",
+            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
+            col_types=("timestamptz",),
+            session_tz="America/New_York",
+        )
+        is False
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-02-01 00:00:00+00')",
+            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
+            col_types=("timestamptz",),
+            session_tz="Not/A_Real_Zone",
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('2026-01-01 00:00:00') TO ('2026-02-01 00:00:00')",
+            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
+            col_types=("timestamp",),
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')",
+            pgd.PartitionBounds.range(
+                datetime(2026, 1, 1, 0, 0, tzinfo=UTC),
+                datetime(2026, 2, 1, 0, 0, tzinfo=UTC),
+            ),
+            col_types=("date",),
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES IN ('true', 'false')",
+            pgd.PartitionBounds.list(True, False),
+            col_types=("boolean",),
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            f"FOR VALUES IN ('{uid}')",
+            pgd.PartitionBounds.list(uid),
+            col_types=("uuid",),
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES IN ('NORTH', 'SOUTH')",
+            pgd.PartitionBounds.list("NORTH", "SOUTH"),
+            col_types=("text",),
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM (MINVALUE) TO (MAXVALUE)",
+            pgd.PartitionBounds.range(pgd.PartitionBounds.MINVALUE, pgd.PartitionBounds.MAXVALUE),
+            col_types=("bigint",),
+        )
+        is True
+    )
+    assert (
+        partition_bounds_match(
+            "FOR VALUES FROM ('infinity') TO ('infinity')",
+            pgd.PartitionBounds.range("infinity", "infinity"),
+            col_types=("date",),
+        )
+        is True
+    )
+    # Plain non-Table object triggers meta=None fallback in verify_partition_rows.
+    verify_partition_rows(object, [], [])
+
 
 def test_postgres_and_wire_exceptions_pickle_roundtrip() -> None:
     for exc_cls in (

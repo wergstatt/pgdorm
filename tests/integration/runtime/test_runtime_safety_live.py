@@ -238,6 +238,186 @@ async def test_partition_idempotency_and_bounds_verification_live(pg_db: TestDB)
     await pg_db.create_partition(
         KeycardIssue, name="keycard_h0", bounds=pgd.PartitionBounds.hash(modulus=2, remainder=0)
     )
+    # Test all partition bound types (int, Decimal, datetime, Timestamp, date, str, UUID, bool),
+    # slight-diff rejection, rollback on failed verification, and cross-session TZ behavior.
+    from datetime import date
+    from decimal import Decimal
+    from uuid import UUID
+
+    from tests.test_support.model_fixtures import (
+        InlineRangePartLog,
+        PartBoolListTable,
+        PartDateRangeTable,
+        PartDecimalRangeTable,
+        PartIntListTable,
+        PartIntRangeTable,
+        PartTimestampRangeTable,
+        PartUuidListTable,
+    )
+
+    part_tables = (
+        PartIntRangeTable,
+        PartIntListTable,
+        PartDecimalRangeTable,
+        InlineRangePartLog,
+        PartTimestampRangeTable,
+        PartDateRangeTable,
+        PartUuidListTable,
+        PartBoolListTable,
+    )
+    await pg_db.create_all(*part_tables)
+    u1 = UUID("01900000-0000-7000-8000-000000000011")
+    u2 = UUID("01900000-0000-7000-8000-000000000022")
+    cases: list[tuple[type[pgd.Table], str, pgd.PartitionBounds]] = [
+        (PartIntRangeTable, "p_int_rng", pgd.PartitionBounds.range(0, 1000)),
+        (PartIntListTable, "p_int_lst", pgd.PartitionBounds.list(1, 2)),
+        (PartDecimalRangeTable, "p_dec_int", pgd.PartitionBounds.range(0, 1000)),
+        (
+            PartDecimalRangeTable,
+            "p_dec_dec",
+            pgd.PartitionBounds.range(Decimal("1000.0"), Decimal("2000.5")),
+        ),
+        (
+            InlineRangePartLog,
+            "p_tstz_dt",
+            pgd.PartitionBounds.range(
+                datetime(2026, 1, 1, 0, 0, tzinfo=UTC),
+                datetime(2026, 2, 1, 0, 0, tzinfo=UTC),
+            ),
+        ),
+        (
+            InlineRangePartLog,
+            "p_tstz_date",
+            pgd.PartitionBounds.range(date(2026, 2, 1), date(2026, 3, 1)),
+        ),
+        (
+            InlineRangePartLog,
+            "p_tstz_str",
+            pgd.PartitionBounds.range("2026-03-01", "2026-04-01"),
+        ),
+        (
+            PartTimestampRangeTable,
+            "p_ts_date",
+            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
+        ),
+        (
+            PartTimestampRangeTable,
+            "p_ts_naive",
+            pgd.PartitionBounds.range(
+                datetime(2026, 2, 1, 0, 0),
+                datetime(2026, 3, 1, 0, 0),
+                allow_naive=True,
+            ),
+        ),
+        (
+            PartDateRangeTable,
+            "p_date_date",
+            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
+        ),
+        (
+            PartDateRangeTable,
+            "p_date_dt",
+            pgd.PartitionBounds.range(
+                datetime(2026, 2, 1, 0, 0, tzinfo=UTC),
+                datetime(2026, 3, 1, 0, 0, tzinfo=UTC),
+            ),
+        ),
+        (PartUuidListTable, "p_uuid_lst", pgd.PartitionBounds.list(u1, u2)),
+        (PartBoolListTable, "p_bool_lst", pgd.PartitionBounds.list(True)),
+    ]
+    for tbl, pname, bnds in cases:
+        await pg_db.create_partition(tbl, name=pname, bounds=bnds)
+        await pg_db.create_partition(tbl, name=pname, bounds=bnds)
+
+    # Slight differences (1000 vs 1001, 1 second) are rejected.
+    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
+        await pg_db.create_partition(
+            PartIntRangeTable, name="p_int_rng", bounds=pgd.PartitionBounds.range(0, 1001)
+        )
+    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
+        await pg_db.create_partition(
+            InlineRangePartLog,
+            name="p_tstz_dt",
+            bounds=pgd.PartitionBounds.range(
+                datetime(2026, 1, 1, 0, 0, tzinfo=UTC),
+                datetime(2026, 2, 1, 0, 0, 1, tzinfo=UTC),
+            ),
+        )
+
+    # If verification fails after creating a new partition in a batch, the new partition is dropped
+    # while any pre-existing partition stays intact.
+    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
+        await pg_db.create_partitions(
+            PartIntRangeTable,
+            [
+                ("p_int_rolled_back", pgd.PartitionBounds.range(2000, 3000)),
+                ("p_int_rng", pgd.PartitionBounds.range(0, 1001)),
+            ],
+        )
+    # Creating `p_int_rolled_back` with different bounds now succeeds (nothing left behind).
+    await pg_db.create_partition(
+        PartIntRangeTable,
+        name="p_int_rolled_back",
+        bounds=pgd.PartitionBounds.range(5000, 6000),
+    )
+
+    # Cross-session timezone semantics:
+    # - timestamptz with tz-aware datetime matches across UTC & America/New_York
+    # - timestamptz with naive date matches in the same non-UTC TZ (Europe/Berlin),
+    #   and rejects when re-called in a different TZ (America/New_York) because the instant differs
+    # - timestamp without tz & date match across UTC & America/New_York
+    async with pg_db.transaction(
+        pgd.TxOptions(local_settings={"TimeZone": "America/New_York"})
+    ) as tx_ny:
+        await tx_ny.create_partitions(
+            InlineRangePartLog,
+            [
+                (
+                    "p_tstz_dt",
+                    pgd.PartitionBounds.range(
+                        datetime(2026, 1, 1, 0, 0, tzinfo=UTC),
+                        datetime(2026, 2, 1, 0, 0, tzinfo=UTC),
+                    ),
+                )
+            ],
+        )
+        await tx_ny.create_partitions(
+            PartTimestampRangeTable,
+            [("p_ts_date", pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)))],
+        )
+        await tx_ny.create_partitions(
+            PartDateRangeTable,
+            [("p_date_date", pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)))],
+        )
+
+    async with pg_db.transaction(
+        pgd.TxOptions(local_settings={"TimeZone": "Europe/Berlin"})
+    ) as tx_ber1:
+        await tx_ber1.create_partitions(
+            InlineRangePartLog,
+            [("p_tstz_berlin", pgd.PartitionBounds.range(date(2026, 6, 1), date(2026, 7, 1)))],
+        )
+    async with pg_db.transaction(
+        pgd.TxOptions(local_settings={"TimeZone": "Europe/Berlin"})
+    ) as tx_ber2:
+        await tx_ber2.create_partitions(
+            InlineRangePartLog,
+            [("p_tstz_berlin", pgd.PartitionBounds.range(date(2026, 6, 1), date(2026, 7, 1)))],
+        )
+    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
+        async with pg_db.transaction(
+            pgd.TxOptions(local_settings={"TimeZone": "America/New_York"})
+        ) as tx_ny2:
+            await tx_ny2.create_partitions(
+                InlineRangePartLog,
+                [
+                    (
+                        "p_tstz_berlin",
+                        pgd.PartitionBounds.range(date(2026, 6, 1), date(2026, 7, 1)),
+                    )
+                ],
+            )
+
     # Non-idempotent (if_not_exists=False) single, batch, and transactional partition creation.
     await pg_db.create_partition(
         KeycardIssue,
