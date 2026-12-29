@@ -132,6 +132,9 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
     class _FakeTx:
         extra_attr = "tx-attr"
 
+        def _require_open(self) -> None:
+            return
+
         @asynccontextmanager
         async def savepoint(self) -> AsyncGenerator[None]:
             events.append("sp:enter")
@@ -338,13 +341,12 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
         assert await rb.explain(sel) == "plan"
         assert await rb._exec_explain(sel) == "plan"
         assert await rb.execute(sel) == 4
-        assert await rb.insert(Region(code="EU", name="Europe")) == "ins"
-        assert await rb.insert_many([Region(code="EU", name="Europe")]) == ["ins_many"]
-        assert await rb.update(Region(code="EU", name="Europe"), {}) == "upd"
-        assert await rb.update_versioned(Region(code="EU", name="Europe"), {}) == "upd_v"
-        assert await rb.delete(Region(code="EU", name="Europe")) is True
+        reg_row = Region(region_id=1, code="EU", name="Europe")
+        assert await rb.insert(reg_row) == "one"
+        assert await rb.insert_many([reg_row]) == ["all"]
+        assert await rb.update(reg_row, pgd.Patch(Region, name="Europe 2")) == "one"
+        assert await rb.delete(reg_row) is True
         assert await rb.delete(Region, 1) is True
-        await rb.delete_versioned(Region(code="EU", name="Europe"))
         assert await rb.copy_in(Region, []) == 5
         assert rb.pipeline() == "pipe-obj"
 
@@ -413,7 +415,6 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
     assert "sp:exit" in events
     assert events.count("pipe:False") == 3
     assert "pipe:True" not in events
-    assert "del_v" in events
 
 
 async def test_make_db_fixtures_isolation_validation_and_schema_worker_db(
@@ -572,6 +573,8 @@ async def test_rollback_testdb_exists_dispatches_select_vs_pk() -> None:
     calls: list[tuple[object, ...]] = []
 
     class _OuterTx:
+        _stmt_guard: object = None
+
         async def _exists_impl(self, *args: object) -> bool:
             calls.append(args)
             return True

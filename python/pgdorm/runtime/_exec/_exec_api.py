@@ -287,6 +287,8 @@ class _ReadExecutor:
     async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
 
     async def exists(self, target: object, value: object = _MISSING) -> bool:
+        if value is _MISSING:
+            return await self._exists_impl(target)
         return await self._exists_impl(target, value)
 
 

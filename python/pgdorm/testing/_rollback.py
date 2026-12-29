@@ -3,18 +3,12 @@
 import re
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from datetime import date, datetime
-from decimal import Decimal
-from typing import Literal, Never, Protocol, overload, runtime_checkable
-from uuid import UUID
+from typing import Literal, Never, Protocol, runtime_checkable
 
 from pgdorm.testing._root import pgd
 from pgdorm.testing._template import TestDB
 from pgdorm.typing import (
-    BoundCol,
     Channel,
-    Col,
-    Create,
     Executable,
     ExplainOptions,
     ExplainPlan,
@@ -22,19 +16,17 @@ from pgdorm.typing import (
     Expr,
     JsonMode,
     LocalSettings,
-    Patch,
     Pipeline,
     Pool,
     Role,
-    Select,
     Table,
     Transaction,
     TxOptions,
 )
 
-type _KeyVal = int | str | UUID | date | datetime | Decimal | bytes
 type _MissingErr = type[BaseException] | Callable[[], BaseException] | None
 type _PartitionBounds = pgd.PartitionBounds
+_MISSING = object()
 
 _CONCURRENTLY_RE = re.compile(r"\bCONCURRENTLY\b", re.IGNORECASE)
 _LISTEN_NOTIFY_RE = re.compile(r"\b(?:pg_notify\s*\(|LISTEN\s+|NOTIFY\s+)", re.IGNORECASE)
@@ -62,8 +54,6 @@ _SEPARATE_CONN_MSG = (
     "connection or top-level transaction incompatible with isolation='rollback'. "
     "Use isolation='template' or isolation='reset'."
 )
-
-_MISSING = object()
 
 
 class _RollbackSentinelError(Exception):
@@ -109,6 +99,7 @@ class _SavepointTxProxy:
     __slots__ = ("_tx",)
 
     def __init__(self, tx: Transaction) -> None:
+        tx._stmt_guard = _guard_rollback_stmt
         self._tx = tx
 
     async def notify(self, channel: Channel[object], payload: object = "") -> Never:
@@ -118,50 +109,6 @@ class _SavepointTxProxy:
     def listen(self, *channels: Channel[object], **_kwargs: object) -> Never:
         del channels
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
-
-    async def execute(self, stmt: Executable[object]) -> int:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.execute(stmt)
-
-    async def all[T](self, stmt: Executable[T]) -> list[T]:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.all(stmt)
-
-    async def one[T](self, stmt: Executable[T], *, error: _MissingErr = None) -> T:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.one(stmt, error=error)
-
-    async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.one_or_none(stmt)
-
-    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.scalar(stmt)
-
-    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.scalar_or_none(stmt)
-
-    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.scalars(stmt)
-
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.json(stmt, mode=mode)
-
-    async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.json_one(stmt, mode=mode)
-
-    async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.json_one_or_none(stmt, mode=mode)
 
     def stream[T](self, stmt: Executable[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]:
         _guard_rollback_stmt(stmt)
@@ -176,16 +123,6 @@ class _SavepointTxProxy:
     ) -> ExplainPlan:
         _guard_rollback_stmt(stmt)
         return await self._tx._exec_explain(stmt, options, policy=policy)
-
-    async def explain(
-        self,
-        stmt: Executable[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan:
-        _guard_rollback_stmt(stmt)
-        return await self._tx.explain(stmt, options, policy=policy)
 
     def pipeline(self, *, commit: bool = False) -> Pipeline:
         del commit
@@ -203,6 +140,7 @@ class RollbackTestDB(TestDB):
 
     __test__ = False
     __slots__ = ("_outer_tx",)
+    _atomic_single_dml: bool = False
 
     def __init__(
         self,
@@ -213,7 +151,75 @@ class RollbackTestDB(TestDB):
         dsn: str = "",
     ) -> None:
         super().__init__(pool, schema=schema, dsn=dsn, owns_pool=False)
+        outer_tx._stmt_guard = _guard_rollback_stmt
         self._outer_tx = outer_tx
+
+    def _before_write(self) -> None:
+        self._outer_tx._require_open()
+
+    async def _exec_all[T](self, stmt: Executable[T]) -> list[T]:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.all(stmt)
+
+    async def _exec_one[T](self, stmt: Executable[T], *, error: _MissingErr = None) -> T:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.one(stmt, error=error)
+
+    async def _exec_one_or_none[T](self, stmt: Executable[T]) -> T | None:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.one_or_none(stmt)
+
+    async def _exec_scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.scalar(stmt)
+
+    async def _exec_scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.scalar_or_none(stmt)
+
+    async def _exec_scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.scalars(stmt)
+
+    async def _get_impl(self, target: object, pk_value: object) -> object:
+        return await self._outer_tx._get_impl(target, pk_value)
+
+    async def _exists_impl(self, target: object, value: object = _MISSING) -> bool:
+        if value is _MISSING:
+            return await self._outer_tx._exists_impl(target)
+        return await self._outer_tx._exists_impl(target, value)
+
+    async def _exec_json(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
+    ) -> bytes:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.json(stmt, mode=mode)
+
+    async def _exec_json_one(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
+    ) -> bytes:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.json_one(stmt, mode=mode)
+
+    async def _exec_json_one_or_none(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
+    ) -> bytes | None:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.json_one_or_none(stmt, mode=mode)
+
+    async def _exec_explain(
+        self,
+        stmt: Executable[object],
+        options: ExplainOptions | None = None,
+        *,
+        policy: ExplainPolicy | None = None,
+    ) -> ExplainPlan:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx._exec_explain(stmt, options, policy=policy)
+
+    async def execute(self, stmt: Executable[object]) -> int:
+        _guard_rollback_stmt(stmt)
+        return await self._outer_tx.execute(stmt)
 
     async def notify(self, channel: Channel[object], payload: object = "") -> Never:
         del channel, payload
@@ -336,272 +342,12 @@ class RollbackTestDB(TestDB):
     async def _execute_ddl(self, ddl: object) -> None:
         await _run_tx_ddl(self._outer_tx, ddl)
 
-    async def all[T](self, stmt: Executable[T]) -> list[T]:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.all(stmt)
-
-    async def one[T](self, stmt: Executable[T], *, error: _MissingErr = None) -> T:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.one(stmt, error=error)
-
-    async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.one_or_none(stmt)
-
-    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.scalar(stmt)
-
-    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.scalar_or_none(stmt)
-
-    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.scalars(stmt)
-
-    @overload
-    async def exists(self, target: Select[object]) -> bool: ...
-
-    @overload
-    async def exists(self, target: type[Table], pk_value: _KeyVal) -> bool: ...
-
-    @overload
-    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
-
-    @overload
-    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
-
-    async def exists(self, target: object, pk_value: object = _MISSING) -> bool:
-        if pk_value is _MISSING:
-            return await self._outer_tx._exists_impl(target)
-        return await self._outer_tx._exists_impl(target, pk_value)
-
-    @overload
-    async def get[T: Table](self, target: type[T], pk_value: _KeyVal) -> T | None: ...
-
-    @overload
-    async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
-
-    async def get(self, target: object, pk_value: object) -> object:
-        return await self._outer_tx._get_impl(target, pk_value)
-
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.json(stmt, mode=mode)
-
-    async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.json_one(stmt, mode=mode)
-
-    async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.json_one_or_none(stmt, mode=mode)
-
     # typing-boundary: Transaction.stream returns AsyncIterator while Pool.stream returns RowStream
     def stream[T](  # ty: ignore[incompatible-method-override]
         self, stmt: Executable[T], *, batch_size: int = 1000
     ) -> AsyncIterator[list[T]]:
         _guard_rollback_stmt(stmt)
         return self._outer_tx.stream(stmt, batch_size=batch_size)
-
-    async def _exec_explain(
-        self,
-        stmt: Executable[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx._exec_explain(stmt, options, policy=policy)
-
-    async def explain(
-        self,
-        stmt: Executable[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.explain(stmt, options, policy=policy)
-
-    async def execute(self, stmt: Executable[object]) -> int:
-        _guard_rollback_stmt(stmt)
-        return await self._outer_tx.execute(stmt)
-
-    @overload
-    async def insert[T: Table](
-        self, row: T | Create[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-
-    @overload
-    async def insert[T: Table, Out](
-        self, row: T | Create[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-
-    @overload
-    async def insert[T: Table](
-        self, row: Sequence[T | Create[T]], *, into: None = None, tag: str | None = None
-    ) -> list[T]: ...
-
-    @overload
-    async def insert[T: Table, Out](
-        self, row: Sequence[T | Create[T]], *, into: type[Out], tag: str | None = None
-    ) -> list[Out]: ...
-
-    async def insert(
-        self,
-        row: object,
-        *,
-        into: object = None,
-        tag: str | None = None,
-    ) -> object:
-        return await self._outer_tx._insert_impl(row, into=into, tag=tag)
-
-    async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]:
-        return await self._outer_tx.insert_many(rows)
-
-    @overload
-    async def update[T: Table](
-        self,
-        target: T | _KeyVal,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, Out](
-        self,
-        target: T | _KeyVal,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-
-    @overload
-    async def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, V, Out](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-
-    async def update(
-        self,
-        target: object,
-        patch: Patch[Table],
-        *,
-        by: BoundCol[Table, object] | None = None,
-        into: type[object] | None = None,
-        tag: str | None = None,
-    ) -> object:
-        return await self._outer_tx._update_impl(target, patch, by=by, into=into, tag=tag)
-
-    @overload
-    async def update_versioned[T: Table](
-        self, instance: T, patch: Patch[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-
-    @overload
-    async def update_versioned[T: Table, Out](
-        self, instance: T, patch: Patch[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-
-    async def update_versioned(
-        self,
-        instance: Table,
-        patch: Patch[Table],
-        *,
-        into: type[object] | None = None,
-        tag: str | None = None,
-    ) -> object:
-        return await self._outer_tx.update_versioned(instance, patch, into=into, tag=tag)
-
-    @overload
-    async def delete(self, target: Table, *, into: None = None, tag: str | None = None) -> bool: ...
-
-    @overload
-    async def delete[Out](
-        self, target: Table, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-
-    @overload
-    async def delete(
-        self,
-        target: type[Table],
-        pk_value: _KeyVal,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-
-    @overload
-    async def delete[Out](
-        self,
-        target: type[Table],
-        pk_value: _KeyVal,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-
-    @overload
-    async def delete[T: Table, V](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-
-    @overload
-    async def delete[T: Table, V, Out](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-
-    async def delete(
-        self,
-        target: object,
-        pk_value: object = _MISSING,
-        *,
-        into: type[object] | None = None,
-        tag: str | None = None,
-    ) -> object:
-        if pk_value is _MISSING:
-            return await self._outer_tx._delete_impl(target, into=into, tag=tag)
-        return await self._outer_tx._delete_impl(target, pk_value, into=into, tag=tag)
-
-    async def delete_versioned(self, instance: Table, *, tag: str | None = None) -> None:
-        await self._outer_tx.delete_versioned(instance, tag=tag)
 
     async def copy_in(
         self,
