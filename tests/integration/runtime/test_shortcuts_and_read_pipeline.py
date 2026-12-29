@@ -460,14 +460,15 @@ async def test_executor_json_one_or_none_partitions_pipeline_and_testing_helpers
 
     # 4. Pipeline.advisory_xact_lock & Pipeline.notify in 1 RTT (direct pool only)
     if dorm_db.pool_mode == pgd.enums.PoolMode.DIRECT:
-        async with dorm_db.listen("pipe_notify_ch") as listener:
+        pipe_ch = pgd.Channel("pipe_notify_ch")
+        async with dorm_db.listen(pipe_ch) as listener:
             async with (
                 assert_wire(dorm_db, rtts=1),
                 dorm_db.transaction() as tx,
                 tx.pipeline(commit=True) as p,
             ):
                 p.advisory_xact_lock("dorm:pipe-lock")
-                p.notify("pipe_notify_ch", "ping")
+                p.notify(pipe_ch, "ping")
             note = await listener.recv(timeout=2.0)
             assert note is not None
             assert note.payload == "ping"

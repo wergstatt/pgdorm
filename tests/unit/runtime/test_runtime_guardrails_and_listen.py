@@ -575,17 +575,22 @@ def test_typed_channel_and_discriminated_union_validation() -> None:
     with pytest.raises(ValidationError):
         listen_mod.resolve_notify(ev_ch, {"kind": "unknown", "guest_id": 1})
 
-    # resolve_listen enforces single Channel and forbids conflicting into=
-    names, ch_dec = listen_mod.resolve_listen(ev_ch, (), None)
+    # resolve_listen supports multi-channel typed Channel, deduplication, and rejects conflicts/str
+    names, ch_decs = listen_mod.resolve_listen(ev_ch, ())
     assert names == ["guest_events"]
-    assert ch_dec(wire2) == ev2
-    with pytest.raises(TypeError, match="single typed Channel"):
-        listen_mod.resolve_listen(ev_ch, ("extra",), None)
-    with pytest.raises(TypeError, match="do not pass into="):
-        listen_mod.resolve_listen(ev_ch, (), _Created)
-    str_names, str_dec = listen_mod.resolve_listen("ch_a", ("ch_b",), None)
-    assert str_names == ["ch_a", "ch_b"]
-    assert str_dec("ok") == "ok"
+    assert ch_decs["guest_events"](wire2) == ev2
+    multi_names, multi_decs = listen_mod.resolve_listen(ev_ch, (raw_ch, ev_ch))
+    assert multi_names == ["guest_events", "raw_events"]
+    assert multi_decs["guest_events"](wire1) == ev1
+    assert multi_decs["raw_events"]("ok") == "ok"
+    with pytest.raises(ValueError, match="Conflicting payload_type"):
+        listen_mod.resolve_listen(raw_ch, (pgd.Channel("raw_events", _NestedMeta),))
+    with pytest.raises(TypeError, match=r"requires a typed pgd\.Channel"):
+        listen_mod.resolve_listen("ch_a", ())
+    with pytest.raises(TypeError, match=r"requires a typed pgd\.Channel"):
+        listen_mod.resolve_listen(raw_ch, ("ch_b",))
+    with pytest.raises(TypeError, match=r"requires a typed pgd\.Channel"):
+        listen_mod.resolve_notify("ch_a", "ok")
 
 
 async def test_listener_accepts_channel_objects() -> None:
@@ -601,19 +606,20 @@ async def test_listener_accepts_channel_objects() -> None:
             calls.append(("unlisten", channel))
 
     ch = pgd.Channel("events_ch")
+    ch2 = pgd.Channel("events_ch_2")
     listener: pg_runtime.Listener[str] = pg_runtime.Listener(
         _FakeRustListener(),  # ty: ignore[invalid-argument-type]
-        decoder=lambda s: s,
+        decoders={ch.name: ch.build_decoder()},
     )
-    await listener.listen(ch)
-    await listener.unlisten(ch)
-    await listener.listen("raw_ch")
-    await listener.unlisten("raw_ch")
+    await listener.listen(ch2)
+    await listener.unlisten(ch2)
+    with pytest.raises(TypeError, match=r"requires a typed pgd\.Channel"):
+        await listener.listen("raw_ch")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"requires a typed pgd\.Channel"):
+        await listener.unlisten("raw_ch")  # ty: ignore[invalid-argument-type]
     assert calls == [
-        ("listen", "events_ch"),
-        ("unlisten", "events_ch"),
-        ("listen", "raw_ch"),
-        ("unlisten", "raw_ch"),
+        ("listen", "events_ch_2"),
+        ("unlisten", "events_ch_2"),
     ]
 
 
@@ -628,7 +634,7 @@ async def test_listener_recv_clamps_sub_ms_timeout_and_runtime_exports_versions(
 
     listener: pg_runtime.Listener[str] = pg_runtime.Listener(
         _FakeRustListener(),  # ty: ignore[invalid-argument-type]
-        decoder=lambda s: s,
+        decoders={"ch": lambda s: s},
     )
     assert await listener.recv(timeout=None) is None
     assert await listener.recv(timeout=0) is None

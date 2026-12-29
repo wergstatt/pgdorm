@@ -49,7 +49,7 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
-    channel = f"orders_{dorm_db.schema}"
+    channel = pgd.Channel(f"orders_{dorm_db.schema}")
 
     # Under PgBouncer transaction pooling, LISTEN must fail loudly!
     if pg_info.pgbouncer:
@@ -63,7 +63,7 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
         await dorm_db.notify(channel, "order:42")
         note = await listener.recv(timeout=2.0)
         assert note is not None
-        assert note.channel == channel
+        assert note.channel == channel.name
         assert note.payload == "order:42"
         assert note.pid > 0
 
@@ -98,8 +98,8 @@ async def test_listen_async_iterator_and_dynamic_channel_subscribe(
     if pg_info.pgbouncer:
         return
 
-    ch1 = f"stream_a_{pg_db.schema}"
-    ch2 = f"stream_b_{pg_db.schema}"
+    ch1 = pgd.Channel(f"stream_a_{pg_db.schema}")
+    ch2 = pgd.Channel(f"stream_b_{pg_db.schema}")
     async with pg_db.listen(ch1) as listener:
         await listener.listen(ch2)
         await pg_db.notify(ch1, "msg-a")
@@ -110,7 +110,7 @@ async def test_listen_async_iterator_and_dynamic_channel_subscribe(
             received.append((note.channel, note.payload))
             if len(received) == 2:
                 break
-        assert received == [(ch1, "msg-a"), (ch2, "msg-b")]
+        assert received == [(ch1.name, "msg-a"), (ch2.name, "msg-b")]
 
         await listener.unlisten_all()
         await pg_db.notify(ch1, "ignored-a")
@@ -125,9 +125,9 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
     if pg_info.pgbouncer:
         return
 
-    # 1. Dataclass and Pydantic typed LISTEN/NOTIFY round-trips
-    dc_ch = f"typed_dc_{pg_db.schema}"
-    pyd_ch = f"typed_pyd_{pg_db.schema}"
+    # 1. Multi-channel typed Dataclass and Pydantic LISTEN/NOTIFY round-trips on one listener
+    dc_ch = pgd.Channel(f"typed_dc_{pg_db.schema}", _OrderEventDc)
+    pyd_ch = pgd.Channel(f"typed_pyd_{pg_db.schema}", _OrderEventModel)
     uid = pgd.new_uuidv7()
     dc_payload = _OrderEventDc(
         event_id=uid,
@@ -137,21 +137,20 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
     )
     pyd_payload = _OrderEventModel(event_id=uid, order_code="ORD-202", total=Decimal("15.25"))
 
-    async with (
-        pg_db.listen(dc_ch, into=_OrderEventDc) as dc_listener,
-        pg_db.listen(pyd_ch, into=_OrderEventModel) as pyd_listener,
-    ):
+    async with pg_db.listen(dc_ch, pyd_ch) as multi_listener:
         async with pg_db.transaction() as tx:
             await tx.notify(dc_ch, dc_payload)
             await tx.notify(pyd_ch, pyd_payload)
 
-        got_dc = await dc_listener.recv(timeout=2.0)
+        got_dc = await multi_listener.recv(timeout=2.0)
         assert got_dc is not None
+        assert got_dc.channel == dc_ch.name
         assert got_dc.payload == dc_payload
         assert got_dc.reconnected is False
 
-        got_pyd = await pyd_listener.recv(timeout=2.0)
+        got_pyd = await multi_listener.recv(timeout=2.0)
         assert got_pyd is not None
+        assert got_pyd.channel == pyd_ch.name
         assert got_pyd.payload == pyd_payload
         assert got_pyd.reconnected is False
 
@@ -173,7 +172,7 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
     # 2. pool.close() wakes an actively awaiting async-for listener cleanly
     close_pool = await pgd.Pool.connect(pg_db.dsn, max_size=2, pool_mode=pgd.enums.PoolMode.DIRECT)
     woke_cleanly = False
-    async with close_pool.listen(f"close_ch_{pg_db.schema}") as listener:
+    async with close_pool.listen(pgd.Channel(f"close_ch_{pg_db.schema}")) as listener:
 
         async def _consume() -> list[str]:
             return [note.payload async for note in listener]
@@ -187,7 +186,7 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
     assert woke_cleanly
 
     # 3. auto_reconnect=True recovers after TCP drop against live PostgreSQL and flags reconnected
-    reconn_ch = f"reconn_{pg_db.schema}"
+    reconn_ch = pgd.Channel(f"reconn_{pg_db.schema}")
     active_writers: list[asyncio.StreamWriter] = []
     relay_connected = asyncio.Event()
 

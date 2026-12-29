@@ -18,7 +18,6 @@ from pgdorm.runtime._exec._read_pipeline import _MISSING, ReadPipeline
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
     Channel,
-    NotifyPayload,
     PgKeyValue,
     PipeHandle,
     build_advisory_lock_stmt,
@@ -304,12 +303,12 @@ class Pipeline(ReadPipeline):
             self._enqueue(None, q, with_handle=False)
 
     @overload
-    def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+    def notify(self, channel: Channel[str], payload: str = "") -> None: ...
 
     @overload
-    def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+    def notify[P](self, channel: Channel[P], payload: P) -> None: ...
 
-    def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+    def notify(self, channel: Channel[object], payload: object = "") -> None:
         ch_name, wire_payload = resolve_notify(channel, payload)
         stmt = build_notify_stmt(ch_name, wire_payload)
         compiled = compile_statement(stmt, search_path=self._search_path)

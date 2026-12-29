@@ -273,6 +273,19 @@ async def check_pyright_runtime_surface(pool: pgd.Pool, dual: pgd.DualPool, role
     session_pool = await pgd.Pool.connect("postgresql://localhost/db", pool_mode=PoolMode.SESSION)
     assert_type(session_pool, pgd.Pool)
 
+    ch_profile = pgd.Channel("profile_events", ProfileMeta)
+    ch_audit = pgd.Channel("audit_events", AuditMeta)
+    ch_ping = pgd.Channel("pings")
+    await pool.notify(ch_ping)
+    await pool.notify(ch_ping, "ok")
+    await pool.notify(ch_profile, ProfileMeta(bio="hi"))
+    async with pool.listen(ch_profile, ch_audit) as multi_listener:
+        note = await multi_listener.recv(timeout=1.0)
+        assert_type(note, pgt.Notification[ProfileMeta | AuditMeta] | None)
+    async with dual.listen(ch_ping) as ping_listener:
+        ping_note = await ping_listener.recv()
+        assert_type(ping_note, pgt.Notification[str] | None)
+
 
 async def check_end_to_end_table_to_endpoint(
     pool: pgd.Pool,

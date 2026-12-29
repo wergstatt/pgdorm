@@ -258,7 +258,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     pool_pipe = pgt.Pipeline(object())  # ty: ignore[invalid-argument-type]
     with pytest.raises(RuntimeError, match=r"advisory_xact_lock\(\) requires a transaction"):
         pool_pipe.advisory_xact_lock("lock-key")
-    pool_pipe.notify("ch_unit", "hello")
+    pool_pipe.notify(pgd.Channel("ch_unit"), "hello")
     assert len(pool_pipe._entries) == 1
     _ = (datetime(2026, 1, 1, tzinfo=UTC), Decimal("1.00"))
 

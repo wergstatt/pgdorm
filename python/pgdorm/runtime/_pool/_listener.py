@@ -11,8 +11,8 @@ from pgdorm.runtime._primitives import (
     Notification,
     PoolEngine,
     RawListener,
+    require_channel,
     resolve_listen,
-    validate_channel_name,
 )
 
 
@@ -28,19 +28,20 @@ def _timeout_to_ms(timeout: float | timedelta | None) -> int | None:
 class Listener[T = str]:
     """Async context manager and async iterator for typed PostgreSQL notifications."""
 
-    __slots__ = ("_decoder", "_raw")
+    __slots__ = ("_decoders", "_raw")
 
-    def __init__(self, raw: RawListener, *, decoder: Callable[[str], T]) -> None:
+    def __init__(self, raw: RawListener, *, decoders: dict[str, Callable[[str], T]]) -> None:
         self._raw = raw
-        self._decoder = decoder
+        self._decoders = decoders
 
-    async def listen(self, channel: str | Channel[object]) -> None:
-        ch_name = channel.name if isinstance(channel, Channel) else validate_channel_name(channel)
-        await self._raw.listen(ch_name)
+    async def listen(self, channel: Channel[T]) -> None:
+        require_channel(channel, method="Listener.listen")
+        await self._raw.listen(channel.name)
+        self._decoders[channel.name] = channel.build_decoder()
 
-    async def unlisten(self, channel: str | Channel[object]) -> None:
-        ch_name = channel.name if isinstance(channel, Channel) else validate_channel_name(channel)
-        await self._raw.unlisten(ch_name)
+    async def unlisten(self, channel: Channel[T]) -> None:
+        require_channel(channel, method="Listener.unlisten")
+        await self._raw.unlisten(channel.name)
 
     async def unlisten_all(self) -> None:
         await self._raw.unlisten_all()
@@ -56,7 +57,7 @@ class Listener[T = str]:
         return Notification(
             pid=raw_note.pid,
             channel=raw_note.channel,
-            payload=self._decoder(raw_note.payload),
+            payload=self._decoders[raw_note.channel](raw_note.payload),
             reconnected=raw_note.reconnected,
         )
 
@@ -76,28 +77,29 @@ class Listener[T = str]:
 class _ListenContext[T = str]:
     """Async context manager opening and closing a dedicated Listener connection."""
 
-    __slots__ = ("_auto_reconnect", "_channels", "_decoder", "_engine", "_listener")
+    __slots__ = ("_auto_reconnect", "_channels", "_decoders", "_engine", "_listener")
 
     def __init__(
         self,
         engine: PoolEngine,
-        channel: str | Channel[object],
-        extra_channels: tuple[str, ...],
+        channel: Channel[object],
+        extra_channels: tuple[Channel[object], ...],
         *,
-        into: object = None,
         auto_reconnect: bool = False,
     ) -> None:
-        names, decoder = resolve_listen(channel, extra_channels, into)
+        names, decoders = resolve_listen(channel, extra_channels)
         self._engine = engine
         self._channels = names
-        # typing-boundary: resolve_listen decoder matches _ListenContext[T] payload type
-        self._decoder: Callable[[str], T] = cast("Callable[[str], T]", decoder)
+        # typing-boundary: resolve_listen per-channel decoders match _ListenContext[T] payload type
+        self._decoders: dict[str, Callable[[str], T]] = cast(
+            "dict[str, Callable[[str], T]]", decoders
+        )
         self._auto_reconnect = auto_reconnect
         self._listener: Listener[T] | None = None
 
     async def __aenter__(self) -> Listener[T]:
         raw = await self._engine.open_listener(self._channels, auto_reconnect=self._auto_reconnect)
-        self._listener = Listener(raw, decoder=self._decoder)
+        self._listener = Listener(raw, decoders=dict(self._decoders))
         return self._listener
 
     async def __aexit__(

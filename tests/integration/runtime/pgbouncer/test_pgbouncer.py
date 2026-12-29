@@ -416,15 +416,15 @@ async def test_dual_pool_routes_tx_and_direct_and_cleans_up_on_partial_failure(
         assert isinstance(scoped, pgd.ScopedPool)
 
         # LISTEN runs over the direct pool while NOTIFY runs over the tx pool!
-        ch_raw = f"dual_raw_{uuid.uuid4().hex[:8]}"
+        ch_raw = pgd.Channel(f"dual_raw_{uuid.uuid4().hex[:8]}")
         async with dual.listen(ch_raw) as listener:
             await dual.tx.notify(ch_raw, "hello-dual")
             note = await listener.recv(timeout=5.0)
             assert note is not None
             assert note.payload == "hello-dual"
 
-        ch_typed = f"dual_typed_{uuid.uuid4().hex[:8]}"
-        async with dual.listen(ch_typed, into=_DualNotifyEvent) as typed_listener:
+        ch_typed = pgd.Channel(f"dual_typed_{uuid.uuid4().hex[:8]}", _DualNotifyEvent)
+        async with dual.listen(ch_typed) as typed_listener:
             await dual.tx.notify(ch_typed, _DualNotifyEvent(code="EV-1"))
             typed_note = await typed_listener.recv(timeout=5.0)
             assert typed_note is not None

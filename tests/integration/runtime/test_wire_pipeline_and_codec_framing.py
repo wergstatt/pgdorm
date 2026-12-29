@@ -110,11 +110,13 @@ async def test_tx_pipeline_lru_eviction_does_not_close_in_batch_statement(
 async def test_listener_listen_and_unlisten_preserve_buffered_notifications(
     dorm_db: TestDB,
 ) -> None:
-    async with dorm_db.listen("dorm_events_primary") as listener:
-        await dorm_db.notify("dorm_events_primary", "payload-before-subscribe")
+    primary_ch = pgd.Channel("dorm_events_primary")
+    secondary_ch = pgd.Channel("dorm_events_secondary")
+    async with dorm_db.listen(primary_ch) as listener:
+        await dorm_db.notify(primary_ch, "payload-before-subscribe")
         await asyncio.sleep(0.05)
 
-        await listener.listen("dorm_events_secondary")
+        await listener.listen(secondary_ch)
         note = await listener.recv(timeout=0.2)
         assert note is not None
         assert note.channel == "dorm_events_primary"

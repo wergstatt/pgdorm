@@ -192,7 +192,7 @@ Async iterator returned by `Pool.stream(...)`, fetching rows in server-side port
 <!-- dorm:sig pgdorm:Channel -->
 <!-- /dorm:sig -->
 
-Typed PostgreSQL `LISTEN`/`NOTIFY` channel descriptor binding a validated channel name to a payload type (Pydantic `BaseModel`, dataclass, discriminated union, or scalar), enabling typed `pool.notify(channel, payload)` encoding and `pool.listen(channel)` decoding.
+Typed PostgreSQL `LISTEN`/`NOTIFY` channel descriptor binding a validated channel name to a payload type (default `str`, or a Pydantic `BaseModel`, dataclass, `TypedDict`, or discriminated union). Required by `pool.notify(channel, payload)` and multi-channel `pool.listen(ch1, ch2, ...)` (bare string channel names are rejected).
 
 ### `Listener` {#Listener}
 

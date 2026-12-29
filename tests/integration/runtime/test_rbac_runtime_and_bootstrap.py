@@ -297,7 +297,7 @@ async def test_as_role_enforces_rls_isolation_correlated_exists_and_1rtt(pg_db: 
         )
     assert tr_many.rtts == 1
     assert [d.title for d in batch_docs] == ["Batch 1", "Batch 2"]
-    await scoped_a.notify("workspace_events", "synced")
+    await scoped_a.notify(pgd.Channel("workspace_events"), "synced")
 
     # 4. 1-RTT scoped pipelines (read + write + empty + body error + flush error).
     async with scoped_ro.trace() as tr_rpipe, scoped_ro.pipeline() as rpipe:

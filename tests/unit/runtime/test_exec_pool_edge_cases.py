@@ -78,7 +78,7 @@ async def test_pool_dual_helpers_validation_and_listener_aexit() -> None:
     with pytest.raises(TypeError, match="PoolMode"):
         await ReadPool.connect("postgresql://u@localhost/db", pool_mode="direct")  # ty: ignore[invalid-argument-type]
 
-    ctx = _pool_lst._ListenContext(eng, "chan", ())
+    ctx = _pool_lst._ListenContext(eng, pg.Channel("chan"), ())
     await ctx.__aexit__(None, None, None)
 
 

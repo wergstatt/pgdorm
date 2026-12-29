@@ -258,10 +258,11 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
     ) as rb:
         assert isinstance(rb, RollbackTestDB)
         # Fail-fast guards
+        ch = pgd.Channel("ch")
         with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
-            await rb.notify("ch", "payload")
+            await rb.notify(ch, "payload")
         with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
-            rb.listen("ch")
+            rb.listen(ch)
         with pytest.raises(RuntimeError, match="CREATE/DROP DATABASE"):
             await rb.create_database("x")
         with pytest.raises(RuntimeError, match="CREATE/DROP DATABASE"):
@@ -398,9 +399,9 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
                     online=True,
                 )
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
-                await nested.notify("ch", "x")
+                await nested.notify(ch, "x")
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
-                nested.listen("ch")
+                nested.listen(ch)
 
     assert "tx:rollback" in events
     assert "tx:ddl:ok" in events

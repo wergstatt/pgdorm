@@ -111,11 +111,11 @@ class _SavepointTxProxy:
     def __init__(self, tx: Transaction) -> None:
         self._tx = tx
 
-    async def notify(self, channel: str | Channel[object], payload: object = "") -> Never:
+    async def notify(self, channel: Channel[object], payload: object = "") -> Never:
         del channel, payload
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
-    def listen(self, *channels: object, **_kwargs: object) -> Never:
+    def listen(self, *channels: Channel[object], **_kwargs: object) -> Never:
         del channels
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
@@ -215,18 +215,17 @@ class RollbackTestDB(TestDB):
         super().__init__(pool, schema=schema, dsn=dsn, owns_pool=False)
         self._outer_tx = outer_tx
 
-    async def notify(self, channel: str | Channel[object], payload: object = "") -> Never:
+    async def notify(self, channel: Channel[object], payload: object = "") -> Never:
         del channel, payload
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
-    def listen(
+    def listen[P](
         self,
-        channel: str | Channel[object],
-        *extra_channels: str,
-        into: type[object] | None = None,
+        channel: Channel[P],
+        *extra_channels: Channel[P],
         auto_reconnect: bool = False,
     ) -> Never:
-        del channel, extra_channels, into, auto_reconnect
+        del channel, extra_channels, auto_reconnect
         raise RuntimeError(_LISTEN_NOTIFY_MSG)
 
     async def create_database(

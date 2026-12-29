@@ -39,7 +39,6 @@ from pgdorm.runtime._primitives import (
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
-    NotifyPayload,
     PgKeyValue,
     PgWireError,
     PoolEngine,
@@ -525,12 +524,12 @@ class ScopedPool(_WriteShortcutsMixin, ScopedReadPool):
         )
 
     @overload
-    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+    async def notify(self, channel: Channel[str], payload: str = "") -> None: ...
 
     @overload
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
 
-    async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+    async def notify(self, channel: Channel[object], payload: object = "") -> None:
         ch_name, wire_payload = resolve_notify(channel, payload)
         await self.execute(build_notify_stmt(ch_name, wire_payload))
 

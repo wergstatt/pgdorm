@@ -53,7 +53,6 @@ from pgdorm.runtime._primitives import (
     ExplainPlan,
     ExplainPolicy,
     KeyedFixpointResult,
-    NotifyPayload,
     PgKeyValue,
     PgWireError,
     PoolEngine,
@@ -448,12 +447,12 @@ class Transaction(ReadTransaction):
         await self._ensure_begun_and_exec([compiled_to_wire(q) for q in batch])
 
     @overload
-    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+    async def notify(self, channel: Channel[str], payload: str = "") -> None: ...
 
     @overload
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
 
-    async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+    async def notify(self, channel: Channel[object], payload: object = "") -> None:
         self._require_open()
         ch_name, wire_payload = resolve_notify(channel, payload)
         await self.execute(build_notify_stmt(ch_name, wire_payload))

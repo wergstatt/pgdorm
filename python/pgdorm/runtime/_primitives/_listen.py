@@ -2,12 +2,11 @@
 
 import dataclasses
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import (
     Annotated,
-    Protocol,
     TypeAliasType,
     Union,
     cast,
@@ -22,14 +21,6 @@ from pgdorm.model import build_type_adapter
 
 _MAX_NOTIFY_BYTES = 8000
 _MAX_CHANNEL_BYTES = 63
-
-
-class _DataclassLike(Protocol):
-    @property
-    def __dataclass_fields__(self) -> Mapping[str, object]: ...
-
-
-type NotifyPayload = str | BaseModel | _DataclassLike
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -180,22 +171,38 @@ class Channel[T = str]:
         return _check_notify_bytes(adapter.dump_json(validated).decode("utf-8"))
 
 
-def resolve_notify(channel: str | Channel[object], payload: object) -> tuple[str, str]:
-    if isinstance(channel, Channel):
-        return channel.name, channel.encode_payload(payload)
-    return _validate_channel_name(channel), encode_notify_payload(payload)
+def require_channel(channel: object, *, method: str) -> Channel[object]:
+    """Ensure a `Channel` handle was passed (bare string channel names are forbidden)."""
+    if not isinstance(channel, Channel):
+        raise TypeError(
+            f"{method}() requires a typed pgd.Channel instance, got {type(channel).__name__}; "
+            "declare pgd.Channel('name') instead"
+        )
+    return channel
+
+
+def resolve_notify(channel: object, payload: object) -> tuple[str, str]:
+    ch = require_channel(channel, method="notify")
+    return ch.name, ch.encode_payload(payload)
 
 
 def resolve_listen(
-    channel: str | Channel[object],
-    extra_channels: tuple[str, ...],
-    into: object,
-) -> tuple[list[str], Callable[[str], object]]:
-    if isinstance(channel, Channel):
-        if extra_channels:
-            raise TypeError("listen() accepts a single typed Channel without extra channels")
-        if into is not None:
-            raise TypeError("do not pass into= when passing a typed Channel to listen()")
-        return [channel.name], channel.build_decoder()
-    names = [_validate_channel_name(channel), *(_validate_channel_name(c) for c in extra_channels)]
-    return names, build_payload_decoder(into)
+    channel: object,
+    extra_channels: tuple[object, ...],
+) -> tuple[list[str], dict[str, Callable[[str], object]]]:
+    names: list[str] = []
+    decoders: dict[str, Callable[[str], object]] = {}
+    seen_types: dict[str, object] = {}
+    for raw_ch in (channel, *extra_channels):
+        ch = require_channel(raw_ch, method="listen")
+        if ch.name in seen_types:
+            if seen_types[ch.name] != ch.payload_type:
+                raise ValueError(
+                    f"Conflicting payload_type for channel {ch.name!r} in listen(): "
+                    f"{seen_types[ch.name]!r} vs {ch.payload_type!r}"
+                )
+            continue
+        seen_types[ch.name] = ch.payload_type
+        names.append(ch.name)
+        decoders[ch.name] = ch.build_decoder()
+    return names, decoders

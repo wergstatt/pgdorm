@@ -563,54 +563,65 @@ class ReadPool:
             read_only=True,
         )
 
-    @overload
-    def listen[P](
+    def _listen_impl[P](
         self,
         channel: Channel[P],
-        *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[P]: ...
-
-    @overload
-    def listen[P](
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: type[P],
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[P]: ...
-
-    @overload
-    def listen(
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[str]: ...
-
-    def _listen_impl(
-        self,
-        channel: str | Channel[object],
-        extra_channels: tuple[str, ...],
+        extra_channels: tuple[Channel[P], ...],
         *,
-        into: type[object] | None = None,
         auto_reconnect: bool = False,
-    ) -> _ListenContext[object]:
+    ) -> _ListenContext[P]:
         return _ListenContext(
             self._engine,
             channel,
             extra_channels,
-            into=into,
             auto_reconnect=auto_reconnect,
         )
 
-    def listen(
+    @overload
+    def listen[P1](
+        self, channel: Channel[P1], /, *, auto_reconnect: bool = False
+    ) -> _ListenContext[P1]: ...
+
+    @overload
+    def listen[P1, P2](
+        self, ch1: Channel[P1], ch2: Channel[P2], /, *, auto_reconnect: bool = False
+    ) -> _ListenContext[P1 | P2]: ...
+
+    @overload
+    def listen[P1, P2, P3](
         self,
-        channel: str | Channel[object],
-        *extra_channels: str,
-        into: type[object] | None = None,
+        ch1: Channel[P1],
+        ch2: Channel[P2],
+        ch3: Channel[P3],
+        /,
+        *,
         auto_reconnect: bool = False,
-    ) -> _ListenContext[object]:
-        return self._listen_impl(channel, extra_channels, into=into, auto_reconnect=auto_reconnect)
+    ) -> _ListenContext[P1 | P2 | P3]: ...
+
+    @overload
+    def listen[P1, P2, P3, P4](
+        self,
+        ch1: Channel[P1],
+        ch2: Channel[P2],
+        ch3: Channel[P3],
+        ch4: Channel[P4],
+        /,
+        *,
+        auto_reconnect: bool = False,
+    ) -> _ListenContext[P1 | P2 | P3 | P4]: ...
+
+    @overload
+    def listen[P](
+        self,
+        channel: Channel[P],
+        *extra_channels: Channel[P],
+        auto_reconnect: bool = False,
+    ) -> _ListenContext[P]: ...
+
+    def listen[P](
+        self,
+        channel: Channel[P],
+        *extra_channels: Channel[P],
+        auto_reconnect: bool = False,
+    ) -> _ListenContext[P]:
+        return self._listen_impl(channel, extra_channels, auto_reconnect=auto_reconnect)

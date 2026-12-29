@@ -231,14 +231,16 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         assert retried == 2
 
         # notify + listen (raw & typed with timedelta timeout)
-        ch = f"dual_sym_{uuid.uuid4().hex[:8]}"
-        async with dual.listen(ch) as raw_l:
-            await dual.notify(ch, "ping")
+        ch_name = f"dual_sym_{uuid.uuid4().hex[:8]}"
+        ch_raw = pgd.Channel(ch_name)
+        ch_typed = pgd.Channel(ch_name, _NotifyPayload)
+        async with dual.listen(ch_raw) as raw_l:
+            await dual.notify(ch_raw, "ping")
             assert_matches(await raw_l.recv(timeout=timedelta(seconds=5)), payload="ping")
             assert await raw_l.recv(timeout=timedelta(milliseconds=20)) is None
 
-        async with dual.listen(ch, into=_NotifyPayload) as typed_l:
-            await dual.notify(ch, _NotifyPayload(tag="ok"))
+        async with dual.listen(ch_typed) as typed_l:
+            await dual.notify(ch_typed, _NotifyPayload(tag="ok"))
             assert_matches(
                 await typed_l.recv(timeout=timedelta(seconds=5)),
                 payload=_NotifyPayload(tag="ok"),

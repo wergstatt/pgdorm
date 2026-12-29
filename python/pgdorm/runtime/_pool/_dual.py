@@ -28,7 +28,6 @@ from pgdorm.runtime._primitives import (
     ExplainPlan,
     ExplainPolicy,
     LocalSettings,
-    NotifyPayload,
     PgKeyValue,
     PoolConfig,
     PreparedVerifyReport,
@@ -369,51 +368,62 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
         return await self._tx.copy_in(table, rows, by_name=by_name, exclude=exclude)
 
     @overload
-    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+    async def notify(self, channel: Channel[str], payload: str = "") -> None: ...
 
     @overload
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
 
-    async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+    async def notify(self, channel: Channel[object], payload: object = "") -> None:
         await self._tx._notify_impl(channel, payload)
+
+    @overload
+    def listen[P1](
+        self, channel: Channel[P1], /, *, auto_reconnect: bool = False
+    ) -> _ListenContext[P1]: ...
+
+    @overload
+    def listen[P1, P2](
+        self, ch1: Channel[P1], ch2: Channel[P2], /, *, auto_reconnect: bool = False
+    ) -> _ListenContext[P1 | P2]: ...
+
+    @overload
+    def listen[P1, P2, P3](
+        self,
+        ch1: Channel[P1],
+        ch2: Channel[P2],
+        ch3: Channel[P3],
+        /,
+        *,
+        auto_reconnect: bool = False,
+    ) -> _ListenContext[P1 | P2 | P3]: ...
+
+    @overload
+    def listen[P1, P2, P3, P4](
+        self,
+        ch1: Channel[P1],
+        ch2: Channel[P2],
+        ch3: Channel[P3],
+        ch4: Channel[P4],
+        /,
+        *,
+        auto_reconnect: bool = False,
+    ) -> _ListenContext[P1 | P2 | P3 | P4]: ...
 
     @overload
     def listen[P](
         self,
         channel: Channel[P],
-        *extra_channels: str,
-        into: None = None,
+        *extra_channels: Channel[P],
         auto_reconnect: bool = False,
     ) -> _ListenContext[P]: ...
 
-    @overload
     def listen[P](
         self,
-        channel: str,
-        *extra_channels: str,
-        into: type[P],
+        channel: Channel[P],
+        *extra_channels: Channel[P],
         auto_reconnect: bool = False,
-    ) -> _ListenContext[P]: ...
-
-    @overload
-    def listen(
-        self,
-        channel: str,
-        *extra_channels: str,
-        into: None = None,
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[str]: ...
-
-    def listen(
-        self,
-        channel: str | Channel[object],
-        *extra_channels: str,
-        into: type[object] | None = None,
-        auto_reconnect: bool = False,
-    ) -> _ListenContext[object]:
-        return self._direct._listen_impl(
-            channel, extra_channels, into=into, auto_reconnect=auto_reconnect
-        )
+    ) -> _ListenContext[P]:
+        return self._direct._listen_impl(channel, extra_channels, auto_reconnect=auto_reconnect)
 
     def pipeline(self) -> Pipeline:
         return self._tx.pipeline()

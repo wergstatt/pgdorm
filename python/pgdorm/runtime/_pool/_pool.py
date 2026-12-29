@@ -37,7 +37,6 @@ from pgdorm.runtime._primitives import (
     ExplainPlan,
     ExplainPolicy,
     LocalSettings,
-    NotifyPayload,
     RetryPolicy,
     TxOptions,
     build_notify_stmt,
@@ -206,17 +205,17 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
             search_path=self._search_path,
         )
 
-    async def _notify_impl(self, channel: str | Channel[object], payload: object = "") -> None:
+    async def _notify_impl(self, channel: Channel[object], payload: object = "") -> None:
         ch_name, wire_payload = resolve_notify(channel, payload)
         await self.execute(build_notify_stmt(ch_name, wire_payload))
 
     @overload
-    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
+    async def notify(self, channel: Channel[str], payload: str = "") -> None: ...
 
     @overload
-    async def notify(self, channel: str, payload: NotifyPayload = "") -> None: ...
+    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
 
-    async def notify(self, channel: str | Channel[object], payload: object = "") -> None:
+    async def notify(self, channel: Channel[object], payload: object = "") -> None:
         await self._notify_impl(channel, payload)
 
     def pipeline(self) -> Pipeline:

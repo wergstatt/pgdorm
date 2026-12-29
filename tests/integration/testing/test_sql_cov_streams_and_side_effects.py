@@ -300,7 +300,7 @@ async def _exercise_config_notify_and_lock_side_effects(pg_db: TestDB, g1: Guest
         assert len(sc_rows) == 1
 
     # 4. pg_notify(): listener MUST receive EXACTLY 1 notification (never 2).
-    async with pg_db.listen("cov_safety_notify") as listener:
+    async with pg_db.listen(pgd.Channel("cov_safety_notify")) as listener:
         await pg_db.all(
             pgd.select(Guest)
             .columns(

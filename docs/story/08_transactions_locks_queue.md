@@ -114,7 +114,7 @@ Now pair it with `pool.listen(channel)` and transactional `tx.notify(...)`:
 <!-- dorm:code transactions_locks_queue#housekeeping_queue_and_notify -->
 ```python title="examples/transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 58 60 62"
 async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> None:
-    channel = f"dorm_tasks_{uuid.uuid4().hex[:8]}"
+    channel = pgd.Channel(f"dorm_tasks_{uuid.uuid4().hex[:8]}")
 
     async with pool.listen(channel) as listener:
         # Enqueue two cleaning tasks and notify listeners atomically on COMMIT.

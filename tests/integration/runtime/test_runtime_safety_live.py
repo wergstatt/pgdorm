@@ -292,7 +292,7 @@ async def test_doctor_pooler_mode_direct_and_session_pool_mode(dorm_db: TestDB) 
         sess_report = await pgd.doctor(session_pool)
         sess_chk = next(c for c in sess_report.checks if c.name == "pooler_mode")
         assert sess_chk.status is pgd.enums.CheckStatus.PASS
-        async with session_pool.listen("ch_session") as listener:
+        async with session_pool.listen(pgd.Channel("ch_session")) as listener:
             assert listener is not None
     finally:
         await session_pool.close()

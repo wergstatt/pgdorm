@@ -254,10 +254,11 @@ async def test_make_db_fixtures_reset_and_rollback_isolation_live(
             assert len(await rb1.all(pgd.select(Region))) == 2
 
             # Fail-fast guards for CONCURRENTLY, LISTEN/NOTIFY, and unsupported tx options
+            events_ch = pgd.Channel("events")
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
-                await rb1.notify("events", "ping")
+                await rb1.notify(events_ch, "ping")
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
-                rb1.listen("events")
+                rb1.listen(events_ch)
             with pytest.raises(RuntimeError, match="LISTEN/NOTIFY"):
                 await rb1.all(pgd.select_expr(pgd.func("pg_notify", "events", "ping")))
             with pytest.raises(RuntimeError, match="Transaction options"):

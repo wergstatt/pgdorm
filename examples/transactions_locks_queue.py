@@ -86,7 +86,7 @@ async def claim_next_task(tx: pgd.Transaction, keeper: str) -> Task | None:
 
 
 async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> None:
-    channel = f"dorm_tasks_{uuid.uuid4().hex[:8]}"
+    channel = pgd.Channel(f"dorm_tasks_{uuid.uuid4().hex[:8]}")
 
     async with pool.listen(channel) as listener:
         # Enqueue two cleaning tasks and notify listeners atomically on COMMIT.

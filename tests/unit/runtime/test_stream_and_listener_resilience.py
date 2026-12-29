@@ -325,14 +325,15 @@ async def test_raw_listener_reconnect_closes_failed_conn_and_handles_silent_eof(
     assert bad_new in closed_conns
     assert raw_listener._conn is good_new
 
-    # 2. Dynamic Listener.listen() / unlisten() validate channel names.
-    listener = _pl.Listener(raw_listener, decoder=lambda s: s)
-    with pytest.raises(ValueError, match="non-empty"):
-        await listener.listen("")
-    with pytest.raises(ValueError, match="NUL"):
-        await listener.unlisten("bad\x00ch")
-    await listener.listen("valid_ch")
-    await listener.unlisten("valid_ch")
+    # 2. Dynamic Listener.listen() / unlisten() require typed pgd.Channel handles.
+    ch = pgd.Channel("valid_ch")
+    listener = _pl.Listener(raw_listener, decoders={"ev": lambda s: s})
+    with pytest.raises(TypeError, match=r"requires a typed pgd\.Channel"):
+        await listener.listen("")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"requires a typed pgd\.Channel"):
+        await listener.unlisten("bad\x00ch")  # ty: ignore[invalid-argument-type]
+    await listener.listen(ch)
+    await listener.unlisten(ch)
 
 
 async def test_stream_flush_preserves_shape_hash_and_savepoint_rollback_not_cacheable() -> None:
