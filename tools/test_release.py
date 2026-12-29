@@ -172,12 +172,28 @@ def test_generate_release_notes_and_bump_files(tmp_path: Path) -> None:
         verify_release(tag="v0.1.0", check_commits=False, root=tmp_path)
 
     _write_project_version(tmp_path, "0.1.0")
+    (tmp_path / "starter").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "starter" / "pyproject.toml").write_text(
+        '[project]\nname = "dorm"\ndependencies = ["pgdorm>=0.1.0"]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "docs" / "guide").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs" / "guide" / "migrations-quickstart.md").write_text(
+        "Copy [`starter/`](https://gitlab.com/wergstatt/pgdorm/-/tree/v0.1.0/starter).\n",
+        encoding="utf-8",
+    )
     bump_version_files(Version(major=0, minor=2, patch=0), root=tmp_path)
     assert 'version = "0.2.0"' in (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
     assert '__version__ = "0.2.0"' in (tmp_path / "python" / "pgdorm" / "__init__.py").read_text(
         encoding="utf-8"
     )
     assert read_engine_version(tmp_path) == Version(major=0, minor=2, patch=0)
+    assert 'dependencies = ["pgdorm>=0.2.0"]' in (
+        tmp_path / "starter" / "pyproject.toml"
+    ).read_text(encoding="utf-8")
+    assert "https://gitlab.com/wergstatt/pgdorm/-/tree/v0.2.0/starter" in (
+        tmp_path / "docs" / "guide" / "migrations-quickstart.md"
+    ).read_text(encoding="utf-8")
 
 
 def _git(cwd: Path, *args: str) -> None:

@@ -78,7 +78,7 @@ async def test_cli_init_new_and_version_flag(
     db_src = (tmp_path / "mydorm" / "db.py").read_text(encoding="utf-8")
     assert "pgd.pk()" in models_src
     assert "default=pgd.identity()" not in models_src
-    assert "SCHEMA = pgd.Registry(Region, Dormitory)" in models_src
+    assert "SCHEMA = pgd.Registry(Region, Dormitory, Guest)" in models_src
     assert "pgdm.MigrationApp(\n    SCHEMA," in db_src
     assert await pgdm.run_cli(["init", "--package", "mydorm", "--project-dir", str(tmp_path)]) == 0
     assert "Nothing to create" in capsys.readouterr().out

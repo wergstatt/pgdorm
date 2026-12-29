@@ -430,3 +430,31 @@ def bump_version_files(target: Version, *, root: Path = REPO_ROOT) -> None:
         if opts_count != 1:
             raise ValueError(f"Could not update _ENGINE_VERSION in {_OPTIONS_REL}.")
         opts_path.write_text(updated_opts, encoding="utf-8")
+
+    starter_toml = root / "starter" / "pyproject.toml"
+    if starter_toml.is_file():
+        starter_text = starter_toml.read_text(encoding="utf-8")
+        updated_starter, starter_count = re.subn(
+            r'(?m)^(dependencies\s*=\s*\["pgdorm)(?:>=[^"]*)?("\])$',
+            rf"\g<1>>={target}\g<2>",
+            starter_text,
+            count=1,
+        )
+        if starter_count != 1:
+            raise ValueError("Could not update pgdorm version floor in starter/pyproject.toml.")
+        starter_toml.write_text(updated_starter, encoding="utf-8")
+
+    quickstart_doc = root / "docs" / "guide" / "migrations-quickstart.md"
+    if quickstart_doc.is_file():
+        qs_text = quickstart_doc.read_text(encoding="utf-8")
+        updated_qs, qs_count = re.subn(
+            r"(https://gitlab\.com/wergstatt/pgdorm/-/tree/)(?:main|v[^/]+)(/starter)",
+            rf"\g<1>v{target}\g<2>",
+            qs_text,
+            count=1,
+        )
+        if qs_count != 1:
+            raise ValueError(
+                "Could not update tagged starter/ URL in docs/guide/migrations-quickstart.md."
+            )
+        quickstart_doc.write_text(updated_qs, encoding="utf-8")

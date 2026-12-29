@@ -192,20 +192,23 @@ def test_unified_sync_plan_order_and_dry_run() -> None:
 
     fast = sync_tool.build_plan(live=False, python="python")
     assert [step.name for step in fast] == [
+        "sync-starter",
         "gen-erds",
         "archmap-update",
         "docsgen-sync",
         "tests-readme",
     ]
-    assert fast[0].cmd == ("python", "examples/_tools.py", "gen-erds")
-    assert fast[1].cmd == ("python", "tools/archmap", "update")
-    assert fast[2].cmd == ("python", "tools/docsgen", "sync")
-    assert "--update-readmes" in fast[3].cmd
+    assert fast[0].cmd == ("python", "tools/sync.py", "--starter-only")
+    assert fast[1].cmd == ("python", "examples/_tools.py", "gen-erds")
+    assert fast[2].cmd == ("python", "tools/archmap", "update")
+    assert fast[3].cmd == ("python", "tools/docsgen", "sync")
+    assert "--update-readmes" in fast[4].cmd
 
     live = sync_tool.build_plan(live=True, python="python")
     assert [step.name for step in live] == [
         "update-examples",
         "update-plans",
+        "sync-starter",
         "gen-erds",
         "archmap-update",
         "docsgen-sync",
@@ -229,9 +232,10 @@ def test_unified_sync_plan_order_and_dry_run() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    assert "[1/4] gen-erds:" in proc.stdout
-    assert "[2/4] archmap-update:" in proc.stdout
-    assert "[4/4] tests-readme:" in proc.stdout
+    assert "[1/5] sync-starter:" in proc.stdout
+    assert "[2/5] gen-erds:" in proc.stdout
+    assert "[3/5] archmap-update:" in proc.stdout
+    assert "[5/5] tests-readme:" in proc.stdout
 
     proc_live = subprocess.run(
         [sys.executable, "tools/sync.py", "--live", "--dry-run"],
@@ -241,9 +245,10 @@ def test_unified_sync_plan_order_and_dry_run() -> None:
         check=False,
     )
     assert proc_live.returncode == 0, proc_live.stderr
-    assert "[1/6] update-examples:" in proc_live.stdout
-    assert "[4/6] archmap-update:" in proc_live.stdout
-    assert "[6/6] tests-readme:" in proc_live.stdout
+    assert "[1/7] update-examples:" in proc_live.stdout
+    assert "[3/7] sync-starter:" in proc_live.stdout
+    assert "[5/7] archmap-update:" in proc_live.stdout
+    assert "[7/7] tests-readme:" in proc_live.stdout
 
 
 def test_strip_noqa_comments_strips_directives_and_preserves_domain_comments() -> None:

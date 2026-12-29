@@ -1,14 +1,14 @@
 [project]
 name = "dorm"
 version = "0.1.0"
-requires-python = ">=3.15"
-dependencies = ["pgdorm"]
+requires-python = ">=3.14"
+dependencies = ["pgdorm>=0.136.0"]
 
 [dependency-groups]
 dev = ["pgdorm[testing]", "pytest", "pytest-asyncio"]
 
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
-
 [tool.pgdorm]
 app = "dorm.db:APP"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

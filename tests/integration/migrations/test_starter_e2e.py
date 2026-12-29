@@ -1,4 +1,6 @@
+import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -7,7 +9,8 @@ import pytest
 import pgdorm.migrate as pgdm
 from pgdorm.testing import PgContainerInfo, TestDB
 
-STARTER_DIR = Path(__file__).resolve().parents[3] / "starter"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+STARTER_DIR = REPO_ROOT / "starter"
 
 
 @pytest.mark.integration
@@ -110,3 +113,45 @@ async def test_starter_project_cli_end_to_end(
     assert "pgdm.RenameColumn(" in rendered_rename
     assert 'old_name="legacy_name"' in rendered_rename
     assert 'new_name="name"' in rendered_rename
+
+
+def _run_project_pytest(project_dir: Path, pg_dsn: str) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_CORE_", "PYTEST_"))}
+    env["PGDORM_TEST_DSN"] = pg_dsn
+    py_paths = [str(project_dir), str(REPO_ROOT / "python")]
+    if existing := env.get("PYTHONPATH"):
+        py_paths.append(existing)
+    env["PYTHONPATH"] = os.pathsep.join(py_paths)
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-q"],
+        cwd=project_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.integration
+def test_starter_pytest_suite_runs_against_live_pg(
+    pg_info: PgContainerInfo, tmp_path: Path
+) -> None:
+    """Execute `starter/tests/` directly with pytest against live PostgreSQL."""
+    work = tmp_path / "starter_pytest"
+    shutil.copytree(STARTER_DIR, work)
+    proc = _run_project_pytest(work, pg_info.admin_dsn or pg_info.dsn)
+    assert proc.returncode == 0, f"starter pytest failed:\n{proc.stdout}\n{proc.stderr}"
+    assert "1 passed" in proc.stdout
+
+
+@pytest.mark.integration
+async def test_pgdorm_init_generated_project_pytest_passes(
+    pg_info: PgContainerInfo, tmp_path: Path
+) -> None:
+    """Run `pgdorm init` in an empty directory and execute pytest in the generated project."""
+    proj = tmp_path / "fresh_init"
+    proj.mkdir()
+    assert await pgdm.run_cli(["init", "--package", "savanna", "--project-dir", str(proj)]) == 0
+    proc = _run_project_pytest(proj, pg_info.admin_dsn or pg_info.dsn)
+    assert proc.returncode == 0, f"pgdorm init pytest failed:\n{proc.stdout}\n{proc.stderr}"
+    assert "1 passed" in proc.stdout

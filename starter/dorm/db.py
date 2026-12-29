@@ -1,7 +1,12 @@
-import pgdorm.migrate as pgm
+"""MigrationApp and database entrypoint."""
+
+from pathlib import Path
+
+import pgdorm.migrate as pgdm
 from dorm.models import SCHEMA
 
-APP = pgm.MigrationApp(
+APP = pgdm.MigrationApp(
     SCHEMA,
-    migrations=pgm.discover_migrations("dorm.migrations"),
+    migrations=pgdm.discover_migrations(package="dorm.migrations"),
+    migrations_dir=Path(__file__).parent / "migrations",
 )

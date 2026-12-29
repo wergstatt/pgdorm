@@ -1,9 +1,10 @@
-import pgdorm as pg
-import pgdorm.migrate as pgm
+"""Verify versioned migrations upgrade cleanly and leave zero drift."""
+
+import pgdorm as pgd
 from dorm.db import APP
 
 
-async def test_migrations_upgrade_from_empty_with_zero_drift(db: pg.Pool) -> None:
-    await pgm.upgrade_schema(db, APP.migrations, tables=APP.tables)
-    report = await pgm.check_drift(db, tables=APP.tables)
-    assert report.in_sync
+async def test_migrations_upgrade_cleanly(db: pgd.Pool) -> None:
+    await APP.upgrade(db)
+    drift = await APP.check_drift(db)
+    assert drift.in_sync

@@ -9,7 +9,7 @@
 
 ## 1. Scaffold a starter project
 
-Run `pgdorm init` (the Typer CLI ships built into `pgdorm` — no database connection required) or copy the tested [`starter/`](https://gitlab.com/wergstatt/pgdorm/-/tree/main/starter) directory:
+Run `pgdorm init` (the Typer CLI ships built into `pgdorm` — no database connection required) or copy the tested [`starter/`](https://gitlab.com/wergstatt/pgdorm/-/tree/v0.136.0/starter) directory:
 
 ```bash
 pgdorm init --package dorm

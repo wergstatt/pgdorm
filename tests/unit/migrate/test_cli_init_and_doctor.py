@@ -94,7 +94,7 @@ async def test_pgdorm_init_scaffolds_valid_conftest_db_fixture_and_starter_parit
     assert pyproject["tool"]["pytest"]["ini_options"]["asyncio_mode"] == "auto"
 
     conftest_src = (tmp_path / "tests" / "conftest.py").read_text(encoding="utf-8")
-    assert "make_db_fixtures(SCHEMA)" in conftest_src
+    assert "globals().update(make_db_fixtures(SCHEMA))" in conftest_src
 
     test_src = (tmp_path / "tests" / "test_migrations.py").read_text(encoding="utf-8")
     assert "def test_migrations_upgrade_cleanly(db: pgd.Pool)" in test_src
@@ -102,26 +102,40 @@ async def test_pgdorm_init_scaffolds_valid_conftest_db_fixture_and_starter_parit
     assert "await APP.check_drift(db)" in test_src
     assert "pg_db" not in test_src
 
+    init_mod = importlib.import_module("pgdorm.migrate._cli._init")
+    # Re-running scaffold_project without overwrite skips existing files; overwrite=True rewrites.
+    assert init_mod.scaffold_project("savanna", tmp_path) == []
+    assert len(init_mod.scaffold_project("savanna", tmp_path, overwrite=True)) == 7
+    unpinned = init_mod.render_project_files("savanna", min_pgdorm_version="")
+    assert 'dependencies = ["pgdorm"]' in unpinned[Path("pyproject.toml")]
+
+    expected_starter = init_mod.render_project_files("dorm")
     starter = REPO_ROOT / "starter"
-    for rel in (
-        "dorm/__init__.py",
-        "dorm/models.py",
-        "dorm/db.py",
-        "dorm/migrations/__init__.py",
-        "tests/conftest.py",
-        "tests/test_migrations.py",
-    ):
-        ast.parse((starter / rel).read_text(encoding="utf-8"), filename=f"starter/{rel}")
+    actual_starter = {
+        p.relative_to(starter)
+        for p in starter.rglob("*")
+        if p.is_file()
+        and not any(
+            part.startswith(".") or part == "__pycache__" for part in p.relative_to(starter).parts
+        )
+    }
+    assert actual_starter == set(expected_starter)
+    for rel_path, expected_content in expected_starter.items():
+        actual_content = (starter / rel_path).read_text(encoding="utf-8")
+        assert actual_content == expected_content, (
+            f"starter/{rel_path} drifted from pgdorm init template; "
+            "run tools/sync.py --starter-only"
+        )
+        if rel_path.suffix == ".py":
+            ast.parse(actual_content, filename=f"starter/{rel_path}")
 
     starter_pyproject = tomllib.loads((starter / "pyproject.toml").read_text(encoding="utf-8"))
+    assert f"pgdorm>={pgd.__version__}" in starter_pyproject["project"]["dependencies"]
     assert "pgdorm[testing]" in starter_pyproject["dependency-groups"]["dev"]
-    assert "SCHEMA = pg.Registry(" in (starter / "dorm" / "models.py").read_text(encoding="utf-8")
-    assert "make_db_fixtures(SCHEMA)" in (starter / "tests" / "conftest.py").read_text(
-        encoding="utf-8"
-    )
-    starter_test = (starter / "tests" / "test_migrations.py").read_text(encoding="utf-8")
-    assert "(db: pg.Pool)" in starter_test
-    assert "pg_db" not in starter_test
+
+    qs_doc = (REPO_ROOT / "docs" / "guide" / "migrations-quickstart.md").read_text(encoding="utf-8")
+    assert f"https://gitlab.com/wergstatt/pgdorm/-/tree/v{pgd.__version__}/starter" in qs_doc
+    assert "/-/tree/main/starter" not in qs_doc
 
 
 async def test_doctor_cli_and_wire_errors_for_pg17_shutdown_and_connection_failure(
