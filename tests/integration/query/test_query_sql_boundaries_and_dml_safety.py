@@ -302,3 +302,26 @@ async def test_prepared_queries_apply_type_decorator_on_select_insert_and_update
     assert len(prepared_rows) == 1
     assert inserted_email == "new.upper@savanna.org"
     assert updated_email == "updated.upper@savanna.org"
+
+
+async def test_bulk_insert_default_only_rows_live(pg_db: TestDB) -> None:
+    """Bulk inserting multiple default-only rows emits valid VALUES (DEFAULT), (DEFAULT) SQL."""
+    from tests.test_support.model_fixtures import ExplicitNoneFilterTable
+
+    await pg_db.create_all(ExplicitNoneFilterTable)
+    inserted = await pg_db.all(
+        pgd.insert([ExplicitNoneFilterTable(), ExplicitNoneFilterTable()]).returning(
+            ExplicitNoneFilterTable
+        )
+    )
+    assert len(inserted) == 2
+    assert inserted[0].explicit_none_filter_table_id != inserted[1].explicit_none_filter_table_id
+
+    more = await pg_db.all(
+        pgd.insert_many(
+            ExplicitNoneFilterTable,
+            [pgd.Create(ExplicitNoneFilterTable), pgd.Create(ExplicitNoneFilterTable)],
+        ).returning(ExplicitNoneFilterTable)
+    )
+    assert len(more) == 2
+    assert len(await pg_db.all(pgd.select(ExplicitNoneFilterTable))) == 4

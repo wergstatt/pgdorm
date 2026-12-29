@@ -285,6 +285,31 @@ def _compile_insert_many_unnest_columnar(
     )
 
 
+def _pick_default_insert_col(table: type[Table]) -> str:
+    t_cols = table.__pg_meta__.columns
+    for cname, col in t_cols.items():
+        if col.generated is None and not col.identity:
+            return cname
+    for cname, col in t_cols.items():
+        if col.generated is None:
+            return cname
+    # coverage-boundary: every concrete pgd.Table has at least one non-generated column
+    raise QueryBuildError(f"Table '{table.__name__}' has no insertable columns")  # pragma: no cover
+
+
+def _compile_insert_many_default_only(
+    writer: SqlWriter,
+    table: type[Table],
+    tbl_sql: str,
+    row_count: int,
+    oc: OnConflictSpec | None,
+) -> str:
+    col_name = _pick_default_insert_col(table)
+    rows_sql = ", ".join("(DEFAULT)" for _ in range(row_count))
+    oc_sql = _render_on_conflict(writer, table, oc, supplied_cols=())
+    return f"INSERT INTO {tbl_sql} ({quote_ident(col_name)})\nVALUES {rows_sql}{oc_sql}"
+
+
 def _try_compile_insert_many_homogeneous(
     writer: SqlWriter, ins: InsertMany[object], tbl_sql: str
 ) -> str | None:
@@ -308,6 +333,10 @@ def _try_compile_insert_many_homogeneous(
                     f"insert_many() row 0 is missing required column {cname!r} "
                     f"on {ins.table.__name__}"
                 )
+    if not col_names:
+        return _compile_insert_many_default_only(
+            writer, ins.table, tbl_sql, len(ins.rows), ins.on_conflict
+        )
     if any(meta.col_map[c].pg_type.endswith("[]") for c in col_names):
         return None
     return _compile_insert_many_unnest_columnar(
@@ -336,6 +365,10 @@ def compile_insert_many_body(
     if ins.by_name:
         _check_sparse_required_cols(ins.table, t_cols, extracted)
     all_col_names = [c for c in t_cols if any(c in d for d, _ in extracted)]
+    if not all_col_names:
+        return _compile_insert_many_default_only(
+            writer, ins.table, tbl_sql, len(ins.rows), ins.on_conflict
+        )
     supplied_union = [c for c in all_col_names if all(c in s for _, s in extracted)]
     has_expr_val = any(isinstance(v, ExprBase) for d, _ in extracted for v in d.values())
     if has_expr_val:

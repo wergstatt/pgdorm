@@ -214,3 +214,54 @@ def test_repo_lint_forbids_bare_value_error_in_query_compile() -> None:
     non_compile_issues: list[LintIssue] = []
     check_no_compile_value_error(tree, "python/pgdorm/query/_select.py", non_compile_issues)
     assert non_compile_issues == []
+
+
+def test_insert_many_default_only_rows_emits_values_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from tests.test_support.dorm import GuestReview
+    from tests.test_support.model_fixtures import ExplicitNoneFilterTable
+
+    # 1. Identity-only table (homogeneous Table rows + Create rows)
+    q_hom = pgd.compile(
+        pgd.insert([ExplicitNoneFilterTable(), ExplicitNoneFilterTable()]).returning(
+            ExplicitNoneFilterTable
+        )
+    )
+    assert q_hom.sql.startswith(
+        "INSERT INTO public.explicit_none_filter_table (explicit_none_filter_table_id)\n"
+        "VALUES (DEFAULT), (DEFAULT)\n"
+        "RETURNING"
+    )
+    q_create = pgd.compile(
+        pgd.insert_many(
+            ExplicitNoneFilterTable,
+            [pgd.Create(ExplicitNoneFilterTable), pgd.Create(ExplicitNoneFilterTable)],
+        )
+    )
+    assert (
+        q_create.sql
+        == "INSERT INTO public.explicit_none_filter_table (explicit_none_filter_table_id)\n"
+        "VALUES (DEFAULT), (DEFAULT)"
+    )
+
+    # 2. Table with identity PK + server-managed created_at prefers non-identity column
+    orig_meta = ExplicitNoneFilterTable.__pg_meta__
+    with_created = replace(
+        orig_meta,
+        columns={**orig_meta.columns, "created_at": GuestReview.__pg_meta__.columns["created_at"]},
+    )
+    monkeypatch.setattr(ExplicitNoneFilterTable, "__pg_meta__", with_created)
+    q_srv = pgd.compile(
+        pgd.insert_many(
+            ExplicitNoneFilterTable,
+            [pgd.Create(ExplicitNoneFilterTable), pgd.Create(ExplicitNoneFilterTable)],
+        )
+    )
+    assert (
+        q_srv.sql
+        == "INSERT INTO public.explicit_none_filter_table (created_at)\n"
+        "VALUES (DEFAULT), (DEFAULT)"
+    )
