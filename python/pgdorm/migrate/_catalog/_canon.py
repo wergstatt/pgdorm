@@ -428,16 +428,19 @@ async def _exec_temp_ddl(tx: _CanonTx, ddl: CompiledDdl) -> bool:
         return True
 
 
-async def _stage_table_objects(
-    tx: _CanonTx,
-    idx_num: int,
-    tname: str,
-    tbl: TableSnapshot,
-    *,
-    has_trgm: bool,
-    idx_alias_map: dict[str, str],
-    failed_policies: list[tuple[str, PolicySnapshot]],
-) -> bool:
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _TempTablePlan:
+    table_key: str
+    temp_name: str
+    table_ddl: CompiledDdl
+    index_ddls: tuple[tuple[str, str, CompiledDdl], ...]
+    policy_ddls: tuple[tuple[PolicySnapshot, CompiledDdl], ...]
+
+
+def _plan_table_index_ddls(
+    idx_num: int, tname: str, tbl: TableSnapshot, *, has_trgm: bool
+) -> tuple[tuple[tuple[str, str, CompiledDdl], ...], bool]:
+    ddls: list[tuple[str, str, CompiledDdl]] = []
     all_ok = True
     for j, ix in enumerate(tbl.indexes):
         if not _index_needs_canon(ix):
@@ -447,13 +450,51 @@ async def _stage_table_objects(
             all_ok = False
             continue
         iname = f"_pgd_cix_{idx_num}_{j}"
-        if await _exec_temp_ddl(tx, build_temp_index_ddl(tname, iname, ix)):
-            idx_alias_map[f"{tname}:{ix.name}"] = iname
+        ddls.append((ix.name, iname, build_temp_index_ddl(tname, iname, ix)))
+    return tuple(ddls), all_ok
+
+
+def _plan_temp_canon(
+    desired: SchemaSnapshot, *, has_trgm: bool
+) -> tuple[list[_TempTablePlan], bool]:
+    name_counts: dict[str, int] = {}
+    for tbl in desired.tables.values():
+        name_counts[tbl.name] = name_counts.get(tbl.name, 0) + 1
+    plans: list[_TempTablePlan] = []
+    all_ok = True
+    for i, (tkey, tbl) in enumerate(sorted(desired.tables.items())):
+        tname = tbl.name if name_counts[tbl.name] == 1 else f"_pgdm_canon_{i}_{tbl.name}"[:60]
+        idx_ddls, idx_ok = _plan_table_index_ddls(i, tname, tbl, has_trgm=has_trgm)
+        all_ok = all_ok and idx_ok
+        pol_ddls = tuple((pol, build_temp_policy_ddl(tname, pol)) for pol in tbl.policies)
+        plans.append(
+            _TempTablePlan(
+                table_key=tkey,
+                temp_name=tname,
+                table_ddl=build_temp_table_ddl(tname, tbl),
+                index_ddls=idx_ddls,
+                policy_ddls=pol_ddls,
+            )
+        )
+    return plans, all_ok
+
+
+async def _stage_table_plan(
+    tx: _CanonTx,
+    plan: _TempTablePlan,
+    *,
+    idx_alias_map: dict[str, str],
+    failed_policies: list[tuple[str, PolicySnapshot]],
+) -> bool:
+    all_ok = True
+    for orig_name, iname, ddl in plan.index_ddls:
+        if await _exec_temp_ddl(tx, ddl):
+            idx_alias_map[f"{plan.temp_name}:{orig_name}"] = iname
         else:
             all_ok = False
-    for pol in tbl.policies:
-        if not await _exec_temp_ddl(tx, build_temp_policy_ddl(tname, pol)):
-            failed_policies.append((tname, pol))
+    for pol, ddl in plan.policy_ddls:
+        if not await _exec_temp_ddl(tx, ddl):
+            failed_policies.append((plan.temp_name, pol))
     return all_ok
 
 
@@ -481,28 +522,17 @@ async def _retry_failed_policies(
 async def _stage_temp_objects(
     tx: _CanonTx, desired: SchemaSnapshot, has_trgm: bool
 ) -> tuple[dict[str, str], dict[str, str], bool]:
-    name_counts: dict[str, int] = {}
-    for tbl in desired.tables.values():
-        name_counts[tbl.name] = name_counts.get(tbl.name, 0) + 1
-
+    plans, all_ok = _plan_temp_canon(desired, has_trgm=has_trgm)
     temp_names: dict[str, str] = {}
     idx_alias_map: dict[str, str] = {}
-    all_ok = True
     failed_policies: list[tuple[str, PolicySnapshot]] = []
-    for i, (tkey, tbl) in enumerate(sorted(desired.tables.items())):
-        tname = tbl.name if name_counts[tbl.name] == 1 else f"_pgd_canon_{i}_{tbl.name}"[:60]
-        if not await _exec_temp_ddl(tx, build_temp_table_ddl(tname, tbl)):
+    for plan in plans:
+        if not await _exec_temp_ddl(tx, plan.table_ddl):
             all_ok = False
             continue
-        temp_names[tkey] = tname
-        ok = await _stage_table_objects(
-            tx,
-            i,
-            tname,
-            tbl,
-            has_trgm=has_trgm,
-            idx_alias_map=idx_alias_map,
-            failed_policies=failed_policies,
+        temp_names[plan.table_key] = plan.temp_name
+        ok = await _stage_table_plan(
+            tx, plan, idx_alias_map=idx_alias_map, failed_policies=failed_policies
         )
         all_ok = all_ok and ok
     if failed_policies:
@@ -532,31 +562,20 @@ async def _fetch_temp_canon_rows(
 def _collect_fast_canon_ddls(
     desired: SchemaSnapshot, *, has_trgm: bool
 ) -> tuple[list[CompiledDdl], dict[str, str], dict[str, str], bool, bool]:
-    name_counts: dict[str, int] = {}
-    for tbl in desired.tables.values():
-        name_counts[tbl.name] = name_counts.get(tbl.name, 0) + 1
+    plans, all_ok = _plan_temp_canon(desired, has_trgm=has_trgm)
     ddls: list[CompiledDdl] = []
     temp_names: dict[str, str] = {}
     idx_alias_map: dict[str, str] = {}
-    all_ok = True
     has_policies = False
-    for i, (tkey, tbl) in enumerate(sorted(desired.tables.items())):
-        tname = tbl.name if name_counts[tbl.name] == 1 else f"_pgdm_canon_{i}_{tbl.name}"[:60]
-        ddls.append(build_temp_table_ddl(tname, tbl))
-        temp_names[tkey] = tname
-        for j, ix in enumerate(tbl.indexes):
-            if not _index_needs_canon(ix):
-                continue
-            using = _index_using_str(ix.using)
-            if not can_canon_index_opclasses(ix.opclasses, has_pg_trgm=has_trgm, using=using):
-                all_ok = False
-                continue
-            iname = f"_pgd_cix_{i}_{j}"
-            ddls.append(build_temp_index_ddl(tname, iname, ix))
-            idx_alias_map[f"{tname}:{ix.name}"] = iname
-        for pol in tbl.policies:
+    for plan in plans:
+        ddls.append(plan.table_ddl)
+        temp_names[plan.table_key] = plan.temp_name
+        for orig_name, iname, ddl in plan.index_ddls:
+            ddls.append(ddl)
+            idx_alias_map[f"{plan.temp_name}:{orig_name}"] = iname
+        for _, ddl in plan.policy_ddls:
             has_policies = True
-            ddls.append(build_temp_policy_ddl(tname, pol))
+            ddls.append(ddl)
     return ddls, temp_names, idx_alias_map, all_ok, has_policies
 
 
