@@ -7,7 +7,12 @@ import typer
 from archmap.history import hotspots
 from archmap.loc_chart import LOC_CHART_SVG, write_loc_chart
 from archmap.maps import DIAGRAMS, Diagram
-from archmap.metrics import budget_violations, load_budget, render_budget
+from archmap.metrics import (
+    budget_violations,
+    load_budget,
+    package_line_counts,
+    render_budget,
+)
 from archmap.paths import BUDGET_TOML, BUILD_DIAGRAMS_DIR, SNAPSHOT_JSON, rel
 from archmap.snapshot import build, drift, dump
 from archmap.svg import digest, graphviz_available, render, stamp, stamp_text
@@ -78,12 +83,22 @@ def _update(
         target.write_text(rendered, encoding="utf-8")
         print(f"archmap: rendered {rel(target)}")
     _write(SNAPSHOT_JSON, dump(build()))
-    _write(BUDGET_TOML, render_budget(load_budget(), accept_new_debt=accept_new_debt))
+    prev_budget = load_budget()
+    _write(BUDGET_TOML, render_budget(prev_budget, accept_new_debt=accept_new_debt))
+    new_budget = load_budget()
+    live_lines = package_line_counts()
+    parts: list[str] = []
+    for layer, count in live_lines.items():
+        cap = new_budget.package_lines.get(layer, count)
+        prev_cap = prev_budget.package_lines.get(layer)
+        delta = "" if prev_cap is None or prev_cap == cap else f" ({cap - prev_cap:+d})"
+        parts.append(f"{layer}={count:,}/{cap:,}{delta}")
+    print(f"archmap: package lines: {', '.join(parts)}")
     write_loc_chart()
     print(f"archmap: rendered {rel(LOC_CHART_SVG)}")
     for synced in sync():  # re-render the `dorm:arch` tables from the new snapshot
         print(f"archmap: synced {synced}")
-    problems = budget_violations(load_budget())
+    problems = budget_violations(new_budget)
     for p in problems:
         print(f"archmap: over budget: {p}")
     if problems:

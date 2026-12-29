@@ -182,6 +182,7 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
 - **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 196, `pgdorm.__all__` ≤ 111, `pgdorm.migrate.__all__` ≤ 127.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%.
+- **Package line caps (`[package_lines]`):** `migrate` ≤ 21,750, `query` ≤ 22,250, `runtime` ≤ 21,000, `model` ≤ 16,750, `testing` ≤ 5,750, `root` ≤ 1,500 (total cap 89,000 lines).
 
 <details markdown="1">
 <summary>Grandfathered functions (parameter-count caps)</summary>

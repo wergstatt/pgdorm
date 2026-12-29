@@ -9,7 +9,10 @@ from archmap.metrics import (
     ScalarMetrics,
     collect_scalar_limits,
     load_budget,
+    package_line_counts,
+    package_line_violations,
     render_budget,
+    round_package_cap,
     scalar_limit_violations,
 )
 
@@ -352,3 +355,64 @@ def helper(a, b, c, d, e, f, g, h, i):
         "python/pgdorm/runtime/_exec.py::main_cb",
         "python/pgdorm/runtime/_exec.py::helper",
     }
+
+
+def test_package_line_budget_ratchets_and_reports_overruns(tmp_path: Path) -> None:
+    counts = package_line_counts(
+        {
+            "python/pgdorm/__init__.py": 300,
+            "python/pgdorm/enums.py": 120,
+            "python/pgdorm/model/_expr/_ast.py": 450,
+            "python/pgdorm/query/_ast/_select.py": 500,
+            "tools/repo_lint.py": 999,
+        }
+    )
+    assert counts["root"] == 420
+    assert counts["model"] == 450
+    assert counts["query"] == 500
+    assert counts["migrate"] == 0
+
+    assert round_package_cap(0) == 0
+    assert round_package_cap(1) == 250
+    assert round_package_cap(250) == 250
+    assert round_package_cap(251) == 500
+
+    caps = {"model": 500, "query": 500, "root": 500}
+    assert package_line_violations(caps, counts) == []
+    over = package_line_violations(caps, {**counts, "model": 501})
+    assert len(over) == 1
+    assert "[package_lines].model: 501 lines > cap 500" in over[0]
+
+    budget = Budget(
+        limits=BudgetLimits(function_args=8, function_cognitive=15),
+        function_args_caps=frozendict(),
+        test_local_tables=frozendict(),
+        unreferenced_public_api=frozendict(),
+        package_lines=frozendict({"model": 750, "query": 500, "root": 500}),
+    )
+    tightened_txt = render_budget(
+        budget,
+        accept_new_debt=False,
+        scalar_metrics=ScalarMetrics(
+            typing_casts=12, typing_any=0, public_api_root=10, public_api_migrate=10
+        ),
+        layer_lines={"model": 450, "query": 600, "root": 420},
+    )
+    tight_path = tmp_path / "tight.toml"
+    tight_path.write_text(tightened_txt, encoding="utf-8")
+    reloaded = load_budget(tight_path)
+    # model shrinks 750 -> 500; query refuses to grow without --accept-new-debt (stays 500).
+    assert reloaded.package_lines["model"] == 500
+    assert reloaded.package_lines["query"] == 500
+
+    accepted_txt = render_budget(
+        budget,
+        accept_new_debt=True,
+        scalar_metrics=ScalarMetrics(
+            typing_casts=12, typing_any=0, public_api_root=10, public_api_migrate=10
+        ),
+        layer_lines={"model": 450, "query": 600, "root": 420},
+    )
+    acc_path = tmp_path / "accepted.toml"
+    acc_path.write_text(accepted_txt, encoding="utf-8")
+    assert load_budget(acc_path).package_lines["query"] == 750

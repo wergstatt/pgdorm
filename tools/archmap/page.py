@@ -90,6 +90,15 @@ def render_budget() -> str:
             f"`pgdorm.migrate.__all__` ≤ {lim.public_api_migrate}.",
             f"- **Coverage floors:** SQL AST branches ≥ {b.sql_branch_cov:.1f}%, "
             f"docs example branches ≥ {b.docs_branch_cov:.1f}%.",
+            *(
+                [
+                    "- **Package line caps (`[package_lines]`):** "
+                    + ", ".join(f"`{layer}` ≤ {cap:,}" for layer, cap in b.package_lines.items())
+                    + f" (total cap {sum(b.package_lines.values()):,} lines).",
+                ]
+                if b.package_lines
+                else []
+            ),
             "",
             '<details markdown="1">',
             "<summary>Grandfathered functions (parameter-count caps)</summary>",

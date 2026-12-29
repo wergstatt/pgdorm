@@ -24,6 +24,8 @@ from repo_lint_rules import (
 # Non-punitive floor so `archmap update` never ratchets `typing_casts` to 0/1 and pushes
 # legitimate typed boundary casts into `object` + ty-ignore suppressions.
 MIN_TYPING_CASTS_CAP = 12
+PACKAGE_LINES_STEP = 250
+PACKAGE_LAYERS: tuple[str, ...] = ("migrate", "query", "runtime", "model", "testing", "root")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -64,6 +66,7 @@ class Budget:
     function_args_caps: frozendict[str, int]
     test_local_tables: frozendict[str, int]
     unreferenced_public_api: frozendict[str, tuple[str, ...]]
+    package_lines: frozendict[str, int] = frozendict()
 
     @property
     def function_args(self) -> int:
@@ -111,6 +114,27 @@ def loc(path: Path) -> int:
 @cache
 def module_sizes() -> dict[str, int]:
     return {rel(p): loc(p) for p in source_files()}
+
+
+def package_line_counts(sizes: Mapping[str, int] | None = None) -> dict[str, int]:
+    """Total formatted Python lines per `python/pgdorm/<layer>` (and top-level `root`)."""
+    src = sizes if sizes is not None else module_sizes()
+    totals: dict[str, int] = dict.fromkeys(PACKAGE_LAYERS, 0)
+    prefix = "python/pgdorm/"
+    for path_str, lines in src.items():
+        if not path_str.startswith(prefix):
+            continue
+        rest = path_str.removeprefix(prefix)
+        layer = rest.split("/", 1)[0] if "/" in rest else "root"
+        totals[layer] = totals.get(layer, 0) + lines
+    return totals
+
+
+def round_package_cap(lines: int) -> int:
+    """Round a layer line count up to the next multiple of `PACKAGE_LINES_STEP`."""
+    if lines <= 0:
+        return 0
+    return ((lines + PACKAGE_LINES_STEP - 1) // PACKAGE_LINES_STEP) * PACKAGE_LINES_STEP
 
 
 _TYPER_CLI_PREFIXES: tuple[str, ...] = (
@@ -287,6 +311,9 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
         unreferenced_public_api=frozendict(
             {str(k): tuple(sorted(str(s) for s in v)) for k, v in raw_unref.items()}
         ),
+        package_lines=frozendict(
+            {str(k): int(v) for k, v in data.get("package_lines", {}).items()}
+        ),
     )
 
 
@@ -337,6 +364,19 @@ def scalar_limit_violations(
     ]
 
 
+def package_line_violations(
+    caps: Mapping[str, int],
+    current: Mapping[str, int] | None = None,
+) -> list[str]:
+    live = current if current is not None else package_line_counts()
+    return [
+        f"[package_lines].{layer}: {live[layer]:,} lines > cap {cap:,} "
+        "(reduce or run `archmap update --accept-new-debt`)"
+        for layer, cap in sorted(caps.items())
+        if live.get(layer, 0) > cap
+    ]
+
+
 def budget_violations(budget: Budget) -> list[str]:
     args_over = _overruns(function_arg_counts(), budget.function_args, budget.function_args_caps)
     cc_over = _overruns(function_complexity(), budget.function_cognitive, {})
@@ -346,6 +386,7 @@ def budget_violations(budget: Budget) -> list[str]:
         + [o.describe("cognitive complexity") for o in cc_over]
         + [o.describe("local tables (use the Dormitory)") for o in tables_over]
         + scalar_limit_violations(budget.limits)
+        + package_line_violations(budget.package_lines)
         + unreferenced_api_violations(budget.unreferenced_public_api)
     )
 
@@ -393,13 +434,38 @@ def _tighten_scalar(current: int, cap: int | None, accept: bool) -> int:
     return min(cap, current)
 
 
+def _tighten_package_lines(
+    current: Mapping[str, int],
+    caps: Mapping[str, int],
+    accept: bool,
+) -> dict[str, int]:
+    out: dict[str, int] = {}
+    ordered = (*PACKAGE_LAYERS, *(k for k in sorted(current) if k not in PACKAGE_LAYERS))
+    for layer in ordered:
+        if layer not in current:
+            continue
+        rounded = round_package_cap(current[layer])
+        old_cap = caps.get(layer)
+        out[layer] = rounded if (old_cap is None or accept) else min(old_cap, rounded)
+    return out
+
+
 def render_budget(
-    budget: Budget, *, accept_new_debt: bool, scalar_metrics: ScalarMetrics | None = None
+    budget: Budget,
+    *,
+    accept_new_debt: bool,
+    scalar_metrics: ScalarMetrics | None = None,
+    layer_lines: Mapping[str, int] | None = None,
 ) -> str:
     fn_args = _debt(
         function_arg_counts(), budget.function_args, budget.function_args_caps, accept_new_debt
     )
     tables = _debt(local_table_counts(), 0, budget.test_local_tables, accept_new_debt)
+    pkg_lines = _tighten_package_lines(
+        layer_lines if layer_lines is not None else package_line_counts(),
+        budget.package_lines,
+        accept_new_debt,
+    )
     unreferenced = _tighten_unreferenced(
         collect_unreferenced_public_api(), budget.unreferenced_public_api, accept_new_debt
     )
@@ -466,6 +532,10 @@ def render_budget(
         f"public_api_migrate = {public_api_migrate}  # Max symbols in `pgdorm.migrate.__all__`",
         f"docs_branch_cov = {lim.docs_branch_cov}  # Docs example branch coverage floor (%)",
         f"sql_branch_cov = {lim.sql_branch_cov}  # Combined SQL AST branch coverage floor (%)",
+        "",
+        "# Formatted lines per `python/pgdorm/<layer>` (rounded up to 250; only shrinks).",
+        "[package_lines]",
+        *(f"{layer} = {cap}" for layer, cap in pkg_lines.items()),
         "",
         "# Grandfathered public APIs over `function_args`: path::function = parameter cap.",
         "[function_args]",
