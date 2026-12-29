@@ -237,12 +237,15 @@ async def test_canon_rows_opclasses_packing_and_fallback_appliers() -> None:
     assert applied.policies == tbl.policies
 
     canon_rows._TABLE_CANON_CACHE.clear()
-    for i in range(260):
+    max_sz = canon_rows._CANON_CACHE_MAX_SIZE
+    for i in range(max_sz):
         canon_rows._TABLE_CANON_CACHE[f"k_{i}"] = tbl
     await canon_rows.canonicalize_snapshot_with_pg(
         _StubCanonPool(fail_substrs=()), pgdm.SchemaSnapshot(schema="core", tables={"t1": tbl})
     )
-    assert len(canon_rows._TABLE_CANON_CACHE) == 1
+    assert len(canon_rows._TABLE_CANON_CACHE) == max_sz
+    assert "k_0" not in canon_rows._TABLE_CANON_CACHE
+    assert "k_1" in canon_rows._TABLE_CANON_CACHE
     canon_rows._TABLE_CANON_CACHE.clear()
 
 
@@ -372,7 +375,7 @@ def test_from_pg_parse_index_fk_type_policy_and_partition_edge_cases() -> None:
         "CREATE UNIQUE INDEX ix_full ON public.label USING btree "
         "(lower(coalesce(title, 'a, b) WHERE c')) text_pattern_ops DESC NULLS LAST, "
         '"my col" ASC NULLS FIRST) '
-        'INCLUDE (extra, "x,y") NULLS NOT DISTINCT WITH (fillfactor=\'70\') '
+        "INCLUDE (extra, \"x,y\") NULLS NOT DISTINCT WITH (fillfactor='70') "
         "TABLESPACE pg_default WHERE (NOT flag)",
         name="ix_full",
         unique=True,
@@ -690,16 +693,16 @@ async def test_snapshot_hashes_and_canon_fallback_index_branches() -> None:
         ),
     )
     snap = pgdm.SchemaSnapshot(schema="public", tables={"t_fb": tbl})
-    assert (
-        await canon_mod._run_fallback_canon(
-            cast(Any, _StubCanonPool(fail_substrs=("INDEX",))), snap, has_trgm=False
-        )
-    )[3] is False
-    tnames, _, _, ok_all = await canon_mod._run_fallback_canon(
+    _, _, _, failed_tbls, uncacheable = await canon_mod._run_fallback_canon(
+        cast(Any, _StubCanonPool(fail_substrs=("INDEX",))), snap, has_trgm=False
+    )
+    assert "t_fb" in failed_tbls
+    assert "t_fb" in uncacheable
+    tnames, _, _, failed_all, _ = await canon_mod._run_fallback_canon(
         cast(Any, _StubCanonPool(fail_substrs=("CREATE",))), snap, has_trgm=False
     )
     assert tnames == {}
-    assert ok_all is False
+    assert "t_fb" in failed_all
 
     packed = canon_mod.pack_canon_rows(
         [], [], [], [], [("t1", "p_using", "a > 0", None), ("t1", "p_check", None, "b > 0")]
