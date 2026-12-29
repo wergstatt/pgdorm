@@ -355,14 +355,53 @@ def test_from_pg_parse_index_fk_type_policy_and_partition_edge_cases() -> None:
         IndexOrder.ASC_NULLS_FIRST,
         IndexOrder.DESC,
     )
-    assert parse_mod.parse_indexdef(
-        "UNPARSEABLE DDL",
-        name="ix_bad",
+    # Plain boolean WHERE without parens, NOT flag, expressions with commas/quotes, INCLUDE,
+    # NULLS NOT DISTINCT, WITH, TABLESPACE, opclass, and sort orders all parse accurately.
+    ix_plain_bool = parse_mod.parse_indexdef(
+        "CREATE UNIQUE INDEX ix_tpl ON public.label USING btree (title) WHERE template",
+        name="ix_tpl",
         unique=True,
-        valid=False,
+        valid=True,
         nulls_not_distinct=False,
         reloptions=None,
-    ) == pgdm.IndexSnapshot(name="ix_bad", columns=(), unique=True, valid=False)
+    )
+    assert ix_plain_bool.columns == ("title",)
+    assert ix_plain_bool.where_sql == "template"
+
+    ix_full = parse_mod.parse_indexdef(
+        "CREATE UNIQUE INDEX ix_full ON public.label USING btree "
+        "(lower(coalesce(title, 'a, b) WHERE c')) text_pattern_ops DESC NULLS LAST, "
+        '"my col" ASC NULLS FIRST) '
+        'INCLUDE (extra, "x,y") NULLS NOT DISTINCT WITH (fillfactor=\'70\') '
+        "TABLESPACE pg_default WHERE (NOT flag)",
+        name="ix_full",
+        unique=True,
+        valid=True,
+        nulls_not_distinct=True,
+        reloptions=["fillfactor=70"],
+    )
+    assert ix_full.columns == ("expr_0", "my col")
+    assert ix_full.opclasses == ("text_pattern_ops", None)
+    assert ix_full.column_orders == (IndexOrder.DESC_NULLS_LAST, IndexOrder.ASC_NULLS_FIRST)
+    assert ix_full.include == ("extra", "x,y")
+    assert ix_full.where_sql == "NOT flag"
+    assert ix_full.storage_params == (("fillfactor", "70"),)
+
+    for bad_ddl in (
+        "UNPARSEABLE DDL",
+        "CREATE INDEX ix_bad ON public.t USING btree (a",
+        "CREATE INDEX ix_bad ON public.t USING btree ()",
+        "CREATE INDEX ix_bad ON public.t USING btree (a) UNKNOWN_TAIL",
+    ):
+        with pytest.raises(pgdm.MigrationError, match="Unable to parse index definition"):
+            parse_mod.parse_indexdef(
+                bad_ddl,
+                name="ix_bad",
+                unique=True,
+                valid=False,
+                nulls_not_distinct=False,
+                reloptions=None,
+            )
     assert parse_mod._qualify_live_type("app.status_enum[]", "app") == "app.status_enum[]"
     assert parse_mod._parse_policies(
         [("public", "t", "p_empty_roles", "PERMISSIVE", [], "ALL", None, None)]
@@ -380,11 +419,22 @@ def test_from_pg_parse_index_fk_type_policy_and_partition_edge_cases() -> None:
     )
 
     bad_fk_row = (1, "fk_broken", "f", [1], 2, [1], True, True, False, False, False, "NO REF")
+    with pytest.raises(pgdm.MigrationError, match="Unable to parse foreign key definition"):
+        parse_mod.build_live_table(
+            parse_mod.LiveTableInputs(
+                rel=(1, "core", "events", "r", "p", False, False, False),
+                rel_attrs=[(1, 1, "tenant_id", "integer", True, "", "", None, None, "pg_catalog")],
+                rel_cons=[bad_fk_row],
+                rel_idxs=[],
+                part_row=None,
+                ad_map={},
+            )
+        )
     tbl = parse_mod.build_live_table(
         parse_mod.LiveTableInputs(
             rel=(1, "core", "events", "r", "p", False, False, False),
             rel_attrs=[(1, 1, "tenant_id", "integer", True, "", "", None, None, "pg_catalog")],
-            rel_cons=[bad_fk_row],
+            rel_cons=[],
             rel_idxs=[],
             part_row=None,
             ad_map={},

@@ -548,14 +548,16 @@ def split_top_level_commas(text: str) -> list[str]:
     return parts
 
 
-def _unquote_ident(token: str) -> str:
+def unquote_ident(token: str) -> str:
+    """Unquote a PostgreSQL double-quoted identifier if wrapped in quotes."""
     s = token.strip()
     if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
         return s[1:-1].replace('""', '"')
     return s
 
 
-def _find_matching_paren(src: str, open_idx: int) -> int:
+def find_matching_paren(src: str, open_idx: int) -> int:
+    """Return index of the `)` matching `src[open_idx] == '('`, skipping quoted literals."""
     depth = 0
     i = open_idx
     n = len(src)
@@ -579,7 +581,7 @@ def _parse_exclude_element(item: str) -> tuple[str, str]:
     parts = re.split(r"\s+WITH\s+", item, maxsplit=1, flags=re.IGNORECASE)
     if len(parts) != 2:
         raise ValueError(f"Invalid EXCLUDE element: {item!r}")
-    col_name = _unquote_ident(parts[0])
+    col_name = unquote_ident(parts[0])
     op = parts[1].strip()
     op_m = _OP_WRAP_RE.match(op)
     if op_m is not None:
@@ -599,7 +601,7 @@ def parse_exclude_condef(condef: str) -> tuple[str, tuple[tuple[str, str], ...],
         raise ValueError(f"Unable to parse EXCLUDE constraint definition: {condef!r}")
     using = (m.group(1) or m.group(2) or "gist").lower()
     open_idx = m.end() - 1
-    end_idx = _find_matching_paren(s, open_idx)
+    end_idx = find_matching_paren(s, open_idx)
     if end_idx == -1:
         raise ValueError(f"Unable to parse EXCLUDE constraint definition: {condef!r}")
     body = s[open_idx + 1 : end_idx]

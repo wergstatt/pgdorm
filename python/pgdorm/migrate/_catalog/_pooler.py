@@ -119,6 +119,9 @@ def _find_top_level_space_split(expr: str) -> tuple[str, str] | None:
     return (left, right) if left and right else None
 
 
+_SIMPLE_COL_IDENT_RE = re.compile(r'^(?:[A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")+")$')
+
+
 def _extract_expr_and_opclass(elem: str) -> tuple[str, bool, str | None]:
     """Extract `(expr_text, is_expr, opclass)` from a single `pg_get_indexdef` key element."""
     cleaned = _TRAILING_ORDER_RE.sub("", elem.strip()).strip()
@@ -136,4 +139,4 @@ def _extract_expr_and_opclass(elem: str) -> tuple[str, bool, str | None]:
         ):
             cleaned = left
             opclass = right
-    return cleaned, "(" in cleaned, opclass
+    return cleaned, _SIMPLE_COL_IDENT_RE.match(cleaned) is None, opclass

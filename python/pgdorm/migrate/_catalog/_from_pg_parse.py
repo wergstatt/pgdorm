@@ -4,8 +4,10 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from pgdorm.migrate._catalog._errors import MigrationError
 from pgdorm.migrate._catalog._norm_types import (
     extract_check_expr,
+    find_matching_paren,
     normalize_collation,
     normalize_on_delete,
     normalize_pg_type,
@@ -13,6 +15,7 @@ from pgdorm.migrate._catalog._norm_types import (
     parse_exclude_condef,
     parse_reloptions,
     split_top_level_commas,
+    unquote_ident,
 )
 from pgdorm.migrate._catalog._pooler import _TRAILING_ORDER_RE, _extract_expr_and_opclass
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot, PartitionSnapshot, PolicySnapshot
@@ -27,17 +30,18 @@ from pgdorm.migrate._catalog._snap_parts import (
 from pgdorm.migrate._catalog._snap_schema import TableSnapshot
 from pgdorm.migrate.enums import IndexOrder, PartitionStrategy, PolicyCmd
 
-_INDEXDEF_RE = re.compile(
-    r"^CREATE\s+(?:UNIQUE\s+)?INDEX\s+.+?\s+ON\s+(?:ONLY\s+)?.+?\s+"
-    r"USING\s+(?:\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_]*))\s*"
-    r"\((.+?)\)"
-    r"(?:\s+INCLUDE\s*\((.+?)\))?"
-    r"(?:\s+NULLS\s+NOT\s+DISTINCT)?"
-    r"(?:\s+WITH\s*\([^)]*\))?"
-    r"(?:\s+TABLESPACE\s+\S+)?"
-    r"(?:\s+WHERE\s+\((.+)\))?\s*$",
-    re.IGNORECASE | re.DOTALL,
+_INDEXDEF_HEAD_RE = re.compile(
+    r"^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:\"[^\"]+(?:\"\"[^\"]*)*\"|\S+)\s+"
+    r"ON\s+(?:ONLY\s+)?(?:(?:\"[^\"]+(?:\"\"[^\"]*)*\"|[^.\s]+)\.)?"
+    r"(?:\"[^\"]+(?:\"\"[^\"]*)*\"|\S+)\s+"
+    r"USING\s+(?:\"((?:[^\"]|\"\")+)\"|([A-Za-z_][A-Za-z0-9_]*))\s*(?=\()",
+    re.IGNORECASE,
 )
+_INDEX_INCLUDE_RE = re.compile(r"^INCLUDE\s*(?=\()", re.IGNORECASE)
+_INDEX_NND_RE = re.compile(r"^NULLS\s+NOT\s+DISTINCT\b", re.IGNORECASE)
+_INDEX_WITH_RE = re.compile(r"^WITH\s*(?=\()", re.IGNORECASE)
+_INDEX_TABLESPACE_RE = re.compile(r'^TABLESPACE\s+(?:"(?:[^"]|"")+"|\S+)', re.IGNORECASE)
+_INDEX_WHERE_RE = re.compile(r"^WHERE\s+(.+)$", re.IGNORECASE | re.DOTALL)
 _FK_REF_RE = re.compile(
     r"REFERENCES\s+(?:(?:\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_]*))\.)?"
     r"(?:\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_]*))\s*\(([^)]+)\)",
@@ -123,6 +127,40 @@ def _index_order_from_key(raw_key: str) -> IndexOrder:
     return IndexOrder.ASC
 
 
+def _consume_index_paren_group(
+    src: str, open_idx: int, *, name: str, indexdef: str
+) -> tuple[str, int]:
+    close_idx = find_matching_paren(src, open_idx)
+    if close_idx == -1:
+        raise MigrationError(f"Unable to parse index definition for '{name}': {indexdef!r}")
+    return src[open_idx + 1 : close_idx], close_idx + 1
+
+
+def _parse_indexdef_tail(
+    rest: str, *, name: str, indexdef: str
+) -> tuple[tuple[str, ...], str | None]:
+    s = rest.strip()
+    inc: tuple[str, ...] = ()
+    where_sql: str | None = None
+    if (m_inc := _INDEX_INCLUDE_RE.match(s)) is not None:
+        inc_body, end_i = _consume_index_paren_group(s, m_inc.end(), name=name, indexdef=indexdef)
+        inc = tuple(unquote_ident(c) for c in split_top_level_commas(inc_body))
+        s = s[end_i:].strip()
+    if (m_nnd := _INDEX_NND_RE.match(s)) is not None:
+        s = s[m_nnd.end() :].strip()
+    if (m_with := _INDEX_WITH_RE.match(s)) is not None:
+        _, end_i = _consume_index_paren_group(s, m_with.end(), name=name, indexdef=indexdef)
+        s = s[end_i:].strip()
+    if (m_ts := _INDEX_TABLESPACE_RE.match(s)) is not None:
+        s = s[m_ts.end() :].strip()
+    if (m_where := _INDEX_WHERE_RE.match(s)) is not None:
+        where_sql = normalize_sql_expr(m_where.group(1))
+        s = ""
+    if s:
+        raise MigrationError(f"Unable to parse index definition for '{name}': {indexdef!r}")
+    return inc, where_sql
+
+
 def parse_indexdef(
     indexdef: str,
     *,
@@ -133,26 +171,26 @@ def parse_indexdef(
     reloptions: Sequence[str] | None,
 ) -> IndexSnapshot:
     """Parse `pg_get_indexdef` output into a normalized `IndexSnapshot`."""
-    m = _INDEXDEF_RE.match(indexdef.strip())
+    src = indexdef.strip()
+    m = _INDEXDEF_HEAD_RE.match(src)
     if m is None:
-        return IndexSnapshot(name=name, columns=(), unique=unique, valid=valid)
-    using = (m.group(1) or m.group(2) or "btree").lower()
+        raise MigrationError(f"Unable to parse index definition for '{name}': {indexdef!r}")
+    using = (m.group(1) or m.group(2) or "btree").replace('""', '"').lower()
+    keys_body, rest_pos = _consume_index_paren_group(src, m.end(), name=name, indexdef=indexdef)
+    raw_keys = split_top_level_commas(keys_body)
+    if not raw_keys:
+        raise MigrationError(f"Unable to parse index definition for '{name}': {indexdef!r}")
+    inc, where_sql = _parse_indexdef_tail(src[rest_pos:], name=name, indexdef=indexdef)
     cols: list[str] = []
     orders: list[IndexOrder] = []
     opclasses: list[str | None] = []
     exprs: list[str | None] = []
-    for i, raw_k in enumerate(split_top_level_commas(m.group(3))):
+    for i, raw_k in enumerate(raw_keys):
         expr_txt, is_expr, opclass = _extract_expr_and_opclass(raw_k)
-        cols.append(f"expr_{i}" if is_expr else expr_txt.strip('"'))
+        cols.append(f"expr_{i}" if is_expr else unquote_ident(expr_txt))
         exprs.append(normalize_sql_expr(expr_txt) if is_expr else None)
         orders.append(_index_order_from_key(raw_k))
         opclasses.append(opclass)
-    inc = (
-        tuple(c.strip().strip('"') for c in split_top_level_commas(m.group(4)))
-        if m.group(4)
-        else ()
-    )
-    where_sql = normalize_sql_expr(m.group(5)) if m.group(5) else None
     return IndexSnapshot(
         name=name,
         columns=tuple(cols),
@@ -171,10 +209,10 @@ def parse_indexdef(
 
 def _parse_fk_condef(
     cname: str, ckeys: tuple[str, ...], row: Sequence[object], cdef: str
-) -> FkSnapshot | None:
+) -> FkSnapshot:
     m_ref = _FK_REF_RE.search(cdef)
     if m_ref is None:
-        return None
+        raise MigrationError(f"Unable to parse foreign key definition for '{cname}': {cdef!r}")
     cat_sch = str(row[12]) if len(row) > 12 and row[12] is not None else None
     cat_tbl = str(row[13]) if len(row) > 13 and row[13] is not None else None
     r_sch = cat_sch or m_ref.group(1) or m_ref.group(2)
@@ -248,9 +286,7 @@ def _record_single_constraint(
             ExcludeSnapshot(name=cname, using=using, elements=elems, where_sql=where_sql)
         )
     elif ctype == "f":
-        fk = _parse_fk_condef(cname, ckeys, row, cdef)
-        if fk is not None:
-            acc.fks.append(fk)
+        acc.fks.append(_parse_fk_condef(cname, ckeys, row, cdef))
 
 
 def _parse_rel_constraints(
