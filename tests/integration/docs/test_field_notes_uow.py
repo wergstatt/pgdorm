@@ -52,13 +52,14 @@ async def _seed_dorm_and_guests(db: TestDB) -> tuple[Dormitory, Guest, Guest]:
         .returning(Dormitory)
     )
     pip, jumbo = await db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(email="pip@borneo.org", first_name="Pip", last_name="Kinabatangan"),
                 Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari"),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     return dorm, pip, jumbo
 
@@ -161,8 +162,8 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
     # 4. Set-based upsert preserves excluded loyalty columns in 1 RTT.
     async with dorm_db.trace() as tr_upsert:
         synced = await dorm_db.all(
-            pgd.insert_many(
-                Guest,
+            pgd.insert(Guest)
+            .values(
                 [
                     Guest(
                         email="jumbo@savanna.org",

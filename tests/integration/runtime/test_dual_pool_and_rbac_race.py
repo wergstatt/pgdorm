@@ -97,7 +97,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         )
         assert g_view.peanut_points == 10
 
-        extras = await dual.insert_many(
+        extras = await dual.insert(
             [
                 build(
                     Guest,

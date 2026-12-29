@@ -240,8 +240,7 @@ def test_insert_many_default_only_rows_emits_values_default(
         "RETURNING"
     )
     q_create = pgd.compile(
-        pgd.insert_many(
-            ExplicitNoneFilterTable,
+        pgd.insert(ExplicitNoneFilterTable).values(
             [pgd.Create(ExplicitNoneFilterTable), pgd.Create(ExplicitNoneFilterTable)],
         )
     )
@@ -259,8 +258,7 @@ def test_insert_many_default_only_rows_emits_values_default(
     )
     monkeypatch.setattr(ExplicitNoneFilterTable, "__pg_meta__", with_created)
     q_srv = pgd.compile(
-        pgd.insert_many(
-            ExplicitNoneFilterTable,
+        pgd.insert(ExplicitNoneFilterTable).values(
             [pgd.Create(ExplicitNoneFilterTable), pgd.Create(ExplicitNoneFilterTable)],
         )
     )

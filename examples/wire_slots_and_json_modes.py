@@ -105,8 +105,8 @@ async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT1_TABLES, GuestReview, GuestReviewArchive)
     await seed_lisbon_dorm(pool)
     jumbo, pip = await pool.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(
                     email="jumbo@herd.example",
@@ -124,11 +124,11 @@ async def setup(pool: pgd.Pool) -> None:
                     peanut_points=150,
                 ),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     await pool.execute(
-        pgd.insert_many(
-            GuestReview,
+        pgd.insert(GuestReview).values(
             [
                 GuestReview(
                     guest_id=jumbo.guest_id,

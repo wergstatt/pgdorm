@@ -292,8 +292,7 @@ def test_insert_dml_merge_and_cov_meta_edge_cases() -> None:
     with pytest.raises(QueryBuildError, match=r"no \.values"):
         pgd.compile(pgd.insert(VectorDoc))
     ins_mixed = pgd.compile(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [
                 Region(region_id=10, code="EU", name="Europe"),
                 pgd.Create(Region, code="AF", name="Africa"),
@@ -571,25 +570,22 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
         name: object
 
     with pytest.raises(pgd.errors.QueryBuildError, match="missing required column"):
-        pgd.compile(pgd.insert_many(Guest, [_PartialGuest(first_name="A")], by_name=True))
+        pgd.compile(pgd.insert(Guest).values([_PartialGuest(first_name="A")], by_name=True))
     for bad_fn in (
-        lambda: pgd.insert_many(
-            Guest,
+        lambda: pgd.insert(Guest).values(
             [
                 Guest(email="a@h.org", first_name="A", last_name="B"),
                 Guest(guest_id=2, email=pgd.lit("b@h.org"), first_name="B", last_name="C"),
             ],
         ),
-        lambda: pgd.insert_many(
-            Region,
+        lambda: pgd.insert(Region).values(
             [
                 _ExprRegionDto(code="EX1", name=pgd.func.lower("Alpha")),
                 _ExprRegionDto(code="EX2", name=pgd.func.lower("Beta")),
             ],
             by_name=True,
         ),
-        lambda: pgd.insert_many(
-            Region,
+        lambda: pgd.insert(Region).values(
             [_ExprRegionDto(code="EX3", name="Gamma"), _ExprRegionDto(code="EX4", name="Delta")],
             by_name=True,
             name=pgd.func.lower("Override"),
@@ -628,8 +624,7 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
     assert (
         "task_kind_type_id"
         in pgd.compile(
-            pgd.insert_many(
-                ExternalAuthEvent,
+            pgd.insert(ExternalAuthEvent).values(
                 [ExternalAuthEvent(auth_user_id=1), ExternalAuthEvent(auth_user_id=2)],
             )
         ).sql
@@ -637,14 +632,13 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
     assert (
         "task_kind_type_id"
         in pgd.compile(
-            pgd.insert_many(ExternalAuthEvent, [_AuthEventDto(auth_user_id=3)], by_name=True)
+            pgd.insert(ExternalAuthEvent).values([_AuthEventDto(auth_user_id=3)], by_name=True)
         ).sql
     )
     assert (
         "INSERT INTO"
         in pgd.compile(
-            pgd.insert_many(
-                Guest,
+            pgd.insert(Guest).values(
                 [
                     _UnsetGuestDto(
                         email="u1@h.org", first_name="U", last_name="One", phone=pgd.UNSET
@@ -656,8 +650,7 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
         ).sql
     )
     sql_fac = pgd.compile(
-        pgd.insert_many(
-            MemberProfile,
+        pgd.insert(MemberProfile).values(
             [_ProfileDto(prefs=ProfilePrefs(theme="dark"), payload=ClickPayload(target="btn"))],
             by_name=True,
             exclude=(MemberProfile.opt_prefs,),

@@ -354,8 +354,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     )
     assert compile_statement(ins_badge).sql is not None
 
-    im = pgd.insert_many(
-        FilteredAccount,
+    im = pgd.insert(FilteredAccount).values(
         [
             FilteredAccount(name="A"),
             FilteredAccount(name="B", created_at=datetime(2026, 1, 1, tzinfo=UTC)),
@@ -485,7 +484,7 @@ def test_query_internal_bridge_is_disjoint_from_public_query_facade() -> None:
 
     pqi_public = {k for k in vars(pqi) if not k.startswith("_")}
     assert set(pq.__all__).isdisjoint(pqi_public)
-    assert len(pq.__all__) == 122
+    assert len(pq.__all__) == 121
     for sym in (
         "compile_stage_batch",
         "compile_lock_table_batch",

@@ -145,16 +145,15 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
     assert "ON CONFLICT (email) DO UPDATE SET first_name = $" in q_single.sql
 
     q_many_dn = pgd.compile(
-        pgd.insert_many(
-            Guest, [Guest(email="a@herd.org", first_name="L", last_name="Herd", peanut_points=1)]
-        ).on_conflict_do_nothing(Guest.email)
+        pgd.insert(Guest)
+        .values([Guest(email="a@herd.org", first_name="L", last_name="Herd", peanut_points=1)])
+        .on_conflict_do_nothing(Guest.email)
     )
     assert "ON CONFLICT (email) DO NOTHING" in q_many_dn.sql
 
     q_many_ds = pgd.compile(
-        pgd.insert_many(
-            Guest, [Guest(email="a@herd.org", first_name="L", last_name="Herd", peanut_points=1)]
-        )
+        pgd.insert(Guest)
+        .values([Guest(email="a@herd.org", first_name="L", last_name="Herd", peanut_points=1)])
         .on_conflict_do_select(Guest.email, for_lock=pgd.enums.RowLockMode.UPDATE)
         .returning(Guest.guest_id)
     )

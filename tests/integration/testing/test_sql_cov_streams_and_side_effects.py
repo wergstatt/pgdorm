@@ -30,7 +30,7 @@ async def test_stream_early_break_and_exception_mid_stream_hygiene(
     pool_mode: pgd.enums.PoolMode,
     prepared_statements: bool,
 ) -> None:
-    await dorm_db.insert_many([_guest(f"stream-{i}@savanna.org", points=10 + i) for i in range(5)])
+    await dorm_db.insert([_guest(f"stream-{i}@savanna.org", points=10 + i) for i in range(5)])
 
     pool = await pgd.Pool.connect(
         dorm_db.dsn,
@@ -117,7 +117,7 @@ async def _exercise_tx_stream_interruption(pool: pgd.Pool, q: pgt.Select[Guest])
 async def test_one_one_or_none_and_json_one_record_probe_on_cardinality_errors(
     dorm_db: TestDB,
 ) -> None:
-    await dorm_db.insert_many(
+    await dorm_db.insert(
         [
             _guest("card-1@savanna.org", points=100),
             _guest("card-2@savanna.org", points=100),

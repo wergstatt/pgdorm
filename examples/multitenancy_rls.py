@@ -26,8 +26,8 @@ DORM_ID_SETTING = pgd.setting("app.dormitory_id", int)
 async def configure_rls(pool: pgd.Pool) -> tuple[int, int]:
     await pool.create_all(*ACT1_TABLES, FrontDeskNote, RatePlan, StayQuote)
     lis, opo = await pool.all(
-        pgd.insert_many(
-            Dormitory,
+        pgd.insert(Dormitory)
+        .values(
             [
                 Dormitory(
                     code="LIS",
@@ -46,7 +46,8 @@ async def configure_rls(pool: pgd.Pool) -> tuple[int, int]:
                     opened_on=date(2024, 6, 1),
                 ),
             ],
-        ).returning(Dormitory)
+        )
+        .returning(Dormitory)
     )
     # Typed DDL ops: FORCE RLS and bind a typed Setting[int] policy to `app.dormitory_id`.
     note_schema = FrontDeskNote.__pg_schema__ or "public"
@@ -132,13 +133,14 @@ async def tenant_safe_rate_plans(pool: pgd.Pool, lis_id: int, opo_id: int) -> No
     # so Lisbon can only ever quote Lisbon's own plans.
     async with pool.pipeline() as pipe:
         h_plans = pipe.add(
-            pgd.insert_many(
-                RatePlan,
+            pgd.insert(RatePlan)
+            .values(
                 [
                     RatePlan(dormitory_id=lis_id, name="Lisbon Summer"),
                     RatePlan(dormitory_id=opo_id, name="Porto Winter"),
                 ],
-            ).returning(RatePlan)
+            )
+            .returning(RatePlan)
         )
         h_jumbo = pipe.add(
             pgd.insert(Guest)

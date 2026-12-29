@@ -10,8 +10,8 @@ from pgdorm.query._ast._insert import Insert as Insert
 from pgdorm.query._ast._insert import InsertFromSelect as InsertFromSelect
 from pgdorm.query._ast._insert import InsertMany as InsertMany
 from pgdorm.query._ast._insert import OnConflictSpec as OnConflictSpec
+from pgdorm.query._ast._insert import build_insert_many as build_insert_many
 from pgdorm.query._ast._insert import insert as insert
-from pgdorm.query._ast._insert import insert_many as insert_many
 from pgdorm.query._ast._into_resolver import SourceBinding as SourceBinding
 from pgdorm.query._ast._into_resolver import compute_source_bindings as compute_source_bindings
 from pgdorm.query._ast._into_resolver import resolve_select_into as resolve_select_into

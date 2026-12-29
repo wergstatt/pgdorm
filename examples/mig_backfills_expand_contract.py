@@ -230,8 +230,7 @@ async def setup(pool: pgd.Pool) -> None:
     await pgdm.ensure_pgdorm_schema(pool)
     await pgdm.sync_schema(pool, BASE_TABLES, title="init_guests")
     await pool.execute(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 Guest(
                     email="jumbo@savanna.org",

@@ -34,7 +34,7 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
 
     await pgdm.sync_schema(pg_db, (Tag,), title="init_tag")
     await pg_db.execute(
-        pgd.insert_many(Tag, [Tag(slug="dup", label="a"), Tag(slug="dup", label="b")])
+        pgd.insert(Tag).values([Tag(slug="dup", label="a"), Tag(slug="dup", label="b")])
     )
     with pytest.raises(pgd.errors.UniqueViolationError):
         await pgdm.apply_ddl(
@@ -192,8 +192,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     await pg_db.create_schema("core")
     await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
     await pg_db.execute(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [
                 Region(code="R1", name="Dup"),
                 Region(code="R2", name="Dup"),
@@ -420,8 +419,7 @@ async def test_resume_partially_failed_mixed_tx_and_concurrent_index(pg_db: Test
     await pg_db.create_schema("core", if_not_exists=True)
     await pgdm.sync_schema(pg_db, (Region,), title="init_region_resume", schema="core")
     await pg_db.execute(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [
                 Region(code="RS1", name="SameName"),
                 Region(code="RS2", name="SameName"),
@@ -502,8 +500,7 @@ async def test_resume_with_snapshot_hashes_and_multi_attempt_cumulative_skip(
     await pg_db.create_schema("core", if_not_exists=True)
     await pgdm.sync_schema(pg_db, (Region,), title="init_region_cumul", schema="core")
     await pg_db.execute(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [
                 Region(code="CM1", name="DupA", parent_region_id=1),
                 Region(code="CM2", name="DupA", parent_region_id=1),

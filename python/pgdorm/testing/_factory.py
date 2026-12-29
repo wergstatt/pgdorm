@@ -398,7 +398,7 @@ class Factory[T: Table](_FactoryBase):
                 )
                 for k, v in row_cache.items():
                     shared_cache.setdefault(k, v)
-            return await exec_conn.insert_many(built)
+            return await exec_conn.insert(built)
 
         with SqlCoverageRecorder.pause():
             if isinstance(pool, HasTransaction):

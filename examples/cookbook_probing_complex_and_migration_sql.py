@@ -102,8 +102,8 @@ async def probe_cte_aggregates_and_having(pool: pgd.Pool) -> None:
     )
     async with pool.transaction() as tx:
         added_dorms = await tx.all(
-            pgd.insert_many(
-                Dormitory,
+            pgd.insert(Dormitory)
+            .values(
                 [
                     Dormitory(
                         code="OPO",
@@ -133,7 +133,8 @@ async def probe_cte_aggregates_and_having(pool: pgd.Pool) -> None:
                         opened_on=date(2025, 1, 1),
                     ),
                 ],
-            ).returning(Dormitory)
+            )
+            .returning(Dormitory)
         )
         mad_dorm = next(d for d in added_dorms if d.code == "MAD")
         await tx.execute(
@@ -149,8 +150,7 @@ async def probe_cte_aggregates_and_having(pool: pgd.Pool) -> None:
             )
         )
         await tx.execute(
-            pgd.insert_many(
-                Booking,
+            pgd.insert(Booking).values(
                 [
                     Booking(
                         dormitory_id=mad_dorm.dormitory_id,

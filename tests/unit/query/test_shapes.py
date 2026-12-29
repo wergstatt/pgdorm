@@ -154,7 +154,11 @@ def test_shape_metadata_inheritance_aliases_and_non_table_rejection() -> None:
         ),
         (TypeError, "Expected a Table class", lambda: snapshot_from_tables(PerGroup)),  # ty: ignore[invalid-argument-type]
         (pgd.errors.QueryBuildError, r"concrete pg\.Table", lambda: pgd.insert(PerGroup)),  # ty: ignore[no-matching-overload]
-        (pgd.errors.QueryBuildError, r"concrete pg\.Table", lambda: pgd.insert_many(PerGroup, [])),
+        (
+            pgd.errors.QueryBuildError,
+            r"concrete pg\.Table",
+            lambda: pgd.insert(PerGroup).values([]),
+        ),
         (pgd.errors.QueryBuildError, r"concrete pg\.Table", lambda: pgd.update(PerGroup)),  # ty: ignore[invalid-argument-type]
         (pgd.errors.QueryBuildError, r"concrete pg\.Table", lambda: pgd.delete(PerGroup)),  # ty: ignore[invalid-argument-type]
         (pgd.errors.QueryBuildError, r"concrete pg\.Table", lambda: pgd.merge(PerGroup)),

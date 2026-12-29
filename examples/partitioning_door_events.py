@@ -61,8 +61,7 @@ async def setup_partitions_and_events(
 
     # PostgreSQL routes each row transparently to May, June, or the default partition.
     await pool.execute(
-        pgd.insert_many(
-            DoorEvent,
+        pgd.insert(DoorEvent).values(
             [
                 DoorEvent(
                     scanned_at=datetime(2026, 5, 18, 21, 0, tzinfo=UTC),
@@ -161,8 +160,7 @@ async def security_desk_partitions(pool: pgd.Pool, dormitory_id: int, guest_ids:
         ],
     )
     await pool.execute(
-        pgd.insert_many(
-            SecurityAlert,
+        pgd.insert(SecurityAlert).values(
             [
                 SecurityAlert(
                     wing="east",
@@ -190,8 +188,7 @@ async def security_desk_partitions(pool: pgd.Pool, dormitory_id: int, guest_ids:
     # => east wing alerts: [('Trunk stuck in the revolving door', 'Oskar')]
 
     await pool.execute(
-        pgd.insert_many(
-            KeycardIssue,
+        pgd.insert(KeycardIssue).values(
             [
                 KeycardIssue(
                     guest_id=guest_id,
@@ -212,8 +209,7 @@ async def security_desk_partitions(pool: pgd.Pool, dormitory_id: int, guest_ids:
 async def setup(pool: pgd.Pool) -> tuple[int, list[int], list[int]]:
     await pool.create_all(*ACT4_TABLES)
     await pool.execute(
-        pgd.insert_many(
-            SecurityShift,
+        pgd.insert(SecurityShift).values(
             [SecurityShift(shift_code="NIGHT"), SecurityShift(shift_code="DAY")],
         )
     )

@@ -31,8 +31,8 @@ async def seed_lisbon_dorm(pool: pgd.Pool) -> tuple[Dormitory, list[Room], list[
             .returning(Dormitory)
         )
         rooms = await tx.all(
-            pgd.insert_many(
-                Room,
+            pgd.insert(Room)
+            .values(
                 [
                     Room(
                         dormitory_id=dorm.dormitory_id,
@@ -46,11 +46,12 @@ async def seed_lisbon_dorm(pool: pgd.Pool) -> tuple[Dormitory, list[Room], list[
                     for floor in (1, 2, 3)
                     for suffix, category, max_weight, max_guests, amenities in FLOOR_LAYOUT
                 ],
-            ).returning(Room)
+            )
+            .returning(Room)
         )
         guests = await tx.all(
-            pgd.insert_many(
-                Guest,
+            pgd.insert(Guest)
+            .values(
                 [
                     Guest(
                         email="jumbo@savanna.org",
@@ -79,6 +80,7 @@ async def seed_lisbon_dorm(pool: pgd.Pool) -> tuple[Dormitory, list[Room], list[
                         mud_bath_access=True,
                     ),
                 ],
-            ).returning(Guest)
+            )
+            .returning(Guest)
         )
     return dorm, rooms, guests

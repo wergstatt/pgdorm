@@ -165,14 +165,14 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
     g1 = Guest(email="a@savanna.org", first_name="A", last_name="One")
     g2 = Guest(email="b@savanna.org", first_name="B", last_name="Two")
     upsert_sql = pgd.compile(
-        pgd.insert_many(Guest, [g1, g2]).on_conflict_do_update(Guest.email, by_name=True)
+        pgd.insert(Guest).values([g1, g2]).on_conflict_do_update(Guest.email, by_name=True)
     ).sql
     assert "first_name = EXCLUDED.first_name" in upsert_sql
     assert "peanut_points = EXCLUDED.peanut_points" not in upsert_sql
     by_name_table_sql = pgd.compile(
-        pgd.insert_many(Guest, [g1, g2], by_name=True).on_conflict_do_update(
-            Guest.email, by_name=True
-        )
+        pgd.insert(Guest)
+        .values([g1, g2], by_name=True)
+        .on_conflict_do_update(Guest.email, by_name=True)
     ).sql
     assert "first_name = EXCLUDED.first_name" in by_name_table_sql
     assert "peanut_points = EXCLUDED.peanut_points" not in by_name_table_sql
@@ -186,15 +186,15 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
         ("heterogeneous keys", [r1, {**r2, "phone": "1"}], True),
     ):
         with pytest.raises(pgd.errors.QueryBuildError, match=match):
-            pgd.insert_many(Guest, rows, by_name=by_n).on_conflict_do_update(
+            pgd.insert(Guest).values(rows, by_name=by_n).on_conflict_do_update(
                 Guest.email, by_name=True
             )
 
     # Homogeneous mappings and dataclass AttrRows pass cleanly.
     pgd.compile(
-        pgd.insert_many(Guest, [r1, r2], by_name=True).on_conflict_do_update(
-            Guest.email, by_name=True
-        )
+        pgd.insert(Guest)
+        .values([r1, r2], by_name=True)
+        .on_conflict_do_update(Guest.email, by_name=True)
     )
 
     @dataclass(frozen=True, slots=True)
@@ -204,9 +204,9 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
         last_name: str
 
     pgd.compile(
-        pgd.insert_many(
-            Guest, [_GuestInput("a@savanna.org", "A", "One")], by_name=True
-        ).on_conflict_do_update(Guest.email, by_name=True)
+        pgd.insert(Guest)
+        .values([_GuestInput("a@savanna.org", "A", "One")], by_name=True)
+        .on_conflict_do_update(Guest.email, by_name=True)
     )
 
     bare = cast(Any, Task)(task_kind_type_id=TaskKindType.CLEANING, room_id=1, summary="bare")
@@ -230,7 +230,7 @@ def test_supplied_set_upsert_on_conflict_do_select_sti_root_limit_and_cte_col() 
         (
             pgd.errors.QueryBuildError,
             "Cannot INSERT STI root",
-            lambda: pgd.insert_many(Task, [bare]),
+            lambda: pgd.insert(Task).values([bare]),
         ),
         (ValueError, "BIGINT max", lambda: pgd.select(Guest).limit(2**63)),
         (

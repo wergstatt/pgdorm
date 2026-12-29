@@ -366,8 +366,7 @@ async def test_pg_truncate_temp_table_and_1rtt_create_partitions(pg_db: TestDB) 
         await pg_db.create_all(StageRegionDepthSession)
         async with pg_db.transaction() as tx:
             await tx.execute(
-                pgd.insert_many(
-                    StageRegionDepthSession,
+                pgd.insert(StageRegionDepthSession).values(
                     [{"region_id": 1, "depth": 0}, {"region_id": 2, "depth": 1}],
                     by_name=True,
                 )

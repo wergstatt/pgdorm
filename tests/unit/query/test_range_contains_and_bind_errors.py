@@ -13,7 +13,10 @@ _G_OK = {"email": "a@herd.org", "first_name": "A", "last_name": "Herd", "peanut_
     ("match", "stmt"),
     [
         (r"guest\.peanut_points", pgd.insert(Guest).values(_G_BAD, by_name=True)),
-        (r"guest\.peanut_points \(row 1\)", pgd.insert_many(Guest, [_G_OK, _G_BAD], by_name=True)),
+        (
+            r"guest\.peanut_points \(row 1\)",
+            pgd.insert(Guest).values([_G_OK, _G_BAD], by_name=True),
+        ),
         (
             r"guest\.peanut_points",
             pgd.update(Guest).set(peanut_points="x").where(Guest.guest_id == 1),

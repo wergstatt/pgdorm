@@ -115,8 +115,8 @@ async def test_sql_coverage_live_dml_on_conflict_and_pipeline_trace(dorm_db: Tes
         assert len(h_hit.all()) == 1
         assert h_zero.all() == []
         await dorm_db.all(
-            pgd.insert_many(
-                Guest,
+            pgd.insert(Guest)
+            .values(
                 [
                     _guest("cov-jumbo@savanna.org", last_name="Kalahari", peanut_points=25),
                     _guest(

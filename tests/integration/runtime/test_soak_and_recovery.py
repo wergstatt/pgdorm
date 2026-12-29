@@ -201,7 +201,7 @@ async def test_bounded_concurrent_soak_memory_pool_and_prepared_cache(dorm_db: T
     max_queries_per_conn = 250
 
     codes = [f"SOAK-{i:02d}" for i in range(concurrency)]
-    await dorm_db.insert_many([Region(code=c, name=f"init-{i}") for i, c in enumerate(codes)])
+    await dorm_db.insert([Region(code=c, name=f"init-{i}") for i, c in enumerate(codes)])
 
     pool = await pgd.Pool.connect(
         dorm_db.dsn,

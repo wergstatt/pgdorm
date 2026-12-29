@@ -91,8 +91,7 @@ async def seed_quotes_and_bookings(pool: pgd.Pool) -> None:
     )
     t0 = booking.created_at
     await pool.execute(
-        pgd.insert_many(
-            TariffQuote,
+        pgd.insert(TariffQuote).values(
             [
                 TariffQuote(
                     dormitory_id=lisbon.dormitory_id,

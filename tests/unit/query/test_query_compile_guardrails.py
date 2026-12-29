@@ -100,7 +100,7 @@ _BAD_TBL_AS_CTE: Any = Region
             id="insert-no-values",
         ),
         pytest.param(
-            lambda: pgd.compile(pgd.insert_many(Region, [])),
+            lambda: pgd.compile(pgd.insert(Region).values([])),
             ValueError,
             "at least 1 row",
             id="insert-many-empty",

@@ -221,7 +221,8 @@ async def test_pg_stat_statements_o1_shapes_under_sql_coverage(
                 _guest(f"stat-b{batch_idx}-{i}@savanna.org", points=i * 10) for i in range(size)
             ]
             await pg_db.all(
-                pgd.insert_many(Guest, batch)
+                pgd.insert(Guest)
+                .values(batch)
                 .on_conflict_do_update(Guest.email, by_name=True)
                 .returning(Guest.guest_id)
                 .tag("safety.pgss_upsert")

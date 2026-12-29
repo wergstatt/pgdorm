@@ -600,8 +600,7 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
         # 3. Backfill fenced lease check rejects a missing/lost lease, and unleased backfill
         # covers matching + non-matching Region rows across batches for full SQL coverage.
         await pg_db.execute(
-            pgd.insert_many(
-                Region,
+            pgd.insert(Region).values(
                 [
                     Region(code="Z9", name="Zeta"),
                     Region(code="Z8", name="Zeta"),
@@ -636,8 +635,7 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
         # 4. _acquire_with_parent_check + find_already_applied_steps FALSE branches (6 branches).
         ck1, ck2 = uuid4(), uuid4()
         await pg_db.execute(
-            pgd.insert_many(
-                rec_cls,
+            pgd.insert(rec_cls).values(
                 [
                     rec_cls(
                         target_schema=other_sch,
@@ -692,8 +690,8 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
 
         # 5. LeaseHeartbeat._loop locked_by FALSE (other owner) and UNKNOWN (NULL) (2 branches).
         hb_rows = await pg_db.all(
-            pgd.insert_many(
-                rec_cls,
+            pgd.insert(rec_cls)
+            .values(
                 [
                     rec_cls(
                         target_schema=hb1_sch,
@@ -716,7 +714,8 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
                         lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
                     ),
                 ],
-            ).returning(rec_cls.migration_record_id)
+            )
+            .returning(rec_cls.migration_record_id)
         )
         for (hb_id,) in hb_rows:
             hb_lease = ledger_mod.MigrationLease(

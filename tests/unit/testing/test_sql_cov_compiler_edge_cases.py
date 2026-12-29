@@ -126,7 +126,7 @@ def test_dml_values_fallback_nulls_not_distinct_and_conflict_edge_cases() -> Non
     assert "VALUES" in probe.probe_sql
 
     # 2. INSERT with empty rows via InsertMany
-    ins_empty = pgd.insert_many(Guest, [])
+    ins_empty = pgd.insert(Guest).values([])
     probe_empty = prepare_coverage_probe(ins_empty)
     assert probe_empty.probe_sql is None or "WHERE false" in probe_empty.probe_sql
 
@@ -617,7 +617,7 @@ def test_remaining_compiler_branch_edge_cases() -> None:
     # 1. DML: empty rows, no-pk/empty-unique conflict sets, empty valid_sets
     w = SqlWriter()
     sql_empty, cols_empty = _insert_source_cte_sql(
-        pgd.insert_many(Guest, []), w, _render_subquery_cb
+        pgd.insert(Guest).values([]), w, _render_subquery_cb
     )
     assert "WHERE false" in sql_empty
     assert cols_empty == ()

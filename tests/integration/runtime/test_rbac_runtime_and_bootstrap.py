@@ -288,7 +288,7 @@ async def test_as_role_enforces_rls_isolation_correlated_exists_and_1rtt(pg_db: 
 
     # insert_many and notify on ScopedPool in 1 RTT.
     async with scoped_a.trace() as tr_many:
-        batch_docs = await scoped_a.insert_many(
+        batch_docs = await scoped_a.insert(
             [
                 Document(workspace_id=ws_a.workspace_id, is_public=True, title="Batch 1"),
                 Document(workspace_id=ws_a.workspace_id, is_public=True, title="Batch 2"),

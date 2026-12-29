@@ -111,7 +111,7 @@ async def test_dml_merge_returning_do_nothing_and_post_update_values(dorm_db: Te
 
 async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: TestDB) -> None:
     d1, _ = await dorm_db.all(
-        pgd.insert_many(Dormitory, [_dorm("SH1"), _dorm("SH2")]).returning(Dormitory)
+        pgd.insert(Dormitory).values([_dorm("SH1"), _dorm("SH2")]).returning(Dormitory)
     )
     await dorm_db.one(
         pgd.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
@@ -217,8 +217,7 @@ async def test_merge_not_matched_by_source_and_conditional_fallthrough_live(
     dorm_db: TestDB,
 ) -> None:
     await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 _guest("keep@savanna.org", peanut_points=10),
                 _guest("upd@savanna.org", peanut_points=20),

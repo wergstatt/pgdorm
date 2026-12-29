@@ -100,7 +100,7 @@ def test_on_conflict_update_cols_and_prepare() -> None:
     assert "phone = EXCLUDED.phone" in q_single.sql
 
     q_many = pgd.compile(
-        pgd.insert_many(Guest, [g]).on_conflict_do_update(Guest.email, update_cols=(Guest.phone,))
+        pgd.insert(Guest).values([g]).on_conflict_do_update(Guest.email, update_cols=(Guest.phone,))
     )
     assert "phone = EXCLUDED.phone" in q_many.sql
 

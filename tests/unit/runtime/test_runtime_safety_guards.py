@@ -72,7 +72,7 @@ def test_multi_row_capable_dml_classification() -> None:
     g = Guest(email="a@savanna.org", first_name="A", last_name="B")
     single_insert = pgd.insert(Guest).values(g)
     single_insert_ret = single_insert.returning(Guest)
-    bulk_insert = pgd.insert_many(Guest, [g]).returning(Guest)
+    bulk_insert = pgd.insert(Guest).values([g]).returning(Guest)
     upd_pk = pgd.update(Guest).set(first_name="C").where(Guest.guest_id == 1).returning(Guest)
     del_pk = pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest)
     upd = pgd.update(Guest).set(first_name="C").where(Guest.first_name == "A").returning(Guest)

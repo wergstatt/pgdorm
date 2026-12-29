@@ -37,7 +37,7 @@ def test_immutable_column_dml_guards_and_auto_skip() -> None:
     ins_sql = pgd.compile(pgd.insert(eo).values(order)).sql
     for tok in ("created_code", "order_uuid", "audit_meta"):
         assert tok in ins_sql
-    assert "created_code" in pgd.compile(pgd.insert_many(eo, [order])).sql
+    assert "created_code" in pgd.compile(pgd.insert(eo).values([order])).sql
     ins_sel = pgd.insert(eo).from_select(pgd.select(eo).columns(*cols), columns=cols)
     assert "created_code" in pgd.compile(ins_sel).sql
 

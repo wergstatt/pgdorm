@@ -211,7 +211,7 @@ def _check_sparse_required_cols(
         for cname in req_cols:
             if cname not in row_dict:
                 raise QueryBuildError(
-                    f"insert_many() row {idx} is missing required column {cname!r} "
+                    f"insert().values() row {idx} is missing required column {cname!r} "
                     f"on {table.__name__}"
                 )
 
@@ -313,7 +313,7 @@ def _try_compile_insert_many_homogeneous(
         for cname in meta.required_sparse_cols:
             if cname not in present_set:
                 raise QueryBuildError(
-                    f"insert_many() row 0 is missing required column {cname!r} "
+                    f"insert().values() row 0 is missing required column {cname!r} "
                     f"on {ins.table.__name__}"
                 )
     if not col_names:
@@ -333,7 +333,7 @@ def compile_insert_many_body(
     """Compile `InsertMany` into constant-shape `UNNEST ... WITH ORDINALITY` or `VALUES`."""
     _check_on_conflict_do_select(ins.on_conflict, has_returning=has_returning)
     if not ins.rows:
-        raise QueryBuildError("insert_many() requires at least 1 row")
+        raise QueryBuildError("insert().values() requires at least 1 row")
     tbl_sql = writer.format_table_ref(ins.table)
     fast_sql = _try_compile_insert_many_homogeneous(writer, ins, tbl_sql)
     if fast_sql is not None:
@@ -356,8 +356,8 @@ def compile_insert_many_body(
     has_expr_val = any(isinstance(v, ExprBase) for d, _ in extracted for v in d.values())
     if has_expr_val:
         raise QueryBuildError(
-            "insert_many() does not support SQL Expr values; "
-            "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
+            "insert().values() does not support SQL Expr values; "
+            "use single-row pgd.insert(...).values(...) or pipe.stage(...) + pgd.merge(...)"
         )
     cols_s = ", ".join(quote_ident(c) for c in all_col_names)
     oc_sql = _render_on_conflict(writer, ins.table, ins.on_conflict, supplied_cols=supplied_union)

@@ -114,7 +114,7 @@ async def _op_all(tx: pgd.Transaction) -> None:
 
 
 async def _op_insert_many(tx: pgd.Transaction) -> None:
-    await tx.insert_many([Region(code="TO-IM", name="locked")])
+    await tx.insert([Region(code="TO-IM", name="locked")])
 
 
 async def _op_iterate_keyed(tx: pgd.Transaction) -> None:

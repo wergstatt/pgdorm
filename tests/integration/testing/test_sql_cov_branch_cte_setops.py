@@ -21,19 +21,20 @@ _CA = SqlBranchKind.CASE_ARM
 
 async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None:
     d1, _ = await dorm_db.all(
-        pgd.insert_many(Dormitory, [_dorm("D1"), _dorm("D2")]).returning(Dormitory)
+        pgd.insert(Dormitory).values([_dorm("D1"), _dorm("D2")]).returning(Dormitory)
     )
     await dorm_db.one(
         pgd.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
     )
     await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 _guest("u1@savanna.org", country="PT", peanut_points=100),
                 _guest("u2@savanna.org", peanut_points=10),
             ],
-        ).returning(Guest.guest_id)
+        )
+        .returning(Guest.guest_id)
     )
     d_alias, r_alias = Dormitory.alias("d"), Room.alias("r")
     lat = pgd.lateral(
@@ -72,13 +73,14 @@ async def test_subqueries_lateral_and_set_ops_soundness(dorm_db: TestDB) -> None
 
 async def test_set_op_except_all_bag_semantics_soundness(dorm_db: TestDB) -> None:
     await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 _guest("b1@savanna.org", country="PT", peanut_points=10),
                 _guest("b2@savanna.org", country="PT", peanut_points=80),
             ],
-        ).returning(Guest.guest_id)
+        )
+        .returning(Guest.guest_id)
     )
     left_q = pgd.select(Guest).columns(Guest.country).where(Guest.country == "PT")
     right_q = pgd.select(Guest).columns(Guest.country).where(Guest.peanut_points >= 50)
@@ -218,13 +220,14 @@ async def test_with_recursive_cycle_step_probe_must_not_feed_cycle_rows(dorm_db:
 
 async def test_set_op_union_all_limit_must_not_probe_unexecuted_right_arm(dorm_db: TestDB) -> None:
     await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 _guest("ua1@savanna.org", peanut_points=100),
                 _guest("ua2@savanna.org", peanut_points=10),
             ],
-        ).returning(Guest.guest_id)
+        )
+        .returning(Guest.guest_id)
     )
     left_q = pgd.select(Guest).columns(Guest.email).where(Guest.peanut_points >= 50)
     right_q = pgd.select(Guest).columns(Guest.email).where(Guest.peanut_points < 50)
@@ -240,7 +243,7 @@ async def test_set_op_union_all_limit_must_not_probe_unexecuted_right_arm(dorm_d
 
 async def test_left_join_on_case_must_not_evaluate_on_null_extended_rows(dorm_db: TestDB) -> None:
     d1, _ = await dorm_db.all(
-        pgd.insert_many(Dormitory, [_dorm("J1"), _dorm("J2")]).returning(Dormitory)
+        pgd.insert(Dormitory).values([_dorm("J1"), _dorm("J2")]).returning(Dormitory)
     )
     await dorm_db.one(
         pgd.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
@@ -260,9 +263,9 @@ async def test_chained_left_join_then_right_join_must_not_falsify_left_join_unma
     dorm_db: TestDB,
 ) -> None:
     reg_used, _ = await dorm_db.all(
-        pgd.insert_many(
-            Region, [Region(code="USED", name="Used"), Region(code="FREE", name="Free")]
-        ).returning(Region)
+        pgd.insert(Region)
+        .values([Region(code="USED", name="Used"), Region(code="FREE", name="Free")])
+        .returning(Region)
     )
     d1 = await dorm_db.one(
         pgd.insert(Dormitory).values(_dorm("C1", region_id=reg_used.region_id)).returning(Dormitory)
@@ -288,7 +291,7 @@ async def test_chained_left_join_then_right_join_must_not_falsify_left_join_unma
 
 async def test_correlated_subquery_referencing_outer_in_order_by(dorm_db: TestDB) -> None:
     d1, _ = await dorm_db.all(
-        pgd.insert_many(Dormitory, [_dorm("O1"), _dorm("O2")]).returning(Dormitory)
+        pgd.insert(Dormitory).values([_dorm("O1"), _dorm("O2")]).returning(Dormitory)
     )
     await dorm_db.one(pgd.insert(Room).values(_room(d1.dormitory_id, "101")).returning(Room))
     d = Dormitory.alias("d")

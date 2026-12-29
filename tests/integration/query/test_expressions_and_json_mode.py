@@ -456,8 +456,7 @@ async def test_server_json_include_unprojected_on_and_distinct_parity(dorm_db: T
     ) == json.loads(await dorm_db.json(on_unproj_q, mode=pgd.enums.JsonMode.CLIENT))
 
     await dorm_db.execute(
-        pgd.insert_many(
-            Dormitory,
+        pgd.insert(Dormitory).values(
             [
                 Dormitory(
                     code="DUP1",

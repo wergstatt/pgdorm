@@ -62,20 +62,20 @@ async def seed_shift(pool: pgd.Pool) -> None:
         .returning(Dormitory)
     )
     guests = await pool.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(email="dumbo@herd.example", first_name="Dumbo", last_name="Circus"),
                 Guest(email="babar@herd.example", first_name="Babar", last_name="Celesteville"),
                 Guest(email="horton@herd.example", first_name="Horton", last_name="Who"),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
 
     # Dumbo holds TWO checked-in bookings; Babar has one confirmed booking; Horton has none.
     await pool.execute(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking).values(
             [
                 Booking(
                     dormitory_id=dorm.dormitory_id,

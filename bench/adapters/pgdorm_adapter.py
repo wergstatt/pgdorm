@@ -271,7 +271,7 @@ class PgdormAdapter(
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         assert self._pool is not None
-        return await self._pool.execute(pgd.insert_many(DoorEvent, rows, by_name=True))
+        return await self._pool.execute(pgd.insert(DoorEvent).values(rows, by_name=True))
 
     async def in_lookup_events(self, codes: list[int]) -> int:
         assert self._pool is not None
@@ -288,9 +288,9 @@ class PgdormAdapter(
         assert self._pool is not None
         async with self._pool.transaction() as tx:
             bookings = await tx.all(
-                pgd.insert_many(CheckoutBooking, [b for b, _ in items], by_name=True).returning(
-                    CheckoutBooking
-                )
+                pgd.insert(CheckoutBooking)
+                .values([b for b, _ in items], by_name=True)
+                .returning(CheckoutBooking)
             )
             charges = [
                 CheckoutCharge(
@@ -302,11 +302,11 @@ class PgdormAdapter(
                 for b_obj, (_, chs) in zip(bookings, items, strict=True)
                 for c in chs
             ]
-            await tx.execute(pgd.insert_many(CheckoutCharge, charges))
+            await tx.execute(pgd.insert(CheckoutCharge).values(charges))
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
         assert self._pool is not None
-        await self._pool.execute(pgd.insert_many(RateFeed, rows, by_name=True))
+        await self._pool.execute(pgd.insert(RateFeed).values(rows, by_name=True))
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         assert self._pool is not None
@@ -327,7 +327,7 @@ class PgdormAdapter(
 
     async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
         assert self._pool is not None
-        await self._pool.execute(pgd.insert_many(FrontDeskNote, rows, by_name=True))
+        await self._pool.execute(pgd.insert(FrontDeskNote).values(rows, by_name=True))
 
     async def rls_tenant_request(
         self, tenant_id: str, target_code: str, delta: Decimal

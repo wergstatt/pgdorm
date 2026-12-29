@@ -12,7 +12,7 @@ Standard coverage tools (`coverage.py`, `pytest-cov`) stop at the database drive
 
 - `pgd.select(Guest).where((Guest.country == "PT") | (Guest.peanut_points >= 50))`
 - `pgd.case((Guest.peanut_points >= 50, pgd.lit("vip")), else_=pgd.lit("standard"))`
-- `pgd.insert_many(Guest, rows).on_conflict_do_update(Guest.email, by_name=True)`
+- `pgd.insert(Guest).values(rows).on_conflict_do_update(Guest.email, by_name=True)`
 
 counts as **100% covered in Python** the moment it executes once — even if the `else_` arm never matched, the `LEFT JOIN` never saw an unmatched row, the `UPDATE` never hit 0 rows, or `ON CONFLICT` never actually conflicted in PostgreSQL.
 

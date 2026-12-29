@@ -188,8 +188,8 @@ async def seed_waterworks(pool: pgd.Pool, dorm: Dormitory) -> SeededWaterworks:
         ("W-DRY-2", None, PressureZoneType.WING_MEDIUM, 6),
     ]
     inserted_j = await pool.all(
-        pgd.insert_many(
-            PipeJunction,
+        pgd.insert(PipeJunction)
+        .values(
             [
                 PipeJunction(
                     dormitory_id=dorm_id,
@@ -199,13 +199,13 @@ async def seed_waterworks(pool: pgd.Pool, dorm: Dormitory) -> SeededWaterworks:
                 )
                 for code, dorm_id, zone, bar in junction_specs
             ],
-        ).returning(PipeJunction)
+        )
+        .returning(PipeJunction)
     )
     j = {row.code: row.pipe_junction_id for row in inserted_j}
 
     await pool.execute(
-        pgd.insert_many(
-            WaterPump,
+        pgd.insert(WaterPump).values(
             [
                 WaterPump(
                     dormitory_id=dorm.dormitory_id,
@@ -227,8 +227,7 @@ async def seed_waterworks(pool: pgd.Pool, dorm: Dormitory) -> SeededWaterworks:
         )
     )
     await pool.execute(
-        pgd.insert_many(
-            Manifold,
+        pgd.insert(Manifold).values(
             [
                 Manifold(
                     dormitory_id=dorm.dormitory_id,
@@ -254,8 +253,7 @@ async def seed_waterworks(pool: pgd.Pool, dorm: Dormitory) -> SeededWaterworks:
         )
     )
     await pool.execute(
-        pgd.insert_many(
-            PressureReducer,
+        pgd.insert(PressureReducer).values(
             [
                 PressureReducer(
                     dormitory_id=dorm.dormitory_id,
@@ -294,8 +292,8 @@ async def seed_waterworks(pool: pgd.Pool, dorm: Dormitory) -> SeededWaterworks:
         )
     )
     valves = await pool.all(
-        pgd.insert_many(
-            PipeValve,
+        pgd.insert(PipeValve)
+        .values(
             [
                 PipeValve(
                     valve_kind_type_id=ValveKindType.MANIFOLD_COUPLER,
@@ -349,13 +347,13 @@ async def seed_waterworks(pool: pgd.Pool, dorm: Dormitory) -> SeededWaterworks:
                     name="V-WING-BYPASS",
                 ),
             ],
-        ).returning(PipeValve)
+        )
+        .returning(PipeValve)
     )
     v_by_name = {v.name: v.pipe_valve_id for v in valves}
 
     await pool.execute(
-        pgd.insert_many(
-            WaterPipe,
+        pgd.insert(WaterPipe).values(
             [
                 WaterPipe(
                     from_pipe_junction_id=j["W-RAD-1"],

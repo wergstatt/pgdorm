@@ -94,8 +94,7 @@ async def add_category_lock_free(pool: pgd.Pool) -> None:
         .returning(Dormitory)
     )
     await pool.execute(
-        pgd.insert_many(
-            Room,
+        pgd.insert(Room).values(
             [
                 Room(
                     dormitory_id=dorm.dormitory_id,

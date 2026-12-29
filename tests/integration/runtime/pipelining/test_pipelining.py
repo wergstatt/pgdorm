@@ -136,8 +136,8 @@ async def test_wavefront_two_wave_pipeline(dorm_db: TestDB, pg_snapshot: Any) ->
             nonlocal h_plans, h_readback
             dorm = h_dorm.one()
             h_plans = p.add(
-                pgd.insert_many(
-                    RatePlan,
+                pgd.insert(RatePlan)
+                .values(
                     [
                         RatePlan(dormitory_id=dorm.dormitory_id, name="wire_in"),
                         RatePlan(dormitory_id=dorm.dormitory_id, name="wire_fee"),
@@ -258,7 +258,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     for batch_size in (1, 10, 50):
         batch = [Region(code=f"S{batch_size}_{i}", name=f"ev_{i}") for i in range(batch_size)]
         rows = await pg_db.all(
-            pgd.insert_many(Region, batch).returning(Region).tag("pipelining.o1_insert_many")
+            pgd.insert(Region).values(batch).returning(Region).tag("pipelining.o1_insert_many")
         )
         inserted_ids.extend(r.region_id for r in rows)
 

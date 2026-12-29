@@ -28,8 +28,8 @@ async def seed_multi_city_folios(pool: pgd.Pool, lisbon: Dormitory, guests: list
         .returning(Dormitory)
     )
     b_lis, b_opo = await pool.all(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking)
+        .values(
             [
                 Booking(
                     dormitory_id=lisbon.dormitory_id,
@@ -44,11 +44,11 @@ async def seed_multi_city_folios(pool: pgd.Pool, lisbon: Dormitory, guests: list
                     reference_code="REV-OPO-1",
                 ),
             ],
-        ).returning(Booking)
+        )
+        .returning(Booking)
     )
     await pool.execute(
-        pgd.insert_many(
-            Charge,
+        pgd.insert(Charge).values(
             [
                 Charge(
                     booking_id=b_lis.booking_id,

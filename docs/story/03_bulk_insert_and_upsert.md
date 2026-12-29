@@ -3,7 +3,7 @@
 <!-- dorm:hero -->
 **Act I · Chapter 3** · 🕛 Night 1 · 01:00 · ⏱ 9 min read · 🥜🥜◌◌◌
 
-`insert_many()` · `UNNEST WITH ORDINALITY` · `in_any() → = ANY($1)` · `on_conflict_do_update()`
+`insert(rows)` · `UNNEST WITH ORDINALITY` · `in_any() → = ANY($1)` · `on_conflict_do_update()`
 
 ▶ Run it yourself: [`examples/bulk_insert_and_upsert.py`](../../examples/bulk_insert_and_upsert.py)
 <!-- /dorm:hero -->
@@ -39,7 +39,7 @@ Two jobs before the herd reaches the door:
 <!-- dorm:comic scene=lobby -->
 > **🦛 Otis (happy):** Here's the trick. Instead of forty rows, send PostgreSQL a few *arrays*: every email, every name, every species. One per column.
 
-![Forty single INSERTs versus one insert_many that ships one array per column through UNNEST](../assets/art/diagrams/bulk-unnest.svg)
+![Forty single INSERTs versus one bulk insert that ships one array per column through UNNEST](../assets/art/diagrams/bulk-unnest.svg)
 
 ## 1. Outfit twelve rooms in one transaction
 
@@ -84,7 +84,7 @@ async def outfit_dormitory(pool: pgd.Pool) -> Dormitory:
 **What just happened**
 
 - `async with pool.transaction() as tx:` opens a transaction. Either the dormitory **and** all twelve rooms exist afterwards, or none of them do. If anything inside the block raises, everything is rolled back.
-- `pgd.insert_many(Room, rooms)` sends all twelve rooms in **one statement** (multi-row `VALUES` for this small batch with `RETURNING`, switching to `UNNEST` for larger or non-`VALUES` batches like `Guest` below), and `.returning(Room)` hands them back **in input order**, with their new `room_id`s.
+- `pgd.insert(Room).values(rooms)` sends all twelve rooms in **one statement** (multi-row `VALUES` for this small batch with `RETURNING`, switching to `UNNEST` for larger or non-`VALUES` batches like `Guest` below), and `.returning(Room)` hands them back **in input order**, with their new `room_id`s.
 - The list comprehension builds plain `Room` objects. There's no session to attach them to and nothing to flush. What you build is what gets sent.
 
 ## 2. Import, look up and sync the herd
@@ -213,7 +213,7 @@ async def import_and_sync_herd(pool: pgd.Pool) -> None:
 
 **What just happened**
 
-- `insert_many` compiled to `INSERT … SELECT … FROM unnest($1, $2, …) WITH ORDINALITY … ORDER BY u.ord`. Each parameter is **one array per column**, and `WITH ORDINALITY` keeps the rows in your order. The example prints `UNNEST=True` because it checks the compiled SQL.
+- `pgd.insert(Guest).values(...)` compiled to `INSERT … SELECT … FROM unnest($1, $2, …) WITH ORDINALITY … ORDER BY u.ord`. Each parameter is **one array per column**, and `WITH ORDINALITY` keeps the rows in your order. The example prints `UNNEST=True` because it checks the compiled SQL.
 - `Guest.email.in_any([...])` always compiles to `= ANY($1)` with a single array parameter. Two emails or two hundred, the SQL text never changes.
 - `.on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.loyalty_tier_type_id, Guest.peanut_points))` is an **upsert**: `by_name=True` updates only writable columns **explicitly supplied** on the input rows from `EXCLUDED`, preserving existing values for omitted column/server defaults (and rejecting heterogeneous batches with mismatched supplied column sets), generated columns, and excluded fields. Koko keeps her `SILVER` tier while her name and phone refresh; Pip is new, so she's inserted. (When you only want to touch one or two columns, pass `update_cols=(...)` for a tiny allowlist.)
 

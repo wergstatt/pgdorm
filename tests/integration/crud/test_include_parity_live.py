@@ -156,8 +156,8 @@ async def test_include_preserves_exact_values_and_types_across_all_modes_live(
             bxs=[Box.from_bounds(-5, -5, 5, 5)],
         ),
     ]
-    created_items = await pg_db.insert_many(item_rows)
-    await pg_db.insert_many(
+    created_items = await pg_db.insert(item_rows)
+    await pg_db.insert(
         [
             IncludeParityLink(
                 include_parity_parent_id=p_rich.include_parity_parent_id,

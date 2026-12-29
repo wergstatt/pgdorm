@@ -565,8 +565,7 @@ async def test_home_sql_branch_coverage_showcase(
 
     # Adding an unreviewed non-VIP guest and a filtered-out guest proves 8/8 (100%).
     await pool.execute(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 Guest(
                     email="ben@porto.pt",
@@ -601,8 +600,7 @@ async def test_house_rules_explain_guardrails_snippet(
     pool: pgd.Pool = pg_db
     await pool.create_all(*ACT1_TABLES)
     await pool.execute(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 Guest(email=f"g{i}@dorm.pt", first_name="G", last_name=f"Name{i:02d}")
                 for i in range(10)

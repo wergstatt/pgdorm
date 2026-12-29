@@ -112,8 +112,7 @@ async def test_interrupted_concurrent_index_invalid_recovery(pg_db: TestDB) -> N
     app = pgdm.MigrationApp(pgd.Registry(Region), migrations=(m_unique_idx,))
     await app.sync(pg_db, title="init_region")
     await pg_db.execute(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [
                 Region(code="R1", name="Savanna"),
                 Region(code="R2", name="Savanna"),
@@ -395,8 +394,7 @@ async def test_retry_preserves_hoisted_order_when_each_step_fails_once(pg_db: Te
         should_fail_py = fail_step == 1
         second_name = "DupRegion" if fail_step == 2 else "Highlands"
         await pg_db.execute(
-            pgd.insert_many(
-                Region,
+            pgd.insert(Region).values(
                 [
                     Region(code="H1", name="DupRegion"),
                     Region(code="H2", name=second_name),
@@ -466,8 +464,7 @@ async def test_retry_create_index_and_set_not_null_matches_clean(pg_db: TestDB) 
 
     await _reset_core_with_region(pg_db)
     await pg_db.execute(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [
                 Region(code="S1", name="SameName", parent_region_id=1),
                 Region(code="S2", name="SameName", parent_region_id=None),
@@ -545,8 +542,7 @@ async def test_step_identity_skip_resists_reordering_and_duplicate_run_python(
         .returning(pgdm.MigrationRecord)
     )
     await pg_db.execute(
-        pgd.insert_many(
-            pgdm.MigrationStepRecord,
+        pgd.insert(pgdm.MigrationStepRecord).values(
             [
                 pgdm.MigrationStepRecord(
                     migration_record_id=prior_fail.migration_record_id,

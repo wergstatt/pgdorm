@@ -131,8 +131,7 @@ async def test_include_single_rtt_empty_and_explain_helpers(
         .returning(GuestReview)
     )
     await dorm_db.execute(
-        pgd.insert_many(
-            GuestReviewTag,
+        pgd.insert(GuestReviewTag).values(
             [
                 GuestReviewTag(guest_review_id=review.guest_review_id, tag="spa"),
                 GuestReviewTag(guest_review_id=review.guest_review_id, tag="mud"),

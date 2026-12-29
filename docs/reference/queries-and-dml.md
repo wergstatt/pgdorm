@@ -81,19 +81,12 @@ Single-row `INSERT` builder with `ON CONFLICT DO NOTHING / DO UPDATE / DO SELECT
 
 `INSERT INTO <table> (...) SELECT ...` builder produced by `Insert.from_select(...)`.
 
-### `insert_many` {#insert_many}
-
-<!-- dorm:sig pgdorm:insert_many -->
-<!-- /dorm:sig -->
-
-Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINALITY ORDER BY u.ord` so any batch size shares one prepared statement. See [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md).
-
 ### `InsertMany` {#InsertMany}
 
 <!-- dorm:sig pgdorm.typing:InsertMany -->
 <!-- /dorm:sig -->
 
-Bulk `UNNEST`-backed `INSERT` builder.
+Bulk `UNNEST`-backed `INSERT` builder produced by `pgd.insert(rows)` or `pgd.insert(Table).values(rows)`.
 
 ### `update` {#update}
 
@@ -297,7 +290,7 @@ Compiled pure-SQL plan executed by [`Transaction.iterate_keyed(...)`](runtime-an
 <!-- dorm:sig pgdorm.typing:KeyedSeed -->
 <!-- /dorm:sig -->
 
-Seed statement union accepted by `Transaction.iterate_keyed(..., seed=...)`. Read queries (`Select`, `SetOp`, `WithQuery`) are automatically wrapped in `INSERT INTO <state_table> SELECT ...`; DML `Executable` values (such as `pgd.insert_many(state_table, ...)`) must target `state_table`. Pass `seed=None` to continue from rows already staged in `state_table`.
+Seed statement union accepted by `Transaction.iterate_keyed(..., seed=...)`. Read queries (`Select`, `SetOp`, `WithQuery`) are automatically wrapped in `INSERT INTO <state_table> SELECT ...`; DML `Executable` values (such as `pgd.insert(state_table).values(...)`) must target `state_table`. Pass `seed=None` to continue from rows already staged in `state_table`.
 
 ### `KeyedStepInput` {#KeyedStepInput}
 

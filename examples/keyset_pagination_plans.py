@@ -93,8 +93,7 @@ async def setup(pool: pgd.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
     await seed_lisbon_dorm(pool)
     await pool.execute(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 Guest(
                     email="ada@savanna.org",

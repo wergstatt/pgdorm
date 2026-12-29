@@ -244,7 +244,7 @@ async def nearest_chunks(
 ```
 <!-- /dorm:test-code -->
 
-Call `await pool.create_all(KnowledgeChunk)` (which runs `CREATE EXTENSION IF NOT EXISTS vector`, creates `vec.knowledge_chunk`, and builds the HNSW index), insert rows with `await pool.insert_many([...])`, and query nearest neighbors with `await nearest_chunks(pool, [0.9, 0.1, 0.0], top_k=3)`. Extension types (`ltree`, `citext`, PostGIS `geometry`, `vector`) are discovered lazily from `pg_catalog.pg_type` once per pool (including `oid`, `typarray`, and `typdelim` for non-comma array delimiters like PostGIS `:`), and extension-schema types declared via `pgd.Extension(..., schema="ext")` are automatically schema-qualified in DDL and casts.
+Call `await pool.create_all(KnowledgeChunk)` (which runs `CREATE EXTENSION IF NOT EXISTS vector`, creates `vec.knowledge_chunk`, and builds the HNSW index), insert rows with `await pool.insert([...])`, and query nearest neighbors with `await nearest_chunks(pool, [0.9, 0.1, 0.0], top_k=3)`. Extension types (`ltree`, `citext`, PostGIS `geometry`, `vector`) are discovered lazily from `pg_catalog.pg_type` once per pool (including `oid`, `typarray`, and `typdelim` for non-comma array delimiters like PostGIS `:`), and extension-schema types declared via `pgd.Extension(..., schema="ext")` are automatically schema-qualified in DDL and casts.
 
 ---
 

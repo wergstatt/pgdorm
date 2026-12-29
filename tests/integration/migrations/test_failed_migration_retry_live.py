@@ -16,8 +16,7 @@ async def _seed_duplicate_region_names(pg_db: TestDB) -> None:
     await pg_db.drop_schema("core", cascade=True)
     await pgdm.sync_schema(pg_db, (Region,), schema="core", title="init_retry_base")
     await pg_db.execute(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [
                 Region(code="R1", name="Duplicate"),
                 Region(code="R2", name="Duplicate"),

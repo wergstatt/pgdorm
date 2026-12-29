@@ -289,8 +289,8 @@ def _homogeneous_source_fields(
 def _check_no_expr_types(types: set[type[object]]) -> None:
     if any(issubclass(t, ExprBase) for t in types):
         raise QueryBuildError(
-            "insert_many() does not support SQL Expr values; "
-            "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
+            "insert().values() does not support SQL Expr values; "
+            "use single-row pgd.insert(...).values(...) or pipe.stage(...) + pgd.merge(...)"
         )
 
 

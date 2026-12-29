@@ -250,14 +250,14 @@ async def setup(pool: pgd.Pool) -> tuple[int, int]:
     await pgdm.ensure_pgdorm_schema(pool)
     await pool.create_all(RBAC_REGISTRY)
     lis, opo = await pool.all(
-        pgd.insert_many(
-            DormWing,
+        pgd.insert(DormWing)
+        .values(
             [DormWing(code="LIS"), DormWing(code="OPO")],
-        ).returning(DormWing)
+        )
+        .returning(DormWing)
     )
     await pool.execute(
-        pgd.insert_many(
-            WingStaff,
+        pgd.insert(WingStaff).values(
             [
                 WingStaff(dorm_wing_id=lis.dorm_wing_id, staff_handle="maya"),
                 WingStaff(dorm_wing_id=opo.dorm_wing_id, staff_handle="bram"),
@@ -265,8 +265,8 @@ async def setup(pool: pgd.Pool) -> tuple[int, int]:
         )
     )
     journals = await pool.all(
-        pgd.insert_many(
-            WingJournal,
+        pgd.insert(WingJournal)
+        .values(
             [
                 WingJournal(
                     dorm_wing_id=opo.dorm_wing_id,
@@ -279,11 +279,11 @@ async def setup(pool: pgd.Pool) -> tuple[int, int]:
                     entry="Porto public menu",
                 ),
             ],
-        ).returning(WingJournal)
+        )
+        .returning(WingJournal)
     )
     await pool.execute(
-        pgd.insert_many(
-            WingJournalNote,
+        pgd.insert(WingJournalNote).values(
             [
                 WingJournalNote(
                     wing_journal_id=journals[0].wing_journal_id,

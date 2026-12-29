@@ -60,8 +60,7 @@ async def test_offline_rendered_chain_and_historical_table_run_python_backfill_l
 
     async def _seed_and_backfill_regions(tx: pgd.Transaction) -> None:
         await tx.execute(
-            pgd.insert_many(
-                RegionV1,
+            pgd.insert(RegionV1).values(
                 [
                     {"code": "SAV", "name": "savanna", "legacy_tag": "north", "meta": {"tier": 1}},
                     {"code": "FOR", "name": "forest", "legacy_tag": "south", "meta": {"tier": 2}},

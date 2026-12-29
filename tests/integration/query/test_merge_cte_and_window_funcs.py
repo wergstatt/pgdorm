@@ -98,10 +98,11 @@ async def test_merge_on_never_parent_child_bulk_insert_1rtt(dorm_db: TestDB) -> 
 async def test_insert_many_in_writable_cte_1rtt(dorm_db: TestDB) -> None:
     ins_guests = pgd.cte(
         "ins_guests",
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             make_factory(Guest).build_many([{"first_name": "Ivy"}, {"first_name": "Ollie"}]),
-        ).returning(Guest.guest_id, Guest.first_name),
+        )
+        .returning(Guest.guest_id, Guest.first_name),
     )
     stmt = pgd.with_(
         ins_guests,

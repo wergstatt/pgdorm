@@ -16,7 +16,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 async def test_cancelled_query_in_transaction_cannot_shift_responses_or_swallow_failed_commit(
     dorm_db: TestDB,
 ) -> None:
-    await dorm_db.insert_many([Region(code="WS-A", name="on"), Region(code="WS-B", name="on")])
+    await dorm_db.insert([Region(code="WS-A", name="on"), Region(code="WS-B", name="on")])
     on_commit_events: list[str] = []
 
     pool = await pgd.Pool.connect(dorm_db.dsn, max_size=2)
@@ -121,7 +121,7 @@ async def test_pool_stream_close_cancellation_never_leaks_connection_or_idle_tx(
     """Cancelling `Pool.stream()` across close timings never leaks conns or idle transactions."""
     from tests.test_support.model_fixtures import PgStatActivity
 
-    await dorm_db.insert_many([Region(code=f"SC-{i:03d}", name=f"r-{i}") for i in range(64)])
+    await dorm_db.insert([Region(code=f"SC-{i:03d}", name=f"r-{i}") for i in range(64)])
     query = pgd.select(Region).order_by(Region.region_id)
 
     for scoped in (False, True):
@@ -179,7 +179,7 @@ async def test_tx_stream_interrupted_by_other_statement_raises_and_rolls_back(
     """Running any statement inside an active `tx.stream()` loop raises `StreamInterruptedError`."""
     from collections.abc import Awaitable, Callable
 
-    await dorm_db.insert_many([Region(code=f"SI-{i:02d}", name="pending") for i in range(12)])
+    await dorm_db.insert([Region(code=f"SI-{i:02d}", name="pending") for i in range(12)])
     stream_q = pgd.select(Region).where(Region.code.like("SI-%")).order_by(Region.region_id)
 
     async def _run_with(
@@ -243,9 +243,7 @@ async def test_concurrent_mixed_statements_on_single_transaction_serialize_clean
     dorm_db: TestDB,
 ) -> None:
     """Concurrent `asyncio.gather()` of 10 mixed statements on one transaction never hangs."""
-    await dorm_db.insert_many(
-        [Region(code="CG-00", name="seed"), Region(code="CG-01", name="seed")]
-    )
+    await dorm_db.insert([Region(code="CG-00", name="seed"), Region(code="CG-01", name="seed")])
 
     async def _run_pipeline(tx: pgd.Transaction) -> int:
         async with tx.pipeline() as pipe:
@@ -340,7 +338,7 @@ async def test_concurrent_operations_during_tx_stream_start_and_fetch_never_dead
     dorm_db: TestDB,
 ) -> None:
     """Running a query, pipeline, or COMMIT concurrently with `tx.stream()` never deadlocks."""
-    await dorm_db.insert_many([Region(code=f"CS-{i:02d}", name="stream") for i in range(6)])
+    await dorm_db.insert([Region(code=f"CS-{i:02d}", name="stream") for i in range(6)])
     q = pgd.select(Region).where(Region.code.like("CS-%")).order_by(Region.region_id)
 
     async def _run_pipeline(tx: pgd.Transaction) -> int:

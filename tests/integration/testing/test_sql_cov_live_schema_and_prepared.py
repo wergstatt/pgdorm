@@ -161,10 +161,10 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
 
 async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
     d1, _ = await dorm_db.all(
-        pgd.insert_many(Dormitory, [_dorm("D-STR1"), _dorm("D-STR2")]).returning(Dormitory)
+        pgd.insert(Dormitory).values([_dorm("D-STR1"), _dorm("D-STR2")]).returning(Dormitory)
     )
     await dorm_db.insert(_room(d1.dormitory_id, "S-101"))
-    await dorm_db.insert_many(
+    await dorm_db.insert(
         [
             _guest("strict-1@savanna.org", country="PT", peanut_points=5),
             _guest("strict-2@savanna.org", country="PT", peanut_points=100),
@@ -231,7 +231,7 @@ async def test_prepared_query_executed_vs_unexecuted_live(dorm_db: TestDB) -> No
 
 
 async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many(
+    await dorm_db.insert(
         [
             _guest("sat-1@savanna.org", peanut_points=10),
             _guest("sat-2@savanna.org", peanut_points=90),
@@ -252,7 +252,7 @@ async def test_saturation_skips_redundant_probes_unless_exact_counts(dorm_db: Te
 
     dorm = await dorm_db.insert(_dorm("D-SAT"))
     room = await dorm_db.insert(_room(dorm.dormitory_id, "S-101"))
-    await dorm_db.insert_many(
+    await dorm_db.insert(
         [
             CleaningTask(room_id=room.room_id, summary="Clean", done=False),
             CleaningTask(room_id=room.room_id, summary="Done", done=True),

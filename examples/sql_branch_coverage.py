@@ -113,7 +113,8 @@ async def prove_dml_upsert_and_read_pool(pool: pgd.Pool) -> SqlCoverageReport:
             ),
         ]
         await pool.all(
-            pgd.insert_many(Guest, upsert_batch)
+            pgd.insert(Guest)
+            .values(upsert_batch)
             .on_conflict_do_update(Guest.email, by_name=True)
             .returning(Guest.email)
         )

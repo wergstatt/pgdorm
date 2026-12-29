@@ -58,7 +58,7 @@ def test_custom_type_array_paths_and_cast() -> None:
     q_ne = compile_stmt(pgd.select(TaskRun).where(TaskRun.state.ne_all(["failed"])))
     assert "ALL(cast($1 AS task_state[]))" in q_ne.sql
 
-    q_ins = compile_stmt(pgd.insert_many(TaskRun, [TaskRun(dag_id="d1", state="queued")]))
+    q_ins = compile_stmt(pgd.insert(TaskRun).values([TaskRun(dag_id="d1", state="queued")]))
     assert "cast($2 AS task_state[])" in q_ins.sql
 
     cast_expr = pgd.cast(TaskRun.dag_id, "task_state", returns=str)

@@ -255,7 +255,7 @@ async def _assert_extended_dorm_types(pool: pgd.Pool, guest_id: int) -> None:
             featured=True,
         ),
     ]
-    await pool.insert_many(reviews)
+    await pool.insert(reviews)
     rev_q = pgd.select(GuestReview).order_by(GuestReview.title.asc())
 
     def norm_rev(r: dict[str, object]) -> dict[str, object]:
@@ -283,8 +283,8 @@ async def _assert_extended_dorm_types(pool: pgd.Pool, guest_id: int) -> None:
 
     # Time, Int4, Float8, Timestamptz (with microseconds & NULLs)
     dorms = await pool.all(
-        pgd.insert_many(
-            Dormitory,
+        pgd.insert(Dormitory)
+        .values(
             [
                 Dormitory(
                     code="T01",
@@ -307,7 +307,8 @@ async def _assert_extended_dorm_types(pool: pgd.Pool, guest_id: int) -> None:
                     opened_on=date(2024, 2, 29),
                 ),
             ],
-        ).returning(Dormitory)
+        )
+        .returning(Dormitory)
     )
     dorm_q = pgd.select(Dormitory).order_by(Dormitory.code.asc())
     exp_times = [(d.code, d.check_in, d.check_out) for d in dorms]
@@ -381,7 +382,7 @@ async def _assert_extended_dorm_types(pool: pgd.Pool, guest_id: int) -> None:
             tariff_eur=Decimal("-0.25"),
         ),
     ]
-    await pool.insert_many(events)
+    await pool.insert(events)
     ev_q = pgd.select(DoorEvent).order_by(DoorEvent.badge_code.asc())
     exp_ev = [(e.badge_code, e.scanned_at, e.weight_kg) for e in events]
     for mode in (pgd.enums.JsonMode.CLIENT, pgd.enums.JsonMode.SERVER):
@@ -391,7 +392,7 @@ async def _assert_extended_dorm_types(pool: pgd.Pool, guest_id: int) -> None:
         ] == exp_ev
 
     # Nullable Timestamptz on SecurityShift
-    await pool.insert_many(
+    await pool.insert(
         [
             SecurityShift(shift_code="S1", closed_at=None),
             SecurityShift(
@@ -410,7 +411,7 @@ async def _assert_extended_dorm_types(pool: pgd.Pool, guest_id: int) -> None:
 @pytest.mark.pg(">=18")
 async def test_cross_output_path_equivalence_matrix(dorm_db: TestDB) -> None:
     corpus = _guest_corpus()
-    inserted = await dorm_db.insert_many(corpus)
+    inserted = await dorm_db.insert(corpus)
     expected = [_from_guest(r) for r in sorted(inserted, key=lambda g: g.email)]
     q = pgd.select(Guest).order_by(Guest.email.asc())
 
@@ -770,13 +771,14 @@ async def test_nested_json_zero_hydration_all_variants(dorm_db: TestDB) -> None:
     tz_plus2 = timezone(timedelta(hours=2))
     shift_dt = datetime(2026, 6, 15, 14, 30, 0, 123456, tzinfo=tz_plus2)
     inserted_shifts = await pool.all(
-        pgd.insert_many(
-            SecurityShift,
+        pgd.insert(SecurityShift)
+        .values(
             [
                 SecurityShift(shift_code="TZ-PLUS2", closed_at=shift_dt),
                 SecurityShift(shift_code="TZ-NULL", closed_at=None),
             ],
-        ).returning(SecurityShift)
+        )
+        .returning(SecurityShift)
     )
     by_code = {s.shift_code: s.closed_at for s in inserted_shifts}
     assert by_code["TZ-PLUS2"] == shift_dt.astimezone(UTC)

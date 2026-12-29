@@ -176,7 +176,7 @@ async def test_tuple_in_any_and_ne_all_2col_3col_nulls_and_10k_rows(dorm_db: Tes
 @pytest.mark.pg(">=18")
 async def test_tuple_in_any_with_type_decorator_and_extension_schema(pg_db: TestDB) -> None:
     await pg_db.create_all(DecoratedArrayItem, ExtSchemaAccount)
-    await pg_db.insert_many(
+    await pg_db.insert(
         [
             DecoratedArrayItem(
                 email="Ada@Herd.ORG",
@@ -200,7 +200,7 @@ async def test_tuple_in_any_with_type_decorator_and_extension_schema(pg_db: Test
     )
     assert found == [("ada@herd.org", Money(cents=500))]
 
-    accs = await pg_db.insert_many(
+    accs = await pg_db.insert(
         [
             ExtSchemaAccount(email="Ada@Example.COM", aliases=[]),
             ExtSchemaAccount(email="Bob@Example.COM", aliases=[]),

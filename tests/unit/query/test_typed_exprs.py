@@ -183,11 +183,13 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
     )
     assert "ON CONFLICT" in pgd.compile(ins_one).sql
 
-    ins_many = pgd.insert_many(
-        Guest, [Guest(email="a@dorm.pt", first_name="A", last_name="B", peanut_points=1)]
-    ).on_conflict_do_update(
-        Guest.email,
-        assignments=[Guest.first_name.to(pgd.excluded(Guest.first_name))],
+    ins_many = (
+        pgd.insert(Guest)
+        .values([Guest(email="a@dorm.pt", first_name="A", last_name="B", peanut_points=1)])
+        .on_conflict_do_update(
+            Guest.email,
+            assignments=[Guest.first_name.to(pgd.excluded(Guest.first_name))],
+        )
     )
     assert "EXCLUDED" in pgd.compile(ins_many).sql
 
@@ -237,11 +239,14 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
     assert_type(ins_dto, pgt.Insert[Guest])
     assert "ON CONFLICT" in pgd.compile(ins_dto).sql
 
-    ins_many_dto = pgd.insert_many(
-        Guest,
-        [GuestDto(email="a@dorm.pt", first_name="A", last_name="B")],
-        by_name=True,
-    ).on_conflict_do_update(Guest.email, by_name=True)
+    ins_many_dto = (
+        pgd.insert(Guest)
+        .values(
+            [GuestDto(email="a@dorm.pt", first_name="A", last_name="B")],
+            by_name=True,
+        )
+        .on_conflict_do_update(Guest.email, by_name=True)
+    )
     assert_type(ins_many_dto, pgt.InsertMany[Guest])
     assert "EXCLUDED" in pgd.compile(ins_many_dto).sql
 

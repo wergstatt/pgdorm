@@ -112,14 +112,15 @@ class _RegionNoId:
 @pytest.mark.pg(">=18")
 async def test_multi_level_3_tier_binary_json_sti_and_sql_coverage(dorm_db: TestDB) -> None:
     r_eu, r_af = await dorm_db.all(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region)
+        .values(
             [Region(code="EU", name="Europe"), Region(code="AF", name="Africa")],
-        ).returning(Region)
+        )
+        .returning(Region)
     )
     d_lis, _d_por = await dorm_db.all(
-        pgd.insert_many(
-            Dormitory,
+        pgd.insert(Dormitory)
+        .values(
             [
                 Dormitory(
                     region_id=r_eu.region_id,
@@ -142,11 +143,12 @@ async def test_multi_level_3_tier_binary_json_sti_and_sql_coverage(dorm_db: Test
                     opened_on=date(2025, 1, 1),
                 ),
             ],
-        ).returning(Dormitory)
+        )
+        .returning(Dormitory)
     )
     rm1, rm2, rm3 = await dorm_db.all(
-        pgd.insert_many(
-            Room,
+        pgd.insert(Room)
+        .values(
             [
                 Room(
                     dormitory_id=d_lis.dormitory_id,
@@ -176,16 +178,18 @@ async def test_multi_level_3_tier_binary_json_sti_and_sql_coverage(dorm_db: Test
                     amenities=["acoustic_curtain"],
                 ),
             ],
-        ).returning(Room)
+        )
+        .returning(Room)
     )
     g1, g2 = await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(email="jumbo@dorm.pt", first_name="Jumbo", last_name="Tagus"),
                 Guest(email="pip@dorm.pt", first_name="Pip", last_name="Sintra"),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     stay1 = pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5))
     stay2 = pgd.types.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 3))
@@ -203,8 +207,7 @@ async def test_multi_level_3_tier_binary_json_sti_and_sql_coverage(dorm_db: Test
         .returning(Booking)
     )
     await dorm_db.execute(
-        pgd.insert_many(
-            RoomAssignment,
+        pgd.insert(RoomAssignment).values(
             [
                 RoomAssignment(room_id=rm1.room_id, booking_id=b1.booking_id, stay=stay1),
                 RoomAssignment(room_id=rm1.room_id, booking_id=b1.booking_id, stay=stay2),

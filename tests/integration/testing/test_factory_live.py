@@ -184,7 +184,7 @@ async def test_live_create_many_unique_counters_and_custom_factories(dorm_db: Te
     # Synchronous build_many() + insert_many() ergonomics, plus one-shot create() / build().
     guest_f = make_factory(Guest, defaults=lambda n: {"first_name": f"Herd{n}"})
     built = guest_f.build_many([{"country": "BW"}, {"country": "KE"}, {"country": "PT"}])
-    persisted = await dorm_db.insert_many(built)
+    persisted = await dorm_db.insert(built)
     assert [g.first_name for g in persisted] == ["Herd1", "Herd2", "Herd3"]
     assert all(g.email.endswith("@example.test") for g in persisted)
     assert all(g.guest_id is not None and g.public_id is not None for g in persisted)

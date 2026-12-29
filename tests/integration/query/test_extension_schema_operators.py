@@ -87,7 +87,7 @@ async def test_citext_public_vs_custom_schema_full_query_parity(pg_db: TestDB) -
     async with await psycopg.AsyncConnection.connect(pg_db.dsn, autocommit=True) as conn:
         await conn.execute("CREATE EXTENSION IF NOT EXISTS citext SCHEMA public")
     await pg_db.create_all(BareSchemaAccount)
-    await pg_db.insert_many(
+    await pg_db.insert(
         [
             BareSchemaAccount(email="Ada@Example.COM"),
             BareSchemaAccount(email="bob@example.com"),
@@ -208,7 +208,7 @@ async def test_citext_public_vs_custom_schema_full_query_parity(pg_db: TestDB) -
         await conn.execute(
             "ALTER TABLE ext.ext_schema_account ADD CONSTRAINT uq_ext_email UNIQUE (email)"
         )
-    await pg_db.insert_many(
+    await pg_db.insert(
         [
             ExtSchemaAccount(email="Ada@Example.COM", aliases=["A@x.io", "B@x.io"]),
             ExtSchemaAccount(email="bob@example.com", aliases=["C@x.io"]),

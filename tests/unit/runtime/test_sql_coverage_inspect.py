@@ -158,7 +158,7 @@ def test_allow_unprobeable_all_builders_and_invariance() -> None:
         pgd.with_(rcte, query=pgd.select(rcte)).allow_unprobeable(reason="with"),
         pgd.with_(wcte, query=pgd.select(wcte)).allow_unprobeable(reason="wwith").into(_IdRow),
         pgd.insert(Region).values(sample_region).allow_unprobeable(reason="ins"),
-        pgd.insert_many(Region, [sample_region]).allow_unprobeable(reason="insm"),
+        pgd.insert(Region).values([sample_region]).allow_unprobeable(reason="insm"),
         pgd.insert(Region)
         .allow_unprobeable(reason="ins_from_sel")
         .from_select(

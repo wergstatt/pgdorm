@@ -165,7 +165,7 @@ async def seed_folio_scenario(pool: pgd.Pool) -> Dormitory:
         },
     )
     guest_f = make_factory(Guest, defaults=lambda n: {"country": "PT", "peanut_points": 100 * n})
-    companions = await pool.insert_many(
+    companions = await pool.insert(
         guest_f.build_many(
             [
                 {"first_name": "Pip", "last_name": "Sintra"},

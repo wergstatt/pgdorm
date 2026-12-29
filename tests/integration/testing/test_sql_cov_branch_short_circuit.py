@@ -119,13 +119,14 @@ async def test_short_circuit_uncorrelated_subquery_inside_untaken_branch(dorm_db
 async def test_group_by_case_expression_probes_without_grouping_error(dorm_db: TestDB) -> None:
     d_row = await dorm_db.one(pgd.insert(Dormitory).values(_dorm("GBC")).returning(Dormitory))
     await dorm_db.all(
-        pgd.insert_many(
-            Room,
+        pgd.insert(Room)
+        .values(
             [
                 _room(d_row.dormitory_id, "101", max_guests=4),
                 _room(d_row.dormitory_id, "102", category=RoomCategory.PRIVATE, max_guests=1),
             ],
-        ).returning(Room.room_id)
+        )
+        .returning(Room.room_id)
     )
     size_bucket = pgd.case((Room.max_guests > 2, pgd.lit("large")), else_=pgd.lit("small"))
     await _run_cov(
@@ -155,11 +156,10 @@ async def test_group_by_case_expression_probes_without_grouping_error(dorm_db: T
 
 async def test_correlated_subquery_and_lateral_inner_branches_live(dorm_db: TestDB) -> None:
     d1, _ = await dorm_db.all(
-        pgd.insert_many(Dormitory, [_dorm("CS1"), _dorm("CS2")]).returning(Dormitory)
+        pgd.insert(Dormitory).values([_dorm("CS1"), _dorm("CS2")]).returning(Dormitory)
     )
     await dorm_db.all(
-        pgd.insert_many(
-            Room,
+        pgd.insert(Room).values(
             [
                 _room(d1.dormitory_id, "101", floor=1, max_guests=4),
                 _room(d1.dormitory_id, "201", floor=2, category=RoomCategory.PRIVATE, max_guests=1),

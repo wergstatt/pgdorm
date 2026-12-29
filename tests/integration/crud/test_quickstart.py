@@ -112,8 +112,8 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
 
     # Bulk insert via PostgreSQL `UNNEST(...) WITH ORDINALITY` (1 fixed SQL & ordered RETURNING!)
     created = await pg_db.all(
-        pgd.insert_many(
-            GuestReview,
+        pgd.insert(GuestReview)
+        .values(
             [
                 _review(jumbo.guest_id, "Mud Spa", featured=True, score="91.00"),
                 _review(jumbo.guest_id, "Noisy Pipes", featured=False, score="40.00"),
@@ -171,13 +171,14 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
         .returning(Guest)
     )
     await pg_db.all(
-        pgd.insert_many(
-            GuestReview,
+        pgd.insert(GuestReview)
+        .values(
             [
                 _review(pip.guest_id, "One", featured=True, score="60.00"),
                 _review(pip.guest_id, "Two", featured=True, score="80.00"),
             ],
-        ).returning(GuestReview)
+        )
+        .returning(GuestReview)
     )
 
     # Cold pipeline: 2 separate statements flushed in ONE PostgreSQL network round-trip!
@@ -254,8 +255,8 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
 ) -> None:
     await pg_db.create_all(*GUEST_TABLES)
     rows = await pg_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(email="a@herd.org", first_name="A", last_name="Herd"),
                 Guest(
@@ -271,7 +272,8 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
                     phone="+1-555-0100",
                 ),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     assert all(isinstance(r.public_id, UUID) and r.public_id.version == 7 for r in rows)
     assert rows[0].phone is None
@@ -280,15 +282,16 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
 
     # Mixed explicit vs omitted identity falls back cleanly to VALUES with literal DEFAULT
     id_rows = await pg_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(email="auto@herd.org", first_name="Auto", last_name="Id"),
                 Guest(
                     guest_id=999, email="explicit@herd.org", first_name="Explicit", last_name="Id"
                 ),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     assert id_rows[0].guest_id > 0
     assert id_rows[1].guest_id == 999
@@ -330,7 +333,8 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
     # Bulk UNNEST upsert preserves O(1) shape_hash across batch sizes + supports WHERE filter
     def bulk(guests: list[Guest]) -> pgt.Returning[Guest]:
         return (
-            pgd.insert_many(Guest, guests)
+            pgd.insert(Guest)
+            .values(guests)
             .on_conflict_do_update(
                 Guest.email,
                 update_cols=(Guest.first_name, Guest.peanut_points),
@@ -388,8 +392,8 @@ async def test_insert_stage_and_upsert_by_name_live_single_rtt(pg_db: TestDB) ->
     #    both server-defaulted public_id (uuidv7) AND unprovided loyalty tier on existing rows.
     async with pg_db.trace() as tr_bulk:
         synced = await pg_db.all(
-            pgd.insert_many(
-                Guest,
+            pgd.insert(Guest)
+            .values(
                 [
                     GuestPayload(
                         email="s1@herd.org",
@@ -476,8 +480,8 @@ async def test_open_expression_algebra_atomic_counter_case_and_subqueries(
 ) -> None:
     await pg_db.create_all(*GUEST_TABLES)
     guests = await pg_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(
                     email="a@herd.org",
@@ -490,7 +494,8 @@ async def test_open_expression_algebra_atomic_counter_case_and_subqueries(
                 ),
                 Guest(email="b@herd.org", first_name="B", last_name="Herd", peanut_points=3),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     await pg_db.execute(
         pgd.insert(GuestReview).values(

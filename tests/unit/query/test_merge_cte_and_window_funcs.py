@@ -155,10 +155,11 @@ def test_merge_cte_on_keys_by_name_and_validations() -> None:
     # Merge using WriteCte inside with_() compiles cleanly and walks WriteCte in coverage.
     ins_regions = pgd.cte(
         "ins_regions",
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region)
+        .values(
             [Region(code="R1", name="North"), Region(code="R2", name="South")],
-        ).returning(Region.region_id, Region.code, Region.name),
+        )
+        .returning(Region.region_id, Region.code, Region.name),
     )
     merge_from_wcte = pgd.with_(
         ins_regions,
@@ -285,10 +286,11 @@ def test_merge_cte_on_keys_by_name_and_validations() -> None:
 def test_insert_many_in_writable_cte() -> None:
     ins_cte = pgd.cte(
         "new_regions",
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region)
+        .values(
             [Region(code="E1", name="East"), Region(code="W1", name="West")],
-        ).returning(Region.region_id, Region.code),
+        )
+        .returning(Region.region_id, Region.code),
     )
     q = pgd.with_(
         ins_cte,

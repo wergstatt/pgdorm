@@ -34,8 +34,8 @@ async def test_type_decorator_arrays_enum_lists_and_all_operands_live(pg_db: Tes
     assert ins_one.levels == [LevelEnum.LOW, LevelEnum.HIGH]
 
     ins_many = await pg_db.all(
-        pgd.insert_many(
-            DecoratedArrayItem,
+        pgd.insert(DecoratedArrayItem)
+        .values(
             [
                 DecoratedArrayItem(
                     email=" BOB@x.org ",
@@ -44,7 +44,8 @@ async def test_type_decorator_arrays_enum_lists_and_all_operands_live(pg_db: Tes
                     levels=[LevelEnum.MED],
                 )
             ],
-        ).returning(DecoratedArrayItem)
+        )
+        .returning(DecoratedArrayItem)
     )
     assert ins_many[0].parts == [Money(cents=7)]
     assert ins_many[0].levels == [LevelEnum.MED]

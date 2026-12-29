@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from ipaddress import IPv4Address, IPv4Network
+from typing import overload
 from uuid import UUID
 
 import pytest
@@ -66,7 +67,13 @@ class _MemoryTx:
         self._ids: dict[tuple[str | None, str], int] = {}
         self.inserted: list[pgd.Table] = []
 
-    async def insert[R: pgd.Table](self, row: R) -> R:
+    @overload
+    async def insert[R: pgd.Table](self, row: R) -> R: ...
+    @overload
+    async def insert[R: pgd.Table](self, row: Sequence[R]) -> list[R]: ...
+    async def insert[R: pgd.Table](self, row: R | Sequence[R]) -> R | list[R]:
+        if isinstance(row, Sequence):
+            return [await self.insert(r) for r in row]
         cls = type(row)
         key = (cls.__pg_schema__, cls.__pg_table__)
         pk_cols = [c for c in cls.__pg_columns__.values() if c.primary_key and c.identity]
@@ -77,9 +84,6 @@ class _MemoryTx:
             hydrated = copy.replace(row, **{pk_cols[0].name: next_id})
         self.inserted.append(hydrated)
         return hydrated
-
-    async def insert_many[R: pgd.Table](self, rows: Sequence[R]) -> list[R]:
-        return [await self.insert(r) for r in rows]
 
 
 class _MemoryPool(_MemoryTx):

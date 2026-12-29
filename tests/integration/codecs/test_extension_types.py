@@ -61,13 +61,14 @@ async def test_extension_arrays_aggregates_expressions_and_text_builtins_live(
     await pg_db.create_all(LtreeItem)
 
     inserted = await pg_db.all(
-        pgd.insert_many(
-            LtreeItem,
+        pgd.insert(LtreeItem)
+        .values(
             [
                 LtreeItem(path="a.b", paths=["a.b", "a.b.c"], tags=["Alpha", "Beta"]),
                 LtreeItem(path="a.d", paths=["a.d"], tags=["Gamma"]),
             ],
-        ).returning(LtreeItem)
+        )
+        .returning(LtreeItem)
     )
     assert [r.paths for r in inserted] == [["a.b", "a.b.c"], ["a.d"]]
     assert [r.tags for r in inserted] == [["Alpha", "Beta"], ["Gamma"]]
@@ -204,13 +205,14 @@ async def test_custom_schema_extension_ddl_queries_and_zero_drift_live(pg_db: Te
     await pg_db.create_all(pgd.Registry(BareSchemaAccount, extensions=(CITEXT_CUSTOM_SCHEMA_EXT,)))
 
     accounts = await pg_db.all(
-        pgd.insert_many(
-            ExtSchemaAccount,
+        pgd.insert(ExtSchemaAccount)
+        .values(
             [
                 ExtSchemaAccount(email="Ada@Example.COM", aliases=["A@x.io", "B@x.io"]),
                 ExtSchemaAccount(email="Bob@Example.COM", aliases=["C@x.io"]),
             ],
-        ).returning(ExtSchemaAccount)
+        )
+        .returning(ExtSchemaAccount)
     )
     assert [a.aliases for a in accounts] == [["A@x.io", "B@x.io"], ["C@x.io"]]
 
@@ -275,8 +277,8 @@ async def test_dynamic_non_comma_typdelim_arrays_unnest_and_include_live(pg_db: 
     b1, b2, b3 = "(2,2),(0,0)", "(5,5),(1,1)", "(9,9),(3,3)"
     # 2 rows -> UNNEST array binding with ';' typdelim; 3 rows -> VALUES binding
     children = await pg_db.all(
-        pgd.insert_many(
-            BoxDomainChild,
+        pgd.insert(BoxDomainChild)
+        .values(
             [
                 BoxDomainChild(
                     box_domain_parent_id=parent.box_domain_parent_id,
@@ -289,7 +291,8 @@ async def test_dynamic_non_comma_typdelim_arrays_unnest_and_include_live(pg_db: 
                     bounds_list=[b2, b3],
                 ),
             ],
-        ).returning(BoxDomainChild)
+        )
+        .returning(BoxDomainChild)
     )
     assert [c.bounds for c in children] == [b1, b2]
     assert [c.bounds_list for c in children] == [[b1, b2], [b2, b3]]
@@ -519,8 +522,8 @@ async def test_non_text_domains_arrays_and_multi_level_includes_live(
     u3 = UUID("bbbbbbbb-cccc-dddd-eeee-ffffffffffff")
 
     b_main, b_no_items = await pg_db.all(
-        pgd.insert_many(
-            DomBundle,
+        pgd.insert(DomBundle)
+        .values(
             [
                 DomBundle(
                     dom_catalog_id=cat_full.dom_catalog_id,
@@ -541,7 +544,8 @@ async def test_non_text_domains_arrays_and_multi_level_includes_live(
                     tokens=[u3],
                 ),
             ],
-        ).returning(DomBundle)
+        )
+        .returning(DomBundle)
     )
     assert type(b_main.qty) is int
     assert b_main.qty == 42

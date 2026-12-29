@@ -318,10 +318,11 @@ async def test_bulk_insert_default_only_rows_live(pg_db: TestDB) -> None:
     assert inserted[0].explicit_none_filter_table_id != inserted[1].explicit_none_filter_table_id
 
     more = await pg_db.all(
-        pgd.insert_many(
-            ExplicitNoneFilterTable,
+        pgd.insert(ExplicitNoneFilterTable)
+        .values(
             [pgd.Create(ExplicitNoneFilterTable), pgd.Create(ExplicitNoneFilterTable)],
-        ).returning(ExplicitNoneFilterTable)
+        )
+        .returning(ExplicitNoneFilterTable)
     )
     assert len(more) == 2
     assert len(await pg_db.all(pgd.select(ExplicitNoneFilterTable))) == 4

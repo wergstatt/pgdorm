@@ -41,7 +41,6 @@ _CORE_VERBS = (
     "json_one_or_none",
     "execute",
     "insert",
-    "insert_many",
     "update",
     "delete",
     "copy_in",
@@ -148,7 +147,6 @@ def test_scoped_pool_and_pipeline_handle_parity() -> None:
         (
             "execute",
             "insert",
-            "insert_many",
             "update",
             "delete",
             "copy_in",

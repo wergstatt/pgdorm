@@ -91,8 +91,7 @@ async def test_custom_pg_enum_in_any_array_cast(pg_db: TestDB, pg_info: PgContai
 
     await pg_db.create_all(JobRun)
     await pg_db.execute(
-        pgd.insert_many(
-            JobRun,
+        pgd.insert(JobRun).values(
             [
                 JobRun(state="queued"),
                 JobRun(state="running"),
@@ -109,7 +108,7 @@ async def test_custom_pg_enum_in_any_array_cast(pg_db: TestDB, pg_info: PgContai
 
 
 async def test_select_except_live_execution(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many(
+    await dorm_db.insert(
         [
             Region(code="N1", name="North Wing"),
             Region(code="S1", name="South Wing"),

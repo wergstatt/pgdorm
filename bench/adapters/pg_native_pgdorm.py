@@ -183,7 +183,8 @@ class PgdormNativeMixin:
 
         assert self._pool is not None
         rows = await self._pool.all(
-            pgd.insert_many(RateFeed, batch, by_name=True)
+            pgd.insert(RateFeed)
+            .values(batch, by_name=True)
             .on_conflict_do_select(RateFeed.sku)
             .returning(RateFeed.rate_feed_id, RateFeed.sku)
         )
@@ -195,7 +196,7 @@ class PgdormNativeMixin:
 
     async def seed_job_tasks(self, tasks: list[JobTaskInput]) -> None:
         assert self._pool is not None
-        await self._pool.execute(pgd.insert_many(JobTask, tasks, by_name=True))
+        await self._pool.execute(pgd.insert(JobTask).values(tasks, by_name=True))
 
     async def reset_claimed_tasks(self) -> None:
         assert self._pool is not None
@@ -228,7 +229,7 @@ class PgdormNativeMixin:
         )
         pairs = make_booking_companions(len(bk_ids), len(guest_ids), companions_per_booking)
         rows = [BookingCompanion(booking_id=bk_ids[b], guest_id=guest_ids[g]) for b, g in pairs]
-        await self._pool.execute(pgd.insert_many(BookingCompanion, rows))
+        await self._pool.execute(pgd.insert(BookingCompanion).values(rows))
 
     async def load_nested_m2m_bookings(self) -> Sequence[Any]:
         assert self._pool is not None

@@ -86,8 +86,7 @@ _CARD_SCOPE = "payment_method_type_id = $"
             id="lead-int4-offset",
         ),
         pytest.param(
-            pgd.insert_many(
-                Charge,
+            pgd.insert(Charge).values(
                 [
                     Charge(
                         booking_id=1,

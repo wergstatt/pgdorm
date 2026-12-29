@@ -389,7 +389,7 @@ async def test_tx_savepoint_pipeline_stream_and_fixpoint_edge_cases() -> None:
     assert await tx.json_one_or_none(q, mode=JsonMode.CLIENT) == b'{"x":9}'
     ddl_meth = "_execute_ddl"
     await getattr(tx, ddl_meth)(_exec_cw.CompiledDdl.create_schema("s"))
-    assert await tx.insert_many([]) == []
+    assert await tx.insert([]) == []
     assert await tx.copy_in(Dormitory, []) == 0
     with pytest.raises(TypeError, match="callable"):
         tx.on_commit("not_callable")  # ty: ignore[invalid-argument-type]

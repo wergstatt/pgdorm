@@ -69,8 +69,7 @@ class DuckBaseModel:
 def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     # 1. @dataclass batch uses UNNEST on scalar tables & handles default_factory/TypeDecorator
     stage_q = pgd.compile(
-        pgd.insert_many(
-            StageGuestFeed,
+        pgd.insert(StageGuestFeed).values(
             [
                 StageGuestDto(email="a1@herd.org", first_name="Alpha", last_name="Herd"),
                 StageGuestDto(email="b1@herd.org", first_name="Beta", last_name="Herd"),
@@ -80,8 +79,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     )
     assert "FROM unnest(" in stage_q.sql
     dc_q = pgd.compile(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 GuestDto(
                     email=" A1@HERD.ORG ", first_name="Alpha", last_name="Herd", peanut_points=2
@@ -95,8 +93,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
 
     # 2. Duck-typed BaseModel batch
     bm_q = pgd.compile(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 DuckBaseModel(email="a@herd.org", first_name="One", last_name="Herd"),
                 DuckBaseModel(email="b@herd.org", first_name="Two", last_name="Herd"),
@@ -108,8 +105,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
 
     # 3. Mapping batch: homogeneous + heterogeneous sparse keys (factory/default/sql/nullable)
     hom_q = pgd.compile(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 {"email": "a@herd.org", "first_name": "One", "last_name": "Herd"},
                 {"email": "b@herd.org", "first_name": "Two", "last_name": "Herd"},
@@ -121,8 +117,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
 
     now = datetime(2026, 6, 1, tzinfo=UTC)
     sparse_q = pgd.compile(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 {"email": "a@herd.org", "first_name": "One", "last_name": "Herd"},
                 {
@@ -142,8 +137,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     from tests.test_support.dorm import RoomCategory
 
     sparse_room_q = pgd.compile(
-        pgd.insert_many(
-            Room,
+        pgd.insert(Room).values(
             [
                 {
                     "dormitory_id": 1,
@@ -165,13 +159,14 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
         )
     )
     assert "VALUES" in sparse_room_q.sql
-    sparse_opt_q = pgd.compile(pgd.insert_many(BnOptionalOnly, [{}, {"label": "x"}], by_name=True))
+    sparse_opt_q = pgd.compile(
+        pgd.insert(BnOptionalOnly).values([{}, {"label": "x"}], by_name=True)
+    )
     assert "label" in sparse_opt_q.sql
 
     # 4. Create batch (same-table & cross-table)
     cr_q = pgd.compile(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 pgd.Create(Guest, email="a@herd.org", first_name="One", last_name="Herd"),
                 pgd.Create(
@@ -184,8 +179,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     assert "peanut_points" in cr_q.sql
 
     cr_cross_q = pgd.compile(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 pgd.Create(
                     StageGuestFeed,
@@ -212,8 +206,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     )
     g_b.created_at = now
     tbl_q = pgd.compile(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 Guest(email="a@herd.org", first_name="One", last_name="Herd", phone=None),
                 g_b,
@@ -233,8 +226,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
         ts: Col[datetime] = pgd.col(default=pgd.fn.now())
 
     mixed_tbl_q = pgd.compile(
-        pgd.insert_many(
-            BnDated,
+        pgd.insert(BnDated).values(
             [BnDatedStage(sku="A"), BnDatedStage(sku="B", ts=now)],
             by_name=True,
         )
@@ -249,8 +241,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
         card_last4: str
 
     sti_q = pgd.compile(
-        pgd.insert_many(
-            CardPayment,
+        pgd.insert(CardPayment).values(
             [StiDto(booking_id=1, amount=Decimal("5.00"), card_last4="4242")],
             by_name=True,
         )
@@ -258,7 +249,7 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     assert "payment_method_type_id" in sti_q.sql
 
     # 7. Empty insert_many(..., by_name=True) builds cleanly; compile raises ValueError
-    empty_stmt = pgd.insert_many(Guest, [], by_name=True)
+    empty_stmt = pgd.insert(Guest).values([], by_name=True)
     with pytest.raises(ValueError, match="at least 1 row"):
         pgd.compile(empty_stmt)
 
@@ -281,8 +272,8 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
 
     # 9. Normal InsertMany with TypeDecorator fast/slow paths
     typed_many = pgd.compile(
-        pgd.insert_many(
-            Guest, [Guest(email="  X@HERD.ORG ", first_name="Ex", last_name="Herd", phone=None)]
+        pgd.insert(Guest).values(
+            [Guest(email="  X@HERD.ORG ", first_name="Ex", last_name="Herd", phone=None)]
         )
     )
     assert "INSERT INTO desk.guest (" in typed_many.sql
@@ -389,7 +380,7 @@ def test_insert_many_by_name_errors(
     exc: type[Exception], match: str, tbl: Any, rows: Any, kw: Any
 ) -> None:
     with pytest.raises(exc, match=match):
-        pgd.compile(pgd.insert_many(tbl, rows, **kw))
+        pgd.compile(pgd.insert(tbl).values(rows, **kw))
 
 
 @pytest.mark.parametrize(

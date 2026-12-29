@@ -262,8 +262,7 @@ async def deferrable_foreign_keys(pool: pgd.Pool) -> None:
     # validates the circular FK at COMMIT rather than per-statement.
     async with pool.transaction() as tx:
         await tx.execute(
-            pgd.insert_many(
-                Region,
+            pgd.insert(Region).values(
                 [
                     Region(region_id=100, code="ALPHA", name="Alpha Ring", parent_region_id=200),
                     Region(region_id=200, code="BETA", name="Beta Ring", parent_region_id=100),
@@ -286,8 +285,8 @@ async def setup(pool: pgd.Pool) -> None:
     guests = await pool.all(pgd.select(Guest).order_by(Guest.guest_id.asc()))
     first, second = guests[0], guests[1]
     r1, _, r3 = await pool.all(
-        pgd.insert_many(
-            GuestReview,
+        pgd.insert(GuestReview)
+        .values(
             [
                 GuestReview(
                     guest_id=first.guest_id,
@@ -308,11 +307,11 @@ async def setup(pool: pgd.Pool) -> None:
                     score=Decimal("84.00"),
                 ),
             ],
-        ).returning(GuestReview)
+        )
+        .returning(GuestReview)
     )
     await pool.execute(
-        pgd.insert_many(
-            GuestReviewTag,
+        pgd.insert(GuestReviewTag).values(
             [
                 GuestReviewTag(guest_review_id=r1.guest_review_id, tag="spa"),
                 GuestReviewTag(guest_review_id=r1.guest_review_id, tag="peanuts"),

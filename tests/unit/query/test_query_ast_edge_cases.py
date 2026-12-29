@@ -285,9 +285,9 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
 
     # InsertMany edge cases
     with pytest.raises(TypeError, match="sequence of rows"):
-        pgd.insert_many(Room, "not_a_seq")
+        pgd.insert(Room).values("not_a_seq")
     with pytest.raises(TypeError, match="or pass by_name=True"):
-        pgd.insert_many(Room, [{"number": "101"}])
+        pgd.insert(Room).values([{"number": "101"}])
 
     @dataclass(frozen=True)
     class _RoomRow:
@@ -299,7 +299,7 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
 
     r1 = _RoomRow(1, "101", 1, 1, 5000)
     r2 = _RoomRow(1, "102", 1, 1, 5000)
-    im = pgd.insert_many(Room, [r1, r2], by_name=True)
+    im = pgd.insert(Room).values([r1, r2], by_name=True)
     im_oc = im.on_conflict_do_update(Room.room_id, by_name=True)
     assert im_oc._on_conflict is not None
     with pytest.raises(pgd.errors.QueryBuildError, match="at least one conflict target"):
@@ -327,8 +327,8 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
     with pytest.raises(pgd.errors.QueryBuildError, match="does not belong"):
         pgd.insert(Room).on_conflict_do_update(Room.room_id, assignments=[Guest.email.to("x")])  # ty: ignore[invalid-argument-type]
     with pytest.raises(pgd.errors.QueryBuildError, match="SQL Expr override"):
-        pgd.insert_many(Room, [{"number": "101"}], by_name=True, floor=Room.floor + 1)
-    im_ovr = pgd.insert_many(Room, [{"number": "101"}], by_name=True, floor=1)
+        pgd.insert(Room).values([{"number": "101"}], by_name=True, floor=Room.floor + 1)
+    im_ovr = pgd.insert(Room).values([{"number": "101"}], by_name=True, floor=1)
     assert im_ovr.overrides == (("floor", 1),)
     oc_unset = pgd.insert(Room).on_conflict_do_update(Room.room_id, number=pgd.UNSET, floor=2)
     assert oc_unset.on_conflict is not None

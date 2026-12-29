@@ -49,8 +49,7 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(pg_db: 
         )
 
     await pg_db.execute(
-        pgd.insert_many(
-            DoorEvent,
+        pgd.insert(DoorEvent).values(
             [
                 scan(datetime(2026, 5, 18, 21, 0, tzinfo=UTC), "MAY-1"),
                 scan(datetime(2026, 6, 2, 7, 30, tzinfo=UTC), "JUN-1"),
@@ -101,7 +100,7 @@ async def test_list_and_hash_partitions_and_the_read_only_catch_all(dorm_db: Tes
         )
         for g in seed.guests
     ]
-    await dorm_db.execute(pgd.insert_many(KeycardIssue, keycards))
+    await dorm_db.execute(pgd.insert(KeycardIssue).values(keycards))
     first = seed.guests[0].guest_id
     mine = pgd.select(KeycardIssue).where(KeycardIssue.guest_id == first)
     assert [k.badge_code for k in await dorm_db.all(mine)] == [f"KC-{first}"]

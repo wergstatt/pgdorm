@@ -29,8 +29,7 @@ async def test_field_note_type_table_lock_free_evolution(pg_db: TestDB) -> None:
         .returning(Dormitory)
     )
     await pg_db.execute(
-        pgd.insert_many(
-            Room,
+        pgd.insert(Room).values(
             [
                 Room(
                     dormitory_id=dorm.dormitory_id,

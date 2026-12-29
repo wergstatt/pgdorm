@@ -129,8 +129,8 @@ async def _seed_guests(dorm_db: TestDB) -> list[_GuestRow]:
         (None, None, None),
     ]
     rows = await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(
                     email=f"rel{idx}@oracle.test",
@@ -142,7 +142,8 @@ async def _seed_guests(dorm_db: TestDB) -> list[_GuestRow]:
                 )
                 for idx, (grp, tag, score) in enumerate(specs)
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     return [
         _GuestRow(iid=r.guest_id, group_code=grp, tag=tag, score=score)
@@ -154,21 +155,22 @@ async def _seed_regions_and_dorms(
     dorm_db: TestDB,
 ) -> tuple[list[_GroupRow], list[_DormRow]]:
     r_rows = await dorm_db.all(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region)
+        .values(
             [
                 Region(code="alpha", name="Alpha"),
                 Region(code="beta", name="Beta"),
                 Region(code="gamma", name="Gamma"),
             ],
-        ).returning(Region)
+        )
+        .returning(Region)
     )
     groups = [_GroupRow(gid=r.region_id, code=r.code) for r in r_rows]
     g_alpha, g_beta, g_gamma = groups[0].gid, groups[1].gid, groups[2].gid
 
     d_rows = await dorm_db.all(
-        pgd.insert_many(
-            Dormitory,
+        pgd.insert(Dormitory)
+        .values(
             [
                 Dormitory(
                     code=f"D{idx}",
@@ -183,7 +185,8 @@ async def _seed_regions_and_dorms(
                     [g_alpha, g_alpha, g_alpha, g_beta, g_beta, g_gamma, None, None]
                 )
             ],
-        ).returning(Dormitory)
+        )
+        .returning(Dormitory)
     )
     dorms = [_DormRow(did=d.dormitory_id, gid=d.region_id) for d in d_rows]
     return groups, dorms

@@ -153,24 +153,25 @@ class PgdormStayMixin:
         assert self._pool is not None
         async with self._pool.transaction() as tx:
             reg_rows = await tx.all(
-                pgd.insert_many(
-                    Region, [Region(code=r.code, name=r.name) for r in dataset.regions]
-                ).returning(Region)
+                pgd.insert(Region)
+                .values([Region(code=r.code, name=r.name) for r in dataset.regions])
+                .returning(Region)
             )
             reg_ids = [r.region_id for r in reg_rows]
             dorm_rows = await tx.all(
-                pgd.insert_many(
-                    Dormitory,
+                pgd.insert(Dormitory)
+                .values(
                     [
                         Dormitory(region_id=reg_ids[d.region_idx], name=d.name)
                         for d in dataset.dormitories
                     ],
-                ).returning(Dormitory)
+                )
+                .returning(Dormitory)
             )
             dorm_ids = [d.dormitory_id for d in dorm_rows]
             room_rows = await tx.all(
-                pgd.insert_many(
-                    Room,
+                pgd.insert(Room)
+                .values(
                     [
                         Room(
                             dormitory_id=dorm_ids[r.dormitory_idx],
@@ -179,12 +180,13 @@ class PgdormStayMixin:
                         )
                         for r in dataset.rooms
                     ],
-                ).returning(Room)
+                )
+                .returning(Room)
             )
             room_ids = [r.room_id for r in room_rows]
             guest_rows = await tx.all(
-                pgd.insert_many(
-                    Guest,
+                pgd.insert(Guest)
+                .values(
                     [
                         Guest(
                             first_name=g.first_name,
@@ -193,12 +195,13 @@ class PgdormStayMixin:
                         )
                         for g in dataset.guests
                     ],
-                ).returning(Guest)
+                )
+                .returning(Guest)
             )
             guest_ids = [g.guest_id for g in guest_rows]
             bk_rows = await tx.all(
-                pgd.insert_many(
-                    Booking,
+                pgd.insert(Booking)
+                .values(
                     [
                         Booking(
                             guest_id=guest_ids[b.guest_idx],
@@ -208,12 +211,12 @@ class PgdormStayMixin:
                         )
                         for b in dataset.bookings
                     ],
-                ).returning(Booking)
+                )
+                .returning(Booking)
             )
             bk_ids = [b.booking_id for b in bk_rows]
             await tx.execute(
-                pgd.insert_many(
-                    RoomAssignment,
+                pgd.insert(RoomAssignment).values(
                     [
                         RoomAssignment(
                             booking_id=bk_ids[a.booking_idx],
@@ -225,8 +228,7 @@ class PgdormStayMixin:
                 )
             )
             await tx.execute(
-                pgd.insert_many(
-                    Charge,
+                pgd.insert(Charge).values(
                     [
                         Charge(
                             booking_id=bk_ids[c.booking_idx],
@@ -238,8 +240,7 @@ class PgdormStayMixin:
                 )
             )
             await tx.execute(
-                pgd.insert_many(
-                    Payment,
+                pgd.insert(Payment).values(
                     [
                         Payment(
                             booking_id=bk_ids[p.booking_idx],

@@ -57,14 +57,16 @@ def test_on_conflict_target_where_and_expression_targets() -> None:
     # InsertMany supports target_where & expression targets too
     g1 = Guest(first_name="Ada", last_name="Lovelace", email="ada@dorm.pg", peanut_points=1)
     q_many_nothing = pgd.compile(
-        pgd.insert_many(Guest, [g1]).on_conflict_do_nothing(
-            lower_email, target_where=Guest.email.is_not_null()
-        )
+        pgd.insert(Guest)
+        .values([g1])
+        .on_conflict_do_nothing(lower_email, target_where=Guest.email.is_not_null())
     )
     assert "ON CONFLICT ((lower(email))) WHERE email IS NOT NULL DO NOTHING" in q_many_nothing.sql
 
     q_many_upd = pgd.compile(
-        pgd.insert_many(Guest, [g1]).on_conflict_do_update(
+        pgd.insert(Guest)
+        .values([g1])
+        .on_conflict_do_update(
             lower_email,
             target_where=Guest.email.is_not_null(),
             peanut_points=pgd.excluded(Guest.peanut_points),
@@ -73,7 +75,8 @@ def test_on_conflict_target_where_and_expression_targets() -> None:
     assert "ON CONFLICT ((lower(email))) WHERE email IS NOT NULL DO UPDATE SET" in q_many_upd.sql
 
     q_many_sel = pgd.compile(
-        pgd.insert_many(Guest, [g1])
+        pgd.insert(Guest)
+        .values([g1])
         .on_conflict_do_select(Guest.email, target_where=Guest.email.is_not_null())
         .returning(Guest.guest_id)
     )

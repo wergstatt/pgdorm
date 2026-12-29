@@ -182,9 +182,9 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
 
     # 4. InsertMany + by_name=True (both Table rows and DTO rows) + explicit overrides + UNSET
     q_many_tbl = pgd.compile(
-        pgd.insert_many(
-            Guest, [Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")]
-        ).on_conflict_do_update(
+        pgd.insert(Guest)
+        .values([Guest(email="a@herd.org", first_name="Alpha", last_name="Herd")])
+        .on_conflict_do_update(
             Guest.email,
             by_name=True,
             exclude=(Guest.pillow,),
@@ -200,11 +200,12 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     assert "peanut_points = guest.peanut_points + $" in upd_many
 
     q_many_dto = pgd.compile(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [DuckBaseModel(email="a@herd.org", first_name="Alpha", last_name="Herd")],
             by_name=True,
-        ).on_conflict_do_update(Guest.email, by_name=True)
+        )
+        .on_conflict_do_update(Guest.email, by_name=True)
     )
     assert "first_name = EXCLUDED.first_name" in q_many_dto.sql
 
@@ -222,8 +223,8 @@ def test_on_conflict_do_update_by_name_both_orders_and_partial_payloads() -> Non
     assert "label = $" in q_keep_explicit.sql
 
     # Empty InsertMany with on_conflict_do_update(by_name=True) builds cleanly
-    stmt_empty = pgd.insert_many(Guest, [], by_name=True).on_conflict_do_update(
-        Guest.email, by_name=True
+    stmt_empty = (
+        pgd.insert(Guest).values([], by_name=True).on_conflict_do_update(Guest.email, by_name=True)
     )
     assert stmt_empty._on_conflict is not None
 
@@ -265,18 +266,17 @@ def test_insert_expr_values_and_insert_many_expr_rejection() -> None:
 
     # 3. insert_many rejects SQL Expr on standard & TypeDecorator columns (both by_name modes)
     bad_row = Guest(email="a@herd.org", first_name=expr_first, last_name="Herd")
-    with pytest.raises(pgd.errors.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
-        pgd.compile(pgd.insert_many(Guest, [bad_row]))
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"pgd\.insert\(\.\.\.\)\.values"):
+        pgd.compile(pgd.insert(Guest).values([bad_row]))
 
     # TypeDecorator column (Guest.email uses LowerEmail) rejects SQL Expr before _bind_value.
     bad_dec_row = Guest(email=expr_first, first_name="A", last_name="Herd")
-    with pytest.raises(pgd.errors.QueryBuildError, match=r"pg\.insert\(\.\.\.\)\.values"):
-        pgd.compile(pgd.insert_many(Guest, [bad_dec_row]))
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"pgd\.insert\(\.\.\.\)\.values"):
+        pgd.compile(pgd.insert(Guest).values([bad_dec_row]))
 
-    with pytest.raises(pgd.errors.QueryBuildError, match=r"pipe\.stage\(\.\.\.\) \+ pg\.merge"):
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"pipe\.stage\(\.\.\.\) \+ pgd\.merge"):
         pgd.compile(
-            pgd.insert_many(
-                Guest,
+            pgd.insert(Guest).values(
                 [{"email": "a@herd.org", "first_name": expr_first, "last_name": "Herd"}],
                 by_name=True,
             )
@@ -294,11 +294,11 @@ def test_by_name_namedtuple_and_preserve_removal() -> None:
     row = GuestTuple(email="nt@herd.org", first_name="Nala", last_name="Herd")
     q_single = pgd.compile(pgd.insert(Guest).values(row, by_name=True))
     assert "INSERT INTO desk.guest" in q_single.sql
-    q_many = pgd.compile(pgd.insert_many(Guest, [row], by_name=True))
+    q_many = pgd.compile(pgd.insert(Guest).values([row], by_name=True))
     assert "unnest(" in q_many.sql
 
     with pytest.raises(pgd.errors.QueryBuildError, match="unsupported source type: tuple"):
-        pgd.insert_many(Guest, [("a@b.c", "A", "B")], by_name=True)
+        pgd.insert(Guest).values([("a@b.c", "A", "B")], by_name=True)
 
     with pytest.raises(pgd.errors.QueryBuildError, match="preserve"):
         pgd.insert(Guest).values(
@@ -322,6 +322,6 @@ def test_by_name_namedtuple_and_preserve_removal() -> None:
         partial_auth_user_id=6,
         created_code="ORD-1",
     )
-    q_create_uid = pgd.compile(pgd.insert_many(ExternalOrder, [create_order]))
+    q_create_uid = pgd.compile(pgd.insert(ExternalOrder).values([create_order]))
     assert "order_uuid" in q_create_uid.sql
     assert any(isinstance(p, list) and client_uid in p for p in q_create_uid.params)

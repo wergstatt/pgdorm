@@ -77,8 +77,8 @@ async def query_arrays_and_partial_index(pool: pgd.Pool) -> None:
         .returning(Dormitory)
     )
     rooms = await pool.all(
-        pgd.insert_many(
-            Room,
+        pgd.insert(Room)
+        .values(
             [
                 Room(
                     dormitory_id=dorm.dormitory_id,
@@ -109,7 +109,8 @@ async def query_arrays_and_partial_index(pool: pgd.Pool) -> None:
                     amenities=["peanut_bin"],
                 ),
             ],
-        ).returning(Room)
+        )
+        .returning(Room)
     )
 
     # Filter matches the partial index (`out_of_service IS FALSE`) + array containment (@>).

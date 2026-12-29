@@ -64,9 +64,7 @@ class _NonNullTextDto:
 
 
 async def test_multi_row_dml_rollback_atomicity_and_1rtt_pk_shortcuts(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many(
-        [Region(code="AT-1", name="alpha"), Region(code="AT-2", name="alpha")]
-    )
+    await dorm_db.insert([Region(code="AT-1", name="alpha"), Region(code="AT-2", name="alpha")])
 
     upd = pgd.update(Region).set(name="mutated").where(Region.name == "alpha").returning(Region)
     upd_scalar = (
@@ -533,7 +531,7 @@ async def test_interval_infinity_floored_mod_like_upsert_copy_replace_and_fork_g
     assert neg_mod == (2, -2)
 
     # 5. LIKE wildcard escaping (.startswith / .endswith / .contains) & supplied-set upsert.
-    await dorm_db.insert_many(
+    await dorm_db.insert(
         [
             Guest(
                 email="wild@savanna.org",

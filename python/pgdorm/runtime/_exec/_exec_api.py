@@ -20,7 +20,6 @@ from pgdorm.query import (
     PreparedQuery,
     ReadQuery,
     Select,
-    insert_many,
     select_expr,
 )
 from pgdorm.query._internal import compile_statement
@@ -371,14 +370,6 @@ class _WriteExecutor(_ReadExecutor):
                 [] if not row else await self.all(build_insert_many_stmt(row, into=into, tag=tag))
             )
         return await self.one(build_insert_stmt(row, into=into, tag=tag))
-
-    async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]:
-        self._before_write()
-        if not rows:
-            return []
-        first = rows[0]
-        tbl: type[T] = first._target if isinstance(first, Create) else type(first)
-        return await self.all(insert_many(tbl, rows).returning(tbl))
 
     @overload
     async def update[T: Table](

@@ -61,8 +61,8 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
         .returning(RatePlan)
     )
     await dorm_db.all(
-        pgd.insert_many(
-            StayQuote,
+        pgd.insert(StayQuote)
+        .values(
             [
                 StayQuote(
                     dormitory_id=dorm.dormitory_id,
@@ -77,7 +77,8 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
                     nightly_price=Decimal("160.00"),
                 ),
             ],
-        ).returning(StayQuote)
+        )
+        .returning(StayQuote)
     )
 
     # Chained 4-table `JOIN ... USING (...)` (single + composite) with `require_using=True`!
@@ -529,7 +530,7 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
             opened_on=date(2025, 1, 1),
         )
     )
-    extra_rooms = await dorm_db.insert_many(
+    extra_rooms = await dorm_db.insert(
         [
             Room(
                 dormitory_id=dorm_with_rooms.dormitory_id,
@@ -552,7 +553,7 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
         ]
     )
     alice, bob, carol = guests[0], guests[1], guests[2]
-    b1, b2, b3 = await dorm_db.insert_many(
+    b1, b2, b3 = await dorm_db.insert(
         [
             Booking(
                 dormitory_id=dorm_with_rooms.dormitory_id,
@@ -581,21 +582,20 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
         ]
     )
     await dorm_db.execute(
-        pgd.insert_many(
-            BookingGuest,
+        pgd.insert(BookingGuest).values(
             [
                 BookingGuest(booking_id=b1.booking_id, guest_id=bob.guest_id),
                 BookingGuest(booking_id=b1.booking_id, guest_id=carol.guest_id),
             ],
         )
     )
-    p1, p2 = await dorm_db.insert_many(
+    p1, p2 = await dorm_db.insert(
         [
             CardPayment(booking_id=b1.booking_id, amount=Decimal("42.50"), card_last4="1111"),
             CardPayment(booking_id=b1.booking_id, amount=Decimal("10.00"), card_last4="2222"),
         ]
     )
-    c1, c2, c3 = await dorm_db.insert_many(
+    c1, c2, c3 = await dorm_db.insert(
         [
             Charge(
                 booking_id=b1.booking_id,

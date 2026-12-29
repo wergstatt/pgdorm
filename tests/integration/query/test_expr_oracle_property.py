@@ -103,8 +103,7 @@ async def _ensure_seeded(
     now_utc = datetime.now(UTC)
     countries, rows = _seed_rows()
     await dorm_db.execute(
-        pgd.insert_many(
-            Dormitory,
+        pgd.insert(Dormitory).values(
             [
                 Dormitory(
                     code="LIS",
@@ -126,8 +125,7 @@ async def _ensure_seeded(
         )
     )
     await dorm_db.execute(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 Guest(
                     email=r.email,

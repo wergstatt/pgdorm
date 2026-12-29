@@ -62,7 +62,7 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
     assert_type(inserted_ref, _InsertedReviewRef)
     assert inserted_ref.title == "BOOK-1"
 
-    await dorm_db.insert_many(
+    await dorm_db.insert(
         [
             build(GuestReview, guest=alice, title="MUG-2", score=Decimal("3.5")),
             build(GuestReview, guest=bob, title="PEN-3", score=Decimal("5.0")),

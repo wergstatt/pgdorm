@@ -134,8 +134,8 @@ async def set_based_upsert_and_slotted_rows(pool: pgd.Pool) -> None:
     # Set-based upsert in 1 RTT (no Identity Map preload/diff), preserving Jumbo's loyalty state.
     async with pool.trace() as tr:
         synced = await pool.all(
-            pgd.insert_many(
-                Guest,
+            pgd.insert(Guest)
+            .values(
                 [
                     Guest(
                         email="jumbo@savanna.org",

@@ -31,8 +31,8 @@ async def guard_room_assignments(
     july_12_to_14 = pgd.types.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
 
     b1, b2, b3 = await pool.all(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking)
+        .values(
             [
                 Booking(
                     dormitory_id=dorm.dormitory_id,
@@ -53,7 +53,8 @@ async def guard_room_assignments(
                     reference_code="TMP-003",
                 ),
             ],
-        ).returning(Booking)
+        )
+        .returning(Booking)
     )
 
     # Adjacent stay starting on July 13 succeeds because [10, 13) and [13, 16) do not overlap.
@@ -132,8 +133,7 @@ async def guard_seasonal_rates(pool: pgd.Pool, dorm: Dormitory) -> None:
     overlapping_august = pgd.types.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
 
     await pool.execute(
-        pgd.insert_many(
-            Rate,
+        pgd.insert(Rate).values(
             [
                 Rate(
                     dormitory_id=dorm.dormitory_id,

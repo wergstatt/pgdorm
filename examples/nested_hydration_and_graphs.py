@@ -182,8 +182,8 @@ async def setup(pool: pgd.Pool) -> None:
     jumbo, pip, _ = guests
     penthouse = next(r for r in rooms if r.number == "304")
     b1, b2 = await pool.all(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking)
+        .values(
             [
                 Booking(
                     dormitory_id=dorm.dormitory_id,
@@ -198,7 +198,8 @@ async def setup(pool: pgd.Pool) -> None:
                     reference_code="FN-NH-002",
                 ),
             ],
-        ).returning(Booking)
+        )
+        .returning(Booking)
     )
     await pool.execute(
         pgd.insert(RoomAssignment).values(
@@ -206,8 +207,7 @@ async def setup(pool: pgd.Pool) -> None:
         )
     )
     await pool.execute(
-        pgd.insert_many(
-            Charge,
+        pgd.insert(Charge).values(
             [
                 Charge(
                     booking_id=b1.booking_id,
@@ -241,8 +241,7 @@ async def setup(pool: pgd.Pool) -> None:
         )
     )
     await pool.execute(
-        pgd.insert_many(
-            CardPayment,
+        pgd.insert(CardPayment).values(
             [
                 CardPayment(booking_id=b1.booking_id, amount=Decimal("300.00"), card_last4="4242"),
                 CardPayment(booking_id=b1.booking_id, amount=Decimal("315.00"), card_last4="4242"),

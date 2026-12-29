@@ -13,7 +13,7 @@ async def test_type_decorator_binding_across_table_alias_cte_lateral_and_funcs(
     pg_db: TestDB,
 ) -> None:
     await pg_db.create_all(DecoratedArrayItem)
-    await pg_db.insert_many(
+    await pg_db.insert(
         [
             DecoratedArrayItem(
                 email="Ada@Herd.ORG",

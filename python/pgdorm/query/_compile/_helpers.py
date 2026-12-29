@@ -20,8 +20,8 @@ from pgdorm.query._ast import (
     KeyedSeed,
     KeyedStepInput,
     Select,
+    build_insert_many,
     insert,
-    insert_many,
     is_concrete_table,
     truncate,
     unwrap_table_cls,
@@ -344,7 +344,9 @@ def compile_stage_batch(
         eff_exclude = exclude if exclude is not None else opts.exclude
         _check_stage_pk_consistency(table, rows, by_name=eff_by_name, exclude=eff_exclude)
         batch.append(
-            compile_statement(insert_many(table, rows, by_name=eff_by_name, exclude=eff_exclude))
+            compile_statement(
+                build_insert_many(table, rows, by_name=eff_by_name, exclude=eff_exclude)
+            )
         )
     batch.extend(_stage_index_ddls(tname, opts.index_on))
     if opts.analyze:

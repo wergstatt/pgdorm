@@ -98,7 +98,7 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
             {"booking", "door_event"},
         ),
         (pgd.insert(Region).values(reg_row).returning(Region), {"region"}),
-        (pgd.insert_many(Region, [reg_row]), {"region"}),
+        (pgd.insert(Region).values([reg_row]), {"region"}),
         (
             pgd.insert(StageGuestFeed).from_select(
                 pgd.select(Guest).columns(*src_cols), columns=dst_cols

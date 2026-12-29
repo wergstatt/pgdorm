@@ -345,8 +345,7 @@ async def keyed_fixpoint_and_alias_dml(pool: pgd.Pool) -> None:
     async with pool.transaction() as tx:
         res = await tx.iterate_keyed(
             StageNodeRoot,
-            seed=pgd.insert_many(
-                StageNodeRoot,
+            seed=pgd.insert(StageNodeRoot).values(
                 [
                     StageNodeRoot(node_id=1, root_id=1),
                     StageNodeRoot(node_id=2, root_id=1),
@@ -382,8 +381,7 @@ async def setup(pool: pgd.Pool) -> None:
         pgd.insert(LegacyCustomer).values(LegacyCustomer(email="legacy@savanna.org"))
     )
     await pool.execute(
-        pgd.insert_many(
-            GuestPreference,
+        pgd.insert(GuestPreference).values(
             [
                 GuestPreference(
                     guest_handle="jumbo",

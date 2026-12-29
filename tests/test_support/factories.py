@@ -109,7 +109,7 @@ async def seed_lisbon(pool: pgd.Pool) -> tuple[Dormitory, list[Room], list[Guest
                 opened_on=date(2024, 5, 1),
             )
         )
-        rooms = await tx.insert_many(
+        rooms = await tx.insert(
             [
                 Room(
                     dormitory_id=dorm.dormitory_id,
@@ -124,7 +124,7 @@ async def seed_lisbon(pool: pgd.Pool) -> tuple[Dormitory, list[Room], list[Guest
                 for suffix, category, max_weight, max_guests, amenities in FLOOR_LAYOUT
             ]
         )
-        guests = await tx.insert_many(
+        guests = await tx.insert(
             [
                 Guest(
                     email="jumbo@savanna.org",
@@ -184,7 +184,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
         )
         spain = await tx.insert(Region(code="ES", name="Spain", parent_region_id=iberia.region_id))
 
-        dorms = await tx.insert_many(
+        dorms = await tx.insert(
             [
                 Dormitory(
                     region_id=portugal.region_id,
@@ -220,7 +220,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
         )
         lis, opo, _mad = dorms
 
-        rooms = await tx.insert_many(
+        rooms = await tx.insert(
             [
                 Room(
                     dormitory_id=lis.dormitory_id,
@@ -248,7 +248,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
             ]
         )
 
-        guests = await tx.insert_many(
+        guests = await tx.insert(
             [
                 Guest(
                     email="ada@amboseli.org",
@@ -313,7 +313,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
         )
         ada, babar, jumbo, dumbo, pip, bram = guests
 
-        bookings = await tx.insert_many(
+        bookings = await tx.insert(
             [
                 Booking(
                     dormitory_id=lis.dormitory_id,
@@ -343,7 +343,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
         )
         b_lis1, b_lis2, b_opo1 = bookings
 
-        await tx.insert_many(
+        await tx.insert(
             [
                 BookingGuest(booking_id=b_lis1.booking_id, guest_id=jumbo.guest_id),
                 BookingGuest(booking_id=b_lis1.booking_id, guest_id=pip.guest_id),
@@ -354,7 +354,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
             ]
         )
 
-        await tx.insert_many(
+        await tx.insert(
             [
                 RoomAssignment(
                     room_id=rooms[2].room_id, stay=b_lis1.stay, booking_id=b_lis1.booking_id
@@ -368,7 +368,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
             ]
         )
 
-        await tx.insert_many(
+        await tx.insert(
             [
                 Rate(
                     dormitory_id=lis.dormitory_id,
@@ -385,7 +385,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
             ]
         )
 
-        charges = await tx.insert_many(
+        charges = await tx.insert(
             [
                 Charge(
                     booking_id=b_lis1.booking_id,

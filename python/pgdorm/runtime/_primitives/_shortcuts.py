@@ -38,7 +38,6 @@ from pgdorm.query import (
     Update,
     delete,
     insert,
-    insert_many,
     prepare,
     select,
     select_expr,
@@ -284,7 +283,7 @@ def build_insert_stmt(
 
 
 def build_insert_many_stmt(
-    rows: Sequence[object],
+    rows: Sequence[Table | Create[Table]],
     *,
     into: object = None,
     tag: str | None = None,
@@ -298,7 +297,7 @@ def build_insert_many_stmt(
         raise QueryBuildError(
             f"insert() expects a Table instance or Create DTO sequence, got {first!r}"
         )
-    ret = _apply_returning(insert_many(tbl, rows), tbl, into)
+    ret = _apply_returning(insert(tbl).values(rows), tbl, into)
     return ret.tag(tag) if tag is not None else ret
 
 

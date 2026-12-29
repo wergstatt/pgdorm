@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" role="img" aria-label="Forty single inserts with forty round trips versus one insert_many that ships one array per column through UNNEST">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" role="img" aria-label="Forty single inserts with forty round trips versus one bulk insert that ships one array per column through UNNEST">
 <style>
 .d-bg{fill:var(--dorm-d-bg,#fffdf8)}.d-panel{fill:var(--dorm-d-panel,#efe9dc)}
 .d-stroke{stroke:var(--dorm-d-line,#ddd4c4);stroke-width:1.5;fill:none}
@@ -20,7 +20,7 @@
 <defs><marker id="bulk-unnest-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
 <rect width="760" height="280" class="d-bg"/>
 <text x="40" y="34" class="d-h" text-anchor="start">for guest in herd: INSERT …</text>
-<text x="420" y="34" class="d-h" text-anchor="start">pg.insert_many(Guest, herd)</text>
+<text x="420" y="34" class="d-h" text-anchor="start">pgd.insert(Guest).values(herd)</text>
 <rect x="40" y="50" width="40" height="190" rx="8" class="d-pbox"/><text x="60" y="258" class="d-s" text-anchor="middle">app</text>
 <rect x="300" y="50" width="40" height="190" rx="8" class="d-pbox"/><text x="320" y="258" class="d-s" text-anchor="middle">PG</text>
 <path d="M84 64 L296 64" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>

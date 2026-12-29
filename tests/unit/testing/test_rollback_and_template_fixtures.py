@@ -214,9 +214,6 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
 
         _insert_impl = insert
 
-        async def insert_many(self, _rs: object) -> list[str]:
-            return ["ins_many"]
-
         async def update(self, _t: object, _p: object, **_kw: object) -> str:
             return "upd"
 
@@ -337,7 +334,7 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
         assert await rb.execute(sel) == 4
         reg_row = Region(region_id=1, code="EU", name="Europe")
         assert await rb.insert(reg_row) == "one"
-        assert await rb.insert_many([reg_row]) == ["all"]
+        assert await rb.insert([reg_row]) == ["all"]
         assert await rb.update(reg_row, pgd.Patch(Region, name="Europe 2")) == "one"
         assert await rb.delete(reg_row) is True
         assert await rb.delete(Region, 1) is True

@@ -21,13 +21,14 @@ async def _seed_hi_lo(
     db: TestDB, *, country_hi: str = "PT", country_lo: str = "PT", pts_lo: int = 10
 ) -> None:
     await db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 _guest("hi@savanna.org", country=country_hi, peanut_points=100),
                 _guest("lo@savanna.org", country=country_lo, peanut_points=pts_lo),
             ],
-        ).returning(Guest.guest_id)
+        )
+        .returning(Guest.guest_id)
     )
 
 

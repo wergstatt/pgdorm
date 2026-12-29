@@ -53,7 +53,7 @@ async def run_soak(
     try:
         await admin.create_all(Region)
         codes = [f"SOAK-{i:03d}" for i in range(concurrency)]
-        await admin.insert_many([Region(code=c, name=f"seed-{i}") for i, c in enumerate(codes)])
+        await admin.insert([Region(code=c, name=f"seed-{i}") for i, c in enumerate(codes)])
     finally:
         await admin.close()
 

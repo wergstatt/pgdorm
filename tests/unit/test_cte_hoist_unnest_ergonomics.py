@@ -182,7 +182,7 @@ def test_returning_scalar_exprs_across_dml() -> None:
     assert "RETURNING room_id, max_weight_kg + $9 AS next_cap" in ins.sql
 
     ins_many = pgd.compile(
-        pgd.insert_many(Room, [room]).returning(Room.room_id, pgd.lit("ok").alias("status"))
+        pgd.insert(Room).values([room]).returning(Room.room_id, pgd.lit("ok").alias("status"))
     )
     assert "AS status" in ins_many.sql
 
@@ -404,7 +404,7 @@ def test_cte_precheck_covers_all_positions() -> None:
     cte_mod.collect_unbound_ctes(dup_q, set(), dup_found)
     assert dup_found == [c]
 
-    im_plain = pgd.insert_many(Region, [Region(code="EU", name="Europe")])
+    im_plain = pgd.insert(Region).values([Region(code="EU", name="Europe")])
     assert im_plain.children().sources == (Region,)
     assert im_plain.children().exprs == ()
     im_oc = im_plain.on_conflict_do_update(Region.code, name=sub_scalar, where=sub_exists)

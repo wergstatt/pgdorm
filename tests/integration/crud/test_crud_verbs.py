@@ -28,13 +28,13 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
 
     # 3. db.insert_many(rows) -> ordered hydrated models in 1 RTT (and empty shortcut -> 0 RTTs)
     async with pg_db.trace() as tr_empty:
-        empty_res = await pg_db.insert_many(list[Region]())
+        empty_res = await pg_db.insert(list[Region]())
     assert_type(empty_res, list[Region])
     assert empty_res == []
     assert tr_empty.rtts == 0
 
     async with pg_db.trace() as tr_many:
-        batch = await pg_db.insert_many(
+        batch = await pg_db.insert(
             [Region(code="SAM", name="South America"), Region(code="AFR", name="Africa")]
         )
     assert_type(batch, list[Region])

@@ -482,8 +482,7 @@ async def test_backfill_batches_fences_lost_or_stolen_lease_atomically(pg_db: Te
     await pg_db.create_schema("core", if_not_exists=True)
     await pgdm.sync_schema(pg_db, (Region,), title="init_backfill_fence", schema="core")
     await pg_db.execute(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [Region(code=f"BF{i}", name="PENDING") for i in range(10)],
         )
     )

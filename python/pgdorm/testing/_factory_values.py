@@ -17,8 +17,10 @@ type _BatchSpec = int | Sequence[Mapping[str, object]]
 
 
 class _InsertExecutor(Protocol):
+    @overload
     async def insert[R: Table](self, row: R) -> R: ...
-    async def insert_many[R: Table](self, rows: Sequence[R]) -> list[R]: ...
+    @overload
+    async def insert[R: Table](self, row: Sequence[R]) -> list[R]: ...
 
 
 @runtime_checkable

@@ -40,8 +40,7 @@ async def test_run_python_non_atomic_lease_renewal_and_backfill_batches_resumabi
     await pgdm.upgrade_schema(pg_db, (m1,), schema="core", tables=reg)
 
     await pg_db.execute(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region).values(
             [{"code": f"R{i:02d}", "name": "PENDING"} for i in range(1, 8)],
             by_name=True,
         )
@@ -183,11 +182,12 @@ async def test_backfill_batches_retries_55p03_without_skipping_rows(pg_db: TestD
     await pg_db.drop_schema("core", cascade=True)
     await pg_db.create_all(Region)
     inserted = await pg_db.all(
-        pgd.insert_many(
-            Region,
+        pgd.insert(Region)
+        .values(
             [{"code": f"L{i:02d}", "name": "TODO"} for i in range(1, 7)],
             by_name=True,
-        ).returning(Region.region_id)
+        )
+        .returning(Region.region_id)
     )
     target_pk = inserted[1][0]
 

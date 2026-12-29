@@ -492,15 +492,13 @@ def test_inspect_registry_expr_and_query_boundary_branches() -> None:
         room_category_type_id: RoomCategory
         max_guests: int
 
-    ins_tbl = pgd.insert_many(
-        GuestReviewArchive,
+    ins_tbl = pgd.insert(GuestReviewArchive).values(
         [GuestReview(guest_id=1, title="t", body="b", score=Decimal("9.0"))],
         by_name=True,
         exclude=("body", "featured"),
     )
     assert "guest_review_id" not in pgd.compile(ins_tbl).sql
-    ins_dto = pgd.insert_many(
-        Room,
+    ins_dto = pgd.insert(Room).values(
         [
             _RoomIn(
                 dormitory_id=1,

@@ -40,7 +40,7 @@ def _current_session_recorder() -> SqlCoverageRecorder | None:
 async def test_live_over_64_branch_dormitory_case_and_xdist_merge(
     pg_info: PgContainerInfo, dorm_db: TestDB, tmp_path: Path
 ) -> None:
-    await dorm_db.insert_many(
+    await dorm_db.insert(
         [
             _guest(
                 f"tier-{pts}@savanna.org", first_name="Arm", last_name=f"P{pts}", peanut_points=pts

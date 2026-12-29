@@ -21,10 +21,11 @@ _JM = SqlBranchKind.JOIN_MATCH
 
 async def test_3vl_nullable_vs_not_null_columns(dorm_db: TestDB) -> None:
     await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [_guest("a@savanna.org", peanut_points=10), _guest("b@savanna.org", peanut_points=80)],
-        ).returning(Guest.guest_id)
+        )
+        .returning(Guest.guest_id)
     )
     await _run_cov(
         dorm_db,
@@ -40,13 +41,14 @@ async def test_3vl_nullable_vs_not_null_columns(dorm_db: TestDB) -> None:
     )
 
     await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 _guest("c@savanna.org", phone="555-0100", peanut_points=20),
                 _guest("d@savanna.org", phone="555-9999", peanut_points=30),
             ],
-        ).returning(Guest.guest_id)
+        )
+        .returning(Guest.guest_id)
     )
     await _run_cov(
         dorm_db,
@@ -63,14 +65,14 @@ async def test_3vl_nullable_vs_not_null_columns(dorm_db: TestDB) -> None:
 
 async def test_3vl_outer_joins_nullify_not_null_columns(dorm_db: TestDB) -> None:
     reg_a, _ = await dorm_db.all(
-        pgd.insert_many(
-            Region, [Region(code="AFR", name="Africa"), Region(code="ANT", name="Antarctica")]
-        ).returning(Region)
+        pgd.insert(Region)
+        .values([Region(code="AFR", name="Africa"), Region(code="ANT", name="Antarctica")])
+        .returning(Region)
     )
     d1, _ = await dorm_db.all(
-        pgd.insert_many(Dormitory, [_dorm("D1", region_id=reg_a.region_id), _dorm("D2")]).returning(
-            Dormitory
-        )
+        pgd.insert(Dormitory)
+        .values([_dorm("D1", region_id=reg_a.region_id), _dorm("D2")])
+        .returning(Dormitory)
     )
     await dorm_db.one(
         pgd.insert(Room).values(_room(d1.dormitory_id, "101", floor=2)).returning(Room)
@@ -137,13 +139,14 @@ async def test_3vl_self_left_join_must_not_pollute_left_table_nullability(dorm_d
 
 async def test_3vl_rollup_cube_grouping_sets_nullify_not_null_columns(dorm_db: TestDB) -> None:
     await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 _guest("s1@savanna.org", species=Species.SAVANNA, tier=LoyaltyTier.CALF),
                 _guest("s2@savanna.org", species=Species.FOREST, tier=LoyaltyTier.GOLD),
             ],
-        ).returning(Guest.guest_id)
+        )
+        .returning(Guest.guest_id)
     )
     expected_hp = ((_HP, {"true": True, "false": True, "unknown": True}),)
     await _run_cov(
@@ -177,13 +180,14 @@ async def test_3vl_grouping_sets_always_present_not_null_col_no_impossible_unkno
     dorm_db: TestDB,
 ) -> None:
     await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 _guest("g1@savanna.org", species=Species.SAVANNA, tier=LoyaltyTier.CALF),
                 _guest("g2@savanna.org", species=Species.FOREST, tier=LoyaltyTier.GOLD),
             ],
-        ).returning(Guest.guest_id)
+        )
+        .returning(Guest.guest_id)
     )
     q = await _run_cov(
         dorm_db,
@@ -228,8 +232,8 @@ async def test_3vl_range_lower_upper_and_null_returning_builtins(dorm_db: TestDB
     dorm = await dorm_db.one(pgd.insert(Dormitory).values(_dorm("RNG")).returning(Dormitory))
     guest = await dorm_db.one(pgd.insert(Guest).values(_guest("rng@savanna.org")).returning(Guest))
     await dorm_db.all(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking)
+        .values(
             [
                 _booking(
                     dorm.dormitory_id,
@@ -244,7 +248,8 @@ async def test_3vl_range_lower_upper_and_null_returning_builtins(dorm_db: TestDB
                     stay=pgd.types.Range(lower=date(2025, 6, 1), upper=date(2025, 6, 5)),
                 ),
             ],
-        ).returning(Booking.booking_id)
+        )
+        .returning(Booking.booking_id)
     )
     await _run_cov(
         dorm_db,

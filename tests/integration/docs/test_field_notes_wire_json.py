@@ -20,8 +20,8 @@ from tests.test_support.dorm import (
 async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: TestDB) -> None:
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest, GuestReview, GuestReviewArchive)
     jumbo, pip = await pg_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(
                     email="jumbo@savanna.org",
@@ -36,11 +36,11 @@ async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: Test
                     peanut_points=150,
                 ),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     await pg_db.execute(
-        pgd.insert_many(
-            GuestReview,
+        pgd.insert(GuestReview).values(
             [
                 GuestReview(
                     guest_id=jumbo.guest_id,

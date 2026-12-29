@@ -219,8 +219,7 @@ async def setup(pool: pgd.Pool) -> None:
         .returning(Guest.guest_id)
     )
     await pool.execute(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking).values(
             [
                 Booking(
                     dormitory_id=dorm_id,

@@ -417,7 +417,8 @@ def _check_homogeneous_create_rows[T: Table](first: Create[T], rest: tuple[objec
     for r in rest:
         if not isinstance(r, Create) or r._target is not first._target:
             raise QueryBuildError(
-                f"insert_many() expected Create[{first._target.__name__}], got {type(r).__name__}"
+                f"insert().values() expected Create[{first._target.__name__}], "
+                f"got {type(r).__name__}"
             )
 
 
@@ -427,7 +428,7 @@ def _check_homogeneous_by_name_rows(row_tuple: tuple[object, ...]) -> None:
     first, rest = row_tuple[0], row_tuple[1:]
     if isinstance(first, Mapping):
         if any(not isinstance(r, Mapping) for r in rest):
-            raise QueryBuildError("insert_many() expected homogeneous Mapping rows")
+            raise QueryBuildError("insert().values() expected homogeneous Mapping rows")
         return
     if isinstance(first, Create):
         _check_homogeneous_create_rows(first, rest)
@@ -436,7 +437,7 @@ def _check_homogeneous_by_name_rows(row_tuple: tuple[object, ...]) -> None:
     for r in rest:
         if type(r) is not first_cls:
             raise QueryBuildError(
-                f"insert_many() expected homogeneous {first_cls.__name__} rows, "
+                f"insert().values() expected homogeneous {first_cls.__name__} rows, "
                 f"got {type(r).__name__}"
             )
 
@@ -445,8 +446,8 @@ def _validate_by_name_many_row(r: object) -> None:
     validate_by_name_source_obj(r)
     if isinstance(r, Mapping) and any(isinstance(v, ExprBase) for v in r.values()):
         raise QueryBuildError(
-            "insert_many() does not support SQL Expr values; "
-            "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
+            "insert().values() does not support SQL Expr values; "
+            "use single-row pgd.insert(...).values(...) or pipe.stage(...) + pgd.merge(...)"
         )
 
 
@@ -472,7 +473,7 @@ def _validate_by_name_insert_many(
         _check_homogeneous_by_name_rows(row_tuple)
         union_keys = ov_keys | (_source_field_names(first) - excl_set)
     if not any(c in t_cols for c in union_keys):
-        raise QueryBuildError("insert_many(by_name=True) matched 0 columns")
+        raise QueryBuildError("insert().values(by_name=True) matched 0 columns")
 
 
 def validate_insert_many_rows(
@@ -486,8 +487,8 @@ def validate_insert_many_rows(
     for k, v in overrides.items():
         if isinstance(v, ExprBase):
             raise QueryBuildError(
-                f"insert_many() does not support SQL Expr override '{k}'; "
-                "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
+                f"insert().values() does not support SQL Expr override '{k}'; "
+                "use single-row pgd.insert(...).values(...) or pipe.stage(...) + pgd.merge(...)"
             )
     if by_name:
         _validate_by_name_insert_many(tbl, row_tuple, overrides, exclude)
@@ -495,7 +496,8 @@ def validate_insert_many_rows(
     for r in row_tuple:
         if not isinstance(r, (tbl, Create)):
             raise TypeError(
-                f"insert_many() expects {tbl.__name__} or Create instances (or pass by_name=True)"
+                f"insert().values() expects {tbl.__name__} or Create instances "
+                "(or pass by_name=True)"
             )
 
 

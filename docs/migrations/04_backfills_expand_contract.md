@@ -76,7 +76,7 @@ Once backfilled and enforced, contract `Guest` by dropping `phone` and locking d
 
 ## 2. Zero-raw-SQL data backfills with `RunPython`
 
-A `pgdm.RunPython` step receives a live `pgd.Transaction` (`tx`), so your backfill uses the exact same typed `pgd.select`, `pgd.update`, `pgd.insert_many`, and `pgd.merge` builders as the rest of your app:
+A `pgdm.RunPython` step receives a live `pgd.Transaction` (`tx`), so your backfill uses the exact same typed `pgd.select`, `pgd.update`, `pgd.insert`, and `pgd.merge` builders as the rest of your app:
 
 <!-- dorm:code mig_backfills_expand_contract#backfill_phone_e164 -->
 ```python title="examples/mig_backfills_expand_contract.py · backfill_phone_e164"

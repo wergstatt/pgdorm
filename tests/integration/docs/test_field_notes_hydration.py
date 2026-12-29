@@ -103,17 +103,18 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
         .returning(Dormitory)
     )
     jumbo, pip = await dorm_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari"),
                 Guest(email="pip@borneo.org", first_name="Pip", last_name="Kinabatangan"),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     s1, s2 = await dorm_db.all(
-        pgd.insert_many(
-            Booking,
+        pgd.insert(Booking)
+        .values(
             [
                 Booking(
                     dormitory_id=lis.dormitory_id,
@@ -128,11 +129,11 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
                     reference_code="NH-02",
                 ),
             ],
-        ).returning(Booking)
+        )
+        .returning(Booking)
     )
     await dorm_db.execute(
-        pgd.insert_many(
-            Charge,
+        pgd.insert(Charge).values(
             [
                 Charge(
                     booking_id=s1.booking_id,
@@ -166,8 +167,7 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
         )
     )
     await dorm_db.execute(
-        pgd.insert_many(
-            CardPayment,
+        pgd.insert(CardPayment).values(
             [
                 CardPayment(booking_id=s1.booking_id, amount=Decimal("100.00"), card_last4="4242"),
                 CardPayment(booking_id=s1.booking_id, amount=Decimal("155.00"), card_last4="4242"),

@@ -112,8 +112,8 @@ async def test_cloud_conformance_smoke(
     await pg_db.create_all(SpeciesType, LoyaltyTierType, Guest)
 
     inserted = await pg_db.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(
                     email="alpha@dorm.test",
@@ -128,7 +128,8 @@ async def test_cloud_conformance_smoke(
                     peanut_points=250,
                 ),
             ],
-        ).returning(Guest)
+        )
+        .returning(Guest)
     )
     assert len(inserted) == 2
     assert all(row.public_id.version == 7 for row in inserted)

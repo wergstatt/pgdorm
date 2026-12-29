@@ -32,7 +32,7 @@ from pgdorm.migrate._exec._policy import LockPolicy, StepRecordEvent, step_sql_i
 from pgdorm.migrate._plan import Migration
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.model import ExprBase, func
-from pgdorm.query import Select, insert, insert_many, select_expr
+from pgdorm.query import Select, insert, select_expr
 from pgdorm.runtime import Pool, PostgresError, Transaction, sqlstate_of
 
 _LOG = logging.getLogger(__name__)
@@ -202,8 +202,8 @@ async def _exec_pipelined_attempt(
             else:
                 step_rows = [_make_step_record(rec_id, idx, step, 0) for idx, step in group_steps]
                 event_rows = [_make_step_event(rec_id, idx, 0) for idx, _ in group_steps]
-                pipe.add(insert_many(MigrationStepRecord, step_rows))
-                pipe.add(insert_many(MigrationEventRecord, event_rows))
+                pipe.add(insert(MigrationStepRecord).values(step_rows))
+                pipe.add(insert(MigrationEventRecord).values(event_rows))
         if after_check is not None:
             return await _verify_after_hash_in_tx(tx, after_check)
     return None

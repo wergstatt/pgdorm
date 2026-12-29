@@ -312,13 +312,14 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
     async with dorm_db.transaction() as wtx:
         assert await wtx.scalars(q_emails) == expected_emails
         created_ids = await wtx.scalars(
-            pgd.insert_many(
-                Region,
+            pgd.insert(Region)
+            .values(
                 [
                     Region(code="SCL-1", name="Scalars One"),
                     Region(code="SCL-2", name="Scalars Two"),
                 ],
-            ).returning(Region.region_id)
+            )
+            .returning(Region.region_id)
         )
         assert len(created_ids) == 2
         assert all(isinstance(rid, int) for rid in created_ids)

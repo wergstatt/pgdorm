@@ -104,7 +104,7 @@ async def test_scalar_and_composite_codec_boundaries(
         ),
     ]
     inserted = await pg_db.all(
-        pgd.insert_many(DoorEvent, events_in).returning(DoorEvent).tag("codecs.insert_boundaries")
+        pgd.insert(DoorEvent).values(events_in).returning(DoorEvent).tag("codecs.insert_boundaries")
     )
     assert len(inserted) == 4
     r0, r1, r2, r3 = inserted
@@ -121,8 +121,8 @@ async def test_scalar_and_composite_codec_boundaries(
 
     # 2. Unbounded NUMERIC extreme weights & Unicode/SQLi round-trip on Dormitory GuestReview.
     reviews = await pg_db.all(
-        pgd.insert_many(
-            GuestReview,
+        pgd.insert(GuestReview)
+        .values(
             [
                 GuestReview(
                     guest_id=guest_id,
@@ -149,7 +149,8 @@ async def test_scalar_and_composite_codec_boundaries(
                     score=Decimal(100000000000000000000),
                 ),
             ],
-        ).returning(GuestReview)
+        )
+        .returning(GuestReview)
     )
     assert reviews[0].score == Decimal("0.00")
     assert reviews[1].score == Decimal("0.00000001")
@@ -642,8 +643,8 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert dist_val == pytest.approx(5.0)
 
     batch_geo = await pg_db.all(
-        pgd.insert_many(
-            ExtendedCodecRow,
+        pgd.insert(ExtendedCodecRow)
+        .values(
             [
                 ExtendedCodecRow(
                     decorated="B1",
@@ -658,7 +659,8 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
                     bounds=Box.from_bounds(40, 40, 50, 50),
                 ),
             ],
-        ).returning(ExtendedCodecRow)
+        )
+        .returning(ExtendedCodecRow)
     )
     assert [r.bounds for r in batch_geo] == [
         Box.from_bounds(20, 20, 30, 30),

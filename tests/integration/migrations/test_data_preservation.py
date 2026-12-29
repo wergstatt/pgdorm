@@ -94,7 +94,7 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgdm.Migration, list[_SeedEx
             created_at=datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC),
         ),
     ]
-    await pg_db.insert_many(seed_rows)
+    await pg_db.insert(seed_rows)
     expected = [
         _SeedExpected(
             status_id=r.entry_status_type_id.value,

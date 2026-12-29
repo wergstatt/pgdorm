@@ -282,8 +282,7 @@ async def collations_covering_and_opclasses(pool: pgd.Pool) -> None:
 
     await pool.create_all(RoomLabel)
     await pool.execute(
-        pgd.insert_many(
-            RoomLabel,
+        pgd.insert(RoomLabel).values(
             [
                 {"code": "A10", "label": "Room 10", "wing": "east"},
                 {"code": "A2", "label": "Room 2", "wing": "west"},

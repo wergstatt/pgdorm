@@ -249,12 +249,12 @@ class Insert[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
             and type(rows[0]).__pg_meta__.variant is not None
         ):
             eff_table = type(rows[0])
-        im = insert_many(
+        im = build_insert_many(
             eff_table,
             rows,
             by_name=by_name,
             exclude=exclude,
-            **overrides,
+            overrides=overrides,
         )
         if (
             self.on_conflict is not None
@@ -499,7 +499,7 @@ def insert(table: object) -> Insert[object] | InsertMany[object]:
         if not table:
             raise QueryBuildError(
                 "insert() cannot infer target table from an empty sequence; "
-                "use pg.insert(Table).values(rows)"
+                "use pgd.insert(Table).values(rows)"
             )
         first = table[0]
         if isinstance(first, Create):
@@ -510,30 +510,31 @@ def insert(table: object) -> Insert[object] | InsertMany[object]:
             raise TypeError(
                 f"insert(rows) expects a sequence of Table or Create instances, got {first!r}"
             )
-        return insert_many(tbl, table)
+        return build_insert_many(tbl, table)
     tbl = _check_writable_table(table, op="INSERT")
     return Insert(table=tbl)
 
 
-def insert_many[T](
+def build_insert_many[T](
     table: type[T],
     rows: Sequence[object],
     *,
     by_name: bool = False,
     exclude: Sequence[ColBase | str] | None = None,
-    **overrides: object,
+    overrides: Mapping[str, object] | None = None,
 ) -> InsertMany[T]:
     tbl = _check_writable_table(table, op="INSERT")
     _check_not_sti_root(tbl, op="INSERT")
     if isinstance(rows, (str, bytes)) or not isinstance(rows, Sequence):
-        raise TypeError("insert_many() expects a sequence of rows")
+        raise TypeError("insert().values() expects a sequence of rows")
     excl = _normalize_exclude(exclude, by_name=by_name)
     row_tuple = tuple(rows)
-    validate_insert_many_rows(tbl, row_tuple, by_name=by_name, overrides=overrides, exclude=excl)
+    ovr = overrides or {}
+    validate_insert_many_rows(tbl, row_tuple, by_name=by_name, overrides=ovr, exclude=excl)
     return InsertMany(
         table=tbl,
         rows=row_tuple,
         by_name=by_name,
         exclude_cols=excl,
-        overrides=tuple((k, v) for k, v in overrides.items() if not isinstance(v, UnsetType)),
+        overrides=tuple((k, v) for k, v in ovr.items() if not isinstance(v, UnsetType)),
     )

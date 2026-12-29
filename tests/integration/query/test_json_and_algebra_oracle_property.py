@@ -79,8 +79,8 @@ async def _ensure_seeded(dorm_db: TestDB) -> None:
     if dorm_db.schema in _SEEDED_SCHEMAS and await dorm_db.exists(pgd.select(Guest)):
         return
     dorms = await dorm_db.all(
-        pgd.insert_many(
-            Dormitory,
+        pgd.insert(Dormitory)
+        .values(
             [
                 Dormitory(
                     code="LIS",
@@ -110,12 +110,12 @@ async def _ensure_seeded(dorm_db: TestDB) -> None:
                     opened_on=date(2026, 6, 1),
                 ),
             ],
-        ).returning(Dormitory)
+        )
+        .returning(Dormitory)
     )
     by_code = {d.code: d.dormitory_id for d in dorms}
     await dorm_db.execute(
-        pgd.insert_many(
-            Room,
+        pgd.insert(Room).values(
             [
                 Room(
                     dormitory_id=by_code["LIS"],
@@ -145,8 +145,7 @@ async def _ensure_seeded(dorm_db: TestDB) -> None:
         )
     )
     await dorm_db.execute(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest).values(
             [
                 Guest(
                     email="ada@algebra.test",

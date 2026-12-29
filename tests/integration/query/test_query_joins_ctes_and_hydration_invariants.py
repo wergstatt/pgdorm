@@ -126,7 +126,7 @@ async def test_insert_many_on_cti_subtype_persists_parent_and_child_rows(
         extra_towels=2,
         peanut_refill_kg=3,
     )
-    inserted = await dorm_db.all(pgd.insert_many(CleaningTask, [task]).returning(CleaningTask))
+    inserted = await dorm_db.all(pgd.insert(CleaningTask).values([task]).returning(CleaningTask))
     assert len(inserted) == 1
     assert inserted[0].summary == "sweep hay"
 

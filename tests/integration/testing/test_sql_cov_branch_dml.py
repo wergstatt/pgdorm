@@ -68,8 +68,8 @@ async def test_dml_insert_on_conflict_do_update_where_and_intra_batch_dups(dorm_
 
     await _run_cov(
         dorm_db,
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 _guest("dup@savanna.org", peanut_points=1),
                 _guest("dup@savanna.org", peanut_points=2),
@@ -128,7 +128,8 @@ async def test_dml_insert_many_null_keys_conflict_modes(
 
     await _run_cov(
         pg_db,
-        pgd.insert_many(Guest, [_guest(f"{suffix}1@savanna.org"), _guest(f"{suffix}2@savanna.org")])
+        pgd.insert(Guest)
+        .values([_guest(f"{suffix}1@savanna.org"), _guest(f"{suffix}2@savanna.org")])
         .on_conflict_do_nothing(Guest.phone)
         .returning(Guest.email),
         count=expected_rows,
@@ -179,7 +180,7 @@ async def test_dml_insert_from_select_targetless_on_conflict_do_nothing(dorm_db:
         ):
             if stage_rows is not None:
                 await tx.all(
-                    pgd.insert_many(StageGuestFeed, stage_rows).returning(StageGuestFeed.email)
+                    pgd.insert(StageGuestFeed).values(stage_rows).returning(StageGuestFeed.email)
                 )
             with sql_coverage() as cov:
                 await tx.execute(ins_from_sel)
@@ -190,12 +191,12 @@ async def test_dml_insert_from_select_targetless_on_conflict_do_nothing(dorm_db:
 
 async def test_dml_update_from_where_and_delete_using_where(dorm_db: TestDB) -> None:
     d1, d2 = await dorm_db.all(
-        pgd.insert_many(Dormitory, [_dorm("U1"), _dorm("U2")]).returning(Dormitory)
+        pgd.insert(Dormitory).values([_dorm("U1"), _dorm("U2")]).returning(Dormitory)
     )
     await dorm_db.all(
-        pgd.insert_many(
-            Room, [_room(d1.dormitory_id, "101", floor=1), _room(d2.dormitory_id, "201", floor=2)]
-        ).returning(Room.room_id)
+        pgd.insert(Room)
+        .values([_room(d1.dormitory_id, "101", floor=1), _room(d2.dormitory_id, "201", floor=2)])
+        .returning(Room.room_id)
     )
     await _run_cov(
         dorm_db,

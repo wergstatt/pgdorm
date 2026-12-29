@@ -54,17 +54,16 @@ async def outfit_dormitory(pool: pgd.Pool) -> Dormitory:
             for floor in (1, 2, 3)
             for suffix, category, max_weight, max_guests in FLOOR_LAYOUT
         ]
-        created = await tx.all(pgd.insert_many(Room, rooms).returning(Room))
+        created = await tx.all(pgd.insert(Room).values(rooms).returning(Room))
     print(f"outfitted {len(created)} rooms ({created[0].number}..{created[-1].number})")
     # => outfitted 12 rooms (101..304)
     return dorm
 
 
 async def import_and_sync_herd(pool: pgd.Pool) -> None:
-    # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
+    # insert(Guest).values(...) binds one array per column via UNNEST WITH ORDINALITY, so 3 or 3,000
     # share one SQL text and one prepared-statement entry in pg_stat_statements.
-    bulk_insert = pgd.insert_many(
-        Guest,
+    bulk_insert = pgd.insert(Guest).values(
         [
             Guest(
                 email="jumbo@savanna.org",
@@ -108,8 +107,8 @@ async def import_and_sync_herd(pool: pgd.Pool) -> None:
 
     # Travel agency sends refreshed profiles: update changed fields, preserve loyalty state.
     synced = await pool.all(
-        pgd.insert_many(
-            Guest,
+        pgd.insert(Guest)
+        .values(
             [
                 Guest(
                     email="koko@congo.org",

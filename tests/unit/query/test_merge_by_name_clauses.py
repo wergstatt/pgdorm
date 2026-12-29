@@ -258,7 +258,7 @@ def test_merge_sparse_unset_and_custom_type_unnest_casts() -> None:
         pgd.merge(Room).using_rows([rm]).on(Room.number).when_matched_update(by_name=True)
     )
     assert "VALUES\n" in m_arr.sql
-    im_arr = pgd.compile(pgd.insert_many(Room, [rm]))
+    im_arr = pgd.compile(pgd.insert(Room).values([rm]))
     assert "VALUES (" in im_arr.sql
 
     # 4. Merge using Select (table-rooted and scalar select_expr) remaps aliases cleanly

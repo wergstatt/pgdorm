@@ -68,7 +68,7 @@ async def test_non_binary_oid_in_transaction_first_query_and_pipeline_decodes_ac
 async def test_active_tx_stream_drains_before_savepoint_and_followup_query(
     dorm_db: TestDB,
 ) -> None:
-    await dorm_db.insert_many([Region(code=f"ST-{i}", name=f"Stream {i}") for i in range(6)])
+    await dorm_db.insert([Region(code=f"ST-{i}", name=f"Stream {i}") for i in range(6)])
 
     async with dorm_db.transaction() as tx:
         stream = tx.stream(pgd.select(Region).order_by(Region.region_id.asc()), batch_size=2)
@@ -142,7 +142,7 @@ async def test_int_overflow_raises_without_poisoning_pooled_connection(dorm_db: 
 
 
 async def test_tx_stream_early_break_restores_statement_timeout(dorm_db: TestDB) -> None:
-    await dorm_db.insert_many([Region(code=f"TO-{i}", name=f"Timeout {i}") for i in range(6)])
+    await dorm_db.insert([Region(code=f"TO-{i}", name=f"Timeout {i}") for i in range(6)])
 
     async with dorm_db.transaction() as tx:
         before = await tx.scalar(pgd.select_expr(pgd.func("current_setting", "statement_timeout")))
