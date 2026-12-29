@@ -7,13 +7,16 @@ import psycopg
 from pydantic import TypeAdapter
 
 import pgdorm as pgd
+import pgdorm.migrate as pgdm
 from pgdorm.enums import JsonMode
 from pgdorm.testing import TestDB
 from tests.test_support.model_schema_fixtures import (
+    TENANT_ID_SETTING,
     ExternalDoc,
     ExternalDocNote,
     ModelAlias,
     PlainDefaultTask,
+    TenantScopedNote,
 )
 
 
@@ -173,5 +176,90 @@ async def test_plain_column_default_persists_in_pg_catalog_and_insert(pg_db: Tes
                 "INSERT INTO ext.plain_default_task DEFAULT VALUES RETURNING status, priority"
             )
             assert await cur.fetchone() == ("new", 1)
+
+
+async def test_sql_expr_default_insert_bulk_copy_upsert_catalog_and_empty_plan(
+    pg_db: TestDB,
+) -> None:
+    await pg_db.create_all(TenantScopedNote)
+
+    # 1. Verify catalog default expression exists in pg_attrdef
+    async with await psycopg.AsyncConnection.connect(
+        pg_db.dsn, autocommit=True, prepare_threshold=None
+    ) as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT pg_get_expr(d.adbin, d.adrelid) "
+                "FROM pg_attribute a "
+                "JOIN pg_class c ON c.oid = a.attrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+                "WHERE n.nspname = 'ext' AND c.relname = 'tenant_scoped_note' "
+                "AND a.attname = 'tenant_id'"
+            )
+            row = await cur.fetchone()
+    assert row is not None
+    assert "current_setting('app.tenant_id'" in row[0]
+
+    # 2. Single insert, bulk list insert, copy_in, and upsert all apply the session setting default
+    async with pg_db.transaction() as tx:
+        await tx.set_local(TENANT_ID_SETTING, 42)
+        one = await tx.insert(TenantScopedNote(slug="single", body="s"))
+        assert one.tenant_id == 42
+
+        many = await tx.insert(
+            [
+                TenantScopedNote(slug="bulk1", body="b1"),
+                TenantScopedNote(slug="bulk2", body="b2"),
+            ]
+        )
+        assert [r.tenant_id for r in many] == [42, 42]
+
+        copied = await tx.copy_in(
+            TenantScopedNote,
+            [
+                TenantScopedNote(slug="copy1", body="c1"),
+                TenantScopedNote(slug="copy2", body="c2"),
+            ],
+        )
+        assert copied == 2
+
+        upserted = await tx.all(
+            pgd.insert(TenantScopedNote)
+            .values(
+                [
+                    TenantScopedNote(slug="bulk1", body="b1-updated"),
+                    TenantScopedNote(slug="upsert-new", body="u-new"),
+                ]
+            )
+            .on_conflict_do_update(
+                TenantScopedNote.slug,
+                body=pgd.excluded(TenantScopedNote.body),
+            )
+            .returning(TenantScopedNote)
+        )
+        assert {r.slug: (r.body, r.tenant_id) for r in upserted} == {
+            "bulk1": ("b1-updated", 42),
+            "upsert-new": ("u-new", 42),
+        }
+
+    all_rows = await pg_db.all(
+        pgd.select(TenantScopedNote)
+        .order_by(TenantScopedNote.slug.asc())
+        .allow_seq_scan(reason="tiny tenant-scoped default test")
+    )
+    assert [(r.slug, r.tenant_id) for r in all_rows] == [
+        ("bulk1", 42),
+        ("bulk2", 42),
+        ("copy1", 42),
+        ("copy2", 42),
+        ("single", 42),
+        ("upsert-new", 42),
+    ]
+
+    # 3. Subsequent migration plan is empty (canonicalized PG default matches model)
+    plan = await pgdm.plan_migration(pg_db, (TenantScopedNote,), schema="ext")
+    assert plan.ops == ()
+
 
 

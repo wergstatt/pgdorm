@@ -20,7 +20,7 @@ from pgdorm.model._expr import (
     unwrap_type_aliases,
     validate_comment,
 )
-from pgdorm.model._fields._specifiers import _FieldReturn
+from pgdorm.model._fields._specifiers import _FieldReturn, coerce_expr_default
 
 _UNTYPED_BAG_TYPES = (
     dict,
@@ -166,6 +166,7 @@ def jsonb(
     comment: str | None = None,
 ) -> _FieldReturn:
     validate_comment(comment)
+    default = coerce_expr_default(default)
     if (
         isinstance(default, ServerDefault)
         and default.client_factory is not None

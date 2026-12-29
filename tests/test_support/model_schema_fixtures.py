@@ -81,6 +81,17 @@ class PlainDefaultTask(pgd.Table, schema="ext"):
     note: pgd.Col[str | None] = None  # ty: ignore[invalid-assignment]
 
 
+TENANT_ID_SETTING = pgd.setting("app.tenant_id", int)
+
+
+class TenantScopedNote(pgd.Table, schema="ext"):
+    tenant_scoped_note_id: pgd.Col[int] = pgd.pk()
+    slug: pgd.Col[str] = pgd.col(unique=True)
+    body: pgd.Col[str]
+    tenant_id: pgd.Col[int] = pgd.col(default=TENANT_ID_SETTING.current())
+
+
+
 
 
 

@@ -6,14 +6,26 @@ from typing import Any, Literal, overload
 from pgdorm.enums import DeferMode, GeneratedMode, OnDelete, PartitionStrategy, UniqueNulls
 from pgdorm.model._expr import (
     UNSET,
+    ColNode,
+    ExcludedNode,
+    ExistsNode,
     ExprBase,
+    ExprNode,
+    FilterNode,
+    FuncNode,
+    InSubqueryNode,
+    OldNewNode,
+    ParamNode,
+    ParamRefBase,
     ResolvedType,
     SchemaLintError,
     ServerDefault,
+    SubqueryNode,
     Tid,
     UnsetType,
+    WindowNode,
     _FieldSpec,
-    _NowExpr,
+    to_ddl_sql,
     try_table_meta,
     validate_comment,
 )
@@ -75,6 +87,81 @@ def _validate_fk_target(target: object, *, allow_type_table: bool = True) -> obj
     raise TypeError(f"Foreign key target must be a Table or Col, got {target!r}")
 
 
+_FORBIDDEN_DEFAULT_NODE_REASONS: dict[type[ExprNode], str] = {
+    ColNode: "cannot reference columns",
+    ExcludedNode: "cannot reference EXCLUDED columns",
+    OldNewNode: "cannot reference OLD/NEW columns",
+    SubqueryNode: "cannot contain a subquery",
+    ExistsNode: "cannot contain a subquery",
+    InSubqueryNode: "cannot contain a subquery",
+    WindowNode: "cannot contain a window function",
+    ParamNode: "cannot contain query parameters",
+    FilterNode: "cannot contain aggregate FILTER clauses",
+}
+
+_AGGREGATE_FUNC_NAMES: frozenset[str] = frozenset(
+    {
+        "array_agg",
+        "avg",
+        "bit_and",
+        "bit_or",
+        "bit_xor",
+        "bool_and",
+        "bool_or",
+        "count",
+        "every",
+        "json_agg",
+        "json_object_agg",
+        "jsonb_agg",
+        "jsonb_object_agg",
+        "max",
+        "min",
+        "range_agg",
+        "range_intersect_agg",
+        "string_agg",
+        "sum",
+        "xmlagg",
+    }
+)
+
+
+def _validate_default_expr_node(root: ExprNode) -> None:
+    stack: list[ExprNode] = [root]
+    while stack:
+        cur = stack.pop()
+        reason = _FORBIDDEN_DEFAULT_NODE_REASONS.get(type(cur))
+        if reason is not None:
+            raise SchemaLintError(f"Column default expression {reason}.")
+        if isinstance(cur, FuncNode):
+            if cur.is_window:
+                raise SchemaLintError(
+                    f"Column default expression cannot use window function '{cur.name}'."
+                )
+            if (
+                cur.is_aggregate
+                or cur.distinct
+                or cur.order_by
+                or cur.within_group
+                or cur.star
+                or cur.name.lower() in _AGGREGATE_FUNC_NAMES
+            ):
+                raise SchemaLintError(
+                    f"Column default expression cannot use aggregate function '{cur.name}'."
+                )
+        stack.extend(cur.children())
+
+
+def coerce_expr_default(default: object) -> object:
+    """Convert a SQL `ExprBase` default into `ServerDefault`, rejecting invalid DDL expressions."""
+    if isinstance(default, ParamRefBase):
+        raise SchemaLintError("Column default expression cannot contain query parameters.")
+    if not isinstance(default, ExprBase):
+        return default
+    node = default._as_expr_node()
+    _validate_default_expr_node(node)
+    return ServerDefault(sql=to_ddl_sql(node))
+
+
 def pk(*, comment: str | None = None) -> _FieldReturn:
     validate_comment(comment)
     return _FieldSpec(
@@ -101,8 +188,7 @@ def col(
     is_unique, nulls = _parse_unique_arg(unique)
     if secret and default is not UNSET:
         raise SchemaLintError("Columns with secret=True cannot declare a default value.")
-    if isinstance(default, _NowExpr):
-        default = ServerDefault(sql="now()")
+    default = coerce_expr_default(default)
     return _FieldSpec(
         default=default,
         default_factory=default_factory,
@@ -134,7 +220,7 @@ def fk(
     is_unique, nulls = _parse_unique_arg(unique)
     opts = _validate_fk_options(options)
     return _FieldSpec(
-        default=default,
+        default=coerce_expr_default(default),
         unique=is_unique,
         nulls=nulls,
         immutable=immutable,
@@ -164,7 +250,7 @@ def self_fk(
     is_unique, nulls = _parse_unique_arg(unique)
     opts = _validate_fk_options(options)
     return _FieldSpec(
-        default=default,
+        default=coerce_expr_default(default),
         unique=is_unique,
         nulls=nulls,
         immutable=immutable,
@@ -204,7 +290,7 @@ def logical_fk(
             "for append-only audit/history references)."
         )
     return _FieldSpec(
-        default=default,
+        default=coerce_expr_default(default),
         unique=is_unique,
         nulls=nulls,
         immutable=immutable,

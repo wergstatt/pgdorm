@@ -345,5 +345,46 @@ def test_plain_column_default_values_match_col_default() -> None:
             meta: pgd.Col[str] = {}  # ty: ignore[invalid-assignment]
 
 
+def test_sql_expr_defaults_become_server_default_and_invalid_exprs_rejected() -> None:
+    from tests.test_support.dorm import Guest
+    from tests.test_support.model_schema_fixtures import TenantScopedNote
+
+    assert TenantScopedNote.tenant_id.default is pgd.UNSET
+    assert (
+        TenantScopedNote.tenant_id.default_sql
+        == "cast(nullif(current_setting('app.tenant_id', TRUE), '') AS BIGINT)"
+    )
+    row = TenantScopedNote(slug="n1", body="hello")
+    assert row.tenant_id is None
+
+    # now() still maps to now() without special casing
+    now_spec = pgd.col(default=pgd.fn.now())
+    assert isinstance(now_spec.default, pgd.ServerDefault)
+    assert now_spec.default.sql == "now()"
+
+    # Invalid expressions in DEFAULT are rejected at definition time
+    with pytest.raises(SchemaLintError, match="cannot reference columns"):
+        pgd.col(default=Guest.first_name)
+
+    with pytest.raises(SchemaLintError, match="cannot reference EXCLUDED"):
+        pgd.col(default=pgd.excluded(Guest.first_name))
+
+    with pytest.raises(SchemaLintError, match="cannot contain a subquery"):
+        pgd.col(default=pgd.exists(pgd.select(Guest)))
+
+    with pytest.raises(SchemaLintError, match="cannot contain a window function"):
+        pgd.col(default=pgd.func("row_number").over())
+
+    with pytest.raises(SchemaLintError, match="cannot contain query parameters"):
+        pgd.col(default=pgd.param("tid", int))
+
+    with pytest.raises(SchemaLintError, match="cannot use aggregate function"):
+        pgd.col(default=pgd.func("count", pgd.lit(1)))
+
+    with pytest.raises(SchemaLintError, match="cannot contain aggregate FILTER"):
+        pgd.col(default=pgd.func("sum", pgd.lit(1)).filter(pgd.lit(True)))
+
+
+
 
 
