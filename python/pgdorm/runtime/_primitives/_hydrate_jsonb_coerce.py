@@ -3,12 +3,15 @@
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
+from pgdorm.model import ColBase, TableInfo
 from pgdorm.runtime._primitives._codecs_oids import (
     OID_TIMESTAMP,
     OID_TIMESTAMPTZ,
     oid_for_pg_type_name,
     oids_compatible,
 )
+
+_TYPE_TABLE_INT_OIDS = (0, 20, 21, 23)
 
 
 @runtime_checkable
@@ -97,3 +100,26 @@ def check_column_oid_drift(
             f'Schema drift hydrating column "{col_name}" on {owner_cls.__name__}: '
             f"expected {pg_type} (OID {expected_oid}), got OID {live_oid}{hint}"
         )
+
+
+def lookup_table_col(info: TableInfo, name: str) -> ColBase[object] | None:
+    """Return column descriptor `name` on `info` or any of its STI variants."""
+    if (col := info.columns.get(name)) is not None:
+        return col
+    return next(
+        (c for v in info.variants.values() if (c := TableInfo.of(v).columns.get(name)) is not None),
+        None,
+    )
+
+
+def check_table_column_oid_drift(cls: type[object], col_name: str, live_oid: int) -> None:
+    """Raise ValueError when a live PG column OID drifts from `cls`'s declared schema."""
+    info = TableInfo.of(cls)
+    if info.is_type_table:
+        if col_name in info.pk_order and live_oid not in _TYPE_TABLE_INT_OIDS:
+            raise ValueError(
+                f"Schema drift hydrating TypeTable {cls.__name__}: "
+                f"expected integer OID, got OID {live_oid}"
+            )
+        return
+    check_column_oid_drift(cls, col_name, lookup_table_col(info, col_name), live_oid)

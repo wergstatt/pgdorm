@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from pgdorm.model import Col, FrozenRegistry, Registry, Table
+from pgdorm.model import Col, FrozenRegistry, Registry, Table, TypeTable
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery, select
 from pgdorm.query._internal import registered_prepared_queries
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire
@@ -18,6 +18,7 @@ from pgdorm.runtime._primitives import (
     QueryDescription,
     RawDescribeOutcome,
     WireStmt,
+    check_table_column_oid_drift,
     describe_wire_statements,
     translate_wire_error,
 )
@@ -213,6 +214,39 @@ async def run_verify_prepared_on_pool(
     return PreparedVerifyReport(checked=len(compiled_pairs), issues=tuple(issues))
 
 
+def _describe_outcome_issues(
+    table: type[Table | TypeTable],
+    label: str,
+    compiled: CompiledQuery,
+    outcome: RawDescribeOutcome,
+) -> list[PreparedContractIssue]:
+    if outcome.error is not None:
+        return [
+            PreparedContractIssue(
+                label=label,
+                sql=compiled.sql,
+                sqlstate=outcome.error.sqlstate or None,
+                message=outcome.error.message,
+                shape_hash=compiled.shape_hash,
+            )
+        ]
+    issues: list[PreparedContractIssue] = []
+    for col_name, live_oid, *_ in outcome.columns:
+        try:
+            check_table_column_oid_drift(table, col_name, live_oid)
+        except ValueError as exc:
+            issues.append(
+                PreparedContractIssue(
+                    label=label,
+                    sql=compiled.sql,
+                    sqlstate=None,
+                    message=str(exc),
+                    shape_hash=compiled.shape_hash,
+                )
+            )
+    return issues
+
+
 async def run_verify_schema_on_pool(
     engine: PoolEngine,
     registry: Registry | FrozenRegistry | None,
@@ -235,6 +269,7 @@ async def run_verify_schema_on_pool(
         return PreparedVerifyReport(checked=0, issues=())
     compiled_pairs = [
         (
+            t,
             ".".join(filter(None, (t.__pg_meta__.schema, t.__pg_meta__.table))),
             compile_for_pool(
                 select(t).unfiltered(reason="zero-execution Describe schema verification"),
@@ -243,17 +278,11 @@ async def run_verify_schema_on_pool(
         )
         for t in tables
     ]
-    wire_specs = [(c.sql, _describe_param_oids(c)) for _, c in compiled_pairs]
+    wire_specs = [(c.sql, _describe_param_oids(c)) for _, _, c in compiled_pairs]
     outcomes = await run_describe_raw_on_pool(engine, wire_specs)
     issues = tuple(
-        PreparedContractIssue(
-            label=label,
-            sql=compiled.sql,
-            sqlstate=outcome.error.sqlstate or None,
-            message=outcome.error.message,
-            shape_hash=compiled.shape_hash,
-        )
-        for (label, compiled), outcome in zip(compiled_pairs, outcomes, strict=True)
-        if outcome.error is not None
+        issue
+        for (table, label, compiled), outcome in zip(compiled_pairs, outcomes, strict=True)
+        for issue in _describe_outcome_issues(table, label, compiled, outcome)
     )
     return PreparedVerifyReport(checked=len(compiled_pairs), issues=issues)
