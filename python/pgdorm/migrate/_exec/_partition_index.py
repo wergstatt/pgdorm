@@ -13,20 +13,14 @@ from pgdorm.migrate._catalog import (
     PartitionedIndexTarget,
     PgClass,
     PgIndex,
+    PgInherits,
     PgNamespace,
     PgStatProgressCreateIndex,
 )
 from pgdorm.migrate._plan import format_create_index_sql, index_ddl_spec
-from pgdorm.model import Col, Table, col, pk
 from pgdorm.query import select
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime import Pool
-
-
-class PgInherits(Table, schema="pg_catalog", read_only=True):
-    inhrelid: Col[int] = pk()
-    inhparent: Col[int] = pk()
-    inhseqno: Col[int] = col()
 
 
 def _child_index_name(parent_index: str, child_table: str) -> str:

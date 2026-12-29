@@ -79,6 +79,12 @@ class PgIndex(Table, schema="pg_catalog", read_only=True):
     indnkeyatts: Col[int] = col()
 
 
+class PgInherits(Table, schema="pg_catalog", read_only=True):
+    inhrelid: Col[int] = pk()
+    inhparent: Col[int] = pk()
+    inhseqno: Col[int] = col()
+
+
 class PgExtension(Table, schema="pg_catalog", read_only=True):
     oid: Col[int] = pk()
     extname: Col[str] = col()

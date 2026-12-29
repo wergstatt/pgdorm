@@ -3,7 +3,7 @@
     "fan_in": [
       [
         "pgdorm.model",
-        134
+        133
       ],
       [
         "pgdorm.enums",
@@ -218,7 +218,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.model",
-        13
+        12
       ],
       [
         "pgdorm.migrate._exec",

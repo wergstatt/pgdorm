@@ -135,6 +135,47 @@ async def extension_toolkit_and_srfs(pool: pgd.Pool) -> None:
 
 Register extensions alongside your tables in `pgd.Registry(..., extensions=(...))` (or let `pgdorm` infer them automatically from `CustomType`, `IndexAccessMethod`, `InfixOp`, `Exclude`, `TemporalUnique`, `TemporalForeignKey`, and `ExternalPartition`) so `pool.create_all(EXT_REGISTRY)` and `pgdm.MigrationApp(EXT_REGISTRY)` install them automatically in dependency order.
 
+### TimescaleDB Hypertables with Foreign Keys
+
+When converting a `pgd.ExternalPartition` table into a TimescaleDB hypertable, declare your time-column index explicitly on the model and pass `create_default_indexes => false` to `create_hypertable(...)` so TimescaleDB does not attach an undeclared index that would later show up as schema drift:
+
+<!-- dorm:test-code tests/test_support/model_fixtures.py#timescaledb_hypertable_fk title="TimescaleDB hypertable with FK & explicit time index" -->
+```python title="TimescaleDB hypertable with FK & explicit time index"
+class TsSensor(pgd.Table, schema="ts"):
+    ts_sensor_id: pgd.Col[int] = pgd.pk()
+    label: pgd.Col[str]
+
+
+class TsMetric(pgd.Table, schema="ts"):
+    ts_metric_id: pgd.Col[int] = pgd.pk()
+    ts_sensor_id: pgd.Col[int] = pgd.fk(TsSensor, on_delete=OnDelete.CASCADE)
+    recorded_at: pgd.Col[datetime] = pgd.partition_key()
+    celsius: pgd.Col[float]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (
+            pgd.ExternalPartition(TIMESCALEDB, cls.recorded_at),
+            pgd.Index(pgd.Index.desc(cls.recorded_at)),
+        )
+
+
+async def convert_metric_hypertable(tx: pgd.Transaction) -> None:
+    await tx.execute(
+        pgd.select_expr(
+            pgd.func(
+                "create_hypertable",
+                pgd.lit("ts.ts_metric").cast("regclass", returns=int),
+                pgd.lit("recorded_at"),
+                named={"create_default_indexes": False, "if_not_exists": True},
+            )
+        )
+    )
+```
+<!-- /dorm:test-code -->
+
+Run `convert_metric_hypertable` inside a `pgdm.RunPython` migration step (or right after `pgdm.sync_schema(pool, [TsSensor, TsMetric])`). When rows are inserted into `ts.ts_metric`, TimescaleDB creates child chunk tables in `_timescaledb_internal` and copies the parent foreign keys onto them; `pgdorm.migrate` automatically excludes child tables registered in `pg_inherits` from closed-world cross-boundary FK checks while continuing to check the parent hypertable and any standalone unmanaged tables.
+
 ---
 
 ## 3. Temporal `PERIOD` Foreign Keys & `EXCLUDE` Constraints

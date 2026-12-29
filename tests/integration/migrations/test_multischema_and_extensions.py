@@ -247,3 +247,63 @@ async def test_drift_without_tables_uses_ledger_managed_schemas(pg_db: TestDB) -
     await pgdm.sync_schema(pg_db, (Region,), schema=schema, title="init_region_drift")
     drift = await pgdm.check_drift(pg_db, schema=schema)
     assert drift.in_sync
+
+
+async def test_closed_world_fk_ignores_inherited_and_partition_children_keeps_unmanaged_parent_fks(
+    pg_info: PgContainerInfo, pg_db: TestDB
+) -> None:
+    """Inherited chunks & unmanaged partitions inherit parent FKs; standalone parents still fail."""
+    await pg_db.drop_schema("ops", cascade=True)
+    await pg_db.drop_schema("core", cascade=True)
+    tables: tuple[pgd.AnyTable, ...] = (Region, RoomCategoryType, Dormitory)
+    await pgdm.sync_schema(
+        pg_db,
+        tables,
+        title="init_core_for_inherits",
+        policy=pgdm.MigrationPolicy(schemas=("core",)),
+    )
+
+    # 1. Extension-managed inherited chunk in an unmanaged schema (same catalog layout as
+    #    TimescaleDB `_timescaledb_internal._hyper_*_chunk`) with a copied FK to `core.region`.
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        "CREATE SCHEMA _ext_chunks;\n"
+        "CREATE TABLE _ext_chunks.dorm_chunk_1 () INHERITS (core.dormitory);\n"
+        "ALTER TABLE _ext_chunks.dorm_chunk_1 "
+        "ADD CONSTRAINT fk_chunk_region FOREIGN KEY (region_id) REFERENCES core.region(region_id);",
+    )
+    assert (await pgdm.plan_migration(pg_db, tables, schemas=("core",))).is_empty
+    assert (await pgdm.check_drift(pg_db, schema="core", schemas=("core",), tables=tables)).in_sync
+
+    # 2. Native PostgreSQL partition placed in an unmanaged schema attached to a managed parent
+    #    with an FK to `core.region` is also ignored because the parent FK is checked.
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        "CREATE SCHEMA archive;\n"
+        "CREATE TABLE core.part_metric ("
+        "  metric_id BIGINT NOT NULL,"
+        "  region_id BIGINT NOT NULL REFERENCES core.region(region_id),"
+        "  bucket INT NOT NULL,"
+        "  PRIMARY KEY (metric_id, bucket)"
+        ") PARTITION BY RANGE (bucket);\n"
+        "CREATE TABLE archive.part_metric_0 PARTITION OF core.part_metric "
+        "FOR VALUES FROM (0) TO (100);",
+    )
+    assert await pgm_catalog.find_live_cross_boundary_fks(pg_db, ("core",)) == ()
+
+    # 3. A real unmanaged parent table (even one that itself has an inherited child) pointing
+    #    into `core.region` MUST still be reported as an INWARD boundary violation.
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        "CREATE SCHEMA rogue;\n"
+        "CREATE TABLE rogue.parent_ref ("
+        "  id BIGINT PRIMARY KEY,"
+        "  region_id BIGINT NOT NULL REFERENCES core.region(region_id)"
+        ");\n"
+        "CREATE TABLE rogue.child_ref () INHERITS (rogue.parent_ref);",
+    )
+    with pytest.raises(pgdm.MigrationError, match=r"INWARD.*rogue\.parent_ref.*core\.region"):
+        await pgdm.plan_migration(pg_db, tables, schemas=("core",))

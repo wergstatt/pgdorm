@@ -555,3 +555,39 @@ class PgStatActivity(pgd.Table, schema="pg_catalog", read_only=True):
     pid: pgd.Col[int] = pgd.pk()
     datname: pgd.Col[str | None] = pgd.col(default=None)
     state: pgd.Col[str | None] = pgd.col(default=None)
+
+
+# --- doc:timescaledb_hypertable_fk ---
+class TsSensor(pgd.Table, schema="ts"):
+    ts_sensor_id: pgd.Col[int] = pgd.pk()
+    label: pgd.Col[str]
+
+
+class TsMetric(pgd.Table, schema="ts"):
+    ts_metric_id: pgd.Col[int] = pgd.pk()
+    ts_sensor_id: pgd.Col[int] = pgd.fk(TsSensor, on_delete=OnDelete.CASCADE)
+    recorded_at: pgd.Col[datetime] = pgd.partition_key()
+    celsius: pgd.Col[float]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (
+            pgd.ExternalPartition(TIMESCALEDB, cls.recorded_at),
+            pgd.Index(pgd.Index.desc(cls.recorded_at)),
+        )
+
+
+async def convert_metric_hypertable(tx: pgd.Transaction) -> None:
+    await tx.execute(
+        pgd.select_expr(
+            pgd.func(
+                "create_hypertable",
+                pgd.lit("ts.ts_metric").cast("regclass", returns=int),
+                pgd.lit("recorded_at"),
+                named={"create_default_indexes": False, "if_not_exists": True},
+            )
+        )
+    )
+
+
+# --- /doc:timescaledb_hypertable_fk ---

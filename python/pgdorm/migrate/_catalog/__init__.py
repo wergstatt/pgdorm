@@ -60,6 +60,7 @@ from pgdorm.migrate._catalog._pg_catalog import PgConstraint as PgConstraint
 from pgdorm.migrate._catalog._pg_catalog import PgDescription as PgDescription
 from pgdorm.migrate._catalog._pg_catalog import PgExtension as PgExtension
 from pgdorm.migrate._catalog._pg_catalog import PgIndex as PgIndex
+from pgdorm.migrate._catalog._pg_catalog import PgInherits as PgInherits
 from pgdorm.migrate._catalog._pg_catalog import PgNamespace as PgNamespace
 from pgdorm.migrate._catalog._pg_catalog import PgPartitionedTable as PgPartitionedTable
 from pgdorm.migrate._catalog._pg_catalog import PgPolicy as PgPolicy
