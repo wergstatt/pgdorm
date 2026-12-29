@@ -232,10 +232,54 @@ def test_patch_create_pydantic_missing_and_fast_table_serializer() -> None:
         {"email": "ada@dorm.pt", "first_name": "Ada", "last_name": "Tusk", "phone": MISSING}
     )
     assert c_val == c_dto
+    assert (
+        create_ta.validate_json(
+            '{"email": "ada@dorm.pt", "first_name": "Ada", "last_name": "Tusk"}'
+        )
+        == c_dto
+    )
+    assert patch_ta.validate_json('{"first_name": "Ada"}') == p_ctor
     with pytest.raises(ValidationError) as c_exc:
         create_ta.validate_json('{"email": "a@b.pt", "first_name": null, "last_name": "Tusk"}')
     assert len(c_exc.value.errors()) == 1
     assert "MISSING" not in str(c_exc.value)
+
+    # Already-constructed Create[T] / Patch[T] instances short-circuit in Python mode
+    assert patch_ta.validate_python(p_ctor) is p_ctor
+    assert create_ta.validate_python(c_dto) is c_dto
+
+    class _UpdateReq(BaseModel):
+        body: pgd.Patch[Guest]
+
+    class _CreateReq(BaseModel):
+        body: pgd.Create[Guest]
+
+    upd_req = _UpdateReq(body=p_ctor)
+    assert upd_req.body is p_ctor
+    assert upd_req.model_dump() == {"body": {"first_name": "Ada"}}
+    assert _UpdateReq.model_validate_json('{"body": {"first_name": "Ada"}}').body == p_ctor
+
+    cre_req = _CreateReq(body=c_dto)
+    assert cre_req.body is c_dto
+    assert cre_req.model_dump() == {
+        "body": {"email": "ada@dorm.pt", "first_name": "Ada", "last_name": "Tusk"}
+    }
+
+    # Mismatched target or wrong DTO kind fails Pydantic validation cleanly
+    room_patch = pgd.Patch(Room, number="101")
+    with pytest.raises(ValidationError, match=r"Expected Patch\[Guest\], got Patch\[Room\]"):
+        patch_ta.validate_python(room_patch)
+    with pytest.raises(ValidationError, match=r"Expected Patch\[Guest\], got Patch\[Room\]"):
+        _UpdateReq(body=room_patch)
+
+    region_create = pgd.Create(Region, code="EU", name="Europe")
+    with pytest.raises(ValidationError, match=r"Expected Create\[Guest\], got Create\[Region\]"):
+        create_ta.validate_python(region_create)
+    with pytest.raises(ValidationError, match=r"Expected Create\[Guest\], got Create\[Region\]"):
+        _CreateReq(body=region_create)
+
+    with pytest.raises(ValidationError):
+        patch_ta.validate_python(c_dto)
 
     # Fast pre-bound slot serializer covers both full-loaded (omitted_mask==0) and partial Tables
     reg_full = Region(region_id=1, code="EU", name="Europe", parent_region_id=None)

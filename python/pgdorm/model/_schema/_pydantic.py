@@ -30,7 +30,9 @@ from pgdorm.model._rules import table_info
 from pgdorm.model._schema._dto_cache import create_fields_for, patch_meta_for
 
 
-class _DtoToDict(Protocol):
+class _DtoProto(Protocol):
+    @property
+    def target(self) -> type[object]: ...
     def to_dict(self) -> dict[str, object]: ...
 
 
@@ -394,13 +396,14 @@ def _strip_optional_missing(val: object, optional_fields: frozenset[str]) -> obj
     return val
 
 
-def _build_dto_core_schema(
-    dto_cls: type[object],
+def _build_dto_core_schema[D: _DtoProto](
+    dto_cls: type[D],
     target: type[object],
     handler: GetCoreSchemaHandler,
     *,
     allowed: frozenset[str],
     check_required: bool,
+    construct: Callable[[dict[str, object]], D],
 ) -> cs.CoreSchema:
     meta = table_info(target)
     cols = meta.columns
@@ -424,22 +427,26 @@ def _build_dto_core_schema(
     ref = f"{target.__module__}.{target.__qualname__}{suffix}:{suffix.lower()}"
     td_schema = _typed_dict_schema(fields, ref=ref, title=title, comment=meta.comment)
 
-    def _strip_missing(val: object) -> object:
-        return _strip_optional_missing(val, optional_fields)
+    def _validate(val: dict[str, object]) -> D:
+        return construct(val)
 
-    def _validate(val: dict[str, object]) -> object:
-        return dto_cls(target, **val)
+    def _validate_python(val: object, nxt: cs.ValidatorFunctionWrapHandler) -> D:
+        if isinstance(val, dto_cls):
+            if val.target is target:
+                return val
+            raise ValueError(
+                f"Expected {dto_cls.__name__}[{target.__name__}], "
+                f"got {dto_cls.__name__}[{val.target.__name__}]"
+            )
+        cleaned = _strip_optional_missing(val, optional_fields)
+        return construct(nxt(cleaned))
 
-    def _serialize(dto: _DtoToDict) -> dict[str, object]:
+    def _serialize(dto: _DtoProto) -> dict[str, object]:
         return _redact_dump_dict(cols, dto.to_dict())
 
-    input_schema = cs.json_or_python_schema(
-        json_schema=td_schema,
-        python_schema=cs.no_info_before_validator_function(_strip_missing, td_schema),
-    )
-    return cs.no_info_after_validator_function(
-        _validate,
-        input_schema,
+    return cs.json_or_python_schema(
+        json_schema=cs.no_info_after_validator_function(_validate, td_schema),
+        python_schema=cs.no_info_wrap_validator_function(_validate_python, td_schema),
         serialization=cs.plain_serializer_function_ser_schema(_serialize),
     )
 
@@ -469,22 +476,34 @@ def build_table_core_schema(cls: type[object], handler: GetCoreSchemaHandler) ->
     )
 
 
-def build_create_core_schema(
-    create_cls: type[object],
+def build_create_core_schema[D: _DtoProto](
+    create_cls: type[D],
     target: type[object],
     handler: GetCoreSchemaHandler,
+    construct: Callable[[dict[str, object]], D],
 ) -> cs.CoreSchema:
     return _build_dto_core_schema(
-        create_cls, target, handler, allowed=create_fields_for(target), check_required=True
+        create_cls,
+        target,
+        handler,
+        allowed=create_fields_for(target),
+        check_required=True,
+        construct=construct,
     )
 
 
-def build_patch_core_schema(
-    patch_cls: type[object],
+def build_patch_core_schema[D: _DtoProto](
+    patch_cls: type[D],
     target: type[object],
     handler: GetCoreSchemaHandler,
+    construct: Callable[[dict[str, object]], D],
 ) -> cs.CoreSchema:
     writable, _ = patch_meta_for(target)
     return _build_dto_core_schema(
-        patch_cls, target, handler, allowed=writable, check_required=False
+        patch_cls,
+        target,
+        handler,
+        allowed=writable,
+        check_required=False,
+        construct=construct,
     )

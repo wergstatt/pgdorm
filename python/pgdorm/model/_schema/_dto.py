@@ -91,7 +91,13 @@ class Create[T: Table = Table]:
         args = get_args(source_type)
         if origin is None or len(args) != 1:
             raise TypeError("Create must be parameterized as Create[T] for Pydantic validation.")
-        return build_create_core_schema(cls, args[0], handler)
+        target = args[0]
+        return build_create_core_schema(
+            cls,
+            target,
+            handler,
+            lambda data: cls(target, **data),
+        )
 
 
 class Patch[T: Table = Table]:
@@ -206,4 +212,10 @@ class Patch[T: Table = Table]:
         args = get_args(source_type)
         if origin is None or len(args) != 1:
             raise TypeError("Patch must be parameterized as Patch[T] for Pydantic validation.")
-        return build_patch_core_schema(cls, args[0], handler)
+        target = args[0]
+        return build_patch_core_schema(
+            cls,
+            target,
+            handler,
+            lambda data: cls(target, **data),
+        )
