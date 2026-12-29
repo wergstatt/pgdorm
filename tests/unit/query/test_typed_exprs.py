@@ -107,13 +107,11 @@ def test_typed_expr_positive_inference() -> None:
     assert_type(q_agg, pgt.Select[tuple[str, int, Decimal | None, int | None]])
     assert pgd.compile(q_agg).sql.startswith("SELECT")
     assert pgd.compile(pgd.select(Guest).columns(cast_expr, cast_expr2, cast_expr3, cast_expr4)).sql
-    assert (
-        pgd.compile(
-            pgd.select(Guest)
-            .join(GuestReview, on=GuestReview.guest_id == Guest.guest_id)
-            .columns(case_req, case_opt, total_expr, qty_expr)
-        ).sql
-    )
+    assert pgd.compile(
+        pgd.select(Guest)
+        .join(GuestReview, on=GuestReview.guest_id == Guest.guest_id)
+        .columns(case_req, case_opt, total_expr, qty_expr)
+    ).sql
 
 
 def test_typed_expr_rejects_mismatches_in_ty(tmp_path: Path) -> None:

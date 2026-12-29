@@ -213,9 +213,7 @@ def _dml_where_sql(
     return writer.render_conjunction(exprs)
 
 
-def _returning_scope(
-    stmt: Executable[object], *, qualify_target_as: str | None
-) -> dict[str, str | None]:
+def _returning_scope(stmt: Executable[object]) -> dict[str, str | None]:
     if isinstance(stmt, Update):
         return source_scope_entries((stmt.table, *stmt.from_sources))
     if isinstance(stmt, UpdateMany):
@@ -242,9 +240,7 @@ def render_returning_clause(
     prev_qual = writer.qualify_cols
     prev_remap = dict(writer.alias_remap)
     stmt = ret.stmt
-    prev_scope = writer.push_table_scope(
-        _returning_scope(stmt, qualify_target_as=qualify_target_as)
-    )
+    prev_scope = writer.push_table_scope(_returning_scope(stmt))
     has_extra_sources = bool(
         isinstance(stmt, UpdateMany)
         or (isinstance(stmt, Update) and stmt.from_sources)

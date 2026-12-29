@@ -95,7 +95,9 @@ def _outer_source_aliases(sel: Select[object]) -> dict[str, FromSource]:
 def _resolve_source_col(src: FromSource, col_name: str) -> object:
     if is_concrete_table(src):
         col = unwrap_table_cls(src).__pg_meta__.columns[col_name]
-        return col.for_alias(src.alias_name) if isinstance(src, (TableAlias, TypeTableAlias)) else col
+        return (
+            col.for_alias(src.alias_name) if isinstance(src, (TableAlias, TypeTableAlias)) else col
+        )
     if isinstance(
         src, (Cte, WriteCte, RecursiveCte, CteRef, UnnestSource, LateralSource, FuncSource)
     ):

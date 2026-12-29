@@ -314,11 +314,14 @@ def compile_set_op_body(
     ]
     if set_op.order_by_specs:
         prev_qual = writer.qualify_cols
+        prev_scope = writer.table_scope
         writer.qualify_cols = False
+        writer.table_scope = None
         try:
             ob = ", ".join(writer.write_order_spec(o) for o in set_op.order_by_specs)
         finally:
             writer.qualify_cols = prev_qual
+            writer.table_scope = prev_scope
         lines.append(f"ORDER BY {ob}")
     if set_op.limit_val is not None:
         if (

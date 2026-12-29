@@ -22,6 +22,13 @@ Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-
 
 Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=pgd.enums.OnCommit.*`, `abstract=`, `read_only=`, `unlogged=`, `variant=` (for single-table inheritance), and `comment=` (emitting PostgreSQL `COMMENT ON TABLE`, propagated through IR, DDL, ERD tooltips, and declarative migrations; empty strings and NUL bytes raise `SchemaLintError`).
 
+### `alias` {#alias}
+
+<!-- dorm:sig pgdorm:alias -->
+<!-- /dorm:sig -->
+
+Creates a typed SQL table alias for any `Table` or `TypeTable` (for example `pgd.alias(Model, "other")`). Works identically to `Model.alias("other")` and remains usable even when a table declares a column named `alias`.
+
 ### `TypeTable` {#TypeTable}
 
 <!-- dorm:sig pgdorm:TypeTable -->

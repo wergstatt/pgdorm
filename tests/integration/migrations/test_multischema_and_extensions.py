@@ -263,8 +263,8 @@ async def test_closed_world_fk_ignores_inherited_and_partition_children_keeps_un
         policy=pgdm.MigrationPolicy(schemas=("core",)),
     )
 
-    # 1. Extension-managed inherited chunk in an unmanaged schema (same catalog layout as
-    #    TimescaleDB `_timescaledb_internal._hyper_*_chunk`) with a copied FK to `core.region`.
+    # 1. Classic INHERITS child in an unmanaged schema declaring its own FK (`conparentid = 0`)
+    #    to a managed table is caught by closed-world boundary checks.
     load_sql_schema(
         pg_db,
         pg_info,
@@ -273,6 +273,9 @@ async def test_closed_world_fk_ignores_inherited_and_partition_children_keeps_un
         "ALTER TABLE _ext_chunks.dorm_chunk_1 "
         "ADD CONSTRAINT fk_chunk_region FOREIGN KEY (region_id) REFERENCES core.region(region_id);",
     )
+    with pytest.raises(pgdm.MigrationError, match=r"INWARD FK 'fk_chunk_region'"):
+        await pgdm.plan_migration(pg_db, tables, schemas=("core",))
+    await pg_db.drop_schema("_ext_chunks", cascade=True)
     assert (await pgdm.plan_migration(pg_db, tables, schemas=("core",))).is_empty
     assert (await pgdm.check_drift(pg_db, schema="core", schemas=("core",), tables=tables)).in_sync
 

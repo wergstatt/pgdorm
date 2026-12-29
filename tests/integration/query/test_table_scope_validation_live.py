@@ -43,21 +43,29 @@ def test_table_scope_rejects_foreign_table_columns_across_select_dml_and_returni
         pgd.compile(pgd.select_expr(Region.name))
 
     # Joining or using EXISTS / USING makes the other table valid.
-    assert "DELETE FROM desk.guest" in pgd.compile(
-        pgd.delete(Guest)
-        .using(Booking)
-        .where((Booking.primary_guest_id == Guest.guest_id) & (Booking.reference_code == "BK-1"))
-    ).sql
-    assert "EXISTS (" in pgd.compile(
-        pgd.delete(Guest).where(
-            pgd.exists(
-                pgd.select(Booking).where(
-                    (Booking.primary_guest_id == Guest.guest_id)
-                    & (Booking.reference_code == "BK-1")
+    assert (
+        "DELETE FROM desk.guest"
+        in pgd.compile(
+            pgd.delete(Guest)
+            .using(Booking)
+            .where(
+                (Booking.primary_guest_id == Guest.guest_id) & (Booking.reference_code == "BK-1")
+            )
+        ).sql
+    )
+    assert (
+        "EXISTS ("
+        in pgd.compile(
+            pgd.delete(Guest).where(
+                pgd.exists(
+                    pgd.select(Booking).where(
+                        (Booking.primary_guest_id == Guest.guest_id)
+                        & (Booking.reference_code == "BK-1")
+                    )
                 )
             )
-        )
-    ).sql
+        ).sql
+    )
 
 
 @pytest.mark.integration

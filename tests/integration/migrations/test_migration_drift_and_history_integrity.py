@@ -171,7 +171,7 @@ async def test_drift_detection_catches_wiped_type_table_rows(
     assert await pg_db.all(pgd.select(RoomCategoryType)) == []
     report = await pgdm.check_drift(pg_db, schema="core", tables=(RoomCategoryType,))
     assert not report.in_sync
-    assert report.items
+    assert any(it.kind == "sync_type_table" for it in report.pending)
 
 
 async def test_drift_detection_catches_disabled_rls_and_dropped_policy(

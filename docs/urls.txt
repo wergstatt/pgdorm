@@ -717,6 +717,7 @@
 /reference/models-and-types/#tables-columns
 /reference/models-and-types/#anytable
 /reference/models-and-types/#table
+/reference/models-and-types/#alias
 /reference/models-and-types/#typetable
 /reference/models-and-types/#col
 /reference/models-and-types/#col_1

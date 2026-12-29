@@ -296,6 +296,8 @@ def _coerce_time(value: object, _canon: str) -> time:
 def _coerce_json(value: object, _canon: str) -> object:
     if isinstance(value, EncodedJsonBytes):
         return value
+    if isinstance(value, tuple):
+        return EncodedJsonBytes(dump_json(value).encode("utf-8"))
     if isinstance(value, (dict, list, str, int, float, bool)):
         _ = dump_json(value)
         return value

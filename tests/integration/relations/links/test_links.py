@@ -710,7 +710,7 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
         .into(_BookingTypesAndPyd)
     )
     assert [r.reference_code for r in typed_rows] == ["DEC-001", "DEC-002"]
-    assert typed_rows[0].charge_kinds == [ChargeKindType(ChargeKind.PEANUT_BAR)] * 3
+    assert typed_rows[0].charge_kinds == [ChargeKindType(ChargeKind.PEANUT_BAR)]
     assert typed_rows[1].charge_kinds == []
     assert [p.payment_id for p in typed_rows[0].payments] == [p1.payment_id, p2.payment_id]
     assert typed_rows[1].payments == []

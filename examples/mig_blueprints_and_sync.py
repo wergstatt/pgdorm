@@ -196,9 +196,9 @@ async def detect_and_resolve_drift(pool: pgd.Pool) -> None:
     await pool.create_all(ScratchTempLog)
 
     report = await pgdm.check_drift(pool, tables=AFTER_DROP)
-    items = [(d.kind, d.table) for d in report.items]
+    items = [f"{d.kind}:{d.table}" for d in report.items]
     print(f"drift: in_sync={report.in_sync} items={items}")
-    # => drift: in_sync=False items=[('schema_hash_mismatch', ''), ('drop_table', 'scratch_temp_log')]
+    # => drift: in_sync=False items=['schema_hash_mismatch:', 'drop_table:scratch_temp_log']
 
     # sync_schema refuses to overwrite a drifted schema unless you ignore it or pass allow_drift.
     try:
