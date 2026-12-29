@@ -7,6 +7,7 @@ from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     CrossBoundaryFk,
     DriftReport,
+    GrantSnapshot,
     HasExtensionsProto,
     HasGrantsProto,
     HasRolesProto,
@@ -19,6 +20,7 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
     canonicalize_snapshot_with_pg,
     enqueue_pass1_catalog,
+    expand_privileges,
     find_live_cross_boundary_fks,
     finish_introspect_pass2,
     introspect_schemas,
@@ -64,7 +66,7 @@ from pgdorm.migrate._plan import (
     diff_snapshots,
     verify_migration_chain,
 )
-from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
+from pgdorm.migrate.enums import GrantTargetKind, MigrationModeEnum, MigrationStatusEnum, Privilege
 from pgdorm.model import AnyTable, Extension, Grant, Role, Table, TableInfo, TypeTable
 from pgdorm.runtime import Pool, PostgresError, ReadPool
 
@@ -177,6 +179,37 @@ def _strip_removed_roles(snap: SchemaSnapshot, removed: frozenset[str]) -> Schem
     )
     kept_grants = tuple(g for g in snap.grants if g.role not in removed)
     return replace(snap, roles=kept_roles, grants=kept_grants)
+
+
+def _with_extra_new_role_grants(
+    live_base: SchemaSnapshot,
+    live_raw: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    newly_declared: frozenset[str],
+) -> SchemaSnapshot:
+    if not newly_declared:
+        return live_base
+    des_privs: dict[
+        tuple[str, GrantTargetKind, str, str | None, tuple[str, ...]], set[Privilege]
+    ] = {}
+    for g in desired.grants:
+        if g.role in newly_declared:
+            key = (g.role, g.target_kind, g.schema, g.table, g.columns)
+            des_privs.setdefault(key, set()).update(expand_privileges(g.target_kind, g.privileges))
+    extras: list[GrantSnapshot] = []
+    for g in live_raw.grants:
+        if g.role not in newly_declared:
+            continue
+        key = (g.role, g.target_kind, g.schema, g.table, g.columns)
+        extra_privs = tuple(
+            sorted(
+                expand_privileges(g.target_kind, g.privileges) - des_privs.get(key, set()),
+                key=lambda p: p.value,
+            )
+        )
+        if extra_privs:
+            extras.append(replace(g, privileges=extra_privs))
+    return replace(live_base, grants=(*live_base.grants, *extras)) if extras else live_base
 
 
 def _has_seed_mismatch(desired: SchemaSnapshot, live: SchemaSnapshot) -> bool:
@@ -467,9 +500,11 @@ async def _plan_migration_core(
         pool, managed, prim, for_sync=for_sync
     )
     desired_roles = frozenset(r.name for r in desired.roles)
-    tracked = _plan_tracked_roles(latest, desired_roles, migrations)
+    prev_tracked = _plan_tracked_roles(latest, desired_roles, migrations)
+    newly_declared = desired_roles - prev_tracked
+    tracked = prev_tracked | desired_roles
     type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
-    live, live_cfks = await finish_introspect_pass2(
+    live_raw, live_cfks = await finish_introspect_pass2(
         pool,
         pass1,
         primary_schema=prim,
@@ -478,6 +513,8 @@ async def _plan_migration_core(
         tracked_roles=tracked,
         include_cross_fks=True,
     )
+    live = _strip_removed_roles(live_raw, newly_declared)
+    live_for_diff = _with_extra_new_role_grants(live, live_raw, desired, newly_declared)
     if live.tables:
         await enforce_closed_world_fks(
             pool,
@@ -490,7 +527,7 @@ async def _plan_migration_core(
     canon_desired = await canonicalize_snapshot_with_pg(
         pool, desired, installed_extensions=frozenset(live.extensions)
     )
-    ops = diff_snapshots(live, desired, canonical_desired=canon_desired)
+    ops = diff_snapshots(live_for_diff, desired, canonical_desired=canon_desired)
     aligned_target = replace(
         canon_desired,
         extensions=tuple(sorted(set(live.extensions) | set(canon_desired.extensions))),
