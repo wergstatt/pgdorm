@@ -1,7 +1,7 @@
 # One Trip Through Seven Tables
 
 <!-- dorm:hero -->
-**Queries, Joins & Hydration** · 🕛 Post-Launch · 15:40 · ⏱ 7 min read · 🥜🥜🥜🥜◌
+**Queries, Joins & Hydration** · 🕛 Post-Launch · 15:40 · ⏱ 8 min read · 🥜🥜🥜🥜◌
 
 `Select.include()` · `Select.into()` · `LEFT JOIN SubDto | None` · `pool.json()` · `__slots__`
 
@@ -76,7 +76,7 @@ async def nested_into_multi_hop_board(pool: pgd.Pool) -> None:
 Instead, `Select.include()` decorrelates each independent child collection (`Charge` and `Payment`) into its own grouped `LEFT JOIN` over a materialized parent CTE (`WHERE fk = ANY (ARRAY (...)) GROUP BY fk`) with native binary columnar `array_agg(...)` in **1 RTT** — constant SQL shape, single index probe per child table, zero Cartesian duplication. And when an API endpoint only needs JSON, `pool.json()` serializes directly inside PostgreSQL in **1 RTT**:
 
 <!-- dorm:code nested_hydration_and_graphs#include_vs_cartesian_trap -->
-```python title="examples/nested_hydration_and_graphs.py · include_vs_cartesian_trap" hl_lines="11 26 36"
+```python title="examples/nested_hydration_and_graphs.py · include_vs_cartesian_trap" hl_lines="11 26 44"
 async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
     # 1. Naive multi-1:N JOIN multiplies M charges x N payments (3 x 2 = 6 rows for 1 booking!).
     naive_rows = await pool.all(
@@ -93,8 +93,8 @@ async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
     async with pool.trace() as tr:
         folios = await pool.all(
             pgd.select(Booking)
-            .include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),))
-            .include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),))
+            .include(pgd.include(Charge, alias="charges", order_by=(Charge.charge_id.asc(),)))
+            .include(pgd.include(Payment, alias="payments", order_by=(Payment.payment_id.asc(),)))
             .order_by(Booking.reference_code.asc())
             .into(BookingWithFolio)
         )
@@ -104,15 +104,23 @@ async def include_vs_cartesian_trap(pool: pgd.Pool) -> None:
     print(f"include ({tr.rtts} RTT, {tr.statement_count} stmt): {counts}")
     # => include (1 RTT, 1 stmt): FN-NH-001(c=3,p=2), FN-NH-002(c=1,p=0)
 
-    # 3. For API endpoints returning JSON directly, pool.json() serializes in PostgreSQL (1 RTT).
+    # 3. Nest pgd.include() arbitrarily deep and serialize straight in PostgreSQL via pool.json().
     async with pool.trace() as tr_json:
         payload = await pool.json(
-            pgd.select(Booking)
-            .columns(Booking.reference_code)
-            .order_by(Booking.reference_code.asc())
+            pgd.select(Region)
+            .include(
+                pgd.include(Dormitory, alias="dormitories", order_by=Dormitory.code.asc()).include(
+                    pgd.include(Booking, alias="bookings", order_by=Booking.reference_code.asc())
+                )
+            )
+            .order_by(Region.code.asc())
+            .into(RegionPortfolio)
         )
-    print(f"pool.json ({tr_json.rtts} RTT): {payload.decode()}")
-    # => pool.json (1 RTT): [{"reference_code":"FN-NH-001"}, {"reference_code":"FN-NH-002"}]
+    tree = json.loads(payload)
+    dorm_json = tree[0]["dormitories"][0]
+    refs = [b["reference_code"] for b in dorm_json["bookings"]]
+    print(f"pool.json ({tr_json.rtts} RTT): {tree[0]['code']} -> {dorm_json['code']} ({refs})")
+    # => pool.json (1 RTT): IBE -> LIS (['FN-NH-001', 'FN-NH-002'])
 ```
 <!-- /dorm:code -->
 
@@ -132,8 +140,12 @@ BOOKING_QUERY = (
     .join(LeadGuest, via=Booking.primary_guest_id)
     .left_join(RoomAssignment)
     .left_join(Room, via=RoomAssignment.room_id)
-    .include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc())
-    .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+    .include(
+        pgd.include(
+            Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc()
+        )
+    )
+    .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc()))
     .order_by(Booking.reference_code.asc())
 )
 ```
@@ -219,12 +231,40 @@ ORDER BY _pgd_inc_base._c1 ASC;
 -- → 2 rows
 
 -- ── round trip 4 ──
-SELECT coalesce(json_agg(row_to_json(_pgdorm_j)), '[]'::json)
-FROM (
-  SELECT reference_code
-  FROM desk.booking
-  ORDER BY reference_code ASC
-) AS _pgdorm_j;
+WITH _p AS MATERIALIZED (
+  SELECT code AS _c0, region_id AS _c1
+  FROM core.region
+),
+_c0_r AS MATERIALIZED (
+  SELECT dormitory.region_id AS _pk0, dormitory.code AS _s0, dormitory.dormitory_id AS _x1
+  FROM core.dormitory AS dormitory
+  WHERE dormitory.region_id = ANY (ARRAY (
+    SELECT _p._c1
+    FROM _p
+  ))
+),
+_c0_0_r AS MATERIALIZED (
+  SELECT booking.dormitory_id AS _pk0, booking.reference_code AS _s0
+  FROM desk.booking AS booking
+  WHERE booking.dormitory_id = ANY (ARRAY (
+    SELECT DISTINCT _c0_r._x1
+    FROM _c0_r
+  ))
+),
+_c0_0_a AS (
+  SELECT _c0_0_r._pk0 AS _k0, json_agg(json_build_object('reference_code', _c0_0_r._s0) ORDER BY _c0_0_r._s0 ASC) AS items
+  FROM _c0_0_r
+  GROUP BY _c0_0_r._pk0
+),
+_c0_a AS (
+  SELECT _c0_r._pk0 AS _k0, json_agg(json_build_object('code', _c0_r._s0, 'bookings', coalesce(_c0_0_a.items, '[]'::json)) ORDER BY _c0_r._s0 ASC) AS items
+  FROM _c0_r
+  LEFT JOIN _c0_0_a ON _c0_0_a._k0 = _c0_r._x1
+  GROUP BY _c0_r._pk0
+)
+SELECT coalesce(json_agg(json_build_object('code', _p._c0, 'dormitories', coalesce(_c0_a.items, '[]'::json)) ORDER BY _p._c0 ASC), '[]'::json)
+FROM _p
+LEFT JOIN _c0_a ON _c0_a._k0 = _p._c1;
 -- → 1 row
 ```
 

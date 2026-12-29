@@ -15,11 +15,49 @@
 ## 1. Guard shift handover edits with `xmin` optimistic locking & HTTP `If-Match`
 
 <!-- dorm:code cookbook_optimistic_concurrency_and_algebra#patch_note_if_match -->
+```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · patch_note_if_match"
+async def patch_note_if_match(
+    pool: pgd.Pool, note_id: int, message: str, *, if_match: str
+) -> tuple[int, FrontDeskNote | None]:
+    # HTTP PATCH handler: forward client If-Match as version=; 409 on conflict, 404 when absent.
+    seen = int(if_match.strip('"'))
+    try:
+        saved = await pool.update(note_id, pgd.Patch(FrontDeskNote, message=message), version=seen)
+    except pgd.errors.OptimisticLockError:
+        return 409, None
+    except pgd.errors.NoResultError:
+        return 404, None
+    return 200, saved
+```
 <!-- /dorm:code -->
 
 <!-- dorm:code cookbook_optimistic_concurrency_and_algebra#allocate_note_with_xmin_lock -->
-```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · allocate_note_with_xmin_lock" hl_lines="18 25"
+```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · allocate_note_with_xmin_lock" hl_lines="19 25"
 async def allocate_note_with_xmin_lock(pool: pgd.Pool, note_id: int) -> None:
+    # Read the shift handover note's PostgreSQL system xmin token to emit an HTTP ETag.
+    _, initial_xmin = await pool.one(
+        pgd.select(FrontDeskNote)
+        .columns(FrontDeskNote.front_desk_note_id, pgd.xmin(FrontDeskNote))
+        .where(FrontDeskNote.front_desk_note_id == note_id)
+    )
+    etag = f'"{initial_xmin}"'
+
+    # Clerk A saves via PATCH + If-Match; pgdorm checks WHERE pk = $1 AND xmin = $2 in 1 RTT.
+    status_a, updated = await patch_note_if_match(
+        pool,
+        note_id,
+        "Allocated 101 to Jumbo; 102 ready for check-in",
+        if_match=etag,
+    )
+    assert status_a == 200 and updated is not None
+    print(f"clerk A saved: {updated.message!r} (xmin advanced={updated.xmin != initial_xmin})")
+    # => clerk A saved: 'Allocated 101 to Jumbo; 102 ready for check-in' (xmin advanced=True)
+
+    # Clerk B submits the stale If-Match ETag and receives HTTP 409 (OptimisticLockError).
+    status_b, _ = await patch_note_if_match(pool, note_id, "Stale overwrite", if_match=etag)
+    assert status_b == 409
+    print("clerk B blocked: OptimisticLockError (stale xmin)")
+    # => clerk B blocked: OptimisticLockError (stale xmin)
 ```
 <!-- /dorm:code -->
 
@@ -169,15 +207,16 @@ async def summarize_and_rank_fleet(pool: pgd.Pool) -> None:
 
 ```sql
 -- ── round trip 1 ──
-SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
+SELECT front_desk_note_id, xmin
 FROM ops.front_desk_note
 WHERE front_desk_note_id = $1;
 -- → 1 row
 
 -- ── round trip 2 ──
-SELECT front_desk_note_id, xmin
-FROM ops.front_desk_note
-WHERE front_desk_note_id = $1;
+UPDATE ops.front_desk_note
+SET message = $1
+WHERE front_desk_note_id = $2 AND xmin = $3
+RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
 -- → 1 row
 
 -- ── round trip 3 ──
@@ -185,13 +224,14 @@ UPDATE ops.front_desk_note
 SET message = $1
 WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
--- → 1 row
 
 -- ── round trip 4 ──
-UPDATE ops.front_desk_note
-SET message = $1
-WHERE front_desk_note_id = $2 AND xmin = $3
-RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin;
+SELECT EXISTS (
+  SELECT 1
+  FROM ops.front_desk_note
+  WHERE front_desk_note.front_desk_note_id = $1
+);
+-- → 1 row
 
 -- ── round trip 5 · 6 statements pipelined ──
 SELECT number

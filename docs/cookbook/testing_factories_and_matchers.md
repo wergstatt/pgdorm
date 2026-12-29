@@ -41,8 +41,12 @@ def active_folios_query(dormitory_id: int) -> Select[BookingFolio]:
         .join(LeadGuest, via=Booking.primary_guest_id)
         .left_join(RoomAssignment)
         .left_join(Room, via=RoomAssignment.room_id)
-        .include(Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc())
-        .include(Payment, alias="payments", order_by=Payment.payment_id.asc())
+        .include(
+            pgd.include(
+                Guest, through=BookingGuest, alias="companions", order_by=Guest.first_name.asc()
+            )
+        )
+        .include(pgd.include(Payment, alias="payments", order_by=Payment.payment_id.asc()))
         .where(
             (Booking.dormitory_id == dormitory_id)
             & (Booking.booking_status_type_id != BookingStatus.CANCELLED)

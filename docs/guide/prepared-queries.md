@@ -258,7 +258,9 @@ async def query_ergonomics_examples(pool: pgd.Pool, guest_id: int) -> list[Guest
     q = (
         pgd.select(Guest)
         .columns(Guest.guest_id, Guest.species_type_id)
-        .include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        .include(
+            pgd.include(GuestReview, alias="reviews", order_by=(GuestReview.guest_review_id.asc(),))
+        )
         .where(Guest.guest_id == guest_id)
         .into(GuestSpeciesReviewsDto)
     )

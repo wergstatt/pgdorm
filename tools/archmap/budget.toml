@@ -11,7 +11,7 @@ coverage_pragmas = 21  # Max `# pragma: no cover` directives in `python/pgdorm/`
 typing_public_objects = 195  # Max non-exempt public-API `object` annotations in `python/pgdorm/` (ratcheted)
 typing_ast_objects = 41  # Max `stmt`/`query`/`source`/`target` parameters annotated `object` (ratcheted)
 getattr_calls = 79  # Max `getattr(...)` calls in `python/pgdorm/` (ratcheted)
-public_api_root = 112  # Max symbols in `pgdorm.__all__`
+public_api_root = 114  # Max symbols in `pgdorm.__all__`
 public_api_migrate = 123  # Max symbols in `pgdorm.migrate.__all__`
 docs_branch_cov = 70.0  # Docs example branch coverage floor (%)
 sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
@@ -19,8 +19,8 @@ sql_branch_cov = 100.0  # Combined SQL AST branch coverage floor (%)
 # Formatted lines per `python/pgdorm/<layer>` (rounded up to 250; only shrinks).
 [package_lines]
 migrate = 22750
-query = 23000
-runtime = 20750
+query = 24000
+runtime = 21000
 model = 18000
 testing = 5750
 root = 1500

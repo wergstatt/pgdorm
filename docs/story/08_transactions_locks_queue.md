@@ -194,7 +194,7 @@ async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> No
 When two clerks edit the same `FrontDeskNote` over an HTTP form (where you cannot hold a `FOR UPDATE` row lock across user think-time), declare `optimistic_lock=True` on the table and update with `pool.update(row, patch)` (or by primary key with `pool.update(note_id, patch, version=seen)`). `pgdorm` hydrates PostgreSQL's built-in `xmin` transaction-ID system column automatically and checks `WHERE pk = $1 AND xmin = $2` in **1 RTT** — zero manual `version` column needed:
 
 <!-- dorm:code transactions_locks_queue#optimistic_locking_with_xmin -->
-```python title="examples/transactions_locks_queue.py · optimistic_locking_with_xmin" hl_lines="40"
+```python title="examples/transactions_locks_queue.py · optimistic_locking_with_xmin" hl_lines="38"
 async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Room) -> None:
     # optimistic_lock=True hydrates PostgreSQL's built-in `xmin` system column (zero version col).
     note = await pool.one(
@@ -217,20 +217,18 @@ async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Ro
         h_maya = pipe.add(note_q)
     oskar_copy = h_oskar.one()
     maya_stale = h_maya.one()
-    await pool.update_versioned(
-        oskar_copy, pgd.Patch(FrontDeskNote, message="Extra peanuts + fresh hay")
-    )
+    await pool.update(oskar_copy, pgd.Patch(FrontDeskNote, message="Extra peanuts + fresh hay"))
 
     # Maya's stale `xmin` is rejected cleanly with OptimisticLockError instead of clobbering Oskar.
     try:
-        await pool.update_versioned(maya_stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
+        await pool.update(maya_stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
     except pgd.errors.OptimisticLockError:
         fresh = await pool.one(
             pgd.select(FrontDeskNote).where(
                 FrontDeskNote.front_desk_note_id == note.front_desk_note_id
             )
         )
-        merged = await pool.update_versioned(
+        merged = await pool.update(
             fresh, pgd.Patch(FrontDeskNote, message=f"{fresh.message}; quiet floor")
         )
         print(f"optimistic retry succeeded: {merged.message}")

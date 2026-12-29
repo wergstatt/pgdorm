@@ -476,7 +476,7 @@
 /cookbook/optimistic_concurrency_and_algebra/
 /cookbook/optimistic_concurrency_and_algebra/#optimistic-concurrency-relational-set-algebra
 /cookbook/optimistic_concurrency_and_algebra/#architecture-at-a-glance
-/cookbook/optimistic_concurrency_and_algebra/#1-guard-shift-handover-edits-with-xmin-optimistic-locking
+/cookbook/optimistic_concurrency_and_algebra/#1-guard-shift-handover-edits-with-xmin-optimistic-locking-http-if-match
 /cookbook/optimistic_concurrency_and_algebra/#2-screen-candidate-rooms-with-relational-set-algebra-in-1-rtt
 /cookbook/optimistic_concurrency_and_algebra/#3-summarize-fleet-readiness-and-rank-capacity-bounds-in-1-rtt
 /cookbook/optimistic_concurrency_and_algebra/#live-wire-transcript
@@ -822,6 +822,8 @@
 /reference/queries-and-dml/#select_expr
 /reference/queries-and-dml/#unnest
 /reference/queries-and-dml/#select_1
+/reference/queries-and-dml/#include
+/reference/queries-and-dml/#includebuilder
 /reference/queries-and-dml/#insert-update-delete-merge
 /reference/queries-and-dml/#insert
 /reference/queries-and-dml/#insert_1
@@ -874,6 +876,7 @@
 /reference/queries-and-dml/#subquery
 /reference/queries-and-dml/#exists
 /reference/queries-and-dml/#not_exists
+/reference/queries-and-dml/#has
 /reference/queries-and-dml/#in_subquery
 /reference/queries-and-dml/#not_in_subquery
 /reference/queries-and-dml/#compilation-preparation-execution-contracts
@@ -915,6 +918,9 @@
 /reference/expressions-and-functions/#nullif
 /reference/expressions-and-functions/#greatest
 /reference/expressions-and-functions/#least
+/reference/expressions-and-functions/#lower
+/reference/expressions-and-functions/#upper
+/reference/expressions-and-functions/#round
 /reference/expressions-and-functions/#aggregates-grouping-sets
 /reference/expressions-and-functions/#count
 /reference/expressions-and-functions/#sum
@@ -938,10 +944,12 @@
 /reference/expressions-and-functions/#dense_rank
 /reference/expressions-and-functions/#percent_rank
 /reference/expressions-and-functions/#cume_dist
+/reference/expressions-and-functions/#ntile
 /reference/expressions-and-functions/#lag
 /reference/expressions-and-functions/#lead
 /reference/expressions-and-functions/#first_value
 /reference/expressions-and-functions/#last_value
+/reference/expressions-and-functions/#nth_value
 /reference/expressions-and-functions/#windowframe
 /reference/expressions-and-functions/#frameunits
 /reference/expressions-and-functions/#framebound

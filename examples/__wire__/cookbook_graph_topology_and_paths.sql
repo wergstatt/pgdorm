@@ -243,15 +243,15 @@ FROM raw_edges
 INSERT INTO pg_temp.sv_pair_edge (edge_seq, src_id, dst_id)
 SELECT edge_seq, src_id, dst_id
 FROM pg_temp.sv_raw_edge
-WHERE NOT (EXISTS (
+WHERE NOT EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = sv_raw_edge.src_id
-)) AND NOT (EXISTS (
+) AND NOT EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = sv_raw_edge.dst_id
-))
+)
 
 -- flush · 1 RTT
 -- [1]
@@ -265,11 +265,11 @@ CREATE TEMP TABLE IF NOT EXISTS sv_parent (
 INSERT INTO pg_temp.sv_parent (node_id, parent_id)
 SELECT pipe_junction_id, pipe_junction_id
 FROM ops.pipe_junction
-WHERE NOT (EXISTS (
+WHERE NOT EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
-))
+)
 -- [3]
 TRUNCATE TABLE pg_temp.sv_hook
 -- [4] → 6 affected
@@ -415,15 +415,15 @@ FROM raw_edges
 INSERT INTO pg_temp.sv_pair_edge (edge_seq, src_id, dst_id)
 SELECT edge_seq, src_id, dst_id
 FROM pg_temp.sv_raw_edge
-WHERE NOT (EXISTS (
+WHERE NOT EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = sv_raw_edge.src_id
-)) AND NOT (EXISTS (
+) AND NOT EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = sv_raw_edge.dst_id
-))
+)
 
 -- flush · 1 RTT
 -- [1]
@@ -437,11 +437,11 @@ CREATE TEMP TABLE IF NOT EXISTS sv_parent (
 INSERT INTO pg_temp.sv_parent (node_id, parent_id)
 SELECT pipe_junction_id, pipe_junction_id
 FROM ops.pipe_junction
-WHERE NOT (EXISTS (
+WHERE NOT EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
-))
+)
 -- [3]
 TRUNCATE TABLE pg_temp.sv_hook
 -- [4] → 13 affected
@@ -643,15 +643,15 @@ FROM raw_edges
 INSERT INTO pg_temp.sv_pair_edge (edge_seq, src_id, dst_id)
 SELECT edge_seq, src_id, dst_id
 FROM pg_temp.sv_raw_edge
-WHERE NOT (EXISTS (
+WHERE NOT EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = sv_raw_edge.src_id
-)) AND NOT (EXISTS (
+) AND NOT EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = sv_raw_edge.dst_id
-))
+)
 
 -- flush · 1 RTT
 -- [1]
@@ -665,11 +665,11 @@ CREATE TEMP TABLE IF NOT EXISTS sv_parent (
 INSERT INTO pg_temp.sv_parent (node_id, parent_id)
 SELECT pipe_junction_id, pipe_junction_id
 FROM ops.pipe_junction
-WHERE NOT (EXISTS (
+WHERE NOT EXISTS (
   SELECT 1
   FROM pg_temp.sv_barrier
   WHERE sv_barrier.node_id = pipe_junction.pipe_junction_id
-))
+)
 -- [3]
 TRUNCATE TABLE pg_temp.sv_hook
 -- [4] → 13 affected

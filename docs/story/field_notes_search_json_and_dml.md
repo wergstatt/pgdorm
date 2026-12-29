@@ -53,13 +53,15 @@ async def full_text_search(pool: pgd.Pool) -> None:
 Model structured attributes as normalized relational child tables (`GuestReview` → `GuestReviewTag`) instead of untyped JSONB bags, then hydrate each review with its sorted tag list in **1 RTT** via `Select.include(...).into(...)`:
 
 <!-- dorm:code fts_jsonpath_and_dml#relational_review_tags -->
-```python title="examples/fts_jsonpath_and_dml.py · relational_review_tags" hl_lines="14"
+```python title="examples/fts_jsonpath_and_dml.py · relational_review_tags" hl_lines="16"
 async def relational_review_tags(pool: pgd.Pool) -> None:
     # Load 1:N GuestReviewTag rows nested under GuestReview in 1 RTT via Select.include().
     async with pool.trace() as tr:
         reviews = await pool.all(
             pgd.select(GuestReview)
-            .include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
+            .include(
+                pgd.include(GuestReviewTag, alias="tags", order_by=(GuestReviewTag.tag.asc(),))
+            )
             .where(GuestReview.score >= Decimal("80.00"))
             .order_by(GuestReview.guest_review_id.asc())
             .into(TaggedReview)

@@ -1,7 +1,7 @@
 # Who's Actually Checked In? (Semi-Joins & Anti-Joins)
 
 <!-- dorm:hero -->
-**Queries, Joins & Hydration** · 🕛 Post-Launch · 18:45 · ⏱ 4 min read · 🥜🥜🥜◌◌
+**Queries, Joins & Hydration** · 🕛 Post-Launch · 18:45 · ⏱ 5 min read · 🥜🥜🥜◌◌
 
 `Select.semi_join()` · `Select.anti_join()` · `NULL-safe NOT EXISTS` · `Self-join Table.alias()` · `EXPLAIN Anti Join`
 
@@ -26,10 +26,10 @@ When you only care whether a matching row exists in another table (and don't wan
 Under the hood, `semi_join(Child, where=c)` is simply query-level shorthand for `.where(pgd.has(Self, Child, where=c))`, and `anti_join(Child, where=c)` is shorthand for `.where(~pgd.has(Self, Child, where=c))`. Both lower through the exact same `EXISTS` expression compiler and enforce the same FK index checks. Reach for `pgd.has(Parent, Child, *, where=None, via=None)` directly whenever you need an existential check inside `OR` (`pgd.has(...) | ...`), negated with `~`, nested across two levels (`pgd.has(A, B, where=pgd.has(B, C))`), projected in `.columns(...)`, or inside `pgd.update(...).where(...)` / `pgd.delete(...).where(...)`.
 
 <!-- dorm:code semi_and_anti_joins#query_semi_and_anti_joins -->
-```python title="examples/semi_and_anti_joins.py · query_semi_and_anti_joins" hl_lines="19 21 23 29"
+```python title="examples/semi_and_anti_joins.py · query_semi_and_anti_joins" hl_lines="21 23 25 31"
 async def query_semi_and_anti_joins(pool: pgd.Pool) -> None:
     # 1. semi_join: Dumbo appears once even with two checked-in bookings (no DISTINCT hack).
-    # 2. anti_join: guests who have zero bookings at all.
+    # 2. ~pgd.has(): composable NOT EXISTS expression (anti_join is shorthand for where(~has(...))).
     # 3. Self anti_join with Table.alias(): leaf regions with no children (NULL-safe).
     child_region = Region.alias("child_region")
     async with pool.pipeline() as pipe:
@@ -38,7 +38,9 @@ async def query_semi_and_anti_joins(pool: pgd.Pool) -> None:
             .semi_join(Booking, where=Booking.booking_status_type_id == BookingStatus.CHECKED_IN)
             .order_by(Guest.first_name.asc())
         )
-        h_unbooked = pipe.add(pgd.select(Guest).anti_join(Booking).order_by(Guest.first_name.asc()))
+        h_unbooked = pipe.add(
+            pgd.select(Guest).where(~pgd.has(Guest, Booking)).order_by(Guest.first_name.asc())
+        )
         h_leaves = pipe.add(
             pgd.select(Region)
             .anti_join(child_region, via=child_region.parent_region_id)

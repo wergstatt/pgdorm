@@ -113,10 +113,10 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `runtime._pool` | 8 | `runtime._exec`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 1 | 0.88 |
 | `runtime._exec` | 23 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 2 | 0.78 |
 | `runtime._sql_cov` | 9 | `runtime._primitives`, `query`, `query._internal`, `model`, `enums` | 2 | 0.71 |
-| `runtime._primitives` | 24 | `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.56 |
+| `runtime._primitives` | 25 | `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.56 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses` | 12 | 0.20 |
 | `query._internal` | 1 | `query._compile`, `query._clauses` | 7 | 0.22 |
-| `query._compile` | 40 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |
+| `query._compile` | 41 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |
 | `query._ast` | 18 | `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.67 |
 | `query._clauses` | 10 | `model`, `enums`, `_compat` | 4 | 0.43 |
 | `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr` | 16 | 0.20 |
@@ -127,7 +127,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `enums` | 1 | — | 18 | 0.00 |
 | `_compat` | 1 | — | 11 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (136), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (48), `pgdorm.query._internal` (48), `pgdorm.query._clauses` (46).
+**Most imported from other packages:** `pgdorm.model` (137), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (48), `pgdorm.query._internal` (48), `pgdorm.query._clauses` (47).
 
 **Widest importers:** `pgdorm.migrate._plan` (25), `pgdorm.model._expr` (21), `pgdorm.migrate._plan._diff` (18), `pgdorm.query._compile` (18), `pgdorm.runtime._primitives` (18).
 <!-- /dorm:arch -->
@@ -180,9 +180,9 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
 <!-- dorm:arch budget -->
 - **Parameter count:** 0 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 195, `pgdorm.__all__` ≤ 112, `pgdorm.migrate.__all__` ≤ 123.
+- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 195, `pgdorm.__all__` ≤ 114, `pgdorm.migrate.__all__` ≤ 123.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%.
-- **Package line caps (`[package_lines]`):** `migrate` ≤ 22,750, `query` ≤ 23,000, `runtime` ≤ 20,750, `model` ≤ 18,000, `testing` ≤ 5,750, `root` ≤ 1,500 (total cap 91,750 lines).
+- **Package line caps (`[package_lines]`):** `migrate` ≤ 22,750, `query` ≤ 24,000, `runtime` ≤ 21,000, `model` ≤ 18,000, `testing` ≤ 5,750, `root` ≤ 1,500 (total cap 93,000 lines).
 
 <details markdown="1">
 <summary>Grandfathered functions (parameter-count caps)</summary>

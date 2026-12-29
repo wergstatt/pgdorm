@@ -74,7 +74,7 @@ async def seed_occupancy_schedule(
 ## 2. Run the 1-RTT window & percentile analytics
 
 <!-- dorm:code cookbook_occupancy_gaps_and_windows#run_occupancy_analytics -->
-```python title="examples/cookbook_occupancy_gaps_and_windows.py · run_occupancy_analytics" hl_lines="48 53 54 55 56 67"
+```python title="examples/cookbook_occupancy_gaps_and_windows.py · run_occupancy_analytics" hl_lines="65 70 71 72 73 84"
 async def run_occupancy_analytics(pool: pgd.Pool) -> None:
     # 1. Single 1-RTT query: lag/lead gap detection, dense_rank, RANGE BETWEEN & coalesce/nullif.
     stay_start = pgd.func("lower", RoomAssignment.stay, returns=date)
@@ -99,31 +99,48 @@ async def run_occupancy_analytics(pool: pgd.Pool) -> None:
         )
         .alias("cum_rev")
     )
-    safe_ratio = pgd.fn.coalesce(
-        Charge.amount / pgd.fn.nullif((stay_end - stay_start).cast(Decimal), Decimal(0)),
-        Decimal("0.00"),
+    safe_ratio = pgd.fn.round(
+        pgd.fn.coalesce(
+            Charge.amount / pgd.fn.nullif((stay_end - stay_start).cast(Decimal), Decimal(0)),
+            Decimal("0.00"),
+        ),
+        2,
     ).alias("per_night")
+    full_frame = pgd.fn.rows_between(
+        pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
+        pgd.enums.FrameBoundKind.UNBOUNDED_FOLLOWING,
+    )
+    tier_bucket = pgd.fn.ntile(2).over(order_by=Charge.amount.asc()).alias("tier")
+    second_ref = (
+        pgd.fn.nth_value(Booking.reference_code, 2)
+        .over(order_by=stay_start.asc(), frame=full_frame)
+        .alias("second_ref")
+    )
 
     win_q = (
         pgd.select(RoomAssignment)
         .join(Booking, require_using=True)
         .join(Charge, require_using=True)
         .columns(
-            Booking.reference_code,
+            pgd.fn.upper(Booking.reference_code).alias("reference_code"),
             gap_days,
             next_start.alias("next_in"),
             rev_rank,
             cum_rev,
             safe_ratio,
+            pgd.fn.lower(Booking.reference_code).alias("ref_lo"),
+            tier_bucket,
+            second_ref,
         )
         .order_by(stay_start.asc())
     )
     async with pool.trace() as tr:
         rows = await pool.all(win_q)
     assert tr.rtts == 1
+    assert rows[0][6] == "gap-001" and rows[0][7] in (1, 2) and rows[0][8] == "GAP-002"
     print(f"occupancy timeline ({tr.rtts} RTT):")
     # => occupancy timeline (1 RTT):
-    for ref, gap, next_in, rnk, cum, per_night in rows:
+    for ref, gap, next_in, rnk, cum, per_night, _, _, _ in rows:
         print(
             f"  {ref}: gap={gap}d next={next_in} rank={rnk} cum=EUR {cum} nightly={per_night:.0f}"
         )
@@ -155,7 +172,7 @@ async def run_occupancy_analytics(pool: pgd.Pool) -> None:
 
 ```sql
 -- ── round trip 1 ──
-SELECT booking.reference_code, coalesce(lower(room_assignment.stay) - lag(upper(room_assignment.stay)) OVER (PARTITION BY room_assignment.room_id ORDER BY lower(room_assignment.stay) ASC), $1) AS gap_days, lead(lower(room_assignment.stay)) OVER (PARTITION BY room_assignment.room_id ORDER BY lower(room_assignment.stay) ASC) AS next_in, dense_rank() OVER (ORDER BY charge.amount DESC) AS rev_rank, sum(charge.amount) OVER (PARTITION BY room_assignment.room_id ORDER BY lower(room_assignment.stay) ASC RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cum_rev, coalesce(charge.amount / nullif(cast(upper(room_assignment.stay) - lower(room_assignment.stay) AS NUMERIC), $2), $3) AS per_night
+SELECT upper(booking.reference_code) AS reference_code, coalesce(lower(room_assignment.stay) - lag(upper(room_assignment.stay)) OVER (PARTITION BY room_assignment.room_id ORDER BY lower(room_assignment.stay) ASC), $1) AS gap_days, lead(lower(room_assignment.stay)) OVER (PARTITION BY room_assignment.room_id ORDER BY lower(room_assignment.stay) ASC) AS next_in, dense_rank() OVER (ORDER BY charge.amount DESC) AS rev_rank, sum(charge.amount) OVER (PARTITION BY room_assignment.room_id ORDER BY lower(room_assignment.stay) ASC RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cum_rev, round(coalesce(charge.amount / nullif(cast(upper(room_assignment.stay) - lower(room_assignment.stay) AS NUMERIC), $2), $3), $4) AS per_night, lower(booking.reference_code) AS ref_lo, ntile($5) OVER (ORDER BY charge.amount ASC) AS tier, nth_value(booking.reference_code, $6) OVER (ORDER BY lower(room_assignment.stay) ASC ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS second_ref
 FROM desk.room_assignment
 JOIN desk.booking USING (booking_id)
 JOIN desk.charge USING (booking_id)
