@@ -263,3 +263,90 @@ async def test_listen_typed_payloads_shutdown_and_auto_reconnect(
     finally:
         proxy.close()
         await proxy.wait_closed()
+
+
+async def test_listen_dynamic_subscribe_across_drop_and_reconnect(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    if pg_info.pgbouncer:
+        return
+
+    from urllib.parse import urlsplit, urlunsplit
+
+    ch_a = pgd.Channel(f"reconn_dyn_a_{pg_db.schema}")
+    ch_b = pgd.Channel(f"reconn_dyn_b_{pg_db.schema}")
+    active_writers: list[asyncio.StreamWriter] = []
+    relay_connected = asyncio.Event()
+
+    async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while chunk := await reader.read(65536):
+                writer.write(chunk)
+                await writer.drain()
+        except OSError:
+            pass
+        finally:
+            writer.close()
+
+    async def _relay(c_reader: asyncio.StreamReader, c_writer: asyncio.StreamWriter) -> None:
+        u_reader, u_writer = await asyncio.open_connection(pg_info.host, pg_info.port)
+        active_writers.extend((c_writer, u_writer))
+        relay_connected.set()
+        await asyncio.gather(_pipe(c_reader, u_writer), _pipe(u_reader, c_writer))
+
+    proxy = await asyncio.start_server(_relay, "127.0.0.1", 0)
+    proxy_port = proxy.sockets[0].getsockname()[1]
+    parts = urlsplit(pg_db.dsn)
+    proxy_dsn = urlunsplit(
+        (
+            parts.scheme,
+            f"{pg_info.user}:{pg_info.password}@127.0.0.1:{proxy_port}",
+            parts.path,
+            parts.query,
+            parts.fragment,
+        )
+    )
+    try:
+        async with (
+            await pgd.Pool.connect(
+                proxy_dsn, max_size=2, pool_mode=pgd.enums.PoolMode.DIRECT
+            ) as rpool,
+            rpool.listen(ch_a, auto_reconnect=True) as listener,
+        ):
+            await pg_db.notify(ch_a, "1")
+            first = await listener.recv(timeout=2.0)
+            assert first is not None
+            assert (first.channel, first.payload) == (ch_a.name, "1")
+
+            # Drop the listener connection before dynamically subscribing to ch_b.
+            relay_connected.clear()
+            for w in active_writers:
+                w.close()
+            active_writers.clear()
+            await asyncio.sleep(0.05)
+
+            with pytest.raises(pgd.errors.PgdormError):
+                await listener.listen(ch_b)
+
+            # Receiving triggers reconnect and re-subscribes both ch_a and ch_b.
+            recv_task = asyncio.create_task(listener.recv(timeout=8.0))
+            await asyncio.wait_for(relay_connected.wait(), timeout=5.0)
+            while not recv_task.done():
+                await pg_db.notify(ch_b, "2")
+                await asyncio.sleep(0.05)
+            second = await recv_task
+            assert second is not None
+            assert (second.channel, second.payload) == (ch_b.name, "2")
+            assert second.reconnected is True
+
+            while (extra := await listener.recv(timeout=0.05)) is not None:
+                assert (extra.channel, extra.payload) == (ch_b.name, "2")
+
+            await pg_db.notify(ch_a, "3")
+            third = await listener.recv(timeout=2.0)
+            assert third is not None
+            assert (third.channel, third.payload) == (ch_a.name, "3")
+    finally:
+        proxy.close()
+        await proxy.wait_closed()

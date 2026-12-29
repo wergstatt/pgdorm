@@ -36,8 +36,8 @@ class Listener[T = str]:
 
     async def listen(self, channel: Channel[T]) -> None:
         require_channel(channel, method="Listener.listen")
-        await self._raw.listen(channel.name)
         self._decoders[channel.name] = channel.build_decoder()
+        await self._raw.listen(channel.name)
 
     async def unlisten(self, channel: Channel[T]) -> None:
         require_channel(channel, method="Listener.unlisten")
