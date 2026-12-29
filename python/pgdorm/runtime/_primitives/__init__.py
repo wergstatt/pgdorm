@@ -50,6 +50,7 @@ from pgdorm.runtime._primitives._errors import RetryablePgError as RetryablePgEr
 from pgdorm.runtime._primitives._errors import (
     SerializationFailureError as SerializationFailureError,
 )
+from pgdorm.runtime._primitives._errors import StreamInterruptedError as StreamInterruptedError
 from pgdorm.runtime._primitives._errors import SubtransactionLimitError as SubtransactionLimitError
 from pgdorm.runtime._primitives._errors import TooManyRequestsError as TooManyRequestsError
 from pgdorm.runtime._primitives._errors import TransactionTimeoutError as TransactionTimeoutError

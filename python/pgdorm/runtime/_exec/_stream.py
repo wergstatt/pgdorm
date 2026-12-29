@@ -20,6 +20,7 @@ from pgdorm.runtime._primitives import (
     PgConnection,
     PgWireError,
     PoolEngine,
+    StreamInterruptedError,
     WireStmt,
     reraise_wire_error,
     stream_query_batches,
@@ -28,9 +29,9 @@ from pgdorm.runtime._primitives import (
 
 
 class RowStream[RetT]:
-    """Server-side portal row-batch async iterator returned by `Pool.stream(...)`."""
+    """Server-side portal row-batch async iterator from `Pool.stream()` or `tx.stream()`."""
 
-    __slots__ = ("_gen", "_on_del")
+    __slots__ = ("_gen", "_interrupted", "_on_del")
 
     def __init__(
         self,
@@ -39,13 +40,27 @@ class RowStream[RetT]:
         on_del: list[object] | None = None,
     ) -> None:
         self._gen = gen
+        self._interrupted = False
         self._on_del = on_del
 
     def __aiter__(self) -> Self:
         return self
 
     async def __anext__(self) -> list[RetT]:
-        return await self._gen.__anext__()
+        try:
+            return await self._gen.__anext__()
+        except StopAsyncIteration:
+            if self._interrupted:
+                raise StreamInterruptedError(
+                    "Transaction stream ended early because another statement ran on the same "
+                    "transaction; use a separate connection or keyset pagination when running "
+                    "statements while iterating."
+                ) from None
+            raise
+
+    async def interrupt(self) -> None:
+        self._interrupted = True
+        await self.aclose()
 
     async def aclose(self) -> None:
         try:

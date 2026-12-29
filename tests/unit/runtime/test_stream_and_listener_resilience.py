@@ -246,6 +246,9 @@ async def test_tx_stream_drains_prior_stream_and_marks_aborted_on_cancel() -> No
     with pytest.raises(StopAsyncIteration):
         await anext(s2)
     assert tx._active_stream is None
+    # Continuing the preempted outer stream fails loudly with StreamInterruptedError.
+    with pytest.raises(pgd.errors.StreamInterruptedError, match="ended early"):
+        await anext(s1)
 
     # CancelledError inside tx.stream() marks tx aborted & poisons conn.
     cur_cancel = _FakeStreamCursor([(1,)], exc_at_index=(0, asyncio.CancelledError()))

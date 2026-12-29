@@ -1040,6 +1040,7 @@
 /reference/errors-and-linters/#adminshutdownerror
 /reference/errors-and-linters/#toomanyrequestserror
 /reference/errors-and-linters/#subtransactionlimiterror
+/reference/errors-and-linters/#streaminterruptederror
 /reference/errors-and-linters/#infailedsqltransactionerror
 /reference/errors-and-linters/#wiretimeouterror
 /reference/errors-and-linters/#transactiontimeouterror

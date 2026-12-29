@@ -415,6 +415,10 @@ class SubtransactionLimitError(PgdormError, RuntimeError):
     """Raised when nested savepoints exceed TxOptions.max_savepoints."""
 
 
+class StreamInterruptedError(PgdormError, RuntimeError):
+    """Raised when an active tx.stream() is closed early by another statement on the same tx."""
+
+
 class TooManyRequestsError(PgdormError, RuntimeError):
     """Raised when waiters exceed PoolConfig.max_waiting."""
 

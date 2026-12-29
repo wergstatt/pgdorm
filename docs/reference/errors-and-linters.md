@@ -28,6 +28,7 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md) for 
 | `OnCommitError` | `PgdormError`, `ExceptionGroup` | One or more `tx.on_commit(...)` hooks failed after commit | No (DB commit already succeeded) |
 | `TooManyRequestsError` | `PgdormError`, `RuntimeError` | Pool wait queue full (`max_waiting`) | Backoff & retry |
 | `SubtransactionLimitError` | `PgdormError`, `RuntimeError` | Client/runtime savepoint guard (`max_savepoints`) | No |
+| `StreamInterruptedError` | `PgdormError`, `RuntimeError` | Active `tx.stream()` closed early by another statement on the same tx | No |
 
 ---
 
@@ -218,6 +219,13 @@ Inherits from `PgdormError` and `RuntimeError`. Raised when the connection pool 
 <!-- /dorm:sig -->
 
 Inherits from `PgdormError` and `RuntimeError`. Raised when a transaction exceeds `max_savepoints` (default `64`), protecting PostgreSQL from subtransaction overflow (`SubtransControlLock` contention).
+
+### `StreamInterruptedError` {#StreamInterruptedError}
+
+<!-- dorm:sig pgdorm.errors:StreamInterruptedError -->
+<!-- /dorm:sig -->
+
+Inherits from `PgdormError` and `RuntimeError`. Raised when an active `tx.stream(...)` iterator is preempted by another statement on the same transaction (query, write, pipeline, savepoint, or second stream) and the caller continues iterating; use a separate connection (such as `pool.stream(...)` alongside writes on `pool`) or keyset pagination (`seek_after(...)`) instead. Leaving the loop early with `break` and then using the transaction does not raise.
 
 ### `InFailedSqlTransactionError` {#InFailedSqlTransactionError}
 

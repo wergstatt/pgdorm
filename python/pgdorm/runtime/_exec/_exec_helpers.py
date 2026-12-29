@@ -39,6 +39,11 @@ class _HasAclose(Protocol):
     def aclose(self) -> Awaitable[object]: ...
 
 
+@runtime_checkable
+class _InterruptibleStream(Protocol):
+    def interrupt(self) -> Awaitable[object]: ...
+
+
 async def run_on_commit_callbacks(cbs: list[OnCommitCb]) -> None:
     pending = list(cbs)
     cbs.clear()
@@ -219,7 +224,9 @@ def validate_tx_explain_options(options: object) -> None:
 
 
 async def close_active_stream(stream: object) -> None:
-    if isinstance(stream, _HasAclose):
+    if isinstance(stream, _InterruptibleStream):
+        await stream.interrupt()
+    elif isinstance(stream, _HasAclose):
         await stream.aclose()
 
 

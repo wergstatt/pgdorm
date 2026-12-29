@@ -170,3 +170,69 @@ async def test_pool_stream_close_cancellation_never_leaks_connection_or_idle_tx(
             )
         finally:
             await pool.close()
+
+
+async def test_tx_stream_interrupted_by_other_statement_raises_and_rolls_back(
+    dorm_db: TestDB,
+) -> None:
+    """Running any statement inside an active `tx.stream()` loop raises `StreamInterruptedError`."""
+    from collections.abc import Awaitable, Callable
+
+    await dorm_db.insert_many([Region(code=f"SI-{i:02d}", name="pending") for i in range(12)])
+    stream_q = pgd.select(Region).where(Region.code.like("SI-%")).order_by(Region.region_id)
+
+    async def _run_with(
+        action: Callable[[pgd.Transaction, list[Region]], Awaitable[object]],
+    ) -> None:
+        async with dorm_db.transaction() as tx:
+            async for batch in tx.stream(stream_q, batch_size=3):
+                await action(tx, batch)
+
+    async def _do_read(tx: pgd.Transaction, _batch: list[Region]) -> object:
+        return await tx.all(pgd.select(Region).where(Region.code == "SI-00"))
+
+    async def _do_write(tx: pgd.Transaction, batch: list[Region]) -> object:
+        ids = [r.region_id for r in batch]
+        return await tx.execute(
+            pgd.update(Region).set(name="done").where(Region.region_id.in_any(ids))
+        )
+
+    async def _do_pipeline(tx: pgd.Transaction, _batch: list[Region]) -> object:
+        async with tx.pipeline() as pipe:
+            pipe.add(pgd.select_expr(pgd.lit(1)))
+        return None
+
+    async def _do_savepoint(tx: pgd.Transaction, _batch: list[Region]) -> object:
+        async with tx.savepoint():
+            await tx.scalar(pgd.select_expr(pgd.lit(1)))
+        return None
+
+    async def _do_second_stream(tx: pgd.Transaction, _batch: list[Region]) -> object:
+        async for _inner in tx.stream(stream_q, batch_size=6):
+            pass
+        return None
+
+    for action in (_do_read, _do_write, _do_pipeline, _do_savepoint, _do_second_stream):
+        with pytest.raises(pgd.errors.StreamInterruptedError):
+            await _run_with(action)
+
+    # Partial write from `_do_write` was rolled back when `StreamInterruptedError` aborted the tx.
+    done_rows = await dorm_db.all(
+        pgd.select(Region).where(Region.code.like("SI-%"), Region.name == "done")
+    )
+    assert done_rows == []
+
+    # Leaving the loop early with `break` and then using the transaction still commits cleanly.
+    async with dorm_db.transaction() as tx:
+        first_batch: list[Region] = []
+        async for batch in tx.stream(stream_q, batch_size=3):
+            first_batch = batch
+            break
+        assert len(first_batch) == 3
+        await tx.execute(
+            pgd.update(Region)
+            .set(name="broken_out")
+            .where(Region.region_id == first_batch[0].region_id)
+        )
+    updated = await dorm_db.one(pgd.select(Region).where(Region.code == first_batch[0].code))
+    assert updated.name == "broken_out"

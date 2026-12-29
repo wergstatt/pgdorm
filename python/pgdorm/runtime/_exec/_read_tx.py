@@ -29,7 +29,7 @@ from pgdorm.runtime._exec._read_executor import (
 from pgdorm.runtime._exec._read_pipeline import ReadPipeline
 from pgdorm.runtime._exec._runner import active_runner
 from pgdorm.runtime._exec._savepoint import Savepoint
-from pgdorm.runtime._exec._stream import stream_from_tx
+from pgdorm.runtime._exec._stream import RowStream, stream_from_tx
 from pgdorm.runtime._primitives import (
     ExplainOptions,
     ExplainPlan,
@@ -334,10 +334,12 @@ class ReadTransaction(_ReadExecutor):
             raise ValueError(f"batch_size must be >= 1, got {batch_size}")
         prev = self._active_stream
         holder: list[AsyncIterator[object]] = []
-        gen = self._stream_impl(stmt, batch_size, prev_stream=prev, self_holder=holder)
-        holder.append(gen)
-        self._active_stream = gen
-        return gen
+        stream = RowStream(
+            self._stream_impl(stmt, batch_size, prev_stream=prev, self_holder=holder)
+        )
+        holder.append(stream)
+        self._active_stream = stream
+        return stream
 
     def stream[T](self, stmt: ReadQuery[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]:
         return self._exec_stream(stmt, batch_size=batch_size)
