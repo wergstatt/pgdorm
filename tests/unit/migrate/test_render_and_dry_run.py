@@ -206,3 +206,40 @@ def test_unqualified_rename_preserves_matched_schema_and_rejects_ambiguity() -> 
         ValueError, match=r"Ambiguous --rename-table .*aaa, sales.*<schema>\.customer=client"
     ):
         apply_rename_overrides(tbl_ambig, rename_tables=("customer=client",), schema="aaa")
+
+
+def test_drift_report_pending_in_sync_and_cli_formatting() -> None:
+    import json
+
+    import pgdorm.migrate._cli._format as cli_fmt
+
+    clean = pgdm.DriftReport(schema="public")
+    assert clean.in_sync
+    assert "in sync" in cli_fmt.format_drift(clean)
+
+    pending_only = pgdm.DriftReport(
+        schema="public",
+        pending=(pgdm.DriftItem(kind="add_column", table="room", detail="Add column hostname"),),
+    )
+    assert not pending_only.in_sync
+    text_pending = cli_fmt.format_drift(pending_only)
+    assert "Pending model changes on schema 'public':" in text_pending
+    assert "[add_column] room: Add column hostname" in text_pending
+    assert "Drift detected" not in text_pending
+
+    data_pending = json.loads(cli_fmt.format_drift(pending_only, as_json=True))
+    assert data_pending["in_sync"] is False
+    assert data_pending["items"] == []
+    assert data_pending["pending"] == [
+        {"kind": "add_column", "table": "room", "detail": "Add column hostname", "schema": None}
+    ]
+
+    both = pgdm.DriftReport(
+        schema="public",
+        items=(pgdm.DriftItem(kind="unexpected_column", table="room", detail="manual col"),),
+        pending=(pgdm.DriftItem(kind="create_index", table="room", detail="new idx"),),
+    )
+    assert not both.in_sync
+    text_both = cli_fmt.format_drift(both)
+    assert "Drift detected on schema 'public':" in text_both
+    assert "Pending model changes on schema 'public':" in text_both

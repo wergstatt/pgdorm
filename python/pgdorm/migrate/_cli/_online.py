@@ -492,6 +492,7 @@ async def _handle_status_or_drift(
         pending_vers = [m.migration.version for m in dry.migrations]
     except MigrationError:
         pending_vers = []
+    total_pending = len(report.items) + len(report.pending)
     if common.json_output:
         emit(
             json.dumps(
@@ -499,7 +500,8 @@ async def _handle_status_or_drift(
                     "schema": prim,
                     "ledger_schema": PGDORM_SCHEMA,
                     "in_sync": report.in_sync,
-                    "pending_ops": len(report.items),
+                    "pending_ops": total_pending,
+                    "pending_model_changes": len(report.pending),
                     "pending_migrations": pending_vers,
                     "checksum_mismatches": checksum_mismatches,
                     "latest_version": latest.version if latest else None,
@@ -510,7 +512,7 @@ async def _handle_status_or_drift(
     else:
         state = "clean" if report.in_sync else "drifted"
         ver = latest.version if latest else "none"
-        emit(f"schema={prim} latest={ver} drift={state} pending_ops={len(report.items)}")
+        emit(f"schema={prim} latest={ver} drift={state} pending_ops={total_pending}")
     return 2 if checksum_mismatches else 0
 
 

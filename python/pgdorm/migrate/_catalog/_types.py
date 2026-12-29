@@ -166,6 +166,7 @@ class DriftReport:
 
     schema: str
     items: tuple[DriftItem, ...] = ()
+    pending: tuple[DriftItem, ...] = ()
     has_baseline: bool = True
     invalid_indexes: tuple[tuple[str, str], ...] = ()
     unvalidated_constraints: tuple[tuple[str, str], ...] = ()
@@ -174,7 +175,12 @@ class DriftReport:
 
     @property
     def in_sync(self) -> bool:
-        return not self.items and not self.invalid_indexes and not self.unvalidated_constraints
+        return (
+            not self.items
+            and not self.pending
+            and not self.invalid_indexes
+            and not self.unvalidated_constraints
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

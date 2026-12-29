@@ -5,7 +5,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._catalog import DriftReport, MigrationPlan
+from pgdorm.migrate._catalog import DriftItem, DriftReport, MigrationPlan
 from pgdorm.migrate._exec import MigrationRecord
 from pgdorm.runtime import PostgresError
 
@@ -91,6 +91,20 @@ def format_plan(plan: MigrationPlan, *, as_json: bool = False) -> str:
     return "\n".join(lines)
 
 
+def _format_drift_item_dict(it: DriftItem) -> dict[str, object]:
+    return {
+        "kind": it.kind,
+        "table": it.table,
+        "detail": it.detail,
+        "schema": it.schema,
+    }
+
+
+def _format_drift_item_line(it: DriftItem) -> str:
+    tbl = f"{it.table}: " if it.table else ""
+    return f"  - [{it.kind}] {tbl}{it.detail}"
+
+
 def format_drift(report: DriftReport, *, as_json: bool = False) -> str:
     """Format a `DriftReport` as human-readable text or JSON."""
     if as_json:
@@ -101,15 +115,8 @@ def format_drift(report: DriftReport, *, as_json: bool = False) -> str:
                 "has_baseline": report.has_baseline,
                 "recorded_hash": report.recorded_hash,
                 "live_hash": report.live_hash,
-                "items": [
-                    {
-                        "kind": it.kind,
-                        "table": it.table,
-                        "detail": it.detail,
-                        "schema": it.schema,
-                    }
-                    for it in report.items
-                ],
+                "items": [_format_drift_item_dict(it) for it in report.items],
+                "pending": [_format_drift_item_dict(it) for it in report.pending],
                 "invalid_indexes": [list(pair) for pair in report.invalid_indexes],
                 "unvalidated_constraints": [list(pair) for pair in report.unvalidated_constraints],
             },
@@ -117,14 +124,17 @@ def format_drift(report: DriftReport, *, as_json: bool = False) -> str:
         )
     if report.in_sync:
         return f"Schema '{report.schema}' is in sync (0 drift items)."
-    lines: list[str] = [f"Drift detected on schema '{report.schema}':"]
-    for it in report.items:
-        tbl = f"{it.table}: " if it.table else ""
-        lines.append(f"  - [{it.kind}] {tbl}{it.detail}")
-    for tbl_name, idx_name in report.invalid_indexes:
-        lines.append(f"  - [invalid_index] {tbl_name}.{idx_name}")
-    for tbl_name, con_name in report.unvalidated_constraints:
-        lines.append(f"  - [unvalidated_constraint] {tbl_name}.{con_name}")
+    lines: list[str] = []
+    if report.items or report.invalid_indexes or report.unvalidated_constraints:
+        lines.append(f"Drift detected on schema '{report.schema}':")
+        lines.extend(_format_drift_item_line(it) for it in report.items)
+        lines.extend(f"  - [invalid_index] {t}.{ix}" for t, ix in report.invalid_indexes)
+        lines.extend(
+            f"  - [unvalidated_constraint] {t}.{cn}" for t, cn in report.unvalidated_constraints
+        )
+    if report.pending:
+        lines.append(f"Pending model changes on schema '{report.schema}':")
+        lines.extend(_format_drift_item_line(it) for it in report.pending)
     return "\n".join(lines)
 
 
