@@ -114,7 +114,7 @@ async def seed_european_regions(pool: pgd.Pool) -> dict[str, Region]:
 Now traverse the entire empire without a single recursive Python call or raw SQL string:
 
 <!-- dorm:code hierarchy_regions_cte#traverse_regions_and_set_ops -->
-```python title="examples/hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="59 61 63 65"
+```python title="examples/hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="58 60 62 64"
 async def traverse_regions_and_set_ops(pool: pgd.Pool, regions: dict[str, Region]) -> None:
     # 1. Typed self-join via `Region.alias("parent")` lists each region with its direct parent.
     parent = Region.alias("parent")
@@ -125,18 +125,17 @@ async def traverse_regions_and_set_ops(pool: pgd.Pool, regions: dict[str, Region
         .order_by(Region.region_id.asc())
     )
 
-    # 2. WITH RECURSIVE + SEARCH DEPTH FIRST + CYCLE protection (100% typed ORM).
+    # 2. WITH RECURSIVE + typed pgd.Shape + SEARCH DEPTH FIRST + CYCLE protection.
     region_tree = pgd.recursive_cte(
-        "region_tree",
+        RegionTree,
         base=pgd.select(Region)
         .columns(Region.region_id, Region.code, Region.name, Region.parent_region_id)
         .where(Region.parent_region_id.is_null()),
         step=lambda self_ref: (
             pgd.select(Region)
             .columns(Region.region_id, Region.code, Region.name, Region.parent_region_id)
-            .join_cte(self_ref, Region.parent_region_id, self_ref[Region.region_id])
+            .join_cte(self_ref, Region.parent_region_id, RegionTree.region_id)
         ),
-        columns=("region_id", "code", "name", "parent_region_id"),
         search=pgd.SearchClause(
             order=pgd.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col"
         ),
@@ -147,7 +146,7 @@ async def traverse_regions_and_set_ops(pool: pgd.Pool, regions: dict[str, Region
         region_tree,
         query=(
             pgd.select(region_tree)
-            .columns(region_tree[Region.code], region_tree.cycle_flag, depth)
+            .columns(RegionTree.code, region_tree.cycle_flag, depth)
             .order_by(region_tree.search_col.asc())
         ),
     )
@@ -186,7 +185,7 @@ async def traverse_regions_and_set_ops(pool: pgd.Pool, regions: dict[str, Region
 **What just happened**
 
 - `parent = Region.alias("parent")` creates a typed table alias so `.left_join(parent, via=Region.parent_region_id)` joins `Region` to itself cleanly (`EU<-ROOT`, `IBER<-EU`, `PT<-IBER`, …).
-- `pgd.recursive_cte("region_tree", base=..., step=...)` emits a real `WITH RECURSIVE` query. Passing `search=pgd.SearchClause(order=pgd.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col")` adds SQL-standard `SEARCH DEPTH FIRST BY region_id SET order_col`, so sorting by `region_tree.search_col.asc()` yields `['EU@1', 'IBER@2', 'PT@3', 'PT-LIS@4', 'ES@3', 'ES-MAD@4']` automatically!
+- `pgd.recursive_cte(RegionTree, base=..., step=...)` pairs a typed `pgd.Shape` (`RegionTree`) with a real `WITH RECURSIVE` query — giving direct `RegionTree.region_id` / `RegionTree.code` `Col[T]` attributes without string column tuples. Passing `search=pgd.SearchClause(order=pgd.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col")` adds SQL-standard `SEARCH DEPTH FIRST BY region_id SET order_col`, so sorting by `region_tree.search_col.asc()` yields `['EU@1', 'IBER@2', 'PT@3', 'PT-LIS@4', 'ES@3', 'ES-MAD@4']` automatically!
 - Passing `cycle=pgd.CycleClause(columns=(Region.region_id,), set_col="is_cycle", using_col="path")` adds PostgreSQL's `CYCLE region_id SET is_cycle USING path`, exposing typed `region_tree.cycle_flag` and `region_tree.cycle_path` handles while stopping any accidental loop dead in its tracks.
 - `pgd.except_(all_regions, hosted_regions)` subtracts regions that already have a dormitory from all regions, returning `['ES', 'EU', 'IBER', 'PT']`.
 - `pgd.union_all(...)` combines two parameterized queries while pgdorm's compiler automatically renumbers `$1` and `$2` across arms so parameters never collide.
@@ -196,7 +195,7 @@ Look at the recursive CTE PostgreSQL actually ran:
 <!-- dorm:sql hierarchy_regions_cte match="WITH RECURSIVE" -->
 ```sql
 -- captured live from PostgreSQL · examples/__wire__/hierarchy_regions_cte.sql
-WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
+WITH RECURSIVE region_tree AS (
   SELECT region_id, code, name, parent_region_id
   FROM core.region
   WHERE parent_region_id IS NULL
@@ -231,7 +230,7 @@ FROM core.region
 LEFT JOIN core.region AS parent ON region.parent_region_id = parent.region_id
 ORDER BY region.region_id ASC;
 -- → 6 rows
-WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
+WITH RECURSIVE region_tree AS (
   SELECT region_id, code, name, parent_region_id
   FROM core.region
   WHERE parent_region_id IS NULL

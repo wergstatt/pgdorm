@@ -149,7 +149,9 @@ async def test_starter_project_cli_end_to_end(
         if mod == "dorm" or mod.startswith("dorm."):
             sys.modules.pop(mod, None)
 
+    # Render initial migration without --dir; defaults to app.migrations_dir (dorm/migrations)
     migs_dir = work / "dorm" / "migrations"
+    capsys.readouterr()
     assert (
         await pgdm.run_cli(
             [
@@ -157,8 +159,6 @@ async def test_starter_project_cli_end_to_end(
                 "render",
                 "--title",
                 "initial_schema",
-                "--dir",
-                str(migs_dir),
                 "--app",
                 "dorm.db:APP",
                 "--dsn",
@@ -169,6 +169,8 @@ async def test_starter_project_cli_end_to_end(
         )
         == 0
     )
+    assert "Wrote " in capsys.readouterr().out
+    assert len(list(migs_dir.glob("*_initial_schema.py"))) == 1
 
     for mod in list(sys.modules):
         if mod == "dorm" or mod.startswith("dorm."):
@@ -179,9 +181,74 @@ async def test_starter_project_cli_end_to_end(
     db_mod = importlib.import_module("dorm.db")
     app: pgdm.MigrationApp = db_mod.APP
     assert len(app.migrations) == 1
-    await pgdm.upgrade_schema(pg_db, app.migrations, schema=pg_db.schema, tables=app.tables)
+    capsys.readouterr()
+    assert (
+        await pgdm.run_cli(
+            [
+                "migration",
+                "upgrade",
+                "--app",
+                "dorm.db:APP",
+                "--dsn",
+                pg_db.dsn,
+                "--schema",
+                pg_db.schema,
+            ]
+        )
+        == 0
+    )
+    upgrade_out = capsys.readouterr().out
+    assert "Applied 1 migration(s)." in upgrade_out
+    assert "Hint:" not in upgrade_out
     report = await pgdm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
     assert report.in_sync
+
+    # Online render on an already-synced DB skips writing unless --allow-empty is passed.
+    capsys.readouterr()
+    assert (
+        await pgdm.run_cli(
+            [
+                "migration",
+                "render",
+                "--title",
+                "noop_online",
+                "--app",
+                "dorm.db:APP",
+                "--dsn",
+                pg_db.dsn,
+                "--schema",
+                pg_db.schema,
+            ]
+        )
+        == 0
+    )
+    assert "No schema changes detected" in capsys.readouterr().out
+    assert list(migs_dir.glob("*_noop_online.py")) == []
+
+    empty_out_dir = tmp_path / "empty_online_out"
+    capsys.readouterr()
+    assert (
+        await pgdm.run_cli(
+            [
+                "migration",
+                "render",
+                "--title",
+                "empty_allowed",
+                "--allow-empty",
+                "--dir",
+                str(empty_out_dir),
+                "--app",
+                "dorm.db:APP",
+                "--dsn",
+                pg_db.dsn,
+                "--schema",
+                pg_db.schema,
+            ]
+        )
+        == 0
+    )
+    assert "Wrote " in capsys.readouterr().out
+    assert len(list(empty_out_dir.glob("*_empty_allowed.py"))) == 1
 
     # Live render with an unmatched --rename flag fails fast instead of silently dropping typos.
     with pytest.raises(ValueError, match=r"matched no Drop/Add pair.*guest\.phone=contact_phone"):
@@ -202,7 +269,7 @@ async def test_starter_project_cli_end_to_end(
             ]
         )
 
-    # Live render with a matching --rename flag rewrites Drop+Add into RenameColumn cleanly.
+    # Live render with --stdout previews the RenameColumn migration without writing to disk.
     await pgdm.apply_ddl(
         pg_db,
         pgdm.RenameColumn(table="region", old_name="name", new_name="legacy_name"),
@@ -218,6 +285,7 @@ async def test_starter_project_cli_end_to_end(
                 "live_rename_matched",
                 "--rename",
                 "region.legacy_name=name",
+                "--stdout",
                 "--app",
                 "dorm.db:APP",
                 "--dsn",
@@ -232,6 +300,7 @@ async def test_starter_project_cli_end_to_end(
     assert "pgdm.RenameColumn(" in rendered_rename
     assert 'old_name="legacy_name"' in rendered_rename
     assert 'new_name="name"' in rendered_rename
+    assert list(migs_dir.glob("*_live_rename_matched.py")) == []
 ```
 <!-- /dorm:test-code -->
 

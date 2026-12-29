@@ -9,6 +9,13 @@ from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Region
 SCHEMA = "ex_hierarchy_regions_cte"
 
 
+class RegionTree(pgd.Shape):
+    region_id: pgd.Col[int]
+    code: pgd.Col[str]
+    name: pgd.Col[str]
+    parent_region_id: pgd.Col[int | None]
+
+
 async def seed_european_regions(pool: pgd.Pool) -> dict[str, Region]:
     # Build the self-referential Europe -> Iberia -> Portugal/Spain region tree.
     europe = await pool.one(
@@ -84,18 +91,17 @@ async def traverse_regions_and_set_ops(pool: pgd.Pool, regions: dict[str, Region
         .order_by(Region.region_id.asc())
     )
 
-    # 2. WITH RECURSIVE + SEARCH DEPTH FIRST + CYCLE protection (100% typed ORM).
+    # 2. WITH RECURSIVE + typed pgd.Shape + SEARCH DEPTH FIRST + CYCLE protection.
     region_tree = pgd.recursive_cte(
-        "region_tree",
+        RegionTree,
         base=pgd.select(Region)
         .columns(Region.region_id, Region.code, Region.name, Region.parent_region_id)
         .where(Region.parent_region_id.is_null()),
         step=lambda self_ref: (
             pgd.select(Region)
             .columns(Region.region_id, Region.code, Region.name, Region.parent_region_id)
-            .join_cte(self_ref, Region.parent_region_id, self_ref[Region.region_id])
+            .join_cte(self_ref, Region.parent_region_id, RegionTree.region_id)
         ),
-        columns=("region_id", "code", "name", "parent_region_id"),
         search=pgd.SearchClause(
             order=pgd.enums.SearchOrder.DEPTH, by=(Region.region_id,), set_col="order_col"
         ),
@@ -106,7 +112,7 @@ async def traverse_regions_and_set_ops(pool: pgd.Pool, regions: dict[str, Region
         region_tree,
         query=(
             pgd.select(region_tree)
-            .columns(region_tree[Region.code], region_tree.cycle_flag, depth)
+            .columns(RegionTree.code, region_tree.cycle_flag, depth)
             .order_by(region_tree.search_col.asc())
         ),
     )

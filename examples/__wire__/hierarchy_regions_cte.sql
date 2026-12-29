@@ -10,7 +10,7 @@ FROM core.region
 LEFT JOIN core.region AS parent ON region.parent_region_id = parent.region_id
 ORDER BY region.region_id ASC
 -- [2] → 6 rows
-WITH RECURSIVE region_tree (region_id, code, name, parent_region_id) AS (
+WITH RECURSIVE region_tree AS (
   SELECT region_id, code, name, parent_region_id
   FROM core.region
   WHERE parent_region_id IS NULL

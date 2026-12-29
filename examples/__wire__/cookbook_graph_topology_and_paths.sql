@@ -62,7 +62,7 @@ INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, h
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
 JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
-ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $1 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
 ON CONFLICT (node_id) DO UPDATE SET
   source_node_id = EXCLUDED.source_node_id,
   prev_node_id = EXCLUDED.prev_node_id,
@@ -76,7 +76,7 @@ INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, h
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
 JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
-ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $1 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
 ON CONFLICT (node_id) DO UPDATE SET
   source_node_id = EXCLUDED.source_node_id,
   prev_node_id = EXCLUDED.prev_node_id,
@@ -90,7 +90,7 @@ INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, h
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
 JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
-ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $1 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
 ON CONFLICT (node_id) DO UPDATE SET
   source_node_id = EXCLUDED.source_node_id,
   prev_node_id = EXCLUDED.prev_node_id,
@@ -104,7 +104,7 @@ INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, h
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
 JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
-ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $1 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
 ON CONFLICT (node_id) DO UPDATE SET
   source_node_id = EXCLUDED.source_node_id,
   prev_node_id = EXCLUDED.prev_node_id,
@@ -118,7 +118,7 @@ INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, h
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
 JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
-ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $1 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
 ON CONFLICT (node_id) DO UPDATE SET
   source_node_id = EXCLUDED.source_node_id,
   prev_node_id = EXCLUDED.prev_node_id,
@@ -132,7 +132,7 @@ INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, h
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
 JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
-ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $1 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
 ON CONFLICT (node_id) DO UPDATE SET
   source_node_id = EXCLUDED.source_node_id,
   prev_node_id = EXCLUDED.prev_node_id,
@@ -146,7 +146,7 @@ INSERT INTO pg_temp.sp_state (node_id, source_node_id, prev_node_id, min_cost, h
 SELECT DISTINCT ON (sp_edge.dst_id) sp_edge.dst_id, sp_state.source_node_id, sp_state.node_id, sp_state.min_cost + sp_edge.weight, sp_state.hops + $1
 FROM pg_temp.sp_state
 JOIN pg_temp.sp_edge ON sp_edge.src_id = sp_state.node_id
-ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $2 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
+ORDER BY sp_edge.dst_id ASC, sp_state.min_cost + sp_edge.weight ASC, sp_state.hops + $1 ASC, sp_state.source_node_id ASC, sp_state.node_id ASC
 ON CONFLICT (node_id) DO UPDATE SET
   source_node_id = EXCLUDED.source_node_id,
   prev_node_id = EXCLUDED.prev_node_id,

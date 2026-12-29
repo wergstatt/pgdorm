@@ -208,6 +208,27 @@ Typed reference to a column, `old(col)`, `new(col)`, or expression returned by a
 
 ## CTEs, LATERAL, Set Operations & Subqueries
 
+### `Shape` {#Shape}
+
+<!-- dorm:sig pgdorm:Shape -->
+<!-- /dorm:sig -->
+
+Schema-less, PK-less typed column shape (`class MyShape(pgd.Shape): ...`) for CTEs (`pgd.cte(MyShape, ...)` / `pgd.recursive_cte(MyShape, ...)`), correlated `LATERAL` subqueries (`pgd.lateral(MyShape, ...)`), and set-returning table functions (`pgd.unnest(MyShape, ...)` / `pgd.func(..., returns=MyShape)`). Exposes typed `Col[T]` attributes directly (`MyShape.col`) and supports aliasing via `MyShape.alias("alias")`. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
+
+### `ShapeAlias` {#ShapeAlias}
+
+<!-- dorm:sig pgdorm.typing:ShapeAlias -->
+<!-- /dorm:sig -->
+
+Aliased reference to a concrete `Shape` returned by `MyShape.alias("alias")` (or `ShapeAlias(MyShape, "alias")`) when the same shape appears multiple times in a query.
+
+### `ShapeMeta` {#ShapeMeta}
+
+<!-- dorm:sig pgdorm.typing:ShapeMeta -->
+<!-- /dorm:sig -->
+
+Metaclass for `pgd.Shape` subclasses that builds `ShapeInfo` metadata and binds typed `Col[T]` descriptors on class creation.
+
 ### `cte` {#cte}
 
 <!-- dorm:sig pgdorm:cte -->

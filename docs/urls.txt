@@ -847,6 +847,9 @@
 /reference/queries-and-dml/#returning
 /reference/queries-and-dml/#returningref
 /reference/queries-and-dml/#ctes-lateral-set-operations-subqueries
+/reference/queries-and-dml/#shape
+/reference/queries-and-dml/#shapealias
+/reference/queries-and-dml/#shapemeta
 /reference/queries-and-dml/#cte
 /reference/queries-and-dml/#recursive_cte
 /reference/queries-and-dml/#searchclause
@@ -1028,6 +1031,7 @@
 /reference/errors-and-linters/#schemalinterror
 /reference/errors-and-linters/#joinlinterror
 /reference/errors-and-linters/#querybuilderror
+/reference/errors-and-linters/#emptypatcherror
 /reference/errors-and-linters/#unsafedmlerror
 /reference/errors-and-linters/#noresulterror
 /reference/errors-and-linters/#multipleresultserror
