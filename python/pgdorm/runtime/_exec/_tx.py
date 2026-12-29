@@ -23,6 +23,7 @@ from pgdorm.runtime._exec._read_tx import OnCommitCb, ReadTransaction
 from pgdorm.runtime._exec._savepoint import Savepoint
 from pgdorm.runtime._exec._tx_settings import (
     _commit_tx_on_exit,
+    _commit_tx_with_callbacks_shielded,
     _rollback_tx_on_exit,
     materialize_tx_local_settings,
 )
@@ -301,8 +302,11 @@ class _TxContext[TxT: ReadTransaction]:
                 raise TransactionTimeoutError(
                     f"Transaction exceeded wall-clock timeout ({tx._options.timeout})"
                 )
-            await _commit_tx_on_exit(tx)
-            await tx._finish_fused_commit()
+            if tx._on_commit_cbs:
+                await _commit_tx_with_callbacks_shielded(tx)
+            else:
+                await _commit_tx_on_exit(tx)
+                await tx._finish_fused_commit()
         finally:
             self._engine.release(tx._conn)
             self._tx = None

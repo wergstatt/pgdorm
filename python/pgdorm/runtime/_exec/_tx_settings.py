@@ -1,5 +1,6 @@
 """Transaction local_settings, role scoping, and TxOptions resolution."""
 
+import asyncio
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -9,6 +10,10 @@ from pgdorm._compat import frozendict
 from pgdorm.enums import IsolationLevel
 from pgdorm.model import Role, Setting
 from pgdorm.runtime._exec._compile_wire import COMMIT_WIRE_STMT, ROLLBACK_WIRE_STMT
+from pgdorm.runtime._exec._exec_helpers import (
+    COMMIT_SHIELD_GRACE_SECONDS,
+    await_shielded_commit_task,
+)
 from pgdorm.runtime._exec._read_tx import ReadTransaction
 from pgdorm.runtime._primitives import (
     LocalSettings,
@@ -219,3 +224,20 @@ async def _commit_tx_on_exit(tx: ReadTransaction) -> None:
     except BaseException as exc:  # noqa: BLE001 — abort tx & promote COMMIT wire drops
         tx._aborted = True
         reraise_commit_error(exc)
+
+
+async def _commit_tx_with_callbacks_shielded(
+    tx: ReadTransaction,
+    *,
+    grace: float = COMMIT_SHIELD_GRACE_SECONDS,
+) -> None:
+    outcome = ["unknown"]
+
+    async def _run() -> None:
+        await _commit_tx_on_exit(tx)
+        outcome[0] = "committed"
+        await tx._finish_fused_commit()
+
+    loop = asyncio.get_running_loop()
+    task = loop.create_task(_run(), eager_start=True)
+    await await_shielded_commit_task(task, outcome, grace=grace)

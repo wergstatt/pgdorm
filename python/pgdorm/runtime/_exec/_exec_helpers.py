@@ -1,5 +1,7 @@
 """Query error context extraction and cardinality lookup helpers."""
 
+import asyncio
+import contextlib
 import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Protocol, runtime_checkable
@@ -44,17 +46,81 @@ class _InterruptibleStream(Protocol):
     def interrupt(self) -> Awaitable[object]: ...
 
 
+COMMIT_SHIELD_GRACE_SECONDS = 5.0
+
+
+async def _drain_cancelled_task(task: asyncio.Task[None]) -> None:
+    task.cancel()
+    while not task.done():
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.wait({task})
+
+
+def _raise_cancelled_commit(
+    task: asyncio.Task[None],
+    cancelled_exc: asyncio.CancelledError,
+    outcome: list[str],
+) -> None:
+    if not task.cancelled():
+        _ = task.exception()
+    note = (
+        "the transaction was committed"
+        if outcome[0] == "committed"
+        else "COMMIT outcome is unknown"
+    )
+    cancelled_exc.add_note(note)
+    raise cancelled_exc
+
+
+async def await_shielded_commit_task(
+    task: asyncio.Task[None],
+    outcome: list[str],
+    *,
+    grace: float = COMMIT_SHIELD_GRACE_SECONDS,
+) -> None:
+    """Wait for a shielded COMMIT + on_commit task, bounding cancellation grace."""
+    cancelled_exc: asyncio.CancelledError | None = None
+    deadline: float | None = None
+    loop = asyncio.get_running_loop()
+    while not task.done():
+        timeout = None if deadline is None else deadline - loop.time()
+        if timeout is not None and timeout <= 0.0:
+            await _drain_cancelled_task(task)
+            break
+        try:
+            await asyncio.wait({task}, timeout=timeout)
+        except asyncio.CancelledError as exc:
+            if cancelled_exc is None:
+                cancelled_exc = exc
+                deadline = loop.time() + grace
+    if cancelled_exc is not None:
+        _raise_cancelled_commit(task, cancelled_exc, outcome)
+    task.result()
+
+
+async def _invoke_on_commit_cb(cb: OnCommitCb) -> None:
+    res = cb()
+    if inspect.isawaitable(res):
+        await res
+
+
 async def run_on_commit_callbacks(cbs: list[OnCommitCb]) -> None:
     pending = list(cbs)
     cbs.clear()
     errors: list[Exception] = []
+    cancelled: asyncio.CancelledError | None = None
+    cur_task = asyncio.current_task()
     for cb in pending:
         try:
-            res = cb()
-            if inspect.isawaitable(res):
-                await res
+            await _invoke_on_commit_cb(cb)
         except Exception as exc:  # noqa: BLE001 — aggregate all hook failures into OnCommitError
             errors.append(exc)
+        except asyncio.CancelledError as exc:
+            if cur_task is not None and cur_task.cancelling() > 0:
+                raise
+            cancelled = cancelled or exc
+    if cancelled is not None:
+        raise cancelled
     if errors:
         raise OnCommitError("One or more tx.on_commit() callbacks failed", errors)
 

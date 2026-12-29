@@ -2,6 +2,8 @@
 
 import asyncio
 import importlib
+from collections.abc import Callable, Sequence
+from typing import Any, Self
 
 import pytest
 
@@ -33,6 +35,12 @@ async def test_cancellation_during_cleanup_always_propagates_and_poisons() -> No
     """CancelledError during rollback, savepoint unwind, ping, or stream cleanup never drops."""
 
     class _CancelStream:
+        def __aiter__(self) -> Self:
+            return self
+
+        async def __anext__(self) -> object:
+            raise StopAsyncIteration
+
         async def aclose(self) -> None:
             raise asyncio.CancelledError
 
@@ -113,3 +121,101 @@ async def test_cancellation_during_cleanup_always_propagates_and_poisons() -> No
             c7, [_wt.WireStmt(sql="SELECT 1", silent=True)], keep_conn_alive=True
         )
     assert c7.poisoned is True
+
+
+async def test_shielded_commit_task_grace_second_cancel_and_notes() -> None:
+    """Shielded COMMIT finishes within grace, ignores 2nd cancel early-return, and adds notes."""
+    hlp = importlib.import_module("pgdorm.runtime._exec._exec_helpers")
+    txs = importlib.import_module("pgdorm.runtime._exec._tx_settings")
+
+    # 1. Cancelled during COMMIT, finishes within grace -> note says committed, callbacks ran,
+    #    and a second cancellation while waiting does not release the connection early.
+    commit_gate = asyncio.Event()
+    commit_started = asyncio.Event()
+    events: list[str] = []
+
+    class _SlowCommitConn(FakeConn):
+        async def execute_batch(
+            self,
+            stmts: Sequence[Any],
+            *,
+            on_flush: Callable[[Any], None] | None = None,
+            stmt_offset: int = 0,
+        ) -> list[Any]:
+            _ = (on_flush, stmt_offset)
+            commit_started.set()
+            await commit_gate.wait()
+            events.append("committed_on_wire")
+            return await super().execute_batch(stmts)
+
+    conn1 = _SlowCommitConn(tx_status=b"T")
+    eng1 = _single_conn_engine(conn1)
+
+    async def _run_tx() -> None:
+        async with _tx._TxContext(
+            eng1,
+            search_path=None,
+            pool_mode=PoolMode.DIRECT,
+            options=_opts.TxOptions(),
+            tx_cls=_tx.Transaction,
+        ) as tx:
+            tx.on_commit(lambda: events.append("cb1"))
+            tx.on_commit(lambda: events.append("cb2"))
+
+    t = asyncio.create_task(_run_tx())
+    await commit_started.wait()
+    t.cancel()
+    await asyncio.sleep(0.01)
+    # Second cancellation while COMMIT is still in-flight must NOT release conn1 yet.
+    t.cancel()
+    await asyncio.sleep(0.01)
+    assert eng1.released == []
+    commit_gate.set()
+    with pytest.raises(asyncio.CancelledError) as exc_info:
+        await t
+    assert events == ["committed_on_wire", "cb1", "cb2"]
+    assert "the transaction was committed" in (exc_info.value.__notes__ or [])
+    assert eng1.released == [conn1]
+
+    # 2. Grace expiry while COMMIT is still stuck -> task is cancelled, note says outcome unknown.
+    stuck_started = asyncio.Event()
+
+    async def _stuck_commit() -> None:
+        stuck_started.set()
+        await asyncio.sleep(10.0)
+
+    outcome = ["unknown"]
+    stuck_task = asyncio.get_running_loop().create_task(_stuck_commit(), eager_start=True)
+    await stuck_started.wait()
+
+    async def _wait_stuck() -> None:
+        await hlp.await_shielded_commit_task(stuck_task, outcome, grace=0.04)
+
+    outer = asyncio.create_task(_wait_stuck())
+    await asyncio.sleep(0.01)
+    outer.cancel()
+    with pytest.raises(asyncio.CancelledError) as unknown_info:
+        await outer
+    assert stuck_task.done()
+    assert "COMMIT outcome is unknown" in (unknown_info.value.__notes__ or [])
+
+    # 3. Direct CancelledError raised by callback 1 (without task cancel) still runs callback 2.
+    ran: list[str] = []
+
+    def _raise_cancel() -> None:
+        ran.append("cb1")
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await hlp.run_on_commit_callbacks([_raise_cancel, lambda: ran.append("cb2")])
+    assert ran == ["cb1", "cb2"]
+
+    # 4. Empty pipeline(commit=True) with on_commit callbacks still executes callbacks cleanly.
+    cb_empty: list[str] = []
+    c_empty = FakeConn(tx_status=b"I")
+    tx_empty = _tx.Transaction(_single_conn_engine(c_empty), c_empty)
+    tx_empty.on_commit(lambda: cb_empty.append("empty_pipe"))
+    async with tx_empty.pipeline(commit=True):
+        pass
+    assert cb_empty == ["empty_pipe"]
+    _ = txs

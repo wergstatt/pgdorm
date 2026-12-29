@@ -11,7 +11,7 @@ import pytest
 
 import pgdorm as pgd
 from pgdorm.runtime import ExplainOptions, TxOptions
-from pgdorm.testing import TestDB
+from pgdorm.testing import PgContainerInfo, TestDB
 from schema.core import StageRegionDepth
 from tests.test_support.dorm import Region
 
@@ -343,3 +343,173 @@ async def test_asyncio_timeout_around_transaction_always_raises_timeout_error(
         assert await pool.scalar(pgd.select_expr(pgd.lit(99))) == 99
     finally:
         await pool.close()
+
+
+class _CommitDelayProxy:
+    """TCP proxy delaying PostgreSQL COMMIT frames or closing right after COMMIT reply."""
+
+    def __init__(self, host: str, port: int) -> None:
+        self._host = host
+        self._port = port
+        self.delay_commit_s: float = 0.0
+        self.close_after_commit_reply: bool = False
+        self._server: asyncio.Server | None = None
+        self.port: int = 0
+
+    async def start(self) -> None:
+        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
+        self.port = self._server.sockets[0].getsockname()[1]
+
+    async def stop(self) -> None:
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+
+    def rewrite_dsn(self, dsn: str, pg_info: PgContainerInfo) -> str:
+        from urllib.parse import urlsplit, urlunsplit
+
+        parts = urlsplit(dsn)
+        return urlunsplit(
+            (
+                parts.scheme,
+                f"{pg_info.user}:{pg_info.password}@127.0.0.1:{self.port}",
+                parts.path,
+                parts.query,
+                parts.fragment,
+            )
+        )
+
+    async def _c2s(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while chunk := await reader.read(65536):
+                writer.write(chunk)
+                await writer.drain()
+        except OSError:
+            pass
+        finally:
+            writer.close()
+
+    async def _s2c(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while chunk := await reader.read(65536):
+                if self.delay_commit_s > 0.0 and b"COMMIT\x00" in chunk:
+                    await asyncio.sleep(self.delay_commit_s)
+                writer.write(chunk)
+                await writer.drain()
+                if self.close_after_commit_reply and b"COMMIT\x00" in chunk:
+                    writer.close()
+                    return
+        except OSError:
+            pass
+        finally:
+            writer.close()
+
+    async def _handle(self, c_reader: asyncio.StreamReader, c_writer: asyncio.StreamWriter) -> None:
+        u_reader, u_writer = await asyncio.open_connection(self._host, self._port)
+        await asyncio.gather(self._c2s(c_reader, u_writer), self._s2c(u_reader, c_writer))
+
+
+async def test_cancellation_during_commit_runs_on_commit_callbacks_live(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    """Cancellation/timeout during COMMIT or callback 1 runs all on_commit callbacks if stored."""
+    if pg_info.pgbouncer:
+        return
+    proxy = _CommitDelayProxy(pg_info.host, pg_info.port)
+    await proxy.start()
+    pool = await pgd.Pool.connect(
+        proxy.rewrite_dsn(dorm_db.dsn, pg_info),
+        max_size=2,
+        search_path="core",
+        pool_mode=pgd.enums.PoolMode.DIRECT,
+    )
+    try:
+        # 1. asyncio.timeout firing during delayed COMMIT still runs callbacks and adds note.
+        proxy.delay_commit_s = 0.25
+        cb_timeout: list[str] = []
+
+        async def _timeout_commit() -> None:
+            async with asyncio.timeout(0.1), pool.transaction() as tx:
+                await tx.insert(Region(code="CM-TO1", name="timeout-commit"))
+                tx.on_commit(lambda: cb_timeout.append("c1"))
+                tx.on_commit(lambda: cb_timeout.append("c2"))
+
+        with pytest.raises(TimeoutError) as to_exc:
+            await _timeout_commit()
+        assert cb_timeout == ["c1", "c2"]
+        assert await dorm_db.one_or_none(pgd.select(Region).where(Region.code == "CM-TO1"))
+        cause = to_exc.value.__cause__
+        assert cause is not None
+        assert "the transaction was committed" in getattr(cause, "__notes__", [])
+
+        # 2. Sibling failure in asyncio.TaskGroup cancelling COMMIT still runs all callbacks.
+        cb_tg: list[str] = []
+
+        async def _tg_commit() -> None:
+            async with pool.transaction() as tx:
+                await tx.insert(Region(code="CM-TG1", name="taskgroup-commit"))
+                tx.on_commit(lambda: cb_tg.append("tg1"))
+                tx.on_commit(lambda: cb_tg.append("tg2"))
+
+        async def _tg_boom() -> None:
+            await asyncio.sleep(0.08)
+            raise ValueError("sibling failed")
+
+        async def _run_tg() -> None:
+            async with asyncio.TaskGroup() as tg:
+                tg.create_task(_tg_commit())
+                tg.create_task(_tg_boom())
+
+        with pytest.raises(ExceptionGroup):
+            await _run_tg()
+        assert cb_tg == ["tg1", "tg2"]
+        assert await dorm_db.one_or_none(pgd.select(Region).where(Region.code == "CM-TG1"))
+
+        # 3. retry_transaction with asyncio.timeout firing during COMMIT still runs callbacks.
+        cb_retry: list[str] = []
+
+        async def _retry_fn(tx: pgd.Transaction) -> None:
+            await tx.insert(Region(code="CM-RT1", name="retry-commit"))
+            tx.on_commit(lambda: cb_retry.append("rt1"))
+
+        async def _run_timed_retry() -> None:
+            async with asyncio.timeout(0.1):
+                await pool.retry_transaction(_retry_fn)
+
+        with pytest.raises(TimeoutError):
+            await _run_timed_retry()
+        assert cb_retry == ["rt1"]
+        assert await dorm_db.one_or_none(pgd.select(Region).where(Region.code == "CM-RT1"))
+
+        # 4. Timeout during callback 1 of 2 still runs callback 2 cleanly.
+        proxy.delay_commit_s = 0.0
+        cb_two: list[str] = []
+
+        async def _slow_cb1() -> None:
+            await asyncio.sleep(0.18)
+            cb_two.append("cb1")
+
+        async def _run_cb_timeout() -> None:
+            async with asyncio.timeout(0.08), pool.transaction() as tx:
+                await tx.insert(Region(code="CM-CB1", name="cb-timeout"))
+                tx.on_commit(_slow_cb1)
+                tx.on_commit(lambda: cb_two.append("cb2"))
+
+        with pytest.raises(TimeoutError):
+            await _run_cb_timeout()
+        assert cb_two == ["cb1", "cb2"]
+        assert await dorm_db.one_or_none(pgd.select(Region).where(Region.code == "CM-CB1"))
+
+        # 5. Server closes connection immediately after COMMIT reply -> succeeds and runs callbacks.
+        proxy.close_after_commit_reply = True
+        cb_eof: list[str] = []
+        async with pool.transaction() as tx:
+            await tx.insert(Region(code="CM-EOF", name="eof-after-commit"))
+            tx.on_commit(lambda: cb_eof.append("eof_ok"))
+        assert cb_eof == ["eof_ok"]
+        assert await dorm_db.one_or_none(pgd.select(Region).where(Region.code == "CM-EOF"))
+        assert pool.stats().connections_in_use == 0
+    finally:
+        await pool.close()
+        await proxy.stop()

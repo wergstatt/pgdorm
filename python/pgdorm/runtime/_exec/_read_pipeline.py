@@ -15,6 +15,8 @@ from pgdorm.runtime._exec._compile_wire import (
     compiled_to_wire,
 )
 from pgdorm.runtime._exec._exec_helpers import (
+    OnCommitCb,
+    await_shielded_commit_task,
     extract_query_error_context,
 )
 from pgdorm.runtime._exec._runner import active_runner
@@ -42,6 +44,7 @@ class _ResolvableHandle(Protocol):
 class _PipelineTxProto(Protocol):
     _aborted: bool
     _local_settings: list[tuple[str, str]]
+    _on_commit_cbs: list[OnCommitCb]
     _op_lock: asyncio.Lock
     _pending_temp_tables: set[str]
     _tx_temp_tables: set[str]
@@ -63,6 +66,7 @@ class _PipelineTxProto(Protocol):
     ) -> Awaitable[T]: ...
     def _mark_committed_empty(self) -> None: ...
     def _finish_fused_commit(self) -> Awaitable[None]: ...
+    def _run_on_commit_callbacks(self) -> Awaitable[None]: ...
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -272,14 +276,14 @@ class ReadPipeline:
         self._pending_tx_temps.clear()
         self._pending_tx_delete_temps.clear()
 
-    async def _flush_in_tx(self, ops: list[_QueuedOp], *, do_commit: bool) -> None:
-        tx = self._tx
-        assert tx is not None
+    async def _exec_in_tx_ops(
+        self, tx: _PipelineTxProto, ops: list[_QueuedOp], *, do_commit: bool
+    ) -> bool:
         async with tx._op_lock:
             await tx._drain_active_stream_unlocked()
             if not ops and do_commit and not tx._begun:
                 tx._mark_committed_empty()
-                return
+                return False
             prefix: Sequence[WireStmt] = () if tx._begun else tx._build_begin_prefix()
             try:
                 op_res = await tx._guarded(
@@ -298,6 +302,28 @@ class ReadPipeline:
                 raise
             self._commit_pending_tx_temps(tx)
             _resolve_handles(ops, op_res)
+        return True
+
+    async def _flush_in_tx(self, ops: list[_QueuedOp], *, do_commit: bool) -> None:
+        tx = self._tx
+        assert tx is not None
+        if do_commit and tx._on_commit_cbs:
+            outcome = ["unknown"]
+
+            async def _run_commit() -> None:
+                ran = await self._exec_in_tx_ops(tx, ops, do_commit=True)
+                outcome[0] = "committed"
+                if ran:
+                    await tx._finish_fused_commit()
+                else:
+                    await tx._run_on_commit_callbacks()
+
+            loop = asyncio.get_running_loop()
+            task = loop.create_task(_run_commit(), eager_start=True)
+            await await_shielded_commit_task(task, outcome)
+            return
+        if not await self._exec_in_tx_ops(tx, ops, do_commit=do_commit):
+            return
         if do_commit:
             await tx._finish_fused_commit()
 
