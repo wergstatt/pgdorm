@@ -44,7 +44,45 @@ type _TArg[X] = X | Expr[X] | ParamRef[X]
 type _OrderArg = OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None
 
 _NILADIC_KEYWORDS = frozenset(
-    {"current_user", "session_user", "current_role", "current_schema", "current_catalog"}
+    {
+        "current_user",
+        "session_user",
+        "current_role",
+        "current_schema",
+        "current_catalog",
+        "current_date",
+    }
+)
+_NILADIC_ONLY_NO_BUILDER = frozenset(
+    {"current_time", "localtime", "localtimestamp", "system_user", "user"}
+)
+_BUILDER_GRAMMAR_KEYWORDS: dict[str, str] = {
+    "current_timestamp": (
+        "Cannot call SQL grammar keyword 'current_timestamp' via pg.func(); use pg.now() instead."
+    ),
+    "extract": (
+        "Cannot call SQL grammar keyword 'extract' via pg.func(); "
+        "use pg.extract(ExtractField.<FIELD>, expr) instead."
+    ),
+    "cast": (
+        "Cannot call SQL grammar keyword 'cast' via pg.func(); "
+        "use pg.cast(expr, target) instead."
+    ),
+}
+_SPECIAL_GRAMMAR_ONLY_KEYWORDS = frozenset(
+    {
+        "collation",
+        "treat",
+        "xmlattributes",
+        "xmlelement",
+        "xmlforest",
+        "xmlnamespaces",
+        "xmlparse",
+        "xmlpi",
+        "xmlroot",
+        "xmlserialize",
+        "xmltable",
+    }
 )
 _HEX_CHARS = frozenset("0123456789abcdefABCDEF")
 _U_INT_PG_TYPES = frozenset({"xid", "xid8", "oid8"})
@@ -230,12 +268,21 @@ def or_(*preds: BoolPredicate | None) -> Expr[bool] | None:
     return _combine_bool_preds("OR", preds)
 
 
-def _reject_niladic_keyword(name: str) -> None:
+def _validate_func_grammar(name: str) -> None:
     low = name.lower()
     bare = low.split(".", 1)[1] if low.startswith("pg_catalog.") else low
     if bare in _NILADIC_KEYWORDS:
         raise SchemaLintError(
             f"Cannot call niladic SQL keyword {bare!r} via pg.func(); use pg.{bare}() instead."
+        )
+    if bare in _NILADIC_ONLY_NO_BUILDER:
+        raise SchemaLintError(f"Cannot call niladic SQL keyword {bare!r} via pg.func().")
+    if (builder_msg := _BUILDER_GRAMMAR_KEYWORDS.get(bare)) is not None:
+        raise SchemaLintError(builder_msg)
+    if bare in _SPECIAL_GRAMMAR_ONLY_KEYWORDS:
+        raise SchemaLintError(
+            f"SQL grammar construct {bare!r} uses dedicated SQL syntax and cannot be called "
+            "via pg.func()."
         )
 
 
@@ -250,6 +297,7 @@ def build_func_expr(
     options: FuncCallOptions | None = None,
 ) -> Expr[object]:
     valid_name = validate_sql_func_name(name)
+    _validate_func_grammar(valid_name)
     validate_session_safe_func(valid_name, args)
     validate_json_safe_func(valid_name)
     opts = options or FuncCallOptions()
@@ -320,7 +368,6 @@ class _FuncNamespace:
         returns: TypeForm[object] | None = None,
         order_by: _OrderArg = None,
     ) -> Expr[object]:
-        _reject_niladic_keyword(name)
         pg_t = resolve_pg_type(returns).pg_type if returns is not None else None
         order_specs = _normalize_order_by(order_by)
         named_pairs = _normalize_named_func_args(named)

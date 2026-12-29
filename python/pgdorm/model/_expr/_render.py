@@ -72,6 +72,8 @@ _DDL_FORBIDDEN: dict[type[ExprNode], str] = {
 
 _EMPTY_FORBIDDEN: Mapping[type[ExprNode], str] = {}
 _UNWRAPPED_BOOL_TERMS = (ColNode, LitNode, FuncNode, ExistsNode, InSubqueryNode)
+# PostgreSQL parser keywords that have callable pg_catalog functions only when double-quoted.
+_QUOTED_FUNC_KEYWORDS: frozenset[str] = frozenset({"normalize", "position", "xmlexists"})
 
 _FIXED_NODE_PREC: dict[type[ExprNode], int] = {
     CompareNode: Prec.COMPARE,
@@ -431,15 +433,16 @@ def _emit_func(ctx: ExprRenderCtx, node: FuncNode, _parent_prec: int) -> str:
         raise ValueError("DDL/policy expressions cannot contain window and aggregate clauses")
     if node.niladic:
         return node.name if mode.ddl_style else node.name.upper()
+    fn_name = f'"{node.name}"' if node.name.lower() in _QUOTED_FUNC_KEYWORDS else node.name
     if node.star:
-        call = f"{node.name}(*)"
+        call = f"{fn_name}(*)"
     else:
         ident = mode.quote_ident
         distinct_s = "DISTINCT " if node.distinct else ""
         parts = [render_expr_node(ctx, a) for a in node.args]
         parts.extend(f"{ident(k)} => {render_expr_node(ctx, v)}" for k, v in node.named_args)
         order_s = f" ORDER BY {_join_orders(ctx, node.order_by)}" if node.order_by else ""
-        call = f"{node.name}({distinct_s}{', '.join(parts)}{order_s})"
+        call = f"{fn_name}({distinct_s}{', '.join(parts)}{order_s})"
     if node.within_group:
         call += f" WITHIN GROUP (ORDER BY {_join_orders(ctx, node.within_group)})"
     return call
