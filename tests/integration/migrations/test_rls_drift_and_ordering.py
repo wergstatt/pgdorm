@@ -84,7 +84,7 @@ async def test_rls_dependency_ordering_and_policy_cmds_live(pg_db: TestDB) -> No
     assert clean_oob.in_sync, f"Unexpected out-of-band drift: {clean_oob.items}"
     model_drift = await pgdm.check_drift(pg_db, schema="core", tables=(Region, Dormitory))
     assert not model_drift.in_sync
-    assert any(it.kind == "disable_rls" for it in model_drift.items)
+    assert any(it.kind == "disable_rls" for it in model_drift.pending)
 
     # Reverse-ordered teardown (DisableRls listed before DropPolicy) sorts cleanly and applies
     teardown_ops = tuple(
@@ -143,7 +143,7 @@ async def test_check_drift_and_plan_migration_rls_parity_live(pg_db: TestDB) -> 
 
     model_drift = await pgdm.check_drift(pg_db, schema="core", tables=reg)
     assert not model_drift.in_sync
-    assert [it.kind for it in model_drift.items] == ["drop_policy", "disable_rls"]
+    assert [it.kind for it in model_drift.pending] == ["drop_policy", "disable_rls"]
 
     # 2. Out-of-band drift on Region is caught by both schema-only and model-aware drift.
     await pgdm.apply_ddl(

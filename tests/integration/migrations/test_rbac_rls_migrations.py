@@ -436,15 +436,15 @@ async def test_removed_role_versioned_migrations_and_unrelated_column_change_liv
     # leftover privileges on rw_name without saying "Missing role".
     same_proc_drift = await app_after.check_drift(pg_db)
     assert not same_proc_drift.in_sync
-    assert any(rw_name in it.detail and "SELECT" in it.detail for it in same_proc_drift.items)
-    assert not any("Missing role" in it.detail for it in same_proc_drift.items)
+    assert any(rw_name in it.detail and "SELECT" in it.detail for it in same_proc_drift.pending)
+    assert not any("Missing role" in it.detail for it in same_proc_drift.pending)
 
     new_proc_drift = await app_after.check_drift(pg_db)
     assert not new_proc_drift.in_sync
-    assert any(rw_name in it.detail and "SELECT" in it.detail for it in new_proc_drift.items)
-    assert any(rw_name in it.detail and "USAGE" in it.detail for it in new_proc_drift.items)
-    assert not any("Missing role" in it.detail for it in new_proc_drift.items)
-    assert not any(dba_name in it.detail for it in new_proc_drift.items)
+    assert any(rw_name in it.detail and "SELECT" in it.detail for it in new_proc_drift.pending)
+    assert any(rw_name in it.detail and "USAGE" in it.detail for it in new_proc_drift.pending)
+    assert not any("Missing role" in it.detail for it in new_proc_drift.pending)
+    assert not any(dba_name in it.detail for it in new_proc_drift.pending)
 
     # Plan/render M2: contains AddColumn, RevokeTable, RevokeSchema, UnmanageRole; no DROP ROLE.
     plan2 = await app_after.plan(pg_db, title="remove_rw_and_add_col")
@@ -547,8 +547,8 @@ async def test_removed_role_sync_schema_and_removing_last_role_live(pg_db: TestD
     reg_one = pgd.Registry(V2.Account, roles=(ro_v2,))
     drift_before = await pgdm.check_drift(pg_db, tables=reg_one, schema=schema)
     assert not drift_before.in_sync
-    assert any(rw_name in it.detail and "SELECT" in it.detail for it in drift_before.items)
-    assert not any("Missing role" in it.detail for it in drift_before.items)
+    assert any(rw_name in it.detail and "SELECT" in it.detail for it in drift_before.pending)
+    assert not any("Missing role" in it.detail for it in drift_before.pending)
 
     with pytest.raises(pgdm.UnsafeMigrationError):
         await pgdm.sync_schema(pg_db, reg_one, schema=schema, title="blocked_remove_rw")

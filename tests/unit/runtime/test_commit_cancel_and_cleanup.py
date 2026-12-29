@@ -562,23 +562,26 @@ async def test_ddl_ops_partition_error_translation_and_probe_schema_guard() -> N
             eng_err, DoorEvent, [("door_event_def", bounds)], if_not_exists=True, conn=conn_err
         )
 
-    # _exec_partition_batch under PoolMode.TRANSACTION wraps with BEGIN + search_path + COMMIT.
+    # execute_create_partitions under PoolMode.TRANSACTION locks parent & wraps in BEGIN..COMMIT.
     conn_sp = _ScriptedConn(lambda stmts: [_empty_result(s.sql) for s in stmts])
     eng_sp = _ScriptedEngine(conn_sp, pool_mode=PoolMode.TRANSACTION, search_path_sql='"sec"')
-    res_sp = await _ddl._exec_partition_batch(eng_sp, [_wt.WireStmt(sql="SELECT 1")], None)
-    assert len(res_sp) == 1
+    created_sp = await _ddl.execute_create_partitions(
+        eng_sp, DoorEvent, [("door_event_def", bounds)], if_not_exists=True, conn=None
+    )
+    assert len(created_sp) == 1
+    assert "CREATE TABLE IF NOT EXISTS security.door_event_def" in created_sp[0]
     assert conn_sp.recorded_batches[0][0] == "BEGIN"
-    assert conn_sp.recorded_batches[0][-1] == "COMMIT"
+    assert any("LOCK TABLE" in sql for sql in conn_sp.recorded_batches[0])
+    assert conn_sp.recorded_batches[-1][-1] == "COMMIT"
 
     conn_sp_err = _ScriptedConn(_pg_err)
     eng_sp_err = _ScriptedEngine(
         conn_sp_err, pool_mode=PoolMode.TRANSACTION, search_path_sql='"sec"'
     )
     with pytest.raises(pgd.errors.PostgresError, match="duplicate table"):
-        await _ddl._exec_partition_batch(eng_sp_err, [_wt.WireStmt(sql="SELECT 1")], None)
-    assert _ddl._extract_session_tz([]) is None
-    assert _ddl._extract_session_tz([("only_5", "s", "t", "DEFAULT", "s")]) is None
-    assert _ddl._extract_session_tz([("p", "s", "t", "DEFAULT", "s", "UTC")]) == "UTC"
+        await _ddl.execute_create_partitions(
+            eng_sp_err, DoorEvent, [("door_event_def", bounds)], if_not_exists=False, conn=None
+        )
 
     # _ConnSilentExecutor: poisoned conn skips savepoint rollback; failing rollback poisons conn.
     def _fail_all(_stmts: list[Any]) -> list[Any]:

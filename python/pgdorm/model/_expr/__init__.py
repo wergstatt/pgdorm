@@ -76,11 +76,13 @@ from pgdorm.model._expr._errors import QueryBuildError as QueryBuildError
 from pgdorm.model._expr._errors import SchemaLintError as SchemaLintError
 from pgdorm.model._expr._expr import AliasedExpr as AliasedExpr
 from pgdorm.model._expr._expr import BoolPredicate as BoolPredicate
+from pgdorm.model._expr._expr import BoundExpr as BoundExpr
 from pgdorm.model._expr._expr import Expr as Expr
 from pgdorm.model._expr._expr import ExprArg as ExprArg
 from pgdorm.model._expr._expr import ExprBase as ExprBase
 from pgdorm.model._expr._expr import NamedExpr as NamedExpr
 from pgdorm.model._expr._expr import ValueExpr as ValueExpr
+from pgdorm.model._expr._expr_base import ExprMeta as ExprMeta
 from pgdorm.model._expr._expr_base import NamedExprBase as NamedExprBase
 from pgdorm.model._expr._expr_base import coerce_bool_predicate as coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import escape_like as escape_like

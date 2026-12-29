@@ -85,8 +85,9 @@ async def test_drift_catches_unmigrated_model_column_index_and_rls_same_and_new_
 
     drift_v2 = await pgdm.check_drift(pg_db, tables=(V2.Account,), schema=schema)
     assert not drift_v2.in_sync
-    assert [it.kind for it in drift_v2.items] == plan_kinds
-    assert "drop_column" not in [it.kind for it in drift_v2.items]
+    assert drift_v2.items == ()
+    assert [it.kind for it in drift_v2.pending] == plan_kinds
+    assert "drop_column" not in [it.kind for it in drift_v2.pending]
 
     # Without tables=, DB matches last migration hash -> in_sync=True.
     assert (await pgdm.check_drift(pg_db, schema=schema)).in_sync
@@ -125,7 +126,8 @@ async def test_drift_catches_unmigrated_model_column_index_and_rls_same_and_new_
 
         drift_idx = await pgdm.check_drift(pg_db, tables=(Region, Dormitory), schema="core")
         assert not drift_idx.in_sync
-        assert [it.kind for it in drift_idx.items] == ["create_index"]
+        assert drift_idx.items == ()
+        assert [it.kind for it in drift_idx.pending] == ["create_index"]
         rc_idx_same = await pgdm.run_cli(
             ["drift", "--app", "drift_app:APP_DORM", "--dsn", pg_db.dsn, "--schema", "core"]
         )
@@ -142,7 +144,8 @@ async def test_drift_catches_unmigrated_model_column_index_and_rls_same_and_new_
 
         drift_rls = await pgdm.check_drift(pg_db, tables=(Account,), schema=schema)
         assert not drift_rls.in_sync
-        assert [it.kind for it in drift_rls.items] == ["disable_rls"]
+        assert drift_rls.items == ()
+        assert [it.kind for it in drift_rls.pending] == ["disable_rls"]
         rc_rls_same = await pgdm.run_cli(
             ["drift", "--app", "drift_app:APP_V1", "--dsn", pg_db.dsn, "--schema", schema]
         )
@@ -172,7 +175,7 @@ async def test_drift_matches_plan_migration_across_operation_kinds(pg_db: TestDB
     drift1 = await pgdm.check_drift(pg_db, tables=reg_v1, schema=schema)
     assert not plan1.is_empty
     assert not drift1.in_sync
-    assert [it.kind for it in drift1.items] == [op.op_kind for op in plan1.ops]
+    assert [it.kind for it in drift1.pending] == [op.op_kind for op in plan1.ops]
 
     # 2. After sync, both plan and drift are empty / in sync.
     await pgdm.sync_schema(pg_db, reg_v1, schema=schema, title="init_parity")
@@ -185,7 +188,7 @@ async def test_drift_matches_plan_migration_across_operation_kinds(pg_db: TestDB
     drift2 = await pgdm.check_drift(pg_db, tables=reg_v2, schema=schema)
     assert not plan2.is_empty
     assert not drift2.in_sync
-    assert [it.kind for it in drift2.items] == [op.op_kind for op in plan2.ops]
+    assert [it.kind for it in drift2.pending] == [op.op_kind for op in plan2.ops]
 
     # 4. After syncing v2 (allow_breaking for role revoke), both are empty again.
     await pgdm.sync_schema(
@@ -220,4 +223,4 @@ async def test_drift_reports_unmigratable_difference_without_raising(pg_db: Test
 
     report = await pgdm.check_drift(pg_db, tables=(Region,), schema="core")
     assert not report.in_sync
-    assert any(it.kind == "unmigratable" for it in report.items)
+    assert any(it.kind == "unmigratable" for it in report.pending)

@@ -230,7 +230,6 @@ async def test_custom_schema_extension_ddl_queries_and_zero_drift_live(pg_db: Te
         max_size=1,
         search_path=["public", "ext_tools"],
         pool_mode=pg_db.pool_mode,
-        prepared_statements=pg_db.pool_mode is not pgd.enums.PoolMode.TRANSACTION,
     ) as sp:
         ci_found = await sp.all(
             pgd.select(ExtSchemaAccount).where(ExtSchemaAccount.email == "ada@example.com")

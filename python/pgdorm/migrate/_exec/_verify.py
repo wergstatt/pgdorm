@@ -281,7 +281,10 @@ async def _compute_pending_drift(
 ) -> tuple[DriftItem, ...]:
     try:
         canon_desired = await canonicalize_snapshot_with_pg(
-            pool, desired, installed_extensions=frozenset(live_extensions)
+            pool,
+            desired,
+            installed_extensions=frozenset(live_extensions),
+            existing_tables=frozenset(live_for_diff.tables),
         )
         ops = diff_snapshots(live_for_diff, desired, canonical_desired=canon_desired)
     except (MigrationError, SchemaLintError) as exc:
@@ -340,9 +343,16 @@ async def _check_drift_core(
             desired=desired,
             prim=prim,
         )
+    if out_of_band_items:
+        report_items = (*out_of_band_items, *pending_items)
+        report_pending: tuple[DriftItem, ...] = ()
+    else:
+        report_items = ()
+        report_pending = pending_items
     return DriftReport(
         schema=prim,
-        items=(*out_of_band_items, *pending_items),
+        items=report_items,
+        pending=report_pending,
         has_baseline=applied is not None,
         invalid_indexes=live.invalid_indexes,
         unvalidated_constraints=live.unvalidated_constraints,
@@ -578,7 +588,10 @@ async def _plan_migration_core(
             prefetched_live_fks=live_cfks,
         )
     canon_desired = await canonicalize_snapshot_with_pg(
-        pool, desired, installed_extensions=frozenset(live.extensions)
+        pool,
+        desired,
+        installed_extensions=frozenset(live.extensions),
+        existing_tables=frozenset(live.tables),
     )
     ops = diff_snapshots(live_for_diff, desired, canonical_desired=canon_desired)
     aligned_target = replace(

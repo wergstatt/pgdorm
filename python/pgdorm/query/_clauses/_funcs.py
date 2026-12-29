@@ -6,11 +6,13 @@ from typing import cast, overload
 
 from pgdorm.model import (
     BoolPredicate,
+    BoundExpr,
     CastNode,
     ColBase,
     CurrvalNode,
     Expr,
     ExprBase,
+    ExprMeta,
     ExprNode,
     FilterNode,
     FuncNode,
@@ -164,19 +166,32 @@ def avg(
     return Expr(_wrap_filter(node, filter), pg_type=pg_t)
 
 
+def _preserve_source_expr[T](node: ExprNode, src: ExprBase) -> Expr[T]:
+    pg_t = _expr_pg_type(src)
+    binder = src._col_slot_binder()
+    ext = src._raw_ext_schema()
+    if binder is not None or ext is not None or isinstance(src, ColBase) or src._source_col:
+        return BoundExpr(
+            node,
+            pg_type=pg_t,
+            meta=ExprMeta(source_col=src, col_binder=binder, ext_schema=ext),
+        )
+    return Expr(node, pg_type=pg_t)
+
+
 def min[T](expr: Expr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]:
     """SQL `min(expr) [FILTER (WHERE ...)]`."""
-    return Expr(
+    return _preserve_source_expr(
         _wrap_filter(FuncNode(name="min", args=(expr.node,), is_aggregate=True), filter),
-        pg_type=_expr_pg_type(expr),
+        expr,
     )
 
 
 def max[T](expr: Expr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]:
     """SQL `max(expr) [FILTER (WHERE ...)]`."""
-    return Expr(
+    return _preserve_source_expr(
         _wrap_filter(FuncNode(name="max", args=(expr.node,), is_aggregate=True), filter),
-        pg_type=_expr_pg_type(expr),
+        expr,
     )
 
 

@@ -24,8 +24,12 @@ def item_source_col(item: object) -> ColBase | None:
         return item
     if isinstance(item, (OldRef, NewRef)):
         return item.col
-    if isinstance(item, NamedExpr) and isinstance(item._source_col, ColBase):
-        return item._source_col
+    if isinstance(item, ExprBase):
+        cur: ExprBase | None = item._source_col
+        while cur is not None:
+            if isinstance(cur, ColBase):
+                return cur
+            cur = cur._source_col
     return None
 
 

@@ -110,21 +110,6 @@ def _validate_migrations_dir(migrations_dir: Path | None) -> Path | None:
     return migrations_dir
 
 
-def _check_migration_versions_only(migrations: Sequence[Migration]) -> None:
-    """Validate duplicate and monotonic versions at app load without blocking broken hash chains."""
-    prev: Migration | None = None
-    seen: set[str] = set()
-    for mig in migrations:
-        if mig.version in seen:
-            raise HistoryDivergenceError(f"Duplicate migration version: {mig.version}")
-        seen.add(mig.version)
-        if prev is not None and mig.version <= prev.version:
-            raise HistoryDivergenceError(
-                f"Migration '{mig.version}' is out of order after '{prev.version}'"
-            )
-        prev = mig
-
-
 class MigrationApp:
     """Single-source migration app binding models/Registry, schemas, migrations, and policy."""
 
@@ -150,7 +135,7 @@ class MigrationApp:
                 f"pass tables=(...) as a keyword argument instead of {type(registry).__name__}"
             )
         validated_migs = _validate_migration_entries(migrations, caller="MigrationApp()")
-        _check_migration_versions_only(validated_migs)
+        verify_migration_chain(validated_migs, check_hashes=False)
         reg_tbls, roles, grants, reg_exts = (
             _unpack_tables_arg(registry) if registry is not None else ((), (), (), ())
         )
@@ -266,9 +251,8 @@ class MigrationApp:
         """Compute a `MigrationPlan` offline by replaying migrations (or from empty) vs models."""
         from pgdorm.migrate._catalog import SchemaSnapshot, snapshot_from_tables  # noqa: PLC0415
         from pgdorm.migrate._plan import (  # noqa: PLC0415
-            apply_rename_overrides,
             compile_plan,
-            diff_snapshots,
+            diff_snapshots_with_renames,
             replay_migrations_to_snapshot,
         )
 
@@ -298,11 +282,12 @@ class MigrationApp:
             )
             verify_migration_chain(resolved_migs)
             current = replay_migrations_to_snapshot(resolved_migs, schema=prim)
-        ops = diff_snapshots(current, desired)
-        if renames or rename_tables:
-            ops = apply_rename_overrides(
-                ops, renames=renames, rename_tables=rename_tables, schema=prim, current=current
-            )
+        ops = diff_snapshots_with_renames(
+            current,
+            desired,
+            renames=renames,
+            rename_tables=rename_tables,
+        )
         return compile_plan(
             ops,
             schema=prim,
