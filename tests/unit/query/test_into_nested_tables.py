@@ -303,16 +303,23 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
         audit: AuditTag
         opt_audit: AuditTag | None
 
+    from pgdorm.query._internal import FlatIntoTarget, NestedIntoTarget
+
     # Flat .into(...) uses flat fast path with TypeDecorator post-processors
     for dto_cls in (_FlatProfileModel, _FlatProfileDc):
         q_flat = pgd.select(MemberProfile).into(dto_cls)
         target = hydration_target(q_flat)
-        plan = getattr(target, "__pg_into_plan__", None)
-        assert plan is not None
-        assert plan[0] is dto_cls
-        assert set(plan[1]) == {"member_profile_id", "prefs", "opt_prefs", "audit", "opt_audit"}
-        assert plan[1]["member_profile_id"][2] is True
-        assert all(plan[1][k][1] is not None for k in ("prefs", "opt_prefs", "audit", "opt_audit"))
+        assert isinstance(target, FlatIntoTarget)
+        assert target.model_cls is dto_cls
+        posts = dict(target.posts)
+        assert set(posts) == {"member_profile_id", "prefs", "opt_prefs", "audit", "opt_audit"}
+        id_post = posts["member_profile_id"]
+        assert id_post is not None
+        assert id_post[2] is True
+        assert all(
+            (p := posts[k]) is not None and p[1] is not None
+            for k in ("prefs", "opt_prefs", "audit", "opt_audit")
+        )
 
     # Nested .include(...).into(...) keeps jsonb columns as scalar leaves (not child tables)
     class _ProfileWithNotesModel(BaseModel):
@@ -328,13 +335,13 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
         .include(MemberProfileNote, alias="notes")
         .into(_ProfileWithNotesModel)
     )
-    inc_plan = getattr(hydration_target(q_inc), "__pg_nested_plan__", None)
-    assert inc_plan is not None
-    fields_by_name = dict(inc_plan[5])
+    inc_target = hydration_target(q_inc)
+    assert isinstance(inc_target, NestedIntoTarget)
+    scalars_by_name = {s.field_name: s for s in inc_target.plan.scalars}
     for col_name in ("prefs", "opt_prefs", "audit", "opt_audit"):
-        leaf = fields_by_name[col_name]
-        assert isinstance(leaf, tuple)
-        assert leaf[2] is not None
+        leaf = scalars_by_name[col_name]
+        assert leaf.post is not None
+        assert leaf.post[1] is not None
 
     # Root-level scalar jsonb col resolved from a joined table (`is_root=True`, `all_sources[1:]`)
     class _FlatNoteWithProfileJsonb(BaseModel):
@@ -346,13 +353,13 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
     q_joined_flat = (
         pgd.select(MemberProfileNote).join(MemberProfile).into(_FlatNoteWithProfileJsonb)
     )
-    jf_plan = getattr(hydration_target(q_joined_flat), "__pg_nested_plan__", None)
-    assert jf_plan is not None
-    jf_fields = dict(jf_plan[5])
-    assert isinstance(jf_fields["prefs"], tuple)
-    assert jf_fields["prefs"][2] is not None
-    assert isinstance(jf_fields["audit"], tuple)
-    assert jf_fields["audit"][2] is not None
+    jf_target = hydration_target(q_joined_flat)
+    assert isinstance(jf_target, NestedIntoTarget)
+    jf_scalars = {s.field_name: s for s in jf_target.plan.scalars}
+    assert jf_scalars["prefs"].post is not None
+    assert jf_scalars["prefs"].post[1] is not None
+    assert jf_scalars["audit"].post is not None
+    assert jf_scalars["audit"].post[1] is not None
 
     # Nested child model on non-root joined source (`is_root=False`) with jsonb column
     class _ProfileChildDto(BaseModel):
@@ -365,13 +372,15 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
         member_profile: _ProfileChildDto
 
     q_joined_nested = pgd.select(MemberProfileNote).join(MemberProfile).into(_NoteWithProfileChild)
-    jn_plan = getattr(hydration_target(q_joined_nested), "__pg_nested_plan__", None)
-    assert jn_plan is not None
-    child_fields = dict(jn_plan[5][1][1][5])
-    assert isinstance(child_fields["prefs"], tuple)
-    assert child_fields["prefs"][2] is not None
-    assert isinstance(child_fields["audit"], tuple)
-    assert child_fields["audit"][2] is not None
+    jn_target = hydration_target(q_joined_nested)
+    assert isinstance(jn_target, NestedIntoTarget)
+    child_scalars = {
+        s.field_name: s for s in dict(jn_target.plan.children)["member_profile"].scalars
+    }
+    assert child_scalars["prefs"].post is not None
+    assert child_scalars["prefs"].post[1] is not None
+    assert child_scalars["audit"].post is not None
+    assert child_scalars["audit"].post[1] is not None
 
     # Non-root child model with nested model field matched by columns (not table name or jsonb col)
     class _RegionSummary(BaseModel):
@@ -387,4 +396,4 @@ def test_typed_jsonb_columns_in_flat_and_nested_into() -> None:
         dormitory: _DormWithRegionAliasField
 
     q_deep = pgd.select(Room).join(Dormitory).join(Region).into(_RoomWithNestedGeo)
-    assert getattr(hydration_target(q_deep), "__pg_nested_plan__", None) is not None
+    assert isinstance(hydration_target(q_deep), NestedIntoTarget)

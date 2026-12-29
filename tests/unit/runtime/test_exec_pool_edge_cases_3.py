@@ -156,10 +156,19 @@ async def test_read_write_executor_and_pool_branches() -> None:
     q = pg.select_expr(pg.lit(1))
     compiled = _exec_we.compile_for_write(q, None)
 
-    class _Carrier:
-        __pg_nested_plan__ = (tuple, "model", False, (), None, ())
+    from pgdorm.query._internal import NestedIntoPlan, NestedIntoTarget
 
-    assert _exec_re.hydrate_result(empty_res(), cast(Any, _Carrier())) == []
+    carrier = NestedIntoTarget(
+        plan=NestedIntoPlan(
+            model_cls=tuple,
+            is_table=False,
+            optional=False,
+            presence_indices=(),
+            scalars=(),
+            children=(),
+        )
+    )
+    assert _exec_re.hydrate_result(empty_res(), cast(Any, carrier)) == []
     with pytest.raises(MultipleResultsError):
         _exec_re.require_cardinality(
             2,

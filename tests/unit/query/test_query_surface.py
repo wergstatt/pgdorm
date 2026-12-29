@@ -194,9 +194,12 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     q_dc = pgd.select(Guest).into(GuestSummaryDC)
     q_nt = pgd.select(Guest).into(GuestSummaryNT)
     q_bm = pgd.select(Guest).columns(Guest.guest_id, Guest.email).into(GuestSummaryBM)
+    from pgdorm.query._internal import FlatIntoTarget, TuplePostTarget
+
     for q_m, m_cls in ((q_dc, GuestSummaryDC), (q_nt, GuestSummaryNT), (q_bm, GuestSummaryBM)):
-        m_plan = getattr(hydration_target(q_m), "__pg_into_plan__", None)
-        assert m_plan == (
+        m_t = hydration_target(q_m)
+        assert isinstance(m_t, FlatIntoTarget)
+        assert (m_t.model_cls, dict(m_t.posts)) == (
             m_cls,
             {
                 "guest_id": (None, None, True, False, None, f"{m_cls.__name__}.guest_id"),
@@ -212,9 +215,9 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
         )
     assert hydration_target(pgd.select(Guest)) is Guest
     assert hydration_target(pgd.select(Guest).columns(Guest.first_name)) is None
-    assert getattr(
-        hydration_target(pgd.select(Guest).columns(Guest.email)), "__pg_tuple_post__", None
-    ) == ((None, Guest.email.type_decorator, False, False, None, "guest.email"),)
+    em_t = hydration_target(pgd.select(Guest).columns(Guest.email))
+    assert isinstance(em_t, TuplePostTarget)
+    assert em_t.posts == ((None, Guest.email.type_decorator, False, False, None, "guest.email"),)
 
     with pytest.raises(TypeError, match=r"is a pg\.Table"):
         pgd.select(Guest).into(Guest)
@@ -248,9 +251,9 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     assert "EXCEPT ALL" in compile_statement(s1.except_all(s2)).sql
     u2 = pgd.union_all(s1, s2).order_by(Guest.guest_id.asc()).limit(5).tag("ops.u")
     assert hydration_target(u) is Guest
-    assert getattr(
-        hydration_target(pgd.intersect(s1, s2).into(GuestSummaryDC)), "__pg_into_plan__", None
-    ) == (
+    inter_t = hydration_target(pgd.intersect(s1, s2).into(GuestSummaryDC))
+    assert isinstance(inter_t, FlatIntoTarget)
+    assert (inter_t.model_cls, dict(inter_t.posts)) == (
         GuestSummaryDC,
         {
             "guest_id": (None, None, True, False, None, "GuestSummaryDC.guest_id"),
@@ -292,9 +295,9 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     assert "SEARCH DEPTH FIRST" in compile_statement(wq).sql
     assert "CYCLE" in compile_statement(wq).sql
     assert hydration_target(wq) is None
-    wq_into_plan = getattr(hydration_target(wq.into(GuestSummaryDC)), "__pg_into_plan__", None)
-    assert wq_into_plan is not None
-    assert wq_into_plan[0] is GuestSummaryDC
+    wq_into_t = hydration_target(wq.into(GuestSummaryDC))
+    assert isinstance(wq_into_t, FlatIntoTarget)
+    assert wq_into_t.model_cls is GuestSummaryDC
     assert hydration_target(pgd.with_(base_cte, query=s1)) is Guest
 
     dml_query = pgd.delete(Guest).where(Guest.guest_id == 1)
@@ -330,11 +333,11 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         charge_id: int
         description: str
 
-    charge_plan = getattr(
-        hydration_target(ins_curr.into(ChargeSummaryDC)), "__pg_into_plan__", None
-    )
-    assert charge_plan is not None
-    assert charge_plan[0] is ChargeSummaryDC
+    from pgdorm.query._internal import FlatIntoTarget
+
+    charge_t = hydration_target(ins_curr.into(ChargeSummaryDC))
+    assert isinstance(charge_t, FlatIntoTarget)
+    assert charge_t.model_cls is ChargeSummaryDC
     with pytest.raises(pgd.errors.QueryBuildError, match="do not exist on Charge"):
         ins_curr.into(GuestSummaryDC)
 

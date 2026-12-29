@@ -297,20 +297,20 @@ def test_columns_include_and_into_composition_and_parity() -> None:
     assert "array_agg(charge.charge_id) AS _a0, array_agg(charge.amount) AS _a1" in sql_cols_first
     assert "charge.description" not in sql_cols_first
 
-    plan = getattr(hydration_target(q_cols_first), "__pg_nested_plan__", None)
-    assert plan is not None
+    from pgdorm.query._internal import NestedIntoTarget
+
+    inc_t = hydration_target(q_cols_first)
+    assert isinstance(inc_t, NestedIntoTarget)
     # Scalar leaf for booking_status_type_id carries BookingStatusType + non-null post-process
-    assert plan[5][1] == (
-        "booking_status_type_id",
-        (
-            1,
-            BookingStatusType,
-            None,
-            True,
-            False,
-            None,
-            "_BookingProjectedDto.booking_status_type_id",
-        ),
+    sc_map = {s.field_name: s for s in inc_t.plan.scalars}
+    assert sc_map["booking_status_type_id"].col_index == 1
+    assert sc_map["booking_status_type_id"].post == (
+        BookingStatusType,
+        None,
+        True,
+        False,
+        None,
+        "_BookingProjectedDto.booking_status_type_id",
     )
 
     # Order 2: .include(...) before .columns(...).into(...)

@@ -235,7 +235,7 @@ def _extract_flat_into_cls(into_target: object) -> type[object] | None:
     if into_target is None:
         return None
     if isinstance(into_target, FlatIntoTarget):
-        return into_target.__pg_into_plan__[0]
+        return into_target.model_cls
     return into_target if isinstance(into_target, type) else None
 
 

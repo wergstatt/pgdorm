@@ -366,7 +366,7 @@ def _setop_hydration_target(stmt: SetOp[object]) -> object | None:
     if (
         isinstance(left_h, TuplePostTarget)
         and isinstance(right_h, TuplePostTarget)
-        and left_h.__pg_tuple_post__ == right_h.__pg_tuple_post__
+        and left_h.posts == right_h.posts
     ):
         return left_h
     return None

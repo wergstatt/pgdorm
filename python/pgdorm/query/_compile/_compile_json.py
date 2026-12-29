@@ -450,7 +450,7 @@ def _compile_nested_select_json(
     include_secrets: bool,
     tag_suffix: str,
 ) -> CompiledQuery:
-    plan = sel.into_target._plan if isinstance(sel.into_target, NestedIntoTarget) else None
+    plan = sel.into_target.plan if isinstance(sel.into_target, NestedIntoTarget) else None
     if plan is None:
         raise QueryBuildError(
             "JsonMode.SERVER requires .into(RowModel) on Select.include(...) queries"

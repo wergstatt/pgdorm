@@ -396,8 +396,10 @@ async def test_tx_savepoint_pipeline_stream_and_fixpoint_edge_cases() -> None:
 
     assert (await tx.update(1, pg.Patch(Dormitory, name="N"))).dormitory_id == 1
     assert await tx.delete(Dormitory, 1) is True
-    _ht: Any = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
-    note = _ht.instantiate_table_from_dict(FrontDeskNote, {"front_desk_note_id": 1, "xmin": 5})
+    _rp: Any = importlib.import_module("pgdorm.runtime._primitives._row_program")
+    note = _rp.row_maker(FrontDeskNote, (make_col("front_desk_note_id", 20), make_col("xmin", 28)))(
+        (1, 5)
+    )
     assert (
         await tx.update_versioned(note, pg.Patch(FrontDeskNote, message="updated"))
     ).front_desk_note_id == 1

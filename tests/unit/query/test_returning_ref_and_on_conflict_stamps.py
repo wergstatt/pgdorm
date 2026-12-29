@@ -147,11 +147,11 @@ def test_returning_ref_alias_across_dml_merge_cte_and_dto() -> None:
     assert pgd.compile(merge_stmt).sql.endswith(
         "RETURNING OLD.first_name AS prev, NEW.first_name AS curr, merge_action() AS op"
     )
-    merge_plan = getattr(
-        hydration_target(merge_stmt.into(_StatusTransitionRow)), "__pg_into_plan__", None
-    )
-    assert merge_plan is not None
-    assert merge_plan[0] is _StatusTransitionRow
+    from pgdorm.query._internal import FlatIntoTarget
+
+    merge_t = hydration_target(merge_stmt.into(_StatusTransitionRow))
+    assert isinstance(merge_t, FlatIntoTarget)
+    assert merge_t.model_cls is _StatusTransitionRow
 
     audit_cte = pgd.cte("guest_audit", merge_stmt)
     assert dict(audit_cte._projected_cols) == {

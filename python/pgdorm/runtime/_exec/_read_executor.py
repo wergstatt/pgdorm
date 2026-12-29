@@ -6,7 +6,7 @@ from typing import cast, overload
 
 from pgdorm.enums import JsonMode
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery
-from pgdorm.query._internal import compile_statement, hydration_target
+from pgdorm.query._internal import NestedIntoTarget, compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     TxEnvelope,
     compiled_to_wire,
@@ -78,7 +78,7 @@ def hydrate_rows_typed[T](
 
 def hydrate_result[T](res: WireStmtResult, stmt: Executable[T]) -> list[T]:
     target = hydration_target(stmt)
-    if target is None and hasattr(stmt, "__pg_nested_plan__"):
+    if target is None and isinstance(stmt, NestedIntoTarget):
         target = stmt
     return hydrate_rows_typed(res.rows, res.columns, target=target)
 

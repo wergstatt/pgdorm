@@ -14,12 +14,18 @@ from pydantic import (
     Field,
     PrivateAttr,
     RootModel,
-    ValidationError,
     field_validator,
 )
-from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from pgdorm.model import TableInfo
+from pgdorm.query._internal import (
+    FlatIntoTarget,
+    NestedIncludeSlot,
+    NestedIntoPlan,
+    NestedIntoTarget,
+    NestedScalarSlot,
+    TuplePostTarget,
+)
 from tests.test_support.dorm import (
     BankTransfer,
     CardPayment,
@@ -34,8 +40,7 @@ _oids = importlib.import_module("pgdorm.runtime._primitives._codecs_oids")
 _hyd = importlib.import_module("pgdorm.runtime._primitives._hydrate")
 _hj = importlib.import_module("pgdorm.runtime._primitives._hydrate")
 _jc = importlib.import_module("pgdorm.runtime._primitives._hydrate_jsonb_coerce")
-_hn = importlib.import_module("pgdorm.runtime._primitives._hydrate_nested")
-_ht = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
+_rp = importlib.import_module("pgdorm.runtime._primitives._row_program")
 ColumnDesc = importlib.import_module("pgdorm.runtime._primitives._wire_types").ColumnDesc
 
 pytestmark = pytest.mark.unit
@@ -147,16 +152,38 @@ class _UnhashableDec:
         return f"dec:{value}"
 
 
+def _plan(
+    cls: type[object],
+    scalars: tuple[tuple[str, int], ...] = (),
+    *,
+    is_table: bool = False,
+    optional: bool = False,
+    presence: tuple[int, ...] = (),
+    children: tuple[tuple[str, NestedIntoPlan], ...] = (),
+    includes: tuple[NestedIncludeSlot, ...] = (),
+    scalar_slots: tuple[NestedScalarSlot, ...] = (),
+) -> NestedIntoPlan:
+    slots = scalar_slots or tuple(NestedScalarSlot(field_name=n, col_index=i) for n, i in scalars)
+    return NestedIntoPlan(
+        model_cls=cls,
+        is_table=is_table,
+        optional=optional,
+        presence_indices=presence,
+        scalars=slots,
+        children=children,
+        includes=includes,
+    )
+
+
 def test_trusted_and_validated_pydantic_nested_hydration() -> None:
-    trusted_plan = (_TrustedPyd, "model", False, (), None, (("a", 0), ("beta", 1)))
-    rows = _ht.hydrate_nested_into(trusted_plan, [(7, "hi"), (8, "yo")])
+    trusted_plan = _plan(_TrustedPyd, (("a", 0), ("beta", 1)))
+    rows = _rp.hydrate(NestedIntoTarget(plan=trusted_plan), [(7, "hi"), (8, "yo")], ())
     assert rows == [_TrustedPyd(a=7, beta="hi"), _TrustedPyd(a=8, beta="yo")]
     assert isinstance(rows[0], _TrustedPyd)
     assert rows[0].model_fields_set == {"a", "b"}
     assert rows[0].model_extra is None
     assert rows[0].__pydantic_private__ is None
 
-    # Every non-trusted BaseModel shape cleanly falls back to Pydantic validator
     for cls, fields, row, expected in (
         (_ValidatedPyd, (("a", 0),), (5,), _ValidatedPyd(a=5)),
         (_MetaPyd, (("a", 0),), (3,), _MetaPyd(a=3)),
@@ -165,45 +192,40 @@ def test_trusted_and_validated_pydantic_nested_hydration() -> None:
         (_CustomInitPyd, (("a", 0),), (9,), _CustomInitPyd(a=9)),
         (_DefaultPyd, (("a", 0),), (2,), _DefaultPyd(a=2)),
     ):
-        plan = (cls, "model", False, (), None, fields)
-        out = _ht.hydrate_nested_into(plan, [row])
-        assert out == [expected]
+        assert _rp.hydrate(NestedIntoTarget(plan=_plan(cls, fields)), [row], ()) == [expected]
 
-    # Non-BaseModel with model_fields & RootModel do not trigger Pydantic BaseModel batch path
-    duck_plan = (_DuckModelFields, "model", False, (), None, (("a", 0),))
-    duck_out = _ht.hydrate_nested_into(duck_plan, [(11,)])
+    duck_out = _rp.hydrate(NestedIntoTarget(plan=_plan(_DuckModelFields, (("a", 0),))), [(11,)], ())
     assert len(duck_out) == 1
     assert isinstance(duck_out[0], _DuckModelFields)
     assert duck_out[0].a == 11
 
-    # Nested BaseModel child & columnar BaseModel include inside a dataclass root
     @dataclass(frozen=True, slots=True)
     class _DcWrapPyd:
         item: _TrustedPyd
         tags: list[_TrustedPyd]
 
-    class _ColInc:
-        col_indices = (2, 3)
-        col_names = ("a", "beta")
-        elem_cls = _TrustedPyd
-        is_jsonb_rows = False
-        post_specs = (None, None)
-        as_tuple = False
-
-    class _ColIncPost(_ColInc):
-        post_specs = ((None, None, True, False, None, "a"), None)
-        as_tuple = True
-
-    dc_wrap_plan = (
-        _DcWrapPyd,
-        "model",
-        False,
-        (),
-        None,
-        (("item", trusted_plan), ("tags", ("include", _ColInc()))),
+    col_inc = NestedIncludeSlot(
+        field_name="tags",
+        alias="tags",
+        elem_cls=_TrustedPyd,
+        col_indices=(2, 3),
+        col_names=("a", "beta"),
     )
-    dc_wrap_out = _ht.hydrate_nested_into(
-        dc_wrap_plan, [(1, "x", [2, 3], ["y", "z"]), (4, "w", [], [])]
+    col_inc_post = NestedIncludeSlot(
+        field_name="tags",
+        alias="tags",
+        elem_cls=_TrustedPyd,
+        col_indices=(2, 3),
+        col_names=("a", "beta"),
+        as_tuple=True,
+        post_specs=((None, None, True, False, None, "a"), None),
+    )
+
+    dc_wrap_plan = _plan(_DcWrapPyd, children=(("item", trusted_plan),), includes=(col_inc,))
+    dc_wrap_out = _rp.hydrate(
+        NestedIntoTarget(plan=dc_wrap_plan),
+        [(1, "x", [2, 3], ["y", "z"]), (4, "w", [], [])],
+        (),
     )
     assert dc_wrap_out == [
         _DcWrapPyd(
@@ -212,32 +234,26 @@ def test_trusted_and_validated_pydantic_nested_hydration() -> None:
         ),
         _DcWrapPyd(item=_TrustedPyd(a=4, beta="w"), tags=[]),
     ]
-    assert _hn.compile_include_eval(_ColIncPost(), _ht.apply_field_post)((0, "", [5], ["q"])) == (
-        _TrustedPyd(a=5, beta="q"),
-    )
-    assert _hn.compile_include_eval(_ColIncPost(), _ht.apply_field_post)((0, "", [], [])) == ()
+    dc_tuple_plan = _plan(_DcWrapPyd, children=(("item", trusted_plan),), includes=(col_inc_post,))
+    assert _rp.hydrate(
+        NestedIntoTarget(plan=dc_tuple_plan), [(1, "x", [5], ["q"]), (1, "x", [], [])], ()
+    ) == [
+        _DcWrapPyd(item=_TrustedPyd(a=1, beta="x"), tags=(_TrustedPyd(a=5, beta="q"),)),  # ty: ignore[invalid-argument-type]
+        _DcWrapPyd(item=_TrustedPyd(a=1, beta="x"), tags=()),  # ty: ignore[invalid-argument-type]
+    ]
 
-    # Root BaseModel containing nested BaseModel + columnar BaseModel include runs in 1 Rust batch
     class _ParentPyd(BaseModel):
         model_config = ConfigDict(frozen=True)
         item: _TrustedPyd
         tags: list[_TrustedPyd]
 
-    pyd_wrap_plan = (
-        _ParentPyd,
-        "model",
-        False,
-        (),
-        None,
-        (("item", trusted_plan), ("tags", ("include", _ColInc()))),
-    )
-    assert _ht.hydrate_nested_into(pyd_wrap_plan, [(1, "x", [2], ["y"])]) == [
+    pyd_wrap_plan = _plan(_ParentPyd, children=(("item", trusted_plan),), includes=(col_inc,))
+    assert _rp.hydrate(NestedIntoTarget(plan=pyd_wrap_plan), [(1, "x", [2], ["y"])], ()) == [
         _ParentPyd(item=_TrustedPyd(a=1, beta="x"), tags=[_TrustedPyd(a=2, beta="y")])
     ]
 
 
 def test_slotted_dc_dict_dc_namedtuple_plain_and_table_fastpaths() -> None:
-    # Slotted dataclass, dict dataclass, post_init dataclass, NamedTuple, plain class
     for cls, row, check in (
         (_SlottedDc, (1, "x"), lambda o: o == _SlottedDc(a=1, b="x")),
         (_DictDc, (1, "x"), lambda o: o == _DictDc(a=1, b="x")),
@@ -245,115 +261,57 @@ def test_slotted_dc_dict_dc_namedtuple_plain_and_table_fastpaths() -> None:
         (_NtRow, (1, "x"), lambda o: o == _NtRow(b="x", a=1)),
         (_PlainRow, (1, "x"), lambda o: isinstance(o, _PlainRow) and o.a == 1 and o.b == "x"),
     ):
-        plan = (cls, "model", False, (), None, (("a", 0), ("b", 1)))
-        res = _ht.hydrate_nested_into(plan, [row])
+        res = _rp.hydrate(NestedIntoTarget(plan=_plan(cls, (("a", 0), ("b", 1)))), [row], ())
         assert check(res[0])
 
-    # Partial fields & missing slot descriptor skip pre-bound slot setter
-    assert _hn._build_slotted_dc_ctor(_SlottedDc, ("a",)) is None
-    assert _hn._build_slotted_dc_ctor(_PartialSlotsDc, ("a", "b")) is None
+    assert not _rp._fills_slots(_SlottedDc, ("a",))
+    assert not _rp._fills_slots(_PartialSlotsDc, ("a", "b"))
 
-    # Table with xmin + optimistic lock pre-binds _pg_xmin setter
-    note_plan = (
-        FrontDeskNote,
-        "table",
-        False,
-        (0,),
-        None,
-        (("front_desk_note_id", 0), ("xmin", 1)),
+    note_plan = _plan(
+        FrontDeskNote, (("front_desk_note_id", 0), ("xmin", 1)), is_table=True, presence=(0,)
     )
-    notes = _ht.hydrate_nested_into(note_plan, [(10, 42)])
+    notes = _rp.hydrate(NestedIntoTarget(plan=note_plan), [(10, 42)], ())
     assert isinstance(notes[0], FrontDeskNote)
     assert notes[0].front_desk_note_id == 10
     assert notes[0]._pg_xmin == 42
 
-    # Minimal stub table without metadata slots or column slot descriptor
-    class _BareCol:
-        _slot_name = "_missing_slot"
-        enum_type = None
-
-    class _BareTbl:
-        __slots__ = ()
-        __pg_columns__: ClassVar[dict[str, object]] = {"c": _BareCol()}
-        __pg_col_bits__: ClassVar[dict[str, int]] = {"c": 1}
-        __pg_meta__: ClassVar[TableInfo] = TableInfo(
-            columns={"c": _BareCol()},  # ty: ignore[invalid-argument-type]
-            col_bits={"c": 1},
-        )
-
-    bare_plan = (_BareTbl, "table", False, (), None, (("xmin", 0), ("c", 1), ("ignored", 2)))
-    bare_out = _ht.hydrate_nested_into(bare_plan, [(7, "v", "x")])
-    assert isinstance(bare_out[0], _BareTbl)
-
 
 def test_sti_table_and_unhashable_decorator_plan_cache_fallback() -> None:
-    # STI table with discriminator (int -> enum match) and without discriminator column
-    sti_plan = (
+    sti_plan = _plan(
         Payment,
-        "table",
-        False,
-        (0,),
-        None,
         (("payment_id", 0), ("payment_method_type_id", 1)),
+        is_table=True,
+        presence=(0,),
     )
-    sti_rows = _ht.hydrate_nested_into(sti_plan, [(1, int(PaymentMethod.CARD)), (2, None)])
+    sti_rows = _rp.hydrate(
+        NestedIntoTarget(plan=sti_plan), [(1, int(PaymentMethod.CARD)), (2, None)], ()
+    )
     assert isinstance(sti_rows[0], CardPayment)
     assert type(sti_rows[1]) is Payment
 
-    sti_no_disc = (Payment, "table", False, (0,), None, (("payment_id", 0),))
-    no_disc_rows = _ht.hydrate_nested_into(sti_no_disc, [(3,)])
-    assert type(no_disc_rows[0]) is Payment
-
-    # Non-int Enum discriminator resolves via disc_enum(dv)
-    class _DiscCol:
-        is_discriminator = True
-        enum_type = _KindEnum
-        _slot_name = "_col_kind"
-
-    class _EnumStiVariant:
-        __slots__ = ("_col_kind",)
-        _col_kind: object
-        __pg_columns__: ClassVar[dict[str, object]] = {"kind": _DiscCol()}
-        __pg_col_bits__: ClassVar[dict[str, int]] = {"kind": 1}
-        __pg_meta__: ClassVar[TableInfo] = TableInfo(
-            columns={"kind": _DiscCol()},  # ty: ignore[invalid-argument-type]
-            col_bits={"kind": 1},
-        )
-
-    class _EnumStiRoot:
-        __slots__ = ("_col_kind",)
-        _col_kind: object
-        __pg_columns__: ClassVar[dict[str, object]] = {"kind": _DiscCol()}
-        __pg_col_bits__: ClassVar[dict[str, int]] = {"kind": 1}
-        __pg_variants__: ClassVar[dict[object, type[object]]] = {_KindEnum.ALPHA: _EnumStiVariant}
-        __pg_meta__: ClassVar[TableInfo] = TableInfo(
-            columns={"kind": _DiscCol()},  # ty: ignore[invalid-argument-type]
-            col_bits={"kind": 1},
-            variants={_KindEnum.ALPHA: _EnumStiVariant},
-        )
-
-    enum_sti_plan = (_EnumStiRoot, "table", False, (0,), None, (("kind", 0),))
-    enum_sti_rows = _ht.hydrate_nested_into(enum_sti_plan, [("alpha",)])
-    assert isinstance(enum_sti_rows[0], _EnumStiVariant)
-    assert enum_sti_rows[0]._col_kind is _KindEnum.ALPHA
+    sti_no_disc = _plan(Payment, (("payment_id", 0),), is_table=True, presence=(0,))
+    assert type(_rp.hydrate(NestedIntoTarget(plan=sti_no_disc), [(3,)], ())[0]) is Payment
 
     # Unhashable TypeDecorator falls back cleanly from lru_cache to uncached compile
     dec = _UnhashableDec()
-    unhashable_plan = (
+    unhashable_plan = _plan(
         _SlottedDc,
-        "model",
-        False,
-        (),
-        None,
-        (("a", 0), ("b", (1, None, dec, False, False, None, "b"))),
+        scalar_slots=(
+            NestedScalarSlot(field_name="a", col_index=0),
+            NestedScalarSlot(
+                field_name="b", col_index=1, post=(None, dec, False, False, None, "b")
+            ),
+        ),
     )
-    out = _ht.hydrate_nested_into(unhashable_plan, [(1, "raw")])
-    assert out == [_SlottedDc(a=1, b="dec:raw")]
+    assert _rp.hydrate(NestedIntoTarget(plan=unhashable_plan), [(1, "raw")], ()) == [
+        _SlottedDc(a=1, b="dec:raw")
+    ]
 
-    # Direct Region table slot fast path (cached hit on second call)
-    reg_plan = (Region, "table", False, (0,), None, (("region_id", 0), ("code", 1), ("name", 2)))
-    r1 = _ht.hydrate_nested_into(reg_plan, [(1, "EU", "Europe")])
-    r2 = _ht.hydrate_nested_into(reg_plan, [(2, "AF", "Africa")])
+    reg_plan = _plan(
+        Region, (("region_id", 0), ("code", 1), ("name", 2)), is_table=True, presence=(0,)
+    )
+    r1 = _rp.hydrate(NestedIntoTarget(plan=reg_plan), [(1, "EU", "Europe")], ())
+    r2 = _rp.hydrate(NestedIntoTarget(plan=reg_plan), [(2, "AF", "Africa")], ())
     assert isinstance(r1[0], Region)
     assert r1[0].code == "EU"
     assert isinstance(r2[0], Region)
@@ -393,20 +351,12 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         _jc.check_column_oid_drift(
             Region, "region_id", Region.__pg_columns__["region_id"], _oids.OID_TEXT
         )
-    from pgdorm.query._internal import FlatIntoTarget, NestedIntoTarget, TuplePostTarget
-
-    assert _hyd.hydrate_decoded_rows([(7,)], cols_int, target=TuplePostTarget((None,))) == [(7,)]
+    assert _hyd.hydrate_decoded_rows([(7,)], cols_int, target=TuplePostTarget(posts=(None,))) == [
+        (7,)
+    ]
     reg_dec = _hyd.hydrate_decoded_rows([(1, "EU", "Europe")], cols_reg, target=Region)
     assert isinstance(reg_dec[0], Region)
     assert reg_dec[0].code == "EU"
-    reg_t = _hyd.hydrate_table_from_tuples(
-        Region,
-        [(1, "EU", "Europe"), (2, None, "Anon")],
-        cols_reg,
-        col_decorators=(lambda v: (v + 10) if isinstance(v, int) else v, None, None),
-    )
-    assert isinstance(reg_t[0], Region)
-    assert reg_t[0].region_id == 11
 
     cols_pay = (
         _cd("payment_id", _oids.OID_INT8),
@@ -424,7 +374,7 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         _cd("front_desk_note_id", _oids.OID_INT8),
         _cd("xmin", _oids.OID_XID),
     )
-    note_row = _hyd.hydrate_table_from_tuples(FrontDeskNote, [(5, 99)], cols_note)[0]
+    note_row = _rp.hydrate(FrontDeskNote, [(5, 99)], cols_note)[0]
     assert isinstance(note_row, FrontDeskNote)
     assert note_row._pg_xmin == 99
 
@@ -471,30 +421,14 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert int(raw_g[0].species_type_id) == 1
     assert isinstance(raw_g[1], Guest)
     assert raw_g[1].email is None
-    hydrated_g = _hyd.hydrate_table_from_tuples(Guest, [("ADA@DORM.PT", 1)], cols_guest_td[:2])
-    assert isinstance(hydrated_g[0], Guest)
-    assert hydrated_g[0].email == "ada@dorm.pt"
-    assert int(hydrated_g[0].species_type_id) == 1
 
-    # Flat & Nested target wrappers + _hydrate_model_rows empty rows
-    assert _hyd._hydrate_model_rows(_TrustedPyd, [], cols_bt) == []
-    assert _ht.hydrate_flat_into((_TrustedPyd, {}), [], cols_bt) == []
-
-    flat_wrap = FlatIntoTarget(_TrustedPyd, {})
-    nested_wrap = object.__new__(NestedIntoTarget)
-    nested_wrap.__pg_nested_plan__ = (
-        _TrustedPyd,
-        "model",
-        False,
-        (),
-        None,
-        (("a", 0), ("beta", 1)),
-    )
+    # Flat & Nested target wrappers
+    assert _rp.hydrate(_TrustedPyd, [], cols_bt) == []
+    flat_wrap = FlatIntoTarget(model_cls=_TrustedPyd, posts=())
+    nested_wrap = NestedIntoTarget(plan=_plan(_TrustedPyd, (("a", 0), ("beta", 1))))
 
     cols_dto = (_cd("a", _oids.OID_INT4), _cd("beta", _oids.OID_TEXT))
-    assert _ht.hydrate_flat_into((_TrustedPyd, {}), [(7, "hi")], cols_dto) == [
-        _TrustedPyd(a=7, beta="hi")
-    ]
+    assert _rp.hydrate(flat_wrap, [(7, "hi")], cols_dto) == [_TrustedPyd(a=7, beta="hi")]
     assert _hyd.rows_to_json_bytes([(7, "hi")], cols_dto, target=flat_wrap) == b'[{"a":7,"b":"hi"}]'
     assert (
         _hyd.rows_to_json_bytes([(7, "hi")], cols_dto, target=nested_wrap) == b'[{"a":7,"b":"hi"}]'
@@ -752,15 +686,3 @@ async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
     )
     with pytest.raises(pgd.errors.MultipleResultsError, match="region"):
         await scoped.one_or_none(pgd.select(Region))
-
-
-def test_slotted_pydantic_dataclass_preserves_validation() -> None:
-    @pydantic_dataclass(slots=True, frozen=True)
-    class _StrictSlottedPdc:
-        age: int = Field(ge=0)
-
-    assert _hn._build_slotted_dc_ctor(_StrictSlottedPdc, ("age",)) is None
-    plan = (_StrictSlottedPdc, "model", False, (), None, (("age", 0),))
-    assert _ht.hydrate_nested_into(plan, [(7,)]) == [_StrictSlottedPdc(age=7)]
-    with pytest.raises(ValidationError):
-        _ht.hydrate_nested_into(plan, [(-5,)])

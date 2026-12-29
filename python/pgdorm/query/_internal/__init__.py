@@ -1,11 +1,16 @@
 """Internal query bridge imported exclusively by `pgdorm.runtime` and `pgdorm.migrate`."""
 
+from pgdorm.query._clauses import FieldPostSpec as FieldPostSpec
 from pgdorm.query._clauses import FlatIntoTarget as FlatIntoTarget
+from pgdorm.query._clauses import NestedIncludeSlot as NestedIncludeSlot
+from pgdorm.query._clauses import NestedIntoPlan as NestedIntoPlan
 from pgdorm.query._clauses import NestedIntoTarget as NestedIntoTarget
+from pgdorm.query._clauses import NestedScalarSlot as NestedScalarSlot
 from pgdorm.query._clauses import TuplePostTarget as TuplePostTarget
 from pgdorm.query._clauses import compile_pydantic_dict_validator as compile_pydantic_dict_validator
 from pgdorm.query._clauses import compile_pydantic_list_validator as compile_pydantic_list_validator
 from pgdorm.query._clauses import is_pydantic_row_model as is_pydantic_row_model
+from pgdorm.query._clauses import split_union_members as split_union_members
 from pgdorm.query._compile import BranchSpec as BranchSpec
 from pgdorm.query._compile import CollationDdlOptions as CollationDdlOptions
 from pgdorm.query._compile import CompiledDdl as CompiledDdl

@@ -236,61 +236,61 @@ async def test_nested_table_oid_drift_and_null_guard_live(pg_db: TestDB) -> None
         .into(_RoomWithOptBooking)
     )
     compiled_null = pg_db._compile(q_null)
-    assert q_null._into is not None
-    orig_plan = getattr(q_null._into, "__pg_nested_plan__", None)
-    assert orig_plan is not None
-    # Flip booking field's nullable flag to False to verify Rust's typed all-NULL guard.
-    f_room, f_booking, f_status = orig_plan[5]
-    strict_booking_plan = (
-        *orig_plan[:5],
-        (
-            f_room,
-            (f_booking[0], (f_booking[1][0], False, f_booking[1][2], f_booking[1][3])),
-            f_status,
-        ),
-    )
     import importlib
+    from dataclasses import replace as _dc_replace
     from typing import Any
 
+    from pgdorm.query._internal import NestedIntoPlan, NestedIntoTarget, NestedScalarSlot
+
+    assert isinstance(q_null._into, NestedIntoTarget)
+    orig_plan = q_null._into.plan
+    # Flip booking field's optional flag to False to verify typed all-NULL guard.
     exec_mod: Any = importlib.import_module("pgdorm.runtime._exec")
 
     async def _exec_hydrated(compiled: Any, carrier: Any) -> object:
         res = await exec_mod.execute_standalone_compiled(pg_db._engine, compiled)
         return exec_mod.hydrate_result(res, carrier)
 
-    strict_booking_carrier = type(
-        "_StrictBookingCarrier", (), {"__pg_nested_plan__": strict_booking_plan}
+    strict_booking_children = tuple(
+        (n, _dc_replace(c, optional=False) if n == "booking" else c) for n, c in orig_plan.children
+    )
+    strict_booking_target = NestedIntoTarget(
+        plan=_dc_replace(orig_plan, children=strict_booking_children)
     )
     with pytest.raises(ValueError, match="Non-optional nested table field Booking"):
-        await _exec_hydrated(compiled_null, strict_booking_carrier)
+        await _exec_hydrated(compiled_null, strict_booking_target)
 
-    strict_status_plan = (
-        *orig_plan[:5],
-        (
-            f_room,
-            f_booking,
-            (f_status[0], (f_status[1][0], False, f_status[1][2], f_status[1][3])),
-        ),
+    strict_status_children = tuple(
+        (n, _dc_replace(c, optional=False) if n == "status" else c) for n, c in orig_plan.children
     )
-    strict_status_carrier = type(
-        "_StrictStatusCarrier", (), {"__pg_nested_plan__": strict_status_plan}
+    strict_status_target = NestedIntoTarget(
+        plan=_dc_replace(orig_plan, children=strict_status_children)
     )
     with pytest.raises(ValueError, match="Non-optional nested TypeTable field BookingStatusType"):
-        await _exec_hydrated(compiled_null, strict_status_carrier)
+        await _exec_hydrated(compiled_null, strict_status_target)
 
     # 2. TypeTable OID drift guard (wire text column where int4 TypeTable PK is expected).
-    bad_tt_plan = (
-        _RoomWithOptBooking,
-        False,
-        True,
-        0,
-        1,
-        (("status", (BookingStatusType, False, 0, 1)),),
+    bad_tt_child = NestedIntoPlan(
+        model_cls=BookingStatusType,
+        is_table=True,
+        optional=False,
+        presence_indices=(0,),
+        scalars=(NestedScalarSlot(field_name="booking_status_type_id", col_index=0),),
+        children=(),
     )
-    bad_tt_carrier = type("_BadTtCarrier", (), {"__pg_nested_plan__": bad_tt_plan})
+    bad_tt_target = NestedIntoTarget(
+        plan=NestedIntoPlan(
+            model_cls=_RoomWithOptBooking,
+            is_table=False,
+            optional=False,
+            presence_indices=(),
+            scalars=(),
+            children=(("status", bad_tt_child),),
+        )
+    )
     compiled_text = pg_db._compile(pgd.select(Room).columns(Room.number))
     with pytest.raises(ValueError, match="Schema drift hydrating TypeTable BookingStatusType"):
-        await _exec_hydrated(compiled_text, bad_tt_carrier)
+        await _exec_hydrated(compiled_text, bad_tt_target)
 
     # 3. Nested Table OID drift guard after out-of-band ALTER COLUMN TYPE.
     class _BookingDorm(BaseModel):

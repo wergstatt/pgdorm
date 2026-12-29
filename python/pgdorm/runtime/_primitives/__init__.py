@@ -69,14 +69,8 @@ from pgdorm.runtime._primitives._errors import translate_wire_error as translate
 from pgdorm.runtime._primitives._explain import ExplainPlan as ExplainPlan
 from pgdorm.runtime._primitives._explain import PlanNode as PlanNode
 from pgdorm.runtime._primitives._explain import parse_explain_plan as parse_explain_plan
-from pgdorm.runtime._primitives._hydrate import (
-    build_table_tuple_hydrator as build_table_tuple_hydrator,
-)
 from pgdorm.runtime._primitives._hydrate import hydrate_decoded_rows as hydrate_decoded_rows
 from pgdorm.runtime._primitives._hydrate import hydrate_rows as hydrate_rows
-from pgdorm.runtime._primitives._hydrate import (
-    hydrate_table_from_tuples as hydrate_table_from_tuples,
-)
 from pgdorm.runtime._primitives._hydrate import rows_to_json_bytes as rows_to_json_bytes
 from pgdorm.runtime._primitives._hydrate import (
     table_row_factory_for_target as table_row_factory_for_target,
@@ -127,6 +121,8 @@ from pgdorm.runtime._primitives._pipe_handle import build_missing_error as build
 from pgdorm.runtime._primitives._pipe_handle import extract_scalar_row as extract_scalar_row
 from pgdorm.runtime._primitives._pipe_handle import format_cardinality_msg as format_cardinality_msg
 from pgdorm.runtime._primitives._pipe_handle import require_cardinality as require_cardinality
+from pgdorm.runtime._primitives._row_program import hydrate as hydrate
+from pgdorm.runtime._primitives._row_program import row_maker as row_maker
 from pgdorm.runtime._primitives._shortcuts import (
     build_advisory_lock_stmt as build_advisory_lock_stmt,
 )

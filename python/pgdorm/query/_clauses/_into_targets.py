@@ -263,22 +263,19 @@ def resolve_field_post(
     return (enum_cls, type_dec, reject_none, reject_inf, interval_kind, label)
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
 class FlatIntoTarget:
-    """Internal hydration carrier attaching `__pg_into_plan__` to a flat row model."""
+    """Internal hydration carrier attaching typed post-processing to a flat row model."""
 
-    __slots__ = ("__pg_into_plan__",)
-
-    def __init__(self, model_cls: type[object], post_map: dict[str, FieldPostSpec | None]) -> None:
-        self.__pg_into_plan__ = (model_cls, post_map)
+    model_cls: type[object]
+    posts: tuple[tuple[str, FieldPostSpec | None], ...]
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
 class TuplePostTarget:
-    """Internal hydration carrier attaching `__pg_tuple_post__` to a projected column tuple."""
+    """Internal hydration carrier attaching per-column post-processing to a tuple projection."""
 
-    __slots__ = ("__pg_tuple_post__",)
-
-    def __init__(self, posts: tuple[FieldPostSpec | None, ...]) -> None:
-        self.__pg_tuple_post__ = posts
+    posts: tuple[FieldPostSpec | None, ...]
 
 
 def wrap_flat_into_target(
@@ -287,18 +284,18 @@ def wrap_flat_into_target(
 ) -> object:
     """Return a flat hydration target for `model_cls` (unwrapped if no field needs coercion)."""
     field_specs = extract_row_model_field_specs(model_cls)
-    post_map: dict[str, FieldPostSpec | None] = {}
+    post_items: list[tuple[str, FieldPostSpec | None]] = []
     any_needed = False
     for fspec in field_specs:
         key = resolve_model_field_key(fspec, col_map) or fspec.primary_key
         col = col_map.get(key)
         spec = resolve_field_post(col, fspec.annotation, label=f"{model_cls.__name__}.{key}")
-        post_map[key] = spec
+        post_items.append((key, spec))
         if spec is not None:
             any_needed = True
     if not any_needed:
         return model_cls
-    return FlatIntoTarget(model_cls, post_map)
+    return FlatIntoTarget(model_cls=model_cls, posts=tuple(post_items))
 
 
 def build_tuple_post_target(
@@ -326,7 +323,7 @@ def build_tuple_post_target(
         posts.append((enum_cls, type_dec, False, False, iv_kind, label))
     if not any_needed:
         return None
-    return TuplePostTarget(tuple(posts))
+    return TuplePostTarget(posts=tuple(posts))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -352,25 +349,6 @@ class NestedIncludeSlot:
     post_specs: tuple[FieldPostSpec | None, ...] = ()
 
 
-def _encode_nested_plan(plan: NestedIntoPlan) -> tuple[object, ...]:
-    by_name: dict[str, object] = {}
-    for sc in plan.scalars:
-        if sc.post is not None:
-            by_name[sc.field_name] = (sc.col_index, *sc.post)
-        else:
-            by_name[sc.field_name] = sc.col_index
-    for cname, child in plan.children:
-        by_name[cname] = _encode_nested_plan(child)
-    for inc in plan.includes:
-        by_name[inc.field_name] = ("include", inc)
-    if plan.field_order:
-        fields = tuple((fn, by_name[fn]) for fn in plan.field_order if fn in by_name)
-    else:
-        fields = tuple(by_name.items())
-    kind = "table" if plan.is_table else "model"
-    return (plan.model_cls, kind, plan.optional, plan.presence_indices, None, fields)
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class NestedIntoPlan:
     """Recursive hydration plan for joined tables, nested DTOs, and `include()` collections."""
@@ -385,19 +363,16 @@ class NestedIntoPlan:
     field_order: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
 class NestedIntoTarget:
-    """Hydration target wrapper carrying a tuple-encoded `__pg_nested_plan__`."""
+    """Hydration target wrapper carrying a typed `NestedIntoPlan`."""
 
-    __slots__ = ("__pg_nested_plan__", "_plan")
-
-    def __init__(self, plan: NestedIntoPlan) -> None:
-        self._plan = plan
-        self.__pg_nested_plan__ = _encode_nested_plan(plan)
+    plan: NestedIntoPlan
 
 
 def wrap_nested_into_target(plan: NestedIntoPlan) -> object:
     """Wrap a `NestedIntoPlan` for `hydration_target(...)` consumption by runtime."""
-    return NestedIntoTarget(plan)
+    return NestedIntoTarget(plan=plan)
 
 
 def validate_into_model_cls(model_cls: object) -> type[object]:

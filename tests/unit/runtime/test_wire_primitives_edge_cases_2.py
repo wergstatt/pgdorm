@@ -234,7 +234,6 @@ async def test_pool_engine_lifecycle_guards_and_silent_exec() -> None:
 
 async def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     ds = importlib.import_module("pgdorm.runtime._primitives._driver_stream")
-    hyd = importlib.import_module("pgdorm.runtime._primitives._hydrate")
     re_mod = importlib.import_module("pgdorm.runtime._exec._read_executor")
     tr = importlib.import_module("pgdorm.runtime._primitives._trace")
     loaders_mod = importlib.import_module("pgdorm.runtime._primitives._pg_loaders")
@@ -368,17 +367,8 @@ async def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     class _Role(Enum):
         ADMIN = "admin"
 
-    both_fn = hyd._compose_value_post(lambda s: str(s).lower(), _Role)
-    assert both_fn is not None
-    assert both_fn("ADMIN") is _Role.ADMIN
-    assert both_fn(_Role.ADMIN) is _Role.ADMIN
-    merged = hyd._merge_slot_decorators(
-        ((lambda _o, _v: None, lambda x: (x if isinstance(x, int) else 0) + 1),),
-        (lambda x: (x if isinstance(x, int) else 0) * 2,),
-    )
-    assert merged[0][1] is not None
-    assert merged[0][1](3) == 8
-    assert hyd.hydrate_table_from_tuples(object, [], ()) == []
+    rp_mod = importlib.import_module("pgdorm.runtime._primitives._row_program")
+    assert rp_mod.hydrate(object, [], ()) == []
     assert (
         re_mod.require_cardinality(
             0,
@@ -544,12 +534,6 @@ async def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     )
     assert chk.status.value == "pass"
     assert "transaction pooler verified" in chk.detail
-    assert (
-        importlib.import_module("pgdorm.runtime._primitives._hydrate_targets").hydrate_nested_into(
-            (), []
-        )
-        == []
-    )
 
 
 async def test_direct_prepared_single_statement_guardrails() -> None:

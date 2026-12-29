@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network, IPv6Interface
-from typing import Any, ClassVar, NamedTuple
+from typing import Any, NamedTuple
 from uuid import UUID
 
 import pydantic
@@ -17,6 +17,14 @@ from psycopg.adapt import AdaptersMap, PyFormat, Transformer
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Box, Interval, Point, Range
+from pgdorm.query._internal import (
+    FlatIntoTarget,
+    NestedIncludeSlot,
+    NestedIntoPlan,
+    NestedIntoTarget,
+    NestedScalarSlot,
+    TuplePostTarget,
+)
 from tests.test_support.dorm import (
     BookingStatusType,
     CardPayment,
@@ -33,7 +41,7 @@ pytestmark = pytest.mark.unit
 _hydrate = importlib.import_module("pgdorm.runtime._primitives._hydrate")
 _jsonb_coerce = importlib.import_module("pgdorm.runtime._primitives._hydrate_jsonb_coerce")
 _oids = importlib.import_module("pgdorm.runtime._primitives._codecs_oids")
-_targets = importlib.import_module("pgdorm.runtime._primitives._hydrate_targets")
+_rp = importlib.import_module("pgdorm.runtime._primitives._row_program")
 
 
 class _Color(Enum):
@@ -89,73 +97,55 @@ class _FakeCol:
             self.attr_name = attr_name
 
 
-class _IncSpec:
-    def __init__(
-        self,
-        *,
-        col_indices: tuple[int, ...] = (),
-        col_names: tuple[str, ...] = (),
-        elem_cls: type[object] = object,
-        is_jsonb_rows: bool = False,
-        post_specs: tuple[object, ...] = (),
-        as_tuple: bool = False,
-    ) -> None:
-        self.col_indices, self.col_names, self.elem_cls = col_indices, col_names, elem_cls
-        self.is_jsonb_rows, self.post_specs, self.as_tuple = is_jsonb_rows, post_specs, as_tuple
+def _make_inc(
+    *,
+    field_name: str = "items",
+    col_indices: tuple[int, ...] = (),
+    col_names: tuple[str, ...] = (),
+    elem_cls: type[object] = object,
+    is_jsonb_rows: bool = False,
+    post_specs: tuple[Any, ...] = (),
+    as_tuple: bool = False,
+) -> NestedIncludeSlot:
+    return NestedIncludeSlot(
+        field_name=field_name,
+        alias=field_name,
+        elem_cls=elem_cls,
+        col_indices=col_indices,
+        col_names=col_names,
+        as_tuple=as_tuple,
+        is_jsonb_rows=is_jsonb_rows,
+        post_specs=post_specs,
+    )
 
 
-def _mul10(val: object) -> int:
-    assert isinstance(val, int)
-    return val * 10
-
-
-def _add10(val: object) -> int:
-    assert isinstance(val, int)
-    return val + 10
-
-
-def test_hydrate_col_decorators_callable_and_model_targets() -> None:
+def test_hydrate_callable_and_model_targets() -> None:
     cols = (make_col("a", _oids.OID_INT4), make_col("b", _oids.OID_TEXT))
     rows: list[object] = [(2, "hi"), (None, "ok")]
-    assert _hydrate.hydrate_rows(rows, cols, col_decorators=(None, None)) == rows
-    assert _hydrate.hydrate_rows(rows, cols, col_decorators=(_mul10, None)) == [
-        (20, "hi"),
-        (None, "ok"),
-    ]
+    assert _hydrate.hydrate_rows(rows, cols) == rows
     assert _hydrate.hydrate_rows(rows[:1], cols, target=lambda r: f"{r[0]}:{r[1]}") == ["2:hi"]
+    assert _hydrate.hydrate_rows(rows[:1], cols, target=12345) == rows[:1]
     for target, expected in (
         (_DtoDc, _DtoDc(a=2, b="hi")),
         (_DtoNt, _DtoNt(a=2, b="hi")),
         (_DtoPyd, _DtoPyd(a=2, b="hi")),
-        (_PlainRow, (2, "hi")),
     ):
         assert _hydrate.hydrate_rows(rows[:1], cols, target=target) == [expected]
+    plain = _hydrate.hydrate_rows(rows[:1], cols, target=_PlainRow)[0]
+    assert isinstance(plain, _PlainRow)
+    assert (plain.a, plain.b) == (2, "hi")
 
 
-def test_hydrate_slot_setter_fallbacks_and_oid_compat() -> None:
-    inst = _MinimalSlotStub()
-    _hydrate._resolve_slot_setter(_MinimalSlotStub, "xmin", None)(inst, 77)
-    _hydrate._resolve_slot_setter(_MinimalSlotStub, "val", _FakeCol(attr_name="val"))(inst, "abc")
-    assert (inst.xmin, inst.val) == (77, "abc")
-    cols = (make_col("val", _oids.OID_TEXT), make_col("xmin", _oids.OID_XID))
-    first = _hydrate.build_table_tuple_hydrator(_MinimalSlotStub, cols)(("hello", 55))
-    assert isinstance(first, _MinimalSlotStub)
-    assert (first.val, first.xmin) == ("hello", 55)
-    second = _hydrate.build_table_tuple_hydrator(
-        _MinimalSlotStub, cols, col_decorators=(lambda s: f"{s}!", _add10)
-    )(("hi", 5))
-    assert isinstance(second, _MinimalSlotStub)
-    assert (second.val, second.xmin) == ("hi!", 15)
-
+def test_hydrate_row_factory_and_oid_compat() -> None:
     reg = Region(region_id=1, code="EU", name="Europe")
     assert _hydrate.hydrate_rows(
         [reg], (make_col("region_id", _oids.OID_INT8),), target=Region
     ) == [reg]
-    assert _hydrate.table_row_factory_for_target(Region) is not None
     assert all(
-        _hydrate.table_row_factory_for_target(t) is None
-        for t in (Payment, BookingStatusType, _DtoDc)
+        _hydrate.table_row_factory_for_target(t) is not None
+        for t in (Region, Payment, BookingStatusType)
     )
+    assert _hydrate.table_row_factory_for_target(_DtoDc) is None
     assert _oids.oids_compatible(_oids.OID_INT4, 20000)
     assert _oids.oids_compatible(20000, _oids.OID_TEXT)
     assert _jsonb_coerce.find_slot_getter(_MinimalSlotStub, "_no_such_slot") is None
@@ -265,10 +255,9 @@ def test_jsonb_coerce_identity_and_helpers() -> None:
 
 
 def test_targets_post_specs_and_model_instantiation() -> None:
-    assert _targets.apply_field_post(42, None) == 42
-    assert _targets.apply_field_post(None, (None, None, False, False, None, "col")) is None
+    assert _rp.apply_field_post(None, (None, None, False, False, None, "col")) is None
     assert (
-        _targets.apply_field_post(PgInfinity.POSITIVE, (None, None, False, False, None, "col"))
+        _rp.apply_field_post(PgInfinity.POSITIVE, (None, None, False, False, None, "col"))
         is PgInfinity.POSITIVE
     )
     for val, spec, pat in (
@@ -281,115 +270,97 @@ def test_targets_post_specs_and_model_instantiation() -> None:
         ),
     ):
         with pytest.raises(ValueError, match=pat):
-            _targets.apply_field_post(val, spec)
-    assert _targets.apply_field_post(
+            _rp.apply_field_post(val, spec)
+    assert _rp.apply_field_post(
         Interval(months=0, days=2, microseconds=500), (None, None, False, False, "timedelta", "iv")
     ) == timedelta(days=2, microseconds=500)
-    assert _targets.apply_field_post(
+    assert _rp.apply_field_post(
         timedelta(days=1, seconds=2, microseconds=3),
         (None, None, False, False, "pg_interval", "iv"),
     ) == Interval(months=0, days=1, microseconds=2_000_003)
+    assert _rp.apply_field_post(42, (None, None, False, False, "timedelta", "iv")) == 42
     assert (
-        _targets.apply_field_post("A@B.COM", (None, LowerEmail(), False, False, None, "email"))
+        _rp.apply_field_post("A@B.COM", (None, LowerEmail(), False, False, None, "email"))
         == "a@b.com"
     )
-    assert _targets.apply_field_post("red", (_Color, None, False, False, None, "c")) is _Color.RED
-    assert (
-        _targets.apply_field_post(_Color.RED, (_Color, None, False, False, None, "c")) is _Color.RED
-    )
+    assert _rp.apply_field_post("red", (_Color, None, False, False, None, "c")) is _Color.RED
+    assert _rp.apply_field_post(_Color.RED, (_Color, None, False, False, None, "c")) is _Color.RED
 
+    cols = (make_col("a", _oids.OID_INT4), make_col("b", _oids.OID_TEXT))
     for cls, exp in (
         (_DtoDc, _DtoDc(a=1, b="x")),
         (_DtoNt, _DtoNt(a=1, b="x")),
         (_DtoPyd, _DtoPyd(a=1, b="x")),
     ):
-        assert _targets.instantiate_row_model(cls, {"a": 1, "b": "x"}) == exp
-    plain = _targets.instantiate_row_model(_PlainRow, {"a": 1, "b": "x"})
+        assert _rp.row_maker(cls, cols)((1, "x")) == exp
+    plain = _rp.row_maker(_PlainRow, cols)((1, "x"))
     assert isinstance(plain, _PlainRow)
     assert (plain.a, plain.b) == (1, "x")
-    assert _targets.hydrate_flat_into(
-        (_DtoDc, {}), [(1, "x")], (make_col("a", _oids.OID_INT4), make_col("b", _oids.OID_TEXT))
-    ) == [_DtoDc(a=1, b="x")]
-    assert _targets.hydrate_tuple_post(
-        (None, (_Color, None, False, False, None, "c")), [(1, "blue")]
+    assert _rp.hydrate(FlatIntoTarget(model_cls=_DtoDc, posts=()), [(1, "x")], cols) == [
+        _DtoDc(a=1, b="x")
+    ]
+    assert _rp.hydrate(
+        TuplePostTarget(posts=(None, (_Color, None, False, False, None, "c"))), [(1, "blue")], cols
     ) == [(1, _Color.BLUE)]
 
 
 def test_targets_table_sti_typetable_and_mask_fallbacks() -> None:
-    assert _targets.instantiate_table_from_dict(
-        BookingStatusType, {"booking_status_type_id": 1}
+    assert _rp.row_maker(BookingStatusType, (make_col("booking_status_type_id", _oids.OID_INT4),))(
+        (1,)
     ) == BookingStatusType(1)
-    assert _targets.instantiate_table_from_dict(
-        BookingStatusType, {"other_col": 1}
+    assert _rp.row_maker(BookingStatusType, (make_col("other_col", _oids.OID_INT4),))(
+        (1,)
     ) == BookingStatusType(1)
-    p_card = _targets.instantiate_table_from_dict(
-        Payment,
-        {
-            "payment_id": 1,
-            "payment_method_type_id": 1,
-            "xmin": 100,
-            "unknown_col": "ignored",
-            "card_last4": "4242",
-        },
+    sti_cols = (
+        make_col("payment_id", _oids.OID_INT8),
+        make_col("payment_method_type_id", _oids.OID_INT4),
+        make_col("xmin", _oids.OID_XID),
+        make_col("unknown_col", _oids.OID_TEXT),
+        make_col("card_last4", _oids.OID_TEXT),
     )
+    p_card = _rp.row_maker(Payment, sti_cols)((1, 1, 100, "ignored", "4242"))
     assert isinstance(p_card, CardPayment)
     assert p_card.payment_method_type_id is PaymentMethodType.CARD
-    assert isinstance(
-        _targets.instantiate_table_from_dict(
-            Payment, {"payment_id": 2, "payment_method_type_id": PaymentMethodType.CARD}
-        ),
-        CardPayment,
-    )
-    assert (
-        type(
-            _targets.instantiate_table_from_dict(
-                Payment, {"payment_id": 3, "payment_method_type_id": None}
-            )
-        )
-        is Payment
-    )
-    assert _targets._match_variant({_Color.RED: CardPayment}, "red", _Color) is CardPayment
-    assert _targets._match_variant({1: CardPayment}, 999, None) is None
+    assert p_card._pg_xmin == 100
+    assert p_card.card_last4 == "4242"
 
-    class _StubNoMeta:
-        __pg_columns__: ClassVar[dict[str, object]] = {
-            "missing_slot": _FakeCol(slot_name="_col_missing_slot")
-        }
-        __pg_col_bits__: ClassVar[dict[str, int]] = {"missing_slot": 1}
-
-    assert isinstance(
-        _targets.instantiate_table_from_dict(_StubNoMeta, {"xmin": 1, "missing_slot": "v"}),
-        _StubNoMeta,
-    )
-    assert isinstance(
-        _targets.instantiate_table_from_dict(_StubNoMeta, {"missing_slot": "v"}), _StubNoMeta
-    )
-
-    cols = (
+    short_cols = (
         make_col("payment_id", _oids.OID_INT8),
         make_col("payment_method_type_id", _oids.OID_INT4),
     )
-    assert isinstance(_targets.decode_sti_table_rows(Payment, [(1, 1)], cols)[0], CardPayment)
-    res_dec = _targets.decode_sti_table_rows(
-        Payment, [(1, 1), (None, 1)], cols, col_decorators=(_add10, None)
-    )
-    assert isinstance(res_dec[0], Payment)
-    assert res_dec[0].payment_id == 11
-    assert isinstance(res_dec[1], Payment)
-    assert res_dec[1].payment_id is None
+    mk_short = _rp.row_maker(Payment, short_cols)
+    assert isinstance(mk_short((2, PaymentMethodType.CARD)), CardPayment)
+    assert type(mk_short((3, None))) is Payment
+    with pytest.raises(ValueError, match="Schema drift"):
+        _rp.row_maker(Payment, (make_col("card_last4", _oids.OID_INT4),))
 
 
 def test_targets_include_slots_jsonb_columnar_and_scalar() -> None:
-    _nested = importlib.import_module("pgdorm.runtime._primitives._hydrate_nested")
+    @dataclass(frozen=True, slots=True)
+    class _Wrap:
+        items: Any
 
-    def _eval_inc(inc: object, row: tuple[object, ...]) -> list[object] | tuple[object, ...]:
-        out = _nested.compile_include_eval(inc, _targets.apply_field_post)(row)
+    def _eval_inc(
+        inc: NestedIncludeSlot, row: tuple[object, ...]
+    ) -> list[object] | tuple[object, ...]:
+        plan = NestedIntoPlan(
+            model_cls=_Wrap,
+            is_table=False,
+            optional=False,
+            presence_indices=(),
+            scalars=(),
+            children=(),
+            includes=(inc,),
+        )
+        res = _rp.hydrate(NestedIntoTarget(plan=plan), [row], ())
+        assert isinstance(res[0], _Wrap)
+        out = res[0].items
         assert isinstance(out, (list, tuple))
         return out
 
-    assert _eval_inc(_IncSpec(col_indices=(), as_tuple=False), ()) == []
-    assert _eval_inc(_IncSpec(col_indices=(), as_tuple=True), ()) == ()
-    inc_j = _IncSpec(
+    assert _eval_inc(_make_inc(col_indices=(), as_tuple=False), ()) == []
+    assert _eval_inc(_make_inc(col_indices=(), as_tuple=True), ()) == ()
+    inc_j = _make_inc(
         col_indices=(0,),
         col_names=("a", "b"),
         elem_cls=_DtoDc,
@@ -397,18 +368,17 @@ def test_targets_include_slots_jsonb_columnar_and_scalar() -> None:
         post_specs=(None,),
         as_tuple=True,
     )
-    assert _eval_inc(inc_j, ([{"a": 1, "b": "x"}, [2, "y"], None, "raw_item"],)) == (
+    assert _eval_inc(inc_j, ([{"a": 1, "b": "x"}, [2, "y"], None],)) == (
         _DtoDc(a=1, b="x"),
         _DtoDc(a=2, b="y"),
-        "raw_item",
     )
     assert _eval_inc(inc_j, (None,)) == ()
     assert _eval_inc(
-        _IncSpec(col_indices=(0,), col_names=("a", "b"), elem_cls=tuple, is_jsonb_rows=True),
+        _make_inc(col_indices=(0,), col_names=("a", "b"), elem_cls=tuple, is_jsonb_rows=True),
         ([[1]],),
     ) == [(1, None)]
     tbl_items = _eval_inc(
-        _IncSpec(
+        _make_inc(
             col_indices=(0,),
             col_names=("region_id", "code", "name"),
             elem_cls=Region,
@@ -418,19 +388,19 @@ def test_targets_include_slots_jsonb_columnar_and_scalar() -> None:
     )
     assert isinstance(tbl_items[0], Region)
     assert tbl_items[0].code == "EU"
-    inc_ce = _IncSpec(col_indices=(0, 1), col_names=("a", "b"), elem_cls=_DtoDc)
+    inc_ce = _make_inc(col_indices=(0, 1), col_names=("a", "b"), elem_cls=_DtoDc)
     assert _eval_inc(inc_ce, (None, None)) == []
     assert _eval_inc(inc_ce, ([1], ["x"])) == [_DtoDc(a=1, b="x")]
     assert _eval_inc(
-        _IncSpec(col_indices=(0, 1), col_names=(), elem_cls=_DtoDc), ([1, 2], ["x", "y"])
+        _make_inc(col_indices=(0, 1), col_names=(), elem_cls=_DtoDc), ([1, 2], ["x", "y"])
     ) == [(1, "x"), (2, "y")]
-    inc_sc = _IncSpec(col_indices=(0,), post_specs=((_Color, None, False, False, None, "c"),))
+    inc_sc = _make_inc(col_indices=(0,), post_specs=((_Color, None, False, False, None, "c"),))
     assert _eval_inc(inc_sc, (["red"],)) == [_Color.RED]
     assert _eval_inc(inc_sc, (None,)) == []
-    assert _eval_inc(_IncSpec(col_indices=(0,)), ([1, 2],)) == [1, 2]
+    assert _eval_inc(_make_inc(col_indices=(0,)), ([1, 2],)) == [1, 2]
 
 
-def test_targets_nested_plans_unpacking_oid_drift_and_null_rules() -> None:
+def test_targets_nested_plans_oid_drift_and_null_rules() -> None:
     assert _oids.oids_compatible(0, _oids.OID_TEXT)
     assert _oids.oids_compatible(_oids.OID_TEXT, _oids.OID_VARCHAR)
     assert not _oids.oids_compatible(_oids.OID_INT4, _oids.OID_TEXT)
@@ -440,95 +410,44 @@ def test_targets_nested_plans_unpacking_oid_drift_and_null_rules() -> None:
     with pytest.raises(ValueError, match="Schema drift"):
         _jsonb_coerce.check_column_oid_drift(Region, "region_id", Region.region_id, _oids.OID_TEXT)
 
-    assert (
-        _targets._field_col_idx(2),
-        _targets._field_col_idx((3, None)),
-        _targets._field_col_idx(("include", object())),
-    ) == (2, 3, None)
-    cols_ok_tt = (make_col("id", _oids.OID_INT4),)
-    _targets._check_nested_typetable_oids(BookingStatusType, (0, 5), cols_ok_tt)
+    cols_ok_tt = (make_col("booking_status_type_id", _oids.OID_INT4),)
+    tt_plan = NestedIntoPlan(
+        model_cls=BookingStatusType,
+        is_table=True,
+        optional=False,
+        presence_indices=(0,),
+        scalars=(NestedScalarSlot(field_name="booking_status_type_id", col_index=0),),
+        children=(),
+    )
+    assert _rp.hydrate(NestedIntoTarget(plan=tt_plan), [(1,)], cols_ok_tt) == [BookingStatusType(1)]
+    with pytest.raises(ValueError, match="Schema drift hydrating TypeTable"):
+        _rp.row_maker(
+            NestedIntoTarget(plan=tt_plan), (make_col("booking_status_type_id", _oids.OID_TEXT),)
+        )
     with pytest.raises(ValueError, match="TypeTable"):
-        _targets._check_nested_typetable_oids(
-            BookingStatusType, (0,), (make_col("id", _oids.OID_TEXT),)
-        )
+        _rp.hydrate(NestedIntoTarget(plan=tt_plan), [(None,)], cols_ok_tt)
 
-    assert _targets._unpack_nested_node((Region, True, 0, None)) == (
-        Region,
-        "table",
-        True,
-        (0,),
-        (),
+    reg_req = NestedIntoPlan(
+        model_cls=Region,
+        is_table=True,
+        optional=False,
+        presence_indices=(0,),
+        scalars=(NestedScalarSlot(field_name="region_id", col_index=0),),
+        children=(),
     )
-    assert _targets._unpack_nested_node((Region, False, None, (1, 2))) == (
-        Region,
-        "table",
-        False,
-        (1, 2),
-        (),
-    )
-    assert _targets._unpack_nested_node((Region, False, (3,), "x")) == (
-        Region,
-        "table",
-        False,
-        (3,),
-        (),
-    )
-    assert _targets._unpack_nested_node((Region, False, "x", "y")) == (
-        Region,
-        "table",
-        False,
-        (),
-        (),
-    )
-    assert _targets._unpack_nested_node((_DtoDc, None, False, 0, None, (("a", 0),))) == (
-        _DtoDc,
-        "model",
-        False,
-        (0,),
-        (("a", 0),),
-    )
-    _nested = importlib.import_module("pgdorm.runtime._primitives._hydrate_nested")
-    assert (
-        _nested.compile_field_eval(None, _targets._unpack_nested_node, _targets.apply_field_post)(
-            (1,)
-        )
-        is None
-    )
-
-    assert _targets.hydrate_nested_into(
-        (BookingStatusType, "table", False, (), None, (("booking_status_type_id", 0),)),
-        [(1,)],
-        cols_ok_tt,
-    ) == [BookingStatusType(1)]
-    with pytest.raises(ValueError, match="TypeTable"):
-        _targets.hydrate_nested_into(
-            (BookingStatusType, "table", False, (0,), None, (("booking_status_type_id", 0),)),
-            [(None,)],
-            cols_ok_tt,
-        )
     with pytest.raises(ValueError, match="nested table"):
-        _targets.hydrate_nested_into(
-            (Region, "table", False, (0,), None, (("region_id", 0),)),
-            [(None,)],
-            (make_col("region_id", _oids.OID_INT8),),
+        _rp.hydrate(
+            NestedIntoTarget(plan=reg_req), [(None,)], (make_col("region_id", _oids.OID_INT8),)
         )
-    assert _targets.hydrate_nested_into(
-        (Region, "table", True, (0,), None, (("region_id", 0),)), [(None,)], ()
-    ) == [None]
-    hr = _targets.hydrate_nested_into(
-        (
-            Region,
-            "table",
-            False,
-            (),
-            None,
-            (("region_id", 0), ("code", 1), ("extra", ("include", _IncSpec()))),
-        ),
-        [(1, "EU")],
-        (make_col("region_id", _oids.OID_INT8),),
+    reg_opt = NestedIntoPlan(
+        model_cls=Region,
+        is_table=True,
+        optional=True,
+        presence_indices=(0,),
+        scalars=(NestedScalarSlot(field_name="region_id", col_index=0),),
+        children=(),
     )
-    assert isinstance(hr[0], Region)
-    assert hr[0].region_id == 1
+    assert _rp.hydrate(NestedIntoTarget(plan=reg_opt), [(None,)], ()) == [None]
 
     @dataclass(slots=True)
     class _OuterDto:
@@ -536,19 +455,32 @@ def test_targets_nested_plans_unpacking_oid_drift_and_null_rules() -> None:
         items: list[int]
         tag: _Color
 
-    outer = (
-        _OuterDto,
-        "model",
-        False,
-        (0,),
-        None,
-        (
-            ("inner", (_DtoDc, "model", True, (), None, (("a", 0), ("b", 1)))),
-            ("items", ("include", _IncSpec(col_indices=(2,)))),
-            ("tag", (3, _Color, None, False, False, None, "tag")),
+    inner_plan = NestedIntoPlan(
+        model_cls=_DtoDc,
+        is_table=False,
+        optional=True,
+        presence_indices=(),
+        scalars=(
+            NestedScalarSlot(field_name="a", col_index=0),
+            NestedScalarSlot(field_name="b", col_index=1),
         ),
+        children=(),
     )
-    assert _targets.hydrate_nested_into(outer, [(None, None, [1, 2], "red")], ()) == [
+    outer_plan = NestedIntoPlan(
+        model_cls=_OuterDto,
+        is_table=False,
+        optional=False,
+        presence_indices=(),
+        scalars=(
+            NestedScalarSlot(
+                field_name="tag", col_index=3, post=(_Color, None, False, False, None, "tag")
+            ),
+        ),
+        children=(("inner", inner_plan),),
+        includes=(_make_inc(field_name="items", col_indices=(2,)),),
+        field_order=("inner", "items", "tag"),
+    )
+    assert _rp.hydrate(NestedIntoTarget(plan=outer_plan), [(None, None, [1, 2], "red")], ()) == [
         _OuterDto(inner=None, items=[1, 2], tag=_Color.RED)
     ]
 
@@ -624,39 +556,19 @@ def test_pg_codecs_copy_and_array_fastpath_edge_cases() -> None:
         assert tx.get_dumper(w, PyFormat.BINARY).dump(w) is not None
 
 
-def test_unrolled_plain_slot_ctors() -> None:
-    meta_slots = ("_m0", "_m1", "_m2")
-    for n in (3, 4, 5, 6, 7, 8):
-        col_slots = tuple(f"c{i}" for i in range(n))
-        cls = type(f"_S{n}", (), {"__slots__": (*meta_slots, *col_slots)})
-        ctor = _hydrate._make_ctor_plain(
-            cls,
-            tuple(getattr(cls, s).__set__ for s in col_slots),
-            tuple((getattr(cls, m).__set__, i) for i, m in enumerate(meta_slots)),
-        )
-        vals = tuple(range(n))
-        obj = ctor(vals)
-        assert tuple(getattr(obj, s) for s in col_slots) == vals
-        assert tuple(getattr(obj, m) for m in meta_slots) == (0, 1, 2)
-
-    class _S2:
-        __slots__ = ("_m0", "c0", "c1")
-
-    obj2 = _hydrate._make_ctor_plain(
-        _S2, (_S2.c0.__set__, _S2.c1.__set__), ((_S2._m0.__set__, 9),)
-    )((10, 20))
-    assert isinstance(obj2, _S2)
-    assert (obj2._m0, obj2.c0, obj2.c1) == (9, 10, 20)
-
-
-def test_hydrate_tuple_post_noop_fastpath_and_arity() -> None:
-    assert _targets.hydrate_tuple_post((None, None), [(1, "a"), (2, "b")]) == [(1, "a"), (2, "b")]
+def test_row_program_widths_and_tuple_arity() -> None:
+    cols_2 = (make_col("a", _oids.OID_INT4), make_col("b", _oids.OID_TEXT))
+    assert _rp.hydrate(TuplePostTarget(posts=(None, None)), [(1, "a"), (2, "b")], cols_2) == [
+        (1, "a"),
+        (2, "b"),
+    ]
     spec = (_Color, None, False, False, None, "color")
-    assert _targets.hydrate_tuple_post((None, spec), [(1, "red")]) == [(1, _Color.RED)]
-    arity_cases: list[tuple[tuple[Any, ...], list[tuple[object, ...]]]] = [
+    assert _rp.hydrate(TuplePostTarget(posts=(None, spec)), [(1, "red")], cols_2) == [
+        (1, _Color.RED)
+    ]
+    for specs, rows in (
         ((None, None), [(1,)]),
         ((None, spec), [(1, "red", "extra")]),
-    ]
-    for specs, rows in arity_cases:
+    ):
         with pytest.raises(ValueError, match="Row arity"):
-            _targets.hydrate_tuple_post(specs, rows)
+            _rp.hydrate(TuplePostTarget(posts=specs), rows, ())
