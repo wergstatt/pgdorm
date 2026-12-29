@@ -19,6 +19,7 @@ from pgdorm.model import (
     LitNode,
     SubqueryNode,
     Table,
+    TupleNode,
     WindowNode,
 )
 from pgdorm.query._clauses import node_pg_type
@@ -297,7 +298,7 @@ def _extract_single_predicate_atom(
         guard_sql=guard_sql,
         rollup_key=rollup_key,
     )
-    if env.state.strict and isinstance(node, InAnyNode):
+    if env.state.strict and isinstance(node, InAnyNode) and not isinstance(node.left, TupleNode):
         _emit_array_pred_outcome(node, env, guard_sql)
     extract_value_expr_branches(node, env=env, guard_sql=guard_sql)
 

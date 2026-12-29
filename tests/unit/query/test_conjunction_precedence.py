@@ -166,3 +166,14 @@ def test_or_predicates_parenthesized_across_joins_includes_temporal_and_dml(
         pgd.merge(Room).using(Room.alias("src")).on(Room.room_id).when_matched_do_nothing()
     )
     assert "AND (t.floor = $3 OR t.floor = $4)" in q_mrg.sql
+
+
+def test_strict_sql_coverage_skips_scalar_cardinality_probe_for_tuple_in_any() -> None:
+    """Strict SQL coverage must not emit cardinality() array probes for TupleNode InAnyNode."""
+    from pgdorm.testing import inspect_coverage
+
+    q = pgd.select(Dormitory).where(
+        pgd.tuple_(Dormitory.code, Dormitory.city).in_any([("LIS", "Lisbon")])
+    )
+    report = inspect_coverage(q, strict=True)
+    assert all(b.kind != pgd.enums.SqlBranchKind.ARRAY_PRED_OUTCOME for b in report.branches)
