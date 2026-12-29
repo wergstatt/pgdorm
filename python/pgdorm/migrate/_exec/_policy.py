@@ -1,7 +1,9 @@
 """Migration execution policies, target scopes, and dry-run plan dataclasses."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Self
 
 from pgdorm.migrate._catalog import (
     HasSchemaAttr,
@@ -87,6 +89,28 @@ class MigrationTarget:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class StepKey:
+    """Content-addressed step identity used to skip already-applied steps on retry."""
+
+    op_kind: str
+    target_table: str | None
+    sql_text: str | None
+    transactional: bool = True
+
+    @classmethod
+    def from_step(cls, step: MigrationStep) -> Self:
+        return cls(
+            op_kind=step.op_kind,
+            target_table=step.target_table,
+            sql_text=step.sql,
+            transactional=step.transactional,
+        )
+
+
+_EMPTY_APPLIED_STEPS: Mapping[StepKey, int] = MappingProxyType({})
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class PlanRunContext:
     """Bundled post-run verification and recovery context for `_run_compiled_plan`."""
 
@@ -96,7 +120,7 @@ class PlanRunContext:
     tracked_roles: frozenset[str] = field(default_factory=frozenset)
     managed_roles: tuple[str, ...] | None = None
     expected_extensions: tuple[str, ...] = ()
-    already_applied_steps: frozenset[int] = field(default_factory=frozenset)
+    already_applied_steps: Mapping[StepKey, int] = _EMPTY_APPLIED_STEPS
     managed_schemas: tuple[str, ...] = ()
     known_live_indexes: frozenset[tuple[str, str]] | None = None
 

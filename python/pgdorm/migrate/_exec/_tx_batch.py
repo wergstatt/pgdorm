@@ -363,14 +363,6 @@ async def run_tx_step_group(
             await _record_and_raise_failure(pool, rec_id, blamed, cause, is_lock_timeout=is_lock)
 
 
-_CIC_DEPENDENT_KINDS: frozenset[str] = frozenset(
-    {"add_unique", "add_primary_key", "drop_index", "rename_index", "reindex_index"}
-)
-_CIC_TABLE_MUT_KINDS: frozenset[str] = frozenset(
-    {"rename_column", "rename_table", "drop_column", "drop_table", "alter_column_type"}
-)
-
-
 def _validate_migration_entries(
     migrations: Sequence[object], *, caller: str
 ) -> tuple[Migration, ...]:
@@ -395,22 +387,3 @@ def _require_rw_pool(pool: object) -> None:
         raise TypeError(
             f"Expected a read-write Pool or TestDB connection, got {type(pool).__name__}"
         )
-
-
-def _hoist_transactional_before_cic(steps: Sequence[MigrationStep]) -> list[MigrationStep]:
-    """Keep transactional DDL atomic before non-dependent CREATE INDEX CONCURRENTLY steps."""
-    cic_tables = {
-        s.target_table.split(".", 1)[-1]
-        for s in steps
-        if not s.transactional and s.op_kind == "create_index" and s.target_table
-    }
-    if not cic_tables or any(s.op_kind in _CIC_DEPENDENT_KINDS for s in steps):
-        return list(steps)
-    if any(
-        s.op_kind in _CIC_TABLE_MUT_KINDS
-        and s.target_table
-        and s.target_table.split(".", 1)[-1] in cic_tables
-        for s in steps
-    ):
-        return list(steps)
-    return [s for s in steps if s.transactional] + [s for s in steps if not s.transactional]

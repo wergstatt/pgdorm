@@ -1,7 +1,7 @@
 """Migration runners (`sync_schema`, `baseline_schema`) and compiled-plan executor."""
 
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
@@ -14,7 +14,11 @@ from pgdorm.migrate._catalog import (
     introspect_schemas,
 )
 from pgdorm.migrate._exec._backfill import ACTIVE_MIGRATION_RECORD_ID
-from pgdorm.migrate._exec._batch import _group_steps, execute_step
+from pgdorm.migrate._exec._batch import (
+    _group_steps,
+    _hoist_transactional_before_cic,
+    execute_step,
+)
 from pgdorm.migrate._exec._ledger import (
     LeaseOptions,
     acquire_running,
@@ -33,13 +37,13 @@ from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     MigrationTablesArg,
     PlanRunContext,
+    StepKey,
     StepRecordEvent,
     enforce_policy,
 )
 from pgdorm.migrate._exec._tx_batch import (
     AfterHashCheck,
     LeaseHeartbeat,
-    _hoist_transactional_before_cic,
     _require_rw_pool,
     run_tx_step_group,
 )
@@ -119,11 +123,15 @@ async def _filter_pending_steps(
     pool: Pool,
     rec_id: int,
     group_steps: Sequence[tuple[int, MigrationStep]],
-    already_applied: frozenset[int],
+    already_applied: Mapping[StepKey, int],
+    seen_steps: dict[StepKey, int],
 ) -> list[tuple[int, MigrationStep]]:
     pending: list[tuple[int, MigrationStep]] = []
     for idx, step in group_steps:
-        if idx in already_applied:
+        key = StepKey.from_step(step)
+        seen = seen_steps.get(key, 0)
+        if seen < already_applied.get(key, 0):
+            seen_steps[key] = seen + 1
             await _record_skipped_step(pool, rec_id, idx, step)
         else:
             pending.append((idx, step))
@@ -206,9 +214,12 @@ async def _execute_step_groups(
 ) -> str | None:
     verified_after_hash: str | None = plan.after_snapshot_hash
     known_indexes = None if ctx.already_applied_steps else ctx.known_live_indexes
+    seen_steps: dict[StepKey, int] = {}
     for g_idx, (is_tx, group_steps) in enumerate(groups):
         hb.check_alive()
-        pending = await _filter_pending_steps(pool, rec_id, group_steps, ctx.already_applied_steps)
+        pending = await _filter_pending_steps(
+            pool, rec_id, group_steps, ctx.already_applied_steps, seen_steps
+        )
         if not pending:
             continue
         after_chk = _build_after_hash_check(
@@ -265,11 +276,7 @@ async def _run_compiled_plan(
             locked_by=owner,
         ),
     )
-    exec_steps = (
-        list(plan.steps)
-        if run_ctx.already_applied_steps
-        else _hoist_transactional_before_cic(plan.steps)
-    )
+    exec_steps = _hoist_transactional_before_cic(plan.steps)
     groups = _group_steps(exec_steps)
     token = ACTIVE_MIGRATION_RECORD_ID.set(rec_id)
     try:

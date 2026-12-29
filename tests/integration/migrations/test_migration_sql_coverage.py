@@ -666,7 +666,7 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
             await lq_mod.find_already_applied_steps(
                 pg_db, target_schema=pg_db.schema, version="20990101_000005", checksum=ck1
             )
-            == frozenset()
+            == {}
         )
         mid = await pgm_exec.acquire_running(
             pg_db,

@@ -1,5 +1,6 @@
 """Read/write queries against `_pgdm` migration ledger tables."""
 
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID
@@ -22,7 +23,7 @@ from pgdorm.migrate._exec._ledger_models import (
     MigrationStatusType,
     MigrationStepRecord,
 )
-from pgdorm.migrate._exec._policy import StepRecordEvent
+from pgdorm.migrate._exec._policy import StepKey, StepRecordEvent
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.model import Int4, cast, lit
 from pgdorm.query import insert, select, update
@@ -149,8 +150,8 @@ async def find_already_applied_steps(
     target_schema: str,
     version: str,
     checksum: UUID,
-) -> frozenset[int]:
-    """Return step indices already APPLIED in prior FAILED attempts after latest APPLIED."""
+) -> dict[StepKey, int]:
+    """Return per-step applied counts across prior FAILED attempts after latest APPLIED."""
     applied = await latest_applied(pool, schema=target_schema)
     min_id = applied.migration_record_id if applied is not None else 0
     try:
@@ -167,19 +168,38 @@ async def find_already_applied_steps(
         )
     except PostgresError as exc:
         _reraise_unless_missing_ledger(pool, exc)
-        return frozenset()
+        return {}
     rec_ids = [r[0] for r in failed_recs]
     if not rec_ids:
-        return frozenset()
+        return {}
     rows = await pool.all(
         select(MigrationStepRecord)
-        .columns(MigrationStepRecord.step_index)
+        .columns(
+            MigrationStepRecord.migration_record_id,
+            MigrationStepRecord.op_kind,
+            MigrationStepRecord.target_table,
+            MigrationStepRecord.sql_text,
+            MigrationStepRecord.transactional,
+        )
         .where(
             MigrationStepRecord.migration_record_id.in_any(rec_ids),
             MigrationStepRecord.migration_status_type_id == MigrationStatusType.APPLIED,
         )
     )
-    return frozenset(int(r[0]) for r in rows)
+    per_attempt: dict[int, Counter[StepKey]] = {}
+    for rec_id, op_kind, target_table, sql_text, transactional in rows:
+        key = StepKey(
+            op_kind=op_kind,
+            target_table=target_table,
+            sql_text=sql_text,
+            transactional=transactional,
+        )
+        per_attempt.setdefault(rec_id, Counter())[key] += 1
+    merged: dict[StepKey, int] = {}
+    for counts in per_attempt.values():
+        for key, count in counts.items():
+            merged[key] = max(merged.get(key, 0), count)
+    return merged
 
 
 async def record_step_event(pool: Pool, ev: StepRecordEvent) -> None:

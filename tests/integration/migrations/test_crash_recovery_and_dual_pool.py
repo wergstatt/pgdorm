@@ -1,6 +1,8 @@
 """Live PG + PgBouncer integration tests for crash recovery and DualPool migrations."""
 
 import asyncio
+import contextlib
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
@@ -308,3 +310,317 @@ async def test_dual_pool_concurrent_migrations_and_tx_app_queries(
 
         total_dorms = await dual.tx.scalar(pgd.select(Dormitory).columns(pgd.fn.count()))
         assert total_dorms == tx_iters
+
+
+async def _reset_core_with_region(pg_db: TestDB) -> None:
+    await pgdm.apply_ddl(pg_db, pgdm.DropSchema(schema="core", cascade=True, if_exists=True))
+    await pgdm.ensure_pgdorm_schema(pg_db)
+    await pg_db.execute(
+        pgd.delete(pgdm.MigrationRecord).where(pgdm.MigrationRecord.target_schema == "core")
+    )
+    await pg_db.create_schema("core", if_not_exists=True)
+    await pgdm.sync_schema(pg_db, (Region,), title="init_core_region", schema="core")
+
+
+def _audit_table_snapshot() -> pgdm.TableSnapshot:
+    return pgdm.TableSnapshot(
+        schema="core",
+        name="region_audit",
+        columns=(
+            pgdm.ColumnSnapshot(
+                name="region_audit_id",
+                pg_type="bigint",
+                nullable=False,
+                identity=True,
+            ),
+            pgdm.ColumnSnapshot(name="region_id", pg_type="bigint", nullable=False),
+            pgdm.ColumnSnapshot(name="note", pg_type="text", nullable=False),
+        ),
+        primary_key_columns=("region_audit_id",),
+        foreign_keys=(
+            pgdm.FkSnapshot(
+                name="fk_region_audit_region",
+                columns=("region_id",),
+                ref_schema="core",
+                ref_table="region",
+                ref_columns=("region_id",),
+            ),
+        ),
+    )
+
+
+async def test_retry_preserves_hoisted_order_when_each_step_fails_once(pg_db: TestDB) -> None:
+    audit_tbl = _audit_table_snapshot()
+    idx_name = "ix_region_name_hoist_uq"
+    should_fail_py = False
+    py_calls: list[str] = []
+
+    async def _check_hook(_tx: pgd.Transaction) -> None:
+        py_calls.append("hook")
+        if should_fail_py:
+            raise RuntimeError("transient python step failure")
+
+    # 1. Clean installation baseline to capture exact expected schema and snapshot hashes.
+    await _reset_core_with_region(pg_db)
+    snap_before = await pgdm.introspect_schema(pg_db, "core")
+    base_ops = (
+        pgdm.CreateIndex(
+            table="region",
+            index=pgdm.IndexSnapshot(name=idx_name, columns=("name",), unique=True),
+        ),
+        pgdm.CreateTable(table=audit_tbl),
+        pgdm.RunPython(name="check_hook", fn=_check_hook),
+    )
+    clean_mig = pgdm.Migration(
+        version=pgdm.new_migration_version(),
+        title="index_table_python_hoist",
+        ops=base_ops,
+        before_snapshot_hash=snap_before.canonical_hash(),
+    )
+    dry = await pgdm.plan_upgrade(pg_db, [clean_mig], schema="core")
+    assert [step.op_kind for grp in dry.migrations[0].groups for step in grp.steps] == [
+        "create_table",
+        "run_python",
+        "create_index",
+    ]
+    await pgdm.upgrade_schema(pg_db, [clean_mig], schema="core")
+    clean_snap = await pgdm.introspect_schema(pg_db, "core")
+    mig = replace(clean_mig, after_snapshot_hash=clean_snap.canonical_hash())
+
+    # 2. Fail each hoisted step once in turn (0=create_table, 1=run_python, 2=create_index),
+    #    re-run upgrade, and assert exact schema parity + active unique index enforcement.
+    for fail_step in (0, 1, 2):
+        await _reset_core_with_region(pg_db)
+        py_calls.clear()
+        should_fail_py = fail_step == 1
+        second_name = "DupRegion" if fail_step == 2 else "Highlands"
+        await pg_db.execute(
+            pgd.insert_many(
+                Region,
+                [
+                    Region(code="H1", name="DupRegion"),
+                    Region(code="H2", name=second_name),
+                ],
+            )
+        )
+        if fail_step == 0:
+            fast_lock = pgdm.MigrationPolicy(
+                lock_policy=pgdm.LockPolicy(lock_timeout="100ms", lock_retries=1)
+            )
+            with contextlib.suppress(StopAsyncIteration):
+                async with pg_db.transaction() as blocker:
+                    await blocker.one(
+                        pgd.select_expr(
+                            pgd.func(
+                                "pg_advisory_xact_lock", pgd.func("hashtext", "pgdorm:ddl:core")
+                            )
+                        ).allow_unprobeable(reason="hold migration DDL advisory lock in test")
+                    )
+                    with pytest.raises(pgdm.MigrationLockError):
+                        await pgdm.upgrade_schema(pg_db, [mig], schema="core", policy=fast_lock)
+                    raise StopAsyncIteration
+        elif fail_step == 1:
+            with pytest.raises(RuntimeError, match="transient python step failure"):
+                await pgdm.upgrade_schema(pg_db, [mig], schema="core")
+            should_fail_py = False
+        else:
+            with pytest.raises(pgd.errors.UniqueViolationError):
+                await pgdm.upgrade_schema(pg_db, [mig], schema="core")
+            await pg_db.execute(pgd.update(Region).set(name="Highlands").where(Region.code == "H2"))
+
+        resumed = await pgdm.upgrade_schema(pg_db, [mig], schema="core")
+        assert len(resumed) == 1
+        assert resumed[0].migration_status_type_id is pgdm.MigrationStatus.APPLIED
+        assert resumed[0].after_snapshot_hash == clean_snap.canonical_hash()
+
+        live_snap = await pgdm.introspect_schema(pg_db, "core")
+        assert live_snap.canonical_hash() == clean_snap.canonical_hash()
+        assert pgdm.diff_snapshots(live_snap, clean_snap) == ()
+        with pytest.raises(pgd.errors.UniqueViolationError):
+            await pg_db.execute(pgd.insert(Region).values(Region(code="H3", name="DupRegion")))
+        if fail_step == 2:
+            assert len(py_calls) == 1
+
+
+async def test_retry_create_index_and_set_not_null_matches_clean(pg_db: TestDB) -> None:
+    idx_name = "ix_region_name_snn_uq"
+    ops = (
+        pgdm.CreateIndex(
+            table="region",
+            index=pgdm.IndexSnapshot(name=idx_name, columns=("name",), unique=True),
+        ),
+        pgdm.SetNotNull(table="region", column="parent_region_id"),
+    )
+
+    await _reset_core_with_region(pg_db)
+    snap_before = await pgdm.introspect_schema(pg_db, "core")
+    clean_mig = pgdm.Migration(
+        version=pgdm.new_migration_version(),
+        title="create_index_and_set_not_null",
+        ops=ops,
+        before_snapshot_hash=snap_before.canonical_hash(),
+    )
+    await pgdm.upgrade_schema(pg_db, [clean_mig], schema="core")
+    clean_snap = await pgdm.introspect_schema(pg_db, "core")
+    mig = replace(clean_mig, after_snapshot_hash=clean_snap.canonical_hash())
+
+    await _reset_core_with_region(pg_db)
+    await pg_db.execute(
+        pgd.insert_many(
+            Region,
+            [
+                Region(code="S1", name="SameName", parent_region_id=1),
+                Region(code="S2", name="SameName", parent_region_id=None),
+            ],
+        )
+    )
+
+    # Attempt 1: ADD CONSTRAINT NOT NULL NOT VALID commits; VALIDATE CONSTRAINT fails on NULL.
+    with pytest.raises(pgd.errors.PostgresError):
+        await pgdm.upgrade_schema(pg_db, [mig], schema="core")
+
+    # Fix NULL; Attempt 2 skips ADD CONSTRAINT, validates NOT NULL, fails CREATE UNIQUE INDEX.
+    await pg_db.execute(pgd.update(Region).set(parent_region_id=1).where(Region.code == "S2"))
+    with pytest.raises(pgd.errors.UniqueViolationError):
+        await pgdm.upgrade_schema(pg_db, [mig], schema="core")
+
+    # Fix duplicate name; Attempt 3 skips both NOT NULL steps, creates valid index, verifies hash.
+    await pg_db.execute(pgd.update(Region).set(name="OtherName").where(Region.code == "S2"))
+    applied = await pgdm.upgrade_schema(pg_db, [mig], schema="core")
+    assert len(applied) == 1
+    assert applied[0].after_snapshot_hash == clean_snap.canonical_hash()
+    live_snn = await pgdm.introspect_schema(pg_db, "core")
+    assert live_snn.canonical_hash() == clean_snap.canonical_hash()
+    assert pgdm.diff_snapshots(live_snn, clean_snap) == ()
+    with pytest.raises(pgd.errors.UniqueViolationError):
+        await pg_db.execute(
+            pgd.insert(Region).values(Region(code="S3", name="SameName", parent_region_id=1))
+        )
+
+
+async def test_step_identity_skip_resists_reordering_and_duplicate_run_python(
+    pg_db: TestDB,
+) -> None:
+    await _reset_core_with_region(pg_db)
+    audit_tbl = _audit_table_snapshot()
+    idx_name = "ix_region_name_identity_uq"
+
+    # Part A: A prior FAILED attempt that recorded an unrelated step at index 0 must NOT cause
+    #         a different step at index 0 to be skipped; only matching step identity skips.
+    mig_reorder = pgdm.Migration(
+        version=pgdm.new_migration_version(),
+        title="identity_reorder_guard",
+        ops=(
+            pgdm.CreateIndex(
+                table="region",
+                index=pgdm.IndexSnapshot(name=idx_name, columns=("name",), unique=True),
+            ),
+            pgdm.CreateTable(table=audit_tbl),
+        ),
+    )
+    compiled = pgdm.compile_plan(
+        mig_reorder.ops,
+        schema="core",
+        version=mig_reorder.version,
+        title=mig_reorder.title,
+        online=True,
+    )
+    create_tbl_step = next(s for s in compiled.steps if s.op_kind == "create_table")
+    # Apply create_table out-of-band, then seed a prior FAILED ledger record where create_table
+    # had a different step_index (99) and an unrelated analyze_table occupied step_index 0.
+    await pgdm.apply_ddl(pg_db, pgdm.CreateTable(table=audit_tbl), schema="core")
+    prior_fail = await pg_db.one(
+        pgd.insert(pgdm.MigrationRecord)
+        .values(
+            pgdm.MigrationRecord(
+                target_schema="core",
+                version=mig_reorder.version,
+                title=mig_reorder.title,
+                migration_mode_type_id=pgdm.MigrationMode.VERSIONED,
+                migration_status_type_id=pgdm.MigrationStatus.FAILED,
+                checksum=mig_reorder.checksum,
+                error_detail="simulated old ordering failure",
+            )
+        )
+        .returning(pgdm.MigrationRecord)
+    )
+    await pg_db.execute(
+        pgd.insert_many(
+            pgdm.MigrationStepRecord,
+            [
+                pgdm.MigrationStepRecord(
+                    migration_record_id=prior_fail.migration_record_id,
+                    step_index=0,
+                    op_kind="analyze_table",
+                    target_table="core.region",
+                    sql_text='ANALYZE "core"."region"',
+                    lock_mode_type_id=int(pgdm.LockMode.NONE),
+                    hazard_level_type_id=int(pgdm.HazardLevel.SAFE),
+                    transactional=True,
+                    migration_status_type_id=pgdm.MigrationStatus.APPLIED,
+                ),
+                pgdm.MigrationStepRecord(
+                    migration_record_id=prior_fail.migration_record_id,
+                    step_index=99,
+                    op_kind=create_tbl_step.op_kind,
+                    target_table=create_tbl_step.target_table,
+                    sql_text=create_tbl_step.sql,
+                    lock_mode_type_id=int(create_tbl_step.lock_mode),
+                    hazard_level_type_id=int(create_tbl_step.hazard_level),
+                    transactional=create_tbl_step.transactional,
+                    migration_status_type_id=pgdm.MigrationStatus.APPLIED,
+                ),
+            ],
+        )
+    )
+
+    applied = await pgdm.upgrade_schema(pg_db, [mig_reorder], schema="core")
+    assert len(applied) == 1
+    events = await pgdm.migration_events(pg_db, migration_record_id=applied[0].migration_record_id)
+    assert [e.migration_event_type_id for e in events] == [
+        pgdm.MigrationEventType.START,
+        pgdm.MigrationEventType.STEP_SKIP,
+        pgdm.MigrationEventType.STEP_OK,
+        pgdm.MigrationEventType.COMPLETE,
+    ]
+    snap = await pgdm.introspect_schema(pg_db, "core")
+    assert any(i.name == idx_name and i.valid for i in snap.tables["region"].indexes)
+
+    # Part B: Two identical-signature RunPython steps (sql_text=None, target_table=None) track
+    #         occurrence count so step 0 skips on retry while step 1 still executes.
+    calls: list[str] = []
+    fail_second = True
+
+    async def _first(_tx: pgd.Transaction) -> None:
+        calls.append("first")
+
+    async def _second(_tx: pgd.Transaction) -> None:
+        calls.append("second")
+        if fail_second:
+            raise RuntimeError("second python step failed")
+
+    mig_dup_py = pgdm.Migration(
+        version=pgdm.new_migration_version(),
+        title="duplicate_run_python_occurrence",
+        ops=(
+            pgdm.RunPython(name="first", fn=_first),
+            pgdm.RunPython(name="second", fn=_second),
+        ),
+    )
+    with pytest.raises(RuntimeError, match="second python step failed"):
+        await pgdm.upgrade_schema(pg_db, [mig_reorder, mig_dup_py], schema="core")
+    assert calls == ["first", "second"]
+
+    fail_second = False
+    resumed_py = await pgdm.upgrade_schema(pg_db, [mig_reorder, mig_dup_py], schema="core")
+    assert [r.version for r in resumed_py] == [mig_dup_py.version]
+    assert calls == ["first", "second", "second"]
+    py_events = await pgdm.migration_events(
+        pg_db, migration_record_id=resumed_py[0].migration_record_id
+    )
+    assert [e.migration_event_type_id for e in py_events] == [
+        pgdm.MigrationEventType.START,
+        pgdm.MigrationEventType.STEP_SKIP,
+        pgdm.MigrationEventType.STEP_OK,
+        pgdm.MigrationEventType.COMPLETE,
+    ]

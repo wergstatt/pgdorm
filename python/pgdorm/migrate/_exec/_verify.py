@@ -24,7 +24,7 @@ from pgdorm.migrate._catalog import (
     introspect_schemas,
     snapshot_from_tables,
 )
-from pgdorm.migrate._exec._batch import _group_steps
+from pgdorm.migrate._exec._batch import _group_steps, _hoist_transactional_before_cic
 from pgdorm.migrate._exec._ledger import (
     _BOOTSTRAPPED_POOLS,
     _is_missing_ledger_error,
@@ -606,7 +606,7 @@ async def plan_upgrade(
         )
         groups = tuple(
             UpgradeStepGroup(steps=tuple(s for _, s in grp), transactional=is_tx)
-            for is_tx, grp in _group_steps(plan.steps)
+            for is_tx, grp in _group_steps(_hoist_transactional_before_cic(plan.steps))
         )
         pending.append(PlannedMigrationUpgrade(migration=mig, plan=plan, groups=groups))
     return UpgradeDryRunPlan(schema=prim, migrations=tuple(pending))

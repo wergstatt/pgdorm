@@ -471,13 +471,13 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
         await lq_mod.find_already_applied_steps(
             miss_pool, target_schema="public", version="v1", checksum=uid
         )
-        == frozenset()
+        == {}
     )
     assert (
         await lq_mod.find_already_applied_steps(
             _FakePool(), target_schema="public", version="v1", checksum=uid
         )
-        == frozenset()
+        == {}
     )
 
     app_rec, fail_rec = _rec(5, "20260102_bbbbbb", status=2), _rec(3, "20260101_aaaaaa", status=3)

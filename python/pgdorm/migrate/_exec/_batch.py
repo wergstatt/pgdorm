@@ -89,6 +89,33 @@ _STRUCTURAL_BARRIERS: frozenset[str] = frozenset(
 )
 
 
+_CIC_DEPENDENT_KINDS: frozenset[str] = frozenset(
+    {"add_unique", "add_primary_key", "drop_index", "rename_index", "reindex_index"}
+)
+_CIC_TABLE_MUT_KINDS: frozenset[str] = frozenset(
+    {"rename_column", "rename_table", "drop_column", "drop_table", "alter_column_type"}
+)
+
+
+def _hoist_transactional_before_cic(steps: Sequence[MigrationStep]) -> list[MigrationStep]:
+    """Keep transactional DDL atomic before non-dependent CREATE INDEX CONCURRENTLY steps."""
+    cic_tables = {
+        s.target_table.split(".", 1)[-1]
+        for s in steps
+        if not s.transactional and s.op_kind == "create_index" and s.target_table
+    }
+    if not cic_tables or any(s.op_kind in _CIC_DEPENDENT_KINDS for s in steps):
+        return list(steps)
+    if any(
+        s.op_kind in _CIC_TABLE_MUT_KINDS
+        and s.target_table
+        and s.target_table.split(".", 1)[-1] in cic_tables
+        for s in steps
+    ):
+        return list(steps)
+    return [s for s in steps if s.transactional] + [s for s in steps if not s.transactional]
+
+
 def _flush_tx_group(
     groups: list[tuple[bool, list[tuple[int, MigrationStep]]]],
     current_tx: list[tuple[int, MigrationStep]],

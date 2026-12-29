@@ -1,6 +1,6 @@
 """Versioned migration runner (`upgrade_schema`) and chain/schema helpers."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from pgdorm.migrate._catalog import (
@@ -28,6 +28,7 @@ from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     MigrationTablesArg,
     PlanRunContext,
+    StepKey,
     apply_migration_role_delta,
     infer_target_schema,
     resolve_managed_schemas,
@@ -292,12 +293,12 @@ async def _apply_single_migration(
     await enforce_closed_world_fks(
         pool, managed_schs, ops=mig.ops, primary_schema=chain.prim, check_live=False
     )
-    already: frozenset[int] = (
+    already: Mapping[StepKey, int] = (
         await find_already_applied_steps(
             pool, target_schema=chain.prim, version=mig.version, checksum=mig.checksum
         )
         if (mig.version, mig.checksum) in chain.failed_keys
-        else frozenset()
+        else {}
     )
     if not already:
         await _verify_before_hash(
