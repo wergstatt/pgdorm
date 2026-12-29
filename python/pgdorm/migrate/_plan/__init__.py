@@ -82,7 +82,11 @@ from pgdorm.migrate._plan._rebase import SquashResult as SquashResult
 from pgdorm.migrate._plan._rebase import rebase_migration_files as rebase_migration_files
 from pgdorm.migrate._plan._rebase import squash_migration_files as squash_migration_files
 from pgdorm.migrate._plan._renames import apply_rename_overrides as apply_rename_overrides
+from pgdorm.migrate._plan._renames import (
+    diff_snapshots_with_renames as diff_snapshots_with_renames,
+)
 from pgdorm.migrate._plan._renames import format_rename_hints as format_rename_hints
+from pgdorm.migrate._plan._renames import verify_ops_reach_target as verify_ops_reach_target
 from pgdorm.migrate._plan._render import render_python_migration as render_python_migration
 from pgdorm.migrate._plan._replay import (
     replay_migrations_to_snapshot as replay_migrations_to_snapshot,

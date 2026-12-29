@@ -1,17 +1,21 @@
 """Type-aware column & Jaccard table rename hints and `--rename` / `--rename-table` rewriters."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
+    MigrationError,
     SchemaSnapshot,
     TableSnapshot,
     normalize_pg_type,
 )
+from pgdorm.migrate._plan._diff import diff_snapshots
 from pgdorm.migrate._plan._op_base import PlanOp, is_safe_type_widening, resolve_op_target
 from pgdorm.migrate._plan._ops_columns import AddColumn, DropColumn, RenameColumn
 from pgdorm.migrate._plan._ops_table import CreateTable, DropTable, RenameTable
 from pgdorm.migrate._plan._order import order_ops_by_dependencies
+from pgdorm.migrate._plan._replay import replay_migrations_to_snapshot
 
 
 def _type_compat_rank(old_type: str | None, new_type: str) -> int | None:
@@ -337,3 +341,349 @@ def apply_rename_overrides(
         raise ValueError(f"Rename override(s) matched no Drop/Add pair: {', '.join(unmatched)}")
     remaining = [op for i, op in enumerate(ops) if i not in consumed] + emitted
     return tuple(order_ops_by_dependencies(remaining, schema=schema, current=current))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _OpBundle:
+    ops: tuple[PlanOp, ...]
+
+
+def _replay_ops_on_snapshot(base: SchemaSnapshot, ops: Sequence[PlanOp]) -> SchemaSnapshot:
+    if not ops:
+        return base
+    return replay_migrations_to_snapshot(
+        (_OpBundle(ops=tuple(ops)),),
+        schema=base.schema,
+        schemas=base.schemas or None,
+        base_snapshot=base,
+    )
+
+
+def _snap_table_map(snap: SchemaSnapshot) -> dict[tuple[str, str], TableSnapshot]:
+    return {
+        (tbl.schema or (k.split(".", 1)[0] if "." in k else snap.schema), tbl.name): tbl
+        for k, tbl in snap.tables.items()
+    }
+
+
+def _resolve_table_rename_ops(
+    current: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    rename_tables: Sequence[str],
+) -> tuple[list[RenameTable], dict[tuple[str, str], str]]:
+    cur_map = _snap_table_map(current)
+    des_map = _snap_table_map(desired)
+    multi = len({s for s, _ in cur_map} | {s for s, _ in des_map}) > 1
+    all_schemas = sorted({s for s, _ in cur_map} | {s for s, _ in des_map})
+    ops: list[RenameTable] = []
+    rename_map: dict[tuple[str, str], str] = {}
+    unmatched: list[str] = []
+    for raw in rename_tables:
+        sp_sch, sp_old, sp_new = _parse_tbl_rename_spec(raw)
+        cands = [
+            sch
+            for sch in all_schemas
+            if (sp_sch is None or sch == sp_sch)
+            and (sch, sp_old) in cur_map
+            and (sch, sp_old) not in des_map
+            and (sch, sp_new) in des_map
+            and (sch, sp_new) not in cur_map
+        ]
+        if len(cands) > 1:
+            found = ", ".join(cands)
+            raise ValueError(
+                f"Ambiguous --rename-table '{raw}': matched in multiple schemas ({found}); "
+                f"qualify as <schema>.{sp_old}={sp_new}"
+            )
+        if not cands:
+            unmatched.append(f"--rename-table '{raw}'")
+            continue
+        sch = cands[0]
+        eff_sch = sch if (multi or sp_sch is not None or sch != current.schema) else None
+        ops.append(RenameTable(old_name=sp_old, new_name=sp_new, schema=eff_sch))
+        rename_map[(sch, sp_old)] = sp_new
+    if unmatched:
+        raise ValueError(f"Rename override(s) matched no Drop/Add pair: {', '.join(unmatched)}")
+    return ops, rename_map
+
+
+def _remap_col_spec_table(
+    spec: tuple[str, str | None, str, str, str],
+    rename_map: dict[tuple[str, str], str],
+    default_schema: str,
+) -> tuple[str, str | None, str, str, str]:
+    raw, sp_sch, sp_tbl, sp_old, sp_new = spec
+    if sp_sch is not None:
+        mapped = rename_map.get((sp_sch, sp_tbl))
+        return (raw, sp_sch, mapped or sp_tbl, sp_old, sp_new)
+    hits = [new_t for (s, old_t), new_t in rename_map.items() if old_t == sp_tbl]
+    if len(hits) == 1:
+        return (raw, sp_sch, hits[0], sp_old, sp_new)
+    mapped_def = rename_map.get((default_schema, sp_tbl))
+    return (raw, sp_sch, mapped_def or sp_tbl, sp_old, sp_new)
+
+
+def _mark_matching_user_col_spec(
+    user_specs: list[tuple[str, str | None, str, str, str]],
+    satisfied: set[int],
+    *,
+    sch: str,
+    tbl: str,
+    old_col: str,
+    new_col: str,
+    default_schema: str,
+) -> None:
+    for idx, (_, sp_sch, sp_tbl, sp_old, sp_new) in enumerate(user_specs):
+        if (
+            idx not in satisfied
+            and sp_tbl == tbl
+            and sp_old == old_col
+            and sp_new == new_col
+            and (sp_sch is None or sp_sch == sch or (sp_sch == default_schema and sch == sp_sch))
+        ):
+            satisfied.add(idx)
+
+
+def _has_fk_to_table(
+    tbl: TableSnapshot,
+    col_name: str,
+    *,
+    target_schema: str,
+    target_table: str,
+    default_schema: str,
+) -> bool:
+    return any(
+        fk.columns == (col_name,)
+        and fk.ref_table == target_table
+        and (fk.ref_schema or tbl.schema or default_schema) == target_schema
+        for fk in tbl.foreign_keys
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _AutoRenameCtx:
+    staged_map: dict[tuple[str, str], TableSnapshot]
+    des_map: dict[tuple[str, str], TableSnapshot]
+    staged_schema: str
+    desired_schema: str
+    multi: bool
+    user_specs: list[tuple[str, str | None, str, str, str]]
+    satisfied: set[int]
+
+
+def _auto_pk_rename(
+    ctx: _AutoRenameCtx, sch: str, old_name: str, new_name: str
+) -> RenameColumn | None:
+    old_id, new_id = f"{old_name}_id", f"{new_name}_id"
+    cur_t, des_t = ctx.staged_map.get((sch, new_name)), ctx.des_map.get((sch, new_name))
+    if (
+        cur_t is None
+        or des_t is None
+        or old_id not in cur_t.primary_key_columns
+        or new_id not in des_t.primary_key_columns
+        or old_id in des_t.column_map()
+        or new_id in cur_t.column_map()
+    ):
+        return None
+    _mark_matching_user_col_spec(
+        ctx.user_specs,
+        ctx.satisfied,
+        sch=sch,
+        tbl=new_name,
+        old_col=old_id,
+        new_col=new_id,
+        default_schema=ctx.staged_schema,
+    )
+    eff_sch = sch if (ctx.multi or sch != ctx.staged_schema) else None
+    return RenameColumn(table=new_name, schema=eff_sch, old_name=old_id, new_name=new_id)
+
+
+def _fk_rename_matches(
+    ctx: _AutoRenameCtx,
+    o_cur: TableSnapshot,
+    o_des: TableSnapshot,
+    *,
+    old_id: str,
+    new_id: str,
+    target_schema: str,
+    target_table: str,
+) -> bool:
+    return (
+        old_id not in o_des.column_map()
+        and new_id in o_des.column_map()
+        and new_id not in o_cur.column_map()
+        and _has_fk_to_table(
+            o_cur,
+            old_id,
+            target_schema=target_schema,
+            target_table=target_table,
+            default_schema=ctx.staged_schema,
+        )
+        and _has_fk_to_table(
+            o_des,
+            new_id,
+            target_schema=target_schema,
+            target_table=target_table,
+            default_schema=ctx.desired_schema,
+        )
+    )
+
+
+def _auto_fk_renames(
+    ctx: _AutoRenameCtx, sch: str, old_name: str, new_name: str
+) -> list[RenameColumn]:
+    old_id, new_id = f"{old_name}_id", f"{new_name}_id"
+    out: list[RenameColumn] = []
+    for (o_sch, o_name), o_cur in ctx.staged_map.items():
+        if (o_sch, o_name) == (sch, new_name) or (o_sch, o_name) not in ctx.des_map:
+            continue
+        o_des = ctx.des_map[(o_sch, o_name)]
+        if not _fk_rename_matches(
+            ctx,
+            o_cur,
+            o_des,
+            old_id=old_id,
+            new_id=new_id,
+            target_schema=sch,
+            target_table=new_name,
+        ):
+            continue
+        _mark_matching_user_col_spec(
+            ctx.user_specs,
+            ctx.satisfied,
+            sch=o_sch,
+            tbl=o_name,
+            old_col=old_id,
+            new_col=new_id,
+            default_schema=ctx.staged_schema,
+        )
+        o_eff = o_sch if (ctx.multi or o_sch != ctx.staged_schema) else None
+        out.append(RenameColumn(table=o_name, schema=o_eff, old_name=old_id, new_name=new_id))
+    return out
+
+
+def _collect_auto_id_renames(
+    staged: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    rename_map: dict[tuple[str, str], str],
+    user_specs: list[tuple[str, str | None, str, str, str]],
+) -> tuple[list[RenameColumn], set[int]]:
+    staged_map = _snap_table_map(staged)
+    des_map = _snap_table_map(desired)
+    ctx = _AutoRenameCtx(
+        staged_map=staged_map,
+        des_map=des_map,
+        staged_schema=staged.schema,
+        desired_schema=desired.schema,
+        multi=len({s for s, _ in staged_map} | {s for s, _ in des_map}) > 1,
+        user_specs=user_specs,
+        satisfied=set(),
+    )
+    auto_ops: list[RenameColumn] = []
+    for (sch, old_name), new_name in rename_map.items():
+        if (pk_op := _auto_pk_rename(ctx, sch, old_name, new_name)) is not None:
+            auto_ops.append(pk_op)
+        auto_ops.extend(_auto_fk_renames(ctx, sch, old_name, new_name))
+    return auto_ops, ctx.satisfied
+
+
+def _resolve_user_col_renames_on_snapshot(
+    staged: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    user_specs: list[tuple[str, str | None, str, str, str]],
+    satisfied: set[int],
+) -> list[RenameColumn]:
+    staged_map = _snap_table_map(staged)
+    des_map = _snap_table_map(desired)
+    multi = len({s for s, _ in staged_map} | {s for s, _ in des_map}) > 1
+    out: list[RenameColumn] = []
+    unmatched: list[str] = []
+    for idx, (raw, sp_sch, sp_tbl, sp_old, sp_new) in enumerate(user_specs):
+        if idx in satisfied:
+            continue
+        cands = [
+            sch
+            for (sch, tname), cur_t in staged_map.items()
+            if tname == sp_tbl
+            and (sp_sch is None or sch == sp_sch)
+            and (sch, tname) in des_map
+            and sp_old in cur_t.column_map()
+            and sp_old not in des_map[(sch, tname)].column_map()
+            and sp_new in des_map[(sch, tname)].column_map()
+            and sp_new not in cur_t.column_map()
+        ]
+        if len(cands) > 1:
+            found = ", ".join(sorted(cands))
+            raise ValueError(
+                f"Ambiguous --rename '{raw}': matched in multiple schemas ({found}); "
+                f"qualify as <schema>.{sp_tbl}.{sp_old}={sp_new}"
+            )
+        if not cands:
+            unmatched.append(f"--rename '{raw}'")
+            continue
+        sch = cands[0]
+        eff_sch = sch if (multi or sp_sch is not None or sch != staged.schema) else None
+        out.append(RenameColumn(table=sp_tbl, schema=eff_sch, old_name=sp_old, new_name=sp_new))
+    if unmatched:
+        raise ValueError(f"Rename override(s) matched no Drop/Add pair: {', '.join(unmatched)}")
+    return out
+
+
+def diff_snapshots_with_renames(
+    current: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    *,
+    canonical_desired: SchemaSnapshot | None = None,
+    renames: Sequence[str | tuple[str, str, str]] = (),
+    rename_tables: Sequence[str] = (),
+    extension_schemas: Mapping[str, str] | None = None,
+) -> tuple[PlanOp, ...]:
+    """Apply table and column renames onto `current` first, then diff against `desired`."""
+    if not rename_tables:
+        ops = diff_snapshots(
+            current,
+            desired,
+            canonical_desired=canonical_desired,
+            extension_schemas=extension_schemas,
+        )
+        return (
+            apply_rename_overrides(ops, renames=renames, schema=current.schema, current=current)
+            if renames
+            else ops
+        )
+
+    tbl_ops, rename_map = _resolve_table_rename_ops(current, desired, rename_tables)
+    staged = _replay_ops_on_snapshot(current, tbl_ops)
+    user_specs = [
+        _remap_col_spec_table(spec, rename_map, current.schema)
+        for spec in _normalize_col_rename_specs(renames)
+    ]
+    auto_col_ops, satisfied = _collect_auto_id_renames(staged, desired, rename_map, user_specs)
+    staged = _replay_ops_on_snapshot(staged, auto_col_ops)
+    user_col_ops = _resolve_user_col_renames_on_snapshot(staged, desired, user_specs, satisfied)
+    staged = _replay_ops_on_snapshot(staged, user_col_ops)
+    post_ops = diff_snapshots(
+        staged,
+        desired,
+        canonical_desired=canonical_desired,
+        extension_schemas=extension_schemas,
+    )
+    return (*tbl_ops, *auto_col_ops, *user_col_ops, *post_ops)
+
+
+def verify_ops_reach_target(
+    current: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    ops: Sequence[PlanOp],
+    *,
+    canonical_desired: SchemaSnapshot | None = None,
+) -> None:
+    """Verify replaying `ops` onto `current` converges cleanly to `desired`."""
+    replayed = _replay_ops_on_snapshot(current, ops)
+    leftover = diff_snapshots(replayed, desired, canonical_desired=canonical_desired)
+    if leftover:
+        summary = ", ".join(op.op_kind for op in leftover[:5])
+        raise MigrationError(
+            f"Rendered migration does not reach target schema "
+            f"({len(leftover)} unreached operation(s): {summary})"
+        )

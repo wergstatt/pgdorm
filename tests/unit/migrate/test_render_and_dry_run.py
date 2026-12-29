@@ -209,9 +209,10 @@ def test_unqualified_rename_preserves_matched_schema_and_rejects_ambiguity() -> 
 
 
 def test_drift_report_pending_in_sync_and_cli_formatting() -> None:
+    import importlib
     import json
 
-    import pgdorm.migrate._cli._format as cli_fmt
+    cli_fmt = importlib.import_module("pgdorm.migrate._cli._format")
 
     clean = pgdm.DriftReport(schema="public")
     assert clean.in_sync
@@ -243,3 +244,259 @@ def test_drift_report_pending_in_sync_and_cli_formatting() -> None:
     text_both = cli_fmt.format_drift(both)
     assert "Drift detected on schema 'public':" in text_both
     assert "Pending model changes on schema 'public':" in text_both
+
+
+def test_diff_snapshots_with_renames_auto_pk_fk_user_col_and_reachability() -> None:
+    from pgdorm.migrate._plan import diff_snapshots_with_renames, verify_ops_reach_target
+
+    cur_note = pgdm.TableSnapshot(
+        name="note",
+        schema="public",
+        columns=(
+            pgdm.ColumnSnapshot(name="note_id", pg_type="bigint", primary_key=True, identity=True),
+            pgdm.ColumnSnapshot(name="title", pg_type="text", nullable=False),
+            pgdm.ColumnSnapshot(name="body", pg_type="text", nullable=False),
+            pgdm.ColumnSnapshot(name="old_col", pg_type="text", nullable=True),
+        ),
+        primary_key_columns=("note_id",),
+        primary_key_name="pk__note__note_id",
+        indexes=(pgdm.IndexSnapshot(name="ix__note__title", columns=("title",)),),
+    )
+    cur_att = pgdm.TableSnapshot(
+        name="attachment",
+        schema="public",
+        columns=(
+            pgdm.ColumnSnapshot(
+                name="attachment_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgdm.ColumnSnapshot(name="note_id", pg_type="bigint", nullable=False),
+        ),
+        primary_key_columns=("attachment_id",),
+        primary_key_name="pk__attachment__attachment_id",
+        foreign_keys=(
+            pgdm.FkSnapshot(
+                name="fk__attachment__note_id",
+                columns=("note_id",),
+                ref_schema="public",
+                ref_table="note",
+                ref_columns=("note_id",),
+            ),
+        ),
+    )
+    des_note = pgdm.TableSnapshot(
+        name="desk_note",
+        schema="public",
+        columns=(
+            pgdm.ColumnSnapshot(
+                name="desk_note_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgdm.ColumnSnapshot(name="title", pg_type="text", nullable=False),
+            pgdm.ColumnSnapshot(name="content", pg_type="text", nullable=False),
+            pgdm.ColumnSnapshot(name="added_col", pg_type="integer", nullable=True),
+        ),
+        primary_key_columns=("desk_note_id",),
+        primary_key_name="pk__desk_note__desk_note_id",
+        indexes=(pgdm.IndexSnapshot(name="ix__desk_note__title", columns=("title",)),),
+    )
+    des_att = pgdm.TableSnapshot(
+        name="attachment",
+        schema="public",
+        columns=(
+            pgdm.ColumnSnapshot(
+                name="attachment_id", pg_type="bigint", primary_key=True, identity=True
+            ),
+            pgdm.ColumnSnapshot(name="desk_note_id", pg_type="bigint", nullable=False),
+        ),
+        primary_key_columns=("attachment_id",),
+        primary_key_name="pk__attachment__attachment_id",
+        foreign_keys=(
+            pgdm.FkSnapshot(
+                name="fk__attachment__desk_note_id",
+                columns=("desk_note_id",),
+                ref_schema="public",
+                ref_table="desk_note",
+                ref_columns=("desk_note_id",),
+            ),
+        ),
+    )
+    cur = pgdm.SchemaSnapshot(schema="public", tables={"note": cur_note, "attachment": cur_att})
+    des = pgdm.SchemaSnapshot(
+        schema="public", tables={"desk_note": des_note, "attachment": des_att}
+    )
+
+    # Explicit PK/FK --rename duplicates are satisfied cleanly alongside user column rename
+    ops = diff_snapshots_with_renames(
+        cur,
+        des,
+        rename_tables=("note=desk_note",),
+        renames=(
+            "note.note_id=desk_note_id",
+            "attachment.note_id=desk_note_id",
+            "note.body=content",
+        ),
+    )
+    assert ops[0] == pgdm.RenameTable(old_name="note", new_name="desk_note")
+    assert pgdm.RenameColumn(table="desk_note", old_name="note_id", new_name="desk_note_id") in ops
+    assert pgdm.RenameColumn(table="attachment", old_name="note_id", new_name="desk_note_id") in ops
+    assert pgdm.RenameColumn(table="desk_note", old_name="body", new_name="content") in ops
+    verify_ops_reach_target(cur, des, ops)
+
+    # Incomplete ops fail reachability check
+    with pytest.raises(pgdm.MigrationError, match="does not reach target schema"):
+        verify_ops_reach_target(
+            cur, des, (pgdm.RenameTable(old_name="note", new_name="desk_note"),)
+        )
+
+    # No-table-rename path delegates cleanly
+    assert diff_snapshots_with_renames(cur, cur) == ()
+    assert diff_snapshots_with_renames(
+        pgdm.SchemaSnapshot(schema="public", tables={"note": cur_note}),
+        pgdm.SchemaSnapshot(
+            schema="public",
+            tables={
+                "note": pgdm.TableSnapshot(
+                    name="note",
+                    schema="public",
+                    columns=(
+                        cur_note.columns[0],
+                        cur_note.columns[1],
+                        pgdm.ColumnSnapshot(name="content", pg_type="text", nullable=False),
+                        cur_note.columns[3],
+                    ),
+                    primary_key_columns=("note_id",),
+                    primary_key_name="pk__note__note_id",
+                    indexes=cur_note.indexes,
+                )
+            },
+        ),
+        renames=("note.body=content",),
+    ) == (pgdm.RenameColumn(table="note", old_name="body", new_name="content"),)
+
+    # Unmatched table/column renames and multi-schema ambiguity fail cleanly
+    with pytest.raises(ValueError, match="matched no Drop/Add pair: --rename-table 'nope=x'"):
+        diff_snapshots_with_renames(cur, des, rename_tables=("nope=x",))
+    with pytest.raises(ValueError, match=r"matched no Drop/Add pair: --rename 'desk_note\.x=y'"):
+        diff_snapshots_with_renames(
+            cur, des, rename_tables=("note=desk_note",), renames=("desk_note.x=y",)
+        )
+
+    multi_cur = pgdm.SchemaSnapshot(
+        schema="a",
+        schemas=("a", "b"),
+        tables={
+            "a.note": pgdm.TableSnapshot(
+                name="note", schema="a", columns=(pgdm.ColumnSnapshot(name="c1", pg_type="text"),)
+            ),
+            "b.note": pgdm.TableSnapshot(
+                name="note", schema="b", columns=(pgdm.ColumnSnapshot(name="c1", pg_type="text"),)
+            ),
+        },
+    )
+    multi_des = pgdm.SchemaSnapshot(
+        schema="a",
+        schemas=("a", "b"),
+        tables={
+            "a.desk": pgdm.TableSnapshot(
+                name="desk", schema="a", columns=(pgdm.ColumnSnapshot(name="c2", pg_type="text"),)
+            ),
+            "b.desk": pgdm.TableSnapshot(
+                name="desk", schema="b", columns=(pgdm.ColumnSnapshot(name="c2", pg_type="text"),)
+            ),
+        },
+    )
+    with pytest.raises(ValueError, match=r"Ambiguous --rename-table 'note=desk'"):
+        diff_snapshots_with_renames(multi_cur, multi_des, rename_tables=("note=desk",))
+    with pytest.raises(ValueError, match=r"Ambiguous --rename 'desk.c1=c2'"):
+        diff_snapshots_with_renames(
+            multi_cur,
+            multi_des,
+            rename_tables=("a.note=desk", "b.note=desk"),
+            renames=("desk.c1=c2",),
+        )
+    # Qualified multi-schema table + column renames resolve unambiguously
+    m_ops = diff_snapshots_with_renames(
+        multi_cur,
+        multi_des,
+        rename_tables=("a.note=desk", "b.note=desk"),
+        renames=("a.note.c1=c2", "b.note.c1=c2"),
+    )
+    verify_ops_reach_target(multi_cur, multi_des, m_ops)
+
+
+async def test_cli_offline_render_table_rename_emits_pk_and_column_renames(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    migs_dir = tmp_path / "migs"
+    migs_dir.mkdir()
+    init_plan = pgdm.compile_plan(
+        (
+            pgdm.CreateTable(
+                table=pgdm.TableSnapshot(
+                    name="note",
+                    schema="public",
+                    columns=(
+                        pgdm.ColumnSnapshot(
+                            name="note_id", pg_type="bigint", primary_key=True, identity=True
+                        ),
+                        pgdm.ColumnSnapshot(name="body", pg_type="text", nullable=False),
+                    ),
+                    primary_key_columns=("note_id",),
+                    primary_key_name="pk__note__note_id",
+                )
+            ),
+        ),
+        schema="public",
+        version="20260101_aaaaaa",
+        title="init",
+    )
+    (migs_dir / f"{init_plan.slug}.py").write_text(
+        pgdm.render_python_migration(init_plan), encoding="utf-8"
+    )
+    mod_name = "offline_tbl_rename_app_mod"
+    (tmp_path / f"{mod_name}.py").write_text(
+        "from pathlib import Path\n"
+        "import pgdorm as pgd\n"
+        "import pgdorm.migrate as pgdm\n\n"
+        'class DeskNote(pgd.Table, schema="public"):\n'
+        "    desk_note_id: pgd.Col[int] = pgd.pk()\n"
+        "    content: pgd.Col[str]\n\n"
+        "APP = pgdm.MigrationApp(\n"
+        f"    tables=(DeskNote,), schema='public', migrations_dir=Path({str(migs_dir)!r})\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        rc = await pgdm.run_cli(
+            [
+                "migration",
+                "render",
+                "--offline",
+                "--title",
+                "rename_note",
+                "--rename-table",
+                "note=desk_note",
+                "--rename",
+                "note.body=content",
+                "--app",
+                f"{mod_name}:APP",
+                "--dir",
+                str(migs_dir),
+                "--config",
+                str(tmp_path / "missing.toml"),
+            ]
+        )
+        captured = capsys.readouterr()
+        assert rc == 0, captured.err
+        rendered_files = sorted(migs_dir.glob("*_rename_note.py"))
+        assert len(rendered_files) == 1
+        src = rendered_files[0].read_text(encoding="utf-8")
+        assert "RenameTable" in src
+        assert 'old_name="note_id", new_name="desk_note_id"' in src
+        assert 'old_name="body", new_name="content"' in src
+    finally:
+        sys.modules.pop(mod_name, None)

@@ -9,7 +9,7 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
-from pgdorm.migrate._catalog import MigrationError, snapshot_from_tables
+from pgdorm.migrate._catalog import MigrationError, MigrationPlan, snapshot_from_tables
 from pgdorm.migrate._cli._format import format_pg_error
 from pgdorm.migrate._cli._init import scaffold_project
 from pgdorm.migrate._cli._online import (
@@ -42,12 +42,14 @@ from pgdorm.migrate._plan import (
     RebaseResult,
     SquashModelContext,
     compile_plan,
+    diff_snapshots_with_renames,
     format_rename_hints,
     new_migration_version,
     rebase_migration_files,
     render_python_migration,
     replay_migrations_to_snapshot,
     squash_migration_files,
+    verify_ops_reach_target,
 )
 from pgdorm.runtime import PostgresError, SqlCoverageReport
 
@@ -129,6 +131,49 @@ def _check_offline_rename_hints(
     return format_rename_hints(plan_ops, current=cur_snap)
 
 
+def _plan_offline_render(
+    app: MigrationApp,
+    cmd: RenderCmd,
+    migs: tuple[Migration, ...] | None,
+    prim: str,
+) -> MigrationPlan:
+    if cmd.rename_tables and not cmd.from_empty and migs:
+        current = replay_migrations_to_snapshot(migs, schema=prim)
+        desired = snapshot_from_tables(
+            *app.tables,
+            schema=prim,
+            schemas=app.schemas,
+            roles=app.roles,
+            grants=app.grants,
+            extensions=app.extensions,
+        )
+        ops = diff_snapshots_with_renames(
+            current,
+            desired,
+            renames=cmd.renames,
+            rename_tables=cmd.rename_tables,
+        )
+        verify_ops_reach_target(current, desired, ops)
+        return compile_plan(
+            ops,
+            schema=prim,
+            title=cmd.title,
+            online=cmd.online,
+            current_snapshot=None,
+            target_snapshot=None,
+            schemas=app.schemas,
+        )
+    return app.plan_offline(
+        title=cmd.title,
+        schema=prim,
+        migrations=migs,
+        from_empty=cmd.from_empty or (cmd.offline and not migs),
+        online=cmd.online,
+        renames=cmd.renames,
+        rename_tables=cmd.rename_tables,
+    )
+
+
 async def _handle_render_offline(
     cmd: RenderCmd, common: CommonOptions, cfg: dict[str, object]
 ) -> int:
@@ -145,15 +190,7 @@ async def _handle_render_offline(
             else app.resolve_migrations()
         )
     )
-    plan = app.plan_offline(
-        title=cmd.title,
-        schema=prim,
-        migrations=migs,
-        from_empty=cmd.from_empty or (cmd.offline and not migs),
-        online=cmd.online,
-        renames=cmd.renames,
-        rename_tables=cmd.rename_tables,
-    )
+    plan = _plan_offline_render(app, cmd, migs, prim)
     if cmd.out_dir and plan.is_empty and not cmd.allow_empty:
         print("No schema changes detected (pass --allow-empty to write an empty migration).")
         return 0
@@ -357,18 +394,21 @@ def _print_rebase_result(res: RebaseResult, *, after: str, as_json: bool) -> Non
         print(f"WARNING: {warn}")
 
 
-async def _handle_rebase(cmd: RebaseCmd, common: CommonOptions, cfg: dict[str, object]) -> int:
+def _resolve_rebase_target_dir(
+    cmd: RebaseCmd, common: CommonOptions, cfg: dict[str, object]
+) -> tuple[MigrationApp | None, Path]:
     has_app = bool(common.app or cfg.get("app"))
     app = (
         _resolve_app(common, cfg)
         if has_app and (cmd.after is None or cmd.migrations_dir is None)
         else None
     )
-    mig_dir = (
-        cmd.migrations_dir
-        or (app.migrations_dir if app is not None else None)
-        or Path("migrations")
-    )
+    app_dir = app.migrations_dir if app is not None else None
+    return app, cmd.migrations_dir or app_dir or Path("migrations")
+
+
+async def _handle_rebase(cmd: RebaseCmd, common: CommonOptions, cfg: dict[str, object]) -> int:
+    app, mig_dir = _resolve_rebase_target_dir(cmd, common, cfg)
     after = cmd.after
     applied_vers: frozenset[str] = frozenset()
     if after is None:

@@ -51,12 +51,14 @@ from pgdorm.migrate._exec import (
 )
 from pgdorm.migrate._plan import (
     SquashModelContext,
-    apply_rename_overrides,
     compile_plan,
     diff_snapshots,
+    diff_snapshots_with_renames,
     render_python_migration,
+    verify_ops_reach_target,
 )
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
+from pgdorm.model import TypeTable
 from pgdorm.runtime import Pool, PostgresError, doctor
 
 
@@ -241,6 +243,60 @@ async def _plan_render_from_empty(
     )
 
 
+async def _plan_render_online_with_renames(
+    cmd: RenderCmd,
+    app: MigrationApp,
+    pool: Pool,
+    prim: str,
+    base_pol: MigrationPolicy,
+) -> MigrationPlan:
+    desired = snapshot_from_tables(
+        *app.tables,
+        schema=prim,
+        schemas=app.schemas,
+        roles=app.roles,
+        grants=app.grants,
+        extensions=app.extensions,
+    )
+    type_tbls = tuple(t for t in app.tables if isinstance(t, type) and issubclass(t, TypeTable))
+    tracked_roles = frozenset(r.name for r in desired.roles)
+    live = await introspect_schemas(
+        pool,
+        app.schemas,
+        primary_schema=prim,
+        ignore_tables=base_pol.ignore_tables,
+        type_tables=type_tbls,
+        tracked_roles=tracked_roles,
+    )
+    canon_des = await canonicalize_snapshot_with_pg(
+        pool,
+        desired,
+        installed_extensions=frozenset(live.extensions),
+        existing_tables=frozenset(live.tables),
+    )
+    ops = diff_snapshots_with_renames(
+        live,
+        desired,
+        canonical_desired=canon_des,
+        renames=cmd.renames,
+        rename_tables=cmd.rename_tables,
+    )
+    verify_ops_reach_target(live, desired, ops, canonical_desired=canon_des)
+    aligned_target = replace(
+        canon_des,
+        extensions=tuple(sorted(set(live.extensions) | set(canon_des.extensions))),
+    )
+    return compile_plan(
+        ops,
+        schema=prim,
+        title=cmd.title,
+        online=base_pol.online,
+        current_snapshot=live,
+        target_snapshot=aligned_target,
+        schemas=app.schemas,
+    )
+
+
 async def _handle_render_online(
     cmd: RenderCmd,
     app: MigrationApp,
@@ -250,6 +306,8 @@ async def _handle_render_online(
 ) -> int:
     if cmd.from_empty:
         plan = await _plan_render_from_empty(cmd, app, pool, prim, base_pol)
+    elif cmd.renames or cmd.rename_tables:
+        plan = await _plan_render_online_with_renames(cmd, app, pool, prim, base_pol)
     else:
         plan = await app.plan(
             pool,
@@ -258,24 +316,6 @@ async def _handle_render_online(
             policy=base_pol,
             migrations_dir=cmd.out_dir,
         )
-        if cmd.renames or cmd.rename_tables:
-            new_ops = apply_rename_overrides(
-                plan.ops,
-                renames=cmd.renames,
-                rename_tables=cmd.rename_tables,
-                schema=prim,
-            )
-            plan = replace(
-                compile_plan(
-                    new_ops,
-                    schema=prim,
-                    version=plan.version,
-                    title=cmd.title,
-                    online=base_pol.online,
-                ),
-                before_snapshot_hash=plan.before_snapshot_hash,
-                after_snapshot_hash=plan.after_snapshot_hash,
-            )
     rendered = render_python_migration(plan, var_name=cmd.var_name)
     if cmd.out_dir:
         out_file = await asyncio.to_thread(write_migration_file, cmd.out_dir, plan.slug, rendered)
