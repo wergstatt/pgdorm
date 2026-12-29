@@ -298,3 +298,255 @@ def test_pydantic_dataclass_positional_validation_and_thread_safety() -> None:
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         assert list(ex.map(_worker, range(32))) == [f"R{i}" for i in range(32)]
+
+
+def test_custom_domain_text_coercion_matrix_and_fastpaths() -> None:
+    import ipaddress
+    from collections.abc import Sequence
+    from datetime import UTC, date, datetime, time
+    from decimal import Decimal
+    from enum import IntEnum
+    from typing import Any, NamedTuple
+    from uuid import UUID
+
+    from pydantic import AliasChoices
+
+    import pgdorm as pgd
+    from pgdorm.enums import PgInfinity
+    from pgdorm.model import Box, Point, Range, TypeDecorator
+
+    class _Prio(IntEnum):
+        LOW = 1
+        HIGH = 2
+
+    class _CentsDec(TypeDecorator[Decimal, int]):
+        impl = "pos_int_dom"
+
+        def process_result_value(self, value: int) -> Decimal:
+            return Decimal(value) / Decimal(100)
+
+    class _VecTextDec(TypeDecorator[list[float], str]):
+        impl = "vector(2)"
+
+        def process_result_value(self, value: str) -> list[float]:
+            return [float(x) for x in value.strip("[]").split(",")]
+
+    class _GenericDec[T](TypeDecorator[T, T]):
+        pass
+
+    class _WeirdBasesDec:
+        __orig_bases__ = 123
+
+        def process_result_value(self, value: object) -> object:
+            return value
+
+    class _ElemWrap:
+        def __init__(self, elem: object) -> None:
+            self._elem = elem
+
+        def process_result_value(self, value: object) -> object:
+            assert isinstance(value, list)
+            return [Decimal(v) / Decimal(100) if isinstance(v, int) else v for v in value]
+
+    class _FakeCustomCol:
+        def __init__(
+            self,
+            py_type: object,
+            *,
+            pg_type: str = "custom:dom",
+            type_decorator: object = None,
+            enum_type: type[object] | None = None,
+        ) -> None:
+            self.pg_type = pg_type
+            self.py_type = py_type
+            self.type_decorator = type_decorator
+            self.enum_type = enum_type
+            self.name = "c"
+
+    # 1. Fast-path None preservation on non-custom, built-in geom, str/bytes/Any/PgInfinity-only
+    for fast_col in (
+        _FakeCustomCol(int, pg_type="int4"),
+        _FakeCustomCol(int, pg_type=""),
+        _FakeCustomCol(Point, pg_type="custom:point"),
+        _FakeCustomCol(Annotated[str, pgd.types.CustomType("citext")]),
+        _FakeCustomCol(list[Annotated[str, pgd.types.CustomType("ltree")]]),
+        _FakeCustomCol(bytes),
+        _FakeCustomCol(Any),
+        _FakeCustomCol(PgInfinity),
+        _FakeCustomCol(list),
+        _FakeCustomCol(tuple[int, int]),
+    ):
+        assert _rp.column_post(fast_col) is None
+
+    # 2. Scalar & array custom text coercions + already-decoded fast paths
+    u_str = "12345678-1234-5678-1234-567812345678"
+    cases: list[tuple[object, object, object]] = [
+        (Annotated[bool, pgd.types.CustomType("b_dom")], "true", True),
+        (bool, "f", False),
+        (bool, True, True),
+        (Annotated[int, pgd.types.CustomType("i_dom")] | None, "42", 42),
+        (int, 42, 42),
+        (float, "2.5", 2.5),
+        (Decimal, "12.34", Decimal("12.34")),
+        (UUID, u_str, UUID(u_str)),
+        (time, "10:20:30", time(10, 20, 30)),
+        (Point, "(1.5,2.5)", Point(1.5, 2.5)),
+        (Box, "(2,2),(0,0)", Box(Point(2.0, 2.0), Point(0.0, 0.0))),
+        (dict, '{"k":1}', {"k": 1}),
+        (dict[str, int], '{"k":2}', {"k": 2}),
+        (date, "2026-01-15", date(2026, 1, 15)),
+        (date | PgInfinity, "infinity", PgInfinity.POSITIVE),
+        (datetime, "2026-01-15 10:20:30+00", datetime(2026, 1, 15, 10, 20, 30, tzinfo=UTC)),
+        (datetime | PgInfinity, "-infinity", PgInfinity.NEGATIVE),
+        (timedelta, "2 days", timedelta(days=2)),
+        (timedelta | PgInfinity, "infinity", PgInfinity.POSITIVE),
+        (Interval, "2 days", Interval(months=0, days=2, microseconds=0)),
+        (Interval | timedelta, "1 mon", Interval(months=1, days=0, microseconds=0)),
+        (Range[int], "[1,10)", Range(1, 10, lower_inc=True, upper_inc=False)),
+        (Range[int], Range(1, 5), Range(1, 5)),
+        (Range, "[2,4]", Range(2, 4, lower_inc=True, upper_inc=True)),
+        (ipaddress.IPv4Address, "192.168.1.1/32", ipaddress.IPv4Address("192.168.1.1")),
+        (ipaddress.IPv6Address, "::1/128", ipaddress.IPv6Address("::1")),
+        (ipaddress.IPv4Interface, "192.168.1.1/24", ipaddress.IPv4Interface("192.168.1.1/24")),
+        (
+            ipaddress.IPv4Address | ipaddress.IPv4Interface,
+            "192.168.1.1/24",
+            ipaddress.IPv4Interface("192.168.1.1/24"),
+        ),
+        (ipaddress.IPv4Network, "192.168.1.0/24", ipaddress.IPv4Network("192.168.1.0/24")),
+        (_Prio, "2", _Prio.HIGH),
+    ]
+    for ann, raw_val, expected in cases:
+        post = _rp.column_post(_FakeCustomCol(ann))
+        assert post is not None
+        assert post(raw_val) == expected
+
+    # List coercion: empty, already-decoded O(1) identity, 1D with None, 2D, Sequence, non-list
+    list_post = _rp.column_post(_FakeCustomCol(Sequence[int]))
+    assert list_post is not None
+    already = [1, 2]
+    assert list_post([]) == []
+    assert list_post(already) is already
+    assert list_post(["1", None, "2"]) == [1, None, 2]
+    assert list_post([["1", "2"], ["3"]]) == [[1, 2], [3]]
+    assert list_post(99) == 99
+
+    # Enum column_post (IntEnum scalar & list)
+    enum_col_post = _rp.column_post(_FakeCustomCol(_Prio, enum_type=_Prio))
+    assert enum_col_post is not None
+    assert enum_col_post("1") is _Prio.LOW
+    assert enum_col_post(_Prio.HIGH) is _Prio.HIGH
+    assert enum_col_post(["1", None, "2"]) == [_Prio.LOW, None, _Prio.HIGH]
+
+    # TypeDecorator DbT pre-coercion vs str/unparameterized decorators
+    cents_post = _rp.column_post(
+        _FakeCustomCol(Decimal, pg_type="pos_int_dom", type_decorator=_CentsDec())
+    )
+    assert cents_post is not None
+    assert cents_post("42") == Decimal("0.42")
+    arr_dec_post = _rp.column_post(
+        _FakeCustomCol(
+            list[Decimal], pg_type="pos_int_dom[]", type_decorator=_ElemWrap(_CentsDec())
+        )
+    )
+    assert arr_dec_post is not None
+    assert arr_dec_post(["100", "250"]) == [Decimal("1.00"), Decimal("2.50")]
+    vec_post = _rp.column_post(
+        _FakeCustomCol(list[float], pg_type="vector(2)", type_decorator=_VecTextDec())
+    )
+    assert vec_post is not None
+    assert vec_post("[1.5,2.5]") == [1.5, 2.5]
+    assert _rp._decorator_text_coercer(_ElemWrap(_VecTextDec()), "c") is None
+    assert _rp._decorator_text_coercer(_GenericDec(), "c") is None
+    assert _rp._decorator_text_coercer(_WeirdBasesDec(), "c") is None
+    assert _rp.apply_field_post("42", (None, _CentsDec(), True, False, None, "f")) == Decimal(
+        "0.42"
+    )
+
+    # Error guards on malformed bool, point, box, range, IP, and disallowed PgInfinity
+    for bad_ann, bad_raw, pat in (
+        (bool, "maybe", "boolean"),
+        (Point, "not-a-point", "point"),
+        (Box, "1,2", "box"),
+        (Range[int], "not-a-range", "range"),
+        (date, "infinity", "non-PgInfinity"),
+        (timedelta, "infinity", "non-PgInfinity"),
+        (ipaddress.IPv4Address, "192.168.1.0/24", "inet"),
+        (ipaddress.IPv4Network, "::1/128", "network"),
+    ):
+        bad_post = _rp.column_post(_FakeCustomCol(bad_ann))
+        assert bad_post is not None
+        with pytest.raises(ValueError, match=pat):
+            bad_post(bad_raw)
+
+    # 3. Child DTO hydration in 1-level _compile_child & multi-level _compile_packed_child
+    @dataclass(frozen=True, slots=True)
+    class _LeafDc:
+        v: int
+        vs: list[int]
+        tag: str = field(init=False, default="ok")
+
+    class _LeafNt(NamedTuple):
+        v: int
+
+    class _MidPyd(BaseModel):
+        model_config = ConfigDict(populate_by_name=True)
+        qty: int = Field(alias="raw_qty", validation_alias=AliasChoices("raw_qty", "alt_qty"))
+        prio: _Prio
+        vec: list[float]
+        leaves: list[_LeafDc]
+
+    class _PlainInitDto:
+        v: int
+
+        def __init__(self, v: int) -> None:
+            self.v = v
+
+    leaf_slot = NestedIncludeSlot(
+        field_name="leaves",
+        alias="leaves",
+        elem_cls=_LeafDc,
+        col_indices=(0,),
+        col_names=("v", "vs"),
+        packed_record=True,
+    )
+    mid_slot = NestedIncludeSlot(
+        field_name="mids",
+        alias="mids",
+        elem_cls=_MidPyd,
+        col_indices=(0,),
+        col_names=("raw_qty", "prio", "vec"),
+        post_specs=(
+            None,
+            (_Prio, None, True, False, None, "prio"),
+            (None, _VecTextDec(), True, False, None, "vec"),
+        ),
+        children=(leaf_slot,),
+        packed_record=True,
+    )
+
+    @dataclass(frozen=True, slots=True)
+    class _RootTree:
+        mids: list[_MidPyd]
+
+    tree_rows = [([("7", "2", "[3.0,4.0]", [("10", ["1", "2"])])],)]
+    [hydrated_tree] = _rp.hydrate(
+        NestedIntoTarget(plan=_plan(_RootTree, includes=(mid_slot,))), tree_rows, ()
+    )
+    assert isinstance(hydrated_tree, _RootTree)
+    assert hydrated_tree.mids[0].qty == 7
+    assert hydrated_tree.mids[0].prio is _Prio.HIGH
+    assert hydrated_tree.mids[0].vec == [3.0, 4.0]
+    assert hydrated_tree.mids[0].leaves == [_LeafDc(v=10, vs=[1, 2])]
+
+    # 1-level NamedTuple & plain class child + broken forward-ref annotation fallback
+    nt_mk = _rp._compile_child(_LeafNt, ("v",), (None,), as_dict=False)
+    assert nt_mk(("99",)) == _LeafNt(v=99)
+    plain_mk = _rp._compile_child(_PlainInitDto, ("v",), (None,), as_dict=False)
+    plain_obj = plain_mk(("15",))
+    assert isinstance(plain_obj, _PlainInitDto)
+    assert plain_obj.v == 15
+
+    broken_cls = type("_BrokenAnnDto", (), {"__annotations__": {"v": "_NoSuchTypeXyz"}})
+    assert _rp._dto_field_text_coercers(broken_cls) == {}
+    assert _rp._dto_field_text_coercers(tuple) == {}

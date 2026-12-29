@@ -1,27 +1,32 @@
 """Canonical parsers for PostgreSQL text-format scalars, geometry, and ranges."""
 
+import ipaddress
+import json
 import re
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from uuid import UUID
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Box, Interval, Point, Range
 from pgdorm.runtime._primitives import _codecs_oids as oids
 
-_PG_IV_TIME_RE = re.compile(r"^([+-]?)(\d+):(\d{2}):(\d{2})(?:\.(\d+))?$")
-_PG_IV_UNITS: dict[str, tuple[int, int]] = {
-    "year": (12, 0),
-    "years": (12, 0),
-    "yr": (12, 0),
-    "yrs": (12, 0),
-    "mon": (1, 0),
-    "mons": (1, 0),
-    "month": (1, 0),
-    "months": (1, 0),
-    "day": (0, 1),
-    "days": (0, 1),
+_TRUE_BOOL_TEXTS = frozenset({"t", "true", "1", "y", "yes", "on"})
+_FALSE_BOOL_TEXTS = frozenset({"f", "false", "0", "n", "no", "off"})
+IP_NET_TYPES = frozenset({ipaddress.IPv4Network, ipaddress.IPv6Network})
+ALL_IP_TYPES = IP_NET_TYPES | {
+    ipaddress.IPv4Address,
+    ipaddress.IPv6Address,
+    ipaddress.IPv4Interface,
+    ipaddress.IPv6Interface,
 }
+_PG_IV_TIME_RE = re.compile(r"^([+-]?)(\d+):(\d{2}):(\d{2})(?:\.(\d+))?$")
+_PG_IV_UNITS: dict[str, tuple[int, int]] = (
+    dict.fromkeys(("year", "years", "yr", "yrs"), (12, 0))
+    | dict.fromkeys(("mon", "mons", "month", "months"), (1, 0))
+    | dict.fromkeys(("day", "days"), (0, 1))
+)
 
 
 def parse_pg_infinity_text(raw: str) -> PgInfinity | None:
@@ -29,15 +34,12 @@ def parse_pg_infinity_text(raw: str) -> PgInfinity | None:
     low = raw.strip().lower()
     if low in ("infinity", "+infinity", "inf", "+inf"):
         return PgInfinity.POSITIVE
-    if low in ("-infinity", "-inf"):
-        return PgInfinity.NEGATIVE
-    return None
+    return PgInfinity.NEGATIVE if low in ("-infinity", "-inf") else None
 
 
 def parse_pg_date_text(raw: str) -> date | PgInfinity:
     """Parse PostgreSQL DATE text (including `infinity` / `-infinity`; rejects BC/>9999)."""
-    inf = parse_pg_infinity_text(raw)
-    if inf is not None:
+    if (inf := parse_pg_infinity_text(raw)) is not None:
         return inf
     try:
         return date.fromisoformat(raw)
@@ -54,8 +56,7 @@ def parse_pg_time_text(raw: str) -> time:
 
 def parse_pg_timestamp_text(raw: str) -> datetime | PgInfinity:
     """Parse PostgreSQL TIMESTAMP / TIMESTAMPTZ text (including `infinity` / `-infinity`)."""
-    inf = parse_pg_infinity_text(raw)
-    if inf is not None:
+    if (inf := parse_pg_infinity_text(raw)) is not None:
         return inf
     try:
         return datetime.fromisoformat(raw.replace(" ", "T"))
@@ -64,8 +65,7 @@ def parse_pg_timestamp_text(raw: str) -> datetime | PgInfinity:
 
 
 def _parse_pg_interval_hms(tok: str) -> int:
-    m = _PG_IV_TIME_RE.match(tok)
-    if m is None:
+    if (m := _PG_IV_TIME_RE.match(tok)) is None:
         raise ValueError(f"Invalid PostgreSQL interval time component: {tok!r}")
     sign = -1 if m.group(1) == "-" else 1
     hh, mm, ss = int(m.group(2)), int(m.group(3)), int(m.group(4))
@@ -75,58 +75,47 @@ def _parse_pg_interval_hms(tok: str) -> int:
 
 def parse_pg_interval_text(raw: str) -> timedelta | Interval | PgInfinity:
     """Parse PostgreSQL interval text into `timedelta`, `Interval`, or `PgInfinity`."""
-    inf = parse_pg_infinity_text(raw)
-    if inf is not None:
+    if (inf := parse_pg_infinity_text(raw)) is not None:
         return inf
-    tokens = raw.strip().split()
-    if not tokens:
+    if not (tokens := raw.strip().split()):
         raise ValueError(f"Invalid PostgreSQL interval literal: {raw!r}")
-    months = days = us = 0
-    i, n = 0, len(tokens)
-    while i < n:
+    months = days = us = i = 0
+    while i < len(tokens):
         tok = tokens[i]
         if ":" in tok:
             us += _parse_pg_interval_hms(tok)
             i += 1
-        elif i + 1 < n and (unit := _PG_IV_UNITS.get(tokens[i + 1].lower())) is not None:
+        elif i + 1 < len(tokens) and (unit := _PG_IV_UNITS.get(tokens[i + 1].lower())) is not None:
             qty = int(tok)
-            months += qty * unit[0]
-            days += qty * unit[1]
-            i += 2
+            months, days, i = months + qty * unit[0], days + qty * unit[1], i + 2
         else:
             raise ValueError(f"Invalid PostgreSQL interval literal: {raw!r}")
-    if months == 0:
-        return timedelta(days=days, microseconds=us)
-    return Interval(months=months, days=days, microseconds=us)
+    return (
+        timedelta(days=days, microseconds=us)
+        if months == 0
+        else Interval(months=months, days=days, microseconds=us)
+    )
 
 
 def parse_pg_point_text(raw: str) -> Point | None:
     """Parse PostgreSQL POINT text `(x,y)` into `Point`, or `None` if malformed."""
     s = raw.strip()
-    if s.startswith("(") and s.endswith(")"):
-        parts = s[1:-1].split(",")
-        if len(parts) == 2:
-            return Point(float(parts[0]), float(parts[1]))
+    if s.startswith("(") and s.endswith(")") and len(parts := s[1:-1].split(",")) == 2:
+        return Point(float(parts[0]), float(parts[1]))
     return None
 
 
 def parse_pg_box_text(raw: str) -> Box | None:
     """Parse PostgreSQL BOX text `((x1,y1),(x2,y2))` or `(x1,y1),(x2,y2)` into `Box`."""
-    cleaned = raw.replace("(", "").replace(")", "")
-    parts = [p.strip() for p in cleaned.split(",") if p.strip()]
+    parts = [p.strip() for p in raw.replace("(", "").replace(")", "").split(",") if p.strip()]
     if len(parts) == 4:
-        return Box(
-            Point(float(parts[0]), float(parts[1])),
-            Point(float(parts[2]), float(parts[3])),
-        )
+        return Box(Point(float(parts[0]), float(parts[1])), Point(float(parts[2]), float(parts[3])))
     return None
 
 
 def split_pg_range_bounds(inner: str) -> tuple[str, str]:
     """Split the interior of a PostgreSQL range literal into `(lower_tok, upper_tok)`."""
-    in_quotes = False
-    i = 0
-    n = len(inner)
+    in_quotes, i, n = False, 0, len(inner)
     while i < n:
         ch = inner[i]
         if in_quotes and ch == "\\":
@@ -141,16 +130,11 @@ def split_pg_range_bounds(inner: str) -> tuple[str, str]:
 
 
 def _unescape_range_inner(inner: str) -> str:
-    out: list[str] = []
-    i = 0
-    n = len(inner)
+    out, i, n = [], 0, len(inner)
     while i < n:
         ch = inner[i]
-        if ch == "\\" and i + 1 < n:
+        if (ch == "\\" and i + 1 < n) or (ch == '"' and i + 1 < n and inner[i + 1] == '"'):
             out.append(inner[i + 1])
-            i += 2
-        elif ch == '"' and i + 1 < n and inner[i + 1] == '"':
-            out.append('"')
             i += 2
         else:
             out.append(ch)
@@ -163,20 +147,15 @@ def unquote_pg_range_bound(tok: str) -> str:
     s = tok.strip()
     if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
         inner = s[1:-1]
-        if "\\" not in inner and '""' not in inner:
-            return inner
-        return _unescape_range_inner(inner)
+        return inner if ("\\" not in inner and '""' not in inner) else _unescape_range_inner(inner)
     return s
 
 
 _RANGE_BOUND_PARSERS_BY_OID: dict[int, Callable[[str], object]] = {
-    oids.OID_INT4: int,
-    oids.OID_INT8: int,
-    oids.OID_NUMERIC: Decimal,
-    oids.OID_DATE: parse_pg_date_text,
-    oids.OID_TIMESTAMP: parse_pg_timestamp_text,
+    oids.OID_INT4: int, oids.OID_INT8: int, oids.OID_NUMERIC: Decimal,
+    oids.OID_DATE: parse_pg_date_text, oids.OID_TIMESTAMP: parse_pg_timestamp_text,
     oids.OID_TIMESTAMPTZ: parse_pg_timestamp_text,
-}
+}  # fmt: skip
 
 
 def parse_pg_range_text(raw: str, sub_parser: Callable[[str], object]) -> Range[object] | None:
@@ -188,18 +167,116 @@ def parse_pg_range_text(raw: str, sub_parser: Callable[[str], object]) -> Range[
     lo_s, hi_s = split_pg_range_bounds(raw[1:-1])
     lo = sub_parser(unquote_pg_range_bound(lo_s)) if lo_s.strip() else None
     hi = sub_parser(unquote_pg_range_bound(hi_s)) if hi_s.strip() else None
-    return Range(
-        lower=lo,
-        upper=hi,
-        lower_inc=(raw[0] == "["),
-        upper_inc=(raw[-1] == "]"),
-    )
+    return Range(lower=lo, upper=hi, lower_inc=(raw[0] == "["), upper_inc=(raw[-1] == "]"))
 
 
 def decode_pg_range_text(raw: str, subtype_oid: int) -> Range[object]:
     """Decode a PostgreSQL wire-text range literal for `subtype_oid`."""
     sub_parser = _RANGE_BOUND_PARSERS_BY_OID.get(subtype_oid, parse_pg_timestamp_text)
-    parsed = parse_pg_range_text(raw, sub_parser)
-    if parsed is None:
-        raise ValueError(f"Invalid PostgreSQL range literal: {raw!r}")
-    return parsed
+    if (parsed := parse_pg_range_text(raw, sub_parser)) is not None:
+        return parsed
+    raise ValueError(f"Invalid PostgreSQL range literal: {raw!r}")
+
+
+def parse_pg_bool_text(raw: str) -> bool:
+    low = raw.strip().lower()
+    if low in _TRUE_BOOL_TEXTS:
+        return True
+    if low in _FALSE_BOOL_TEXTS:
+        return False
+    raise ValueError(f"Invalid PostgreSQL boolean literal: {raw!r}")
+
+
+def _require_geom[T](fn: Callable[[str], T | None], raw: str, kind: str) -> T:
+    if (parsed := fn(raw)) is not None:
+        return parsed
+    raise ValueError(f"Invalid PostgreSQL {kind} literal: {raw!r}")
+
+
+def parse_pg_ip_for_types(raw: str, allowed: frozenset[object]) -> object:
+    if allowed <= IP_NET_TYPES:
+        net = ipaddress.ip_network(raw, strict=False)
+        if type(net) in allowed:
+            return net
+        raise ValueError(f"Invalid PostgreSQL network literal: {raw!r}")
+    ifc = ipaddress.ip_interface(raw)
+    cand: object = (
+        ifc.ip
+        if (ifc.network.prefixlen == ifc.ip.max_prefixlen and type(ifc.ip) in allowed)
+        else ifc
+    )
+    if type(cand) in allowed:
+        return cand
+    raise ValueError(f"Invalid PostgreSQL inet literal: {raw!r}")
+
+
+DIRECT_PG_TEXT_PARSERS: dict[object, Callable[[str], object]] = {
+    bool: parse_pg_bool_text, int: int, float: float, Decimal: Decimal, UUID: UUID,
+    time: parse_pg_time_text, dict: json.loads,
+    Point: lambda s: _require_geom(parse_pg_point_text, s, "point"),
+    Box: lambda s: _require_geom(parse_pg_box_text, s, "box"),
+}  # fmt: skip
+
+
+def coerce_pg_interval_kind(val: object, interval_kind: str | None, label: str) -> object:
+    if interval_kind == "timedelta" and isinstance(val, Interval):
+        if val.months != 0:
+            raise ValueError(
+                f"Column {label!r} has non-zero months ({val.months}) and cannot convert to "
+                "datetime.timedelta; annotate field as pgd.types.Interval instead"
+            )
+        return timedelta(days=val.days, microseconds=val.microseconds)
+    if interval_kind == "pg_interval" and isinstance(val, timedelta):
+        return Interval(
+            months=0, days=val.days, microseconds=val.seconds * 1_000_000 + val.microseconds
+        )
+    return val
+
+
+def coerce_pg_text_list(items: list[object], elem_fn: Callable[[object], object]) -> list[object]:
+    if not items or not any(isinstance(x, (str, list)) for x in items):
+        return items
+    return [
+        None
+        if x is None
+        else (coerce_pg_text_list(x, elem_fn) if isinstance(x, list) else elem_fn(x))
+        for x in items
+    ]
+
+
+def check_pg_inf_allowed(val: object, *, allows_inf: bool, label: str) -> object:
+    if not allows_inf and isinstance(val, PgInfinity):
+        raise ValueError(
+            f"Column {label!r} returned PostgreSQL {val.value!r} for non-PgInfinity field"
+        )
+    return val
+
+
+def make_temporal_text_coercer(
+    parser: Callable[[str], object], *, allows_inf: bool, label: str
+) -> Callable[[object], object]:
+    return lambda v: check_pg_inf_allowed(
+        parser(v) if isinstance(v, str) else v, allows_inf=allows_inf, label=label
+    )
+
+
+def make_interval_text_coercer(
+    iv_kind: str | None, *, allows_inf: bool, label: str
+) -> Callable[[object], object]:
+    def _coerce(val: object) -> object:
+        out = check_pg_inf_allowed(
+            parse_pg_interval_text(val) if isinstance(val, str) else val,
+            allows_inf=allows_inf,
+            label=label,
+        )
+        return coerce_pg_interval_kind(out, iv_kind, label) if iv_kind is not None else out
+
+    return _coerce
+
+
+def make_range_text_coercer(sub_coercer: Callable[[str], object]) -> Callable[[object], object]:
+    return lambda v: (
+        _require_geom(lambda s: parse_pg_range_text(s, sub_coercer), v, "range")
+        if isinstance(v, str)
+        else v
+    )

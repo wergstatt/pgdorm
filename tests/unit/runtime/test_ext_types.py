@@ -147,11 +147,67 @@ def test_extension_type_registry_lifecycle_and_adapters() -> None:
     # Meta dataclass fields
     meta = PgTypeMeta(name="ltree", schema="public", oid=1, array_oid=2)
     assert meta.delimiter == ","
+    assert meta.base_oid == 0
 
     # Invalidate clears caches and bumps version
     reg.invalidate()
     assert not reg.has_oid(30001)
     assert reg.delimiter_for("ext.geometry") == ","
+
+
+def test_domain_base_oid_registration_and_array_loaders() -> None:
+    import struct
+    from decimal import Decimal
+    from uuid import UUID
+
+    from psycopg import pq
+    from psycopg.adapt import Transformer
+
+    _loaders_mod = importlib.import_module("pgdorm.runtime._primitives._pg_loaders")
+
+    reg = ExtensionTypeRegistry()
+    reg.register_rows(
+        [
+            ("public", "pos_int_dom", 25001, 25002, ",", oids.OID_INT4),
+            ("public", "pos_num_dom", 25003, 25004, ",", oids.OID_NUMERIC),
+            ("public", "uuid_dom", 25005, 25006, ",", oids.OID_UUID),
+            ("ext", "box_domain", 25007, 25008, ";", oids.OID_BOX),
+            ("public", "ext_backed_dom", 25009, 25010, ",", 20050),
+        ]
+    )
+    amap = AdaptersMap(psycopg.adapters)
+    _loaders_mod.register_pgdorm_loaders(amap)
+    ver = reg.sync_adapters(amap, 0)
+    assert ver == 1
+
+    tx = Transformer(amap)
+    # Built-in integer, numeric, and uuid domains decode scalar + array elements natively
+    assert tx.get_loader(25001, pq.Format.TEXT).load(b"42") == 42
+    int_arr = tx.get_loader(25002, pq.Format.TEXT).load(b"{1,2,NULL}")
+    assert int_arr == [1, 2, None]
+    assert [type(x) for x in int_arr[:2]] == [int, int]
+
+    bin_arr = (
+        struct.pack("!iiiii", 1, 0, 25001, 2, 1)
+        + struct.pack("!ii", 4, 7)
+        + struct.pack("!ii", 4, 9)
+    )
+    assert tx.get_loader(25002, pq.Format.BINARY).load(bin_arr) == [7, 9]
+
+    assert tx.get_loader(25004, pq.Format.TEXT).load(b"{12.34,56.78}") == [
+        Decimal("12.34"),
+        Decimal("56.78"),
+    ]
+    sample_u = UUID("12345678-1234-5678-1234-567812345678")
+    assert tx.get_loader(25006, pq.Format.TEXT).load(f"{{{sample_u}}}".encode()) == [sample_u]
+
+    # box_domain preserves ';' delimiter and text element fallback when no text loader is set
+    assert tx.get_loader(25008, pq.Format.TEXT).load(b'{"(2,2),(0,0)";"(5,5),(1,1)"}') == [
+        "(2,2),(0,0)",
+        "(5,5),(1,1)",
+    ]
+    # Domain over extension OID >= 16384 sets base_oid=0 and falls back to str elements
+    assert tx.get_loader(25010, pq.Format.TEXT).load(b"{alpha,beta}") == ["alpha", "beta"]
 
 
 def test_text_array_formatting_with_custom_delimiter() -> None:

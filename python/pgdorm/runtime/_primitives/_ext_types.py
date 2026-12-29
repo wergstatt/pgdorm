@@ -9,8 +9,16 @@ from pgdorm.runtime._primitives._pg_codecs import normalize_param
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
 _PG_TYPE_SELECT = (
-    "SELECT n.nspname, t.typname, t.oid, t.typarray, t.typdelim "
-    "FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE "
+    "SELECT n.nspname, t.typname, t.oid, t.typarray, t.typdelim, "
+    "CASE WHEN t.typtype = 'd' THEN coalesce((WITH RECURSIVE _b(oid, typbasetype, typtype, "
+    "typelem, typarray, depth) AS (SELECT b0.oid, b0.typbasetype, b0.typtype, b0.typelem, "
+    "b0.typarray, 1 FROM pg_catalog.pg_type b0 WHERE b0.oid = t.typbasetype UNION ALL "
+    "SELECT bn.oid, bn.typbasetype, bn.typtype, bn.typelem, bn.typarray, _b.depth + 1 "
+    "FROM pg_catalog.pg_type bn JOIN _b ON bn.oid = _b.typbasetype WHERE _b.typtype = 'd' "
+    "AND _b.typbasetype <> 0 AND _b.depth < 32) SELECT _b.oid FROM _b WHERE _b.typtype <> 'd' "
+    "AND _b.oid < 16384 AND NOT (_b.typelem <> 0 AND _b.typarray = 0) LIMIT 1), 0::oid) "
+    "ELSE 0::oid END FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n "
+    "ON n.oid = t.typnamespace WHERE "
 )
 _PG_TYPE_TAIL = (
     " AND t.typtype IN ('b', 'c', 'd', 'e', 'r', 'm') "
@@ -30,6 +38,32 @@ class PgTypeMeta:
     oid: int
     array_oid: int
     delimiter: str = ","
+    base_oid: int = 0
+
+
+def _row_to_pg_type_meta(row: tuple[object, ...]) -> PgTypeMeta:
+    nsp, typname, raw_oid, raw_arr, raw_delim = row[:5]
+    raw_base = row[5] if len(row) > 5 else 0
+    assert isinstance(raw_oid, int) and isinstance(raw_arr, int) and isinstance(raw_base, int)
+    delim, base = (str(raw_delim) if raw_delim else ","), (raw_base if 0 < raw_base < 16384 else 0)
+    return PgTypeMeta(
+        name=str(typname),
+        schema=str(nsp),
+        oid=raw_oid,
+        array_oid=raw_arr,
+        delimiter=delim,
+        base_oid=base,
+    )
+
+
+def _register_domain_loaders(adapters: object, oid: int, base_oid: int) -> None:
+    from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.adapt import AdaptersMap  # noqa: PLC0415
+
+    assert isinstance(adapters, AdaptersMap)
+    for fmt in (pq.Format.TEXT, pq.Format.BINARY):
+        if (loader_cls := adapters.get_loader(base_oid, fmt)) is not None:
+            adapters.register_loader(oid, loader_cls)
 
 
 def _unquote_ident(part: str) -> str:
@@ -89,15 +123,8 @@ class ExtensionTypeRegistry:
             return
         seen: set[str] = set()
         with self._lock:
-            for nsp, typname, raw_oid, raw_arr, raw_delim in rows:
-                assert isinstance(raw_oid, int) and isinstance(raw_arr, int)
-                m = PgTypeMeta(
-                    name=str(typname),
-                    schema=str(nsp),
-                    oid=raw_oid,
-                    array_oid=raw_arr,
-                    delimiter=str(raw_delim) if raw_delim else ",",
-                )
+            for row in rows:
+                m = _row_to_pg_type_meta(row)
                 if (old := self._by_key.get((m.schema, m.name))) is not None and old.oid != m.oid:
                     self._by_oid.pop(old.oid, None)
                     self._by_oid.pop(old.array_oid, None)
@@ -129,6 +156,8 @@ class ExtensionTypeRegistry:
             ver, metas = self._version, tuple(dict.fromkeys(self._by_oid.values()))
         for m in metas:
             TypeInfo(m.name, m.oid, m.array_oid, delimiter=m.delimiter).register(adapters)
+            if m.base_oid > 0:
+                _register_domain_loaders(adapters, m.oid, m.base_oid)
         return ver
 
 

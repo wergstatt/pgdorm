@@ -5,6 +5,9 @@ from datetime import datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated
+from uuid import UUID
+
+from pydantic import BaseModel
 
 import pgdorm as pgd
 from pgdorm.enums import OnDelete
@@ -221,3 +224,88 @@ class ScanPartitionTable(pgd.Table, schema="ddl_part"):
     scan_partition_table_id: pgd.Col[int] = pgd.pk()
     day: pgd.Col[int] = pgd.partition_key(strategy=pgd.enums.PartitionStrategy.RANGE)
     payload: pgd.Col[str]
+
+
+# ---------------------------------------------------------------------------
+# Non-text PostgreSQL domain fixtures (integer, nested domain, numeric, uuid)
+# ---------------------------------------------------------------------------
+
+type PosIntDomCol = Annotated[int, pgd.types.CustomType("codecs_dom.pos_int_dom")]
+type NestedIntDomCol = Annotated[int, pgd.types.CustomType("codecs_dom.nested_int_dom")]
+type PosNumDomCol = Annotated[Decimal, pgd.types.CustomType("codecs_dom.pos_num_dom")]
+type UuidDomCol = Annotated[UUID, pgd.types.CustomType("codecs_dom.uuid_dom")]
+
+
+class DomCatalog(pgd.Table, schema="codecs_dom"):
+    dom_catalog_id: pgd.Col[int] = pgd.pk()
+    title: pgd.Col[str]
+
+
+class DomBundle(pgd.Table, schema="codecs_dom"):
+    dom_bundle_id: pgd.Col[int] = pgd.pk()
+    dom_catalog_id: pgd.Col[int] = pgd.fk(DomCatalog, on_delete=OnDelete.CASCADE)
+    qty: pgd.Col[PosIntDomCol]
+    qtys: pgd.Col[list[PosIntDomCol]]
+    nested_qty: pgd.Col[NestedIntDomCol]
+    nested_qtys: pgd.Col[list[NestedIntDomCol]]
+    token: pgd.Col[UuidDomCol]
+    tokens: pgd.Col[list[UuidDomCol]]
+
+
+class DomLineItem(pgd.Table, schema="codecs_dom"):
+    dom_line_item_id: pgd.Col[int] = pgd.pk()
+    dom_bundle_id: pgd.Col[int] = pgd.fk(DomBundle, on_delete=OnDelete.CASCADE)
+    units: pgd.Col[PosIntDomCol]
+    unit_batches: pgd.Col[list[PosIntDomCol]]
+    price: pgd.Col[PosNumDomCol]
+    price_tiers: pgd.Col[list[PosNumDomCol]]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DomCatalogWithTables:
+    dom_catalog_id: int
+    title: str
+    bundles: list[DomBundle]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DomBundleFlatDto:
+    dom_bundle_id: int
+    qty: int
+    qtys: list[int]
+    nested_qty: int
+    nested_qtys: list[int]
+    token: UUID
+    tokens: list[UUID]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DomCatalogWithDtos:
+    dom_catalog_id: int
+    title: str
+    bundles: list[DomBundleFlatDto]
+
+
+class DomLineItemDto(BaseModel):
+    dom_line_item_id: int
+    units: PosIntDomCol
+    unit_batches: list[PosIntDomCol]
+    price: PosNumDomCol
+    price_tiers: list[PosNumDomCol]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DomBundleTreeDto:
+    dom_bundle_id: int
+    qty: PosIntDomCol
+    qtys: list[PosIntDomCol]
+    token: UuidDomCol
+    tokens: list[UuidDomCol]
+    items: list[DomLineItemDto]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DomCatalogTreeDto:
+    dom_catalog_id: int
+    title: str
+    bundles: list[DomBundleTreeDto]

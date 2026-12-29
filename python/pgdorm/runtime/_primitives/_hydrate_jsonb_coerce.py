@@ -25,16 +25,6 @@ class HasProcessResult(Protocol):
 
 
 @runtime_checkable
-class HasEnumType(Protocol):
-    enum_type: type[object] | None
-
-
-@runtime_checkable
-class HasSlotName(Protocol):
-    _slot_name: str | None
-
-
-@runtime_checkable
 class _HasPgType(Protocol):
     pg_type: object
 

@@ -495,34 +495,22 @@ def _norm_unknown(val: object, *, delim: str = ",") -> object:
 
 
 _SCALAR_NORMALIZERS: dict[int, Callable[[object], object]] = {
-    oids.OID_BOOL: _norm_bool,
-    oids.OID_INT2: _norm_int2,
-    oids.OID_INT4: _norm_int4,
-    oids.OID_INT8: _norm_int8,
-    oids.OID_OID: _norm_u32,
-    oids.OID_XID: _norm_xid,
+    oids.OID_BOOL: _norm_bool, oids.OID_INT2: _norm_int2, oids.OID_INT4: _norm_int4,
+    oids.OID_INT8: _norm_int8, oids.OID_OID: _norm_u32, oids.OID_XID: _norm_xid,
     oids.OID_XID8: lambda v: _norm_u64(v, is_oid8=False),
     oids.OID_OID8: lambda v: _norm_u64(v, is_oid8=True),
-    oids.OID_FLOAT4: _norm_float4,
-    oids.OID_FLOAT8: _norm_float8,
-    oids.OID_BYTEA: _norm_bytea,
-    oids.OID_NUMERIC: _norm_numeric,
-    oids.OID_UUID: _norm_uuid,
-    oids.OID_DATE: _norm_date,
-    oids.OID_TIME: _norm_time,
-    oids.OID_TIMESTAMP: _norm_timestamp,
-    oids.OID_TIMESTAMPTZ: _norm_timestamptz,
-    oids.OID_INTERVAL: _norm_interval,
+    oids.OID_FLOAT4: _norm_float4, oids.OID_FLOAT8: _norm_float8, oids.OID_BYTEA: _norm_bytea,
+    oids.OID_NUMERIC: _norm_numeric, oids.OID_UUID: _norm_uuid, oids.OID_DATE: _norm_date,
+    oids.OID_TIME: _norm_time, oids.OID_TIMESTAMP: _norm_timestamp,
+    oids.OID_TIMESTAMPTZ: _norm_timestamptz, oids.OID_INTERVAL: _norm_interval,
     oids.OID_JSON: lambda v: _norm_json(v, is_jsonb=False),
     oids.OID_JSONB: lambda v: _norm_json(v, is_jsonb=True),
     oids.OID_INET: lambda v: _norm_inet(v, is_cidr=False),
     oids.OID_CIDR: lambda v: _norm_inet(v, is_cidr=True),
-    oids.OID_PG_LSN: _norm_pg_lsn,
-    oids.OID_TID: _norm_tid,
-    oids.OID_POINT: _norm_point,
-    oids.OID_BOX: _norm_box,
+    oids.OID_PG_LSN: _norm_pg_lsn, oids.OID_TID: _norm_tid,
+    oids.OID_POINT: _norm_point, oids.OID_BOX: _norm_box,
     **{oid: (lambda v, c=cls: c(_norm_text(v))) for oid, cls in _TEXT_WRAPPERS.items()},
-}
+}  # fmt: skip
 
 
 _ATTR_TZINFO = operator.attrgetter("tzinfo")

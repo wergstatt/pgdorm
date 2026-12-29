@@ -1,19 +1,23 @@
 """Compile any hydration target into one cached Python row constructor per `(target, columns)`."""
 
+import annotationlib
 import dataclasses
+import json
 import keyword
+import typing
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import date, datetime, timedelta
+from enum import Enum
 from functools import lru_cache
-from typing import Never, Protocol, runtime_checkable
+from typing import Never, Protocol, TypeVar, get_args, get_origin, runtime_checkable
 
-from pydantic import ValidationError
+from pydantic import AliasChoices, BaseModel, ValidationError
 from pydantic_core import ArgsKwargs
 
 from pgdorm._compat import NamedTupleProto
 from pgdorm.enums import PgInfinity
-from pgdorm.model import ColBase, Interval, Table, TableInfo, TypeTable
+from pgdorm.model import ColBase, Interval, Range, Table, TableInfo, TypeDecorator, TypeTable
 from pgdorm.query._internal import (
     FieldPostSpec,
     FlatIntoTarget,
@@ -27,6 +31,8 @@ from pgdorm.query._internal import (
     is_pydantic_row_model,
     split_union_members,
 )
+from pgdorm.runtime._primitives import _pg_text_parse as _tp
+from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name
 from pgdorm.runtime._primitives._hydrate_jsonb_coerce import (
     HasProcessResult,
     check_column_oid_drift,
@@ -62,29 +68,137 @@ class _PydDataclassProto(Protocol):
     __pydantic_fields__: Mapping[str, _PydFieldProto]
 
 
+@runtime_checkable
+class _ElemDecoratorWrapperProto(Protocol):
+    _elem: object
+
+
+_BUILTIN_GEOM_PG_TYPES = frozenset({"custom:point", "custom:box", "custom:point[]", "custom:box[]"})
+_PASSTHROUGH_TEXT_MEMBERS = frozenset({object, str, bytes, bytearray, memoryview})
+
+
+def _is_custom_col_pg_type(pg_type: str) -> bool:
+    return (
+        bool(pg_type)
+        and pg_type not in _BUILTIN_GEOM_PG_TYPES
+        and (pg_type.startswith("custom:") or oid_for_pg_type_name(pg_type) == 0)
+    )
+
+
 def _is_safe_ident(name: str) -> bool:
     return name.isidentifier() and not keyword.iskeyword(name)
-
-
-def _coerce_interval_post(val: object, interval_kind: str | None, label: str) -> object:
-    if interval_kind == "timedelta" and isinstance(val, Interval):
-        if val.months != 0:
-            raise ValueError(
-                f"Column {label!r} has non-zero months ({val.months}) and cannot convert to "
-                "datetime.timedelta; annotate field as pgd.types.Interval instead"
-            )
-        return timedelta(days=val.days, microseconds=val.microseconds)
-    if interval_kind == "pg_interval" and isinstance(val, timedelta):
-        return Interval(
-            months=0, days=val.days, microseconds=val.seconds * 1_000_000 + val.microseconds
-        )
-    return val
 
 
 def _coerce_enum_post(val: object, enum_cls: type[object]) -> object:
     if isinstance(val, list):
         return [None if item is None else _coerce_enum_post(item, enum_cls) for item in val]
-    return val if isinstance(val, enum_cls) else enum_cls(val)
+    if isinstance(val, enum_cls):
+        return val
+    if isinstance(val, str) and issubclass(enum_cls, int):
+        return enum_cls(int(val))
+    return enum_cls(val)
+
+
+def _wrap_str_fn(fn: Callable[[str], object]) -> Callable[[object], object]:
+    return lambda v: fn(v) if isinstance(v, str) else v
+
+
+def _wrap_list_fn(elem_fn: Callable[[object], object]) -> Callable[[object], object]:
+    return lambda v: _tp.coerce_pg_text_list(v, elem_fn) if isinstance(v, list) else v
+
+
+def _temporal_or_range_coercer(
+    m: object, origin: object, *, allows_inf: bool, label: str
+) -> Callable[[object], object] | None:
+    if isinstance(m, type) and issubclass(m, datetime):
+        return _tp.make_temporal_text_coercer(
+            _tp.parse_pg_timestamp_text, allows_inf=allows_inf, label=label
+        )
+    if m is date:
+        return _tp.make_temporal_text_coercer(
+            _tp.parse_pg_date_text, allows_inf=allows_inf, label=label
+        )
+    if m is Range or origin is Range:
+        r_args = get_args(m)
+        return _tp.make_range_text_coercer(
+            (_build_text_coercer(r_args[0], label=label) if r_args else None) or int
+        )
+    return None
+
+
+def _single_member_text_coercer(
+    m: object, *, allows_inf: bool, label: str
+) -> Callable[[object], object] | None:
+    origin = get_origin(m)
+    if origin in (list, Sequence):
+        args = get_args(m)
+        elem_fn = _build_text_coercer(args[0], label=label) if args else None
+        return _wrap_list_fn(elem_fn) if elem_fn is not None else None
+    if (direct := _tp.DIRECT_PG_TEXT_PARSERS.get(m)) is not None:
+        return _wrap_str_fn(direct)
+    if origin is dict:
+        return _wrap_str_fn(json.loads)
+    if isinstance(m, type) and issubclass(m, Enum):
+        return lambda v, _ec=m: _coerce_enum_post(v, _ec)
+    return _temporal_or_range_coercer(m, origin, allows_inf=allows_inf, label=label)
+
+
+_IV_SET_KINDS: dict[frozenset[object], str | None] = {
+    frozenset({Interval}): "pg_interval",
+    frozenset({timedelta}): "timedelta",
+    frozenset({Interval, timedelta}): None,
+}
+
+
+def _multi_member_text_coercer(
+    non_inf: Sequence[object], *, allows_inf: bool, label: str
+) -> Callable[[object], object] | None:
+    non_inf_set = frozenset(non_inf)
+    if non_inf_set in _IV_SET_KINDS:
+        return _tp.make_interval_text_coercer(
+            _IV_SET_KINDS.get(non_inf_set), allows_inf=allows_inf, label=label
+        )
+    if non_inf_set <= _tp.ALL_IP_TYPES:
+        return _wrap_str_fn(lambda s: _tp.parse_pg_ip_for_types(s, non_inf_set))
+    return None
+
+
+def _build_text_coercer(ann: object, *, label: str = "") -> Callable[[object], object] | None:
+    members = [m for m in split_union_members(ann) if m is not type(None)]
+    if not members or any(
+        m in _PASSTHROUGH_TEXT_MEMBERS or repr(m) == "typing.Any" for m in members
+    ):
+        return None
+    if not (non_inf := [m for m in members if m is not PgInfinity]):
+        return None
+    allows_inf = PgInfinity in members
+    if len(non_inf) == 1 and (
+        single := _single_member_text_coercer(non_inf[0], allows_inf=allows_inf, label=label)
+    ):
+        return single
+    return _multi_member_text_coercer(non_inf, allows_inf=allows_inf, label=label)
+
+
+@lru_cache(maxsize=512)
+def _decorator_cls_db_type(dec_cls: type[object]) -> object | None:
+    for cls in dec_cls.__mro__:
+        orig_bases = cls.__dict__.get("__orig_bases__", ())
+        for ob in orig_bases if isinstance(orig_bases, Sequence) else ():
+            if (
+                get_origin(ob) is TypeDecorator
+                and len(args := get_args(ob)) == 2
+                and not isinstance(args[1], TypeVar)
+            ):
+                return args[1]
+    return None
+
+
+def _decorator_text_coercer(dec: object, label: str) -> Callable[[object], object] | None:
+    if isinstance(dec, _ElemDecoratorWrapperProto):
+        elem = _decorator_text_coercer(dec._elem, label)
+        return _wrap_list_fn(elem) if elem is not None else None
+    db_t = _decorator_cls_db_type(type(dec))
+    return _build_text_coercer(db_t, label=label) if db_t is not None else None
 
 
 def apply_field_post(val: object, spec: FieldPostSpec) -> object:
@@ -101,8 +215,10 @@ def apply_field_post(val: object, spec: FieldPostSpec) -> object:
             )
         return val
     if interval_kind is not None:
-        val = _coerce_interval_post(val, interval_kind, label)
+        val = _tp.coerce_pg_interval_kind(val, interval_kind, label)
     if type_dec is not None and isinstance(type_dec, HasProcessResult):
+        if (db_coercer := _decorator_text_coercer(type_dec, label)) is not None:
+            val = db_coercer(val)
         val = type_dec.process_result_value(val)
     return val if enum_cls is None else _coerce_enum_post(val, enum_cls)
 
@@ -114,17 +230,30 @@ def _interval_kind(col: ColBase[object]) -> str | None:
     return "pg_interval" if Interval in members and timedelta not in members else "timedelta"
 
 
+def _col_text_coercer(col: ColBase[object]) -> Callable[[object], object] | None:
+    if not _is_custom_col_pg_type(col.pg_type):
+        return None
+    if col.type_decorator is not None:
+        return _decorator_text_coercer(col.type_decorator, col.name)
+    if col.enum_type is not None:
+        return None
+    return _build_text_coercer(col.py_type, label=col.name)
+
+
 @lru_cache(maxsize=4096)
 def column_post(col: ColBase[object]) -> Callable[[object], object] | None:
     """Single rule converting a non-NULL wire value into its declared Python column type."""
     proc = col.type_decorator.process_result_value if col.type_decorator is not None else None
     enum_cls, kind = col.enum_type, _interval_kind(col)
-    if proc is None and enum_cls is None and kind is None:
+    txt_coerce = _col_text_coercer(col)
+    if proc is None and enum_cls is None and kind is None and txt_coerce is None:
         return None
 
     def _post(val: object) -> object:
+        if txt_coerce is not None:
+            val = txt_coerce(val)
         if kind is not None:
-            val = _coerce_interval_post(val, kind, col.name)
+            val = _tp.coerce_pg_interval_kind(val, kind, col.name)
         if proc is not None:
             val = proc(val)
         return val if enum_cls is None else _coerce_enum_post(val, enum_cls)
@@ -184,9 +313,10 @@ def _fills_slots(cls: type[object], names: Sequence[str]) -> bool:
         and not hasattr(cls, "__pydantic_core_schema__")
     ):
         return False
-    init_names = [f.name for f in dataclasses.fields(cls) if f.init]
+    all_fields = dataclasses.fields(cls)
+    init_names = [f.name for f in all_fields if f.init]
     return (
-        len(init_names) == len(names)
+        len(init_names) == len(all_fields) == len(names)
         and set(init_names) == set(names)
         and all(find_slot_setter(cls, n) is not None for n in names)
     )
@@ -450,12 +580,67 @@ class _Gen:
         return out[0]
 
 
+def _safe_cls_hints(cls: type[object]) -> dict[str, object]:
+    try:
+        return typing.get_type_hints(cls, include_extras=True)
+    except NameError, TypeError, AttributeError, ValueError:
+        return dict(annotationlib.get_annotations(cls, format=annotationlib.Format.FORWARDREF))
+
+
+def _alias_keys(py_name: str, alias: object, val_alias: object) -> tuple[str, ...]:
+    choices = val_alias.choices if isinstance(val_alias, AliasChoices) else (val_alias,)
+    return (
+        py_name,
+        *dict.fromkeys(s for s in (alias, *choices) if isinstance(s, str) and s and s != py_name),
+    )
+
+
+def _collect_dto_field_anns(cls: type[object]) -> list[tuple[tuple[str, ...], object]]:
+    if TableInfo.try_of(cls) is not None or cls in (tuple, object):
+        return []
+    hints = _safe_cls_hints(cls)
+    if is_pydantic_row_model(cls):
+        assert issubclass(cls, BaseModel)
+        return [
+            (_alias_keys(n, f.alias, f.validation_alias), hints.get(n, f.annotation))
+            for n, f in cls.model_fields.items()
+        ]
+    if dataclasses.is_dataclass(cls):
+        return [((f.name,), hints.get(f.name, f.type)) for f in dataclasses.fields(cls) if f.init]
+    if isinstance(cls, NamedTupleProto):
+        return [((name,), hints.get(name, object)) for name in cls._fields]
+    return [((name,), ann) for name, ann in hints.items()]
+
+
+@lru_cache(maxsize=1024)
+def _dto_field_text_coercers(cls: type[object]) -> dict[str, Callable[[object], object]]:
+    return {
+        k: coercer
+        for keys, ann in _collect_dto_field_anns(cls)
+        if (coercer := _build_text_coercer(ann, label=f"{cls.__name__}.{keys[0]}")) is not None
+        for k in keys
+    }
+
+
+def _child_scalar_expr(
+    gen: _Gen,
+    src: str,
+    cname: str,
+    post: FieldPostSpec | None,
+    dto_coercers: Mapping[str, Callable[[object], object]],
+) -> str:
+    has_dec_or_enum = post is not None and (post[0] is not None or post[1] is not None)
+    coercer = None if has_dec_or_enum else dto_coercers.get(cname)
+    return gen.field_post(gen.convert(src, coercer), post)
+
+
 def _compile_packed_child(slot: NestedIncludeSlot, *, as_dict: bool) -> _Make:
     n_scalars = len(slot.col_names)
     gen = _Gen(n_scalars + len(slot.children), ())
     posts = tuple(slot.post_specs) + (None,) * max(0, n_scalars - len(slot.post_specs))
+    dto_coercers = _dto_field_text_coercers(slot.elem_cls)
     by_field: dict[str, str] = {
-        cname: gen.field_post(f"v{i}", post)
+        cname: _child_scalar_expr(gen, f"v{i}", cname, post, dto_coercers)
         for i, (cname, post) in enumerate(zip(slot.col_names, posts, strict=True))
     }
     for j, child in enumerate(slot.children):
@@ -475,8 +660,10 @@ def _compile_child(
     as_dict: bool,
 ) -> _Make:
     gen = _Gen(len(names), ())
+    dto_coercers = _dto_field_text_coercers(cls)
     fields = [
-        (n, gen.field_post(f"v{i}", p)) for i, (n, p) in enumerate(zip(names, posts, strict=True))
+        (n, _child_scalar_expr(gen, f"v{i}", n, p, dto_coercers))
+        for i, (n, p) in enumerate(zip(names, posts, strict=True))
     ]
     return gen.finish(gen.model(cls, fields, as_dict=as_dict), cls.__name__)
 
