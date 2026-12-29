@@ -241,12 +241,9 @@ class SqlWriter(ExprRenderCtx):
             return (self.table_scope is not None), None
         if not self.check_table_scope:
             return False, None
-        merged = (
-            {**self.table_scope, **table_scope}
-            if self.table_scope is not None
-            else dict(table_scope)
-        )
-        return True, merged
+        if self.table_scope is None:
+            return True, table_scope if isinstance(table_scope, dict) else dict(table_scope)
+        return True, {**self.table_scope, **table_scope}
 
     def scope(
         self,

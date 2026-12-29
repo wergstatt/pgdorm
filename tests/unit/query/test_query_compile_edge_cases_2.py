@@ -632,6 +632,23 @@ def test_sql_writer_scope_fast_noop_and_shared_param_sink_across_probe_writers()
     assert base.scope(table_scope={"guest": "desk"}) is base
     base.check_table_scope = True
 
+    from types import MappingProxyType
+
+    cs_mod = importlib.import_module("pgdorm.query._compile._compile_select")
+    s1 = cs_mod._select_table_scope(pgd.select(Guest))
+    s2 = cs_mod._select_table_scope(pgd.select(Guest))
+    assert s1 is s2 == {"guest": "desk"}
+    g_alias = Guest.alias("ga")
+    assert cs_mod._select_table_scope(pgd.select(g_alias)) is cs_mod._select_table_scope(
+        pgd.select(g_alias)
+    )
+    assert cs_mod._select_table_scope(pgd.select_expr(pgd.lit(1))) == {}
+    with base.scope(table_scope=MappingProxyType({"guest": "desk"})):
+        assert base.table_scope == {"guest": "desk"}
+    with base.scope(table_scope=s1):
+        # Single-table top-level Select reuses cached scope dict with zero copy.
+        assert base.table_scope is s1
+
     sentinel_node = LitNode(value=1, pg_type="int4")
     base.expr_cache[sentinel_node] = "$cached"
     with base.scope(

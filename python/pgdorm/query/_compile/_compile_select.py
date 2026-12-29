@@ -1,5 +1,7 @@
 """Canonical SQL compiler for `Select` (projections, joins, seek, grouping, includes)."""
 
+from functools import lru_cache
+
 from pgdorm.enums import GroupByKind, JoinKind, RowLockMode, RowLockWait
 from pgdorm.model import (
     AliasedExpr,
@@ -17,8 +19,11 @@ from pgdorm.model import (
     ParamRef,
     QueryBuildError,
     TableAlias,
+    TableInfo,
+    TableMeta,
     TupleNode,
     TypeTableAlias,
+    TypeTableMeta,
     UntypedParamRef,
 )
 from pgdorm.query._ast import (
@@ -298,15 +303,40 @@ def _append_select_body_lines(
     return "\n".join(lines)
 
 
+_EMPTY_TABLE_SCOPE: dict[str, str | None] = {}
+
+
+@lru_cache(maxsize=512)
+def _cached_table_cls_scope(cls: TableMeta | TypeTableMeta) -> dict[str, str | None]:
+    meta = TableInfo.of(cls)
+    return {meta.table: meta.schema}
+
+
+@lru_cache(maxsize=512)
+def _cached_alias_scope(alias: str, schema: str | None) -> dict[str, str | None]:
+    return {alias: schema}
+
+
+def _single_source_scope(src: SelectSource) -> dict[str, str | None]:
+    if isinstance(src, (TableMeta, TypeTableMeta)):
+        return _cached_table_cls_scope(src)
+    schema = unwrap_table_cls(src).__pg_meta__.schema if is_concrete_table(src) else None
+    return _cached_alias_scope(source_alias_name(src), schema)
+
+
 def _select_table_scope(sel: Select[object]) -> dict[str, str | None]:
-    sources: list[object] = []
-    if sel.source is not None:
-        sources.append(sel.source)
-    sources.extend(j.target for j in sel.joins)
-    sources.extend(lat.source for lat in sel.laterals)
-    sources.extend(aj.target for aj in sel.asof_joins)
-    sources.extend(kj.target for kj in sel.knn_joins)
-    return source_scope_entries(sources)
+    if not (sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins):
+        return _EMPTY_TABLE_SCOPE if sel.source is None else _single_source_scope(sel.source)
+    assert sel.source is not None
+    return source_scope_entries(
+        (
+            sel.source,
+            *(j.target for j in sel.joins),
+            *(lat.source for lat in sel.laterals),
+            *(aj.target for aj in sel.asof_joins),
+            *(kj.target for kj in sel.knn_joins),
+        )
+    )
 
 
 def _emit_select_core(
