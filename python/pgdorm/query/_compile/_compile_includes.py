@@ -350,6 +350,40 @@ def _render_equi_include(
     return join_sql, outer_cols
 
 
+def _is_through_pair_unique(inc: IncludeSpec) -> bool:
+    assert inc.through is not None
+    meta = unwrap_table_cls(inc.through).__pg_meta__
+    pair_cols = set(inc.through_parent_cols) | set(inc.through_child_cols)
+    if meta.pk_order and set(meta.pk_order).issubset(pair_cols):
+        return True
+    if any(col.unique for cname, col in meta.columns.items() if cname in pair_cols):
+        return True
+    if any(
+        uq.columns and not uq.without_overlaps and set(uq.columns).issubset(pair_cols)
+        for uq in meta.resolved_uniques
+    ):
+        return True
+    return any(
+        ix.unique
+        and ix.where_sql is None
+        and ix.where_expr is None
+        and ix.columns
+        and not any(ix.exprs)
+        and set(ix.columns).issubset(pair_cols)
+        for ix in meta.resolved_indexes
+    )
+
+
+def _through_source_sql(writer: SqlWriter, inc: IncludeSpec, th_alias: str) -> str:
+    assert inc.through is not None
+    if _is_through_pair_unique(inc):
+        return _temporal_from_ref(writer, inc.through, th_alias)
+    cols = tuple(dict.fromkeys((*inc.through_parent_cols, *inc.through_child_cols)))
+    col_sql = ", ".join(quote_ident(c) for c in cols)
+    sub = f"SELECT DISTINCT {col_sql}\nFROM {writer.format_table_ref(inc.through)}"
+    return f"(\n{indent_sql(sub)}\n) AS {quote_ident(th_alias)}"
+
+
 def _equi_include_from_and_keys(
     writer: SqlWriter, inc: IncludeSpec, target_alias: str
 ) -> tuple[str, list[str]]:
@@ -359,7 +393,7 @@ def _equi_include_from_and_keys(
             th_alias, inc.through_child_cols, target_alias, inc.through_target_cols
         )
         from_sql = (
-            f"{_temporal_from_ref(writer, inc.through, th_alias)}\n"
+            f"{_through_source_sql(writer, inc, th_alias)}\n"
             f"JOIN {writer.format_table_ref(inc.target)} {cond}"
         )
         keys = [f"{quote_ident(th_alias)}.{quote_ident(c)}" for c in inc.through_parent_cols]
