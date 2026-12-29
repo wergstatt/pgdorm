@@ -475,3 +475,5 @@ def test_all_migration_ops_golden_contracts() -> None:
         raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         digest = hashlib.sha256(raw).hexdigest()[:16]
         assert digest == _GOLDEN_DIGESTS[label], f"Golden contract drift for {label}"
+    assert pgdm.SetComment(table="item", schema="app", comment="hi").target_table == "app.item"
+    assert pgdm.SetComment(table="app.item", comment="hi").target_table == "app.item"

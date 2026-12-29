@@ -1,22 +1,25 @@
 """Shared base helpers, dependency keys, ref validators, and DDL spec builders for MigrationOps."""
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import NoReturn, Protocol, runtime_checkable
+from typing import ClassVar, NoReturn, Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     CreateIndexDdlSpec,
+    DdlAction,
     IndexSnapshot,
     MigrationHazard,
+    MigrationStep,
     OperationDependency,
     PlanOp,
     SchemaSnapshot,
+    StepAction,
     TableSnapshot,
 )
-from pgdorm.migrate.enums import DependencyState, HazardLevel, PartitionStrategy
+from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode, PartitionStrategy
 from pgdorm.model import ColBase, JsonValue, PartitionBounds, Role, Table, TableInfo, TypeTable
 from pgdorm.query._internal import CompiledDdl
 
@@ -236,6 +239,175 @@ type RoleRef = str | Role
 _OPCLASS_VALID_RE = re.compile(
     r'^(?:(?:"[^"]+"|[a-z_][a-z0-9_]*)\.)?(?:"[^"]+"|[a-z_][a-z0-9_]*)$', re.IGNORECASE
 )
+
+
+_EMPTY_KNOWN_COLS: Mapping[str, set[str]] = {}
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OpContext:
+    """Resolved compilation and dependency context passed to `MigrationOp` hooks."""
+
+    op_kind: str
+    default_schema: str
+    schema: str
+    table: str = ""
+    table_ref: str | None = None
+    target_schema: str | None = None
+    online: bool = True
+    is_new_table: bool = False
+    current: SchemaSnapshot | None = None
+    target: SchemaSnapshot | None = None
+    known_cols_by_table: Mapping[str, set[str]] = field(default_factory=lambda: _EMPTY_KNOWN_COLS)
+
+    def known_cols(self) -> set[str]:
+        return known_cols_for(self.known_cols_by_table, self.schema, self.table)
+
+    def step(
+        self,
+        action: CompiledDdl | StepAction,
+        description: str,
+        *,
+        op_kind: str | None = None,
+        lock_mode: LockMode = LockMode.ACCESS_EXCLUSIVE,
+        hazard_level: HazardLevel = HazardLevel.SAFE,
+        transactional: bool = True,
+        retry_on_lock_timeout: bool = True,
+        idempotent_if_exists: bool = False,
+    ) -> MigrationStep:
+        step_action: StepAction = (
+            DdlAction(ddl=action) if isinstance(action, CompiledDdl) else action
+        )
+        return MigrationStep(
+            op_kind=self.op_kind if op_kind is None else op_kind,
+            description=description,
+            action=step_action,
+            lock_mode=lock_mode,
+            hazard_level=hazard_level,
+            transactional=transactional,
+            retry_on_lock_timeout=retry_on_lock_timeout,
+            idempotent_if_exists=idempotent_if_exists,
+            target_table=self.table_ref,
+            target_schema=self.target_schema,
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _OpBase:
+    """Shared base implementing the `PlanOp` protocol via `OpContext` and safe defaults."""
+
+    op_kind: ClassVar[str]
+
+    def _explicit_schema(self) -> str | None:
+        return None
+
+    def _resolve_target(
+        self,
+        default_schema: str,
+        current: SchemaSnapshot | None,
+        target: SchemaSnapshot | None,
+    ) -> tuple[str, str, str | None, str | None]:
+        sch = self._explicit_schema() or default_schema
+        return sch, "", None, sch
+
+    def _make_ctx(
+        self,
+        default_schema: str,
+        *,
+        online: bool = True,
+        is_new_table: bool = False,
+        current: SchemaSnapshot | None = None,
+        target: SchemaSnapshot | None = None,
+        known_cols_by_table: Mapping[str, set[str]] = _EMPTY_KNOWN_COLS,
+    ) -> OpContext:
+        sch, bare, tref, target_sch = self._resolve_target(default_schema, current, target)
+        return OpContext(
+            op_kind=self.op_kind,
+            default_schema=default_schema,
+            schema=sch,
+            table=bare,
+            table_ref=tref,
+            target_schema=target_sch,
+            online=online,
+            is_new_table=is_new_table,
+            current=current,
+            target=target,
+            known_cols_by_table=known_cols_by_table,
+        )
+
+    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
+        return ()
+
+    def provides(
+        self, default_schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        return self._provides(self._make_ctx(default_schema, current=current))
+
+    def requires(
+        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        return self._requires(
+            self._make_ctx(default_schema, known_cols_by_table=known_cols_by_table)
+        )
+
+    def compile_steps(
+        self,
+        default_schema: str,
+        *,
+        online: bool = True,
+        is_new_table: bool = False,
+        current: SchemaSnapshot | None = None,
+        target: SchemaSnapshot | None = None,
+    ) -> tuple[MigrationStep, ...]:
+        ctx = self._make_ctx(
+            default_schema,
+            online=online,
+            is_new_table=is_new_table,
+            current=current,
+            target=target,
+        )
+        return tuple(self.steps(ctx))
+
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset()
+
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset()
+
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        raise NotImplementedError
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _TableOp(_OpBase):
+    """Base for table-scoped migration operations (`table: str` + target resolution)."""
+
+    table: str
+
+    def _resolve_target(
+        self,
+        default_schema: str,
+        current: SchemaSnapshot | None,
+        target: SchemaSnapshot | None,
+    ) -> tuple[str, str, str | None, str | None]:
+        sch, bare = resolve_op_target(
+            self.table,
+            default_schema,
+            explicit_schema=self._explicit_schema(),
+            current=current,
+            target=target,
+        )
+        return sch, bare, self.table, sch
+
+    @property
+    def target_table(self) -> str:
+        sch = self._explicit_schema()
+        if sch and "." not in self.table:
+            return f"{sch}.{self.table}"
+        return self.table
+
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("table", ctx.schema, ctx.table)})
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -564,7 +736,9 @@ def ddl_obj(sql: str, *, requires_pg19: bool = False) -> CompiledDdl:
     return CompiledDdl(sql=sql, requires_pg19=requires_pg19)
 
 
-def known_cols_for(known_cols_by_table: dict[str, set[str]], schema: str, table: str) -> set[str]:
+def known_cols_for(
+    known_cols_by_table: Mapping[str, set[str]], schema: str, table: str
+) -> set[str]:
     return known_cols_by_table.get(f"{schema}.{table}") or known_cols_by_table.get(table) or set()
 
 
@@ -577,11 +751,14 @@ def set_fields(obj: object, /, **fields: object) -> None:
 __all__ = [
     "ColRef",
     "ColumnDdlSpec",
+    "OpContext",
     "OperationDependency",
     "PartitionSpec",
     "PlanOp",
     "RoleRef",
     "TableRef",
+    "_OpBase",
+    "_TableOp",
     "check_ident_length",
     "col_spec",
     "ddl_obj",

@@ -1,15 +1,17 @@
 """Append-only immutability trigger migration operations."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import ClassVar
 
-from pgdorm.migrate._catalog import DdlAction, MigrationHazard, MigrationStep, SchemaSnapshot
+from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
 from pgdorm.migrate._plan._op_base import (
+    OpContext,
     OperationDependency,
     TableRef,
+    _TableOp,
     check_ident_length,
     dep,
-    resolve_op_target,
     resolve_table_ref,
     set_fields,
 )
@@ -52,11 +54,10 @@ def _normalize_trigger_args(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class CreateAppendOnlyTrigger:
+class CreateAppendOnlyTrigger(_TableOp):
     """Create a BEFORE UPDATE OR DELETE trigger enforcing append-only immutability."""
 
     op_kind: ClassVar[str] = "create_append_only_trigger"
-    table: str
     schema: str | None = None
     name: str = ""
     function_name: str = ""
@@ -80,86 +81,61 @@ class CreateAppendOnlyTrigger:
             )
         set_fields(self, table=tbl, schema=schema, name=trg, function_name=fn, message=message)
 
+    def _explicit_schema(self) -> str | None:
+        return self.schema
+
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             *check_ident_length(self.name, table=self.table),
             *check_ident_length(self.function_name, table=self.table),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current
-        )
-        return frozenset({dep("append_only_trigger", sch, bare, self.name)})
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("append_only_trigger", ctx.schema, ctx.table, self.name)})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("table", sch, bare),
-                dep("append_only_trigger", sch, bare, self.name, DependencyState.ABSENT),
+                dep("table", ctx.schema, ctx.table),
+                dep(
+                    "append_only_trigger",
+                    ctx.schema,
+                    ctx.table,
+                    self.name,
+                    DependencyState.ABSENT,
+                ),
             }
         )
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current, target=target
-        )
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         fn_ddl = CompiledDdl.create_append_only_function(
-            sch,
+            ctx.schema,
             function_name=self.function_name,
-            message=self.message or f"table {bare} is append-only",
+            message=self.message or f"table {ctx.table} is append-only",
         )
         trg_ddl = CompiledDdl.create_append_only_trigger(
-            sch, bare, trigger_name=self.name, function_name=self.function_name
+            ctx.schema, ctx.table, trigger_name=self.name, function_name=self.function_name
         )
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Create append-only trigger function {self.function_name}",
-                action=DdlAction(ddl=fn_ddl),
-                lock_mode=LockMode.NONE,
-                hazard_level=HazardLevel.SAFE,
-                transactional=True,
-                retry_on_lock_timeout=False,
-                target_table=self.table,
-                target_schema=sch,
-            ),
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Create append-only trigger {self.name} on {bare}",
-                action=DdlAction(ddl=trg_ddl),
-                lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
-                hazard_level=HazardLevel.SAFE if is_new_table else HazardLevel.LOCK_SENSITIVE,
-                transactional=True,
-                retry_on_lock_timeout=not is_new_table,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+        yield ctx.step(
+            fn_ddl,
+            f"Create append-only trigger function {self.function_name}",
+            lock_mode=LockMode.NONE,
+            retry_on_lock_timeout=False,
+        )
+        yield ctx.step(
+            trg_ddl,
+            f"Create append-only trigger {self.name} on {ctx.table}",
+            lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
+            hazard_level=HazardLevel.SAFE if ctx.is_new_table else HazardLevel.LOCK_SENSITIVE,
+            retry_on_lock_timeout=not ctx.is_new_table,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class DropAppendOnlyTrigger:
+class DropAppendOnlyTrigger(_TableOp):
     """Drop an append-only trigger (and optional trigger function)."""
 
     op_kind: ClassVar[str] = "drop_append_only_trigger"
-    table: str
     schema: str | None = None
     name: str = ""
     function_name: str = ""
@@ -179,8 +155,10 @@ class DropAppendOnlyTrigger:
         )
         set_fields(self, table=tbl, schema=schema, name=trg, function_name=fn, if_exists=if_exists)
 
+    def _explicit_schema(self) -> str | None:
+        return self.schema
+
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             MigrationHazard(
                 level=HazardLevel.BREAKING,
@@ -190,63 +168,25 @@ class DropAppendOnlyTrigger:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset(
+            {dep("append_only_trigger", ctx.schema, ctx.table, self.name, DependencyState.ABSENT)}
         )
-        return frozenset({dep("append_only_trigger", sch, bare, self.name, DependencyState.ABSENT)})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        return frozenset({dep("table", sch, bare)})
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current, target=target
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.drop_append_only_trigger(
+                ctx.schema, ctx.table, trigger_name=self.name, if_exists=self.if_exists
+            ),
+            f"Drop append-only trigger {self.name} on {ctx.table}",
+            hazard_level=HazardLevel.BREAKING,
+            idempotent_if_exists=self.if_exists,
         )
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Drop append-only trigger {self.name} on {bare}",
-                action=DdlAction(
-                    ddl=CompiledDdl.drop_append_only_trigger(
-                        sch, bare, trigger_name=self.name, if_exists=self.if_exists
-                    )
-                ),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.BREAKING,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                idempotent_if_exists=self.if_exists,
-                target_table=self.table,
-                target_schema=sch,
-            ),
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Drop trigger function {self.function_name}",
-                action=DdlAction(
-                    ddl=CompiledDdl.drop_function(sch, self.function_name, if_exists=self.if_exists)
-                ),
-                lock_mode=LockMode.NONE,
-                hazard_level=HazardLevel.BREAKING,
-                transactional=True,
-                retry_on_lock_timeout=False,
-                idempotent_if_exists=self.if_exists,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+        yield ctx.step(
+            CompiledDdl.drop_function(ctx.schema, self.function_name, if_exists=self.if_exists),
+            f"Drop trigger function {self.function_name}",
+            lock_mode=LockMode.NONE,
+            hazard_level=HazardLevel.BREAKING,
+            retry_on_lock_timeout=False,
+            idempotent_if_exists=self.if_exists,
         )

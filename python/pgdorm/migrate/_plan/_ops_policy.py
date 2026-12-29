@@ -1,125 +1,83 @@
-"""Row-Level Security policy operations (`CreatePolicy` and `DropPolicy`)."""
+"""Row-Level Security policy operations (`EnableRls`, `ForceRls`, `DisableRls`, policies)."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import (
-    DdlAction,
     MigrationHazard,
     MigrationStep,
     PolicySnapshot,
-    SchemaSnapshot,
 )
 from pgdorm.migrate._plan._op_base import (
+    OpContext,
     OperationDependency,
     RoleRef,
     TableRef,
+    _TableOp,
     check_ident_length,
     dep,
     extract_referenced_cols,
-    known_cols_for,
-    resolve_op_target,
     resolve_role_ref,
     resolve_table_ref,
     set_fields,
 )
-from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode, PolicyCmd
+from pgdorm.migrate.enums import DependencyState, HazardLevel, PolicyCmd
 from pgdorm.model import BoolPredicate, Expr, ExprBase, JsonValue, Policy, Role
 from pgdorm.query._internal import CompiledDdl
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class EnableRls:
+class EnableRls(_TableOp):
     """Enable (and optionally force) Row-Level Security on a table."""
 
     op_kind: ClassVar[str] = "enable_rls"
-    table: str
     force: bool = False
 
     def __init__(self, *, table: TableRef, force: bool = False) -> None:
         set_fields(self, table=resolve_table_ref(table), force=force)
 
-    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
-        return ()
-
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
-        deps = {dep("rls", sch, bare)}
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        deps = {dep("rls", ctx.schema, ctx.table)}
         if self.force:
-            deps.add(dep("rls_force", sch, bare))
+            deps.add(dep("rls_force", ctx.schema, ctx.table))
         return frozenset(deps)
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("table", sch, bare),
-                dep("rbac_grants", sch, ""),
-                dep("rbac_grants", sch, bare),
+                dep("table", ctx.schema, ctx.table),
+                dep("rbac_grants", ctx.schema, ""),
+                dep("rbac_grants", ctx.schema, ctx.table),
             }
         )
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        steps = [
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Enable RLS on {bare}",
-                action=DdlAction(ddl=CompiledDdl.enable_rls(sch, bare, force=False)),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.LOCK_SENSITIVE,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.table,
-                target_schema=sch,
-            )
-        ]
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.enable_rls(ctx.schema, ctx.table, force=False),
+            f"Enable RLS on {ctx.table}",
+            hazard_level=HazardLevel.LOCK_SENSITIVE,
+        )
         if self.force:
-            steps.append(
-                MigrationStep(
-                    op_kind="force_rls",
-                    description=f"Force RLS on {bare}",
-                    action=DdlAction(ddl=CompiledDdl.enable_rls(sch, bare, force=True)),
-                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                    hazard_level=HazardLevel.LOCK_SENSITIVE,
-                    transactional=True,
-                    retry_on_lock_timeout=True,
-                    target_table=self.table,
-                    target_schema=sch,
-                )
+            yield ctx.step(
+                CompiledDdl.enable_rls(ctx.schema, ctx.table, force=True),
+                f"Force RLS on {ctx.table}",
+                op_kind="force_rls",
+                hazard_level=HazardLevel.LOCK_SENSITIVE,
             )
-        return tuple(steps)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class ForceRls:
+class ForceRls(_TableOp):
     """Toggle `FORCE ROW LEVEL SECURITY` / `NO FORCE ROW LEVEL SECURITY`."""
 
     op_kind: ClassVar[str] = "force_rls"
-    table: str
     force: bool = True
 
     def __init__(self, *, table: TableRef, force: bool = True) -> None:
         set_fields(self, table=resolve_table_ref(table), force=force)
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         if not self.force:
             return (
                 MigrationHazard(
@@ -134,73 +92,46 @@ class ForceRls:
             )
         return ()
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
         state = DependencyState.PRESENT if self.force else DependencyState.ABSENT
-        return frozenset({dep("rls_force", sch, bare, state=state)})
+        return frozenset({dep("rls_force", ctx.schema, ctx.table, state=state)})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         if not self.force:
-            return frozenset({dep("table", sch, bare)})
+            return frozenset({dep("table", ctx.schema, ctx.table)})
         return frozenset(
             {
-                dep("table", sch, bare),
-                dep("rls", sch, bare),
-                dep("rbac_grants", sch, ""),
-                dep("rbac_grants", sch, bare),
+                dep("table", ctx.schema, ctx.table),
+                dep("rls", ctx.schema, ctx.table),
+                dep("rbac_grants", ctx.schema, ""),
+                dep("rbac_grants", ctx.schema, ctx.table),
             }
         )
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         ddl = (
-            CompiledDdl.enable_rls(sch, bare, force=True)
+            CompiledDdl.enable_rls(ctx.schema, ctx.table, force=True)
             if self.force
-            else CompiledDdl.disable_rls(sch, bare, no_force=True)
+            else CompiledDdl.disable_rls(ctx.schema, ctx.table, no_force=True)
         )
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"{'Force' if self.force else 'Unforce'} RLS on {bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.LOCK_SENSITIVE if self.force else HazardLevel.BREAKING,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+        yield ctx.step(
+            ddl,
+            f"{'Force' if self.force else 'Unforce'} RLS on {ctx.table}",
+            hazard_level=HazardLevel.LOCK_SENSITIVE if self.force else HazardLevel.BREAKING,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class DisableRls:
+class DisableRls(_TableOp):
     """Disable Row-Level Security (and optionally clear `FORCE` first)."""
 
     op_kind: ClassVar[str] = "disable_rls"
-    table: str
     no_force: bool = True
 
     def __init__(self, *, table: TableRef, no_force: bool = True) -> None:
         set_fields(self, table=resolve_table_ref(table), no_force=no_force)
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             MigrationHazard(
                 level=HazardLevel.BREAKING,
@@ -210,67 +141,32 @@ class DisableRls:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
-        deps = {dep("rls", sch, bare, state=DependencyState.ABSENT)}
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        deps = {dep("rls", ctx.schema, ctx.table, state=DependencyState.ABSENT)}
         if self.no_force:
-            deps.add(dep("rls_force", sch, bare, state=DependencyState.ABSENT))
+            deps.add(dep("rls_force", ctx.schema, ctx.table, state=DependencyState.ABSENT))
         return frozenset(deps)
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("table", sch, bare),
-                dep("policy", sch, bare, state=DependencyState.ABSENT),
+                dep("table", ctx.schema, ctx.table),
+                dep("policy", ctx.schema, ctx.table, state=DependencyState.ABSENT),
             }
         )
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        steps: list[MigrationStep] = []
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         if self.no_force:
-            steps.append(
-                MigrationStep(
-                    op_kind=self.op_kind,
-                    description=f"Unforce RLS on {bare}",
-                    action=DdlAction(ddl=CompiledDdl.disable_rls(sch, bare, no_force=True)),
-                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                    hazard_level=HazardLevel.BREAKING,
-                    transactional=True,
-                    retry_on_lock_timeout=True,
-                    target_table=self.table,
-                    target_schema=sch,
-                )
-            )
-        steps.append(
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Disable RLS on {bare}",
-                action=DdlAction(ddl=CompiledDdl.disable_rls(sch, bare, no_force=False)),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
+            yield ctx.step(
+                CompiledDdl.disable_rls(ctx.schema, ctx.table, no_force=True),
+                f"Unforce RLS on {ctx.table}",
                 hazard_level=HazardLevel.BREAKING,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.table,
-                target_schema=sch,
             )
+        yield ctx.step(
+            CompiledDdl.disable_rls(ctx.schema, ctx.table, no_force=False),
+            f"Disable RLS on {ctx.table}",
+            hazard_level=HazardLevel.BREAKING,
         )
-        return tuple(steps)
 
 
 def _normalize_policy_cmd(raw: object) -> PolicyCmd:
@@ -360,11 +256,10 @@ def _extract_policy_from_model(raw: object) -> PolicySnapshot:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class CreatePolicy:
+class CreatePolicy(_TableOp):
     """Create a Row-Level Security policy from a `Policy`, `PolicySnapshot`, or inline args."""
 
     op_kind: ClassVar[str] = "create_policy"
-    table: str
     policy: PolicySnapshot
     name: str
     permissive: bool
@@ -436,54 +331,37 @@ class CreatePolicy:
         return {"op_kind": self.op_kind, "table": self.table, "policy": self.policy.to_dict()}
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return check_ident_length(self.policy.name, table=self.table)
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
-        return frozenset({dep("policy", sch, bare, self.policy.name)})
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("policy", ctx.schema, ctx.table, self.policy.name)})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema)
-        kcols = known_cols_for(known_cols_by_table, sch, bare)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        kcols = ctx.known_cols()
         cols = extract_referenced_cols(self.policy.using_sql, kcols) | extract_referenced_cols(
             self.policy.with_check_sql, kcols
         )
         deps = {
-            dep("table", sch, bare),
+            dep("table", ctx.schema, ctx.table),
             dep("all_tables", "", ""),
-            dep("rbac_grants", sch, ""),
-            dep("rbac_grants", sch, bare),
-            dep("rls", sch, bare),
-            dep("rls_force", sch, bare),
-            dep("policy", sch, bare, self.policy.name, DependencyState.ABSENT),
-            *(dep("col", sch, bare, c) for c in cols),
+            dep("rbac_grants", ctx.schema, ""),
+            dep("rbac_grants", ctx.schema, ctx.table),
+            dep("rls", ctx.schema, ctx.table),
+            dep("rls_force", ctx.schema, ctx.table),
+            dep("policy", ctx.schema, ctx.table, self.policy.name, DependencyState.ABSENT),
+            *(dep("col", ctx.schema, ctx.table, c) for c in cols),
         }
         for role in self.policy.roles:
             if role != "PUBLIC":
                 deps.add(dep("role", "", "", role))
         return frozenset(deps)
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         p = self.policy
         _validate_policy_clauses(p.name, p.cmd, p.using_sql, p.with_check_sql)
         ddl = CompiledDdl.create_policy(
-            sch,
-            bare,
+            ctx.schema,
+            ctx.table,
             p.name,
             cmd=p.cmd.value,
             roles=p.roles,
@@ -491,27 +369,18 @@ class CreatePolicy:
             with_check_sql=p.with_check_sql,
             permissive=p.permissive,
         )
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Create policy {p.name} on {bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.LOCK_SENSITIVE,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+        yield ctx.step(
+            ddl,
+            f"Create policy {p.name} on {ctx.table}",
+            hazard_level=HazardLevel.LOCK_SENSITIVE,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class DropPolicy:
+class DropPolicy(_TableOp):
     """Drop an RLS policy (`DROP POLICY [IF EXISTS] ... ON ...`)."""
 
     op_kind: ClassVar[str] = "drop_policy"
-    table: str
     name: str
     if_exists: bool = True
 
@@ -519,7 +388,6 @@ class DropPolicy:
         set_fields(self, table=resolve_table_ref(table), name=name, if_exists=if_exists)
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             MigrationHazard(
                 level=HazardLevel.BREAKING,
@@ -529,53 +397,28 @@ class DropPolicy:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("policy", sch, bare, self.name, DependencyState.ABSENT),
-                dep("policy", sch, bare, state=DependencyState.ABSENT),
+                dep("policy", ctx.schema, ctx.table, self.name, DependencyState.ABSENT),
+                dep("policy", ctx.schema, ctx.table, state=DependencyState.ABSENT),
             }
         )
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("table", sch, bare),
-                dep("rbac_grants", sch, ""),
-                dep("rbac_grants", sch, bare),
+                dep("table", ctx.schema, ctx.table),
+                dep("rbac_grants", ctx.schema, ""),
+                dep("rbac_grants", ctx.schema, ctx.table),
             }
         )
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        ddl = CompiledDdl.drop_policy(sch, bare, self.name, if_exists=self.if_exists)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Drop policy {self.name} on {bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.BREAKING,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                idempotent_if_exists=self.if_exists,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        ddl = CompiledDdl.drop_policy(ctx.schema, ctx.table, self.name, if_exists=self.if_exists)
+        yield ctx.step(
+            ddl,
+            f"Drop policy {self.name} on {ctx.table}",
+            hazard_level=HazardLevel.BREAKING,
+            idempotent_if_exists=self.if_exists,
         )

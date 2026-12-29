@@ -1,20 +1,22 @@
 """Maintenance, partition, and comment migration operations."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
-from pgdorm.migrate._catalog import DdlAction, MigrationHazard, MigrationStep, SchemaSnapshot
+from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
 from pgdorm.migrate._plan._op_base import (
     ColRef,
+    OpContext,
     OperationDependency,
     PartitionSpec,
     TableRef,
+    _OpBase,
     _raise_schema_lint,
+    _TableOp,
     check_ident_length,
     dep,
     resolve_col_ref,
-    resolve_op_target,
     resolve_table_ref,
     set_fields,
 )
@@ -26,7 +28,7 @@ type PartitionEntry = PartitionSpec | tuple[str, str | PartitionBounds]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ReindexIndex:
+class ReindexIndex(_OpBase):
     """Rebuild an index (`REINDEX INDEX [CONCURRENTLY]`)."""
 
     op_kind: ClassVar[str] = "reindex_index"
@@ -34,8 +36,10 @@ class ReindexIndex:
     schema: str | None = None
     concurrently: bool = True
 
+    def _explicit_schema(self) -> str | None:
+        return self.schema
+
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         if not self.concurrently:
             return (
                 MigrationHazard(
@@ -46,52 +50,22 @@ class ReindexIndex:
             )
         return ()
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del default_schema, current
-        return frozenset()
-
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del default_schema, known_cols_by_table
-        return frozenset()
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table, current, target
-        sch = self.schema or default_schema
-        ddl = CompiledDdl.reindex_index(sch, self.name, concurrently=self.concurrently)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Reindex {sch}.{self.name}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=(
-                    LockMode.SHARE_UPDATE_EXCLUSIVE if self.concurrently else LockMode.SHARE
-                ),
-                hazard_level=HazardLevel.SAFE if self.concurrently else HazardLevel.LOCK_SENSITIVE,
-                transactional=not self.concurrently,
-                retry_on_lock_timeout=not self.concurrently,
-                target_schema=sch,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.reindex_index(ctx.schema, self.name, concurrently=self.concurrently),
+            f"Reindex {ctx.schema}.{self.name}",
+            lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE if self.concurrently else LockMode.SHARE,
+            hazard_level=HazardLevel.SAFE if self.concurrently else HazardLevel.LOCK_SENSITIVE,
+            transactional=not self.concurrently,
+            retry_on_lock_timeout=not self.concurrently,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class RepackTable:
+class RepackTable(_TableOp):
     """Online PG 19 `REPACK` table compaction."""
 
     op_kind: ClassVar[str] = "repack_table"
-    table: str
     concurrently: bool = True
     analyze: bool = False
     using_index: str | None = None
@@ -112,56 +86,26 @@ class RepackTable:
             using_index=using_index,
         )
 
-    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
-        return ()
-
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del default_schema, current
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset()
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del default_schema, known_cols_by_table
-        return frozenset()
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         ddl = CompiledDdl.repack_table(
-            sch,
-            bare,
+            ctx.schema,
+            ctx.table,
             concurrently=self.concurrently,
             analyze=self.analyze,
             using_index=self.using_index,
         )
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Repack table {bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=(
-                    LockMode.SHARE_UPDATE_EXCLUSIVE
-                    if self.concurrently
-                    else LockMode.ACCESS_EXCLUSIVE
-                ),
-                hazard_level=HazardLevel.SAFE if self.concurrently else HazardLevel.LOCK_SENSITIVE,
-                transactional=False,
-                retry_on_lock_timeout=False,
-                target_table=self.table,
-                target_schema=sch,
+        yield ctx.step(
+            ddl,
+            f"Repack table {ctx.table}",
+            lock_mode=(
+                LockMode.SHARE_UPDATE_EXCLUSIVE if self.concurrently else LockMode.ACCESS_EXCLUSIVE
             ),
+            hazard_level=HazardLevel.SAFE if self.concurrently else HazardLevel.LOCK_SENSITIVE,
+            transactional=False,
+            retry_on_lock_timeout=False,
         )
 
 
@@ -210,11 +154,10 @@ def _coerce_partitions_seq(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class CreatePartitions:
+class CreatePartitions(_TableOp):
     """Create declarative child partitions for a partitioned parent table."""
 
     op_kind: ClassVar[str] = "create_partitions"
-    table: str
     partitions: tuple[PartitionSpec, ...]
     schema: str | None = None
     if_not_exists: bool = True
@@ -238,130 +181,65 @@ class CreatePartitions:
             if_not_exists=if_not_exists,
         )
 
+    def _explicit_schema(self) -> str | None:
+        return self.schema
+
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return tuple(
             h for part in self.partitions for h in check_ident_length(part.name, table=self.table)
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current
-        )
-        return frozenset({dep("partition", sch, bare, p.name) for p in self.partitions})
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("partition", ctx.schema, ctx.table, p.name) for p in self.partitions})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        return frozenset({dep("table", sch, bare)})
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current, target=target
-        )
-        steps: list[MigrationStep] = []
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         for part in self.partitions:
             if len(part.name.encode("utf-8")) > 63:
                 raise ValueError(
                     f"Partition name {part.name!r} exceeds PostgreSQL's 63-byte identifier limit"
                 )
             ddl = CompiledDdl.create_partition(
-                sch,
-                bare,
+                ctx.schema,
+                ctx.table,
                 part.name,
                 for_values=part.for_values,
                 is_default=part.is_default,
                 if_not_exists=self.if_not_exists,
             )
-            steps.append(
-                MigrationStep(
-                    op_kind=self.op_kind,
-                    description=f"Create partition {part.name} of {bare}",
-                    action=DdlAction(ddl=ddl),
-                    lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
-                    transactional=True,
-                    retry_on_lock_timeout=not is_new_table,
-                    idempotent_if_exists=self.if_not_exists,
-                    target_table=self.table,
-                    target_schema=sch,
-                )
+            yield ctx.step(
+                ddl,
+                f"Create partition {part.name} of {ctx.table}",
+                lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
+                retry_on_lock_timeout=not ctx.is_new_table,
+                idempotent_if_exists=self.if_not_exists,
             )
-        return tuple(steps)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class AnalyzeTable:
+class AnalyzeTable(_TableOp):
     """Run `ANALYZE` on a table."""
 
     op_kind: ClassVar[str] = "analyze_table"
-    table: str
 
     def __init__(self, *, table: TableRef) -> None:
         set_fields(self, table=resolve_table_ref(table))
 
-    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
-        return ()
-
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del default_schema, current
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset()
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del default_schema, known_cols_by_table
-        return frozenset()
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        ddl = CompiledDdl.analyze_table(sch, bare)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Analyze table {bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                hazard_level=HazardLevel.SAFE,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.analyze_table(ctx.schema, ctx.table),
+            f"Analyze table {ctx.table}",
+            lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class SetComment:
+class SetComment(_TableOp):
     """Set or clear a PostgreSQL `COMMENT ON TABLE` or `COMMENT ON COLUMN`."""
 
     op_kind: ClassVar[str] = "set_comment"
-    table: str
     comment: str | None
     column: str | None = None
     schema: str | None = None
@@ -385,56 +263,21 @@ class SetComment:
         resolved_col = None if column is None else resolve_col_ref(column, table_ref=tbl)
         set_fields(self, table=tbl, comment=comment, column=resolved_col, schema=schema)
 
-    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
-        return ()
+    def _explicit_schema(self) -> str | None:
+        return self.schema
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del default_schema, current
-        return frozenset()
-
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        deps = {dep("table", sch, bare)}
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        deps = {dep("table", ctx.schema, ctx.table)}
         if self.column is not None:
-            deps.add(dep("col", sch, bare, self.column))
+            deps.add(dep("col", ctx.schema, ctx.table, self.column))
         return frozenset(deps)
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current, target=target
-        )
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         verb = "Clear" if self.comment is None else "Set"
         if self.column is not None:
-            ddl = CompiledDdl.comment_on_column(sch, bare, self.column, self.comment)
-            desc = f"{verb} comment on {bare}.{self.column}"
+            ddl = CompiledDdl.comment_on_column(ctx.schema, ctx.table, self.column, self.comment)
+            desc = f"{verb} comment on {ctx.table}.{self.column}"
         else:
-            ddl = CompiledDdl.comment_on_table(sch, bare, self.comment)
-            desc = f"{verb} comment on {bare}"
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=desc,
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                hazard_level=HazardLevel.SAFE,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.table,
-                target_schema=sch,
-            ),
-        )
+            ddl = CompiledDdl.comment_on_table(ctx.schema, ctx.table, self.comment)
+            desc = f"{verb} comment on {ctx.table}"
+        yield ctx.step(ddl, desc, lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE)
