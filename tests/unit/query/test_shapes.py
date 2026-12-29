@@ -12,6 +12,7 @@ from pgdorm import model as pgm
 from pgdorm import typing as pgt
 from pgdorm.enums import AsofDirection, JoinKind, LateralJoinKind
 from pgdorm.migrate import MigrationApp, snapshot_from_tables
+from pgdorm.testing import inspect_coverage
 from tests.test_support.dorm import (
     Booking,
     DoorEvent,
@@ -310,12 +311,8 @@ def test_cte_recursive_lateral_and_func_compilation_with_shape_and_alias() -> No
     assert "SELECT grp, n, top\nFROM per_group\nWHERE n > $1\nORDER BY n DESC" in compiled.sql
     assert compiled.params == (1,)
 
-    # Same Shape used twice via PerGroup.alias("other") + chained CTE + .into(Dto)
     other = PerGroup.alias("other")
-    c_other = pgd.cte(
-        other,
-        pgd.select(per_group).columns(PerGroup.grp, PerGroup.n, PerGroup.top),
-    )
+    c_other = pgd.cte(other, pgd.select(per_group).columns(PerGroup.grp, PerGroup.n, PerGroup.top))
     joined = (
         pgd.select(per_group)
         .join(c_other, on=PerGroup.grp == other.grp)
@@ -325,11 +322,13 @@ def test_cte_recursive_lateral_and_func_compilation_with_shape_and_alias() -> No
     assert "WITH per_group AS (" in c_joined.sql
     assert "other AS (" in c_joined.sql
     assert "JOIN other ON per_group.grp = other.grp" in c_joined.sql
-
-    dto_sql = pgd.compile(pgd.select(per_group).into(GroupStatsDto)).sql
-    assert "SELECT grp, n, top\nFROM per_group" in dto_sql
-    u_into = pgd.union_all(pgd.select(per_group), pgd.select(per_group)).into(GroupStatsDto)
-    assert u_into.into_target is not None
+    assert (
+        "SELECT grp, n, top\nFROM per_group"
+        in pgd.compile(pgd.select(per_group).into(GroupStatsDto)).sql
+    )
+    assert (
+        pgd.union_all(pgd.select(per_group), pgd.select(per_group)).into(GroupStatsDto).into_target
+    )
 
     # Recursive CTE with Shape
     class RegionTree(pgd.Shape):
@@ -356,36 +355,26 @@ def test_cte_recursive_lateral_and_func_compilation_with_shape_and_alias() -> No
         guest_id: pgd.Col[int]
         phone: pgd.Col[str | None]
 
-    w_cte = pgd.cte(
-        DeletedGuestShape,
-        pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id, Guest.phone),
-    )
-    w_sql = pgd.compile(
-        pgd.with_(
-            w_cte,
-            query=pgd.select(w_cte).columns(DeletedGuestShape.guest_id, DeletedGuestShape.phone),
-        )
-    ).sql
-    assert "WITH deleted_guest_shape AS (" in w_sql
+    w_del = pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id, Guest.phone)
+    w_cte = pgd.cte(DeletedGuestShape, w_del)
+    w_sel = pgd.select(w_cte).columns(DeletedGuestShape.guest_id, DeletedGuestShape.phone)
+    assert "WITH deleted_guest_shape AS (" in pgd.compile(pgd.with_(w_cte, query=w_sel)).sql
 
     # Lateral subquery with Shape (and .col / [...] validation on shape-backed LateralSource)
-    lat = pgd.lateral(
-        inner_q.where(Guest.country == Dormitory.country),
-        PerGroup,
-    )
+    lat = pgd.lateral(inner_q.where(Guest.country == Dormitory.country), PerGroup)
     lat_sql = pgd.compile(
         pgd.select(Dormitory).join_lateral(lat).columns(Dormitory.code, PerGroup.n, PerGroup.top)
     ).sql
     assert "LEFT JOIN LATERAL (" in lat_sql
     assert ") AS per_group ON TRUE" in lat_sql
-    assert lat[PerGroup.n].name == "n"
-    assert lat.col("top", int).name == "top"
-    with pytest.raises(pgd.errors.QueryBuildError, match="Unknown column 'bogus' on LateralSource"):
-        lat.col("bogus")
-    with pytest.raises(pgd.errors.QueryBuildError, match="not projected by LATERAL 'per_group'"):
-        _ = lat[Guest.email]
-    with pytest.raises(pgd.errors.QueryBuildError, match="incompatible with key type"):
-        _ = lat[Guest.guest_id.alias("grp")]
+    assert (lat[PerGroup.n].name, lat.col("top", int).name) == ("n", "top")
+    for pat, bad_lat_fn in (
+        ("Unknown column 'bogus'", lambda: lat.col("bogus")),
+        ("not projected by LATERAL", lambda: lat[Guest.email]),
+        ("incompatible with key type", lambda: lat[Guest.guest_id.alias("grp")]),
+    ):
+        with pytest.raises(pgd.errors.QueryBuildError, match=pat):
+            bad_lat_fn()
 
     # select_from_func with Shape, trailing ord, and .into()
     class UnnestWord(pgd.Shape):
@@ -407,28 +396,35 @@ def test_cte_recursive_lateral_and_func_compilation_with_shape_and_alias() -> No
         "FROM unnest($1) WITH ORDINALITY AS unnest_word(word, ord)"
     )
     assert "SELECT unnest_word.word, unnest_word.ord" in pgd.compile(fn_sel.into(WordPosDto)).sql
+    cov_shape = inspect_coverage(fn_sel.where(UnnestWord.ord >= 2))
+    assert "WITH ORDINALITY AS unnest_word(word, ord)" in (cov_shape.probe_sql or "")
+    assert [b.outcome for b in cov_shape.branches] == ["true", "false"]
+    fn_cols = pgd.select_from_func(
+        pgd.func("unnest", pgd.lit(["a", "b"], pg_type=list[str])),
+        alias="u_cols",
+        columns=[("val", str)],
+        with_ordinality=True,
+    )
+    cov_cols = inspect_coverage(fn_cols.where(fn_cols.col("ord", int) >= 2))
+    assert "WITH ORDINALITY AS u_cols(val, ord)" in (cov_cols.probe_sql or "")
+    assert [b.outcome for b in cov_cols.branches] == ["true", "false"]
+    c_fn_ord = pgd.cte("c_fn_ord", fn_cols.columns(fn_cols.col("ord", int)))
+    c_ord_q = (
+        pgd.select(c_fn_ord).columns(c_fn_ord.col("ord", int)).where(c_fn_ord.col("ord", int) > 0)
+    )
+    assert [b.outcome for b in inspect_coverage(c_ord_q).branches] == ["true", "false"]
 
     # Merge WHEN NOT MATCHED BY SOURCE forbids referencing Shape CTE source column
     class MergeGuestSrc(pgd.Shape):
         email: pgd.Col[str]
         peanut_points: pgd.Col[int]
 
-    m_cte = pgd.cte(
-        MergeGuestSrc,
-        pgd.select(Guest).columns(Guest.email, Guest.peanut_points),
-    )
-    with pytest.raises(
-        pgd.errors.QueryBuildError,
-        match=r"when_not_matched_by_source_update cannot reference source column 'merge_guest_src",
-    ):
-        (
-            pgd.merge(Guest)
-            .using(m_cte)
-            .on((Guest.email, MergeGuestSrc.email))
-            .when_not_matched_by_source_update(
-                Guest.peanut_points.to(MergeGuestSrc.peanut_points),
-                where=Guest.peanut_points > 0,
-            )
+    m_cte = pgd.cte(MergeGuestSrc, pgd.select(Guest).columns(Guest.email, Guest.peanut_points))
+    with pytest.raises(pgd.errors.QueryBuildError, match="when_not_matched_by_source_update"):
+        pgd.merge(Guest).using(m_cte).on(
+            (Guest.email, MergeGuestSrc.email)
+        ).when_not_matched_by_source_update(
+            Guest.peanut_points.to(MergeGuestSrc.peanut_points), where=Guest.peanut_points > 0
         )
 
 

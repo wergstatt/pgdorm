@@ -234,7 +234,7 @@ async def test_shape_lateral_recursive_writable_cte_and_func_live(dorm_db: pgd.P
     )
     assert removed_rows == [("First", Decimal("7.0"))]
 
-    # 4. select_from_func with Shape (unnest WITH ORDINALITY + composite pg_options_to_table)
+    # 4. select_from_func with Shape and columns= (unnest WITH ORDINALITY + pg_options_to_table)
     tag_base_q = pgd.select_from_func(
         pgd.func("unnest", pgd.lit(["alpha", "beta", "gamma"], pg_type=list[str])),
         UnnestedTag,
@@ -243,15 +243,32 @@ async def test_shape_lateral_recursive_writable_cte_and_func_live(dorm_db: pgd.P
     assert await dorm_db.all(
         tag_base_q.columns(UnnestedTag.tag, UnnestedTag.ord).order_by(UnnestedTag.ord.asc())
     ) == [("alpha", 1), ("beta", 2), ("gamma", 3)]
+    assert await dorm_db.all(
+        tag_base_q.columns(UnnestedTag.tag, UnnestedTag.ord)
+        .where(UnnestedTag.ord >= 2)
+        .order_by(UnnestedTag.ord.asc())
+    ) == [("beta", 2), ("gamma", 3)]
     tagged_ord = UnnestedTag.alias("tagged_ord")
     tag_cte = pgd.cte(tagged_ord, tag_base_q)
     tag_q = (
         pgd.select(tag_cte)
         .columns(tagged_ord.tag, tagged_ord.ord)
-        .where((tagged_ord.ord >= 2).is_true())
+        .where(tagged_ord.ord >= 2)
         .order_by(tagged_ord.ord.asc())
     )
     assert await dorm_db.all(tag_q) == [("beta", 2), ("gamma", 3)]
+
+    cols_fn = pgd.select_from_func(
+        pgd.func("unnest", pgd.lit(["alpha", "beta", "gamma"], pg_type=list[str])),
+        alias="u_cols",
+        columns=[("val", str)],
+        with_ordinality=True,
+    )
+    assert await dorm_db.all(
+        cols_fn.columns(cols_fn.col("val", str), cols_fn.col("ord", int))
+        .where(cols_fn.col("ord", int) >= 2)
+        .order_by(cols_fn.col("ord", int).asc())
+    ) == [("beta", 2), ("gamma", 3)]
 
     opt_q = (
         pgd.select_from_func(

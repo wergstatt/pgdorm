@@ -121,6 +121,13 @@ def _walk_expr_subqueries(
             _walk_cov_stmt(sub.payload, nn_map, range_map)
 
 
+def _func_source_not_null_cols(src: FuncSource) -> tuple[str, ...]:
+    out = [cname for cname, col in src._projected_col_defs.items() if not col.nullable]
+    if src.with_ordinality and "ord" not in out:
+        out.append("ord")
+    return tuple(out)
+
+
 def _record_source_cov(
     src: object, nn_map: dict[str, tuple[str, ...]], range_map: dict[str, tuple[str, ...]]
 ) -> None:
@@ -128,6 +135,8 @@ def _record_source_cov(
         _record_cte_not_null(src, nn_map, range_map)
     elif isinstance(src, FuncSource):
         _walk_expr_subqueries(src.func_expr, nn_map, range_map)
+        if nn := _func_source_not_null_cols(src):
+            nn_map.setdefault(src.alias_name, nn)
     elif is_concrete_table(src):
         _record_table(src, nn_map, range_map)
 
@@ -259,15 +268,13 @@ def _infer_select_non_null_cols(
             explicit_names=explicit_names,
         )
     src = sel.source
-    if src is None or has_gs:
+    if src is None or has_gs or source_alias_name(src) in outer_aliases:
         return ()
     if is_concrete_table(src):
-        if source_alias_name(src) in outer_aliases:
-            return ()
         return table_not_null_cols(unwrap_table_cls(src))
-    if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)) and src.name not in outer_aliases:
+    if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
         return nn_map.get(f"cte:{src.name}", ())
-    return ()
+    return nn_map.get(src.alias_name, ()) if isinstance(src, FuncSource) else ()
 
 
 def _outer_nullable_aliases(sel: Select[object]) -> set[str]:
@@ -371,7 +378,9 @@ def _named_item_non_null(
         return False
     node = named.node
     if isinstance(node, ColNode) and node.table is not None and node.table not in outer_aliases:
-        return node.name in nn_map.get(f"cte:{node.table}", ())
+        return node.name in nn_map.get(node.table, ()) or node.name in nn_map.get(
+            f"cte:{node.table}", ()
+        )
     return False
 
 

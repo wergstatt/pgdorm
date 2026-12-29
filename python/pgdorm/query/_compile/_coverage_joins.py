@@ -29,6 +29,7 @@ from pgdorm.query._compile._compile_joins import (
     render_lateral_clause,
     render_unnest_source,
 )
+from pgdorm.query._compile._compile_select import _render_func_from
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
@@ -72,7 +73,7 @@ def render_from_source(writer: SqlWriter, source: SelectSource) -> str:
         mapped = writer.alias_remap.get(source.name)
         return quote_ident(mapped) if mapped else quote_ident(source.name)
     if isinstance(source, FuncSource):
-        return f"{writer.render_expr(source.func_expr)} AS {quote_ident(source.alias_name)}"
+        return _render_func_from(writer, source)
     raise QueryBuildError(f"Unsupported coverage FROM source: {type(source).__name__}")
 
 
