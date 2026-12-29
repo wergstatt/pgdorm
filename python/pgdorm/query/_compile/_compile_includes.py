@@ -438,7 +438,7 @@ def _render_equi_with_strategy(
             )
             for kc, bc in zip(key_cols, base_keys, strict=True)
         ]
-    _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
+    append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
     where_sql = writer.render_conjunction(wheres)
     sub = render_sql_template(
         t"SELECT {SqlJoin([*k_selects, *agg_exprs])}\n"
@@ -508,7 +508,7 @@ def _equi_include_from_and_keys(
     return from_sql, keys
 
 
-def _append_target_filters(
+def append_target_filters(
     target: AnyTableLike,
     where_expr: ExprBase | None,
     wheres: list[str | ExprBase | ExprNode],
@@ -523,6 +523,9 @@ def _append_target_filters(
         wheres.append(df_p)
     if where_expr is not None:
         wheres.append(where_expr)
+
+
+_append_target_filters = append_target_filters
 
 
 def _through_join_cond(
@@ -577,7 +580,7 @@ def _collect_lateral_from_and_wheres(
             p_q = quote_ident(inc.parent_alias or parent_scope)
             for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
                 wheres.append(f"{kc} = {p_q}.{quote_ident(pc)}")
-    _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
+    append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
     return from_sql, wheres
 
 

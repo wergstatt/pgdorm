@@ -1,9 +1,10 @@
 """Sugar (`include`, `seek_after`/`seek_before`) coverage emitters."""
 
 from pgdorm.enums import SqlBranchKind
-from pgdorm.model import ExprBase
+from pgdorm.model import ExprBase, ExprNode
 from pgdorm.query._ast import IncludeSpec, Select, source_alias_name
 from pgdorm.query._clauses import quote_ident
+from pgdorm.query._compile._compile_includes import append_target_filters
 from pgdorm.query._compile._compile_select import lower_select_seek
 from pgdorm.query._compile._coverage_joins import (
     ProbeCtePart,
@@ -16,81 +17,83 @@ from pgdorm.query._compile._writer import SqlWriter
 
 
 def _include_exists_sql(inc: IncludeSpec, parent_alias: str, writer: SqlWriter) -> str:
-    child_sql = writer.format_table_ref(inc.target)
-    p_alias = inc.parent_alias or parent_alias
-    c_alias = source_alias_name(inc.target)
-    if inc.through is not None:
-        th_sql = writer.format_table_ref(inc.through)
-        th_alias = source_alias_name(inc.through)
-        p_parts: list[str | ExprBase] = [
-            f"{quote_ident(th_alias)}.{quote_ident(tc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
-            for pc, tc in zip(inc.parent_cols, inc.through_parent_cols, strict=True)
-        ]
-        c_cond = writer.render_conjunction(
-            [
-                f"{quote_ident(c_alias)}.{quote_ident(cc)} = "
-                f"{quote_ident(th_alias)}.{quote_ident(tc)}"
-                for tc, cc in zip(inc.through_child_cols, inc.through_target_cols, strict=True)
+    with writer.scope(qualify_cols=True):
+        child_sql = writer.format_table_ref(inc.target)
+        p_alias = inc.parent_alias or parent_alias
+        c_alias = source_alias_name(inc.target)
+        if inc.through is not None:
+            th_sql = writer.format_table_ref(inc.through)
+            th_alias = source_alias_name(inc.through)
+            p_parts: list[str | ExprBase | ExprNode] = [
+                f"{quote_ident(th_alias)}.{quote_ident(tc)} = "
+                f"{quote_ident(p_alias)}.{quote_ident(pc)}"
+                for pc, tc in zip(inc.parent_cols, inc.through_parent_cols, strict=True)
             ]
-        )
-        if inc.where_expr is not None:
-            p_parts.append(inc.where_expr)
-        where_sql = writer.render_conjunction(p_parts) or "true"
-        q_from = f"{th_sql} JOIN {child_sql} ON {c_cond or 'true'}"
-        return format_exists_probe(q_from, where_sql)
-    conds: list[str | ExprBase]
-    if inc.on_expr is not None:
-        conds = [inc.on_expr]
-    else:
-        conds = [
-            f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
-            for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
-        ]
-    if inc.where_expr is not None:
-        conds.append(inc.where_expr)
-    return format_exists_probe(child_sql, writer.render_conjunction(conds) or "true")
+            c_cond = writer.render_conjunction(
+                [
+                    f"{quote_ident(c_alias)}.{quote_ident(cc)} = "
+                    f"{quote_ident(th_alias)}.{quote_ident(tc)}"
+                    for tc, cc in zip(inc.through_child_cols, inc.through_target_cols, strict=True)
+                ]
+            )
+            append_target_filters(inc.target, inc.where_expr, p_parts, unfiltered=writer.unfiltered)
+            where_sql = writer.render_conjunction(p_parts) or "true"
+            q_from = f"{th_sql} JOIN {child_sql} ON {c_cond or 'true'}"
+            return format_exists_probe(q_from, where_sql)
+        conds: list[str | ExprBase | ExprNode]
+        if inc.on_expr is not None:
+            conds = [inc.on_expr]
+        else:
+            conds = [
+                f"{quote_ident(c_alias)}.{quote_ident(cc)} = "
+                f"{quote_ident(p_alias)}.{quote_ident(pc)}"
+                for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
+            ]
+        append_target_filters(inc.target, inc.where_expr, conds, unfiltered=writer.unfiltered)
+        return format_exists_probe(child_sql, writer.render_conjunction(conds) or "true")
 
 
 def _extend_from_for_child_include(
     base_from: str, inc: IncludeSpec, parent_alias: str, writer: SqlWriter
 ) -> str:
-    child_sql = writer.format_table_ref(inc.target)
-    p_alias = inc.parent_alias or parent_alias
-    c_alias = source_alias_name(inc.target)
-    if inc.through is not None:
-        th_sql = writer.format_table_ref(inc.through)
-        th_alias = source_alias_name(inc.through)
-        p_cond = (
-            writer.render_conjunction(
-                [
-                    f"{quote_ident(th_alias)}.{quote_ident(tc)} = "
-                    f"{quote_ident(p_alias)}.{quote_ident(pc)}"
-                    for pc, tc in zip(inc.parent_cols, inc.through_parent_cols, strict=True)
-                ]
+    with writer.scope(qualify_cols=True):
+        child_sql = writer.format_table_ref(inc.target)
+        p_alias = inc.parent_alias or parent_alias
+        c_alias = source_alias_name(inc.target)
+        if inc.through is not None:
+            th_sql = writer.format_table_ref(inc.through)
+            th_alias = source_alias_name(inc.through)
+            p_cond = (
+                writer.render_conjunction(
+                    [
+                        f"{quote_ident(th_alias)}.{quote_ident(tc)} = "
+                        f"{quote_ident(p_alias)}.{quote_ident(pc)}"
+                        for pc, tc in zip(inc.parent_cols, inc.through_parent_cols, strict=True)
+                    ]
+                )
+                or "true"
             )
-            or "true"
-        )
-        c_conds: list[str | ExprBase] = [
-            f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(th_alias)}.{quote_ident(tc)}"
-            for tc, cc in zip(inc.through_child_cols, inc.through_target_cols, strict=True)
-        ]
-        if inc.where_expr is not None:
-            c_conds.append(inc.where_expr)
-        return (
-            f"{base_from}\nJOIN {th_sql} ON {p_cond}\n"
-            f"JOIN {child_sql} ON {writer.render_conjunction(c_conds) or 'true'}"
-        )
-    conds: list[str | ExprBase]
-    if inc.on_expr is not None:
-        conds = [inc.on_expr]
-    else:
-        conds = [
-            f"{quote_ident(c_alias)}.{quote_ident(cc)} = {quote_ident(p_alias)}.{quote_ident(pc)}"
-            for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
-        ]
-    if inc.where_expr is not None:
-        conds.append(inc.where_expr)
-    return f"{base_from}\nJOIN {child_sql} ON {writer.render_conjunction(conds) or 'true'}"
+            c_conds: list[str | ExprBase | ExprNode] = [
+                f"{quote_ident(c_alias)}.{quote_ident(cc)} = "
+                f"{quote_ident(th_alias)}.{quote_ident(tc)}"
+                for tc, cc in zip(inc.through_child_cols, inc.through_target_cols, strict=True)
+            ]
+            append_target_filters(inc.target, inc.where_expr, c_conds, unfiltered=writer.unfiltered)
+            return (
+                f"{base_from}\nJOIN {th_sql} ON {p_cond}\n"
+                f"JOIN {child_sql} ON {writer.render_conjunction(c_conds) or 'true'}"
+            )
+        conds: list[str | ExprBase | ExprNode]
+        if inc.on_expr is not None:
+            conds = [inc.on_expr]
+        else:
+            conds = [
+                f"{quote_ident(c_alias)}.{quote_ident(cc)} = "
+                f"{quote_ident(p_alias)}.{quote_ident(pc)}"
+                for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
+            ]
+        append_target_filters(inc.target, inc.where_expr, conds, unfiltered=writer.unfiltered)
+        return f"{base_from}\nJOIN {child_sql} ON {writer.render_conjunction(conds) or 'true'}"
 
 
 def _emit_include_probe(

@@ -12,9 +12,9 @@ from pgdorm.query._ast import (
 )
 from pgdorm.query._clauses import NestedIncludeSlot, quote_ident
 from pgdorm.query._compile._compile_includes import (
-    _append_target_filters,
     _equi_include_from_and_keys,
     _temporal_from_ref,
+    append_target_filters,
     collect_col_refs,
     order_spec_suffix,
     packed_record_item,
@@ -136,7 +136,7 @@ def _render_on_rows_body(
     wheres: list[str | ExprBase | ExprNode] = [
         remap_on_node(inc.on_expr.node, parent_cte, parent_col_map)
     ]
-    _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
+    append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
     sub_projs = ", ".join(f"{expr} AS {alias}" for expr, alias in target_selects)
     sub_lines = [
         f"SELECT {sub_projs}",
@@ -176,7 +176,7 @@ def _render_limit_rows_body(
     wheres: list[str | ExprBase | ExprNode] = [
         f"{kc} = _kp._pk{i}" for i, kc in enumerate(key_cols)
     ]
-    _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
+    append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
     order_s = ", ".join(writer.write_order_spec(o) for o in inc.order_by)
     assert inc.limit is not None
     lim_ph = writer.bind_value(inc.limit, "int8")
@@ -234,7 +234,7 @@ def _render_equi_rows_body(
                 t"  FROM {Sql(p_q)}\n))"
             )
         ]
-    _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
+    append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
     where_sql = writer.render_conjunction(wheres)
     sel_parts = [
         *(f"{kc} AS _pk{i}" for i, kc in enumerate(key_cols)),

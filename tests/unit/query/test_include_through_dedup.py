@@ -190,3 +190,67 @@ def test_distinct_lateral_fallback_supports_through_on_limit_and_seek_before() -
     assert ") AS _pgd_seek\nORDER BY _pgd_seek._c0 ASC" in sql_seek
     assert "ORDER BY dormitory.code DESC\n  LIMIT $" in sql_seek
     assert "room.dormitory_id = dormitory.dormitory_id" in sql_seek
+
+
+def test_include_children_coverage_probes_qualify_cols_and_apply_sti_and_default_filter() -> None:
+    from pgdorm.testing import inspect_coverage
+    from tests.test_support.dorm import CardPayment, Dormitory, RoomFixture
+    from tests.test_support.model_fixtures import SoftDeleteNote
+
+    @dataclass(frozen=True, slots=True)
+    class _RoomWithFixtures:
+        room_id: int
+        fixtures: list[RoomFixture]
+
+    @dataclass(frozen=True, slots=True)
+    class _BookingNestedCov:
+        booking_id: int
+        rooms: list[_RoomWithFixtures]
+        cards: list[CardPayment]
+
+    @dataclass(frozen=True, slots=True)
+    class _DormNotesCov:
+        dormitory_id: int
+        notes: list[SoftDeleteNote]
+
+    q_nested = (
+        pgd.select(Booking)
+        .columns(Booking.booking_id)
+        .include(
+            pgd.include(
+                Room,
+                through=RoomAssignment,
+                alias="rooms",
+                where=Room.room_id > 0,
+            ).include(pgd.include(RoomFixture, alias="fixtures")),
+            pgd.include(CardPayment, alias="cards"),
+        )
+        .into(_BookingNestedCov)
+    )
+    probe_nested = inspect_coverage(q_nested).probe_sql
+    assert probe_nested is not None
+    # Shared `room_id` in `through=` + `where=` is table-qualified in 1-level & 2-level probes.
+    assert "room.room_id > $1" in probe_nested
+    assert "room.room_id > $2" in probe_nested
+    # STI discriminator is enforced on CardPayment shadow EXISTS probe.
+    assert "payment.payment_method_type_id = $3" in probe_nested
+
+    q_notes = (
+        pgd.select(Dormitory)
+        .columns(Dormitory.dormitory_id)
+        .include(
+            pgd.include(
+                SoftDeleteNote,
+                alias="notes",
+                on=SoftDeleteNote.soft_delete_note_id == Dormitory.dormitory_id,
+            )
+        )
+        .into(_DormNotesCov)
+    )
+    probe_filtered = inspect_coverage(q_notes).probe_sql
+    assert probe_filtered is not None
+    assert "soft_delete_note.deleted_at IS NULL" in probe_filtered
+
+    probe_unfiltered = inspect_coverage(q_notes.unfiltered(reason="audit shadow probe")).probe_sql
+    assert probe_unfiltered is not None
+    assert "deleted_at IS NULL" not in probe_unfiltered
