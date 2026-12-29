@@ -34,10 +34,11 @@ from pgdorm.model._expr._ast import SupportsExprNode as SupportsExprNode
 from pgdorm.model._expr._ast import TupleNode as TupleNode
 from pgdorm.model._expr._ast import UnaryOpNode as UnaryOpNode
 from pgdorm.model._expr._ast import WindowNode as WindowNode
-from pgdorm.model._expr._builders import _NowExpr as _NowExpr
+from pgdorm.model._expr._builders import _DefaultExpr as _DefaultExpr
 from pgdorm.model._expr._builders import and_ as and_
 from pgdorm.model._expr._builders import build_func_expr as build_func_expr
 from pgdorm.model._expr._builders import cast as cast
+from pgdorm.model._expr._builders import current_date as current_date
 from pgdorm.model._expr._builders import extract as extract
 from pgdorm.model._expr._builders import func as func
 from pgdorm.model._expr._builders import lit as lit
@@ -46,6 +47,8 @@ from pgdorm.model._expr._builders import or_ as or_
 from pgdorm.model._expr._builders import param as param
 from pgdorm.model._expr._builders import setting as setting
 from pgdorm.model._expr._builders import tuple_ as tuple_
+from pgdorm.model._expr._builders import uuidv4 as uuidv4
+from pgdorm.model._expr._builders import uuidv7 as uuidv7
 from pgdorm.model._expr._builtins import BuiltinFunc as BuiltinFunc
 from pgdorm.model._expr._builtins import builtin_functions as builtin_functions
 from pgdorm.model._expr._builtins import deceptive_stable_builtins as deceptive_stable_builtins
@@ -62,12 +65,9 @@ from pgdorm.model._expr._defaults import UNSET as UNSET
 from pgdorm.model._expr._defaults import ServerDefault as ServerDefault
 from pgdorm.model._expr._defaults import UnsetType as UnsetType
 from pgdorm.model._expr._defaults import _FieldSpec as _FieldSpec
-from pgdorm.model._expr._defaults import current_date as current_date
 from pgdorm.model._expr._defaults import finalize_field_defaults as finalize_field_defaults
 from pgdorm.model._expr._defaults import new_uuidv7 as new_uuidv7
 from pgdorm.model._expr._defaults import scalar_default_sql as scalar_default_sql
-from pgdorm.model._expr._defaults import uuidv4 as uuidv4
-from pgdorm.model._expr._defaults import uuidv7 as uuidv7
 from pgdorm.model._expr._errors import EmptyPatchError as EmptyPatchError
 from pgdorm.model._expr._errors import MultipleResultsError as MultipleResultsError
 from pgdorm.model._expr._errors import NoResultError as NoResultError
@@ -144,6 +144,7 @@ from pgdorm.model._expr._op_specs import NON_ASSOC_BINOPS as NON_ASSOC_BINOPS
 from pgdorm.model._expr._op_specs import OP_SPECS as OP_SPECS
 from pgdorm.model._expr._op_specs import OpSpec as OpSpec
 from pgdorm.model._expr._op_specs import Prec as Prec
+from pgdorm.model._expr._op_specs import is_string_pg_type as is_string_pg_type
 from pgdorm.model._expr._pg_markers import BigInt as BigInt
 from pgdorm.model._expr._pg_markers import Cidr as Cidr
 from pgdorm.model._expr._pg_markers import Collate as Collate

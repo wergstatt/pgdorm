@@ -223,3 +223,67 @@ def test_prepare_copy_in_validation_extraction_and_read_only_surface() -> None:
     # All-default rows with zero populated columns fail fast.
     with pytest.raises(pgd.errors.QueryBuildError, match="requires at least one populated column"):
         prepare_copy_in(ExplicitNoneFilterTable, [ExplicitNoneFilterTable()], by_name=False)
+
+
+def test_temp_identity_pk_copy_in_and_stage_consistency() -> None:
+    from dataclasses import dataclass
+
+    from pgdorm.query._internal import compile_stage_batch
+    from tests.test_support.external_fk_fixtures import TempTreeNode
+
+    @dataclass(frozen=True, slots=True)
+    class _TreeDto:
+        parent_id: int
+        node_id: int | None = None
+
+    # Omitted PKs: node_id excluded from COPY IN and stage INSERT
+    p_omit = prepare_copy_in(TempTreeNode, [TempTreeNode(parent_id=1), TempTreeNode(parent_id=2)])
+    assert p_omit is not None
+    assert p_omit.columns == ("parent_id",)
+    s_omit = compile_stage_batch(
+        TempTreeNode, [TempTreeNode(parent_id=1), TempTreeNode(parent_id=2)]
+    )
+    assert "(parent_id)" in s_omit[1].sql
+    assert "node_id" not in s_omit[1].sql
+
+    # Explicit PKs: node_id included in COPY IN and stage INSERT
+    p_exp = prepare_copy_in(
+        TempTreeNode,
+        [TempTreeNode(node_id=10, parent_id=1), TempTreeNode(node_id=20, parent_id=2)],
+    )
+    assert p_exp is not None
+    assert p_exp.columns == ("node_id", "parent_id")
+    s_exp = compile_stage_batch(
+        TempTreeNode,
+        [TempTreeNode(node_id=10, parent_id=1), TempTreeNode(node_id=20, parent_id=2)],
+    )
+    assert "(node_id, parent_id)" in s_exp[1].sql
+
+    # Create rows with consistent PKs pass stage consistency check
+    s_creates = compile_stage_batch(
+        TempTreeNode,
+        [pgd.Create(TempTreeNode, parent_id=1), pgd.Create(TempTreeNode, parent_id=2)],
+    )
+    assert "(parent_id)" in s_creates[1].sql
+
+    # Mixed rows (with and without PK) raise QueryBuildError in copy_in and stage
+    mixed_tbl = [TempTreeNode(parent_id=1), TempTreeNode(node_id=42, parent_id=2)]
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot mix omitted server-default"):
+        prepare_copy_in(TempTreeNode, mixed_tbl)
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot mix rows with and without"):
+        compile_stage_batch(TempTreeNode, mixed_tbl)
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot mix rows with and without"):
+        compile_stage_batch(
+            TempTreeNode,
+            [
+                pgd.Create(TempTreeNode, parent_id=1),
+                TempTreeNode(node_id=42, parent_id=2),
+            ],
+        )
+
+    # Homogeneous DTO rows with all-None identity PK omit node_id; mixed None/int raises
+    dto_omit = prepare_copy_in(TempTreeNode, [_TreeDto(parent_id=1), _TreeDto(parent_id=2)])
+    assert dto_omit is not None
+    assert dto_omit.columns == ("parent_id",)
+    with pytest.raises(pgd.errors.QueryBuildError, match="Cannot mix omitted and explicit"):
+        prepare_copy_in(TempTreeNode, [_TreeDto(parent_id=1), _TreeDto(node_id=42, parent_id=2)])

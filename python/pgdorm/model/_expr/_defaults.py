@@ -7,7 +7,8 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from functools import singledispatch
-from uuid import UUID, uuid4, uuid7
+from typing import Protocol
+from uuid import UUID, uuid7
 
 from pgdorm.enums import GeneratedMode, OnDelete, PartitionStrategy, UniqueNulls
 from pgdorm.model._expr._errors import SchemaLintError
@@ -103,22 +104,11 @@ class ServerDefault:
 new_uuidv7 = uuid7
 
 
-def current_date() -> ServerDefault:
-    return ServerDefault(sql="CURRENT_DATE")
-
-
-def uuidv4(*, client_generated: bool = False) -> ServerDefault:
-    return ServerDefault(
-        sql="gen_random_uuid()",
-        client_factory=uuid4 if client_generated else None,
-    )
-
-
-def uuidv7(*, client_generated: bool = False) -> ServerDefault:
-    return ServerDefault(
-        sql="uuidv7()",
-        client_factory=uuid7 if client_generated else None,
-    )
+class _ServerDefaultLike(Protocol):
+    @property
+    def sql(self) -> str | None: ...
+    @property
+    def client_factory(self) -> Callable[[], object] | None: ...
 
 
 @singledispatch
@@ -278,7 +268,7 @@ def _make_list_copy_factory(items: list[object]) -> Callable[[], list[object]]:
     return lambda: list(frozen)
 
 
-def _finalize_server_default(spec: _FieldSpec, val: ServerDefault) -> _FieldSpec:
+def _finalize_server_default(spec: _FieldSpec, val: _ServerDefaultLike) -> _FieldSpec:
     if spec.default_factory is not None and val.client_factory is not None:
         raise SchemaLintError(
             "Cannot combine ServerDefault(client_factory=...) with default_factory=..."

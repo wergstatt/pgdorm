@@ -17,10 +17,8 @@ from pgdorm.model import (
     PgType,
     QueryBuildError,
     Table,
-    TableAlias,
     TableInfo,
     TypeTable,
-    TypeTableAlias,
     UnsetType,
     coerce_bool_predicate,
 )
@@ -381,7 +379,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
     @overload
     def using[SrcT](self, source: ReadQuery[SrcT]) -> Merge[T, SrcT]: ...
     @overload
-    def using(self, source: TableAlias | TypeTableAlias | AnyCte) -> Merge[T, object]: ...
+    def using(self, source: AnyCte) -> Merge[T, object]: ...
     def using[SrcT](self, source: MergeSource) -> Merge[T, SrcT]:
         if isinstance(
             source, (Cte, WriteCte, RecursiveCte, CteRef, ReadQuery)

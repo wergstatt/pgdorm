@@ -153,3 +153,77 @@ class ValidatedGuest(pgd.Table, schema="ext"):
         default="ok"
     )
     labels: pgd.Col[list[Annotated[str, StringConstraints(min_length=2)]]] = pgd.col(default=[])
+
+
+class StiKindType(pgd.TypeTable, schema="ext"):
+    K1 = 1
+    K2 = 2
+    K3 = 3
+    K4 = 4
+    K5 = 5
+
+
+class StiVariantCheckMixin(pgd.Table, abstract=True):
+    mixin_score: pgd.Col[int]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (pgd.Check(cls.mixin_score >= 0),)
+
+
+class StiRootOne(pgd.Table, schema="ext"):
+    sti_root_one_id: pgd.Col[int] = pgd.pk()
+    sti_kind_type_id: pgd.Col[StiKindType] = pgd.discriminator(StiKindType)
+    code: pgd.Col[str]
+    rank: pgd.Col[int] = pgd.col(default=0)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (
+            pgd.Unique(cls.code),
+            pgd.Index(cls.rank),
+            pgd.Check(cls.rank >= 0),
+        )
+
+
+class StiOneV1(StiRootOne, variant=StiKindType.K1):
+    pass
+
+
+class StiRootFive(pgd.Table, schema="ext"):
+    sti_root_five_id: pgd.Col[int] = pgd.pk()
+    sti_kind_type_id: pgd.Col[StiKindType] = pgd.discriminator(StiKindType)
+    code: pgd.Col[str]
+    rank: pgd.Col[int] = pgd.col(default=0)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (
+            pgd.Unique(cls.code),
+            pgd.Index(cls.rank),
+            pgd.Check(cls.rank >= 0),
+        )
+
+
+class StiFiveV1(StiRootFive, variant=StiKindType.K1):
+    pass
+
+
+class StiFiveV2(StiRootFive, variant=StiKindType.K2):
+    extra_val: pgd.Col[int]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (*super().__constraints__(), pgd.Check(cls.extra_val > 0))
+
+
+class StiFiveV3(StiRootFive, StiVariantCheckMixin, variant=StiKindType.K3):
+    pass
+
+
+class StiFiveV4(StiRootFive, variant=StiKindType.K4):
+    pass
+
+
+class StiFiveV5(StiRootFive, variant=StiKindType.K5):
+    pass

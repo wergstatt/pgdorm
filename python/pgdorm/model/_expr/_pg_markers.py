@@ -12,9 +12,10 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Annotated
+from typing import Annotated, NewType, TypeAliasType, get_origin
 from uuid import UUID
 
+from pgdorm._compat import TypeForm
 from pgdorm.model._expr._builtins import validate_json_safe_operator
 from pgdorm.model._expr._errors import SchemaLintError
 from pgdorm.model._expr._geom import Box, Point
@@ -135,22 +136,28 @@ class InfixOpBase:
     extension: Extension | None
 
 
+def _is_valid_type_form(val: object) -> bool:
+    return isinstance(val, (type, NewType, TypeAliasType)) or get_origin(val) is not None
+
+
 class InfixOp[R](InfixOpBase):
     """Typed custom PostgreSQL infix operator (e.g. `<->` vector distance)."""
 
     __slots__ = ("returns",)
-    returns: type[R]
+    returns: TypeForm[R]
 
     def __init__(
         self,
         symbol: str,
         *,
-        returns: type[R],
+        returns: TypeForm[R],
         extension: Extension | None = None,
     ) -> None:
         self.symbol = validate_json_safe_operator(validate_pg_operator(symbol))
-        if not isinstance(returns, type):
-            raise TypeError(f"InfixOp returns= must be a Python type, got {returns!r}")
+        if not _is_valid_type_form(returns):
+            raise TypeError(
+                f"InfixOp returns= must be a Python type or type annotation, got {returns!r}"
+            )
         self.returns = returns
         self.extension = _check_ext(extension, "InfixOp")
 

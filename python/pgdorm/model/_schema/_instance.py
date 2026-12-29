@@ -1,7 +1,7 @@
 """Slotted `Table` instance lifecycle helpers (`__init__`, `__replace__`) and `TableAlias`."""
 
 from dataclasses import replace
-from typing import Protocol
+from typing import Never, Protocol, cast
 
 from pgdorm.model._expr import UNSET
 from pgdorm.model._fields import ColBase
@@ -59,6 +59,18 @@ class TableAlias:
         if name in self.__pg_columns__:
             return self.__pg_columns__[name]
         raise AttributeError(f"TableAlias({self.__pg_alias__!r}) has no column {name!r}")
+
+    def __call__(self, *args: Never, **kwargs: Never) -> Never:
+        del args, kwargs
+        raise TypeError(
+            f"Cannot instantiate TableAlias {self.__pg_alias__!r} directly; "
+            f"instantiate {self.__pg_table_cls__.__name__}(...) instead."
+        )
+
+
+def as_aliased_type[T](alias_obj: object, _cls: type[T]) -> type[T]:
+    # typing-boundary: TableAlias/TypeTableAlias exposes the same Col[T] descriptors as cls
+    return cast("type[T]", alias_obj)
 
 
 def _instance_col_order(meta: TableInfo) -> tuple[str, ...]:

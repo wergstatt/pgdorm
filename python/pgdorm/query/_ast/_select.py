@@ -566,7 +566,7 @@ _SelT = TypeVar("_SelT")
 
 
 def select(  # noqa: UP047
-    source: type[_SelT] | TableAlias | TypeTableAlias | AnyCte | UnnestSource | FuncSource,
+    source: type[_SelT] | AnyCte | UnnestSource | FuncSource,
     *extra: object,
 ) -> Select[_SelT]:
     """Start a typed `SELECT` query from a Table, TypeTable, alias, CTE, or table function."""

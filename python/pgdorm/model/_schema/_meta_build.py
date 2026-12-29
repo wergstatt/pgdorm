@@ -595,6 +595,23 @@ def finalize_concrete_table(
     set_table_meta(cls, replace(table_info(cls), field_specs={}), ("field_specs",))
 
 
+def _reject_sti_variant_hooks(cls: type[object], root: type[object]) -> None:
+    root_mro = frozenset(root.__mro__)
+    for base in cls.__mro__:
+        if base in root_mro:
+            continue
+        if base.__dict__.get("__policies__") is not None:
+            raise SchemaLintError(
+                f"STI variant {cls.__name__} cannot define `__policies__`; "
+                f"declare RLS policies on STI root {root.__name__} instead."
+            )
+        if base.__dict__.get("__generated__") is not None:
+            raise SchemaLintError(
+                f"STI variant {cls.__name__} cannot define `__generated__`; "
+                f"declare generated columns on STI root {root.__name__} instead."
+            )
+
+
 def finalize_sti_variant(
     cls: type[object],
     own_anns: dict[str, object],
@@ -619,6 +636,7 @@ def finalize_sti_variant(
     validate_sti_variant_setup(
         cls.__name__, root, opts.variant, opts.rls, raw_gen, raw_stamps, raw_def_sql
     )
+    _reject_sti_variant_hooks(cls, root)
 
     set_table_meta(
         cls,

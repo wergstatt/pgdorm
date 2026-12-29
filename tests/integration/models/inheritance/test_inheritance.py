@@ -310,3 +310,62 @@ async def test_sti_variant_uniques_and_checks_bind_only_their_own_rows(pg_db: Te
             pgd.insert(RoomKeyToken).values(RoomKeyToken(serial=f"K-{floor}", floor=floor))
         )
     assert len(await pg_db.all(pgd.select(RoomKeyToken))) == 2
+
+
+@pytest.mark.integration
+async def test_sti_root_unique_and_super_constraints_dedup_live(pg_db: TestDB) -> None:
+    from tests.test_support.model_schema_fixtures import (
+        StiFiveV1,
+        StiFiveV2,
+        StiFiveV3,
+        StiFiveV4,
+        StiFiveV5,
+        StiKindType,
+        StiOneV1,
+        StiRootFive,
+        StiRootOne,
+    )
+
+    tables = (
+        StiKindType,
+        StiRootOne,
+        StiOneV1,
+        StiRootFive,
+        StiFiveV1,
+        StiFiveV2,
+        StiFiveV3,
+        StiFiveV4,
+        StiFiveV5,
+    )
+    await pg_db.create_all(*tables)
+    plan = await pgdm.plan_migration(pg_db, tables, schema="ext")
+    assert plan.ops == ()
+
+    snap = await pgdm.introspect_schema(pg_db, schema="ext")
+    t_one = snap.tables["sti_root_one"]
+    t_five = snap.tables["sti_root_five"]
+    # Root's Unique(code) and Index(rank) are NOT duplicated per variant
+    assert [u.columns for u in t_one.unique_constraints] == [("code",)]
+    assert [u.columns for u in t_five.unique_constraints] == [("code",)]
+    assert sorted(ix.columns for ix in t_one.indexes) == [
+        ("rank",),
+        ("sti_kind_type_id",),
+    ]
+    assert sorted(ix.columns for ix in t_five.indexes) == [
+        ("rank",),
+        ("sti_kind_type_id",),
+    ]
+
+    # Root Unique(code) enforces cross-variant uniqueness; V2's extra_val check still fires
+    await pg_db.execute(pgd.insert(StiFiveV1).values(StiFiveV1(code="DUP-1", rank=1)))
+    with pytest.raises(pgd.errors.UniqueViolationError):
+        await pg_db.execute(
+            pgd.insert(StiFiveV2).values(StiFiveV2(code="DUP-1", rank=2, extra_val=5))
+        )
+    with pytest.raises(pgd.errors.CheckViolationError):
+        await pg_db.execute(
+            pgd.insert(StiFiveV2).values(StiFiveV2(code="OK-2", rank=2, extra_val=0))
+        )
+    await pg_db.execute(pgd.insert(StiFiveV2).values(StiFiveV2(code="OK-2", rank=2, extra_val=5)))
+    await pg_db.execute(pgd.insert(StiFiveV3).values(StiFiveV3(code="OK-3", rank=3, mixin_score=7)))
+    assert len(await pg_db.all(pgd.select(StiRootFive))) == 3

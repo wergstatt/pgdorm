@@ -273,6 +273,41 @@ def _stage_index_ddls(tname: str, index_on: Sequence[object]) -> list[CompiledQu
     return out
 
 
+def _check_stage_pk_consistency(
+    table: type[Table],
+    rows: Sequence[object],
+    *,
+    by_name: bool,
+    exclude: Sequence[ColBase | str] | None,
+) -> None:
+    if by_name or len(rows) < 2:
+        return
+    meta = table.__pg_meta__
+    excl = tuple(c.name if isinstance(c, ColBase) else str(c) for c in (exclude or ()))
+    excl_set = set(excl)
+    id_pks = [c for c in meta.pk_order if c not in excl_set and meta.columns[c].identity]
+    if not id_pks:
+        return
+    first = rows[0]
+    if isinstance(first, Table) and type(first) is table:
+        mask0 = first._pg_supplied_mask
+        if all(
+            isinstance(r, Table) and type(r) is table and r._pg_supplied_mask == mask0 for r in rows
+        ):
+            return
+    extracted = [
+        extract_row_dict(table, r, by_name=False, exclude=excl, overrides=()) for r in rows
+    ]
+    for cname in id_pks:
+        has_present = any(cname in d for d, _ in extracted)
+        has_missing = any(cname not in d for d, _ in extracted)
+        if has_present and has_missing:
+            raise QueryBuildError(
+                f"stage() cannot mix rows with and without identity primary key '{cname}' "
+                f"on {table.__name__}"
+            )
+
+
 def compile_stage_batch(
     table: type[Table],
     rows: Sequence[object],
@@ -307,6 +342,7 @@ def compile_stage_batch(
     if rows:
         eff_by_name = by_name or opts.by_name
         eff_exclude = exclude if exclude is not None else opts.exclude
+        _check_stage_pk_consistency(table, rows, by_name=eff_by_name, exclude=eff_exclude)
         batch.append(
             compile_statement(insert_many(table, rows, by_name=eff_by_name, exclude=eff_exclude))
         )

@@ -1,7 +1,7 @@
 """`Table` metaclass (`@dataclass_transform`) and `@disjoint_base` slotted base class."""
 
 from collections.abc import Callable
-from typing import ClassVar, Self, dataclass_transform, overload
+from typing import ClassVar, Self, dataclass_transform
 
 from pgdorm._compat import disjoint_base
 from pgdorm.enums import OnCommit
@@ -42,6 +42,7 @@ from pgdorm.model._rules import (
 )
 from pgdorm.model._schema._instance import (
     TableAlias,
+    as_aliased_type,
     eq_table_instance,
     init_table_instance,
     replace_table_instance,
@@ -235,10 +236,10 @@ class Table(metaclass=TableMeta):
         return repr_table_instance(self)
 
     @classmethod
-    def alias(cls, name: str) -> TableAlias:
+    def alias(cls, name: str) -> type[Self]:
         if not isinstance(name, str) or not name.strip():
             raise ValueError("Table alias must be a non-empty string.")
-        return TableAlias(cls, name)
+        return as_aliased_type(TableAlias(cls, name), cls)
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:
@@ -283,11 +284,7 @@ def _update_table_masks(instance: object, bit: int) -> None:
 ColBase._mask_updater = staticmethod(_update_table_masks)
 
 
-@overload
-def alias(table: type[Table], name: str) -> TableAlias: ...
-@overload
-def alias(table: type[TypeTable], name: str) -> TypeTableAlias: ...
-def alias(table: AnyTable, name: str) -> TableAlias | TypeTableAlias:
+def alias[T: Table | TypeTable](table: type[T], name: str) -> type[T]:
     """Create a `TableAlias` or `TypeTableAlias` even when a table declares an `alias` column."""
     meta = try_table_info(table)
     if meta is None or (not meta.is_table and not meta.is_type_table):
@@ -298,5 +295,5 @@ def alias(table: AnyTable, name: str) -> TableAlias | TypeTableAlias:
         raise ValueError("Table alias must be a non-empty string.")
     if meta.is_type_table:
         assert issubclass(table, TypeTable)
-        return TypeTableAlias(table, name)
-    return TableAlias(table, name)
+        return as_aliased_type(TypeTableAlias(table, name), table)
+    return as_aliased_type(TableAlias(table, name), table)

@@ -21,13 +21,22 @@ from pgdorm.model import (
     ParamNode,
     ParamRef,
     QueryBuildError,
+    ServerDefault,
     TableInfo,
     UntypedParamRef,
     coerce_bool_predicate,
+    is_range_pg_type,
+    is_string_pg_type,
 )
 
 
 def _to_node(val: object, *, pg_type: str | None = None) -> ExprNode:
+    if isinstance(val, ServerDefault):
+        raise TypeError(
+            "ServerDefault is only valid as a column DEFAULT (e.g. pgd.col(default=...)); "
+            "use a SQL Expr (such as pgd.fn.now(), pgd.fn.current_date(), or pgd.func(...)) "
+            "inside queries."
+        )
     if isinstance(val, ExprBase):
         return val.node
     if isinstance(val, ParamRef):
@@ -389,12 +398,27 @@ def nth_value[T](expr: Expr[T], n: int | Expr[int] | ParamRef[int]) -> Expr[T | 
     )
 
 
+def _validate_case_fold_expr(fn_name: str, expr: ExprBase) -> None:
+    if not isinstance(expr, ExprBase):
+        raise TypeError(f"fn.{fn_name}() expects a text Expr or Col, got {type(expr).__name__}")
+    pg_t = _expr_pg_type(expr)
+    if pg_t is None or is_string_pg_type(pg_t):
+        return
+    if is_range_pg_type(pg_t):
+        raise TypeError(
+            f"fn.{fn_name}() is for PostgreSQL text case-folding, not range/multirange "
+            f"type {pg_t!r}; use expr.{fn_name}_bound() to extract range bounds."
+        )
+    raise TypeError(f"fn.{fn_name}() requires a text/string expression, got {pg_t!r}.")
+
+
 @overload
 def lower(expr: Expr[str]) -> Expr[str]: ...
 @overload
 def lower(expr: Expr[str | None]) -> Expr[str | None]: ...
 def lower(expr: ExprBase) -> Expr[str] | Expr[str | None]:
     """SQL `lower(text)` string normalization function."""
+    _validate_case_fold_expr("lower", expr)
     return Expr(FuncNode(name="lower", args=(expr.node,)), pg_type="text")
 
 
@@ -404,6 +428,7 @@ def upper(expr: Expr[str]) -> Expr[str]: ...
 def upper(expr: Expr[str | None]) -> Expr[str | None]: ...
 def upper(expr: ExprBase) -> Expr[str] | Expr[str | None]:
     """SQL `upper(text)` string normalization function."""
+    _validate_case_fold_expr("upper", expr)
     return Expr(FuncNode(name="upper", args=(expr.node,)), pg_type="text")
 
 

@@ -1,6 +1,7 @@
 """Unit tests for Table namespace, mixin, identifier-length, and uniqueness lint guardrails."""
 
 import annotationlib
+from typing import Any
 
 import pytest
 
@@ -336,23 +337,35 @@ def test_top_level_alias_supports_shadowed_alias_column_and_system_cols_rejected
 
     # Top-level pgd.alias works on tables shadowing Table.alias(), regular Tables, and TypeTables
     other = pgd.alias(ModelAlias, "other")
-    assert other.alias_name == "other"
+    other_raw: Any = other
+    assert isinstance(other_raw, pgd.model.TableAlias)
+    assert other_raw.alias_name == "other"
     assert other.alias.name == "alias"
     assert other.alias.table_alias == "other"
 
-    g_alias = pgd.alias(Guest, "g2")
+    g_alias: Any = pgd.alias(Guest, "g2")
+    assert isinstance(g_alias, pgd.model.TableAlias)
     assert g_alias.alias_name == "g2"
-    assert Guest.alias("g3").alias_name == "g3"
+    g3_alias: Any = Guest.alias("g3")
+    assert isinstance(g3_alias, pgd.model.TableAlias)
+    assert g3_alias.alias_name == "g3"
 
-    st_alias = pgd.alias(SpeciesType, "st")
+    st_alias: Any = pgd.alias(SpeciesType, "st")
+    assert isinstance(st_alias, pgd.model.TypeTableAlias)
     assert st_alias.alias_name == "st"
+
+    # Calling TableAlias / TypeTableAlias directly raises a clear TypeError
+    with pytest.raises(TypeError, match=r"Cannot instantiate TableAlias 'other'.*ModelAlias"):
+        other(alias="nope", target_version=1)
+    with pytest.raises(TypeError, match=r"Cannot instantiate TypeTableAlias 'st'.*SpeciesType"):
+        pgd.alias(SpeciesType, "st")(1)
 
     # Calling the shadowed ModelAlias.alias("other") explains pgd.alias(...)
     with pytest.raises(TypeError, match=r"ModelAlias\.alias.*shadows.*pgd\.alias\(ModelAlias"):
         ModelAlias.alias("other")  # ty: ignore[not-callable]
 
     with pytest.raises(TypeError, match=r"pgd\.alias\(\) expects a Table or TypeTable"):
-        pgd.alias(int, "bad")  # ty: ignore[no-matching-overload]
+        pgd.alias(int, "bad")  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(TypeError, match="Cannot alias abstract"):
         pgd.alias(pgd.Table, "bad")

@@ -4,7 +4,7 @@ import math
 from collections.abc import Callable
 from datetime import timedelta
 from types import TracebackType
-from typing import Self, cast
+from typing import Self
 
 from pgdorm.runtime._primitives import (
     Channel,
@@ -82,18 +82,15 @@ class _ListenContext[T = str]:
     def __init__(
         self,
         engine: PoolEngine,
-        channel: Channel[object],
-        extra_channels: tuple[Channel[object], ...],
+        channel: Channel[T],
+        extra_channels: tuple[Channel[T], ...],
         *,
         auto_reconnect: bool = False,
     ) -> None:
         names, decoders = resolve_listen(channel, extra_channels)
         self._engine = engine
         self._channels = names
-        # typing-boundary: resolve_listen per-channel decoders match _ListenContext[T] payload type
-        self._decoders: dict[str, Callable[[str], T]] = cast(
-            "dict[str, Callable[[str], T]]", decoders
-        )
+        self._decoders: dict[str, Callable[[str], T]] = decoders
         self._auto_reconnect = auto_reconnect
         self._listener: Listener[T] | None = None
 

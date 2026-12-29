@@ -524,7 +524,8 @@ def test_expr_geom_defaults_fields_and_schema_edge_cases() -> None:
     assert jb_m._strip_none_from_target(int) is int
     assert _mod("_rules._ext").required_extensions((Region, Registry(Dormitory), [Room])) == ()
     assert _mod("_rules._policy_resolve")._validate_policy_items("T", iter(())) == []
-    sp_a = Species.alias("sp_a")
+    sp_a: Any = Species.alias("sp_a")
+    assert isinstance(sp_a, pgd.model.TypeTableAlias)
     assert (sp_a.code.table_alias, sp_a.alias_name, sp_a.__name__) == (
         "sp_a",
         "sp_a",
@@ -532,7 +533,9 @@ def test_expr_geom_defaults_fields_and_schema_edge_cases() -> None:
     )
     with pytest.raises(AttributeError):
         _ = sp_a.missing_col
-    assert Guest.alias("g_str").alias_name == "g_str"
+    g_str: Any = Guest.alias("g_str")
+    assert isinstance(g_str, pgd.model.TableAlias)
+    assert g_str.alias_name == "g_str"
     assert Registry(Region, Dormitory).freeze().get("region") is Region
     assert Registry().freeze().schemas(default_schema="app") == ("app",)
     with pytest.raises(AttributeError):

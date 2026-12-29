@@ -4,7 +4,7 @@ import annotationlib
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from enum import EnumType, IntEnum, _EnumDict
-from typing import ClassVar, Self, overload
+from typing import ClassVar, Never, Self, overload
 
 from pgdorm.model._expr import (
     ResolvedType,
@@ -29,6 +29,7 @@ from pgdorm.model._rules import (
     sync_dunder_write,
     try_table_info,
 )
+from pgdorm.model._schema._instance import as_aliased_type
 from pgdorm.model._schema._meta_build import extract_own_annotations
 from pgdorm.model._schema._table_build import validate_ident_byte_len
 
@@ -70,6 +71,13 @@ class TypeTableAlias:
         if name in self.__pg_columns__:
             return self.__pg_columns__[name]
         raise AttributeError(f"TypeTableAlias({self.__pg_alias__!r}) has no attribute {name!r}")
+
+    def __call__(self, *args: Never, **kwargs: Never) -> Never:
+        del args, kwargs
+        raise TypeError(
+            f"Cannot instantiate TypeTableAlias {self.__pg_alias__!r} directly; "
+            f"use {self.__pg_table_cls__.__name__} members instead."
+        )
 
     @property
     def alias_name(self) -> str:
@@ -431,10 +439,10 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
         return type(self).__pg_meta__.codes[int(self.value)]
 
     @classmethod
-    def alias(cls, name: str) -> TypeTableAlias:
+    def alias(cls, name: str) -> type[Self]:
         if not isinstance(name, str) or not name.strip():
             raise ValueError("TypeTable alias must be a non-empty string.")
-        return TypeTableAlias(cls, name)
+        return as_aliased_type(TypeTableAlias(cls, name), cls)
 
     @classmethod
     def __constraints__(cls) -> tuple[TableConstraint, ...]:

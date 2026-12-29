@@ -34,7 +34,7 @@ def test_closed_world_fk_forbids_managed_table_referencing_read_only() -> None:
     assert any(fk.ref_table == "pg_namespace" for fk in PgType.__pg_resolved_fks__)
 
     # Permanent managed Table -> read_only=True via inline pg.fk(...) is rejected
-    with pytest.raises(pgd.errors.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"read_only=True.*pgd\.logical_fk"):
 
         class BadInlineRoFk(pgd.Table, schema="public"):
             bad_inline_ro_fk_id: pgd.Col[int] = pgd.pk()
@@ -43,7 +43,7 @@ def test_closed_world_fk_forbids_managed_table_referencing_read_only() -> None:
             )
 
     # Permanent managed Table -> read_only=True via table-level pg.ForeignKey(...) is rejected
-    with pytest.raises(pgd.errors.SchemaLintError, match=r"read_only=True.*pg\.logical_fk"):
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"read_only=True.*pgd\.logical_fk"):
 
         class BadTableRoFk(pgd.Table, schema="public"):
             bad_table_ro_fk_id: pgd.Col[int] = pgd.pk()

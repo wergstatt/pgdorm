@@ -19,6 +19,7 @@ from pgdorm.model._expr._ast import (
     TupleNode,
 )
 from pgdorm.model._expr._builtins import JSON_SQL_ALTERNATIVE_HINT
+from pgdorm.model._expr._defaults import ServerDefault
 from pgdorm.model._expr._errors import QueryBuildError
 from pgdorm.model._expr._expr_base import ExprBase
 from pgdorm.model._expr._geom import Box, Point
@@ -53,6 +54,12 @@ def reject_setting(val: object) -> None:
     if isinstance(val, SettingBase):
         raise TypeError(
             "Use setting.current() inside SQL expressions instead of passing Setting directly."
+        )
+    if isinstance(val, ServerDefault):
+        raise TypeError(
+            "ServerDefault is only valid as a column DEFAULT (e.g. pgd.col(default=...)); "
+            "use a SQL Expr (such as pgd.fn.now(), pgd.fn.current_date(), or pgd.func(...)) "
+            "inside queries."
         )
 
 
@@ -111,6 +118,7 @@ def _literal_to_node(
     expected_pg_type: str | None,
     col_binder: SlotBinder | None,
 ) -> LitNode:
+    reject_setting(val)
     if val is None:
         return LitNode(value=None, pg_type=expected_pg_type or "text", is_null_lit=True)
     bound = col_binder.bind(val) if col_binder is not None else val

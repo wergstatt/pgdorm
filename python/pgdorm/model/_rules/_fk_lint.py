@@ -93,7 +93,7 @@ def validate_fk_col_type(
         ref_name = ref_meta.table or ref_owner.__name__
         raise SchemaLintError(
             f"{cls.__name__}.{local_col.name}: managed table cannot declare physical FK "
-            f"to read_only=True table '{ref_name}'; use pg.logical_fk(...) instead."
+            f"to read_only=True table '{ref_name}'; use pgd.logical_fk(...) instead."
         )
     if ref_meta.is_type_table and not is_ro and local_col.enum_type is not ref_owner:
         raise SchemaLintError(

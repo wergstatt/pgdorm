@@ -654,8 +654,29 @@ def test_runtime_pk_identity_auto_fk_and_partitioned_pk_invariants() -> None:
         runtime_temp_skip_id: pgd.Col[int] = dataclasses.replace(pgd.pk(), identity=False)
         species_type_id: pgd.Col[SpeciesType] = pgd.col()
 
-    assert RuntimeTempSkip.runtime_temp_skip_id.identity is False
+    assert RuntimeTempSkip.runtime_temp_skip_id.identity is True
     assert RuntimeTempSkip.species_type_id.fk is None
+
+    class RuntimeTempStrPk(pgd.Table, temp=OnCommit.DROP):
+        code: pgd.Col[str] = pgd.pk()
+        label: pgd.Col[str] = pgd.col()
+
+    assert RuntimeTempStrPk.code.identity is False
+    assert RuntimeTempStrPk.code.server_managed is False
+    with pytest.raises(TypeError, match="missing required argument 'code'"):
+        RuntimeTempStrPk(label="a")
+
+    class RuntimeTempCompPk(pgd.Table, temp=OnCommit.DROP):
+        a: pgd.Col[int] = pgd.pk()
+        b: pgd.Col[int] = pgd.pk()
+        label: pgd.Col[str] = pgd.col()
+
+    assert RuntimeTempCompPk.a.identity is False
+    assert RuntimeTempCompPk.a.server_managed is False
+    assert RuntimeTempCompPk.b.identity is False
+    assert RuntimeTempCompPk.b.server_managed is False
+    with pytest.raises(TypeError, match="missing required argument 'a'"):
+        RuntimeTempCompPk(b=2, label="x")
 
     class RuntimePartOk(pgd.Table, schema="public"):
         runtime_part_ok_id: pgd.Col[int] = pgd.pk()
@@ -695,3 +716,66 @@ def test_runtime_pk_identity_auto_fk_and_partitioned_pk_invariants() -> None:
             @classmethod
             def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
                 return (pgd.PartitionBy.range(cls.bucket),)
+
+
+@pytest.mark.negative_guardrail
+def test_sti_inherited_constraints_dedup_and_variant_hook_guardrails() -> None:
+    from tests.test_support.model_schema_fixtures import (
+        StiKindType,
+        StiRootFive,
+        StiRootOne,
+    )
+
+    # 1 variant vs 5 variants on identical roots yield identical unique & index counts
+    assert len(StiRootOne.__pg_resolved_uniques__) == 1
+    assert len(StiRootFive.__pg_resolved_uniques__) == 1
+    assert [u.columns for u in StiRootOne.__pg_resolved_uniques__] == [("code",)]
+    assert [u.columns for u in StiRootFive.__pg_resolved_uniques__] == [("code",)]
+    assert [ix.columns for ix in StiRootOne.__pg_resolved_indexes__] == [
+        ("rank",),
+        ("sti_kind_type_id",),
+    ]
+    assert [ix.columns for ix in StiRootFive.__pg_resolved_indexes__] == [
+        ("rank",),
+        ("sti_kind_type_id",),
+    ]
+    # Root check + StiFiveV2 extra_val check + StiFiveV3 variant-mixin check (zero duplicates)
+    five_checks = [ck.expr_sql for ck in StiRootFive.__pg_resolved_checks__]
+    assert len(five_checks) == 3
+    assert any("extra_val > 0" in sql for sql in five_checks)
+    assert any("mixin_score >= 0" in sql for sql in five_checks)
+
+    # Variant returning Policy from __constraints__ raises SchemaLintError
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Policy.*cannot be returned"):
+
+        class BadVariantPolicyConstraint(StiRootOne, variant=StiKindType.K2):
+            @classmethod
+            def __constraints__(cls) -> tuple[object, ...]:  # ty: ignore[incompatible-method-override]
+                return (pgd.Policy("p", using=cls.rank >= 0),)
+
+    # Variant declaring __policies__ directly raises SchemaLintError
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"cannot define `__policies__`"):
+
+        class BadVariantPoliciesHook(StiRootOne, variant=StiKindType.K3):
+            @classmethod
+            def __policies__(cls) -> tuple[pgd.Policy, ...]:
+                return (pgd.Policy("p", using=cls.rank >= 0),)
+
+    # Variant declaring __generated__ directly raises SchemaLintError
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"cannot define `__generated__`"):
+
+        class BadVariantGeneratedHook(StiRootOne, variant=StiKindType.K4):
+            @classmethod
+            def __generated__(cls) -> tuple[pgd.Generated, ...]:
+                return ()
+
+    # Variant inheriting __policies__ from a variant-only mixin also raises SchemaLintError
+    class BadPolicyVariantMixin(pgd.Table, abstract=True):
+        @classmethod
+        def __policies__(cls) -> tuple[pgd.Policy, ...]:
+            return ()
+
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"cannot define `__policies__`"):
+
+        class BadVariantMixinPolicies(StiRootOne, BadPolicyVariantMixin, variant=StiKindType.K5):
+            pass

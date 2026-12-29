@@ -61,8 +61,8 @@ _STR_RECEIVERS: frozenset[str] = frozenset(
 _STR_PREFIXES: tuple[str, ...] = ("varchar(", "char(", "character(", "character varying(")
 _KIND_STR: frozenset[str] = frozenset({"str"})
 _KIND_ARR: frozenset[str] = frozenset({"array"})
-_KIND_ARR_RANGE: frozenset[str] = frozenset({"array", "range", "multirange"})
-_KIND_STR_ARR_RANGE: frozenset[str] = frozenset({"str", "array", "range", "multirange"})
+_KIND_ARR_RANGE: frozenset[str] = frozenset({"array", "range"})
+_KIND_STR_ARR_RANGE: frozenset[str] = frozenset({"str", "array", "range"})
 _LTREE_RECEIVERS: frozenset[str] = frozenset({"ltree", "custom:ltree"})
 _INET_RECEIVERS: frozenset[str] = frozenset({"inet", "cidr"})
 _TS_RECEIVERS: frozenset[str] = frozenset({"timestamp", "timestamptz", "time", "timetz"})
@@ -90,9 +90,7 @@ def _matches_receiver_kind(pg_type: str, kinds: frozenset[str]) -> bool:
         return True
     if "str" in kinds and is_string_pg_type(pg_type):
         return True
-    if "range" in kinds and is_range_pg_type(pg_type):
-        return True
-    return "multirange" in kinds and pg_type.endswith("multirange")
+    return "range" in kinds and is_range_pg_type(pg_type)
 
 
 def check_receiver(expr: _HasExprMeta, spec: OpSpec) -> None:

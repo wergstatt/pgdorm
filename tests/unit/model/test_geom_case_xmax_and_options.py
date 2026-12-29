@@ -3,7 +3,7 @@
 import importlib
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 import pytest
@@ -633,3 +633,104 @@ def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
     assert isinstance(bound_pn, ast_mod.ParamNode)
     assert bound_pn.binder is b_scalar
     assert pn_binders == (("e", b_scalar),)
+
+
+def test_server_default_rejected_in_queries_and_default_exprs_compile() -> None:
+    # current_date(), uuidv4(), uuidv7() work both as SQL Expr and as column defaults
+    q = pgd.compile(
+        pgd.select_expr(pgd.fn.current_date(), pgd.uuidv4(), pgd.uuidv7(), pgd.fn.now())
+    )
+    assert "CURRENT_DATE" in q.sql
+    assert "gen_random_uuid()" in q.sql
+    assert "uuidv7()" in q.sql
+    assert "now()" in q.sql
+    assert pgd.fn.current_date()._pg_type == "date"
+    assert pgd.uuidv4()._pg_type == "uuid"
+    assert pgd.uuidv7()._pg_type == "uuid"
+    # Bare ServerDefault is rejected immediately at query build time in every expression position
+    sd: Any = pgd.ServerDefault(sql="CURRENT_DATE")
+    expr_ops = importlib.import_module("pgdorm.model._expr._expr_ops")
+    for bad_call in (
+        lambda: Guest.first_name == sd,
+        lambda: Guest.first_name != sd,
+        lambda: Guest.first_name < sd,
+        lambda: Guest.first_name.between(sd, "z"),
+        lambda: Guest.first_name.is_distinct_from(sd),
+        lambda: pgd.lit(sd),
+        lambda: pgd.cast(sd, str),
+        lambda: pgd.case((Guest.peanut_points > 0, sd), else_="x"),
+        lambda: pgd.func("coalesce", sd, "x"),
+        lambda: pgd.fn.coalesce(Guest.first_name, sd),
+        lambda: pgd.fn.string_agg(Guest.first_name, sd),
+        lambda: expr_ops._literal_to_node(sd, expected_pg_type="text", col_binder=None),
+    ):
+        with pytest.raises(TypeError, match="ServerDefault is only valid as a column DEFAULT"):
+            bad_call()
+
+
+def test_range_bounds_case_fold_guards_str_ann_and_infix_typeforms() -> None:
+    types_mod = importlib.import_module("pgdorm.model._expr._types")
+    is_range_pg_type = types_mod.is_range_pg_type
+    range_element_pg_type = types_mod.range_element_pg_type
+
+    # All 6 single range types + all 6 multirange types + custom:-prefixed multiranges
+    for pg_t, elem in (
+        ("int4range", "int4"),
+        ("int8range", "int8"),
+        ("numrange", "numeric"),
+        ("tsrange", "timestamp"),
+        ("tstzrange", "timestamptz"),
+        ("daterange", "date"),
+        ("int4multirange", "int4"),
+        ("int8multirange", "int8"),
+        ("nummultirange", "numeric"),
+        ("tsmultirange", "timestamp"),
+        ("tstzmultirange", "timestamptz"),
+        ("datemultirange", "date"),
+        ("custom:datemultirange", "date"),
+    ):
+        assert is_range_pg_type(pg_t) is True
+        assert range_element_pg_type(pg_t) == elem
+    assert is_range_pg_type("text") is False
+    assert range_element_pg_type("text") is None
+
+    # .lower_bound() / .upper_bound() on range & multirange vs rejected on non-range
+    lo = Booking.stay.lower_bound()
+    hi = Booking.stay.upper_bound()
+    assert (lo._pg_type, hi._pg_type) == ("date", "date")
+    mr_expr = pgd.lit([pgd.types.Range(1, 3)], pg_type="int4multirange")
+    assert mr_expr.lower_bound()._pg_type == "int4"
+    assert mr_expr.upper_bound()._pg_type == "int4"
+    with pytest.raises(TypeError, match=r"\.lower_bound\(\) requires a PostgreSQL range"):
+        Guest.first_name.lower_bound()  # ty: ignore[no-matching-overload]
+    with pytest.raises(TypeError, match=r"\.upper_bound\(\) requires a PostgreSQL range"):
+        pgd.func("mystery").upper_bound()  # ty: ignore[no-matching-overload]
+
+    # fn.lower() / fn.upper() reject range/multirange (with bound hint), non-text, and non-Expr
+    with pytest.raises(TypeError, match=r"use expr\.lower_bound\(\)"):
+        pgd.fn.lower(Booking.stay)  # ty: ignore[no-matching-overload]
+    with pytest.raises(TypeError, match=r"use expr\.upper_bound\(\)"):
+        pgd.fn.upper(mr_expr)  # ty: ignore[no-matching-overload]
+    with pytest.raises(TypeError, match="requires a text/string expression"):
+        pgd.fn.lower(Guest.peanut_points)  # ty: ignore[no-matching-overload]
+    with pytest.raises(TypeError, match="expects a text Expr or Col"):
+        pgd.fn.upper("raw")  # ty: ignore[no-matching-overload]
+    # Untyped Expr passes through fn.lower/upper cleanly
+    assert pgd.fn.lower(pgd.func("mystery"))._pg_type == "text"  # ty: ignore[no-matching-overload]
+
+    # Stringified annotation gives a clear PEP 649 / __future__ annotations error
+    for str_ann in ("Col[int]", pgd.Col["int"], list["int"]):
+        with pytest.raises(TypeError, match=r"from __future__ import annotations.*3\.14\+"):
+            resolve_pg_type(str_ann, col_origin=pgd.Col)
+
+    # InfixOp accepts TypeForms (generic, union, Annotated, TypeAliasType, bare list)
+    op_mr = pgd.InfixOp("-", returns=list[pgd.types.Range[date]])
+    op_opt = pgd.InfixOp("+", returns=int | None)
+    op_ann = pgd.InfixOp("||", returns=Annotated[str, pgd.types.CustomType("ltree")])
+    op_bare = pgd.InfixOp("||", returns=list)
+    assert Booking.stay.op(op_mr, Booking.stay)._pg_type == "daterange[]"
+    assert Guest.peanut_points.op(op_opt, 1)._pg_type == "int8"
+    assert Guest.first_name.op(op_ann, "a")._pg_type == "custom:ltree"
+    assert Guest.first_name.op(op_bare, "a")._pg_type is None
+    with pytest.raises(TypeError, match="InfixOp returns= must be a Python type"):
+        pgd.InfixOp("+", returns="int")

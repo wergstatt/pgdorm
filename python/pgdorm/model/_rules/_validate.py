@@ -147,14 +147,15 @@ def _validate_unreferenced_id_columns(permanent: list[object]) -> None:
                 raise SchemaLintError(
                     f"{_tbl_cls_name(tbl)}.{cname}: unreferenced `*_id` column matches "
                     f"primary key {_tbl_cls_name(owner_cls)}.{cname}; "
-                    "declare pg.fk(...) or pg.logical_fk(...)."
+                    'declare pgd.fk(...) or pgd.logical_fk(..., reason="...").'
                 )
             prev = unref_seen.get(cname)
             if prev is not None and prev is not tbl:
                 raise SchemaLintError(
                     f"Unreferenced `*_id` column '{cname}' repeats across permanent tables "
                     f"({_tbl_cls_name(prev)}, {_tbl_cls_name(tbl)}); "
-                    "declare a foreign key or extract a shared table."
+                    'declare pgd.fk(...), pgd.logical_fk(..., reason="..."), '
+                    "or extract a shared table."
                 )
             unref_seen[cname] = tbl
 

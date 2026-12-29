@@ -24,6 +24,7 @@ from pgdorm.model._expr import (
     Tid,
     UnsetType,
     WindowNode,
+    _DefaultExpr,
     _FieldSpec,
     to_ddl_sql,
     try_table_meta,
@@ -155,6 +156,8 @@ def coerce_expr_default(default: object) -> object:
     """Convert a SQL `ExprBase` default into `ServerDefault`, rejecting invalid DDL expressions."""
     if isinstance(default, ParamRefBase):
         raise SchemaLintError("Column default expression cannot contain query parameters.")
+    if isinstance(default, _DefaultExpr):
+        return ServerDefault(sql=default.sql, client_factory=default.client_factory)
     if not isinstance(default, ExprBase):
         return default
     node = default._as_expr_node()

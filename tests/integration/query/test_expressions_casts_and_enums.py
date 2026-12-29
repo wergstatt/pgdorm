@@ -1,6 +1,7 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated
+from uuid import UUID
 
 import pytest
 
@@ -226,3 +227,79 @@ async def test_fn_round_lower_upper_ntile_nth_value_live(dorm_db: TestDB) -> Non
 
     with pytest.raises(pgd.errors.QueryBuildError, match=r"cast to numeric"):
         pgd.fn.round(pgd.lit(3.14159), 2)  # ty: ignore[no-matching-overload]
+
+
+async def test_all_zero_arg_fn_helpers_and_range_bounds_live(dorm_db: TestDB) -> None:
+    # Every 0-arg scalar/niladic helper in pgd.fn (+ uuidv4/uuidv7) executes cleanly in select_expr
+    row = await dorm_db.one(
+        pgd.select_expr(
+            pgd.fn.now(),
+            pgd.fn.current_date(),
+            pgd.fn.current_user(),
+            pgd.fn.session_user(),
+            pgd.fn.current_role(),
+            pgd.fn.current_schema(),
+            pgd.fn.current_catalog(),
+            pgd.fn.count(),
+            pgd.uuidv4(),
+            pgd.uuidv7(),
+        )
+    )
+    assert isinstance(row[0], datetime)
+    assert isinstance(row[1], date)
+    for idx in (2, 3, 4, 6):
+        assert isinstance(row[idx], str)
+        assert row[idx]
+    assert row[5] is None or isinstance(row[5], str)
+    assert row[7] == 1
+    assert isinstance(row[8], UUID)
+    assert row[8].version == 4
+    assert isinstance(row[9], UUID)
+    assert row[9].version == 7
+
+    # Range .lower_bound() / .upper_bound() across daterange, tstzrange, int8range, multirange
+    t0 = datetime(2026, 5, 1, 10, 0, tzinfo=UTC)
+    t1 = datetime(2026, 5, 2, 12, 0, tzinfo=UTC)
+    d_range = pgd.lit(pgd.types.Range(date(2026, 6, 1), date(2026, 6, 5)), pg_type="daterange")
+    ts_range = pgd.lit(pgd.types.Range(t0, t1), pg_type="tstzrange")
+    i8_range = pgd.lit(pgd.types.Range(10, 20), pg_type="int8range")
+    empty_range = pgd.lit(pgd.types.Range(empty=True), pg_type="daterange")
+    d_multi = pgd.lit(
+        [
+            pgd.types.Range(date(2026, 6, 1), date(2026, 6, 3)),
+            pgd.types.Range(date(2026, 6, 10), date(2026, 6, 15)),
+        ],
+        pg_type="datemultirange",
+    )
+    i4_multi = pgd.lit(
+        [pgd.types.Range(1, 5), pgd.types.Range(10, 20)],
+        pg_type="int4multirange",
+    )
+    bounds = await dorm_db.one(
+        pgd.select_expr(
+            d_range.lower_bound(),
+            d_range.upper_bound(),
+            ts_range.lower_bound(),
+            ts_range.upper_bound(),
+            i8_range.lower_bound(),
+            i8_range.upper_bound(),
+            empty_range.lower_bound(),
+            d_multi.lower_bound(),
+            d_multi.upper_bound(),
+            i4_multi.lower_bound(),
+            i4_multi.upper_bound(),
+        )
+    )
+    assert bounds == (
+        date(2026, 6, 1),
+        date(2026, 6, 5),
+        t0,
+        t1,
+        10,
+        20,
+        None,
+        date(2026, 6, 1),
+        date(2026, 6, 15),
+        1,
+        20,
+    )

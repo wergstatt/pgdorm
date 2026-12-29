@@ -14,7 +14,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Annotated, NewType, TypeAliasType, Union, get_args, get_origin
+from typing import Annotated, ForwardRef, NewType, TypeAliasType, Union, get_args, get_origin
 from uuid import UUID
 
 from pgdorm._compat import frozendict
@@ -84,6 +84,10 @@ _RANGE_ELEM_TO_PG: dict[str, str] = {
     "date": "daterange",
 }
 _RANGE_PG_TO_ELEM: dict[str, str] = {v: k for k, v in _RANGE_ELEM_TO_PG.items()}
+_MULTIRANGE_PG_TO_ELEM: dict[str, str] = {
+    f"{v.removesuffix('range')}multirange": k for k, v in _RANGE_ELEM_TO_PG.items()
+}
+_ANY_RANGE_PG_TO_ELEM: dict[str, str] = {**_RANGE_PG_TO_ELEM, **_MULTIRANGE_PG_TO_ELEM}
 _TEMPORAL_INFINITY_TYPES = frozenset({"date", "timestamp", "timestamptz"})
 _UNTYPED_JSON_ORIGINS = (dict, Mapping, frozendict)
 
@@ -115,11 +119,11 @@ class _MetaKnobs:
 
 
 def is_range_pg_type(pg_type: str) -> bool:
-    return pg_type in _RANGE_PG_TO_ELEM
+    return pg_type.removeprefix("custom:") in _ANY_RANGE_PG_TO_ELEM
 
 
 def range_element_pg_type(pg_type: str) -> str | None:
-    return _RANGE_PG_TO_ELEM.get(pg_type)
+    return _ANY_RANGE_PG_TO_ELEM.get(pg_type.removeprefix("custom:"))
 
 
 def unwrap_type_aliases(ann: object) -> object:
@@ -338,9 +342,20 @@ def _lookup_scalar_pg_type(base: object) -> str | None:
     return None
 
 
+def _reject_str_annotation(val: object) -> None:
+    if isinstance(val, (str, ForwardRef)):
+        raise TypeError(
+            f"Stringified type annotation {val!r} is not supported; "
+            "remove `from __future__ import annotations` (Python 3.14+ evaluates annotations "
+            "lazily via PEP 649 without stringifying them)."
+        )
+
+
+
 def _pick_scalar_pg_type(
     base: object, ann: object, enum_cls: type[Enum] | None, knobs: _MetaKnobs
 ) -> str:
+    _reject_str_annotation(base)
     if knobs.decorator is not None:
         return _resolve_decorator_impl(knobs)
     if knobs.custom is not None:

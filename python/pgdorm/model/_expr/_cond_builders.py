@@ -16,6 +16,8 @@ type _V[T] = ValueExpr[T]
 type _VN[T] = ValueExpr[T | None] | None
 type _TN[T] = T | ValueExpr[T | None] | None
 type _W[T] = tuple[BoolPredicate, T]
+type _WT[T] = _W[T | _V[T]]
+type _WN[T] = _W[T | _V[T] | None]
 type _PG[T] = str | TypeForm[T] | None
 
 
@@ -67,21 +69,29 @@ def _infer_sibling_source(
 
 
 @overload
+def case[S: (str, bytes, bool, int)](
+    *whens: _WT[S], else_: S | _V[S], pg_type: str | None = None
+) -> Expr[S]: ...
+@overload
 def case[T](*whens: _W[_V[T]], else_: _V[T], pg_type: str | None = None) -> Expr[T]: ...
 @overload
 def case[T](*whens: _W[_V[T]], else_: T, pg_type: str | None = None) -> Expr[T]: ...
 @overload
-def case[T](*whens: _W[T | _V[T]], else_: T | _V[T], pg_type: _PG[T] = None) -> Expr[T]: ...
+def case[T](*whens: _WT[T], else_: T | _V[T], pg_type: str | None = None) -> Expr[T]: ...
+@overload
+def case[T](*whens: _WT[T], else_: T | _V[T], pg_type: TypeForm[T]) -> Expr[T]: ...
+@overload
+def case[S: (str, bytes, bool, int)](
+    *whens: _WN[S], else_: S | _V[S] | None = ..., pg_type: str | None = None
+) -> Expr[S | None]: ...
 @overload
 def case[T](
     *whens: _W[_V[T] | None], else_: _V[T] | T | None = ..., pg_type: _PG[T] = None
 ) -> Expr[T | None]: ...
 @overload
-def case[T](
-    *whens: _W[T | _V[T] | None], else_: T | _V[T] | None, pg_type: _PG[T] = None
-) -> Expr[T | None]: ...
+def case[T](*whens: _WN[T], else_: T | _V[T] | None, pg_type: _PG[T] = None) -> Expr[T | None]: ...
 @overload
-def case[T](*whens: _W[T | _V[T] | None], pg_type: _PG[T] = None) -> Expr[T | None]: ...
+def case[T](*whens: _WN[T], pg_type: _PG[T] = None) -> Expr[T | None]: ...
 def case(
     *whens: tuple[BoolPredicate, object],
     else_: object = ...,

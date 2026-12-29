@@ -204,6 +204,20 @@ def resolve_notify(channel: object, payload: object) -> tuple[str, str]:
     return ch.name, ch.encode_payload(payload)
 
 
+@overload
+def resolve_listen[T](
+    channel: Channel[T],
+    extra_channels: tuple[Channel[T], ...],
+) -> tuple[list[str], dict[str, Callable[[str], T]]]: ...
+
+
+@overload
+def resolve_listen(
+    channel: object,
+    extra_channels: tuple[object, ...],
+) -> tuple[list[str], dict[str, Callable[[str], object]]]: ...
+
+
 def resolve_listen(
     channel: object,
     extra_channels: tuple[object, ...],

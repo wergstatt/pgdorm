@@ -77,6 +77,10 @@ class Member(pgd.Table, schema="app"):
     stay: Col[pgd.types.Range[date]] = pgd.col(
         default=pgd.types.Range(date(2026, 1, 1), date(2026, 1, 2))
     )
+    time_slot: Col[pgd.types.Range[datetime]] = pgd.col(
+        default=pgd.types.Range(datetime(2026, 1, 1), datetime(2026, 1, 2))
+    )
+    span: Col[pgd.types.Range[int]] = pgd.col(default=pgd.types.Range(1, 10))
     seat: Col[pgd.types.Point] = pgd.col(default=pgd.types.Point(0.0, 0.0))
     zone: Col[pgd.types.Box] = pgd.col(
         default=pgd.types.Box(pgd.types.Point(1.0, 1.0), pgd.types.Point(0.0, 0.0))
@@ -284,6 +288,45 @@ def check_pyright_surface() -> None:
     assert_type(Member.stay.contains(Member.stay), pgd.Expr[bool])
     assert_type(Member.stay.contained_by(Member.stay), pgd.Expr[bool])
     assert_type(Member.stay.overlaps(Member.stay), pgd.Expr[bool])
+    assert_type(Member.stay.lower_bound(), pgd.Expr[date | None])
+    assert_type(Member.stay.upper_bound(), pgd.Expr[date | None])
+    assert_type(Member.time_slot.lower_bound(), pgd.Expr[datetime | None])
+    assert_type(Member.time_slot.upper_bound(), pgd.Expr[datetime | None])
+    assert_type(Member.span.lower_bound(), pgd.Expr[int | None])
+    assert_type(Member.span.upper_bound(), pgd.Expr[int | None])
+    mr_diff = pgd.InfixOp("-", returns=list[pgd.types.Range[datetime]])
+    assert_type(
+        Member.time_slot.op(mr_diff, Member.time_slot), pgd.Expr[list[pgd.types.Range[datetime]]]
+    )
+    opt_add = pgd.InfixOp("+", returns=int | None)
+    assert_type(Member.points.op(opt_add, 1), pgd.Expr[int | None])
+
+    # Typed Table.alias() / pgd.alias() self-joins and case() literal overloads
+    other = Member.alias("other")
+    other_top = pgd.alias(Member, "other_top")
+    assert_type(other, type[Member])
+    assert_type(other_top, type[Member])
+    assert_type(other.display_name, pgt.BoundCol[Member, str])
+    assert_type(pgd.select(other), pgt.Select[Member])
+    q_self_join = (
+        pgd.select(Member)
+        .join(other, on=Member.organization_id == other.organization_id)
+        .columns(Member.member_id, other.display_name, other.bonus)
+    )
+    assert_type(q_self_join, pgt.Select[tuple[int, str, int | None]])
+    assert_type(pgd.merge(Member).using(other), pgt.Merge[Member, Member])
+    assert_type(pgd.case((Member.points > 50, "busy"), else_="free"), pgd.Expr[str])
+    assert_type(
+        pgd.case((Member.points > 50, "busy"), (Member.points > 10, "ok"), else_="free"),
+        pgd.Expr[str],
+    )
+    assert_type(pgd.case((Member.points > 50, 1), else_=0), pgd.Expr[int])
+    assert_type(pgd.case((Member.points > 50, True), else_=False), pgd.Expr[bool])
+    assert_type(pgd.case((Member.points > 50, "busy")), pgd.Expr[str | None])
+    assert_type(
+        pgd.select_expr(pgd.fn.current_date(), pgd.uuidv4(), pgd.uuidv7()),
+        pgt.Select[tuple[date, UUID, UUID]],
+    )
     assert_type(Member.zone.contains(Member.seat), pgd.Expr[bool])
     assert_type(Member.zone.contains(Member.zone), pgd.Expr[bool])
     assert_type(Member.seat.contained_by(Member.zone), pgd.Expr[bool])

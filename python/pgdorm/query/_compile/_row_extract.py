@@ -328,6 +328,12 @@ def _extract_hom_dto_col(
         types = set(map(type, vals))
         if UnsetType in types:
             return None, False, True
+        if cm.col.identity and not cm.col.nullable and type(None) in types:
+            if len(types) == 1:
+                return None, False, False
+            raise QueryBuildError(
+                f"Cannot mix omitted and explicit values on identity column '{cm.name}'"
+            )
         if reject_expr:
             _check_no_expr_types(types)
         return vals, True, False

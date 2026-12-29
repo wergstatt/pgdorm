@@ -421,3 +421,62 @@ async def test_nightly_guest_feed_merges_through_a_dropped_temp_stage(dorm_db: T
         ("INSERT", "zuri@serengeti.org"),
         ("UPDATE", "jumbo@savanna.org"),
     ]
+
+
+async def test_temp_table_identity_pk_insert_copy_in_and_stage_live(dorm_db: TestDB) -> None:
+    from tests.test_support.external_fk_fixtures import TempTreeNode
+
+    # 1. pipe.stage with omitted identity PKs + insert with explicit and omitted PKs
+    async with dorm_db.transaction() as tx:
+        async with tx.pipeline() as pipe:
+            pipe.stage(TempTreeNode, [TempTreeNode(parent_id=100), TempTreeNode(parent_id=200)])
+            h_staged = pipe.add(pgd.select(TempTreeNode).order_by(TempTreeNode.node_id.asc()))
+        staged = h_staged.all()
+        assert [(r.node_id, r.parent_id) for r in staged] == [(1, 100), (2, 200)]
+
+        ins_omit = await tx.one(
+            pgd.insert(TempTreeNode).values(TempTreeNode(parent_id=300)).returning(TempTreeNode)
+        )
+        assert (ins_omit.node_id, ins_omit.parent_id) == (3, 300)
+
+        ins_exp = await tx.one(
+            pgd.insert(TempTreeNode)
+            .values(TempTreeNode(node_id=42, parent_id=400))
+            .returning(TempTreeNode)
+        )
+        assert (ins_exp.node_id, ins_exp.parent_id) == (42, 400)
+
+        # copy_in with omitted PKs and explicit PKs
+        await tx.copy_in(TempTreeNode, [TempTreeNode(parent_id=500), TempTreeNode(parent_id=600)])
+        await tx.copy_in(
+            TempTreeNode,
+            [TempTreeNode(node_id=99, parent_id=700), TempTreeNode(node_id=100, parent_id=800)],
+        )
+        all_rows = await tx.all(pgd.select(TempTreeNode).order_by(TempTreeNode.node_id.asc()))
+        assert [(r.node_id, r.parent_id) for r in all_rows] == [
+            (1, 100),
+            (2, 200),
+            (3, 300),
+            (4, 500),
+            (5, 600),
+            (42, 400),
+            (99, 700),
+            (100, 800),
+        ]
+
+        # Mixed omitted + explicit PKs raise QueryBuildError on both copy_in and pipe.stage
+        mixed = [TempTreeNode(parent_id=1), TempTreeNode(node_id=77, parent_id=2)]
+        with pytest.raises(pgd.errors.QueryBuildError, match="cannot mix"):
+            await tx.copy_in(TempTreeNode, mixed)
+        with pytest.raises(pgd.errors.QueryBuildError, match="cannot mix"):
+            await tx.stage(TempTreeNode, mixed)
+
+    # 2. pipe.stage with all-explicit PKs preserves explicit IDs
+    async with dorm_db.transaction() as tx2:
+        async with tx2.pipeline() as pipe2:
+            pipe2.stage(
+                TempTreeNode,
+                [TempTreeNode(node_id=10, parent_id=1), TempTreeNode(node_id=20, parent_id=10)],
+            )
+            h_exp = pipe2.add(pgd.select(TempTreeNode).order_by(TempTreeNode.node_id.asc()))
+        assert [(r.node_id, r.parent_id) for r in h_exp.all()] == [(10, 1), (20, 10)]

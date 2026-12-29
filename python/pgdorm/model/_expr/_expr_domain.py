@@ -58,6 +58,7 @@ from pgdorm.model._expr._op_specs import OP_SPECS, check_op_receiver, check_rece
 from pgdorm.model._expr._pg_markers import CustomType, InfixOp
 from pgdorm.model._expr._pg_values import is_forbidden_json_pg_type
 from pgdorm.model._expr._setting import SlotBinder, WindowFrame
+from pgdorm.model._expr._types import range_element_pg_type, resolve_pg_type
 
 _INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
 type _Binders = tuple[tuple[str, SlotBinder], ...]
@@ -358,6 +359,24 @@ def arr_getitem(
     return n, ty, b, arr_elem_binder(expr)
 
 
+def range_bound(expr: _ExprLike, fn_name: str) -> _NodeTyBinders:
+    pg_t = expr._pg_type
+    elem_pg = range_element_pg_type(pg_t) if pg_t is not None else None
+    if elem_pg is None:
+        raise TypeError(
+            f".{fn_name}_bound() requires a PostgreSQL range or multirange expression, "
+            f"got {pg_t!r}."
+        )
+    return FuncNode(name=fn_name, args=(expr._as_expr_node(),)), elem_pg, ()
+
+
+def _resolve_infix_return_pg_type(returns: object) -> str | None:
+    try:
+        return resolve_pg_type(returns).pg_type
+    except TypeError, SchemaLintError:
+        return None
+
+
 def infix_op[R](expr: _ExprLike, operator: InfixOp[R], other: object) -> _NodeTyBinders:
     if not isinstance(operator, InfixOp):
         raise TypeError(
@@ -370,7 +389,7 @@ def infix_op[R](expr: _ExprLike, operator: InfixOp[R], other: object) -> _NodeTy
     _reject_json_binop(expr, other, ctx=f"Operator {operator.symbol!r} via .op()")
     lhs, lb, lextra = _bind_pair(expr, other)
     rnode, rextra = to_expr_node(other, expected_pg_type=expr._pg_type, col_binder=lb)
-    ret_pg = "bool" if operator.returns is bool else "float8" if operator.returns is float else None
+    ret_pg = _resolve_infix_return_pg_type(operator.returns)
     op_ext = (
         operator.extension.schema
         if operator.extension is not None and operator.extension.schema not in (None, "public")

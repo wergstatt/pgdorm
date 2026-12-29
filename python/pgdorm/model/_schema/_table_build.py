@@ -60,145 +60,30 @@ _PGDORM_TABLE_HOOKS: tuple[str, ...] = (
     "__preserved_constraints__",
 )
 
+_RAW_ALLOWED_DUNDERS = (
+    "__pg_append_only__ __abc_impl__ __abstractmethods__ __annotate__ __annotate_func__ "
+    "__annotations__ __class_getitem__ __classcell__ __classdictcell__ "
+    "__conditional_annotations__ __doc__ __firstlineno__ __get_pydantic_core_schema__ "
+    "__get_pydantic_json_schema__ __init_subclass__ __match_args__ __module__ "
+    "__mro_entries__ __orig_bases__ __parameters__ __prepare__ __qualname__ __slots__ "
+    "__static_attributes__ __subclasshook__ __test__ __type_params__ __weakref__ "
+    "__abs__ __add__ __aenter__ __aexit__ __aiter__ __and__ __anext__ __await__ __bool__ "
+    "__buffer__ __bytes__ __call__ __ceil__ __complex__ __contains__ __copy__ __deepcopy__ "
+    "__del__ __delattr__ __delete__ __delitem__ __dir__ __divmod__ __enter__ __eq__ "
+    "__exit__ __float__ __floor__ __floordiv__ __format__ __fspath__ __ge__ __get__ "
+    "__getattr__ __getattribute__ __getitem__ __getnewargs__ __getnewargs_ex__ "
+    "__getstate__ __gt__ __hash__ __iadd__ __iand__ __ifloordiv__ __ilshift__ __imatmul__ "
+    "__imod__ __imul__ __index__ __init__ __int__ __invert__ __ior__ __ipow__ __irshift__ "
+    "__isub__ __iter__ __itruediv__ __ixor__ __le__ __len__ __length_hint__ __lshift__ "
+    "__lt__ __matmul__ __missing__ __mod__ __mul__ __ne__ __neg__ __new__ __or__ __pos__ "
+    "__pow__ __radd__ __rand__ __rdivmod__ __reduce__ __reduce_ex__ __release_buffer__ "
+    "__replace__ __repr__ __reversed__ __rfloordiv__ __rlshift__ __rmatmul__ __rmod__ "
+    "__rmul__ __ror__ __round__ __rpow__ __rrshift__ __rshift__ __rsub__ __rtruediv__ "
+    "__rxor__ __set__ __set_name__ __setattr__ __setitem__ __setstate__ __sizeof__ __str__ "
+    "__sub__ __truediv__ __trunc__ __xor__"
+)
 _ALLOWED_TABLE_DUNDERS: frozenset[str] = frozenset(
-    {
-        *_PGDORM_TABLE_HOOKS,
-        "__pg_append_only__",
-        "__abc_impl__",
-        "__abstractmethods__",
-        "__annotate__",
-        "__annotate_func__",
-        "__annotations__",
-        "__class_getitem__",
-        "__classcell__",
-        "__classdictcell__",
-        "__conditional_annotations__",
-        "__doc__",
-        "__firstlineno__",
-        "__get_pydantic_core_schema__",
-        "__get_pydantic_json_schema__",
-        "__init_subclass__",
-        "__match_args__",
-        "__module__",
-        "__mro_entries__",
-        "__orig_bases__",
-        "__parameters__",
-        "__prepare__",
-        "__qualname__",
-        "__slots__",
-        "__static_attributes__",
-        "__subclasshook__",
-        "__test__",
-        "__type_params__",
-        "__weakref__",
-        "__abs__",
-        "__add__",
-        "__aenter__",
-        "__aexit__",
-        "__aiter__",
-        "__and__",
-        "__anext__",
-        "__await__",
-        "__bool__",
-        "__buffer__",
-        "__bytes__",
-        "__call__",
-        "__ceil__",
-        "__complex__",
-        "__contains__",
-        "__copy__",
-        "__deepcopy__",
-        "__del__",
-        "__delattr__",
-        "__delete__",
-        "__delitem__",
-        "__dir__",
-        "__divmod__",
-        "__enter__",
-        "__eq__",
-        "__exit__",
-        "__float__",
-        "__floor__",
-        "__floordiv__",
-        "__format__",
-        "__fspath__",
-        "__ge__",
-        "__get__",
-        "__getattr__",
-        "__getattribute__",
-        "__getitem__",
-        "__getnewargs__",
-        "__getnewargs_ex__",
-        "__getstate__",
-        "__gt__",
-        "__hash__",
-        "__iadd__",
-        "__iand__",
-        "__ifloordiv__",
-        "__ilshift__",
-        "__imatmul__",
-        "__imod__",
-        "__imul__",
-        "__index__",
-        "__init__",
-        "__int__",
-        "__invert__",
-        "__ior__",
-        "__ipow__",
-        "__irshift__",
-        "__isub__",
-        "__iter__",
-        "__itruediv__",
-        "__ixor__",
-        "__le__",
-        "__len__",
-        "__length_hint__",
-        "__lshift__",
-        "__lt__",
-        "__matmul__",
-        "__missing__",
-        "__mod__",
-        "__mul__",
-        "__ne__",
-        "__neg__",
-        "__new__",
-        "__or__",
-        "__pos__",
-        "__pow__",
-        "__radd__",
-        "__rand__",
-        "__rdivmod__",
-        "__reduce__",
-        "__reduce_ex__",
-        "__release_buffer__",
-        "__replace__",
-        "__repr__",
-        "__reversed__",
-        "__rfloordiv__",
-        "__rlshift__",
-        "__rmatmul__",
-        "__rmod__",
-        "__rmul__",
-        "__ror__",
-        "__round__",
-        "__rpow__",
-        "__rrshift__",
-        "__rshift__",
-        "__rsub__",
-        "__rtruediv__",
-        "__rxor__",
-        "__set__",
-        "__set_name__",
-        "__setattr__",
-        "__setitem__",
-        "__setstate__",
-        "__sizeof__",
-        "__str__",
-        "__sub__",
-        "__truediv__",
-        "__trunc__",
-        "__xor__",
-    }
+    (*_PGDORM_TABLE_HOOKS, *_RAW_ALLOWED_DUNDERS.split())
 )
 
 
@@ -366,9 +251,25 @@ def build_table_columns(
         if cname not in col_order:
             col_order.append(cname)
 
+    if is_temp and mode == "concrete":
+        _finalize_temp_pk_columns(cols, col_order)
     _check_63_byte_col_names(cls, col_order)
     _check_updated_at_ignores(cls, cols)
     return cols, col_order, own_built
+
+
+_TEMP_IDENTITY_PK_PG_TYPES: frozenset[str] = frozenset({"int2", "int4", "int8"})
+
+
+def _finalize_temp_pk_columns(cols: dict[str, ColBase], col_order: list[str]) -> None:
+    pk_cols = [cols[c] for c in col_order if cols[c].primary_key]
+    is_single = len(pk_cols) == 1
+    for col in pk_cols:
+        if is_single and not col.partition_key and col.pg_type in _TEMP_IDENTITY_PK_PG_TYPES:
+            col.identity = True
+        else:
+            col.identity = False
+            col.server_managed = False
 
 
 def _check_updated_at_ignores(cls: type[object], cols: dict[str, ColBase]) -> None:
@@ -483,7 +384,10 @@ def _validate_pk_and_public_id(
     if spec.primary_key and col.nullable:
         raise SchemaLintError(f"{cls.__name__}.{col.name}: primary key column cannot be nullable.")
     if spec.primary_key:
-        col.identity = not spec.is_partition_key and not is_read_only and not is_temp
+        if is_temp:
+            col.identity = not spec.is_partition_key and col.pg_type in _TEMP_IDENTITY_PK_PG_TYPES
+        else:
+            col.identity = not spec.is_partition_key and not is_read_only
     if spec.is_public_id and (col.pg_type != "uuid" or col.nullable):
         raise SchemaLintError(
             f"{cls.__name__}.{col.name}: pg.public_id() requires `Col[UUID]` (non-nullable)."

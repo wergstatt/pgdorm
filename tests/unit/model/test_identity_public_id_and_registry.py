@@ -380,7 +380,7 @@ def test_registry_to_svg_erd_and_focus(monkeypatch: pytest.MonkeyPatch) -> None:
         pytest.param(DoorEvent.door_event_id, True, "int8", id="partitioned_own_pk"),
         pytest.param(DoorEvent.scanned_at, False, "timestamptz", id="partition_key_not_identity"),
         pytest.param(AuthUser.id, False, "int8", id="read_only_not_identity"),
-        pytest.param(TempTreeNode.node_id, False, "int8", id="temp_not_identity"),
+        pytest.param(TempTreeNode.node_id, True, "int8", id="temp_int_pk_identity"),
         pytest.param(SpeciesType.pk, False, "int4", id="type_table_not_identity"),
     ],
 )

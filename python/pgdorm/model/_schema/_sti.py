@@ -1,6 +1,6 @@
 """Single-Table Inheritance (STI) variant registration, rollback safety, and CHECK synthesis."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from enum import Enum
 
@@ -24,6 +24,7 @@ from pgdorm.model._rules import (
     Index,
     IndexCol,
     PartitionBy,
+    Policy,
     ResolvedCheck,
     ResolvedForeignKey,
     ResolvedIndex,
@@ -32,6 +33,7 @@ from pgdorm.model._rules import (
     TemporalUnique,
     Unique,
     collect_inherited_constraints,
+    collect_inherited_hook_batches,
     merge_extensions,
     resolve_target_owner_and_col,
     set_table_meta,
@@ -397,6 +399,17 @@ _VARIANT_CONSTRAINT_HANDLERS: dict[type[object], Callable[..., None]] = {
 }
 
 
+def _root_constraint_keys(vcls: type[object], root: type[object]) -> frozenset[object]:
+    keys: set[object] = set()
+    for _, fn in collect_inherited_hook_batches(root, "__constraints__"):
+        raw_items = fn(vcls)
+        assert isinstance(raw_items, Iterable)
+        for item in raw_items:
+            assert isinstance(item, TableConstraint)
+            keys.add(item._dedup_key())
+    return frozenset(keys)
+
+
 def _collect_variant_constraints(
     vcls: type[object], root: type[object], disc_col: str, disc_val: int
 ) -> tuple[list[ResolvedCheck], list[ResolvedIndex], list[ResolvedForeignKey], list[Extension]]:
@@ -410,7 +423,15 @@ def _collect_variant_constraints(
         extensions=[],
     )
     raw_constraints = collect_inherited_constraints(vcls, stop_mro=frozenset(root.__mro__))
+    root_keys = _root_constraint_keys(vcls, root) if raw_constraints else frozenset()
     for item in raw_constraints:
+        if isinstance(item, Policy):
+            raise SchemaLintError(
+                f"STI variant {vcls.__name__}: pgd.Policy(...) cannot be returned from "
+                f"`__constraints__`; declare policies on STI root {root.__name__}.__policies__()."
+            )
+        if isinstance(item, TableConstraint) and item._dedup_key() in root_keys:
+            continue
         item_type = type(item)
         if item_type in _FORBIDDEN_STI_CONSTRAINTS:
             raise SchemaLintError(

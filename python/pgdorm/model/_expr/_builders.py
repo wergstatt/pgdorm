@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import overload
+from uuid import UUID, uuid4, uuid7
 
 from pgdorm._compat import TypeForm
 from pgdorm.enums import ExtractField
@@ -43,19 +44,10 @@ from pgdorm.model._expr._types import ResolvedType, infer_scalar_pg_type, resolv
 type _TArg[X] = X | Expr[X] | ParamRef[X]
 type _OrderArg = OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None
 
-_NILADIC_KEYWORDS = frozenset(
-    {
-        "current_user",
-        "session_user",
-        "current_role",
-        "current_schema",
-        "current_catalog",
-        "current_date",
-    }
-)
-_NILADIC_ONLY_NO_BUILDER = frozenset(
-    {"current_time", "localtime", "localtimestamp", "system_user", "user"}
-)
+_RAW_NILADIC = "current_user session_user current_role current_schema current_catalog current_date"
+_NILADIC_KEYWORDS = frozenset(_RAW_NILADIC.split())
+_RAW_NILADIC_NO_BUILDER = "current_time localtime localtimestamp system_user user"
+_NILADIC_ONLY_NO_BUILDER = frozenset(_RAW_NILADIC_NO_BUILDER.split())
 _BUILDER_GRAMMAR_KEYWORDS: dict[str, str] = {
     "current_timestamp": (
         "Cannot call SQL grammar keyword 'current_timestamp' via pg.func(); use pg.now() instead."
@@ -68,21 +60,11 @@ _BUILDER_GRAMMAR_KEYWORDS: dict[str, str] = {
         "Cannot call SQL grammar keyword 'cast' via pg.func(); use pg.cast(expr, target) instead."
     ),
 }
-_SPECIAL_GRAMMAR_ONLY_KEYWORDS = frozenset(
-    {
-        "collation",
-        "treat",
-        "xmlattributes",
-        "xmlelement",
-        "xmlforest",
-        "xmlnamespaces",
-        "xmlparse",
-        "xmlpi",
-        "xmlroot",
-        "xmlserialize",
-        "xmltable",
-    }
+_RAW_SPECIAL_GRAMMAR = (
+    "collation treat xmlattributes xmlelement xmlforest xmlnamespaces "
+    "xmlparse xmlpi xmlroot xmlserialize xmltable"
 )
+_SPECIAL_GRAMMAR_ONLY_KEYWORDS = frozenset(_RAW_SPECIAL_GRAMMAR.split())
 _HEX_CHARS = frozenset("0123456789abcdefABCDEF")
 _U_INT_PG_TYPES = frozenset({"xid", "xid8", "oid8"})
 _SQL_ARG_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -133,19 +115,43 @@ def _validate_lit_value(value: object, pg_type: str | None) -> None:
         _validate_tid(value)
 
 
-class _NowExpr(Expr[datetime]):
-    """Hybrid object returned by `pg.now()`: usable as both a column `DEFAULT` and SQL `Expr`."""
+class _DefaultExpr[T](Expr[T]):
+    """Hybrid SQL `Expr[T]` also valid as a column `DEFAULT` with optional `client_factory`."""
 
-    __slots__ = ("sql",)
+    __slots__ = ("client_factory", "sql")
 
-    def __init__(self) -> None:
-        super().__init__(FuncNode(name="now", args=()), pg_type="timestamptz")
-        self.sql = "now()"
+    def __init__(
+        self, node: ExprNode, *, pg_type: str, sql: str, cf: Callable[[], object] | None = None
+    ) -> None:
+        super().__init__(node, pg_type=pg_type)
+        self.sql = sql
+        self.client_factory = cf
 
 
-def now() -> _NowExpr:
+def now() -> _DefaultExpr[datetime]:
     """PostgreSQL `now()` expression, valid as both a column default and a SQL scalar expression."""
-    return _NowExpr()
+    return _DefaultExpr(FuncNode(name="now", args=()), pg_type="timestamptz", sql="now()")
+
+
+def current_date() -> _DefaultExpr[date]:
+    """PostgreSQL `CURRENT_DATE`, valid as both a column default and a SQL scalar expression."""
+    return _DefaultExpr(
+        FuncNode(name="CURRENT_DATE", niladic=True), pg_type="date", sql="CURRENT_DATE"
+    )
+
+
+def uuidv4(*, client_generated: bool = False) -> _DefaultExpr[UUID]:
+    """PostgreSQL `gen_random_uuid()`, valid as both a column default and a SQL scalar `Expr`."""
+    cf = uuid4 if client_generated else None
+    return _DefaultExpr(
+        FuncNode(name="gen_random_uuid", args=()), pg_type="uuid", sql="gen_random_uuid()", cf=cf
+    )
+
+
+def uuidv7(*, client_generated: bool = False) -> _DefaultExpr[UUID]:
+    """PostgreSQL 18+ `uuidv7()`, valid as both a column default and a SQL scalar `Expr`."""
+    cf = uuid7 if client_generated else None
+    return _DefaultExpr(FuncNode(name="uuidv7", args=()), pg_type="uuid", sql="uuidv7()", cf=cf)
 
 
 def lit[T](value: T, pg_type: str | CustomType | TypeForm[object] | None = None) -> Expr[T]:
