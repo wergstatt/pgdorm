@@ -12,7 +12,7 @@ from pgdorm.model._expr import (
 )
 from pgdorm.model._rules._ir import ResolvedForeignKey
 from pgdorm.model._rules._rbac import Policy, PolicyOf, ResolvedPolicy
-from pgdorm.model._rules._table_info import set_table_meta, table_info
+from pgdorm.model._rules._table_info import collect_inherited_items, set_table_meta, table_info
 
 
 def _validate_policy_items(base_name: str, items: object) -> list[Policy]:
@@ -31,24 +31,18 @@ def _validate_policy_items(base_name: str, items: object) -> list[Policy]:
     return out
 
 
+def _policy_item_key(item: object) -> object | None:
+    return item._dedup_key() if isinstance(item, Policy) else None
+
+
 def _collect_inherited_policies(cls: type[object]) -> list[Policy]:
-    collected: list[Policy] = []
-    seen_funcs: set[object] = set()
-    for base in reversed(cls.__mro__):
-        raw = base.__dict__.get("__policies__")
-        if raw is None:
-            continue
-        if not isinstance(raw, classmethod):
-            raise SchemaLintError(
-                f"{base.__name__}.__policies__ must be declared as a `@classmethod`."
-            )
-        fn = raw.__func__
-        if fn in seen_funcs or base.__name__ in ("Table", "TypeTable"):
-            continue
-        seen_funcs.add(fn)
-        res = fn(cls)
-        collected.extend(_validate_policy_items(base.__name__, res))
-    return collected
+    raw_items = collect_inherited_items(
+        cls,
+        "__policies__",
+        _policy_item_key,
+        non_iterable_msg="{base_name}.__policies__() must return an iterable of pg.Policy",
+    )
+    return _validate_policy_items(cls.__name__, raw_items)
 
 
 def _find_delegation_fk(cls: type[object], delegate: PolicyOf) -> ResolvedForeignKey:

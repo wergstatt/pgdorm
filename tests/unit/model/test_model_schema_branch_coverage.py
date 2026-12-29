@@ -415,7 +415,7 @@ def test_remaining_model_branches() -> None:
     tb_m._reject_inline_constraint_or_policy("T", "x", ())
     tb_m._reject_inline_constraint_or_policy("T", "x", (1, 2))
     with pytest.raises(SchemaLintError, match="__default_filter__"):
-        tb_m.resolve_default_filters(
+        _mod("_rules._table_info").resolve_default_filters(
             type("_BadFilter", (), {"__default_filter__": lambda _self: None})
         )
     assert _mod("_schema._meta_build").extract_inherited_meta((Guest, Guest)).order == list(

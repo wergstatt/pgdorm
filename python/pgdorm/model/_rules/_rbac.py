@@ -470,6 +470,41 @@ class Policy:
         self.with_check_delegate = wc_del
         self.subquery_checks = (*u_checks, *wc_checks)
 
+    def _dedup_key(self) -> tuple[object, ...]:
+        u_del = (
+            None
+            if self.using_delegate is None
+            else (
+                self.using_delegate.target,
+                self.using_delegate.cmd,
+                None
+                if self.using_delegate.via is None
+                else (self.using_delegate.via.owner, self.using_delegate.via.name),
+            )
+        )
+        wc_del = (
+            None
+            if self.with_check_delegate is None
+            else (
+                self.with_check_delegate.target,
+                self.with_check_delegate.cmd,
+                None
+                if self.with_check_delegate.via is None
+                else (self.with_check_delegate.via.owner, self.with_check_delegate.via.name),
+            )
+        )
+        return (
+            Policy,
+            self.name,
+            self.cmd,
+            self.permissive,
+            self.roles,
+            self.using_sql,
+            self.with_check_sql,
+            u_del,
+            wc_del,
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ResolvedPolicy:

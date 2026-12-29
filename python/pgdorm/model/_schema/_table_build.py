@@ -2,14 +2,13 @@
 
 import difflib
 import inspect
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from enum import IntEnum
 from typing import Annotated, ClassVar, get_args, get_origin
 
 from pgdorm.enums import DeferMode, GeneratedMode, OnDelete
 from pgdorm.model._expr import (
     MAX_PG_IDENT_BYTES,
-    ExprBase,
     ResolvedType,
     SchemaLintError,
     ValueExpr,
@@ -32,6 +31,7 @@ from pgdorm.model._rules import (
     Policy,
     ResolvedUnique,
     TableConstraint,
+    collect_inherited_items,
     resolve_target_owner_and_col,
     table_info,
     try_table_info,
@@ -224,7 +224,7 @@ def validate_class_namespace_guardrails(cls_name: str, namespace: dict[str, obje
             f"{cls_name}: inner `class Meta` is not supported; pass `schema=...` as a "
             "class keyword argument and return constraints from `__constraints__()`."
         )
-    for hook in ("__constraints__", "__preserved_constraints__"):
+    for hook in ("__constraints__", "__generated__", "__preserved_constraints__"):
         if hook in namespace and not isinstance(namespace[hook], classmethod):
             raise SchemaLintError(f"{cls_name}.{hook} must be declared as a `@classmethod`.")
     if "__default_filter__" in namespace:
@@ -643,13 +643,16 @@ def _resolve_inline_generated(
     return resolved, seen
 
 
+def _generated_item_key(item: object) -> object | None:
+    return item._dedup_key() if isinstance(item, Generated) else None
+
+
 def resolve_generated_columns(
     cls: type[object], cols: dict[str, ColBase], specs: dict[str, _FieldSpec]
 ) -> tuple[Generated, ...]:
     gen_declared = {name for name, sp in specs.items() if sp.generated_mode is not None}
     resolved_list, seen = _resolve_inline_generated(cls, cols, specs)
-    gen_fn = getattr(cls, "__generated__", None)
-    raw_gens = gen_fn() if callable(gen_fn) else ()
+    raw_gens = collect_inherited_items(cls, "__generated__", _generated_item_key)
     for item in raw_gens:
         if not isinstance(item, Generated):
             raise TypeError(
@@ -679,39 +682,12 @@ def resolve_generated_columns(
     return tuple(resolved_list)
 
 
-def resolve_default_filters(
-    cls: type[object],
-) -> tuple[Callable[[type[object]], ExprBase | None], ...]:
-    filters: list[Callable[[type[object]], ExprBase | None]] = []
-    seen_funcs: set[object] = set()
-    for base in reversed(cls.__mro__):
-        if "__default_filter__" not in base.__dict__:
-            continue
-        raw = base.__dict__.get("__default_filter__")
-        if raw is None:
-            filters.clear()
-            continue
-        if not isinstance(raw, classmethod):
-            raise SchemaLintError(
-                f"{base.__name__}.__default_filter__ must be a `@classmethod` (or None)."
-            )
-        fn = raw.__func__
-        if fn in seen_funcs or base.__name__ == "Table":
-            continue
-        seen_funcs.add(fn)
-        probe = fn(cls)
-        if probe is not None and not isinstance(probe, ExprBase):
-            raise SchemaLintError(
-                f"{base.__name__}.__default_filter__ must return pg.Expr[bool] or None, "
-                f"got {type(probe).__name__}"
-            )
-        filters.append(fn)
-    return tuple(filters)
+def _preserved_item_key(item: object) -> object | None:
+    return item.strip() if isinstance(item, str) and item.strip() else None
 
 
 def resolve_preserved_constraints(cls: type[object]) -> tuple[str, ...]:
-    fn = getattr(cls, "__preserved_constraints__", None)
-    raw = fn() if callable(fn) else ()
+    raw = collect_inherited_items(cls, "__preserved_constraints__", _preserved_item_key)
     out: list[str] = []
     for item in raw:
         if not isinstance(item, str) or not item.strip():

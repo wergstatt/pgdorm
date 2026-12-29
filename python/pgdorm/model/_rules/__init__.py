@@ -39,6 +39,9 @@ from pgdorm.model._rules._rbac import PolicyOf as PolicyOf
 from pgdorm.model._rules._rbac import ResolvedPolicy as ResolvedPolicy
 from pgdorm.model._rules._rbac import Role as Role
 from pgdorm.model._rules._rbac import policy_of as policy_of
+from pgdorm.model._rules._resolve import (
+    collect_inherited_constraints as collect_inherited_constraints,
+)
 from pgdorm.model._rules._resolve import resolve_constraints as resolve_constraints
 from pgdorm.model._rules._table_info import (
     RESOLVED_CONSTRAINT_SYNC_FIELDS as RESOLVED_CONSTRAINT_SYNC_FIELDS,
@@ -48,7 +51,17 @@ from pgdorm.model._rules._table_info import (
 )
 from pgdorm.model._rules._table_info import HasTables as HasTables
 from pgdorm.model._rules._table_info import TableInfo as TableInfo
+from pgdorm.model._rules._table_info import (
+    bind_default_filter_hook as bind_default_filter_hook,
+)
+from pgdorm.model._rules._table_info import (
+    collect_inherited_hook_batches as collect_inherited_hook_batches,
+)
+from pgdorm.model._rules._table_info import collect_inherited_items as collect_inherited_items
 from pgdorm.model._rules._table_info import freeze_table_meta as freeze_table_meta
+from pgdorm.model._rules._table_info import (
+    resolve_default_filters as resolve_default_filters,
+)
 from pgdorm.model._rules._table_info import set_table_meta as set_table_meta
 from pgdorm.model._rules._table_info import sync_dunder_write as sync_dunder_write
 from pgdorm.model._rules._table_info import table_info as table_info

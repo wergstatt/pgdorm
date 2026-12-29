@@ -282,3 +282,184 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
             @classmethod
             def __default_filter__(cls) -> Any:
                 return "not-expr"
+
+
+@pytest.mark.negative_guardrail
+async def test_combined_abstract_mixins_both_orders_filters_constraints_and_sti_live(
+    pg_db: TestDB,
+) -> None:
+    import pgdorm.migrate as pgdm
+    from tests.integration.models.mixins.typecheck import verify_combined_abstract_mixin_types
+
+    verify_combined_abstract_mixin_types()
+
+    class AuditedMixin(pgd.Table, abstract=True):
+        created_at: pgd.Col[datetime] = pgd.created_at()
+        actor: pgd.Col[str] = pgd.col(default="clerk")
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (
+                pgd.Index(cls.created_at),
+                pgd.Check(cls.actor != ""),
+            )
+
+        @classmethod
+        def __default_filter__(cls) -> pgd.Expr[bool]:
+            return cls.actor != "archived_bot"
+
+    class SoftDeleteMixin(pgd.Table, abstract=True):
+        deleted: pgd.Col[bool] = pgd.col(default=False)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (pgd.Index(cls.deleted),)
+
+        @classmethod
+        def __default_filter__(cls) -> pgd.Expr[bool]:
+            return cls.deleted.is_false()
+
+    class NoteForward(AuditedMixin, SoftDeleteMixin, schema=pg_db.schema):
+        note_forward_id: pgd.Col[int] = pgd.pk()
+        slug: pgd.Col[str] = pgd.col()
+
+    class NoteReverse(SoftDeleteMixin, AuditedMixin, schema=pg_db.schema):
+        note_reverse_id: pgd.Col[int] = pgd.pk()
+        slug: pgd.Col[str] = pgd.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (*super().__constraints__(), pgd.Unique(cls.slug))
+
+    class OutboxKindType(pgd.TypeTable, schema=pg_db.schema):
+        EMAIL = 1
+        SMS = 2
+
+    class OutboxEntry(AuditedMixin, SoftDeleteMixin, schema=pg_db.schema):
+        outbox_entry_id: pgd.Col[int] = pgd.pk()
+        outbox_kind_type_id: pgd.Col[OutboxKindType] = pgd.discriminator(OutboxKindType)
+        recipient: pgd.Col[str] = pgd.col()
+
+    class SmsCarrierMixin(pgd.Table, abstract=True):
+        carrier_code: pgd.Col[str] = pgd.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+            return (pgd.Check(cls.carrier_code != ""),)
+
+        @classmethod
+        def __default_filter__(cls) -> pgd.Expr[bool]:
+            return cls.carrier_code != "muted"
+
+    class EmailEntry(OutboxEntry, variant=OutboxKindType.EMAIL):
+        subject: pgd.Col[str] = pgd.col()
+
+    class SmsEntry(SmsCarrierMixin, OutboxEntry, variant=OutboxKindType.SMS):
+        phone_number: pgd.Col[str] = pgd.col()
+
+    tables = (NoteForward, NoteReverse, OutboxKindType, OutboxEntry, EmailEntry, SmsEntry)
+    await pg_db.create_all(*tables)
+    plan = await pgdm.plan_migration(pg_db, tables, schema=pg_db.schema)
+    assert plan.ops == ()
+
+    # Both NoteForward (Audited, SoftDelete) and NoteReverse (SoftDelete, Audited) filter BOTH
+    # predicates simultaneously via AND, and hydrate zero-__dict__ rows.
+    await pg_db.execute(
+        pgd.insert(NoteForward).values(
+            [
+                NoteForward(slug="visible", actor="ada", deleted=False),
+                NoteForward(slug="soft-del", actor="ada", deleted=True),
+                NoteForward(slug="bot-only", actor="archived_bot", deleted=False),
+                NoteForward(slug="bot-and-del", actor="archived_bot", deleted=True),
+            ]
+        )
+    )
+    await pg_db.execute(
+        pgd.insert(NoteReverse).values(
+            [
+                NoteReverse(slug="rev-visible", actor="grace", deleted=False),
+                NoteReverse(slug="rev-soft-del", actor="grace", deleted=True),
+                NoteReverse(slug="rev-bot-only", actor="archived_bot", deleted=False),
+            ]
+        )
+    )
+
+    fwd_rows = await pg_db.all(pgd.select(NoteForward).order_by(NoteForward.slug.asc()))
+    assert [r.slug for r in fwd_rows] == ["visible"]
+    assert not hasattr(fwd_rows[0], "__dict__")
+
+    fwd_all = await pg_db.all(
+        pgd.select(NoteForward).unfiltered(reason="audit all").order_by(NoteForward.slug.asc())
+    )
+    assert len(fwd_all) == 4
+
+    rev_rows = await pg_db.all(pgd.select(NoteReverse).order_by(NoteReverse.slug.asc()))
+    assert [r.slug for r in rev_rows] == ["rev-visible"]
+    assert not hasattr(rev_rows[0], "__dict__")
+
+    # Inherited Check(actor != '') from AuditedMixin and Unique(slug) on NoteReverse both enforce
+    with pytest.raises(pgd.errors.CheckViolationError):
+        await pg_db.execute(pgd.insert(NoteForward).values(NoteForward(slug="bad-actor", actor="")))
+
+    with pytest.raises(pgd.errors.UniqueViolationError):
+        await pg_db.execute(
+            pgd.insert(NoteReverse).values(NoteReverse(slug="rev-visible", actor="linus"))
+        )
+
+    # STI root + variant combined with abstract mixins: polymorphic + variant queries & checks
+    await pg_db.execute(
+        pgd.insert(EmailEntry).values(
+            [
+                EmailEntry(recipient="a@dorm.test", subject="Welcome", actor="ada", deleted=False),
+                EmailEntry(recipient="b@dorm.test", subject="Deleted", actor="ada", deleted=True),
+            ]
+        )
+    )
+    await pg_db.execute(
+        pgd.insert(SmsEntry).values(
+            [
+                SmsEntry(
+                    recipient="ada",
+                    carrier_code="telco1",
+                    phone_number="+351111",
+                    actor="ada",
+                    deleted=False,
+                ),
+                SmsEntry(
+                    recipient="muted-user",
+                    carrier_code="muted",
+                    phone_number="+351222",
+                    actor="ada",
+                    deleted=False,
+                ),
+                SmsEntry(
+                    recipient="bot-sms",
+                    carrier_code="telco1",
+                    phone_number="+351333",
+                    actor="archived_bot",
+                    deleted=False,
+                ),
+            ]
+        )
+    )
+
+    # Root query applies AuditedMixin & SoftDeleteMixin filters (excludes deleted Email + bot Sms)
+    root_entries = await pg_db.all(
+        pgd.select(OutboxEntry).order_by(OutboxEntry.outbox_entry_id.asc())
+    )
+    assert [r.recipient for r in root_entries] == ["a@dorm.test", "ada", "muted-user"]
+    assert isinstance(root_entries[0], EmailEntry)
+    assert isinstance(root_entries[1], SmsEntry)
+    assert not hasattr(root_entries[1], "__dict__")
+
+    # Variant query on SmsEntry applies all three inherited default filters simultaneously
+    sms_entries = await pg_db.all(pgd.select(SmsEntry).order_by(SmsEntry.outbox_entry_id.asc()))
+    assert [s.recipient for s in sms_entries] == ["ada"]
+
+    # Variant-scoped Check from SmsCarrierMixin enforces in PostgreSQL for SMS rows only
+    with pytest.raises(pgd.errors.CheckViolationError):
+        await pg_db.execute(
+            pgd.insert(SmsEntry).values(
+                SmsEntry(recipient="bad-carrier", carrier_code="", phone_number="+351999")
+            )
+        )

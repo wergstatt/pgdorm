@@ -31,6 +31,7 @@ from pgdorm.model._rules import (
     TemporalForeignKey,
     TemporalUnique,
     Unique,
+    collect_inherited_constraints,
     merge_extensions,
     resolve_target_owner_and_col,
     set_table_meta,
@@ -408,8 +409,7 @@ def _collect_variant_constraints(
         fks=[],
         extensions=[],
     )
-    constraints_fn = getattr(vcls, "__constraints__", None)
-    raw_constraints = constraints_fn() if callable(constraints_fn) else ()
+    raw_constraints = collect_inherited_constraints(vcls, stop_mro=frozenset(root.__mro__))
     for item in raw_constraints:
         item_type = type(item)
         if item_type in _FORBIDDEN_STI_CONSTRAINTS:

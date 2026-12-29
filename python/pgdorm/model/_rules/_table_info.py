@@ -7,8 +7,13 @@ from typing import Protocol, runtime_checkable
 
 from pgdorm._compat import frozendict
 from pgdorm.model._expr import (
+    BoolCombineNode,
+    Expr,
     ExprBase,
+    ExprNode,
     Extension,
+    SchemaLintError,
+    SlotBinder,
     TableMetaBase,
     _FieldSpec,
     try_table_meta,
@@ -66,7 +71,7 @@ class TableInfo(TableMetaBase):
     rls_forced: bool = False
     resolved_policies: tuple[ResolvedPolicy, ...] = ()
     field_specs: Mapping[str, _FieldSpec] = field(default_factory=frozendict)
-    has_base_slots: bool = False
+    col_origins: Mapping[str, type] = field(default_factory=frozendict)
 
     @staticmethod
     def try_of(obj: object) -> TableInfo | None:
@@ -166,7 +171,6 @@ _FIELD_TO_DUNDER: dict[str, str] = {
     "rls_forced": "__pg_rls_forced__",
     "resolved_policies": "__pg_resolved_policies__",
     "field_specs": "__pg_field_specs__",
-    "has_base_slots": "__pg_has_base_slots__",
 }
 
 _FIELD_MIRRORS: dict[str, tuple[str, Callable[[TableInfo], object]]] = {
@@ -215,3 +219,172 @@ class HasTables(Protocol):
 
     @property
     def tables(self) -> Iterable[object]: ...
+
+
+def _bad_hook_classmethod_error(
+    base_name: str, hook_name: str, *, allow_none_reset: bool
+) -> SchemaLintError:
+    req = "a `@classmethod` (or None)" if allow_none_reset else "declared as a `@classmethod`"
+    return SchemaLintError(f"{base_name}.{hook_name} must be {req}.")
+
+
+def _clear_ancestor_hooks[R](
+    batches: list[tuple[type[object], Callable[[type[object]], R]]],
+    reset_base: type[object],
+) -> list[tuple[type[object], Callable[[type[object]], R]]]:
+    ancestors = frozenset(reset_base.__mro__)
+    return [(b, fn) for b, fn in batches if b not in ancestors]
+
+
+def collect_inherited_hook_batches[R = object](
+    cls: type[object],
+    hook_name: str,
+    *,
+    allow_none_reset: bool = False,
+    stop_mro: frozenset[type[object]] = frozenset(),
+) -> tuple[tuple[type[object], Callable[[type[object]], R]], ...]:
+    """Collect `(defining_base, raw_func)` across `cls.__mro__` from base to subclass."""
+    batches: list[tuple[type[object], Callable[[type[object]], R]]] = []
+    seen_funcs: set[object] = set()
+    for base in reversed(cls.__mro__):
+        if base in stop_mro or base.__name__ in ("Table", "TypeTable"):
+            continue
+        if hook_name not in base.__dict__:
+            continue
+        raw = base.__dict__[hook_name]
+        if raw is None and allow_none_reset:
+            batches = _clear_ancestor_hooks(batches, base)
+            continue
+        if not isinstance(raw, classmethod):
+            raise _bad_hook_classmethod_error(
+                base.__name__, hook_name, allow_none_reset=allow_none_reset
+            )
+        fn = raw.__func__
+        if fn in seen_funcs:
+            continue
+        seen_funcs.add(fn)
+        batches.append((base, fn))
+    return tuple(batches)
+
+
+def _iter_hook_batch(
+    base_name: str, hook_name: str, raw_items: object, msg: str | None
+) -> Iterable[object]:
+    if isinstance(raw_items, (str, bytes)) or not isinstance(raw_items, Iterable):
+        err = (
+            msg.format(base_name=base_name)
+            if msg
+            else f"{base_name}.{hook_name}() must return an iterable."
+        )
+        raise TypeError(err)
+    return raw_items
+
+
+def collect_inherited_items(
+    cls: type[object],
+    hook_name: str,
+    key_fn: Callable[[object], object | None],
+    *,
+    stop_mro: frozenset[type[object]] = frozenset(),
+    non_iterable_msg: str | None = None,
+) -> tuple[object, ...]:
+    """Collect items from all inherited `@classmethod` hooks, deduplicating `super()` repeats."""
+    out: list[object] = []
+    inherited_keys: set[object] = set()
+    for base, fn in collect_inherited_hook_batches(cls, hook_name, stop_mro=stop_mro):
+        items = _iter_hook_batch(base.__name__, hook_name, fn(cls), non_iterable_msg)
+        batch_keys: set[object] = set()
+        for item in items:
+            key = key_fn(item)
+            if key is not None and key in inherited_keys:
+                continue
+            out.append(item)
+            if key is not None:
+                batch_keys.add(key)
+        inherited_keys.update(batch_keys)
+    return tuple(out)
+
+
+def _iter_and_conjuncts(expr: ExprBase) -> tuple[ExprBase, ...]:
+    node = expr._as_expr_node()
+    if isinstance(node, BoolCombineNode) and node.op == "AND":
+        out: list[ExprBase] = []
+        for child in node.items:
+            out.extend(
+                _iter_and_conjuncts(Expr(child, pg_type="bool", slot_binders=expr._slot_binders))
+            )
+        return tuple(out)
+    return (expr,)
+
+
+def _combined_default_filter(cls: type[object]) -> ExprBase | None:
+    leaves: list[ExprBase] = []
+    seen_nodes: list[ExprNode] = []
+    binders: list[tuple[str, SlotBinder]] = []
+    for fn in table_info(cls).filters:
+        pred = fn(cls)
+        if pred is None:
+            continue
+        for leaf in _iter_and_conjuncts(pred):
+            leaf_node = leaf._as_expr_node()
+            if leaf_node in seen_nodes:
+                continue
+            seen_nodes.append(leaf_node)
+            leaves.append(leaf)
+            binders.extend(leaf._slot_binders)
+    if not leaves:
+        return None
+    if len(leaves) == 1:
+        return leaves[0]
+    return Expr(
+        BoolCombineNode(op="AND", items=tuple(seen_nodes)),
+        pg_type="bool",
+        slot_binders=tuple(binders),
+    )
+
+
+def _append_probed_filter(
+    base_name: str,
+    cls: type[object],
+    fn: Callable[[type[object]], ExprBase | None],
+    seen_funcs: set[object],
+    filters: list[Callable[[type[object]], ExprBase | None]],
+) -> None:
+    if fn in seen_funcs:
+        return
+    seen_funcs.add(fn)
+    probe = fn(cls)
+    if probe is not None and not isinstance(probe, ExprBase):
+        raise SchemaLintError(
+            f"{base_name}.__default_filter__ must return pg.Expr[bool] or None, "
+            f"got {type(probe).__name__}"
+        )
+    filters.append(fn)
+
+
+def resolve_default_filters(
+    cls: type[object],
+) -> tuple[Callable[[type[object]], ExprBase | None], ...]:
+    """Collect and validate inherited `__default_filter__` classmethods across `cls.__mro__`."""
+    filters: list[Callable[[type[object]], ExprBase | None]] = []
+    seen_funcs: set[object] = set()
+    batches: tuple[tuple[type[object], Callable[[type[object]], ExprBase | None]], ...] = (
+        collect_inherited_hook_batches(cls, "__default_filter__", allow_none_reset=True)
+    )
+    for base, fn in batches:
+        sub_fns = table_info(base).filters if fn is _combined_default_filter else (fn,)
+        for sub_fn in sub_fns:
+            _append_probed_filter(base.__name__, cls, sub_fn, seen_funcs, filters)
+    return tuple(filters)
+
+
+def bind_default_filter_hook(
+    cls: type[object],
+    filters: tuple[Callable[[type[object]], ExprBase | None], ...],
+) -> None:
+    """Bind a combined `AND` `__default_filter__` classmethod when multiple filters apply."""
+    has_shadowed_single = len(filters) == 1 and any(
+        b.__dict__.get("__default_filter__", False) is None for b in cls.__mro__
+    )
+    if len(filters) > 1 or has_shadowed_single:
+        type.__setattr__(cls, "__default_filter__", classmethod(_combined_default_filter))

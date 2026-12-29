@@ -25,6 +25,9 @@ class TableConstraint:
 
     __slots__ = ()
 
+    def _dedup_key(self) -> tuple[object, ...] | None:
+        return None
+
 
 class Generated:
     """Typed expression binding returned by `Table.__generated__()`."""
@@ -46,6 +49,9 @@ class Generated:
         self.col = col
         self.expr = expr._as_expr_node()
         self.expr_sql = to_ddl_sql(self.expr)
+
+    def _dedup_key(self) -> tuple[object, ...]:
+        return (Generated, self.col.owner, self.col.name, self.expr_sql)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -85,6 +91,14 @@ class PartitionBy(TableConstraint):
     @classmethod
     def hash(cls, *cols: ColBase) -> PartitionBy:
         return cls._from_cols(PartitionStrategy.HASH, cols)
+
+    def _dedup_key(self) -> tuple[object, ...]:
+        return (
+            PartitionBy,
+            self.strategy,
+            self.columns,
+            tuple((c.owner, c.name) for c in self.col_refs),
+        )
 
 
 class _PartitionBoundSentinel:
@@ -250,3 +264,6 @@ class ExternalPartition(TableConstraint):
         self.extension = extension
         self.columns = tuple(names)
         self.col_refs = columns
+
+    def _dedup_key(self) -> tuple[object, ...]:
+        return (ExternalPartition, self.extension, self.columns)

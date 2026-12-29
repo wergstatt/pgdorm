@@ -113,7 +113,7 @@ class TableMeta(type):
         validate_class_namespace_guardrails(cls_name, namespace)
         validate_base_classes(cls_name, bases)
 
-        inh = extract_inherited_meta(bases)
+        inh = extract_inherited_meta(bases, cls_name=cls_name)
         is_sti_variant = opts.variant is not None
         if inh.concrete_parent is not None and not is_sti_variant:
             raise SchemaLintError(
@@ -121,9 +121,8 @@ class TableMeta(type):
                 "`variant=<TypeTable.MEMBER>` for Single-Table Inheritance."
             )
 
-        clean_ns, own_specs, own_anns = build_slot_namespace(namespace, bases, inh.cols)
-        has_base_slots = bool(clean_ns.get("__pg_has_base_slots__", False)) or any(
-            (m := try_table_info(b)) is not None and m.has_base_slots for b in bases
+        clean_ns, own_specs, own_anns = build_slot_namespace(
+            namespace, bases, inh.order, abstract=opts.abstract
         )
         cls_obj = super().__new__(mcs, cls_name, bases, clean_ns)
         set_table_meta(
@@ -140,7 +139,6 @@ class TableMeta(type):
                 frozen=False,
                 source_location=capture_source_location(cls_obj),
                 table_cls=cls_obj,
-                has_base_slots=has_base_slots,
             ),
             (
                 "is_table",

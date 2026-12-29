@@ -409,3 +409,162 @@ def test_sql_expr_defaults_become_server_default_and_invalid_exprs_rejected() ->
 
     with pytest.raises(SchemaLintError, match="cannot contain aggregate FILTER"):
         pgd.col(default=pgd.func("sum", pgd.lit(1)).filter(pgd.lit(True)))
+
+
+@pytest.mark.negative_guardrail
+def test_conflicting_columns_and_invalid_hook_declarations_across_abstract_bases() -> None:
+    from datetime import datetime
+
+    from tests.test_support.dorm import PaymentMethodType
+
+    # Diamond inheritance with single-branch override follows C3 MRO cleanly
+    class DiamondBase(pgd.Table, abstract=True):
+        priority: pgd.Col[int] = pgd.col(default=1)
+        plain_note: pgd.Col[str] = pgd.col(default="base")
+
+    class DiamondLeft(DiamondBase, abstract=True):
+        left_tag: pgd.Col[str] = pgd.col(default="L")
+
+    class DiamondRightOverride(DiamondBase, abstract=True):
+        priority: pgd.Col[int] = pgd.col(default=9)
+        plain_note: pgd.Col[str]
+
+    class DiamondLR(DiamondLeft, DiamondRightOverride, schema="app"):
+        diamond_lr_id: pgd.Col[int] = pgd.pk()
+
+    class DiamondRL(DiamondRightOverride, DiamondLeft, schema="app"):
+        diamond_rl_id: pgd.Col[int] = pgd.pk()
+
+    assert DiamondLR(plain_note="x").priority == 9
+    assert DiamondRL(plain_note="x").priority == 9
+
+    # Two independent abstract bases with IDENTICAL column declarations compose cleanly
+    class TenantColA(pgd.Table, abstract=True):
+        tenant_code: pgd.Col[str] = pgd.col(index=True)
+
+    class TenantColB(pgd.Table, abstract=True):
+        tenant_code: pgd.Col[str] = pgd.col(index=True)
+
+    class CompatibleSharedCol(TenantColA, TenantColB, schema="app"):
+        compatible_shared_col_id: pgd.Col[int] = pgd.pk()
+
+    assert CompatibleSharedCol(tenant_code="t1").tenant_code == "t1"
+
+    # Conflicting types across two abstract bases fail in BOTH orders and on abstract combinations
+    class StrStatusMixin(pgd.Table, abstract=True):
+        status: pgd.Col[str] = pgd.col(default="open")
+
+    class IntStatusMixin(pgd.Table, abstract=True):
+        status: pgd.Col[int] = pgd.col(default=0)
+
+    for bases in ((StrStatusMixin, IntStatusMixin), (IntStatusMixin, StrStatusMixin)):
+        with pytest.raises(SchemaLintError, match=r"status.*conflicting column declarations"):
+            type(
+                "BadCombinedStatus",
+                bases,
+                {
+                    "__annotations__": {"bad_combined_status_id": pgd.Col[int]},
+                    "bad_combined_status_id": pgd.pk(),
+                },
+                schema="app",
+            )
+        with pytest.raises(SchemaLintError, match=r"status.*conflicting column declarations"):
+            type("BadAbstractStatus", bases, {}, abstract=True)
+
+    # Same Python/PG type, conflicting defaults / index / nullability / self_fk / generated specs
+    class DefaultFalseMixin(pgd.Table, abstract=True):
+        archived: pgd.Col[bool] = pgd.col(default=False)
+
+    class DefaultTrueMixin(pgd.Table, abstract=True):
+        archived: pgd.Col[bool] = pgd.col(default=True)
+
+    with pytest.raises(SchemaLintError, match=r"archived.*conflicting column declarations"):
+
+        class BadBoolDefault(DefaultFalseMixin, DefaultTrueMixin, schema="app"):
+            bad_bool_default_id: pgd.Col[int] = pgd.pk()
+
+    class SelfFkRestrictMixin(pgd.Table, abstract=True):
+        parent_node_id: pgd.Col[int | None] = pgd.self_fk(
+            on_delete=pgd.enums.OnDelete.RESTRICT, default=None
+        )
+
+    class SelfFkCascadeMixin(pgd.Table, abstract=True):
+        parent_node_id: pgd.Col[int | None] = pgd.self_fk(
+            on_delete=pgd.enums.OnDelete.CASCADE, default=None
+        )
+
+    with pytest.raises(SchemaLintError, match=r"parent_node_id.*conflicting column declarations"):
+
+        class BadSelfFkConflict(SelfFkRestrictMixin, SelfFkCascadeMixin, schema="app"):
+            bad_self_fk_conflict_id: pgd.Col[int] = pgd.pk()
+
+    class GenInlineOne(pgd.Table, abstract=True):
+        val: pgd.Col[int] = pgd.col(default=1)
+        computed: pgd.Col[int] = pgd.generated(lambda t: t.val + 1)
+
+    class GenInlineTwo(pgd.Table, abstract=True):
+        val: pgd.Col[int] = pgd.col(default=1)
+        computed: pgd.Col[int] = pgd.generated(lambda t: t.val + 2)
+
+    with pytest.raises(SchemaLintError, match=r"computed.*conflicting column declarations"):
+
+        class BadGenConflict(GenInlineOne, GenInlineTwo, schema="app"):
+            bad_gen_conflict_id: pgd.Col[int] = pgd.pk()
+
+    # Conflicting column between concrete STI root (with resolved generated col) and abstract mixin
+    class ConcreteGenRoot(pgd.Table, schema="app"):
+        concrete_gen_root_id: pgd.Col[int] = pgd.pk()
+        payment_method_type_id: pgd.Col[PaymentMethodType] = pgd.discriminator(PaymentMethodType)
+        raw_x: pgd.Col[int] = pgd.col(default=1)
+        calc_x: pgd.Col[int] = pgd.generated(
+            lambda t: t.raw_x + 1, mode=pgd.enums.GeneratedMode.STORED
+        )
+
+    class ConflictingCalcMixin(pgd.Table, abstract=True):
+        calc_x: pgd.Col[int] = pgd.col(default=0)
+
+    with pytest.raises(SchemaLintError, match=r"calc_x.*conflicting column declarations"):
+
+        class BadVarConflict(ConflictingCalcMixin, ConcreteGenRoot, variant=PaymentMethodType.CARD):
+            pass
+
+    # Abstract mixin with created_at() is rejected when mixed into an STI variant
+    class StampOnlyMixin(pgd.Table, abstract=True):
+        stamped_at: pgd.Col[datetime] = pgd.created_at()
+
+    with pytest.raises(SchemaLintError, match=r"STI variant .* cannot use pg\.created_at"):
+
+        class BadStampedVariant(StampOnlyMixin, ConcreteGenRoot, variant=PaymentMethodType.CARD):
+            pass
+
+    # Abstract force_rls=True without rls=True, non-classmethod __generated__, non-iterable hook
+    with pytest.raises(SchemaLintError, match=r"`force_rls=True` requires `rls=True`"):
+
+        class BadAbstractForceRls(pgd.Table, abstract=True, force_rls=True):
+            flag: pgd.Col[bool] = pgd.col(default=True)
+
+    with pytest.raises(
+        SchemaLintError, match=r"__generated__ must be declared as a `@classmethod`"
+    ):
+        type(
+            "BadGeneratedNotClassmethod",
+            (pgd.Table,),
+            {
+                "__annotations__": {"bad_generated_not_classmethod_id": pgd.Col[int]},
+                "bad_generated_not_classmethod_id": pgd.pk(),
+                "__generated__": (),
+            },
+            schema="app",
+        )
+
+    with pytest.raises(TypeError, match=r"__constraints__\(\) must return an iterable"):
+        type(
+            "BadNonIterableConstraints",
+            (pgd.Table,),
+            {
+                "__annotations__": {"bad_non_iterable_constraints_id": pgd.Col[int]},
+                "bad_non_iterable_constraints_id": pgd.pk(),
+                "__constraints__": classmethod(lambda _cls: "not-iterable-str"),
+            },
+            schema="app",
+        )

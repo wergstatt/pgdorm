@@ -46,6 +46,9 @@ class Check(TableConstraint):
         self.enforced = bool(enforced)
         self.name = name
 
+    def _dedup_key(self) -> tuple[object, ...]:
+        return (Check, self.expr_sql, self.enforced, self.name)
+
 
 class Unique(TableConstraint):
     """Typed PostgreSQL `UNIQUE (...)` table constraint."""
@@ -73,6 +76,9 @@ class Unique(TableConstraint):
         self.col_refs = cols
         self.nulls = nulls
         self.name = name
+
+    def _dedup_key(self) -> tuple[object, ...]:
+        return (Unique, tuple((c.owner, c.name) for c in self.col_refs), self.nulls, self.name)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -133,6 +139,16 @@ def _validate_with_params(
     return tuple(
         (validate_storage_param_key(k), format_storage_param_value(v)) for k, v in with_.items()
     )
+
+
+def _index_ref_dedup_key(ref: ColBase | ExprBase | IndexCol) -> tuple[object, ...]:
+    if isinstance(ref, IndexCol):
+        t = ref.target
+        t_key = ("col", t.owner, t.name) if isinstance(t, ColBase) else ("expr", t._as_expr_node())
+        return ("ixcol", t_key, ref.order, ref.opclass)
+    if isinstance(ref, ColBase):
+        return ("col", ref.owner, ref.name)
+    return ("expr", ref._as_expr_node())
 
 
 class Index(TableConstraint):
@@ -200,6 +216,19 @@ class Index(TableConstraint):
         self.where_sql = w_sql
         self.storage_params = params_tuple
         self.name = name
+
+    def _dedup_key(self) -> tuple[object, ...]:
+        return (
+            Index,
+            tuple(_index_ref_dedup_key(r) for r in self.col_refs),
+            tuple((c.owner, c.name) for c in self.include_refs),
+            self.unique,
+            self.nulls,
+            self.using,
+            self.where_sql,
+            self.storage_params,
+            self.name,
+        )
 
     @staticmethod
     def col(target: ColBase | ExprBase, *, opclass: str | None = None) -> IndexCol:
@@ -296,6 +325,15 @@ class Exclude(TableConstraint):
         self.where_sql = w_sql
         self.name = name
 
+    def _dedup_key(self) -> tuple[object, ...]:
+        return (
+            Exclude,
+            tuple(((c.owner, c.name), op) for c, op in self.elements),
+            self.using,
+            self.where_sql,
+            self.name,
+        )
+
 
 class TemporalUnique(TableConstraint):
     """PostgreSQL 18 `UNIQUE (k1, ..., range_col WITHOUT OVERLAPS)` constraint."""
@@ -316,6 +354,9 @@ class TemporalUnique(TableConstraint):
                 )
         self.col_refs = cols
         self.name = name
+
+    def _dedup_key(self) -> tuple[object, ...]:
+        return (TemporalUnique, tuple((c.owner, c.name) for c in self.col_refs), self.name)
 
 
 class ForeignKey(TableConstraint):
@@ -381,6 +422,24 @@ class ForeignKey(TableConstraint):
         self.enforced = bool(enforced)
         self.period = False
         self.name = name
+
+    def _dedup_key(self) -> tuple[object, ...]:
+        on_del = (
+            ("set_null", tuple((c.owner, c.name) for c in self.on_delete.columns))
+            if isinstance(self.on_delete, SetNull)
+            else self.on_delete
+        )
+        return (
+            type(self),
+            tuple((c.owner, c.name) for c in self.local_refs),
+            tuple((c.owner, c.name) for c in self.ref_cols),
+            on_del,
+            self.defer,
+            self.auto_index,
+            self.enforced,
+            self.period,
+            self.name,
+        )
 
 
 class TemporalForeignKey(ForeignKey):

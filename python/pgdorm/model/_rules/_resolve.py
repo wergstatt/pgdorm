@@ -56,6 +56,7 @@ from pgdorm.model._rules._partitions import ExternalPartition, PartitionBy, Tabl
 from pgdorm.model._rules._rbac import Policy
 from pgdorm.model._rules._table_info import (
     RESOLVED_CONSTRAINT_SYNC_FIELDS,
+    collect_inherited_items,
     set_table_meta,
     table_info,
 )
@@ -481,13 +482,23 @@ def _apply_inline_partition_strategies(
     )
 
 
+def _constraint_item_key(item: object) -> object | None:
+    return item._dedup_key() if isinstance(item, TableConstraint) else None
+
+
+def collect_inherited_constraints(
+    cls: type[object], *, stop_mro: frozenset[type[object]] = frozenset()
+) -> tuple[object, ...]:
+    """Collect `__constraints__()` across `cls.__mro__`, deduplicating `super()` calls."""
+    return collect_inherited_items(cls, "__constraints__", _constraint_item_key, stop_mro=stop_mro)
+
+
 def resolve_constraints(cls: type[object], cols: dict[str, ColBase], col_order: list[str]) -> None:
     """Resolve inline FKs/indexes, `__constraints__()`, partitions, auto-FK indexes, extensions."""
     tbl_name = table_info(cls).table
     bag = _ResolveBag()
     _resolve_inline_cols(cls, cols, col_order, tbl_name, bag)
-    constraints_fn = getattr(cls, "__constraints__", None)
-    raw_constraints = constraints_fn() if callable(constraints_fn) else ()
+    raw_constraints = collect_inherited_constraints(cls)
     for item in raw_constraints:
         if isinstance(item, Policy):
             raise SchemaLintError(

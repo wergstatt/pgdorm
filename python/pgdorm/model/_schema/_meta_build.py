@@ -3,6 +3,7 @@
 import annotationlib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from operator import attrgetter
 from typing import Generic, Protocol
 
 from pgdorm.enums import GeneratedMode, OnCommit, UniqueNulls
@@ -22,8 +23,11 @@ from pgdorm.model._expr import (
 from pgdorm.model._fields import ColBase, col
 from pgdorm.model._rules import (
     ColumnIrSpec,
+    TableInfo,
     TableIrSpec,
+    bind_default_filter_hook,
     resolve_constraints,
+    resolve_default_filters,
     resolve_policies,
     set_table_meta,
     table_info,
@@ -38,7 +42,6 @@ from pgdorm.model._schema._table_build import (
     build_table_columns,
     contains_col_origin,
     is_column_annotation,
-    resolve_default_filters,
     resolve_discriminator_info,
     resolve_generated_columns,
     resolve_preserved_constraints,
@@ -104,6 +107,7 @@ class InheritedTableMeta:
     cols: dict[str, ColBase]
     order: list[str]
     specs: dict[str, _FieldSpec]
+    origins: dict[str, type[object]]
     schema: str | None
     rls: bool
     force_rls: bool
@@ -229,10 +233,127 @@ def validate_base_classes(cls_name: str, bases: tuple[type, ...]) -> None:
                 )
 
 
-def extract_inherited_meta(bases: tuple[type, ...]) -> InheritedTableMeta:
-    cols: dict[str, ColBase] = {}
-    order: list[str] = []
-    specs: dict[str, _FieldSpec] = {}
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _InheritedColAcc:
+    cols: dict[str, ColBase]
+    order: list[str]
+    specs: dict[str, _FieldSpec]
+    origins: dict[str, type[object]]
+
+
+def _col_gen_signature(col: ColBase, spec: _FieldSpec | None) -> tuple[object, ...] | None:
+    if spec is not None and spec.generated_mode is not None:
+        return ("spec", spec.generated_mode, spec.generated_expr)
+    if col.generated is not None:
+        return ("resolved", col.generated.mode, col.generated.expr_sql)
+    return None
+
+
+_COL_SIG_GETTER = attrgetter(
+    "pg_type",
+    "py_type",
+    "pydantic_type",
+    "nullable",
+    "allows_infinity",
+    "max_length",
+    "enum_type",
+    "type_decorator",
+    "collation",
+    "extension",
+    "is_pg_interval",
+    "primary_key",
+    "identity",
+    "unique",
+    "nulls",
+    "index",
+    "default",
+    "default_factory",
+    "default_sql",
+    "server_managed",
+    "immutable",
+    "secret",
+    "comment",
+    "partition_key",
+    "partition_strategy",
+    "is_created_at",
+    "is_updated_at",
+    "updated_at_ignore",
+    "is_public_id",
+    "is_jsonb",
+    "is_logical_fk",
+    "discriminator",
+    "fk",
+)
+
+
+def _col_signature(col: ColBase, spec: _FieldSpec | None) -> tuple[object, ...]:
+    sfk = col.self_fk
+    self_fk_sig = (
+        None
+        if sfk is None
+        else (
+            sfk.self_fk_target_col,
+            sfk.fk_on_delete,
+            sfk.fk_defer,
+            sfk.fk_auto_index,
+            sfk.fk_enforced,
+        )
+    )
+    return (*_COL_SIG_GETTER(col), type(col.default), self_fk_sig, _col_gen_signature(col, spec))
+
+
+def _set_inherited_col(
+    acc: _InheritedColAcc,
+    cname: str,
+    new_col: ColBase,
+    new_origin: type[object],
+    new_spec: _FieldSpec | None,
+) -> None:
+    acc.cols[cname] = new_col
+    acc.origins[cname] = new_origin
+    acc.specs.pop(cname, None)
+    if new_spec is not None:
+        acc.specs[cname] = new_spec
+
+
+def _merge_inherited_column(
+    cls_name: str,
+    base: type[object],
+    meta: TableInfo,
+    cname: str,
+    acc: _InheritedColAcc,
+) -> None:
+    new_col = meta.columns[cname]
+    new_spec = meta.field_specs.get(cname)
+    new_origin = meta.col_origins.get(cname, base)
+    if cname not in acc.cols:
+        acc.order.append(cname)
+        _set_inherited_col(acc, cname, new_col, new_origin, new_spec)
+        return
+    cur_origin = acc.origins[cname]
+    if cur_origin is new_origin or issubclass(cur_origin, new_origin):
+        return
+    if issubclass(new_origin, cur_origin):
+        _set_inherited_col(acc, cname, new_col, new_origin, new_spec)
+        return
+    cur_sig = _col_signature(acc.cols[cname], acc.specs.get(cname))
+    if cur_sig != _col_signature(new_col, new_spec):
+        label = cls_name or base.__name__
+        raise SchemaLintError(
+            f"{label}.{cname}: conflicting column declarations inherited from "
+            f"{new_origin.__name__} and {cur_origin.__name__}."
+        )
+    _set_inherited_col(acc, cname, new_col, new_origin, new_spec)
+
+
+def _inherited_col_names(meta: TableInfo) -> tuple[str, ...]:
+    if not meta.abstract and meta.sti_root is None and meta.inheritance is not None:
+        return tuple(c for c in meta.column_order if c in meta.base_col_names)
+    return meta.column_order
+
+
+def extract_inherited_meta(bases: tuple[type, ...], *, cls_name: str = "") -> InheritedTableMeta:
+    acc = _InheritedColAcc(cols={}, order=[], specs={}, origins={})
     schema: str | None = None
     inh_rls = False
     inh_force = False
@@ -244,20 +365,18 @@ def extract_inherited_meta(bases: tuple[type, ...]) -> InheritedTableMeta:
             continue
         if not meta.abstract:
             concrete_parent = base
-        for cname in meta.column_order:
-            cols[cname] = meta.columns[cname]
-            if cname not in order:
-                order.append(cname)
-        specs.update(meta.field_specs)
+        for cname in _inherited_col_names(meta):
+            _merge_inherited_column(cls_name, base, meta, cname, acc)
         if meta.schema is not None:
             schema = meta.schema
         if meta.rls_enabled:
             inh_rls = True
             inh_force = meta.rls_forced
     return InheritedTableMeta(
-        cols=cols,
-        order=order,
-        specs=specs,
+        cols=acc.cols,
+        order=acc.order,
+        specs=acc.specs,
+        origins=acc.origins,
         schema=schema,
         rls=inh_rls,
         force_rls=inh_force,
@@ -265,10 +384,24 @@ def extract_inherited_meta(bases: tuple[type, ...]) -> InheritedTableMeta:
     )
 
 
+def _iter_base_slots(bases: tuple[type, ...]) -> set[str]:
+    taken: set[str] = set()
+    for b in bases:
+        for c in b.__mro__:
+            raw = c.__dict__.get("__slots__", ())
+            if isinstance(raw, str):
+                taken.add(raw)
+            else:
+                taken.update(raw)
+    return taken
+
+
 def build_slot_namespace(
     namespace: dict[str, object],
     bases: tuple[type, ...],
-    inh_cols: dict[str, ColBase],
+    inh_order: list[str],
+    *,
+    abstract: bool = False,
 ) -> tuple[dict[str, object], dict[str, _FieldSpec], dict[str, object]]:
     own_specs: dict[str, _FieldSpec] = {}
     clean_ns = dict(namespace)
@@ -280,15 +413,18 @@ def build_slot_namespace(
     for k, ann in own_anns.items():
         if k in clean_ns and is_column_annotation(k, ann):
             own_specs[k] = col(default=clean_ns.pop(k))
-    slot_names = [
-        f"_col_{k}"
-        for k, ann in own_anns.items()
-        if k not in inh_cols and is_column_annotation(k, ann)
+    if abstract:
+        clean_ns.update(__slots__=())
+        return clean_ns, own_specs, own_anns
+    taken = _iter_base_slots(bases)
+    own_cols = [k for k, ann in own_anns.items() if is_column_annotation(k, ann)]
+    names = [
+        "_pg_supplied_mask",
+        "_pg_omitted_mask",
+        "_pg_xmin",
+        *(f"_col_{k}" for k in (*inh_order, *own_cols)),
     ]
-    if not any((m := try_table_info(b)) is not None and m.has_base_slots for b in bases):
-        slot_names.extend(["_pg_supplied_mask", "_pg_omitted_mask", "_pg_xmin"])
-        clean_ns.update(__pg_has_base_slots__=True)
-    clean_ns.update(__slots__=tuple(slot_names))
+    clean_ns.update(__slots__=tuple(n for n in dict.fromkeys(names) if n not in taken))
     return clean_ns, own_specs, own_anns
 
 
@@ -303,7 +439,8 @@ def finalize_abstract_table(
     opts: TableMetaOpts,
 ) -> None:
     eff_schema = opts.schema if opts.schema is not None else inh.schema
-    if opts.force_rls is True and not opts.rls:
+    rls_en = opts.rls if opts.rls is not None else inh.rls
+    if opts.force_rls is True and not rls_en:
         raise SchemaLintError(f"{cls.__name__}: `force_rls=True` requires `rls=True`.")
     if eff_schema is not None:
         allow_reserved = cls.__module__.startswith(_INTERNAL_SCHEMA_MODULES)
@@ -314,7 +451,7 @@ def finalize_abstract_table(
         replace(table_info(cls), schema=eff_schema, table=tbl_name),
         ("schema", "table"),
     )
-    cols, col_order, _ = build_table_columns(
+    cols, col_order, own_built = build_table_columns(
         cls,
         own_anns,
         own_specs,
@@ -324,15 +461,20 @@ def finalize_abstract_table(
         is_temp=False,
         mode="abstract",
     )
-    rls_en = bool(opts.rls)
-    rls_fc = bool(opts.force_rls) if opts.force_rls is not None else rls_en
+    rls_fc = (
+        (opts.force_rls if opts.force_rls is not None else (inh.force_rls if inh.rls else rls_en))
+        if rls_en
+        else False
+    )
+    own_eff_specs = {c: own_specs.get(c, _FieldSpec()) for c in own_built}
     set_table_meta(
         cls,
         replace(
             table_info(cls),
             columns=cols,
             column_order=tuple(col_order),
-            field_specs={**inh.specs, **own_specs},
+            field_specs={**inh.specs, **own_eff_specs},
+            col_origins={**inh.origins, **dict.fromkeys(own_built, cls)},
             rls_enabled=rls_en,
             rls_forced=rls_fc,
         ),
@@ -414,7 +556,7 @@ def finalize_concrete_table(
         ),
     )
 
-    cols, col_order, _ = build_table_columns(
+    cols, col_order, own_built = build_table_columns(
         cls,
         own_anns,
         merged_specs,
@@ -437,6 +579,7 @@ def finalize_concrete_table(
             base_col_names=frozenset(col_order),
             col_bits=col_bits,
             field_specs=merged_specs,
+            col_origins={**inh.origins, **dict.fromkeys(own_built, cls)},
             pk_order=tuple(c for c in col_order if cols[c].primary_key),
             inheritance=resolve_discriminator_info(cls, merged_specs),
             generated=resolve_generated_columns(cls, cols, merged_specs),
@@ -461,6 +604,7 @@ def finalize_concrete_table(
     )
     filters = resolve_default_filters(cls)
     set_table_meta(cls, replace(table_info(cls), filters=filters), ("filters",))
+    bind_default_filter_hook(cls, filters)
     resolve_policies(
         cls,
         rls=opts.rls,
@@ -487,10 +631,13 @@ def finalize_sti_variant(
     parent_meta = table_info(parent)
     root: type[object] = parent_meta.sti_root or parent
     root_meta = table_info(root)
-    raw_gen = [k for k, sp in own_specs.items() if sp.generated_mode is not None]
-    raw_stamps = [k for k, sp in own_specs.items() if sp.is_created_at or sp.is_updated_at]
+    merged_specs = {**inh.specs, **own_specs}
+    raw_gen = [k for k, sp in merged_specs.items() if sp.generated_mode is not None]
+    raw_stamps = [k for k, sp in merged_specs.items() if sp.is_created_at or sp.is_updated_at]
     raw_def_sql = [
-        k for k, sp in own_specs.items() if sp.default_sql is not None or hasattr(sp.default, "sql")
+        k
+        for k, sp in merged_specs.items()
+        if sp.default_sql is not None or hasattr(sp.default, "sql")
     ]
     validate_sti_variant_setup(
         cls.__name__, root, opts.variant, opts.rls, raw_gen, raw_stamps, raw_def_sql
@@ -511,20 +658,19 @@ def finalize_sti_variant(
     )
 
     base_names = root_meta.base_col_names
-    base_cols = {k: v for k, v in inh.cols.items() if k in base_names}
-    base_order = [k for k in inh.order if k in base_names]
     cols, col_order, own_built = build_table_columns(
         cls,
         own_anns,
-        own_specs,
-        base_cols,
-        base_order,
+        merged_specs,
+        inh.cols,
+        inh.order,
         is_read_only=False,
         is_temp=False,
         mode="sti_variant",
     )
     for cname, c in cols.items():
         setattr(cls, cname, c)
+    filters = resolve_default_filters(cls)
     set_table_meta(
         cls,
         replace(
@@ -532,7 +678,8 @@ def finalize_sti_variant(
             columns=cols,
             column_order=tuple(col_order),
             col_bits={c: 1 << i for i, c in enumerate(col_order)},
-            filters=resolve_default_filters(cls),
+            col_origins={**inh.origins, **dict.fromkeys(own_built, cls)},
+            filters=filters,
             rls_enabled=False,
             rls_forced=False,
             resolved_policies=(),
@@ -547,13 +694,18 @@ def finalize_sti_variant(
             "resolved_policies",
         ),
     )
+    bind_default_filter_hook(cls, filters)
 
+    variant_cols = {
+        **{cname: cols[cname] for cname in col_order if cname not in base_names},
+        **own_built,
+    }
     own_required = [
         cname
-        for cname, c in own_built.items()
+        for cname, c in variant_cols.items()
         if not c.nullable and c.default is UNSET and c.default_factory is None
     ]
-    commit_sti_variant(cls, root, opts.variant, own_built, own_required)
+    commit_sti_variant(cls, root, opts.variant, variant_cols, own_required)
     from pgdorm.model._schema._dto_cache import invalidate_dto_caches  # noqa: PLC0415
 
     invalidate_dto_caches(root)
