@@ -11,7 +11,6 @@ from pgdorm.migrate._catalog import (
     MigrationHazard,
     MigrationPlan,
     MigrationStep,
-    NamedProto,
     TableSnapshot,
     UnsafeMigrationError,
 )
@@ -35,7 +34,6 @@ from pgdorm.migrate._plan import (
 from pgdorm.migrate.enums import (
     HazardLevel,
     MigrationEventTypeEnum,
-    MigrationModeEnum,
     MigrationStatusEnum,
 )
 from pgdorm.model import RESERVED_INTERNAL_SCHEMAS, RegistryItem, SchemaLintError, TableInfo
@@ -90,32 +88,6 @@ class MigrationTarget:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ManagedScope:
-    """Resolved execution scope containing target schema(s), tables, roles, and grants."""
-
-    target_schema: str
-    tables: tuple[type, ...] = ()
-    schemas: tuple[str, ...] = ()
-    ignore_tables: frozenset[str] = field(default_factory=frozenset)
-    roles: tuple[object, ...] = ()
-    grants: tuple[object, ...] = ()
-    extensions: tuple[object, ...] = ()
-    extra_role_names: tuple[str, ...] = ()
-
-    @property
-    def role_names(self) -> tuple[str, ...]:
-        seen: list[str] = []
-        for r in self.roles:
-            name = r.name if isinstance(r, NamedProto) else str(r)
-            if name and name != "PUBLIC" and name not in seen:
-                seen.append(name)
-        for name in self.extra_role_names:
-            if name and name != "PUBLIC" and name not in seen:
-                seen.append(name)
-        return tuple(seen)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class PlanRunContext:
     """Bundled post-run verification and recovery context for `_run_compiled_plan`."""
 
@@ -127,16 +99,6 @@ class PlanRunContext:
     already_applied_steps: frozenset[int] = field(default_factory=frozenset)
     managed_schemas: tuple[str, ...] = ()
     known_live_indexes: frozenset[tuple[str, str]] | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class PlanExecutionSpec:
-    """Execution parameters for running a compiled `MigrationPlan` against PostgreSQL."""
-
-    scope: ManagedScope
-    mode: MigrationModeEnum
-    policy: MigrationPolicy = field(default_factory=MigrationPolicy)
-    already_applied_steps: frozenset[int] = field(default_factory=frozenset)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

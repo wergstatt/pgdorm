@@ -7,7 +7,6 @@ from enum import Enum
 from typing import ClassVar, NoReturn, Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
-    ColumnSnapshot,
     CreateIndexDdlSpec,
     DdlAction,
     IndexSnapshot,
@@ -507,40 +506,6 @@ class PartitionSpec:
         if sql.strip().upper() == "DEFAULT":
             return cls(name=name, is_default=True)
         return cls(name=name, for_values=sql.strip().removeprefix("FOR VALUES "))
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ColumnDdlSpec:
-    """Typed column descriptor consumed by `CompiledDdl` builders."""
-
-    name: str
-    pg_type: str
-    nullable: bool = False
-    primary_key: bool = False
-    identity: bool = False
-    default_sql: str | None = None
-    generated_expr_sql: str | None = None
-    generated_mode: str = "virtual"
-    not_null_name: str | None = None
-    collation: str | None = None
-    comment: str | None = None
-
-
-def col_spec(col: ColumnSnapshot) -> ColumnDdlSpec:
-    """Convert a `ColumnSnapshot` into a `ColumnDdlSpec` for DDL compilation."""
-    return ColumnDdlSpec(
-        name=col.name,
-        pg_type=col.pg_type,
-        nullable=col.nullable,
-        primary_key=col.primary_key,
-        identity=col.identity,
-        default_sql=col.default_sql,
-        generated_expr_sql=col.generated_expr,
-        generated_mode="stored" if col.generated_stored else "virtual",
-        not_null_name=col.not_null_constraint,
-        collation=col.collation,
-        comment=col.comment,
-    )
 
 
 def index_ddl_spec(

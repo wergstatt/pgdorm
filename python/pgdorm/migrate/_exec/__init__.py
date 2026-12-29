@@ -32,10 +32,8 @@ from pgdorm.migrate._exec._ledger_queries import migration_steps as migration_st
 from pgdorm.migrate._exec._policy import AdoptOptions as AdoptOptions
 from pgdorm.migrate._exec._policy import AdoptResult as AdoptResult
 from pgdorm.migrate._exec._policy import LockPolicy as LockPolicy
-from pgdorm.migrate._exec._policy import ManagedScope as ManagedScope
 from pgdorm.migrate._exec._policy import MigrationPolicy as MigrationPolicy
 from pgdorm.migrate._exec._policy import MigrationTarget as MigrationTarget
-from pgdorm.migrate._exec._policy import PlanExecutionSpec as PlanExecutionSpec
 from pgdorm.migrate._exec._policy import PlannedMigrationUpgrade as PlannedMigrationUpgrade
 from pgdorm.migrate._exec._policy import StepRecordEvent as StepRecordEvent
 from pgdorm.migrate._exec._policy import UpgradeDryRunPlan as UpgradeDryRunPlan

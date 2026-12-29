@@ -205,7 +205,6 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     assert maint_plan.steps[3].lock_mode is pgdm.LockMode.ACCESS_EXCLUSIVE
     assert maint_plan.steps[3].hazard_level is pgdm.HazardLevel.LOCK_SENSITIVE
 
-    rich_col = pgdm.ColumnSnapshot(name="label", pg_type="text", collation="en_US")
     rich_idx = pgdm.IndexSnapshot(
         name="ix_rich",
         columns=("label",),
@@ -213,7 +212,6 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
         include=("extra",),
     )
     op_base = importlib.import_module("pgdorm.migrate._plan._op_base")
-    assert op_base.col_spec(rich_col).collation == "en_US"
     rich_idx_spec = op_base.index_ddl_spec("app", "item", rich_idx)
     assert rich_idx_spec.opclasses == ("text_pattern_ops",)
     assert rich_idx_spec.include == ("extra",)

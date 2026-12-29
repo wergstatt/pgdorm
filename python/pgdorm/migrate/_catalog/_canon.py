@@ -324,11 +324,6 @@ _TABLE_CANON_CACHE: dict[str, TableSnapshot] = {}
 _CANON_RECOVERABLE_ERRORS = (PostgresError, RuntimeError, ValueError, TypeError)
 
 
-def clear_canon_cache() -> None:
-    """Clear the process-local `pg_temp` canonicalization cache."""
-    _TABLE_CANON_CACHE.clear()
-
-
 def _index_needs_canon(ix: IndexSnapshot) -> bool:
     return ix.where_sql is not None or bool(ix.exprs) or any(o is not None for o in ix.opclasses)
 

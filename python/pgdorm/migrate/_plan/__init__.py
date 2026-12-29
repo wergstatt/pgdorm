@@ -9,11 +9,9 @@ from pgdorm.migrate._plan._diff import detect_potential_renames as detect_potent
 from pgdorm.migrate._plan._diff import diff_snapshots as diff_snapshots
 from pgdorm.migrate._plan._historical import SnapshotTables as SnapshotTables
 from pgdorm.migrate._plan._historical import historical_table as historical_table
-from pgdorm.migrate._plan._op_base import ColumnDdlSpec as ColumnDdlSpec
 from pgdorm.migrate._plan._op_base import OperationDependency as OperationDependency
 from pgdorm.migrate._plan._op_base import PartitionSpec as PartitionSpec
 from pgdorm.migrate._plan._op_base import PlanOp as PlanOp
-from pgdorm.migrate._plan._op_base import col_spec as col_spec
 from pgdorm.migrate._plan._op_base import index_ddl_spec as index_ddl_spec
 from pgdorm.migrate._plan._op_base import normalize_migration_ops as normalize_migration_ops
 from pgdorm.migrate._plan._ops_col_alter import AlterColumnExpression as AlterColumnExpression

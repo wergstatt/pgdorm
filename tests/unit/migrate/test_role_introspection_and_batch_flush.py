@@ -232,10 +232,9 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
     await non_tx_mod._reset_non_tx_session(fake_step_pool, orig_lock, orig_stmt)
 
 
-def test_roles_from_ops_and_managed_scope_role_names() -> None:
+def test_roles_from_ops() -> None:
     policy_mod = importlib.import_module("pgdorm.migrate._exec._policy")
     roles_from_ops = policy_mod.roles_from_ops
-    managed_scope_cls = policy_mod.ManagedScope
 
     ops = (
         pgdm.CreateRole(name="app_user"),
@@ -255,18 +254,3 @@ def test_roles_from_ops_and_managed_scope_role_names() -> None:
     )
     extracted = roles_from_ops(ops)
     assert extracted == ("app_auditor", "app_policy_role", "app_reader", "app_user", "app_writer")
-
-    scope = managed_scope_cls(
-        target_schema="public",
-        tables=(),
-        roles=(pgd.Role("app_user"), pgd.Role("app_extra")),
-        extra_role_names=extracted,
-    )
-    assert scope.role_names == (
-        "app_user",
-        "app_extra",
-        "app_auditor",
-        "app_policy_role",
-        "app_reader",
-        "app_writer",
-    )

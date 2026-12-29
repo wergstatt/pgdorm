@@ -45,12 +45,6 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
     assert pgm_catalog.split_type_schema("numeric(10,2)") == (None, "numeric(10,2)")
     assert pgm_catalog.split_type_schema("vector(384)") == (None, "vector(384)")
 
-    assert pgm_catalog.is_builtin_pg_type("bigint") is True
-    assert pgm_catalog.is_builtin_pg_type("pg_catalog.text[]") is True
-    assert pgm_catalog.is_builtin_pg_type("timestamp(3) with time zone") is True
-    assert pgm_catalog.is_builtin_pg_type("vector(384)") is False
-    assert pgm_catalog.is_builtin_pg_type("public.vector(384)[]") is False
-
     assert pgm_catalog.normalize_opclass(None) is None
     assert pgm_catalog.normalize_opclass("public.vector_cosine_ops", table_schema="vault") == (
         "vector_cosine_ops"

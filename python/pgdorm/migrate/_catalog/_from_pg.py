@@ -30,7 +30,7 @@ from pgdorm.migrate._catalog._snap_schema import (
     SchemaSnapshot,
     TableSnapshot,
 )
-from pgdorm.migrate._catalog._types import CrossBoundaryFk, MigrationError
+from pgdorm.migrate._catalog._types import CrossBoundaryFk
 from pgdorm.model import AnyTable, Table, TypeTable, func, lit
 from pgdorm.query import ReadQuery, Select, select
 
@@ -79,14 +79,6 @@ class _RelPipeHandles:
     part: CatalogPipeHandle[Sequence[object]]
     pol: CatalogPipeHandle[Sequence[object]]
     desc: CatalogPipeHandle[Sequence[object]]
-
-
-async def extension_installed(pool: CatalogPool, name: str) -> bool:
-    """Return True if PostgreSQL extension `name` is installed in the current database."""
-    row = await pool.one_or_none(
-        select(PgExtension).columns(PgExtension.extname).where(PgExtension.extname == name)
-    )
-    return row is not None
 
 
 def build_cross_boundary_fk_select() -> Select[tuple[str, str, str, str, str]]:
@@ -148,42 +140,6 @@ async def find_live_cross_boundary_fks(
         return ()
     rows = await pool.all(build_cross_boundary_fk_select())
     return parse_cross_boundary_fk_rows(rows, managed_schemas, external_tables=external_tables)
-
-
-async def validate_external_fks(
-    pool: CatalogPool,
-    desired: SchemaSnapshot,
-    *,
-    managed_schemas: Sequence[str] | None = None,
-) -> None:
-    """Verify every foreign key referencing a table outside `managed_schemas` exists live."""
-    managed_set = (
-        set(managed_schemas)
-        if managed_schemas is not None
-        else set(desired.schemas or (desired.schema,))
-    )
-    needed = {
-        (fk.ref_schema or desired.schema, fk.ref_table)
-        for tbl in desired.tables.values()
-        for fk in tbl.foreign_keys
-        if (fk.ref_schema or desired.schema) not in managed_set
-    }
-    if not needed:
-        return
-    rows = await pool.all(
-        select(PgClass)
-        .columns(PgNamespace.nspname, PgClass.relname)
-        .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
-        .where(
-            PgNamespace.nspname.in_any(sorted({s for s, _ in needed})),
-            PgClass.relkind.in_any(["r", "p"]),
-        )
-        .allow_seq_scan(reason="pg_catalog external FK validation")
-    )
-    missing = sorted(needed - {(str(s), str(t)) for s, t in rows})
-    if missing:
-        desc = ", ".join(f"{s}.{t}" for s, t in missing)
-        raise MigrationError(f"External FK references missing table {desc}")
 
 
 def _filter_active_rels(

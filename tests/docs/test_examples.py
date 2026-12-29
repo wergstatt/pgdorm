@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 import pgdorm.migrate as pgdm
-import pgdorm.migrate._catalog as pgm_catalog
 from docsgen import probes, wire
 from pgdorm import typing as pgt
 from pgdorm._compat import frozendict
@@ -321,7 +320,7 @@ async def test_example_sqllogictest(
     slug_name = slug_match.group(1)
     # Pre-initialize the shared `_pgdorm` ledger and clear the canonicalization cache outside the
     # wire trace so transcripts are 100% deterministic regardless of pytest-xdist worker order.
-    pgm_catalog.clear_canon_cache()
+    importlib.import_module("pgdorm.migrate._catalog._canon")._TABLE_CANON_CACHE.clear()
     if slug_name in {
         "online_migrations",
         "cookbook_rolling_blue_green_deploy",

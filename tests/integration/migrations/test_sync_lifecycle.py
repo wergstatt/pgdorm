@@ -1,3 +1,4 @@
+import importlib
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -321,7 +322,7 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
 async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> None:
     assert pg_db.schema is not None
     await pgdm.ensure_pgdorm_schema(pg_db)  # this pool now knows the ledger layout stamp
-    pgm_catalog.clear_canon_cache()
+    importlib.import_module("pgdorm.migrate._catalog._canon")._TABLE_CANON_CACHE.clear()
     async with pg_db.trace() as tr:
         await pgdm.sync_schema(pg_db, (Account,), title="init")
     # live introspection (1, empty schema) + latest applied (1) + fused canonicalization (1) +

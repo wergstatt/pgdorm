@@ -15,10 +15,9 @@ from pgdorm.enums import (
 )
 from pgdorm.migrate._catalog import (
     MigrationEventTypeEnum,
-    MigrationModeEnum,
     MigrationStatusEnum,
 )
-from pgdorm.migrate._exec import ManagedScope, PlanExecutionSpec, StepRecordEvent, resolve_target
+from pgdorm.migrate._exec import StepRecordEvent, resolve_target
 from pgdorm.migrate.enums import CollationProvider, GrantTargetKind
 from tests.test_support.dorm import Dormitory, Region, Room
 from tests.test_support.rbac_fixtures import APP_ROLE
@@ -346,7 +345,3 @@ def test_migration_target_and_execution_dataclasses() -> None:
         event_type=MigrationEventTypeEnum.STEP_OK,
     )
     assert step_event.error_detail is None
-    scope = ManagedScope(target_schema="core", tables=(Region,))
-    exec_spec = PlanExecutionSpec(scope=scope, mode=MigrationModeEnum.VERSIONED)
-    assert exec_spec.policy == pgdm.MigrationPolicy()
-    assert exec_spec.already_applied_steps == frozenset()

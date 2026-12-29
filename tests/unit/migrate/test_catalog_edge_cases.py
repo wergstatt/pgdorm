@@ -106,7 +106,7 @@ class _StubPoolSearchPath:
 
 async def test_canon_fallback_handles_temp_table_and_policy_retry_failures() -> None:
     canon_mod: Any = importlib.import_module("pgdorm.migrate._catalog._canon")
-    canon_mod.clear_canon_cache()
+    canon_mod._TABLE_CANON_CACHE.clear()
     tbl_no_pol = pgdm.TableSnapshot(
         name="custom_item",
         schema="core",
@@ -133,7 +133,7 @@ async def test_canon_fallback_handles_temp_table_and_policy_retry_failures() -> 
         pgdm.SchemaSnapshot(schema="core", tables={"secure_item": tbl_pol}),
     )
     assert res_pol.tables["secure_item"].policies[0].using_sql == "id > 0"
-    canon_mod.clear_canon_cache()
+    canon_mod._TABLE_CANON_CACHE.clear()
 
 
 async def test_canon_rows_opclasses_packing_and_fallback_appliers() -> None:
@@ -236,14 +236,14 @@ async def test_canon_rows_opclasses_packing_and_fallback_appliers() -> None:
     assert applied.excludes[1].where_sql == "col_a <> ''"
     assert applied.policies == tbl.policies
 
-    canon_rows.clear_canon_cache()
+    canon_rows._TABLE_CANON_CACHE.clear()
     for i in range(260):
         canon_rows._TABLE_CANON_CACHE[f"k_{i}"] = tbl
     await canon_rows.canonicalize_snapshot_with_pg(
         _StubCanonPool(fail_substrs=()), pgdm.SchemaSnapshot(schema="core", tables={"t1": tbl})
     )
     assert len(canon_rows._TABLE_CANON_CACHE) == 1
-    canon_rows.clear_canon_cache()
+    canon_rows._TABLE_CANON_CACHE.clear()
 
 
 async def test_from_pg_empty_schemas_and_objects_acl_parsing() -> None:

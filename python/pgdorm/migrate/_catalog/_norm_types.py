@@ -107,95 +107,6 @@ PG_KEYWORDS: frozenset[str] = frozenset(
     }
 )
 
-_BUILTIN_PG_TYPES: frozenset[str] = frozenset(
-    {
-        "bigint",
-        "bigserial",
-        "bit",
-        "bit varying",
-        "bool",
-        "boolean",
-        "box",
-        "bpchar",
-        "bytea",
-        "char",
-        "character",
-        "character varying",
-        "cidr",
-        "circle",
-        "date",
-        "datemultirange",
-        "daterange",
-        "decimal",
-        "double precision",
-        "float4",
-        "float8",
-        "inet",
-        "int",
-        "int2",
-        "int4",
-        "int4multirange",
-        "int4range",
-        "int8",
-        "int8multirange",
-        "int8range",
-        "integer",
-        "interval",
-        "json",
-        "jsonb",
-        "line",
-        "lseg",
-        "macaddr",
-        "macaddr8",
-        "money",
-        "name",
-        "numeric",
-        "nummultirange",
-        "numrange",
-        "oid",
-        "path",
-        "pg_lsn",
-        "point",
-        "polygon",
-        "real",
-        "regclass",
-        "regconfig",
-        "regdictionary",
-        "regnamespace",
-        "regoper",
-        "regoperator",
-        "regproc",
-        "regprocedure",
-        "regrole",
-        "regtype",
-        "serial",
-        "smallint",
-        "smallserial",
-        "text",
-        "tid",
-        "time",
-        "time with time zone",
-        "time without time zone",
-        "timestamp",
-        "timestamp with time zone",
-        "timestamp without time zone",
-        "timestamptz",
-        "timetz",
-        "tsmultirange",
-        "tsquery",
-        "tsrange",
-        "tstzmultirange",
-        "tstzrange",
-        "tsvector",
-        "uuid",
-        "varbit",
-        "varchar",
-        "xid",
-        "xid8",
-        "xml",
-    }
-)
-
 _TYPE_ALIASES: dict[str, str] = {
     "int2": "smallint",
     "int4": "integer",
@@ -340,16 +251,6 @@ def canonicalize_type_for_compare(
     ):
         return rest
     return norm
-
-
-def is_builtin_pg_type(pg_type: str) -> bool:
-    """Return True when `pg_type` names a built-in PostgreSQL catalog type."""
-    s = _ARRAY_SUFFIX_RE.sub("", normalize_pg_type(pg_type)).strip()
-    schema, rest = split_type_schema(s)
-    if schema is not None and schema != "pg_catalog":
-        return False
-    base = " ".join(re.sub(r"\([^)]*\)", "", rest).strip().lower().split())
-    return base in _BUILTIN_PG_TYPES
 
 
 def normalize_opclass(

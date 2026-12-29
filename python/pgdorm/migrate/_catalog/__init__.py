@@ -3,7 +3,6 @@
 from pgdorm.migrate._catalog._canon import (
     canonicalize_snapshot_with_pg as canonicalize_snapshot_with_pg,
 )
-from pgdorm.migrate._catalog._canon import clear_canon_cache as clear_canon_cache
 from pgdorm.migrate._catalog._errors import ChecksumMismatchError as ChecksumMismatchError
 from pgdorm.migrate._catalog._errors import HistoryDivergenceError as HistoryDivergenceError
 from pgdorm.migrate._catalog._errors import MigrationError as MigrationError
@@ -11,7 +10,6 @@ from pgdorm.migrate._catalog._errors import MigrationLockError as MigrationLockE
 from pgdorm.migrate._catalog._from_pg import (
     build_cross_boundary_fk_select as build_cross_boundary_fk_select,
 )
-from pgdorm.migrate._catalog._from_pg import extension_installed as extension_installed
 from pgdorm.migrate._catalog._from_pg import (
     find_live_cross_boundary_fks as find_live_cross_boundary_fks,
 )
@@ -22,7 +20,6 @@ from pgdorm.migrate._catalog._from_pg import (
 from pgdorm.migrate._catalog._from_pg import (
     parse_cross_boundary_fk_rows as parse_cross_boundary_fk_rows,
 )
-from pgdorm.migrate._catalog._from_pg import validate_external_fks as validate_external_fks
 from pgdorm.migrate._catalog._from_tables import snapshot_from_tables as snapshot_from_tables
 from pgdorm.migrate._catalog._norm_types import PG_KEYWORDS as PG_KEYWORDS
 from pgdorm.migrate._catalog._norm_types import (
@@ -34,7 +31,6 @@ from pgdorm.migrate._catalog._norm_types import (
 from pgdorm.migrate._catalog._norm_types import (
     canonicalize_type_for_compare as canonicalize_type_for_compare,
 )
-from pgdorm.migrate._catalog._norm_types import is_builtin_pg_type as is_builtin_pg_type
 from pgdorm.migrate._catalog._norm_types import normalize_collation as normalize_collation
 from pgdorm.migrate._catalog._norm_types import normalize_on_delete as normalize_on_delete
 from pgdorm.migrate._catalog._norm_types import normalize_opclass as normalize_opclass

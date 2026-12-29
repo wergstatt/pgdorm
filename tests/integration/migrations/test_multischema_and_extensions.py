@@ -209,46 +209,18 @@ async def test_snapshot_hash_verification_and_blue_green_rolling_deploy(pg_db: T
     )
 
 
-async def test_empty_schemas_external_fk_validation_and_op_fk_closure(
-    pg_info: PgContainerInfo, pg_db: TestDB
-) -> None:
+async def test_empty_schemas_and_op_fk_closure(pg_db: TestDB) -> None:
     assert await pgm_catalog.find_live_cross_boundary_fks(pg_db, ()) == ()
 
-    # Snapshot with only internal/self FKs has zero external FKs to verify.
-    await pgm_catalog.validate_external_fks(pg_db, pgdm.snapshot_from_tables(Region, schema="core"))
-
-    # External FK targeting a missing table or non-table view fails cleanly.
     await pg_db.drop_schema("ops", cascade=True)
     await pg_db.drop_schema("core", cascade=True)
     room_snap = pgdm.snapshot_from_tables(Room, schema="ops")
-    with pytest.raises(pgdm.MigrationError, match=r"references missing table core\."):
-        await pgm_catalog.validate_external_fks(pg_db, room_snap)
-
-    await pgdm.apply_ddl(pg_db, pgdm.CreateSchema(schema="core"), schema="core")
-    load_sql_schema(
-        pg_db, pg_info, "CREATE VIEW core.dormitory AS SELECT 1::bigint AS dormitory_id"
-    )
-    with pytest.raises(pgdm.MigrationError, match=r"references missing table core\."):
-        await pgm_catalog.validate_external_fks(pg_db, room_snap)
-    await pg_db.drop_schema("core", cascade=True)
-
     await pgdm.sync_schema(
         pg_db,
         (Region, RoomCategoryType, Dormitory),
         title="setup_core_ext_fk",
         policy=pgdm.MigrationPolicy(schemas=("core",)),
     )
-    # A dropped column on the external target table is ignored during validation and introspection.
-    await pgdm.apply_ddl(
-        pg_db,
-        pgdm.AddColumn(
-            table="dormitory",
-            column=pgdm.ColumnSnapshot(name="dropped_note", pg_type="text", nullable=True),
-        ),
-        pgdm.DropColumn(table="dormitory", column="dropped_note"),
-        schema="core",
-    )
-    await pgm_catalog.validate_external_fks(pg_db, room_snap)
 
     # Op-level FK closure rejects AddForeignKey pointing outside managed schemas.
     fk_out = next(fk for fk in room_snap.tables["room"].foreign_keys if fk.ref_table == "dormitory")

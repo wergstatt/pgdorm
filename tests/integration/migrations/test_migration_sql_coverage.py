@@ -27,19 +27,6 @@ from tests.test_support.onboarding import load_sql_schema
 pytestmark = pytest.mark.integration
 
 
-async def test_extension_installed_covers_true_and_false_branches(pg_db: TestDB) -> None:
-    with SqlCoverageRecorder(SqlCoverageConfig(sources=("pgdorm.migrate",))) as cov:
-        assert await pgm_catalog.extension_installed(pg_db, "plpgsql") is True
-        assert await pgm_catalog.extension_installed(pg_db, "plpgsql_check") is False
-
-    report = cov.report()
-    assert report.probe_error_queries == ()
-    assert report.unacknowledged_unprobeable_queries == ()
-    assert report.total_branches == 2
-    assert report.covered_branches == 2
-    report.assert_min_coverage(100.0)
-
-
 @pytest.mark.pool_mode("direct")
 async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> None:
     # Create permanent tables with defaults and a policy so pg_attrdef/pg_policy have non-temp rows.
@@ -117,7 +104,7 @@ async def test_canon_with_neighboring_pg_temp_table_and_index(pg_db: TestDB) -> 
                 ),
             )
 
-        pgm_catalog.clear_canon_cache()
+        importlib.import_module("pgdorm.migrate._catalog._canon")._TABLE_CANON_CACHE.clear()
         desired = pgm_catalog.snapshot_from_tables(Room, schema=pg_db.schema)
         pol_room = replace(
             desired.tables["room"],

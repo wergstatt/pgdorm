@@ -12,7 +12,6 @@ from uuid import uuid4
 
 import pytest
 
-import pgdorm as pgd
 import pgdorm.migrate as pgdm
 from pgdorm.runtime import Pool, PostgresError
 from schema import Region
@@ -358,9 +357,6 @@ def test_exec_policy_upgrade_baseline_and_verify_helpers() -> None:
     assert pgdm.MigrationPolicy(ignore_tables=raw_set).ignore_tables == frozenset({"t1"})  # ty: ignore[invalid-argument-type]
     assert pgdm.MigrationTarget(tables=(), ignore_tables=raw_set).ignore_tables == frozenset({"t1"})  # ty: ignore[invalid-argument-type]
     assert pgdm.AdoptOptions(ignore_tables=raw_set).ignore_tables == frozenset({"t1"})  # ty: ignore[invalid-argument-type]
-    assert policy_mod.ManagedScope(
-        target_schema="public", roles=("PUBLIC", pgd.Role("r1"), pgd.Role("r1"))
-    ).role_names == ("r1",)
     assert (
         policy_mod._schema_from_table_list((type("_NoSchemaTable", (), {"__pg_schema__": None}),))
         is None
