@@ -52,6 +52,23 @@ def test_unified_registry_and_migration_app_guards() -> None:
         with pytest.raises(ValueError, match="at least one"):
             pgdm.MigrationApp(tables=(Room,))
 
+        # Eager validation of MigrationApp(tables=...): reject str/bytes, non-sequence,
+        # non-Table elements, and abstract Table/TypeTable classes.
+        with pytest.raises(TypeError, match="not str"):
+            pgdm.MigrationApp(tables="desk", schema="desk")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="not bytes"):
+            pgdm.MigrationApp(tables=b"desk", schema="desk")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="got int"):
+            pgdm.MigrationApp(tables=123, schema="desk")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="concrete Table or TypeTable subclasses"):
+            pgdm.MigrationApp(tables=(int,), schema="desk")  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="abstract SecurityDeskLog"):
+            pgdm.MigrationApp(tables=(SecurityDeskLog,), schema="desk")
+        with pytest.raises(TypeError, match="abstract Table"):
+            pgdm.MigrationApp(tables=pgd.Table, schema="desk")
+        with pytest.raises(TypeError, match="abstract TypeTable"):
+            pgdm.MigrationApp(tables=(pgd.TypeTable,), schema="desk")
+
         # Guided TypeError on bare tuple/list and mixed Registry+table in snapshot_from_tables
         with pytest.raises(TypeError, match="bare tuple"):
             pgdm.snapshot_from_tables((Room,), schema="core")

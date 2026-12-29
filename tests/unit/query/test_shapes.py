@@ -147,7 +147,11 @@ def test_shape_metadata_inheritance_aliases_and_non_table_rejection() -> None:
     for err_cls, pat, bad_fn in (
         (TypeError, "Registry expects", lambda: pgd.Registry(PerGroup)),  # ty: ignore[invalid-argument-type]
         (TypeError, "MigrationApp positional", lambda: MigrationApp(PerGroup)),  # ty: ignore[invalid-argument-type]
-        (TypeError, "not iterable", lambda: MigrationApp(tables=PerGroup, schema="desk")),  # ty: ignore[invalid-argument-type]
+        (
+            TypeError,
+            r"MigrationApp\(tables=\.\.\.\) expects",
+            lambda: MigrationApp(tables=PerGroup, schema="desk"),  # ty: ignore[invalid-argument-type]
+        ),
         (TypeError, "Expected a Table class", lambda: snapshot_from_tables(PerGroup)),  # ty: ignore[invalid-argument-type]
         (pgd.errors.QueryBuildError, r"concrete pg\.Table", lambda: pgd.insert(PerGroup)),  # ty: ignore[no-matching-overload]
         (pgd.errors.QueryBuildError, r"concrete pg\.Table", lambda: pgd.insert_many(PerGroup, [])),

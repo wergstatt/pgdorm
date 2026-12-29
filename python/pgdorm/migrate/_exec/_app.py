@@ -98,10 +98,35 @@ def _validate_app_tables(tables: Sequence[type], managed: tuple[str, ...], prim:
             raise MigrationError(f"Table {tsch}.{tname} is outside MigrationApp.schemas {managed}")
 
 
+def _validate_table_cls(item: object) -> AnyTable:
+    if not (isinstance(item, type) and issubclass(item, (Table, TypeTable))):
+        raise TypeError(
+            "MigrationApp(tables=...) entries must be concrete Table or TypeTable subclasses, "
+            f"got {item!r}"
+        )
+    meta = TableInfo.try_of(item)
+    if meta is None or meta.abstract:
+        raise TypeError(
+            "MigrationApp(tables=...) entries must be concrete Table or TypeTable subclasses, "
+            f"got abstract {item.__name__}"
+        )
+    return item
+
+
 def _coerce_extra_tables(tables: Sequence[AnyTable] | AnyTable) -> tuple[AnyTable, ...]:
+    if isinstance(tables, (str, bytes)):
+        raise TypeError(
+            "MigrationApp(tables=...) expects a Table/TypeTable subclass or sequence of them, "
+            f"not {type(tables).__name__}"
+        )
     if isinstance(tables, type) and issubclass(tables, (Table, TypeTable)):
-        return (tables,)
-    return tuple(tables)
+        return (_validate_table_cls(tables),)
+    if not isinstance(tables, Sequence):
+        raise TypeError(
+            "MigrationApp(tables=...) expects a Table/TypeTable subclass or sequence of them, "
+            f"got {type(tables).__name__}"
+        )
+    return tuple(_validate_table_cls(item) for item in tables)
 
 
 def _validate_migrations_dir(migrations_dir: Path | None) -> Path | None:
