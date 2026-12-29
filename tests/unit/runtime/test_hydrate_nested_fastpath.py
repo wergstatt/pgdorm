@@ -8,7 +8,16 @@ from enum import Enum
 from typing import ClassVar, NamedTuple
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, RootModel, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    RootModel,
+    ValidationError,
+    field_validator,
+)
+from pydantic.dataclasses import dataclass as pydantic_dataclass
 
 from pgdorm.model import TableInfo
 from tests.test_support.dorm import (
@@ -751,3 +760,15 @@ async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:
     )
     with pytest.raises(pgd.MultipleResultsError, match="region"):
         await scoped.one_or_none(pgd.select(Region))
+
+
+def test_slotted_pydantic_dataclass_preserves_validation() -> None:
+    @pydantic_dataclass(slots=True, frozen=True)
+    class _StrictSlottedPdc:
+        age: int = Field(ge=0)
+
+    assert _hn._build_slotted_dc_ctor(_StrictSlottedPdc, ("age",)) is None
+    plan = (_StrictSlottedPdc, "model", False, (), None, (("age", 0),))
+    assert _ht.hydrate_nested_into(plan, [(7,)]) == [_StrictSlottedPdc(age=7)]
+    with pytest.raises(ValidationError):
+        _ht.hydrate_nested_into(plan, [(-5,)])

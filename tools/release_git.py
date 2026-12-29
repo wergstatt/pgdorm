@@ -27,6 +27,10 @@ _INIT_REL = Path("python") / "pgdorm" / "__init__.py"
 _INIT_VERSION_RE = re.compile(
     r'(?m)^(__version__(?:\s*:\s*str)?\s*=\s*["\'])([^"\']+)(["\'])[ \t]*$'
 )
+_OPTIONS_REL = Path("python") / "pgdorm" / "runtime" / "_primitives" / "_options.py"
+_ENGINE_VERSION_RE = re.compile(
+    r'(?m)^(_ENGINE_VERSION(?:\s*:\s*str)?\s*=\s*["\'])([^"\']+)(["\'])[ \t]*$'
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -115,6 +119,14 @@ def read_init_version(root: Path = REPO_ROOT) -> Version:
     match = _INIT_VERSION_RE.search(init_path.read_text(encoding="utf-8"))
     if match is None:
         raise ValueError(f"Could not find __version__ assignment in {_INIT_REL}.")
+    return Version.parse(match.group(2))
+
+
+def read_engine_version(root: Path = REPO_ROOT) -> Version:
+    opts_path = root / _OPTIONS_REL
+    match = _ENGINE_VERSION_RE.search(opts_path.read_text(encoding="utf-8"))
+    if match is None:
+        raise ValueError(f"Could not find _ENGINE_VERSION assignment in {_OPTIONS_REL}.")
     return Version.parse(match.group(2))
 
 
@@ -256,6 +268,14 @@ def _check_version_parity(project_ver: Version, *, root: Path) -> None:
             f"but {_INIT_REL} __version__ is '{init_ver}'. "
             "Run `uv run --no-sync python tools/release.py bump <ver>` to keep them in sync."
         )
+    if (root / _OPTIONS_REL).is_file():
+        engine_ver = read_engine_version(root)
+        if engine_ver != project_ver:
+            raise ValueError(
+                f"Version mismatch: pyproject.toml is '{project_ver}', "
+                f"but {_OPTIONS_REL} _ENGINE_VERSION is '{engine_ver}'. "
+                "Run `uv run --no-sync python tools/release.py bump <ver>` to keep them in sync."
+            )
 
 
 def check_mr(*, base_ref: str, root: Path = REPO_ROOT) -> tuple[Version, BumpLevel]:
@@ -398,3 +418,15 @@ def bump_version_files(target: Version, *, root: Path = REPO_ROOT) -> None:
     if init_count != 1:
         raise ValueError(f"Could not update __version__ in {_INIT_REL}.")
     init_path.write_text(updated_init, encoding="utf-8")
+
+    opts_path = root / _OPTIONS_REL
+    if opts_path.is_file():
+        opts_text = opts_path.read_text(encoding="utf-8")
+        updated_opts, opts_count = _ENGINE_VERSION_RE.subn(
+            rf"\g<1>{target}\g<3>",
+            opts_text,
+            count=1,
+        )
+        if opts_count != 1:
+            raise ValueError(f"Could not update _ENGINE_VERSION in {_OPTIONS_REL}.")
+        opts_path.write_text(updated_opts, encoding="utf-8")

@@ -114,7 +114,7 @@ async def test_pgdorm_init_scaffolds_valid_conftest_db_fixture_and_starter_parit
         ast.parse((starter / rel).read_text(encoding="utf-8"), filename=f"starter/{rel}")
 
     starter_pyproject = tomllib.loads((starter / "pyproject.toml").read_text(encoding="utf-8"))
-    assert "pgdorm[cli,testing]" in starter_pyproject["dependency-groups"]["dev"]
+    assert "pgdorm[testing]" in starter_pyproject["dependency-groups"]["dev"]
     assert "SCHEMA = pg.Registry(" in (starter / "dorm" / "models.py").read_text(encoding="utf-8")
     assert "make_db_fixtures(SCHEMA)" in (starter / "tests" / "conftest.py").read_text(
         encoding="utf-8"

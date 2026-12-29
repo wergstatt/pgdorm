@@ -11,13 +11,20 @@ from release import (
     compute_required_bump,
     generate_release_notes,
     parse_conventional_commit,
+    read_engine_version,
     read_init_version,
     read_project_version,
     verify_release,
 )
 
 
-def _write_project_version(root: Path, version: str, *, init_version: str | None = None) -> None:
+def _write_project_version(
+    root: Path,
+    version: str,
+    *,
+    init_version: str | None = None,
+    engine_version: str | None = None,
+) -> None:
     (root / "pyproject.toml").write_text(
         f'[project]\nname = "pgdorm"\nversion = "{version}"\n',
         encoding="utf-8",
@@ -26,6 +33,10 @@ def _write_project_version(root: Path, version: str, *, init_version: str | None
     init_path.parent.mkdir(parents=True, exist_ok=True)
     init_ver = init_version if init_version is not None else version
     init_path.write_text(f'__version__ = "{init_ver}"\n', encoding="utf-8")
+    opts_path = root / "python" / "pgdorm" / "runtime" / "_primitives" / "_options.py"
+    opts_path.parent.mkdir(parents=True, exist_ok=True)
+    eng_ver = engine_version if engine_version is not None else version
+    opts_path.write_text(f'_ENGINE_VERSION = "{eng_ver}"\n', encoding="utf-8")
 
 
 def test_version_parsing_and_ordering() -> None:
@@ -156,12 +167,17 @@ def test_generate_release_notes_and_bump_files(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"Version mismatch: pyproject\.toml"):
         verify_release(tag="v0.1.0", check_commits=False, root=tmp_path)
 
+    _write_project_version(tmp_path, "0.1.0", engine_version="0.0.9")
+    with pytest.raises(ValueError, match=r"_ENGINE_VERSION"):
+        verify_release(tag="v0.1.0", check_commits=False, root=tmp_path)
+
     _write_project_version(tmp_path, "0.1.0")
     bump_version_files(Version(major=0, minor=2, patch=0), root=tmp_path)
     assert 'version = "0.2.0"' in (tmp_path / "pyproject.toml").read_text(encoding="utf-8")
     assert '__version__ = "0.2.0"' in (tmp_path / "python" / "pgdorm" / "__init__.py").read_text(
         encoding="utf-8"
     )
+    assert read_engine_version(tmp_path) == Version(major=0, minor=2, patch=0)
 
 
 def _git(cwd: Path, *args: str) -> None:

@@ -53,6 +53,7 @@ def _build_slotted_dc_ctor(
     if (
         not dataclasses.is_dataclass(model_cls)
         or hasattr(model_cls, "__post_init__")
+        or hasattr(model_cls, "__pydantic_core_schema__")
         or not hasattr(model_cls, "__slots__")
     ):
         return None
