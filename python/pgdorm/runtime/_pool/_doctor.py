@@ -4,7 +4,12 @@ from pgdorm.enums import CheckStatus, OnCommit, PoolMode
 from pgdorm.model import Col, Table, func, lit
 from pgdorm.query import current_schema, insert, select_expr
 from pgdorm.query._internal import CompiledDdl, compile_statement
-from pgdorm.runtime._exec import compiled_to_wire, ddl_to_wire
+from pgdorm.runtime._exec import (
+    BEGIN_SILENT_WIRE_STMT,
+    ROLLBACK_SILENT_WIRE_STMT,
+    compiled_to_wire,
+    ddl_to_wire,
+)
 from pgdorm.runtime._pool._dual import DualPool
 from pgdorm.runtime._pool._pool import Pool
 from pgdorm.runtime._pool._read_pool import ReadPool
@@ -140,7 +145,7 @@ async def _run_write_probes(pool: ReadPool) -> list[DoctorCheck]:
         try:
             await conn.execute_batch(
                 [
-                    WireStmt(sql="BEGIN", cacheable=False, silent=True),
+                    BEGIN_SILENT_WIRE_STMT,
                     *ddl_wires,
                     WireStmt(
                         sql=ins_wire.sql,
@@ -149,7 +154,7 @@ async def _run_write_probes(pool: ReadPool) -> list[DoctorCheck]:
                         cacheable=False,
                         silent=True,
                     ),
-                    WireStmt(sql="ROLLBACK", cacheable=False, silent=True),
+                    ROLLBACK_SILENT_WIRE_STMT,
                 ]
             )
         finally:

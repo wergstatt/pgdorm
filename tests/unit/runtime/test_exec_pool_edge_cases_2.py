@@ -666,8 +666,57 @@ async def test_probe_helpers_edge_cases() -> None:
 
     eng_stale = FakeEngine(lambda: FakeConn(_always_26000))
     with pytest.raises(pg.errors.PostgresError):
-        await _exec_cw._run_with_stale_retry(eng_stale, [_prim.WireStmt(sql="SELECT 1")], 0)
-    assert retry_attempts == 3
+        await _exec_cw.run_with_stale_retry(
+            eng_stale,
+            lambda conn: conn.execute_batch([_prim.WireStmt(sql="SELECT 1")]),
+            allow_retry=True,
+        )
+    assert retry_attempts == _exec_cw.STALE_PLAN_MAX_RETRIES + 1
+
+    # Retrying is unsafe inside a transaction with prior work (allow_retry=False).
+    unsafe_attempts = 0
+    rolled_back = False
+
+    def _unsafe_26000(stmts: list[object]) -> list[object]:
+        nonlocal unsafe_attempts, rolled_back
+        if [getattr(s, "sql", "") for s in stmts] == ["ROLLBACK"]:
+            rolled_back = True
+            return [empty_res()]
+        unsafe_attempts += 1
+        raise _prim.PgWireError(_prim.PgErrorFields(sqlstate="26000", message="stale stmt"))
+
+    eng_unsafe = FakeEngine(lambda: FakeConn(_unsafe_26000, tx_status=b"E"))
+    with pytest.raises(pg.errors.PostgresError):
+        await _exec_cw.run_with_stale_retry(
+            eng_unsafe,
+            lambda conn: conn.execute_batch([_prim.WireStmt(sql="SELECT 1")]),
+            allow_retry=False,
+        )
+    assert unsafe_attempts == 1
+    assert rolled_back is True
+    assert eng_unsafe.released[-1].cleared_cache == 0
+
+    # Probed server-JSON execution retries stale plans (0A000) via the shared retry helper.
+    srv_json_tries = 0
+
+    def _srv_json_retry(stmts: list[object]) -> list[object]:
+        nonlocal srv_json_tries
+        sqls = [getattr(s, "sql", "") for s in stmts]
+        if any("pg_proc" in s for s in sqls) or sqls in (["ROLLBACK"], ["BEGIN"], ["COMMIT"]):
+            return [empty_res() for _ in stmts]
+        if any("json" in s for s in sqls):
+            srv_json_tries += 1
+            if srv_json_tries == 1:
+                raise wire_err("0A000", "cached plan must not change result type")
+            return [text_res("[]") for _ in stmts]
+        return [empty_res() for _ in stmts]
+
+    with _sql_cov.SqlCoverageRecorder():
+        eng_sj = FakeEngine(lambda: FakeConn(_srv_json_retry))
+        q_sj = pg.select_expr(pg.lit(1))
+        c_sj = pg.compile(q_sj)
+        assert await _exec_re.run_pool_json(eng_sj, q_sj, c_sj, mode=JsonMode.SERVER) == b"[]"
+        assert srv_json_tries == 2
 
     from schema.core import StageRegionDepth
 

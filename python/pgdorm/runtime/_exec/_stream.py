@@ -6,11 +6,9 @@ from typing import Self
 from pgdorm.query import CompiledQuery, Executable
 from pgdorm.query._internal import hydration_target
 from pgdorm.runtime._exec._compile_wire import (
-    build_begin_sql,
+    TxEnvelope,
     compiled_to_wire,
-    make_search_path_prefix,
     make_set_config_stmt,
-    make_set_configs_stmt,
 )
 from pgdorm.runtime._exec._exec_helpers import _RESTORE_ST_STMT, _SAVE_ST_STMT
 from pgdorm.runtime._exec._probe_pipeline import run_stream_probe_before_portal
@@ -92,27 +90,20 @@ async def _stream_from_pool_gen[T](
             )
         target = hydration_target(stmt)
         wire = compiled_to_wire(compiled, row_factory_builder=table_row_factory_for_target(target))
-        timeout_ms = compiled.timeout_ms
-        prefix: list[WireStmt] = []
-        suffix: list[WireStmt] = []
-        sp_prefix = make_search_path_prefix(engine)
-        need_tx = read_only or bool(local_settings) or bool(sp_prefix) or timeout_ms is not None
-        if need_tx:
-            prefix.append(
-                WireStmt(sql=build_begin_sql(read_only=True if read_only else None), silent=True)
-            )
-            prefix.extend(sp_prefix)
-            pairs = list(local_settings)
-            if timeout_ms is not None:
-                pairs.append(("statement_timeout", f"{timeout_ms}ms"))
-            prefix.extend(make_set_configs_stmt(pairs))
-            suffix.append(WireStmt(sql="COMMIT", silent=True))
+        env = TxEnvelope.for_standalone(
+            engine,
+            read_only=read_only,
+            local_settings=local_settings,
+            timeout_ms=compiled.timeout_ms,
+            silent=True,
+            silent_settings=False,
+        )
         inner = stream_query_batches(
             conn,
             wire,
             batch_size=batch_size,
-            prefix_stmts=prefix,
-            suffix_stmts=suffix,
+            prefix_stmts=list(env.prefix),
+            suffix_stmts=list(env.suffix),
             on_flush=engine.record_flush,
         )
         async for cols, batch_rows in inner:

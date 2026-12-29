@@ -7,7 +7,7 @@
       ],
       [
         "pgdorm.enums",
-        95
+        94
       ],
       [
         "pgdorm.migrate._catalog",
@@ -473,7 +473,7 @@
       [
         "pgdorm.runtime._exec",
         "pgdorm.enums",
-        14
+        13
       ],
       [
         "pgdorm.runtime._exec",

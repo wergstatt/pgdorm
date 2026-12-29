@@ -21,9 +21,9 @@ from pgdorm.query._internal import (
     compile_type_table_seed,
 )
 from pgdorm.runtime._exec._compile_wire import (
+    TxEnvelope,
     ddl_to_wire,
     execute_standalone_ddl,
-    make_search_path_prefix,
 )
 from pgdorm.runtime._exec._exec_helpers import rollback_if_in_tx
 from pgdorm.runtime._exec._extensions import (
@@ -124,12 +124,7 @@ _CONCURRENT_DDL_CATALOG_CONSTRAINTS = frozenset(
 async def _exec_tx_batch(engine: PoolEngine, wires: Sequence[WireStmt]) -> None:
     if not wires:
         return
-    batch = [
-        WireStmt(sql="BEGIN"),
-        *make_search_path_prefix(engine),
-        *wires,
-        WireStmt(sql="COMMIT"),
-    ]
+    batch, _ = TxEnvelope.for_standalone(engine, force_tx=True).wrap(wires)
     attempt = 0
     while True:
         conn = await engine.acquire()
@@ -280,8 +275,7 @@ async def execute_simulate_scale(
             result_binary=True,
             cacheable=True,
         )
-    sp = make_search_path_prefix(engine)
-    batch = [WireStmt(sql="BEGIN"), *sp, stmt, WireStmt(sql="COMMIT")] if sp else [stmt]
+    batch, _ = TxEnvelope.for_standalone(engine).wrap_one(stmt)
     conn = await engine.acquire()
     try:
         await conn.execute_batch(batch, on_flush=engine.record_flush)
@@ -351,8 +345,8 @@ async def _exec_partition_batch(
             return await conn.execute_batch(batch, on_flush=engine.record_flush)
         except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
             reraise_wire_error(exc)
-    sp = make_search_path_prefix(engine)
-    wire_batch = [WireStmt(sql="BEGIN"), *sp, *batch, WireStmt(sql="COMMIT")] if sp else batch
+    env = TxEnvelope.for_standalone(engine)
+    wire_batch, offset = env.wrap(batch)
     c = await engine.acquire()
     try:
         res = await c.execute_batch(wire_batch, on_flush=engine.record_flush)
@@ -361,7 +355,7 @@ async def _exec_partition_batch(
         reraise_wire_error(exc)
     finally:
         engine.release(c)
-    return res[1 + len(sp) : -1] if sp else res
+    return res[offset : offset + len(batch)] if env.is_wrapped else res
 
 
 async def execute_create_partitions(

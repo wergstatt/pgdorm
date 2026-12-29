@@ -1,16 +1,11 @@
 """Silent 1-RTT SAVEPOINT shadow-probe execution for SQL AST branch coverage."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from pgdorm.enums import PoolMode
 from pgdorm.query import CompiledQuery, Executable
 from pgdorm.query._internal import PreparedProbe
-from pgdorm.runtime._exec._compile_wire import (
-    build_begin_sql,
-    compiled_to_wire,
-    make_set_configs_stmt,
-)
+from pgdorm.runtime._exec._compile_wire import TxEnvelope, compiled_to_wire
 from pgdorm.runtime._exec._exec_helpers import (
     rollback_if_in_tx,
     wrap_tx_timeout_batch,
@@ -53,43 +48,6 @@ class _ProbeContext:
 
 def is_sql_cov_active() -> bool:
     return _STATE.active > 0 and _PAUSED.get() <= 0
-
-
-def _needs_standalone_tx(
-    engine: PoolEngine,
-    *,
-    read_only: bool,
-    local_settings: Sequence[tuple[str, str]],
-    timeout_ms: int | None,
-) -> bool:
-    if read_only or local_settings or timeout_ms is not None:
-        return True
-    return engine.pool_mode is PoolMode.TRANSACTION and engine.search_path_sql is not None
-
-
-def _build_standalone_prefix(
-    engine: PoolEngine,
-    *,
-    read_only: bool,
-    local_settings: Sequence[tuple[str, str]],
-    timeout_ms: int | None,
-    silent: bool,
-) -> list[WireStmt]:
-    batch: list[WireStmt] = [
-        WireStmt(
-            sql=build_begin_sql(read_only=True if read_only else None),
-            cacheable=not silent,
-            silent=silent,
-        )
-    ]
-    all_pairs: list[tuple[str, str]] = []
-    if engine.pool_mode is PoolMode.TRANSACTION and engine.search_path_sql is not None:
-        all_pairs.append(("search_path", engine.search_path_sql))
-    all_pairs.extend(local_settings)
-    if timeout_ms is not None:
-        all_pairs.append(("statement_timeout", f"{timeout_ms}ms"))
-    batch.extend(make_set_configs_stmt(all_pairs, silent=silent))
-    return batch
 
 
 _PROBE_SETUP_SQL = (
@@ -229,19 +187,14 @@ def _build_unprobed_batch(
     if ctx.in_tx:
         tx_batch, tx_idx = wrap_tx_timeout_batch(main, timeout_ms)
         return [*ctx.pre_stmts, *tx_batch], len(ctx.pre_stmts) + tx_idx
-    if _needs_standalone_tx(
-        engine, read_only=ctx.read_only, local_settings=ctx.local_settings, timeout_ms=timeout_ms
-    ):
-        pre = _build_standalone_prefix(
-            engine,
-            read_only=ctx.read_only,
-            local_settings=ctx.local_settings,
-            timeout_ms=timeout_ms,
-            silent=ctx.silent_main,
-        )
-        commit_stmt = WireStmt(sql="COMMIT", cacheable=not ctx.silent_main, silent=ctx.silent_main)
-        return [*pre, main, commit_stmt], len(pre)
-    return [main], 0
+    env = TxEnvelope.for_standalone(
+        engine,
+        read_only=ctx.read_only,
+        local_settings=ctx.local_settings,
+        timeout_ms=timeout_ms,
+        silent=ctx.silent_main,
+    )
+    return env.wrap_one(main)
 
 
 async def _run_unprobed_with_pending(
@@ -329,44 +282,29 @@ async def _finalize_probe_exc(
     return pg_exc
 
 
-async def _begin_standalone_probe_tx(
-    conn: PgConnection,
-    engine: PoolEngine,
-    ctx: _ProbeContext,
-    *,
-    timeout_ms: int | None,
-    wrap_tx: bool,
-    capture: Callable[[BatchFlushSummary], None] | None,
-) -> None:
+def _resolve_probe_envelope(
+    engine: PoolEngine, ctx: _ProbeContext, timeout_ms: int | None
+) -> tuple[TxEnvelope, bool]:
     if ctx.in_tx:
-        if ctx.pre_stmts:
-            await conn.execute_batch(list(ctx.pre_stmts), on_flush=capture)
-        return
-    pre = _build_standalone_prefix(
+        return TxEnvelope(), False
+    user_env = TxEnvelope.for_standalone(
         engine,
         read_only=ctx.read_only,
         local_settings=ctx.local_settings,
         timeout_ms=timeout_ms,
-        silent=not wrap_tx or ctx.silent_main,
+        silent=ctx.silent_main,
     )
-    await conn.execute_batch(pre, on_flush=capture if wrap_tx else None)
-
-
-async def _commit_standalone_probe_tx(
-    conn: PgConnection,
-    ctx: _ProbeContext,
-    *,
-    wrap_tx: bool,
-    capture: Callable[[BatchFlushSummary], None] | None,
-) -> None:
-    if ctx.in_tx:
-        return
-    commit_stmt = WireStmt(
-        sql="COMMIT",
-        cacheable=wrap_tx and not ctx.silent_main,
-        silent=not wrap_tx or ctx.silent_main,
+    if user_env.is_wrapped:
+        return user_env, True
+    silent_env = TxEnvelope.for_standalone(
+        engine,
+        read_only=ctx.read_only,
+        local_settings=ctx.local_settings,
+        timeout_ms=timeout_ms,
+        force_tx=True,
+        silent=True,
     )
-    await conn.execute_batch([commit_stmt], on_flush=capture if wrap_tx else None)
+    return silent_env, False
 
 
 async def _run_with_savepoint_probe(
@@ -386,18 +324,17 @@ async def _run_with_savepoint_probe(
         client_json=ctx.client_json,
     )
     timeout_ms = compiled.timeout_ms
-    wrap_tx = not ctx.in_tx and _needs_standalone_tx(
-        engine, read_only=ctx.read_only, local_settings=ctx.local_settings, timeout_ms=timeout_ms
-    )
+    probe_env, wrap_tx = _resolve_probe_envelope(engine, ctx, timeout_ms)
 
     flushes: list[BatchFlushSummary] = []
     capture = None if ctx.silent_main else flushes.append
+    env_flush = capture if wrap_tx else None
     hits: list[bool] | None = None
     probe_err: str | None = None
     try:
-        await _begin_standalone_probe_tx(
-            conn, engine, ctx, timeout_ms=timeout_ms, wrap_tx=wrap_tx, capture=capture
-        )
+        prefix = list(ctx.pre_stmts) if ctx.in_tx else list(probe_env.prefix)
+        if prefix:
+            await conn.execute_batch(prefix, on_flush=capture if ctx.in_tx else env_flush)
         if before_main:
             hits, probe_err = await _exec_silent_probe_savepoint(conn, probe_stmt)
         main_batch, main_idx = (
@@ -415,7 +352,8 @@ async def _run_with_savepoint_probe(
             local_settings=ctx.local_settings,
             search_path=compiled.search_path,
         )
-        await _commit_standalone_probe_tx(conn, ctx, wrap_tx=wrap_tx, capture=capture)
+        if probe_env.suffix:
+            await conn.execute_batch(list(probe_env.suffix), on_flush=env_flush)
     except BaseException as exc:  # noqa: BLE001 — cleanup & re-raise translated error
         pg_exc = await _finalize_probe_exc(
             conn,

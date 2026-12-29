@@ -22,6 +22,7 @@ from tests.test_support.rbac_fixtures import (
     Workspace,
     WorkspaceUnforced,
 )
+from tests.test_support.wire_stubs import FakeEngine
 
 pytestmark = pytest.mark.unit
 
@@ -84,16 +85,15 @@ def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
     read_pool_mod = importlib.import_module("pgdorm.runtime._pool._read_pool")
     tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
 
-    sentinel_rust = object()
     raw_pool = _stub_pool(
         pool_mod.Pool,
-        sentinel_rust,
+        FakeEngine(pool_mode=PoolMode.TRANSACTION, search_path_sql="workspace"),
         search_path="workspace",
         pool_mode=PoolMode.TRANSACTION,
     )
     raw_ro = _stub_pool(
         read_pool_mod.ReadPool,
-        sentinel_rust,
+        FakeEngine(pool_mode=PoolMode.DIRECT, search_path_sql="workspace"),
         search_path="workspace",
         pool_mode=PoolMode.DIRECT,
         owns_pool=False,

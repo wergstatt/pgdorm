@@ -4,11 +4,14 @@ from collections.abc import Sequence
 from typing import Protocol
 
 from pgdorm.query import CompiledQuery, Executable
-from pgdorm.runtime._exec._compile_wire import make_search_path_prefix
+from pgdorm.runtime._exec._compile_wire import (
+    COMMIT_SILENT_WIRE_STMT,
+    COMMIT_WIRE_STMT,
+    TxEnvelope,
+)
 from pgdorm.runtime._exec._exec_helpers import rollback_if_in_tx, wrap_tx_timeout_batch
 from pgdorm.runtime._exec._probe_schema import lookup_safe_functions, record_schema_cov_after_dml
 from pgdorm.runtime._exec._probe_wire import (
-    _build_standalone_prefix,
     _encode_probe_wire,
     _exec_silent_probe_savepoint,
     _merge_flushes,
@@ -46,18 +49,22 @@ async def run_stream_probe_before_portal(
         finish_probe(pending, hits=None, rows_affected=None)
         return
     probe_stmt = _encode_probe_wire(probe)
-    if not in_tx:
-        pre = _build_standalone_prefix(
+    env = (
+        TxEnvelope()
+        if in_tx
+        else TxEnvelope.for_standalone(
             engine,
             read_only=read_only,
             local_settings=local_settings,
-            timeout_ms=None,
+            force_tx=True,
             silent=True,
         )
-        await conn.execute_batch(pre)
+    )
+    if env.prefix:
+        await conn.execute_batch(list(env.prefix))
     hits, probe_err = await _exec_silent_probe_savepoint(conn, probe_stmt)
-    if not in_tx:
-        await conn.execute_batch([WireStmt(sql="COMMIT", cacheable=False, silent=True)])
+    if env.suffix:
+        await conn.execute_batch(list(env.suffix))
     finish_probe(pending, hits=hits, rows_affected=None, probe_error=probe_err)
 
 
@@ -195,9 +202,8 @@ async def run_probed_pipeline_ops(
     if prefix:
         await conn.execute_batch(list(prefix), on_flush=flushes.append)
     elif not in_tx:
-        await conn.execute_batch(
-            [WireStmt(sql="BEGIN", cacheable=False, silent=True), *make_search_path_prefix(engine)]
-        )
+        silent_env = TxEnvelope.for_standalone(engine, force_tx=True, silent=True)
+        await conn.execute_batch(list(silent_env.prefix))
 
     op_results: list[WireStmtResult] = []
     failed_idx = 0
@@ -217,9 +223,9 @@ async def run_probed_pipeline_ops(
             )
         if commit:
             failed_idx = len(ops)
-            await conn.execute_batch([WireStmt(sql="COMMIT")], on_flush=flushes.append)
+            await conn.execute_batch([COMMIT_WIRE_STMT], on_flush=flushes.append)
         elif not in_tx and not prefix:
-            await conn.execute_batch([WireStmt(sql="COMMIT", cacheable=False, silent=True)])
+            await conn.execute_batch([COMMIT_SILENT_WIRE_STMT])
     except BaseException as exc:
         if not in_tx:
             await rollback_if_in_tx(conn)

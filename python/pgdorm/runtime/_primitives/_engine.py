@@ -553,13 +553,6 @@ class PoolEngine:
                 for conn in (*b.idle, *b.in_use):
                     conn.initialized_temps.difference_update(keys)
 
-    async def debug_leave_conn_in_tx(self) -> None:
-        conn = await self.acquire()
-        try:
-            await conn.execute_batch([WireStmt(sql="BEGIN", cacheable=False, silent=True)])
-        finally:
-            self.release(conn)
-
     async def execute_silent(self, stmts: list[WireStmt]) -> list[WireStmtResult]:
         conn = await self.acquire()
         try:

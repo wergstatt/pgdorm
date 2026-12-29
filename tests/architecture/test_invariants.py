@@ -291,3 +291,51 @@ def test_no_public_sql_json_operators_or_builders() -> None:
         name for name in dir(pgd.Expr) if not name.startswith("_") and "json" in name.lower()
     )
     assert not expr_json, f"pgd.Expr must not expose SQL JSON operators: {expr_json}"
+
+
+def _is_tx_control_wire_call(node: ast.Call) -> bool:
+    if not (isinstance(node.func, ast.Name) and node.func.id == "WireStmt"):
+        return False
+    sql_arg = next((kw.value for kw in node.keywords if kw.arg == "sql"), None)
+    if sql_arg is None and node.args:
+        sql_arg = node.args[0]
+    if isinstance(sql_arg, ast.Call) and isinstance(sql_arg.func, ast.Name):
+        return sql_arg.func.id == "build_begin_sql"
+    if isinstance(sql_arg, ast.Constant) and isinstance(sql_arg.value, str):
+        upper = sql_arg.value.strip().upper()
+        return upper.startswith("BEGIN") or upper in ("COMMIT", "ROLLBACK")
+    return False
+
+
+def test_tx_envelope_single_source_and_no_sql_text_inspection() -> None:
+    """Enforce single-module BEGIN/COMMIT/ROLLBACK construction and zero SQL-text inspection."""
+    runtime_root = PKG_ROOT / "runtime"
+    tx_stmt_hits: list[str] = []
+    sql_sniff_hits: list[str] = []
+    allowed_tx_file = runtime_root / "_exec" / "_compile_wire.py"
+
+    for path in sorted(runtime_root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        rel = path.relative_to(PKG_ROOT)
+        for node in ast.walk(tree):
+            if (
+                path != allowed_tx_file
+                and isinstance(node, ast.Call)
+                and _is_tx_control_wire_call(node)
+            ):
+                tx_stmt_hits.append(f"{rel}:{node.lineno}")
+            if (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+                and "row_to_json(_pgdorm_j)" in node.value
+            ):
+                sql_sniff_hits.append(f"{rel}:{node.lineno}")
+
+    assert not tx_stmt_hits, (
+        "BEGIN/COMMIT/ROLLBACK WireStmt instances may only be constructed in "
+        "runtime/_exec/_compile_wire.py:\n  " + "\n  ".join(tx_stmt_hits)
+    )
+    assert not sql_sniff_hits, (
+        "Runtime code must inspect CompiledQuery.is_server_json instead of SQL text:\n  "
+        + "\n  ".join(sql_sniff_hits)
+    )

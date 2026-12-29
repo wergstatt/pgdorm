@@ -1,6 +1,9 @@
 """Runtime execution layer: transactions, pipelines, read/write executors, DDL & RBAC."""
 
 from pgdorm.runtime._exec._compile_wire import (
+    BEGIN_SILENT_WIRE_STMT,
+    ROLLBACK_SILENT_WIRE_STMT,
+    TxEnvelope,
     build_begin_sql,
     compiled_to_wire,
     ddl_to_wire,
@@ -10,6 +13,7 @@ from pgdorm.runtime._exec._compile_wire import (
     execute_drop_schema,
     execute_standalone_compiled,
     execute_standalone_ddl,
+    run_with_stale_retry,
 )
 from pgdorm.runtime._exec._connection import Connection
 from pgdorm.runtime._exec._ddl_ops import (
@@ -72,6 +76,8 @@ from pgdorm.runtime._exec._write_executor import (
 )
 
 __all__ = [
+    "BEGIN_SILENT_WIRE_STMT",
+    "ROLLBACK_SILENT_WIRE_STMT",
     "_MISSING",
     "Connection",
     "KeyedFixpointPlan",
@@ -83,6 +89,7 @@ __all__ = [
     "RowStream",
     "Savepoint",
     "Transaction",
+    "TxEnvelope",
     "_ReadExecutor",
     "_TxContext",
     "_WriteExecutor",
@@ -130,6 +137,7 @@ __all__ = [
     "run_retry_transaction",
     "run_verify_prepared_on_pool",
     "run_verify_schema_on_pool",
+    "run_with_stale_retry",
     "stream_from_pool",
     "unpack_scalar_list",
     "unpack_schema_targets",

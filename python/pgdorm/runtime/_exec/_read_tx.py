@@ -9,11 +9,10 @@ from pgdorm.model import Setting
 from pgdorm.query import CompiledQuery, Executable, ReadQuery
 from pgdorm.query._internal import CompiledDdl, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
-    build_begin_sql,
+    TxEnvelope,
     compiled_to_wire,
     ddl_to_wire,
     make_set_config_stmt,
-    make_set_configs_stmt,
 )
 from pgdorm.runtime._exec._exec_api import _MISSING, _ReadExecutor
 from pgdorm.runtime._exec._exec_helpers import (
@@ -65,6 +64,7 @@ class ReadTransaction(_ReadExecutor):
         "_conn_opt",
         "_deadline",
         "_engine",
+        "_envelope",
         "_local_settings",
         "_on_commit_cbs",
         "_options",
@@ -95,6 +95,9 @@ class ReadTransaction(_ReadExecutor):
         self._pool_mode = pool_mode
         self._options = options or TxOptions()
         self._local_settings = list(local_settings) if local_settings is not None else []
+        self._envelope = TxEnvelope.for_tx_options(
+            engine, self._options, local_settings=self._local_settings, pool_mode=pool_mode
+        )
         self._deadline = deadline
         self._begun = False
         self._committed = False
@@ -134,18 +137,7 @@ class ReadTransaction(_ReadExecutor):
         self._require_open()
 
     def _build_begin_prefix(self) -> list[WireStmt]:
-        sql = build_begin_sql(
-            isolation=self._options.isolation,
-            read_only=self._options.read_only,
-            deferrable=self._options.deferrable,
-        )
-        stmts: list[WireStmt] = [WireStmt(sql=sql)]
-        pairs: list[tuple[str, str]] = []
-        if self._pool_mode is PoolMode.TRANSACTION and self._engine.search_path_sql is not None:
-            pairs.append(("search_path", self._engine.search_path_sql))
-        pairs.extend(self._local_settings)
-        stmts.extend(make_set_configs_stmt(pairs))
-        return stmts
+        return list(self._envelope.prefix)
 
     async def _drain_active_stream(self) -> None:
         st, self._active_stream = self._active_stream, None

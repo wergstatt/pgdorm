@@ -8,12 +8,12 @@ from datetime import timedelta
 from pgdorm._compat import frozendict
 from pgdorm.enums import IsolationLevel
 from pgdorm.model import Role, Setting
+from pgdorm.runtime._exec._compile_wire import COMMIT_WIRE_STMT, ROLLBACK_WIRE_STMT
 from pgdorm.runtime._exec._read_tx import ReadTransaction
 from pgdorm.runtime._primitives import (
     LocalSettings,
     TransactionTimeoutError,
     TxOptions,
-    WireStmt,
     reraise_commit_error,
 )
 
@@ -198,7 +198,7 @@ async def _rollback_tx_on_exit(tx: ReadTransaction, *, unwinding: bool) -> None:
     if not tx._begun or tx._conn.is_closed or tx._conn.poisoned:
         return
     try:
-        await tx._exec_raw([WireStmt(sql="ROLLBACK", cacheable=False)], enforce_deadline=False)
+        await tx._exec_raw([ROLLBACK_WIRE_STMT], enforce_deadline=False)
     except BaseException:
         tx._conn.poisoned = True
         if not unwinding:
@@ -209,7 +209,7 @@ async def _commit_tx_on_exit(tx: ReadTransaction) -> None:
     if not tx._begun:
         return
     try:
-        await tx._exec_raw([WireStmt(sql="COMMIT")])
+        await tx._exec_raw([COMMIT_WIRE_STMT])
     except TransactionTimeoutError:
         tx._aborted = True
         raise

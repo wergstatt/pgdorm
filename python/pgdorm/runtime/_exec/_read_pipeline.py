@@ -11,15 +11,14 @@ from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
 from pgdorm.query import CompiledQuery, Executable, ReadQuery, Select, select_expr
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
-    build_begin_sql,
+    COMMIT_WIRE_STMT,
+    TxEnvelope,
     compiled_to_wire,
-    make_search_path_prefix,
-    make_set_configs_stmt,
+    run_with_stale_retry,
 )
 from pgdorm.runtime._exec._exec_helpers import (
     expand_pipeline_ops,
     extract_query_error_context,
-    rollback_if_in_tx,
 )
 from pgdorm.runtime._exec._probe_pipeline import run_probed_pipeline_ops
 from pgdorm.runtime._exec._probe_wire import is_sql_cov_active
@@ -27,10 +26,8 @@ from pgdorm.runtime._primitives import (
     MISSING_ARG,
     PgConnection,
     PgKeyValue,
-    PgWireError,
     PipeHandle,
     PoolEngine,
-    PostgresError,
     WireStmt,
     WireStmtResult,
     hydrate_rows,
@@ -39,7 +36,6 @@ from pgdorm.runtime._primitives import (
     reraise_commit_error,
     reraise_wire_error,
     table_row_factory_for_target,
-    translate_wire_error,
 )
 
 _MISSING = MISSING_ARG
@@ -328,7 +324,7 @@ class ReadPipeline:
         op_wires, op_indices, _ = expand_pipeline_ops(ops)
         batch.extend(op_wires)
         if do_commit:
-            batch.append(WireStmt(sql="COMMIT"))
+            batch.append(COMMIT_WIRE_STMT)
         conn: PgConnection = tx._conn
         try:
             results = await conn.execute_batch(
@@ -350,86 +346,50 @@ class ReadPipeline:
         if do_commit:
             await tx._finish_fused_commit()
 
-    def _build_standalone_prefix(self, *, has_timeout: bool) -> tuple[list[WireStmt], bool]:
-        need_tx = (
-            self._read_only
-            or has_timeout
-            or self._has_stage
-            or bool(self._local_settings)
-            or bool(make_search_path_prefix(self._engine))
+    def _standalone_envelope(self, *, has_timeout: bool) -> TxEnvelope:
+        return TxEnvelope.for_standalone(
+            self._engine,
+            read_only=self._read_only,
+            local_settings=self._local_settings,
+            force_tx=has_timeout or self._has_stage,
         )
-        prefix: list[WireStmt] = []
-        if need_tx:
-            prefix.append(
-                WireStmt(sql=build_begin_sql(read_only=True if self._read_only else None))
-            )
-            prefix.extend(make_search_path_prefix(self._engine))
-            prefix.extend(make_set_configs_stmt(self._local_settings))
-        return prefix, need_tx
 
     async def _flush_standalone_probed(self, ops: list[_QueuedOp]) -> None:
         _, _, has_timeout = expand_pipeline_ops(ops)
-        prefix, need_tx = self._build_standalone_prefix(has_timeout=has_timeout)
-        attempt = 0
-        while True:
-            conn = await self._engine.acquire()
-            try:
-                op_res = await run_probed_pipeline_ops(
-                    conn,
-                    self._engine,
-                    ops,
-                    prefix=prefix,
-                    commit=need_tx,
-                    in_tx=False,
-                    local_settings=self._local_settings,
-                )
-            except BaseException as exc:  # noqa: BLE001 — rollback, retry stale plan, or re-raise
-                await rollback_if_in_tx(conn)
-                err = translate_wire_error(exc)
-                if (
-                    attempt == 0
-                    and isinstance(err, PostgresError)
-                    and err.sqlstate in ("0A000", "26000")
-                ):
-                    conn.clear_prepared_cache()
-                    attempt += 1
-                    continue
-                reraise_wire_error(exc)
-            else:
-                if self._standalone_temps:
-                    conn.initialized_temps.update(self._standalone_temps)
-                _resolve_handles(ops, op_res)
-                return
-            finally:
-                self._engine.release(conn)
+        env = self._standalone_envelope(has_timeout=has_timeout)
+
+        async def _exec(conn: PgConnection) -> list[WireStmtResult]:
+            op_res = await run_probed_pipeline_ops(
+                conn,
+                self._engine,
+                ops,
+                prefix=env.prefix,
+                commit=env.is_wrapped,
+                in_tx=False,
+                local_settings=self._local_settings,
+            )
+            if self._standalone_temps:
+                conn.initialized_temps.update(self._standalone_temps)
+            return op_res
+
+        op_res = await run_with_stale_retry(self._engine, _exec, allow_retry=True)
+        _resolve_handles(ops, op_res)
 
     async def _flush_standalone(self, ops: list[_QueuedOp]) -> None:
         if is_sql_cov_active():
             await self._flush_standalone_probed(ops)
             return
         op_wires, op_indices, has_timeout = expand_pipeline_ops(ops)
-        prefix, need_tx = self._build_standalone_prefix(has_timeout=has_timeout)
-        offset = len(prefix)
-        batch = [*prefix, *op_wires, *([WireStmt(sql="COMMIT")] if need_tx else [])]
-        attempt = 0
-        while True:
-            conn = await self._engine.acquire()
-            try:
-                results = await conn.execute_batch(
-                    batch, on_flush=self._engine.record_flush, stmt_offset=offset
-                )
-            except PgWireError as exc:
-                await rollback_if_in_tx(conn)
-                if attempt == 0 and exc.fields.sqlstate in ("0A000", "26000"):
-                    attempt += 1
-                    continue
-                reraise_wire_error(exc)
-            except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
-                reraise_wire_error(exc)
-            else:
-                if self._standalone_temps:
-                    conn.initialized_temps.update(self._standalone_temps)
-                _resolve_handles(ops, [results[offset + idx] for idx in op_indices])
-                return
-            finally:
-                self._engine.release(conn)
+        env = self._standalone_envelope(has_timeout=has_timeout)
+        batch, offset = env.wrap(op_wires)
+
+        async def _exec(conn: PgConnection) -> list[WireStmtResult]:
+            results = await conn.execute_batch(
+                batch, on_flush=self._engine.record_flush, stmt_offset=offset
+            )
+            if self._standalone_temps:
+                conn.initialized_temps.update(self._standalone_temps)
+            return [results[offset + idx] for idx in op_indices]
+
+        op_res = await run_with_stale_retry(self._engine, _exec, allow_retry=True)
+        _resolve_handles(ops, op_res)

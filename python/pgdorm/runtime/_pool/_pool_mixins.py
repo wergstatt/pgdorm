@@ -8,11 +8,13 @@ from pgdorm.model import FrozenRegistry, PartitionBounds, Registry, RegistryItem
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery, ReadQuery
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime._exec import (
+    BEGIN_SILENT_WIRE_STMT,
     Pipeline,
     ReadPipeline,
     ReadTransaction,
     RowStream,
     Transaction,
+    TxEnvelope,
     _ReadExecutor,
     _TxContext,
     _WriteExecutor,
@@ -67,6 +69,7 @@ class _PoolReadMixin(_ReadExecutor):
     _pool_mode: PoolMode
     _read_only_pool: bool = True
     _base_settings: tuple[tuple[str, str], ...] = ()
+    _base_envelope: TxEnvelope | None = None
 
     @property
     def _exec_engine(self) -> PoolEngine:
@@ -88,6 +91,7 @@ class _PoolReadMixin(_ReadExecutor):
             compiled,
             read_only=self._read_only_pool,
             local_settings=self._base_settings,
+            envelope=self._base_envelope,
         )
 
     def _exec_json_query(
@@ -439,7 +443,7 @@ class _PoolDdlMixin:
         await self._ddl_engine.deallocate_all()
 
     async def _debug_leave_conn_in_tx(self) -> None:
-        await self._ddl_engine.debug_leave_conn_in_tx()
+        await self._ddl_engine.execute_silent([BEGIN_SILENT_WIRE_STMT])
 
     def _resolve_ddl_targets(self, targets: tuple[RegistryItem, ...]) -> tuple[RegistryItem, ...]:
         if targets:

@@ -8,13 +8,12 @@ from pgdorm.enums import JsonMode
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
-    build_begin_sql,
+    TxEnvelope,
     compiled_to_wire,
     execute_standalone_compiled,
-    make_search_path_prefix,
     make_set_config_stmt,
-    make_set_configs_stmt,
     rollback_if_in_tx,
+    run_with_stale_retry,
 )
 from pgdorm.runtime._exec._exec_helpers import (
     MissingErrorArg,
@@ -31,17 +30,14 @@ from pgdorm.runtime._primitives import (
     ExplainPolicy,
     PgConnection,
     PoolEngine,
-    PostgresError,
     RowFactoryBuilder,
     WireStmt,
     WireStmtResult,
     extract_scalar_row,
     hydrate_rows,
     parse_explain_plan,
-    reraise_wire_error,
     rows_to_json_bytes,
     table_row_factory_for_target,
-    translate_wire_error,
 )
 
 
@@ -107,6 +103,7 @@ async def run_pool_query(
     read_only: bool = False,
     local_settings: Sequence[tuple[str, str]] = (),
     client_json: bool = False,
+    envelope: TxEnvelope | None = None,
 ) -> WireStmtResult:
     if not is_sql_cov_active():
         return await execute_standalone_compiled(
@@ -116,33 +113,21 @@ async def run_pool_query(
             local_settings=local_settings,
             client_json=client_json,
             row_factory_builder=_row_factory_for_stmt(stmt, client_json=client_json),
+            envelope=envelope,
         )
-    attempt = 0
-    while True:
-        conn = await engine.acquire()
-        try:
-            return await run_probed_on_conn(
-                conn,
-                engine,
-                stmt,
-                compiled,
-                read_only=read_only,
-                local_settings=local_settings,
-                client_json=client_json,
-            )
-        except BaseException as exc:  # noqa: BLE001 — retry stale plan or re-raise translated
-            err = translate_wire_error(exc)
-            if (
-                attempt < 2
-                and isinstance(err, PostgresError)
-                and err.sqlstate in ("0A000", "26000")
-            ):
-                conn.clear_prepared_cache()
-                attempt += 1
-                continue
-            reraise_wire_error(exc)
-        finally:
-            engine.release(conn)
+
+    async def _run_probed(conn: PgConnection) -> WireStmtResult:
+        return await run_probed_on_conn(
+            conn,
+            engine,
+            stmt,
+            compiled,
+            read_only=read_only,
+            local_settings=local_settings,
+            client_json=client_json,
+        )
+
+    return await run_with_stale_retry(engine, _run_probed, allow_retry=True)
 
 
 async def _run_server_json(
@@ -157,9 +142,9 @@ async def _run_server_json(
 ) -> bytes | None:
     wrapped = compiled.wrap_server_json(single=single)
     if is_sql_cov_active():
-        conn = await engine.acquire()
-        try:
-            res = await run_probed_on_conn(
+
+        async def _run_probed(conn: PgConnection) -> WireStmtResult:
+            return await run_probed_on_conn(
                 conn,
                 engine,
                 stmt,
@@ -168,10 +153,8 @@ async def _run_server_json(
                 local_settings=local_settings,
                 wire_compiled=wrapped,
             )
-        except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
-            reraise_wire_error(exc)
-        finally:
-            engine.release(conn)
+
+        res = await run_with_stale_retry(engine, _run_probed, allow_retry=True)
     else:
         res = await execute_standalone_compiled(
             engine,
@@ -298,27 +281,26 @@ def _build_explain_batch(
     force_read_only: bool,
     local_settings: Sequence[tuple[str, str]],
 ) -> tuple[list[WireStmt], int]:
-    batch: list[WireStmt] = []
-    if in_tx:
-        batch.append(WireStmt(sql="SAVEPOINT _pgdorm_explain", cacheable=False, silent=True))
-    else:
+    if not in_tx:
         ro_flag = True if force_read_only else (not opts.analyze)
-        batch.append(WireStmt(sql=build_begin_sql(read_only=ro_flag)))
-        batch.extend(make_search_path_prefix(engine))
-        batch.extend(make_set_configs_stmt(local_settings))
+        env = TxEnvelope.for_explain(
+            engine,
+            read_only=ro_flag,
+            local_settings=local_settings,
+            disable_seqscan=opts.disable_seqscan,
+        )
+        return env.wrap_one(explain_wire)
+    batch: list[WireStmt] = [
+        WireStmt(sql="SAVEPOINT _pgdorm_explain", cacheable=False, silent=True)
+    ]
     if opts.disable_seqscan:
-        batch.append(make_set_config_stmt("enable_seqscan", "off", silent=in_tx))
+        batch.append(make_set_config_stmt("enable_seqscan", "off", silent=True))
     target_idx = len(batch)
     batch.append(explain_wire)
-    if in_tx:
-        batch.append(
-            WireStmt(sql="ROLLBACK TO SAVEPOINT _pgdorm_explain", cacheable=False, silent=True)
-        )
-        batch.append(
-            WireStmt(sql="RELEASE SAVEPOINT _pgdorm_explain", cacheable=False, silent=True)
-        )
-    else:
-        batch.append(WireStmt(sql="ROLLBACK"))
+    batch.append(
+        WireStmt(sql="ROLLBACK TO SAVEPOINT _pgdorm_explain", cacheable=False, silent=True)
+    )
+    batch.append(WireStmt(sql="RELEASE SAVEPOINT _pgdorm_explain", cacheable=False, silent=True))
     return batch, target_idx
 
 

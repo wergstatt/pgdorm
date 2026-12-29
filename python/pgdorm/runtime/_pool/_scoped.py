@@ -10,6 +10,7 @@ from pgdorm.runtime._exec import (
     _MISSING,
     ReadTransaction,
     Transaction,
+    TxEnvelope,
     _TxContext,
     merge_scoped_settings,
     prepare_scoped_tx_options,
@@ -22,7 +23,14 @@ from pgdorm.runtime._primitives import ExplainOptions, PoolEngine, RetryPolicy, 
 class ScopedReadPool(_PoolReadMixin):
     """Zero-cost slotted read-only pool view executing every operation under a fixed pg.Role."""
 
-    __slots__ = ("_base_settings", "_engine", "_pool_mode", "_role", "_search_path")
+    __slots__ = (
+        "_base_envelope",
+        "_base_settings",
+        "_engine",
+        "_pool_mode",
+        "_role",
+        "_search_path",
+    )
     _read_only_pool: bool = True
 
     def __init__(
@@ -37,6 +45,9 @@ class ScopedReadPool(_PoolReadMixin):
         self._engine = engine
         self._role = role
         self._base_settings = base_settings
+        self._base_envelope = TxEnvelope.for_standalone(
+            engine, read_only=self._read_only_pool, local_settings=base_settings
+        )
         self._search_path = search_path
         self._pool_mode = pool_mode
 

@@ -39,10 +39,10 @@ from pgdorm.query._internal import (
     prepare_copy_in,
 )
 from pgdorm.runtime._exec._compile_wire import (
-    build_begin_sql,
+    COMMIT_WIRE_STMT,
+    ROLLBACK_WIRE_STMT,
+    TxEnvelope,
     compiled_to_wire,
-    make_search_path_prefix,
-    make_set_configs_stmt,
     rollback_if_in_tx,
 )
 from pgdorm.runtime._exec._exec_helpers import (
@@ -237,7 +237,7 @@ async def run_atomic_single_dml(
 
 async def _commit_with_outcome_guard(conn: PgConnection, engine: PoolEngine) -> None:
     try:
-        await conn.execute_batch([WireStmt(sql="COMMIT")], on_flush=engine.record_flush)
+        await conn.execute_batch([COMMIT_WIRE_STMT], on_flush=engine.record_flush)
     except BaseException as exc:  # noqa: BLE001 — promote COMMIT wire drops to OutcomeUnknownError
         reraise_commit_error(exc)
 
@@ -257,16 +257,14 @@ async def run_atomic_single_dml(
         compiled.wrap_server_json(single=True) if result_kind is JsonMode.SERVER else None
     )
     ctx = resolve_query_error_context(stmt, compiled=compiled)
-    settings_pairs = list(local_settings)
-    if compiled.timeout_ms is not None:
-        settings_pairs.append(("statement_timeout", f"{compiled.timeout_ms}ms"))
+    env = TxEnvelope.for_standalone(
+        engine,
+        local_settings=local_settings,
+        timeout_ms=compiled.timeout_ms,
+        force_tx=True,
+    )
     conn = await engine.acquire()
     try:
-        prefix: list[WireStmt] = [
-            WireStmt(sql=build_begin_sql()),
-            *make_search_path_prefix(engine),
-            *make_set_configs_stmt(settings_pairs),
-        ]
         client_json = (
             isinstance(result_kind, JsonMode)
             and result_kind is not JsonMode.SERVER
@@ -277,14 +275,12 @@ async def run_atomic_single_dml(
             engine,
             stmt,
             compiled,
-            prefix=prefix,
+            prefix=env.prefix,
             wire_compiled=wire_compiled,
             client_json=client_json,
         )
         if len(res.rows) > 1:
-            await conn.execute_batch(
-                [WireStmt(sql="ROLLBACK", cacheable=False)], on_flush=engine.record_flush
-            )
+            await conn.execute_batch([ROLLBACK_WIRE_STMT], on_flush=engine.record_flush)
             require_cardinality(len(res.rows), allow_none=allow_none, ctx=ctx)
         await _commit_with_outcome_guard(conn, engine)
     except MultipleResultsError, NoResultError:
@@ -404,16 +400,11 @@ async def run_copy_in_standalone(
     reject_temp_delete_rows_in_tx_pooler(table, engine.pool_mode)
     if not rows:
         return 0
+    env = TxEnvelope.for_standalone(engine, local_settings=local_settings)
     conn = await engine.acquire()
-    need_tx = bool(local_settings) or bool(make_search_path_prefix(engine))
     try:
-        if need_tx:
-            pre = [
-                WireStmt(sql=build_begin_sql()),
-                *make_search_path_prefix(engine),
-                *make_set_configs_stmt(local_settings),
-            ]
-            await conn.execute_batch(pre, on_flush=engine.record_flush)
+        if env.is_wrapped:
+            await conn.execute_batch(list(env.prefix), on_flush=engine.record_flush)
         count = await run_copy_in_on_conn(
             conn,
             engine,
@@ -423,10 +414,10 @@ async def run_copy_in_standalone(
             exclude=exclude,
             search_path=search_path,
         )
-        if need_tx:
+        if env.is_wrapped:
             await _commit_with_outcome_guard(conn, engine)
     except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
-        if need_tx:
+        if env.is_wrapped:
             await rollback_if_in_tx(conn)
         reraise_wire_error(exc)
     else:
