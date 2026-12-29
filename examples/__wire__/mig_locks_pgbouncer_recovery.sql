@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_locks_pgbouncer_recovery`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 36
+-- round trips: 34
 
 -- flush · 1 RTT
 -- [1]
@@ -193,8 +193,21 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 8 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4]
+UPDATE _pgdm.migration_record
+SET
+  migration_status_type_id = $1,
+  finished_at = $2,
+  locked_by = $3,
+  lease_expires_at = $4,
+  error_detail = $5
+WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+RETURNING backend_pid
+-- [5] → 1 row
+SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
+WHERE target_schema = $1
+ORDER BY migration_status_type_id ASC, migration_record_id DESC
 
 -- flush · 1 RTT
 -- [1] → 50 rows · ref:f178d251
@@ -219,16 +232,7 @@ FROM core.booking_channel_type
 -- [12] → 16 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1]
-UPDATE _pgdm.migration_record
-SET
-  migration_status_type_id = $1,
-  finished_at = $2,
-  locked_by = $3,
-  lease_expires_at = $4,
-  error_detail = $5
-WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
-RETURNING backend_pid
+-- [1] · ref:92fbf42c
 -- [2] → 1 row
 INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, pg_backend_pid(), $14, $15, $16)
@@ -349,8 +353,21 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 8 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 2 rows · ref:ad44a4f7
+
+-- flush · 1 RTT
+-- [1] → 1 affected
+UPDATE _pgdm.migration_record
+SET lease_expires_at = $1
+WHERE target_schema = $2 AND version = $3
+
+-- flush · 1 RTT
+-- [1] → 2 rows · ref:aa97dff4
+-- [2] → 8 rows · ref:c9c652a6
+-- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:92fbf42c
+-- [5] → 2 rows · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 50 rows · ref:f178d251
@@ -397,48 +414,8 @@ CREATE TEMP TABLE booking (
 -- [7]
 COMMIT
 
--- flush · 1 RTT · error 23505
+-- flush · 1 RTT
 -- [1] · ref:92fbf42c
--- [2] · ref:7d299434
--- [3] · ref:018b797f
-
--- flush · 1 RTT
--- [1] → 1 affected
-UPDATE _pgdm.migration_record
-SET lease_expires_at = $1
-WHERE target_schema = $2 AND version = $3
-
--- flush · 1 RTT
--- [1] → 2 rows · ref:aa97dff4
--- [2] → 8 rows · ref:c9c652a6
--- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
-
--- flush · 1 RTT
--- [1] → 50 rows · ref:f178d251
--- [2] → 17 rows · ref:47ea948d
--- [3] → 70 rows · ref:6e4dd791
--- [4] → 27 rows · ref:bf922a32
--- [5] · ref:4381fad2
--- [6] · ref:5641e40e
--- [7] → 2 rows · ref:89b646b1
--- [8] → 4 rows
-SELECT cast(species_type_id AS TEXT), code
-FROM core.species_type
--- [9] → 4 rows
-SELECT cast(loyalty_tier_type_id AS TEXT), code
-FROM core.loyalty_tier_type
--- [10] → 5 rows
-SELECT cast(booking_status_type_id AS TEXT), code
-FROM core.booking_status_type
--- [11] → 3 rows
-SELECT cast(booking_channel_type_id AS TEXT), code
-FROM core.booking_channel_type
--- [12] → 16 rows · ref:1f50c727
-
--- flush · 1 RTT
--- [1] → 1 row · ref:92fbf42c
 -- [2] → 1 row · ref:7d299434
 -- [3] → 1 affected · ref:018b797f
 

@@ -331,10 +331,19 @@ Configure lock timeouts and retries via `pgdm.MigrationPolicy(lock_policy=pgdm.L
 
 <!-- dorm:wire mig_versioned_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 98 statements in 24 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 103 statements in 24 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 2 statements pipelined ──
+-- ── round trip 1 · 3 statements pipelined ──
+UPDATE _pgdm.migration_record
+SET
+  migration_status_type_id = $1,
+  finished_at = $2,
+  locked_by = $3,
+  lease_expires_at = $4,
+  error_detail = $5
+WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+RETURNING backend_pid;
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1
@@ -532,21 +541,7 @@ INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, co
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);
 -- → 1 affected
 
--- ── round trip 8 · 2 statements pipelined ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
-FROM _pgdm.migration_record
-WHERE target_schema = $1
-ORDER BY migration_record_id ASC;
--- → 1 row
-SELECT src_ns.nspname, src_cls.relname, pg_constraint.conname, ref_ns.nspname, ref_cls.relname
-FROM pg_catalog.pg_constraint
-JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
-JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
-JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
-JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid;
--- → 10 rows
-
--- … 57 more statements in examples/__wire__/mig_versioned_migrations.sql
+-- … 63 more statements in examples/__wire__/mig_versioned_migrations.sql
 ```
 
 </details>

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
@@ -17,6 +18,11 @@ from pgdorm.migrate._catalog import (
     find_live_cross_boundary_fks,
     introspect_schemas,
     parse_cross_boundary_fk_rows,
+)
+from pgdorm.migrate._exec._ledger import (
+    _raise_if_active_running,
+    _reclaim_expired_stmt,
+    maybe_cancel_reclaimed,
 )
 from pgdorm.migrate._exec._ledger_models import MigrationRecord
 from pgdorm.migrate._exec._ledger_queries import (
@@ -220,7 +226,11 @@ class _UpgradeChainCtx:
 
 
 async def _fetch_history_and_live_fks(
-    pool: Pool, prim: str, managed_schemas: tuple[str, ...]
+    pool: Pool,
+    prim: str,
+    managed_schemas: tuple[str, ...],
+    *,
+    reclaim_leases: bool = False,
 ) -> tuple[list[MigrationRecord], tuple[CrossBoundaryFk, ...]]:
     hist_q = (
         select(MigrationRecord)
@@ -231,9 +241,17 @@ async def _fetch_history_and_live_fks(
     while True:
         try:
             async with pool.pipeline() as pipe:
+                h_reclaim = (
+                    pipe.add(_reclaim_expired_stmt(prim, datetime.now(UTC)))
+                    if reclaim_leases
+                    else None
+                )
                 h_hist = pipe.add(hist_q)
                 h_fks = pipe.add(build_cross_boundary_fk_select())
-            return list(h_hist.all()), parse_cross_boundary_fk_rows(h_fks.all(), managed_schemas)
+            reclaimed_rows = h_reclaim.all() if h_reclaim is not None else ()
+            history = list(h_hist.all())
+            live_fks = parse_cross_boundary_fk_rows(h_fks.all(), managed_schemas)
+            break
         except PostgresError as exc:
             if not retried and await maybe_upgrade_ledger_on_42703(pool, exc):
                 retried = True
@@ -241,6 +259,12 @@ async def _fetch_history_and_live_fks(
             if not _is_missing_ledger_error(exc):
                 raise
             return [], await find_live_cross_boundary_fks(pool, managed_schemas)
+    if reclaim_leases:
+        await maybe_cancel_reclaimed(pool, reclaimed_rows)
+        running_id = int(MigrationStatusEnum.RUNNING)
+        active = next((r for r in history if r.migration_status_type_id == running_id), None)
+        _raise_if_active_running(active, prim)
+    return history, live_fks
 
 
 def _check_prefetched_live_fks(
@@ -415,7 +439,9 @@ async def upgrade_schema(
     chain_managed = resolve_managed_schemas(
         prim, tbls, schemas=explicit_schemas or inferred_schemas, ops=all_chain_ops
     )
-    history, live_fks = await _fetch_history_and_live_fks(pool, prim, chain_managed)
+    history, live_fks = await _fetch_history_and_live_fks(
+        pool, prim, chain_managed, reclaim_leases=bool(migs)
+    )
     if not migs:
         _analyze_ledger_history(history, set(), allow_newer=pol.allow_newer_migrations)
         _check_prefetched_live_fks(live_fks, chain_managed)

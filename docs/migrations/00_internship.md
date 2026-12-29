@@ -229,16 +229,19 @@ SELECT extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+UPDATE _pgdm.migration_record
+SET
+  migration_status_type_id = $1,
+  finished_at = $2,
+  locked_by = $3,
+  lease_expires_at = $4,
+  error_detail = $5
+WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+RETURNING backend_pid;
+SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3;
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
-FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3;
+WHERE target_schema = $1
+ORDER BY migration_status_type_id ASC, migration_record_id DESC;
 
 -- ── round trip 4 · 3 statements pipelined ──
 UPDATE _pgdm.migration_record

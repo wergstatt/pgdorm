@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
@@ -29,15 +30,20 @@ from pgdorm.migrate._exec._ledger import (
     _BOOTSTRAPPED_POOLS,
     _is_missing_ledger_error,
     _pool_token,
+    _raise_if_active_running,
+    _reclaim_expired_stmt,
+    latest_by_status_query,
+    maybe_cancel_reclaimed,
+    unpack_latest_by_status,
 )
 from pgdorm.migrate._exec._ledger_models import MigrationRecord, MigrationStatusType
 from pgdorm.migrate._exec._ledger_queries import (
     latest_applied,
-    latest_applied_and_failed,
     lookup_recorded_snapshot,
     maybe_upgrade_ledger_on_42703,
     migration_history,
-    prune_stale_failed,
+    reclaim_and_fetch_latest,
+    status_record_query,
 )
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
@@ -61,7 +67,6 @@ from pgdorm.migrate._plan import (
 )
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
 from pgdorm.model import AnyTable, Extension, Grant, Role, Table, TableInfo, TypeTable
-from pgdorm.query import Select, select
 from pgdorm.runtime import Pool, PostgresError, ReadPool
 
 
@@ -394,47 +399,39 @@ async def enforce_closed_world_fks(
         )
 
 
-def _status_record_query(prim: str, status: MigrationStatusType) -> Select[MigrationRecord]:
-    return (
-        select(MigrationRecord)
-        .where(
-            MigrationRecord.target_schema == prim,
-            MigrationRecord.migration_status_type_id == status,
-        )
-        .order_by(MigrationRecord.migration_record_id.desc())
-        .limit(1)
-    )
-
-
 async def _exec_pass1_warm_once(
-    pool: ReadPool,
+    pool: Pool,
     schemas: tuple[str, ...],
     prim: str,
     *,
-    include_failed: bool,
+    for_sync: bool,
 ) -> tuple[Pass1Catalog, MigrationRecord | None, MigrationRecord | None]:
-    q_app = _status_record_query(prim, MigrationStatusType.APPLIED)
-    q_fail = _status_record_query(prim, MigrationStatusType.FAILED) if include_failed else None
+    if not for_sync:
+        async with pool.pipeline() as pipe:
+            h_p1 = enqueue_pass1_catalog(pipe, schemas)
+            h_app = pipe.add(status_record_query(prim, MigrationStatusType.APPLIED))
+        return h_p1.resolve(), h_app.one_or_none(), None
     async with pool.pipeline() as pipe:
         h_p1 = enqueue_pass1_catalog(pipe, schemas)
-        h_app = pipe.add(q_app)
-        h_fail = pipe.add(q_fail) if q_fail is not None else None
-    applied = h_app.one_or_none()
-    failed = prune_stale_failed(applied, h_fail.one_or_none() if h_fail is not None else None)
+        h_reclaim = pipe.add(_reclaim_expired_stmt(prim, datetime.now(UTC)))
+        h_latest = pipe.add(latest_by_status_query(prim))
+    await maybe_cancel_reclaimed(pool, h_reclaim.all())
+    active, applied, failed = unpack_latest_by_status(h_latest.all())
+    _raise_if_active_running(active, prim)
     return h_p1.resolve(), applied, failed
 
 
 async def _fetch_pass1_warm(
-    pool: ReadPool,
+    pool: Pool,
     schemas: tuple[str, ...],
     prim: str,
     *,
-    include_failed: bool,
+    for_sync: bool,
 ) -> tuple[Pass1Catalog, MigrationRecord | None, MigrationRecord | None] | None:
     retried = False
     while True:
         try:
-            return await _exec_pass1_warm_once(pool, schemas, prim, include_failed=include_failed)
+            return await _exec_pass1_warm_once(pool, schemas, prim, for_sync=for_sync)
         except PostgresError as exc:
             if not retried and await maybe_upgrade_ledger_on_42703(pool, exc):
                 retried = True
@@ -446,15 +443,15 @@ async def _fetch_pass1_warm(
 
 
 async def _fetch_pass1_and_ledger(
-    pool: ReadPool,
+    pool: Pool,
     schemas: tuple[str, ...],
     prim: str,
     *,
-    include_failed: bool,
+    for_sync: bool,
 ) -> tuple[Pass1Catalog, MigrationRecord | None, MigrationRecord | None]:
-    """Fuse Pass 1 catalog queries with `_pgdm` latest-applied lookup into 1 RTT when warm."""
+    """Fuse Pass 1 catalog queries with `_pgdm` lookup (and sync lease check) in 1 RTT when warm."""
     if _pool_token(pool) in _BOOTSTRAPPED_POOLS:
-        warm = await _fetch_pass1_warm(pool, schemas, prim, include_failed=include_failed)
+        warm = await _fetch_pass1_warm(pool, schemas, prim, for_sync=for_sync)
         if warm is not None:
             return warm
 
@@ -463,8 +460,8 @@ async def _fetch_pass1_and_ledger(
     pass1 = h_p1.resolve()
     if not pass1.has_probe_ns:
         return pass1, None, None
-    if include_failed:
-        applied, failed = await latest_applied_and_failed(pool, schema=prim)
+    if for_sync:
+        applied, failed = await reclaim_and_fetch_latest(pool, schema=prim)
         return pass1, applied, failed
     return pass1, await latest_applied(pool, schema=prim), None
 
@@ -477,7 +474,7 @@ async def _plan_migration_core(
     title: str,
     policy: MigrationPolicy,
     migrations: Sequence[Migration] = (),
-    include_failed: bool = False,
+    for_sync: bool = False,
 ) -> tuple[MigrationPlan, SchemaSnapshot, MigrationRecord | None, MigrationRecord | None]:
     tbls, roles, grants, exts = _unpack_tables_arg(tables)
     prim = _first_schema(
@@ -491,7 +488,7 @@ async def _plan_migration_core(
         pool, managed, desired=desired, primary_schema=prim, check_live=False
     )
     pass1, latest, failed_rec = await _fetch_pass1_and_ledger(
-        pool, managed, prim, include_failed=include_failed
+        pool, managed, prim, for_sync=for_sync
     )
     desired_roles = frozenset(r.name for r in desired.roles)
     tracked = _plan_tracked_roles(latest, desired_roles, migrations)

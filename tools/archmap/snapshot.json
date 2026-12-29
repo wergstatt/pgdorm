@@ -223,7 +223,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.query",
-        9
+        8
       ],
       [
         "pgdorm.migrate._exec",

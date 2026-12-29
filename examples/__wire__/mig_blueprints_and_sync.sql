@@ -106,16 +106,10 @@ SET
 WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
 RETURNING backend_pid
 -- [2]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-LIMIT $3
--- [3]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
-FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3
+WHERE target_schema = $1
+ORDER BY migration_status_type_id ASC, migration_record_id DESC
 
 -- flush · 1 RTT
 -- [1] → 2 rows
@@ -299,7 +293,12 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
+-- [4] → 1 row
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3
 
 -- flush · 1 RTT
 -- [1] → 26 rows · ref:f178d251
@@ -366,8 +365,8 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 26 rows · ref:f178d251
@@ -470,8 +469,8 @@ FROM core.room_category_type
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -538,8 +537,8 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -648,8 +647,8 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -668,8 +667,8 @@ FROM core.room_category_type
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -799,8 +798,8 @@ FROM core.room_category_type
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 6 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 31 rows · ref:f178d251
@@ -859,8 +858,8 @@ FROM core.room_category_type
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 6 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 31 rows · ref:f178d251

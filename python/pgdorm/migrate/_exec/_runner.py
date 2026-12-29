@@ -381,7 +381,7 @@ async def sync_schema(
     if schemas is not None:
         pol = replace(pol, schemas=tuple(schemas))
     plan, live_snap, latest, failed_rec = await _plan_migration_core(
-        pool, tables, schema=schema, title=title, policy=pol, include_failed=True
+        pool, tables, schema=schema, title=title, policy=pol, for_sync=True
     )
     _, t_roles, _, _ = _unpack_tables_arg(tables)
     tracked = frozenset(r.name if isinstance(r, NamedProto) else str(r) for r in t_roles)
@@ -390,15 +390,14 @@ async def sync_schema(
         if (
             failed_rec is not None
             and failed_rec.migration_mode_type_id == int(MigrationModeEnum.SYNC)
-            and latest is not None
-            and latest.after_snapshot_hash != plan.before_snapshot_hash
+            and (latest is None or latest.after_snapshot_hash != plan.before_snapshot_hash)
         ):
             managed = plan.schemas or (plan.schema,)
             rec_id = await acquire_running(
                 pool,
                 plan,
                 mode=MigrationModeEnum.SYNC,
-                parent_version=latest.version,
+                parent_version=latest.version if latest is not None else None,
                 lease=LeaseOptions(
                     lease_seconds=pol.lock_policy.lease_seconds,
                     managed_schemas=managed,

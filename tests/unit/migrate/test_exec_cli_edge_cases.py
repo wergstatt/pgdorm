@@ -481,8 +481,8 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
     )
 
     app_rec, fail_rec = _rec(5, "20260102_bbbbbb", status=2), _rec(3, "20260101_aaaaaa", status=3)
-    got_app, got_fail = await lq_mod.latest_applied_and_failed(
-        _FakePool(pipe_results=[app_rec, fail_rec]), schema="public"
+    got_app, got_fail = await lq_mod.reclaim_and_fetch_latest(
+        _FakePool(pipe_results=[[], [app_rec, fail_rec]]), schema="public"
     )
     assert got_app is app_rec
     assert got_fail is None
@@ -625,7 +625,7 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
         _rec(7, "20260103_cccccc", status=2, after_hash="hash_prev"),
     )
     q_pipes: list[list[object]] = [
-        [[], [], [], rec_prev, rec_fail],
+        [[], [], [], [], [rec_prev, rec_fail]],
         [None, rec_done, None],
         [rec_done, None],
     ]
@@ -684,7 +684,7 @@ async def test_ledger_42703_retry_and_warm_pass1_branches(
     assert await ledger_mod._read_layout_state(_FakePool(one_exc=_pg_err("42703"))) == (None, True)
     assert await ledger_mod._read_layout_state(_FakePool(one_results=[None])) == (None, True)
     assert await ledger_mod._read_layout_fingerprint(_FakePool(one_results=[None])) is None
-    assert await lq_mod.latest_applied_and_failed(
+    assert await lq_mod.reclaim_and_fetch_latest(
         _FakePool(pipe_exc=_pg_err("42P01", "missing")), schema="public"
     ) == (None, None)
 
@@ -722,8 +722,8 @@ async def test_ledger_42703_retry_and_warm_pass1_branches(
                 raise _pg_err("42703", "missing col")
             return self._all_ok
 
-    p_laf = _Once42703Pool(pipe_ok=[rec1, None], all_ok=[rec1])
-    assert await lq_mod.latest_applied_and_failed(p_laf, schema="public") == (rec1, None)
+    p_laf = _Once42703Pool(pipe_ok=[[], [rec1]], all_ok=[rec1])
+    assert await lq_mod.reclaim_and_fetch_latest(p_laf, schema="public") == (rec1, None)
     assert await lq_mod.migration_history(p_laf, schema="public") == [rec1]
 
     p_up = _Once42703Pool(pipe_ok=[[rec1], []], all_ok=[])
@@ -732,40 +732,41 @@ async def test_ledger_42703_retry_and_warm_pass1_branches(
     assert fks_up == ()
 
     p_warm = _Once42703Pool(pipe_ok=[[], [], [], rec1], all_ok=[])
-    warm_res = await ver_mod._fetch_pass1_warm(p_warm, ("public",), "public", include_failed=False)
+    warm_res = await ver_mod._fetch_pass1_warm(p_warm, ("public",), "public", for_sync=False)
     assert warm_res is not None
     assert warm_res[1] is rec1
-    assert lq_mod.prune_stale_failed(_rec(5, "20260102_bbbbbb", status=2), rec1) is None
+    assert ledger_mod.prune_stale_failed(_rec(5, "20260102_bbbbbb", status=2), rec1) is None
 
-    # Cold _fetch_pass1_and_ledger with `_pgdm` present covers include_failed True and False
+    # Cold _fetch_pass1_and_ledger with `_pgdm` present covers for_sync True and False
     cold_pool = _FakePool(pipe_results=[[(1, "public"), (2, "_pgdm")], [], []], one_results=[rec1])
     _, cold_app, cold_fail = await ver_mod._fetch_pass1_and_ledger(
-        cold_pool, ("public",), "public", include_failed=False
+        cold_pool, ("public",), "public", for_sync=False
     )
     assert cold_app is rec1
     assert cold_fail is None
-    cold_fail_pipes: list[list[object]] = [[[(1, "public"), (2, "_pgdm")], [], []], [rec1, None]]
+    cold_fail_pipes: list[list[object]] = [
+        [[(1, "public"), (2, "_pgdm")], [], []],
+        [[], [rec1]],
+    ]
 
     class _ColdTwoPipePool(_FakePool):
         def pipeline(self) -> _FakePipe:
             return _FakePipe(cold_fail_pipes.pop(0))
 
     _, cold_app2, cold_fail2 = await ver_mod._fetch_pass1_and_ledger(
-        _ColdTwoPipePool(), ("public",), "public", include_failed=True
+        _ColdTwoPipePool(), ("public",), "public", for_sync=True
     )
     assert cold_app2 is rec1
     assert cold_fail2 is None
 
     # _fetch_pass1_warm: missing ledger -> None; permission error -> re-raise
     p_miss = _FakePool(pipe_exc=_pg_err("42P01", "dropped"))
-    assert (
-        await ver_mod._fetch_pass1_warm(p_miss, ("public",), "public", include_failed=False) is None
-    )
+    assert await ver_mod._fetch_pass1_warm(p_miss, ("public",), "public", for_sync=False) is None
     with pytest.raises(PostgresError):
         await ver_mod._fetch_pass1_warm(
             _FakePool(pipe_exc=_pg_err("42501", "denied")),
             ("public",),
             "public",
-            include_failed=False,
+            for_sync=False,
         )
     assert len(upgrades) == 4

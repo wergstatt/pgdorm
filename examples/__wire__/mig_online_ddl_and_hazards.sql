@@ -18,12 +18,20 @@ SELECT extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 -- [4]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+UPDATE _pgdm.migration_record
+SET
+  migration_status_type_id = $1,
+  finished_at = $2,
+  locked_by = $3,
+  lease_expires_at = $4,
+  error_detail = $5
+WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+RETURNING backend_pid
+-- [5]
+SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3
--- [5] · ref:49d8a51d
+WHERE target_schema = $1
+ORDER BY migration_status_type_id ASC, migration_record_id DESC
 
 -- flush · 1 RTT
 -- [1]
@@ -101,16 +109,7 @@ WHERE tbl_rel.relpersistence = $1 AND tbl_rel.relname = ANY($2)
 COMMIT
 
 -- flush · 1 RTT
--- [1]
-UPDATE _pgdm.migration_record
-SET
-  migration_status_type_id = $1,
-  finished_at = $2,
-  locked_by = $3,
-  lease_expires_at = $4,
-  error_detail = $5
-WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
-RETURNING backend_pid
+-- [1] · ref:92fbf42c
 -- [2] → 1 row
 INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, pg_backend_pid(), $14, $15, $16)
@@ -311,7 +310,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
+-- [4] → 1 row
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3
 
 -- flush · 1 RTT
 -- [1] → 26 rows · ref:f178d251
@@ -367,8 +371,8 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 26 rows · ref:f178d251
@@ -527,8 +531,8 @@ ALTER TABLE ops.room
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 27 rows · ref:f178d251
@@ -580,8 +584,8 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 27 rows · ref:f178d251
@@ -626,8 +630,8 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
--- [4] → 1 row · ref:49d8a51d
--- [5] · ref:49d8a51d
+-- [4] · ref:92fbf42c
+-- [5] → 1 row · ref:ad44a4f7
 
 -- flush · 1 RTT
 -- [1] → 27 rows · ref:f178d251

@@ -169,7 +169,7 @@ async def record_batch_and_enforce_fk(pool: pgd.Pool, dorm: Dormitory, processed
 
 <!-- dorm:wire cookbook_bulk_reconciliation_staging -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 35 statements in 9 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 36 statements in 9 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 8 statements pipelined ──
@@ -227,7 +227,16 @@ ON CONFLICT (batch_code) DO UPDATE SET row_count = greatest(reconciliation_batch
 RETURNING batch_code, row_count;
 -- → 1 row
 
--- ── round trip 3 · 2 statements pipelined ──
+-- ── round trip 3 · 3 statements pipelined ──
+UPDATE _pgdm.migration_record
+SET
+  migration_status_type_id = $1,
+  finished_at = $2,
+  locked_by = $3,
+  lease_expires_at = $4,
+  error_detail = $5
+WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+RETURNING backend_pid;
 SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1

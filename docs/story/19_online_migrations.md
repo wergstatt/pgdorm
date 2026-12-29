@@ -166,7 +166,7 @@ async def evolve_schema_online(pool: pgd.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 124 statements in 26 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 125 statements in 26 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 5 statements pipelined ──
@@ -181,16 +181,19 @@ SELECT extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+UPDATE _pgdm.migration_record
+SET
+  migration_status_type_id = $1,
+  finished_at = $2,
+  locked_by = $3,
+  lease_expires_at = $4,
+  error_detail = $5
+WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
+RETURNING backend_pid;
+SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3;
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
-FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3;
+WHERE target_schema = $1
+ORDER BY migration_status_type_id ASC, migration_record_id DESC;
 
 -- ── round trip 2 · 8 statements pipelined ──
 BEGIN;
@@ -397,7 +400,7 @@ FROM pg_catalog.pg_description
 WHERE classoid = cast($1 AS regclass) AND objoid = ANY($2);
 -- → 2 rows
 
--- … 80 more statements in examples/__wire__/online_migrations.sql
+-- … 81 more statements in examples/__wire__/online_migrations.sql
 ```
 
 </details>

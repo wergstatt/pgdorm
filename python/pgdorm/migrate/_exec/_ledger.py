@@ -29,7 +29,16 @@ from pgdorm.migrate.enums import (
     MigrationStatusEnum,
 )
 from pgdorm.model import Int4, TypeTable, cast, func, lit
-from pgdorm.query import CompiledQuery, Insert, Returning, insert, select, select_expr, update
+from pgdorm.query import (
+    CompiledQuery,
+    Insert,
+    Returning,
+    Select,
+    insert,
+    select,
+    select_expr,
+    update,
+)
 from pgdorm.query._internal import CompiledDdl, compile_type_table_seed
 from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
@@ -251,6 +260,45 @@ class LeaseOptions:
     locked_by: str | None = None
 
 
+def prune_stale_failed(
+    applied: MigrationRecord | None, failed: MigrationRecord | None
+) -> MigrationRecord | None:
+    if (
+        failed is not None
+        and applied is not None
+        and failed.migration_record_id <= applied.migration_record_id
+    ):
+        return None
+    return failed
+
+
+def latest_by_status_query(schema: str) -> Select[MigrationRecord]:
+    """Return latest RUNNING, APPLIED, and FAILED rows for `schema` in 1 DISTINCT ON statement."""
+    return (
+        select(MigrationRecord)
+        .distinct(MigrationRecord.migration_status_type_id)
+        .where(MigrationRecord.target_schema == schema)
+        .order_by(
+            MigrationRecord.migration_status_type_id,
+            MigrationRecord.migration_record_id.desc(),
+        )
+    )
+
+
+def unpack_latest_by_status(
+    rows: Sequence[MigrationRecord],
+) -> tuple[MigrationRecord | None, MigrationRecord | None, MigrationRecord | None]:
+    """Extract `(active_running, latest_applied, latest_failed)` from DISTINCT ON ledger rows."""
+    by_status = {r.migration_status_type_id: r for r in rows}
+    active = by_status.get(int(MigrationStatusEnum.RUNNING))
+    applied = by_status.get(int(MigrationStatusEnum.APPLIED))
+    return (
+        active,
+        applied,
+        prune_stale_failed(applied, by_status.get(int(MigrationStatusEnum.FAILED))),
+    )
+
+
 def _raise_if_active_running(active: MigrationRecord | None, target_schema: str) -> None:
     if active is not None:
         raise MigrationLockError(
@@ -266,34 +314,11 @@ async def check_no_active_running(
     await ensure_pgdorm_schema(pool)
     attempt = 0
     while True:
-        now = datetime.now(UTC)
         try:
             async with pool.pipeline() as pipe:
-                h_reclaimed = pipe.add(_reclaim_expired_stmt(target_schema, now))
-                h_active = pipe.add(
-                    select(MigrationRecord)
-                    .where(
-                        MigrationRecord.target_schema == target_schema,
-                        MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
-                    )
-                    .limit(1, allow_unordered=True, reason="at most one active lease per schema")
-                )
-                h_applied = (
-                    pipe.add(
-                        select(MigrationRecord)
-                        .where(
-                            MigrationRecord.target_schema == target_schema,
-                            MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED,
-                        )
-                        .order_by(MigrationRecord.migration_record_id.desc())
-                        .limit(1)
-                    )
-                    if fetch_latest
-                    else None
-                )
-            reclaimed_rows = h_reclaimed.all()
-            active = h_active.one_or_none()
-            applied = h_applied.one_or_none() if h_applied is not None else None
+                h_reclaimed = pipe.add(_reclaim_expired_stmt(target_schema, datetime.now(UTC)))
+                h_latest = pipe.add(latest_by_status_query(target_schema))
+            reclaimed_rows, latest_rows = h_reclaimed.all(), h_latest.all()
         except Exception as exc:
             if attempt == 0 and _is_missing_or_outdated_ledger_error(exc):
                 attempt += 1
@@ -302,8 +327,9 @@ async def check_no_active_running(
                 continue
             raise
         await maybe_cancel_reclaimed(pool, reclaimed_rows)
+        active, applied, _ = unpack_latest_by_status(latest_rows)
         _raise_if_active_running(active, target_schema)
-        return applied
+        return applied if fetch_latest else None
 
 
 async def _acquire_fast_1rtt(

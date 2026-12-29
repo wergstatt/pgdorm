@@ -1,7 +1,7 @@
 """Read/write queries against `_pgdm` migration ledger tables."""
 
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -15,7 +15,12 @@ from pgdorm.migrate._exec._ledger import (
     _OUTDATED_LEDGER_SQLSTATE,
     _is_missing_ledger_error,
     _pool_token,
+    _raise_if_active_running,
+    _reclaim_expired_stmt,
     ensure_pgdorm_schema,
+    latest_by_status_query,
+    maybe_cancel_reclaimed,
+    unpack_latest_by_status,
 )
 from pgdorm.migrate._exec._ledger_models import (
     MigrationEventRecord,
@@ -26,7 +31,7 @@ from pgdorm.migrate._exec._ledger_models import (
 from pgdorm.migrate._exec._policy import StepKey, StepRecordEvent
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.model import Int4, cast, lit
-from pgdorm.query import insert, select, update
+from pgdorm.query import Select, insert, select, update
 from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
 _RECORDED_SNAPSHOTS: dict[str, SchemaSnapshot] = {}
@@ -79,16 +84,17 @@ async def _run_ledger_read[T](pool: ReadPool, fn: Callable[[], Awaitable[T]], de
             return default
 
 
-def prune_stale_failed(
-    applied: MigrationRecord | None, failed: MigrationRecord | None
-) -> MigrationRecord | None:
-    if (
-        failed is not None
-        and applied is not None
-        and failed.migration_record_id <= applied.migration_record_id
-    ):
-        return None
-    return failed
+def status_record_query(schema: str, status: MigrationStatusType) -> Select[MigrationRecord]:
+    """Build a latest-row query on `_pgdm.migration_record` for `(schema, status)`."""
+    return (
+        select(MigrationRecord)
+        .where(
+            MigrationRecord.target_schema == schema,
+            MigrationRecord.migration_status_type_id == status,
+        )
+        .order_by(MigrationRecord.migration_record_id.desc())
+        .limit(1)
+    )
 
 
 async def latest_applied(
@@ -98,50 +104,26 @@ async def latest_applied(
     target_schema: str | None = None,
 ) -> MigrationRecord | None:
     """Return the most recently applied `MigrationRecord` for `schema`, or None."""
-    eff_schema = schema or target_schema or "public"
-    stmt = (
-        select(MigrationRecord)
-        .where(
-            MigrationRecord.target_schema == eff_schema,
-            MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED,
-        )
-        .order_by(MigrationRecord.migration_record_id.desc())
-        .limit(1)
-    )
+    stmt = status_record_query(schema or target_schema or "public", MigrationStatusType.APPLIED)
     return await _run_ledger_read(pool, lambda: pool.one_or_none(stmt), None)
 
 
-async def latest_applied_and_failed(
-    pool: ReadPool,
-    *,
-    schema: str,
+async def reclaim_and_fetch_latest(
+    pool: Pool, *, schema: str
 ) -> tuple[MigrationRecord | None, MigrationRecord | None]:
-    """Fetch latest APPLIED and latest FAILED record for `schema` in 1 RTT."""
+    """Reclaim expired leases, reject active runners, and fetch latest APPLIED & FAILED in 1 RTT."""
 
-    async def _fetch() -> tuple[MigrationRecord | None, MigrationRecord | None]:
+    async def _fetch() -> tuple[list[Sequence[object]], list[MigrationRecord]]:
         async with pool.pipeline() as pipe:
-            h_app = pipe.add(
-                select(MigrationRecord)
-                .where(
-                    MigrationRecord.target_schema == schema,
-                    MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED,
-                )
-                .order_by(MigrationRecord.migration_record_id.desc())
-                .limit(1)
-            )
-            h_fail = pipe.add(
-                select(MigrationRecord)
-                .where(
-                    MigrationRecord.target_schema == schema,
-                    MigrationRecord.migration_status_type_id == MigrationStatusType.FAILED,
-                )
-                .order_by(MigrationRecord.migration_record_id.desc())
-                .limit(1)
-            )
-        applied = h_app.one_or_none()
-        return applied, prune_stale_failed(applied, h_fail.one_or_none())
+            h_reclaim = pipe.add(_reclaim_expired_stmt(schema, datetime.now(UTC)))
+            h_latest = pipe.add(latest_by_status_query(schema))
+        return list(h_reclaim.all()), list(h_latest.all())
 
-    return await _run_ledger_read(pool, _fetch, (None, None))
+    reclaimed, rows = await _run_ledger_read(pool, _fetch, ([], []))
+    await maybe_cancel_reclaimed(pool, reclaimed)
+    active, applied, failed = unpack_latest_by_status(rows)
+    _raise_if_active_running(active, schema)
+    return applied, failed
 
 
 async def find_already_applied_steps(
@@ -332,6 +314,14 @@ async def migration_history(
     return list(await _run_ledger_read(pool, lambda: pool.all(q), ()))
 
 
+async def _all_or_empty_ledger[T](pool: ReadPool, stmt: Select[T]) -> list[T]:
+    try:
+        return list(await pool.all(stmt))
+    except PostgresError as exc:
+        _reraise_unless_missing_ledger(pool, exc)
+        return []
+
+
 async def migration_steps(
     pool: ReadPool,
     *,
@@ -349,11 +339,7 @@ async def migration_steps(
             MigrationRecord,
             on=MigrationStepRecord.migration_record_id == MigrationRecord.migration_record_id,
         ).where(MigrationRecord.target_schema == schema)
-    try:
-        return list(await pool.all(q))
-    except PostgresError as exc:
-        _reraise_unless_missing_ledger(pool, exc)
-        return []
+    return await _all_or_empty_ledger(pool, q)
 
 
 async def migration_events(
@@ -371,11 +357,7 @@ async def migration_events(
             MigrationRecord,
             on=MigrationEventRecord.migration_record_id == MigrationRecord.migration_record_id,
         ).where(MigrationRecord.target_schema == schema)
-    try:
-        return list(await pool.all(q))
-    except PostgresError as exc:
-        _reraise_unless_missing_ledger(pool, exc)
-        return []
+    return await _all_or_empty_ledger(pool, q)
 
 
 async def set_lease_backend_pid(pool: Pool, migration_record_id: int, backend_pid: int) -> bool:
