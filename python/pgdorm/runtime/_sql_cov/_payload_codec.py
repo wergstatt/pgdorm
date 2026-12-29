@@ -242,10 +242,3 @@ def build_payload(queries: tuple[SqlQueryCoverage, ...], root: str | None) -> di
         },
         "queries": [_query_to_dict(q) for q in queries],
     }
-
-
-__all__ = [
-    "SCHEMA_VERSION",
-    "build_payload",
-    "parse_payload",
-]

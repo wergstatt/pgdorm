@@ -259,14 +259,3 @@ async def _probe_generated_columns(
             ),
         )
         record_rollup(tbl, rkey, branches, [bool(rows[0][0]), bool(rows[0][1])])
-
-
-__all__ = [
-    "_exec_silent_rows",
-    "_probe_exclude_predicates",
-    "_probe_generated_columns",
-    "_record_check_outcomes",
-    "_record_exclude_violation",
-    "_record_policy_with_check",
-    "cols_for_tables",
-]

@@ -375,12 +375,3 @@ def finish_probe_if_completed(
     if pending.probe is None and not pending.saturated_targets and hits is None:
         return
     finish_probe(pending, hits=hits, rows_affected=rows_affected, probe_error=probe_error)
-
-
-__all__ = [
-    "_active_recorders",
-    "_match_schema_targets",
-    "finish_probe",
-    "finish_probe_if_completed",
-    "prepare_query_probe",
-]

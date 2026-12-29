@@ -658,16 +658,3 @@ class SqlCoverageRecorder:
         unexec = self._collect_unexecuted_prepared()
         all_queries = tuple(sorted((*frozen, *unexec), key=lambda q: q.shape_hash))
         return SqlCoverageReport(queries=all_queries, root=self._root)
-
-
-__all__ = [
-    "_PGDORM_PKG_ROOT",
-    "CoverageSchemaSpec",
-    "SqlCoverageRecorder",
-    "_EntryMeta",
-    "_MutableQueryEntry",
-    "_probe_specs_to_branches",
-    "_table_def_callsite",
-    "capture_callsite",
-    "inspect_coverage",
-]

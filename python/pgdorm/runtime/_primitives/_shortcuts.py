@@ -47,7 +47,6 @@ from pgdorm.query import (
 from pgdorm.query import exists as exists_expr
 from pgdorm.query._internal import compile_statement
 from pgdorm.runtime._primitives._options import AdvisoryLockKey
-from pgdorm.runtime._primitives._pipe_handle import PipeHandle, extract_scalar_row
 
 _I32_MIN, _I32_MAX = -(1 << 31), (1 << 31) - 1
 _I64_MIN, _I64_MAX = -(1 << 63), (1 << 63) - 1
@@ -470,22 +469,3 @@ def build_versioned_delete_stmt[T: Table](
     if tag is not None:
         stmt = stmt.tag(tag)
     return stmt, cur_ver
-
-
-__all__ = [
-    "PipeHandle",
-    "build_advisory_lock_stmt",
-    "build_delete_stmt",
-    "build_insert_many_stmt",
-    "build_insert_stmt",
-    "build_notify_stmt",
-    "build_update_stmt",
-    "build_versioned_delete_stmt",
-    "build_versioned_update_stmt",
-    "extract_scalar_row",
-    "get_pk_template",
-    "is_insert_row_sequence",
-    "optimistic_lock_conflict_msg",
-    "prepare_exists_query",
-    "prepare_get_query",
-]

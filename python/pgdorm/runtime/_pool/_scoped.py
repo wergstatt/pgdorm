@@ -7,7 +7,6 @@ from pgdorm._compat import frozendict
 from pgdorm.enums import PoolMode
 from pgdorm.model import Role
 from pgdorm.runtime._exec import (
-    _MISSING,
     ReadTransaction,
     Transaction,
     TxEnvelope,
@@ -178,10 +177,3 @@ class ScopedPool(_PoolWriteMixin, ScopedReadPool):
             fn,
             retry=retry,
         )
-
-
-__all__ = [
-    "_MISSING",
-    "ScopedPool",
-    "ScopedReadPool",
-]

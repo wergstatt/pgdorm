@@ -537,12 +537,3 @@ class _PoolDdlMixin:
         await execute_simulate_scale(
             self._ddl_engine, table, relpages=relpages, reltuples=reltuples
         )
-
-
-__all__ = [
-    "_PoolDdlMixin",
-    "_PoolInspectListenMixin",
-    "_PoolReadMixin",
-    "_PoolTxMixin",
-    "_PoolWriteMixin",
-]

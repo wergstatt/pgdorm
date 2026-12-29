@@ -288,15 +288,3 @@ async def describe_wire_statements(
         conn.touch()
     fatal_status = int(pq.ExecStatus.FATAL_ERROR)
     return [parse_describe_group(g, fatal_status=fatal_status) for g in groups]
-
-
-__all__ = [
-    "DescribedColumn",
-    "ParamDesc",
-    "PreparedContractIssue",
-    "PreparedVerifyReport",
-    "QueryDescription",
-    "RawDescribeOutcome",
-    "describe_wire_statements",
-    "parse_describe_group",
-]

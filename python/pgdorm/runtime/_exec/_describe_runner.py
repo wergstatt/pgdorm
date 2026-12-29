@@ -257,11 +257,3 @@ async def run_verify_schema_on_pool(
         if outcome.error is not None
     )
     return PreparedVerifyReport(checked=len(compiled_pairs), issues=issues)
-
-
-__all__ = [
-    "run_describe_on_pool",
-    "run_describe_raw_on_pool",
-    "run_verify_prepared_on_pool",
-    "run_verify_schema_on_pool",
-]

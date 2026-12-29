@@ -457,14 +457,3 @@ def render_query_manifest(
         "queries": items,
     }
     return json.dumps(payload, indent=2) + "\n"
-
-
-__all__ = [
-    "_cobertura_rate",
-    "render_cobertura",
-    "render_codequality",
-    "render_lcov",
-    "render_probes_sql",
-    "render_query_manifest",
-    "render_term",
-]

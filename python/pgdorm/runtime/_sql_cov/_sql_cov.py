@@ -367,25 +367,3 @@ def _fold_rollup_hits(
     if hits is None or expected_len <= 0:
         return None
     return [bool(hits[idx]) if idx < len(hits) else False for idx in kept_indices[:expected_len]]
-
-
-__all__ = [
-    "_MAX_CACHED_POOLS",
-    "_PAUSED",
-    "_POOL_SAFE_FUNCS",
-    "_SCOPED_RECORDERS",
-    "_STATE",
-    "CoverageSchemaSpec",
-    "SqlCoverageConfig",
-    "_PendingProbe",
-    "_fold_rollup_hits",
-    "_matches_omit",
-    "_normalize_rollup_specs",
-    "_path_in_root",
-    "_resolve_source_roots",
-    "_rollup_table_from_key",
-    "_validate_str_seq",
-    "classify_safe_functions",
-    "clear_safe_function_cache",
-    "ensure_safe_functions",
-]

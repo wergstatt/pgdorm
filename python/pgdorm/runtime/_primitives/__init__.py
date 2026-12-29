@@ -1,298 +1,172 @@
 """Lowest runtime layer: psycopg 3.3+ driver, PG 18/19 codecs, errors, options, trace, hydration."""
 
-from pgdorm.runtime._primitives._codecs_oids import (
-    BINARY_CAPABLE_OIDS,
-    STALE_PLAN_SQLSTATES,
-    oid_for_pg_type_name,
-    resolve_param_oids,
-)
+from pgdorm.runtime._primitives._codecs_oids import BINARY_CAPABLE_OIDS as BINARY_CAPABLE_OIDS
+from pgdorm.runtime._primitives._codecs_oids import STALE_PLAN_SQLSTATES as STALE_PLAN_SQLSTATES
+from pgdorm.runtime._primitives._codecs_oids import oid_for_pg_type_name as oid_for_pg_type_name
+from pgdorm.runtime._primitives._codecs_oids import resolve_param_oids as resolve_param_oids
+from pgdorm.runtime._primitives._describe import DescribedColumn as DescribedColumn
+from pgdorm.runtime._primitives._describe import ParamDesc as ParamDesc
+from pgdorm.runtime._primitives._describe import PreparedContractIssue as PreparedContractIssue
+from pgdorm.runtime._primitives._describe import PreparedVerifyReport as PreparedVerifyReport
+from pgdorm.runtime._primitives._describe import QueryDescription as QueryDescription
+from pgdorm.runtime._primitives._describe import RawDescribeOutcome as RawDescribeOutcome
 from pgdorm.runtime._primitives._describe import (
-    DescribedColumn,
-    ParamDesc,
-    PreparedContractIssue,
-    PreparedVerifyReport,
-    QueryDescription,
-    RawDescribeOutcome,
-    describe_wire_statements,
-    parse_describe_group,
+    describe_wire_statements as describe_wire_statements,
 )
-from pgdorm.runtime._primitives._driver_conn import (
-    PgConnection,
-    PgConnOptions,
-    build_connect_conninfo,
-    merge_startup_options,
-)
-from pgdorm.runtime._primitives._driver_listener import RawListener
-from pgdorm.runtime._primitives._driver_stream import stream_query_batches
-from pgdorm.runtime._primitives._engine import PoolEngine, format_search_path
+from pgdorm.runtime._primitives._describe import parse_describe_group as parse_describe_group
+from pgdorm.runtime._primitives._driver_conn import PgConnection as PgConnection
+from pgdorm.runtime._primitives._driver_conn import PgConnOptions as PgConnOptions
+from pgdorm.runtime._primitives._driver_conn import build_connect_conninfo as build_connect_conninfo
+from pgdorm.runtime._primitives._driver_conn import merge_startup_options as merge_startup_options
+from pgdorm.runtime._primitives._driver_listener import RawListener as RawListener
+from pgdorm.runtime._primitives._driver_stream import stream_query_batches as stream_query_batches
+from pgdorm.runtime._primitives._engine import PoolEngine as PoolEngine
+from pgdorm.runtime._primitives._engine import format_search_path as format_search_path
+from pgdorm.runtime._primitives._errors import AdminShutdownError as AdminShutdownError
+from pgdorm.runtime._primitives._errors import CheckViolationError as CheckViolationError
 from pgdorm.runtime._primitives._errors import (
-    AdminShutdownError,
-    CheckViolationError,
-    DatumVersionMismatchError,
-    DeadlockDetectedError,
-    ExclusionViolationError,
-    ForeignKeyViolationError,
-    InFailedSqlTransactionError,
-    InsufficientPrivilegeError,
-    IntegrityError,
-    LockNotAvailableError,
-    NotNullViolationError,
-    OnCommitError,
-    OutcomeUnknownError,
-    PoolTimeoutError,
-    PostgresError,
-    QueryCanceledError,
-    ReadOnlyTransactionError,
-    RestrictViolationError,
-    RetryablePgError,
-    SerializationFailureError,
-    SubtransactionLimitError,
-    TooManyRequestsError,
-    TransactionTimeoutError,
-    UndefinedColumnError,
-    UndefinedTableError,
-    UniqueViolationError,
-    WireTimeoutError,
-    WireTransportError,
-    outcome_unknown_on_commit,
-    pg_error_from_fields,
-    reraise_commit_error,
-    reraise_wire_error,
-    sqlstate_of,
-    translate_wire_error,
+    DatumVersionMismatchError as DatumVersionMismatchError,
 )
-from pgdorm.runtime._primitives._explain import ExplainPlan, PlanNode, parse_explain_plan
+from pgdorm.runtime._primitives._errors import DeadlockDetectedError as DeadlockDetectedError
+from pgdorm.runtime._primitives._errors import ExclusionViolationError as ExclusionViolationError
+from pgdorm.runtime._primitives._errors import ForeignKeyViolationError as ForeignKeyViolationError
+from pgdorm.runtime._primitives._errors import (
+    InFailedSqlTransactionError as InFailedSqlTransactionError,
+)
+from pgdorm.runtime._primitives._errors import (
+    InsufficientPrivilegeError as InsufficientPrivilegeError,
+)
+from pgdorm.runtime._primitives._errors import IntegrityError as IntegrityError
+from pgdorm.runtime._primitives._errors import LockNotAvailableError as LockNotAvailableError
+from pgdorm.runtime._primitives._errors import NotNullViolationError as NotNullViolationError
+from pgdorm.runtime._primitives._errors import OnCommitError as OnCommitError
+from pgdorm.runtime._primitives._errors import OutcomeUnknownError as OutcomeUnknownError
+from pgdorm.runtime._primitives._errors import PoolTimeoutError as PoolTimeoutError
+from pgdorm.runtime._primitives._errors import PostgresError as PostgresError
+from pgdorm.runtime._primitives._errors import QueryCanceledError as QueryCanceledError
+from pgdorm.runtime._primitives._errors import ReadOnlyTransactionError as ReadOnlyTransactionError
+from pgdorm.runtime._primitives._errors import RestrictViolationError as RestrictViolationError
+from pgdorm.runtime._primitives._errors import RetryablePgError as RetryablePgError
+from pgdorm.runtime._primitives._errors import (
+    SerializationFailureError as SerializationFailureError,
+)
+from pgdorm.runtime._primitives._errors import SubtransactionLimitError as SubtransactionLimitError
+from pgdorm.runtime._primitives._errors import TooManyRequestsError as TooManyRequestsError
+from pgdorm.runtime._primitives._errors import TransactionTimeoutError as TransactionTimeoutError
+from pgdorm.runtime._primitives._errors import UndefinedColumnError as UndefinedColumnError
+from pgdorm.runtime._primitives._errors import UndefinedTableError as UndefinedTableError
+from pgdorm.runtime._primitives._errors import UniqueViolationError as UniqueViolationError
+from pgdorm.runtime._primitives._errors import WireTimeoutError as WireTimeoutError
+from pgdorm.runtime._primitives._errors import WireTransportError as WireTransportError
+from pgdorm.runtime._primitives._errors import (
+    outcome_unknown_on_commit as outcome_unknown_on_commit,
+)
+from pgdorm.runtime._primitives._errors import pg_error_from_fields as pg_error_from_fields
+from pgdorm.runtime._primitives._errors import reraise_commit_error as reraise_commit_error
+from pgdorm.runtime._primitives._errors import reraise_wire_error as reraise_wire_error
+from pgdorm.runtime._primitives._errors import sqlstate_of as sqlstate_of
+from pgdorm.runtime._primitives._errors import translate_wire_error as translate_wire_error
+from pgdorm.runtime._primitives._explain import ExplainPlan as ExplainPlan
+from pgdorm.runtime._primitives._explain import PlanNode as PlanNode
+from pgdorm.runtime._primitives._explain import parse_explain_plan as parse_explain_plan
 from pgdorm.runtime._primitives._hydrate import (
-    build_table_tuple_hydrator,
-    decoded_rows_to_json_bytes,
-    hydrate_decoded_rows,
-    hydrate_rows,
-    hydrate_table_from_tuples,
-    rows_to_json_bytes,
-    table_row_factory_for_target,
+    build_table_tuple_hydrator as build_table_tuple_hydrator,
 )
-from pgdorm.runtime._primitives._listen import (
-    Channel,
-    Notification,
-    build_payload_decoder,
-    encode_notify_payload,
-    require_channel,
-    resolve_listen,
-    resolve_notify,
-    validate_channel_name,
+from pgdorm.runtime._primitives._hydrate import (
+    decoded_rows_to_json_bytes as decoded_rows_to_json_bytes,
 )
-from pgdorm.runtime._primitives._options import (
-    MISSING_ARG,
-    AdvisoryLockKey,
-    AfterConnectHook,
-    DoctorCheck,
-    DoctorReport,
-    DualPoolStats,
-    DurationArg,
-    ExplainOptions,
-    ExplainPolicy,
-    KeyedFixpointResult,
-    LocalSettings,
-    PasswordProvider,
-    PgKeyValue,
-    PoolConfig,
-    PoolStats,
-    RetryPolicy,
-    SettingValue,
-    TelemetryHook,
-    TxOptions,
-    WireFlushInfo,
-    duration_to_seconds,
-    engine_version,
-    min_postgres_version,
-    validate_duration,
-    validate_positive_int,
+from pgdorm.runtime._primitives._hydrate import hydrate_decoded_rows as hydrate_decoded_rows
+from pgdorm.runtime._primitives._hydrate import hydrate_rows as hydrate_rows
+from pgdorm.runtime._primitives._hydrate import (
+    hydrate_table_from_tuples as hydrate_table_from_tuples,
+)
+from pgdorm.runtime._primitives._hydrate import rows_to_json_bytes as rows_to_json_bytes
+from pgdorm.runtime._primitives._hydrate import (
+    table_row_factory_for_target as table_row_factory_for_target,
+)
+from pgdorm.runtime._primitives._listen import Channel as Channel
+from pgdorm.runtime._primitives._listen import Notification as Notification
+from pgdorm.runtime._primitives._listen import build_payload_decoder as build_payload_decoder
+from pgdorm.runtime._primitives._listen import encode_notify_payload as encode_notify_payload
+from pgdorm.runtime._primitives._listen import require_channel as require_channel
+from pgdorm.runtime._primitives._listen import resolve_listen as resolve_listen
+from pgdorm.runtime._primitives._listen import resolve_notify as resolve_notify
+from pgdorm.runtime._primitives._listen import validate_channel_name as validate_channel_name
+from pgdorm.runtime._primitives._options import MISSING_ARG as MISSING_ARG
+from pgdorm.runtime._primitives._options import AdvisoryLockKey as AdvisoryLockKey
+from pgdorm.runtime._primitives._options import AfterConnectHook as AfterConnectHook
+from pgdorm.runtime._primitives._options import DoctorCheck as DoctorCheck
+from pgdorm.runtime._primitives._options import DoctorReport as DoctorReport
+from pgdorm.runtime._primitives._options import DualPoolStats as DualPoolStats
+from pgdorm.runtime._primitives._options import DurationArg as DurationArg
+from pgdorm.runtime._primitives._options import ExplainOptions as ExplainOptions
+from pgdorm.runtime._primitives._options import ExplainPolicy as ExplainPolicy
+from pgdorm.runtime._primitives._options import KeyedFixpointResult as KeyedFixpointResult
+from pgdorm.runtime._primitives._options import LocalSettings as LocalSettings
+from pgdorm.runtime._primitives._options import PasswordProvider as PasswordProvider
+from pgdorm.runtime._primitives._options import PgKeyValue as PgKeyValue
+from pgdorm.runtime._primitives._options import PoolConfig as PoolConfig
+from pgdorm.runtime._primitives._options import PoolStats as PoolStats
+from pgdorm.runtime._primitives._options import RetryPolicy as RetryPolicy
+from pgdorm.runtime._primitives._options import SettingValue as SettingValue
+from pgdorm.runtime._primitives._options import TelemetryHook as TelemetryHook
+from pgdorm.runtime._primitives._options import TxOptions as TxOptions
+from pgdorm.runtime._primitives._options import WireFlushInfo as WireFlushInfo
+from pgdorm.runtime._primitives._options import duration_to_seconds as duration_to_seconds
+from pgdorm.runtime._primitives._options import engine_version as engine_version
+from pgdorm.runtime._primitives._options import min_postgres_version as min_postgres_version
+from pgdorm.runtime._primitives._options import validate_duration as validate_duration
+from pgdorm.runtime._primitives._options import validate_positive_int as validate_positive_int
+from pgdorm.runtime._primitives._partition_verify import (
+    partition_bounds_match as partition_bounds_match,
 )
 from pgdorm.runtime._primitives._partition_verify import (
-    partition_bounds_match,
-    verify_partition_rows,
+    verify_partition_rows as verify_partition_rows,
 )
-from pgdorm.runtime._primitives._pipe_handle import (
-    MissingErrorArg,
-    QueryErrorContext,
-    build_missing_error,
-    format_cardinality_msg,
-    require_cardinality,
+from pgdorm.runtime._primitives._pipe_handle import MissingErrorArg as MissingErrorArg
+from pgdorm.runtime._primitives._pipe_handle import PipeHandle as PipeHandle
+from pgdorm.runtime._primitives._pipe_handle import QueryErrorContext as QueryErrorContext
+from pgdorm.runtime._primitives._pipe_handle import build_missing_error as build_missing_error
+from pgdorm.runtime._primitives._pipe_handle import extract_scalar_row as extract_scalar_row
+from pgdorm.runtime._primitives._pipe_handle import format_cardinality_msg as format_cardinality_msg
+from pgdorm.runtime._primitives._pipe_handle import require_cardinality as require_cardinality
+from pgdorm.runtime._primitives._shortcuts import (
+    build_advisory_lock_stmt as build_advisory_lock_stmt,
+)
+from pgdorm.runtime._primitives._shortcuts import build_delete_stmt as build_delete_stmt
+from pgdorm.runtime._primitives._shortcuts import build_insert_many_stmt as build_insert_many_stmt
+from pgdorm.runtime._primitives._shortcuts import build_insert_stmt as build_insert_stmt
+from pgdorm.runtime._primitives._shortcuts import build_notify_stmt as build_notify_stmt
+from pgdorm.runtime._primitives._shortcuts import build_update_stmt as build_update_stmt
+from pgdorm.runtime._primitives._shortcuts import (
+    build_versioned_delete_stmt as build_versioned_delete_stmt,
 )
 from pgdorm.runtime._primitives._shortcuts import (
-    PipeHandle,
-    build_advisory_lock_stmt,
-    build_delete_stmt,
-    build_insert_many_stmt,
-    build_insert_stmt,
-    build_notify_stmt,
-    build_update_stmt,
-    build_versioned_delete_stmt,
-    build_versioned_update_stmt,
-    extract_scalar_row,
-    is_insert_row_sequence,
-    optimistic_lock_conflict_msg,
-    prepare_exists_query,
-    prepare_get_query,
+    build_versioned_update_stmt as build_versioned_update_stmt,
 )
-from pgdorm.runtime._primitives._trace import (
-    HasPoolId,
-    NPlusOnePattern,
-    Trace,
-    TraceRecorder,
-    emit_trace_flush,
-    make_multi_pool_trace,
+from pgdorm.runtime._primitives._shortcuts import is_insert_row_sequence as is_insert_row_sequence
+from pgdorm.runtime._primitives._shortcuts import (
+    optimistic_lock_conflict_msg as optimistic_lock_conflict_msg,
 )
+from pgdorm.runtime._primitives._shortcuts import prepare_exists_query as prepare_exists_query
+from pgdorm.runtime._primitives._shortcuts import prepare_get_query as prepare_get_query
+from pgdorm.runtime._primitives._trace import HasPoolId as HasPoolId
+from pgdorm.runtime._primitives._trace import NPlusOnePattern as NPlusOnePattern
+from pgdorm.runtime._primitives._trace import Trace as Trace
+from pgdorm.runtime._primitives._trace import TraceRecorder as TraceRecorder
+from pgdorm.runtime._primitives._trace import emit_trace_flush as emit_trace_flush
+from pgdorm.runtime._primitives._trace import make_multi_pool_trace as make_multi_pool_trace
+from pgdorm.runtime._primitives._wire_types import BatchFlushSummary as BatchFlushSummary
+from pgdorm.runtime._primitives._wire_types import ColumnDesc as ColumnDesc
+from pgdorm.runtime._primitives._wire_types import ExecutedStmtInfo as ExecutedStmtInfo
+from pgdorm.runtime._primitives._wire_types import HandshakeResult as HandshakeResult
+from pgdorm.runtime._primitives._wire_types import PgErrorFields as PgErrorFields
+from pgdorm.runtime._primitives._wire_types import PgWireError as PgWireError
+from pgdorm.runtime._primitives._wire_types import RawNotification as RawNotification
+from pgdorm.runtime._primitives._wire_types import RowFactoryBuilder as RowFactoryBuilder
+from pgdorm.runtime._primitives._wire_types import WireStmt as WireStmt
+from pgdorm.runtime._primitives._wire_types import WireStmtResult as WireStmtResult
 from pgdorm.runtime._primitives._wire_types import (
-    BatchFlushSummary,
-    ColumnDesc,
-    ExecutedStmtInfo,
-    HandshakeResult,
-    PgErrorFields,
-    PgWireError,
-    RawNotification,
-    RowFactoryBuilder,
-    WireStmt,
-    WireStmtResult,
-    pg_error_fields_from_diagnostic,
-    redact_dsn,
+    pg_error_fields_from_diagnostic as pg_error_fields_from_diagnostic,
 )
-
-__all__ = [
-    "BINARY_CAPABLE_OIDS",
-    "MISSING_ARG",
-    "STALE_PLAN_SQLSTATES",
-    "AdminShutdownError",
-    "AdvisoryLockKey",
-    "AfterConnectHook",
-    "BatchFlushSummary",
-    "Channel",
-    "CheckViolationError",
-    "ColumnDesc",
-    "DatumVersionMismatchError",
-    "DeadlockDetectedError",
-    "DescribedColumn",
-    "DoctorCheck",
-    "DoctorReport",
-    "DualPoolStats",
-    "DurationArg",
-    "ExclusionViolationError",
-    "ExecutedStmtInfo",
-    "ExplainOptions",
-    "ExplainPlan",
-    "ExplainPolicy",
-    "ForeignKeyViolationError",
-    "HandshakeResult",
-    "HasPoolId",
-    "InFailedSqlTransactionError",
-    "InsufficientPrivilegeError",
-    "IntegrityError",
-    "KeyedFixpointResult",
-    "LocalSettings",
-    "LockNotAvailableError",
-    "MissingErrorArg",
-    "NPlusOnePattern",
-    "NotNullViolationError",
-    "Notification",
-    "OnCommitError",
-    "OutcomeUnknownError",
-    "ParamDesc",
-    "PasswordProvider",
-    "PgConnOptions",
-    "PgConnection",
-    "PgErrorFields",
-    "PgKeyValue",
-    "PgWireError",
-    "PipeHandle",
-    "PlanNode",
-    "PoolConfig",
-    "PoolEngine",
-    "PoolStats",
-    "PoolTimeoutError",
-    "PostgresError",
-    "PreparedContractIssue",
-    "PreparedVerifyReport",
-    "QueryCanceledError",
-    "QueryDescription",
-    "QueryErrorContext",
-    "RawDescribeOutcome",
-    "RawListener",
-    "RawNotification",
-    "ReadOnlyTransactionError",
-    "RestrictViolationError",
-    "RetryPolicy",
-    "RetryablePgError",
-    "RowFactoryBuilder",
-    "SerializationFailureError",
-    "SettingValue",
-    "SubtransactionLimitError",
-    "TelemetryHook",
-    "TooManyRequestsError",
-    "Trace",
-    "TraceRecorder",
-    "TransactionTimeoutError",
-    "TxOptions",
-    "UndefinedColumnError",
-    "UndefinedTableError",
-    "UniqueViolationError",
-    "WireFlushInfo",
-    "WireStmt",
-    "WireStmtResult",
-    "WireTimeoutError",
-    "WireTransportError",
-    "build_advisory_lock_stmt",
-    "build_connect_conninfo",
-    "build_delete_stmt",
-    "build_insert_many_stmt",
-    "build_insert_stmt",
-    "build_missing_error",
-    "build_notify_stmt",
-    "build_payload_decoder",
-    "build_table_tuple_hydrator",
-    "build_update_stmt",
-    "build_versioned_delete_stmt",
-    "build_versioned_update_stmt",
-    "decoded_rows_to_json_bytes",
-    "describe_wire_statements",
-    "duration_to_seconds",
-    "emit_trace_flush",
-    "encode_notify_payload",
-    "engine_version",
-    "extract_scalar_row",
-    "format_cardinality_msg",
-    "format_search_path",
-    "hydrate_decoded_rows",
-    "hydrate_rows",
-    "hydrate_table_from_tuples",
-    "is_insert_row_sequence",
-    "make_multi_pool_trace",
-    "merge_startup_options",
-    "min_postgres_version",
-    "oid_for_pg_type_name",
-    "optimistic_lock_conflict_msg",
-    "outcome_unknown_on_commit",
-    "parse_describe_group",
-    "parse_explain_plan",
-    "partition_bounds_match",
-    "pg_error_fields_from_diagnostic",
-    "pg_error_from_fields",
-    "prepare_exists_query",
-    "prepare_get_query",
-    "redact_dsn",
-    "require_cardinality",
-    "require_channel",
-    "reraise_commit_error",
-    "reraise_wire_error",
-    "resolve_listen",
-    "resolve_notify",
-    "resolve_param_oids",
-    "rows_to_json_bytes",
-    "sqlstate_of",
-    "stream_query_batches",
-    "table_row_factory_for_target",
-    "translate_wire_error",
-    "validate_channel_name",
-    "validate_duration",
-    "validate_positive_int",
-    "verify_partition_rows",
-]
+from pgdorm.runtime._primitives._wire_types import redact_dsn as redact_dsn

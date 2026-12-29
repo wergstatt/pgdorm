@@ -265,6 +265,3 @@ def _collect_branch_deltas(
                 branch=b,
             )
             (regressed if was_hit else newly_covered).append(delta)
-
-
-__all__ = ["SqlCoverageReport"]
