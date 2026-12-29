@@ -1363,6 +1363,7 @@ dev = [
     { name = "typer" },
 ]
 docs = [
+    { name = "griffe" },
     { name = "mkdocs-material" },
 ]
 
@@ -1413,7 +1414,10 @@ dev = [
     { name = "ty", specifier = ">=1.4.0" },
     { name = "typer", specifier = ">=0.29.1" },
 ]
-docs = [{ name = "mkdocs-material", specifier = ">=9.6" }]
+docs = [
+    { name = "griffe", specifier = ">=2.0" },
+    { name = "mkdocs-material", specifier = ">=9.6" },
+]
 
 [[package]]
 name = "platformdirs"

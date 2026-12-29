@@ -91,6 +91,7 @@ dev = [
     "typer>=0.29.1",
 ]
 docs = [
+    "griffe>=2.0",
     "mkdocs-material>=9.6",
 ]
 bench = [
