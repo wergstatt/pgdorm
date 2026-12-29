@@ -1,75 +1,48 @@
 """Read-write `Transaction` supporting DML, COPY IN, staging, locks, and keyed fixpoint loops."""
 
 import asyncio
-import dataclasses
 from collections.abc import AsyncIterator, Sequence
 from datetime import timedelta
-from typing import overload
+from types import TracebackType
+from typing import cast
 
-from pgdorm.enums import JsonMode, OnCommit, PoolMode, TableLockMode
-from pgdorm.model import (
-    BoundCol,
-    Create,
-    Expr,
-    ExprBase,
-    OptimisticLockError,
-    PartitionBounds,
-    Patch,
-    Table,
-)
-from pgdorm.query import (
-    Executable,
-    KeyedSeed,
-    KeyedStepInput,
-    StageOptions,
-    insert_many,
-    select_expr,
-)
-from pgdorm.query._internal import (
-    compile_lock_table_batch,
-    compile_stage_batch,
-)
+from pgdorm.enums import OnCommit, PoolMode, TableLockMode
+from pgdorm.model import PartitionBounds, Table
+from pgdorm.query import Executable, KeyedSeed, KeyedStepInput, StageOptions
+from pgdorm.query._internal import compile_lock_table_batch
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire
 from pgdorm.runtime._exec._ddl_ops import (
     ensure_temp_table_initialized,
     execute_attach_partition,
     execute_create_partitions,
 )
-from pgdorm.runtime._exec._exec_helpers import MissingErrorArg
+from pgdorm.runtime._exec._exec_api import _WriteExecutor
 from pgdorm.runtime._exec._keyed_fixpoint import run_iterate_keyed
 from pgdorm.runtime._exec._pipeline import Pipeline, ReadPipeline
-from pgdorm.runtime._exec._read_executor import unpack_scalar_list
-from pgdorm.runtime._exec._read_tx import _MISSING, OnCommitCb, ReadTransaction
+from pgdorm.runtime._exec._read_tx import OnCommitCb, ReadTransaction
 from pgdorm.runtime._exec._savepoint import Savepoint
-from pgdorm.runtime._exec._tx_settings import _TxContext as _BaseTxContext
+from pgdorm.runtime._exec._tx_settings import (
+    _commit_tx_on_exit,
+    _rollback_tx_on_exit,
+    materialize_tx_local_settings,
+)
 from pgdorm.runtime._exec._write_executor import (
+    prepare_stage_batch,
     reject_temp_delete_rows_in_tx_pooler,
     run_copy_in_on_conn,
 )
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
-    Channel,
-    ExplainOptions,
-    ExplainPlan,
-    ExplainPolicy,
     KeyedFixpointResult,
-    PgKeyValue,
+    PgErrorFields,
     PgWireError,
     PoolEngine,
+    TransactionTimeoutError,
     TxOptions,
     build_advisory_lock_stmt,
-    build_delete_stmt,
-    build_insert_many_stmt,
-    build_insert_stmt,
-    build_notify_stmt,
-    build_update_stmt,
-    build_versioned_delete_stmt,
-    build_versioned_update_stmt,
     extract_scalar_row,
     hydrate_rows,
-    is_insert_row_sequence,
-    optimistic_lock_conflict_msg,
-    resolve_notify,
+    pg_error_from_fields,
     translate_wire_error,
 )
 
@@ -77,54 +50,13 @@ _PipelineContext = ReadPipeline
 _ = Savepoint  # re-exported via _tx.py
 
 
-class Transaction(ReadTransaction):
+class Transaction(_WriteExecutor, ReadTransaction):
     """Read-write transactional handle supporting DML, COPY IN, staging, locks, and on_commit."""
 
     __slots__ = ()
 
-    async def all[T](self, stmt: Executable[T]) -> list[T]:
-        return await self._exec_all(stmt)
-
-    async def one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T:
-        return await self._exec_one(stmt, error=error)
-
-    async def one_or_none[T](self, stmt: Executable[T]) -> T | None:
-        return await self._exec_one_or_none(stmt)
-
-    async def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V:
-        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        return extract_scalar_row(await self.one(q))
-
-    async def scalar_or_none[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> V | None:
-        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        row = await self.one_or_none(q)
-        return None if row is None else extract_scalar_row(row)
-
-    async def scalars[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> list[V]:
-        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        return unpack_scalar_list(await self.all(q))
-
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
-        return await self._exec_json(stmt, mode=mode)
-
-    async def json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes:
-        return await self._exec_json_one(stmt, mode=mode)
-
-    async def json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None:
-        return await self._exec_json_one_or_none(stmt, mode=mode)
-
-    async def explain(
-        self,
-        stmt: Executable[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan:
-        return await self._exec_explain(stmt, options, policy=policy)
+    def _before_write(self) -> None:
+        self._require_open()
 
     def stream[T](self, stmt: Executable[T], *, batch_size: int = 1000) -> AsyncIterator[list[T]]:
         return self._exec_stream(stmt, batch_size=batch_size)
@@ -134,231 +66,6 @@ class Transaction(ReadTransaction):
         if not callable(callback):
             raise TypeError(f"on_commit() expects a callable, got {type(callback).__name__}")
         self._on_commit_cbs.append(callback)
-
-    async def execute(self, stmt: Executable[object]) -> int:
-        compiled = self._compile(stmt)
-        res = await self._execute_compiled(compiled, stmt=stmt)
-        return res.rows_affected
-
-    @overload
-    async def insert[T: Table](
-        self, row: T | Create[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-
-    @overload
-    async def insert[T: Table, Out](
-        self, row: T | Create[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-
-    @overload
-    async def insert[T: Table](
-        self, row: Sequence[T | Create[T]], *, into: None = None, tag: str | None = None
-    ) -> list[T]: ...
-
-    @overload
-    async def insert[T: Table, Out](
-        self, row: Sequence[T | Create[T]], *, into: type[Out], tag: str | None = None
-    ) -> list[Out]: ...
-
-    async def _insert_impl(
-        self, row: object, *, into: object = None, tag: str | None = None
-    ) -> object:
-        if is_insert_row_sequence(row):
-            assert isinstance(row, Sequence)
-            self._require_open()
-            if not row:
-                return []
-            return await self.all(build_insert_many_stmt(row, into=into, tag=tag))
-        return await self.one(build_insert_stmt(row, into=into, tag=tag))
-
-    async def insert(self, row: object, *, into: object = None, tag: str | None = None) -> object:
-        return await self._insert_impl(row, into=into, tag=tag)
-
-    async def insert_many[T: Table](self, rows: Sequence[T | Create[T]]) -> list[T]:
-        self._require_open()
-        if not rows:
-            return []
-        first = rows[0]
-        tbl: type[T] = first._target if isinstance(first, Create) else type(first)
-        return await self.all(insert_many(tbl, rows).returning(tbl))
-
-    @overload
-    async def update[T: Table](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, Out](
-        self,
-        target: T | PgKeyValue,
-        patch: Patch[T],
-        *,
-        by: None = None,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-
-    @overload
-    async def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> T: ...
-
-    @overload
-    async def update[T: Table, V, Out](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[Out],
-        tag: str | None = None,
-    ) -> Out: ...
-
-    async def _update_impl(
-        self,
-        target: object,
-        patch: object,
-        *,
-        by: object = None,
-        into: object = None,
-        tag: str | None = None,
-    ) -> object:
-        stmt = build_update_stmt(target, patch, by=by, into=into, tag=tag)
-        if (conflict_msg := optimistic_lock_conflict_msg(target, action="updating")) is not None:
-            res = await self.one_or_none(stmt)
-            if res is None:
-                raise OptimisticLockError(conflict_msg)
-            return res
-        return await self.one(stmt)
-
-    async def update(
-        self,
-        target: object,
-        patch: object,
-        *,
-        by: object = None,
-        into: object = None,
-        tag: str | None = None,
-    ) -> object:
-        return await self._update_impl(target, patch, by=by, into=into, tag=tag)
-
-    @overload
-    async def update_versioned[T: Table](
-        self, instance: T, patch: Patch[T], *, into: None = None, tag: str | None = None
-    ) -> T: ...
-
-    @overload
-    async def update_versioned[T: Table, Out](
-        self, instance: T, patch: Patch[T], *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-
-    async def update_versioned(
-        self,
-        instance: Table,
-        patch: Patch[Table],
-        *,
-        into: type[object] | None = None,
-        tag: str | None = None,
-    ) -> object:
-        ret_stmt, cur_ver = build_versioned_update_stmt(instance, patch, into=into, tag=tag)
-        res = await self.one_or_none(ret_stmt)
-        if res is None:
-            raise OptimisticLockError(
-                f"Concurrent modification (optimistic lock conflict) updating "
-                f"{type(instance).__name__} at version {cur_ver}"
-            )
-        return res
-
-    @overload
-    async def delete(self, target: Table, *, into: None = None, tag: str | None = None) -> bool: ...
-
-    @overload
-    async def delete[Out](
-        self, target: Table, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-
-    @overload
-    async def delete(
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> bool: ...
-
-    @overload
-    async def delete[Out](
-        self, target: type[Table], pk_value: PgKeyValue, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-
-    @overload
-    async def delete[T: Table, V](
-        self, target: BoundCol[T, V], pk_value: V, *, into: None = None, tag: str | None = None
-    ) -> bool: ...
-
-    @overload
-    async def delete[T: Table, V, Out](
-        self, target: BoundCol[T, V], pk_value: V, *, into: type[Out], tag: str | None = None
-    ) -> Out: ...
-
-    async def _delete_impl(
-        self,
-        target: object,
-        pk_value: object = _MISSING,
-        *,
-        into: object = None,
-        tag: str | None = None,
-    ) -> object:
-        stmt = build_delete_stmt(
-            target,
-            None if pk_value is _MISSING else pk_value,
-            has_value=(pk_value is not _MISSING),
-            into=into,
-            tag=tag,
-        )
-        conflict_msg = optimistic_lock_conflict_msg(target, action="deleting")
-        if into is not None:
-            if conflict_msg is not None:
-                res = await self.one_or_none(stmt)
-                if res is None:
-                    raise OptimisticLockError(conflict_msg)
-                return res
-            return await self.one(stmt)
-        affected = await self.execute(stmt)
-        if affected == 0 and conflict_msg is not None:
-            raise OptimisticLockError(conflict_msg)
-        return affected > 0
-
-    async def delete(
-        self,
-        target: object,
-        pk_value: object = _MISSING,
-        *,
-        into: object = None,
-        tag: str | None = None,
-    ) -> object:
-        return await self._delete_impl(target, pk_value, into=into, tag=tag)
-
-    async def delete_versioned[T: Table](self, instance: T, *, tag: str | None = None) -> None:
-        stmt, cur_ver = build_versioned_delete_stmt(instance, tag=tag)
-        if await self.execute(stmt) == 0:
-            raise OptimisticLockError(
-                f"Concurrent modification (optimistic lock conflict) deleting "
-                f"{type(instance).__name__} at version {cur_ver}"
-            )
 
     async def copy_in(
         self,
@@ -401,34 +108,18 @@ class Transaction(ReadTransaction):
     ) -> None:
         self._require_open()
         await self._drain_active_stream()
-        meta = table.__pg_meta__
-        if self._pool_mode is PoolMode.TRANSACTION and meta.temp_mode is OnCommit.DELETE_ROWS:
-            raise ValueError(
-                f"stage() on {table.__name__} requires temp=OnCommit.DROP under "
-                "pool_mode=PoolMode.TRANSACTION"
-            )
-        key = f"{meta.schema or 'pg_temp'}.{meta.table}"
-        create_ddl = ensure_temp_table_initialized(self._conn, table) and (
-            key not in self._tx_temp_tables
-        )
-        eff_opts = (
-            dataclasses.replace(options, index_on=())
-            if (not create_ddl and options is not None and options.index_on)
-            else options
-        )
-        compiled_batch = compile_stage_batch(
+        key, create_ddl, compiled_batch = prepare_stage_batch(
             table,
             rows,
-            options=eff_opts,
-            by_name=bool(options.by_name) if options is not None else False,
-            exclude=options.exclude if options is not None else None,
+            options=options,
             pool_mode=self._pool_mode,
+            needs_create=lambda k: (
+                ensure_temp_table_initialized(self._conn, table) and k not in self._tx_temp_tables
+            ),
         )
-        if not create_ddl and compiled_batch:
-            compiled_batch = compiled_batch[1:]
         await self._ensure_begun_and_exec([compiled_to_wire(q) for q in compiled_batch])
         self._tx_temp_tables.add(key)
-        if create_ddl and meta.temp_mode is OnCommit.DELETE_ROWS:
+        if create_ddl and table.__pg_meta__.temp_mode is OnCommit.DELETE_ROWS:
             self._pending_temp_tables.add(key)
 
     async def lock(
@@ -445,17 +136,6 @@ class Transaction(ReadTransaction):
             tables, mode=mode, timeout=timeout, nowait=nowait, reason=reason
         )
         await self._ensure_begun_and_exec([compiled_to_wire(q) for q in batch])
-
-    @overload
-    async def notify(self, channel: Channel[str], payload: str = "") -> None: ...
-
-    @overload
-    async def notify[P](self, channel: Channel[P], payload: P) -> None: ...
-
-    async def notify(self, channel: Channel[object], payload: object = "") -> None:
-        self._require_open()
-        ch_name, wire_payload = resolve_notify(channel, payload)
-        await self.execute(build_notify_stmt(ch_name, wire_payload))
 
     async def advisory_xact_lock(self, key: AdvisoryLockKey, *, shared: bool = False) -> None:
         self._require_open()
@@ -530,10 +210,18 @@ class Transaction(ReadTransaction):
         )
 
 
-class _TxContext[TxT: ReadTransaction](_BaseTxContext[TxT]):
-    """Transaction context manager selecting ReadTransaction or Transaction from read_only."""
+class _TxContext[TxT: ReadTransaction]:
+    """Async context manager acquiring a connection and managing Transaction lifecycle."""
 
-    __slots__ = ()
+    __slots__ = (
+        "_engine",
+        "_local_settings",
+        "_options",
+        "_pool_mode",
+        "_search_path",
+        "_tx",
+        "_tx_cls",
+    )
 
     def __init__(
         self,
@@ -543,11 +231,78 @@ class _TxContext[TxT: ReadTransaction](_BaseTxContext[TxT]):
         pool_mode: PoolMode,
         options: TxOptions,
         read_only: bool = False,
+        tx_cls: type[ReadTransaction] | None = None,
     ) -> None:
-        super().__init__(
-            engine,
-            search_path=search_path,
-            pool_mode=pool_mode,
-            options=options,
-            tx_cls=ReadTransaction if read_only else Transaction,
+        self._engine = engine
+        self._search_path = search_path
+        self._pool_mode = pool_mode
+        self._options = options
+        self._local_settings = materialize_tx_local_settings(options)
+        self._tx_cls = (
+            tx_cls if tx_cls is not None else (ReadTransaction if read_only else Transaction)
         )
+        self._tx: ReadTransaction | None = None
+
+    async def __aenter__(self) -> TxT:
+        conn = await self._engine.acquire()
+        deadline = (
+            asyncio.get_running_loop().time() + self._options.timeout.total_seconds()
+            if self._options.timeout is not None
+            else None
+        )
+        tx = self._tx_cls(
+            self._engine,
+            conn,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+            options=self._options,
+            local_settings=self._local_settings,
+            deadline=deadline,
+        )
+        self._tx = tx
+        return cast(TxT, tx)  # typing-boundary: _tx_cls is type[TxT] bound to ReadTransaction
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        tx = self._tx
+        if tx is None:
+            return  # pragma: no cover  # _TxContext.__aexit__ called without prior __aenter__
+        try:
+            if exc_type is not None:
+                try:
+                    await tx._drain_active_stream()
+                except BaseException:  # noqa: BLE001 — never mask original unwinding exception
+                    tx._conn.poisoned = True
+                if not tx._committed:
+                    await _rollback_tx_on_exit(tx, unwinding=True)
+                return
+            await tx._drain_active_stream()
+            if tx._committed:
+                return
+            if tx._aborted or tx._conn.tx_status == b"E":
+                await _rollback_tx_on_exit(tx, unwinding=False)
+                raise pg_error_from_fields(
+                    PgErrorFields(
+                        sqlstate="25P02",
+                        message=(
+                            "current transaction is aborted, commands ignored until end of "
+                            "transaction block"
+                        ),
+                    )
+                )
+            if tx._deadline is not None and (
+                tx._deadline - asyncio.get_running_loop().time() <= 0.0
+            ):
+                await _rollback_tx_on_exit(tx, unwinding=True)
+                raise TransactionTimeoutError(
+                    f"Transaction exceeded wall-clock timeout ({tx._options.timeout})"
+                )
+            await _commit_tx_on_exit(tx)
+            await tx._finish_fused_commit()
+        finally:
+            self._engine.release(tx._conn)
+            self._tx = None

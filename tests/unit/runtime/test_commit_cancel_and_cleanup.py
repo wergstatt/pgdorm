@@ -249,7 +249,7 @@ async def test_tx_context_unwinding_cleanup_and_commit_outcome_unknown() -> None
         setup: Callable[[Any], object],
         exc: BaseException | None = None,
     ) -> None:
-        async with _txs._TxContext(
+        async with _tx._TxContext(
             eng,
             search_path=None,
             pool_mode=PoolMode.DIRECT,
@@ -701,7 +701,7 @@ async def test_tx_aborted_normal_exit_and_probed_warm_tx_fused_commit() -> None:
     # 1. Normal exit from transaction block while tx._aborted is True rolls back and raises 25P02.
     conn_ab = _ScriptedConn(lambda stmts: [_empty_result(s.sql) for s in stmts], tx_status=b"E")
     eng_ab = _ScriptedEngine(conn_ab)
-    ctx_ab = _txs._TxContext(
+    ctx_ab = _tx._TxContext(
         eng_ab,
         tx_cls=_tx.Transaction,
         search_path=None,

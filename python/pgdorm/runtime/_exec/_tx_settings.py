@@ -1,25 +1,19 @@
 """Transaction local_settings, role scoping, and TxOptions resolution."""
 
-import asyncio
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from types import TracebackType
-from typing import cast
 
 from pgdorm._compat import frozendict
-from pgdorm.enums import IsolationLevel, PoolMode
+from pgdorm.enums import IsolationLevel
 from pgdorm.model import Role, Setting
 from pgdorm.runtime._exec._read_tx import ReadTransaction
 from pgdorm.runtime._primitives import (
     LocalSettings,
-    PgErrorFields,
-    PoolEngine,
     TransactionTimeoutError,
     TxOptions,
     WireStmt,
-    pg_error_from_fields,
     reraise_commit_error,
 )
 
@@ -222,98 +216,3 @@ async def _commit_tx_on_exit(tx: ReadTransaction) -> None:
     except BaseException as exc:  # noqa: BLE001 — abort tx & promote COMMIT wire drops
         tx._aborted = True
         reraise_commit_error(exc)
-
-
-class _TxContext[TxT: ReadTransaction]:
-    """Async context manager acquiring a connection and managing Transaction lifecycle."""
-
-    __slots__ = (
-        "_engine",
-        "_local_settings",
-        "_options",
-        "_pool_mode",
-        "_search_path",
-        "_tx",
-        "_tx_cls",
-    )
-
-    def __init__(
-        self,
-        engine: PoolEngine,
-        *,
-        search_path: str | None,
-        pool_mode: PoolMode,
-        options: TxOptions,
-        tx_cls: type[ReadTransaction],
-    ) -> None:
-        self._engine = engine
-        self._search_path = search_path
-        self._pool_mode = pool_mode
-        self._options = options
-        self._local_settings = materialize_tx_local_settings(options)
-        self._tx_cls = tx_cls
-        self._tx: ReadTransaction | None = None
-
-    async def __aenter__(self) -> TxT:
-        conn = await self._engine.acquire()
-        deadline = (
-            asyncio.get_running_loop().time() + self._options.timeout.total_seconds()
-            if self._options.timeout is not None
-            else None
-        )
-        tx = self._tx_cls(
-            self._engine,
-            conn,
-            search_path=self._search_path,
-            pool_mode=self._pool_mode,
-            options=self._options,
-            local_settings=self._local_settings,
-            deadline=deadline,
-        )
-        self._tx = tx
-        return cast(TxT, tx)  # typing-boundary: _tx_cls is type[TxT] bound to ReadTransaction
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        tx = self._tx
-        if tx is None:
-            return  # pragma: no cover  # _TxContext.__aexit__ called without prior __aenter__
-        try:
-            if exc_type is not None:
-                try:
-                    await tx._drain_active_stream()
-                except BaseException:  # noqa: BLE001 — never mask original unwinding exception
-                    tx._conn.poisoned = True
-                if not tx._committed:
-                    await _rollback_tx_on_exit(tx, unwinding=True)
-                return
-            await tx._drain_active_stream()
-            if tx._committed:
-                return
-            if tx._aborted or tx._conn.tx_status == b"E":
-                await _rollback_tx_on_exit(tx, unwinding=False)
-                raise pg_error_from_fields(
-                    PgErrorFields(
-                        sqlstate="25P02",
-                        message=(
-                            "current transaction is aborted, commands ignored until end of "
-                            "transaction block"
-                        ),
-                    )
-                )
-            if tx._deadline is not None and (
-                tx._deadline - asyncio.get_running_loop().time() <= 0.0
-            ):
-                await _rollback_tx_on_exit(tx, unwinding=True)
-                raise TransactionTimeoutError(
-                    f"Transaction exceeded wall-clock timeout ({tx._options.timeout})"
-                )
-            await _commit_tx_on_exit(tx)
-            await tx._finish_fused_commit()
-        finally:
-            self._engine.release(tx._conn)
-            self._tx = None

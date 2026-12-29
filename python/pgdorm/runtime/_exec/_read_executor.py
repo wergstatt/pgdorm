@@ -477,9 +477,3 @@ def unpack_scalar_list(rows: Sequence[object]) -> list[object]: ...
 
 def unpack_scalar_list(rows: Sequence[object]) -> list[object]:
     return [extract_scalar_row(r) for r in rows]
-
-
-class _ReadExecutor:
-    """Marker base class identifying read-only query executors."""
-
-    __slots__ = ()

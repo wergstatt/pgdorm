@@ -1,6 +1,7 @@
 """Write execution helpers: multi-row DML rollback atomicity, binary/text COPY IN, staging."""
 
-from collections.abc import Sequence
+import dataclasses
+from collections.abc import Callable, Sequence
 from typing import Literal, overload
 
 from pgdorm.enums import JsonMode, OnCommit, PoolMode
@@ -25,12 +26,14 @@ from pgdorm.query import (
     Merge,
     PreparedQuery,
     Returning,
+    StageOptions,
     Update,
     UpdateMany,
     WithQuery,
     WriteWithQuery,
 )
 from pgdorm.query._internal import (
+    compile_stage_batch,
     compile_statement,
     hydration_target,
     prepare_copy_in,
@@ -461,7 +464,36 @@ def compile_for_write(
     return compile_statement(stmt, search_path=search_path)
 
 
-class _WriteExecutor:
-    """Marker base class identifying read-write query executors."""
-
-    __slots__ = ()
+def prepare_stage_batch(
+    table: type[Table],
+    rows: Sequence[object],
+    *,
+    options: StageOptions | None,
+    pool_mode: PoolMode,
+    needs_create: Callable[[str], bool] | None = None,
+) -> tuple[str, bool, list[CompiledQuery]]:
+    """Validate and compile a `stage()` batch shared by `Transaction` and `Pipeline`."""
+    meta = table.__pg_meta__
+    if pool_mode is PoolMode.TRANSACTION and meta.temp_mode is OnCommit.DELETE_ROWS:
+        raise ValueError(
+            f"stage() on {table.__name__} requires temp=OnCommit.DROP under "
+            "pool_mode=PoolMode.TRANSACTION"
+        )
+    key = f"{meta.schema or 'pg_temp'}.{meta.table}"
+    create_ddl = True if needs_create is None else needs_create(key)
+    eff_opts = (
+        dataclasses.replace(options, index_on=())
+        if (not create_ddl and options is not None and options.index_on)
+        else options
+    )
+    compiled_batch = compile_stage_batch(
+        table,
+        rows,
+        options=eff_opts,
+        by_name=bool(options.by_name) if options is not None else False,
+        exclude=options.exclude if options is not None else None,
+        pool_mode=pool_mode,
+    )
+    if not create_ddl and compiled_batch:
+        compiled_batch = compiled_batch[1:]
+    return key, create_ddl, list(compiled_batch)

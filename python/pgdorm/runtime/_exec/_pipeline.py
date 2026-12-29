@@ -1,20 +1,19 @@
 """1-RTT read-write pipeline (`Pipeline`) supporting DML shortcuts, staging, locks, and NOTIFY."""
 
-import dataclasses
 from collections.abc import Sequence
 from datetime import timedelta
 from typing import overload
 
-from pgdorm.enums import OnCommit, PoolMode, TableLockMode
+from pgdorm.enums import OnCommit, TableLockMode
 from pgdorm.model import BoundCol, Create, Expr, ExprBase, Patch, Table
 from pgdorm.query import Executable, StageOptions, select_expr
 from pgdorm.query._internal import (
     compile_lock_table_batch,
-    compile_stage_batch,
     compile_statement,
 )
 from pgdorm.runtime._exec._ddl_ops import ensure_temp_table_initialized
 from pgdorm.runtime._exec._read_pipeline import _MISSING, ReadPipeline
+from pgdorm.runtime._exec._write_executor import prepare_stage_batch
 from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
     Channel,
@@ -253,35 +252,25 @@ class Pipeline(ReadPipeline):
         rows: Sequence[object],
         options: StageOptions | None = None,
     ) -> None:
-        meta = table.__pg_meta__
-        if self._pool_mode is PoolMode.TRANSACTION and meta.temp_mode is OnCommit.DELETE_ROWS:
-            raise ValueError(
-                f"stage() on {table.__name__} requires temp=OnCommit.DROP under "
-                "pool_mode=PoolMode.TRANSACTION"
+        tx = self._tx
+        needs_create = (
+            None
+            if tx is None
+            else (
+                lambda k: (
+                    ensure_temp_table_initialized(tx._conn, table)
+                    and k not in tx._tx_temp_tables
+                    and k not in self._pending_tx_temps
+                )
             )
-        key = f"{meta.schema or 'pg_temp'}.{meta.table}"
-        create_ddl = True
-        if self._tx is not None:
-            create_ddl = (
-                ensure_temp_table_initialized(self._tx._conn, table)
-                and (key not in self._tx._tx_temp_tables)
-                and (key not in self._pending_tx_temps)
-            )
-        eff_opts = (
-            dataclasses.replace(options, index_on=())
-            if (not create_ddl and options is not None and options.index_on)
-            else options
         )
-        compiled_batch = compile_stage_batch(
+        key, create_ddl, compiled_batch = prepare_stage_batch(
             table,
             rows,
-            options=eff_opts,
-            by_name=bool(options.by_name) if options is not None else False,
-            exclude=options.exclude if options is not None else None,
+            options=options,
             pool_mode=self._pool_mode,
+            needs_create=needs_create,
         )
-        if not create_ddl and compiled_batch:
-            compiled_batch = compiled_batch[1:]
         self._record_stage_temp(table, key, create_ddl=create_ddl)
         for q in compiled_batch:
             self._enqueue(None, q, with_handle=False)

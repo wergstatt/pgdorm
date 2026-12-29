@@ -183,10 +183,11 @@ async def test_tx_options_wall_clock_timeout_and_poisoning() -> None:
     )
     assert scoped.timeout == timedelta(seconds=2)
 
+    _tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
     # 1. Expired before statement dispatch -> TransactionTimeoutError + rollback
     conn1 = _StubConn()
     eng1 = _StubEngine(conn1)
-    ctx1 = _tx_settings._TxContext(
+    ctx1 = _tx_mod._TxContext(
         eng1,  # ty: ignore[invalid-argument-type]
         search_path=None,
         pool_mode=PoolMode.SESSION,
@@ -206,7 +207,7 @@ async def test_tx_options_wall_clock_timeout_and_poisoning() -> None:
     # 2. Slow in-flight statement exceeds deadline -> poisons connection + TransactionTimeoutError
     conn2 = _StubConn(delay=0.1)
     eng2 = _StubEngine(conn2)
-    ctx2 = _tx_settings._TxContext(
+    ctx2 = _tx_mod._TxContext(
         eng2,  # ty: ignore[invalid-argument-type]
         search_path=None,
         pool_mode=PoolMode.SESSION,
@@ -222,7 +223,7 @@ async def test_tx_options_wall_clock_timeout_and_poisoning() -> None:
     # 3. Expired right before implicit COMMIT on __aexit__ -> rollback + TransactionTimeoutError
     conn3 = _StubConn()
     eng3 = _StubEngine(conn3)
-    ctx3 = _tx_settings._TxContext(
+    ctx3 = _tx_mod._TxContext(
         eng3,  # ty: ignore[invalid-argument-type]
         search_path=None,
         pool_mode=PoolMode.SESSION,

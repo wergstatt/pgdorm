@@ -1,13 +1,13 @@
 """Read-only transactional handle (`ReadTransaction`)."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from typing import overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, Col, Expr, ExprBase, Setting, Table
-from pgdorm.query import CompiledQuery, Executable, PreparedQuery, ReadQuery, Select, select_expr
-from pgdorm.query._internal import CompiledDdl, compile_statement, hydration_target
+from pgdorm.model import Setting
+from pgdorm.query import CompiledQuery, Executable, ReadQuery
+from pgdorm.query._internal import CompiledDdl, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
     compiled_to_wire,
@@ -15,8 +15,8 @@ from pgdorm.runtime._exec._compile_wire import (
     make_set_config_stmt,
     make_set_configs_stmt,
 )
+from pgdorm.runtime._exec._exec_api import _MISSING, _ReadExecutor
 from pgdorm.runtime._exec._exec_helpers import (
-    MissingErrorArg,
     OnCommitCb,
     close_active_stream,
     run_on_commit_callbacks,
@@ -28,41 +28,33 @@ from pgdorm.runtime._exec._read_executor import (
     _extract_server_json,
     check_one,
     check_one_or_none,
-    hydrate_result,
     run_tx_explain_on_conn,
-    unpack_scalar_list,
 )
 from pgdorm.runtime._exec._read_pipeline import ReadPipeline
 from pgdorm.runtime._exec._savepoint import Savepoint
 from pgdorm.runtime._exec._stream import stream_from_tx
 from pgdorm.runtime._primitives import (
-    MISSING_ARG,
     ExplainOptions,
     ExplainPlan,
     ExplainPolicy,
     PgConnection,
     PgErrorFields,
-    PgKeyValue,
     PgWireError,
     PoolEngine,
     TransactionTimeoutError,
     TxOptions,
     WireStmt,
     WireStmtResult,
-    extract_scalar_row,
-    hydrate_rows,
     pg_error_from_fields,
-    prepare_exists_query,
-    prepare_get_query,
     rows_to_json_bytes,
     table_row_factory_for_target,
     translate_wire_error,
 )
 
-_MISSING = MISSING_ARG
+_ = _MISSING  # re-exported for sibling tx/pipeline modules
 
 
-class ReadTransaction:
+class ReadTransaction(_ReadExecutor):
     """Read-only transactional handle with lazy 1-RTT BEGIN fusing."""
 
     __slots__ = (
@@ -82,6 +74,7 @@ class ReadTransaction:
         "_savepoint_count",
         "_savepoint_depth",
         "_search_path",
+        "_stmt_guard",
         "_tx_temp_tables",
     )
 
@@ -113,6 +106,7 @@ class ReadTransaction:
         self._pending_temp_tables: set[str] = set()
         self._tx_temp_tables: set[str] = set()
         self._active_stream: AsyncIterator[object] | None = None
+        self._stmt_guard: Callable[[CompiledQuery], None] | None = None
 
     @property
     def _conn(self) -> PgConnection:
@@ -226,9 +220,6 @@ class ReadTransaction:
         results = await self._exec_raw(batch)
         return results[offset:]
 
-    def _compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
-        return compile_statement(stmt, search_path=self._search_path)
-
     async def _execute_compiled(
         self,
         compiled: CompiledQuery,
@@ -237,6 +228,8 @@ class ReadTransaction:
         wire_compiled: CompiledQuery | None = None,
         client_json: bool = False,
     ) -> WireStmtResult:
+        if self._stmt_guard is not None:
+            self._stmt_guard(compiled)
         self._require_open()
         await self._drain_active_stream()
         if is_sql_cov_active():
@@ -288,104 +281,22 @@ class ReadTransaction:
         await self._drain_active_stream()
         await self._ensure_begun_and_exec([ddl_to_wire(ddl)])
 
-    def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
-        return self._compile(stmt)
+    def _exec_query(
+        self, stmt: Executable[object], compiled: CompiledQuery
+    ) -> Awaitable[WireStmtResult]:
+        return self._execute_compiled(compiled, stmt=stmt)
 
-    async def _exec_all[T](self, stmt: Executable[T]) -> list[T]:
-        compiled = self._compile(stmt)
-        res = await self._execute_compiled(compiled, stmt=stmt)
-        return hydrate_result(res, stmt)
-
-    async def _exec_one[T](self, stmt: Executable[T], *, error: MissingErrorArg = None) -> T:
-        compiled = self._compile(stmt)
-        res = await self._execute_compiled(compiled, stmt=stmt)
-        return check_one(
-            hydrate_result(res, stmt),
-            op_tag=compiled.op_tag,
-            shape_hash=compiled.shape_hash,
-            stmt=stmt,
-            error=error,
-        )
-
-    async def _exec_one_or_none[T](self, stmt: Executable[T]) -> T | None:
-        compiled = self._compile(stmt)
-        res = await self._execute_compiled(compiled, stmt=stmt)
-        return check_one_or_none(
-            hydrate_result(res, stmt),
-            op_tag=compiled.op_tag,
-            shape_hash=compiled.shape_hash,
-            stmt=stmt,
-        )
-
-    async def all[T](self, stmt: ReadQuery[T]) -> list[T]:
-        return await self._exec_all(stmt)
-
-    async def one[T](self, stmt: ReadQuery[T], *, error: MissingErrorArg = None) -> T:
-        return await self._exec_one(stmt, error=error)
-
-    async def one_or_none[T](self, stmt: ReadQuery[T]) -> T | None:
-        return await self._exec_one_or_none(stmt)
-
-    async def scalar[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V:
-        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        return extract_scalar_row(await self.one(q))
-
-    async def scalar_or_none[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> V | None:
-        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        row = await self.one_or_none(q)
-        return None if row is None else extract_scalar_row(row)
-
-    async def scalars[V](self, stmt: ReadQuery[tuple[V]] | Expr[V]) -> list[V]:
-        q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
-        return unpack_scalar_list(await self.all(q))
-
-    async def _get_impl(self, target: object, pk_value: object) -> object:
-        tbl, stmt, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
-        res = await self._execute_compiled(compiled, stmt=stmt)
-        rows = hydrate_rows(res.rows, res.columns, target=tbl)
-        return check_one_or_none(rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
-
-    @overload
-    async def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> T | None: ...
-
-    @overload
-    async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
-
-    async def get(self, target: object, pk_value: object) -> object:
-        return await self._get_impl(target, pk_value)
-
-    async def _exists_impl(self, target: object, value: object = _MISSING) -> bool:
-        stmt, compiled = prepare_exists_query(
-            target,
-            None if value is _MISSING else value,
-            has_value=(value is not _MISSING),
-            search_path=self._search_path,
-        )
-        res = await self._execute_compiled(compiled, stmt=stmt)
-        rows = hydrate_rows(res.rows, res.columns)
-        return bool(extract_scalar_row(rows[0]))
-
-    @overload
-    async def exists(self, target: Select[object]) -> bool: ...
-
-    @overload
-    async def exists(self, target: type[Table], pk_value: PgKeyValue) -> bool: ...
-
-    @overload
-    async def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> bool: ...
-
-    @overload
-    async def exists[V](self, target: Col[V], pk_value: V) -> bool: ...
-
-    async def exists(self, target: object, value: object = _MISSING) -> bool:
-        return await self._exists_impl(target, value)
-
-    async def _run_tx_json(
-        self, stmt: Executable[object], *, mode: JsonMode, single: bool, allow_none: bool
+    async def _exec_json_query(
+        self,
+        stmt: Executable[object],
+        compiled: CompiledQuery,
+        *,
+        mode: JsonMode,
+        single: bool,
+        allow_none: bool,
     ) -> bytes | None:
         if not isinstance(mode, JsonMode):
             raise TypeError(f"mode must be a JsonMode enum member, got {mode!r}")
-        compiled = self._compile(stmt)
         if mode is JsonMode.SERVER:
             res = await self._execute_compiled(
                 compiled, stmt=stmt, wire_compiled=compiled.wrap_server_json(single=single)
@@ -411,36 +322,6 @@ class ReadTransaction:
             shape_hash=compiled.shape_hash,
         )
 
-    async def _exec_json(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes:
-        out = await self._run_tx_json(stmt, mode=mode, single=False, allow_none=False)
-        assert out is not None
-        return out
-
-    async def _exec_json_one(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes:
-        out = await self._run_tx_json(stmt, mode=mode, single=True, allow_none=False)
-        assert out is not None
-        return out
-
-    async def _exec_json_one_or_none(
-        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None:
-        return await self._run_tx_json(stmt, mode=mode, single=True, allow_none=True)
-
-    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
-        return await self._exec_json(stmt, mode=mode)
-
-    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER) -> bytes:
-        return await self._exec_json_one(stmt, mode=mode)
-
-    async def json_one_or_none(
-        self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.SERVER
-    ) -> bytes | None:
-        return await self._exec_json_one_or_none(stmt, mode=mode)
-
     async def _exec_explain(
         self,
         stmt: Executable[object],
@@ -453,6 +334,8 @@ class ReadTransaction:
         await self._drain_active_stream()
         begin_prefix = [] if self._begun else self._build_begin_prefix()
         compiled = self._compile(stmt)
+        if self._stmt_guard is not None:
+            self._stmt_guard(compiled)
         try:
             return await run_tx_explain_on_conn(
                 self._conn,
@@ -470,15 +353,6 @@ class ReadTransaction:
             raise translate_wire_error(exc) from exc
         finally:
             self._begun = True
-
-    async def explain(
-        self,
-        stmt: ReadQuery[object],
-        options: ExplainOptions | None = None,
-        *,
-        policy: ExplainPolicy | None = None,
-    ) -> ExplainPlan:
-        return await self._exec_explain(stmt, options, policy=policy)
 
     def _exec_stream[T](
         self, stmt: Executable[T], *, batch_size: int = 1000
@@ -506,6 +380,8 @@ class ReadTransaction:
         self._require_open()
         await close_active_stream(prev_stream)
         compiled = self._compile(stmt)
+        if self._stmt_guard is not None:
+            self._stmt_guard(compiled)
         begin_prefix: list[WireStmt] = []
         if not self._begun:
             begin_prefix = self._build_begin_prefix()

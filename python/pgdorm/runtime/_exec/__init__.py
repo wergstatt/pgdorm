@@ -26,6 +26,7 @@ from pgdorm.runtime._exec._describe_runner import (
     run_verify_prepared_on_pool,
     run_verify_schema_on_pool,
 )
+from pgdorm.runtime._exec._exec_api import _MISSING, _ReadExecutor, _WriteExecutor
 from pgdorm.runtime._exec._exec_helpers import MissingErrorArg
 from pgdorm.runtime._exec._extensions import (
     extract_registry_extensions,
@@ -71,6 +72,7 @@ from pgdorm.runtime._exec._write_executor import (
 )
 
 __all__ = [
+    "_MISSING",
     "Connection",
     "KeyedFixpointPlan",
     "MissingErrorArg",
@@ -81,7 +83,9 @@ __all__ = [
     "RowStream",
     "Savepoint",
     "Transaction",
+    "_ReadExecutor",
     "_TxContext",
+    "_WriteExecutor",
     "_is_multi_row_capable_dml",
     "build_begin_sql",
     "check_one",

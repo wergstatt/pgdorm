@@ -388,15 +388,15 @@ async def test_read_tx_and_tx_scalar_wrappers() -> None:
         def __init__(self, rows: list[tuple[int]]) -> None:
             self._rows = rows
 
-        async def all[T](self, stmt: pgt.ReadQuery[T]) -> list[T]:
+        async def _exec_all[T](self, stmt: pgt.Executable[T]) -> list[T]:
             del stmt
             return cast(list[T], list(self._rows))
 
-        async def one[T](self, stmt: pgt.ReadQuery[T], *, error: object = None) -> T:
+        async def _exec_one[T](self, stmt: pgt.Executable[T], *, error: object = None) -> T:
             del stmt, error
             return cast(T, self._rows[0])
 
-        async def one_or_none[T](self, stmt: pgt.ReadQuery[T]) -> T | None:
+        async def _exec_one_or_none[T](self, stmt: pgt.Executable[T]) -> T | None:
             del stmt
             return cast(T, self._rows[0]) if self._rows else None
 
@@ -432,15 +432,15 @@ async def test_read_tx_and_tx_scalar_wrappers() -> None:
         def __init__(self, rows: list[tuple[int]]) -> None:
             self._rows = rows
 
-        async def all[T](self, stmt: pgt.Executable[T]) -> list[T]:
+        async def _exec_all[T](self, stmt: pgt.Executable[T]) -> list[T]:
             del stmt
             return cast(list[T], list(self._rows))
 
-        async def one[T](self, stmt: pgt.Executable[T], *, error: object = None) -> T:
+        async def _exec_one[T](self, stmt: pgt.Executable[T], *, error: object = None) -> T:
             del stmt, error
             return cast(T, self._rows[0])
 
-        async def one_or_none[T](self, stmt: pgt.Executable[T]) -> T | None:
+        async def _exec_one_or_none[T](self, stmt: pgt.Executable[T]) -> T | None:
             del stmt
             return cast(T, self._rows[0]) if self._rows else None
 

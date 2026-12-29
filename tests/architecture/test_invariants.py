@@ -119,8 +119,8 @@ def _is_duplicate_override(
 
 
 def _find_duplicate_write_overrides() -> list[str]:
-    read_defs = _load_class_methods("runtime/_exec/_read_executor.py", "_ReadExecutor")
-    write_defs = _load_class_methods("runtime/_exec/_write_executor.py", "_WriteExecutor")
+    read_defs = _load_class_methods("runtime/_exec/_exec_api.py", "_ReadExecutor")
+    write_defs = _load_class_methods("runtime/_exec/_exec_api.py", "_WriteExecutor")
     return [
         f"_WriteExecutor.{name} (line {w_fn.lineno}) duplicates _ReadExecutor.{name}"
         for name, w_fn in sorted(write_defs.items())
