@@ -28,7 +28,7 @@ from pgdorm.migrate._exec._ledger_models import (
     MigrationStatusType,
     MigrationStepRecord,
 )
-from pgdorm.migrate._exec._policy import StepKey, StepRecordEvent
+from pgdorm.migrate._exec._policy import StepKey, StepRecordEvent, step_sql_identity
 from pgdorm.model import ColBase, TableInfo
 from pgdorm.query import Select, insert, select
 from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
@@ -204,7 +204,7 @@ async def record_step_event(pool: Pool, ev: StepRecordEvent) -> None:
                     step_index=ev.step_index,
                     op_kind=ev.step.op_kind,
                     target_table=ev.step.target_table,
-                    sql_text=ev.step.sql,
+                    sql_text=step_sql_identity(ev.step),
                     lock_mode_type_id=int(ev.step.lock_mode),
                     hazard_level_type_id=int(ev.step.hazard_level),
                     transactional=ev.step.transactional,

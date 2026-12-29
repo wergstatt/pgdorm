@@ -13,6 +13,7 @@ from pgdorm.migrate._catalog import (
     MigrationPlan,
     MigrationStep,
     NamedProto,
+    PythonAction,
     introspect_schemas,
 )
 from pgdorm.migrate._exec._backfill import ACTIVE_MIGRATION_LEASE
@@ -118,6 +119,26 @@ async def _exec_non_tx_step(
     await _log(None)
 
 
+def _match_applied_step_key(
+    step: MigrationStep,
+    already_applied: Mapping[StepKey, int],
+    seen_steps: Mapping[StepKey, int],
+) -> StepKey | None:
+    key = StepKey.from_step(step)
+    if seen_steps.get(key, 0) < already_applied.get(key, 0):
+        return key
+    if isinstance(step.action, PythonAction):
+        legacy_key = StepKey(
+            op_kind=step.op_kind,
+            target_table=step.target_table,
+            sql_text=None,
+            transactional=step.transactional,
+        )
+        if seen_steps.get(legacy_key, 0) < already_applied.get(legacy_key, 0):
+            return legacy_key
+    return None
+
+
 async def _filter_pending_steps(
     pool: Pool,
     rec_id: int,
@@ -127,10 +148,9 @@ async def _filter_pending_steps(
 ) -> list[tuple[int, MigrationStep]]:
     pending: list[tuple[int, MigrationStep]] = []
     for idx, step in group_steps:
-        key = StepKey.from_step(step)
-        seen = seen_steps.get(key, 0)
-        if seen < already_applied.get(key, 0):
-            seen_steps[key] = seen + 1
+        matched = _match_applied_step_key(step, already_applied, seen_steps)
+        if matched is not None:
+            seen_steps[matched] = seen_steps.get(matched, 0) + 1
             await record_step_event(
                 pool,
                 StepRecordEvent(

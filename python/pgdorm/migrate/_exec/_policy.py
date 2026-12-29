@@ -13,6 +13,7 @@ from pgdorm.migrate._catalog import (
     MigrationHazard,
     MigrationPlan,
     MigrationStep,
+    PythonAction,
     TableSnapshot,
     UnsafeMigrationError,
 )
@@ -89,6 +90,13 @@ class MigrationTarget:
         object.__setattr__(self, "schemas", tuple(dict.fromkeys(self.schemas)))
 
 
+def step_sql_identity(step: MigrationStep) -> str | None:
+    """Return persisted `sql_text` identity for `step`, distinguishing named `RunPython` steps."""
+    if isinstance(step.action, PythonAction):
+        return f"run_python:{step.action.name}"
+    return step.sql
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class StepKey:
     """Content-addressed step identity used to skip already-applied steps on retry."""
@@ -103,7 +111,7 @@ class StepKey:
         return cls(
             op_kind=step.op_kind,
             target_table=step.target_table,
-            sql_text=step.sql,
+            sql_text=step_sql_identity(step),
             transactional=step.transactional,
         )
 

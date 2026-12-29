@@ -28,7 +28,7 @@ from pgdorm.migrate._exec._ledger_models import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._exec._ledger_queries import record_step_event
-from pgdorm.migrate._exec._policy import LockPolicy, StepRecordEvent
+from pgdorm.migrate._exec._policy import LockPolicy, StepRecordEvent, step_sql_identity
 from pgdorm.migrate._plan import Migration
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.model import ExprBase, func
@@ -123,7 +123,7 @@ def _make_step_record(
         step_index=step_idx,
         op_kind=step.op_kind,
         target_table=step.target_table,
-        sql_text=step.sql,
+        sql_text=step_sql_identity(step),
         lock_mode_type_id=int(step.lock_mode),
         hazard_level_type_id=int(step.hazard_level),
         transactional=step.transactional,

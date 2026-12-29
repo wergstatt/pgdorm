@@ -624,3 +624,105 @@ async def test_step_identity_skip_resists_reordering_and_duplicate_run_python(
         pgdm.MigrationEventType.STEP_OK,
         pgdm.MigrationEventType.COMPLETE,
     ]
+
+    # Part C: Distinct RunPython steps carry their PythonAction.name in StepKey / sql_text, so
+    #         removing an already-completed step_a while fixing step_b runs step_b and reports
+    #         step_a as orphaned instead of erroneously skipping step_b.
+    edited_calls: list[str] = []
+    fail_step_b = True
+
+    async def _step_a(_tx: pgd.Transaction) -> None:
+        edited_calls.append("step_a")
+
+    async def _step_b(_tx: pgd.Transaction) -> None:
+        edited_calls.append("step_b")
+        if fail_step_b:
+            raise RuntimeError("step_b failed")
+
+    ver_edited = pgdm.new_migration_version()
+    mig_ab = pgdm.Migration(
+        version=ver_edited,
+        title="distinct_run_python_edit",
+        ops=(
+            pgdm.RunPython(name="step_a", fn=_step_a),
+            pgdm.RunPython(name="step_b", fn=_step_b),
+        ),
+    )
+    with pytest.raises(RuntimeError, match="step_b failed"):
+        await pgdm.upgrade_schema(pg_db, [mig_reorder, mig_dup_py, mig_ab], schema="core")
+    assert edited_calls == ["step_a", "step_b"]
+
+    # Operator edits the failed migration: drops step_a, fixes step_b, and retries.
+    fail_step_b = False
+    mig_b_only = pgdm.Migration(
+        version=ver_edited,
+        title="distinct_run_python_edit",
+        ops=(pgdm.RunPython(name="step_b", fn=_step_b),),
+    )
+    resumed_b = await pgdm.upgrade_schema(
+        pg_db, [mig_reorder, mig_dup_py, mig_b_only], schema="core"
+    )
+    assert [r.version for r in resumed_b] == [ver_edited]
+    assert edited_calls == ["step_a", "step_b", "step_b"]
+    b_events = await pgdm.migration_events(
+        pg_db, migration_record_id=resumed_b[0].migration_record_id
+    )
+    assert [e.migration_event_type_id for e in b_events] == [
+        pgdm.MigrationEventType.START,
+        pgdm.MigrationEventType.STEP_OK,
+        pgdm.MigrationEventType.COMPLETE,
+    ]
+    assert "run_python:step_a" in (b_events[-1].detail or "")
+
+    # Part D: Legacy NULL sql_text rows on run_python steps still fall back to occurrence-count.
+    legacy_calls: list[str] = []
+
+    async def _legacy_one(_tx: pgd.Transaction) -> None:
+        legacy_calls.append("one")
+
+    async def _legacy_two(_tx: pgd.Transaction) -> None:
+        legacy_calls.append("two")
+
+    mig_legacy = pgdm.Migration(
+        version=pgdm.new_migration_version(),
+        title="legacy_null_run_python",
+        ops=(
+            pgdm.RunPython(name="legacy_one", fn=_legacy_one),
+            pgdm.RunPython(name="legacy_two", fn=_legacy_two),
+        ),
+    )
+    prior_legacy = await pg_db.one(
+        pgd.insert(pgdm.MigrationRecord)
+        .values(
+            pgdm.MigrationRecord(
+                target_schema="core",
+                version=mig_legacy.version,
+                title=mig_legacy.title,
+                migration_mode_type_id=pgdm.MigrationMode.VERSIONED,
+                migration_status_type_id=pgdm.MigrationStatus.FAILED,
+                checksum=mig_legacy.checksum,
+                error_detail="simulated pre-named run_python failure",
+            )
+        )
+        .returning(pgdm.MigrationRecord)
+    )
+    await pg_db.execute(
+        pgd.insert(pgdm.MigrationStepRecord).values(
+            pgdm.MigrationStepRecord(
+                migration_record_id=prior_legacy.migration_record_id,
+                step_index=0,
+                op_kind="run_python",
+                target_table=None,
+                sql_text=None,
+                lock_mode_type_id=int(pgdm.LockMode.NONE),
+                hazard_level_type_id=int(pgdm.HazardLevel.SAFE),
+                transactional=True,
+                migration_status_type_id=pgdm.MigrationStatus.APPLIED,
+            )
+        )
+    )
+    resumed_legacy = await pgdm.upgrade_schema(
+        pg_db, [mig_reorder, mig_dup_py, mig_b_only, mig_legacy], schema="core"
+    )
+    assert [r.version for r in resumed_legacy] == [mig_legacy.version]
+    assert legacy_calls == ["two"]
