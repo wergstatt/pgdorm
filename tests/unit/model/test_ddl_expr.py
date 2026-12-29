@@ -356,3 +356,45 @@ def test_table_constraint_dispatch_tables_and_singledispatch_mro() -> None:
     assert def_m.scalar_default_sql([], "text") is None
     raw_spec = def_m._FieldSpec(default=object())
     assert def_m.finalize_field_defaults(raw_spec, "text") is raw_spec
+
+
+@pytest.mark.unit
+def test_ddl_and_dml_same_precedence_parentheses_and_at_time_zone() -> None:
+    from tests.test_support.model_fixtures import MemberProfile
+
+    # 1. Regex with concatenated RHS (`s ~ (a || b)`) in both DDL and DML
+    rx = Guest.email.regex(Guest.first_name.concat(Guest.last_name))
+    assert to_ddl_sql(rx.node) == "email ~ (first_name || last_name)"
+    assert "email ~ (first_name || last_name)" in pgd.compile(pgd.select(Guest).where(rx)).sql
+
+    # 2. ltree `<@` with concatenated RHS (`path <@ (p1 || p1)`) in both DDL and DML
+    lt_path = pgd.cast(Guest.first_name, "ltree", returns=str)
+    lt_p1 = pgd.cast(Guest.last_name, "ltree", returns=str)
+    lt = lt_path.ltree_descendant_of(lt_p1.ltree_concat(lt_p1))
+    assert " <@ (cast(last_name AS ltree) || cast(last_name AS ltree))" in to_ddl_sql(lt.node)
+    assert (
+        " <@ (cast(last_name AS ltree) || cast(last_name AS ltree))"
+        in pgd.compile(pgd.select(Guest).where(lt)).sql
+    )
+
+    # 3. AT TIME ZONE with concatenated zone & nested AT TIME ZONE
+    tz = Guest.created_at.at_time_zone(Guest.first_name.concat(Guest.last_name))
+    assert to_ddl_sql(tz.node) == "created_at AT TIME ZONE (first_name || last_name)"
+    chained_tz = tz.at_time_zone("UTC")
+    assert to_ddl_sql(chained_tz.node) == (
+        "(created_at AT TIME ZONE (first_name || last_name)) AT TIME ZONE 'UTC'"
+    )
+
+    # 4. JSON `->>` on RHS of `||` (`prefix || (prefs ->> 'a')`)
+    j_expr = pgd.lit("pfx:").concat(MemberProfile.prefs.json_text("theme")) != "x"
+    assert to_ddl_sql(j_expr.node) == "'pfx:' || (prefs ->> 'theme') <> 'x'"
+    assert "|| (prefs ->> $2)" in pgd.compile(pgd.select(MemberProfile).where(j_expr)).sql
+
+    # 5. Same-precedence mixed operators keep left parentheses; associative `||` stays flat
+    mixed_left = Guest.email.regex(Guest.first_name).op(
+        pgd.InfixOp("||", returns=str), pgd.lit("x")
+    )
+    assert to_ddl_sql(mixed_left.node) == "(email ~ first_name) || 'x'"
+    assert "(email ~ first_name) || $1" in pgd.compile(pgd.select(Guest).columns(mixed_left)).sql
+    flat_concat = Guest.first_name.concat(Guest.last_name).concat(Guest.email)
+    assert to_ddl_sql(flat_concat.node) == "first_name || last_name || email"

@@ -67,10 +67,6 @@ BINOP_PREC: dict[str, int] = {
     "<=": 50,
     ">": 50,
     ">=": 50,
-    "@>": 55,
-    "<@": 55,
-    "&&": 55,
-    "@@": 55,
     "||": 60,
     "->": 60,
     "->>": 60,
@@ -83,9 +79,11 @@ BINOP_PREC: dict[str, int] = {
     "*": 80,
     "/": 80,
     "%": 80,
+    "^": 85,
 }
 
 _NON_ASSOC_BINOPS = frozenset({"=", "<>", "!=", "<", "<=", ">", ">="})
+_ASSOC_BINOPS = frozenset({"||", "+", "*"})
 
 FRAME_BOUND_SQL: dict[FrameBoundKind, str] = {
     FrameBoundKind.UNBOUNDED_PRECEDING: "UNBOUNDED PRECEDING",
@@ -481,7 +479,12 @@ class SqlWriter:
 
     def _emit_binary(self, node: BinaryOpNode, parent_prec: int) -> str:
         prec = BINOP_PREC.get(node.op, 60)
-        left_prec = prec + 1 if node.op in _NON_ASSOC_BINOPS else prec
+        needs_left_paren = node.op in _NON_ASSOC_BINOPS or (
+            isinstance(node.left, BinaryOpNode)
+            and BINOP_PREC.get(node.left.op, 60) == prec
+            and (node.left.op != node.op or node.op not in _ASSOC_BINOPS)
+        )
+        left_prec = prec + 1 if needs_left_paren else prec
         lhs = self.render_expr(node.left, parent_prec=left_prec)
         rhs = self.render_expr(node.right, parent_prec=prec + 1)
         return maybe_paren(f"{lhs} {node.op} {rhs}", prec, parent_prec)

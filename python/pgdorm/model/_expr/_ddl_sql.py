@@ -43,14 +43,16 @@ from pgdorm.model._expr._pg_values import PgType
 
 _BIN_PREC: dict[str, int] = {
     "||": 35,
+    "->": 35,
+    "->>": 35,
     "+": 40,
     "-": 40,
     "*": 50,
     "/": 50,
     "%": 50,
-    "->": 60,
-    "->>": 60,
+    "^": 52,
 }
+_DDL_ASSOC_BINOPS = frozenset({"||", "+", "*"})
 
 _FORBIDDEN_NODE_MSG: dict[type[ExprNode], str] = {
     ParamNode: "DDL/policy expressions cannot contain parameter slots ($N)",
@@ -75,8 +77,15 @@ def _emit_unary(node: UnaryOpNode, *, policy: bool, parent_prec: int) -> str:
 
 
 def _emit_binary(node: BinaryOpNode, *, policy: bool, parent_prec: int) -> str:
-    prec = _BIN_PREC.get(node.op, 30)
-    lhs = _emit_node(node.left, policy=policy, parent_prec=prec)
+    prec = _BIN_PREC.get(node.op, 35)
+    left_prec = (
+        prec + 1
+        if isinstance(node.left, BinaryOpNode)
+        and _BIN_PREC.get(node.left.op, 35) == prec
+        and (node.left.op != node.op or node.op not in _DDL_ASSOC_BINOPS)
+        else prec
+    )
+    lhs = _emit_node(node.left, policy=policy, parent_prec=left_prec)
     rhs = _emit_node(node.right, policy=policy, parent_prec=prec + 1)
     s = f"{lhs} {node.op} {rhs}"
     return f"({s})" if parent_prec > prec else s
@@ -242,9 +251,10 @@ def _emit_collate(node: CollateNode, *, policy: bool, parent_prec: int) -> str:
 
 
 def _emit_at_tz(node: AtTimeZoneNode, *, policy: bool, parent_prec: int) -> str:
-    _ = parent_prec
     ex = _emit_node(node.expr, policy=policy, parent_prec=60)
-    return f"{ex} AT TIME ZONE {_emit_node(node.tz, policy=policy)}"
+    tz = _emit_node(node.tz, policy=policy, parent_prec=60)
+    s = f"{ex} AT TIME ZONE {tz}"
+    return f"({s})" if parent_prec > 54 else s
 
 
 _POLICY_SUBQUERY_COMPILER: (
