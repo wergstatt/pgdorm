@@ -340,7 +340,6 @@ def compile_select_with_includes(
         explicit_columns=base_items,
         includes=(),
         include_slots=(),
-        order_by_specs=sel.order_by_specs if keep_inner_order else (),
         into_target=None,
     )
     prev_qual = writer.qualify_cols
@@ -348,7 +347,12 @@ def compile_select_with_includes(
         writer.qualify_cols = True
     try:
         base_sql = emit_plain(
-            writer, base_sel, exists_mode=False, allow_seq=allow_seq, unfiltered=unfiltered
+            writer,
+            base_sel,
+            exists_mode=False,
+            allow_seq=allow_seq,
+            unfiltered=unfiltered,
+            emit_order_by=keep_inner_order,
         )
     finally:
         writer.qualify_cols = prev_qual

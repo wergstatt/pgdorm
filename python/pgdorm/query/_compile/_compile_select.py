@@ -201,6 +201,7 @@ def _emit_plain_select(
     exists_mode: bool,
     allow_seq: bool,
     unfiltered: bool,
+    emit_order_by: bool = True,
 ) -> str:
     prev_reuse = writer.reuse_exprs
     prev_cache = writer.expr_cache
@@ -223,7 +224,9 @@ def _emit_plain_select(
         if where_sql:
             lines.append(f"WHERE {where_sql}")
         writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
-        _append_tail_clauses(writer, sel, lines, exists_mode=exists_mode)
+        _append_tail_clauses(
+            writer, sel, lines, exists_mode=exists_mode, emit_order_by=emit_order_by
+        )
         return "\n".join(lines)
     finally:
         writer.reuse_exprs = prev_reuse
@@ -291,13 +294,14 @@ def _append_tail_clauses(
     lines: list[str],
     *,
     exists_mode: bool,
+    emit_order_by: bool = True,
 ) -> None:
     if sel.group_by_items:
         gb = ", ".join(_render_group_by_item(writer, it) for it in sel.group_by_items)
         lines.append(f"GROUP BY {gb}")
     if sel.having_preds:
         lines.append(f"HAVING {writer.render_conjunction(sel.having_preds)}")
-    if sel.order_by_specs and not exists_mode:
+    if sel.order_by_specs and emit_order_by and not exists_mode:
         proj_aliases = {item.name for item in sel.explicit_columns if isinstance(item, AliasedExpr)}
         ob = ", ".join(_render_order_item(writer, o, proj_aliases) for o in sel.order_by_specs)
         lines.append(f"ORDER BY {ob}")

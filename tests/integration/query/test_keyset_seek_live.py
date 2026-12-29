@@ -1,5 +1,7 @@
 """Live PG tests for keyset pagination with NULLs, outer joins, includes, and seek_before."""
 
+import json
+from dataclasses import dataclass
 from datetime import date
 
 import pgdorm as pgd
@@ -133,3 +135,73 @@ async def test_seek_after_and_before_on_left_joined_non_null_column(pg_db: TestD
         for idx, cursor in enumerate(full):
             assert await pg_db.all(base.seek_after(*cursor)) == full[idx + 1 :]
             assert await pg_db.all(base.seek_before(*cursor)) == full[:idx]
+
+
+@dataclass(frozen=True, slots=True)
+class _DormWithRoomsSeek:
+    dormitory_id: int
+    code: str
+    rooms: list[Room]
+
+
+async def test_seek_with_include_without_limit_all_read_modes(pg_db: TestDB) -> None:
+    """include() with seek_after and seek_before works without limit() across all read modes."""
+    await pg_db.create_all(Region, RoomCategoryType, Dormitory, Room)
+    dorms = await pg_db.all(
+        pgd.insert(
+            [
+                Dormitory(
+                    code=f"D{i}",
+                    name=f"Dorm {i}",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    opened_on=date(2024, 1, i),
+                )
+                for i in range(1, 5)
+            ]
+        ).returning(Dormitory)
+    )
+    await pg_db.execute(
+        pgd.insert(
+            [
+                Room(
+                    dormitory_id=d.dormitory_id,
+                    number=f"R{idx}",
+                    floor=1,
+                    room_category_type_id=RoomCategory.BUNK,
+                    max_guests=2,
+                )
+                for idx, d in enumerate(dorms, start=1)
+            ]
+        )
+    )
+    base = (
+        pgd.select(Dormitory)
+        .columns(Dormitory.dormitory_id, Dormitory.code)
+        .order_by(Dormitory.dormitory_id.asc())
+        .include(Room, alias="rooms", order_by=Room.number.asc())
+        .into(_DormWithRoomsSeek)
+    )
+    q_after = base.seek_after(dorms[1].dormitory_id)
+    q_before = base.seek_before(dorms[2].dormitory_id)
+
+    assert [(d.code, [r.number for r in d.rooms]) for d in await pg_db.all(q_after)] == [
+        ("D3", ["R3"]),
+        ("D4", ["R4"]),
+    ]
+    assert [(d.code, [r.number for r in d.rooms]) for d in await pg_db.all(q_before)] == [
+        ("D1", ["R1"]),
+        ("D2", ["R2"]),
+    ]
+    for mode in (pgd.enums.JsonMode.SERVER, pgd.enums.JsonMode.CLIENT):
+        raw_after = json.loads(await pg_db.json(q_after, mode=mode))
+        assert [(d["code"], [r["number"] for r in d["rooms"]]) for d in raw_after] == [
+            ("D3", ["R3"]),
+            ("D4", ["R4"]),
+        ]
+        raw_before = json.loads(await pg_db.json(q_before, mode=mode))
+        assert [(d["code"], [r["number"] for r in d["rooms"]]) for d in raw_before] == [
+            ("D1", ["R1"]),
+            ("D2", ["R2"]),
+        ]

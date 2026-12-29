@@ -161,7 +161,6 @@ def build_distinct_lateral_cte(
         explicit_columns=_build_distinct_base_items(sel),
         includes=(),
         include_slots=(),
-        order_by_specs=(),
         limit_val=None,
         offset_val=None,
         into_target=None,
@@ -170,7 +169,12 @@ def build_distinct_lateral_cte(
     writer.qualify_cols = True
     try:
         lines = emit_plain(
-            writer, base_sel, exists_mode=False, allow_seq=allow_seq, unfiltered=unfiltered
+            writer,
+            base_sel,
+            exists_mode=False,
+            allow_seq=allow_seq,
+            unfiltered=unfiltered,
+            emit_order_by=False,
         ).splitlines()
         inc_expr_map: dict[str, str] = {}
         inc_cols: list[str] = []
@@ -405,7 +409,6 @@ def _render_base_cte_sql(
         explicit_columns=base_items,
         includes=(),
         include_slots=(),
-        order_by_specs=sel.order_by_specs if keep_inner_order else (),
         into_target=None,
     )
     prev_qual = writer.qualify_cols
@@ -413,7 +416,12 @@ def _render_base_cte_sql(
         writer.qualify_cols = True
     try:
         return _emit_plain_select(
-            writer, base_sel, exists_mode=False, allow_seq=allow_seq, unfiltered=unfiltered
+            writer,
+            base_sel,
+            exists_mode=False,
+            allow_seq=allow_seq,
+            unfiltered=unfiltered,
+            emit_order_by=keep_inner_order,
         )
     finally:
         writer.qualify_cols = prev_qual
