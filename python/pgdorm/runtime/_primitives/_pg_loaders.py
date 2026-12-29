@@ -11,6 +11,7 @@ from pgdorm.runtime._primitives import _codecs_oids as oids
 from pgdorm.runtime._primitives._pg_text_parse import (
     decode_pg_range_text,
     parse_pg_date_text,
+    parse_pg_interval_text,
     parse_pg_time_text,
     parse_pg_timestamp_text,
 )
@@ -301,6 +302,7 @@ def _reg_fn_loaders(
 def register_pgdorm_loaders(adapters: object) -> None:
     """Register thin PG 18/19 Loader overrides on a psycopg AdaptersMap."""
     bin_entries: tuple[tuple[int, bool, Callable[[Buffer], object]], ...] = (
+        (oids.OID_BYTEA, True, bytes),
         (oids.OID_DATE, True, decode_pg_date_bin),
         (oids.OID_TIME, True, decode_pg_time_bin),
         (oids.OID_TIMESTAMP, True, lambda d: decode_pg_timestamp_bin(d, utc=False)),
@@ -321,6 +323,7 @@ def register_pgdorm_loaders(adapters: object) -> None:
         (oids.OID_TIME, parse_pg_time_text),
         (oids.OID_TIMESTAMP, parse_pg_timestamp_text),
         (oids.OID_TIMESTAMPTZ, parse_pg_timestamp_text),
+        (oids.OID_INTERVAL, parse_pg_interval_text),
         (oids.OID_XID, int),
         *((raw_oid, lambda s: s) for raw_oid in _RAW_TEXT_OIDS),
     )

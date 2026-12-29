@@ -23,6 +23,7 @@ from pgdorm.query._ast import (
 from pgdorm.query._clauses import NestedIncludeSlot, quote_ident
 from pgdorm.query._compile._compile_includes import (
     _append_target_filters,
+    include_agg_select,
     lint_include_specs,
     render_include_join_and_selects,
 )
@@ -208,7 +209,11 @@ def _effective_include_slots(
                     elem_cls=tbl,
                     col_indices=(),
                     col_names=tuple(cols),
-                    is_jsonb_rows=True,
+                    row_wrapped_cols=tuple(
+                        i
+                        for i, c in enumerate(cols)
+                        if c in meta.columns and meta.columns[c].pg_type.endswith("[]")
+                    ),
                 ),
             )
         )
@@ -261,6 +266,7 @@ def _render_distinct_lateral_select(
         inc_joins: list[str] = []
         for inc, slot in _effective_include_slots(sel):
             t_alias = source_alias_name(inc.target)
+            t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
             j_alias = f"_inc_{inc.alias}"
             from_sql = writer.format_table_ref(inc.target)
             order_s = (
@@ -269,7 +275,7 @@ def _render_distinct_lateral_select(
                 else ""
             )
             aggs = [
-                f"array_agg({quote_ident(t_alias)}.{quote_ident(c)}{order_s}) AS _a{i}"
+                include_agg_select(t_alias, c, t_cols.get(c), order_sql=order_s, idx=i)
                 for i, c in enumerate(slot.col_names)
             ]
             p_alias = inc.parent_alias or root_alias

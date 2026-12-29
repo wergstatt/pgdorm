@@ -123,7 +123,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     sql_lim = pgd.compile(q_lim).sql
     assert "WITH _lim AS (" in sql_lim
     assert "LIMIT $" in sql_lim
-    assert "jsonb_agg(_lim._row)" in sql_lim
+    assert "array_agg(_lim._c0) AS _a0" in sql_lim
 
     # 4. M:N through= include + aliased root + fallback to joined table + explicit on=
     b_alias = Booking.alias("b")
@@ -265,10 +265,18 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     with pytest.raises(pgd.errors.QueryBuildError, match="conflicting projections"):
         pgd.select(Booking).include(Payment).into(_ConflictProj)
 
-    # numeric[] cast inside jsonb_build_array
+    # Array and custom extension columns use ROW(...) and TEXT casts inside array_agg
     monkeypatch.setattr(Payment.amount, "pg_type", "numeric(10,2)[]")
     row_sql = pgd.compile(pgd.select(Booking).include(Payment).into(_BookingPaymentsRow)).sql
-    assert "cast(payment.amount AS TEXT[])" in row_sql
+    assert "array_agg(ROW(payment.amount))" in row_sql
+
+    monkeypatch.setattr(Payment.amount, "pg_type", "custom:vector(8)")
+    vec_sql = pgd.compile(pgd.select(Booking).include(Payment).into(_BookingPaymentsRow)).sql
+    assert "array_agg(cast(payment.amount AS TEXT))" in vec_sql
+
+    monkeypatch.setattr(Payment.amount, "pg_type", "custom:vector(8)[]")
+    vec_arr_sql = pgd.compile(pgd.select(Booking).include(Payment).into(_BookingPaymentsRow)).sql
+    assert "array_agg(ROW(cast(payment.amount AS TEXT[])))" in vec_arr_sql
 
 
 def test_columns_include_and_into_composition_and_parity() -> None:
@@ -350,7 +358,8 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         .into(_DormExprDto)
     )
     sql_exprs = pgd.compile(q_exprs, search_path="core").sql
-    assert "coalesce(_inc_rooms.items, jsonb_build_array())" in sql_exprs
+    assert "array_agg(ROW(room.amenities))" in sql_exprs
+    assert "_inc_rooms._a0" in sql_exprs
     assert "AS dorm_title" in sql_exprs
     assert "AS region_name" in sql_exprs
 
@@ -372,7 +381,8 @@ def test_columns_include_and_into_composition_and_parity() -> None:
         .into(_DormSimpleExprDto)
     )
     sql_simple = pgd.compile(q_simple_expr).sql
-    assert "coalesce(_inc_rooms.items, jsonb_build_array())" in sql_simple
+    assert "array_agg(ROW(room.amenities))" in sql_simple
+    assert "_inc_rooms._a0" in sql_simple
     assert "WITH reg_cte AS (" in sql_simple
     assert ",\n_pgd_inc_base AS MATERIALIZED (" in sql_simple
 
@@ -493,7 +503,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
     sql_custom = pgd.compile(q_custom).sql
     assert "CROSS JOIN LATERAL (" in sql_custom
 
-    # 5. Child table with array column (Room.amenities: text[]) keeps CTE decorrelation via jsonb
+    # 5. Child table with array column (Room.amenities: text[]) keeps CTE decorrelation via ROW()
     @dataclass(frozen=True, kw_only=True, slots=True)
     class _DormFullRooms:
         code: str
@@ -503,8 +513,8 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
     sql_arr = pgd.compile(q_arr).sql
     assert "WITH _pgd_inc_base AS MATERIALIZED (" in sql_arr
     assert "room.dormitory_id = ANY (ARRAY (" in sql_arr
-    assert "jsonb_agg(jsonb_build_array(" in sql_arr
-    assert "coalesce(_inc_rooms.items, jsonb_build_array())" in sql_arr
+    assert "array_agg(ROW(room.amenities))" in sql_arr
+    assert "_inc_rooms._a0" in sql_arr
 
     # 6. Explicit pgd.with_(user_cte, query=select.include(...)) flattens into one valid WITH
     user_cte = pgd.cte("confirmed_bk", pgd.select(Booking).columns(Booking.booking_id))

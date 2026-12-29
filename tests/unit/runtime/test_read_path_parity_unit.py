@@ -12,7 +12,6 @@ from tests.test_support.dorm import FrontDeskNote, Guest
 from tests.test_support.model_fixtures import ReadParityParent, ScalarTypeFixture
 
 _tp = importlib.import_module("pgdorm.runtime._primitives._pg_text_parse")
-_jc = importlib.import_module("pgdorm.runtime._primitives._hydrate_jsonb_coerce")
 _cc = importlib.import_module("pgdorm.query._compile._compile_core")
 _pi = importlib.import_module("pgdorm.query._ast._proj_infer")
 
@@ -26,7 +25,7 @@ def test_is_pg_interval_distinguishes_timedelta_and_interval() -> None:
     assert ReadParityParent.calendar_span.is_pg_interval is True
 
 
-def test_parse_pg_interval_text_and_jsonb_coercion() -> None:
+def test_parse_pg_interval_text_preserves_months_and_infinity() -> None:
     assert _tp.parse_pg_interval_text("00:00:00") == timedelta(0)
     assert _tp.parse_pg_interval_text("2 days 03:00:00") == timedelta(days=2, hours=3)
     assert _tp.parse_pg_interval_text("-3 days -04:05:06.5") == timedelta(
@@ -38,17 +37,9 @@ def test_parse_pg_interval_text_and_jsonb_coercion() -> None:
     assert _tp.parse_pg_interval_text("-1 mon") == Interval(months=-1, days=0, microseconds=0)
     assert _tp.parse_pg_interval_text("infinity") is PgInfinity.POSITIVE
     assert _tp.parse_pg_interval_text("-infinity") is PgInfinity.NEGATIVE
-
     for bad in ("", "   ", "bogus", "2 days bogus", "12:34", "1:2:3"):
         with pytest.raises(ValueError, match="Invalid PostgreSQL interval"):
             _tp.parse_pg_interval_text(bad)
-
-    assert _jc.coerce_jsonb_table_value("2 days 03:00:00", ReadParityParent.stay) == timedelta(
-        days=2, hours=3
-    )
-    assert _jc.coerce_jsonb_table_value(
-        "1 year 2 mons", ReadParityParent.calendar_span
-    ) == Interval(months=14, days=0, microseconds=0)
 
 
 def test_cte_lateral_and_aliased_source_col_propagation() -> None:

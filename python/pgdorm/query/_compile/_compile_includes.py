@@ -258,19 +258,25 @@ def render_include_join_and_selects(
         writer.qualify_cols = prev_qual
 
 
-def _jsonb_row_item(target_alias: str, col_name: str, col: ColBase | None) -> str:
-    ref = f"{quote_ident(target_alias)}.{quote_ident(col_name)}"
+_BINARY_CUSTOM_TYPES = frozenset({"custom:point", "custom:box", "custom:point[]", "custom:box[]"})
+
+
+def include_agg_item(ref_sql: str, col: ColBase | None) -> str:
+    """Format one column expression for `array_agg(...)` inside `Select.include()`."""
     pg_t = col.pg_type if col is not None else ""
-    if pg_t.startswith("numeric") and pg_t.endswith("[]"):
-        return f"cast({ref} AS TEXT[])"
-    return ref
+    is_custom_cast = pg_t.startswith("custom:") and pg_t not in _BINARY_CUSTOM_TYPES
+    if pg_t.endswith("[]"):
+        inner = f"cast({ref_sql} AS TEXT[])" if is_custom_cast else ref_sql
+        return f"ROW({inner})"
+    return f"cast({ref_sql} AS TEXT)" if is_custom_cast else ref_sql
 
 
-def _include_uses_jsonb_items(inc: IncludeSpec, slot: NestedIncludeSlot) -> bool:
-    t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
-    return any(
-        (col := t_cols.get(c)) is not None and col.pg_type.endswith("[]") for c in slot.col_names
-    )
+def include_agg_select(
+    alias: str, col_name: str, col: ColBase | None, *, order_sql: str = "", idx: int
+) -> str:
+    """Render `array_agg(<item><order>) AS _a<idx>` for one `Select.include()` column."""
+    ref = f"{quote_ident(alias)}.{quote_ident(col_name)}"
+    return f"array_agg({include_agg_item(ref, col)}{order_sql}) AS _a{idx}"
 
 
 def _render_equi_include(
@@ -289,20 +295,12 @@ def _render_equi_include(
         if inc.order_by
         else ""
     )
-    use_jsonb = slot.is_jsonb_rows or _include_uses_jsonb_items(inc, slot)
-    if use_jsonb:
-        t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
-        row_items = ", ".join(
-            _jsonb_row_item(target_alias, c, t_cols.get(c)) for c in slot.col_names
-        )
-        agg_exprs = [f"jsonb_agg(jsonb_build_array({row_items}){order_sql}) AS items"]
-        outer_cols = [f"coalesce({quote_ident(inc_join_alias)}.items, jsonb_build_array())"]
-    else:
-        agg_exprs = [
-            f"array_agg({quote_ident(target_alias)}.{quote_ident(c)}{order_sql}) AS _a{i}"
-            for i, c in enumerate(slot.col_names)
-        ]
-        outer_cols = [f"{quote_ident(inc_join_alias)}._a{i}" for i in range(len(slot.col_names))]
+    t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
+    agg_exprs = [
+        include_agg_select(target_alias, c, t_cols.get(c), order_sql=order_sql, idx=i)
+        for i, c in enumerate(slot.col_names)
+    ]
+    outer_cols = [f"{quote_ident(inc_join_alias)}._a{i}" for i in range(len(slot.col_names))]
     from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
     base_keys = [base_col_map[(inc.parent_alias or "", pc)] for pc in inc.parent_cols]
     k_selects = [f"{kc} AS _k{i}" for i, kc in enumerate(key_cols)]
@@ -410,7 +408,6 @@ def _render_lateral_include(
 ) -> tuple[str, list[str]]:
     target_alias = source_alias_name(inc.target)
     t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
-    row_items = ", ".join(_jsonb_row_item(target_alias, c, t_cols.get(c)) for c in slot.col_names)
     wheres: list[str] = []
     if inc.on_expr is not None:
         from_sql = _temporal_from_ref(writer, inc.target, target_alias)
@@ -423,27 +420,27 @@ def _render_lateral_include(
             wheres.append(f"{kc} = {base_cte}.{bc}")
     _append_target_filters(writer, inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
     where_line = f"\nWHERE {' AND '.join(wheres)}" if wheres else ""
-    order_line = (
-        "\nORDER BY " + ", ".join(writer.write_order_spec(o) for o in inc.order_by)
-        if inc.order_by
-        else ""
-    )
+    order_clause = ", ".join(writer.write_order_spec(o) for o in inc.order_by)
     if inc.limit is not None:
         lim_ph = writer.bind_value(inc.limit, "int8")
-        lim_cte = (
-            f"SELECT jsonb_build_array({row_items}) AS _row\n"
-            f"FROM {from_sql}{where_line}{order_line}\n"
-            f"LIMIT {lim_ph}"
+        order_line = f"\nORDER BY {order_clause}" if order_clause else ""
+        lim_cols = ", ".join(
+            f"{quote_ident(target_alias)}.{quote_ident(c)} AS _c{i}"
+            for i, c in enumerate(slot.col_names)
         )
-        sub = (
-            f"WITH {format_cte_block('_lim', lim_cte)}\n"
-            f"SELECT coalesce(jsonb_agg(_lim._row), '[]'::jsonb) AS _rows\n"
-            f"FROM _lim"
+        lim_cte = f"SELECT {lim_cols}\nFROM {from_sql}{where_line}{order_line}\nLIMIT {lim_ph}"
+        aggs = ", ".join(
+            f"array_agg({include_agg_item(f'_lim._c{i}', t_cols.get(c))}) AS _a{i}"
+            for i, c in enumerate(slot.col_names)
         )
+        sub = f"WITH {format_cte_block('_lim', lim_cte)}\nSELECT {aggs}\nFROM _lim"
     else:
-        sub = (
-            f"SELECT coalesce(jsonb_agg(jsonb_build_array({row_items}){order_line}), '[]'::jsonb) "
-            f"AS _rows\nFROM {from_sql}{where_line}"
+        order_agg = f" ORDER BY {order_clause}" if order_clause else ""
+        aggs = ", ".join(
+            include_agg_select(target_alias, c, t_cols.get(c), order_sql=order_agg, idx=i)
+            for i, c in enumerate(slot.col_names)
         )
+        sub = f"SELECT {aggs}\nFROM {from_sql}{where_line}"
     join_sql = f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(inc_join_alias)}"
-    return join_sql, [f"{quote_ident(inc_join_alias)}._rows"]
+    outer_cols = [f"{quote_ident(inc_join_alias)}._a{i}" for i in range(len(slot.col_names))]
+    return join_sql, outer_cols

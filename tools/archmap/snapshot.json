@@ -3,7 +3,7 @@
     "fan_in": [
       [
         "pgdorm.model",
-        135
+        134
       ],
       [
         "pgdorm.enums",
@@ -553,7 +553,7 @@
       [
         "pgdorm.runtime._primitives",
         "pgdorm.model",
-        16
+        15
       ],
       [
         "pgdorm.runtime._primitives",

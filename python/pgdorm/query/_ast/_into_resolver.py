@@ -414,8 +414,9 @@ def _build_include_slot(
             resolve_field_post(t_cols[k], ann, label=f"{elem_cls.__name__}.{k}")
             for k, ann in resolved_pairs
         )
-    has_array = any(t_cols[c].pg_type.endswith("[]") for c in col_names if c in t_cols)
-    is_jsonb = inc.limit is not None or inc.on_expr is not None or has_array
+    row_wrapped = tuple(
+        i for i, c in enumerate(col_names) if c in t_cols and t_cols[c].pg_type.endswith("[]")
+    )
     return NestedIncludeSlot(
         field_name=field_name,
         alias=inc.alias,
@@ -423,7 +424,7 @@ def _build_include_slot(
         col_indices=(),
         col_names=col_names,
         as_tuple=as_tuple,
-        is_jsonb_rows=is_jsonb,
+        row_wrapped_cols=row_wrapped,
         post_specs=posts,
     )
 

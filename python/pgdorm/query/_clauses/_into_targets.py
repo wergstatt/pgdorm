@@ -345,7 +345,7 @@ class NestedIncludeSlot:
     col_indices: tuple[int, ...]
     col_names: tuple[str, ...]
     as_tuple: bool = False
-    is_jsonb_rows: bool = False
+    row_wrapped_cols: tuple[int, ...] = ()
     post_specs: tuple[FieldPostSpec | None, ...] = ()
 
 

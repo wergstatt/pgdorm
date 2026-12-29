@@ -473,3 +473,51 @@ class ReadParityCardPay(ReadParityPay, variant=ReadParityKindType.CARD):
 
 class ReadParityBankPay(ReadParityPay, variant=ReadParityKindType.BANK):
     iban: pgd.Col[Annotated[str, LowerEmail()]]
+
+
+class IncludeParityParent(pgd.Table, schema="ext"):
+    include_parity_parent_id: pgd.Col[int] = pgd.pk()
+    name: pgd.Col[str]
+
+
+class IncludeParityItem(pgd.Table, schema="ext"):
+    include_parity_item_id: pgd.Col[int] = pgd.pk()
+    include_parity_parent_id: pgd.Col[int] = pgd.fk(IncludeParityParent, on_delete=OnDelete.CASCADE)
+    code: pgd.Col[Annotated[str, LowerEmail()]]
+    prefs: pgd.Col[ProfilePrefs] = jsonb()
+    amount: pgd.Col[Decimal]
+    ratio: pgd.Col[float]
+    stay: pgd.Col[timedelta]
+    cal_span: pgd.Col[Interval]
+    raw_bytes: pgd.Col[bytes]
+    uid: pgd.Col[UUID]
+    host_ip: pgd.Col[IPv4Address]
+    net_cidr: pgd.Col[IPv4Network]
+    on_date: pgd.Col[date]
+    at_time: pgd.Col[time]
+    read_parity_kind_type_id: pgd.Col[ReadParityKindType] = pgd.fk(
+        ReadParityKindType, on_delete=OnDelete.RESTRICT
+    )
+    tags: pgd.Col[list[str]]
+    opt_ints: pgd.Col[list[int] | None] = pgd.col(default=None)
+    fees: pgd.Col[list[Decimal]]
+    stamps: pgd.Col[list[datetime]]
+    uids: pgd.Col[list[UUID]]
+    blobs: pgd.Col[list[bytes]]
+    spans: pgd.Col[list[pgd.types.Range[int]]]
+    pts: pgd.Col[list[Point]]
+    bxs: pgd.Col[list[Box]]
+
+
+class IncludeParityLink(pgd.Table, schema="ext"):
+    include_parity_link_id: pgd.Col[int] = pgd.pk()
+    include_parity_parent_id: pgd.Col[int] = pgd.fk(IncludeParityParent, on_delete=OnDelete.CASCADE)
+    include_parity_item_id: pgd.Col[int] = pgd.fk(IncludeParityItem, on_delete=OnDelete.CASCADE)
+
+
+class IncludeDistinctItem(pgd.Table, schema="ext"):
+    include_distinct_item_id: pgd.Col[int] = pgd.pk()
+    include_parity_parent_id: pgd.Col[int] = pgd.fk(IncludeParityParent, on_delete=OnDelete.CASCADE)
+    amount: pgd.Col[Decimal]
+    tags: pgd.Col[list[str]]
+    opt_ints: pgd.Col[list[int] | None] = pgd.col(default=None)

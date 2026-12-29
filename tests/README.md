@@ -19,7 +19,7 @@ Tests that need PostgreSQL start a throwaway container on their own (pass `--pg=
 | Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
 | :--- | :--- | :---: | :--- | :---: |
 | [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 169 |
-| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 151 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 152 |
 | [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, live `__wire__/` and `__probes__/` SQL included | 4 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 5 |
@@ -67,13 +67,13 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 29 scopes · 151 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 29 scopes · 152 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`analytics/`](./integration/analytics/) | `test_keyset_and_locks`, `test_rollup_and_grouping`, `test_self_join`, `test_windows_and_qualify` | `test_support.dorm`, `test_support.factories` |
 | [`codecs/`](./integration/codecs/) | `test_codec_boundary_invariants`, `test_codec_roundtrip_property`, `test_codecs`, `test_pg18_capability_gating` | `test_support.dorm`, `test_support.factories` |
-| [`crud/`](./integration/crud/) | `test_crud_verbs`, `test_into_include_live`, `test_into_nested_tables_live`, `test_into_projections`, `test_into_pydantic_and_dml`, `test_quickstart`, `test_readonly` | `test_support.dorm`, `test_support.factories` |
+| [`crud/`](./integration/crud/) | `test_crud_verbs`, `test_include_parity_live`, `test_into_include_live`, `test_into_nested_tables_live`, `test_into_projections`, `test_into_pydantic_and_dml`, `test_quickstart`, `test_readonly` | `test_support.dorm`, `test_support.factories`, `test_support.model_fixtures` |
 | [`ddl/`](./integration/ddl/) | `test_ddl_wire_pg18` | `test_support.dorm` |
 | [`docs/`](./integration/docs/) | `test_doc_quickstart_and_library`, `test_field_notes_enums`, `test_field_notes_hydration`, `test_field_notes_uow`, `test_field_notes_wire_json` | `test_support.dorm` |
 | [`features/pg18/`](./integration/features/pg18/) | `test_pg18` | `test_support.dorm`, `test_support.factories`, `test_support.model_fixtures` |
@@ -149,4 +149,4 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (357 test modules across 42 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (358 test modules across 42 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

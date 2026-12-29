@@ -178,15 +178,6 @@ _RANGE_BOUND_PARSERS_BY_OID: dict[int, Callable[[str], object]] = {
     oids.OID_TIMESTAMPTZ: parse_pg_timestamp_text,
 }
 
-RANGE_BOUND_PARSERS_BY_NAME: dict[str, Callable[[str], object]] = {
-    "int4range": int,
-    "int8range": int,
-    "numrange": Decimal,
-    "daterange": parse_pg_date_text,
-    "tsrange": parse_pg_timestamp_text,
-    "tstzrange": parse_pg_timestamp_text,
-}
-
 
 def parse_pg_range_text(raw: str, sub_parser: Callable[[str], object]) -> Range[object] | None:
     """Parse a PostgreSQL range text literal using `sub_parser`, or `None` if malformed."""

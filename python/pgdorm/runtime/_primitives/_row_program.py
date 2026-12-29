@@ -30,7 +30,6 @@ from pgdorm.query._internal import (
 from pgdorm.runtime._primitives._hydrate_jsonb_coerce import (
     HasProcessResult,
     check_column_oid_drift,
-    coerce_jsonb_table_value,
     find_slot_setter,
     require_slot_setter,
 )
@@ -202,42 +201,6 @@ def _ordered_plan_entries(plan: NestedIntoPlan) -> list[tuple[str, _PlanEntry]]:
     )
 
 
-def _extract_jsonb_vals(entry: object, names: tuple[str, ...]) -> list[object]:
-    if isinstance(entry, dict):
-        vals: list[object] = [entry.get(n) for n in names]
-    else:
-        assert isinstance(entry, list)
-        vals = list(entry)
-    if len(vals) < len(names):
-        vals.extend([None] * (len(names) - len(vals)))
-    return vals
-
-
-def _jsonb_rows(cls: type[object], names: tuple[str, ...]) -> Callable[[object], list[object]]:
-    info = TableInfo.try_of(cls)
-    coerce_cols = tuple(
-        None
-        if (c := info.columns.get(n) if info is not None else None) is None
-        or (c.pg_type in ("json", "jsonb") and c.type_decorator)
-        else c
-        for n in names
-    )
-
-    def _rows(raw: object) -> list[object]:
-        if not isinstance(raw, list):
-            return []
-        return [
-            [
-                coerce_jsonb_table_value(v, c)
-                for v, c in zip(_extract_jsonb_vals(entry, names), coerce_cols, strict=True)
-            ]
-            for entry in raw
-            if entry is not None
-        ]
-
-    return _rows
-
-
 class _Gen:
     """Emit the body of `def make(row)`; every target builder returns a Python expression."""
 
@@ -387,15 +350,17 @@ class _Gen:
         if not idx:
             return f"{wrap}()"
         posts = tuple(inc.post_specs) + (None,) * max(0, len(names) - len(inc.post_specs))
-        if not inc.is_jsonb_rows and len(idx) == 1 and not (names and cls is not object):
+        wrapped = set(inc.row_wrapped_cols)
+        if len(idx) == 1 and not (names and cls is not object):
+            src = f"(x[0] for x in v{idx[0]} or ())" if 0 in wrapped else f"v{idx[0]} or ()"
             item = self.field_post("x", posts[0] if posts else None)
-            return f"{wrap}([{item} for x in v{idx[0]} or ()])"
-        rows = (
-            f"{self.bind(_jsonb_rows(cls, names))}(v{idx[0]})"
-            if inc.is_jsonb_rows
-            else f"zip({', '.join(f'v{i} or ()' for i in idx)}, strict=True)"
+            return f"{wrap}([{item} for x in {src}])"
+        cols_expr = ", ".join(
+            f"(x[0] for x in v{i} or ())" if pos in wrapped else f"v{i} or ()"
+            for pos, i in enumerate(idx)
         )
-        if len(names) != len(idx) and not inc.is_jsonb_rows:
+        rows = f"zip({cols_expr}, strict=True)"
+        if len(names) != len(idx):
             return f"{wrap}({rows})"
         batch = None if as_dict else compile_pydantic_list_validator(cls)
         make = self.bind(_compile_child(cls, names, posts, as_dict=as_dict or batch is not None))

@@ -434,7 +434,7 @@ def assign_include_col_indices(
     updated_pairs: list[tuple[IncludeSpec, NestedIncludeSlot]] = []
     by_field: dict[str, NestedIncludeSlot] = {}
     for inc, slot in inc_pairs:
-        width = 1 if slot.is_jsonb_rows else len(slot.col_names)
+        width = len(slot.col_names)
         new_slot = NestedIncludeSlot(
             field_name=slot.field_name,
             alias=slot.alias,
@@ -442,7 +442,7 @@ def assign_include_col_indices(
             col_indices=tuple(range(cursor, cursor + width)),
             col_names=slot.col_names,
             as_tuple=slot.as_tuple,
-            is_jsonb_rows=slot.is_jsonb_rows,
+            row_wrapped_cols=slot.row_wrapped_cols,
             post_specs=slot.post_specs,
         )
         cursor += width

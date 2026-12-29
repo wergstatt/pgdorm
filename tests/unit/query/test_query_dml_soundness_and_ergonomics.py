@@ -175,7 +175,7 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
         booking_id: int
 
     q_inc_unbound = pgd.select(Booking).include(Payment).into(_BookingOnly)
-    assert "jsonb_build_array(" in pgd.compile(q_inc_unbound).sql
+    assert "array_agg(payment.payment_id) AS _a0" in pgd.compile(q_inc_unbound).sql
 
     # Nested optimistic_lock=True table & include() both project system `xmin`
     @dataclass(frozen=True, kw_only=True, slots=True)

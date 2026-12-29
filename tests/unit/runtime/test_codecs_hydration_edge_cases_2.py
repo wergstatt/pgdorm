@@ -3,10 +3,9 @@
 import importlib
 import json
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
-from ipaddress import IPv4Address, IPv4Interface, IPv4Network, IPv6Interface
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -103,7 +102,7 @@ def _make_inc(
     col_indices: tuple[int, ...] = (),
     col_names: tuple[str, ...] = (),
     elem_cls: type[object] = object,
-    is_jsonb_rows: bool = False,
+    row_wrapped_cols: tuple[int, ...] = (),
     post_specs: tuple[Any, ...] = (),
     as_tuple: bool = False,
 ) -> NestedIncludeSlot:
@@ -114,7 +113,7 @@ def _make_inc(
         col_indices=col_indices,
         col_names=col_names,
         as_tuple=as_tuple,
-        is_jsonb_rows=is_jsonb_rows,
+        row_wrapped_cols=row_wrapped_cols,
         post_specs=post_specs,
     )
 
@@ -178,80 +177,19 @@ def test_hydrate_json_default_encoders_and_dict_passthrough() -> None:
     assert json.loads(_hydrate.rows_to_json_bytes([(1, "x")], cols[:2])) == [{"d": 1, "t": "x"}]
 
 
-@pytest.mark.parametrize(
-    ("raw", "col", "expected"),
-    [
-        ("infinity", _FakeCol(pg_type="timestamptz"), PgInfinity.POSITIVE),
-        ("infinity", _FakeCol(pg_type="timestamp with time zone"), PgInfinity.POSITIVE),
-        ("-infinity", _FakeCol(pg_type="timestamp"), PgInfinity.NEGATIVE),
-        ("2026-01-02 03:04:05", _FakeCol(pg_type="timestamp"), datetime(2026, 1, 2, 3, 4, 5)),
-        (
-            "2026-01-02 03:04:05",
-            _FakeCol(pg_type="timestamp without time zone"),
-            datetime(2026, 1, 2, 3, 4, 5),
-        ),
-        ("2026-01-02", _FakeCol(pg_type="date"), date(2026, 1, 2)),
-        ("12:34:56", _FakeCol(pg_type="time"), time(12, 34, 56)),
-        ("12:34:56", _FakeCol(pg_type="time without time zone"), time(12, 34, 56)),
-        ("12.34", _FakeCol(pg_type="decimal"), Decimal("12.34")),
-        ("\\xdead", _FakeCol(pg_type="bytea"), b"\xde\xad"),
-        ("plain", _FakeCol(pg_type="bytea"), "plain"),
-        ("10.0.0.1", _FakeCol(pg_type="inet", py_type=IPv4Interface), IPv4Interface("10.0.0.1/32")),
-        (
-            "2001:db8::1",
-            _FakeCol(pg_type="inet", py_type=IPv6Interface | None),
-            IPv6Interface("2001:db8::1/128"),
-        ),
-        ("10.0.0.1", _FakeCol(pg_type="inet", py_type=IPv4Address), IPv4Address("10.0.0.1")),
-        (123, _FakeCol(pg_type="inet", py_type=IPv4Address), 123),
-        ("10.0.0.0/8", _FakeCol(pg_type="cidr"), IPv4Network("10.0.0.0/8")),
-        ("(1.5, 2.5)", _FakeCol(pg_type="point"), Point(1.5, 2.5)),
-        ("1.5, 2.5", _FakeCol(pg_type="point"), "1.5, 2.5"),
-        ("(1.5, 2.5, 3.5)", _FakeCol(pg_type="point"), "(1.5, 2.5, 3.5)"),
-        ("(3,4),(1,2)", _FakeCol(pg_type="box"), Box(Point(3.0, 4.0), Point(1.0, 2.0))),
-        ("(3,4)", _FakeCol(pg_type="box"), "(3,4)"),
-        ("empty", _FakeCol(pg_type="int4range"), Range(empty=True)),
-        ("bad", _FakeCol(pg_type="int4range"), "bad"),
-        ("[1,)", _FakeCol(pg_type="int4range"), Range(lower=1, upper=None)),
-        (
-            '["2026-01-01 00:00:00","infinity")',
-            _FakeCol(pg_type="tsrange"),
-            Range(lower=datetime(2026, 1, 1, 0, 0), upper=PgInfinity.POSITIVE),
-        ),
-        ("raw_str", _FakeCol(pg_type="jsonb", py_type=_DtoPyd), "raw_str"),
-        (
-            {"a": 1, "b": "x"},
-            _FakeCol(pg_type="jsonb", py_type=_DtoPyd | None),
-            _DtoPyd(a=1, b="x"),
-        ),
-        ({"a": 2, "b": "y"}, _FakeCol(pg_type="jsonb", py_type=_DtoDc), _DtoDc(a=2, b="y")),
-        ("A@B.COM", _FakeCol(pg_type="jsonb", type_decorator=LowerEmail()), "a@b.com"),
-        ({"a": 1}, _FakeCol(pg_type="jsonb", py_type=dict[str, int]), {"a": 1}),
-        ({"a": 1}, _FakeCol(pg_type="json", py_type=dict), {"a": 1}),
-        ("12.34", _FakeCol(pg_type="numeric"), Decimal("12.34")),
-        (7, _FakeCol(pg_type="numeric"), Decimal(7)),
-        (Decimal("9.9"), _FakeCol(pg_type="numeric"), Decimal("9.9")),
-        (5, _FakeCol(pg_type="float8"), 5.0),
-        (
-            "0190a1b2-c3d4-7e5f-8901-23456789abcd",
-            _FakeCol(pg_type="uuid"),
-            UUID("0190a1b2-c3d4-7e5f-8901-23456789abcd"),
-        ),
-        (None, _FakeCol(pg_type="text"), None),
-    ],
-)
-def test_jsonb_coerce_cases(raw: object, col: _FakeCol, expected: object) -> None:
-    assert _jsonb_coerce.coerce_jsonb_table_value(raw, col) == expected
-
-
-def test_jsonb_coerce_identity_and_helpers() -> None:
-    for val, pg_t in (
-        (Point(1.5, 2.5), "point"),
-        (Box(Point(3.0, 4.0), Point(1.0, 2.0)), "box"),
-        (Range(1, 5), "int4range"),
-    ):
-        assert _jsonb_coerce.coerce_jsonb_table_value(val, _FakeCol(pg_type=pg_t)) is val
-    assert _jsonb_coerce._coerce_range("[1,2)", "unknownrange") == "[1,2)"
+def test_text_parse_point_box_and_range_edge_cases() -> None:
+    tp = importlib.import_module("pgdorm.runtime._primitives._pg_text_parse")
+    assert tp.parse_pg_point_text("(1.5, 2.5)") == Point(1.5, 2.5)
+    assert tp.parse_pg_point_text("1.5, 2.5") is None
+    assert tp.parse_pg_point_text("(1.5, 2.5, 3.5)") is None
+    assert tp.parse_pg_box_text("(3,4),(1,2)") == Box(Point(3.0, 4.0), Point(1.0, 2.0))
+    assert tp.parse_pg_box_text("(3,4)") is None
+    assert tp.parse_pg_range_text("empty", int) == Range(empty=True)
+    assert tp.parse_pg_range_text("bad", int) is None
+    assert tp.parse_pg_range_text("[1,)", int) == Range(lower=1, upper=None)
+    assert tp.parse_pg_range_text(
+        '["2026-01-01 00:00:00","infinity")', tp.parse_pg_timestamp_text
+    ) == Range(lower=datetime(2026, 1, 1, 0, 0), upper=PgInfinity.POSITIVE)
 
 
 def test_targets_post_specs_and_model_instantiation() -> None:
@@ -360,34 +298,22 @@ def test_targets_include_slots_jsonb_columnar_and_scalar() -> None:
 
     assert _eval_inc(_make_inc(col_indices=(), as_tuple=False), ()) == []
     assert _eval_inc(_make_inc(col_indices=(), as_tuple=True), ()) == ()
-    inc_j = _make_inc(
-        col_indices=(0,),
+    inc_rw = _make_inc(
+        col_indices=(0, 1),
         col_names=("a", "b"),
         elem_cls=_DtoDc,
-        is_jsonb_rows=True,
+        row_wrapped_cols=(1,),
         post_specs=(None,),
         as_tuple=True,
     )
-    assert _eval_inc(inc_j, ([{"a": 1, "b": "x"}, [2, "y"], None],)) == (
+    assert _eval_inc(inc_rw, ([1, 2], [("x",), ("y",)])) == (
         _DtoDc(a=1, b="x"),
         _DtoDc(a=2, b="y"),
     )
-    assert _eval_inc(inc_j, (None,)) == ()
+    assert _eval_inc(inc_rw, (None, None)) == ()
     assert _eval_inc(
-        _make_inc(col_indices=(0,), col_names=("a", "b"), elem_cls=tuple, is_jsonb_rows=True),
-        ([[1]],),
-    ) == [(1, None)]
-    tbl_items = _eval_inc(
-        _make_inc(
-            col_indices=(0,),
-            col_names=("region_id", "code", "name"),
-            elem_cls=Region,
-            is_jsonb_rows=True,
-        ),
-        ([{"region_id": 1, "code": "EU", "name": "Europe"}],),
-    )
-    assert isinstance(tbl_items[0], Region)
-    assert tbl_items[0].code == "EU"
+        _make_inc(col_indices=(0,), row_wrapped_cols=(0,)), ([([1, 2],), (None,)],)
+    ) == [[1, 2], None]
     inc_ce = _make_inc(col_indices=(0, 1), col_names=("a", "b"), elem_cls=_DtoDc)
     assert _eval_inc(inc_ce, (None, None)) == []
     assert _eval_inc(inc_ce, ([1], ["x"])) == [_DtoDc(a=1, b="x")]
