@@ -172,10 +172,11 @@ async def test_cli_status_reports_pending_and_checksum_mismatch(
 
     app_file = tmp_path / "status_app.py"
     app_file.write_text(
+        "from pathlib import Path\n"
         "import pgdorm as pgd\n"
         "import pgdorm.migrate as pgdm\n"
         "from tests.test_support.dorm import Region\n"
-        f"APP = pgdm.MigrationApp(pgd.Registry(Region), migrations_dir={str(mig_dir)!r})\n",
+        f"APP = pgdm.MigrationApp(pgd.Registry(Region), migrations_dir=Path({str(mig_dir)!r}))\n",
         encoding="utf-8",
     )
     sys.path.insert(0, str(tmp_path))

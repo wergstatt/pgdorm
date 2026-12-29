@@ -288,11 +288,12 @@ async def test_upgrade_to_version_cli(pg_db: TestDB, tmp_path: Path) -> None:
         (mig_dir / f"{m.slug}.py").write_text(pgdm.render_python_migration(plan), encoding="utf-8")
     app_file = tmp_path / "to_app.py"
     app_file.write_text(
+        "from pathlib import Path\n"
         "import pgdorm as pgd\n"
         "import pgdorm.migrate as pgdm\n"
         "from tests.test_support.dorm import Dormitory, Region\n"
         "REG = pgd.Registry(Region, Dormitory)\n"
-        f"APP = pgdm.MigrationApp(REG, migrations_dir={str(mig_dir)!r})\n",
+        f"APP = pgdm.MigrationApp(REG, migrations_dir=Path({str(mig_dir)!r}))\n",
         encoding="utf-8",
     )
     sys.path.insert(0, str(tmp_path))
