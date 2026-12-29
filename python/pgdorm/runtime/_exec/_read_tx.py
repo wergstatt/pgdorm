@@ -5,13 +5,14 @@ from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from typing import overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
+from pgdorm.model import BoundCol, Col, Expr, ExprBase, Setting, Table
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery, ReadQuery, Select, select_expr
 from pgdorm.query._internal import CompiledDdl, compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
     compiled_to_wire,
     ddl_to_wire,
+    make_set_config_stmt,
     make_set_configs_stmt,
 )
 from pgdorm.runtime._exec._exec_helpers import (
@@ -44,6 +45,7 @@ from pgdorm.runtime._primitives import (
     PgKeyValue,
     PgWireError,
     PoolEngine,
+    TransactionTimeoutError,
     TxOptions,
     WireStmt,
     WireStmtResult,
@@ -69,6 +71,7 @@ class ReadTransaction:
         "_begun",
         "_committed",
         "_conn_opt",
+        "_deadline",
         "_engine",
         "_local_settings",
         "_on_commit_cbs",
@@ -91,6 +94,7 @@ class ReadTransaction:
         pool_mode: PoolMode = PoolMode.SESSION,
         options: TxOptions | None = None,
         local_settings: list[tuple[str, str]] | None = None,
+        deadline: float | None = None,
     ) -> None:
         self._engine = engine
         self._conn_opt: PgConnection | None = conn
@@ -98,6 +102,7 @@ class ReadTransaction:
         self._pool_mode = pool_mode
         self._options = options or TxOptions()
         self._local_settings = list(local_settings) if local_settings is not None else []
+        self._deadline = deadline
         self._begun = False
         self._committed = False
         self._rolled_back = False
@@ -152,15 +157,64 @@ class ReadTransaction:
         st, self._active_stream = self._active_stream, None
         await close_active_stream(st)
 
-    async def _exec_raw(self, stmts: list[WireStmt]) -> list[WireStmtResult]:
+    def _remaining_timeout(self) -> float | None:
+        if self._deadline is None:
+            return None
+        remaining = self._deadline - asyncio.get_running_loop().time()
+        if remaining <= 0.0:
+            self._aborted = True
+            raise TransactionTimeoutError(
+                f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
+            )
+        return remaining
+
+    async def _exec_raw(
+        self, stmts: list[WireStmt], *, enforce_deadline: bool = True
+    ) -> list[WireStmtResult]:
+        rem = self._remaining_timeout() if enforce_deadline else None
         try:
-            return await self._conn.execute_batch(stmts, on_flush=self._engine.record_flush)
+            coro = self._conn.execute_batch(stmts, on_flush=self._engine.record_flush)
+            if rem is not None:
+                return await asyncio.wait_for(coro, timeout=rem)
+            return await coro
+        except TimeoutError as exc:
+            self._aborted = True
+            self._conn.poisoned = True
+            raise TransactionTimeoutError(
+                f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
+            ) from exc
         except asyncio.CancelledError:
             self._aborted = True
             self._conn.poisoned = True
             raise
         except BaseException as exc:
             raise translate_wire_error(exc) from exc
+
+    @overload
+    async def set_local[T](self, key: Setting[T], value: T) -> None: ...
+
+    @overload
+    async def set_local(self, key: str, value: str) -> None: ...
+
+    async def set_local(self, key: Setting[object] | str, value: object) -> None:
+        """Set a transaction-local PostgreSQL GUC (`set_config(name, val, true)`)."""
+        self._require_open()
+        if isinstance(key, Setting):
+            guc_name, guc_val = key.name, key.encode(value)
+        elif isinstance(key, str):
+            if not isinstance(value, str):
+                raise TypeError(
+                    f"String set_local({key!r}, ...) expects str, got {type(value).__name__}"
+                )
+            guc_name, guc_val = key, value
+        else:
+            raise TypeError(f"set_local() key must be str or Setting, got {type(key).__name__}")
+        if guc_name.lower() == "role":
+            raise ValueError(
+                "Cannot change 'role' via set_local(); pass role=pg.Role(...) to transaction()."
+            )
+        await self._drain_active_stream()
+        await self._ensure_begun_and_exec([make_set_config_stmt(guc_name, guc_val)])
 
     async def _ensure_begun_and_exec(self, stmts: list[WireStmt]) -> list[WireStmtResult]:
         batch: list[WireStmt] = []
@@ -186,12 +240,13 @@ class ReadTransaction:
         self._require_open()
         await self._drain_active_stream()
         if is_sql_cov_active():
+            rem = self._remaining_timeout()
             pre_stmts: list[WireStmt] = []
             if not self._begun:
                 pre_stmts = self._build_begin_prefix()
                 self._begun = True
             try:
-                return await run_probed_in_tx(
+                coro = run_probed_in_tx(
                     self._conn,
                     self._engine,
                     stmt,
@@ -201,6 +256,13 @@ class ReadTransaction:
                     pre_stmts=pre_stmts,
                     client_json=client_json,
                 )
+                return await (asyncio.wait_for(coro, timeout=rem) if rem is not None else coro)
+            except TimeoutError as exc:
+                self._aborted = True
+                self._conn.poisoned = True
+                raise TransactionTimeoutError(
+                    f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
+                ) from exc
             except asyncio.CancelledError:
                 self._aborted = True
                 self._conn.poisoned = True

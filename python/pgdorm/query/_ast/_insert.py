@@ -11,6 +11,7 @@ from pgdorm.model import (
     BoolPredicate,
     ColBase,
     Create,
+    ExprBase,
     QueryBuildError,
     Table,
     UnsetType,
@@ -23,6 +24,7 @@ from pgdorm.query._ast._dml import (
 from pgdorm.query._ast._insert_helpers import (
     OnConflictSpec,
     build_on_conflict_update,
+    coerce_conflict_target_where,
     normalize_conflict_targets,
     validate_by_name_source_obj,
     validate_from_select_cols,
@@ -278,18 +280,32 @@ class Insert[T](_ReturningMixin, Executable[T]):
             unprobeable_ack_reason=self.unprobeable_ack_reason,
         )
 
-    def on_conflict_do_nothing(self, *targets: ColBase) -> Self:
-        target_names = normalize_conflict_targets(self.table, targets)
-        return replace(self, on_conflict=OnConflictSpec(kind="nothing", target_cols=target_names))
+    def on_conflict_do_nothing(
+        self,
+        *targets: ColBase | ExprBase,
+        target_where: BoolPredicate | None = None,
+    ) -> Self:
+        target_names, target_items = normalize_conflict_targets(self.table, targets)
+        tw = coerce_conflict_target_where(targets, target_where)
+        return replace(
+            self,
+            on_conflict=OnConflictSpec(
+                kind="nothing",
+                target_cols=target_names,
+                target_items=target_items,
+                target_where=tw,
+            ),
+        )
 
     def on_conflict_do_update(
         self,
-        *targets: ColBase,
+        *targets: ColBase | ExprBase,
         update_cols: Sequence[ColBase] = (),
         assignments: Assign[T] | Sequence[Assign[T]] = (),
         by_name: bool = False,
         exclude: Sequence[ColBase | str] | None = None,
         where: BoolPredicate | None = None,
+        target_where: BoolPredicate | None = None,
         **kwargs: object,
     ) -> Self:
         spec = build_on_conflict_update(
@@ -302,17 +318,30 @@ class Insert[T](_ReturningMixin, Executable[T]):
             where=where,
             kwargs=kwargs,
         )
-        return replace(self, on_conflict=spec)
+        tw = coerce_conflict_target_where(targets, target_where)
+        return replace(self, on_conflict=replace(spec, target_where=tw))
 
-    def on_conflict_do_select(self, *targets: ColBase, for_lock: RowLockMode | None = None) -> Self:
+    def on_conflict_do_select(
+        self,
+        *targets: ColBase | ExprBase,
+        for_lock: RowLockMode | None = None,
+        target_where: BoolPredicate | None = None,
+    ) -> Self:
         if not targets:
             raise QueryBuildError("on_conflict_do_select() requires at least one conflict target")
         if for_lock is not None and not isinstance(for_lock, RowLockMode):
             raise TypeError(f"for_lock expects a RowLockMode enum, got {type(for_lock).__name__}")
-        target_names = normalize_conflict_targets(self.table, targets)
+        target_names, target_items = normalize_conflict_targets(self.table, targets)
+        tw = coerce_conflict_target_where(targets, target_where)
         return replace(
             self,
-            on_conflict=OnConflictSpec(kind="select", target_cols=target_names, for_lock=for_lock),
+            on_conflict=OnConflictSpec(
+                kind="select",
+                target_cols=target_names,
+                target_items=target_items,
+                target_where=tw,
+                for_lock=for_lock,
+            ),
         )
 
     def tag(self, op_tag: str) -> Self:
@@ -358,18 +387,32 @@ class InsertMany[T](_ReturningMixin, Executable[T]):
     def _on_conflict(self) -> OnConflictSpec | None:
         return self.on_conflict
 
-    def on_conflict_do_nothing(self, *targets: ColBase) -> InsertMany[T]:
-        target_names = normalize_conflict_targets(self.table, targets)
-        return replace(self, on_conflict=OnConflictSpec(kind="nothing", target_cols=target_names))
+    def on_conflict_do_nothing(
+        self,
+        *targets: ColBase | ExprBase,
+        target_where: BoolPredicate | None = None,
+    ) -> InsertMany[T]:
+        target_names, target_items = normalize_conflict_targets(self.table, targets)
+        tw = coerce_conflict_target_where(targets, target_where)
+        return replace(
+            self,
+            on_conflict=OnConflictSpec(
+                kind="nothing",
+                target_cols=target_names,
+                target_items=target_items,
+                target_where=tw,
+            ),
+        )
 
     def on_conflict_do_update(
         self,
-        *targets: ColBase,
+        *targets: ColBase | ExprBase,
         update_cols: Sequence[ColBase] = (),
         assignments: Assign[T] | Sequence[Assign[T]] = (),
         by_name: bool = False,
         exclude: Sequence[ColBase | str] | None = None,
         where: BoolPredicate | None = None,
+        target_where: BoolPredicate | None = None,
         **kwargs: object,
     ) -> InsertMany[T]:
         if by_name:
@@ -384,19 +427,30 @@ class InsertMany[T](_ReturningMixin, Executable[T]):
             where=where,
             kwargs=kwargs,
         )
-        return replace(self, on_conflict=spec)
+        tw = coerce_conflict_target_where(targets, target_where)
+        return replace(self, on_conflict=replace(spec, target_where=tw))
 
     def on_conflict_do_select(
-        self, *targets: ColBase, for_lock: RowLockMode | None = None
+        self,
+        *targets: ColBase | ExprBase,
+        for_lock: RowLockMode | None = None,
+        target_where: BoolPredicate | None = None,
     ) -> InsertMany[T]:
         if not targets:
             raise QueryBuildError("on_conflict_do_select() requires at least one conflict target")
         if for_lock is not None and not isinstance(for_lock, RowLockMode):
             raise TypeError(f"for_lock expects a RowLockMode enum, got {type(for_lock).__name__}")
-        target_names = normalize_conflict_targets(self.table, targets)
+        target_names, target_items = normalize_conflict_targets(self.table, targets)
+        tw = coerce_conflict_target_where(targets, target_where)
         return replace(
             self,
-            on_conflict=OnConflictSpec(kind="select", target_cols=target_names, for_lock=for_lock),
+            on_conflict=OnConflictSpec(
+                kind="select",
+                target_cols=target_names,
+                target_items=target_items,
+                target_where=tw,
+                for_lock=for_lock,
+            ),
         )
 
     def tag(self, op_tag: str) -> InsertMany[T]:

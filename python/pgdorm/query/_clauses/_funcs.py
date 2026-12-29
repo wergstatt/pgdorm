@@ -180,14 +180,39 @@ def max[T](
     return Expr(_wrap_filter(node, filter), pg_type=_expr_pg_type(expr))
 
 
+def _wrap_default(node: ExprNode, default: object, *, pg_type: str) -> ExprNode:
+    if default is None:
+        return node
+    return FuncNode(name="coalesce", args=(node, _to_node(default, pg_type=pg_type)))
+
+
+@overload
 def array_agg[T](
     expr: Expr[T],
     *,
     distinct: bool = False,
     order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
     filter: BoolPredicate | None = None,
-) -> Expr[list[T] | None]:
-    """SQL `array_agg([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
+    default: None = None,
+) -> Expr[list[T] | None]: ...
+@overload
+def array_agg[T](
+    expr: Expr[T],
+    *,
+    distinct: bool = False,
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    filter: BoolPredicate | None = None,
+    default: Sequence[T] | Expr[list[T]] | ParamRef[Sequence[T]],
+) -> Expr[list[T]]: ...
+def array_agg[T](
+    expr: Expr[T],
+    *,
+    distinct: bool = False,
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    filter: BoolPredicate | None = None,
+    default: object = None,
+) -> Expr[list[T]] | Expr[list[T] | None]:
+    """SQL `array_agg([DISTINCT] expr [ORDER BY ...]) [FILTER]`, optional `COALESCE`."""
     elem_t = _expr_pg_type(expr) or "text"
     arr_t = elem_t if elem_t.endswith("[]") else f"{elem_t}[]"
     node = FuncNode(
@@ -197,9 +222,10 @@ def array_agg[T](
         order_by=_normalize_order_specs(order_by),
         is_aggregate=True,
     )
-    return Expr(_wrap_filter(node, filter), pg_type=arr_t)
+    return Expr(_wrap_default(_wrap_filter(node, filter), default, pg_type=arr_t), pg_type=arr_t)
 
 
+@overload
 def string_agg(
     expr: Expr[str] | Expr[str | None],
     delimiter: str | Expr[str] | ParamRef[str] | UntypedParamRef,
@@ -207,8 +233,28 @@ def string_agg(
     distinct: bool = False,
     order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
     filter: BoolPredicate | None = None,
-) -> Expr[str | None]:
-    """SQL `string_agg([DISTINCT] expr, delimiter [ORDER BY ...]) [FILTER (WHERE ...)]`."""
+    default: None = None,
+) -> Expr[str | None]: ...
+@overload
+def string_agg(
+    expr: Expr[str] | Expr[str | None],
+    delimiter: str | Expr[str] | ParamRef[str] | UntypedParamRef,
+    *,
+    distinct: bool = False,
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    filter: BoolPredicate | None = None,
+    default: str | Expr[str] | ParamRef[str],
+) -> Expr[str]: ...
+def string_agg(
+    expr: Expr[str] | Expr[str | None],
+    delimiter: str | Expr[str] | ParamRef[str] | UntypedParamRef,
+    *,
+    distinct: bool = False,
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    filter: BoolPredicate | None = None,
+    default: object = None,
+) -> Expr[str] | Expr[str | None]:
+    """SQL `string_agg([DISTINCT] expr, delimiter [ORDER BY ...]) [FILTER]`, optional `COALESCE`."""
     delim_node = _to_node(delimiter, pg_type="text")
     node = FuncNode(
         name="string_agg",
@@ -217,17 +263,36 @@ def string_agg(
         order_by=_normalize_order_specs(order_by),
         is_aggregate=True,
     )
-    return Expr(_wrap_filter(node, filter), pg_type="text")
+    return Expr(_wrap_default(_wrap_filter(node, filter), default, pg_type="text"), pg_type="text")
 
 
+@overload
 def jsonb_agg(
     expr: ExprBase,
     *,
     distinct: bool = False,
     order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
     filter: BoolPredicate | None = None,
-) -> Expr[list[object] | None]:
-    """SQL `jsonb_agg([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
+    default: None = None,
+) -> Expr[list[object] | None]: ...
+@overload
+def jsonb_agg(
+    expr: ExprBase,
+    *,
+    distinct: bool = False,
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    filter: BoolPredicate | None = None,
+    default: Sequence[object] | Expr[list[object]] | ParamRef[Sequence[object]],
+) -> Expr[list[object]]: ...
+def jsonb_agg(
+    expr: ExprBase,
+    *,
+    distinct: bool = False,
+    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    filter: BoolPredicate | None = None,
+    default: object = None,
+) -> Expr[list[object]] | Expr[list[object] | None]:
+    """SQL `jsonb_agg([DISTINCT] expr [ORDER BY ...]) [FILTER]`, optional `COALESCE`."""
     node = FuncNode(
         name="jsonb_agg",
         args=(expr.node,),
@@ -235,7 +300,9 @@ def jsonb_agg(
         order_by=_normalize_order_specs(order_by),
         is_aggregate=True,
     )
-    return Expr(_wrap_filter(node, filter), pg_type="jsonb")
+    return Expr(
+        _wrap_default(_wrap_filter(node, filter), default, pg_type="jsonb"), pg_type="jsonb"
+    )
 
 
 def bool_and(

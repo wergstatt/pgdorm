@@ -431,6 +431,10 @@ class WireTimeoutError(WireTransportError, TimeoutError):
     """Raised when a wire operation exceeds its deadline."""
 
 
+class TransactionTimeoutError(WireTimeoutError):
+    """Raised when a transaction exceeds its client-side `TxOptions.timeout` deadline."""
+
+
 class PoolTimeoutError(PgdormError, TimeoutError):
     """Raised when acquiring a connection from the pool exceeds acquire_timeout."""
 

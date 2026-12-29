@@ -145,6 +145,7 @@ class TxOptions:
     statement_timeout: timedelta | None = None
     lock_timeout: timedelta | None = None
     idle_in_transaction_session_timeout: timedelta | None = None
+    timeout: timedelta | None = None
 
     def __post_init__(self) -> None:
         validate_positive_int(self.max_savepoints, "max_savepoints", min_val=0)
@@ -160,6 +161,7 @@ class TxOptions:
             ("statement_timeout", self.statement_timeout),
             ("lock_timeout", self.lock_timeout),
             ("idle_in_transaction_session_timeout", self.idle_in_transaction_session_timeout),
+            ("timeout", self.timeout),
         ):
             if val is not None:
                 if not isinstance(val, timedelta):

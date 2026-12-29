@@ -1,5 +1,6 @@
 """Transaction local_settings, role scoping, and TxOptions resolution."""
 
+import asyncio
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -15,6 +16,7 @@ from pgdorm.runtime._primitives import (
     LocalSettings,
     PgErrorFields,
     PoolEngine,
+    TransactionTimeoutError,
     TxOptions,
     WireStmt,
     pg_error_from_fields,
@@ -191,6 +193,7 @@ def prepare_scoped_tx_options(
         deferrable=base.deferrable,
         local_settings=_ScopedSettingsView(entries=tuple(merged_map.items())),
         max_savepoints=base.max_savepoints,
+        timeout=base.timeout,
     )
 
 
@@ -201,7 +204,7 @@ async def _rollback_tx_on_exit(tx: ReadTransaction, *, unwinding: bool) -> None:
     if not tx._begun or tx._conn.is_closed or tx._conn.poisoned:
         return
     try:
-        await tx._exec_raw([WireStmt(sql="ROLLBACK", cacheable=False)])
+        await tx._exec_raw([WireStmt(sql="ROLLBACK", cacheable=False)], enforce_deadline=False)
     except BaseException:
         tx._conn.poisoned = True
         if not unwinding:
@@ -213,6 +216,9 @@ async def _commit_tx_on_exit(tx: ReadTransaction) -> None:
         return
     try:
         await tx._exec_raw([WireStmt(sql="COMMIT")])
+    except TransactionTimeoutError:
+        tx._aborted = True
+        raise
     except BaseException as exc:  # noqa: BLE001 — abort tx & promote COMMIT wire drops
         tx._aborted = True
         reraise_commit_error(exc)
@@ -250,6 +256,11 @@ class _TxContext[TxT: ReadTransaction]:
 
     async def __aenter__(self) -> TxT:
         conn = await self._engine.acquire()
+        deadline = (
+            asyncio.get_running_loop().time() + self._options.timeout.total_seconds()
+            if self._options.timeout is not None
+            else None
+        )
         tx = self._tx_cls(
             self._engine,
             conn,
@@ -257,6 +268,7 @@ class _TxContext[TxT: ReadTransaction]:
             pool_mode=self._pool_mode,
             options=self._options,
             local_settings=self._local_settings,
+            deadline=deadline,
         )
         self._tx = tx
         return cast(TxT, tx)  # typing-boundary: _tx_cls is type[TxT] bound to ReadTransaction
@@ -292,6 +304,13 @@ class _TxContext[TxT: ReadTransaction]:
                             "transaction block"
                         ),
                     )
+                )
+            if tx._deadline is not None and (
+                tx._deadline - asyncio.get_running_loop().time() <= 0.0
+            ):
+                await _rollback_tx_on_exit(tx, unwinding=True)
+                raise TransactionTimeoutError(
+                    f"Transaction exceeded wall-clock timeout ({tx._options.timeout})"
                 )
             await _commit_tx_on_exit(tx)
             await tx._finish_fused_commit()

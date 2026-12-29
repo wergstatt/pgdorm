@@ -10,6 +10,7 @@ from pgdorm.model import (
     Assign,
     BoolPredicate,
     ColBase,
+    ColNode,
     Create,
     ExprBase,
     ParamRef,
@@ -27,10 +28,11 @@ from pgdorm.query._clauses import excluded
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class OnConflictSpec:
-    """`ON CONFLICT (...) DO NOTHING | DO UPDATE SET ... | DO SELECT [FOR ...]` specification."""
+    """`ON CONFLICT (...) [WHERE ...] DO NOTHING | DO UPDATE SET ... | DO SELECT [FOR ...]`."""
 
     kind: str  # "nothing" | "update" | "select"
     target_cols: tuple[str, ...] = ()
+    target_items: tuple[str | ExprBase, ...] = ()
     target_where: ExprBase | None = None
     update_assignments: tuple[tuple[str, object], ...] = ()
     update_by_name: bool = False
@@ -39,22 +41,63 @@ class OnConflictSpec:
     for_lock: RowLockMode | None = None
 
 
-def normalize_conflict_targets(table: type[Table], targets: Sequence[object]) -> tuple[str, ...]:
+def _validate_conflict_expr(table: type[Table], expr: ExprBase) -> None:
+    if expr.contains_aggregate() or expr.contains_window():
+        raise QueryBuildError("on_conflict expression target cannot contain aggregates or windows")
+    if expr._subqueries:
+        raise QueryBuildError("on_conflict expression target cannot contain subqueries")
     t_cols = table.__pg_meta__.columns
-    names: list[str] = []
-    for item in targets:
-        if not isinstance(item, ColBase):
+    t_name = table.__pg_meta__.table
+    stack = [expr.node]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, ColNode) and (
+            (cur.table is not None and cur.table != t_name) or cur.name not in t_cols
+        ):
             raise QueryBuildError(
-                f"on_conflict target must be a Table column, got {type(item).__name__}"
+                f"on_conflict expression references unknown column '{cur.name}' on {table.__name__}"
             )
-        if item.owner is not None and not issubclass(table, item.owner):
-            raise QueryBuildError(f"Column '{item.name}' does not belong to {table.__name__}")
-        if item.name not in t_cols:
-            raise QueryBuildError(f"Unknown column '{item.name}' on {table.__name__}")
-        if item.name in names:
-            raise QueryBuildError(f"Duplicate conflict target column '{item.name}'")
-        names.append(item.name)
-    return tuple(names)
+        stack.extend(cur.children())
+
+
+def normalize_conflict_targets(
+    table: type[Table], targets: Sequence[object]
+) -> tuple[tuple[str, ...], tuple[str | ExprBase, ...]]:
+    t_cols = table.__pg_meta__.columns
+    col_names: list[str] = []
+    items: list[str | ExprBase] = []
+    seen_expr_nodes: list[object] = []
+    for item in targets:
+        if isinstance(item, ColBase):
+            if item.owner is not None and not issubclass(table, item.owner):
+                raise QueryBuildError(f"Column '{item.name}' does not belong to {table.__name__}")
+            if item.name not in t_cols:
+                raise QueryBuildError(f"Unknown column '{item.name}' on {table.__name__}")
+            if item.name in col_names:
+                raise QueryBuildError(f"Duplicate conflict target column '{item.name}'")
+            col_names.append(item.name)
+            items.append(item.name)
+        elif isinstance(item, ExprBase):
+            _validate_conflict_expr(table, item)
+            if item.node in seen_expr_nodes:
+                raise QueryBuildError("Duplicate conflict target expression")
+            seen_expr_nodes.append(item.node)
+            items.append(item)
+        else:
+            raise QueryBuildError(
+                f"on_conflict target must be a Table column or Expr, got {type(item).__name__}"
+            )
+    return tuple(col_names), tuple(items)
+
+
+def coerce_conflict_target_where(
+    targets: Sequence[object], target_where: BoolPredicate | None
+) -> ExprBase | None:
+    if target_where is None:
+        return None
+    if not targets:
+        raise QueryBuildError("on_conflict(target_where=...) requires at least one conflict target")
+    return coerce_bool_predicate(target_where, context="on_conflict(target_where=...)")
 
 
 def collect_oc_update_cols(
@@ -116,7 +159,7 @@ def build_on_conflict_update[A](
 ) -> OnConflictSpec:
     if not targets:
         raise QueryBuildError("on_conflict_do_update() requires at least one conflict target")
-    target_names = normalize_conflict_targets(table, targets)
+    target_names, target_items = normalize_conflict_targets(table, targets)
     excl_names = _normalize_exclude(exclude, by_name=by_name)
     t_cols = table.__pg_meta__.columns
     for ex in excl_names:
@@ -134,6 +177,7 @@ def build_on_conflict_update[A](
     return OnConflictSpec(
         kind="update",
         target_cols=target_names,
+        target_items=target_items,
         update_assignments=tuple(pairs),
         update_by_name=by_name,
         update_exclude=excl_names,

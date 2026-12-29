@@ -337,6 +337,8 @@ def _emit_on_conflict_part(
     oc = stmt.on_conflict
     if oc is None:
         return
+    if any(isinstance(it, ExprBase) for it in oc.target_items) or oc.target_where is not None:
+        return
     valid_sets = [
         (cs, nnd)
         for cs, nnd in _target_conflict_cols(stmt.table, oc.target_cols)

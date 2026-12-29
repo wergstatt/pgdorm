@@ -59,6 +59,25 @@ def _build_oc_assign_map(
     return assign_map
 
 
+def _render_conflict_arbiter(writer: SqlWriter, oc: OnConflictSpec) -> str:
+    items = oc.target_items or oc.target_cols
+    if not items:
+        return ""
+    prev_qual = writer.qualify_cols
+    writer.qualify_cols = False
+    try:
+        rendered = [
+            quote_ident(it) if isinstance(it, str) else f"({writer.render_expr(it)})"
+            for it in items
+        ]
+        target_sql = f" ({', '.join(rendered)})"
+        if oc.target_where is not None:
+            target_sql += f" WHERE {writer.render_expr(oc.target_where)}"
+        return target_sql
+    finally:
+        writer.qualify_cols = prev_qual
+
+
 def _render_on_conflict(
     writer: SqlWriter,
     table: type[Table],
@@ -68,7 +87,7 @@ def _render_on_conflict(
 ) -> str:
     if oc is None:
         return ""
-    target_sql = f" ({', '.join(quote_ident(c) for c in oc.target_cols)})" if oc.target_cols else ""
+    target_sql = _render_conflict_arbiter(writer, oc)
     if oc.kind == "nothing":
         return f"\nON CONFLICT{target_sql} DO NOTHING"
     if oc.kind == "select":
