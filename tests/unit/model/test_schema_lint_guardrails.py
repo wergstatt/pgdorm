@@ -147,3 +147,122 @@ def test_slotted_method_mixin_protocol_and_generic_keep_working() -> None:
     with pytest.raises(AttributeError):
         row.nmae = "x"  # ty: ignore[unresolved-attribute]
 
+
+def test_63_byte_identifier_limit_accepted_at_63_and_rejected_at_64() -> None:
+    from tests.test_support.model_schema_fixtures import (
+        MaxLenBoundaryTable,
+        ReadOnlyUtf8Boundary,
+    )
+
+    assert len(("a" * 63).encode("utf-8")) == 63
+    assert len(("ä" * 31 + "x").encode("utf-8")) == 63
+    assert ("a" * 63) in MaxLenBoundaryTable.__pg_columns__
+    assert ("ä" * 31 + "x") in ReadOnlyUtf8Boundary.__pg_columns__
+
+    # 64-byte ASCII column on managed table
+    col64 = "c" * 64
+    with pytest.raises(SchemaLintError, match=rf"Over64Col.*{col64}.*63-byte"):
+        type(
+            "Over64Col",
+            (pgd.Table,),
+            {
+                "__annotations__": {"over64_col_id": pgd.Col[int], col64: pgd.Col[str]},
+                "over64_col_id": pgd.pk(),
+            },
+            schema="app",
+        )
+
+    # 64-byte column on read_only=True table (ASCII and 2-byte UTF-8 letters)
+    with pytest.raises(SchemaLintError, match=r"Over64Ro.*63-byte"):
+        type(
+            "Over64Ro",
+            (pgd.Table,),
+            {
+                "__annotations__": {"over64_ro_id": pgd.Col[int], "r" * 66: pgd.Col[str]},
+                "over64_ro_id": pgd.pk(),
+            },
+            schema="ext",
+            read_only=True,
+        )
+
+    utf8_64 = "ä" * 32  # 32 chars, 64 UTF-8 bytes
+    assert len(utf8_64) == 32
+    assert len(utf8_64.encode("utf-8")) == 64
+    with pytest.raises(SchemaLintError, match=rf"Over64Utf8Ro.*{utf8_64}.*64 bytes.*63-byte"):
+        type(
+            "Over64Utf8Ro",
+            (pgd.Table,),
+            {
+                "__annotations__": {"over64_utf8_ro_id": pgd.Col[int], utf8_64: pgd.Col[str]},
+                "over64_utf8_ro_id": pgd.pk(),
+            },
+            schema="ext",
+            read_only=True,
+        )
+
+    # 64-byte table name (managed and read_only)
+    long_cls = "A" + "b" * 63
+    with pytest.raises(SchemaLintError, match=r"table name.*64 bytes.*63-byte"):
+        type(
+            long_cls,
+            (pgd.Table,),
+            {"__annotations__": {"id": pgd.Col[int]}, "id": pgd.pk()},
+            schema="ext",
+            read_only=True,
+        )
+
+    # 64-byte explicit constraint name and index name (ASCII and 2-byte UTF-8)
+    with pytest.raises(SchemaLintError, match=r"LongConName.*constraint name.*64 bytes.*63-byte"):
+
+        class LongConName(pgd.Table, schema="app"):
+            long_con_name_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str]
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Unique(cls.code, name="u" * 64),)
+
+    with pytest.raises(SchemaLintError, match=r"LongIdxName.*index name.*64 bytes.*63-byte"):
+
+        class LongIdxName(pgd.Table, schema="app"):
+            long_idx_name_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str]
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Index(cls.code, name="ä" * 32),)
+
+    # TypeTable > 63-byte name / PK column name
+    with pytest.raises(SchemaLintError, match=r"63-byte"):
+
+        class VeryLongLongLongLongLongLongLongLongLongLongLongLongLongLongType(
+            pgd.TypeTable, schema="app"
+        ):
+            A = 1
+
+
+def test_duplicate_unique_rules_rejected() -> None:
+    with pytest.raises(SchemaLintError, match=r"DupInlineUnique\.code.*duplicate unique rule"):
+
+        class DupInlineUnique(pgd.Table, schema="app"):
+            dup_inline_unique_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str | None] = pgd.col(unique=pgd.enums.UniqueNulls.DISTINCT)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (pgd.Unique(cls.code, nulls=pgd.enums.UniqueNulls.NOT_DISTINCT),)
+
+    with pytest.raises(SchemaLintError, match=r"DupTableUnique.*duplicate `pgd\.Unique\(code\)`"):
+
+        class DupTableUnique(pgd.Table, schema="app"):
+            dup_table_unique_id: pgd.Col[int] = pgd.pk()
+            code: pgd.Col[str | None]
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return (
+                    pgd.Unique(cls.code, nulls=pgd.enums.UniqueNulls.DISTINCT),
+                    pgd.Unique(cls.code, nulls=pgd.enums.UniqueNulls.NOT_DISTINCT),
+                )
+
+

@@ -30,6 +30,7 @@ from pgdorm.model._rules import (
     try_table_info,
 )
 from pgdorm.model._schema._meta_build import extract_own_annotations
+from pgdorm.model._schema._table_build import validate_ident_byte_len
 
 
 class TypeTableAlias:
@@ -301,6 +302,25 @@ class TypeTableMeta(EnumType):
 
         tbl_name = to_snake_case(cls_name)
         pk_name = f"{tbl_name}_id"
+        validate_ident_byte_len(
+            cls_name,
+            "table name",
+            tbl_name,
+            fix=f"shorten class name '{cls_name}' so its snake_case table name fits in 63 bytes",
+        )
+        validate_ident_byte_len(
+            cls_name,
+            "column name",
+            pk_name,
+            fix=f"shorten class name '{cls_name}' so primary key '{pk_name}' fits in 63 bytes",
+        )
+        assert eff_schema is not None
+        validate_ident_byte_len(
+            cls_name,
+            "schema name",
+            eff_schema,
+            fix="shorten the schema name to at most 63 UTF-8 bytes",
+        )
         pk_col: Col[int] = Col(
             name=pk_name,
             resolved=ResolvedType(

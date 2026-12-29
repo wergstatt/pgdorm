@@ -42,7 +42,9 @@ from pgdorm.model._schema._table_build import (
     resolve_discriminator_info,
     resolve_generated_columns,
     resolve_preserved_constraints,
+    validate_ident_byte_len,
     validate_primary_key_rules,
+    validate_resolved_constraints_and_uniques,
 )
 
 _TABLE_KNOWN_KWARGS = frozenset(
@@ -345,6 +347,12 @@ def _validate_concrete_table_ident(
     read_only: bool,
 ) -> tuple[str | None, str]:
     tbl_name = to_snake_case(cls.__name__)
+    validate_ident_byte_len(
+        cls.__name__,
+        "table name",
+        tbl_name,
+        fix=f"shorten class name '{cls.__name__}' so its snake_case table name fits in 63 bytes",
+    )
     if not read_only and temp is None:
         if cls.__name__.endswith("Type"):
             raise SchemaLintError(
@@ -357,6 +365,12 @@ def _validate_concrete_table_ident(
         raise SchemaLintError(
             f'{cls.__name__}: explicit `schema="..."` is required on concrete tables.'
         )
+    validate_ident_byte_len(
+        cls.__name__,
+        "schema name",
+        eff_schema,
+        fix="shorten the schema name to at most 63 UTF-8 bytes",
+    )
     allow_reserved = read_only or cls.__module__.startswith(_INTERNAL_SCHEMA_MODULES)
     validate_schema_name(eff_schema, allow_reserved=allow_reserved)
     return eff_schema, tbl_name
@@ -438,6 +452,7 @@ def finalize_concrete_table(
         ),
     )
     resolve_constraints(cls, cols, col_order)
+    validate_resolved_constraints_and_uniques(cls, cols, col_order)
     validate_primary_key_rules(
         cls, cols, col_order, is_read_only=opts.read_only, is_temp=opts.temp is not None
     )

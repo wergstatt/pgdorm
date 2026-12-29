@@ -623,8 +623,7 @@ def test_model_range_builtins_63_byte_collision_and_null_guard() -> None:
         _mod("_expr._pg_values"),
         _mod("_schema._pydantic"),
     )
-    idents_m, val_m, fk_lint_m = (
-        _mod("_expr._idents"),
+    val_m, fk_lint_m = (
         _mod("_rules._validate"),
         _mod("_rules._fk_lint"),
     )
@@ -647,27 +646,13 @@ def test_model_range_builtins_63_byte_collision_and_null_guard() -> None:
     assert pyd_m._serialize_slot_val(Range(1, 5)) == expected_dump
     val_m.validate_schema_set([Guest, Guest])
 
-    prefix = "VeryLongPostgreSQLTableNameCollisionPrefixExceedingSixtyThreeBytes"
-    cls_a = type(
-        f"{prefix}Alpha",
-        (pgd.Table,),
-        {
-            "__annotations__": {f"{idents_m.to_snake_case(f'{prefix}Alpha')}_id": pgd.Col[int]},
-            f"{idents_m.to_snake_case(f'{prefix}Alpha')}_id": pgd.pk(),
-        },
-        schema="core",
-    )
-    cls_b = type(
-        f"{prefix}Beta",
-        (pgd.Table,),
-        {
-            "__annotations__": {f"{idents_m.to_snake_case(f'{prefix}Beta')}_id": pgd.Col[int]},
-            f"{idents_m.to_snake_case(f'{prefix}Beta')}_id": pgd.pk(),
-        },
-        schema="core",
-    )
+    from types import SimpleNamespace
+
+    prefix = "very_long_postgresql_table_name_collision_prefix_exceeding_63_bytes"
+    stub_a = SimpleNamespace(__pg_meta__=pgd.model.TableInfo(schema="core", table=f"{prefix}_a"))
+    stub_b = SimpleNamespace(__pg_meta__=pgd.model.TableInfo(schema="core", table=f"{prefix}_b"))
     with pytest.raises(SchemaLintError, match="63-byte table name collision"):
-        val_m.validate_schema_set([cls_a, cls_b])
+        val_m.validate_schema_set([stub_a, stub_b])
 
     assert (
         fk_lint_m._not_null_guarded_cols(Guest.phone.is_null().node),

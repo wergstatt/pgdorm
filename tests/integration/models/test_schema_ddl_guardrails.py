@@ -89,23 +89,15 @@ async def test_index_opclass_rejects_raw_sql_fragment(pg_db: TestDB) -> None:
 
 @pytest.mark.negative_guardrail
 async def test_schema_set_rejects_sixty_three_byte_table_name_collision(pg_db: TestDB) -> None:
-    class AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOne(
-        pgd.Table, schema=pg_db.schema
-    ):
-        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one_id: Col[int] = pgd.pk()
-        label: Col[str]
+    with pytest.raises(pgd.errors.SchemaLintError, match="63-byte"):
 
-    class AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTwo(
-        pgd.Table, schema=pg_db.schema
-    ):
-        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_two_id: Col[int] = pgd.pk()
-        label: Col[str]
-
-    with pytest.raises(pgd.errors.SchemaLintError):
-        pgd.Registry(
-            AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOne,
-            AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaTwo,
-        ).freeze()
+        class AaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOne(
+            pgd.Table, schema=pg_db.schema
+        ):
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa_one_id: Col[int] = (
+                pgd.pk()
+            )
+            label: Col[str]
 
 
 async def test_secret_column_rejects_plaintext_default_literal_in_ddl(pg_db: TestDB) -> None:

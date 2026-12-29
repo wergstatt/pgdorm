@@ -44,3 +44,28 @@ class SlottedMixinTable[T](SlottedMethodMixin, pgd.Table, schema="ext"):
     label: pgd.Col[str]
 
 
+# Exactly 63-byte column, table, constraint, and index names (ASCII + 2-byte UTF-8)
+class MaxLenBoundaryTable(pgd.Table, schema="ext"):
+    max_len_boundary_table_id: pgd.Col[int] = pgd.pk()
+    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: pgd.Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (
+            pgd.Unique(
+                cls.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+                name="u" * 63,
+            ),
+            pgd.Index(
+                cls.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+                name="ä" * 31 + "x",
+            ),
+        )
+
+
+class ReadOnlyUtf8Boundary(pgd.Table, schema="ext", read_only=True):
+    read_only_utf8_boundary_id: pgd.Col[int] = pgd.pk()
+    äääääääääääääääääääääääääääääääx: pgd.Col[str]
+
+
+

@@ -37,6 +37,7 @@ from pgdorm.model._rules import (
     table_info,
     validate_fk_col_type,
 )
+from pgdorm.model._schema._table_build import check_constraint_and_index_ident_lens
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -420,6 +421,11 @@ def _collect_variant_constraints(
             handler(item, bag)
         elif not isinstance(item, TableConstraint):
             raise TypeError(f"Unsupported constraint {item!r} on STI variant {vcls.__name__}")
+    check_constraint_and_index_ident_lens(
+        vcls.__name__,
+        (*(ck.name for ck in bag.checks), *(fk.name for fk in bag.fks if fk.name is not None)),
+        (ix.name for ix in bag.indexes),
+    )
     return bag.checks, bag.indexes, bag.fks, bag.extensions
 
 
