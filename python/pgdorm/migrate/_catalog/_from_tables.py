@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import GeneratedMode
-from pgdorm.migrate._catalog._norm_types import PG_KEYWORDS, normalize_on_delete
+from pgdorm.migrate._catalog._norm_types import PG_KEYWORDS, normalize_on_delete, sort_type_seeds
 from pgdorm.migrate._catalog._snap_index import (
     IndexSnapshot,
     PartitionSnapshot,
@@ -410,7 +410,7 @@ def _extract_type_seeds(cls: type) -> tuple[tuple[str, str], ...]:
     meta = TableInfo.try_of(cls)
     if meta is None or not meta.is_type_table or not meta.codes:
         return ()
-    return tuple((str(k), str(v)) for k, v in sorted(meta.codes.items()))
+    return sort_type_seeds((str(k), str(v)) for k, v in meta.codes.items())
 
 
 def _coerce_orders(raw_orders: Sequence[object]) -> tuple[IndexOrder, ...]:

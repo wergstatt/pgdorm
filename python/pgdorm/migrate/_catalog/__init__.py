@@ -50,6 +50,7 @@ from pgdorm.migrate._catalog._norm_types import (
 )
 from pgdorm.migrate._catalog._norm_types import parse_exclude_condef as parse_exclude_condef
 from pgdorm.migrate._catalog._norm_types import parse_reloptions as parse_reloptions
+from pgdorm.migrate._catalog._norm_types import sort_type_seeds as sort_type_seeds
 from pgdorm.migrate._catalog._norm_types import split_type_schema as split_type_schema
 from pgdorm.migrate._catalog._pg_catalog import PgAttrdef as PgAttrdef
 from pgdorm.migrate._catalog._pg_catalog import PgAttribute as PgAttribute

@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog._from_pg_objects import (
     _parse_roles_and_grants_rows,
 )
 from pgdorm.migrate._catalog._from_pg_parse import LiveTableInputs, as_int, build_live_table
+from pgdorm.migrate._catalog._norm_types import sort_type_seeds
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAttrdef,
     PgAttribute,
@@ -510,7 +511,7 @@ def _assemble_live_tables(
             )
         )
         if key in p2.seed_rows:
-            seeds = tuple(sorted((str(r[0]), str(r[1])) for r in p2.seed_rows[key]))
+            seeds = sort_type_seeds((str(r[0]), str(r[1])) for r in p2.seed_rows[key])
             tbl = replace(tbl, type_seeds=seeds)
         tables[key] = tbl
     return tables

@@ -572,3 +572,74 @@ def test_removed_role_drift_formatting_format_plan_and_chain_helpers(tmp_path: P
     app = pgdm.MigrationApp(tables=(Workspace,), schema="workspace")
     assert app._resolve_plan_migrations(m_dir) == ()
     assert app._resolve_plan_migrations(None) == ()
+
+
+def test_type_table_seed_sorting_diff_and_replay_across_digit_boundaries() -> None:
+    import pgdorm.migrate._catalog as pgm_catalog
+    import pgdorm.migrate._plan as pgm_plan
+
+    mixed = (
+        ("10", "ten"),
+        ("2", "two"),
+        ("9", "nine"),
+        ("1", "one"),
+        ("beta", "b"),
+        ("alpha", "a"),
+    )
+    assert pgm_catalog.sort_type_seeds(mixed) == (
+        ("1", "one"),
+        ("2", "two"),
+        ("9", "nine"),
+        ("10", "ten"),
+        ("alpha", "a"),
+        ("beta", "b"),
+    )
+
+    cols = (
+        pgdm.ColumnSnapshot(name="task_state_type_id", pg_type="integer", primary_key=True),
+        pgdm.ColumnSnapshot(name="code", pg_type="text", nullable=False),
+    )
+    cur_tbl = pgdm.TableSnapshot(
+        name="task_state_type",
+        schema="public",
+        columns=cols,
+        primary_key_columns=("task_state_type_id",),
+        type_seeds=(("10", "ten"), ("9", "nine")),
+    )
+    des_tbl = pgdm.TableSnapshot(
+        name="task_state_type",
+        schema="public",
+        columns=cols,
+        primary_key_columns=("task_state_type_id",),
+        type_seeds=(("9", "nine"), ("10", "ten")),
+    )
+    assert (
+        pgdm.diff_snapshots(
+            pgdm.SchemaSnapshot(schema="public", tables={"task_state_type": cur_tbl}),
+            pgdm.SchemaSnapshot(schema="public", tables={"task_state_type": des_tbl}),
+        )
+        == ()
+    )
+
+    twelve_seeds = tuple((str(i), f"state_{i}") for i in range(1, 13))
+    replayed = pgm_plan.replay_migrations_to_snapshot(
+        (
+            pgdm.Migration(
+                version="20260101_aaaaaa",
+                title="init",
+                ops=(
+                    pgdm.CreateTable(
+                        table=pgdm.TableSnapshot(name="task_state_type", columns=cols)
+                    ),
+                    pgdm.SyncTypeTable(
+                        table="task_state_type",
+                        pk_column="task_state_type_id",
+                        pk_pg_type="integer",
+                        seeds=twelve_seeds,
+                    ),
+                ),
+            ),
+        ),
+        schema="public",
+    )
+    assert replayed.tables["task_state_type"].type_seeds == twelve_seeds

@@ -3,7 +3,12 @@
 from collections.abc import Callable
 from dataclasses import replace
 
-from pgdorm.migrate._catalog import ColumnSnapshot, MigrationError, TableSnapshot
+from pgdorm.migrate._catalog import (
+    ColumnSnapshot,
+    MigrationError,
+    TableSnapshot,
+    sort_type_seeds,
+)
 from pgdorm.migrate._plan._op_base import PlanOp, extract_referenced_cols
 from pgdorm.migrate._plan._ops_col_alter import (
     AlterColumnExpression,
@@ -342,7 +347,7 @@ def _mut_set_comment(tbl: TableSnapshot, op: SetComment) -> TableSnapshot:
 def _mut_sync_type_table(tbl: TableSnapshot, op: SyncTypeTable) -> TableSnapshot:
     merged = dict(tbl.type_seeds) if not op.prune else {}
     merged.update(op.seeds)
-    return replace(tbl, type_seeds=tuple(sorted(merged.items())))
+    return replace(tbl, type_seeds=sort_type_seeds(merged.items()))
 
 
 def _mut_alter_table_storage_params(

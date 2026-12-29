@@ -1,7 +1,7 @@
 """PostgreSQL type, opclass, collation, storage-param, and ON DELETE normalization."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from pgdorm.migrate.enums import OnDelete
 
@@ -610,3 +610,16 @@ def parse_exclude_condef(condef: str) -> tuple[str, tuple[tuple[str, str], ...],
         where_sql = normalize_sql_expr(m_w.group(1))
     elements = tuple(_parse_exclude_element(item) for item in split_top_level_commas(body))
     return using, elements, where_sql
+
+
+def _seed_sort_key(item: tuple[str, str]) -> tuple[int, int, str]:
+    raw = item[0]
+    try:
+        return (0, int(raw), raw)
+    except ValueError:
+        return (1, 0, raw)
+
+
+def sort_type_seeds(seeds: Iterable[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
+    """Sort `(id_str, code)` TypeTable seeds numerically for integer IDs, textually otherwise."""
+    return tuple(sorted(seeds, key=_seed_sort_key))

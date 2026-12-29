@@ -123,10 +123,10 @@ def _diff_pk(
 
 
 def _diff_type_seeds(tref: str, cur: TableSnapshot, des: TableSnapshot) -> list[PlanOp]:
-    if cur.type_seeds == des.type_seeds:
-        return []
     cur_map = dict(cur.type_seeds)
     des_map = dict(des.type_seeds)
+    if cur_map == des_map:
+        return []
     for k, old_code in cur_map.items():
         if k in des_map and des_map[k] != old_code:
             _raise_schema_lint(
