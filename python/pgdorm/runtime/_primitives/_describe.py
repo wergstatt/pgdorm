@@ -262,29 +262,30 @@ async def describe_wire_statements(
     raw_conn = conn._conn
     assert isinstance(raw_conn, AsyncConnection)
     pgconn = raw_conn.pgconn
-    conn._in_flight = True
-    try:
-        pgconn.enter_pipeline_mode()
-        gen = _describe_pipeline_gen(
-            pgconn,
-            stmts,
-            wait_rw=Wait.RW,
-            wait_r=Wait.R,
-            ready_r=int(Ready.R),
-            ready_w=int(Ready.W),
-            sync_status=int(pq.ExecStatus.PIPELINE_SYNC),
-        )
-        groups = await raw_conn.wait(gen)
-        pgconn.exit_pipeline_mode()
-    except BaseException as exc:
-        conn.poisoned = True
-        if isinstance(exc, asyncio.CancelledError):
-            with contextlib.suppress(Exception):
-                await raw_conn.cancel_safe(timeout=0.5)
-            raise
-        raise translate_wire_error(exc) from exc
-    finally:
-        conn._in_flight = False
-        conn.touch()
+    async with conn._wire_lock:
+        conn._in_flight = True
+        try:
+            pgconn.enter_pipeline_mode()
+            gen = _describe_pipeline_gen(
+                pgconn,
+                stmts,
+                wait_rw=Wait.RW,
+                wait_r=Wait.R,
+                ready_r=int(Ready.R),
+                ready_w=int(Ready.W),
+                sync_status=int(pq.ExecStatus.PIPELINE_SYNC),
+            )
+            groups = await raw_conn.wait(gen)
+            pgconn.exit_pipeline_mode()
+        except BaseException as exc:
+            conn.poisoned = True
+            if isinstance(exc, asyncio.CancelledError):
+                with contextlib.suppress(Exception):
+                    await raw_conn.cancel_safe(timeout=0.5)
+                raise
+            raise translate_wire_error(exc) from exc
+        finally:
+            conn._in_flight = False
+            conn.touch()
     fatal_status = int(pq.ExecStatus.FATAL_ERROR)
     return [parse_describe_group(g, fatal_status=fatal_status) for g in groups]

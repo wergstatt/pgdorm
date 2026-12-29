@@ -236,3 +236,88 @@ async def test_tx_stream_interrupted_by_other_statement_raises_and_rolls_back(
         )
     updated = await dorm_db.one(pgd.select(Region).where(Region.code == first_batch[0].code))
     assert updated.name == "broken_out"
+
+
+async def test_concurrent_mixed_statements_on_single_transaction_serialize_cleanly(
+    dorm_db: TestDB,
+) -> None:
+    """Concurrent `asyncio.gather()` of 10 mixed statements on one transaction never hangs."""
+    await dorm_db.insert_many(
+        [Region(code="CG-00", name="seed"), Region(code="CG-01", name="seed")]
+    )
+
+    async def _run_pipeline(tx: pgd.Transaction) -> int:
+        async with tx.pipeline() as pipe:
+            h = pipe.add(pgd.select_expr(pgd.lit(99)))
+        return int(h.one()[0])
+
+    async def _run_savepoint(tx: pgd.Transaction) -> int:
+        async with tx.savepoint():
+            val = await tx.scalar(pgd.select_expr(pgd.lit(7)))
+        return int(val or 0)
+
+    async def _run_gather() -> None:
+        async with dorm_db.transaction() as tx:
+            results = await asyncio.wait_for(
+                asyncio.gather(
+                    tx.all(pgd.select(Region).where(Region.code.like("CG-%"))),
+                    tx.one(pgd.select(Region).where(Region.code == "CG-00")),
+                    tx.scalar(pgd.select_expr(pgd.lit(123))),
+                    tx.insert(Region(code="CG-INS", name="inserted")),
+                    tx.execute(
+                        pgd.update(Region).set(name="updated").where(Region.code == "CG-01")
+                    ),
+                    tx.copy_in(Region, [Region(code="CG-CP1", name="copied")]),
+                    tx.explain(pgd.select(Region).where(Region.code == "CG-00")),
+                    _run_pipeline(tx),
+                    tx.set_local("application_name", "gather_tx"),
+                    _run_savepoint(tx),
+                ),
+                timeout=5.0,
+            )
+            assert results[2] == 123
+            assert results[5] == 1
+            assert results[7] == 99
+            assert results[9] == 7
+
+    await _run_gather()
+    codes = {r.code for r in await dorm_db.all(pgd.select(Region).where(Region.code.like("CG-%")))}
+    assert {"CG-00", "CG-01", "CG-INS", "CG-CP1"} <= codes
+
+    # Also verify concurrent gather with SQL coverage probing active (`run_probed_in_tx`).
+    with pgd.runtime.SqlCoverageRecorder():
+        async with dorm_db.transaction() as tx_cov:
+            cov_res = await asyncio.wait_for(
+                asyncio.gather(
+                    tx_cov.all(pgd.select(Region).where(Region.code == "CG-00")),
+                    tx_cov.all(pgd.select(Region).where(Region.code == "CG-01")),
+                    tx_cov.scalar(pgd.select_expr(pgd.lit(55))),
+                ),
+                timeout=5.0,
+            )
+            assert cov_res[2] == 55
+
+
+async def test_cancelling_waiting_task_on_transaction_does_not_affect_other_tasks(
+    dorm_db: TestDB,
+) -> None:
+    """Cancelling a task waiting on a busy transaction leaves active/other tasks unaffected."""
+    async with dorm_db.transaction() as tx:
+        t1 = asyncio.create_task(
+            tx.one(pgd.select_expr(pgd.func("pg_sleep", 0.08), pgd.lit("t1_ok")))
+        )
+        # Let t1 acquire tx._op_lock and hit PostgreSQL before queuing t2 and t3.
+        await asyncio.sleep(0.015)
+        t2 = asyncio.create_task(tx.insert(Region(code="CW-CANCEL", name="should_not_run")))
+        t3 = asyncio.create_task(tx.insert(Region(code="CW-KEEP", name="must_commit")))
+        await asyncio.sleep(0.005)
+        t2.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await t2
+        res1, res3 = await asyncio.wait_for(asyncio.gather(t1, t3), timeout=5.0)
+        assert res1[1] == "t1_ok"
+        assert res3.code == "CW-KEEP"
+
+    kept = await dorm_db.all(pgd.select(Region).where(Region.code.like("CW-%")))
+    assert [r.code for r in kept] == ["CW-KEEP"]

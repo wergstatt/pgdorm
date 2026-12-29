@@ -45,6 +45,7 @@ class _PipelineTxProto(Protocol):
     _aborted: bool
     _begun: bool
     _local_settings: list[tuple[str, str]]
+    _op_lock: asyncio.Lock
     _pending_temp_tables: set[str]
     _tx_temp_tables: set[str]
 
@@ -273,35 +274,36 @@ class ReadPipeline:
     async def _flush_in_tx(self, ops: list[_QueuedOp], *, do_commit: bool) -> None:
         tx = self._tx
         assert tx is not None
-        if not ops and do_commit and not tx._begun:
-            tx._mark_committed_empty()
-            return
-        prefix: Sequence[WireStmt] = ()
-        if not tx._begun:
-            prefix = tx._build_begin_prefix()
-            tx._begun = True
-        try:
-            op_res = await active_runner().run_pipeline_in_tx(
-                tx._conn,
-                self._engine,
-                ops,
-                prefix=prefix,
-                commit=do_commit,
-                local_settings=tx._local_settings,
-            )
-        except asyncio.CancelledError:
-            self._clear_pending_tx_temps()
-            tx._aborted = True
-            tx._conn.poisoned = True
-            raise
-        except BaseException as exc:  # noqa: BLE001 — cleanup & re-raise translated error
-            self._clear_pending_tx_temps()
-            if do_commit:
+        async with tx._op_lock:
+            if not ops and do_commit and not tx._begun:
+                tx._mark_committed_empty()
+                return
+            prefix: Sequence[WireStmt] = ()
+            if not tx._begun:
+                prefix = tx._build_begin_prefix()
+                tx._begun = True
+            try:
+                op_res = await active_runner().run_pipeline_in_tx(
+                    tx._conn,
+                    self._engine,
+                    ops,
+                    prefix=prefix,
+                    commit=do_commit,
+                    local_settings=tx._local_settings,
+                )
+            except asyncio.CancelledError:
+                self._clear_pending_tx_temps()
                 tx._aborted = True
-                reraise_commit_error(exc)
-            reraise_wire_error(exc)
-        self._commit_pending_tx_temps(tx)
-        _resolve_handles(ops, op_res)
+                tx._conn.poisoned = True
+                raise
+            except BaseException as exc:  # noqa: BLE001 — cleanup & re-raise translated error
+                self._clear_pending_tx_temps()
+                if do_commit:
+                    tx._aborted = True
+                    reraise_commit_error(exc)
+                reraise_wire_error(exc)
+            self._commit_pending_tx_temps(tx)
+            _resolve_handles(ops, op_res)
         if do_commit:
             await tx._finish_fused_commit()
 

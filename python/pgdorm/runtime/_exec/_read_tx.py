@@ -64,6 +64,7 @@ class ReadTransaction(_ReadExecutor):
         "_envelope",
         "_local_settings",
         "_on_commit_cbs",
+        "_op_lock",
         "_options",
         "_pending_temp_tables",
         "_pool_mode",
@@ -106,6 +107,7 @@ class ReadTransaction(_ReadExecutor):
         self._pending_temp_tables: set[str] = set()
         self._tx_temp_tables: set[str] = set()
         self._active_stream: AsyncIterator[object] | None = None
+        self._op_lock = asyncio.Lock()
         self._stmt_guard: Callable[[CompiledQuery], None] | None = None
 
     @property
@@ -151,7 +153,7 @@ class ReadTransaction(_ReadExecutor):
             )
         return remaining
 
-    async def _exec_raw(
+    async def _exec_raw_unlocked(
         self, stmts: list[WireStmt], *, enforce_deadline: bool = True
     ) -> list[WireStmtResult]:
         rem = self._remaining_timeout() if enforce_deadline else None
@@ -172,6 +174,12 @@ class ReadTransaction(_ReadExecutor):
             raise
         except BaseException as exc:
             raise translate_wire_error(exc) from exc
+
+    async def _exec_raw(
+        self, stmts: list[WireStmt], *, enforce_deadline: bool = True
+    ) -> list[WireStmtResult]:
+        async with self._op_lock:
+            return await self._exec_raw_unlocked(stmts, enforce_deadline=enforce_deadline)
 
     @overload
     async def set_local[T](self, key: Setting[T], value: T) -> None: ...
@@ -200,14 +208,15 @@ class ReadTransaction(_ReadExecutor):
         await self._ensure_begun_and_exec([make_set_config_stmt(guc_name, guc_val)])
 
     async def _ensure_begun_and_exec(self, stmts: list[WireStmt]) -> list[WireStmtResult]:
-        batch: list[WireStmt] = []
-        if not self._begun:
-            batch.extend(self._build_begin_prefix())
-            self._begun = True
-        offset = len(batch)
-        batch.extend(stmts)
-        results = await self._exec_raw(batch)
-        return results[offset:]
+        async with self._op_lock:
+            batch: list[WireStmt] = []
+            if not self._begun:
+                batch.extend(self._build_begin_prefix())
+                self._begun = True
+            offset = len(batch)
+            batch.extend(stmts)
+            results = await self._exec_raw_unlocked(batch)
+            return results[offset:]
 
     async def _execute_compiled(
         self,
@@ -219,37 +228,38 @@ class ReadTransaction(_ReadExecutor):
     ) -> WireStmtResult:
         if self._stmt_guard is not None:
             self._stmt_guard(compiled)
-        self._require_open()
-        await self._drain_active_stream()
-        rem = self._remaining_timeout()
-        pre_stmts: Sequence[WireStmt] = ()
-        if not self._begun:
-            pre_stmts = self._envelope.prefix
-            self._begun = True
-        try:
-            coro = active_runner().run_in_tx(
-                self._conn,
-                self._engine,
-                stmt,
-                compiled,
-                pre_stmts=pre_stmts,
-                wire_compiled=wire_compiled,
-                local_settings=self._local_settings,
-                client_json=client_json,
-            )
-            return await (asyncio.wait_for(coro, timeout=rem) if rem is not None else coro)
-        except TimeoutError as exc:
-            self._aborted = True
-            self._conn.poisoned = True
-            raise TransactionTimeoutError(
-                f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
-            ) from exc
-        except asyncio.CancelledError:
-            self._aborted = True
-            self._conn.poisoned = True
-            raise
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
+        async with self._op_lock:
+            self._require_open()
+            await self._drain_active_stream()
+            rem = self._remaining_timeout()
+            pre_stmts: Sequence[WireStmt] = ()
+            if not self._begun:
+                pre_stmts = self._envelope.prefix
+                self._begun = True
+            try:
+                coro = active_runner().run_in_tx(
+                    self._conn,
+                    self._engine,
+                    stmt,
+                    compiled,
+                    pre_stmts=pre_stmts,
+                    wire_compiled=wire_compiled,
+                    local_settings=self._local_settings,
+                    client_json=client_json,
+                )
+                return await (asyncio.wait_for(coro, timeout=rem) if rem is not None else coro)
+            except TimeoutError as exc:
+                self._aborted = True
+                self._conn.poisoned = True
+                raise TransactionTimeoutError(
+                    f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
+                ) from exc
+            except asyncio.CancelledError:
+                self._aborted = True
+                self._conn.poisoned = True
+                raise
+            except BaseException as exc:
+                raise translate_wire_error(exc) from exc
 
     async def _execute_ddl(self, ddl: CompiledDdl) -> None:
         self._require_open()
@@ -302,30 +312,31 @@ class ReadTransaction(_ReadExecutor):
         *,
         policy: ExplainPolicy | None = None,
     ) -> ExplainPlan:
-        self._require_open()
         validate_tx_explain_options(options)
-        await self._drain_active_stream()
-        begin_prefix = [] if self._begun else self._build_begin_prefix()
         compiled = self._compile(stmt)
         if self._stmt_guard is not None:
             self._stmt_guard(compiled)
-        try:
-            return await run_tx_explain_on_conn(
-                self._conn,
-                self._engine,
-                compiled,
-                options=options,
-                policy=policy,
-                begin_prefix=begin_prefix,
-            )
-        except asyncio.CancelledError:
-            self._aborted = True
-            self._conn.poisoned = True
-            raise
-        except PgWireError as exc:
-            raise translate_wire_error(exc) from exc
-        finally:
-            self._begun = True
+        async with self._op_lock:
+            self._require_open()
+            await self._drain_active_stream()
+            begin_prefix = [] if self._begun else self._build_begin_prefix()
+            try:
+                return await run_tx_explain_on_conn(
+                    self._conn,
+                    self._engine,
+                    compiled,
+                    options=options,
+                    policy=policy,
+                    begin_prefix=begin_prefix,
+                )
+            except asyncio.CancelledError:
+                self._aborted = True
+                self._conn.poisoned = True
+                raise
+            except PgWireError as exc:
+                raise translate_wire_error(exc) from exc
+            finally:
+                self._begun = True
 
     def _exec_stream[T](
         self, stmt: Executable[T], *, batch_size: int = 1000

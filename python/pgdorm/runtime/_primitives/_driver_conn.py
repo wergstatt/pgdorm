@@ -434,6 +434,7 @@ class PgConnection:
         "_prep_mgr",
         "_prepared_enabled",
         "_queries_run",
+        "_wire_lock",
         "handshake",
         "initialized_temps",
         "poisoned",
@@ -456,6 +457,7 @@ class PgConnection:
         self._created_at = self._last_used_at = time.monotonic()
         self._queries_run = 0
         self._closed = self._dirty_stream_mode = self._in_flight = self.poisoned = False
+        self._wire_lock = asyncio.Lock()
         self.initialized_temps: set[str] = set()
 
     @classmethod
@@ -680,35 +682,36 @@ class PgConnection:
         hits: list[bool] = []
         err_info: PgWireError | None = None
 
-        self._in_flight = True
-        try:
-            await self._send_pipeline_burst(stmts, prepared_params, cursors, hits)
-        except PsyError as exc:
-            root_exc = _unwrap_pipeline_aborted(exc)
-            err_idx = _find_failed_cursor_index(cursors)
-            err_info = _build_stmt_wire_error(stmts, err_idx, root_exc, stmt_offset=stmt_offset)
-            self._handle_batch_err_cache(err_info.fields.sqlstate, err_info.sql)
-            if not err_info.fields.sqlstate:
+        async with self._wire_lock:
+            self._in_flight = True
+            try:
+                await self._send_pipeline_burst(stmts, prepared_params, cursors, hits)
+            except PsyError as exc:
+                root_exc = _unwrap_pipeline_aborted(exc)
+                err_idx = _find_failed_cursor_index(cursors)
+                err_info = _build_stmt_wire_error(stmts, err_idx, root_exc, stmt_offset=stmt_offset)
+                self._handle_batch_err_cache(err_info.fields.sqlstate, err_info.sql)
+                if not err_info.fields.sqlstate:
+                    self.poisoned = True
+                    raise translate_wire_error(exc) from exc
+                if root_exc is not exc and "exit pipeline mode" in str(exc):
+                    self.poisoned = True
+            except asyncio.CancelledError:
+                raise
+            except BaseException:
                 self.poisoned = True
-                raise translate_wire_error(exc) from exc
-            if root_exc is not exc and "exit pipeline mode" in str(exc):
-                self.poisoned = True
-        except asyncio.CancelledError:
-            raise
-        except BaseException:
-            self.poisoned = True
-            raise
-        finally:
-            self._in_flight = False
+                raise
+            finally:
+                self._in_flight = False
 
-        results: list[WireStmtResult] = (
-            [
-                await self._collect_stmt_result(stmt, cur, hit=hit)
-                for stmt, cur, hit in zip(stmts, cursors, hits, strict=True)
-            ]
-            if err_info is None
-            else []
-        )
+            results: list[WireStmtResult] = (
+                [
+                    await self._collect_stmt_result(stmt, cur, hit=hit)
+                    for stmt, cur, hit in zip(stmts, cursors, hits, strict=True)
+                ]
+                if err_info is None
+                else []
+            )
         wall_us = max(1, (time.perf_counter_ns() - t0) // 1000)
         non_silent_count = sum(1 for s in stmts if not s.silent)
         self._queries_run += non_silent_count
@@ -743,44 +746,41 @@ class PgConnection:
             if column_arrays is not None
             else prepare_copy_rows(rows, col_oids)
         )
-        self._in_flight = True
-        rows_copied = 0
-        err_info: PgWireError | None = None
-        try:
-            async with conn.cursor() as cur:
-                async with cur.copy(copy_sql.encode("utf-8")) as copy:
-                    for row in norm_rows:
-                        await copy.write_row(row)
-                rows_copied = cur.rowcount if cur.rowcount >= 0 else len(norm_rows)
-        except PsyError as exc:
-            if exc.sqlstate:
-                fields = pg_error_fields_from_diagnostic(exc.diag, fallback_message=str(exc))
-                err_info = PgWireError(fields, sql=copy_sql)
-            else:
+        rows_copied, err_info = 0, None
+        async with self._wire_lock:
+            self._in_flight = True
+            try:
+                async with conn.cursor() as cur:
+                    async with cur.copy(copy_sql.encode("utf-8")) as copy:
+                        for row in norm_rows:
+                            await copy.write_row(row)
+                    rows_copied = cur.rowcount if cur.rowcount >= 0 else len(norm_rows)
+            except PsyError as exc:
+                if exc.sqlstate:
+                    fields = pg_error_fields_from_diagnostic(exc.diag, fallback_message=str(exc))
+                    err_info = PgWireError(fields, sql=copy_sql)
+                else:
+                    self.poisoned = True
+                    raise translate_wire_error(exc) from exc
+            except asyncio.CancelledError:
                 self.poisoned = True
-                raise translate_wire_error(exc) from exc
-        except asyncio.CancelledError:
-            self.poisoned = True
-            with contextlib.suppress(Exception):
-                await conn.cancel_safe(timeout=0.5)
-            raise
-        except BaseException:
-            self.poisoned = True
-            raise
-        finally:
-            self._in_flight = False
-            self._queries_run += 1
-            self.touch()
-            if on_flush is not None:
-                stmt_info = ExecutedStmtInfo(
-                    sql=copy_sql, op_tag=None, prepared_hit=False, rows_affected=rows_copied
-                )
-                _emit_flush(
-                    on_flush,
-                    (stmt_info,),
-                    max(1, (time.perf_counter_ns() - t0) // 1000),
-                    err_info,
-                )
+                with contextlib.suppress(Exception):
+                    await conn.cancel_safe(timeout=0.5)
+                raise
+            except BaseException:
+                self.poisoned = True
+                raise
+            finally:
+                self._in_flight = False
+                self._queries_run += 1
+                self.touch()
+                if on_flush is not None:
+                    info = ExecutedStmtInfo(
+                        sql=copy_sql, op_tag=None, prepared_hit=False, rows_affected=rows_copied
+                    )
+                    _emit_flush(
+                        on_flush, (info,), max(1, (time.perf_counter_ns() - t0) // 1000), err_info
+                    )
         if err_info is not None:
             raise err_info
         return rows_copied

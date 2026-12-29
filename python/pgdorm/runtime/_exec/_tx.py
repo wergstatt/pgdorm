@@ -75,30 +75,31 @@ class Transaction(_WriteExecutor, ReadTransaction):
         by_name: bool = False,
         exclude: Sequence[str] | None = None,
     ) -> int:
-        self._require_open()
-        await self._drain_active_stream()
         reject_temp_delete_rows_in_tx_pooler(table, self._pool_mode)
-        if not rows:
-            return 0
-        if not self._begun:
-            await self._exec_raw(self._build_begin_prefix())
-            self._begun = True
-        try:
-            return await run_copy_in_on_conn(
-                self._conn,
-                self._engine,
-                table,
-                rows,
-                by_name=by_name,
-                exclude=exclude,
-                search_path=self._search_path,
-            )
-        except asyncio.CancelledError:
-            self._aborted = True
-            self._conn.poisoned = True
-            raise
-        except PgWireError as exc:
-            raise translate_wire_error(exc) from exc
+        async with self._op_lock:
+            self._require_open()
+            await self._drain_active_stream()
+            if not rows:
+                return 0
+            if not self._begun:
+                await self._exec_raw_unlocked(self._build_begin_prefix())
+                self._begun = True
+            try:
+                return await run_copy_in_on_conn(
+                    self._conn,
+                    self._engine,
+                    table,
+                    rows,
+                    by_name=by_name,
+                    exclude=exclude,
+                    search_path=self._search_path,
+                )
+            except asyncio.CancelledError:
+                self._aborted = True
+                self._conn.poisoned = True
+                raise
+            except PgWireError as exc:
+                raise translate_wire_error(exc) from exc
 
     async def stage(
         self,
@@ -157,14 +158,15 @@ class Transaction(_WriteExecutor, ReadTransaction):
         *,
         if_not_exists: bool = True,
     ) -> list[str]:
-        self._require_open()
-        await self._drain_active_stream()
-        if not self._begun:
-            await self._exec_raw(self._build_begin_prefix())
-            self._begun = True
-        return await execute_create_partitions(
-            self._engine, parent, specs, if_not_exists=if_not_exists, conn=self._conn
-        )
+        async with self._op_lock:
+            self._require_open()
+            await self._drain_active_stream()
+            if not self._begun:
+                await self._exec_raw_unlocked(self._build_begin_prefix())
+                self._begun = True
+            return await execute_create_partitions(
+                self._engine, parent, specs, if_not_exists=if_not_exists, conn=self._conn
+            )
 
     async def attach_partition(
         self,
@@ -173,14 +175,15 @@ class Transaction(_WriteExecutor, ReadTransaction):
         *,
         bounds: PartitionBounds,
     ) -> str:
-        self._require_open()
-        await self._drain_active_stream()
-        if not self._begun:
-            await self._exec_raw(self._build_begin_prefix())
-            self._begun = True
-        return await execute_attach_partition(
-            self._engine, parent, partition, bounds=bounds, conn=self._conn
-        )
+        async with self._op_lock:
+            self._require_open()
+            await self._drain_active_stream()
+            if not self._begun:
+                await self._exec_raw_unlocked(self._build_begin_prefix())
+                self._begun = True
+            return await execute_attach_partition(
+                self._engine, parent, partition, bounds=bounds, conn=self._conn
+            )
 
     async def iterate_keyed[T: Table](
         self,
