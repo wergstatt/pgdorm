@@ -168,7 +168,7 @@ When bringing an existing table under `pgdorm` ownership, align it with these in
 | **Lookup enums** | `pgd.TypeTable` (`INTEGER` PK + unique `code`) | Replace string status columns or `CREATE TYPE ... AS ENUM` over time with a `TypeTable` lookup + FK (watch `pg_type` name collisions). |
 | **Inheritance hierarchies** | STI (`pgd.discriminator`) or 1:1 unique-FK composition | Convert SQLAlchemy JTI / Django MTI shared-PK tables into own-PK child tables with `unique=True` FK to the parent, or STI for small variant sets. |
 | **Semi-structured data** | Normalized relational columns, child tables (`Select.include()`), or typed `pgd.jsonb()` | Extract queried attributes into typed columns / `1:N` child tables, or bind typed Pydantic / `@dataclass` schemas via `pgd.jsonb()`. |
-| **Views & triggers** | Managed outside `pgdorm` | Query existing views through `read_only=True` models; keep SQL views and triggers in your existing DBA/SQL deployment workflow. |
+| **Views & triggers** | Managed outside `pgdorm` | Query existing views through `read_only=True` models; keep SQL views, stored functions, and custom triggers in your existing DBA/SQL deployment workflow — `plan`, `baseline`, and `drift` intentionally ignore them and they must be migrated separately. |
 | **Online DDL safety** | `CONCURRENTLY` indexes & `NOT VALID` constraints | Once owned by `pgdorm`, `pgdm.sync_schema` and versioned migrations automatically apply lock-safe online DDL. |
 
 ## Next Steps

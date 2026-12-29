@@ -188,6 +188,9 @@ async def verify_fastapi_lifecycle(
 ```
 <!-- /dorm:code -->
 
+> [!TIP]
+> **Request-driven sorting & filtering (`?sort=...`):** Rather than reflecting over model attributes dynamically, map client-supplied field names through an explicit typed allowlist such as `SORT_COLS = {"reference_code": Booking.reference_code, "created_at": Booking.created_at}` and look up `SORT_COLS[sort_key]`. That keeps column expressions strictly typed (zero `Any`), guarantees every sortable column has an index, and prevents requests from ever reaching `secret=True` or internal columns.
+
 ---
 
 ## Live wire transcript
