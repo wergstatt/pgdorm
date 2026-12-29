@@ -68,6 +68,8 @@ class ServerJsonIncludeStrategy:
         self, inc: IncludeSpec, slot: NestedIncludeSlot, join_alias: str, order_sql: str
     ) -> tuple[list[str], list[str]]:
         j_q = quote_ident(join_alias)
+        if inc.to_one:
+            return [f"{self._item_sql(inc, slot)} AS items"], [f"{j_q}.items"]
         return (
             [f"json_agg({self._item_sql(inc, slot)}{order_sql}) AS items"],
             [f"coalesce({j_q}.items, '[]'::json)"],
@@ -86,6 +88,9 @@ class ServerJsonIncludeStrategy:
         from_sql, where_line, order_s = sql_parts
         raw_item = self._item_sql(inc, slot)
         j_q = quote_ident(join_alias)
+        if inc.to_one:
+            item_sql = f"({raw_item})::jsonb" if distinct else raw_item
+            return f"SELECT {item_sql} AS items\nFROM {from_sql}{where_line}", [f"{j_q}.items"]
         agg_fn, empty_lit, item_sql, col_expr = (
             ("jsonb_agg", "'[]'::jsonb", f"({raw_item})::jsonb", f"{j_q}.items")
             if distinct

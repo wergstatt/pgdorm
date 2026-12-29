@@ -275,6 +275,12 @@ class RowsIncludeStrategy:
         target_alias = source_alias_name(inc.target)
         t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
         j_q = quote_ident(join_alias)
+        if inc.to_one:
+            projs = [
+                f"{quote_ident(target_alias)}.{quote_ident(c)} AS _a{i}"
+                for i, c in enumerate(slot.col_names)
+            ]
+            return projs, [f"{j_q}._a{i}" for i in range(len(slot.col_names))]
         aggs = [
             include_agg_select(target_alias, c, t_cols.get(c), order_sql=order_sql, idx=i)
             for i, c in enumerate(slot.col_names)
@@ -297,6 +303,12 @@ class RowsIncludeStrategy:
         t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
         j_q = quote_ident(join_alias)
         cols = [f"{j_q}._a{i}" for i in range(len(slot.col_names))]
+        if inc.to_one:
+            projs = ", ".join(
+                f"{quote_ident(target_alias)}.{quote_ident(c)} AS _a{i}"
+                for i, c in enumerate(slot.col_names)
+            )
+            return f"SELECT {projs}\nFROM {from_sql}{where_line}", cols
         if inc.limit is not None:
             lim_ph = writer.bind_value(inc.limit, "int8")
             order_line = f"\nORDER BY {order_s}" if order_s else ""
@@ -440,11 +452,11 @@ def _render_equi_with_strategy(
         ]
     append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
     where_sql = writer.render_conjunction(wheres)
+    group_line = "" if inc.to_one else f"\nGROUP BY {', '.join(key_cols)}"
     sub = render_sql_template(
         t"SELECT {SqlJoin([*k_selects, *agg_exprs])}\n"
         t"FROM {Sql(from_sql)}\n"
-        t"WHERE {Sql(where_sql)}\n"
-        t"GROUP BY {SqlJoin(key_cols)}"
+        t"WHERE {Sql(where_sql)}{Sql(group_line)}"
     )
     j_q = quote_ident(join_alias)
     on_sql = writer.render_conjunction(
@@ -608,4 +620,9 @@ def render_lateral_with_strategy(
         (from_sql, where_line, order_s),
         distinct=isinstance(parent_scope, str),
     )
+    if inc.to_one:
+        return (
+            f"LEFT JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(join_alias)} ON true",
+            cols,
+        )
     return f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(join_alias)}", cols

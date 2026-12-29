@@ -179,6 +179,8 @@ class IncludeSpec:
     fk_table: type[Table | TypeTable] | None = None
     fk_cols: tuple[str, ...] = ()
     fk_auto_index: bool = True
+    to_one: bool = False
+    to_one_nullable: bool = False
     children: tuple[IncludeSpec, ...] = ()
 
 

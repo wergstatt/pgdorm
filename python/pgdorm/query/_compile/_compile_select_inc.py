@@ -232,7 +232,7 @@ def _default_include_slot(inc: IncludeSpec, *, ancestor_packed: bool = False) ->
         col_names=tuple(cols),
         row_wrapped_cols=(
             ()
-            if packed
+            if packed or inc.to_one
             else tuple(
                 i
                 for i, c in enumerate(cols)
@@ -242,6 +242,8 @@ def _default_include_slot(inc: IncludeSpec, *, ancestor_packed: bool = False) ->
         children=child_slots,
         field_order=(*cols, *(c.field_name for c in child_slots)),
         packed_record=packed,
+        to_one=inc.to_one,
+        optional=inc.to_one_nullable,
     )
 
 

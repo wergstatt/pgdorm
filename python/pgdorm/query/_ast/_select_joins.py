@@ -12,7 +12,9 @@ from pgdorm.model import (
     ExprBase,
     OrderSpec,
     QueryBuildError,
+    Table,
     TableAlias,
+    TypeTable,
     TypeTableAlias,
     ValueExpr,
     coerce_bool_predicate,
@@ -179,6 +181,17 @@ def resolve_include_builder(
         via=builder.via,
         existing_includes=existing_includes,
     )
+    to_one, to_one_nullable = _resolve_to_one_include_meta(
+        existing_tables,
+        target_tbl_like,
+        pair,
+        where_expr=where_expr,
+    )
+    if to_one and (order_specs or limit is not None):
+        raise QueryBuildError(
+            f"Select.include({inc_alias!r}) follows a foreign key to its parent "
+            "(at most one row) and cannot use order_by= or limit="
+        )
     return IncludeSpec(
         target=target_tbl_like,
         alias=inc_alias,
@@ -191,8 +204,64 @@ def resolve_include_builder(
         fk_table=pair.fk_table,
         fk_cols=pair.fk_cols,
         fk_auto_index=pair.fk_auto_index,
+        to_one=to_one,
+        to_one_nullable=to_one_nullable,
         children=children,
     )
+
+
+def _is_target_key_unique(tbl: type[Table | TypeTable], ref_cols: tuple[str, ...]) -> bool:
+    meta = tbl.__pg_meta__
+    if not ref_cols:
+        return False
+    ref_set = set(ref_cols)
+    if meta.pk_order and set(meta.pk_order) == ref_set:
+        return True
+    if len(ref_cols) == 1 and (c := meta.columns.get(ref_cols[0])) is not None and c.unique:
+        return True
+    if any(
+        uq.columns and not uq.without_overlaps and set(uq.columns) == ref_set
+        for uq in meta.resolved_uniques
+    ):
+        return True
+    return any(
+        ix.unique
+        and ix.where_sql is None
+        and ix.where_expr is None
+        and ix.columns
+        and not any(ix.exprs)
+        and set(ix.columns) == ref_set
+        for ix in meta.resolved_indexes
+    )
+
+
+def _resolve_to_one_include_meta(
+    existing_tables: Sequence[tuple[str, AnyTableLike]],
+    target_tbl_like: AnyTableLike,
+    pair: ResolvedJoinPair,
+    *,
+    where_expr: ExprBase | None,
+) -> tuple[bool, bool]:
+    parent_src = next((src for alias, src in existing_tables if alias == pair.left_alias), None)
+    if parent_src is None:
+        return False, False
+    parent_tbl = unwrap_table_cls(parent_src)
+    target_tbl = unwrap_table_cls(target_tbl_like)
+    if (
+        pair.fk_table is not parent_tbl
+        or pair.left_cols != pair.fk_cols
+        or not _is_target_key_unique(target_tbl, pair.right_cols)
+    ):
+        return False, False
+    p_cols = parent_tbl.__pg_meta__.columns
+    t_meta = target_tbl.__pg_meta__
+    nullable = (
+        any(p_cols[c].nullable for c in pair.left_cols if c in p_cols)
+        or where_expr is not None
+        or bool(t_meta.filters)
+        or t_meta.variant is not None
+    )
+    return True, nullable
 
 
 def _validate_include_alias(

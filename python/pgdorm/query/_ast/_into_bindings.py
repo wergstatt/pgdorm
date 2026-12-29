@@ -379,8 +379,28 @@ _check_unused_explicit_and_includes = check_unused_explicit_and_includes
 
 class _BuildIncludeSlotFn(Protocol):
     def __call__(
-        self, py_name: str, elem_cls: type[object], inc: IncludeSpec, /, *, as_tuple: bool
+        self,
+        py_name: str,
+        elem_cls: type[object],
+        inc: IncludeSpec,
+        /,
+        *,
+        as_tuple: bool,
+        to_one: bool = False,
+        optional: bool = False,
     ) -> NestedIncludeSlot: ...
+
+
+def check_to_one_not_collection(
+    fspec: RowModelField, elem_cls: type[object], inc: IncludeSpec
+) -> None:
+    if not inc.to_one:
+        return
+    expected = f"{elem_cls.__name__} | None" if inc.to_one_nullable else elem_cls.__name__
+    raise QueryBuildError(
+        f"Include '{inc.alias}' follows a foreign key to its parent (at most one row); "
+        f"declare field '{fspec.py_name}' as '{expected}' instead of a list/tuple"
+    )
 
 
 def resolve_explicit_columns_with_includes(
@@ -394,6 +414,10 @@ def resolve_explicit_columns_with_includes(
         [tuple[str, ...], type[object], Sequence[IncludeSpec]], IncludeSpec | None
     ],
     build_slot_fn: _BuildIncludeSlotFn,
+    match_to_one_fn: Callable[
+        [RowModelField, str, Sequence[IncludeSpec]],
+        tuple[IncludeSpec, type[object], bool] | None,
+    ],
 ) -> tuple[object, tuple[object, ...], tuple[tuple[IncludeSpec, NestedIncludeSlot], ...]]:
     """Validate 1-to-1 parity between `.columns(...)` + `.include(...)` and `model_cls`."""
     proj_map = _index_explicit_columns(columns)
@@ -416,7 +440,17 @@ def resolve_explicit_columns_with_includes(
                     f"Field '{fspec.primary_key}' on {model_cls.__name__} "
                     "does not match any .include(...)"
                 )
+            check_to_one_not_collection(fspec, elem_cls, inc)
             slot = build_slot_fn(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)
+            inc_slots.append(slot)
+            inc_pairs.append((inc, slot))
+            used_inc.add(inc.alias)
+            field_order.append(fspec.py_name)
+        elif (to_one_hit := match_to_one_fn(fspec, model_cls.__name__, includes)) is not None:
+            inc, inner_cls, is_opt = to_one_hit
+            slot = build_slot_fn(
+                fspec.py_name, inner_cls, inc, as_tuple=False, to_one=True, optional=is_opt
+            )
             inc_slots.append(slot)
             inc_pairs.append((inc, slot))
             used_inc.add(inc.alias)
@@ -466,6 +500,8 @@ def assign_include_col_indices(
             children=slot.children,
             field_order=slot.field_order,
             packed_record=slot.packed_record,
+            to_one=slot.to_one,
+            optional=slot.optional,
         )
         cursor += width
         updated_pairs.append((inc, new_slot))

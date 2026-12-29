@@ -15,6 +15,7 @@ from pgdorm.model import (
 from pgdorm.query._ast._into_bindings import (
     SourceBinding,
     assign_include_col_indices,
+    check_to_one_not_collection,
     check_unused_explicit_and_includes,
     compute_source_bindings,
     index_explicit_columns,
@@ -332,6 +333,31 @@ def _check_include_proj_conflict(
             )
 
 
+def _match_to_one_include(
+    fspec: RowModelField,
+    owner_name: str,
+    includes: Sequence[IncludeSpec],
+) -> tuple[IncludeSpec, type[object], bool] | None:
+    if not is_nested_model_ann(fspec.annotation):
+        return None
+    to_one_incs = [inc for inc in includes if inc.to_one]
+    if not to_one_incs:
+        return None
+    inner_cls = unwrap_optional_inner(fspec.annotation)
+    if not isinstance(inner_cls, type):
+        return None
+    inc = _match_include(fspec.candidates, inner_cls, to_one_incs)
+    if inc is None:
+        return None
+    is_opt = is_optional_annotation(fspec.annotation)
+    if inc.to_one_nullable and not is_opt:
+        raise QueryBuildError(
+            f"Field '{fspec.py_name}' on {owner_name} follows a nullable or filtered to-one "
+            f"include '{inc.alias}' and must be typed as optional ({inner_cls.__name__} | None)"
+        )
+    return inc, inner_cls, is_opt
+
+
 def _build_dto_plan(
     model_cls: type[object],
     primary: SourceBinding | None,
@@ -356,7 +382,18 @@ def _build_dto_plan(
                     f"Field '{fspec.primary_key}' on {model_cls.__name__} "
                     "does not match any .include(...)"
                 )
+            check_to_one_not_collection(fspec, elem_cls, inc)
             slot = _build_include_slot(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)
+            _check_include_proj_conflict(include_slots_out, inc, slot)
+            inc_slots.append(slot)
+            include_slots_out.append((inc, slot))
+            field_order.append(fspec.py_name)
+            continue
+        if (to_one_hit := _match_to_one_include(fspec, model_cls.__name__, includes)) is not None:
+            inc, inner_cls, is_opt = to_one_hit
+            slot = _build_include_slot(
+                fspec.py_name, inner_cls, inc, as_tuple=False, to_one=True, optional=is_opt
+            )
             _check_include_proj_conflict(include_slots_out, inc, slot)
             inc_slots.append(slot)
             include_slots_out.append((inc, slot))
@@ -396,6 +433,41 @@ def _build_dto_plan(
     )
 
 
+def _resolve_nested_inc_child_field(
+    fspec: RowModelField,
+    elem_cls: type[object],
+    inc: IncludeSpec,
+) -> tuple[IncludeSpec, NestedIncludeSlot] | None:
+    is_coll, child_elem_cls, child_as_tuple = is_collection_of_model(fspec.annotation)
+    if is_coll and child_elem_cls is not None:
+        child_inc = _match_include(fspec.candidates, child_elem_cls, inc.children)
+        if child_inc is None:
+            raise QueryBuildError(
+                f"Field '{fspec.primary_key}' on {elem_cls.__name__} "
+                "does not match any nested .include(...)"
+            )
+        check_to_one_not_collection(fspec, child_elem_cls, child_inc)
+        return child_inc, _build_include_slot(
+            fspec.py_name,
+            child_elem_cls,
+            child_inc,
+            as_tuple=child_as_tuple,
+            ancestor_packed=True,
+        )
+    if (to_one_hit := _match_to_one_include(fspec, elem_cls.__name__, inc.children)) is not None:
+        child_inc, inner_cls, is_opt = to_one_hit
+        return child_inc, _build_include_slot(
+            fspec.py_name,
+            inner_cls,
+            child_inc,
+            as_tuple=False,
+            ancestor_packed=True,
+            to_one=True,
+            optional=is_opt,
+        )
+    return None
+
+
 def _build_dto_include_slot(
     field_name: str,
     elem_cls: type[object],
@@ -403,6 +475,8 @@ def _build_dto_include_slot(
     *,
     as_tuple: bool,
     packed: bool,
+    to_one: bool = False,
+    optional: bool = False,
 ) -> NestedIncludeSlot:
     target_tbl = unwrap_table_cls(inc.target)
     t_cols = table_col_map(target_tbl)
@@ -413,23 +487,9 @@ def _build_dto_include_slot(
     field_order: list[str] = []
     missing: list[str] = []
     for fspec in extract_row_model_field_specs(elem_cls):
-        is_coll, child_elem_cls, child_as_tuple = is_collection_of_model(fspec.annotation)
-        if is_coll and child_elem_cls is not None:
-            child_inc = _match_include(fspec.candidates, child_elem_cls, inc.children)
-            if child_inc is None:
-                raise QueryBuildError(
-                    f"Field '{fspec.primary_key}' on {elem_cls.__name__} "
-                    "does not match any nested .include(...)"
-                )
-            child_slots.append(
-                _build_include_slot(
-                    fspec.py_name,
-                    child_elem_cls,
-                    child_inc,
-                    as_tuple=child_as_tuple,
-                    ancestor_packed=True,
-                )
-            )
+        if (child_hit := _resolve_nested_inc_child_field(fspec, elem_cls, inc)) is not None:
+            child_inc, c_slot = child_hit
+            child_slots.append(c_slot)
             used_child_aliases.add(child_inc.alias)
             field_order.append(fspec.py_name)
             continue
@@ -457,7 +517,7 @@ def _build_dto_include_slot(
     col_names = tuple(scalar_names)
     row_wrapped = (
         ()
-        if packed
+        if packed or to_one
         else tuple(
             i for i, c in enumerate(col_names) if c in t_cols and t_cols[c].pg_type.endswith("[]")
         )
@@ -474,6 +534,8 @@ def _build_dto_include_slot(
         children=tuple(child_slots),
         field_order=tuple(field_order),
         packed_record=packed,
+        to_one=to_one,
+        optional=optional,
     )
 
 
@@ -484,10 +546,20 @@ def _build_include_slot(
     *,
     as_tuple: bool,
     ancestor_packed: bool = False,
+    to_one: bool = False,
+    optional: bool = False,
 ) -> NestedIncludeSlot:
     packed = ancestor_packed or bool(inc.children)
     if not isinstance(elem_cls, (TableMeta, TypeTableMeta)):
-        return _build_dto_include_slot(field_name, elem_cls, inc, as_tuple=as_tuple, packed=packed)
+        return _build_dto_include_slot(
+            field_name,
+            elem_cls,
+            inc,
+            as_tuple=as_tuple,
+            packed=packed,
+            to_one=to_one,
+            optional=optional,
+        )
     if inc.children:
         nested = [c.alias for c in inc.children]
         raise QueryBuildError(
@@ -512,7 +584,7 @@ def _build_include_slot(
     )
     row_wrapped = (
         ()
-        if packed
+        if packed or to_one
         else tuple(
             i for i, c in enumerate(col_names) if c in t_cols and t_cols[c].pg_type.endswith("[]")
         )
@@ -529,7 +601,31 @@ def _build_include_slot(
         children=(),
         field_order=col_names,
         packed_record=packed,
+        to_one=to_one,
+        optional=optional,
     )
+
+
+def _match_top_include_field(
+    fspec: RowModelField,
+    owner_name: str,
+    includes: Sequence[IncludeSpec],
+) -> tuple[IncludeSpec, NestedIncludeSlot] | None:
+    is_coll, elem_cls, as_tuple = is_collection_of_model(fspec.annotation)
+    if is_coll and elem_cls is not None:
+        inc = _match_include(fspec.candidates, elem_cls, includes)
+        if inc is None:
+            raise QueryBuildError(
+                f"Field '{fspec.primary_key}' on {owner_name} does not match any .include(...)"
+            )
+        check_to_one_not_collection(fspec, elem_cls, inc)
+        return inc, _build_include_slot(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)
+    if (to_one_hit := _match_to_one_include(fspec, owner_name, includes)) is not None:
+        inc, inner_cls, is_opt = to_one_hit
+        return inc, _build_include_slot(
+            fspec.py_name, inner_cls, inc, as_tuple=False, to_one=True, optional=is_opt
+        )
+    return None
 
 
 def _resolve_explicit_with_nested_into(
@@ -554,15 +650,8 @@ def _resolve_explicit_with_nested_into(
     field_order: list[str] = []
     primary_opt = bindings[0] if bindings else None
     for fspec in extract_row_model_field_specs(model_cls):
-        is_coll, elem_cls, as_tuple = is_collection_of_model(fspec.annotation)
-        if is_coll and elem_cls is not None:
-            inc = _match_include(fspec.candidates, elem_cls, includes)
-            if inc is None:
-                raise QueryBuildError(
-                    f"Field '{fspec.primary_key}' on {model_cls.__name__} "
-                    "does not match any .include(...)"
-                )
-            slot = _build_include_slot(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)
+        if (inc_hit := _match_top_include_field(fspec, model_cls.__name__, includes)) is not None:
+            inc, slot = inc_hit
             _check_include_proj_conflict(inc_pairs, inc, slot)
             inc_slots.append(slot)
             inc_pairs.append((inc, slot))
@@ -642,6 +731,7 @@ def resolve_select_into(
             is_coll_fn=is_collection_of_model,
             match_inc_fn=_match_include,
             build_slot_fn=_build_include_slot,
+            match_to_one_fn=_match_to_one_include,
         )
     if not bindings and isinstance(root, (Cte, WriteCte, RecursiveCte, CteRef)) and not includes:
         keys = tuple(

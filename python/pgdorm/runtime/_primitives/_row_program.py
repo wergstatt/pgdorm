@@ -490,6 +490,12 @@ class _Gen:
     def _packed_collection_expr(
         self, inc: NestedIncludeSlot, src_var: str, *, as_dict: bool
     ) -> str:
+        if inc.to_one:
+            make = self.bind(_compile_packed_child(inc, as_dict=as_dict))
+            null_expr = (
+                "None" if inc.optional else f"{self.bind(_null_nested)}({self.bind(inc.elem_cls)})"
+            )
+            return f"({null_expr} if {src_var} is None else {make}({src_var}))"
         batch = None if as_dict else compile_pydantic_list_validator(inc.elem_cls)
         make = self.bind(_compile_packed_child(inc, as_dict=as_dict or batch is not None))
         src = self._inc_col_expr(src_var, inc.field_name, wrapped=False)
@@ -498,8 +504,23 @@ class _Gen:
             items = f"{self.bind(batch.validate_python)}({items}, by_alias=True, by_name=True)"
         return f"tuple({items})" if inc.as_tuple else items
 
+    def _to_one_include_expr(self, inc: NestedIncludeSlot, *, as_dict: bool) -> str:
+        names, cls, idx = inc.col_names, inc.elem_cls, inc.col_indices
+        if not idx:
+            return "None" if inc.optional else f"{self.bind(_null_nested)}({self.bind(cls)})"
+        if inc.packed_record:
+            return self._packed_collection_expr(inc, f"v{idx[0]}", as_dict=as_dict)
+        posts = tuple(inc.post_specs) + (None,) * max(0, len(names) - len(inc.post_specs))
+        make = self.bind(_compile_child(cls, names, posts, as_dict=as_dict))
+        null_cond = " and ".join(f"v{i} is None" for i in idx)
+        row_tuple = f"({''.join(f'v{i}, ' for i in idx)})"
+        null_expr = "None" if inc.optional else f"{self.bind(_null_nested)}({self.bind(cls)})"
+        return f"({null_expr} if {null_cond} else {make}({row_tuple}))"
+
     def include(self, inc: NestedIncludeSlot, *, as_dict: bool) -> str:
-        """Compile a child `include()` collection using the same row compiler."""
+        """Compile a child `include()` collection or to-one object using the same row compiler."""
+        if inc.to_one:
+            return self._to_one_include_expr(inc, as_dict=as_dict)
         names, cls, idx = inc.col_names, inc.elem_cls, inc.col_indices
         wrap = "tuple" if inc.as_tuple else "list"
         if not idx:

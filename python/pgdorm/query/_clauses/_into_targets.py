@@ -353,6 +353,8 @@ class NestedIncludeSlot:
     children: tuple[NestedIncludeSlot, ...] = ()
     field_order: tuple[str, ...] = ()
     packed_record: bool = False
+    to_one: bool = False
+    optional: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)

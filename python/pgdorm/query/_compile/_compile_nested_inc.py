@@ -347,7 +347,9 @@ def _emit_agg_tree(
             f"{ca_q}._k{i} = {r_q}.{pcol}" for i, pcol in enumerate(c_plan.parent_join_cols)
         ]
         child_joins.append(f"LEFT JOIN {ca_q} ON {ctx.writer.render_conjunction(on_parts)}")
-        child_json_map[c_slot.field_name] = f"coalesce({ca_q}.items, '[]'::json)"
+        child_json_map[c_slot.field_name] = (
+            f"{ca_q}.items" if c_slot.to_one else f"coalesce({ca_q}.items, '[]'::json)"
+        )
     if ctx.json_mode:
         item_sql = render_packed_include_item_json(
             target_tbl,
@@ -356,7 +358,9 @@ def _emit_agg_tree(
             child_json_map,
             include_secrets=ctx.include_secrets,
         )
-        agg_expr = f"json_agg({item_sql}{order_sql}) AS items"
+        agg_expr = (
+            f"{item_sql} AS items" if inc.to_one else f"json_agg({item_sql}{order_sql}) AS items"
+        )
     else:
         scalar_items = [
             packed_record_item(f"{r_q}._s{i}", t_cols.get(cn))
@@ -364,13 +368,18 @@ def _emit_agg_tree(
         ]
         child_items = [f"{quote_ident(c_plan.agg_cte)}._items" for _, _, c_plan in plan.child_plans]
         row_items = ", ".join([*scalar_items, *child_items])
-        agg_expr = f"array_agg(ROW({row_items}){order_sql}) AS _items"
+        agg_expr = (
+            f"ROW({row_items}) AS _items"
+            if inc.to_one
+            else f"array_agg(ROW({row_items}){order_sql}) AS _items"
+        )
     lines = [
         f"SELECT {', '.join([*k_selects, agg_expr])}",
         f"FROM {r_q}",
         *child_joins,
-        f"GROUP BY {', '.join(k_cols)}",
     ]
+    if not inc.to_one:
+        lines.append(f"GROUP BY {', '.join(k_cols)}")
     ctx.cte_blocks.append(format_cte_block(plan.agg_cte, "\n".join(lines)))
 
 
@@ -401,5 +410,8 @@ def emit_nested_include_ctes(
     p_q = quote_ident(parent_cte)
     on_parts = [f"{agg_q}._k{i} = {p_q}.{pcol}" for i, pcol in enumerate(plan.parent_join_cols)]
     join_sql = f"LEFT JOIN {agg_q} ON {ctx.writer.render_conjunction(on_parts)}"
-    outer_expr = f"coalesce({agg_q}.items, '[]'::json)" if ctx.json_mode else f"{agg_q}._items"
+    if ctx.json_mode:
+        outer_expr = f"{agg_q}.items" if inc.to_one else f"coalesce({agg_q}.items, '[]'::json)"
+    else:
+        outer_expr = f"{agg_q}._items"
     return join_sql, outer_expr
