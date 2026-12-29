@@ -122,7 +122,7 @@ class _BadImplDec(TypeDecorator[str, str]):
             "",
         ),
         (
-            lambda: Guest.first_name.contains(123),
+            lambda: cast_any(Guest.first_name).contains(123),
             TypeError,
             r"contains\(\) expects a str substring",
         ),
@@ -209,8 +209,13 @@ def test_remaining_model_branches() -> None:
         arith_m.to_expr_node(v, expected_pg_type=None)[0].pg_type is None
         for v in ({"x": 1}, [1, 2])
     )
-    assert "LIKE" in pgd.func("lower", Guest.first_name).contains("abc").to_ddl_sql()
-    assert "@>" in pgd.func("coalesce", Room.amenities, Room.amenities).contains(["a"]).to_ddl_sql()
+    assert "LIKE" in cast_any(pgd.func("lower", Guest.first_name)).contains("abc").to_ddl_sql()
+    assert (
+        "@>"
+        in cast_any(pgd.func("coalesce", Room.amenities, Room.amenities))
+        .contains(["a"])
+        .to_ddl_sql()
+    )
     assert setting_m.SlotBinder(type_decorator=_ArrDec(), is_array=True).elementwise is False
 
     assert col_m.BoundCol.to(Guest.email, "a").value == "a"

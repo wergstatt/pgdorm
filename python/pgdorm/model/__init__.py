@@ -1,6 +1,10 @@
 """Public facade for `pgdorm.model`: types, expressions, Table/TypeTable, RBAC/RLS, Registry."""
 
 from pgdorm.model._expr import (
+    ASSOC_BINOPS,
+    BINOP_PREC,
+    NON_ASSOC_BINOPS,
+    OP_SPECS,
     RESERVED_INTERNAL_SCHEMAS,
     SYSTEM_XID_COLS,
     UNSET,
@@ -58,6 +62,7 @@ from pgdorm.model._expr import (
     Numeric,
     Oid8,
     OldNewNode,
+    OpSpec,
     OptimisticLockError,
     OrderSpec,
     ParamNode,
@@ -70,6 +75,7 @@ from pgdorm.model._expr import (
     PgValue,
     Point,
     PolicySubqueryCheck,
+    Prec,
     QueryBuildError,
     Range,
     RegConfig,
@@ -231,6 +237,10 @@ from pgdorm.model._schema import (
 )
 
 __all__ = [
+    "ASSOC_BINOPS",
+    "BINOP_PREC",
+    "NON_ASSOC_BINOPS",
+    "OP_SPECS",
     "RESERVED_INTERNAL_SCHEMAS",
     "SYSTEM_XID_COLS",
     "UNSET",
@@ -306,6 +316,7 @@ __all__ = [
     "Numeric",
     "Oid8",
     "OldNewNode",
+    "OpSpec",
     "OptimisticLockError",
     "OrderSpec",
     "ParamNode",
@@ -323,6 +334,7 @@ __all__ = [
     "Policy",
     "PolicyOf",
     "PolicySubqueryCheck",
+    "Prec",
     "QueryBuildError",
     "Range",
     "RegConfig",

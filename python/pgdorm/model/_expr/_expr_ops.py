@@ -22,6 +22,7 @@ from pgdorm.model._expr._builtins import JSON_SQL_ALTERNATIVE_HINT
 from pgdorm.model._expr._errors import QueryBuildError
 from pgdorm.model._expr._expr_base import ExprBase
 from pgdorm.model._expr._geom import Box, Point
+from pgdorm.model._expr._op_specs import is_string_pg_type
 from pgdorm.model._expr._pg_markers import CustomType, Range
 from pgdorm.model._expr._pg_values import is_forbidden_json_pg_type
 from pgdorm.model._expr._setting import ParamRef, SettingBase, SlotBinder, UntypedParamRef
@@ -318,21 +319,9 @@ def _build_geom_op_node(
     return BinaryOpNode(op=op, left=lhs, right=rnode), binders
 
 
-_STR_PG_TYPES = frozenset({"text", "varchar", "char", "bpchar", "citext", "name"})
-
-
-def _is_string_pg_type(pg_type: str | None) -> bool:
-    if pg_type is None or pg_type.endswith("[]"):
-        return False
-    norm = pg_type.removeprefix("custom:").lower()
-    return norm in _STR_PG_TYPES or norm.startswith(("varchar(", "char(", "character("))
-
-
-def _reject_json_expr_op(lhs_pg_type: str | None, other: object, *, ctx: str) -> None:
+def _reject_json_rhs(other: object, *, ctx: str) -> None:
     rhs_pg_type = other._pg_type if isinstance(other, ExprBase) else None
-    if (lhs_pg_type is not None and is_forbidden_json_pg_type(lhs_pg_type)) or (
-        rhs_pg_type is not None and is_forbidden_json_pg_type(rhs_pg_type)
-    ):
+    if rhs_pg_type is not None and is_forbidden_json_pg_type(rhs_pg_type):
         raise QueryBuildError(
             f"{ctx} is forbidden on JSON/JSONB columns. {JSON_SQL_ALTERNATIVE_HINT}"
         )
@@ -346,10 +335,10 @@ def build_contains_node(
     case_sensitive: bool | None = None,
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
     reject_null_operand(val, ctx="contains()")
-    _reject_json_expr_op(lhs_pg_type, val, ctx="contains()")
+    _reject_json_rhs(val, ctx="contains()")
     if (
         case_sensitive is not None
-        or _is_string_pg_type(lhs_pg_type)
+        or is_string_pg_type(lhs_pg_type)
         or (lhs_pg_type is None and isinstance(val, str))
     ):
         cs = True if case_sensitive is None else case_sensitive
@@ -381,7 +370,7 @@ def build_contained_by_node(
     lhs_pg_type: str | None,
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
     reject_null_operand(val, ctx="contained_by()")
-    _reject_json_expr_op(lhs_pg_type, val, ctx="contained_by()")
+    _reject_json_rhs(val, ctx="contained_by()")
     if lhs_pg_type in ("point", "custom:point"):
         return _build_geom_op_node(lhs, "<@", val, target_cast="box", match_type=Box)
     rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type)

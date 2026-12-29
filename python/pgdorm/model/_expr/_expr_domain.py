@@ -48,6 +48,7 @@ from pgdorm.model._expr._expr_ops import (
     to_expr_node,
 )
 from pgdorm.model._expr._idents import validate_collation
+from pgdorm.model._expr._op_specs import OP_SPECS, check_op_receiver, check_receiver
 from pgdorm.model._expr._pg_markers import InfixOp
 from pgdorm.model._expr._pg_values import is_forbidden_json_pg_type
 from pgdorm.model._expr._setting import OrderSpec, SlotBinder, WindowFrame
@@ -150,6 +151,8 @@ def in_any(expr: _ExprLike, values: object, *, negated: bool) -> _NodeBinders:
 
 
 def like(expr: _ExprLike, pattern: object, *, ilike: bool, negated: bool) -> _NodeBinders:
+    op_name = ("not_" if negated else "") + ("ilike" if ilike else "like")
+    check_receiver(expr, OP_SPECS[op_name])
     reject_null_operand(pattern, ctx="LIKE/ILIKE")
     pnode, extra = to_expr_node(pattern, expected_pg_type="text")
     return LikeNode(expr=expr._as_expr_node(), pattern=pnode, ilike=ilike, negated=negated), extra
@@ -158,6 +161,7 @@ def like(expr: _ExprLike, pattern: object, *, ilike: bool, negated: bool) -> _No
 def substr_like(
     expr: _ExprLike, needle: str, *, fmt: str, ctx: str, case_sensitive: bool
 ) -> ExprNode:
+    check_receiver(expr, OP_SPECS[ctx.removesuffix("()")])
     reject_null_operand(needle, ctx=ctx)
     if not isinstance(needle, str):
         raise TypeError(f"{ctx} expects a str substring, got {type(needle).__name__}")
@@ -180,6 +184,8 @@ def endswith(expr: _ExprLike, suffix: str, case_sensitive: bool) -> ExprNode:
 
 
 def is_bool(expr: _ExprLike, value: bool, negated: bool) -> ExprNode:
+    op_name = ("is_not_" if negated else "is_") + ("true" if value else "false")
+    check_receiver(expr, OP_SPECS[op_name])
     return IsBoolNode(expr=expr._as_expr_node(), value=value, negated=negated)
 
 
@@ -192,23 +198,25 @@ def resolve_named_name(node: ExprNode, name: str | None, col_ref: tuple[str, str
 
 
 def like_tmpl(expr: _ExprLike, template: Template, *, ilike: bool) -> ExprNode:
+    check_receiver(expr, OP_SPECS["ilike_template" if ilike else "like_template"])
     return build_like_template_node(expr._as_expr_node(), template, ilike=ilike)
 
 
-def typed_bin(expr: _ExprLike, op: str, other: object, expected: str | None) -> _NodeBinders:
-    reject_setting(other)
-    _reject_json_binop(expr, other, ctx=f"Operator {op!r}")
-    rnode, extra = to_expr_node(other, expected_pg_type=expected)
-    return BinaryOpNode(op=op, left=expr._as_expr_node(), right=rnode), extra
-
-
-def regex(expr: _ExprLike, pattern: object, *, op: str, ctx: str) -> _NodeBinders:
-    reject_null_operand(pattern, ctx=ctx)
-    pnode, extra = to_expr_node(pattern, expected_pg_type="text")
-    return BinaryOpNode(op=op, left=expr._as_expr_node(), right=pnode), extra
+def domain_binop(expr: _ExprLike, op_name: str, other: object) -> _NodeTyBinders:
+    spec = OP_SPECS[op_name]
+    check_receiver(expr, spec)
+    if spec.reject_null:
+        reject_null_operand(other, ctx=f"{spec.label}()")
+    else:
+        reject_setting(other)
+    _reject_json_binop(expr, other, ctx=f"{spec.label}()")
+    rnode, extra = to_expr_node(other, expected_pg_type=spec.operand or expr._pg_type)
+    ret_ty = expr._pg_type if spec.returns is None else spec.returns
+    return BinaryOpNode(op=spec.sql, left=expr._as_expr_node(), right=rnode), ret_ty, extra
 
 
 def collate(expr: _ExprLike, collation: str) -> ExprNode:
+    check_op_receiver(expr, "collate")
     try:
         valid = validate_collation(collation)
     except SchemaLintError as exc:
@@ -217,24 +225,22 @@ def collate(expr: _ExprLike, collation: str) -> ExprNode:
 
 
 def at_tz(expr: _ExprLike, tz: object) -> _NodeTyBinders:
+    check_op_receiver(expr, "at_time_zone")
     rnode, extra = to_expr_node(tz, expected_pg_type="text")
     res_ty = "timestamp" if expr._pg_type == "timestamptz" else "timestamptz"
     return AtTimeZoneNode(expr=expr._as_expr_node(), tz=rnode), res_ty, extra
 
 
 def contains(expr: _ExprLike, other: object, *, case_sensitive: bool | None = None) -> _NodeBinders:
+    check_op_receiver(expr, "contains")
     return build_contains_node(
         expr._as_expr_node(), other, lhs_pg_type=expr._pg_type, case_sensitive=case_sensitive
     )
 
 
 def contained_by(expr: _ExprLike, other: object) -> _NodeBinders:
+    check_op_receiver(expr, "contained_by")
     return build_contained_by_node(expr._as_expr_node(), other, lhs_pg_type=expr._pg_type)
-
-
-def overlaps(expr: _ExprLike, other: object) -> _NodeBinders:
-    reject_null_operand(other, ctx="overlaps()")
-    return typed_bin(expr, "&&", other, expr._pg_type)
 
 
 def arr_mut(expr: _ExprLike, fn: str, *args: object) -> _NodeTyBinders:
@@ -423,6 +429,7 @@ __all__ = [
     "collate",
     "contained_by",
     "contains",
+    "domain_binop",
     "floordiv",
     "in_any",
     "infix_op",
@@ -430,9 +437,6 @@ __all__ = [
     "like",
     "like_tmpl",
     "mod",
-    "overlaps",
-    "regex",
     "substr_like",
-    "typed_bin",
     "window_node",
 ]

@@ -1,6 +1,6 @@
 """Typed SQL expression hierarchy (`Expr[T]`, `NamedExpr[T]`, `AliasedExpr[T]`)."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from string.templatelib import Template
 from typing import overload
@@ -18,17 +18,37 @@ from pgdorm.model._expr._expr_base import (
     _V,
     ExprBase,
     NamedExprBase,
+    _ExprRecv,
+    _InetSelf,
     _Op,
+    _StrSelf,
     _TOp,
     coerce_bool_predicate,
 )
-from pgdorm.model._expr._pg_markers import CustomType, InfixOp, Interval
+from pgdorm.model._expr._geom import Box, Point
+from pgdorm.model._expr._pg_markers import CustomType, InfixOp, Interval, Range
 from pgdorm.model._expr._setting import ValueExpr
 
 type BoolPredicate = Expr[bool] | Expr[bool | None]
 type ExprArg[T] = T | ValueExpr[T]
 type _EOpt[T] = Expr[T] | Expr[T | None]
 type _NumSelf = _EOpt[int] | _EOpt[float] | _EOpt[Decimal] | Expr[int | Decimal | None]
+
+
+def _mk_expr[R](
+    src: _ExprRecv[object], node: _a.ExprNode, ty: str | None, extra: _eb._Binders = ()
+) -> Expr[R]:
+    own = src._slot_binders
+    return Expr(node, pg_type=ty, slot_binders=(*own, *extra) if extra else own)
+
+
+def _wb_expr(src: _ExprRecv[object], pair: _eb._NodeBinders) -> Expr[bool]:
+    return _mk_expr(src, pair[0], "bool", pair[1])
+
+
+def _dop_expr[R](src: _ExprRecv[object], name: str, other: object) -> Expr[R]:
+    n, ty, extra = _ed.domain_binop(src, name, other)
+    return _mk_expr(src, n, ty, extra)
 
 
 class Expr[T](ExprBase, ValueExpr[T]):
@@ -66,8 +86,8 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def _wt[R](self, triple: _eb._NodeTyBinders) -> Expr[R]:
         return self._mk(triple[0], triple[1], triple[2])
 
-    def _bb(self, op: str, other: object, expected: str | None) -> Expr[bool]:
-        return self._wb(_ed.typed_bin(self, op, other, expected))
+    def _dop[R](self, name: str, other: object) -> Expr[R]:
+        return self._wt(_ed.domain_binop(self, name, other))
 
     __hash__ = object.__hash__
 
@@ -142,16 +162,16 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def is_not_null(self) -> Expr[bool]:
         return self._mk(_a.IsNullNode(expr=self._as_expr_node(), negated=True), "bool")
 
-    def is_true(self) -> Expr[bool]:
+    def is_true(self: BoolPredicate) -> Expr[bool]:
         return self._mk(_ed.is_bool(self, True, False), "bool")
 
-    def is_not_true(self) -> Expr[bool]:
+    def is_not_true(self: BoolPredicate) -> Expr[bool]:
         return self._mk(_ed.is_bool(self, True, True), "bool")
 
-    def is_false(self) -> Expr[bool]:
+    def is_false(self: BoolPredicate) -> Expr[bool]:
         return self._mk(_ed.is_bool(self, False, False), "bool")
 
-    def is_not_false(self) -> Expr[bool]:
+    def is_not_false(self: BoolPredicate) -> Expr[bool]:
         return self._mk(_ed.is_bool(self, False, True), "bool")
 
     @overload
@@ -188,67 +208,89 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def ne_all(self, values: _IS[T]) -> Expr[bool]:
         return self._wb(_ed.in_any(self, values, negated=True))
 
-    def like[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
-        return self._wb(_ed.like(self, pattern, ilike=False, negated=False))
+    def like(self: _StrSelf, pattern: _eb._StrArg) -> Expr[bool]:
+        return _wb_expr(self, _ed.like(self, pattern, ilike=False, negated=False))
 
-    def not_like[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
-        return self._wb(_ed.like(self, pattern, ilike=False, negated=True))
+    def not_like(self: _StrSelf, pattern: _eb._StrArg) -> Expr[bool]:
+        return _wb_expr(self, _ed.like(self, pattern, ilike=False, negated=True))
 
-    def ilike[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
-        return self._wb(_ed.like(self, pattern, ilike=True, negated=False))
+    def ilike(self: _StrSelf, pattern: _eb._StrArg) -> Expr[bool]:
+        return _wb_expr(self, _ed.like(self, pattern, ilike=True, negated=False))
 
-    def not_ilike[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
-        return self._wb(_ed.like(self, pattern, ilike=True, negated=True))
+    def not_ilike(self: _StrSelf, pattern: _eb._StrArg) -> Expr[bool]:
+        return _wb_expr(self, _ed.like(self, pattern, ilike=True, negated=True))
 
-    def regex[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
-        return self._wb(_ed.regex(self, pattern, op="~", ctx="regex()"))
+    def regex(self: _StrSelf, pattern: _eb._StrArg) -> Expr[bool]:
+        return _dop_expr(self, "regex", pattern)
 
-    def not_regex[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
-        return self._wb(_ed.regex(self, pattern, op="!~", ctx="not_regex()"))
+    def not_regex(self: _StrSelf, pattern: _eb._StrArg) -> Expr[bool]:
+        return _dop_expr(self, "not_regex", pattern)
 
-    def iregex[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
-        return self._wb(_ed.regex(self, pattern, op="~*", ctx="iregex()"))
+    def iregex(self: _StrSelf, pattern: _eb._StrArg) -> Expr[bool]:
+        return _dop_expr(self, "iregex", pattern)
 
-    def not_iregex[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
-        return self._wb(_ed.regex(self, pattern, op="!~*", ctx="not_iregex()"))
+    def not_iregex(self: _StrSelf, pattern: _eb._StrArg) -> Expr[bool]:
+        return _dop_expr(self, "not_iregex", pattern)
 
-    def startswith(self: _EOpt[str], prefix: str, *, case_sensitive: bool = True) -> Expr[bool]:
-        return self._mk(_ed.startswith(self, prefix, case_sensitive), "bool")
+    def startswith(self: _StrSelf, prefix: str, *, case_sensitive: bool = True) -> Expr[bool]:
+        return _mk_expr(self, _ed.startswith(self, prefix, case_sensitive), "bool")
 
-    def endswith(self: _EOpt[str], suffix: str, *, case_sensitive: bool = True) -> Expr[bool]:
-        return self._mk(_ed.endswith(self, suffix, case_sensitive), "bool")
+    def endswith(self: _StrSelf, suffix: str, *, case_sensitive: bool = True) -> Expr[bool]:
+        return _mk_expr(self, _ed.endswith(self, suffix, case_sensitive), "bool")
 
-    def like_template(self: _EOpt[str], template: Template) -> Expr[bool]:
-        return self._mk(_ed.like_tmpl(self, template, ilike=False), "bool")
+    def like_template(self: _StrSelf, template: Template) -> Expr[bool]:
+        return _mk_expr(self, _ed.like_tmpl(self, template, ilike=False), "bool")
 
-    def ilike_template(self: _EOpt[str], template: Template) -> Expr[bool]:
-        return self._mk(_ed.like_tmpl(self, template, ilike=True), "bool")
+    def ilike_template(self: _StrSelf, template: Template) -> Expr[bool]:
+        return _mk_expr(self, _ed.like_tmpl(self, template, ilike=True), "bool")
 
-    def concat(self, other: _eb._StrArg) -> Expr[str]:
-        return self._mt(_ed.typed_bin(self, "||", other, "text"), "text")
+    def concat(self: _StrSelf, other: _eb._StrArg) -> Expr[str]:
+        return _dop_expr(self, "concat", other)
 
+    @overload
+    def collate(self: _ExprRecv[str], collation: str) -> Expr[str]: ...
+    @overload
+    def collate(self: _StrSelf, collation: str) -> Expr[str | None]: ...
     def collate(self, collation: str) -> Expr[T]:
         return self._mk(_ed.collate(self, collation), self._pg_type)
 
-    def at_time_zone(self, tz: _eb._StrArg) -> Expr[datetime]:
+    @overload
+    def at_time_zone(self: _EOpt[datetime], tz: _eb._StrArg) -> Expr[datetime]: ...
+    @overload
+    def at_time_zone(self: _EOpt[time], tz: _eb._StrArg) -> Expr[time]: ...
+    def at_time_zone(self, tz: _eb._StrArg) -> Expr[datetime] | Expr[time]:
         return self._wt(_ed.at_tz(self, tz))
 
     @overload
-    def contains(self: _EOpt[str], other: str, *, case_sensitive: bool = True) -> Expr[bool]: ...
+    def contains(self: _StrSelf, other: str, *, case_sensitive: bool = True) -> Expr[bool]: ...
     @overload
-    def contains(self, other: object) -> Expr[bool]: ...
+    def contains[E](self: _EOpt[_L[E]], other: _C[_L[E]]) -> Expr[bool]: ...
+    @overload
+    def contains[E](self: _EOpt[Range[E]], other: _C[Range[E]]) -> Expr[bool]: ...
+    @overload
+    def contains[E](self: _EOpt[Range[E]], other: _C[E]) -> Expr[bool]: ...
+    @overload
+    def contains(self: _EOpt[Box], other: _C[Box] | _C[Point]) -> Expr[bool]: ...
     def contains(self, other: object, *, case_sensitive: bool | None = None) -> Expr[bool]:
         return self._wb(_ed.contains(self, other, case_sensitive=case_sensitive))
 
+    @overload
+    def contained_by[E](self: _EOpt[_L[E]], other: _C[_L[E]]) -> Expr[bool]: ...
+    @overload
+    def contained_by[E](self: _EOpt[Range[E]], other: _C[Range[E]]) -> Expr[bool]: ...
+    @overload
+    def contained_by(self: _EOpt[Point] | _EOpt[Box], other: _C[Box]) -> Expr[bool]: ...
     def contained_by(self, other: object) -> Expr[bool]:
         return self._wb(_ed.contained_by(self, other))
 
     @overload
-    def overlaps[V](self: Expr[V | None], other: _C[V]) -> Expr[bool]: ...
+    def overlaps[E](self: _EOpt[_L[E]], other: _C[_L[E]]) -> Expr[bool]: ...
     @overload
-    def overlaps(self, other: _C[T]) -> Expr[bool]: ...
+    def overlaps[E](self: _EOpt[Range[E]], other: _C[Range[E]]) -> Expr[bool]: ...
+    @overload
+    def overlaps(self: _EOpt[Box], other: _C[Box]) -> Expr[bool]: ...
     def overlaps(self, other: object) -> Expr[bool]:
-        return self._wb(_ed.overlaps(self, other))
+        return self._dop("overlaps", other)
 
     def array_append[E](self: _EOpt[_L[E]], elem: _TOp[E]) -> Expr[_L[E]]:
         return self._wt(_ed.arr_mut(self, "array_append", elem))
@@ -294,32 +336,32 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def __getitem__(self, key: object) -> Expr[object]:
         return self._wt(_ed.arr_getitem(self, key))
 
-    def ts_match(self, query: _eb._StrArg) -> Expr[bool]:
-        return self._bb("@@", query, "tsquery")
+    def ts_match(self: _StrSelf, query: _eb._StrArg) -> Expr[bool]:
+        return _dop_expr(self, "ts_match", query)
 
-    def ltree_ancestor_of(self, other: _eb._StrArg) -> Expr[bool]:
-        return self._bb("@>", other, "custom:ltree")
+    def ltree_ancestor_of(self: _StrSelf, other: _eb._StrArg) -> Expr[bool]:
+        return _dop_expr(self, "ltree_ancestor_of", other)
 
-    def ltree_descendant_of(self, other: _eb._StrArg) -> Expr[bool]:
-        return self._bb("<@", other, "custom:ltree")
+    def ltree_descendant_of(self: _StrSelf, other: _eb._StrArg) -> Expr[bool]:
+        return _dop_expr(self, "ltree_descendant_of", other)
 
-    def ltree_match(self, pattern: _eb._StrArg) -> Expr[bool]:
-        return self._bb("~", pattern, "custom:lquery")
+    def ltree_match(self: _StrSelf, pattern: _eb._StrArg) -> Expr[bool]:
+        return _dop_expr(self, "ltree_match", pattern)
 
-    def ltree_concat(self, other: _eb._StrArg) -> Expr[str]:
-        return self._mt(_ed.typed_bin(self, "||", other, "custom:ltree"), "custom:ltree")
+    def ltree_concat(self: _StrSelf, other: _eb._StrArg) -> Expr[str]:
+        return _dop_expr(self, "ltree_concat", other)
 
-    def inet_contained_by(self, other: _eb._InetArg) -> Expr[bool]:
-        return self._bb("<<", other, "cidr")
+    def inet_contained_by(self: _InetSelf, other: _eb._InetArg) -> Expr[bool]:
+        return _dop_expr(self, "inet_contained_by", other)
 
-    def inet_contained_by_or_eq(self, other: _eb._InetArg) -> Expr[bool]:
-        return self._bb("<<=", other, "cidr")
+    def inet_contained_by_or_eq(self: _InetSelf, other: _eb._InetArg) -> Expr[bool]:
+        return _dop_expr(self, "inet_contained_by_or_eq", other)
 
-    def inet_contains(self, other: _eb._InetArg) -> Expr[bool]:
-        return self._bb(">>", other, "inet")
+    def inet_contains(self: _InetSelf, other: _eb._InetArg) -> Expr[bool]:
+        return _dop_expr(self, "inet_contains", other)
 
-    def inet_contains_or_eq(self, other: _eb._InetArg) -> Expr[bool]:
-        return self._bb(">>=", other, "inet")
+    def inet_contains_or_eq(self: _InetSelf, other: _eb._InetArg) -> Expr[bool]:
+        return _dop_expr(self, "inet_contains_or_eq", other)
 
     def op[R](self, operator: InfixOp[R], other: object) -> Expr[R]:
         return self._wt(_ed.infix_op(self, operator, other))

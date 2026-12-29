@@ -8,8 +8,19 @@ import pytest
 
 import pgdorm as pgd
 from pgdorm.enums import ExtractField
-from pgdorm.model import CustomType, ExprBase, Int4, RegConfig, resolve_pg_type
-from tests.test_support.dorm import DoorEvent, Dormitory, GuestReview
+from pgdorm.model import (
+    ASSOC_BINOPS,
+    BINOP_PREC,
+    NON_ASSOC_BINOPS,
+    OP_SPECS,
+    CustomType,
+    ExprBase,
+    Int4,
+    Prec,
+    RegConfig,
+    resolve_pg_type,
+)
+from tests.test_support.dorm import DoorEvent, Dormitory, Guest, GuestReview, Room
 from tests.test_support.model_fixtures import MemberProfile, ProfilePrefs
 
 
@@ -323,6 +334,18 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
         .order_by(DoorEvent.door_event_id.asc())
         .limit(1)
     )
+    sub_ltree = pgd.subquery(
+        pgd.select(Dormitory)
+        .columns(Dormitory.name.cast("ltree", returns=str))
+        .order_by(Dormitory.dormitory_id.asc())
+        .limit(1)
+    )
+    sub_tsv = pgd.subquery(
+        pgd.select(Dormitory)
+        .columns(pgd.fn.to_tsvector(Dormitory.name))
+        .order_by(Dormitory.dormitory_id.asc())
+        .limit(1)
+    )
 
     wrapped: tuple[ExprBase, ...] = (
         sub_int % 3,
@@ -330,11 +353,11 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
         sub_str.like("a%"),
         sub_str.not_like("b%"),
         sub_str.ilike("c%"),
-        sub_str.ltree_ancestor_of("a.b"),
-        sub_str.ltree_descendant_of("a.b"),
-        sub_str.ltree_match("*.b"),
-        sub_str.ltree_concat("b"),
-        sub_str.ts_match("elephant"),
+        sub_ltree.ltree_ancestor_of("a.b"),
+        sub_ltree.ltree_descendant_of("a.b"),
+        sub_ltree.ltree_match("*.b"),
+        sub_ltree.ltree_concat("b"),
+        sub_tsv.ts_match("elephant"),
         sub_str.collate("C"),
         sub_ts.at_time_zone("UTC"),
         pgd.fn.to_tsvector(sub_str),
@@ -394,18 +417,21 @@ def test_json_sql_side_doors_blocked_and_typed_literals() -> None:
     assert "numeric(" in pgd.compile(pgd.select_expr(pgd.func("numeric", 1))).sql
 
     # 2. contains() / contained_by() / concat() / arithmetic reject jsonb columns
+    bad_prefs: Any = MemberProfile.prefs
     with pytest.raises(pgd.errors.QueryBuildError, match=hint):
-        MemberProfile.prefs.contains(ProfilePrefs(theme="dark"))
+        bad_prefs.contains(ProfilePrefs(theme="dark"))
     with pytest.raises(pgd.errors.QueryBuildError, match=hint):
-        MemberProfile.prefs.contains("dark")
+        bad_prefs.contains("dark")
     with pytest.raises(pgd.errors.QueryBuildError, match=hint):
-        MemberProfile.prefs.contained_by(ProfilePrefs(theme="dark"))
+        bad_prefs.contained_by(ProfilePrefs(theme="dark"))
     with pytest.raises(pgd.errors.QueryBuildError, match=hint):
-        pgd.lit("x").contains(MemberProfile.prefs)
+        pgd.lit("x").contains(bad_prefs)
     with pytest.raises(pgd.errors.QueryBuildError, match=hint):
-        pgd.lit("x").contained_by(MemberProfile.prefs)
+        Room.amenities.contained_by(bad_prefs)
     with pytest.raises(pgd.errors.QueryBuildError, match=hint):
-        MemberProfile.prefs.concat("x")
+        bad_prefs.concat("x")
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        Guest.first_name.concat(bad_prefs)
     with pytest.raises(pgd.errors.QueryBuildError, match=hint):
         _ = MemberProfile.prefs - "theme"  # ty: ignore[unsupported-operator]
 
@@ -471,3 +497,87 @@ def test_json_sql_side_doors_blocked_and_typed_literals() -> None:
         pgd.cast("[1,2]", CustomType("vector(2)"))  # ty: ignore[invalid-type-form]
     with pytest.raises(pgd.errors.QueryBuildError, match="requires returns="):
         GuestReview.title.cast(CustomType("citext"))  # ty: ignore[invalid-type-form]
+
+
+def test_domain_operator_receiver_runtime_checks_and_op_specs_single_source() -> None:
+    """Wrong receivers with a known pg_type raise QueryBuildError; OP_SPECS is single-source."""
+    # Single-source precedence & operator table shared identically by DDL and DML renderers.
+    ddl_mod = importlib.import_module("pgdorm.model._expr._ddl_sql")
+    writer_mod = importlib.import_module("pgdorm.query._compile._writer")
+    assert ddl_mod.Prec is Prec
+    assert writer_mod.Prec is Prec
+    assert ddl_mod.BINOP_PREC is BINOP_PREC
+    assert writer_mod.BINOP_PREC is BINOP_PREC
+    assert ddl_mod.ASSOC_BINOPS is ASSOC_BINOPS
+    assert writer_mod.ASSOC_BINOPS is ASSOC_BINOPS
+    assert {"=", "<>", "!=", "<", "<=", ">", ">="} <= NON_ASSOC_BINOPS
+    assert OP_SPECS["ts_match"].sql == "@@"
+    assert OP_SPECS["ltree_match"].receivers == frozenset({"ltree", "custom:ltree"})
+
+    # Plain text columns are statically `str` but rejected at runtime for ltree/tsvector/inet/etc.
+    text_col: Any = Guest.first_name
+    for fn, name in (
+        (lambda: text_col.ts_match("elephant"), "ts_match"),
+        (lambda: text_col.ltree_ancestor_of("a.b"), "ltree_ancestor_of"),
+        (lambda: text_col.ltree_descendant_of("a.b"), "ltree_descendant_of"),
+        (lambda: text_col.ltree_match("a.*"), "ltree_match"),
+        (lambda: text_col.ltree_concat("b"), "ltree_concat"),
+        (lambda: text_col.inet_contained_by("10.0.0.0/8"), "inet_contained_by"),
+        (lambda: text_col.inet_contained_by_or_eq("10.0.0.0/8"), "inet_contained_by_or_eq"),
+        (lambda: text_col.inet_contains("10.0.0.1"), "inet_contains"),
+        (lambda: text_col.inet_contains_or_eq("10.0.0.1"), "inet_contains_or_eq"),
+        (lambda: text_col.at_time_zone("UTC"), "at_time_zone"),
+        (lambda: text_col.contained_by(["a"]), "contained_by"),
+        (lambda: text_col.overlaps(["a"]), "overlaps"),
+        (text_col.is_true, "is_true"),
+        (text_col.is_not_true, "is_not_true"),
+        (text_col.is_false, "is_false"),
+        (text_col.is_not_false, "is_not_false"),
+    ):
+        with pytest.raises(
+            pgd.errors.QueryBuildError,
+            match=rf"{name}\(\) is not valid on column 'first_name' of PostgreSQL type 'text'",
+        ):
+            fn()
+
+    # Numeric columns are rejected for string, containment, temporal, and domain operators.
+    int_col: Any = Guest.guest_id
+    for fn, name in (
+        (lambda: int_col.like("a%"), "like"),
+        (lambda: int_col.not_like("a%"), "not_like"),
+        (lambda: int_col.ilike("a%"), "ilike"),
+        (lambda: int_col.not_ilike("a%"), "not_ilike"),
+        (lambda: int_col.startswith("a"), "startswith"),
+        (lambda: int_col.endswith("z"), "endswith"),
+        (lambda: int_col.like_template(t"1%"), "like_template"),
+        (lambda: int_col.ilike_template(t"1%"), "ilike_template"),
+        (lambda: int_col.regex("^a"), "regex"),
+        (lambda: int_col.not_regex("^a"), "not_regex"),
+        (lambda: int_col.iregex("^a"), "iregex"),
+        (lambda: int_col.not_iregex("^a"), "not_iregex"),
+        (lambda: int_col.concat("x"), "concat"),
+        (lambda: int_col.collate("C"), "collate"),
+        (lambda: int_col.contains("x"), "contains"),
+        (lambda: int_col.overlaps([1]), "overlaps"),
+    ):
+        with pytest.raises(
+            pgd.errors.QueryBuildError,
+            match=rf"{name}\(\) is not valid on column 'guest_id' of PostgreSQL type 'int8'",
+        ):
+            fn()
+
+    # Non-column expression reports 'expression' instead of a column name.
+    bad_lit: Any = pgd.lit(1)
+    with pytest.raises(
+        pgd.errors.QueryBuildError,
+        match=r"ts_match\(\) is not valid on expression of PostgreSQL type 'int8'",
+    ):
+        bad_lit.ts_match("elephant")
+
+    # Bounded varchar(n), multirange, and untyped (_pg_type=None) expressions pass receiver checks.
+    varchar_expr = Guest.first_name.cast(CustomType("varchar(50)"), returns=str)
+    assert "LIKE" in varchar_expr.like("A%").to_ddl_sql()
+    mr_expr: Any = pgd.lit([pgd.types.Range(1, 3)], pg_type="int4multirange")
+    assert "&&" in mr_expr.overlaps(mr_expr).to_ddl_sql()
+    untyped: Any = pgd.func("custom_expr", Guest.first_name)
+    assert "@@" in untyped.ts_match("elephant").to_ddl_sql()

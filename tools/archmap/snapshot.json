@@ -29,7 +29,7 @@
       ],
       [
         "pgdorm.model._expr",
-        18
+        19
       ],
       [
         "pgdorm.migrate._plan._diff",
@@ -639,7 +639,7 @@
       "pgdorm.migrate._plan": 31,
       "pgdorm.migrate.enums": 1,
       "pgdorm.model": 1,
-      "pgdorm.model._expr": 22,
+      "pgdorm.model._expr": 23,
       "pgdorm.model._fields": 4,
       "pgdorm.model._rules": 12,
       "pgdorm.model._schema": 13,

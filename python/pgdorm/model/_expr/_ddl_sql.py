@@ -38,18 +38,8 @@ from pgdorm.model._expr._ast import (
 )
 from pgdorm.model._expr._ddl_lit import emit_lit_ddl
 from pgdorm.model._expr._idents import maybe_quote_ident, quote_ident
+from pgdorm.model._expr._op_specs import ASSOC_BINOPS, BINOP_PREC, Prec
 from pgdorm.model._expr._pg_values import PgType
-
-_BIN_PREC: dict[str, int] = {
-    "||": 35,
-    "+": 40,
-    "-": 40,
-    "*": 50,
-    "/": 50,
-    "%": 50,
-    "^": 52,
-}
-_DDL_ASSOC_BINOPS = frozenset({"||", "+", "*"})
 
 _FORBIDDEN_NODE_MSG: dict[type[ExprNode], str] = {
     ParamNode: "DDL/policy expressions cannot contain parameter slots ($N)",
@@ -63,23 +53,23 @@ _FORBIDDEN_NODE_MSG: dict[type[ExprNode], str] = {
 
 def _emit_unary(node: UnaryOpNode, *, policy: bool, parent_prec: int) -> str:
     if node.op == "NOT":
-        inner = _emit_node(node.operand, policy=policy, parent_prec=22)
+        inner = _emit_node(node.operand, policy=policy, parent_prec=Prec.NOT)
         s = f"NOT ({inner})" if not inner.startswith("(") else f"NOT {inner}"
-        return f"({s})" if parent_prec > 22 else s
-    inner = _emit_node(node.operand, policy=policy, parent_prec=55)
+        return f"({s})" if parent_prec > Prec.NOT else s
+    inner = _emit_node(node.operand, policy=policy, parent_prec=Prec.COLLATE)
     if inner.startswith("-"):
         inner = f"({inner})"
     s = f"-{inner}"
-    return f"({s})" if parent_prec > 55 else s
+    return f"({s})" if parent_prec > Prec.COLLATE else s
 
 
 def _emit_binary(node: BinaryOpNode, *, policy: bool, parent_prec: int) -> str:
-    prec = _BIN_PREC.get(node.op, 35)
+    prec = BINOP_PREC.get(node.op, Prec.OTHER)
     left_prec = (
         prec + 1
         if isinstance(node.left, BinaryOpNode)
-        and _BIN_PREC.get(node.left.op, 35) == prec
-        and (node.left.op != node.op or node.op not in _DDL_ASSOC_BINOPS)
+        and BINOP_PREC.get(node.left.op, Prec.OTHER) == prec
+        and (node.left.op != node.op or node.op not in ASSOC_BINOPS)
         else prec
     )
     lhs = _emit_node(node.left, policy=policy, parent_prec=left_prec)
@@ -89,7 +79,7 @@ def _emit_binary(node: BinaryOpNode, *, policy: bool, parent_prec: int) -> str:
 
 
 def _emit_bool_combine(node: BoolCombineNode, *, policy: bool, parent_prec: int) -> str:
-    prec = 20 if node.op == "AND" else 10
+    prec = Prec.AND if node.op == "AND" else Prec.OR
     parts: list[str] = []
     for item in node.items:
         part = _emit_node(item, policy=policy, parent_prec=prec)
@@ -102,58 +92,58 @@ def _emit_bool_combine(node: BoolCombineNode, *, policy: bool, parent_prec: int)
 
 
 def _emit_compare(node: CompareNode, *, policy: bool, parent_prec: int) -> str:
-    lhs = _emit_node(node.left, policy=policy, parent_prec=30)
-    rhs = _emit_node(node.right, policy=policy, parent_prec=30)
+    lhs = _emit_node(node.left, policy=policy, parent_prec=Prec.COMPARE + 1)
+    rhs = _emit_node(node.right, policy=policy, parent_prec=Prec.COMPARE + 1)
     s = f"{lhs} {node.op} {rhs}"
-    return f"({s})" if parent_prec > 25 else s
+    return f"({s})" if parent_prec > Prec.COMPARE else s
 
 
 def _emit_in_any(node: InAnyNode, *, policy: bool, parent_prec: int) -> str:
     op = "<> ALL" if node.negated else "= ANY"
-    lhs = _emit_node(node.left, policy=policy, parent_prec=30)
+    lhs = _emit_node(node.left, policy=policy, parent_prec=Prec.COMPARE + 1)
     rhs = _emit_node(node.right, policy=policy)
     s = f"{lhs} {op} ({rhs})"
-    return f"({s})" if parent_prec > 25 else s
+    return f"({s})" if parent_prec > Prec.COMPARE else s
 
 
 def _emit_between(node: BetweenNode, *, policy: bool, parent_prec: int) -> str:
     kw = "NOT BETWEEN" if node.negated else "BETWEEN"
-    ex = _emit_node(node.expr, policy=policy, parent_prec=30)
-    lo = _emit_node(node.low, policy=policy, parent_prec=30)
-    hi = _emit_node(node.high, policy=policy, parent_prec=30)
+    ex = _emit_node(node.expr, policy=policy, parent_prec=Prec.COMPARE)
+    lo = _emit_node(node.low, policy=policy, parent_prec=Prec.COMPARE)
+    hi = _emit_node(node.high, policy=policy, parent_prec=Prec.COMPARE)
     s = f"{ex} {kw} {lo} AND {hi}"
-    return f"({s})" if parent_prec > 25 else s
+    return f"({s})" if parent_prec > Prec.BETWEEN_LIKE else s
 
 
 def _emit_like(node: LikeNode, *, policy: bool, parent_prec: int) -> str:
     kw = ("NOT " if node.negated else "") + ("ILIKE" if node.ilike else "LIKE")
-    ex = _emit_node(node.expr, policy=policy, parent_prec=30)
-    pat = _emit_node(node.pattern, policy=policy, parent_prec=30)
+    ex = _emit_node(node.expr, policy=policy, parent_prec=Prec.COMPARE)
+    pat = _emit_node(node.pattern, policy=policy, parent_prec=Prec.COMPARE)
     s = f"{ex} {kw} {pat}"
     if node.escape is not None:
         s += f" ESCAPE {_emit_node(node.escape, policy=policy)}"
-    return f"({s})" if parent_prec > 25 else s
+    return f"({s})" if parent_prec > Prec.BETWEEN_LIKE else s
 
 
 def _emit_is_null(node: IsNullNode, *, policy: bool, parent_prec: int) -> str:
     kw = "IS NOT NULL" if node.negated else "IS NULL"
-    s = f"{_emit_node(node.expr, policy=policy, parent_prec=30)} {kw}"
-    return f"({s})" if parent_prec > 25 else s
+    s = f"{_emit_node(node.expr, policy=policy, parent_prec=Prec.IS + 1)} {kw}"
+    return f"({s})" if parent_prec > Prec.IS else s
 
 
 def _emit_is_bool(node: IsBoolNode, *, policy: bool, parent_prec: int) -> str:
     val_s = "TRUE" if node.value else "FALSE"
     kw = f"IS NOT {val_s}" if node.negated else f"IS {val_s}"
-    s = f"{_emit_node(node.expr, policy=policy, parent_prec=30)} {kw}"
-    return f"({s})" if parent_prec > 25 else s
+    s = f"{_emit_node(node.expr, policy=policy, parent_prec=Prec.IS + 1)} {kw}"
+    return f"({s})" if parent_prec > Prec.IS else s
 
 
 def _emit_is_distinct(node: IsDistinctNode, *, policy: bool, parent_prec: int) -> str:
     kw = "IS NOT DISTINCT FROM" if node.negated else "IS DISTINCT FROM"
-    lhs = _emit_node(node.left, policy=policy, parent_prec=30)
-    rhs = _emit_node(node.right, policy=policy, parent_prec=30)
+    lhs = _emit_node(node.left, policy=policy, parent_prec=Prec.IS + 1)
+    rhs = _emit_node(node.right, policy=policy, parent_prec=Prec.IS + 1)
     s = f"{lhs} {kw} {rhs}"
-    return f"({s})" if parent_prec > 25 else s
+    return f"({s})" if parent_prec > Prec.IS else s
 
 
 def _emit_func(
@@ -183,7 +173,9 @@ def _emit_subscript(
     node: SubscriptNode, *, policy: bool, parent_prec: int, _in_initplan: bool = False
 ) -> str:
     _ = parent_prec
-    base = _emit_node(node.expr, policy=policy, parent_prec=65, _in_initplan=_in_initplan)
+    base = _emit_node(
+        node.expr, policy=policy, parent_prec=Prec.SUBSCRIPT, _in_initplan=_in_initplan
+    )
     if not isinstance(node.expr, ColNode) and not (base.startswith("(") and base.endswith(")")):
         base = f"({base})"
     if node.is_slice:
@@ -240,18 +232,18 @@ def _format_collation(name: str) -> str:
 
 
 def _emit_collate(node: CollateNode, *, policy: bool, parent_prec: int) -> str:
-    _ = parent_prec
-    return (
-        f"{_emit_node(node.expr, policy=policy, parent_prec=60)} "
+    s = (
+        f"{_emit_node(node.expr, policy=policy, parent_prec=Prec.COLLATE)} "
         f"COLLATE {_format_collation(node.collation)}"
     )
+    return f"({s})" if parent_prec > Prec.COLLATE else s
 
 
 def _emit_at_tz(node: AtTimeZoneNode, *, policy: bool, parent_prec: int) -> str:
-    ex = _emit_node(node.expr, policy=policy, parent_prec=60)
-    tz = _emit_node(node.tz, policy=policy, parent_prec=60)
+    ex = _emit_node(node.expr, policy=policy, parent_prec=Prec.EXP)
+    tz = _emit_node(node.tz, policy=policy, parent_prec=Prec.EXP)
     s = f"{ex} AT TIME ZONE {tz}"
-    return f"({s})" if parent_prec > 54 else s
+    return f"({s})" if parent_prec > Prec.AT_TIME_ZONE else s
 
 
 _POLICY_SUBQUERY_COMPILER: (
@@ -305,7 +297,7 @@ def _emit_in_subquery(node: InSubqueryNode, *, policy: bool, parent_prec: int) -
         else _compile_subquery_for_policy(node.payload)[0]
     )
     kw = "NOT IN" if node.negated else "IN"
-    return f"{_emit_node(node.left, policy=policy, parent_prec=30)} {kw} ({sql})"
+    return f"{_emit_node(node.left, policy=policy, parent_prec=Prec.COMPARE + 1)} {kw} ({sql})"
 
 
 def _emit_subquery(node: SubqueryNode, *, policy: bool, parent_prec: int) -> str:

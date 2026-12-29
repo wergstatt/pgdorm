@@ -149,6 +149,14 @@ from pgdorm.model._expr._idents import (
     validate_sql_func_name,
     validate_storage_param_key,
 )
+from pgdorm.model._expr._op_specs import (
+    ASSOC_BINOPS,
+    BINOP_PREC,
+    NON_ASSOC_BINOPS,
+    OP_SPECS,
+    OpSpec,
+    Prec,
+)
 from pgdorm.model._expr._pg_markers import (
     BigInt,
     Cidr,
@@ -209,7 +217,11 @@ from pgdorm.model._expr._types import (
 )
 
 __all__ = [
+    "ASSOC_BINOPS",
+    "BINOP_PREC",
     "MAX_PG_IDENT_BYTES",
+    "NON_ASSOC_BINOPS",
+    "OP_SPECS",
     "PG_KEYWORDS",
     "RESERVED_INTERNAL_SCHEMAS",
     "SYSTEM_XID_COLS",
@@ -269,6 +281,7 @@ __all__ = [
     "Numeric",
     "Oid8",
     "OldNewNode",
+    "OpSpec",
     "OptimisticLockError",
     "OrderSpec",
     "ParamNode",
@@ -281,6 +294,7 @@ __all__ = [
     "PgdormError",
     "Point",
     "PolicySubqueryCheck",
+    "Prec",
     "QueryBuildError",
     "Range",
     "RegConfig",

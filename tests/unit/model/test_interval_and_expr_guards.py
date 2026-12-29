@@ -163,7 +163,7 @@ def test_floored_modulo_escape_like_string_matching_and_repr() -> None:
     assert "ESCAPE" in ct.sql
 
     # Untyped expression .contains(str) routes to LIKE; array .contains(list) keeps @>.
-    untyped_expr = pgd.func("coalesce", Guest.first_name, "x")
+    untyped_expr: Any = pgd.func("coalesce", Guest.first_name, "x")
     assert "LIKE" in pgd.compile(pgd.select(Guest).where(untyped_expr.contains("a"))).sql
     assert "@>" in pgd.compile(pgd.select(Room).where(Room.amenities.contains(["ramp"]))).sql
 

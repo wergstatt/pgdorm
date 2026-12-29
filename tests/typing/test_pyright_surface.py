@@ -1,9 +1,10 @@
 """Type-checker matrix smoke test verified under `ty`, `basedpyright`, and `mypy --strict`."""
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from ipaddress import IPv4Address, IPv4Network
 from typing import Annotated, NewType, assert_type
 from uuid import UUID, uuid4
 
@@ -70,6 +71,19 @@ class Member(pgd.Table, schema="app"):
         default=pgd.enums.PgInfinity.POSITIVE
     )
     joined_at: Col[datetime] = pgd.created_at()
+    shift_start: Col[time] = pgd.col(default=time(9, 0))
+    active: Col[bool] = pgd.col(default=True)
+    tags: Col[list[str]] = pgd.col(default=())
+    stay: Col[pgd.types.Range[date]] = pgd.col(
+        default=pgd.types.Range(date(2026, 1, 1), date(2026, 1, 2))
+    )
+    seat: Col[pgd.types.Point] = pgd.col(default=pgd.types.Point(0.0, 0.0))
+    zone: Col[pgd.types.Box] = pgd.col(
+        default=pgd.types.Box(pgd.types.Point(1.0, 1.0), pgd.types.Point(0.0, 0.0))
+    )
+    tree_path: Col[Annotated[str, pgd.types.CustomType("ltree")]] = pgd.col(default="root")
+    client_ip: Col[IPv4Address] = pgd.col(default=IPv4Address("10.0.0.1"))
+    subnet: Col[IPv4Network] = pgd.col(default=IPv4Network("10.0.0.0/24"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +243,44 @@ def check_pyright_surface() -> None:
     assert_type(Member.display_name.startswith("Al"), pgd.Expr[bool])
     assert_type(Member.display_name.endswith("ce"), pgd.Expr[bool])
     assert_type(Member.display_name.contains("lic", case_sensitive=False), pgd.Expr[bool])
+    assert_type(Member.display_name.like("A%"), pgd.Expr[bool])
+    assert_type(Member.display_name.not_like("B%"), pgd.Expr[bool])
+    assert_type(Member.display_name.ilike("a%"), pgd.Expr[bool])
+    assert_type(Member.display_name.not_ilike("b%"), pgd.Expr[bool])
+    assert_type(Member.display_name.regex("^A"), pgd.Expr[bool])
+    assert_type(Member.display_name.not_regex("^B"), pgd.Expr[bool])
+    assert_type(Member.display_name.iregex("^a"), pgd.Expr[bool])
+    assert_type(Member.display_name.not_iregex("^b"), pgd.Expr[bool])
+    assert_type(Member.display_name.like_template(t"A%"), pgd.Expr[bool])
+    assert_type(Member.display_name.ilike_template(t"a%"), pgd.Expr[bool])
+    assert_type(Member.display_name.concat(" Jr."), pgd.Expr[str])
+    assert_type(Member.display_name.collate("C"), pgd.Expr[str])
+    assert_type(Member.active.is_true(), pgd.Expr[bool])
+    assert_type(Member.active.is_not_true(), pgd.Expr[bool])
+    assert_type(Member.active.is_false(), pgd.Expr[bool])
+    assert_type(Member.active.is_not_false(), pgd.Expr[bool])
+    assert_type(Member.joined_at.at_time_zone("UTC"), pgd.Expr[datetime])
+    assert_type(Member.shift_start.at_time_zone("UTC"), pgd.Expr[time])
+    assert_type(Member.tags.contains(["vip"]), pgd.Expr[bool])
+    assert_type(Member.tags.contained_by(["vip", "pro"]), pgd.Expr[bool])
+    assert_type(Member.tags.overlaps(["vip"]), pgd.Expr[bool])
+    assert_type(Member.stay.contains(date(2026, 1, 1)), pgd.Expr[bool])
+    assert_type(Member.stay.contains(Member.stay), pgd.Expr[bool])
+    assert_type(Member.stay.contained_by(Member.stay), pgd.Expr[bool])
+    assert_type(Member.stay.overlaps(Member.stay), pgd.Expr[bool])
+    assert_type(Member.zone.contains(Member.seat), pgd.Expr[bool])
+    assert_type(Member.zone.contains(Member.zone), pgd.Expr[bool])
+    assert_type(Member.seat.contained_by(Member.zone), pgd.Expr[bool])
+    assert_type(Member.zone.overlaps(Member.zone), pgd.Expr[bool])
+    assert_type(pgd.fn.to_tsvector(Member.display_name).ts_match("alice"), pgd.Expr[bool])
+    assert_type(Member.tree_path.ltree_ancestor_of("root.sub"), pgd.Expr[bool])
+    assert_type(Member.tree_path.ltree_descendant_of("root"), pgd.Expr[bool])
+    assert_type(Member.tree_path.ltree_match("root.*"), pgd.Expr[bool])
+    assert_type(Member.tree_path.ltree_concat("leaf"), pgd.Expr[str])
+    assert_type(Member.client_ip.inet_contained_by("10.0.0.0/8"), pgd.Expr[bool])
+    assert_type(Member.client_ip.inet_contained_by_or_eq("10.0.0.0/8"), pgd.Expr[bool])
+    assert_type(Member.subnet.inet_contains("10.0.0.1"), pgd.Expr[bool])
+    assert_type(Member.subnet.inet_contains_or_eq("10.0.0.1"), pgd.Expr[bool])
     assert_type(pgd.types.Interval.from_timedelta(timedelta(days=2)), pgd.types.Interval)
     assert_type(Member.points % 3, pgd.Expr[int])
     assert_type(10 % Member.points, pgd.Expr[int])

@@ -3,7 +3,15 @@
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Never
+from ipaddress import (
+    IPv4Address,
+    IPv4Interface,
+    IPv4Network,
+    IPv6Address,
+    IPv6Interface,
+    IPv6Network,
+)
+from typing import Never, Protocol
 
 from pgdorm._compat import disjoint_base
 from pgdorm.model._expr import _ast as _a
@@ -32,6 +40,9 @@ type _Td = timedelta | _pm.Interval | _V[timedelta] | _V[_pm.Interval]
 type _Dt = datetime | _V[datetime]
 type _Date = date | _V[date]
 type _StrArg = str | _V[str] | _V[str | None] | UntypedParamRef
+type _InetRecv = (
+    IPv4Network | IPv6Network | IPv4Interface | IPv6Interface | IPv4Address | IPv6Address
+)
 type _InetArg = _pm.InetScalar | _V[_pm.InetScalar] | _V[_pm.InetScalar | None] | UntypedParamRef
 type _StrSeq = Sequence[str] | _V[list[str]] | _P[Sequence[str]] | UntypedParamRef
 type _FDivRhs = _IntOpt | Decimal | _V[Decimal] | _V[Decimal | None]
@@ -42,6 +53,22 @@ type _SumRhs = (
 )
 type _L[E] = list[E]
 type _LN[E] = list[E] | None
+
+
+class _ExprRecv[T](Protocol):
+    """Covariant receiver bound for domain operators (works across ty, basedpyright, and mypy)."""
+
+    def _expr_value_type(self) -> T: ...
+    @property
+    def _pg_type(self) -> str | None: ...
+    @property
+    def _slot_binders(self) -> _Binders: ...
+    def _as_expr_node(self) -> _a.ExprNode: ...
+    def _col_slot_binder(self) -> SlotBinder | None: ...
+
+
+type _StrSelf = _ExprRecv[str | None]
+type _InetSelf = _ExprRecv[_InetRecv | None]
 
 
 @disjoint_base
@@ -153,9 +180,12 @@ __all__ = [
     "_Binders",
     "_Date",
     "_Dt",
+    "_ExprRecv",
     "_FDivN",
     "_FDivRhs",
     "_InetArg",
+    "_InetRecv",
+    "_InetSelf",
     "_Int",
     "_IntOpt",
     "_NodeBinders",
@@ -165,6 +195,7 @@ __all__ = [
     "_Op",
     "_PBy",
     "_StrArg",
+    "_StrSelf",
     "_StrSeq",
     "_SumNum",
     "_SumRhs",

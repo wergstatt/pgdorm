@@ -8,6 +8,9 @@ from typing import Protocol
 
 from pgdorm.enums import FrameBoundKind, FrameOffsetDir
 from pgdorm.model import (
+    ASSOC_BINOPS,
+    BINOP_PREC,
+    NON_ASSOC_BINOPS,
     AtTimeZoneNode,
     BetweenNode,
     BinaryOpNode,
@@ -38,6 +41,7 @@ from pgdorm.model import (
     ParamNode,
     ParamRef,
     PgType,
+    Prec,
     QueryBuildError,
     SlotBinder,
     SubqueryNode,
@@ -55,28 +59,6 @@ from pgdorm.model import (
 )
 from pgdorm.query._clauses import qual_ident, quote_ident, quote_sql_str, raise_value_error
 from pgdorm.query._compile._bind import coerce_bind_value
-
-BINOP_PREC: dict[str, int] = {
-    "OR": 10,
-    "AND": 20,
-    "=": 50,
-    "<>": 50,
-    "!=": 50,
-    "<": 50,
-    "<=": 50,
-    ">": 50,
-    ">=": 50,
-    "||": 60,
-    "+": 70,
-    "-": 70,
-    "*": 80,
-    "/": 80,
-    "%": 80,
-    "^": 85,
-}
-
-_NON_ASSOC_BINOPS = frozenset({"=", "<>", "!=", "<", "<=", ">", ">="})
-_ASSOC_BINOPS = frozenset({"||", "+", "*"})
 
 FRAME_BOUND_SQL: dict[FrameBoundKind, str] = {
     FrameBoundKind.UNBOUNDED_PRECEDING: "UNBOUNDED PRECEDING",
@@ -176,17 +158,17 @@ _SIMPLE_DISPATCH: dict[type[ExprNode], Callable[..., str]] = {
 }
 
 _FIXED_NODE_PREC: dict[type[ExprNode], int] = {
-    CompareNode: 50,
-    InAnyNode: 50,
-    ExistsNode: 50,
-    InSubqueryNode: 50,
-    BetweenNode: 45,
-    LikeNode: 45,
-    IsNullNode: 40,
-    IsBoolNode: 40,
-    IsDistinctNode: 40,
-    AtTimeZoneNode: 65,
-    CollateNode: 90,
+    CompareNode: Prec.COMPARE,
+    InAnyNode: Prec.COMPARE,
+    ExistsNode: Prec.COMPARE,
+    InSubqueryNode: Prec.COMPARE,
+    BetweenNode: Prec.BETWEEN_LIKE,
+    LikeNode: Prec.BETWEEN_LIKE,
+    IsNullNode: Prec.IS,
+    IsBoolNode: Prec.IS,
+    IsDistinctNode: Prec.IS,
+    AtTimeZoneNode: Prec.AT_TIME_ZONE,
+    CollateNode: Prec.COLLATE,
 }
 
 
@@ -194,12 +176,12 @@ def _node_prec(node: ExprNode) -> int:
     if (fixed := _FIXED_NODE_PREC.get(type(node))) is not None:
         return fixed
     if isinstance(node, BinaryOpNode):
-        return BINOP_PREC.get(node.op, 60)
+        return BINOP_PREC.get(node.op, Prec.OTHER)
     if isinstance(node, BoolCombineNode):
-        return BINOP_PREC.get(node.op.upper(), 20)
+        return BINOP_PREC.get(node.op.upper(), Prec.AND)
     if isinstance(node, UnaryOpNode):
-        return 30 if node.op.upper() == "NOT" else 90
-    return 100
+        return Prec.NOT if node.op.upper() == "NOT" else Prec.COLLATE
+    return Prec.ATOM
 
 
 def emit_simple_nodes(w: _ExprWriterProto, n: ExprNode) -> str | None:
@@ -466,11 +448,11 @@ class SqlWriter:
         )
 
     def _emit_binary(self, node: BinaryOpNode, parent_prec: int) -> str:
-        prec = BINOP_PREC.get(node.op, 60)
-        needs_left_paren = node.op in _NON_ASSOC_BINOPS or (
+        prec = BINOP_PREC.get(node.op, Prec.OTHER)
+        needs_left_paren = node.op in NON_ASSOC_BINOPS or (
             isinstance(node.left, BinaryOpNode)
-            and BINOP_PREC.get(node.left.op, 60) == prec
-            and (node.left.op != node.op or node.op not in _ASSOC_BINOPS)
+            and BINOP_PREC.get(node.left.op, Prec.OTHER) == prec
+            and (node.left.op != node.op or node.op not in ASSOC_BINOPS)
         )
         left_prec = prec + 1 if needs_left_paren else prec
         lhs = self.render_expr(node.left, parent_prec=left_prec)
