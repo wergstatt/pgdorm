@@ -6,7 +6,7 @@ import json
 import re
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
@@ -153,7 +153,7 @@ def _serialize_op_field(val: object) -> object:
     if isinstance(val, (tuple, list)):
         return [_serialize_op_field(x) for x in val]
     if is_dataclass(val) and not isinstance(val, type):
-        return {k: _serialize_op_field(getattr(val, k)) for k in val.__dataclass_fields__}
+        return {f.name: _serialize_op_field(getattr(val, f.name)) for f in fields(val)}
     return to_json_value(val)
 
 
@@ -165,8 +165,8 @@ def op_to_dict(op: object) -> dict[str, object]:
             return {str(k): v for k, v in raw.items()}
     out: dict[str, object] = {"op_kind": op.op_kind if isinstance(op, _HasOpKind) else ""}
     if is_dataclass(op) and not isinstance(op, type):
-        for fname in op.__dataclass_fields__:
-            out[fname] = _serialize_op_field(getattr(op, fname))
+        for f in fields(op):
+            out[f.name] = _serialize_op_field(getattr(op, f.name))
     return out
 
 

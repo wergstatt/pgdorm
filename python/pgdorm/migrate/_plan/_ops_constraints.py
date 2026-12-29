@@ -1,6 +1,6 @@
 """Constraint addition migration operations (PK, FK, UNIQUE)."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -10,18 +10,18 @@ from pgdorm.migrate._catalog import (
     IndexSnapshot,
     MigrationHazard,
     MigrationStep,
-    SchemaSnapshot,
     UniqueSnapshot,
 )
 from pgdorm.migrate._plan._op_base import (
     ColRef,
+    OpContext,
     OperationDependency,
     TableRef,
+    _TableOp,
     check_ident_length,
     dep,
     index_ddl_spec,
     resolve_col_ref,
-    resolve_op_target,
     resolve_table_ref,
     set_fields,
 )
@@ -38,11 +38,10 @@ from pgdorm.query._internal import CompiledDdl, FkAddTarget, FkDdlOptions
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class AddPrimaryKey:
+class AddPrimaryKey(_TableOp):
     """Add a PRIMARY KEY constraint to an existing table."""
 
     op_kind: ClassVar[str] = "add_primary_key"
-    table: str
     name: str
     columns: tuple[str, ...]
 
@@ -54,127 +53,77 @@ class AddPrimaryKey:
         set_fields(self, table=tbl, name=name, columns=cols)
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return check_ident_length(self.name, table=self.table)
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("pk", sch, bare),
-                dep("unique", sch, bare, ",".join(self.columns)),
+                dep("pk", ctx.schema, ctx.table),
+                dep("unique", ctx.schema, ctx.table, ",".join(self.columns)),
             }
         )
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("table", sch, bare),
-                dep("pk", sch, bare, state=DependencyState.ABSENT),
-                dep("constraint", sch, bare, self.name, DependencyState.ABSENT),
-                *(dep("col", sch, bare, c) for c in self.columns),
+                dep("table", ctx.schema, ctx.table),
+                dep("pk", ctx.schema, ctx.table, state=DependencyState.ABSENT),
+                dep("constraint", ctx.schema, ctx.table, self.name, DependencyState.ABSENT),
+                *(dep("col", ctx.schema, ctx.table, c) for c in self.columns),
             }
         )
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        ddl = CompiledDdl.add_primary_key(sch, bare, self.name, self.columns)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Add primary key {self.name} on {bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.LOCK_SENSITIVE,
-                transactional=True,
-                retry_on_lock_timeout=not is_new_table,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.add_primary_key(ctx.schema, ctx.table, self.name, self.columns),
+            f"Add primary key {self.name} on {ctx.table}",
+            hazard_level=HazardLevel.LOCK_SENSITIVE,
+            retry_on_lock_timeout=not ctx.is_new_table,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class AddForeignKey:
+class AddForeignKey(_TableOp):
     """Add a FOREIGN KEY constraint (online two-phase NOT VALID + VALIDATE when enforced)."""
 
     op_kind: ClassVar[str] = "add_foreign_key"
-    table: str
     fk: FkSnapshot
     schema: str | None = None
 
     def __init__(self, *, table: TableRef, fk: FkSnapshot, schema: str | None = None) -> None:
         set_fields(self, table=resolve_table_ref(table), fk=fk, schema=schema)
 
-    @property
-    def target_table(self) -> str:
-        if self.schema and "." not in self.table:
-            return f"{self.schema}.{self.table}"
-        return self.table
+    def _explicit_schema(self) -> str | None:
+        return self.schema
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return check_ident_length(self.fk.name, table=self.table)
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current
-        )
-        return frozenset({dep("constraint", sch, bare, self.fk.name)})
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("constraint", ctx.schema, ctx.table, self.fk.name)})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        ref_sch = self.fk.ref_schema or default_schema
-        deps = {
-            dep("extensions", "", ""),
-            dep("table", sch, bare),
-            dep("table", ref_sch, self.fk.ref_table),
-            dep("constraint", sch, bare, self.fk.name, DependencyState.ABSENT),
-            dep("pk", ref_sch, self.fk.ref_table, state=DependencyState.ABSENT),
-            *(dep("col", sch, bare, c) for c in self.fk.columns),
-            *(dep("col", ref_sch, self.fk.ref_table, rc) for rc in self.fk.ref_columns),
-        }
-        deps.add(dep("unique", ref_sch, self.fk.ref_table, ",".join(self.fk.ref_columns)))
-        return frozenset(deps)
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current, target=target
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        ref_sch = self.fk.ref_schema or ctx.default_schema
+        return frozenset(
+            {
+                dep("extensions", "", ""),
+                dep("table", ctx.schema, ctx.table),
+                dep("table", ref_sch, self.fk.ref_table),
+                dep("constraint", ctx.schema, ctx.table, self.fk.name, DependencyState.ABSENT),
+                dep("pk", ref_sch, self.fk.ref_table, state=DependencyState.ABSENT),
+                *(dep("col", ctx.schema, ctx.table, c) for c in self.fk.columns),
+                *(dep("col", ref_sch, self.fk.ref_table, rc) for rc in self.fk.ref_columns),
+                dep("unique", ref_sch, self.fk.ref_table, ",".join(self.fk.ref_columns)),
+            }
         )
-        two_phase = online and not is_new_table and self.fk.enforced
+
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        two_phase = ctx.online and not ctx.is_new_table and self.fk.enforced
         od_act, od_cols = split_on_delete(self.fk.on_delete)
         fk_target = FkAddTarget(
             name=self.fk.name,
             columns=self.fk.columns,
-            ref_schema=self.fk.ref_schema or default_schema,
+            ref_schema=self.fk.ref_schema or ctx.default_schema,
             ref_table=self.fk.ref_table,
             ref_columns=self.fk.ref_columns,
             options=FkDdlOptions(
@@ -187,44 +136,26 @@ class AddForeignKey:
             ),
             not_valid=two_phase,
         )
-        add_ddl = CompiledDdl.add_foreign_key(sch, bare, fk_target)
-        add_step = MigrationStep(
-            op_kind=self.op_kind,
-            description=f"Add foreign key {self.fk.name} on {bare}",
-            action=DdlAction(ddl=add_ddl),
+        yield ctx.step(
+            CompiledDdl.add_foreign_key(ctx.schema, ctx.table, fk_target),
+            f"Add foreign key {self.fk.name} on {ctx.table}",
             lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
             hazard_level=HazardLevel.LOCK_SENSITIVE if two_phase else HazardLevel.SAFE,
-            transactional=True,
             retry_on_lock_timeout=two_phase,
-            target_table=self.table,
-            target_schema=sch,
         )
-        if not two_phase:
-            return (add_step,)
-        val_ddl = CompiledDdl.validate_constraint(sch, bare, self.fk.name)
-        return (
-            add_step,
-            MigrationStep(
+        if two_phase:
+            yield ctx.separate_step(
+                CompiledDdl.validate_constraint(ctx.schema, ctx.table, self.fk.name),
+                f"Validate foreign key {self.fk.name} on {ctx.table}",
                 op_kind="validate_constraint",
-                description=f"Validate foreign key {self.fk.name} on {bare}",
-                action=DdlAction(ddl=val_ddl),
-                lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                hazard_level=HazardLevel.SAFE,
-                transactional=True,
-                separate_tx=True,
-                retry_on_lock_timeout=False,
-                target_table=self.table,
-                target_schema=sch,
-            ),
-        )
+            )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class AddUnique:
+class AddUnique(_TableOp):
     """Add a UNIQUE constraint (concurrent index + USING INDEX when online)."""
 
     op_kind: ClassVar[str] = "add_unique"
-    table: str
     unique: UniqueSnapshot
     name: str | None = None
     using_index: str | None = None
@@ -270,117 +201,87 @@ class AddUnique:
             )
         return tuple(out)
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
-        return frozenset({dep("unique", sch, bare, ",".join(self.unique.columns))})
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("unique", ctx.schema, ctx.table, ",".join(self.unique.columns))})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("table", sch, bare),
-                dep("constraint", sch, bare, self.unique.name, DependencyState.ABSENT),
-                *(dep("col", sch, bare, c) for c in self.unique.columns),
+                dep("table", ctx.schema, ctx.table),
+                dep("constraint", ctx.schema, ctx.table, self.unique.name, DependencyState.ABSENT),
+                *(dep("col", ctx.schema, ctx.table, c) for c in self.unique.columns),
             }
         )
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         if self.using_index is not None:
             attach_ddl = CompiledDdl.add_unique(
-                sch, bare, self.unique.name, self.unique.columns, using_index=self.using_index
+                ctx.schema,
+                ctx.table,
+                self.unique.name,
+                self.unique.columns,
+                using_index=self.using_index,
             )
-            return (
-                MigrationStep(
-                    op_kind=self.op_kind,
-                    description=(
-                        f"Attach unique constraint {self.unique.name} via {self.using_index}"
-                    ),
-                    action=DdlAction(ddl=attach_ddl),
-                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                    hazard_level=HazardLevel.LOCK_SENSITIVE,
-                    transactional=True,
-                    separate_tx=True,
-                    retry_on_lock_timeout=True,
-                    target_table=self.table,
-                    target_schema=sch,
-                ),
+            yield ctx.separate_step(
+                attach_ddl,
+                f"Attach unique constraint {self.unique.name} via {self.using_index}",
+                lock_mode=LockMode.ACCESS_EXCLUSIVE,
+                hazard_level=HazardLevel.LOCK_SENSITIVE,
+                retry_on_lock_timeout=True,
             )
-        if online and not is_new_table and not self.transactional_only:
+            return
+        if ctx.online and not ctx.is_new_table and not self.transactional_only:
             idx_snap = IndexSnapshot(
                 name=self.unique.name,
                 columns=self.unique.columns,
                 unique=True,
                 nulls_not_distinct=self.unique.nulls_not_distinct,
             )
-            spec = index_ddl_spec(sch, bare, idx_snap, concurrently=True, if_not_exists=True)
+            spec = index_ddl_spec(
+                ctx.schema, ctx.table, idx_snap, concurrently=True, if_not_exists=True
+            )
             idx_ddl = CompiledDdl.create_index(spec, if_not_exists=True)
             attach_ddl = CompiledDdl.add_unique(
-                sch, bare, self.unique.name, self.unique.columns, using_index=self.unique.name
+                ctx.schema,
+                ctx.table,
+                self.unique.name,
+                self.unique.columns,
+                using_index=self.unique.name,
             )
-            return (
-                MigrationStep(
-                    op_kind="create_index",
-                    description=f"Create unique index concurrently {self.unique.name} on {bare}",
-                    action=DdlAction(ddl=idx_ddl, concurrent_index=(sch, self.unique.name)),
-                    lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
-                    transactional=False,
-                    retry_on_lock_timeout=False,
-                    idempotent_if_exists=True,
-                    target_table=self.table,
-                    target_schema=sch,
-                ),
-                MigrationStep(
-                    op_kind=self.op_kind,
-                    description=f"Promote unique index {self.unique.name} to constraint on {bare}",
-                    action=DdlAction(ddl=attach_ddl),
-                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                    hazard_level=HazardLevel.LOCK_SENSITIVE,
-                    transactional=True,
-                    separate_tx=True,
-                    retry_on_lock_timeout=True,
-                    target_table=self.table,
-                    target_schema=sch,
-                ),
+            yield ctx.step(
+                DdlAction(ddl=idx_ddl, concurrent_index=(ctx.schema, self.unique.name)),
+                f"Create unique index concurrently {self.unique.name} on {ctx.table}",
+                op_kind="create_index",
+                lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
+                transactional=False,
+                retry_on_lock_timeout=False,
+                idempotent_if_exists=True,
             )
+            yield ctx.separate_step(
+                attach_ddl,
+                f"Promote unique index {self.unique.name} to constraint on {ctx.table}",
+                lock_mode=LockMode.ACCESS_EXCLUSIVE,
+                hazard_level=HazardLevel.LOCK_SENSITIVE,
+                retry_on_lock_timeout=True,
+            )
+            return
         uniq_ddl = CompiledDdl.add_unique(
-            sch,
-            bare,
+            ctx.schema,
+            ctx.table,
             self.unique.name,
             self.unique.columns,
             nulls_not_distinct=self.unique.nulls_not_distinct,
         )
         hz = (
             HazardLevel.LOCK_SENSITIVE
-            if self.transactional_only and not is_new_table
+            if self.transactional_only and not ctx.is_new_table
             else HazardLevel.SAFE
         )
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Add unique constraint {self.unique.name} on {bare}",
-                action=DdlAction(ddl=uniq_ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=hz,
-                transactional=True,
-                retry_on_lock_timeout=False,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+        yield ctx.step(
+            uniq_ddl,
+            f"Add unique constraint {self.unique.name} on {ctx.table}",
+            hazard_level=hz,
+            retry_on_lock_timeout=False,
         )
 
 

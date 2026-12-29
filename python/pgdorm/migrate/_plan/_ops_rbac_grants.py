@@ -1,16 +1,17 @@
 """Table, sequence, and default-privilege RBAC migration operations."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
-from pgdorm.migrate._catalog import DdlAction, MigrationHazard, MigrationStep, SchemaSnapshot
+from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
 from pgdorm.migrate._plan._op_base import (
+    OpContext,
     OperationDependency,
     RoleRef,
     TableRef,
+    _TableOp,
     dep,
-    resolve_op_target,
     resolve_role_ref,
     resolve_table_ref,
     set_fields,
@@ -21,15 +22,11 @@ from pgdorm.migrate._plan._ops_rbac import (
     AlterDefaultPrivileges,
     PrivilegeInput,
     _normalize_privileges,
-    _normalize_schema_name,
     _privs_sql,
+    _SchemaPrivDdlFn,
+    _SchemaPrivOp,
 )
-from pgdorm.migrate.enums import (
-    DependencyState,
-    HazardLevel,
-    LockMode,
-    Privilege,
-)
+from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode, Privilege
 from pgdorm.model import ColBase
 from pgdorm.query._internal import CompiledDdl
 
@@ -53,36 +50,11 @@ def _normalize_grant_columns(columns: Sequence[str | ColBase]) -> tuple[str, ...
     return tuple(sorted(names))
 
 
-def _grant_step(
-    op_kind: str,
-    description: str,
-    ddl: CompiledDdl,
-    *,
-    hazard_level: HazardLevel,
-    target_schema: str,
-    target_table: str | None = None,
-) -> tuple[MigrationStep, ...]:
-    return (
-        MigrationStep(
-            op_kind=op_kind,
-            description=description,
-            action=DdlAction(ddl=ddl),
-            lock_mode=LockMode.NONE,
-            hazard_level=hazard_level,
-            transactional=True,
-            retry_on_lock_timeout=False,
-            target_table=target_table,
-            target_schema=target_schema,
-        ),
-    )
-
-
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class GrantTable:
-    """Grant table-level or column-level privileges."""
+class _TablePrivOp(_TableOp):
+    """Shared specification for `GrantTable` and `RevokeTable`."""
 
-    op_kind: ClassVar[str] = "grant_table"
-    table: str
+    _is_revoke: ClassVar[bool]
     role: str
     privileges: tuple[Privilege, ...]
     columns: tuple[str, ...] = ()
@@ -108,120 +80,15 @@ class GrantTable:
             schema=schema,
         )
 
-    @property
-    def target_table(self) -> str:
-        if self.schema and "." not in self.table:
-            return f"{self.schema}.{self.table}"
-        return self.table
+    def _explicit_schema(self) -> str | None:
+        return self.schema
 
     def _table_str(self) -> str:
         return self.target_table
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
-        return ()
-
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current
-        )
-        return frozenset(
-            {
-                dep("table_grant", sch, bare, self.role),
-                dep("rbac_grants", sch, bare),
-                dep("rbac_grants", sch, ""),
-            }
-        )
-
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        deps = {
-            dep("table", sch, bare),
-            dep("schema", sch, ""),
-            dep("schema_tables", sch, ""),
-        }
-        if self.role != "PUBLIC":
-            deps.add(dep("role", "", "", self.role))
-        return frozenset(deps)
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current, target=target
-        )
-        ddl = CompiledDdl.grant_table(
-            sch,
-            bare,
-            self.role,
-            tuple(p.value for p in self.privileges),
-            columns=self.columns,
-        )
-        col_part = f" ({', '.join(self.columns)})" if self.columns else ""
-        return _grant_step(
-            self.op_kind,
-            f"Grant {_privs_sql(self.privileges)}{col_part} on {bare} to {self.role}",
-            ddl,
-            hazard_level=HazardLevel.SAFE,
-            target_table=self.table,
-            target_schema=sch,
-        )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class RevokeTable:
-    """Revoke table-level or column-level privileges."""
-
-    op_kind: ClassVar[str] = "revoke_table"
-    table: str
-    role: str
-    privileges: tuple[Privilege, ...]
-    columns: tuple[str, ...] = ()
-    schema: str | None = None
-
-    def __init__(
-        self,
-        *,
-        table: TableRef,
-        role: RoleRef,
-        privileges: PrivilegeInput,
-        columns: Sequence[str | ColBase] = (),
-        schema: str | None = None,
-    ) -> None:
-        norm_cols = _normalize_grant_columns(columns)
-        allowed = _COL_TABLE_PRIVS if norm_cols else _TABLE_PRIVS
-        set_fields(
-            self,
-            table=resolve_table_ref(table),
-            role=resolve_role_ref(role),
-            privileges=_normalize_privileges(privileges, allowed=allowed, label="table"),
-            columns=norm_cols,
-            schema=schema,
-        )
-
-    @property
-    def target_table(self) -> str:
-        if self.schema and "." not in self.table:
-            return f"{self.schema}.{self.table}"
-        return self.table
-
-    def _table_str(self) -> str:
-        return self.target_table
-
-    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
+        if not self._is_revoke:
+            return ()
         return (
             MigrationHazard(
                 level=HazardLevel.BREAKING,
@@ -231,184 +98,89 @@ class RevokeTable:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current
-        )
-        return frozenset({dep("table_grant", sch, bare, self.role, DependencyState.ABSENT)})
-
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        deps = {dep("table", sch, bare)}
-        if self.role != "PUBLIC":
-            deps.add(dep("role", "", "", self.role))
-        return frozenset(deps)
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current, target=target
-        )
-        ddl = CompiledDdl.revoke_table(
-            sch,
-            bare,
-            self.role,
-            tuple(p.value for p in self.privileges),
-            columns=self.columns,
-        )
-        col_part = f" ({', '.join(self.columns)})" if self.columns else ""
-        return _grant_step(
-            self.op_kind,
-            f"Revoke {_privs_sql(self.privileges)}{col_part} on {bare} from {self.role}",
-            ddl,
-            hazard_level=HazardLevel.BREAKING,
-            target_table=self.table,
-            target_schema=sch,
-        )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class GrantSchemaSequences:
-    """Grant privileges on all sequences in a schema."""
-
-    op_kind: ClassVar[str] = "grant_schema_sequences"
-    schema: str
-    role: str
-    privileges: tuple[Privilege, ...]
-
-    def __init__(self, *, schema: str, role: RoleRef, privileges: PrivilegeInput) -> None:
-        set_fields(
-            self,
-            schema=_normalize_schema_name(schema),
-            role=resolve_role_ref(role),
-            privileges=_normalize_privileges(privileges, allowed=_SEQ_PRIVS, label="sequences"),
-        )
-
-    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
-        return ()
-
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del default_schema, current
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        if self._is_revoke:
+            return frozenset(
+                {dep("table_grant", ctx.schema, ctx.table, self.role, DependencyState.ABSENT)}
+            )
         return frozenset(
             {
-                dep("schema_sequences_grant", self.schema, "", self.role),
-                dep("rbac_grants", self.schema, ""),
+                dep("table_grant", ctx.schema, ctx.table, self.role),
+                dep("rbac_grants", ctx.schema, ctx.table),
+                dep("rbac_grants", ctx.schema, ""),
             }
         )
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del default_schema, known_cols_by_table
-        deps = {dep("schema", self.schema, ""), dep("schema_tables", self.schema, "")}
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        deps = {dep("table", ctx.schema, ctx.table)}
+        if not self._is_revoke:
+            deps.update({dep("schema", ctx.schema, ""), dep("schema_tables", ctx.schema, "")})
         if self.role != "PUBLIC":
             deps.add(dep("role", "", "", self.role))
         return frozenset(deps)
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del default_schema, online, is_new_table, current, target
-        ddl = CompiledDdl.grant_schema_sequences(
-            self.schema, self.role, tuple(p.value for p in self.privileges)
-        )
-        return _grant_step(
-            self.op_kind,
-            f"Grant {_privs_sql(self.privileges)} on sequences in {self.schema} to {self.role}",
-            ddl,
-            hazard_level=HazardLevel.SAFE,
-            target_schema=self.schema,
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        priv_vals = tuple(p.value for p in self.privileges)
+        col_part = f" ({', '.join(self.columns)})" if self.columns else ""
+        if self._is_revoke:
+            ddl = CompiledDdl.revoke_table(
+                ctx.schema, ctx.table, self.role, priv_vals, columns=self.columns
+            )
+            desc = f"Revoke {_privs_sql(self.privileges)}{col_part} on {ctx.table} from {self.role}"
+            hz = HazardLevel.BREAKING
+        else:
+            ddl = CompiledDdl.grant_table(
+                ctx.schema, ctx.table, self.role, priv_vals, columns=self.columns
+            )
+            desc = f"Grant {_privs_sql(self.privileges)}{col_part} on {ctx.table} to {self.role}"
+            hz = HazardLevel.SAFE
+        yield ctx.step(
+            ddl, desc, lock_mode=LockMode.NONE, hazard_level=hz, retry_on_lock_timeout=False
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class RevokeSchemaSequences:
+class GrantTable(_TablePrivOp):
+    """Grant table-level or column-level privileges."""
+
+    op_kind: ClassVar[str] = "grant_table"
+    _is_revoke: ClassVar[bool] = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class RevokeTable(_TablePrivOp):
+    """Revoke table-level or column-level privileges."""
+
+    op_kind: ClassVar[str] = "revoke_table"
+    _is_revoke: ClassVar[bool] = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class GrantSchemaSequences(_SchemaPrivOp):
+    """Grant privileges on all sequences in a schema."""
+
+    op_kind: ClassVar[str] = "grant_schema_sequences"
+    _is_revoke: ClassVar[bool] = False
+    _allowed_privs: ClassVar[frozenset[Privilege]] = _SEQ_PRIVS
+    _priv_label: ClassVar[str] = "sequences"
+    _dep_kind: ClassVar[str] = "schema_sequences_grant"
+    _target_desc: ClassVar[str] = "sequences in"
+    _hazard_noun: ClassVar[str] = "sequence privileges in schema"
+    _ddl_fn: ClassVar[_SchemaPrivDdlFn] = CompiledDdl.grant_schema_sequences
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class RevokeSchemaSequences(_SchemaPrivOp):
     """Revoke privileges on all sequences in a schema."""
 
     op_kind: ClassVar[str] = "revoke_schema_sequences"
-    schema: str
-    role: str
-    privileges: tuple[Privilege, ...]
-
-    def __init__(self, *, schema: str, role: RoleRef, privileges: PrivilegeInput) -> None:
-        set_fields(
-            self,
-            schema=_normalize_schema_name(schema),
-            role=resolve_role_ref(role),
-            privileges=_normalize_privileges(privileges, allowed=_SEQ_PRIVS, label="sequences"),
-        )
-
-    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
-        return (
-            MigrationHazard(
-                level=HazardLevel.BREAKING,
-                code="revoke_schema_sequences",
-                message=(
-                    f"Revoking sequence privileges in schema '{self.schema}' from '{self.role}'"
-                ),
-            ),
-        )
-
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del default_schema, current
-        return frozenset(
-            {dep("schema_sequences_grant", self.schema, "", self.role, DependencyState.ABSENT)}
-        )
-
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del default_schema, known_cols_by_table
-        deps = {dep("schema", self.schema, "")}
-        if self.role != "PUBLIC":
-            deps.add(dep("role", "", "", self.role))
-        return frozenset(deps)
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del default_schema, online, is_new_table, current, target
-        ddl = CompiledDdl.revoke_schema_sequences(
-            self.schema, self.role, tuple(p.value for p in self.privileges)
-        )
-        return _grant_step(
-            self.op_kind,
-            f"Revoke {_privs_sql(self.privileges)} on sequences in {self.schema} from {self.role}",
-            ddl,
-            hazard_level=HazardLevel.BREAKING,
-            target_schema=self.schema,
-        )
+    _is_revoke: ClassVar[bool] = True
+    _allowed_privs: ClassVar[frozenset[Privilege]] = _SEQ_PRIVS
+    _priv_label: ClassVar[str] = "sequences"
+    _dep_kind: ClassVar[str] = "schema_sequences_grant"
+    _target_desc: ClassVar[str] = "sequences in"
+    _hazard_noun: ClassVar[str] = "sequence privileges in schema"
+    _ddl_fn: ClassVar[_SchemaPrivDdlFn] = CompiledDdl.revoke_schema_sequences
 
 
 __all__ = [
