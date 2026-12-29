@@ -148,23 +148,51 @@ def _extract_helpers(tree: ast.Module, lines: list[str], wanted: set[str]) -> li
     return out
 
 
+_SA_FAMILY_STEMS: frozenset[str] = frozenset({"sqlalchemy_adapter", "sqlmodel_adapter"})
+_SA_FAMILY_SUFFIXES: tuple[str, ...] = ("_sa", "_sqlmodel")
+
+
+def _fallback_base_paths(adapter_path: Path) -> tuple[Path, ...]:
+    stem = adapter_path.stem
+    if stem in _SA_FAMILY_STEMS or stem.endswith(_SA_FAMILY_SUFFIXES):
+        sa_base = adapter_path.parent / "_sa_base.py"
+        if sa_base.is_file():
+            return (sa_base,)
+    return ()
+
+
+def _format_method_snippet(fn: ast.FunctionDef | ast.AsyncFunctionDef, lines: list[str]) -> str:
+    start = fn.lineno - 1
+    if fn.decorator_list:
+        start = min(start, *(d.lineno - 1 for d in fn.decorator_list))
+    end = fn.end_lineno or fn.lineno
+    return textwrap.dedent("\n".join(lines[start:end]))
+
+
 def _extract_methods(
     tree: ast.Module,
     lines: list[str],
     method_names: tuple[str, ...],
-    filename: str,
+    adapter_path: Path,
 ) -> list[str]:
-    methods_by_name = _adapter_methods(tree)
+    sources: list[tuple[dict[str, ast.FunctionDef | ast.AsyncFunctionDef], list[str]]] = [
+        (_adapter_methods(tree), lines)
+    ]
+    for base_path in _fallback_base_paths(adapter_path):
+        base_src = base_path.read_text(encoding="utf-8")
+        base_tree = ast.parse(base_src, filename=str(base_path))
+        sources.append((_adapter_methods(base_tree), base_src.splitlines()))
     out: list[str] = []
     for m_name in method_names:
-        fn = methods_by_name.get(m_name)
-        if fn is None:
-            raise KeyError(f"Method {m_name!r} not found in {filename}")
-        start = fn.lineno - 1
-        if fn.decorator_list:
-            start = min(start, *(d.lineno - 1 for d in fn.decorator_list))
-        end = fn.end_lineno or fn.lineno
-        out.append(textwrap.dedent("\n".join(lines[start:end])))
+        snippet: str | None = None
+        for methods_by_name, src_lines in sources:
+            fn = methods_by_name.get(m_name)
+            if fn is not None:
+                snippet = _format_method_snippet(fn, src_lines)
+                break
+        if snippet is None:
+            raise KeyError(f"Method {m_name!r} not found in {adapter_path.name}")
+        out.append(snippet)
     return out
 
 
@@ -183,7 +211,7 @@ def _extract_adapter_snippets(
     if helper_names:
         parts.extend(_extract_helpers(tree, lines, set(helper_names)))
     if method_names:
-        parts.extend(_extract_methods(tree, lines, method_names, adapter_path.name))
+        parts.extend(_extract_methods(tree, lines, method_names, adapter_path))
     return "\n\n\n".join(parts)
 
 

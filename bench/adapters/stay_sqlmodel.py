@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy import BigInteger, Column, ForeignKey, Numeric, delete, insert
+from sqlalchemy import BigInteger, Column, ForeignKey, Numeric, insert
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import joinedload, selectinload
 from sqlmodel import Field, Relationship, SQLModel, col, select
@@ -158,21 +158,17 @@ _LIST_GUEST_IDS_STMT = (
 class SmStayMixin:
     _session_factory: Any
     _autocommit_session_factory: Any
-
-    async def clear_stay_graph(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            for cls in (
-                SmPayment,
-                SmCharge,
-                SmRoomAssignment,
-                SmBooking,
-                SmGuest,
-                SmRoom,
-                SmDormitory,
-                SmRegion,
-            ):
-                await s.execute(delete(cls))
+    _stay_guest_cls = SmGuest
+    _stay_clear_order = (
+        SmPayment,
+        SmCharge,
+        SmRoomAssignment,
+        SmBooking,
+        SmGuest,
+        SmRoom,
+        SmDormitory,
+        SmRegion,
+    )
 
     async def seed_stay_graph(self, dataset: StayGraphDataset) -> None:
         assert self._session_factory is not None
@@ -291,13 +287,3 @@ class SmStayMixin:
                 for v in (await s.exec(_LIST_GUEST_IDS_STMT, params={"lim": limit})).all()
                 if v is not None
             ]
-
-    async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-        assert self._autocommit_session_factory is not None
-        out: list[str] = []
-        async with self._autocommit_session_factory() as s:
-            for gid in ids:
-                row = await s.get(SmGuest, gid)
-                assert row is not None
-                out.append(f"{row.first_name} {row.last_name}")
-        return out

@@ -32,8 +32,7 @@ from bench.adapters._sa_base import SqlAlchemyFamilyBase
 from bench.adapters.pg_native_sa import SaNativeMixin
 from bench.adapters.stay_sa import SaStayMixin, StaySaBase
 from bench.adapters.workflow_sa import SaWorkflowMixin
-from bench.base import RLS_ROLE, MergeDelta
-from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
+from bench.base import RLS_ROLE
 
 
 class _Base(DeclarativeBase):
@@ -319,39 +318,12 @@ class SqlAlchemyAdapter(SaNativeMixin, SaWorkflowMixin, SaStayMixin, SqlAlchemyF
     _charge_cls = _Charge
     _feed_item_cls = _FeedItem
     _tenant_item_cls = _TenantItem
+    _tx_checkout_stmt = _TX_CHECKOUT_STMT
+    _bulk_insert_events_stmt = _BULK_INSERT_EVENTS_STMT
+    _merge_feed_stmt = _MERGE_FEED_STMT
 
     def version(self) -> str:
         return sa.__version__
-
-    async def tx_checkout(
-        self, booking: BookingInput, charges: list[ChargeInput]
-    ) -> tuple[int, int]:
-        assert self._autocommit_session_factory is not None
-        params = {
-            "ref": booking.reference_code,
-            "guest": booking.guest_name,
-            "nights": booking.nights,
-            "total": booking.total_eur,
-            "descs": [c.description for c in charges],
-            "qtys": [c.quantity for c in charges],
-            "prices": [c.unit_price for c in charges],
-        }
-        async with self._autocommit_session_factory() as s:
-            bid, n_charges = (await s.execute(_TX_CHECKOUT_STMT, params)).one()
-        return int(bid), int(n_charges)
-
-    async def bulk_insert_events(self, rows: list[EventInput]) -> int:
-        assert self._autocommit_session_factory is not None
-        params = {
-            "categories": [r.category for r in rows],
-            "codes": [r.code for r in rows],
-            "amounts": [r.amount for r in rows],
-            "actives": [r.active for r in rows],
-            "recorded_ats": [r.recorded_at for r in rows],
-        }
-        async with self._autocommit_session_factory() as s:
-            await s.execute(_BULK_INSERT_EVENTS_STMT, params)
-        return len(rows)
 
     async def in_lookup_events(self, codes: list[int]) -> int:
         assert self._autocommit_session_factory is not None
@@ -363,18 +335,6 @@ class SqlAlchemyAdapter(SaNativeMixin, SaWorkflowMixin, SaStayMixin, SqlAlchemyF
         assert self._autocommit_session_factory is not None
         async with self._autocommit_session_factory() as s:
             return (await s.scalars(_BULK_READ_EVENTS_STMT)).all()
-
-    async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
-        assert self._autocommit_session_factory is not None
-        params = {
-            "skus": [r.sku for r in feed],
-            "labels": [r.label for r in feed],
-            "rates": [r.rate for r in feed],
-            "actives": [r.active for r in feed],
-        }
-        async with self._autocommit_session_factory() as s:
-            rows = (await s.execute(_MERGE_FEED_STMT, params)).all()
-        return [(str(action), str(sku), old, new) for action, sku, old, new in rows]
 
     async def rls_tenant_request(
         self, tenant_id: str, target_code: str, delta: Decimal

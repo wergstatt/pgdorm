@@ -11,28 +11,28 @@ from pydantic import TypeAdapter
 from sqlalchemy import (
     ARRAY,
     BigInteger,
-    Boolean,
     DateTime,
     Index,
     Integer,
     Numeric,
     Text,
-    any_,
     bindparam,
     cast,
     delete,
     func,
     insert,
     select,
-    union_all,
     update,
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.dialects.postgresql import aggregate_order_by
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqldataclass import Field
 
-from bench.adapters._sa_base import PG_MAX_PARAMS
+from bench.adapters._sa_base import (
+    PG_MAX_PARAMS,
+    build_bulk_update_feed_stmt,
+    build_goc_feed_stmt,
+)
 from bench.adapters.pg_native_sa import SaBookingM2mOut, _EnvelopeJsonb
 from bench.adapters.stay_sqldataclass import (
     SdcBase,
@@ -250,52 +250,6 @@ _RICH_SELECT_STMT = (
 )
 
 
-def _build_goc_feed_stmt(tbl: Any) -> Any:
-    # Single-snapshot CTE matches single-writer runs; under concurrent READ COMMITTED inserts,
-    # a conflicting row inserted mid-statement is absent from the snapshot (unlike PG 19 DO SELECT).
-    skus_bp = bindparam("skus", type_=ARRAY(Text))
-    src = (
-        func.unnest(
-            skus_bp,
-            bindparam("labels", type_=ARRAY(Text)),
-            bindparam("rates", type_=ARRAY(Numeric(10, 2))),
-            bindparam("actives", type_=ARRAY(Boolean)),
-        )
-        .table_valued("sku", "label", "rate", "active")
-        .render_derived(name="iu")
-    )
-    ins_cte = (
-        pg_insert(tbl)
-        .from_select(
-            ["sku", "label", "rate", "active"],
-            select(src.c.sku, src.c.label, src.c.rate, src.c.active),
-        )
-        .on_conflict_do_nothing(index_elements=["sku"])
-        .returning(tbl.c.rate_feed_id, tbl.c.sku)
-        .cte("ins")
-    )
-    existing = select(tbl.c.rate_feed_id, tbl.c.sku).where(tbl.c.sku == any_(skus_bp))
-    return union_all(select(ins_cte.c.rate_feed_id, ins_cte.c.sku), existing)
-
-
-def _build_bulk_update_feed_stmt(tbl: Any) -> Any:
-    src = (
-        func.unnest(
-            bindparam("ids", type_=ARRAY(BigInteger)),
-            bindparam("labels", type_=ARRAY(Text)),
-            bindparam("rates", type_=ARRAY(Numeric(10, 2))),
-            bindparam("actives", type_=ARRAY(Boolean)),
-        )
-        .table_valued("rate_feed_id", "label", "rate", "active")
-        .render_derived(name="u")
-    )
-    return (
-        update(tbl)
-        .values(label=src.c.label, rate=src.c.rate, active=src.c.active)
-        .where(tbl.c.rate_feed_id == src.c.rate_feed_id)
-    )
-
-
 class SdcNativeMixin:
     _engine: Any
     _feed_item_tbl: Any
@@ -306,7 +260,7 @@ class SdcNativeMixin:
         assert self._engine is not None
         stmt = self._goc_feed_stmt
         if stmt is None:
-            stmt = _build_goc_feed_stmt(self._feed_item_tbl)
+            stmt = build_goc_feed_stmt(self._feed_item_tbl)
             self._goc_feed_stmt = stmt
         params = {
             "skus": [r.sku for r in batch],
@@ -410,7 +364,7 @@ class SdcNativeMixin:
         assert self._engine is not None
         stmt = self._bulk_update_feed_stmt
         if stmt is None:
-            stmt = _build_bulk_update_feed_stmt(self._feed_item_tbl)
+            stmt = build_bulk_update_feed_stmt(self._feed_item_tbl)
             self._bulk_update_feed_stmt = stmt
         params = {
             "ids": [u.rate_feed_id for u in updates],

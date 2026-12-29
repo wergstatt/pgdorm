@@ -12,7 +12,6 @@ from sqlalchemy import (
     Text,
     any_,
     bindparam,
-    delete,
     insert,
     select,
 )
@@ -131,21 +130,17 @@ class SaBooking(StaySaBase):
 class SaStayMixin:
     _session_factory: Any
     _autocommit_session_factory: Any
-
-    async def clear_stay_graph(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            for cls in (
-                SaPayment,
-                SaCharge,
-                SaRoomAssignment,
-                SaBooking,
-                SaGuest,
-                SaRoom,
-                SaDormitory,
-                SaRegion,
-            ):
-                await s.execute(delete(cls))
+    _stay_guest_cls = SaGuest
+    _stay_clear_order = (
+        SaPayment,
+        SaCharge,
+        SaRoomAssignment,
+        SaBooking,
+        SaGuest,
+        SaRoom,
+        SaDormitory,
+        SaRegion,
+    )
 
     async def seed_stay_graph(self, dataset: StayGraphDataset) -> None:
         assert self._session_factory is not None
@@ -282,13 +277,3 @@ class SaStayMixin:
         stmt = select(SaGuest.guest_id).order_by(SaGuest.guest_id).limit(limit)
         async with self._autocommit_session_factory() as s:
             return list((await s.scalars(stmt)).all())
-
-    async def point_lookup_guests(self, ids: list[int]) -> list[str]:
-        assert self._autocommit_session_factory is not None
-        out: list[str] = []
-        async with self._autocommit_session_factory() as s:
-            for gid in ids:
-                row = await s.get(SaGuest, gid)
-                assert row is not None
-                out.append(f"{row.first_name} {row.last_name}")
-        return out

@@ -10,7 +10,6 @@ import sqlalchemy as sa
 from pydantic import TypeAdapter
 from sqlalchemy import (
     BigInteger,
-    Boolean,
     Column,
     DateTime,
     ForeignKey,
@@ -18,21 +17,17 @@ from sqlalchemy import (
     Integer,
     Numeric,
     Text,
-    any_,
     bindparam,
     cast,
     delete,
     func,
     insert,
-    union_all,
     update,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlmodel import Field, SQLModel, col, select
 
-from bench.adapters._sa_base import PG_MAX_PARAMS
 from bench.adapters.pg_native_sa import (
     SaBookingM2mOut,
     _EnvelopeJsonb,
@@ -45,12 +40,8 @@ from bench.adapters.stay_sqlmodel import (
     SmRoom,
     SmRoomAssignment,
 )
-from bench.dataset import AuditEnvelopeInput, FeedItemInput, FeedUpdateInput
-from bench.pg_native_dataset import (
-    JobTaskInput,
-    TariffQuoteInput,
-    make_booking_companions,
-)
+from bench.dataset import AuditEnvelopeInput
+from bench.pg_native_dataset import make_booking_companions
 from bench.stay_graph import BookingStatus
 
 _TA_BOOKING_M2M = TypeAdapter(list[SaBookingM2mOut])
@@ -280,90 +271,17 @@ _RICH_SELECT_STMT = (
 )
 
 
-def _build_goc_feed_stmt(tbl: Any) -> Any:
-    skus_bp = bindparam("skus", type_=ARRAY(Text))
-    src = (
-        func.unnest(
-            skus_bp,
-            bindparam("labels", type_=ARRAY(Text)),
-            bindparam("rates", type_=ARRAY(Numeric(10, 2))),
-            bindparam("actives", type_=ARRAY(Boolean)),
-        )
-        .table_valued("sku", "label", "rate", "active")
-        .render_derived(name="v")
-    )
-    # Single-snapshot CTE returns inserted + pre-existing rows in 1 RTT; under concurrent
-    # writers inserting the same new SKU, PG 19 ON CONFLICT DO SELECT avoids snapshot gaps.
-    ins_cte = (
-        pg_insert(tbl)
-        .from_select(
-            ["sku", "label", "rate", "active"],
-            sa.select(src.c.sku, src.c.label, src.c.rate, src.c.active),
-        )
-        .on_conflict_do_nothing(index_elements=["sku"])
-        .returning(tbl.c.rate_feed_id, tbl.c.sku)
-        .cte("ins")
-    )
-    existing = sa.select(tbl.c.rate_feed_id, tbl.c.sku).where(tbl.c.sku == any_(skus_bp))
-    return union_all(sa.select(ins_cte.c.rate_feed_id, ins_cte.c.sku), existing)
-
-
-def _build_bulk_update_feed_stmt(tbl: Any) -> Any:
-    src = (
-        func.unnest(
-            bindparam("ids", type_=ARRAY(BigInteger)),
-            bindparam("labels", type_=ARRAY(Text)),
-            bindparam("rates", type_=ARRAY(Numeric(10, 2))),
-            bindparam("actives", type_=ARRAY(Boolean)),
-        )
-        .table_valued("rate_feed_id", "label", "rate", "active")
-        .render_derived(name="u")
-    )
-    return (
-        update(tbl)
-        .values(label=src.c.label, rate=src.c.rate, active=src.c.active)
-        .where(tbl.c.rate_feed_id == src.c.rate_feed_id)
-    )
-
-
 class SmNativeMixin:
     _session_factory: Any
     _autocommit_session_factory: Any
     _feed_item_cls: Any
     _event_cls: Any
-    _goc_feed_stmt: Any = None
-    _bulk_update_feed_stmt: Any = None
+    _job_task_cls = SmJobTask
+    _claim_job_stmt = _CLAIM_JOB_STMT
+    _tariff_quote_cls = SmTariffQuote
     _list_feed_ids_stmt: Any = None
     _keyset_first_stmt: Any = None
     _keyset_next_stmt: Any = None
-
-    async def get_or_create_feed_items(self, batch: list[FeedItemInput]) -> list[tuple[int, str]]:
-        assert self._autocommit_session_factory is not None
-        if self._goc_feed_stmt is None:
-            self._goc_feed_stmt = _build_goc_feed_stmt(self._feed_item_cls.__table__)
-        params = {
-            "skus": [r.sku for r in batch],
-            "labels": [r.label for r in batch],
-            "rates": [r.rate for r in batch],
-            "actives": [r.active for r in batch],
-        }
-        async with self._autocommit_session_factory() as s:
-            rows = (await s.execute(self._goc_feed_stmt, params)).all()
-        return [(int(rid), str(sku)) for rid, sku in rows]
-
-    async def clear_job_tasks(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            await s.execute(delete(SmJobTask))
-
-    async def seed_job_tasks(self, tasks: list[JobTaskInput]) -> None:
-        assert self._session_factory is not None
-        dicts = [
-            {"queue_name": t.queue_name, "payload": t.payload, "state_code": t.state_code}
-            for t in tasks
-        ]
-        async with self._session_factory() as s, s.begin():
-            await s.execute(insert(SmJobTask), dicts)
 
     async def reset_claimed_tasks(self) -> None:
         assert self._session_factory is not None
@@ -373,15 +291,6 @@ class SmNativeMixin:
                 .where(col(SmJobTask.state_code) != 0)
                 .values(claimed_by=None, state_code=0)
             )
-
-    async def claim_job_batch(
-        self, queue_name: str, worker_id: str, limit: int
-    ) -> list[tuple[int, str]]:
-        assert self._autocommit_session_factory is not None
-        params = {"q_name": queue_name, "w_id": worker_id, "batch_limit": limit}
-        async with self._autocommit_session_factory() as s:
-            rows = (await s.execute(_CLAIM_JOB_STMT, params)).all()
-        return [(int(tid), str(p)) for tid, p in rows]
 
     async def clear_booking_companions(self) -> None:
         assert self._session_factory is not None
@@ -411,26 +320,6 @@ class SmNativeMixin:
             raw_json = await s.scalar(_NESTED_M2M_JSON_STMT)
         return _TA_BOOKING_M2M.validate_json(raw_json or "[]")
 
-    async def clear_tariff_data(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            await s.execute(delete(SmTariffQuote))
-
-    async def seed_tariff_quotes(self, quotes: list[TariffQuoteInput]) -> None:
-        assert self._session_factory is not None
-        q_dicts = [
-            {
-                "site_num": q.site_num,
-                "effective_at": q.effective_at,
-                "nightly_rate": q.nightly_rate,
-            }
-            for q in quotes
-        ]
-        chunk = PG_MAX_PARAMS // 3
-        async with self._session_factory() as s, s.begin():
-            for i in range(0, len(q_dicts), chunk):
-                await s.execute(insert(SmTariffQuote), q_dicts[i : i + chunk])
-
     async def query_latest_tariffs(self) -> Sequence[Any]:
         assert self._autocommit_session_factory is not None
         async with self._autocommit_session_factory() as s:
@@ -444,22 +333,6 @@ class SmNativeMixin:
         async with self._autocommit_session_factory() as s:
             rows = (await s.scalars(self._list_feed_ids_stmt)).all()
         return [int(fid) for fid in rows]
-
-    async def bulk_update_feed_items(self, updates: list[FeedUpdateInput]) -> int:
-        assert self._autocommit_session_factory is not None
-        if self._bulk_update_feed_stmt is None:
-            self._bulk_update_feed_stmt = _build_bulk_update_feed_stmt(
-                self._feed_item_cls.__table__
-            )
-        params = {
-            "ids": [u.rate_feed_id for u in updates],
-            "labels": [u.label for u in updates],
-            "rates": [u.rate for u in updates],
-            "actives": [u.active for u in updates],
-        }
-        async with self._autocommit_session_factory() as s:
-            await s.execute(self._bulk_update_feed_stmt, params)
-        return len(updates)
 
     def _ensure_keyset_stmts(self) -> tuple[Any, Any]:
         if self._keyset_first_stmt is None:
