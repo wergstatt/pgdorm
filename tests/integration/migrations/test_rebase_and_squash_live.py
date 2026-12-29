@@ -301,3 +301,39 @@ async def test_squash_replaces_upgrade_empty_up_to_date_and_midway_databases(
     assert [m.migration.version for m in dry_base.migrations] == [m4.version, m5.version]
     applied_base = await pgdm.upgrade_schema(pg_db, (sq_m3, m4, m5), schema="core")
     assert [r.version for r in applied_base] == [m4.version, m5.version]
+
+
+async def test_migration_app_loads_broken_hash_chain_and_enforces_at_use_time(
+    pg_db: TestDB,
+) -> None:
+    """App construction allows broken snapshot chains (for rebase), while plan/upgrade reject it."""
+    m1 = pgdm.Migration(
+        version="20260902_aaaaaa",
+        title="branch_a",
+        ops=(),
+        after_snapshot_hash="a" * 64,
+    )
+    m2 = pgdm.Migration(
+        version="20260902_aaaaab",
+        title="branch_b",
+        ops=(),
+        before_snapshot_hash="b" * 64,
+    )
+    # Construction succeeds for broken snapshot hash chains, still rejects duplicates/out-of-order.
+    app = pgdm.MigrationApp(pgd.Registry(Region), migrations=(m1, m2))
+    assert len(app.migrations) == 2
+
+    with pytest.raises(pgdm.HistoryDivergenceError, match="Duplicate"):
+        pgdm.MigrationApp(pgd.Registry(Region), migrations=(m1, m1))
+    with pytest.raises(pgdm.HistoryDivergenceError, match="out of order"):
+        pgdm.MigrationApp(pgd.Registry(Region), migrations=(m2, m1))
+
+    # Use-time methods enforce full snapshot chain integrity.
+    with pytest.raises(pgdm.HistoryDivergenceError, match="snapshot chain broken"):
+        await app.upgrade(pg_db)
+    with pytest.raises(pgdm.HistoryDivergenceError, match="snapshot chain broken"):
+        await app.plan_upgrade(pg_db)
+    with pytest.raises(pgdm.HistoryDivergenceError, match="snapshot chain broken"):
+        await app.plan(pg_db)
+    with pytest.raises(pgdm.HistoryDivergenceError, match="snapshot chain broken"):
+        app.plan_offline()

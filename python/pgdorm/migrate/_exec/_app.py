@@ -110,6 +110,21 @@ def _validate_migrations_dir(migrations_dir: Path | None) -> Path | None:
     return migrations_dir
 
 
+def _check_migration_versions_only(migrations: Sequence[Migration]) -> None:
+    """Validate duplicate and monotonic versions at app load without blocking broken hash chains."""
+    prev: Migration | None = None
+    seen: set[str] = set()
+    for mig in migrations:
+        if mig.version in seen:
+            raise HistoryDivergenceError(f"Duplicate migration version: {mig.version}")
+        seen.add(mig.version)
+        if prev is not None and mig.version <= prev.version:
+            raise HistoryDivergenceError(
+                f"Migration '{mig.version}' is out of order after '{prev.version}'"
+            )
+        prev = mig
+
+
 class MigrationApp:
     """Single-source migration app binding models/Registry, schemas, migrations, and policy."""
 
@@ -135,7 +150,7 @@ class MigrationApp:
                 f"pass tables=(...) as a keyword argument instead of {type(registry).__name__}"
             )
         validated_migs = _validate_migration_entries(migrations, caller="MigrationApp()")
-        verify_migration_chain(validated_migs)
+        _check_migration_versions_only(validated_migs)
         reg_tbls, roles, grants, reg_exts = (
             _unpack_tables_arg(registry) if registry is not None else ((), (), (), ())
         )
@@ -276,16 +291,13 @@ class MigrationApp:
                 f"Closed-world FK boundary violation across managed schemas {self.schemas}: "
                 + "; ".join(violations)
             )
-        current = (
-            SchemaSnapshot(schema=prim, tables={})
-            if from_empty
-            else replay_migrations_to_snapshot(
-                self._resolve_or_validate_migs(
-                    migrations, migrations_dir, "MigrationApp.plan_offline()"
-                ),
-                schema=prim,
+        current = SchemaSnapshot(schema=prim, tables={})
+        if not from_empty:
+            resolved_migs = self._resolve_or_validate_migs(
+                migrations, migrations_dir, "MigrationApp.plan_offline()"
             )
-        )
+            verify_migration_chain(resolved_migs)
+            current = replay_migrations_to_snapshot(resolved_migs, schema=prim)
         ops = diff_snapshots(current, desired)
         if renames or rename_tables:
             ops = apply_rename_overrides(
@@ -316,13 +328,15 @@ class MigrationApp:
         migrations_dir: Path | None = None,
     ) -> MigrationPlan:
         self._require_write_pool(pool)
+        migs = self._resolve_plan_migrations(migrations_dir)
+        verify_migration_chain(migs)
         plan, _, _, _ = await _plan_migration_core(
             pool,
             self._schema_source(),
             schema=schema or self.schema,
             title=title,
             policy=self._effective_policy(policy),
-            migrations=self._resolve_plan_migrations(migrations_dir),
+            migrations=migs,
         )
         return plan
 
@@ -355,6 +369,7 @@ class MigrationApp:
     ) -> list[MigrationRecord]:
         self._require_write_pool(pool)
         migs = self._resolve_or_validate_migs(migrations, migrations_dir, "MigrationApp.upgrade()")
+        verify_migration_chain(migs)
         return await upgrade_schema(
             pool,
             migs,
