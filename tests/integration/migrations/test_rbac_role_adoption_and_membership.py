@@ -162,3 +162,50 @@ async def test_newly_declared_role_revokes_preexisting_extra_privileges_and_keep
     reg_two_roles = pgd.Registry(Region, roles=(declared_role, exact_role))
     exact_plan = await pgdm.plan_migration(pg_db, reg_two_roles, schema="core")
     assert [op.op_kind for op in exact_plan.ops] == ["create_role", "grant_schema"]
+
+
+async def test_login_role_membership_granted_in_migration_survives_next_plan_and_drift(
+    pg_db: TestDB,
+) -> None:
+    """Granting a declared role to an unmanaged login keeps membership across plan and drift."""
+    await pg_db.drop_schema("core", cascade=True)
+    suffix = uuid4().hex[:8]
+    app_ro = f"app_ro_{suffix}"
+    login_name = f"alice_{suffix}"
+
+    # Pre-existing login managed outside pgdorm models.
+    await pgdm.apply_ddl(pg_db, pgdm.CreateRole(name=login_name))
+
+    role_decl = pgd.Role(
+        app_ro,
+        grants=(
+            pgd.Grant.schema("core", privileges=(Privilege.USAGE,)),
+            pgd.Grant.table(Region, privileges=(Privilege.SELECT,)),
+        ),
+    )
+    reg = pgd.Registry(Region, roles=(role_decl,))
+    init_plan = await pgdm.plan_migration(pg_db, reg, schema="core")
+
+    mig = pgdm.Migration(
+        version=pgdm.new_migration_version(),
+        title="grant_app_ro_to_login",
+        ops=(*init_plan.ops, pgdm.GrantRole(role=app_ro, grantee=login_name)),
+    )
+    applied = await pgdm.upgrade_schema(pg_db, (mig,), schema="core", tables=reg)
+    assert len(applied) == 1
+    assert applied[0].managed_roles == [app_ro]
+
+    is_member = await pg_db.scalar(
+        pgd.select_expr(pgd.func("pg_has_role", login_name, app_ro, "MEMBER", returns=bool))
+    )
+    assert is_member is True
+
+    # Neither plan nor drift tries to revoke the login's membership or unmanage the login.
+    next_plan = await pgdm.plan_migration(pg_db, reg, schema="core")
+    assert next_plan.is_empty, f"Unexpected plan ops: {next_plan.ops}"
+    drift = await pgdm.check_drift(pg_db, tables=reg, schema="core")
+    assert drift.in_sync, f"Unexpected drift: {drift.items}"
+
+    app = pgdm.MigrationApp(reg, schema="core", migrations=(mig,))
+    assert (await app.plan(pg_db)).is_empty
+    assert (await app.check_drift(pg_db)).in_sync

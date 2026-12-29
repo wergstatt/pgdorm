@@ -260,4 +260,4 @@ def test_roles_from_ops() -> None:
         pgdm.AnalyzeTable(table="account"),
     )
     extracted = roles_from_ops(ops)
-    assert extracted == ("app_auditor", "app_policy_role", "app_reader", "app_user", "app_writer")
+    assert extracted == ("app_auditor", "app_policy_role", "app_reader", "app_user")

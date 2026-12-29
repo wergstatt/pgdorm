@@ -357,6 +357,8 @@ def enforce_policy(plan: MigrationPlan, policy: MigrationPolicy) -> None:
 
 
 _SINGLE_ROLE_OPS = (
+    GrantRole,
+    RevokeRole,
     GrantSchema,
     RevokeSchema,
     GrantTable,
@@ -373,9 +375,6 @@ def roles_from_ops(ops: Sequence[object]) -> tuple[str, ...]:
     for op in ops:
         if isinstance(op, (CreateRole, UnmanageRole)):
             found.add(op.name)
-        elif isinstance(op, (GrantRole, RevokeRole)):
-            found.add(op.role)
-            found.add(op.grantee)
         elif isinstance(op, _SINGLE_ROLE_OPS):
             found.add(op.role)
         elif isinstance(op, CreatePolicy):
