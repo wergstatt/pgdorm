@@ -227,9 +227,31 @@ async def _handle_render_dispatch(
     )
 
 
+_NEW_MIGRATION_STUB = '''\
+"""Migration {slug}."""
+
+import pgdorm as pgd
+import pgdorm.migrate as pgdm
+
+
+# async def backfill(tx: pgd.Transaction) -> None:
+#     """Idempotent data migration step."""
+#     ...
+
+
+MIGRATION = pgdm.Migration(
+    version={version!r},
+    title={title!r},
+    ops=(
+        # pgdm.RunPython(name="backfill", fn=backfill),
+    ),
+)
+'''
+
+
 async def _handle_new(cmd: NewCmd) -> int:
     plan = compile_plan((), schema="public", version=new_migration_version(), title=cmd.title)
-    rendered = render_python_migration(plan, var_name="MIGRATION")
+    rendered = _NEW_MIGRATION_STUB.format(slug=plan.slug, version=plan.version, title=plan.title)
     if cmd.out_dir is not None:
         out_file = await asyncio.to_thread(write_migration_file, cmd.out_dir, plan.slug, rendered)
         print(f"Wrote {out_file}")

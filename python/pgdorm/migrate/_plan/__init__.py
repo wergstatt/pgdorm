@@ -33,6 +33,9 @@ from pgdorm.migrate._plan._ops_constraints import AddForeignKey as AddForeignKey
 from pgdorm.migrate._plan._ops_constraints import AddPrimaryKey as AddPrimaryKey
 from pgdorm.migrate._plan._ops_constraints import AddUnique as AddUnique
 from pgdorm.migrate._plan._ops_constraints_misc import (
+    AlterConstraintDeferrable as AlterConstraintDeferrable,
+)
+from pgdorm.migrate._plan._ops_constraints_misc import (
     AlterConstraintEnforced as AlterConstraintEnforced,
 )
 from pgdorm.migrate._plan._ops_constraints_misc import DropConstraint as DropConstraint
@@ -131,6 +134,7 @@ type MigrationOp = (
     | DropConstraint
     | RenameConstraint
     | ValidateConstraint
+    | AlterConstraintDeferrable
     | AlterConstraintEnforced
     | CreateIndex
     | DropIndex

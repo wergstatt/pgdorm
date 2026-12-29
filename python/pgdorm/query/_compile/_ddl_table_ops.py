@@ -253,6 +253,23 @@ class TableOpsDdlMixin:
         return cls._alter(schema, table, f"ALTER CONSTRAINT {quote_ident(name)} {state}")
 
     @classmethod
+    def alter_constraint_deferrable(
+        cls,
+        schema: _S,
+        table: str,
+        name: str,
+        *,
+        deferrable: bool,
+        initially_deferred: bool = False,
+    ) -> Self:
+        if deferrable:
+            init = "INITIALLY DEFERRED" if initially_deferred else "INITIALLY IMMEDIATE"
+            state = f"DEFERRABLE {init}"
+        else:
+            state = "NOT DEFERRABLE"
+        return cls._alter(schema, table, f"ALTER CONSTRAINT {quote_ident(name)} {state}")
+
+    @classmethod
     def rename_index(cls, schema: _S, old_name: str, new_name: str) -> Self:
         return cls(
             sql=f"ALTER INDEX {qual_ident(schema, old_name)}\n  RENAME TO {quote_ident(new_name)}"

@@ -56,6 +56,7 @@ from pgdorm.model import (
     Table,
     TableInfo,
     TypeTable,
+    validate_schema_set,
 )
 from pgdorm.runtime import Pool, ReadPool
 
@@ -199,6 +200,8 @@ class MigrationApp:
         if prim not in managed:
             raise ValueError(f"Primary schema '{prim}' must be listed in MigrationApp.schemas")
         _validate_app_tables(tbls, managed, prim)
+        if tbls or role_grants:
+            validate_schema_set(tbls, roles=role_grants)
         self.schema = prim
         self.schemas = managed
         self.policy = replace(policy or MigrationPolicy(), schemas=managed)
@@ -419,9 +422,14 @@ class MigrationApp:
         schema: str | None = None,
         migrations: Sequence[Migration] | None = None,
         migrations_dir: Path | None = None,
+        to: str | None = None,
         target_version: str | None = None,
         policy: MigrationPolicy | None = None,
     ) -> list[MigrationRecord]:
+        if to is not None and target_version is not None and to != target_version:
+            raise ValueError(
+                f"Cannot pass conflicting to={to!r} and target_version={target_version!r}"
+            )
         self._require_write_pool(pool)
         migs = self._resolve_or_validate_migs(migrations, migrations_dir, "MigrationApp.upgrade()")
         verify_migration_chain(migs)
@@ -430,7 +438,7 @@ class MigrationApp:
             migs,
             schema=schema or self.schema,
             tables=self._schema_source(),
-            target_version=target_version,
+            target_version=to if to is not None else target_version,
             policy=self._effective_policy(policy),
         )
 

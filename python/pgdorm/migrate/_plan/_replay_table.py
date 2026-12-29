@@ -22,6 +22,7 @@ from pgdorm.migrate._plan._ops_columns import AddColumn, DropColumn
 from pgdorm.migrate._plan._ops_con_check import AddCheck, AddExclude, AddTemporalConstraint
 from pgdorm.migrate._plan._ops_constraints import AddForeignKey, AddPrimaryKey, AddUnique
 from pgdorm.migrate._plan._ops_constraints_misc import (
+    AlterConstraintDeferrable,
     AlterConstraintEnforced,
     DropConstraint,
     RenameConstraint,
@@ -280,6 +281,24 @@ def _mut_validate_constraint(tbl: TableSnapshot, op: ValidateConstraint) -> Tabl
     )
 
 
+def _mut_alter_constraint_deferrable(
+    tbl: TableSnapshot, op: AlterConstraintDeferrable
+) -> TableSnapshot:
+    return replace(
+        tbl,
+        foreign_keys=tuple(
+            replace(
+                f,
+                deferrable=op.deferrable,
+                initially_deferred=op.initially_deferred,
+            )
+            if f.name == op.name
+            else f
+            for f in tbl.foreign_keys
+        ),
+    )
+
+
 def _mut_alter_constraint_enforced(
     tbl: TableSnapshot, op: AlterConstraintEnforced
 ) -> TableSnapshot:
@@ -383,6 +402,7 @@ _TABLE_MUTATORS: dict[type[PlanOp], Callable[..., TableSnapshot]] = {
     AddTemporalConstraint: _mut_add_temporal,
     DropConstraint: _mut_drop_constraint,
     ValidateConstraint: _mut_validate_constraint,
+    AlterConstraintDeferrable: _mut_alter_constraint_deferrable,
     AlterConstraintEnforced: _mut_alter_constraint_enforced,
     RenameConstraint: _mut_rename_constraint,
     CreateIndex: _mut_create_index,

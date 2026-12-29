@@ -248,3 +248,62 @@ class AlterConstraintEnforced(_TableOp):
             hazard_level=HazardLevel.SAFE if ctx.is_new_table else hz,
             retry_on_lock_timeout=not ctx.is_new_table,
         )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class AlterConstraintDeferrable(_TableOp):
+    """Alter `[NOT] DEFERRABLE [INITIALLY DEFERRED|IMMEDIATE]` on an existing FK without re-scan."""
+
+    op_kind: ClassVar[str] = "alter_constraint_deferrable"
+    name: str
+    deferrable: bool
+    initially_deferred: bool = False
+
+    def __init__(
+        self,
+        *,
+        table: TableRef,
+        name: str,
+        deferrable: bool,
+        initially_deferred: bool = False,
+    ) -> None:
+        if not deferrable and initially_deferred:
+            raise ValueError("initially_deferred=True requires deferrable=True")
+        set_fields(
+            self,
+            table=resolve_table_ref(table),
+            name=name,
+            deferrable=deferrable,
+            initially_deferred=initially_deferred,
+        )
+
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset(
+            {
+                dep("table", ctx.schema, ctx.table),
+                dep("constraint", ctx.schema, ctx.table, self.name),
+            }
+        )
+
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        if self.deferrable:
+            clause = (
+                "DEFERRABLE INITIALLY DEFERRED"
+                if self.initially_deferred
+                else "DEFERRABLE INITIALLY IMMEDIATE"
+            )
+        else:
+            clause = "NOT DEFERRABLE"
+        ddl = CompiledDdl.alter_constraint_deferrable(
+            ctx.schema,
+            ctx.table,
+            self.name,
+            deferrable=self.deferrable,
+            initially_deferred=self.initially_deferred,
+        )
+        yield ctx.step(
+            ddl,
+            f"Alter constraint {self.name} {clause} on {ctx.table}",
+            hazard_level=HazardLevel.SAFE,
+            retry_on_lock_timeout=not ctx.is_new_table,
+        )

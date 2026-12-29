@@ -237,6 +237,16 @@ def _op_drift_table_label(op: object, ambiguous_names: set[str]) -> str:
     return raw_tbl if bare in ambiguous_names else bare
 
 
+def _summarize_drift_op(op: PlanOp, default_schema: str) -> str:
+    """Format a concise human-readable drift summary instead of raw dataclass `repr(op)`."""
+    plan = compile_plan((op,), schema=default_schema)
+    if plan.steps:
+        descs = [s.description for s in plan.steps if s.description]
+        if descs:
+            return "; ".join(descs)
+    return repr(op)
+
+
 def _plan_ops_to_drift_items(
     ops: Sequence[PlanOp],
     *,
@@ -253,7 +263,7 @@ def _plan_ops_to_drift_items(
             DriftItem(
                 kind=op.op_kind,
                 table=_op_drift_table_label(op, ambiguous),
-                detail=repr(op),
+                detail=_summarize_drift_op(op, desired.schema),
                 schema=op_sch,
             )
         )

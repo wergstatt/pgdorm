@@ -21,6 +21,7 @@ from pgdorm.migrate._plan._op_base import PlanOp
 from pgdorm.migrate._plan._ops_con_check import AddCheck, AddExclude, AddTemporalConstraint
 from pgdorm.migrate._plan._ops_constraints import AddForeignKey, AddUnique
 from pgdorm.migrate._plan._ops_constraints_misc import (
+    AlterConstraintDeferrable,
     AlterConstraintEnforced,
     DropConstraint,
     RenameConstraint,
@@ -110,25 +111,33 @@ def _constraint_kind[S: NamedProto](
 
 def _fk_sig(
     fk: FkSnapshot, default_schema: str
-) -> tuple[tuple[str, ...], str, str, tuple[str, ...], str | None, bool, bool, bool]:
+) -> tuple[tuple[str, ...], str, str, tuple[str, ...], str | None, bool]:
     return (
         fk.columns,
         fk.ref_schema or default_schema,
         fk.ref_table,
         fk.ref_columns,
         normalize_on_delete(fk.on_delete),
-        fk.deferrable,
-        fk.initially_deferred,
         fk.period,
     )
 
 
 def _fk_adjust(tref: str, c_fk: FkSnapshot, d_fk: FkSnapshot) -> list[PlanOp]:
+    ops: list[PlanOp] = []
+    if c_fk.deferrable != d_fk.deferrable or c_fk.initially_deferred != d_fk.initially_deferred:
+        ops.append(
+            AlterConstraintDeferrable(
+                table=tref,
+                name=d_fk.name,
+                deferrable=d_fk.deferrable,
+                initially_deferred=d_fk.initially_deferred,
+            )
+        )
     if c_fk.enforced != d_fk.enforced:
-        return [AlterConstraintEnforced(table=tref, name=d_fk.name, enforced=d_fk.enforced)]
-    if not c_fk.validated and d_fk.validated and d_fk.enforced:
-        return [ValidateConstraint(table=tref, name=d_fk.name)]
-    return []
+        ops.append(AlterConstraintEnforced(table=tref, name=d_fk.name, enforced=d_fk.enforced))
+    elif not c_fk.validated and d_fk.validated and d_fk.enforced:
+        ops.append(ValidateConstraint(table=tref, name=d_fk.name))
+    return ops
 
 
 def _diff_fks(
