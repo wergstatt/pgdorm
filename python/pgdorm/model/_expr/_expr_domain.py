@@ -84,11 +84,15 @@ def cast_ext_schema(cast_target: object) -> str | None:
     return None
 
 
-def _bind_pair(expr: _ExprLike, other: object) -> tuple[ExprNode, SlotBinder | None, _Binders]:
+def _bind_pair(
+    expr: _ExprLike, other: object, lhs: ExprNode | None = None
+) -> tuple[ExprNode, SlotBinder | None, _Binders]:
+    node = expr._as_expr_node() if lhs is None else lhs
     lb = expr._col_slot_binder()
-    rb = other._col_slot_binder() if isinstance(other, ExprBase) else None
-    lhs, lextra = bind_expr_node(expr._as_expr_node(), rb if lb is None else None)
-    return lhs, lb, lextra
+    if lb is None and isinstance(other, ExprBase) and (rb := other._col_slot_binder()) is not None:
+        node, lextra = bind_expr_node(node, rb)
+        return node, None, lextra
+    return node, lb, ()
 
 
 def cmp(expr: _ExprLike, op: str, other: object) -> _NodeBinders:
@@ -97,10 +101,12 @@ def cmp(expr: _ExprLike, op: str, other: object) -> _NodeBinders:
         return build_tuple_compare(lhs.items, op, other)
     if op not in ("=", "<>"):
         reject_null_operand(other, ctx=f"operator {op!r}")
-    lhs, lb, lextra = _bind_pair(expr, other)
+    lhs, lb, lextra = _bind_pair(expr, other, lhs)
     rhs, rextra = coerce_compare_rhs(expr._pg_type, other, lb, op=op)
     op_schema = _ext_schema_of(expr, other)
-    return CompareNode(op=op, left=lhs, right=rhs, op_schema=op_schema), (*lextra, *rextra)
+    return CompareNode(op=op, left=lhs, right=rhs, op_schema=op_schema), (
+        (*lextra, *rextra) if lextra else rextra
+    )
 
 
 def _reject_json_binop(expr: _ExprLike, other: object, *, ctx: str) -> None:

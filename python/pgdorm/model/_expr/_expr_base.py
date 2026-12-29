@@ -12,7 +12,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Never, Protocol, runtime_checkable
+from typing import Never, Protocol
 
 from pgdorm._compat import disjoint_base
 from pgdorm.model._expr import _ast as _a
@@ -67,16 +67,6 @@ class ExprMeta:
     tuple_ext_schemas: tuple[str | None, ...] = ()
 
 
-@runtime_checkable
-class _HasExtension(Protocol):
-    @property
-    def extension(self) -> _pm.Extension | None: ...
-
-
-def _extension_of(obj: object) -> _pm.Extension | None:
-    return obj.extension if isinstance(obj, _HasExtension) else None
-
-
 class _ExprRecv[T](Protocol):
     """Covariant receiver bound for domain operators (works across ty, basedpyright, and mypy)."""
 
@@ -105,6 +95,7 @@ class ExprBase:
     _source_col: ExprBase | None = None
     _col_binder: SlotBinder | None = None
     _ext_schema: str | None = None
+    extension: _pm.Extension | None = None
     _tuple_binders: tuple[SlotBinder | None, ...] = ()
     _tuple_ext_schemas: tuple[str | None, ...] = ()
 
@@ -124,15 +115,16 @@ class ExprBase:
         return None if self._source_col is None else self._source_col._col_slot_binder()
 
     def _raw_ext_schema(self) -> str | None:
-        if self._ext_schema is not None:
-            return self._ext_schema
-        ext = _extension_of(self)
-        if ext is not None and ext.schema not in (None, "public"):
+        if (s := self._ext_schema) is not None:
+            return s
+        if (ext := self.extension) is not None and ext.schema not in (None, "public"):
             return ext.schema
-        return None if self._source_col is None else self._source_col._raw_ext_schema()
+        return None if (src := self._source_col) is None else src._raw_ext_schema()
 
     def _expr_ext_schema(self) -> str | None:
-        if self._pg_type is not None and self._pg_type.endswith("[]"):
+        if self._ext_schema is None and self.extension is None and self._source_col is None:
+            return None
+        if (ty := self._pg_type) is not None and ty.endswith("[]"):
             return None
         return self._raw_ext_schema()
 
