@@ -158,7 +158,9 @@ def test_generate_release_notes_and_bump_files(tmp_path: Path) -> None:
     )
     assert ver == Version(major=0, minor=1, patch=0)
     assert out.read_text() == "Release `v0.1.0`.\n"
-    assert env_out.read_text() == "RELEASE_VERSION=0.1.0\nRELEASE_TAG=v0.1.0\n"
+    assert env_out.read_text() == (
+        "RELEASE_VERSION=0.1.0\nRELEASE_TAG=v0.1.0\nRELEASE_IS_LATEST=true\n"
+    )
 
     with pytest.raises(ValueError, match="Version mismatch"):
         verify_release(tag="v0.2.0", check_commits=False, root=tmp_path)
@@ -200,7 +202,7 @@ def _git(cwd: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
 
 
-def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
+def test_check_mr_and_release_branch_guard(tmp_path: Path) -> None:
     _git(tmp_path, "init", "-b", "main")
     _git(tmp_path, "config", "user.name", "Test")
     _git(tmp_path, "config", "user.email", "test@example.com")
@@ -217,11 +219,28 @@ def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
     ver, _ = check_mr(base_ref="main", root=tmp_path)
     assert ver == Version(major=0, minor=1, patch=0)
 
-    # Now tag v0.1.0 on main: duplicate release & non-incrementing MRs must fail!
+    # A tag publishes only from main or release/X.Y, not from an unmerged branch.
     _git(tmp_path, "checkout", "main")
     _git(tmp_path, "tag", "v0.1.0")
-    with pytest.raises(ValueError, match="Duplicate release blocked"):
-        verify_release(tag="v0.1.0", check_commits=False, check_unique=True, root=tmp_path)
+    _git(tmp_path, "update-ref", "refs/remotes/origin/feat/release/0.1", "main")
+    with pytest.raises(ValueError, match=r"not on main or a release/X\.Y branch"):
+        verify_release(tag="v0.1.0", check_branch=True, root=tmp_path)
+    for branch in ("main", "release/0.1"):
+        _git(tmp_path, "update-ref", f"refs/remotes/origin/{branch}", "main")
+        verify_release(tag="v0.1.0", check_branch=True, root=tmp_path)
+        _git(tmp_path, "update-ref", "-d", f"refs/remotes/origin/{branch}")
+
+    # Only the highest version may replace the published docs.
+    dotenv = tmp_path / "release.env"
+    verify_release(tag="v0.1.0", write_dotenv=dotenv, root=tmp_path)
+    assert "RELEASE_IS_LATEST=true\n" in dotenv.read_text(encoding="utf-8")
+    _git(tmp_path, "tag", "v0.2.0")
+    verify_release(tag="v0.1.0", write_dotenv=dotenv, root=tmp_path)
+    assert "RELEASE_IS_LATEST=false\n" in dotenv.read_text(encoding="utf-8")
+    _git(tmp_path, "tag", "-d", "v0.2.0")
+    dotenv.unlink()
+
+    # Once v0.1.0 is tagged, release MRs must increment the version.
 
     _git(tmp_path, "checkout", "-b", "feat-mr")
     (tmp_path / "a.txt").write_text("hi\n", encoding="utf-8")
@@ -303,7 +322,9 @@ def test_prerelease_pep440_end_to_end(tmp_path: Path) -> None:
         root=tmp_path,
     )
     assert rel_ver == v_a1
-    assert dotenv.read_text(encoding="utf-8") == "RELEASE_VERSION=0.4.0a1\nRELEASE_TAG=v0.4.0a1\n"
+    assert dotenv.read_text(encoding="utf-8") == (
+        "RELEASE_VERSION=0.4.0a1\nRELEASE_TAG=v0.4.0a1\nRELEASE_IS_LATEST=true\n"
+    )
     assert "### Added\n\n- **query**: add by_name" in notes_out.read_text(encoding="utf-8")
 
     # Merge & tag v0.4.0a1, then verify 0.4.0a1 -> 0.4.0a2 and 0.4.0a2 -> 0.4.0 both PASS!

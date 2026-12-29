@@ -24,7 +24,6 @@ from release_git import (
     read_init_version,
     read_project_version,
     read_project_version_at_ref,
-    tag_exists,
     verify_release,
     verify_tag_signature,
 )
@@ -59,7 +58,6 @@ __all__ = [
     "read_init_version",
     "read_project_version",
     "read_project_version_at_ref",
-    "tag_exists",
     "verify_release",
     "verify_tag_signature",
 ]
@@ -189,8 +187,8 @@ def _cmd_verify(
     check_signature: Annotated[
         bool, typer.Option("--check-signature", help="Verify SSH signature.")
     ] = False,
-    check_unique: Annotated[
-        bool, typer.Option("--check-unique", help="Fail if tag exists.")
+    check_branch: Annotated[
+        bool, typer.Option("--check-branch", help="Fail if tag is not on main or release/X.Y.")
     ] = False,
     check_pypi: Annotated[
         bool, typer.Option("--check-pypi", help="Fail if version is on PyPI.")
@@ -204,9 +202,6 @@ def _cmd_verify(
     write_dotenv: Annotated[
         Path | None, typer.Option("--write-dotenv", help="Write RELEASE_* dotenv file.")
     ] = None,
-    write_verify_suite: Annotated[
-        Path | None, typer.Option("--write-verify-suite", help="Write child CI YAML path.")
-    ] = None,
 ) -> None:
     resolved_tag = tag or f"v{read_project_version()}"
     try:
@@ -214,17 +209,22 @@ def _cmd_verify(
             tag=resolved_tag,
             check_signature=check_signature,
             check_commits=not skip_commits,
-            check_unique=check_unique,
+            check_branch=check_branch,
             check_pypi=check_pypi,
             write_notes=write_notes,
             write_dotenv=write_dotenv,
         )
-        if write_verify_suite:
-            write_verify_suite_file(write_verify_suite, ci_path=REPO_ROOT / ".gitlab-ci.yml")
     except (TypeError, ValueError) as exc:
         print(f"Release verification failed: {exc}", file=sys.stderr)
         raise typer.Exit(1) from exc
     print(f"OK: release v{ver} matches pyproject.toml, __init__.py, and SemVer rules.")
+
+
+@_APP.command(name="plan-verify-suite", help="Write the child CI YAML with all unverified jobs.")
+def _cmd_plan_verify_suite(
+    path: Annotated[Path, typer.Argument(help="Child CI YAML path.")],
+) -> None:
+    write_verify_suite_file(path, ci_path=REPO_ROOT / ".gitlab-ci.yml")
 
 
 @_APP.command(name="notes", help="Render release notes from Conventional Commits.")
@@ -278,6 +278,9 @@ def _cmd_bump(
     print("  1. Sync lockfile:  uv lock")
     print(f"  2. Commit release: jj commit -m 'chore(release): prepare v{target}'")
     print("  3. Preview notes:  uv run --no-sync python tools/release.py notes")
+    print(
+        f"  4. Publish:        after the merge, create tag v{target} on main (GitLab: Code > Tags)"
+    )
 
 
 def _check_branch_commits(local_ref: str, rev_range: str) -> int:

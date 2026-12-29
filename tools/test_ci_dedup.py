@@ -107,8 +107,12 @@ def test_ci_dedup_fetch_succeeded_jobs_and_fail_closed() -> None:
 
     def _fake_fetch(url: str) -> object:
         seen_urls.append(url)
+        if url.endswith("&source=parent_pipeline"):
+            return [{"id": 303}]
         if "/pipelines?" in url:
             return [{"id": 101}, {"id": 202}]
+        if "/pipelines/303/jobs" in url:
+            return [{"name": "integration-pg19", "status": "success"}]
         if "/pipelines/101/jobs" in url:
             return [
                 {"name": "python-lint", "status": "success"},
@@ -127,7 +131,7 @@ def test_ci_dedup_fetch_succeeded_jobs_and_fail_closed() -> None:
         commit_sha="abc123",
         fetch_json=_fake_fetch,
     )
-    assert got == frozenset({"python-lint", "python-typecheck"})
+    assert got == frozenset({"python-lint", "python-typecheck", "integration-pg19"})
     assert seen_urls[0] == (
         "https://gitlab.example/api/v4/projects/42/pipelines?sha=abc123&status=success&per_page=100"
     )
@@ -178,6 +182,32 @@ def test_verify_release_writes_verify_suite_fail_closed(
     write_verify_suite_file(suite_out, ci_path=tmp_path / ".gitlab-ci.yml")
     doc = _parse_gitlab_yaml(suite_out.read_text(encoding="utf-8"))
     assert _job_names(doc) == set(VERIFY_JOBS) | {"build-dist"}
+
+
+def _rule_conditions(job: object) -> list[object]:
+    assert isinstance(job, dict)
+    return [rule["if"] for rule in job["rules"]]
+
+
+def test_only_release_tags_publish() -> None:
+    doc = _parse_gitlab_yaml(_REPO_CI.read_text(encoding="utf-8"))
+    on_tag = _rule_conditions({"rules": [doc[".is-release-tag"]]})
+    for name in (
+        "verify-release",
+        "build-release-dist",
+        "release-smoke-test",
+        "pages",
+        "publish-pypi",
+        "gitlab-release",
+    ):
+        assert _rule_conditions(doc[name]) == on_tag, name
+
+    workflow = doc["workflow"]
+    assert set(on_tag) < set(_rule_conditions(workflow))
+    for name in ("plan-verify-suite", "run-verify-suite", "security-audit"):
+        conditions = _rule_conditions(doc[name])
+        assert set(on_tag) < set(conditions), name
+        assert any("$CI_DEFAULT_BRANCH" in str(cond) for cond in conditions), name
 
 
 def test_child_pipeline_avoids_server_side_ci_project_dir_uv_cache_expansion() -> None:

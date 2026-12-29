@@ -363,7 +363,7 @@ def test_ci_universal_release_dist_blocks_smoke_and_publish() -> None:
     smoke_body = ci_text.split("\nrelease-smoke-test:\n", 1)[1].split("\n\n", 1)[0]
     publish_body = ci_text.split("\npublish-pypi:\n", 1)[1].split("\ngitlab-release:\n", 1)[0]
 
-    assert "- *is-default-or-release-branch" in dist_body
+    assert "- *is-release-tag" in dist_body
     assert "uv build --out-dir dist" in dist_body
     assert "- job: build-release-dist\n      artifacts: true" in smoke_body
     need = publish_body.split("- job: build-release-dist", 1)[1].split("- job:", 1)[0]

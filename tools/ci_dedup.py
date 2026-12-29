@@ -148,12 +148,14 @@ def fetch_succeeded_jobs(
         f"{base}/pipelines?sha={urllib.parse.quote(sha, safe='')}&status=success&per_page=100"
     )
     try:
-        pipelines = getter(pipelines_url)
-        if not isinstance(pipelines, list):
-            return frozenset()
         succeeded: set[str] = set()
-        for pipe in pipelines:
-            succeeded.update(_collect_pipeline_jobs(base, pipe, getter))
+        # GitLab lists child pipelines (such as the verify suite itself) only on explicit request.
+        for url in (pipelines_url, f"{pipelines_url}&source=parent_pipeline"):
+            pipelines = getter(url)
+            if not isinstance(pipelines, list):
+                return frozenset()
+            for pipe in pipelines:
+                succeeded.update(_collect_pipeline_jobs(base, pipe, getter))
         return frozenset(succeeded)
     except urllib.error.URLError, TimeoutError, OSError, ValueError:
         return frozenset()

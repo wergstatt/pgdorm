@@ -32,6 +32,8 @@ _ENGINE_VERSION_RE = re.compile(
     r'(?m)^(_ENGINE_VERSION(?:\s*:\s*str)?\s*=\s*["\'])([^"\']+)(["\'])[ \t]*$'
 )
 
+_RELEASE_BRANCH_RE = re.compile(r"refs/remotes/origin/(main|release/\d+\.\d+)$")
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Version:
@@ -191,9 +193,16 @@ def list_release_tags(*, root: Path = REPO_ROOT) -> list[str]:
     return _parse_version_tags(res.stdout) if res.returncode == 0 else []
 
 
-def tag_exists(tag: str, *, root: Path = REPO_ROOT) -> bool:
-    res = _run_git(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"], root=root)
-    return res.returncode == 0
+def check_tag_on_release_branch(tag: str, *, root: Path = REPO_ROOT) -> None:
+    """Require that `tag` points to a commit on `origin/main` or `origin/release/X.Y`."""
+    res = _run_git(
+        ["for-each-ref", f"--contains={tag}", "--format=%(refname)", "refs/remotes/origin/"],
+        root=root,
+    )
+    if res.returncode != 0 or not any(map(_RELEASE_BRANCH_RE.match, res.stdout.splitlines())):
+        raise ValueError(
+            f"Tag '{tag}' is not on main or a release/X.Y branch; merge the release commit first."
+        )
 
 
 def read_project_version_at_ref(ref: str, *, root: Path = REPO_ROOT) -> Version:
@@ -331,12 +340,18 @@ def _write_verify_artifacts(
     prev_tag: str | None,
     write_notes: Path | None,
     write_dotenv: Path | None,
+    root: Path,
 ) -> None:
     if write_notes is not None:
         notes = generate_release_notes(tag_version, messages, prev_tag=prev_tag)
         write_notes.write_text(notes + "\n", encoding="utf-8")
     if write_dotenv is not None:
-        write_dotenv.write_text(f"RELEASE_VERSION={tag_version}\nRELEASE_TAG={tag}\n", "utf-8")
+        newer = any(Version.from_tag(t) > tag_version for t in list_release_tags(root=root))
+        write_dotenv.write_text(
+            f"RELEASE_VERSION={tag_version}\nRELEASE_TAG={tag}\n"
+            f"RELEASE_IS_LATEST={'false' if newer else 'true'}\n",
+            "utf-8",
+        )
 
 
 def verify_release(
@@ -344,7 +359,7 @@ def verify_release(
     tag: str,
     check_signature: bool = False,
     check_commits: bool = True,
-    check_unique: bool = False,
+    check_branch: bool = False,
     check_pypi: bool = False,
     write_notes: Path | None = None,
     write_dotenv: Path | None = None,
@@ -359,11 +374,8 @@ def verify_release(
             f"but pyproject.toml [project].version is '{project_version}'."
         )
     _check_version_parity(project_version, root=root)
-    if check_unique and tag_exists(tag, root=root):
-        raise ValueError(
-            f"Duplicate release blocked: Git tag '{tag}' already exists. "
-            "Merge an MR that increments pyproject.toml before running a new release."
-        )
+    if check_branch:
+        check_tag_on_release_branch(tag, root=root)
     if check_pypi:
         check_pypi_version_free(tag_version, package="pgdorm")
 
@@ -386,6 +398,7 @@ def verify_release(
         prev_tag=prev_tag,
         write_notes=write_notes,
         write_dotenv=write_dotenv,
+        root=root,
     )
     return tag_version
 

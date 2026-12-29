@@ -45,7 +45,7 @@ See [`AGENTS.md`](AGENTS.md) for architectural invariants, including:
   - `feat:` → **minor** bump (`0.1.0` → `0.2.0`)
   - `feat!:` / `fix!:` or `BREAKING CHANGE:` footer → **major** bump (pre-1.0 bumps minor unless promoting to `1.0.0`)
   - `docs:`, `test:`, `ci:`, `chore:`, `refactor:` (without `!`) → no version bump
-- **Do not bump `pyproject.toml` or `python/pgdorm/__init__.py` versions in feature/fix PRs.** Submit Conventional Commits (`feat:`, `fix:`, `docs:`, etc.) — maintainers cherry-pick or merge contributor PRs into the next `release/vX.Y.Z` branch with full attribution and run `tools/release.py bump auto` as the final commit before merging to `main`.
+- **Do not bump `pyproject.toml` or `python/pgdorm/__init__.py` versions in feature/fix PRs.** Submit Conventional Commits (`feat:`, `fix:`, `docs:`, etc.) — maintainers cherry-pick or merge contributor PRs into the next `release/vX.Y.Z` branch with full attribution and run `tools/release.py bump auto` as the final commit before merging to `main`. Merging never publishes; the release tag does (see below).
 - Check your commits and implied SemVer bump at any time:
   ```bash
   uv run --no-sync python tools/release.py check-commits
@@ -62,5 +62,6 @@ See [`AGENTS.md`](AGENTS.md) for architectural invariants, including:
 
 - **Tier 0 (automatic on every MR)**: Fast lint, `ty` typecheck, unit tests, architecture checks, and docs strict-build run automatically.
 - **Tier 1 (maintainer-gated)**: Expensive Docker/PostgreSQL integration jobs sit behind the manual `approve-and-run-integration` gate. After reviewing the diff, a maintainer clicks **Play** to run the full PG 18 / PG 19 / PgBouncer matrix and assigns themselves as reviewer.
-- **Releases (`main` / `release/X.Y`)**: Merging into `main` (or pushing a release branch) triggers the automatic release pipeline — running preflight checks (version parity, SemVer, and free Git tag / PyPI version), the full test matrix, release wheels, smoke test, Pages deployment, PyPI OIDC publishing, and the GitLab Release.
-- External contributors do **not** need signed commits to open issues or Merge Requests. Only `v*` release tags published by maintainers are cryptographically verified against `.gitlab/allowed_signers`.
+- **Merges (`main` / `release/X.Y`)**: Run the verification jobs that have not yet passed on the exact commit, plus the security audit. They never publish, so no version increment is needed.
+- **Releases (`vX.Y.Z` tags)**: After the release commit is on `main` (or `release/X.Y`), a maintainer creates the tag on it in GitLab (**Code → Tags → New tag**). `v*` tags are protected, so only Maintainers can publish. The tag runs the preflight checks (branch, version parity, SemVer, and free PyPI version), any missing verification jobs, release wheels, smoke test, Pages deployment, PyPI OIDC publishing, and the GitLab Release.
+- External contributors do **not** need signed commits to open issues or Merge Requests.

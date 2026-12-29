@@ -2,29 +2,33 @@
 #
 # Merge Requests:
 #   - Tier 0 (lint): Automatic fast checks (ruff, ty, basedpyright, mypy, repo hygiene, docsgen,
-#                    per-MR SemVer increment & anti-duplicate check via `tools/release.py`).
+#                    Conventional Commits; SemVer increment on `release/*` MRs only).
 #   - Tier 1 (gate): Manual non-blocking `approve-and-run-integration` button — maintainer inspects
 #                    diff, clicks Play, and self-assigns as reviewer in the UI. Unlocks 3s
 #                    `build-dist` (universal `py3-none-any` wheel + sdist) + unit 100% cov,
 #                    PG 19 core 100% cov, PG 18 smoke, live docs, PgBouncer, 3.14/3.15/3.15t
 #                    wheel smoke test, and live 3.15t free-threaded concurrency.
 #
-# `main` & `release/*` (Automatic Fail-Stop Release with SHA Deduplication):
-#   - `verify-release` runs immediately (blocks duplicate versions against BOTH Git tags and PyPI
-#     before building anything) and emits `verify-suite.yml` containing only verification jobs that
-#     have not yet succeeded on the exact `$CI_COMMIT_SHA` (or a 3s `already-verified` stub when an
-#     MR pipeline already verified the same commit).
+# `main` & `release/X.Y` (Verification only, never publishes):
+#   - `plan-verify-suite` emits `verify-suite.yml` with the verification jobs that have not yet
+#     succeeded on the exact `$CI_COMMIT_SHA` (or a 3s `already-verified` stub when an earlier
+#     pipeline already verified the same commit).
 #   - `run-verify-suite` executes `verify-suite.yml` as a blocking child pipeline (`strategy: depend`)
-#     in parallel with `security-audit`. Iff BOTH pass, `build-release-dist` builds the universal
-#     `py3-none-any` wheel + sdist, `release-smoke-test` validates them, then GitLab Pages (`docs`),
-#     `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release` (auto-creates the
-#     protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute.
+#     in parallel with `security-audit`.
+#
+# `vX.Y.Z` tags (Fail-Stop Release; `v*` is protected, so only Maintainers can publish):
+#   - `verify-release` checks the tag before anything is built: commit on `main` or `release/X.Y`,
+#     version parity, SemVer since the last tag, and a free version on PyPI.
+#   - Iff the verify suite and `security-audit` pass as well, `build-release-dist` builds the
+#     universal `py3-none-any` wheel + sdist, `release-smoke-test` validates them, then GitLab Pages
+#     (`docs`), `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release` execute.
 
 workflow:
   auto_cancel:
     on_new_commit: interruptible
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+((a|b|rc)\d+)?$/'
     - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
       when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
@@ -57,8 +61,8 @@ variables:
 .is-mr: &is-mr
   if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
-.is-default-branch: &is-default-branch
-  if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+.is-release-tag: &is-release-tag
+  if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+((a|b|rc)\d+)?$/'
 
 .is-default-or-release-branch: &is-default-or-release-branch
   if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/'
@@ -252,7 +256,7 @@ docs-check:
     - *is-web-or-schedule
 
 # ---------------------------------------------------------------------------
-# Stage 2: gate (Manual Approval on MRs / Fail-Fast Release Preflight on main)
+# Stage 2: gate (Manual Approval on MRs / Verify Plan / Fail-Fast Release Preflight on Tags)
 # ---------------------------------------------------------------------------
 
 approve-and-run-integration:
@@ -267,9 +271,21 @@ approve-and-run-integration:
       when: manual
       allow_failure: true
 
-# Fail-fast release preflight: verifies version parity across pyproject.toml & __init__.py,
-# SemVer since the last tag, version free on Git tags AND PyPI, and emits release notes +
-# SHA-deduplicated verify-suite.yml for the child verification pipeline.
+# Emits the SHA-deduplicated verify-suite.yml for the child verification pipeline.
+plan-verify-suite:
+  image: "${UV_IMAGE}"
+  stage: gate
+  needs: []
+  script:
+    - uv run --no-project --with packaging --with typer python3 tools/release.py plan-verify-suite verify-suite.yml
+  artifacts:
+    paths:
+      - verify-suite.yml
+  rules:
+    - *is-default-or-release-branch
+    - *is-release-tag
+
+# Fail-fast release preflight: a wrong tag stops here, before anything is built or published.
 verify-release:
   image: "${UV_IMAGE}"
   stage: gate
@@ -278,40 +294,42 @@ verify-release:
   variables:
     GIT_DEPTH: 0
   before_script:
-    - 'echo "Release triggered by ${GITLAB_USER_LOGIN:-maintainer} on ${CI_COMMIT_BRANCH} (${CI_COMMIT_SHORT_SHA})."'
+    - 'echo "Release ${CI_COMMIT_TAG} triggered by ${GITLAB_USER_LOGIN:-maintainer} (${CI_COMMIT_SHORT_SHA})."'
     - |
       if command -v apt-get >/dev/null 2>&1; then
         apt-get update -qq && apt-get install -y -qq --no-install-recommends git
       fi
   script:
-    - git fetch --tags || true
-    - uv run --no-project --with packaging --with typer python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env --write-verify-suite verify-suite.yml
+    - git fetch --tags --force origin '+refs/heads/*:refs/remotes/origin/*'
+    - uv run --no-project --with packaging --with typer python3 tools/release.py verify --tag "$CI_COMMIT_TAG" --check-branch --check-pypi --write-notes release_notes.md --write-dotenv release.env
     - cat release.env
     - cat release_notes.md
   artifacts:
     paths:
       - release_notes.md
-      - verify-suite.yml
     reports:
       dotenv: release.env
   rules:
-    - *is-default-or-release-branch
+    - *is-release-tag
 
 run-verify-suite:
   stage: test
   needs:
-    - job: verify-release
+    - job: plan-verify-suite
       artifacts: true
+    - job: verify-release
+      optional: true
   trigger:
     include:
       - artifact: verify-suite.yml
-        job: verify-release
+        job: plan-verify-suite
     strategy: depend
     forward:
       yaml_variables: false
       pipeline_variables: true
   rules:
     - *is-default-or-release-branch
+    - *is-release-tag
 
 # ---------------------------------------------------------------------------
 # Stage 3: build (Universal Pure-Python Wheel & Sdist)
@@ -368,7 +386,7 @@ build-release-dist:
       - dist/*.tar.gz
       - dist/*.whl
   rules:
-    - *is-default-or-release-branch
+    - *is-release-tag
 
 # ---------------------------------------------------------------------------
 # Stage 4: test (Unit, Smoke, PG Integration, Benchmarks & Security)
@@ -487,7 +505,7 @@ release-smoke-test:
       uv pip install --python "$SMOKE_DIR/py315t/bin/python" --no-build "$whl"
       DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/opt/postgresql@19/lib/postgresql:/opt/homebrew/opt/postgresql@19/lib:/opt/homebrew/opt/libpq/lib:/opt/homebrew/lib" "$SMOKE_DIR/py315t/bin/python" -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
   rules:
-    - *is-default-or-release-branch
+    - *is-release-tag
 
 integration-pg19:
   extends: .pg19-service-base
@@ -823,10 +841,11 @@ security-audit:
       uvx --python 3.14 pip-audit -r "$AUDIT_DIR/requirements.txt" --no-deps --disable-pip
   rules:
     - *is-default-or-release-branch
+    - *is-release-tag
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
 
 # ---------------------------------------------------------------------------
-# Stage 5: docs (GitLab Pages — deployed as part of release on main)
+# Stage 5: docs (GitLab Pages — deployed as part of a release)
 # ---------------------------------------------------------------------------
 
 pages:
@@ -836,11 +855,15 @@ pages:
   extends: .uv-cache
   needs:
     - job: verify-release
-      artifacts: false
+      artifacts: true
     - job: run-verify-suite
     - job: release-smoke-test
       artifacts: false
+  # A patch for an older release line must not replace the docs of a newer one: exit 75 skips them.
+  allow_failure:
+    exit_codes: 75
   before_script:
+    - '[ "$RELEASE_IS_LATEST" = true ] || exit 75'
     - command -v dot >/dev/null 2>&1 || (apt-get update -qq && apt-get install -y -qq --no-install-recommends graphviz)
   script:
     - uv sync --locked --no-install-project --no-build --only-group docs
@@ -850,10 +873,10 @@ pages:
     paths:
       - public
   rules:
-    - *is-default-branch
+    - *is-release-tag
 
 # ---------------------------------------------------------------------------
-# Stage 6: publish (Automatic PyPI OIDC + Auto-Tagged GitLab Release iff ALL pass)
+# Stage 6: publish (PyPI OIDC + GitLab Release for the pushed tag iff ALL pass)
 # ---------------------------------------------------------------------------
 
 publish-pypi:
@@ -869,7 +892,6 @@ publish-pypi:
       artifacts: true
     - job: release-smoke-test
     - job: pages
-      optional: true
   environment:
     name: pypi
     url: https://pypi.org/project/pgdorm/
@@ -895,7 +917,7 @@ publish-pypi:
       - SHA256SUMS
       - dist/*.publish.attestation
   rules:
-    - *is-default-or-release-branch
+    - *is-release-tag
 
 gitlab-release:
   image: registry.gitlab.com/gitlab-org/release-cli:latest
@@ -907,11 +929,10 @@ gitlab-release:
     - job: publish-pypi
       artifacts: true
   script:
-    - echo "Creating tagged GitLab Release ${RELEASE_TAG} at ${CI_COMMIT_SHA}"
+    - echo "Creating GitLab Release ${RELEASE_TAG} at ${CI_COMMIT_SHA}"
   release:
     tag_name: "$RELEASE_TAG"
-    ref: "$CI_COMMIT_SHA"
     name: "pgdorm $RELEASE_TAG"
     description: "./release_notes.md"
   rules:
-    - *is-default-or-release-branch
+    - *is-release-tag
