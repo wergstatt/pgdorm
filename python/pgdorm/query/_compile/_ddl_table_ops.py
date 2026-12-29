@@ -5,9 +5,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 from pgdorm.model import QueryBuildError
+from pgdorm.query._clauses import qual_ident, quote_ident
 from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_fk_constraint
 from pgdorm.query._compile._ddl_rbac import sql_grant
-from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
 from pgdorm.query._compile._sql_fmt import (
     format_constraint_prefix,
     format_ddl_drop,

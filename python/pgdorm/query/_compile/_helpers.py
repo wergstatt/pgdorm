@@ -25,12 +25,18 @@ from pgdorm.query._ast import (
     truncate,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import StageOptions, UnsafeDmlError, raise_value_error
-from pgdorm.query._compile._compile import compile_statement, target_table_of
+from pgdorm.query._clauses import (
+    StageOptions,
+    UnsafeDmlError,
+    qual_ident,
+    quote_ident,
+    raise_value_error,
+)
+from pgdorm.query._compile._compile import compile_statement
+from pgdorm.query._compile._compile_core import target_table_of
 from pgdorm.query._compile._compiled import CompiledQuery, CopyInPayload, KeyedFixpointPlan
 from pgdorm.query._compile._ddl import CompiledDdl
 from pgdorm.query._compile._ddl_alter import IndexDdlOptions, sql_create_index
-from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
 from pgdorm.query._compile._row_extract import (
     apply_col_decorator,
     apply_col_decorator_list,
@@ -535,18 +541,3 @@ def prepare_copy_in(
         param_types=tuple(param_types),
         param_oids=tuple(param_oids),
     )
-
-
-__all__ = [
-    "build_keyed_fixpoint_plan",
-    "compile_attach_partition",
-    "compile_create_partition",
-    "compile_create_partitions",
-    "compile_detach_partition",
-    "compile_lock_table_batch",
-    "compile_stage_batch",
-    "compile_type_table_seed",
-    "prepare_copy_in",
-    "resolve_partition_target",
-    "validate_keyed_state_table",
-]

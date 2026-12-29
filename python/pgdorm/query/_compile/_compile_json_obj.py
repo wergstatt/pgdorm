@@ -27,8 +27,8 @@ from pgdorm.query._clauses import (
     OldRef,
     extract_row_model_field_specs,
     is_pydantic_row_model,
+    quote_ident,
 )
-from pgdorm.query._compile._ddl_validate import quote_ident
 
 _PG_MAX_JSON_PAIRS = 50
 _REDACTED_SQL_LIT = "'<redacted>'"

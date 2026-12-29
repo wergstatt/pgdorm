@@ -16,12 +16,11 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import NestedIncludeSlot
+from pgdorm.query._clauses import NestedIncludeSlot, quote_ident
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     sti_discriminator_predicate,
 )
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import Sql, SqlJoin, format_cte_block, render_sql_template
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 

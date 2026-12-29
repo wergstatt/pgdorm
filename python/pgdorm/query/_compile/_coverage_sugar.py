@@ -2,6 +2,7 @@
 
 from pgdorm.enums import SqlBranchKind
 from pgdorm.query._ast import IncludeSpec, Select, SemiAntiJoinSpec, source_alias_name
+from pgdorm.query._clauses import quote_ident
 from pgdorm.query._compile._compile_select import render_seek_predicate
 from pgdorm.query._compile._coverage_joins import (
     ProbeCtePart,
@@ -9,7 +10,6 @@ from pgdorm.query._compile._coverage_joins import (
     wrap_array_cte,
 )
 from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import format_exists_probe
 from pgdorm.query._compile._writer import SqlWriter
 
@@ -134,6 +134,3 @@ def emit_sugar_probes(
         parts.append(wrap_array_cte(len(parts), items, base_from))
     for sa in stmt.semi_anti_joins:
         _emit_semi_anti_probe(sa, state, writer, base_from, parts)
-
-
-__all__ = ["emit_sugar_probes"]

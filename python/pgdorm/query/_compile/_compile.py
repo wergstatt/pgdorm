@@ -4,7 +4,6 @@ from pgdorm.query._ast import Executable
 from pgdorm.query._compile._compile_core import (
     ast_hydration_target,
     compile_ast_statement,
-    target_table_of,
 )
 from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._prepare import BoundQuery, PreparedQuery
@@ -53,13 +52,3 @@ def hydration_target(stmt: Executable[object] | PreparedQuery[object]) -> object
     if isinstance(stmt, PreparedQuery):
         return ast_hydration_target(stmt._stmt)
     return ast_hydration_target(stmt)
-
-
-__all__ = [
-    "compile",
-    "compile_bound_query",
-    "compile_prepared_template",
-    "compile_statement",
-    "hydration_target",
-    "target_table_of",
-]

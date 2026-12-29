@@ -22,6 +22,7 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
+from pgdorm.query._clauses import quote_ident
 from pgdorm.query._compile._compile_includes import render_asof_join, render_knn_join
 from pgdorm.query._compile._compile_joins import (
     render_join_clause,
@@ -36,7 +37,6 @@ from pgdorm.query._compile._coverage_expr import (
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
 from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import (
     Ident,
     Sql,
@@ -422,15 +422,3 @@ def emit_outer_join_matches(
             parts.append(wrap_array_cte(len(parts), jm_items, wrapped_from))
         prefix_from += f"\n  {j_sql}"
     _emit_lateral_and_temporal_matches(stmt, state, writer, prefix_from, parts, render_subq)
-
-
-__all__ = [
-    "ProbeCtePart",
-    "emit_decision_cte",
-    "emit_decision_items",
-    "emit_join_on_stage",
-    "emit_outer_join_matches",
-    "render_cov_join_clause",
-    "render_from_source",
-    "wrap_array_cte",
-]

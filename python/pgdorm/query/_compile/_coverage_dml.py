@@ -25,6 +25,7 @@ from pgdorm.query._ast import (
     RecursiveCte,
     Update,
 )
+from pgdorm.query._clauses import quote_ident, quote_sql_str
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
@@ -44,7 +45,6 @@ from pgdorm.query._compile._coverage_joins import (
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
 from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
-from pgdorm.query._compile._ddl_validate import quote_ident, quote_sql_str
 from pgdorm.query._compile._row_extract import apply_col_decorator, bind_cell, extract_row_dict
 from pgdorm.query._compile._sql_fmt import (
     Sql,
@@ -438,6 +438,3 @@ def emit_insert_probes(
                 extract_value_expr_branches(node, env=env)
         if ret_items:
             parts.append(wrap_array_cte(len(parts), ret_items, "_cov_msrc_0 AS s"))
-
-
-__all__ = ["emit_insert_probes", "emit_update_delete_probes"]

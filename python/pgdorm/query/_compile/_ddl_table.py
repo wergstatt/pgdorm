@@ -14,6 +14,11 @@ from pgdorm.model import (
     ResolvedUnique,
     TableIrSpec,
 )
+from pgdorm.query._clauses import (
+    qual_ident,
+    quote_ident,
+    validate_partition_strategy,
+)
 from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_comment, sql_fk_constraint
 from pgdorm.query._compile._ddl_rbac import (
     sql_append_only_function,
@@ -51,11 +56,6 @@ from pgdorm.query._compile._ddl_table_ops import (
     sql_set_column_default,
     sql_set_not_null,
     sql_validate_constraint,
-)
-from pgdorm.query._compile._ddl_validate import (
-    qual_ident,
-    quote_ident,
-    validate_partition_strategy,
 )
 from pgdorm.query._compile._sql_fmt import format_constraint_prefix, format_period_cols
 

@@ -9,13 +9,13 @@ from pgdorm.query._ast import (
     SetOp,
     WithQuery,
 )
-from pgdorm.query._compile._compile_select import collect_unbound_ctes, render_cte_list
+from pgdorm.query._clauses import quote_ident
+from pgdorm.query._compile._compile_cte import collect_unbound_ctes, render_cte_list
 from pgdorm.query._compile._coverage_expr import SubqRenderer, share_writer
 from pgdorm.query._compile._coverage_joins import ProbeCtePart, emit_decision_cte
 from pgdorm.query._compile._coverage_nullability import NullContext, infer_cte_not_null_cols
 from pgdorm.query._compile._coverage_select import emit_select_probes
 from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import (
     Ident,
     Sql,
@@ -279,10 +279,3 @@ def emit_with_and_body_probes(
     if all_ctes:
         user_cte_sql = render_cte_list(writer, all_ctes, render_subq)
     return user_cte_sql, parts
-
-
-__all__ = [
-    "emit_recursive_cte_probes",
-    "emit_setop_probes",
-    "emit_with_and_body_probes",
-]

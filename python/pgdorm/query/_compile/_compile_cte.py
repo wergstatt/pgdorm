@@ -43,8 +43,7 @@ from pgdorm.query._ast import (
     WriteCte,
     iter_expr_nodes,
 )
-from pgdorm.query._clauses import GroupByItem
-from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._clauses import GroupByItem, quote_ident
 from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, format_inline_lit
 

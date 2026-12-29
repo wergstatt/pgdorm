@@ -20,13 +20,11 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import MergeActionRef, NewRef, OldRef, UnsafeDmlError
+from pgdorm.query._clauses import MergeActionRef, NewRef, OldRef, UnsafeDmlError, quote_ident
 from pgdorm.query._compile._compile_insert import (
     apply_col_decorator,
     bind_cell,
     bind_unnest_col_array,
-    compile_insert_body,
-    compile_insert_many_body,
     updated_at_stamp_col,
 )
 from pgdorm.query._compile._compile_joins import (
@@ -34,7 +32,6 @@ from pgdorm.query._compile._compile_joins import (
     render_unnest_source,
     sti_discriminator_predicate,
 )
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import (
     Sql,
     format_set_clause,
@@ -255,14 +252,3 @@ def _render_returning_item(
     if isinstance(item, AliasedExpr):
         return [f"{writer.render_expr(item.node)} AS {quote_ident(item.name)}"]
     return [writer.render_expr(item)]
-
-
-__all__ = [
-    "compile_delete_body",
-    "compile_insert_body",
-    "compile_insert_many_body",
-    "compile_truncate_body",
-    "compile_update_body",
-    "compile_update_many_body",
-    "render_returning_clause",
-]

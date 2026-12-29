@@ -33,8 +33,7 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import child_expr_nodes
-from pgdorm.query._compile._ddl_validate import quote_ident
+from pgdorm.query._clauses import child_expr_nodes, quote_ident
 from pgdorm.query._compile._sql_fmt import format_unnest_with_ordinality
 from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, indent_sql
 

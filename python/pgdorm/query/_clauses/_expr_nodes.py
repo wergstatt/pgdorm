@@ -11,9 +11,3 @@ def child_expr_nodes(node: ExprNode) -> tuple[ExprNode, ...]:
 def node_pg_type(node: ExprNode) -> str | None:
     """Return the PostgreSQL type tag carried on `node`, or `None` if untyped."""
     return node.node_pg_type()
-
-
-__all__ = [
-    "child_expr_nodes",
-    "node_pg_type",
-]

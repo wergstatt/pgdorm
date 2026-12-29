@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from pgdorm.model import TableIrSpec
+from pgdorm.query._clauses import qual_ident, quote_ident
 from pgdorm.query._compile._ddl_alter import (
     CollationDdlOptions,
     IndexDdlOptions,
@@ -35,7 +36,6 @@ from pgdorm.query._compile._ddl_table import (
     build_table_ir_extra_sqls,
 )
 from pgdorm.query._compile._ddl_table_ops import sql_create_database, sql_repack_table
-from pgdorm.query._compile._ddl_validate import qual_ident, quote_ident
 from pgdorm.query._compile._sql_fmt import format_ddl_drop
 
 

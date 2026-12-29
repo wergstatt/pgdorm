@@ -5,9 +5,8 @@ from collections.abc import Mapping, Sequence
 from pgdorm.enums import RowLockMode
 from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, UnsetType
 from pgdorm.query._ast import Insert, InsertMany, OnConflictSpec
-from pgdorm.query._clauses import excluded
+from pgdorm.query._clauses import excluded, quote_ident
 from pgdorm.query._compile._bind import coerce_unnest_column
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._row_extract import (
     apply_col_decorator,
     apply_col_decorator_list,
@@ -438,14 +437,3 @@ def _compile_insert_many_values(
     cols_s = ", ".join(quote_ident(c) for c in col_names)
     oc_sql = _render_on_conflict(writer, table, oc, supplied_cols=supplied_cols)
     return f"INSERT INTO {tbl_sql} ({cols_s})\nVALUES {', '.join(row_sqls)}{oc_sql}"
-
-
-__all__ = [
-    "apply_col_decorator",
-    "bind_cell",
-    "bind_unnest_col_array",
-    "compile_insert_body",
-    "compile_insert_many_body",
-    "extract_row_dict",
-    "updated_at_stamp_col",
-]

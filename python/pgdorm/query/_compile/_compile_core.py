@@ -37,23 +37,22 @@ from pgdorm.query._ast import (
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import NewRef, OldRef, TuplePostTarget, build_tuple_post_target
-from pgdorm.query._compile._compile_cte import has_any_cte
+from pgdorm.query._compile._compile_cte import (
+    collect_unbound_ctes,
+    compile_set_op_body,
+    has_any_cte,
+    render_cte_list,
+)
 from pgdorm.query._compile._compile_dml import (
     compile_delete_body,
-    compile_insert_body,
-    compile_insert_many_body,
     compile_truncate_body,
     compile_update_body,
     compile_update_many_body,
     render_returning_clause,
 )
+from pgdorm.query._compile._compile_insert import compile_insert_body, compile_insert_many_body
 from pgdorm.query._compile._compile_merge import compile_merge_body, merge_alias_map
-from pgdorm.query._compile._compile_select import (
-    collect_unbound_ctes,
-    compile_select_body,
-    compile_set_op_body,
-    render_cte_list,
-)
+from pgdorm.query._compile._compile_select import compile_select_body
 from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._shape_hash import compute_shape_hash
 from pgdorm.query._compile._writer import SqlWriter

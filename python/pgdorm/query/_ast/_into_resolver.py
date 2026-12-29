@@ -500,6 +500,3 @@ def resolve_select_into(
     )
     plan, indexed_pairs = assign_include_col_indices(plan, inc_slots_out, len(proj_cols))
     return wrap_nested_into_target(plan), tuple(proj_cols), indexed_pairs
-
-
-__all__ = ["SourceBinding", "compute_source_bindings", "resolve_select_into"]

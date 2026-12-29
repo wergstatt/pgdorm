@@ -16,13 +16,12 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import UnsafeDmlError
+from pgdorm.query._clauses import UnsafeDmlError, quote_ident
 from pgdorm.query._compile._compile_insert import bind_unnest_col_array
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     sti_discriminator_predicate,
 )
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._row_extract import (
     apply_col_decorator,
     extract_row_dict,

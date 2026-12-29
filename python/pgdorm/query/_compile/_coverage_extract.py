@@ -306,9 +306,3 @@ def attach_compiled_probe[C: _CompiledLike](compiled: C, spec: object) -> tuple[
     """Attach a compiled shadow probe to `compiled` without mutating the main SQL."""
     probe = _compile_probe_for_stmt(compiled, spec)
     return compiled, probe
-
-
-__all__ = [
-    "attach_compiled_probe",
-    "inspect_compiled_coverage",
-]

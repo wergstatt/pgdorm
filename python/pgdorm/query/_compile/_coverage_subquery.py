@@ -317,10 +317,3 @@ def emit_collected_subquery_probes(
             )
         else:
             _emit_uncorrelated_subq(payload, outer_from, guard_sql, parts, emit_select_fn)
-
-
-__all__ = [
-    "emit_collected_subquery_probes",
-    "emit_correlated_select_probe",
-    "is_correlated_select",
-]

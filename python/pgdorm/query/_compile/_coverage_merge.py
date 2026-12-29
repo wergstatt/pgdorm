@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import ExprNode, TableInfo
 from pgdorm.query._ast import Merge, MergeWhenClause, ReadQuery, source_alias_name
+from pgdorm.query._clauses import quote_ident
 from pgdorm.query._compile._compile_merge import render_merge_using_rows
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
@@ -24,7 +25,6 @@ from pgdorm.query._compile._coverage_joins import (
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import (
     Sql,
     render_sql_template,
@@ -203,6 +203,3 @@ def emit_merge_probes(
     _emit_merge_fallthroughs(mctx)
     _emit_merge_returning(returning_items, action_guards, env)
     parts.append(wrap_array_cte(len(parts), items, from_sql))
-
-
-__all__ = ["emit_merge_probes"]

@@ -14,8 +14,9 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import NestedIncludeSlot, NestedIntoTarget
+from pgdorm.query._clauses import NestedIncludeSlot, NestedIntoTarget, quote_ident
 from pgdorm.query._compile._compile_core import _collect_all_ctes, render_stmt_recursive
+from pgdorm.query._compile._compile_cte import render_cte_list
 from pgdorm.query._compile._compile_includes import (
     _append_target_filters,
     _equi_include_from_and_keys,
@@ -30,7 +31,6 @@ from pgdorm.query._compile._compile_json_obj import (
 )
 from pgdorm.query._compile._compile_select import (
     _emit_plain_select,
-    render_cte_list,
     validate_row_lock,
     validate_unordered_limit,
 )
@@ -42,7 +42,6 @@ from pgdorm.query._compile._compile_select_inc import (
     _find_mapped_order_col,
 )
 from pgdorm.query._compile._compiled import CompiledQuery
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._shape_hash import compute_shape_hash
 from pgdorm.query._compile._sql_fmt import Sql, SqlJoin, format_cte_block, render_sql_template
 from pgdorm.query._compile._writer import SqlWriter, indent_sql

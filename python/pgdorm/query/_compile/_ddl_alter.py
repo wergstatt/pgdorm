@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import IndexMethod, IndexOrder
-from pgdorm.query._compile._ddl_validate import (
+from pgdorm.query._clauses import (
     normalize_on_delete,
     qual_ident,
     quote_ident,

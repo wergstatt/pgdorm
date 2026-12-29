@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from pgdorm.query._compile._ddl_validate import (
+from pgdorm.query._clauses import (
     qual_ident,
     quote_ident,
     raise_value_error,

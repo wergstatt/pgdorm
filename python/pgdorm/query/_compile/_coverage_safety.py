@@ -157,9 +157,3 @@ def has_unknown_functions(stmt: Executable[object] | None) -> bool:
     """Return True if `stmt` calls any function not in the built-in catalog."""
     reason = check_probe_safety(stmt, safe_functions=frozenset())
     return reason is not None and reason.startswith("volatile_function:")
-
-
-__all__ = [
-    "check_probe_safety",
-    "has_unknown_functions",
-]

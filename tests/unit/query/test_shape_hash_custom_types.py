@@ -66,7 +66,7 @@ def test_ddl_partition_index_table_and_grant_validation() -> None:
     ):
         with pytest.raises(ValueError, match="FOR VALUES"):
             ddl.create_partition("public", "events", "events_bad", for_values=bad_fv)
-    vmod = importlib.import_module("pgdorm.query._compile._ddl_validate")
+    vmod = importlib.import_module("pgdorm.query._clauses._ddl_validate")
     ddl_cases: tuple[tuple[str, Callable[[], object]], ...] = (
         (
             r"opclass|operator class",

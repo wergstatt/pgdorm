@@ -31,12 +31,7 @@ from pgdorm.query._ast import (
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import GroupByItem, RowLock
-from pgdorm.query._compile._compile_cte import (
-    collect_unbound_ctes,
-    compile_set_op_body,
-    render_cte_list,
-)
+from pgdorm.query._clauses import GroupByItem, RowLock, quote_ident
 from pgdorm.query._compile._compile_includes import (
     render_asof_join,
     render_knn_join,
@@ -50,7 +45,6 @@ from pgdorm.query._compile._compile_joins import (
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._compile_select_inc import compile_select_with_includes
-from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._writer import SqlWriter
 
 _LOCK_MODE_SQL: dict[RowLockMode, str] = {
@@ -521,13 +515,3 @@ def _render_row_lock(lock: RowLock) -> str:
     if lock.wait is RowLockWait.NOWAIT:
         return f"{base} NOWAIT"
     return f"{base} SKIP LOCKED" if lock.wait is RowLockWait.SKIP_LOCKED else base
-
-
-__all__ = [
-    "collect_unbound_ctes",
-    "compile_select_body",
-    "compile_set_op_body",
-    "render_cte_list",
-    "render_seek_predicate",
-    "validate_row_lock",
-]

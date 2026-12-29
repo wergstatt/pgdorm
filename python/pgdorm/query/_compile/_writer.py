@@ -243,12 +243,3 @@ class SqlWriter(ExprRenderCtx):
     def write_order_spec(self, spec: OrderSpec, *, use_cache: bool = False) -> str:
         """Render an `OrderSpec` (`expr ASC|DESC [NULLS FIRST|LAST]`)."""
         return format_order_spec(self, spec, use_cache=use_cache)
-
-
-__all__ = [
-    "SqlWriter",
-    "StmtRenderer",
-    "format_inline_lit",
-    "indent_sql",
-    "unwrap_expr_node",
-]
