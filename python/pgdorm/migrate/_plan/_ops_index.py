@@ -1,6 +1,7 @@
-"""Index, partition, maintenance (REINDEX/REPACK/ANALYZE), and comment migration operations."""
+"""Index migration operations (`CreateIndex`, `DropIndex`, `RenameIndex`)."""
 
 import hashlib
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from typing import ClassVar, Protocol, runtime_checkable
 
@@ -10,20 +11,19 @@ from pgdorm.migrate._catalog import (
     MigrationHazard,
     MigrationStep,
     PartitionedIndexTarget,
-    SchemaSnapshot,
 )
 from pgdorm.migrate._plan._op_base import (
+    OpContext,
     OperationDependency,
     TableRef,
+    _TableOp,
     check_ident_length,
     ddl_obj,
     dep,
     extract_referenced_cols,
     index_ddl_spec,
-    known_cols_for,
     lookup_table_snapshot,
     resolve_col_ref,
-    resolve_op_target,
     resolve_table_ref,
     set_fields,
 )
@@ -104,11 +104,10 @@ def _index_referenced_cols(ix: IndexSnapshot, known_cols: set[str]) -> set[str]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class CreateIndex:
+class CreateIndex(_TableOp):
     """Create a PostgreSQL index (CONCURRENTLY when online on an existing unpartitioned table)."""
 
     op_kind: ClassVar[str] = "create_index"
-    table: str
     index: IndexSnapshot
     name: str | None = None
     partitioned: bool = False
@@ -131,89 +130,64 @@ class CreateIndex:
         )
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return check_ident_length(self.index.name, table=self.table)
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
-        return frozenset({dep("index", sch, bare, self.index.name)})
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("index", ctx.schema, ctx.table, self.index.name)})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema)
-        kcols = known_cols_for(known_cols_by_table, sch, bare)
-        cols = _index_referenced_cols(self.index, kcols)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        cols = _index_referenced_cols(self.index, ctx.known_cols())
         return frozenset(
             {
                 dep("extensions", "", ""),
-                dep("table", sch, bare),
-                dep("index", sch, bare, self.index.name, DependencyState.ABSENT),
-                *(dep("col", sch, bare, c) for c in cols),
+                dep("table", ctx.schema, ctx.table),
+                dep("index", ctx.schema, ctx.table, self.index.name, DependencyState.ABSENT),
+                *(dep("col", ctx.schema, ctx.table, c) for c in cols),
             }
         )
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        concurrent = online and not is_new_table and not self.partitioned
-        only_parent = online and not is_new_table and self.partitioned
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        concurrent = ctx.online and not ctx.is_new_table and not self.partitioned
+        only_parent = ctx.online and not ctx.is_new_table and self.partitioned
         spec = index_ddl_spec(
-            sch,
-            bare,
+            ctx.schema,
+            ctx.table,
             self.index,
             concurrently=concurrent,
             if_not_exists=True,
             only=only_parent,
         )
-        sql = _format_create_index_sql(spec)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Create index {self.index.name} on {bare}",
-                action=DdlAction(
-                    ddl=ddl_obj(sql),
-                    concurrent_index=(sch, self.index.name) if concurrent else None,
-                    partitioned_index=(
-                        PartitionedIndexTarget(schema=sch, table=bare, index=self.index)
-                        if only_parent
-                        else None
-                    ),
-                ),
-                lock_mode=(
-                    LockMode.SHARE_UPDATE_EXCLUSIVE
-                    if (concurrent or only_parent)
-                    else LockMode.SHARE
-                ),
-                hazard_level=(
-                    HazardLevel.LOCK_SENSITIVE
-                    if (self.partitioned and not online and not is_new_table)
-                    else HazardLevel.SAFE
-                ),
-                transactional=not (concurrent or only_parent),
-                retry_on_lock_timeout=not (concurrent or only_parent or is_new_table),
-                idempotent_if_exists=True,
-                target_table=self.table,
-                target_schema=sch,
+        action = DdlAction(
+            ddl=ddl_obj(_format_create_index_sql(spec)),
+            concurrent_index=(ctx.schema, self.index.name) if concurrent else None,
+            partitioned_index=(
+                PartitionedIndexTarget(schema=ctx.schema, table=ctx.table, index=self.index)
+                if only_parent
+                else None
             ),
+        )
+        yield ctx.step(
+            action,
+            f"Create index {self.index.name} on {ctx.table}",
+            lock_mode=(
+                LockMode.SHARE_UPDATE_EXCLUSIVE if (concurrent or only_parent) else LockMode.SHARE
+            ),
+            hazard_level=(
+                HazardLevel.LOCK_SENSITIVE
+                if (self.partitioned and not ctx.online and not ctx.is_new_table)
+                else HazardLevel.SAFE
+            ),
+            transactional=not (concurrent or only_parent),
+            retry_on_lock_timeout=not (concurrent or only_parent or ctx.is_new_table),
+            idempotent_if_exists=True,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class DropIndex:
+class DropIndex(_TableOp):
     """Drop an existing index (`DROP INDEX [CONCURRENTLY] IF EXISTS`)."""
 
     op_kind: ClassVar[str] = "drop_index"
-    table: str
     name: str
     partitioned: bool = False
 
@@ -221,7 +195,6 @@ class DropIndex:
         set_fields(self, table=resolve_table_ref(table), name=name, partitioned=partitioned)
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             MigrationHazard(
                 level=HazardLevel.LOCK_SENSITIVE,
@@ -231,62 +204,43 @@ class DropIndex:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
-        deps = {dep("index", sch, bare, self.name, DependencyState.ABSENT)}
-        tbl = lookup_table_snapshot(current, sch, bare)
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        deps = {dep("index", ctx.schema, ctx.table, self.name, DependencyState.ABSENT)}
+        tbl = lookup_table_snapshot(ctx.current, ctx.schema, ctx.table)
         if tbl is not None:
             known = {c.name for c in tbl.columns}
             for ix in tbl.indexes:
                 if ix.name == self.name:
                     for col_name in _index_referenced_cols(ix, known):
-                        deps.add(dep("col_dep", sch, bare, col_name, DependencyState.ABSENT))
+                        deps.add(
+                            dep("col_dep", ctx.schema, ctx.table, col_name, DependencyState.ABSENT)
+                        )
         return frozenset(deps)
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del default_schema, known_cols_by_table
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset()
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        concurrent = online and not is_new_table and not self.partitioned
-        ddl = CompiledDdl.drop_index(sch, self.name, concurrently=concurrent, if_exists=True)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Drop index {self.name} on {bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=(
-                    LockMode.SHARE_UPDATE_EXCLUSIVE if concurrent else LockMode.ACCESS_EXCLUSIVE
-                ),
-                hazard_level=HazardLevel.LOCK_SENSITIVE,
-                transactional=not concurrent,
-                retry_on_lock_timeout=not concurrent,
-                idempotent_if_exists=True,
-                target_table=self.table,
-                target_schema=sch,
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        concurrent = ctx.online and not ctx.is_new_table and not self.partitioned
+        ddl = CompiledDdl.drop_index(ctx.schema, self.name, concurrently=concurrent, if_exists=True)
+        yield ctx.step(
+            ddl,
+            f"Drop index {self.name} on {ctx.table}",
+            lock_mode=(
+                LockMode.SHARE_UPDATE_EXCLUSIVE if concurrent else LockMode.ACCESS_EXCLUSIVE
             ),
+            hazard_level=HazardLevel.LOCK_SENSITIVE,
+            transactional=not concurrent,
+            retry_on_lock_timeout=not concurrent,
+            idempotent_if_exists=True,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class RenameIndex:
+class RenameIndex(_TableOp):
     """Rename an index (`ALTER INDEX ... RENAME TO ...`)."""
 
     op_kind: ClassVar[str] = "rename_index"
-    table: str
     old_name: str
     new_name: str
 
@@ -294,49 +248,19 @@ class RenameIndex:
         set_fields(self, table=resolve_table_ref(table), old_name=old_name, new_name=new_name)
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return check_ident_length(self.new_name, table=self.table)
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("index", sch, bare, self.old_name, DependencyState.ABSENT),
-                dep("index", sch, bare, self.new_name),
+                dep("index", ctx.schema, ctx.table, self.old_name, DependencyState.ABSENT),
+                dep("index", ctx.schema, ctx.table, self.new_name),
             }
         )
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema)
-        return frozenset({dep("table", sch, bare)})
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        ddl = CompiledDdl.rename_index(sch, self.old_name, self.new_name)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Rename index {self.old_name} to {self.new_name} on {bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.LOCK_SENSITIVE,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.rename_index(ctx.schema, self.old_name, self.new_name),
+            f"Rename index {self.old_name} to {self.new_name} on {ctx.table}",
+            hazard_level=HazardLevel.LOCK_SENSITIVE,
         )

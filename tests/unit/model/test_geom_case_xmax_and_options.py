@@ -507,11 +507,7 @@ def test_server_default_array_literals_and_historical_table_roundtrip() -> None:
     hist_cls = pgdm.historical_table(snap)
     assert hist_cls.__pg_columns__["tags"].default_sql == "ARRAY['a', 'b']::text[]"
 
-    op_base_mod = importlib.import_module("pgdorm.migrate._plan._op_base")
-    ctx = op_base_mod.CompileContext(
-        schema="public", online=False, is_new_table=True, op_hazards=()
-    )
-    steps = pgdm.CreateTable(table=snap).compile_steps(ctx)
+    steps = pgdm.CreateTable(table=snap).compile_steps("public", online=False, is_new_table=True)
     assert len(steps) == 1
     assert steps[0].sql is not None
     assert "EXCLUDE USING gist" in steps[0].sql

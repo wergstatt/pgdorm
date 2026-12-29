@@ -1,32 +1,28 @@
 """Column-level migration operations (add, drop, rename, alter type/expr/default/not-null)."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import ClassVar
 
-from pgdorm.migrate._catalog import (
-    ColumnSnapshot,
-    DdlAction,
-    MigrationHazard,
-    MigrationStep,
-    SchemaSnapshot,
-)
+from pgdorm.migrate._catalog import ColumnSnapshot, MigrationHazard, MigrationStep
 from pgdorm.migrate._plan._op_base import (
     ColRef,
+    OpContext,
     OperationDependency,
     TableRef,
+    _TableOp,
     check_ident_length,
     dep,
     extract_referenced_cols,
     is_volatile_default,
-    known_cols_for,
     lookup_table_snapshot,
     non_ident_hazards,
     resolve_col_ref,
-    resolve_op_target,
     resolve_table_ref,
+    set_fields,
 )
 from pgdorm.migrate._plan._table_sql import _format_col_sql
-from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
+from pgdorm.migrate.enums import DependencyState, HazardLevel
 from pgdorm.query._internal import CompiledDdl
 
 
@@ -36,16 +32,14 @@ def _max_hazard(hazards: tuple[MigrationHazard, ...], default: HazardLevel) -> H
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class AddColumn:
+class AddColumn(_TableOp):
     """Add a column to an existing table."""
 
     op_kind: ClassVar[str] = "add_column"
-    table: str
     column: ColumnSnapshot
 
     def __init__(self, *, table: TableRef, column: ColumnSnapshot) -> None:
-        object.__setattr__(self, "table", resolve_table_ref(table))
-        object.__setattr__(self, "column", column)
+        set_fields(self, table=resolve_table_ref(table), column=column)
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
         out: list[MigrationHazard] = list(check_ident_length(self.column.name, table=self.table))
@@ -100,71 +94,44 @@ class AddColumn:
             )
         return tuple(out)
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
-        return frozenset({dep("col", sch, bare, self.column.name)})
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("col", ctx.schema, ctx.table, self.column.name)})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         deps = {
-            dep("table", sch, bare),
-            dep("col", sch, bare, self.column.name, DependencyState.ABSENT),
+            dep("table", ctx.schema, ctx.table),
+            dep("col", ctx.schema, ctx.table, self.column.name, DependencyState.ABSENT),
         }
         if self.column.generated_expr:
-            kcols = known_cols_for(known_cols_by_table, sch, bare)
-            for ref_col in extract_referenced_cols(self.column.generated_expr, kcols):
+            for ref_col in extract_referenced_cols(self.column.generated_expr, ctx.known_cols()):
                 if ref_col != self.column.name:
-                    deps.add(dep("col", sch, bare, ref_col))
-                    deps.add(dep("col_type", sch, bare, ref_col))
+                    deps.add(dep("col", ctx.schema, ctx.table, ref_col))
+                    deps.add(dep("col_type", ctx.schema, ctx.table, ref_col))
         return frozenset(deps)
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        ddl = CompiledDdl.add_column(sch, bare, _format_col_sql(self.column))
-        hz = _max_hazard(self.hazards(is_new_table=is_new_table), HazardLevel.SAFE)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Add column {bare}.{self.column.name}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=hz,
-                transactional=True,
-                retry_on_lock_timeout=not is_new_table,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        ddl = CompiledDdl.add_column(ctx.schema, ctx.table, _format_col_sql(self.column))
+        hz = _max_hazard(self.hazards(is_new_table=ctx.is_new_table), HazardLevel.SAFE)
+        yield ctx.step(
+            ddl,
+            f"Add column {ctx.table}.{self.column.name}",
+            hazard_level=hz,
+            retry_on_lock_timeout=not ctx.is_new_table,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class DropColumn:
+class DropColumn(_TableOp):
     """Drop an existing column (`ALTER TABLE ... DROP COLUMN IF EXISTS`)."""
 
     op_kind: ClassVar[str] = "drop_column"
-    table: str
     column: str
 
     def __init__(self, *, table: TableRef, column: ColRef) -> None:
         tbl = resolve_table_ref(table)
-        object.__setattr__(self, "table", tbl)
-        object.__setattr__(self, "column", resolve_col_ref(column, table_ref=tbl))
+        set_fields(self, table=tbl, column=resolve_col_ref(column, table_ref=tbl))
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             MigrationHazard(
                 level=HazardLevel.DESTRUCTIVE,
@@ -177,67 +144,40 @@ class DropColumn:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(self.table, default_schema, current=current)
-        deps = {dep("col", sch, bare, self.column, DependencyState.ABSENT)}
-        tbl = lookup_table_snapshot(current, sch, bare)
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        deps = {dep("col", ctx.schema, ctx.table, self.column, DependencyState.ABSENT)}
+        tbl = lookup_table_snapshot(ctx.current, ctx.schema, ctx.table)
         col_snap = tbl.column_map().get(self.column) if tbl is not None else None
         if tbl is not None and col_snap is not None and col_snap.generated_expr:
             known = {c.name for c in tbl.columns}
             for ref_col in extract_referenced_cols(col_snap.generated_expr, known):
                 if ref_col != self.column:
-                    deps.add(dep("gen_dep", sch, bare, ref_col, DependencyState.ABSENT))
+                    deps.add(dep("gen_dep", ctx.schema, ctx.table, ref_col, DependencyState.ABSENT))
         return frozenset(deps)
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema)
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("table", sch, bare),
-                dep("col_dep", sch, bare, self.column, DependencyState.ABSENT),
-                dep("gen_dep", sch, bare, self.column, DependencyState.ABSENT),
+                dep("table", ctx.schema, ctx.table),
+                dep("col_dep", ctx.schema, ctx.table, self.column, DependencyState.ABSENT),
+                dep("gen_dep", ctx.schema, ctx.table, self.column, DependencyState.ABSENT),
             }
         )
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(self.table, default_schema, current=current, target=target)
-        ddl = CompiledDdl.drop_column(sch, bare, self.column, if_exists=True)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Drop column {bare}.{self.column}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.DESTRUCTIVE,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                idempotent_if_exists=True,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.drop_column(ctx.schema, ctx.table, self.column, if_exists=True),
+            f"Drop column {ctx.table}.{self.column}",
+            hazard_level=HazardLevel.DESTRUCTIVE,
+            idempotent_if_exists=True,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class RenameColumn:
+class RenameColumn(_TableOp):
     """Rename a column (`ALTER TABLE ... RENAME COLUMN ... TO ...`)."""
 
     op_kind: ClassVar[str] = "rename_column"
-    table: str
     old_name: str
     new_name: str
     schema: str | None = None
@@ -254,19 +194,18 @@ class RenameColumn:
         clean = new_name.strip()
         if not clean:
             raise ValueError("RenameColumn requires a non-empty `new_name`")
-        object.__setattr__(self, "table", tbl)
-        object.__setattr__(self, "old_name", resolve_col_ref(old_name, table_ref=tbl))
-        object.__setattr__(self, "new_name", clean)
-        object.__setattr__(self, "schema", schema)
+        set_fields(
+            self,
+            table=tbl,
+            old_name=resolve_col_ref(old_name, table_ref=tbl),
+            new_name=clean,
+            schema=schema,
+        )
 
-    @property
-    def target_table(self) -> str:
-        if self.schema and "." not in self.table:
-            return f"{self.schema}.{self.table}"
-        return self.table
+    def _explicit_schema(self) -> str | None:
+        return self.schema
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             *check_ident_length(self.new_name, table=self.table),
             MigrationHazard(
@@ -278,45 +217,17 @@ class RenameColumn:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current
-        )
-        return frozenset({dep("col", sch, bare, self.new_name)})
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("col", ctx.schema, ctx.table, self.new_name)})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        return frozenset({dep("table", sch, bare), dep("col", sch, bare, self.old_name)})
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current, target=target
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset(
+            {dep("table", ctx.schema, ctx.table), dep("col", ctx.schema, ctx.table, self.old_name)}
         )
-        ddl = CompiledDdl.rename_column(sch, bare, self.old_name, self.new_name)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Rename column {bare}.{self.old_name} to {self.new_name}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.BREAKING,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.rename_column(ctx.schema, ctx.table, self.old_name, self.new_name),
+            f"Rename column {ctx.table}.{self.old_name} to {self.new_name}",
+            hazard_level=HazardLevel.BREAKING,
         )

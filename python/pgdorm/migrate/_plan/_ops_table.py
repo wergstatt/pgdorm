@@ -1,20 +1,21 @@
 """Schema and table lifecycle migration operations."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import (
-    DdlAction,
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
     TableSnapshot,
 )
 from pgdorm.migrate._plan._op_base import (
-    CompileContext,
+    OpContext,
     OperationDependency,
     TableRef,
+    _OpBase,
+    _TableOp,
     check_ident_length,
     ddl_obj,
     dep,
@@ -22,6 +23,7 @@ from pgdorm.migrate._plan._op_base import (
     lookup_table_snapshot,
     resolve_op_target,
     resolve_table_ref,
+    set_fields,
 )
 from pgdorm.migrate._plan._table_sql import build_create_table_sql
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
@@ -30,7 +32,7 @@ from pgdorm.query._internal import CompiledDdl
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreateSchema:
+class CreateSchema(_OpBase):
     """Create a PostgreSQL schema (`CREATE SCHEMA [IF NOT EXISTS]`)."""
 
     op_kind: ClassVar[str] = "create_schema"
@@ -43,50 +45,30 @@ class CreateSchema:
             raise ValueError("CreateSchema requires a non-empty schema name")
         object.__setattr__(self, "schema", clean)
 
+    def _explicit_schema(self) -> str | None:
+        return self.schema
+
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return check_ident_length(self.schema)
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del default_schema, current
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset({dep("schema", self.schema, "")})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del default_schema, known_cols_by_table
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset({dep("cluster_roles", "", "")})
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del default_schema, online, is_new_table, current, target
-        ddl = CompiledDdl.create_schema(self.schema, if_not_exists=self.if_not_exists)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Create schema {self.schema}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.NONE,
-                hazard_level=HazardLevel.SAFE,
-                transactional=True,
-                retry_on_lock_timeout=False,
-                idempotent_if_exists=self.if_not_exists,
-                target_schema=self.schema,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.create_schema(self.schema, if_not_exists=self.if_not_exists),
+            f"Create schema {self.schema}",
+            lock_mode=LockMode.NONE,
+            retry_on_lock_timeout=False,
+            idempotent_if_exists=self.if_not_exists,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class DropSchema:
+class DropSchema(_OpBase):
     """Drop a PostgreSQL schema (`DROP SCHEMA [IF EXISTS] ... [CASCADE]`)."""
 
     op_kind: ClassVar[str] = "drop_schema"
@@ -100,8 +82,10 @@ class DropSchema:
             raise ValueError("DropSchema requires a non-empty schema name")
         object.__setattr__(self, "schema", clean)
 
+    def _explicit_schema(self) -> str | None:
+        return self.schema
+
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             MigrationHazard(
                 level=HazardLevel.DESTRUCTIVE,
@@ -110,46 +94,17 @@ class DropSchema:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del default_schema, current
-        return frozenset()
-
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del default_schema, known_cols_by_table
-        return frozenset()
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del default_schema, online, is_new_table, current, target
-        ddl = CompiledDdl.drop_schema(self.schema, if_exists=self.if_exists, cascade=self.cascade)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Drop schema {self.schema}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.DESTRUCTIVE,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                idempotent_if_exists=self.if_exists,
-                target_schema=self.schema,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.drop_schema(self.schema, if_exists=self.if_exists, cascade=self.cascade),
+            f"Drop schema {self.schema}",
+            hazard_level=HazardLevel.DESTRUCTIVE,
+            idempotent_if_exists=self.if_exists,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CreateTable:
+class CreateTable(_OpBase):
     """Create a table from a `TableSnapshot` (optionally deferring cyclic foreign keys)."""
 
     op_kind: ClassVar[str] = "create_table"
@@ -163,16 +118,20 @@ class CreateTable:
     def target_table(self) -> str:
         return f"{self.table.schema}.{self.table.name}" if self.table.schema else self.table.name
 
+    def _resolve_target(
+        self,
+        default_schema: str,
+        current: SchemaSnapshot | None,
+        target: SchemaSnapshot | None,
+    ) -> tuple[str, str, str | None, str | None]:
+        sch = self.table.schema or default_schema
+        return sch, self.table.name, self.target_table, sch
+
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return check_ident_length(self.table.name, table=self.table.name)
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del current
-        sch = self.table.schema or default_schema
-        tname = self.table.name
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        sch, tname = ctx.schema, ctx.table
         deps = {
             dep("table", sch, tname),
             dep("schema_tables", sch, ""),
@@ -187,12 +146,8 @@ class CreateTable:
             deps.add(dep("unique", sch, tname, ",".join((*tc.columns, tc.range_column))))
         return frozenset(deps)
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch = self.table.schema or default_schema
-        tname = self.table.name
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        sch, tname = ctx.schema, ctx.table
         deps = {
             dep("schema", sch, ""),
             dep("extensions", "", ""),
@@ -202,7 +157,7 @@ class CreateTable:
         for fk in self.table.foreign_keys:
             if fk.name in deferred:
                 continue
-            ref_sch = fk.ref_schema or default_schema
+            ref_sch = fk.ref_schema or ctx.default_schema
             if (ref_sch, fk.ref_table) == (sch, tname):
                 continue
             deps.add(dep("table", ref_sch, fk.ref_table))
@@ -211,83 +166,49 @@ class CreateTable:
             deps.add(dep("unique", ref_sch, fk.ref_table, ",".join(fk.ref_columns)))
         return frozenset(deps)
 
-    def compile_steps(
-        self,
-        default_schema: str | CompileContext,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table, current, target
-        eff_schema = (
-            default_schema.schema if isinstance(default_schema, CompileContext) else default_schema
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        sql = build_create_table_sql(self.table, ctx.schema, defer_fks=frozenset(self.defer_fks))
+        yield ctx.step(
+            ddl_obj(sql),
+            f"Create table {ctx.schema}.{ctx.table}",
+            retry_on_lock_timeout=False,
+            idempotent_if_exists=True,
         )
-        sch = self.table.schema or eff_schema
-        sql = build_create_table_sql(self.table, sch, defer_fks=frozenset(self.defer_fks))
-        steps: list[MigrationStep] = [
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Create table {sch}.{self.table.name}",
-                action=DdlAction(ddl=ddl_obj(sql)),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.SAFE,
-                transactional=True,
-                retry_on_lock_timeout=False,
-                idempotent_if_exists=True,
-                target_table=self.target_table,
-                target_schema=sch,
-            )
-        ]
         if self.table.indexes:
-            from pgdorm.migrate._plan._ops_constraints import _format_create_index_sql  # noqa: PLC0415
+            from pgdorm.migrate._plan._ops_constraints import (  # noqa: PLC0415
+                _format_create_index_sql,
+            )
 
             for ix in self.table.indexes:
                 spec = index_ddl_spec(
-                    sch, self.table.name, ix, concurrently=False, if_not_exists=True
+                    ctx.schema, ctx.table, ix, concurrently=False, if_not_exists=True
                 )
-                steps.append(
-                    MigrationStep(
-                        op_kind="create_index",
-                        description=f"Create index {ix.name} on {self.table.name}",
-                        action=DdlAction(ddl=ddl_obj(_format_create_index_sql(spec))),
-                        lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                        hazard_level=HazardLevel.SAFE,
-                        transactional=True,
-                        retry_on_lock_timeout=False,
-                        idempotent_if_exists=True,
-                        target_table=self.target_table,
-                        target_schema=sch,
-                    )
+                yield ctx.step(
+                    ddl_obj(_format_create_index_sql(spec)),
+                    f"Create index {ix.name} on {ctx.table}",
+                    op_kind="create_index",
+                    retry_on_lock_timeout=False,
+                    idempotent_if_exists=True,
                 )
-        return tuple(steps)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class DropTable:
+class DropTable(_TableOp):
     """Drop an existing PostgreSQL table."""
 
     op_kind: ClassVar[str] = "drop_table"
-    table: str
     schema: str | None = None
     cascade: bool = False
 
     def __init__(
         self, *, table: TableRef, schema: str | None = None, cascade: bool = False
     ) -> None:
-        object.__setattr__(self, "table", resolve_table_ref(table))
-        object.__setattr__(self, "schema", schema)
-        object.__setattr__(self, "cascade", cascade)
+        set_fields(self, table=resolve_table_ref(table), schema=schema, cascade=cascade)
 
-    @property
-    def target_table(self) -> str:
-        if self.schema and "." not in self.table:
-            return f"{self.schema}.{self.table}"
-        return self.table
+    def _explicit_schema(self) -> str | None:
+        return self.schema
 
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             MigrationHazard(
                 level=HazardLevel.DESTRUCTIVE,
@@ -297,59 +218,29 @@ class DropTable:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current
-        )
-        deps = {dep("table", sch, bare, state=DependencyState.ABSENT)}
-        tbl = lookup_table_snapshot(current, sch, bare)
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        deps = {dep("table", ctx.schema, ctx.table, state=DependencyState.ABSENT)}
+        tbl = lookup_table_snapshot(ctx.current, ctx.schema, ctx.table)
         if tbl is not None:
             for fk in tbl.foreign_keys:
-                ref_sch = fk.ref_schema or default_schema
+                ref_sch = fk.ref_schema or ctx.default_schema
                 deps.add(dep("incoming_fk", ref_sch, fk.ref_table, state=DependencyState.ABSENT))
         return frozenset(deps)
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        return frozenset({dep("incoming_fk", sch, bare, state=DependencyState.ABSENT)})
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("incoming_fk", ctx.schema, ctx.table, state=DependencyState.ABSENT)})
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(
-            self.table, default_schema, explicit_schema=self.schema, current=current, target=target
-        )
-        ddl = CompiledDdl.drop_table(sch, bare, if_exists=True, cascade=self.cascade)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Drop table {sch}.{bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.DESTRUCTIVE,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                idempotent_if_exists=True,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.drop_table(ctx.schema, ctx.table, if_exists=True, cascade=self.cascade),
+            f"Drop table {ctx.schema}.{ctx.table}",
+            hazard_level=HazardLevel.DESTRUCTIVE,
+            idempotent_if_exists=True,
         )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class RenameTable:
+class RenameTable(_OpBase):
     """Rename a PostgreSQL table within its schema."""
 
     op_kind: ClassVar[str] = "rename_table"
@@ -361,9 +252,7 @@ class RenameTable:
         clean = new_name.strip()
         if not clean:
             raise ValueError("RenameTable requires a non-empty `new_name`")
-        object.__setattr__(self, "old_name", resolve_table_ref(old_name))
-        object.__setattr__(self, "new_name", clean)
-        object.__setattr__(self, "schema", schema)
+        set_fields(self, old_name=resolve_table_ref(old_name), new_name=clean, schema=schema)
 
     @property
     def target_table(self) -> str:
@@ -371,8 +260,22 @@ class RenameTable:
             return f"{self.schema}.{self.old_name}"
         return self.old_name
 
+    def _resolve_target(
+        self,
+        default_schema: str,
+        current: SchemaSnapshot | None,
+        target: SchemaSnapshot | None,
+    ) -> tuple[str, str, str | None, str | None]:
+        sch, bare = resolve_op_target(
+            self.old_name,
+            default_schema,
+            explicit_schema=self.schema,
+            current=current,
+            target=target,
+        )
+        return sch, bare, self.old_name, sch
+
     def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
         return (
             *check_ident_length(self.new_name, table=self.old_name),
             MigrationHazard(
@@ -385,51 +288,17 @@ class RenameTable:
             ),
         )
 
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        sch, _ = resolve_op_target(
-            self.old_name, default_schema, explicit_schema=self.schema, current=current
-        )
-        return frozenset({dep("table", sch, self.new_name)})
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("table", ctx.schema, self.new_name)})
 
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.old_name, default_schema, explicit_schema=self.schema)
-        return frozenset({dep("schema", sch, ""), dep("table", sch, bare)})
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("schema", ctx.schema, ""), dep("table", ctx.schema, ctx.table)})
 
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(
-            self.old_name,
-            default_schema,
-            explicit_schema=self.schema,
-            current=current,
-            target=target,
-        )
-        ddl = CompiledDdl.rename_table(sch, bare, self.new_name)
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Rename table {bare} to {self.new_name}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                hazard_level=HazardLevel.BREAKING,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.old_name,
-                target_schema=sch,
-            ),
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        yield ctx.step(
+            CompiledDdl.rename_table(ctx.schema, ctx.table, self.new_name),
+            f"Rename table {ctx.table} to {self.new_name}",
+            hazard_level=HazardLevel.BREAKING,
         )
 
 
@@ -451,11 +320,10 @@ def _normalize_reset_params(reset_params: Sequence[str]) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
-class AlterTableStorageParams:
+class AlterTableStorageParams(_TableOp):
     """Modify table-level storage parameters (`ALTER TABLE ... SET (...) / RESET (...)`)."""
 
     op_kind: ClassVar[str] = "alter_table_storage_params"
-    table: str
     set_params: tuple[tuple[str, str], ...] = ()
     reset_params: tuple[str, ...] = ()
     schema: str | None = None
@@ -472,64 +340,23 @@ class AlterTableStorageParams:
         norm_reset = _normalize_reset_params(reset_params)
         if not norm_set and not norm_reset:
             raise ValueError("AlterTableStorageParams requires set_params or reset_params")
-        object.__setattr__(self, "table", resolve_table_ref(table))
-        object.__setattr__(self, "set_params", norm_set)
-        object.__setattr__(self, "reset_params", norm_reset)
-        object.__setattr__(self, "schema", schema)
-
-    @property
-    def target_table(self) -> str:
-        if self.schema and "." not in self.table:
-            return f"{self.schema}.{self.table}"
-        return self.table
-
-    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
-        del is_new_table
-        return ()
-
-    def provides(
-        self, default_schema: str, *, current: SchemaSnapshot | None = None
-    ) -> frozenset[OperationDependency]:
-        del default_schema, current
-        return frozenset()
-
-    def requires(
-        self, default_schema: str, *, known_cols_by_table: dict[str, set[str]]
-    ) -> frozenset[OperationDependency]:
-        del known_cols_by_table
-        sch, bare = resolve_op_target(self.table, default_schema, explicit_schema=self.schema)
-        return frozenset({dep("table", sch, bare)})
-
-    def compile_steps(
-        self,
-        default_schema: str,
-        *,
-        online: bool = True,
-        is_new_table: bool = False,
-        current: SchemaSnapshot | None = None,
-        target: SchemaSnapshot | None = None,
-    ) -> tuple[MigrationStep, ...]:
-        del online, is_new_table
-        sch, bare = resolve_op_target(
-            self.table,
-            default_schema,
-            explicit_schema=self.schema,
-            current=current,
-            target=target,
+        set_fields(
+            self,
+            table=resolve_table_ref(table),
+            set_params=norm_set,
+            reset_params=norm_reset,
+            schema=schema,
         )
+
+    def _explicit_schema(self) -> str | None:
+        return self.schema
+
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
         ddl = CompiledDdl.alter_table_storage_params(
-            sch, bare, set_params=self.set_params, reset_params=self.reset_params
+            ctx.schema, ctx.table, set_params=self.set_params, reset_params=self.reset_params
         )
-        return (
-            MigrationStep(
-                op_kind=self.op_kind,
-                description=f"Alter storage parameters on {bare}",
-                action=DdlAction(ddl=ddl),
-                lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                hazard_level=HazardLevel.SAFE,
-                transactional=True,
-                retry_on_lock_timeout=True,
-                target_table=self.table,
-                target_schema=sch,
-            ),
+        yield ctx.step(
+            ddl,
+            f"Alter storage parameters on {ctx.table}",
+            lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
         )

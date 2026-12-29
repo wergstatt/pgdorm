@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import ClassVar, NoReturn, Protocol, runtime_checkable
 
@@ -291,6 +291,28 @@ class OpContext:
             target_schema=self.target_schema,
         )
 
+    def separate_step(
+        self,
+        action: CompiledDdl | StepAction,
+        description: str,
+        *,
+        op_kind: str | None = None,
+        lock_mode: LockMode = LockMode.SHARE_UPDATE_EXCLUSIVE,
+        hazard_level: HazardLevel = HazardLevel.SAFE,
+        retry_on_lock_timeout: bool = False,
+    ) -> MigrationStep:
+        return replace(
+            self.step(
+                action,
+                description,
+                op_kind=op_kind,
+                lock_mode=lock_mode,
+                hazard_level=hazard_level,
+                retry_on_lock_timeout=retry_on_lock_timeout,
+            ),
+            separate_tx=True,
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _OpBase:
@@ -408,18 +430,6 @@ class _TableOp(_OpBase):
 
     def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset({dep("table", ctx.schema, ctx.table)})
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CompileContext:
-    """Compilation context passed to `MigrationOp.compile_steps`."""
-
-    schema: str = "public"
-    online: bool = True
-    is_new_table: bool = False
-    op_hazards: tuple[MigrationHazard, ...] = ()
-    current: SchemaSnapshot | None = None
-    target: SchemaSnapshot | None = None
 
 
 def _check_bounds_strategy(bounds: object, strategy: object) -> None:
