@@ -31,6 +31,7 @@ from pgdorm.query._compile._compile_json_obj import (
 )
 from pgdorm.query._compile._compile_select import (
     _emit_plain_select,
+    reverse_order_spec,
     validate_row_lock,
     validate_unordered_limit,
 )
@@ -113,9 +114,12 @@ def _append_distinct_tail_clauses(writer: SqlWriter, sel: Select[object], lines:
     if sel.limit_val is None and sel.offset_val is None:
         return
     if sel.order_by_specs:
-        lines.append(
-            "ORDER BY " + ", ".join(writer.write_order_spec(o) for o in sel.order_by_specs)
+        specs = (
+            tuple(reverse_order_spec(o) for o in sel.order_by_specs)
+            if sel.seek_spec is not None and sel.seek_spec.before and sel.limit_val is not None
+            else sel.order_by_specs
         )
+        lines.append("ORDER BY " + ", ".join(writer.write_order_spec(o) for o in specs))
     if sel.limit_val is not None:
         lines.append(f"LIMIT {writer.bind_value(sel.limit_val, 'int8')}")
     if sel.offset_val is not None:
@@ -422,6 +426,7 @@ def _render_base_cte_sql(
             allow_seq=allow_seq,
             unfiltered=unfiltered,
             emit_order_by=keep_inner_order,
+            outer_reorders=True,
         )
     finally:
         writer.qualify_cols = prev_qual

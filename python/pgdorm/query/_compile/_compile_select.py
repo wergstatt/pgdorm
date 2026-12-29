@@ -1,5 +1,7 @@
 """Canonical SQL compiler for `Select` (projections, joins, seek, grouping, includes)."""
 
+from dataclasses import replace
+
 from pgdorm.enums import GroupByKind, JoinKind, RowLockMode, RowLockWait
 from pgdorm.model import (
     AliasedExpr,
@@ -10,6 +12,7 @@ from pgdorm.model import (
     ExprBase,
     ExprNode,
     LitNode,
+    NamedExpr,
     OrderSpec,
     ParamNode,
     ParamRef,
@@ -47,7 +50,7 @@ from pgdorm.query._compile._compile_joins import (
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._compile_select_inc import compile_select_with_includes
-from pgdorm.query._compile._writer import SqlWriter
+from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 _LOCK_MODE_SQL: dict[RowLockMode, str] = {
     RowLockMode.UPDATE: "FOR UPDATE",
@@ -194,6 +197,22 @@ def compile_select_body(
         writer.qualify_cols = prev_qual
 
 
+def reverse_order_spec(spec: OrderSpec) -> OrderSpec:
+    """Invert sort direction and NULLS FIRST/LAST for backward keyset pagination."""
+    return replace(
+        spec,
+        descending=not spec.descending,
+        nulls_first=spec.nulls_last,
+        nulls_last=spec.nulls_first,
+    )
+
+
+def _order_spec_suffix(spec: OrderSpec) -> str:
+    direction = "DESC" if spec.descending else "ASC"
+    nulls = " NULLS FIRST" if spec.nulls_first else (" NULLS LAST" if spec.nulls_last else "")
+    return f"{direction}{nulls}"
+
+
 def _emit_plain_select(
     writer: SqlWriter,
     sel: Select[object],
@@ -202,6 +221,36 @@ def _emit_plain_select(
     allow_seq: bool,
     unfiltered: bool,
     emit_order_by: bool = True,
+    outer_reorders: bool = False,
+) -> str:
+    needs_seek_reverse = (
+        not exists_mode
+        and sel.seek_spec is not None
+        and sel.seek_spec.before
+        and sel.limit_val is not None
+    )
+    if needs_seek_reverse and not outer_reorders:
+        return _emit_seek_before_page(writer, sel, allow_seq=allow_seq, unfiltered=unfiltered)
+    return _emit_select_core(
+        writer,
+        sel,
+        exists_mode=exists_mode,
+        allow_seq=allow_seq,
+        unfiltered=unfiltered,
+        emit_order_by=emit_order_by,
+        reverse_order=needs_seek_reverse,
+    )
+
+
+def _emit_select_core(
+    writer: SqlWriter,
+    sel: Select[object],
+    *,
+    exists_mode: bool,
+    allow_seq: bool,
+    unfiltered: bool,
+    emit_order_by: bool = True,
+    reverse_order: bool = False,
 ) -> str:
     prev_reuse = writer.reuse_exprs
     prev_cache = writer.expr_cache
@@ -225,12 +274,68 @@ def _emit_plain_select(
             lines.append(f"WHERE {where_sql}")
         writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
         _append_tail_clauses(
-            writer, sel, lines, exists_mode=exists_mode, emit_order_by=emit_order_by
+            writer,
+            sel,
+            lines,
+            exists_mode=exists_mode,
+            emit_order_by=emit_order_by,
+            reverse_order=reverse_order,
         )
         return "\n".join(lines)
     finally:
         writer.reuse_exprs = prev_reuse
         writer.expr_cache = prev_cache
+
+
+def _emit_seek_before_page(
+    writer: SqlWriter,
+    sel: Select[object],
+    *,
+    allow_seq: bool,
+    unfiltered: bool,
+) -> str:
+    """Emit reversed-ORDER BY inner page wrapped in an outer ORDER BY restoring query order."""
+    prev_reuse = writer.reuse_exprs
+    prev_cache = writer.expr_cache
+    writer.expr_cache = {}
+    try:
+        writer.reuse_exprs = bool(sel.distinct_on or sel.group_by_items)
+        distinct_s = _render_distinct(writer, sel)
+        writer.reuse_exprs = bool(sel.group_by_items)
+        proj_pairs = _render_proj_pairs(writer, sel)
+        inner_items = [f"{expr_sql} AS _c{i}" for i, (expr_sql, _, _) in enumerate(proj_pairs)]
+        inner_items.extend(
+            f"{writer.render_expr(spec.expr, use_cache=True)} AS _ob{j}"
+            for j, spec in enumerate(sel.order_by_specs)
+        )
+        lines = [f"SELECT {distinct_s}{', '.join(inner_items)}"]
+        writer.reuse_exprs = False
+        if sel.source is not None:
+            lines.append(f"FROM {_render_from_source(writer, sel.source)}")
+        _append_join_lines(writer, sel, lines, allow_seq=allow_seq, unfiltered=unfiltered)
+        where_sql = _collect_where_sql(writer, sel, allow_seq=allow_seq, unfiltered=unfiltered)
+        if where_sql:
+            lines.append(f"WHERE {where_sql}")
+        writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
+        _append_tail_clauses(
+            writer, sel, lines, exists_mode=False, emit_order_by=True, reverse_order=True
+        )
+        inner_sql = "\n".join(lines)
+    finally:
+        writer.reuse_exprs = prev_reuse
+        writer.expr_cache = prev_cache
+    outer_cols = [
+        f"_pgd_seek._c{i} AS {quote_ident(name)}" if name is not None else f"_pgd_seek._c{i}"
+        for i, (_, name, _) in enumerate(proj_pairs)
+    ]
+    outer_ob = ", ".join(
+        f"_pgd_seek._ob{j} {_order_spec_suffix(spec)}" for j, spec in enumerate(sel.order_by_specs)
+    )
+    return (
+        f"SELECT {', '.join(outer_cols)}\n"
+        f"FROM (\n{indent_sql(inner_sql)}\n) AS _pgd_seek\n"
+        f"ORDER BY {outer_ob}"
+    )
 
 
 def _append_join_lines(
@@ -295,6 +400,7 @@ def _append_tail_clauses(
     *,
     exists_mode: bool,
     emit_order_by: bool = True,
+    reverse_order: bool = False,
 ) -> None:
     if sel.group_by_items:
         gb = ", ".join(_render_group_by_item(writer, it) for it in sel.group_by_items)
@@ -303,7 +409,12 @@ def _append_tail_clauses(
         lines.append(f"HAVING {writer.render_conjunction(sel.having_preds)}")
     if sel.order_by_specs and emit_order_by and not exists_mode:
         proj_aliases = {item.name for item in sel.explicit_columns if isinstance(item, AliasedExpr)}
-        ob = ", ".join(_render_order_item(writer, o, proj_aliases) for o in sel.order_by_specs)
+        specs = (
+            tuple(reverse_order_spec(o) for o in sel.order_by_specs)
+            if reverse_order
+            else sel.order_by_specs
+        )
+        ob = ", ".join(_render_order_item(writer, o, proj_aliases) for o in specs)
         lines.append(f"ORDER BY {ob}")
     if sel.limit_val is not None:
         lines.append(f"LIMIT {writer.bind_value(sel.limit_val, 'int8')}")
@@ -328,46 +439,60 @@ def _render_distinct(writer: SqlWriter, sel: Select[object]) -> str:
     return "DISTINCT " if sel.distinct_flag else ""
 
 
-def _render_select_projection(writer: SqlWriter, sel: Select[object]) -> str:
+def _render_proj_pairs(
+    writer: SqlWriter, sel: Select[object]
+) -> list[tuple[str, str | None, bool]]:
     if sel.explicit_columns:
-        return ", ".join(_render_proj_item(writer, item) for item in sel.explicit_columns)
+        return [
+            (writer.render_expr(item.node), item.name, True)
+            if isinstance(item, AliasedExpr)
+            else (
+                writer.render_expr(item),
+                item.name if isinstance(item, (ColBase, NamedExpr)) else None,
+                False,
+            )
+            for item in sel.explicit_columns
+        ]
     src = sel.source
     if src is None:
         raise QueryBuildError("Scalar Select requires at least one column or expression")
     if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
         raise QueryBuildError(f"Selecting from CTE '{src.name}' requires .columns(...) explicitly")
     if isinstance(src, UnnestSource):
-        return _render_unnest_projection(writer, src)
+        return _render_unnest_proj_pairs(writer, src)
     if isinstance(src, FuncSource):
         alias_q = quote_ident(src.alias_name)
         if src.column_defs:
-            return ", ".join(f"{alias_q}.{quote_ident(c)}" for c, _ in src.column_defs)
-        return f"{alias_q}.{alias_q}"
-    return _render_table_projection(writer, src)
+            return [(f"{alias_q}.{quote_ident(c)}", c, False) for c, _ in src.column_defs]
+        return [(f"{alias_q}.{alias_q}", src.alias_name, False)]
+    return _render_table_proj_pairs(writer, src)
 
 
-def _render_unnest_projection(writer: SqlWriter, src: UnnestSource) -> str:
+def _render_select_projection(writer: SqlWriter, sel: Select[object]) -> str:
+    return ", ".join(
+        f"{expr_sql} AS {quote_ident(name)}" if is_alias and name is not None else expr_sql
+        for expr_sql, name, is_alias in _render_proj_pairs(writer, sel)
+    )
+
+
+def _render_unnest_proj_pairs(
+    writer: SqlWriter, src: UnnestSource
+) -> list[tuple[str, str | None, bool]]:
     cols = list(src.columns.keys())
     if src.with_ordinality:
         cols.append("ord")
     prefix = f"{quote_ident(src.alias_name)}." if writer.qualify_cols else ""
-    return ", ".join(f"{prefix}{quote_ident(c)}" for c in cols)
+    return [(f"{prefix}{quote_ident(c)}", c, False) for c in cols]
 
 
-def _render_table_projection(writer: SqlWriter, src: object) -> str:
+def _render_table_proj_pairs(writer: SqlWriter, src: object) -> list[tuple[str, str | None, bool]]:
     meta = unwrap_table_cls(src).__pg_meta__
     alias = source_alias_name(src)
     t_cols = list(meta.columns.keys())
     if meta.optimistic_lock and "xmin" not in t_cols:
         t_cols.append("xmin")
     prefix = f"{quote_ident(alias)}." if writer.qualify_cols else ""
-    return ", ".join(f"{prefix}{quote_ident(c)}" for c in t_cols)
-
-
-def _render_proj_item(writer: SqlWriter, item: object) -> str:
-    if isinstance(item, AliasedExpr):
-        return f"{writer.render_expr(item.node)} AS {quote_ident(item.name)}"
-    return writer.render_expr(item)
+    return [(f"{prefix}{quote_ident(c)}", c, False) for c in t_cols]
 
 
 def _render_from_source(writer: SqlWriter, src: SelectSource) -> str:

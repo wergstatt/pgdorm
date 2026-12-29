@@ -352,6 +352,19 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
     )
     assert "WHERE room.floor IS NULL AND dormitory.dormitory_id > $1" in pgd.compile(q_lj_seek).sql
 
+    # seek_before() + limit() reverses inner ORDER BY (including NULLS) and restores outer order
+    q_sb_lim = (
+        pgd.select(Guest)
+        .columns(Guest.guest_id, Guest.peanut_points + 1)
+        .order_by(Guest.country.asc(nulls_last=True), Guest.guest_id.asc())
+        .seek_before("PT", 8)
+        .limit(3)
+    )
+    sb_sql = pgd.compile(q_sb_lim).sql
+    assert "ORDER BY country DESC NULLS FIRST, guest_id DESC" in sb_sql
+    assert "FROM (\n" in sb_sql
+    assert ") AS _pgd_seek\nORDER BY _pgd_seek._ob0 ASC NULLS LAST, _pgd_seek._ob1 ASC" in sb_sql
+
 
 def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset() -> None:
     import importlib

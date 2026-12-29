@@ -353,6 +353,7 @@ def compile_select_with_includes(
             allow_seq=allow_seq,
             unfiltered=unfiltered,
             emit_order_by=keep_inner_order,
+            outer_reorders=True,
         )
     finally:
         writer.qualify_cols = prev_qual
