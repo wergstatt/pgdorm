@@ -103,10 +103,10 @@ def arith(expr: _ExprLike, op: str, other: object, *, reverse: bool = False) -> 
     rnode, rty, extra = coerce_arith_rhs(lty, other)
     left_n, right_n = (rnode, lhs) if reverse else (lhs, rnode)
     left_t, right_t = (rty, lty) if reverse else (lty, rty)
+    if op == "/" and left_t in _INT_PG_TYPES and right_t in _INT_PG_TYPES:
+        left_n = CastNode(expr=left_n, pg_type="numeric")
     node: ExprNode = BinaryOpNode(op=op, left=left_n, right=right_n)
     res_ty = infer_arith_pg_type(op, left_t, right_t)
-    if op == "/" and left_t in _INT_PG_TYPES and right_t in _INT_PG_TYPES:
-        node = CastNode(expr=node, pg_type="numeric")
     return node, res_ty, extra
 
 

@@ -194,7 +194,7 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
     )
     assert "(peanut_points + $1) * $2" in q_math.sql
     assert "peanut_points + peanut_points * $3" in q_math.sql
-    assert "cast((cast(peanut_points / $4 AS NUMERIC) % $5 + $6) % $7 AS BIGINT)" in q_math.sql
+    assert "(cast(peanut_points AS NUMERIC) / $4 % $5 + $6) % $7" in q_math.sql
     assert "peanut_points - (peanut_points - $8)" in q_math.sql
     assert 'COLLATE "C"' in q_math.sql
     assert "AT TIME ZONE" in q_math.sql
@@ -375,7 +375,7 @@ def test_writer_precedence_expr_cache_collate_and_inline_unary() -> None:
         )
     )
     assert "peanut_points - (peanut_points + $1) AS sub_add" in q_rhs.sql
-    assert "cast(peanut_points / (peanut_points * $2) AS NUMERIC) AS div_mul" in q_rhs.sql
+    assert "cast(peanut_points AS NUMERIC) / (peanut_points * $2) AS div_mul" in q_rhs.sql
     assert "peanut_points + (peanut_points + $3) AS add_add" in q_rhs.sql
 
     # 2. GROUP BY expr_cache wraps compound cached expressions when reused inside higher precedence

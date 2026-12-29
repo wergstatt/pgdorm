@@ -151,7 +151,7 @@ def infer_arith_pg_type(op: str, left_ty: str | None, right_ty: str | None) -> s
     if left_ty in _FLOAT_TYPES or right_ty in _FLOAT_TYPES:
         return "float8"
     if left_ty in _INT_TYPES and right_ty in _INT_TYPES:
-        return "int8" if "int8" in (left_ty, right_ty) else left_ty
+        return "numeric" if op == "/" else ("int8" if "int8" in (left_ty, right_ty) else left_ty)
     return left_ty
 
 
