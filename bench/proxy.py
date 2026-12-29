@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import socket
 import threading
 from dataclasses import dataclass
 from urllib.parse import urlparse, urlunparse
@@ -59,9 +60,12 @@ class PgWireProxy:
     as well as pipelined multi-Sync bursts (1 RTT), regardless of driver message framing.
     """
 
-    def __init__(self, target_host: str, target_port: int) -> None:
+    def __init__(
+        self, target_host: str, target_port: int, *, one_way_delay_ms: float = 0.0
+    ) -> None:
         self._target_host = target_host
         self._target_port = target_port
+        self._one_way_delay_s = max(0.0, float(one_way_delay_ms) / 1000.0)
         self._loop = asyncio.new_event_loop()
         self._thread: threading.Thread | None = None
         self._server: asyncio.Server | None = None
@@ -74,6 +78,10 @@ class PgWireProxy:
         self._bytes_rx = 0
         self._sql_statements: list[str] = []
         self._capture_sql = False
+
+    def set_delay(self, one_way_delay_ms: float) -> None:
+        with self._lock:
+            self._one_way_delay_s = max(0.0, float(one_way_delay_ms) / 1000.0)
 
     def reset(self, *, capture_sql: bool = False) -> None:
         with self._lock:
@@ -154,23 +162,33 @@ class PgWireProxy:
                 client_writer.close()
                 return
 
+            for w in (client_writer, pg_writer):
+                sock = w.get_extra_info("socket")
+                if sock is not None:
+                    with contextlib.suppress(OSError):
+                        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
             state = _ConnTurnState()
             with self._lock:
                 self._conn_states.add(state)
-            t_c2s = asyncio.create_task(self._pipe_c2s(client_reader, pg_writer, state))
-            t_s2c = asyncio.create_task(self._pipe_s2c(pg_reader, client_writer, state))
-            self._active_tasks.update((t_c2s, t_s2c))
+            q_c2s: asyncio.Queue[tuple[float, bytes] | None] = asyncio.Queue()
+            q_s2c: asyncio.Queue[tuple[float, bytes] | None] = asyncio.Queue()
+            t_c2s = asyncio.create_task(self._pipe_c2s(client_reader, pg_writer, state, q_c2s))
+            t_s2c = asyncio.create_task(self._pipe_s2c(pg_reader, client_writer, state, q_s2c))
+            t_w_c2s = asyncio.create_task(self._delayed_writer(q_c2s, pg_writer))
+            t_w_s2c = asyncio.create_task(self._delayed_writer(q_s2c, client_writer))
+            conn_tasks = (t_c2s, t_s2c, t_w_c2s, t_w_s2c)
+            self._active_tasks.update(conn_tasks)
             try:
                 _, pending = await asyncio.wait((t_c2s, t_s2c), return_when=asyncio.FIRST_COMPLETED)
-                for task in pending:
+                for task in (*pending, t_w_c2s, t_w_s2c):
                     task.cancel()
-                if pending:
-                    await asyncio.gather(*pending, return_exceptions=True)
+                await asyncio.gather(*conn_tasks, return_exceptions=True)
             finally:
                 with self._lock:
                     self._conn_states.discard(state)
-                self._active_tasks.discard(t_c2s)
-                self._active_tasks.discard(t_s2c)
+                for task in conn_tasks:
+                    self._active_tasks.discard(task)
                 for writer in (client_writer, pg_writer):
                     writer.close()
                     with contextlib.suppress(OSError):
@@ -179,26 +197,51 @@ class PgWireProxy:
             if me is not None:
                 self._active_tasks.discard(me)
 
+    async def _delayed_writer(
+        self,
+        queue: asyncio.Queue[tuple[float, bytes] | None],
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        try:
+            while (item := await queue.get()) is not None:
+                release_at, chunk = item
+                rem = release_at - loop.time()
+                if rem > 0.0:
+                    await asyncio.sleep(rem)
+                writer.write(chunk)
+                await writer.drain()
+        except OSError, asyncio.CancelledError:
+            pass
+
     async def _pipe_c2s(
         self,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         state: _ConnTurnState,
+        out_q: asyncio.Queue[tuple[float, bytes] | None],
     ) -> None:
         buf = bytearray()
+        loop = asyncio.get_running_loop()
         try:
             while chunk := await reader.read(65536):
                 with self._lock:
                     self._bytes_tx += len(chunk)
+                    delay_s = self._one_way_delay_s
                     if not state.in_startup and state.expect_request:
                         self._rtts += 1
                         state.expect_request = False
-                writer.write(chunk)
-                await writer.drain()
+                if delay_s > 0.0:
+                    out_q.put_nowait((loop.time() + delay_s, chunk))
+                else:
+                    writer.write(chunk)
+                    await writer.drain()
                 buf.extend(chunk)
                 self._parse_frontend_frames(buf, state)
         except OSError, asyncio.CancelledError:
             pass
+        finally:
+            out_q.put_nowait(None)
 
     def _capture_frontend_sql(self, tag: int, payload: bytes) -> None:
         if tag == _QUERY_TAG:
@@ -253,21 +296,29 @@ class PgWireProxy:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         state: _ConnTurnState,
+        out_q: asyncio.Queue[tuple[float, bytes] | None],
     ) -> None:
         buf = bytearray()
+        loop = asyncio.get_running_loop()
         try:
             while chunk := await reader.read(65536):
                 with self._lock:
                     self._bytes_rx += len(chunk)
                     in_startup = state.in_startup
-                writer.write(chunk)
-                await writer.drain()
+                    delay_s = self._one_way_delay_s
+                if delay_s > 0.0:
+                    out_q.put_nowait((loop.time() + delay_s, chunk))
+                else:
+                    writer.write(chunk)
+                    await writer.drain()
                 if in_startup:
                     continue
                 buf.extend(chunk)
                 self._parse_backend_frames(buf, state)
         except OSError, asyncio.CancelledError:
             pass
+        finally:
+            out_q.put_nowait(None)
 
     def _parse_backend_frames(self, buf: bytearray, state: _ConnTurnState) -> None:
         while len(buf) >= 5:
