@@ -17,7 +17,6 @@ from pgdorm.migrate._exec._ledger import (
     complete_migration,
 )
 from pgdorm.migrate._exec._ledger_models import MigrationRecord
-from pgdorm.migrate._exec._ledger_queries import remember_recorded_snapshot
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     MigrationTablesArg,
@@ -125,7 +124,6 @@ async def baseline_schema(
     plan = compile_plan(
         (), schema=prim, version=ver, title=title, online=pol.online, target_snapshot=live
     )
-    remember_recorded_snapshot(live_hash, live)
     rec_id = await acquire_running(
         pool,
         plan,

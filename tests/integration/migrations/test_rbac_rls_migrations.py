@@ -1,6 +1,5 @@
 """Live PostgreSQL 19 integration tests for declarative RBAC & RLS migrations."""
 
-import importlib
 from pathlib import Path
 from uuid import uuid4
 
@@ -440,7 +439,6 @@ async def test_removed_role_versioned_migrations_and_unrelated_column_change_liv
     assert any(rw_name in it.detail and "SELECT" in it.detail for it in same_proc_drift.items)
     assert not any("Missing role" in it.detail for it in same_proc_drift.items)
 
-    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
     new_proc_drift = await app_after.check_drift(pg_db)
     assert not new_proc_drift.in_sync
     assert any(rw_name in it.detail and "SELECT" in it.detail for it in new_proc_drift.items)
@@ -474,7 +472,6 @@ async def test_removed_role_versioned_migrations_and_unrelated_column_change_liv
 
     # Drift in a fresh process is now 100% in sync; rw_name still exists with 0 grants;
     # unmanaged DBA role kept its manual grant untouched.
-    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
     assert (await app_after.check_drift(pg_db)).in_sync
     live_roles = await pgdm.introspect_schema(pg_db, schema, roles=(rw_name, ro_name, dba_name))
     assert {r.name for r in live_roles.roles} == {rw_name, ro_name, dba_name}
@@ -491,7 +488,6 @@ async def test_removed_role_versioned_migrations_and_unrelated_column_change_liv
     pgdm.verify_migration_chain(migs3)
     applied3 = await app_v3.upgrade(pg_db, migrations=migs3)
     assert len(applied3) == 1
-    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
     assert (await app_v3.check_drift(pg_db)).in_sync
 
     # Re-adding the previously unmanaged role (M4) works cleanly (idempotent CreateRole).
@@ -508,7 +504,6 @@ async def test_removed_role_versioned_migrations_and_unrelated_column_change_liv
     applied4 = await app_v4.upgrade(pg_db, migrations=migs4)
     assert len(applied4) == 1
     assert applied4[0].managed_roles == sorted([ro_name, rw_name])
-    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
     assert (await app_v4.check_drift(pg_db)).in_sync
 
 
@@ -550,7 +545,6 @@ async def test_removed_role_sync_schema_and_removing_last_role_live(pg_db: TestD
         ),
     )
     reg_one = pgd.Registry(V2.Account, roles=(ro_v2,))
-    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
     drift_before = await pgdm.check_drift(pg_db, tables=reg_one, schema=schema)
     assert not drift_before.in_sync
     assert any(rw_name in it.detail and "SELECT" in it.detail for it in drift_before.items)
@@ -568,7 +562,6 @@ async def test_removed_role_sync_schema_and_removing_last_role_live(pg_db: TestD
     )
     assert rec2 is not None
     assert rec2.managed_roles == [ro_name]
-    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
     assert (await pgdm.check_drift(pg_db, tables=reg_one, schema=schema)).in_sync
     assert await pgdm.sync_schema(pg_db, reg_one, schema=schema, title="noop") is None
 
@@ -583,7 +576,6 @@ async def test_removed_role_sync_schema_and_removing_last_role_live(pg_db: TestD
     )
     assert rec3 is not None
     assert rec3.managed_roles == []
-    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
     assert (await pgdm.check_drift(pg_db, tables=reg_none, schema=schema)).in_sync
     assert (await pgdm.plan_migration(pg_db, reg_none, schema=schema)).is_empty
     live_after = await pgdm.introspect_schema(pg_db, schema, roles=(rw_name, ro_name))

@@ -9,7 +9,6 @@ from pgdorm.migrate._catalog import (
     PgAttribute,
     PgClass,
     PgNamespace,
-    SchemaSnapshot,
 )
 from pgdorm.migrate._exec._ledger import (
     _BOOTSTRAPPED_POOLS,
@@ -34,8 +33,6 @@ from pgdorm.model import ColBase, TableInfo
 from pgdorm.query import Select, insert, select
 from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
-_RECORDED_SNAPSHOTS: dict[str, SchemaSnapshot] = {}
-
 
 def _reraise_unless_missing_ledger(pool: ReadPool, exc: Exception) -> None:
     if not _is_missing_ledger_error(exc):
@@ -50,20 +47,6 @@ async def maybe_upgrade_ledger_on_42703(pool: Pool, exc: Exception) -> bool:
     _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
     await ensure_pgdorm_schema(pool)
     return True
-
-
-def remember_recorded_snapshot(snapshot_hash: str, snap: SchemaSnapshot) -> None:
-    """Cache a live post-migration snapshot by its canonical hash for accurate drift diffs."""
-    if len(_RECORDED_SNAPSHOTS) > 256:
-        _RECORDED_SNAPSHOTS.clear()
-    _RECORDED_SNAPSHOTS[snapshot_hash] = snap
-
-
-def lookup_recorded_snapshot(snapshot_hash: str | None) -> SchemaSnapshot | None:
-    """Return the cached post-migration `SchemaSnapshot` for `snapshot_hash`, if known."""
-    if snapshot_hash is None:
-        return None
-    return _RECORDED_SNAPSHOTS.get(snapshot_hash)
 
 
 async def _run_ledger_write_read[T](pool: Pool, fn: Callable[[], Awaitable[T]], default: T) -> T:

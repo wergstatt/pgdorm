@@ -78,9 +78,13 @@ async def test_rls_dependency_ordering_and_policy_cmds_live(pg_db: TestDB) -> No
         "dorm_delete_iso": pgdm.enums.PolicyCmd.DELETE,
     }
 
-    # Intentional RLS + policies on managed tables do not trigger false-positive drift
-    clean = await pgdm.check_drift(pg_db, schema="core", tables=(Region, Dormitory))
-    assert clean.in_sync, f"Unexpected drift: {clean.items}"
+    # Without tables=, drift checks out-of-band DB changes vs last migration (clean).
+    # With tables=, drift also compares live RLS/policies against models (matching plan_migration).
+    clean_oob = await pgdm.check_drift(pg_db, schema="core")
+    assert clean_oob.in_sync, f"Unexpected out-of-band drift: {clean_oob.items}"
+    model_drift = await pgdm.check_drift(pg_db, schema="core", tables=(Region, Dormitory))
+    assert not model_drift.in_sync
+    assert any(it.kind == "disable_rls" for it in model_drift.items)
 
     # Reverse-ordered teardown (DisableRls listed before DropPolicy) sorts cleanly and applies
     teardown_ops = tuple(
@@ -129,16 +133,19 @@ async def test_check_drift_and_plan_migration_rls_parity_live(pg_db: TestDB) -> 
     )
     await pgdm.upgrade_schema(pg_db, (m_rls,), schema="core", tables=reg)
 
-    # 1. Clean check_drift with tables=reg reports in_sync=True
-    clean = await pgdm.check_drift(pg_db, schema="core", tables=reg)
-    assert clean.in_sync
+    # 1. Without tables=, out-of-band drift vs last migration is clean; with tables=reg,
+    #    drift flags the exact same pending RLS teardown ops as plan_migration.
+    assert (await pgdm.check_drift(pg_db, schema="core")).in_sync
 
-    # 2. plan_migration declaratively diffs live RLS/policies against the Python models
     teardown_plan = await pgdm.plan_migration(pg_db, reg, schema="core", title="diff_rls")
     assert [op.op_kind for op in teardown_plan.ops] == ["drop_policy", "disable_rls"]
     assert teardown_plan.has_breaking
 
-    # 3. Unrelated out-of-band drift on Region must NOT flag false-positive RLS drift on Dormitory
+    model_drift = await pgdm.check_drift(pg_db, schema="core", tables=reg)
+    assert not model_drift.in_sync
+    assert [it.kind for it in model_drift.items] == ["drop_policy", "disable_rls"]
+
+    # 2. Out-of-band drift on Region is caught by both schema-only and model-aware drift.
     await pgdm.apply_ddl(
         pg_db,
         pgdm.AddColumn(
@@ -147,20 +154,19 @@ async def test_check_drift_and_plan_migration_rls_parity_live(pg_db: TestDB) -> 
         ),
         schema="core",
     )
+    assert not (await pgdm.check_drift(pg_db, schema="core")).in_sync
     report = await pgdm.check_drift(pg_db, schema="core", tables=reg)
     assert not report.in_sync
     assert any(it.table == "region" for it in report.items)
-    assert not any(it.kind in {"enable_rls", "create_policy"} for it in report.items), (
-        f"False-positive RLS drift reported: {report.items}"
-    )
+    assert any(it.kind == "schema_hash_mismatch" for it in report.items)
 
-    # Restore Region back to match the model, then tamper with RLS out-of-band
+    # Restore Region back to match the last migration, then tamper with RLS out-of-band
     await pgdm.apply_ddl(
         pg_db,
         pgdm.DropColumn(table=Region, column="out_of_band_note"),
         schema="core",
     )
-    assert (await pgdm.check_drift(pg_db, schema="core", tables=reg)).in_sync
+    assert (await pgdm.check_drift(pg_db, schema="core")).in_sync
 
     await pgdm.apply_ddl(
         pg_db,
@@ -170,7 +176,7 @@ async def test_check_drift_and_plan_migration_rls_parity_live(pg_db: TestDB) -> 
     )
     rls_drift = await pgdm.check_drift(pg_db, schema="core", tables=reg)
     assert not rls_drift.in_sync
-    assert rls_drift.items
+    assert any(it.kind == "schema_hash_mismatch" for it in rls_drift.items)
 
 
 async def test_typed_table_and_column_ops_execute_live(pg_db: TestDB) -> None:

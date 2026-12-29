@@ -437,11 +437,6 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
         _mod("pgdorm.migrate._catalog"),
     )
 
-    snap = pgdm.SchemaSnapshot(schema="public")
-    for idx in range(260):
-        lq_mod.remember_recorded_snapshot(f"h_{idx}", snap)
-    assert lq_mod.lookup_recorded_snapshot(None) is None
-
     bad_pool = _FakePool(all_exc=_pg_err("42501", "perm"), one_exc=_pg_err("42501", "perm"))
     miss_pool = _FakePool(all_exc=_pg_err("42P01", "missing"))
     for coro in [

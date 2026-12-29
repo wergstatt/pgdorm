@@ -258,7 +258,7 @@ async def test_three_way_drift_detection(pg_db: TestDB) -> None:
     )
     report = await pgdm.check_drift(pg_db, tables=(Account,))
     assert not report.in_sync
-    assert any(item.table == "account" and item.kind == "add_column" for item in report.items)
+    assert any(item.table == "account" and item.kind == "drop_column" for item in report.items)
 
     with pytest.raises(pgdm.DriftError):
         await pgdm.sync_schema(pg_db, (Account,), title="drift_blocked")

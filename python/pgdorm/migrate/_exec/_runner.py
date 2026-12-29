@@ -28,10 +28,7 @@ from pgdorm.migrate._exec._ledger import (
     fail_migration,
 )
 from pgdorm.migrate._exec._ledger_models import MigrationRecord
-from pgdorm.migrate._exec._ledger_queries import (
-    record_step_event,
-    remember_recorded_snapshot,
-)
+from pgdorm.migrate._exec._ledger_queries import record_step_event
 from pgdorm.migrate._exec._non_tx import exec_non_tx_ddl_step
 from pgdorm.migrate._exec._policy import (
     LockPolicy,
@@ -189,7 +186,6 @@ async def _finalize_after_hash(
                     live_hash=actual_h,
                 ),
             )
-    remember_recorded_snapshot(actual_h, live_after)
     return actual_h
 
 

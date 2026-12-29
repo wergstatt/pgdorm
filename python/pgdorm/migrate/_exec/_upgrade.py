@@ -44,6 +44,7 @@ from pgdorm.migrate._exec._runner import _run_compiled_plan
 from pgdorm.migrate._exec._tx_batch import _require_rw_pool, _validate_migration_entries
 from pgdorm.migrate._exec._verify import _unpack_tables_arg, enforce_closed_world_fks
 from pgdorm.migrate._plan import (
+    CreateExtension,
     CreateRole,
     CreateSchema,
     CreateTable,
@@ -58,6 +59,8 @@ from pgdorm.runtime import Pool, PostgresError
 
 
 def _op_schema_hint(op: object) -> str | None:
+    if isinstance(op, CreateExtension):
+        return None
     if isinstance(op, (CreateSchema, DropSchema)):
         return op.schema or None
     if isinstance(op, CreateTable):
@@ -334,6 +337,16 @@ async def _maybe_refresh_legacy_checksum(
         )
 
 
+def _resolve_applied_record(
+    mig: Migration, applied_by_ver: Mapping[str, MigrationRecord]
+) -> MigrationRecord | None:
+    rec = applied_by_ver.get(mig.version)
+    if rec is not None:
+        return rec
+    reps = migration_replaces(mig)
+    return next((applied_by_ver[v] for v in reversed(reps) if v in applied_by_ver), None)
+
+
 async def _apply_pending_chain(
     pool: Pool,
     migs: Sequence[Migration],
@@ -370,12 +383,7 @@ async def _apply_pending_chain(
             local_versions=local_versions,
             verify_checksums=chain.pol.verify_checksums,
         ):
-            rec_existing = applied_by_ver.get(mig.version)
-            if rec_existing is None and (reps := migration_replaces(mig)):
-                rec_existing = next(
-                    (applied_by_ver[v] for v in reversed(reps) if v in applied_by_ver),
-                    None,
-                )
+            rec_existing = _resolve_applied_record(mig, applied_by_ver)
             await _maybe_refresh_legacy_checksum(pool, mig, rec_existing)
             active_roles = (
                 frozenset(rec_existing.managed_roles)

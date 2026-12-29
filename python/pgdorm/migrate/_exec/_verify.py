@@ -6,16 +6,20 @@ from dataclasses import replace
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     CrossBoundaryFk,
+    DriftItem,
     DriftReport,
     GrantSnapshot,
     HasExtensionsProto,
     HasGrantsProto,
     HasRolesProto,
+    HasSchemaAttr,
     HasSearchPathProto,
     HasTablesProto,
+    HasTargetTableAttr,
     MigrationError,
     MigrationPlan,
     Pass1Catalog,
+    PlanOp,
     SchemaSnapshot,
     TableSnapshot,
     canonicalize_snapshot_with_pg,
@@ -41,7 +45,6 @@ from pgdorm.migrate._exec._ledger import (
 from pgdorm.migrate._exec._ledger_models import MigrationRecord, MigrationStatusType
 from pgdorm.migrate._exec._ledger_queries import (
     latest_applied,
-    lookup_recorded_snapshot,
     maybe_upgrade_ledger_on_42703,
     migration_history,
     reclaim_and_fetch_latest,
@@ -64,12 +67,20 @@ from pgdorm.migrate._plan import (
     CreateTable,
     Migration,
     compile_plan,
-    detect_drift,
     diff_snapshots,
     verify_migration_chain,
 )
 from pgdorm.migrate.enums import GrantTargetKind, MigrationModeEnum, MigrationStatusEnum, Privilege
-from pgdorm.model import AnyTable, Extension, Grant, Role, Table, TableInfo, TypeTable
+from pgdorm.model import (
+    AnyTable,
+    Extension,
+    Grant,
+    Role,
+    SchemaLintError,
+    Table,
+    TableInfo,
+    TypeTable,
+)
 from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
 
@@ -126,28 +137,12 @@ async def introspect_schema(
     )
 
 
-def _align_recorded_type_seeds(recorded: SchemaSnapshot, desired: SchemaSnapshot) -> SchemaSnapshot:
-    updated: dict[str, TableSnapshot] = {
-        key: replace(r_tbl, type_seeds=d_tbl.type_seeds)
-        if (d_tbl := desired.tables.get(key)) is not None
-        and not r_tbl.type_seeds
-        and d_tbl.type_seeds
-        else r_tbl
-        for key, r_tbl in recorded.tables.items()
-    }
-    return replace(recorded, tables=updated)
-
-
 def _resolve_applied_prev_roles(
-    applied: MigrationRecord | None, migrations: Sequence[Migration]
+    applied: MigrationRecord, migrations: Sequence[Migration]
 ) -> frozenset[str]:
-    if applied is None:
-        return frozenset()
     if applied.managed_roles is not None:
         return frozenset(applied.managed_roles)
-    if migrations:
-        return active_roles_from_migrations(migrations, through_version=applied.version)
-    return frozenset()
+    return active_roles_from_migrations(migrations, through_version=applied.version)
 
 
 def _plan_tracked_roles(
@@ -161,14 +156,10 @@ def _plan_tracked_roles(
 
 
 def _has_role_privileges_or_members(live: SchemaSnapshot, roles: frozenset[str]) -> bool:
-    if not roles:
-        return False
-    if any(g.role in roles for g in live.grants):
-        return True
     return any(
         (r.name in roles and bool(r.members)) or any(m in roles for m in r.members)
         for r in live.roles
-    )
+    ) or any(g.role in roles for g in live.grants)
 
 
 def _strip_removed_roles(snap: SchemaSnapshot, removed: frozenset[str]) -> SchemaSnapshot:
@@ -214,15 +205,88 @@ def _with_extra_new_role_grants(
     return replace(live_base, grants=(*live_base.grants, *extras)) if extras else live_base
 
 
-def _has_seed_mismatch(desired: SchemaSnapshot, live: SchemaSnapshot) -> bool:
-    return any(
-        d_tbl.type_seeds
-        and (
-            (l_tbl := live.tables.get(k)) is None
-            or tuple(sorted(l_tbl.type_seeds)) != tuple(sorted(d_tbl.type_seeds))
+def _ambiguous_table_names(live: SchemaSnapshot, desired: SchemaSnapshot) -> set[str]:
+    bare_schemas: dict[str, set[str]] = {}
+    for snap in (live, desired):
+        for k, t in snap.tables.items():
+            sch = t.schema or (k.split(".", 1)[0] if "." in k else snap.schema)
+            bare_schemas.setdefault(t.name, set()).add(sch)
+    return {name for name, schs in bare_schemas.items() if len(schs) > 1}
+
+
+def _op_drift_table_label(op: object, ambiguous_names: set[str]) -> str:
+    raw_tbl = op.target_table if isinstance(op, HasTargetTableAttr) else None
+    if not isinstance(raw_tbl, str) or not raw_tbl:
+        return ""
+    bare = raw_tbl.split(".", 1)[-1]
+    return raw_tbl if bare in ambiguous_names else bare
+
+
+def _plan_ops_to_drift_items(
+    ops: Sequence[PlanOp],
+    *,
+    live: SchemaSnapshot,
+    desired: SchemaSnapshot,
+) -> tuple[DriftItem, ...]:
+    if not ops:
+        return ()
+    ambiguous = _ambiguous_table_names(live, desired)
+    items: list[DriftItem] = []
+    for op in ops:
+        op_sch = op.schema if isinstance(op, HasSchemaAttr) and isinstance(op.schema, str) else None
+        items.append(
+            DriftItem(
+                kind=op.op_kind,
+                table=_op_drift_table_label(op, ambiguous),
+                detail=repr(op),
+                schema=op_sch,
+            )
         )
-        for k, d_tbl in desired.tables.items()
+    return tuple(items)
+
+
+def _out_of_band_drift_items(
+    applied: MigrationRecord | None,
+    *,
+    live_hash: str,
+    prim: str,
+) -> tuple[DriftItem, ...]:
+    if (
+        applied is None
+        or applied.after_snapshot_hash is None
+        or applied.after_snapshot_hash == live_hash
+    ):
+        return ()
+    return (
+        DriftItem(
+            kind="schema_hash_mismatch",
+            table="",
+            detail=(
+                f"Live schema '{prim}' changed since the last applied migration "
+                f"'{applied.version}' (recorded {applied.after_snapshot_hash[:12]}, "
+                f"live {live_hash[:12]})"
+            ),
+            schema=prim,
+        ),
     )
+
+
+async def _compute_pending_drift(
+    pool: ReadPool,
+    *,
+    live_for_diff: SchemaSnapshot,
+    live_extensions: tuple[str, ...],
+    desired: SchemaSnapshot,
+    prim: str,
+) -> tuple[DriftItem, ...]:
+    try:
+        canon_desired = await canonicalize_snapshot_with_pg(
+            pool, desired, installed_extensions=frozenset(live_extensions)
+        )
+        ops = diff_snapshots(live_for_diff, desired, canonical_desired=canon_desired)
+    except (MigrationError, SchemaLintError) as exc:
+        return (DriftItem(kind="unmigratable", table="", detail=str(exc), schema=prim),)
+    return _plan_ops_to_drift_items(ops, live=live_for_diff, desired=desired)
 
 
 async def _check_drift_core(
@@ -236,6 +300,7 @@ async def _check_drift_core(
 ) -> DriftReport:
     target = resolve_target(tables, schema=schema, schemas=schemas, ignore_tables=ignore_tables)
     tbls, roles, grants, exts = _unpack_tables_arg(target.tables)
+    has_models = bool(tbls or roles or grants or exts)
     prim = _first_schema(
         infer_target_schema(target.schema or _pool_search_path(pool), tbls, default="public")
     )
@@ -250,11 +315,11 @@ async def _check_drift_core(
             *tbls, schema=prim, schemas=managed_schemas, roles=roles, grants=grants, extensions=exts
         )
     desired_roles = frozenset(r.name for r in desired.roles)
-    prev_managed = _resolve_applied_prev_roles(applied, migrations)
-    tracked = desired_roles | prev_managed
-    removed_roles = (prev_managed - desired_roles) if (tbls or roles) else frozenset()
+    prev_tracked = _plan_tracked_roles(applied, desired_roles, migrations)
+    newly_declared = desired_roles - prev_tracked
+    tracked = prev_tracked | desired_roles
     type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
-    live = await introspect_schemas(
+    live_raw = await introspect_schemas(
         pool,
         managed_schemas,
         primary_schema=prim,
@@ -262,43 +327,26 @@ async def _check_drift_core(
         type_tables=type_tbls,
         tracked_roles=tracked,
     )
+    live = _strip_removed_roles(live_raw, newly_declared)
     live_hash = live.canonical_hash()
-    seed_mismatch = _has_seed_mismatch(desired, live)
-    removed_privs_present = _has_role_privileges_or_members(live, removed_roles)
-    if (
-        applied is not None
-        and applied.after_snapshot_hash == live_hash
-        and live_hash is not None
-        and not live.invalid_indexes
-        and not live.unvalidated_constraints
-        and not seed_mismatch
-        and not removed_privs_present
-    ):
-        return DriftReport(
-            schema=prim,
-            items=(),
-            has_baseline=True,
-            recorded_hash=applied.after_snapshot_hash,
-            live_hash=live_hash,
+    out_of_band_items = _out_of_band_drift_items(applied, live_hash=live_hash, prim=prim)
+    pending_items: tuple[DriftItem, ...] = ()
+    if has_models:
+        live_for_diff = _with_extra_new_role_grants(live, live_raw, desired, newly_declared)
+        pending_items = await _compute_pending_drift(
+            pool,
+            live_for_diff=live_for_diff,
+            live_extensions=live.extensions,
+            desired=desired,
+            prim=prim,
         )
-    recorded_snap = (
-        lookup_recorded_snapshot(applied.after_snapshot_hash) if applied is not None else None
-    )
-    if recorded_snap is not None and not seed_mismatch:
-        eff_recorded = _strip_removed_roles(
-            _align_recorded_type_seeds(recorded_snap, desired), removed_roles
-        )
-        report = detect_drift(eff_recorded, live)
-    else:
-        canon_desired = await canonicalize_snapshot_with_pg(pool, desired)
-        report = detect_drift(desired, live, canonical_recorded=canon_desired)
     return DriftReport(
-        schema=report.schema,
-        items=report.items,
+        schema=prim,
+        items=(*out_of_band_items, *pending_items),
         has_baseline=applied is not None,
-        invalid_indexes=report.invalid_indexes,
-        unvalidated_constraints=report.unvalidated_constraints,
-        recorded_hash=(applied.after_snapshot_hash if applied else None) or report.recorded_hash,
+        invalid_indexes=live.invalid_indexes,
+        unvalidated_constraints=live.unvalidated_constraints,
+        recorded_hash=applied.after_snapshot_hash if applied is not None else None,
         live_hash=live_hash,
     )
 
