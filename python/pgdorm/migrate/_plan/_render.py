@@ -200,6 +200,8 @@ def render_python_migration(
         f"    version={_quote_str(plan.version)},",
         f"    title={_quote_str(plan.title)},",
     ]
+    if plan.replaces:
+        lines.append(f"    replaces={_render_tuple_arg(plan.replaces, indent=4)},")
     if not plan.ops:
         lines.append("    ops=(),")
     else:

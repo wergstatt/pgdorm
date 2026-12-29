@@ -225,6 +225,7 @@ class MigrationPlan:
     hazards: tuple[MigrationHazard, ...] = ()
     before_snapshot_hash: str | None = None
     after_snapshot_hash: str | None = None
+    replaces: tuple[str, ...] = ()
     target_snapshot: SchemaSnapshot | None = None
     schemas: tuple[str, ...] = field(default=())
 

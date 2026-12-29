@@ -178,6 +178,7 @@ class Migration:
     ops: tuple[PlanOp, ...] = ()
     before_snapshot_hash: str | None = None
     after_snapshot_hash: str | None = None
+    replaces: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -187,6 +188,7 @@ class Migration:
         ops: Sequence[PlanOp] = (),
         before_snapshot_hash: str | None = None,
         after_snapshot_hash: str | None = None,
+        replaces: Sequence[str] = (),
     ) -> None:
         if not isinstance(version, str) or not version.strip():
             raise ValueError("Migration requires a non-empty `version`")
@@ -196,6 +198,7 @@ class Migration:
         object.__setattr__(self, "ops", tuple(ops))
         object.__setattr__(self, "before_snapshot_hash", before_snapshot_hash)
         object.__setattr__(self, "after_snapshot_hash", after_snapshot_hash)
+        object.__setattr__(self, "replaces", tuple(replaces))
 
     @property
     def slug(self) -> str:

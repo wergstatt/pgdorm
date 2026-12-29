@@ -368,6 +368,17 @@ def squash_migration_files(
         title=eff_title,
         online=False,
     )
+    replaces = tuple(
+        dict.fromkeys(
+            ver
+            for item in prefix
+            for ver in (
+                (*item.migration.replaces, item.migration.version)
+                if item.migration.replaces
+                else (item.migration.version,)
+            )
+        )
+    )
     after_h = prefix[-1].migration.after_snapshot_hash
     if after_h is None and use_model_diff and ctx is not None:
         after_h = ctx.desired_snapshot.canonical_hash()
@@ -375,6 +386,7 @@ def squash_migration_files(
         plan,
         before_snapshot_hash=prefix[0].migration.before_snapshot_hash,
         after_snapshot_hash=after_h,
+        replaces=replaces,
     )
     rendered = render_python_migration(plan)
     out_path = directory / f"{plan.slug}.py"

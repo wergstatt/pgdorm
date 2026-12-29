@@ -528,3 +528,47 @@ async def test_cli_rebase_and_squash_offline(
     assert rc_bad_sq == 1
     assert "MigrationError:" in err_bad_sq
     assert pgd.Table is not None
+
+
+def test_squash_renders_replaces_and_flattens_nested_squashes(tmp_path: Path) -> None:
+    m1 = pgdm.Migration(version="20260101_aaaaaa", title="one", ops=())
+    m2 = pgdm.Migration(version="20260102_aaaaaa", title="two", ops=())
+    m3 = pgdm.Migration(version="20260103_aaaaaa", title="three", ops=())
+    m4 = pgdm.Migration(version="20260104_aaaaaa", title="four", ops=())
+
+    # Checksum ignores replaces so dropping replaces post-transition stays checksum-compatible
+    m3_rep = pgdm.Migration(
+        version="20260103_aaaaaa",
+        title="three",
+        ops=(),
+        replaces=("20260101_aaaaaa", "20260102_aaaaaa", "20260103_aaaaaa"),
+    )
+    assert m3.checksum == m3_rep.checksum
+    assert m3.replaces == ()
+    assert m3_rep.replaces == ("20260101_aaaaaa", "20260102_aaaaaa", "20260103_aaaaaa")
+
+    for m in (m1, m2, m3, m4):
+        plan = pgdm.compile_plan(m.ops, schema="public", version=m.version, title=m.title)
+        rendered = pgdm.render_python_migration(plan)
+        assert "replaces=" not in rendered
+        (tmp_path / f"{plan.slug}.py").write_text(rendered, encoding="utf-8")
+
+    # First squash: v1..v3 -> v3 with replaces=(v1, v2, v3)
+    res1 = pgm_plan.squash_migration_files(tmp_path, through="20260103_aaaaaa", title="sq_one")
+    assert res1.squashed_versions == ("20260101_aaaaaa", "20260102_aaaaaa", "20260103_aaaaaa")
+    assert "replaces=" in res1.output_path.read_text(encoding="utf-8")
+    after_first = pgdm.discover_migrations(tmp_path)
+    assert [m.version for m in after_first] == ["20260103_aaaaaa", "20260104_aaaaaa"]
+    assert after_first[0].replaces == ("20260101_aaaaaa", "20260102_aaaaaa", "20260103_aaaaaa")
+
+    # Second squash: [sq_one(v3), v4] -> v4 with flattened replaces=(v1, v2, v3, v4)
+    res2 = pgm_plan.squash_migration_files(tmp_path, through="20260104_aaaaaa", title="sq_two")
+    assert res2.squashed_versions == ("20260103_aaaaaa", "20260104_aaaaaa")
+    after_second = pgdm.discover_migrations(tmp_path)
+    assert len(after_second) == 1
+    assert after_second[0].replaces == (
+        "20260101_aaaaaa",
+        "20260102_aaaaaa",
+        "20260103_aaaaaa",
+        "20260104_aaaaaa",
+    )
