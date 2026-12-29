@@ -100,7 +100,7 @@ async def test_pool_engine_acquire_closed_during_wait_and_during_open() -> None:
     c1 = await eng1.acquire()
     waiter = asyncio.create_task(eng1.acquire())
     await asyncio.sleep(0)
-    await eng1.close()
+    await eng1.close(grace=0)
     eng1.release(c1)
     with pytest.raises(_errs.WireTransportError, match="Pool is closed"):
         await waiter

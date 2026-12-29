@@ -1,5 +1,6 @@
 """DualPool combining a transaction-pooled Pool (`tx`) and a direct Pool (`direct`)."""
 
+import asyncio
 from collections.abc import Sequence
 from types import TracebackType
 from typing import Self
@@ -16,12 +17,14 @@ from pgdorm.runtime._pool._read_pool import ReadPool
 from pgdorm.runtime._pool._scoped import ScopedPool
 from pgdorm.runtime._primitives import (
     DualPoolStats,
+    DurationArg,
     LocalSettings,
     PoolConfig,
     PoolEngine,
     TelemetryHook,
     Trace,
     make_multi_pool_trace,
+    validate_duration,
     validate_positive_int,
 )
 
@@ -185,13 +188,23 @@ class DualPool(_PoolDdlMixin, _PoolTxMixin, _PoolInspectListenMixin):
     ) -> None:
         await self.close()
 
-    async def close(self) -> None:
+    async def close(self, *, grace: DurationArg = 10.0) -> None:
+        """Refuse new work on both pools, let in-flight work finish up to `grace`, then close."""
+        grace_s = validate_duration(grace, "grace", allow_zero=True)
+        assert grace_s is not None
+        tx_task = asyncio.create_task(self._tx.close(grace=grace_s))
+        dir_task = asyncio.create_task(self._direct.close(grace=grace_s))
         try:
-            await self._tx.close()
-        finally:
-            await self._direct.close()
+            await asyncio.gather(tx_task, dir_task)
+        except BaseException:
+            for t in (tx_task, dir_task):
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(tx_task, dir_task, return_exceptions=True)
+            raise
 
     def drain(self) -> None:
+        """Close currently idle (unused) connections on both pools without affecting in-use ones."""
         self._tx.drain()
         self._direct.drain()
 

@@ -11,6 +11,7 @@ from pgdorm.runtime._pool._pool_mixins import _PoolDdlMixin, _PoolInspectListenM
 from pgdorm.runtime._pool._scoped import ScopedReadPool
 from pgdorm.runtime._primitives import (
     AfterConnectHook,
+    DurationArg,
     LocalSettings,
     PgConnection,
     PoolConfig,
@@ -211,11 +212,13 @@ class ReadPool(_PoolInspectListenMixin):
     ) -> None:
         await self.close()
 
-    async def close(self) -> None:
+    async def close(self, *, grace: DurationArg = 10.0) -> None:
+        """Refuse new work, wait up to `grace` for in-flight work, then close."""
         if self._owns_pool:
-            await self._engine.close()
+            await self._engine.close(grace=grace)
 
     def drain(self) -> None:
+        """Close currently idle (unused) connections without affecting in-use connections."""
         self._engine.drain()
 
     def stats(self) -> PoolStats:

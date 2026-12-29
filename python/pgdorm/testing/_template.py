@@ -7,6 +7,7 @@ import warnings
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Self
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
@@ -47,6 +48,13 @@ async def _create_database_fast(admin: Pool, name: str, *, template: str | None 
     return await create_fn(name, template=template)
 
 
+async def _close_pool_fast(pool: Pool, *, grace: float | timedelta = 0.0) -> None:
+    if "grace" in inspect.signature(pool.close).parameters:
+        await pool.close(grace=grace)
+        return
+    await pool.close()
+
+
 class TestDB(Pool):
     """Test-scoped `Pool` subclass pinned to an isolated PostgreSQL database or schema."""
 
@@ -70,9 +78,9 @@ class TestDB(Pool):
         self.schema = schema
         self.dsn = dsn
 
-    async def close(self) -> None:
+    async def close(self, *, grace: float | timedelta = 0.0) -> None:
         if self._owns_pool:
-            await self._inner_pool.close()
+            await _close_pool_fast(self._inner_pool, grace=grace)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -169,7 +177,7 @@ async def _open_with_cleanup(
                     pool, check_leaks=cfg.check_leaks, strict_leaks=cfg.strict_leaks, label=label
                 )
             finally:
-                await pool.close()
+                await _close_pool_fast(pool, grace=0.0)
         if not (
             (failed or (cfg.is_failed is not None and cfg.is_failed())) and cfg.keep_on_failure
         ):

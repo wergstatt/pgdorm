@@ -227,7 +227,7 @@ async def test_pool_engine_lifecycle_guards_and_silent_exec() -> None:
     assert 999_999 in life_engine._buckets
     life_engine.clear_temp_table_cache({"tmp_t"})
     assert "tmp_t" not in in_use.initialized_temps
-    await life_engine.close()
+    await life_engine.close(grace=0)
     assert in_use.is_closed is True
     life_engine.clear_temp_table_cache({"tmp_t"})
 

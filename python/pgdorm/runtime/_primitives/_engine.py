@@ -25,11 +25,13 @@ from pgdorm.runtime._primitives._errors import (
 )
 from pgdorm.runtime._primitives._ext_types import ExtensionTypeRegistry
 from pgdorm.runtime._primitives._options import (
+    DurationArg,
     PoolConfig,
     PoolStats,
     TelemetryHook,
     WireFlushInfo,
     duration_to_seconds,
+    validate_duration,
 )
 from pgdorm.runtime._primitives._trace import emit_trace_flush
 from pgdorm.runtime._primitives._wire_types import (
@@ -170,6 +172,7 @@ class PoolEngine:
     __slots__ = (
         "_after_connect_adapter",
         "_buckets",
+        "_close_waiters",
         "_closed",
         "_config",
         "_conn_bucket",
@@ -225,6 +228,7 @@ class PoolEngine:
         self._buckets: dict[int, LoopBucket] = {}
         self._conn_bucket: dict[int, LoopBucket] = {}
         self._listeners: set[RawListener] = set()
+        self._close_waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
         self._closed = False
         self._telemetry: TelemetryHook | None = None
         self._telemetry_error_logged = False
@@ -460,8 +464,17 @@ class PoolEngine:
             raise
         return True
 
+    def _notify_close_waiters(
+        self, waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]]
+    ) -> None:
+        for ev_loop, ev in waiters:
+            if not ev_loop.is_closed():
+                with contextlib.suppress(RuntimeError):
+                    ev_loop.call_soon_threadsafe(ev.set)
+
     def release(self, conn: PgConnection) -> None:
         now = time.monotonic()
+        notify_closed: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
         with self._lock:
             bucket = self._conn_bucket.pop(id(conn), None)
             if bucket is not None:
@@ -471,8 +484,16 @@ class PoolEngine:
             else:
                 conn.touch()
                 bucket.idle.append(conn)
+            if (
+                self._closed
+                and self._close_waiters
+                and not any(b.in_use for b in self._buckets.values())
+            ):
+                notify_closed = list(self._close_waiters)
+                self._close_waiters.clear()
         if bucket is not None:
             bucket.sem.release()
+        self._notify_close_waiters(notify_closed)
 
     def _record_stats(self, summary: BatchFlushSummary) -> WireFlushInfo:
         with self._lock:
@@ -535,6 +556,7 @@ class PoolEngine:
                 self._close_conn_locked(b.idle.popleft())
 
     def drain(self) -> None:
+        """Close currently idle (unused) connections without affecting in-use connections."""
         with self._lock:
             self._drain_locked()
 
@@ -598,21 +620,43 @@ class PoolEngine:
         ]
         return rows, res_list[0].rows_affected
 
-    async def close(self) -> None:
+    def _force_close_remaining(self) -> None:
+        with self._lock:
+            notify_closed = list(self._close_waiters)
+            self._close_waiters.clear()
+            self._drain_locked()
+            for b in self._buckets.values():
+                for conn in list(b.in_use):
+                    with contextlib.suppress(OSError):
+                        self._close_conn_locked(conn)
+            self._buckets.clear()
+            self._conn_bucket.clear()
+        self._notify_close_waiters(notify_closed)
+
+    async def close(self, *, grace: DurationArg = 10.0) -> None:
+        """Refuse new work, wait up to `grace` for in-flight work, then disconnect."""
+        grace_s = validate_duration(grace, "grace", allow_zero=True)
+        assert grace_s is not None
+        loop = asyncio.get_running_loop()
+        drained_event = asyncio.Event()
+        wait_entry: tuple[asyncio.AbstractEventLoop, asyncio.Event] | None = None
         with self._lock:
             self._closed = True
             listeners = list(self._listeners)
             self._listeners.clear()
             self._drain_locked()
             buckets = [(b, b.waiters) for b in self._buckets.values()]
-            for b, _ in buckets:
-                for conn in list(b.in_use):
-                    with contextlib.suppress(OSError):
-                        self._close_conn_locked(conn)
-            self._buckets.clear()
-            self._conn_bucket.clear()
+            if grace_s > 0.0 and any(b.in_use for b, _ in buckets):
+                wait_entry = (loop, drained_event)
+                self._close_waiters.append(wait_entry)
         for listener in listeners:
             with contextlib.suppress(OSError):
                 listener.force_close()
         for b, waiters in buckets:
             _wake_closed_bucket(b, waiters)
+        try:
+            if wait_entry is not None:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(drained_event.wait(), timeout=grace_s)
+        finally:
+            self._force_close_remaining()

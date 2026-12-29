@@ -219,3 +219,69 @@ async def test_shielded_commit_task_grace_second_cancel_and_notes() -> None:
         pass
     assert cb_empty == ["empty_pipe"]
     _ = txs
+
+
+async def test_pool_engine_close_grace_event_timeout_and_cancel() -> None:
+    """PoolEngine.close(grace=...) validates grace, drains via Event, and handles expiry/cancel."""
+    eng_mod = importlib.import_module("pgdorm.runtime._primitives._engine")
+    dual_mod = importlib.import_module("pgdorm.runtime._pool._dual")
+    pool_mod = importlib.import_module("pgdorm.runtime._pool._pool")
+
+    class _MemEngine(eng_mod.PoolEngine):
+        def __init__(self) -> None:
+            super().__init__(
+                "postgresql://u@localhost/db",
+                max_size=2,
+                search_path_sql=None,
+                pool_mode=PoolMode.DIRECT,
+                prepared_statements=False,
+                config=_opts.PoolConfig(),
+            )
+
+        async def _open_raw_connection(self) -> FakeConn:
+            return FakeConn()
+
+    # 1. Invalid grace values fail loudly.
+    eng_bad = _MemEngine()
+    with pytest.raises(ValueError, match="grace"):
+        await eng_bad.close(grace=-1.0)
+    with pytest.raises(TypeError, match="grace"):
+        await eng_bad.close(grace="bad")  # ty: ignore[invalid-argument-type]
+    await eng_bad.close(grace=0)
+
+    # 2. Grace waits until release() wakes the Event immediately.
+    eng_ok = _MemEngine()
+    c1 = await eng_ok.acquire()
+    close_task = asyncio.create_task(eng_ok.close(grace=5.0))
+    await asyncio.sleep(0.01)
+    assert not close_task.done()
+    assert c1.is_closed is False
+    eng_ok.release(c1)
+    await asyncio.wait_for(close_task, timeout=1.0)
+    assert c1.is_closed is True
+
+    # 3. Cancelling close() mid-grace immediately force-closes remaining connections.
+    eng_can = _MemEngine()
+    c2 = await eng_can.acquire()
+    can_task = asyncio.create_task(eng_can.close(grace=5.0))
+    await asyncio.sleep(0.01)
+    can_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await can_task
+    assert c2.is_closed is True
+
+    # 4. DualPool.close() cancels both inner closes and force-closes on cancellation.
+    eng_tx, eng_dir = _MemEngine(), _MemEngine()
+    ctx_conn = await eng_tx.acquire()
+    dir_conn = await eng_dir.acquire()
+    tx_p = pool_mod.Pool._from_engine(eng_tx, search_path=None, pool_mode=PoolMode.TRANSACTION)
+    dir_p = pool_mod.Pool._from_engine(eng_dir, search_path=None, pool_mode=PoolMode.DIRECT)
+    dual = dual_mod.DualPool.__new__(dual_mod.DualPool)
+    dual._tx, dual._direct = tx_p, dir_p
+    d_task = asyncio.create_task(dual.close(grace=5.0))
+    await asyncio.sleep(0.01)
+    d_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await d_task
+    assert ctx_conn.is_closed is True
+    assert dir_conn.is_closed is True
