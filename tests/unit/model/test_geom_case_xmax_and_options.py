@@ -565,14 +565,14 @@ def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
     assert p_emails.pg_type == "text[]"
     es_binder = p_emails._slot_binder()
     assert es_binder is not None
-    assert es_binder.elementwise is True
+    assert es_binder.elementwise is False
     assert es_binder.bind(["ALICE@HERD.ORG", None, "BOB@HERD.ORG"]) == [
         "alice@herd.org",
         None,
         "bob@herd.org",
     ]
     for bad_seq in ("not-a-list", b"bytes", 123):
-        with pytest.raises(TypeError, match="Prepared array parameter expects a sequence"):
+        with pytest.raises(TypeError, match="Array parameter expects a list or tuple"):
             es_binder.bind(bad_seq)
 
     assert isinstance(es_binder, SlotBinder)
@@ -606,7 +606,7 @@ def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
     b_pts = SlotBinder.from_col(pts_col)
     b_scalar = SlotBinder.from_col(Guest.email)
     assert b_emails is not None
-    assert b_emails.elementwise is True
+    assert b_emails.elementwise is False
     assert b_emails.bind(["A@B.COM", None]) == ["a@b.com", None]
     assert b_pts is not None
     assert b_pts.elementwise is False
@@ -618,4 +618,18 @@ def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
 
     eq_emails = emails_col == pgt.UntypedParamRef(name="es")
     assert len(eq_emails._slot_binders) == 1
-    assert eq_emails._slot_binders[0][1].elementwise is True
+    assert eq_emails._slot_binders[0][1].elementwise is False
+    # Elementwise SlotBinder directly still rejects non-sequence values cleanly.
+    raw_elem = SlotBinder(type_decorator=Guest.email.type_decorator, is_array=True)
+    assert raw_elem.elementwise is True
+    with pytest.raises(TypeError, match="Prepared array parameter expects a sequence"):
+        raw_elem.bind("not-a-list")
+    # bind_expr_node binds bare unbound ParamNode as well as LitNode.
+    expr_ops = importlib.import_module("pgdorm.model._expr._expr_ops")
+    ast_mod = importlib.import_module("pgdorm.model._expr._ast")
+    bound_pn, pn_binders = expr_ops.bind_expr_node(
+        ast_mod.ParamNode(name="e", pg_type="text", binder=None), b_scalar
+    )
+    assert isinstance(bound_pn, ast_mod.ParamNode)
+    assert bound_pn.binder is b_scalar
+    assert pn_binders == (("e", b_scalar),)

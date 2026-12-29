@@ -34,7 +34,7 @@ from pgdorm.model._expr._pg_markers import (
     _PgMarker,
 )
 from pgdorm.model._expr._pg_values import PgType, is_forbidden_json_pg_type
-from pgdorm.model._expr._setting import TypeDecorator
+from pgdorm.model._expr._setting import TypeDecorator, _ArrayDecorator
 from pgdorm.model._expr._table_meta import try_table_meta
 
 _SCALAR_TYPE_MAP: dict[object, str] = {
@@ -267,7 +267,11 @@ def _resolve_array_type(
     raw_list: object = list,
 ) -> ResolvedType:
     inner = resolve_pg_type(elem_ann, col_origin=col_origin)
-    arr_dec = geom_array_decorator(inner.type_decorator, array_dims=inner.array_dims)
+    arr_dec: TypeDecorator[object, object] | None = None
+    if inner.type_decorator is not None:
+        arr_dec = geom_array_decorator(
+            inner.type_decorator, array_dims=inner.array_dims
+        ) or _ArrayDecorator(inner.type_decorator)
     return ResolvedType(
         pg_type=f"{inner.pg_type}[]",
         py_type=raw_list,
@@ -275,7 +279,7 @@ def _resolve_array_type(
         max_length=inner.max_length,
         array_dims=inner.array_dims + 1,
         enum_type=inner.enum_type,
-        type_decorator=arr_dec if arr_dec is not None else inner.type_decorator,
+        type_decorator=arr_dec,
         collation=collation or inner.collation,
         extension=inner.extension,
     )

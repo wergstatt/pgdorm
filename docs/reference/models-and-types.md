@@ -343,7 +343,7 @@ Submodule namespace (`pgd.types` / `pgdorm.types`) exporting PostgreSQL column t
 <!-- dorm:sig pgdorm.types:TypeDecorator -->
 <!-- /dorm:sig -->
 
-Base class for user-defined Python-to-PostgreSQL value codecs. Subclass and attach via `Annotated[PyT, MyDecorator()]`.
+Base class for user-defined Python-to-PostgreSQL value codecs. Subclass and attach via `Annotated[PyT, MyDecorator()]` (or `list[Annotated[PyT, MyDecorator()]]` for elementwise array binding and hydration). Decorators apply automatically to values written via `insert`/`insert_many`/`update`/`copy_in` and to operands paired with a decorated column in comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`, including `pgd.lit(val) == col`), `is_distinct_from`, `between`, `in_any`/`ne_all`, `.op(...)`, `pgd.fn.nullif`, `pgd.fn.coalesce`, `pgd.fn.greatest`, `pgd.fn.least`, `pgd.case`, and array operators (`contains`, `contained_by`, `overlaps`, `array_append`/`array_prepend`/`array_cat`/`array_remove`/`array_replace`). Text pattern and fragment operators (`like`, `ilike`, `not_like`, `not_ilike`, `startswith`, `endswith`, `regex`, `iregex`, `concat`, and string `contains`) intentionally skip the decorator because patterns and substrings are not complete domain values.
 
 ### `CustomType` {#CustomType}
 

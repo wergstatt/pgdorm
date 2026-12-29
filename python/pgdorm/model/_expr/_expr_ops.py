@@ -25,7 +25,13 @@ from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._op_specs import is_string_pg_type
 from pgdorm.model._expr._pg_markers import CustomType, Range
 from pgdorm.model._expr._pg_values import is_forbidden_json_pg_type
-from pgdorm.model._expr._setting import ParamRef, SettingBase, SlotBinder, UntypedParamRef
+from pgdorm.model._expr._setting import (
+    ParamRef,
+    SettingBase,
+    SlotBinder,
+    UntypedParamRef,
+    _ArrayDecorator,
+)
 from pgdorm.model._expr._types import (
     infer_scalar_pg_type,
     is_range_pg_type,
@@ -34,14 +40,13 @@ from pgdorm.model._expr._types import (
 )
 
 _INT_TYPES = frozenset({"int2", "int4", "int8"})
-
 _FLOAT_TYPES = frozenset({"float4", "float8"})
-
 _NUM_TYPES = _INT_TYPES | _FLOAT_TYPES | frozenset({"numeric"})
-
 _DATE_TYPES = frozenset({"date"})
-
 _TS_TYPES = frozenset({"timestamp", "timestamptz"})
+type _Binders = tuple[tuple[str, SlotBinder], ...]
+type _NodeB = tuple[ExprNode, _Binders]
+type _NodeTyB = tuple[ExprNode, str | None, _Binders]
 
 
 def reject_setting(val: object) -> None:
@@ -64,17 +69,28 @@ def reject_bool_arith(val: object) -> None:
         raise TypeError("Cannot use boolean in arithmetic expression.")
 
 
+def bind_expr_node(node: ExprNode, col_binder: SlotBinder | None) -> _NodeB:
+    """Apply `col_binder` to bare literal or unbound parameter AST nodes."""
+    if col_binder is None:
+        return node, ()
+    if isinstance(node, LitNode) and not node.is_null_lit:
+        return LitNode(value=col_binder.bind(node.value), pg_type=node.pg_type), ()
+    if isinstance(node, ParamNode) and node.binder is None:
+        return ParamNode(name=node.name, pg_type=node.pg_type, binder=col_binder), (
+            (node.name, col_binder),
+        )
+    return node, ()
+
+
 def to_expr_node(
-    val: object,
-    *,
-    expected_pg_type: str | None = None,
-    col_binder: SlotBinder | None = None,
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
+    val: object, *, expected_pg_type: str | None = None, col_binder: SlotBinder | None = None
+) -> _NodeB:
     reject_setting(val)
     if isinstance(val, ExprNode):
-        return val, ()
+        return bind_expr_node(val, col_binder)
     if isinstance(val, ExprBase):
-        return val._as_expr_node(), val._slot_binders
+        node, extra = bind_expr_node(val._as_expr_node(), col_binder)
+        return node, (*val._slot_binders, *extra)
     if isinstance(val, ParamRef):
         b = val.binder or col_binder
         binders_out = ((val.name, b),) if b is not None else ()
@@ -174,12 +190,8 @@ def build_mod_node(
 
 
 def coerce_compare_rhs(
-    lhs_ty: str | None,
-    rhs: object,
-    col_binder: SlotBinder | None,
-    *,
-    op: str = "=",
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
+    lhs_ty: str | None, rhs: object, col_binder: SlotBinder | None, *, op: str = "="
+) -> _NodeB:
     reject_setting(rhs)
     if rhs is None or (isinstance(rhs, ExprBase) and rhs._is_null_lit):
         py_op = "==" if op == "=" else ("!=" if op == "<>" else op)
@@ -194,10 +206,7 @@ def coerce_compare_rhs(
     return to_expr_node(rhs, expected_pg_type=expected, col_binder=col_binder)
 
 
-def coerce_arith_rhs(
-    lhs_ty: str | None,
-    rhs: object,
-) -> tuple[ExprNode, str | None, tuple[tuple[str, SlotBinder], ...]]:
+def coerce_arith_rhs(lhs_ty: str | None, rhs: object) -> _NodeTyB:
     reject_setting(rhs)
     reject_bool_arith(rhs)
     if isinstance(rhs, ExprBase):
@@ -277,7 +286,7 @@ def build_in_any_node(
     lhs_pg_type: str | None,
     col_binder: SlotBinder | None,
     negated: bool,
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
+) -> _NodeB:
     reject_setting(values)
     arr_pg_type = f"{lhs_pg_type}[]" if lhs_pg_type else None
     if isinstance(values, (ParamRef, UntypedParamRef)):
@@ -300,13 +309,8 @@ def build_in_any_node(
 
 
 def _build_geom_op_node(
-    lhs: ExprNode,
-    op: str,
-    val: object,
-    *,
-    target_cast: str,
-    match_type: type[Point | Box],
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
+    lhs: ExprNode, op: str, val: object, *, target_cast: str, match_type: type[Point | Box]
+) -> _NodeB:
     if isinstance(val, match_type):
         node = CastNode(expr=LitNode(value=str(val), pg_type=target_cast), pg_type=target_cast)
         return BinaryOpNode(op=op, left=lhs, right=node), ()
@@ -333,7 +337,8 @@ def build_contains_node(
     *,
     lhs_pg_type: str | None,
     case_sensitive: bool | None = None,
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
+    col_binder: SlotBinder | None = None,
+) -> _NodeB:
     reject_null_operand(val, ctx="contains()")
     _reject_json_rhs(val, ctx="contains()")
     if (
@@ -359,30 +364,27 @@ def build_contains_node(
         return BinaryOpNode(op="@>", left=lhs, right=rnode), binders
     if lhs_pg_type in ("box", "custom:box"):
         return _build_geom_op_node(lhs, "@>", val, target_cast="point", match_type=Point)
-    rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type)
+    rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type, col_binder=col_binder)
     return BinaryOpNode(op="@>", left=lhs, right=rnode), binders
 
 
 def build_contained_by_node(
-    lhs: ExprNode,
-    val: object,
-    *,
-    lhs_pg_type: str | None,
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
+    lhs: ExprNode, val: object, *, lhs_pg_type: str | None, col_binder: SlotBinder | None = None
+) -> _NodeB:
     reject_null_operand(val, ctx="contained_by()")
     _reject_json_rhs(val, ctx="contained_by()")
     if lhs_pg_type in ("point", "custom:point"):
         return _build_geom_op_node(lhs, "<@", val, target_cast="box", match_type=Box)
-    rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type)
+    rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type, col_binder=col_binder)
     return BinaryOpNode(op="<@", left=lhs, right=rnode), binders
 
 
 def _coerce_array_cat_rhs(
-    rhs_val: object, lhs_pg_type: str | None
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
+    rhs_val: object, lhs_pg_type: str | None, col_binder: SlotBinder | None = None
+) -> _NodeB:
     reject_null_operand(rhs_val, ctx="array_cat()")
     if isinstance(rhs_val, (ExprBase, ExprNode, ParamRef, UntypedParamRef)):
-        return to_expr_node(rhs_val, expected_pg_type=lhs_pg_type)
+        return to_expr_node(rhs_val, expected_pg_type=lhs_pg_type, col_binder=col_binder)
     if isinstance(rhs_val, (str, bytes, bytearray, memoryview)) or not isinstance(
         rhs_val, Sequence
     ):
@@ -391,14 +393,13 @@ def _coerce_array_cat_rhs(
         )
     for item in rhs_val:
         reject_null_operand(item, ctx="array_cat()")
+    bound = col_binder.bind(list(rhs_val)) if col_binder is not None else list(rhs_val)
     elem_inferred = infer_scalar_pg_type(rhs_val[0]) if rhs_val else None
     arr_ty = lhs_pg_type or (f"{elem_inferred}[]" if elem_inferred else "text[]")
-    return LitNode(value=list(rhs_val), pg_type=arr_ty), ()
+    return LitNode(value=bound, pg_type=arr_ty), ()
 
 
-def _coerce_array_idx(
-    val: object, *, ctx: str
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
+def _coerce_array_idx(val: object, *, ctx: str) -> _NodeB:
     reject_null_operand(val, ctx=ctx)
     if isinstance(val, bool):
         raise TypeError(f"{ctx} expects an integer index, got bool")
@@ -409,11 +410,7 @@ def _coerce_array_idx(
     raise TypeError(f"{ctx} expects an int or integer Expr, got {type(val).__name__}")
 
 
-def build_array_subscript_node(
-    lhs: ExprNode,
-    lhs_pg_type: str | None,
-    index: object,
-) -> tuple[ExprNode, str | None, tuple[tuple[str, SlotBinder], ...]]:
+def build_array_subscript_node(lhs: ExprNode, lhs_pg_type: str | None, index: object) -> _NodeTyB:
     if lhs_pg_type is not None and not lhs_pg_type.endswith("[]"):
         raise TypeError(f"array_get() requires an array expression, got {lhs_pg_type!r}")
     idx_node, binders = _coerce_array_idx(index, ctx="array_get()")
@@ -422,11 +419,8 @@ def build_array_subscript_node(
 
 
 def build_array_slice_node(
-    lhs: ExprNode,
-    lhs_pg_type: str | None,
-    lower: object,
-    upper: object,
-) -> tuple[ExprNode, str | None, tuple[tuple[str, SlotBinder], ...]]:
+    lhs: ExprNode, lhs_pg_type: str | None, lower: object, upper: object
+) -> _NodeTyB:
     if lhs_pg_type is not None and not lhs_pg_type.endswith("[]"):
         raise TypeError(f"array_slice() requires an array expression, got {lhs_pg_type!r}")
     binders: list[tuple[str, SlotBinder]] = []
@@ -450,18 +444,25 @@ def build_array_mut_node(
     lhs: ExprNode,
     lhs_pg_type: str | None,
     *args: object,
-) -> tuple[ExprNode, str | None, tuple[tuple[str, SlotBinder], ...]]:
+    col_binder: SlotBinder | None = None,
+) -> _NodeTyB:
     if lhs_pg_type is not None and not lhs_pg_type.endswith("[]"):
         raise TypeError(f"{fn_name}() requires an array expression, got {lhs_pg_type!r}")
     if fn_name == "array_cat":
-        rnode, b = _coerce_array_cat_rhs(args[0], lhs_pg_type)
+        rnode, b = _coerce_array_cat_rhs(args[0], lhs_pg_type, col_binder=col_binder)
         return FuncNode(name="array_cat", args=(lhs, rnode)), lhs_pg_type, b
     elem_ty = lhs_pg_type[:-2] if lhs_pg_type else None
+    elem_dec = (
+        col_binder.type_decorator._elem
+        if col_binder is not None and isinstance(col_binder.type_decorator, _ArrayDecorator)
+        else None
+    )
+    elem_binder = SlotBinder(type_decorator=elem_dec) if elem_dec is not None else None
     coerced: list[ExprNode] = []
     binders: list[tuple[str, SlotBinder]] = []
     for arg in args:
         reject_null_operand(arg, ctx=f"{fn_name}()")
-        anode, b = to_expr_node(arg, expected_pg_type=elem_ty)
+        anode, b = to_expr_node(arg, expected_pg_type=elem_ty, col_binder=elem_binder)
         coerced.append(anode)
         binders.extend(b)
     fn_args = (coerced[0], lhs) if fn_name == "array_prepend" else (lhs, *coerced)

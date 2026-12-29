@@ -28,6 +28,29 @@ class TypeDecorator[PyT, DbT]:
         return value
 
 
+class _ArrayDecorator(TypeDecorator[object, object]):
+    """Apply an element `TypeDecorator` to every element of a `list[...]` column."""
+
+    __slots__ = ("_elem", "impl")
+
+    def __init__(self, elem: TypeDecorator[object, object]) -> None:
+        self._elem = elem
+        self.impl = f"{elem.impl}[]"
+
+    def _map(self, value: object, fn: Callable[[object], object]) -> object:
+        if isinstance(value, (list, tuple)):
+            return [self._map(v, fn) for v in value]
+        return None if value is None else fn(value)
+
+    def process_bind_param(self, value: object) -> object:
+        if not isinstance(value, (list, tuple)):
+            raise TypeError(f"Array parameter expects a list or tuple, got {type(value).__name__}")
+        return [self._map(v, self._elem.process_bind_param) for v in value]
+
+    def process_result_value(self, value: object) -> object:
+        return self._map(value, self._elem.process_result_value)
+
+
 class _ColLikeProto(Protocol):
     @property
     def pg_type(self) -> str: ...

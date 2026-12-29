@@ -29,6 +29,7 @@ from pgdorm.model._expr._builtins import FORBIDDEN_JSON_OPERATORS, JSON_SQL_ALTE
 from pgdorm.model._expr._errors import QueryBuildError, SchemaLintError
 from pgdorm.model._expr._expr_base import ExprBase, coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import (
+    bind_expr_node,
     build_array_mut_node,
     build_array_slice_node,
     build_array_subscript_node,
@@ -67,14 +68,22 @@ class _ExprLike(Protocol):
     def _col_slot_binder(self) -> SlotBinder | None: ...
 
 
+def _bind_pair(expr: _ExprLike, other: object) -> tuple[ExprNode, SlotBinder | None, _Binders]:
+    lb = expr._col_slot_binder()
+    rb = other._col_slot_binder() if isinstance(other, ExprBase) else None
+    lhs, lextra = bind_expr_node(expr._as_expr_node(), rb if lb is None else None)
+    return lhs, lb, lextra
+
+
 def cmp(expr: _ExprLike, op: str, other: object) -> _NodeBinders:
     lhs = expr._as_expr_node()
     if isinstance(lhs, TupleNode):
         return build_tuple_compare(lhs.items, op, other)
     if op not in ("=", "<>"):
         reject_null_operand(other, ctx=f"operator {op!r}")
-    rhs, extra = coerce_compare_rhs(expr._pg_type, other, expr._col_slot_binder(), op=op)
-    return CompareNode(op=op, left=lhs, right=rhs), extra
+    lhs, lb, lextra = _bind_pair(expr, other)
+    rhs, rextra = coerce_compare_rhs(expr._pg_type, other, lb, op=op)
+    return CompareNode(op=op, left=lhs, right=rhs), (*lextra, *rextra)
 
 
 def _reject_json_binop(expr: _ExprLike, other: object, *, ctx: str) -> None:
@@ -128,8 +137,9 @@ def bool_bin(op: str, l_node: ExprNode, r_node: ExprNode) -> BoolCombineNode:
 
 
 def is_distinct(expr: _ExprLike, other: object, *, negated: bool) -> _NodeBinders:
-    rhs, b = to_expr_node(other, expected_pg_type=expr._pg_type, col_binder=expr._col_slot_binder())
-    return IsDistinctNode(left=expr._as_expr_node(), right=rhs, negated=negated), b
+    lhs, lb, lextra = _bind_pair(expr, other)
+    rhs, rextra = to_expr_node(other, expected_pg_type=expr._pg_type, col_binder=lb)
+    return IsDistinctNode(left=lhs, right=rhs, negated=negated), (*lextra, *rextra)
 
 
 def between(expr: _ExprLike, low: object, high: object, *, negated: bool) -> _NodeBinders:
@@ -211,7 +221,10 @@ def domain_binop(expr: _ExprLike, op_name: str, other: object) -> _NodeTyBinders
     else:
         reject_setting(other)
     _reject_json_binop(expr, other, ctx=f"{spec.label}()")
-    rnode, extra = to_expr_node(other, expected_pg_type=spec.operand or expr._pg_type)
+    col_binder = expr._col_slot_binder() if spec.operand is None else None
+    rnode, extra = to_expr_node(
+        other, expected_pg_type=spec.operand or expr._pg_type, col_binder=col_binder
+    )
     ret_ty = expr._pg_type if spec.returns is None else spec.returns
     return BinaryOpNode(op=spec.sql, left=expr._as_expr_node(), right=rnode), ret_ty, extra
 
@@ -235,17 +248,25 @@ def at_tz(expr: _ExprLike, tz: object) -> _NodeTyBinders:
 def contains(expr: _ExprLike, other: object, *, case_sensitive: bool | None = None) -> _NodeBinders:
     check_op_receiver(expr, "contains")
     return build_contains_node(
-        expr._as_expr_node(), other, lhs_pg_type=expr._pg_type, case_sensitive=case_sensitive
+        expr._as_expr_node(),
+        other,
+        lhs_pg_type=expr._pg_type,
+        case_sensitive=case_sensitive,
+        col_binder=expr._col_slot_binder(),
     )
 
 
 def contained_by(expr: _ExprLike, other: object) -> _NodeBinders:
     check_op_receiver(expr, "contained_by")
-    return build_contained_by_node(expr._as_expr_node(), other, lhs_pg_type=expr._pg_type)
+    return build_contained_by_node(
+        expr._as_expr_node(), other, lhs_pg_type=expr._pg_type, col_binder=expr._col_slot_binder()
+    )
 
 
 def arr_mut(expr: _ExprLike, fn: str, *args: object) -> _NodeTyBinders:
-    return build_array_mut_node(fn, expr._as_expr_node(), expr._pg_type, *args)
+    return build_array_mut_node(
+        fn, expr._as_expr_node(), expr._pg_type, *args, col_binder=expr._col_slot_binder()
+    )
 
 
 def arr_get(expr: _ExprLike, index: object) -> _NodeTyBinders:
@@ -274,9 +295,10 @@ def infix_op[R](expr: _ExprLike, operator: InfixOp[R], other: object) -> _NodeTy
             f"JSON operator {operator.symbol!r} is forbidden in .op(). {JSON_SQL_ALTERNATIVE_HINT}"
         )
     _reject_json_binop(expr, other, ctx=f"Operator {operator.symbol!r} via .op()")
-    rnode, extra = to_expr_node(other, expected_pg_type=expr._pg_type)
+    lhs, lb, lextra = _bind_pair(expr, other)
+    rnode, rextra = to_expr_node(other, expected_pg_type=expr._pg_type, col_binder=lb)
     ret_pg = "bool" if operator.returns is bool else "float8" if operator.returns is float else None
-    return BinaryOpNode(op=operator.symbol, left=expr._as_expr_node(), right=rnode), ret_pg, extra
+    return BinaryOpNode(op=operator.symbol, left=lhs, right=rnode), ret_pg, (*lextra, *rextra)
 
 
 def cast_node(expr: _ExprLike, target: object, *, returns: object) -> tuple[ExprNode, str]:

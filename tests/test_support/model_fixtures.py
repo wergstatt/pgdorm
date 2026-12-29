@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from enum import IntEnum
 from ipaddress import IPv4Address, IPv4Network
 from typing import Annotated, Literal
 from uuid import UUID
@@ -626,3 +627,33 @@ class PartUuidListTable(pgd.Table, schema="ext"):
 class PartBoolListTable(pgd.Table, schema="ext"):
     part_bool_list_table_id: pgd.Col[int] = pgd.pk()
     active: pgd.Col[bool] = pgd.partition_key(PartitionStrategy.LIST)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Money:
+    cents: int
+
+
+class MoneyType(pgd.types.TypeDecorator[Money, int]):
+    impl = "int8"
+
+    def process_bind_param(self, value: Money) -> int:
+        return value.cents
+
+    def process_result_value(self, value: int) -> Money:
+        return Money(cents=value)
+
+
+class LevelEnum(IntEnum):
+    LOW = 1
+    MED = 2
+    HIGH = 3
+
+
+class DecoratedArrayItem(pgd.Table, schema="ext"):
+    decorated_array_item_id: pgd.Col[int] = pgd.pk()
+    email: pgd.Col[Annotated[str, LowerEmail()]]
+    price: pgd.Col[Annotated[Money, MoneyType()]]
+    parts: pgd.Col[list[Annotated[Money, MoneyType()]]]
+    levels: pgd.Col[list[LevelEnum]]
+    opt_email: pgd.Col[Annotated[str, LowerEmail()] | None] = pgd.col(default=None)

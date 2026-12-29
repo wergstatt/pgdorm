@@ -260,19 +260,17 @@ class _GeomArrayCodec[T](TypeDecorator[object, object]):
             raise TypeError(
                 f"Expected PostgreSQL geometric array text or list, got {type(value).__name__}"
             )
-        out: list[T | None] = []
-        for item in raw_items:
-            if item is None:
-                out.append(None)
-            elif isinstance(item, self._elem_cls):
-                out.append(item)
-            else:
-                out.append(self._elem.process_result_value(item))
-        return out
+        return [
+            None
+            if item is None
+            else (
+                item if isinstance(item, self._elem_cls) else self._elem.process_result_value(item)
+            )
+            for item in raw_items
+        ]
 
 
-_POINT_CODEC = _PointCodec()
-_BOX_CODEC = _BoxCodec()
+_POINT_CODEC, _BOX_CODEC = _PointCodec(), _BoxCodec()
 _POINT_ARRAY_CODEC: _GeomArrayCodec[Point] = _GeomArrayCodec(
     _POINT_CODEC, Point, sep=",", impl="custom:point[]"
 )
@@ -286,8 +284,8 @@ def geom_array_decorator(
 ) -> _GeomArrayCodec[Point] | _GeomArrayCodec[Box] | None:
     if array_dims != 0:
         return None
-    if inner is _POINT_CODEC:
-        return _POINT_ARRAY_CODEC
-    if inner is _BOX_CODEC:
-        return _BOX_ARRAY_CODEC
-    return None
+    return (
+        _POINT_ARRAY_CODEC
+        if inner is _POINT_CODEC
+        else (_BOX_ARRAY_CODEC if inner is _BOX_CODEC else None)
+    )

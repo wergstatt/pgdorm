@@ -80,6 +80,12 @@ def _coerce_interval_post(val: object, interval_kind: str | None, label: str) ->
     return val
 
 
+def _coerce_enum_post(val: object, enum_cls: type[object]) -> object:
+    if isinstance(val, list):
+        return [None if item is None else _coerce_enum_post(item, enum_cls) for item in val]
+    return val if isinstance(val, enum_cls) else enum_cls(val)
+
+
 def apply_field_post(val: object, spec: FieldPostSpec) -> object:
     """Apply a 6-tuple `FieldPostSpec` (enum, decorator, null/inf guards, interval) to a value."""
     enum_cls, type_dec, reject_none, reject_inf, interval_kind, label = spec
@@ -97,7 +103,7 @@ def apply_field_post(val: object, spec: FieldPostSpec) -> object:
         val = _coerce_interval_post(val, interval_kind, label)
     if type_dec is not None and isinstance(type_dec, HasProcessResult):
         val = type_dec.process_result_value(val)
-    return val if enum_cls is None or isinstance(val, enum_cls) else enum_cls(val)
+    return val if enum_cls is None else _coerce_enum_post(val, enum_cls)
 
 
 def _interval_kind(col: ColBase[object]) -> str | None:
@@ -120,7 +126,7 @@ def column_post(col: ColBase[object]) -> Callable[[object], object] | None:
             val = _coerce_interval_post(val, kind, col.name)
         if proc is not None:
             val = proc(val)
-        return val if enum_cls is None or isinstance(val, enum_cls) else enum_cls(val)
+        return val if enum_cls is None else _coerce_enum_post(val, enum_cls)
 
     return _post
 

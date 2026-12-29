@@ -30,7 +30,6 @@ from tests.test_support.dorm import (
     Guest,
     GuestReview,
     GuestReviewTag,
-    LowerEmail,
     Region,
     Room,
     SpeciesType,
@@ -620,7 +619,11 @@ def test_homogeneous_fast_path_and_bind_edge_cases() -> None:
     assert copy_hom is not None
     assert copy_hom.column_arrays[0] == ["mixed@h.org"]
 
-    arr_col = SimpleNamespace(pg_type="text[]", type_decorator=LowerEmail())
+    assert Guest.email.type_decorator is not None
+    arr_dec = importlib.import_module("pgdorm.model._expr._setting")._ArrayDecorator(
+        Guest.email.type_decorator
+    )
+    arr_col = SimpleNamespace(pg_type="text[]", type_decorator=arr_dec)
     assert re_mod.apply_col_decorator_list(
         cast(Any, SimpleNamespace(col=arr_col, decorator=arr_col.type_decorator)),
         [["A@H.ORG", "B@H.ORG"]],

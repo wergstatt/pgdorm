@@ -409,16 +409,9 @@ def extract_homogeneous_columns(
 
 
 def apply_col_decorator(col: ColBase, val: object) -> object:
-    if val is None or isinstance(val, ExprBase):
+    if val is None or isinstance(val, ExprBase) or col.type_decorator is None:
         return val
-    dec = col.type_decorator
-    if dec is None:
-        return val
-    pg_t = col.pg_type
-    dec_impl = str(dec.impl)
-    if pg_t.endswith("[]") and not dec_impl.endswith("[]") and isinstance(val, Sequence):
-        return [None if item is None else dec.process_bind_param(item) for item in val]
-    return dec.process_bind_param(val)
+    return col.type_decorator.process_bind_param(val)
 
 
 def apply_col_decorator_list(cm: ColExtractMeta, values: list[object]) -> list[object]:
@@ -426,8 +419,6 @@ def apply_col_decorator_list(cm: ColExtractMeta, values: list[object]) -> list[o
     dec = cm.col.type_decorator
     if dec is None:
         return values
-    if cm.col.pg_type.endswith("[]") and not str(dec.impl).endswith("[]"):
-        return [apply_col_decorator(cm.col, v) for v in values]
     fn = dec.process_bind_param
     return [v if (v is None or isinstance(v, ExprBase)) else fn(v) for v in values]
 
@@ -441,7 +432,7 @@ def _col_param_binder(col: ColBase) -> SlotBinder | None:
         type_decorator=dec,
         is_jsonb=is_jsonb,
         pg_type=col.pg_type,
-        elementwise=col.pg_type.endswith("[]"),
+        is_array=col.pg_type.endswith("[]"),
     )
 
 

@@ -29,7 +29,7 @@ from pgdorm.model import (
     UntypedParamRef,
     WindowFrame,
 )
-from tests.test_support.dorm import Booking, Dormitory, Guest, LowerEmail, Region, Room
+from tests.test_support.dorm import Booking, Dormitory, Guest, Region, Room
 
 _bind_mod = importlib.import_module("pgdorm.query._compile._bind")
 _writer_mod = importlib.import_module("pgdorm.query._compile._writer")
@@ -268,7 +268,11 @@ def test_prepare_compiled_and_row_extract_edge_cases() -> None:
     assert _row_extract_mod.extract_row_dict(
         Guest, {"guest_id": 99, "first_name": "Dumbo"}, by_name=True, exclude=(), overrides=()
     )[0] == {"first_name": "Dumbo"}
-    arr_col = SimpleNamespace(pg_type="text[]", type_decorator=LowerEmail())
+    assert Guest.email.type_decorator is not None
+    arr_dec = importlib.import_module("pgdorm.model._expr._setting")._ArrayDecorator(
+        Guest.email.type_decorator
+    )
+    arr_col = SimpleNamespace(pg_type="text[]", type_decorator=arr_dec)
     assert _row_extract_mod.apply_col_decorator(arr_col, ["A@B.C", None]) == ["a@b.c", None]
     pq_plain = pgd.prepare(
         lambda fn: pgd.insert(Guest).values(
