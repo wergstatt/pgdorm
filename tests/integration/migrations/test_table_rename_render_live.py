@@ -145,7 +145,36 @@ async def test_render_and_upgrade_table_rename_with_data_fk_and_column_changes(
             )
         )
 
-        # 2. Render table rename + column rename + column add + column drop + referencing FK
+        # 2a. Online render without --rename / --no-rename detects the likely rename and exits 2
+        rc_hint, _, err_hint = await _invoke(
+            capsys,
+            "migration",
+            "render",
+            "--title",
+            "blocked_online_rename",
+            "--stdout",
+            *common_v2,
+        )
+        assert rc_hint == 2
+        assert "--rename-table" in err_hint
+        assert "--no-rename" in err_hint
+
+        # 2b. Passing --no-rename bypasses rename hints online and renders Drop+Create to stdout
+        rc_no_ren, out_no_ren, err_no_ren = await _invoke(
+            capsys,
+            "migration",
+            "render",
+            "--title",
+            "explicit_no_rename",
+            "--no-rename",
+            "--stdout",
+            *common_v2,
+        )
+        assert rc_no_ren == 0, err_no_ren
+        assert "pgdm.DropTable(" in out_no_ren
+        assert "pgdm.CreateTable(" in out_no_ren
+
+        # 2c. Render table rename + column rename + column add + column drop + referencing FK
         rc, out, err = await _invoke(
             capsys,
             "migration",

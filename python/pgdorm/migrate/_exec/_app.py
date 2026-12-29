@@ -11,6 +11,7 @@ from pgdorm.migrate._catalog import (
     MigrationError,
     MigrationPlan,
     NamedProto,
+    SchemaSnapshot,
 )
 from pgdorm.migrate._exec._baseline import baseline_schema
 from pgdorm.migrate._exec._ledger_models import MigrationRecord
@@ -25,6 +26,7 @@ from pgdorm.migrate._exec._runner import sync_schema
 from pgdorm.migrate._exec._tx_batch import _validate_migration_entries
 from pgdorm.migrate._exec._upgrade import upgrade_schema
 from pgdorm.migrate._exec._verify import (
+    RenameOverrides,
     _check_drift_core,
     _collect_table_fk_violations,
     _plan_migration_core,
@@ -303,6 +305,36 @@ class MigrationApp:
             return self.resolve_migrations(migrations_dir)
         return self.resolve_migrations()
 
+    async def _plan_with_live(
+        self,
+        pool: Pool,
+        *,
+        schema: str | None = None,
+        title: str = "migration",
+        policy: MigrationPolicy | None = None,
+        migrations_dir: Path | None = None,
+        renames: Sequence[str] = (),
+        rename_tables: Sequence[str] = (),
+    ) -> tuple[MigrationPlan, SchemaSnapshot]:
+        self._require_write_pool(pool)
+        migs = self._resolve_plan_migrations(migrations_dir)
+        verify_migration_chain(migs)
+        ov = (
+            RenameOverrides(columns=tuple(renames), tables=tuple(rename_tables))
+            if (renames or rename_tables)
+            else None
+        )
+        plan, live, _, _ = await _plan_migration_core(
+            pool,
+            self._schema_source(),
+            schema=schema or self.schema,
+            title=title,
+            policy=self._effective_policy(policy),
+            migrations=migs,
+            renames=ov,
+        )
+        return plan, live
+
     async def plan(
         self,
         pool: Pool,
@@ -311,17 +343,17 @@ class MigrationApp:
         title: str = "migration",
         policy: MigrationPolicy | None = None,
         migrations_dir: Path | None = None,
+        renames: Sequence[str] = (),
+        rename_tables: Sequence[str] = (),
     ) -> MigrationPlan:
-        self._require_write_pool(pool)
-        migs = self._resolve_plan_migrations(migrations_dir)
-        verify_migration_chain(migs)
-        plan, _, _, _ = await _plan_migration_core(
+        plan, _ = await self._plan_with_live(
             pool,
-            self._schema_source(),
-            schema=schema or self.schema,
+            schema=schema,
             title=title,
-            policy=self._effective_policy(policy),
-            migrations=migs,
+            policy=policy,
+            migrations_dir=migrations_dir,
+            renames=renames,
+            rename_tables=rename_tables,
         )
         return plan
 

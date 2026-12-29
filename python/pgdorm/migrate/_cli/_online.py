@@ -3,6 +3,8 @@
 import asyncio
 import json
 import re
+import sys
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from pgdorm.migrate._catalog import (
     MigrationError,
     MigrationPlan,
     MigrationStep,
+    PlanOp,
     PythonAction,
     SchemaSnapshot,
     canonicalize_snapshot_with_pg,
@@ -53,12 +56,10 @@ from pgdorm.migrate._plan import (
     SquashModelContext,
     compile_plan,
     diff_snapshots,
-    diff_snapshots_with_renames,
+    format_rename_hints,
     render_python_migration,
-    verify_ops_reach_target,
 )
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
-from pgdorm.model import TypeTable
 from pgdorm.runtime import Pool, PostgresError, doctor
 
 
@@ -243,58 +244,12 @@ async def _plan_render_from_empty(
     )
 
 
-async def _plan_render_online_with_renames(
-    cmd: RenderCmd,
-    app: MigrationApp,
-    pool: Pool,
-    prim: str,
-    base_pol: MigrationPolicy,
-) -> MigrationPlan:
-    desired = snapshot_from_tables(
-        *app.tables,
-        schema=prim,
-        schemas=app.schemas,
-        roles=app.roles,
-        grants=app.grants,
-        extensions=app.extensions,
-    )
-    type_tbls = tuple(t for t in app.tables if isinstance(t, type) and issubclass(t, TypeTable))
-    tracked_roles = frozenset(r.name for r in desired.roles)
-    live = await introspect_schemas(
-        pool,
-        app.schemas,
-        primary_schema=prim,
-        ignore_tables=base_pol.ignore_tables,
-        type_tables=type_tbls,
-        tracked_roles=tracked_roles,
-    )
-    canon_des = await canonicalize_snapshot_with_pg(
-        pool,
-        desired,
-        installed_extensions=frozenset(live.extensions),
-        existing_tables=frozenset(live.tables),
-    )
-    ops = diff_snapshots_with_renames(
-        live,
-        desired,
-        canonical_desired=canon_des,
-        renames=cmd.renames,
-        rename_tables=cmd.rename_tables,
-    )
-    verify_ops_reach_target(live, desired, ops, canonical_desired=canon_des)
-    aligned_target = replace(
-        canon_des,
-        extensions=tuple(sorted(set(live.extensions) | set(canon_des.extensions))),
-    )
-    return compile_plan(
-        ops,
-        schema=prim,
-        title=cmd.title,
-        online=base_pol.online,
-        current_snapshot=live,
-        target_snapshot=aligned_target,
-        schemas=app.schemas,
-    )
+def _check_online_rename_hints(
+    cmd: RenderCmd, live: SchemaSnapshot | None, ops: Sequence[PlanOp]
+) -> str | None:
+    if live is None or cmd.no_rename or cmd.renames or cmd.rename_tables:
+        return None
+    return format_rename_hints(ops, current=live)
 
 
 async def _handle_render_online(
@@ -305,21 +260,28 @@ async def _handle_render_online(
     base_pol: MigrationPolicy,
 ) -> int:
     target_dir = None if cmd.stdout else (cmd.out_dir or app.migrations_dir)
+    live: SchemaSnapshot | None = None
     if cmd.from_empty:
         plan = await _plan_render_from_empty(cmd, app, pool, prim, base_pol)
-    elif cmd.renames or cmd.rename_tables:
-        plan = await _plan_render_online_with_renames(cmd, app, pool, prim, base_pol)
     else:
-        plan = await app.plan(
+        plan, live = await app._plan_with_live(
             pool,
             schema=prim,
             title=cmd.title,
             policy=base_pol,
             migrations_dir=cmd.out_dir,
+            renames=cmd.renames,
+            rename_tables=cmd.rename_tables,
         )
     if target_dir is not None and plan.is_empty and not cmd.allow_empty:
         emit("No schema changes detected (pass --allow-empty to write an empty migration).")
         return 0
+    if hints := _check_online_rename_hints(cmd, live, plan.ops):
+        sys.stderr.write(
+            f"{hints}\nPass --rename / --rename-table to preserve data, "
+            "or --no-rename to proceed.\n"
+        )
+        return 2
     rendered = render_python_migration(plan, var_name=cmd.var_name)
     if target_dir is not None:
         out_file = await asyncio.to_thread(write_migration_file, target_dir, plan.slug, rendered)

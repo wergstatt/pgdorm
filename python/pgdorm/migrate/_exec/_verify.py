@@ -1,7 +1,7 @@
 """Schema introspection wrappers, drift checking, role extraction, and dry-run planning."""
 
 from collections.abc import Iterable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
@@ -68,7 +68,9 @@ from pgdorm.migrate._plan import (
     Migration,
     compile_plan,
     diff_snapshots,
+    diff_snapshots_with_renames,
     verify_migration_chain,
+    verify_ops_reach_target,
 )
 from pgdorm.migrate.enums import GrantTargetKind, MigrationModeEnum, MigrationStatusEnum, Privilege
 from pgdorm.model import (
@@ -538,6 +540,14 @@ async def _fetch_pass1_and_ledger(
     return pass1, await latest_applied(pool, schema=prim), None
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RenameOverrides:
+    """Explicit column and table rename overrides for live migration planning."""
+
+    columns: tuple[str, ...] = ()
+    tables: tuple[str, ...] = ()
+
+
 async def _plan_migration_core(
     pool: Pool,
     tables: object,
@@ -547,6 +557,7 @@ async def _plan_migration_core(
     policy: MigrationPolicy,
     migrations: Sequence[Migration] = (),
     for_sync: bool = False,
+    renames: RenameOverrides | None = None,
 ) -> tuple[MigrationPlan, SchemaSnapshot, MigrationRecord | None, MigrationRecord | None]:
     tbls, roles, grants, exts = _unpack_tables_arg(tables)
     prim = _first_schema(
@@ -593,7 +604,17 @@ async def _plan_migration_core(
         installed_extensions=frozenset(live.extensions),
         existing_tables=frozenset(live.tables),
     )
-    ops = diff_snapshots(live_for_diff, desired, canonical_desired=canon_desired)
+    if renames is not None:
+        ops = diff_snapshots_with_renames(
+            live_for_diff,
+            desired,
+            canonical_desired=canon_desired,
+            renames=renames.columns,
+            rename_tables=renames.tables,
+        )
+        verify_ops_reach_target(live_for_diff, desired, ops, canonical_desired=canon_desired)
+    else:
+        ops = diff_snapshots(live_for_diff, desired, canonical_desired=canon_desired)
     aligned_target = replace(
         canon_desired,
         extensions=tuple(sorted(set(live.extensions) | set(canon_desired.extensions))),
