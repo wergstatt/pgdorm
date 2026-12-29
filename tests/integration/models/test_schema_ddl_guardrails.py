@@ -68,6 +68,35 @@ async def test_server_default_rejects_column_breakout_fragment(pg_db: TestDB) ->
             )
 
 
+@pytest.mark.negative_guardrail
+async def test_server_default_accepts_quoted_punctuation_and_rejects_unquoted_tokens(
+    pg_db: TestDB,
+) -> None:
+    class QuotedDefaultItem(pgd.Table, schema=pg_db.schema):
+        quoted_default_item_id: Col[int] = pgd.pk()
+        delim_label: Col[str] = pgd.col(
+            default=pgd.func("coalesce", pgd.lit("a;b"), returns=str),
+            server_managed=True,
+        )
+        comment_like: Col[str] = pgd.col(
+            default=pgd.lit("foo--bar /* ok */"),
+            server_managed=True,
+        )
+
+    await pg_db.create_all(QuotedDefaultItem)
+    inserted = await pg_db.one(
+        pgd.insert(QuotedDefaultItem).values(QuotedDefaultItem()).returning(QuotedDefaultItem)
+    )
+    assert inserted.delim_label == "a;b"
+    assert inserted.comment_like == "foo--bar /* ok */"
+
+    with pytest.raises(pgd.errors.SchemaLintError):
+
+        class UnquotedCommentDefault(pgd.Table, schema=pg_db.schema):
+            unquoted_comment_default_id: Col[int] = pgd.pk()
+            bad: Col[str] = pgd.col(default=pgd.ServerDefault(sql="'a;b' -- injected"))
+
+
 async def test_index_opclass_rejects_raw_sql_fragment(pg_db: TestDB) -> None:
     with pytest.raises(pgd.errors.SchemaLintError):
 

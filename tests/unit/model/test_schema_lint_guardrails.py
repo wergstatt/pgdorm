@@ -385,6 +385,20 @@ def test_sql_expr_defaults_become_server_default_and_invalid_exprs_rejected() ->
     assert isinstance(now_spec.default, pgd.ServerDefault)
     assert now_spec.default.sql == "now()"
 
+    # Quoted SQL string literals containing ';', '--', '/*', '*/' (and '' escapes) stay valid
+    semi_spec = pgd.col(default=pgd.func("coalesce", pgd.lit("a;b"), returns=str))
+    assert isinstance(semi_spec.default, pgd.ServerDefault)
+    assert semi_spec.default.sql == "coalesce('a;b')"
+
+    dash_spec = pgd.col(default=pgd.lit("foo--bar /* baz */ it's;ok"))
+    assert isinstance(dash_spec.default, pgd.ServerDefault)
+    assert dash_spec.default.sql == "'foo--bar /* baz */ it''s;ok'"
+
+    # Unquoted ';', '--', '/*', '*/' remain rejected fail-closed
+    for bad_sql in ("'a;b'; SELECT 1", "'ok' -- trailing", "'ok' /* block */", "1 */"):
+        with pytest.raises(SchemaLintError, match="ServerDefault requires a valid non-empty SQL"):
+            pgd.ServerDefault(sql=bad_sql)
+
     # Invalid expressions in DEFAULT are rejected at definition time
     with pytest.raises(SchemaLintError, match="cannot reference columns"):
         pgd.col(default=Guest.first_name)

@@ -29,8 +29,6 @@ class UnsetType:
 
 UNSET = UnsetType()
 
-_DEFAULT_FORBIDDEN_TOKENS = (";", "--", "/*", "*/")
-
 
 def _bad_default_sql(sql: str) -> SchemaLintError:
     return SchemaLintError(f"ServerDefault requires a valid non-empty SQL expression: {sql!r}")
@@ -49,6 +47,10 @@ def _scan_quoted_literal(sql: str, pos: int) -> int:
     raise _bad_default_sql(sql)
 
 
+def _has_unquoted_forbidden_token(sql: str, pos: int) -> bool:
+    return sql[pos] == ";" or sql[pos : pos + 2] in ("--", "/*", "*/")
+
+
 def _step_bracket_char(sql: str, ch: str, stack: list[str]) -> None:
     if ch in ("(", "["):
         stack.append(")" if ch == "(" else "]")
@@ -60,7 +62,7 @@ def _step_bracket_char(sql: str, ch: str, stack: list[str]) -> None:
         raise _bad_default_sql(sql)
 
 
-def _scan_default_brackets(sql: str) -> None:
+def _scan_default_sql(sql: str) -> None:
     stack: list[str] = []
     pos = 0
     while pos < len(sql):
@@ -68,6 +70,8 @@ def _scan_default_brackets(sql: str) -> None:
         if ch == "'":
             pos = _scan_quoted_literal(sql, pos)
             continue
+        if _has_unquoted_forbidden_token(sql, pos):
+            raise _bad_default_sql(sql)
         _step_bracket_char(sql, ch, stack)
         pos += 1
     if stack:
@@ -77,9 +81,7 @@ def _scan_default_brackets(sql: str) -> None:
 def _validate_server_default_sql(sql: str) -> str:
     if not isinstance(sql, str) or not sql.strip() or "\x00" in sql:
         raise _bad_default_sql(sql)
-    if any(tok in sql for tok in _DEFAULT_FORBIDDEN_TOKENS):
-        raise _bad_default_sql(sql)
-    _scan_default_brackets(sql)
+    _scan_default_sql(sql)
     return sql.strip()
 
 
