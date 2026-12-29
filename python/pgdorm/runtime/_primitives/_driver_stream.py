@@ -135,17 +135,20 @@ async def _iter_cursor_chunks(
 
     assert isinstance(cur, AsyncCursor)
     batch: list[object] = []
+    append = batch.append
     cols: tuple[ColumnDesc, ...] = ()
     row_stream = cur.stream(stmt.sql.encode("utf-8"), norm_p, binary=use_bin, size=batch_size)
     assert isinstance(row_stream, AsyncGenerator)
     async with aclosing(row_stream):
         try:
             async for row in row_stream:
-                cols = cols or _first_stream_cols(cur, stmt)
-                batch.append(row)
+                if not cols:
+                    cols = _first_stream_cols(cur, stmt)
+                append(row)
                 if len(batch) >= batch_size:
                     yield cols, batch
                     batch = []
+                    append = batch.append
         except GeneratorExit:
             if keep_conn_alive:
                 async for _ in row_stream:

@@ -627,6 +627,24 @@ class PgConnection:
                 await conn.cancel_safe(timeout=0.5)
             raise
 
+    def _handle_batch_psy_error(
+        self,
+        exc: _PsyErrorProto,
+        stmts: list[WireStmt],
+        cursors: list[_CursorProto],
+        stmt_offset: int,
+    ) -> PgWireError | None:
+        root_exc = _unwrap_pipeline_aborted(exc)
+        err_idx = _find_failed_cursor_index(cursors)
+        err_info = build_stmt_wire_error(stmts, err_idx, root_exc, stmt_offset=stmt_offset)
+        self._handle_batch_err_cache(err_info.fields.sqlstate, err_info.sql)
+        if not err_info.fields.sqlstate:
+            self.poisoned = True
+            return None
+        if root_exc is not exc and "exit pipeline mode" in str(exc):
+            self.poisoned = True
+        return err_info
+
     async def execute_batch(
         self,
         stmts: list[WireStmt],
@@ -644,7 +662,7 @@ class PgConnection:
             )
         from psycopg import Error as PsyError  # noqa: PLC0415
 
-        t0 = time.perf_counter_ns()
+        t0 = time.perf_counter_ns() if on_flush is not None else 0
         cursors: list[_CursorProto] = []
         hits: list[bool] = []
         err_info: PgWireError | None = None
@@ -662,15 +680,9 @@ class PgConnection:
             try:
                 await self._send_pipeline_burst(stmts, prepared_params, cursors, hits)
             except PsyError as exc:
-                root_exc = _unwrap_pipeline_aborted(exc)
-                err_idx = _find_failed_cursor_index(cursors)
-                err_info = build_stmt_wire_error(stmts, err_idx, root_exc, stmt_offset=stmt_offset)
-                self._handle_batch_err_cache(err_info.fields.sqlstate, err_info.sql)
-                if not err_info.fields.sqlstate:
-                    self.poisoned = True
+                err_info = self._handle_batch_psy_error(exc, stmts, cursors, stmt_offset)
+                if err_info is None:
                     raise translate_wire_error(exc) from exc
-                if root_exc is not exc and "exit pipeline mode" in str(exc):
-                    self.poisoned = True
             except asyncio.CancelledError:
                 raise
             except BaseException:
@@ -687,12 +699,12 @@ class PgConnection:
                 if err_info is None
                 else []
             )
-        wall_us = max(1, (time.perf_counter_ns() - t0) // 1000)
         non_silent_count = sum(1 for s in stmts if not s.silent)
         self._queries_run += non_silent_count
         self.touch()
 
-        if non_silent_count > 0:
+        if on_flush is not None and non_silent_count > 0:
+            wall_us = max(1, (time.perf_counter_ns() - t0) // 1000)
             emit_flush(on_flush, build_exec_infos(stmts, hits, results), wall_us, err_info)
         if err_info is not None:
             raise err_info
@@ -714,7 +726,7 @@ class PgConnection:
 
         conn = self._conn
         assert isinstance(conn, AsyncConnection)
-        t0 = time.perf_counter_ns()
+        t0 = time.perf_counter_ns() if on_flush is not None else 0
         _ = binary
         norm_rows = (
             prepare_copy_columns(column_arrays, col_oids)

@@ -19,6 +19,7 @@ from pgdorm.runtime._primitives._pg_text_parse import (
 from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
 _I32 = struct.Struct("!i")
+_REC_COL = struct.Struct("!Ii")
 _U16 = struct.Struct("!H")
 _U32 = struct.Struct("!I")
 _I64 = struct.Struct("!q")
@@ -175,34 +176,49 @@ def _decode_macaddr_bin(data: Buffer) -> str:
     return ":".join(f"{b:02x}" for b in bytes(data))
 
 
+def _decode_utf8_buf(data: memoryview) -> str:
+    return bytes(data).decode("utf-8")
+
+
 def _reg_record_bin_loader(adapters: object) -> None:
     from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.abc import AdaptContext  # noqa: PLC0415
     from psycopg.adapt import AdaptersMap, RecursiveLoader  # noqa: PLC0415
 
     assert isinstance(adapters, AdaptersMap)
     bin_fmt = pq.Format.BINARY
+    unpack_i32 = _I32.unpack_from
+    unpack_col = _REC_COL.unpack_from
 
     class _RecordBinLoader(RecursiveLoader):
         format = bin_fmt
 
+        def __init__(self, oid: int, context: AdaptContext | None = None) -> None:
+            super().__init__(oid, context)
+            self._loaders: dict[int, Callable[[memoryview], object]] = {
+                oids.OID_UNKNOWN: _decode_utf8_buf,
+            }
+
         def load(self, data: Buffer) -> tuple[object, ...]:
             mv = memoryview(data)
-            (ncols,) = _I32.unpack_from(mv, 0)
+            (ncols,) = unpack_i32(mv, 0)
             pos = 4
             vals: list[object] = []
+            append = vals.append
+            loaders = self._loaders
             for _ in range(ncols):
-                (col_oid,) = _U32.unpack_from(mv, pos)
-                (col_len,) = _I32.unpack_from(mv, pos + 4)
+                col_oid, col_len = unpack_col(mv, pos)
                 pos += 8
                 if col_len < 0:
-                    vals.append(None)
+                    append(None)
                 else:
                     cell = mv[pos : pos + col_len]
                     pos += col_len
-                    if col_oid == oids.OID_UNKNOWN:
-                        vals.append(bytes(cell).decode("utf-8"))
-                    else:
-                        vals.append(self._tx.get_loader(col_oid, bin_fmt).load(cell))
+                    fn = loaders.get(col_oid)
+                    if fn is None:
+                        fn = self._tx.get_loader(col_oid, bin_fmt).load
+                        loaders[col_oid] = fn
+                    append(fn(cell))
             mv.release()
             return tuple(vals)
 
@@ -301,14 +317,47 @@ def _reg_fn_loaders(
         adapters.register_loader(oid, _FnLoader)
 
 
+def _reg_psy_fallback_loaders(
+    adapters: object,
+    entries: tuple[tuple[int, Callable[[Buffer], object]], ...],
+) -> None:
+    from psycopg import DataError, pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.abc import Buffer as PsyBuffer  # noqa: PLC0415
+    from psycopg.adapt import AdaptersMap, Loader, Transformer  # noqa: PLC0415
+
+    assert isinstance(adapters, AdaptersMap)
+    bin_fmt = pq.Format.BINARY
+    default_tx = Transformer()
+    for oid, fallback in entries:
+        psy_load = default_tx.get_loader(oid, bin_fmt).load
+
+        class _PsyFallbackLoader(Loader):
+            format = bin_fmt
+
+            def load(
+                self,
+                data: PsyBuffer,
+                _psy: Callable[[PsyBuffer], object] = psy_load,
+                _fb: Callable[[Buffer], object] = fallback,
+            ) -> object:
+                try:
+                    return _psy(data)
+                except DataError:
+                    return _fb(data)
+
+        adapters.register_loader(oid, _PsyFallbackLoader)
+
+
 def register_pgdorm_loaders(adapters: object) -> None:
     """Register thin PG 18/19 Loader overrides on a psycopg AdaptersMap."""
+    psy_fallback_entries: tuple[tuple[int, Callable[[Buffer], object]], ...] = (
+        (oids.OID_DATE, decode_pg_date_bin),
+        (oids.OID_TIME, decode_pg_time_bin),
+        (oids.OID_TIMESTAMP, lambda d: decode_pg_timestamp_bin(d, utc=False)),
+        (oids.OID_TIMESTAMPTZ, lambda d: decode_pg_timestamp_bin(d, utc=True)),
+    )
     bin_entries: tuple[tuple[int, bool, Callable[[Buffer], object]], ...] = (
         (oids.OID_BYTEA, True, bytes),
-        (oids.OID_DATE, True, decode_pg_date_bin),
-        (oids.OID_TIME, True, decode_pg_time_bin),
-        (oids.OID_TIMESTAMP, True, lambda d: decode_pg_timestamp_bin(d, utc=False)),
-        (oids.OID_TIMESTAMPTZ, True, lambda d: decode_pg_timestamp_bin(d, utc=True)),
         (oids.OID_INTERVAL, True, decode_pg_interval_bin),
         (oids.OID_POINT, True, _decode_point_bin),
         (oids.OID_BOX, True, _decode_box_bin),
@@ -350,6 +399,7 @@ def register_pgdorm_loaders(adapters: object) -> None:
             for mr_oid, r_oid in oids.MULTIRANGE_TO_RANGE_OID.items()
         ),
     )
+    _reg_psy_fallback_loaders(adapters, psy_fallback_entries)
     _reg_fn_loaders(adapters, (*bin_entries, *text_entries))
     _reg_record_bin_loader(adapters)
     _reg_range_bin_loaders(adapters)

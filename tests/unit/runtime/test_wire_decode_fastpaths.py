@@ -499,15 +499,20 @@ def test_pg_dumpers_and_loaders_text_and_binary_roundtrip() -> None:
         Decimal("-Infinity"), Decimal("Infinity"), lower_inc=True, upper_inc=True
     )
 
-    # Record binary loader (NULL col, OID_UNKNOWN col, typed int4 col)
+    # Record binary loader (NULL col, OID_UNKNOWN col, repeated typed int4 cols)
     rec_raw = (
-        struct.pack("!i", 3)
+        struct.pack("!i", 4)
         + struct.pack("!Ii", oids.OID_INT4, -1)
         + struct.pack("!Ii", oids.OID_UNKNOWN, 2)
         + b"hi"
         + struct.pack("!Iii", oids.OID_INT4, 4, 99)
+        + struct.pack("!Iii", oids.OID_INT4, 4, 100)
     )
-    assert tx.get_loader(oids.OID_RECORD, pq_b).load(rec_raw) == (None, "hi", 99)
+    assert tx.get_loader(oids.OID_RECORD, pq_b).load(rec_raw) == (None, "hi", 99, 100)
+    assert (
+        tx.get_loader(oids.OID_TIMESTAMPTZ, pq_b).load(struct.pack("!q", 0x7FFFFFFFFFFFFFFF))
+        is PgInfinity.POSITIVE
+    )
 
     # Interval binary loader edge cases (infinity, months==0, months!=0) & macaddr
     assert tx.get_loader(oids.OID_MACADDR, pq_b).load(b"\xaa\xbb\xcc\xdd\xee\xff") == (

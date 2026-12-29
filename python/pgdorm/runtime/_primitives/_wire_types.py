@@ -255,13 +255,11 @@ def build_exec_infos(
 
 
 def emit_flush(
-    on_flush: Callable[[BatchFlushSummary], None] | None,
+    on_flush: Callable[[BatchFlushSummary], None],
     statements: tuple[ExecutedStmtInfo, ...],
     wall_us: int,
     err_info: PgWireError | None,
 ) -> None:
-    if on_flush is None:
-        return
     on_flush(
         BatchFlushSummary(
             sync_count=1,
