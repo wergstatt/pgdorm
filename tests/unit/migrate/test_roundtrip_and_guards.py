@@ -388,7 +388,7 @@ def test_historical_table_preserves_collation_and_index_using_methods() -> None:
 
 
 def test_migrate_surface_trim_and_sparse_snapshot_serialization() -> None:
-    assert len(pgdm.__all__) == 122
+    assert len(pgdm.__all__) == 123
     removed = {
         "AdoptOptions",
         "AdoptResult",

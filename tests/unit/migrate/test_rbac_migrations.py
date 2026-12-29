@@ -473,7 +473,7 @@ def test_diff_snapshots_rbac_rls_and_drift() -> None:
     # Identical diff is empty
     assert pgdm.diff_snapshots(desired, desired) == ()
 
-    # Removing a role never emits DropRole, only revokes its grants
+    # Removing a role never emits DropRole, only revokes its grants and stops managing it
     without_auditor = replace(
         desired,
         roles=(pgdm.RoleSnapshot(name="app_user"),),
@@ -481,7 +481,56 @@ def test_diff_snapshots_rbac_rls_and_drift() -> None:
     )
     drop_role_ops = pgdm.diff_snapshots(desired, without_auditor)
     assert all(op.op_kind != "drop_role" for op in drop_role_ops)
-    assert [op.op_kind for op in drop_role_ops] == ["revoke_schema"]
+    assert [op.op_kind for op in drop_role_ops] == ["revoke_schema", "unmanage_role"]
+
+    # UnmanageRole replays cleanly and orders strictly after Revoke* ops even if listed first
+    reordered = pgdm.order_ops_by_dependencies(
+        (
+            pgdm.UnmanageRole(name="app_auditor"),
+            pgdm.RevokeSchema(
+                schema="workspace", role="app_auditor", privileges=(Privilege.USAGE,)
+            ),
+            pgdm.RevokeTable(
+                table="workspace.document",
+                role="app_auditor",
+                privileges=(Privilege.SELECT,),
+            ),
+            pgdm.RevokeRole(role="app_auditor", grantee="app_user"),
+        ),
+        schema="workspace",
+    )
+    assert reordered[-1] == pgdm.UnmanageRole(name="app_auditor")
+
+    replayed = pgdm.replay_migrations_to_snapshot(
+        (
+            pgdm.Migration(version="20260701_aaaaaa", title="init", ops=ops),
+            pgdm.Migration(version="20260701_aaaaab", title="remove_auditor", ops=drop_role_ops),
+        ),
+        schema="workspace",
+    )
+    assert [r.name for r in replayed.roles] == ["app_user"]
+    assert all(g.role != "app_auditor" for g in replayed.grants)
+
+    # Drift reports leftover privileges for a removed role without claiming "Missing role"
+    leftover_drift = pgdm.detect_drift(without_auditor, desired)
+    assert not leftover_drift.in_sync
+    assert any("app_auditor" in it.detail and "USAGE" in it.detail for it in leftover_drift.items)
+    assert not any("Missing role" in it.detail for it in leftover_drift.items)
+    assert not any(it.kind == "create_role" for it in leftover_drift.items)
+
+    # A removed role that still exists in pg_roles with zero privileges is NOT drift
+    revoked_live = replace(desired, grants=without_auditor.grants)
+    assert pgdm.detect_drift(without_auditor, revoked_live).in_sync
+
+    # Conversely, an expected role missing from pg_roles IS reported as "Missing role"
+    dropped_live = replace(
+        desired,
+        roles=(pgdm.RoleSnapshot(name="app_user"),),
+        grants=without_auditor.grants,
+    )
+    missing_drift = pgdm.detect_drift(desired, dropped_live)
+    assert any("Missing role 'app_auditor'" in it.detail for it in missing_drift.items)
+    assert not any(it.kind == "unmanage_role" for it in missing_drift.items)
 
     # Revoking table, sequence, and default privileges emits BREAKING ops (and skips dropped tables)
     narrowed_grants = tuple(

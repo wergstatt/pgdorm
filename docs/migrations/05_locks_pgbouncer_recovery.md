@@ -267,7 +267,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 <!-- dorm:wire mig_locks_pgbouncer_recovery -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 170 statements in 39 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 171 statements in 36 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -287,7 +287,7 @@ ALTER TABLE desk.guest
   ADD CONSTRAINT guest_phone_not_null NOT NULL phone NOT VALID;
 
 -- ── round trip 4 ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
@@ -367,7 +367,7 @@ SELECT cast(booking_channel_type_id AS TEXT), code
 FROM core.booking_channel_type;
 -- → 3 rows
 
--- ── round trip 7 · 3 statements pipelined ──
+-- ── round trip 7 · 4 statements pipelined ──
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1);
@@ -381,6 +381,12 @@ SELECT extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
+-- → 1 row
 
 -- ── round trip 8 · 12 statements pipelined ──
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_collation.collname, coll_ns.nspname AS coll_schema, type_ns.nspname AS type_schema

@@ -22,14 +22,15 @@ from pgdorm.migrate._exec._ledger_models import MigrationRecord
 from pgdorm.migrate._exec._ledger_queries import (
     _is_missing_ledger_error,
     find_already_applied_steps,
+    maybe_upgrade_ledger_on_42703,
 )
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     MigrationTablesArg,
     PlanRunContext,
+    apply_migration_role_delta,
     infer_target_schema,
     resolve_managed_schemas,
-    roles_from_ops,
 )
 from pgdorm.migrate._exec._runner import _run_compiled_plan
 from pgdorm.migrate._exec._tx_batch import _require_rw_pool, _validate_migration_entries
@@ -37,7 +38,14 @@ from pgdorm.migrate._exec._verify import (
     _unpack_tables_arg,
     enforce_closed_world_fks,
 )
-from pgdorm.migrate._plan import CreateSchema, CreateTable, DropSchema, Migration, compile_plan
+from pgdorm.migrate._plan import (
+    CreateRole,
+    CreateSchema,
+    CreateTable,
+    DropSchema,
+    Migration,
+    compile_plan,
+)
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
 from pgdorm.model import TableInfo
 from pgdorm.query import select
@@ -177,13 +185,24 @@ async def _verify_before_hash(
         )
 
 
-def _collect_chain_roles(migs: Sequence[Migration], t_roles: Sequence[object]) -> frozenset[str]:
-    found: set[str] = set()
-    for mig in migs:
-        found.update(roles_from_ops(mig.ops))
-    for r in t_roles:
-        found.add(r.name if isinstance(r, NamedProto) else str(r))
-    return frozenset(found)
+def _initial_active_roles(
+    migs: Sequence[Migration],
+    history: Sequence[MigrationRecord],
+    t_roles: Sequence[object],
+) -> frozenset[str]:
+    local_vers = {m.version for m in migs}
+    pre_chain = [
+        r
+        for r in history
+        if r.migration_status_type_id == int(MigrationStatusEnum.APPLIED)
+        and r.version not in local_vers
+        and r.managed_roles is not None
+    ]
+    if pre_chain:
+        return frozenset(pre_chain[-1].managed_roles or ())
+    created_in_chain = {op.name for m in migs for op in m.ops if isinstance(op, CreateRole)}
+    t_names = {r.name if isinstance(r, NamedProto) else str(r) for r in t_roles}
+    return frozenset(t_names - created_in_chain)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -192,7 +211,7 @@ class _UpgradeChainCtx:
     tbls: tuple[type, ...]
     explicit_schemas: tuple[str, ...]
     chain_managed: tuple[str, ...]
-    chain_roles: frozenset[str]
+    initial_roles: frozenset[str]
     type_tbls: tuple[type, ...]
     exp_exts: tuple[str, ...]
     pol: MigrationPolicy
@@ -207,15 +226,20 @@ async def _fetch_history_and_live_fks(
         .where(MigrationRecord.target_schema == prim)
         .order_by(MigrationRecord.migration_record_id)
     )
-    try:
-        async with pool.pipeline() as pipe:
-            h_hist = pipe.add(hist_q)
-            h_fks = pipe.add(build_cross_boundary_fk_select())
-        return list(h_hist.all()), parse_cross_boundary_fk_rows(h_fks.all(), managed_schemas)
-    except PostgresError as exc:
-        if not _is_missing_ledger_error(exc):
-            raise
-        return [], await find_live_cross_boundary_fks(pool, managed_schemas)
+    retried = False
+    while True:
+        try:
+            async with pool.pipeline() as pipe:
+                h_hist = pipe.add(hist_q)
+                h_fks = pipe.add(build_cross_boundary_fk_select())
+            return list(h_hist.all()), parse_cross_boundary_fk_rows(h_fks.all(), managed_schemas)
+        except PostgresError as exc:
+            if not retried and await maybe_upgrade_ledger_on_42703(pool, exc):
+                retried = True
+                continue
+            if not _is_missing_ledger_error(exc):
+                raise
+            return [], await find_live_cross_boundary_fks(pool, managed_schemas)
 
 
 def _check_prefetched_live_fks(
@@ -254,6 +278,8 @@ async def _apply_single_migration(
     chain: _UpgradeChainCtx,
     *,
     parent_version: str | None = None,
+    before_roles: frozenset[str],
+    after_roles: frozenset[str],
 ) -> MigrationRecord:
     plan = compile_plan(
         mig.ops, schema=chain.prim, version=mig.version, title=mig.title, online=chain.pol.online
@@ -281,7 +307,7 @@ async def _apply_single_migration(
             managed_schs=managed_schs,
             ignore_tables=chain.pol.ignore_tables,
             type_tbls=chain.type_tbls,
-            tracked_roles=chain.chain_roles,
+            tracked_roles=before_roles,
             exp_exts=chain.exp_exts,
         )
     return await _run_compiled_plan(
@@ -293,7 +319,8 @@ async def _apply_single_migration(
             parent_version=parent_version,
             after_hash_schemas=managed_schs,
             expected_after_hash=mig.after_snapshot_hash,
-            tracked_roles=chain.chain_roles,
+            tracked_roles=after_roles,
+            managed_roles=tuple(sorted(after_roles)),
             expected_extensions=chain.exp_exts,
             already_applied_steps=already,
             managed_schemas=managed_schs,
@@ -318,11 +345,13 @@ async def _apply_pending_chain(
         r.version for r in history if r.migration_status_type_id == int(MigrationStatusEnum.APPLIED)
     ]
     prev_parent: str | None = applied_vers[-1] if applied_vers else None
+    active_roles = chain.initial_roles
     applied_records: list[MigrationRecord] = []
     checked_live_fks = False
     for mig in migs:
         if eff_target is not None and mig.version > eff_target:
             break
+        before_roles, after_roles = apply_migration_role_delta(active_roles, mig.ops)
         if _check_applied_or_skip(
             mig,
             applied_by_ver=applied_by_ver,
@@ -331,13 +360,27 @@ async def _apply_pending_chain(
             local_versions=local_versions,
             verify_checksums=chain.pol.verify_checksums,
         ):
+            rec_existing = applied_by_ver.get(mig.version)
+            active_roles = (
+                frozenset(rec_existing.managed_roles)
+                if rec_existing is not None and rec_existing.managed_roles is not None
+                else after_roles
+            )
             continue
         if not checked_live_fks:
             _check_prefetched_live_fks(live_fks, chain.chain_managed)
             checked_live_fks = True
-        rec = await _apply_single_migration(pool, mig, chain, parent_version=prev_parent)
+        rec = await _apply_single_migration(
+            pool,
+            mig,
+            chain,
+            parent_version=prev_parent,
+            before_roles=before_roles,
+            after_roles=after_roles,
+        )
         applied_records.append(rec)
         prev_parent = rec.version
+        active_roles = after_roles
     return applied_records
 
 
@@ -385,7 +428,7 @@ async def upgrade_schema(
         tbls=tbls,
         explicit_schemas=explicit_schemas,
         chain_managed=chain_managed,
-        chain_roles=_collect_chain_roles(migs, t_roles),
+        initial_roles=_initial_active_roles(migs, history, t_roles),
         type_tbls=tuple(
             t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table
         ),

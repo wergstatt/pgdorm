@@ -1,5 +1,7 @@
 """Live PostgreSQL 19 integration tests for declarative RBAC & RLS migrations."""
 
+import importlib
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -9,6 +11,7 @@ import pgdorm.migrate as pgdm
 from pgdorm.enums import DefaultPrivilegeObject, Privilege
 from pgdorm.runtime import Connection
 from pgdorm.testing import TestDB
+from tests.integration.migrations.schema import V2, Account, AuditLog
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
     Document,
@@ -377,3 +380,212 @@ async def test_introspect_missing_roles_and_consecutive_create_role_ops_live(
 
     created = await pgdm.introspect_schema(pg_db, "public", roles=(role_a.name, role_b.name))
     assert {r.name for r in created.roles} == {role_a.name, role_b.name}
+
+
+async def test_removed_role_versioned_migrations_and_unrelated_column_change_live(
+    pg_db: TestDB,
+    tmp_path: Path,
+) -> None:
+    """Removing a role in versioned migrations revokes privs, fixes drift, and unblocks chains."""
+    assert pg_db.schema is not None
+    schema = pg_db.schema
+    suffix = uuid4().hex[:8]
+    rw_name = f"rm_rw_{suffix}"
+    ro_name = f"rm_ro_{suffix}"
+    dba_name = f"rm_dba_{suffix}"
+
+    def _tbl_role(name: str, tbl: type[pgd.Table]) -> pgd.Role:
+        return pgd.Role(
+            name,
+            grants=(
+                pgd.Grant.schema(schema, include_sequences=False),
+                pgd.Grant.table(tbl, privileges=(Privilege.SELECT,)),
+            ),
+        )
+
+    # Create an unrelated DBA role outside pgdorm management; it must never be touched.
+    await pgdm.apply_ddl(pg_db, pgdm.CreateRole(name=dba_name))
+
+    reg_before = pgd.Registry(
+        Account, roles=(_tbl_role(rw_name, Account), _tbl_role(ro_name, Account))
+    )
+    app_before = pgdm.MigrationApp(reg_before, schema=schema, schemas=(schema,))
+    plan1 = await app_before.plan(pg_db, title="init_roles")
+    m1_dir = tmp_path / "migs"
+    m1_dir.mkdir()
+    (m1_dir / f"{plan1.slug}.py").write_text(pgdm.render_python_migration(plan1), encoding="utf-8")
+    migs1 = pgdm.discover_migrations(m1_dir)
+    applied1 = await app_before.upgrade(pg_db, migrations=migs1)
+    assert len(applied1) == 1
+    assert applied1[0].managed_roles == sorted([rw_name, ro_name])
+
+    # Grant manual SELECT to unmanaged DBA role AFTER initial upgrade.
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.GrantTable(
+            table="account", schema=schema, role=dba_name, privileges=(Privilege.SELECT,)
+        ),
+    )
+
+    # Remove rw_name AND make an unrelated column change (Account -> V2.Account).
+    reg_after = pgd.Registry(V2.Account, roles=(_tbl_role(ro_name, V2.Account),))
+    app_after = pgdm.MigrationApp(
+        reg_after, schema=schema, schemas=(schema,), migrations_dir=m1_dir
+    )
+
+    # Drift in a fresh process (cleared in-memory snapshot cache) AND same process reports
+    # leftover privileges on rw_name without saying "Missing role".
+    same_proc_drift = await app_after.check_drift(pg_db)
+    assert not same_proc_drift.in_sync
+    assert any(rw_name in it.detail and "SELECT" in it.detail for it in same_proc_drift.items)
+    assert not any("Missing role" in it.detail for it in same_proc_drift.items)
+
+    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
+    new_proc_drift = await app_after.check_drift(pg_db)
+    assert not new_proc_drift.in_sync
+    assert any(rw_name in it.detail and "SELECT" in it.detail for it in new_proc_drift.items)
+    assert any(rw_name in it.detail and "USAGE" in it.detail for it in new_proc_drift.items)
+    assert not any("Missing role" in it.detail for it in new_proc_drift.items)
+    assert not any(dba_name in it.detail for it in new_proc_drift.items)
+
+    # Plan/render M2: contains AddColumn, RevokeTable, RevokeSchema, UnmanageRole; no DROP ROLE.
+    plan2 = await app_after.plan(pg_db, title="remove_rw_and_add_col")
+    op_kinds2 = [op.op_kind for op in plan2.ops]
+    assert "add_column" in op_kinds2
+    assert "revoke_table" in op_kinds2
+    assert "revoke_schema" in op_kinds2
+    assert op_kinds2[-1] == "unmanage_role"
+    assert all("DROP ROLE" not in (s.sql or "").upper() for s in plan2.steps)
+    assert plan2.has_breaking
+
+    (m1_dir / f"{plan2.slug}.py").write_text(pgdm.render_python_migration(plan2), encoding="utf-8")
+    migs2 = pgdm.discover_migrations(m1_dir)
+    pgdm.verify_migration_chain(migs2)
+
+    # Default policy blocks revoking privileges as breaking.
+    with pytest.raises(pgdm.UnsafeMigrationError):
+        await app_after.upgrade(pg_db, migrations=migs2)
+
+    applied2 = await app_after.upgrade(
+        pg_db, migrations=migs2, policy=pgdm.MigrationPolicy(allow_breaking=True)
+    )
+    assert len(applied2) == 1
+    assert applied2[0].managed_roles == [ro_name]
+
+    # Drift in a fresh process is now 100% in sync; rw_name still exists with 0 grants;
+    # unmanaged DBA role kept its manual grant untouched.
+    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
+    assert (await app_after.check_drift(pg_db)).in_sync
+    live_roles = await pgdm.introspect_schema(pg_db, schema, roles=(rw_name, ro_name, dba_name))
+    assert {r.name for r in live_roles.roles} == {rw_name, ro_name, dba_name}
+    assert all(g.role != rw_name for g in live_roles.grants)
+    assert any(g.role == dba_name and g.table == "account" for g in live_roles.grants)
+
+    # Follow-up unrelated migration (M3: add AuditLog) renders & upgrades cleanly.
+    reg_v3 = pgd.Registry(V2.Account, AuditLog, roles=(_tbl_role(ro_name, V2.Account),))
+    app_v3 = pgdm.MigrationApp(reg_v3, schema=schema, schemas=(schema,), migrations_dir=m1_dir)
+    plan3 = await app_v3.plan(pg_db, title="add_audit_log")
+    assert [op.op_kind for op in plan3.ops] == ["create_table"]
+    (m1_dir / f"{plan3.slug}.py").write_text(pgdm.render_python_migration(plan3), encoding="utf-8")
+    migs3 = pgdm.discover_migrations(m1_dir)
+    pgdm.verify_migration_chain(migs3)
+    applied3 = await app_v3.upgrade(pg_db, migrations=migs3)
+    assert len(applied3) == 1
+    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
+    assert (await app_v3.check_drift(pg_db)).in_sync
+
+    # Re-adding the previously unmanaged role (M4) works cleanly (idempotent CreateRole).
+    reg_v4 = pgd.Registry(
+        V2.Account,
+        AuditLog,
+        roles=(_tbl_role(ro_name, V2.Account), _tbl_role(rw_name, V2.Account)),
+    )
+    app_v4 = pgdm.MigrationApp(reg_v4, schema=schema, schemas=(schema,), migrations_dir=m1_dir)
+    plan4 = await app_v4.plan(pg_db, title="readd_rw_role")
+    (m1_dir / f"{plan4.slug}.py").write_text(pgdm.render_python_migration(plan4), encoding="utf-8")
+    migs4 = pgdm.discover_migrations(m1_dir)
+    pgdm.verify_migration_chain(migs4)
+    applied4 = await app_v4.upgrade(pg_db, migrations=migs4)
+    assert len(applied4) == 1
+    assert applied4[0].managed_roles == sorted([ro_name, rw_name])
+    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
+    assert (await app_v4.check_drift(pg_db)).in_sync
+
+
+async def test_removed_role_sync_schema_and_removing_last_role_live(pg_db: TestDB) -> None:
+    """`sync_schema()` tracks managed roles in `_pgdm` and handles removing one or all roles."""
+    assert pg_db.schema is not None
+    schema = pg_db.schema
+    suffix = uuid4().hex[:8]
+    rw_name = f"sync_rw_{suffix}"
+    ro_name = f"sync_ro_{suffix}"
+
+    rw = pgd.Role(
+        rw_name,
+        grants=(
+            pgd.Grant.schema(schema, include_sequences=False),
+            pgd.Grant.table(Account, privileges=(Privilege.SELECT,)),
+        ),
+    )
+    ro = pgd.Role(
+        ro_name,
+        grants=(
+            pgd.Grant.schema(schema, include_sequences=False),
+            pgd.Grant.table(Account, privileges=(Privilege.SELECT,)),
+        ),
+    )
+
+    rec1 = await pgdm.sync_schema(
+        pg_db, pgd.Registry(Account, roles=(rw, ro)), schema=schema, title="sync_both"
+    )
+    assert rec1 is not None
+    assert rec1.managed_roles == sorted([rw_name, ro_name])
+
+    # Remove rw_name AND add column via V2.Account: drift flags rw_name privileges (not missing).
+    ro_v2 = pgd.Role(
+        ro_name,
+        grants=(
+            pgd.Grant.schema(schema, include_sequences=False),
+            pgd.Grant.table(V2.Account, privileges=(Privilege.SELECT,)),
+        ),
+    )
+    reg_one = pgd.Registry(V2.Account, roles=(ro_v2,))
+    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
+    drift_before = await pgdm.check_drift(pg_db, tables=reg_one, schema=schema)
+    assert not drift_before.in_sync
+    assert any(rw_name in it.detail and "SELECT" in it.detail for it in drift_before.items)
+    assert not any("Missing role" in it.detail for it in drift_before.items)
+
+    with pytest.raises(pgdm.UnsafeMigrationError):
+        await pgdm.sync_schema(pg_db, reg_one, schema=schema, title="blocked_remove_rw")
+
+    rec2 = await pgdm.sync_schema(
+        pg_db,
+        reg_one,
+        schema=schema,
+        title="remove_rw_sync",
+        policy=pgdm.MigrationPolicy(allow_breaking=True),
+    )
+    assert rec2 is not None
+    assert rec2.managed_roles == [ro_name]
+    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
+    assert (await pgdm.check_drift(pg_db, tables=reg_one, schema=schema)).in_sync
+    assert await pgdm.sync_schema(pg_db, reg_one, schema=schema, title="noop") is None
+
+    # Remove the LAST role -> managed_roles becomes [] (empty non-NULL) and drift stays clean.
+    reg_none = pgd.Registry(V2.Account)
+    rec3 = await pgdm.sync_schema(
+        pg_db,
+        reg_none,
+        schema=schema,
+        title="remove_last_role",
+        policy=pgdm.MigrationPolicy(allow_breaking=True),
+    )
+    assert rec3 is not None
+    assert rec3.managed_roles == []
+    importlib.import_module("pgdorm.migrate._exec._ledger_queries")._RECORDED_SNAPSHOTS.clear()
+    assert (await pgdm.check_drift(pg_db, tables=reg_none, schema=schema)).in_sync
+    assert (await pgdm.plan_migration(pg_db, reg_none, schema=schema)).is_empty
+    live_after = await pgdm.introspect_schema(pg_db, schema, roles=(rw_name, ro_name))
+    assert {r.name for r in live_after.roles} == {rw_name, ro_name}
+    assert live_after.grants == ()

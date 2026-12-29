@@ -49,6 +49,14 @@ from pgdorm.migrate._plan._ops_ext_coll import CreateExtension
 from pgdorm.migrate._plan._ops_index import DropIndex
 from pgdorm.migrate._plan._ops_maint import SetComment
 from pgdorm.migrate._plan._ops_policy import CreatePolicy, EnableRls
+from pgdorm.migrate._plan._ops_rbac import (
+    AlterDefaultPrivileges,
+    CreateRole,
+    GrantRole,
+    GrantSchema,
+    UnmanageRole,
+)
+from pgdorm.migrate._plan._ops_rbac_grants import GrantSchemaSequences, GrantTable
 from pgdorm.migrate._plan._ops_table import (
     AlterTableStorageParams,
     CreateSchema,
@@ -564,23 +572,50 @@ def _drift_table_label(op: PlanOp, ambiguous_names: set[str]) -> str:
     return raw_tbl if bare in ambiguous_names else bare
 
 
+def _format_leftover_role_priv(op: PlanOp, recorded_roles: set[str]) -> str | None:
+    msg: str | None = None
+    if isinstance(op, GrantRole):
+        if op.role not in recorded_roles or op.grantee not in recorded_roles:
+            msg = f"Role '{op.grantee}' still has membership in role '{op.role}'"
+    elif isinstance(op, GrantSchema) and op.role not in recorded_roles:
+        privs = ", ".join(p.value for p in op.privileges)
+        msg = f"Role '{op.role}' still has {privs} on schema '{op.schema}'"
+    elif isinstance(op, GrantTable) and op.role not in recorded_roles:
+        privs = ", ".join(p.value for p in op.privileges)
+        cols = f" ({', '.join(op.columns)})" if op.columns else ""
+        msg = f"Role '{op.role}' still has {privs}{cols} on table '{op.table}'"
+    elif isinstance(op, GrantSchemaSequences) and op.role not in recorded_roles:
+        privs = ", ".join(p.value for p in op.privileges)
+        msg = f"Role '{op.role}' still has {privs} on sequences in schema '{op.schema}'"
+    elif isinstance(op, AlterDefaultPrivileges) and not op.revoke and op.role not in recorded_roles:
+        privs = ", ".join(p.value for p in op.privileges)
+        msg = (
+            f"Role '{op.role}' still has default {privs} on {op.object_kind.value.lower()} "
+            f"in schema '{op.schema}'"
+        )
+    return msg
+
+
 def _op_to_drift_item(
     op: PlanOp,
     invalid_set: set[tuple[str, str]],
     ambiguous_names: set[str],
+    recorded_roles: set[str],
 ) -> DriftItem | None:
-    if isinstance(op, CreateExtension):
+    if isinstance(op, (CreateExtension, CreateRole, UnmanageRole)):
         return None
     if isinstance(op, DropIndex):
         bare = op.table.split(".", 1)[-1]
         if (op.table, op.name) in invalid_set or (bare, op.name) in invalid_set:
             return None
     tbl_label = _drift_table_label(op, ambiguous_names)
-    detail = (
-        f"TypeTable '{tbl_label}' has all rows missing"
-        if isinstance(op, SyncTypeTable) and not op.seeds
-        else repr(op)
-    )
+    leftover = _format_leftover_role_priv(op, recorded_roles)
+    if leftover is not None:
+        detail = leftover
+    elif isinstance(op, SyncTypeTable) and not op.seeds:
+        detail = f"TypeTable '{tbl_label}' has all rows missing"
+    else:
+        detail = repr(op)
     op_sch = op.schema if isinstance(op, HasSchemaAttr) and isinstance(op.schema, str) else None
     return DriftItem(kind=op.op_kind, table=tbl_label, detail=detail, schema=op_sch)
 
@@ -596,9 +631,10 @@ def detect_drift(
     ops = diff_snapshots(eff_recorded, live)
     invalid_set = set(live.invalid_indexes)
     ambiguous_names = _ambiguous_table_names(recorded, live)
+    recorded_roles = {r.name for r in eff_recorded.roles}
     items = _missing_baseline_drift_items(recorded, live, ambiguous_names)
     for op in ops:
-        item = _op_to_drift_item(op, invalid_set, ambiguous_names)
+        item = _op_to_drift_item(op, invalid_set, ambiguous_names, recorded_roles)
         if item is not None:
             items.append(item)
     return DriftReport(

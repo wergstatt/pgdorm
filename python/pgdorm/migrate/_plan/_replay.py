@@ -31,6 +31,7 @@ from pgdorm.migrate._plan._ops_rbac import (
     GrantSchema,
     RevokeRole,
     RevokeSchema,
+    UnmanageRole,
 )
 from pgdorm.migrate._plan._ops_rbac_grants import (
     GrantSchemaSequences,
@@ -204,6 +205,11 @@ class _ReplayState:
     def _apply_create_role(self, op: CreateRole) -> None:
         self.roles.setdefault(op.name, set())
 
+    def _apply_unmanage_role(self, op: UnmanageRole) -> None:
+        self.roles.pop(op.name, None)
+        for members in self.roles.values():
+            members.discard(op.name)
+
     def _apply_grant_role(self, op: GrantRole) -> None:
         self.roles.setdefault(op.role, set()).add(op.grantee)
 
@@ -343,6 +349,7 @@ _STATE_APPLIERS: dict[type[PlanOp], Callable[..., None]] = {
     RenameTable: _ReplayState._apply_rename_table,
     RenameColumn: _ReplayState._apply_rename_column,
     CreateRole: _ReplayState._apply_create_role,
+    UnmanageRole: _ReplayState._apply_unmanage_role,
     GrantRole: _ReplayState._apply_grant_role,
     RevokeRole: _ReplayState._apply_revoke_role,
     GrantSchema: _ReplayState._apply_grant_schema,

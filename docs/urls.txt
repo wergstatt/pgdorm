@@ -1187,6 +1187,7 @@
 /reference/migrations-ops/#createrole
 /reference/migrations-ops/#grantrole
 /reference/migrations-ops/#revokerole
+/reference/migrations-ops/#unmanagerole
 /reference/migrations-ops/#grantschema
 /reference/migrations-ops/#revokeschema
 /reference/migrations-ops/#granttable

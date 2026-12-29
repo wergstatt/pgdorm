@@ -8,10 +8,19 @@ from pgdorm.migrate._catalog._errors import HistoryDivergenceError as HistoryDiv
 from pgdorm.migrate._catalog._errors import MigrationError as MigrationError
 from pgdorm.migrate._catalog._errors import MigrationLockError as MigrationLockError
 from pgdorm.migrate._catalog._from_pg import (
+    Pass1Catalog as Pass1Catalog,
+)
+from pgdorm.migrate._catalog._from_pg import (
     build_cross_boundary_fk_select as build_cross_boundary_fk_select,
 )
 from pgdorm.migrate._catalog._from_pg import (
+    enqueue_pass1_catalog as enqueue_pass1_catalog,
+)
+from pgdorm.migrate._catalog._from_pg import (
     find_live_cross_boundary_fks as find_live_cross_boundary_fks,
+)
+from pgdorm.migrate._catalog._from_pg import (
+    finish_introspect_pass2 as finish_introspect_pass2,
 )
 from pgdorm.migrate._catalog._from_pg import introspect_schemas as introspect_schemas
 from pgdorm.migrate._catalog._from_pg import (

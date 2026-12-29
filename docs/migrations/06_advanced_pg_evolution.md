@@ -165,10 +165,10 @@ async def extensions_explicit_and_inferred(pool: pgd.Pool) -> None:
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 265 statements in 55 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 267 statements in 53 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ── round trip 1 · 3 statements pipelined ──
+-- ── round trip 1 · 5 statements pipelined ──
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1);
@@ -180,6 +180,16 @@ SELECT extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
 
 -- ── round trip 2 · 14 statements pipelined ──
 BEGIN;
@@ -257,19 +267,7 @@ WHERE tbl_rel.relpersistence = $1 AND tbl_rel.relname = ANY($2);
 -- → 4 rows
 COMMIT;
 
--- ── round trip 3 · 2 statements pipelined ──
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
-FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3;
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
-FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3;
-
--- ── round trip 4 · 3 statements pipelined ──
+-- ── round trip 3 · 3 statements pipelined ──
 UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
@@ -279,15 +277,15 @@ SET
   error_detail = $5
 WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
 RETURNING backend_pid;
-INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, pg_backend_pid(), $13, $14, $15)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail;
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, pg_backend_pid(), $14, $15, $16)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6);
 -- → 1 affected
 
--- ── round trip 5 · 26 statements pipelined ──
+-- ── round trip 4 · 26 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(hashtext($7)), pg_advisory_xact_lock(hashtext($8)), pg_advisory_xact_lock(hashtext($9));
 -- → 1 row
@@ -433,7 +431,7 @@ ORDER BY u.ord;
 -- → 21 affected
 COMMIT;
 
--- … 217 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 219 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>

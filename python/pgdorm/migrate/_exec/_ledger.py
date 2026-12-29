@@ -2,15 +2,19 @@
 
 import os
 import socket
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Protocol, runtime_checkable
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
+    HasEngineProto,
     HistoryDivergenceError,
     MigrationLockError,
     MigrationPlan,
+    snapshot_from_tables,
 )
 from pgdorm.migrate._exec._ledger_models import (
     PGDORM_LEDGER_TABLES,
@@ -19,26 +23,73 @@ from pgdorm.migrate._exec._ledger_models import (
     MigrationRecord,
     MigrationStatusType,
 )
-from pgdorm.migrate._exec._ledger_queries import (
-    _BOOTSTRAPPED_POOLS,
-    _is_missing_ledger_error,
-    _pool_token,
-    maybe_cancel_reclaimed,
-)
 from pgdorm.migrate.enums import (
     MigrationEventTypeEnum,
     MigrationModeEnum,
     MigrationStatusEnum,
 )
-from pgdorm.model import TypeTable, func
+from pgdorm.model import Int4, TypeTable, cast, func, lit
 from pgdorm.query import CompiledQuery, Insert, Returning, insert, select, select_expr, update
 from pgdorm.query._internal import CompiledDdl, compile_type_table_seed
-from pgdorm.runtime import Pool, PostgresError, ReadPool
+from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
-_LEDGER_LAYOUT_VERSION = 5
+_LEDGER_LAYOUT_VERSION = 6
 _LEDGER_FINGERPRINT_CACHE: UUID | None = None
 _RECLAIM_DETAIL = "Migration lease expired and was reclaimed"
 _BOOTSTRAP_LOCK_KEY = "pgdorm:_pgdm_bootstrap"
+_MISSING_LEDGER_SQLSTATES: frozenset[str] = frozenset({"42P01", "3F000"})
+_OUTDATED_LEDGER_SQLSTATE = "42703"
+_BOOTSTRAPPED_POOLS: set[tuple[int, str]] = set()
+
+
+@runtime_checkable
+class _HasDsn(Protocol):
+    @property
+    def dsn(self) -> str: ...
+
+
+def _pool_token(pool: object) -> tuple[int, str]:
+    eng = pool._engine if isinstance(pool, HasEngineProto) else pool
+    dsn = (
+        pool.dsn
+        if isinstance(pool, _HasDsn) and pool.dsn
+        else (eng.dsn if isinstance(eng, _HasDsn) and eng.dsn else "")
+    )
+    return (id(eng), dsn)
+
+
+def _is_missing_ledger_error(exc: Exception) -> bool:
+    return sqlstate_of(exc) in _MISSING_LEDGER_SQLSTATES
+
+
+def _is_missing_or_outdated_ledger_error(exc: Exception) -> bool:
+    code = sqlstate_of(exc)
+    return code in _MISSING_LEDGER_SQLSTATES or code == _OUTDATED_LEDGER_SQLSTATE
+
+
+async def cancel_stale_backends(pool: Pool, pids: Sequence[int]) -> None:
+    """Cancel PostgreSQL backends that held expired migration leases (excluding own PID)."""
+    unique_pids = tuple(dict.fromkeys(pids))
+    async with pool.transaction() as tx:
+        my_pid = int(await tx.scalar(select_expr(func("pg_backend_pid", returns=int))))
+        targets = [pid for pid in unique_pids if pid != my_pid]
+        if targets:
+            async with tx.pipeline(commit=True) as pipe:
+                for pid in targets:
+                    pipe.add(
+                        select_expr(
+                            func("pg_cancel_backend", cast(lit(pid), Int4))
+                        ).allow_unprobeable(
+                            reason="cancel stale backend after reclaiming expired migration lease"
+                        )
+                    )
+
+
+async def maybe_cancel_reclaimed(pool: Pool, rows: Sequence[Sequence[object]]) -> None:
+    """Cancel any non-null backend PIDs returned from an expired-lease reclaim update."""
+    reclaimed = [r[0] for r in rows if isinstance(r[0], int)]
+    if reclaimed:
+        await cancel_stale_backends(pool, reclaimed)
 
 
 def default_runner_id() -> str:
@@ -49,8 +100,6 @@ def default_runner_id() -> str:
 def _ledger_fingerprint() -> UUID:
     global _LEDGER_FINGERPRINT_CACHE  # noqa: PLW0603
     if _LEDGER_FINGERPRINT_CACHE is None:
-        from pgdorm.migrate._catalog import snapshot_from_tables  # noqa: PLC0415
-
         snap = snapshot_from_tables(*PGDORM_LEDGER_TABLES, schema=PGDORM_SCHEMA)
         _LEDGER_FINGERPRINT_CACHE = uuid5(
             NAMESPACE_URL, f"pgdorm:ledger:v{_LEDGER_LAYOUT_VERSION}:{snap.canonical_hash()}"
@@ -58,7 +107,7 @@ def _ledger_fingerprint() -> UUID:
     return _LEDGER_FINGERPRINT_CACHE
 
 
-async def _read_layout_fingerprint(conn: Pool | ReadPool) -> UUID | None:
+async def _read_layout_state(conn: Pool | ReadPool) -> tuple[UUID | None, bool]:
     try:
         row = await conn.one_or_none(
             select(LedgerLayout)
@@ -66,10 +115,35 @@ async def _read_layout_fingerprint(conn: Pool | ReadPool) -> UUID | None:
             .limit(1, allow_unordered=True, reason="single-row ledger layout metadata table")
         )
     except Exception as exc:
-        if _is_missing_ledger_error(exc):
-            return None
+        code = sqlstate_of(exc)
+        if code in ("3F000", "42P01"):
+            return None, False
+        if code == "42703":
+            return None, True
         raise
-    return row[0] if row is not None else None
+    return (row[0], True) if row is not None else (None, True)
+
+
+async def _read_layout_fingerprint(conn: Pool | ReadPool) -> UUID | None:
+    fp, _ = await _read_layout_state(conn)
+    return fp
+
+
+def _build_ledger_upgrade_column_ddls() -> list[CompiledQuery]:
+    snap = snapshot_from_tables(*PGDORM_LEDGER_TABLES, schema=PGDORM_SCHEMA)
+    out: list[CompiledQuery] = []
+    for tbl_snap in snap.tables.values():
+        for c in tbl_snap.columns:
+            if c.nullable and not c.primary_key:
+                default_part = f" DEFAULT {c.default_sql}" if c.default_sql is not None else ""
+                ddl = CompiledDdl.add_column(
+                    PGDORM_SCHEMA,
+                    tbl_snap.name,
+                    f"{c.name} {c.pg_type}{default_part}",
+                    if_not_exists=True,
+                )
+                out.append(CompiledQuery(sql=ddl.sql, params=(), op_tag="ddl", cacheable=False))
+    return out
 
 
 async def ensure_pgdorm_schema(pool: Pool) -> None:
@@ -79,7 +153,8 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
         return
 
     expected_fp = _ledger_fingerprint()
-    if await _read_layout_fingerprint(pool) == expected_fp:
+    existing_fp, schema_exists = await _read_layout_state(pool)
+    if existing_fp == expected_fp:
         _BOOTSTRAPPED_POOLS.add(tok)
         return
 
@@ -100,6 +175,8 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
             seed_queries.append(
                 CompiledQuery(sql=seed_sql, params=seed_params, op_tag="ddl", cacheable=False)
             )
+    if schema_exists:
+        ddl_queries.extend(_build_ledger_upgrade_column_ddls())
     layout_stmt = (
         insert(LedgerLayout)
         .values(
@@ -166,10 +243,11 @@ def _start_event_insert(start_detail: str | None) -> Insert[MigrationEventRecord
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LeaseOptions:
-    """Optional lease TTL, managed schemas, and owner tag for `acquire_running`."""
+    """Optional lease TTL, managed schemas/roles, and owner tag for `acquire_running`."""
 
     lease_seconds: int = 300
     managed_schemas: tuple[str, ...] = ()
+    managed_roles: tuple[str, ...] | None = None
     locked_by: str | None = None
 
 
@@ -217,7 +295,7 @@ async def check_no_active_running(
             active = h_active.one_or_none()
             applied = h_applied.one_or_none() if h_applied is not None else None
         except Exception as exc:
-            if attempt == 0 and _is_missing_ledger_error(exc):
+            if attempt == 0 and _is_missing_or_outdated_ledger_error(exc):
                 attempt += 1
                 _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
                 await ensure_pgdorm_schema(pool)
@@ -329,6 +407,7 @@ def _running_record_insert(
             migration_status_type_id=int(MigrationStatusEnum.RUNNING),
             checksum=plan.checksum,
             managed_schemas=list(opts.managed_schemas) if opts.managed_schemas else None,
+            managed_roles=list(opts.managed_roles) if opts.managed_roles is not None else None,
             before_snapshot_hash=plan.before_snapshot_hash,
             after_snapshot_hash=plan.after_snapshot_hash,
             locked_by=owner,
@@ -388,7 +467,7 @@ async def acquire_running(
                 start_detail=start_detail,
             )
         except Exception as exc:
-            if attempt == 0 and _is_missing_ledger_error(exc):
+            if attempt == 0 and _is_missing_or_outdated_ledger_error(exc):
                 attempt += 1
                 _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
                 await ensure_pgdorm_schema(pool)

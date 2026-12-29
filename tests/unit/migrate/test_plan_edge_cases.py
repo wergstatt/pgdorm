@@ -464,35 +464,47 @@ async def test_exec_batch_non_tx_runner_tx_batch_upgrade_and_verify_guards(
 
     drift_calls: list[str] = []
 
-    async def _fake_latest(*_a: object, **_kw: object) -> tuple[object, None]:
-        return SimpleNamespace(version="v1", after_snapshot_hash="hash_a"), None
-
     async def _fake_drift(*_a: object, **_kw: object) -> object:
         drift_calls.append("called")
         return SimpleNamespace(drift_summary="drifted")
 
-    monkeypatch.setattr(runner_mod, "latest_applied_and_failed", _fake_latest)
     monkeypatch.setattr(runner_mod, "check_drift", _fake_drift)
+    latest_v1 = cast(Any, SimpleNamespace(version="v1", after_snapshot_hash="hash_a"))
     p_mis, p_none = (
         SimpleNamespace(schema="core", before_snapshot_hash="hash_b", ops=()),
         SimpleNamespace(schema="core", before_snapshot_hash=None, ops=()),
     )
     assert (
         await runner_mod._check_sync_drift(
-            cast(Any, object()), (), cast(Any, p_mis), pgdm.MigrationPolicy(allow_drift=True)
+            cast(Any, object()),
+            (),
+            cast(Any, p_mis),
+            pgdm.MigrationPolicy(allow_drift=True),
+            latest=latest_v1,
+            failed_rec=None,
         )
         == "v1"
     )
     assert (
         await runner_mod._check_sync_drift(
-            cast(Any, object()), (), cast(Any, p_none), pgdm.MigrationPolicy(allow_drift=False)
+            cast(Any, object()),
+            (),
+            cast(Any, p_none),
+            pgdm.MigrationPolicy(allow_drift=False),
+            latest=latest_v1,
+            failed_rec=None,
         )
         == "v1"
     )
     assert drift_calls == []
     with pytest.raises(pgdm.DriftError):
         await runner_mod._check_sync_drift(
-            cast(Any, object()), (), cast(Any, p_mis), pgdm.MigrationPolicy(allow_drift=False)
+            cast(Any, object()),
+            (),
+            cast(Any, p_mis),
+            pgdm.MigrationPolicy(allow_drift=False),
+            latest=latest_v1,
+            failed_rec=None,
         )
     assert drift_calls == ["called"]
 

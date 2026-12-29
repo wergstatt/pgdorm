@@ -1,6 +1,8 @@
 """Table-driven mutation-hardening contracts for RBAC ops and offline snapshot replay."""
 
+import importlib
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -19,6 +21,7 @@ from tests.test_support.plan_builders import (
     hz_tuples,
     replay_ops,
 )
+from tests.test_support.rbac_fixtures import Workspace
 
 pytestmark = pytest.mark.unit
 
@@ -458,3 +461,114 @@ def test_replay_rls_sync_type_table_and_rbac_all_expansion() -> None:
         Privilege.UPDATE,
         Privilege.USAGE,
     )
+
+
+def test_removed_role_drift_formatting_format_plan_and_chain_helpers(tmp_path: Path) -> None:
+    fmt_mod = importlib.import_module("pgdorm.migrate._cli._format")
+    pol_mod = importlib.import_module("pgdorm.migrate._exec._policy")
+    ver_mod = importlib.import_module("pgdorm.migrate._exec._verify")
+
+    # 1. format_plan displays metadata-only UnmanageRole plans cleanly
+    meta_plan = pgdm.compile_plan(
+        (pgdm.UnmanageRole(name="old_role"),), schema="workspace", title="drop_tracking"
+    )
+    rendered_text = fmt_mod.format_plan(meta_plan)
+    assert "(metadata)" in rendered_text
+    assert "UnmanageRole" in rendered_text
+
+    # 2. detect_drift formats leftover role membership, sequence grants, and default privileges
+    recorded = pgdm.SchemaSnapshot(
+        schema="workspace",
+        roles=(pgdm.RoleSnapshot(name="kept_role"),),
+    )
+    live_extra = pgdm.SchemaSnapshot(
+        schema="workspace",
+        roles=(
+            pgdm.RoleSnapshot(name="kept_role", members=("old_role",)),
+            pgdm.RoleSnapshot(name="old_role"),
+        ),
+        grants=(
+            pgdm.GrantSnapshot(
+                role="old_role",
+                target_kind=GrantTargetKind.SEQUENCES,
+                schema="workspace",
+                privileges=(Privilege.USAGE,),
+            ),
+            pgdm.GrantSnapshot(
+                role="old_role",
+                target_kind=GrantTargetKind.DEFAULT_TABLES,
+                schema="workspace",
+                privileges=(Privilege.SELECT,),
+            ),
+        ),
+    )
+    drift = pgdm.detect_drift(recorded, live_extra)
+    details = [it.detail for it in drift.items]
+    assert any("old_role" in d and "membership" in d for d in details)
+    assert any("old_role" in d and "sequences" in d for d in details)
+    assert any("old_role" in d and "default SELECT" in d for d in details)
+    # Kept role membership change (both roles still recorded) uses repr(op)
+    live_kept_mem = pgdm.SchemaSnapshot(
+        schema="workspace",
+        roles=(
+            pgdm.RoleSnapshot(name="kept_role", members=("kept_b",)),
+            pgdm.RoleSnapshot(name="kept_b"),
+        ),
+    )
+    rec_both = pgdm.SchemaSnapshot(
+        schema="workspace",
+        roles=(pgdm.RoleSnapshot(name="kept_role"), pgdm.RoleSnapshot(name="kept_b")),
+    )
+    kept_drift = pgdm.detect_drift(rec_both, live_kept_mem)
+    assert any("GrantRole(" in it.detail for it in kept_drift.items)
+
+    # 3. active_roles_from_migrations, _resolve_applied_prev_roles, _plan_tracked_roles,
+    #    _has_role_privileges_or_members, _strip_removed_roles, and _resolve_plan_migrations
+    m1 = pgdm.Migration(
+        version="20260701_aaaaaa",
+        title="m1",
+        ops=(pgdm.CreateRole(name="r1"), pgdm.CreateRole(name="r2")),
+    )
+    m2 = pgdm.Migration(
+        version="20260702_bbbbbb",
+        title="m2",
+        ops=(pgdm.UnmanageRole(name="r2"),),
+    )
+    assert pol_mod.active_roles_from_migrations((m1, m2)) == frozenset({"r1"})
+    assert pol_mod.active_roles_from_migrations((m1, m2), through_version=m1.version) == frozenset(
+        {"r1", "r2"}
+    )
+
+    legacy_rec = pgdm.MigrationRecord(
+        migration_record_id=1,
+        target_schema="workspace",
+        version=m1.version,
+        title="m1",
+        migration_mode_type_id=pgdm.MigrationMode.VERSIONED,
+        migration_status_type_id=pgdm.MigrationStatus.APPLIED,
+        checksum=m1.checksum,
+        managed_roles=None,
+    )
+    assert ver_mod._resolve_applied_prev_roles(legacy_rec, (m1, m2)) == frozenset({"r1", "r2"})
+    assert ver_mod._plan_tracked_roles(legacy_rec, frozenset({"r1"}), (m1, m2)) == frozenset(
+        {"r1", "r2"}
+    )
+    assert ver_mod._plan_tracked_roles(legacy_rec, frozenset({"r1"}), ()) == frozenset({"r1"})
+
+    mem_only_live = pgdm.SchemaSnapshot(
+        schema="workspace",
+        roles=(pgdm.RoleSnapshot(name="kept_role", members=("old_role",)),),
+    )
+    assert ver_mod._has_role_privileges_or_members(mem_only_live, frozenset({"old_role"}))
+    assert not ver_mod._has_role_privileges_or_members(mem_only_live, frozenset({"other"}))
+    assert ver_mod._strip_removed_roles(mem_only_live, frozenset()) is mem_only_live
+    stripped = ver_mod._strip_removed_roles(live_extra, frozenset({"old_role"}))
+    assert [r.name for r in stripped.roles] == ["kept_role"]
+    assert stripped.roles[0].members == ()
+    assert stripped.grants == ()
+
+    m_dir = tmp_path / "migs"
+    m_dir.mkdir()
+    app = pgdm.MigrationApp(tables=(Workspace,), schema="workspace")
+    assert app._resolve_plan_migrations(m_dir) == ()
+    assert app._resolve_plan_migrations(None) == ()

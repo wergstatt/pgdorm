@@ -32,12 +32,12 @@
         21
       ],
       [
-        "pgdorm.query._compile",
+        "pgdorm.migrate._plan._diff",
         18
       ],
       [
-        "pgdorm.migrate._plan._diff",
-        16
+        "pgdorm.query._compile",
+        18
       ],
       [
         "pgdorm.runtime._exec",
@@ -223,7 +223,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.query",
-        8
+        9
       ],
       [
         "pgdorm.migrate._exec",

@@ -7,6 +7,7 @@ from pgdorm.migrate._catalog import SchemaSnapshot
 from pgdorm.migrate._plan._op_base import OperationDependency, PlanOp, dep
 from pgdorm.migrate._plan._ops_columns import AddColumn, RenameColumn
 from pgdorm.migrate._plan._ops_constraints import AddForeignKey
+from pgdorm.migrate._plan._ops_rbac import UnmanageRole
 from pgdorm.migrate._plan._ops_table import CreateTable
 from pgdorm.migrate.enums import DependencyState
 
@@ -180,6 +181,25 @@ def _build_dependency_edges(
             if p_dep.state is DependencyState.PRESENT:
                 absent_key = replace(p_dep, state=DependencyState.ABSENT)
                 _add_dep_edges(idx, providers.get(absent_key, ()), seen_edges, adj, in_deg)
+        if isinstance(op, UnmanageRole):
+            # Stop managing a role strictly after revoking all its grants/memberships.
+            revokers = [
+                p_idx
+                for p_dep, p_idxs in providers.items()
+                if p_dep.state is DependencyState.ABSENT
+                and p_dep.kind
+                in (
+                    "role_grant",
+                    "schema_grant",
+                    "table_grant",
+                    "schema_sequences_grant",
+                    "default_tables",
+                    "default_sequences",
+                )
+                and op.name in (p_dep.name, p_dep.table)
+                for p_idx in p_idxs
+            ]
+            _add_dep_edges(idx, revokers, seen_edges, adj, in_deg)
     return in_deg, adj
 
 

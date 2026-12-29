@@ -251,7 +251,13 @@ async def _handle_render_online(
     if cmd.from_empty:
         plan = await _plan_render_from_empty(cmd, app, pool, prim, base_pol)
     else:
-        plan = await app.plan(pool, schema=prim, title=cmd.title, policy=base_pol)
+        plan = await app.plan(
+            pool,
+            schema=prim,
+            title=cmd.title,
+            policy=base_pol,
+            migrations_dir=cmd.out_dir,
+        )
         if cmd.renames or cmd.rename_tables:
             new_ops = apply_rename_overrides(
                 plan.ops,

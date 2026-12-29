@@ -213,6 +213,7 @@ def _build_all_op_cases() -> list[tuple[str, pgdm.MigrationOp]]:
         ("create_policy", pgdm.CreatePolicy(table="app.item", policy=pol)),
         ("drop_policy", pgdm.DropPolicy(table="app.item", name="pol_item_sel")),
         ("create_role", pgdm.CreateRole(name="app_ro")),
+        ("unmanage_role", pgdm.UnmanageRole(name="app_ro")),
         ("grant_role", pgdm.GrantRole(role="app_ro", grantee="app_rw")),
         ("revoke_role", pgdm.RevokeRole(role="app_ro", grantee="app_rw")),
         (
@@ -443,6 +444,7 @@ _GOLDEN_DIGESTS: dict[str, str] = {
     "create_policy": "13499f2cb5666e84",
     "drop_policy": "32c74c76cc7684ae",
     "create_role": "027510befffc143b",
+    "unmanage_role": "bdbe64f75dac8d6d",
     "grant_role": "8cd6ad14640696e7",
     "revoke_role": "0cde5f8f09059074",
     "grant_schema": "9e8b5ef2b8974eb0",

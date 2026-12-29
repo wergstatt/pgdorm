@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `type_table_evolution`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 36
+-- round trips: 33
 
 -- flush · 1 RTT
 -- [1]
@@ -268,15 +268,6 @@ FROM core.room_category_type
 
 -- flush · 1 RTT · error 42P01
 -- [1]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
-FROM _pgdm.migration_record
-WHERE target_schema = $1 AND migration_status_type_id = $2
-ORDER BY migration_record_id DESC
-LIMIT $3
--- [2] · ref:eece991b
-
--- flush · 1 RTT · error 42P01
--- [1]
 SELECT fingerprint
 FROM _pgdm.ledger_layout
 LIMIT $1
@@ -343,6 +334,7 @@ CREATE TABLE IF NOT EXISTS _pgdm.migration_record (
   migration_status_type_id INTEGER NOT NULL,
   checksum UUID NOT NULL,
   managed_schemas TEXT[],
+  managed_roles TEXT[],
   before_snapshot_hash TEXT,
   after_snapshot_hash TEXT,
   locked_by TEXT,
@@ -470,9 +462,9 @@ SET
 WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
 RETURNING backend_pid
 -- [2] → 1 row
-INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, pg_backend_pid(), $13, $14, $15)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, pg_backend_pid(), $14, $15, $16)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 -- [3] → 1 affected
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
@@ -523,7 +515,7 @@ SET
   duration_ms = $5,
   after_snapshot_hash = $6
 WHERE migration_record_id = $7 AND migration_status_type_id = $8
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 -- [3] → 1 affected
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
 SELECT migration_record_id, cast($1 AS INTEGER), cast($2 AS INTEGER), cast(NULL AS TEXT)
@@ -549,6 +541,13 @@ ORDER BY room.number ASC
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3
+-- [5] · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 26 rows · ref:f178d251
@@ -564,12 +563,8 @@ FROM core.room_category_type
 -- [9] → 12 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
--- [2] · ref:eece991b
-
--- flush · 1 RTT
 -- [1] · ref:92fbf42c
--- [2] → 1 row · ref:33d8dec4
+-- [2] → 1 row · ref:7d299434
 -- [3] → 1 affected · ref:018b797f
 
 -- flush · 1 RTT · error 23001
@@ -617,7 +612,7 @@ SET
   duration_ms = $5,
   error_detail = $6
 WHERE migration_record_id = $7
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 
 -- flush · 1 RTT
 -- [1] → 1 affected
@@ -629,6 +624,8 @@ WHERE room_category_type_id = $2
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
+-- [5] → 1 row · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 26 rows · ref:f178d251
@@ -644,12 +641,8 @@ FROM core.room_category_type
 -- [9] → 12 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
--- [2] → 1 row · ref:eece991b
-
--- flush · 1 RTT
 -- [1] · ref:92fbf42c
--- [2] → 1 row · ref:33d8dec4
+-- [2] → 1 row · ref:7d299434
 -- [3] → 1 affected · ref:018b797f
 
 -- flush · 1 RTT
@@ -687,7 +680,7 @@ COMMIT
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row · ref:953c1eb2
+-- [2] → 1 row · ref:324fcd7f
 -- [3] → 1 affected · ref:01bec65c
 -- [4]
 COMMIT

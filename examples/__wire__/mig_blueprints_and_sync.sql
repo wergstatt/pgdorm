@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_blueprints_and_sync`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 79
+-- round trips: 72
 
 -- flush · 1 RTT
 -- [1]
@@ -106,12 +106,12 @@ SET
 WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
 RETURNING backend_pid
 -- [2]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 LIMIT $3
 -- [3]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1 AND migration_status_type_id = $2
 ORDER BY migration_record_id DESC
@@ -193,9 +193,9 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 -- flush · 1 RTT
 -- [1] · ref:92fbf42c
 -- [2] → 1 row
-INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, pg_backend_pid(), $13, $14, $15)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, pg_backend_pid(), $14, $15, $16)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 -- [3] → 1 affected
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
@@ -213,7 +213,7 @@ SET
   duration_ms = $5,
   after_snapshot_hash = $6
 WHERE migration_record_id = $7 AND migration_status_type_id = $8
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 -- [3] → 1 affected
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
 SELECT migration_record_id, cast($1 AS INTEGER), cast(NULL AS INTEGER), cast(NULL AS TEXT)
@@ -299,6 +299,7 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 26 rows · ref:f178d251
@@ -365,6 +366,8 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 4 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
+-- [5] · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 26 rows · ref:f178d251
@@ -380,12 +383,8 @@ FROM core.room_category_type
 -- [9] → 12 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
--- [2] · ref:eece991b
-
--- flush · 1 RTT
 -- [1] · ref:92fbf42c
--- [2] → 1 row · ref:33d8dec4
+-- [2] → 1 row · ref:7d299434
 -- [3] → 1 affected · ref:018b797f
 
 -- flush · 1 RTT
@@ -439,7 +438,7 @@ COMMIT
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row · ref:953c1eb2
+-- [2] → 1 row · ref:324fcd7f
 -- [3] → 1 affected
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
 SELECT migration_record_id, cast($1 AS INTEGER), cast($2 AS INTEGER), cast(NULL AS TEXT)
@@ -452,6 +451,7 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -470,6 +470,8 @@ FROM core.room_category_type
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
+-- [5] · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -485,13 +487,10 @@ FROM core.room_category_type
 -- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
--- [2] · ref:eece991b
-
--- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -539,6 +538,8 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
+-- [5] · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -554,12 +555,8 @@ FROM core.room_category_type
 -- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
--- [2] · ref:eece991b
-
--- flush · 1 RTT
 -- [1] · ref:92fbf42c
--- [2] → 1 row · ref:33d8dec4
+-- [2] → 1 row · ref:7d299434
 -- [3] → 1 affected · ref:018b797f
 
 -- flush · 1 RTT
@@ -595,7 +592,7 @@ COMMIT
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row · ref:953c1eb2
+-- [2] → 1 row · ref:324fcd7f
 -- [3] → 1 affected · ref:01bec65c
 -- [4]
 COMMIT
@@ -604,6 +601,7 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -650,6 +648,8 @@ COMMIT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
+-- [5] · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -663,15 +663,13 @@ COMMIT
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
 -- [9] → 13 rows · ref:1f50c727
-
--- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
--- [2] · ref:eece991b
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 5 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
+-- [5] · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 30 rows · ref:f178d251
@@ -687,12 +685,8 @@ FROM core.room_category_type
 -- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
--- [2] · ref:eece991b
-
--- flush · 1 RTT
 -- [1] · ref:92fbf42c
--- [2] → 1 row · ref:33d8dec4
+-- [2] → 1 row · ref:7d299434
 -- [3] → 1 affected · ref:018b797f
 
 -- flush · 1 RTT
@@ -729,7 +723,7 @@ COMMIT
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row · ref:953c1eb2
+-- [2] → 1 row · ref:324fcd7f
 -- [3] → 1 affected · ref:01bec65c
 -- [4]
 COMMIT
@@ -748,7 +742,7 @@ COMMIT
 
 -- flush · 1 RTT
 -- [1] → 4 rows
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 ORDER BY migration_record_id ASC
 
@@ -782,7 +776,7 @@ CREATE TABLE IF NOT EXISTS ops.scratch_temp_log (
 COMMIT
 
 -- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
+-- [1] → 1 row · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4
@@ -805,68 +799,8 @@ FROM core.room_category_type
 -- [1] → 2 rows · ref:aa97dff4
 -- [2] → 6 rows · ref:c9c652a6
 -- [3] → 4 rows · ref:fe19c7cd
-
--- flush · 1 RTT
--- [1] → 31 rows · ref:f178d251
--- [2] → 5 rows · ref:47ea948d
--- [3] → 46 rows · ref:6e4dd791
--- [4] → 15 rows · ref:bf922a32
--- [5] · ref:4381fad2
--- [6] · ref:5641e40e
--- [7] · ref:89b646b1
--- [8] → 4 rows
-SELECT cast(room_category_type_id AS TEXT), code
-FROM core.room_category_type
--- [9] → 13 rows · ref:1f50c727
-
--- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
--- [2] · ref:eece991b
-
--- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
-
--- flush · 1 RTT
--- [1] → 2 rows · ref:aa97dff4
--- [2] → 6 rows · ref:c9c652a6
--- [3] → 4 rows · ref:fe19c7cd
-
--- flush · 1 RTT
--- [1] → 31 rows · ref:f178d251
--- [2] → 5 rows · ref:47ea948d
--- [3] → 46 rows · ref:6e4dd791
--- [4] → 15 rows · ref:bf922a32
--- [5] · ref:4381fad2
--- [6] · ref:5641e40e
--- [7] · ref:89b646b1
--- [8] → 4 rows
-SELECT cast(room_category_type_id AS TEXT), code
-FROM core.room_category_type
-
--- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
-
--- flush · 1 RTT
--- [1] → 2 rows · ref:aa97dff4
--- [2] → 6 rows · ref:c9c652a6
--- [3] → 4 rows · ref:fe19c7cd
-
--- flush · 1 RTT
--- [1] → 31 rows · ref:f178d251
--- [2] → 5 rows · ref:47ea948d
--- [3] → 46 rows · ref:6e4dd791
--- [4] → 15 rows · ref:bf922a32
--- [5] · ref:4381fad2
--- [6] · ref:5641e40e
--- [7] · ref:89b646b1
--- [8] → 4 rows
-SELECT cast(room_category_type_id AS TEXT), code
-FROM core.room_category_type
-
--- flush · 1 RTT
--- [1] → 2 rows · ref:aa97dff4
--- [2] → 6 rows · ref:c9c652a6
--- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
+-- [5] · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 31 rows · ref:f178d251
@@ -882,12 +816,68 @@ FROM core.room_category_type
 -- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
--- [2] · ref:eece991b
+-- [1] → 1 row · ref:49d8a51d
+
+-- flush · 1 RTT
+-- [1] → 2 rows · ref:aa97dff4
+-- [2] → 6 rows · ref:c9c652a6
+-- [3] → 4 rows · ref:fe19c7cd
+
+-- flush · 1 RTT
+-- [1] → 31 rows · ref:f178d251
+-- [2] → 5 rows · ref:47ea948d
+-- [3] → 46 rows · ref:6e4dd791
+-- [4] → 15 rows · ref:bf922a32
+-- [5] · ref:4381fad2
+-- [6] · ref:5641e40e
+-- [7] · ref:89b646b1
+-- [8] → 4 rows
+SELECT cast(room_category_type_id AS TEXT), code
+FROM core.room_category_type
+
+-- flush · 1 RTT
+-- [1] → 1 row · ref:49d8a51d
+
+-- flush · 1 RTT
+-- [1] → 2 rows · ref:aa97dff4
+-- [2] → 6 rows · ref:c9c652a6
+-- [3] → 4 rows · ref:fe19c7cd
+
+-- flush · 1 RTT
+-- [1] → 31 rows · ref:f178d251
+-- [2] → 5 rows · ref:47ea948d
+-- [3] → 46 rows · ref:6e4dd791
+-- [4] → 15 rows · ref:bf922a32
+-- [5] · ref:4381fad2
+-- [6] · ref:5641e40e
+-- [7] · ref:89b646b1
+-- [8] → 4 rows
+SELECT cast(room_category_type_id AS TEXT), code
+FROM core.room_category_type
+
+-- flush · 1 RTT
+-- [1] → 2 rows · ref:aa97dff4
+-- [2] → 6 rows · ref:c9c652a6
+-- [3] → 4 rows · ref:fe19c7cd
+-- [4] → 1 row · ref:49d8a51d
+-- [5] · ref:49d8a51d
+
+-- flush · 1 RTT
+-- [1] → 31 rows · ref:f178d251
+-- [2] → 5 rows · ref:47ea948d
+-- [3] → 46 rows · ref:6e4dd791
+-- [4] → 15 rows · ref:bf922a32
+-- [5] · ref:4381fad2
+-- [6] · ref:5641e40e
+-- [7] · ref:89b646b1
+-- [8] → 4 rows
+SELECT cast(room_category_type_id AS TEXT), code
+FROM core.room_category_type
+-- [9] → 13 rows · ref:1f50c727
 
 -- flush · 1 RTT
 -- [1] · ref:92fbf42c
--- [2] → 1 row · ref:33d8dec4
+-- [2] → 1 row · ref:7d299434
 -- [3] → 1 affected · ref:018b797f
 
 -- flush · 1 RTT
@@ -919,13 +909,13 @@ COMMIT
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row · ref:953c1eb2
+-- [2] → 1 row · ref:324fcd7f
 -- [3] → 1 affected · ref:01bec65c
 -- [4]
 COMMIT
 
 -- flush · 1 RTT
--- [1] → 1 row · ref:eece991b
+-- [1] → 1 row · ref:49d8a51d
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4

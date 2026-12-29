@@ -75,6 +75,7 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA):
     )
     checksum: Col[UUID] = col()
     managed_schemas: Col[list[str] | None] = col(default=None)
+    managed_roles: Col[list[str] | None] = col(default=None)
     before_snapshot_hash: Col[str | None] = col(default=None)
     after_snapshot_hash: Col[str | None] = col(default=None)
     locked_by: Col[str | None] = col(default=None)

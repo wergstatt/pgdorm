@@ -20,9 +20,9 @@ from pgdorm.migrate._exec._ledger_queries import complete_migration, remember_re
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     MigrationTablesArg,
+    apply_migration_role_delta,
     infer_target_schema,
     resolve_managed_schemas,
-    roles_from_ops,
 )
 from pgdorm.migrate._exec._tx_batch import _require_rw_pool
 from pgdorm.migrate._exec._verify import (
@@ -95,8 +95,12 @@ async def baseline_schema(
     desired = snapshot_from_tables(
         *tbls, schema=prim, schemas=managed, roles=roles, grants=grants, extensions=exts
     )
-    as_of_roles = set(roles_from_ops(as_of.ops)) if isinstance(as_of, Migration) else set()
-    tracked = frozenset(r.name for r in desired.roles) | frozenset(as_of_roles)
+    as_of_roles = (
+        apply_migration_role_delta(frozenset(), as_of.ops)[1]
+        if isinstance(as_of, Migration)
+        else frozenset()
+    )
+    tracked = frozenset(r.name for r in desired.roles) | as_of_roles
     type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
     live, live_cfks = await introspect_schemas_with_fks(
         pool,
@@ -125,6 +129,6 @@ async def baseline_schema(
         pool,
         plan,
         mode=MigrationModeEnum.BASELINE,
-        lease=LeaseOptions(managed_schemas=managed),
+        lease=LeaseOptions(managed_schemas=managed, managed_roles=tuple(sorted(tracked))),
     )
     return await complete_migration(pool, rec_id, after_snapshot_hash=live_hash)

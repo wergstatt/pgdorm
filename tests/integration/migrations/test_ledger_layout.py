@@ -179,6 +179,7 @@ async def test_upgrade_from_v4_ledger_preserves_legacy_migration_record_table_an
                 "(%s, 'core', 'alembic', 'rev_0002', 'rev_0001', 'add_regions')",
                 (rec.migration_record_id, rec.migration_record_id),
             )
+        await conn.execute("ALTER TABLE _pgdm.migration_record DROP COLUMN IF EXISTS managed_roles")
         await conn.execute(
             "UPDATE _pgdm.ledger_layout "
             "SET layout_version = 4, fingerprint = %s "
@@ -186,7 +187,7 @@ async def test_upgrade_from_v4_ledger_preserves_legacy_migration_record_table_an
             (legacy_v4_fp,),
         )
 
-    # Fresh pool sees the v4 stamp, self-migrates to v5, and leaves legacy rows intact.
+    # Fresh pool sees the v4 stamp, self-migrates to v6, and leaves legacy rows intact.
     async with await _fresh_pool(private_dsn, pg_info) as upgraded:
         await pgdm.ensure_pgdorm_schema(upgraded)
         history = await pgdm.migration_history(upgraded, schema="core")
@@ -199,7 +200,7 @@ async def test_upgrade_from_v4_ledger_preserves_legacy_migration_record_table_an
                 stamp.__pg_columns__["fingerprint"],
             )
         )
-        assert ver == 5
+        assert ver == 6
         assert fp != legacy_v4_fp
 
     async with await psycopg.AsyncConnection.connect(
@@ -217,3 +218,43 @@ async def test_upgrade_from_v4_ledger_preserves_legacy_migration_record_table_an
             else []
         )
         assert rows == expected
+
+
+async def test_upgrade_from_v5_ledger_without_managed_roles_column_requires_no_manual_steps(
+    pool: pgd.Pool,
+    private_dsn: str,
+    pg_info: PgContainerInfo,
+) -> None:
+    """Existing v5 databases self-migrate `_pgdm` automatically on read/plan/drift/upgrade."""
+    await pool.create_schema("core", if_not_exists=True)
+    rec = await pgdm.sync_schema(pool, (Region,), title="v5_initial", schema="core")
+    assert rec is not None
+
+    legacy_v5_fp = uuid4()
+    async with await psycopg.AsyncConnection.connect(
+        private_dsn, autocommit=True, prepare_threshold=None
+    ) as conn:
+        await conn.execute("ALTER TABLE _pgdm.migration_record DROP COLUMN managed_roles")
+        await conn.execute(
+            "UPDATE _pgdm.ledger_layout "
+            "SET layout_version = 5, fingerprint = %s "
+            "WHERE ledger_layout_id = 1",
+            (legacy_v5_fp,),
+        )
+
+    # A ReadPool cannot self-migrate DDL and raises a clear MigrationError instead of returning [].
+    async with await ReadPool.connect(private_dsn, pool_mode=pg_info.pool_mode) as reader:
+        with pytest.raises(pgdm.MigrationError, match="outdated"):
+            await pgdm.migration_history(reader, schema="core")
+
+    # A fresh writable Pool hitting check_drift / plan / history / upgrade self-migrates seamlessly.
+    async with await _fresh_pool(private_dsn, pg_info) as fresh:
+        drift = await pgdm.check_drift(fresh, tables=(Region,), schema="core")
+        assert drift.in_sync
+        history = await pgdm.migration_history(fresh, schema="core")
+        assert [h.title for h in history] == ["v5_initial"]
+        assert history[0].managed_roles is None
+        assert (await pgdm.plan_migration(fresh, (Region,), schema="core")).is_empty
+        stamp = _stamp_table()
+        ver = await fresh.scalar(pgd.select(stamp).columns(stamp.__pg_columns__["layout_version"]))
+        assert ver == 6

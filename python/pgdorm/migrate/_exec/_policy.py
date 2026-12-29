@@ -28,6 +28,7 @@ from pgdorm.migrate._plan import (
     RevokeSchema,
     RevokeSchemaSequences,
     RevokeTable,
+    UnmanageRole,
 )
 from pgdorm.migrate.enums import (
     HazardLevel,
@@ -93,6 +94,7 @@ class PlanRunContext:
     after_hash_schemas: tuple[str, ...] = ()
     expected_after_hash: str | None = None
     tracked_roles: frozenset[str] = field(default_factory=frozenset)
+    managed_roles: tuple[str, ...] | None = None
     expected_extensions: tuple[str, ...] = ()
     already_applied_steps: frozenset[int] = field(default_factory=frozenset)
     managed_schemas: tuple[str, ...] = ()
@@ -364,7 +366,7 @@ def roles_from_ops(ops: Sequence[object]) -> tuple[str, ...]:
     """Extract sorted unique non-PUBLIC role names referenced by a sequence of `MigrationOp`s."""
     found: set[str] = set()
     for op in ops:
-        if isinstance(op, CreateRole):
+        if isinstance(op, (CreateRole, UnmanageRole)):
             found.add(op.name)
         elif isinstance(op, (GrantRole, RevokeRole)):
             found.add(op.role)
@@ -376,3 +378,27 @@ def roles_from_ops(ops: Sequence[object]) -> tuple[str, ...]:
     found.discard("PUBLIC")
     found.discard("")
     return tuple(sorted(found))
+
+
+def apply_migration_role_delta(
+    active: frozenset[str], ops: Sequence[object]
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Return `(before_tracked_roles, after_tracked_roles)` for one migration's `ops`."""
+    op_roles = set(roles_from_ops(ops))
+    created = {op.name for op in ops if isinstance(op, CreateRole)}
+    unmanaged = {op.name for op in ops if isinstance(op, UnmanageRole)}
+    before = active | (op_roles - created)
+    after = (active | op_roles) - unmanaged
+    return frozenset(before), frozenset(after)
+
+
+def active_roles_from_migrations(
+    migrations: Sequence[Migration], *, through_version: str | None = None
+) -> frozenset[str]:
+    """Replay role additions and `UnmanageRole` ops through `through_version`."""
+    active: frozenset[str] = frozenset()
+    for mig in migrations:
+        if through_version is not None and mig.version > through_version:
+            break
+        _, active = apply_migration_role_delta(active, mig.ops)
+    return active

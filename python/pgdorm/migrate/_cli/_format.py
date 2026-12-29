@@ -85,6 +85,9 @@ def format_plan(plan: MigrationPlan, *, as_json: bool = False) -> str:
         lines.append(f"  [{i}] ({tx_tag}, {s.lock_mode.label}) {s.description}")
         if s.sql:
             lines.append(f"      {s.sql}")
+    if not plan.steps:
+        for op in plan.ops:
+            lines.append(f"  (metadata) {op!r}")
     return "\n".join(lines)
 
 

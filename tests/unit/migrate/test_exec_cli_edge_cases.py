@@ -582,17 +582,14 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
             ctx=ctx,
         )
     await runner_mod._check_sync_drift(
-        _FakePool(
-            pipe_results=[
-                _rec(1, "20260101_aaaaaa", status=2, after_hash="hash_a"),
-                _rec(2, "20260102_bbbbbb", status=3, before_hash="hash_a"),
-            ]
-        ),
+        _FakePool(),
         (),
         cat.MigrationPlan(
             version="20260103_cccccc", title="s3", schema="public", before_snapshot_hash="hash_b"
         ),
         pgdm.MigrationPolicy(),
+        latest=_rec(1, "20260101_aaaaaa", status=2, after_hash="hash_a"),
+        failed_rec=_rec(2, "20260102_bbbbbb", status=3, before_hash="hash_a"),
     )
 
     calls = 0
@@ -628,8 +625,7 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
         _rec(7, "20260103_cccccc", status=2, after_hash="hash_prev"),
     )
     q_pipes: list[list[object]] = [
-        [[], [], []],
-        [rec_prev, rec_fail],
+        [[], [], [], rec_prev, rec_fail],
         [None, rec_done, None],
         [rec_done, None],
     ]
@@ -674,3 +670,102 @@ async def test_handle_plan_render_sync_dispatch(monkeypatch: pytest.MonkeyPatch)
     )
     assert (rc_render, rc_sync) == (17, 0)
     assert calls == ["render", "sync"]
+
+
+async def test_ledger_42703_retry_and_warm_pass1_branches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger_mod = _mod("pgdorm.migrate._exec._ledger")
+    lq_mod = _mod("pgdorm.migrate._exec._ledger_queries")
+    up_mod = _mod("pgdorm.migrate._exec._upgrade")
+    ver_mod = _mod("pgdorm.migrate._exec._verify")
+
+    # _read_layout_state covers 42703 (schema_exists=True) and empty table (row is None)
+    assert await ledger_mod._read_layout_state(_FakePool(one_exc=_pg_err("42703"))) == (None, True)
+    assert await ledger_mod._read_layout_state(_FakePool(one_results=[None])) == (None, True)
+    assert await ledger_mod._read_layout_fingerprint(_FakePool(one_results=[None])) is None
+    assert await lq_mod.latest_applied_and_failed(
+        _FakePool(pipe_exc=_pg_err("42P01", "missing")), schema="public"
+    ) == (None, None)
+
+    upgrades: list[object] = []
+
+    async def _fake_upgrade(pool: object, exc: Exception) -> bool:
+        if isinstance(exc, PostgresError) and exc.sqlstate == "42703":
+            upgrades.append(pool)
+            return True
+        return False
+
+    monkeypatch.setattr(lq_mod, "maybe_upgrade_ledger_on_42703", _fake_upgrade)
+    monkeypatch.setattr(up_mod, "maybe_upgrade_ledger_on_42703", _fake_upgrade)
+    monkeypatch.setattr(ver_mod, "maybe_upgrade_ledger_on_42703", _fake_upgrade)
+
+    rec1 = _rec(1, "20260101_aaaaaa", status=2)
+
+    class _Once42703Pool(_FakePool):
+        def __init__(self, *, pipe_ok: list[object], all_ok: list[object]) -> None:
+            super().__init__()
+            self._pipe_ok = pipe_ok
+            self._all_ok = all_ok
+            self._p_calls = 0
+            self._a_calls = 0
+
+        def pipeline(self) -> _FakePipe:
+            self._p_calls += 1
+            if self._p_calls == 1:
+                return _FakePipe(exc=_pg_err("42703", "missing col"))
+            return _FakePipe(self._pipe_ok)
+
+        async def all(self, _stmt: object) -> list[object]:
+            self._a_calls += 1
+            if self._a_calls == 1:
+                raise _pg_err("42703", "missing col")
+            return self._all_ok
+
+    p_laf = _Once42703Pool(pipe_ok=[rec1, None], all_ok=[rec1])
+    assert await lq_mod.latest_applied_and_failed(p_laf, schema="public") == (rec1, None)
+    assert await lq_mod.migration_history(p_laf, schema="public") == [rec1]
+
+    p_up = _Once42703Pool(pipe_ok=[[rec1], []], all_ok=[])
+    hist_up, fks_up = await up_mod._fetch_history_and_live_fks(p_up, "public", ("public",))
+    assert hist_up == [rec1]
+    assert fks_up == ()
+
+    p_warm = _Once42703Pool(pipe_ok=[[], [], [], rec1], all_ok=[])
+    warm_res = await ver_mod._fetch_pass1_warm(p_warm, ("public",), "public", include_failed=False)
+    assert warm_res is not None
+    assert warm_res[1] is rec1
+    assert lq_mod.prune_stale_failed(_rec(5, "20260102_bbbbbb", status=2), rec1) is None
+
+    # Cold _fetch_pass1_and_ledger with `_pgdm` present covers include_failed True and False
+    cold_pool = _FakePool(pipe_results=[[(1, "public"), (2, "_pgdm")], [], []], one_results=[rec1])
+    _, cold_app, cold_fail = await ver_mod._fetch_pass1_and_ledger(
+        cold_pool, ("public",), "public", include_failed=False
+    )
+    assert cold_app is rec1
+    assert cold_fail is None
+    cold_fail_pipes: list[list[object]] = [[[(1, "public"), (2, "_pgdm")], [], []], [rec1, None]]
+
+    class _ColdTwoPipePool(_FakePool):
+        def pipeline(self) -> _FakePipe:
+            return _FakePipe(cold_fail_pipes.pop(0))
+
+    _, cold_app2, cold_fail2 = await ver_mod._fetch_pass1_and_ledger(
+        _ColdTwoPipePool(), ("public",), "public", include_failed=True
+    )
+    assert cold_app2 is rec1
+    assert cold_fail2 is None
+
+    # _fetch_pass1_warm: missing ledger -> None; permission error -> re-raise
+    p_miss = _FakePool(pipe_exc=_pg_err("42P01", "dropped"))
+    assert (
+        await ver_mod._fetch_pass1_warm(p_miss, ("public",), "public", include_failed=False) is None
+    )
+    with pytest.raises(PostgresError):
+        await ver_mod._fetch_pass1_warm(
+            _FakePool(pipe_exc=_pg_err("42501", "denied")),
+            ("public",),
+            "public",
+            include_failed=False,
+        )
+    assert len(upgrades) == 4

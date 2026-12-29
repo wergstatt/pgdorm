@@ -4,6 +4,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
+    PGDORM_SCHEMA,
     CrossBoundaryFk,
     DriftReport,
     HasExtensionsProto,
@@ -13,20 +14,30 @@ from pgdorm.migrate._catalog import (
     HasTablesProto,
     MigrationError,
     MigrationPlan,
+    Pass1Catalog,
     SchemaSnapshot,
     TableSnapshot,
     canonicalize_snapshot_with_pg,
+    enqueue_pass1_catalog,
     find_live_cross_boundary_fks,
+    finish_introspect_pass2,
     introspect_schemas,
-    introspect_schemas_with_fks,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._batch import _group_steps
-from pgdorm.migrate._exec._ledger_models import MigrationRecord
+from pgdorm.migrate._exec._ledger import (
+    _BOOTSTRAPPED_POOLS,
+    _is_missing_ledger_error,
+    _pool_token,
+)
+from pgdorm.migrate._exec._ledger_models import MigrationRecord, MigrationStatusType
 from pgdorm.migrate._exec._ledger_queries import (
     latest_applied,
+    latest_applied_and_failed,
     lookup_recorded_snapshot,
+    maybe_upgrade_ledger_on_42703,
     migration_history,
+    prune_stale_failed,
 )
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
@@ -34,6 +45,7 @@ from pgdorm.migrate._exec._policy import (
     PlannedMigrationUpgrade,
     UpgradeDryRunPlan,
     UpgradeStepGroup,
+    active_roles_from_migrations,
     infer_target_schema,
     resolve_managed_schemas,
     resolve_target,
@@ -49,7 +61,8 @@ from pgdorm.migrate._plan import (
 )
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
 from pgdorm.model import AnyTable, Extension, Grant, Role, Table, TableInfo, TypeTable
-from pgdorm.runtime import Pool, ReadPool
+from pgdorm.query import Select, select
+from pgdorm.runtime import Pool, PostgresError, ReadPool
 
 
 def _unpack_tables_arg(
@@ -125,15 +138,71 @@ def _align_recorded_type_seeds(recorded: SchemaSnapshot, desired: SchemaSnapshot
     return replace(recorded, tables=updated)
 
 
-async def check_drift(
+def _resolve_applied_prev_roles(
+    applied: MigrationRecord | None, migrations: Sequence[Migration]
+) -> frozenset[str]:
+    if applied is None:
+        return frozenset()
+    if applied.managed_roles is not None:
+        return frozenset(applied.managed_roles)
+    if migrations:
+        return active_roles_from_migrations(migrations, through_version=applied.version)
+    return frozenset()
+
+
+def _plan_tracked_roles(
+    latest: MigrationRecord | None,
+    desired_roles: frozenset[str],
+    migrations: Sequence[Migration],
+) -> frozenset[str]:
+    if latest is not None and (latest.managed_roles is not None or migrations):
+        return _resolve_applied_prev_roles(latest, migrations)
+    return desired_roles
+
+
+def _has_role_privileges_or_members(live: SchemaSnapshot, roles: frozenset[str]) -> bool:
+    if not roles:
+        return False
+    if any(g.role in roles for g in live.grants):
+        return True
+    return any(
+        (r.name in roles and bool(r.members)) or any(m in roles for m in r.members)
+        for r in live.roles
+    )
+
+
+def _strip_removed_roles(snap: SchemaSnapshot, removed: frozenset[str]) -> SchemaSnapshot:
+    if not removed:
+        return snap
+    kept_roles = tuple(
+        replace(r, members=tuple(m for m in r.members if m not in removed))
+        for r in snap.roles
+        if r.name not in removed
+    )
+    kept_grants = tuple(g for g in snap.grants if g.role not in removed)
+    return replace(snap, roles=kept_roles, grants=kept_grants)
+
+
+def _has_seed_mismatch(desired: SchemaSnapshot, live: SchemaSnapshot) -> bool:
+    return any(
+        d_tbl.type_seeds
+        and (
+            (l_tbl := live.tables.get(k)) is None
+            or tuple(sorted(l_tbl.type_seeds)) != tuple(sorted(d_tbl.type_seeds))
+        )
+        for k, d_tbl in desired.tables.items()
+    )
+
+
+async def _check_drift_core(
     pool: ReadPool,
     *,
     tables: MigrationTablesArg = (),
     schema: str | None = None,
     schemas: Sequence[str] | None = None,
     ignore_tables: frozenset[str] = frozenset(),
+    migrations: Sequence[Migration] = (),
 ) -> DriftReport:
-    """Compare live PostgreSQL schema against target ORM models (or latest baseline)."""
     target = resolve_target(tables, schema=schema, schemas=schemas, ignore_tables=ignore_tables)
     tbls, roles, grants, exts = _unpack_tables_arg(target.tables)
     prim = _first_schema(
@@ -149,7 +218,10 @@ async def check_drift(
         desired = snapshot_from_tables(
             *tbls, schema=prim, schemas=managed_schemas, roles=roles, grants=grants, extensions=exts
         )
-    tracked = frozenset(r.name for r in desired.roles)
+    desired_roles = frozenset(r.name for r in desired.roles)
+    prev_managed = _resolve_applied_prev_roles(applied, migrations)
+    tracked = desired_roles | prev_managed
+    removed_roles = (prev_managed - desired_roles) if (tbls or roles) else frozenset()
     type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
     live = await introspect_schemas(
         pool,
@@ -160,14 +232,8 @@ async def check_drift(
         tracked_roles=tracked,
     )
     live_hash = live.canonical_hash()
-    seed_mismatch = any(
-        d_tbl.type_seeds
-        and (
-            (l_tbl := live.tables.get(k)) is None
-            or tuple(sorted(l_tbl.type_seeds)) != tuple(sorted(d_tbl.type_seeds))
-        )
-        for k, d_tbl in desired.tables.items()
-    )
+    seed_mismatch = _has_seed_mismatch(desired, live)
+    removed_privs_present = _has_role_privileges_or_members(live, removed_roles)
     if (
         applied is not None
         and applied.after_snapshot_hash == live_hash
@@ -175,6 +241,7 @@ async def check_drift(
         and not live.invalid_indexes
         and not live.unvalidated_constraints
         and not seed_mismatch
+        and not removed_privs_present
     ):
         return DriftReport(
             schema=prim,
@@ -187,7 +254,10 @@ async def check_drift(
         lookup_recorded_snapshot(applied.after_snapshot_hash) if applied is not None else None
     )
     if recorded_snap is not None and not seed_mismatch:
-        report = detect_drift(_align_recorded_type_seeds(recorded_snap, desired), live)
+        eff_recorded = _strip_removed_roles(
+            _align_recorded_type_seeds(recorded_snap, desired), removed_roles
+        )
+        report = detect_drift(eff_recorded, live)
     else:
         canon_desired = await canonicalize_snapshot_with_pg(pool, desired)
         report = detect_drift(desired, live, canonical_recorded=canon_desired)
@@ -203,6 +273,24 @@ async def check_drift(
             else report.recorded_hash
         ),
         live_hash=live_hash,
+    )
+
+
+async def check_drift(
+    pool: ReadPool,
+    *,
+    tables: MigrationTablesArg = (),
+    schema: str | None = None,
+    schemas: Sequence[str] | None = None,
+    ignore_tables: frozenset[str] = frozenset(),
+) -> DriftReport:
+    """Compare live PostgreSQL schema against target ORM models (or latest baseline)."""
+    return await _check_drift_core(
+        pool,
+        tables=tables,
+        schema=schema,
+        schemas=schemas,
+        ignore_tables=ignore_tables,
     )
 
 
@@ -306,6 +394,81 @@ async def enforce_closed_world_fks(
         )
 
 
+def _status_record_query(prim: str, status: MigrationStatusType) -> Select[MigrationRecord]:
+    return (
+        select(MigrationRecord)
+        .where(
+            MigrationRecord.target_schema == prim,
+            MigrationRecord.migration_status_type_id == status,
+        )
+        .order_by(MigrationRecord.migration_record_id.desc())
+        .limit(1)
+    )
+
+
+async def _exec_pass1_warm_once(
+    pool: ReadPool,
+    schemas: tuple[str, ...],
+    prim: str,
+    *,
+    include_failed: bool,
+) -> tuple[Pass1Catalog, MigrationRecord | None, MigrationRecord | None]:
+    q_app = _status_record_query(prim, MigrationStatusType.APPLIED)
+    q_fail = _status_record_query(prim, MigrationStatusType.FAILED) if include_failed else None
+    async with pool.pipeline() as pipe:
+        h_p1 = enqueue_pass1_catalog(pipe, schemas)
+        h_app = pipe.add(q_app)
+        h_fail = pipe.add(q_fail) if q_fail is not None else None
+    applied = h_app.one_or_none()
+    failed = prune_stale_failed(applied, h_fail.one_or_none() if h_fail is not None else None)
+    return h_p1.resolve(), applied, failed
+
+
+async def _fetch_pass1_warm(
+    pool: ReadPool,
+    schemas: tuple[str, ...],
+    prim: str,
+    *,
+    include_failed: bool,
+) -> tuple[Pass1Catalog, MigrationRecord | None, MigrationRecord | None] | None:
+    retried = False
+    while True:
+        try:
+            return await _exec_pass1_warm_once(pool, schemas, prim, include_failed=include_failed)
+        except PostgresError as exc:
+            if not retried and await maybe_upgrade_ledger_on_42703(pool, exc):
+                retried = True
+                continue
+            if not _is_missing_ledger_error(exc):
+                raise
+            _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
+            return None
+
+
+async def _fetch_pass1_and_ledger(
+    pool: ReadPool,
+    schemas: tuple[str, ...],
+    prim: str,
+    *,
+    include_failed: bool,
+) -> tuple[Pass1Catalog, MigrationRecord | None, MigrationRecord | None]:
+    """Fuse Pass 1 catalog queries with `_pgdm` latest-applied lookup into 1 RTT when warm."""
+    if _pool_token(pool) in _BOOTSTRAPPED_POOLS:
+        warm = await _fetch_pass1_warm(pool, schemas, prim, include_failed=include_failed)
+        if warm is not None:
+            return warm
+
+    async with pool.pipeline() as pipe:
+        h_p1 = enqueue_pass1_catalog(pipe, schemas, probe_ns=PGDORM_SCHEMA)
+    pass1 = h_p1.resolve()
+    if not pass1.has_probe_ns:
+        return pass1, None, None
+    if include_failed:
+        applied, failed = await latest_applied_and_failed(pool, schema=prim)
+        return pass1, applied, failed
+    return pass1, await latest_applied(pool, schema=prim), None
+
+
 async def _plan_migration_core(
     pool: Pool,
     tables: object,
@@ -313,7 +476,9 @@ async def _plan_migration_core(
     schema: str | None,
     title: str,
     policy: MigrationPolicy,
-) -> tuple[MigrationPlan, SchemaSnapshot]:
+    migrations: Sequence[Migration] = (),
+    include_failed: bool = False,
+) -> tuple[MigrationPlan, SchemaSnapshot, MigrationRecord | None, MigrationRecord | None]:
     tbls, roles, grants, exts = _unpack_tables_arg(tables)
     prim = _first_schema(
         infer_target_schema(schema or _pool_search_path(pool), tbls, schemas=policy.schemas)
@@ -325,15 +490,20 @@ async def _plan_migration_core(
     await enforce_closed_world_fks(
         pool, managed, desired=desired, primary_schema=prim, check_live=False
     )
-    tracked = frozenset(r.name for r in desired.roles)
+    pass1, latest, failed_rec = await _fetch_pass1_and_ledger(
+        pool, managed, prim, include_failed=include_failed
+    )
+    desired_roles = frozenset(r.name for r in desired.roles)
+    tracked = _plan_tracked_roles(latest, desired_roles, migrations)
     type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
-    live, live_cfks = await introspect_schemas_with_fks(
+    live, live_cfks = await finish_introspect_pass2(
         pool,
-        managed,
+        pass1,
         primary_schema=prim,
         ignore_tables=policy.ignore_tables,
         type_tables=type_tbls,
         tracked_roles=tracked,
+        include_cross_fks=True,
     )
     if live.tables:
         await enforce_closed_world_fks(
@@ -361,7 +531,7 @@ async def _plan_migration_core(
         target_snapshot=aligned_target,
         schemas=managed,
     )
-    return plan, live
+    return plan, live, latest, failed_rec
 
 
 async def plan_migration(
@@ -383,7 +553,9 @@ async def plan_migration(
         ignore_tables=pol.ignore_tables | frozenset(ignore_tables),
         schemas=tuple(schemas) if schemas is not None else pol.schemas,
     )
-    plan, _ = await _plan_migration_core(pool, tables, schema=schema, title=title, policy=eff_pol)
+    plan, _, _, _ = await _plan_migration_core(
+        pool, tables, schema=schema, title=title, policy=eff_pol
+    )
     return plan
 
 

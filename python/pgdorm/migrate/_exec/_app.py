@@ -25,9 +25,9 @@ from pgdorm.migrate._exec._runner import sync_schema
 from pgdorm.migrate._exec._tx_batch import _validate_migration_entries
 from pgdorm.migrate._exec._upgrade import upgrade_schema
 from pgdorm.migrate._exec._verify import (
+    _check_drift_core,
+    _plan_migration_core,
     _unpack_tables_arg,
-    check_drift,
-    plan_migration,
     plan_upgrade,
 )
 from pgdorm.migrate._exec._verify_queries import (
@@ -288,6 +288,11 @@ class MigrationApp:
             target_snapshot=None,
         )
 
+    def _resolve_plan_migrations(self, migrations_dir: Path | None) -> tuple[Migration, ...]:
+        if migrations_dir is not None and migrations_dir.is_dir():
+            return self.resolve_migrations(migrations_dir)
+        return self.resolve_migrations()
+
     async def plan(
         self,
         pool: Pool,
@@ -295,15 +300,18 @@ class MigrationApp:
         schema: str | None = None,
         title: str = "migration",
         policy: MigrationPolicy | None = None,
+        migrations_dir: Path | None = None,
     ) -> MigrationPlan:
         self._require_write_pool(pool)
-        return await plan_migration(
+        plan, _, _, _ = await _plan_migration_core(
             pool,
             self._schema_source(),
             schema=schema or self.schema,
             title=title,
             policy=self._effective_policy(policy),
+            migrations=self._resolve_plan_migrations(migrations_dir),
         )
+        return plan
 
     async def sync(
         self,
@@ -381,12 +389,13 @@ class MigrationApp:
         ignore_tables: frozenset[str] = frozenset(),
     ) -> DriftReport:
         self._require_write_pool(pool)
-        return await check_drift(
+        return await _check_drift_core(
             pool,
             tables=self._schema_source(),
             schema=schema or self.schema,
             schemas=self.schemas,
             ignore_tables=self.ignore_tables | ignore_tables,
+            migrations=self.resolve_migrations(),
         )
 
     async def baseline(

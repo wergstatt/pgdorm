@@ -233,6 +233,7 @@ async def declarative_rbac_migrations(pool: pgd.Pool) -> None:
                 schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pgd.enums.Privilege.USAGE,)
             ),
             pgdm.RevokeRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
+            pgdm.UnmanageRole(name=WING_AUDITOR_ROLE),
         ),
         schema=SCHEMA,
     )

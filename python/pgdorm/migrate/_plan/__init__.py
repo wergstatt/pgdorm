@@ -59,6 +59,7 @@ from pgdorm.migrate._plan._ops_rbac import GrantRole as GrantRole
 from pgdorm.migrate._plan._ops_rbac import GrantSchema as GrantSchema
 from pgdorm.migrate._plan._ops_rbac import RevokeRole as RevokeRole
 from pgdorm.migrate._plan._ops_rbac import RevokeSchema as RevokeSchema
+from pgdorm.migrate._plan._ops_rbac import UnmanageRole as UnmanageRole
 from pgdorm.migrate._plan._ops_rbac_grants import GrantSchemaSequences as GrantSchemaSequences
 from pgdorm.migrate._plan._ops_rbac_grants import GrantTable as GrantTable
 from pgdorm.migrate._plan._ops_rbac_grants import RevokeSchemaSequences as RevokeSchemaSequences
@@ -141,6 +142,7 @@ type MigrationOp = (
     | CreatePolicy
     | DropPolicy
     | CreateRole
+    | UnmanageRole
     | GrantRole
     | RevokeRole
     | GrantSchema

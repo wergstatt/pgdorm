@@ -187,44 +187,95 @@ class _NamedRole(Protocol):
     def name(self) -> str: ...
 
 
-async def _fetch_pass1(
-    pool: CatalogPool, sch_list: list[str]
-) -> tuple[
-    Sequence[Sequence[object]],
-    Sequence[Sequence[object]],
-    Sequence[Sequence[object]],
-]:
-    async with pool.pipeline() as pipe:
-        h_ns = pipe.add(
-            select(PgNamespace)
-            .columns(PgNamespace.oid, PgNamespace.nspname)
-            .where(PgNamespace.nspname.in_any(sch_list))
-            .allow_seq_scan(reason="pg_catalog schema introspection")
-        )
-        h_rel = pipe.add(
-            select(PgClass)
-            .columns(
-                PgClass.oid,
-                PgNamespace.nspname,
-                PgClass.relname,
-                PgClass.relkind,
-                PgClass.relpersistence,
-                PgClass.relrowsecurity,
-                PgClass.relforcerowsecurity,
-                PgClass.relispartition,
-                PgClass.reloptions,
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Pass1Catalog:
+    """Result of Pass 1 catalog introspection (`pg_namespace`, `pg_class`, `pg_extension`)."""
+
+    sch_list: tuple[str, ...]
+    ns_rows: Sequence[Sequence[object]]
+    rel_rows: Sequence[Sequence[object]]
+    ext_rows: Sequence[Sequence[object]]
+    has_probe_ns: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _Pass1Handles:
+    sch_list: tuple[str, ...]
+    probe_ns: str | None
+    h_ns: CatalogPipeHandle[Sequence[object]]
+    h_rel: CatalogPipeHandle[Sequence[object]]
+    h_ext: CatalogPipeHandle[Sequence[object]]
+
+    def resolve(self) -> Pass1Catalog:
+        raw_ns = self.h_ns.all()
+        if self.probe_ns is None:
+            return Pass1Catalog(
+                sch_list=self.sch_list,
+                ns_rows=raw_ns,
+                rel_rows=self.h_rel.all(),
+                ext_rows=self.h_ext.all(),
             )
-            .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
-            .where(PgNamespace.nspname.in_any(sch_list), PgClass.relkind.in_any(["r", "p"]))
-            .allow_seq_scan(reason="pg_catalog relation introspection")
+        sch_set = set(self.sch_list)
+        has_probe = any(str(r[1]) == self.probe_ns for r in raw_ns)
+        filtered_ns = [r for r in raw_ns if str(r[1]) in sch_set]
+        return Pass1Catalog(
+            sch_list=self.sch_list,
+            ns_rows=filtered_ns,
+            rel_rows=self.h_rel.all(),
+            ext_rows=self.h_ext.all(),
+            has_probe_ns=has_probe,
         )
-        h_ext = pipe.add(
-            select(PgExtension)
-            .columns(PgExtension.extname)
-            .order_by(PgExtension.extname)
-            .allow_seq_scan(reason="pg_catalog extension introspection")
+
+
+def enqueue_pass1_catalog(
+    pipe: CatalogPipeline,
+    schemas: Sequence[str],
+    *,
+    probe_ns: str | None = None,
+) -> _Pass1Handles:
+    """Enqueue Pass 1 (`pg_namespace`, `pg_class`, `pg_extension`) onto an open pipeline."""
+    sch_list = tuple(dict.fromkeys(schemas))
+    ns_query_list = (
+        [*sch_list, probe_ns]
+        if probe_ns is not None and probe_ns not in sch_list
+        else list(sch_list)
+    )
+    h_ns = pipe.add(
+        select(PgNamespace)
+        .columns(PgNamespace.oid, PgNamespace.nspname)
+        .where(PgNamespace.nspname.in_any(ns_query_list))
+        .allow_seq_scan(reason="pg_catalog schema introspection")
+    )
+    h_rel = pipe.add(
+        select(PgClass)
+        .columns(
+            PgClass.oid,
+            PgNamespace.nspname,
+            PgClass.relname,
+            PgClass.relkind,
+            PgClass.relpersistence,
+            PgClass.relrowsecurity,
+            PgClass.relforcerowsecurity,
+            PgClass.relispartition,
+            PgClass.reloptions,
         )
-    return h_ns.all(), h_rel.all(), h_ext.all()
+        .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
+        .where(PgNamespace.nspname.in_any(list(sch_list)), PgClass.relkind.in_any(["r", "p"]))
+        .allow_seq_scan(reason="pg_catalog relation introspection")
+    )
+    h_ext = pipe.add(
+        select(PgExtension)
+        .columns(PgExtension.extname)
+        .order_by(PgExtension.extname)
+        .allow_seq_scan(reason="pg_catalog extension introspection")
+    )
+    return _Pass1Handles(sch_list=sch_list, probe_ns=probe_ns, h_ns=h_ns, h_rel=h_rel, h_ext=h_ext)
+
+
+async def _fetch_pass1(pool: CatalogPool, sch_list: list[str]) -> Pass1Catalog:
+    async with pool.pipeline() as pipe:
+        handles = enqueue_pass1_catalog(pipe, sch_list)
+    return handles.resolve()
 
 
 def _enqueue_rel_queries(
@@ -464,9 +515,9 @@ def _assemble_live_tables(
     return tables
 
 
-async def _introspect_impl(
+async def finish_introspect_pass2(
     pool: CatalogPool,
-    schemas: Sequence[str],
+    pass1: Pass1Catalog,
     *,
     primary_schema: str,
     ignore_tables: frozenset[str],
@@ -474,17 +525,14 @@ async def _introspect_impl(
     tracked_roles: frozenset[str],
     include_cross_fks: bool,
 ) -> tuple[SchemaSnapshot, tuple[CrossBoundaryFk, ...]]:
-    sch_list = list(dict.fromkeys(schemas))
-    if not sch_list:
-        return SchemaSnapshot(schema=primary_schema, schemas=(), tables={}), ()
-
-    ns_rows, rel_rows, ext_rows = await _fetch_pass1(pool, sch_list)
-    existing_schemas = tuple(str(r[1]) for r in ns_rows)
-    exts = tuple(str(r[0]) for r in ext_rows)
+    """Run Pass 2 catalog introspection from a pre-fetched `Pass1Catalog` (<= 1 RTT)."""
+    sch_list = list(pass1.sch_list)
+    existing_schemas = tuple(str(r[1]) for r in pass1.ns_rows)
+    exts = tuple(str(r[0]) for r in pass1.ext_rows)
     multi = len(sch_list) > 1
 
     active_rels, target_rels, active_keys = _filter_active_rels(
-        rel_rows, ignore_tables, multi=multi
+        pass1.rel_rows, ignore_tables, multi=multi
     )
     if not active_rels and not tracked_roles:
         return (
@@ -521,6 +569,31 @@ async def _introspect_impl(
         grants=out_grants,
     )
     return snap, cfks
+
+
+async def _introspect_impl(
+    pool: CatalogPool,
+    schemas: Sequence[str],
+    *,
+    primary_schema: str,
+    ignore_tables: frozenset[str],
+    type_tables: Sequence[type],
+    tracked_roles: frozenset[str],
+    include_cross_fks: bool,
+) -> tuple[SchemaSnapshot, tuple[CrossBoundaryFk, ...]]:
+    sch_list = list(dict.fromkeys(schemas))
+    if not sch_list:
+        return SchemaSnapshot(schema=primary_schema, schemas=(), tables={}), ()
+    pass1 = await _fetch_pass1(pool, sch_list)
+    return await finish_introspect_pass2(
+        pool,
+        pass1,
+        primary_schema=primary_schema,
+        ignore_tables=ignore_tables,
+        type_tables=type_tables,
+        tracked_roles=tracked_roles,
+        include_cross_fks=include_cross_fks,
+    )
 
 
 async def introspect_schemas(

@@ -397,6 +397,13 @@ Grant membership in a capability role to a grantee role.
 
 Revoke membership in a capability role from a grantee role.
 
+### `UnmanageRole` {#UnmanageRole}
+
+<!-- dorm:sig pgdorm.migrate:UnmanageRole -->
+<!-- /dorm:sig -->
+
+Stop managing a previously tracked capability role in `pgdorm` without executing `DROP ROLE` (emitted after revoking its managed privileges and role memberships).
+
 ### `GrantSchema` {#GrantSchema}
 
 <!-- dorm:sig pgdorm.migrate:GrantSchema -->

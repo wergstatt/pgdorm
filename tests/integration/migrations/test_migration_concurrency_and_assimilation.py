@@ -466,7 +466,7 @@ async def test_non_tx_lease_fencing_edge_paths_and_self_pid_cancel_guard(
     pg_info: PgContainerInfo,
 ) -> None:
     non_tx_mod = importlib.import_module("pgdorm.migrate._exec._non_tx")
-    lq_mod = importlib.import_module("pgdorm.migrate._exec._ledger_queries")
+    ledger_mod = importlib.import_module("pgdorm.migrate._exec._ledger")
     await pg_db.create_schema("core", if_not_exists=True)
     rec = await pgdm.sync_schema(pg_db, (Region,), title="init_region", schema="core")
     assert rec is not None
@@ -479,7 +479,7 @@ async def test_non_tx_lease_fencing_edge_paths_and_self_pid_cancel_guard(
         my_pid = int(
             await single_pool.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
         )
-        await lq_mod.cancel_stale_backends(single_pool, [my_pid])
+        await ledger_mod.cancel_stale_backends(single_pool, [my_pid])
         assert int(await single_pool.scalar(pgd.select_expr(pgd.lit(1)))) == 1
 
     # 2. Lease lost before non-tx DDL starts (APPLIED/non-RUNNING record -> MigrationLockError).

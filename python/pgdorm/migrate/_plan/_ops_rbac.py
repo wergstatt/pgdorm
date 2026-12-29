@@ -127,6 +127,26 @@ class CreateRole(_ClusterOp):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)
+class UnmanageRole(_ClusterOp):
+    """Stop managing a role in `pgdorm` without executing `DROP ROLE`."""
+
+    op_kind: ClassVar[str] = "unmanage_role"
+    name: str
+
+    def __init__(self, *, name: RoleRef) -> None:
+        set_fields(self, name=resolve_role_ref(name, allow_public=False))
+
+    def hazards(self, *, is_new_table: bool = False) -> tuple[MigrationHazard, ...]:
+        return ()
+
+    def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset({dep("unmanage_role", "", "", self.name, DependencyState.ABSENT)})
+
+    def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:
+        return iter(())
+
+
+@dataclass(frozen=True, kw_only=True, slots=True, init=False)
 class _RoleMembershipOp(_ClusterOp):
     """Shared specification for `GrantRole` and `RevokeRole`."""
 

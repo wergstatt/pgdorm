@@ -11,7 +11,7 @@ Declare PostgreSQL capability roles, least-privilege grants, and Row-Level Secur
 `pgd.Role` models PostgreSQL **capability roles** (`NOLOGIN NOBYPASSRLS`) with strict safety boundaries:
 
 - **Zero passwords or login credentials** in schemas or migrations — login accounts (`CREATE ROLE ... LOGIN PASSWORD ...`) belong in your secrets manager or infrastructure IaC, which grants membership in these capability roles (`GRANT dorm_wing_app TO app_login`).
-- **Never auto-dropped across clusters:** Because PostgreSQL roles are cluster-global (shared across databases), `pgdorm` migrations create and grant roles declaratively but never emit `DROP ROLE` automatically.
+- **Never auto-dropped across clusters (privileges revoked, role stays):** Because PostgreSQL roles are cluster-global (shared across databases), `pgdorm` migrations create and grant roles declaratively and never emit `DROP ROLE`. When you remove a previously managed `pgd.Role` from your `pgd.Registry`, `pgdorm` plans the breaking `Revoke*` operations for its managed privileges and memberships (`--allow-breaking` required) followed by `pgdm.UnmanageRole` so the role leaves the tracked set while the cluster role itself stays in place. Until revoked, `pgdorm drift` reports the leftover privileges; roles `pgdorm` never managed are never touched.
 - **Wise defaults on `pgd.Grant`:**
   - `pgd.Grant.tables("rbac_wing")` grants `SELECT, INSERT, UPDATE, DELETE` on every managed table in the schema, **plus** `USAGE` on the schema (`include_schema=True`), `USAGE, SELECT` on schema sequences (`include_sequences=True`), and `ALTER DEFAULT PRIVILEGES` for future tables and sequences (`default_privileges=True`).
   - `pgd.Grant.schema("rbac_wing")` grants `USAGE` on the schema (and sequence `USAGE, SELECT` by default; pass `include_sequences=False` to opt out).
@@ -104,10 +104,10 @@ For a runnable `SoftDeleteMixin` recipe using `__default_filter__` and `.unfilte
 Because roles, grants, `FORCE RLS`, and policies live in your `pgd.Registry`:
 
 - **Local tests & fresh databases:** `await pool.create_all(RBAC_REGISTRY)` idempotently creates schemas, tables, `NOLOGIN NOBYPASSRLS` roles, membership grants for the current session user, table/schema/sequence/default grants, `ENABLE + FORCE ROW LEVEL SECURITY`, and policies — zero external SQL scripts required.
-- **Production migrations:** `pgdm.MigrationApp(RBAC_REGISTRY)` and `pgdm.plan_migration(pool, RBAC_REGISTRY)` introspect live roles, grants, default privileges, RLS flags, and policies from `pg_catalog`, emitting topologically ordered operations (`pgdm.CreateRole`, `pgdm.GrantRole`, `pgdm.RevokeRole`, `pgdm.GrantSchema`, `pgdm.RevokeSchema`, `pgdm.GrantTable`, `pgdm.RevokeTable`, `pgdm.GrantSchemaSequences`, `pgdm.RevokeSchemaSequences`, `pgdm.AlterDefaultPrivileges`, `pgdm.EnableRls`, `pgdm.ForceRls`, `pgdm.CreatePolicy`, `pgdm.DropPolicy`) and detecting out-of-band privilege drift via `await app.check_drift(pool)`.
+- **Production migrations:** `pgdm.MigrationApp(RBAC_REGISTRY)` and `pgdm.plan_migration(pool, RBAC_REGISTRY)` introspect live roles, grants, default privileges, RLS flags, and policies from `pg_catalog` (including previously managed roles recorded in `_pgdm`), emitting topologically ordered operations (`pgdm.CreateRole`, `pgdm.UnmanageRole`, `pgdm.GrantRole`, `pgdm.RevokeRole`, `pgdm.GrantSchema`, `pgdm.RevokeSchema`, `pgdm.GrantTable`, `pgdm.RevokeTable`, `pgdm.GrantSchemaSequences`, `pgdm.RevokeSchemaSequences`, `pgdm.AlterDefaultPrivileges`, `pgdm.EnableRls`, `pgdm.ForceRls`, `pgdm.CreatePolicy`, `pgdm.DropPolicy`) and detecting out-of-band privilege drift — including leftover privileges on removed roles — via `await app.check_drift(pool)`.
 
 <!-- dorm:code rbac_and_rls#declarative_rbac_migrations -->
-```python title="examples/rbac_and_rls.py · declarative_rbac_migrations" hl_lines="58"
+```python title="examples/rbac_and_rls.py · declarative_rbac_migrations" hl_lines="59"
 async def declarative_rbac_migrations(pool: pgd.Pool) -> None:
     # MigrationApp diffs declarative roles, grants, FORCE RLS, and policies with zero drift.
     app = pgdm.MigrationApp(RBAC_REGISTRY)
@@ -158,6 +158,7 @@ async def declarative_rbac_migrations(pool: pgd.Pool) -> None:
                 schema=SCHEMA, role=WING_AUDITOR_ROLE, privileges=(pgd.enums.Privilege.USAGE,)
             ),
             pgdm.RevokeRole(role=WING_AUDITOR_ROLE, grantee=WING_APP_ROLE),
+            pgdm.UnmanageRole(name=WING_AUDITOR_ROLE),
         ),
         schema=SCHEMA,
     )
@@ -322,7 +323,7 @@ Expand the live PostgreSQL capture from `examples/rbac_and_rls.py` to inspect ev
 
 <!-- dorm:wire rbac_and_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 54 statements in 10 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 55 statements in 10 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 4 statements pipelined ──
@@ -395,7 +396,7 @@ FROM rbac_wing.wing_journal;
 -- → 1 row
 COMMIT;
 
--- ── round trip 8 · 3 statements pipelined ──
+-- ── round trip 8 · 4 statements pipelined ──
 SELECT oid, nspname
 FROM pg_catalog.pg_namespace
 WHERE nspname = ANY($1);
@@ -409,6 +410,11 @@ SELECT extname
 FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+FROM _pgdm.migration_record
+WHERE target_schema = $1 AND migration_status_type_id = $2
+ORDER BY migration_record_id DESC
+LIMIT $3;
 
 -- ── round trip 9 · 14 statements pipelined ──
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_collation.collname, coll_ns.nspname AS coll_schema, type_ns.nspname AS type_schema

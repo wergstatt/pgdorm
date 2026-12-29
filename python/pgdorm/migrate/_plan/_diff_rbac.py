@@ -27,6 +27,7 @@ from pgdorm.migrate._plan._ops_rbac import (
     GrantSchema,
     RevokeRole,
     RevokeSchema,
+    UnmanageRole,
 )
 from pgdorm.migrate._plan._ops_rbac_grants import (
     GrantSchemaSequences,
@@ -206,8 +207,9 @@ def _grant_op(
     )
 
 
-def _diff_roles(cur: SchemaSnapshot, des: SchemaSnapshot) -> list[PlanOp]:
+def _diff_roles(cur: SchemaSnapshot, des: SchemaSnapshot) -> tuple[list[PlanOp], list[PlanOp]]:
     ops: list[PlanOp] = []
+    unmanage_ops: list[PlanOp] = []
     cur_roles = {r.name: set(r.members) for r in cur.roles}
     des_roles = {r.name: set(r.members) for r in des.roles}
     for rname in sorted(des_roles):
@@ -217,7 +219,11 @@ def _diff_roles(cur: SchemaSnapshot, des: SchemaSnapshot) -> list[PlanOp]:
         cur_members = cur_roles.get(rname, set())
         ops.extend(GrantRole(role=rname, grantee=m) for m in sorted(des_members - cur_members))
         ops.extend(RevokeRole(role=rname, grantee=m) for m in sorted(cur_members - des_members))
-    return ops
+    for rname in sorted(cur_roles):
+        if rname not in des_roles:
+            ops.extend(RevokeRole(role=rname, grantee=m) for m in sorted(cur_roles[rname]))
+            unmanage_ops.append(UnmanageRole(name=rname))
+    return ops, unmanage_ops
 
 
 def _diff_roles_and_grants(
@@ -228,7 +234,7 @@ def _diff_roles_and_grants(
     multi_schema: bool,
     dropped_tables: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[PlanOp]:
-    ops = _diff_roles(cur, des)
+    ops, unmanage_ops = _diff_roles(cur, des)
     cur_g = _merge_grants(cur.grants)
     des_g = _merge_grants(des.grants)
     all_keys = sorted(
@@ -264,4 +270,5 @@ def _diff_roles_and_grants(
                     multi_schema=multi_schema,
                 )
             )
+    ops.extend(unmanage_ops)
     return ops

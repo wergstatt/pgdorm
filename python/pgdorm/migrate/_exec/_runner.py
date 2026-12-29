@@ -24,7 +24,6 @@ from pgdorm.migrate._exec._ledger_models import MigrationRecord
 from pgdorm.migrate._exec._ledger_queries import (
     complete_migration,
     fail_migration,
-    latest_applied_and_failed,
     record_step_event,
     remember_recorded_snapshot,
 )
@@ -262,6 +261,7 @@ async def _run_compiled_plan(
         lease=LeaseOptions(
             lease_seconds=policy.lock_policy.lease_seconds,
             managed_schemas=eff_managed,
+            managed_roles=run_ctx.managed_roles,
             locked_by=owner,
         ),
     )
@@ -309,9 +309,14 @@ async def _run_compiled_plan(
 
 
 async def _check_sync_drift(
-    pool: Pool, tables: MigrationTablesArg, plan: MigrationPlan, pol: MigrationPolicy
+    pool: Pool,
+    tables: MigrationTablesArg,
+    plan: MigrationPlan,
+    pol: MigrationPolicy,
+    *,
+    latest: MigrationRecord | None,
+    failed_rec: MigrationRecord | None,
 ) -> str | None:
-    latest, failed_rec = await latest_applied_and_failed(pool, schema=plan.schema)
     parent_ver = latest.version if latest is not None else None
     if pol.allow_drift:
         return parent_ver
@@ -368,11 +373,13 @@ async def sync_schema(
     pol = policy or MigrationPolicy()
     if schemas is not None:
         pol = replace(pol, schemas=tuple(schemas))
-    plan, live_snap = await _plan_migration_core(
-        pool, tables, schema=schema, title=title, policy=pol
+    plan, live_snap, latest, failed_rec = await _plan_migration_core(
+        pool, tables, schema=schema, title=title, policy=pol, include_failed=True
     )
+    _, t_roles, _, _ = _unpack_tables_arg(tables)
+    tracked = frozenset(r.name if isinstance(r, NamedProto) else str(r) for r in t_roles)
+    managed_roles = tuple(sorted(tracked))
     if plan.is_empty:
-        latest, failed_rec = await latest_applied_and_failed(pool, schema=plan.schema)
         if (
             failed_rec is not None
             and failed_rec.migration_mode_type_id == int(MigrationModeEnum.SYNC)
@@ -388,16 +395,17 @@ async def sync_schema(
                 lease=LeaseOptions(
                     lease_seconds=pol.lock_policy.lease_seconds,
                     managed_schemas=managed,
+                    managed_roles=managed_roles,
                 ),
             )
             return await complete_migration(
                 pool, rec_id, after_snapshot_hash=plan.before_snapshot_hash
             )
         return None
-    parent_ver = await _check_sync_drift(pool, tables, plan, pol)
+    parent_ver = await _check_sync_drift(
+        pool, tables, plan, pol, latest=latest, failed_rec=failed_rec
+    )
     managed = plan.schemas or (plan.schema,)
-    _, t_roles, _, _ = _unpack_tables_arg(tables)
-    tracked = frozenset(r.name if isinstance(r, NamedProto) else str(r) for r in t_roles)
     live_idxs = frozenset(
         (tbl.schema or live_snap.schema, ix.name)
         for tbl in live_snap.tables.values()
@@ -412,6 +420,7 @@ async def sync_schema(
             parent_version=parent_ver,
             after_hash_schemas=managed,
             tracked_roles=tracked,
+            managed_roles=managed_roles,
             managed_schemas=managed,
             known_live_indexes=live_idxs,
         ),

@@ -325,10 +325,10 @@ async def test_one_sync_apply_has_a_pinned_round_trip_budget(pg_db: TestDB) -> N
     importlib.import_module("pgdorm.migrate._catalog._canon")._TABLE_CANON_CACHE.clear()
     async with pg_db.trace() as tr:
         await pgdm.sync_schema(pg_db, (Account,), title="init")
-    # live introspection (1, empty schema) + latest applied (1) + fused canonicalization (1) +
+    # live introspection + latest applied fused (1, empty schema) + fused canonicalization (1) +
     # lease, RUNNING row & START event (1) + BEGIN..DDL..ledger rows..COMMIT (1) +
     # after-introspection (2) + APPLIED row & COMPLETE event (1).
-    assert tr.rtts == 8
+    assert tr.rtts == 7
     # The step row rides the same flush as the DDL it records, ending in COMMIT.
     (group,) = [
         [s.sql.split(" (")[0] for s in ev.statements]
