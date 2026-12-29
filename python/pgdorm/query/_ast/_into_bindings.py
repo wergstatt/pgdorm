@@ -28,6 +28,7 @@ from pgdorm.query._ast._joins import (
     KnnJoinSpec,
     LateralJoinSpec,
 )
+from pgdorm.query._ast._proj_infer import item_source_col
 from pgdorm.query._ast._sources import (
     AnyTableLike,
     is_concrete_table,
@@ -292,7 +293,7 @@ def resolve_explicit_columns_into(
                 f"Field '{key}' on {model_cls.__name__} targets an outer-joined table "
                 "and must be typed as optional (| None)"
             )
-        col_map[key] = proj if isinstance(proj, ColBase) else None
+        col_map[key] = item_source_col(proj)
     return wrap_flat_into_target(model_cls, col_map)
 
 
@@ -333,7 +334,7 @@ def _resolve_scalar_explicit_slot(
             f"Field '{key}' on {model_cls.__name__} targets an outer-joined table "
             "and must be typed as optional (| None)"
         )
-    col = item if isinstance(item, ColBase) else None
+    col = item_source_col(item)
     post = resolve_field_post(col, fspec.annotation, label=f"{model_cls.__name__}.{key}")
     return NestedScalarSlot(field_name=key, col_index=idx, post=post)
 

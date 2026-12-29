@@ -1,41 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 430" role="img" aria-label="pgdorm codebase SLOC breakdown" style="max-width:860px;margin-inline:auto">
 <style>.loc-bg{fill:var(--dorm-d-bg,#fffdf8)}.ring{stroke:var(--dorm-d-bg,#fffdf8);stroke-width:1.5}.ring-lbl{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:12px;font-weight:700;fill:#fffdf8}.kpi-big{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:22px;font-weight:700;fill:var(--dorm-d-ink,#1e1915)}.kpi-sub{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:11px;fill:var(--dorm-d-muted,#61564c)}.cat-lbl{font-family:"Source Sans 3",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:700;fill:var(--dorm-d-ink,#1e1915)}.sub-lbl{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:11px;fill:var(--dorm-d-muted,#61564c)}.sub-num{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:11px;fill:var(--dorm-d-ink,#1e1915)}@media (prefers-color-scheme: dark){svg{--dorm-d-bg:#1f1b18;--dorm-d-ink:#f5efe4;--dorm-d-muted:#a69b8d}}</style>
 <rect width="860" height="430" rx="12" class="loc-bg"/>
-<path d="M 210.00 87.00 A 128.00 128.00 0 0 1 332.38 252.52 L 280.75 236.69 A 74.00 74.00 0 0 0 210.00 141.00 Z" fill="#1e508c" class="ring"><title>Python: 76,968 SLOC (29.7%)</title></path>
-<text x="291.2" y="155.0" text-anchor="middle" dominant-baseline="central" class="ring-lbl">30%</text>
-<path d="M 210.00 29.00 A 186.00 186.00 0 0 1 292.67 48.38 L 268.67 96.75 A 132.00 132.00 0 0 0 210.00 83.00 Z" fill="#28339e" class="ring"><title>Migrations &amp; assimilation: 18,974 SLOC (7.3%)</title></path>
-<path d="M 292.67 48.38 A 186.00 186.00 0 0 1 360.04 105.08 L 316.48 136.99 A 132.00 132.00 0 0 0 268.67 96.75 Z" fill="#3b4bdb" class="ring"><title>Typed SQL compiler &amp; query AST: 19,690 SLOC (7.6%)</title></path>
-<path d="M 360.04 105.08 A 186.00 186.00 0 0 1 389.08 164.74 L 337.09 179.33 A 132.00 132.00 0 0 0 316.48 136.99 Z" fill="#5b6cf0" class="ring"><title>1-RTT binary wire &amp; runtime: 14,776 SLOC (5.7%)</title></path>
-<path d="M 389.08 164.74 A 186.00 186.00 0 0 1 394.89 235.29 L 341.21 229.40 A 132.00 132.00 0 0 0 337.09 179.33 Z" fill="#24608d" class="ring"><title>Models, schema IR &amp; enums: 15,774 SLOC (6.1%)</title></path>
-<path d="M 394.89 235.29 A 186.00 186.00 0 0 1 387.83 269.52 L 336.20 253.69 A 132.00 132.00 0 0 0 341.21 229.40 Z" fill="#9333ea" class="ring"><title>SQL coverage &amp; testing toolkit: 7,754 SLOC (3.0%)</title></path>
-<path d="M 332.38 252.52 A 128.00 128.00 0 0 1 93.55 268.14 L 142.68 245.72 A 74.00 74.00 0 0 0 280.75 236.69 Z" fill="#146352" class="ring"><title>Tests: 99,531 SLOC (38.5%)</title></path>
-<text x="216.6" y="315.8" text-anchor="middle" dominant-baseline="central" class="ring-lbl">38%</text>
-<path d="M 387.83 269.52 A 186.00 186.00 0 0 1 199.95 400.73 L 202.87 346.81 A 132.00 132.00 0 0 0 336.20 253.69 Z" fill="#0a7562" class="ring"><title>Unit tests: 54,682 SLOC (21.1%)</title></path>
-<path d="M 199.95 400.73 A 186.00 186.00 0 0 1 58.28 322.60 L 102.33 291.36 A 132.00 132.00 0 0 0 202.87 346.81 Z" fill="#0f9d84" class="ring"><title>Integration tests (PG 18/19): 37,071 SLOC (14.3%)</title></path>
-<path d="M 58.28 322.60 A 186.00 186.00 0 0 1 46.57 303.81 L 94.02 278.02 A 132.00 132.00 0 0 0 102.33 291.36 Z" fill="#14b8a6" class="ring"><title>Architecture, compat &amp; support: 4,908 SLOC (1.9%)</title></path>
-<path d="M 46.57 303.81 A 186.00 186.00 0 0 1 40.78 292.21 L 89.91 269.80 A 132.00 132.00 0 0 0 94.02 278.02 Z" fill="#2dd4bf" class="ring"><title>Docs &amp; typing tests: 2,870 SLOC (1.1%)</title></path>
-<path d="M 93.55 268.14 A 128.00 128.00 0 0 1 114.94 129.28 L 155.04 165.44 A 74.00 74.00 0 0 0 142.68 245.72 Z" fill="#c88a1e" class="ring"><title>Docs &amp; Examples: 47,865 SLOC (18.5%)</title></path>
-<text x="110.2" y="199.6" text-anchor="middle" dominant-baseline="central" class="ring-lbl">18%</text>
-<path d="M 40.78 292.21 A 186.00 186.00 0 0 1 31.58 162.44 L 83.38 177.70 A 132.00 132.00 0 0 0 89.91 269.80 Z" fill="#d97706" class="ring"><title>Documentation: 29,437 SLOC (11.4%)</title></path>
-<path d="M 31.58 162.44 A 186.00 186.00 0 0 1 71.87 90.44 L 111.97 126.60 A 132.00 132.00 0 0 0 83.38 177.70 Z" fill="#f59e0b" class="ring"><title>Executable examples &amp; wire SQL: 18,428 SLOC (7.1%)</title></path>
-<path d="M 114.94 129.28 A 128.00 128.00 0 0 1 210.00 87.00 L 210.00 141.00 A 74.00 74.00 0 0 0 155.04 165.44 Z" fill="#61564c" class="ring"><title>Tools &amp; Bench: 34,482 SLOC (13.3%)</title></path>
-<text x="169.0" y="122.7" text-anchor="middle" dominant-baseline="central" class="ring-lbl">13%</text>
-<path d="M 71.87 90.44 A 186.00 186.00 0 0 1 155.71 37.10 L 171.47 88.75 A 132.00 132.00 0 0 0 111.97 126.60 Z" fill="#64748b" class="ring"><title>Docsgen, archmap &amp; CI tools: 22,279 SLOC (8.6%)</title></path>
-<path d="M 155.71 37.10 A 186.00 186.00 0 0 1 210.00 29.00 L 210.00 83.00 A 132.00 132.00 0 0 0 171.47 88.75 Z" fill="#94a3b8" class="ring"><title>ORM benchmark suite: 12,203 SLOC (4.7%)</title></path>
-<text x="210" y="207" text-anchor="middle" class="kpi-big">258.8k</text>
+<path d="M 210.00 87.00 A 128.00 128.00 0 0 1 332.50 252.13 L 280.82 236.47 A 74.00 74.00 0 0 0 210.00 141.00 Z" fill="#1e508c" class="ring"><title>Python: 77,066 SLOC (29.7%)</title></path>
+<text x="291.1" y="154.8" text-anchor="middle" dominant-baseline="central" class="ring-lbl">30%</text>
+<path d="M 210.00 29.00 A 186.00 186.00 0 0 1 292.44 48.27 L 268.51 96.67 A 132.00 132.00 0 0 0 210.00 83.00 Z" fill="#28339e" class="ring"><title>Migrations &amp; assimilation: 18,974 SLOC (7.3%)</title></path>
+<path d="M 292.44 48.27 A 186.00 186.00 0 0 1 359.87 104.84 L 316.36 136.82 A 132.00 132.00 0 0 0 268.51 96.67 Z" fill="#3b4bdb" class="ring"><title>Typed SQL compiler &amp; query AST: 19,739 SLOC (7.6%)</title></path>
+<path d="M 359.87 104.84 A 186.00 186.00 0 0 1 389.01 164.48 L 337.04 179.14 A 132.00 132.00 0 0 0 316.36 136.82 Z" fill="#5b6cf0" class="ring"><title>1-RTT binary wire &amp; runtime: 14,825 SLOC (5.7%)</title></path>
+<path d="M 389.01 164.48 A 186.00 186.00 0 0 1 394.94 234.80 L 341.25 229.05 A 132.00 132.00 0 0 0 337.04 179.14 Z" fill="#24608d" class="ring"><title>Models, schema IR &amp; enums: 15,774 SLOC (6.1%)</title></path>
+<path d="M 394.94 234.80 A 186.00 186.00 0 0 1 388.00 268.96 L 336.32 253.29 A 132.00 132.00 0 0 0 341.25 229.05 Z" fill="#9333ea" class="ring"><title>SQL coverage &amp; testing toolkit: 7,754 SLOC (3.0%)</title></path>
+<path d="M 332.50 252.13 A 128.00 128.00 0 0 1 93.24 267.44 L 142.50 245.32 A 74.00 74.00 0 0 0 280.82 236.47 Z" fill="#146352" class="ring"><title>Tests: 100,206 SLOC (38.6%)</title></path>
+<text x="216.4" y="315.8" text-anchor="middle" dominant-baseline="central" class="ring-lbl">39%</text>
+<path d="M 388.00 268.96 A 186.00 186.00 0 0 1 200.74 400.77 L 203.43 346.84 A 132.00 132.00 0 0 0 336.32 253.29 Z" fill="#0a7562" class="ring"><title>Unit tests: 54,801 SLOC (21.1%)</title></path>
+<path d="M 200.74 400.77 A 186.00 186.00 0 0 1 57.68 321.75 L 101.90 290.76 A 132.00 132.00 0 0 0 203.43 346.84 Z" fill="#0f9d84" class="ring"><title>Integration tests (PG 18/19): 37,589 SLOC (14.5%)</title></path>
+<path d="M 57.68 321.75 A 186.00 186.00 0 0 1 46.03 302.80 L 93.63 277.31 A 132.00 132.00 0 0 0 101.90 290.76 Z" fill="#14b8a6" class="ring"><title>Architecture, compat &amp; support: 4,946 SLOC (1.9%)</title></path>
+<path d="M 46.03 302.80 A 186.00 186.00 0 0 1 40.33 291.20 L 89.59 269.08 A 132.00 132.00 0 0 0 93.63 277.31 Z" fill="#2dd4bf" class="ring"><title>Docs &amp; typing tests: 2,870 SLOC (1.1%)</title></path>
+<path d="M 93.24 267.44 A 128.00 128.00 0 0 1 115.16 129.04 L 155.17 165.31 A 74.00 74.00 0 0 0 142.50 245.32 Z" fill="#c88a1e" class="ring"><title>Docs &amp; Examples: 47,865 SLOC (18.4%)</title></path>
+<text x="110.2" y="199.2" text-anchor="middle" dominant-baseline="central" class="ring-lbl">18%</text>
+<path d="M 40.33 291.20 A 186.00 186.00 0 0 1 31.78 161.76 L 83.52 177.22 A 132.00 132.00 0 0 0 89.59 269.08 Z" fill="#d97706" class="ring"><title>Documentation: 29,437 SLOC (11.3%)</title></path>
+<path d="M 31.78 161.76 A 186.00 186.00 0 0 1 72.18 90.09 L 112.19 126.36 A 132.00 132.00 0 0 0 83.52 177.22 Z" fill="#f59e0b" class="ring"><title>Executable examples &amp; wire SQL: 18,428 SLOC (7.1%)</title></path>
+<path d="M 115.16 129.04 A 128.00 128.00 0 0 1 210.00 87.00 L 210.00 141.00 A 74.00 74.00 0 0 0 155.17 165.31 Z" fill="#61564c" class="ring"><title>Tools &amp; Bench: 34,482 SLOC (13.3%)</title></path>
+<text x="169.1" y="122.7" text-anchor="middle" dominant-baseline="central" class="ring-lbl">13%</text>
+<path d="M 72.18 90.09 A 186.00 186.00 0 0 1 155.86 37.05 L 171.58 88.71 A 132.00 132.00 0 0 0 112.19 126.36 Z" fill="#64748b" class="ring"><title>Docsgen, archmap &amp; CI tools: 22,279 SLOC (8.6%)</title></path>
+<path d="M 155.86 37.05 A 186.00 186.00 0 0 1 210.00 29.00 L 210.00 83.00 A 132.00 132.00 0 0 0 171.58 88.71 Z" fill="#94a3b8" class="ring"><title>ORM benchmark suite: 12,203 SLOC (4.7%)</title></path>
+<text x="210" y="207" text-anchor="middle" class="kpi-big">259.6k</text>
 <text x="210" y="227" text-anchor="middle" class="kpi-sub">SLOC total</text>
 <text x="210" y="243" text-anchor="middle" class="kpi-sub">70% tests, docs &amp; tools</text>
 <rect x="435" y="34.0" width="12" height="12" rx="3" fill="#1e508c"/>
-<text x="453" y="44.0" class="cat-lbl">Python — 77.0k (29.7%)</text>
+<text x="453" y="44.0" class="cat-lbl">Python — 77.1k (29.7%)</text>
 <rect x="453" y="56.0" width="8" height="8" rx="2" fill="#28339e"/>
 <text x="467" y="64.0" class="sub-lbl">Migrations &amp; assimilation</text>
 <text x="830" y="64.0" text-anchor="end" class="sub-num">18,974 (7.3%)</text>
 <rect x="453" y="72.5" width="8" height="8" rx="2" fill="#3b4bdb"/>
 <text x="467" y="80.5" class="sub-lbl">Typed SQL compiler &amp; query AST</text>
-<text x="830" y="80.5" text-anchor="end" class="sub-num">19,690 (7.6%)</text>
+<text x="830" y="80.5" text-anchor="end" class="sub-num">19,739 (7.6%)</text>
 <rect x="453" y="89.0" width="8" height="8" rx="2" fill="#5b6cf0"/>
 <text x="467" y="97.0" class="sub-lbl">1-RTT binary wire &amp; runtime</text>
-<text x="830" y="97.0" text-anchor="end" class="sub-num">14,776 (5.7%)</text>
+<text x="830" y="97.0" text-anchor="end" class="sub-num">14,825 (5.7%)</text>
 <rect x="453" y="105.5" width="8" height="8" rx="2" fill="#24608d"/>
 <text x="467" y="113.5" class="sub-lbl">Models, schema IR &amp; enums</text>
 <text x="830" y="113.5" text-anchor="end" class="sub-num">15,774 (6.1%)</text>
@@ -43,24 +43,24 @@
 <text x="467" y="130.0" class="sub-lbl">SQL coverage &amp; testing toolkit</text>
 <text x="830" y="130.0" text-anchor="end" class="sub-num">7,754 (3.0%)</text>
 <rect x="435" y="144.5" width="12" height="12" rx="3" fill="#146352"/>
-<text x="453" y="154.5" class="cat-lbl">Tests — 99.5k (38.5%)</text>
+<text x="453" y="154.5" class="cat-lbl">Tests — 100.2k (38.6%)</text>
 <rect x="453" y="166.5" width="8" height="8" rx="2" fill="#0a7562"/>
 <text x="467" y="174.5" class="sub-lbl">Unit tests</text>
-<text x="830" y="174.5" text-anchor="end" class="sub-num">54,682 (21.1%)</text>
+<text x="830" y="174.5" text-anchor="end" class="sub-num">54,801 (21.1%)</text>
 <rect x="453" y="183.0" width="8" height="8" rx="2" fill="#0f9d84"/>
 <text x="467" y="191.0" class="sub-lbl">Integration tests (PG 18/19)</text>
-<text x="830" y="191.0" text-anchor="end" class="sub-num">37,071 (14.3%)</text>
+<text x="830" y="191.0" text-anchor="end" class="sub-num">37,589 (14.5%)</text>
 <rect x="453" y="199.5" width="8" height="8" rx="2" fill="#14b8a6"/>
 <text x="467" y="207.5" class="sub-lbl">Architecture, compat &amp; support</text>
-<text x="830" y="207.5" text-anchor="end" class="sub-num">4,908 (1.9%)</text>
+<text x="830" y="207.5" text-anchor="end" class="sub-num">4,946 (1.9%)</text>
 <rect x="453" y="216.0" width="8" height="8" rx="2" fill="#2dd4bf"/>
 <text x="467" y="224.0" class="sub-lbl">Docs &amp; typing tests</text>
 <text x="830" y="224.0" text-anchor="end" class="sub-num">2,870 (1.1%)</text>
 <rect x="435" y="238.5" width="12" height="12" rx="3" fill="#c88a1e"/>
-<text x="453" y="248.5" class="cat-lbl">Docs &amp; Examples — 47.9k (18.5%)</text>
+<text x="453" y="248.5" class="cat-lbl">Docs &amp; Examples — 47.9k (18.4%)</text>
 <rect x="453" y="260.5" width="8" height="8" rx="2" fill="#d97706"/>
 <text x="467" y="268.5" class="sub-lbl">Documentation</text>
-<text x="830" y="268.5" text-anchor="end" class="sub-num">29,437 (11.4%)</text>
+<text x="830" y="268.5" text-anchor="end" class="sub-num">29,437 (11.3%)</text>
 <rect x="453" y="277.0" width="8" height="8" rx="2" fill="#f59e0b"/>
 <text x="467" y="285.0" class="sub-lbl">Executable examples &amp; wire SQL</text>
 <text x="830" y="285.0" text-anchor="end" class="sub-num">18,428 (7.1%)</text>

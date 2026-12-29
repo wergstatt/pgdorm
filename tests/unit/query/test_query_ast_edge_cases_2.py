@@ -107,7 +107,7 @@ def test_proj_infer_and_setop_cte_edge_cases() -> None:
         proj_mod.clean_explicit_cte_names(["a", "a"])
 
     u_no_ord = pgd.unnest(x=[1, 2], with_ordinality=False)
-    assert proj_mod.source_projected_pairs(u_no_ord) == [("x", "bigint")]
+    assert proj_mod.source_projected_entries(u_no_ord) == [("x", "bigint", None)]
 
     # _setop_cte.py
     @dataclass(frozen=True)

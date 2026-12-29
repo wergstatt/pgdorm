@@ -1,12 +1,27 @@
 """Canonical parsers for PostgreSQL text-format scalars, geometry, and ranges."""
 
+import re
 from collections.abc import Callable
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from pgdorm.enums import PgInfinity
-from pgdorm.model import Box, Point, Range
+from pgdorm.model import Box, Interval, Point, Range
 from pgdorm.runtime._primitives import _codecs_oids as oids
+
+_PG_IV_TIME_RE = re.compile(r"^([+-]?)(\d+):(\d{2}):(\d{2})(?:\.(\d+))?$")
+_PG_IV_UNITS: dict[str, tuple[int, int]] = {
+    "year": (12, 0),
+    "years": (12, 0),
+    "yr": (12, 0),
+    "yrs": (12, 0),
+    "mon": (1, 0),
+    "mons": (1, 0),
+    "month": (1, 0),
+    "months": (1, 0),
+    "day": (0, 1),
+    "days": (0, 1),
+}
 
 
 def parse_pg_infinity_text(raw: str) -> PgInfinity | None:
@@ -46,6 +61,43 @@ def parse_pg_timestamp_text(raw: str) -> datetime | PgInfinity:
         return datetime.fromisoformat(raw.replace(" ", "T"))
     except ValueError as exc:
         raise ValueError(f"PostgreSQL timestamp ({raw!r}) is out of Python datetime range") from exc
+
+
+def _parse_pg_interval_hms(tok: str) -> int:
+    m = _PG_IV_TIME_RE.match(tok)
+    if m is None:
+        raise ValueError(f"Invalid PostgreSQL interval time component: {tok!r}")
+    sign = -1 if m.group(1) == "-" else 1
+    hh, mm, ss = int(m.group(2)), int(m.group(3)), int(m.group(4))
+    frac = int(m.group(5).ljust(6, "0")[:6]) if m.group(5) is not None else 0
+    return sign * ((hh * 3600 + mm * 60 + ss) * 1_000_000 + frac)
+
+
+def parse_pg_interval_text(raw: str) -> timedelta | Interval | PgInfinity:
+    """Parse PostgreSQL interval text into `timedelta`, `Interval`, or `PgInfinity`."""
+    inf = parse_pg_infinity_text(raw)
+    if inf is not None:
+        return inf
+    tokens = raw.strip().split()
+    if not tokens:
+        raise ValueError(f"Invalid PostgreSQL interval literal: {raw!r}")
+    months = days = us = 0
+    i, n = 0, len(tokens)
+    while i < n:
+        tok = tokens[i]
+        if ":" in tok:
+            us += _parse_pg_interval_hms(tok)
+            i += 1
+        elif i + 1 < n and (unit := _PG_IV_UNITS.get(tokens[i + 1].lower())) is not None:
+            qty = int(tok)
+            months += qty * unit[0]
+            days += qty * unit[1]
+            i += 2
+        else:
+            raise ValueError(f"Invalid PostgreSQL interval literal: {raw!r}")
+    if months == 0:
+        return timedelta(days=days, microseconds=us)
+    return Interval(months=months, days=days, microseconds=us)
 
 
 def parse_pg_point_text(raw: str) -> Point | None:

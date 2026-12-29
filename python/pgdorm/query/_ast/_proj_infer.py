@@ -18,16 +18,23 @@ from pgdorm.query._ast._sources import (
 from pgdorm.query._clauses import MergeActionRef, NewRef, OldRef
 
 
+def item_source_col(item: object) -> ColBase | None:
+    """Return the backing `ColBase` for a projection item (column, ref, or CTE/aliased expr)."""
+    if isinstance(item, ColBase):
+        return item
+    if isinstance(item, (OldRef, NewRef)):
+        return item.col
+    if isinstance(item, NamedExpr) and isinstance(item._source_col, ColBase):
+        return item._source_col
+    return None
+
+
 def explicit_col_map(items: Sequence[object]) -> dict[str, ColBase | None]:
     """Map explicit projection column/alias names to their backing `ColBase` (if any)."""
     out: dict[str, ColBase | None] = {}
     for item in items:
-        if isinstance(item, ColBase):
-            out[item.name] = item
-        elif isinstance(item, AliasedExpr):
-            out[item.name] = item._col_ref if isinstance(item._col_ref, ColBase) else None
-        elif isinstance(item, NamedExpr):
-            out[item.name] = None
+        if isinstance(item, (ColBase, NamedExpr)):
+            out[item.name] = item_source_col(item)
     return out
 
 
@@ -52,39 +59,42 @@ class _HasPgTypeNode(Protocol):
     def pg_type(self) -> str | None: ...
 
 
-def source_projected_pairs(src: SelectSource) -> list[tuple[str | None, str]]:
-    """Return `(col_name, pg_type)` pairs for an implicit `FROM <src>` projection."""
+type ProjectedEntry = tuple[str | None, str, ColBase | None]
+
+
+def source_projected_entries(src: SelectSource) -> list[ProjectedEntry]:
+    """Return `(col_name, pg_type, source_col)` entries for an implicit `FROM <src>` projection."""
     if is_concrete_table(src):
         meta = unwrap_table_cls(src).__pg_meta__
-        pairs: list[tuple[str | None, str]] = [
-            (cname, col.pg_type) for cname, col in meta.columns.items()
+        entries: list[ProjectedEntry] = [
+            (cname, col.pg_type, col) for cname, col in meta.columns.items()
         ]
-        if meta.optimistic_lock and not any(c == "xmin" for c, _ in pairs):
-            pairs.append(("xmin", "xid"))
-        return pairs
+        if meta.optimistic_lock and not any(c == "xmin" for c, _, _ in entries):
+            entries.append(("xmin", "xid", None))
+        return entries
     if isinstance(src, UnnestSource):
-        u_pairs: list[tuple[str | None, str]] = list(src.col_types.items())
+        u_entries: list[ProjectedEntry] = [(c, t, None) for c, t in src.col_types.items()]
         if src.with_ordinality:
-            u_pairs.append(("ord", "int8"))
-        return u_pairs
+            u_entries.append(("ord", "int8", None))
+        return u_entries
     if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
-        return list(src._projected_cols.items())
+        return [(c, t, src._projected_col_defs.get(c)) for c, t in src._projected_cols.items()]
     if isinstance(src, FuncSource):
-        return list(src.column_defs)
+        return [(c, t, None) for c, t in src.column_defs]
     assert_never(src)
 
 
-def returning_projected_pairs(items: Sequence[object]) -> list[tuple[str | None, str]]:
-    """Return `(col_name, pg_type)` pairs for a DML `RETURNING ...` projection."""
-    out: list[tuple[str | None, str]] = []
+def returning_projected_entries(items: Sequence[object]) -> list[ProjectedEntry]:
+    """Return `(col_name, pg_type, source_col)` entries for a DML `RETURNING ...` projection."""
+    out: list[ProjectedEntry] = []
     for item in items:
         if is_concrete_table(item):
             meta = unwrap_table_cls(item).__pg_meta__
-            out.extend((c, col.pg_type) for c, col in meta.columns.items())
-            if meta.optimistic_lock and not any(c == "xmin" for c, _ in out):
-                out.append(("xmin", "xid"))
+            out.extend((c, col.pg_type, col) for c, col in meta.columns.items())
+            if meta.optimistic_lock and not any(c == "xmin" for c, _, _ in out):
+                out.append(("xmin", "xid", None))
         else:
-            out.append(item_name_and_type(item))
+            out.append(item_projected_entry(item))
     return out
 
 
@@ -99,16 +109,19 @@ def _expr_pg_type_or_text(item: AliasedExpr[object] | ExprBase) -> str:
     return item._pg_type or "text"
 
 
-def item_name_and_type(item: object) -> tuple[str | None, str]:
-    """Return `(output_name | None, pg_type)` for a single projection expression."""
+def item_projected_entry(item: object) -> ProjectedEntry:
+    """Return `(output_name | None, pg_type, source_col)` for a single projection expression."""
     if isinstance(item, ColBase):
-        return (item.name, item.pg_type)
-    if isinstance(item, AliasedExpr):
-        return (item.name, _expr_pg_type_or_text(item))
+        return (item.name, item.pg_type, item)
     if isinstance(item, NamedExpr):
-        return (item.name, item._pg_type or "text")
+        pg_t = (
+            _expr_pg_type_or_text(item)
+            if isinstance(item, AliasedExpr)
+            else (item._pg_type or "text")
+        )
+        return (item.name, pg_t, item_source_col(item))
     if isinstance(item, (OldRef, NewRef, MergeActionRef)):
-        return (item.name, item._pg_type)
+        return (item.name, item._pg_type, None if isinstance(item, MergeActionRef) else item.col)
     if isinstance(item, ExprBase):
-        return (None, _expr_pg_type_or_text(item))
-    return (None, "text")  # pragma: no cover  # defensive: unknown projection item fallback
+        return (None, _expr_pg_type_or_text(item), None)
+    return (None, "text", None)  # pragma: no cover  # defensive: unknown projection item fallback

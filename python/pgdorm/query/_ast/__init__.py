@@ -28,6 +28,7 @@ from pgdorm.query._ast._joins import resolve_fk_join as resolve_fk_join
 from pgdorm.query._ast._merge import Merge as Merge
 from pgdorm.query._ast._merge import MergeWhenClause as MergeWhenClause
 from pgdorm.query._ast._merge import merge as merge
+from pgdorm.query._ast._proj_infer import item_source_col as item_source_col
 from pgdorm.query._ast._returning import Returning as Returning
 from pgdorm.query._ast._select import FuncSelect as FuncSelect
 from pgdorm.query._ast._select import ResultRow as ResultRow

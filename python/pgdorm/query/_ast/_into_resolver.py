@@ -464,7 +464,7 @@ def resolve_select_into(
             for fs in field_specs
         )
         cte_cols = tuple(root.col(k) for k in keys)
-        col_map: dict[str, ColBase | None] = dict.fromkeys(keys)
+        col_map: dict[str, ColBase | None] = {k: root._projected_col_defs.get(k) for k in keys}
         return wrap_flat_into_target(model_cls, col_map), cte_cols, ()
     primary_opt = bindings[0] if bindings else None
     has_nested = any(

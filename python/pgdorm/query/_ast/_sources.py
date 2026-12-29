@@ -272,6 +272,20 @@ class FuncSource:
         )
 
 
+def _resolve_source_col(
+    col_defs: Mapping[str, ColBase], col_name: str, key: object = None
+) -> ColBase | None:
+    if (found := col_defs.get(col_name)) is not None:
+        return found
+    if isinstance(key, ColBase):
+        return key
+    return (
+        key._source_col
+        if isinstance(key, NamedExpr) and isinstance(key._source_col, ColBase)
+        else None
+    )
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LateralSource:
     """Typed `LATERAL (SELECT ...) AS alias` subquery source."""
@@ -279,6 +293,7 @@ class LateralSource:
     query: ReadQuery[object]
     alias_name: str
     _projected_cols: frozendict[str, str] = frozendict()
+    _projected_col_defs: frozendict[str, ColBase] = frozendict()
 
     def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T]) -> NamedExpr[T]:
         col_name, col_pg_type = _extract_cte_lookup_key(col, owner=f"LATERAL '{self.alias_name}'")
@@ -287,6 +302,7 @@ class LateralSource:
             ColNode(table=self.alias_name, name=col_name, pg_type=resolved),
             name=col_name,
             pg_type=resolved,
+            source_col=_resolve_source_col(self._projected_col_defs, col_name, col),
         )
 
     @overload
@@ -305,6 +321,7 @@ class LateralSource:
             ColNode(table=self.alias_name, name=name, pg_type=pg_t),
             name=name,
             pg_type=pg_t,
+            source_col=self._projected_col_defs.get(name),
         )
 
 
@@ -362,6 +379,7 @@ class _CteLookupMixin:
     __slots__ = ()
     name: str
     _projected_cols: frozendict[str, str]
+    _projected_col_defs: frozendict[str, ColBase]
 
     def __getitem__[T](self, col: ColBase[T] | AliasedExpr[T] | NamedExpr[T]) -> NamedExpr[T]:
         col_name, exp_pg = _extract_cte_lookup_key(col, owner=f"CTE '{self.name}'")
@@ -371,6 +389,7 @@ class _CteLookupMixin:
             name=col_name,
             col_ref=(self.name, col_name),
             pg_type=actual,
+            source_col=_resolve_source_col(self._projected_col_defs, col_name, col),
         )
 
     @overload
@@ -393,6 +412,7 @@ class _CteLookupMixin:
             name=col_name,
             col_ref=(self.name, col_name),
             pg_type=pg_t,
+            source_col=self._projected_col_defs.get(col_name),
         )
 
 
@@ -402,6 +422,7 @@ class CteRef(_CteLookupMixin):
 
     name: str
     _projected_cols: frozendict[str, str] = frozendict()
+    _projected_col_defs: frozendict[str, ColBase] = frozendict()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -413,6 +434,7 @@ class Cte(_CteLookupMixin):
     columns: tuple[str, ...] = ()
     materialized: bool | None = None
     _projected_cols: frozendict[str, str] = frozendict()
+    _projected_col_defs: frozendict[str, ColBase] = frozendict()
 
     @property
     def search_col(self) -> NamedExpr[str]:
@@ -435,6 +457,7 @@ class WriteCte(_CteLookupMixin):
     query: Executable[object]
     columns: tuple[str, ...] = ()
     _projected_cols: frozendict[str, str] = frozendict()
+    _projected_col_defs: frozendict[str, ColBase] = frozendict()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -449,6 +472,7 @@ class RecursiveCte(_CteLookupMixin):
     search: SearchClause | None = None
     cycle: CycleClause | None = None
     _projected_cols: frozendict[str, str] = frozendict()
+    _projected_col_defs: frozendict[str, ColBase] = frozendict()
 
     @property
     def recursive(self) -> bool:

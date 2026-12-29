@@ -33,10 +33,11 @@ from pgdorm.query._ast import (
     WriteWithQuery,
     infer_projected_types,
     is_concrete_table,
+    item_source_col,
     source_alias_name,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import NewRef, OldRef, TuplePostTarget, build_tuple_post_target
+from pgdorm.query._clauses import TuplePostTarget, build_tuple_post_target
 from pgdorm.query._compile._compile_cte import (
     collect_unbound_ctes,
     compile_set_op_body,
@@ -414,17 +415,10 @@ def _tuple_post_for_items(
     tbl_map = source_tables or {}
     specs: list[tuple[ColBase | None, str]] = []
     for item in items:
-        if isinstance(item, ColBase):
-            specs.append((item, f"{_col_owner_table_name(item)}.{item.name}"))
-        elif isinstance(item, (OldRef, NewRef)):
-            col = item.col
-            specs.append((col, f"{_col_owner_table_name(col)}.{col.name}"))
-        elif isinstance(item, AliasedExpr):
-            inner_col = _resolve_aliased_col(item, tbl_map)
-            if isinstance(inner_col, ColBase):
-                specs.append((inner_col, f"{_col_owner_table_name(inner_col)}.{inner_col.name}"))
-            else:
-                specs.append((None, ""))
-        else:
-            specs.append((None, ""))
+        col = item_source_col(item)
+        if col is None and isinstance(item, AliasedExpr):
+            col = _resolve_aliased_col(item, tbl_map)
+        specs.append(
+            (col, f"{_col_owner_table_name(col)}.{col.name}") if col is not None else (None, "")
+        )
     return build_tuple_post_target(specs)

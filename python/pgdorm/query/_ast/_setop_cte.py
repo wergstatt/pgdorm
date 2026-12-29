@@ -15,11 +15,12 @@ from pgdorm.model import (
     QueryBuildError,
 )
 from pgdorm.query._ast._proj_infer import (
+    ProjectedEntry,
     clean_explicit_cte_names,
     explicit_col_map,
-    item_name_and_type,
-    returning_projected_pairs,
-    source_projected_pairs,
+    item_projected_entry,
+    returning_projected_entries,
+    source_projected_entries,
 )
 from pgdorm.query._ast._returning import Returning
 from pgdorm.query._ast._select_helpers import normalize_order_items
@@ -50,13 +51,19 @@ from pgdorm.query._clauses import (
 )
 
 
+def _select_col_map_for_into(sel: SelectLike) -> dict[str, ColBase | None]:
+    if sel.explicit_columns:
+        return explicit_col_map(sel.explicit_columns)
+    if sel.source is not None and is_concrete_table(sel.source):
+        return dict(unwrap_table_cls(sel.source).__pg_meta__.columns)
+    if isinstance(sel.source, (Cte, WriteCte, RecursiveCte, CteRef)):
+        return dict(sel.source._projected_col_defs)
+    return {}
+
+
 def _col_map_for_into(query: Executable[object]) -> dict[str, ColBase | None]:
     if (sel := as_select_like(query)) is not None:
-        if sel.explicit_columns:
-            return explicit_col_map(sel.explicit_columns)
-        if sel.source is not None and is_concrete_table(sel.source):
-            return dict(unwrap_table_cls(sel.source).__pg_meta__.columns)
-        return {}
+        return _select_col_map_for_into(sel)
     if isinstance(query, SetOp):
         return _col_map_for_into(query.left)
     if isinstance(query, (WithQuery, WriteWithQuery)):
@@ -66,51 +73,58 @@ def _col_map_for_into(query: Executable[object]) -> dict[str, ColBase | None]:
 
 def infer_projected_types(query: Executable[object]) -> tuple[str, ...]:
     """Return ordered PG type strings for a query's projection (allows duplicate col names)."""
-    return tuple(pg_t for _, pg_t in _raw_projected_pairs(query))
+    return tuple(pg_t for _, pg_t, _ in _raw_projected_entries(query))
 
 
-def infer_projected_cols(
+def infer_projected_meta(
     query: Executable[object], *, explicit_names: Sequence[str] = ()
-) -> frozendict[str, str]:
-    """Infer `{col_name: pg_type}` for a CTE or LATERAL query body."""
-    raw = _raw_projected_pairs(query)
+) -> tuple[frozendict[str, str], frozendict[str, ColBase]]:
+    """Infer `({col_name: pg_type}, {col_name: ColBase})` for a CTE or LATERAL query body."""
+    raw = _raw_projected_entries(query)
     if explicit_names:
         cleaned = clean_explicit_cte_names(explicit_names)
         if raw and len(cleaned) != len(raw):
             raise QueryBuildError(
                 f"CTE declares {len(cleaned)} explicit column(s) but query projects {len(raw)}"
             )
+        if not raw:
+            return frozendict((c, "text") for c in cleaned), frozendict()
+        pairs = list(zip(cleaned, raw, strict=True))
         return (
-            frozendict((c, pg_t) for c, (_, pg_t) in zip(cleaned, raw, strict=True))
-            if raw
-            else frozendict((c, "text") for c in cleaned)
+            frozendict((c, pg_t) for c, (_, pg_t, _) in pairs),
+            frozendict((c, col) for c, (_, _, col) in pairs if col is not None),
         )
-    out: dict[str, str] = {}
-    for cname, pg_t in raw:
+    out, defs_out = {}, {}
+    for cname, pg_t, col in raw:
         if cname is None:
             continue
         if cname in out:
             raise QueryBuildError(f"CTE/LATERAL projection has duplicate column name {cname!r}")
         out[cname] = pg_t
-    return frozendict(out)
+        if col is not None:
+            defs_out[cname] = col
+    return frozendict(out), frozendict(defs_out)
 
 
-def _raw_projected_pairs(query: Executable[object]) -> list[tuple[str | None, str]]:
-    if isinstance(query, SelectLike):
-        return _select_projected_pairs(query)
+def infer_projected_cols(
+    query: Executable[object], *, explicit_names: Sequence[str] = ()
+) -> frozendict[str, str]:
+    """Infer `{col_name: pg_type}` for a CTE or LATERAL query body."""
+    return infer_projected_meta(query, explicit_names=explicit_names)[0]
+
+
+def _raw_projected_entries(query: Executable[object]) -> list[ProjectedEntry]:
+    if (sel := as_select_like(query)) is not None:
+        if sel.explicit_columns:
+            return [item_projected_entry(item) for item in sel.explicit_columns]
+        return source_projected_entries(sel.source) if sel.source is not None else []
     if isinstance(query, SetOp):
-        return _raw_projected_pairs(query.left)
+        return _raw_projected_entries(query.left)
     if isinstance(query, (WithQuery, WriteWithQuery)):
-        return _raw_projected_pairs(query.query)
+        return _raw_projected_entries(query.query)
     if isinstance(query, Returning) and query.returning_items:
-        return returning_projected_pairs(query.returning_items)
+        return returning_projected_entries(query.returning_items)
     return []
-
-
-def _select_projected_pairs(sel: SelectLike) -> list[tuple[str | None, str]]:
-    if sel.explicit_columns:
-        return [item_name_and_type(item) for item in sel.explicit_columns]
-    return source_projected_pairs(sel.source) if sel.source is not None else []
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -286,21 +300,28 @@ def cte(
     if isinstance(query, (WithQuery, WriteWithQuery)):
         raise QueryBuildError("cte() does not support nesting a WithQuery directly")
     if isinstance(query, ReadQuery):
-        proj = infer_projected_cols(query, explicit_names=col_names)
+        proj, col_defs = infer_projected_meta(query, explicit_names=col_names)
         return Cte(
             name=clean,
             query=query,
             columns=col_names,
             materialized=materialized,
             _projected_cols=proj,
+            _projected_col_defs=col_defs,
         )
     if isinstance(query, Executable):
         if not isinstance(query, Returning) or not query.returning_items:
             raise QueryBuildError(
                 f"Writable CTE '{clean}' must include a non-empty .returning(...) clause"
             )
-        proj = infer_projected_cols(query, explicit_names=col_names)
-        return WriteCte(name=clean, query=query, columns=col_names, _projected_cols=proj)
+        proj, col_defs = infer_projected_meta(query, explicit_names=col_names)
+        return WriteCte(
+            name=clean,
+            query=query,
+            columns=col_names,
+            _projected_cols=proj,
+            _projected_col_defs=col_defs,
+        )
     raise TypeError(
         f"cte() expects a Select, SetOp, or Returning DML query, got {type(query).__name__}"
     )
@@ -359,9 +380,9 @@ def recursive_cte(
         raise QueryBuildError("recursive_cte() requires a non-empty CTE name")
     clean = name.strip()
     col_names = tuple(columns)
-    base_proj = infer_projected_cols(base, explicit_names=col_names)
+    base_proj, base_col_defs = infer_projected_meta(base, explicit_names=col_names)
     proj = _validate_rec_search_cycle(base_proj, search, cycle)
-    ref = CteRef(name=clean, _projected_cols=base_proj)
+    ref = CteRef(name=clean, _projected_cols=base_proj, _projected_col_defs=base_col_defs)
     step_q = step(ref)
     if not isinstance(step_q, ReadQuery):
         raise TypeError(
@@ -376,6 +397,7 @@ def recursive_cte(
         search=search,
         cycle=cycle,
         _projected_cols=frozendict(proj),
+        _projected_col_defs=base_col_defs,
     )
 
 

@@ -13,6 +13,7 @@ from pgdorm.model._expr import (
     Expr,
     ExprBase,
     ExprNode,
+    Interval,
     ParamRefBase,
     PgType,
     QueryBuildError,
@@ -206,7 +207,7 @@ class ColBase[T = _AnyCol](Expr[T]):
         self.is_public_id = spec.is_public_id
         self.is_jsonb = spec.is_jsonb
         self.is_logical_fk = spec.is_logical_fk
-        self.is_pg_interval = resolved.pg_type == "interval"
+        self.is_pg_interval = resolved.pg_type == "interval" and resolved.py_type is Interval
         self.discriminator: object = spec.discriminator_target
         self.is_discriminator = spec.discriminator_target is not None
         self.is_system = is_system
@@ -276,6 +277,7 @@ class ColBase[T = _AnyCol](Expr[T]):
             alias_name=name,
             pg_type=self._pg_type,
             slot_binders=self._slot_binders,
+            source_col=self,
         )
 
     def to(self, value: T | ValueExpr[T] | UntypedParamRef | UnsetType) -> Assign[_AnyCol]:

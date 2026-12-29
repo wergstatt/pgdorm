@@ -26,7 +26,7 @@ from pgdorm.model import (
     Timestamp,
     jsonb,
 )
-from tests.test_support.dorm import Guest, Payment
+from tests.test_support.dorm import Guest, LowerEmail, Payment
 
 PGVECTOR = Extension("vector", schema="public", version="0.8.0")
 POSTGIS = Extension("postgis")
@@ -423,3 +423,53 @@ class InlineHashFkPartEvent(pgd.Table, schema="ext"):
         Guest, on_delete=OnDelete.CASCADE, strategy=PartitionStrategy.HASH
     )
     tag: pgd.Col[str]
+
+
+class ReadParityKindType(pgd.TypeTable, schema="ext"):
+    CARD = 1
+    BANK = 2
+
+
+class ReadParityParent(pgd.Table, schema="ext"):
+    read_parity_parent_id: pgd.Col[int] = pgd.pk()
+    code: pgd.Col[Annotated[str, LowerEmail()]]
+    prefs: pgd.Col[ProfilePrefs] = jsonb()
+    price: pgd.Col[Decimal]
+    stay: pgd.Col[timedelta]
+    calendar_span: pgd.Col[Interval]
+    tags: pgd.Col[list[str]]
+    read_parity_kind_type_id: pgd.Col[ReadParityKindType] = pgd.fk(
+        ReadParityKindType, on_delete=OnDelete.RESTRICT
+    )
+    maybe: pgd.Col[Annotated[str, LowerEmail()] | None] = pgd.col(default=None)
+
+
+class ReadParityChild(pgd.Table, schema="ext"):
+    read_parity_child_id: pgd.Col[int] = pgd.pk()
+    read_parity_parent_id: pgd.Col[int] = pgd.fk(ReadParityParent, on_delete=OnDelete.CASCADE)
+    label: pgd.Col[Annotated[str, LowerEmail()]]
+    price: pgd.Col[Decimal]
+    stay: pgd.Col[timedelta]
+    calendar_span: pgd.Col[Interval]
+    prefs: pgd.Col[ProfilePrefs] = jsonb()
+    read_parity_kind_type_id: pgd.Col[ReadParityKindType] = pgd.fk(
+        ReadParityKindType, on_delete=OnDelete.RESTRICT
+    )
+
+
+class ReadParityPay(pgd.Table, schema="ext"):
+    read_parity_pay_id: pgd.Col[int] = pgd.pk()
+    read_parity_kind_type_id: pgd.Col[ReadParityKindType] = pgd.discriminator(ReadParityKindType)
+    ref: pgd.Col[Annotated[str, LowerEmail()]]
+    prefs: pgd.Col[ProfilePrefs] = jsonb()
+    stay: pgd.Col[timedelta]
+    calendar_span: pgd.Col[Interval]
+
+
+class ReadParityCardPay(ReadParityPay, variant=ReadParityKindType.CARD):
+    last4: pgd.Col[str]
+    pin: pgd.Col[str] = pgd.col(secret=True)
+
+
+class ReadParityBankPay(ReadParityPay, variant=ReadParityKindType.BANK):
+    iban: pgd.Col[Annotated[str, LowerEmail()]]

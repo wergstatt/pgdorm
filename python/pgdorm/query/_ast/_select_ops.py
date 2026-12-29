@@ -221,12 +221,14 @@ def lateral(query: ReadQuery[object], *, alias: str) -> LateralSource:
     """Wrap a correlated subquery as a typed `LATERAL (...) AS alias` source."""
     if not isinstance(alias, str) or not alias.strip():
         raise QueryBuildError("lateral() requires a non-empty alias")
-    from pgdorm.query._ast._setop_cte import infer_projected_cols  # noqa: PLC0415
+    from pgdorm.query._ast._setop_cte import infer_projected_meta  # noqa: PLC0415
 
+    proj, col_defs = infer_projected_meta(query)
     return LateralSource(
         query=query,
         alias_name=alias.strip(),
-        _projected_cols=infer_projected_cols(query),
+        _projected_cols=proj,
+        _projected_col_defs=col_defs,
     )
 
 

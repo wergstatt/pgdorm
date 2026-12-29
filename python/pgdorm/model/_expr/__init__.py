@@ -80,8 +80,8 @@ from pgdorm.model._expr._expr import Expr as Expr
 from pgdorm.model._expr._expr import ExprArg as ExprArg
 from pgdorm.model._expr._expr import ExprBase as ExprBase
 from pgdorm.model._expr._expr import NamedExpr as NamedExpr
-from pgdorm.model._expr._expr import NamedExprBase as NamedExprBase
 from pgdorm.model._expr._expr import ValueExpr as ValueExpr
+from pgdorm.model._expr._expr_base import NamedExprBase as NamedExprBase
 from pgdorm.model._expr._expr_base import coerce_bool_predicate as coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import escape_like as escape_like
 from pgdorm.model._expr._fts_builders import concat_template as concat_template

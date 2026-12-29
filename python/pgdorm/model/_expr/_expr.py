@@ -10,20 +10,7 @@ from pgdorm.model._expr import _ast as _a
 from pgdorm.model._expr import _expr_base as _eb
 from pgdorm.model._expr import _expr_domain as _ed
 from pgdorm.model._expr import _setting as _s
-from pgdorm.model._expr._expr_base import (
-    _V,
-    IS,
-    LN,
-    C,
-    ExprBase,
-    InetSelf,
-    L,
-    NamedExprBase,
-    Op,
-    StrSelf,
-    _ExprRecv,
-    _TOp,
-)
+from pgdorm.model._expr._expr_base import _V, IS, LN, C, ExprBase, InetSelf, L, Op, StrSelf, _TOp
 from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._pg_markers import CustomType, InfixOp, Interval, Range
 from pgdorm.model._expr._setting import ValueExpr
@@ -35,17 +22,17 @@ type _NumSelf = _EOpt[int] | _EOpt[float] | _EOpt[Decimal] | Expr[int | Decimal 
 
 
 def _mk_expr[R](
-    src: _ExprRecv[object], node: _a.ExprNode, ty: str | None, extra: _eb._Binders = ()
+    src: _eb._ExprRecv[object], node: _a.ExprNode, ty: str | None, extra: _eb._Binders = ()
 ) -> Expr[R]:
     own = src._slot_binders
     return Expr(node, pg_type=ty, slot_binders=(*own, *extra) if extra else own)
 
 
-def _wb_expr(src: _ExprRecv[object], pair: _eb.NodeBinders) -> Expr[bool]:
+def _wb_expr(src: _eb._ExprRecv[object], pair: _eb.NodeBinders) -> Expr[bool]:
     return _mk_expr(src, pair[0], "bool", pair[1])
 
 
-def _dop_expr[R](src: _ExprRecv[object], name: str, other: object) -> Expr[R]:
+def _dop_expr[R](src: _eb._ExprRecv[object], name: str, other: object) -> Expr[R]:
     n, ty, extra = _ed.domain_binop(src, name, other)
     return _mk_expr(src, n, ty, extra)
 
@@ -247,7 +234,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return _dop_expr(self, "concat", other)
 
     @overload
-    def collate(self: _ExprRecv[str], collation: str) -> Expr[str]: ...
+    def collate(self: _eb._ExprRecv[str], collation: str) -> Expr[str]: ...
     @overload
     def collate(self: StrSelf, collation: str) -> Expr[str | None]: ...
     def collate(self, collation: str) -> Expr[T]:
@@ -373,20 +360,13 @@ class Expr[T](ExprBase, ValueExpr[T]):
         n, ty = _ed.cast_node(self, target, returns=returns)
         return self._mk(n, ty)
 
-    def __neg__[
-        N: (
-            int,
-            float,
-            Decimal,
-            timedelta,
-            Interval,
-            int | None,
-            float | None,
-            Decimal | None,
-            timedelta | None,
-            Interval | None,
-        )
-    ](self: Expr[N]) -> Expr[N]:
+    @overload
+    def __neg__[N: (int, float, Decimal, timedelta, Interval)](self: Expr[N]) -> Expr[N]: ...
+    @overload
+    def __neg__[N: (int, float, Decimal, timedelta, Interval)](
+        self: Expr[N | None],
+    ) -> Expr[N | None]: ...
+    def __neg__(self) -> Expr[object]:
         return self._mk(_a.UnaryOpNode(op="-", operand=self._as_expr_node()), self._pg_type)
 
     @overload
@@ -737,13 +717,17 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def __rmod__(self, other: object) -> Expr[object]:
         return self._wt(_ed.mod(self, other, reverse=True))
 
-    def alias(self, name: str) -> AliasedExpr[T]:
+    def _alias_with(self, name: str, source_col: ExprBase | None = None) -> AliasedExpr[T]:
         return AliasedExpr(
             self._node,
             alias_name=_ed.validate_alias(name),
             pg_type=self._pg_type,
             slot_binders=self._slot_binders,
+            source_col=source_col,
         )
+
+    def alias(self, name: str) -> AliasedExpr[T]:
+        return self._alias_with(name)
 
     def filter(self, predicate: BoolPredicate) -> Expr[T]:
         return self._mt(_ed.filter_node(self, predicate), self._pg_type)
@@ -761,8 +745,9 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._mt(_ed.window_for(self, partition_by, order_by, frame), self._pg_type)
 
 
-class NamedExpr[T](Expr[T], NamedExprBase):
-    __slots__ = ("_col_ref", "_name")
+class NamedExpr[T](Expr[T], _eb.NamedExprBase):
+    __slots__ = ("_col_ref", "_name", "_source_col")
+    _source_col: ExprBase | None
 
     def __init__(
         self,
@@ -772,9 +757,17 @@ class NamedExpr[T](Expr[T], NamedExprBase):
         col_ref: tuple[str, str] | None = None,
         pg_type: str | None = None,
         slot_binders: _eb._Binders = (),
+        source_col: ExprBase | None = None,
     ) -> None:
         super().__init__(node, pg_type=pg_type, slot_binders=slot_binders)
-        self._col_ref, self._name = col_ref, _ed.resolve_named_name(node, name, col_ref)
+        self._col_ref, self._name, self._source_col = (
+            col_ref,
+            _ed.resolve_named_name(node, name, col_ref),
+            source_col,
+        )
+
+    def alias(self, name: str) -> AliasedExpr[T]:
+        return self._alias_with(name, self._source_col)
 
 
 class AliasedExpr[T](NamedExpr[T]):
@@ -787,8 +780,15 @@ class AliasedExpr[T](NamedExpr[T]):
         alias_name: str,
         pg_type: str | None = None,
         slot_binders: _eb._Binders = (),
+        source_col: ExprBase | None = None,
     ) -> None:
-        super().__init__(node, name=alias_name, pg_type=pg_type, slot_binders=slot_binders)
+        super().__init__(
+            node,
+            name=alias_name,
+            pg_type=pg_type,
+            slot_binders=slot_binders,
+            source_col=source_col,
+        )
 
     @property
     def alias_name(self) -> str:
