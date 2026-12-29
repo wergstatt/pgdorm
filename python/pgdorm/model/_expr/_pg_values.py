@@ -54,6 +54,7 @@ _PG_OID_SQL: dict[str, tuple[str, int, int]] = {
     "interval": ("INTERVAL", 1186, 1187),
     "numeric": ("NUMERIC", 1700, 1231),
     "uuid": ("UUID", 2950, 2951),
+    "void": ("VOID", 2278, 0),
     "pg_lsn": ("PG_LSN", 3220, 3221),
     "tsvector": ("TSVECTOR", 3614, 3643),
     "tsquery": ("TSQUERY", 3615, 3645),

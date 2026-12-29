@@ -193,14 +193,16 @@ def _decoded_table_rows_to_dicts(
 ) -> list[dict[str, object]]:
     meta = TableInfo.try_of(table_cls)
     pg_cols: Mapping[str, ColBase[object]] = meta.columns if meta is not None else {}
-    names = tuple(c.name for c in columns)
+    hide_xmin = meta is not None and meta.optimistic_lock and "xmin" not in pg_cols
+    keep = tuple(i for i, c in enumerate(columns) if not (hide_xmin and c.name == "xmin"))
+    names = tuple(columns[i].name for i in keep)
     transforms = tuple(_table_json_cell_fn(pg_cols.get(cn)) for cn in names)
-    if not any(transforms):
+    if not any(transforms) and len(keep) == len(columns):
         return [dict(zip(names, r, strict=True)) for r in rows]
     return [
         {
-            cn: (fn(v) if (fn is not None and v is not None) else v)
-            for cn, v, fn in zip(names, r, transforms, strict=True)
+            cn: (fn(r[i]) if (fn is not None and r[i] is not None) else r[i])
+            for i, cn, fn in zip(keep, names, transforms, strict=True)
         }
         for r in rows
     ]

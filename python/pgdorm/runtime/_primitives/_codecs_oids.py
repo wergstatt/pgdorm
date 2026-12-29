@@ -158,6 +158,7 @@ TYPE_NAME_TO_OID: frozendict[str, int] = frozendict({
     "time without time zone": OID_TIME, "timestamp": OID_TIMESTAMP,
     "timestamp without time zone": OID_TIMESTAMP, "timestamptz": OID_TIMESTAMPTZ,
     "timestamp with time zone": OID_TIMESTAMPTZ, "interval": OID_INTERVAL, "uuid": OID_UUID,
+    "void": OID_VOID,
     "json": OID_JSON, "jsonb": OID_JSONB, "jsonpath": OID_JSONPATH, "inet": OID_INET,
     "cidr": OID_CIDR, "macaddr": OID_MACADDR, "macaddr8": OID_MACADDR8, "point": OID_POINT,
     "box": OID_BOX, "pg_lsn": OID_PG_LSN, "tsvector": OID_TSVECTOR, "tsquery": OID_TSQUERY,

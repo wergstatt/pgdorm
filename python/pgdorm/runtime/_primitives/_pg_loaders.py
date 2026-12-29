@@ -348,6 +348,11 @@ def _reg_psy_fallback_loaders(
         adapters.register_loader(oid, _PsyFallbackLoader)
 
 
+def _decode_void(_data: object) -> None:
+    return None
+
+
+
 def register_pgdorm_loaders(adapters: object) -> None:
     """Register thin PG 18/19 Loader overrides on a psycopg AdaptersMap."""
     psy_fallback_entries: tuple[tuple[int, Callable[[Buffer], object]], ...] = (
@@ -368,6 +373,7 @@ def register_pgdorm_loaders(adapters: object) -> None:
         (oids.OID_MACADDR, True, _decode_macaddr_bin),
         (oids.OID_MACADDR8, True, _decode_macaddr_bin),
         (oids.OID_TSVECTOR, True, decode_pg_tsvector_bin),
+        (oids.OID_VOID, True, _decode_void),
     )
     text_loaders: tuple[tuple[int, Callable[[str], object]], ...] = (
         (oids.OID_DATE, parse_pg_date_text),
@@ -376,6 +382,7 @@ def register_pgdorm_loaders(adapters: object) -> None:
         (oids.OID_TIMESTAMPTZ, parse_pg_timestamp_text),
         (oids.OID_INTERVAL, parse_pg_interval_text),
         (oids.OID_XID, int),
+        (oids.OID_VOID, _decode_void),
         *((raw_oid, lambda s: s) for raw_oid in _RAW_TEXT_OIDS),
     )
     text_entries: tuple[tuple[int, bool, Callable[[Buffer], object]], ...] = (

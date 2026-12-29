@@ -84,13 +84,17 @@ def _own_sti_variants(tbl: type[object]) -> Mapping[object, type[object]]:
 
 
 def table_has_secrets_or_sti(tbl: type[object], *, include_secrets: bool) -> bool:
-    """Return True if a Table requires custom JSON projection for STI or secret redaction."""
+    """Return True if a Table requires explicit JSON columns (STI, optimistic_lock, or secrets)."""
     if _own_sti_variants(tbl):
+        return True
+    meta = TableInfo.try_of(tbl)
+    if meta is None:
+        return False
+    if meta.optimistic_lock:
         return True
     if include_secrets:
         return False
-    meta = TableInfo.try_of(tbl)
-    return meta is not None and any(col.secret for col in meta.columns.values())
+    return any(col.secret for col in meta.columns.values())
 
 
 def _find_disc_col_name(tbl: type[object]) -> str | None:

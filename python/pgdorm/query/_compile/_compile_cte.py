@@ -35,6 +35,7 @@ from pgdorm.query._ast import (
     iter_expr_nodes,
 )
 from pgdorm.query._clauses import GroupByItem, quote_ident
+from pgdorm.query._compile._compile_includes import order_spec_suffix
 from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, format_inline_lit
 
@@ -324,7 +325,13 @@ def compile_set_op_body(
     ]
     if set_op.order_by_specs:
         with writer.scope(qualify_cols=False, table_scope=None):
-            ob = ", ".join(writer.write_order_spec(o) for o in set_op.order_by_specs)
+            ob_parts = [
+                f"{quote_ident(o.expr.name)} {order_spec_suffix(o)}"
+                if isinstance(o.expr, AliasedExpr)
+                else writer.write_order_spec(o)
+                for o in set_op.order_by_specs
+            ]
+            ob = ", ".join(ob_parts)
         lines.append(f"ORDER BY {ob}")
     if set_op.limit_val is not None:
         if (

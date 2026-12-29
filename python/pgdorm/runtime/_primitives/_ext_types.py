@@ -253,5 +253,6 @@ def validate_str_result_cols(cols: tuple[ColumnDesc, ...], str_cols: tuple[int, 
         ):
             raise TypeError(
                 f"Column {c.name!r} declared as str received raw binary bytes "
-                f"(PG type OID {c.type_oid}); use pgd.types.CustomType(...) or cast to text"
+                f"(PG type OID {c.type_oid}) after the statement executed on PostgreSQL; "
+                "use pgd.types.CustomType(...) or cast to text"
             )

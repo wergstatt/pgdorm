@@ -179,7 +179,12 @@ def _preserve_source_expr[T](node: ExprNode, src: ExprBase) -> Expr[T]:
     pg_t = _expr_pg_type(src)
     binder = src._col_slot_binder()
     ext = src._raw_ext_schema()
-    if binder is not None or ext is not None or isinstance(src, ColBase) or src._source_col:
+    if (
+        binder is not None
+        or ext is not None
+        or isinstance(src, ColBase)
+        or src._source_col is not None
+    ):
         return BoundExpr(
             node,
             pg_type=pg_t,

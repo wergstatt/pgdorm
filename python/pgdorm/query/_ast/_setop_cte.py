@@ -330,13 +330,24 @@ class SetOp(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
         return SetOp(op=SetOpKind.EXCEPT_ALL, left=self, right=other)
 
     def order_by(self, *items: OrderSpec | ExprBase) -> SetOp[_T_co]:
-        return replace(
-            self,
-            order_by_specs=(
-                *self.order_by_specs,
-                *normalize_order_items(items, label="order_by(...)"),
-            ),
-        )
+        specs = normalize_order_items(items, label="order_by(...)")
+        out_names = {n for n, _, _ in raw_projected_entries(self.left) if n is not None}
+        for spec in specs:
+            expr = spec.expr
+            if isinstance(expr, (AliasedExpr, ColBase, NamedExpr)):
+                if out_names and expr.name not in out_names:
+                    raise QueryBuildError(
+                        f"ORDER BY column {expr.name!r} is not in the result columns of "
+                        f"{self.op.value.upper()} ({sorted(out_names)}); "
+                        "give the expression an .alias(...) in the first query"
+                    )
+            else:
+                raise QueryBuildError(
+                    f"ORDER BY on a {self.op.value.upper()} result must reference a projected "
+                    "column or aliased expression; add .alias('...') in the first query and "
+                    "pass that aliased expression to .order_by(...)"
+                )
+        return replace(self, order_by_specs=(*self.order_by_specs, *specs))
 
     def limit(
         self,
@@ -636,6 +647,21 @@ def with_[T](
     if not ctes:
         raise QueryBuildError("with_() requires at least one CTE")
     has_write_cte = any(isinstance(c, WriteCte) for c in ctes)
+    op_tag = query.op_tag
+    timeout_ms = query.timeout_ms
+    unprobeable_ack_reason = query.unprobeable_ack_reason
     if not isinstance(query, ReadQuery) or has_write_cte:
-        return WriteWithQuery(ctes=tuple(ctes), query=query)
-    return WithQuery(ctes=tuple(ctes), query=query)
+        return WriteWithQuery(
+            ctes=tuple(ctes),
+            query=query,
+            op_tag=op_tag,
+            timeout_ms=timeout_ms,
+            unprobeable_ack_reason=unprobeable_ack_reason,
+        )
+    return WithQuery(
+        ctes=tuple(ctes),
+        query=query,
+        op_tag=op_tag,
+        timeout_ms=timeout_ms,
+        unprobeable_ack_reason=unprobeable_ack_reason,
+    )

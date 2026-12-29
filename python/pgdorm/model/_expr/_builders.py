@@ -342,11 +342,23 @@ def build_func_expr(
     return Expr(fn_node, pg_type=opts.pg_type, slot_binders=tuple(binders))
 
 
+_OMITTED_RETURNS = object()
+
+
 class _FuncNamespace:
     """Callable SQL function builder supporting both `func('lower', x)` and `func.lower(x)`."""
 
     __slots__ = ()
 
+    @overload
+    def __call__(
+        self,
+        name: str,
+        *args: object,
+        named: Mapping[str, object] | None = None,
+        returns: None,
+        order_by: _OrderArg = None,
+    ) -> Expr[None]: ...
     @overload
     def __call__[R](
         self,
@@ -362,7 +374,6 @@ class _FuncNamespace:
         name: str,
         *args: object,
         named: Mapping[str, object] | None = None,
-        returns: None = None,
         order_by: _OrderArg = None,
     ) -> Expr[object]: ...
     def __call__(
@@ -370,10 +381,26 @@ class _FuncNamespace:
         name: str,
         *args: object,
         named: Mapping[str, object] | None = None,
-        returns: TypeForm[object] | None = None,
+        returns: object = _OMITTED_RETURNS,
         order_by: _OrderArg = None,
     ) -> Expr[object]:
-        pg_t = resolve_pg_type(returns).pg_type if returns is not None else None
+        return self._call_impl(name, args, named=named, returns=returns, order_by=order_by)
+
+    def _call_impl(
+        self,
+        name: str,
+        args: tuple[object, ...],
+        *,
+        named: Mapping[str, object] | None = None,
+        returns: object = _OMITTED_RETURNS,
+        order_by: _OrderArg = None,
+    ) -> Expr[object]:
+        if returns is _OMITTED_RETURNS:
+            pg_t: str | None = None
+        elif returns is None or returns is type(None):
+            pg_t = "void"
+        else:
+            pg_t = resolve_pg_type(returns).pg_type
         order_specs = _normalize_order_by(order_by)
         named_pairs = _normalize_named_func_args(named)
         return build_func_expr(
@@ -389,10 +416,10 @@ class _FuncNamespace:
         def _invoke(
             *args: object,
             named: Mapping[str, object] | None = None,
-            returns: TypeForm[object] | None = None,
+            returns: object = _OMITTED_RETURNS,
             order_by: _OrderArg = None,
         ) -> Expr[object]:
-            return self(name, *args, named=named, returns=returns, order_by=order_by)
+            return self._call_impl(name, args, named=named, returns=returns, order_by=order_by)
 
         return _invoke
 
