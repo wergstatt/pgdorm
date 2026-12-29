@@ -142,6 +142,7 @@ def share_writer(
     w.check_table_scope = base.check_table_scope
     w.alias_remap = dict(alias_remap) if alias_remap is not None else dict(base.alias_remap)
     w.params, w.param_types, w.param_oids = base.params, base.param_types, base.param_oids
+    w.allow_seq_scan, w.unfiltered = base.allow_seq_scan, base.unfiltered
     return w
 
 

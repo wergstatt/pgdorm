@@ -274,12 +274,9 @@ def test_select_includes_and_joins_edge_cases() -> None:
     bare_semi = _ast_mod.SemiAntiJoinSpec(
         target=Room, resolved_pair=None, on_expr=None, where_expr=None, negated=False
     )
-    assert (
-        "WHERE"
-        not in _compile_joins_mod.render_semi_anti_predicates(
-            _writer_mod.SqlWriter(), (bare_semi,), allow_seq_scan=True, unfiltered=False
-        )[0]
-    )
+    bare_sel = pgd.select(Dormitory)
+    bare_sel_with_sa = bare_sel.__replace__(semi_anti_joins=(bare_semi,))
+    assert "WHERE EXISTS (\n  SELECT 1\n  FROM ops.room\n)" in pgd.compile(bare_sel_with_sa).sql
 
 
 def test_insert_dml_merge_and_cov_meta_edge_cases() -> None:

@@ -14,8 +14,11 @@ from pgdorm.model import (
     BoolPredicate,
     ColBase,
     ColNode,
+    CompareNode,
+    ExistsNode,
     Expr,
     ExprBase,
+    IsBoolNode,
     NamedExpr,
     OrderSpec,
     ParamRef,
@@ -34,7 +37,9 @@ from pgdorm.query._ast._joins import (
     JoinSpec,
     KnnJoinSpec,
     LateralJoinSpec,
+    ResolvedJoinPair,
     SemiAntiJoinSpec,
+    resolve_fk_join,
 )
 from pgdorm.query._ast._select_helpers import (
     collect_select_join_children,
@@ -105,6 +110,9 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
     asof_joins: tuple[AsofJoinSpec, ...] = ()
     knn_joins: tuple[KnnJoinSpec, ...] = ()
     includes: tuple[IncludeSpec, ...] = ()
+    corr_preds: tuple[ExprBase, ...] = ()
+    corr_fk_pair: ResolvedJoinPair | None = None
+    inherit_outer_scope: bool = False
     where_preds: tuple[ExprBase, ...] = ()
     group_by_items: tuple[GroupByItem | ExprBase, ...] = ()
     having_preds: tuple[ExprBase, ...] = ()
@@ -136,6 +144,7 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
             if not (
                 self.explicit_columns
                 or self.distinct_on
+                or self.corr_preds
                 or self.group_by_items
                 or self.having_preds
                 or self.order_by_specs
@@ -146,6 +155,7 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
                 exprs=(
                     *self.explicit_columns,
                     *self.distinct_on,
+                    *self.corr_preds,
                     *self.where_preds,
                     *self.group_by_items,
                     *self.having_preds,
@@ -167,6 +177,7 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
                 *self.explicit_columns,
                 *self.distinct_on,
                 *jc.exprs,
+                *self.corr_preds,
                 *self.where_preds,
                 *self.group_by_items,
                 *self.having_preds,
@@ -656,3 +667,87 @@ def select_from_func(
     """
     src = validate_select_from_func_args(func_expr, alias, columns, with_ordinality)
     return FuncSelect(source=src)
+
+
+def _pair_correlation_preds(pair: ResolvedJoinPair) -> tuple[ExprBase, ...]:
+    return tuple(
+        Expr(
+            CompareNode(
+                op="=",
+                left=ColNode(table=pair.right_alias, name=rc),
+                right=ColNode(table=pair.left_alias, name=lc),
+            ),
+            pg_type="bool",
+        )
+        for rc, lc in zip(pair.right_cols, pair.left_cols, strict=True)
+    )
+
+
+def lower_semi_anti_spec(spec: SemiAntiJoinSpec) -> tuple[Expr[bool], ...]:
+    """Lower `semi_join` / `anti_join` / `every_join` into unified `ExistsNode` predicates."""
+    corr: tuple[ExprBase, ...] = (
+        (spec.on_expr,)
+        if spec.on_expr is not None
+        else (_pair_correlation_preds(spec.resolved_pair) if spec.resolved_pair else ())
+    )
+    if spec.universal:
+        assert spec.where_expr is not None
+        neg_cond = Expr(
+            IsBoolNode(expr=spec.where_expr.node, value=True, negated=True), pg_type="bool"
+        )
+        not_ex = Select(
+            source=spec.target,
+            corr_preds=corr,
+            where_preds=(neg_cond,),
+            corr_fk_pair=spec.resolved_pair,
+            inherit_outer_scope=True,
+        )
+        out: list[Expr[bool]] = [Expr(ExistsNode(payload=not_ex, negated=True), pg_type="bool")]
+        if spec.require_non_empty:
+            non_empty = Select(
+                source=spec.target,
+                corr_preds=corr,
+                corr_fk_pair=spec.resolved_pair,
+                inherit_outer_scope=True,
+            )
+            out.append(Expr(ExistsNode(payload=non_empty, negated=False), pg_type="bool"))
+        return tuple(out)
+    inner = Select(
+        source=spec.target,
+        corr_preds=corr,
+        where_preds=(spec.where_expr,) if spec.where_expr is not None else (),
+        corr_fk_pair=spec.resolved_pair,
+        inherit_outer_scope=True,
+    )
+    return (Expr(ExistsNode(payload=inner, negated=spec.negated), pg_type="bool"),)
+
+
+def has(
+    parent: AnyTableLike,
+    child: AnyTableLike,
+    *,
+    where: BoolPredicate | None = None,
+    via: ColBase | Sequence[ColBase] | None = None,
+) -> Expr[bool]:
+    """Build a correlated FK-resolved `EXISTS (SELECT 1 FROM child WHERE ...)` expression."""
+    if not is_concrete_table(parent):
+        raise TypeError(f"has() expects a concrete parent Table, got {type(parent).__name__}")
+    if not is_concrete_table(child):
+        raise TypeError(f"has() expects a concrete child Table, got {type(child).__name__}")
+    p_alias, c_alias = source_alias_name(parent), source_alias_name(child)
+    if p_alias == c_alias:
+        raise QueryBuildError(
+            f"has(): '{c_alias}' matches parent alias; self-references require Table.alias(...)"
+        )
+    pair = resolve_fk_join([(p_alias, parent)], child, via=via)
+    where_expr = (
+        coerce_bool_predicate(where, context="has(where=...)") if where is not None else None
+    )
+    inner = Select(
+        source=child,
+        corr_preds=_pair_correlation_preds(pair),
+        where_preds=(where_expr,) if where_expr is not None else (),
+        corr_fk_pair=pair,
+        inherit_outer_scope=True,
+    )
+    return Expr(ExistsNode(payload=inner, negated=False), pg_type="bool")

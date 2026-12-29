@@ -28,6 +28,7 @@ from pgdorm.query._ast._sources import (
     StmtChildren,
     UnnestSource,
     WriteCte,
+    _SeqScanMixin,
     is_concrete_table,
 )
 from pgdorm.query._clauses import (
@@ -125,7 +126,7 @@ def _normalize_exclude(exclude: Sequence[object] | None, *, by_name: bool) -> tu
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Update[T](_ReturningMixin, Executable[T]):
+class Update[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
     """Immutable `UPDATE ... SET ... [FROM ...] [WHERE ...]` AST."""
 
     table: type[Table]
@@ -211,7 +212,7 @@ class Update[T](_ReturningMixin, Executable[T]):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Delete[T](_ReturningMixin, Executable[T]):
+class Delete[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
     """Immutable `DELETE FROM ... [USING ...] [WHERE ...]` AST."""
 
     table: type[Table]

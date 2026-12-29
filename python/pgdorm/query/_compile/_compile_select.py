@@ -32,6 +32,8 @@ from pgdorm.query._ast import (
     WriteCte,
     is_concrete_table,
     is_seek_col_nullable,
+    lint_join_pair_indexed,
+    lower_semi_anti_spec,
     outer_join_nullified_aliases,
     source_alias_name,
     unwrap_table_cls,
@@ -45,7 +47,6 @@ from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     render_join_clause,
     render_lateral_clause,
-    render_semi_anti_predicates,
     render_unnest_source,
     source_scope_entries,
     sti_discriminator_predicate,
@@ -177,25 +178,40 @@ def compile_select_body(
     """Render a `Select` AST into canonical PostgreSQL SQL."""
     validate_row_lock(sel)
     validate_unordered_limit(sel, exists_mode=exists_mode)
-    allow_seq = allow_seq_scan_override or (sel.allow_seq_scan_reason is not None)
-    unfiltered = sel.unfiltered_reason is not None
-    if sel.includes:
-        if sel.into_target is None:
-            raise QueryBuildError("Select.include() requires .into(RowModel) before compiling")
-        return compile_select_with_includes(
-            writer, sel, _emit_plain_select, allow_seq=allow_seq, unfiltered=unfiltered
-        )
-    has_multi_source = bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins)
-    is_aliased_root = isinstance(sel.source, (TableAlias, TypeTableAlias, UnnestSource, FuncSource))
-    prev_qual = writer.qualify_cols
-    if has_multi_source or is_aliased_root or exists_mode:
-        writer.qualify_cols = True
+    allow_seq = (
+        allow_seq_scan_override
+        or (sel.allow_seq_scan_reason is not None)
+        or (sel.inherit_outer_scope and writer.allow_seq_scan)
+    )
+    unfiltered = (sel.unfiltered_reason is not None) or (
+        sel.inherit_outer_scope and writer.unfiltered
+    )
+    if sel.corr_fk_pair is not None:
+        lint_join_pair_indexed(sel.corr_fk_pair, allow_seq_scan=allow_seq)
+    prev_allow, prev_unf = writer.allow_seq_scan, writer.unfiltered
+    writer.allow_seq_scan, writer.unfiltered = allow_seq, unfiltered
     try:
-        return _emit_plain_select(
-            writer, sel, exists_mode=exists_mode, allow_seq=allow_seq, unfiltered=unfiltered
+        if sel.includes:
+            if sel.into_target is None:
+                raise QueryBuildError("Select.include() requires .into(RowModel) before compiling")
+            return compile_select_with_includes(
+                writer, sel, _emit_plain_select, allow_seq=allow_seq, unfiltered=unfiltered
+            )
+        has_multi_source = bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins)
+        is_aliased_root = isinstance(
+            sel.source, (TableAlias, TypeTableAlias, UnnestSource, FuncSource)
         )
+        prev_qual = writer.qualify_cols
+        if has_multi_source or is_aliased_root or exists_mode:
+            writer.qualify_cols = True
+        try:
+            return _emit_plain_select(
+                writer, sel, exists_mode=exists_mode, allow_seq=allow_seq, unfiltered=unfiltered
+            )
+        finally:
+            writer.qualify_cols = prev_qual
     finally:
-        writer.qualify_cols = prev_qual
+        writer.allow_seq_scan, writer.unfiltered = prev_allow, prev_unf
 
 
 def reverse_order_spec(spec: OrderSpec) -> OrderSpec:
@@ -258,7 +274,7 @@ def _append_select_body_lines(
     if sel.source is not None:
         lines.append(f"FROM {_render_from_source(writer, sel.source)}")
     _append_join_lines(writer, sel, lines, allow_seq=allow_seq, unfiltered=unfiltered)
-    where_sql = _collect_where_sql(writer, sel, allow_seq=allow_seq, unfiltered=unfiltered)
+    where_sql = _collect_where_sql(writer, sel, unfiltered=unfiltered)
     if where_sql:
         lines.append(f"WHERE {where_sql}")
     writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
@@ -399,17 +415,17 @@ def _append_source_scope_preds(src: object, out: list[ExprBase], *, unfiltered: 
         out.append(df_p)
 
 
-def _collect_where_sql(
-    writer: SqlWriter, sel: Select[object], *, allow_seq: bool, unfiltered: bool
-) -> str:
-    expr_preds: list[ExprBase] = []
+def _collect_where_sql(writer: SqlWriter, sel: Select[object], *, unfiltered: bool) -> str:
+    expr_preds: list[ExprBase] = list(sel.corr_preds)
     if sel.source is not None:
         _append_source_scope_preds(sel.source, expr_preds, unfiltered=unfiltered)
     for j in sel.joins:
         if j.kind is JoinKind.CROSS:
             _append_source_scope_preds(j.target, expr_preds, unfiltered=unfiltered)
     expr_preds.extend(sel.where_preds)
-    total = len(expr_preds) + int(sel.seek_spec is not None) + len(sel.semi_anti_joins)
+    for spec in sel.semi_anti_joins:
+        expr_preds.extend(lower_semi_anti_spec(spec))
+    total = len(expr_preds) + int(sel.seek_spec is not None)
     prec = 20 if total > 1 else 0
     where_parts = [writer.render_expr(p, parent_prec=prec) for p in expr_preds]
     if sel.seek_spec is not None:
@@ -417,12 +433,6 @@ def _collect_where_sql(
         if total > 1 and " OR " in seek_sql and not seek_sql.startswith("("):
             seek_sql = f"({seek_sql})"
         where_parts.append(seek_sql)
-    if sel.semi_anti_joins:
-        where_parts.extend(
-            render_semi_anti_predicates(
-                writer, sel.semi_anti_joins, allow_seq_scan=allow_seq, unfiltered=unfiltered
-            )
-        )
     return writer.render_conjunction(where_parts)
 
 

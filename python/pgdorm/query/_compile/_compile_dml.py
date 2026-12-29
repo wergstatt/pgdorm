@@ -84,9 +84,11 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
         _check_dml_source_aliases(upd.table, upd.from_sources)
     tbl_sql = writer.format_table_ref(upd.table)
     t_cols = upd.table.__pg_meta__.columns
-    prev_qual = writer.qualify_cols
+    prev_qual, prev_allow, prev_unf = writer.qualify_cols, writer.allow_seq_scan, writer.unfiltered
     prev_scope = writer.push_table_scope(source_scope_entries((upd.table, *upd.from_sources)))
     writer.qualify_cols = bool(upd.from_sources)
+    writer.allow_seq_scan = upd.allow_seq_scan_reason is not None
+    writer.unfiltered = upd.unfiltered_reason is not None
     try:
         set_parts = [
             f"{quote_ident(cname)} = {bind_cell(writer, upd.table, t_cols[cname], val)}"
@@ -109,7 +111,11 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
             lines.append(f"WHERE {where_sql}")
         return "\n".join(lines)
     finally:
-        writer.qualify_cols = prev_qual
+        writer.qualify_cols, writer.allow_seq_scan, writer.unfiltered = (
+            prev_qual,
+            prev_allow,
+            prev_unf,
+        )
         writer.table_scope = prev_scope
 
 
@@ -162,11 +168,13 @@ def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:
     if del_stmt.using_sources:
         _check_dml_source_aliases(del_stmt.table, del_stmt.using_sources)
     tbl_sql = writer.format_table_ref(del_stmt.table)
-    prev_qual = writer.qualify_cols
+    prev_qual, prev_allow, prev_unf = writer.qualify_cols, writer.allow_seq_scan, writer.unfiltered
     prev_scope = writer.push_table_scope(
         source_scope_entries((del_stmt.table, *del_stmt.using_sources))
     )
     writer.qualify_cols = bool(del_stmt.using_sources)
+    writer.allow_seq_scan = del_stmt.allow_seq_scan_reason is not None
+    writer.unfiltered = del_stmt.unfiltered_reason is not None
     try:
         lines = [render_sql_template(t"DELETE FROM {Sql(tbl_sql)}")]
         if del_stmt.using_sources:
@@ -182,7 +190,11 @@ def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:
             lines.append(f"WHERE {where_sql}")
         return "\n".join(lines)
     finally:
-        writer.qualify_cols = prev_qual
+        writer.qualify_cols, writer.allow_seq_scan, writer.unfiltered = (
+            prev_qual,
+            prev_allow,
+            prev_unf,
+        )
         writer.table_scope = prev_scope
 
 

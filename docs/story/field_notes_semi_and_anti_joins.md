@@ -23,6 +23,8 @@ When you only care whether a matching row exists in another table (and don't wan
 
 `Select.anti_join(target, *, via=None, on=None, where=None)` compiles to `NOT EXISTS (SELECT 1 FROM ...)`, which PostgreSQL flattens into a native **Hash / Merge / Nested Loop Anti Join** and which is **strictly `NULL`-safe** — unlike `NOT IN (SELECT nullable_col ...)`, which silently returns zero rows whenever the subquery yields a single `NULL`.
 
+Under the hood, `semi_join(Child, where=c)` is simply query-level shorthand for `.where(pgd.has(Self, Child, where=c))`, and `anti_join(Child, where=c)` is shorthand for `.where(~pgd.has(Self, Child, where=c))`. Both lower through the exact same `EXISTS` expression compiler and enforce the same FK index checks. Reach for `pgd.has(Parent, Child, *, where=None, via=None)` directly whenever you need an existential check inside `OR` (`pgd.has(...) | ...`), negated with `~`, nested across two levels (`pgd.has(A, B, where=pgd.has(B, C))`), projected in `.columns(...)`, or inside `pgd.update(...).where(...)` / `pgd.delete(...).where(...)`.
+
 <!-- dorm:code semi_and_anti_joins#query_semi_and_anti_joins -->
 ```python title="examples/semi_and_anti_joins.py · query_semi_and_anti_joins" hl_lines="19 21 23 29"
 async def query_semi_and_anti_joins(pool: pgd.Pool) -> None:
@@ -97,8 +99,9 @@ ORDER BY code ASC;
 
 | Question | Idiomatic `pgdorm` call | Why |
 | :--- | :--- | :--- |
-| "Outer rows that have ≥ 1 matching child" | `.semi_join(Child, where=...)` | Never duplicates outer rows; short-circuits on first match. |
-| "Outer rows with 0 matching children" | `.anti_join(Child, where=...)` | Compiles to `NOT EXISTS`; immune to `NOT IN` `NULL` traps. |
+| "Outer rows that have ≥ 1 matching child" | `.semi_join(Child, where=...)` | Shorthand for `.where(pgd.has(Self, Child, where=...))`; never duplicates outer rows. |
+| "Outer rows with 0 matching children" | `.anti_join(Child, where=...)` | Shorthand for `.where(~pgd.has(Self, Child, where=...))`; immune to `NOT IN` `NULL` traps. |
+| "Existence inside `OR`, `.columns()`, `UPDATE`/`DELETE`, or 2 levels" | `pgd.has(Parent, Child, where=...)` / `~pgd.has(...)` | Composable `Expr[bool]` with identical auto-FK resolution and index linting. |
 | "Self-referencing exclusion (e.g. leaf nodes)" | `.anti_join(Tbl.alias("c"), via=c.parent_id)` | Explicit alias prevents inner/outer table shadowing. |
 | "Unindexed FK on target table" | `JoinLintError` unless `.allow_seq_scan(reason=...)` | Same FK index discipline as `.join()`. |
 

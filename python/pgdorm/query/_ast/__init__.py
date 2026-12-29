@@ -36,6 +36,8 @@ from pgdorm.query._ast._select import FuncSelect as FuncSelect
 from pgdorm.query._ast._select import ResultRow as ResultRow
 from pgdorm.query._ast._select import SeekSpec as SeekSpec
 from pgdorm.query._ast._select import Select as Select
+from pgdorm.query._ast._select import has as has
+from pgdorm.query._ast._select import lower_semi_anti_spec as lower_semi_anti_spec
 from pgdorm.query._ast._select import select as select
 from pgdorm.query._ast._select import select_expr as select_expr
 from pgdorm.query._ast._select import select_from_func as select_from_func

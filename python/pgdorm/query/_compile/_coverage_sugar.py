@@ -1,8 +1,8 @@
-"""Sugar (`include`, `seek_after`/`seek_before`, `semi_join`/`anti_join`) coverage emitters."""
+"""Sugar (`include`, `seek_after`/`seek_before`) coverage emitters."""
 
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import ExprBase
-from pgdorm.query._ast import IncludeSpec, Select, SemiAntiJoinSpec, source_alias_name
+from pgdorm.query._ast import IncludeSpec, Select, source_alias_name
 from pgdorm.query._clauses import quote_ident
 from pgdorm.query._compile._compile_select import render_seek_predicate
 from pgdorm.query._compile._coverage_joins import (
@@ -69,43 +69,6 @@ def _emit_include_probe(
     parts.append(wrap_array_cte(len(parts), items, base_from))
 
 
-def _emit_semi_anti_probe(
-    sa: SemiAntiJoinSpec,
-    state: ProbeBuilderState,
-    writer: SqlWriter,
-    base_from: str,
-    parts: list[ProbeCtePart],
-) -> None:
-    t_alias = source_alias_name(sa.target)
-    frag = f"{'NOT ' if sa.negated else ''}EXISTS ({t_alias})"
-    t_sql = writer.format_table_ref(sa.target)
-    conds: list[str | ExprBase] = []
-    if sa.resolved_pair is not None:
-        rp = sa.resolved_pair
-        la, ra = quote_ident(rp.left_alias), quote_ident(rp.right_alias)
-        conds.extend(
-            f"{la}.{quote_ident(lc)} = {ra}.{quote_ident(rc)}"
-            for lc, rc in zip(rp.left_cols, rp.right_cols, strict=True)
-        )
-    if sa.on_expr is not None:
-        conds.append(sa.on_expr)
-    if sa.where_expr is not None:
-        conds.append(sa.where_expr)
-    ex_sql = format_exists_probe(
-        t_sql, writer.render_conjunction(conds) if conds else None, negated=sa.negated
-    )
-    items = emit_decision_items(
-        state,
-        kind=SqlBranchKind.WHERE_PREDICATE,
-        fragment=frag,
-        outcomes=(
-            Outcome(name="true", sql=f"({ex_sql}) IS TRUE", description=f"{frag} is TRUE"),
-            Outcome(name="false", sql=f"({ex_sql}) IS FALSE", description=f"{frag} is FALSE"),
-        ),
-    )
-    parts.append(wrap_array_cte(len(parts), items, base_from))
-
-
 def emit_sugar_probes(
     stmt: Select[object],
     state: ProbeBuilderState,
@@ -113,7 +76,7 @@ def emit_sugar_probes(
     base_from: str,
     parts: list[ProbeCtePart],
 ) -> None:
-    """Emit probes for `include`, `seek_after`/`seek_before`, and semi/anti joins."""
+    """Emit probes for `include` and `seek_after`/`seek_before`."""
     for inc in stmt.includes:
         _emit_include_probe(stmt, inc, state, writer, base_from, parts)
     if stmt.seek_spec is not None and stmt.order_by_specs:
@@ -137,5 +100,3 @@ def emit_sugar_probes(
             ),
         )
         parts.append(wrap_array_cte(len(parts), items, base_from))
-    for sa in stmt.semi_anti_joins:
-        _emit_semi_anti_probe(sa, state, writer, base_from, parts)

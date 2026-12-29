@@ -11,7 +11,11 @@ from pgdorm.model import (
     InSubqueryNode,
     SubqueryNode,
 )
-from pgdorm.query._ast import Select, iter_expr_nodes, source_alias_name
+from pgdorm.query._ast import Select, is_concrete_table, iter_expr_nodes, source_alias_name
+from pgdorm.query._compile._compile_joins import (
+    default_filter_predicate,
+    sti_discriminator_predicate,
+)
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
@@ -157,13 +161,17 @@ def _emit_lateral_agg_part(
     outer_from: str,
     outer_guard: str | None,
     inner_from: str,
+    writer: SqlWriter,
     parts: list[ProbeCtePart],
+    *,
+    corr_sql: str | None = None,
 ) -> None:
     if not items:
         return
     inner_aggs = [f"coalesce(bool_or({it.bool_sql}), false) AS _b{i}" for i, it in enumerate(items)]
     outer_aggs = [f"coalesce(bool_or(_cov_lat._b{i}), false)" for i in range(len(items))]
-    lat_where = f"\n    WHERE ({outer_guard}) IS TRUE" if outer_guard else ""
+    conds = [c for c in (f"({outer_guard}) IS TRUE" if outer_guard else None, corr_sql) if c]
+    lat_where = f"\n    WHERE {writer.render_conjunction(conds)}" if conds else ""
     from_sql = render_sql_template(
         t"{Sql(outer_from)}\n"
         t"  CROSS JOIN LATERAL (\n"
@@ -181,13 +189,24 @@ def _emit_lateral_agg_part(
 
 def _extract_corr_where(
     sub_stmt: Select[object], sub_w: SqlWriter, env: ExprExtractEnv
-) -> tuple[str | None, str | None]:
-    if not sub_stmt.where_preds:
-        return None, None
+) -> tuple[str | None, str | None, str | None]:
+    corr_sql = sub_w.render_conjunction(sub_stmt.corr_preds) if sub_stmt.corr_preds else None
+    unfiltered = (sub_stmt.unfiltered_reason is not None) or (
+        sub_stmt.inherit_outer_scope and sub_w.unfiltered
+    )
+    extra_preds: list[ExprNode] = []
+    if sub_stmt.source is not None and is_concrete_table(sub_stmt.source):
+        if (sti_p := sti_discriminator_predicate(sub_stmt.source)) is not None:
+            extra_preds.append(sti_p.node)
+        if (df_p := default_filter_predicate(sub_stmt.source, unfiltered=unfiltered)) is not None:
+            extra_preds.append(df_p.node)
+    extra_preds.extend(p.node for p in sub_stmt.where_preds)
+    if not extra_preds:
+        return corr_sql, corr_sql, None
     w_node = (
-        sub_stmt.where_preds[0].node
-        if len(sub_stmt.where_preds) == 1
-        else BoolCombineNode(op="AND", items=tuple(p.node for p in sub_stmt.where_preds))
+        extra_preds[0]
+        if len(extra_preds) == 1
+        else BoolCombineNode(op="AND", items=tuple(extra_preds))
     )
     extract_predicate_branches(
         w_node,
@@ -196,7 +215,44 @@ def _extract_corr_where(
         env=env,
     )
     where_sql = sub_w.render_expr(w_node)
-    return where_sql, f"({where_sql}) IS TRUE"
+    full_where = f"({corr_sql}) AND ({where_sql})" if corr_sql else where_sql
+    return corr_sql, full_where, f"({where_sql}) IS TRUE"
+
+
+def _emit_nested_corr_subqs(
+    nested_subqs: list[tuple[ExprNode, str | None]],
+    combined_outer: str,
+    corr_sql: str | None,
+    *,
+    state: ProbeBuilderState,
+    writer: SqlWriter,
+    ctx: NullContext,
+    parts: list[ProbeCtePart],
+    from_builder: Callable[[Select[object], SqlWriter], str],
+) -> None:
+    for nested_sq, nested_guard in nested_subqs:
+        nested_payload = (
+            nested_sq.payload
+            if isinstance(nested_sq, (ExistsNode, InSubqueryNode, SubqueryNode))
+            else None
+        )
+        if not isinstance(nested_payload, Select):
+            continue
+        eff_guard = (
+            f"({corr_sql}) AND ({nested_guard})"
+            if corr_sql and nested_guard
+            else (corr_sql or nested_guard)
+        )
+        emit_correlated_select_probe(
+            nested_payload,
+            combined_outer,
+            eff_guard,
+            state=state,
+            writer=writer,
+            ctx=ctx,
+            parts=parts,
+            from_builder=from_builder,
+        )
 
 
 def emit_correlated_select_probe(
@@ -227,7 +283,7 @@ def emit_correlated_select_probe(
     env = ExprExtractEnv(
         state=state, writer=sub_w, ctx=sub_ctx, items=items, subq_hook=_nested_hook
     )
-    where_sql, inner_guard = _extract_corr_where(sub_stmt, sub_w, env)
+    corr_sql, where_sql, inner_guard = _extract_corr_where(sub_stmt, sub_w, env)
 
     is_bounded = sub_stmt.limit_val is not None or sub_stmt.offset_val is not None
     proj_items: list[ProbeItem] = []
@@ -243,30 +299,24 @@ def emit_correlated_select_probe(
             node, env=proj_env, guard_sql=None if is_bounded else inner_guard
         )
 
-    _emit_lateral_agg_part(items, outer_from, outer_guard, inner_from, parts)
+    _emit_lateral_agg_part(
+        items, outer_from, outer_guard, inner_from, sub_w, parts, corr_sql=corr_sql
+    )
     if is_bounded:
         _emit_bounded_corr_proj(
             sub_stmt, outer_from, outer_guard, inner_from, where_sql, proj_items, sub_w, parts
         )
-
-    for nested_sq, nested_guard in nested_subqs:
-        nested_payload = (
-            nested_sq.payload
-            if isinstance(nested_sq, (ExistsNode, InSubqueryNode, SubqueryNode))
-            else None
+    if nested_subqs:
+        _emit_nested_corr_subqs(
+            nested_subqs,
+            f"{outer_from},\n  {inner_from}",
+            corr_sql,
+            state=state,
+            writer=sub_w,
+            ctx=sub_ctx,
+            parts=parts,
+            from_builder=from_builder,
         )
-        if isinstance(nested_payload, Select):
-            combined_outer = f"{outer_from},\n  {inner_from}"
-            emit_correlated_select_probe(
-                nested_payload,
-                combined_outer,
-                nested_guard,
-                state=state,
-                writer=sub_w,
-                ctx=sub_ctx,
-                parts=parts,
-                from_builder=from_builder,
-            )
 
 
 def _emit_uncorrelated_subq(

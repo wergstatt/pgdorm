@@ -15,6 +15,7 @@ from pgdorm.query._ast import (
     RecursiveCte,
     Select,
     is_concrete_table,
+    lower_semi_anti_spec,
     source_alias_name,
     unwrap_table_cls,
 )
@@ -353,7 +354,10 @@ def _build_where_parts(
             meta = unwrap_table_cls(stmt.source).__pg_meta__
             tbl_key = f"{meta.schema}.{meta.table}" if meta.schema else meta.table
             sti_rollup = f"table_filter:{tbl_key}:sti_discriminator"
-    user_preds = [p.node for p in stmt.where_preds]
+    user_preds = [
+        *(p.node for p in stmt.where_preds),
+        *(ex.node for sa in stmt.semi_anti_joins for ex in lower_semi_anti_spec(sa)),
+    ]
     user_node = (
         None
         if not user_preds
@@ -531,9 +535,9 @@ def emit_select_probes(
     base_ctx = ctx.with_overrides(default_table=src_alias, extra_not_null=cte_nn or None)
     sel_ctx = base_ctx.with_nullified_tables(join_nulls)
     has_multi = bool(stmt.joins or stmt.laterals or stmt.asof_joins or stmt.knn_joins)
-    local_w = (
-        share_writer(writer, qualify=has_multi) if has_multi != writer.qualify_cols else writer
-    )
+    local_w = share_writer(writer, qualify=has_multi)
+    local_w.allow_seq_scan = stmt.allow_seq_scan_reason is not None or writer.allow_seq_scan
+    local_w.unfiltered = stmt.unfiltered_reason is not None or writer.unfiltered
 
     emit_join_on_stage(stmt, state, local_w, base_ctx, parts, render_subq)
     emit_outer_join_matches(stmt, state, local_w, sel_ctx, parts, render_subq)

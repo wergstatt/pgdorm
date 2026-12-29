@@ -478,6 +478,8 @@ async def check_end_to_end_table_to_endpoint(
     assert_type(pgd.fn.upper(Member.display_name), pgd.Expr[str])
     assert_type(pgd.fn.ntile(4), pgd.Expr[int])
     assert_type(pgd.fn.nth_value(Member.display_name, 2), pgd.Expr[str | None])
+    assert_type(pgd.has(Organization, Member, where=Member.active.is_true()), pgd.Expr[bool])
+    assert_type(~pgd.has(Organization, Member), pgd.Expr[bool])
     q_extra = pgd.select(Member).columns(
         pgd.ctid(Member),
         pgd.fn.array_agg(Member.display_name, default=[]),

@@ -12,7 +12,6 @@ from pgdorm.model import (
     ExprBase,
     ExprNode,
     InSubqueryNode,
-    IsBoolNode,
     LitNode,
     PgType,
     SubqueryNode,
@@ -26,7 +25,6 @@ from pgdorm.query._ast import (
     LateralJoinSpec,
     ReadQuery,
     RecursiveCte,
-    SemiAntiJoinSpec,
     UnnestSource,
     WriteCte,
     is_concrete_table,
@@ -276,87 +274,3 @@ def render_lateral_clause(
         return f"{kw} (\n{ind}\n) AS {alias}"
     on_sql = writer.render_expr(lat.on_expr) if lat.on_expr is not None else "TRUE"
     return f"{kw} (\n{ind}\n) AS {alias} ON {on_sql}"
-
-
-def render_semi_anti_predicates(
-    writer: SqlWriter,
-    specs: Sequence[SemiAntiJoinSpec],
-    *,
-    allow_seq_scan: bool,
-    unfiltered: bool,
-) -> list[str]:
-    """Render `semi_join` / `anti_join` / `every_join` into `EXISTS`/`NOT EXISTS` predicates."""
-    preds: list[str] = []
-    for spec in specs:
-        if spec.resolved_pair is not None:
-            lint_join_pair_indexed(spec.resolved_pair, allow_seq_scan=allow_seq_scan)
-        preds.extend(_render_one_semi_anti(writer, spec, unfiltered=unfiltered))
-    return preds
-
-
-def _render_one_semi_anti(
-    writer: SqlWriter,
-    spec: SemiAntiJoinSpec,
-    *,
-    unfiltered: bool,
-) -> list[str]:
-    prev_qual = writer.qualify_cols
-    prev_scope = writer.push_table_scope(source_scope_entries((spec.target,)))
-    writer.qualify_cols = True
-    try:
-        tbl_sql = writer.format_table_ref(spec.target)
-        corr_parts = _semi_correlation_parts(spec, unfiltered=unfiltered)
-        if spec.universal:
-            assert spec.where_expr is not None
-            neg_node = IsBoolNode(expr=spec.where_expr.node, value=True, negated=True)
-            rendered_corr = [
-                p if isinstance(p, str) else writer.render_expr(p, parent_prec=20)
-                for p in corr_parts
-            ]
-            body_where = writer.render_conjunction([*rendered_corr, neg_node])
-            not_exists_sql = "\n".join(
-                ["NOT EXISTS (", "  SELECT 1", f"  FROM {tbl_sql}", f"  WHERE {body_where}", ")"]
-            )
-            if not spec.require_non_empty:
-                return [not_exists_sql]
-            non_empty_where = writer.render_conjunction(rendered_corr)
-            exists_sql = "\n".join(
-                ["EXISTS (", "  SELECT 1", f"  FROM {tbl_sql}", f"  WHERE {non_empty_where}", ")"]
-            )
-            return [not_exists_sql, exists_sql]
-        all_parts: list[str | ExprBase] = list(corr_parts)
-        if spec.where_expr is not None:
-            all_parts.append(spec.where_expr)
-        kw = "NOT EXISTS" if spec.negated else "EXISTS"
-        lines = [f"{kw} (", "  SELECT 1", f"  FROM {tbl_sql}"]
-        if all_parts:
-            lines.append(f"  WHERE {writer.render_conjunction(all_parts)}")
-        lines.append(")")
-        return ["\n".join(lines)]
-    finally:
-        writer.qualify_cols = prev_qual
-        writer.table_scope = prev_scope
-
-
-def _semi_correlation_parts(
-    spec: SemiAntiJoinSpec,
-    *,
-    unfiltered: bool,
-) -> list[str | ExprBase]:
-    parts: list[str | ExprBase] = []
-    if spec.on_expr is not None:
-        parts.append(spec.on_expr)
-    elif spec.resolved_pair is not None:
-        pair = spec.resolved_pair
-        for rc, lc in zip(pair.right_cols, pair.left_cols, strict=True):
-            parts.append(
-                f"{quote_ident(pair.right_alias)}.{quote_ident(rc)} = "
-                f"{quote_ident(pair.left_alias)}.{quote_ident(lc)}"
-            )
-    sti_p = sti_discriminator_predicate(spec.target)
-    if sti_p is not None:
-        parts.append(sti_p)
-    df_p = default_filter_predicate(spec.target, unfiltered=unfiltered)
-    if df_p is not None:
-        parts.append(df_p)
-    return parts

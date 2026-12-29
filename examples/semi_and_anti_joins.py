@@ -105,7 +105,7 @@ async def seed_shift(pool: pgd.Pool) -> None:
 
 async def query_semi_and_anti_joins(pool: pgd.Pool) -> None:
     # 1. semi_join: Dumbo appears once even with two checked-in bookings (no DISTINCT hack).
-    # 2. anti_join: guests who have zero bookings at all.
+    # 2. ~pgd.has(): composable NOT EXISTS expression (anti_join is shorthand for where(~has(...))).
     # 3. Self anti_join with Table.alias(): leaf regions with no children (NULL-safe).
     child_region = Region.alias("child_region")
     async with pool.pipeline() as pipe:
@@ -114,7 +114,9 @@ async def query_semi_and_anti_joins(pool: pgd.Pool) -> None:
             .semi_join(Booking, where=Booking.booking_status_type_id == BookingStatus.CHECKED_IN)
             .order_by(Guest.first_name.asc())
         )
-        h_unbooked = pipe.add(pgd.select(Guest).anti_join(Booking).order_by(Guest.first_name.asc()))
+        h_unbooked = pipe.add(
+            pgd.select(Guest).where(~pgd.has(Guest, Booking)).order_by(Guest.first_name.asc())
+        )
         h_leaves = pipe.add(
             pgd.select(Region)
             .anti_join(child_region, via=child_region.parent_region_id)

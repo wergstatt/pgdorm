@@ -61,6 +61,7 @@ class SqlWriter(ExprRenderCtx):
     """Deterministic PG 18/19 SQL writer with bind-parameter tracking and slot reuse."""
 
     __slots__ = (
+        "allow_seq_scan",
         "bound_values",
         "check_table_scope",
         "custom_tags",
@@ -75,6 +76,7 @@ class SqlWriter(ExprRenderCtx):
         "params",
         "requires_pg19",
         "subquery_renderer",
+        "unfiltered",
     )
 
     def __init__(
@@ -109,6 +111,8 @@ class SqlWriter(ExprRenderCtx):
         self.param_binders: list[SlotBinder | None] = []
         self.custom_tags: list[str] = []
         self.requires_pg19 = False
+        self.allow_seq_scan = False
+        self.unfiltered = False
 
     def push_table_scope(self, entries: Mapping[str, str | None]) -> dict[str, str | None] | None:
         """Layer `entries` onto visible-table scope when table-scope validation is enabled."""

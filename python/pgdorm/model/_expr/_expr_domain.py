@@ -1,6 +1,7 @@
 """Pure AST node builders for domain SQL operators (LIKE, regex, FTS, ltree, inet, op)."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from string.templatelib import Template
 from typing import Protocol
 
@@ -13,6 +14,7 @@ from pgdorm.model._expr._ast import (
     CollateNode,
     ColNode,
     CompareNode,
+    ExistsNode,
     ExprNode,
     FilterNode,
     FuncNode,
@@ -395,7 +397,10 @@ def bool_op(lhs: object, op: str, rhs: object) -> _NodeBinders:
 
 def bool_not(val: object) -> ExprNode:
     p = coerce_bool_predicate(val, context="boolean NOT")
-    return UnaryOpNode(op="NOT", operand=p._as_expr_node())
+    node = p._as_expr_node()
+    if isinstance(node, ExistsNode):
+        return replace(node, negated=not node.negated)
+    return UnaryOpNode(op="NOT", operand=node)
 
 
 def validate_alias(name: str) -> str:
