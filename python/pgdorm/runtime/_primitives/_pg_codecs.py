@@ -3,7 +3,7 @@
 import json
 import operator
 from collections.abc import Callable, Sequence
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, IntEnum, StrEnum
 from functools import lru_cache
@@ -395,7 +395,8 @@ def _norm_timestamptz(val: object) -> datetime | _InfTimestamptz:
         return _InfTimestamptz(positive=False)
     if not isinstance(val, datetime):
         raise TypeError(f"Expected timezone-aware datetime, got {type(val).__name__}")
-    if val.tzinfo is None or val.utcoffset() is None:
+    tz = val.tzinfo
+    if tz is None or (type(tz) is not timezone and val.utcoffset() is None):
         raise TypeError("Expected timezone-aware datetime for TIMESTAMPTZ")
     return val
 
@@ -617,23 +618,18 @@ def _fast_int_array(vals: Sequence[object], lo: int, hi: int) -> Sequence[object
     return None
 
 
+def _all_aware_datetimes(dts: Sequence[datetime]) -> bool:
+    tzs = set(map(_ATTR_TZINFO, dts))
+    if None in tzs:
+        return False
+    return set(map(type, tzs)) <= {timezone} or all(x.utcoffset() is not None for x in dts)
+
+
 def _fast_tz_array(vals: Sequence[object]) -> Sequence[object] | None:
     if _is_datetime_seq(vals):
-        return (
-            vals
-            if (
-                None not in map(_ATTR_TZINFO, vals) and all(x.utcoffset() is not None for x in vals)
-            )
-            else None
-        )
+        return vals if _all_aware_datetimes(vals) else None
     if _is_datetime_or_none_seq(vals):
-        return (
-            vals
-            if all(
-                x.tzinfo is not None and x.utcoffset() is not None for x in vals if x is not None
-            )
-            else None
-        )
+        return vals if _all_aware_datetimes([x for x in vals if x is not None]) else None
     return None
 
 

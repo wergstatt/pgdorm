@@ -3,6 +3,7 @@
 import importlib
 from datetime import UTC, datetime, tzinfo
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import AwareDatetime, NaiveDatetime
@@ -146,8 +147,16 @@ def test_pydantic_aware_and_naive_datetime_resolution_and_codec_guard() -> None:
     aware = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
     naive = datetime(2026, 5, 1, 12, 0)
     null_tz = datetime(2026, 5, 1, 12, 0, tzinfo=_NullOffsetTz())
+    zi_dt = datetime(2026, 5, 1, 12, 0, tzinfo=ZoneInfo("UTC"))
 
     assert _codecs._norm_timestamptz(aware) == aware
+    assert _codecs._norm_timestamptz(zi_dt) == zi_dt
+    assert list(
+        _codecs._norm_array_param([zi_dt], _oids.OID_TIMESTAMPTZ_ARRAY, _oids.OID_TIMESTAMPTZ).items
+    ) == [zi_dt]
+    assert list(
+        _codecs._norm_array_param([aware], _oids.OID_TIMESTAMPTZ_ARRAY, _oids.OID_TIMESTAMPTZ).items
+    ) == [aware]
     with pytest.raises(TypeError, match="timezone-aware"):
         _codecs._norm_timestamptz(naive)
     with pytest.raises(TypeError, match="timezone-aware"):
