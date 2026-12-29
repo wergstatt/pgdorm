@@ -99,6 +99,7 @@ def _render_on_conflict(
     if not assign_map and stamp_col is None:
         raise QueryBuildError("on_conflict_do_update(by_name=True) matched 0 columns")
     prev_qual = writer.qualify_cols
+    prev_scope = writer.push_table_scope({table.__pg_meta__.table: table.__pg_meta__.schema})
     writer.qualify_cols = True
     try:
         set_parts = [
@@ -113,6 +114,7 @@ def _render_on_conflict(
         return sql
     finally:
         writer.qualify_cols = prev_qual
+        writer.table_scope = prev_scope
 
 
 def compile_insert_body(
@@ -128,7 +130,12 @@ def compile_insert_body(
     t_cols = ins.table.__pg_meta__.columns
     if ins.from_select_query is not None:
         cols_s = ", ".join(quote_ident(c) for c in ins.from_select_cols)
-        sub_sql = render_any_stmt(writer, ins.from_select_query, False)
+        prev_scope = writer.table_scope
+        writer.table_scope = None
+        try:
+            sub_sql = render_any_stmt(writer, ins.from_select_query, False)
+        finally:
+            writer.table_scope = prev_scope
         oc_sql = _render_on_conflict(
             writer, ins.table, ins.on_conflict, supplied_cols=ins.from_select_cols
         )
@@ -147,7 +154,13 @@ def compile_insert_body(
         return f"INSERT INTO {tbl_sql}\nDEFAULT VALUES{oc_sql}"
     col_names = list(vals.keys())
     cols_s = ", ".join(quote_ident(c) for c in col_names)
-    phs = ", ".join(bind_cell(writer, ins.table, t_cols[c], vals[c]) for c in col_names)
+    prev_scope = writer.push_table_scope(
+        {ins.table.__pg_meta__.table: ins.table.__pg_meta__.schema}
+    )
+    try:
+        phs = ", ".join(bind_cell(writer, ins.table, t_cols[c], vals[c]) for c in col_names)
+    finally:
+        writer.table_scope = prev_scope
     oc_sql = _render_on_conflict(
         writer, ins.table, ins.on_conflict, supplied_cols=[c for c in col_names if c in supplied]
     )

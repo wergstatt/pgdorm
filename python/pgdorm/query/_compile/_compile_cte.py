@@ -227,16 +227,21 @@ def _render_single_cte(
     c: Cte | WriteCte | RecursiveCte,
     render_any_stmt: StmtRenderer,
 ) -> str:
-    if isinstance(c, RecursiveCte):
-        base_sql = render_any_stmt(writer, c.base, False)
-        step_sql = render_any_stmt(writer, c.step, False)
-        comb = "UNION ALL" if c.union_all else "UNION"
-        body = f"{base_sql}\n{comb}\n{step_sql}"
-        tail = _render_search_cycle(c)
-        return f"{format_cte_block(c.name, body, columns=c.columns)}{tail}"
-    mat = c.materialized if isinstance(c, Cte) else None
-    body = render_any_stmt(writer, c.query, False)
-    return format_cte_block(c.name, body, columns=c.columns, materialized=mat)
+    prev_scope = writer.table_scope
+    writer.table_scope = None
+    try:
+        if isinstance(c, RecursiveCte):
+            base_sql = render_any_stmt(writer, c.base, False)
+            step_sql = render_any_stmt(writer, c.step, False)
+            comb = "UNION ALL" if c.union_all else "UNION"
+            body = f"{base_sql}\n{comb}\n{step_sql}"
+            tail = _render_search_cycle(c)
+            return f"{format_cte_block(c.name, body, columns=c.columns)}{tail}"
+        mat = c.materialized if isinstance(c, Cte) else None
+        body = render_any_stmt(writer, c.query, False)
+        return format_cte_block(c.name, body, columns=c.columns, materialized=mat)
+    finally:
+        writer.table_scope = prev_scope
 
 
 def _fmt_ident_list(raw: object) -> str:

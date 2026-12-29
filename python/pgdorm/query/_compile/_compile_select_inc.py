@@ -4,7 +4,17 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import assert_never
 
-from pgdorm.model import AliasedExpr, ColBase, ColNode, ExprBase, ExprNode, OrderSpec, TableInfo
+from pgdorm.model import (
+    AliasedExpr,
+    ColBase,
+    ColNode,
+    ExprBase,
+    ExprNode,
+    OrderSpec,
+    TableAlias,
+    TableInfo,
+    TypeTableAlias,
+)
 from pgdorm.query._ast import (
     Cte,
     CteRef,
@@ -84,7 +94,8 @@ def _outer_source_aliases(sel: Select[object]) -> dict[str, FromSource]:
 
 def _resolve_source_col(src: FromSource, col_name: str) -> object:
     if is_concrete_table(src):
-        return unwrap_table_cls(src).__pg_meta__.columns[col_name]
+        col = unwrap_table_cls(src).__pg_meta__.columns[col_name]
+        return col.for_alias(src.alias_name) if isinstance(src, (TableAlias, TypeTableAlias)) else col
     if isinstance(
         src, (Cte, WriteCte, RecursiveCte, CteRef, UnnestSource, LateralSource, FuncSource)
     ):

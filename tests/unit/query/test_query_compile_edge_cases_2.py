@@ -538,13 +538,14 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
         ),
         cycle=pgd.CycleClause(columns=(Region.region_id,), set_col="is_cyc", using_col="cyc_path"),
     )
+    lat_lr = pgd.lateral(pgd.select(Room).order_by(Room.room_id.asc()).limit(1), alias="lr")
     for q in [
         pgd.select(Dormitory).right_join(Room, on=Dormitory.dormitory_id == Room.dormitory_id),
         pgd.select(Dormitory).full_join(Room, on=Dormitory.dormitory_id == Room.dormitory_id),
         pgd.select(Dormitory).join_lateral(
-            pgd.lateral(pgd.select(Room).order_by(Room.room_id.asc()).limit(1), alias="lr"),
+            lat_lr,
             kind=pgd.enums.LateralJoinKind.LEFT,
-            on=Room.dormitory_id == Dormitory.dormitory_id,
+            on=lat_lr[Room.dormitory_id] == Dormitory.dormitory_id,
         ),
         pgd.with_(
             rec_join_cte, query=pgd.select(rec_join_cte).columns(rec_join_cte[Region.region_id])

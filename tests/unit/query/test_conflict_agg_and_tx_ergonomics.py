@@ -118,6 +118,12 @@ class _StubConn:
     async def execute_batch(self, stmts: list[object], *, on_flush: object = None) -> list[object]:
         _ = on_flush
         self.sent.append(list(stmts))
+        for st in stmts:
+            sql = getattr(st, "sql", "")
+            if sql == "BEGIN" or sql.startswith("BEGIN "):
+                self.tx_status = b"T"
+            elif sql in ("COMMIT", "ROLLBACK"):
+                self.tx_status = b"I"
         if self.delay > 0:
             await asyncio.sleep(self.delay)
         empty = _wt.WireStmtResult(

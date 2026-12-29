@@ -47,6 +47,7 @@ from pgdorm.query._compile._compile_joins import (
     render_lateral_clause,
     render_semi_anti_predicates,
     render_unnest_source,
+    source_scope_entries,
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._compile_select_inc import compile_select_with_includes
@@ -272,6 +273,17 @@ def _append_select_body_lines(
     return "\n".join(lines)
 
 
+def _select_table_scope(sel: Select[object]) -> dict[str, str | None]:
+    sources: list[object] = []
+    if sel.source is not None:
+        sources.append(sel.source)
+    sources.extend(j.target for j in sel.joins)
+    sources.extend(lat.source for lat in sel.laterals)
+    sources.extend(aj.target for aj in sel.asof_joins)
+    sources.extend(kj.target for kj in sel.knn_joins)
+    return source_scope_entries(sources)
+
+
 def _emit_select_core(
     writer: SqlWriter,
     sel: Select[object],
@@ -284,6 +296,7 @@ def _emit_select_core(
 ) -> str:
     prev_reuse = writer.reuse_exprs
     prev_cache = writer.expr_cache
+    prev_scope = writer.push_table_scope(_select_table_scope(sel))
     writer.expr_cache = {}
     try:
         if exists_mode:
@@ -307,6 +320,7 @@ def _emit_select_core(
     finally:
         writer.reuse_exprs = prev_reuse
         writer.expr_cache = prev_cache
+        writer.table_scope = prev_scope
 
 
 def _emit_seek_before_page(

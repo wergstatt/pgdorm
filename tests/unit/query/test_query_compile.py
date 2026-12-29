@@ -71,9 +71,9 @@ _CARD_SCOPE = "payment_method_type_id = $"
             id="select-expr-enum-lit",
         ),
         pytest.param(
-            pgd.select_expr(Region.name),
-            "SELECT name",
-            id="select-expr-col",
+            pgd.select(Region).columns(Region.name),
+            "SELECT name\nFROM core.region",
+            id="select-single-col",
         ),
         pytest.param(
             pgd.select(Region).columns(pgd.fn.lead(Region.name)),

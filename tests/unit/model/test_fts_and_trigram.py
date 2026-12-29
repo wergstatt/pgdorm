@@ -477,7 +477,7 @@ def test_json_sql_side_doors_blocked_and_typed_literals() -> None:
     # 5. Typed literals & CustomType casts
     assert resolve_pg_type(pgd.Col[RegConfig], col_origin=pgd.Col).pg_type == "regconfig"
     q_lits = pgd.compile(
-        pgd.select_expr(
+        pgd.select(GuestReview).columns(
             pgd.lit(7, pg_type=Int4),
             pgd.lit(["x", "y"], pg_type=list[str]),
             pgd.lit(12, pg_type=Int4),

@@ -62,6 +62,7 @@ class SqlWriter(ExprRenderCtx):
 
     __slots__ = (
         "bound_values",
+        "check_table_scope",
         "custom_tags",
         "forbid_params",
         "inline_literals",
@@ -99,6 +100,7 @@ class SqlWriter(ExprRenderCtx):
         self.subquery_renderer = subquery_renderer
         self.inline_literals = inline_literals
         self.forbid_params = forbid_params
+        self.check_table_scope = not forbid_params
         self.params: list[object] = []
         self.param_types: list[str] = []
         self.param_oids: list[int] = []
@@ -107,6 +109,12 @@ class SqlWriter(ExprRenderCtx):
         self.param_binders: list[SlotBinder | None] = []
         self.custom_tags: list[str] = []
         self.requires_pg19 = False
+
+    def push_table_scope(self, entries: Mapping[str, str | None]) -> dict[str, str | None] | None:
+        """Layer `entries` onto visible-table scope when table-scope validation is enabled."""
+        if not self.check_table_scope:
+            return self.table_scope
+        return super().push_table_scope(entries)
 
     def bind_value(
         self,

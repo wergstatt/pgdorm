@@ -260,19 +260,19 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
         == q_app.shape_hash
     )
 
-    q_pre = pgd.compile(pgd.select_expr(Room.amenities.array_prepend("featured")))
+    q_pre = pgd.compile(pgd.select(Room).columns(Room.amenities.array_prepend("featured")))
     assert "array_prepend($1, amenities)" in q_pre.sql
     assert q_pre.params == ("featured",)
 
-    q_cat = pgd.compile(pgd.select_expr(Room.amenities.array_cat(["wifi", "ramp"])))
+    q_cat = pgd.compile(pgd.select(Room).columns(Room.amenities.array_cat(["wifi", "ramp"])))
     assert "array_cat(amenities, $1)" in q_cat.sql
     assert q_cat.params == (["wifi", "ramp"],)
 
-    q_rem = pgd.compile(pgd.select_expr(Room.amenities.array_remove("draft")))
+    q_rem = pgd.compile(pgd.select(Room).columns(Room.amenities.array_remove("draft")))
     assert "array_remove(amenities, $1)" in q_rem.sql
     assert q_rem.params == ("draft",)
 
-    q_rep = pgd.compile(pgd.select_expr(Room.amenities.array_replace("old", "new")))
+    q_rep = pgd.compile(pgd.select(Room).columns(Room.amenities.array_replace("old", "new")))
     assert "array_replace(amenities, $1, $2)" in q_rep.sql
     assert q_rep.params == ("old", "new")
 
@@ -314,9 +314,9 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
 
     # Untyped array expression (pg_type=None) infers element/array types cleanly.
     untyped: Any = pgd.func("coalesce", Room.amenities, Room.amenities)
-    assert "array_append(" in pgd.compile(pgd.select_expr(untyped.array_append("x"))).sql
-    assert "array_cat(" in pgd.compile(pgd.select_expr(untyped.array_cat(["a"]))).sql
-    assert "array_cat(" in pgd.compile(pgd.select_expr(untyped.array_cat([]))).sql
+    assert "array_append(" in pgd.compile(pgd.select(Room).columns(untyped.array_append("x"))).sql
+    assert "array_cat(" in pgd.compile(pgd.select(Room).columns(untyped.array_cat(["a"]))).sql
+    assert "array_cat(" in pgd.compile(pgd.select(Room).columns(untyped.array_cat([]))).sql
     from pgdorm import typing as pgt
 
     # Guardrails: non-array column, NULL operands, bare str in array_cat, Setting operands.

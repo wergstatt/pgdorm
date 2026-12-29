@@ -118,6 +118,7 @@ def test_or_predicates_parenthesized_across_joins_includes_temporal_and_dml(
     ra_or = (RoomAvailability.is_available.is_true()) | (RoomAvailability.room_availability_id > 0)
     q_asof = pgd.compile(
         pgd.select(Room)
+        .join(Dormitory)
         .asof_join(
             RoomAvailability,
             on_at=(Dormitory.opened_on, RoomAvailability.available_on),
@@ -134,6 +135,7 @@ def test_or_predicates_parenthesized_across_joins_includes_temporal_and_dml(
 
     q_knn = pgd.compile(
         pgd.select(Room)
+        .join(Dormitory)
         .knn_join(
             RoomAvailability,
             on_at=(Dormitory.opened_on, RoomAvailability.available_on),

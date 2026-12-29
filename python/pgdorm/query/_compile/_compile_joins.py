@@ -29,6 +29,7 @@ from pgdorm.query._ast import (
     SemiAntiJoinSpec,
     UnnestSource,
     WriteCte,
+    is_concrete_table,
     lint_join_pair_indexed,
     source_alias_name,
     unwrap_table_cls,
@@ -50,6 +51,16 @@ _LAT_JOIN_KW: dict[LateralJoinKind, str] = {
     LateralJoinKind.LEFT: "LEFT JOIN LATERAL",
     LateralJoinKind.CROSS: "CROSS JOIN LATERAL",
 }
+
+
+def source_scope_entries(sources: Sequence[object]) -> dict[str, str | None]:
+    """Build `{visible_alias: schema_or_None}` table-scope entries for `ExprRenderCtx`."""
+    return {
+        source_alias_name(src): (
+            unwrap_table_cls(src).__pg_meta__.schema if is_concrete_table(src) else None
+        )
+        for src in sources
+    }
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -290,6 +301,7 @@ def _render_one_semi_anti(
     unfiltered: bool,
 ) -> list[str]:
     prev_qual = writer.qualify_cols
+    prev_scope = writer.push_table_scope(source_scope_entries((spec.target,)))
     writer.qualify_cols = True
     try:
         tbl_sql = writer.format_table_ref(spec.target)
@@ -323,6 +335,7 @@ def _render_one_semi_anti(
         return ["\n".join(lines)]
     finally:
         writer.qualify_cols = prev_qual
+        writer.table_scope = prev_scope
 
 
 def _semi_correlation_parts(

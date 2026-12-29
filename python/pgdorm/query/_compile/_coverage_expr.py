@@ -61,6 +61,7 @@ def _frag_sql(
         is_template=True,
         subquery_renderer=subquery_renderer,
     )
+    w.check_table_scope = False
     return w.render_expr(node)
 
 
@@ -138,6 +139,7 @@ def share_writer(
         bound_values=base.bound_values,
         subquery_renderer=base.subquery_renderer,
     )
+    w.check_table_scope = base.check_table_scope
     w.alias_remap = dict(alias_remap) if alias_remap is not None else dict(base.alias_remap)
     w.params, w.param_types, w.param_oids = base.params, base.param_types, base.param_oids
     return w

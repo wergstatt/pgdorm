@@ -263,6 +263,7 @@ def _compile_probe_for_stmt(
         bound_values=bound_values,
         subquery_renderer=_render_subquery_cb,
     )
+    writer.check_table_scope = False
     shortcut_dml = (
         bool(spec.get("shortcut_dml", False))
         if isinstance(spec, Mapping)

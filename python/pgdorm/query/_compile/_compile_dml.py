@@ -9,6 +9,11 @@ from pgdorm.query._ast import (
     Cte,
     CteRef,
     Delete,
+    Executable,
+    Insert,
+    InsertFromSelect,
+    InsertMany,
+    Merge,
     RecursiveCte,
     Returning,
     Truncate,
@@ -30,6 +35,7 @@ from pgdorm.query._compile._compile_insert import (
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     render_unnest_source,
+    source_scope_entries,
     sti_discriminator_predicate,
 )
 from pgdorm.query._compile._sql_fmt import (
@@ -79,6 +85,7 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
     tbl_sql = writer.format_table_ref(upd.table)
     t_cols = upd.table.__pg_meta__.columns
     prev_qual = writer.qualify_cols
+    prev_scope = writer.push_table_scope(source_scope_entries((upd.table, *upd.from_sources)))
     writer.qualify_cols = bool(upd.from_sources)
     try:
         set_parts = [
@@ -103,6 +110,7 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
         return "\n".join(lines)
     finally:
         writer.qualify_cols = prev_qual
+        writer.table_scope = prev_scope
 
 
 def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
@@ -126,6 +134,7 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
         f"{quote_ident(tname)}.{quote_ident(k)} = _u.{quote_ident(k)}" for k in upd.key_cols
     ]
     prev_qual = writer.qualify_cols
+    prev_scope = writer.push_table_scope({**source_scope_entries((upd.table,)), "_u": None})
     writer.qualify_cols = True
     try:
         sti_p = sti_discriminator_predicate(upd.table)
@@ -137,6 +146,7 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
         where_sql = writer.render_conjunction(where_parts)
     finally:
         writer.qualify_cols = prev_qual
+        writer.table_scope = prev_scope
     set_line = format_set_clause(set_parts)
     unnest_sql = format_unnest_with_ordinality(phs, u_col_names, alias="_u")
     return f"UPDATE {tbl_sql}\n{set_line}\nFROM {unnest_sql}\nWHERE {where_sql}"
@@ -153,6 +163,9 @@ def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:
         _check_dml_source_aliases(del_stmt.table, del_stmt.using_sources)
     tbl_sql = writer.format_table_ref(del_stmt.table)
     prev_qual = writer.qualify_cols
+    prev_scope = writer.push_table_scope(
+        source_scope_entries((del_stmt.table, *del_stmt.using_sources))
+    )
     writer.qualify_cols = bool(del_stmt.using_sources)
     try:
         lines = [render_sql_template(t"DELETE FROM {Sql(tbl_sql)}")]
@@ -170,6 +183,7 @@ def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:
         return "\n".join(lines)
     finally:
         writer.qualify_cols = prev_qual
+        writer.table_scope = prev_scope
 
 
 def compile_truncate_body(writer: SqlWriter, trunc: Truncate[object]) -> str:
@@ -199,6 +213,24 @@ def _dml_where_sql(
     return writer.render_conjunction(exprs)
 
 
+def _returning_scope(
+    stmt: Executable[object], *, qualify_target_as: str | None
+) -> dict[str, str | None]:
+    if isinstance(stmt, Update):
+        return source_scope_entries((stmt.table, *stmt.from_sources))
+    if isinstance(stmt, UpdateMany):
+        return {**source_scope_entries((stmt.table,)), "_u": None}
+    if isinstance(stmt, Delete):
+        return source_scope_entries((stmt.table, *stmt.using_sources))
+    if isinstance(stmt, Merge):
+        src = stmt.source
+        s_schema = unwrap_table_cls(src).__pg_meta__.schema if is_concrete_table(src) else None
+        return {"t": stmt.table.__pg_meta__.schema, "s": s_schema}
+    if isinstance(stmt, (Insert, InsertFromSelect, InsertMany)):
+        return source_scope_entries((stmt.table,))
+    return {}
+
+
 def render_returning_clause(
     writer: SqlWriter,
     ret: Returning[object],
@@ -210,6 +242,9 @@ def render_returning_clause(
     prev_qual = writer.qualify_cols
     prev_remap = dict(writer.alias_remap)
     stmt = ret.stmt
+    prev_scope = writer.push_table_scope(
+        _returning_scope(stmt, qualify_target_as=qualify_target_as)
+    )
     has_extra_sources = bool(
         isinstance(stmt, UpdateMany)
         or (isinstance(stmt, Update) and stmt.from_sources)
@@ -231,6 +266,7 @@ def render_returning_clause(
     finally:
         writer.qualify_cols = prev_qual
         writer.alias_remap = prev_remap
+        writer.table_scope = prev_scope
 
 
 def _render_returning_item(
