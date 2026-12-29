@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import PoolMode
-from pgdorm.model import PgdormError
+from pgdorm.model import PgdormError, quote_ident
 from pgdorm.runtime._primitives._codecs_oids import resolve_param_oids
 from pgdorm.runtime._primitives._driver_conn import PgConnection, PgConnOptions
 from pgdorm.runtime._primitives._driver_listener import RawListener
@@ -108,18 +108,14 @@ def make_silent_wire_stmts(stmts: list[WireStmt]) -> list[WireStmt]:
     ]
 
 
-def quote_pg_ident(ident: str) -> str:
-    return '"' + ident.replace('"', '""') + '"'
-
-
 def format_search_path(search_path: str | list[str] | tuple[str, ...] | None) -> str | None:
     if search_path is None:
         return None
     if isinstance(search_path, str):
-        return f"{quote_pg_ident(search_path)}, public"
+        return f"{quote_ident(search_path)}, public"
     if not search_path:
         return None
-    return ", ".join(quote_pg_ident(s) for s in search_path)
+    return ", ".join(quote_ident(s) for s in search_path)
 
 
 async def resolve_secret(provider: object) -> str | None:

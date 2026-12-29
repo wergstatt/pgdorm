@@ -21,6 +21,7 @@ from uuid import UUID
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Box, EncodedJsonBytes, Interval, Point, Range
 from pgdorm.runtime._primitives import _codecs_oids as oids
+from pgdorm.runtime._primitives._pg_text_parse import parse_pg_box_text, parse_pg_point_text
 
 _IP_TYPES = (
     IPv4Address,
@@ -451,9 +452,9 @@ def _norm_point(val: object) -> Point:
     if isinstance(val, Point):
         return val
     if isinstance(val, str):
-        parts = val.strip().lstrip("(").rstrip(")").split(",")
-        if len(parts) == 2:
-            return Point(float(parts[0]), float(parts[1]))
+        parsed = parse_pg_point_text(val)
+        if parsed is not None:
+            return parsed
     raise TypeError(f"Expected Point, got {type(val).__name__}")
 
 
@@ -461,11 +462,9 @@ def _norm_box(val: object) -> Box:
     if isinstance(val, Box):
         return val
     if isinstance(val, str):
-        parts = val.replace("(", "").replace(")", "").split(",")
-        if len(parts) == 4:
-            return Box(
-                Point(float(parts[0]), float(parts[1])), Point(float(parts[2]), float(parts[3]))
-            )
+        parsed = parse_pg_box_text(val)
+        if parsed is not None:
+            return parsed
     raise TypeError(f"Expected Box, got {type(val).__name__}")
 
 

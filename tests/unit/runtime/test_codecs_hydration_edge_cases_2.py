@@ -263,7 +263,6 @@ def test_jsonb_coerce_identity_and_helpers() -> None:
         (Range(1, 5), "int4range"),
     ):
         assert _jsonb_coerce.coerce_jsonb_table_value(val, _FakeCol(pg_type=pg_t)) is val
-    assert _jsonb_coerce._split_range_bounds("nocomma") == ("nocomma", "")
     assert _jsonb_coerce._coerce_range("[1,2)", "unknownrange") == "[1,2)"
 
 

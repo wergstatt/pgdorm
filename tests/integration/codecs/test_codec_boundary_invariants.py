@@ -1,7 +1,7 @@
 """Binary, JSON, and DDL expression codec boundary invariants."""
 
 import json
-from datetime import date, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -9,6 +9,7 @@ import pytest
 import pgdorm as pgd
 from pgdorm.enums import JsonMode, PgInfinity
 from pgdorm.testing import TestDB
+from pgdorm.types import Box, Point
 from tests.test_support.dorm import (
     Dormitory,
     Guest,
@@ -237,3 +238,56 @@ async def test_pg19_oid8_binary_arrays_json_and_ddl(pg_db: TestDB) -> None:
     assert pgd.lit(max_u64, pg_type="oid8").to_ddl_sql() == f"'{max_u64}'::oid8"
     with pytest.raises(TypeError, match="boolean"):
         pgd.lit(True, pg_type="oid8")
+
+
+async def test_pg_text_parsers_live_roundtrip(pg_db: TestDB) -> None:
+    """Verify PG text round-trip for quoted ranges, empty, infinity, geometry, and BC/>9999."""
+    [(ts_rng, d_inf, num_inf, empty_rng, pt, bx)] = await pg_db.all(
+        pgd.select_expr(
+            pgd.cast(
+                pgd.lit('["2026-01-01 00:00:00+00","2026-01-02 12:30:00+00")'),
+                pgd.types.Range[datetime],
+            ),
+            pgd.cast(
+                pgd.lit("[-infinity,infinity]"),
+                pgd.types.Range[date | pgd.enums.PgInfinity],
+            ),
+            pgd.cast(
+                pgd.lit("[-infinity,infinity]"),
+                pgd.types.Range[Decimal],
+            ),
+            pgd.cast(pgd.lit("empty"), pgd.types.Range[int]),
+            pgd.lit(Point(1.5, -2.25), pg_type="point"),
+            pgd.lit(Box(Point(3.0, 4.0), Point(1.0, 2.0)), pg_type="box"),
+        )
+    )
+    assert ts_rng == pgd.types.Range(
+        datetime(2026, 1, 1, 0, 0, tzinfo=UTC),
+        datetime(2026, 1, 2, 12, 30, tzinfo=UTC),
+    )
+    assert d_inf == pgd.types.Range(
+        pgd.enums.PgInfinity.NEGATIVE,
+        pgd.enums.PgInfinity.POSITIVE,
+        lower_inc=True,
+        upper_inc=True,
+    )
+    assert num_inf == pgd.types.Range(
+        Decimal("-Infinity"), Decimal("Infinity"), lower_inc=True, upper_inc=True
+    )
+    assert empty_rng == pgd.types.Range(empty=True, lower_inc=False, upper_inc=False)
+    assert pt == Point(1.5, -2.25)
+    assert bx == Box(Point(3.0, 4.0), Point(1.0, 2.0))
+
+    # Dates BC and after year 9999 raise clean out-of-range ValueErrors from live PG
+    with pytest.raises(ValueError, match="out of Python date range"):
+        await pg_db.scalar(pgd.select_expr(pgd.cast(pgd.lit("0044-03-15 BC"), date)))
+    with pytest.raises(ValueError, match="out of Python date range"):
+        await pg_db.scalar(pgd.select_expr(pgd.cast(pgd.lit("12000-01-01"), date)))
+    # JSON text mode renders BC and >9999 dates losslessly without overflowing Python date
+    bc_json = await pg_db.json(
+        pgd.select_expr(
+            pgd.cast(pgd.lit("0044-03-15 BC"), date).alias("bc"),
+            pgd.cast(pgd.lit("12000-01-01"), date).alias("far_ad"),
+        )
+    )
+    assert json.loads(bc_json) == [{"bc": "0044-03-15 BC", "far_ad": "12000-01-01"}]

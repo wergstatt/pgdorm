@@ -480,7 +480,21 @@ def test_pg_dumpers_and_loaders_text_and_binary_roundtrip() -> None:
     assert tx.get_loader(oids.OID_TSRANGE, pq_t).load(b'["2026-01-01 00:00:00",infinity)') == Range(
         datetime(2026, 1, 1, 0, 0), PgInfinity.POSITIVE
     )
-    assert pl._split_range_text_bounds("nocomma") == ("nocomma", "")
+    tp = importlib.import_module("pgdorm.runtime._primitives._pg_text_parse")
+    assert tp.split_pg_range_bounds("nocomma") == ("nocomma", "")
+    assert tp.split_pg_range_bounds(r'"a\",b","c""d"') == (r'"a\",b"', '"c""d"')
+    assert tp.unquote_pg_range_bound(r'"a\"b\\c""d"') == 'a"b\\c"d'
+    assert tp.unquote_pg_range_bound(r'"plain"') == "plain"
+    assert tp.unquote_pg_range_bound('"a"b"') == 'a"b'
+    with pytest.raises(ValueError, match="out of Python datetime range"):
+        tp.parse_pg_timestamp_text("0044-03-15 00:00:00 BC")
+    with pytest.raises(ValueError, match="out of Python date range"):
+        tp.parse_pg_date_text("12000-01-01")
+    with pytest.raises(ValueError, match="Invalid PostgreSQL range literal"):
+        tp.decode_pg_range_text("not_a_range", oids.OID_INT4)
+    assert tp.parse_pg_range_text("[-infinity,infinity]", Decimal) == Range(
+        Decimal("-Infinity"), Decimal("Infinity"), lower_inc=True, upper_inc=True
+    )
 
     # Record binary loader (NULL col, OID_UNKNOWN col, typed int4 col)
     rec_raw = (

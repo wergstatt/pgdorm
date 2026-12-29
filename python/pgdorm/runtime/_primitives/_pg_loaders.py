@@ -4,11 +4,16 @@ import re
 import struct
 from collections.abc import Buffer, Callable
 from datetime import UTC, date, datetime, time, timedelta
-from decimal import Decimal
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Box, Interval, Point, Range
 from pgdorm.runtime._primitives import _codecs_oids as oids
+from pgdorm.runtime._primitives._pg_text_parse import (
+    decode_pg_range_text,
+    parse_pg_date_text,
+    parse_pg_time_text,
+    parse_pg_timestamp_text,
+)
 
 _I32 = struct.Struct("!i")
 _U16 = struct.Struct("!H")
@@ -63,15 +68,6 @@ def format_pg_time_us_iso(us: int) -> str:
     hour, minute = divmod(total_min, 60)
     base = f"{hour:02d}:{minute:02d}:{sec:02d}"
     return base if micro == 0 else f"{base}.{micro:06d}".rstrip("0")
-
-
-def _parse_inf_text(raw: str) -> PgInfinity | None:
-    low = raw.strip().lower()
-    if low in ("infinity", "+infinity", "inf", "+inf"):
-        return PgInfinity.POSITIVE
-    if low in ("-infinity", "-inf"):
-        return PgInfinity.NEGATIVE
-    return None
 
 
 def decode_pg_date_bin(data: Buffer) -> date | PgInfinity:
@@ -174,71 +170,6 @@ def _decode_xid8_bin(data: Buffer) -> int:
 
 def _decode_macaddr_bin(data: Buffer) -> str:
     return ":".join(f"{b:02x}" for b in bytes(data))
-
-
-def _decode_date_text(raw: str) -> date | PgInfinity:
-    inf = _parse_inf_text(raw)
-    if inf is not None:
-        return inf
-    try:
-        return date.fromisoformat(raw)
-    except ValueError as exc:
-        raise ValueError(f"PostgreSQL date ({raw!r}) is out of Python date range") from exc
-
-
-def _decode_time_text(raw: str) -> time:
-    if raw.startswith("24:00:00"):
-        raise ValueError(f"PostgreSQL time ({raw!r}) is out of Python time range")
-    return time.fromisoformat(raw)
-
-
-def _decode_timestamp_text(raw: str) -> datetime | PgInfinity:
-    inf = _parse_inf_text(raw)
-    if inf is not None:
-        return inf
-    return datetime.fromisoformat(raw.replace(" ", "T"))
-
-
-def _split_range_text_bounds(inner: str) -> tuple[str, str]:
-    in_quotes = False
-    for i, ch in enumerate(inner):
-        if ch == '"':
-            in_quotes = not in_quotes
-        elif ch == "," and not in_quotes:
-            return inner[:i], inner[i + 1 :]
-    return inner, ""
-
-
-def _unquote_range_bound(tok: str) -> str:
-    s = tok.strip()
-    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
-        return s[1:-1].replace('\\"', '"').replace('""', '"')
-    return s
-
-
-def _parse_range_bound_text(tok: str, subtype_oid: int) -> object:
-    if not tok.strip():
-        return None
-    raw = _unquote_range_bound(tok)
-    if subtype_oid in (oids.OID_INT4, oids.OID_INT8):
-        return int(raw)
-    if subtype_oid == oids.OID_NUMERIC:
-        return Decimal(raw)
-    if subtype_oid == oids.OID_DATE:
-        return _decode_date_text(raw)
-    return _decode_timestamp_text(raw)
-
-
-def decode_pg_range_text(raw: str, subtype_oid: int) -> Range[object]:
-    if raw == "empty":
-        return Range(empty=True, lower_inc=False, upper_inc=False)
-    lo_s, hi_s = _split_range_text_bounds(raw[1:-1])
-    return Range(
-        lower=_parse_range_bound_text(lo_s, subtype_oid),
-        upper=_parse_range_bound_text(hi_s, subtype_oid),
-        lower_inc=raw[0] == "[",
-        upper_inc=raw[-1] == "]",
-    )
 
 
 def _reg_record_bin_loader(adapters: object) -> None:
@@ -386,10 +317,10 @@ def register_pgdorm_loaders(adapters: object) -> None:
         (oids.OID_TSVECTOR, True, decode_pg_tsvector_bin),
     )
     text_loaders: tuple[tuple[int, Callable[[str], object]], ...] = (
-        (oids.OID_DATE, _decode_date_text),
-        (oids.OID_TIME, _decode_time_text),
-        (oids.OID_TIMESTAMP, _decode_timestamp_text),
-        (oids.OID_TIMESTAMPTZ, _decode_timestamp_text),
+        (oids.OID_DATE, parse_pg_date_text),
+        (oids.OID_TIME, parse_pg_time_text),
+        (oids.OID_TIMESTAMP, parse_pg_timestamp_text),
+        (oids.OID_TIMESTAMPTZ, parse_pg_timestamp_text),
         (oids.OID_XID, int),
         *((raw_oid, lambda s: s) for raw_oid in _RAW_TEXT_OIDS),
     )
