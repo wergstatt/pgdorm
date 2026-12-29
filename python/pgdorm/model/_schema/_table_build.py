@@ -85,6 +85,33 @@ def _contains_col_origin(ann: object) -> bool:
     return False
 
 
+def is_column_annotation(name: str, ann: object) -> bool:
+    """Return True when an annotated class attribute declares a table column."""
+    if name.startswith("__") or _is_classvar(ann):
+        return False
+    return not name.startswith("_") or _contains_col_origin(ann)
+
+
+def _should_include_own_col(cls: type[object], cname: str, ann: object) -> bool:
+    if _is_classvar(ann):
+        return False
+    if cname.startswith("__"):
+        if _contains_col_origin(ann):
+            raise SchemaLintError(
+                f"{cls.__name__}.{cname}: column names starting with '__' are not allowed."
+            )
+        return False
+    stripped = cls.__name__.lstrip("_")
+    mangle_prefix = f"_{stripped}__" if stripped else ""
+    if mangle_prefix and cname.startswith(mangle_prefix) and _contains_col_origin(ann):
+        orig = f"__{cname.removeprefix(mangle_prefix)}"
+        raise SchemaLintError(
+            f"{cls.__name__}.{orig}: column names starting with '__' are not allowed "
+            f"(Python name-mangled to '{cname}')."
+        )
+    return not cname.startswith("_") or _contains_col_origin(ann)
+
+
 def _resolve_col_annotation(
     col_name: str, ann: object, spec: _FieldSpec, *, check_ident: bool
 ) -> ResolvedType:
@@ -122,9 +149,7 @@ def build_table_columns(
 
     own_built: dict[str, ColBase] = {}
     for cname, ann in own_anns.items():
-        if cname.startswith("__") or _is_classvar(ann):
-            continue
-        if cname.startswith("_") and not _contains_col_origin(ann):
+        if not _should_include_own_col(cls, cname, ann):
             continue
         spec = own_specs.get(cname, _FieldSpec())
         resolved = _resolve_col_annotation(cname, ann, spec, check_ident=check_ident)

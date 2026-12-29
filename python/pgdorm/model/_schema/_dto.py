@@ -61,7 +61,7 @@ class Create[T: Table = Table]:
         return target(**merged)
 
     def __getattr__(self, name: str) -> object:
-        if name.startswith("_"):
+        if name.startswith("__"):
             raise AttributeError(name)
         allowed = _create_fields_for(self._target)
         if name in allowed:
@@ -173,7 +173,7 @@ class Patch[T: Table = Table]:
         return bool(self._values)
 
     def __getattr__(self, name: str) -> object:
-        if name.startswith("_"):
+        if name.startswith("__"):
             raise AttributeError(name)
         writable, _ = _patch_meta_for(self._target)
         if name in writable:

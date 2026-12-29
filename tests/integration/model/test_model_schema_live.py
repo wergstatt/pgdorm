@@ -1,0 +1,109 @@
+"""Live PostgreSQL integration tests for model-schema ergonomics and defaults."""
+
+import json
+from dataclasses import dataclass
+
+import psycopg
+from pydantic import TypeAdapter
+
+import pgdorm as pgd
+from pgdorm.enums import JsonMode
+from pgdorm.testing import TestDB
+from tests.test_support.model_schema_fixtures import ExternalDoc, ExternalDocNote
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExternalDocWithNotes:
+    external_doc_id: int
+    _version: int
+    notes: list[ExternalDocNote]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExternalDocNoteWithDoc:
+    external_doc_note_id: int
+    body: str
+    docs: list[ExternalDoc]
+
+
+async def test_read_only_leading_underscore_column_read_alias_include_and_json(
+    pg_db: TestDB,
+) -> None:
+    async with await psycopg.AsyncConnection.connect(
+        pg_db.dsn, autocommit=True, prepare_threshold=None
+    ) as conn:
+        await conn.execute("CREATE SCHEMA IF NOT EXISTS ext")
+        await conn.execute(
+            "CREATE TABLE ext.external_doc "
+            "(external_doc_id bigint PRIMARY KEY, _version bigint NOT NULL)"
+        )
+        await conn.execute(
+            "INSERT INTO ext.external_doc (external_doc_id, _version) VALUES (1, 2), (2, 5)"
+        )
+    await pg_db.create_all(ExternalDocNote)
+    await pg_db.insert(ExternalDocNote(external_doc_id=1, body="first"))
+
+    rows = await pg_db.all(
+        pgd.select(ExternalDoc)
+        .order_by(ExternalDoc.external_doc_id.asc())
+        .allow_seq_scan(reason="tiny read-only underscore-column test table")
+    )
+    assert rows == [
+        ExternalDoc(external_doc_id=1, _version=2),
+        ExternalDoc(external_doc_id=2, _version=5),
+    ]
+    assert rows[0]._version == 2
+
+    # Aliased query
+    d = ExternalDoc.alias("d")
+    aliased_rows = await pg_db.all(
+        pgd.select(d)
+        .where(d._version == 2)
+        .allow_seq_scan(reason="tiny read-only underscore-column alias test")
+    )
+    assert aliased_rows == [ExternalDoc(external_doc_id=1, _version=2)]
+
+    # include() with ExternalDoc as parent AND as included child
+    docs_with_notes = await pg_db.all(
+        pgd.select(ExternalDoc)
+        .where(ExternalDoc.external_doc_id == 1)
+        .include(
+            ExternalDocNote,
+            on=ExternalDocNote.external_doc_id == ExternalDoc.external_doc_id,
+            alias="notes",
+        )
+        .into(ExternalDocWithNotes)
+        .allow_seq_scan(reason="tiny include underscore-column parent test")
+    )
+    assert len(docs_with_notes) == 1
+    assert docs_with_notes[0]._version == 2
+    assert [n.body for n in docs_with_notes[0].notes] == ["first"]
+
+    notes_with_docs = await pg_db.all(
+        pgd.select(ExternalDocNote)
+        .include(
+            ExternalDoc,
+            on=ExternalDoc.external_doc_id == ExternalDocNote.external_doc_id,
+            alias="docs",
+        )
+        .into(ExternalDocNoteWithDoc)
+        .allow_seq_scan(reason="tiny include underscore-column child test")
+    )
+    assert len(notes_with_docs) == 1
+    assert notes_with_docs[0].body == "first"
+    assert notes_with_docs[0].docs == [ExternalDoc(external_doc_id=1, _version=2)]
+
+    # JSON (SERVER and CLIENT) + Pydantic serialization
+    for mode in (JsonMode.SERVER, JsonMode.CLIENT):
+        payload = await pg_db.json(
+            pgd.select(ExternalDoc)
+            .where(ExternalDoc.external_doc_id == 1)
+            .allow_seq_scan(reason="tiny json underscore-column test"),
+            mode=mode,
+        )
+        assert json.loads(payload) == [{"external_doc_id": 1, "_version": 2}]
+
+    assert TypeAdapter(ExternalDoc).dump_python(rows[0]) == {
+        "external_doc_id": 1,
+        "_version": 2,
+    }

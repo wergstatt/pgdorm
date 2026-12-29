@@ -59,8 +59,46 @@ def test_leading_underscore_columns_rejected_and_private_attrs_ignored() -> None
         class BadLeadingUnderscore(Table, schema="public"):
             bad_leading_underscore_id: Col[int] = pgd.pk()
             _private_helper: int = 42
-            __dunder__: Col[str] = pgd.col(default="x")
             _user: Annotated[Col[str], "meta"]
+
+    with pytest.raises(pgd.errors.SchemaLintError, match="starting with '__'"):
+
+        class BadDoubleUnderscore(Table, schema="public"):
+            bad_double_underscore_id: Col[int] = pgd.pk()
+            __dunder__: Col[str] = pgd.col(default="x")
+
+    with pytest.raises(pgd.errors.SchemaLintError, match="starting with '__'"):
+
+        class BadMangledDoubleUnderscore(Table, schema="ext", read_only=True):
+            bad_mangled_double_underscore_id: Col[int] = pgd.pk()
+            __hidden: Col[int]
+
+    with pytest.raises(pgd.errors.SchemaLintError, match="starting with '__'"):
+
+        class BadReadOnlyDunderCol(Table, schema="ext", read_only=True):
+            bad_read_only_dunder_col_id: Col[int] = pgd.pk()
+            __ver__: Col[int]
+
+    from tests.test_support.model_schema_fixtures import ExternalDoc
+
+    assert "_version" in ExternalDoc.__pg_columns__
+    assert "_col__version" in ExternalDoc.__slots__
+    doc = ExternalDoc(external_doc_id=1, _version=2)
+    assert doc.external_doc_id == 1
+    assert doc._version == 2
+    assert repr(doc) == "ExternalDoc(external_doc_id=1, _version=2)"
+    doc_create = pgd.Create(ExternalDoc, _version=2)
+    assert doc_create._version == 2
+    doc_patch = pgd.Patch(ExternalDoc, _version=3)
+    assert doc_patch._version == 3
+    with pytest.raises(AttributeError):
+        _ = doc_create._missing
+    with pytest.raises(AttributeError):
+        _ = doc_patch._missing
+    with pytest.raises(AttributeError):
+        _ = doc_create.__nonexistent__
+    with pytest.raises(AttributeError):
+        _ = doc_patch.__nonexistent__
 
 
 def test_column_alias_projection_on_table_and_table_alias() -> None:

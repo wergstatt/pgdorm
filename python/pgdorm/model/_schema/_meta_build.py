@@ -35,6 +35,7 @@ from pgdorm.model._schema._sti import (
 )
 from pgdorm.model._schema._table_build import (
     build_table_columns,
+    is_column_annotation,
     resolve_default_filters,
     resolve_discriminator_info,
     resolve_generated_columns,
@@ -221,7 +222,11 @@ def build_slot_namespace(
             own_specs[k] = v
             clean_ns.pop(k)
     own_anns = extract_own_annotations(namespace)
-    slot_names = [f"_col_{k}" for k in own_anns if not k.startswith("_") and k not in inh_cols]
+    slot_names = [
+        f"_col_{k}"
+        for k, ann in own_anns.items()
+        if k not in inh_cols and is_column_annotation(k, ann)
+    ]
     if not any((m := try_table_info(b)) is not None and m.has_base_slots for b in bases):
         slot_names.extend(["_pg_supplied_mask", "_pg_omitted_mask", "_pg_xmin"])
         clean_ns.update(__pg_has_base_slots__=True)
