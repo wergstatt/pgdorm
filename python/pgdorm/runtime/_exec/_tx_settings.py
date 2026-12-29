@@ -199,10 +199,13 @@ async def _rollback_tx_on_exit(tx: ReadTransaction, *, unwinding: bool) -> None:
         return
     try:
         await tx._exec_raw([ROLLBACK_WIRE_STMT], enforce_deadline=False)
-    except BaseException:
+    except Exception:
         tx._conn.poisoned = True
         if not unwinding:
             raise
+    except BaseException:
+        tx._conn.poisoned = True
+        raise
 
 
 async def _commit_tx_on_exit(tx: ReadTransaction) -> None:

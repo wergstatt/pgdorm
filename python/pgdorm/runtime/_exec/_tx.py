@@ -272,8 +272,11 @@ class _TxContext[TxT: ReadTransaction]:
             if exc_type is not None:
                 try:
                     await tx._drain_active_stream()
-                except BaseException:  # noqa: BLE001 — never mask original unwinding exception
+                except Exception:  # noqa: BLE001 — never mask original unwinding exception
                     tx._conn.poisoned = True
+                except BaseException:
+                    tx._conn.poisoned = True
+                    raise
                 if not tx._committed:
                     await _rollback_tx_on_exit(tx, unwinding=True)
                 return

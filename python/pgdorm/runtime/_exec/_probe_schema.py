@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from pgdorm.model import Table, TableInfo
 from pgdorm.query import CompiledQuery
 from pgdorm.query._internal import PreparedProbe
-from pgdorm.runtime._exec._compile_wire import compiled_to_wire
+from pgdorm.runtime._exec._compile_wire import cleanup_conn_batch, compiled_to_wire
 from pgdorm.runtime._primitives import (
     BatchFlushSummary,
     ExecutedStmtInfo,
@@ -150,23 +150,21 @@ class _ConnSilentExecutor:
                     and not self._conn.poisoned
                     and self._conn.tx_status == b"E"
                 ):
-                    try:
-                        await self._conn.execute_batch(
-                            [
-                                WireStmt(
-                                    sql="ROLLBACK TO SAVEPOINT _pgdorm_cov_meta",
-                                    cacheable=False,
-                                    silent=True,
-                                ),
-                                WireStmt(
-                                    sql="RELEASE SAVEPOINT _pgdorm_cov_meta",
-                                    cacheable=False,
-                                    silent=True,
-                                ),
-                            ]
-                        )
-                    except BaseException:  # noqa: BLE001 — discard broken conn
-                        self._conn.poisoned = True
+                    await cleanup_conn_batch(
+                        self._conn,
+                        [
+                            WireStmt(
+                                sql="ROLLBACK TO SAVEPOINT _pgdorm_cov_meta",
+                                cacheable=False,
+                                silent=True,
+                            ),
+                            WireStmt(
+                                sql="RELEASE SAVEPOINT _pgdorm_cov_meta",
+                                cacheable=False,
+                                silent=True,
+                            ),
+                        ],
+                    )
                 return (), 0
         else:
             res = (await self._conn.execute_batch([wire]))[0]

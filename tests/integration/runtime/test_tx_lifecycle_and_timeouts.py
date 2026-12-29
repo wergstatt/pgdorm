@@ -1,6 +1,8 @@
 """Live integration tests for transaction lifecycle, timeouts, and cancellation safety."""
 
 import asyncio
+import contextlib
+import random
 import time
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
@@ -92,6 +94,7 @@ async def test_tx_rollback_holds_after_client_side_rejected_first_statement(
     options: TxOptions | None,
 ) -> None:
     """A client-side rejected first statement never leaves subsequent tx writes in autocommit."""
+
     async def _run_and_rollback() -> None:
         async with dorm_db.transaction(options) as tx:
             with pytest.raises((OverflowError, ValueError, TypeError, pgd.errors.PgdormError)):
@@ -193,7 +196,7 @@ async def test_tx_timeout_stops_all_tx_methods_on_locked_table_and_recovers_pool
         with pytest.raises(expected_exc):
             await _run_timed_tx()
         elapsed = time.monotonic() - t0
-        assert elapsed < 1.5, f"{op.__name__} took {elapsed:.2f}s despite 0.25s tx timeout"
+        assert elapsed < 1.5, f"{op!r} took {elapsed:.2f}s despite 0.25s tx timeout"
 
         # Release the lock and confirm the max_size=1 pool serves queries cleanly.
         release_lock.set()
@@ -253,4 +256,90 @@ async def test_iterate_keyed_cancellation_marks_tx_aborted_and_recovers_pool(
         release_lock.set()
         if not locker.done():
             await locker
+        await pool.close()
+
+
+async def _cancel_stress_cycle(pool: pgd.Pool, seq: int, schema_name: str) -> None:
+    mode = seq % 4
+    if mode == 0:
+        with contextlib.suppress(LookupError):
+            async with pool.transaction() as tx:
+                await tx.execute(
+                    pgd.insert(Region).values(Region(code=f"CN{seq % 99999:05d}", name="rb"))
+                )
+                raise LookupError("trigger rollback")
+    elif mode == 1:
+        async with pool.transaction() as tx:
+            await tx.scalar(pgd.select_expr(pgd.lit(seq)))
+            with contextlib.suppress(LookupError):
+                async with tx.savepoint():
+                    await tx.execute(
+                        pgd.insert(Region).values(Region(code=f"SP{seq % 99999:05d}", name="sp"))
+                    )
+                    raise LookupError("trigger savepoint rollback")
+    elif mode == 2:
+        async with pool.transaction() as tx:
+            async for _ in tx.stream(pgd.select(Region), batch_size=2):
+                break
+    else:
+        await pool.create_schema(schema_name, if_not_exists=True)
+
+
+async def test_random_cancellation_during_rollback_savepoint_stream_and_ddl_never_swallows(
+    dorm_db: TestDB,
+) -> None:
+    """Cancelling a worker across tx rollbacks, savepoints, streams, and DDL always cancels it."""
+    rng = random.Random(2026)  # noqa: S311 — deterministic test seed
+    suffix = (dorm_db.schema or "public")[-8:]
+    schema_name = f"cancel_ddl_{suffix}"
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=4, search_path="core")
+    try:
+
+        async def _worker() -> None:
+            seq = 0
+            while True:
+                await _cancel_stress_cycle(pool, seq, schema_name)
+                seq += 1
+
+        for _ in range(60):
+            task = asyncio.create_task(_worker())
+            await asyncio.sleep(rng.uniform(0.0002, 0.008))
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, timeout=3.0)
+
+        assert pool.stats().connections_in_use == 0
+        vals = await asyncio.gather(*(pool.scalar(pgd.select_expr(pgd.lit(i))) for i in range(8)))
+        assert vals == list(range(8))
+    finally:
+        with contextlib.suppress(Exception):
+            await pool.drop_schema(schema_name, if_exists=True, cascade=True)
+        await pool.close()
+
+
+async def test_asyncio_timeout_around_transaction_always_raises_timeout_error(
+    dorm_db: TestDB,
+) -> None:
+    """`asyncio.timeout` around a rolling-back transaction always exits with `TimeoutError`."""
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=2, search_path="core")
+    try:
+
+        async def _timed_loop() -> None:
+            async with asyncio.timeout(0.02):
+                while True:
+                    with contextlib.suppress(LookupError):
+                        async with pool.transaction() as tx:
+                            await tx.scalar(pgd.select_expr(pgd.func("pg_sleep", 0.003)))
+                            with contextlib.suppress(LookupError):
+                                async with tx.savepoint():
+                                    await tx.scalar(pgd.select_expr(pgd.lit(1)))
+                                    raise LookupError("sp")
+                            raise LookupError("tx")
+
+        for _ in range(15):
+            with pytest.raises(TimeoutError):
+                await _timed_loop()
+        assert pool.stats().connections_in_use == 0
+        assert await pool.scalar(pgd.select_expr(pgd.lit(99))) == 99
+    finally:
         await pool.close()

@@ -122,6 +122,32 @@ class Savepoint:
         self._tx._pending_temp_tables = self._saved_pending_temps
         self._tx._tx_temp_tables = self._saved_tx_temps
 
+    async def _unwind_on_error(self) -> None:
+        try:
+            await self._tx._drain_active_stream()
+        except Exception:  # noqa: BLE001 — never mask original unwinding exception
+            self._tx._conn.poisoned = True
+        except BaseException:
+            self._tx._conn.poisoned = True
+            raise
+        self._restore_tx_state()
+        if self._tx._aborted or self._tx._conn.is_closed or self._tx._conn.poisoned:
+            return
+        try:
+            await self._tx._exec_raw(
+                [
+                    WireStmt(sql=f"ROLLBACK TO SAVEPOINT {self._name}", cacheable=False),
+                    WireStmt(sql=f"RELEASE SAVEPOINT {self._name}", cacheable=False),
+                ]
+            )
+        except Exception:  # noqa: BLE001 — discard broken conn; preserve original exc
+            self._tx._aborted = True
+            self._tx._conn.poisoned = True
+        except BaseException:
+            self._tx._aborted = True
+            self._tx._conn.poisoned = True
+            raise
+
     async def __aexit__(
         self,
         exc_type: type[BaseException] | None,
@@ -130,23 +156,7 @@ class Savepoint:
     ) -> None:
         self._tx._savepoint_depth = max(0, self._tx._savepoint_depth - 1)
         if exc_type is not None:
-            try:
-                await self._tx._drain_active_stream()
-            except BaseException:  # noqa: BLE001 — never mask original unwinding exception
-                self._tx._conn.poisoned = True
-            self._restore_tx_state()
-            if self._tx._aborted or self._tx._conn.is_closed or self._tx._conn.poisoned:
-                return
-            try:
-                await self._tx._exec_raw(
-                    [
-                        WireStmt(sql=f"ROLLBACK TO SAVEPOINT {self._name}", cacheable=False),
-                        WireStmt(sql=f"RELEASE SAVEPOINT {self._name}", cacheable=False),
-                    ]
-                )
-            except BaseException:  # noqa: BLE001 — discard broken conn; preserve original exc
-                self._tx._aborted = True
-                self._tx._conn.poisoned = True
+            await self._unwind_on_error()
             return
         await self._tx._drain_active_stream()
         if self._tx._aborted:

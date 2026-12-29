@@ -403,12 +403,20 @@ async def execute_standalone_compiled(
     return await run_with_stale_retry(engine, _exec, allow_retry=True)
 
 
+async def cleanup_conn_batch(conn: PgConnection, stmts: list[WireStmt]) -> None:
+    """Run cleanup statements on `conn`, poisoning on error and re-raising BaseException."""
+    try:
+        await conn.execute_batch(stmts)
+    except Exception:  # noqa: BLE001 — poison broken connection without masking unwinding error
+        conn.poisoned = True
+    except BaseException:
+        conn.poisoned = True
+        raise
+
+
 async def rollback_if_in_tx(conn: PgConnection) -> None:
     if conn.tx_status in (b"T", b"E") and not conn.is_closed and not conn.poisoned:
-        try:
-            await conn.execute_batch([ROLLBACK_SILENT_WIRE_STMT])
-        except BaseException:  # noqa: BLE001 — connection will be discarded if rollback fails
-            conn.poisoned = True
+        await cleanup_conn_batch(conn, [ROLLBACK_SILENT_WIRE_STMT])
 
 
 def _is_non_tx_ddl(sql: str) -> bool:
@@ -455,10 +463,7 @@ async def execute_standalone_ddl(
             reraise_wire_error(exc)
         finally:
             if not conn.is_closed and not conn.poisoned:
-                try:
-                    await conn.execute_batch([reset_sp])
-                except BaseException:  # noqa: BLE001 — discard broken conn
-                    conn.poisoned = True
+                await cleanup_conn_batch(conn, [reset_sp])
             engine.release(conn)
         return
 

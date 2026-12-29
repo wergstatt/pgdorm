@@ -164,8 +164,11 @@ async def _cleanup_early_stream_exit(
     if suf and not conn.is_closed and not conn.poisoned and conn.tx_status == b"T":
         try:
             await conn.execute_batch(suf)
-        except BaseException:  # noqa: BLE001 — poison conn if suffix restore fails
+        except Exception:  # noqa: BLE001 — poison conn if suffix restore fails
             conn.poisoned = True
+        except BaseException:
+            conn.poisoned = True
+            raise
 
 
 async def stream_query_batches(

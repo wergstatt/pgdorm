@@ -453,8 +453,11 @@ class PoolEngine:
     async def _ping_conn(self, conn: PgConnection) -> bool:
         try:
             await conn.execute_batch([WireStmt(sql="SELECT 1", cacheable=False, silent=True)])
-        except BaseException:  # noqa: BLE001 — broken idle connection is discarded cleanly
+        except Exception:  # noqa: BLE001 — broken idle connection is discarded cleanly
             return False
+        except BaseException:
+            self._close_conn(conn)
+            raise
         return True
 
     def release(self, conn: PgConnection) -> None:

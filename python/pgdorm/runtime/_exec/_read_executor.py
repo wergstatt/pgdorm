@@ -9,6 +9,7 @@ from pgdorm.query import CompiledQuery, Executable, PreparedQuery
 from pgdorm.query._internal import NestedIntoTarget, compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     TxEnvelope,
+    cleanup_conn_batch,
     compiled_to_wire,
     make_set_config_stmt,
     rollback_if_in_tx,
@@ -268,23 +269,21 @@ async def _cleanup_failed_explain(conn: PgConnection, *, in_tx: bool) -> None:
     if conn.is_closed or conn.poisoned:
         return
     if in_tx and conn.tx_status == b"E":
-        try:
-            await conn.execute_batch(
-                [
-                    WireStmt(
-                        sql="ROLLBACK TO SAVEPOINT _pgdorm_explain",
-                        cacheable=False,
-                        silent=True,
-                    ),
-                    WireStmt(
-                        sql="RELEASE SAVEPOINT _pgdorm_explain",
-                        cacheable=False,
-                        silent=True,
-                    ),
-                ]
-            )
-        except BaseException:  # noqa: BLE001 — poison broken conn without masking error
-            conn.poisoned = True
+        await cleanup_conn_batch(
+            conn,
+            [
+                WireStmt(
+                    sql="ROLLBACK TO SAVEPOINT _pgdorm_explain",
+                    cacheable=False,
+                    silent=True,
+                ),
+                WireStmt(
+                    sql="RELEASE SAVEPOINT _pgdorm_explain",
+                    cacheable=False,
+                    silent=True,
+                ),
+            ],
+        )
     elif not in_tx:
         await rollback_if_in_tx(conn)
 

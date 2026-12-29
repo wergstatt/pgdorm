@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from pgdorm.query import CompiledQuery, Executable
 from pgdorm.query._internal import PreparedProbe
-from pgdorm.runtime._exec._compile_wire import TxEnvelope, compiled_to_wire
+from pgdorm.runtime._exec._compile_wire import TxEnvelope, cleanup_conn_batch, compiled_to_wire
 from pgdorm.runtime._exec._exec_helpers import (
     rollback_if_in_tx,
     wrap_tx_timeout_batch,
@@ -82,15 +82,13 @@ async def _exec_silent_probe_savepoint(
 async def _rollback_probe_savepoint(conn: PgConnection) -> None:
     if conn.is_closed or conn.poisoned or conn.tx_status not in (b"T", b"E"):
         return
-    try:
-        await conn.execute_batch(
-            [
-                WireStmt(sql="ROLLBACK TO SAVEPOINT _pgdorm_cov", cacheable=False, silent=True),
-                WireStmt(sql="RELEASE SAVEPOINT _pgdorm_cov", cacheable=False, silent=True),
-            ]
-        )
-    except BaseException:  # noqa: BLE001 — poison broken connection
-        conn.poisoned = True
+    await cleanup_conn_batch(
+        conn,
+        [
+            WireStmt(sql="ROLLBACK TO SAVEPOINT _pgdorm_cov", cacheable=False, silent=True),
+            WireStmt(sql="RELEASE SAVEPOINT _pgdorm_cov", cacheable=False, silent=True),
+        ],
+    )
 
 
 async def run_probed_on_conn(
