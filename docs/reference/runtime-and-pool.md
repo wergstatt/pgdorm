@@ -103,7 +103,7 @@ Immutable retry and exponential-backoff configuration (`max_attempts`, `base_del
 <!-- dorm:sig pgdorm:TxOptions -->
 <!-- /dorm:sig -->
 
-Immutable transaction configuration (`isolation`, `read_only`, `deferrable`, `local_settings`, `max_savepoints`, `role`) passed to `Pool.transaction(...)`, `Pool.read_transaction(...)`, and `Pool.retry_transaction(...)`. See [Multitenancy & RLS](../story/14_multitenancy_rls.md).
+Immutable transaction configuration (`isolation`, `read_only`, `deferrable`, `local_settings`, `max_savepoints`, `role`, plus `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, and client wall-clock `timeout` accepting `int | float | Decimal | timedelta`) passed to `Pool.transaction(...)`, `Pool.read_transaction(...)`, and `Pool.retry_transaction(...)`. See [Multitenancy & RLS](../story/14_multitenancy_rls.md).
 
 ### `ExplainOptions` {#ExplainOptions}
 
@@ -183,7 +183,7 @@ Future-like result handle returned by `Pipeline.add(...)`. Read its hydrated row
 <!-- dorm:sig pgdorm.typing:RowStream -->
 <!-- /dorm:sig -->
 
-Async iterator returned by `Pool.stream(...)`, fetching rows in server-side portal batches (`batch_size`) without buffering the entire result set in memory.
+Async iterator returned by `Pool.stream(...)`, `ReadPool.stream(...)`, and `Transaction.stream(...)`. Each iteration yields a **batch (`list[Row]`)** of up to `batch_size` rows fetched from a server-side PostgreSQL portal — not individual rows (`async for batch in pool.stream(stmt, batch_size=500): for row in batch: ...`) — without buffering the entire result set in memory.
 
 ## LISTEN / NOTIFY
 
@@ -207,6 +207,9 @@ Dedicated PostgreSQL `LISTEN` session returned by `async with pool.listen(...) a
 <!-- /dorm:sig -->
 
 Payload delivered by PostgreSQL `NOTIFY` and yielded by `Listener`.
+
+> [!NOTE]
+> **Reconnect semantics (`Notification.reconnected`):** PostgreSQL `LISTEN`/`NOTIFY` is not durable across dropped connections. When `Listener` reconnects automatically, notifications published during the disconnect window may have been missed; `reconnected=True` is delivered on the **next** notification that arrives after reconnect. On quiet channels no notification arrives to carry that flag, so consumers must pair `LISTEN`/`NOTIFY` with periodic state reconciliation (for example, `listener.recv(timeout=...)` followed by re-querying durable tables).
 
 ---
 

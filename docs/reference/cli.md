@@ -146,7 +146,7 @@ Adopt an existing live schema into the `_pgdm` ledger without executing DDL, rec
 Create an empty or data-backfill `pgdm.Migration` skeleton (no DB connection required).
 
 - `--title` (required): Human title for the new migration.
-- `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
+- `--dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
 
 ### `migration render`
 
@@ -156,7 +156,8 @@ Create an empty or data-backfill `pgdm.Migration` skeleton (no DB connection req
 Render a code-defined Python `pgdm.Migration` module from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
 
 - `--title` (required): Human title for the rendered migration (slugified to `<= 40` chars).
-- `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
+- `--dir` (`PATH`, default `app.migrations_dir` or stdout): Write `<version>_<slug>.py` into this directory. Defaults to `app.migrations_dir` when configured on the `MigrationApp`; prints to stdout when neither `--dir` nor `app.migrations_dir` is set.
+- `--stdout`: Print the rendered migration module to stdout without writing a file (overrides `app.migrations_dir`).
 - `--var-name` (default `None`): Optional Python variable name for the rendered `Migration` constant (defaults to `M_<VERSION>_<SLUG>`).
 - `--rename` (repeatable, `table.old_col=new_col` or `schema.table.old_col=new_col`): Emit `RenameColumn` instead of drop+add. Multi-schema apps enforce strict qualification when a table name is ambiguous across schemas and reject unmatched or invalid rename overrides.
 - `--rename-table` (repeatable, `old_table=new_table` or `schema.old_table=new_table`): Emit `RenameTable` instead of drop+create (strictly validated across multi-schema boundaries).

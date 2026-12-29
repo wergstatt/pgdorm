@@ -181,6 +181,7 @@ async def housekeeping_queue_and_notify(pool: pgd.Pool, rooms: list[Room]) -> No
 **What just happened**
 
 - `tx.notify(channel, payload)` is **transactional**: PostgreSQL only delivers the notification if `tx` commits. Notice the second transaction raises `RuntimeError("cancelled")`, so `"ghost:never-sent"` vanishes completely — your workers never wake up for phantom jobs!
+- **Reconnects & quiet channels:** If a `pool.listen(...)` connection drops and automatically reconnects, notifications published during the outage may have been lost. `Notification.reconnected=True` arrives on the **next** notification after reconnect — so on a quiet channel nothing arrives to surface it. Treat `NOTIFY` as a low-latency wakeup signal and reconcile against your durable queue table periodically (for example via `listener.recv(timeout=...)`).
 - When `tx_a` (Maya) claims task #1, PostgreSQL locks that row until `tx_a` commits. While `tx_a` is still open, `tx_b` (Oskar) runs the exact same query with `.for_update(skip_locked=True)` — PostgreSQL skips the locked row and immediately hands Oskar task #2 with zero waiting.
 - When Sofia asks next, no unlocked rows remain, so `claim_next_task` returns `None`.
 

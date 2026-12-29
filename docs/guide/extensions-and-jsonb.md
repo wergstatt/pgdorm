@@ -174,7 +174,16 @@ async def convert_metric_hypertable(tx: pgd.Transaction) -> None:
 ```
 <!-- /dorm:test-code -->
 
-Run `convert_metric_hypertable` inside a `pgdm.RunPython` migration step (or right after `pgdm.sync_schema(pool, [TsSensor, TsMetric])`). When rows are inserted into `ts.ts_metric`, TimescaleDB creates child chunk tables in `_timescaledb_internal` and copies the parent foreign keys onto them; `pgdorm.migrate` automatically excludes child tables registered in `pg_inherits` from closed-world cross-boundary FK checks while continuing to check the parent hypertable and any standalone unmanaged tables.
+Run `convert_metric_hypertable` inside a `pgdm.RunPython` migration step (or right after `pgdm.sync_schema(pool, [TsSensor, TsMetric])`).
+
+**End-to-end TimescaleDB hypertable checklist:**
+
+1. Declare `TIMESCALEDB = pgd.Extension("timescaledb")` and register your tables in `pgd.Registry` (or let `ExternalPartition(TIMESCALEDB, ...)` auto-discover the extension).
+2. Add `pgd.ExternalPartition(TIMESCALEDB, cls.recorded_at)` **and** an explicit time-column `pgd.Index(...)` in `__constraints__()` so `pgdorm` manages the index declaratively.
+3. Render and apply the schema migration (`pgdorm migration render` → `pgdorm migration upgrade`, or `pgdm.sync_schema`) to install `timescaledb`, create the parent table, foreign keys, and explicit index.
+4. Convert the table in a `pgdm.RunPython` step calling `create_hypertable(..., create_default_indexes => false, if_not_exists => true)` — omitting `create_default_indexes => false` lets TimescaleDB create an undeclared default index that will later appear as schema drift.
+
+When rows are inserted into `ts.ts_metric`, TimescaleDB creates child chunk tables in `_timescaledb_internal` and copies the parent foreign keys onto them; `pgdorm.migrate` automatically excludes child tables registered in `pg_inherits` from closed-world cross-boundary FK checks while continuing to check the parent hypertable and any standalone unmanaged tables.
 
 ### Complete `pgvector` Example (`TypeDecorator`, HNSW Index & Cosine Search)
 

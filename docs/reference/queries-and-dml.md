@@ -513,7 +513,7 @@ Base type for read-only queries (`Select`, `SetOp`, `WithQuery`, `ReadBoundQuery
 <!-- dorm:sig pgdorm.typing:ResultRow -->
 <!-- /dorm:sig -->
 
-Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and custom `RETURNING` projections. Supports both positional indexing and attribute/key access.
+Lightweight projected row (`tuple[object, ...]`) returned by `.columns(...)`, `select_expr(...)`, and custom `RETURNING` projections. Rows are plain Python tuples — access values by positional indexing or tuple unpacking (`guest_id, email = row`), or chain `.into(Model)` to hydrate into a `@dataclass`, `NamedTuple`, or Pydantic `BaseModel`. Attribute access (such as `row.title`) is not supported and raises `AttributeError`.
 
 ### `currval` {#currval}
 

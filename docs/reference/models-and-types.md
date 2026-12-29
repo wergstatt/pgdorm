@@ -385,21 +385,21 @@ Maps a Python `int` field to PostgreSQL `BIGINT` (`int8`).
 <!-- dorm:sig pgdorm.types:Oid8 -->
 <!-- /dorm:sig -->
 
-Maps a Python `int` field or expression to PostgreSQL's 64-bit unsigned object identifier type `oid8` (binary wire codec, range `0..2**64 - 1`). Also exported from `pgdorm.typing`.
+Maps a Python `int` field or expression to PostgreSQL's 64-bit unsigned object identifier type `oid8` (binary wire codec, range `0..2**64 - 1`). Exported from `pgdorm.types`.
 
 ### `Xid8` {#Xid8}
 
 <!-- dorm:sig pgdorm.types:Xid8 -->
 <!-- /dorm:sig -->
 
-Maps a Python `int` field or expression to PostgreSQL's 64-bit full transaction ID type `xid8` (binary wire codec, range `0..2**64 - 1`). Also exported from `pgdorm.typing`.
+Maps a Python `int` field or expression to PostgreSQL's 64-bit full transaction ID type `xid8` (binary wire codec, range `0..2**64 - 1`). Exported from `pgdorm.types`.
 
 ### `PgLsn` {#PgLsn}
 
 <!-- dorm:sig pgdorm.types:PgLsn -->
 <!-- /dorm:sig -->
 
-Maps a Python `str` field or expression (formatted as `HEX/HEX`, e.g. `"0/16B3748"`) to PostgreSQL's Write-Ahead Log sequence number type `pg_lsn` over binary wire encoding. Also exported from `pgdorm.typing`.
+Maps a Python `str` field or expression (formatted as `HEX/HEX`, e.g. `"0/16B3748"`) to PostgreSQL's Write-Ahead Log sequence number type `pg_lsn` over binary wire encoding. Exported from `pgdorm.types`.
 
 ### `Interval` {#Interval}
 
@@ -413,7 +413,7 @@ Exact lossless representation of PostgreSQL's 16-byte `interval` value (`months`
 <!-- dorm:sig pgdorm.types:Tid -->
 <!-- /dorm:sig -->
 
-Maps a Python `tuple[int, int]` (`(block_number, offset_number)`) field or expression to PostgreSQL's physical tuple identifier type `tid` (6-byte binary wire codec). Also exported from `pgdorm.typing`.
+Maps a Python `tuple[int, int]` (`(block_number, offset_number)`) field or expression to PostgreSQL's physical tuple identifier type `tid` (6-byte binary wire codec). Exported from `pgdorm.types`.
 
 ### `Float4` {#Float4}
 
@@ -455,14 +455,14 @@ Maps a `datetime` field to `TIMESTAMP WITHOUT TIME ZONE` (bare `datetime` defaul
 <!-- dorm:sig pgdorm.types:Inet -->
 <!-- /dorm:sig -->
 
-Type alias for PostgreSQL `INET` host/interface values (`IPv4Address | IPv6Address | IPv4Interface | IPv6Interface`). Also exported from `pgdorm.typing`.
+Type alias for PostgreSQL `INET` host/interface values (`IPv4Address | IPv6Address | IPv4Interface | IPv6Interface`). Exported from `pgdorm.types`.
 
 ### `Cidr` {#Cidr}
 
 <!-- dorm:sig pgdorm.types:Cidr -->
 <!-- /dorm:sig -->
 
-Type alias for PostgreSQL `CIDR` network blocks (`IPv4Network | IPv6Network`). Also exported from `pgdorm.typing`.
+Type alias for PostgreSQL `CIDR` network blocks (`IPv4Network | IPv6Network`). Exported from `pgdorm.types`.
 
 ### `PgInfinity` {#PgInfinity}
 

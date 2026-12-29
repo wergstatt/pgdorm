@@ -88,6 +88,9 @@ class WingJournal(pgd.Table, schema=SCHEMA):
 - **Closed-world role & table checks:** Every role in `roles=(...)` (other than `"PUBLIC"`) must be registered in `pgd.Registry(..., roles=...)`, and every table referenced inside a policy subquery must belong to the same `pgd.Registry`.
 - **Static leftmost-index linting:** Correlated subqueries inside RLS policies run per candidate row. `pgdorm` verifies that at least one filtered column on the subquery target is the leftmost column of a PK, `Unique`, `TemporalUnique`, `Index`, or auto-indexed `pgd.fk(...)` — failing with `pgd.errors.SchemaLintError` otherwise unless you opt in explicitly with `.allow_seq_scan(reason="...")` on the subquery `Select`.
 
+> [!WARNING]
+> **PostgreSQL physical foreign keys bypass RLS policies:** Foreign-key referential checks execute internally as the table owner without evaluating row-level security policies. In a multi-tenant schema, a single-column FK (`room_id → room.room_id`) allows a row in tenant A to reference a row belonging to tenant B. Always include the tenant key in composite foreign keys (`(tenant_id, room_id)` referencing `(tenant_id, room_id)`) — see **[Chapter 14 — Lisbon Can't See Porto](../story/14_multitenancy_rls.md)** for the full composite-FK pattern.
+
 ### When to use `pgd.Policy` vs `Table.__default_filter__`
 
 | Mechanism | Enforced where | Bypassable from Python? | Best suited for |

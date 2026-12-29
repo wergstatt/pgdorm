@@ -103,11 +103,14 @@ Declare `pgd.Index(...)` in `__constraints__()` and render. `pgdorm` automatical
 
 Declare `pgd.fk(...)` on the model and render. With `online=True` (the default on `MigrationApp`), `pgdorm` emits `ADD CONSTRAINT ... FOREIGN KEY ... NOT VALID` followed by `VALIDATE CONSTRAINT`, avoiding a full-table `ACCESS EXCLUSIVE` scan.
 
+> [!NOTE]
+> Cyclic physical foreign keys (`A → B` and `B → A`) are intentionally unsupported so schemas stay acyclic and dependency-ordered. Model mutually referencing entities with a dedicated link/association table or a `pgd.logical_fk(...)` instead.
+
 ---
 
 ## 11. Evolve a `TypeTable` lookup value
 
-Add or rename a member on the backing `IntEnum` (e.g. `RoomCategory.SUITE = 5`) and render. `pgdorm` emits `pgdm.SyncTypeTable(...)` — pure DML at `LockMode.NONE` with zero `ALTER TYPE` locks.
+Add a member on the backing `IntEnum` (e.g. `RoomCategory.SUITE = 5`) and render. `pgdorm` emits `pgdm.SyncTypeTable(...)` — pure DML at `LockMode.NONE` with zero `ALTER TYPE` locks. Published `TypeTable` seed codes are immutable by design: `render` rejects renaming or removing existing codes because historical rows and external integrations depend on stable lookup values (add a new member and deprecate the old one instead).
 
 ---
 
@@ -288,6 +291,6 @@ See [Coming From Another ORM?](../guide/coming-from-other-orms.md) and [Adopting
 
 ## 18. Crash recovery, partial resume (`STEP_SKIP`) & PgBouncer `DualPool` production runbook
 
-If a mixed transactional and non-transactional migration fails after committing earlier steps (for example, a `CREATE INDEX CONCURRENTLY` step fails after a prior transactional batch succeeded), simply fix the root cause and re-run `pgdorm migration upgrade`: the runner skips already-succeeded steps automatically, records `MigrationEventType.STEP_SKIP` in `_pgdm.migration_event_record`, and continues from the first incomplete step.
+If a multi-batch migration fails after committing earlier steps (for example, a `CREATE INDEX CONCURRENTLY` step, a `RunPython` step, or a structural DDL barrier fails after a prior transactional batch succeeded), simply fix the root cause and re-run `pgdorm migration upgrade`: the runner skips already-succeeded steps automatically, records `MigrationEventType.STEP_SKIP` in `_pgdm.migration_event_record`, and continues from the first incomplete step.
 
 For step-by-step operator procedures covering stale `RUNNING` `_pgdm.migration_record` leases, automatic `INVALID` concurrent-index recovery (`MigrationApp.upgrade()` + `pg_index.indisvalid`), and end-to-end PgBouncer `DualPool` wiring (`dual.direct` + `dual.tx`), see **[Production Runbook: Migration Crash Recovery & PgBouncer `DualPool`](../cookbook/migration-recovery-and-pgbouncer.md)**.

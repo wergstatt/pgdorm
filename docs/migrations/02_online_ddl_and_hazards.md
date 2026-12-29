@@ -49,6 +49,9 @@ Every DDL statement in PostgreSQL acquires a lock — some (`SHARE UPDATE EXCLUS
 | `BREAKING` | **Yes** (`UnsafeMigrationError`) | `MigrationPolicy(allow_breaking=True)` | Volatile default rewrite, `STORED` generated rewrite, `INT4→INT8` rewrite, renames |
 | `DESTRUCTIVE` | **Yes** (`UnsafeMigrationError`) | `MigrationPolicy(allow_destructive=True)` | `DROP TABLE`, `DROP COLUMN` |
 
+> [!NOTE]
+> **Transaction boundaries & acyclic foreign keys:** A single `pgdm.Migration` does not always execute inside one PostgreSQL transaction. Beyond autocommit steps (`CREATE/DROP INDEX CONCURRENTLY`, `VALIDATE CONSTRAINT`), `RunPython` steps always run in their own transaction, and structural DDL barriers (`rename_*`, `alter_column_type`, `drop_*`) start a new transaction boundary so multi-table `ACCESS EXCLUSIVE` locks are released promptly instead of being held across unrelated steps or Python callbacks. Similarly, cyclic physical foreign keys (`A → B` and `B → A`) are intentionally unsupported in greenfield schemas — model mutual references with a dedicated link table or `pgd.logical_fk(...)` instead.
+
 ## 2. Online choreography & metadata-only widenings
 
 Edit `Room` in place to widen `number` from `Code` (`VARCHAR(8)`) to `str` (`TEXT`), add a `VIRTUAL` generated `heavy_duty` column, enforce `floor >= 0`, and add a composite unique constraint:
