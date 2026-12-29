@@ -266,7 +266,7 @@ def test_updated_at_is_touched_on_every_update_and_stamps_are_never_written() ->
 
 
 def test_upsert_and_merge_update_arms_touch_updated_at_unless_mapped() -> None:
-    stay = pgd.Range(lower=date(2026, 5, 1), upper=date(2026, 5, 3))
+    stay = pgd.types.Range(lower=date(2026, 5, 1), upper=date(2026, 5, 3))
     upsert = (
         pgd.insert(Booking)
         .values(Booking(dormitory_id=1, primary_guest_id=1, stay=stay, reference_code="BK-1"))

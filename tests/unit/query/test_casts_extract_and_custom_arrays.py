@@ -5,9 +5,10 @@ from typing import Annotated
 import pytest
 
 import pgdorm as pgd
-from pgdorm import Col, CustomType, Table
+from pgdorm import Col, Table
 from pgdorm.model import resolve_pg_type
 from pgdorm.query._internal import compile_statement as compile_stmt
+from pgdorm.types import CustomType
 from tests.test_support.dorm import Dormitory
 
 pytestmark = pytest.mark.unit
@@ -150,8 +151,10 @@ def test_compile_time_result_formats_and_numrange_tsrange_resolution() -> None:
     )
     assert compile_stmt(mrg).result_formats == [1, 0]
 
-    assert resolve_pg_type(pgd.Range[Decimal], col_origin=Col).pg_type == "numrange"
+    assert resolve_pg_type(pgd.types.Range[Decimal], col_origin=Col).pg_type == "numrange"
     assert (
-        resolve_pg_type(pgd.Range[Annotated[datetime, pgd.Timestamp]], col_origin=Col).pg_type
+        resolve_pg_type(
+            pgd.types.Range[Annotated[datetime, pgd.types.Timestamp]], col_origin=Col
+        ).pg_type
         == "tsrange"
     )

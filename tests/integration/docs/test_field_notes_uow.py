@@ -140,7 +140,7 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
+                    stay=pgd.types.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
                     reference_code="FN-UOW-001",
                 )
             )

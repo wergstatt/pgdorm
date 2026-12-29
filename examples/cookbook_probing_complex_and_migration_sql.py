@@ -157,7 +157,7 @@ async def probe_cte_aggregates_and_having(pool: pgd.Pool) -> None:
                         primary_guest_id=guest_id,
                         booking_status_type_id=BookingStatus.CANCELLED,
                         booking_channel_type_id=BookingChannel.DIRECT,
-                        stay=pgd.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 3)),
+                        stay=pgd.types.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 3)),
                         reference_code="BK-MAD-CANCEL",
                     ),
                     Booking(
@@ -165,7 +165,7 @@ async def probe_cte_aggregates_and_having(pool: pgd.Pool) -> None:
                         primary_guest_id=guest_id,
                         booking_status_type_id=BookingStatus.CONFIRMED,
                         booking_channel_type_id=BookingChannel.DIRECT,
-                        stay=pgd.Range(lower=date(2026, 8, 4), upper=date(2026, 8, 6)),
+                        stay=pgd.types.Range(lower=date(2026, 8, 4), upper=date(2026, 8, 6)),
                         reference_code="BK-VOID",
                     ),
                 ],
@@ -297,7 +297,7 @@ async def setup(pool: pgd.Pool) -> None:
                 primary_guest_id=guests[0].guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
                 booking_channel_type_id=BookingChannel.DIRECT,
-                stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                stay=pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
                 reference_code="BK-LIS-1",
             )
         )

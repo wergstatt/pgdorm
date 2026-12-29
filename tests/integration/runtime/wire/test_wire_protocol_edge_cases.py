@@ -59,7 +59,7 @@ async def _serve_pg17_version(
 
 @pytest.mark.integration
 async def test_unnest_array_columns_preserve_rows_and_empty_shape(dorm_db: TestDB) -> None:
-    p1, p2 = pgd.Point(1.0, 2.0), pgd.Point(3.0, 4.0)
+    p1, p2 = pgd.types.Point(1.0, 2.0), pgd.types.Point(3.0, 4.0)
     async with dorm_db.transaction() as tx:
         dorm_id = await tx.scalar(
             pgd.insert(Dormitory).values(_dorm("SAV1")).returning(Dormitory.dormitory_id)

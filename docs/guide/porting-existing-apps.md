@@ -127,7 +127,7 @@ Call `bridge.connect(DATABASE_URL, pool_mode=pgd.enums.PoolMode.TRANSACTION)` on
 | :--- | :--- | :--- |
 | **A. `TypeTable` + `IntEnum`** *(recommended long-term)* | You want FK-enforced lookup values, compact `int4` storage, and lock-free code renames | Expand-contract backfill from `varchar` → `int4` FK |
 | **B. `Col[str]` + `pgd.Check`** | Fast zero-downtime transitional bridge while porting application code | None (keeps existing `varchar` column intact) |
-| **C. `Annotated[str | MyStrEnum, pgd.CustomType(pg_type="...")]`** | Existing native PostgreSQL `CREATE TYPE ... AS ENUM` kept as-is during assimilation (works with both `str` and `StrEnum`/`Enum` + `typing.NewType` domain wrappers) | None (keeps existing enum type intact) |
+| **C. `Annotated[str | MyStrEnum, pgd.types.CustomType(pg_type="...")]`** | Existing native PostgreSQL `CREATE TYPE ... AS ENUM` kept as-is during assimilation (works with both `str` and `StrEnum`/`Enum` + `typing.NewType` domain wrappers) | None (keeps existing enum type intact) |
 
 ---
 

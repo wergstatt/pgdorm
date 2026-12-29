@@ -21,15 +21,19 @@ from tests.test_support.dorm import (
 def test_column_first_sugar_and_positional_constraints() -> None:
     # Column-first helpers validate and resolve PG types cleanly.
     assert (
-        resolve_pg_type(pgd.Col[Annotated[str, pgd.MaxLen(32)]], col_origin=pgd.Col).pg_type
+        resolve_pg_type(pgd.Col[Annotated[str, pgd.types.MaxLen(32)]], col_origin=pgd.Col).pg_type
         == "varchar(32)"
     )
     assert (
-        resolve_pg_type(pgd.Col[Annotated[Decimal, pgd.Numeric(8, 2)]], col_origin=pgd.Col).pg_type
+        resolve_pg_type(
+            pgd.Col[Annotated[Decimal, pgd.types.Numeric(8, 2)]], col_origin=pgd.Col
+        ).pg_type
         == "numeric(8,2)"
     )
     assert (
-        resolve_pg_type(pgd.Col[Annotated[Decimal, pgd.Numeric(6)]], col_origin=pgd.Col).pg_type
+        resolve_pg_type(
+            pgd.Col[Annotated[Decimal, pgd.types.Numeric(6)]], col_origin=pgd.Col
+        ).pg_type
         == "numeric(6)"
     )
 
@@ -84,11 +88,11 @@ def test_column_first_sugar_validation_errors() -> None:
     with pytest.raises(S, match=r"init=\.\.\.\) must be False"):
         pgd.discriminator(SpeciesType, init=True)  # ty: ignore[invalid-argument-type]
     for fn_num, args, m in (
-        (pgd.MaxLen, (0,), "positive int"),
-        (pgd.MaxLen, (True,), "positive int"),
-        (pgd.Numeric, (0,), ">= 1"),
-        (pgd.Numeric, (5, 6), "0 <= scale <= 5"),
-        (pgd.Numeric, (5, -1), "0 <= scale <= 5"),
+        (pgd.types.MaxLen, (0,), "positive int"),
+        (pgd.types.MaxLen, (True,), "positive int"),
+        (pgd.types.Numeric, (0,), ">= 1"),
+        (pgd.types.Numeric, (5, 6), "0 <= scale <= 5"),
+        (pgd.types.Numeric, (5, -1), "0 <= scale <= 5"),
     ):
         num_ctor: Any = fn_num
         with pytest.raises(S, match=m):
@@ -121,14 +125,14 @@ def test_column_first_sugar_validation_errors() -> None:
     _bad(
         r"MaxLen\(10\) only applies",
         "BadML",
-        {"bad_ml_id": ci, "n": pgd.Col[Annotated[int, pgd.MaxLen(10)]]},
+        {"bad_ml_id": ci, "n": pgd.Col[Annotated[int, pgd.types.MaxLen(10)]]},
         {"bad_ml_id": pgd.pk()},
         schema="public",
     )
     _bad(
         r"Numeric\(10\) only applies",
         "BadPr",
-        {"bad_pr_id": ci, "s": pgd.Col[Annotated[str, pgd.Numeric(10, 2)]]},
+        {"bad_pr_id": ci, "s": pgd.Col[Annotated[str, pgd.types.Numeric(10, 2)]]},
         {"bad_pr_id": pgd.pk()},
         schema="public",
     )
@@ -219,9 +223,9 @@ def test_expr_like_params_ne_all_range_ops_and_case_typeform() -> None:
         & Room.number.not_like(p)
         & Room.number.ilike(p)
         & pgd.func("lower", Room.number, returns=str).ne_all(["101", "102"])
-        & pgd.lit(pgd.Range(1, 5), pg_type="int4range").overlaps(pgd.Range(3, 6))
-        & pgd.lit(pgd.Range(1, 5), pg_type="int4range").contains(3)
-        & pgd.lit(pgd.Range(1, 5), pg_type="int4range").contains(pgd.Range(2, 4))
+        & pgd.lit(pgd.types.Range(1, 5), pg_type="int4range").overlaps(pgd.types.Range(3, 6))
+        & pgd.lit(pgd.types.Range(1, 5), pg_type="int4range").contains(3)
+        & pgd.lit(pgd.types.Range(1, 5), pg_type="int4range").contains(pgd.types.Range(2, 4))
     )
     sql = pgd.compile(q).sql
     assert "LIKE $1" in sql
@@ -231,5 +235,5 @@ def test_expr_like_params_ne_all_range_ops_and_case_typeform() -> None:
     assert "&&" in sql
     assert "@>" in sql
 
-    c_expr = pgd.case((Room.floor > 1, pgd.lit(1)), else_=pgd.lit(0), pg_type=pgd.Int4)
+    c_expr = pgd.case((Room.floor > 1, pgd.lit(1)), else_=pgd.lit(0), pg_type=pgd.types.Int4)
     assert c_expr._pg_type == "int4"

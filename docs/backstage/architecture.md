@@ -28,7 +28,7 @@ Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/
 <!-- dorm:arch contracts -->
 | Contract | import-linter type |
 | :--- | :--- |
-| Subpackages flow strictly downward (testing > typing > errors > migrate > runtime > query > model > enums > _compat) | `layers` |
+| Subpackages flow strictly downward (testing > typing > errors | types > migrate > runtime > query > model > enums > _compat) | `layers` |
 | pgdorm.model sub-layers flow strictly downward (_schema > _rules > _fields > _expr) | `layers` |
 | pgdorm.query sub-layers flow strictly downward (_internal > _compile > _ast > _clauses) | `layers` |
 | pgdorm.runtime sub-layers flow strictly downward (_pool > _exec > _sql_cov > _primitives) | `layers` |
@@ -98,8 +98,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | Package | Modules | Imports (efferent, Ce) | Imported by (afferent, Ca) | Instability |
 | :--- | ---: | :--- | ---: | ---: |
 | `testing` | 18 | `pgdorm`, `typing` | 0 | 1.00 |
-| `pgdorm` | 1 | `errors`, `runtime`, `query`, `model`, `enums` | 1 | 0.83 |
+| `pgdorm` | 1 | `types`, `errors`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums` | 1 | 0.86 |
+| `types` | 1 | `model` | 1 | 0.50 |
 | `errors` | 1 | `runtime`, `query`, `model` | 1 | 0.75 |
 | `migrate` | 2 | `migrate._cli`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.83 |
 | `migrate._cli` | 8 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `enums` | 1 | 0.86 |
@@ -117,7 +118,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `query._compile` | 41 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |
 | `query._ast` | 18 | `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.67 |
 | `query._clauses` | 10 | `model`, `enums` | 4 | 0.33 |
-| `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr` | 13 | 0.24 |
+| `model` | 1 | `model._schema`, `model._rules`, `model._fields`, `model._expr` | 14 | 0.22 |
 | `model._schema` | 13 | `model._rules`, `model._fields`, `model._expr`, `enums`, `_compat` | 1 | 0.83 |
 | `model._rules` | 12 | `model._fields`, `model._expr`, `enums`, `_compat` | 2 | 0.67 |
 | `model._fields` | 4 | `model._expr`, `enums`, `_compat` | 3 | 0.50 |
@@ -125,7 +126,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `enums` | 1 | — | 18 | 0.00 |
 | `_compat` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (136), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (50), `pgdorm.query._internal` (48), `pgdorm.migrate.enums` (44).
+**Most imported from other packages:** `pgdorm.model` (137), `pgdorm.enums` (94), `pgdorm.migrate._catalog` (50), `pgdorm.query._internal` (48), `pgdorm.migrate.enums` (44).
 
 **Widest importers:** `pgdorm.migrate._plan` (24), `pgdorm.model._expr` (18), `pgdorm.migrate._plan._diff` (17), `pgdorm.query._compile` (17), `pgdorm.runtime._exec` (15).
 <!-- /dorm:arch -->
@@ -178,7 +179,7 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
 <!-- dorm:arch budget -->
 - **Parameter count:** 0 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 207, `pgdorm.__all__` ≤ 190, `pgdorm.migrate.__all__` ≤ 127.
+- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 207, `pgdorm.__all__` ≤ 168, `pgdorm.migrate.__all__` ≤ 127.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%.
 
 <details markdown="1">

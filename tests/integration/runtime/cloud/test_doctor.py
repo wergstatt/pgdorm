@@ -135,8 +135,8 @@ def test_pg_container_info_external_dsn_and_doctor_report_dataclasses() -> None:
 
     ext_cls = make_syrupy_extension()
     ext_inst = ext_cls()
-    assert "Range(" in ext_inst.serialize(pgd.Range(lower=1, upper=5))
-    assert "Range(empty)" in ext_inst.serialize(pgd.Range(empty=True))
+    assert "Range(" in ext_inst.serialize(pgd.types.Range(lower=1, upper=5))
+    assert "Range(empty)" in ext_inst.serialize(pgd.types.Range(empty=True))
 
     failing = pgt.DoctorReport(
         server_version="18.3",

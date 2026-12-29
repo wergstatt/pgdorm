@@ -275,7 +275,7 @@ def test_serialize_value_singledispatch_mro_and_trace_flushes() -> None:
     assert assert_m._serialize_value(datetime(2026, 1, 1, tzinfo=UTC)) == "<datetime(UTC)>"
     assert assert_m._serialize_value(uuid4()) == "<UUID(v4)>"
     assert assert_m._serialize_value(_Color.RED) == "_Color.RED"
-    assert assert_m._serialize_value(pgd.Range(1, 5)) == "Range([1, 5))"
+    assert assert_m._serialize_value(pgd.types.Range(1, 5)) == "Range([1, 5))"
     assert "Wave(sync=1" in assert_m._serialize_value(trace)
     assert "Region(" in assert_m._serialize_value(Region(code="EU", name="Europe"))
     assert assert_m._serialize_value(_Pair(1, "x")) == "(1, 'x')"

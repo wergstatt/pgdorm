@@ -13,8 +13,8 @@ Covering Index (`INCLUDE`)
 <span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
 : A native PostgreSQL temporal constraint (`UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (scalar key columns use the `btree_gist` extension, which pgdorm installs for you) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
 
-ICU Collation (`pgd.Collate` / `CreateCollation`)
-: Locale-aware sorting and comparison rules managed natively in PostgreSQL (`provider=pgdm.enums.CollationProvider.ICU`, such as natural numeric ordering `und-u-kn-true` so `"Room 2"` sorts before `"Room 10"`). Declared on columns via `Annotated[str, pgd.Collate("schema.name")]` and introspected in zero extra RTTs. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+ICU Collation (`pgd.types.Collate` / `CreateCollation`)
+: Locale-aware sorting and comparison rules managed natively in PostgreSQL (`provider=pgdm.enums.CollationProvider.ICU`, such as natural numeric ordering `und-u-kn-true` so `"Room 2"` sorts before `"Room 10"`). Declared on columns via `Annotated[str, pgd.types.Collate("schema.name")]` and introspected in zero extra RTTs. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
 Logical Foreign Key (`pgd.logical_fk`)
 : A declarative join relationship linking a managed table to a `read_only=True` external stub without emitting cross-schema `FOREIGN KEY` DDL. Preserves join typing, auto-resolution, and join linting while keeping external tables unmanaged. See [Schema Guardrails](../story/field_notes_schema_guardrails.md).
@@ -32,7 +32,7 @@ Partial index
 : Polymorphic modeling where all variants (`CardPayment`, `BankTransfer`, `VoucherPayment`) live in one table guarded by a `TypeTable` discriminator and auto-generated disjoint `CHECK` constraints. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
 
 `TypeDecorator`
-: A reusable column codec subclassing `pgd.TypeDecorator[PyT, DbT]` that transforms values automatically on bind (`process_bind_param`) and hydration (`process_result_value`), such as `LowerEmail`. See [Chapter 4](../story/04_column_types_and_ddl.md).
+: A reusable column codec subclassing `pgd.types.TypeDecorator[PyT, DbT]` that transforms values automatically on bind (`process_bind_param`) and hydration (`process_result_value`), such as `LowerEmail`. See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 `TypeTable`
 : A small lookup table auto-generated and seeded from a Python `IntEnum`, using an `INTEGER` PK and a unique `code` column. Enforced by real foreign keys instead of raw strings. See [Chapter 4](../story/04_column_types_and_ddl.md).

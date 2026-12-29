@@ -54,8 +54,8 @@ async def test_sti_variant_enforces_max_len_and_numeric_precision_in_postgres(
         sti_mod_kind_type_id: Col[StiModKindType] = pgd.discriminator(StiModKindType)
 
     class StiModAlpha(StiModRoot, variant=StiModKindType.ALPHA):
-        short_code: Col[Annotated[str, pgd.MaxLen(4)]] = pgd.col()
-        price: Col[Annotated[Decimal, pgd.Numeric(6, 2)]] = pgd.col()
+        short_code: Col[Annotated[str, pgd.types.MaxLen(4)]] = pgd.col()
+        price: Col[Annotated[Decimal, pgd.types.Numeric(6, 2)]] = pgd.col()
 
     await pg_db.create_all(StiModKindType, StiModRoot)
     with pytest.raises(pgd.errors.PostgresError):

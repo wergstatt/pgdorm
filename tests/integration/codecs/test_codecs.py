@@ -192,48 +192,53 @@ async def test_scalar_and_composite_codec_boundaries(
 
     [(ir_empty, ir_canon, ir_unb_hi, ir_unb_lo)] = await pg_db.all(
         pgd.select_expr(
-            pgd.lit(pgd.Range(empty=True), pg_type="int4range"),
+            pgd.lit(pgd.types.Range(empty=True), pg_type="int4range"),
             pgd.lit(
-                pgd.Range(lower=1, upper=5, lower_inc=True, upper_inc=True), pg_type="int4range"
-            ),
-            pgd.lit(
-                pgd.Range(lower=10, upper=None, lower_inc=True, upper_inc=False),
+                pgd.types.Range(lower=1, upper=5, lower_inc=True, upper_inc=True),
                 pg_type="int4range",
             ),
             pgd.lit(
-                pgd.Range(lower=None, upper=0, lower_inc=False, upper_inc=False),
+                pgd.types.Range(lower=10, upper=None, lower_inc=True, upper_inc=False),
+                pg_type="int4range",
+            ),
+            pgd.lit(
+                pgd.types.Range(lower=None, upper=0, lower_inc=False, upper_inc=False),
                 pg_type="int4range",
             ),
         )
     )
-    assert isinstance(ir_empty, pgd.Range)
+    assert isinstance(ir_empty, pgd.types.Range)
     assert ir_empty.empty is True
     # Discrete INT4RANGE canonicalization [1, 5] -> [1, 6)
-    assert ir_canon == pgd.Range(lower=1, upper=6, lower_inc=True, upper_inc=False)
-    assert ir_unb_hi == pgd.Range(lower=10, upper=None, lower_inc=True, upper_inc=False)
-    assert ir_unb_lo == pgd.Range(lower=None, upper=0, lower_inc=False, upper_inc=False)
+    assert ir_canon == pgd.types.Range(lower=1, upper=6, lower_inc=True, upper_inc=False)
+    assert ir_unb_hi == pgd.types.Range(lower=10, upper=None, lower_inc=True, upper_inc=False)
+    assert ir_unb_lo == pgd.types.Range(lower=None, upper=0, lower_inc=False, upper_inc=False)
 
     [(tr_lo, tr_both, tr_hi, tr_empty)] = await pg_db.all(
         pgd.select_expr(
             pgd.lit(
-                pgd.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False),
+                pgd.types.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False),
                 pg_type="tstzrange",
             ),
             pgd.lit(
-                pgd.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True),
+                pgd.types.Range(
+                    lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True
+                ),
                 pg_type="tstzrange",
             ),
             pgd.lit(
-                pgd.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False),
+                pgd.types.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False),
                 pg_type="tstzrange",
             ),
-            pgd.lit(pgd.Range(empty=True), pg_type="tstzrange"),
+            pgd.lit(pgd.types.Range(empty=True), pg_type="tstzrange"),
         )
     )
-    assert tr_lo == pgd.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False)
-    assert tr_both == pgd.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True)
-    assert tr_hi == pgd.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False)
-    assert isinstance(tr_empty, pgd.Range)
+    assert tr_lo == pgd.types.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False)
+    assert tr_both == pgd.types.Range(
+        lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True
+    )
+    assert tr_hi == pgd.types.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False)
+    assert isinstance(tr_empty, pgd.types.Range)
     assert tr_empty.empty is True
 
     # Empty ANY($1) array must return 0 rows cleanly (no syntax error / no type ambiguity)
@@ -301,8 +306,8 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
         pgd.select_expr(
             pgd.cast(pgd.lit("infinity"), date),
             pgd.cast(pgd.lit("-infinity"), date),
-            pgd.cast(pgd.lit("infinity"), pgd.Timestamp),
-            pgd.cast(pgd.lit("-infinity"), pgd.Timestamp),
+            pgd.cast(pgd.lit("infinity"), pgd.types.Timestamp),
+            pgd.cast(pgd.lit("-infinity"), pgd.types.Timestamp),
             pgd.cast(pgd.lit("infinity"), datetime),
             pgd.cast(pgd.lit("-infinity"), datetime),
         )
@@ -325,7 +330,7 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
                 pg_type="timestamptz[]",
             ),
             pgd.lit(
-                pgd.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE),
+                pgd.types.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE),
                 pg_type="daterange",
             ),
         )
@@ -335,7 +340,7 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(dorm_db: TestDB)
     assert rt_ts_pos is pgd.enums.PgInfinity.POSITIVE
     assert rt_tz_neg is pgd.enums.PgInfinity.NEGATIVE
     assert inf_arr == [pgd.enums.PgInfinity.NEGATIVE, pgd.enums.PgInfinity.POSITIVE]
-    assert inf_rng == pgd.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE)
+    assert inf_rng == pgd.types.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE)
 
     # Native CIDR (IPv4Network / IPv6Network) round-trip + network containment operators
     net_v4 = IPv4Network("10.0.0.0/8")
@@ -372,7 +377,7 @@ class _PayloadDc:
     active: bool
 
 
-class _UpperText(pgd.TypeDecorator[str, str]):
+class _UpperText(pgd.types.TypeDecorator[str, str]):
     impl = "text"
 
     def process_bind_param(self, value: str) -> str:
@@ -400,7 +405,8 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
             pgd.lit(IPv4Interface("10.0.0.5/24"), pg_type="inet"),
             pgd.lit(IPv6Interface("fe80::1/64"), pg_type="inet"),
             pgd.lit(
-                pgd.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31)), pg_type="daterange"
+                pgd.types.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31)),
+                pg_type="daterange",
             ),
             pgd.lit([date(2025, 1, 1), date(2026, 6, 15)], pg_type="date[]"),
             pgd.lit([IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")], pg_type="inet[]"),
@@ -414,7 +420,7 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert ip6 == IPv6Address("2001:db8::1")
     assert net4 == IPv4Interface("10.0.0.5/24")
     assert net6 == IPv6Interface("fe80::1/64")
-    assert d_range == pgd.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31))
+    assert d_range == pgd.types.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31))
     assert dates == [date(2025, 1, 1), date(2026, 6, 15)]
     assert ips == [IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")]
 
@@ -425,17 +431,17 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
             Region, on_delete=pgd.enums.OnDelete.SET_NULL, default=None
         )
         decorated: pgd.Col[Annotated[str, _UpperText()] | None] = pgd.col()
-        mac: pgd.Col[Annotated[str, pgd.CustomType(pg_type="macaddr")]] = pgd.col()
+        mac: pgd.Col[Annotated[str, pgd.types.CustomType(pg_type="macaddr")]] = pgd.col()
         raw_bytes: pgd.Col[bytes | None] = pgd.col(default=None)
         host_ip: pgd.Col[IPv4Address | IPv4Interface | None] = pgd.col(default=None)
         iface_ip: pgd.Col[IPv4Interface | None] = pgd.col(default=None)
         net_cidr: pgd.Col[IPv4Network | None] = pgd.col(default=None)
-        ts_naive: pgd.Col[pgd.Timestamp | None] = pgd.col(default=None)
-        date_rng_hi: pgd.Col[pgd.Range[date] | None] = pgd.col(default=None)
-        date_rng_lo: pgd.Col[pgd.Range[date] | None] = pgd.col(default=None)
-        int_rng: pgd.Col[pgd.Range[int] | None] = pgd.col(default=None)
-        num_rng: pgd.Col[pgd.Range[Decimal] | None] = pgd.col(default=None)
-        tstz_rng: pgd.Col[pgd.Range[datetime] | None] = pgd.col(default=None)
+        ts_naive: pgd.Col[pgd.types.Timestamp | None] = pgd.col(default=None)
+        date_rng_hi: pgd.Col[pgd.types.Range[date] | None] = pgd.col(default=None)
+        date_rng_lo: pgd.Col[pgd.types.Range[date] | None] = pgd.col(default=None)
+        int_rng: pgd.Col[pgd.types.Range[int] | None] = pgd.col(default=None)
+        num_rng: pgd.Col[pgd.types.Range[Decimal] | None] = pgd.col(default=None)
+        tstz_rng: pgd.Col[pgd.types.Range[datetime] | None] = pgd.col(default=None)
         uid: pgd.Col[UUID | None] = pgd.col(default=None)
         ratio: pgd.Col[float | None] = pgd.col(default=None)
         tags: pgd.Col[list[str] | None] = pgd.col(default=None)
@@ -545,9 +551,9 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
                 iface_ip=IPv4Interface("10.0.0.5/24"),
                 net_cidr=IPv4Network("10.0.0.0/8"),
                 ts_naive=datetime(2026, 7, 2, 12, 30, 0),
-                int_rng=pgd.Range(lower=1, upper=5),
-                num_rng=pgd.Range(lower=Decimal("1.5"), upper=Decimal("9.5")),
-                tstz_rng=pgd.Range(lower=ts_lo, upper=ts_hi),
+                int_rng=pgd.types.Range(lower=1, upper=5),
+                num_rng=pgd.types.Range(lower=Decimal("1.5"), upper=Decimal("9.5")),
+                tstz_rng=pgd.types.Range(lower=ts_lo, upper=ts_hi),
                 uid=uid_val,
                 ratio=2.0,
                 tags=["alpha", "beta"],
@@ -560,11 +566,11 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
         pgd.update(ExtendedCodecRow)
         .set(
             date_rng_hi=pgd.lit(
-                pgd.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE),
+                pgd.types.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE),
                 pg_type="daterange",
             ),
             date_rng_lo=pgd.lit(
-                pgd.Range(lower=pgd.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2)),
+                pgd.types.Range(lower=pgd.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2)),
                 pg_type="daterange",
             ),
         )
@@ -588,11 +594,15 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     assert got.iface_ip == IPv4Interface("10.0.0.5/24")
     assert got.net_cidr == IPv4Network("10.0.0.0/8")
     assert got.ts_naive == datetime(2026, 7, 2, 12, 30, 0)
-    assert got.date_rng_hi == pgd.Range(lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE)
-    assert got.date_rng_lo == pgd.Range(lower=pgd.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2))
-    assert got.int_rng == pgd.Range(lower=1, upper=5)
-    assert got.num_rng == pgd.Range(lower=Decimal("1.5"), upper=Decimal("9.5"))
-    assert got.tstz_rng == pgd.Range(lower=ts_lo, upper=ts_hi)
+    assert got.date_rng_hi == pgd.types.Range(
+        lower=date(2026, 1, 1), upper=pgd.enums.PgInfinity.POSITIVE
+    )
+    assert got.date_rng_lo == pgd.types.Range(
+        lower=pgd.enums.PgInfinity.NEGATIVE, upper=date(2026, 1, 2)
+    )
+    assert got.int_rng == pgd.types.Range(lower=1, upper=5)
+    assert got.num_rng == pgd.types.Range(lower=Decimal("1.5"), upper=Decimal("9.5"))
+    assert got.tstz_rng == pgd.types.Range(lower=ts_lo, upper=ts_hi)
     assert got.uid == uid_val
     assert got.ratio == 2.0
     assert got.tags == ["alpha", "beta"]
@@ -713,31 +723,33 @@ async def test_multirange_binary_decode_live(pg_db: TestDB) -> None:
     mr_int4 = await pg_db.scalar(
         pgd.select_expr(
             pgd.func.int4multirange(
-                pgd.lit(pgd.Range(1, 3), pg_type="int4range"),
-                pgd.lit(pgd.Range(10, 20), pg_type="int4range"),
-            ).cast(Annotated[list[pgd.Range[int]], pgd.CustomType("int4multirange")])
+                pgd.lit(pgd.types.Range(1, 3), pg_type="int4range"),
+                pgd.lit(pgd.types.Range(10, 20), pg_type="int4range"),
+            ).cast(Annotated[list[pgd.types.Range[int]], pgd.types.CustomType("int4multirange")])
         )
     )
-    assert mr_int4 == [pgd.Range(1, 3), pgd.Range(10, 20)]
+    assert mr_int4 == [pgd.types.Range(1, 3), pgd.types.Range(10, 20)]
 
     mr_date = await pg_db.scalar(
         pgd.select_expr(
             pgd.func.datemultirange(
-                pgd.lit(pgd.Range(date(2026, 1, 1), date(2026, 1, 5)), pg_type="daterange"),
-            ).cast(Annotated[list[pgd.Range[date]], pgd.CustomType("datemultirange")])
+                pgd.lit(pgd.types.Range(date(2026, 1, 1), date(2026, 1, 5)), pg_type="daterange"),
+            ).cast(Annotated[list[pgd.types.Range[date]], pgd.types.CustomType("datemultirange")])
         )
     )
-    assert mr_date == [pgd.Range(date(2026, 1, 1), date(2026, 1, 5))]
+    assert mr_date == [pgd.types.Range(date(2026, 1, 1), date(2026, 1, 5))]
 
     mr_lit = await pg_db.scalar(
-        pgd.select_expr(pgd.lit([pgd.Range(1, 3), pgd.Range(10, 20)], pg_type="int4multirange"))
+        pgd.select_expr(
+            pgd.lit([pgd.types.Range(1, 3), pgd.types.Range(10, 20)], pg_type="int4multirange")
+        )
     )
-    assert mr_lit == [pgd.Range(1, 3), pgd.Range(10, 20)]
+    assert mr_lit == [pgd.types.Range(1, 3), pgd.types.Range(10, 20)]
 
     mr_empty = await pg_db.scalar(
         pgd.select_expr(
             pgd.func.int4multirange().cast(
-                Annotated[list[pgd.Range[int]], pgd.CustomType("int4multirange")]
+                Annotated[list[pgd.types.Range[int]], pgd.types.CustomType("int4multirange")]
             )
         )
     )

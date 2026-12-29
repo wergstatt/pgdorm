@@ -28,10 +28,10 @@ class OnlineHardened:
         room_id: pgd.Col[int] = pgd.pk()
         dormitory_id: pgd.Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
         number: pgd.Col[str]
-        floor: pgd.Col[pgd.Int2]
+        floor: pgd.Col[pgd.types.Int2]
         room_category_type_id: pgd.Col[RoomCategory]
-        max_weight_kg: pgd.Col[pgd.Int4] = pgd.col(default=6_000)
-        max_guests: pgd.Col[pgd.Int2]
+        max_weight_kg: pgd.Col[pgd.types.Int4] = pgd.col(default=6_000)
+        max_guests: pgd.Col[pgd.types.Int2]
         amenities: pgd.Col[list[str]] = pgd.col(default_factory=list)
         out_of_service: pgd.Col[bool] = pgd.col(default=False)
         heavy_duty: pgd.Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
@@ -59,15 +59,15 @@ class RewriteBlocked:
         room_id: pgd.Col[int] = pgd.pk()
         dormitory_id: pgd.Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
         number: pgd.Col[str]
-        floor: pgd.Col[pgd.Int2]
+        floor: pgd.Col[pgd.types.Int2]
         room_category_type_id: pgd.Col[RoomCategory]
-        max_weight_kg: pgd.Col[pgd.Int4] = pgd.col(default=6_000)
-        max_guests: pgd.Col[pgd.Int2]
+        max_weight_kg: pgd.Col[pgd.types.Int4] = pgd.col(default=6_000)
+        max_guests: pgd.Col[pgd.types.Int2]
         amenities: pgd.Col[list[str]] = pgd.col(default_factory=list)
         out_of_service: pgd.Col[bool] = pgd.col(default=False)
         heavy_duty: pgd.Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
         trace_id: pgd.Col[UUID] = pgd.col(default=pgd.uuidv7())
-        stored_load_t: pgd.Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.generated(
+        stored_load_t: pgd.Col[Annotated[Decimal, pgd.types.Numeric(10, 2)]] = pgd.generated(
             mode=pgd.enums.GeneratedMode.STORED
         )
 
@@ -97,10 +97,10 @@ class DropOutOfService:
         room_id: pgd.Col[int] = pgd.pk()
         dormitory_id: pgd.Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
         number: pgd.Col[str]
-        floor: pgd.Col[pgd.Int2]
+        floor: pgd.Col[pgd.types.Int2]
         room_category_type_id: pgd.Col[RoomCategory]
-        max_weight_kg: pgd.Col[pgd.Int4] = pgd.col(default=6_000)
-        max_guests: pgd.Col[pgd.Int2]
+        max_weight_kg: pgd.Col[pgd.types.Int4] = pgd.col(default=6_000)
+        max_guests: pgd.Col[pgd.types.Int2]
         amenities: pgd.Col[list[str]] = pgd.col(default_factory=list)
         heavy_duty: pgd.Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
 

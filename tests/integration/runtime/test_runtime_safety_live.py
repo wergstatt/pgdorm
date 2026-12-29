@@ -40,7 +40,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 @dataclass(frozen=True, slots=True)
 class _IntervalDto:
-    iv: pgd.Interval
+    iv: pgd.types.Interval
 
 
 @dataclass(frozen=True, slots=True)
@@ -317,7 +317,7 @@ async def test_interval_infinity_floored_mod_like_upsert_copy_replace_and_fork_g
     dorm_db: TestDB,
 ) -> None:
     # 1. Lossless Interval round-trip and month-bearing timedelta rejection.
-    iv = pgd.Interval(months=1, days=2, microseconds=500)
+    iv = pgd.types.Interval(months=1, days=2, microseconds=500)
     iv_row = await dorm_db.one(pgd.select_expr(pgd.lit(iv).alias("iv")).into(_IntervalDto))
     assert iv_row.iv == iv
 
@@ -325,7 +325,7 @@ async def test_interval_infinity_floored_mod_like_upsert_copy_replace_and_fork_g
         await dorm_db.one(pgd.select_expr(pgd.lit(iv).alias("iv")).into(_TimedeltaDto))
 
     td_row = await dorm_db.one(
-        pgd.select_expr(pgd.lit(pgd.Interval(days=2, microseconds=500)).alias("iv")).into(
+        pgd.select_expr(pgd.lit(pgd.types.Interval(days=2, microseconds=500)).alias("iv")).into(
             _TimedeltaDto
         )
     )
@@ -346,7 +346,9 @@ async def test_interval_infinity_floored_mod_like_upsert_copy_replace_and_fork_g
 
     # 4. Python-floored modulo on negative integers.
     neg_mod = await dorm_db.one(
-        pgd.select_expr(pgd.lit(-7, pg_type=pgd.Int4) % 3, pgd.lit(7, pg_type=pgd.Int4) % -3)
+        pgd.select_expr(
+            pgd.lit(-7, pg_type=pgd.types.Int4) % 3, pgd.lit(7, pg_type=pgd.types.Int4) % -3
+        )
     )
     assert neg_mod == (2, -2)
 

@@ -232,7 +232,7 @@ async def test_fixture_composition_and_sti_tasks(
             Booking(
                 dormitory_id=dorm.dormitory_id,
                 primary_guest_id=guests[0].guest_id,
-                stay=pgd.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 3)),
+                stay=pgd.types.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 3)),
                 reference_code="GRID-RESTRICT-1",
             )
         )

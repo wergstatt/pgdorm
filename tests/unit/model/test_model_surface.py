@@ -54,7 +54,9 @@ def test_column_descriptors_and_operators() -> None:
         "&&"
         in pgd.compile(
             pgd.select(Booking).where(
-                Booking.stay.overlaps(pgd.Range(lower=date(2026, 1, 1), upper=date(2026, 1, 5)))
+                Booking.stay.overlaps(
+                    pgd.types.Range(lower=date(2026, 1, 1), upper=date(2026, 1, 5))
+                )
             )
         ).sql
     )
@@ -276,9 +278,9 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
             empty_custom_id: pgd.Col[int] = pgd.pk()
             bad_col: pgd.Col[Annotated[str, CustomType(pg_type="  ")]] = pgd.col()
 
-    NestedInt = Annotated[Annotated[int, pgd.Int4], pgd.BigInt]
+    NestedInt = Annotated[Annotated[int, pgd.types.Int4], pgd.types.BigInt]
     assert resolve_pg_type(pgd.Col[NestedInt], col_origin=pgd.Col).pg_type == "int8"
-    assert resolve_pg_type(pgd.Col[pgd.Range[int]], col_origin=pgd.Col).pg_type == "int8range"
+    assert resolve_pg_type(pgd.Col[pgd.types.Range[int]], col_origin=pgd.Col).pg_type == "int8range"
     assert "<svg" in to_svg_erd(SpeciesType, Region)
 
     # Abstract & read_only _to_ir_spec errors

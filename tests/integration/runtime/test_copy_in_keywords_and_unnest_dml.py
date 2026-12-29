@@ -197,9 +197,9 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
 
     # 7. Custom/geometric types trigger FORMAT text fallback (Range[date], Point, Box).
     await pg_db.create_all(CabanaWindow)
-    pt1 = pgd.Point(1.5, -2.5)
-    box1 = pgd.Box(pgd.Point(10.0, 20.0), pgd.Point(1.0, 2.0))
-    stay = pgd.Range(date(2026, 6, 1), date(2026, 6, 5))
+    pt1 = pgd.types.Point(1.5, -2.5)
+    box1 = pgd.types.Box(pgd.types.Point(10.0, 20.0), pgd.types.Point(1.0, 2.0))
+    stay = pgd.types.Range(date(2026, 6, 1), date(2026, 6, 5))
     assert (
         await pg_db.copy_in(
             CabanaWindow,

@@ -95,7 +95,7 @@ def test_logical_fk_validation_naming_indexes_and_zero_ddl_fk() -> None:
 
         class BadLogicalFkWidth(pgd.Table, schema="public"):
             bad_logical_fk_width_id: pgd.Col[int] = pgd.pk()
-            auth_user_id: pgd.Col[pgd.Int4] = pgd.logical_fk(AuthUser)
+            auth_user_id: pgd.Col[pgd.types.Int4] = pgd.logical_fk(AuthUser)
 
     # Physical FKs stay strictly closed-world; logical FKs live on __pg_logical_fks__
     assert {fk.ref_table for fk in ExternalOrder.__pg_resolved_fks__} == {
@@ -175,14 +175,16 @@ def _bad_fk_tbl(
 
 def test_fk_pg_type_mismatch_rejected() -> None:
     m, r = "does not match referenced column", pgd.enums.OnDelete.RESTRICT
-    _bad_fk_tbl(m, "BadFkIntWidth", {"region_id": (pgd.Col[pgd.Int4], pgd.fk(Region, on_delete=r))})
+    _bad_fk_tbl(
+        m, "BadFkIntWidth", {"region_id": (pgd.Col[pgd.types.Int4], pgd.fk(Region, on_delete=r))}
+    )
     _bad_fk_tbl(m, "BadFkTextVsVarchar", {"code": (pgd.Col[str], pgd.fk(Region.code, on_delete=r))})
     _bad_fk_tbl(
         m,
         "BadTypeTableFkWidth",
         {
             "species_type_id": (
-                pgd.Col[Annotated[SpeciesType, pgd.BigInt]],
+                pgd.Col[Annotated[SpeciesType, pgd.types.BigInt]],
                 pgd.fk(SpeciesType, on_delete=r),
             )
         },
@@ -190,7 +192,7 @@ def test_fk_pg_type_mismatch_rejected() -> None:
     _bad_fk_tbl(
         m,
         "BadTableFkCol",
-        {"region_id": (pgd.Col[pgd.Int4], pgd.col())},
+        {"region_id": (pgd.Col[pgd.types.Int4], pgd.col())},
         lambda c: (pgd.ForeignKey((c.region_id,), (Region.region_id,), on_delete=r),),
     )
     _bad_fk_tbl(
@@ -198,7 +200,7 @@ def test_fk_pg_type_mismatch_rejected() -> None:
         "BadSelfFkCol",
         {
             "parent_bad_self_fk_col_id": (
-                pgd.Col[pgd.Int4 | None],
+                pgd.Col[pgd.types.Int4 | None],
                 pgd.self_fk(on_delete=pgd.enums.OnDelete.SET_NULL, default=None),
             )
         },
@@ -266,7 +268,7 @@ def test_sti_variant_rejects_unsupported_constraints_and_column_attributes() -> 
         "StiTempRoot",
         "sti_temp_root_id",
         {
-            "__annotations__": {"room_id": c[int], "during": c[pgd.Range[date]]},
+            "__annotations__": {"room_id": c[int], "during": c[pgd.types.Range[date]]},
             "__constraints__": classmethod(
                 lambda cls: (pgd.TemporalUnique(cls.room_id, cls.during),)
             ),

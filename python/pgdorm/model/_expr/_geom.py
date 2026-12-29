@@ -90,7 +90,7 @@ class Box:
     def __init__(self, a: Point, b: Point) -> None:
         if not isinstance(a, Point) or not isinstance(b, Point):
             raise TypeError(
-                f"Box corners must be pg.Point instances, got "
+                f"Box corners must be pgd.types.Point instances, got "
                 f"({type(a).__name__}, {type(b).__name__})"
             )
         object.__setattr__(self, "high", Point(max(a.x, b.x), max(a.y, b.y)))
@@ -198,7 +198,7 @@ class _PointCodec(TypeDecorator[object, object]):
 
     def process_bind_param(self, value: object) -> str:
         if not isinstance(value, Point):
-            raise TypeError(f"Expected pg.Point, got {type(value).__name__}")
+            raise TypeError(f"Expected pgd.types.Point, got {type(value).__name__}")
         return str(value)
 
     def process_result_value(self, value: object) -> Point:
@@ -214,7 +214,7 @@ class _BoxCodec(TypeDecorator[object, object]):
 
     def process_bind_param(self, value: object) -> str:
         if not isinstance(value, Box):
-            raise TypeError(f"Expected pg.Box, got {type(value).__name__}")
+            raise TypeError(f"Expected pgd.types.Box, got {type(value).__name__}")
         return str(value)
 
     def process_result_value(self, value: object) -> Box:

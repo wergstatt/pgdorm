@@ -50,7 +50,7 @@ async def book_and_bill_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id: int) 
                 Booking(
                     dormitory_id=dorm_id,
                     primary_guest_id=guest_id,
-                    stay=pgd.Range(lower=date(2026, 9, 1), upper=date(2026, 9, 4)),
+                    stay=pgd.types.Range(lower=date(2026, 9, 1), upper=date(2026, 9, 4)),
                     reference_code="PIPE-901",
                 )
             )

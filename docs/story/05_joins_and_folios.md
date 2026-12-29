@@ -64,13 +64,13 @@ async def create_group_bookings(
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13)),
+                    stay=pgd.types.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13)),
                     reference_code="HERD-101",
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=bram.guest_id,
-                    stay=pgd.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
+                    stay=pgd.types.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
                     reference_code="HERD-102",
                 ),
             ],
@@ -126,7 +126,7 @@ async def create_group_bookings(
 
 **What just happened**
 
-- `Booking` carries `primary_guest_id` (a role-named foreign key to `Guest.guest_id`) alongside `stay`, a PostgreSQL date range (`pgd.Range`).
+- `Booking` carries `primary_guest_id` (a role-named foreign key to `Guest.guest_id`) alongside `stay`, a PostgreSQL date range (`pgd.types.Range`).
 - `BookingGuest` links each booking to every elephant in the party — Jumbo and Nala on `HERD-101`, Bram and Pip on `HERD-102`.
 - `Charge` rows never pass `amount`: PostgreSQL calculates `quantity * unit_price` on insert (`3 × 120.00 = 360.00`, `4 × 7.50 = 30.00`, `1 × 85.00 = 85.00`).
 

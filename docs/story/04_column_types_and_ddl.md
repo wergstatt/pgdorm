@@ -210,14 +210,14 @@ async def query_arrays_and_partial_index(pool: pgd.Pool) -> None:
 >
 > PostgreSQL has native `ENUM` types, but adding or renaming a value is a schema migration, and other tables can't hold extra columns about each value. A TypeTable is a plain table: it can carry descriptions or sort orders, it's joined like any other table, and pgdorm keeps it in sync with your `IntEnum` every time `create_all()` runs. TypeTable keys default to `INTEGER`; regular entity keys default to `BIGINT` identities.
 
-## 4. Extension & custom PostgreSQL types (`pgd.CustomType`)
+## 4. Extension & custom PostgreSQL types (`pgd.types.CustomType`)
 
-When your schema uses a PostgreSQL extension type (`citext`, `ltree`, `vector(384)`, or a custom `DOMAIN`), wrap the Python carrier type in `Annotated[..., pgd.CustomType(pg_type="<pg_type>")]`:
+When your schema uses a PostgreSQL extension type (`citext`, `ltree`, `vector(384)`, or a custom `DOMAIN`), wrap the Python carrier type in `Annotated[..., pgd.types.CustomType(pg_type="<pg_type>")]`:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story04_custom_type -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · story04_custom_type"
-type CaseInsensitiveEmail = Annotated[str, pgd.CustomType(pg_type="citext")]
-type WingPath = Annotated[str, pgd.CustomType(pg_type="ltree")]
+type CaseInsensitiveEmail = Annotated[str, pgd.types.CustomType(pg_type="citext")]
+type WingPath = Annotated[str, pgd.types.CustomType(pg_type="ltree")]
 
 
 class DirectoryEntry(pgd.Table, schema="public"):

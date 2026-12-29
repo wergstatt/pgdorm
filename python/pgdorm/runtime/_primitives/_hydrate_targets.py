@@ -49,7 +49,7 @@ def _coerce_interval_post(val: object, interval_kind: str | None, label: str) ->
         if val.months != 0:
             raise ValueError(
                 f"Column {label!r} has non-zero months ({val.months}) and cannot convert to "
-                "datetime.timedelta; annotate field as pg.Interval instead"
+                "datetime.timedelta; annotate field as pgd.types.Interval instead"
             )
         return timedelta(days=val.days, microseconds=val.microseconds)
     if interval_kind == "pg_interval" and isinstance(val, timedelta):

@@ -106,7 +106,7 @@ Target class accepted by `.into(...)` hydration helpers (slot-backed `Table`, Py
 <!-- dorm:sig pgdorm.typing:Interval -->
 <!-- /dorm:sig -->
 
-Re-export of `pgdorm.Interval` for exact PostgreSQL `interval` (`months`, `days`, `microseconds`) annotations.
+Re-export of `pgdorm.types.Interval` for exact PostgreSQL `interval` (`months`, `days`, `microseconds`) annotations.
 
 ### `JsonScalar` {#JsonScalar}
 

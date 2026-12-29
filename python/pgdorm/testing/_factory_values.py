@@ -286,18 +286,18 @@ def _synth_range(pg_type: str, seq: int) -> object:
     lower = pg_type.lower()
     if "daterange" in lower:
         start = date(2026, 1, 1) + timedelta(days=(seq - 1) * 10)
-        return pgd.Range(lower=start, upper=start + timedelta(days=5))
+        return pgd.types.Range(lower=start, upper=start + timedelta(days=5))
     if "tstzrange" in lower:
         start_dt = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC) + timedelta(hours=(seq - 1) * 2)
-        return pgd.Range(lower=start_dt, upper=start_dt + timedelta(hours=1))
+        return pgd.types.Range(lower=start_dt, upper=start_dt + timedelta(hours=1))
     if "tsrange" in lower:
         start_n = datetime(2026, 1, 1, 12, 0, 0) + timedelta(hours=(seq - 1) * 2)  # noqa: DTZ001
-        return pgd.Range(lower=start_n, upper=start_n + timedelta(hours=1))
+        return pgd.types.Range(lower=start_n, upper=start_n + timedelta(hours=1))
     if "numrange" in lower:
         lo = Decimal((seq - 1) * 10)
-        return pgd.Range(lower=lo, upper=lo + Decimal(5))
+        return pgd.types.Range(lower=lo, upper=lo + Decimal(5))
     lo_int = (seq - 1) * 10
-    return pgd.Range(lower=lo_int, upper=lo_int + 5)
+    return pgd.types.Range(lower=lo_int, upper=lo_int + 5)
 
 
 def _synth_temporal(pg_type: str, seq: int) -> object:
@@ -319,15 +319,17 @@ def _synth_network_or_geom(pg_type: str, seq: int) -> object:
     if pg_type == "cidr":
         return IPv4Network(f"10.0.{octet}.0/24")
     if pg_type == "point":
-        return pgd.Point(float(seq), 0.0)
+        return pgd.types.Point(float(seq), 0.0)
     if pg_type == "box":
-        return pgd.Box(pgd.Point(float(seq) + 1.0, 1.0), pgd.Point(float(seq), 0.0))
+        return pgd.types.Box(
+            pgd.types.Point(float(seq) + 1.0, 1.0), pgd.types.Point(float(seq), 0.0)
+        )
     return None
 
 
 def _synth_interval(col: ColBase, seq: int) -> object:
-    if col.py_type is pgd.Interval:
-        return pgd.Interval(days=seq)
+    if col.py_type is pgd.types.Interval:
+        return pgd.types.Interval(days=seq)
     return timedelta(seconds=seq)
 
 

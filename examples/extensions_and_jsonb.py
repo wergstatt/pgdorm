@@ -64,9 +64,9 @@ class GuestPreference(pgd.Table, schema=SCHEMA):
 class CabanaWindow(pgd.Table, schema=SCHEMA):
     cabana_window_id: pgd.Col[int] = pgd.pk()
     cabana_code: pgd.Col[str]
-    during: pgd.Col[pgd.Range[date]]
-    location: pgd.Col[pgd.Point | None] = pgd.col(default=None)
-    bounds: pgd.Col[pgd.Box | None] = pgd.col(default=None)
+    during: pgd.Col[pgd.types.Range[date]]
+    location: pgd.Col[pgd.types.Point | None] = pgd.col(default=None)
+    bounds: pgd.Col[pgd.types.Box | None] = pgd.col(default=None)
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -76,7 +76,7 @@ class CabanaWindow(pgd.Table, schema=SCHEMA):
 class CabanaHold(pgd.Table, schema=SCHEMA):
     cabana_hold_id: pgd.Col[int] = pgd.pk()
     cabana_code: pgd.Col[str]
-    during: pgd.Col[pgd.Range[date]]
+    during: pgd.Col[pgd.types.Range[date]]
     confirmed: pgd.Col[bool] = pgd.col(default=True)
 
     @classmethod
@@ -165,7 +165,7 @@ async def typed_jsonb_evolution(pool: pgd.Pool) -> None:
 
 async def extension_toolkit_and_srfs(pool: pgd.Pool) -> None:
     # Run custom infix extension operators, ts_headline with RegConfig, and set-returning functions.
-    fts_cfg: pgd.RegConfig = "english"
+    fts_cfg: pgd.types.RegConfig = "english"
     ranked = await pool.all(
         pgd.select(GuestPreference)
         .columns(
@@ -183,7 +183,11 @@ async def extension_toolkit_and_srfs(pool: pgd.Pool) -> None:
     # => trgm+headline=[('jumbo', 'Loves quiet <b>savanna</b> mornings')]
 
     series_q: pgt.FuncSelect[pgt.ResultRow] = pgd.select_from_func(
-        pgd.func("generate_series", pgd.lit(1, pg_type=pgd.Int4), pgd.lit(3, pg_type=pgd.Int4)),
+        pgd.func(
+            "generate_series",
+            pgd.lit(1, pg_type=pgd.types.Int4),
+            pgd.lit(3, pg_type=pgd.types.Int4),
+        ),
         alias="gs",
     )
     nums = await pool.scalars(series_q.columns(series_q.col("gs", int)))
@@ -207,7 +211,7 @@ async def temporal_fk_and_exclude(pool: pgd.Pool) -> None:
             pgd.insert(CabanaHold).values(
                 CabanaHold(
                     cabana_code="CAB-1",
-                    during=pgd.Range(date(2026, 7, 3), date(2026, 7, 6)),
+                    during=pgd.types.Range(date(2026, 7, 3), date(2026, 7, 6)),
                     confirmed=True,
                 )
             )
@@ -221,7 +225,7 @@ async def temporal_fk_and_exclude(pool: pgd.Pool) -> None:
             pgd.insert(CabanaHold).values(
                 CabanaHold(
                     cabana_code="CAB-1",
-                    during=pgd.Range(date(2026, 8, 1), date(2026, 8, 4)),
+                    during=pgd.types.Range(date(2026, 8, 1), date(2026, 8, 4)),
                     confirmed=True,
                 )
             )
@@ -398,20 +402,20 @@ async def setup(pool: pgd.Pool) -> None:
         .values(
             CabanaWindow(
                 cabana_code="CAB-1",
-                during=pgd.Range(date(2026, 7, 1), date(2026, 7, 10)),
-                location=pgd.Point(38.72, -9.14),
-                bounds=pgd.Box(pgd.Point(12.0, 6.0), pgd.Point(0.0, 0.0)),
+                during=pgd.types.Range(date(2026, 7, 1), date(2026, 7, 10)),
+                location=pgd.types.Point(38.72, -9.14),
+                bounds=pgd.types.Box(pgd.types.Point(12.0, 6.0), pgd.types.Point(0.0, 0.0)),
             )
         )
         .returning(CabanaWindow)
     )
-    assert win.location == pgd.Point(38.72, -9.14)
-    assert win.bounds == pgd.Box.from_bounds(0.0, 0.0, 12.0, 6.0)
+    assert win.location == pgd.types.Point(38.72, -9.14)
+    assert win.bounds == pgd.types.Box.from_bounds(0.0, 0.0, 12.0, 6.0)
     await pool.execute(
         pgd.insert(CabanaHold).values(
             CabanaHold(
                 cabana_code="CAB-1",
-                during=pgd.Range(date(2026, 7, 2), date(2026, 7, 5)),
+                during=pgd.types.Range(date(2026, 7, 2), date(2026, 7, 5)),
                 confirmed=True,
             )
         )

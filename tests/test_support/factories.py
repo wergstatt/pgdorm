@@ -320,7 +320,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
                     primary_guest_id=jumbo.guest_id,
                     booking_status_type_id=BookingStatus.CHECKED_IN,
                     booking_channel_type_id=BookingChannel.DIRECT,
-                    stay=pgd.Range(lower=date(2026, 5, 1), upper=date(2026, 5, 4)),
+                    stay=pgd.types.Range(lower=date(2026, 5, 1), upper=date(2026, 5, 4)),
                     reference_code="DORM-LIS-001",
                 ),
                 Booking(
@@ -328,7 +328,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
                     primary_guest_id=bram.guest_id,
                     booking_status_type_id=BookingStatus.CONFIRMED,
                     booking_channel_type_id=BookingChannel.HERD_OTA,
-                    stay=pgd.Range(lower=date(2026, 5, 2), upper=date(2026, 5, 6)),
+                    stay=pgd.types.Range(lower=date(2026, 5, 2), upper=date(2026, 5, 6)),
                     reference_code="DORM-LIS-002",
                 ),
                 Booking(
@@ -336,7 +336,7 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
                     primary_guest_id=ada.guest_id,
                     booking_status_type_id=BookingStatus.CHECKED_OUT,
                     booking_channel_type_id=BookingChannel.TRAVEL_DESK,
-                    stay=pgd.Range(lower=date(2026, 4, 20), upper=date(2026, 4, 23)),
+                    stay=pgd.types.Range(lower=date(2026, 4, 20), upper=date(2026, 4, 23)),
                     reference_code="DORM-OPO-001",
                 ),
             ]
@@ -373,13 +373,13 @@ async def seed_full_dorm(pool: pgd.Pool) -> DormSeed:
                 Rate(
                     dormitory_id=lis.dormitory_id,
                     room_category_type_id=RoomCategory.PENTHOUSE,
-                    valid_during=pgd.Range(lower=date(2026, 5, 1), upper=date(2026, 6, 1)),
+                    valid_during=pgd.types.Range(lower=date(2026, 5, 1), upper=date(2026, 6, 1)),
                     nightly_price=Decimal("240.00"),
                 ),
                 Rate(
                     dormitory_id=lis.dormitory_id,
                     room_category_type_id=RoomCategory.PRIVATE,
-                    valid_during=pgd.Range(lower=date(2026, 5, 1), upper=date(2026, 6, 1)),
+                    valid_during=pgd.types.Range(lower=date(2026, 5, 1), upper=date(2026, 6, 1)),
                     nightly_price=Decimal("140.00"),
                 ),
             ]

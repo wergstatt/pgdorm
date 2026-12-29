@@ -26,9 +26,9 @@ async def guard_room_assignments(
 ) -> None:
     jumbo, pip, bram = guests
     # Half-open [check_in, check_out) date ranges let back-to-back guests share a turnover day.
-    july_10_to_13 = pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
-    july_13_to_16 = pgd.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
-    july_12_to_14 = pgd.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
+    july_10_to_13 = pgd.types.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
+    july_13_to_16 = pgd.types.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
+    july_12_to_14 = pgd.types.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
 
     b1, b2, b3 = await pool.all(
         pgd.insert_many(
@@ -94,7 +94,7 @@ async def guard_room_assignments(
     # (`SET ..., updated_at = now()`) while the server-set `created_at` never changes.
     moved = await pool.one(
         pgd.update(Booking)
-        .set(stay=pgd.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
+        .set(stay=pgd.types.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
         .where(Booking.booking_id == b3.booking_id)
         .returning(Booking)
     )
@@ -127,9 +127,9 @@ async def guard_room_assignments(
 
 async def guard_seasonal_rates(pool: pgd.Pool, dorm: Dormitory) -> None:
     # Publish adjacent Summer and Autumn rates without overlap under PG 18 TemporalUnique.
-    summer = pgd.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
-    autumn = pgd.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
-    overlapping_august = pgd.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
+    summer = pgd.types.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
+    autumn = pgd.types.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
+    overlapping_august = pgd.types.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
 
     await pool.execute(
         pgd.insert_many(

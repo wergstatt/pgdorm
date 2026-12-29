@@ -186,7 +186,7 @@ async def retire_category_safely(pool: pgd.Pool) -> None:
 > [!TIP]
 > **🦛 Otis's basement: Adopting existing PostgreSQL `ENUM`s**
 >
-> Inheriting a database that already uses `CREATE TYPE ... AS ENUM`? See [Adopting Existing Databases](../assimilation/index.md) and [Porting Existing Apps](../guide/porting-existing-apps.md) for how to keep legacy enum columns via `pgd.CustomType(pg_type=...)` or migrate them cleanly to `pgd.TypeTable` via expand-contract.
+> Inheriting a database that already uses `CREATE TYPE ... AS ENUM`? See [Adopting Existing Databases](../assimilation/index.md) and [Porting Existing Apps](../guide/porting-existing-apps.md) for how to keep legacy enum columns via `pgd.types.CustomType(pg_type=...)` or migrate them cleanly to `pgd.TypeTable` via expand-contract.
 
 ---
 

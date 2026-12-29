@@ -82,7 +82,7 @@ def test_nested_table_and_type_table_projections_and_guardrails() -> None:
     class _FlatStatusScalar(BaseModel):
         booking_id: int
         booking_status_type_id: BookingStatusType
-        stay: pgd.Range[date] | None
+        stay: pgd.types.Range[date] | None
 
     flat_status_sql = pgd.compile(pgd.select(Booking).into(_FlatStatusScalar)).sql
     assert "booking_status_type_id" in flat_status_sql

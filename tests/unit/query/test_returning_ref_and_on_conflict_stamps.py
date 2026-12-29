@@ -26,7 +26,7 @@ def test_on_conflict_stamp_merge_defaults_cte_hoist_and_prepare_cache() -> None:
         primary_guest_id=1,
         booking_status_type_id=BookingStatusType.PENDING,
         booking_channel_type_id=BookingChannelType.DIRECT,
-        stay=pgd.Range(date(2026, 7, 1), date(2026, 7, 2)),
+        stay=pgd.types.Range(date(2026, 7, 1), date(2026, 7, 2)),
         reference_code="REF-STAMP",
     )
     oc_sql = pgd.compile(

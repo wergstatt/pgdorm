@@ -253,7 +253,7 @@ def test_patch_create_pydantic_missing_and_fast_table_serializer() -> None:
         booking_id=1,
         dormitory_id=1,
         primary_guest_id=1,
-        stay=pgd.Range(date(2026, 6, 1), date(2026, 6, 3)),
+        stay=pgd.types.Range(date(2026, 6, 1), date(2026, 6, 3)),
         reference_code="BK-1",
     )
     assert TypeAdapter(Booking).dump_python(bk)["stay"]["lower"] == date(2026, 6, 1)
@@ -289,7 +289,7 @@ def test_patch_create_pydantic_missing_and_fast_table_serializer() -> None:
     with pytest.raises(TypeError, match="PgInfinity is only supported with date/datetime"):
         pgd.model.resolve_pg_type(list[date] | pgd.enums.PgInfinity, col_origin=pgd.Col)
     with pytest.raises(TypeError, match="PgInfinity is only supported with date/datetime"):
-        pgd.model.resolve_pg_type(pgd.Range[date] | pgd.enums.PgInfinity, col_origin=pgd.Col)
+        pgd.model.resolve_pg_type(pgd.types.Range[date] | pgd.enums.PgInfinity, col_origin=pgd.Col)
     with pytest.raises(TypeError, match="`schema=` must be a str"):
         type(
             "BadSchemaType",

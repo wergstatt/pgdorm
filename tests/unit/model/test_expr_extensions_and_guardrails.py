@@ -34,7 +34,7 @@ def test_func_named_args_compile_ddl_and_validation() -> None:
     expr = pgd.func(
         "make_interval",
         named={"days": p_days, "secs": 30},
-        returns=pgd.Interval,
+        returns=pgd.types.Interval,
     )
     q = pgd.compile(pgd.select_expr(expr))
     assert q.sql == "SELECT make_interval(days => $1, secs => $2)"

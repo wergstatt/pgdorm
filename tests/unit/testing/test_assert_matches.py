@@ -339,7 +339,7 @@ def test_instance_of_matcher_types_unions_tuples_and_nested_fields() -> None:
     booking = Booking(
         dormitory_id=1,
         primary_guest_id=1,
-        stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+        stay=pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
         reference_code="DORM-01",
     )
     assert_matches(

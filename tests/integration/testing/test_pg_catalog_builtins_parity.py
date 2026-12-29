@@ -427,7 +427,7 @@ async def test_pg19_null_returning_strict_builtins_soundness(dorm_db: TestDB) ->
         ("to_char", pgd.func("to_char", pgd.cast("infinity", date), "YYYY").is_null()),
         (
             "pg_encoding_max_length",
-            pgd.func("pg_encoding_max_length", pgd.cast(9999, pgd.Int4)).is_null(),
+            pgd.func("pg_encoding_max_length", pgd.cast(9999, pgd.types.Int4)).is_null(),
         ),
         ("pg_input_error_info", pgd.func("pg_input_error_info", "123", "integer").is_null()),
         (
@@ -449,25 +449,27 @@ async def test_pg19_null_returning_strict_builtins_soundness(dorm_db: TestDB) ->
         (
             "array_length",
             pgd.func(
-                "array_length", pgd.cast("{}", list[pgd.Int4]), pgd.cast(1, pgd.Int4)
+                "array_length", pgd.cast("{}", list[pgd.types.Int4]), pgd.cast(1, pgd.types.Int4)
             ).is_null(),
         ),
         (
             "array_lower",
             pgd.func(
-                "array_lower", pgd.cast("{}", list[pgd.Int4]), pgd.cast(1, pgd.Int4)
+                "array_lower", pgd.cast("{}", list[pgd.types.Int4]), pgd.cast(1, pgd.types.Int4)
             ).is_null(),
         ),
         (
             "array_upper",
             pgd.func(
-                "array_upper", pgd.cast("{}", list[pgd.Int4]), pgd.cast(1, pgd.Int4)
+                "array_upper", pgd.cast("{}", list[pgd.types.Int4]), pgd.cast(1, pgd.types.Int4)
             ).is_null(),
         ),
         (
             "array_position",
             pgd.func(
-                "array_position", pgd.cast("{1,2}", list[pgd.Int4]), pgd.cast(9, pgd.Int4)
+                "array_position",
+                pgd.cast("{1,2}", list[pgd.types.Int4]),
+                pgd.cast(9, pgd.types.Int4),
             ).is_null(),
         ),
         ("regexp_match", pgd.func("regexp_match", "abc", "xyz").is_null()),

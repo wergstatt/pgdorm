@@ -11,12 +11,12 @@ DATABASE_URL = os.environ.get(
 
 # Domain aliases — Annotated metadata picks the exact PostgreSQL type while keeping
 # Python signatures idiomatic and type-checker clean.
-Money = Annotated[Decimal, pgd.Numeric(10, 2)]
-Country = Annotated[str, pgd.MaxLen(2)]
-Code = Annotated[str, pgd.MaxLen(8)]
+Money = Annotated[Decimal, pgd.types.Numeric(10, 2)]
+Country = Annotated[str, pgd.types.MaxLen(2)]
+Code = Annotated[str, pgd.types.MaxLen(8)]
 
 
-class LowerEmail(pgd.TypeDecorator[str, str]):
+class LowerEmail(pgd.types.TypeDecorator[str, str]):
     """Normalize guest email addresses to lowercase before binding and on hydration."""
 
     impl = "text"

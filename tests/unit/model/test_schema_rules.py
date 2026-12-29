@@ -685,7 +685,7 @@ def test_guardrail_hints_and_unreferenced_id_column_lint(
     # Single unreferenced external *_id column on one permanent table is allowed.
     str_resolved = resolve_pg_type(pgd.Col[str], col_origin=pgd.Col)
     int_resolved = resolve_pg_type(pgd.Col[int], col_origin=pgd.Col)
-    int4_resolved = resolve_pg_type(pgd.Col[pgd.Int4], col_origin=pgd.Col)
+    int4_resolved = resolve_pg_type(pgd.Col[pgd.types.Int4], col_origin=pgd.Col)
     uuid_resolved = resolve_pg_type(pgd.Col[UUID], col_origin=pgd.Col)
     ext_col = pgd.Col(
         name="external_vendor_id", resolved=str_resolved, owner=Region, spec=pgd.col()

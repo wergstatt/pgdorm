@@ -91,8 +91,8 @@ def test_window_func_slot_binder_propagation_and_mixed_numeric_coercion() -> Non
 
     from tests.test_support.dorm import Charge
 
-    p_pt = pgd.param("pt", pgd.Point)
-    p_ord = pgd.param("ord_pt", pgd.Point)
+    p_pt = pgd.param("pt", pgd.types.Point)
+    p_ord = pgd.param("ord_pt", pgd.types.Point)
     # Window .over() propagates _slot_binders from both partition_by and order_by
     win_expr = pgd.count().over(
         partition_by=pgd.func("point_eq", DoorEvent.door_event_id, p_pt),

@@ -52,9 +52,9 @@ async def guard_room_assignments(
 ) -> None:
     jumbo, pip, bram = guests
     # Half-open [check_in, check_out) date ranges let back-to-back guests share a turnover day.
-    july_10_to_13 = pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
-    july_13_to_16 = pgd.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
-    july_12_to_14 = pgd.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
+    july_10_to_13 = pgd.types.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
+    july_13_to_16 = pgd.types.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
+    july_12_to_14 = pgd.types.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
 
     b1, b2, b3 = await pool.all(
         pgd.insert_many(
@@ -120,7 +120,7 @@ async def guard_room_assignments(
     # (`SET ..., updated_at = now()`) while the server-set `created_at` never changes.
     moved = await pool.one(
         pgd.update(Booking)
-        .set(stay=pgd.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
+        .set(stay=pgd.types.Range(lower=date(2026, 7, 16), upper=date(2026, 7, 18)))
         .where(Booking.booking_id == b3.booking_id)
         .returning(Booking)
     )
@@ -154,7 +154,7 @@ async def guard_room_assignments(
 
 **What just happened**
 
-- `pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))` defaults to half-open `[lower, upper)` bounds, the exact mathematical match for hotel nights: Jumbo checks out on July 13 morning, Pip checks in on July 13 afternoon, and `[10, 13)` does **not** overlap `[13, 16)`.
+- `pgd.types.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))` defaults to half-open `[lower, upper)` bounds, the exact mathematical match for hotel nights: Jumbo checks out on July 13 morning, Pip checks in on July 13 afternoon, and `[10, 13)` does **not** overlap `[13, 16)`.
 - When Bram tries `[Jul 12, Jul 14)`, PostgreSQL rejects the `INSERT` with SQLSTATE `23P01`, which pgdorm surfaces as `pgd.errors.ExclusionViolationError`. No Python lock, no race window.
 - Searching for conflicting stays uses `RoomAssignment.stay.overlaps(...)` (`&&`), and `pool.explain(..., pgd.ExplainOptions(disable_seqscan=True))` proves the query hits the very same GiST index backing the temporal unique constraint.
 - Moving Bram to `[Jul 16, Jul 18)` is an ordinary `pgd.update(Booking)`. `Booking` opts into both stamps: `created_at: Col[datetime] = pgd.created_at()` and `updated_at: Col[datetime] = pgd.updated_at()`. PostgreSQL fills both on `INSERT`. pgdorm then appends `updated_at = now()` to every `UPDATE`, upsert and `MERGE` it compiles, and refuses any attempt to write either stamp by hand. Only `Booking` carries `updated_at`, because front-desk amendments are what the dormitory audits. `Guest` keeps just `created_at`, and rooms carry no stamps at all. `now()` is the transaction start time, and writes from outside pgdorm don't re-stamp, so reach for change data capture when you need a full history ([reference](../reference/models-and-types.md#updated_at)).
@@ -167,9 +167,9 @@ The same temporal engine guards pricing tables so a room category can never have
 ```python title="examples/temporal_bookings.py · guard_seasonal_rates" hl_lines="27 43"
 async def guard_seasonal_rates(pool: pgd.Pool, dorm: Dormitory) -> None:
     # Publish adjacent Summer and Autumn rates without overlap under PG 18 TemporalUnique.
-    summer = pgd.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
-    autumn = pgd.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
-    overlapping_august = pgd.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
+    summer = pgd.types.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
+    autumn = pgd.types.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
+    overlapping_august = pgd.types.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
 
     await pool.execute(
         pgd.insert_many(
@@ -285,7 +285,7 @@ VALUES ($1, $2, $3, $4);
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Represented stays and rate windows with half-open `pgd.Range[date]` values
+> - [x] Represented stays and rate windows with half-open `pgd.types.Range[date]` values
 > - [x] Enforced non-overlapping room assignments inside `UNIQUE (… WITHOUT OVERLAPS)`
 > - [x] Caught overlap conflicts cleanly as `pgd.errors.ExclusionViolationError` (`23P01`)
 > - [x] Verified that `.overlaps(...)` queries hit the temporal unique constraint's GiST index
@@ -294,7 +294,7 @@ VALUES ($1, $2, $3, $4);
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Change `july_13_to_16` in `guard_room_assignments` to `pgd.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16), lower_inc=True)` and `july_10_to_13` to `upper_inc=True` (closed `[Jul 10, Jul 13]`). Run the script — why does Pip's back-to-back check-in now get rejected?
+> Change `july_13_to_16` in `guard_room_assignments` to `pgd.types.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16), lower_inc=True)` and `july_10_to_13` to `upper_inc=True` (closed `[Jul 10, Jul 13]`). Run the script — why does Pip's back-to-back check-in now get rejected?
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL test suites & snapshots)

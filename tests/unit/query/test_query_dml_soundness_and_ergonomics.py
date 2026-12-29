@@ -119,11 +119,11 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     c1 = Guest.peanut_points.cast(Decimal)
     assert_type(c1, pgd.Expr[Decimal])
     assert "cast(peanut_points AS NUMERIC)" in pgd.compile(pgd.select(Guest).columns(c1)).sql
-    c2 = Guest.peanut_points.cast(Annotated[Decimal, pgd.Numeric(10, 2)])
+    c2 = Guest.peanut_points.cast(Annotated[Decimal, pgd.types.Numeric(10, 2)])
     assert "cast(peanut_points AS NUMERIC(10, 2))" in pgd.compile(pgd.select(Guest).columns(c2)).sql
-    c3 = pgd.cast(42, pgd.Int4)
+    c3 = pgd.cast(42, pgd.types.Int4)
     assert "cast($1 AS INTEGER)" in pgd.compile(pgd.select_expr(c3)).sql
-    c4 = Guest.email.cast(Annotated[str, pgd.CustomType(pg_type="citext")])
+    c4 = Guest.email.cast(Annotated[str, pgd.types.CustomType(pg_type="citext")])
     assert "cast(email AS citext)" in pgd.compile(pgd.select(Guest).columns(c4)).sql
     with pytest.raises(pgd.errors.QueryBuildError, match="do not pass returns="):
         Guest.peanut_points.cast(Decimal, returns=Decimal)  # ty: ignore[no-matching-overload]

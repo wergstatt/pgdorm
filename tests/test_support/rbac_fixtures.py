@@ -106,7 +106,7 @@ class MembershipWindow(pgd.Table, schema="workspace"):
     workspace_id: pgd.Col[int] = pgd.fk(
         Workspace, on_delete=pgd.enums.OnDelete.CASCADE, options=FkOptions(auto_index=False)
     )
-    valid_during: pgd.Col[pgd.Range[date]] = pgd.col()
+    valid_during: pgd.Col[pgd.types.Range[date]] = pgd.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:

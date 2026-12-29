@@ -222,7 +222,7 @@ async def test_auto_fk_index_created_and_container_ready(
 ) -> None:
     rows = await pg_db.all(
         pgd.select_expr(
-            pgd.cast(pgd.func("current_setting", pgd.lit("server_version_num")), pgd.Int4)
+            pgd.cast(pgd.func("current_setting", pgd.lit("server_version_num")), pgd.types.Int4)
         )
     )
     ver = rows[0][0]

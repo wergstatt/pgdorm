@@ -174,7 +174,7 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         class_name="GatewaySubnet",
         category=CompanionCategory.TYPE_DEMO,
         reason=(
-            "Network subnet table showcasing pgd.Inet, pgd.Cidr, inet_contained_by, "
+            "Network subnet table showcasing pgd.types.Inet, pgd.types.Cidr, inet_contained_by, "
             "and pgd.enums.PgInfinity range bounds."
         ),
     ),
@@ -243,7 +243,8 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         class_name="RoomLabel",
         category=CompanionCategory.TYPE_DEMO,
         reason=(
-            "Collated label table showcasing CreateCollation, pgd.Collate, INCLUDE, and opclasses."
+            "Collated label table showcasing CreateCollation, pgd.types.Collate, "
+            "INCLUDE, and opclasses."
         ),
     ),
     CompanionEntry(

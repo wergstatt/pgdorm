@@ -134,16 +134,16 @@ class TemporalCase:
     tm: time
     ts: datetime | PgInfinity
     tstz: datetime | PgInfinity
-    iv: pgd.Interval | PgInfinity
+    iv: pgd.types.Interval | PgInfinity
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CompoundCase:
-    int4_r: pgd.Range[int]
-    int8_r: pgd.Range[int]
-    date_r: pgd.Range[date]
-    num_r: pgd.Range[Decimal]
-    tstz_r: pgd.Range[datetime]
+    int4_r: pgd.types.Range[int]
+    int8_r: pgd.types.Range[int]
+    date_r: pgd.types.Range[date]
+    num_r: pgd.types.Range[Decimal]
+    tstz_r: pgd.types.Range[datetime]
     i4_arr: list[int | None]
     txt_arr: list[str | None]
     uid_arr: list[UUID | None]
@@ -157,7 +157,7 @@ def _build_range[T: (int, date, Decimal, datetime)](
     elem_st: st.SearchStrategy[T],
     *,
     normalize_cmp: Callable[[T], T] | None = None,
-) -> st.SearchStrategy[pgd.Range[T]]:
+) -> st.SearchStrategy[pgd.types.Range[T]]:
     def _make(
         is_empty: bool,
         has_lo: bool,
@@ -166,9 +166,9 @@ def _build_range[T: (int, date, Decimal, datetime)](
         b: T,
         lo_inc: bool,
         hi_inc: bool,
-    ) -> pgd.Range[T]:
+    ) -> pgd.types.Range[T]:
         if is_empty:
-            return pgd.Range(empty=True, lower_inc=False, upper_inc=False)
+            return pgd.types.Range(empty=True, lower_inc=False, upper_inc=False)
         lo_val: T | None = None
         hi_val: T | None = None
         if has_lo and has_hi:
@@ -179,7 +179,7 @@ def _build_range[T: (int, date, Decimal, datetime)](
             lo_val = a
         elif has_hi:
             hi_val = b
-        return pgd.Range(
+        return pgd.types.Range(
             lower=lo_val,
             upper=hi_val,
             lower_inc=lo_inc if lo_val is not None else False,
@@ -198,19 +198,19 @@ def _build_range[T: (int, date, Decimal, datetime)](
     )
 
 
-def _canon_discrete_int_range(rng: pgd.Range[int]) -> pgd.Range[int]:
+def _canon_discrete_int_range(rng: pgd.types.Range[int]) -> pgd.types.Range[int]:
     if rng.empty:
-        return pgd.Range(empty=True, lower_inc=False, upper_inc=False)
+        return pgd.types.Range(empty=True, lower_inc=False, upper_inc=False)
     lo = None if rng.lower is None else (rng.lower if rng.lower_inc else rng.lower + 1)
     hi = None if rng.upper is None else (rng.upper + 1 if rng.upper_inc else rng.upper)
     if lo is not None and hi is not None and lo >= hi:
-        return pgd.Range(empty=True, lower_inc=False, upper_inc=False)
-    return pgd.Range(lower=lo, upper=hi, lower_inc=lo is not None, upper_inc=False)
+        return pgd.types.Range(empty=True, lower_inc=False, upper_inc=False)
+    return pgd.types.Range(lower=lo, upper=hi, lower_inc=lo is not None, upper_inc=False)
 
 
-def _canon_discrete_date_range(rng: pgd.Range[date]) -> pgd.Range[date]:
+def _canon_discrete_date_range(rng: pgd.types.Range[date]) -> pgd.types.Range[date]:
     if rng.empty:
-        return pgd.Range(empty=True, lower_inc=False, upper_inc=False)
+        return pgd.types.Range(empty=True, lower_inc=False, upper_inc=False)
     lo = (
         None
         if rng.lower is None
@@ -222,20 +222,20 @@ def _canon_discrete_date_range(rng: pgd.Range[date]) -> pgd.Range[date]:
         else (rng.upper + timedelta(days=1) if rng.upper_inc else rng.upper)
     )
     if lo is not None and hi is not None and lo >= hi:
-        return pgd.Range(empty=True, lower_inc=False, upper_inc=False)
-    return pgd.Range(lower=lo, upper=hi, lower_inc=lo is not None, upper_inc=False)
+        return pgd.types.Range(empty=True, lower_inc=False, upper_inc=False)
+    return pgd.types.Range(lower=lo, upper=hi, lower_inc=lo is not None, upper_inc=False)
 
 
 def _canon_continuous_range[T](
-    rng: pgd.Range[T], *, normalize: Callable[[T], T] | None = None
-) -> pgd.Range[T]:
+    rng: pgd.types.Range[T], *, normalize: Callable[[T], T] | None = None
+) -> pgd.types.Range[T]:
     if rng.empty:
-        return pgd.Range(empty=True, lower_inc=False, upper_inc=False)
+        return pgd.types.Range(empty=True, lower_inc=False, upper_inc=False)
     lo = normalize(rng.lower) if normalize is not None and rng.lower is not None else rng.lower
     hi = normalize(rng.upper) if normalize is not None and rng.upper is not None else rng.upper
     if lo is not None and hi is not None and lo == hi and not (rng.lower_inc and rng.upper_inc):
-        return pgd.Range(empty=True, lower_inc=False, upper_inc=False)
-    return pgd.Range(
+        return pgd.types.Range(empty=True, lower_inc=False, upper_inc=False)
+    return pgd.types.Range(
         lower=lo,
         upper=hi,
         lower_inc=rng.lower_inc if lo is not None else False,
@@ -339,7 +339,7 @@ _TEMPORAL_CASE_ST = st.builds(
     tstz=st.one_of(_AWARE_DT_ST, _INF_ST),
     iv=st.one_of(
         st.builds(
-            pgd.Interval,
+            pgd.types.Interval,
             months=st.integers(min_value=-1200, max_value=1200),
             days=st.integers(min_value=-36_500, max_value=36_500),
             microseconds=st.integers(min_value=-86_400_000_000, max_value=86_400_000_000),
@@ -457,7 +457,7 @@ async def test_temporal_and_infinity_binary_roundtrip_property(
         if isinstance(iv, timedelta):
             assert iv == expected_td
         else:
-            assert isinstance(iv, pgd.Interval)
+            assert isinstance(iv, pgd.types.Interval)
             assert iv.months == 0
             assert timedelta(days=iv.days, microseconds=iv.microseconds) == expected_td
     else:

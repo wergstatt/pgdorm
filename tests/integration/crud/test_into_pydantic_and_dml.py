@@ -359,9 +359,9 @@ async def test_client_json_mode_range_point_and_box_live(dorm_db: TestDB) -> Non
 
     rng_q = pgd.select_expr(
         pgd.lit(
-            pgd.Range(lower=date(2026, 1, 1), upper=date(2026, 1, 5)), pg_type="daterange"
+            pgd.types.Range(lower=date(2026, 1, 1), upper=date(2026, 1, 5)), pg_type="daterange"
         ).alias("stay"),
-        pgd.lit(pgd.Range(empty=True), pg_type="int4range").alias("empty_rng"),
+        pgd.lit(pgd.types.Range(empty=True), pg_type="int4range").alias("empty_rng"),
         pgd.lit(Point(1.5, 2.5), pg_type="point").alias("pt"),
         pgd.lit(Box(Point(3.0, 4.0), Point(1.0, 2.0)), pg_type="box").alias("area"),
     )

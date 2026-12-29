@@ -118,13 +118,13 @@ async def test_field_note_nested_hydration_and_include(dorm_db: TestDB) -> None:
                 Booking(
                     dormitory_id=lis.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pgd.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
+                    stay=pgd.types.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
                     reference_code="NH-01",
                 ),
                 Booking(
                     dormitory_id=pop_up.dormitory_id,
                     primary_guest_id=pip.guest_id,
-                    stay=pgd.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
+                    stay=pgd.types.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
                     reference_code="NH-02",
                 ),
             ],

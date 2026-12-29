@@ -59,7 +59,9 @@ async def test_named_args_array_subscripts_ctid_agg_default_and_tx_ergonomics(
         # Named function arguments (`ident => expr`)
         iv = await pool.scalar(
             pgd.select_expr(
-                pgd.func.make_interval(named={"days": pgd.cast(3, pgd.Int4)}, returns=timedelta)
+                pgd.func.make_interval(
+                    named={"days": pgd.cast(3, pgd.types.Int4)}, returns=timedelta
+                )
             )
         )
         assert iv == timedelta(days=3)

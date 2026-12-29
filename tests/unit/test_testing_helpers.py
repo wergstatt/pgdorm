@@ -114,13 +114,13 @@ def test_syrupy_extension_and_readme_checks(tmp_path: Path) -> None:
     plus_two = timezone(timedelta(hours=2))
     assert "UTC+02:00" in ext.serialize(datetime(2026, 1, 1, 0, 0, tzinfo=plus_two))
     assert ext.serialize(uuid4()) == "<UUID(v4)>"
-    assert ext.serialize(pgd.Range(empty=True)) == "Range(empty)"
+    assert ext.serialize(pgd.types.Range(empty=True)) == "Range(empty)"
     assert (
-        ext.serialize(pgd.Range(lower=1, upper=5, lower_inc=False, upper_inc=True))
+        ext.serialize(pgd.types.Range(lower=1, upper=5, lower_inc=False, upper_inc=True))
         == "Range((1, 5])"
     )
     assert ext.serialize((Species.SAVANNA, 1)) == "(SpeciesType.SAVANNA, 1)"
-    assert ext.serialize([pgd.Range(lower=1, upper=2)]) == "[Range([1, 2))]"
+    assert ext.serialize([pgd.types.Range(lower=1, upper=2)]) == "[Range([1, 2))]"
 
     empty_room = Room(
         dormitory_id=1,

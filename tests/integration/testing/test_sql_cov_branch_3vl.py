@@ -232,13 +232,16 @@ async def test_3vl_range_lower_upper_and_null_returning_builtins(dorm_db: TestDB
             Booking,
             [
                 _booking(
-                    dorm.dormitory_id, guest.guest_id, "BK-EMPTY-1", stay=pgd.Range(empty=True)
+                    dorm.dormitory_id,
+                    guest.guest_id,
+                    "BK-EMPTY-1",
+                    stay=pgd.types.Range(empty=True),
                 ),
                 _booking(
                     dorm.dormitory_id,
                     guest.guest_id,
                     "BK-BOUND-1",
-                    stay=pgd.Range(lower=date(2025, 6, 1), upper=date(2025, 6, 5)),
+                    stay=pgd.types.Range(lower=date(2025, 6, 1), upper=date(2025, 6, 5)),
                 ),
             ],
         ).returning(Booking.booking_id)

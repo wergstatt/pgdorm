@@ -303,7 +303,7 @@ def _serialize_explain(plan: ExplainPlan, indent: str = "") -> str:
 
 @singledispatch
 def _serialize_value(data: object, _indent: str = "") -> str:
-    if isinstance(data, pgd.Range):
+    if isinstance(data, pgd.types.Range):
         return _format_range(data)
     return repr(data)
 

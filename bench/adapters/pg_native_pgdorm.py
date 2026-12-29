@@ -39,7 +39,7 @@ class JobTask(pgd.Table, schema="bench_pgdorm"):
     queue_name: Col[str]
     payload: Col[str]
     claimed_by: Col[str | None] = pgd.col(default=None)
-    state_code: Col[pgd.Int4] = pgd.col(default=0)
+    state_code: Col[pgd.types.Int4] = pgd.col(default=0)
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -48,9 +48,9 @@ class JobTask(pgd.Table, schema="bench_pgdorm"):
 
 class TariffQuote(pgd.Table, schema="bench_pgdorm"):
     tariff_quote_id: Col[int] = pgd.pk()
-    site_num: Col[pgd.Int4]
+    site_num: Col[pgd.types.Int4]
     effective_at: Col[datetime]
-    nightly_rate: Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.col()
+    nightly_rate: Col[Annotated[Decimal, pgd.types.Numeric(10, 2)]] = pgd.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -67,7 +67,7 @@ class AuditEnvelope(pgd.Table, schema="bench_pgdorm"):
     audit_envelope_id: Col[int] = pgd.pk()
     trace_id: Col[UUID]
     source: Col[str]
-    severity: Col[pgd.Int4]
+    severity: Col[pgd.types.Int4]
     tags: Col[list[str]]
     payload: Col[EnvelopePayload] = pgd.jsonb()
     created_at: Col[datetime]

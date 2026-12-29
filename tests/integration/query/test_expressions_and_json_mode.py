@@ -169,7 +169,9 @@ async def test_insert_from_select_and_pipeline_live(dorm_db: pgd.Pool) -> None:
         .from_select(
             pgd.select(Guest)
             .columns(
-                pgd.func("left", Guest.first_name, pgd.cast(pgd.lit(8), pgd.Int4), returns=str),
+                pgd.func(
+                    "left", Guest.first_name, pgd.cast(pgd.lit(8), pgd.types.Int4), returns=str
+                ),
                 Guest.first_name,
             )
             .where(Guest.peanut_points >= 2),

@@ -493,7 +493,7 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
                 primary_guest_id=alice.guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
                 booking_channel_type_id=BookingChannel.DIRECT,
-                stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 3)),
+                stay=pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 3)),
                 reference_code="DEC-001",
             ),
             Booking(
@@ -501,7 +501,7 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
                 primary_guest_id=bob.guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
                 booking_channel_type_id=BookingChannel.DIRECT,
-                stay=pgd.Range(lower=date(2026, 7, 4), upper=date(2026, 7, 6)),
+                stay=pgd.types.Range(lower=date(2026, 7, 4), upper=date(2026, 7, 6)),
                 reference_code="DEC-002",
             ),
             Booking(
@@ -509,7 +509,7 @@ async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db
                 primary_guest_id=carol.guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
                 booking_channel_type_id=BookingChannel.DIRECT,
-                stay=pgd.Range(lower=date(2026, 7, 7), upper=date(2026, 7, 9)),
+                stay=pgd.types.Range(lower=date(2026, 7, 7), upper=date(2026, 7, 9)),
                 reference_code="DEC-003",
             ),
         ]

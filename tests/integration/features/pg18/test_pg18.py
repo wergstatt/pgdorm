@@ -7,11 +7,11 @@ import pytest
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
-from pgdorm import Range
 from pgdorm.runtime import ExplainOptions
 from pgdorm.testing import (
     TestDB,
 )
+from pgdorm.types import Range
 from schema_guardrails import AccessZoneType, Keycard, KeycardBatch
 from tests.test_support.dorm import (
     Dormitory,

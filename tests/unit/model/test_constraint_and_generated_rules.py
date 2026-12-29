@@ -215,7 +215,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
 
         class UnitBadCustom(pgd.Table, schema="public"):
             unit_bad_custom_id: pgd.Col[int] = pgd.pk()
-            c: pgd.Col[Annotated[str, pgd.CustomType(pg_type="  ")]] = pgd.col()
+            c: pgd.Col[Annotated[str, pgd.types.CustomType(pg_type="  ")]] = pgd.col()
 
     # O7: pg.lit infers date, time, timedelta, IPv4/IPv6, dict/list -> jsonb
     compiled_lits = pgd.compile(
@@ -389,7 +389,7 @@ _VIRT_IX = {
     "a": (_C[int], pgd.col()),
     "v": (_C[int], dataclasses.replace(pgd.generated(), index=True)),
 }
-_VIRT_TU = {"k": (_C[int], pgd.generated()), "span": (_C[pgd.Range[date]], pgd.col())}
+_VIRT_TU = {"k": (_C[int], pgd.generated()), "span": (_C[pgd.types.Range[date]], pgd.col())}
 _VIRT_EX = {"k": (_C[int], pgd.generated())}
 _VIRT_BL = {"a": (_C[int], pgd.col()), "is_active": (_C[bool], pgd.generated())}
 _GEN_A1 = lambda c: (pgd.Generated(c.v, c.a + 1),)  # noqa: E731

@@ -16,7 +16,7 @@ OrderStatus = OrderStatusType
 
 class Account(pgd.Table, schema="public"):
     account_id: pgd.Col[int] = pgd.pk()
-    email: pgd.Col[Annotated[str, pgd.MaxLen(length=120)]] = pgd.col(unique=True)
+    email: pgd.Col[Annotated[str, pgd.types.MaxLen(length=120)]] = pgd.col(unique=True)
     full_name: pgd.Col[str] = pgd.col()
     active: pgd.Col[bool] = pgd.col(default=True)
     created_at: pgd.Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
@@ -28,8 +28,8 @@ class CustomerOrder(pgd.Table, schema="public"):
     order_status_type_id: pgd.Col[OrderStatusType] = pgd.fk(
         OrderStatusType, on_delete=pgd.enums.OnDelete.RESTRICT
     )
-    amount: pgd.Col[Annotated[Decimal, pgd.Numeric(precision=10, scale=2)]] = pgd.col()
-    tax: pgd.Col[Annotated[Decimal, pgd.Numeric(precision=10, scale=2)]] = pgd.generated(
+    amount: pgd.Col[Annotated[Decimal, pgd.types.Numeric(precision=10, scale=2)]] = pgd.col()
+    tax: pgd.Col[Annotated[Decimal, pgd.types.Numeric(precision=10, scale=2)]] = pgd.generated(
         mode=pgd.enums.GeneratedMode.VIRTUAL
     )
 
@@ -49,7 +49,7 @@ class V2:
 
     class Account(pgd.Table, schema="public"):
         account_id: pgd.Col[int] = pgd.pk()
-        email: pgd.Col[Annotated[str, pgd.MaxLen(length=120)]] = pgd.col(unique=True)
+        email: pgd.Col[Annotated[str, pgd.types.MaxLen(length=120)]] = pgd.col(unique=True)
         full_name: pgd.Col[str] = pgd.col()
         active: pgd.Col[bool] = pgd.col(default=True)
         created_at: pgd.Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
@@ -73,8 +73,8 @@ class _V2OrderScope:
         order_status_type_id: pgd.Col[OrderStatusV2] = pgd.fk(
             V2.OrderStatusType, on_delete=pgd.enums.OnDelete.RESTRICT
         )
-        amount: pgd.Col[Annotated[Decimal, pgd.Numeric(precision=10, scale=2)]] = pgd.col()
-        tax: pgd.Col[Annotated[Decimal, pgd.Numeric(precision=10, scale=2)]] = pgd.generated(
+        amount: pgd.Col[Annotated[Decimal, pgd.types.Numeric(precision=10, scale=2)]] = pgd.col()
+        tax: pgd.Col[Annotated[Decimal, pgd.types.Numeric(precision=10, scale=2)]] = pgd.generated(
             mode=pgd.enums.GeneratedMode.VIRTUAL
         )
         note: pgd.Col[str | None] = pgd.col(default=None)

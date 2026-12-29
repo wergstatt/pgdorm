@@ -331,121 +331,128 @@ Type of the `UNSET` sentinel.
 
 ## Custom Types & PostgreSQL Type Markers
 
+### `types` {#types}
+
+<!-- dorm:sig pgdorm:types -->
+<!-- /dorm:sig -->
+
+Submodule namespace (`pgd.types` / `pgdorm.types`) exporting PostgreSQL column type aliases, `Annotated` type markers, value types (`Range`, `Interval`, `Point`, `Box`), and custom codec bases (`CustomType`, `TypeDecorator`).
+
 ### `TypeDecorator` {#TypeDecorator}
 
-<!-- dorm:sig pgdorm:TypeDecorator -->
+<!-- dorm:sig pgdorm.types:TypeDecorator -->
 <!-- /dorm:sig -->
 
 Base class for user-defined Python-to-PostgreSQL value codecs. Subclass and attach via `Annotated[PyT, MyDecorator()]`.
 
 ### `CustomType` {#CustomType}
 
-<!-- dorm:sig pgdorm:CustomType -->
+<!-- dorm:sig pgdorm.types:CustomType -->
 <!-- /dorm:sig -->
 
 `Annotated` metadata marker that maps a Python field to an arbitrary PostgreSQL type name (e.g., `Annotated[str, CustomType("citext")]`).
 
 ### `Int2` {#Int2}
 
-<!-- dorm:sig pgdorm:Int2 -->
+<!-- dorm:sig pgdorm.types:Int2 -->
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `SMALLINT` (`int2`).
 
 ### `Int4` {#Int4}
 
-<!-- dorm:sig pgdorm:Int4 -->
+<!-- dorm:sig pgdorm.types:Int4 -->
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `INTEGER` (`int4`).
 
 ### `BigInt` {#BigInt}
 
-<!-- dorm:sig pgdorm:BigInt -->
+<!-- dorm:sig pgdorm.types:BigInt -->
 <!-- /dorm:sig -->
 
 Maps a Python `int` field to PostgreSQL `BIGINT` (`int8`).
 
 ### `Oid8` {#Oid8}
 
-<!-- dorm:sig pgdorm:Oid8 -->
+<!-- dorm:sig pgdorm.types:Oid8 -->
 <!-- /dorm:sig -->
 
 Maps a Python `int` field or expression to PostgreSQL's 64-bit unsigned object identifier type `oid8` (binary wire codec, range `0..2**64 - 1`). Also exported from `pgdorm.typing`.
 
 ### `Xid8` {#Xid8}
 
-<!-- dorm:sig pgdorm:Xid8 -->
+<!-- dorm:sig pgdorm.types:Xid8 -->
 <!-- /dorm:sig -->
 
 Maps a Python `int` field or expression to PostgreSQL's 64-bit full transaction ID type `xid8` (binary wire codec, range `0..2**64 - 1`). Also exported from `pgdorm.typing`.
 
 ### `PgLsn` {#PgLsn}
 
-<!-- dorm:sig pgdorm:PgLsn -->
+<!-- dorm:sig pgdorm.types:PgLsn -->
 <!-- /dorm:sig -->
+
+Maps a Python `str` field or expression (formatted as `HEX/HEX`, e.g. `"0/16B3748"`) to PostgreSQL's Write-Ahead Log sequence number type `pg_lsn` over binary wire encoding. Also exported from `pgdorm.typing`.
 
 ### `Interval` {#Interval}
 
-<!-- dorm:sig pgdorm:Interval -->
+<!-- dorm:sig pgdorm.types:Interval -->
 <!-- /dorm:sig -->
 
 Exact lossless representation of PostgreSQL's 16-byte `interval` value (`months`, `days`, `microseconds`). Unlike Python's `datetime.timedelta`, `Interval` preserves calendar months without silently folding 1 month into 30 days. Use `Interval.from_timedelta(...)` and `.to_timedelta()` (which raises `ValueError` when `months != 0`) to convert when appropriate.
 
-Maps a Python `str` field or expression (formatted as `HEX/HEX`, e.g. `"0/16B3748"`) to PostgreSQL's Write-Ahead Log sequence number type `pg_lsn` over binary wire encoding. Also exported from `pgdorm.typing`.
-
 ### `Tid` {#Tid}
 
-<!-- dorm:sig pgdorm:Tid -->
+<!-- dorm:sig pgdorm.types:Tid -->
 <!-- /dorm:sig -->
 
 Maps a Python `tuple[int, int]` (`(block_number, offset_number)`) field or expression to PostgreSQL's physical tuple identifier type `tid` (6-byte binary wire codec). Also exported from `pgdorm.typing`.
 
 ### `Float4` {#Float4}
 
-<!-- dorm:sig pgdorm:Float4 -->
+<!-- dorm:sig pgdorm.types:Float4 -->
 <!-- /dorm:sig -->
 
 Maps a Python `float` field to PostgreSQL `REAL` (`float4`).
 
 ### `Numeric` {#Numeric}
 
-<!-- dorm:sig pgdorm:Numeric -->
+<!-- dorm:sig pgdorm.types:Numeric -->
 <!-- /dorm:sig -->
 
 `Annotated` metadata marker for `Decimal` fields, emitting `NUMERIC(precision)` or `NUMERIC(precision, scale)`.
 
 ### `MaxLen` {#MaxLen}
 
-<!-- dorm:sig pgdorm:MaxLen -->
+<!-- dorm:sig pgdorm.types:MaxLen -->
 <!-- /dorm:sig -->
 
 `Annotated` metadata marker for `str` fields, emitting `VARCHAR(length)`.
 
 ### `Collate` {#Collate}
 
-<!-- dorm:sig pgdorm:Collate -->
+<!-- dorm:sig pgdorm.types:Collate -->
 <!-- /dorm:sig -->
 
-`Annotated` metadata marker for `str` fields binding an explicit PostgreSQL collation (for example `Annotated[str, pgd.Collate("ops.room_natural")]`). See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
+`Annotated` metadata marker for `str` fields binding an explicit PostgreSQL collation (for example `Annotated[str, pgd.types.Collate("ops.room_natural")]`). See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
 ### `Timestamp` {#Timestamp}
 
-<!-- dorm:sig pgdorm:Timestamp -->
+<!-- dorm:sig pgdorm.types:Timestamp -->
 <!-- /dorm:sig -->
 
 Maps a `datetime` field to `TIMESTAMP WITHOUT TIME ZONE` (bare `datetime` defaults to `TIMESTAMPTZ`).
 
 ### `Inet` {#Inet}
 
-<!-- dorm:sig pgdorm:Inet -->
+<!-- dorm:sig pgdorm.types:Inet -->
 <!-- /dorm:sig -->
 
 Type alias for PostgreSQL `INET` host/interface values (`IPv4Address | IPv6Address | IPv4Interface | IPv6Interface`). Also exported from `pgdorm.typing`.
 
 ### `Cidr` {#Cidr}
 
-<!-- dorm:sig pgdorm:Cidr -->
+<!-- dorm:sig pgdorm.types:Cidr -->
 <!-- /dorm:sig -->
 
 Type alias for PostgreSQL `CIDR` network blocks (`IPv4Network | IPv6Network`). Also exported from `pgdorm.typing`.
@@ -459,21 +466,21 @@ Lossless PostgreSQL `'infinity'` / `'-infinity'` sentinel (`POSITIVE` / `NEGATIV
 
 ### `Range` {#Range}
 
-<!-- dorm:sig pgdorm:Range -->
+<!-- dorm:sig pgdorm.types:Range -->
 <!-- /dorm:sig -->
 
 Immutable representation of PostgreSQL range types (`int4range`, `int8range`, `numrange`, `daterange`, `tsrange`, `tstzrange`). See [Temporal Bookings](../story/06_temporal_bookings.md).
 
 ### `Point` {#Point}
 
-<!-- dorm:sig pgdorm:Point -->
+<!-- dorm:sig pgdorm.types:Point -->
 <!-- /dorm:sig -->
 
 Native PostgreSQL `point` coordinate pair `(x, y)` with finite float validation and wire codec support. See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
 
 ### `Box` {#Box}
 
-<!-- dorm:sig pgdorm:Box -->
+<!-- dorm:sig pgdorm.types:Box -->
 <!-- /dorm:sig -->
 
 Native PostgreSQL `box` rectangle canonicalized to opposite `(high, low)` `Point` corners (with `Box.from_bounds(x1, y1, x2, y2)` helper). See [Extensions & Typed JSONB](../guide/extensions-and-jsonb.md).
@@ -501,14 +508,14 @@ Controls whether `Pool.json(...)` / `Pool.json_one(...)` aggregates JSON inside 
 
 ### `TsVector` {#TsVector}
 
-<!-- dorm:sig pgdorm:TsVector -->
+<!-- dorm:sig pgdorm.types:TsVector -->
 <!-- /dorm:sig -->
 
 Maps a `str` field to PostgreSQL `tsvector` for full-text search.
 
 ### `TsQuery` {#TsQuery}
 
-<!-- dorm:sig pgdorm:TsQuery -->
+<!-- dorm:sig pgdorm.types:TsQuery -->
 <!-- /dorm:sig -->
 
 Maps a `str` field or parameter to PostgreSQL `tsquery`.
@@ -575,10 +582,10 @@ Declares extension-managed partitioning (such as hypertables) inside `Table.__co
 
 ### `RegConfig` {#RegConfig}
 
-<!-- dorm:sig pgdorm:RegConfig -->
+<!-- dorm:sig pgdorm.types:RegConfig -->
 <!-- /dorm:sig -->
 
-PostgreSQL `regconfig` text-search configuration type marker (`Annotated[str, ...]`) accepted by `pgd.cast(..., pgd.RegConfig)`, `pgd.lit(..., pg_type=pgd.RegConfig)`, and `pgd.ts_headline(..., config=...)`.
+PostgreSQL `regconfig` text-search configuration type marker (`Annotated[str, ...]`) accepted by `pgd.cast(..., pgd.types.RegConfig)`, `pgd.lit(..., pg_type=pgd.types.RegConfig)`, and `pgd.ts_headline(..., config=...)`.
 
 ---
 

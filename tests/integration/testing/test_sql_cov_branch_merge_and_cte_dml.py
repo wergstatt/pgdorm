@@ -126,7 +126,7 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
                 d1.dormitory_id,
                 guest.guest_id,
                 "BK-SH-1",
-                stay=pgd.Range(lower=date(2025, 7, 1), upper=date(2025, 7, 3)),
+                stay=pgd.types.Range(lower=date(2025, 7, 1), upper=date(2025, 7, 3)),
             )
         )
         .returning(Booking)

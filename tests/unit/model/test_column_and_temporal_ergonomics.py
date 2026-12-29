@@ -140,11 +140,11 @@ def test_range_contains_scalar_binds_element_type_and_positional_range(
 ) -> None:
     d_start = date(2026, 3, 1)
     d_end = date(2026, 3, 5)
-    assert pgd.Range(d_start, d_end) == pgd.Range(lower=d_start, upper=d_end)
-    assert pgd.Range(d_start, d_end, lower_inc=False, upper_inc=True) == pgd.Range(
+    assert pgd.types.Range(d_start, d_end) == pgd.types.Range(lower=d_start, upper=d_end)
+    assert pgd.types.Range(d_start, d_end, lower_inc=False, upper_inc=True) == pgd.types.Range(
         lower=d_start, upper=d_end, lower_inc=False, upper_inc=True
     )
-    empty_r: pgd.Range[date] = pgd.Range(empty=True)
+    empty_r: pgd.types.Range[date] = pgd.types.Range(empty=True)
     assert empty_r.empty is True
     assert (empty_r.lower, empty_r.upper, empty_r.lower_inc, empty_r.upper_inc) == (
         None,
@@ -152,11 +152,11 @@ def test_range_contains_scalar_binds_element_type_and_positional_range(
         False,
         False,
     )
-    assert pgd.Range(d_start, d_end, lower_inc=True, upper_inc=True, empty=True) == empty_r
+    assert pgd.types.Range(d_start, d_end, lower_inc=True, upper_inc=True, empty=True) == empty_r
     rust_empty_r = pgd.compile(pgd.select_expr(pgd.lit(empty_r, pg_type="daterange"))).params[0]
     assert rust_empty_r == empty_r
     with pytest.raises(TypeError):
-        pgd.Range(d_start, d_end, False)  # ty: ignore[too-many-positional-arguments]
+        pgd.types.Range(d_start, d_end, False)  # ty: ignore[too-many-positional-arguments]
 
     q_scalar = pgd.compile(pgd.select(Booking).where(Booking.stay.contains(d_start)))
     assert "stay @> $1" in q_scalar.sql
@@ -164,15 +164,17 @@ def test_range_contains_scalar_binds_element_type_and_positional_range(
     assert Booking.stay.contains(d_start).to_ddl_sql() == "stay @> '2026-03-01'::date"
 
     q_range = pgd.compile(
-        pgd.select(Booking).where(Booking.stay.contains(pgd.Range(d_start, d_end)))
+        pgd.select(Booking).where(Booking.stay.contains(pgd.types.Range(d_start, d_end)))
     )
     assert q_range.param_types == ("DATERANGE",)
 
     # Scalar range element must bypass any TypeDecorator attached to the Range column itself.
-    class _RangeOnlyDecorator(pgd.TypeDecorator[pgd.Range[date], pgd.Range[date]]):
+    class _RangeOnlyDecorator(
+        pgd.types.TypeDecorator[pgd.types.Range[date], pgd.types.Range[date]]
+    ):
         impl = "daterange"
 
-        def process_bind_param(self, value: pgd.Range[date]) -> pgd.Range[date]:
+        def process_bind_param(self, value: pgd.types.Range[date]) -> pgd.types.Range[date]:
             raise AssertionError(f"Range decorator must not run for scalar element {value!r}")
 
     monkeypatch.setattr(Booking.stay, "type_decorator", _RangeOnlyDecorator())
@@ -180,8 +182,8 @@ def test_range_contains_scalar_binds_element_type_and_positional_range(
     assert q_bypass.param_types == ("DATE",)
 
     # numrange and tsrange scalar element binding
-    num_resolved = resolve_pg_type(Col[pgd.Range[Decimal]], col_origin=Col)
-    num_col: Col[pgd.Range[Decimal]] = Col(
+    num_resolved = resolve_pg_type(Col[pgd.types.Range[Decimal]], col_origin=Col)
+    num_col: Col[pgd.types.Range[Decimal]] = Col(
         name="bounds",
         resolved=num_resolved,
         owner=Region,
@@ -189,9 +191,9 @@ def test_range_contains_scalar_binds_element_type_and_positional_range(
     )
     assert num_col.contains(Decimal("12.50")).to_ddl_sql() == "bounds @> 12.50"
 
-    ts_col: Col[pgd.Range[pgd.Timestamp]] = Col(
+    ts_col: Col[pgd.types.Range[pgd.types.Timestamp]] = Col(
         name="active_span",
-        resolved=resolve_pg_type(Col[pgd.Range[pgd.Timestamp]], col_origin=Col),
+        resolved=resolve_pg_type(Col[pgd.types.Range[pgd.types.Timestamp]], col_origin=Col),
         owner=Region,
         spec=pgd.col(),
     )
@@ -488,7 +490,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
         "trailing referenced column",
         "BTR",
         "btr_id",
-        {"e": Col[str], "f": Col[pgd.Range[date]]},
+        {"e": Col[str], "f": Col[pgd.types.Range[date]]},
         lambda c: (TemporalForeignKey((c.e, c.f), (gu.email, gu.first_name), on_delete=na),),
     )
     _be(
@@ -513,7 +515,7 @@ def test_temporal_fk_exclude_external_partition_and_bool_predicate() -> None:
     with pytest.raises(pgd.errors.SchemaLintError, match=r"STI variant .* cannot declare Exclude"):
 
         class BadStiExclude(ExtItemBase, variant=ExtItemKindType.PRIMARY):
-            span: pgd.Col[pgd.Range[date]] = pgd.col()
+            span: pgd.Col[pgd.types.Range[date]] = pgd.col()
 
             @classmethod
             def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:

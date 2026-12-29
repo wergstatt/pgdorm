@@ -86,7 +86,7 @@ class Charge(DeskTable):
     booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
     charge_kind_type_id: Col[ChargeKind]
     description: Col[str]
-    quantity: Col[pgd.Int2] = pgd.col(default=1)
+    quantity: Col[pgd.types.Int2] = pgd.col(default=1)
     unit_price: Col[Money]
     amount: Col[Money] = pgd.generated(mode=pgd.enums.GeneratedMode.STORED)
 

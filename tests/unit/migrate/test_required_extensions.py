@@ -11,8 +11,8 @@ from tests.test_support.model_fixtures import PGVECTOR, PGVECTOR_ALT, VectorDoc
 
 class ReqWindow(pgd.Table, schema="public"):
     req_window_id: pgd.Col[int] = pgd.pk()
-    span: pgd.Col[pgd.Range[date]] = pgd.col()
-    during: pgd.Col[pgd.Range[date]] = pgd.col()
+    span: pgd.Col[pgd.types.Range[date]] = pgd.col()
+    during: pgd.Col[pgd.types.Range[date]] = pgd.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:

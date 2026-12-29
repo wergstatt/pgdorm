@@ -169,7 +169,7 @@ async def setup(pool: pgd.Pool) -> int:
                 dormitory_id=lisbon.dormitory_id,
                 primary_guest_id=guests[0].guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
-                stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 5)),
+                stay=pgd.types.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 5)),
                 reference_code="LIS-ALLOC-01",
             )
         )

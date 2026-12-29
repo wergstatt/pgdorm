@@ -7,7 +7,7 @@
 ## Architecture at a glance
 
 - **`pgd.doctor(pool, write_probe=True)`** returns a typed **`DoctorReport`** of **`DoctorCheck`** probes covering server version, TLS, 1-RTT pipelining, prepared statement caching, RLS `set_config`, `uuidv7()`, `pg_catalog` access, and `pg_temp` staging.
-- **`pgd.TypeDecorator`** normalizes values at the Python/wire boundary (`UpperBadgeCode`), while **`pgd.CustomType`** binds native or extension PostgreSQL types (`macaddr`) without boilerplate.
+- **`pgd.types.TypeDecorator`** normalizes values at the Python/wire boundary (`UpperBadgeCode`), while **`pgd.types.CustomType`** binds native or extension PostgreSQL types (`macaddr`) without boilerplate.
 - **`pgd.Registry.freeze()`** validates and locks the schema set against late subtype mutation.
 - **Typed error hierarchy** distinguishes `NotNullViolationError` (a subclass of `IntegrityError`), `MultipleResultsError`, `QueryBuildError`, and `SchemaLintError`.
 
@@ -110,12 +110,12 @@ async def demonstrate_typed_error_contracts(pool: pgd.Pool, dorm: Dormitory) -> 
     assert issubclass(pgd.errors.OnCommitError, (pgd.errors.PgdormError, ExceptionGroup))
     assert issubclass(pgd.errors.OutcomeUnknownError, pgd.errors.PgdormError)
     assert issubclass(pgd.errors.WireTimeoutError, pgd.errors.PgdormError)
-    assert pgd.Interval(months=1, days=15).months == 1
+    assert pgd.types.Interval(months=1, days=15).months == 1
     assert pgd.escape_like("100%_vip") == r"100\%\_vip"
     assert date(2026, 1, 1) < pgd.enums.PgInfinity.POSITIVE
     subnet_q = pgd.select(GatewaySubnet).where(
         GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))
-        & GatewaySubnet.active_window.overlaps(pgd.Range(lower=date(2026, 1, 1), upper=None))
+        & GatewaySubnet.active_window.overlaps(pgd.types.Range(lower=date(2026, 1, 1), upper=None))
     )
     assert "<<" in pgd.compile(subnet_q).sql
 ```

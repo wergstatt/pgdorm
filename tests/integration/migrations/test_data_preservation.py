@@ -47,9 +47,9 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgdm.Migration, list[_SeedEx
         ledger_entry_id: Col[int] = pgd.pk()
         entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
-        amount: Col[Annotated[Decimal, pgd.Numeric(precision=18, scale=4)]]
-        qty: Col[pgd.Int4]
-        label: Col[Annotated[str, pgd.MaxLen(length=64)]]
+        amount: Col[Annotated[Decimal, pgd.types.Numeric(precision=18, scale=4)]]
+        qty: Col[pgd.types.Int4]
+        label: Col[Annotated[str, pgd.types.MaxLen(length=64)]]
         note: Col[str | None] = pgd.col(default=None)
         created_at: Col[datetime]
 
@@ -136,7 +136,7 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         ledger_entry_id: Col[int] = pgd.pk()
         entry_status_type_id: Col[EntryStatusType]
         external_id: Col[UUID]
-        amount: Col[Annotated[Decimal, pgd.Numeric(precision=18, scale=4)]]
+        amount: Col[Annotated[Decimal, pgd.types.Numeric(precision=18, scale=4)]]
         qty: Col[int]
         label: Col[str]
         memo: Col[str | None] = pgd.col(default=None)

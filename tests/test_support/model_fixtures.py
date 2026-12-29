@@ -122,7 +122,7 @@ class VectorDoc(pgd.Table, schema="ext"):
 class ScheduleSlot(pgd.Table, schema="ext"):
     schedule_slot_id: pgd.Col[int] = pgd.pk()
     resource_id: pgd.Col[int] = pgd.col()
-    during: pgd.Col[pgd.Range[date]] = pgd.col()
+    during: pgd.Col[pgd.types.Range[date]] = pgd.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -132,7 +132,7 @@ class ScheduleSlot(pgd.Table, schema="ext"):
 class ScheduleBooking(pgd.Table, schema="ext"):
     schedule_booking_id: pgd.Col[int] = pgd.pk()
     resource_id: pgd.Col[int] = pgd.col()
-    during: pgd.Col[pgd.Range[date]] = pgd.col()
+    during: pgd.Col[pgd.types.Range[date]] = pgd.col()
     confirmed: pgd.Col[bool] = pgd.col(default=True)
 
     @classmethod
@@ -154,8 +154,8 @@ class ScheduleBooking(pgd.Table, schema="ext"):
 
 class RangeOnlySlot(pgd.Table, schema="ext"):
     range_only_slot_id: pgd.Col[int] = pgd.pk()
-    span: pgd.Col[pgd.Range[date]] = pgd.col()
-    during: pgd.Col[pgd.Range[date]] = pgd.col()
+    span: pgd.Col[pgd.types.Range[date]] = pgd.col()
+    during: pgd.Col[pgd.types.Range[date]] = pgd.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -164,8 +164,8 @@ class RangeOnlySlot(pgd.Table, schema="ext"):
 
 class RangeOnlyBooking(pgd.Table, schema="ext"):
     range_only_booking_id: pgd.Col[int] = pgd.pk()
-    span: pgd.Col[pgd.Range[date]] = pgd.col()
-    during: pgd.Col[pgd.Range[date]] = pgd.col()
+    span: pgd.Col[pgd.types.Range[date]] = pgd.col()
+    during: pgd.Col[pgd.types.Range[date]] = pgd.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -269,9 +269,9 @@ class AliasedJsonbDoc(pgd.Table, schema="ext"):
 
 class CollatedEntry(pgd.Table, schema="public"):
     collated_entry_id: pgd.Col[int] = pgd.pk()
-    label: pgd.Col[Annotated[str, pgd.Collate("C")]]
-    icu_label: pgd.Col[Annotated[str, pgd.MaxLen(32), pgd.Collate('"en-US-x-icu"')]]
-    alt_label: pgd.Col[Annotated[str, pgd.Collate("pg_catalog.C")]]
+    label: pgd.Col[Annotated[str, pgd.types.Collate("C")]]
+    icu_label: pgd.Col[Annotated[str, pgd.types.MaxLen(32), pgd.types.Collate('"en-US-x-icu"')]]
+    alt_label: pgd.Col[Annotated[str, pgd.types.Collate("pg_catalog.C")]]
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -286,7 +286,7 @@ class CollatedEntry(pgd.Table, schema="public"):
 class ExcludeEventA(pgd.Table, schema="sch_a"):
     exclude_event_a_id: pgd.Col[int] = pgd.pk()
     room_code: pgd.Col[str]
-    span: pgd.Col[pgd.Range[int]]
+    span: pgd.Col[pgd.types.Range[int]]
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -308,7 +308,7 @@ class SameNameB:
 class SlotHold(pgd.Table, schema="booking_s"):
     slot_hold_id: pgd.Col[int] = pgd.pk()
     room_code: pgd.Col[str] = pgd.col(unique=True)
-    span: pgd.Col[pgd.Range[int]]
+    span: pgd.Col[pgd.types.Range[int]]
 
 
 class ExplicitNoneFilterTable(pgd.Table, schema="public"):
@@ -368,17 +368,17 @@ class ScalarTypeFixture(pgd.Table, schema="ext"):
     naive_ts: pgd.Col[Timestamp]
     elapsed: pgd.Col[timedelta]
     calendar_span: pgd.Col[Interval]
-    naive_window: pgd.Col[pgd.Range[Timestamp]]
-    utc_window: pgd.Col[pgd.Range[datetime]]
-    amount_band: pgd.Col[pgd.Range[Decimal]]
+    naive_window: pgd.Col[pgd.types.Range[Timestamp]]
+    utc_window: pgd.Col[pgd.types.Range[datetime]]
+    amount_band: pgd.Col[pgd.types.Range[Decimal]]
     labels: pgd.Col[list[str]]
     client_ip: pgd.Col[IPv4Address]
     subnet: pgd.Col[IPv4Network]
     location: pgd.Col[Point]
     bounds: pgd.Col[Box]
-    one_char: pgd.Col[Annotated[str, pgd.MaxLen(1)]]
-    short_email: pgd.Col[Annotated[str, pgd.MaxLen(10)]]
-    tiny_email: pgd.Col[Annotated[str, pgd.MaxLen(4)]]
+    one_char: pgd.Col[Annotated[str, pgd.types.MaxLen(1)]]
+    short_email: pgd.Col[Annotated[str, pgd.types.MaxLen(10)]]
+    tiny_email: pgd.Col[Annotated[str, pgd.types.MaxLen(4)]]
     uniq_num: pgd.Col[int] = pgd.col(unique=True)
     uniq_ratio: pgd.Col[float] = pgd.col(unique=True)
     plain_dec: pgd.Col[Decimal]

@@ -105,7 +105,7 @@ async def offline_replay_rename_and_backfill(
                 pgd.func(
                     "right",
                     pgd.coalesce(phone_col, "000"),
-                    pgd.lit(3, pg_type=pgd.Int4),
+                    pgd.lit(3, pg_type=pgd.types.Int4),
                     returns=str,
                 )
             )

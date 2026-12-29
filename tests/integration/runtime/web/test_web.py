@@ -348,11 +348,11 @@ def test_pure_python_patch_and_create_dto_invariants() -> None:
 
 def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
     # 1. Range[int] and Booking Range[date] Pydantic JSON/dict round-trip
-    int_range_ta = TypeAdapter(pgd.Range[int])
+    int_range_ta = TypeAdapter(pgd.types.Range[int])
     parsed = int_range_ta.validate_json(
         '{"lower": 10, "upper": 20, "lower_inc": true, "upper_inc": false}'
     )
-    assert parsed == pgd.Range(lower=10, upper=20, lower_inc=True, upper_inc=False)
+    assert parsed == pgd.types.Range(lower=10, upper=20, lower_inc=True, upper_inc=False)
     dumped = int_range_ta.dump_python(parsed)
     assert dumped == {
         "lower": 10,
@@ -380,7 +380,7 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
             "updated_at": datetime(2026, 6, 1, tzinfo=UTC),
         }
     )
-    assert b_inst.stay == pgd.Range(
+    assert b_inst.stay == pgd.types.Range(
         lower=date(2026, 6, 1), upper=date(2026, 6, 5), lower_inc=True, upper_inc=False
     )
 

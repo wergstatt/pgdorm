@@ -224,19 +224,19 @@ def test_collate_annotation_auto_ex_ident_and_unlogged_external_partition() -> N
 
 
 def test_cidr_inet_column_resolution_and_network_ops() -> None:
-    r_cidr = resolve_pg_type(pgd.Col[pgd.Cidr], col_origin=pgd.Col)
+    r_cidr = resolve_pg_type(pgd.Col[pgd.types.Cidr], col_origin=pgd.Col)
     assert (r_cidr.pg_type, r_cidr.nullable) == ("cidr", False)
-    r_cidr_opt = resolve_pg_type(pgd.Col[pgd.Cidr | None], col_origin=pgd.Col)
+    r_cidr_opt = resolve_pg_type(pgd.Col[pgd.types.Cidr | None], col_origin=pgd.Col)
     assert (r_cidr_opt.pg_type, r_cidr_opt.nullable) == ("cidr", True)
-    r_inet = resolve_pg_type(pgd.Col[pgd.Inet], col_origin=pgd.Col)
+    r_inet = resolve_pg_type(pgd.Col[pgd.types.Inet], col_origin=pgd.Col)
     assert (r_inet.pg_type, r_inet.nullable) == ("inet", False)
-    r_inet_opt = resolve_pg_type(pgd.Col[pgd.Inet | None], col_origin=pgd.Col)
+    r_inet_opt = resolve_pg_type(pgd.Col[pgd.types.Inet | None], col_origin=pgd.Col)
     assert (r_inet_opt.pg_type, r_inet_opt.nullable) == ("inet", True)
     r_v4_net = resolve_pg_type(pgd.Col[IPv4Network], col_origin=pgd.Col)
     assert r_v4_net.pg_type == "cidr"
     r_v6_net = resolve_pg_type(pgd.Col[IPv6Network], col_origin=pgd.Col)
     assert r_v6_net.pg_type == "cidr"
-    r_arr = resolve_pg_type(pgd.Col[list[pgd.Cidr]], col_origin=pgd.Col)
+    r_arr = resolve_pg_type(pgd.Col[list[pgd.types.Cidr]], col_origin=pgd.Col)
     assert (r_arr.pg_type, r_arr.array_dims) == ("cidr[]", 1)
 
     with pytest.raises(TypeError, match="Unsupported union"):
@@ -534,7 +534,7 @@ def test_constraint_and_index_lint_invariants(
             code: pgd.Col[str] = pgd.col(index=inline_index)
             num: pgd.Col[int] = pgd.col()
             resource_id: pgd.Col[int] = pgd.col()
-            span: pgd.Col[pgd.Range[date]] = pgd.col()
+            span: pgd.Col[pgd.types.Range[date]] = pgd.col()
 
             @classmethod
             def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:

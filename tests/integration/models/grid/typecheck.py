@@ -19,7 +19,7 @@ def verify_composition_and_sti_types() -> None:
     assert_type(RoomFixture.installed_on, BoundCol[RoomFixture, date])
     assert_type(Bath.bath_id, BoundCol[Bath, int])
     assert_type(Bath.room_fixture_id, BoundCol[Bath, int])
-    assert_type(Bath.capacity_liters, BoundCol[Bath, pgd.Int4])
+    assert_type(Bath.capacity_liters, BoundCol[Bath, pgd.types.Int4])
     assert_type(TaskKindType.pk, pgd.Col[TaskKind])
     assert_type(TaskKindType.code, pgd.Col[str])
     assert_type(Task.task_kind_type_id, BoundCol[Task, TaskKind])

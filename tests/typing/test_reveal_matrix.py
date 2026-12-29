@@ -59,7 +59,7 @@ def check_positive_type_reveals(
     assert_type(~DoorEvent.granted, pgd.Expr[bool])
     assert_type(pgd.and_(DoorEvent.granted, pred), pgd.Expr[bool])
     assert_type(pgd.or_(DoorEvent.granted, Guest.reinforced_floor), pgd.Expr[bool])
-    assert_type(pgd.Range(date(2026, 3, 1), date(2026, 3, 5)), pgd.Range[date])
+    assert_type(pgd.types.Range(date(2026, 3, 1), date(2026, 3, 5)), pgd.types.Range[date])
 
     p_gid = pgd.param("gid", int)
     assert_type(p_gid, pgt.ParamRef[int])

@@ -20,7 +20,7 @@ from docsgen.story import PAGES, Page, chapter_for_example
 
 MAX_USED_IN_LINKS = 4
 
-_SUBNS = frozenset({"enums", "errors"})
+_SUBNS = frozenset({"enums", "errors", "types"})
 # fmt: off
 _BUILTIN_METHOD_NAMES = frozenset({
     "add", "clear", "close", "copy", "count", "delete", "format", "get", "index", "insert",

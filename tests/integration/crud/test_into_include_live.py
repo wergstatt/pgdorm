@@ -53,7 +53,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
         dorm_db,
         [
             {
-                "stay": pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                "stay": pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
                 "reference_code": "INC-01",
             },
             {"reference_code": "INC-02"},
@@ -184,7 +184,7 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
     )
     assert_matches(
         dorm_rows[0].bookings,
-        [{"stay": pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4))}, anything()],
+        [{"stay": pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4))}, anything()],
     )
 
     # 3. Exercise scalar/temporal/array/float/Decimal/UUID/range JSONB coercions via .include()
@@ -203,9 +203,9 @@ async def test_select_include_1n_mn_sti_cti_typetable_dtos_and_limit_in_1_rtt(
     await booking_f.create_many(
         dorm_db,
         [
-            {"stay": pgd.Range(empty=True), "reference_code": "INC-EMPTY-RANGE"},
+            {"stay": pgd.types.Range(empty=True), "reference_code": "INC-EMPTY-RANGE"},
             {
-                "stay": pgd.Range(lower=date(2026, 8, 1), upper=None),
+                "stay": pgd.types.Range(lower=date(2026, 8, 1), upper=None),
                 "reference_code": "INC-OPEN-RANGE",
             },
         ],

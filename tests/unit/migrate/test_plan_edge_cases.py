@@ -200,7 +200,7 @@ def test_historical_order_rebase_renames_render_replay_table_sql_and_versioning(
         "notes",
     )
     assert hist_cls.__pg_columns__["body"].collation == '"MyCollation"'
-    assert isinstance(hist_cls.__pg_columns__["meta"].type_decorator, pgd.TypeDecorator)
+    assert isinstance(hist_cls.__pg_columns__["meta"].type_decorator, pgd.types.TypeDecorator)
     assert hist_cls.__pg_columns__["meta"].type_decorator.process_bind_param({"k": 1}) == {"k": 1}
     resolved = pgdm.historical_table(
         pgdm.SchemaSnapshot(

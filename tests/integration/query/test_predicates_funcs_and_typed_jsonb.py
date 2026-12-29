@@ -265,7 +265,11 @@ async def test_select_from_func_ts_headline_and_params_live(dorm_db: TestDB) -> 
 
     # select_from_func with scalar SRF (generate_series) + where/order_by/limit/into
     gen = select_from_func(
-        pgd.func("generate_series", pgd.lit(1, pg_type=pgd.Int4), pgd.lit(5, pg_type=pgd.Int4)),
+        pgd.func(
+            "generate_series",
+            pgd.lit(1, pg_type=pgd.types.Int4),
+            pgd.lit(5, pg_type=pgd.types.Int4),
+        ),
         alias="n",
     )
     n_col = gen.col("n", int)

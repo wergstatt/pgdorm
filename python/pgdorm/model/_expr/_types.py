@@ -235,7 +235,7 @@ def _resolve_enum_pg_type(enum_cls: type[Enum]) -> str:
     if isinstance(sample, str):
         raise SchemaLintError(
             f"Enum {enum_cls.__name__} uses string values; use a pg.TypeTable "
-            "or Annotated[MyEnum, pg.CustomType('...')] instead."
+            "or Annotated[MyEnum, pgd.types.CustomType('...')] instead."
         )
     if isinstance(sample, int) and not isinstance(sample, bool):
         return "int4"

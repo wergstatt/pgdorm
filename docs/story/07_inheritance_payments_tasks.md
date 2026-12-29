@@ -53,7 +53,7 @@ async def polymorphic_payments_sti(pool: pgd.Pool, dorm: Dormitory, guest: Guest
             Booking(
                 dormitory_id=dorm.dormitory_id,
                 primary_guest_id=guest.guest_id,
-                stay=pgd.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
+                stay=pgd.types.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
                 reference_code="PAY-301",
             )
         )

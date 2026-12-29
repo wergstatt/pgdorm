@@ -11,10 +11,10 @@ class Room(OpsTable):
     room_id: Col[int] = pgd.pk()
     dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
     number: Col[Code]
-    floor: Col[pgd.Int2]
+    floor: Col[pgd.types.Int2]
     room_category_type_id: Col[RoomCategory]
-    max_weight_kg: Col[pgd.Int4] = pgd.col(default=6_000)
-    max_guests: Col[pgd.Int2]
+    max_weight_kg: Col[pgd.types.Int4] = pgd.col(default=6_000)
+    max_guests: Col[pgd.types.Int2]
     amenities: Col[list[str]] = pgd.col(default_factory=list)
     out_of_service: Col[bool] = pgd.col(default=False)
 
@@ -40,8 +40,8 @@ class Task(OpsTable):
 
 
 class CleaningTask(Task, variant=TaskKindType.CLEANING):
-    extra_towels: Col[pgd.Int2] = pgd.col(default=2)
-    peanut_refill_kg: Col[pgd.Int2] = pgd.col(default=5)
+    extra_towels: Col[pgd.types.Int2] = pgd.col(default=2)
+    peanut_refill_kg: Col[pgd.types.Int2] = pgd.col(default=5)
 
 
 class MaintenanceTask(Task, variant=TaskKindType.MAINTENANCE):
@@ -73,13 +73,13 @@ class Bath(OpsTable):
     room_fixture_id: Col[int] = pgd.fk(
         RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True
     )
-    capacity_liters: Col[pgd.Int4]
+    capacity_liters: Col[pgd.types.Int4]
 
 
 class MudBath(OpsTable):
     mud_bath_id: Col[int] = pgd.pk()
     bath_id: Col[int] = pgd.fk(Bath, on_delete=pgd.enums.OnDelete.CASCADE, unique=True)
-    mud_temp_c: Col[pgd.Int2]
+    mud_temp_c: Col[pgd.types.Int2]
 
 
 class TrunkShower(OpsTable):
@@ -87,7 +87,7 @@ class TrunkShower(OpsTable):
     room_fixture_id: Col[int] = pgd.fk(
         RoomFixture, on_delete=pgd.enums.OnDelete.CASCADE, unique=True
     )
-    nozzle_count: Col[pgd.Int2]
+    nozzle_count: Col[pgd.types.Int2]
 
 
 class RoomAvailability(OpsTable, unlogged=True):

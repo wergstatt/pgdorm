@@ -62,10 +62,10 @@ class Member(pgd.Table, schema="app"):
     score: Col[float] = pgd.col(default=0.0)
     bonus: Col[int | None] = pgd.col(default=None)
     handle: Col[MemberHandle] = pgd.col(default=MemberHandle("member"))
-    tier: Col[Annotated[MemberTier, pgd.CustomType("member_tier")]] = pgd.col(
+    tier: Col[Annotated[MemberTier, pgd.types.CustomType("member_tier")]] = pgd.col(
         default=MemberTier.FREE
     )
-    billing_cycle: Col[pgd.Interval] = pgd.col(default=pgd.Interval(months=1))
+    billing_cycle: Col[pgd.types.Interval] = pgd.col(default=pgd.types.Interval(months=1))
     expires_at: Col[datetime | pgd.enums.PgInfinity] = pgd.col(
         default=pgd.enums.PgInfinity.POSITIVE
     )
@@ -229,7 +229,7 @@ def check_pyright_surface() -> None:
     assert_type(Member.display_name.startswith("Al"), pgd.Expr[bool])
     assert_type(Member.display_name.endswith("ce"), pgd.Expr[bool])
     assert_type(Member.display_name.contains("lic", case_sensitive=False), pgd.Expr[bool])
-    assert_type(pgd.Interval.from_timedelta(timedelta(days=2)), pgd.Interval)
+    assert_type(pgd.types.Interval.from_timedelta(timedelta(days=2)), pgd.types.Interval)
     assert_type(Member.points % 3, pgd.Expr[int])
     assert_type(10 % Member.points, pgd.Expr[int])
 
@@ -411,7 +411,7 @@ async def check_end_to_end_table_to_endpoint(
     )
     assert_type(
         await pool.all(q_extra),
-        list[tuple[pgd.Tid, list[str], str]],
+        list[tuple[pgd.types.Tid, list[str], str]],
     )
     async with pool.transaction(pgd.TxOptions(timeout=timedelta(seconds=2))) as tx_local:
         await tx_local.set_local("app.request_id", "req-1")

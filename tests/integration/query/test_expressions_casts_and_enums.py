@@ -6,8 +6,9 @@ import pytest
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
-from pgdorm import Col, CustomType, Table
+from pgdorm import Col, Table
 from pgdorm.testing import PgContainerInfo, TestDB, create, make_factory
+from pgdorm.types import CustomType
 from tests.test_support.dorm import Guest, Region
 from tests.test_support.onboarding import load_sql_schema
 

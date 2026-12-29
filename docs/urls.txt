@@ -340,7 +340,7 @@
 /story/04_column_types_and_ddl/#1-lookup-tables-the-database-enforces
 /story/04_column_types_and_ddl/#2-check-bram-in-messy-input-and-all
 /story/04_column_types_and_ddl/#3-arrays-and-a-partial-index-for-the-mud-spa-search
-/story/04_column_types_and_ddl/#4-extension-custom-postgresql-types-pgdcustomtype
+/story/04_column_types_and_ddl/#4-extension-custom-postgresql-types-pgdtypescustomtype
 /story/04_column_types_and_ddl/#what-postgresql-actually-received
 /story/act2/
 /story/act2/#act-ii-relational-modeling-concurrency-queues
@@ -760,6 +760,7 @@
 /reference/models-and-types/#unset
 /reference/models-and-types/#unsettype
 /reference/models-and-types/#custom-types-postgresql-type-markers
+/reference/models-and-types/#types
 /reference/models-and-types/#typedecorator
 /reference/models-and-types/#customtype
 /reference/models-and-types/#int2

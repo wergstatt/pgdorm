@@ -337,8 +337,8 @@ def test_cloud_connection_recipes_defined() -> None:
 
 
 # --- doc:story04_custom_type ---
-type CaseInsensitiveEmail = Annotated[str, pgd.CustomType(pg_type="citext")]
-type WingPath = Annotated[str, pgd.CustomType(pg_type="ltree")]
+type CaseInsensitiveEmail = Annotated[str, pgd.types.CustomType(pg_type="citext")]
+type WingPath = Annotated[str, pgd.types.CustomType(pg_type="ltree")]
 
 
 class DirectoryEntry(pgd.Table, schema="public"):

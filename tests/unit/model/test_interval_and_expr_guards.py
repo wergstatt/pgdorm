@@ -33,28 +33,28 @@ _GuestCode = NewType("_GuestCode", str)
 
 
 def test_interval_construction_bounds_and_timedelta_conversion() -> None:
-    iv = pgd.Interval(months=2, days=15, microseconds=500_000)
+    iv = pgd.types.Interval(months=2, days=15, microseconds=500_000)
     assert (iv.months, iv.days, iv.microseconds) == (2, 15, 500_000)
-    assert pgd.Interval() == pgd.Interval(months=0, days=0, microseconds=0)
+    assert pgd.types.Interval() == pgd.types.Interval(months=0, days=0, microseconds=0)
 
     td = timedelta(days=3, seconds=4, microseconds=500)
-    from_td = pgd.Interval.from_timedelta(td)
-    assert from_td == pgd.Interval(days=3, microseconds=4_000_500)
+    from_td = pgd.types.Interval.from_timedelta(td)
+    assert from_td == pgd.types.Interval(days=3, microseconds=4_000_500)
     assert from_td.to_timedelta() == td
 
     with pytest.raises(ValueError, match="month-bearing"):
         iv.to_timedelta()
 
     with pytest.raises(TypeError, match="must be an int"):
-        pgd.Interval(months=True)
+        pgd.types.Interval(months=True)
     with pytest.raises(TypeError, match="must be an int"):
-        pgd.Interval(days=cast(int, 1.5))
+        pgd.types.Interval(days=cast(int, 1.5))
     with pytest.raises(OverflowError, match="months"):
-        pgd.Interval(months=2**31)
+        pgd.types.Interval(months=2**31)
     with pytest.raises(OverflowError, match="days"):
-        pgd.Interval(days=-(2**31) - 1)
+        pgd.types.Interval(days=-(2**31) - 1)
     with pytest.raises(OverflowError, match="microseconds"):
-        pgd.Interval(microseconds=2**63)
+        pgd.types.Interval(microseconds=2**63)
 
     assert timedelta(days=1) < pgd.enums.PgInfinity.POSITIVE
     assert timedelta(days=1) > pgd.enums.PgInfinity.NEGATIVE
@@ -80,7 +80,7 @@ def test_pg_infinity_newtype_and_custom_enum_type_resolution() -> None:
     assert nt_resolved.pg_type == "text"
 
     enum_custom = resolve_pg_type(
-        Annotated[_LegacyStatus, pgd.CustomType("legacy_status")], col_origin=pgd.Col
+        Annotated[_LegacyStatus, pgd.types.CustomType("legacy_status")], col_origin=pgd.Col
     )
     assert enum_custom.pg_type == "custom:legacy_status"
     assert enum_custom.enum_type is _LegacyStatus

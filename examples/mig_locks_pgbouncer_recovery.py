@@ -88,7 +88,7 @@ class AfterNote:
         )
         booking_status_type_id: pgd.Col[BookingStatus] = pgd.col(default=BookingStatus.CONFIRMED)
         booking_channel_type_id: pgd.Col[BookingChannel] = pgd.col(default=BookingChannel.DIRECT)
-        stay: pgd.Col[pgd.Range[date]]
+        stay: pgd.Col[pgd.types.Range[date]]
         reference_code: pgd.Col[str] = pgd.col(unique=True)
         confirmation_note: pgd.Col[str | None] = pgd.col(default=None)
         created_at: pgd.Col[datetime] = pgd.created_at()
@@ -225,13 +225,13 @@ async def setup(pool: pgd.Pool) -> None:
                 Booking(
                     dormitory_id=dorm_id,
                     primary_guest_id=guest_id,
-                    stay=pgd.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 4)),
+                    stay=pgd.types.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 4)),
                     reference_code="BK-1001",
                 ),
                 Booking(
                     dormitory_id=dorm_id,
                     primary_guest_id=guest_id,
-                    stay=pgd.Range(lower=date(2026, 6, 5), upper=date(2026, 6, 8)),
+                    stay=pgd.types.Range(lower=date(2026, 6, 5), upper=date(2026, 6, 8)),
                     reference_code="BK-1002",
                 ),
             ],

@@ -32,6 +32,7 @@ GROUPS = (
     "pgdorm.migrate._cli",
     "pgdorm.migrate",
     "pgdorm.errors",
+    "pgdorm.types",
     "pgdorm.typing",
     "pgdorm",
     "pgdorm.testing",

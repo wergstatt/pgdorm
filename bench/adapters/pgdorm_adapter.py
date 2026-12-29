@@ -25,8 +25,8 @@ from pgdorm import Col
 class DoorEvent(pgd.Table, schema="bench_pgdorm"):
     door_event_id: Col[int] = pgd.pk()
     category: Col[str]
-    code: Col[pgd.Int4]
-    amount: Col[Annotated[Decimal, pgd.Numeric(12, 2)]] = pgd.col()
+    code: Col[pgd.types.Int4]
+    amount: Col[Annotated[Decimal, pgd.types.Numeric(12, 2)]] = pgd.col()
     active: Col[bool]
     recorded_at: Col[datetime]
 
@@ -39,30 +39,30 @@ class CheckoutBooking(pgd.Table, schema="bench_pgdorm"):
     checkout_booking_id: Col[int] = pgd.pk()
     reference_code: Col[str]
     guest_name: Col[str]
-    nights: Col[pgd.Int4]
-    total_eur: Col[Annotated[Decimal, pgd.Numeric(12, 2)]] = pgd.col()
+    nights: Col[pgd.types.Int4]
+    total_eur: Col[Annotated[Decimal, pgd.types.Numeric(12, 2)]] = pgd.col()
 
 
 class CheckoutCharge(pgd.Table, schema="bench_pgdorm"):
     checkout_charge_id: Col[int] = pgd.pk()
     checkout_booking_id: Col[int] = pgd.fk(CheckoutBooking, on_delete=pgd.enums.OnDelete.CASCADE)
     description: Col[str]
-    quantity: Col[pgd.Int4]
-    unit_price: Col[Annotated[Decimal, pgd.Numeric(12, 2)]] = pgd.col()
+    quantity: Col[pgd.types.Int4]
+    unit_price: Col[Annotated[Decimal, pgd.types.Numeric(12, 2)]] = pgd.col()
 
 
 class RateFeed(pgd.Table, schema="bench_pgdorm"):
     rate_feed_id: Col[int] = pgd.pk()
     sku: Col[str] = pgd.col(unique=True)
     label: Col[str]
-    rate: Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.col()
+    rate: Col[Annotated[Decimal, pgd.types.Numeric(10, 2)]] = pgd.col()
     active: Col[bool]
 
 
 class StageRateFeed(pgd.Table, temp=pgd.enums.OnCommit.DROP):
     sku: Col[str]
     label: Col[str]
-    rate: Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.col()
+    rate: Col[Annotated[Decimal, pgd.types.Numeric(10, 2)]] = pgd.col()
     active: Col[bool]
 
 
@@ -70,7 +70,7 @@ class FrontDeskNote(pgd.Table, schema="bench_pgdorm"):
     front_desk_note_id: Col[int] = pgd.pk()
     tenant_id: Col[str]
     code: Col[str] = pgd.col(unique=True)
-    balance: Col[Annotated[Decimal, pgd.Numeric(12, 2)]] = pgd.col()
+    balance: Col[Annotated[Decimal, pgd.types.Numeric(12, 2)]] = pgd.col()
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:

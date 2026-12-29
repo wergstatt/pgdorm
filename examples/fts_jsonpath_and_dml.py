@@ -34,7 +34,7 @@ class TaggedReview:
 
 async def full_text_search(pool: pgd.Pool) -> None:
     # Rank guest reviews using English tsvector, websearch/plain/phrase/raw tsquery, and ts_rank_cd.
-    vec: pgd.Expr[pgd.TsVector] = pgd.to_tsvector(GuestReview.body, config="english")
+    vec: pgd.Expr[pgd.types.TsVector] = pgd.to_tsvector(GuestReview.body, config="english")
     q_web = pgd.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
     q_plain = pgd.plainto_tsquery("mud bath", config="english")
     q_phrase = pgd.phraseto_tsquery("warm mud spa", config="english")

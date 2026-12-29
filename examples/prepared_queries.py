@@ -91,7 +91,7 @@ async def prepared_dml_pipeline(pool: pgd.Pool, dorm_id: int, guest_id: int) -> 
             INSERT_BOOKING.bind(
                 dorm_id=dorm_id,
                 guest_id=guest_id,
-                stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
+                stay=pgd.types.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
                 ref="KIOSK-701",
             )
         )

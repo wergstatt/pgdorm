@@ -162,13 +162,13 @@ async def setup(pool: pgd.Pool) -> None:
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pgd.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
+                    stay=pgd.types.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
                     reference_code="FN-NH-001",
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=pip.guest_id,
-                    stay=pgd.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
+                    stay=pgd.types.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
                     reference_code="FN-NH-002",
                 ),
             ],

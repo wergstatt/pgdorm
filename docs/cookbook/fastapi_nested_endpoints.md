@@ -114,7 +114,7 @@ async def verify_fastapi_lifecycle(
                 RoomAssignment(
                     booking_id=b1["booking_id"],
                     room_id=room.room_id,
-                    stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
+                    stay=pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
                 )
             )
         )

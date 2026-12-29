@@ -5,7 +5,8 @@ from decimal import Decimal
 from uuid import UUID
 
 import pgdorm as pgd
-from pgdorm import Col, Range
+from pgdorm import Col
+from pgdorm.types import Range
 from schema import (
     ALL_TABLES,
     BookingChannel,
@@ -76,10 +77,10 @@ class Step2:
         room_id: Col[int] = pgd.pk()
         dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
         number: Col[Code]
-        floor: Col[pgd.Int2]
+        floor: Col[pgd.types.Int2]
         room_category_type_id: Col[RoomCategory]
-        max_weight_kg: Col[pgd.Int4] = pgd.col(default=6_000)
-        max_guests: Col[pgd.Int2]
+        max_weight_kg: Col[pgd.types.Int4] = pgd.col(default=6_000)
+        max_guests: Col[pgd.types.Int2]
         amenities: Col[list[str]] = pgd.col(default_factory=list)
         out_of_service: Col[bool] = pgd.col(default=False)
         heavy_duty: Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)

@@ -199,8 +199,10 @@ def test_full_text_search_and_whole_row_helpers() -> None:
 
 
 def test_tsvector_type_annotations_compile_in_ddl() -> None:
-    assert resolve_pg_type(pgd.Col[pgd.TsVector], col_origin=pgd.Col).pg_type == "tsvector"
-    assert resolve_pg_type(pgd.Col[pgd.TsQuery | None], col_origin=pgd.Col).pg_type == "tsquery"
+    assert resolve_pg_type(pgd.Col[pgd.types.TsVector], col_origin=pgd.Col).pg_type == "tsvector"
+    assert (
+        resolve_pg_type(pgd.Col[pgd.types.TsQuery | None], col_origin=pgd.Col).pg_type == "tsquery"
+    )
     with pytest.raises(TypeError, match=r"Cannot compare|Comparing Expr"):
         _ = pgd.lit(1) == None  # noqa: E711 — tests TypeError guardrail on == None
 

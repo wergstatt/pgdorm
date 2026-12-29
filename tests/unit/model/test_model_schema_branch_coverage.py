@@ -435,8 +435,8 @@ def test_remaining_model_branches() -> None:
     dup_ix = ir_m.ResolvedIndex(name="ix_dup", columns=("email",))
     assert len(sti_m._merge_unique_indexes((dup_ix,), [dup_ix])) == 1
     assert len(sti_m._merge_unique_fks((fake_fk,), [fake_fk])) == 1
-    assert pyd_m._serialize_slot_val(pgd.Point(1, 2)) == "(1.0,2.0)"
-    assert pyd_m._serialize_slot_val([pgd.Point(1, 2)]) == ["(1.0,2.0)"]
+    assert pyd_m._serialize_slot_val(pgd.types.Point(1, 2)) == "(1.0,2.0)"
+    assert pyd_m._serialize_slot_val([pgd.types.Point(1, 2)]) == ["(1.0,2.0)"]
     assert (
         type(
             pyd_m._instantiate_validated_table(
@@ -518,7 +518,7 @@ def test_schema_rls_nullable_unique_typetable_sti_and_registry_guardrails() -> N
             default=None, unique=pgd.enums.UniqueNulls.NOT_DISTINCT
         )
         handle: pgd.Col[
-            Annotated[str, pgd.CustomType("citext", extension=pgd.Extension("citext"))] | None
+            Annotated[str, pgd.types.CustomType("citext", extension=pgd.Extension("citext"))] | None
         ] = pgd.col(default=None)
 
         @classmethod

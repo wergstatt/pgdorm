@@ -130,7 +130,7 @@ async def seed_folio_scenario(pool: pgd.Pool) -> Dormitory:
         [
             {
                 "reference_code": "LIS-VIP-01",
-                "stay": pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
+                "stay": pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 5)),
             },
             {"reference_code": "LIS-WAIT-02"},
             {

@@ -13,7 +13,7 @@ from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, RoomAvaila
 SCHEMA = "ex_cookbook_operational_doctor_and_types"
 
 
-class UpperBadgeCode(pgd.TypeDecorator[str, str]):
+class UpperBadgeCode(pgd.types.TypeDecorator[str, str]):
     """Normalize hardware gateway badge codes to uppercase on bind and read."""
 
     impl = "text"
@@ -26,7 +26,7 @@ class UpperBadgeCode(pgd.TypeDecorator[str, str]):
 
 
 type BadgeCode = Annotated[str, UpperBadgeCode()]
-type MacAddr = Annotated[str, pgd.CustomType(pg_type="macaddr")]
+type MacAddr = Annotated[str, pgd.types.CustomType(pg_type="macaddr")]
 
 
 class DoorGateway(pgd.Table, schema="ops"):
@@ -38,13 +38,13 @@ class DoorGateway(pgd.Table, schema="ops"):
 
 class GatewaySubnet(pgd.Table, schema="ops"):
     gateway_subnet_id: pgd.Col[int] = pgd.pk()
-    host_ip: pgd.Col[pgd.Inet]
-    subnet: pgd.Col[pgd.Cidr]
-    active_window: pgd.Col[pgd.Range[date]]
-    wal_lsn: pgd.Col[pgd.PgLsn]
-    last_xid: pgd.Col[pgd.Xid8]
-    rel_oid: pgd.Col[pgd.Oid8]
-    ctid_ref: pgd.Col[pgd.Tid]
+    host_ip: pgd.Col[pgd.types.Inet]
+    subnet: pgd.Col[pgd.types.Cidr]
+    active_window: pgd.Col[pgd.types.Range[date]]
+    wal_lsn: pgd.Col[pgd.types.PgLsn]
+    last_xid: pgd.Col[pgd.types.Xid8]
+    rel_oid: pgd.Col[pgd.types.Oid8]
+    ctid_ref: pgd.Col[pgd.types.Tid]
 
 
 async def run_production_doctor(pool: pgd.Pool) -> None:
@@ -146,12 +146,12 @@ async def demonstrate_typed_error_contracts(pool: pgd.Pool, dorm: Dormitory) -> 
     assert issubclass(pgd.errors.OnCommitError, (pgd.errors.PgdormError, ExceptionGroup))
     assert issubclass(pgd.errors.OutcomeUnknownError, pgd.errors.PgdormError)
     assert issubclass(pgd.errors.WireTimeoutError, pgd.errors.PgdormError)
-    assert pgd.Interval(months=1, days=15).months == 1
+    assert pgd.types.Interval(months=1, days=15).months == 1
     assert pgd.escape_like("100%_vip") == r"100\%\_vip"
     assert date(2026, 1, 1) < pgd.enums.PgInfinity.POSITIVE
     subnet_q = pgd.select(GatewaySubnet).where(
         GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))
-        & GatewaySubnet.active_window.overlaps(pgd.Range(lower=date(2026, 1, 1), upper=None))
+        & GatewaySubnet.active_window.overlaps(pgd.types.Range(lower=date(2026, 1, 1), upper=None))
     )
     assert "<<" in pgd.compile(subnet_q).sql
 

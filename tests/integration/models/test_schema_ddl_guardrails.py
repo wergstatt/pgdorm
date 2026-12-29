@@ -4,8 +4,9 @@ from typing import Annotated
 import pytest
 
 import pgdorm as pgd
-from pgdorm import Col, Range
+from pgdorm import Col
 from pgdorm.testing import TestDB
+from pgdorm.types import Range
 from tests.test_support.dorm import Booking, DoorEvent, Dormitory, Guest
 from tests.test_support.factories import seed_full_dorm
 
@@ -35,13 +36,13 @@ async def test_custom_type_rejects_ddl_fragment_injection(pg_db: TestDB) -> None
             payload: Col[
                 Annotated[
                     str,
-                    pgd.CustomType(pg_type="text, smuggled_col text DEFAULT current_user"),
+                    pgd.types.CustomType(pg_type="text, smuggled_col text DEFAULT current_user"),
                 ]
             ] = pgd.col()
 
 
 async def test_type_decorator_impl_rejects_ddl_fragment_injection(pg_db: TestDB) -> None:
-    class InjectedDecorator(pgd.TypeDecorator[str, str]):
+    class InjectedDecorator(pgd.types.TypeDecorator[str, str]):
         impl = "custom:text, dec_smuggled_col text DEFAULT current_user"
 
         def process_bind_param(self, value: str) -> str:

@@ -266,7 +266,7 @@ async def collations_covering_and_opclasses(pool: pgd.Pool) -> None:
     class RoomLabel(pgd.Table, schema="ops"):
         room_label_id: pgd.Col[int] = pgd.pk()
         code: pgd.Col[str]
-        label: pgd.Col[Annotated[str, pgd.Collate("ops.room_natural")]]
+        label: pgd.Col[Annotated[str, pgd.types.Collate("ops.room_natural")]]
         wing: pgd.Col[str]
 
         @classmethod

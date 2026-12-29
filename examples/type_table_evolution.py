@@ -33,10 +33,10 @@ class V2Tables:
         room_id: Col[int] = pgd.pk()
         dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
         number: Col[Code]
-        floor: Col[pgd.Int2]
+        floor: Col[pgd.types.Int2]
         room_category_type_id: Col[V2.RoomCategoryType]
-        max_weight_kg: Col[pgd.Int4] = pgd.col(default=6_000)
-        max_guests: Col[pgd.Int2]
+        max_weight_kg: Col[pgd.types.Int4] = pgd.col(default=6_000)
+        max_guests: Col[pgd.types.Int2]
         amenities: Col[list[str]] = pgd.col(default_factory=list)
         out_of_service: Col[bool] = pgd.col(default=False)
 
@@ -57,10 +57,10 @@ class V3Tables:
         room_id: Col[int] = pgd.pk()
         dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
         number: Col[Code]
-        floor: Col[pgd.Int2]
+        floor: Col[pgd.types.Int2]
         room_category_type_id: Col[V3.RoomCategoryType]
-        max_weight_kg: Col[pgd.Int4] = pgd.col(default=6_000)
-        max_guests: Col[pgd.Int2]
+        max_weight_kg: Col[pgd.types.Int4] = pgd.col(default=6_000)
+        max_guests: Col[pgd.types.Int2]
         amenities: Col[list[str]] = pgd.col(default_factory=list)
         out_of_service: Col[bool] = pgd.col(default=False)
 

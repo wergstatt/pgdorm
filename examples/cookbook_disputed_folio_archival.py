@@ -77,7 +77,7 @@ async def seed_disputed_folio(pool: pgd.Pool) -> tuple[Dormitory, Guest, Booking
                 primary_guest_id=guest.guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
                 booking_channel_type_id=BookingChannel.DIRECT,
-                stay=pgd.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
+                stay=pgd.types.Range(lower=date(2026, 8, 1), upper=date(2026, 8, 4)),
             )
         )
         .returning(Booking)

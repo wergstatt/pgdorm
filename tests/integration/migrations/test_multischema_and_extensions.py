@@ -120,7 +120,7 @@ async def test_non_public_enum_qualified_no_op_diff(
     assert col.pg_type == f"{schema}.stay_state"
 
     # Diffing against a CustomType with the qualified name produces zero no-op ALTER COLUMN TYPE.
-    _ = Annotated[str, pgd.CustomType(pg_type=f"{schema}.stay_state")]
+    _ = Annotated[str, pgd.types.CustomType(pg_type=f"{schema}.stay_state")]
     des = pgdm.SchemaSnapshot(
         schema=schema,
         tables={

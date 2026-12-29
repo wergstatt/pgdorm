@@ -22,9 +22,11 @@ async def test_sync_schema_time_numeric_and_quoted_enum_idempotent(
     class ShiftSlot(pgd.Table, schema="public"):
         shift_slot_id: pgd.Col[int] = pgd.pk()
         starts_at: pgd.Col[time] = pgd.col()
-        points: pgd.Col[Annotated[Decimal, pgd.Numeric(precision=10)]] = pgd.col()
-        fixed_tag: pgd.Col[Annotated[str, pgd.CustomType(pg_type="character(5)")]] = pgd.col()
-        role: pgd.Col[Annotated[str, pgd.CustomType(pg_type='"Role"')]] = pgd.col(default="USER")
+        points: pgd.Col[Annotated[Decimal, pgd.types.Numeric(precision=10)]] = pgd.col()
+        fixed_tag: pgd.Col[Annotated[str, pgd.types.CustomType(pg_type="character(5)")]] = pgd.col()
+        role: pgd.Col[Annotated[str, pgd.types.CustomType(pg_type='"Role"')]] = pgd.col(
+            default="USER"
+        )
 
     rec1 = await pgdm.sync_schema(pg_db, (ShiftSlot,), title="init_shift", schema=pg_db.schema)
     assert rec1 is not None
@@ -44,7 +46,9 @@ async def test_transaction_pooled_catalog_and_ddl_resolve_like_direct_mode(
 
     class KeeperShift(pgd.Table, schema="public"):
         keeper_shift_id: pgd.Col[int] = pgd.pk()
-        temper: pgd.Col[Annotated[str, pgd.CustomType(pg_type="mood")]] = pgd.col(default="calm")
+        temper: pgd.Col[Annotated[str, pgd.types.CustomType(pg_type="mood")]] = pgd.col(
+            default="calm"
+        )
 
     # A transaction-mode pool against any server reproduces the pooler's `"$user", public` path.
     pooled = await pgd.Pool.connect(

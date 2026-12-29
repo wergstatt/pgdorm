@@ -26,22 +26,22 @@ class Room(pgd.Table, schema="public"):
     room_id: Col[int] = pgd.pk()
     dormitory_id: Col[int] = pgd.fk(Dormitory.dormitory_id, on_delete=pgd.enums.OnDelete.CASCADE)
     number: Col[str] = pgd.col()
-    floor: Col[pgd.Int4] = pgd.col()
+    floor: Col[pgd.types.Int4] = pgd.col()
 
 
 class Guest(pgd.Table, schema="public"):
     guest_id: Col[int] = pgd.pk()
     first_name: Col[str] = pgd.col()
     last_name: Col[str] = pgd.col()
-    loyalty_tier_id: Col[pgd.Int4] = pgd.col()
+    loyalty_tier_id: Col[pgd.types.Int4] = pgd.col()
 
 
 class Booking(pgd.Table, schema="public"):
     booking_id: Col[int] = pgd.pk()
     guest_id: Col[int] = pgd.fk(Guest.guest_id, on_delete=pgd.enums.OnDelete.CASCADE)
     reference_code: Col[str] = pgd.col(unique=True)
-    status_id: Col[pgd.Int4] = pgd.col()
-    nights: Col[pgd.Int4] = pgd.col()
+    status_id: Col[pgd.types.Int4] = pgd.col()
+    nights: Col[pgd.types.Int4] = pgd.col()
 
 
 class RoomAssignment(pgd.Table, schema="public"):
@@ -55,14 +55,14 @@ class Charge(pgd.Table, schema="public"):
     charge_id: Col[int] = pgd.pk()
     booking_id: Col[int] = pgd.fk(Booking.booking_id, on_delete=pgd.enums.OnDelete.CASCADE)
     description: Col[str] = pgd.col()
-    amount: Col[Annotated[Decimal, pgd.Numeric(precision=12, scale=2)]] = pgd.col()
+    amount: Col[Annotated[Decimal, pgd.types.Numeric(precision=12, scale=2)]] = pgd.col()
 
 
 class Payment(pgd.Table, schema="public"):
     payment_id: Col[int] = pgd.pk()
     booking_id: Col[int] = pgd.fk(Booking.booking_id, on_delete=pgd.enums.OnDelete.CASCADE)
-    payment_method_id: Col[pgd.Int4] = pgd.col()
-    amount: Col[Annotated[Decimal, pgd.Numeric(precision=12, scale=2)]] = pgd.col()
+    payment_method_id: Col[pgd.types.Int4] = pgd.col()
+    amount: Col[Annotated[Decimal, pgd.types.Numeric(precision=12, scale=2)]] = pgd.col()
 
 
 STAY_TABLES: tuple[type[pgd.Table], ...] = (

@@ -72,14 +72,16 @@ async def test_time_column_rejects_timezone_aware_time(pg_db: TestDB) -> None:
 
 
 async def test_interval_month_and_year_semantics_preserved(pg_db: TestDB) -> None:
-    row = await pg_db.one(pgd.select_expr(pgd.cast(pgd.lit("1 year"), pgd.Interval)))
+    row = await pg_db.one(pgd.select_expr(pgd.cast(pgd.lit("1 year"), pgd.types.Interval)))
     assert row[0] != timedelta(days=360)
 
 
 async def test_json_client_vs_server_parity_for_naive_timestamp_and_bc_date(
     pg_db: TestDB,
 ) -> None:
-    q_ts = pgd.select_expr(pgd.cast(pgd.lit("2025-06-15 12:00:00"), pgd.Timestamp).alias("ts"))
+    q_ts = pgd.select_expr(
+        pgd.cast(pgd.lit("2025-06-15 12:00:00"), pgd.types.Timestamp).alias("ts")
+    )
     ts_client = json.loads(await pg_db.json_one(q_ts, mode=JsonMode.CLIENT))
     ts_server = json.loads(await pg_db.json_one(q_ts, mode=JsonMode.SERVER))
     assert ts_client == ts_server
@@ -107,7 +109,7 @@ async def test_int_column_rejects_python_bool(pg_db: TestDB) -> None:
 
 async def test_ddl_daterange_with_pg_infinity_emits_infinity_literal(pg_db: TestDB) -> None:
     _ = pg_db
-    rng = pgd.Range(
+    rng = pgd.types.Range(
         lower=PgInfinity.NEGATIVE,
         upper=date(2025, 1, 1),
         lower_inc=True,
@@ -126,8 +128,8 @@ async def test_time_24h_and_interval_infinity_boundary_vectors(pg_db: TestDB) ->
     assert t24_client["t"] == "24:00:00.000000"
 
     q_iv_inf = pgd.select_expr(
-        pgd.cast(pgd.lit("infinity"), pgd.Interval).alias("pos"),
-        pgd.cast(pgd.lit("-infinity"), pgd.Interval).alias("neg"),
+        pgd.cast(pgd.lit("infinity"), pgd.types.Interval).alias("pos"),
+        pgd.cast(pgd.lit("-infinity"), pgd.types.Interval).alias("neg"),
     )
     iv_pos, iv_neg = await pg_db.one(q_iv_inf)
     assert iv_pos is PgInfinity.POSITIVE
@@ -206,11 +208,11 @@ async def test_pg_lsn_xid8_and_tid_binary_arrays_json_and_validation(pg_db: Test
     assert issubclass(pgd.errors.DatumVersionMismatchError, pgd.errors.PostgresError)
     from pgdorm.model import Col, resolve_pg_type
 
-    assert resolve_pg_type(pgd.Oid8, col_origin=Col).pg_type == "oid8"
-    assert resolve_pg_type(pgd.Xid8, col_origin=Col).pg_type == "xid8"
-    assert resolve_pg_type(pgd.PgLsn, col_origin=Col).pg_type == "pg_lsn"
-    assert resolve_pg_type(pgd.Tid, col_origin=Col).pg_type == "tid"
-    assert resolve_pg_type(list[pgd.Tid], col_origin=Col).pg_type == "tid[]"
+    assert resolve_pg_type(pgd.types.Oid8, col_origin=Col).pg_type == "oid8"
+    assert resolve_pg_type(pgd.types.Xid8, col_origin=Col).pg_type == "xid8"
+    assert resolve_pg_type(pgd.types.PgLsn, col_origin=Col).pg_type == "pg_lsn"
+    assert resolve_pg_type(pgd.types.Tid, col_origin=Col).pg_type == "tid"
+    assert resolve_pg_type(list[pgd.types.Tid], col_origin=Col).pg_type == "tid[]"
 
 
 @pytest.mark.pg(">=19")

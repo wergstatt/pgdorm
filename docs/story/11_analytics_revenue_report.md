@@ -58,13 +58,13 @@ async def seed_multi_city_folios(pool: pgd.Pool, lisbon: Dormitory, guests: list
                 Booking(
                     dormitory_id=lisbon.dormitory_id,
                     primary_guest_id=guests[0].guest_id,
-                    stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                    stay=pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
                     reference_code="REV-LIS-1",
                 ),
                 Booking(
                     dormitory_id=porto.dormitory_id,
                     primary_guest_id=guests[2].guest_id,
-                    stay=pgd.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
+                    stay=pgd.types.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
                     reference_code="REV-OPO-1",
                 ),
             ],

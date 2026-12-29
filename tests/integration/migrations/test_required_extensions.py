@@ -115,12 +115,12 @@ async def test_period_fk_and_exclude_live_lifecycle_introspect_diff_and_rollback
     assert live_ex.where_sql is None
 
     # 3. Database enforces BOTH the PERIOD FK and the EXCLUDE constraint.
-    slot_span = pgd.Range(date(2026, 1, 1), date(2026, 1, 31))
+    slot_span = pgd.types.Range(date(2026, 1, 1), date(2026, 1, 31))
     await fresh_pool.execute(
         pgd.insert(RangeOnlySlot).values(
             RangeOnlySlot(
                 span=slot_span,
-                during=pgd.Range(date(2026, 1, 1), date(2026, 1, 10)),
+                during=pgd.types.Range(date(2026, 1, 1), date(2026, 1, 10)),
             )
         )
     )
@@ -128,7 +128,7 @@ async def test_period_fk_and_exclude_live_lifecycle_introspect_diff_and_rollback
         pgd.insert(RangeOnlyBooking).values(
             RangeOnlyBooking(
                 span=slot_span,
-                during=pgd.Range(date(2026, 1, 2), date(2026, 1, 5)),
+                during=pgd.types.Range(date(2026, 1, 2), date(2026, 1, 5)),
             )
         )
     )
@@ -138,7 +138,7 @@ async def test_period_fk_and_exclude_live_lifecycle_introspect_diff_and_rollback
             pgd.insert(RangeOnlyBooking).values(
                 RangeOnlyBooking(
                     span=slot_span,
-                    during=pgd.Range(date(2026, 1, 8), date(2026, 1, 15)),
+                    during=pgd.types.Range(date(2026, 1, 8), date(2026, 1, 15)),
                 )
             )
         )
@@ -148,7 +148,7 @@ async def test_period_fk_and_exclude_live_lifecycle_introspect_diff_and_rollback
             pgd.insert(RangeOnlyBooking).values(
                 RangeOnlyBooking(
                     span=slot_span,
-                    during=pgd.Range(date(2026, 1, 4), date(2026, 1, 7)),
+                    during=pgd.types.Range(date(2026, 1, 4), date(2026, 1, 7)),
                 )
             )
         )

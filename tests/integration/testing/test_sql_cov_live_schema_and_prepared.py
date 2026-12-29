@@ -73,7 +73,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
         assert wchk.covered_count == wchk.total_count == 2
 
     await pg_db.create_all(ScheduleSlot, ScheduleBooking)
-    stay = pgd.Range(date(2026, 6, 1), date(2026, 6, 5))
+    stay = pgd.types.Range(date(2026, 6, 1), date(2026, 6, 5))
     await pg_db.insert(ScheduleSlot(resource_id=1, during=stay))
     with sql_coverage() as cov_ex:
         await pg_db.insert(ScheduleBooking(resource_id=1, during=stay, confirmed=True))

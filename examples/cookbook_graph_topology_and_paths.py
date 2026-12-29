@@ -543,7 +543,7 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
             .columns(
                 WaterPump.pipe_junction_id,
                 WaterPump.pipe_junction_id,
-                pgd.cast(pgd.lit(None), pgd.BigInt),
+                pgd.cast(pgd.lit(None), pgd.types.BigInt),
                 pgd.lit(0),
                 pgd.lit(0),
             ),

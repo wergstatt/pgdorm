@@ -35,7 +35,7 @@ async def seed_occupancy_schedule(
                 Booking(
                     dormitory_id=lisbon.dormitory_id,
                     primary_guest_id=guests[i % len(guests)].guest_id,
-                    stay=pgd.Range(lower=start, upper=end),
+                    stay=pgd.types.Range(lower=start, upper=end),
                     reference_code=ref,
                 )
                 for i, (ref, start, end, _) in enumerate(stays)

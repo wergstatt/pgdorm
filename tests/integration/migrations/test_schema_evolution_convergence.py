@@ -349,7 +349,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
             Booking(
                 dormitory_id=dorm.dormitory_id,
                 primary_guest_id=guest.guest_id,
-                stay=pgd.Range(lower=date(2026, 5, 1), upper=date(2026, 5, 4)),
+                stay=pgd.types.Range(lower=date(2026, 5, 1), upper=date(2026, 5, 4)),
                 reference_code="EV-1",
             )
         )

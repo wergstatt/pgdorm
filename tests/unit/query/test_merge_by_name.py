@@ -214,14 +214,14 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
     class CustomTarget(pgd.Table, schema="public"):
         custom_target_id: Col[int] = pgd.pk()
         code: Col[str] = pgd.col(unique=True)
-        mood: Col[Annotated[str, pgd.CustomType(pg_type="mood_enum")]] = pgd.col()
+        mood: Col[Annotated[str, pgd.types.CustomType(pg_type="mood_enum")]] = pgd.col()
         flag: Col[bool] = pgd.col()
         ext_id: Col[UUID] = pgd.col()
         tags: Col[list[str]] = pgd.col()
 
     class MatchingCustomStage(pgd.Table, temp=pgd.enums.OnCommit.DROP):
         code: Col[str] = pgd.col()
-        mood: Col[Annotated[str, pgd.CustomType(pg_type="mood_enum")]] = pgd.col()
+        mood: Col[Annotated[str, pgd.types.CustomType(pg_type="mood_enum")]] = pgd.col()
         flag: Col[bool] = pgd.col()
         ext_id: Col[UUID] = pgd.col()
         tags: Col[list[str]] = pgd.col()
@@ -257,7 +257,7 @@ def test_by_name_custom_types_and_type_compatibility_guards() -> None:
 
     class BadCustomStage(pgd.Table, temp=pgd.enums.OnCommit.DROP):
         code: Col[str] = pgd.col()
-        mood: Col[Annotated[str, pgd.CustomType(pg_type="other_enum")]] = pgd.col()
+        mood: Col[Annotated[str, pgd.types.CustomType(pg_type="other_enum")]] = pgd.col()
         flag: Col[bool] = pgd.col()
         ext_id: Col[UUID] = pgd.col()
         tags: Col[list[str]] = pgd.col()

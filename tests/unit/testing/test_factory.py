@@ -163,8 +163,8 @@ def test_build_scalars_constraints_typetables_sti_and_reset() -> None:
     sh_f = make_factory(SlotHold)
     sh_f.reset()
     sh1, sh2 = sh_f.build(), sh_f.build()
-    assert sh1.span == pgd.Range(lower=0, upper=5)
-    assert sh2.span == pgd.Range(lower=10, upper=15)
+    assert sh1.span == pgd.types.Range(lower=0, upper=5)
+    assert sh2.span == pgd.types.Range(lower=10, upper=15)
 
     ev_f = make_factory(DoorEvent)
     ev_f.reset()
@@ -184,20 +184,20 @@ def test_build_scalars_constraints_typetables_sti_and_reset() -> None:
     assert s1.starts_at == time(12, 0, 0)
     assert s1.naive_ts == datetime(2026, 1, 1, 12, 0, 0)
     assert s1.elapsed == timedelta(seconds=1)
-    assert s1.calendar_span == pgd.Interval(days=1)
-    assert s1.naive_window == pgd.Range(
+    assert s1.calendar_span == pgd.types.Interval(days=1)
+    assert s1.naive_window == pgd.types.Range(
         lower=datetime(2026, 1, 1, 12, 0, 0), upper=datetime(2026, 1, 1, 13, 0, 0)
     )
-    assert s1.utc_window == pgd.Range(
+    assert s1.utc_window == pgd.types.Range(
         lower=datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC),
         upper=datetime(2026, 1, 1, 13, 0, 0, tzinfo=UTC),
     )
-    assert s1.amount_band == pgd.Range(lower=Decimal(0), upper=Decimal(5))
+    assert s1.amount_band == pgd.types.Range(lower=Decimal(0), upper=Decimal(5))
     assert s1.labels == []
     assert s1.client_ip == IPv4Address("10.0.0.1")
     assert s1.subnet == IPv4Network("10.0.1.0/24")
-    assert s1.location == pgd.Point(1.0, 0.0)
-    assert s1.bounds == pgd.Box(pgd.Point(2.0, 1.0), pgd.Point(1.0, 0.0))
+    assert s1.location == pgd.types.Point(1.0, 0.0)
+    assert s1.bounds == pgd.types.Box(pgd.types.Point(2.0, 1.0), pgd.types.Point(1.0, 0.0))
     assert s1.one_char == "1"
     assert s1.short_email == "e1@e.t"
     assert s1.tiny_email == "tin1"

@@ -67,13 +67,13 @@ async def create_group_bookings(
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=jumbo.guest_id,
-                    stay=pgd.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13)),
+                    stay=pgd.types.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13)),
                     reference_code="HERD-101",
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
                     primary_guest_id=bram.guest_id,
-                    stay=pgd.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
+                    stay=pgd.types.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
                     reference_code="HERD-102",
                 ),
             ],

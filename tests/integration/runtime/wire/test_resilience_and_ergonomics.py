@@ -378,11 +378,11 @@ async def test_binary_range_array_oids_and_cold_1rtt_custom_result_formats(
     try:
         # 1. Cold 1-RTT binary decode for NUMRANGE, TSRANGE, MACADDR[], MACADDR8[], OID[]
         oid_q = pgd.select_expr(
-            pgd.cast(pgd.lit("[1.25,9.50)"), "numrange", returns=pgd.Range[Decimal]),
+            pgd.cast(pgd.lit("[1.25,9.50)"), "numrange", returns=pgd.types.Range[Decimal]),
             pgd.cast(
                 pgd.lit("[2026-05-01 10:00:00,2026-05-01 12:00:00)"),
                 "tsrange",
-                returns=pgd.Range[datetime],
+                returns=pgd.types.Range[datetime],
             ),
             pgd.cast(
                 pgd.lit("{08:00:2b:01:02:03,aa:bb:cc:dd:ee:ff}"), "macaddr[]", returns=list[str]
@@ -393,10 +393,10 @@ async def test_binary_range_array_oids_and_cold_1rtt_custom_result_formats(
         async with fresh.trace() as tr:
             num_r, ts_r, macs, mac8s, oids = await fresh.one(oid_q)
         assert tr.rtts == 1
-        assert num_r == pgd.Range(
+        assert num_r == pgd.types.Range(
             lower=Decimal("1.25"), upper=Decimal("9.50"), lower_inc=True, upper_inc=False
         )
-        assert ts_r == pgd.Range(
+        assert ts_r == pgd.types.Range(
             lower=datetime(2026, 5, 1, 10, 0, 0),
             upper=datetime(2026, 5, 1, 12, 0, 0),
             lower_inc=True,

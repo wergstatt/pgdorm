@@ -322,7 +322,7 @@ async def query_ergonomics_examples(pool: pgd.Pool, guest_id: int) -> list[Guest
 
     # 2. Positional pg.Range(lower, upper), scalar .contains(date), pg.lit(None), & currval in SET
     _stay_filter = Booking.stay.contains(date(2026, 7, 15))
-    _stay_range = pgd.Range(date(2026, 7, 1), date(2026, 7, 31))
+    _stay_range = pgd.types.Range(date(2026, 7, 1), date(2026, 7, 31))
     _clear_phone = pgd.update(Guest).set(phone=pgd.lit(None)).where(Guest.guest_id == guest_id)
     _relink_booking = (
         pgd.update(Booking)

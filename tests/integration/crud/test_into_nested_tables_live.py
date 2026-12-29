@@ -46,7 +46,7 @@ async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
         [
             {
                 "primary_guest": jumbo,
-                "stay": pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                "stay": pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
                 "reference_code": "NEST-01",
             },
             {"primary_guest": jumbo, "reference_code": "NEST-02"},
@@ -60,7 +60,7 @@ async def test_nested_table_projections_live(dorm_db: TestDB) -> None:
         RoomAssignment,
         booking=b1,
         room=room_busy,
-        stay=pgd.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+        stay=pgd.types.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
     )
     await create(
         dorm_db,

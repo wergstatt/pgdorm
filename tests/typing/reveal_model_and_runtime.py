@@ -21,7 +21,7 @@ from tests.typing.test_reveal_matrix import GuestCard
 def check_model_sugar_typing() -> None:
     class SugarOwner(pgd.Table, schema="public"):
         sugar_owner_id: pgd.Col[int] = pgd.pk()
-        handle: pgd.Col[Annotated[str, pgd.MaxLen(80)]] = pgd.col(unique=True, index=True)
+        handle: pgd.Col[Annotated[str, pgd.types.MaxLen(80)]] = pgd.col(unique=True, index=True)
         parent_id: pgd.Col[int | None] = pgd.self_fk(
             on_delete=pgd.enums.OnDelete.SET_NULL, default=None
         )
@@ -36,7 +36,9 @@ def check_model_sugar_typing() -> None:
         sugar_owner_id: pgd.Col[int] = pgd.fk(
             SugarOwner, on_delete=pgd.enums.OnDelete.CASCADE, unique=True
         )
-        amount: pgd.Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.col(default=Decimal("0.00"))
+        amount: pgd.Col[Annotated[Decimal, pgd.types.Numeric(10, 2)]] = pgd.col(
+            default=Decimal("0.00")
+        )
 
     owner = SugarOwner(handle="kofi", bio="keeper")
     owner_explicit = SugarOwner(sugar_owner_id=10, handle="kofi", bio="keeper")

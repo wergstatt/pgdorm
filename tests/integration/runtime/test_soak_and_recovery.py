@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 async def _backend_activity(pool: pgd.Pool, pid: int) -> tuple[str | None, str | None] | None:
     act = pgd.select_from_func(
-        pgd.func("pg_stat_get_activity", pgd.cast(pid, pgd.Int4)),
+        pgd.func("pg_stat_get_activity", pgd.cast(pid, pgd.types.Int4)),
         alias="act",
     )
     rows = await pool.all(
@@ -108,7 +108,7 @@ async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB)
         for pid in killed_pids:
             terminated = await dorm_db.scalar(
                 pgd.select_expr(
-                    pgd.func("pg_terminate_backend", pgd.cast(pid, pgd.Int4), returns=bool)
+                    pgd.func("pg_terminate_backend", pgd.cast(pid, pgd.types.Int4), returns=bool)
                 )
             )
             assert terminated is True
@@ -141,7 +141,7 @@ async def test_mid_pool_backend_termination_evicts_and_recovers(dorm_db: TestDB)
         old_pid = await lazy_pool.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
         await dorm_db.scalar(
             pgd.select_expr(
-                pgd.func("pg_terminate_backend", pgd.cast(old_pid, pgd.Int4), returns=bool)
+                pgd.func("pg_terminate_backend", pgd.cast(old_pid, pgd.types.Int4), returns=bool)
             )
         )
         await asyncio.sleep(0.05)

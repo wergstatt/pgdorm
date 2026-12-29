@@ -73,7 +73,7 @@ async def prepared_dml_pipeline(pool: pgd.Pool, dorm_id: int, guest_id: int) -> 
             INSERT_BOOKING.bind(
                 dorm_id=dorm_id,
                 guest_id=guest_id,
-                stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
+                stay=pgd.types.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
                 ref="KIOSK-701",
             )
         )
@@ -224,7 +224,7 @@ Alongside `pgd.prepare(...)`, several typed query and runtime ergonomics keep ho
 - **Single-column scalar lists (`scalars()`):** Call `await pool.scalars(q)`, `await tx.scalars(q)`, or `handle.scalars()` inside a pipeline whenever a query projects one column (`pgd.select(Guest).columns(Guest.email)`) to receive `list[str]` directly instead of unpacking 1-tuples.
 - **`pgd.currval(...)` across all DML:** In addition to `pgd.insert(...)`, `pgd.currval(Parent.parent_id)` works inside `Update.set(...)`, `Insert.on_conflict_do_update(...)`, and `Merge` update/insert arms — keeping dependent parent/child writes fused inside a single 1-RTT pipeline.
 - **Composing `.columns(...)` + `.include(...)` + `.into(Dto)`:** Narrow parent columns with `.columns(...)`, eagerly attach nested 1:N / M:N collections via `.include(...)`, and hydrate straight into a typed dataclass or DTO via `.into(Dto)` in 1 RTT. `TypeTable` FK columns hydrate consistently as their `IntEnum` member across `.into(...)`, `.columns(...)`, and `RETURNING`.
-- **Concise predicates & ranges:** Construct ranges positionally with `pgd.Range(lower, upper)`, test scalar membership with `Booking.stay.contains(target_date)`, combine bare `Col[bool]` columns directly with `&`, `|`, and `~` (`Guest.reinforced_floor & ~Guest.marketing_opt_in`), and pass untyped `pgd.lit(None)` for SQL `NULL` literals.
+- **Concise predicates & ranges:** Construct ranges positionally with `pgd.types.Range(lower, upper)`, test scalar membership with `Booking.stay.contains(target_date)`, combine bare `Col[bool]` columns directly with `&`, `|`, and `~` (`Guest.reinforced_floor & ~Guest.marketing_opt_in`), and pass untyped `pgd.lit(None)` for SQL `NULL` literals.
 - **Task-isolated tracing:** `async with pool.trace() as tr:` uses `contextvars`, so concurrent `asyncio.gather(...)` tasks record strictly their own wire statements and RTT counts.
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_recipes.py#query_ergonomics_showcase -->
@@ -246,7 +246,7 @@ async def query_ergonomics_examples(pool: pgd.Pool, guest_id: int) -> list[Guest
 
     # 2. Positional pg.Range(lower, upper), scalar .contains(date), pg.lit(None), & currval in SET
     _stay_filter = Booking.stay.contains(date(2026, 7, 15))
-    _stay_range = pgd.Range(date(2026, 7, 1), date(2026, 7, 31))
+    _stay_range = pgd.types.Range(date(2026, 7, 1), date(2026, 7, 31))
     _clear_phone = pgd.update(Guest).set(phone=pgd.lit(None)).where(Guest.guest_id == guest_id)
     _relink_booking = (
         pgd.update(Booking)

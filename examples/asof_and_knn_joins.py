@@ -83,7 +83,7 @@ async def seed_quotes_and_bookings(pool: pgd.Pool) -> None:
                 dormitory_id=lisbon.dormitory_id,
                 primary_guest_id=dumbo.guest_id,
                 booking_status_type_id=BookingStatus.CONFIRMED,
-                stay=pgd.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
+                stay=pgd.types.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
                 reference_code="LIS-701",
             )
         )

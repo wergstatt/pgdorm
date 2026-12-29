@@ -86,13 +86,13 @@ async def typed_jsonb_evolution(pool: pgd.Pool) -> None:
 
 Declare extension dependencies (`pgd.Extension`), custom index access methods (`pgd.IndexAccessMethod`), index storage parameters (`pgd.Index(..., using=..., with_=...)`), and typed infix operators (`pgd.InfixOp` + `Expr.op()`) so PostgreSQL GiST, GIN, HNSW, and IVFFlat indexes fire naturally from typed Python queries.
 
-Use `pgd.lit(..., pg_type=pgd.Int4)`, `pgd.lit(..., pg_type=list[str])`, `pgd.RegConfig`, `pgd.ts_headline()`, `pgd.select_from_func()` (returning a `pgt.FuncSelect`), and `pgd.ExternalPartition` for extension-managed partitions (such as hypertables):
+Use `pgd.lit(..., pg_type=pgd.types.Int4)`, `pgd.lit(..., pg_type=list[str])`, `pgd.types.RegConfig`, `pgd.ts_headline()`, `pgd.select_from_func()` (returning a `pgt.FuncSelect`), and `pgd.ExternalPartition` for extension-managed partitions (such as hypertables):
 
 <!-- dorm:code extensions_and_jsonb#extension_toolkit_and_srfs -->
-```python title="examples/extensions_and_jsonb.py · extension_toolkit_and_srfs" hl_lines="18 31 35"
+```python title="examples/extensions_and_jsonb.py · extension_toolkit_and_srfs" hl_lines="18 35 39"
 async def extension_toolkit_and_srfs(pool: pgd.Pool) -> None:
     # Run custom infix extension operators, ts_headline with RegConfig, and set-returning functions.
-    fts_cfg: pgd.RegConfig = "english"
+    fts_cfg: pgd.types.RegConfig = "english"
     ranked = await pool.all(
         pgd.select(GuestPreference)
         .columns(
@@ -110,7 +110,11 @@ async def extension_toolkit_and_srfs(pool: pgd.Pool) -> None:
     # => trgm+headline=[('jumbo', 'Loves quiet <b>savanna</b> mornings')]
 
     series_q: pgt.FuncSelect[pgt.ResultRow] = pgd.select_from_func(
-        pgd.func("generate_series", pgd.lit(1, pg_type=pgd.Int4), pgd.lit(3, pg_type=pgd.Int4)),
+        pgd.func(
+            "generate_series",
+            pgd.lit(1, pg_type=pgd.types.Int4),
+            pgd.lit(3, pg_type=pgd.types.Int4),
+        ),
         alias="gs",
     )
     nums = await pool.scalars(series_q.columns(series_q.col("gs", int)))
@@ -141,9 +145,9 @@ Enforce temporal referential integrity with `pgd.TemporalForeignKey` (referencin
 class CabanaWindow(pgd.Table, schema=SCHEMA):
     cabana_window_id: pgd.Col[int] = pgd.pk()
     cabana_code: pgd.Col[str]
-    during: pgd.Col[pgd.Range[date]]
-    location: pgd.Col[pgd.Point | None] = pgd.col(default=None)
-    bounds: pgd.Col[pgd.Box | None] = pgd.col(default=None)
+    during: pgd.Col[pgd.types.Range[date]]
+    location: pgd.Col[pgd.types.Point | None] = pgd.col(default=None)
+    bounds: pgd.Col[pgd.types.Box | None] = pgd.col(default=None)
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -156,7 +160,7 @@ class CabanaWindow(pgd.Table, schema=SCHEMA):
 class CabanaHold(pgd.Table, schema=SCHEMA):
     cabana_hold_id: pgd.Col[int] = pgd.pk()
     cabana_code: pgd.Col[str]
-    during: pgd.Col[pgd.Range[date]]
+    during: pgd.Col[pgd.types.Range[date]]
     confirmed: pgd.Col[bool] = pgd.col(default=True)
 
     @classmethod
@@ -186,7 +190,7 @@ async def temporal_fk_and_exclude(pool: pgd.Pool) -> None:
             pgd.insert(CabanaHold).values(
                 CabanaHold(
                     cabana_code="CAB-1",
-                    during=pgd.Range(date(2026, 7, 3), date(2026, 7, 6)),
+                    during=pgd.types.Range(date(2026, 7, 3), date(2026, 7, 6)),
                     confirmed=True,
                 )
             )
@@ -200,7 +204,7 @@ async def temporal_fk_and_exclude(pool: pgd.Pool) -> None:
             pgd.insert(CabanaHold).values(
                 CabanaHold(
                     cabana_code="CAB-1",
-                    during=pgd.Range(date(2026, 8, 1), date(2026, 8, 4)),
+                    during=pgd.types.Range(date(2026, 8, 1), date(2026, 8, 4)),
                     confirmed=True,
                 )
             )

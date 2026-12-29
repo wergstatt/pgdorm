@@ -25,7 +25,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_nd_array_type_resolution_and_auto_check() -> None:
-    resolved_2d = pgd.model.resolve_pg_type(list[list[pgd.Int4]], col_origin=pgd.Col)
+    resolved_2d = pgd.model.resolve_pg_type(list[list[pgd.types.Int4]], col_origin=pgd.Col)
     assert resolved_2d.pg_type == "int4[][]"
     assert resolved_2d.array_dims == 2
 

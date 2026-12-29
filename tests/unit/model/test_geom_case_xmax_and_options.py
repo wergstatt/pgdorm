@@ -61,9 +61,9 @@ def test_point_and_box_validation_canonicalization_and_codecs() -> None:
     assert box == Box.from_bounds(10, -5, 0, 20)
     assert str(box) == "((10.0,20.0),(0.0,-5.0))"
 
-    with pytest.raises(TypeError, match=r"Box corners must be pg\.Point"):
+    with pytest.raises(TypeError, match=r"Box corners must be pgd\.types\.Point"):
         Box((1, 2), Point(0, 0))  # ty: ignore[invalid-argument-type]
-    with pytest.raises(TypeError, match=r"Box corners must be pg\.Point"):
+    with pytest.raises(TypeError, match=r"Box corners must be pgd\.types\.Point"):
         Box(Point(0, 0), (1, 2))  # ty: ignore[invalid-argument-type]
 
     assert _GEOM_MOD.parse_pg_point(" ( 1.5 , -2.25 ) ") == Point(1.5, -2.25)
@@ -81,7 +81,7 @@ def test_point_and_box_validation_canonicalization_and_codecs() -> None:
     assert pt_codec.process_bind_param(pt) == "(1.0,-2.5)"
     assert pt_codec.process_result_value(pt) is pt
     assert pt_codec.process_result_value("(1,-2.5)") == pt
-    with pytest.raises(TypeError, match=r"Expected pg\.Point"):
+    with pytest.raises(TypeError, match=r"Expected pgd\.types\.Point"):
         pt_codec.process_bind_param("(1,2)")
     with pytest.raises(TypeError, match="Expected PostgreSQL point text"):
         pt_codec.process_result_value(123)
@@ -89,7 +89,7 @@ def test_point_and_box_validation_canonicalization_and_codecs() -> None:
     assert bx_codec.process_bind_param(box) == "((10.0,20.0),(0.0,-5.0))"
     assert bx_codec.process_result_value(box) is box
     assert bx_codec.process_result_value("(10,20),(0,-5)") == box
-    with pytest.raises(TypeError, match=r"Expected pg\.Box"):
+    with pytest.raises(TypeError, match=r"Expected pgd\.types\.Box"):
         bx_codec.process_bind_param("(10,20),(0,0)")
     with pytest.raises(TypeError, match="Expected PostgreSQL box text"):
         bx_codec.process_result_value(123)

@@ -598,7 +598,7 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
     assert set(Hist.__pg_columns__) == {c.name for c in rich_tbl.columns}
     assert Hist.__pg_columns__["computed"].server_managed is True
     payload_dec = Hist.__pg_columns__["payload"].type_decorator
-    assert isinstance(payload_dec, pgd.TypeDecorator)
+    assert isinstance(payload_dec, pgd.types.TypeDecorator)
     assert payload_dec.process_result_value('{"a": [1, true, null, {"b": "x"}]}') == {
         "a": [1, True, None, {"b": "x"}]
     }
@@ -606,7 +606,7 @@ def test_historical_table_and_snapshot_tables_all_types_and_guards() -> None:
     assert Hist.__pg_columns__["payload_list"].type_decorator is None
     assert Hist.__pg_columns__["raw_json"].pg_type == "json"
     raw_json_dec = Hist.__pg_columns__["raw_json"].type_decorator
-    assert isinstance(raw_json_dec, pgd.TypeDecorator)
+    assert isinstance(raw_json_dec, pgd.types.TypeDecorator)
     assert raw_json_dec.impl == "json"
     assert Hist.__pg_columns__["raw_json_list"].pg_type == "json[]"
     assert Hist.__pg_columns__["raw_json_list"].type_decorator is None

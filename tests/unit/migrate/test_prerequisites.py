@@ -17,7 +17,7 @@ def test_timestamp_public_id_and_declarative_defaults_in_snapshot() -> None:
         public_id: pgd.Col[UUID] = pgd.public_id(version=4)
         token: pgd.Col[UUID] = pgd.col(default=pgd.uuidv4(client_generated=True))
         weird: pgd.Col[str] = pgd.col(server_managed=True)
-        happened_at: pgd.Col[pgd.Timestamp] = pgd.col()
+        happened_at: pgd.Col[pgd.types.Timestamp] = pgd.col()
         event_day: pgd.Col[date] = pgd.col(default=pgd.current_date())
         active: pgd.Col[bool] = pgd.col(default=True)
         retries: pgd.Col[int] = pgd.col(default=0)
@@ -27,7 +27,7 @@ def test_timestamp_public_id_and_declarative_defaults_in_snapshot() -> None:
         inactive: pgd.Col[bool] = pgd.col(default=False)
         tags: pgd.Col[list[str]] = pgd.col(default=[])
         preset_tags: pgd.Col[list[str]] = pgd.col(default=["a"])
-        kind: pgd.Col[Annotated[str, pgd.CustomType(pg_type="event_kind_enum")]] = pgd.col()
+        kind: pgd.Col[Annotated[str, pgd.types.CustomType(pg_type="event_kind_enum")]] = pgd.col()
 
     snap = pgdm.snapshot_from_tables(EventLog, schema="app")
     cols = snap.tables["event_log"].column_map()

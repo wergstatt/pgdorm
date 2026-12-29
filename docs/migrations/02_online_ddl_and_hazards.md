@@ -61,7 +61,7 @@ Edit `Room` in place to widen `number` from `Code` (`VARCHAR(8)`) to `str` (`TEX
      dormitory_id: Col[int] = pgd.fk(Dormitory, on_delete=pgd.enums.OnDelete.CASCADE)
 -    number: Col[Code]
 +    number: Col[str]
-     floor: Col[pgd.Int2]
+     floor: Col[pgd.types.Int2]
      room_category_type_id: Col[RoomCategory]
      ...
      amenities: Col[list[str]] = pgd.col(default_factory=list)
@@ -211,7 +211,7 @@ Adding a volatile default (`pgd.uuidv7()`), a `STORED` generated column, or drop
      out_of_service: Col[bool] = pgd.col(default=False)
      heavy_duty: Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)
 +    trace_id: Col[UUID] = pgd.col(default=pgd.uuidv7())
-+    stored_load_t: Col[Annotated[Decimal, pgd.Numeric(10, 2)]] = pgd.generated(
++    stored_load_t: Col[Annotated[Decimal, pgd.types.Numeric(10, 2)]] = pgd.generated(
 +        mode=pgd.enums.GeneratedMode.STORED
 +    )
  
@@ -231,7 +231,7 @@ Adding a volatile default (`pgd.uuidv7()`), a `STORED` generated column, or drop
 ```diff title="models.py · Room (drop out_of_service)"
  class Room(pgd.Table, schema="ops"):
      ...
-     max_guests: Col[pgd.Int2]
+     max_guests: Col[pgd.types.Int2]
      amenities: Col[list[str]] = pgd.col(default_factory=list)
 -    out_of_service: Col[bool] = pgd.col(default=False)
      heavy_duty: Col[bool] = pgd.generated(mode=pgd.enums.GeneratedMode.VIRTUAL)

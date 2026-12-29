@@ -211,7 +211,7 @@ async def checkin_and_charges_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id:
                 Booking(
                     dormitory_id=dorm_id,
                     primary_guest_id=guest_id,
-                    stay=pgd.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
+                    stay=pgd.types.Range(lower=date(2026, 10, 1), upper=date(2026, 10, 4)),
                     reference_code="FN-UOW-001",
                 )
             )

@@ -25,7 +25,7 @@ wrap_flat_into_target = _into_targets_mod.wrap_flat_into_target
 
 pytestmark = pytest.mark.unit
 
-type _OptInterval = pgd.Interval | None
+type _OptInterval = pgd.types.Interval | None
 _Label = NewType("_Label", str)
 
 
@@ -259,7 +259,7 @@ def test_resolve_field_post_handles_aliases_newtypes_intervals_and_any() -> None
     for val, checks in (
         (_OptInterval, ((4, "pg_interval"), (2, False))),
         (timedelta, ((4, "timedelta"), (2, True))),
-        (pgd.Interval | timedelta, ((4, None),)),
+        (pgd.types.Interval | timedelta, ((4, None),)),
         (Annotated[_Label, "meta"], ((2, True),)),
         (datetime | pgd.enums.PgInfinity, ((3, False),)),
     ):

@@ -46,9 +46,9 @@ def test_ir_validator_exports_and_temporal_type_aliases() -> None:
     with pytest.raises(pgd.errors.SchemaLintError, match="storage parameter"):
         pgd.Index(Region.code, with_={"Bad-Key": "1"})
 
-    assert pgd.CustomType("vector(1536)").pg_type == "vector(1536)"
+    assert pgd.types.CustomType("vector(1536)").pg_type == "vector(1536)"
     with pytest.raises(pgd.errors.SchemaLintError, match="type"):
-        pgd.CustomType("not;valid")
+        pgd.types.CustomType("not;valid")
 
     assert PgType.parse("time without time zone").canonical == "time"
     assert PgType.parse("timestamp without time zone").canonical == "timestamp"

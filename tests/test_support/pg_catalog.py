@@ -43,7 +43,7 @@ class PgProc(pgd.Table, schema="pg_catalog", read_only=True):
     provolatile: pgd.Col[str] = pgd.col()
     proisstrict: pgd.Col[bool] = pgd.col()
     proretset: pgd.Col[bool] = pgd.col()
-    pronargs: pgd.Col[pgd.Int2] = pgd.col()
+    pronargs: pgd.Col[pgd.types.Int2] = pgd.col()
     prorettype: pgd.Col[int] = pgd.col()
     prosrc: pgd.Col[str] = pgd.col()
 
