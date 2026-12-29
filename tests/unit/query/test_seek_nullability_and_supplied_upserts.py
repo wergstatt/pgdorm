@@ -290,3 +290,80 @@ def test_resolve_field_post_handles_aliases_newtypes_intervals_and_any() -> None
         is _DynamicAnyDto
     )
     pgd.compile(pgd.select(Guest).columns(Guest.guest_id, Guest.email).into(_DynamicAnyDto))
+
+
+def test_lower_seek_predicate_pure_expr_nodes_without_sql_writer() -> None:
+    from pgdorm.model import (
+        BoolCombineNode,
+        CompareNode,
+        IsNullNode,
+        LitNode,
+        ParamNode,
+        TupleNode,
+        UntypedParamRef,
+    )
+
+    lower_seek = importlib.import_module(
+        "pgdorm.query._compile._compile_select"
+    ).lower_seek_predicate
+
+    # 1. Single non-null column (ASC/DESC, seek_after/seek_before, ParamRef, UntypedParamRef, Expr)
+    single_after = lower_seek((Guest.guest_id.asc(),), (42,), before=False)
+    assert single_after == CompareNode(
+        op=">", left=Guest.guest_id.to_expr_node(), right=LitNode(value=42, pg_type="int8")
+    )
+    single_before = lower_seek((Guest.guest_id.desc(),), (pgd.param("cur", int),), before=True)
+    assert isinstance(single_before, CompareNode)
+    assert single_before.op == ">"
+    assert isinstance(single_before.right, ParamNode)
+    assert single_before.right.name == "cur"
+    untyped = lower_seek((Guest.guest_id.asc(),), (UntypedParamRef(name="u"),), before=True)
+    assert isinstance(untyped, CompareNode)
+    assert untyped.op == "<"
+    assert untyped.right == ParamNode(name="u", pg_type="int8")
+    expr_val = lower_seek((Guest.guest_id.asc(),), (pgd.lit(7),), before=False)
+    assert isinstance(expr_val, CompareNode)
+    assert expr_val.right == pgd.lit(7).node
+
+    # 2. Homogeneous multi-column tuple comparison
+    hom = lower_seek((Guest.last_name.asc(), Guest.guest_id.asc()), ("Kalahari", 9), before=False)
+    assert isinstance(hom, CompareNode)
+    assert hom.op == ">"
+    assert isinstance(hom.left, TupleNode)
+    assert isinstance(hom.right, TupleNode)
+    assert len(hom.left.items) == 2
+
+    # 3. Mixed ASC/DESC trichotomy lowers to BoolCombineNode(AND / OR)
+    mixed = lower_seek(
+        (Guest.last_name.desc(), Guest.guest_id.asc()), ("Kalahari", 9), before=False
+    )
+    assert isinstance(mixed, BoolCombineNode)
+    assert mixed.op == "AND"
+    assert isinstance(mixed.items[0], CompareNode)
+    assert mixed.items[0].op == "<="
+    assert isinstance(mixed.items[1], BoolCombineNode)
+    assert mixed.items[1].op == "OR"
+
+    # 4. Nullable NULLS FIRST / NULLS LAST + None cursor + outer-join nullification
+    nl_val = lower_seek(
+        (Guest.country.asc(nulls_last=True), Guest.guest_id.asc()),
+        ("PT", 3),
+        before=False,
+    )
+    assert isinstance(nl_val, BoolCombineNode)
+    assert nl_val.op == "AND"
+    assert isinstance(nl_val.items[1], BoolCombineNode)
+    assert any(isinstance(it, IsNullNode) for it in nl_val.items[1].items)
+
+    nf_none = lower_seek((Guest.country.asc(nulls_first=True),), (None,), before=False)
+    assert nf_none == IsNullNode(expr=Guest.country.to_expr_node(), negated=True)
+
+    lj_none = lower_seek(
+        (Room.floor.asc(nulls_last=True), Dormitory.dormitory_id.asc()),
+        (None, 2),
+        before=False,
+        nullified=frozenset({"room"}),
+    )
+    assert isinstance(lj_none, BoolCombineNode)
+    assert lj_none.op == "AND"
+    assert lj_none.items[0] == IsNullNode(expr=Room.floor.to_expr_node(), negated=False)

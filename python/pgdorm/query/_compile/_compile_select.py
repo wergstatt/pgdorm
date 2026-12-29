@@ -11,6 +11,7 @@ from pgdorm.model import (
     CompareNode,
     ExprBase,
     ExprNode,
+    IsNullNode,
     LitNode,
     NamedExpr,
     OrderSpec,
@@ -18,6 +19,7 @@ from pgdorm.model import (
     ParamRef,
     QueryBuildError,
     TableAlias,
+    TupleNode,
     TypeTableAlias,
     UntypedParamRef,
 )
@@ -382,7 +384,9 @@ def _append_join_lines(
         lines.append(render_knn_join(writer, kn, allow_seq_scan=allow_seq, unfiltered=unfiltered))
 
 
-def _append_source_scope_preds(src: object, out: list[ExprBase], *, unfiltered: bool) -> None:
+def _append_source_scope_preds(
+    src: object, out: list[ExprBase | ExprNode], *, unfiltered: bool
+) -> None:
     if not is_concrete_table(src):
         return
     if (sti_p := sti_discriminator_predicate(src)) is not None:
@@ -392,7 +396,7 @@ def _append_source_scope_preds(src: object, out: list[ExprBase], *, unfiltered: 
 
 
 def _collect_where_sql(writer: SqlWriter, sel: Select[object], *, unfiltered: bool) -> str:
-    expr_preds: list[ExprBase] = list(sel.corr_preds)
+    expr_preds: list[ExprBase | ExprNode] = list(sel.corr_preds)
     if sel.source is not None:
         _append_source_scope_preds(sel.source, expr_preds, unfiltered=unfiltered)
     for j in sel.joins:
@@ -401,15 +405,9 @@ def _collect_where_sql(writer: SqlWriter, sel: Select[object], *, unfiltered: bo
     expr_preds.extend(sel.where_preds)
     for spec in sel.semi_anti_joins:
         expr_preds.extend(lower_semi_anti_spec(spec))
-    total = len(expr_preds) + int(sel.seek_spec is not None)
-    prec = 20 if total > 1 else 0
-    where_parts = [writer.render_expr(p, parent_prec=prec) for p in expr_preds]
     if sel.seek_spec is not None:
-        seek_sql = render_seek_predicate(writer, sel)
-        if total > 1 and " OR " in seek_sql and not seek_sql.startswith("("):
-            seek_sql = f"({seek_sql})"
-        where_parts.append(seek_sql)
-    return writer.render_conjunction(where_parts)
+        expr_preds.append(lower_select_seek(sel))
+    return writer.render_conjunction(expr_preds)
 
 
 def _append_tail_clauses(
@@ -572,117 +570,108 @@ def _seek_pg_type(spec: OrderSpec) -> str | None:
     return spec.expr._pg_type if isinstance(spec.expr, ExprBase) else None
 
 
-def _render_seek_val(writer: SqlWriter, val: object, pg_type: str | None) -> str:
+def _seek_val_node(val: object, pg_type: str | None) -> ExprNode:
     if isinstance(val, ParamRef):
-        node = ParamNode(
+        return ParamNode(
             name=val.name, pg_type=val.pg_type or pg_type or "text", binder=val._slot_binder()
         )
-        return writer.render_expr(node)
     if isinstance(val, UntypedParamRef):
-        return writer.render_expr(ParamNode(name=val.name, pg_type=pg_type or "text"))
+        return ParamNode(name=val.name, pg_type=pg_type or "text")
     if isinstance(val, ExprBase):
-        return writer.render_expr(val)
-    return writer.bind_value(val, pg_type)
+        return val.node
+    return LitNode(value=val, pg_type=pg_type)
 
 
-def render_seek_predicate(writer: SqlWriter, sel: Select[object]) -> str:
+def lower_select_seek(sel: Select[object]) -> ExprNode:
+    """Lower `sel.seek_spec` to a pure `ExprNode` tree accounting for outer-join nullification."""
     assert sel.seek_spec is not None
-    specs = sel.order_by_specs
-    vals = sel.seek_spec.values
-    before = sel.seek_spec.before
     nullified = outer_join_nullified_aliases(
         sel.source, sel.joins, sel.laterals, sel.asof_joins, sel.knn_joins
     )
+    return lower_seek_predicate(
+        sel.order_by_specs,
+        sel.seek_spec.values,
+        before=sel.seek_spec.before,
+        nullified=nullified,
+    )
+
+
+def lower_seek_predicate(
+    specs: tuple[OrderSpec, ...],
+    vals: tuple[object, ...],
+    *,
+    before: bool,
+    nullified: frozenset[str] = frozenset(),
+) -> ExprNode:
+    """Lower keyset `OrderSpec`s and cursor values purely into an algebraic `ExprNode` tree."""
     has_nullable = any(
         isinstance(s.expr, ColBase) and is_seek_col_nullable(s.expr, nullified) for s in specs
     )
-    if has_nullable:
-        sql, _ = _render_nullable_seek(writer, specs, vals, before=before, nullified=nullified)
-        return sql
-    if len(specs) == 1:
-        s0 = specs[0]
-        op = _seek_op(s0.descending, before)
-        v0 = _render_seek_val(writer, vals[0], _seek_pg_type(s0))
-        return f"{writer.render_expr(s0.expr)} {op} {v0}"
-    if all(not s.descending for s in specs) or all(s.descending for s in specs):
-        op = _seek_op(specs[0].descending, before)
-        lhs = ", ".join(writer.render_expr(s.expr) for s in specs)
-        rhs = ", ".join(
-            _render_seek_val(writer, v, _seek_pg_type(s)) for s, v in zip(specs, vals, strict=True)
+    if not has_nullable and len(specs) > 1 and len({s.descending for s in specs}) == 1:
+        return CompareNode(
+            op=_seek_op(specs[0].descending, before),
+            left=TupleNode(items=tuple(s.expr.to_expr_node() for s in specs)),
+            right=TupleNode(
+                items=tuple(
+                    _seek_val_node(v, _seek_pg_type(s)) for s, v in zip(specs, vals, strict=True)
+                )
+            ),
         )
-        return f"({lhs}) {op} ({rhs})"
-    return _render_mixed_seek(writer, specs, vals, before=before)
+    return _lower_trichotomy_seek(specs, vals, before=before, nullified=nullified)
 
 
-def _render_null_cursor_seek(
-    col_sql: str, rest: str | None, *, rest_is_or: bool, nulls_after: bool
-) -> tuple[str, bool]:
+def _lower_null_cursor_seek(col: ExprNode, rest: ExprNode | None, *, nulls_after: bool) -> ExprNode:
     if rest is None:
-        return f"{col_sql} IS NOT NULL", False
+        return IsNullNode(expr=col, negated=True)
     if nulls_after:
-        rhs = f"({rest})" if rest_is_or else rest
-        return f"{col_sql} IS NULL AND {rhs}", False
-    return f"{col_sql} IS NOT NULL OR {rest}", True
+        return BoolCombineNode(op="AND", items=(IsNullNode(expr=col), rest))
+    return BoolCombineNode(op="OR", items=(IsNullNode(expr=col, negated=True), rest))
 
 
-def _render_nullable_seek(
-    writer: SqlWriter,
+def _lower_trichotomy_seek(
     specs: tuple[OrderSpec, ...],
     vals: tuple[object, ...],
     *,
     before: bool,
     nullified: frozenset[str],
-) -> tuple[str, bool]:
+) -> ExprNode:
     s0, v0 = specs[0], vals[0]
+    col = s0.expr.to_expr_node()
     strict_op = _seek_op(s0.descending, before)
-    le_op = "<=" if strict_op == "<" else ">="
-    col_sql = writer.render_expr(s0.expr)
-    pg_t = _seek_pg_type(s0)
     is_null_col = isinstance(s0.expr, ColBase) and is_seek_col_nullable(s0.expr, nullified)
-    nulls_after = bool(
-        is_null_col and ((s0.nulls_last and not before) or (s0.nulls_first and before))
-    )
+    nulls_after = bool(is_null_col and (s0.nulls_last if not before else s0.nulls_first))
     has_rest = len(specs) > 1
     if v0 is None:
-        rest, rest_is_or = (
-            _render_nullable_seek(writer, specs[1:], vals[1:], before=before, nullified=nullified)
+        rest = (
+            _lower_trichotomy_seek(specs[1:], vals[1:], before=before, nullified=nullified)
             if has_rest
-            else (None, False)
+            else None
         )
-        return _render_null_cursor_seek(
-            col_sql, rest, rest_is_or=rest_is_or, nulls_after=nulls_after
-        )
+        return _lower_null_cursor_seek(col, rest, nulls_after=nulls_after)
+    val_node = _seek_val_node(v0, _seek_pg_type(s0))
+    lt_cmp = CompareNode(op=strict_op, left=col, right=val_node)
     if not has_rest:
-        p = _render_seek_val(writer, v0, pg_t)
-        if nulls_after:
-            return f"{col_sql} {strict_op} {p} OR {col_sql} IS NULL", True
-        return f"{col_sql} {strict_op} {p}", False
-    p1, p2 = _render_seek_val(writer, v0, pg_t), _render_seek_val(writer, v0, pg_t)
-    rest, rest_is_or = _render_nullable_seek(
-        writer, specs[1:], vals[1:], before=before, nullified=nullified
-    )
-    rest_s = f"({rest})" if rest_is_or else rest
-    if nulls_after:
         return (
-            f"({col_sql} {le_op} {p1} OR {col_sql} IS NULL) AND "
-            f"({col_sql} {strict_op} {p2} OR {col_sql} IS NULL OR {rest_s})",
-            False,
+            BoolCombineNode(op="OR", items=(lt_cmp, IsNullNode(expr=col)))
+            if nulls_after
+            else lt_cmp
         )
-    return f"{col_sql} {le_op} {p1} AND ({col_sql} {strict_op} {p2} OR {rest_s})", False
-
-
-def _render_mixed_seek(
-    writer: SqlWriter, specs: tuple[OrderSpec, ...], vals: tuple[object, ...], *, before: bool
-) -> str:
-    s0, v0 = specs[0], vals[0]
-    strict_op = _seek_op(s0.descending, before)
-    col_sql, pg_t = writer.render_expr(s0.expr), _seek_pg_type(s0)
-    if len(specs) == 1:
-        return f"{col_sql} {strict_op} {_render_seek_val(writer, v0, pg_t)}"
     le_op = "<=" if strict_op == "<" else ">="
-    p1, p2 = _render_seek_val(writer, v0, pg_t), _render_seek_val(writer, v0, pg_t)
-    rest = _render_mixed_seek(writer, specs[1:], vals[1:], before=before)
-    return f"{col_sql} {le_op} {p1} AND ({col_sql} {strict_op} {p2} OR {rest})"
+    le_cmp = CompareNode(op=le_op, left=col, right=val_node)
+    rest = _lower_trichotomy_seek(specs[1:], vals[1:], before=before, nullified=nullified)
+    if nulls_after:
+        is_null = IsNullNode(expr=col)
+        return BoolCombineNode(
+            op="AND",
+            items=(
+                BoolCombineNode(op="OR", items=(le_cmp, is_null)),
+                BoolCombineNode(op="OR", items=(lt_cmp, is_null, rest)),
+            ),
+        )
+    return BoolCombineNode(
+        op="AND",
+        items=(le_cmp, BoolCombineNode(op="OR", items=(lt_cmp, rest))),
+    )
 
 
 def _render_row_lock(lock: RowLock) -> str:

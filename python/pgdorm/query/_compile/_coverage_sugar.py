@@ -4,7 +4,7 @@ from pgdorm.enums import SqlBranchKind
 from pgdorm.model import ExprBase
 from pgdorm.query._ast import IncludeSpec, Select, source_alias_name
 from pgdorm.query._clauses import quote_ident
-from pgdorm.query._compile._compile_select import render_seek_predicate
+from pgdorm.query._compile._compile_select import lower_select_seek
 from pgdorm.query._compile._coverage_joins import (
     ProbeCtePart,
     emit_decision_items,
@@ -138,7 +138,7 @@ def emit_sugar_probes(
         _emit_include_probe(inc, root_alias, state, writer, base_from, parts)
     if stmt.seek_spec is not None and stmt.order_by_specs:
         frag = "seek_before" if stmt.seek_spec.before else "seek_after"
-        seek_sql = render_seek_predicate(writer, stmt)
+        seek_sql = writer.render_expr(lower_select_seek(stmt))
         items = emit_decision_items(
             state,
             kind=SqlBranchKind.SEEK_CURSOR,

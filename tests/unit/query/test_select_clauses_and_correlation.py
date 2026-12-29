@@ -317,7 +317,7 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
         )
     )
     assert (
-        "WHERE last_name >= $1 AND (last_name > $2 OR (country > $3 OR country IS NULL))"
+        "WHERE last_name >= $1 AND (last_name > $2 OR country > $3 OR country IS NULL)"
     ) in pgd.compile(q_mixed_null_tail).sql
 
     # Two nullable columns with NULL cursor parenthesizes OR tail after AND
