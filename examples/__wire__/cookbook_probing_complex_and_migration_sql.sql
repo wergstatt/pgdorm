@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `cookbook_probing_complex_and_migration_sql`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 23
+-- round trips: 24
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -227,11 +227,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_inherits
-  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
-)
+WHERE pg_constraint.conparentid = $1
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
@@ -276,7 +272,7 @@ SELECT migration_record_id, target_schema, version, parent_version, title, migra
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_record_id ASC
--- [3] → 18 rows · ref:2e832259
+-- [3] → 18 rows · ref:d0bebd89
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
@@ -362,3 +358,114 @@ FROM core.booking_status_type
 -- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS TEXT), code
 FROM core.booking_channel_type
+
+-- flush · 1 RTT
+-- [1]
+BEGIN
+-- [2]
+CREATE TEMP TABLE dormitory (
+  dormitory_id BIGINT,
+  region_id BIGINT,
+  code VARCHAR(8),
+  name TEXT,
+  city TEXT,
+  country VARCHAR(2),
+  timezone TEXT,
+  check_in TIME DEFAULT '15:00:00'::time,
+  check_out TIME DEFAULT '11:00:00'::time,
+  city_tax NUMERIC(10, 2) DEFAULT 2.50,
+  opened_on DATE
+) ON COMMIT DROP
+-- [3]
+CREATE INDEX _pgd_cix_0_0
+  ON pg_temp.dormitory (region_id)
+  WHERE region_id IS NOT NULL
+-- [4]
+CREATE TEMP TABLE region (
+  region_id BIGINT,
+  code VARCHAR(8),
+  name TEXT,
+  parent_region_id BIGINT
+) ON COMMIT DROP
+-- [5]
+CREATE INDEX _pgd_cix_1_0
+  ON pg_temp.region (parent_region_id)
+  WHERE parent_region_id IS NOT NULL
+-- [6]
+CREATE TEMP TABLE booking (
+  booking_id BIGINT,
+  dormitory_id BIGINT,
+  primary_guest_id BIGINT,
+  booking_status_type_id INTEGER DEFAULT 2,
+  booking_channel_type_id INTEGER DEFAULT 1,
+  stay DATERANGE,
+  reference_code TEXT,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ DEFAULT now()
+) ON COMMIT DROP
+-- [7]
+CREATE TEMP TABLE guest (
+  guest_id BIGINT,
+  public_id UUID DEFAULT uuidv7(),
+  email TEXT,
+  first_name TEXT,
+  last_name TEXT,
+  full_name TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL,
+  species_type_id INTEGER DEFAULT 1,
+  phone TEXT,
+  country VARCHAR(2),
+  birth_date DATE,
+  loyalty_tier_type_id INTEGER DEFAULT 1,
+  peanut_points BIGINT DEFAULT 0,
+  reinforced_floor BOOLEAN DEFAULT false,
+  extra_peanuts BOOLEAN DEFAULT false,
+  mud_bath_access BOOLEAN DEFAULT false,
+  pillow TEXT,
+  marketing_opt_in BOOLEAN DEFAULT false,
+  created_at TIMESTAMPTZ DEFAULT now()
+) ON COMMIT DROP
+-- [8]
+CREATE INDEX _pgd_cix_3_1
+  ON pg_temp.guest USING gin ((lower(last_name)) gin_trgm_ops)
+-- [9]
+CREATE TEMP TABLE room (
+  room_id BIGINT,
+  dormitory_id BIGINT,
+  number VARCHAR(8),
+  floor SMALLINT,
+  room_category_type_id INTEGER,
+  max_weight_kg INTEGER DEFAULT 6000,
+  max_guests SMALLINT,
+  amenities TEXT[],
+  out_of_service BOOLEAN DEFAULT false,
+
+  CONSTRAINT ck__room__max_weight_kg_500__ympyuu CHECK (max_weight_kg >= 500),
+  CONSTRAINT ck__room__max_guests_between_1_and_8__rklvfl CHECK (max_guests BETWEEN 1 AND 8)
+) ON COMMIT DROP
+-- [10]
+CREATE INDEX _pgd_cix_4_0
+  ON pg_temp.room (dormitory_id, room_category_type_id)
+  WHERE out_of_service IS FALSE
+-- [11] → 51 rows
+SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname, pg_attribute.attgenerated
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+WHERE pg_class.relpersistence = $1 AND pg_class.relname = ANY($2) AND pg_attribute.attnum > $3
+-- [12] → 19 rows
+SELECT pg_class.relname, pg_attrdef.adnum, pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+WHERE pg_class.relpersistence = $1 AND pg_class.relname = ANY($2)
+-- [13] → 2 rows
+SELECT pg_class.relname, pg_constraint.conname, pg_get_constraintdef(pg_constraint.oid, $1)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+WHERE pg_class.relpersistence = $2 AND pg_class.relname = ANY($3)
+-- [14] → 4 rows
+SELECT tbl_rel.relname AS tbl_relname, idx_rel.relname AS idx_relname, pg_index.indisunique, pg_index.indnullsnotdistinct, idx_rel.reloptions, pg_get_indexdef(pg_index.indexrelid)
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS tbl_rel ON pg_index.indrelid = tbl_rel.oid
+JOIN pg_catalog.pg_class AS idx_rel ON pg_index.indexrelid = idx_rel.oid
+WHERE tbl_rel.relpersistence = $1 AND tbl_rel.relname = ANY($2)
+-- [15]
+COMMIT

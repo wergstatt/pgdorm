@@ -451,11 +451,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_inherits
-  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
-);
+WHERE pg_constraint.conparentid = $1;
 -- → 16 rows
 
 -- ── round trip 9 · 8 statements pipelined ──

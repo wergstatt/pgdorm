@@ -198,14 +198,14 @@ async def detect_and_resolve_drift(pool: pgd.Pool) -> None:
     report = await pgdm.check_drift(pool, tables=AFTER_DROP)
     items = [(d.kind, d.table) for d in report.items]
     print(f"drift: in_sync={report.in_sync} items={items}")
-    # => drift: in_sync=False items=[('create_table', 'scratch_temp_log')]
+    # => drift: in_sync=False items=[('schema_hash_mismatch', ''), ('drop_table', 'scratch_temp_log')]
 
     # sync_schema refuses to overwrite a drifted schema unless you ignore it or pass allow_drift.
     try:
         await pgdm.sync_schema(pool, AFTER_DROP, title="blocked_by_drift")
     except pgdm.DriftError as exc:
         print(f"blocked by DriftError: {len(exc.report.items)} item(s)")
-        # => blocked by DriftError: 1 item(s)
+        # => blocked by DriftError: 2 item(s)
 
     # Option 1: isolate unmanaged/external tables with ignore_tables.
     ignored_report = await pgdm.check_drift(

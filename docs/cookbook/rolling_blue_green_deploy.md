@@ -95,7 +95,7 @@ See the [CLI Reference](../reference/cli.md) for `--json` and safety flags.
 
 <!-- dorm:wire cookbook_rolling_blue_green_deploy -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 60 statements in 14 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 76 statements in 15 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 40 statements omitted · full transcript in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
@@ -120,11 +120,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_inherits
-  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
-);
+WHERE pg_constraint.conparentid = $1;
 -- → 20 rows
 
 -- ── round trip 2 · 3 statements pipelined ──
@@ -354,14 +350,10 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_inherits
-  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
-);
+WHERE pg_constraint.conparentid = $1;
 -- → 20 rows
 
--- … 20 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
+-- … 36 more statements in examples/__wire__/cookbook_rolling_blue_green_deploy.sql
 ```
 
 </details>

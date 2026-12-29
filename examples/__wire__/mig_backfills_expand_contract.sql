@@ -1,7 +1,7 @@
 -- pgdorm wire transcript · example `mig_backfills_expand_contract`
 -- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
--- round trips: 43
+-- round trips: 44
 
 -- flush · 1 RTT
 -- [1]
@@ -26,11 +26,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_inherits
-  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
-)
+WHERE pg_constraint.conparentid = $1
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
@@ -325,7 +321,7 @@ COMMIT
 -- flush · 1 RTT
 -- [1] · ref:318af039
 -- [2] → 3 rows · ref:0e637132
--- [3] → 10 rows · ref:2e832259
+-- [3] → 10 rows · ref:d0bebd89
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
@@ -492,3 +488,56 @@ FROM core.species_type
 -- [9] → 4 rows
 SELECT cast(loyalty_tier_type_id AS TEXT), code
 FROM core.loyalty_tier_type
+
+-- flush · 1 RTT
+-- [1]
+BEGIN
+-- [2]
+CREATE TEMP TABLE guest (
+  guest_id BIGINT,
+  public_id UUID DEFAULT uuidv7(),
+  email TEXT,
+  first_name TEXT,
+  last_name TEXT,
+  full_name TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL,
+  species_type_id INTEGER DEFAULT 1,
+  phone_e164 TEXT,
+  country VARCHAR(2),
+  birth_date DATE,
+  loyalty_tier_type_id INTEGER DEFAULT 1,
+  peanut_points BIGINT DEFAULT 0,
+  reinforced_floor BOOLEAN DEFAULT false,
+  extra_peanuts BOOLEAN DEFAULT false,
+  mud_bath_access BOOLEAN DEFAULT false,
+  pillow TEXT,
+  marketing_opt_in BOOLEAN DEFAULT false,
+  created_at TIMESTAMPTZ DEFAULT now(),
+
+  CONSTRAINT ck__guest__length_phone_e164_0__cjfcub CHECK (length(phone_e164) > 0)
+) ON COMMIT DROP
+-- [3]
+CREATE INDEX _pgd_cix_0_2
+  ON pg_temp.guest USING gin ((lower(last_name)) gin_trgm_ops)
+-- [4] → 18 rows
+SELECT pg_class.relname, pg_attribute.attnum, pg_attribute.attname, pg_attribute.attgenerated
+FROM pg_catalog.pg_attribute
+JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
+WHERE pg_class.relpersistence = $1 AND pg_class.relname = ANY($2) AND pg_attribute.attnum > $3
+-- [5] → 10 rows
+SELECT pg_class.relname, pg_attrdef.adnum, pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
+FROM pg_catalog.pg_attrdef
+JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
+WHERE pg_class.relpersistence = $1 AND pg_class.relname = ANY($2)
+-- [6] → 1 row
+SELECT pg_class.relname, pg_constraint.conname, pg_get_constraintdef(pg_constraint.oid, $1)
+FROM pg_catalog.pg_constraint
+JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
+WHERE pg_class.relpersistence = $2 AND pg_class.relname = ANY($3)
+-- [7] → 1 row
+SELECT tbl_rel.relname AS tbl_relname, idx_rel.relname AS idx_relname, pg_index.indisunique, pg_index.indnullsnotdistinct, idx_rel.reloptions, pg_get_indexdef(pg_index.indexrelid)
+FROM pg_catalog.pg_index
+JOIN pg_catalog.pg_class AS tbl_rel ON pg_index.indrelid = tbl_rel.oid
+JOIN pg_catalog.pg_class AS idx_rel ON pg_index.indexrelid = idx_rel.oid
+WHERE tbl_rel.relpersistence = $1 AND tbl_rel.relname = ANY($2)
+-- [8]
+COMMIT

@@ -227,22 +227,13 @@ INSERT INTO pg_temp.sv_barrier (node_id)
 SELECT DISTINCT pipe_junction_id
 FROM ops.manifold
 -- [8] → 15 affected
-WITH raw_edges AS (
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
-  FROM ops.water_pipe
-  WHERE in_service
-  UNION ALL
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $1 AS served_rooms
-  FROM ops.pipe_valve
-  WHERE is_open
-)
 INSERT INTO pg_temp.sv_raw_edge (edge_seq, src_id, dst_id, served_rooms)
 WITH raw_edges AS (
   SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
   FROM ops.water_pipe
   WHERE in_service
   UNION ALL
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $2 AS served_rooms
+  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $1 AS served_rooms
   FROM ops.pipe_valve
   WHERE is_open
 )
@@ -404,6 +395,7 @@ SELECT DISTINCT inlet_pipe_junction_id
 FROM ops.pressure_reducer
 WHERE in_service AND inlet_bar >= $1
 -- [8] → 18 affected
+INSERT INTO pg_temp.sv_raw_edge (edge_seq, src_id, dst_id, served_rooms)
 WITH raw_edges AS (
   SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
   FROM ops.water_pipe
@@ -414,20 +406,6 @@ WITH raw_edges AS (
   WHERE is_open
   UNION ALL
   SELECT inlet_pipe_junction_id AS src_id, outlet_pipe_junction_id AS dst_id, $2 AS served_rooms
-  FROM ops.pressure_reducer
-  WHERE in_service
-)
-INSERT INTO pg_temp.sv_raw_edge (edge_seq, src_id, dst_id, served_rooms)
-WITH raw_edges AS (
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
-  FROM ops.water_pipe
-  WHERE in_service
-  UNION ALL
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $3 AS served_rooms
-  FROM ops.pipe_valve
-  WHERE is_open
-  UNION ALL
-  SELECT inlet_pipe_junction_id AS src_id, outlet_pipe_junction_id AS dst_id, $4 AS served_rooms
   FROM ops.pressure_reducer
   WHERE in_service
 )
@@ -645,6 +623,7 @@ SELECT DISTINCT inlet_pipe_junction_id
 FROM ops.pressure_reducer
 WHERE in_service AND inlet_bar >= $1
 -- [8] → 17 affected
+INSERT INTO pg_temp.sv_raw_edge (edge_seq, src_id, dst_id, served_rooms)
 WITH raw_edges AS (
   SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
   FROM ops.water_pipe
@@ -655,20 +634,6 @@ WITH raw_edges AS (
   WHERE is_open AND pipe_valve_id <> $2
   UNION ALL
   SELECT inlet_pipe_junction_id AS src_id, outlet_pipe_junction_id AS dst_id, $3 AS served_rooms
-  FROM ops.pressure_reducer
-  WHERE in_service
-)
-INSERT INTO pg_temp.sv_raw_edge (edge_seq, src_id, dst_id, served_rooms)
-WITH raw_edges AS (
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
-  FROM ops.water_pipe
-  WHERE in_service
-  UNION ALL
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $4 AS served_rooms
-  FROM ops.pipe_valve
-  WHERE is_open AND pipe_valve_id <> $5
-  UNION ALL
-  SELECT inlet_pipe_junction_id AS src_id, outlet_pipe_junction_id AS dst_id, $6 AS served_rooms
   FROM ops.pressure_reducer
   WHERE in_service
 )

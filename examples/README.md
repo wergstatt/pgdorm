@@ -68,6 +68,6 @@ Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` c
 | `345` | [`fts_jsonpath_and_dml.py`](./fts_jsonpath_and_dml.py) | [Queries, Joins & Hydration · Search, LATERAL & DML](../docs/story/field_notes_search_json_and_dml.md) | Field Note 6 — Full-Text Search, 1:N Include Tags, Lateral, Multi-Table DML & Deferrable FKs. |
 | `366` | [`cookbook_testing_factories_and_matchers.py`](./cookbook_testing_factories_and_matchers.py) | [Zero-Mock Testing & Factories](../docs/cookbook/testing_factories_and_matchers.md) | Cookbook: Zero-mock testing with graph-aware factories, matchers, and plan/coverage gates. |
 | `451` | [`extensions_and_jsonb.py`](./extensions_and_jsonb.py) | [Production Guides · Extensions & Typed JSONB](../docs/guide/extensions-and-jsonb.md) | Typed pgd.jsonb(), Extension Author Toolkit, TemporalForeignKey, Exclude, DualPool, |
-| `821` | [`cookbook_graph_topology_and_paths.py`](./cookbook_graph_topology_and_paths.py) | [Graph Topology & Shortest Paths](../docs/cookbook/graph-topology-and-paths.md) | Cookbook: Userland Voronoi shortest paths & barrier-cut components on tx.iterate_keyed(). |
+| `857` | [`cookbook_graph_topology_and_paths.py`](./cookbook_graph_topology_and_paths.py) | [Graph Topology & Shortest Paths](../docs/cookbook/graph-topology-and-paths.md) | Cookbook: Userland Voronoi shortest paths & barrier-cut components on tx.iterate_keyed(). |
 
 > Keep this index, ERDs, and the book in sync after edits with `uv run --no-sync python tools/sync.py`.

@@ -298,11 +298,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_inherits
-  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
-)
+WHERE pg_constraint.conparentid = $1
 
 -- flush · 1 RTT
 -- [1] · ref:8f24fb1c
@@ -339,7 +335,7 @@ SELECT migration_record_id, target_schema, version, parent_version, title, migra
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_record_id ASC
--- [3] → 10 rows · ref:2e832259
+-- [3] → 10 rows · ref:d0bebd89
 
 -- flush · 1 RTT
 -- [1] · ref:318af039

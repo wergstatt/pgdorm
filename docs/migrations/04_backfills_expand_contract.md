@@ -215,7 +215,7 @@ async def expand_backfill_enforce_contract(pool: pgd.Pool) -> None:
 
 <!-- dorm:wire mig_backfills_expand_contract -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 160 statements in 43 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 168 statements in 44 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 · 3 statements pipelined ──
@@ -238,11 +238,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_inherits
-  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
-);
+WHERE pg_constraint.conparentid = $1;
 -- → 10 rows
 
 -- ── round trip 2 · 3 statements pipelined ──
@@ -438,7 +434,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC;
 -- → 4 rows
 
--- … 119 more statements in examples/__wire__/mig_backfills_expand_contract.sql
+-- … 127 more statements in examples/__wire__/mig_backfills_expand_contract.sql
 ```
 
 </details>

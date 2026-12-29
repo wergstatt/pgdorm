@@ -339,11 +339,7 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
-WHERE NOT EXISTS (
-  SELECT 1
-  FROM pg_catalog.pg_inherits
-  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
-)
+WHERE pg_constraint.conparentid = $1
 
 -- flush · 1 RTT
 -- [1]
@@ -394,7 +390,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 12 rows · ref:2e832259
+-- [9] → 12 rows · ref:d0bebd89
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
@@ -556,7 +552,7 @@ ALTER TABLE ops.room
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 12 rows · ref:2e832259
+-- [9] → 12 rows · ref:d0bebd89
 
 -- flush · 1 RTT
 -- [1]
@@ -609,7 +605,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 12 rows · ref:2e832259
+-- [9] → 12 rows · ref:d0bebd89
 
 -- flush · 1 RTT
 -- [1]
@@ -655,12 +651,22 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 12 rows · ref:2e832259
+-- [9] → 12 rows · ref:d0bebd89
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
 -- [2] → 1 row · ref:150c491d
 -- [3] → 1 affected · ref:018b797f
+
+-- flush · 1 RTT
+-- [1] → 1 row · ref:2d1a5008
+
+-- flush · 1 RTT
+-- [1] → 1 row · ref:29e2768e
+
+-- flush · 1 RTT
+-- [1] → 1 affected · ref:36060b48
+-- [2] → 1 affected · ref:775ab41a
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:2d1a5008
@@ -684,16 +690,6 @@ ALTER TABLE ops.room
 -- [5] → 1 affected · ref:775ab41a
 -- [6]
 COMMIT
-
--- flush · 1 RTT
--- [1] → 1 row · ref:2d1a5008
-
--- flush · 1 RTT
--- [1] → 1 row · ref:29e2768e
-
--- flush · 1 RTT
--- [1] → 1 affected · ref:36060b48
--- [2] → 1 affected · ref:775ab41a
 
 -- flush · 1 RTT
 -- [1] → 2 rows · ref:aa97dff4

@@ -20,12 +20,13 @@ With `tx.iterate_keyed()`, `pgdorm` provides one general, PgBouncer-safe pure-SQ
 Every active `WaterPump` seeds `SpState` with `min_cost=0, hops=0`. Each `tx.iterate_keyed()` round relaxes all outbound pipes, open valves, and active pressure reducers simultaneously and only updates a junction when a strictly shorter path is discovered:
 
 <!-- dorm:code cookbook_graph_topology_and_paths#compute_voronoi_shortest_paths -->
-```python title="examples/cookbook_graph_topology_and_paths.py · compute_voronoi_shortest_paths" hl_lines="133 136 137 139"
+```python title="examples/cookbook_graph_topology_and_paths.py · compute_voronoi_shortest_paths" hl_lines="155 158 159 161"
 async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
     # Multi-source weighted Voronoi shortest paths from active pumps via tx.iterate_keyed().
     async with pool.transaction() as tx:
         async with tx.pipeline() as pipe:
             pipe.stage(SpEdge, [], pgd.StageOptions(analyze=False))
+            sp_edge_cols = (SpEdge.src_id, SpEdge.dst_id, SpEdge.weight)
             pipe.add(
                 pgd.insert(SpEdge).from_select(
                     pgd.select(WaterPipe)
@@ -34,7 +35,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         WaterPipe.from_pipe_junction_id,
                         WaterPipe.to_pipe_junction_id,
                         WaterPipe.length_m,
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
             pipe.add(
@@ -45,7 +47,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         WaterPipe.to_pipe_junction_id,
                         WaterPipe.from_pipe_junction_id,
                         WaterPipe.length_m,
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
             pipe.add(
@@ -56,7 +59,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         PipeValve.from_pipe_junction_id,
                         PipeValve.to_pipe_junction_id,
                         pgd.lit(1),
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
             pipe.add(
@@ -67,7 +71,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         PipeValve.to_pipe_junction_id,
                         PipeValve.from_pipe_junction_id,
                         pgd.lit(1),
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
             pipe.add(
@@ -78,7 +83,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         PressureReducer.inlet_pipe_junction_id,
                         PressureReducer.outlet_pipe_junction_id,
                         pgd.lit(2),
-                    )
+                    ),
+                    columns=sp_edge_cols,
                 )
             )
 
@@ -104,7 +110,14 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
                         cand_hops.asc(),
                         state.source_node_id.asc(),
                         state.node_id.asc(),
-                    )
+                    ),
+                    columns=(
+                        state.node_id,
+                        state.source_node_id,
+                        state.prev_node_id,
+                        state.min_cost,
+                        state.hops,
+                    ),
                 )
                 .on_conflict_do_update(
                     state.node_id,
@@ -118,14 +131,23 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
 
         sp = await tx.iterate_keyed(
             SpState,
-            seed=pgd.select(WaterPump)
-            .where(WaterPump.in_service)
-            .columns(
-                WaterPump.pipe_junction_id,
-                WaterPump.pipe_junction_id,
-                pgd.cast(pgd.lit(None), pgd.types.BigInt),
-                pgd.lit(0),
-                pgd.lit(0),
+            seed=pgd.insert(SpState).from_select(
+                pgd.select(WaterPump)
+                .where(WaterPump.in_service)
+                .columns(
+                    WaterPump.pipe_junction_id,
+                    WaterPump.pipe_junction_id,
+                    pgd.cast(pgd.lit(None), pgd.types.BigInt),
+                    pgd.lit(0),
+                    pgd.lit(0),
+                ),
+                columns=(
+                    SpState.node_id,
+                    SpState.source_node_id,
+                    SpState.prev_node_id,
+                    SpState.min_cost,
+                    SpState.hops,
+                ),
             ),
             step=relax_step,
         )
@@ -446,22 +468,13 @@ INSERT INTO pg_temp.sv_barrier (node_id)
 SELECT DISTINCT pipe_junction_id
 FROM ops.manifold;
 -- → 4 affected
-WITH raw_edges AS (
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
-  FROM ops.water_pipe
-  WHERE in_service
-  UNION ALL
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $1 AS served_rooms
-  FROM ops.pipe_valve
-  WHERE is_open
-)
 INSERT INTO pg_temp.sv_raw_edge (edge_seq, src_id, dst_id, served_rooms)
 WITH raw_edges AS (
   SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, served_rooms AS served_rooms
   FROM ops.water_pipe
   WHERE in_service
   UNION ALL
-  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $2 AS served_rooms
+  SELECT from_pipe_junction_id AS src_id, to_pipe_junction_id AS dst_id, $1 AS served_rooms
   FROM ops.pipe_valve
   WHERE is_open
 )
