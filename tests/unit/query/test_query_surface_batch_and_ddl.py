@@ -159,6 +159,20 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
     assert (
         "LIMIT $1"
         in pgd.compile(
+            pgd.select(Guest)
+            .columns(pgd.fn.count(), pgd.fn.avg(Guest.peanut_points))
+            .limit(1000)
+        ).sql
+    )
+    assert (
+        "LIMIT $2" in pgd.compile(pgd.select(Guest).where(Guest.guest_id == 1).limit(50)).sql
+    )
+    assert (
+        "LIMIT $2" in pgd.compile(pgd.select(Guest).where(Guest.email == "a@b.org").limit(10)).sql
+    )
+    assert (
+        "LIMIT $1"
+        in pgd.compile(
             pgd.select(Guest).limit(5, allow_unordered=True, reason="arbitrary sample")
         ).sql
     )
@@ -174,6 +188,7 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
         pgd.select(Booking).join(Guest).where(Booking.booking_id == 1).limit(1),
         pgd.with_(g_cte, query=pgd.select(g_cte).columns(g_cte[Guest.guest_id]).limit(1)),
         pgd.select(Guest).columns(Guest.country, pgd.fn.count()).group_by(Guest.country).limit(1),
+        pgd.select(Guest).columns(Guest.country, pgd.fn.count()).group_by(Guest.country).limit(100),
         pgd.union_all(
             pgd.select(Guest).columns(Guest.guest_id),
             pgd.select(Room).columns(Room.room_id),

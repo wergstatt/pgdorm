@@ -153,7 +153,7 @@ def validate_unordered_limit(sel: Select[object], *, exists_mode: bool = False) 
         or sel.source is None
     ):
         return
-    if sel.limit_val == 1 and (_has_proven_unique_predicate(sel) or _is_single_row_aggregate(sel)):
+    if _has_proven_unique_predicate(sel) or _is_single_row_aggregate(sel):
         return
     raise QueryBuildError(
         "LIMIT without ORDER BY produces non-deterministic row order in PostgreSQL; "
