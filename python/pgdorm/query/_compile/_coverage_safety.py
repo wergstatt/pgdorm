@@ -13,7 +13,6 @@ from pgdorm.model import (
     InSubqueryNode,
     OrderSpec,
     SubqueryNode,
-    WindowNode,
     deceptive_stable_builtins,
     is_session_mutating_builtin,
     lookup_builtin_func,
@@ -103,23 +102,6 @@ def _as_node(obj: object) -> ExprNode | None:
     return None
 
 
-def _order_spec_nodes(specs: Sequence[object]) -> tuple[ExprNode, ...]:
-    out: list[ExprNode] = []
-    for item in specs:
-        if isinstance(item, OrderSpec) and (node := _as_node(item.expr)) is not None:
-            out.append(node)
-    return tuple(out)
-
-
-def _expr_children(node: ExprNode) -> tuple[ExprNode, ...]:
-    base = node.children()
-    if isinstance(node, WindowNode) and node.order_by:
-        return (*base, *_order_spec_nodes(node.order_by))
-    if isinstance(node, FuncNode) and (node.order_by or node.within_group):
-        return (*base, *_order_spec_nodes((*node.order_by, *node.within_group)))
-    return base
-
-
 def _check_expr(obj: object, safe_functions: frozenset[str], seen_ctes: set[int]) -> str | None:
     node = _as_node(obj)
     if node is None:
@@ -135,7 +117,7 @@ def _check_expr(obj: object, safe_functions: frozenset[str], seen_ctes: set[int]
         sub_reason = _check_stmt(node.payload, safe_functions, seen_ctes)
         if sub_reason is not None:
             return sub_reason
-    for child in _expr_children(node):
+    for child in node.children():
         reason = _check_expr(child, safe_functions, seen_ctes)
         if reason is not None:
             return reason

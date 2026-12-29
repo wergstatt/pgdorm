@@ -7,6 +7,7 @@ import pytest
 import pgdorm as pgd
 from pgdorm.model import (
     ExprNode,
+    OrderSpec,
     cast,
     coalesce,
     extract,
@@ -305,6 +306,118 @@ def test_expr_node_polymorphism_children_map_children_and_pg_type_exhaustive() -
     assert ast_m.ExprNode().children() == ()
     assert ast_m.ExprNode().map_children(lambda _c: rep) == ast_m.ExprNode()
     assert ast_m.ExprNode().node_pg_type() is None
+
+
+def _collect_field_expr_nodes(val: object, out: list[ExprNode]) -> None:
+    if isinstance(val, ExprNode):
+        out.append(val)
+    elif isinstance(val, OrderSpec):
+        out.append(val.expr.to_expr_node())
+    elif isinstance(val, tuple):
+        for item in val:
+            _collect_field_expr_nodes(item, out)
+
+
+@pytest.mark.unit
+def test_expr_node_children_matches_all_dataclass_fields_and_walkers() -> None:
+    """Compare `children()`/`map_children()` with dataclass fields for every ExprNode subclass."""
+    import dataclasses
+    import importlib
+
+    ast_m = importlib.import_module("pgdorm.model._expr._ast")
+    cov_expr = importlib.import_module("pgdorm.query._compile._coverage_expr")
+    cov_safety = importlib.import_module("pgdorm.query._compile._coverage_safety")
+
+    c1 = ast_m.ColNode(table="t", name="a")
+    c2 = ast_m.ColNode(table="t", name="b")
+    c3 = ast_m.ColNode(table="t", name="c")
+    c4 = ast_m.ColNode(table="t", name="d")
+    rep = ast_m.ColNode(table="t", name="rewritten")
+    os1 = ast_m.OrderSpec(expr=c3, descending=True)
+    os2 = ast_m.OrderSpec(expr=c4, nulls_last=True)
+
+    full_samples: dict[type[ExprNode], ExprNode] = {
+        ast_m.ColNode: c1,
+        ast_m.LitNode: ast_m.LitNode(value=1, pg_type="int4"),
+        ast_m.ParamNode: ast_m.ParamNode(name="p", pg_type="int4"),
+        ast_m.UnaryOpNode: ast_m.UnaryOpNode(op="-", operand=c1),
+        ast_m.BinaryOpNode: ast_m.BinaryOpNode(op="+", left=c1, right=c2),
+        ast_m.BoolCombineNode: ast_m.BoolCombineNode(op="AND", items=(c1, c2)),
+        ast_m.CompareNode: ast_m.CompareNode(op="=", left=c1, right=c2),
+        ast_m.InAnyNode: ast_m.InAnyNode(left=c1, right=c2),
+        ast_m.BetweenNode: ast_m.BetweenNode(expr=c1, low=c2, high=c3),
+        ast_m.LikeNode: ast_m.LikeNode(expr=c1, pattern=c2, escape=c3),
+        ast_m.IsNullNode: ast_m.IsNullNode(expr=c1),
+        ast_m.IsBoolNode: ast_m.IsBoolNode(expr=c1, value=True),
+        ast_m.IsDistinctNode: ast_m.IsDistinctNode(left=c1, right=c2),
+        ast_m.FuncNode: ast_m.FuncNode(
+            name="f",
+            args=(c1,),
+            named_args=(("k", c2),),
+            order_by=(os1,),
+            within_group=(os2,),
+        ),
+        ast_m.SubscriptNode: ast_m.SubscriptNode(expr=c1, index=c2, upper=c3, is_slice=True),
+        ast_m.FilterNode: ast_m.FilterNode(agg=c1, predicate=c2),
+        ast_m.WindowNode: ast_m.WindowNode(expr=c1, partition_by=(c2,), order_by=(os1,)),
+        ast_m.CastNode: ast_m.CastNode(expr=c1, pg_type="text"),
+        ast_m.ExtractNode: ast_m.ExtractNode(field=pgd.enums.ExtractField.YEAR, expr=c1),
+        ast_m.CaseNode: ast_m.CaseNode(whens=((c1, c2),), else_expr=c3),
+        ast_m.TupleNode: ast_m.TupleNode(items=(c1, c2)),
+        ast_m.CollateNode: ast_m.CollateNode(expr=c1, collation="C"),
+        ast_m.AtTimeZoneNode: ast_m.AtTimeZoneNode(expr=c1, tz=c2),
+        ast_m.ExcludedNode: ast_m.ExcludedNode(name="a"),
+        ast_m.OldNewNode: ast_m.OldNewNode(qualifier="NEW", name="a"),
+        ast_m.CurrvalNode: ast_m.CurrvalNode(schema=None, table="t", column="id"),
+        ast_m.SubqueryNode: ast_m.SubqueryNode(payload=None),
+        ast_m.ExistsNode: ast_m.ExistsNode(payload=None),
+        ast_m.InSubqueryNode: ast_m.InSubqueryNode(left=c1, payload=None),
+    }
+    concrete = {c for c in _all_subclasses(ExprNode) if c.__module__ == ast_m.__name__}
+    assert set(full_samples) == concrete
+
+    for cls, node in full_samples.items():
+        field_nodes: list[ExprNode] = []
+        for f in dataclasses.fields(cls):
+            _collect_field_expr_nodes(getattr(node, f.name), field_nodes)
+        assert list(node.children()) == field_nodes, f"{cls.__name__}.children() omitted a field"
+        rewritten = node.map_children(lambda _c: rep)
+        rewritten_nodes: list[ExprNode] = []
+        for f in dataclasses.fields(cls):
+            _collect_field_expr_nodes(getattr(rewritten, f.name), rewritten_nodes)
+        assert rewritten_nodes == [rep] * len(field_nodes)
+
+    # FuncNode.order_by, FuncNode.within_group, and WindowNode.order_by are visible to all walkers.
+    nextval_expr = pgd.func("nextval", "seq_x", returns=int)
+    agg_with_ob = pgd.fn.array_agg(DoorEvent.door_event_id, order_by=[nextval_expr.asc()])
+    assert any(
+        isinstance(ch, ast_m.FuncNode) and ch.name == "nextval"
+        for ch in agg_with_ob.to_expr_node().children()
+    )
+    assert (
+        cov_safety.check_probe_safety(pgd.select(DoorEvent).columns(agg_with_ob))
+        == "volatile_function:nextval"
+    )
+
+    sub_q = (
+        pgd.select(DoorEvent)
+        .columns(DoorEvent.door_event_id)
+        .limit(1, allow_unordered=True, reason="test")
+    )
+    sub_expr = pgd.subquery(sub_q)
+    win_with_subq = pgd.fn.row_number().over(order_by=sub_expr.asc())
+    found_subqs: list[ExprNode] = []
+    cov_expr.collect_subquery_nodes(win_with_subq.to_expr_node(), found_subqs)
+    assert len(found_subqs) == 1
+
+    win_ob = pgd.fn.row_number().over(order_by=DoorEvent.door_event_id.asc()).asc()
+    agg_with_win_ob = pgd.fn.array_agg(DoorEvent.door_event_id, order_by=[win_ob])
+    assert cov_expr.contains_aggregate_or_window(agg_with_win_ob.to_expr_node()) == (True, True)
+
+    subst = cov_expr.substitute_col_exprs(full_samples[ast_m.FuncNode], {"c": rep, "d": rep})
+    assert isinstance(subst, ast_m.FuncNode)
+    assert subst.order_by[0].expr == rep
+    assert subst.within_group[0].expr == rep
 
 
 @pytest.mark.unit

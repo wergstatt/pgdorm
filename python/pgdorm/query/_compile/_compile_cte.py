@@ -15,7 +15,6 @@ from pgdorm.model import (
     ExistsNode,
     ExprBase,
     ExprNode,
-    FuncNode,
     InSubqueryNode,
     LitNode,
     NamedExpr,
@@ -29,7 +28,6 @@ from pgdorm.model import (
     TableAlias,
     TypeTableAlias,
     UntypedParamRef,
-    WindowNode,
 )
 from pgdorm.query._ast import (
     AsofJoinSpec,
@@ -304,31 +302,12 @@ _CTE_SCAN_DISPATCH: dict[type[object], Callable[..., bool]] = {
 }
 
 
-def _push_func_node(node: FuncNode, stack: list[object]) -> None:
-    if node.args:
-        stack.extend(node.args)
-    for _, val in node.named_args:
-        stack.append(val)
-    if node.order_by:
-        stack.extend(node.order_by)
-    if node.within_group:
-        stack.extend(node.within_group)
-
-
 def _push_expr_node(node: ExprNode, stack: list[object]) -> None:
     if isinstance(node, (ExistsNode, SubqueryNode)):
         stack.append(node.payload)
     elif isinstance(node, InSubqueryNode):
         stack.append(node.left)
         stack.append(node.payload)
-    elif isinstance(node, FuncNode):
-        _push_func_node(node, stack)
-    elif isinstance(node, WindowNode):
-        stack.append(node.expr)
-        if node.partition_by:
-            stack.extend(node.partition_by)
-        if node.order_by:
-            stack.extend(node.order_by)
     else:
         stack.extend(node.children())
 

@@ -419,7 +419,7 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
     unsafe_ord = pgd.func("my_volatile_fn", Guest.guest_id).asc()
     assert (
         safety_m._check_expr(
-            ast_m.WindowNode(expr=c_id, order_by=cast(Any, (unsafe_ord, "not_spec"))),
+            ast_m.WindowNode(expr=c_id, order_by=(unsafe_ord,)),
             frozenset(),
             set(),
         )
