@@ -349,9 +349,9 @@ def _append_distinct_tail(
         rev = sel.seek_spec is not None and sel.seek_spec.before and sel.limit_val is not None
         tail_lines.append(f"ORDER BY {render_order_clause(writer, order_sel, reverse_order=rev)}")
     if sel.limit_val is not None:
-        tail_lines.append(f"LIMIT {writer.bind_value(sel.limit_val, 'int8')}")
+        tail_lines.append(f"LIMIT {writer.bind_limit_or_offset(sel.limit_val, label='limit()')}")
     if sel.offset_val is not None:
-        tail_lines.append(f"OFFSET {writer.bind_value(sel.offset_val, 'int8')}")
+        tail_lines.append(f"OFFSET {writer.bind_limit_or_offset(sel.offset_val, label='offset()')}")
 
 
 def build_distinct_lateral_sql(

@@ -31,6 +31,7 @@ from pgdorm.query._ast._insert_helpers import (
     normalize_conflict_targets,
     validate_by_name_source_obj,
     validate_from_select_cols,
+    validate_from_select_sti_disc,
     validate_homogeneous_supplied_sets,
     validate_insert_many_rows,
     validate_insert_values_args,
@@ -304,6 +305,7 @@ class Insert[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
             col_names = validate_from_select_cols(self.table, columns)
         else:
             col_names = infer_from_select_cols(self.table, query)
+        validate_from_select_sti_disc(self.table, col_names, query)
         return InsertFromSelect(
             table=self.table,
             from_select_query=query,

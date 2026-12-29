@@ -165,7 +165,7 @@ def validate_unordered_limit(sel: Select[object], *, exists_mode: bool = False) 
     if (
         exists_mode
         or sel.limit_val is None
-        or sel.limit_val == 0
+        or (isinstance(sel.limit_val, int) and sel.limit_val == 0)
         or sel.order_by_specs
         or sel.row_lock is not None
         or sel.limit_unordered_reason is not None
@@ -508,9 +508,9 @@ def _append_tail_clauses(
     if sel.order_by_specs and emit_order_by and not exists_mode:
         lines.append(f"ORDER BY {render_order_clause(writer, sel, reverse_order=reverse_order)}")
     if sel.limit_val is not None:
-        lines.append(f"LIMIT {writer.bind_value(sel.limit_val, 'int8')}")
+        lines.append(f"LIMIT {writer.bind_limit_or_offset(sel.limit_val, label='limit()')}")
     if sel.offset_val is not None:
-        lines.append(f"OFFSET {writer.bind_value(sel.offset_val, 'int8')}")
+        lines.append(f"OFFSET {writer.bind_limit_or_offset(sel.offset_val, label='offset()')}")
     if sel.row_lock is not None:
         lines.append(_render_row_lock(sel.row_lock))
 

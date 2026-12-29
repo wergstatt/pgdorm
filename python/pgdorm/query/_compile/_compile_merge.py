@@ -26,6 +26,7 @@ from pgdorm.query._compile._compile_unnest import (
 from pgdorm.query._compile._row_extract import (
     apply_col_decorator,
     extract_row_dict,
+    get_table_extract_meta,
     updated_at_stamp_col,
 )
 from pgdorm.query._compile._sql_fmt import format_set_clause
@@ -216,6 +217,7 @@ def _render_merge_update_arm(
             if (
                 col.generated is not None
                 or col.immutable
+                or col.is_discriminator
                 or col.is_created_at
                 or col.is_updated_at
                 or col.identity
@@ -252,17 +254,21 @@ def _render_merge_insert_arm(
     head_kw: str,
 ) -> str:
     t_cols = mrg.table.__pg_meta__.columns
+    meta = get_table_extract_meta(mrg.table)
+    disc_col = meta.disc_col if meta.disc_val is not None else None
     excl = set(clause.exclude)
     assign_map: dict[str, object] = {}
     if clause.by_name:
         for sc in source_cols:
-            if sc in excl or sc not in t_cols:
+            if sc in excl or sc not in t_cols or sc == disc_col:
                 continue
             col = t_cols[sc]
             if col.generated is not None or col.is_created_at or col.is_updated_at or col.identity:
                 continue
             assign_map[sc] = ("__src_col__", sc)
     assign_map.update(clause.assignments)
+    if disc_col is not None and disc_col not in assign_map:
+        assign_map[disc_col] = meta.disc_val
     cols_sql = ", ".join(quote_ident(k) for k in assign_map)
     vals_sql = ", ".join(
         _render_merge_rhs(writer, mrg, t_cols[k], v, for_source=True) for k, v in assign_map.items()

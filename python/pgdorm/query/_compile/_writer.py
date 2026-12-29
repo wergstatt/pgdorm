@@ -33,7 +33,12 @@ from pgdorm.model import (
     unwrap_expr_node,
 )
 from pgdorm.query._ast import Executable
-from pgdorm.query._clauses import qual_ident, quote_ident, raise_value_error
+from pgdorm.query._clauses import (
+    qual_ident,
+    quote_ident,
+    raise_value_error,
+    validate_non_negative_bigint,
+)
 from pgdorm.query._compile._bind import coerce_bind_value
 
 type StmtRenderer = Callable[[SqlWriter, Executable[object], bool], str]
@@ -437,3 +442,26 @@ class SqlWriter(ExprRenderCtx):
     def write_order_spec(self, spec: OrderSpec, *, use_cache: bool = False) -> str:
         """Render an `OrderSpec` (`expr ASC|DESC [NULLS FIRST|LAST]`)."""
         return format_order_spec(self, spec, use_cache=use_cache)
+
+    def bind_limit_or_offset(self, val: object, *, label: str) -> str:
+        """Render an integer or prepared `ParamRef` for `LIMIT` / `OFFSET`."""
+        if isinstance(val, int):
+            return self.bind_value(val, "int8")
+        if isinstance(val, ParamRefBase):
+            fn = _bind_limit_bigint if label == "limit()" else _bind_offset_bigint
+            return self.emit_param(
+                ParamNode(
+                    name=val.name,
+                    pg_type="int8",
+                    binder=SlotBinder(fn=fn, reject_none=True),
+                )
+            )
+        raise QueryBuildError(f"{label} requires a non-negative integer or param, got {val!r}")
+
+
+def _bind_limit_bigint(value: object) -> int:
+    return validate_non_negative_bigint(value, label="limit()")
+
+
+def _bind_offset_bigint(value: object) -> int:
+    return validate_non_negative_bigint(value, label="offset()")

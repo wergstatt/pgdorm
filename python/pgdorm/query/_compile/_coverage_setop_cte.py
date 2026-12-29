@@ -80,10 +80,11 @@ def _emit_union_probes(
     )
     right_cond = (
         render_sql_template(
-            t"(SELECT count(*) FROM ({Sql(left_ind)}) AS _cov_lc) < {Sql(str(stmt.limit_val))} "
+            t"(SELECT count(*) FROM ({Sql(left_ind)}) AS _cov_lc) < "
+            t"{Sql(writer.bind_limit_or_offset(stmt.limit_val, label='limit()'))} "
             t"AND {Sql(right_exists)}"
         )
-        if short_circuit
+        if short_circuit and stmt.limit_val is not None
         else right_exists
     )
     emit_decision_cte(

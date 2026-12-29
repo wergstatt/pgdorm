@@ -67,6 +67,7 @@ class SlotBinder:
     elementwise: bool = False
     is_array: bool = False
     is_jsonb: bool = False
+    reject_none: bool = False
     pg_type: str | None = None
 
     def __post_init__(self) -> None:
@@ -82,6 +83,8 @@ class SlotBinder:
 
     def bind(self, value: object) -> object:
         if value is None:
+            if self.reject_none and self.fn is not None:
+                return self.fn(None)
             return None
         fn = self.fn
         if fn is None:

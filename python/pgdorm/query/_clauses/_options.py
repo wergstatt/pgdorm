@@ -19,15 +19,19 @@ from pgdorm.model import (
     ColBase,
     NamedExpr,
     NamedExprBase,
+    ParamRef,
     QueryBuildError,
+    UntypedParamRef,
     WindowFrame,
 )
 
 type _IntFrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 type FrameBound = FrameBoundKind | tuple[int | float | Decimal | timedelta, FrameOffsetDir]
 type ClauseCol = ColBase | NamedExprBase | str
+type LimitArg = int | ParamRef[int] | UntypedParamRef
 
 _BIGINT_MAX = (1 << 63) - 1
+_INT_PARAM_PG_TYPES = frozenset({"int2", "int4", "int8"})
 
 
 def rows_between(start: _IntFrameBound, end: _IntFrameBound | None = None) -> WindowFrame:
@@ -169,16 +173,33 @@ def validate_reason(reason: object, *, exc_type: type[Exception]) -> str:
     return reason.strip()
 
 
+def _validate_count_or_param(count: object, *, label: str) -> LimitArg:
+    if isinstance(count, ParamRef):
+        if count.pg_type not in _INT_PARAM_PG_TYPES:
+            raise QueryBuildError(
+                f"{label} parameter {count.name!r} must have an integer type, got {count.pg_type!r}"
+            )
+        return count
+    if isinstance(count, UntypedParamRef):
+        return count
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise QueryBuildError(f"{label} requires a non-negative integer, got {count!r}")
+    return validate_non_negative_bigint(count, label=label)
+
+
+def validate_offset_arg(count: object) -> LimitArg:
+    """Validate `.offset(count)` argument (non-negative int or integer param)."""
+    return _validate_count_or_param(count, label="offset()")
+
+
 def validate_limit_args(
     count: object,
     *,
     allow_unordered: bool = False,
     reason: str | None = None,
-) -> tuple[int, str | None]:
+) -> tuple[LimitArg, str | None]:
     """Validate `.limit(count, *, allow_unordered=False, reason=None)` arguments."""
-    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-        raise QueryBuildError(f"limit() requires a non-negative integer, got {count!r}")
-    lim = validate_non_negative_bigint(count, label="limit()")
+    lim = _validate_count_or_param(count, label="limit()")
     if not isinstance(allow_unordered, bool):
         raise QueryBuildError(
             f"limit(allow_unordered=...) must be a bool, got {type(allow_unordered).__name__}"

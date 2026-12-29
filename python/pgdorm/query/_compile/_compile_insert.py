@@ -125,12 +125,27 @@ def compile_insert_body(
     tbl_sql = writer.format_table_ref(ins.table)
     t_cols = ins.table.__pg_meta__.columns
     if ins.from_select_query is not None:
-        cols_s = ", ".join(quote_ident(c) for c in ins.from_select_cols)
+        meta = get_table_extract_meta(ins.table)
+        inject_disc = (
+            meta.disc_col is not None
+            and meta.disc_val is not None
+            and meta.disc_col not in ins.from_select_cols
+        )
+        target_cols = (
+            (*ins.from_select_cols, meta.disc_col)
+            if inject_disc and meta.disc_col is not None
+            else ins.from_select_cols
+        )
+        cols_s = ", ".join(quote_ident(c) for c in target_cols)
         with writer.scope(table_scope=None):
             sub_sql = render_any_stmt(writer, ins.from_select_query, False)
-        oc_sql = _render_on_conflict(
-            writer, ins.table, ins.on_conflict, supplied_cols=ins.from_select_cols
-        )
+        if inject_disc and meta.disc_col is not None:
+            disc_ph = bind_cell(writer, ins.table, t_cols[meta.disc_col], meta.disc_val)
+            src_aliases = tuple(f"_c{i}" for i in range(len(ins.from_select_cols)))
+            sel_items = ", ".join([*(f"_pgd_src.{a}" for a in src_aliases), disc_ph])
+            alias_cols = ", ".join(src_aliases)
+            sub_sql = f"SELECT {sel_items}\nFROM (\n{sub_sql}\n) AS _pgd_src({alias_cols})"
+        oc_sql = _render_on_conflict(writer, ins.table, ins.on_conflict, supplied_cols=target_cols)
         return f"INSERT INTO {tbl_sql} ({cols_s})\n{sub_sql}{oc_sql}"
     if not ins.has_values:
         return _compile_insert_no_values(writer, ins.table, tbl_sql, ins.on_conflict)

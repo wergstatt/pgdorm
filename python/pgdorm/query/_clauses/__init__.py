@@ -83,6 +83,7 @@ from pgdorm.query._clauses._into_targets import wrap_flat_into_target as wrap_fl
 from pgdorm.query._clauses._into_targets import wrap_nested_into_target as wrap_nested_into_target
 from pgdorm.query._clauses._options import CycleClause as CycleClause
 from pgdorm.query._clauses._options import FrameBound as FrameBound
+from pgdorm.query._clauses._options import LimitArg as LimitArg
 from pgdorm.query._clauses._options import RowLock as RowLock
 from pgdorm.query._clauses._options import SearchClause as SearchClause
 from pgdorm.query._clauses._options import StageOptions as StageOptions
@@ -94,6 +95,7 @@ from pgdorm.query._clauses._options import validate_limit_args as validate_limit
 from pgdorm.query._clauses._options import (
     validate_non_negative_bigint as validate_non_negative_bigint,
 )
+from pgdorm.query._clauses._options import validate_offset_arg as validate_offset_arg
 from pgdorm.query._clauses._options import validate_reason as validate_reason
 from pgdorm.query._clauses._options import validate_timeout_ms as validate_timeout_ms
 from pgdorm.query._clauses._pydantic import (

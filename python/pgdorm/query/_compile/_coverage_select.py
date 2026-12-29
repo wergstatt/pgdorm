@@ -243,8 +243,16 @@ def emit_bounded_stage6(
         return
     dist_prefix, inner_cols, ob_sql = _stage6_clauses(stmt, writer, items)
     w_sql = f"\n    WHERE {writer.render_expr(where_node)}" if where_node is not None else ""
-    lim_sql = f"\n    LIMIT {stmt.limit_val}" if stmt.limit_val is not None else ""
-    off_sql = f"\n    OFFSET {stmt.offset_val}" if stmt.offset_val is not None else ""
+    lim_sql = (
+        f"\n    LIMIT {writer.bind_limit_or_offset(stmt.limit_val, label='limit()')}"
+        if stmt.limit_val is not None
+        else ""
+    )
+    off_sql = (
+        f"\n    OFFSET {writer.bind_limit_or_offset(stmt.offset_val, label='offset()')}"
+        if stmt.offset_val is not None
+        else ""
+    )
     sub_sql = render_sql_template(
         t"    SELECT {Sql(dist_prefix)}{Sql(inner_cols)}\n"
         t"    FROM {Sql(base_from)}{Sql(w_sql)}{Sql(ob_sql)}{Sql(lim_sql)}{Sql(off_sql)}"
@@ -263,7 +271,11 @@ def emit_strict_select_outcomes(
     """Emit strict-profile LIMIT truncation and DISTINCT deduplication probes."""
     where_expr = writer.render_expr(where_node) if where_node is not None else None
     if stmt.limit_val is not None:
-        frag = f"LIMIT {stmt.limit_val}"
+        lim_tok = writer.bind_limit_or_offset(stmt.limit_val, label="limit()")
+        lim_lbl = (
+            str(stmt.limit_val) if isinstance(stmt.limit_val, int) else f":{stmt.limit_val.name}"
+        )
+        frag = f"LIMIT {lim_lbl}"
         emit_decision_cte(
             state,
             parts,
@@ -272,12 +284,12 @@ def emit_strict_select_outcomes(
             outcomes=(
                 Outcome(
                     name="truncated",
-                    sql=f"count(*) > {stmt.limit_val}",
+                    sql=f"count(*) > {lim_tok}",
                     description=f"{frag} truncated results",
                 ),
                 Outcome(
                     name="not_truncated",
-                    sql=f"count(*) <= {stmt.limit_val}",
+                    sql=f"count(*) <= {lim_tok}",
                     description=f"{frag} returned all rows",
                 ),
             ),

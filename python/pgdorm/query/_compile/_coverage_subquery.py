@@ -126,9 +126,15 @@ def _emit_bounded_corr_proj(
         if sub_stmt.order_by_specs
         else ""
     )
-    lim_clause = f"\n        LIMIT {sub_stmt.limit_val}" if sub_stmt.limit_val is not None else ""
+    lim_clause = (
+        f"\n        LIMIT {writer.bind_limit_or_offset(sub_stmt.limit_val, label='limit()')}"
+        if sub_stmt.limit_val is not None
+        else ""
+    )
     off_clause = (
-        f"\n        OFFSET {sub_stmt.offset_val}" if sub_stmt.offset_val is not None else ""
+        f"\n        OFFSET {writer.bind_limit_or_offset(sub_stmt.offset_val, label='offset()')}"
+        if sub_stmt.offset_val is not None
+        else ""
     )
     inner_sel = [f"({it.bool_sql}) AS _b{i}" for i, it in enumerate(proj_items)]
     mid_aggs = [

@@ -53,10 +53,11 @@ from pgdorm.query._ast._sources import (
 )
 from pgdorm.query._clauses import (
     CycleClause,
+    LimitArg,
     SearchClause,
     validate_into_model_cls,
     validate_limit_args,
-    validate_non_negative_bigint,
+    validate_offset_arg,
     validate_reason,
     wrap_flat_into_target,
 )
@@ -295,9 +296,9 @@ class SetOp(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     left: ReadQuery[object]
     right: ReadQuery[object]
     order_by_specs: tuple[OrderSpec, ...] = ()
-    limit_val: int | None = None
+    limit_val: LimitArg | None = None
     limit_unordered_reason: str | None = None
-    offset_val: int | None = None
+    offset_val: LimitArg | None = None
     offset_reason: str | None = None
     into_target: object | None = None
     op_tag: str | None = None
@@ -351,7 +352,7 @@ class SetOp(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
 
     def limit(
         self,
-        count: int,
+        count: LimitArg,
         *,
         allow_unordered: bool = False,
         reason: str | None = None,
@@ -361,10 +362,8 @@ class SetOp(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
         )
         return replace(self, limit_val=lim, limit_unordered_reason=unordered_reason)
 
-    def offset(self, count: int, *, reason: str | None = None) -> SetOp[_T_co]:
-        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-            raise QueryBuildError(f"offset() requires a non-negative integer, got {count!r}")
-        off = validate_non_negative_bigint(count, label="offset()")
+    def offset(self, count: LimitArg, *, reason: str | None = None) -> SetOp[_T_co]:
+        off = validate_offset_arg(count)
         clean = validate_reason(reason, exc_type=QueryBuildError) if reason is not None else None
         return replace(self, offset_val=off, offset_reason=clean)
 

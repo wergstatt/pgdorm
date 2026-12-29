@@ -12,6 +12,7 @@ from pgdorm.model import (
     ColNode,
     ExprBase,
     ExprNode,
+    LitNode,
     NamedExpr,
     NamedExprBase,
     PgType,
@@ -22,7 +23,12 @@ from pgdorm.model import (
     UnsetType,
     coerce_bool_predicate,
 )
-from pgdorm.query._ast._dml import _check_assign_column, _check_writable_table, _normalize_exclude
+from pgdorm.query._ast._dml import (
+    _check_assign_column,
+    _check_not_sti_root,
+    _check_writable_table,
+    _normalize_exclude,
+)
 from pgdorm.query._ast._returning import _ReturningMixin
 from pgdorm.query._ast._setop_cte import infer_projected_cols
 from pgdorm.query._ast._sources import (
@@ -284,6 +290,7 @@ def check_merge_update_not_empty(
         and c not in on_set
         and c not in excl_set
         and not t_cols[c].immutable
+        and not t_cols[c].is_discriminator
         and not t_cols[c].identity
         and t_cols[c].generated is None
         and not t_cols[c].is_created_at
@@ -291,6 +298,47 @@ def check_merge_update_not_empty(
     ]
     if not matched:
         raise QueryBuildError("Merge.when_matched_update(by_name=True) matched 0 columns")
+
+
+def _sti_disc_info(table: type[Table]) -> tuple[str, object] | None:
+    meta = table.__pg_meta__
+    inh = meta.inheritance
+    if inh is None or inh.discriminator_col is None or meta.variant is None:
+        return None
+    return inh.discriminator_col, meta.variant
+
+
+def _is_matching_disc_value(val: object, expected: object) -> bool:
+    if isinstance(val, AliasedExpr):
+        val = val.inner
+    if isinstance(val, ExprBase):
+        node = val.to_expr_node()
+        return isinstance(node, LitNode) and node.value == expected
+    if isinstance(val, ExprNode):
+        return isinstance(val, LitNode) and val.value == expected
+    return val == expected
+
+
+def _validate_sti_disc_assignments(
+    table: type[Table],
+    pairs: tuple[tuple[str, object], ...],
+    *,
+    context: str,
+) -> None:
+    meta = table.__pg_meta__
+    inh = meta.inheritance
+    if inh is None or inh.discriminator_col is None:
+        return
+    disc_col = inh.discriminator_col
+    for k, v in pairs:
+        if k != disc_col:
+            continue
+        if meta.variant is None or not _is_matching_disc_value(v, meta.variant):
+            raise QueryBuildError(
+                f"{context} cannot assign a different value to STI discriminator column "
+                f"{disc_col!r} on {table.__name__}"
+                + (f" (expected {meta.variant!r})" if meta.variant is not None else "")
+            )
 
 
 def check_merge_insert_required(
@@ -301,6 +349,9 @@ def check_merge_insert_required(
 ) -> None:
     t_cols = table.__pg_meta__.columns
     provided = (set(src_names) - set(excl)) | {k for k, _ in pairs}
+    disc_info = _sti_disc_info(table)
+    if disc_info is not None:
+        provided.add(disc_info[0])
     missing = [
         c
         for c, col in t_cols.items()
@@ -528,6 +579,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         pairs = self._validate_clause_assignments(
             assigns, kwargs, context="Merge.when_matched_update", is_insert=False
         )
+        _validate_sti_disc_assignments(self.table, pairs, context="Merge.when_matched_update")
         if by_name:
             src_names = self._source_col_names(exclude=excl)
             if not self.on_pairs and not self.on_never_flag and self.on_pred is None:
@@ -594,10 +646,12 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         where: BoolPredicate | None = None,
         **kwargs: ColBase | ExprBase | UnsetType,
     ) -> Merge[T, S]:
+        _check_not_sti_root(self.table, op="MERGE")
         excl = _normalize_exclude(exclude, by_name=by_name)
         pairs = self._validate_clause_assignments(
             assigns, kwargs, context="Merge.when_not_matched_insert", is_insert=True
         )
+        _validate_sti_disc_assignments(self.table, pairs, context="Merge.when_not_matched_insert")
         if by_name:
             src_names = self._source_col_names(exclude=excl)
             check_merge_insert_required(self.table, src_names, excl, pairs)
@@ -647,6 +701,9 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
             context="Merge.when_not_matched_by_source_update",
             is_insert=False,
             forbid_source=True,
+        )
+        _validate_sti_disc_assignments(
+            self.table, pairs, context="Merge.when_not_matched_by_source_update"
         )
         if not pairs:
             raise QueryBuildError(

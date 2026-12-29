@@ -7,12 +7,14 @@ from dataclasses import dataclass
 from pgdorm._compat import HasModelFieldsProto, NamedTupleProto
 from pgdorm.enums import RowLockMode
 from pgdorm.model import (
+    AliasedExpr,
     Assign,
     BoolPredicate,
     ColBase,
     ColNode,
     Create,
     ExprBase,
+    LitNode,
     ParamRef,
     PgType,
     QueryBuildError,
@@ -23,7 +25,7 @@ from pgdorm.model import (
 )
 from pgdorm.query._ast._dml import _check_assign_column, _normalize_exclude
 from pgdorm.query._ast._setop_cte import raw_projected_entries
-from pgdorm.query._ast._sources import ReadQuery, _pg_types_compatible
+from pgdorm.query._ast._sources import ReadQuery, _pg_types_compatible, as_select_like
 from pgdorm.query._clauses import UnsafeDmlError, excluded
 
 
@@ -204,7 +206,7 @@ def validate_from_select_cols(table: type[Table], columns: Sequence[ColBase]) ->
     seen: set[str] = set()
     col_names: list[str] = []
     for c in columns:
-        if not isinstance(c, ColBase) or c.owner is not table:
+        if not isinstance(c, ColBase) or c.owner is None or not issubclass(table, c.owner):
             raise QueryBuildError(f"Column {c!r} does not belong to {table.__name__}")
         if c.generated is not None:
             raise QueryBuildError(
@@ -253,6 +255,34 @@ def infer_from_select_cols(table: type[Table], query: ReadQuery[object]) -> tupl
         seen.add(cname)
         col_names.append(cname)
     return tuple(col_names)
+
+
+def validate_from_select_sti_disc(
+    table: type[Table], col_names: tuple[str, ...], query: ReadQuery[object]
+) -> None:
+    """Reject non-matching STI discriminator projections in `Insert.from_select()`."""
+    meta = table.__pg_meta__
+    inh = meta.inheritance
+    if inh is None or inh.discriminator_col is None or meta.variant is None:
+        return
+    disc_col = inh.discriminator_col
+    if disc_col not in col_names:
+        return
+    idx = col_names.index(disc_col)
+    sel = as_select_like(query)
+    if sel is not None and sel.explicit_columns and idx < len(sel.explicit_columns):
+        proj = sel.explicit_columns[idx]
+        if isinstance(proj, AliasedExpr):
+            proj = proj.inner
+        if isinstance(proj, ExprBase):
+            node = proj.to_expr_node()
+            if isinstance(node, LitNode) and node.value == meta.variant:
+                return
+    raise QueryBuildError(
+        f"Insert.from_select() into STI variant {table.__name__} cannot assign a different "
+        f"value to discriminator column {disc_col!r} (expected {meta.variant!r}); "
+        f"omit {disc_col!r} to let pgdorm set it automatically"
+    )
 
 
 def validate_by_name_source_obj(row: object) -> None:
