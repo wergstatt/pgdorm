@@ -294,12 +294,12 @@ async def security_desk_partitions(pool: pgd.Pool, dormitory_id: int, guest_ids:
 CREATE TABLE IF NOT EXISTS security.door_event_2026_05 PARTITION OF security.door_event FOR VALUES FROM ('2026-05-01T00:00:00+00:00') TO ('2026-06-01T00:00:00+00:00');
 CREATE TABLE IF NOT EXISTS security.door_event_2026_06 PARTITION OF security.door_event FOR VALUES FROM ('2026-06-01T00:00:00+00:00') TO ('2026-07-01T00:00:00+00:00');
 CREATE TABLE IF NOT EXISTS security.door_event_default PARTITION OF security.door_event DEFAULT;
-SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2);
+SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname, current_setting('TimeZone') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2);
 -- → 3 rows
 
 -- ── round trip 2 · 2 statements pipelined ──
 CREATE TABLE IF NOT EXISTS security.door_event_2026_05 PARTITION OF security.door_event FOR VALUES FROM ('2026-05-01T00:00:00+00:00') TO ('2026-06-01T00:00:00+00:00');
-SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2);
+SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname, current_setting('TimeZone') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2);
 -- → 1 row
 
 -- ── round trip 3 ──
@@ -329,13 +329,13 @@ ORDER BY scanned_at ASC;
 -- ── round trip 7 · 3 statements pipelined ──
 CREATE TABLE IF NOT EXISTS security.security_alert_east PARTITION OF security.security_alert FOR VALUES IN ('east');
 CREATE TABLE IF NOT EXISTS security.security_alert_other PARTITION OF security.security_alert DEFAULT;
-SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2);
+SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname, current_setting('TimeZone') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2);
 -- → 2 rows
 
 -- ── round trip 8 · 3 statements pipelined ──
 CREATE TABLE IF NOT EXISTS security.keycard_issue_0 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 0);
 CREATE TABLE IF NOT EXISTS security.keycard_issue_1 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 1);
-SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2);
+SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname, current_setting('TimeZone') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2);
 -- → 2 rows
 
 -- ── round trip 9 ──

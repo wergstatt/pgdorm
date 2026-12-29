@@ -172,6 +172,11 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_inherits
+  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
+)
 
 -- flush · 1 RTT
 -- [1]
@@ -264,7 +269,7 @@ COMMIT
 -- [8] → 4 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 4 rows · ref:1f50c727
+-- [9] → 4 rows · ref:2e832259
 
 -- flush · 1 RTT · error 42P01
 -- [1]
@@ -564,7 +569,7 @@ ORDER BY migration_status_type_id ASC, migration_record_id DESC
 -- [8] → 5 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 12 rows · ref:1f50c727
+-- [9] → 12 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
@@ -642,7 +647,7 @@ WHERE room_category_type_id = $2
 -- [8] → 5 rows
 SELECT cast(room_category_type_id AS TEXT), code
 FROM core.room_category_type
--- [9] → 12 rows · ref:1f50c727
+-- [9] → 12 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1] · ref:318af039

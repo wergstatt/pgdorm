@@ -228,6 +228,11 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_inherits
+  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
+)
 
 -- flush · 1 RTT
 -- [1] → 1 row · ref:aa97dff4
@@ -244,7 +249,7 @@ JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 -- [5] · ref:4381fad2
 -- [6] · ref:5641e40e
 -- [7] · ref:89b646b1
--- [8] → 9 rows · ref:1f50c727
+-- [8] → 9 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
@@ -353,7 +358,7 @@ FROM core.room_category_type
 -- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS TEXT), code
 FROM core.loyalty_tier_type
--- [11] → 9 rows · ref:1f50c727
+-- [11] → 9 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1]
@@ -519,7 +524,7 @@ FROM core.room_category_type
 -- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS TEXT), code
 FROM core.loyalty_tier_type
--- [11] → 12 rows · ref:1f50c727
+-- [11] → 12 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1]
@@ -666,7 +671,7 @@ FROM core.room_category_type
 -- [10] → 4 rows
 SELECT cast(loyalty_tier_type_id AS TEXT), code
 FROM core.loyalty_tier_type
--- [11] → 14 rows · ref:1f50c727
+-- [11] → 14 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1]
@@ -914,7 +919,7 @@ FROM core.booking_status_type
 -- [12] → 3 rows
 SELECT cast(booking_channel_type_id AS TEXT), code
 FROM core.booking_channel_type
--- [13] → 28 rows · ref:1f50c727
+-- [13] → 28 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1]
@@ -1103,7 +1108,7 @@ FROM core.charge_kind_type
 -- [14] → 3 rows
 SELECT cast(payment_method_type_id AS TEXT), code
 FROM core.payment_method_type
--- [15] → 32 rows · ref:1f50c727
+-- [15] → 32 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1]

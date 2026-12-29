@@ -11,12 +11,12 @@ CREATE TABLE IF NOT EXISTS security.door_event_2026_06 PARTITION OF security.doo
 -- [3]
 CREATE TABLE IF NOT EXISTS security.door_event_default PARTITION OF security.door_event DEFAULT
 -- [4] → 3 rows
-SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2)
+SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname, current_setting('TimeZone') FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace WHERE n.nspname = $1 AND c.relname = ANY($2)
 
 -- flush · 1 RTT
 -- [1]
 CREATE TABLE IF NOT EXISTS security.door_event_2026_05 PARTITION OF security.door_event FOR VALUES FROM ('2026-05-01T00:00:00+00:00') TO ('2026-06-01T00:00:00+00:00')
--- [2] → 1 row · ref:3325729c
+-- [2] → 1 row · ref:89dd5f87
 
 -- flush · 1 RTT
 -- [1] → 3 affected
@@ -47,14 +47,14 @@ ORDER BY scanned_at ASC
 CREATE TABLE IF NOT EXISTS security.security_alert_east PARTITION OF security.security_alert FOR VALUES IN ('east')
 -- [2]
 CREATE TABLE IF NOT EXISTS security.security_alert_other PARTITION OF security.security_alert DEFAULT
--- [3] → 2 rows · ref:3325729c
+-- [3] → 2 rows · ref:89dd5f87
 
 -- flush · 1 RTT
 -- [1]
 CREATE TABLE IF NOT EXISTS security.keycard_issue_0 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 0)
 -- [2]
 CREATE TABLE IF NOT EXISTS security.keycard_issue_1 PARTITION OF security.keycard_issue FOR VALUES WITH (MODULUS 2, REMAINDER 1)
--- [3] → 2 rows · ref:3325729c
+-- [3] → 2 rows · ref:89dd5f87
 
 -- flush · 1 RTT
 -- [1] → 2 affected

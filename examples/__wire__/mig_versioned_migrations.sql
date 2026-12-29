@@ -26,6 +26,11 @@ JOIN pg_catalog.pg_class AS src_cls ON pg_constraint.conrelid = src_cls.oid
 JOIN pg_catalog.pg_namespace AS src_ns ON src_cls.relnamespace = src_ns.oid
 JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.pg_inherits
+  WHERE pg_inherits.inhrelid = pg_constraint.conrelid
+)
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
@@ -229,7 +234,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 -- flush · 1 RTT
 -- [1] · ref:318af039
 -- [2] → 1 row · ref:0e637132
--- [3] → 10 rows · ref:1f50c727
+-- [3] → 10 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
@@ -340,14 +345,14 @@ WHERE email = $1
 -- flush · 1 RTT
 -- [1] · ref:318af039
 -- [2] → 3 rows · ref:0e637132
--- [3] → 10 rows · ref:1f50c727
+-- [3] → 10 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
 -- [2] → 3 rows · ref:0e637132
--- [3] → 10 rows · ref:1f50c727
+-- [3] → 10 rows · ref:2e832259
 
 -- flush · 1 RTT
 -- [1] · ref:318af039
 -- [2] → 3 rows · ref:0e637132
--- [3] → 10 rows · ref:1f50c727
+-- [3] → 10 rows · ref:2e832259
