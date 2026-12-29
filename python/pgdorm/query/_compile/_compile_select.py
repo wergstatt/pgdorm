@@ -1,7 +1,5 @@
 """Canonical SQL compiler for `Select` (projections, joins, seek, grouping, includes)."""
 
-from dataclasses import replace
-
 from pgdorm.enums import GroupByKind, JoinKind, RowLockMode, RowLockWait
 from pgdorm.model import (
     AliasedExpr,
@@ -41,7 +39,9 @@ from pgdorm.query._ast import (
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import GroupByItem, RowLock, quote_ident
+from pgdorm.query._compile._compile_cte import format_with_clause
 from pgdorm.query._compile._compile_includes import (
+    order_spec_suffix,
     render_asof_join,
     render_knn_join,
 )
@@ -53,7 +53,12 @@ from pgdorm.query._compile._compile_joins import (
     source_scope_entries,
     sti_discriminator_predicate,
 )
-from pgdorm.query._compile._compile_select_inc import compile_select_with_includes
+from pgdorm.query._compile._compile_select_inc import (
+    RenderedSelectParts,
+    compile_select_with_includes_parts,
+    render_order_clause,
+    reverse_order_spec,
+)
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 _LOCK_MODE_SQL: dict[RowLockMode, str] = {
@@ -170,14 +175,13 @@ def validate_unordered_limit(sel: Select[object], *, exists_mode: bool = False) 
     )
 
 
-def compile_select_body(
+def _prepare_select_flags(
     writer: SqlWriter,
     sel: Select[object],
     *,
     exists_mode: bool = False,
     allow_seq_scan_override: bool = False,
-) -> str:
-    """Render a `Select` AST into canonical PostgreSQL SQL."""
+) -> tuple[bool, bool]:
     validate_row_lock(sel)
     validate_unordered_limit(sel, exists_mode=exists_mode)
     allow_seq = (
@@ -190,13 +194,39 @@ def compile_select_body(
     )
     if sel.corr_fk_pair is not None:
         lint_join_pair_indexed(sel.corr_fk_pair, allow_seq_scan=allow_seq)
+    return allow_seq, unfiltered
+
+
+def compile_select_body_with_ctes(writer: SqlWriter, sel: Select[object]) -> tuple[list[str], str]:
+    """Compile `Select.include(...)` into `(cte_blocks, outer_select_sql)`."""
+    allow_seq, unfiltered = _prepare_select_flags(writer, sel)
+    if sel.into_target is None:
+        raise QueryBuildError("Select.include() requires .into(RowModel) before compiling")
+    with writer.scope(allow_seq_scan=allow_seq, unfiltered=unfiltered):
+        return compile_select_with_includes_parts(
+            writer,
+            sel,
+            _emit_plain_select,
+            emit_select_parts,
+            allow_seq=allow_seq,
+            unfiltered=unfiltered,
+        )
+
+
+def compile_select_body(
+    writer: SqlWriter,
+    sel: Select[object],
+    *,
+    exists_mode: bool = False,
+    allow_seq_scan_override: bool = False,
+) -> str:
+    """Render a `Select` AST into canonical PostgreSQL SQL."""
     if sel.includes:
-        if sel.into_target is None:
-            raise QueryBuildError("Select.include() requires .into(RowModel) before compiling")
-        with writer.scope(allow_seq_scan=allow_seq, unfiltered=unfiltered):
-            return compile_select_with_includes(
-                writer, sel, _emit_plain_select, allow_seq=allow_seq, unfiltered=unfiltered
-            )
+        ctes, body = compile_select_body_with_ctes(writer, sel)
+        return f"{format_with_clause(False, ctes)}\n{body}" if ctes else body
+    allow_seq, unfiltered = _prepare_select_flags(
+        writer, sel, exists_mode=exists_mode, allow_seq_scan_override=allow_seq_scan_override
+    )
     has_multi_source = bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins)
     is_aliased_root = isinstance(sel.source, (TableAlias, TypeTableAlias, UnnestSource, FuncSource))
     qual = True if (has_multi_source or is_aliased_root or exists_mode) else None
@@ -206,20 +236,7 @@ def compile_select_body(
         )
 
 
-def reverse_order_spec(spec: OrderSpec) -> OrderSpec:
-    """Invert sort direction and NULLS FIRST/LAST for backward keyset pagination."""
-    return replace(
-        spec,
-        descending=not spec.descending,
-        nulls_first=spec.nulls_last,
-        nulls_last=spec.nulls_first,
-    )
-
-
-def _order_spec_suffix(spec: OrderSpec) -> str:
-    direction = "DESC" if spec.descending else "ASC"
-    nulls = " NULLS FIRST" if spec.nulls_first else (" NULLS LAST" if spec.nulls_last else "")
-    return f"{direction}{nulls}"
+_ = reverse_order_spec
 
 
 def _emit_plain_select(
@@ -356,7 +373,7 @@ def _emit_seek_before_page(
         for i, (_, name, _) in enumerate(proj_pairs)
     ]
     outer_ob = ", ".join(
-        f"_pgd_seek._ob{j} {_order_spec_suffix(spec)}" for j, spec in enumerate(sel.order_by_specs)
+        f"_pgd_seek._ob{j} {order_spec_suffix(spec)}" for j, spec in enumerate(sel.order_by_specs)
     )
     return (
         f"SELECT {', '.join(outer_cols)}\n"
@@ -410,6 +427,44 @@ def _collect_where_sql(writer: SqlWriter, sel: Select[object], *, unfiltered: bo
     return writer.render_conjunction(expr_preds)
 
 
+def emit_select_parts(
+    writer: SqlWriter,
+    sel: Select[object],
+    *,
+    allow_seq: bool,
+    unfiltered: bool,
+    emit_order_by: bool = True,
+) -> RenderedSelectParts:
+    """Decompose `sel` into structured `RenderedSelectParts` without string splitting."""
+    assert sel.source is not None
+    with writer.scope(reset_cache=True, table_scope=_select_table_scope(sel)):
+        writer.reuse_exprs = bool(sel.distinct_on or sel.group_by_items)
+        distinct_s = _render_distinct(writer, sel)
+        writer.reuse_exprs = bool(sel.group_by_items)
+        projs = tuple(
+            f"{expr_sql} AS {quote_ident(name)}" if is_alias and name is not None else expr_sql
+            for expr_sql, name, is_alias in _render_proj_pairs(writer, sel)
+        )
+        writer.reuse_exprs = False
+        from_sql = _render_from_source(writer, sel.source)
+        joins: list[str] = []
+        _append_join_lines(writer, sel, joins, allow_seq=allow_seq, unfiltered=unfiltered)
+        where_sql = _collect_where_sql(writer, sel, unfiltered=unfiltered)
+        writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
+        tail: list[str] = []
+        _append_tail_clauses(
+            writer, sel, tail, exists_mode=False, emit_order_by=emit_order_by, reverse_order=False
+        )
+        return RenderedSelectParts(
+            distinct_prefix=distinct_s,
+            projections=projs,
+            from_sql=from_sql,
+            joins=tuple(joins),
+            where_sql=where_sql,
+            tail_lines=tuple(tail),
+        )
+
+
 def _append_tail_clauses(
     writer: SqlWriter,
     sel: Select[object],
@@ -425,28 +480,13 @@ def _append_tail_clauses(
     if sel.having_preds:
         lines.append(f"HAVING {writer.render_conjunction(sel.having_preds)}")
     if sel.order_by_specs and emit_order_by and not exists_mode:
-        proj_aliases = {item.name for item in sel.explicit_columns if isinstance(item, AliasedExpr)}
-        specs = (
-            tuple(reverse_order_spec(o) for o in sel.order_by_specs)
-            if reverse_order
-            else sel.order_by_specs
-        )
-        ob = ", ".join(_render_order_item(writer, o, proj_aliases) for o in specs)
-        lines.append(f"ORDER BY {ob}")
+        lines.append(f"ORDER BY {render_order_clause(writer, sel, reverse_order=reverse_order)}")
     if sel.limit_val is not None:
         lines.append(f"LIMIT {writer.bind_value(sel.limit_val, 'int8')}")
     if sel.offset_val is not None:
         lines.append(f"OFFSET {writer.bind_value(sel.offset_val, 'int8')}")
     if sel.row_lock is not None:
         lines.append(_render_row_lock(sel.row_lock))
-
-
-def _render_order_item(writer: SqlWriter, spec: OrderSpec, proj_aliases: set[str]) -> str:
-    if isinstance(spec.expr, AliasedExpr) and spec.expr.name in proj_aliases:
-        direction = "DESC" if spec.descending else "ASC"
-        nulls = " NULLS FIRST" if spec.nulls_first else (" NULLS LAST" if spec.nulls_last else "")
-        return f"{quote_ident(spec.expr.name)} {direction}{nulls}"
-    return writer.write_order_spec(spec, use_cache=True)
 
 
 def _render_distinct(writer: SqlWriter, sel: Select[object]) -> str:

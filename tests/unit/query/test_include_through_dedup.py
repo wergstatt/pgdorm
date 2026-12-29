@@ -118,3 +118,75 @@ def test_through_pair_uniqueness_checks_pk_col_unique_and_unconditional_index(
         RoomAssignment, "__pg_meta__", replace(orig_meta, pk_order=("booking_id", "room_id"))
     )
     assert "SELECT DISTINCT" not in pgd.compile(q).sql
+
+
+@dataclass(frozen=True, slots=True)
+class _DistinctRefRooms:
+    reference_code: str
+    rooms: list[Room]
+
+
+@dataclass(frozen=True, slots=True)
+class _DistinctDormCodeRooms:
+    code: str
+    rooms: list[Room]
+
+
+def test_distinct_lateral_fallback_supports_through_on_limit_and_seek_before() -> None:
+    """Object-hydration DISTINCT lateral fallback handles through=, on=, limit=, and seek_before."""
+    from tests.test_support.dorm import Dormitory
+
+    # 1. through= + limit= when parent PK is omitted from SELECT DISTINCT
+    q_through_lim = (
+        pgd.select(Booking)
+        .distinct()
+        .columns(Booking.reference_code)
+        .include(
+            pgd.include(
+                Room, through=RoomAssignment, alias="rooms", order_by=Room.number.asc(), limit=2
+            )
+        )
+        .order_by(Booking.reference_code.asc())
+        .into(_DistinctRefRooms)
+    )
+    sql_tl = pgd.compile(q_through_lim).sql
+    assert "CROSS JOIN LATERAL (" in sql_tl
+    assert "FROM desk.room_assignment" in sql_tl
+    assert "WITH _lim AS (" in sql_tl
+    assert "LIMIT $1" in sql_tl
+
+    # 2. Custom on= when parent PK is omitted from SELECT DISTINCT
+    q_on = (
+        pgd.select(Dormitory)
+        .distinct()
+        .columns(Dormitory.code)
+        .include(
+            pgd.include(
+                Room,
+                alias="rooms",
+                on=(Room.dormitory_id == Dormitory.dormitory_id) & (Room.floor >= 1),
+                order_by=Room.number.asc(),
+            )
+        )
+        .order_by(Dormitory.code.asc())
+        .into(_DistinctDormCodeRooms)
+    )
+    sql_on = pgd.compile(q_on).sql
+    assert "CROSS JOIN LATERAL (" in sql_on
+    assert "room.dormitory_id = dormitory.dormitory_id AND room.floor >= $1" in sql_on
+
+    # 3. seek_before(...).limit(...) keeps parent alias in scope inside _pgd_seek
+    q_seek = (
+        pgd.select(Dormitory)
+        .distinct()
+        .columns(Dormitory.code)
+        .order_by(Dormitory.code.asc())
+        .include(pgd.include(Room, alias="rooms", order_by=Room.number.asc(), limit=1))
+        .into(_DistinctDormCodeRooms)
+        .seek_before("D05")
+        .limit(2)
+    )
+    sql_seek = pgd.compile(q_seek).sql
+    assert ") AS _pgd_seek\nORDER BY _pgd_seek._c0 ASC" in sql_seek
+    assert "ORDER BY dormitory.code DESC\n  LIMIT $" in sql_seek
+    assert "room.dormitory_id = dormitory.dormitory_id" in sql_seek

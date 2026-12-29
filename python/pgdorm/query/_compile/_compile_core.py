@@ -1,6 +1,6 @@
 """Core AST-to-`CompiledQuery` compiler and hydration-target resolver (below `_prepare.py`)."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from pgdorm.model import (
     AliasedExpr,
@@ -52,7 +52,9 @@ from pgdorm.query._clauses import (
 from pgdorm.query._compile._compile_cte import (
     collect_unbound_ctes,
     compile_set_op_body,
+    format_with_clause,
     has_any_cte,
+    render_cte_blocks,
     render_cte_list,
 )
 from pgdorm.query._compile._compile_dml import (
@@ -64,7 +66,10 @@ from pgdorm.query._compile._compile_dml import (
 )
 from pgdorm.query._compile._compile_insert import compile_insert_body, compile_insert_many_body
 from pgdorm.query._compile._compile_merge import compile_merge_body, merge_alias_map
-from pgdorm.query._compile._compile_select import compile_select_body
+from pgdorm.query._compile._compile_select import (
+    compile_select_body,
+    compile_select_body_with_ctes,
+)
 from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._shape_hash import compute_shape_hash
 from pgdorm.query._compile._writer import SqlWriter
@@ -353,14 +358,22 @@ def _compute_result_meta(stmt: Executable[object]) -> tuple[list[int], list[str]
     return (fmts if 0 in fmts else []), ext_types, str_cols
 
 
-def _merge_with_clauses(cte_sql: str, body_sql: str) -> str:
-    if body_sql.startswith("WITH RECURSIVE "):
-        if not cte_sql.startswith("WITH RECURSIVE "):
-            cte_sql = f"WITH RECURSIVE {cte_sql.removeprefix('WITH ')}"
-        return f"{cte_sql},\n{body_sql.removeprefix('WITH RECURSIVE ')}"
-    if body_sql.startswith("WITH "):
-        return f"{cte_sql},\n{body_sql.removeprefix('WITH ')}"
-    return f"{cte_sql}\n{body_sql}"
+def _merge_with_clauses(
+    outer_ctes: tuple[bool, Sequence[str]],
+    body_ctes: tuple[bool, Sequence[str]],
+    body_sql: str,
+) -> str:
+    blocks = [*outer_ctes[1], *body_ctes[1]]
+    return f"{format_with_clause(outer_ctes[0] or body_ctes[0], blocks)}\n{body_sql}"
+
+
+def _render_main_stmt_and_ctes(
+    writer: SqlWriter, stmt: Executable[object]
+) -> tuple[bool, list[str], str]:
+    if isinstance(stmt, Select) and stmt.includes:
+        inc_ctes, body_sql = compile_select_body_with_ctes(writer, stmt)
+        return False, inc_ctes, body_sql
+    return False, [], render_stmt_recursive(writer, stmt, False)
 
 
 def _sanitize_op_tag(tag: str) -> str:
@@ -391,9 +404,9 @@ def compile_ast_statement(
     )
     all_ctes, main_stmt = _collect_all_ctes(stmt)
     if all_ctes:
-        cte_sql = render_cte_list(writer, all_ctes, render_stmt_recursive)
-        body_sql = render_stmt_recursive(writer, main_stmt, False)
-        sql = _merge_with_clauses(cte_sql, body_sql)
+        outer_ctes = render_cte_blocks(writer, all_ctes, render_stmt_recursive)
+        body_rec, body_blocks, body_sql = _render_main_stmt_and_ctes(writer, main_stmt)
+        sql = _merge_with_clauses(outer_ctes, (body_rec, body_blocks), body_sql)
     else:
         sql = render_stmt_recursive(writer, main_stmt, False)
     op_tag = _sanitize_op_tag(stmt.op_tag) if stmt.op_tag is not None else None

@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from pgdorm.model import ColBase, ColNode, ExprBase, ExprNode, OrderSpec
+from pgdorm.model import ColBase, ExprBase, ExprNode
 from pgdorm.query._ast import (
     AnyTableLike,
     IncludeSpec,
@@ -15,6 +15,8 @@ from pgdorm.query._compile._compile_includes import (
     _append_target_filters,
     _equi_include_from_and_keys,
     _temporal_from_ref,
+    collect_col_refs,
+    order_spec_suffix,
     packed_record_item,
     remap_on_node,
 )
@@ -57,43 +59,22 @@ def pick_unique_cte(prefix: str, used: set[str]) -> str:
     return chosen
 
 
-def _order_suffix(spec: OrderSpec) -> str:
-    direction = "DESC" if spec.descending else "ASC"
-    nulls = " NULLS FIRST" if spec.nulls_first else (" NULLS LAST" if spec.nulls_last else "")
-    return f"{direction}{nulls}"
-
-
-def _collect_col_refs(node: ExprNode, out: list[tuple[str, str]]) -> None:
-    if isinstance(node, ColNode) and node.table is not None:
-        out.append((node.table, node.name))
-        return
-    for child in node.children():
-        _collect_col_refs(child, out)
-
-
-def _add_unique_col(col_name: str, seen: set[str], needed: list[str]) -> None:
-    if col_name not in seen:
-        seen.add(col_name)
-        needed.append(col_name)
-
-
 def _collect_child_needed_cols(inc: IncludeSpec) -> tuple[list[str], bool]:
     target_alias = source_alias_name(inc.target)
-    needed: list[str] = []
-    seen: set[str] = set()
+    needed: dict[str, None] = {}
     needs_rid = False
     for child in inc.children:
         for pc in child.parent_cols:
-            _add_unique_col(pc, seen, needed)
+            needed[pc] = None
         if child.on_expr is None:
             continue
         needs_rid = True
         refs: list[tuple[str, str]] = []
-        _collect_col_refs(child.on_expr.node, refs)
+        collect_col_refs(child.on_expr.node, refs)
         for ref_tbl, ref_col in refs:
             if ref_tbl == target_alias:
-                _add_unique_col(ref_col, seen, needed)
-    return needed, needs_rid
+                needed[ref_col] = None
+    return list(needed), needs_rid
 
 
 def _col_matches_target(col: ColBase, target: AnyTableLike, target_alias: str) -> bool:
@@ -130,11 +111,11 @@ def _build_target_selects(
             and _col_matches_target(spec.expr, inc.target, target_alias)
             and spec.expr.name in row_col_map
         ):
-            order_refs.append(f"{cte_q}.{row_col_map[spec.expr.name]} {_order_suffix(spec)}")
+            order_refs.append(f"{cte_q}.{row_col_map[spec.expr.name]} {order_spec_suffix(spec)}")
         else:
             ob_alias = f"_ob{ob_i}"
             target_selects.append((writer.render_expr(spec.expr), ob_alias))
-            order_refs.append(f"{cte_q}.{ob_alias} {_order_suffix(spec)}")
+            order_refs.append(f"{cte_q}.{ob_alias} {order_spec_suffix(spec)}")
     return target_selects, row_col_map, tuple(order_refs), needs_rid
 
 

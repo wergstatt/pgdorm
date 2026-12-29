@@ -472,13 +472,13 @@ def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset()
     ).sql
     assert same_nested.count("c1 AS (") == 1
 
-    # _merge_with_clauses handles WITH RECURSIVE body for both plain WITH and WITH RECURSIVE outers
+    # _merge_with_clauses composes structured (is_recursive, cte_blocks) tuples directly
     assert core_mod._merge_with_clauses(
-        "WITH a AS (SELECT 1)", "WITH RECURSIVE b AS (SELECT 1)"
-    ) == ("WITH RECURSIVE a AS (SELECT 1),\nb AS (SELECT 1)")
+        (False, ["a AS (SELECT 1)"]), (True, ["b AS (SELECT 1)"]), "SELECT 1"
+    ) == ("WITH RECURSIVE a AS (SELECT 1),\nb AS (SELECT 1)\nSELECT 1")
     assert core_mod._merge_with_clauses(
-        "WITH RECURSIVE a AS (SELECT 1)", "WITH RECURSIVE b AS (SELECT 1)"
-    ) == ("WITH RECURSIVE a AS (SELECT 1),\nb AS (SELECT 1)")
+        (True, ["a AS (SELECT 1)"]), (True, ["b AS (SELECT 1)"]), "SELECT 1"
+    ) == ("WITH RECURSIVE a AS (SELECT 1),\nb AS (SELECT 1)\nSELECT 1")
 
     # 4. Select.include() preserves ORDER BY inside _pgd_inc_base when offset is set without limit
     @dataclass(frozen=True, kw_only=True, slots=True)

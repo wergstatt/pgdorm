@@ -1,10 +1,20 @@
 """Temporal (`asof_join`, `knn_join`) and `Select.include(...)` SQL compilation helpers."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from typing import Protocol
 
 from pgdorm.enums import AsofDirection, LateralJoinKind
-from pgdorm.model import ColBase, ColNode, ExprBase, ExprNode, PgType, TableAlias, TypeTableAlias
+from pgdorm.model import (
+    ColBase,
+    ColNode,
+    ExprBase,
+    ExprNode,
+    OrderSpec,
+    PgType,
+    TableAlias,
+    TypeTableAlias,
+)
 from pgdorm.query._ast import (
     AnyTableLike,
     AsofJoinSpec,
@@ -215,36 +225,133 @@ def lint_include_specs(includes: Sequence[IncludeSpec], *, allow_seq_scan: bool)
             lint_include_specs(inc.children, allow_seq_scan=False)
 
 
-def render_include_join_and_selects(
+def order_spec_suffix(spec: OrderSpec) -> str:
+    """Format `ASC|DESC[ NULLS FIRST|LAST]` suffix for an `OrderSpec`."""
+    direction = "DESC" if spec.descending else "ASC"
+    nulls = " NULLS FIRST" if spec.nulls_first else (" NULLS LAST" if spec.nulls_last else "")
+    return f"{direction}{nulls}"
+
+
+def collect_col_refs(node: ExprNode, out: list[tuple[str, str]]) -> None:
+    """Collect `(table, name)` pairs from qualified `ColNode`s in `node`."""
+    if isinstance(node, ColNode) and node.table is not None:
+        out.append((node.table, node.name))
+        return
+    for child in node.children():
+        collect_col_refs(child, out)
+
+
+class _IncludeAggStrategy(Protocol):
+    """Strategy interface separating include relation lowering from row vs JSON aggregation."""
+
+    @property
+    def as_cte(self) -> bool: ...
+
+    def equi_aggs_and_cols(
+        self, inc: IncludeSpec, slot: NestedIncludeSlot, join_alias: str, order_sql: str
+    ) -> tuple[list[str], list[str]]: ...
+
+    def lateral_sub_and_cols(
+        self,
+        writer: SqlWriter,
+        inc: IncludeSpec,
+        slot: NestedIncludeSlot,
+        join_alias: str,
+        sql_parts: tuple[str, str, str],
+        *,
+        distinct: bool = False,
+    ) -> tuple[str, list[str]]: ...
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RowsIncludeStrategy:
+    """Columnar `array_agg(...)` include strategy for Python object/DTO hydration."""
+
+    as_cte: bool = False
+
+    def equi_aggs_and_cols(
+        self, inc: IncludeSpec, slot: NestedIncludeSlot, join_alias: str, order_sql: str
+    ) -> tuple[list[str], list[str]]:
+        target_alias = source_alias_name(inc.target)
+        t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
+        j_q = quote_ident(join_alias)
+        aggs = [
+            include_agg_select(target_alias, c, t_cols.get(c), order_sql=order_sql, idx=i)
+            for i, c in enumerate(slot.col_names)
+        ]
+        return aggs, [f"{j_q}._a{i}" for i in range(len(slot.col_names))]
+
+    def lateral_sub_and_cols(
+        self,
+        writer: SqlWriter,
+        inc: IncludeSpec,
+        slot: NestedIncludeSlot,
+        join_alias: str,
+        sql_parts: tuple[str, str, str],
+        *,
+        distinct: bool = False,
+    ) -> tuple[str, list[str]]:
+        _ = distinct
+        from_sql, where_line, order_s = sql_parts
+        target_alias = source_alias_name(inc.target)
+        t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
+        j_q = quote_ident(join_alias)
+        cols = [f"{j_q}._a{i}" for i in range(len(slot.col_names))]
+        if inc.limit is not None:
+            lim_ph = writer.bind_value(inc.limit, "int8")
+            order_line = f"\nORDER BY {order_s}" if order_s else ""
+            lim_cols = ", ".join(
+                f"{quote_ident(target_alias)}.{quote_ident(c)} AS _c{i}"
+                for i, c in enumerate(slot.col_names)
+            )
+            lim_cte = f"SELECT {lim_cols}\nFROM {from_sql}{where_line}{order_line}\nLIMIT {lim_ph}"
+            aggs = ", ".join(
+                f"array_agg({include_agg_item(f'_lim._c{i}', t_cols.get(c))}) AS _a{i}"
+                for i, c in enumerate(slot.col_names)
+            )
+            return f"WITH {format_cte_block('_lim', lim_cte)}\nSELECT {aggs}\nFROM _lim", cols
+        order_agg = f" ORDER BY {order_s}" if order_s else ""
+        aggs = ", ".join(
+            include_agg_select(target_alias, c, t_cols.get(c), order_sql=order_agg, idx=i)
+            for i, c in enumerate(slot.col_names)
+        )
+        return f"SELECT {aggs}\nFROM {from_sql}{where_line}", cols
+
+
+ROWS_INCLUDE_STRATEGY = RowsIncludeStrategy()
+
+
+def render_strategy_include(
     writer: SqlWriter,
     inc: IncludeSpec,
     slot: NestedIncludeSlot,
-    base_col_map: dict[tuple[str, str], str],
+    strategy: _IncludeAggStrategy,
+    base_col_map: Mapping[tuple[str, str], str],
+    join_alias: str,
     *,
-    base_cte: str = "_pgd_inc_base",
+    base_cte: str,
     unfiltered: bool,
-) -> tuple[str, list[str]]:
-    """Render one `include()` lowering (materialized CTE `= ANY(ARRAY(...))` or LATERAL)."""
-    target_alias = source_alias_name(inc.target)
-    inc_join_alias = f"_inc_{inc.alias}"
+) -> tuple[str | None, str, list[str]]:
+    """Lower one 1-level `IncludeSpec` (decorrelated equi-join or lateral) via `strategy`."""
     with writer.scope(qualify_cols=True):
         if inc.on_expr is not None or inc.limit is not None:
-            return _render_lateral_include(
+            join_sql, cols = render_lateral_with_strategy(
                 writer,
                 inc,
                 slot,
-                base_col_map,
-                inc_join_alias,
-                base_cte=base_cte,
+                strategy,
+                join_alias,
+                (base_cte, base_col_map),
                 unfiltered=unfiltered,
             )
-        return _render_equi_include(
+            return None, join_sql, cols
+        return _render_equi_with_strategy(
             writer,
             inc,
             slot,
+            strategy,
             base_col_map,
-            target_alias,
-            inc_join_alias,
+            join_alias,
             base_cte=base_cte,
             unfiltered=unfiltered,
         )
@@ -292,28 +399,24 @@ def include_agg_select(
     return f"array_agg({include_agg_item(ref, col)}{order_sql}) AS _a{idx}"
 
 
-def _render_equi_include(
+def _render_equi_with_strategy(
     writer: SqlWriter,
     inc: IncludeSpec,
     slot: NestedIncludeSlot,
-    base_col_map: dict[tuple[str, str], str],
-    target_alias: str,
-    inc_join_alias: str,
+    strategy: _IncludeAggStrategy,
+    base_col_map: Mapping[tuple[str, str], str],
+    join_alias: str,
     *,
-    base_cte: str = "_pgd_inc_base",
+    base_cte: str,
     unfiltered: bool,
-) -> tuple[str, list[str]]:
+) -> tuple[str | None, str, list[str]]:
+    target_alias = source_alias_name(inc.target)
     order_sql = (
         " ORDER BY " + ", ".join(writer.write_order_spec(o) for o in inc.order_by)
         if inc.order_by
         else ""
     )
-    t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
-    agg_exprs = [
-        include_agg_select(target_alias, c, t_cols.get(c), order_sql=order_sql, idx=i)
-        for i, c in enumerate(slot.col_names)
-    ]
-    outer_cols = [f"{quote_ident(inc_join_alias)}._a{i}" for i in range(len(slot.col_names))]
+    agg_exprs, outer_cols = strategy.equi_aggs_and_cols(inc, slot, join_alias, order_sql)
     from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
     base_keys = [base_col_map[(inc.parent_alias or "", pc)] for pc in inc.parent_cols]
     k_selects = [f"{kc} AS _k{i}" for i, kc in enumerate(key_cols)]
@@ -327,10 +430,11 @@ def _render_equi_include(
             )
         ]
     else:
+        rhs_open, rhs_close = ("", ")") if strategy.as_cte else ("ARRAY (", "))")
         wheres = [
             render_sql_template(
-                t"{Sql(kc)} = ANY (ARRAY (\n  SELECT {Sql(base_cte)}.{Sql(bc)}\n"
-                t"  FROM {Sql(base_cte)}\n))"
+                t"{Sql(kc)} = ANY ({Sql(rhs_open)}\n  SELECT {Sql(base_cte)}.{Sql(bc)}\n"
+                t"  FROM {Sql(base_cte)}\n{Sql(rhs_close)}"
             )
             for kc, bc in zip(key_cols, base_keys, strict=True)
         ]
@@ -342,14 +446,13 @@ def _render_equi_include(
         t"WHERE {Sql(where_sql)}\n"
         t"GROUP BY {SqlJoin(key_cols)}"
     )
-    on_parts = [
-        f"{quote_ident(inc_join_alias)}._k{i} = {base_cte}.{bc}" for i, bc in enumerate(base_keys)
-    ]
-    join_sql = (
-        f"LEFT JOIN (\n{indent_sql(sub)}\n) AS {quote_ident(inc_join_alias)} "
-        f"ON {writer.render_conjunction(on_parts)}"
+    j_q = quote_ident(join_alias)
+    on_sql = writer.render_conjunction(
+        [f"{j_q}._k{i} = {base_cte}.{bc}" for i, bc in enumerate(base_keys)]
     )
-    return join_sql, outer_cols
+    if strategy.as_cte:
+        return format_cte_block(join_alias, sub), f"LEFT JOIN {j_q} ON {on_sql}", outer_cols
+    return None, f"LEFT JOIN (\n{indent_sql(sub)}\n) AS {j_q} ON {on_sql}", outer_cols
 
 
 def _is_through_pair_unique(inc: IncludeSpec) -> bool:
@@ -444,50 +547,62 @@ def remap_on_node(
     return node.map_children(lambda child: remap_on_node(child, base_cte, base_col_map))
 
 
-def _render_lateral_include(
+type _LateralScope = tuple[str, Mapping[tuple[str, str], str]] | str
+
+
+def _collect_lateral_from_and_wheres(
     writer: SqlWriter,
     inc: IncludeSpec,
-    slot: NestedIncludeSlot,
-    base_col_map: dict[tuple[str, str], str],
-    inc_join_alias: str,
+    parent_scope: _LateralScope,
     *,
-    base_cte: str = "_pgd_inc_base",
     unfiltered: bool,
-) -> tuple[str, list[str]]:
+) -> tuple[str, list[str | ExprBase | ExprNode]]:
     target_alias = source_alias_name(inc.target)
-    t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
     wheres: list[str | ExprBase | ExprNode] = []
     if inc.on_expr is not None:
         from_sql = _temporal_from_ref(writer, inc.target, target_alias)
-        wheres.append(remap_on_node(inc.on_expr.node, base_cte, base_col_map))
+        wheres.append(
+            remap_on_node(inc.on_expr.node, parent_scope[0], parent_scope[1])
+            if isinstance(parent_scope, tuple)
+            else inc.on_expr
+        )
     else:
         from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
-        for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
-            bc = base_col_map.get((inc.parent_alias or "", pc), quote_ident(pc))
-            wheres.append(f"{kc} = {base_cte}.{bc}")
+        if isinstance(parent_scope, tuple):
+            base_cte, base_col_map = parent_scope
+            for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
+                bc = base_col_map.get((inc.parent_alias or "", pc), quote_ident(pc))
+                wheres.append(f"{kc} = {base_cte}.{bc}")
+        else:
+            p_q = quote_ident(inc.parent_alias or parent_scope)
+            for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
+                wheres.append(f"{kc} = {p_q}.{quote_ident(pc)}")
     _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
+    return from_sql, wheres
+
+
+def render_lateral_with_strategy(
+    writer: SqlWriter,
+    inc: IncludeSpec,
+    slot: NestedIncludeSlot,
+    strategy: _IncludeAggStrategy,
+    join_alias: str,
+    parent_scope: _LateralScope,
+    *,
+    unfiltered: bool,
+) -> tuple[str, list[str]]:
+    """Lower one lateral include (`on=`, `limit=`, or `SELECT DISTINCT`) via `strategy`."""
+    from_sql, wheres = _collect_lateral_from_and_wheres(
+        writer, inc, parent_scope, unfiltered=unfiltered
+    )
     where_line = f"\nWHERE {writer.render_conjunction(wheres)}" if wheres else ""
-    order_clause = ", ".join(writer.write_order_spec(o) for o in inc.order_by)
-    if inc.limit is not None:
-        lim_ph = writer.bind_value(inc.limit, "int8")
-        order_line = f"\nORDER BY {order_clause}" if order_clause else ""
-        lim_cols = ", ".join(
-            f"{quote_ident(target_alias)}.{quote_ident(c)} AS _c{i}"
-            for i, c in enumerate(slot.col_names)
-        )
-        lim_cte = f"SELECT {lim_cols}\nFROM {from_sql}{where_line}{order_line}\nLIMIT {lim_ph}"
-        aggs = ", ".join(
-            f"array_agg({include_agg_item(f'_lim._c{i}', t_cols.get(c))}) AS _a{i}"
-            for i, c in enumerate(slot.col_names)
-        )
-        sub = f"WITH {format_cte_block('_lim', lim_cte)}\nSELECT {aggs}\nFROM _lim"
-    else:
-        order_agg = f" ORDER BY {order_clause}" if order_clause else ""
-        aggs = ", ".join(
-            include_agg_select(target_alias, c, t_cols.get(c), order_sql=order_agg, idx=i)
-            for i, c in enumerate(slot.col_names)
-        )
-        sub = f"SELECT {aggs}\nFROM {from_sql}{where_line}"
-    join_sql = f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(inc_join_alias)}"
-    outer_cols = [f"{quote_ident(inc_join_alias)}._a{i}" for i in range(len(slot.col_names))]
-    return join_sql, outer_cols
+    order_s = ", ".join(writer.write_order_spec(o) for o in inc.order_by) if inc.order_by else ""
+    sub, cols = strategy.lateral_sub_and_cols(
+        writer,
+        inc,
+        slot,
+        join_alias,
+        (from_sql, where_line, order_s),
+        distinct=isinstance(parent_scope, str),
+    )
+    return f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(join_alias)}", cols

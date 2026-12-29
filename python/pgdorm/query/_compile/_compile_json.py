@@ -1,9 +1,8 @@
 """Decorrelated CTE PostgreSQL server-side JSON compiler (`JsonMode.SERVER`)."""
 
-from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from pgdorm.model import AliasedExpr, ColBase, ExprBase, ExprNode, QueryBuildError, TableInfo
+from pgdorm.model import QueryBuildError
 from pgdorm.query._ast import (
     IncludeSpec,
     Returning,
@@ -16,213 +15,98 @@ from pgdorm.query._ast import (
 )
 from pgdorm.query._clauses import NestedIncludeSlot, NestedIntoTarget, quote_ident
 from pgdorm.query._compile._compile_core import _collect_all_ctes, render_stmt_recursive
-from pgdorm.query._compile._compile_cte import render_cte_list
-from pgdorm.query._compile._compile_includes import (
-    _append_target_filters,
-    _equi_include_from_and_keys,
-    _temporal_from_ref,
-    lint_include_specs,
-    remap_on_node,
-)
+from pgdorm.query._compile._compile_cte import format_with_clause, render_cte_blocks
+from pgdorm.query._compile._compile_includes import lint_include_specs
 from pgdorm.query._compile._compile_json_obj import (
     flat_obj_override,
     render_include_item_json,
     render_nested_plan_json,
 )
-from pgdorm.query._compile._compile_nested_inc import (
-    NestedIncludeEmitCtx,
-    emit_nested_include_ctes,
-)
+from pgdorm.query._compile._compile_nested_inc import pick_unique_cte
 from pgdorm.query._compile._compile_select import (
     _emit_plain_select,
-    reverse_order_spec,
+    emit_select_parts,
     validate_row_lock,
     validate_unordered_limit,
 )
 from pgdorm.query._compile._compile_select_inc import (
-    _append_base_cte_blocks,
-    _build_inc_base_projections,
-    _build_remapped_order_by,
+    _build_distinct_base_items,
+    _build_distinct_col_map,
     _distinct_needs_lateral_fallback,
     _effective_include_slots,
     _find_mapped_order_col,
+    build_distinct_lateral_sql,
+    emit_decorrelated_includes,
 )
 from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._shape_hash import compute_shape_hash
-from pgdorm.query._compile._sql_fmt import Sql, SqlJoin, format_cte_block, render_sql_template
+from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
-
-def _render_distinct_lateral_sub(
-    writer: SqlWriter,
-    item_sql: str,
-    from_sql: str,
-    where_line: str,
-    order_s: str,
-    *,
-    limit: int | None,
-) -> str:
-    if limit is not None:
-        lim_ph = writer.bind_value(limit, "int8")
-        ord_line = f"\nORDER BY {order_s}" if order_s else ""
-        inner = (
-            f"SELECT ({item_sql})::jsonb AS _item\n"
-            f"FROM {from_sql}{where_line}{ord_line}\n"
-            f"LIMIT {lim_ph}"
-        )
-        return (
-            "SELECT coalesce(jsonb_agg(_sub._item), '[]'::jsonb) AS items\n"
-            f"FROM (\n{indent_sql(inner)}\n) AS _sub"
-        )
-    agg_ord = f" ORDER BY {order_s}" if order_s else ""
-    return (
-        f"SELECT coalesce(jsonb_agg(({item_sql})::jsonb{agg_ord}), '[]'::jsonb) AS items\n"
-        f"FROM {from_sql}{where_line}"
-    )
-
-
-def _render_distinct_lateral_item(
-    writer: SqlWriter,
-    sel: Select[object],
-    inc: IncludeSpec,
-    slot: NestedIncludeSlot,
-    child_alias: str,
-    *,
-    unfiltered: bool,
-    include_secrets: bool,
-) -> str:
-    target_alias = source_alias_name(inc.target)
-    target_tbl = unwrap_table_cls(inc.target)
-    item_sql = render_include_item_json(
-        target_tbl, target_alias, slot.elem_cls, slot.col_names, include_secrets=include_secrets
-    )
-    root_alias = source_alias_name(sel.source) if sel.source else ""
-    wheres: list[str | ExprBase | ExprNode] = []
-    if inc.on_expr is not None:
-        from_sql = _temporal_from_ref(writer, inc.target, target_alias)
-        wheres.append(inc.on_expr)
-    else:
-        from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
-        p_alias = quote_ident(inc.parent_alias or root_alias)
-        for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
-            wheres.append(f"{kc} = {p_alias}.{quote_ident(pc)}")
-    _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
-    where_line = f"\nWHERE {writer.render_conjunction(wheres)}" if wheres else ""
-    order_s = ", ".join(writer.write_order_spec(o) for o in inc.order_by) if inc.order_by else ""
-    sub = _render_distinct_lateral_sub(
-        writer, item_sql, from_sql, where_line, order_s, limit=inc.limit
-    )
-    return f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(child_alias)}"
-
-
-def _append_distinct_tail_clauses(writer: SqlWriter, sel: Select[object], lines: list[str]) -> None:
-    if sel.limit_val is None and sel.offset_val is None:
-        return
-    if sel.order_by_specs:
-        specs = (
-            tuple(reverse_order_spec(o) for o in sel.order_by_specs)
-            if sel.seek_spec is not None and sel.seek_spec.before and sel.limit_val is not None
-            else sel.order_by_specs
-        )
-        lines.append("ORDER BY " + ", ".join(writer.write_order_spec(o) for o in specs))
-    if sel.limit_val is not None:
-        lines.append(f"LIMIT {writer.bind_value(sel.limit_val, 'int8')}")
-    if sel.offset_val is not None:
-        lines.append(f"OFFSET {writer.bind_value(sel.offset_val, 'int8')}")
-
-
-def _build_distinct_col_map(sel: Select[object]) -> dict[tuple[str, str], str]:
-    col_map: dict[tuple[str, str], str] = {}
-    for i, col in enumerate(sel.explicit_columns):
-        if isinstance(col, ColBase):
-            owner = col.table_alias
-            if owner is None:
-                meta = TableInfo.try_of(col.owner)
-                owner = meta.table if meta is not None else ""
-            col_map[(owner, col.name)] = f"_c{i}"
-    return col_map
-
-
-def _build_distinct_base_items(sel: Select[object]) -> tuple[object, ...]:
-    return tuple(
-        item.inner.alias(f"_c{i}")
-        if isinstance(item, AliasedExpr)
-        else (item.alias(f"_c{i}") if isinstance(item, ExprBase) else item)
-        for i, item in enumerate(sel.explicit_columns)
-    )
-
-
-def build_distinct_lateral_cte(
-    writer: SqlWriter,
-    sel: Select[object],
-    base_cte: str,
-    emit_plain: Callable[..., str],
-    slots: Sequence[tuple[IncludeSpec, NestedIncludeSlot]],
-    pick_alias: Callable[[str], str],
-    *,
-    flags: tuple[bool, bool, bool],
-) -> tuple[str, dict[str, str], dict[tuple[str, str], str]]:
-    """Build `WITH _p AS MATERIALIZED (SELECT DISTINCT ... CROSS JOIN LATERAL ...)`."""
-    allow_seq, unfiltered, include_secrets = flags
-    col_map = _build_distinct_col_map(sel)
-    base_sel = replace(
-        sel,
-        explicit_columns=_build_distinct_base_items(sel),
-        includes=(),
-        include_slots=(),
-        limit_val=None,
-        offset_val=None,
-        into_target=None,
-    )
-    with writer.scope(qualify_cols=True):
-        lines = emit_plain(
-            writer,
-            base_sel,
-            exists_mode=False,
-            allow_seq=allow_seq,
-            unfiltered=unfiltered,
-            emit_order_by=False,
-        ).splitlines()
-        inc_expr_map: dict[str, str] = {}
-        inc_cols: list[str] = []
-        lat_joins: list[str] = []
-        for idx, (inc, slot) in enumerate(slots):
-            c_alias = pick_alias(f"_c{idx}")
-            lat_joins.append(
-                _render_distinct_lateral_item(
-                    writer,
-                    sel,
-                    inc,
-                    slot,
-                    c_alias,
-                    unfiltered=unfiltered,
-                    include_secrets=include_secrets,
-                )
-            )
-            inc_cols.append(f"{quote_ident(c_alias)}.items AS _i{idx}")
-            inc_expr_map[inc.alias] = f"{base_cte}._i{idx}"
-        if inc_cols:
-            lines[0] = f"{lines[0]}, {', '.join(inc_cols)}"
-        insert_at = next(
-            (i for i, ln in enumerate(lines) if ln.startswith(("WHERE ", "GROUP BY ", "HAVING "))),
-            len(lines),
-        )
-        lines[insert_at:insert_at] = lat_joins
-        _append_distinct_tail_clauses(writer, sel, lines)
-        return (
-            format_cte_block(base_cte, "\n".join(lines), materialized=True),
-            inc_expr_map,
-            col_map,
-        )
+_pick_unique_alias = pick_unique_cte
+_ = (_build_distinct_base_items, _build_distinct_col_map)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _JsonEmitCtx:
-    writer: SqlWriter
-    base_cte: str
-    base_col_map: Mapping[tuple[str, str], str]
-    unfiltered: bool
-    include_secrets: bool
+class ServerJsonIncludeStrategy:
+    """`json_agg` / `jsonb_agg` include strategy for 1-RTT `JsonMode.SERVER`."""
+
+    include_secrets: bool = False
+    as_cte: bool = True
+
+    def _item_sql(self, inc: IncludeSpec, slot: NestedIncludeSlot) -> str:
+        return render_include_item_json(
+            unwrap_table_cls(inc.target),
+            source_alias_name(inc.target),
+            slot.elem_cls,
+            slot.col_names,
+            include_secrets=self.include_secrets,
+        )
+
+    def equi_aggs_and_cols(
+        self, inc: IncludeSpec, slot: NestedIncludeSlot, join_alias: str, order_sql: str
+    ) -> tuple[list[str], list[str]]:
+        j_q = quote_ident(join_alias)
+        return (
+            [f"json_agg({self._item_sql(inc, slot)}{order_sql}) AS items"],
+            [f"coalesce({j_q}.items, '[]'::json)"],
+        )
+
+    def lateral_sub_and_cols(
+        self,
+        writer: SqlWriter,
+        inc: IncludeSpec,
+        slot: NestedIncludeSlot,
+        join_alias: str,
+        sql_parts: tuple[str, str, str],
+        *,
+        distinct: bool = False,
+    ) -> tuple[str, list[str]]:
+        from_sql, where_line, order_s = sql_parts
+        raw_item = self._item_sql(inc, slot)
+        j_q = quote_ident(join_alias)
+        agg_fn, empty_lit, item_sql, col_expr = (
+            ("jsonb_agg", "'[]'::jsonb", f"({raw_item})::jsonb", f"{j_q}.items")
+            if distinct
+            else ("json_agg", "'[]'::json", raw_item, f"coalesce({j_q}.items, '[]'::json)")
+        )
+        if inc.limit is not None:
+            lim_ph = writer.bind_value(inc.limit, "int8")
+            ord_line = f"\nORDER BY {order_s}" if order_s else ""
+            inner = (
+                f"SELECT {item_sql} AS _item\nFROM {from_sql}{where_line}{ord_line}\nLIMIT {lim_ph}"
+            )
+            sub = (
+                f"SELECT coalesce({agg_fn}(_sub._item), {empty_lit}) AS items\n"
+                f"FROM (\n{indent_sql(inner)}\n) AS _sub"
+            )
+            return sub, [col_expr]
+        agg_ord = f" ORDER BY {order_s}" if order_s else ""
+        sub = (
+            f"SELECT coalesce({agg_fn}({item_sql}{agg_ord}), {empty_lit}) AS items\n"
+            f"FROM {from_sql}{where_line}"
+        )
+        return sub, [col_expr]
 
 
 def _strip_op_tag(sql: str, op_tag: str | None) -> tuple[str, str]:
@@ -231,18 +115,6 @@ def _strip_op_tag(sql: str, op_tag: str | None) -> tuple[str, str]:
         if sql.endswith(marker):
             return sql[: -len(marker)], marker
     return sql, ""
-
-
-def _pick_unique_alias(prefix: str, used: set[str]) -> str:
-    if prefix not in used:
-        used.add(prefix)
-        return prefix
-    n = 1
-    while f"{prefix}_{n}" in used:
-        n += 1
-    chosen = f"{prefix}_{n}"
-    used.add(chosen)
-    return chosen
 
 
 def _collect_used_names(sel: Select[object], cte_names: set[str]) -> set[str]:
@@ -263,207 +135,6 @@ def _unwrap_select_ast(stmt_ast: object) -> Select[object] | None:
     return cur if isinstance(cur, Select) else None
 
 
-def _render_equi_json_cte(
-    ctx: _JsonEmitCtx,
-    inc: IncludeSpec,
-    slot: NestedIncludeSlot,
-    child_cte: str,
-) -> tuple[str, str]:
-    writer = ctx.writer
-    target_alias = source_alias_name(inc.target)
-    target_tbl = unwrap_table_cls(inc.target)
-    with writer.scope(qualify_cols=True):
-        item_sql = render_include_item_json(
-            target_tbl,
-            target_alias,
-            slot.elem_cls,
-            slot.col_names,
-            include_secrets=ctx.include_secrets,
-        )
-        order_sql = (
-            " ORDER BY " + ", ".join(writer.write_order_spec(o) for o in inc.order_by)
-            if inc.order_by
-            else ""
-        )
-        from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
-        base_keys = [ctx.base_col_map[(inc.parent_alias or "", pc)] for pc in inc.parent_cols]
-        k_selects = [f"{kc} AS _k{i}" for i, kc in enumerate(key_cols)]
-        wheres: list[str | ExprBase | ExprNode]
-        if len(key_cols) > 1:
-            rhs = [f"{ctx.base_cte}.{bc}" for bc in base_keys]
-            wheres = [
-                render_sql_template(
-                    t"({SqlJoin(key_cols)}) IN (\n  SELECT DISTINCT {SqlJoin(rhs)}\n"
-                    t"  FROM {Sql(ctx.base_cte)}\n)"
-                )
-            ]
-        else:
-            bk0 = base_keys[0]
-            wheres = [
-                render_sql_template(
-                    t"{Sql(key_cols[0])} = ANY (\n  SELECT {Sql(ctx.base_cte)}.{Sql(bk0)}\n"
-                    t"  FROM {Sql(ctx.base_cte)}\n)"
-                )
-            ]
-        _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
-        where_sql = writer.render_conjunction(wheres)
-        agg = f"json_agg({item_sql}{order_sql}) AS items"
-        body = render_sql_template(
-            t"SELECT {SqlJoin([*k_selects, agg])}\n"
-            t"FROM {Sql(from_sql)}\n"
-            t"WHERE {Sql(where_sql)}\n"
-            t"GROUP BY {SqlJoin(key_cols)}"
-        )
-        cte_sql = format_cte_block(child_cte, body)
-        on_parts = [
-            f"{quote_ident(child_cte)}._k{i} = {ctx.base_cte}.{bc}"
-            for i, bc in enumerate(base_keys)
-        ]
-        join_sql = f"LEFT JOIN {quote_ident(child_cte)} ON {writer.render_conjunction(on_parts)}"
-        return cte_sql, join_sql
-
-
-def _render_lateral_json_join(
-    ctx: _JsonEmitCtx,
-    inc: IncludeSpec,
-    slot: NestedIncludeSlot,
-    child_alias: str,
-) -> str:
-    writer = ctx.writer
-    target_alias = source_alias_name(inc.target)
-    target_tbl = unwrap_table_cls(inc.target)
-    with writer.scope(qualify_cols=True):
-        item_sql = render_include_item_json(
-            target_tbl,
-            target_alias,
-            slot.elem_cls,
-            slot.col_names,
-            include_secrets=ctx.include_secrets,
-        )
-        wheres: list[str | ExprBase | ExprNode] = []
-        if inc.on_expr is not None:
-            from_sql = _temporal_from_ref(writer, inc.target, target_alias)
-            wheres.append(remap_on_node(inc.on_expr.node, ctx.base_cte, ctx.base_col_map))
-        else:
-            from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
-            for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
-                bc = ctx.base_col_map[(inc.parent_alias or "", pc)]
-                wheres.append(f"{kc} = {ctx.base_cte}.{bc}")
-        _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
-        where_line = f"\nWHERE {writer.render_conjunction(wheres)}" if wheres else ""
-        order_s = (
-            ", ".join(writer.write_order_spec(o) for o in inc.order_by) if inc.order_by else ""
-        )
-        sub = _render_lateral_json_sub(
-            writer, item_sql, from_sql, where_line, order_s, limit=inc.limit
-        )
-        return f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(child_alias)}"
-
-
-def _render_lateral_json_sub(
-    writer: SqlWriter,
-    item_sql: str,
-    from_sql: str,
-    where_line: str,
-    order_s: str,
-    *,
-    limit: int | None,
-) -> str:
-    if limit is not None:
-        lim_ph = writer.bind_value(limit, "int8")
-        ord_line = f"\nORDER BY {order_s}" if order_s else ""
-        inner = f"SELECT {item_sql} AS _item\nFROM {from_sql}{where_line}{ord_line}\nLIMIT {lim_ph}"
-        return (
-            "SELECT coalesce(json_agg(_sub._item), '[]'::json) AS items\n"
-            f"FROM (\n{indent_sql(inner)}\n) AS _sub"
-        )
-    agg_ord = f" ORDER BY {order_s}" if order_s else ""
-    return (
-        f"SELECT coalesce(json_agg({item_sql}{agg_ord}), '[]'::json) AS items\n"
-        f"FROM {from_sql}{where_line}"
-    )
-
-
-def _render_base_cte_sql(
-    writer: SqlWriter,
-    sel: Select[object],
-    base_projs: list[tuple[object, str]],
-    *,
-    allow_seq: bool,
-    unfiltered: bool,
-) -> str:
-    base_items = tuple(
-        item.inner.alias(cname)
-        if isinstance(item, AliasedExpr)
-        else (item.alias(cname) if isinstance(item, ExprBase) else item)
-        for item, cname in base_projs
-    )
-    keep_inner_order = (
-        sel.limit_val is not None or sel.offset_val is not None or bool(sel.distinct_on)
-    )
-    base_sel = replace(
-        sel,
-        explicit_columns=base_items,
-        includes=(),
-        include_slots=(),
-        into_target=None,
-    )
-    qual = True if bool(sel.joins or sel.laterals or sel.asof_joins or sel.knn_joins) else None
-    with writer.scope(qualify_cols=qual):
-        return _emit_plain_select(
-            writer,
-            base_sel,
-            exists_mode=False,
-            allow_seq=allow_seq,
-            unfiltered=unfiltered,
-            emit_order_by=keep_inner_order,
-            outer_reorders=True,
-        )
-
-
-def _emit_include_ctes_and_joins(
-    ctx: _JsonEmitCtx,
-    effective_slots: Sequence[tuple[IncludeSpec, NestedIncludeSlot]],
-    used: set[str],
-    cte_blocks: list[str],
-    *,
-    parent_rid_col: str | None = None,
-) -> tuple[dict[str, str], list[str]]:
-    inc_expr_map: dict[str, str] = {}
-    outer_joins: list[str] = []
-    nested_ctx = NestedIncludeEmitCtx(
-        writer=ctx.writer,
-        used_names=used,
-        cte_blocks=cte_blocks,
-        unfiltered=ctx.unfiltered,
-        json_mode=True,
-        include_secrets=ctx.include_secrets,
-    )
-    for idx, (inc, slot) in enumerate(effective_slots):
-        if slot.packed_record:
-            c_join, c_expr = emit_nested_include_ctes(
-                nested_ctx,
-                inc,
-                slot,
-                parent_cte=ctx.base_cte,
-                parent_col_map=ctx.base_col_map,
-                parent_rid_col=parent_rid_col,
-                prefix=f"_c{idx}",
-            )
-            inc_expr_map[inc.alias] = c_expr
-            outer_joins.append(c_join)
-            continue
-        child_alias = _pick_unique_alias(f"_c{idx}", used)
-        inc_expr_map[inc.alias] = f"coalesce({quote_ident(child_alias)}.items, '[]'::json)"
-        if inc.on_expr is None and inc.limit is None:
-            c_cte, c_join = _render_equi_json_cte(ctx, inc, slot, child_alias)
-            cte_blocks.append(c_cte)
-            outer_joins.append(c_join)
-        else:
-            outer_joins.append(_render_lateral_json_join(ctx, inc, slot, child_alias))
-    return inc_expr_map, outer_joins
-
-
 def _build_nested_json_ctes(
     writer: SqlWriter,
     sel: Select[object],
@@ -474,48 +145,34 @@ def _build_nested_json_ctes(
     flags: tuple[bool, bool, bool],
 ) -> tuple[dict[str, str], list[str], list[str]]:
     allow_seq, unfiltered, include_secrets = flags
+    strategy = ServerJsonIncludeStrategy(include_secrets=include_secrets)
     if _distinct_needs_lateral_fallback(sel):
         if any(inc.children for inc in sel.includes):
             raise QueryBuildError(
                 "SELECT DISTINCT with nested includes requires projecting the parent join key"
             )
-        base_cte_sql, inc_expr_map, col_map = build_distinct_lateral_cte(
+        slots = _effective_include_slots(sel)
+        has_page = sel.limit_val is not None or sel.offset_val is not None
+        body_sql, _ = build_distinct_lateral_sql(
             writer,
             sel,
-            base_cte,
-            _emit_plain_select,
-            _effective_include_slots(sel),
-            lambda pfx: _pick_unique_alias(pfx, used),
-            flags=flags,
+            emit_select_parts,
+            slots,
+            strategy,
+            lambda idx, _inc: _pick_unique_alias(f"_c{idx}", used),
+            flags=(allow_seq, unfiltered, True, has_page),
         )
+        col_map = _build_distinct_col_map(sel)
+        inc_expr_map = {inc.alias: f"{base_cte}._i{idx}" for idx, (inc, _) in enumerate(slots)}
         remapped_obs = [
             mapped
             for spec in sel.order_by_specs
             if (mapped := _find_mapped_order_col(spec, col_map, base_cte)) is not None
         ]
-        cte_blocks.append(base_cte_sql)
+        cte_blocks.append(format_cte_block(base_cte, body_sql, materialized=True))
         return inc_expr_map, [], remapped_obs
-    effective_slots = _effective_include_slots(sel)
-    needs_rid = any(slot.packed_record and inc.on_expr is not None for inc, slot in effective_slots)
-    base_projs, base_col_map = _build_inc_base_projections(sel)
-    remapped_obs = _build_remapped_order_by(sel, base_projs, base_col_map, base_cte)
-    base_sql = _render_base_cte_sql(
-        writer, sel, base_projs, allow_seq=allow_seq, unfiltered=unfiltered
-    )
-    _append_base_cte_blocks(cte_blocks, used, base_cte, base_sql, needs_rid=needs_rid)
-    ctx = _JsonEmitCtx(
-        writer=writer,
-        base_cte=base_cte,
-        base_col_map=base_col_map,
-        unfiltered=unfiltered,
-        include_secrets=include_secrets,
-    )
-    inc_expr_map, outer_joins = _emit_include_ctes_and_joins(
-        ctx,
-        effective_slots,
-        used,
-        cte_blocks,
-        parent_rid_col="_pgd_rid" if needs_rid else None,
+    outer_joins, _, inc_expr_map, remapped_obs = emit_decorrelated_includes(
+        writer, sel, base_cte, used, cte_blocks, strategy, _emit_plain_select, flags=flags
     )
     return inc_expr_map, outer_joins, remapped_obs
 
@@ -552,23 +209,16 @@ def _compile_nested_select_json(
     all_ctes, _ = _collect_all_ctes(compiled.stmt_ast)
     used = _collect_used_names(sel, {c.name for c in all_ctes})
     base_cte = _pick_unique_alias("_p", used)
-    cte_blocks: list[str] = []
-    if all_ctes:
-        cte_blocks.append(
-            render_cte_list(writer, all_ctes, render_stmt_recursive).removeprefix("WITH ")
-        )
+    is_rec, cte_blocks = (
+        render_cte_blocks(writer, all_ctes, render_stmt_recursive) if all_ctes else (False, [])
+    )
     inc_expr_map, outer_joins, remapped_obs = _build_nested_json_ctes(
-        writer,
-        sel,
-        base_cte,
-        used,
-        cte_blocks,
-        flags=(allow_seq, unfiltered, include_secrets),
+        writer, sel, base_cte, used, cte_blocks, flags=(allow_seq, unfiltered, include_secrets)
     )
     root_obj = render_nested_plan_json(
         plan, base_cte, inc_expr_map, sel.explicit_columns, include_secrets=include_secrets
     )
-    with_prefix = "WITH " + ",\n".join(cte_blocks)
+    with_prefix = format_with_clause(is_rec, cte_blocks)
     if single:
         lines = [with_prefix, f"SELECT {root_obj}", f"FROM {base_cte}", *outer_joins]
         if remapped_obs:
@@ -581,8 +231,7 @@ def _compile_nested_select_json(
             f"FROM {base_cte}",
             *outer_joins,
         ]
-    wrapped = "\n".join(lines) + tag_suffix
-    return _finish_server_json(compiled, writer, wrapped)
+    return _finish_server_json(compiled, writer, "\n".join(lines) + tag_suffix)
 
 
 def _finish_server_json(compiled: CompiledQuery, writer: SqlWriter, wrapped: str) -> CompiledQuery:
@@ -623,12 +272,11 @@ def _wrap_write_with_server_json(
         bound_values=bound_vals,
         subquery_renderer=render_stmt_recursive,
     )
-    cte_sql = render_cte_list(writer, all_ctes, render_stmt_recursive)
+    is_rec, cte_blocks = render_cte_blocks(writer, all_ctes, render_stmt_recursive)
     main_sql = render_stmt_recursive(writer, main_stmt, False)
+    cte_blocks.append(format_cte_block("_pgdorm_j", main_sql))
     proj = f"SELECT {row_expr}" if single else f"SELECT coalesce(json_agg({row_expr}), '[]'::json)"
-    wrapped = (
-        f"{cte_sql},\n{format_cte_block('_pgdorm_j', main_sql)}\n{proj}\nFROM _pgdorm_j{tag_suffix}"
-    )
+    wrapped = f"{format_with_clause(is_rec, cte_blocks)}\n{proj}\nFROM _pgdorm_j{tag_suffix}"
     return _finish_server_json(compiled, writer, wrapped)
 
 

@@ -211,15 +211,29 @@ def _record_unbound_cte(obj: Cte | RecursiveCte, st: _CteWalk) -> None:
     st.out.append(obj)
 
 
+def render_cte_blocks(
+    writer: SqlWriter,
+    ctes: Sequence[Cte | WriteCte | RecursiveCte],
+    render_any_stmt: StmtRenderer,
+) -> tuple[bool, list[str]]:
+    """Render CTE blocks into structured `(is_recursive, blocks)` without `WITH` prefix."""
+    is_rec = any(isinstance(c, RecursiveCte) for c in ctes)
+    return is_rec, [_render_single_cte(writer, c, render_any_stmt) for c in ctes]
+
+
+def format_with_clause(is_recursive: bool, blocks: Sequence[str]) -> str:
+    """Format `WITH [RECURSIVE] <block1>,\\n<block2>` from structured CTE blocks."""
+    prefix = "WITH RECURSIVE " if is_recursive else "WITH "
+    return prefix + ",\n".join(blocks)
+
+
 def render_cte_list(
     writer: SqlWriter,
     ctes: Sequence[Cte | WriteCte | RecursiveCte],
     render_any_stmt: StmtRenderer,
 ) -> str:
     """Render `WITH [RECURSIVE] cte1 AS (...), cte2 AS (...)`."""
-    prefix = "WITH RECURSIVE " if any(isinstance(c, RecursiveCte) for c in ctes) else "WITH "
-    blocks = [_render_single_cte(writer, c, render_any_stmt) for c in ctes]
-    return prefix + ",\n".join(blocks)
+    return format_with_clause(*render_cte_blocks(writer, ctes, render_any_stmt))
 
 
 def _render_single_cte(
