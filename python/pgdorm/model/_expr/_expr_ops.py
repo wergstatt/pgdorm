@@ -276,7 +276,7 @@ def _coerce_in_any_literal_seq(
             )
         items.append(col_binder.bind(item) if col_binder is not None else item)
     elem_ty = lhs_pg_type or (infer_scalar_pg_type(items[0]) if items else "text")
-    return LitNode(value=items, pg_type=f"{elem_ty}[]" if elem_ty else "text[]")
+    return LitNode(value=tuple(items), pg_type=f"{elem_ty}[]" if elem_ty else "text[]")
 
 
 def build_in_any_node(

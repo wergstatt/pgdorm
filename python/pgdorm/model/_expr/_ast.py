@@ -43,6 +43,24 @@ class OrderSpec:
         if self.nulls_first and self.nulls_last:
             raise ValueError("Cannot specify both nulls_first=True and nulls_last=True")
 
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, OrderSpec):
+            return NotImplemented
+        return (
+            self.expr.to_expr_node(),
+            self.descending,
+            self.nulls_first,
+            self.nulls_last,
+        ) == (
+            other.expr.to_expr_node(),
+            other.descending,
+            other.nulls_first,
+            other.nulls_last,
+        )
+
+    def __hash__(self) -> int:
+        return hash((self.expr.to_expr_node(), self.descending, self.nulls_first, self.nulls_last))
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class FuncCallOptions:
@@ -230,12 +248,22 @@ class ColNode(ExprNode):
         return self.pg_type
 
 
+def _freeze_lit_value(val: object) -> object:
+    if isinstance(val, list):
+        return tuple(_freeze_lit_value(item) for item in val)
+    return val
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LitNode(ExprNode):
     value: object
     pg_type: str | None = None
     is_null_lit: bool = False
     is_inline: bool = False
+
+    def __post_init__(self) -> None:
+        if isinstance(self.value, list):
+            object.__setattr__(self, "value", _freeze_lit_value(self.value))
 
     def node_pg_type(self) -> str | None:
         return self.pg_type

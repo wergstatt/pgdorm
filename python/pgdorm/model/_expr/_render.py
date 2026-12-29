@@ -601,8 +601,11 @@ def _render_initplan(ctx: ExprRenderCtx, node: ExprNode) -> str:
 def _render_cached(ctx: ExprRenderCtx, node: ExprNode, parent_prec: int) -> str:
     try:
         cached = ctx.expr_cache.get(node)
-    except TypeError:
-        return render_expr_node(ctx, node, parent_prec, _skip_cache=True)
+    except TypeError as exc:
+        raise QueryBuildError(
+            "Expression contains an unhashable literal value and cannot be reused across "
+            "SELECT / GROUP BY / ORDER BY / DISTINCT ON; bind it via a typed parameter or alias."
+        ) from exc
     if cached is not None:
         return maybe_paren(cached, node_prec(node), parent_prec)
     rendered = render_expr_node(ctx, node, 0, _skip_cache=True)
