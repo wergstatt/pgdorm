@@ -171,20 +171,18 @@ async def optimistic_locking_with_xmin(pool: pgd.Pool, dorm: Dormitory, room: Ro
         h_maya = pipe.add(note_q)
     oskar_copy = h_oskar.one()
     maya_stale = h_maya.one()
-    await pool.update_versioned(
-        oskar_copy, pgd.Patch(FrontDeskNote, message="Extra peanuts + fresh hay")
-    )
+    await pool.update(oskar_copy, pgd.Patch(FrontDeskNote, message="Extra peanuts + fresh hay"))
 
     # Maya's stale `xmin` is rejected cleanly with OptimisticLockError instead of clobbering Oskar.
     try:
-        await pool.update_versioned(maya_stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
+        await pool.update(maya_stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
     except pgd.errors.OptimisticLockError:
         fresh = await pool.one(
             pgd.select(FrontDeskNote).where(
                 FrontDeskNote.front_desk_note_id == note.front_desk_note_id
             )
         )
-        merged = await pool.update_versioned(
+        merged = await pool.update(
             fresh, pgd.Patch(FrontDeskNote, message=f"{fresh.message}; quiet floor")
         )
         print(f"optimistic retry succeeded: {merged.message}")

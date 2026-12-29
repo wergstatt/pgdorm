@@ -157,7 +157,7 @@ async def check_compile_fail_guardrails(
         rpipe_pk.exists(Guest, _reg_row)  # ty: ignore[no-matching-overload]
     await pool.update(123, _g_patch, by=Guest.email)  # ty: ignore[no-matching-overload]
     await pool.update("EU", _g_patch, by=Region.code)  # ty: ignore[no-matching-overload]
-    await pool.update(_reg_row, _g_patch)  # ty: ignore[invalid-argument-type]
+    await pool.update(_reg_row, _g_patch)  # ty: ignore[no-matching-overload]
 
     # 21. Non-bool columns rejected in boolean operators; missing Col/Expr attrs still rejected
     _bad_bool_and = Guest.guest_id & (DoorEvent.dormitory_id == 1)  # ty: ignore[unsupported-operator]
@@ -229,7 +229,7 @@ async def check_compile_fail_guardrails(
     _bad_nullif: pgd.Expr[int | None] = pgd.fn.nullif(Guest.guest_id, "abc")  # ty: ignore[invalid-assignment]
     _bad_greatest: pgd.Expr[int] = pgd.fn.greatest(Guest.guest_id, "abc")  # ty: ignore[invalid-assignment]
     await rb.scalar(pgd.select(Guest).columns(Guest.guest_id, Guest.email))  # ty: ignore[invalid-argument-type]
-    await rb.update(_reg_row, _g_patch)  # ty: ignore[invalid-argument-type]
+    await rb.update(_reg_row, _g_patch)  # ty: ignore[no-matching-overload]
     await rb.get(Guest.email, 123)  # ty: ignore[no-matching-overload]
 
 

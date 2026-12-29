@@ -575,10 +575,10 @@ async def test_interval_infinity_floored_mod_like_upsert_copy_replace_and_fork_g
         public_id=instance_of(UUID),
     )
 
-    # 6. copy.replace preserves hydrated xmin for update_versioned.
+    # 6. copy.replace preserves hydrated xmin for optimistic-locked update().
     note = await create(dorm_db, FrontDeskNote, message="v1")
     cloned = copy.replace(note, message="local draft")
-    saved = await dorm_db.update_versioned(cloned, pgd.Patch(FrontDeskNote, message="v2"))
+    saved = await dorm_db.update(cloned, pgd.Patch(FrontDeskNote, message="v2"))
     assert saved.message == "v2"
 
     # 7. Post-fork runtime guard in a POSIX child process fails fast instead of deadlocking.

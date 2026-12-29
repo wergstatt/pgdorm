@@ -149,7 +149,7 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         assert one_json["email"] == "dual-1@savanna.org"
         assert await dual.json_one_or_none(pgd.select(Guest).where(Guest.guest_id == -999)) is None
 
-        # update (PK, by=, instance) + update_versioned (hit & miss for 100% SQL coverage)
+        # update (PK, by=, instance) + optimistic_lock update (hit & miss for 100% SQL coverage)
         upd_pk = await dual.update(g_view.guest_id, pgd.Patch(Guest, peanut_points=15))
         assert upd_pk.peanut_points == 15
         with pytest.raises(pgd.errors.NoResultError):
@@ -176,13 +176,13 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         assert await dual.delete(temp_g) is False
 
         note = await dual.insert(FrontDeskNote(dormitory_id=dorm.dormitory_id, message="v1"))
-        note_v2 = await dual.update_versioned(note, pgd.Patch(FrontDeskNote, message="v2"))
+        note_v2 = await dual.update(note, pgd.Patch(FrontDeskNote, message="v2"))
         assert note_v2.message == "v2"
         with pytest.raises(pgd.errors.OptimisticLockError):
-            await dual.update_versioned(note, pgd.Patch(FrontDeskNote, message="stale"))
+            await dual.update(note, pgd.Patch(FrontDeskNote, message="stale"))
         with pytest.raises(pgd.errors.OptimisticLockError):
-            await dual.delete_versioned(note)
-        await dual.delete_versioned(note_v2)
+            await dual.delete(note)
+        assert await dual.delete(note_v2) is True
 
         # read_only / transaction / read_transaction / retry_transaction / explain / trace
         ro = dual.read_only()

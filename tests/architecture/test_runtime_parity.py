@@ -25,7 +25,9 @@ pytestmark = pytest.mark.architecture
 _POOL_ONLY = frozenset({"pool_mode"})
 _DUAL_ONLY = frozenset({"direct", "tx"})
 # Ergonomic hybrid exceptions carrying option dataclasses alongside core flags.
-_KWARG_CAP_OVERRIDES: frozendict[str, int] = frozendict({"lock": 4, "retry_transaction": 4})
+_KWARG_CAP_OVERRIDES: frozendict[str, int] = frozendict(
+    {"lock": 4, "retry_transaction": 4, "update": 4}
+)
 
 _CORE_VERBS = (
     "all",
@@ -41,9 +43,7 @@ _CORE_VERBS = (
     "insert",
     "insert_many",
     "update",
-    "update_versioned",
     "delete",
-    "delete_versioned",
     "copy_in",
     "get",
     "exists",
@@ -150,9 +150,7 @@ def test_scoped_pool_and_pipeline_handle_parity() -> None:
             "insert",
             "insert_many",
             "update",
-            "update_versioned",
             "delete",
-            "delete_versioned",
             "copy_in",
             "notify",
             "read_only",

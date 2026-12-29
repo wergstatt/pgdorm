@@ -148,6 +148,27 @@ Emits `greatest(arg1, arg2, ...)`.
 
 Emits `least(arg1, arg2, ...)`.
 
+### `lower` {#lower}
+
+<!-- dorm:sig pgdorm.fn:lower -->
+<!-- /dorm:sig -->
+
+Emits `lower(<expr>)` for text lowercase conversion.
+
+### `upper` {#upper}
+
+<!-- dorm:sig pgdorm.fn:upper -->
+<!-- /dorm:sig -->
+
+Emits `upper(<expr>)` for text uppercase conversion.
+
+### `round` {#round}
+
+<!-- dorm:sig pgdorm.fn:round -->
+<!-- /dorm:sig -->
+
+Emits `round(<expr>)` or two-argument `round(<expr>, <digits>)` (numeric expressions only; PostgreSQL rejects 2-arg `round` on `double precision`).
+
 ---
 
 ## Aggregates & Grouping Sets
@@ -303,6 +324,13 @@ Emits `percent_rank()` (relative rank in `[0.0, 1.0]`). Chain with `.over(...)`.
 
 Emits `cume_dist()` (cumulative distribution in `(0.0, 1.0]`). Chain with `.over(...)`.
 
+### `ntile` {#ntile}
+
+<!-- dorm:sig pgdorm.fn:ntile -->
+<!-- /dorm:sig -->
+
+Emits `ntile(<buckets>)` (divides each window partition into equal-sized buckets numbered `1..buckets`). Chain with `.over(...)`.
+
 ### `lag` {#lag}
 
 <!-- dorm:sig pgdorm.fn:lag -->
@@ -330,6 +358,13 @@ Emits `first_value(<expr>)`. Chain with `.over(...)`.
 <!-- /dorm:sig -->
 
 Emits `last_value(<expr>)`. Chain with `.over(...)`.
+
+### `nth_value` {#nth_value}
+
+<!-- dorm:sig pgdorm.fn:nth_value -->
+<!-- /dorm:sig -->
+
+Emits `nth_value(<expr>, <n>)` (value evaluated at the 1-based row `<n>` of the window frame). Chain with `.over(...)`.
 
 ### `WindowFrame` {#WindowFrame}
 

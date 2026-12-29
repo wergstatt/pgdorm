@@ -44,17 +44,14 @@ from pgdorm.runtime._primitives import (
     PgKeyValue,
     PoolEngine,
     WireStmtResult,
-    build_delete_stmt,
+    build_delete_plan,
     build_insert_many_stmt,
     build_insert_stmt,
     build_notify_stmt,
-    build_update_stmt,
-    build_versioned_delete_stmt,
-    build_versioned_update_stmt,
+    build_update_plan,
     extract_scalar_row,
     hydrate_rows,
     is_insert_row_sequence,
-    optimistic_lock_conflict_msg,
     prepare_exists_query,
     prepare_get_query,
     resolve_notify,
@@ -386,7 +383,7 @@ class _WriteExecutor(_ReadExecutor):
     @overload
     async def update[T: Table](
         self,
-        target: T | PgKeyValue,
+        target: T,
         patch: Patch[T],
         *,
         by: None = None,
@@ -396,7 +393,7 @@ class _WriteExecutor(_ReadExecutor):
     @overload
     async def update[T: Table, Out](
         self,
-        target: T | PgKeyValue,
+        target: T,
         patch: Patch[T],
         *,
         by: None = None,
@@ -404,53 +401,80 @@ class _WriteExecutor(_ReadExecutor):
         tag: _Tag = None,
     ) -> Out: ...
     @overload
+    async def update[T: Table](
+        self,
+        target: PgKeyValue,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        version: int | None = ...,
+        into: None = None,
+        tag: _Tag = None,
+    ) -> T: ...
+    @overload
+    async def update[T: Table, Out](
+        self,
+        target: PgKeyValue,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        version: int | None = ...,
+        into: type[Out],
+        tag: _Tag = None,
+    ) -> Out: ...
+    @overload
     async def update[T: Table, V](
-        self, target: V, patch: Patch[T], *, by: BoundCol[T, V], into: None = None, tag: _Tag = None
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        version: int | None = ...,
+        into: None = None,
+        tag: _Tag = None,
     ) -> T: ...
     @overload
     async def update[T: Table, V, Out](
-        self, target: V, patch: Patch[T], *, by: BoundCol[T, V], into: type[Out], tag: _Tag = None
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        version: int | None = ...,
+        into: type[Out],
+        tag: _Tag = None,
     ) -> Out: ...
     async def update(
-        self, target: _Opt, patch: _Opt, *, by: _Opt = None, into: _Opt = None, tag: _Tag = None
-    ) -> object:
-        return await self._update_impl(target, patch, by=by, into=into, tag=tag)
-
-    async def _update_impl(
-        self, target: _Opt, patch: _Opt, *, by: _Opt = None, into: _Opt = None, tag: _Tag = None
-    ) -> object:
-        stmt = build_update_stmt(target, patch, by=by, into=into, tag=tag)
-        if (conflict_msg := optimistic_lock_conflict_msg(target, action="updating")) is not None:
-            res = await self.one_or_none(stmt)
-            if res is None:
-                raise OptimisticLockError(conflict_msg)
-            return res
-        return await self.one(stmt)
-
-    @overload
-    async def update_versioned[T: Table](
-        self, instance: T, patch: Patch[T], *, into: None = None, tag: _Tag = None
-    ) -> T: ...
-    @overload
-    async def update_versioned[T: Table, Out](
-        self, instance: T, patch: Patch[T], *, into: type[Out], tag: _Tag = None
-    ) -> Out: ...
-    async def update_versioned(
         self,
-        instance: Table,
-        patch: Patch[Table],
+        target: _Opt,
+        patch: _Opt,
         *,
-        into: type[object] | None = None,
+        by: _Opt = None,
+        version: _Opt = _MISSING,
+        into: _Opt = None,
         tag: _Tag = None,
     ) -> object:
-        ret_stmt, cur_ver = build_versioned_update_stmt(instance, patch, into=into, tag=tag)
-        res = await self.one_or_none(ret_stmt)
-        if res is None:
-            raise OptimisticLockError(
-                f"Concurrent modification (optimistic lock conflict) updating "
-                f"{type(instance).__name__} at version {cur_ver}"
-            )
-        return res
+        return await self._update_impl(target, patch, by=by, version=version, into=into, tag=tag)
+
+    async def _update_impl(
+        self,
+        target: _Opt,
+        patch: _Opt,
+        *,
+        by: _Opt = None,
+        version: _Opt = _MISSING,
+        into: _Opt = None,
+        tag: _Tag = None,
+    ) -> object:
+        plan = build_update_plan(target, patch, by=by, version=version, into=into, tag=tag)
+        if plan.conflict_msg is None:
+            return await self.one(plan.stmt)
+        res = await self.one_or_none(plan.stmt)
+        if res is not None:
+            return res
+        if plan.key_exists_stmt is None or await self.scalar(plan.key_exists_stmt):
+            raise OptimisticLockError(plan.conflict_msg)
+        return check_one([], op_tag=plan.stmt.op_tag, shape_hash=None, stmt=plan.stmt)
 
     @overload
     async def delete(self, target: Table, *, into: None = None, tag: _Tag = None) -> bool: ...
@@ -458,55 +482,89 @@ class _WriteExecutor(_ReadExecutor):
     async def delete[Out](self, target: Table, *, into: type[Out], tag: _Tag = None) -> Out: ...
     @overload
     async def delete(
-        self, target: type[Table], pk_value: PgKeyValue, *, into: None = None, tag: _Tag = None
+        self,
+        target: type[Table],
+        pk_value: PgKeyValue,
+        *,
+        version: int | None = ...,
+        into: None = None,
+        tag: _Tag = None,
     ) -> bool: ...
     @overload
     async def delete[Out](
-        self, target: type[Table], pk_value: PgKeyValue, *, into: type[Out], tag: _Tag = None
+        self,
+        target: type[Table],
+        pk_value: PgKeyValue,
+        *,
+        version: int | None = ...,
+        into: type[Out],
+        tag: _Tag = None,
     ) -> Out: ...
     @overload
     async def delete[T: Table, V](
-        self, target: BoundCol[T, V], pk_value: V, *, into: None = None, tag: _Tag = None
+        self,
+        target: BoundCol[T, V],
+        pk_value: V,
+        *,
+        version: int | None = ...,
+        into: None = None,
+        tag: _Tag = None,
     ) -> bool: ...
     @overload
     async def delete[T: Table, V, Out](
-        self, target: BoundCol[T, V], pk_value: V, *, into: type[Out], tag: _Tag = None
+        self,
+        target: BoundCol[T, V],
+        pk_value: V,
+        *,
+        version: int | None = ...,
+        into: type[Out],
+        tag: _Tag = None,
     ) -> Out: ...
     async def delete(
-        self, target: _Opt, pk_value: _Opt = _MISSING, *, into: _Opt = None, tag: _Tag = None
+        self,
+        target: _Opt,
+        pk_value: _Opt = _MISSING,
+        *,
+        version: _Opt = _MISSING,
+        into: _Opt = None,
+        tag: _Tag = None,
     ) -> object:
-        return await self._delete_impl(target, pk_value, into=into, tag=tag)
+        return await self._delete_impl(target, pk_value, version=version, into=into, tag=tag)
 
     async def _delete_impl(
-        self, target: _Opt, pk_value: _Opt = _MISSING, *, into: _Opt = None, tag: _Tag = None
+        self,
+        target: _Opt,
+        pk_value: _Opt = _MISSING,
+        *,
+        version: _Opt = _MISSING,
+        into: _Opt = None,
+        tag: _Tag = None,
     ) -> object:
-        stmt = build_delete_stmt(
+        plan = build_delete_plan(
             target,
             None if pk_value is _MISSING else pk_value,
             has_value=(pk_value is not _MISSING),
+            version=version,
             into=into,
             tag=tag,
         )
-        conflict_msg = optimistic_lock_conflict_msg(target, action="deleting")
         if into is not None:
-            if conflict_msg is not None:
-                res = await self.one_or_none(stmt)
-                if res is None:
-                    raise OptimisticLockError(conflict_msg)
+            if plan.conflict_msg is None:
+                return await self.one(plan.stmt)
+            res = await self.one_or_none(plan.stmt)
+            if res is not None:
                 return res
-            return await self.one(stmt)
-        affected = await self.execute(stmt)
-        if affected == 0 and conflict_msg is not None:
-            raise OptimisticLockError(conflict_msg)
+            if plan.key_exists_stmt is None or await self.scalar(plan.key_exists_stmt):
+                raise OptimisticLockError(plan.conflict_msg)
+            return check_one([], op_tag=plan.stmt.op_tag, shape_hash=None, stmt=plan.stmt)
+        affected = await self.execute(plan.stmt)
+        if (
+            affected == 0
+            and plan.conflict_msg is not None
+            and (plan.key_exists_stmt is None or await self.scalar(plan.key_exists_stmt))
+        ):
+            raise OptimisticLockError(plan.conflict_msg)
         return affected > 0
-
-    async def delete_versioned[T: Table](self, instance: T, *, tag: str | None = None) -> None:
-        stmt, cur_ver = build_versioned_delete_stmt(instance, tag=tag)
-        if await self.execute(stmt) == 0:
-            raise OptimisticLockError(
-                f"Concurrent modification (optimistic lock conflict) deleting "
-                f"{type(instance).__name__} at version {cur_ver}"
-            )
 
     async def _notify_impl(self, channel: Channel[object], payload: object = "") -> None:
         self._before_write()

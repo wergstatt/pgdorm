@@ -18,31 +18,45 @@ from schema import (
 SCHEMA = "ex_cookbook_optimistic_concurrency_and_algebra"
 
 
+async def patch_note_if_match(
+    pool: pgd.Pool, note_id: int, message: str, *, if_match: str
+) -> tuple[int, FrontDeskNote | None]:
+    # HTTP PATCH handler: forward client If-Match as version=; 409 on conflict, 404 when absent.
+    seen = int(if_match.strip('"'))
+    try:
+        saved = await pool.update(note_id, pgd.Patch(FrontDeskNote, message=message), version=seen)
+    except pgd.errors.OptimisticLockError:
+        return 409, None
+    except pgd.errors.NoResultError:
+        return 404, None
+    return 200, saved
+
+
 async def allocate_note_with_xmin_lock(pool: pgd.Pool, note_id: int) -> None:
-    # Load the shift handover note together with its PostgreSQL system xmin version.
-    note = await pool.one(
-        pgd.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note_id)
-    )
-    (_, initial_xmin) = await pool.one(
+    # Read the shift handover note's PostgreSQL system xmin token to emit an HTTP ETag.
+    _, initial_xmin = await pool.one(
         pgd.select(FrontDeskNote)
         .columns(FrontDeskNote.front_desk_note_id, pgd.xmin(FrontDeskNote))
         .where(FrontDeskNote.front_desk_note_id == note_id)
     )
-    assert note.xmin == initial_xmin
+    etag = f'"{initial_xmin}"'
 
-    # Clerk A saves an updated note; pgdorm injects WHERE xmin = $old_xmin automatically.
-    updated = await pool.update_versioned(
-        note, pgd.Patch(FrontDeskNote, message="Allocated 101 to Jumbo; 102 ready for check-in")
+    # Clerk A saves via PATCH + If-Match; pgdorm checks WHERE pk = $1 AND xmin = $2 in 1 RTT.
+    status_a, updated = await patch_note_if_match(
+        pool,
+        note_id,
+        "Allocated 101 to Jumbo; 102 ready for check-in",
+        if_match=etag,
     )
+    assert status_a == 200 and updated is not None
     print(f"clerk A saved: {updated.message!r} (xmin advanced={updated.xmin != initial_xmin})")
     # => clerk A saved: 'Allocated 101 to Jumbo; 102 ready for check-in' (xmin advanced=True)
 
-    # Clerk B tries to save using the stale snapshot and is stopped by OptimisticLockError.
-    try:
-        await pool.update_versioned(note, pgd.Patch(FrontDeskNote, message="Stale overwrite"))
-    except pgd.errors.OptimisticLockError:
-        print("clerk B blocked: OptimisticLockError (stale xmin)")
-        # => clerk B blocked: OptimisticLockError (stale xmin)
+    # Clerk B submits the stale If-Match ETag and receives HTTP 409 (OptimisticLockError).
+    status_b, _ = await patch_note_if_match(pool, note_id, "Stale overwrite", if_match=etag)
+    assert status_b == 409
+    print("clerk B blocked: OptimisticLockError (stale xmin)")
+    # => clerk B blocked: OptimisticLockError (stale xmin)
 
 
 async def screen_rooms_with_set_algebra(pool: pgd.Pool) -> None:

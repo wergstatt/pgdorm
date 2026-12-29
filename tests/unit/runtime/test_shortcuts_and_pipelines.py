@@ -108,11 +108,13 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     assert "/* op:guests.summary */" in ins_into.sql
 
     patch = pgd.Patch(Guest, peanut_points=10)
-    upd_pk = pgd.compile(sc.build_update_stmt(7, patch, tag="guests.bump"))
+    upd_pk = pgd.compile(sc.build_update_plan(7, patch, tag="guests.bump").stmt)
     assert "WHERE guest_id = $2" in upd_pk.sql
     assert "/* op:guests.bump */" in upd_pk.sql
     upd_by = pgd.compile(
-        sc.build_update_stmt("a@b.org", patch, by=Guest.email, into=_GuestSummary, tag="guests.uq")
+        sc.build_update_plan(
+            "a@b.org", patch, by=Guest.email, into=_GuestSummary, tag="guests.uq"
+        ).stmt
     )
     assert "WHERE email = $2" in upd_by.sql
     assert "RETURNING guest_id, email" in upd_by.sql
@@ -120,7 +122,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
     g_inst = Guest(guest_id=9, email="a@b.org", first_name="A", last_name="B")
     assert (
         "WHERE guest_id = $2"
-        in pgd.compile(sc.build_update_stmt(g_inst, patch, into=_GuestSummary)).sql
+        in pgd.compile(sc.build_update_plan(g_inst, patch, into=_GuestSummary).stmt).sql
     )
 
     sa = SecurityAlert(
@@ -131,7 +133,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
         logged_by="ada",
         shift_code="NIGHT",
     )
-    upd_comp = pgd.compile(sc.build_update_stmt(sa, pgd.Patch(SecurityAlert, message="New")))
+    upd_comp = pgd.compile(sc.build_update_plan(sa, pgd.Patch(SecurityAlert, message="New")).stmt)
     assert "security_alert_id" in upd_comp.sql
     assert "wing" in upd_comp.sql
 
@@ -158,24 +160,28 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
         ("bad", "not-a-patch", None, "expects a Patch"),
     ):
         with pytest.raises(pgd.errors.QueryBuildError, match=match):
-            sc.build_update_stmt(target, p, by=by_col)
+            sc.build_update_plan(target, p, by=by_col)
 
-    del_inst = pgd.compile(sc.build_delete_stmt(g_inst, None, has_value=False, tag="guests.del"))
+    del_inst = pgd.compile(
+        sc.build_delete_plan(g_inst, None, has_value=False, tag="guests.del").stmt
+    )
     assert del_inst.sql == "DELETE FROM desk.guest\nWHERE guest_id = $1\n/* op:guests.del */"
     assert (
-        pgd.compile(sc.build_delete_stmt(Guest, 7, has_value=True)).sql
+        pgd.compile(sc.build_delete_plan(Guest, 7, has_value=True).stmt).sql
         == "DELETE FROM desk.guest\nWHERE guest_id = $1"
     )
     del_uq = pgd.compile(
-        sc.build_delete_stmt(Guest.email, "a@b.org", has_value=True, into=_GuestSummary, tag="g.uq")
+        sc.build_delete_plan(
+            Guest.email, "a@b.org", has_value=True, into=_GuestSummary, tag="g.uq"
+        ).stmt
     )
     assert "RETURNING guest_id, email" in del_uq.sql
     assert "/* op:g.uq */" in del_uq.sql
     assert (
         "RETURNING "
-        in pgd.compile(sc.build_delete_stmt(g_inst, None, has_value=False, into=Guest)).sql
+        in pgd.compile(sc.build_delete_plan(g_inst, None, has_value=False, into=Guest).stmt).sql
     )
-    del_comp = pgd.compile(sc.build_delete_stmt(sa, None, has_value=False))
+    del_comp = pgd.compile(sc.build_delete_plan(sa, None, has_value=False).stmt)
     assert "security_alert_id" in del_comp.sql
     assert "wing" in del_comp.sql
 
@@ -191,7 +197,7 @@ def test_build_insert_and_update_stmt_and_pipe_handle_scalar() -> None:
         ("not-a-table", 1, True, "expects a Table instance"),
     ):
         with pytest.raises(pgd.errors.QueryBuildError, match=match):
-            sc.build_delete_stmt(target, val, has_value=has_val)
+            sc.build_delete_plan(target, val, has_value=has_val)
 
     h_tup: PipeHandle[tuple[int]] = PipeHandle()
     h_tup._resolve([(42,)], 1)
@@ -313,34 +319,58 @@ def test_auto_xmin_optimistic_lock_shortcuts_and_pipe_handle() -> None:
     with pytest.raises(
         pgd.errors.OptimisticLockError, match=r"update\(\).*without a hydrated xmin"
     ):
-        sc.build_update_stmt(unsaved, note_patch)
+        sc.build_update_plan(unsaved, note_patch)
     with pytest.raises(
         pgd.errors.OptimisticLockError, match=r"delete\(\).*without a hydrated xmin"
     ):
-        sc.build_delete_stmt(unsaved, None, has_value=False)
+        sc.build_delete_plan(unsaved, None, has_value=False)
 
     hydrated = FrontDeskNote(front_desk_note_id=1, dormitory_id=1, message="draft")
     object.__setattr__(hydrated, "_pg_xmin", 42)
     assert (
         "front_desk_note_id = $2 AND xmin = $3"
-        in pgd.compile(sc.build_update_stmt(hydrated, note_patch)).sql
+        in pgd.compile(sc.build_update_plan(hydrated, note_patch).stmt).sql
     )
     assert (
         "front_desk_note_id = $1 AND xmin = $2"
-        in pgd.compile(sc.build_delete_stmt(hydrated, None, has_value=False)).sql
+        in pgd.compile(sc.build_delete_plan(hydrated, None, has_value=False).stmt).sql
     )
-    pk_upd_sql = pgd.compile(sc.build_update_stmt(1, note_patch)).sql
-    assert "WHERE front_desk_note_id = $2\nRETURNING" in pk_upd_sql
-    assert "xmin =" not in pk_upd_sql
-    assert "xmin" not in pgd.compile(sc.build_delete_stmt(FrontDeskNote, 1, has_value=True)).sql
-    assert sc.optimistic_lock_conflict_msg(hydrated, action="updating") == (
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires version="):
+        sc.build_update_plan(1, note_patch)
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires version="):
+        sc.build_delete_plan(FrontDeskNote, 1, has_value=True)
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"do not pass version="):
+        sc.build_update_plan(hydrated, note_patch, version=42)
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"do not pass version="):
+        sc.build_delete_plan(hydrated, None, has_value=False, version=42)
+    with pytest.raises(pgd.errors.SchemaLintError, match="optimistic_lock=True"):
+        sc.build_update_plan(1, pgd.Patch(Region, name="X"), version=7)
+    with pytest.raises(pgd.errors.SchemaLintError, match="optimistic_lock=True"):
+        sc.build_delete_plan(Region, 1, has_value=True, version=7)
+    with pytest.raises(ValueError, match="non-negative integer"):
+        sc.build_update_plan(1, note_patch, version=-1)
+    with pytest.raises(ValueError, match="non-negative integer"):
+        sc.build_update_plan(1, note_patch, version=True)
+
+    pk_optout_sql = pgd.compile(sc.build_update_plan(1, note_patch, version=None).stmt).sql
+    assert "WHERE front_desk_note_id = $2\nRETURNING" in pk_optout_sql
+    assert "xmin =" not in pk_optout_sql
+    assert (
+        "xmin"
+        not in pgd.compile(
+            sc.build_delete_plan(FrontDeskNote, 1, has_value=True, version=None).stmt
+        ).sql
+    )
+    pk_ver_plan = sc.build_update_plan(1, note_patch, version=42)
+    assert "front_desk_note_id = $2 AND xmin = $3" in pgd.compile(pk_ver_plan.stmt).sql
+    assert pk_ver_plan.conflict_msg == (
         "Concurrent modification (optimistic lock conflict) updating FrontDeskNote at version 42"
     )
-    assert sc.optimistic_lock_conflict_msg(1, action="updating") is None
-    assert (
-        sc.optimistic_lock_conflict_msg(Region(region_id=1, code="EU", name="E"), action="updating")
-        is None
-    )
+    assert pk_ver_plan.key_exists_stmt is not None
+    del_ver_plan = sc.build_delete_plan(FrontDeskNote, 1, has_value=True, version=42)
+    assert "front_desk_note_id = $1 AND xmin = $2" in pgd.compile(del_ver_plan.stmt).sql
+    assert del_ver_plan.key_exists_stmt is not None
+    assert sc.build_update_plan(1, pgd.Patch(Region, name="X"), version=None).conflict_msg is None
 
     h_ok: PipeHandle[FrontDeskNote] = PipeHandle(optimistic_lock_msg="conflict")
     h_ok._resolve([hydrated], 1)
@@ -354,7 +384,9 @@ def test_auto_xmin_optimistic_lock_shortcuts_and_pipe_handle() -> None:
     pipe = pgt.Pipeline(object())  # ty: ignore[invalid-argument-type]
     assert pipe.update(hydrated, note_patch)._optimistic_lock_msg is not None
     assert pipe.delete(hydrated)._optimistic_lock_msg is not None
-    assert pipe.update(1, note_patch)._optimistic_lock_msg is None
+    assert pipe.update(1, note_patch, version=None)._optimistic_lock_msg is None
+    assert pipe.update(1, note_patch, version=42)._optimistic_lock_msg is None
+    assert len(pipe._entries) == 5  # hydrated upd/del + optout upd + versioned upd + conflict probe
 
     assert (
         sc.is_insert_row_sequence([]),

@@ -130,24 +130,16 @@ from pgdorm.runtime._primitives._pipe_handle import format_cardinality_msg as fo
 from pgdorm.runtime._primitives._pipe_handle import require_cardinality as require_cardinality
 from pgdorm.runtime._primitives._row_program import hydrate as hydrate
 from pgdorm.runtime._primitives._row_program import row_maker as row_maker
+from pgdorm.runtime._primitives._shortcuts import VersionedWritePlan as VersionedWritePlan
 from pgdorm.runtime._primitives._shortcuts import (
     build_advisory_lock_stmt as build_advisory_lock_stmt,
 )
-from pgdorm.runtime._primitives._shortcuts import build_delete_stmt as build_delete_stmt
+from pgdorm.runtime._primitives._shortcuts import build_delete_plan as build_delete_plan
 from pgdorm.runtime._primitives._shortcuts import build_insert_many_stmt as build_insert_many_stmt
 from pgdorm.runtime._primitives._shortcuts import build_insert_stmt as build_insert_stmt
 from pgdorm.runtime._primitives._shortcuts import build_notify_stmt as build_notify_stmt
-from pgdorm.runtime._primitives._shortcuts import build_update_stmt as build_update_stmt
-from pgdorm.runtime._primitives._shortcuts import (
-    build_versioned_delete_stmt as build_versioned_delete_stmt,
-)
-from pgdorm.runtime._primitives._shortcuts import (
-    build_versioned_update_stmt as build_versioned_update_stmt,
-)
+from pgdorm.runtime._primitives._shortcuts import build_update_plan as build_update_plan
 from pgdorm.runtime._primitives._shortcuts import is_insert_row_sequence as is_insert_row_sequence
-from pgdorm.runtime._primitives._shortcuts import (
-    optimistic_lock_conflict_msg as optimistic_lock_conflict_msg,
-)
 from pgdorm.runtime._primitives._shortcuts import prepare_exists_query as prepare_exists_query
 from pgdorm.runtime._primitives._shortcuts import prepare_get_query as prepare_get_query
 from pgdorm.runtime._primitives._trace import HasPoolId as HasPoolId

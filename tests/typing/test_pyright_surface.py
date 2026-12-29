@@ -468,7 +468,11 @@ async def check_end_to_end_table_to_endpoint(
     assert_type(await rb.get(Organization, 1), Organization | None)
     assert_type(await rb.insert(org_new), Organization)
     assert_type(await rb.update(org_new, org_patch), Organization)
+    assert_type(await rb.update(1, org_patch, version=42), Organization)
+    assert_type(await rb.update(1, org_patch, version=None), Organization)
     assert_type(await rb.delete(org_new), bool)
+    assert_type(await rb.delete(Organization, 1, version=42), bool)
+    assert_type(await rb.delete(Organization, 1, version=None), bool)
 
     # 7. Array subscripting, ctid, aggregate default=, tx.set_local(), and Describe typing
     assert_type(pgd.fn.round(Organization.balance, 2), pgd.Expr[Decimal])

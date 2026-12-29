@@ -1,8 +1,8 @@
 """Shared shortcut query builders (get/exists/insert/update/delete) and PipeHandle."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, is_dataclass
 from dataclasses import fields as dc_fields
-from dataclasses import is_dataclass
 
 from pgdorm._compat import HasModelFieldsProto, NamedTupleProto
 from pgdorm.model import (
@@ -46,7 +46,7 @@ from pgdorm.query import (
 )
 from pgdorm.query import exists as exists_expr
 from pgdorm.query._internal import compile_statement
-from pgdorm.runtime._primitives._options import AdvisoryLockKey
+from pgdorm.runtime._primitives._options import MISSING_ARG, AdvisoryLockKey
 
 _I32_MIN, _I32_MAX = -(1 << 31), (1 << 31) - 1
 _I64_MIN, _I64_MAX = -(1 << 63), (1 << 63) - 1
@@ -333,6 +333,22 @@ def _update_key_preds(tbl: type[Table], target: object, by: object) -> list[Bool
     return [_single_pk_col(tbl, "update") == target]
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class VersionedWritePlan:
+    """Shortcut write statement paired with optional optimistic-lock metadata."""
+
+    stmt: Returning[object] | Delete[object]
+    conflict_msg: str | None = None
+    key_exists_stmt: Select[tuple[bool]] | None = None
+
+
+def _conflict_msg(tbl: type[Table], *, action: str, version: int) -> str:
+    return (
+        f"Concurrent modification (optimistic lock conflict) {action} "
+        f"{tbl.__name__} at version {version}"
+    )
+
+
 def _optimistic_lock_version(instance: Table, *, verb: str) -> int | None:
     tbl = type(instance)
     if not tbl.__pg_meta__.optimistic_lock:
@@ -343,25 +359,67 @@ def _optimistic_lock_version(instance: Table, *, verb: str) -> int | None:
     return cur_ver
 
 
-def optimistic_lock_conflict_msg(target: object, *, action: str) -> str | None:
-    """Return an optimistic-lock conflict message if `target` is a locked Table instance."""
-    if isinstance(target, Table) and type(target).__pg_meta__.optimistic_lock:
-        cur_ver = target._pg_xmin
-        return (
-            f"Concurrent modification (optimistic lock conflict) {action} "
-            f"{type(target).__name__} at version {cur_ver}"
+def _resolve_key_version(tbl: type[Table], version: object, *, verb: str) -> int | None:
+    if not tbl.__pg_meta__.optimistic_lock:
+        if version is not MISSING_ARG and version is not None:
+            raise SchemaLintError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
+        return None
+    if version is MISSING_ARG:
+        raise QueryBuildError(
+            f"{verb}() by key on optimistic_lock=True table {tbl.__name__} requires "
+            "version=<int> (pass version=None to explicitly skip the check)"
         )
-    return None
+    if version is None:
+        return None
+    if isinstance(version, bool) or not isinstance(version, int) or version < 0:
+        raise ValueError(
+            f"{verb}(version=...) expects a non-negative integer or None, got {version!r}"
+        )
+    return version
 
 
-def build_update_stmt(
+def _key_exists_stmt(tbl: type[Table], key_preds: Sequence[BoolPredicate]) -> Select[tuple[bool]]:
+    pred = key_preds[0] if len(key_preds) == 1 else and_(*key_preds)
+    return select_expr(exists_expr(select(tbl).where(pred)))
+
+
+def _resolve_instance_write_preds(
+    target: Table, *, verb: str, action: str
+) -> tuple[list[BoolPredicate], str | None]:
+    tbl = type(target)
+    cur_ver = _optimistic_lock_version(target, verb=verb)
+    preds = _pk_predicates_for_instance(target, verb)
+    if cur_ver is None:
+        return preds, None
+    preds.append(xmin(tbl) == cur_ver)
+    return preds, _conflict_msg(tbl, action=action, version=cur_ver)
+
+
+def _apply_key_version_preds(
+    tbl: type[Table],
+    key_preds: Sequence[BoolPredicate],
+    version: object,
+    *,
+    verb: str,
+    action: str,
+) -> tuple[list[BoolPredicate], str | None, Select[tuple[bool]] | None]:
+    preds = list(key_preds)
+    ver = _resolve_key_version(tbl, version, verb=verb)
+    if ver is None:
+        return preds, None, None
+    preds.append(xmin(tbl) == ver)
+    return preds, _conflict_msg(tbl, action=action, version=ver), _key_exists_stmt(tbl, key_preds)
+
+
+def build_update_plan(
     target: object,
     patch: object,
     *,
     by: object = None,
+    version: object = MISSING_ARG,
     into: object = None,
     tag: str | None = None,
-) -> Returning[object]:
+) -> VersionedWritePlan:
     if isinstance(target, Patch):
         raise QueryBuildError("Use update(key, patch) instead of update(patch, key)")
     if not isinstance(patch, Patch):
@@ -369,34 +427,36 @@ def build_update_stmt(
             f"update() expects a Patch instance as second argument, got {patch!r}"
         )
     tbl: type[Table] = patch._target
+    exists_stmt: Select[tuple[bool]] | None = None
     if isinstance(target, Table):
         if by is not None:
             raise QueryBuildError("update(instance, patch) does not accept by=")
+        if version is not MISSING_ARG:
+            raise QueryBuildError(
+                "update(instance, patch) uses the instance's hydrated xmin; do not pass version="
+            )
         if type(target) is not tbl:
             raise QueryBuildError(
                 f"update() table mismatch: instance is {type(target).__name__}, "
                 f"patch targets {tbl.__name__}"
             )
-        preds = _pk_predicates_for_instance(target, "update")
-        if (cur_ver := _optimistic_lock_version(target, verb="update")) is not None:
-            preds.append(xmin(tbl) == cur_ver)
+        preds, conflict_msg = _resolve_instance_write_preds(
+            target, verb="update", action="updating"
+        )
     else:
-        preds = _update_key_preds(tbl, target, by)
+        key_preds = _update_key_preds(tbl, target, by)
+        preds, conflict_msg, exists_stmt = _apply_key_version_preds(
+            tbl, key_preds, version, verb="update", action="updating"
+        )
     pred = preds[0] if len(preds) == 1 else and_(*preds)
     ret = _apply_returning(update(tbl).patch(patch).where(pred), tbl, into)
-    return ret.tag(tag) if tag is not None else ret
+    stmt = ret.tag(tag) if tag is not None else ret
+    return VersionedWritePlan(stmt=stmt, conflict_msg=conflict_msg, key_exists_stmt=exists_stmt)
 
 
-def _resolve_delete_target(
+def _resolve_delete_key_preds(
     target: object, value: object, *, has_value: bool
 ) -> tuple[type[Table], list[BoolPredicate]]:
-    if isinstance(target, Table):
-        if has_value:
-            raise QueryBuildError("delete(instance) does not accept a second positional argument")
-        preds = _pk_predicates_for_instance(target, "delete")
-        if (cur_ver := _optimistic_lock_version(target, verb="delete")) is not None:
-            preds.append(xmin(type(target)) == cur_ver)
-        return type(target), preds
     if isinstance(target, ColBase):
         tbl, _ = _validate_bound_col(target, "delete", require_unique=True)
         if not has_value or value is None:
@@ -413,44 +473,46 @@ def _resolve_delete_target(
     )
 
 
-def build_delete_stmt(
+def _resolve_delete_target(
     target: object,
     value: object,
     *,
     has_value: bool,
+    version: object = MISSING_ARG,
+) -> tuple[type[Table], list[BoolPredicate], str | None, Select[tuple[bool]] | None]:
+    if isinstance(target, Table):
+        if has_value:
+            raise QueryBuildError("delete(instance) does not accept a second positional argument")
+        if version is not MISSING_ARG:
+            raise QueryBuildError(
+                "delete(instance) uses the instance's hydrated xmin; do not pass version="
+            )
+        preds, conflict_msg = _resolve_instance_write_preds(
+            target, verb="delete", action="deleting"
+        )
+        return type(target), preds, conflict_msg, None
+    tbl, key_preds = _resolve_delete_key_preds(target, value, has_value=has_value)
+    preds, conflict_msg, exists_stmt = _apply_key_version_preds(
+        tbl, key_preds, version, verb="delete", action="deleting"
+    )
+    return tbl, preds, conflict_msg, exists_stmt
+
+
+def build_delete_plan(
+    target: object,
+    value: object,
+    *,
+    has_value: bool,
+    version: object = MISSING_ARG,
     into: object = None,
     tag: str | None = None,
-) -> Delete[object] | Returning[object]:
-    tbl, preds = _resolve_delete_target(target, value, has_value=has_value)
+) -> VersionedWritePlan:
+    tbl, preds, conflict_msg, exists_stmt = _resolve_delete_target(
+        target, value, has_value=has_value, version=version
+    )
     pred = preds[0] if len(preds) == 1 else and_(*preds)
     stmt: Delete[object] | Returning[object] = delete(tbl).where(pred)
     if into is not None:
         stmt = _apply_returning(stmt, tbl, into)
-    return stmt.tag(tag) if tag is not None else stmt
-
-
-def _versioned_preds[T: Table](instance: T, verb: str) -> tuple[type[T], BoolPredicate, int]:
-    tbl = type(instance)
-    if not tbl.__pg_meta__.optimistic_lock:
-        raise SchemaLintError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
-    cur_ver = instance._pg_xmin
-    if not isinstance(cur_ver, int):
-        raise OptimisticLockError(f"Cannot call {verb}() on {tbl.__name__} without a hydrated xmin")
-    preds = [*_pk_predicates_for_instance(instance, verb), xmin(tbl) == cur_ver]
-    return tbl, (preds[0] if len(preds) == 1 else and_(*preds)), cur_ver
-
-
-def build_versioned_update_stmt[T: Table](
-    instance: T, patch: Patch[T], *, into: object = None, tag: str | None = None
-) -> tuple[Returning[object], object]:
-    tbl, pred, cur_ver = _versioned_preds(instance, "update_versioned")
-    ret = _apply_returning(update(tbl).patch(patch).where(pred), tbl, into)
-    return (ret.tag(tag) if tag is not None else ret), cur_ver
-
-
-def build_versioned_delete_stmt[T: Table](
-    instance: T, *, tag: str | None = None
-) -> tuple[Delete[T], object]:
-    tbl, pred, cur_ver = _versioned_preds(instance, "delete_versioned")
-    stmt: Delete[T] = delete(tbl).where(pred)
-    return (stmt.tag(tag) if tag is not None else stmt), cur_ver
+    final = stmt.tag(tag) if tag is not None else stmt
+    return VersionedWritePlan(stmt=final, conflict_msg=conflict_msg, key_exists_stmt=exists_stmt)

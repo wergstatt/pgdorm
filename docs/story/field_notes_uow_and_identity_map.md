@@ -331,7 +331,7 @@ async def set_based_upsert_and_slotted_rows(pool: pgd.Pool) -> None:
 | **Partial updates** | Mutate `obj.phone = ...` in RAM; `flush()` diffs `_sa_instance_state` | Typed 3-state `pgd.Patch[T]` (`UNSET` vs `None` vs value) → `update(T).patch(p)` |
 | **Server-computed values** | `refresh()` / `expire_on_commit=True` extra `SELECT` | `RETURNING OLD/NEW` & generated columns in the same **1 RTT** |
 | **Parent + child inserts** | `parent.children.append(...)`; UoW topo-sorts across multiple hops | `tx.pipeline(commit=True)` + `pgd.fn.currval(Parent.pk)` in **1 RTT** |
-| **Optimistic locking** | `version_id_col` checked during `Session.flush()` | Native PostgreSQL `xmin` (`optimistic_lock=True`, `update_versioned()`) |
+| **Optimistic locking** | `version_id_col` checked during `Session.flush()` | Native PostgreSQL `xmin` (`optimistic_lock=True`, `update(..., version=...)`) |
 | **Bulk reconciliation** | Load existing rows into Identity Map → diff in Python → flush | `on_conflict_do_update(..., by_name=True)` or `pipe.stage()` + `pgd.merge()` (**1 RTT**) |
 | **Row memory overhead** | `__dict__` + `_sa_instance_state` + history snapshots | Bare `__slots__` (zero `__dict__`, zero tracker overhead) |
 

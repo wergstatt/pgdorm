@@ -258,7 +258,7 @@ def create_pgbouncer_app() -> FastAPI:
 | :--- | :---: | :--- |
 | `pgd.errors.NoResultError` | `404` | Raised by `pool.one(q)` when 0 rows match |
 | `pgd.errors.UniqueViolationError` | `409` | Inspect `exc.constraint_name` for the exact unique index/constraint |
-| `pgd.errors.OptimisticLockError` | `409` | Stale `xmin` on `pool.update(instance, patch)`, `pool.delete(instance)`, or `pool.update_versioned(...)` |
+| `pgd.errors.OptimisticLockError` | `409` | Stale `xmin` on `pool.update(...)` or `pool.delete(...)` (by loaded instance or by key with `version=seen`) |
 | `pgd.errors.ForeignKeyViolationError` | `409` / `422` | Inspect `exc.constraint_name` |
 | `pgd.errors.CheckViolationError` | `422` | Inspect `exc.constraint_name` |
 | `pgd.errors.RetryablePgError` | `503` (or retry) | SQLSTATE `40001` / `40P01` — safe to retry the transaction |

@@ -401,9 +401,9 @@ async def test_tx_savepoint_pipeline_stream_and_fixpoint_edge_cases() -> None:
         (1, 5)
     )
     assert (
-        await tx.update_versioned(note, pg.Patch(FrontDeskNote, message="updated"))
+        await tx.update(note, pg.Patch(FrontDeskNote, message="updated"))
     ).front_desk_note_id == 1
-    await tx.delete_versioned(note)
+    assert await tx.delete(note) is True
 
     tx_empty = _exec_tx.Transaction(
         eng,
@@ -413,9 +413,9 @@ async def test_tx_savepoint_pipeline_stream_and_fixpoint_edge_cases() -> None:
         pool_mode=PoolMode.DIRECT,
     )
     with pytest.raises(OptimisticLockError):
-        await tx_empty.update_versioned(note, pg.Patch(FrontDeskNote, message="updated"))
+        await tx_empty.update(note, pg.Patch(FrontDeskNote, message="updated"))
     with pytest.raises(OptimisticLockError):
-        await tx_empty.delete_versioned(note)
+        await tx_empty.delete(note)
 
     tx_unbegun = _exec_tx.Transaction(
         eng, FakeConn(_ok), options=TxOptions(), search_path="core", pool_mode=PoolMode.DIRECT

@@ -129,7 +129,6 @@ _NON_HYDRATING_POOL_METHODS = frozenset(
         "create_partitions",
         "create_schema",
         "delete",
-        "delete_versioned",
         "describe",
         "detach_partition",
         "drain",
@@ -149,7 +148,6 @@ _NON_HYDRATING_POOL_METHODS = frozenset(
         "stats",
         "trace",
         "update",
-        "update_versioned",
         "verify_prepared",
         "verify_schema",
     }
@@ -179,7 +177,6 @@ _NON_HYDRATING_TX_METHODS = frozenset(
         "copy_in",
         "create_partitions",
         "delete",
-        "delete_versioned",
         "execute",
         "explain",
         "insert",
@@ -193,7 +190,6 @@ _NON_HYDRATING_TX_METHODS = frozenset(
         "stage",
         "try_advisory_xact_lock",
         "update",
-        "update_versioned",
     }
 )
 _VERIFIED_PIPELINE_READ_METHODS = frozenset({"add", "exists", "get", "scalar"})

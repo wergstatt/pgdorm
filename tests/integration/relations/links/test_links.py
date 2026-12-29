@@ -164,45 +164,39 @@ async def test_typed_projections_and_xmin_optimistic_locking(
 
     # E9: Stale `ada.xmin` after the concurrent UPDATE above MUST raise OptimisticLockError!
     with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
-        await dorm_db.update_versioned(ada, pgd.Patch(FrontDeskNote, message="Stale write"))
+        await dorm_db.update(ada, pgd.Patch(FrontDeskNote, message="Stale write"))
 
-    # Freshly loaded `ada_fresh` has updated `xmin`; update_versioned succeeds in 1 RTT!
+    # Freshly loaded `ada_fresh` has updated `xmin`; update succeeds in 1 RTT!
     ada_fresh = await dorm_db.one(
         pgd.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == ada.front_desk_note_id)
     )
     assert ada_fresh.xmin is not None
     assert ada_fresh.xmin != ada.xmin
     async with dorm_db.trace() as tr_ver:
-        ada_v2 = await dorm_db.update_versioned(
-            ada_fresh, pgd.Patch(FrontDeskNote, message="Analyst")
-        )
+        ada_v2 = await dorm_db.update(ada_fresh, pgd.Patch(FrontDeskNote, message="Analyst"))
     assert tr_ver.rtts == 1
     assert ada_v2.message == "Analyst"
     assert ada_v2.xmin is not None
     assert ada_v2.xmin != ada_fresh.xmin
 
-    # E9 guardrails: unsaved instance (xmin=None) and non-locked table
+    # Guardrails: unsaved instance (xmin=None) and version= on non-locked table
     with pytest.raises(pgd.errors.OptimisticLockError, match="without a hydrated xmin"):
-        await dorm_db.update_versioned(
+        await dorm_db.update(
             FrontDeskNote(dormitory_id=dorm_id, message="Unsaved"),
             pgd.Patch(FrontDeskNote, message="x"),
         )
-
     with pytest.raises(pgd.errors.SchemaLintError, match="optimistic_lock=True"):
-        await dorm_db.update_versioned(
-            Region(region_id=1, code="EUR", name="Europe"),
-            pgd.Patch(Region, name="Updated"),
-        )
+        await dorm_db.update(1, pgd.Patch(Region, name="Updated"), version=1)
 
-    # Symmetric delete_versioned(instance): stale xmin fails, current xmin deletes in 1 RTT
+    # Symmetric delete(instance): stale xmin fails, current xmin deletes in 1 RTT
     with pytest.raises(pgd.errors.OptimisticLockError, match="without a hydrated xmin"):
-        await dorm_db.delete_versioned(FrontDeskNote(dormitory_id=dorm_id, message="Unsaved"))
+        await dorm_db.delete(FrontDeskNote(dormitory_id=dorm_id, message="Unsaved"))
     with pytest.raises(pgd.errors.SchemaLintError, match="optimistic_lock=True"):
-        await dorm_db.delete_versioned(Region(region_id=1, code="EUR", name="Europe"))
+        await dorm_db.delete(Region, 1, version=1)
     with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
-        await dorm_db.delete_versioned(ada_fresh)
+        await dorm_db.delete(ada_fresh)
     async with dorm_db.trace() as tr_del:
-        await dorm_db.delete_versioned(ada_v2)
+        assert await dorm_db.delete(ada_v2) is True
     assert tr_del.rtts == 1
     assert await dorm_db.get(FrontDeskNote, ada_v2.front_desk_note_id) is None
 
@@ -233,9 +227,9 @@ async def test_front_desk_note_rejects_stale_xmin_updates(dorm_db: TestDB) -> No
         FrontDeskNote.front_desk_note_id == note.front_desk_note_id
     )
     first, stale = await dorm_db.one(by_id), await dorm_db.one(by_id)
-    await dorm_db.update_versioned(first, pgd.Patch(FrontDeskNote, message="Extra hay + peanuts"))
+    await dorm_db.update(first, pgd.Patch(FrontDeskNote, message="Extra hay + peanuts"))
     with pytest.raises(pgd.errors.OptimisticLockError):
-        await dorm_db.update_versioned(stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
+        await dorm_db.update(stale, pgd.Patch(FrontDeskNote, message="Quiet floor"))
     assert (await dorm_db.one(by_id)).message == "Extra hay + peanuts"
 
 
@@ -265,14 +259,51 @@ async def test_update_and_delete_instance_auto_enforce_optimistic_lock(dorm_db: 
     n2 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="del-bool"))
     assert await dorm_db.delete(n2) is True
 
-    # PK-keyed update/delete remain unversioned escape hatches
+    # PK-keyed update/delete on optimistic_lock=True require explicit version=<int> or version=None
     n3 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="pk-escape"))
-    n3_upd = await dorm_db.update(n3.front_desk_note_id, pgd.Patch(FrontDeskNote, message="pk-v2"))
-    assert n3_upd.message == "pk-v2"
+    assert n3.xmin is not None
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires version="):
+        await dorm_db.update(n3.front_desk_note_id, pgd.Patch(FrontDeskNote, message="no-ver"))
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"requires version="):
+        await dorm_db.delete(FrontDeskNote, n3.front_desk_note_id)
+
+    # Matching version succeeds in 1 RTT; stale version -> 409; missing key -> 404
+    async with dorm_db.trace() as tr_key:
+        n3_v2 = await dorm_db.update(
+            n3.front_desk_note_id, pgd.Patch(FrontDeskNote, message="pk-v2"), version=n3.xmin
+        )
+    assert tr_key.rtts == 1
+    assert n3_v2.message == "pk-v2"
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
+        await dorm_db.update(
+            n3.front_desk_note_id, pgd.Patch(FrontDeskNote, message="pk-stale"), version=n3.xmin
+        )
     with pytest.raises(pgd.errors.NoResultError):
-        await dorm_db.update(999_999, pgd.Patch(FrontDeskNote, message="pk-miss"))
-    assert await dorm_db.delete(FrontDeskNote, n3.front_desk_note_id) is True
-    assert await dorm_db.delete(FrontDeskNote, n3.front_desk_note_id) is False
+        await dorm_db.update(999_999, pgd.Patch(FrontDeskNote, message="pk-miss"), version=n3.xmin)
+
+    # Delete by key distinguishes 409 (stale version) vs 404 (missing key) for bool and into=
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
+        await dorm_db.delete(FrontDeskNote, n3.front_desk_note_id, version=n3.xmin)
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
+        await dorm_db.delete(FrontDeskNote, n3.front_desk_note_id, version=n3.xmin, into=_NoteView)
+    assert await dorm_db.delete(FrontDeskNote, 999_999, version=n3.xmin) is False
+    with pytest.raises(pgd.errors.NoResultError):
+        await dorm_db.delete(FrontDeskNote, 999_999, version=n3.xmin, into=_NoteView)
+    n3_del_view = await dorm_db.delete(
+        FrontDeskNote, n3.front_desk_note_id, version=n3_v2.xmin, into=_NoteView
+    )
+    assert n3_del_view.message == "pk-v2"
+
+    # Explicit version=None opt-out skips xmin check on both update and delete
+    n3b = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="opt-out"))
+    n3b_upd = await dorm_db.update(
+        n3b.front_desk_note_id, pgd.Patch(FrontDeskNote, message="opt-out-v2"), version=None
+    )
+    assert n3b_upd.message == "opt-out-v2"
+    with pytest.raises(pgd.errors.NoResultError):
+        await dorm_db.update(999_999, pgd.Patch(FrontDeskNote, message="pk-miss"), version=None)
+    assert await dorm_db.delete(FrontDeskNote, n3b.front_desk_note_id, version=None) is True
+    assert await dorm_db.delete(FrontDeskNote, n3b.front_desk_note_id, version=None) is False
 
     # 2. Transaction.update(instance, patch) & Transaction.delete(instance) auto-enforce xmin
     n4 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="tx-v1"))
@@ -313,6 +344,39 @@ async def test_update_and_delete_instance_auto_enforce_optimistic_lock(dorm_db: 
     async with dorm_db.pipeline() as pipe:
         h_del = pipe.delete(n6_v2)
     assert h_del.rows_affected == 1
+
+    # 4. Pipeline by-key versioned update/delete: 1 RTT with 409 vs 404 distinction
+    n7 = await dorm_db.insert(FrontDeskNote(dormitory_id=dorm_id, message="pipe-key-v1"))
+    assert n7.xmin is not None
+    async with dorm_db.trace() as tr_pk, dorm_db.pipeline() as pipe:
+        h_pk_ok = pipe.update(
+            n7.front_desk_note_id, pgd.Patch(FrontDeskNote, message="pipe-key-v2"), version=n7.xmin
+        )
+    assert tr_pk.rtts == 1
+    n7_v2 = h_pk_ok.one()
+    assert n7_v2.message == "pipe-key-v2"
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
+        async with dorm_db.pipeline() as pipe:
+            pipe.update(
+                n7.front_desk_note_id,
+                pgd.Patch(FrontDeskNote, message="pipe-key-stale"),
+                version=n7.xmin,
+            )
+    async with dorm_db.trace() as tr_miss, dorm_db.pipeline() as pipe:
+        h_pk_miss = pipe.update(
+            999_999, pgd.Patch(FrontDeskNote, message="pipe-key-404"), version=n7.xmin
+        )
+        h_del_miss = pipe.delete(FrontDeskNote, 999_999, version=n7.xmin)
+    assert tr_miss.rtts == 1
+    with pytest.raises(pgd.errors.NoResultError):
+        h_pk_miss.one()
+    assert h_del_miss.rows_affected == 0
+    with pytest.raises(pgd.errors.OptimisticLockError, match="Concurrent modification"):
+        async with dorm_db.pipeline() as pipe:
+            pipe.delete(FrontDeskNote, n7.front_desk_note_id, version=n7.xmin)
+    async with dorm_db.pipeline() as pipe:
+        h_pk_del = pipe.delete(FrontDeskNote, n7.front_desk_note_id, version=n7_v2.xmin)
+    assert h_pk_del.rows_affected == 1
 
 
 async def test_unified_insert_single_and_bulk_rows_live_pg(dorm_db: TestDB) -> None:
@@ -404,7 +468,7 @@ async def test_nested_and_included_optimistic_lock_xmin_hydration(dorm_db: TestD
     assert hit_row.front_desk_note.front_desk_note_id == note.front_desk_note_id
     assert hit_row.front_desk_note.xmin == note.xmin
 
-    updated_from_join = await dorm_db.update_versioned(
+    updated_from_join = await dorm_db.update(
         hit_row.front_desk_note, pgd.Patch(FrontDeskNote, message="Fresh hay + water")
     )
     assert updated_from_join.message == "Fresh hay + water"
@@ -426,12 +490,12 @@ async def test_nested_and_included_optimistic_lock_xmin_hydration(dorm_db: TestD
     inc_note = included_rows[0].notes[0]
     assert inc_note.xmin == updated_from_join.xmin
 
-    updated_from_inc = await dorm_db.update_versioned(
+    updated_from_inc = await dorm_db.update(
         inc_note, pgd.Patch(FrontDeskNote, message="Fresh hay + water + peanuts")
     )
     assert updated_from_inc.message == "Fresh hay + water + peanuts"
     with pytest.raises(pgd.errors.OptimisticLockError):
-        await dorm_db.update_versioned(inc_note, pgd.Patch(FrontDeskNote, message="Stale"))
+        await dorm_db.update(inc_note, pgd.Patch(FrontDeskNote, message="Stale"))
 
 
 async def test_decorrelated_columnar_include_edge_cases_and_sql_coverage(dorm_db: TestDB) -> None:

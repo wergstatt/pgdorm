@@ -395,6 +395,13 @@ Emits `EXISTS (<subquery>)`.
 
 Emits `NOT EXISTS (<subquery>)`.
 
+### `has` {#has}
+
+<!-- dorm:sig pgdorm:has -->
+<!-- /dorm:sig -->
+
+Builds a correlated `EXISTS (SELECT 1 FROM <child> WHERE <fk_eq> [AND <where>])` predicate against an outer `parent` table (or alias) — composable inside `.where(...)`, `or_(...)`, `~pgd.has(...)`, `pgd.case(...)`, `UPDATE`, and `DELETE`.
+
 ### `in_subquery` {#in_subquery}
 
 <!-- dorm:sig pgdorm:in_subquery -->

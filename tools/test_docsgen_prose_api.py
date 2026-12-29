@@ -122,7 +122,7 @@ def test_sig_sync_deduplicates_inherited_executor_methods_across_handles() -> No
     for method in (
         "async def one[T](",
         "async def all[T](",
-        "async def update_versioned[T: Table](",
+        "async def update[T: Table](",
         "async def json_one(",
         "async def notify(",
     ):
@@ -133,13 +133,13 @@ def test_sig_sync_deduplicates_inherited_executor_methods_across_handles() -> No
     read_sig = render_symbol_code("pgdorm.typing", "ReadPool")
     assert "async def one[T](" in read_sig
     assert "async def get[T: Table](" in read_sig
-    assert "async def update_versioned" not in read_sig
+    assert "async def update" not in read_sig
 
     # Subclass handles only render their own methods without duplicating parent signatures.
     tx_sig = render_symbol_code("pgdorm", "Transaction")
     assert "def on_commit(" in tx_sig
     assert "async def copy_in(" in tx_sig
-    assert "async def update_versioned" not in tx_sig
+    assert "async def update" not in tx_sig
     assert "async def get[T: Table](" not in tx_sig
     read_tx_sig = render_symbol_code("pgdorm.typing", "ReadTransaction")
     assert "def stream[T](" in read_tx_sig

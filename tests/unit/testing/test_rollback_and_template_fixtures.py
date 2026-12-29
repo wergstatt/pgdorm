@@ -222,16 +222,10 @@ async def test_rollback_test_db_guards_and_delegation() -> None:
 
         _update_impl = update
 
-        async def update_versioned(self, _i: object, _p: object, **_kw: object) -> str:
-            return "upd_v"
-
         async def delete(self, *_a: object, **_kw: object) -> bool:
             return True
 
         _delete_impl = delete
-
-        async def delete_versioned(self, _i: object, **_kw: object) -> None:
-            events.append("del_v")
 
         async def copy_in(self, _t: object, _rs: object, **_kw: object) -> int:
             return 5

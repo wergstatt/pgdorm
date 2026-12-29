@@ -7,7 +7,7 @@ from types import TracebackType
 from typing import Protocol, Self, overload
 
 from pgdorm.enums import PoolMode
-from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
+from pgdorm.model import BoundCol, Col, Expr, ExprBase, OptimisticLockError, Table
 from pgdorm.query import CompiledQuery, Executable, ReadQuery, Select, select_expr
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
@@ -28,6 +28,7 @@ from pgdorm.runtime._primitives import (
     PoolEngine,
     WireStmt,
     WireStmtResult,
+    extract_scalar_row,
     hydrate_rows,
     prepare_exists_query,
     prepare_get_query,
@@ -39,6 +40,26 @@ _MISSING = MISSING_ARG
 
 class _ResolvableHandle(Protocol):
     def _resolve(self, rows: Sequence[object], rows_affected: int) -> None: ...
+
+
+class _ConflictProbeHandle:
+    """Paired 1-RTT EXISTS probe that distinguishes 409 conflict vs 404 missing row."""
+
+    __slots__ = ("_conflict_msg", "_write_handle")
+
+    def __init__(self, write_handle: PipeHandle[object], conflict_msg: str) -> None:
+        self._write_handle = write_handle
+        self._conflict_msg = conflict_msg
+
+    def _resolve(self, rows: Sequence[object], rows_affected: int) -> None:
+        _ = rows_affected
+        if (
+            self._write_handle._rows_affected == 0
+            and not self._write_handle._rows
+            and rows
+            and bool(extract_scalar_row(rows[0]))
+        ):
+            raise OptimisticLockError(self._conflict_msg)
 
 
 class _PipelineTxProto(Protocol):
@@ -185,6 +206,22 @@ class ReadPipeline:
             )
         )
         return handle
+
+    def _enqueue_conflict_probe(
+        self,
+        write_handle: PipeHandle[object],
+        exists_stmt: Select[tuple[bool]],
+        conflict_msg: str,
+    ) -> None:
+        compiled = compile_statement(exists_stmt, search_path=self._search_path)
+        self._entries.append(
+            _QueuedOp(
+                stmt=exists_stmt,
+                compiled=compiled,
+                handle=_ConflictProbeHandle(write_handle, conflict_msg),
+                wire=compiled_to_wire(compiled),
+            )
+        )
 
     def _enqueue(
         self,

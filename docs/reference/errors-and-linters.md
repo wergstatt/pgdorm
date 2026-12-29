@@ -95,7 +95,7 @@ Raised by `.one(...)`, `.one_or_none(...)`, and `.json_one(...)` when the query 
 <!-- dorm:sig pgdorm.errors:OptimisticLockError -->
 <!-- /dorm:sig -->
 
-Raised by `Pool.update_versioned(...)` (or `Transaction.update_versioned(...)`) when the row's `xmin` or version column no longer matches, indicating a concurrent modification. See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md).
+Raised by `Pool.update(...)` / `Pool.delete(...)` (and `Transaction` / `Pipeline`) on `optimistic_lock=True` tables when the row exists but its PostgreSQL `xmin` no longer matches, indicating a concurrent modification (HTTP `409`). See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md) and [Optimistic Concurrency & Relational Set Algebra](../cookbook/optimistic_concurrency_and_algebra.md).
 
 ---
 

@@ -318,7 +318,7 @@ Typed creation DTO for `Pool.insert(...)` and `insert(...)`, omitting server-man
 <!-- dorm:sig pgdorm:Patch -->
 <!-- /dorm:sig -->
 
-Typed partial-update DTO distinguishing omitted fields (`UNSET` or `pydantic.MISSING`) from explicit `None` (`NULL`) values. Used with `Update.patch(...)`, `Pool.update(instance, patch)` (auto-`xmin` guarded when `instance.xmin` is present), and `Pool.update_versioned(...)`.
+Typed partial-update DTO distinguishing omitted fields (`UNSET` or `pydantic.MISSING`) from explicit `None` (`NULL`) values. Used with `Update.patch(...)`, `Pool.update(instance, patch)` (auto-`xmin` guarded when `optimistic_lock=True`), and `Pool.update(pk, patch, version=seen)`.
 
 ### `UNSET` {#UNSET}
 

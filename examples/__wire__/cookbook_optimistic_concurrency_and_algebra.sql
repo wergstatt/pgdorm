@@ -5,12 +5,6 @@
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT front_desk_note_id, dormitory_id, room_id, message, xmin
-FROM ops.front_desk_note
-WHERE front_desk_note_id = $1
-
--- flush · 1 RTT
--- [1] → 1 row
 SELECT front_desk_note_id, xmin
 FROM ops.front_desk_note
 WHERE front_desk_note_id = $1
@@ -28,6 +22,14 @@ UPDATE ops.front_desk_note
 SET message = $1
 WHERE front_desk_note_id = $2 AND xmin = $3
 RETURNING front_desk_note_id, dormitory_id, room_id, message, xmin
+
+-- flush · 1 RTT
+-- [1] → 1 row
+SELECT EXISTS (
+  SELECT 1
+  FROM ops.front_desk_note
+  WHERE front_desk_note.front_desk_note_id = $1
+)
 
 -- flush · 1 RTT
 -- [1] → 1 row

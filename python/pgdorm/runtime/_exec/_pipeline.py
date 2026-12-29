@@ -19,14 +19,14 @@ from pgdorm.runtime._primitives import (
     Channel,
     PgKeyValue,
     PipeHandle,
+    VersionedWritePlan,
     build_advisory_lock_stmt,
-    build_delete_stmt,
+    build_delete_plan,
     build_insert_many_stmt,
     build_insert_stmt,
     build_notify_stmt,
-    build_update_stmt,
+    build_update_plan,
     is_insert_row_sequence,
-    optimistic_lock_conflict_msg,
     resolve_notify,
 )
 
@@ -75,10 +75,18 @@ class Pipeline(ReadPipeline):
             return self.add(build_insert_many_stmt(row, into=into, tag=tag))
         return self.add(build_insert_stmt(row, into=into, tag=tag))
 
+    def _enqueue_write_plan(self, plan: VersionedWritePlan) -> PipeHandle[object]:
+        compiled = compile_statement(plan.stmt, search_path=self._search_path)
+        direct_msg = plan.conflict_msg if plan.key_exists_stmt is None else None
+        handle = self._enqueue(plan.stmt, compiled, optimistic_lock_msg=direct_msg)
+        if plan.key_exists_stmt is not None and plan.conflict_msg is not None:
+            self._enqueue_conflict_probe(handle, plan.key_exists_stmt, plan.conflict_msg)
+        return handle
+
     @overload
     def update[T: Table](
         self,
-        target: T | PgKeyValue,
+        target: T,
         patch: Patch[T],
         *,
         by: None = None,
@@ -88,7 +96,7 @@ class Pipeline(ReadPipeline):
     @overload
     def update[T: Table, Out](
         self,
-        target: T | PgKeyValue,
+        target: T,
         patch: Patch[T],
         *,
         by: None = None,
@@ -96,12 +104,48 @@ class Pipeline(ReadPipeline):
         tag: _Tag = None,
     ) -> _PH[Out]: ...
     @overload
+    def update[T: Table](
+        self,
+        target: PgKeyValue,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        version: int | None = ...,
+        into: None = None,
+        tag: _Tag = None,
+    ) -> _PH[T]: ...
+    @overload
+    def update[T: Table, Out](
+        self,
+        target: PgKeyValue,
+        patch: Patch[T],
+        *,
+        by: None = None,
+        version: int | None = ...,
+        into: type[Out],
+        tag: _Tag = None,
+    ) -> _PH[Out]: ...
+    @overload
     def update[T: Table, V](
-        self, target: V, patch: Patch[T], *, by: BoundCol[T, V], into: None = None, tag: _Tag = None
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        version: int | None = ...,
+        into: None = None,
+        tag: _Tag = None,
     ) -> _PH[T]: ...
     @overload
     def update[T: Table, V, Out](
-        self, target: V, patch: Patch[T], *, by: BoundCol[T, V], into: type[Out], tag: _Tag = None
+        self,
+        target: V,
+        patch: Patch[T],
+        *,
+        by: BoundCol[T, V],
+        version: int | None = ...,
+        into: type[Out],
+        tag: _Tag = None,
     ) -> _PH[Out]: ...
     def update(
         self,
@@ -109,16 +153,12 @@ class Pipeline(ReadPipeline):
         patch: object,
         *,
         by: object = None,
+        version: object = _MISSING,
         into: object = None,
         tag: _Tag = None,
     ) -> _PH[object]:
-        stmt = build_update_stmt(target, patch, by=by, into=into, tag=tag)
-        compiled = compile_statement(stmt, search_path=self._search_path)
-        return self._enqueue(
-            stmt,
-            compiled,
-            optimistic_lock_msg=optimistic_lock_conflict_msg(target, action="updating"),
-        )
+        plan = build_update_plan(target, patch, by=by, version=version, into=into, tag=tag)
+        return self._enqueue_write_plan(plan)
 
     @overload
     def delete(
@@ -128,36 +168,62 @@ class Pipeline(ReadPipeline):
     def delete[Out](self, target: Table, *, into: type[Out], tag: _Tag = None) -> _PH[Out]: ...
     @overload
     def delete(
-        self, target: type[Table], pk_value: PgKeyValue, *, into: None = None, tag: _Tag = None
+        self,
+        target: type[Table],
+        pk_value: PgKeyValue,
+        *,
+        version: int | None = ...,
+        into: None = None,
+        tag: _Tag = None,
     ) -> PipeHandle[object]: ...
     @overload
     def delete[Out](
-        self, target: type[Table], pk_value: PgKeyValue, *, into: type[Out], tag: _Tag = None
+        self,
+        target: type[Table],
+        pk_value: PgKeyValue,
+        *,
+        version: int | None = ...,
+        into: type[Out],
+        tag: _Tag = None,
     ) -> _PH[Out]: ...
     @overload
     def delete[T: Table, V](
-        self, target: BoundCol[T, V], pk_value: V, *, into: None = None, tag: _Tag = None
+        self,
+        target: BoundCol[T, V],
+        pk_value: V,
+        *,
+        version: int | None = ...,
+        into: None = None,
+        tag: _Tag = None,
     ) -> PipeHandle[object]: ...
     @overload
     def delete[T: Table, V, Out](
-        self, target: BoundCol[T, V], pk_value: V, *, into: type[Out], tag: _Tag = None
+        self,
+        target: BoundCol[T, V],
+        pk_value: V,
+        *,
+        version: int | None = ...,
+        into: type[Out],
+        tag: _Tag = None,
     ) -> _PH[Out]: ...
     def delete(
-        self, target: object, pk_value: object = _MISSING, *, into: object = None, tag: _Tag = None
+        self,
+        target: object,
+        pk_value: object = _MISSING,
+        *,
+        version: object = _MISSING,
+        into: object = None,
+        tag: _Tag = None,
     ) -> PipeHandle[object]:
-        stmt = build_delete_stmt(
+        plan = build_delete_plan(
             target,
             None if pk_value is _MISSING else pk_value,
             has_value=(pk_value is not _MISSING),
+            version=version,
             into=into,
             tag=tag,
         )
-        compiled = compile_statement(stmt, search_path=self._search_path)
-        return self._enqueue(
-            stmt,
-            compiled,
-            optimistic_lock_msg=optimistic_lock_conflict_msg(target, action="deleting"),
-        )
+        return self._enqueue_write_plan(plan)
 
     def _record_stage_temp(self, table: type[Table], key: str, *, create_ddl: bool) -> None:
         is_delete_rows = table.__pg_meta__.temp_mode is OnCommit.DELETE_ROWS

@@ -12,35 +12,14 @@
 
 ---
 
-## 1. Guard shift handover edits with `xmin` optimistic locking
+## 1. Guard shift handover edits with `xmin` optimistic locking & HTTP `If-Match`
+
+<!-- dorm:code cookbook_optimistic_concurrency_and_algebra#patch_note_if_match -->
+<!-- /dorm:code -->
 
 <!-- dorm:code cookbook_optimistic_concurrency_and_algebra#allocate_note_with_xmin_lock -->
 ```python title="examples/cookbook_optimistic_concurrency_and_algebra.py · allocate_note_with_xmin_lock" hl_lines="18 25"
 async def allocate_note_with_xmin_lock(pool: pgd.Pool, note_id: int) -> None:
-    # Load the shift handover note together with its PostgreSQL system xmin version.
-    note = await pool.one(
-        pgd.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note_id)
-    )
-    (_, initial_xmin) = await pool.one(
-        pgd.select(FrontDeskNote)
-        .columns(FrontDeskNote.front_desk_note_id, pgd.xmin(FrontDeskNote))
-        .where(FrontDeskNote.front_desk_note_id == note_id)
-    )
-    assert note.xmin == initial_xmin
-
-    # Clerk A saves an updated note; pgdorm injects WHERE xmin = $old_xmin automatically.
-    updated = await pool.update_versioned(
-        note, pgd.Patch(FrontDeskNote, message="Allocated 101 to Jumbo; 102 ready for check-in")
-    )
-    print(f"clerk A saved: {updated.message!r} (xmin advanced={updated.xmin != initial_xmin})")
-    # => clerk A saved: 'Allocated 101 to Jumbo; 102 ready for check-in' (xmin advanced=True)
-
-    # Clerk B tries to save using the stale snapshot and is stopped by OptimisticLockError.
-    try:
-        await pool.update_versioned(note, pgd.Patch(FrontDeskNote, message="Stale overwrite"))
-    except pgd.errors.OptimisticLockError:
-        print("clerk B blocked: OptimisticLockError (stale xmin)")
-        # => clerk B blocked: OptimisticLockError (stale xmin)
 ```
 <!-- /dorm:code -->
 
@@ -177,7 +156,7 @@ async def summarize_and_rank_fleet(pool: pgd.Pool) -> None:
 
 **Key takeaways**
 
-- Because `FrontDeskNote` sets `optimistic_lock=True`, `pool.update_versioned(...)` automatically predicates on `xmin` and raises `OptimisticLockError` without maintaining a separate application version counter.
+- Because `FrontDeskNote` sets `optimistic_lock=True`, `pool.update(note_id, patch, version=seen)` and `pool.update(note, patch)` predicate on `xmin`, distinguishing concurrent conflicts (`OptimisticLockError`, HTTP `409`) from missing rows (`NoResultError`, HTTP `404`), and requiring explicit `version=None` to skip the check by key.
 - Pipelining set-algebra queries and fleet aggregates collapses multi-query front-desk dashboards into 1 RTT per stage.
 
 ---

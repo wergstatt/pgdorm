@@ -539,7 +539,7 @@ def test_shortcuts_validation_returning_and_versioned_ops(monkeypatch: pytest.Mo
     with pytest.raises(pgd.errors.QueryBuildError, match=r"concrete pg\.Table class"):
         sc.prepare_get_query(SpeciesType, "savanna", search_path=None)
     with pytest.raises(pgd.errors.QueryBuildError, match="cannot mutate read_only table"):
-        sc.build_delete_stmt(DoorEventDefault, 1, has_value=True)
+        sc.build_delete_plan(DoorEventDefault, 1, has_value=True)
     monkeypatch.setattr(
         Room,
         "__pg_resolved_uniques__",
@@ -567,29 +567,32 @@ def test_shortcuts_validation_returning_and_versioned_ops(monkeypatch: pytest.Mo
     patch = pgd.Patch(FrontDeskNote, message="updated")
     for fn, exc_cls, pat in (
         (
-            lambda: sc.build_versioned_update_stmt(guest, pgd.Patch(Guest, peanut_points=20)),
+            lambda: sc.build_update_plan(1, pgd.Patch(Guest, peanut_points=20), version=7),
             pgd.errors.SchemaLintError,
             "optimistic_lock=True",
         ),
         (
-            lambda: sc.build_versioned_update_stmt(note, patch),
+            lambda: sc.build_update_plan(note, patch),
             pgd.errors.OptimisticLockError,
             "without a hydrated xmin",
         ),
         (
-            lambda: sc.build_versioned_delete_stmt(guest),
+            lambda: sc.build_delete_plan(Guest, 1, has_value=True, version=7),
             pgd.errors.SchemaLintError,
             "optimistic_lock=True",
         ),
         (
-            lambda: sc.build_versioned_delete_stmt(note),
+            lambda: sc.build_delete_plan(note, None, has_value=False),
             pgd.errors.OptimisticLockError,
             "without a hydrated xmin",
         ),
     ):
         with pytest.raises(exc_cls, match=pat):
             fn()
+    assert sc.build_update_plan(guest, pgd.Patch(Guest, peanut_points=20)).conflict_msg is None
     object.__setattr__(note, "_pg_xmin", 77)
-    assert sc.build_versioned_update_stmt(note, patch, tag="upd_note")[1] == 77
-    assert sc.build_versioned_delete_stmt(note, tag="del_note")[1] == 77
-    assert sc.build_versioned_delete_stmt(note)[1] == 77
+    assert sc.build_update_plan(note, patch, tag="upd_note").conflict_msg is not None
+    assert (
+        sc.build_delete_plan(note, None, has_value=False, tag="del_note").conflict_msg is not None
+    )
+    assert sc.build_delete_plan(note, None, has_value=False).conflict_msg is not None
