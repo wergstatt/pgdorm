@@ -102,6 +102,14 @@ def _coerce_extra_tables(tables: Sequence[AnyTable] | AnyTable) -> tuple[AnyTabl
     return tuple(tables)
 
 
+def _validate_migrations_dir(migrations_dir: Path | None) -> Path | None:
+    if migrations_dir is not None and not isinstance(migrations_dir, Path):
+        raise TypeError(
+            f"migrations_dir must be a pathlib.Path, got {type(migrations_dir).__name__}"
+        )
+    return migrations_dir
+
+
 class MigrationApp:
     """Single-source migration app binding models/Registry, schemas, migrations, and policy."""
 
@@ -142,7 +150,7 @@ class MigrationApp:
         ]
         self.extensions = tuple(dict.fromkeys(e for e in raw_exts if e))
         self.migrations = validated_migs
-        self.migrations_dir = migrations_dir
+        self.migrations_dir = _validate_migrations_dir(migrations_dir)
 
         explicit_schemas = (
             *schemas,
@@ -210,6 +218,7 @@ class MigrationApp:
         )
 
     def resolve_migrations(self, migrations_dir: Path | None = None) -> tuple[Migration, ...]:
+        _validate_migrations_dir(migrations_dir)
         if migrations_dir is not None:
             if not migrations_dir.is_dir():
                 raise MigrationError(f"Migrations directory does not exist: {migrations_dir}")
@@ -292,6 +301,7 @@ class MigrationApp:
         )
 
     def _resolve_plan_migrations(self, migrations_dir: Path | None) -> tuple[Migration, ...]:
+        _validate_migrations_dir(migrations_dir)
         if migrations_dir is not None and migrations_dir.is_dir():
             return self.resolve_migrations(migrations_dir)
         return self.resolve_migrations()

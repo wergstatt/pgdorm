@@ -551,3 +551,16 @@ async def test_baseline_schema_enforces_closed_world_fk_closure(pg_db: TestDB) -
     assert rec.migration_mode_type_id is pgdm.MigrationMode.BASELINE
     assert rec.managed_schemas == ["core", "ops"]
     assert (await pgdm.check_drift(pg_db, schema="core", tables=reg)).in_sync
+
+
+def test_migration_app_rejects_string_migrations_dir() -> None:
+    reg = pgd.Registry(Region)
+    bad_dir: object = "migs"
+    with pytest.raises(TypeError, match=r"pathlib\.Path.*str"):
+        pgdm.MigrationApp(reg, migrations_dir=bad_dir)  # ty: ignore[invalid-argument-type]
+
+    app = pgdm.MigrationApp(reg)
+    with pytest.raises(TypeError, match=r"pathlib\.Path.*str"):
+        app.resolve_migrations(bad_dir)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match=r"pathlib\.Path.*str"):
+        app._resolve_plan_migrations(bad_dir)  # ty: ignore[invalid-argument-type]
