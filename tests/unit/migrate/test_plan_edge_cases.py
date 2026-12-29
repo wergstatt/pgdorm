@@ -446,20 +446,33 @@ async def test_exec_batch_non_tx_runner_tx_batch_upgrade_and_verify_guards(
 
     lease_ok = False
 
-    async def _lease(*_a: object, **_kw: object) -> bool:
-        return lease_ok
+    class _FakeLease:
+        rec_id = 1
+
+        async def is_alive(self, _pool: object) -> bool:
+            return lease_ok
 
     monkeypatch.setattr(non_tx_mod, "execute_step", _boom)
-    monkeypatch.setattr(non_tx_mod, "is_lease_running", _lease)
+    fake_lease = cast(Any, _FakeLease())
     lp = pgdm.LockPolicy(lock_retries=1, lock_retry_delay=0.0)
     with pytest.raises(non_tx_mod._LeaseLostError):
         await non_tx_mod._run_non_tx_attempts(
-            cast(Any, object()), cast(Any, object()), 1, s_n1, lock_policy=lp, known_indexes=None
+            cast(Any, object()),
+            cast(Any, object()),
+            fake_lease,
+            s_n1,
+            lock_policy=lp,
+            known_indexes=None,
         )
     lease_ok = True
     with pytest.raises(pgdm.MigrationLockError):
         await non_tx_mod._run_non_tx_attempts(
-            cast(Any, object()), cast(Any, object()), 1, s_n1, lock_policy=lp, known_indexes=None
+            cast(Any, object()),
+            cast(Any, object()),
+            fake_lease,
+            s_n1,
+            lock_policy=lp,
+            known_indexes=None,
         )
 
     drift_calls: list[str] = []

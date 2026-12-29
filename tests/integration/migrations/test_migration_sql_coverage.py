@@ -597,8 +597,8 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
         )
         await part_mod.execute_online_partitioned_index(pg_db, part_step)
 
-        # 3. Backfill active-lease update hitting 0 rows when active record id is missing (1 br),
-        # plus matching + non-matching Region rows across batches for full backfill SQL coverage.
+        # 3. Backfill fenced lease check rejects a missing/lost lease, and unleased backfill
+        # covers matching + non-matching Region rows across batches for full SQL coverage.
         await pg_db.execute(
             pgd.insert_many(
                 Region,
@@ -609,17 +609,29 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
                 ],
             )
         )
-        tok = backfill_mod.ACTIVE_MIGRATION_RECORD_ID.set(999_999_999)
+        ledger_mod = importlib.import_module("pgdorm.migrate._exec._ledger")
+        missing_lease = ledger_mod.MigrationLease(
+            rec_id=999_999_999, target_schema=pg_db.schema, owner="ghost"
+        )
+        tok = backfill_mod.ACTIVE_MIGRATION_LEASE.set(missing_lease)
         try:
-            await pgdm.backfill_batches(
-                pg_db,
-                Region,
-                where=Region.name == "Zeta",
-                values={"name": "ZetaDone"},
-                batch_size=1,
-            )
+            with pytest.raises(pgdm.MigrationLockError, match="lost during backfill"):
+                await pgdm.backfill_batches(
+                    pg_db,
+                    Region,
+                    where=Region.name == "Zeta",
+                    values={"name": "ZetaDone"},
+                    batch_size=1,
+                )
         finally:
-            backfill_mod.ACTIVE_MIGRATION_RECORD_ID.reset(tok)
+            backfill_mod.ACTIVE_MIGRATION_LEASE.reset(tok)
+        await pgdm.backfill_batches(
+            pg_db,
+            Region,
+            where=Region.name == "Zeta",
+            values={"name": "ZetaDone"},
+            batch_size=1,
+        )
 
         # 4. _acquire_with_parent_check + find_already_applied_steps FALSE branches (6 branches).
         ck1, ck2 = uuid4(), uuid4()
@@ -707,10 +719,14 @@ async def test_migrate_sql_branch_coverage_completeness(pg_db: TestDB) -> None:
             ).returning(rec_cls.migration_record_id)
         )
         for (hb_id,) in hb_rows:
-            hb = tx_batch_mod.LeaseHeartbeat(pg_db, int(hb_id), owner="my-owner", lease_seconds=1)
+            hb_lease = ledger_mod.MigrationLease(
+                rec_id=int(hb_id), target_schema=hb1_sch, owner="my-owner", lease_seconds=1
+            )
+            hb = tx_batch_mod.LeaseHeartbeat(pg_db, hb_lease)
             hb._interval = 0.001
             await hb._loop()
             assert hb._lost is True
+            assert await hb_lease.attach_backend(pg_db, 1, None) is False
     finally:
         await pg_db.execute(
             pgd.delete(rec_cls).where(rec_cls.target_schema.in_any((other_sch, hb1_sch, hb2_sch)))

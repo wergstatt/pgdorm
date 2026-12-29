@@ -303,13 +303,13 @@ ORDER BY extname ASC;
 UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
-  finished_at = $2,
-  locked_by = $3,
-  lease_expires_at = $4,
-  error_detail = $5
-WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
-RETURNING backend_pid;
-SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+  finished_at = now(),
+  locked_by = $2,
+  lease_expires_at = $3,
+  error_detail = $4
+WHERE target_schema = $5 AND migration_status_type_id = $6 AND lease_expires_at < now()
+RETURNING migration_record_id, backend_pid, backend_start;
+SELECT DISTINCT ON (migration_status_type_id) migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_status_type_id ASC, migration_record_id DESC;
@@ -385,15 +385,19 @@ COMMIT;
 UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
-  finished_at = $2,
-  locked_by = $3,
-  lease_expires_at = $4,
-  error_detail = $5
-WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
-RETURNING backend_pid;
-INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, pg_backend_pid(), $14, $15, $16)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail;
+  finished_at = now(),
+  locked_by = $2,
+  lease_expires_at = $3,
+  error_detail = $4
+WHERE target_schema = $5 AND migration_status_type_id = $6 AND lease_expires_at < now()
+RETURNING migration_record_id, backend_pid, backend_start;
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + $13, pg_backend_pid(), (
+  SELECT pg_stat_activity.backend_start
+  FROM pg_catalog.pg_stat_activity
+  WHERE pg_stat_activity.pid = pg_backend_pid()
+), $14, $15, $16)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail;
 -- → 1 row
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6);
@@ -401,7 +405,7 @@ VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6);
 
 -- ── round trip 4 · 16 statements pipelined ──
 BEGIN;
-SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(hashtext($7)), pg_advisory_xact_lock(hashtext($8));
+SELECT set_config($1, $2, $3), set_config($4, $5, $6), set_config($7, $8, $9), pg_advisory_xact_lock(hashtext($10)), pg_advisory_xact_lock(hashtext($11));
 -- → 1 row
 CREATE SCHEMA IF NOT EXISTS core;
 CREATE SCHEMA IF NOT EXISTS ops;

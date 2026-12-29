@@ -482,6 +482,7 @@ CREATE TABLE IF NOT EXISTS _pgdm.migration_record (
   locked_by TEXT,
   lease_expires_at TIMESTAMPTZ,
   backend_pid BIGINT,
+  backend_start TIMESTAMPTZ,
   started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   finished_at TIMESTAMPTZ,
   duration_ms BIGINT,

@@ -14,9 +14,10 @@ from pgdorm.migrate._exec._ledger import (
     LeaseOptions,
     acquire_running,
     check_no_active_running,
+    complete_migration,
 )
 from pgdorm.migrate._exec._ledger_models import MigrationRecord
-from pgdorm.migrate._exec._ledger_queries import complete_migration, remember_recorded_snapshot
+from pgdorm.migrate._exec._ledger_queries import remember_recorded_snapshot
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     MigrationTablesArg,

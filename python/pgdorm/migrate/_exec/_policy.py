@@ -172,10 +172,7 @@ class UpgradeDryRunPlan:
 
     @property
     def hazards(self) -> tuple[MigrationHazard, ...]:
-        out: list[MigrationHazard] = []
-        for m in self.migrations:
-            out.extend(m.plan.hazards)
-        return tuple(out)
+        return tuple(h for m in self.migrations for h in m.plan.hazards)
 
 
 def resolve_target(
@@ -187,24 +184,21 @@ def resolve_target(
 ) -> MigrationTarget:
     """Merge a `MigrationTarget`, `Registry`, or table sequence with per-call overrides."""
     if isinstance(target, MigrationTarget):
-        eff_schema = schema if schema is not None else target.schema
-        eff_schemas = tuple(schemas) if schemas is not None else target.schemas
+        eff_schema = target.schema if schema is None else schema
+        eff_schemas = target.schemas if schemas is None else tuple(schemas)
         eff_ignore = (
-            target.ignore_tables | frozenset(ignore_tables)
-            if ignore_tables is not None
-            else target.ignore_tables
+            target.ignore_tables
+            if ignore_tables is None
+            else target.ignore_tables | frozenset(ignore_tables)
         )
-        if (
-            eff_schema == target.schema
-            and eff_schemas == target.schemas
-            and eff_ignore == target.ignore_tables
+        if (eff_schema, eff_schemas, eff_ignore) == (
+            target.schema,
+            target.schemas,
+            target.ignore_tables,
         ):
             return target
         return MigrationTarget(
-            tables=target.tables,
-            schema=eff_schema,
-            schemas=eff_schemas,
-            ignore_tables=eff_ignore,
+            tables=target.tables, schema=eff_schema, schemas=eff_schemas, ignore_tables=eff_ignore
         )
     return MigrationTarget(
         tables=() if target is None else target,
@@ -274,17 +268,11 @@ def _schema_from_search_path(search_path: str | None) -> str | None:
 
 
 def _first_clean_schema(schemas: Sequence[str]) -> str | None:
-    for s in schemas:
-        if clean := _check_not_reserved_schema(s):
-            return clean
-    return None
+    return next((c for s in schemas if (c := _check_not_reserved_schema(s))), None)
 
 
 def _first_op_schema(ops: Sequence[object], default: str) -> str | None:
-    for op in ops:
-        if op_found := _schema_from_single_op(op, default):
-            return op_found
-    return None
+    return next((s for op in ops if (s := _schema_from_single_op(op, default))), None)
 
 
 def infer_target_schema(
@@ -329,13 +317,6 @@ def _schemas_for_single_op(op: object, primary_schema: str) -> list[str]:
     return found
 
 
-def _collect_op_schemas(ops: Sequence[object], primary_schema: str) -> list[str]:
-    candidates: list[str] = []
-    for op in ops:
-        candidates.extend(_schemas_for_single_op(op, primary_schema))
-    return candidates
-
-
 def resolve_managed_schemas(
     primary_schema: str,
     tables: Sequence[type],
@@ -354,7 +335,7 @@ def resolve_managed_schemas(
         and (meta := TableInfo.try_of(cls)) is not None
         and meta.schema
     ]
-    candidates.extend(_collect_op_schemas(ops, primary_schema))
+    candidates.extend(s for op in ops for s in _schemas_for_single_op(op, primary_schema))
     cleaned = list(dict.fromkeys(c for s in candidates if (c := _check_not_reserved_schema(s))))
     return tuple(sorted(cleaned)) if cleaned else (_check_not_reserved_schema(primary_schema),)
 

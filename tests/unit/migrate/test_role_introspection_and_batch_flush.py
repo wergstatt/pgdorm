@@ -212,24 +212,31 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
         _engine = _FakeEng()
         search_path = "public"
 
-        async def one(self, _q: object) -> tuple[int, str, str]:
-            return (4242, "0", "0")
+        async def one(self, _q: object) -> tuple[int, None, str, str, str]:
+            return (4242, None, "0", "0", "pytest")
 
+    ledger_mod = importlib.import_module("pgdorm.migrate._exec._ledger")
+    fake_lease = ledger_mod.MigrationLease(
+        rec_id=7, target_schema="public", owner="unit", lease_seconds=60
+    )
     fake_step_pool = cast(Any, _FakeStepPool())
-    pid, orig_lock, orig_stmt = await non_tx_mod._configure_non_tx_session(
+    pid, b_start, orig_lock, orig_stmt, orig_app = await non_tx_mod._configure_non_tx_session(
         fake_step_pool,
+        fake_lease,
         policy_mod.LockPolicy(lock_timeout="1s", statement_timeout="5s"),
     )
-    assert (pid, orig_lock, orig_stmt) == (4242, "0", "0")
+    assert (pid, b_start, orig_lock, orig_stmt, orig_app) == (4242, None, "0", "0", "pytest")
     assert ("lock_timeout", "1s") in set_configs
     assert ("statement_timeout", "5s") in set_configs
+    assert ("application_name", "pgdorm:mig:7") in set_configs
 
-    await non_tx_mod._reset_non_tx_session(fake_step_pool, orig_lock, orig_stmt)
+    await non_tx_mod._reset_non_tx_session(fake_step_pool, orig_lock, orig_stmt, orig_app)
     assert ("lock_timeout", "0") in set_configs
     assert ("statement_timeout", "0") in set_configs
+    assert ("application_name", "pytest") in set_configs
 
     fail_next = True
-    await non_tx_mod._reset_non_tx_session(fake_step_pool, orig_lock, orig_stmt)
+    await non_tx_mod._reset_non_tx_session(fake_step_pool, orig_lock, orig_stmt, orig_app)
 
 
 def test_roles_from_ops() -> None:

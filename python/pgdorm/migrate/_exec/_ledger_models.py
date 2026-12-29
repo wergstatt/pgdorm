@@ -81,6 +81,7 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA):
     locked_by: Col[str | None] = col(default=None)
     lease_expires_at: Col[datetime | None] = col(default=None)
     backend_pid: Col[int | None] = col(default=None)
+    backend_start: Col[datetime | None] = col(default=None)
     started_at: Col[datetime] = created_at()
     finished_at: Col[datetime | None] = col(default=None)
     duration_ms: Col[int | None] = col(default=None)

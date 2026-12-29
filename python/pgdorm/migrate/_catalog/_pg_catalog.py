@@ -1,5 +1,7 @@
 """Typed `pg_catalog` read-only ORM table definitions (`PgNamespace`, `PgClass`, etc.)."""
 
+from datetime import datetime
+
 from pgdorm.model import Col, Table, col, logical_fk, pk
 
 
@@ -146,3 +148,9 @@ class PgStatProgressCreateIndex(Table, schema="pg_catalog", read_only=True):
     relid: Col[int] = col()
     index_relid: Col[int] = col()
     phase: Col[str] = col()
+
+
+class PgStatActivity(Table, schema="pg_catalog", read_only=True):
+    pid: Col[int] = pk()
+    backend_start: Col[datetime | None] = col(default=None)
+    application_name: Col[str | None] = col(default=None)

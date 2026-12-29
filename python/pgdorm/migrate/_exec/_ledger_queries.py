@@ -2,21 +2,16 @@
 
 from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import UTC, datetime
 from uuid import UUID
 
-from pgdorm.migrate._catalog import (
-    MigrationError,
-    MigrationLockError,
-    SchemaSnapshot,
-)
+from pgdorm.migrate._catalog import MigrationError, SchemaSnapshot
 from pgdorm.migrate._exec._ledger import (
     _BOOTSTRAPPED_POOLS,
     _OUTDATED_LEDGER_SQLSTATE,
+    MigrationLease,
     _is_missing_ledger_error,
     _pool_token,
     _raise_if_active_running,
-    _reclaim_expired_stmt,
     ensure_pgdorm_schema,
     latest_by_status_query,
     maybe_cancel_reclaimed,
@@ -29,9 +24,8 @@ from pgdorm.migrate._exec._ledger_models import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._exec._policy import StepKey, StepRecordEvent
-from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
-from pgdorm.model import Int4, cast, lit
-from pgdorm.query import Select, insert, select, update
+from pgdorm.model import ColBase
+from pgdorm.query import Select, insert, select
 from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
 _RECORDED_SNAPSHOTS: dict[str, SchemaSnapshot] = {}
@@ -115,7 +109,7 @@ async def reclaim_and_fetch_latest(
 
     async def _fetch() -> tuple[list[Sequence[object]], list[MigrationRecord]]:
         async with pool.pipeline() as pipe:
-            h_reclaim = pipe.add(_reclaim_expired_stmt(schema, datetime.now(UTC)))
+            h_reclaim = pipe.add(MigrationLease.reclaim_stmt(schema))
             h_latest = pipe.add(latest_by_status_query(schema))
         return list(h_reclaim.all()), list(h_latest.all())
 
@@ -169,12 +163,9 @@ async def find_already_applied_steps(
         )
     )
     per_attempt: dict[int, Counter[StepKey]] = {}
-    for rec_id, op_kind, target_table, sql_text, transactional in rows:
+    for rec_id, op_kind, target_table, sql_text, tx in rows:
         key = StepKey(
-            op_kind=op_kind,
-            target_table=target_table,
-            sql_text=sql_text,
-            transactional=transactional,
+            op_kind=op_kind, target_table=target_table, sql_text=sql_text, transactional=tx
         )
         per_attempt.setdefault(rec_id, Counter())[key] += 1
     merged: dict[StepKey, int] = {}
@@ -217,91 +208,6 @@ async def record_step_event(pool: Pool, ev: StepRecordEvent) -> None:
         )
 
 
-async def complete_migration(
-    pool: Pool,
-    migration_record_id: int,
-    *,
-    after_snapshot_hash: str | None = None,
-    snapshot: SchemaSnapshot | None = None,
-    duration_ms: int | None = None,
-    detail: str | None = None,
-) -> MigrationRecord:
-    """Mark a RUNNING migration record `APPLIED` and append a `COMPLETE` audit event in 1 RTT."""
-    now = datetime.now(UTC)
-    eff_hash = (
-        after_snapshot_hash
-        if after_snapshot_hash is not None
-        else (snapshot.canonical_hash() if snapshot is not None else None)
-    )
-    upd = (
-        update(MigrationRecord)
-        .set(
-            migration_status_type_id=int(MigrationStatusEnum.APPLIED),
-            finished_at=now,
-            locked_by=None,
-            lease_expires_at=None,
-            duration_ms=duration_ms,
-            **({"after_snapshot_hash": eff_hash} if eff_hash is not None else {}),
-        )
-        .where(
-            MigrationRecord.migration_record_id == migration_record_id,
-            MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
-        )
-        .returning(MigrationRecord)
-    )
-    ev_ins = insert(MigrationEventRecord).from_select(
-        select(MigrationRecord)
-        .columns(
-            MigrationRecord.migration_record_id,
-            cast(lit(int(MigrationEventTypeEnum.COMPLETE)), Int4),
-            cast(lit(duration_ms), Int4),
-            cast(lit(detail), "text", returns=str),
-        )
-        .where(
-            MigrationRecord.migration_record_id == migration_record_id,
-            MigrationRecord.finished_at == now,
-        ),
-        (
-            MigrationEventRecord.migration_record_id,
-            MigrationEventRecord.migration_event_type_id,
-            MigrationEventRecord.duration_ms,
-            MigrationEventRecord.detail,
-        ),
-    )
-    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        h_rec = pipe.add(upd)
-        pipe.add(ev_ins)
-    rec = h_rec.one_or_none()
-    if rec is None:
-        raise MigrationLockError(
-            f"Cannot complete migration record {migration_record_id}: lease no longer RUNNING"
-        )
-    return rec
-
-
-async def fail_migration(
-    pool: Pool,
-    migration_record_id: int,
-    *,
-    error_detail: str,
-    duration_ms: int | None = None,
-) -> MigrationRecord | None:
-    """Mark a migration record `FAILED` with diagnostic details and release its lease."""
-    return await pool.one_or_none(
-        update(MigrationRecord)
-        .set(
-            migration_status_type_id=int(MigrationStatusEnum.FAILED),
-            finished_at=datetime.now(UTC),
-            locked_by=None,
-            lease_expires_at=None,
-            duration_ms=duration_ms,
-            error_detail=error_detail,
-        )
-        .where(MigrationRecord.migration_record_id == migration_record_id)
-        .returning(MigrationRecord)
-    )
-
-
 async def migration_history(
     pool: ReadPool,
     *,
@@ -314,71 +220,52 @@ async def migration_history(
     return list(await _run_ledger_read(pool, lambda: pool.all(q), ()))
 
 
-async def _all_or_empty_ledger[T](pool: ReadPool, stmt: Select[T]) -> list[T]:
+async def _ledger_children[T](
+    pool: ReadPool,
+    q: Select[T],
+    rec_id_col: ColBase[int],
+    *,
+    migration_record_id: int | None,
+    schema: str | None,
+) -> list[T]:
+    if migration_record_id is not None:
+        q = q.where(rec_id_col == migration_record_id)
+    elif schema is not None:
+        q = q.join(MigrationRecord, on=rec_id_col == MigrationRecord.migration_record_id).where(
+            MigrationRecord.target_schema == schema
+        )
     try:
-        return list(await pool.all(stmt))
+        return list(await pool.all(q))
     except PostgresError as exc:
         _reraise_unless_missing_ledger(pool, exc)
         return []
 
 
 async def migration_steps(
-    pool: ReadPool,
-    *,
-    migration_record_id: int | None = None,
-    schema: str | None = None,
+    pool: ReadPool, *, migration_record_id: int | None = None, schema: str | None = None
 ) -> list[MigrationStepRecord]:
     """Return recorded step rows for a migration record or target schema."""
     q = select(MigrationStepRecord).order_by(
         MigrationStepRecord.migration_record_id, MigrationStepRecord.step_index
     )
-    if migration_record_id is not None:
-        q = q.where(MigrationStepRecord.migration_record_id == migration_record_id)
-    elif schema is not None:
-        q = q.join(
-            MigrationRecord,
-            on=MigrationStepRecord.migration_record_id == MigrationRecord.migration_record_id,
-        ).where(MigrationRecord.target_schema == schema)
-    return await _all_or_empty_ledger(pool, q)
+    return await _ledger_children(
+        pool,
+        q,
+        MigrationStepRecord.migration_record_id,
+        migration_record_id=migration_record_id,
+        schema=schema,
+    )
 
 
 async def migration_events(
-    pool: ReadPool,
-    *,
-    migration_record_id: int | None = None,
-    schema: str | None = None,
+    pool: ReadPool, *, migration_record_id: int | None = None, schema: str | None = None
 ) -> list[MigrationEventRecord]:
     """Return recorded audit event rows for a migration record or target schema."""
     q = select(MigrationEventRecord).order_by(MigrationEventRecord.migration_event_record_id)
-    if migration_record_id is not None:
-        q = q.where(MigrationEventRecord.migration_record_id == migration_record_id)
-    elif schema is not None:
-        q = q.join(
-            MigrationRecord,
-            on=MigrationEventRecord.migration_record_id == MigrationRecord.migration_record_id,
-        ).where(MigrationRecord.target_schema == schema)
-    return await _all_or_empty_ledger(pool, q)
-
-
-async def set_lease_backend_pid(pool: Pool, migration_record_id: int, backend_pid: int) -> bool:
-    """Record active backend PID on a RUNNING lease; return False if lease was lost."""
-    row = await pool.one_or_none(
-        update(MigrationRecord)
-        .set(backend_pid=backend_pid)
-        .where(
-            MigrationRecord.migration_record_id == migration_record_id,
-            MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
-        )
-        .returning(MigrationRecord.migration_record_id)
+    return await _ledger_children(
+        pool,
+        q,
+        MigrationEventRecord.migration_record_id,
+        migration_record_id=migration_record_id,
+        schema=schema,
     )
-    return row is not None
-
-
-async def is_lease_running(pool: ReadPool, migration_record_id: int) -> bool:
-    """Return True if `migration_record_id` is still in `RUNNING` status."""
-    row = await pool.one_or_none(
-        select(MigrationRecord)
-        .columns(MigrationRecord.migration_status_type_id)
-        .where(MigrationRecord.migration_record_id == migration_record_id)
-    )
-    return row is not None and int(row[0]) == int(MigrationStatusEnum.RUNNING)

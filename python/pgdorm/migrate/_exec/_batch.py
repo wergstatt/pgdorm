@@ -211,18 +211,25 @@ async def execute_step(
         await action.fn(conn)
 
 
+def is_pipelineable_step(step: MigrationStep) -> bool:
+    if isinstance(step.action, DdlAction):
+        return step.op_kind != "create_role" and step.action.partitioned_index is None
+    return isinstance(step.action, QueryAction)
+
+
+def enqueue_step_on_pipeline(pipe: _EnqueuePipeline, step: MigrationStep) -> None:
+    if isinstance(step.action, DdlAction):
+        cq = CompiledQuery(sql=step.action.ddl.sql, params=(), op_tag="ddl", cacheable=False)
+        pipe._enqueue(None, cq, with_handle=False)
+    else:
+        assert isinstance(step.action, QueryAction)
+        pipe._enqueue(None, step.action.query, with_handle=False)
+
+
 def _can_pipeline_ddl_steps(steps: Sequence[MigrationStep]) -> bool:
-    if len(steps) < 2:
-        return False
-    for step in steps:
-        if not step.transactional or step.separate_tx:
-            return False
-        if isinstance(step.action, DdlAction):
-            if step.op_kind == "create_role" or step.action.partitioned_index is not None:
-                return False
-        elif not isinstance(step.action, QueryAction):
-            return False
-    return True
+    return len(steps) >= 2 and all(
+        s.transactional and not s.separate_tx and is_pipelineable_step(s) for s in steps
+    )
 
 
 async def apply_ddl(
@@ -234,21 +241,14 @@ async def apply_ddl(
     """Compile and immediately execute one or more typed `MigrationOp`s against `pool`."""
     from pgdorm.migrate._plan import compile_plan  # noqa: PLC0415
 
-    norm_ops = normalize_migration_ops(ops)
-    raw_schema = str(schema or pool.search_path or "public")
-    eff_schema = raw_schema.split(",", 1)[0].strip()
-    plan = compile_plan(norm_ops, schema=eff_schema, title="apply_ddl", online=online)
+    eff_schema = str(schema or pool.search_path or "public").split(",", 1)[0].strip()
+    plan = compile_plan(
+        normalize_migration_ops(ops), schema=eff_schema, title="apply_ddl", online=online
+    )
     if isinstance(pool, Pool) and _can_pipeline_ddl_steps(plan.steps):
         async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             for step in plan.steps:
-                if isinstance(step.action, DdlAction):
-                    cq = CompiledQuery(
-                        sql=step.action.ddl.sql, params=(), op_tag="ddl", cacheable=False
-                    )
-                    pipe._enqueue(None, cq, with_handle=False)
-                else:
-                    assert isinstance(step.action, QueryAction)
-                    pipe._enqueue(None, step.action.query, with_handle=False)
+                enqueue_step_on_pipeline(pipe, step)
         return plan
     for step in plan.steps:
         await execute_step(pool, step)

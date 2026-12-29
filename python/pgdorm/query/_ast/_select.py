@@ -605,6 +605,17 @@ def select_expr[C1, C2, C3, C4](
 
 
 @overload
+def select_expr[C1, C2, C3, C4, C5](
+    e1: ValueExpr[C1],
+    e2: ValueExpr[C2],
+    e3: ValueExpr[C3],
+    e4: ValueExpr[C4],
+    e5: ValueExpr[C5],
+    /,
+) -> Select[tuple[C1, C2, C3, C4, C5]]: ...
+
+
+@overload
 def select_expr(
     *exprs: ExprBase | ParamRef[object] | UntypedParamRef,
 ) -> Select[tuple[object, ...]]: ...

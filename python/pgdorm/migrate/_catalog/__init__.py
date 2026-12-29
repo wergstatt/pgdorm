@@ -64,6 +64,7 @@ from pgdorm.migrate._catalog._pg_catalog import PgNamespace as PgNamespace
 from pgdorm.migrate._catalog._pg_catalog import PgPartitionedTable as PgPartitionedTable
 from pgdorm.migrate._catalog._pg_catalog import PgPolicy as PgPolicy
 from pgdorm.migrate._catalog._pg_catalog import PgRoles as PgRoles
+from pgdorm.migrate._catalog._pg_catalog import PgStatActivity as PgStatActivity
 from pgdorm.migrate._catalog._pg_catalog import (
     PgStatProgressCreateIndex as PgStatProgressCreateIndex,
 )

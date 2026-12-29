@@ -253,7 +253,7 @@ BUILTIN_GROUPS: tuple[tuple[str, str, str, str], ...] = (
         "has_schema_privilege has_sequence_privilege has_server_privilege has_table_privilege "
         "has_tablespace_privilege has_type_privilege inet_client_addr inet_client_port "
         "inet_server_addr inet_server_port "
-        "make_timestamptz mxid_age obj_description pg_backend_pid pg_basetype "
+        "make_timestamptz mxid_age obj_description pg_basetype "
         "pg_char_to_encoding pg_client_encoding pg_collation_for pg_collation_is_visible "
         "pg_column_compression pg_column_is_updatable pg_column_size pg_column_toast_chunk_id "
         "pg_conf_load_time pg_conversion_is_visible pg_current_snapshot pg_current_xact_id "
@@ -286,7 +286,7 @@ BUILTIN_GROUPS: tuple[tuple[str, str, str, str], ...] = (
         "stable",
         "never_null",
         "concat current_catalog current_date current_role current_time current_timestamp "
-        "localtime localtimestamp merge_action now",
+        "localtime localtimestamp merge_action now pg_backend_pid",
     ),
     (
         "set_returning",

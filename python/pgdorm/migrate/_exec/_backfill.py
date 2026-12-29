@@ -1,22 +1,23 @@
-"""Keyset-batched online backfill helper (`backfill_batches`) with 55P03 retry and lease renewal."""
+"""Keyset-batched online backfill helper (`backfill_batches`) with 55P03 retry and lease fencing."""
 
 import asyncio
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date
 from uuid import UUID
 
-from pgdorm.migrate._catalog import MigrationError, pooler_search_path
-from pgdorm.model import BoolPredicate, ColBase, Table, TableInfo
+from pgdorm.migrate._catalog import MigrationError, MigrationLockError, pooler_search_path
+from pgdorm.migrate._exec._ledger import MigrationLease
+from pgdorm.model import BoolPredicate, ColBase, Table, TableInfo, lit
+from pgdorm.query import cte, exists, select, update, with_
 from pgdorm.runtime import Pool, TxOptions, sqlstate_of
 
-ACTIVE_MIGRATION_RECORD_ID: ContextVar[int | None] = ContextVar(
-    "pgdorm_active_migration_record_id", default=None
+ACTIVE_MIGRATION_LEASE: ContextVar[MigrationLease | None] = ContextVar(
+    "pgdorm_active_migration_lease", default=None
 )
 _BACKFILL_RETRIES = 5
 _BACKFILL_RETRY_DELAY_S = 0.05
-_BACKFILL_LEASE_TTL_S = 300.0
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -80,15 +81,17 @@ async def _run_single_batch(
     spec: _BatchSpec,
     cursor: object | None,
 ) -> tuple[object | None, int]:
-    from pgdorm.migrate._exec._ledger_models import MigrationRecord  # noqa: PLC0415
-    from pgdorm.query import cte, select, update  # noqa: PLC0415
-
     pk_col = spec.pk_col
     pk_name = pk_col.name
     pred: BoolPredicate | None = spec.where
     if cursor is not None:
         gt_pred = pk_col > cursor
         pred = gt_pred if pred is None else (gt_pred & pred)
+    active_lease = ACTIVE_MIGRATION_LEASE.get()
+    lease_ok = cte("lease_ok", active_lease.renew_stmt()) if active_lease is not None else None
+    if lease_ok is not None:
+        lease_guard = exists(select(lease_ok).columns(lit(1)))
+        pred = lease_guard if pred is None else (pred & lease_guard)
     batch = cte(
         "batch",
         select(spec.table)
@@ -105,23 +108,37 @@ async def _run_single_batch(
         .where(pk_col == batch.col(pk_name))
         .returning(pk_col)
     )
-    active_rec_id = ACTIVE_MIGRATION_RECORD_ID.get()
     local_settings = {"lock_timeout": spec.lock_timeout, **pooler_search_path(pool)}
+    if lease_ok is not None:
+        assert active_lease is not None
+        updated = cte("updated", upd)
+        fenced_stmt = with_(
+            lease_ok,
+            batch,
+            updated,
+            query=select(lease_ok)
+            .left_join(updated, on=lit(True))
+            .columns(lease_ok.col("migration_record_id"), updated.col(pk_name)),
+        ).allow_unprobeable(reason="atomic lease-fenced backfill batch uses writable CTE")
+        async with (
+            pool.transaction(TxOptions(local_settings=local_settings)) as tx,
+            tx.pipeline(commit=True) as pipe,
+        ):
+            h_fenced = pipe.add(fenced_stmt)
+        raw_rows = h_fenced.all()
+        if not raw_rows:
+            raise MigrationLockError(
+                f"Migration lease for record {active_lease.rec_id} was lost during backfill"
+            )
+        pks = [row[1] for row in raw_rows if row[1] is not None]
+        return (_max_pk(pks), len(pks)) if pks else (None, 0)
     async with (
         pool.transaction(TxOptions(local_settings=local_settings)) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_upd = pipe.add(upd)
-        if active_rec_id is not None:
-            pipe.add(
-                update(MigrationRecord)
-                .set(lease_expires_at=datetime.now(UTC) + timedelta(seconds=_BACKFILL_LEASE_TTL_S))
-                .where(MigrationRecord.migration_record_id == active_rec_id)
-            )
     rows = h_upd.all()
-    if not rows:
-        return None, 0
-    return _max_pk([row[0] for row in rows]), len(rows)
+    return (_max_pk([row[0] for row in rows]), len(rows)) if rows else (None, 0)
 
 
 async def _run_batch_with_retry(
@@ -151,7 +168,7 @@ async def backfill_batches(
     lock_timeout: str = "500ms",
     max_batches: int | None = None,
 ) -> int:
-    """Update rows in bounded 1-RTT primary-key batches with 55P03 retry & lease renewal."""
+    """Update rows in bounded 1-RTT primary-key batches with 55P03 retry & fenced lease renewal."""
     if batch_size < 1:
         raise ValueError("batch_size must be >= 1")
     if max_batches is not None and max_batches < 1:

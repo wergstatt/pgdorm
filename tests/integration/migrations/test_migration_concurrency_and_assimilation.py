@@ -476,10 +476,16 @@ async def test_non_tx_lease_fencing_edge_paths_and_self_pid_cancel_guard(
     async with await pgd.Pool.connect(
         pg_db.dsn, max_size=1, search_path="core", pool_mode=pg_info.pool_mode
     ) as single_pool:
-        my_pid = int(
-            await single_pool.scalar(pgd.select_expr(pgd.func("pg_backend_pid", returns=int)))
+        my_pid, my_start = await single_pool.one(
+            pgd.select_expr(
+                pgd.func("pg_backend_pid", returns=int),
+                ledger_mod._pg_backend_start_expr(),
+            )
         )
-        await ledger_mod.cancel_stale_backends(single_pool, [my_pid])
+        assert my_start is not None
+        await ledger_mod.maybe_cancel_reclaimed(
+            single_pool, [(rec.migration_record_id, int(my_pid), my_start)]
+        )
         assert int(await single_pool.scalar(pgd.select_expr(pgd.lit(1)))) == 1
 
     # 2. Lease lost before non-tx DDL starts (APPLIED/non-RUNNING record -> MigrationLockError).
@@ -494,10 +500,15 @@ async def test_non_tx_lease_fencing_edge_paths_and_self_pid_cancel_guard(
         title="pre_lost",
         online=True,
     )
+    stale_lease = ledger_mod.MigrationLease(
+        rec_id=rec.migration_record_id,
+        target_schema="core",
+        owner=ledger_mod.default_runner_id(),
+    )
     with pytest.raises(pgdm.MigrationLockError, match="lost before non-transactional step"):
         await non_tx_mod.exec_non_tx_ddl_step(
             pg_db,
-            rec.migration_record_id,
+            stale_lease,
             cic_plan.steps[0],
             lock_policy=pgdm.LockPolicy(),
         )

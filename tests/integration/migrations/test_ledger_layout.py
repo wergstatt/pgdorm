@@ -180,6 +180,7 @@ async def test_upgrade_from_v4_ledger_preserves_legacy_migration_record_table_an
                 (rec.migration_record_id, rec.migration_record_id),
             )
         await conn.execute("ALTER TABLE _pgdm.migration_record DROP COLUMN IF EXISTS managed_roles")
+        await conn.execute("ALTER TABLE _pgdm.migration_record DROP COLUMN IF EXISTS backend_start")
         await conn.execute(
             "UPDATE _pgdm.ledger_layout "
             "SET layout_version = 4, fingerprint = %s "
@@ -187,7 +188,7 @@ async def test_upgrade_from_v4_ledger_preserves_legacy_migration_record_table_an
             (legacy_v4_fp,),
         )
 
-    # Fresh pool sees the v4 stamp, self-migrates to v6, and leaves legacy rows intact.
+    # Fresh pool sees the v4 stamp, self-migrates to v7, and leaves legacy rows intact.
     async with await _fresh_pool(private_dsn, pg_info) as upgraded:
         await pgdm.ensure_pgdorm_schema(upgraded)
         history = await pgdm.migration_history(upgraded, schema="core")
@@ -200,7 +201,7 @@ async def test_upgrade_from_v4_ledger_preserves_legacy_migration_record_table_an
                 stamp.__pg_columns__["fingerprint"],
             )
         )
-        assert ver == 6
+        assert ver == 7
         assert fp != legacy_v4_fp
 
     async with await psycopg.AsyncConnection.connect(
@@ -235,6 +236,7 @@ async def test_upgrade_from_v5_ledger_without_managed_roles_column_requires_no_m
         private_dsn, autocommit=True, prepare_threshold=None
     ) as conn:
         await conn.execute("ALTER TABLE _pgdm.migration_record DROP COLUMN managed_roles")
+        await conn.execute("ALTER TABLE _pgdm.migration_record DROP COLUMN backend_start")
         await conn.execute(
             "UPDATE _pgdm.ledger_layout "
             "SET layout_version = 5, fingerprint = %s "
@@ -254,7 +256,8 @@ async def test_upgrade_from_v5_ledger_without_managed_roles_column_requires_no_m
         history = await pgdm.migration_history(fresh, schema="core")
         assert [h.title for h in history] == ["v5_initial"]
         assert history[0].managed_roles is None
+        assert history[0].backend_start is None
         assert (await pgdm.plan_migration(fresh, (Region,), schema="core")).is_empty
         stamp = _stamp_table()
         ver = await fresh.scalar(pgd.select(stamp).columns(stamp.__pg_columns__["layout_version"]))
-        assert ver == 6
+        assert ver == 7

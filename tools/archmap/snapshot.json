@@ -213,7 +213,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.migrate.enums",
-        8
+        7
       ],
       [
         "pgdorm.migrate._exec",

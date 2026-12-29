@@ -8,14 +8,14 @@
 UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
-  finished_at = $2,
-  locked_by = $3,
-  lease_expires_at = $4,
-  error_detail = $5
-WHERE target_schema = $6 AND migration_status_type_id = $7 AND lease_expires_at < $8
-RETURNING backend_pid
+  finished_at = now(),
+  locked_by = $2,
+  lease_expires_at = $3,
+  error_detail = $4
+WHERE target_schema = $5 AND migration_status_type_id = $6 AND lease_expires_at < now()
+RETURNING migration_record_id, backend_pid, backend_start
 -- [2]
-SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+SELECT migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 FROM _pgdm.migration_record
 WHERE target_schema = $1
 ORDER BY migration_record_id ASC
@@ -28,11 +28,15 @@ JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 
 -- flush · 1 RTT
--- [1] · ref:92fbf42c
+-- [1] · ref:318af039
 -- [2] → 1 row
-INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, finished_at, duration_ms, error_detail)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, pg_backend_pid(), $14, $15, $16)
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+INSERT INTO _pgdm.migration_record (target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, finished_at, duration_ms, error_detail)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now() + $13, pg_backend_pid(), (
+  SELECT pg_stat_activity.backend_start
+  FROM pg_catalog.pg_stat_activity
+  WHERE pg_stat_activity.pid = pg_backend_pid()
+), $14, $15, $16)
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 -- [3] → 1 affected
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, step_index, duration_ms, detail)
 VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
@@ -41,7 +45,7 @@ VALUES (currval(pg_get_serial_sequence($1, $2)), $3, $4, $5, $6)
 -- [1]
 BEGIN
 -- [2] → 1 row
-SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(hashtext($7)), pg_advisory_xact_lock(hashtext($8))
+SELECT set_config($1, $2, $3), set_config($4, $5, $6), set_config($7, $8, $9), pg_advisory_xact_lock(hashtext($10)), pg_advisory_xact_lock(hashtext($11))
 -- [3]
 CREATE SCHEMA IF NOT EXISTS core
 -- [4]
@@ -202,18 +206,18 @@ BEGIN
 UPDATE _pgdm.migration_record
 SET
   migration_status_type_id = $1,
-  finished_at = $2,
-  locked_by = $3,
-  lease_expires_at = $4,
-  duration_ms = $5,
-  after_snapshot_hash = $6
-WHERE migration_record_id = $7 AND migration_status_type_id = $8
-RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, started_at, finished_at, duration_ms, error_detail
+  finished_at = now(),
+  locked_by = $2,
+  lease_expires_at = $3,
+  duration_ms = $4,
+  after_snapshot_hash = $5
+WHERE migration_record_id = $6 AND migration_status_type_id = $7
+RETURNING migration_record_id, target_schema, version, parent_version, title, migration_mode_type_id, migration_status_type_id, checksum, managed_schemas, managed_roles, before_snapshot_hash, after_snapshot_hash, locked_by, lease_expires_at, backend_pid, backend_start, started_at, finished_at, duration_ms, error_detail
 -- [3] → 1 affected
 INSERT INTO _pgdm.migration_event_record (migration_record_id, migration_event_type_id, duration_ms, detail)
 SELECT migration_record_id, cast($1 AS INTEGER), cast($2 AS INTEGER), cast(NULL AS TEXT)
 FROM _pgdm.migration_record
-WHERE migration_record_id = $3 AND finished_at = $4
+WHERE migration_record_id = $3 AND finished_at = now()
 -- [4]
 COMMIT
 
@@ -223,20 +227,20 @@ INSERT INTO desk.guest (email, first_name, last_name, species_type_id, phone, co
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 
 -- flush · 1 RTT
--- [1] · ref:92fbf42c
--- [2] → 1 row · ref:b153f78a
+-- [1] · ref:318af039
+-- [2] → 1 row · ref:0e637132
 -- [3] → 10 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] · ref:92fbf42c
--- [2] → 1 row · ref:7d299434
+-- [1] · ref:318af039
+-- [2] → 1 row · ref:150c491d
 -- [3] → 1 affected · ref:018b797f
 
 -- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
-SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(hashtext($7)), pg_advisory_xact_lock(hashtext($8))
+SELECT set_config($1, $2, $3), set_config($4, $5, $6), set_config($7, $8, $9), pg_advisory_xact_lock(hashtext($10)), pg_advisory_xact_lock(hashtext($11))
 -- [3]
 ALTER TABLE desk.guest
   RENAME COLUMN phone TO contact_phone
@@ -273,21 +277,21 @@ COMMIT
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row · ref:324fcd7f
--- [3] → 1 affected · ref:01bec65c
+-- [2] → 1 row · ref:abe8404c
+-- [3] → 1 affected · ref:315bcf4e
 -- [4]
 COMMIT
 
 -- flush · 1 RTT
--- [1] · ref:92fbf42c
--- [2] → 1 row · ref:7d299434
+-- [1] · ref:318af039
+-- [2] → 1 row · ref:150c491d
 -- [3] → 1 affected · ref:018b797f
 
 -- flush · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
-SELECT set_config($1, $2, $3), set_config($4, $5, $6), pg_advisory_xact_lock(hashtext($7)), pg_advisory_xact_lock(hashtext($8))
+SELECT set_config($1, $2, $3), set_config($4, $5, $6), set_config($7, $8, $9), pg_advisory_xact_lock(hashtext($10)), pg_advisory_xact_lock(hashtext($11))
 
 -- flush · 1 RTT
 -- [1] → 1 affected
@@ -322,8 +326,8 @@ COMMIT
 -- flush · 1 RTT
 -- [1]
 BEGIN
--- [2] → 1 row · ref:324fcd7f
--- [3] → 1 affected · ref:01bec65c
+-- [2] → 1 row · ref:abe8404c
+-- [3] → 1 affected · ref:315bcf4e
 -- [4]
 COMMIT
 
@@ -334,16 +338,16 @@ FROM desk.guest
 WHERE email = $1
 
 -- flush · 1 RTT
--- [1] · ref:92fbf42c
--- [2] → 3 rows · ref:b153f78a
+-- [1] · ref:318af039
+-- [2] → 3 rows · ref:0e637132
 -- [3] → 10 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] · ref:92fbf42c
--- [2] → 3 rows · ref:b153f78a
+-- [1] · ref:318af039
+-- [2] → 3 rows · ref:0e637132
 -- [3] → 10 rows · ref:1f50c727
 
 -- flush · 1 RTT
--- [1] · ref:92fbf42c
--- [2] → 3 rows · ref:b153f78a
+-- [1] · ref:318af039
+-- [2] → 3 rows · ref:0e637132
 -- [3] → 10 rows · ref:1f50c727

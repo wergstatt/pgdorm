@@ -2,7 +2,6 @@
 
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
 
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
@@ -28,10 +27,10 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._exec._batch import _group_steps, _hoist_transactional_before_cic
 from pgdorm.migrate._exec._ledger import (
     _BOOTSTRAPPED_POOLS,
+    MigrationLease,
     _is_missing_ledger_error,
     _pool_token,
     _raise_if_active_running,
-    _reclaim_expired_stmt,
     latest_by_status_query,
     maybe_cancel_reclaimed,
     unpack_latest_by_status,
@@ -70,19 +69,16 @@ from pgdorm.model import AnyTable, Extension, Grant, Role, Table, TableInfo, Typ
 from pgdorm.runtime import Pool, PostgresError, ReadPool
 
 
+def _table_types(items: Iterable[object]) -> tuple[AnyTable, ...]:
+    return tuple(t for t in items if isinstance(t, type) and issubclass(t, (Table, TypeTable)))
+
+
 def _unpack_tables_arg(
     raw: object,
-) -> tuple[
-    tuple[AnyTable, ...],
-    tuple[Role, ...],
-    tuple[Grant, ...],
-    tuple[Extension | str, ...],
-]:
+) -> tuple[tuple[AnyTable, ...], tuple[Role, ...], tuple[Grant, ...], tuple[Extension | str, ...]]:
     if isinstance(raw, HasTablesProto) and not isinstance(raw, type):
         return (
-            tuple(
-                t for t in raw.tables if isinstance(t, type) and issubclass(t, (Table, TypeTable))
-            ),
+            _table_types(raw.tables),
             tuple(raw.roles) if isinstance(raw, HasRolesProto) else (),
             tuple(raw.grants) if isinstance(raw, HasGrantsProto) else (),
             tuple(raw.extensions) if isinstance(raw, HasExtensionsProto) else (),
@@ -90,12 +86,7 @@ def _unpack_tables_arg(
     if isinstance(raw, type) and issubclass(raw, (Table, TypeTable)):
         return ((raw,), (), (), ())
     if isinstance(raw, Iterable):
-        return (
-            tuple(t for t in raw if isinstance(t, type) and issubclass(t, (Table, TypeTable))),
-            (),
-            (),
-            (),
-        )
+        return (_table_types(raw), (), (), ())
     return ((), (), (), ())
 
 
@@ -272,11 +263,7 @@ async def _check_drift_core(
         has_baseline=applied is not None,
         invalid_indexes=report.invalid_indexes,
         unvalidated_constraints=report.unvalidated_constraints,
-        recorded_hash=(
-            applied.after_snapshot_hash
-            if applied is not None and applied.after_snapshot_hash is not None
-            else report.recorded_hash
-        ),
+        recorded_hash=(applied.after_snapshot_hash if applied else None) or report.recorded_hash,
         live_hash=live_hash,
     )
 
@@ -291,11 +278,7 @@ async def check_drift(
 ) -> DriftReport:
     """Compare live PostgreSQL schema against target ORM models (or latest baseline)."""
     return await _check_drift_core(
-        pool,
-        tables=tables,
-        schema=schema,
-        schemas=schemas,
-        ignore_tables=ignore_tables,
+        pool, tables=tables, schema=schema, schemas=schemas, ignore_tables=ignore_tables
     )
 
 
@@ -325,9 +308,7 @@ def _collect_table_fk_violations(
         r_sch = fk.ref_schema or primary_schema
         if r_sch not in managed_set:
             _record_fk_violation(
-                violations,
-                seen,
-                ("OUTWARD", s_sch, tbl.name, fk.name, r_sch, fk.ref_table),
+                violations, seen, ("OUTWARD", s_sch, tbl.name, fk.name, r_sch, fk.ref_table)
             )
 
 
@@ -349,9 +330,7 @@ def _collect_op_fk_violations(
                     op.table.split(".", 1) if "." in op.table else (primary_schema, op.table)
                 )
                 _record_fk_violation(
-                    violations,
-                    seen,
-                    ("OUTWARD", s_sch, s_tbl, fk.name, r_sch, fk.ref_table),
+                    violations, seen, ("OUTWARD", s_sch, s_tbl, fk.name, r_sch, fk.ref_table)
                 )
 
 
@@ -380,18 +359,15 @@ async def enforce_closed_world_fks(
             else await find_live_cross_boundary_fks(pool, managed_schemas)
         )
         for cfk in live_fks:
-            _record_fk_violation(
-                violations,
-                seen,
-                (
-                    cfk.direction.upper(),
-                    cfk.source_schema,
-                    cfk.source_table,
-                    cfk.constraint_name,
-                    cfk.target_schema,
-                    cfk.target_table,
-                ),
+            entry = (
+                cfk.direction.upper(),
+                cfk.source_schema,
+                cfk.source_table,
+                cfk.constraint_name,
+                cfk.target_schema,
+                cfk.target_table,
             )
+            _record_fk_violation(violations, seen, entry)
     if violations:
         raise MigrationError(
             f"Closed-world FK boundary violation across managed schemas {tuple(managed_schemas)}: "
@@ -413,7 +389,7 @@ async def _exec_pass1_warm_once(
         return h_p1.resolve(), h_app.one_or_none(), None
     async with pool.pipeline() as pipe:
         h_p1 = enqueue_pass1_catalog(pipe, schemas)
-        h_reclaim = pipe.add(_reclaim_expired_stmt(prim, datetime.now(UTC)))
+        h_reclaim = pipe.add(MigrationLease.reclaim_stmt(prim))
         h_latest = pipe.add(latest_by_status_query(prim))
     await maybe_cancel_reclaimed(pool, h_reclaim.all())
     active, applied, failed = unpack_latest_by_status(h_latest.all())

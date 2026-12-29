@@ -13,7 +13,7 @@ from pgdorm.migrate._catalog import (
     NamedProto,
     introspect_schemas,
 )
-from pgdorm.migrate._exec._backfill import ACTIVE_MIGRATION_RECORD_ID
+from pgdorm.migrate._exec._backfill import ACTIVE_MIGRATION_LEASE
 from pgdorm.migrate._exec._batch import (
     _group_steps,
     _hoist_transactional_before_cic,
@@ -21,13 +21,12 @@ from pgdorm.migrate._exec._batch import (
 )
 from pgdorm.migrate._exec._ledger import (
     LeaseOptions,
-    acquire_running,
+    MigrationLease,
     default_runner_id,
+    fail_migration,
 )
 from pgdorm.migrate._exec._ledger_models import MigrationRecord
 from pgdorm.migrate._exec._ledger_queries import (
-    complete_migration,
-    fail_migration,
     record_step_event,
     remember_recorded_snapshot,
 )
@@ -58,7 +57,7 @@ from pgdorm.runtime import Pool
 
 async def _exec_non_tx_step(
     pool: Pool,
-    rec_id: int,
+    lease: MigrationLease,
     step_idx: int,
     step: MigrationStep,
     *,
@@ -66,57 +65,34 @@ async def _exec_non_tx_step(
     known_indexes: frozenset[tuple[str, str]] | None = None,
 ) -> None:
     t0 = time.monotonic()
+
+    async def _log(err: Exception | None) -> None:
+        st = MigrationStatusEnum.FAILED if err else MigrationStatusEnum.APPLIED
+        ev = MigrationEventTypeEnum.STEP_FAIL if err else MigrationEventTypeEnum.STEP_OK
+        await record_step_event(
+            pool,
+            StepRecordEvent(
+                migration_record_id=lease.rec_id,
+                step_index=step_idx,
+                step=step,
+                status=st,
+                duration_ms=int((time.monotonic() - t0) * 1000),
+                event_type=ev,
+                error_detail=str(err) if err else None,
+            ),
+        )
+
     try:
         if isinstance(step.action, DdlAction):
             await exec_non_tx_ddl_step(
-                pool,
-                rec_id,
-                step,
-                lock_policy=lock_policy,
-                known_indexes=known_indexes,
+                pool, lease, step, lock_policy=lock_policy, known_indexes=known_indexes
             )
         else:
             await execute_step(pool, step, known_invalid_indexes=known_indexes)
     except Exception as exc:
-        await record_step_event(
-            pool,
-            StepRecordEvent(
-                migration_record_id=rec_id,
-                step_index=step_idx,
-                step=step,
-                status=MigrationStatusEnum.FAILED,
-                duration_ms=int((time.monotonic() - t0) * 1000),
-                event_type=MigrationEventTypeEnum.STEP_FAIL,
-                error_detail=str(exc),
-            ),
-        )
+        await _log(exc)
         raise
-    dur = int((time.monotonic() - t0) * 1000)
-    await record_step_event(
-        pool,
-        StepRecordEvent(
-            migration_record_id=rec_id,
-            step_index=step_idx,
-            step=step,
-            status=MigrationStatusEnum.APPLIED,
-            duration_ms=dur,
-            event_type=MigrationEventTypeEnum.STEP_OK,
-        ),
-    )
-
-
-async def _record_skipped_step(pool: Pool, rec_id: int, step_idx: int, step: MigrationStep) -> None:
-    await record_step_event(
-        pool,
-        StepRecordEvent(
-            migration_record_id=rec_id,
-            step_index=step_idx,
-            step=step,
-            status=MigrationStatusEnum.APPLIED,
-            duration_ms=0,
-            event_type=MigrationEventTypeEnum.STEP_SKIP,
-        ),
-    )
+    await _log(None)
 
 
 async def _filter_pending_steps(
@@ -132,7 +108,17 @@ async def _filter_pending_steps(
         seen = seen_steps.get(key, 0)
         if seen < already_applied.get(key, 0):
             seen_steps[key] = seen + 1
-            await _record_skipped_step(pool, rec_id, idx, step)
+            await record_step_event(
+                pool,
+                StepRecordEvent(
+                    migration_record_id=rec_id,
+                    step_index=idx,
+                    step=step,
+                    status=MigrationStatusEnum.APPLIED,
+                    duration_ms=0,
+                    event_type=MigrationEventTypeEnum.STEP_SKIP,
+                ),
+            )
         else:
             pending.append((idx, step))
     return pending
@@ -206,7 +192,7 @@ async def _execute_step_groups(
     plan: MigrationPlan,
     groups: Sequence[tuple[bool, list[tuple[int, MigrationStep]]]],
     *,
-    rec_id: int,
+    lease: MigrationLease,
     hb: LeaseHeartbeat,
     policy: MigrationPolicy,
     eff_managed: tuple[str, ...],
@@ -218,7 +204,7 @@ async def _execute_step_groups(
     for g_idx, (is_tx, group_steps) in enumerate(groups):
         hb.check_alive()
         pending = await _filter_pending_steps(
-            pool, rec_id, group_steps, ctx.already_applied_steps, seen_steps
+            pool, lease.rec_id, group_steps, ctx.already_applied_steps, seen_steps
         )
         if not pending:
             continue
@@ -228,7 +214,7 @@ async def _execute_step_groups(
         if is_tx:
             chk_h = await run_tx_step_group(
                 pool,
-                rec_id,
+                lease.rec_id,
                 pending,
                 lock_policy=policy.lock_policy,
                 managed_schemas=eff_managed,
@@ -241,7 +227,7 @@ async def _execute_step_groups(
                 hb.check_alive()
                 await _exec_non_tx_step(
                     pool,
-                    rec_id,
+                    lease,
                     idx,
                     step,
                     lock_policy=policy.lock_policy,
@@ -264,7 +250,7 @@ async def _run_compiled_plan(
     eff_managed = run_ctx.managed_schemas or plan.schemas or (plan.schema,)
     owner = default_runner_id()
     t_start = time.monotonic()
-    rec_id = await acquire_running(
+    lease = await MigrationLease.acquire(
         pool,
         plan,
         mode=mode,
@@ -278,16 +264,14 @@ async def _run_compiled_plan(
     )
     exec_steps = _hoist_transactional_before_cic(plan.steps)
     groups = _group_steps(exec_steps)
-    token = ACTIVE_MIGRATION_RECORD_ID.set(rec_id)
+    token = ACTIVE_MIGRATION_LEASE.set(lease)
     try:
-        async with LeaseHeartbeat(
-            pool, rec_id, owner=owner, lease_seconds=policy.lock_policy.lease_seconds
-        ) as hb:
+        async with LeaseHeartbeat(pool, lease) as hb:
             verified_after_hash = await _execute_step_groups(
                 pool,
                 plan,
                 groups,
-                rec_id=rec_id,
+                lease=lease,
                 hb=hb,
                 policy=policy,
                 eff_managed=eff_managed,
@@ -295,24 +279,24 @@ async def _run_compiled_plan(
             )
     except Exception as exc:
         dur_ms = int((time.monotonic() - t_start) * 1000)
-        await fail_migration(pool, rec_id, error_detail=str(exc), duration_ms=dur_ms)
+        await lease.release(pool, error_detail=str(exc), duration_ms=dur_ms)
         raise
     finally:
-        ACTIVE_MIGRATION_RECORD_ID.reset(token)
+        ACTIVE_MIGRATION_LEASE.reset(token)
 
     after_hash = await _finalize_after_hash(
         pool,
         plan,
-        rec_id=rec_id,
+        rec_id=lease.rec_id,
         t_start=t_start,
         verified_after_hash=verified_after_hash,
         ignore_tables=policy.ignore_tables,
         ctx=run_ctx,
     )
     dur_ms = int((time.monotonic() - t_start) * 1000)
-    return await complete_migration(
-        pool, rec_id, after_snapshot_hash=after_hash, duration_ms=dur_ms
-    )
+    done = await lease.release(pool, after_snapshot_hash=after_hash, duration_ms=dur_ms)
+    assert done is not None
+    return done
 
 
 async def _check_sync_drift(
@@ -393,7 +377,7 @@ async def sync_schema(
             and (latest is None or latest.after_snapshot_hash != plan.before_snapshot_hash)
         ):
             managed = plan.schemas or (plan.schema,)
-            rec_id = await acquire_running(
+            lease = await MigrationLease.acquire(
                 pool,
                 plan,
                 mode=MigrationModeEnum.SYNC,
@@ -404,9 +388,7 @@ async def sync_schema(
                     managed_roles=managed_roles,
                 ),
             )
-            return await complete_migration(
-                pool, rec_id, after_snapshot_hash=plan.before_snapshot_hash
-            )
+            return await lease.release(pool, after_snapshot_hash=plan.before_snapshot_hash)
         return None
     parent_ver = await _check_sync_drift(
         pool, tables, plan, pol, latest=latest, failed_rec=failed_rec

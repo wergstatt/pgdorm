@@ -9,7 +9,9 @@ from pgdorm.migrate._exec._batch import execute_step as execute_step
 from pgdorm.migrate._exec._batch import is_duplicate_role_error as is_duplicate_role_error
 from pgdorm.migrate._exec._batch import run_idempotent_create_role as run_idempotent_create_role
 from pgdorm.migrate._exec._ledger import acquire_running as acquire_running
+from pgdorm.migrate._exec._ledger import complete_migration as complete_migration
 from pgdorm.migrate._exec._ledger import ensure_pgdorm_schema as ensure_pgdorm_schema
+from pgdorm.migrate._exec._ledger import fail_migration as fail_migration
 from pgdorm.migrate._exec._ledger_models import PGDORM_LEDGER_TABLES as PGDORM_LEDGER_TABLES
 from pgdorm.migrate._exec._ledger_models import HazardLevelType as HazardLevelType
 from pgdorm.migrate._exec._ledger_models import LedgerLayout as LedgerLayout
@@ -20,8 +22,6 @@ from pgdorm.migrate._exec._ledger_models import MigrationMode as MigrationMode
 from pgdorm.migrate._exec._ledger_models import MigrationRecord as MigrationRecord
 from pgdorm.migrate._exec._ledger_models import MigrationStatus as MigrationStatus
 from pgdorm.migrate._exec._ledger_models import MigrationStepRecord as MigrationStepRecord
-from pgdorm.migrate._exec._ledger_queries import complete_migration as complete_migration
-from pgdorm.migrate._exec._ledger_queries import fail_migration as fail_migration
 from pgdorm.migrate._exec._ledger_queries import latest_applied as latest_applied
 from pgdorm.migrate._exec._ledger_queries import migration_events as migration_events
 from pgdorm.migrate._exec._ledger_queries import migration_history as migration_history

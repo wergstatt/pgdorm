@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
 
 from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
@@ -20,8 +19,8 @@ from pgdorm.migrate._catalog import (
     parse_cross_boundary_fk_rows,
 )
 from pgdorm.migrate._exec._ledger import (
+    MigrationLease,
     _raise_if_active_running,
-    _reclaim_expired_stmt,
     maybe_cancel_reclaimed,
 )
 from pgdorm.migrate._exec._ledger_models import MigrationRecord
@@ -72,13 +71,7 @@ def _op_schema_hint(op: object) -> str | None:
 
 
 def _infer_schemas_from_chain(migs: Sequence[Migration]) -> tuple[str, ...]:
-    found: list[str] = []
-    for mig in migs:
-        for op in mig.ops:
-            cand = _op_schema_hint(op)
-            if cand and cand not in found:
-                found.append(cand)
-    return tuple(found)
+    return tuple(dict.fromkeys(c for m in migs for op in m.ops if (c := _op_schema_hint(op))))
 
 
 def _check_monotonic_versions(migs: Sequence[Migration]) -> None:
@@ -241,11 +234,7 @@ async def _fetch_history_and_live_fks(
     while True:
         try:
             async with pool.pipeline() as pipe:
-                h_reclaim = (
-                    pipe.add(_reclaim_expired_stmt(prim, datetime.now(UTC)))
-                    if reclaim_leases
-                    else None
-                )
+                h_reclaim = pipe.add(MigrationLease.reclaim_stmt(prim)) if reclaim_leases else None
                 h_hist = pipe.add(hist_q)
                 h_fks = pipe.add(build_cross_boundary_fk_select())
             reclaimed_rows = h_reclaim.all() if h_reclaim is not None else ()
@@ -265,21 +254,6 @@ async def _fetch_history_and_live_fks(
         active = next((r for r in history if r.migration_status_type_id == running_id), None)
         _raise_if_active_running(active, prim)
     return history, live_fks
-
-
-def _check_prefetched_live_fks(
-    live_fks: Sequence[CrossBoundaryFk], managed_schemas: Sequence[str]
-) -> None:
-    if live_fks:
-        details = "; ".join(
-            f"{cfk.direction.upper()} FK '{cfk.constraint_name}' on "
-            f"{cfk.source_schema}.{cfk.source_table} -> {cfk.target_schema}.{cfk.target_table}"
-            for cfk in live_fks
-        )
-        raise MigrationError(
-            f"Closed-world FK boundary violation across managed schemas {tuple(managed_schemas)}: "
-            + details
-        )
 
 
 def _failed_retry_keys(history: Sequence[MigrationRecord]) -> frozenset[tuple[str, object]]:
@@ -393,7 +367,9 @@ async def _apply_pending_chain(
             )
             continue
         if not checked_live_fks:
-            _check_prefetched_live_fks(live_fks, chain.chain_managed)
+            await enforce_closed_world_fks(
+                pool, chain.chain_managed, check_live=True, prefetched_live_fks=live_fks
+            )
             checked_live_fks = True
         rec = await _apply_single_migration(
             pool,
@@ -444,7 +420,9 @@ async def upgrade_schema(
     )
     if not migs:
         _analyze_ledger_history(history, set(), allow_newer=pol.allow_newer_migrations)
-        _check_prefetched_live_fks(live_fks, chain_managed)
+        await enforce_closed_world_fks(
+            pool, chain_managed, check_live=True, prefetched_live_fks=live_fks
+        )
         return []
 
     eff_target = to if to is not None else target_version

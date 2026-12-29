@@ -494,9 +494,10 @@ async def test_exec_batch_ledger_and_partition_runner_branches() -> None:
     )
     assert not batch_mod._can_pipeline_ddl_steps((role_step, role_step))
     assert not batch_mod._can_pipeline_ddl_steps((py_step, py_step))
+    run_rec = _rec(6, "20260102_bbbbbb", status=1)
     with pytest.raises(pgdm.MigrationLockError, match="already holds the lease"):
         await ledger_mod._acquire_with_parent_check(
-            _FakePool(tx_factory=[_FakeTx(pipe_results=[None, None, app_rec, None])]),
+            _FakePool(tx_factory=[_FakeTx(pipe_results=[None, [], [run_rec]])]),
             eff_schema="public",
             lock_key="k",
             reclaim_stmt=object(),

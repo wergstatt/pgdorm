@@ -26,6 +26,7 @@ from pgdorm.migrate._exec._tx_batch import _validate_migration_entries
 from pgdorm.migrate._exec._upgrade import upgrade_schema
 from pgdorm.migrate._exec._verify import (
     _check_drift_core,
+    _collect_table_fk_violations,
     _plan_migration_core,
     _unpack_tables_arg,
     plan_upgrade,
@@ -219,6 +220,13 @@ class MigrationApp:
             return discover_migrations(self.migrations_dir)
         return ()
 
+    def _resolve_or_validate_migs(
+        self, migrations: Sequence[Migration] | None, migrations_dir: Path | None, caller: str
+    ) -> tuple[Migration, ...]:
+        if migrations is not None:
+            return _validate_migration_entries(migrations, caller=caller)
+        return self.resolve_migrations(migrations_dir)
+
     def plan_offline(
         self,
         *,
@@ -241,49 +249,44 @@ class MigrationApp:
         )
 
         prim = schema or self.schema
-        schemas = self.schemas
         desired = snapshot_from_tables(
             *self.tables,
             schema=prim,
-            schemas=schemas,
+            schemas=self.schemas,
             roles=self.roles,
             grants=self.grants,
             extensions=self.extensions,
         )
-        managed_set = set(schemas)
+        violations: list[str] = []
+        seen: set[tuple[str, str, str, str, str]] = set()
+        managed_set = set(self.schemas)
         for tbl in desired.tables.values():
-            for fk in tbl.foreign_keys:
-                ref_sch = fk.ref_schema or prim
-                if ref_sch not in managed_set:
-                    raise MigrationError(
-                        f"Closed-world FK boundary violation (OUTWARD): FK '{fk.name}' on "
-                        f"{tbl.name} references {ref_sch}.{fk.ref_table} outside managed "
-                        f"schemas {schemas}"
-                    )
-        if from_empty:
-            current = SchemaSnapshot(schema=prim, tables={})
-        else:
-            migs = (
-                _validate_migration_entries(migrations, caller="MigrationApp.plan_offline()")
-                if migrations is not None
-                else self.resolve_migrations(migrations_dir)
+            _collect_table_fk_violations(tbl, managed_set, prim, violations, seen)
+        if violations:
+            raise MigrationError(
+                f"Closed-world FK boundary violation across managed schemas {self.schemas}: "
+                + "; ".join(violations)
             )
-            current = replay_migrations_to_snapshot(migs, schema=prim)
+        current = (
+            SchemaSnapshot(schema=prim, tables={})
+            if from_empty
+            else replay_migrations_to_snapshot(
+                self._resolve_or_validate_migs(
+                    migrations, migrations_dir, "MigrationApp.plan_offline()"
+                ),
+                schema=prim,
+            )
+        )
         ops = diff_snapshots(current, desired)
         if renames or rename_tables:
             ops = apply_rename_overrides(
-                ops,
-                renames=renames,
-                rename_tables=rename_tables,
-                schema=prim,
-                current=current,
+                ops, renames=renames, rename_tables=rename_tables, schema=prim, current=current
             )
-        eff_online = self.policy.online if online is None else online
         return compile_plan(
             ops,
             schema=prim,
             title=title,
-            online=eff_online,
+            online=self.policy.online if online is None else online,
             current_snapshot=None,
             target_snapshot=None,
         )
@@ -341,11 +344,7 @@ class MigrationApp:
         policy: MigrationPolicy | None = None,
     ) -> list[MigrationRecord]:
         self._require_write_pool(pool)
-        migs = (
-            _validate_migration_entries(migrations, caller="MigrationApp.upgrade()")
-            if migrations is not None
-            else self.resolve_migrations(migrations_dir)
-        )
+        migs = self._resolve_or_validate_migs(migrations, migrations_dir, "MigrationApp.upgrade()")
         return await upgrade_schema(
             pool,
             migs,
@@ -367,10 +366,8 @@ class MigrationApp:
         policy: MigrationPolicy | None = None,
     ) -> UpgradeDryRunPlan:
         self._require_write_pool(pool)
-        migs = (
-            _validate_migration_entries(migrations, caller="MigrationApp.plan_upgrade()")
-            if migrations is not None
-            else self.resolve_migrations(migrations_dir)
+        migs = self._resolve_or_validate_migs(
+            migrations, migrations_dir, "MigrationApp.plan_upgrade()"
         )
         return await plan_upgrade(
             pool,

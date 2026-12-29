@@ -2,10 +2,10 @@
 
 import os
 import socket
-from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from typing import Protocol, runtime_checkable
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from typing import Protocol, Self, runtime_checkable
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pgdorm.migrate._catalog import (
@@ -14,6 +14,8 @@ from pgdorm.migrate._catalog import (
     HistoryDivergenceError,
     MigrationLockError,
     MigrationPlan,
+    PgStatActivity,
+    SchemaSnapshot,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._ledger_models import (
@@ -28,7 +30,7 @@ from pgdorm.migrate.enums import (
     MigrationModeEnum,
     MigrationStatusEnum,
 )
-from pgdorm.model import Int4, TypeTable, cast, func, lit
+from pgdorm.model import Expr, Int4, TypeTable, cast, func, lit
 from pgdorm.query import (
     CompiledQuery,
     Insert,
@@ -37,12 +39,13 @@ from pgdorm.query import (
     insert,
     select,
     select_expr,
+    subquery,
     update,
 )
 from pgdorm.query._internal import CompiledDdl, compile_type_table_seed
 from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
-_LEDGER_LAYOUT_VERSION = 6
+_LEDGER_LAYOUT_VERSION = 7
 _LEDGER_FINGERPRINT_CACHE: UUID | None = None
 _RECLAIM_DETAIL = "Migration lease expired and was reclaimed"
 _BOOTSTRAP_LOCK_KEY = "pgdorm:_pgdm_bootstrap"
@@ -76,29 +79,60 @@ def _is_missing_or_outdated_ledger_error(exc: Exception) -> bool:
     return code in _MISSING_LEDGER_SQLSTATES or code == _OUTDATED_LEDGER_SQLSTATE
 
 
-async def cancel_stale_backends(pool: Pool, pids: Sequence[int]) -> None:
-    """Cancel PostgreSQL backends that held expired migration leases (excluding own PID)."""
-    unique_pids = tuple(dict.fromkeys(pids))
-    async with pool.transaction() as tx:
-        my_pid = int(await tx.scalar(select_expr(func("pg_backend_pid", returns=int))))
-        targets = [pid for pid in unique_pids if pid != my_pid]
-        if targets:
-            async with tx.pipeline(commit=True) as pipe:
-                for pid in targets:
-                    pipe.add(
-                        select_expr(
-                            func("pg_cancel_backend", cast(lit(pid), Int4))
-                        ).allow_unprobeable(
-                            reason="cancel stale backend after reclaiming expired migration lease"
-                        )
-                    )
+def _pg_now() -> Expr[datetime]:
+    return func("now", returns=datetime)
+
+
+def _pg_lease_deadline(lease_seconds: float) -> Expr[datetime]:
+    return _pg_now() + lit(timedelta(seconds=lease_seconds))
+
+
+def _pg_backend_start_expr() -> Expr[datetime | None]:
+    return subquery(
+        select(PgStatActivity)
+        .columns(PgStatActivity.backend_start)
+        .where(PgStatActivity.pid == func("pg_backend_pid", returns=int))
+    )
+
+
+def lease_app_name(rec_id: int) -> str:
+    """Deterministic `application_name` tag bound to migration record `rec_id`."""
+    return f"pgdorm:mig:{rec_id}"
+
+
+def _ddl_query(sql: str, params: tuple[object, ...] = ()) -> CompiledQuery:
+    return CompiledQuery(sql=sql, params=params, op_tag="ddl", cacheable=False)
 
 
 async def maybe_cancel_reclaimed(pool: Pool, rows: Sequence[Sequence[object]]) -> None:
-    """Cancel any non-null backend PIDs returned from an expired-lease reclaim update."""
-    reclaimed = [r[0] for r in rows if isinstance(r[0], int)]
-    if reclaimed:
-        await cancel_stale_backends(pool, reclaimed)
+    """Cancel backends matching exact `(pid, backend_start, application_name)`, never self."""
+    targets = tuple(
+        dict.fromkeys(
+            (r[0], r[1], r[2])
+            for r in rows
+            if len(r) >= 3
+            and isinstance(r[0], int)
+            and isinstance(r[1], int)
+            and isinstance(r[2], datetime)
+        )
+    )
+    if not targets:
+        return
+    async with pool.pipeline() as pipe:
+        for rec_id, pid, b_start in targets:
+            pipe.add(
+                select(PgStatActivity)
+                .columns(func("pg_cancel_backend", PgStatActivity.pid))
+                .where(
+                    PgStatActivity.pid == pid,
+                    PgStatActivity.pid != func("pg_backend_pid", returns=int),
+                    PgStatActivity.backend_start == b_start,
+                    PgStatActivity.application_name == lease_app_name(rec_id),
+                )
+                .allow_unprobeable(
+                    reason="cancel verified stale migration backend via pg_stat_activity"
+                )
+            )
 
 
 def default_runner_id() -> str:
@@ -140,19 +174,19 @@ async def _read_layout_fingerprint(conn: Pool | ReadPool) -> UUID | None:
 
 def _build_ledger_upgrade_column_ddls() -> list[CompiledQuery]:
     snap = snapshot_from_tables(*PGDORM_LEDGER_TABLES, schema=PGDORM_SCHEMA)
-    out: list[CompiledQuery] = []
-    for tbl_snap in snap.tables.values():
-        for c in tbl_snap.columns:
-            if c.nullable and not c.primary_key:
-                default_part = f" DEFAULT {c.default_sql}" if c.default_sql is not None else ""
-                ddl = CompiledDdl.add_column(
-                    PGDORM_SCHEMA,
-                    tbl_snap.name,
-                    f"{c.name} {c.pg_type}{default_part}",
-                    if_not_exists=True,
-                )
-                out.append(CompiledQuery(sql=ddl.sql, params=(), op_tag="ddl", cacheable=False))
-    return out
+    return [
+        _ddl_query(
+            CompiledDdl.add_column(
+                PGDORM_SCHEMA,
+                tbl_snap.name,
+                f"{c.name} {c.pg_type}" + (f" DEFAULT {c.default_sql}" if c.default_sql else ""),
+                if_not_exists=True,
+            ).sql
+        )
+        for tbl_snap in snap.tables.values()
+        for c in tbl_snap.columns
+        if c.nullable and not c.primary_key
+    ]
 
 
 async def ensure_pgdorm_schema(pool: Pool) -> None:
@@ -160,41 +194,28 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
     tok = _pool_token(pool)
     if tok in _BOOTSTRAPPED_POOLS:
         return
-
     expected_fp = _ledger_fingerprint()
     existing_fp, schema_exists = await _read_layout_state(pool)
     if existing_fp == expected_fp:
         _BOOTSTRAPPED_POOLS.add(tok)
         return
-
-    ddl_queries: list[CompiledQuery] = [
-        CompiledQuery(
-            sql=CompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True).sql,
-            params=(),
-            op_tag="ddl",
-            cacheable=False,
-        )
-    ]
+    ddl_queries = [_ddl_query(CompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True).sql)]
     seed_queries: list[CompiledQuery] = []
     for tbl in PGDORM_LEDGER_TABLES:
-        for ddl in CompiledDdl.create_table_from_ir(tbl._to_ir_spec(), if_not_exists=True):
-            ddl_queries.append(CompiledQuery(sql=ddl.sql, params=(), op_tag="ddl", cacheable=False))
+        ddl_queries.extend(
+            _ddl_query(ddl.sql)
+            for ddl in CompiledDdl.create_table_from_ir(tbl._to_ir_spec(), if_not_exists=True)
+        )
         if isinstance(tbl, type) and issubclass(tbl, TypeTable):
-            seed_sql, seed_params = compile_type_table_seed(tbl)
-            seed_queries.append(
-                CompiledQuery(sql=seed_sql, params=seed_params, op_tag="ddl", cacheable=False)
-            )
+            seed_queries.append(_ddl_query(*compile_type_table_seed(tbl)))
     if schema_exists:
         ddl_queries.extend(_build_ledger_upgrade_column_ddls())
+    layout = LedgerLayout(
+        ledger_layout_id=1, layout_version=_LEDGER_LAYOUT_VERSION, fingerprint=expected_fp
+    )
     layout_stmt = (
         insert(LedgerLayout)
-        .values(
-            LedgerLayout(
-                ledger_layout_id=1,
-                layout_version=_LEDGER_LAYOUT_VERSION,
-                fingerprint=expected_fp,
-            )
-        )
+        .values(layout)
         .on_conflict_do_update(
             LedgerLayout.ledger_layout_id,
             update_cols=(LedgerLayout.layout_version, LedgerLayout.fingerprint),
@@ -206,31 +227,10 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
                 func("pg_advisory_xact_lock", func("hashtext", _BOOTSTRAP_LOCK_KEY))
             ).allow_unprobeable(reason="migration bootstrap advisory lock")
         )
-        for dq in ddl_queries:
-            pipe._enqueue(None, dq, with_handle=False)
-        for sq in seed_queries:
-            pipe._enqueue(None, sq, with_handle=False)
+        for q in (*ddl_queries, *seed_queries):
+            pipe._enqueue(None, q, with_handle=False)
         pipe.add(layout_stmt)
     _BOOTSTRAPPED_POOLS.add(tok)
-
-
-def _reclaim_expired_stmt(target_schema: str, now: datetime) -> Returning[tuple[int | None]]:
-    return (
-        update(MigrationRecord)
-        .set(
-            migration_status_type_id=int(MigrationStatusEnum.FAILED),
-            finished_at=now,
-            locked_by=None,
-            lease_expires_at=None,
-            error_detail=_RECLAIM_DETAIL,
-        )
-        .where(
-            MigrationRecord.target_schema == target_schema,
-            MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
-            MigrationRecord.lease_expires_at < now,
-        )
-        .returning(MigrationRecord.backend_pid)
-    )
 
 
 def _start_event_insert(start_detail: str | None) -> Insert[MigrationEventRecord]:
@@ -307,18 +307,12 @@ def _raise_if_active_running(active: MigrationRecord | None, target_schema: str)
         )
 
 
-async def check_no_active_running(
-    pool: Pool, target_schema: str, *, fetch_latest: bool = False
-) -> MigrationRecord | None:
-    """Reclaim expired leases, reject active runners, and optionally return latest applied."""
+async def _run_with_ledger_retry[T](pool: Pool, fn: Callable[[], Awaitable[T]]) -> T:
     await ensure_pgdorm_schema(pool)
     attempt = 0
     while True:
         try:
-            async with pool.pipeline() as pipe:
-                h_reclaimed = pipe.add(_reclaim_expired_stmt(target_schema, datetime.now(UTC)))
-                h_latest = pipe.add(latest_by_status_query(target_schema))
-            reclaimed_rows, latest_rows = h_reclaimed.all(), h_latest.all()
+            return await fn()
         except Exception as exc:
             if attempt == 0 and _is_missing_or_outdated_ledger_error(exc):
                 attempt += 1
@@ -326,17 +320,31 @@ async def check_no_active_running(
                 await ensure_pgdorm_schema(pool)
                 continue
             raise
-        await maybe_cancel_reclaimed(pool, reclaimed_rows)
-        active, applied, _ = unpack_latest_by_status(latest_rows)
-        _raise_if_active_running(active, target_schema)
-        return applied if fetch_latest else None
+
+
+async def check_no_active_running(
+    pool: Pool, target_schema: str, *, fetch_latest: bool = False
+) -> MigrationRecord | None:
+    """Reclaim expired leases, reject active runners, and optionally return latest applied."""
+
+    async def _run() -> tuple[list[Sequence[object]], list[MigrationRecord]]:
+        async with pool.pipeline() as pipe:
+            h_reclaimed = pipe.add(MigrationLease.reclaim_stmt(target_schema))
+            h_latest = pipe.add(latest_by_status_query(target_schema))
+        return list(h_reclaimed.all()), list(h_latest.all())
+
+    reclaimed_rows, latest_rows = await _run_with_ledger_retry(pool, _run)
+    await maybe_cancel_reclaimed(pool, reclaimed_rows)
+    active, applied, _ = unpack_latest_by_status(latest_rows)
+    _raise_if_active_running(active, target_schema)
+    return applied if fetch_latest else None
 
 
 async def _acquire_fast_1rtt(
     pool: Pool,
     *,
     eff_schema: str,
-    reclaim_stmt: Returning[tuple[int | None]],
+    reclaim_stmt: Returning[tuple[int, int | None, datetime | None]],
     ins_stmt: Returning[MigrationRecord],
     start_detail: str | None,
 ) -> int:
@@ -360,7 +368,7 @@ async def _acquire_with_parent_check(
     *,
     eff_schema: str,
     lock_key: str,
-    reclaim_stmt: Returning[tuple[int | None]],
+    reclaim_stmt: Returning[tuple[int, int | None, datetime | None]],
     ins_stmt: Returning[MigrationRecord],
     parent_version: str | None,
     start_detail: str | None,
@@ -373,33 +381,11 @@ async def _acquire_with_parent_check(
                 ).allow_unprobeable(reason="migration lease advisory lock")
             )
             h_reclaimed = pipe.add(reclaim_stmt)
-            h_active = pipe.add(
-                select(MigrationRecord)
-                .where(
-                    MigrationRecord.target_schema == eff_schema,
-                    MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
-                )
-                .limit(1, allow_unordered=True, reason="at most one active lease per schema")
-            )
-            h_latest = pipe.add(
-                select(MigrationRecord)
-                .columns(MigrationRecord.version)
-                .where(
-                    MigrationRecord.target_schema == eff_schema,
-                    MigrationRecord.migration_status_type_id == MigrationStatusType.APPLIED,
-                )
-                .order_by(MigrationRecord.migration_record_id.desc())
-                .limit(1)
-            )
+            h_latest = pipe.add(latest_by_status_query(eff_schema))
         reclaimed_rows = h_reclaimed.all()
-        active = h_active.one_or_none()
-        if active is not None:
-            raise MigrationLockError(
-                f"Active migration '{active.version}' ({active.locked_by or 'unknown'}) "
-                f"already holds the lease for schema '{eff_schema}'"
-            )
-        latest_row = h_latest.one_or_none()
-        actual_ver = latest_row[0] if latest_row is not None else None
+        active, latest_applied_rec, _ = unpack_latest_by_status(h_latest.all())
+        _raise_if_active_running(active, eff_schema)
+        actual_ver = latest_applied_rec.version if latest_applied_rec is not None else None
         if actual_ver != parent_version:
             raise HistoryDivergenceError(
                 f"Latest applied version changed for schema '{eff_schema}': "
@@ -420,7 +406,6 @@ def _running_record_insert(
     parent_version: str | None,
     opts: LeaseOptions,
     owner: str,
-    now: datetime,
 ) -> Returning[MigrationRecord]:
     return (
         insert(MigrationRecord)
@@ -437,11 +422,217 @@ def _running_record_insert(
             before_snapshot_hash=plan.before_snapshot_hash,
             after_snapshot_hash=plan.after_snapshot_hash,
             locked_by=owner,
-            lease_expires_at=now + timedelta(seconds=opts.lease_seconds),
+            lease_expires_at=_pg_lease_deadline(opts.lease_seconds),
             backend_pid=func("pg_backend_pid", returns=int),
+            backend_start=_pg_backend_start_expr(),
         )
         .returning(MigrationRecord)
     )
+
+
+async def complete_migration(
+    pool: Pool,
+    migration_record_id: int,
+    *,
+    after_snapshot_hash: str | None = None,
+    snapshot: SchemaSnapshot | None = None,
+    duration_ms: int | None = None,
+    detail: str | None = None,
+) -> MigrationRecord:
+    """Mark a RUNNING migration record `APPLIED` and append a `COMPLETE` audit event in 1 RTT."""
+    eff_hash = (
+        after_snapshot_hash
+        if after_snapshot_hash is not None
+        else (snapshot.canonical_hash() if snapshot is not None else None)
+    )
+    upd = (
+        update(MigrationRecord)
+        .set(
+            migration_status_type_id=int(MigrationStatusEnum.APPLIED),
+            finished_at=_pg_now(),
+            locked_by=None,
+            lease_expires_at=None,
+            duration_ms=duration_ms,
+            **({"after_snapshot_hash": eff_hash} if eff_hash is not None else {}),
+        )
+        .where(
+            MigrationRecord.migration_record_id == migration_record_id,
+            MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
+        )
+        .returning(MigrationRecord)
+    )
+    ev_ins = insert(MigrationEventRecord).from_select(
+        select(MigrationRecord)
+        .columns(
+            MigrationRecord.migration_record_id,
+            cast(lit(int(MigrationEventTypeEnum.COMPLETE)), Int4),
+            cast(lit(duration_ms), Int4),
+            cast(lit(detail), "text", returns=str),
+        )
+        .where(
+            MigrationRecord.migration_record_id == migration_record_id,
+            MigrationRecord.finished_at == _pg_now(),
+        ),
+        (
+            MigrationEventRecord.migration_record_id,
+            MigrationEventRecord.migration_event_type_id,
+            MigrationEventRecord.duration_ms,
+            MigrationEventRecord.detail,
+        ),
+    )
+    async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        h_rec = pipe.add(upd)
+        pipe.add(ev_ins)
+    rec = h_rec.one_or_none()
+    if rec is None:
+        raise MigrationLockError(
+            f"Cannot complete migration record {migration_record_id}: lease no longer RUNNING"
+        )
+    return rec
+
+
+async def fail_migration(
+    pool: Pool,
+    migration_record_id: int,
+    *,
+    error_detail: str,
+    duration_ms: int | None = None,
+) -> MigrationRecord | None:
+    """Mark a migration record `FAILED` with diagnostic details and release its lease."""
+    return await pool.one_or_none(
+        update(MigrationRecord)
+        .set(
+            migration_status_type_id=int(MigrationStatusEnum.FAILED),
+            finished_at=_pg_now(),
+            locked_by=None,
+            lease_expires_at=None,
+            duration_ms=duration_ms,
+            error_detail=error_detail,
+        )
+        .where(MigrationRecord.migration_record_id == migration_record_id)
+        .returning(MigrationRecord)
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MigrationLease:
+    """Single source of truth for acquiring, renewing, fencing, releasing, and reclaiming leases."""
+
+    rec_id: int
+    target_schema: str
+    owner: str
+    lease_seconds: int = 300
+
+    @property
+    def app_name(self) -> str:
+        return lease_app_name(self.rec_id)
+
+    @staticmethod
+    def reclaim_stmt(
+        target_schema: str,
+    ) -> Returning[tuple[int, int | None, datetime | None]]:
+        return (
+            update(MigrationRecord)
+            .set(
+                migration_status_type_id=int(MigrationStatusEnum.FAILED),
+                finished_at=_pg_now(),
+                locked_by=None,
+                lease_expires_at=None,
+                error_detail=_RECLAIM_DETAIL,
+            )
+            .where(
+                MigrationRecord.target_schema == target_schema,
+                MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
+                MigrationRecord.lease_expires_at < _pg_now(),
+            )
+            .returning(
+                MigrationRecord.migration_record_id,
+                MigrationRecord.backend_pid,
+                MigrationRecord.backend_start,
+            )
+        )
+
+    @staticmethod
+    async def reclaim(pool: Pool, target_schema: str) -> int:
+        rows = await pool.all(MigrationLease.reclaim_stmt(target_schema))
+        await maybe_cancel_reclaimed(pool, rows)
+        return len(rows)
+
+    @classmethod
+    async def acquire(
+        cls,
+        pool: Pool,
+        plan: MigrationPlan,
+        *,
+        mode: MigrationModeEnum,
+        parent_version: str | None = None,
+        lease: LeaseOptions | None = None,
+    ) -> Self:
+        opts = lease or LeaseOptions()
+        owner = opts.locked_by or default_runner_id()
+        rec_id = await acquire_running(
+            pool,
+            plan,
+            mode=mode,
+            parent_version=parent_version,
+            lease=replace(opts, locked_by=owner),
+        )
+        return cls(
+            rec_id=rec_id, target_schema=plan.schema, owner=owner, lease_seconds=opts.lease_seconds
+        )
+
+    def _fenced_update(self, **fields: object) -> Returning[tuple[int]]:
+        return (
+            update(MigrationRecord)
+            .set(**fields)
+            .where(
+                MigrationRecord.migration_record_id == self.rec_id,
+                MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
+                MigrationRecord.locked_by == self.owner,
+            )
+            .returning(MigrationRecord.migration_record_id)
+        )
+
+    def renew_stmt(self) -> Returning[tuple[int]]:
+        """Build the single fenced PostgreSQL-clock lease renewal UPDATE."""
+        return self._fenced_update(lease_expires_at=_pg_lease_deadline(self.lease_seconds))
+
+    async def renew(self, pool: Pool) -> bool:
+        return (await pool.one_or_none(self.renew_stmt())) is not None
+
+    async def attach_backend(
+        self, pool: Pool, backend_pid: int, backend_start: datetime | None
+    ) -> bool:
+        stmt = self._fenced_update(backend_pid=backend_pid, backend_start=backend_start)
+        return (await pool.one_or_none(stmt)) is not None
+
+    async def is_alive(self, pool: ReadPool) -> bool:
+        row = await pool.one_or_none(
+            select(MigrationRecord)
+            .columns(MigrationRecord.migration_status_type_id, MigrationRecord.locked_by)
+            .where(MigrationRecord.migration_record_id == self.rec_id)
+        )
+        return (
+            row is not None
+            and int(row[0]) == int(MigrationStatusEnum.RUNNING)
+            and row[1] == self.owner
+        )
+
+    async def release(
+        self,
+        pool: Pool,
+        *,
+        after_snapshot_hash: str | None = None,
+        error_detail: str | None = None,
+        duration_ms: int | None = None,
+    ) -> MigrationRecord | None:
+        if error_detail is not None:
+            return await fail_migration(
+                pool, self.rec_id, error_detail=error_detail, duration_ms=duration_ms
+            )
+        return await complete_migration(
+            pool, self.rec_id, after_snapshot_hash=after_snapshot_hash, duration_ms=duration_ms
+        )
 
 
 async def acquire_running(
@@ -456,11 +647,9 @@ async def acquire_running(
     lease: LeaseOptions | None = None,
 ) -> int:
     """Reclaim expired leases, insert `RUNNING` record + `START` event, return record ID."""
-    await ensure_pgdorm_schema(pool)
     opts = lease or LeaseOptions()
     eff_schema = target_schema or plan.schema
     owner = opts.locked_by or default_runner_id()
-    now = datetime.now(UTC)
     ins_stmt = _running_record_insert(
         plan,
         eff_schema=eff_schema,
@@ -468,34 +657,29 @@ async def acquire_running(
         parent_version=parent_version,
         opts=opts,
         owner=owner,
-        now=now,
     )
-    reclaim_stmt = _reclaim_expired_stmt(eff_schema, now)
-    lock_key = f"pgdorm:lease:{eff_schema}"
-    attempt = 0
-    while True:
-        try:
-            if verify_parent:
-                return await _acquire_with_parent_check(
-                    pool,
-                    eff_schema=eff_schema,
-                    lock_key=lock_key,
-                    reclaim_stmt=reclaim_stmt,
-                    ins_stmt=ins_stmt,
-                    parent_version=parent_version,
-                    start_detail=start_detail,
-                )
-            return await _acquire_fast_1rtt(
+    reclaim_stmt = MigrationLease.reclaim_stmt(eff_schema)
+    fn: Callable[[], Awaitable[int]] = (
+        (
+            lambda: _acquire_with_parent_check(
+                pool,
+                eff_schema=eff_schema,
+                lock_key=f"pgdorm:lease:{eff_schema}",
+                reclaim_stmt=reclaim_stmt,
+                ins_stmt=ins_stmt,
+                parent_version=parent_version,
+                start_detail=start_detail,
+            )
+        )
+        if verify_parent
+        else (
+            lambda: _acquire_fast_1rtt(
                 pool,
                 eff_schema=eff_schema,
                 reclaim_stmt=reclaim_stmt,
                 ins_stmt=ins_stmt,
                 start_detail=start_detail,
             )
-        except Exception as exc:
-            if attempt == 0 and _is_missing_or_outdated_ledger_error(exc):
-                attempt += 1
-                _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
-                await ensure_pgdorm_schema(pool)
-                continue
-            raise
+        )
+    )
+    return await _run_with_ledger_retry(pool, fn)

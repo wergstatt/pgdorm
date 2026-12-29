@@ -6,24 +6,25 @@ import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
 from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.migrate._catalog import (
-    DdlAction,
     DriftError,
     DriftReport,
     MigrationError,
     MigrationLockError,
     MigrationStep,
-    QueryAction,
     introspect_schemas,
 )
-from pgdorm.migrate._exec._batch import execute_step
+from pgdorm.migrate._exec._batch import (
+    enqueue_step_on_pipeline,
+    execute_step,
+    is_pipelineable_step,
+)
+from pgdorm.migrate._exec._ledger import MigrationLease, lease_app_name
 from pgdorm.migrate._exec._ledger_models import (
     MigrationEventRecord,
     MigrationRecord,
-    MigrationStatusType,
     MigrationStepRecord,
 )
 from pgdorm.migrate._exec._ledger_queries import record_step_event
@@ -31,7 +32,7 @@ from pgdorm.migrate._exec._policy import LockPolicy, StepRecordEvent
 from pgdorm.migrate._plan import Migration
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum
 from pgdorm.model import ExprBase, func
-from pgdorm.query import CompiledQuery, Insert, Select, insert, insert_many, select_expr, update
+from pgdorm.query import Select, insert, insert_many, select_expr
 from pgdorm.runtime import Pool, PostgresError, Transaction, sqlstate_of
 
 _LOG = logging.getLogger(__name__)
@@ -58,41 +59,31 @@ class AfterHashCheck:
 class LeaseHeartbeat:
     """Background lease renewer that detects reclaimed/stolen leases and tolerates pool spikes."""
 
-    __slots__ = ("_interval", "_lease_seconds", "_lost", "_owner", "_pool", "_rec_id", "_task")
+    __slots__ = ("_interval", "_lease", "_lost", "_pool", "_task")
 
-    def __init__(self, pool: Pool, rec_id: int, *, owner: str, lease_seconds: int) -> None:
+    def __init__(self, pool: Pool, lease: MigrationLease) -> None:
         self._pool = pool
-        self._rec_id = rec_id
-        self._owner = owner
-        self._lease_seconds = lease_seconds
-        self._interval = max(0.15, min(lease_seconds / 3.0, 30.0)) if lease_seconds > 0 else 0.0
+        self._lease = lease
+        secs = lease.lease_seconds
+        self._interval = max(0.15, min(secs / 3.0, 30.0)) if secs > 0 else 0.0
         self._lost = False
         self._task: asyncio.Task[None] | None = None
 
     def check_alive(self) -> None:
         if self._lost:
             raise MigrationLockError(
-                f"Migration lease for record {self._rec_id} was lost or reclaimed"
+                f"Migration lease for record {self._lease.rec_id} was lost or reclaimed"
             )
 
     async def _loop(self) -> None:
         while True:
             await asyncio.sleep(self._interval)
-            new_exp = datetime.now(UTC) + timedelta(seconds=self._lease_seconds)
             try:
-                updated = await self._pool.execute(
-                    update(MigrationRecord)
-                    .set(lease_expires_at=new_exp)
-                    .where(
-                        MigrationRecord.migration_record_id == self._rec_id,
-                        MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
-                        MigrationRecord.locked_by == self._owner,
-                    )
-                )
+                alive = await self._lease.renew(self._pool)
             except (PostgresError, OSError, RuntimeError) as exc:
                 _LOG.debug("Lease heartbeat renewal transient error: %s", exc)
                 continue
-            if updated == 0:
+            if not alive:
                 self._lost = True
                 return
 
@@ -110,16 +101,17 @@ class LeaseHeartbeat:
 
 
 def _build_prelude_stmt(
-    lock_policy: LockPolicy, managed_schemas: tuple[str, ...]
+    lock_policy: LockPolicy, managed_schemas: tuple[str, ...], rec_id: int
 ) -> Select[tuple[object, ...]]:
     exprs: list[ExprBase] = [
         func("set_config", "lock_timeout", lock_policy.lock_timeout, True),
         func("set_config", "statement_timeout", lock_policy.statement_timeout, True),
+        func("set_config", "application_name", lease_app_name(rec_id), True),
     ]
     for sch in sorted(dict.fromkeys(managed_schemas)):
         exprs.append(func("pg_advisory_xact_lock", func("hashtext", f"pgdorm:ddl:{sch}")))
     return select_expr(*exprs).allow_unprobeable(
-        reason="migration lock/statement timeouts and advisory locks"
+        reason="migration lock/statement timeouts, application_name, and advisory locks"
     )
 
 
@@ -149,24 +141,8 @@ def _make_step_event(rec_id: int, step_idx: int, dur_ms: int) -> MigrationEventR
     )
 
 
-def _step_record_insert(
-    rec_id: int, step_idx: int, step: MigrationStep, dur_ms: int
-) -> Insert[MigrationStepRecord]:
-    return insert(MigrationStepRecord).values(_make_step_record(rec_id, step_idx, step, dur_ms))
-
-
-def _step_event_insert(rec_id: int, step_idx: int, dur_ms: int) -> Insert[MigrationEventRecord]:
-    return insert(MigrationEventRecord).values(_make_step_event(rec_id, step_idx, dur_ms))
-
-
 def _can_pipeline_group(group_steps: Sequence[tuple[int, MigrationStep]]) -> bool:
-    for _, step in group_steps:
-        if isinstance(step.action, DdlAction):
-            if step.op_kind == "create_role":
-                return False
-        elif not isinstance(step.action, QueryAction):
-            return False
-    return True
+    return all(is_pipelineable_step(step) for _, step in group_steps)
 
 
 def _pick_blamed_step(
@@ -211,23 +187,18 @@ async def _exec_pipelined_attempt(
     managed_schemas: tuple[str, ...],
     after_check: AfterHashCheck | None,
 ) -> str | None:
-    prelude = _build_prelude_stmt(lock_policy, managed_schemas)
+    prelude = _build_prelude_stmt(lock_policy, managed_schemas, rec_id)
     async with pool.transaction() as tx:
         async with tx.pipeline(commit=after_check is None) as pipe:
             pipe.add(prelude)
             for _, step in group_steps:
-                if isinstance(step.action, DdlAction):
-                    cq = CompiledQuery(
-                        sql=step.action.ddl.sql, params=(), op_tag="ddl", cacheable=False
-                    )
-                    pipe._enqueue(None, cq, with_handle=False)
-                else:
-                    assert isinstance(step.action, QueryAction)
-                    pipe._enqueue(None, step.action.query, with_handle=False)
+                enqueue_step_on_pipeline(pipe, step)
             if len(group_steps) == 1:
                 idx, step = group_steps[0]
-                pipe.add(_step_record_insert(rec_id, idx, step, 0))
-                pipe.add(_step_event_insert(rec_id, idx, 0))
+                pipe.add(
+                    insert(MigrationStepRecord).values(_make_step_record(rec_id, idx, step, 0))
+                )
+                pipe.add(insert(MigrationEventRecord).values(_make_step_event(rec_id, idx, 0)))
             else:
                 step_rows = [_make_step_record(rec_id, idx, step, 0) for idx, step in group_steps]
                 event_rows = [_make_step_event(rec_id, idx, 0) for idx, _ in group_steps]
@@ -254,7 +225,7 @@ async def _exec_sequential_attempt(
     managed_schemas: tuple[str, ...],
     after_check: AfterHashCheck | None,
 ) -> str | None:
-    prelude = _build_prelude_stmt(lock_policy, managed_schemas)
+    prelude = _build_prelude_stmt(lock_policy, managed_schemas, rec_id)
     blamed = group_steps[0]
     try:
         async with pool.transaction() as tx:
@@ -267,8 +238,14 @@ async def _exec_sequential_attempt(
                 dur = int((time.monotonic() - t0) * 1000)
                 fuse_commit = pos == last_pos and after_check is None
                 async with tx.pipeline(commit=fuse_commit) as pipe:
-                    pipe.add(_step_record_insert(rec_id, idx, step, dur))
-                    pipe.add(_step_event_insert(rec_id, idx, dur))
+                    pipe.add(
+                        insert(MigrationStepRecord).values(
+                            _make_step_record(rec_id, idx, step, dur)
+                        )
+                    )
+                    pipe.add(
+                        insert(MigrationEventRecord).values(_make_step_event(rec_id, idx, dur))
+                    )
             if after_check is not None:
                 return await _verify_after_hash_in_tx(tx, after_check)
     except Exception as exc:
