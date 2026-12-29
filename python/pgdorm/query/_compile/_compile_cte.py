@@ -1,7 +1,7 @@
 """CTE hoisting, CTE SQL rendering, and `SetOp` compiler helpers."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pgdorm.enums import SetOpKind
 from pgdorm.model import (
@@ -31,6 +31,7 @@ from pgdorm.query._ast import (
     StmtChildren,
     WithQuery,
     WriteCte,
+    WriteWithQuery,
     iter_expr_nodes,
 )
 from pgdorm.query._clauses import GroupByItem, quote_ident
@@ -124,6 +125,7 @@ class _CteWalk:
     out: list[Cte | RecursiveCte]
     seen_ids: set[int]
     seen_by_name: dict[str, Cte | WriteCte | RecursiveCte]
+    local_bound: frozenset[str] = frozenset()
 
 
 def collect_unbound_ctes(
@@ -146,13 +148,14 @@ def collect_unbound_ctes(
 
 def _walk_source_for_ctes(src: object, st: _CteWalk) -> None:
     if isinstance(src, WriteCte):
-        if src.name not in st.bound:
+        if src.name not in st.bound and src.name not in st.local_bound:
             raise QueryBuildError(
                 f"Writable CTE '{src.name}' must be explicitly bound with "
                 f"pg.with_({src.name}, query=...)"
             )
     elif isinstance(src, (Cte, RecursiveCte)):
-        _record_unbound_cte(src, st)
+        if src.name not in st.local_bound:
+            _record_unbound_cte(src, st)
     elif isinstance(src, FuncSource):
         _walk_expr_for_ctes(src.func_expr, st)
 
@@ -169,6 +172,16 @@ def _walk_stmt_for_ctes(stmt: Executable[object], st: _CteWalk) -> None:
     if sid in st.seen_ids:
         return
     st.seen_ids.add(sid)
+    if isinstance(stmt, (WithQuery, WriteWithQuery)):
+        inner_st = replace(st, local_bound=st.local_bound | {c.name for c in stmt.ctes})
+        for c in stmt.ctes:
+            if isinstance(c, (Cte, WriteCte)):
+                _walk_stmt_for_ctes(c.query, inner_st)
+            else:
+                _walk_stmt_for_ctes(c.base, inner_st)
+                _walk_stmt_for_ctes(c.step, inner_st)
+        _walk_stmt_for_ctes(stmt.query, inner_st)
+        return
     ch = stmt.children()
     for src in ch.sources:
         _walk_source_for_ctes(src, st)

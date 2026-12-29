@@ -62,7 +62,10 @@ def test_insert_from_select_variants_and_validations() -> None:
         .from_select(with_src, columns=[Guest.email, Guest.first_name, Guest.last_name])
         .returning(Guest.guest_id)
     )
-    assert "INSERT INTO desk.guest (email, first_name, last_name)\nWITH pending AS" in (q_with.sql)
+    assert q_with.sql.startswith(
+        "INSERT INTO desk.guest (email, first_name, last_name)\nWITH pending AS"
+    )
+    assert q_with.sql.count("pending AS") == 1
     assert "RETURNING guest_id" in q_with.sql
 
     # Validation errors
@@ -274,3 +277,39 @@ def test_cte_hoist_recursive_direct_and_unnest_all_cols() -> None:
     # pg.select(pg.unnest(...)) without .columns(...) projects all unnest columns.
     u_sql = pgd.compile(pgd.select(pgd.unnest(n=[1, 2]))).sql
     assert ".n" in u_sql
+
+
+def test_nested_with_query_does_not_duplicate_locally_bound_ctes() -> None:
+    a = pgd.select(Guest).columns(Guest.guest_id).where(Guest.guest_id == 1)
+    b = pgd.select(Guest).columns(Guest.guest_id).where(Guest.guest_id == 2)
+    cte_a = pgd.cte("cte_a", a)
+    wq = pgd.with_(cte_a, query=pgd.select(cte_a).columns(cte_a.col("guest_id", int)))
+
+    # SetOp arm with inner WithQuery emits cte_a only once (inside the arm)
+    union_sql = pgd.compile(pgd.union(wq, b)).sql
+    assert union_sql.count("cte_a AS") == 1
+    assert union_sql.startswith("(WITH cte_a AS")
+
+    # Outer unbound CTE referenced inside a nested WithQuery is still hoisted once
+    outer_cte = pgd.cte("outer_c", a)
+    inner_cte = pgd.cte(
+        "inner_c", pgd.select(outer_cte).columns(outer_cte.col("guest_id", int))
+    )
+    nested_wq = pgd.with_(
+        inner_cte, query=pgd.select(inner_cte).columns(inner_cte.col("guest_id", int))
+    )
+    hoisted_sql = pgd.compile(pgd.union(nested_wq, b)).sql
+    assert hoisted_sql.startswith("WITH outer_c AS")
+    assert hoisted_sql.count("outer_c AS") == 1
+    assert hoisted_sql.count("inner_c AS") == 1
+
+    # Nested WithQuery with a RecursiveCte keeps the recursive CTE scoped locally
+    rec = pgd.recursive_cte(
+        "rec_c",
+        a,
+        lambda self: pgd.select(self).columns(self.col("guest_id", int)).where(pgd.lit(False)),
+    )
+    rec_wq = pgd.with_(rec, query=pgd.select(rec).columns(rec.col("guest_id", int)))
+    rec_sql = pgd.compile(pgd.union(rec_wq, b)).sql
+    assert rec_sql.count("rec_c AS") == 1
+    assert rec_sql.startswith("(WITH RECURSIVE rec_c AS")
