@@ -12,17 +12,26 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PYTHON_ROOT = REPO_ROOT / "python"
 
 
+class _OfflineGriffeLoader(griffe.GriffeLoader):
+    """Static Griffe loader that skips `GitInfo` `git` subprocess probes."""
+
+    def _post_load(self, module: griffe.Module, obj_path: str) -> griffe.Object | griffe.Alias:
+        self.expand_exports(module)
+        self.expand_wildcards(module, external=False)
+        return self.modules_collection.get_member(obj_path)
+
+
 @cache
 def load_package(
     pkg_name: str = "pgdorm",
     search_root: Path = PYTHON_ROOT,
 ) -> griffe.Module:
     """Statically load `pkg_name` via Griffe once per `(pkg_name, search_root)` (wheel-free)."""
-    loaded = griffe.load(
-        pkg_name,
+    loader = _OfflineGriffeLoader(
         search_paths=[str(search_root)],
         allow_inspection=False,
     )
+    loaded = loader.load(pkg_name)
     if not isinstance(loaded, griffe.Module):
         raise TypeError(f"Expected Griffe Module for {pkg_name!r}, got {type(loaded).__name__}")
     return loaded
