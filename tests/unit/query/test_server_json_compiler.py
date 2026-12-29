@@ -376,9 +376,41 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
     assert _cjd._build_distinct_base_items(
         pgd.select(Dormitory).columns(Dormitory.city, pgd.lit(1))
     )
-    assert (
-        _cjd._build_distinct_col_map(pgd.select(Dormitory).columns(Dormitory.city.alias("c"))) == {}
+    aliased_q = pgd.select(Dormitory).columns(
+        Dormitory.city.alias("c"), pgd.fn.lower(Dormitory.code)
     )
+    assert _cjd._build_distinct_col_map(aliased_q) == {("@alias", "c"): "_c0"}
+    assert (
+        _csi._build_distinct_expr_map(aliased_q)[pgd.fn.lower(Dormitory.code).to_expr_node()]
+        == "_c1"
+    )
+
+    # Distinct lateral with projected AliasedExpr / ExprBase ORDER BY preserves ORDER BY _p._c0
+    lcity = pgd.fn.lower(Dormitory.city).alias("city")
+    dist_aliased_ord = (
+        pgd.select(Dormitory)
+        .distinct()
+        .columns(lcity)
+        .order_by(lcity.desc())
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
+        .into(_DormCityRooms)
+    )
+    dist_aliased_sql = pgd.compile(dist_aliased_ord).wrap_server_json(single=False).sql
+    assert "ORDER BY _p._c0 DESC" in dist_aliased_sql
+    dist_aliased_lim_sql = pgd.compile(dist_aliased_ord.limit(2)).wrap_server_json(single=False).sql
+    assert "ORDER BY lower(dormitory.city) DESC\n  LIMIT $1" in dist_aliased_lim_sql
+    assert "ORDER BY _p._c0 DESC" in dist_aliased_lim_sql
+
+    raw_lcity = pgd.fn.lower(Dormitory.city)
+    dist_expr_ord = (
+        pgd.select(Dormitory)
+        .distinct()
+        .columns(lcity)
+        .order_by(raw_lcity.asc())
+        .include(pgd.include(Room, alias="rooms", order_by=(Room.room_id.asc(),)))
+        .into(_DormCityRooms)
+    )
+    assert "ORDER BY _p._c0 ASC" in pgd.compile(dist_expr_ord).wrap_server_json(single=False).sql
     # Distinct tail clauses when only offset_val is set (limit_val is None)
     dist_off_only = (
         pgd.select(Dormitory)

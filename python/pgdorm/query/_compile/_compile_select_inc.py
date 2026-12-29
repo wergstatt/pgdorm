@@ -1,6 +1,6 @@
 """`Select.include(...)` materialized-base CTE and structured `SELECT` lowering."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import assert_never
 
@@ -8,6 +8,7 @@ from pgdorm.model import (
     AliasedExpr,
     ColBase,
     ExprBase,
+    ExprNode,
     OrderSpec,
     QueryBuildError,
     TableAlias,
@@ -83,13 +84,21 @@ def _pick_base_cte_name(sel: Select[object]) -> str:
 
 
 def _find_mapped_order_col(
-    spec: OrderSpec, base_col_map: dict[tuple[str, str], str], base_cte: str
+    spec: OrderSpec,
+    base_col_map: Mapping[tuple[str, str], str],
+    base_cte: str,
+    *,
+    expr_map: Mapping[ExprNode, str] | None = None,
 ) -> str | None:
-    if isinstance(spec.expr, ColBase):
-        mapped = base_col_map.get(_col_owner_key(spec.expr))
-        if mapped is not None:
-            return f"{base_cte}.{mapped} {order_spec_suffix(spec)}"
-    return None
+    expr = spec.expr
+    mapped: str | None = None
+    if isinstance(expr, ColBase):
+        mapped = base_col_map.get(_col_owner_key(expr))
+    elif isinstance(expr, AliasedExpr):
+        mapped = base_col_map.get(("@alias", expr.name))
+    if mapped is None and expr_map is not None:
+        mapped = expr_map.get(expr.to_expr_node())
+    return f"{base_cte}.{mapped} {order_spec_suffix(spec)}" if mapped is not None else None
 
 
 def _find_source_by_alias(sel: Select[object], alias: str) -> FromSource:
@@ -273,10 +282,20 @@ def _distinct_needs_lateral_fallback(sel: Select[object]) -> bool:
 
 
 def _build_distinct_col_map(sel: Select[object]) -> dict[tuple[str, str], str]:
+    out: dict[tuple[str, str], str] = {}
+    for i, col in enumerate(sel.explicit_columns):
+        if isinstance(col, ColBase):
+            out[_col_owner_key(col)] = f"_c{i}"
+        elif isinstance(col, AliasedExpr):
+            out[("@alias", col.name)] = f"_c{i}"
+    return out
+
+
+def _build_distinct_expr_map(sel: Select[object]) -> dict[ExprNode, str]:
     return {
-        _col_owner_key(col): f"_c{i}"
+        col.to_expr_node(): f"_c{i}"
         for i, col in enumerate(sel.explicit_columns)
-        if isinstance(col, ColBase)
+        if isinstance(col, (ExprBase, AliasedExpr))
     }
 
 
@@ -318,12 +337,17 @@ def render_order_clause(writer: SqlWriter, sel: Select[object], *, reverse_order
 
 
 def _append_distinct_tail(
-    writer: SqlWriter, sel: Select[object], tail_lines: list[str], *, emit_order: bool
+    writer: SqlWriter,
+    sel: Select[object],
+    order_sel: Select[object],
+    tail_lines: list[str],
+    *,
+    emit_order: bool,
 ) -> None:
     if emit_order and sel.order_by_specs:
         writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
         rev = sel.seek_spec is not None and sel.seek_spec.before and sel.limit_val is not None
-        tail_lines.append(f"ORDER BY {render_order_clause(writer, sel, reverse_order=rev)}")
+        tail_lines.append(f"ORDER BY {render_order_clause(writer, order_sel, reverse_order=rev)}")
     if sel.limit_val is not None:
         tail_lines.append(f"LIMIT {writer.bind_value(sel.limit_val, 'int8')}")
     if sel.offset_val is not None:
@@ -377,7 +401,7 @@ def build_distinct_lateral_sql(
             else:
                 inc_projs.extend(raw_cols)
         tail = list(parts.tail_lines)
-        _append_distinct_tail(writer, sel, tail, emit_order=emit_order)
+        _append_distinct_tail(writer, sel, base_sel, tail, emit_order=emit_order)
         merged = replace(
             parts,
             projections=(*parts.projections, *inc_projs),
@@ -410,6 +434,7 @@ def _render_distinct_lateral_select(
     if not needs_seek_rev:
         return sql
     col_map = _build_distinct_col_map(sel)
+    expr_map = _build_distinct_expr_map(sel)
     outer_cols = [
         f"_pgd_seek._c{i} AS {quote_ident(item.name)}"
         if isinstance(item, AliasedExpr)
@@ -420,7 +445,7 @@ def _render_distinct_lateral_select(
     outer_obs = [
         m
         for spec in sel.order_by_specs
-        if (m := _find_mapped_order_col(spec, col_map, "_pgd_seek")) is not None
+        if (m := _find_mapped_order_col(spec, col_map, "_pgd_seek", expr_map=expr_map)) is not None
     ]
     ob_line = f"\nORDER BY {', '.join(outer_obs)}" if outer_obs else ""
     return f"SELECT {', '.join(outer_cols)}\nFROM (\n{indent_sql(sql)}\n) AS _pgd_seek{ob_line}"

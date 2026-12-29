@@ -315,3 +315,42 @@ async def test_distinct_lateral_fallback_through_on_limit_and_seek_before_live(
             ("D3", ["R3_2"]),
             ("D4", ["R4_2"]),
         ]
+
+    # 3. DISTINCT lateral fallback with AliasedExpr & ExprBase ORDER BY in JsonMode.SERVER
+    lcode = pgd.fn.lower(Dormitory.code).alias("code")
+    for q_expr_ord, expected_codes in (
+        (
+            pgd.select(Dormitory)
+            .distinct()
+            .columns(lcode)
+            .order_by(lcode.desc())
+            .include(pgd.include(Room, alias="rooms", order_by=Room.number.asc()))
+            .into(_DistinctDormCodeRoomsLive),
+            ["d5", "d4", "d3", "d2", "d1"],
+        ),
+        (
+            pgd.select(Dormitory)
+            .distinct()
+            .columns(lcode)
+            .order_by(lcode.desc())
+            .limit(2)
+            .include(pgd.include(Room, alias="rooms", order_by=Room.number.asc()))
+            .into(_DistinctDormCodeRoomsLive),
+            ["d5", "d4"],
+        ),
+        (
+            pgd.select(Dormitory)
+            .distinct()
+            .columns(lcode)
+            .order_by(pgd.fn.lower(Dormitory.code).desc())
+            .include(pgd.include(Room, alias="rooms", order_by=Room.number.asc()))
+            .into(_DistinctDormCodeRoomsLive),
+            ["d5", "d4", "d3", "d2", "d1"],
+        ),
+    ):
+        rows_ord = await pg_db.all(q_expr_ord)
+        assert [r.code for r in rows_ord] == expected_codes
+        srv_ord = json.loads(await pg_db.json(q_expr_ord, mode=pgd.enums.JsonMode.SERVER))
+        cli_ord = json.loads(await pg_db.json(q_expr_ord, mode=pgd.enums.JsonMode.CLIENT))
+        assert srv_ord == cli_ord
+        assert [r["code"] for r in srv_ord] == expected_codes

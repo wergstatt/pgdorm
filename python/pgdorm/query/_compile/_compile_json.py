@@ -32,6 +32,7 @@ from pgdorm.query._compile._compile_select import (
 from pgdorm.query._compile._compile_select_inc import (
     _build_distinct_base_items,
     _build_distinct_col_map,
+    _build_distinct_expr_map,
     _distinct_needs_lateral_fallback,
     _effective_include_slots,
     _find_mapped_order_col,
@@ -163,11 +164,13 @@ def _build_nested_json_ctes(
             flags=(allow_seq, unfiltered, True, has_page),
         )
         col_map = _build_distinct_col_map(sel)
+        expr_map = _build_distinct_expr_map(sel)
         inc_expr_map = {inc.alias: f"{base_cte}._i{idx}" for idx, (inc, _) in enumerate(slots)}
         remapped_obs = [
             mapped
             for spec in sel.order_by_specs
-            if (mapped := _find_mapped_order_col(spec, col_map, base_cte)) is not None
+            if (mapped := _find_mapped_order_col(spec, col_map, base_cte, expr_map=expr_map))
+            is not None
         ]
         cte_blocks.append(format_cte_block(base_cte, body_sql, materialized=True))
         return inc_expr_map, [], remapped_obs
