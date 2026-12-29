@@ -3,6 +3,7 @@
 import importlib
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,7 +13,7 @@ from pgdorm.testing import TestDB
 pytestmark = pytest.mark.integration
 
 
-def _load_index_models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_name: str) -> object:
+def _load_index_models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_name: str) -> Any:
     (tmp_path / f"{mod_name}.py").write_text(
         "import pgdorm as pgd\n\n"
         'class Label(pgd.Table, schema="public"):\n'
@@ -32,7 +33,7 @@ def _load_index_models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_name
         "            pgd.Index(cls.title, where=~cls.archived),\n"
         "            # Expression with commas and quotes + opclass + INCLUDE\n"
         "            pgd.Index(\n"
-        '                pgd.Index.col(\n'
+        "                pgd.Index.col(\n"
         '                    pgd.func("lower", pgd.func("coalesce", cls.tag, "a, b\'s")),\n'
         '                    opclass="text_pattern_ops",\n'
         "                ),\n"

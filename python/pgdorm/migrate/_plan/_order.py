@@ -186,14 +186,11 @@ def _op_index_or_unique_name(op: PlanOp) -> str | None:
     return None
 
 
-def _add_build_before_drop_edges(
-    ops: Sequence[PlanOp],
-    default_schema: str,
-    seen_edges: set[tuple[int, int]],
-    adj: list[list[int]],
-    in_deg: list[int],
-) -> None:
-    """Order replacement `CreateIndex`/`AddUnique` before `DropIndex`/`DropConstraint(UNIQUE)`."""
+def _group_idx_uq_ops(
+    ops: Sequence[PlanOp], default_schema: str
+) -> tuple[
+    dict[tuple[str, str], list[tuple[int, str]]], dict[tuple[str, str], list[tuple[int, str]]]
+]:
     builds_by_tbl: dict[tuple[str, str], list[tuple[int, str]]] = {}
     drops_by_tbl: dict[tuple[str, str], list[tuple[int, str]]] = {}
     for idx, op in enumerate(ops):
@@ -204,20 +201,41 @@ def _add_build_before_drop_edges(
             tkey = resolve_op_target(op.table, default_schema)
             builds_by_tbl.setdefault(tkey, []).append((idx, obj_name))
         else:
+            assert isinstance(op, (DropIndex, DropConstraint))
             explicit = op.schema if isinstance(op, DropConstraint) else None
             tkey = resolve_op_target(op.table, default_schema, explicit_schema=explicit)
             drops_by_tbl.setdefault(tkey, []).append((idx, obj_name))
-    for tkey, b_entries in builds_by_tbl.items():
-        d_entries = drops_by_tbl.get(tkey)
-        if not d_entries:
+    return builds_by_tbl, drops_by_tbl
+
+
+def _wire_table_build_before_drop(
+    b_entries: list[tuple[int, str]],
+    d_entries: list[tuple[int, str]],
+    seen_edges: set[tuple[int, int]],
+    adj: list[list[int]],
+    in_deg: list[int],
+) -> None:
+    built_names = {name for _, name in b_entries}
+    for d_idx, d_name in d_entries:
+        if d_name in built_names:
             continue
-        built_names = {name for _, name in b_entries}
-        for d_idx, d_name in d_entries:
-            if d_name in built_names:
-                continue
-            for b_idx, _ in b_entries:
-                if not _can_reach(adj, d_idx, b_idx):
-                    _add_dep_edges(d_idx, (b_idx,), seen_edges, adj, in_deg)
+        for b_idx, _ in b_entries:
+            if not _can_reach(adj, d_idx, b_idx):
+                _add_dep_edges(d_idx, (b_idx,), seen_edges, adj, in_deg)
+
+
+def _add_build_before_drop_edges(
+    ops: Sequence[PlanOp],
+    default_schema: str,
+    seen_edges: set[tuple[int, int]],
+    adj: list[list[int]],
+    in_deg: list[int],
+) -> None:
+    """Order replacement `CreateIndex`/`AddUnique` before `DropIndex`/`DropConstraint(UNIQUE)`."""
+    builds_by_tbl, drops_by_tbl = _group_idx_uq_ops(ops, default_schema)
+    for tkey, b_entries in builds_by_tbl.items():
+        if d_entries := drops_by_tbl.get(tkey):
+            _wire_table_build_before_drop(b_entries, d_entries, seen_edges, adj, in_deg)
 
 
 def _build_dependency_edges(

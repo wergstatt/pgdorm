@@ -252,6 +252,12 @@ def test_column_type_change_orders_dependents_generated_cols_policies_and_warns(
                 generated_stored=True,
                 comment="computed label",
             ),
+            pgdm.ColumnSnapshot(
+                name="unrelated_copy",
+                pg_type="text",
+                generated_expr="unrelated",
+                generated_stored=True,
+            ),
             col("unrelated", "text"),
         ),
         primary_key_columns=("item_id",),
@@ -279,6 +285,12 @@ def test_column_type_change_orders_dependents_generated_cols_policies_and_warns(
                 generated_expr="qty::text || 'x'",
                 generated_stored=True,
                 comment="computed label",
+            ),
+            pgdm.ColumnSnapshot(
+                name="unrelated_copy",
+                pg_type="text",
+                generated_expr="unrelated",
+                generated_stored=True,
             ),
             col("unrelated", "text"),
         ),
@@ -339,3 +351,42 @@ def test_column_type_change_orders_dependents_generated_cols_policies_and_warns(
         ops, schema="app", online=False, current_snapshot=cur, target_snapshot=des
     )
     assert not any(h.code == "unindexed_type_change_window" for h in offline_plan.hazards)
+
+    # Diamond DAG in _can_reach: DropIndex(a, b) -> Alter(a) & Alter(b) -> CreateIndex(a, b)
+    dia_cur = pgdm.TableSnapshot(
+        name="pair",
+        schema="app",
+        columns=(
+            col("pair_id", primary_key=True),
+            col("a", "integer"),
+            col("b", "integer"),
+        ),
+        primary_key_columns=("pair_id",),
+        indexes=(pgdm.IndexSnapshot(name="ix_pair_ab_old", columns=("a", "b"), where_sql="a > 0"),),
+    )
+    dia_des = pgdm.TableSnapshot(
+        name="pair",
+        schema="app",
+        columns=(
+            col("pair_id", primary_key=True),
+            col("a", "bigint"),
+            col("b", "bigint"),
+        ),
+        primary_key_columns=("pair_id",),
+        indexes=(
+            pgdm.IndexSnapshot(name="ix_pair_ab_new", columns=("a", "b"), where_sql="a >= 0"),
+        ),
+    )
+    dia_ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="app", tables={"pair": dia_cur}),
+        pgdm.SchemaSnapshot(schema="app", tables={"pair": dia_des}),
+    )
+    dia_kinds = [op.op_kind for op in dia_ops]
+    assert dia_kinds[0] == "drop_index"
+    assert dia_kinds[-1] == "create_index"
+
+    # Explicit diamond reachability check where DFS visits a shared node via two paths
+    import importlib
+
+    order_mod = importlib.import_module("pgdorm.migrate._plan._order")
+    assert order_mod._can_reach([[1, 2], [3], [3], []], 0, 99) is False

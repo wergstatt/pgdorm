@@ -95,6 +95,27 @@ def _op_hazards(
     return op.hazards(is_new_table=is_new)
 
 
+def _is_drop_idx_or_unique(op: PlanOp) -> bool:
+    return isinstance(op, DropIndex) or (
+        isinstance(op, DropConstraint) and op.constraint_kind is ConstraintKind.UNIQUE
+    )
+
+
+def _make_unindexed_window_hazard(table: str, op: CreateIndex | AddUnique) -> MigrationHazard:
+    obj_name = op.index.name if isinstance(op, CreateIndex) else op.unique.name
+    is_uq = op.index.unique if isinstance(op, CreateIndex) else True
+    kind_msg = "uniqueness protection" if is_uq else "index coverage"
+    return MigrationHazard(
+        level=HazardLevel.LOCK_SENSITIVE,
+        code="unindexed_type_change_window",
+        message=(
+            f"Table '{table}' temporarily has no {kind_msg} between dropping the "
+            f"old index/constraint for type change and concurrently building '{obj_name}'"
+        ),
+        table=table,
+    )
+
+
 def _unindexed_type_change_hazards(
     ops: tuple[PlanOp, ...],
     schema: str,
@@ -109,14 +130,12 @@ def _unindexed_type_change_hazards(
     altered_after_drop: set[tuple[str, str]] = set()
     hazards: list[MigrationHazard] = []
     for op in ops:
-        if isinstance(op, DropIndex) or (
-            isinstance(op, DropConstraint) and op.constraint_kind is ConstraintKind.UNIQUE
-        ):
-            dropped_before.add(
-                resolve_op_target(
-                    op.table, schema, current=current_snapshot, target=target_snapshot
-                )
+        if _is_drop_idx_or_unique(op):
+            assert isinstance(op, (DropIndex, DropConstraint))
+            tkey = resolve_op_target(
+                op.table, schema, current=current_snapshot, target=target_snapshot
             )
+            dropped_before.add(tkey)
         elif isinstance(op, AlterColumnType):
             tkey = resolve_op_target(
                 op.table, schema, current=current_snapshot, target=target_snapshot
@@ -128,21 +147,7 @@ def _unindexed_type_change_hazards(
                 op.table, schema, current=current_snapshot, target=target_snapshot
             )
             if tkey in altered_after_drop:
-                obj_name = op.index.name if isinstance(op, CreateIndex) else op.unique.name
-                is_uq = op.index.unique if isinstance(op, CreateIndex) else True
-                kind_msg = "uniqueness protection" if is_uq else "index coverage"
-                hazards.append(
-                    MigrationHazard(
-                        level=HazardLevel.LOCK_SENSITIVE,
-                        code="unindexed_type_change_window",
-                        message=(
-                            f"Table '{tkey[1]}' temporarily has no {kind_msg} between dropping the "
-                            f"old index/constraint for type change and concurrently building "
-                            f"'{obj_name}'"
-                        ),
-                        table=tkey[1],
-                    )
-                )
+                hazards.append(_make_unindexed_window_hazard(tkey[1], op))
     return hazards
 
 

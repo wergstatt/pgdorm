@@ -3,6 +3,7 @@
 import importlib
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -13,9 +14,7 @@ from pgdorm.testing import TestDB
 pytestmark = pytest.mark.integration
 
 
-def _load_type_tables_module(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_name: str
-) -> object:
+def _load_type_tables_module(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_name: str) -> Any:
     mod_file = tmp_path / f"{mod_name}.py"
     mod_file.write_text(
         "import pgdorm as pgd\n\n"

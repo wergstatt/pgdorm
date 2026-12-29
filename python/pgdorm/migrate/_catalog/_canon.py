@@ -508,8 +508,8 @@ async def _stage_table_plan(
         err = await _exec_temp_ddl(tx, ddl)
         if err is None:
             idx_alias_map[f"{plan.temp_name}:{orig_name}"] = iname
-        elif first_err is None:
-            first_err = err
+        else:
+            first_err = first_err or err
     for pol, ddl in plan.policy_ddls:
         if await _exec_temp_ddl(tx, ddl) is not None:
             failed_policies.append((plan.table_key, plan.temp_name, pol))

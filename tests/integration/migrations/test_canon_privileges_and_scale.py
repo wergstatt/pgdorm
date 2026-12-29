@@ -3,6 +3,8 @@
 import importlib
 import sys
 from pathlib import Path
+from textwrap import dedent
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -10,9 +12,10 @@ import pytest
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
-import pgdorm.migrate._catalog._canon as canon_mod
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.onboarding import load_sql_schema
+
+canon_mod = importlib.import_module("pgdorm.migrate._catalog._canon")
 
 pytestmark = pytest.mark.integration
 
@@ -23,7 +26,7 @@ def _dsn_as_role(dsn: str, role: str, password: str) -> str:
     return urlunsplit((parts.scheme, f"{role}:{password}@{host_port}", parts.path, parts.query, ""))
 
 
-def _load_checked_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_name: str) -> object:
+def _load_checked_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_name: str) -> Any:
     (tmp_path / f"{mod_name}.py").write_text(
         "import pgdorm as pgd\n\n"
         'class Widget(pgd.Table, schema="public"):\n'
@@ -65,16 +68,18 @@ async def test_missing_temporary_privilege_raises_clear_error_instead_of_false_d
         load_sql_schema(
             pg_db,
             pg_info,
-            f"""
-            CREATE ROLE "{role}" LOGIN PASSWORD '{pw}';
-            REVOKE TEMPORARY ON DATABASE "{db_name}" FROM PUBLIC;
-            GRANT CONNECT ON DATABASE "{db_name}" TO "{role}";
-            GRANT USAGE, CREATE ON SCHEMA public TO "{role}";
-            GRANT USAGE ON SCHEMA _pgdm TO "{role}";
-            GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA _pgdm TO "{role}";
-            GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA _pgdm TO "{role}";
-            ALTER TABLE public.widget OWNER TO "{role}";
-            """,
+            dedent(
+                f"""\
+                CREATE ROLE "{role}" LOGIN PASSWORD '{pw}';
+                REVOKE TEMPORARY ON DATABASE "{db_name}" FROM PUBLIC;
+                GRANT CONNECT ON DATABASE "{db_name}" TO "{role}";
+                GRANT USAGE, CREATE ON SCHEMA public TO "{role}";
+                GRANT USAGE ON SCHEMA _pgdm TO "{role}";
+                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA _pgdm TO "{role}";
+                GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA _pgdm TO "{role}";
+                ALTER TABLE public.widget OWNER TO "{role}";
+                """
+            ),
         )
 
         role_dsn = _dsn_as_role(pg_db.dsn, role, pw)

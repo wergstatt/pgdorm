@@ -222,8 +222,8 @@ def _diff_col_nullability_and_comment(
 
 def _recreate_dependent_generated_cols(
     tref: str,
-    cur_cols: dict[str, ColumnSnapshot],
-    des_cols: dict[str, ColumnSnapshot],
+    cur_cols: Mapping[str, ColumnSnapshot],
+    des_cols: Mapping[str, ColumnSnapshot],
     ops: list[PlanOp],
 ) -> None:
     altered_cols = {op.column for op in ops if isinstance(op, AlterColumnType)}

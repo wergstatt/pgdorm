@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,7 +18,7 @@ pytestmark = pytest.mark.integration
 
 def _load_room_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mod_name: str, *, partial: bool
-) -> object:
+) -> Any:
     if not partial:
         body = (
             "import pgdorm as pgd\n\n"

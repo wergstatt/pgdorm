@@ -8,7 +8,8 @@ import pytest
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
 from pgdorm.runtime import PostgresError
-from pgdorm.runtime._primitives import PgErrorFields
+
+PgErrorFields = importlib.import_module("pgdorm.runtime._primitives").PgErrorFields
 
 
 class _StubPipeHandle:
@@ -174,5 +175,64 @@ async def test_canon_splits_large_schemas_into_bounded_batches() -> None:
         # 70 tables at batch size 32 -> 3 transactions (32 + 32 + 6)
         assert pool.tx_count == 3
         assert len(canon_mod._TABLE_CANON_CACHE) == 70
+    finally:
+        canon_mod._TABLE_CANON_CACHE.clear()
+
+
+async def test_canon_fallback_partial_index_success_and_policy_retry_recovery() -> None:
+    canon_mod: Any = importlib.import_module("pgdorm.migrate._catalog._canon")
+    canon_mod._TABLE_CANON_CACHE.clear()
+
+    class _RetryTx(_StubTx):
+        def __init__(self) -> None:
+            super().__init__()
+            self.policy_calls = 0
+
+        async def _execute_ddl(self, ddl: object) -> None:
+            sql = str(getattr(ddl, "sql", ""))
+            if "CREATE INDEX" in sql and "_pgd_cix_0_1" in sql:
+                raise RuntimeError("second index fails")
+            if "CREATE POLICY" in sql:
+                self.policy_calls += 1
+                if self.policy_calls == 1:
+                    raise RuntimeError("first policy attempt needs stub table")
+
+    class _RetryPool:
+        def transaction(self, *, options: pgd.TxOptions | None = None) -> Any:
+            tx = _RetryTx()
+
+            class _Ctx:
+                async def __aenter__(self) -> _RetryTx:
+                    return tx
+
+                async def __aexit__(self, *_a: object) -> None:
+                    return None
+
+            return _Ctx()
+
+    tbl = pgdm.TableSnapshot(
+        name="secure_tbl",
+        schema="public",
+        columns=(
+            pgdm.ColumnSnapshot(name="id", pg_type="integer", primary_key=True),
+            pgdm.ColumnSnapshot(name="name", pg_type="text"),
+        ),
+        indexes=(
+            pgdm.IndexSnapshot(name="ix_ok", columns=("name",), where_sql="id > 0"),
+            pgdm.IndexSnapshot(name="ix_fail", columns=("name",), where_sql="id > 1"),
+        ),
+        rls_enabled=True,
+        policies=(
+            pgdm.PolicySnapshot(name="pol_ok", cmd=pgdm.enums.PolicyCmd.SELECT, using_sql="id > 0"),
+        ),
+    )
+    snap = pgdm.SchemaSnapshot(schema="public", tables={"secure_tbl": tbl})
+    try:
+        _, idx_map, _, failed, _ = await canon_mod._run_fallback_canon(
+            _RetryPool(), snap, has_trgm=False
+        )
+        assert "secure_tbl:ix_ok" in idx_map
+        assert "secure_tbl:ix_fail" not in idx_map
+        assert "secure_tbl" in failed
     finally:
         canon_mod._TABLE_CANON_CACHE.clear()
