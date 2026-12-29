@@ -38,11 +38,12 @@ from pgdorm.query._compile._coverage_expr import (
 )
 from pgdorm.query._compile._coverage_joins import (
     ProbeCtePart,
+    emit_decision_items,
     render_from_source,
     wrap_array_cte,
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
-from pgdorm.query._compile._coverage_types import ProbeBuilderState
+from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident, quote_sql_str
 from pgdorm.query._compile._row_extract import apply_col_decorator, bind_cell, extract_row_dict
 from pgdorm.query._compile._sql_fmt import (
@@ -76,19 +77,18 @@ def _is_optimistic_lock_dml(stmt: Update[object] | Delete[object]) -> bool:
 def _add_dml_outcome_branches(
     state: ProbeBuilderState, verb: str, table: type[Table], *, optimistic: bool
 ) -> None:
-    did = state.next_decision_id()
     frag = f"{verb} {table.__pg_table__}"
     kind = SqlBranchKind.OPTIMISTIC_LOCK.value if optimistic else SqlBranchKind.DML_MATCH.value
     ok_out, zero_out = ("matched", "conflict") if optimistic else ("non_zero_rows", "zero_rows")
-    for outcome, desc in ((ok_out, f"{frag} {ok_out}"), (zero_out, f"{frag} {zero_out}")):
-        state.add_branch(
-            kind=kind,
-            outcome=outcome,
-            sql_fragment=frag,
-            description=desc,
-            decision_id=did,
-            result_derived=True,
-        )
+    state.add_decision(
+        kind=kind,
+        sql_fragment=frag,
+        outcomes=(
+            Outcome(name=ok_out, description=f"{frag} {ok_out}"),
+            Outcome(name=zero_out, description=f"{frag} {zero_out}"),
+        ),
+        result_derived=True,
+    )
 
 
 def _emit_dml_set_and_returning(
@@ -366,30 +366,31 @@ def _emit_on_conflict_part(
     conflict_cond = f"(({' OR '.join(exist_exprs)}) OR (s._cov_dup) IS TRUE)"
     from_sql = f"_cov_mdup_0 AS s\n  LEFT JOIN {t_ref} AS {t_ident} ON {lj_on}"
 
-    did = state.next_decision_id()
     frag = f"ON CONFLICT ({', '.join(oc.target_cols)})" if oc.target_cols else "ON CONFLICT"
-    items: list[ProbeItem] = []
-
-    def _add(outcome: str, desc: str) -> int:
-        return state.add_branch(
-            kind=SqlBranchKind.ON_CONFLICT_OUTCOME.value,
-            outcome=outcome,
-            sql_fragment=frag,
-            description=desc,
-            decision_id=did,
-        ).index
-
-    items.append(ProbeItem(_add("inserted", f"{frag} inserted"), f"NOT ({conflict_cond})"))
+    ins_outcome = Outcome(
+        name="inserted", sql=f"NOT ({conflict_cond})", description=f"{frag} inserted"
+    )
     if oc.kind == "update" and oc.update_where is not None:
         w = share_writer(writer, qualify=True)
         upd_w_sql = w.render_expr(_rewrite_excluded_to_s(oc.update_where.node))
         set_guard = f"({conflict_cond} AND ({upd_w_sql}) IS TRUE)"
-        items.append(ProbeItem(_add("conflict_updated", f"{frag} conflict updated"), set_guard))
-        items.append(
-            ProbeItem(
-                _add("conflict_skipped", f"{frag} conflict skipped"),
-                f"({conflict_cond} AND ({upd_w_sql}) IS NOT TRUE)",
-            )
+        items = emit_decision_items(
+            state,
+            kind=SqlBranchKind.ON_CONFLICT_OUTCOME,
+            fragment=frag,
+            outcomes=(
+                ins_outcome,
+                Outcome(
+                    name="conflict_updated",
+                    sql=set_guard,
+                    description=f"{frag} conflict updated",
+                ),
+                Outcome(
+                    name="conflict_skipped",
+                    sql=f"({conflict_cond} AND ({upd_w_sql}) IS NOT TRUE)",
+                    description=f"{frag} conflict skipped",
+                ),
+            ),
         )
         env = ExprExtractEnv(state=state, writer=w, ctx=ins_ctx, items=items)
         for _, val in oc.update_assignments:
@@ -398,7 +399,15 @@ def _emit_on_conflict_part(
                     _rewrite_excluded_to_s(node), env=env, guard_sql=set_guard
                 )
     else:
-        items.append(ProbeItem(_add("conflicted", f"{frag} conflicted"), conflict_cond))
+        items = emit_decision_items(
+            state,
+            kind=SqlBranchKind.ON_CONFLICT_OUTCOME,
+            fragment=frag,
+            outcomes=(
+                ins_outcome,
+                Outcome(name="conflicted", sql=conflict_cond, description=f"{frag} conflicted"),
+            ),
+        )
     parts.append(wrap_array_cte(len(parts), items, from_sql))
 
 

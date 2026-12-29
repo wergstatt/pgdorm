@@ -27,7 +27,7 @@ from pgdorm.query._compile._coverage_nullability import (
     is_2vl_predicate,
     is_non_null_expr,
 )
-from pgdorm.query._compile._coverage_types import ProbeBuilderState
+from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
 from pgdorm.query._compile._writer import SqlWriter, StmtRenderer
 
 
@@ -224,6 +224,26 @@ def extract_predicate_branches(
     _extract_single_predicate_atom(node, pred_kind, env, guard_sql, rollup_key)
 
 
+def emit_decision(
+    env: ExprExtractEnv,
+    *,
+    kind: SqlBranchKind,
+    fragment: str,
+    outcomes: Sequence[Outcome],
+    guard_sql: str | None = None,
+    rollup_key: str | None = None,
+) -> None:
+    """Register one decision's branches and append guarded `ProbeItem`s to `env.items`."""
+    branches = env.state.add_decision(
+        kind=kind.value,
+        outcomes=outcomes,
+        sql_fragment=fragment,
+        rollup_key=rollup_key,
+    )
+    for br, out in zip(branches, outcomes, strict=True):
+        env.items.append(ProbeItem(br.index, wrap_guard(guard_sql, out.sql)))
+
+
 def _emit_clause_pair(
     node: ExprNode,
     clause_kind: SqlBranchKind,
@@ -231,29 +251,29 @@ def _emit_clause_pair(
     guard_sql: str | None,
     rollup_key: str | None,
 ) -> None:
-    did = env.state.next_decision_id()
     full_sql = _render_exec(env, node)
     frag = _frag_sql(
         node, qualify=env.writer.qualify_cols, subquery_renderer=env.writer.subquery_renderer
     )
-    b_kept = env.state.add_branch(
-        kind=clause_kind.value,
-        outcome="kept",
-        sql_fragment=frag,
-        description=f"{clause_kind.value} `{frag}` kept",
-        decision_id=did,
+    emit_decision(
+        env,
+        kind=clause_kind,
+        fragment=frag,
+        outcomes=(
+            Outcome(
+                name="kept",
+                sql=f"({full_sql}) IS TRUE",
+                description=f"{clause_kind.value} `{frag}` kept",
+            ),
+            Outcome(
+                name="filtered_out",
+                sql=f"({full_sql}) IS NOT TRUE",
+                description=f"{clause_kind.value} `{frag}` filtered out",
+            ),
+        ),
+        guard_sql=guard_sql,
         rollup_key=rollup_key,
     )
-    b_filt = env.state.add_branch(
-        kind=clause_kind.value,
-        outcome="filtered_out",
-        sql_fragment=frag,
-        description=f"{clause_kind.value} `{frag}` filtered out",
-        decision_id=did,
-        rollup_key=rollup_key,
-    )
-    env.items.append(ProbeItem(b_kept.index, wrap_guard(guard_sql, f"({full_sql}) IS TRUE")))
-    env.items.append(ProbeItem(b_filt.index, wrap_guard(guard_sql, f"({full_sql}) IS NOT TRUE")))
 
 
 def _extract_single_predicate_atom(
@@ -267,35 +287,30 @@ def _extract_single_predicate_atom(
     frag = _frag_sql(
         node, qualify=env.writer.qualify_cols, subquery_renderer=env.writer.subquery_renderer
     )
-    did = env.state.next_decision_id()
-    b_t = env.state.add_branch(
-        kind=pred_kind.value,
-        outcome="true",
-        sql_fragment=frag,
-        description=f"predicate `{frag}` is TRUE",
-        decision_id=did,
-        rollup_key=rollup_key,
-    )
-    b_f = env.state.add_branch(
-        kind=pred_kind.value,
-        outcome="false",
-        sql_fragment=frag,
-        description=f"predicate `{frag}` is FALSE",
-        decision_id=did,
-        rollup_key=rollup_key,
-    )
-    env.items.append(ProbeItem(b_t.index, wrap_guard(guard_sql, f"({expr_sql}) IS TRUE")))
-    env.items.append(ProbeItem(b_f.index, wrap_guard(guard_sql, f"({expr_sql}) IS FALSE")))
+    outcomes: list[Outcome] = [
+        Outcome(
+            name="true", sql=f"({expr_sql}) IS TRUE", description=f"predicate `{frag}` is TRUE"
+        ),
+        Outcome(
+            name="false", sql=f"({expr_sql}) IS FALSE", description=f"predicate `{frag}` is FALSE"
+        ),
+    ]
     if not is_2vl_predicate(node, env.ctx):
-        b_u = env.state.add_branch(
-            kind=pred_kind.value,
-            outcome="unknown",
-            sql_fragment=frag,
-            description=f"predicate `{frag}` is UNKNOWN (NULL)",
-            decision_id=did,
-            rollup_key=rollup_key,
+        outcomes.append(
+            Outcome(
+                name="unknown",
+                sql=f"({expr_sql}) IS NULL",
+                description=f"predicate `{frag}` is UNKNOWN (NULL)",
+            )
         )
-        env.items.append(ProbeItem(b_u.index, wrap_guard(guard_sql, f"({expr_sql}) IS NULL")))
+    emit_decision(
+        env,
+        kind=pred_kind,
+        fragment=frag,
+        outcomes=outcomes,
+        guard_sql=guard_sql,
+        rollup_key=rollup_key,
+    )
     if env.state.strict and isinstance(node, InAnyNode):
         _emit_array_pred_outcome(node, env, guard_sql)
     extract_value_expr_branches(node, env=env, guard_sql=guard_sql)
@@ -314,26 +329,23 @@ def _emit_array_pred_outcome(node: InAnyNode, env: ExprExtractEnv, guard_sql: st
     frag = _frag_sql(
         node, qualify=env.writer.qualify_cols, subquery_renderer=env.writer.subquery_renderer
     )
-    did = env.state.next_decision_id()
-    b_ne = env.state.add_branch(
-        kind=SqlBranchKind.ARRAY_PRED_OUTCOME.value,
-        outcome="non_empty",
-        sql_fragment=frag,
-        description=f"array predicate `{frag}` non-empty array",
-        decision_id=did,
-    )
-    b_em = env.state.add_branch(
-        kind=SqlBranchKind.ARRAY_PRED_OUTCOME.value,
-        outcome="empty",
-        sql_fragment=frag,
-        description=f"array predicate `{frag}` empty array",
-        decision_id=did,
-    )
-    env.items.append(
-        ProbeItem(b_ne.index, wrap_guard(guard_sql, f"coalesce(cardinality({rhs_typed}), 0) > 0"))
-    )
-    env.items.append(
-        ProbeItem(b_em.index, wrap_guard(guard_sql, f"coalesce(cardinality({rhs_typed}), 0) = 0"))
+    emit_decision(
+        env,
+        kind=SqlBranchKind.ARRAY_PRED_OUTCOME,
+        fragment=frag,
+        outcomes=(
+            Outcome(
+                name="non_empty",
+                sql=f"coalesce(cardinality({rhs_typed}), 0) > 0",
+                description=f"array predicate `{frag}` non-empty array",
+            ),
+            Outcome(
+                name="empty",
+                sql=f"coalesce(cardinality({rhs_typed}), 0) = 0",
+                description=f"array predicate `{frag}` empty array",
+            ),
+        ),
+        guard_sql=guard_sql,
     )
 
 
@@ -519,26 +531,23 @@ def _extract_nullif_node(node: FuncNode, env: ExprExtractEnv, guard_sql: str | N
     frag = _frag_sql(
         node, qualify=env.writer.qualify_cols, subquery_renderer=env.writer.subquery_renderer
     )
-    did = env.state.next_decision_id()
-    b_eq = env.state.add_branch(
-        kind=SqlBranchKind.NULLIF_OUTCOME.value,
-        outcome="equal",
-        sql_fragment=frag,
-        description=f"`{frag}` arguments equal (returns NULL)",
-        decision_id=did,
-    )
-    b_ne = env.state.add_branch(
-        kind=SqlBranchKind.NULLIF_OUTCOME.value,
-        outcome="not_equal",
-        sql_fragment=frag,
-        description=f"`{frag}` arguments not equal",
-        decision_id=did,
-    )
-    env.items.append(
-        ProbeItem(b_eq.index, wrap_guard(guard_sql, f"(({lhs_sql}) = ({rhs_sql})) IS TRUE"))
-    )
-    env.items.append(
-        ProbeItem(b_ne.index, wrap_guard(guard_sql, f"(({lhs_sql}) = ({rhs_sql})) IS NOT TRUE"))
+    emit_decision(
+        env,
+        kind=SqlBranchKind.NULLIF_OUTCOME,
+        fragment=frag,
+        outcomes=(
+            Outcome(
+                name="equal",
+                sql=f"(({lhs_sql}) = ({rhs_sql})) IS TRUE",
+                description=f"`{frag}` arguments equal (returns NULL)",
+            ),
+            Outcome(
+                name="not_equal",
+                sql=f"(({lhs_sql}) = ({rhs_sql})) IS NOT TRUE",
+                description=f"`{frag}` arguments not equal",
+            ),
+        ),
+        guard_sql=guard_sql,
     )
 
 
@@ -575,6 +584,7 @@ __all__ = [
     "combine_guard",
     "contains_aggregate_or_window",
     "direct_children",
+    "emit_decision",
     "expr_nodes",
     "extract_predicate_branches",
     "extract_value_expr_branches",

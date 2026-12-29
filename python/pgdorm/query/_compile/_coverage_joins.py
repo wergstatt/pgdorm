@@ -1,5 +1,6 @@
 """Join, outer-join, lateral, temporal, and sugar-provenance SQL coverage probe emitters."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from pgdorm.enums import JoinKind, LateralJoinKind, SqlBranchKind
@@ -34,7 +35,7 @@ from pgdorm.query._compile._coverage_expr import (
     extract_predicate_branches,
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
-from pgdorm.query._compile._coverage_types import ProbeBuilderState
+from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import (
     Ident,
@@ -86,6 +87,43 @@ def render_cov_join_clause(writer: SqlWriter, j: JoinSpec) -> str:
                 return f"{kw} {quote_ident(mapped)} ON {writer.render_expr(on_node)}"
             return f"{kw} {quote_ident(mapped)} ON true"
     return render_join_clause(writer, j, allow_seq_scan=True, unfiltered=True)
+
+
+def emit_decision_items(
+    state: ProbeBuilderState,
+    *,
+    kind: SqlBranchKind,
+    fragment: str,
+    outcomes: Sequence[Outcome],
+) -> list[ProbeItem]:
+    """Register one decision's branches and return unguarded `ProbeItem`s."""
+    branches = state.add_decision(kind=kind.value, outcomes=outcomes, sql_fragment=fragment)
+    return [ProbeItem(br.index, out.sql) for br, out in zip(branches, outcomes, strict=True)]
+
+
+def emit_decision_cte(
+    state: ProbeBuilderState,
+    parts: list[ProbeCtePart],
+    *,
+    kind: SqlBranchKind,
+    fragment: str,
+    outcomes: Sequence[Outcome],
+    from_sql: str | None = None,
+    where_sql: str | None = None,
+    multiline: bool = True,
+) -> None:
+    """Register one decision's branches and append a `ProbeCtePart` directly."""
+    branches = state.add_decision(kind=kind.value, outcomes=outcomes, sql_fragment=fragment)
+    sql = format_probe_array_cte(
+        [o.sql for o in outcomes], from_sql=from_sql, where_sql=where_sql, multiline=multiline
+    )
+    parts.append(
+        ProbeCtePart(
+            name=f"_cov_p{len(parts)}",
+            sql=sql,
+            branch_indices=[b.index for b in branches],
+        )
+    )
 
 
 def wrap_array_cte(
@@ -217,6 +255,13 @@ def _wrapped_marker_join_sql(
     return clause, f"{quote_ident(r_alias)}.{marker_col}"
 
 
+def _matched_unmatched_outcomes(frag: str, marker: str) -> tuple[Outcome, Outcome]:
+    return (
+        Outcome(name="matched", sql=f"{marker} IS NOT NULL", description=f"{frag} matched"),
+        Outcome(name="unmatched", sql=f"{marker} IS NULL", description=f"{frag} unmatched"),
+    )
+
+
 def _build_join_match_items(
     state: ProbeBuilderState,
     kind: JoinKind,
@@ -224,83 +269,55 @@ def _build_join_match_items(
     left_marker: str | None,
     r_marker: str,
 ) -> list[ProbeItem]:
-    did = state.next_decision_id()
     lm = left_marker or "true"
     if kind is JoinKind.LEFT:
         frag = f"LEFT JOIN {r_alias}"
-        bm = state.add_branch(
-            kind=SqlBranchKind.JOIN_MATCH.value,
-            outcome="matched",
-            sql_fragment=frag,
-            description=f"{frag} matched",
-            decision_id=did,
+        return emit_decision_items(
+            state,
+            kind=SqlBranchKind.JOIN_MATCH,
+            fragment=frag,
+            outcomes=_matched_unmatched_outcomes(frag, r_marker),
         )
-        bu = state.add_branch(
-            kind=SqlBranchKind.JOIN_MATCH.value,
-            outcome="unmatched",
-            sql_fragment=frag,
-            description=f"{frag} unmatched",
-            decision_id=did,
-        )
-        return [
-            ProbeItem(bm.index, f"{r_marker} IS NOT NULL"),
-            ProbeItem(bu.index, f"{r_marker} IS NULL"),
-        ]
     if kind is JoinKind.RIGHT:
         frag = f"RIGHT JOIN {r_alias}"
-        bm = state.add_branch(
-            kind=SqlBranchKind.JOIN_MATCH.value,
-            outcome="matched",
-            sql_fragment=frag,
-            description=f"{frag} matched",
-            decision_id=did,
+        return emit_decision_items(
+            state,
+            kind=SqlBranchKind.JOIN_MATCH,
+            fragment=frag,
+            outcomes=_matched_unmatched_outcomes(frag, lm),
         )
-        bu = state.add_branch(
-            kind=SqlBranchKind.JOIN_MATCH.value,
-            outcome="unmatched",
-            sql_fragment=frag,
-            description=f"{frag} unmatched",
-            decision_id=did,
-        )
-        return [ProbeItem(bm.index, f"{lm} IS NOT NULL"), ProbeItem(bu.index, f"{lm} IS NULL")]
     if kind is JoinKind.FULL:
         frag = f"FULL JOIN {r_alias}"
-        bm = state.add_branch(
-            kind=SqlBranchKind.JOIN_MATCH.value,
-            outcome="matched",
-            sql_fragment=frag,
-            description=f"{frag} matched",
-            decision_id=did,
+        return emit_decision_items(
+            state,
+            kind=SqlBranchKind.JOIN_MATCH,
+            fragment=frag,
+            outcomes=(
+                Outcome(
+                    name="matched",
+                    sql=f"({lm} IS NOT NULL AND {r_marker} IS NOT NULL)",
+                    description=f"{frag} matched",
+                ),
+                Outcome(
+                    name="left_only",
+                    sql=f"({lm} IS NOT NULL AND {r_marker} IS NULL)",
+                    description=f"{frag} left only",
+                ),
+                Outcome(
+                    name="right_only",
+                    sql=f"({lm} IS NULL AND {r_marker} IS NOT NULL)",
+                    description=f"{frag} right only",
+                ),
+            ),
         )
-        bl = state.add_branch(
-            kind=SqlBranchKind.JOIN_MATCH.value,
-            outcome="left_only",
-            sql_fragment=frag,
-            description=f"{frag} left only",
-            decision_id=did,
-        )
-        br = state.add_branch(
-            kind=SqlBranchKind.JOIN_MATCH.value,
-            outcome="right_only",
-            sql_fragment=frag,
-            description=f"{frag} right only",
-            decision_id=did,
-        )
-        return [
-            ProbeItem(bm.index, f"({lm} IS NOT NULL AND {r_marker} IS NOT NULL)"),
-            ProbeItem(bl.index, f"({lm} IS NOT NULL AND {r_marker} IS NULL)"),
-            ProbeItem(br.index, f"({lm} IS NULL AND {r_marker} IS NOT NULL)"),
-        ]
     if kind is JoinKind.INNER:
         frag = f"JOIN {r_alias}"
-        bm = state.add_branch(
-            kind=SqlBranchKind.JOIN_MATCH.value,
-            outcome="matched",
-            sql_fragment=frag,
-            description=f"{frag} matched",
-            decision_id=did,
+        return emit_decision_items(
+            state,
+            kind=SqlBranchKind.JOIN_MATCH,
+            fragment=frag,
+            outcomes=(Outcome(name="matched", sql="true", description=f"{frag} matched"),),
         )
-        return [ProbeItem(bm.index, "true")]
     return []
 
 
@@ -324,32 +341,14 @@ def _emit_lateral_and_temporal_matches(
                 t"FROM ({Sql(indent_sql(sub_sql))}) AS _lat) "
                 t"AS {Ident(lat_alias)} ON true"
             )
-            did = state.next_decision_id()
             frag = f"LEFT JOIN LATERAL {lat_alias}"
-            bm = state.add_branch(
-                kind=SqlBranchKind.JOIN_MATCH.value,
-                outcome="matched",
-                sql_fragment=frag,
-                description=f"{frag} matched",
-                decision_id=did,
+            items = emit_decision_items(
+                state,
+                kind=SqlBranchKind.JOIN_MATCH,
+                fragment=frag,
+                outcomes=_matched_unmatched_outcomes(frag, f"{quote_ident(lat_alias)}.{marker}"),
             )
-            bu = state.add_branch(
-                kind=SqlBranchKind.JOIN_MATCH.value,
-                outcome="unmatched",
-                sql_fragment=frag,
-                description=f"{frag} unmatched",
-                decision_id=did,
-            )
-            parts.append(
-                wrap_array_cte(
-                    len(parts),
-                    [
-                        ProbeItem(bm.index, f"{quote_ident(lat_alias)}.{marker} IS NOT NULL"),
-                        ProbeItem(bu.index, f"{quote_ident(lat_alias)}.{marker} IS NULL"),
-                    ],
-                    lat_from,
-                )
-            )
+            parts.append(wrap_array_cte(len(parts), items, lat_from))
         cur += "\n  " + render_lateral_clause(writer, lat, render_subq)
     for af in stmt.asof_joins:
         _emit_temporal_join_match(state, writer, cur, "ASOF JOIN", af, parts)
@@ -377,32 +376,14 @@ def _emit_temporal_join_match(
     meta = unwrap_table_cls(target).__pg_meta__
     col = meta.pk_order[0] if meta.pk_order else next(iter(meta.columns or {"ctid": None}))
     marker = f"{quote_ident(alias)}.{quote_ident(col)}"
-    did = state.next_decision_id()
     frag = f"{label} {alias}"
-    bm = state.add_branch(
-        kind=SqlBranchKind.JOIN_MATCH.value,
-        outcome="matched",
-        sql_fragment=frag,
-        description=f"{frag} matched",
-        decision_id=did,
+    items = emit_decision_items(
+        state,
+        kind=SqlBranchKind.JOIN_MATCH,
+        fragment=frag,
+        outcomes=_matched_unmatched_outcomes(frag, marker),
     )
-    bu = state.add_branch(
-        kind=SqlBranchKind.JOIN_MATCH.value,
-        outcome="unmatched",
-        sql_fragment=frag,
-        description=f"{frag} unmatched",
-        decision_id=did,
-    )
-    parts.append(
-        wrap_array_cte(
-            len(parts),
-            [
-                ProbeItem(bm.index, f"{marker} IS NOT NULL"),
-                ProbeItem(bu.index, f"{marker} IS NULL"),
-            ],
-            f"{prefix_from}\n  {j_sql}",
-        )
-    )
+    parts.append(wrap_array_cte(len(parts), items, f"{prefix_from}\n  {j_sql}"))
 
 
 def emit_outer_join_matches(
@@ -445,6 +426,8 @@ def emit_outer_join_matches(
 
 __all__ = [
     "ProbeCtePart",
+    "emit_decision_cte",
+    "emit_decision_items",
     "emit_join_on_stage",
     "emit_outer_join_matches",
     "render_cov_join_clause",

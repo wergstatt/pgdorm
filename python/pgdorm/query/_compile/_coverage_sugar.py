@@ -3,9 +3,12 @@
 from pgdorm.enums import SqlBranchKind
 from pgdorm.query._ast import IncludeSpec, Select, SemiAntiJoinSpec, source_alias_name
 from pgdorm.query._compile._compile_select import render_seek_predicate
-from pgdorm.query._compile._coverage_expr import ProbeItem
-from pgdorm.query._compile._coverage_joins import ProbeCtePart, wrap_array_cte
-from pgdorm.query._compile._coverage_types import ProbeBuilderState
+from pgdorm.query._compile._coverage_joins import (
+    ProbeCtePart,
+    emit_decision_items,
+    wrap_array_cte,
+)
+from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import format_exists_probe
 from pgdorm.query._compile._writer import SqlWriter
@@ -49,30 +52,18 @@ def _emit_include_probe(
     base_from: str,
     parts: list[ProbeCtePart],
 ) -> None:
-    did = state.next_decision_id()
     frag = f"include({inc.alias})"
-    bh = state.add_branch(
-        kind=SqlBranchKind.INCLUDE_CHILDREN.value,
-        outcome="has_children",
-        sql_fragment=frag,
-        description=f"{frag} has children",
-        decision_id=did,
-    )
-    bn = state.add_branch(
-        kind=SqlBranchKind.INCLUDE_CHILDREN.value,
-        outcome="empty",
-        sql_fragment=frag,
-        description=f"{frag} has no children",
-        decision_id=did,
-    )
     ex_sql = _include_exists_sql(stmt, inc, writer)
-    parts.append(
-        wrap_array_cte(
-            len(parts),
-            [ProbeItem(bh.index, ex_sql), ProbeItem(bn.index, f"NOT ({ex_sql})")],
-            base_from,
-        )
+    items = emit_decision_items(
+        state,
+        kind=SqlBranchKind.INCLUDE_CHILDREN,
+        fragment=frag,
+        outcomes=(
+            Outcome(name="has_children", sql=ex_sql, description=f"{frag} has children"),
+            Outcome(name="empty", sql=f"NOT ({ex_sql})", description=f"{frag} has no children"),
+        ),
     )
+    parts.append(wrap_array_cte(len(parts), items, base_from))
 
 
 def _emit_semi_anti_probe(
@@ -82,23 +73,8 @@ def _emit_semi_anti_probe(
     base_from: str,
     parts: list[ProbeCtePart],
 ) -> None:
-    did = state.next_decision_id()
     t_alias = source_alias_name(sa.target)
     frag = f"{'NOT ' if sa.negated else ''}EXISTS ({t_alias})"
-    bt = state.add_branch(
-        kind=SqlBranchKind.WHERE_PREDICATE.value,
-        outcome="true",
-        sql_fragment=frag,
-        description=f"{frag} is TRUE",
-        decision_id=did,
-    )
-    bf = state.add_branch(
-        kind=SqlBranchKind.WHERE_PREDICATE.value,
-        outcome="false",
-        sql_fragment=frag,
-        description=f"{frag} is FALSE",
-        decision_id=did,
-    )
     t_sql = writer.format_table_ref(sa.target)
     conds: list[str] = []
     if sa.resolved_pair is not None:
@@ -113,16 +89,16 @@ def _emit_semi_anti_probe(
     if sa.where_expr is not None:
         conds.append(writer.render_expr(sa.where_expr))
     ex_sql = format_exists_probe(t_sql, " AND ".join(conds) if conds else None, negated=sa.negated)
-    parts.append(
-        wrap_array_cte(
-            len(parts),
-            [
-                ProbeItem(bt.index, f"({ex_sql}) IS TRUE"),
-                ProbeItem(bf.index, f"({ex_sql}) IS FALSE"),
-            ],
-            base_from,
-        )
+    items = emit_decision_items(
+        state,
+        kind=SqlBranchKind.WHERE_PREDICATE,
+        fragment=frag,
+        outcomes=(
+            Outcome(name="true", sql=f"({ex_sql}) IS TRUE", description=f"{frag} is TRUE"),
+            Outcome(name="false", sql=f"({ex_sql}) IS FALSE", description=f"{frag} is FALSE"),
+        ),
     )
+    parts.append(wrap_array_cte(len(parts), items, base_from))
 
 
 def emit_sugar_probes(
@@ -136,33 +112,26 @@ def emit_sugar_probes(
     for inc in stmt.includes:
         _emit_include_probe(stmt, inc, state, writer, base_from, parts)
     if stmt.seek_spec is not None and stmt.order_by_specs:
-        did = state.next_decision_id()
         frag = "seek_before" if stmt.seek_spec.before else "seek_after"
-        ba = state.add_branch(
-            kind=SqlBranchKind.SEEK_CURSOR.value,
-            outcome="after_cursor",
-            sql_fragment=frag,
-            description=f"{frag} matched",
-            decision_id=did,
-        )
-        bb = state.add_branch(
-            kind=SqlBranchKind.SEEK_CURSOR.value,
-            outcome="before_or_at_cursor",
-            sql_fragment=frag,
-            description=f"{frag} skipped",
-            decision_id=did,
-        )
         seek_sql = render_seek_predicate(writer, stmt)
-        parts.append(
-            wrap_array_cte(
-                len(parts),
-                [
-                    ProbeItem(ba.index, f"({seek_sql}) IS TRUE"),
-                    ProbeItem(bb.index, f"({seek_sql}) IS NOT TRUE"),
-                ],
-                base_from,
-            )
+        items = emit_decision_items(
+            state,
+            kind=SqlBranchKind.SEEK_CURSOR,
+            fragment=frag,
+            outcomes=(
+                Outcome(
+                    name="after_cursor",
+                    sql=f"({seek_sql}) IS TRUE",
+                    description=f"{frag} matched",
+                ),
+                Outcome(
+                    name="before_or_at_cursor",
+                    sql=f"({seek_sql}) IS NOT TRUE",
+                    description=f"{frag} skipped",
+                ),
+            ),
         )
+        parts.append(wrap_array_cte(len(parts), items, base_from))
     for sa in stmt.semi_anti_joins:
         _emit_semi_anti_probe(sa, state, writer, base_from, parts)
 

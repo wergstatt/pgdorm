@@ -34,6 +34,7 @@ from pgdorm.query._compile._coverage_expr import (
 )
 from pgdorm.query._compile._coverage_joins import (
     ProbeCtePart,
+    emit_decision_cte,
     emit_join_on_stage,
     emit_outer_join_matches,
     render_cov_join_clause,
@@ -50,7 +51,7 @@ from pgdorm.query._compile._coverage_subquery import (
     emit_correlated_select_probe,
 )
 from pgdorm.query._compile._coverage_sugar import emit_sugar_probes
-from pgdorm.query._compile._coverage_types import ProbeBuilderState
+from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
 from pgdorm.query._compile._sql_fmt import Sql, format_probe_array_cte, render_sql_template
 from pgdorm.query._compile._writer import SqlWriter
 
@@ -105,6 +106,22 @@ def _group_having_from_sql(
     )
 
 
+def _append_subquery_probe_part(
+    parts: list[ProbeCtePart],
+    items: list[ProbeItem],
+    sub_sql: str,
+    alias: str,
+) -> None:
+    outer_aggs = [f"count(*) FILTER (WHERE _c{i}) > 0" for i in range(len(items))]
+    sub_from = f"(\n{sub_sql}\n  ) AS {alias}"
+    sql = format_probe_array_cte(outer_aggs, from_sql=sub_from, multiline=False)
+    parts.append(
+        ProbeCtePart(
+            name=f"_cov_p{len(parts)}", sql=sql, branch_indices=[it.branch_index for it in items]
+        )
+    )
+
+
 def emit_group_having_stage(
     stmt: Select[object],
     state: ProbeBuilderState,
@@ -144,22 +161,16 @@ def emit_group_having_stage(
     if not items:
         return
     inner_cols = ", ".join(f"({it.bool_sql}) AS _c{i}" for i, it in enumerate(items))
-    outer_aggs = [f"count(*) FILTER (WHERE _c{i}) > 0" for i in range(len(items))]
     w_sql = f"\n    WHERE {writer.render_expr(where_node)}" if where_node is not None else ""
     active_gb_pairs = (
         gb_pairs if any(f"_cov_gb{i}" in inner_cols for i in range(len(gb_pairs))) else []
     )
     gb_sql = _render_group_by(stmt, writer, active_gb_pairs)
     src_sql = _group_having_from_sql(base_from, w_sql, active_gb_pairs, writer)
-    sub_from = render_sql_template(
-        t"(\n    SELECT {Sql(inner_cols)}\n    FROM {Sql(src_sql)}{Sql(gb_sql)}\n  ) AS _cov_g"
+    sub_sql = render_sql_template(
+        t"    SELECT {Sql(inner_cols)}\n    FROM {Sql(src_sql)}{Sql(gb_sql)}"
     )
-    sql = format_probe_array_cte(outer_aggs, from_sql=sub_from, multiline=False)
-    parts.append(
-        ProbeCtePart(
-            name=f"_cov_p{len(parts)}", sql=sql, branch_indices=[it.branch_index for it in items]
-        )
-    )
+    _append_subquery_probe_part(parts, items, sub_sql, "_cov_g")
 
 
 def emit_order_by_stage(
@@ -225,21 +236,14 @@ def emit_bounded_stage6(
     if not items:
         return
     dist_prefix, inner_cols, ob_sql = _stage6_clauses(stmt, writer, items)
-    outer_aggs = [f"count(*) FILTER (WHERE _c{i}) > 0" for i in range(len(items))]
     w_sql = f"\n    WHERE {writer.render_expr(where_node)}" if where_node is not None else ""
     lim_sql = f"\n    LIMIT {stmt.limit_val}" if stmt.limit_val is not None else ""
     off_sql = f"\n    OFFSET {stmt.offset_val}" if stmt.offset_val is not None else ""
-    sub_from = render_sql_template(
-        t"(\n    SELECT {Sql(dist_prefix)}{Sql(inner_cols)}\n"
-        t"    FROM {Sql(base_from)}{Sql(w_sql)}{Sql(ob_sql)}{Sql(lim_sql)}{Sql(off_sql)}\n"
-        t"  ) AS _cov_s6"
+    sub_sql = render_sql_template(
+        t"    SELECT {Sql(dist_prefix)}{Sql(inner_cols)}\n"
+        t"    FROM {Sql(base_from)}{Sql(w_sql)}{Sql(ob_sql)}{Sql(lim_sql)}{Sql(off_sql)}"
     )
-    sql = format_probe_array_cte(outer_aggs, from_sql=sub_from, multiline=False)
-    parts.append(
-        ProbeCtePart(
-            name=f"_cov_p{len(parts)}", sql=sql, branch_indices=[it.branch_index for it in items]
-        )
-    )
+    _append_subquery_probe_part(parts, items, sub_sql, "_cov_s6")
 
 
 def emit_strict_select_outcomes(
@@ -253,59 +257,50 @@ def emit_strict_select_outcomes(
     """Emit strict-profile LIMIT truncation and DISTINCT deduplication probes."""
     where_expr = writer.render_expr(where_node) if where_node is not None else None
     if stmt.limit_val is not None:
-        did = state.next_decision_id()
         frag = f"LIMIT {stmt.limit_val}"
-        bt = state.add_branch(
-            kind=SqlBranchKind.LIMIT_OFFSET.value,
-            outcome="truncated",
-            sql_fragment=frag,
-            description=f"{frag} truncated results",
-            decision_id=did,
-        )
-        ba = state.add_branch(
-            kind=SqlBranchKind.LIMIT_OFFSET.value,
-            outcome="not_truncated",
-            sql_fragment=frag,
-            description=f"{frag} returned all rows",
-            decision_id=did,
-        )
-        sql = format_probe_array_cte(
-            [f"count(*) > {stmt.limit_val}", f"count(*) <= {stmt.limit_val}"],
+        emit_decision_cte(
+            state,
+            parts,
+            kind=SqlBranchKind.LIMIT_OFFSET,
+            fragment=frag,
+            outcomes=(
+                Outcome(
+                    name="truncated",
+                    sql=f"count(*) > {stmt.limit_val}",
+                    description=f"{frag} truncated results",
+                ),
+                Outcome(
+                    name="not_truncated",
+                    sql=f"count(*) <= {stmt.limit_val}",
+                    description=f"{frag} returned all rows",
+                ),
+            ),
             from_sql=base_from,
             where_sql=where_expr,
             multiline=False,
-        )
-        parts.append(
-            ProbeCtePart(name=f"_cov_p{len(parts)}", sql=sql, branch_indices=[bt.index, ba.index])
         )
     if stmt.distinct_flag and not stmt.distinct_on and stmt.explicit_columns:
-        did = state.next_decision_id()
-        bd = state.add_branch(
-            kind=SqlBranchKind.DISTINCT_OUTCOME.value,
-            outcome="deduplicated",
-            sql_fragment="DISTINCT",
-            description="DISTINCT removed duplicate rows",
-            decision_id=did,
-        )
-        bu = state.add_branch(
-            kind=SqlBranchKind.DISTINCT_OUTCOME.value,
-            outcome="unique",
-            sql_fragment="DISTINCT",
-            description="DISTINCT saw only unique rows",
-            decision_id=did,
-        )
         cols = ", ".join(writer.render_expr(c) for c in stmt.explicit_columns)
-        sql = format_probe_array_cte(
-            [
-                f"count(*) > count(DISTINCT ({cols}))",
-                f"count(*) = count(DISTINCT ({cols}))",
-            ],
+        emit_decision_cte(
+            state,
+            parts,
+            kind=SqlBranchKind.DISTINCT_OUTCOME,
+            fragment="DISTINCT",
+            outcomes=(
+                Outcome(
+                    name="deduplicated",
+                    sql=f"count(*) > count(DISTINCT ({cols}))",
+                    description="DISTINCT removed duplicate rows",
+                ),
+                Outcome(
+                    name="unique",
+                    sql=f"count(*) = count(DISTINCT ({cols}))",
+                    description="DISTINCT saw only unique rows",
+                ),
+            ),
             from_sql=base_from,
             where_sql=where_expr,
             multiline=False,
-        )
-        parts.append(
-            ProbeCtePart(name=f"_cov_p{len(parts)}", sql=sql, branch_indices=[bd.index, bu.index])
         )
 
 

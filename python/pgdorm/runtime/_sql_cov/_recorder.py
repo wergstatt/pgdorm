@@ -2,7 +2,7 @@
 
 import hashlib
 import sys
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from contextvars import Token
 from dataclasses import dataclass
@@ -338,17 +338,25 @@ def _is_strict_only_branch(branch: SqlBranch) -> bool:
     return branch.kind is SqlBranchKind.JOIN_MATCH and branch.sql_fragment.startswith("JOIN ")
 
 
-def _filter_non_strict(
+def _filter_branches(
     branches: tuple[SqlBranch, ...],
     hits: Sequence[bool] | None,
+    drop_pred: Callable[[SqlBranch], bool],
 ) -> tuple[tuple[SqlBranch, ...], Sequence[bool] | None]:
-    if not any(_is_strict_only_branch(b) for b in branches):
+    if not any(drop_pred(b) for b in branches):
         return branches, hits
-    keep_idx = [i for i, b in enumerate(branches) if not _is_strict_only_branch(b)]
+    keep_idx = [i for i, b in enumerate(branches) if not drop_pred(b)]
     filt_branches = tuple(branches[i] for i in keep_idx)
     if hits is None:
         return filt_branches, None
     return filt_branches, [bool(hits[i]) if i < len(hits) else False for i in keep_idx]
+
+
+def _filter_non_strict(
+    branches: tuple[SqlBranch, ...],
+    hits: Sequence[bool] | None,
+) -> tuple[tuple[SqlBranch, ...], Sequence[bool] | None]:
+    return _filter_branches(branches, hits, _is_strict_only_branch)
 
 
 def _strip_rollup_branches(
@@ -356,15 +364,10 @@ def _strip_rollup_branches(
     branches: tuple[SqlBranch, ...],
     hits: Sequence[bool] | None,
 ) -> tuple[tuple[SqlBranch, ...], Sequence[bool] | None]:
-    raw_specs = sorted(probe.branches, key=lambda b: b.index)
-    if not any(sp.rollup_key for sp in raw_specs):
+    rollup_ids = {str(sp.branch_id) for sp in probe.branches if sp.rollup_key}
+    if not rollup_ids:
         return branches, hits
-    rollup_ids = {str(sp.branch_id) for sp in raw_specs if sp.rollup_key}
-    keep_idx = [i for i, b in enumerate(branches) if b.branch_id not in rollup_ids]
-    filt_branches = tuple(branches[i] for i in keep_idx)
-    if hits is None:
-        return filt_branches, None
-    return filt_branches, [bool(hits[i]) if i < len(hits) else False for i in keep_idx]
+    return _filter_branches(branches, hits, lambda b: b.branch_id in rollup_ids)
 
 
 def _collect_rollup_groups(probe: PreparedProbe) -> dict[str, list[BranchSpec]]:
