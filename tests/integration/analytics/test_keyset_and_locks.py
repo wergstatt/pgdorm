@@ -121,7 +121,7 @@ async def test_fluent_where_agg_filters_and_pipe_one_or_none(
     async with dorm_db.pipeline() as pipe:
         h_hit = pipe.add(pgd.select(Guest).where(Guest.guest_id == filtered[0].guest_id))
         h_miss = pipe.add(pgd.select(Guest).where(Guest.guest_id == -999_999))
-        h_many = pipe.add(pgd.select(Guest).limit(2))
+        h_many = pipe.add(pgd.select(Guest).order_by(Guest.guest_id.asc()).limit(2))
     assert h_hit.one_or_none() == filtered[0]
     assert h_miss.one_or_none() is None
     with pytest.raises(pgd.errors.MultipleResultsError):

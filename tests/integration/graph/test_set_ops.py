@@ -24,7 +24,12 @@ async def test_set_operations_chaining_and_hydrated_ctes(dorm_seeded: DormSeeded
         "Spain",
     ]
 
-    chained = pgd.union(q_eu, q_all).union(q_eu).union_all(q_eu).limit(2)
+    chained = (
+        pgd.union(q_eu, q_all)
+        .union(q_eu)
+        .union_all(q_eu)
+        .limit(2, allow_unordered=True, reason="verify chained set-op row count")
+    )
     assert len(await dorm_seeded.pool.all(chained)) == 2
     assert [r[0] for r in await dorm_seeded.pool.all(pgd.union(q_eu, q_all).intersect(q_eu))] == [
         "Europe"
@@ -37,7 +42,16 @@ async def test_set_operations_chaining_and_hydrated_ctes(dorm_seeded: DormSeeded
     c_reg = pgd.cte("c_reg", pgd.select(Region).columns(Region.name))
     assert c_reg[Region.name]._col_ref == ("c_reg", "name")
     assert (
-        len(await dorm_seeded.pool.all(pgd.with_(c_reg, query=pgd.union(q_eu, q_all).limit(1))))
+        len(
+            await dorm_seeded.pool.all(
+                pgd.with_(
+                    c_reg,
+                    query=pgd.union(q_eu, q_all).limit(
+                        1, allow_unordered=True, reason="verify CTE + union limit 1"
+                    ),
+                )
+            )
+        )
         == 1
     )
 

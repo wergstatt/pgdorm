@@ -123,8 +123,8 @@ def test_variadic_where_apply_if_when_and_aggregate_filters() -> None:
         pgd.select(Guest)
         .apply_if(None, lambda q, v: q.where(Guest.last_name == v))
         .apply_if(0, lambda q, pts: q.where(Guest.peanut_points >= pts))
-        .when(False, lambda q: q.limit(1))
-        .when(True, lambda q: q.limit(10))
+        .when(False, lambda q: q.limit(1, allow_unordered=True, reason="fluent branch test"))
+        .when(True, lambda q: q.limit(10, allow_unordered=True, reason="fluent branch test"))
     )
     assert pgd.compile(q_fluent).sql.endswith("WHERE peanut_points >= $1\nLIMIT $2")
 

@@ -101,7 +101,7 @@ def test_compile_core_cte_and_select_edge_cases() -> None:
             pgd.union_all(
                 pgd.select(Guest).columns(Guest.guest_id), pgd.select(Room).columns(Room.room_id)
             )
-            .limit(10)
+            .limit(10, allow_unordered=True, reason="unit offset compile test")
             .offset(5)
         ).sql
     )

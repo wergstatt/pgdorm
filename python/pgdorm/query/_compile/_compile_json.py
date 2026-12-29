@@ -32,6 +32,7 @@ from pgdorm.query._compile._compile_select import (
     _emit_plain_select,
     render_cte_list,
     validate_row_lock,
+    validate_unordered_limit,
 )
 from pgdorm.query._compile._compile_select_inc import (
     _build_inc_base_projections,
@@ -456,6 +457,7 @@ def _compile_nested_select_json(
             "JsonMode.SERVER requires .into(RowModel) on Select.include(...) queries"
         )
     validate_row_lock(sel)
+    validate_unordered_limit(sel)
     allow_seq = sel.allow_seq_scan_reason is not None
     unfiltered = sel.unfiltered_reason is not None
     lint_include_specs(sel.includes, allow_seq_scan=allow_seq)

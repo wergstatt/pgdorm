@@ -531,7 +531,7 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
         pgd.select(Dormitory).right_join(Room, on=Dormitory.dormitory_id == Room.dormitory_id),
         pgd.select(Dormitory).full_join(Room, on=Dormitory.dormitory_id == Room.dormitory_id),
         pgd.select(Dormitory).join_lateral(
-            pgd.lateral(pgd.select(Room).limit(1), alias="lr"),
+            pgd.lateral(pgd.select(Room).order_by(Room.room_id.asc()).limit(1), alias="lr"),
             kind=pgd.enums.LateralJoinKind.LEFT,
             on=Room.dormitory_id == Dormitory.dormitory_id,
         ),

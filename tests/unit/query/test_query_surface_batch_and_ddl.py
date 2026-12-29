@@ -127,6 +127,67 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
     for bad_limit in (-1, True, 1.5):
         with pytest.raises(pgd.errors.QueryBuildError, match="non-negative integer"):
             pgd.select(Guest).limit(bad_limit)  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.errors.QueryBuildError, match="allow_unordered"):
+        pgd.select(Guest).limit(1, allow_unordered="yes")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.errors.QueryBuildError, match="non-empty reason"):
+        pgd.select(Guest).limit(1, allow_unordered=True)
+    with pytest.raises(pgd.errors.QueryBuildError, match="requires allow_unordered=True"):
+        pgd.select(Guest).limit(1, reason="nope")
+
+    # Unordered LIMIT lint exemptions: fluent .limit().order_by(), scalar, EXISTS, row lock,
+    # LIMIT 1 with PK/unique/composite-unique equality, and single-row aggregate without GROUP BY.
+    from tests.test_support.dorm import Booking, Room
+
+    assert "ORDER BY" in pgd.compile(pgd.select(Guest).limit(5).order_by(Guest.guest_id.asc())).sql
+    assert "LIMIT $2" in pgd.compile(pgd.select_expr(pgd.lit(1)).limit(1)).sql
+    assert "EXISTS" in pgd.compile(pgd.select_expr(pgd.exists(pgd.select(Guest).limit(1)))).sql
+    assert "FOR UPDATE" in pgd.compile(pgd.select(Guest).for_update(skip_locked=True).limit(1)).sql
+    assert "LIMIT $2" in pgd.compile(pgd.select(Guest).where(Guest.guest_id == 1).limit(1)).sql
+    assert (
+        "LIMIT $2"
+        in pgd.compile(pgd.select(Guest).where(pgd.lit(1) == Guest.guest_id).limit(1)).sql
+    )
+    assert (
+        "LIMIT $2"
+        in pgd.compile(
+            pgd.select(Guest).where(Guest.guest_id == pgd.param("gid", int)).limit(1)
+        ).sql
+    )
+    assert "LIMIT $2" in pgd.compile(pgd.select(Guest).where(Guest.email == "a@b.org").limit(1)).sql
+    assert (
+        "LIMIT $3"
+        in pgd.compile(
+            pgd.select(Room).where((Room.dormitory_id == 1) & (Room.number == "101")).limit(1)
+        ).sql
+    )
+    assert (
+        "LIMIT $1" in pgd.compile(pgd.select(Guest).columns(pgd.fn.count().alias("n")).limit(1)).sql
+    )
+    assert (
+        "LIMIT $1"
+        in pgd.compile(
+            pgd.select(Guest).limit(5, allow_unordered=True, reason="arbitrary sample")
+        ).sql
+    )
+
+    # Unordered LIMIT rejections: non-unique predicate, joins, CTE, GROUP BY, non-agg, SetOp.
+    g_cte = pgd.cte("g_lim", pgd.select(Guest).columns(Guest.guest_id))
+    for bad_q in (
+        pgd.select(Guest).limit(5),
+        pgd.select(Guest).where(Guest.peanut_points == 0).limit(1),
+        pgd.select(Guest).where(Guest.guest_id > 1).limit(1),
+        pgd.select(Guest).where(Guest.email == Guest.first_name).limit(1),
+        pgd.select(Guest).columns(Guest.guest_id).limit(1),
+        pgd.select(Booking).join(Guest).where(Booking.booking_id == 1).limit(1),
+        pgd.with_(g_cte, query=pgd.select(g_cte).columns(g_cte[Guest.guest_id]).limit(1)),
+        pgd.select(Guest).columns(Guest.country, pgd.fn.count()).group_by(Guest.country).limit(1),
+        pgd.union_all(
+            pgd.select(Guest).columns(Guest.guest_id),
+            pgd.select(Room).columns(Room.room_id),
+        ).limit(1),
+    ):
+        with pytest.raises(pgd.errors.QueryBuildError, match="LIMIT without ORDER BY"):
+            pgd.compile(bad_q)
 
     with pytest.raises(pgd.errors.QueryBuildError, match="non-empty reason"):
         pgd.delete(Guest).allow_full_table(reason="   ")

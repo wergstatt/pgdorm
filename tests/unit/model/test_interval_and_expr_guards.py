@@ -300,8 +300,12 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
     assert "array_cat(amenities, $1)" in prep.sql
 
     # Subquery carrier recompile works for both array_cat and scalar-element ops.
-    sub_name = pgd.subquery(pgd.select(Guest).columns(Guest.first_name).limit(1))
-    sub_arr = pgd.subquery(pgd.select(Room).columns(Room.amenities).limit(1))
+    sub_name = pgd.subquery(
+        pgd.select(Guest).columns(Guest.first_name).order_by(Guest.guest_id.asc()).limit(1)
+    )
+    sub_arr = pgd.subquery(
+        pgd.select(Room).columns(Room.amenities).order_by(Room.room_id.asc()).limit(1)
+    )
     e_sub_app = Room.amenities.array_append(cast(Any, sub_name))
     e_sub_pre = Room.amenities.array_prepend(cast(Any, sub_name))
     e_sub_cat = Room.amenities.array_cat(cast(Any, sub_arr))
@@ -354,7 +358,9 @@ def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
     assert empty_q.sql == "SELECT concat($1)"
     assert empty_q.params == ("",)
 
-    sub_name = pgd.subquery(pgd.select(Guest).columns(Guest.first_name).limit(1))
+    sub_name = pgd.subquery(
+        pgd.select(Guest).columns(Guest.first_name).order_by(Guest.guest_id.asc()).limit(1)
+    )
     e_sub = pgd.fn.concat_template(t"hi {sub_name}")
     assert pgd.compile(pgd.select_expr(e_sub), search_path="tenant_a").sql
 

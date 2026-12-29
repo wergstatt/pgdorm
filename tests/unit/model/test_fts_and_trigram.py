@@ -101,7 +101,12 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     assert "door_event_id <= $3" in q_cmp.sql
 
     # Unary negation (-col, -expr, -subquery)
-    sub_pts = pgd.subquery(pgd.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
+    sub_pts = pgd.subquery(
+        pgd.select(DoorEvent)
+        .columns(DoorEvent.door_event_id)
+        .order_by(DoorEvent.door_event_id.asc())
+        .limit(1)
+    )
     q_neg = pgd.compile(
         pgd.select(DoorEvent).columns(
             -DoorEvent.door_event_id,
@@ -260,7 +265,12 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
     assert "floor(door_event_id / $12)" in q_div.sql
 
     # Subquery carrier recompilation through __floordiv__ and __rfloordiv__
-    sub_int = pgd.subquery(pgd.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
+    sub_int = pgd.subquery(
+        pgd.select(DoorEvent)
+        .columns(DoorEvent.door_event_id)
+        .order_by(DoorEvent.door_event_id.asc())
+        .limit(1)
+    )
     q_sub_div = pgd.compile(
         pgd.select(DoorEvent).columns(sub_int // 2, 10 // sub_int),
         search_path="tenant_a",
@@ -331,9 +341,24 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
 
 
 def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
-    sub_str = pgd.subquery(pgd.select(Dormitory).columns(Dormitory.name).limit(1))
-    sub_int = pgd.subquery(pgd.select(DoorEvent).columns(DoorEvent.door_event_id).limit(1))
-    sub_ts = pgd.subquery(pgd.select(DoorEvent).columns(DoorEvent.scanned_at).limit(1))
+    sub_str = pgd.subquery(
+        pgd.select(Dormitory)
+        .columns(Dormitory.name)
+        .order_by(Dormitory.dormitory_id.asc())
+        .limit(1)
+    )
+    sub_int = pgd.subquery(
+        pgd.select(DoorEvent)
+        .columns(DoorEvent.door_event_id)
+        .order_by(DoorEvent.door_event_id.asc())
+        .limit(1)
+    )
+    sub_ts = pgd.subquery(
+        pgd.select(DoorEvent)
+        .columns(DoorEvent.scanned_at)
+        .order_by(DoorEvent.door_event_id.asc())
+        .limit(1)
+    )
 
     big_fields = {f"k{i}": sub_str if i == 0 else i for i in range(52)}
     wrapped: tuple[ExprBase, ...] = (

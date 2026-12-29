@@ -347,6 +347,7 @@ def test_extract_wrappers_joins_merge_and_sugar_edge_cases() -> None:
         pgd.select(Room)
         .columns(Room.room_id)
         .where(Room.dormitory_id == Dormitory.dormitory_id)
+        .order_by(Room.room_id.asc())
         .limit(1)
     )
     q_lat_inner = (
@@ -574,7 +575,13 @@ def test_nullability_safety_and_subquery_edge_cases() -> None:
         .columns(Booking.booking_id)
         .join(Dormitory, on=Booking.dormitory_id == Dormitory.dormitory_id)
         .join_lateral(
-            pgd.lateral(pgd.select(Region).columns(Region.region_id).limit(1), alias="lr")
+            pgd.lateral(
+                pgd.select(Region)
+                .columns(Region.region_id)
+                .order_by(Region.region_id.asc())
+                .limit(1),
+                alias="lr",
+            )
         )
         .where(Booking.primary_guest_id == Guest.guest_id)
         .where(

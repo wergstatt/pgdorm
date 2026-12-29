@@ -3,8 +3,13 @@
 from pgdorm.enums import GroupByKind, JoinKind, RowLockMode, RowLockWait
 from pgdorm.model import (
     AliasedExpr,
+    BoolCombineNode,
     ColBase,
+    ColNode,
+    CompareNode,
     ExprBase,
+    ExprNode,
+    LitNode,
     OrderSpec,
     ParamNode,
     ParamRef,
@@ -83,6 +88,86 @@ def _check_lock_projections(items: tuple[object, ...]) -> None:
             raise QueryBuildError("Row-level locking cannot be combined with window projections")
 
 
+def _extract_eq_col_name(node: ExprNode, table_aliases: set[str]) -> str | None:
+    if not isinstance(node, CompareNode) or node.op != "=":
+        return None
+    for col_side, val_side in ((node.left, node.right), (node.right, node.left)):
+        if (
+            isinstance(col_side, ColNode)
+            and (col_side.table is None or col_side.table in table_aliases)
+            and isinstance(val_side, (ParamNode, LitNode))
+        ):
+            return col_side.name
+    return None
+
+
+def _collect_root_eq_cols(preds: tuple[ExprBase, ...], table_aliases: set[str]) -> set[str]:
+    eq_cols: set[str] = set()
+    stack: list[ExprNode] = [p.node for p in preds]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, BoolCombineNode) and node.op == "AND":
+            stack.extend(node.items)
+        elif (col_name := _extract_eq_col_name(node, table_aliases)) is not None:
+            eq_cols.add(col_name)
+    return eq_cols
+
+
+def _has_proven_unique_predicate(sel: Select[object]) -> bool:
+    if (
+        sel.joins
+        or sel.laterals
+        or sel.asof_joins
+        or sel.knn_joins
+        or sel.source is None
+        or not is_concrete_table(sel.source)
+    ):
+        return False
+    tbl = unwrap_table_cls(sel.source)
+    meta = tbl.__pg_meta__
+    eq_cols = _collect_root_eq_cols(sel.where_preds, {meta.table, source_alias_name(sel.source)})
+    if not eq_cols:
+        return False
+    if meta.pk_order and set(meta.pk_order).issubset(eq_cols):
+        return True
+    if any(col.unique for name, col in meta.columns.items() if name in eq_cols):
+        return True
+    return any(
+        uq.columns and not uq.without_overlaps and set(uq.columns).issubset(eq_cols)
+        for uq in meta.resolved_uniques
+    )
+
+
+def _is_single_row_aggregate(sel: Select[object]) -> bool:
+    if sel.group_by_items or not sel.explicit_columns:
+        return False
+    for item in sel.explicit_columns:
+        inner = item.inner if isinstance(item, AliasedExpr) else item
+        if isinstance(inner, ExprBase) and inner.contains_aggregate():
+            return True
+    return False
+
+
+def validate_unordered_limit(sel: Select[object], *, exists_mode: bool = False) -> None:
+    """Reject `LIMIT n` (n > 0) without `ORDER BY` unless proven deterministic or opted out."""
+    if (
+        exists_mode
+        or sel.limit_val is None
+        or sel.limit_val == 0
+        or sel.order_by_specs
+        or sel.row_lock is not None
+        or sel.limit_unordered_reason is not None
+        or sel.source is None
+    ):
+        return
+    if sel.limit_val == 1 and (_has_proven_unique_predicate(sel) or _is_single_row_aggregate(sel)):
+        return
+    raise QueryBuildError(
+        "LIMIT without ORDER BY produces non-deterministic row order in PostgreSQL; "
+        "add .order_by(...) or pass .limit(n, allow_unordered=True, reason='...')"
+    )
+
+
 def compile_select_body(
     writer: SqlWriter,
     sel: Select[object],
@@ -92,6 +177,7 @@ def compile_select_body(
 ) -> str:
     """Render a `Select` AST into canonical PostgreSQL SQL."""
     validate_row_lock(sel)
+    validate_unordered_limit(sel, exists_mode=exists_mode)
     allow_seq = allow_seq_scan_override or (sel.allow_seq_scan_reason is not None)
     unfiltered = sel.unfiltered_reason is not None
     if sel.includes:

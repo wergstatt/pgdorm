@@ -230,7 +230,9 @@ async def test_set_op_union_all_limit_must_not_probe_unexecuted_right_arm(dorm_d
     right_q = pgd.select(Guest).columns(Guest.email).where(Guest.peanut_points < 50)
     await _run_cov(
         dorm_db,
-        pgd.union_all(left_q, right_q).limit(1),
+        pgd.union_all(left_q, right_q).limit(
+            1, allow_unordered=True, reason="verify short-circuit UNION ALL without ORDER BY"
+        ),
         rows=[("ua1@savanna.org",)],
         hits=((_SOB, {"left_non_empty": True, "right_non_empty": False}),),
     )

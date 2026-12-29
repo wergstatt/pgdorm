@@ -130,7 +130,12 @@ def test_ctid_system_column_helper() -> None:
     assert ct.pg_type == "tid"
     assert ct.is_system is True
 
-    sub = pgd.select(Guest).columns(pgd.ctid(Guest)).where(Guest.peanut_points == 0).limit(100)
+    sub = (
+        pgd.select(Guest)
+        .columns(pgd.ctid(Guest))
+        .where(Guest.peanut_points == 0)
+        .limit(100, allow_unordered=True, reason="batched ctid delete chunk")
+    )
     del_q = pgd.compile(pgd.delete(Guest).where(pgd.in_subquery(pgd.ctid(Guest), sub)))
     assert "WHERE ctid IN (" in del_q.sql
     assert "SELECT guest.ctid" in del_q.sql

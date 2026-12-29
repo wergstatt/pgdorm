@@ -14,7 +14,7 @@ import pgdorm as pg
 
 async def run_tx(pool: pg.Pool, table: type[pg.Table]) -> list[object]:
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        handle = pipe.add(pg.select(table).limit(10))
+        handle = pipe.add(pg.select(table).limit(10, allow_unordered=True, reason="sample batch"))
     return handle.all()
 ```
 

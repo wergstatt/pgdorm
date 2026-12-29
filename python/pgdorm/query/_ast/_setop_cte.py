@@ -42,6 +42,7 @@ from pgdorm.query._clauses import (
     CycleClause,
     SearchClause,
     validate_into_model_cls,
+    validate_limit_args,
     validate_non_negative_bigint,
     validate_reason,
     validate_timeout_ms,
@@ -145,6 +146,7 @@ class SetOp(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     right: ReadQuery[object]
     order_by_specs: tuple[OrderSpec, ...] = ()
     limit_val: int | None = None
+    limit_unordered_reason: str | None = None
     offset_val: int | None = None
     offset_reason: str | None = None
     into_target: object | None = None
@@ -180,10 +182,17 @@ class SetOp(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
             ),
         )
 
-    def limit(self, count: int) -> SetOp[_T_co]:
-        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-            raise QueryBuildError(f"limit() requires a non-negative integer, got {count!r}")
-        return replace(self, limit_val=validate_non_negative_bigint(count, label="limit()"))
+    def limit(
+        self,
+        count: int,
+        *,
+        allow_unordered: bool = False,
+        reason: str | None = None,
+    ) -> SetOp[_T_co]:
+        lim, unordered_reason = validate_limit_args(
+            count, allow_unordered=allow_unordered, reason=reason
+        )
+        return replace(self, limit_val=lim, limit_unordered_reason=unordered_reason)
 
     def offset(self, count: int, *, reason: str | None = None) -> SetOp[_T_co]:
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:

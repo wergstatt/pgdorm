@@ -363,7 +363,7 @@ def test_nested_server_json_cte_with_cte_lateral_composite_on_and_aliases() -> N
         .distinct()
         .columns(Dormitory.city.alias("city"))
         .include(Room, alias="rooms", order_by=(Room.room_id.asc(),))
-        .limit(3)
+        .limit(3, allow_unordered=True, reason="verify distinct lateral without order_by")
         .into(_DormCityRooms)
     )
     assert "LIMIT $1" in pgd.compile(dist_no_ord).wrap_server_json(single=False).sql

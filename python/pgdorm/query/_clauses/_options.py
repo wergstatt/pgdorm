@@ -167,3 +167,24 @@ def validate_reason(reason: object, *, exc_type: type[Exception]) -> str:
     if not isinstance(reason, str) or not reason.strip():
         raise exc_type("requires a non-empty reason")
     return reason.strip()
+
+
+def validate_limit_args(
+    count: object,
+    *,
+    allow_unordered: bool = False,
+    reason: str | None = None,
+) -> tuple[int, str | None]:
+    """Validate `.limit(count, *, allow_unordered=False, reason=None)` arguments."""
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise QueryBuildError(f"limit() requires a non-negative integer, got {count!r}")
+    lim = validate_non_negative_bigint(count, label="limit()")
+    if not isinstance(allow_unordered, bool):
+        raise QueryBuildError(
+            f"limit(allow_unordered=...) must be a bool, got {type(allow_unordered).__name__}"
+        )
+    if allow_unordered:
+        return lim, validate_reason(reason, exc_type=QueryBuildError)
+    if reason is not None:
+        raise QueryBuildError("limit(reason=...) requires allow_unordered=True")
+    return lim, None

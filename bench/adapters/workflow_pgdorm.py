@@ -31,7 +31,7 @@ _PREP_WF_PRIOR = pgd.prepare(
     pgd.select(Booking)
     .columns(Booking.booking_id)
     .where(Booking.guest_id == pgd.param("gid", int))
-    .limit(10)
+    .limit(10, allow_unordered=True, reason="bounded count of up to 10 prior bookings")
 )
 _PREP_WF_BOOKING = pgd.prepare(
     lambda gid, ref, nights: (
@@ -113,7 +113,7 @@ class PgdormWorkflowMixin:
                     pgd.select(Booking)
                     .columns(Booking.booking_id)
                     .where(Booking.guest_id == guest_id)
-                    .limit(10)
+                    .limit(10, allow_unordered=True, reason="bounded count of up to 10 prior rows")
                 )
             guest = h_guest.one()
             floor, room_number = h_room.one()

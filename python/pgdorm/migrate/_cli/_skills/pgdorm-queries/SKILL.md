@@ -13,7 +13,7 @@ import pgdorm as pg
 
 
 async def fetch_active(pool: pg.Pool, table: type[pg.Table]) -> list[object]:
-    stmt = pg.select(table).limit(50)
+    stmt = pg.select(table).limit(50, allow_unordered=True, reason="arbitrary sample")
     return await pool.all(stmt)
 ```
 

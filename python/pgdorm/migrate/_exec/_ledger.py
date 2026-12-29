@@ -81,7 +81,9 @@ def _ledger_fingerprint() -> UUID:
 async def _read_layout_fingerprint(conn: Pool | ReadPool) -> UUID | None:
     try:
         row = await conn.one_or_none(
-            select(LedgerLayout).columns(LedgerLayout.fingerprint).limit(1)
+            select(LedgerLayout)
+            .columns(LedgerLayout.fingerprint)
+            .limit(1, allow_unordered=True, reason="single-row ledger layout metadata table")
         )
     except Exception as exc:
         if _is_missing_ledger_error(exc):
@@ -216,7 +218,7 @@ async def check_no_active_running(
                         MigrationRecord.target_schema == target_schema,
                         MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
                     )
-                    .limit(1)
+                    .limit(1, allow_unordered=True, reason="at most one active lease per schema")
                 )
                 h_applied = (
                     pipe.add(
@@ -293,7 +295,7 @@ async def _acquire_with_parent_check(
                     MigrationRecord.target_schema == eff_schema,
                     MigrationRecord.migration_status_type_id == MigrationStatusType.RUNNING,
                 )
-                .limit(1)
+                .limit(1, allow_unordered=True, reason="at most one active lease per schema")
             )
             h_latest = pipe.add(
                 select(MigrationRecord)

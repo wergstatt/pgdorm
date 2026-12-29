@@ -233,6 +233,15 @@ def compile_set_op_body(
         ob = ", ".join(writer.write_order_spec(o) for o in set_op.order_by_specs)
         lines.append(f"ORDER BY {ob}")
     if set_op.limit_val is not None:
+        if (
+            set_op.limit_val > 0
+            and not set_op.order_by_specs
+            and set_op.limit_unordered_reason is None
+        ):
+            raise QueryBuildError(
+                "LIMIT without ORDER BY produces non-deterministic row order in PostgreSQL; "
+                "add .order_by(...) or pass .limit(n, allow_unordered=True, reason='...')"
+            )
         lines.append(f"LIMIT {writer.bind_value(set_op.limit_val, 'int8')}")
     if set_op.offset_val is not None:
         lines.append(f"OFFSET {writer.bind_value(set_op.offset_val, 'int8')}")

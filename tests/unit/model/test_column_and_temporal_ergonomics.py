@@ -290,7 +290,12 @@ def test_extension_toolkit_custom_index_ops_and_registry_extensions() -> None:
     assert pgd.index_name(VectorDoc, VectorDoc.embedding, using=HNSW, where=VectorDoc.is_active)
     assert pgd.constraint_name(VectorDoc, check=VectorDoc.is_active)
 
-    sub_expr = pgd.subquery(pgd.select(VectorDoc).columns(VectorDoc.embedding).limit(1))
+    sub_expr = pgd.subquery(
+        pgd.select(VectorDoc)
+        .columns(VectorDoc.embedding)
+        .order_by(VectorDoc.vector_doc_id.asc())
+        .limit(1)
+    )
     q_op = pgd.compile(
         pgd.select(VectorDoc)
         .columns(

@@ -83,6 +83,7 @@ from pgdorm.query._clauses import (
     extract_row_model_field_specs,
     resolve_model_field_key,
     validate_into_model_cls,
+    validate_limit_args,
     validate_non_negative_bigint,
     validate_reason,
     validate_timeout_ms,
@@ -117,6 +118,7 @@ class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP04
     having_preds: tuple[ExprBase, ...] = ()
     order_by_specs: tuple[OrderSpec, ...] = ()
     limit_val: int | None = None
+    limit_unordered_reason: str | None = None
     offset_val: int | None = None
     offset_reason: str | None = None
     seek_spec: SeekSpec | None = None
@@ -358,10 +360,17 @@ class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP04
             raise QueryBuildError("order_by() requires at least one OrderSpec or Expr")
         return replace(self, order_by_specs=(*self.order_by_specs, *normalize_order_items(items)))
 
-    def limit(self, count: int) -> Self:
-        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-            raise QueryBuildError(f"limit() requires a non-negative integer, got {count!r}")
-        return replace(self, limit_val=validate_non_negative_bigint(count, label="limit()"))
+    def limit(
+        self,
+        count: int,
+        *,
+        allow_unordered: bool = False,
+        reason: str | None = None,
+    ) -> Self:
+        lim, unordered_reason = validate_limit_args(
+            count, allow_unordered=allow_unordered, reason=reason
+        )
+        return replace(self, limit_val=lim, limit_unordered_reason=unordered_reason)
 
     def offset(self, count: int, *, reason: str | None = None) -> Self:
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:

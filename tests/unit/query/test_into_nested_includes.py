@@ -568,6 +568,7 @@ def test_decorrelated_include_order_limit_distinct_cte_and_fallbacks() -> None:
         pgd.select(Charge)
         .columns(Charge.charge_id)
         .where(Charge.booking_id == Booking.booking_id)
+        .order_by(Charge.charge_id.asc())
         .limit(1),
         alias="top_c",
     )

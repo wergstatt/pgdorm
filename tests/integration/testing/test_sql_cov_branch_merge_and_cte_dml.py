@@ -157,7 +157,11 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
     )
 
     lat_room = pgd.lateral(
-        pgd.select(Room).columns(Room.dormitory_id, null_floor).limit(1), alias="room"
+        pgd.select(Room)
+        .columns(Room.dormitory_id, null_floor)
+        .order_by(Room.room_id.asc())
+        .limit(1),
+        alias="room",
     )
     await _run_cov(
         dorm_db,
@@ -193,7 +197,10 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
         ),
         rows=[("sh@savanna.org",)],
     )
-    lat_g = pgd.lateral(pgd.select(Guest).columns(Guest.guest_id).limit(1), alias="lat_g")
+    lat_g = pgd.lateral(
+        pgd.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc()).limit(1),
+        alias="lat_g",
+    )
     await _run_cov(
         dorm_db,
         pgd.select(Dormitory)

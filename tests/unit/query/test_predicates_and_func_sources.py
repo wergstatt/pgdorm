@@ -94,7 +94,13 @@ def test_bare_bool_column_predicates_across_all_query_positions() -> None:
     assert "EXISTS (" in c_tbl_join.sql
     assert "NOT EXISTS (" in c_tbl_join.sql
 
-    lat = pgd.lateral(pgd.select(GuestReview).columns(GuestReview.title).limit(1), alias="latest")
+    lat = pgd.lateral(
+        pgd.select(GuestReview)
+        .columns(GuestReview.title)
+        .order_by(GuestReview.guest_review_id.asc())
+        .limit(1),
+        alias="latest",
+    )
     c_lat = pgd.compile(
         pgd.select(Guest).columns(Guest.guest_id).join_lateral(lat, on=Guest.extra_peanuts)
     )
