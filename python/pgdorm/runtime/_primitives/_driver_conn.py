@@ -633,10 +633,18 @@ class PgConnection:
         stmts: list[WireStmt],
         cursors: list[_CursorProto],
         stmt_offset: int,
+        *,
+        report_stmt_index: bool = False,
     ) -> PgWireError | None:
         root_exc = _unwrap_pipeline_aborted(exc)
         err_idx = _find_failed_cursor_index(cursors)
-        err_info = build_stmt_wire_error(stmts, err_idx, root_exc, stmt_offset=stmt_offset)
+        err_info = build_stmt_wire_error(
+            stmts,
+            err_idx,
+            root_exc,
+            stmt_offset=stmt_offset,
+            report_stmt_index=report_stmt_index,
+        )
         self._handle_batch_err_cache(err_info.fields.sqlstate, err_info.sql)
         if not err_info.fields.sqlstate:
             self.poisoned = True
@@ -651,6 +659,7 @@ class PgConnection:
         *,
         on_flush: Callable[[BatchFlushSummary], None] | None = None,
         stmt_offset: int = 0,
+        report_stmt_index: bool = False,
     ) -> list[WireStmtResult]:
         """Execute 1..N statements in a single 1-RTT psycopg pipeline burst."""
         if not stmts:
@@ -680,7 +689,9 @@ class PgConnection:
             try:
                 await self._send_pipeline_burst(stmts, prepared_params, cursors, hits)
             except PsyError as exc:
-                err_info = self._handle_batch_psy_error(exc, stmts, cursors, stmt_offset)
+                err_info = self._handle_batch_psy_error(
+                    exc, stmts, cursors, stmt_offset, report_stmt_index=report_stmt_index
+                )
                 if err_info is None:
                     raise translate_wire_error(exc) from exc
             except asyncio.CancelledError:

@@ -113,6 +113,7 @@ class WireStmt:
     shape_hash: int | None = None
     cacheable: bool = True
     silent: bool = False
+    internal: bool = False
     requires_pg19: bool = False
     raw_json: bool = False
     client_json: bool = False
@@ -223,15 +224,16 @@ def build_stmt_wire_error(
     exc: _PsyErrorProto,
     *,
     stmt_offset: int,
+    report_stmt_index: bool = False,
 ) -> PgWireError:
     fields = pg_error_fields_from_diagnostic(exc.diag, fallback_message=str(exc))
     clamped = err_idx if err_idx < len(stmts) else max(0, len(stmts) - 1)
     err_stmt = stmts[clamped]
-    if err_stmt.silent or err_stmt.sql.strip().upper() == "COMMIT":
+    if not report_stmt_index or err_stmt.silent or err_stmt.internal:
         adj_idx: int | None = None
     else:
-        non_silent_idx = sum(1 for s in stmts[:clamped] if not s.silent)
-        adj_idx = max(0, non_silent_idx - stmt_offset)
+        user_pos = sum(1 for s in stmts[:clamped] if not s.silent and not s.internal)
+        adj_idx = max(0, user_pos - stmt_offset)
     return PgWireError(fields, stmt_index=adj_idx, sql=err_stmt.sql, op_tag=err_stmt.op_tag)
 
 

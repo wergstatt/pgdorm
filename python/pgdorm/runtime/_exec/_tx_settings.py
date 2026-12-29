@@ -185,6 +185,7 @@ def prepare_scoped_tx_options(
         isolation=base.isolation,
         read_only=eff_ro,
         deferrable=base.deferrable,
+        defer=base.defer,
         local_settings=_ScopedSettingsView(entries=tuple(merged_map.items())),
         max_savepoints=base.max_savepoints,
         timeout=base.timeout,

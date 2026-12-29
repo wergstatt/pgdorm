@@ -1,7 +1,7 @@
 """Frozen runtime option, telemetry, pool stats, and doctor report dataclasses."""
 
 import math
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -10,13 +10,24 @@ from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.enums import CheckStatus, IsolationLevel, PoolMode
-from pgdorm.model import FrozenRegistry, JsonValue, Registry, Role, Table
+from pgdorm.model import (
+    ColBase,
+    FrozenRegistry,
+    JsonValue,
+    QueryBuildError,
+    Registry,
+    Role,
+    Table,
+    TableInfo,
+    quote_ident,
+)
 from pgdorm.runtime._primitives._wire_types import ExecutedStmtInfo
 
 type PgKeyValue = int | str | UUID | date | datetime | Decimal | bytes
 type AdvisoryLockKey = int | str | tuple[int, int]
 type SettingValue = str | int | float | bool | UUID | Decimal | Enum
 type DurationArg = float | Decimal | timedelta
+type DeferConstraintTarget = ColBase | tuple[ColBase, ...]
 type PasswordProvider = str | Callable[[], str | Awaitable[str]]
 type AfterConnectHook = Callable[
     [Any],  # typing-boundary: Connection lives in _exec above _primitives
@@ -159,11 +170,59 @@ class PoolConfig:
         return " ".join(f"-c {guc}={val}" for guc, val in pairs)
 
 
+def _resolve_one_defer_target(item: object) -> str:
+    if isinstance(item, ColBase):
+        cols: tuple[ColBase, ...] = (item,)
+    elif isinstance(item, tuple) and item and all(isinstance(c, ColBase) for c in item):
+        cols = item
+    else:
+        raise TypeError(
+            f"TxOptions(defer=...) items must be a Table column or tuple of columns, got {item!r}"
+        )
+    owner = cols[0].owner
+    if owner is None or any(c.owner is not owner for c in cols):
+        raise QueryBuildError(
+            "TxOptions(defer=...): composite foreign key columns must belong to the same table"
+        )
+    meta = TableInfo.of(owner)
+    col_names = tuple(c.name for c in cols)
+    fk = next((f for f in meta.resolved_fks if f.columns == col_names), None)
+    if fk is None:
+        raise QueryBuildError(
+            f"TxOptions(defer=...): column(s) {col_names!r} on {owner.__name__} "
+            "do not declare a foreign key constraint"
+        )
+    if not fk.deferrable or fk.name is None:
+        raise QueryBuildError(
+            f"TxOptions(defer=...): foreign key {fk.name!r} on {owner.__name__} is not "
+            "deferrable; declare defer=DeferMode.IMMEDIATE or DeferMode.DEFERRED on pgd.fk()"
+        )
+    fk_name = fk.name
+    return (
+        f"{quote_ident(meta.schema)}.{quote_ident(fk_name)}"
+        if meta.schema
+        else quote_ident(fk_name)
+    )
+
+
+def resolve_deferred_fk_constraints(defer: Sequence[DeferConstraintTarget]) -> tuple[str, ...]:
+    """Validate and resolve `TxOptions.defer` FK column targets to qualified PG constraint names."""
+    if isinstance(defer, (str, bytes)) or not isinstance(defer, Sequence):
+        raise TypeError(
+            f"TxOptions(defer=...) expects a sequence of FK columns, got {type(defer).__name__}"
+        )
+    seen: dict[str, None] = {}
+    for item in defer:
+        seen.setdefault(_resolve_one_defer_target(item), None)
+    return tuple(seen)
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TxOptions:
     isolation: IsolationLevel | None = None
     read_only: bool | None = None
     deferrable: bool = False
+    defer: Sequence[DeferConstraintTarget] = ()
     local_settings: LocalSettings | None = None
     role: Role | None = None
     max_savepoints: int = 64
@@ -182,6 +241,10 @@ class TxOptions:
             raise ValueError(
                 "deferrable=True requires isolation=IsolationLevel.SERIALIZABLE and read_only=True"
             )
+        if self.defer:
+            resolve_deferred_fk_constraints(self.defer)
+            if not isinstance(self.defer, tuple):
+                object.__setattr__(self, "defer", tuple(self.defer))
         for field_name, val in (
             ("statement_timeout", self.statement_timeout),
             ("lock_timeout", self.lock_timeout),

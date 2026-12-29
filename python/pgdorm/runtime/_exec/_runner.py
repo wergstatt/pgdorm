@@ -196,7 +196,9 @@ class _DirectRunner:
         op_wires, op_indices, _ = expand_pipeline_ops(ops)
         offset = len(prefix)
         batch = [*prefix, *op_wires, *([COMMIT_WIRE_STMT] if commit else ())]
-        results = await conn.execute_batch(batch, on_flush=engine.record_flush, stmt_offset=offset)
+        results = await conn.execute_batch(
+            batch, on_flush=engine.record_flush, stmt_offset=0, report_stmt_index=True
+        )
         return [results[offset + idx] for idx in op_indices]
 
     async def run_pipeline_standalone(
@@ -214,7 +216,7 @@ class _DirectRunner:
 
         async def _exec(conn: PgConnection) -> list[WireStmtResult]:
             results = await conn.execute_batch(
-                batch, on_flush=engine.record_flush, stmt_offset=offset
+                batch, on_flush=engine.record_flush, stmt_offset=0, report_stmt_index=True
             )
             if standalone_temps:
                 conn.initialized_temps.update(standalone_temps)

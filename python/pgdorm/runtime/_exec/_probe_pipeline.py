@@ -87,7 +87,10 @@ async def _run_single_probed_op(
     if stmt is None or compiled is None or compiled.op_tag == "ddl":
         return (
             await conn.execute_batch(
-                [wire], on_flush=flushes.append, stmt_offset=-(stmt_offset + idx)
+                [wire],
+                on_flush=flushes.append,
+                stmt_offset=-(stmt_offset + idx),
+                report_stmt_index=True,
             )
         )[0]
     safe_fns = await lookup_safe_functions(conn, engine, compiled, in_tx=True)
@@ -106,6 +109,7 @@ async def _run_single_probed_op(
                 main_batch,
                 on_flush=flushes.append,
                 stmt_offset=-(stmt_offset + idx),
+                report_stmt_index=True,
             )
         )[main_idx]
     except BaseException as exc:

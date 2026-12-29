@@ -81,7 +81,7 @@ def _handle_stream_psy_error(
     stmt: WireStmt,
     exc: Exception,
     *,
-    stmt_index: int,
+    stmt_index: int | None,
     err_holder: list[PgWireError],
 ) -> None:
     from psycopg import Error as PsyError  # noqa: PLC0415
@@ -223,7 +223,7 @@ async def stream_query_batches(
         if suf:
             await conn.execute_batch(suf)
     except PsyError as exc:
-        _handle_stream_psy_error(conn, stmt, exc, stmt_index=len(pre), err_holder=err_holder)
+        _handle_stream_psy_error(conn, stmt, exc, stmt_index=None, err_holder=err_holder)
     except GeneratorExit:
         await _cleanup_early_stream_exit(conn, suf, keep_conn_alive=keep_conn_alive)
         raise

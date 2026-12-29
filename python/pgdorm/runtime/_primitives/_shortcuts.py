@@ -20,6 +20,7 @@ from pgdorm.model import (
     SchemaLintError,
     SlotBinder,
     Table,
+    TableInfo,
     TypeTable,
     and_,
     func,
@@ -301,8 +302,10 @@ def build_insert_many_stmt(
     return ret.tag(tag) if tag is not None else ret
 
 
-def _pk_predicates_for_instance(instance: Table, verb: str) -> list[BoolPredicate]:
-    tbl = type(instance)
+def _pk_predicates_for_instance(
+    instance: Table, verb: str, *, target_tbl: type[Table] | None = None
+) -> list[BoolPredicate]:
+    tbl = target_tbl or type(instance)
     meta = tbl.__pg_meta__
     if not meta.pk_order:
         raise QueryBuildError(f"{verb}(): table {tbl.__name__} has no primary key")
@@ -311,7 +314,8 @@ def _pk_predicates_for_instance(instance: Table, verb: str) -> list[BoolPredicat
         val = getattr(instance, col_name, None)
         if val is None:
             raise QueryBuildError(
-                f"{verb}(): instance of {tbl.__name__} has unset primary key {col_name!r}"
+                f"{verb}(): instance of {type(instance).__name__} "
+                f"has unset primary key {col_name!r}"
             )
         preds.append(meta.columns[col_name] == val)
     return preds
@@ -383,11 +387,11 @@ def _key_exists_stmt(tbl: type[Table], key_preds: Sequence[BoolPredicate]) -> Se
 
 
 def _resolve_instance_write_preds(
-    target: Table, *, verb: str, action: str
+    target: Table, *, verb: str, action: str, target_tbl: type[Table] | None = None
 ) -> tuple[list[BoolPredicate], str | None]:
-    tbl = type(target)
+    tbl = target_tbl or type(target)
     cur_ver = _optimistic_lock_version(target, verb=verb)
-    preds = _pk_predicates_for_instance(target, verb)
+    preds = _pk_predicates_for_instance(target, verb, target_tbl=tbl)
     if cur_ver is None:
         return preds, None
     preds.append(xmin(tbl) == cur_ver)
@@ -434,13 +438,14 @@ def build_update_plan(
             raise QueryBuildError(
                 "update(instance, patch) uses the instance's hydrated xmin; do not pass version="
             )
-        if type(target) is not tbl:
+        target_cls = type(target)
+        if target_cls is not tbl and TableInfo.of(target_cls).sti_root is not tbl:
             raise QueryBuildError(
-                f"update() table mismatch: instance is {type(target).__name__}, "
+                f"update() table mismatch: instance is {target_cls.__name__}, "
                 f"patch targets {tbl.__name__}"
             )
         preds, conflict_msg = _resolve_instance_write_preds(
-            target, verb="update", action="updating"
+            target, verb="update", action="updating", target_tbl=tbl
         )
     else:
         key_preds = _update_key_preds(tbl, target, by)

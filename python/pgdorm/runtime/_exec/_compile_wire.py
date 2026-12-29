@@ -19,18 +19,21 @@ from pgdorm.runtime._primitives import (
     WireStmt,
     WireStmtResult,
     reraise_wire_error,
+    resolve_deferred_fk_constraints,
     resolve_param_oids,
 )
 
-BEGIN_WIRE_STMT = WireStmt(sql="BEGIN")
-BEGIN_SILENT_WIRE_STMT = WireStmt(sql="BEGIN", cacheable=False, silent=True)
-BEGIN_RO_WIRE_STMT = WireStmt(sql="BEGIN READ ONLY")
-BEGIN_RO_SILENT_WIRE_STMT = WireStmt(sql="BEGIN READ ONLY", cacheable=False, silent=True)
-COMMIT_WIRE_STMT = WireStmt(sql="COMMIT")
-COMMIT_SILENT_WIRE_STMT = WireStmt(sql="COMMIT", cacheable=False, silent=True)
-ROLLBACK_WIRE_STMT = WireStmt(sql="ROLLBACK", cacheable=False)
-ROLLBACK_SILENT_WIRE_STMT = WireStmt(sql="ROLLBACK", cacheable=False, silent=True)
-ROLLBACK_EXPLAIN_WIRE_STMT = WireStmt(sql="ROLLBACK")
+BEGIN_WIRE_STMT = WireStmt(sql="BEGIN", internal=True)
+BEGIN_SILENT_WIRE_STMT = WireStmt(sql="BEGIN", cacheable=False, silent=True, internal=True)
+BEGIN_RO_WIRE_STMT = WireStmt(sql="BEGIN READ ONLY", internal=True)
+BEGIN_RO_SILENT_WIRE_STMT = WireStmt(
+    sql="BEGIN READ ONLY", cacheable=False, silent=True, internal=True
+)
+COMMIT_WIRE_STMT = WireStmt(sql="COMMIT", internal=True)
+COMMIT_SILENT_WIRE_STMT = WireStmt(sql="COMMIT", cacheable=False, silent=True, internal=True)
+ROLLBACK_WIRE_STMT = WireStmt(sql="ROLLBACK", cacheable=False, internal=True)
+ROLLBACK_SILENT_WIRE_STMT = WireStmt(sql="ROLLBACK", cacheable=False, silent=True, internal=True)
+ROLLBACK_EXPLAIN_WIRE_STMT = WireStmt(sql="ROLLBACK", internal=True)
 
 STALE_PLAN_MAX_RETRIES = 2
 
@@ -73,6 +76,7 @@ def make_set_config_stmt(name: str, value: str, *, silent: bool = False) -> Wire
         result_binary=True,
         cacheable=not silent,
         silent=silent,
+        internal=True,
     )
 
 
@@ -91,6 +95,19 @@ def make_set_configs_stmt(
             result_binary=True,
             cacheable=not silent,
             silent=silent,
+            internal=True,
+        )
+    ]
+
+
+def make_set_constraints_stmt(constraint_names: Sequence[str]) -> list[WireStmt]:
+    if not constraint_names:
+        return []
+    return [
+        WireStmt(
+            sql=f"SET CONSTRAINTS {', '.join(constraint_names)} DEFERRED",
+            cacheable=False,
+            internal=True,
         )
     ]
 
@@ -111,6 +128,7 @@ def _begin_wire_stmt(
         sql=build_begin_sql(isolation=isolation, read_only=read_only, deferrable=deferrable),
         cacheable=not silent,
         silent=silent,
+        internal=True,
     )
 
 
@@ -219,7 +237,15 @@ class TxEnvelope:
             deferrable=options.deferrable,
         )
         pairs = _collect_env_pairs(engine, local_settings=local_settings, pool_mode=pool_mode)
-        return cls(prefix=(begin, *make_set_configs_stmt(pairs)), suffix=(COMMIT_WIRE_STMT,))
+        defer_stmts = (
+            make_set_constraints_stmt(resolve_deferred_fk_constraints(options.defer))
+            if options.defer
+            else []
+        )
+        return cls(
+            prefix=(begin, *make_set_configs_stmt(pairs), *defer_stmts),
+            suffix=(COMMIT_WIRE_STMT,),
+        )
 
     @classmethod
     def for_explain(

@@ -90,6 +90,9 @@ from pgdorm.runtime._primitives._listen import validate_channel_name as validate
 from pgdorm.runtime._primitives._options import MISSING_ARG as MISSING_ARG
 from pgdorm.runtime._primitives._options import AdvisoryLockKey as AdvisoryLockKey
 from pgdorm.runtime._primitives._options import AfterConnectHook as AfterConnectHook
+from pgdorm.runtime._primitives._options import (
+    DeferConstraintTarget as DeferConstraintTarget,
+)
 from pgdorm.runtime._primitives._options import DoctorCheck as DoctorCheck
 from pgdorm.runtime._primitives._options import DoctorReport as DoctorReport
 from pgdorm.runtime._primitives._options import DualPoolStats as DualPoolStats
@@ -111,6 +114,9 @@ from pgdorm.runtime._primitives._options import duration_to_seconds as duration_
 from pgdorm.runtime._primitives._options import engine_version as engine_version
 from pgdorm.runtime._primitives._options import format_timeout_ms as format_timeout_ms
 from pgdorm.runtime._primitives._options import min_postgres_version as min_postgres_version
+from pgdorm.runtime._primitives._options import (
+    resolve_deferred_fk_constraints as resolve_deferred_fk_constraints,
+)
 from pgdorm.runtime._primitives._options import validate_duration as validate_duration
 from pgdorm.runtime._primitives._options import validate_positive_int as validate_positive_int
 from pgdorm.runtime._primitives._partition_verify import (
