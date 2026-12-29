@@ -15,13 +15,16 @@ from pgdorm.model import (
 from pgdorm.query._ast._into_bindings import (
     SourceBinding,
     assign_include_col_indices,
+    check_unused_explicit_and_includes,
     compute_source_bindings,
+    index_explicit_columns,
     is_collection_of_model,
     is_nested_model_ann,
     is_pure_container_dto,
     is_scalar_col_field,
     resolve_explicit_columns_into,
     resolve_explicit_columns_with_includes,
+    resolve_scalar_explicit_slot,
     table_col_map,
 )
 from pgdorm.query._ast._joins import (
@@ -529,6 +532,77 @@ def _build_include_slot(
     )
 
 
+def _resolve_explicit_with_nested_into(
+    model_cls: type[object],
+    bindings: Sequence[SourceBinding],
+    includes: Sequence[IncludeSpec],
+    explicit_columns: tuple[object, ...],
+    outer_aliases: set[str],
+) -> tuple[object, tuple[object, ...], tuple[tuple[IncludeSpec, NestedIncludeSlot], ...]]:
+    proj_map = index_explicit_columns(explicit_columns)
+    inc_aliases = {inc.alias for inc in includes}
+    for name in proj_map:
+        if name in inc_aliases:
+            raise QueryBuildError(f"Name '{name}' collides between .columns(...) and .include(...)")
+    proj_cols: list[object] = []
+    scalars: list[NestedScalarSlot] = []
+    children: list[tuple[str, NestedIntoPlan]] = []
+    inc_slots: list[NestedIncludeSlot] = []
+    inc_pairs: list[tuple[IncludeSpec, NestedIncludeSlot]] = []
+    used_proj: set[str] = set()
+    used_inc: set[str] = set()
+    field_order: list[str] = []
+    primary_opt = bindings[0] if bindings else None
+    for fspec in extract_row_model_field_specs(model_cls):
+        is_coll, elem_cls, as_tuple = is_collection_of_model(fspec.annotation)
+        if is_coll and elem_cls is not None:
+            inc = _match_include(fspec.candidates, elem_cls, includes)
+            if inc is None:
+                raise QueryBuildError(
+                    f"Field '{fspec.primary_key}' on {model_cls.__name__} "
+                    "does not match any .include(...)"
+                )
+            slot = _build_include_slot(fspec.py_name, elem_cls, inc, as_tuple=as_tuple)
+            _check_include_proj_conflict(inc_pairs, inc, slot)
+            inc_slots.append(slot)
+            inc_pairs.append((inc, slot))
+            used_inc.add(inc.alias)
+            field_order.append(fspec.py_name)
+            continue
+        if (
+            resolve_model_field_key(fspec, proj_map) is None
+            and is_nested_model_ann(fspec.annotation)
+            and not is_scalar_col_field(fspec, fspec.annotation, primary_opt, bindings)
+        ):
+            child_plan = _resolve_nested_child_field(
+                fspec, model_cls.__name__, bindings, proj_cols, inc_pairs
+            )
+            children.append((fspec.py_name, child_plan))
+            field_order.append(fspec.py_name)
+            continue
+        col_idx = len(proj_cols)
+        sc_slot = resolve_scalar_explicit_slot(
+            model_cls, fspec, proj_map, outer_aliases, col_index_override=col_idx
+        )
+        proj_cols.append(proj_map[sc_slot.field_name][1])
+        scalars.append(sc_slot)
+        used_proj.add(sc_slot.field_name)
+        field_order.append(sc_slot.field_name)
+    check_unused_explicit_and_includes(model_cls, proj_map, includes, used_proj, used_inc)
+    plan = NestedIntoPlan(
+        model_cls=model_cls,
+        is_table=False,
+        optional=False,
+        presence_indices=tuple(s.col_index for s in scalars),
+        scalars=tuple(scalars),
+        children=tuple(children),
+        includes=tuple(inc_slots),
+        field_order=tuple(field_order),
+    )
+    plan, indexed = assign_include_col_indices(plan, inc_pairs, len(proj_cols))
+    return wrap_nested_into_target(plan), tuple(proj_cols), indexed
+
+
 def resolve_select_into(
     model_cls_obj: object,
     root: object,
@@ -542,13 +616,24 @@ def resolve_select_into(
     """Resolve `.into(RowModel)` for a `Select`, returning `(target, proj_cols, include_slots)`."""
     model_cls = validate_into_model_cls(model_cls_obj)
     bindings, outer_aliases = compute_source_bindings(root, joins, laterals, asofs, knns)
-    if explicit_columns and not includes:
-        return (
-            resolve_explicit_columns_into(model_cls, explicit_columns, outer_aliases),
-            explicit_columns,
-            (),
-        )
-    if explicit_columns and includes:
+    field_specs = extract_row_model_field_specs(model_cls)
+    primary_opt = bindings[0] if bindings else None
+    has_nested_tables = any(
+        is_nested_model_ann(fs.annotation)
+        and not is_scalar_col_field(fs, fs.annotation, primary_opt, bindings)
+        for fs in field_specs
+    )
+    if explicit_columns:
+        if has_nested_tables and bindings:
+            return _resolve_explicit_with_nested_into(
+                model_cls, bindings, includes, explicit_columns, outer_aliases
+            )
+        if not includes:
+            return (
+                resolve_explicit_columns_into(model_cls, explicit_columns, outer_aliases),
+                explicit_columns,
+                (),
+            )
         return resolve_explicit_columns_with_includes(
             model_cls,
             explicit_columns,
@@ -558,7 +643,6 @@ def resolve_select_into(
             match_inc_fn=_match_include,
             build_slot_fn=_build_include_slot,
         )
-    field_specs = extract_row_model_field_specs(model_cls)
     if not bindings and isinstance(root, (Cte, WriteCte, RecursiveCte, CteRef)) and not includes:
         keys = tuple(
             resolve_model_field_key(fs, root._projected_cols) or fs.primary_key
@@ -567,14 +651,8 @@ def resolve_select_into(
         cte_cols = tuple(root.col(k) for k in keys)
         col_map: dict[str, ColBase | None] = {k: root._projected_col_defs.get(k) for k in keys}
         return wrap_flat_into_target(model_cls, col_map), cte_cols, ()
-    primary_opt = bindings[0] if bindings else None
-    has_nested = any(
-        (
-            is_nested_model_ann(fs.annotation)
-            and not is_scalar_col_field(fs, fs.annotation, primary_opt, bindings)
-        )
-        or is_collection_of_model(fs.annotation)[0]
-        for fs in field_specs
+    has_nested = has_nested_tables or any(
+        is_collection_of_model(fs.annotation)[0] for fs in field_specs
     )
     if not has_nested and not includes and len(bindings) == 1:
         root_b = bindings[0]

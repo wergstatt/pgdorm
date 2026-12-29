@@ -280,11 +280,15 @@ def resolve_explicit_columns_into(
             by_name[name] = item
     col_map: dict[str, ColBase | None] = {}
     for fspec in field_specs:
-        key = resolve_model_field_key(fspec, by_name) or fspec.primary_key
-        proj = by_name.get(key)
+        key = resolve_model_field_key(fspec, by_name)
+        if key is None:
+            raise QueryBuildError(
+                f"Field '{fspec.primary_key}' on {model_cls.__name__} "
+                "does not match any projected column"
+            )
+        proj = by_name[key]
         if (
-            proj is not None
-            and outer_aliases
+            outer_aliases
             and not is_optional_annotation(fspec.annotation)
             and _expr_references_outer(proj, outer_aliases)
             and not _expr_is_guaranteed_non_null(proj, outer_aliases)
@@ -297,13 +301,13 @@ def resolve_explicit_columns_into(
     return wrap_flat_into_target(model_cls, col_map)
 
 
-def _index_explicit_columns(columns: Sequence[object]) -> dict[str, tuple[int, object]]:
+def index_explicit_columns(columns: Sequence[object]) -> dict[str, tuple[int, object]]:
     by_name: dict[str, tuple[int, object]] = {}
     for idx, item in enumerate(columns):
         name = _projected_name(item)
         if not name:
             raise QueryBuildError(
-                "Expression in .columns(...) with .include(...).into(...) requires .alias(...)"
+                "Expression in .columns(...) with .into(...) requires .alias(...)"
             )
         if name in by_name:
             raise QueryBuildError(f"Duplicate projected column name '{name}' in .columns(...)")
@@ -311,11 +315,16 @@ def _index_explicit_columns(columns: Sequence[object]) -> dict[str, tuple[int, o
     return by_name
 
 
-def _resolve_scalar_explicit_slot(
+_index_explicit_columns = index_explicit_columns
+
+
+def resolve_scalar_explicit_slot(
     model_cls: type[object],
     fspec: RowModelField,
     proj_map: dict[str, tuple[int, object]],
     outer_aliases: set[str],
+    *,
+    col_index_override: int | None = None,
 ) -> NestedScalarSlot:
     key = resolve_model_field_key(fspec, proj_map)
     if key is None:
@@ -336,10 +345,17 @@ def _resolve_scalar_explicit_slot(
         )
     col = item_source_col(item)
     post = resolve_field_post(col, fspec.annotation, label=f"{model_cls.__name__}.{key}")
-    return NestedScalarSlot(field_name=key, col_index=idx, post=post)
+    return NestedScalarSlot(
+        field_name=key,
+        col_index=idx if col_index_override is None else col_index_override,
+        post=post,
+    )
 
 
-def _check_unused_explicit_and_includes(
+_resolve_scalar_explicit_slot = resolve_scalar_explicit_slot
+
+
+def check_unused_explicit_and_includes(
     model_cls: type[object],
     proj_map: dict[str, tuple[int, object]],
     includes: Sequence[IncludeSpec],
@@ -356,6 +372,9 @@ def _check_unused_explicit_and_includes(
         raise QueryBuildError(
             f"Select.include(...) alias(es) {unused_inc!r} are not mapped on {model_cls.__name__}"
         )
+
+
+_check_unused_explicit_and_includes = check_unused_explicit_and_includes
 
 
 class _BuildIncludeSlotFn(Protocol):

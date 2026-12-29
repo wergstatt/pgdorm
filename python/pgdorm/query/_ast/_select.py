@@ -382,6 +382,14 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
     def columns(self, *cols: object) -> Select[Any]:  # typing-boundary: dynamic projection tuple
         if not cols:
             raise QueryBuildError("Select.columns() requires at least one column or expression")
+        for c in cols:
+            if is_concrete_table(c):
+                raise QueryBuildError(
+                    f"Select.columns() expects column or expression arguments, got table {c!r}; "
+                    "to combine whole rows with computed columns, pass only the computed "
+                    "expression(s) in .columns(...) and declare the table field(s) on your "
+                    ".into(Model) class"
+                )
         return replace(self, explicit_columns=tuple(cols), into_target=None)
 
     def select_except(
