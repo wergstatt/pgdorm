@@ -180,3 +180,49 @@ async def test_none_operand_sibling_pg_type_in_coalesce_nullif_greatest_least_ca
         ("Ada", 10, date(2026, 4, 1), 10, None, 10, 5, 10, 10),
         ("Grace", 0, fallback_day, 0, None, 5, 0, None, None),
     ]
+
+
+async def test_fn_round_lower_upper_ntile_nth_value_live(dorm_db: TestDB) -> None:
+    await make_factory(Guest).create_many(
+        dorm_db,
+        [
+            {"first_name": "Ada", "peanut_points": 10},
+            {"first_name": "Grace", "peanut_points": 20},
+            {"first_name": "Maya", "peanut_points": 30},
+            {"first_name": "Oskar", "peanut_points": 40},
+        ],
+    )
+    full_frame = pgd.fn.rows_between(
+        pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
+        pgd.enums.FrameBoundKind.UNBOUNDED_FOLLOWING,
+    )
+    price = pgd.lit(Decimal("12.345"))
+    ratio = pgd.lit(2.7)
+    rows = await dorm_db.all(
+        pgd.select(Guest)
+        .columns(
+            pgd.fn.lower(Guest.first_name),
+            pgd.fn.upper(Guest.first_name),
+            pgd.fn.round(price, 2),
+            pgd.fn.round(price),
+            pgd.fn.round(ratio),
+            pgd.fn.round(Guest.peanut_points, 0),
+            pgd.fn.ntile(2).over(order_by=Guest.peanut_points.asc()),
+            pgd.fn.nth_value(Guest.first_name, 2).over(
+                order_by=Guest.peanut_points.asc(), frame=full_frame
+            ),
+        )
+        .order_by(Guest.peanut_points.asc())
+    )
+    assert rows == [
+        ("ada", "ADA", Decimal("12.35"), Decimal(12), 3.0, Decimal(10), 1, "Grace"),
+        ("grace", "GRACE", Decimal("12.35"), Decimal(12), 3.0, Decimal(20), 1, "Grace"),
+        ("maya", "MAYA", Decimal("12.35"), Decimal(12), 3.0, Decimal(30), 2, "Grace"),
+        ("oskar", "OSKAR", Decimal("12.35"), Decimal(12), 3.0, Decimal(40), 2, "Grace"),
+    ]
+    assert type(rows[0][2]) is Decimal
+    assert type(rows[0][4]) is float
+    assert type(rows[0][6]) is int
+
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"cast to numeric"):
+        pgd.fn.round(pgd.lit(3.14159), 2)  # ty: ignore[no-matching-overload]

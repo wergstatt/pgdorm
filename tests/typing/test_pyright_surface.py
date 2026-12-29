@@ -471,6 +471,13 @@ async def check_end_to_end_table_to_endpoint(
     assert_type(await rb.delete(org_new), bool)
 
     # 7. Array subscripting, ctid, aggregate default=, tx.set_local(), and Describe typing
+    assert_type(pgd.fn.round(Organization.balance, 2), pgd.Expr[Decimal])
+    assert_type(pgd.fn.round(Organization.balance), pgd.Expr[Decimal])
+    assert_type(pgd.fn.round(Member.score), pgd.Expr[float])
+    assert_type(pgd.fn.lower(Member.display_name), pgd.Expr[str])
+    assert_type(pgd.fn.upper(Member.display_name), pgd.Expr[str])
+    assert_type(pgd.fn.ntile(4), pgd.Expr[int])
+    assert_type(pgd.fn.nth_value(Member.display_name, 2), pgd.Expr[str | None])
     q_extra = pgd.select(Member).columns(
         pgd.ctid(Member),
         pgd.fn.array_agg(Member.display_name, default=[]),

@@ -369,6 +369,91 @@ def cume_dist() -> Expr[float]:
     return Expr(FuncNode(name="cume_dist", is_window=True), pg_type="float8")
 
 
+def ntile(buckets: int | Expr[int] | ParamRef[int]) -> Expr[int]:
+    """SQL `ntile(n)` window function (`n` bound as `int4`)."""
+    return Expr(
+        FuncNode(name="ntile", args=(_to_node(buckets, pg_type="int4"),), is_window=True),
+        pg_type="int4",
+    )
+
+
+def nth_value[T](expr: Expr[T], n: int | Expr[int] | ParamRef[int]) -> Expr[T | None]:
+    """SQL `nth_value(expr, n)` window function (`n` bound as `int4`)."""
+    return Expr(
+        FuncNode(
+            name="nth_value",
+            args=(expr.node, _to_node(n, pg_type="int4")),
+            is_window=True,
+        ),
+        pg_type=_expr_pg_type(expr),
+    )
+
+
+@overload
+def lower(expr: Expr[str]) -> Expr[str]: ...
+@overload
+def lower(expr: Expr[str | None]) -> Expr[str | None]: ...
+def lower(expr: ExprBase) -> Expr[str] | Expr[str | None]:
+    """SQL `lower(text)` string normalization function."""
+    return Expr(FuncNode(name="lower", args=(expr.node,)), pg_type="text")
+
+
+@overload
+def upper(expr: Expr[str]) -> Expr[str]: ...
+@overload
+def upper(expr: Expr[str | None]) -> Expr[str | None]: ...
+def upper(expr: ExprBase) -> Expr[str] | Expr[str | None]:
+    """SQL `upper(text)` string normalization function."""
+    return Expr(FuncNode(name="upper", args=(expr.node,)), pg_type="text")
+
+
+_FLOAT_PG_TYPES = frozenset({"float4", "real", "float8", "double precision"})
+
+
+@overload
+def round(
+    expr: Expr[Decimal],
+    digits: int | Expr[int] | ParamRef[int] | None = None,
+) -> Expr[Decimal]: ...
+@overload
+def round(
+    expr: Expr[Decimal | None],
+    digits: int | Expr[int] | ParamRef[int] | None = None,
+) -> Expr[Decimal | None]: ...
+@overload
+def round(
+    expr: Expr[int],
+    digits: int | Expr[int] | ParamRef[int] | None = None,
+) -> Expr[Decimal]: ...
+@overload
+def round(
+    expr: Expr[int | None],
+    digits: int | Expr[int] | ParamRef[int] | None = None,
+) -> Expr[Decimal | None]: ...
+@overload
+def round(expr: Expr[float], digits: None = None) -> Expr[float]: ...
+@overload
+def round(expr: Expr[float | None], digits: None = None) -> Expr[float | None]: ...
+def round(
+    expr: ExprBase,
+    digits: int | Expr[int] | ParamRef[int] | None = None,
+) -> Expr[Decimal] | Expr[Decimal | None] | Expr[float] | Expr[float | None]:
+    """SQL `round(x [, digits])` rounding function (`digits` bound as `int4`)."""
+    op_t = _expr_pg_type(expr)
+    if digits is not None:
+        if op_t in _FLOAT_PG_TYPES:
+            raise QueryBuildError(
+                "PostgreSQL has no round(float8, integer); cast to numeric first with "
+                "expr.cast('numeric', returns=Decimal)"
+            )
+        args: tuple[ExprNode, ...] = (expr.node, _to_node(digits, pg_type="int4"))
+        res_t = "numeric"
+    else:
+        args = (expr.node,)
+        res_t = "float8" if op_t in _FLOAT_PG_TYPES else "numeric"
+    return Expr(FuncNode(name="round", args=args), pg_type=res_t)
+
+
 def _lag_or_lead[T](
     fn_name: str,
     expr: Expr[T],
