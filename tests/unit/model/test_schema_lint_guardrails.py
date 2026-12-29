@@ -1,0 +1,77 @@
+"""Unit tests for Table namespace, mixin, identifier-length, and uniqueness lint guardrails."""
+
+import pytest
+
+import pgdorm as pgd
+from pgdorm.errors import SchemaLintError
+
+pytestmark = pytest.mark.unit
+
+
+def test_forbidden_sqlalchemy_and_django_attributes_rejected() -> None:
+    with pytest.raises(SchemaLintError, match=r"`__tablename__`.*snake_case"):
+
+        class WithTablename(pgd.Table, schema="app"):
+            __tablename__ = "notes"
+            with_tablename_id: pgd.Col[int] = pgd.pk()
+
+    with pytest.raises(SchemaLintError, match=r"`__table_args__`.*__constraints__"):
+
+        class WithTableArgs(pgd.Table, schema="app"):
+            __table_args__ = ()
+            with_table_args_id: pgd.Col[int] = pgd.pk()
+
+    with pytest.raises(SchemaLintError, match=r"class Meta.*__constraints__.*|schema="):
+
+        class WithDjangoMeta(pgd.Table, schema="app"):
+            with_django_meta_id: pgd.Col[int] = pgd.pk()
+
+            class Meta:
+                db_table = "notes"
+
+    with pytest.raises(SchemaLintError, match=r"`__indexes__`.*pgd\.Index"):
+
+        class WithIndexes(pgd.Table, schema="app"):
+            __indexes__ = ()
+            with_indexes_id: pgd.Col[int] = pgd.pk()
+
+    with pytest.raises(SchemaLintError, match=r"`__checks__`.*pgd\.Check"):
+
+        class WithChecks(pgd.Table, schema="app"):
+            __checks__ = ()
+            with_checks_id: pgd.Col[int] = pgd.pk()
+
+
+def test_misspelled_and_unknown_dunder_attributes_rejected() -> None:
+    with pytest.raises(SchemaLintError, match=r"`__defaultfilter__`.*did you mean `__default_filter__`"):
+
+        class BadDefaultFilterTypo(pgd.Table, schema="app"):
+            bad_default_filter_typo_id: pgd.Col[int] = pgd.pk()
+            active: pgd.Col[bool]
+
+            @classmethod
+            def __defaultfilter__(cls) -> pgd.Expr[bool]:
+                return cls.active
+
+    with pytest.raises(SchemaLintError, match=r"`__constraint__`.*did you mean `__constraints__`"):
+
+        class BadConstraintTypo(pgd.Table, schema="app"):
+            bad_constraint_typo_id: pgd.Col[int] = pgd.pk()
+
+            @classmethod
+            def __constraint__(cls) -> tuple[pgd.TableConstraint, ...]:
+                return ()
+
+    with pytest.raises(SchemaLintError, match=r"unknown dunder attribute `__custom_mystery__`"):
+
+        class UnknownDunder(pgd.Table, schema="app"):
+            __custom_mystery__ = 123
+            unknown_dunder_id: pgd.Col[int] = pgd.pk()
+
+
+def test_standard_python_and_pgdorm_dunders_remain_accepted() -> None:
+    from tests.test_support.model_schema_fixtures import PythonDunderTable
+
+    row = PythonDunderTable(label="hello")
+    assert str(row) == "PythonDunderTable:hello"
+    assert PythonDunderTable.__doc__ == "Standard Python dunders stay accepted."

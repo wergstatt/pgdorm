@@ -1,5 +1,6 @@
 """Table metaclass build pipeline: column attachment, PK/generated/filter lints, and IR builder."""
 
+import difflib
 import inspect
 from collections.abc import Callable
 from enum import IntEnum
@@ -31,16 +32,191 @@ from pgdorm.model._rules import (
 )
 
 
-def validate_class_namespace_guardrails(cls_name: str, namespace: dict[str, object]) -> None:
-    if "__indexes__" in namespace:
-        raise SchemaLintError(
-            f"{cls_name}: `__indexes__` is not supported; "
-            "return `pg.Index(...)` from `__constraints__()`."
+_FORBIDDEN_TABLE_ATTRS: dict[str, str] = {
+    "__indexes__": "not supported; return `pgd.Index(...)` from `__constraints__()`.",
+    "__checks__": "not supported; return `pgd.Check(...)` from `__constraints__()`.",
+    "__table_args__": (
+        "not supported; declare indexes, unique constraints, and checks in "
+        "`@classmethod def __constraints__(cls)`."
+    ),
+    "__tablename__": (
+        "not supported; pgdorm derives the SQL table name in snake_case from the "
+        "Python class name (rename the class to change the table name)."
+    ),
+}
+
+_PGDORM_TABLE_HOOKS: tuple[str, ...] = (
+    "__constraints__",
+    "__default_filter__",
+    "__generated__",
+    "__policies__",
+    "__preserved_constraints__",
+)
+
+_ALLOWED_TABLE_DUNDERS: frozenset[str] = frozenset(
+    {
+        *_PGDORM_TABLE_HOOKS,
+        "__pg_append_only__",
+        # Python class creation, PEP 649, typing, ABC, pytest, and Pydantic hooks
+        "__abc_impl__",
+        "__abstractmethods__",
+        "__annotate__",
+        "__annotate_func__",
+        "__annotations__",
+        "__class_getitem__",
+        "__classcell__",
+        "__classdictcell__",
+        "__conditional_annotations__",
+        "__doc__",
+        "__firstlineno__",
+        "__get_pydantic_core_schema__",
+        "__get_pydantic_json_schema__",
+        "__init_subclass__",
+        "__match_args__",
+        "__module__",
+        "__mro_entries__",
+        "__orig_bases__",
+        "__parameters__",
+        "__prepare__",
+        "__qualname__",
+        "__slots__",
+        "__static_attributes__",
+        "__subclasshook__",
+        "__test__",
+        "__type_params__",
+        "__weakref__",
+        # Python data model & operator dunders
+        "__abs__",
+        "__add__",
+        "__aenter__",
+        "__aexit__",
+        "__aiter__",
+        "__and__",
+        "__anext__",
+        "__await__",
+        "__bool__",
+        "__buffer__",
+        "__bytes__",
+        "__call__",
+        "__ceil__",
+        "__complex__",
+        "__contains__",
+        "__copy__",
+        "__deepcopy__",
+        "__del__",
+        "__delattr__",
+        "__delete__",
+        "__delitem__",
+        "__dir__",
+        "__divmod__",
+        "__enter__",
+        "__eq__",
+        "__exit__",
+        "__float__",
+        "__floor__",
+        "__floordiv__",
+        "__format__",
+        "__fspath__",
+        "__ge__",
+        "__get__",
+        "__getattr__",
+        "__getattribute__",
+        "__getitem__",
+        "__getnewargs__",
+        "__getnewargs_ex__",
+        "__getstate__",
+        "__gt__",
+        "__hash__",
+        "__iadd__",
+        "__iand__",
+        "__ifloordiv__",
+        "__ilshift__",
+        "__imatmul__",
+        "__imod__",
+        "__imul__",
+        "__index__",
+        "__init__",
+        "__int__",
+        "__invert__",
+        "__ior__",
+        "__ipow__",
+        "__irshift__",
+        "__isub__",
+        "__iter__",
+        "__itruediv__",
+        "__ixor__",
+        "__le__",
+        "__len__",
+        "__length_hint__",
+        "__lshift__",
+        "__lt__",
+        "__matmul__",
+        "__missing__",
+        "__mod__",
+        "__mul__",
+        "__ne__",
+        "__neg__",
+        "__new__",
+        "__or__",
+        "__pos__",
+        "__pow__",
+        "__radd__",
+        "__rand__",
+        "__rdivmod__",
+        "__reduce__",
+        "__reduce_ex__",
+        "__release_buffer__",
+        "__replace__",
+        "__repr__",
+        "__reversed__",
+        "__rfloordiv__",
+        "__rlshift__",
+        "__rmatmul__",
+        "__rmod__",
+        "__rmul__",
+        "__ror__",
+        "__round__",
+        "__rpow__",
+        "__rrshift__",
+        "__rshift__",
+        "__rsub__",
+        "__rtruediv__",
+        "__rxor__",
+        "__set__",
+        "__set_name__",
+        "__setattr__",
+        "__setitem__",
+        "__setstate__",
+        "__sizeof__",
+        "__str__",
+        "__sub__",
+        "__truediv__",
+        "__trunc__",
+        "__xor__",
+    }
+)
+
+
+def _check_dunder_namespace_attr(cls_name: str, attr_name: str, val: object) -> None:
+    if attr_name in _FORBIDDEN_TABLE_ATTRS:
+        raise SchemaLintError(f"{cls_name}: `{attr_name}` is {_FORBIDDEN_TABLE_ATTRS[attr_name]}")
+    if isinstance(val, _FieldSpec):
+        return
+    if attr_name.endswith("__") and len(attr_name) > 4 and attr_name not in _ALLOWED_TABLE_DUNDERS:
+        matches = difflib.get_close_matches(attr_name, _PGDORM_TABLE_HOOKS, n=1, cutoff=0.6)
+        hint = (
+            f"did you mean `{matches[0]}`?"
+            if matches
+            else f"recognized pgdorm hooks are {', '.join(_PGDORM_TABLE_HOOKS)}."
         )
-    if "__checks__" in namespace:
+        raise SchemaLintError(f"{cls_name}: unknown dunder attribute `{attr_name}`; {hint}")
+
+
+def validate_class_namespace_guardrails(cls_name: str, namespace: dict[str, object]) -> None:
+    if isinstance(namespace.get("Meta"), type):
         raise SchemaLintError(
-            f"{cls_name}: `__checks__` is not supported; "
-            "return `pg.Check(...)` from `__constraints__()`."
+            f"{cls_name}: inner `class Meta` is not supported; pass `schema=...` as a "
+            "class keyword argument and return constraints from `__constraints__()`."
         )
     for hook in ("__constraints__", "__preserved_constraints__"):
         if hook in namespace and not isinstance(namespace[hook], classmethod):
@@ -53,6 +229,7 @@ def validate_class_namespace_guardrails(cls_name: str, namespace: dict[str, obje
             )
     for attr_name, val in namespace.items():
         if attr_name.startswith("__"):
+            _check_dunder_namespace_attr(cls_name, attr_name, val)
             continue
         _reject_inline_constraint_or_policy(cls_name, attr_name, val)
 
