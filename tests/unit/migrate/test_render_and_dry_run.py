@@ -8,6 +8,7 @@ import pytest
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
 import pgdorm.migrate._exec as pgm_exec
+from pgdorm.migrate._plan import apply_rename_overrides
 from tests.test_support.dorm import Region
 
 pytestmark = pytest.mark.unit
@@ -142,3 +143,66 @@ def test_upgrade_dry_run_plan_properties() -> None:
     assert not dry.is_empty
     assert dry.total_steps == len(plan.steps)
     assert dry.hazards == plan.hazards
+
+
+def test_unqualified_rename_preserves_matched_schema_and_rejects_ambiguity() -> None:
+    col_new = pgdm.ColumnSnapshot(name="full_name", pg_type="text", nullable=False)
+    # 1. Unqualified `--rename customer.name=full_name` on `sales.customer` keeps schema="sales".
+    ops_second_schema = (
+        pgdm.DropColumn(table="sales.customer", column="name"),
+        pgdm.AddColumn(table="sales.customer", column=col_new),
+    )
+    rewritten = apply_rename_overrides(
+        ops_second_schema, renames=("customer.name=full_name",), schema="aaa"
+    )
+    assert rewritten == (
+        pgdm.RenameColumn(table="customer", schema="sales", old_name="name", new_name="full_name"),
+    )
+
+    # 2. Cross-schema Drop + Add (different schemas) is never erroneously paired
+    ops_cross = (
+        pgdm.DropColumn(table="aaa.customer", column="name"),
+        pgdm.AddColumn(table="sales.customer", column=col_new),
+    )
+    with pytest.raises(ValueError, match="matched no Drop/Add pair"):
+        apply_rename_overrides(ops_cross, renames=("customer.name=full_name",), schema="aaa")
+
+    # 3. Matching table in two schemas raises an ambiguity error listing both schemas
+    ops_ambig = (
+        pgdm.DropColumn(table="aaa.customer", column="name"),
+        pgdm.AddColumn(table="aaa.customer", column=col_new),
+        pgdm.DropColumn(table="sales.customer", column="name"),
+        pgdm.AddColumn(table="sales.customer", column=col_new),
+    )
+    with pytest.raises(ValueError, match=r"Ambiguous --rename .*aaa, sales.*<schema>\.customer"):
+        apply_rename_overrides(ops_ambig, renames=("customer.name=full_name",), schema="aaa")
+
+    # Qualifying resolves the ambiguity cleanly
+    qual_ops = apply_rename_overrides(
+        ops_ambig, renames=("sales.customer.name=full_name",), schema="aaa"
+    )
+    assert (
+        pgdm.RenameColumn(table="customer", schema="sales", old_name="name", new_name="full_name")
+        in qual_ops
+    )
+
+    # 4. Same schema preservation & ambiguity protection for unqualified `--rename-table`
+    tbl_a = pgdm.TableSnapshot(name="client", schema="aaa")
+    tbl_b = pgdm.TableSnapshot(name="client", schema="sales")
+    tbl_second_schema = (
+        pgdm.DropTable(table="sales.customer", schema="sales"),
+        pgdm.CreateTable(table=tbl_b),
+    )
+    assert apply_rename_overrides(
+        tbl_second_schema, rename_tables=("customer=client",), schema="aaa"
+    ) == (pgdm.RenameTable(old_name="customer", new_name="client", schema="sales"),)
+    tbl_ambig = (
+        pgdm.DropTable(table="aaa.customer", schema="aaa"),
+        pgdm.CreateTable(table=tbl_a),
+        pgdm.DropTable(table="sales.customer", schema="sales"),
+        pgdm.CreateTable(table=tbl_b),
+    )
+    with pytest.raises(
+        ValueError, match=r"Ambiguous --rename-table .*aaa, sales.*<schema>\.customer=client"
+    ):
+        apply_rename_overrides(tbl_ambig, rename_tables=("customer=client",), schema="aaa")

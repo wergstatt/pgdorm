@@ -420,3 +420,108 @@ async def test_render_from_empty_upgrade_and_baseline_hash_parity_live(
         await pgdm.baseline_schema(
             pg_db, (OrderStatusType, Account, Order), schema=schema, as_of=m_initial
         )
+
+
+async def test_render_unqualified_rename_second_schema_and_ambiguity_live(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`render --rename` renames in the matched non-default schema and rejects ambiguity."""
+    from tests.test_support.model_fixtures import SameNameA, SameNameB
+
+    # Seed two schemas (`sch_a` first, `sch_b` second) with a table in each.
+    await pg_db.create_all(SameNameA.SharedRow, SameNameB.SharedRow)
+    # Rename `code` -> `old_code` in `sch_b` ONLY so the plan sees a drop+add in `sch_b`.
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.RenameColumn(table="shared_row", schema="sch_b", old_name="code", new_name="old_code"),
+        schema="sch_a",
+    )
+
+    migs_dir = tmp_path / "migs_multi"
+    migs_dir.mkdir()
+    app_file = tmp_path / "multi_rename_app.py"
+    app_file.write_text(
+        "from pathlib import Path\n"
+        "import pgdorm.migrate as pgdm\n"
+        "from tests.test_support.model_fixtures import SameNameA, SameNameB\n"
+        "APP = pgdm.MigrationApp(\n"
+        "    schemas=('sch_a', 'sch_b'),\n"
+        "    tables=(SameNameA.SharedRow, SameNameB.SharedRow),\n"
+        f"    migrations_dir=Path({str(migs_dir)!r}),\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    # 1. Unqualified `--rename shared_row.old_code=code` finds `sch_b.shared_row`, renders
+    #    `schema="sch_b"`, and upgrades cleanly against PostgreSQL 19.
+    rc, _, err = await _invoke(
+        capsys,
+        "migration",
+        "render",
+        "--title",
+        "rename_b_code",
+        "--app",
+        "multi_rename_app:APP",
+        "--dsn",
+        pg_db.dsn,
+        "--pool-mode",
+        pg_info.pool_mode,
+        "--dir",
+        str(migs_dir),
+        "--rename",
+        "shared_row.old_code=code",
+    )
+    assert rc == 0, err
+    rendered_files = sorted(migs_dir.glob("*.py"))
+    assert len(rendered_files) == 1
+    rendered_text = rendered_files[0].read_text(encoding="utf-8")
+    assert 'schema="sch_b"' in rendered_text
+    assert 'old_name="old_code"' in rendered_text
+
+    applied = await pgdm.upgrade_schema(
+        pg_db,
+        pgdm.discover_migrations(migs_dir),
+        schemas=("sch_a", "sch_b"),
+        tables=(SameNameA.SharedRow, SameNameB.SharedRow),
+        policy=pgdm.MigrationPolicy(allow_breaking=True),
+    )
+    assert len(applied) == 1
+    snap_b = await pgdm.introspect_schema(pg_db, "sch_b")
+    assert "code" in snap_b.tables["shared_row"].column_map()
+    assert "old_code" not in snap_b.tables["shared_row"].column_map()
+
+    # 2. If BOTH `sch_a` and `sch_b` have matching Drop/Add pairs, `render --rename` without schema
+    #    stops with an error listing both schemas.
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.RenameColumn(table="shared_row", schema="sch_a", old_name="code", new_name="old_code"),
+        schema="sch_a",
+    )
+    await pgdm.apply_ddl(
+        pg_db,
+        pgdm.RenameColumn(table="shared_row", schema="sch_b", old_name="code", new_name="old_code"),
+        schema="sch_a",
+    )
+    with pytest.raises(ValueError, match=r"Ambiguous --rename .*sch_a, sch_b"):
+        await _invoke(
+            capsys,
+            "migration",
+            "render",
+            "--title",
+            "ambig_rename",
+            "--app",
+            "multi_rename_app:APP",
+            "--dsn",
+            pg_db.dsn,
+            "--pool-mode",
+            pg_info.pool_mode,
+            "--dir",
+            str(migs_dir),
+            "--rename",
+            "shared_row.old_code=code",
+        )
