@@ -43,12 +43,13 @@ class _ResolvableHandle(Protocol):
 
 class _PipelineTxProto(Protocol):
     _aborted: bool
-    _begun: bool
     _local_settings: list[tuple[str, str]]
     _op_lock: asyncio.Lock
     _pending_temp_tables: set[str]
     _tx_temp_tables: set[str]
 
+    @property
+    def _begun(self) -> bool: ...
     @property
     def _conn(self) -> PgConnection: ...
     def _require_open(self) -> None: ...
@@ -274,10 +275,7 @@ class ReadPipeline:
             if not ops and do_commit and not tx._begun:
                 tx._mark_committed_empty()
                 return
-            prefix: Sequence[WireStmt] = ()
-            if not tx._begun:
-                prefix = tx._build_begin_prefix()
-                tx._begun = True
+            prefix: Sequence[WireStmt] = () if tx._begun else tx._build_begin_prefix()
             try:
                 op_res = await active_runner().run_pipeline_in_tx(
                     tx._conn,

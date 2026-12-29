@@ -83,7 +83,6 @@ class Transaction(_WriteExecutor, ReadTransaction):
                 return 0
             if not self._begun:
                 await self._exec_raw_unlocked(self._build_begin_prefix())
-                self._begun = True
             try:
                 return await run_copy_in_on_conn(
                     self._conn,
@@ -160,7 +159,6 @@ class Transaction(_WriteExecutor, ReadTransaction):
         await self._drain_active_stream_unlocked()
         if not self._begun:
             await self._exec_raw_unlocked(self._build_begin_prefix())
-            self._begun = True
 
     async def create_partitions(
         self,

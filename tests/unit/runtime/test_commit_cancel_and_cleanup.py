@@ -261,37 +261,34 @@ async def test_tx_context_unwinding_cleanup_and_commit_outcome_unknown() -> None
                 raise exc
 
     # 1. Unwinding exception preserved even when stream drain and ROLLBACK both fail.
-    conn1 = _ScriptedConn(_fail_rollback)
+    conn1 = _ScriptedConn(_fail_rollback, tx_status=b"T")
     eng1 = _ScriptedEngine(conn1)
     with pytest.raises(KeyError, match="original"):
         await _run_tx_case(
             eng1,
-            setup=lambda tx: (
-                setattr(tx, "_begun", True),
-                setattr(tx, "_active_stream", _BadStream()),
-            ),
+            setup=lambda tx: setattr(tx, "_active_stream", _BadStream()),
             exc=KeyError("original"),
         )
     assert conn1.poisoned is True
 
     # 2. Unwinding when tx._begun and ROLLBACK fails directly (no broken stream).
-    conn2 = _ScriptedConn(_fail_rollback)
+    conn2 = _ScriptedConn(_fail_rollback, tx_status=b"T")
     eng2 = _ScriptedEngine(conn2)
     with pytest.raises(ValueError, match="user boom"):
         await _run_tx_case(
             eng2,
-            setup=lambda tx: setattr(tx, "_begun", True),
+            setup=lambda _tx: None,
             exc=ValueError("user boom"),
         )
     assert conn2.poisoned is True
 
     # 3. Unwinding when tx was already committed skips rollback.
-    conn3 = _ScriptedConn(_fail_rollback)
+    conn3 = _ScriptedConn(_fail_rollback, tx_status=b"T")
     eng3 = _ScriptedEngine(conn3)
     with pytest.raises(ValueError, match="post-commit boom"):
         await _run_tx_case(
             eng3,
-            setup=lambda tx: (setattr(tx, "_begun", True), setattr(tx, "_committed", True)),
+            setup=lambda tx: setattr(tx, "_committed", True),
             exc=ValueError("post-commit boom"),
         )
     assert conn3.recorded_batches == []
@@ -302,7 +299,7 @@ async def test_tx_context_unwinding_cleanup_and_commit_outcome_unknown() -> None
     with pytest.raises(_errs.WireTransportError):
         await _run_tx_case(
             eng4,
-            setup=lambda tx: (setattr(tx, "_begun", True), setattr(tx, "_aborted", True)),
+            setup=lambda tx: setattr(tx, "_aborted", True),
         )
     assert conn4.poisoned is True
 
@@ -312,10 +309,10 @@ async def test_tx_context_unwinding_cleanup_and_commit_outcome_unknown() -> None
             raise ConnectionResetError("eof mid-commit")
         return [_empty_result(s.sql) for s in stmts]
 
-    conn5 = _ScriptedConn(_drop_commit)
+    conn5 = _ScriptedConn(_drop_commit, tx_status=b"T")
     eng5 = _ScriptedEngine(conn5)
     with pytest.raises(pgd.errors.OutcomeUnknownError, match="mid-COMMIT"):
-        await _run_tx_case(eng5, setup=lambda tx: setattr(tx, "_begun", True))
+        await _run_tx_case(eng5, setup=lambda _tx: None)
 
     # 6. Normal exit where COMMIT hits SQLSTATE 40001 raises SerializationFailureError.
     def _ser_commit(stmts: list[Any]) -> list[Any]:
@@ -323,10 +320,10 @@ async def test_tx_context_unwinding_cleanup_and_commit_outcome_unknown() -> None
             raise _wt.PgWireError(_wt.PgErrorFields(sqlstate="40001", message="serialize"))
         return [_empty_result(s.sql) for s in stmts]
 
-    conn6 = _ScriptedConn(_ser_commit)
+    conn6 = _ScriptedConn(_ser_commit, tx_status=b"T")
     eng6 = _ScriptedEngine(conn6)
     with pytest.raises(_errs.SerializationFailureError):
-        await _run_tx_case(eng6, setup=lambda tx: setattr(tx, "_begun", True))
+        await _run_tx_case(eng6, setup=lambda _tx: None)
 
 
 async def test_savepoint_unwinding_preserves_original_exception() -> None:
@@ -714,7 +711,6 @@ async def test_tx_aborted_normal_exit_and_probed_warm_tx_fused_commit() -> None:
 
     async def _exit_aborted() -> None:
         async with ctx_ab as tx_ab:
-            tx_ab._begun = True
             tx_ab._aborted = True
 
     with pytest.raises(pgd.errors.PostgresError) as exc_25p02:

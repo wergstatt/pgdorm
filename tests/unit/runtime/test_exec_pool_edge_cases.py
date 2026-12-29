@@ -307,9 +307,17 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
 
     exp_res = text_res('[{"Plan": {"Node Type": "Result"}}]')
     q_e = pg.select_expr(pg.lit(1))
+    conn_e = FakeConn()
+
+    def _exp_handler(stmts: list[Any]) -> list[Any]:
+        if any(s.sql.startswith("BEGIN") for s in stmts):
+            conn_e._fake_tx_status = b"T"
+        return [exp_res for _ in stmts]
+
+    conn_e._handler = _exp_handler
     tx_e = _exec_tx.Transaction(
         eng_ok,
-        FakeConn(lambda stmts: [exp_res for _ in stmts]),
+        conn_e,
         options=_prim.TxOptions(),
         search_path=None,
         pool_mode=PoolMode.DIRECT,
@@ -354,9 +362,17 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
     _exec_pp._append_unexecuted_ops(flushes_b, [op_sil], commit=False)
     assert flushes_b == []
 
+    conn_kf = FakeConn()
+
+    def _kf_handler(stmts: list[Any]) -> list[Any]:
+        if any(s.sql.startswith("BEGIN") for s in stmts):
+            conn_kf._fake_tx_status = b"T"
+        return [empty_res() for _ in stmts]
+
+    conn_kf._handler = _kf_handler
     tx_kf = _exec_tx.Transaction(
         eng_ok,
-        FakeConn(lambda stmts: [empty_res() for _ in stmts]),
+        conn_kf,
         options=_prim.TxOptions(),
         search_path=None,
         pool_mode=PoolMode.DIRECT,

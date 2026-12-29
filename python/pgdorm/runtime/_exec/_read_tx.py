@@ -56,7 +56,6 @@ class ReadTransaction(_ReadExecutor):
     __slots__ = (
         "_aborted",
         "_active_stream",
-        "_begun",
         "_committed",
         "_conn_opt",
         "_deadline",
@@ -97,7 +96,6 @@ class ReadTransaction(_ReadExecutor):
             engine, self._options, local_settings=self._local_settings, pool_mode=pool_mode
         )
         self._deadline = deadline
-        self._begun = False
         self._committed = False
         self._rolled_back = False
         self._aborted = False
@@ -114,6 +112,10 @@ class ReadTransaction(_ReadExecutor):
     def _conn(self) -> PgConnection:
         assert self._conn_opt is not None
         return self._conn_opt
+
+    @property
+    def _begun(self) -> bool:
+        return self._conn.tx_status != b"I"
 
     @property
     def search_path(self) -> str | None:
@@ -218,7 +220,6 @@ class ReadTransaction(_ReadExecutor):
             batch: list[WireStmt] = []
             if not self._begun:
                 batch.extend(self._build_begin_prefix())
-                self._begun = True
             offset = len(batch)
             batch.extend(stmts)
             results = await self._exec_raw_unlocked(batch)
@@ -238,10 +239,7 @@ class ReadTransaction(_ReadExecutor):
             self._require_open()
             await self._drain_active_stream_unlocked()
             rem = self._remaining_timeout()
-            pre_stmts: Sequence[WireStmt] = ()
-            if not self._begun:
-                pre_stmts = self._envelope.prefix
-                self._begun = True
+            pre_stmts: Sequence[WireStmt] = () if self._begun else self._envelope.prefix
             try:
                 coro = active_runner().run_in_tx(
                     self._conn,
@@ -340,8 +338,6 @@ class ReadTransaction(_ReadExecutor):
                 raise
             except PgWireError as exc:
                 raise translate_wire_error(exc) from exc
-            finally:
-                self._begun = True
 
     def _exec_stream[T](
         self, stmt: Executable[T], *, batch_size: int = 1000
@@ -374,10 +370,7 @@ class ReadTransaction(_ReadExecutor):
         compiled = self._compile(stmt)
         if self._stmt_guard is not None:
             self._stmt_guard(compiled)
-        begin_prefix: list[WireStmt] = []
-        if not self._begun:
-            begin_prefix = self._build_begin_prefix()
-            self._begun = True
+        begin_prefix = [] if self._begun else self._build_begin_prefix()
 
         def _clear_stream() -> None:
             if not self_holder or self._active_stream is self_holder[0]:

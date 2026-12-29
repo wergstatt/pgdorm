@@ -32,11 +32,13 @@ from pgdorm.runtime._primitives import (
 
 
 class _FixpointTx(Protocol):
-    _begun: bool
     _engine: PoolEngine
     _pool_mode: PoolMode
     _tx_temp_tables: set[str]
     _pending_temp_tables: set[str]
+
+    @property
+    def _begun(self) -> bool: ...
 
     @property
     def _conn(self) -> PgConnection: ...
@@ -62,10 +64,7 @@ async def _exec_fixpoint_round(
     tx: _FixpointTx,
     ops: list[_KeyedOp],
 ) -> list[WireStmtResult]:
-    prefix: Sequence[WireStmt] = ()
-    if not tx._begun:
-        prefix = tx._build_begin_prefix()
-        tx._begun = True
+    prefix: Sequence[WireStmt] = () if tx._begun else tx._build_begin_prefix()
     try:
         return await active_runner().run_pipeline_in_tx(
             tx._conn,

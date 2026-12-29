@@ -232,7 +232,6 @@ async def test_tx_stream_drains_prior_stream_and_marks_aborted_on_cancel() -> No
     cur2 = _FakeStreamCursor([(10,)])
     conn = _StreamPgConn(_FakeStreamRawConn([cur1, cur2]))
     tx = _tx.Transaction(_StreamEngine(), conn)
-    tx._begun = True
 
     q = pgd.select_expr(pgd.lit(1))
     s1 = tx.stream(q, batch_size=1)
@@ -254,7 +253,6 @@ async def test_tx_stream_drains_prior_stream_and_marks_aborted_on_cancel() -> No
     cur_cancel = _FakeStreamCursor([(1,)], exc_at_index=(0, asyncio.CancelledError()))
     conn_c = _StreamPgConn(_FakeStreamRawConn([cur_cancel]))
     tx_c = _tx.Transaction(_StreamEngine(), conn_c)
-    tx_c._begun = True
     s_cancel = tx_c.stream(pgd.select(Region), batch_size=1)
     with pytest.raises(asyncio.CancelledError):
         await anext(s_cancel)
@@ -360,6 +358,7 @@ async def test_stream_flush_preserves_shape_hash_and_savepoint_rollback_not_cach
     class _RecordingSpConn:
         is_closed = False
         poisoned = False
+        tx_status = b"T"
 
         async def execute_batch(self, stmts: list[Any], **_kw: object) -> list[Any]:
             recorded_stmts.append(list(stmts))
@@ -378,7 +377,6 @@ async def test_stream_flush_preserves_shape_hash_and_savepoint_rollback_not_cach
 
     sp_conn: Any = _RecordingSpConn()
     tx_sp = _tx.Transaction(_StreamEngine(), sp_conn)
-    tx_sp._begun = True
     with pytest.raises(RuntimeError, match="sp-boom"):
         async with sp_mod.Savepoint(tx_sp, "sp_1"):
             raise RuntimeError("sp-boom")
