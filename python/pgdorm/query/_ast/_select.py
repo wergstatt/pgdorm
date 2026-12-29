@@ -649,6 +649,10 @@ def select_from_func(
     columns: Sequence[tuple[str, type[object] | str]] = (),
     with_ordinality: bool = False,
 ) -> FuncSelect[ResultRow]:
-    """Start a `SELECT ... FROM func(...) AS alias` set-returning function query."""
+    """Start a `SELECT ... FROM func(...) AS alias` set-returning function query.
+
+    When `with_ordinality=True`, PostgreSQL appends a 1-based `int8` position column
+    named `ord` (included in default projections and accessible via `.col("ord")`).
+    """
     src = validate_select_from_func_args(func_expr, alias, columns, with_ordinality)
     return FuncSelect(source=src)

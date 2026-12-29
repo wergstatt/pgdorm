@@ -30,7 +30,7 @@ def test_sources_and_unnest_edge_cases() -> None:
     with pytest.raises(TypeError, match="Unsupported FROM/JOIN source"):
         src_mod.source_alias_name("bad")
 
-    # FuncSource.col: matching def, non-matching before match, ord with ordinality, py_type, default
+    # FuncSource.col: matching def, ord with ordinality, unknown rejection, and undeclared SRF
     fs = src_mod.FuncSource(
         func_expr=pgd.func("generate_series", 1, 2),
         alias_name="gs",
@@ -39,8 +39,15 @@ def test_sources_and_unnest_edge_cases() -> None:
     )
     assert fs.col("b")._pg_type == "text"
     assert fs.col("ord")._pg_type == "int8"
-    assert fs.col("c", int)._pg_type == "int8"
-    assert fs.col("d")._pg_type == "text"
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match=r"Unknown column 'c'.*valid columns: a, b, ord"
+    ):
+        fs.col("c", int)
+    fs_open = src_mod.FuncSource(
+        func_expr=pgd.func("generate_series", 1, 2), alias_name="gs", with_ordinality=False
+    )
+    assert fs_open.col("c", int)._pg_type == "int8"
+    assert fs_open.col("d")._pg_type == "text"
 
     # LateralSource.col: empty name, projected col, unprojected with/without py_type
     lat = pgd.lateral(pgd.select(Room).columns(Room.room_id), alias="lr")
@@ -231,7 +238,33 @@ def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
     )
     assert f_sel.col("b")._pg_type == "text"
     assert f_sel.col("ord")._pg_type == "int8"
-    assert f_sel.col("other")._pg_type == "text"
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match=r"Unknown column 'other'.*valid columns: a, b, ord"
+    ):
+        f_sel.col("other")
+    with pytest.raises(
+        pgd.errors.QueryBuildError, match=r"Unknown column 'ordinality'.*valid columns: a, b, ord"
+    ):
+        f_sel.col("ordinality")
+    # Default projection includes ord when with_ordinality=True
+    assert "SELECT gs.a, gs.b, gs.ord\n" in pgd.compile(f_sel).sql
+    f_no_ord = pgd.select_from_func(
+        pgd.func("generate_series", 1, 2),
+        alias="gs",
+        columns=[("a", "int4")],
+        with_ordinality=False,
+    )
+    with pytest.raises(pgd.errors.QueryBuildError, match=r"Unknown column 'ord'.*valid columns: a"):
+        f_no_ord.col("ord")
+    # Undeclared columns= still permits arbitrary SRF column lookups
+    f_open = pgd.select_from_func(
+        pgd.func("generate_series", 1, 2), alias="gs", with_ordinality=True
+    )
+    assert f_open.col("other")._pg_type == "text"
+    assert f_open.col("ord")._pg_type == "int8"
+    assert "SELECT gs.gs, gs.ord\nFROM generate_series($1, $2) WITH ORDINALITY AS gs(gs, ord)" in (
+        pgd.compile(f_open).sql
+    )
 
     # subquery with non-ColBase/non-ExprBase explicit column (ParamRef)
     sq = pgd.subquery(pgd.select_expr(pgd.param("p", int)))

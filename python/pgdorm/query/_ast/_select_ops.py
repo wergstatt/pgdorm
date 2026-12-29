@@ -7,7 +7,6 @@ from pgdorm.enums import JoinKind
 from pgdorm.model import (
     BoolPredicate,
     ColBase,
-    ColNode,
     ExistsNode,
     Expr,
     ExprBase,
@@ -199,22 +198,7 @@ def func_select_col[T](
     src: FuncSource, name: str, py_type: type[T] | object = object
 ) -> NamedExpr[T]:
     """Build a qualified `NamedExpr` referencing a column on a `FuncSource`."""
-    if not isinstance(name, str) or not name.strip():
-        raise QueryBuildError("FuncSelect.col() requires a non-empty column name")
-    clean = name.strip()
-    pg_t = "text"
-    for cname, ctype in src.column_defs:
-        if cname == clean:
-            pg_t = ctype
-            break
-    else:
-        if clean == "ord" and src.with_ordinality:
-            pg_t = "int8"
-        elif py_type is not object:
-            pg_t = resolve_pg_type(py_type).pg_type
-    return NamedExpr(
-        ColNode(table=src.alias_name, name=clean, pg_type=pg_t), name=clean, pg_type=pg_t
-    )
+    return src._make_col(name, py_type)
 
 
 def lateral(query: ReadQuery[object], *, alias: str) -> LateralSource:

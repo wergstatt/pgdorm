@@ -90,7 +90,11 @@ class UnnestSource:
                 pg_type="int8",
             )
         if name not in self.col_types:
-            raise QueryBuildError(f"Unknown column {name!r} on UnnestSource '{self.alias_name}'")
+            valid = [*self.col_types.keys(), *(["ord"] if self.with_ordinality else [])]
+            raise QueryBuildError(
+                f"Unknown column {name!r} on UnnestSource '{self.alias_name}'; "
+                f"valid columns: {', '.join(valid)}"
+            )
         pg_t = self.col_types[name]
         if py_type is not None:
             pg_t = resolve_pg_type(py_type).pg_type
@@ -126,7 +130,11 @@ def unnest(
     with_ordinality: bool = True,
     **columns: Sequence[object],
 ) -> UnnestSource:
-    """Create a typed `unnest(...) WITH ORDINALITY` source from parallel column arrays."""
+    """Create a typed `unnest(...) WITH ORDINALITY` source from parallel column arrays.
+
+    When `with_ordinality=True` (the default), a 1-based `int8` position column named `ord`
+    is included in default projections and accessible via `.ord` or `.col("ord")`.
+    """
     if not columns:
         raise QueryBuildError("unnest() requires at least one column")
     expected_len: int | None = None

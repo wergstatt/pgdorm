@@ -80,7 +80,12 @@ def source_projected_entries(src: SelectSource) -> list[ProjectedEntry]:
     if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef)):
         return [(c, t, src._projected_col_defs.get(c)) for c, t in src._projected_cols.items()]
     if isinstance(src, FuncSource):
-        return [(c, t, None) for c, t in src.column_defs]
+        f_entries: list[ProjectedEntry] = [(c, t, None) for c, t in src.column_defs]
+        if src.with_ordinality:
+            if not f_entries:
+                f_entries.append((src.alias_name, "text", None))
+            f_entries.append(("ord", "int8", None))
+        return f_entries
     assert_never(src)
 
 

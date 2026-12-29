@@ -463,7 +463,15 @@ def _render_proj_pairs(
     if isinstance(src, FuncSource):
         alias_q = quote_ident(src.alias_name)
         if src.column_defs:
-            return [(f"{alias_q}.{quote_ident(c)}", c, False) for c, _ in src.column_defs]
+            cols = [c for c, _ in src.column_defs]
+            if src.with_ordinality:
+                cols.append("ord")
+            return [(f"{alias_q}.{quote_ident(c)}", c, False) for c in cols]
+        if src.with_ordinality:
+            return [
+                (f"{alias_q}.{alias_q}", src.alias_name, False),
+                (f"{alias_q}.ord", "ord", False),
+            ]
         return [(f"{alias_q}.{alias_q}", src.alias_name, False)]
     return _render_table_proj_pairs(writer, src)
 
@@ -513,6 +521,9 @@ def _render_func_from(writer: SqlWriter, src: FuncSource) -> str:
         if src.with_ordinality:
             cols.append("ord")
         return f"{fn_sql}{ord_s} AS {quote_ident(src.alias_name)}({', '.join(cols)})"
+    if src.with_ordinality:
+        al_q = quote_ident(src.alias_name)
+        return f"{fn_sql}{ord_s} AS {al_q}({al_q}, ord)"
     return f"{fn_sql}{ord_s} AS {quote_ident(src.alias_name)}"
 
 
