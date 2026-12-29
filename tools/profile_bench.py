@@ -13,6 +13,7 @@ and agents can profile autonomously.
 Usage:
     uv run --no-sync python tools/profile_bench.py
     uv run --no-sync python tools/profile_bench.py bulk_insert bulk_update copy_ingest
+    uv run --no-sync python tools/profile_bench.py --compare /tmp/pgdorm-baseline/tachyon
 """
 
 import contextlib
@@ -634,9 +635,102 @@ def _run_native_linux_sweep(scenarios: Sequence[str], out_dir: Path) -> None:
         run_local_sweep(dsn, scenarios, out_dir)
 
 
-def run_profile_bench(scenarios: Sequence[str] | None = None) -> int:
+def load_profiles_from_dir(
+    scenarios: Sequence[str],
+    profile_dir: Path,
+    *,
+    require_all: bool = True,
+) -> list[ScenarioProfile]:
+    """Load parsed `ScenarioProfile` records for `scenarios` from `profile_dir`."""
+    loaded: list[ScenarioProfile] = []
+    for sc in scenarios:
+        collapsed = profile_dir / f"{sc}.collapsed"
+        if not collapsed.is_file():
+            if require_all:
+                raise FileNotFoundError(f"Missing collapsed profile: {collapsed}")
+            continue
+        loaded.append(
+            parse_collapsed_file(
+                sc,
+                collapsed,
+                worker_json=profile_dir / f"{sc}.worker.json",
+                repeats=SCENARIO_REPEATS[sc],
+            )
+        )
+    return loaded
+
+
+def _fmt_float_delta(base: float | None, curr: float | None) -> tuple[str, str, str]:
+    b_str = f"{base:7.2f}" if base is not None else "      -"
+    c_str = f"{curr:7.2f}" if curr is not None else "      -"
+    if base is None or curr is None:
+        return b_str, c_str, "              -"
+    diff = curr - base
+    pct = f" ({(100.0 * diff / base):+5.1f}%)" if base > 0 else ""
+    return b_str, c_str, f"{diff:+7.2f}{pct}"
+
+
+def _fmt_int_delta(base: int | None, curr: int) -> tuple[str, str]:
+    if base is None:
+        return "     -", "             -"
+    diff = curr - base
+    pct = f" ({(100.0 * diff / base):+5.1f}%)" if base > 0 else ""
+    return f"{base:6d}", f"{diff:+6d}{pct}"
+
+
+def format_comparison(
+    baseline: Sequence[ScenarioProfile],
+    current: Sequence[ScenarioProfile],
+    *,
+    baseline_dir: Path,
+) -> str:
+    """Format per-scenario CPU/timed-sample deltas and newly appearing Top-15 pgdorm leaves."""
+    base_by_sc = {p.scenario: p for p in baseline}
+    lines = [
+        f"Comparison vs Baseline ({baseline_dir})",
+        "",
+        f"{'Scenario':<22} {'Base ms':>7} {'New ms':>7} {'Delta ms':>15} "
+        f"{'Base':>6} {'New':>6} {'Delta timed':>14}",
+        "-" * 85,
+    ]
+    for prof in current:
+        prev = base_by_sc.get(prof.scenario)
+        b_ms, c_ms, d_ms = _fmt_float_delta(prev.median_ms if prev else None, prof.median_ms)
+        b_cnt, d_cnt = _fmt_int_delta(prev.timed_samples if prev else None, prof.timed_samples)
+        lines.append(
+            f"{prof.scenario:<22} {b_ms} {c_ms} {d_ms:>15} "
+            f"{b_cnt} {prof.timed_samples:>6} {d_cnt:>14}"
+        )
+
+    base_leaves, _ = _aggregate_hotspots(baseline, inclusive=False)
+    curr_leaves, curr_sc = _aggregate_hotspots(current, inclusive=False)
+    base_top15 = {frame for frame, _ in base_leaves.most_common(15)}
+    total_timed = sum(p.timed_samples for p in current)
+    new_top15 = [(f, c) for f, c in curr_leaves.most_common(15) if f not in base_top15]
+
+    title = "Newly Appearing Top 15 pgdorm Leaf Hotspots"
+    lines.extend(["", title, "-" * len(title)])
+    if not new_top15:
+        lines.append("  (none)")
+        return "\n".join(lines)
+    for frame, cnt in new_top15:
+        prev_cnt = base_leaves.get(frame, 0)
+        top_sc = ", ".join(f"{sc}:{n}" for sc, n in curr_sc[frame].most_common(3))
+        lines.append(
+            f"  NEW {_pct(cnt, total_timed)} ({cnt:5d}, was {prev_cnt:5d})  {frame}  [{top_sc}]"
+        )
+    return "\n".join(lines)
+
+
+def run_profile_bench(
+    scenarios: Sequence[str] | None = None,
+    *,
+    compare: Path | None = None,
+) -> int:
     """Run 5 kHz Tachyon profiling across `scenarios` (all 18 by default) and print summary."""
     selected = resolve_scenarios(scenarios)
+    if compare is not None and not compare.is_dir():
+        raise ValueError(f"Baseline profile directory not found: {compare}")
     env_dsn = os.environ.get(_CONTAINER_DSN_ENV)
     out_dir = Path(os.environ.get(_CONTAINER_OUT_ENV, str(DEFAULT_OUT_DIR)))
     if env_dsn:
@@ -648,17 +742,13 @@ def run_profile_bench(scenarios: Sequence[str] | None = None) -> int:
     else:
         _run_native_linux_sweep(selected, out_dir)
 
-    profiles = [
-        parse_collapsed_file(
-            sc,
-            out_dir / f"{sc}.collapsed",
-            worker_json=out_dir / f"{sc}.worker.json",
-            repeats=SCENARIO_REPEATS[sc],
-        )
-        for sc in selected
-    ]
+    profiles = load_profiles_from_dir(selected, out_dir, require_all=True)
     typer.echo("")
     typer.echo(format_report(profiles, out_dir=out_dir))
+    if compare is not None:
+        baseline = load_profiles_from_dir(selected, compare, require_all=False)
+        typer.echo("")
+        typer.echo(format_comparison(baseline, profiles, baseline_dir=compare))
     return 0
 
 
@@ -682,9 +772,13 @@ def _cli(
             help="Optional scenario names to profile (defaults to all 18 pgdorm benchmarks)."
         ),
     ] = None,
+    compare: Annotated[
+        Path | None,
+        typer.Option("--compare", help="Baseline profile dir to diff ms/samples/hotspots against."),
+    ] = None,
 ) -> None:
     try:
-        rc = run_profile_bench(scenarios)
+        rc = run_profile_bench(scenarios, compare=compare)
     except ValueError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(2) from exc
