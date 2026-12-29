@@ -4,7 +4,7 @@ import pytest
 
 import pgdorm as pgd
 from pgdorm import typing as pgt
-from pgdorm.query._internal import compile_statement, extract_not_null_cols, hydration_target
+from pgdorm.query._internal import compile_statement, extract_coverage_cols, hydration_target
 from tests.test_support.dorm import (
     DoorEvent,
     Guest,
@@ -374,13 +374,13 @@ def test_table_alias_in_update_from_and_delete_using() -> None:
     upd_sql = pgd.compile(upd).sql
     assert "FROM pg_temp.temp_tree_node AS gp" in upd_sql
     assert "gp.parent_id" in upd_sql
-    upd_nn = dict(extract_not_null_cols(upd))
+    upd_nn = dict(extract_coverage_cols(upd)[0])
     assert upd_nn["gp"] == ("node_id", "parent_id")
 
     dl = pgd.delete(TempTreeNode).using(gp).where(TempTreeNode.parent_id == gp.node_id)
     dl_sql = pgd.compile(dl).sql
     assert "USING pg_temp.temp_tree_node AS gp" in dl_sql
-    dl_nn = dict(extract_not_null_cols(dl))
+    dl_nn = dict(extract_coverage_cols(dl)[0])
     assert dl_nn["gp"] == ("node_id", "parent_id")
 
     r2 = Room.alias("r2")
@@ -388,7 +388,7 @@ def test_table_alias_in_update_from_and_delete_using() -> None:
         pgd.update(Room).from_(r2).set(floor=r2.floor).where(Room.dormitory_id == r2.dormitory_id)
     )
     assert "FROM ops.room AS r2" in pgd.compile(upd_perm).sql
-    assert "room_id" in dict(extract_not_null_cols(upd_perm))["r2"]
+    assert "room_id" in dict(extract_coverage_cols(upd_perm)[0])["r2"]
 
     # SetOp.limit(0) is a valid non-negative lower bound
     u_zero = pgd.union(

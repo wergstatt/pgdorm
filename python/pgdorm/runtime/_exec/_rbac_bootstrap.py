@@ -11,7 +11,7 @@ from pgdorm.runtime._exec._compile_wire import (
     execute_standalone_compiled,
     execute_standalone_ddl,
 )
-from pgdorm.runtime._primitives import PoolEngine, PostgresError, WireStmt
+from pgdorm.runtime._primitives import PoolEngine, PostgresError
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -249,48 +249,3 @@ async def _fetch_current_user(engine: PoolEngine) -> str:
     cu_res = await execute_standalone_compiled(engine, cu_q)
     row0 = cu_res.rows[0]
     return str(row0[0] if isinstance(row0, tuple) else row0)
-
-
-async def _fetch_existing_policies(engine: PoolEngine) -> set[tuple[str, str, str]]:
-    stmt = WireStmt(
-        sql="SELECT schemaname, tablename, policyname FROM pg_catalog.pg_policies",
-        result_binary=False,
-        cacheable=True,
-        silent=True,
-    )
-    conn = await engine.acquire()
-    try:
-        res = (await conn.execute_batch([stmt]))[0]
-    finally:
-        engine.release(conn)
-    out: set[tuple[str, str, str]] = set()
-    for row in res.rows:
-        assert isinstance(row, tuple)
-        out.add((str(row[0]), str(row[1]), str(row[2])))
-    return out
-
-
-async def prepare_rbac_bootstrap_ddls(
-    engine: PoolEngine,
-    tables: Sequence[type[Table]],
-    roles: Sequence[Role],
-) -> tuple[CompiledDdl, ...]:
-    """Plan full RBAC/RLS DDL tuple against live current_user, skipping existing policies."""
-    eligible = [
-        t for t in tables if t.__pg_meta__.temp_mode is None and not t.__pg_meta__.read_only
-    ]
-    if not needs_rbac_bootstrap(eligible, roles):
-        return ()
-    cu = await _fetch_current_user(engine)
-    plan = plan_rbac_bootstrap_ddls(eligible, roles, current_user=cu)
-    existing = await _fetch_existing_policies(engine) if plan.policy_ddls else set()
-    filtered_policies: list[CompiledDdl] = []
-    pol_idx = 0
-    for tbl in eligible:
-        meta = tbl.__pg_meta__
-        for pol in meta.resolved_policies:
-            ddl = plan.policy_ddls[pol_idx]
-            pol_idx += 1
-            if (meta.schema, meta.table, pol.name) not in existing:
-                filtered_policies.append(ddl)
-    return (*plan.role_ddls, *plan.grant_and_rls_ddls, *filtered_policies)

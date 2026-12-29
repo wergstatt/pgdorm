@@ -361,17 +361,3 @@ def finish_probe(
     )
     for rec, cs in pending.targets:
         rec._record_probe(pending, cs, merged_hits, probe_error)
-
-
-def finish_probe_if_completed(
-    pending: _PendingProbe | None,
-    *,
-    hits: Sequence[bool] | None = None,
-    rows_affected: int | None = None,
-    probe_error: str | None = None,
-) -> None:
-    if pending is None or pending.completed:
-        return
-    if pending.probe is None and not pending.saturated_targets and hits is None:
-        return
-    finish_probe(pending, hits=hits, rows_affected=rows_affected, probe_error=probe_error)

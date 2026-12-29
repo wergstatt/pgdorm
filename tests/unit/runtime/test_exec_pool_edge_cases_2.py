@@ -195,18 +195,13 @@ async def test_ddl_ops_and_rbac_edge_cases() -> None:
             resolved_policies=(_FakePol(),),  # ty: ignore[invalid-argument-type]
         )
 
-    eng_rb = FakeEngine(
-        lambda: FakeConn(
-            lambda stmts: [
-                text_res("postgres")
-                if "current_user" in getattr(stmts[0], "sql", "").lower()
-                else empty_res()
-            ]
-        )
-    )
     assert any(
         "CREATE POLICY" in d.sql
-        for d in await _exec_rbac.prepare_rbac_bootstrap_ddls(eng_rb, [_PolTbl], [])  # ty: ignore[invalid-argument-type]
+        for d in _exec_rbac.plan_rbac_bootstrap_ddls(
+            [_PolTbl],  # ty: ignore[invalid-argument-type]
+            [],
+            current_user="postgres",
+        ).policy_ddls
     )
 
 

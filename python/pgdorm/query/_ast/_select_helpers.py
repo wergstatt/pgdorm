@@ -455,7 +455,6 @@ def collect_select_join_children(
         sources.append(j.target)
         if j.on_expr is not None:
             exprs.append(j.on_expr)
-        exprs.extend(j.extra_on)
     for lat in laterals:
         stmts.append(lat.source.query)
         if lat.on_expr is not None:

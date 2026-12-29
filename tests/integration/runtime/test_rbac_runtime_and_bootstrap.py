@@ -96,17 +96,6 @@ async def test_create_all_bootstraps_rbac_rls_and_is_idempotent(pg_db: TestDB) -
         pg_db._engine,
         (CompiledDdl.create_role(fresh_role.name), ensured_ddl),
     ) == [ensured_ddl.sql]
-    # Cover empty, role-only, and read-only table paths in prepare_rbac_bootstrap_ddls.
-    pg_ns = importlib.import_module("pgdorm.migrate._catalog._pg_catalog").PgNamespace
-    assert await boot.prepare_rbac_bootstrap_ddls(pg_db._engine, (pg_ns,), ()) == ()
-    tmp_role_ddls = await boot.prepare_rbac_bootstrap_ddls(
-        pg_db._engine, (pg_ns,), (pgd.Role(tmp_role_name),)
-    )
-    assert all("CREATE POLICY" not in d.sql for d in tmp_role_ddls)
-    role_only_ddls = await boot.prepare_rbac_bootstrap_ddls(
-        pg_db._engine, (Workspace, pg_ns), (pgd.Role(tmp_role_name),)
-    )
-    assert all("CREATE POLICY" not in d.sql for d in role_only_ddls)
 
 
 async def test_create_all_bootstraps_rls_without_roles(pg_db: TestDB) -> None:

@@ -136,7 +136,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
         [True],
     )
     assert rec.report().queries == ()
-    run_mod.finish_probe_if_completed(pending)
+    run_mod.finish_probe(pending)
 
     # 2. _sql_cov_catalog edges: aggregate/window/mixed overloads, cache clear, error & bad rows.
     safe_funcs, _ = cat_mod.classify_safe_functions(
@@ -152,7 +152,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
     assert safe_map["public.agg_fn"] == "aggregate"
     assert safe_map["public.win_fn"] == "window"
     assert "public.clash_fn" not in safe_map
-    cat_mod.clear_safe_function_cache()
+    cat_mod._POOL_SAFE_FUNCS.clear()
 
     compiled_unknown = compile_statement(
         pgd.select(Guest).where(pgd.func("custom_scalar_fn", Guest.peanut_points) > 0)
@@ -206,7 +206,7 @@ def test_coverage_helper_edge_cases_and_discover_fallbacks(tmp_path: Path) -> No
 
         await cat_mod.ensure_safe_functions(_HitRust(), compiled_unknown, search_path=first_key[1])
         assert next(reversed(cat_mod._POOL_SAFE_FUNCS)) == first_key
-        cat_mod.clear_safe_function_cache()
+        cat_mod._POOL_SAFE_FUNCS.clear()
         assert await sch_mod._exec_silent_rows(_ErrRust(), compiled_unknown) is None
         await sch_mod._probe_exclude_predicates(
             _ErrRust(), RangeOnlyBooking, search_path=None, record_rollup=_rec_cb

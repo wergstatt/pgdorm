@@ -372,11 +372,3 @@ def test_lookup_error_context_extraction_and_custom_error_hook() -> None:
     scalar_ctx = helpers.extract_query_error_context(pgd.select_expr(pgd.lit(1)))
     assert scalar_ctx.table is None
     assert scalar_ctx.tag is None
-
-    j0 = helpers.translate_json_lookup_error(LookupError("Expected 1 row, got 0"), ctx=ctx)
-    assert isinstance(j0, pgd.errors.NoResultError)
-    assert j0.table == "guest"
-    assert j0.tag == "lookup_guest"
-    jm = helpers.translate_json_lookup_error(LookupError("Expected 1 row, got 2"), ctx=ctx)
-    assert isinstance(jm, pgd.errors.MultipleResultsError)
-    assert jm.shape_hash == 999

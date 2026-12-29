@@ -4,8 +4,6 @@ from pgdorm.model import register_policy_subquery_compiler
 from pgdorm.query._compile._bind import coerce_bind_value as coerce_bind_value
 from pgdorm.query._compile._bind import infer_pg_type_from_value as infer_pg_type_from_value
 from pgdorm.query._compile._compile import compile as compile
-from pgdorm.query._compile._compile import compile_bound_query as compile_bound_query
-from pgdorm.query._compile._compile import compile_prepared_template as compile_prepared_template
 from pgdorm.query._compile._compile import compile_statement as compile_statement
 from pgdorm.query._compile._compile import hydration_target as hydration_target
 from pgdorm.query._compile._compile_core import target_table_of as target_table_of
@@ -18,8 +16,6 @@ from pgdorm.query._compile._compiled import (
     register_server_json_compiler,
 )
 from pgdorm.query._compile._cov_meta import extract_coverage_cols as extract_coverage_cols
-from pgdorm.query._compile._cov_meta import extract_coverage_meta as extract_coverage_meta
-from pgdorm.query._compile._cov_meta import extract_not_null_cols as extract_not_null_cols
 from pgdorm.query._compile._cov_meta import (
     extract_unprobeable_ack_reason as extract_unprobeable_ack_reason,
 )
@@ -39,7 +35,6 @@ from pgdorm.query._compile._ddl_table_ops import FkAddTarget as FkAddTarget
 from pgdorm.query._compile._helpers import build_keyed_fixpoint_plan as build_keyed_fixpoint_plan
 from pgdorm.query._compile._helpers import compile_attach_partition as compile_attach_partition
 from pgdorm.query._compile._helpers import compile_create_partition as compile_create_partition
-from pgdorm.query._compile._helpers import compile_create_partitions as compile_create_partitions
 from pgdorm.query._compile._helpers import compile_detach_partition as compile_detach_partition
 from pgdorm.query._compile._helpers import compile_lock_table_batch as compile_lock_table_batch
 from pgdorm.query._compile._helpers import compile_stage_batch as compile_stage_batch

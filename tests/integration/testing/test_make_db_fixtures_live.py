@@ -163,7 +163,6 @@ async def test_make_db_fixtures_three_line_conftest_and_baseline_diff_live(
     ) as fallback_db:
         await fallback_db.insert(Region(code="AF", name="Africa"))
         assert len(await fallback_db.all(pgd.select(Region))) == 1
-    await testing_mod._drop_template_spec(fallback_spec)
 
     started_url, stop_started = await asyncio.to_thread(
         testing_mod._start_postgres_container, testing_mod.PG19_IMAGE, None

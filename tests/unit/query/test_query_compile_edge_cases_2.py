@@ -215,9 +215,8 @@ def test_prepare_compiled_and_row_extract_edge_cases() -> None:
     assert _prepare_mod._find_external_frame(None) is None
     bq = pq_obj.bind(gid=1)
     assert bq._bound_hydrate_cls is Guest
-    assert _compile_mod.compile_prepared_template(pq_obj.statement).sql == pq_obj.sql
-    assert _compile_mod.compile_bound_query(bq).params == (1,)
     assert _compile_mod.compile_statement(pq_obj).sql == pq_obj.sql
+    assert _compile_mod.compile_statement(bq).params == (1,)
     assert _compile_mod.hydration_target(pq_obj) is Guest
     with pytest.raises(QueryBuildError, match="unexpected bind parameter"):
         pgd.compile(pq_obj.bind(gid=1, extra=2))
@@ -498,9 +497,9 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
 
     r_alias = Region.alias("ra")
     assert "cte:c_ra" in dict(
-        cov_meta_m.extract_not_null_cols(
+        cov_meta_m.extract_coverage_cols(
             pgd.select(pgd.cte("c_ra", pgd.select(r_alias).columns(r_alias.code)))
-        )
+        )[0]
     )
     inc_m = importlib.import_module("pgdorm.query._compile._compile_select_inc")
     assert inc_m._resolve_source_col(pgd.cte("c_inc", pgd.select(Region)), "code") is not None

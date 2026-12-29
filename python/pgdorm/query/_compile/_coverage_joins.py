@@ -152,7 +152,6 @@ def _join_on_node(j: JoinSpec) -> ExprNode | None:
                     right=ColNode(table=rp.right_alias, name=rc),
                 )
             )
-    parts.extend(ex.node for ex in j.extra_on)
     if not parts:
         return None
     return parts[0] if len(parts) == 1 else BoolCombineNode(op="AND", items=tuple(parts))

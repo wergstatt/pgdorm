@@ -79,16 +79,6 @@ def extract_unprobeable_ack_reason(
     return extract_unprobeable_ack_reason(inner) if inner is not None else None
 
 
-def extract_not_null_cols(
-    stmt: Executable[object] | PreparedQuery[object],
-) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """Extract `((table_or_cte_key, (not_null_col, ...)), ...)` for 3VL branch pruning."""
-    nn_map: dict[str, tuple[str, ...]] = {}
-    range_map: dict[str, tuple[str, ...]] = {}
-    _walk_cov_stmt(stmt, nn_map, range_map)
-    return tuple(nn_map.items())
-
-
 def extract_coverage_cols(
     stmt: Executable[object] | PreparedQuery[object],
 ) -> tuple[tuple[tuple[str, tuple[str, ...]], ...], tuple[tuple[str, tuple[str, ...]], ...]]:
@@ -97,18 +87,6 @@ def extract_coverage_cols(
     range_map: dict[str, tuple[str, ...]] = {}
     _walk_cov_stmt(stmt, nn_map, range_map)
     return tuple(nn_map.items()), tuple(range_map.items())
-
-
-def extract_coverage_meta(
-    stmt: Executable[object] | PreparedQuery[object],
-) -> tuple[
-    tuple[tuple[str, tuple[str, ...]], ...],
-    tuple[tuple[str, tuple[str, ...]], ...],
-    dict[str, tuple[str, ...]],
-]:
-    """Return `(not_null_cols, range_cols, rollup_table_map)` for coverage inspection."""
-    nn, rng = extract_coverage_cols(stmt)
-    return nn, rng, {}
 
 
 def _record_table(

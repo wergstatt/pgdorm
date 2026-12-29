@@ -429,13 +429,13 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert note_row._pg_xmin == 99
 
     # decoded_rows_to_json_bytes: Table zero-hydration (plain, secret, proc/enum) & empty single
-    assert _hyd.decoded_rows_to_json_bytes([], cols_reg, target=Region, single=True) == b"null"
+    assert _hyd.rows_to_json_bytes([], cols_reg, target=Region, single=True) == b"null"
     assert (
-        _hyd.decoded_rows_to_json_bytes([(1, "EU", "Europe")], cols_reg, target=Region)
+        _hyd.rows_to_json_bytes([(1, "EU", "Europe")], cols_reg, target=Region)
         == b'[{"region_id":1,"code":"EU","name":"Europe"}]'
     )
     assert (
-        _hyd.decoded_rows_to_json_bytes([(1, "EU", "Europe")], cols_reg, target=Region, single=True)
+        _hyd.rows_to_json_bytes([(1, "EU", "Europe")], cols_reg, target=Region, single=True)
         == b'{"region_id":1,"code":"EU","name":"Europe"}'
     )
     cols_bt = (
@@ -443,7 +443,7 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         _cd("iban", _oids.OID_TEXT),
         _cd("payment_method_type_id", _oids.OID_INT4),
     )
-    bt_json = _hyd.decoded_rows_to_json_bytes(
+    bt_json = _hyd.rows_to_json_bytes(
         [(1, "DE89", int(PaymentMethod.TRANSFER)), (2, None, int(PaymentMethod.TRANSFER))],
         cols_bt,
         target=BankTransfer,
@@ -458,7 +458,7 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         _cd("extra_unmapped", _oids.OID_INT4),
     )
     assert (
-        _hyd.decoded_rows_to_json_bytes([("ADA@DORM.PT", 1, 9)], cols_guest_td, target=Guest)
+        _hyd.rows_to_json_bytes([("ADA@DORM.PT", 1, 9)], cols_guest_td, target=Guest)
         == b'[{"email":"ada@dorm.pt","species_type_id":1,"extra_unmapped":9}]'
     )
     assert (
@@ -495,26 +495,18 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert _ht.hydrate_flat_into((_TrustedPyd, {}), [(7, "hi")], cols_dto) == [
         _TrustedPyd(a=7, beta="hi")
     ]
+    assert _hyd.rows_to_json_bytes([(7, "hi")], cols_dto, target=flat_wrap) == b'[{"a":7,"b":"hi"}]'
     assert (
-        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=flat_wrap)
-        == b'[{"a":7,"b":"hi"}]'
+        _hyd.rows_to_json_bytes([(7, "hi")], cols_dto, target=nested_wrap) == b'[{"a":7,"b":"hi"}]'
     )
     assert (
-        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=nested_wrap)
-        == b'[{"a":7,"b":"hi"}]'
+        _hyd.rows_to_json_bytes([(7, "hi")], cols_dto, target=_TrustedPyd) == b'[{"a":7,"b":"hi"}]'
     )
     assert (
-        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=_TrustedPyd)
-        == b'[{"a":7,"b":"hi"}]'
-    )
-    assert (
-        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=_TrustedPyd, single=True)
+        _hyd.rows_to_json_bytes([(7, "hi")], cols_dto, target=_TrustedPyd, single=True)
         == b'{"a":7,"b":"hi"}'
     )
-    assert (
-        _hyd.decoded_rows_to_json_bytes([(7, "hi")], cols_dto, target=None)
-        == b'[{"a":7,"beta":"hi"}]'
-    )
+    assert _hyd.rows_to_json_bytes([(7, "hi")], cols_dto, target=None) == b'[{"a":7,"beta":"hi"}]'
     assert (
         _hyd.rows_to_json_bytes([(7, "hi")], cols_dto, target=_TrustedPyd) == b'[{"a":7,"b":"hi"}]'
     )
@@ -530,7 +522,7 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         _cd("pt", _oids.OID_POINT),
         _cd("area", _oids.OID_BOX),
     )
-    pg_json = _hyd.decoded_rows_to_json_bytes(
+    pg_json = _hyd.rows_to_json_bytes(
         [
             (
                 Range(date(2026, 1, 1), date(2026, 1, 5)),
@@ -564,7 +556,7 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
     assert _hj._row_to_json_obj(42, ("a",)) == 42
 
     # Partially-selected STI table in JsonMode.CLIENT omits unselected columns (matches SERVER)
-    sti_partial_json = _hyd.decoded_rows_to_json_bytes(
+    sti_partial_json = _hyd.rows_to_json_bytes(
         [(1, int(PaymentMethod.CARD))], cols_pay, target=Payment
     )
     assert sti_partial_json == b'[{"payment_id":1,"payment_method_type_id":1}]'
@@ -601,12 +593,12 @@ def test_client_json_pydantic_core_fastpath_and_bytea_fallback() -> None:
         (partial_card, b'{"payment_id":1,"payment_method_type_id":1}'),
     ):
         for dto_cls in (_ObjPyd, _ObjDc):
-            assert _hyd.decoded_rows_to_json_bytes(
-                [(sample,)], cols_obj, target=dto_cls, single=True
-            ) == (b'{"payload":' + expected_frag + b"}")
-            assert _hyd.decoded_rows_to_json_bytes(
-                [(sample,)], cols_obj, target=dto_cls, single=False
-            ) == (b'[{"payload":' + expected_frag + b"}]")
+            assert _hyd.rows_to_json_bytes([(sample,)], cols_obj, target=dto_cls, single=True) == (
+                b'{"payload":' + expected_frag + b"}"
+            )
+            assert _hyd.rows_to_json_bytes([(sample,)], cols_obj, target=dto_cls, single=False) == (
+                b'[{"payload":' + expected_frag + b"}]"
+            )
 
 
 async def test_runtime_client_json_none_readonly_ddl_and_probe_error() -> None:

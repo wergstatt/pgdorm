@@ -63,7 +63,7 @@ def test_select_include_validation_errors(
 
 def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     from pgdorm.model import ResolvedForeignKey
-    from pgdorm.query._internal import extract_not_null_cols
+    from pgdorm.query._internal import extract_coverage_cols
 
     # 1b. limit= requires order_by=, and compile requires .into(...)
     with pytest.raises(_Q, match=r"requires explicit order_by="):
@@ -146,7 +146,7 @@ def test_select_include_sql_validation_and_into_binding(monkeypatch: pytest.Monk
     assert "booking_guest.booking_id = ANY (ARRAY (" in sql_mn
     assert "room.dormitory_id = ANY (ARRAY (" in sql_mn
     assert "CROSS JOIN LATERAL (" in sql_mn  # non-equi on= stays LATERAL
-    nn = dict(extract_not_null_cols(q_mn))
+    nn = dict(extract_coverage_cols(q_mn)[0])
     assert "booking_guest" in nn
     assert "guest" in nn
 

@@ -485,10 +485,11 @@ def test_policy_subquery_and_partition_helpers() -> None:
         )
     assert (
         "PARTITION OF"
-        in _helpers_mod.compile_create_partitions(
+        in _helpers_mod.compile_create_partition(
             DoorEvent,
-            [("door_event_2026", PartitionBounds.range(date(2026, 1, 1), date(2027, 1, 1)))],
-        )[0].sql
+            name="door_event_2026",
+            bounds=PartitionBounds.range(date(2026, 1, 1), date(2027, 1, 1)),
+        ).sql
     )
     assert (
         len(_helpers_mod.compile_lock_table_batch([Guest], mode=TableLockMode.SHARE, nowait=True))

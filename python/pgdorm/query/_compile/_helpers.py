@@ -93,19 +93,6 @@ def compile_create_partition(
     )
 
 
-def compile_create_partitions(
-    parent: type[Table],
-    specs: Sequence[tuple[str, PartitionBounds]],
-    *,
-    if_not_exists: bool = True,
-) -> list[CompiledDdl]:
-    """Compile a batch of `CREATE TABLE ... PARTITION OF ...` DDL statements."""
-    return [
-        compile_create_partition(parent, name=nm, bounds=b, if_not_exists=if_not_exists)
-        for nm, b in specs
-    ]
-
-
 def compile_attach_partition(
     parent: type[Table],
     name: str | type[Table],

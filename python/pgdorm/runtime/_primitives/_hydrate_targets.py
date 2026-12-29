@@ -19,8 +19,6 @@ from pgdorm.runtime._primitives._hydrate_jsonb_coerce import (
     check_column_oid_drift,
 )
 from pgdorm.runtime._primitives._hydrate_nested import (
-    compile_field_eval,
-    compile_include_eval,
     compile_nested_batch_hydrator,
     require_slot_setter,
 )
@@ -204,12 +202,6 @@ def hydrate_tuple_post(
     return out
 
 
-def _eval_include_slot(inc: object, row: tuple[object, ...]) -> list[object] | tuple[object, ...]:
-    out = compile_include_eval(inc, apply_field_post)(row)
-    assert isinstance(out, (list, tuple))
-    return out
-
-
 def _field_col_idx(spec: object) -> int | None:
     if isinstance(spec, int):
         return spec
@@ -291,10 +283,6 @@ def _validate_nested_plan_oids(node: tuple[object, ...], columns: tuple[ColumnDe
             and not isinstance(spec[0], int)
         ):
             _validate_nested_plan_oids(spec, columns)
-
-
-def _eval_nested_field(spec: object, row: tuple[object, ...]) -> object:
-    return compile_field_eval(spec, _unpack_nested_node, apply_field_post)(row)
 
 
 def hydrate_nested_into(

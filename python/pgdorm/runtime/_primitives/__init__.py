@@ -72,9 +72,6 @@ from pgdorm.runtime._primitives._explain import parse_explain_plan as parse_expl
 from pgdorm.runtime._primitives._hydrate import (
     build_table_tuple_hydrator as build_table_tuple_hydrator,
 )
-from pgdorm.runtime._primitives._hydrate import (
-    decoded_rows_to_json_bytes as decoded_rows_to_json_bytes,
-)
 from pgdorm.runtime._primitives._hydrate import hydrate_decoded_rows as hydrate_decoded_rows
 from pgdorm.runtime._primitives._hydrate import hydrate_rows as hydrate_rows
 from pgdorm.runtime._primitives._hydrate import (

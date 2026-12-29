@@ -269,30 +269,6 @@ def _serialize_hydrated_items(
     return _encode_payload(items[0] if single else items, has_bytea=has_bytea)
 
 
-def serialize_decoded_rows_to_json(
-    rows: list[tuple[object, ...]],
-    columns: tuple[ColumnDesc, ...],
-    *,
-    target: object,
-    single: bool,
-    hydrate_decoded_fn: Callable[..., list[object]],
-    shape_hash: int = 0,
-) -> bytes:
-    """Serialize already-decoded tuple rows into compact UTF-8 JSON bytes on the client."""
-    _ = shape_hash
-    has_bytea = any(c.type_oid in _BYTEA_OIDS for c in columns)
-    if single and not rows:
-        return b"null"
-    if _is_plain_table_target(target):
-        assert isinstance(target, type)
-        dicts = _decoded_table_rows_to_dicts(target, rows, columns)
-        return _encode_payload(dicts[0] if single else dicts, has_bytea=has_bytea)
-    hydrated = hydrate_decoded_fn(rows, columns, target=target)
-    return _serialize_hydrated_items(
-        hydrated, columns, target=target, single=single, has_bytea=has_bytea
-    )
-
-
 def serialize_rows_to_json(
     rows: list[object],
     columns: tuple[ColumnDesc, ...],
@@ -733,25 +709,6 @@ def hydrate_rows(
         return rows
     return hydrate_decoded_rows(
         _as_tuple_rows(rows), columns, target=target, col_decorators=col_decorators
-    )
-
-
-def decoded_rows_to_json_bytes(
-    rows: list[tuple[object, ...]],
-    columns: tuple[ColumnDesc, ...],
-    *,
-    target: object = None,
-    single: bool = False,
-    shape_hash: int = 0,
-) -> bytes:
-    """Serialize already-decoded tuple rows into compact UTF-8 JSON bytes on the client."""
-    return serialize_decoded_rows_to_json(
-        rows,
-        columns,
-        target=target,
-        single=single,
-        hydrate_decoded_fn=hydrate_decoded_rows,
-        shape_hash=shape_hash,
     )
 
 

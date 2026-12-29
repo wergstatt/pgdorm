@@ -371,11 +371,12 @@ def test_insert_dml_merge_and_cov_meta_edge_cases() -> None:
         ).sql
     )
 
-    extract_ack, extract_meta, extract_nn = (
-        _cov_meta_mod.extract_unprobeable_ack_reason,
-        _cov_meta_mod.extract_coverage_meta,
-        _cov_meta_mod.extract_not_null_cols,
-    )
+    extract_ack = _cov_meta_mod.extract_unprobeable_ack_reason
+    extract_cols = _cov_meta_mod.extract_coverage_cols
+
+    def extract_nn(stmt: Any) -> tuple[tuple[str, tuple[str, ...]], ...]:
+        return extract_cols(stmt)[0]
+
     pq_ack = pgd.prepare(
         pgd.select(Guest).tag("ack_q").timeout(1.5).allow_unprobeable(reason="smoke")
     )
@@ -395,10 +396,9 @@ def test_insert_dml_merge_and_cov_meta_edge_cases() -> None:
         extract_ack(pgd.delete(Region).where(Region.region_id == 1).returning(Region.region_id))
         is None
     )
-    nn_m, rng_m, rollup_m = extract_meta(pgd.select(Booking))
+    nn_m, rng_m = extract_cols(pgd.select(Booking))
     assert any(k == "booking" for k, _ in nn_m)
     assert any(k == "booking" for k, _ in rng_m)
-    assert rollup_m == {}
 
     nn_d: dict[str, tuple[str, ...]] = {}
     rng_d: dict[str, tuple[str, ...]] = {}

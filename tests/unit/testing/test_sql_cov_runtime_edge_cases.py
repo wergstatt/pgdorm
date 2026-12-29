@@ -72,7 +72,7 @@ def test_sql_cov_config_and_source_helpers(tmp_path: Path) -> None:
 
 
 async def test_sql_cov_catalog_edge_cases() -> None:
-    _cov_mod.clear_safe_function_cache()
+    _cov_mod._POOL_SAFE_FUNCS.clear()
     by_name: dict[str, set[str]] = {}
     unsafe: set[str] = set()
     _cov_mod._classify_proc_row((123, "fn", "i", False, "f"), frozenset(), by_name, unsafe)
@@ -94,7 +94,7 @@ async def test_sql_cov_catalog_edge_cases() -> None:
     )
     _cov_mod._cache_put((99991, "public"), (("fn1", "scalar"),))
     _cov_mod._cache_put((99991, "public"), (("fn2", "scalar"),))
-    _cov_mod.clear_safe_function_cache()
+    _cov_mod._POOL_SAFE_FUNCS.clear()
 
 
 def test_sql_cov_schema_edge_cases() -> None:
@@ -155,12 +155,6 @@ def test_probe_runner_and_recorder_edge_cases() -> None:
     assert _runner._select_tables_of(pgd.prepare(lambda: pgd.select(Dormitory))) == [Dormitory]
     assert _runner._dml_match_hit("unknown_outcome", 1) is False
 
-    _runner.finish_probe_if_completed(None)
-    done_p = _cov_mod._PendingProbe(
-        probe=None, shape_hash="h0", sql="SELECT 1", op_tag=None, targets=()
-    )
-    done_p.completed = True
-    _runner.finish_probe_if_completed(done_p)
     live_p = _cov_mod._PendingProbe(
         probe=None,
         shape_hash="h1",
@@ -169,7 +163,7 @@ def test_probe_runner_and_recorder_edge_cases() -> None:
         targets=(),
         extras=_cov_mod._PendingExtras(),
     )
-    _runner.finish_probe_if_completed(live_p, hits=[True])
+    _runner.finish_probe(live_p, hits=[True])
     assert live_p.completed is True
 
     b1 = make_branch(1, sql_fragment="x = 1", description="d")

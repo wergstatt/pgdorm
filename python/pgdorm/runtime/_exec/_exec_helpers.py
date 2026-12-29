@@ -4,7 +4,7 @@ import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Protocol, runtime_checkable
 
-from pgdorm.model import MultipleResultsError, Table, TableAlias
+from pgdorm.model import Table, TableAlias
 from pgdorm.query import (
     BoundQuery,
     CompiledQuery,
@@ -28,8 +28,6 @@ from pgdorm.runtime._primitives import (
     OnCommitError,
     QueryErrorContext,
     WireStmt,
-    build_missing_error,
-    format_cardinality_msg,
     require_cardinality,
 )
 
@@ -152,24 +150,6 @@ def pick_one_or_none[T](
     if not require_cardinality(len(rows), allow_none=True, ctx=ctx):
         return None
     return rows[0]
-
-
-def translate_json_lookup_error(
-    exc: LookupError,
-    *,
-    ctx: QueryErrorContext | None = None,
-    error: MissingErrorArg = None,
-) -> BaseException:
-    eff = ctx or QueryErrorContext()
-    raw = str(exc)
-    if "got 0" in raw or "0 row" in raw:
-        return build_missing_error(format_cardinality_msg("1 row", 0, eff), eff, error)
-    return MultipleResultsError(
-        raw,
-        tag=eff.tag,
-        table=eff.table,
-        shape_hash=eff.shape_hash,
-    )
 
 
 _SAVE_ST_STMT = WireStmt(

@@ -4,10 +4,10 @@ from pathlib import Path
 import pytest
 
 import pgdorm as pgd
-from pgdorm.query import lateral, prepare
+from pgdorm.query import Executable, PreparedQuery, lateral, prepare
 from pgdorm.query._internal import (
     compile_statement,
-    extract_not_null_cols,
+    extract_coverage_cols,
     table_not_null_cols,
     table_range_cols,
 )
@@ -24,6 +24,13 @@ from tests.test_support.dorm import (
     StageGuestFeed,
     Task,
 )
+
+
+def _extract_nn(
+    stmt: Executable[object] | PreparedQuery[object],
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    return extract_coverage_cols(stmt)[0]
+
 
 pytestmark = pytest.mark.unit
 
@@ -110,13 +117,13 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
         (pgd.merge(Guest).using_rows([sample_stage]), {"guest", "stage_guest_feed"}),
         (pgd.merge(Guest).using(pgd.select(StageGuestFeed)), {"guest", "stage_guest_feed"}),
     ):
-        assert expected <= set(dict(extract_not_null_cols(stmt)))
+        assert expected <= set(dict(_extract_nn(stmt)))
 
     pq_fn = prepare(lambda min_g: pgd.select(Room).where(Room.max_guests > min_g))
     bound_fn = pq_fn.bind(2)
     assert bound_fn._cov_def_callsite is not None
     assert bound_fn._cov_def_callsite[0].endswith("test_sql_coverage_extraction.py")
-    assert "room" in dict(extract_not_null_cols(bound_fn))
+    assert "room" in dict(_extract_nn(bound_fn))
 
     pq_stmt = prepare(pgd.select(Room).where(Room.max_guests > pgd.param("min_g", int)))
     assert pq_stmt.param_names == ("min_g",)
@@ -126,7 +133,7 @@ def test_extract_not_null_cols_all_statement_shapes() -> None:
     assert bound_stmt._compile_bound(search_path="alt_schema").sql
     assert bound_stmt._cov_def_callsite is not None
     assert bound_stmt._cov_def_callsite[0].endswith("test_sql_coverage_extraction.py")
-    assert "room" in dict(extract_not_null_cols(bound_stmt))
+    assert "room" in dict(_extract_nn(bound_stmt))
 
     pq_dml = prepare(pgd.delete(Task).where(Task.task_id == pgd.param("tid", int)))
     assert pq_dml.bind(1)._cov_def_callsite is not None
@@ -198,7 +205,7 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
         .where((Booking.primary_guest_id == g_alias.guest_id) & (g_alias.email == "a@b.org"))
     )
     for stmt in (upd_alias, del_alias):
-        assert {"booking", "guest", "g2"} <= {tbl for tbl, _ in extract_not_null_cols(stmt)}
+        assert {"booking", "guest", "g2"} <= {tbl for tbl, _ in _extract_nn(stmt)}
         cov = inspect_coverage(stmt)
         assert cov.is_probeable is True
         assert all(b.outcome != "unknown" for b in cov.branches)
@@ -211,7 +218,7 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
         pgd.subquery(sub_cnt).alias("room_cnt"),
         (pgd.subquery(sub_cnt) + 1).alias("room_cnt_plus"),
     )
-    assert {"dormitory", "room"} <= {tbl for tbl, _ in extract_not_null_cols(sel_sub)}
+    assert {"dormitory", "room"} <= {tbl for tbl, _ in _extract_nn(sel_sub)}
     cov_sub = inspect_coverage(sel_sub)
     assert cov_sub.is_probeable is True
     assert all(b.outcome != "unknown" for b in cov_sub.branches if "room_id" in b.sql_fragment)
@@ -225,4 +232,4 @@ def test_not_null_extraction_for_aliased_dml_and_projection_subqueries() -> None
 
     pk_col, pk_stmt, _ = get_pk_template(MudBath, None)
     assert pk_col.name == "mud_bath_id"
-    assert "mud_bath" in {tbl for tbl, _ in extract_not_null_cols(pk_stmt)}
+    assert "mud_bath" in {tbl for tbl, _ in _extract_nn(pk_stmt)}

@@ -23,15 +23,12 @@ from pgdorm.query._compile import SqlLit as SqlLit
 from pgdorm.query._compile import build_keyed_fixpoint_plan as build_keyed_fixpoint_plan
 from pgdorm.query._compile import compile_attach_partition as compile_attach_partition
 from pgdorm.query._compile import compile_create_partition as compile_create_partition
-from pgdorm.query._compile import compile_create_partitions as compile_create_partitions
 from pgdorm.query._compile import compile_detach_partition as compile_detach_partition
 from pgdorm.query._compile import compile_lock_table_batch as compile_lock_table_batch
 from pgdorm.query._compile import compile_stage_batch as compile_stage_batch
 from pgdorm.query._compile import compile_statement as compile_statement
 from pgdorm.query._compile import compile_type_table_seed as compile_type_table_seed
 from pgdorm.query._compile import extract_coverage_cols as extract_coverage_cols
-from pgdorm.query._compile import extract_coverage_meta as extract_coverage_meta
-from pgdorm.query._compile import extract_not_null_cols as extract_not_null_cols
 from pgdorm.query._compile import extract_unprobeable_ack_reason as extract_unprobeable_ack_reason
 from pgdorm.query._compile import format_constraint_prefix as format_constraint_prefix
 from pgdorm.query._compile import format_cte_block as format_cte_block

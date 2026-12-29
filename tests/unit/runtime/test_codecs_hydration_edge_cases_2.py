@@ -185,9 +185,7 @@ def test_hydrate_json_default_encoders_and_dict_passthrough() -> None:
         {"d": "2000-01-01", "t": "24:00:00.000000", "tid": "(1,2)", "label": "ok", "missing": None}
     ]
     assert json.loads(_hydrate.rows_to_json_bytes(pre, cols)) == pre
-    assert json.loads(_hydrate.decoded_rows_to_json_bytes([(1, "x")], cols[:2])) == [
-        {"d": 1, "t": "x"}
-    ]
+    assert json.loads(_hydrate.rows_to_json_bytes([(1, "x")], cols[:2])) == [{"d": 1, "t": "x"}]
 
 
 @pytest.mark.parametrize(
@@ -382,8 +380,15 @@ def test_targets_table_sti_typetable_and_mask_fallbacks() -> None:
 
 
 def test_targets_include_slots_jsonb_columnar_and_scalar() -> None:
-    assert _targets._eval_include_slot(_IncSpec(col_indices=(), as_tuple=False), ()) == []
-    assert _targets._eval_include_slot(_IncSpec(col_indices=(), as_tuple=True), ()) == ()
+    _nested = importlib.import_module("pgdorm.runtime._primitives._hydrate_nested")
+
+    def _eval_inc(inc: object, row: tuple[object, ...]) -> list[object] | tuple[object, ...]:
+        out = _nested.compile_include_eval(inc, _targets.apply_field_post)(row)
+        assert isinstance(out, (list, tuple))
+        return out
+
+    assert _eval_inc(_IncSpec(col_indices=(), as_tuple=False), ()) == []
+    assert _eval_inc(_IncSpec(col_indices=(), as_tuple=True), ()) == ()
     inc_j = _IncSpec(
         col_indices=(0,),
         col_names=("a", "b"),
@@ -392,15 +397,17 @@ def test_targets_include_slots_jsonb_columnar_and_scalar() -> None:
         post_specs=(None,),
         as_tuple=True,
     )
-    assert _targets._eval_include_slot(
-        inc_j, ([{"a": 1, "b": "x"}, [2, "y"], None, "raw_item"],)
-    ) == (_DtoDc(a=1, b="x"), _DtoDc(a=2, b="y"), "raw_item")
-    assert _targets._eval_include_slot(inc_j, (None,)) == ()
-    assert _targets._eval_include_slot(
+    assert _eval_inc(inc_j, ([{"a": 1, "b": "x"}, [2, "y"], None, "raw_item"],)) == (
+        _DtoDc(a=1, b="x"),
+        _DtoDc(a=2, b="y"),
+        "raw_item",
+    )
+    assert _eval_inc(inc_j, (None,)) == ()
+    assert _eval_inc(
         _IncSpec(col_indices=(0,), col_names=("a", "b"), elem_cls=tuple, is_jsonb_rows=True),
         ([[1]],),
     ) == [(1, None)]
-    tbl_items = _targets._eval_include_slot(
+    tbl_items = _eval_inc(
         _IncSpec(
             col_indices=(0,),
             col_names=("region_id", "code", "name"),
@@ -412,15 +419,15 @@ def test_targets_include_slots_jsonb_columnar_and_scalar() -> None:
     assert isinstance(tbl_items[0], Region)
     assert tbl_items[0].code == "EU"
     inc_ce = _IncSpec(col_indices=(0, 1), col_names=("a", "b"), elem_cls=_DtoDc)
-    assert _targets._eval_include_slot(inc_ce, (None, None)) == []
-    assert _targets._eval_include_slot(inc_ce, ([1], ["x"])) == [_DtoDc(a=1, b="x")]
-    assert _targets._eval_include_slot(
+    assert _eval_inc(inc_ce, (None, None)) == []
+    assert _eval_inc(inc_ce, ([1], ["x"])) == [_DtoDc(a=1, b="x")]
+    assert _eval_inc(
         _IncSpec(col_indices=(0, 1), col_names=(), elem_cls=_DtoDc), ([1, 2], ["x", "y"])
     ) == [(1, "x"), (2, "y")]
     inc_sc = _IncSpec(col_indices=(0,), post_specs=((_Color, None, False, False, None, "c"),))
-    assert _targets._eval_include_slot(inc_sc, (["red"],)) == [_Color.RED]
-    assert _targets._eval_include_slot(inc_sc, (None,)) == []
-    assert _targets._eval_include_slot(_IncSpec(col_indices=(0,)), ([1, 2],)) == [1, 2]
+    assert _eval_inc(inc_sc, (["red"],)) == [_Color.RED]
+    assert _eval_inc(inc_sc, (None,)) == []
+    assert _eval_inc(_IncSpec(col_indices=(0,)), ([1, 2],)) == [1, 2]
 
 
 def test_targets_nested_plans_unpacking_oid_drift_and_null_rules() -> None:
@@ -480,7 +487,13 @@ def test_targets_nested_plans_unpacking_oid_drift_and_null_rules() -> None:
         (0,),
         (("a", 0),),
     )
-    assert _targets._eval_nested_field(None, (1,)) is None
+    _nested = importlib.import_module("pgdorm.runtime._primitives._hydrate_nested")
+    assert (
+        _nested.compile_field_eval(None, _targets._unpack_nested_node, _targets.apply_field_post)(
+            (1,)
+        )
+        is None
+    )
 
     assert _targets.hydrate_nested_into(
         (BookingStatusType, "table", False, (), None, (("booking_status_type_id", 0),)),

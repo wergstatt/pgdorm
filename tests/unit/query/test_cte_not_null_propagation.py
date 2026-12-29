@@ -3,8 +3,8 @@ from dataclasses import dataclass
 import pytest
 
 import pgdorm as pgd
-from pgdorm.query import select_from_func
-from pgdorm.query._internal import extract_not_null_cols
+from pgdorm.query import Executable, PreparedQuery, select_from_func
+from pgdorm.query._internal import extract_coverage_cols
 from pgdorm.testing import inspect_coverage
 from tests.test_support.dorm import (
     Dormitory,
@@ -15,6 +15,12 @@ from tests.test_support.dorm import (
     StageGuestFeed,
 )
 from tests.test_support.external_fk_fixtures import TempTreeNode
+
+
+def _extract_nn(
+    stmt: Executable[object] | PreparedQuery[object],
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    return extract_coverage_cols(stmt)[0]
 
 
 @pytest.mark.unit
@@ -35,25 +41,25 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
             )
         ),
     )
-    nn_gp = dict(extract_not_null_cols(upd_cte))
+    nn_gp = dict(_extract_nn(upd_cte))
     assert "gp" not in nn_gp
     assert nn_gp["cte:gp"] == ("node_id", "parent_id")
 
     # 2. AllTableCols: optimistic-lock table (xmin), chained CTE, RIGHT/FULL JOIN, non-table
     c_all = pgd.cte("c_all", pgd.select(FrontDeskNote))
-    nn_all = dict(extract_not_null_cols(pgd.select(c_all)))
+    nn_all = dict(_extract_nn(pgd.select(c_all)))
     assert "front_desk_note_id" in nn_all["cte:c_all"]
     assert "xmin" in nn_all["cte:c_all"]
 
     c_chain = pgd.cte("c_chain", pgd.select(c_all))
-    nn_chain = dict(extract_not_null_cols(pgd.select(c_chain)))
+    nn_chain = dict(_extract_nn(pgd.select(c_chain)))
     assert "front_desk_note_id" in nn_chain["cte:c_chain"]
 
     c_right = pgd.cte(
         "c_right",
         pgd.select(Dormitory).join(Room, kind=pgd.enums.JoinKind.RIGHT),
     )
-    assert "cte:c_right" not in dict(extract_not_null_cols(pgd.select(c_right)))
+    assert "cte:c_right" not in dict(_extract_nn(pgd.select(c_right)))
 
     c_full_chain = pgd.cte(
         "c_full_chain",
@@ -63,11 +69,11 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
             on=c_all[FrontDeskNote.front_desk_note_id] == Room.room_id,
         ),
     )
-    assert "cte:c_full_chain" not in dict(extract_not_null_cols(pgd.select(c_full_chain)))
+    assert "cte:c_full_chain" not in dict(_extract_nn(pgd.select(c_full_chain)))
 
     gen = select_from_func(pgd.func("generate_series", pgd.lit(1), pgd.lit(2)), alias="g")
     c_func = pgd.cte("c_func", gen)
-    assert "cte:c_func" not in dict(extract_not_null_cols(pgd.select(c_func)))
+    assert "cte:c_func" not in dict(_extract_nn(pgd.select(c_func)))
 
     # 3. SelectedCols with LEFT JOIN + .into(...) (empty col_descs) + Lateral join
     c_lj = pgd.cte(
@@ -77,7 +83,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         .join_lateral(pgd.lateral(pgd.select(Guest).limit(1), alias="lg"))
         .columns(Dormitory.dormitory_id, Room.room_id, Guest.phone),
     )
-    nn_lj = dict(extract_not_null_cols(pgd.select(c_lj)))
+    nn_lj = dict(_extract_nn(pgd.select(c_lj)))
     assert nn_lj["cte:c_lj"] == ("dormitory_id",)
 
     @dataclass(frozen=True, kw_only=True, slots=True)
@@ -86,7 +92,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         room_id: int | None
 
     c_into = pgd.cte("c_into", pgd.select(Dormitory).left_join(Room).into(_DormJoinDto))
-    nn_into = dict(extract_not_null_cols(pgd.select(c_into)))
+    nn_into = dict(_extract_nn(pgd.select(c_into)))
     assert nn_into["cte:c_into"] == ("dormitory_id",)
 
     # 4. SelectedExprs: ColBase, AliasedExpr, CTE ref, count, coalesce, nullif, lit, arith
@@ -107,7 +113,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
             (Guest.peanut_points + 1).alias("pts_next"),
         ),
     )
-    nn_expr = dict(extract_not_null_cols(pgd.select(c_expr)))
+    nn_expr = dict(_extract_nn(pgd.select(c_expr)))
     assert nn_expr["cte:c_expr"] == ("guest_id", "em", "cnt", "fb_lit", "depth")
 
     # Chained CTE ref inside SelectedExprs + explicit columns=(...) rename
@@ -116,7 +122,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         pgd.select(c_expr).columns(c_expr[Guest.guest_id], c_expr[pgd.lit(0).alias("depth")]),
         columns=("gid", "d"),
     )
-    nn_ref = dict(extract_not_null_cols(pgd.select(c_ref_expr)))
+    nn_ref = dict(_extract_nn(pgd.select(c_ref_expr)))
     assert nn_ref["cte:c_ref_expr"] == ("gid", "d")
 
     # 5. SetOp CTE intersects non-nullability across arms (and handles mismatched arity safely)
@@ -127,14 +133,14 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
             pgd.select(Guest).columns(Guest.guest_id, Guest.phone),
         ),
     )
-    nn_union = dict(extract_not_null_cols(pgd.select(c_union)))
+    nn_union = dict(_extract_nn(pgd.select(c_union)))
     assert nn_union["cte:c_union"] == ("guest_id",)
 
     c_mismatch = pgd.cte(
         "c_mismatch",
         pgd.union_all(pgd.select(Guest).columns(Guest.guest_id), gen),
     )
-    assert "cte:c_mismatch" not in dict(extract_not_null_cols(pgd.select(c_mismatch)))
+    assert "cte:c_mismatch" not in dict(_extract_nn(pgd.select(c_mismatch)))
 
     # 6. Recursive CTE: preserves NOT NULL across base & step, drops cols nullable in step
     rec_ok = pgd.recursive_cte(
@@ -146,7 +152,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
             .columns(TempTreeNode.node_id, r[TempTreeNode.parent_id])
         ),
     )
-    assert dict(extract_not_null_cols(pgd.select(rec_ok)))["cte:rec_ok"] == ("node_id", "parent_id")
+    assert dict(_extract_nn(pgd.select(rec_ok)))["cte:rec_ok"] == ("node_id", "parent_id")
 
     rec_drop = pgd.recursive_cte(
         "rec_drop",
@@ -157,7 +163,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
             .columns(Guest.guest_id, Guest.phone)
         ),
     )
-    assert dict(extract_not_null_cols(pgd.select(rec_drop)))["cte:rec_drop"] == ("guest_id",)
+    assert dict(_extract_nn(pgd.select(rec_drop)))["cte:rec_drop"] == ("guest_id",)
 
     rec_all_null = pgd.recursive_cte(
         "rec_all_null",
@@ -166,7 +172,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
             pgd.select(Guest).join_cte(r, Guest.guest_id, r[Guest.guest_id]).columns(Guest.phone)
         ),
     )
-    assert "cte:rec_all_null" not in dict(extract_not_null_cols(pgd.select(rec_all_null)))
+    assert "cte:rec_all_null" not in dict(_extract_nn(pgd.select(rec_all_null)))
 
     # 7. CTE with same name as physical table does not overwrite physical table's NOT NULL entry
     shadow_room = pgd.cte(
@@ -175,7 +181,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         .left_join(Room)
         .columns(Dormitory.dormitory_id, pgd.fn.nullif(Room.floor, 2).alias("floor")),
     )
-    nn_shadow = dict(extract_not_null_cols(pgd.select(shadow_room)))
+    nn_shadow = dict(_extract_nn(pgd.select(shadow_room)))
     assert "floor" in nn_shadow["room"]
     assert nn_shadow["cte:room"] == ("dormitory_id",)
 
@@ -188,7 +194,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         shadow_stage,
         query=pgd.select(StageGuestFeed).where(StageGuestFeed.pillow == "feather"),
     )
-    nn_stage = dict(extract_not_null_cols(shadow_q))
+    nn_stage = dict(_extract_nn(shadow_q))
     assert "pillow" in nn_stage["cte:stage_guest_feed"]
     assert "pillow" not in nn_stage["stage_guest_feed"]
     cov_stage = inspect_coverage(shadow_q)
@@ -206,7 +212,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         .columns(c_rollup_expr[Guest.guest_id])
         .where(c_rollup_expr[Guest.guest_id] > 0)
     )
-    nn_rollup = dict(extract_not_null_cols(rollup_outer))
+    nn_rollup = dict(_extract_nn(rollup_outer))
     assert nn_rollup["cte:c_rollup_expr"] == ("cnt",)
     cov_rollup = inspect_coverage(rollup_outer)
     assert any(b.kind == "where_predicate" and b.outcome == "unknown" for b in cov_rollup.branches)
@@ -215,7 +221,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         "c_rollup_cols",
         pgd.select(Guest).columns(Guest.guest_id).group_by(pgd.fn.rollup(Guest.guest_id)),
     )
-    assert "cte:c_rollup_cols" not in dict(extract_not_null_cols(pgd.select(c_rollup_cols)))
+    assert "cte:c_rollup_cols" not in dict(_extract_nn(pgd.select(c_rollup_cols)))
 
 
 @pytest.mark.unit
@@ -301,14 +307,14 @@ def test_chained_cte_and_recursive_cte_probe_nullability() -> None:
     )
     cov_narrow = inspect_coverage(q_narrow)
     assert any(b.kind == "where_predicate" and b.outcome == "unknown" for b in cov_narrow.branches)
-    assert "cte:narrow" not in dict(extract_not_null_cols(q_narrow))
+    assert "cte:narrow" not in dict(_extract_nn(q_narrow))
 
     # 5. WriteCte (whole-table returning, explicit returning + rename, and non-returning DML)
     w_all = pgd.cte(
         "w_all",
         pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest),
     )
-    nn_w_all = dict(extract_not_null_cols(pgd.with_(w_all, query=pgd.select(w_all))))
+    nn_w_all = dict(_extract_nn(pgd.with_(w_all, query=pgd.select(w_all))))
     assert "guest_id" in nn_w_all["cte:w_all"]
     assert "phone" not in nn_w_all["cte:w_all"]
 
@@ -317,16 +323,14 @@ def test_chained_cte_and_recursive_cte_probe_nullability() -> None:
         pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id, Guest.phone),
         columns=("gid", "ph"),
     )
-    nn_w_cols = dict(extract_not_null_cols(pgd.with_(w_cols, query=pgd.select(w_cols))))
+    nn_w_cols = dict(_extract_nn(pgd.with_(w_cols, query=pgd.select(w_cols))))
     assert nn_w_cols["cte:w_cols"] == ("gid",)
 
     w_nullable = pgd.cte(
         "w_nullable",
         pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest.phone),
     )
-    assert "cte:w_nullable" not in dict(
-        extract_not_null_cols(pgd.with_(w_nullable, query=pgd.select(Guest)))
-    )
+    assert "cte:w_nullable" not in dict(_extract_nn(pgd.with_(w_nullable, query=pgd.select(Guest))))
 
     # 6. RecursiveCte selecting directly from CteRef (no explicit columns) + empty-base recursive
     rec_cteref = pgd.recursive_cte(
@@ -334,7 +338,7 @@ def test_chained_cte_and_recursive_cte_probe_nullability() -> None:
         base=pgd.select(Guest).columns(Guest.guest_id, Guest.email),
         step=pgd.select,
     )
-    assert dict(extract_not_null_cols(pgd.select(rec_cteref)))["cte:rec_cteref"] == (
+    assert dict(_extract_nn(pgd.select(rec_cteref)))["cte:rec_cteref"] == (
         "guest_id",
         "email",
     )
@@ -344,7 +348,7 @@ def test_chained_cte_and_recursive_cte_probe_nullability() -> None:
         base=pgd.select(Guest).columns(Guest.phone),
         step=pgd.select,
     )
-    assert "cte:rec_empty_base" not in dict(extract_not_null_cols(pgd.select(rec_empty_base)))
+    assert "cte:rec_empty_base" not in dict(_extract_nn(pgd.select(rec_empty_base)))
 
 
 @pytest.mark.unit

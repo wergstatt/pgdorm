@@ -204,7 +204,7 @@ def render_join_clause(
     target_sql = writer.format_table_ref(j.target)
     sti_pred = sti_discriminator_predicate(j.target)
     df_pred = default_filter_predicate(j.target, unfiltered=unfiltered)
-    extra_preds = [p for p in (sti_pred, df_pred, *j.extra_on) if p is not None]
+    extra_preds = [p for p in (sti_pred, df_pred) if p is not None]
     if j.kind is JoinKind.CROSS:
         return f"{kw} {target_sql}"
     if j.on_expr is not None:

@@ -64,7 +64,6 @@ _synth_decimal = _fval_mod._synth_decimal
 _synth_enum_or_type_table = _fval_mod._synth_enum_or_type_table
 synthesize_column_value = _fval_mod.synthesize_column_value
 TemplateDatabase = _fix_mod.TemplateDatabase
-_drop_template_spec = _tpl_mod._drop_template_spec
 _get_cli_flag = _fix_mod._get_cli_flag
 _TemplateSpec = _fix_mod._TemplateSpec
 isolated_db = _fix_mod.isolated_db
@@ -371,17 +370,6 @@ async def test_fixtures_reset_and_rls_cov_edge_cases(monkeypatch: pytest.MonkeyP
     none_cfg = SimpleNamespace(getoption=lambda _f: None)
     assert _get_cli_flag(none_cfg, "--x", "fallback") == "fallback"
 
-    # _drop_template_spec no-op when can_create_db is False
-    spec_noop = _TemplateSpec(
-        dsn="postgresql://u:p@h/db",
-        tables=(),
-        setup=None,
-        pool_mode=PoolMode.DIRECT,
-        template_name=None,
-        can_create_db=False,
-    )
-    await _drop_template_spec(spec_noop)
-
     # isolated_db & TemplateDatabase under PoolMode.TRANSACTION (skips DIRECT create_database)
     class _FakeAdminPool:
         _engine = None
@@ -596,22 +584,6 @@ async def test_additional_testing_helper_branches(monkeypatch: pytest.MonkeyPatc
         ):
             raise RuntimeError("boom")
     assert cleaned == []
-
-    async def _connect_spy(*_a: object, **_kw: object) -> _PoolSpy:
-        return _PoolSpy()
-
-    monkeypatch.setattr(pgd.Pool, "connect", staticmethod(_connect_spy))
-    await _drop_template_spec(
-        _TemplateSpec(
-            dsn="postgresql://u:p@h/db",
-            tables=(),
-            setup=None,
-            pool_mode=PoolMode.DIRECT,
-            template_name="tpl_drop_me",
-            can_create_db=True,
-        )
-    )
-    assert dropped == ["tpl_drop_me"]
 
     fixtures = make_db_fixtures()
     pg_dsn_fn = getattr(fixtures["pg_dsn"], "__wrapped__", None) or getattr(

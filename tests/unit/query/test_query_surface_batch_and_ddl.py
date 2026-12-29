@@ -7,7 +7,6 @@ from pgdorm.query import truncate
 from pgdorm.query._internal import (
     compile_attach_partition,
     compile_create_partition,
-    compile_create_partitions,
     compile_statement,
     hydration_target,
     target_table_of,
@@ -102,16 +101,10 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
         datetime(2026, 1, 1, tzinfo=UTC),
         datetime(2026, 2, 1, tzinfo=UTC),
     )
-    bounds_b = pgd.PartitionBounds.range(
-        datetime(2026, 2, 1, tzinfo=UTC),
-        datetime(2026, 3, 1, tzinfo=UTC),
+    assert (
+        "door_event_2026_01"
+        in compile_create_partition(DoorEvent, name="door_event_2026_01", bounds=bounds_a).sql
     )
-    batch_ddls = compile_create_partitions(
-        DoorEvent, [("door_event_2026_01", bounds_a), ("door_event_2026_02", bounds_b)]
-    )
-    assert len(batch_ddls) == 2
-    assert "door_event_2026_01" in batch_ddls[0].sql
-    assert "door_event_2026_02" in batch_ddls[1].sql
     assert (
         "ATTACH PARTITION"
         in compile_attach_partition(DoorEvent, "door_event_2026_01", bounds=bounds_a).sql

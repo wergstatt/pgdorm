@@ -487,7 +487,7 @@ def test_query_internal_bridge_is_disjoint_from_public_query_facade() -> None:
         "compile_stage_batch",
         "compile_lock_table_batch",
         "compile_type_table_seed",
-        "extract_coverage_meta",
+        "extract_coverage_cols",
         "prepare_copy_in",
         "build_keyed_fixpoint_plan",
     ):

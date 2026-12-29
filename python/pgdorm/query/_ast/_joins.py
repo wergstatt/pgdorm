@@ -50,7 +50,6 @@ class JoinSpec:
     on_expr: ExprBase | None = None
     using_cols: tuple[str, ...] = ()
     resolved_pair: ResolvedJoinPair | None = None
-    extra_on: tuple[ExprBase, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

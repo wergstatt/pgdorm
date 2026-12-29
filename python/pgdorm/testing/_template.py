@@ -369,13 +369,3 @@ async def _clone_template_spec(
         ) as db,
     ):
         yield db
-
-
-async def _drop_template_spec(spec: _TemplateSpec) -> None:
-    if spec.admin_holder is not None:
-        await spec.admin_holder.close_if_same_loop()
-    if not spec.can_create_db or spec.template_name is None:
-        return
-    async with await pgd.Pool.connect(spec.dsn, max_size=2) as admin:
-        with SqlCoverageRecorder.pause(), contextlib.suppress(Exception):
-            await admin.drop_database(spec.template_name, if_exists=True, force=True)

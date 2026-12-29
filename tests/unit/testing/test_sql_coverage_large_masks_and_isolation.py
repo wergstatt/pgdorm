@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import pgdorm as pgd
-from pgdorm.query._internal import compile_statement, extract_not_null_cols
+from pgdorm.query._internal import compile_statement, extract_coverage_cols
 from pgdorm.testing import (
     SqlBranch,
     SqlBranchKind,
@@ -36,7 +36,7 @@ def _build_many_arm_guest_case(arm_count: int) -> tuple[str, str, tuple[SqlBranc
     arms = [(Guest.peanut_points == i, pgd.lit(f"tier_{i}")) for i in range(arm_count)]
     stmt = pgd.select(Guest).columns(Guest.guest_id, pgd.case(*arms, else_=pgd.lit("other")))
     compiled = compile_statement(stmt)
-    spec = internal.CoverageSchemaSpec(not_null_cols=extract_not_null_cols(stmt))
+    spec = internal.CoverageSchemaSpec(not_null_cols=extract_coverage_cols(stmt)[0])
     _, probe = compiled.attach_coverage_probe(spec)
     assert probe.unprobeable_reason is None
     branches = tuple(
@@ -278,7 +278,7 @@ def test_compound_expr_preserves_subquery_not_null_metadata() -> None:
         ),
         (pgd.update(Guest).set(peanut_points=1).where(pgd.exists(sub_dorm)), {"dormitory"}),
     ):
-        assert expected <= set(dict(extract_not_null_cols(stmt)))
+        assert expected <= set(dict(extract_coverage_cols(stmt)[0]))
 
 
 def test_docsgen_probes_format_parse_find_and_render() -> None:

@@ -41,11 +41,6 @@ _PROKIND_MAP: dict[str, str] = {
 }
 
 
-def clear_safe_function_cache() -> None:
-    with _POOL_SAFE_FUNCS_LOCK:
-        _POOL_SAFE_FUNCS.clear()
-
-
 def _classify_proc_row(
     row: object,
     deceptive: frozenset[str],

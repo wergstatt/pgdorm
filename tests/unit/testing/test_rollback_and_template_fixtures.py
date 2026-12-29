@@ -103,7 +103,7 @@ async def test_create_database_fast_and_session_admin_pool_reuse(
         assert db_explicit.schema is not None
     async with _tpl_mod._clone_template_spec(spec) as db_holder:
         assert db_holder.schema is not None
-    await _tpl_mod._drop_template_spec(spec)
+    await holder.close_if_same_loop()
     assert p1 in closed_pools
 
     # Different-loop close_if_same_loop is a safe no-op

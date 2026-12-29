@@ -13,7 +13,7 @@ import pytest
 import pgdorm as pgd
 from pgdorm.migrate import CreateTable, compile_plan, snapshot_from_tables
 from pgdorm.query import CycleClause
-from pgdorm.query._internal import compile_statement, extract_coverage_meta
+from pgdorm.query._internal import compile_statement, extract_coverage_cols
 from pgdorm.testing import (
     PG18_IMAGE,
     PG19_IMAGE,
@@ -185,8 +185,8 @@ def test_implicit_fk_join_and_explicit_on_join_emit_identical_coverage_probes() 
     c_imp, c_exp = compile_statement(q_imp), compile_statement(q_exp)
     assert (c_imp.sql, c_imp.shape_hash) == (c_exp.sql, c_exp.shape_hash)
 
-    nn_imp, rc_imp, _ = extract_coverage_meta(q_imp)
-    nn_exp, rc_exp, _ = extract_coverage_meta(q_exp)
+    nn_imp, rc_imp = extract_coverage_cols(q_imp)
+    nn_exp, rc_exp = extract_coverage_cols(q_exp)
     p_imp = c_imp.inspect_coverage(
         rec_mod.CoverageSchemaSpec(not_null_cols=nn_imp, range_cols=rc_imp)
     )
@@ -220,7 +220,7 @@ def test_recursive_cte_non_null_propagation_prunes_unreachable_unknown_probes() 
         .columns(tree[Region.region_id], tree[depth_zero], tree.cycle_flag)
         .where((tree[depth_zero] >= 0) & (~tree.cycle_flag)),
     )
-    nn, rc, _ = extract_coverage_meta(query)
+    nn, rc = extract_coverage_cols(query)
     prepared = compile_statement(query).inspect_coverage(
         rec_mod.CoverageSchemaSpec(not_null_cols=nn, range_cols=rc)
     )

@@ -67,7 +67,6 @@ from pgdorm.testing._providers import resolve_test_backend as resolve_test_backe
 from pgdorm.testing._providers import start_local_postgres as start_local_postgres
 from pgdorm.testing._rls_cov import assert_rls_coverage
 from pgdorm.testing._root import bind_root
-from pgdorm.testing._template import _drop_template_spec as _drop_template_spec
 from pgdorm.testing._vet import VetReport, VetViolation, vet_plans
 from pgdorm.testing._wire_assert import assert_wire
 from pgdorm.typing import (
