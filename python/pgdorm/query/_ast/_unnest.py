@@ -116,8 +116,8 @@ class UnnestSource:
     with_ordinality: bool = True
     column_types: tuple[PgType, ...] = ()
     column_arrays: tuple[tuple[object, ...], ...] = ()
-    source_cols: frozendict[str, ColBase] = frozendict()
-    col_decorators: frozendict[str, TypeDecorator[object, object]] = frozendict()
+    _source_cols: frozendict[str, ColBase] = frozendict()
+    _col_decorators: frozendict[str, TypeDecorator[object, object]] = frozendict()
 
     def __post_init__(self) -> None:
         names = tuple(self.columns.keys())
@@ -171,7 +171,7 @@ class UnnestSource:
         if col_name not in self.col_types:
             raise self._unknown_col_error(col_name)
         pg_t = self.col_types[col_name]
-        src_col = self.source_cols.get(col_name)
+        src_col = self._source_cols.get(col_name)
         if src_col is None and isinstance(col, ColBase):
             src_col = col
         return NamedExpr(
@@ -197,7 +197,7 @@ class UnnestSource:
         if name not in self.col_types:
             raise self._unknown_col_error(name)
         pg_t = self.col_types[name]
-        src_col = self.source_cols.get(name)
+        src_col = self._source_cols.get(name)
         if isinstance(py_type, ColBase):
             if src_col is None:
                 src_col = py_type
@@ -222,7 +222,7 @@ class UnnestSource:
         col_types = object.__getattribute__(self, "col_types")
         if name in col_types:
             alias_name = object.__getattribute__(self, "alias_name")
-            src_cols = object.__getattribute__(self, "source_cols")
+            src_cols = object.__getattribute__(self, "_source_cols")
             pg_t = col_types[name]
             return NamedExpr(
                 ColNode(table=alias_name, name=name, pg_type=pg_t),
@@ -279,6 +279,6 @@ def unnest(
         columns=frozendict(norm_cols),
         col_types=frozendict(col_types),
         with_ordinality=with_ordinality,
-        source_cols=frozendict(src_cols),
-        col_decorators=frozendict(col_decs),
+        _source_cols=frozendict(src_cols),
+        _col_decorators=frozendict(col_decs),
     )

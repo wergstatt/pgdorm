@@ -290,11 +290,7 @@ def _pick_default_insert_col(table: type[Table]) -> str:
     for cname, col in t_cols.items():
         if col.generated is None and not col.identity:
             return cname
-    for cname, col in t_cols.items():
-        if col.generated is None:
-            return cname
-    # coverage-boundary: every concrete pgd.Table has at least one non-generated column
-    raise QueryBuildError(f"Table '{table.__name__}' has no insertable columns")  # pragma: no cover
+    return next(cname for cname, col in t_cols.items() if col.generated is None)
 
 
 def _compile_insert_many_default_only(

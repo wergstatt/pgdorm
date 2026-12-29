@@ -159,14 +159,10 @@ def test_truncate_partition_batch_limit_unnest_types_and_guards() -> None:
     assert (
         "LIMIT $1"
         in pgd.compile(
-            pgd.select(Guest)
-            .columns(pgd.fn.count(), pgd.fn.avg(Guest.peanut_points))
-            .limit(1000)
+            pgd.select(Guest).columns(pgd.fn.count(), pgd.fn.avg(Guest.peanut_points)).limit(1000)
         ).sql
     )
-    assert (
-        "LIMIT $2" in pgd.compile(pgd.select(Guest).where(Guest.guest_id == 1).limit(50)).sql
-    )
+    assert "LIMIT $2" in pgd.compile(pgd.select(Guest).where(Guest.guest_id == 1).limit(50)).sql
     assert (
         "LIMIT $2" in pgd.compile(pgd.select(Guest).where(Guest.email == "a@b.org").limit(10)).sql
     )

@@ -242,6 +242,36 @@ def _emit_plain_select(
     )
 
 
+def _append_select_body_lines(
+    writer: SqlWriter,
+    sel: Select[object],
+    lines: list[str],
+    *,
+    exists_mode: bool,
+    allow_seq: bool,
+    unfiltered: bool,
+    emit_order_by: bool,
+    reverse_order: bool,
+) -> str:
+    writer.reuse_exprs = False
+    if sel.source is not None:
+        lines.append(f"FROM {_render_from_source(writer, sel.source)}")
+    _append_join_lines(writer, sel, lines, allow_seq=allow_seq, unfiltered=unfiltered)
+    where_sql = _collect_where_sql(writer, sel, allow_seq=allow_seq, unfiltered=unfiltered)
+    if where_sql:
+        lines.append(f"WHERE {where_sql}")
+    writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
+    _append_tail_clauses(
+        writer,
+        sel,
+        lines,
+        exists_mode=exists_mode,
+        emit_order_by=emit_order_by,
+        reverse_order=reverse_order,
+    )
+    return "\n".join(lines)
+
+
 def _emit_select_core(
     writer: SqlWriter,
     sel: Select[object],
@@ -264,24 +294,16 @@ def _emit_select_core(
             writer.reuse_exprs = bool(sel.group_by_items)
             proj_s = _render_select_projection(writer, sel)
             select_line = f"SELECT {distinct_s}{proj_s}"
-        lines = [select_line]
-        writer.reuse_exprs = False
-        if sel.source is not None:
-            lines.append(f"FROM {_render_from_source(writer, sel.source)}")
-        _append_join_lines(writer, sel, lines, allow_seq=allow_seq, unfiltered=unfiltered)
-        where_sql = _collect_where_sql(writer, sel, allow_seq=allow_seq, unfiltered=unfiltered)
-        if where_sql:
-            lines.append(f"WHERE {where_sql}")
-        writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
-        _append_tail_clauses(
+        return _append_select_body_lines(
             writer,
             sel,
-            lines,
+            [select_line],
             exists_mode=exists_mode,
+            allow_seq=allow_seq,
+            unfiltered=unfiltered,
             emit_order_by=emit_order_by,
             reverse_order=reverse_order,
         )
-        return "\n".join(lines)
     finally:
         writer.reuse_exprs = prev_reuse
         writer.expr_cache = prev_cache
@@ -308,19 +330,16 @@ def _emit_seek_before_page(
             f"{writer.render_expr(spec.expr, use_cache=True)} AS _ob{j}"
             for j, spec in enumerate(sel.order_by_specs)
         )
-        lines = [f"SELECT {distinct_s}{', '.join(inner_items)}"]
-        writer.reuse_exprs = False
-        if sel.source is not None:
-            lines.append(f"FROM {_render_from_source(writer, sel.source)}")
-        _append_join_lines(writer, sel, lines, allow_seq=allow_seq, unfiltered=unfiltered)
-        where_sql = _collect_where_sql(writer, sel, allow_seq=allow_seq, unfiltered=unfiltered)
-        if where_sql:
-            lines.append(f"WHERE {where_sql}")
-        writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
-        _append_tail_clauses(
-            writer, sel, lines, exists_mode=False, emit_order_by=True, reverse_order=True
+        inner_sql = _append_select_body_lines(
+            writer,
+            sel,
+            [f"SELECT {distinct_s}{', '.join(inner_items)}"],
+            exists_mode=False,
+            allow_seq=allow_seq,
+            unfiltered=unfiltered,
+            emit_order_by=True,
+            reverse_order=True,
         )
-        inner_sql = "\n".join(lines)
     finally:
         writer.reuse_exprs = prev_reuse
         writer.expr_cache = prev_cache
@@ -439,6 +458,18 @@ def _render_distinct(writer: SqlWriter, sel: Select[object]) -> str:
     return "DISTINCT " if sel.distinct_flag else ""
 
 
+def _render_func_proj_pairs(src: FuncSource) -> list[tuple[str, str | None, bool]]:
+    alias_q = quote_ident(src.alias_name)
+    if src.column_defs:
+        cols = [c for c, _ in src.column_defs]
+        if src.with_ordinality:
+            cols.append("ord")
+        return [(f"{alias_q}.{quote_ident(c)}", c, False) for c in cols]
+    if src.with_ordinality:
+        return [(f"{alias_q}.{alias_q}", src.alias_name, False), (f"{alias_q}.ord", "ord", False)]
+    return [(f"{alias_q}.{alias_q}", src.alias_name, False)]
+
+
 def _render_proj_pairs(
     writer: SqlWriter, sel: Select[object]
 ) -> list[tuple[str, str | None, bool]]:
@@ -461,18 +492,7 @@ def _render_proj_pairs(
     if isinstance(src, UnnestSource):
         return _render_unnest_proj_pairs(writer, src)
     if isinstance(src, FuncSource):
-        alias_q = quote_ident(src.alias_name)
-        if src.column_defs:
-            cols = [c for c, _ in src.column_defs]
-            if src.with_ordinality:
-                cols.append("ord")
-            return [(f"{alias_q}.{quote_ident(c)}", c, False) for c in cols]
-        if src.with_ordinality:
-            return [
-                (f"{alias_q}.{alias_q}", src.alias_name, False),
-                (f"{alias_q}.ord", "ord", False),
-            ]
-        return [(f"{alias_q}.{alias_q}", src.alias_name, False)]
+        return _render_func_proj_pairs(src)
     return _render_table_proj_pairs(writer, src)
 
 

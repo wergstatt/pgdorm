@@ -183,9 +183,12 @@ def test_unnest_typed_columns_empty_all_null_decorators_and_validation() -> None
     assert c_dec.params[1] == ["babar@dorm.pt", None]
     assert "cast($3 AS citext[])" in c_dec.sql
 
-    # 4. Leading None infers from first non-None value
-    u_lead = pgd.unnest(n=[None, 42])
-    assert u_lead.col_types["n"] == "bigint"
+    # 4. Leading None infers from first non-None value; raw PG type string works in types=
+    u_lead = pgd.unnest(guest_id=[None, 42], tag=[None, None], types={"tag": "citext"})
+    assert u_lead.col_types["guest_id"] == "bigint"
+    assert u_lead.col_types["tag"] == "citext"
+    assert u_lead[Guest.guest_id]._source_col is Guest.guest_id
+    assert u_lead.col("guest_id", Guest.guest_id)._source_col is Guest.guest_id
 
     # 5. Typed indexing via src[Table.col] and src.col(name, Table.col)
     assert u_empty[Guest.guest_id]._pg_type == "int8"

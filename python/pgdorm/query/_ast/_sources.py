@@ -257,27 +257,27 @@ class FuncSource:
     def col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
         return self._make_col(name, py_type)
 
+    def _resolve_col_pg_type(self, clean: str, py_type: object) -> str:
+        for cname, ctype in self.column_defs:
+            if cname == clean:
+                return ctype
+        if clean == "ord" and self.with_ordinality:
+            return "int8"
+        if self.column_defs:
+            valid = [c for c, _ in self.column_defs]
+            if self.with_ordinality:
+                valid.append("ord")
+            raise QueryBuildError(
+                f"Unknown column {clean!r} on FuncSource '{self.alias_name}'; "
+                f"valid columns: {', '.join(valid)}"
+            )
+        return resolve_pg_type(py_type).pg_type if py_type is not object else "text"
+
     def _make_col[T](self, name: str, py_type: type[T] | object = object) -> NamedExpr[T]:
         if not isinstance(name, str) or not name.strip():
             raise QueryBuildError("FuncSelect.col() requires a non-empty column name")
         clean = name.strip()
-        for cname, ctype in self.column_defs:
-            if cname == clean:
-                pg_t = ctype
-                break
-        else:
-            if clean == "ord" and self.with_ordinality:
-                pg_t = "int8"
-            elif self.column_defs:
-                valid = [c for c, _ in self.column_defs]
-                if self.with_ordinality:
-                    valid.append("ord")
-                raise QueryBuildError(
-                    f"Unknown column {clean!r} on FuncSource '{self.alias_name}'; "
-                    f"valid columns: {', '.join(valid)}"
-                )
-            else:
-                pg_t = resolve_pg_type(py_type).pg_type if py_type is not object else "text"
+        pg_t = self._resolve_col_pg_type(clean, py_type)
         return NamedExpr(
             ColNode(table=self.alias_name, name=clean, pg_type=pg_t),
             name=clean,

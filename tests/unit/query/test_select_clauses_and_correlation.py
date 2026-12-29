@@ -330,9 +330,10 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
         )
         .seek_after(None, None, 2)
     )
-    assert "WHERE country IS NULL AND (pillow IS NOT NULL OR guest_id > $1)" in pgd.compile(
-        q_two_nulls
-    ).sql
+    assert (
+        "WHERE country IS NULL AND (pillow IS NOT NULL OR guest_id > $1)"
+        in pgd.compile(q_two_nulls).sql
+    )
 
     # Outer-joined NOT NULL column requires explicit nulls_first/nulls_last and allows None cursor
     with pytest.raises(
@@ -351,6 +352,16 @@ def test_seek_after_and_seek_before_sql_and_errors() -> None:
         .seek_after(None, 2)
     )
     assert "WHERE room.floor IS NULL AND dormitory.dormitory_id > $1" in pgd.compile(q_lj_seek).sql
+    r_al = Room.alias("r_seek")
+    q_lj_alias = (
+        pgd.select(Dormitory)
+        .left_join(r_al)
+        .order_by(r_al.floor.asc(nulls_last=True), Dormitory.dormitory_id.asc())
+        .seek_after(None, 2)
+    )
+    assert "WHERE r_seek.floor IS NULL AND dormitory.dormitory_id > $1" in (
+        pgd.compile(q_lj_alias).sql
+    )
 
     # seek_before() + limit() reverses inner ORDER BY (including NULLS) and restores outer order
     q_sb_lim = (

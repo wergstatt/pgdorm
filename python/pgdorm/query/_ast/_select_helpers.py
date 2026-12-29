@@ -35,6 +35,7 @@ from pgdorm.query._ast._sources import (
     CteRef,
     Executable,
     RecursiveCte,
+    SelectSource,
     StmtChildren,
     WriteCte,
     is_concrete_table,
@@ -109,7 +110,7 @@ def _has_not_null_unique_key(tbl: type[Table | TypeTable], order_col_names: set[
 
 
 def outer_join_nullified_aliases(
-    source: object,
+    source: SelectSource | None,
     joins: Sequence[JoinSpec],
     laterals: Sequence[LateralJoinSpec] = (),
     asof_joins: Sequence[AsofJoinSpec] = (),
@@ -245,7 +246,7 @@ def _check_root_seek_uniqueness(
 
 
 def validate_seek_uniqueness(
-    root: object,
+    root: SelectSource | None,
     order_by: tuple[OrderSpec, ...],
     group_by: tuple[GroupByItem | ExprBase, ...],
     *,

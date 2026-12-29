@@ -261,7 +261,6 @@ def test_insert_many_default_only_rows_emits_values_default(
         )
     )
     assert (
-        q_srv.sql
-        == "INSERT INTO public.explicit_none_filter_table (created_at)\n"
+        q_srv.sql == "INSERT INTO public.explicit_none_filter_table (created_at)\n"
         "VALUES (DEFAULT), (DEFAULT)"
     )
