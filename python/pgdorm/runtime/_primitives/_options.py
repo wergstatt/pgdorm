@@ -10,7 +10,7 @@ from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm.enums import CheckStatus, IsolationLevel, PoolMode
-from pgdorm.model import JsonValue, Role, Table
+from pgdorm.model import FrozenRegistry, JsonValue, Registry, Role, Table
 from pgdorm.runtime._primitives._wire_types import ExecutedStmtInfo
 
 type PgKeyValue = int | str | UUID | date | datetime | Decimal | bytes
@@ -77,6 +77,23 @@ def duration_to_seconds(value: DurationArg | None) -> float | None:
     return value.total_seconds() if isinstance(value, timedelta) else float(value)
 
 
+def _validate_registry_config(
+    registry: object,
+    verify_schema_on_connect: object,
+) -> None:
+    if registry is not None and not isinstance(registry, (Registry, FrozenRegistry)):
+        raise TypeError(
+            f"registry must be a pgd.Registry or FrozenRegistry, got {type(registry).__name__}"
+        )
+    if not isinstance(verify_schema_on_connect, bool):
+        raise TypeError(
+            "verify_schema_on_connect must be a bool, "
+            f"got {type(verify_schema_on_connect).__name__}"
+        )
+    if verify_schema_on_connect and registry is None:
+        raise ValueError("verify_schema_on_connect=True requires PoolConfig(registry=...)")
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PoolConfig:
     acquire_timeout: DurationArg | None = 30.0
@@ -94,6 +111,8 @@ class PoolConfig:
     application_name: str | None = None
     after_connect: AfterConnectHook | None = None
     password: PasswordProvider | None = None
+    registry: Registry | FrozenRegistry | None = None
+    verify_schema_on_connect: bool = False
 
     def __post_init__(self) -> None:
         validate_duration(self.acquire_timeout, "acquire_timeout")
@@ -112,6 +131,7 @@ class PoolConfig:
         cap = validate_positive_int(self.stmt_cache_capacity, "stmt_cache_capacity", min_val=1)
         if cap > 4096:
             raise ValueError(f"stmt_cache_capacity must be <= 4096, got {cap}")
+        _validate_registry_config(self.registry, self.verify_schema_on_connect)
 
     def startup_timeout_pairs(self) -> tuple[tuple[str, str], ...]:
         """Return PostgreSQL `(guc, '<ms>ms')` pairs for configured startup timeouts."""

@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from pgdorm.model import Col, Table
+from pgdorm.model import Col, FrozenRegistry, Registry, Table
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery, select
 from pgdorm.query._internal import registered_prepared_queries
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire
@@ -211,8 +211,55 @@ async def run_verify_prepared_on_pool(
     return PreparedVerifyReport(checked=len(compiled_pairs), issues=tuple(issues))
 
 
+async def run_verify_schema_on_pool(
+    engine: PoolEngine,
+    registry: Registry | FrozenRegistry | None,
+    *,
+    search_path: str | None,
+) -> PreparedVerifyReport:
+    """Verify all permanent tables/columns in `registry` in 1 RTT via zero-execution `Describe`."""
+    if registry is None:
+        raise ValueError(
+            "verify_schema() requires a pgd.Registry argument or PoolConfig(registry=...) "
+            "bound to the pool"
+        )
+    if not isinstance(registry, (Registry, FrozenRegistry)):
+        raise TypeError(
+            "verify_schema() expects a pgd.Registry or FrozenRegistry, "
+            f"got {type(registry).__name__}"
+        )
+    tables = [t for t in registry.tables if t.__pg_meta__.temp_mode is None]
+    if not tables:
+        return PreparedVerifyReport(checked=0, issues=())
+    compiled_pairs = [
+        (
+            ".".join(filter(None, (t.__pg_meta__.schema, t.__pg_meta__.table))),
+            compile_for_pool(
+                select(t).unfiltered(reason="zero-execution Describe schema verification"),
+                search_path,
+            ),
+        )
+        for t in tables
+    ]
+    wire_specs = [(c.sql, _describe_param_oids(c)) for _, c in compiled_pairs]
+    outcomes = await run_describe_raw_on_pool(engine, wire_specs)
+    issues = tuple(
+        PreparedContractIssue(
+            label=label,
+            sql=compiled.sql,
+            sqlstate=outcome.error.sqlstate or None,
+            message=outcome.error.message,
+            shape_hash=compiled.shape_hash,
+        )
+        for (label, compiled), outcome in zip(compiled_pairs, outcomes, strict=True)
+        if outcome.error is not None
+    )
+    return PreparedVerifyReport(checked=len(compiled_pairs), issues=issues)
+
+
 __all__ = [
     "run_describe_on_pool",
     "run_describe_raw_on_pool",
     "run_verify_prepared_on_pool",
+    "run_verify_schema_on_pool",
 ]

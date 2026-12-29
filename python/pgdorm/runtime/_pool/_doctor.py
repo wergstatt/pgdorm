@@ -203,6 +203,28 @@ async def _run_write_probes(pool: ReadPool) -> list[DoctorCheck]:
     return checks
 
 
+async def _check_bound_schema(pool: ReadPool) -> DoctorCheck:
+    report = await pool.verify_schema()
+    if report.ok:
+        return DoctorCheck(
+            name="schema_contract",
+            status=CheckStatus.PASS,
+            detail=(
+                f"Verified {report.checked} bound registry table(s) via zero-execution Describe"
+            ),
+        )
+    first = report.issues[0]
+    return DoctorCheck(
+        name="schema_contract",
+        status=CheckStatus.FAIL,
+        detail=(
+            f"{len(report.issues)} schema contract issue(s) across {report.checked} table(s); "
+            f"first: {first.label}: {first.message}"
+        ),
+        remediation="Run `pgdorm migration upgrade` or reconcile drifted tables against Registry.",
+    )
+
+
 async def doctor(pool: ReadPool | DualPool, *, write_probe: bool = False) -> DoctorReport:
     """Run non-destructive live PostgreSQL health, TLS, pipeline, and privilege checks."""
     target: ReadPool = pool.tx if isinstance(pool, DualPool) else pool
@@ -259,6 +281,8 @@ async def doctor(pool: ReadPool | DualPool, *, write_probe: bool = False) -> Doc
             )
     if write_probe:
         checks.extend(await _run_write_probes(target))
+    if target.registry is not None:
+        checks.append(await _check_bound_schema(target))
 
     return DoctorReport(
         server_version=target.server_version,

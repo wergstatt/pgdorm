@@ -57,6 +57,7 @@ class Pool(_PoolDdlMixin, _WriteShortcutsMixin, ReadPool):
             search_path=self._search_path,
             pool_mode=self._pool_mode,
             owns_pool=False,
+            registry=self._registry,
         )
 
     def as_role(

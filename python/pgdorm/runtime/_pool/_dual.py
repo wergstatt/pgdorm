@@ -5,7 +5,17 @@ from types import TracebackType
 from typing import Literal, Self, overload
 
 from pgdorm.enums import JsonMode, PoolMode
-from pgdorm.model import BoundCol, Col, Expr, PartitionBounds, RegistryItem, Role, Table
+from pgdorm.model import (
+    BoundCol,
+    Col,
+    Expr,
+    FrozenRegistry,
+    PartitionBounds,
+    Registry,
+    RegistryItem,
+    Role,
+    Table,
+)
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery, Select
 from pgdorm.query._internal import CompiledDdl
 from pgdorm.runtime._exec import (
@@ -127,6 +137,17 @@ class _DualDdlMixin:
         await self._direct.simulate_scale(table, relpages=relpages, reltuples=reltuples)
 
 
+def _resolve_dual_registry(
+    tx_config: PoolConfig | None,
+    direct_config: PoolConfig | None,
+) -> Registry | FrozenRegistry | None:
+    tx_reg = tx_config.registry if tx_config is not None else None
+    dir_reg = direct_config.registry if direct_config is not None else None
+    if tx_reg is not None and dir_reg is not None and tx_reg is not dir_reg:
+        raise ValueError("tx_config.registry and direct_config.registry must match when both set")
+    return tx_reg if tx_reg is not None else dir_reg
+
+
 class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     """Dual pool routing transactional work to `tx` and session/LISTEN work to `direct`."""
 
@@ -157,6 +178,7 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     ) -> Self:
         validate_positive_int(tx_max_size, "max_size", min_val=1)
         validate_positive_int(direct_max_size, "max_size", min_val=1)
+        eff_registry = _resolve_dual_registry(tx_config, direct_config)
         tx_pool = await Pool.connect(
             tx_dsn,
             max_size=tx_max_size,
@@ -177,10 +199,17 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
         except BaseException:
             await tx_pool.close()
             raise
+        if eff_registry is not None:
+            tx_pool._registry = eff_registry
+            direct_pool._registry = eff_registry
         inst = cls.__new__(cls)
         inst._tx = tx_pool
         inst._direct = direct_pool
         return inst
+
+    @property
+    def registry(self) -> Registry | FrozenRegistry | None:
+        return self._tx.registry
 
     @property
     def tx(self) -> Pool:
@@ -348,6 +377,13 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     ) -> PreparedVerifyReport:
         """Verify prepared/compiled query contracts in 1 RTT via zero-execution PG `Describe`."""
         return await self._tx.verify_prepared(queries)
+
+    async def verify_schema(
+        self,
+        registry: Registry | FrozenRegistry | None = None,
+    ) -> PreparedVerifyReport:
+        """Verify bound or explicit `Registry` tables/columns in 1 RTT via PG `Describe`."""
+        return await self._tx.verify_schema(registry)
 
     async def _describe_raw(
         self, stmts: Sequence[tuple[str, tuple[int, ...]]]

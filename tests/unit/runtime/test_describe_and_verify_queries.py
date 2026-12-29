@@ -4,6 +4,7 @@ import importlib
 import json
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -405,3 +406,65 @@ async def test_query_manifest_export_load_report_and_cli_sql_cov_export(
     with pytest.raises(pgd.errors.TransactionTimeoutError):
         await _tx_settings_mod._commit_tx_on_exit(tx_stub)  # ty: ignore[invalid-argument-type]
     assert tx_stub._aborted is True
+
+
+async def test_pool_config_registry_and_verify_schema_unit_guards() -> None:
+    dual_mod = importlib.import_module("pgdorm.runtime._pool._dual")
+    read_pool_mod = importlib.import_module("pgdorm.runtime._pool._read_pool")
+    from tests.test_support.dorm import Region, StageGuestFeed
+
+    reg_a = pgd.Registry(Region)
+    reg_b = pgd.Registry(Region)
+    frozen_a = reg_a.freeze()
+
+    cfg_a = pgd.PoolConfig(registry=reg_a)
+    assert cfg_a.registry is reg_a
+    assert cfg_a.verify_schema_on_connect is False
+    cfg_frozen = pgd.PoolConfig(registry=frozen_a, verify_schema_on_connect=True)
+    assert cfg_frozen.registry is frozen_a
+    assert cfg_frozen.verify_schema_on_connect is True
+
+    with pytest.raises(TypeError, match="Registry or FrozenRegistry"):
+        pgd.PoolConfig(registry="not-a-registry")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="verify_schema_on_connect must be a bool"):
+        pgd.PoolConfig(verify_schema_on_connect="yes")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(ValueError, match="requires PoolConfig"):
+        pgd.PoolConfig(verify_schema_on_connect=True)
+
+    # DualPool registry resolution
+    assert dual_mod._resolve_dual_registry(None, None) is None
+    assert dual_mod._resolve_dual_registry(cfg_a, None) is reg_a
+    assert dual_mod._resolve_dual_registry(None, cfg_a) is reg_a
+    assert dual_mod._resolve_dual_registry(cfg_a, pgd.PoolConfig(registry=reg_a)) is reg_a
+    with pytest.raises(ValueError, match="must match when both set"):
+        dual_mod._resolve_dual_registry(cfg_a, pgd.PoolConfig(registry=reg_b))
+
+    # _PoolDdlMixin._resolve_ddl_targets falls back to bound registry when targets omitted
+    class _DdlHost(read_pool_mod._PoolDdlMixin):
+        __slots__ = ("_registry",)
+
+        def __init__(self, reg: pgd.Registry | None) -> None:
+            self._registry = reg
+
+    host_none = _DdlHost(None)
+    assert host_none._resolve_ddl_targets(()) == ()
+    assert host_none._resolve_ddl_targets((Region,)) == (Region,)
+    host_reg = _DdlHost(reg_a)
+    assert host_reg._resolve_ddl_targets(()) == (reg_a,)
+    assert host_reg._resolve_ddl_targets((Region,)) == (Region,)
+
+    # run_verify_schema_on_pool validation and temp-only short-circuit
+    eng_stub: Any = None
+    with pytest.raises(ValueError, match=r"verify_schema\(\) requires"):
+        await _desc_runner_mod.run_verify_schema_on_pool(eng_stub, None, search_path=None)
+    with pytest.raises(TypeError, match=r"verify_schema\(\) expects"):
+        await _desc_runner_mod.run_verify_schema_on_pool(
+            eng_stub,
+            "bad",  # ty: ignore[invalid-argument-type]
+            search_path=None,
+        )
+    temp_only_rep = await _desc_runner_mod.run_verify_schema_on_pool(
+        eng_stub, pgd.Registry(StageGuestFeed), search_path=None
+    )
+    assert temp_only_rep.ok is True
+    assert temp_only_rep.checked == 0

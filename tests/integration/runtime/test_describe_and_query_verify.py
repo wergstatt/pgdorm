@@ -271,3 +271,69 @@ async def test_migration_verify_against_manifest_catches_breaking_schema_drift(
         payload = json.loads(capsys.readouterr().out)
         assert payload["ok"] is False
         assert payload["failures"][0]["sqlstate"] == "42703"
+
+
+async def test_pool_config_registry_zero_arg_ddl_verify_schema_and_doctor(
+    pg_db: TestDB,
+) -> None:
+    reg = _guest_registry()
+
+    # 1. verify_schema_on_connect=True fails fast and closes pool when schema is missing
+    with pytest.raises(pgd.errors.SchemaLintError, match="guest"):
+        await pgd.Pool.connect(
+            pg_db.dsn,
+            config=pgd.PoolConfig(registry=reg, verify_schema_on_connect=True),
+        )
+
+    # 2. PoolConfig(registry=reg) unlocks zero-arg create_all/drop_all, verify_schema, and doctor
+    async with await pgd.Pool.connect(
+        pg_db.dsn,
+        config=pgd.PoolConfig(registry=reg),
+    ) as pool:
+        assert pool.registry is reg
+        assert pool.read_only().registry is reg
+
+        # Before create_all: verify_schema reports missing tables and doctor fails schema_contract
+        bad_rep = await pool.verify_schema()
+        assert bad_rep.ok is False
+        assert bad_rep.checked == len(reg.tables)
+        assert any(i.sqlstate == "42P01" for i in bad_rep.issues)
+
+        doc_bad = await pgd.doctor(pool)
+        schema_chk_bad = next(c for c in doc_bad.checks if c.name == "schema_contract")
+        assert schema_chk_bad.status is pgd.enums.CheckStatus.FAIL
+
+        # Zero-arg create_all() creates all tables/schemas from bound registry
+        created = await pool.create_all()
+        assert created
+
+        ok_rep = await pool.verify_schema()
+        assert ok_rep.ok is True
+        assert ok_rep.checked == len(reg.tables)
+
+        doc_ok = await pgd.doctor(pool)
+        schema_chk_ok = next(c for c in doc_ok.checks if c.name == "schema_contract")
+        assert schema_chk_ok.status is pgd.enums.CheckStatus.PASS
+
+        # verify_schema_on_connect=True succeeds once tables exist
+        async with await pgd.Pool.connect(
+            pg_db.dsn,
+            config=pgd.PoolConfig(registry=reg.freeze(), verify_schema_on_connect=True),
+        ) as verified_pool:
+            assert verified_pool.registry is not None
+
+        # DualPool propagates bound registry for zero-arg create_all/drop_all/verify_schema/doctor
+        async with await pgd.DualPool.connect(
+            pg_db.dsn,
+            pg_db.dsn,
+            tx_config=pgd.PoolConfig(registry=reg),
+        ) as dual:
+            assert dual.registry is reg
+            assert (await dual.verify_schema()).ok is True
+            dual_doc = await pgd.doctor(dual)
+            dual_chk = next(c for c in dual_doc.checks if c.name == "schema_contract")
+            assert dual_chk.status is pgd.enums.CheckStatus.PASS
+            dropped = await dual.drop_all(cascade=True)
+            assert dropped
+
+        assert (await pool.verify_schema()).ok is False

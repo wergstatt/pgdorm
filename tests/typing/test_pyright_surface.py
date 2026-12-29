@@ -434,6 +434,10 @@ async def check_end_to_end_table_to_endpoint(
     assert_type(desc.sql, str)
     prep_rep = await pool.verify_prepared([q_extra])
     assert_type(prep_rep.ok, bool)
+    reg_cfg = pgd.PoolConfig(registry=pgd.Registry(Organization), verify_schema_on_connect=True)
+    assert_type(reg_cfg.registry, pgd.Registry | pgt.FrozenRegistry | None)
+    schema_rep = await pool.verify_schema()
+    assert_type(schema_rep.ok, bool)
     return summaries
 
 

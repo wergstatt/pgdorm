@@ -273,7 +273,7 @@ Zero-dependency observability protocol passed to `Pool.connect(..., telemetry=..
 <!-- dorm:sig pgdorm:doctor -->
 <!-- /dorm:sig -->
 
-Runs non-destructive PostgreSQL readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, and an optional `write_probe=True` round-trip). Returns a `DoctorReport`.
+Runs non-destructive PostgreSQL readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, optional `write_probe=True` round-trip, and a 1-RTT `schema_contract` `Describe` check whenever `PoolConfig(registry=...)` is bound). Returns a `DoctorReport`.
 
 ### `DoctorReport` {#DoctorReport}
 

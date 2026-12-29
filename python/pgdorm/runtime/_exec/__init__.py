@@ -24,6 +24,7 @@ from pgdorm.runtime._exec._describe_runner import (
     run_describe_on_pool,
     run_describe_raw_on_pool,
     run_verify_prepared_on_pool,
+    run_verify_schema_on_pool,
 )
 from pgdorm.runtime._exec._exec_helpers import MissingErrorArg
 from pgdorm.runtime._exec._extensions import (
@@ -124,6 +125,7 @@ __all__ = [
     "run_pool_query",
     "run_retry_transaction",
     "run_verify_prepared_on_pool",
+    "run_verify_schema_on_pool",
     "stream_from_pool",
     "unpack_scalar_list",
     "unpack_schema_targets",

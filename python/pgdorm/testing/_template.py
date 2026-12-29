@@ -65,6 +65,7 @@ class TestDB(Pool):
         self._search_path = pool._search_path if pool._search_path is not None else schema
         self._pool_mode = pool._pool_mode
         self._owns_pool = owns_pool
+        self._registry = pool.registry if isinstance(pool, pgd.Pool) else None
         self._inner_pool = pool
         self.schema = schema
         self.dsn = dsn

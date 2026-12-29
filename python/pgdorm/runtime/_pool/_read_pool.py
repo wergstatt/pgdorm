@@ -10,9 +10,12 @@ from pgdorm.model import (
     Col,
     Expr,
     ExprBase,
+    FrozenRegistry,
     PartitionBounds,
+    Registry,
     RegistryItem,
     Role,
+    SchemaLintError,
     Table,
 )
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery, ReadQuery, Select, select_expr
@@ -47,6 +50,7 @@ from pgdorm.runtime._exec import (
     run_pool_json,
     run_pool_query,
     run_verify_prepared_on_pool,
+    run_verify_schema_on_pool,
     stream_from_pool,
     unpack_scalar_list,
 )
@@ -116,6 +120,7 @@ class _PoolDdlMixin:
 
     __slots__ = ()
     _engine: PoolEngine
+    _registry: Registry | FrozenRegistry | None
     _search_path: str | None
 
     async def _execute_ddl(self, ddl: CompiledDdl) -> None:
@@ -127,11 +132,20 @@ class _PoolDdlMixin:
     async def _debug_leave_conn_in_tx(self) -> None:
         await self._engine.debug_leave_conn_in_tx()
 
+    def _resolve_ddl_targets(self, targets: tuple[RegistryItem, ...]) -> tuple[RegistryItem, ...]:
+        if targets:
+            return targets
+        return (self._registry,) if self._registry is not None else ()
+
     async def create_all(self, *targets: RegistryItem) -> list[str]:
-        return await execute_create_all(self._engine, targets, search_path=self._search_path)
+        return await execute_create_all(
+            self._engine, self._resolve_ddl_targets(targets), search_path=self._search_path
+        )
 
     async def drop_all(self, *targets: RegistryItem, cascade: bool = False) -> list[str]:
-        return await execute_drop_all(self._engine, targets, cascade=cascade)
+        return await execute_drop_all(
+            self._engine, self._resolve_ddl_targets(targets), cascade=cascade
+        )
 
     async def create_schema(self, name: str, *, if_not_exists: bool = True) -> str:
         return await execute_create_schema(self._engine, name, if_not_exists=if_not_exists)
@@ -208,10 +222,16 @@ class _PoolDdlMixin:
         await execute_simulate_scale(self._engine, table, relpages=relpages, reltuples=reltuples)
 
 
+async def _verify_schema_on_connect(pool: ReadPool) -> None:
+    report = await pool.verify_schema()
+    if not report.ok:
+        raise SchemaLintError(report.format_text())
+
+
 class ReadPool:
     """Read-only async PostgreSQL connection pool enforcing `BEGIN READ ONLY`."""
 
-    __slots__ = ("_engine", "_owns_pool", "_pool_mode", "_search_path")
+    __slots__ = ("_engine", "_owns_pool", "_pool_mode", "_registry", "_search_path")
     _read_only_pool: bool = True
 
     def __init__(self, *args: object, **kwargs: object) -> None:
@@ -233,12 +253,14 @@ class ReadPool:
         search_path: str | None,
         pool_mode: PoolMode,
         owns_pool: bool = True,
+        registry: Registry | FrozenRegistry | None = None,
     ) -> Self:
         inst = cls.__new__(cls)
         inst._engine = engine
         inst._search_path = search_path
         inst._pool_mode = pool_mode
         inst._owns_pool = owns_pool
+        inst._registry = registry
         return inst
 
     @classmethod
@@ -287,7 +309,24 @@ class ReadPool:
         )
         if telemetry is not None:
             engine.set_telemetry(telemetry)
-        return cls._from_engine(engine, search_path=sp_str, pool_mode=mode, owns_pool=True)
+        pool = cls._from_engine(
+            engine,
+            search_path=sp_str,
+            pool_mode=mode,
+            owns_pool=True,
+            registry=cfg.registry,
+        )
+        if cfg.verify_schema_on_connect:
+            try:
+                await _verify_schema_on_connect(pool)
+            except BaseException:
+                await pool.close()
+                raise
+        return pool
+
+    @property
+    def registry(self) -> Registry | FrozenRegistry | None:
+        return self._registry
 
     @property
     def dsn(self) -> str:
@@ -534,6 +573,14 @@ class ReadPool:
         return await run_verify_prepared_on_pool(
             self._engine, queries, search_path=self._search_path
         )
+
+    async def verify_schema(
+        self,
+        registry: Registry | FrozenRegistry | None = None,
+    ) -> PreparedVerifyReport:
+        """Verify bound or explicit `Registry` tables/columns in 1 RTT via PG `Describe`."""
+        target = self._registry if registry is None else registry
+        return await run_verify_schema_on_pool(self._engine, target, search_path=self._search_path)
 
     async def _describe_raw(
         self, stmts: Sequence[tuple[str, tuple[int, ...]]]
