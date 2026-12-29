@@ -616,12 +616,3 @@ async def introspect_schemas_with_fks(
         tracked_roles=tracked_roles,
         include_cross_fks=True,
     )
-
-
-__all__ = [
-    "extension_installed",
-    "find_live_cross_boundary_fks",
-    "introspect_schemas",
-    "introspect_schemas_with_fks",
-    "validate_external_fks",
-]

@@ -14,7 +14,7 @@ from pgdorm.model import Check, Exclude, IndexAccessMethod, InfixOpBase, Unique
 from pgdorm.query._internal import CompiledDdl
 
 
-def _format_create_index_sql(spec: CreateIndexDdlSpec) -> str:
+def format_create_index_sql(spec: CreateIndexDdlSpec) -> str:
     ddl = CompiledDdl.create_index(spec, if_not_exists=spec.if_not_exists)
     sql = ddl.sql
     if spec.only:

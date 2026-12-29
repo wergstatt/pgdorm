@@ -27,7 +27,7 @@ from pgdorm.migrate._plan._op_base import (
     resolve_table_ref,
     set_fields,
 )
-from pgdorm.migrate._plan._ops_constraints import _format_create_index_sql
+from pgdorm.migrate._plan._ops_con_coerce import format_create_index_sql
 from pgdorm.migrate.enums import DependencyState, HazardLevel, IndexOrder, LockMode, UniqueNulls
 from pgdorm.model import ColBase, ExprBase, Index, IndexAccessMethod
 from pgdorm.query._internal import CompiledDdl
@@ -158,7 +158,7 @@ class CreateIndex(_TableOp):
             only=only_parent,
         )
         action = DdlAction(
-            ddl=ddl_obj(_format_create_index_sql(spec)),
+            ddl=ddl_obj(format_create_index_sql(spec)),
             concurrent_index=(ctx.schema, self.index.name) if concurrent else None,
             partitioned_index=(
                 PartitionedIndexTarget(schema=ctx.schema, table=ctx.table, index=self.index)

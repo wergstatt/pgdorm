@@ -390,11 +390,3 @@ async def open_rollback_db(
             _force_rollback()
     except _RollbackSentinelError:
         pass
-
-
-__all__ = [
-    "RollbackTestDB",
-    "_SavepointTxProxy",
-    "_guard_rollback_stmt",
-    "open_rollback_db",
-]

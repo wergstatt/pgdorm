@@ -277,13 +277,3 @@ class DropColumnDefault(_ColumnOp):
             f"Drop default on {ctx.table}.{self.column}",
             retry_on_lock_timeout=not ctx.is_new_table,
         )
-
-
-__all__ = [
-    "AlterColumnExpression",
-    "AlterColumnType",
-    "DropColumnDefault",
-    "DropNotNull",
-    "SetColumnDefault",
-    "SetNotNull",
-]

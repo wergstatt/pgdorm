@@ -22,7 +22,7 @@ class _InsertExecutor(Protocol):
 
 
 @runtime_checkable
-class _HasTransaction(Protocol):
+class HasTransaction(Protocol):
     def transaction(self) -> AbstractAsyncContextManager[_InsertExecutor]: ...
 
 
@@ -445,20 +445,3 @@ def synthesize_column_value(table: type[Table], col: ColBase, seq: int) -> objec
         f"{col.name or '?'} "
         f"(pg_type={pg_type!r}); pass an explicit override or factory default."
     )
-
-
-__all__ = [
-    "_BatchSpec",
-    "_HasTransaction",
-    "_InsertExecutor",
-    "apply_fk_alias_override",
-    "apply_use_parents",
-    "assign_col",
-    "extract_parent_fk_vals",
-    "should_skip_auto_col",
-    "synthesize_column_value",
-    "validate_batch_spec",
-    "validate_factories_arg",
-    "validate_target_table",
-    "validate_use_arg",
-]

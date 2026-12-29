@@ -19,7 +19,6 @@ from pgdorm.migrate._plan._op_base import (
 from pgdorm.migrate._plan._ops_rbac import (
     _SEQ_PRIVS,
     _TABLE_PRIVS,
-    AlterDefaultPrivileges,
     PrivilegeInput,
     _normalize_privileges,
     _privs_sql,
@@ -181,12 +180,3 @@ class RevokeSchemaSequences(_SchemaPrivOp):
     _target_desc: ClassVar[str] = "sequences in"
     _hazard_noun: ClassVar[str] = "sequence privileges in schema"
     _ddl_fn: ClassVar[_SchemaPrivDdlFn] = CompiledDdl.revoke_schema_sequences
-
-
-__all__ = [
-    "AlterDefaultPrivileges",
-    "GrantSchemaSequences",
-    "GrantTable",
-    "RevokeSchemaSequences",
-    "RevokeTable",
-]

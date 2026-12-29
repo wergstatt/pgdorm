@@ -379,25 +379,3 @@ async def _drop_template_spec(spec: _TemplateSpec) -> None:
     async with await pgd.Pool.connect(spec.dsn, max_size=2) as admin:
         with SqlCoverageRecorder.pause(), contextlib.suppress(Exception):
             await admin.drop_database(spec.template_name, if_exists=True, force=True)
-
-
-__all__ = [
-    "TemplateDatabase",
-    "TestDB",
-    "_IsolationConfig",
-    "_SchemaInput",
-    "_SessionAdminPool",
-    "_SetupCallback",
-    "_TableOrType",
-    "_TemplateSpec",
-    "_apply_tables_and_setup",
-    "_clone_template_spec",
-    "_create_database_fast",
-    "_drop_template_spec",
-    "_normalize_schema_tables",
-    "_open_clone",
-    "_open_isolated_database",
-    "_open_isolated_schema",
-    "_open_with_cleanup",
-    "_replace_dsn_db",
-]

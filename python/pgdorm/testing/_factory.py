@@ -13,8 +13,8 @@ from pgdorm.testing._factory_graph import (
     resolve_parent_table,
 )
 from pgdorm.testing._factory_values import (
+    HasTransaction,
     _BatchSpec,
-    _HasTransaction,
     _InsertExecutor,
     apply_fk_alias_override,
     apply_use_parents,
@@ -326,7 +326,7 @@ class Factory[T: Table](_FactoryBase):
         )
         with SqlCoverageRecorder.pause():
             if self._needs_parent_creation(assigned_peek, nested_peek) and isinstance(
-                pool, _HasTransaction
+                pool, HasTransaction
             ):
                 async with pool.transaction() as tx:
                     return await self._create_one_with_cache(
@@ -401,7 +401,7 @@ class Factory[T: Table](_FactoryBase):
             return await exec_conn.insert_many(built)
 
         with SqlCoverageRecorder.pause():
-            if isinstance(pool, _HasTransaction):
+            if isinstance(pool, HasTransaction):
                 async with pool.transaction() as tx:
                     return await _run(tx)
             return await _run(pool)
@@ -440,6 +440,3 @@ async def create[T: Table](
     **overrides: _FactoryOverride,
 ) -> T:
     return await _one_shot_factory(table)(pool, use=use, **overrides)
-
-
-__all__ = ["Factory", "_FactoryBase", "build", "create", "make_factory"]

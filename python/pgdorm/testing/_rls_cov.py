@@ -167,10 +167,3 @@ async def assert_rls_coverage(
     if fail_on_missing and missing_msgs:
         raise AssertionError("RLS policy coverage incomplete:\n  " + "\n  ".join(missing_msgs))
     return report
-
-
-__all__ = [
-    "_table_callsite",
-    "_table_key",
-    "assert_rls_coverage",
-]

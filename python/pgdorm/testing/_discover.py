@@ -156,9 +156,3 @@ def discover_queries(module_or_pkg: ModuleType | str) -> tuple[DiscoveredQuery, 
     for mod in _iter_modules(root_mod):
         _discover_in_module(mod, seen, found)
     return tuple(found)
-
-
-__all__ = [
-    "DiscoveredQuery",
-    "discover_queries",
-]

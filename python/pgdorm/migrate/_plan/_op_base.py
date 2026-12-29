@@ -756,37 +756,3 @@ def set_fields(obj: object, /, **fields: object) -> None:
     """Assign normalized fields on a frozen dataclass during `__init__`."""
     for name, val in fields.items():
         object.__setattr__(obj, name, val)
-
-
-__all__ = [
-    "ColRef",
-    "ColumnDdlSpec",
-    "OpContext",
-    "OperationDependency",
-    "PartitionSpec",
-    "PlanOp",
-    "RoleRef",
-    "TableRef",
-    "_OpBase",
-    "_TableOp",
-    "check_ident_length",
-    "col_spec",
-    "ddl_obj",
-    "dep",
-    "extract_referenced_cols",
-    "format_ident",
-    "index_ddl_spec",
-    "is_safe_type_widening",
-    "is_volatile_default",
-    "known_cols_for",
-    "lookup_table_snapshot",
-    "non_ident_hazards",
-    "normalize_migration_ops",
-    "qual_table",
-    "resolve_col_ref",
-    "resolve_op_target",
-    "resolve_role_ref",
-    "resolve_table_ref",
-    "split_table_schema",
-    "validate_sql_fragment",
-]

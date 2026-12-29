@@ -175,8 +175,8 @@ class CreateTable(_OpBase):
             idempotent_if_exists=True,
         )
         if self.table.indexes:
-            from pgdorm.migrate._plan._ops_constraints import (  # noqa: PLC0415
-                _format_create_index_sql,
+            from pgdorm.migrate._plan._ops_con_coerce import (  # noqa: PLC0415
+                format_create_index_sql,
             )
 
             for ix in self.table.indexes:
@@ -184,7 +184,7 @@ class CreateTable(_OpBase):
                     ctx.schema, ctx.table, ix, concurrently=False, if_not_exists=True
                 )
                 yield ctx.step(
-                    ddl_obj(_format_create_index_sql(spec)),
+                    ddl_obj(format_create_index_sql(spec)),
                     f"Create index {ix.name} on {ctx.table}",
                     op_kind="create_index",
                     retry_on_lock_timeout=False,

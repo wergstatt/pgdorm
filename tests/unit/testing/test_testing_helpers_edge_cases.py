@@ -41,6 +41,7 @@ _mat_mod = _mod("pgdorm.testing._matchers")
 _rst_mod = _mod("pgdorm.testing._fixtures")
 _rls_mod = _mod("pgdorm.testing._rls_cov")
 _root_mod = _mod("pgdorm.testing._root")
+_tpl_mod = _mod("pgdorm.testing._template")
 
 _serialize_explain = _assert_mod._serialize_explain
 _serialize_list = _assert_mod._serialize_list
@@ -63,7 +64,7 @@ _synth_decimal = _fval_mod._synth_decimal
 _synth_enum_or_type_table = _fval_mod._synth_enum_or_type_table
 synthesize_column_value = _fval_mod.synthesize_column_value
 TemplateDatabase = _fix_mod.TemplateDatabase
-_drop_template_spec = _fix_mod._drop_template_spec
+_drop_template_spec = _tpl_mod._drop_template_spec
 _get_cli_flag = _fix_mod._get_cli_flag
 _TemplateSpec = _fix_mod._TemplateSpec
 isolated_db = _fix_mod.isolated_db
@@ -476,7 +477,7 @@ async def test_additional_testing_helper_branches(monkeypatch: pytest.MonkeyPatc
     _LazyPostgresContainer = _ctr_mod._LazyPostgresContainer
     _all_live_type_tables = _fg_mod._all_live_type_tables
     _IsolationConfig = _fix_mod._IsolationConfig
-    _open_with_cleanup = _fix_mod._open_with_cleanup
+    _open_with_cleanup = _tpl_mod._open_with_cleanup
     make_db_fixtures = _fix_mod.make_db_fixtures
     _coerce_matcher = _mat_mod._coerce_matcher
 

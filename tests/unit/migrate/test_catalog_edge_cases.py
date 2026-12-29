@@ -530,10 +530,10 @@ def test_snapshot_validation_errors(
 
 
 async def test_snapshot_hashes_and_canon_fallback_index_branches() -> None:
-    snap_parts = importlib.import_module("pgdorm.migrate._catalog._snap_parts")
+    snap_serde = importlib.import_module("pgdorm.migrate._catalog._snap_serde")
     canon_mod = importlib.import_module("pgdorm.migrate._catalog._canon")
     col = pgdm.ColumnSnapshot(name="id", pg_type="int4")
-    assert snap_parts.to_json_value({"col": col}) == {"col": col.to_dict()}
+    assert snap_serde.to_json_value({"col": col}) == {"col": col.to_dict()}
     assert pgdm.RoleSnapshot(name="grp", members=("alice",)).to_dict() == {
         "name": "grp",
         "members": ["alice"],

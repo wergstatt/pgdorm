@@ -20,13 +20,13 @@ from pgdorm.migrate._catalog import (
     introspect_schemas,
 )
 from pgdorm.migrate._exec._batch import execute_step
-from pgdorm.migrate._exec._ledger import (
+from pgdorm.migrate._exec._ledger_models import (
     MigrationEventRecord,
     MigrationRecord,
     MigrationStatusType,
     MigrationStepRecord,
-    record_step_event,
 )
+from pgdorm.migrate._exec._ledger_queries import record_step_event
 from pgdorm.migrate._exec._policy import LockPolicy, StepRecordEvent
 from pgdorm.migrate._plan import Migration
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationStatusEnum

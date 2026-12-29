@@ -138,10 +138,3 @@ async def vet_plans(
         violations=tuple(violations),
         plans=tuple(plans),
     )
-
-
-__all__ = [
-    "VetReport",
-    "VetViolation",
-    "vet_plans",
-]

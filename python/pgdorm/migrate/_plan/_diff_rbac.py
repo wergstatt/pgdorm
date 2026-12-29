@@ -20,6 +20,7 @@ from pgdorm.migrate._plan._ops_policy import (
     ForceRls,
 )
 from pgdorm.migrate._plan._ops_rbac import (
+    AlterDefaultPrivileges,
     CreateRole,
     GrantRole,
     GrantSchema,
@@ -27,7 +28,6 @@ from pgdorm.migrate._plan._ops_rbac import (
     RevokeSchema,
 )
 from pgdorm.migrate._plan._ops_rbac_grants import (
-    AlterDefaultPrivileges,
     GrantSchemaSequences,
     GrantTable,
     RevokeSchemaSequences,

@@ -63,6 +63,3 @@ class SchemaSnapshot(_SnapshotBase):
             roles=self.roles,
             grants=self.grants,
         )
-
-
-__all__ = ["GrantSnapshot", "RoleSnapshot", "SchemaSnapshot", "TableSnapshot"]

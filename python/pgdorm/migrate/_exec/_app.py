@@ -13,12 +13,9 @@ from pgdorm.migrate._catalog import (
     NamedProto,
 )
 from pgdorm.migrate._exec._adopt import adopt_schema
-from pgdorm.migrate._exec._ledger import (
-    LegacyMigrationRecord,
-    MigrationRecord,
-    adopted_history,
-    migration_history,
-)
+from pgdorm.migrate._exec._baseline import baseline_schema
+from pgdorm.migrate._exec._ledger_models import LegacyMigrationRecord, MigrationRecord
+from pgdorm.migrate._exec._ledger_queries import adopted_history, migration_history
 from pgdorm.migrate._exec._policy import (
     AdoptOptions,
     AdoptResult,
@@ -27,11 +24,8 @@ from pgdorm.migrate._exec._policy import (
     MigrationTablesArg,
     UpgradeDryRunPlan,
 )
-from pgdorm.migrate._exec._runner import (
-    _validate_migration_entries,
-    baseline_schema,
-    sync_schema,
-)
+from pgdorm.migrate._exec._runner import sync_schema
+from pgdorm.migrate._exec._tx_batch import _validate_migration_entries
 from pgdorm.migrate._exec._upgrade import upgrade_schema
 from pgdorm.migrate._exec._verify import (
     _unpack_tables_arg,

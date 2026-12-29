@@ -205,12 +205,3 @@ def is_all_fk_unique_combo(tbl: type[Table], slots: tuple[FkSlot, ...]) -> tuple
                 if sl not in distinct_slots:
                     distinct_slots.append(sl)
     return tuple(distinct_slots)
-
-
-__all__ = [
-    "FkSlot",
-    "concrete_sti_target",
-    "extract_fk_slots",
-    "is_all_fk_unique_combo",
-    "resolve_parent_table",
-]

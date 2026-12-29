@@ -668,14 +668,3 @@ async def run_verify_cmd(
     else:
         emit(report.format_text())
     return 0 if report.ok else 2
-
-
-__all__ = [
-    "connect_pool",
-    "dispatch_online_cmd",
-    "fetch_applied_versions",
-    "load_squash_online_state",
-    "run_doctor_cmd",
-    "run_verify_cmd",
-    "write_migration_file",
-]

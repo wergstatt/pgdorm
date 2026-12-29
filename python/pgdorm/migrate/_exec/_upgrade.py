@@ -18,27 +18,24 @@ from pgdorm.migrate._catalog import (
     introspect_schemas,
     parse_cross_boundary_fk_rows,
 )
-from pgdorm.migrate._exec._ledger import (
-    MigrationRecord,
+from pgdorm.migrate._exec._ledger_models import MigrationRecord
+from pgdorm.migrate._exec._ledger_queries import (
+    _is_missing_ledger_error,
     find_already_applied_steps,
 )
-from pgdorm.migrate._exec._ledger_queries import _is_missing_ledger_error
 from pgdorm.migrate._exec._policy import (
     MigrationPolicy,
     MigrationTablesArg,
     PlanRunContext,
     infer_target_schema,
     resolve_managed_schemas,
+    roles_from_ops,
 )
-from pgdorm.migrate._exec._runner import (
-    _require_rw_pool,
-    _run_compiled_plan,
-    _validate_migration_entries,
-)
+from pgdorm.migrate._exec._runner import _run_compiled_plan
+from pgdorm.migrate._exec._tx_batch import _require_rw_pool, _validate_migration_entries
 from pgdorm.migrate._exec._verify import (
     _unpack_tables_arg,
     enforce_closed_world_fks,
-    roles_from_ops,
 )
 from pgdorm.migrate._plan import CreateSchema, CreateTable, DropSchema, Migration, compile_plan
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum

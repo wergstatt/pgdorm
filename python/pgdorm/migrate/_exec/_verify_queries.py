@@ -207,13 +207,3 @@ async def verify_queries_against_pool(
         failures=tuple(failures),
         manifest_path=manifest_path,
     )
-
-
-__all__ = [
-    "ManifestSource",
-    "QueryCompatFailure",
-    "QueryCompatReport",
-    "QueryManifestEntry",
-    "load_query_manifest",
-    "verify_queries_against_pool",
-]

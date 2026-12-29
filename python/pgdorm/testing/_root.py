@@ -24,5 +24,3 @@ class _RootProxy:
 
 
 pgd: Any = _RootProxy()  # typing-boundary: dynamic root facade proxy
-
-__all__ = ["bind_root", "pgd"]

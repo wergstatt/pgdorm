@@ -13,7 +13,6 @@ from pgdorm.migrate._catalog._norm_types import (
 from pgdorm.migrate._catalog._snap_serde import (
     _SnapshotBase,
     coerce_index_using,
-    to_json_value,
     validate_index_using,
 )
 from pgdorm.migrate.enums import IndexMethod
@@ -112,14 +111,3 @@ class ExcludeSnapshot(_SnapshotBase):
     def __post_init__(self) -> None:
         object.__setattr__(self, "using", coerce_index_using(self.using))
         object.__setattr__(self, "elements", tuple((str(c), str(op)) for c, op in self.elements))
-
-
-__all__ = [
-    "CheckSnapshot",
-    "ColumnSnapshot",
-    "ExcludeSnapshot",
-    "FkSnapshot",
-    "TemporalSnapshot",
-    "UniqueSnapshot",
-    "to_json_value",
-]

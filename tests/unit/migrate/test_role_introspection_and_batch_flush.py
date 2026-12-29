@@ -233,9 +233,8 @@ async def test_duplicate_role_error_tolerates_42710_and_pg_authid_23505_race() -
 
 
 def test_roles_from_ops_and_managed_scope_role_names() -> None:
-    verify_mod = importlib.import_module("pgdorm.migrate._exec._verify")
     policy_mod = importlib.import_module("pgdorm.migrate._exec._policy")
-    roles_from_ops = verify_mod.roles_from_ops
+    roles_from_ops = policy_mod.roles_from_ops
     managed_scope_cls = policy_mod.ManagedScope
 
     ops = (

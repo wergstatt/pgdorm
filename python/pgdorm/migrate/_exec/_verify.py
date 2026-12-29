@@ -22,8 +22,8 @@ from pgdorm.migrate._catalog import (
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._batch import _group_steps
-from pgdorm.migrate._exec._ledger import (
-    MigrationRecord,
+from pgdorm.migrate._exec._ledger_models import MigrationRecord
+from pgdorm.migrate._exec._ledger_queries import (
     latest_applied,
     lookup_recorded_snapshot,
     migration_history,
@@ -37,7 +37,6 @@ from pgdorm.migrate._exec._policy import (
     infer_target_schema,
     resolve_managed_schemas,
     resolve_target,
-    roles_from_ops,
 )
 from pgdorm.migrate._plan import (
     AddForeignKey,
@@ -51,15 +50,6 @@ from pgdorm.migrate._plan import (
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
 from pgdorm.model import AnyTable, Extension, Grant, Role, Table, TableInfo, TypeTable
 from pgdorm.runtime import Pool, ReadPool
-
-__all__ = [
-    "check_drift",
-    "enforce_closed_world_fks",
-    "introspect_schema",
-    "plan_migration",
-    "plan_upgrade",
-    "roles_from_ops",
-]
 
 
 def _unpack_tables_arg(

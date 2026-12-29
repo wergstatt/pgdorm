@@ -56,7 +56,6 @@ from pgdorm.migrate._plan._ops_table import (
     DropTable,
 )
 from pgdorm.migrate._plan._order import order_ops_by_dependencies
-from pgdorm.migrate._plan._renames import apply_rename_overrides, format_rename_hints
 from pgdorm.migrate.enums import ConstraintKind
 
 
@@ -667,12 +666,3 @@ def detect_potential_renames(
                 used_added.add(match.name)
                 hints.append((tbl_label, dc.name, match.name))
     return tuple(hints)
-
-
-__all__ = [
-    "apply_rename_overrides",
-    "detect_drift",
-    "detect_potential_renames",
-    "diff_snapshots",
-    "format_rename_hints",
-]

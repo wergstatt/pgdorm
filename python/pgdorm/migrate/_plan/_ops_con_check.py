@@ -23,7 +23,7 @@ from pgdorm.migrate._plan._op_base import (
     set_fields,
     validate_sql_fragment,
 )
-from pgdorm.migrate._plan._ops_constraints import _coerce_check, _coerce_exclude
+from pgdorm.migrate._plan._ops_con_coerce import _coerce_check, _coerce_exclude
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
 from pgdorm.model import Check, Exclude
 from pgdorm.query._internal import CompiledDdl

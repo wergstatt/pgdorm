@@ -12,10 +12,6 @@ from pgdorm.migrate._plan._op_base import (
     check_ident_length,
     dep,
 )
-from pgdorm.migrate._plan._ops_triggers import (
-    CreateAppendOnlyTrigger,
-    DropAppendOnlyTrigger,
-)
 from pgdorm.migrate.enums import CollationProvider, HazardLevel, LockMode
 from pgdorm.query._internal import CollationDdlOptions, CompiledDdl
 
@@ -143,12 +139,3 @@ class DropCollation(_OpBase):
             hazard_level=HazardLevel.DESTRUCTIVE,
             idempotent_if_exists=self.if_exists,
         )
-
-
-__all__ = [
-    "CreateAppendOnlyTrigger",
-    "CreateCollation",
-    "CreateExtension",
-    "DropAppendOnlyTrigger",
-    "DropCollation",
-]

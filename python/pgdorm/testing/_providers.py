@@ -234,15 +234,3 @@ def _shared_postgres_dsn(
 
 
 _start_postgres_container = _default_starter
-
-__all__ = [
-    "PgTestBackend",
-    "_bootstrap_ephemeral_pg",
-    "_default_starter",
-    "_is_fresh_container_requested",
-    "_shared_postgres_dsn",
-    "_start_postgres_container",
-    "parse_pg_major_from_image",
-    "resolve_test_backend",
-    "start_local_postgres",
-]

@@ -144,6 +144,3 @@ async def assert_wire(
     async with tr:
         yield tr
     _verify_trace(tr, expectations)
-
-
-__all__ = ["assert_wire"]

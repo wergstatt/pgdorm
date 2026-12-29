@@ -25,12 +25,7 @@ from pgdorm.migrate._plan._op_base import (
     resolve_table_ref,
     set_fields,
 )
-from pgdorm.migrate._plan._ops_con_coerce import (
-    _coerce_check,
-    _coerce_exclude,
-    _coerce_unique,
-    _format_create_index_sql,
-)
+from pgdorm.migrate._plan._ops_con_coerce import _coerce_unique
 from pgdorm.migrate._plan._table_sql import split_on_delete
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
 from pgdorm.model import Unique
@@ -283,14 +278,3 @@ class AddUnique(_TableOp):
             hazard_level=hz,
             retry_on_lock_timeout=False,
         )
-
-
-__all__ = [
-    "AddForeignKey",
-    "AddPrimaryKey",
-    "AddUnique",
-    "_coerce_check",
-    "_coerce_exclude",
-    "_coerce_unique",
-    "_format_create_index_sql",
-]

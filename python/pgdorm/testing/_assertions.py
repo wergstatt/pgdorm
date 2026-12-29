@@ -402,12 +402,3 @@ def make_syrupy_extension() -> type[_SyrupyExtensionProto]:
             return _serialize_value(data)
 
     return PgdormSnapshotExtension
-
-
-__all__ = [
-    "SnapshotValue",
-    "assert_compiles",
-    "assert_sql_cov",
-    "make_syrupy_extension",
-    "normalize_sql_for_docs",
-]

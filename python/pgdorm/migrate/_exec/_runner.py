@@ -14,14 +14,15 @@ from pgdorm.migrate._catalog import (
     introspect_schemas,
 )
 from pgdorm.migrate._exec._backfill import ACTIVE_MIGRATION_RECORD_ID
-from pgdorm.migrate._exec._baseline import baseline_schema
 from pgdorm.migrate._exec._batch import _group_steps, execute_step
 from pgdorm.migrate._exec._ledger import (
     LeaseOptions,
-    MigrationRecord,
     acquire_running,
-    complete_migration,
     default_runner_id,
+)
+from pgdorm.migrate._exec._ledger_models import MigrationRecord
+from pgdorm.migrate._exec._ledger_queries import (
+    complete_migration,
     fail_migration,
     latest_applied_and_failed,
     record_step_event,
@@ -41,7 +42,6 @@ from pgdorm.migrate._exec._tx_batch import (
     LeaseHeartbeat,
     _hoist_transactional_before_cic,
     _require_rw_pool,
-    _validate_migration_entries,
     run_tx_step_group,
 )
 from pgdorm.migrate._exec._verify import (
@@ -416,12 +416,3 @@ async def sync_schema(
             known_live_indexes=live_idxs,
         ),
     )
-
-
-__all__ = [
-    "_require_rw_pool",
-    "_run_compiled_plan",
-    "_validate_migration_entries",
-    "baseline_schema",
-    "sync_schema",
-]

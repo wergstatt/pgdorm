@@ -435,17 +435,3 @@ def sql_cov(request: pytest.FixtureRequest | None = None) -> Iterator[SqlCoverag
     rec = make_sql_cov_recorder(request) if request is not None else make_default_sql_cov_recorder()
     with rec:
         yield rec
-
-
-__all__ = [
-    "_evaluate_regression",
-    "make_default_sql_cov_recorder",
-    "make_sql_cov_recorder",
-    "pytest_addoption",
-    "pytest_configure",
-    "pytest_sessionfinish",
-    "pytest_terminal_summary",
-    "pytest_testnodedown",
-    "pytest_unconfigure",
-    "sql_cov",
-]

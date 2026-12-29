@@ -14,7 +14,8 @@ from pgdorm.migrate._catalog import (
     introspect_schemas,
     snapshot_from_tables,
 )
-from pgdorm.migrate._exec._ledger import LegacyMigrationRecord
+from pgdorm.migrate._exec._baseline import baseline_schema
+from pgdorm.migrate._exec._ledger_models import LegacyMigrationRecord
 from pgdorm.migrate._exec._policy import (
     AdoptOptions,
     AdoptResult,
@@ -23,6 +24,7 @@ from pgdorm.migrate._exec._policy import (
     infer_target_schema,
     resolve_managed_schemas,
 )
+from pgdorm.migrate._exec._tx_batch import _require_rw_pool
 from pgdorm.migrate._exec._verify import _unpack_tables_arg
 from pgdorm.migrate._plan import (
     compile_plan,
@@ -113,8 +115,6 @@ async def adopt_schema(
     options: AdoptOptions | None = None,
 ) -> AdoptResult:
     """Adopt an existing Alembic or Django schema into `_pgdm` atomically with zero DDL."""
-    from pgdorm.migrate._exec._runner import _require_rw_pool, baseline_schema  # noqa: PLC0415
-
     _require_rw_pool(pool)
     opts = options or AdoptOptions()
     src_norm = source.strip().lower()

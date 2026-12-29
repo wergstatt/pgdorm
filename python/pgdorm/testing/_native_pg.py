@@ -486,9 +486,3 @@ class NativePgCluster:
 
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
         self.stop()
-
-
-__all__ = [
-    "BOOTSTRAP_SQL", "NATIVE_PG_TEST_PASSWORD", "NativePgCluster",
-    "PgBinaries", "find_native_pg_binaries",
-]  # fmt: skip

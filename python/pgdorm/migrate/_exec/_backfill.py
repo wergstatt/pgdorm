@@ -80,7 +80,7 @@ async def _run_single_batch(
     spec: _BatchSpec,
     cursor: object | None,
 ) -> tuple[object | None, int]:
-    from pgdorm.migrate._exec._ledger import MigrationRecord  # noqa: PLC0415
+    from pgdorm.migrate._exec._ledger_models import MigrationRecord  # noqa: PLC0415
     from pgdorm.query import cte, select, update  # noqa: PLC0415
 
     pk_col = spec.pk_col
