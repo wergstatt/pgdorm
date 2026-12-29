@@ -60,6 +60,7 @@ def test_extension_type_and_opclass_canonicalization_across_schemas() -> None:
         == "custom_ops"
     )
 
+    assert pgm_catalog.normalize_pg_type("pg_catalog.int4") == "integer"
     assert pgm_catalog.can_canon_index_opclasses(
         ("public.gin_trgm_ops",), has_pg_trgm=False, using="gin"
     ) is (False)

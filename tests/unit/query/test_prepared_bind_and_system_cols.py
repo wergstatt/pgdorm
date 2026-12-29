@@ -364,7 +364,9 @@ def test_prepared_template_reuse_zero_param_untyped_mixed_and_dml_cte_cov() -> N
     from pgdorm.testing import inspect_coverage
 
     # 1. Zero-param PreparedQuery preserves literals on template and fast-paths .bind().
-    pq_zero = pgd.prepare(pgd.select(Guest).where(Guest.guest_id == 1))
+    stmt_zero = pgd.select(Guest).where(Guest.guest_id == 1)
+    pq_zero = pgd.prepare(stmt_zero)
+    assert pq_zero.statement is stmt_zero
     tpl_zero = pq_zero._template(search_path=None)
     assert tpl_zero.is_template is True
     assert tpl_zero.params == (1,)

@@ -199,6 +199,14 @@ async def test_make_db_fixtures_reset_and_rollback_isolation_live(
             created = await rb1.insert(Region(code="SA", name="South America"))
             assert (await rb1.get(Region, created.region_id)) is not None
             assert await rb1.exists(Region, created.region_id) is True
+            streamed = [
+                row
+                async for batch in rb1.stream(
+                    pgd.select(Region).allow_seq_scan(reason="test rollback stream")
+                )
+                for row in batch
+            ]
+            assert [r.code for r in streamed] == ["SA"]
 
             vet = await vet_plans(
                 rb1, [pgd.select(Region).allow_seq_scan(reason="small lookup table")]

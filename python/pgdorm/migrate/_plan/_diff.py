@@ -7,7 +7,6 @@ from pgdorm.migrate._catalog import (
     DriftItem,
     DriftReport,
     HasSchemaAttr,
-    HasTableAttr,
     HasTargetTableAttr,
     MigrationError,
     SchemaSnapshot,
@@ -561,11 +560,7 @@ def _missing_baseline_drift_items(
 
 
 def _drift_table_label(op: PlanOp, ambiguous_names: set[str]) -> str:
-    raw_tbl: object = None
-    if isinstance(op, HasTargetTableAttr) and op.target_table:
-        raw_tbl = op.target_table
-    elif isinstance(op, HasTableAttr):
-        raw_tbl = op.table
+    raw_tbl = op.target_table if isinstance(op, HasTargetTableAttr) else None
     if not isinstance(raw_tbl, str) or not raw_tbl:
         return ""
     bare = raw_tbl.split(".", 1)[-1]
@@ -610,12 +605,7 @@ def _op_to_drift_item(
             return None
     tbl_label = _drift_table_label(op, ambiguous_names)
     leftover = _format_leftover_role_priv(op, recorded_roles)
-    if leftover is not None:
-        detail = leftover
-    elif isinstance(op, SyncTypeTable) and not op.seeds:
-        detail = f"TypeTable '{tbl_label}' has all rows missing"
-    else:
-        detail = repr(op)
+    detail = leftover if leftover is not None else repr(op)
     op_sch = op.schema if isinstance(op, HasSchemaAttr) and isinstance(op.schema, str) else None
     return DriftItem(kind=op.op_kind, table=tbl_label, detail=detail, schema=op_sch)
 

@@ -302,6 +302,8 @@ def test_sql_cov_fixture_dedup_inheritance_and_marker_overrides(
                 impl_mod.make_sql_cov_recorder(_req(cfg, bad_kw))
         partial = impl_mod.make_sql_cov_recorder(_req(cfg, {"strict": False}))
         assert (partial._root, partial._strict) == (str(tmp_path.resolve()), False)
+        str_root = impl_mod.make_sql_cov_recorder(_req(cfg, {"root": str(tmp_path / "sub2")}))
+        assert str_root._root == str((tmp_path / "sub2").resolve())
     finally:
         plugin.pytest_unconfigure(cfg)
 

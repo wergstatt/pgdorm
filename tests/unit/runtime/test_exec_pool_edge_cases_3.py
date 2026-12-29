@@ -243,6 +243,8 @@ async def test_read_write_executor_and_pool_branches() -> None:
         == 1
     )
     assert _exec_we._extract_raw_where_preds(pg.select(Dormitory)) == ()
+    exec_helpers = importlib.import_module("pgdorm.runtime._exec._exec_helpers")
+    assert exec_helpers._table_name_of(pg.select(Dormitory.alias("d"))) == "dormitory"
     assert (
         _exec_we._is_single_pk_predicate(
             pg.update(Dormitory).set(name="A").where(Dormitory.dormitory_id > 1), Dormitory
