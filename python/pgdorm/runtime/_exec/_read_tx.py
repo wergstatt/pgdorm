@@ -10,7 +10,6 @@ from pgdorm.query import CompiledQuery, Executable, ReadQuery
 from pgdorm.query._internal import CompiledDdl, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     TxEnvelope,
-    compiled_to_wire,
     ddl_to_wire,
     make_set_config_stmt,
 )
@@ -22,14 +21,13 @@ from pgdorm.runtime._exec._exec_helpers import (
     resolve_query_error_context,
     run_on_commit_callbacks,
     validate_tx_explain_options,
-    wrap_tx_timeout_batch,
 )
-from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_in_tx
 from pgdorm.runtime._exec._read_executor import (
     _extract_server_json,
     run_tx_explain_on_conn,
 )
 from pgdorm.runtime._exec._read_pipeline import ReadPipeline
+from pgdorm.runtime._exec._runner import active_runner
 from pgdorm.runtime._exec._savepoint import Savepoint
 from pgdorm.runtime._exec._stream import stream_from_tx
 from pgdorm.runtime._primitives import (
@@ -46,7 +44,6 @@ from pgdorm.runtime._primitives import (
     WireStmtResult,
     pg_error_from_fields,
     rows_to_json_bytes,
-    table_row_factory_for_target,
     translate_wire_error,
 )
 
@@ -224,49 +221,35 @@ class ReadTransaction(_ReadExecutor):
             self._stmt_guard(compiled)
         self._require_open()
         await self._drain_active_stream()
-        if is_sql_cov_active():
-            rem = self._remaining_timeout()
-            pre_stmts: list[WireStmt] = []
-            if not self._begun:
-                pre_stmts = self._build_begin_prefix()
-                self._begun = True
-            try:
-                coro = run_probed_in_tx(
-                    self._conn,
-                    self._engine,
-                    stmt,
-                    compiled,
-                    local_settings=self._local_settings,
-                    wire_compiled=wire_compiled,
-                    pre_stmts=pre_stmts,
-                    client_json=client_json,
-                )
-                return await (asyncio.wait_for(coro, timeout=rem) if rem is not None else coro)
-            except TimeoutError as exc:
-                self._aborted = True
-                self._conn.poisoned = True
-                raise TransactionTimeoutError(
-                    f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
-                ) from exc
-            except asyncio.CancelledError:
-                self._aborted = True
-                self._conn.poisoned = True
-                raise
-        exec_q = wire_compiled if wire_compiled is not None else compiled
-        raw_json = wire_compiled is not None
-        rf = (
-            None
-            if (raw_json or client_json or stmt is None)
-            else table_row_factory_for_target(hydration_target(stmt))
-        )
-        wire = compiled_to_wire(
-            exec_q,
-            raw_json=raw_json,
-            client_json=client_json,
-            row_factory_builder=rf,
-        )
-        batch, res_idx = wrap_tx_timeout_batch(wire, exec_q.timeout_ms)
-        return (await self._ensure_begun_and_exec(batch))[res_idx]
+        rem = self._remaining_timeout()
+        pre_stmts: Sequence[WireStmt] = ()
+        if not self._begun:
+            pre_stmts = self._envelope.prefix
+            self._begun = True
+        try:
+            coro = active_runner().run_in_tx(
+                self._conn,
+                self._engine,
+                stmt,
+                compiled,
+                pre_stmts=pre_stmts,
+                wire_compiled=wire_compiled,
+                local_settings=self._local_settings,
+                client_json=client_json,
+            )
+            return await (asyncio.wait_for(coro, timeout=rem) if rem is not None else coro)
+        except TimeoutError as exc:
+            self._aborted = True
+            self._conn.poisoned = True
+            raise TransactionTimeoutError(
+                f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
+            ) from exc
+        except asyncio.CancelledError:
+            self._aborted = True
+            self._conn.poisoned = True
+            raise
+        except BaseException as exc:
+            raise translate_wire_error(exc) from exc
 
     async def _execute_ddl(self, ddl: CompiledDdl) -> None:
         self._require_open()

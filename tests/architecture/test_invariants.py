@@ -339,3 +339,24 @@ def test_tx_envelope_single_source_and_no_sql_text_inspection() -> None:
         "Runtime code must inspect CompiledQuery.is_server_json instead of SQL text:\n  "
         + "\n  ".join(sql_sniff_hits)
     )
+
+
+def test_sql_cov_dispatch_happens_in_one_place() -> None:
+    """Enforce that `is_sql_cov_active()` is called only inside `runtime/_exec/_runner.py`."""
+    call_sites: list[str] = []
+    for path in sorted(PKG_ROOT.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        rel = path.relative_to(PKG_ROOT)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "is_sql_cov_active"
+            ):
+                call_sites.append(f"{rel}:{node.lineno}")
+    assert len(call_sites) == 1, (
+        f"is_sql_cov_active() must be called in exactly one place, got: {call_sites}"
+    )
+    assert call_sites[0].startswith("runtime/_exec/_runner.py:"), (
+        f"is_sql_cov_active() must live in runtime/_exec/_runner.py, got: {call_sites[0]}"
+    )

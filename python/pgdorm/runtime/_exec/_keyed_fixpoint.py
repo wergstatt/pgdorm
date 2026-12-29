@@ -18,8 +18,7 @@ from pgdorm.query import (
 from pgdorm.query._internal import KeyedFixpointPlan, build_keyed_fixpoint_plan
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire, ddl_to_wire
 from pgdorm.runtime._exec._ddl_ops import ensure_temp_table_initialized
-from pgdorm.runtime._exec._probe_pipeline import run_probed_pipeline_ops
-from pgdorm.runtime._exec._probe_wire import is_sql_cov_active
+from pgdorm.runtime._exec._runner import active_runner
 from pgdorm.runtime._primitives import (
     KeyedFixpointResult,
     PgConnection,
@@ -28,6 +27,7 @@ from pgdorm.runtime._primitives import (
     WireStmtResult,
     extract_scalar_row,
     hydrate_rows,
+    reraise_wire_error,
 )
 
 
@@ -58,23 +58,25 @@ class _KeyedOp:
     wire: WireStmt
 
 
-async def _exec_probed_fixpoint_round(
+async def _exec_fixpoint_round(
     tx: _FixpointTx,
     ops: list[_KeyedOp],
 ) -> list[WireStmtResult]:
-    prefix: list[WireStmt] = []
+    prefix: Sequence[WireStmt] = ()
     if not tx._begun:
         prefix = tx._build_begin_prefix()
         tx._begun = True
-    return await run_probed_pipeline_ops(
-        tx._conn,
-        tx._engine,
-        ops,
-        prefix=prefix,
-        commit=False,
-        in_tx=True,
-        local_settings=tx._local_settings,
-    )
+    try:
+        return await active_runner().run_pipeline_in_tx(
+            tx._conn,
+            tx._engine,
+            ops,
+            prefix=prefix,
+            commit=False,
+            local_settings=tx._local_settings,
+        )
+    except BaseException as exc:  # noqa: BLE001 — translate wire errors identically to _exec_raw
+        reraise_wire_error(exc)
 
 
 async def _run_keyed_rounds[T: Table](
@@ -96,13 +98,8 @@ async def _run_keyed_rounds[T: Table](
     total_updates = 0
     for round_num in range(1, max_rounds + 1):
         round_pre = pre_ops if round_num == 1 else []
-        if is_sql_cov_active():
-            all_res = await _exec_probed_fixpoint_round(tx, [*round_pre, *step_ops])
-            results = all_res[len(round_pre) :]
-        else:
-            prefix = [o.wire for o in round_pre]
-            all_res = await tx._ensure_begun_and_exec([*prefix, *step_wires])
-            results = all_res[len(prefix) :]
+        all_res = await _exec_fixpoint_round(tx, [*round_pre, *step_ops])
+        results = all_res[len(round_pre) :]
         if round_num == 1 and on_first_round is not None:
             on_first_round()
         delta = sum(results[i].rows_affected for i in plan.tracked_indices)

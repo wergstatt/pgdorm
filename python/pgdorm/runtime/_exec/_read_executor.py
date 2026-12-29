@@ -1,7 +1,7 @@
 """Shared read query execution helpers (all/one/scalar/json/stream/explain)."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Awaitable, Sequence
 from typing import cast, overload
 
 from pgdorm.enums import JsonMode
@@ -10,10 +10,8 @@ from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     TxEnvelope,
     compiled_to_wire,
-    execute_standalone_compiled,
     make_set_config_stmt,
     rollback_if_in_tx,
-    run_with_stale_retry,
 )
 from pgdorm.runtime._exec._exec_helpers import (
     MissingErrorArg,
@@ -22,7 +20,7 @@ from pgdorm.runtime._exec._exec_helpers import (
     require_cardinality,
     resolve_query_error_context,
 )
-from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_on_conn
+from pgdorm.runtime._exec._runner import active_runner
 from pgdorm.runtime._primitives import (
     ColumnDesc,
     ExplainOptions,
@@ -30,14 +28,12 @@ from pgdorm.runtime._primitives import (
     ExplainPolicy,
     PgConnection,
     PoolEngine,
-    RowFactoryBuilder,
     WireStmt,
     WireStmtResult,
     extract_scalar_row,
     hydrate_rows,
     parse_explain_plan,
     rows_to_json_bytes,
-    table_row_factory_for_target,
 )
 
 
@@ -87,15 +83,7 @@ def hydrate_result[T](res: WireStmtResult, stmt: Executable[T]) -> list[T]:
     return hydrate_rows_typed(res.rows, res.columns, target=target)
 
 
-def _row_factory_for_stmt(
-    stmt: Executable[object], *, client_json: bool = False
-) -> RowFactoryBuilder | None:
-    if client_json:
-        return None
-    return table_row_factory_for_target(hydration_target(stmt))
-
-
-async def run_pool_query(
+def run_pool_query(
     engine: PoolEngine,
     stmt: Executable[object],
     compiled: CompiledQuery,
@@ -104,30 +92,16 @@ async def run_pool_query(
     local_settings: Sequence[tuple[str, str]] = (),
     client_json: bool = False,
     envelope: TxEnvelope | None = None,
-) -> WireStmtResult:
-    if not is_sql_cov_active():
-        return await execute_standalone_compiled(
-            engine,
-            compiled,
-            read_only=read_only,
-            local_settings=local_settings,
-            client_json=client_json,
-            row_factory_builder=_row_factory_for_stmt(stmt, client_json=client_json),
-            envelope=envelope,
-        )
-
-    async def _run_probed(conn: PgConnection) -> WireStmtResult:
-        return await run_probed_on_conn(
-            conn,
-            engine,
-            stmt,
-            compiled,
-            read_only=read_only,
-            local_settings=local_settings,
-            client_json=client_json,
-        )
-
-    return await run_with_stale_retry(engine, _run_probed, allow_retry=True)
+) -> Awaitable[WireStmtResult]:
+    return active_runner().run_standalone(
+        engine,
+        stmt,
+        compiled,
+        read_only=read_only,
+        local_settings=local_settings,
+        client_json=client_json,
+        envelope=envelope,
+    )
 
 
 async def _run_server_json(
@@ -141,28 +115,14 @@ async def _run_server_json(
     local_settings: Sequence[tuple[str, str]],
 ) -> bytes | None:
     wrapped = compiled.wrap_server_json(single=single)
-    if is_sql_cov_active():
-
-        async def _run_probed(conn: PgConnection) -> WireStmtResult:
-            return await run_probed_on_conn(
-                conn,
-                engine,
-                stmt,
-                compiled,
-                read_only=read_only,
-                local_settings=local_settings,
-                wire_compiled=wrapped,
-            )
-
-        res = await run_with_stale_retry(engine, _run_probed, allow_retry=True)
-    else:
-        res = await execute_standalone_compiled(
-            engine,
-            wrapped,
-            read_only=read_only,
-            local_settings=local_settings,
-            raw_json=True,
-        )
+    res = await active_runner().run_standalone(
+        engine,
+        stmt,
+        compiled,
+        read_only=read_only,
+        local_settings=local_settings,
+        wire_compiled=wrapped,
+    )
     return _extract_server_json(
         res, single=single, allow_none=allow_none, compiled=compiled, stmt=stmt
     )

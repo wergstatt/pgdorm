@@ -1,7 +1,6 @@
 """Pipeline and streaming SQL coverage probe runners preserving 1-RTT observability."""
 
 from collections.abc import Sequence
-from typing import Protocol
 
 from pgdorm.query import CompiledQuery, Executable
 from pgdorm.runtime._exec._compile_wire import (
@@ -9,7 +8,11 @@ from pgdorm.runtime._exec._compile_wire import (
     COMMIT_WIRE_STMT,
     TxEnvelope,
 )
-from pgdorm.runtime._exec._exec_helpers import rollback_if_in_tx, wrap_tx_timeout_batch
+from pgdorm.runtime._exec._exec_helpers import (
+    PipelineOpProto,
+    rollback_if_in_tx,
+    wrap_tx_timeout_batch,
+)
 from pgdorm.runtime._exec._probe_schema import lookup_safe_functions, record_schema_cov_after_dml
 from pgdorm.runtime._exec._probe_wire import (
     _encode_probe_wire,
@@ -68,21 +71,10 @@ async def run_stream_probe_before_portal(
     finish_probe(pending, hits=hits, rows_affected=None, probe_error=probe_err)
 
 
-class _ProbedOpProto(Protocol):
-    @property
-    def stmt(self) -> Executable[object] | None: ...
-
-    @property
-    def compiled(self) -> CompiledQuery | None: ...
-
-    @property
-    def wire(self) -> WireStmt: ...
-
-
 async def _run_single_probed_op(
     conn: PgConnection,
     engine: PoolEngine,
-    op: _ProbedOpProto,
+    op: PipelineOpProto,
     *,
     idx: int,
     stmt_offset: int,
@@ -149,7 +141,7 @@ async def _run_single_probed_op(
 
 def _append_unexecuted_ops(
     flushes: list[BatchFlushSummary],
-    remaining: Sequence[_ProbedOpProto],
+    remaining: Sequence[PipelineOpProto],
     *,
     commit: bool,
 ) -> None:
@@ -189,7 +181,7 @@ def _emit_pipeline_flush(
 async def run_probed_pipeline_ops(
     conn: PgConnection,
     engine: PoolEngine,
-    ops: Sequence[_ProbedOpProto],
+    ops: Sequence[PipelineOpProto],
     *,
     prefix: Sequence[WireStmt],
     commit: bool,

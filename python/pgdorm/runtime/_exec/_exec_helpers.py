@@ -196,24 +196,27 @@ def wrap_tx_timeout_batch(wire: WireStmt, timeout_ms: int | None) -> tuple[list[
     ], 2
 
 
-class _PipelineOpProto(Protocol):
+class PipelineOpProto(Protocol):
+    @property
+    def stmt(self) -> Executable[object] | None: ...
+
+    @property
+    def compiled(self) -> CompiledQuery | None: ...
+
     @property
     def wire(self) -> WireStmt: ...
 
-    @property
-    def compiled(self) -> CompiledQuery: ...
 
-
-def expand_pipeline_ops(ops: Sequence[_PipelineOpProto]) -> tuple[list[WireStmt], list[int], bool]:
+def expand_pipeline_ops(ops: Sequence[PipelineOpProto]) -> tuple[list[WireStmt], list[int], bool]:
     """Expand pipeline ops with optional per-op timeout save/set/restore brackets."""
-    has_timeout = any(op.compiled.timeout_ms is not None for op in ops)
+    has_timeout = any(op.compiled is not None and op.compiled.timeout_ms is not None for op in ops)
     if not has_timeout:
         return [op.wire for op in ops], list(range(len(ops))), False
     wires: list[WireStmt] = []
     indices: list[int] = []
     for op in ops:
         wire = op.wire
-        timeout_ms = op.compiled.timeout_ms
+        timeout_ms = op.compiled.timeout_ms if op.compiled is not None else None
         if timeout_ms is None:
             indices.append(len(wires))
             wires.append(wire)

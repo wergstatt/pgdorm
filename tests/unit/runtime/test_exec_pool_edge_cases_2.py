@@ -730,6 +730,14 @@ async def test_probe_helpers_edge_cases() -> None:
     class _FakeFixTx:
         def __init__(self, deltas: list[int]) -> None:
             self._deltas, self.round_seen = list(deltas), 0
+            self._begun = True
+            self._local_settings: tuple[tuple[str, str], ...] = ()
+            self._engine = FakeEngine()
+            self._conn = FakeConn(self._handle_batch)
+
+        def _handle_batch(self, stmts: list[Any]) -> list[Any]:
+            self.round_seen += 1
+            return [make_res((), [], rows_affected=self._deltas.pop(0)) for _ in stmts]
 
         def _compile(self, stmt: object) -> object:
             return pg.compile(stmt)  # ty: ignore[invalid-argument-type]
@@ -737,8 +745,7 @@ async def test_probe_helpers_edge_cases() -> None:
         async def _ensure_begun_and_exec(self, stmts: list[Any]) -> list[Any]:
             if any("count(*)" in s.sql.lower() for s in stmts):
                 return [make_res((make_col("count", 20, 0),), [(0,)], rows_affected=1)]
-            self.round_seen += 1
-            return [make_res((), [], rows_affected=self._deltas.pop(0)) for _ in stmts]
+            return self._handle_batch(stmts)
 
     for deltas in ([0], [2, 0]):
         ftx, fired = _FakeFixTx(deltas), []

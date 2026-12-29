@@ -11,9 +11,9 @@ from pgdorm.runtime._exec._compile_wire import (
     make_set_config_stmt,
 )
 from pgdorm.runtime._exec._exec_helpers import _RESTORE_ST_STMT, _SAVE_ST_STMT
-from pgdorm.runtime._exec._probe_pipeline import run_stream_probe_before_portal
-from pgdorm.runtime._exec._probe_wire import _merge_flushes, is_sql_cov_active
+from pgdorm.runtime._exec._probe_wire import _merge_flushes
 from pgdorm.runtime._exec._read_executor import hydrate_rows_typed
+from pgdorm.runtime._exec._runner import active_runner
 from pgdorm.runtime._primitives import (
     BatchFlushSummary,
     ColumnDesc,
@@ -78,16 +78,15 @@ async def _stream_from_pool_gen[T](
     del_state.extend((engine, conn))
     inner: AsyncGenerator[tuple[tuple[ColumnDesc, ...], list[object]]] | None = None
     try:
-        if is_sql_cov_active():
-            await run_stream_probe_before_portal(
-                conn,
-                engine,
-                stmt,
-                compiled,
-                in_tx=False,
-                read_only=read_only,
-                local_settings=local_settings,
-            )
+        await active_runner().prepare_stream(
+            conn,
+            engine,
+            stmt,
+            compiled,
+            in_tx=False,
+            read_only=read_only,
+            local_settings=local_settings,
+        )
         target = hydration_target(stmt)
         wire = compiled_to_wire(compiled, row_factory_builder=table_row_factory_for_target(target))
         env = TxEnvelope.for_standalone(
@@ -156,21 +155,16 @@ async def stream_from_tx[T](
     local_settings: Sequence[tuple[str, str]],
     on_done: Callable[[], None],
 ) -> AsyncGenerator[list[T]]:
-    prefix = list(begin_prefix)
+    prefix, pre_flushes = await active_runner().prepare_stream(
+        conn,
+        engine,
+        stmt,
+        compiled,
+        in_tx=True,
+        local_settings=local_settings,
+        prefix=list(begin_prefix),
+    )
     suffix: list[WireStmt] = []
-    pre_flushes: list[BatchFlushSummary] = []
-    if is_sql_cov_active():
-        if prefix:
-            await conn.execute_batch(prefix, on_flush=pre_flushes.append)
-            prefix = []
-        await run_stream_probe_before_portal(
-            conn,
-            engine,
-            stmt,
-            compiled,
-            in_tx=True,
-            local_settings=local_settings,
-        )
     timeout_ms = compiled.timeout_ms
     if timeout_ms is not None:
         prefix.extend(

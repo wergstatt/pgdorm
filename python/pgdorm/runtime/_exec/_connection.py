@@ -2,9 +2,8 @@
 
 from pgdorm.query import Executable
 from pgdorm.query._internal import compile_statement
-from pgdorm.runtime._exec._compile_wire import compiled_to_wire
-from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_silent
 from pgdorm.runtime._exec._read_executor import hydrate_result
+from pgdorm.runtime._exec._runner import active_runner
 from pgdorm.runtime._primitives import (
     PgConnection,
     PoolEngine,
@@ -31,26 +30,12 @@ class Connection:
 
     async def all[T](self, stmt: Executable[T]) -> list[T]:
         compiled = compile_statement(stmt, search_path=self._search_path)
-        if is_sql_cov_active() and self._engine is not None:
-            res = await run_probed_silent(self._conn, self._engine, stmt, compiled)
-            return hydrate_result(res, stmt)
-        wire = compiled_to_wire(compiled, silent=True)
-        try:
-            res = (await self._conn.execute_batch([wire]))[0]
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
+        res = await active_runner().run_silent(self._conn, self._engine, stmt, compiled)
         return hydrate_result(res, stmt)
 
     async def execute(self, stmt: Executable[object]) -> int:
         compiled = compile_statement(stmt, search_path=self._search_path)
-        if is_sql_cov_active() and self._engine is not None:
-            res = await run_probed_silent(self._conn, self._engine, stmt, compiled)
-            return res.rows_affected
-        wire = compiled_to_wire(compiled, silent=True)
-        try:
-            res = (await self._conn.execute_batch([wire]))[0]
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
+        res = await active_runner().run_silent(self._conn, self._engine, stmt, compiled)
         return res.rows_affected
 
     async def set_config(self, name: str, value: str) -> None:

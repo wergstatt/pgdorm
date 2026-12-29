@@ -11,17 +11,13 @@ from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
 from pgdorm.query import CompiledQuery, Executable, ReadQuery, Select, select_expr
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
-    COMMIT_WIRE_STMT,
     TxEnvelope,
     compiled_to_wire,
-    run_with_stale_retry,
 )
 from pgdorm.runtime._exec._exec_helpers import (
-    expand_pipeline_ops,
     extract_query_error_context,
 )
-from pgdorm.runtime._exec._probe_pipeline import run_probed_pipeline_ops
-from pgdorm.runtime._exec._probe_wire import is_sql_cov_active
+from pgdorm.runtime._exec._runner import active_runner
 from pgdorm.runtime._primitives import (
     MISSING_ARG,
     PgConnection,
@@ -274,21 +270,23 @@ class ReadPipeline:
         self._pending_tx_temps.clear()
         self._pending_tx_delete_temps.clear()
 
-    async def _flush_in_tx_probed(
-        self, tx: _PipelineTxProto, ops: list[_QueuedOp], *, do_commit: bool
-    ) -> None:
-        prefix: list[WireStmt] = []
+    async def _flush_in_tx(self, ops: list[_QueuedOp], *, do_commit: bool) -> None:
+        tx = self._tx
+        assert tx is not None
+        if not ops and do_commit and not tx._begun:
+            tx._mark_committed_empty()
+            return
+        prefix: Sequence[WireStmt] = ()
         if not tx._begun:
             prefix = tx._build_begin_prefix()
             tx._begun = True
         try:
-            op_res = await run_probed_pipeline_ops(
+            op_res = await active_runner().run_pipeline_in_tx(
                 tx._conn,
                 self._engine,
                 ops,
                 prefix=prefix,
                 commit=do_commit,
-                in_tx=True,
                 local_settings=tx._local_settings,
             )
         except asyncio.CancelledError:
@@ -307,45 +305,6 @@ class ReadPipeline:
         if do_commit:
             await tx._finish_fused_commit()
 
-    async def _flush_in_tx(self, ops: list[_QueuedOp], *, do_commit: bool) -> None:
-        tx = self._tx
-        assert tx is not None
-        if not ops and do_commit and not tx._begun:
-            tx._mark_committed_empty()
-            return
-        if is_sql_cov_active():
-            await self._flush_in_tx_probed(tx, ops, do_commit=do_commit)
-            return
-        batch: list[WireStmt] = []
-        if not tx._begun:
-            batch.extend(tx._build_begin_prefix())
-            tx._begun = True
-        offset = len(batch)
-        op_wires, op_indices, _ = expand_pipeline_ops(ops)
-        batch.extend(op_wires)
-        if do_commit:
-            batch.append(COMMIT_WIRE_STMT)
-        conn: PgConnection = tx._conn
-        try:
-            results = await conn.execute_batch(
-                batch, on_flush=self._engine.record_flush, stmt_offset=offset
-            )
-        except asyncio.CancelledError:
-            self._clear_pending_tx_temps()
-            tx._aborted = True
-            conn.poisoned = True
-            raise
-        except BaseException as exc:  # noqa: BLE001 — cleanup & re-raise translated error
-            self._clear_pending_tx_temps()
-            if do_commit:
-                tx._aborted = True
-                reraise_commit_error(exc)
-            reraise_wire_error(exc)
-        self._commit_pending_tx_temps(tx)
-        _resolve_handles(ops, [results[offset + idx] for idx in op_indices])
-        if do_commit:
-            await tx._finish_fused_commit()
-
     def _standalone_envelope(self, *, has_timeout: bool) -> TxEnvelope:
         return TxEnvelope.for_standalone(
             self._engine,
@@ -354,42 +313,14 @@ class ReadPipeline:
             force_tx=has_timeout or self._has_stage,
         )
 
-    async def _flush_standalone_probed(self, ops: list[_QueuedOp]) -> None:
-        _, _, has_timeout = expand_pipeline_ops(ops)
-        env = self._standalone_envelope(has_timeout=has_timeout)
-
-        async def _exec(conn: PgConnection) -> list[WireStmtResult]:
-            op_res = await run_probed_pipeline_ops(
-                conn,
-                self._engine,
-                ops,
-                prefix=env.prefix,
-                commit=env.is_wrapped,
-                in_tx=False,
-                local_settings=self._local_settings,
-            )
-            if self._standalone_temps:
-                conn.initialized_temps.update(self._standalone_temps)
-            return op_res
-
-        op_res = await run_with_stale_retry(self._engine, _exec, allow_retry=True)
-        _resolve_handles(ops, op_res)
-
     async def _flush_standalone(self, ops: list[_QueuedOp]) -> None:
-        if is_sql_cov_active():
-            await self._flush_standalone_probed(ops)
-            return
-        op_wires, op_indices, has_timeout = expand_pipeline_ops(ops)
+        has_timeout = any(op.compiled.timeout_ms is not None for op in ops)
         env = self._standalone_envelope(has_timeout=has_timeout)
-        batch, offset = env.wrap(op_wires)
-
-        async def _exec(conn: PgConnection) -> list[WireStmtResult]:
-            results = await conn.execute_batch(
-                batch, on_flush=self._engine.record_flush, stmt_offset=offset
-            )
-            if self._standalone_temps:
-                conn.initialized_temps.update(self._standalone_temps)
-            return [results[offset + idx] for idx in op_indices]
-
-        op_res = await run_with_stale_retry(self._engine, _exec, allow_retry=True)
+        op_res = await active_runner().run_pipeline_standalone(
+            self._engine,
+            ops,
+            env=env,
+            local_settings=self._local_settings,
+            standalone_temps=self._standalone_temps,
+        )
         _resolve_handles(ops, op_res)

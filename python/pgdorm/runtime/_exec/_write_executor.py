@@ -42,7 +42,6 @@ from pgdorm.runtime._exec._compile_wire import (
     COMMIT_WIRE_STMT,
     ROLLBACK_WIRE_STMT,
     TxEnvelope,
-    compiled_to_wire,
     rollback_if_in_tx,
 )
 from pgdorm.runtime._exec._exec_helpers import (
@@ -50,13 +49,12 @@ from pgdorm.runtime._exec._exec_helpers import (
     require_cardinality,
     resolve_query_error_context,
 )
-from pgdorm.runtime._exec._probe_wire import is_sql_cov_active, run_probed_in_tx
 from pgdorm.runtime._exec._read_executor import _extract_server_json, hydrate_result
+from pgdorm.runtime._exec._runner import active_runner
 from pgdorm.runtime._primitives import (
     BINARY_CAPABLE_OIDS,
     PgConnection,
     PoolEngine,
-    WireStmt,
     WireStmtResult,
     extract_scalar_row,
     reraise_commit_error,
@@ -263,6 +261,16 @@ async def run_atomic_single_dml(
         timeout_ms=compiled.timeout_ms,
         force_tx=True,
     )
+    in_tx_compiled = (
+        dataclasses.replace(compiled, timeout_ms=None)
+        if compiled.timeout_ms is not None
+        else compiled
+    )
+    in_tx_wire = (
+        dataclasses.replace(wire_compiled, timeout_ms=None)
+        if (wire_compiled is not None and wire_compiled.timeout_ms is not None)
+        else wire_compiled
+    )
     conn = await engine.acquire()
     try:
         client_json = (
@@ -270,13 +278,14 @@ async def run_atomic_single_dml(
             and result_kind is not JsonMode.SERVER
             and hydration_target(stmt) is None
         )
-        res = await _exec_compiled_in_tx(
+        res = await active_runner().run_in_tx(
             conn,
             engine,
             stmt,
-            compiled,
-            prefix=env.prefix,
-            wire_compiled=wire_compiled,
+            in_tx_compiled,
+            pre_stmts=env.prefix,
+            wire_compiled=in_tx_wire,
+            local_settings=local_settings,
             client_json=client_json,
         )
         if len(res.rows) > 1:
@@ -294,35 +303,6 @@ async def run_atomic_single_dml(
     if not require_cardinality(len(res.rows), allow_none=allow_none, ctx=ctx, error=error):
         return None
     return _format_single_result(res, stmt, compiled, result_kind=result_kind)
-
-
-async def _exec_compiled_in_tx(
-    conn: PgConnection,
-    engine: PoolEngine,
-    stmt: Executable[object] | None,
-    compiled: CompiledQuery,
-    *,
-    prefix: Sequence[WireStmt] = (),
-    wire_compiled: CompiledQuery | None = None,
-    client_json: bool = False,
-) -> WireStmtResult:
-    if is_sql_cov_active():
-        return await run_probed_in_tx(
-            conn,
-            engine,
-            stmt,
-            compiled,
-            pre_stmts=prefix,
-            wire_compiled=wire_compiled,
-            client_json=client_json,
-        )
-    wire = compiled_to_wire(
-        wire_compiled if wire_compiled is not None else compiled,
-        raw_json=(wire_compiled is not None),
-        client_json=client_json,
-    )
-    batch = [*prefix, wire]
-    return (await conn.execute_batch(batch, on_flush=engine.record_flush))[-1]
 
 
 def _format_single_result(

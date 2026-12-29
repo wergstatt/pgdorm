@@ -358,9 +358,26 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
         search_path=None,
         pool_mode=PoolMode.DIRECT,
     )
-    assert len(await _exec_kf._exec_probed_fixpoint_round(tx_kf, [op_vis])) == 1
+    assert len(await _exec_kf._exec_fixpoint_round(tx_kf, [op_vis])) == 1
     assert tx_kf._begun is True
-    assert len(await _exec_kf._exec_probed_fixpoint_round(tx_kf, [op_vis])) == 1
+    assert len(await _exec_kf._exec_fixpoint_round(tx_kf, [op_vis])) == 1
+
+    tx_kf_err = _exec_tx.Transaction(
+        eng_ok,
+        FakeConn(raising_handler(wire_err("42000", "bad fixpoint"))),
+        options=_prim.TxOptions(),
+        search_path=None,
+        pool_mode=PoolMode.DIRECT,
+    )
+    with pytest.raises(pg.errors.PostgresError):
+        await _exec_kf._exec_fixpoint_round(tx_kf_err, [op_vis])
+
+    _sql_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov")
+    with _sql_cov_mod.SqlCoverageRecorder():
+        c_no_eng = _exec_conn.Connection(
+            FakeConn(lambda stmts: [int4_res(1) for _ in stmts]), engine=None, search_path=None
+        )
+        assert await c_no_eng.execute(pg.select_expr(pg.lit(1))) == 1
 
 
 async def test_exec_and_pool_mutation_guards() -> None:
