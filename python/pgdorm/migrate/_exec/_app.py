@@ -126,7 +126,7 @@ class MigrationApp:
         schema: str | None = None,
         schemas: Sequence[str] = (),
         migrations: Sequence[Migration] = (),
-        migrations_dir: Path | str | None = None,
+        migrations_dir: Path | None = None,
         policy: MigrationPolicy | None = None,
         extensions: Sequence[Extension | str] = (),
     ) -> None:
@@ -154,7 +154,7 @@ class MigrationApp:
         ]
         self.extensions = tuple(dict.fromkeys(e for e in raw_exts if e))
         self.migrations = validated_migs
-        self.migrations_dir = Path(migrations_dir) if migrations_dir is not None else None
+        self.migrations_dir = migrations_dir
 
         explicit_schemas = (
             *schemas,
@@ -221,12 +221,11 @@ class MigrationApp:
             lock_policy=override.lock_policy,
         )
 
-    def resolve_migrations(self, migrations_dir: Path | str | None = None) -> tuple[Migration, ...]:
+    def resolve_migrations(self, migrations_dir: Path | None = None) -> tuple[Migration, ...]:
         if migrations_dir is not None:
-            p = Path(migrations_dir)
-            if not p.is_dir():
-                raise MigrationError(f"Migrations directory does not exist: {p}")
-            return discover_migrations(p)
+            if not migrations_dir.is_dir():
+                raise MigrationError(f"Migrations directory does not exist: {migrations_dir}")
+            return discover_migrations(migrations_dir)
         if self.migrations:
             return self.migrations
         if self.migrations_dir is not None and self.migrations_dir.is_dir():
@@ -239,7 +238,7 @@ class MigrationApp:
         title: str = "migration",
         schema: str | None = None,
         migrations: Sequence[Migration] | None = None,
-        migrations_dir: Path | str | None = None,
+        migrations_dir: Path | None = None,
         from_empty: bool = False,
         online: bool | None = None,
         renames: Sequence[str] = (),
@@ -342,7 +341,7 @@ class MigrationApp:
         *,
         schema: str | None = None,
         migrations: Sequence[Migration] | None = None,
-        migrations_dir: Path | str | None = None,
+        migrations_dir: Path | None = None,
         target_version: str | None = None,
         policy: MigrationPolicy | None = None,
     ) -> list[MigrationRecord]:
@@ -367,7 +366,7 @@ class MigrationApp:
         *,
         schema: str | None = None,
         migrations: Sequence[Migration] | None = None,
-        migrations_dir: Path | str | None = None,
+        migrations_dir: Path | None = None,
         to: str | None = None,
         target_version: str | None = None,
         policy: MigrationPolicy | None = None,

@@ -10,7 +10,7 @@ from dataclasses import dataclass, is_dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Protocol, overload, runtime_checkable
 from uuid import UUID
 
 from pgdorm.migrate._catalog import HistoryDivergenceError, to_json_value
@@ -288,30 +288,66 @@ def _discover_from_package(pkg_name: str) -> list[DiscoveredMigrationFile]:
     return found
 
 
+@overload
+def discover_migration_files(directory: Path) -> tuple[DiscoveredMigrationFile, ...]: ...
+
+
+@overload
+def discover_migration_files(*, package: str) -> tuple[DiscoveredMigrationFile, ...]: ...
+
+
 def discover_migration_files(
-    directory: Path | str,
+    directory: Path | None = None,
+    *,
+    package: str | None = None,
 ) -> tuple[DiscoveredMigrationFile, ...]:
-    """Discover all `Migration` objects from a directory path or Python package name."""
-    root = Path(directory)
-    if root.is_dir():
-        found: list[DiscoveredMigrationFile] = []
-        for path in sorted(root.glob("*.py")):
+    """Discover all `Migration` objects from a directory `Path` or Python `package=` name."""
+    if (directory is None) == (package is None):
+        raise ValueError("Specify exactly one of directory (Path) or package= (str)")
+    if package is not None:
+        found = _discover_from_package(package)
+    else:
+        assert directory is not None
+        if not isinstance(directory, Path):
+            raise TypeError(
+                f"directory must be a pathlib.Path (or pass package=...), "
+                f"got {type(directory).__name__}"
+            )
+        if not directory.is_dir():
+            raise ValueError(f"Migrations directory does not exist: {directory}")
+        found = []
+        for path in sorted(directory.glob("*.py")):
             if path.name.startswith("_"):
                 continue
             found.extend(_load_migrations_from_file(path))
-    elif isinstance(directory, str) and "/" not in directory and "\\" not in directory:
-        found = _discover_from_package(directory)
-    else:
-        raise ValueError(f"Migrations directory does not exist: {root}")
     found.sort(key=lambda item: (item.migration.version, item.path.name, item.var_name))
     return tuple(found)
 
 
+@overload
+def discover_migrations(directory: Path, *, verify_chain: bool = True) -> tuple[Migration, ...]: ...
+
+
+@overload
+def discover_migrations(*, package: str, verify_chain: bool = True) -> tuple[Migration, ...]: ...
+
+
 def discover_migrations(
-    directory: Path | str, *, verify_chain: bool = True
+    directory: Path | None = None,
+    *,
+    package: str | None = None,
+    verify_chain: bool = True,
 ) -> tuple[Migration, ...]:
-    """Load and verify all `Migration` definitions from `directory` in version order."""
-    migs = tuple(item.migration for item in discover_migration_files(directory))
+    """Load and verify all `Migration` definitions from `directory` or `package=`."""
+    if package is not None:
+        if directory is not None:
+            raise ValueError("Specify exactly one of directory (Path) or package= (str)")
+        discovered = discover_migration_files(package=package)
+    elif directory is not None:
+        discovered = discover_migration_files(directory)
+    else:
+        raise ValueError("Specify exactly one of directory (Path) or package= (str)")
+    migs = tuple(item.migration for item in discovered)
     if verify_chain:
         verify_migration_chain(migs)
     return migs

@@ -150,7 +150,7 @@ async def _print_upgrade_dry_run(
     common: CommonOptions,
     prim: str,
     base_pol: MigrationPolicy,
-    mig_dir: str | None,
+    mig_dir: Path | None,
 ) -> int:
     dry = await app.plan_upgrade(
         pool,
@@ -187,7 +187,7 @@ async def handle_upgrade(
         and app.migrations_dir is None
         and await asyncio.to_thread(Path("migrations").is_dir)
     ):
-        mig_dir = "migrations"
+        mig_dir = Path("migrations")
     if cmd.dry_run:
         return await _print_upgrade_dry_run(cmd, app, pool, common, prim, base_pol, mig_dir)
     applied = await app.upgrade(
@@ -277,9 +277,7 @@ async def _handle_render_online(
             )
     rendered = render_python_migration(plan, var_name=cmd.var_name)
     if cmd.out_dir:
-        out_file = await asyncio.to_thread(
-            write_migration_file, Path(cmd.out_dir), plan.slug, rendered
-        )
+        out_file = await asyncio.to_thread(write_migration_file, cmd.out_dir, plan.slug, rendered)
         emit(f"Wrote {out_file}")
     else:
         emit(rendered, end="")
@@ -483,7 +481,7 @@ async def _handle_adopt(
     if has_al == has_dj:
         raise MigrationError("Specify exactly one of --from-alembic or --from-django")
     source = "alembic" if has_al else "django"
-    ver_dir = cmd.from_alembic if isinstance(cmd.from_alembic, str) else None
+    ver_dir = cmd.from_alembic if isinstance(cmd.from_alembic, Path) else None
     opts = AdoptOptions(
         versions_dir=ver_dir,
         version_table=cmd.version_table,

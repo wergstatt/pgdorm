@@ -12,7 +12,7 @@ from pgdorm.enums import SqlBranchKind
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SqlCallsite:
-    file: str
+    file: Path
     line: int
     function: str
     is_definition: bool = False
@@ -91,18 +91,18 @@ class SqlBranchDelta:
 
 class _ReportExportProto(Protocol):
     def to_json(self) -> str: ...
-    def to_lcov(self, *, base_dir: Path | str | None = None) -> str: ...
+    def to_lcov(self, *, base_dir: Path | None = None) -> str: ...
     def to_cobertura(
-        self, *, base_dir: Path | str | None = None, timestamp: int | None = None
+        self, *, base_dir: Path | None = None, timestamp: int | None = None
     ) -> str: ...
-    def to_codequality(self, *, base_dir: Path | str | None = None) -> str: ...
-    def to_probes_sql(self, *, base_dir: Path | str | None = None) -> str: ...
-    def to_manifest(self, *, base_dir: Path | str | None = None) -> str: ...
+    def to_codequality(self, *, base_dir: Path | None = None) -> str: ...
+    def to_probes_sql(self, *, base_dir: Path | None = None) -> str: ...
+    def to_manifest(self, *, base_dir: Path | None = None) -> str: ...
 
 
-def _resolve_base_dir(base_dir: Path | str | None, root: str | None) -> Path:
+def _resolve_base_dir(base_dir: Path | None, root: str | None) -> Path:
     if base_dir is not None:
-        return Path(base_dir).resolve()
+        return base_dir.resolve()
     if root is not None:
         candidate = Path(root)
         if candidate.exists():
@@ -110,16 +110,16 @@ def _resolve_base_dir(base_dir: Path | str | None, root: str | None) -> Path:
     return Path.cwd().resolve()
 
 
-def _normalize_path_posix(raw_file: str, base_dir: Path) -> str:
-    if "\\" in raw_file and not Path(raw_file).is_absolute():
-        return PurePosixPath(raw_file.replace("\\", "/")).as_posix()
-    p = Path(raw_file)
-    if not p.is_absolute():
-        return PurePosixPath(raw_file.replace("\\", "/")).as_posix()
+def _normalize_path_posix(raw_file: Path, base_dir: Path) -> str:
+    raw_str = str(raw_file)
+    if "\\" in raw_str and not raw_file.is_absolute():
+        return PurePosixPath(raw_str.replace("\\", "/")).as_posix()
+    if not raw_file.is_absolute():
+        return PurePosixPath(raw_str.replace("\\", "/")).as_posix()
     try:
-        rel = p.resolve().relative_to(base_dir)
+        rel = raw_file.resolve().relative_to(base_dir)
     except ValueError:
-        return p.resolve().as_posix()
+        return raw_file.resolve().as_posix()
     return rel.as_posix()
 
 
@@ -165,7 +165,7 @@ class SqlCoverageDiff:
             self.regressed or self.new_unprobeable or self.new_probe_errors or self.delta_pct < 0.0
         )
 
-    def format_term(self, *, base_dir: Path | str | None = None) -> str:
+    def format_term(self, *, base_dir: Path | None = None) -> str:
         resolved = _resolve_base_dir(base_dir, self.root)
         lines = [
             f"SQL Coverage Diff: {self.baseline_pct:.1f}% -> {self.current_pct:.1f}% "
@@ -340,13 +340,13 @@ def _validate_threshold(min_pct: float) -> None:
 
 
 def _canonicalize_callsites(callsites: Iterable[SqlCallsite]) -> tuple[SqlCallsite, ...]:
-    merged: dict[tuple[str, int, str], bool] = {}
+    merged: dict[tuple[Path, int, str], bool] = {}
     for cs in callsites:
         key = (cs.file, cs.line, cs.function)
         merged[key] = merged.get(key, False) or cs.is_definition
     ordered = sorted(
         merged.items(),
-        key=lambda item: (not item[1], item[0][0], item[0][1], item[0][2]),
+        key=lambda item: (not item[1], str(item[0][0]), item[0][1], item[0][2]),
     )
     return tuple(
         SqlCallsite(file=k[0], line=k[1], function=k[2], is_definition=is_def)

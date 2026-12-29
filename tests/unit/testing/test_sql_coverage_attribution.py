@@ -62,8 +62,8 @@ def test_sources_resolution_symlinks_sibling_prefix_and_missing_modules(tmp_path
     link_app = tmp_path / "linked_app"
     link_app.symlink_to(real_app)
 
-    cs_real = SqlCallsite(file=str(real_q), line=1, function="q")
-    cs_sibling = SqlCallsite(file=str(sibling_q), line=1, function="q")
+    cs_real = SqlCallsite(file=real_q, line=1, function="q")
+    cs_sibling = SqlCallsite(file=sibling_q, line=1, function="q")
     rec_link = SqlCoverageRecorder(SqlCoverageConfig(sources=(str(link_app),)))
     assert rec_link._match_callsites(cs_real, None) == (cs_real,)
     assert rec_link._match_callsites(cs_sibling, None) is None
@@ -90,20 +90,16 @@ def test_relative_source_path_respects_cwd_change(
         m.chdir(tmp_path / "run1")
         rec1 = SqlCoverageRecorder(SqlCoverageConfig(sources=("rel_cov_app",)))
         assert (
-            rec1._match_callsites(SqlCallsite(file=str(qs[0]), line=1, function="f"), None)
-            is not None
+            rec1._match_callsites(SqlCallsite(file=qs[0], line=1, function="f"), None) is not None
         )
 
     with monkeypatch.context() as m:
         m.chdir(tmp_path / "run2")
         rec2 = SqlCoverageRecorder(SqlCoverageConfig(sources=("rel_cov_app",)))
         assert (
-            rec2._match_callsites(SqlCallsite(file=str(qs[1]), line=1, function="f"), None)
-            is not None
+            rec2._match_callsites(SqlCallsite(file=qs[1], line=1, function="f"), None) is not None
         )
-        assert (
-            rec2._match_callsites(SqlCallsite(file=str(qs[0]), line=1, function="f"), None) is None
-        )
+        assert rec2._match_callsites(SqlCallsite(file=qs[0], line=1, function="f"), None) is None
 
 
 @pytest.mark.parametrize(

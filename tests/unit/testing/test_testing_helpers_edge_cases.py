@@ -446,14 +446,14 @@ async def test_fixtures_reset_and_rls_cov_edge_cases(monkeypatch: pytest.MonkeyP
     # _rls_cov helpers: 2-tuple, 3-tuple, invalid tuple, empty roles, missing allowed
     cls_2 = SimpleNamespace(__name__="T2", __pg_meta__=TableInfo(source_location=("app.py", 12)))
     assert _table_callsite(cls_2) == (
-        SqlCallsite(file="app.py", line=12, function="T2", is_definition=True),
+        SqlCallsite(file=Path("app.py"), line=12, function="T2", is_definition=True),
     )
     cls_3 = SimpleNamespace(
         __name__="T3",
         __pg_meta__=TableInfo(source_location=("app.py", 15, "cls_fn")),  # ty: ignore[invalid-argument-type]
     )
     assert _table_callsite(cls_3) == (
-        SqlCallsite(file="app.py", line=15, function="cls_fn", is_definition=True),
+        SqlCallsite(file=Path("app.py"), line=15, function="cls_fn", is_definition=True),
     )
     cls_bad = SimpleNamespace(
         __name__="TB",

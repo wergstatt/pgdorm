@@ -631,9 +631,80 @@ def count_ast_object_params(pkg_root: Path) -> int:
     return sum(_count_file_ast_object_params(p) for p in sorted(pkg_root.rglob("*.py")))
 
 
+_PATH_STR_SCAN_PREFIXES: tuple[str, ...] = ("python/", "tools/", "bench/")
+
+
+def _flatten_union_members(expr: ast.expr) -> list[ast.expr]:
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.BitOr):
+        return [*_flatten_union_members(expr.left), *_flatten_union_members(expr.right)]
+    if isinstance(expr, ast.Subscript) and _base_expr_name(expr.value) == "Union":
+        elts = expr.slice.elts if isinstance(expr.slice, ast.Tuple) else [expr.slice]
+        members: list[ast.expr] = []
+        for elt in elts:
+            members.extend(_flatten_union_members(elt))
+        return members
+    return [expr]
+
+
+def _is_path_or_str_union(expr: ast.expr) -> bool:
+    if not (
+        (isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.BitOr))
+        or (isinstance(expr, ast.Subscript) and _base_expr_name(expr.value) == "Union")
+    ):
+        return False
+    members = _flatten_union_members(expr)
+    names = {
+        m.id if isinstance(m, ast.Name) else (m.attr if isinstance(m, ast.Attribute) else None)
+        for m in members
+    }
+    return "Path" in names and "str" in names
+
+
+def _check_ann_path_str(
+    ann: ast.expr | None, rel: str, seen_lines: set[int], out: list[LintIssue]
+) -> None:
+    if ann is None:
+        return
+    stack: list[ast.AST] = [ann]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.expr) and _is_path_or_str_union(node):
+            if node.lineno not in seen_lines:
+                seen_lines.add(node.lineno)
+                out.append(
+                    LintIssue(
+                        rule="no-path-str-union",
+                        path=rel,
+                        line=node.lineno,
+                        message=(
+                            "annotation combines `Path` and `str`; convert strings to `Path` "
+                            "once at the package boundary and accept `Path` only internally"
+                        ),
+                    )
+                )
+            continue
+        stack.extend(ast.iter_child_nodes(node))
+
+
+def check_no_path_str_union(tree: ast.Module, rel: str, out: list[LintIssue]) -> None:
+    """Reject any annotation union combining `Path` and `str` in `python/`, `tools/`, `bench/`."""
+    if not rel.startswith(_PATH_STR_SCAN_PREFIXES):
+        return
+    seen_lines: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for ann in _fn_annotations(node):
+                _check_ann_path_str(ann, rel, seen_lines, out)
+        elif isinstance(node, ast.AnnAssign):
+            _check_ann_path_str(node.annotation, rel, seen_lines, out)
+        elif isinstance(node, ast.TypeAlias):
+            _check_ann_path_str(node.value, rel, seen_lines, out)
+
+
 __all__ = [
     "TY_IGNORE_BOUNDARY_THRESHOLD",
     "check_getattr_never_return",
+    "check_no_path_str_union",
     "check_ty_ignore_comments",
     "collect_public_object_hits",
     "count_ast_object_params",

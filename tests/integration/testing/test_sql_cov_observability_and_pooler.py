@@ -464,7 +464,7 @@ async def test_iterate_keyed_and_try_advisory_xact_lock_attribution(pg_db: TestD
     assert all("DELETE FROM" not in q.sql and "count(*)" not in q.sql for q in report.queries)
     for q in report.queries:
         assert q.callsites
-        assert all("_keyed.py" not in cs.file for cs in q.callsites)
+        assert all("_keyed.py" not in cs.file.as_posix() for cs in q.callsites)
         assert all(
             cs.function == "test_iterate_keyed_and_try_advisory_xact_lock_attribution"
             for cs in q.callsites

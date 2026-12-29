@@ -150,7 +150,7 @@ class SqlCoverageConfig:
     sources: Sequence[str] = ()
     include_internal: bool = False
     capture_probe_sql: bool = False
-    root: Path | str | None = None
+    root: Path | None = None
     strict: bool = False
     include_unexecuted_prepared: bool = False
     exact_counts: bool = False
@@ -303,22 +303,21 @@ def _path_in_root(file_path: Path, root: Path, is_dir: bool) -> bool:
     return True
 
 
-def _matches_omit(file_str: str, omit: tuple[str, ...], root_path: Path | None) -> bool:
+def _matches_omit(file_path: Path, omit: tuple[str, ...], root_path: Path | None) -> bool:
     if not omit:
         return False
-    p = Path(file_str)
-    posix_full = p.as_posix()
+    posix_full = file_path.as_posix()
     rel_posix = posix_full
-    if root_path is not None and p.is_absolute():
+    if root_path is not None and file_path.is_absolute():
         try:
-            rel_posix = p.resolve().relative_to(root_path).as_posix()
+            rel_posix = file_path.resolve().relative_to(root_path).as_posix()
         except ValueError:
-            rel_posix = p.resolve().as_posix()
+            rel_posix = file_path.resolve().as_posix()
     for pat in omit:
         if (
             fnmatch.fnmatch(rel_posix, pat)
             or fnmatch.fnmatch(posix_full, pat)
-            or fnmatch.fnmatch(p.name, pat)
+            or fnmatch.fnmatch(file_path.name, pat)
         ):
             return True
     return False

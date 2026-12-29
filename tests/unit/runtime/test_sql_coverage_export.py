@@ -27,17 +27,17 @@ def test_recorder_lifecycle_and_sources_filtering(tmp_path: Path) -> None:
     app_file = (app_dir / "orders.py").resolve()
     app_file.write_text("# app\n", encoding="utf-8")
     pkg = Path(pgd.__file__).resolve().parent
-    cs_app = SqlCallsite(file=str(app_file), line=12, function="list_orders")
+    cs_app = SqlCallsite(file=app_file, line=12, function="list_orders")
     cs_test = SqlCallsite(
-        file=str((tmp_path / "tests" / "test_orders.py").resolve()), line=20, function="test_list"
+        file=(tmp_path / "tests" / "test_orders.py").resolve(), line=20, function="test_list"
     )
     cs_migrate = SqlCallsite(
-        file=str((pkg / "migrate/_catalog/_from_pg.py").resolve()), line=50, function="introspect"
+        file=(pkg / "migrate/_catalog/_from_pg.py").resolve(), line=50, function="introspect"
     )
     cs_doctor = SqlCallsite(
-        file=str((pkg / "runtime/_doctor.py").resolve()), line=147, function="doctor"
+        file=(pkg / "runtime/_doctor.py").resolve(), line=147, function="doctor"
     )
-    cs_enums = SqlCallsite(file=str((pkg / "enums.py").resolve()), line=1, function="x")
+    cs_enums = SqlCallsite(file=(pkg / "enums.py").resolve(), line=1, function="x")
 
     cases = [
         (
@@ -121,9 +121,9 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(tmp_
         make_branch(8, kind=SqlBranchKind.JOIN_PREDICATE, outcome="true", decision_id=3),
         make_branch(9, kind=SqlBranchKind.JOIN_PREDICATE, outcome="false", decision_id=3),
     )
-    cs_def = SqlCallsite(file=str(app_file), line=42, function="list_orders", is_definition=True)
-    cs_caller_a = SqlCallsite(file=str(root_dir / "a_test.py"), line=9, function="test_a")
-    cs_caller_same = SqlCallsite(file=str(app_file), line=42, function="list_orders")
+    cs_def = SqlCallsite(file=app_file, line=42, function="list_orders", is_definition=True)
+    cs_caller_a = SqlCallsite(file=root_dir / "a_test.py", line=9, function="test_a")
+    cs_caller_same = SqlCallsite(file=app_file, line=42, function="list_orders")
     pair_br = (make_branch(0, outcome="true"), make_branch(1, outcome="false"))
 
     q1_a = make_query(
@@ -155,7 +155,7 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(tmp_
     q3_root_unexec = make_query(
         "ccc3333333333333",
         "SELECT 3",
-        callsites=(SqlCallsite(file="top.py", line=7, function="run_top"),),
+        callsites=(SqlCallsite(file=Path("top.py"), line=7, function="run_top"),),
         branches=(
             make_branch(0, outcome="true", sql_fragment="x < 10 & y > 0", description="x < 10"),
             make_branch(
@@ -167,7 +167,7 @@ def test_deterministic_xdist_merge_and_exporters_lcov_cobertura_codequality(tmp_
     q4_full = make_query(
         "ddd4444444444444",
         "SELECT 4",
-        callsites=(SqlCallsite(file=r"app\sub\orders.py", line=80, function="count_orders"),),
+        callsites=(SqlCallsite(file=Path(r"app\sub\orders.py"), line=80, function="count_orders"),),
         branches=pair_br,
         hit_mask=0b11,
         hit_counts=(4, 2),

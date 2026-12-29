@@ -327,13 +327,13 @@ def test_cli_typer_help_validation_and_secret_safety() -> None:
     assert rc_eq == 0
     assert parsed_eq is not None
     assert isinstance(parsed_eq.cmd, cli_types.AdoptCmd)
-    assert parsed_eq.cmd.from_alembic == "alembic/versions"
+    assert parsed_eq.cmd.from_alembic == Path("alembic/versions")
 
     parsed_sp, rc_sp = typer_mod.parse_with_typer(["adopt", "--from-alembic", "alembic/v2"])
     assert rc_sp == 0
     assert parsed_sp is not None
     assert isinstance(parsed_sp.cmd, cli_types.AdoptCmd)
-    assert parsed_sp.cmd.from_alembic == "alembic/v2"
+    assert parsed_sp.cmd.from_alembic == Path("alembic/v2")
 
     parsed_bare, rc_bare = typer_mod.parse_with_typer(["adopt", "--from-alembic", "--from-django"])
     assert rc_bare == 0

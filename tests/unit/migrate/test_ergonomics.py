@@ -29,7 +29,7 @@ def test_discover_migrations_orders_and_validates(
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))
-    found = pgdm.discover_migrations("migs_ok")
+    found = pgdm.discover_migrations(package="migs_ok")
     assert [m.version for m in found] == ["20260101_000000_a", "20260102_000000_b"]
 
 
@@ -48,9 +48,19 @@ def test_discover_migrations_rejects_non_package_and_duplicates(
         )
     monkeypatch.syspath_prepend(str(tmp_path))
     with pytest.raises(ValueError, match="not a package"):
-        pgdm.discover_migrations("not_a_pkg")
+        pgdm.discover_migrations(package="not_a_pkg")
     with pytest.raises(pgdm.HistoryDivergenceError, match="Duplicate migration version"):
-        pgdm.discover_migrations("migs_dup")
+        pgdm.discover_migrations(package="migs_dup")
+    with pytest.raises(ValueError, match="exactly one of directory"):
+        pgdm.discover_migrations()  # ty: ignore[no-matching-overload]
+    with pytest.raises(ValueError, match="exactly one of directory"):
+        pgdm.discover_migrations(tmp_path, package="migs_ok")  # ty: ignore[no-matching-overload]
+    with pytest.raises(TypeError, match=r"pathlib\.Path"):
+        pgdm.discover_migrations("migs_ok")  # ty: ignore[invalid-argument-type]
+    from pgdorm.migrate._plan import discover_migration_files
+
+    with pytest.raises(ValueError, match="exactly one of directory"):
+        discover_migration_files()  # ty: ignore[no-matching-overload]
 
 
 async def test_cli_init_new_and_version_flag(

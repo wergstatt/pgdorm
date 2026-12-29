@@ -116,9 +116,9 @@ def test_sql_query_coverage_metrics_and_large_bitmask() -> None:
 def test_report_merge_term_json_and_assertions(tmp_path: Path) -> None:
     b0, b1 = make_branch(0, outcome="true"), make_branch(1, outcome="false")
     cs_rel = SqlCallsite(
-        file=str((Path.cwd() / "tests" / "sample_app.py").resolve()), line=42, function="list_rooms"
+        file=(Path.cwd() / "tests" / "sample_app.py").resolve(), line=42, function="list_rooms"
     )
-    cs_abs = SqlCallsite(file="/external/app/orders.py", line=10, function="load_orders")
+    cs_abs = SqlCallsite(file=Path("/external/app/orders.py"), line=10, function="load_orders")
 
     q_part1 = make_query(
         "1111111111111111",
@@ -208,7 +208,7 @@ def test_report_merge_term_json_and_assertions(tmp_path: Path) -> None:
 
 def test_fail_closed_ack_merge_stale_acks_and_json_compat() -> None:
     sql_cov_mod = importlib.import_module("pgdorm.runtime._sql_cov._recorder")
-    cs = SqlCallsite(file="app/jobs.py", line=12, function="claim_job")
+    cs = SqlCallsite(file=Path("app/jobs.py"), line=12, function="claim_job")
     r_none = SqlCoverageReport(
         queries=(
             make_query(

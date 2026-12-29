@@ -128,7 +128,7 @@ def test_collect_categories_prunes_skipped_dirs(
     real_walk = os.walk
 
     def _recording_walk(
-        top: Path | str,
+        top: Path,
     ) -> Iterator[tuple[str, list[str], list[str]]]:
         for dirpath, dirnames, filenames in real_walk(top):
             visited_dirs.append(Path(dirpath))

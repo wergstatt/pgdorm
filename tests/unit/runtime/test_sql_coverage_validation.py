@@ -165,7 +165,7 @@ def test_assert_sql_cov_and_report_fail_on_probe_errors_by_default(tmp_path: Pat
     err_q = make_query(
         "e1e2e3e4e5e6e7e8",
         op_tag="probe.err",
-        callsites=(SqlCallsite(file="app/q.py", line=10, function="run"),),
+        callsites=(SqlCallsite(file=Path("app/q.py"), line=10, function="run"),),
         branches=(make_branch(0),),
         hit_mask=0b1,
         probe_errors=("division by zero",),

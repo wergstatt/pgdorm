@@ -22,7 +22,7 @@ class RenderCtx(Protocol):
     def text(self) -> str: ...
 
     def link_page(self, page: Page) -> str: ...
-    def link_repo(self, repo_path: str | Path) -> str: ...
+    def link_repo(self, repo_path: Path) -> str: ...
 
 
 def reading_minutes(text: str) -> int:
@@ -54,7 +54,7 @@ def render_hero(ctx: RenderCtx, region: Region) -> str:
     lines = [head, "", chips]
     if page.example:
         path = find_example_by_slug(page.example)
-        href = ctx.link_repo(path.relative_to(REPO_ROOT).as_posix())
+        href = ctx.link_repo(path.relative_to(REPO_ROOT))
         lines += ["", f"▶ Run it yourself: [`examples/{path.name}`]({href})"]
     return "\n".join(lines)
 

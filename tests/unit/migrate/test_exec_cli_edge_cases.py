@@ -284,7 +284,7 @@ async def test_cli_app_online_and_status_edge_branches(
     try:
         assert (
             await cli_app._handle_squash(
-                cli_types.SquashCmd(through=m2.version, migrations_dir=str(mig_dir)),
+                cli_types.SquashCmd(through=m2.version, migrations_dir=mig_dir),
                 cli_types.CommonOptions(app="tmp_squash_app_mod:APP", schema="core"),
                 {},
             )

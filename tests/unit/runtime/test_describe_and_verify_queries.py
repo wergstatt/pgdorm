@@ -220,7 +220,9 @@ async def test_query_manifest_export_load_report_and_cli_sql_cov_export(
                 shape_hash="abc123",
                 sql="SELECT g.guest_id FROM desk.guest AS g WHERE g.guest_id = $1",
                 op_tag="get_guest",
-                callsites=(SqlCallsite(file="app/queries.py", line=12, function="get_guest"),),
+                callsites=(
+                    SqlCallsite(file=Path("app/queries.py"), line=12, function="get_guest"),
+                ),
                 executions=3,
             ),
         )

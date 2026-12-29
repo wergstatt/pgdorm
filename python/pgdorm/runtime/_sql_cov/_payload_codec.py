@@ -1,6 +1,7 @@
 """Payload JSON schema validation and serialization for SQL AST branch coverage."""
 
 from collections.abc import Mapping
+from pathlib import Path
 
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import JsonValue
@@ -62,7 +63,7 @@ def _parse_callsites(raw: object) -> tuple[SqlCallsite, ...]:
             raise TypeError("Expected bool for 'is_definition'.")
         out.append(
             SqlCallsite(
-                file=_require_str(item, "file"),
+                file=Path(_require_str(item, "file")),
                 line=_require_nonneg_int(item, "line"),
                 function=_require_str(item, "function"),
                 is_definition=is_def,
@@ -180,7 +181,7 @@ def _query_to_dict(q: SqlQueryCoverage) -> dict[str, JsonValue]:
         "op_tag": q.op_tag,
         "callsites": [
             {
-                "file": cs.file,
+                "file": str(cs.file),
                 "line": cs.line,
                 "function": cs.function,
                 "is_definition": cs.is_definition,

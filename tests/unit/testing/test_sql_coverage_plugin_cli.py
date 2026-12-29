@@ -204,14 +204,12 @@ def test_sql_cov_omit_globs_and_validation(tmp_path: Path) -> None:
         SqlCoverageConfig(root=tmp_path, omit=("app/generated/**", "**/migrations/*.py"))
     )
     assert not rec._matches_callsite(
-        SqlCallsite(file=str(app_dir / "generated/queries.py"), line=10, function="fn")
+        SqlCallsite(file=app_dir / "generated/queries.py", line=10, function="fn")
     )
     assert not rec._matches_callsite(
-        SqlCallsite(file=str(app_dir / "migrations/v1.py"), line=10, function="fn")
+        SqlCallsite(file=app_dir / "migrations/v1.py", line=10, function="fn")
     )
-    assert rec._matches_callsite(
-        SqlCallsite(file=str(app_dir / "service.py"), line=10, function="fn")
-    )
+    assert rec._matches_callsite(SqlCallsite(file=app_dir / "service.py", line=10, function="fn"))
 
 
 def test_sql_cov_fixture_dedup_inheritance_and_marker_overrides(

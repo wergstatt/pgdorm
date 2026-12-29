@@ -59,8 +59,8 @@ def test_sql_cov_config_and_source_helpers(tmp_path: Path) -> None:
     spec_mod = importlib.machinery.ModuleSpec("fake_mod", None, origin=str(tmp_path / "missing.py"))
     assert _cov_mod._spec_to_root(spec_pkg) is None
     assert _cov_mod._spec_to_root(spec_mod) is None
-    assert _cov_mod._matches_omit("/outside/other.py", ("*other.py",), tmp_path) is True
-    assert _cov_mod._matches_omit("relative/file.py", ("relative/*",), tmp_path) is True
+    assert _cov_mod._matches_omit(Path("/outside/other.py"), ("*other.py",), tmp_path) is True
+    assert _cov_mod._matches_omit(Path("relative/file.py"), ("relative/*",), tmp_path) is True
 
     tbl_obj = type("DummyTbl", (), {})
     assert (
@@ -242,13 +242,11 @@ def test_recorder_and_callsite_fallback_branches(monkeypatch: pytest.MonkeyPatch
     _cov_mod._SCOPED_RECORDERS.set(())
     rec.__exit__(None, None, None)
 
-    cs = SqlCallsite(file=str(Path.cwd() / "app.py"), line=10, function="f")
+    cs = SqlCallsite(file=Path.cwd() / "app.py", line=10, function="f")
     assert _rec_mod._relativize_callsite(cs, None) is cs
-    assert _rec_mod._relativize_callsite(cs, Path.cwd()).file == "app.py"
+    assert _rec_mod._relativize_callsite(cs, Path.cwd()).file == Path("app.py")
 
-    def_cs = SqlCallsite(
-        file=str(Path(__file__).resolve()), line=42, function="fn", is_definition=True
-    )
+    def_cs = SqlCallsite(file=Path(__file__).resolve(), line=42, function="fn", is_definition=True)
     pend = _cov_mod._PendingProbe(
         probe=None,
         shape_hash="sh_prep",

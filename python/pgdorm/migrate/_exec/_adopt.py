@@ -49,7 +49,7 @@ async def _read_legacy_rows(
     schema: str,
     ver_table: str,
     source: str,
-    versions_dir: str | None,
+    versions_dir: Path | None,
 ) -> list[tuple[str, str | None, str, str, datetime | None]]:
     if source == "alembic":
         cls_name = "".join(part.capitalize() for part in ver_table.split("_")) or "AlembicVersion"
@@ -204,7 +204,7 @@ async def adopt_schema(
         )
         out_file = await asyncio.to_thread(
             _write_text_file,
-            Path(opts.out_dir),
+            opts.out_dir,
             f"{init_plan.slug}.py",
             render_python_migration(init_plan),
         )

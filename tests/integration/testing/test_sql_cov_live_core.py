@@ -145,7 +145,7 @@ async def test_sql_coverage_live_sources_filter(dorm_db: TestDB) -> None:
         await pgd.doctor(dorm_db)
     report = cov.report()
     assert report.probe_error_queries == ()
-    assert all("tests/" not in cs.file for q in report.queries for cs in q.callsites)
+    assert all("tests/" not in cs.file.as_posix() for q in report.queries for cs in q.callsites)
 
 
 @pytest.mark.pool_mode("direct")

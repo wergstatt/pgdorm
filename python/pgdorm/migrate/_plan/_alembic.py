@@ -80,13 +80,12 @@ def _extract_assignments(tree: ast.Module) -> dict[str, ast.expr]:
     return vals
 
 
-def parse_alembic_versions_dir(versions_dir: Path | str) -> dict[str, AlembicRevision]:
+def parse_alembic_versions_dir(versions_dir: Path) -> dict[str, AlembicRevision]:
     """Parse an Alembic `versions/` directory via Python AST without importing user code."""
-    root = Path(versions_dir)
-    if not root.is_dir():
-        raise MigrationError(f"Alembic versions directory does not exist: {root}")
+    if not versions_dir.is_dir():
+        raise MigrationError(f"Alembic versions directory does not exist: {versions_dir}")
     revs: dict[str, AlembicRevision] = {}
-    for path in sorted(root.glob("*.py")):
+    for path in sorted(versions_dir.glob("*.py")):
         if path.name.startswith("__"):
             continue
         try:

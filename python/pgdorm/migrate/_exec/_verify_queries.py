@@ -156,7 +156,7 @@ def _entries_from_mapping(payload: Mapping[str, JsonValue]) -> tuple[QueryManife
     return tuple(_parse_manifest_item(item, i) for i, item in enumerate(raw_queries))
 
 
-type ManifestSource = Path | str | Mapping[str, JsonValue] | SqlCoverageReport
+type ManifestSource = Path | Mapping[str, JsonValue] | SqlCoverageReport
 
 
 def load_query_manifest(
@@ -167,18 +167,17 @@ def load_query_manifest(
         return _entries_from_report(source), None
     if isinstance(source, Mapping):
         return _entries_from_mapping(source), None
-    path = Path(source)
     try:
-        raw_text = path.read_text(encoding="utf-8")
+        raw_text = source.read_text(encoding="utf-8")
     except OSError as exc:
-        raise MigrationError(f"Failed to read query manifest '{path}': {exc}") from exc
+        raise MigrationError(f"Failed to read query manifest '{source}': {exc}") from exc
     try:
         parsed = json.loads(raw_text)
     except json.JSONDecodeError as exc:
-        raise MigrationError(f"Invalid JSON in query manifest '{path}': {exc}") from exc
+        raise MigrationError(f"Invalid JSON in query manifest '{source}': {exc}") from exc
     if not isinstance(parsed, Mapping):
-        raise MigrationError(f"Query manifest '{path}' must contain a JSON object.")
-    return _entries_from_mapping(parsed), str(path)
+        raise MigrationError(f"Query manifest '{source}' must contain a JSON object.")
+    return _entries_from_mapping(parsed), str(source)
 
 
 async def verify_queries_against_pool(

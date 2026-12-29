@@ -1,6 +1,7 @@
 """Typed CLI option and subcommand dataclasses for `pgdorm.migrate._cli`."""
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -9,7 +10,7 @@ class CommonOptions:
 
     app: str | None = None
     dsn: str | None = None
-    config: str = "pyproject.toml"
+    config: Path = Path("pyproject.toml")
     schema: str | None = None
     schemas: tuple[str, ...] = ()
     pool_mode: str | None = None
@@ -21,7 +22,7 @@ class CommonOptions:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class InitCmd:
     package: str = "app"
-    project_dir: str = "."
+    project_dir: Path = Path()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -64,26 +65,26 @@ class BaselineCmd:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AdoptCmd:
-    from_alembic: str | bool = False
+    from_alembic: Path | bool = False
     from_django: bool = False
     version_table: str | None = None
     version_table_schema: str | None = None
     title: str | None = None
     render_initial: bool = False
-    out_dir: str | None = None
+    out_dir: Path | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class NewCmd:
     title: str = "migration"
-    out_dir: str | None = None
+    out_dir: Path | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenderCmd:
     title: str = "migration"
     var_name: str | None = None
-    out_dir: str | None = None
+    out_dir: Path | None = None
     from_empty: bool = False
     offline: bool = False
     online: bool = True
@@ -95,7 +96,7 @@ class RenderCmd:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class UpgradeCmd:
-    migrations_dir: str | None = None
+    migrations_dir: Path | None = None
     target_version: str | None = None
     dry_run: bool = False
     check: bool = False
@@ -113,7 +114,7 @@ class HistoryCmd:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RebaseCmd:
     after: str | None = None
-    migrations_dir: str = "migrations"
+    migrations_dir: Path = Path("migrations")
     versions: tuple[str, ...] = ()
 
 
@@ -121,26 +122,26 @@ class RebaseCmd:
 class SquashCmd:
     through: str
     title: str = "squashed"
-    migrations_dir: str = "migrations"
+    migrations_dir: Path = Path("migrations")
     force: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class VerifyCmd:
-    against: str
+    against: Path
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SqlCovExportCmd:
-    input_path: str
+    input_path: Path
     fmt: str = "manifest"
-    out_path: str | None = None
-    base_dir: str | None = None
+    out_path: Path | None = None
+    base_dir: Path | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SkillsInstallCmd:
-    dirs: tuple[str, ...] = ()
+    dirs: tuple[Path, ...] = ()
     check: bool = False
 
 

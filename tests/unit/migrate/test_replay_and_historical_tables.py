@@ -385,11 +385,12 @@ async def test_offline_incremental_plan_and_cli_render_v1_to_v2(
     # CLI incremental render works automatically offline when --dir has committed migrations!
     app_mod = tmp_path / "offline_evol_app.py"
     app_mod.write_text(
+        "from pathlib import Path\n"
         "import pgdorm as pgd\n"
         "import pgdorm.migrate as pgdm\n"
         "from tests.test_support.dorm import Dormitory, Region, Room\n\n"
         'APP = pgdm.MigrationApp(pgd.Registry(Region, Dormitory, Room), schemas=("core", "ops"), '
-        f'schema="core", migrations_dir={str(mig_dir)!r})\n',
+        f'schema="core", migrations_dir=Path({str(mig_dir)!r}))\n',
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))

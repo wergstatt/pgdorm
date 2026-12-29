@@ -108,6 +108,15 @@ def test_public_object_annotations_stay_within_budget() -> None:
         )
 
 
+def test_forbids_path_str_unions() -> None:
+    """Annotations in `python/`, `tools/`, and `bench/` must not combine `Path` and `str`."""
+    violations = lint_repo_cached().errors_for("no-path-str-union")
+    assert not violations, (
+        "Convert strings to pathlib.Path once at the boundary and accept Path only internally:\n  "
+        + "\n  ".join(violations)
+    )
+
+
 def test_ast_object_params_stay_within_budget() -> None:
     """`stmt`/`query`/`source`/`target` parameters annotated `object` must stay ratcheted."""
     report = lint_repo_cached()

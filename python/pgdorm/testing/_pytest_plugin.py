@@ -365,9 +365,11 @@ def _normalize_marker_sources(raw: object) -> tuple[str, ...]:
     raise pytest.UsageError("@pytest.mark.sql_cov(sources=...) expects a str or sequence of str.")
 
 
-def _normalize_marker_root(raw: object) -> Path | str | None:
-    if raw is None or isinstance(raw, (str, Path)):
+def _normalize_marker_root(raw: object) -> Path | None:
+    if raw is None or isinstance(raw, Path):
         return raw
+    if isinstance(raw, str):
+        return Path(raw)
     raise pytest.UsageError("@pytest.mark.sql_cov(root=...) expects a Path, str, or None.")
 
 

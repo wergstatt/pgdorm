@@ -46,7 +46,9 @@ def test_prepared_query_weak_registry_unexecuted_injection_and_xdist_dedup(
         pass
     assert all(q.op_tag != "prep.dead" for q in cov_off.report().queries)
 
-    def_cs = SqlCallsite(file="app/queries.py", line=15, function="<module>", is_definition=True)
+    def_cs = SqlCallsite(
+        file=Path("app/queries.py"), line=15, function="<module>", is_definition=True
+    )
     pair = (make_branch(0, outcome="true"), make_branch(1, outcome="false"))
     sql_base = "SELECT * FROM guest WHERE peanut_points > $1"
     w0 = SqlCoverageReport(

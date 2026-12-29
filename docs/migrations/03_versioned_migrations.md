@@ -21,7 +21,7 @@
 
 Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you typed Python `pgdm.Migration` modules bundled in a `pgdm.MigrationApp`:
 
-1. plan and render Python migration modules offline from a single `models.py` with `app.plan_offline()` and `pgdm.render_python_migration()` (`pgdorm migration render --offline`), loading directories or packages via `pgdm.discover_migrations(Path | str)`,
+1. plan and render Python migration modules offline from a single `models.py` with `app.plan_offline()` and `pgdm.render_python_migration()` (`pgdorm migration render --offline`), loading directories via `pgdm.discover_migrations(Path)` or packages via `pgdm.discover_migrations(package=...)`,
 2. apply versioned releases with `pgdm.upgrade_schema()` (`pgdorm migration upgrade`, `mode=VERSIONED`),
 3. replay committed migrations offline via `pgdm.replay_migrations_to_snapshot()`, catch accidental drop+recreate renames with `pgdm.detect_potential_renames()`, author explicit `pgdm.RenameColumn(...)` and `pgdm.CreatePolicy(...)` ops, and run typed `pgdm.RunPython` backfills against frozen `pgdm.SnapshotTables` / `pgdm.historical_table()` handles so historical migrations keep running when `models.py` evolves,
 4. verify tamper-proof history via `pgdm.ChecksumMismatchError`, `pgdm.HistoryDivergenceError`, and `pgdm.verify_migration_chain()`.
@@ -236,7 +236,7 @@ async def checksum_and_divergence_guards(pool: pgd.Pool, migrations: list[pgdm.M
 
 ## 5. Discovering & verifying Python migration chains
 
-`pgdorm migration render` writes a pure Python `pgdm.Migration` module with deterministic MD5-UUID checksums. `pgdm.discover_migrations(path_or_package)` loads every `.py` revision in UTC version order, and `pgdm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
+`pgdorm migration render` writes a pure Python `pgdm.Migration` module with deterministic MD5-UUID checksums. `pgdm.discover_migrations(directory)` (or `package=...`) loads every `.py` revision in UTC version order, and `pgdm.verify_migration_chain()` verifies monotonic versions and adjacent snapshot-hash continuity:
 
 <!-- dorm:code mig_versioned_migrations#python_migration_files_and_chain_verification -->
 ```python title="examples/mig_versioned_migrations.py · python_migration_files_and_chain_verification" hl_lines="38"

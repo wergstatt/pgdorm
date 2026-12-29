@@ -91,7 +91,7 @@ def _sample_report(*, hit_mask: int, hit_counts: tuple[int, int]) -> SqlCoverage
         shape_hash="0123456789abcdef",
         sql="SELECT id FROM guest WHERE active = $1",
         op_tag="desk.active_guests",
-        callsites=(SqlCallsite(file="app/queries.py", line=12, function="load_active"),),
+        callsites=(SqlCallsite(file=Path("app/queries.py"), line=12, function="load_active"),),
         branches=branches,
         hit_mask=hit_mask,
         hit_counts=hit_counts,

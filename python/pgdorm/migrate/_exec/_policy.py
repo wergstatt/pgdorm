@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from pgdorm.migrate._catalog import (
     HasSchemaAttr,
@@ -195,14 +196,14 @@ class UpgradeDryRunPlan:
 class AdoptOptions:
     """Options controlling Alembic / Django brownfield schema adoption."""
 
-    versions_dir: str | None = None
+    versions_dir: Path | None = None
     version_table: str | None = None
     version_table_schema: str | None = None
     ignore_tables: frozenset[str] = field(default_factory=frozenset)
     as_of: Migration | str | None = None
     title: str | None = None
     render_initial: bool = False
-    out_dir: str | None = None
+    out_dir: Path | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.ignore_tables, frozenset):

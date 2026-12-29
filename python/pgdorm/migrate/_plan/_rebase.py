@@ -201,7 +201,7 @@ def _select_rebase_targets(
 
 
 def rebase_migration_files(
-    directory: Path | str,
+    directory: Path,
     *,
     after_version: str,
     applied_versions: frozenset[str] = frozenset(),
@@ -329,7 +329,7 @@ def _squash_ops_via_model_diff(
 
 
 def squash_migration_files(
-    directory: Path | str,
+    directory: Path,
     *,
     through: str,
     title: str | None = None,
@@ -341,14 +341,13 @@ def squash_migration_files(
 ) -> SquashResult:
     """Collapse a prefix of migration files through `through` into a single migration file."""
     ctx = model_ctx or model_context
-    root = Path(directory)
-    discovered = discover_migration_files(root)
+    discovered = discover_migration_files(directory)
     _check_duplicate_versions(discovered)
     prefix = [item for item in discovered if item.migration.version <= through]
     _validate_squash_prefix(
         prefix,
         through=through,
-        root=root,
+        root=directory,
         applied_versioned=applied_versioned,
         force=force,
     )
@@ -378,7 +377,7 @@ def squash_migration_files(
         after_snapshot_hash=after_h,
     )
     rendered = render_python_migration(plan)
-    out_path = root / f"{plan.slug}.py"
+    out_path = directory / f"{plan.slug}.py"
     removed_paths = tuple(dict.fromkeys(item.path for item in prefix))
     for old_path in removed_paths:
         old_path.unlink(missing_ok=True)

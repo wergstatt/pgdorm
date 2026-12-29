@@ -1,7 +1,7 @@
 """Immutable `SqlCoverageReport` facade for merging, diffing, asserting, and exporting."""
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -156,7 +156,7 @@ class SqlCoverageReport:
         self,
         *,
         show_missing: bool = True,
-        base_dir: Path | str | None = None,
+        base_dir: Path | None = None,
     ) -> str:
         return render_term(
             self.queries, show_missing=show_missing, base_dir=base_dir, root=self.root
@@ -182,12 +182,9 @@ class SqlCoverageReport:
         return cls.from_payload(data)
 
     @classmethod
-    def merge_json_files(
-        cls, paths: Sequence[Path | str] | Iterable[Path | str]
-    ) -> SqlCoverageReport:
+    def merge_json_files(cls, paths: Iterable[Path]) -> SqlCoverageReport:
         reports: list[SqlCoverageReport] = []
-        for raw_path in paths:
-            p = Path(raw_path)
+        for p in paths:
             try:
                 text = p.read_text(encoding="utf-8")
             except OSError as exc:
@@ -200,26 +197,26 @@ class SqlCoverageReport:
             return cls()
         return reports[0].merge(*reports[1:])
 
-    def to_lcov(self, *, base_dir: Path | str | None = None) -> str:
+    def to_lcov(self, *, base_dir: Path | None = None) -> str:
         return render_lcov(self.queries, base_dir=base_dir, root=self.root)
 
     def to_cobertura(
         self,
         *,
-        base_dir: Path | str | None = None,
+        base_dir: Path | None = None,
         timestamp: int | None = None,
     ) -> str:
         return render_cobertura(
             self.queries, base_dir=base_dir, root=self.root, timestamp=timestamp
         )
 
-    def to_codequality(self, *, base_dir: Path | str | None = None) -> str:
+    def to_codequality(self, *, base_dir: Path | None = None) -> str:
         return render_codequality(self.queries, base_dir=base_dir, root=self.root)
 
-    def to_probes_sql(self, *, base_dir: Path | str | None = None) -> str:
+    def to_probes_sql(self, *, base_dir: Path | None = None) -> str:
         return render_probes_sql(self.queries, base_dir=base_dir, root=self.root)
 
-    def to_manifest(self, *, base_dir: Path | str | None = None) -> str:
+    def to_manifest(self, *, base_dir: Path | None = None) -> str:
         return render_query_manifest(self.queries, base_dir=base_dir, root=self.root)
 
 

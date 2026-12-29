@@ -21,7 +21,7 @@ This creates:
 pyproject.toml              # [tool.pgdorm] app = "dorm.db:APP"
 dorm/
 ├── models.py               # Canonical Region, Dormitory, Guest tables + SCHEMA = pgd.Registry(...)
-├── db.py                   # APP = pgdm.MigrationApp(SCHEMA, migrations=pgdm.discover_migrations("dorm.migrations"))
+├── db.py                   # APP = pgdm.MigrationApp(SCHEMA, migrations=pgdm.discover_migrations(package="dorm.migrations"))
 └── migrations/__init__.py  # Auto-discovered by pgdm.discover_migrations(...)
 tests/
 └── test_migrations.py      # Upgrades from empty + asserts check_drift(...).in_sync

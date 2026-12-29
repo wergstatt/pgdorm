@@ -2,6 +2,7 @@
 
 import hashlib
 from collections.abc import Sequence
+from pathlib import Path
 
 from pgdorm.testing._root import pgd
 from pgdorm.typing import (
@@ -32,7 +33,7 @@ def _table_callsite(table: type[Table]) -> tuple[SqlCallsite, ...]:
     lineno = loc[1]
     fn = loc[2] if len(loc) == 3 else table.__name__
     if isinstance(file_path, str) and isinstance(lineno, int) and isinstance(fn, str):
-        return (SqlCallsite(file=file_path, line=lineno, function=fn, is_definition=True),)
+        return (SqlCallsite(file=Path(file_path), line=lineno, function=fn, is_definition=True),)
     return ()
 
 

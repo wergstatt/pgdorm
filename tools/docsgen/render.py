@@ -45,7 +45,7 @@ class Ctx:
     def link_page(self, page: Page) -> str:
         return rel_link(self.src, DOCS_DIR / page.path)
 
-    def link_repo(self, repo_path: str | Path) -> str:
+    def link_repo(self, repo_path: Path) -> str:
         return rel_link(self.src, REPO_ROOT / repo_path)
 
     def link_asset(self, asset: str) -> str:
@@ -191,7 +191,7 @@ def render_cast(ctx: Ctx, _region: Region) -> str:
 
 def render_dives(ctx: Ctx, _region: Region) -> str:
     assert ctx.page is not None
-    links = [f"[`{d}`]({ctx.link_repo(d)})" for d in ctx.page.deep_dives]
+    links = [f"[`{d}`]({ctx.link_repo(Path(d))})" for d in ctx.page.deep_dives]
     return "**Go deeper:** " + " · ".join(links) + " (live PostgreSQL test suites & snapshots)"
 
 

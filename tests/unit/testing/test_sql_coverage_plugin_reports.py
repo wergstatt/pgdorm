@@ -27,7 +27,7 @@ def test_to_probes_sql_and_report_targets(tmp_path: Path) -> None:
         executions=3,
         probe_sql='SELECT ARRAY[bool_or("a" > $1), bool_or(NOT ("a" > $1))] FROM "t";',
         probe_timing="pre",
-        callsites=(SqlCallsite(file=str(tmp_path / "app.py"), line=42, function="load_items"),),
+        callsites=(SqlCallsite(file=tmp_path / "app.py", line=42, function="load_items"),),
     )
     q_branchless = make_query(
         "bbb2222222222222",
@@ -105,7 +105,7 @@ def test_sql_coverage_report_diff_and_formatting(tmp_path: Path) -> None:
         "1" * 16,
         "SELECT id FROM guest WHERE active = $1",
         op_tag="desk.guests",
-        callsites=(SqlCallsite(file="app/queries.py", line=10, function="list_guests"),),
+        callsites=(SqlCallsite(file=Path("app/queries.py"), line=10, function="list_guests"),),
         branches=(b0, b1),
         hit_mask=0b01,
         hit_counts=(2, 0),

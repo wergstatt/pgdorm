@@ -254,9 +254,10 @@ def test_public_object_collector_and_repo_caps(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     (pkg / "_ign.py").write_text(
-        "def bad(stmt: object, query: object) -> None:\n"
+        "from pathlib import Path\n"
+        "def bad(stmt: object, query: object, path: Path | str | None = None) -> None:\n"
         "    x: int = 1  # ty: ignore[invalid-assignment]\n"
-        "    _ = (stmt, query, x)\n",
+        "    _ = (stmt, query, path, x)\n",
         encoding="utf-8",
     )
     report = lint_repo_report(root=tmp_path, dirs=("python",))
@@ -267,6 +268,7 @@ def test_public_object_collector_and_repo_caps(tmp_path: Path) -> None:
     assert report.errors_for("typing-boundary-ty-ignore")
     assert report.errors_for("typing-public-objects-cap")
     assert report.errors_for("typing-ast-objects-cap")
+    assert report.errors_for("no-path-str-union")
 
 
 def _run_getattr_check(

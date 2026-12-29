@@ -164,7 +164,7 @@ class _MutableQueryEntry:
         callsites = (
             [
                 SqlCallsite(
-                    file=_normalize_path_posix(cs.file, root_path),
+                    file=Path(_normalize_path_posix(cs.file, root_path)),
                     line=cs.line,
                     function=cs.function,
                     is_definition=cs.is_definition,
@@ -206,7 +206,7 @@ def _table_def_callsite(tbl_cls: type[object]) -> SqlCallsite | None:
         return None
     if isinstance(file_path, str) and isinstance(lineno, int) and isinstance(fn, str):
         return SqlCallsite(
-            file=str(Path(file_path).resolve()), line=lineno, function=fn, is_definition=True
+            file=Path(file_path).resolve(), line=lineno, function=fn, is_definition=True
         )
     return None
 
@@ -226,14 +226,14 @@ def _is_attributable_frame(resolved: Path) -> bool:
 
 
 @lru_cache(maxsize=512)
-def _classify_co_filename(raw_file: str, cwd: str) -> tuple[bool, bool, str]:
+def _classify_co_filename(raw_file: str, cwd: str) -> tuple[bool, bool, Path]:
     resolved = (Path(cwd) / raw_file).resolve() if cwd else Path(raw_file).resolve()
     if _is_plumbing_frame(resolved):
-        return True, False, ""
-    return False, _is_attributable_frame(resolved), str(resolved)
+        return True, False, resolved
+    return False, _is_attributable_frame(resolved), resolved
 
 
-def _classify_frame_file(raw_file: str) -> tuple[bool, bool, str]:
+def _classify_frame_file(raw_file: str) -> tuple[bool, bool, Path]:
     cwd = "" if Path(raw_file).is_absolute() else str(Path.cwd())
     return _classify_co_filename(raw_file, cwd)
 
@@ -244,10 +244,10 @@ def capture_callsite() -> SqlCallsite | None:
     while frame is not None:
         raw_file = frame.f_code.co_filename
         if raw_file and not raw_file.startswith("<"):
-            is_plumbing, is_attr, resolved_str = _classify_frame_file(raw_file)
+            is_plumbing, is_attr, resolved_path = _classify_frame_file(raw_file)
             if not is_plumbing:
                 cs = SqlCallsite(
-                    file=resolved_str, line=frame.f_lineno, function=frame.f_code.co_name
+                    file=resolved_path, line=frame.f_lineno, function=frame.f_code.co_name
                 )
                 if is_attr:
                     return cs
@@ -325,7 +325,7 @@ def _relativize_callsite(cs: SqlCallsite, root_path: Path | None) -> SqlCallsite
     if root_path is None:
         return cs
     return SqlCallsite(
-        file=_normalize_path_posix(cs.file, root_path),
+        file=Path(_normalize_path_posix(cs.file, root_path)),
         line=cs.line,
         function=cs.function,
         is_definition=cs.is_definition,
@@ -392,15 +392,13 @@ class SqlCoverageRecorder:
         self._source_roots = _resolve_source_roots(self._sources)
         self._include_internal = bool(config.include_internal)
         self._capture_probe_sql = bool(config.capture_probe_sql)
-        self._root_path: Path | None = (
-            Path(config.root).resolve() if config.root is not None else None
-        )
+        self._root_path: Path | None = config.root.resolve() if config.root is not None else None
         self._root: str | None = str(self._root_path) if self._root_path is not None else None
         self._strict = bool(config.strict)
         self._include_unexecuted_prepared = bool(config.include_unexecuted_prepared)
         self._exact_counts = bool(config.exact_counts)
         self._entries: dict[str, _MutableQueryEntry] = {}
-        self._executed_prepared: set[tuple[str, int, str, tuple[str, ...]]] = set()
+        self._executed_prepared: set[tuple[Path, int, str, tuple[str, ...]]] = set()
         self._tokens: list[Token[tuple[object, ...]]] = []
 
     @classmethod
@@ -455,7 +453,7 @@ class SqlCoverageRecorder:
     def _matches_callsite(self, cs: SqlCallsite) -> bool:
         if _matches_omit(cs.file, self._omit, self._root_path):
             return False
-        resolved = Path(cs.file).resolve()
+        resolved = cs.file.resolve()
         if self._sources:
             return any(_path_in_root(resolved, root, is_dir) for root, is_dir in self._source_roots)
         return not (not self._include_internal and _path_in_root(resolved, _PGDORM_PKG_ROOT, True))
@@ -492,7 +490,7 @@ class SqlCoverageRecorder:
         if pending.param_names is not None and pending.def_callsite is not None:
             cs = pending.def_callsite
             self._executed_prepared.add(
-                (str(Path(cs.file).resolve()), cs.line, cs.function, pending.param_names)
+                (cs.file.resolve(), cs.line, cs.function, pending.param_names)
             )
 
     def _record_saturated_exec(
@@ -615,7 +613,7 @@ class SqlCoverageRecorder:
             if not isinstance(raw_cs, tuple) or len(raw_cs) != 3:
                 continue
             def_cs = SqlCallsite(
-                file=str(Path(raw_cs[0]).resolve()),
+                file=Path(raw_cs[0]).resolve(),
                 line=int(raw_cs[1]),
                 function=str(raw_cs[2]),
                 is_definition=True,

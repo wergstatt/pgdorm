@@ -1,6 +1,7 @@
 """Lazy-loaded Typer 0.29+ application and argument parser for the `pgdorm` CLI."""
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -30,12 +31,15 @@ from pgdorm.migrate._cli._types import (
 )
 
 _ALEMBIC_DEFAULT_SENTINEL = "__ALEMBIC_DEFAULT__"
+_DEFAULT_CONFIG = Path("pyproject.toml")
+_DEFAULT_PROJECT_DIR = Path()
+_DEFAULT_MIGRATIONS_DIR = Path("migrations")
 
 OptApp = Annotated[
     str | None, typer.Option("--app", help="MigrationApp target 'module.path:attr'.")
 ]
 OptDsn = Annotated[str | None, typer.Option("--dsn", help="PostgreSQL connection DSN.")]
-OptConfig = Annotated[str, typer.Option("--config", help="Path to pyproject.toml.")]
+OptConfig = Annotated[Path, typer.Option("--config", help="Path to pyproject.toml.")]
 OptSchema = Annotated[
     list[str] | None,
     typer.Option("--schema", help="Target schema(s); repeatable or comma-separated."),
@@ -58,7 +62,7 @@ OptPrepared = Annotated[
 OptOffline = Annotated[
     bool, typer.Option("--offline", help="Compile DDL offline or replay migrations without PG.")
 ]
-OptDir = Annotated[str | None, typer.Option("--dir", help="Migrations directory path.")]
+OptDir = Annotated[Path | None, typer.Option("--dir", help="Migrations directory path.")]
 OptAllowDestructive = Annotated[
     bool, typer.Option("--allow-destructive", help="Permit destructive DDL operations.")
 ]
@@ -90,7 +94,7 @@ def _make_common(
     *,
     app: str | None = None,
     dsn: str | None = None,
-    config: str = "pyproject.toml",
+    config: Path = _DEFAULT_CONFIG,
     schema: Sequence[str] | None = None,
     pool_mode: str | None = None,
     ignore_table: Sequence[str] | None = None,
@@ -210,7 +214,9 @@ def cmd_init(
     ctx: typer.Context,
     *,
     package: Annotated[str, typer.Option("--package", help="Python package name.")] = "app",
-    project_dir: Annotated[str, typer.Option("--project-dir", help="Target directory.")] = ".",
+    project_dir: Annotated[
+        Path, typer.Option("--project-dir", help="Target directory.")
+    ] = _DEFAULT_PROJECT_DIR,
 ) -> None:
     """Scaffold a runnable pgdorm project."""
     _store(ctx, InitCmd(package=package, project_dir=project_dir), CommonOptions())
@@ -224,7 +230,7 @@ def cmd_doctor(
         bool, typer.Option("--write-probe", help="Run rolled-back temp/UNNEST/RETURNING probe.")
     ] = False,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     json_output: OptJson = False,
@@ -252,7 +258,7 @@ def cmd_plan(
     check: Annotated[bool, typer.Option("--check", help="Exit 2 when changes exist.")] = False,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -286,7 +292,7 @@ def cmd_sync(
     ] = False,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -320,7 +326,7 @@ def cmd_status(
     *,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -347,7 +353,7 @@ def cmd_drift(
     *,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -378,7 +384,7 @@ def cmd_baseline(
     ] = None,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -423,7 +429,7 @@ def cmd_adopt(
     out_dir: OptDir = None,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -431,10 +437,10 @@ def cmd_adopt(
     prepared_statements: OptPrepared = True,
 ) -> None:
     """Adopt existing Alembic or Django schema into _pgdm."""
-    alembic_val: str | bool = (
+    alembic_val: Path | bool = (
         False
         if from_alembic is None
-        else (True if from_alembic == _ALEMBIC_DEFAULT_SENTINEL else from_alembic)
+        else (True if from_alembic == _ALEMBIC_DEFAULT_SENTINEL else Path(from_alembic))
     )
     common = _make_common(
         app=app,
@@ -496,7 +502,7 @@ def cmd_migration_render(
     ] = None,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -551,7 +557,7 @@ def cmd_migration_upgrade(
     allow_breaking: OptAllowBreaking = False,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -588,7 +594,7 @@ def cmd_migration_history(
     *,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -617,14 +623,14 @@ def cmd_migration_rebase(
         str | None, typer.Option("--after", help="Rebase offline past this version.")
     ] = None,
     migrations_dir: Annotated[
-        str, typer.Option("--dir", help="Migrations directory path.")
-    ] = "migrations",
+        Path, typer.Option("--dir", help="Migrations directory path.")
+    ] = _DEFAULT_MIGRATIONS_DIR,
     rev: Annotated[
         list[str] | None, typer.Option("--rev", help="Specific revision(s) to rebase; repeatable.")
     ] = None,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -653,14 +659,14 @@ def cmd_migration_squash(
     through: Annotated[str, typer.Option("--through", help="Inclusive target version to squash.")],
     title: Annotated[str, typer.Option("--title", help="Squashed migration title.")] = "squashed",
     migrations_dir: Annotated[
-        str, typer.Option("--dir", help="Migrations directory path.")
-    ] = "migrations",
+        Path, typer.Option("--dir", help="Migrations directory path.")
+    ] = _DEFAULT_MIGRATIONS_DIR,
     force: Annotated[
         bool, typer.Option("--force", help="Permit squashing live-applied VERSIONED entries.")
     ] = False,
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     ignore_table: OptIgnoreTable = None,
@@ -687,7 +693,7 @@ def cmd_migration_verify(
     ctx: typer.Context,
     *,
     against: Annotated[
-        str,
+        Path,
         typer.Option(
             "--against",
             help="Path to query manifest or SqlCoverageReport JSON to verify via PG Describe.",
@@ -695,7 +701,7 @@ def cmd_migration_verify(
     ],
     app: OptApp = None,
     dsn: OptDsn = None,
-    config: OptConfig = "pyproject.toml",
+    config: OptConfig = _DEFAULT_CONFIG,
     schema: OptSchema = None,
     pool_mode: OptPoolMode = None,
     json_output: OptJson = False,
@@ -719,7 +725,7 @@ def cmd_sql_cov_export(
     ctx: typer.Context,
     *,
     input_path: Annotated[
-        str, typer.Option("--input", "-i", help="Path to SqlCoverageReport JSON file.")
+        Path, typer.Option("--input", "-i", help="Path to SqlCoverageReport JSON file.")
     ],
     fmt: Annotated[
         str,
@@ -730,10 +736,10 @@ def cmd_sql_cov_export(
         ),
     ] = "manifest",
     out_path: Annotated[
-        str | None, typer.Option("--output", "-o", help="Destination file path (defaults stdout).")
+        Path | None, typer.Option("--output", "-o", help="Destination file path (defaults stdout).")
     ] = None,
     base_dir: Annotated[
-        str | None, typer.Option("--base-dir", help="Base directory for relative paths.")
+        Path | None, typer.Option("--base-dir", help="Base directory for relative paths.")
     ] = None,
 ) -> None:
     """Export a SQL coverage JSON report into a query manifest or CI report format."""
@@ -749,7 +755,7 @@ def cmd_skills_install(
     ctx: typer.Context,
     *,
     dirs: Annotated[
-        list[str] | None, typer.Option("--dir", help="Target skills directory; repeatable.")
+        list[Path] | None, typer.Option("--dir", help="Target skills directory; repeatable.")
     ] = None,
     check: Annotated[
         bool, typer.Option("--check", help="Exit 2 if bundled skills are missing or drifted.")

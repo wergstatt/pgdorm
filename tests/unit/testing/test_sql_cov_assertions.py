@@ -4,6 +4,7 @@ import importlib
 import inspect
 from datetime import UTC, datetime
 from enum import IntEnum
+from pathlib import Path
 from typing import NamedTuple
 from uuid import uuid4
 
@@ -79,7 +80,9 @@ def test_assert_sql_cov_reports_missed_branches_with_location_sql_and_labels() -
                 "aaaa1111bbbb2222",
                 "SELECT room_id\nFROM room\nWHERE floor > $1",
                 op_tag="rooms.upper",
-                callsites=(SqlCallsite(file="app/rooms.py", line=42, function="upper_rooms"),),
+                callsites=(
+                    SqlCallsite(file=Path("app/rooms.py"), line=42, function="upper_rooms"),
+                ),
                 branches=(bt, bf),
                 hit_mask=0b01,
             ),
@@ -93,7 +96,7 @@ def test_assert_sql_cov_reports_missed_branches_with_location_sql_and_labels() -
             make_query(
                 "9999888877776666",
                 "SELECT room_id FROM room WHERE floor > $1",
-                callsites=(SqlCallsite(file="app/rooms.py", line=99, function="plain_fn"),),
+                callsites=(SqlCallsite(file=Path("app/rooms.py"), line=99, function="plain_fn"),),
                 branches=(bt,),
             ),
         )
@@ -120,13 +123,13 @@ def test_assert_sql_cov_unprobeable_handling_and_combined_diagnostics() -> None:
     unack = make_query(
         "bbbb000011112222",
         "SELECT custom_fn(room_id) FROM room",
-        callsites=(SqlCallsite(file="app/custom.py", line=17, function="run_custom"),),
+        callsites=(SqlCallsite(file=Path("app/custom.py"), line=17, function="run_custom"),),
         unprobeable_reason="unknown function custom_fn",
     )
     ack = make_query(
         "cccc000011112222",
         "SELECT ext_fn(room_id) FROM room",
-        callsites=(SqlCallsite(file="app/custom.py", line=25, function="run_ext"),),
+        callsites=(SqlCallsite(file=Path("app/custom.py"), line=25, function="run_ext"),),
         unprobeable_reason="extension function ext_fn",
         unprobeable_ack_reason="pg_trgm extension operator",
     )
@@ -147,7 +150,7 @@ def test_assert_sql_cov_unprobeable_handling_and_combined_diagnostics() -> None:
     partial = make_query(
         "dddd000011112222",
         "SELECT room_id FROM room WHERE floor > $1",
-        callsites=(SqlCallsite(file="app/custom.py", line=31, function="partial_fn"),),
+        callsites=(SqlCallsite(file=Path("app/custom.py"), line=31, function="partial_fn"),),
         branches=(_B_TRUE, _B_FALSE),
         hit_mask=0b01,
     )

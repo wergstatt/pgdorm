@@ -15,7 +15,7 @@ def test_managed_schema_validation_and_app_membership() -> None:
         schemas=("core", "core", " desk "),
         tables=(Region, Guest),
         extensions=("pg_trgm", "unaccent", "pg_trgm"),
-        migrations_dir="custom_migs",
+        migrations_dir=Path("custom_migs"),
     )
     assert app.schemas == ("core", "desk")
     assert app.migrations_path == Path("custom_migs")

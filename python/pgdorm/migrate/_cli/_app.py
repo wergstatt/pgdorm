@@ -52,11 +52,10 @@ from pgdorm.migrate._plan import (
 from pgdorm.runtime import PostgresError, SqlCoverageReport
 
 
-def _load_toml_config(config_path: str) -> dict[str, object]:
-    path = Path(config_path)
-    if not path.is_file():
+def _load_toml_config(config_path: Path) -> dict[str, object]:
+    if not config_path.is_file():
         return {}
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    data = tomllib.loads(config_path.read_text(encoding="utf-8"))
     tool = data.get("tool")
     if not isinstance(tool, dict):
         return {}
@@ -112,7 +111,7 @@ def _configured_dsn(common: CommonOptions, cfg: dict[str, object]) -> str | None
 
 
 def _resolve_render_migrations(app: MigrationApp, cmd: RenderCmd) -> tuple[Migration, ...]:
-    if cmd.out_dir is not None and Path(cmd.out_dir).is_dir():
+    if cmd.out_dir is not None and cmd.out_dir.is_dir():
         dir_migs = app.resolve_migrations(cmd.out_dir)
         return dir_migs or app.migrations
     return app.resolve_migrations()
@@ -136,9 +135,7 @@ async def _handle_render_offline(
     app = _resolve_app(common, cfg)
     schemas = _effective_schemas(app, common)
     prim = schemas[0] if schemas else app.schema
-    out_is_dir = (
-        await asyncio.to_thread(Path(cmd.out_dir).is_dir) if cmd.out_dir is not None else False
-    )
+    out_is_dir = await asyncio.to_thread(cmd.out_dir.is_dir) if cmd.out_dir is not None else False
     migs = (
         None
         if cmd.from_empty
@@ -168,9 +165,7 @@ async def _handle_render_offline(
         return 2
     rendered = render_python_migration(plan, var_name=cmd.var_name)
     if cmd.out_dir:
-        out_file = await asyncio.to_thread(
-            write_migration_file, Path(cmd.out_dir), plan.slug, rendered
-        )
+        out_file = await asyncio.to_thread(write_migration_file, cmd.out_dir, plan.slug, rendered)
         print(f"Wrote {out_file}")
     else:
         print(rendered, end="")
@@ -198,9 +193,7 @@ async def _handle_new(cmd: NewCmd) -> int:
     plan = compile_plan((), schema="public", version=new_migration_version(), title=cmd.title)
     rendered = render_python_migration(plan, var_name="MIGRATION")
     if cmd.out_dir is not None:
-        out_file = await asyncio.to_thread(
-            write_migration_file, Path(cmd.out_dir), plan.slug, rendered
-        )
+        out_file = await asyncio.to_thread(write_migration_file, cmd.out_dir, plan.slug, rendered)
         print(f"Wrote {out_file}")
     else:
         print(rendered, end="")
@@ -208,7 +201,7 @@ async def _handle_new(cmd: NewCmd) -> int:
 
 
 async def _handle_init(cmd: InitCmd) -> int:
-    written = await asyncio.to_thread(scaffold_project, cmd.package, Path(cmd.project_dir))
+    written = await asyncio.to_thread(scaffold_project, cmd.package, cmd.project_dir)
     if not written:
         print(f"Nothing to create for '{cmd.package}' — all project files already exist.")
     else:
@@ -219,7 +212,7 @@ async def _handle_init(cmd: InitCmd) -> int:
     return 0
 
 
-def _render_sql_cov_format(report: SqlCoverageReport, fmt: str, *, base_dir: str | None) -> str:
+def _render_sql_cov_format(report: SqlCoverageReport, fmt: str, *, base_dir: Path | None) -> str:
     clean = fmt.strip().lower()
     if clean == "manifest":
         return report.to_manifest(base_dir=base_dir)
@@ -240,7 +233,7 @@ def _render_sql_cov_format(report: SqlCoverageReport, fmt: str, *, base_dir: str
 
 
 async def _handle_sql_cov_export(cmd: SqlCovExportCmd) -> int:
-    src = Path(cmd.input_path)
+    src = cmd.input_path
     try:
         raw_text = await asyncio.to_thread(src.read_text, encoding="utf-8")
     except OSError as exc:
@@ -251,7 +244,7 @@ async def _handle_sql_cov_export(cmd: SqlCovExportCmd) -> int:
         raise MigrationError(f"Invalid SQL coverage report '{src}': {exc}") from exc
     rendered = _render_sql_cov_format(report, cmd.fmt, base_dir=cmd.base_dir)
     if cmd.out_path is not None:
-        out_file = Path(cmd.out_path)
+        out_file = cmd.out_path
         await asyncio.to_thread(out_file.parent.mkdir, parents=True, exist_ok=True)
         await asyncio.to_thread(out_file.write_text, rendered, encoding="utf-8")
         print(f"Wrote {out_file}")
@@ -270,7 +263,7 @@ async def _cmd_offline(
         case SkillsInstallCmd():
             rc, out = await asyncio.to_thread(
                 install_skills,
-                dirs=[Path(d) for d in cmd.dirs],
+                dirs=list(cmd.dirs),
                 check=cmd.check,
                 as_json=common.json_output,
             )

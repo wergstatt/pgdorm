@@ -174,8 +174,8 @@ def _diagnosis_for_decision(
     return ""
 
 
-def _canonical_callsite_file(raw: str) -> str:
-    posix = raw.replace("\\", "/")
+def _canonical_callsite_file(raw: Path) -> str:
+    posix = str(raw).replace("\\", "/")
     if _SITE_PKG_PGDORM in posix:
         _, tail = posix.rsplit(_SITE_PKG_PGDORM, 1)
         return f"python/pgdorm/{tail}"

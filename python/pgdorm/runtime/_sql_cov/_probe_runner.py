@@ -98,7 +98,7 @@ def _extract_def_callsite(stmt: Executable[object] | None) -> SqlCallsite | None
         resolved = Path(file_path).resolve()
         if _is_plumbing_frame(resolved):
             return None
-        return SqlCallsite(file=str(resolved), line=lineno, function=fn, is_definition=True)
+        return SqlCallsite(file=resolved, line=lineno, function=fn, is_definition=True)
     return None
 
 

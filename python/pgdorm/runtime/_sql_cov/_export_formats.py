@@ -83,7 +83,7 @@ def render_term(
     queries: tuple[SqlQueryCoverage, ...],
     *,
     show_missing: bool = True,
-    base_dir: Path | str | None = None,
+    base_dir: Path | None = None,
     root: str | None = None,
 ) -> str:
     resolved = _resolve_base_dir(base_dir, root)
@@ -177,7 +177,7 @@ def _lcov_line_records(
 def render_lcov(
     queries: tuple[SqlQueryCoverage, ...],
     *,
-    base_dir: Path | str | None = None,
+    base_dir: Path | None = None,
     root: str | None = None,
 ) -> str:
     resolved = _resolve_base_dir(base_dir, root)
@@ -266,7 +266,7 @@ def _cobertura_class_xml(
 def render_cobertura(
     queries: tuple[SqlQueryCoverage, ...],
     *,
-    base_dir: Path | str | None = None,
+    base_dir: Path | None = None,
     root: str | None = None,
     timestamp: int | None = None,
 ) -> str:
@@ -338,7 +338,7 @@ def _cq_item(
 def render_codequality(
     queries: tuple[SqlQueryCoverage, ...],
     *,
-    base_dir: Path | str | None = None,
+    base_dir: Path | None = None,
     root: str | None = None,
 ) -> str:
     resolved = _resolve_base_dir(base_dir, root)
@@ -419,7 +419,7 @@ def _append_probe_query(lines: list[str], idx: int, q: SqlQueryCoverage, resolve
 def render_probes_sql(
     queries: tuple[SqlQueryCoverage, ...],
     *,
-    base_dir: Path | str | None = None,
+    base_dir: Path | None = None,
     root: str | None = None,
 ) -> str:
     resolved = _resolve_base_dir(base_dir, root)
@@ -435,7 +435,7 @@ def render_probes_sql(
 def render_query_manifest(
     queries: tuple[SqlQueryCoverage, ...],
     *,
-    base_dir: Path | str | None = None,
+    base_dir: Path | None = None,
     root: str | None = None,
 ) -> str:
     """Render deterministic JSON query manifest for cross-release `Describe` verification."""

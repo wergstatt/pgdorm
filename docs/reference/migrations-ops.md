@@ -256,7 +256,7 @@ Pure immutable migration value (no subclassing ceremony required). Exposes `.che
 <!-- dorm:sig pgdorm.migrate:MigrationApp -->
 <!-- /dorm:sig -->
 
-Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.py` revisions via `migrations=pgdm.discover_migrations("migrations")` or let `app.resolve_migrations(migrations_dir=...)` fall back cleanly from an explicit directory override to `app.migrations` and then `app.migrations_dir`. `migrations=` accepts only code-defined `pgdm.Migration` values and raises `TypeError` if passed persisted `MigrationRecord` rows (such as those returned by `baseline_schema()` or `sync_schema()`). Pass `ignore_tables=frozenset(...)` to exclude unmanaged tables from `plan`, `sync`, and `drift`.
+Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`. Register versioned `.py` revisions via `migrations=pgdm.discover_migrations(Path("migrations"))` or let `app.resolve_migrations(migrations_dir=...)` fall back cleanly from an explicit directory override to `app.migrations` and then `app.migrations_dir`. `migrations=` accepts only code-defined `pgdm.Migration` values and raises `TypeError` if passed persisted `MigrationRecord` rows (such as those returned by `baseline_schema()` or `sync_schema()`). Pass `ignore_tables=frozenset(...)` to exclude unmanaged tables from `plan`, `sync`, and `drift`.
 
 ### `MigrationOp` {#MigrationOp}
 
