@@ -198,54 +198,70 @@ class SaCoreLoadMixin:
             return self._autocommit_engine
         return self._engine.execution_options(isolation_level="AUTOCOMMIT")
 
-    async def stream_events(self, batch_size: int) -> StreamSummary:
+    async def _stream_sdc(self, batch_size: int) -> StreamSummary:
+        assert self._engine is not None
         t0 = time.perf_counter_ns()
         first_batch_ms: float | None = None
         count = 0
         cats: set[str] = set()
         total = Decimal("0.00")
-        if self._use_sdc_stream:
-            assert self._engine is not None
-            t_ev = self._load_tables["event"]
-            stmt = (
-                select(t_ev)
-                .order_by(t_ev.c.door_event_id.asc())
-                .execution_options(yield_per=batch_size)
-            )
-            async with self._engine.connect() as conn:
-                res = await conn.stream(stmt)
-                keys = tuple(res.keys())
-                validate = self._event_cls.__pydantic_validator__.validate_python
-                async for part in res.partitions(batch_size):
-                    if first_batch_ms is None:
-                        first_batch_ms = (time.perf_counter_ns() - t0) / 1e6
-                    objs = [validate(dict(zip(keys, row, strict=True))) for row in part]
-                    count += len(objs)
-                    for obj in objs:
-                        cats.add(obj.category)
-                        total += obj.amount
-        else:
-            assert self._session_factory is not None
-            stmt = (
-                select(self._event_cls)
-                .order_by(self._event_cls.door_event_id.asc())
-                .execution_options(yield_per=batch_size)
-            )
-            async with self._session_factory() as s:
-                res = await s.stream(stmt)
-                async for part in res.scalars().partitions(batch_size):
-                    if first_batch_ms is None:
-                        first_batch_ms = (time.perf_counter_ns() - t0) / 1e6
-                    count += len(part)
-                    for obj in part:
-                        cats.add(obj.category)
-                        total += obj.amount
+        t_ev = self._load_tables["event"]
+        stmt = (
+            select(t_ev)
+            .order_by(t_ev.c.door_event_id.asc())
+            .execution_options(yield_per=batch_size)
+        )
+        async with self._engine.connect() as conn:
+            res = await conn.stream(stmt)
+            keys = tuple(res.keys())
+            validate = self._event_cls.__pydantic_validator__.validate_python
+            async for part in res.partitions(batch_size):
+                if first_batch_ms is None:
+                    first_batch_ms = (time.perf_counter_ns() - t0) / 1e6
+                objs = [validate(dict(zip(keys, row, strict=True))) for row in part]
+                count += len(objs)
+                for obj in objs:
+                    cats.add(obj.category)
+                    total += obj.amount
         return StreamSummary(
             count=count,
             distinct_categories=len(cats),
             total_amount=total,
             first_batch_ms=first_batch_ms or 0.0,
         )
+
+    async def _stream_orm(self, batch_size: int) -> StreamSummary:
+        assert self._session_factory is not None
+        t0 = time.perf_counter_ns()
+        first_batch_ms: float | None = None
+        count = 0
+        cats: set[str] = set()
+        total = Decimal("0.00")
+        stmt = (
+            select(self._event_cls)
+            .order_by(self._event_cls.door_event_id.asc())
+            .execution_options(yield_per=batch_size)
+        )
+        async with self._session_factory() as s:
+            res = await s.stream(stmt)
+            async for part in res.scalars().partitions(batch_size):
+                if first_batch_ms is None:
+                    first_batch_ms = (time.perf_counter_ns() - t0) / 1e6
+                count += len(part)
+                for obj in part:
+                    cats.add(obj.category)
+                    total += obj.amount
+        return StreamSummary(
+            count=count,
+            distinct_categories=len(cats),
+            total_amount=total,
+            first_batch_ms=first_batch_ms or 0.0,
+        )
+
+    async def stream_events(self, batch_size: int) -> StreamSummary:
+        if self._use_sdc_stream:
+            return await self._stream_sdc(batch_size)
+        return await self._stream_orm(batch_size)
 
     async def seed_top_n_dataset(
         self, n_guests: int, bookings_per_guest: int, charges_per_booking: int

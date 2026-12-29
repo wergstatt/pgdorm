@@ -25,6 +25,11 @@ Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% alrea
 >
 > Before PostgreSQL 19, bulk `get_or_create` forced an ugly three-way compromise: (1) issue a dummy `DO UPDATE SET sku = EXCLUDED.sku` (rewriting 80% of existing heap tuples, churning WAL, and firing `UPDATE` triggers); (2) split the operation into `DO NOTHING` + a follow-up `SELECT` across 4–5 round trips (`Django ORM`, `Iceaxe`, `Oxyde`); or (3) fold `INSERT ... ON CONFLICT DO NOTHING RETURNING` + `UNION ALL SELECT existing` into a single CTE (`SQLDataclass`, `SQLModel`, `SQLAlchemy 2`). While that CTE runs in `1` RTT under single-writer load, it has a real **`READ COMMITTED` concurrent-insert snapshot gap**: both CTE branches read the statement's starting snapshot, so if another transaction inserts and commits a brand-new SKU concurrently, `DO NOTHING` skips it *and* the `existing` branch cannot see it — silently dropping that row from the result set. PostgreSQL 19's native `ON CONFLICT DO SELECT` eliminates that race atomically, and `pgdorm` delivers it in 3 lines while retiring the **fewest total CPU instructions (`51.0M`)**, **fewest PostgreSQL server instructions (`34.7M`)**, **lowest Peak Python heap (`179.2 KiB`)**, and **fastest wall time (`7.05 ms`)** across all 7 ORMs.
 
+## Everyday ORM vs hand-tuned peer code
+
+<!-- dorm:bench-everyday get_or_create_batch -->
+<!-- /dorm:bench-everyday -->
+
 ## Contender implementations
 
 Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py) — zero hand-copied snippets.

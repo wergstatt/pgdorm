@@ -13,6 +13,15 @@ How much code and how many transitive packages does each ORM pull into a clean P
 
 ![Unpacked on-disk install footprint across 7 Python ORMs](../assets/art/diagrams/bench-footprint-unpacked.svg)
 
+## Cold-Process Import Startup
+
+How fast does each ORM load in a fresh Python interpreter (relevant for CLI tools, serverless workers, and short-lived test processes)? `pgdorm` defers SQL coverage, `doctor`, ERD rendering, `pydantic`, `pydantic_core`, `psycopg`, and `typer`/`rich` off the cold import path.
+
+![Cold-process import startup across 7 Python ORMs](../assets/art/diagrams/bench-footprint-import.svg)
+
+<!-- dorm:bench-footprint import -->
+<!-- /dorm:bench-footprint -->
+
 ## Summary Comparison
 
 <!-- dorm:bench-footprint summary -->

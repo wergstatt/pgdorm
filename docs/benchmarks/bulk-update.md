@@ -25,6 +25,11 @@ Update **2,000 existing rows by primary key** (`label`, `rate`, `active` on `rat
 >
 > Instead of shipping 2,000 separate parameter sets over `executemany` (`Iceaxe`, `Oxyde`) or generating huge `CASE WHEN pk = ...` SQL strings (`Django ORM`) that churn `pg_stat_statements`, `pgd.update_many()` sends four columnar arrays in **1 single wire round trip** (`autocommit=True` pipeline) and joins them inside PostgreSQL via `UNNEST(...)` — delivering the same 1-RTT plan as hand-wired SQLAlchemy Core `func.unnest()` without manual `table_valued().render_derived()` boilerplate.
 
+## Everyday ORM vs hand-tuned peer code
+
+<!-- dorm:bench-everyday bulk_update -->
+<!-- /dorm:bench-everyday -->
+
 ## Contender implementations
 
 Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py) — zero hand-copied snippets.

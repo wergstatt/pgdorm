@@ -361,6 +361,25 @@ def verify_stream_summary(
         raise AssertionError(f"stream total {actual.total_amount} != expected {expected_total}")
 
 
+def _get_field(obj: Any, attr: str) -> Any:
+    return getattr(obj, attr) if hasattr(obj, attr) else obj[attr]
+
+
+def _verify_guest_top_n(guest: Any, expected_limit: int, expected_charges: int) -> None:
+    bks = _get_field(guest, "bookings")
+    if len(bks) != expected_limit:
+        raise AssertionError(f"guest returned {len(bks)} bookings, expected {expected_limit}")
+    bk_ids = [int(_get_field(b, "booking_id")) for b in bks]
+    if bk_ids != sorted(bk_ids, reverse=True) or len(set(bk_ids)) != expected_limit:
+        raise AssertionError(f"nested_top_n booking_ids not strictly descending: {bk_ids}")
+    for b in bks:
+        chs = _get_field(b, "charges")
+        if len(chs) != expected_charges:
+            raise AssertionError(
+                f"booking returned {len(chs)} charges, expected {expected_charges}"
+            )
+
+
 def verify_nested_top_n(
     guests: Sequence[Any],
     *,
@@ -373,18 +392,7 @@ def verify_nested_top_n(
             f"nested_top_n returned {len(guests)} guests, expected {expected_guests}"
         )
     for g in guests:
-        bks = g.bookings if hasattr(g, "bookings") else g["bookings"]
-        if len(bks) != expected_limit:
-            raise AssertionError(f"guest returned {len(bks)} bookings, expected {expected_limit}")
-        bk_ids = [int(b.booking_id if hasattr(b, "booking_id") else b["booking_id"]) for b in bks]
-        if bk_ids != sorted(bk_ids, reverse=True) or len(set(bk_ids)) != expected_limit:
-            raise AssertionError(f"nested_top_n booking_ids not strictly descending: {bk_ids}")
-        for b in bks:
-            chs = b.charges if hasattr(b, "charges") else b["charges"]
-            if len(chs) != expected_charges:
-                raise AssertionError(
-                    f"booking returned {len(chs)} charges, expected {expected_charges}"
-                )
+        _verify_guest_top_n(g, expected_limit, expected_charges)
 
 
 def verify_dashboard_summary(actual: DashboardSummary, expected: DashboardSummary) -> None:

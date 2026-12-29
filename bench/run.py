@@ -278,6 +278,30 @@ def _fmt_m(n: int | None) -> str:
     return f"{n / 1_000:.1f}k"
 
 
+def _scenario_extra_summary(sc: str, info: dict[str, Any]) -> str:
+    mem = info["memory"]
+    if sc == "bulk_insert":
+        ph = info["plan_hygiene"]
+        return f" | shapes: ins={ph['insert_sql_shapes']}, in={ph['in_sql_shapes']}"
+    if sc == "bulk_read_oltp" and mem["retained_bytes_per_row"] is not None:
+        return f" | {mem['retained_bytes_per_row']:.0f} B/row"
+    if sc == "stream_export":
+        return f" | batch={info['batch_size']}, 1st={info['first_batch_ms']:.2f}ms"
+    if sc == "nested_top_n" and info.get("explain_rows_read") is not None:
+        return f" | plan_rows={info['explain_rows_read']}"
+    return ""
+
+
+def _print_variant_row(label: str, variant: dict[str, Any]) -> None:
+    if "work" not in variant:
+        return
+    vw, vwire = variant["work"], variant["wire"]
+    print(
+        f"    {label:18s}: {vwire['rtts']:2d} RTT | "
+        f"{_fmt_m(vw['instructions_median']):>8s} instr | {vw['wall_ms_median']:7.2f} ms"
+    )
+
+
 def _print_adapter_summary(data: dict[str, Any]) -> None:
     print(f"  {data['label']} {data['version']} ({data['driver']})")
     for sc, info in data["scenarios"].items():
@@ -285,45 +309,23 @@ def _print_adapter_summary(data: dict[str, Any]) -> None:
             print(f"    {sc:18s}: n/a ({info.get('reason', 'not available')})")
             continue
         if info.get("kind") == "load":
-            load = info["load"]
             parts = [
                 f"{k}={v['ops_per_sec']:.0f} ops/s (p50={v['p50_ms']:.2f}ms, "
                 f"{v['rtts_per_op']:.2f} RTT/op)"
-                for k, v in load.items()
+                for k, v in info["load"].items()
             ]
             print(f"    {sc:18s}: " + " | ".join(parts))
             continue
-        w = info["work"]
-        wire = info["wire"]
-        mem = info["memory"]
-        extra = ""
-        if sc == "bulk_insert":
-            ph = info["plan_hygiene"]
-            extra = f" | shapes: ins={ph['insert_sql_shapes']}, in={ph['in_sql_shapes']}"
-        elif sc == "bulk_read_oltp" and mem["retained_bytes_per_row"] is not None:
-            extra = f" | {mem['retained_bytes_per_row']:.0f} B/row"
-        elif sc == "stream_export":
-            extra = f" | batch={info['batch_size']}, 1st={info['first_batch_ms']:.2f}ms"
-        elif sc == "nested_top_n" and info.get("explain_rows_read") is not None:
-            extra = f" | plan_rows={info['explain_rows_read']}"
+        w, wire = info["work"], info["wire"]
+        extra = _scenario_extra_summary(sc, info)
         print(
             f"    {sc:18s}: {wire['rtts']:2d} RTT | {_fmt_m(w['instructions_median']):>8s} instr | "
             f"{w['wall_ms_median']:7.2f} ms{extra}"
         )
         if "prepared_variant" in info:
-            pw = info["prepared_variant"]["work"]
-            pwire = info["prepared_variant"]["wire"]
-            print(
-                f"    {'  (prepared)':18s}: {pwire['rtts']:2d} RTT | "
-                f"{_fmt_m(pw['instructions_median']):>8s} instr | {pw['wall_ms_median']:7.2f} ms"
-            )
-        if "everyday_variant" in info and "work" in info["everyday_variant"]:
-            ew = info["everyday_variant"]["work"]
-            ewire = info["everyday_variant"]["wire"]
-            print(
-                f"    {'  (everyday)':18s}: {ewire['rtts']:2d} RTT | "
-                f"{_fmt_m(ew['instructions_median']):>8s} instr | {ew['wall_ms_median']:7.2f} ms"
-            )
+            _print_variant_row("  (prepared)", info["prepared_variant"])
+        if "everyday_variant" in info:
+            _print_variant_row("  (everyday)", info["everyday_variant"])
 
 
 _APP = typer.Typer(

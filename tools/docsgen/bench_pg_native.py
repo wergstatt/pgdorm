@@ -76,7 +76,7 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
             "companion junction straight into nested Pydantic v2 DTOs in 1 RTT."
         ),
         methods=("load_nested_m2m_bookings",),
-        pgdorm_helpers=("BookingM2mDetail", "LeadGuest", "_NESTED_M2M_STMT"),
+        pgdorm_helpers=("BookingM2mDetail", "LeadGuest", "_PREP_NESTED_M2M"),
         story_path="story/05_joins_and_folios.md",
         story_label="Chapter 5 · Group Bookings & Folios",
     ),
@@ -92,7 +92,7 @@ PG_NATIVE_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
             "4-line `Select.distinct()` (1 RTT) vs peer `DISTINCT ON` hydration."
         ),
         methods=("query_latest_tariffs",),
-        pgdorm_helpers=("_LATEST_TARIFF_STMT",),
+        pgdorm_helpers=("_PREP_LATEST_TARIFF",),
         story_path="story/05_joins_and_folios.md",
         story_label="Chapter 5 · Group Bookings & Folios",
     ),

@@ -8,6 +8,7 @@ from docsgen import (
     bench,
     bench_code,
     bench_footprint,
+    bench_load_docs,
     probes,
     rtt_ledger,
     wire,
@@ -227,6 +228,14 @@ def render_bench_mosaic(ctx: Ctx, _region: Region) -> str:
     return bench_code.render_mosaic(ctx.src)
 
 
+def render_bench_load_mosaic(ctx: Ctx, _region: Region) -> str:
+    return bench_load_docs.render_load_mosaic(ctx.src)
+
+
+def render_bench_everyday(ctx: Ctx, region: Region) -> str:
+    return bench_load_docs.render_everyday_section(ctx.src, region.positional[0])
+
+
 def render_bench_code(ctx: Ctx, region: Region) -> str:
     return bench_code.render_contender_code(ctx.src, region.positional[0])
 
@@ -272,6 +281,8 @@ RENDERERS: dict[str, Callable[[Ctx, Region], str]] = {
     "dives": render_dives,
     "bench": render_bench,
     "bench-mosaic": render_bench_mosaic,
+    "bench-load-mosaic": render_bench_load_mosaic,
+    "bench-everyday": render_bench_everyday,
     "bench-code": render_bench_code,
     "bench-footprint": render_bench_footprint,
     "bench-footprint-tile": render_bench_footprint_tile,

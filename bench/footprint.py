@@ -7,7 +7,9 @@ and builds a universal pure-Python wheel for `pgdorm` via `uv build --wheel`.
 
 import importlib.metadata as importlib_metadata
 import json
+import os
 import platform
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -58,7 +60,40 @@ class OrmFootprint:
     driver_unpacked_bytes: int
     deps_unpacked_bytes: int
     total_unpacked_bytes: int
+    import_stmt: str
+    import_ms_min: float
+    import_ms_median: float
+    import_instructions_median: int | None
     packages: tuple[PackageSize, ...]
+
+
+def _measure_cold_import(import_stmt: str, *, runs: int = 5) -> tuple[float, float, int | None]:
+    """Measure cold-process import wall ms (min/median) and hardware instructions retired."""
+    snippet = (
+        "import time\n"
+        "from bench.metrics import read_counters\n"
+        "c0 = read_counters(); t0 = time.perf_counter_ns()\n"
+        f"{import_stmt}\n"
+        "t1 = time.perf_counter_ns(); c1 = read_counters()\n"
+        "instr = (c1.instructions - c0.instructions) "
+        "if (c0.instructions is not None and c1.instructions is not None) else -1\n"
+        "print(f'{(t1 - t0) / 1e6:.4f} {instr}')\n"
+    )
+    env = os.environ.copy()
+    env["PYTHONPATH"] = f"{REPO_ROOT / 'python'}{os.pathsep}{REPO_ROOT}"
+    wall_ms: list[float] = []
+    instrs: list[int] = []
+    for _ in range(runs):
+        out = subprocess.check_output(
+            [sys.executable, "-c", snippet], cwd=REPO_ROOT, env=env, text=True
+        ).strip()
+        ms_s, in_s = out.splitlines()[-1].split()
+        wall_ms.append(float(ms_s))
+        val = int(in_s)
+        if val >= 0:
+            instrs.append(val)
+    med_instr = round(statistics.median(instrs)) if instrs else None
+    return round(min(wall_ms), 2), round(float(statistics.median(wall_ms)), 2), med_instr
 
 
 def _load_lock(path: Path = LOCK_PATH) -> dict[str, dict[str, Any]]:
@@ -200,6 +235,7 @@ def _measure_contender(
     pkgs.sort(key=lambda p: (order[p.bucket], -p.wheel_bytes, p.name))
     w_by = {b: sum(p.wheel_bytes for p in pkgs if p.bucket == b) for b in order}
     u_by = {b: sum(p.unpacked_bytes for p in pkgs if p.bucket == b) for b in order}
+    imp_min, imp_med, imp_instr = _measure_cold_import(spec.import_stmt)
     return OrmFootprint(
         key=spec.key,
         label=spec.label,
@@ -214,6 +250,10 @@ def _measure_contender(
         driver_unpacked_bytes=u_by["driver"],
         deps_unpacked_bytes=u_by["deps"],
         total_unpacked_bytes=sum(u_by.values()),
+        import_stmt=spec.import_stmt,
+        import_ms_min=imp_min,
+        import_ms_median=imp_med,
+        import_instructions_median=imp_instr,
         packages=tuple(pkgs),
     )
 
@@ -246,9 +286,12 @@ def main() -> None:
     print(f"Wrote {out_path} ({len(data['contenders'])} ORMs):")
     for c in (data["contenders"][key] for key in data["contender_order"]):
         w_mib, u_mib = c["total_wheel_bytes"] / 2**20, c["total_unpacked_bytes"] / 2**20
+        imp = c.get("import_ms_median")
+        imp_s = f" · import {imp:5.1f} ms" if imp is not None else ""
         print(
             f"  {c['label']:14s} ({c['driver']:18s}): "
-            f"{w_mib:5.2f} MiB wheel · {u_mib:5.2f} MiB unpacked · {c['package_count']:2d} pkgs"
+            f"{w_mib:5.2f} MiB wheel · {u_mib:5.2f} MiB unpacked · "
+            f"{c['package_count']:2d} pkgs{imp_s}"
         )
 
 

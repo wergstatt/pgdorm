@@ -68,7 +68,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
             "deltas in 1 fused temp-stage + `MERGE … RETURNING OLD/NEW` round trip."
         ),
         methods=("merge_feed_items",),
-        pgdorm_helpers=("_MERGE_FEED_STMT",),
+        pgdorm_helpers=("_PREP_MERGE_FEED",),
         story_path="story/13_staging_and_merge_import.md",
         story_label="Chapter 13 · The Nightly Feed",
     ),
@@ -104,7 +104,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
             "_ChargeJsonOut",
             "_BookingNestedOut",
             "_BOOKINGS_WITH_CHARGES_STMT",
-            "_NESTED_JSON_BOOKINGS_STMT",
+            "_PREP_NESTED_JSON_BOOKINGS",
         ),
         story_path="story/09_keyset_pagination_plans.md",
         story_label="Chapter 9 · The Endless Guest List",
@@ -258,6 +258,16 @@ def _contender_stats_line(
 ) -> str:
     sc = info["scenarios"][key]
     head = f"**{info['label']}** `{info['version']}` ({info['driver']})"
+    if sc.get("not_available"):
+        return f"{head} · *not available ({sc.get('reason', 'no streaming API')})*"
+    if sc.get("kind") == "load":
+        load = sc["load"]
+        primary = load.get("delay_1ms") or load.get("loaded_1ms") or next(iter(load.values()))
+        stats = (
+            f"**{primary['ops_per_sec']:,.0f} ops/s** @ 1 ms · "
+            f"p50 {primary['p50_ms']:.2f} ms · **{primary['rtts_per_op']:.2f} RTT/op**"
+        )
+        return f"{head} · {stats} · [`{adapter_path.name}`]({adapter_href})"
     if (
         key in {"pipeline_tx", "keyset_pagination", "point_lookup", "workflow_checkin"}
         and name == "pgdorm"
@@ -282,6 +292,12 @@ def _contender_stats_line(
 def _methods_for(meta: BenchScenarioMeta, scenario_key: str, name: str) -> tuple[str, ...]:
     if scenario_key == "copy_ingest" and name != "pgdorm":
         return ("bulk_insert_events",)
+    if scenario_key == "contended_booking" and name == "django":
+        return ("contended_book_one_sync",)
+    if scenario_key == "dashboard_queries" and name == "django":
+        return ("dashboard_queries_seq_sync",)
+    if scenario_key == "dashboard_queries" and name not in {"pgdorm", "django"}:
+        return ("dashboard_queries_seq", "dashboard_queries_gather")
     return (*meta.methods, *meta.pgdorm_extra_methods) if name == "pgdorm" else meta.methods
 
 
@@ -300,8 +316,25 @@ def render_contender_code(
     for name, info in bench.ordered_adapters(loaded):
         if scenario_key not in info["scenarios"]:
             continue
+        sc = info["scenarios"][scenario_key]
         adapter_path = adapter_path_for(scenario_key, name)
         adapter_href = rel_link(src, adapter_path)
+        label = info["label"]
+        stats_line = _contender_stats_line(name, info, scenario_key, adapter_path, adapter_href)
+        if sc.get("not_available"):
+            blocks.append(
+                "\n".join(
+                    (
+                        f'<details class="contender" data-label="{label}" markdown="1">',
+                        f"<summary>{label} (not available)</summary>",
+                        "",
+                        stats_line,
+                        "",
+                        "</details>",
+                    )
+                )
+            )
+            continue
         methods = _methods_for(meta, scenario_key, name)
         helpers = meta.pgdorm_helpers if name == "pgdorm" else ()
         code = _extract_adapter_snippets(
@@ -309,8 +342,6 @@ def render_contender_code(
             helper_names=helpers,
             method_names=methods,
         )
-        label = info["label"]
-        stats_line = _contender_stats_line(name, info, scenario_key, adapter_path, adapter_href)
         fence_title = f"bench/adapters/{adapter_path.name}"
         blocks.append(
             "\n".join(

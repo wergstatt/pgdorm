@@ -39,6 +39,8 @@ CHART_FILE_TO_SCENARIO: frozendict[str, str] = frozendict(
         "bench-work-queue.svg": "work_queue_claim",
         "bench-workflow-checkin.svg": "workflow_checkin",
         "bench-workflow-escalation.svg": "workflow_escalation",
+        "bench-stream-export.svg": "stream_export",
+        "bench-nested-top-n.svg": "nested_top_n",
     }
 )
 SCENARIO_TO_CHART_PREFIX: frozendict[str, str] = frozendict(
@@ -76,6 +78,8 @@ _SCENARIO_TITLES: frozendict[str, tuple[str, str]] = frozendict(
         "work_queue_claim": ("16. SKIP LOCKED Job Queue Claim", "Claim 10 tasks in 1 writable CTE"),
         "workflow_checkin": ("17. Check-In & Billing Workflow", "3 reads -> billing -> 6 writes"),
         "workflow_escalation": ("18. Sequential Chain Escalation", "5 dependent hops -> write"),
+        "stream_export": ("19. Streaming Large Export", "Stream 100,000 rows in bounded memory"),
+        "nested_top_n": ("20. 2-Level Nested Top-N", "50 guests x latest 3 bookings x 5 charges"),
     }
 )
 
@@ -128,7 +132,7 @@ def _single_entries(key: str, adapters: list[tuple[str, dict[str, Any]]]) -> lis
     rows: list[dict[str, Any]] = []
     for name, info in adapters:
         sc = info["scenarios"].get(key)
-        if sc is None:
+        if sc is None or sc.get("not_available") or sc.get("kind") == "load":
             continue
         if name == "pgdorm":
             rows.extend(_pgdorm_rows(key, sc, str(info["label"])))

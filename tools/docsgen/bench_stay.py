@@ -15,6 +15,15 @@ from docsgen.bench import (
     ratio,
     render_single_chart,
 )
+from docsgen.bench_load_docs import (
+    LOAD_AND_STREAM_KEYS,
+    LOAD_SCENARIOS,
+    STREAM_TOPN_SCENARIOS,
+    render_contended_booking_table,
+    render_dashboard_queries_table,
+    render_nested_top_n_table,
+    render_stream_export_table,
+)
 from docsgen.bench_meta import BenchScenarioMeta
 from docsgen.bench_pg_native import (
     PG_NATIVE_SCENARIO_KEYS,
@@ -53,6 +62,8 @@ EXTRA_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
     *TRADEOFF_SCENARIOS,
     *WORKFLOW_SCENARIOS,
     *PG_NATIVE_SCENARIOS,
+    *STREAM_TOPN_SCENARIOS,
+    *LOAD_SCENARIOS,
 )
 
 
@@ -72,12 +83,21 @@ def adapter_path_for(scenario_key: str, name: str) -> Path:
     if scenario_key == "copy_ingest":
         return adapters_dir / ("pg_native_pgdorm.py" if name == "pgdorm" else f"{name}_adapter.py")
     suffix = "sa" if name == "sqlalchemy" else name
-    if scenario_key in PG_NATIVE_SCENARIO_KEYS:
-        return adapters_dir / f"pg_native_{suffix}.py"
-    if scenario_key in WORKFLOW_SCENARIO_KEYS:
-        return adapters_dir / f"workflow_{suffix}.py"
-    if scenario_key in {"deep_join_graph", "point_lookup"}:
-        return adapters_dir / f"stay_{suffix}.py"
+    if scenario_key in LOAD_AND_STREAM_KEYS:
+        fname = (
+            "load_sa.py"
+            if name in {"sqlalchemy", "sqlmodel", "sqldataclass"}
+            else f"load_{suffix}.py"
+        )
+        return adapters_dir / fname
+    prefix_map = (
+        (PG_NATIVE_SCENARIO_KEYS, f"pg_native_{suffix}.py"),
+        (WORKFLOW_SCENARIO_KEYS, f"workflow_{suffix}.py"),
+        (frozenset({"deep_join_graph", "point_lookup"}), f"stay_{suffix}.py"),
+    )
+    for keys, fname in prefix_map:
+        if scenario_key in keys:
+            return adapters_dir / fname
     return adapters_dir / f"{name}_adapter.py"
 
 
@@ -166,9 +186,19 @@ def render_compact_table(key: str, adapters: list[tuple[str, dict[str, Any]]]) -
     return "\n".join(lines)
 
 
+_LOAD_TABLE_DISPATCH = {
+    "stream_export": render_stream_export_table,
+    "nested_top_n": render_nested_top_n_table,
+    "contended_booking": render_contended_booking_table,
+    "dashboard_queries": render_dashboard_queries_table,
+}
+
+
 def render_extra_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
     if section == "deep_join_graph":
         return render_deep_join_table(adapters)
+    if renderer := _LOAD_TABLE_DISPATCH.get(section):
+        return renderer(adapters)
     if section in WORKFLOW_SCENARIO_KEYS or section == "point_lookup":
         return render_compact_table(section, adapters)
     if section in PG_NATIVE_SCENARIO_KEYS:

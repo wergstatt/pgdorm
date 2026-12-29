@@ -39,6 +39,10 @@ class FootprintContender:
     deps_unpacked_bytes: int
     total_unpacked_bytes: int
     packages: tuple[FootprintPackage, ...]
+    import_stmt: str = ""
+    import_ms_min: float | None = None
+    import_ms_median: float | None = None
+    import_instructions_median: int | None = None
 
     def bytes_for(self, role: str, kind: str) -> int:
         if kind == "wheel":
@@ -104,6 +108,20 @@ class FootprintSnapshot:
                 driver_unpacked_bytes=int(info["driver_unpacked_bytes"]),
                 deps_unpacked_bytes=int(info["deps_unpacked_bytes"]),
                 total_unpacked_bytes=int(info["total_unpacked_bytes"]),
+                import_stmt=str(info.get("import_stmt", "")),
+                import_ms_min=(
+                    float(info["import_ms_min"]) if info.get("import_ms_min") is not None else None
+                ),
+                import_ms_median=(
+                    float(info["import_ms_median"])
+                    if info.get("import_ms_median") is not None
+                    else None
+                ),
+                import_instructions_median=(
+                    int(info["import_instructions_median"])
+                    if info.get("import_instructions_median") is not None
+                    else None
+                ),
                 packages=tuple(
                     FootprintPackage(
                         bucket=str(p["bucket"]),
@@ -181,6 +199,34 @@ def _build_rows(contenders: tuple[FootprintContender, ...], *, kind: str) -> lis
     return rows
 
 
+def _build_import_rows(contenders: tuple[FootprintContender, ...]) -> list[BarRow]:
+    rows: list[BarRow] = []
+    for info in contenders:
+        if info.import_ms_median is None:
+            continue
+        instr = (
+            bench.fmt_instr(info.import_instructions_median)
+            if info.import_instructions_median is not None
+            else "n/a"
+        )
+        rows.append(
+            BarRow(
+                label=info.label,
+                value=info.import_ms_median,
+                value_text=f"{info.import_ms_median:.1f} ms",
+                note=f"{instr} instr",
+                tone="pgdorm" if info.key == "pgdorm" else "peer",
+                tooltip=(
+                    f"{info.label} (`{info.import_stmt}`): "
+                    f"{info.import_ms_median:.1f} ms med ({info.import_ms_min:.1f} ms min), "
+                    f"{instr} instructions"
+                ),
+            )
+        )
+    rows.sort(key=lambda r: r.value)
+    return rows
+
+
 def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> dict[Path, str]:
     loaded = _resolve_snapshot(data)
     if loaded is None:
@@ -192,7 +238,7 @@ def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> di
     )
     pg = loaded.by_key("pgdorm")
     n_orms = len(loaded.contenders)
-    return {
+    out = {
         DIAGRAMS_DIR / "bench-footprint-wheel.svg": render_single_chart(
             ChartSpec(
                 aria_label=(
@@ -227,6 +273,26 @@ def chart_files(data: FootprintSnapshot | Mapping[str, Any] | None = None) -> di
             _build_rows(loaded.contenders, kind="unpacked"),
         ),
     }
+    imp_rows = _build_import_rows(loaded.contenders)
+    if imp_rows:
+        out[DIAGRAMS_DIR / "bench-footprint-import.svg"] = render_single_chart(
+            ChartSpec(
+                aria_label=(
+                    f"Cold-process import startup time across {n_orms} Python ORMs "
+                    "(ms, lower is better)"
+                ),
+                title="Cold-Process Import Startup — Fresh Interpreter (ms, lower is better)",
+                subtitle=(
+                    "Median of 5 fresh Python subprocesses importing ORM + PG async/driver stack"
+                ),
+                id_prefix="bench-footprint-import",
+                footer=(
+                    f"Metric: ms + hardware instructions retired · Python {env.python} ({env.arch})"
+                ),
+            ),
+            imp_rows,
+        )
+    return out
 
 
 def render_tile(src: Path) -> str:
@@ -340,6 +406,31 @@ def _render_packages(loaded: FootprintSnapshot) -> str:
     return "\n".join(blocks).rstrip()
 
 
+def _render_import_table(loaded: FootprintSnapshot) -> str:
+    rows = [c for c in loaded.contenders if c.import_ms_median is not None]
+    if not rows:
+        return (
+            "> *Run `uv run --no-sync python -m bench.footprint` to populate cold-import numbers.*"
+        )
+    rows.sort(key=lambda c: c.import_ms_median or 0.0)
+    lines = [
+        "| ORM | Cold Import Statement | Median ms | Min ms | Retired Instructions |",
+        "| :--- | :--- | ---: | ---: | ---: |",
+    ]
+    for info in rows:
+        lbl = f"**{info.label}**" if info.key == "pgdorm" else info.label
+        instr = (
+            bench.fmt_instr(info.import_instructions_median)
+            if info.import_instructions_median is not None
+            else "n/a"
+        )
+        lines.append(
+            f"| {lbl} `{info.version}` | `{info.import_stmt}` | "
+            f"**{info.import_ms_median:.1f} ms** | {info.import_ms_min:.1f} ms | {instr} |"
+        )
+    return "\n".join(lines)
+
+
 def render_section(kind: str, data: FootprintSnapshot | Mapping[str, Any] | None = None) -> str:
     loaded = _resolve_snapshot(data)
     if loaded is None:
@@ -348,6 +439,8 @@ def render_section(kind: str, data: FootprintSnapshot | Mapping[str, Any] | None
         return _render_meta(loaded)
     if kind == "summary":
         return _render_summary(loaded)
+    if kind == "import":
+        return _render_import_table(loaded)
     if kind == "packages":
         return _render_packages(loaded)
     raise ValueError(f"Unknown bench-footprint section {kind!r}")

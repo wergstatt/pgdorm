@@ -34,6 +34,11 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 > - Every eliminated round-trip saves a full network turnaround *and* avoids holding row locks across idle TCP waits.
 > - Pairing `tx.pipeline(commit=True)` with [`pgd.prepare()`](../guide/prepared-queries.md) eliminates per-call AST compilation across all 9 statements while achieving a **2×–6× RTT reduction** (`2` RTTs vs `4–12` RTTs across every peer inside a real `BEGIN…COMMIT` transaction). On `0 ms` localhost, the 4-RTT SA Core adapters (`SQLDataclass`/`SQLAlchemy 2`/`SQLModel`) edge ahead on client CPU (`6.0M–6.9M` vs `10.9M` total instr), but as soon as traffic hits a real network (`1 ms/RTT` One-Zone and `10 ms/RTT` Remote), `pgdorm`'s 2-RTT pipeline beats **every single peer** cleanly.
 
+## Everyday ORM vs hand-tuned peer code
+
+<!-- dorm:bench-everyday workflow_checkin -->
+<!-- /dorm:bench-everyday -->
+
 ## Contender implementations
 
 Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py) — zero hand-copied snippets.

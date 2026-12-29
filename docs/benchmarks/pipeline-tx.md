@@ -27,6 +27,11 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 >
 > Note the client CPU trade-off on `0 ms` localhost: `pgdorm`'s pure-Python pipeline execution (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->6.3M<!-- /dorm:benchval -->` ad-hoc / `<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->4.7M<!-- /dorm:benchval -->` prepared client instructions) retires more client instructions than sync Django (`<!-- dorm:benchval pipeline_tx.django.instr -->2.4M<!-- /dorm:benchval -->`), Cython `Iceaxe`, or hand-assembled `AUTOCOMMIT` writable CTEs in `SQLDataclass`/`SQLAlchemy 2`/`SQLModel` (which also complete in `1` RTT at `2.9M–3.7M` total instructions). `pgdorm` holds **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT** vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->1–6<!-- /dorm:benchval -->` RTTs — winning decisively over multi-RTT peers (`Iceaxe`, `Django ORM`, `Oxyde`, `4–6` RTTs) as soon as network ping reaches `1 ms/RTT`, while preserving composable multi-statement `tx.pipeline(commit=True)` semantics (needed on [Workload 14](rls-tenant-query.md) and [Workloads 17–18](workflow-checkin.md)). Hoisting [`pgd.prepare()`](../guide/prepared-queries.md) keeps SQL templates pre-compiled at import time even when `prepared_statements=False` behind PgBouncer.
 
+## Everyday ORM vs hand-tuned peer code
+
+<!-- dorm:bench-everyday pipeline_tx -->
+<!-- /dorm:bench-everyday -->
+
 ## Contender implementations
 
 Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py) — zero hand-copied snippets.

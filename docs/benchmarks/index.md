@@ -272,6 +272,15 @@
 
 ---
 
+## Concurrency & Real-Latency Load
+
+Multi-client throughput (`ops/s`, higher is better) and `p50`/`p95` tail latency measured directly through a **separate-process delayed TCP proxy** (`bench/proxy_proc.py`) with real `0 ms` and `1 ms` packet delay (verified with a live `SELECT 1` ping) — kept separate from the analytical single-client latency slider above.
+
+<!-- dorm:bench-load-mosaic -->
+<!-- /dorm:bench-load-mosaic -->
+
+---
+
 ## Trade-Offs & Design Choices
 
 Single-database specialization and statelessness are deliberate engineering choices with concrete trade-offs:

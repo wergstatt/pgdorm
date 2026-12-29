@@ -10,6 +10,7 @@ class ContenderSpec:
     orm_pkg: str
     driver_label: str
     roots: tuple[tuple[str, tuple[str, ...]], ...]
+    import_stmt: str
 
 
 CONTENDERS: tuple[ContenderSpec, ...] = (
@@ -19,6 +20,7 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="pgdorm",
         driver_label="psycopg[binary]",
         roots=(("pgdorm", ("binary",)),),
+        import_stmt="import pgdorm",
     ),
     ContenderSpec(
         key="sqldataclass",
@@ -26,6 +28,7 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="sqldataclass",
         driver_label="asyncpg",
         roots=(("sqldataclass", ()), ("sqlalchemy", ("asyncio",)), ("asyncpg", ())),
+        import_stmt="import sqldataclass, asyncpg",
     ),
     ContenderSpec(
         key="oxyde",
@@ -33,6 +36,7 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="oxyde",
         driver_label="oxyde-core (sqlx)",
         roots=(("oxyde", ()),),
+        import_stmt="import oxyde",
     ),
     ContenderSpec(
         key="iceaxe",
@@ -40,6 +44,7 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="iceaxe",
         driver_label="asyncpg",
         roots=(("iceaxe", ()),),
+        import_stmt="import iceaxe",
     ),
     ContenderSpec(
         key="sqlalchemy",
@@ -47,6 +52,7 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="sqlalchemy",
         driver_label="asyncpg",
         roots=(("sqlalchemy", ("asyncio",)), ("asyncpg", ())),
+        import_stmt="import sqlalchemy, sqlalchemy.orm, sqlalchemy.ext.asyncio, asyncpg",
     ),
     ContenderSpec(
         key="sqlmodel",
@@ -54,6 +60,7 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="sqlmodel",
         driver_label="asyncpg",
         roots=(("sqlmodel", ()), ("sqlalchemy", ("asyncio",)), ("asyncpg", ())),
+        import_stmt="import sqlmodel, asyncpg",
     ),
     ContenderSpec(
         key="django",
@@ -61,5 +68,6 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="django",
         driver_label="psycopg[binary]",
         roots=(("django", ()), ("psycopg", ("binary",))),
+        import_stmt="import django, psycopg",
     ),
 )

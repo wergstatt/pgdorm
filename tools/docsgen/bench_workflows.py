@@ -37,6 +37,7 @@ BENCH_GROUPS: tuple[BenchGroup, ...] = (
             "nested_m2m_api",
             "distinct_on_latest",
             "nested_json_api",
+            "nested_top_n",
         ),
     ),
     BenchGroup(
@@ -51,6 +52,7 @@ BENCH_GROUPS: tuple[BenchGroup, ...] = (
             "get_or_create_batch",
             "rls_tenant_query",
             "rich_types_codec",
+            "stream_export",
         ),
     ),
     BenchGroup(

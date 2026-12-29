@@ -9,6 +9,7 @@ from archmap.svg import digest, graphviz_available, render, stamp, stamp_text
 from docsgen.bench import chart_files
 from docsgen.bench_footprint import chart_files as footprint_chart_files
 from docsgen.bench_interactive import render_duration_svg_files
+from docsgen.bench_load_docs import render_load_charts
 from docsgen.paths import BUILD_DIAGRAMS_DIR, DIAGRAMS_DIR
 
 _BENCH_STAMP_RE = re.compile(r"<!-- docsgen sha256=(?P<digest>[0-9a-f]{64}) -->")
@@ -29,6 +30,7 @@ def _generated_bench_map() -> dict[str, str]:
     merged = {
         **chart_files(),
         **render_duration_svg_files(),
+        **render_load_charts(),
         **footprint_chart_files(),
     }
     return {path.name: svg for path, svg in sorted(merged.items(), key=lambda kv: kv[0].name)}

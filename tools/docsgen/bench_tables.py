@@ -47,6 +47,9 @@ def _render_meta(loaded: dict[str, Any], adapters: _AdapterList) -> str:
         f"{scale.get('get_or_create_batch', 500):,} DO SELECT · "
         f"{scale.get('rich_rows', 2_000):,} rich types · "
         f"{scale.get('distinct_sites', 1000):,} DISTINCT ON sites · "
+        f"{scale.get('stream_rows', 100_000):,} stream export · "
+        f"{scale.get('top_n_guests', 50)}{MULT}"
+        f"{scale.get('top_n_bookings_per_guest', 200)} top-N · "
         f"warmup={scale['warmup']}, repeats={scale['repeats']} (medians)"
     )
     return "\n".join(
@@ -74,7 +77,9 @@ def _summary_row(
     pg_rtt = int(pg_item["wire"]["rtts"])
     pg_instr = instr_key(pg_item)
     peer_items = [
-        (info["label"], extract_sc(info["scenarios"])) for k, info in adapters if k != "pgdorm"
+        (info["label"], extract_sc(info["scenarios"]))
+        for k, info in adapters
+        if k != "pgdorm" and not extract_sc(info["scenarios"]).get("not_available")
     ]
     best_rtt_peer = min(peer_items, key=lambda p: int(p[1]["wire"]["rtts"]))
     best_cpu_peer = min(peer_items, key=lambda p: instr_key(p[1]))
@@ -154,6 +159,8 @@ _SUMMARY_SPECS: tuple[tuple[str, str, str, Callable[[dict[str, Any]], dict[str, 
         "workflow-escalation",
         _sc("workflow_escalation"),
     ),
+    ("stream_export", "19. Streaming Export (100k)", "stream-export", _sc("stream_export")),
+    ("nested_top_n", "20. Nested Top-N (50x3x5)", "nested-top-n", _sc("nested_top_n")),
 )
 
 
