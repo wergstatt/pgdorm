@@ -81,15 +81,16 @@ def compile_merge_body(
         if mrg.on_never_flag:
             on_sql = "ON FALSE"
         else:
-            if mrg.on_pred is not None:
-                on_parts = [writer.render_expr(mrg.on_pred, parent_prec=20)]
-            else:
-                on_parts = [f"t.{quote_ident(tc)} = s.{quote_ident(sc)}" for tc, sc in mrg.on_pairs]
+            on_parts: list[str | ExprBase] = (
+                [mrg.on_pred]
+                if mrg.on_pred is not None
+                else [f"t.{quote_ident(tc)} = s.{quote_ident(sc)}" for tc, sc in mrg.on_pairs]
+            )
             if (sti_t := sti_discriminator_predicate(mrg.table)) is not None:
-                on_parts.append(writer.render_expr(sti_t, parent_prec=20))
+                on_parts.append(sti_t)
             if (df_t := default_filter_predicate(mrg.table, unfiltered=False)) is not None:
-                on_parts.append(writer.render_expr(df_t, parent_prec=20))
-            on_sql = f"ON {' AND '.join(on_parts)}"
+                on_parts.append(df_t)
+            on_sql = f"ON {writer.render_conjunction(on_parts)}"
         lines = [f"MERGE INTO {tbl_sql} AS t", f"USING {using_sql}", on_sql]
         for clause in mrg.when_clauses:
             lines.append(_render_merge_when(writer, mrg, clause, source_cols))
@@ -135,7 +136,7 @@ def _render_merge_using(
         if preds:
             col_sql = ", ".join(quote_ident(c) for c in cols)
             tbl_ref = writer.format_table_ref(src)
-            where_sql = " AND ".join(writer.render_expr(p) for p in preds)
+            where_sql = writer.render_conjunction(preds)
             return f"(\nSELECT {col_sql}\nFROM {tbl_ref}\nWHERE {where_sql}\n) AS s", cols
         return f"{writer.format_table_ref(src)} AS s", cols
     assert isinstance(src, ReadQuery)

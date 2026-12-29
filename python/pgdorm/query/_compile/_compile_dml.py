@@ -91,15 +91,15 @@ def compile_update_body(writer: SqlWriter, upd: Update[object]) -> str:
         lines = [f"UPDATE {tbl_sql}", format_set_clause(set_parts)]
         if upd.from_sources:
             lines.append(f"FROM {_render_dml_sources(writer, upd.from_sources)}")
-        where_parts = _dml_where_parts(
+        where_sql = _dml_where_sql(
             writer,
             upd.table,
             upd.where_preds,
             upd.unfiltered_reason is not None,
             extra_sources=upd.from_sources,
         )
-        if where_parts:
-            lines.append(f"WHERE {' AND '.join(where_parts)}")
+        if where_sql:
+            lines.append(f"WHERE {where_sql}")
         return "\n".join(lines)
     finally:
         writer.qualify_cols = prev_qual
@@ -122,7 +122,7 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
         transformed = [apply_col_decorator(col, v) for v in vals]
         phs.append(bind_unnest_col_array(writer, tname, col, transformed))
         u_col_names.append(cname)
-    where_parts = [
+    where_parts: list[str | ExprBase] = [
         f"{quote_ident(tname)}.{quote_ident(k)} = _u.{quote_ident(k)}" for k in upd.key_cols
     ]
     prev_qual = writer.qualify_cols
@@ -130,15 +130,16 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
     try:
         sti_p = sti_discriminator_predicate(upd.table)
         if sti_p is not None:
-            where_parts.append(writer.render_expr(sti_p))
+            where_parts.append(sti_p)
         df_p = default_filter_predicate(upd.table, unfiltered=upd.unfiltered_reason is not None)
         if df_p is not None:
-            where_parts.append(writer.render_expr(df_p))
+            where_parts.append(df_p)
+        where_sql = writer.render_conjunction(where_parts)
     finally:
         writer.qualify_cols = prev_qual
     set_line = format_set_clause(set_parts)
     unnest_sql = format_unnest_with_ordinality(phs, u_col_names, alias="_u")
-    return f"UPDATE {tbl_sql}\n{set_line}\nFROM {unnest_sql}\nWHERE {' AND '.join(where_parts)}"
+    return f"UPDATE {tbl_sql}\n{set_line}\nFROM {unnest_sql}\nWHERE {where_sql}"
 
 
 def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:
@@ -157,15 +158,15 @@ def compile_delete_body(writer: SqlWriter, del_stmt: Delete[object]) -> str:
         lines = [render_sql_template(t"DELETE FROM {Sql(tbl_sql)}")]
         if del_stmt.using_sources:
             lines.append(f"USING {_render_dml_sources(writer, del_stmt.using_sources)}")
-        where_parts = _dml_where_parts(
+        where_sql = _dml_where_sql(
             writer,
             del_stmt.table,
             del_stmt.where_preds,
             del_stmt.unfiltered_reason is not None,
             extra_sources=del_stmt.using_sources,
         )
-        if where_parts:
-            lines.append(f"WHERE {' AND '.join(where_parts)}")
+        if where_sql:
+            lines.append(f"WHERE {where_sql}")
         return "\n".join(lines)
     finally:
         writer.qualify_cols = prev_qual
@@ -176,14 +177,14 @@ def compile_truncate_body(writer: SqlWriter, trunc: Truncate[object]) -> str:
     return f"TRUNCATE TABLE {writer.format_table_ref(trunc.table)}"
 
 
-def _dml_where_parts(
+def _dml_where_sql(
     writer: SqlWriter,
     table: type[Table],
     preds: tuple[ExprBase, ...],
     unfiltered: bool,
     *,
     extra_sources: Sequence[object] = (),
-) -> list[str]:
+) -> str:
     exprs: list[ExprBase] = []
     for src in (table, *extra_sources):
         if not is_concrete_table(src):
@@ -195,8 +196,7 @@ def _dml_where_parts(
         if df_p is not None:
             exprs.append(df_p)
     exprs.extend(preds)
-    prec = 20 if len(exprs) > 1 else 0
-    return [writer.render_expr(p, parent_prec=prec) for p in exprs]
+    return writer.render_conjunction(exprs)
 
 
 def render_returning_clause(

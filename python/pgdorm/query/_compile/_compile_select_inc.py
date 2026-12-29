@@ -279,13 +279,16 @@ def _render_distinct_lateral_select(
                 for i, c in enumerate(slot.col_names)
             ]
             p_alias = inc.parent_alias or root_alias
-            conds = [
+            conds: list[str | ExprBase | ExprNode] = [
                 f"{quote_ident(t_alias)}.{quote_ident(cc)} = "
                 f"{quote_ident(p_alias)}.{quote_ident(pc)}"
                 for pc, cc in zip(inc.parent_cols, inc.child_cols, strict=True)
             ]
-            _append_target_filters(writer, inc.target, inc.where_expr, conds, unfiltered=unfiltered)
-            sub = f"SELECT {', '.join(aggs)}\nFROM {from_sql}\nWHERE {' AND '.join(conds)}"
+            _append_target_filters(inc.target, inc.where_expr, conds, unfiltered=unfiltered)
+            sub = (
+                f"SELECT {', '.join(aggs)}\nFROM {from_sql}\n"
+                f"WHERE {writer.render_conjunction(conds)}"
+            )
             lat_sql = f"CROSS JOIN LATERAL (\n{indent_sql(sub)}\n) AS {quote_ident(j_alias)}"
             inc_joins.append(lat_sql)
             inc_cols.extend(f"{quote_ident(j_alias)}._a{i}" for i in range(len(slot.col_names)))

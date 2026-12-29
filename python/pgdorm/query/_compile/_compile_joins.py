@@ -208,26 +208,20 @@ def render_join_clause(
     if j.kind is JoinKind.CROSS:
         return f"{kw} {target_sql}"
     if j.on_expr is not None:
-        on_sql = writer.render_expr(j.on_expr)
-        cond_sql = (
-            " AND ".join([f"({on_sql})", *(writer.render_expr(p) for p in extra_preds)])
-            if extra_preds
-            else on_sql
-        )
-        return f"{kw} {target_sql} ON {cond_sql}"
+        return f"{kw} {target_sql} ON {writer.render_conjunction([j.on_expr, *extra_preds])}"
     assert j.resolved_pair is not None
     lint_join_pair_indexed(j.resolved_pair, allow_seq_scan=allow_seq_scan)
     pair = j.resolved_pair
     if pair.use_using and not extra_preds:
         u_cols = ", ".join(quote_ident(c) for c in pair.right_cols)
         return f"{kw} {target_sql} USING ({u_cols})"
-    eqs = [
+    eqs: list[str | ExprBase] = [
         f"{quote_ident(pair.left_alias)}.{quote_ident(lc)} = "
         f"{quote_ident(pair.right_alias)}.{quote_ident(rc)}"
         for lc, rc in zip(pair.left_cols, pair.right_cols, strict=True)
     ]
-    eqs.extend(writer.render_expr(p) for p in extra_preds)
-    return f"{kw} {target_sql} ON {' AND '.join(eqs)}"
+    eqs.extend(extra_preds)
+    return f"{kw} {target_sql} ON {writer.render_conjunction(eqs)}"
 
 
 def _finish_non_table_join(writer: SqlWriter, kw: str, target_sql: str, j: JoinSpec) -> str:
@@ -288,30 +282,32 @@ def _render_one_semi_anti(
     writer.qualify_cols = True
     try:
         tbl_sql = writer.format_table_ref(spec.target)
-        corr_parts = _semi_correlation_parts(writer, spec, unfiltered=unfiltered)
+        corr_parts = _semi_correlation_parts(spec, unfiltered=unfiltered)
         if spec.universal:
             assert spec.where_expr is not None
-            neg_cond = writer.render_expr(
-                IsBoolNode(expr=spec.where_expr.node, value=True, negated=True)
-            )
-            body_where = " AND ".join([*corr_parts, neg_cond])
+            neg_node = IsBoolNode(expr=spec.where_expr.node, value=True, negated=True)
+            rendered_corr = [
+                p if isinstance(p, str) else writer.render_expr(p, parent_prec=20)
+                for p in corr_parts
+            ]
+            body_where = writer.render_conjunction([*rendered_corr, neg_node])
             not_exists_sql = "\n".join(
                 ["NOT EXISTS (", "  SELECT 1", f"  FROM {tbl_sql}", f"  WHERE {body_where}", ")"]
             )
             if not spec.require_non_empty:
                 return [not_exists_sql]
-            non_empty_where = " AND ".join(corr_parts)
+            non_empty_where = writer.render_conjunction(rendered_corr)
             exists_sql = "\n".join(
                 ["EXISTS (", "  SELECT 1", f"  FROM {tbl_sql}", f"  WHERE {non_empty_where}", ")"]
             )
             return [not_exists_sql, exists_sql]
-        all_parts = list(corr_parts)
+        all_parts: list[str | ExprBase] = list(corr_parts)
         if spec.where_expr is not None:
-            all_parts.append(writer.render_expr(spec.where_expr))
+            all_parts.append(spec.where_expr)
         kw = "NOT EXISTS" if spec.negated else "EXISTS"
         lines = [f"{kw} (", "  SELECT 1", f"  FROM {tbl_sql}"]
         if all_parts:
-            lines.append(f"  WHERE {' AND '.join(all_parts)}")
+            lines.append(f"  WHERE {writer.render_conjunction(all_parts)}")
         lines.append(")")
         return ["\n".join(lines)]
     finally:
@@ -319,14 +315,13 @@ def _render_one_semi_anti(
 
 
 def _semi_correlation_parts(
-    writer: SqlWriter,
     spec: SemiAntiJoinSpec,
     *,
     unfiltered: bool,
-) -> list[str]:
-    parts: list[str] = []
+) -> list[str | ExprBase]:
+    parts: list[str | ExprBase] = []
     if spec.on_expr is not None:
-        parts.append(writer.render_expr(spec.on_expr))
+        parts.append(spec.on_expr)
     elif spec.resolved_pair is not None:
         pair = spec.resolved_pair
         for rc, lc in zip(pair.right_cols, pair.left_cols, strict=True):
@@ -336,8 +331,8 @@ def _semi_correlation_parts(
             )
     sti_p = sti_discriminator_predicate(spec.target)
     if sti_p is not None:
-        parts.append(writer.render_expr(sti_p))
+        parts.append(sti_p)
     df_p = default_filter_predicate(spec.target, unfiltered=unfiltered)
     if df_p is not None:
-        parts.append(writer.render_expr(df_p))
+        parts.append(df_p)
     return parts

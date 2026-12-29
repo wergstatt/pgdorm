@@ -104,8 +104,15 @@ def _emit_bounded_corr_proj(
 ) -> None:
     if not proj_items:
         return
-    conds = [c for c in (f"({outer_guard}) IS TRUE" if outer_guard else None, where_sql) if c]
-    w_clause = f"\n        WHERE {' AND '.join(conds)}" if conds else ""
+    conds = [
+        c
+        for c in (
+            f"({outer_guard}) IS TRUE" if outer_guard else None,
+            f"({where_sql})" if outer_guard and where_sql else where_sql,
+        )
+        if c
+    ]
+    w_clause = f"\n        WHERE {writer.render_conjunction(conds)}" if conds else ""
     ob_clause = (
         "\n        ORDER BY "
         + ", ".join(

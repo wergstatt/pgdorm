@@ -201,11 +201,9 @@ def test_select_includes_and_joins_edge_cases() -> None:
         _compile_includes_mod._asof_direction_sql(AsofDirection.BACKWARD_STRICT)[0],
         _compile_includes_mod._asof_direction_sql(AsofDirection.FORWARD)[0],
     ) == ("<", ">=")
-    inc_wheres: list[str] = []
-    _compile_includes_mod._append_target_filters(
-        w_inc, SoftDeleteNote, None, inc_wheres, unfiltered=False
-    )
-    assert any("deleted_at IS NULL" in p for p in inc_wheres)
+    inc_wheres: list[str | pgd.ExprBase | pgd.model.ExprNode] = []
+    _compile_includes_mod._append_target_filters(SoftDeleteNote, None, inc_wheres, unfiltered=False)
+    assert "deleted_at IS NULL" in w_inc.render_conjunction(inc_wheres)
     assert _compile_includes_mod._through_join_cond("th", ("id",), "tgt", ("id",)) == "USING (id)"
     assert (
         _compile_includes_mod._through_join_cond("th", ("tgt_id",), "tgt", ("id",))

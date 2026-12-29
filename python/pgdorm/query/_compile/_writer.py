@@ -1,6 +1,6 @@
 """Canonical PostgreSQL 18/19 DML SQL writer (`SqlWriter`) over the unified `ExprNode` renderer."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
 from pgdorm.model import (
@@ -235,6 +235,13 @@ class SqlWriter(ExprRenderCtx):
                 f"Expected Expr or ExprNode, got {type(expr).__name__}"
             )
         return render_expr_node(self, node, parent_prec, use_cache=use_cache)
+
+    def render_conjunction(self, parts: Sequence[str | ExprBase | ExprNode]) -> str:
+        """Render and AND-join predicates, parenthesizing lower-precedence expressions."""
+        prec = 20 if len(parts) > 1 else 0
+        return " AND ".join(
+            p if isinstance(p, str) else self.render_expr(p, parent_prec=prec) for p in parts
+        )
 
     def write_window_frame(self, frame: WindowFrame) -> str:
         """Render a typed `WindowFrame` into canonical SQL."""

@@ -217,9 +217,9 @@ def _emit_plain_select(
         if sel.source is not None:
             lines.append(f"FROM {_render_from_source(writer, sel.source)}")
         _append_join_lines(writer, sel, lines, allow_seq=allow_seq, unfiltered=unfiltered)
-        where_parts = _collect_where_parts(writer, sel, allow_seq=allow_seq, unfiltered=unfiltered)
-        if where_parts:
-            lines.append(f"WHERE {' AND '.join(where_parts)}")
+        where_sql = _collect_where_sql(writer, sel, allow_seq=allow_seq, unfiltered=unfiltered)
+        if where_sql:
+            lines.append(f"WHERE {where_sql}")
         writer.reuse_exprs = bool(sel.group_by_items or sel.distinct_on)
         _append_tail_clauses(writer, sel, lines, exists_mode=exists_mode)
         return "\n".join(lines)
@@ -256,9 +256,9 @@ def _append_source_scope_preds(src: object, out: list[ExprBase], *, unfiltered: 
         out.append(df_p)
 
 
-def _collect_where_parts(
+def _collect_where_sql(
     writer: SqlWriter, sel: Select[object], *, allow_seq: bool, unfiltered: bool
-) -> list[str]:
+) -> str:
     expr_preds: list[ExprBase] = []
     if sel.source is not None:
         _append_source_scope_preds(sel.source, expr_preds, unfiltered=unfiltered)
@@ -280,7 +280,7 @@ def _collect_where_parts(
                 writer, sel.semi_anti_joins, allow_seq_scan=allow_seq, unfiltered=unfiltered
             )
         )
-    return where_parts
+    return writer.render_conjunction(where_parts)
 
 
 def _append_tail_clauses(
@@ -294,9 +294,7 @@ def _append_tail_clauses(
         gb = ", ".join(_render_group_by_item(writer, it) for it in sel.group_by_items)
         lines.append(f"GROUP BY {gb}")
     if sel.having_preds:
-        h_prec = 20 if len(sel.having_preds) > 1 else 0
-        hv = " AND ".join(writer.render_expr(p, parent_prec=h_prec) for p in sel.having_preds)
-        lines.append(f"HAVING {hv}")
+        lines.append(f"HAVING {writer.render_conjunction(sel.having_preds)}")
     if sel.order_by_specs and not exists_mode:
         proj_aliases = {item.name for item in sel.explicit_columns if isinstance(item, AliasedExpr)}
         ob = ", ".join(_render_order_item(writer, o, proj_aliases) for o in sel.order_by_specs)

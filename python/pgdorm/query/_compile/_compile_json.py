@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from pgdorm.model import AliasedExpr, ColBase, ExprBase, QueryBuildError, TableInfo
+from pgdorm.model import AliasedExpr, ColBase, ExprBase, ExprNode, QueryBuildError, TableInfo
 from pgdorm.query._ast import (
     IncludeSpec,
     Returning,
@@ -91,17 +91,17 @@ def _render_distinct_lateral_item(
         target_tbl, target_alias, slot.elem_cls, slot.col_names, include_secrets=include_secrets
     )
     root_alias = source_alias_name(sel.source) if sel.source else ""
-    wheres: list[str] = []
+    wheres: list[str | ExprBase | ExprNode] = []
     if inc.on_expr is not None:
         from_sql = _temporal_from_ref(writer, inc.target, target_alias)
-        wheres.append(writer.render_expr(inc.on_expr))
+        wheres.append(inc.on_expr)
     else:
         from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
         p_alias = quote_ident(inc.parent_alias or root_alias)
         for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
             wheres.append(f"{kc} = {p_alias}.{quote_ident(pc)}")
-    _append_target_filters(writer, inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
-    where_line = f"\nWHERE {' AND '.join(wheres)}" if wheres else ""
+    _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
+    where_line = f"\nWHERE {writer.render_conjunction(wheres)}" if wheres else ""
     order_s = ", ".join(writer.write_order_spec(o) for o in inc.order_by) if inc.order_by else ""
     sub = _render_distinct_lateral_sub(
         writer, item_sql, from_sql, where_line, order_s, limit=inc.limit
@@ -281,6 +281,7 @@ def _render_equi_json_cte(
         from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
         base_keys = [ctx.base_col_map[(inc.parent_alias or "", pc)] for pc in inc.parent_cols]
         k_selects = [f"{kc} AS _k{i}" for i, kc in enumerate(key_cols)]
+        wheres: list[str | ExprBase | ExprNode]
         if len(key_cols) > 1:
             rhs = [f"{ctx.base_cte}.{bc}" for bc in base_keys]
             wheres = [
@@ -297,14 +298,13 @@ def _render_equi_json_cte(
                     t"  FROM {Sql(ctx.base_cte)}\n)"
                 )
             ]
-        _append_target_filters(
-            writer, inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered
-        )
+        _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
+        where_sql = writer.render_conjunction(wheres)
         agg = f"json_agg({item_sql}{order_sql}) AS items"
         body = render_sql_template(
             t"SELECT {SqlJoin([*k_selects, agg])}\n"
             t"FROM {Sql(from_sql)}\n"
-            t"WHERE {SqlJoin(wheres, ' AND ')}\n"
+            t"WHERE {Sql(where_sql)}\n"
             t"GROUP BY {SqlJoin(key_cols)}"
         )
         cte_sql = format_cte_block(child_cte, body)
@@ -312,7 +312,7 @@ def _render_equi_json_cte(
             f"{quote_ident(child_cte)}._k{i} = {ctx.base_cte}.{bc}"
             for i, bc in enumerate(base_keys)
         ]
-        join_sql = f"LEFT JOIN {quote_ident(child_cte)} ON {' AND '.join(on_parts)}"
+        join_sql = f"LEFT JOIN {quote_ident(child_cte)} ON {writer.render_conjunction(on_parts)}"
         return cte_sql, join_sql
     finally:
         writer.qualify_cols = prev_qual
@@ -337,20 +337,17 @@ def _render_lateral_json_join(
             slot.col_names,
             include_secrets=ctx.include_secrets,
         )
-        wheres: list[str] = []
+        wheres: list[str | ExprBase | ExprNode] = []
         if inc.on_expr is not None:
             from_sql = _temporal_from_ref(writer, inc.target, target_alias)
-            remapped = remap_on_node(inc.on_expr.node, ctx.base_cte, ctx.base_col_map)
-            wheres.append(writer.render_expr(remapped))
+            wheres.append(remap_on_node(inc.on_expr.node, ctx.base_cte, ctx.base_col_map))
         else:
             from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
             for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
                 bc = ctx.base_col_map[(inc.parent_alias or "", pc)]
                 wheres.append(f"{kc} = {ctx.base_cte}.{bc}")
-        _append_target_filters(
-            writer, inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered
-        )
-        where_line = f"\nWHERE {' AND '.join(wheres)}" if wheres else ""
+        _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=ctx.unfiltered)
+        where_line = f"\nWHERE {writer.render_conjunction(wheres)}" if wheres else ""
         order_s = (
             ", ".join(writer.write_order_spec(o) for o in inc.order_by) if inc.order_by else ""
         )

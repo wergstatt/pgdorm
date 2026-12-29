@@ -58,12 +58,13 @@ def render_asof_join(
             tol_ph = writer.bind_value(spec.tolerance, None)
             wheres.append(f"{r_at} {tol_op} {l_at} {tol_sign} {tol_ph}")
         if spec.where_expr is not None:
-            wheres.append(writer.render_expr(spec.where_expr))
+            wheres.append(spec.where_expr)
+        where_sql = writer.render_conjunction(wheres)
         lim_ph = writer.bind_value(1, "int8")
         inner = (
             f"SELECT {proj}\n"
             f"FROM {from_ref}\n"
-            f"WHERE {' AND '.join(wheres)}\n"
+            f"WHERE {where_sql}\n"
             f"ORDER BY {r_at} {order_dir}\n"
             f"LIMIT {lim_ph}"
         )
@@ -150,12 +151,13 @@ def _render_knn_arm(
         if spec.max_distance is not None:
             wheres.append(f"{r_at} <= {l_at} + {writer.bind_value(spec.max_distance, None)}")
     if spec.where_expr is not None:
-        wheres.append(writer.render_expr(spec.where_expr))
+        wheres.append(spec.where_expr)
+    where_sql = writer.render_conjunction(wheres)
     k_ph = writer.bind_value(spec.k, "int8")
     return (
         f"SELECT {proj}, {dist_expr} AS _pgdorm_dist\n"
         f"FROM {from_ref}\n"
-        f"WHERE {' AND '.join(wheres)}\n"
+        f"WHERE {where_sql}\n"
         f"ORDER BY {r_at} {order_dir}\n"
         f"LIMIT {k_ph}"
     )
@@ -173,18 +175,18 @@ def _temporal_base_wheres(
     by_pairs: Sequence[tuple[ExprBase, ColBase]],
     *,
     unfiltered: bool,
-) -> list[str]:
+) -> list[str | ExprBase | ExprNode]:
     alias = source_alias_name(target)
-    wheres: list[str] = [
+    wheres: list[str | ExprBase | ExprNode] = [
         f"{quote_ident(alias)}.{quote_ident(r_col.name)} = {writer.render_expr(l_expr)}"
         for l_expr, r_col in by_pairs
     ]
     sti_p = sti_discriminator_predicate(target)
     if sti_p is not None:
-        wheres.append(writer.render_expr(sti_p))
+        wheres.append(sti_p)
     df_p = default_filter_predicate(target, unfiltered=unfiltered)
     if df_p is not None:
-        wheres.append(writer.render_expr(df_p))
+        wheres.append(df_p)
     return wheres
 
 
@@ -313,6 +315,7 @@ def _render_equi_include(
     from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
     base_keys = [base_col_map[(inc.parent_alias or "", pc)] for pc in inc.parent_cols]
     k_selects = [f"{kc} AS _k{i}" for i, kc in enumerate(key_cols)]
+    wheres: list[str | ExprBase | ExprNode]
     if len(key_cols) > 1:
         rhs_cols = [f"{base_cte}.{bc}" for bc in base_keys]
         wheres = [
@@ -329,11 +332,12 @@ def _render_equi_include(
             )
             for kc, bc in zip(key_cols, base_keys, strict=True)
         ]
-    _append_target_filters(writer, inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
+    _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
+    where_sql = writer.render_conjunction(wheres)
     sub = render_sql_template(
         t"SELECT {SqlJoin([*k_selects, *agg_exprs])}\n"
         t"FROM {Sql(from_sql)}\n"
-        t"WHERE {SqlJoin(wheres, ' AND ')}\n"
+        t"WHERE {Sql(where_sql)}\n"
         t"GROUP BY {SqlJoin(key_cols)}"
     )
     on_parts = [
@@ -341,7 +345,7 @@ def _render_equi_include(
     ]
     join_sql = (
         f"LEFT JOIN (\n{indent_sql(sub)}\n) AS {quote_ident(inc_join_alias)} "
-        f"ON {' AND '.join(on_parts)}"
+        f"ON {writer.render_conjunction(on_parts)}"
     )
     return join_sql, outer_cols
 
@@ -366,21 +370,20 @@ def _equi_include_from_and_keys(
 
 
 def _append_target_filters(
-    writer: SqlWriter,
     target: AnyTableLike,
     where_expr: ExprBase | None,
-    wheres: list[str],
+    wheres: list[str | ExprBase | ExprNode],
     *,
     unfiltered: bool,
 ) -> None:
     sti_p = sti_discriminator_predicate(target)
     if sti_p is not None:
-        wheres.append(writer.render_expr(sti_p))
+        wheres.append(sti_p)
     df_p = default_filter_predicate(target, unfiltered=unfiltered)
     if df_p is not None:
-        wheres.append(writer.render_expr(df_p))
+        wheres.append(df_p)
     if where_expr is not None:
-        wheres.append(writer.render_expr(where_expr))
+        wheres.append(where_expr)
 
 
 def _through_join_cond(
@@ -417,18 +420,17 @@ def _render_lateral_include(
 ) -> tuple[str, list[str]]:
     target_alias = source_alias_name(inc.target)
     t_cols = unwrap_table_cls(inc.target).__pg_meta__.columns
-    wheres: list[str] = []
+    wheres: list[str | ExprBase | ExprNode] = []
     if inc.on_expr is not None:
         from_sql = _temporal_from_ref(writer, inc.target, target_alias)
-        remapped = remap_on_node(inc.on_expr.node, base_cte, base_col_map)
-        wheres.append(writer.render_expr(remapped))
+        wheres.append(remap_on_node(inc.on_expr.node, base_cte, base_col_map))
     else:
         from_sql, key_cols = _equi_include_from_and_keys(writer, inc, target_alias)
         for pc, kc in zip(inc.parent_cols, key_cols, strict=True):
             bc = base_col_map.get((inc.parent_alias or "", pc), quote_ident(pc))
             wheres.append(f"{kc} = {base_cte}.{bc}")
-    _append_target_filters(writer, inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
-    where_line = f"\nWHERE {' AND '.join(wheres)}" if wheres else ""
+    _append_target_filters(inc.target, inc.where_expr, wheres, unfiltered=unfiltered)
+    where_line = f"\nWHERE {writer.render_conjunction(wheres)}" if wheres else ""
     order_clause = ", ".join(writer.write_order_spec(o) for o in inc.order_by)
     if inc.limit is not None:
         lim_ph = writer.bind_value(inc.limit, "int8")
