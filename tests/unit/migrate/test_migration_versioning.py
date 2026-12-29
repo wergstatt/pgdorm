@@ -257,11 +257,24 @@ def test_discover_migrations_directory_chain_and_snapshot_hashes(tmp_path: Path)
         encoding="utf-8",
     )
 
-    with pytest.raises(pgdm.HistoryDivergenceError, match="snapshot chain broken"):
-        pgdm.discover_migrations(mig_dir)
-
-    unchecked = pgdm.discover_migrations(mig_dir, verify_chain=False)
+    # Loading defaults to verify_chain=False so broken chains can be repaired by rebase
+    unchecked = pgdm.discover_migrations(mig_dir)
     assert [m.version for m in unchecked] == ["20261203_aaaaaa", "20261203_aaaaab"]
+
+    with pytest.raises(
+        pgdm.HistoryDivergenceError,
+        match=r"snapshot chain broken.*Two branches added migrations.*pgdorm migration rebase",
+    ):
+        pgdm.discover_migrations(mig_dir, verify_chain=True)
+
+    with pytest.raises(
+        pgdm.HistoryDivergenceError,
+        match=r"snapshot chain broken.*pgdorm migration rebase",
+    ):
+        pgdm.verify_migration_chain(unchecked)
+
+    # Order/duplicate validation without hash checking still passes on a broken snapshot chain
+    pgdm.verify_migration_chain(unchecked, check_hashes=False)
 
     with pytest.raises(ValueError, match="does not exist"):
         pgdm.discover_migrations(tmp_path / "missing_dir")

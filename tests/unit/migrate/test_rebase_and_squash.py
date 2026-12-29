@@ -572,3 +572,78 @@ def test_squash_renders_replaces_and_flattens_nested_squashes(tmp_path: Path) ->
         "20260103_aaaaaa",
         "20260104_aaaaaa",
     )
+
+
+async def test_cli_rebase_uses_app_migrations_dir_when_dir_omitted(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    mig_dir = tmp_path / "custom_migs"
+    mig_dir.mkdir()
+    (mig_dir / "20260101_aaaaaa_base.py").write_text(
+        "import pgdorm.migrate as pgdm\n"
+        "M_BASE = pgdm.Migration(\n"
+        "    version='20260101_aaaaaa',\n"
+        "    title='base',\n"
+        "    ops=(),\n"
+        "    after_snapshot_hash='hash_base',\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    (mig_dir / "20260102_aaaaaa_branch_a.py").write_text(
+        "import pgdorm.migrate as pgdm\n"
+        "M_A = pgdm.Migration(\n"
+        "    version='20260102_aaaaaa',\n"
+        "    title='branch_a',\n"
+        "    ops=(),\n"
+        "    before_snapshot_hash='hash_base',\n"
+        "    after_snapshot_hash='hash_a',\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    (mig_dir / "20260103_aaaaaa_branch_b.py").write_text(
+        "import pgdorm.migrate as pgdm\n"
+        "M_B = pgdm.Migration(\n"
+        "    version='20260103_aaaaaa',\n"
+        "    title='branch_b',\n"
+        "    ops=(),\n"
+        "    before_snapshot_hash='hash_base',\n"
+        "    after_snapshot_hash='hash_b',\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    app_mod_name = "rebase_app_dir_fallback_mod"
+    (tmp_path / f"{app_mod_name}.py").write_text(
+        "from pathlib import Path\n"
+        "import pgdorm.migrate as pgdm\n"
+        f"APP = pgdm.MigrationApp(schema='public', migrations_dir=Path({str(mig_dir)!r}))\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    try:
+        rc, out, err = await _invoke(
+            capsys,
+            "migration",
+            "rebase",
+            "--app",
+            f"{app_mod_name}:APP",
+            "--after",
+            "20260102_aaaaaa",
+            "--rev",
+            "20260103_aaaaaa",
+            "--config",
+            str(tmp_path / "missing.toml"),
+            "--json",
+        )
+        assert rc == 0, err
+        payload = json.loads(out)
+        assert len(payload["rebased"]) == 1
+        assert payload["rebased"][0]["old_version"] == "20260103_aaaaaa"
+        # After rebase, snapshot hashes on the rebased migration were cleared so chain verifies
+        reloaded = pgdm.discover_migrations(mig_dir, verify_chain=True)
+        assert len(reloaded) == 3
+    finally:
+        sys.modules.pop(app_mod_name, None)

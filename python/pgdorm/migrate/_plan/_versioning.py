@@ -225,7 +225,11 @@ class DiscoveredMigrationFile:
     migration: Migration
 
 
-def verify_migration_chain(migrations: Sequence[Migration]) -> None:
+def verify_migration_chain(
+    migrations: Sequence[Migration],
+    *,
+    check_hashes: bool = True,
+) -> None:
     """Verify migration versions are strictly increasing and snapshot hashes chain cleanly."""
     prev: Migration | None = None
     seen: set[str] = set()
@@ -239,12 +243,15 @@ def verify_migration_chain(migrations: Sequence[Migration]) -> None:
                     f"Migration '{mig.version}' is out of order after '{prev.version}'"
                 )
             if (
-                prev.after_snapshot_hash is not None
+                check_hashes
+                and prev.after_snapshot_hash is not None
                 and mig.before_snapshot_hash is not None
                 and prev.after_snapshot_hash != mig.before_snapshot_hash
             ):
                 raise HistoryDivergenceError(
-                    f"Migration snapshot chain broken between '{prev.version}' and '{mig.version}'"
+                    f"Migration snapshot chain broken between '{prev.version}' and "
+                    f"'{mig.version}'. Two branches added migrations at the same time. "
+                    "Run `pgdorm migration rebase`."
                 )
         prev = mig
 
@@ -331,20 +338,22 @@ def discover_migration_files(
 
 
 @overload
-def discover_migrations(directory: Path, *, verify_chain: bool = True) -> tuple[Migration, ...]: ...
+def discover_migrations(
+    directory: Path, *, verify_chain: bool = False
+) -> tuple[Migration, ...]: ...
 
 
 @overload
-def discover_migrations(*, package: str, verify_chain: bool = True) -> tuple[Migration, ...]: ...
+def discover_migrations(*, package: str, verify_chain: bool = False) -> tuple[Migration, ...]: ...
 
 
 def discover_migrations(
     directory: Path | None = None,
     *,
     package: str | None = None,
-    verify_chain: bool = True,
+    verify_chain: bool = False,
 ) -> tuple[Migration, ...]:
-    """Load and verify all `Migration` definitions from `directory` or `package=`."""
+    """Load `Migration` definitions from `directory` or `package=`, optionally checking hashes."""
     if package is not None:
         if directory is not None:
             raise ValueError("Specify exactly one of directory (Path) or package= (str)")
@@ -354,6 +363,5 @@ def discover_migrations(
     else:
         raise ValueError("Specify exactly one of directory (Path) or package= (str)")
     migs = tuple(item.migration for item in discovered)
-    if verify_chain:
-        verify_migration_chain(migs)
+    verify_migration_chain(migs, check_hashes=verify_chain)
     return migs

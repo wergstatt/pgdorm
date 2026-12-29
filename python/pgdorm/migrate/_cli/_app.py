@@ -358,12 +358,21 @@ def _print_rebase_result(res: RebaseResult, *, after: str, as_json: bool) -> Non
 
 
 async def _handle_rebase(cmd: RebaseCmd, common: CommonOptions, cfg: dict[str, object]) -> int:
+    has_app = bool(common.app or cfg.get("app"))
+    app = (
+        _resolve_app(common, cfg)
+        if has_app and (cmd.after is None or cmd.migrations_dir is None)
+        else None
+    )
+    mig_dir = (
+        cmd.migrations_dir
+        or (app.migrations_dir if app is not None else None)
+        or Path("migrations")
+    )
     after = cmd.after
     applied_vers: frozenset[str] = frozenset()
     if after is None:
         dsn = _resolve_dsn(common, cfg)
-        has_app = bool(common.app or cfg.get("app"))
-        app = _resolve_app(common, cfg) if has_app else None
         sch = common.schema or (app.schema if app else "public")
         applied_list = await fetch_applied_versions(dsn, common, sch)
         if not applied_list:
@@ -379,7 +388,7 @@ async def _handle_rebase(cmd: RebaseCmd, common: CommonOptions, cfg: dict[str, o
     try:
         res = await asyncio.to_thread(
             rebase_migration_files,
-            cmd.migrations_dir,
+            mig_dir,
             after_version=after,
             applied_versions=applied_vers,
             targets=cmd.versions or None,

@@ -103,7 +103,7 @@ class HistoryCmd:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RebaseCmd:
     after: str | None = None
-    migrations_dir: Path = Path("migrations")
+    migrations_dir: Path | None = None
     versions: tuple[str, ...] = ()
 
 

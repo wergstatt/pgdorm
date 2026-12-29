@@ -541,9 +541,7 @@ def cmd_migration_rebase(
     after: Annotated[
         str | None, typer.Option("--after", help="Rebase offline past this version.")
     ] = None,
-    migrations_dir: Annotated[
-        Path, typer.Option("--dir", help="Migrations directory path.")
-    ] = _DEFAULT_MIGRATIONS_DIR,
+    migrations_dir: OptDir = None,
     rev: Annotated[
         list[str] | None, typer.Option("--rev", help="Specific revision(s) to rebase; repeatable.")
     ] = None,
