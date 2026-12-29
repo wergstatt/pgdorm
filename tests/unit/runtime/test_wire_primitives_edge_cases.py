@@ -332,53 +332,31 @@ def test_dsn_redaction_and_conninfo_validation() -> None:
 
 def test_partition_verify_edge_cases() -> None:
     pv = importlib.import_module("pgdorm.runtime._primitives._partition_verify")
-    buf: list[str] = []
-    assert pv._consume_quoted_csv("'unterminated", 0, buf) == len("'unterminated")
-    assert pv._split_top_level_csv("f(1, 2), 3, ") == ["f(1, 2)", "3"]
-    kind, val = pv._normalize_string_atom("2025-05-01 10:20:30")
-    assert (kind, str(val)) == ("dt_naive", "2025-05-01 10:20:30")
-    assert pv._parse_bound_atom("1.2.3") == ("raw", "1.2.3")
-    assert pv._parse_range_parts("BAD") is None
-    assert pv._parse_range_parts("FROM (1) NO_TO") is None
+    assert pv._split_top_level_csv("f(1, 2), 'a''b', ") == ["f(1, 2)", "'a''b'"]
+    assert pv._split_top_level_csv("'unterminated") == ["'unterminated"]
+    schema = DoorEvent.__pg_schema__ or "public"
     assert (
-        pv.partition_bounds_match(
-            "FOR VALUES BAD", pgd.PartitionBounds(kind="range", values_sql="FROM (1) TO (10)")
+        pv.verify_existing_partition_parents(
+            DoorEvent,
+            [("door_event_default", pgd.PartitionBounds(kind="default"))],
+            [
+                (
+                    "unrelated_part",
+                    DoorEvent.__pg_schema__,
+                    DoorEvent.__pg_table__,
+                    "DEFAULT",
+                    schema,
+                ),
+                (
+                    "door_event_default",
+                    DoorEvent.__pg_schema__,
+                    DoorEvent.__pg_table__,
+                    "DEFAULT",
+                    schema,
+                ),
+            ],
         )
-        is False
-    )
-    assert (
-        pv.partition_bounds_match(
-            "FOR VALUES BAD", pgd.PartitionBounds(kind="list", values_sql="IN (1, 2)")
-        )
-        is False
-    )
-    assert (
-        pv.partition_bounds_match(
-            "FOR VALUES IN (1)", pgd.PartitionBounds(kind="list", values_sql="NOT_IN")
-        )
-        is False
-    )
-    assert pv._parse_hash_kv("BAD") is None
-    assert pv._parse_hash_kv("WITH (modulus 4, junk, remainder nope)") == {"modulus": 4}
-    pv.verify_partition_rows(
-        DoorEvent,
-        [("door_event_default", pgd.PartitionBounds(kind="default"))],
-        [
-            (
-                "unrelated_part",
-                DoorEvent.__pg_schema__,
-                DoorEvent.__pg_table__,
-                "DEFAULT",
-                "public",
-            ),
-            (
-                "door_event_default",
-                DoorEvent.__pg_schema__,
-                DoorEvent.__pg_table__,
-                "DEFAULT",
-                "public",
-            ),
-        ],
+        == []
     )
 
 

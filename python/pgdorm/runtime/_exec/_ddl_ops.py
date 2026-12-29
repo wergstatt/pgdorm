@@ -1,13 +1,16 @@
 """Schema, database, table, RBAC bootstrap, and partition DDL execution helpers."""
 
+import uuid
 from collections.abc import Sequence
 
 from pgdorm.enums import OnCommit
 from pgdorm.model import (
+    ColumnIrSpec,
     Extension,
     PartitionBounds,
     SchemaLintError,
     Table,
+    TableIrSpec,
     TypeTable,
     order_tables_for_ddl,
     quote_ident,
@@ -22,6 +25,8 @@ from pgdorm.query._internal import (
     compile_type_table_seed,
 )
 from pgdorm.runtime._exec._compile_wire import (
+    COMMIT_SILENT_WIRE_STMT,
+    ROLLBACK_SILENT_WIRE_STMT,
     TxEnvelope,
     ddl_to_wire,
     execute_standalone_ddl,
@@ -50,7 +55,9 @@ from pgdorm.runtime._primitives import (
     WireStmt,
     WireStmtResult,
     reraise_wire_error,
-    verify_partition_rows,
+    resolve_partition_schema_name,
+    verify_existing_partition_parents,
+    verify_probed_partition_bounds,
 )
 
 
@@ -332,6 +339,37 @@ async def execute_attach_partition(
     return ddl.sql
 
 
+def _silent_ddl(sql: str) -> WireStmt:
+    return WireStmt(sql=sql, cacheable=False, silent=True)
+
+
+def _silent_q(sql: str, params: tuple[object, ...], oids: tuple[int, ...]) -> WireStmt:
+    return WireStmt(
+        sql=sql, params=params, param_oids=oids, result_binary=True, cacheable=True, silent=True
+    )
+
+
+_SP_PART = _silent_ddl("SAVEPOINT _pgd_part")
+_SP_RELEASE = _silent_ddl("RELEASE SAVEPOINT _pgd_part")
+_SP_ROLLBACK = _silent_ddl("ROLLBACK TO SAVEPOINT _pgd_part")
+
+_PRECHECK_PART_SQL = (
+    "SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), n.nspname "
+    "FROM pg_catalog.pg_class c "
+    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+    "LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid "
+    "LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent "
+    "LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace "
+    "WHERE (n.nspname, c.relname) IN ("
+    "SELECT u.s, u.n FROM unnest($1::text[], $2::text[]) AS u(s, n))"
+)
+_PROBE_BOUNDS_SQL = (
+    "SELECT c.relname, pg_catalog.pg_get_expr(c.relpartbound, c.oid) "
+    "FROM pg_catalog.pg_class c "
+    "WHERE c.relnamespace = pg_catalog.pg_my_temp_schema() AND c.relname = ANY($1)"
+)
+
+
 def _coerce_partition_live_row(
     raw_r: object,
 ) -> tuple[str, str | None, str | None, str | None, str]:
@@ -345,69 +383,93 @@ def _coerce_partition_live_row(
     )
 
 
-def _build_partition_precheck_stmt(schema: str, names: list[str]) -> WireStmt:
-    pre_sql = (
-        "SELECT c.relname "
-        "FROM pg_catalog.pg_class c "
-        "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-        "WHERE n.nspname = $1 AND c.relname = ANY($2)"
+def _build_probe_stmts(
+    parent: type[Table],
+    to_probe: Sequence[tuple[tuple[str, str], PartitionBounds, str]],
+    *,
+    drop_temp_probes: bool,
+) -> tuple[list[WireStmt], dict[str, tuple[str, str]], int]:
+    ir = parent._to_ir_spec()
+    part_by = ir.partition_by
+    assert part_by is not None
+    key_cols = tuple(
+        ColumnIrSpec(name=c.name, pg_type=c.pg_type, collation=c.collation)
+        for c in ir.columns
+        if c.name in part_by.columns
     )
-    return WireStmt(
-        sql=pre_sql,
-        params=(schema, names),
-        param_oids=(25, 1009),
-        result_binary=True,
-        cacheable=True,
-        silent=True,
-    )
+    tok = uuid.uuid4().hex[:8]
+    stmts: list[WireStmt] = []
+    probe_to_key: dict[str, tuple[str, str]] = {}
+    probe_parents: list[str] = []
+    for idx, (key, bounds, _) in enumerate(to_probe):
+        p_parent, p_child = f"_pgd_pp_{tok}_{idx}", f"_pgd_pc_{tok}_{idx}"
+        probe_parents.append(p_parent)
+        probe_to_key[p_child] = key
+        probe_ir = TableIrSpec(
+            name=p_parent,
+            schema=None,
+            columns=key_cols,
+            partition_by=part_by,
+            temp_mode=OnCommit.DROP,
+        )
+        stmts.append(_silent_ddl(CompiledDdl.create_table(probe_ir, if_not_exists=False).sql))
+        part_ddl = CompiledDdl.create_partition(
+            "pg_temp",
+            p_parent,
+            p_child,
+            for_values=bounds.values_sql,
+            is_default=False,
+            if_not_exists=False,
+            part_schema="pg_temp",
+        )
+        stmts.append(_silent_ddl(part_ddl.sql))
+    sel_idx = len(stmts)
+    stmts.append(_silent_q(_PROBE_BOUNDS_SQL, (list(probe_to_key),), (1009,)))
+    if drop_temp_probes:
+        stmts.extend(
+            _silent_ddl(CompiledDdl.drop_table("pg_temp", p, if_exists=True).sql)
+            for p in probe_parents
+        )
+    return stmts, probe_to_key, sel_idx
 
 
-def _build_partition_verify_stmt(schema: str, names: list[str]) -> WireStmt:
-    check_sql = (
-        "SELECT c.relname, pn.nspname, p.relname, pg_get_expr(c.relpartbound, c.oid), "
-        "n.nspname, current_setting('TimeZone') "
-        "FROM pg_catalog.pg_class c "
-        "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
-        "LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid "
-        "LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent "
-        "LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace "
-        "WHERE n.nspname = $1 AND c.relname = ANY($2)"
-    )
-    return WireStmt(
-        sql=check_sql,
-        params=(schema, names),
-        param_oids=(25, 1009),
-        result_binary=True,
-        cacheable=True,
-    )
-
-
-def _extract_session_tz(rows: Sequence[object]) -> str | None:
-    for r in rows:
-        if isinstance(r, tuple) and len(r) >= 6 and r[5] is not None:
-            return str(r[5])
-    return None
-
-
-async def _exec_partition_batch(
-    engine: PoolEngine, batch: list[WireStmt], conn: PgConnection | None
+async def _exec_conn_batch(
+    engine: PoolEngine, conn: PgConnection, batch: list[WireStmt]
 ) -> list[WireStmtResult]:
-    if conn is not None:
-        try:
-            return await conn.execute_batch(batch, on_flush=engine.record_flush)
-        except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
-            reraise_wire_error(exc)
-    env = TxEnvelope.for_standalone(engine)
-    wire_batch, offset = env.wrap(batch)
-    c = await engine.acquire()
     try:
-        res = await c.execute_batch(wire_batch, on_flush=engine.record_flush)
-    except BaseException as exc:  # noqa: BLE001 — rollback & re-raise translated error
-        await rollback_if_in_tx(c)
+        return await conn.execute_batch(batch, on_flush=engine.record_flush)
+    except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
         reraise_wire_error(exc)
-    finally:
-        engine.release(c)
-    return res[offset : offset + len(batch)] if env.is_wrapped else res
+
+
+async def _verify_and_finalize_partitions(
+    engine: PoolEngine,
+    conn: PgConnection,
+    parent: type[Table],
+    specs: Sequence[tuple[str, PartitionBounds]],
+    *,
+    live_rows: list[tuple[str, str | None, str | None, str | None, str]],
+    in_caller_tx: bool,
+) -> None:
+    commit_stmts = [_SP_RELEASE] if in_caller_tx else [COMMIT_SILENT_WIRE_STMT]
+    rb_stmts = [_SP_ROLLBACK, _SP_RELEASE] if in_caller_tx else [ROLLBACK_SILENT_WIRE_STMT]
+    try:
+        to_probe = verify_existing_partition_parents(parent, specs, live_rows)
+        if to_probe:
+            probe_stmts, probe_to_key, sel_idx = _build_probe_stmts(
+                parent, to_probe, drop_temp_probes=in_caller_tx
+            )
+            probe_res = await _exec_conn_batch(engine, conn, probe_stmts)
+            probed_exprs = {
+                probe_to_key[str(r[0])]: str(r[1])
+                for r in probe_res[sel_idx].rows
+                if isinstance(r, tuple) and len(r) >= 2 and str(r[0]) in probe_to_key
+            }
+            verify_probed_partition_bounds(to_probe, probed_exprs)
+    except Exception:
+        await conn.execute_batch(rb_stmts, on_flush=engine.record_flush)
+        raise
+    await _exec_conn_batch(engine, conn, commit_stmts)
 
 
 async def _exec_strict_partition_ddls(
@@ -415,12 +477,43 @@ async def _exec_strict_partition_ddls(
 ) -> None:
     for ddl in ddls:
         if conn is not None:
-            try:
-                await conn.execute_batch([ddl_to_wire(ddl)], on_flush=engine.record_flush)
-            except BaseException as exc:  # noqa: BLE001 — translate & re-raise error
-                reraise_wire_error(exc)
+            await _exec_conn_batch(engine, conn, [ddl_to_wire(ddl)])
         else:
             await execute_standalone_ddl(engine, ddl)
+
+
+async def _run_idempotent_partitions(
+    engine: PoolEngine,
+    conn: PgConnection,
+    parent: type[Table],
+    specs: Sequence[tuple[str, PartitionBounds]],
+    ddls: Sequence[CompiledDdl],
+    *,
+    prefix: Sequence[WireStmt],
+    in_caller_tx: bool,
+) -> list[str]:
+    p_schema, p_table = parent.__pg_meta__.schema or "public", parent.__pg_meta__.table
+    targets = [resolve_partition_schema_name(n, p_schema) for n, _ in specs]
+    parent_qual = f"{quote_ident(p_schema)}.{quote_ident(p_table)}"
+    burst1 = [
+        *prefix,
+        _silent_ddl(f"LOCK TABLE {parent_qual} IN SHARE UPDATE EXCLUSIVE MODE"),
+        _silent_q(
+            _PRECHECK_PART_SQL, ([s for s, _ in targets], [n for _, n in targets]), (1009, 1009)
+        ),
+        *(ddl_to_wire(d) for d in ddls),
+    ]
+    results = await _exec_conn_batch(engine, conn, burst1)
+    pre_idx = len(prefix) + 1
+    await _verify_and_finalize_partitions(
+        engine,
+        conn,
+        parent,
+        specs,
+        live_rows=[_coerce_partition_live_row(r) for r in results[pre_idx].rows],
+        in_caller_tx=in_caller_tx,
+    )
+    return [d.sql for d in ddls]
 
 
 async def execute_create_partitions(
@@ -440,29 +533,21 @@ async def execute_create_partitions(
     if not if_not_exists:
         await _exec_strict_partition_ddls(engine, ddls, conn)
         return [d.sql for d in ddls]
-
-    schema = parent.__pg_meta__.schema or "public"
-    names = [n for n, _ in specs]
-    pre_stmt = _build_partition_precheck_stmt(schema, names)
-    verify_stmt = _build_partition_verify_stmt(schema, names)
-    results = await _exec_partition_batch(
-        engine, [pre_stmt, *(ddl_to_wire(d) for d in ddls), verify_stmt], conn
-    )
-    pre_existing = {str(r[0]) for r in results[0].rows if isinstance(r, tuple) and r}
-    live_rows = [_coerce_partition_live_row(r) for r in results[-1].rows]
-    session_tz = _extract_session_tz(results[-1].rows)
+    if conn is not None:
+        return await _run_idempotent_partitions(
+            engine, conn, parent, specs, ddls, prefix=(_SP_PART,), in_caller_tx=True
+        )
+    env = TxEnvelope.for_standalone(engine, force_tx=True, silent=True)
+    c = await engine.acquire()
     try:
-        verify_partition_rows(parent, specs, live_rows, session_tz=session_tz)
-    except SchemaLintError:
-        newly_created = [n for n in names if n not in pre_existing]
-        if newly_created:
-            drop_stmts = [
-                ddl_to_wire(CompiledDdl.drop_table(schema, n, if_exists=True))
-                for n in newly_created
-            ]
-            await _exec_partition_batch(engine, drop_stmts, conn)
+        return await _run_idempotent_partitions(
+            engine, c, parent, specs, ddls, prefix=env.prefix, in_caller_tx=False
+        )
+    except BaseException:
+        await rollback_if_in_tx(c)
         raise
-    return [d.sql for d in ddls]
+    finally:
+        engine.release(c)
 
 
 async def execute_detach_partition(

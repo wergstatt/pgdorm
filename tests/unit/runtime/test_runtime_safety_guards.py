@@ -2,15 +2,13 @@
 
 import importlib
 import pickle
-from datetime import UTC, date, datetime, timedelta, timezone
-from decimal import Decimal
+from datetime import UTC, datetime
 from typing import cast
-from uuid import UUID
 
 import pytest
 
 import pgdorm as pgd
-from tests.test_support.dorm import DoorEvent, Guest, Room, Species
+from tests.test_support.dorm import DoorEvent, Guest, Room
 
 prepare_tx_settings = importlib.import_module(
     "pgdorm.runtime._exec._tx_settings"
@@ -19,8 +17,10 @@ _is_multi_row_capable_dml = importlib.import_module(
     "pgdorm.runtime._exec._write_executor"
 )._is_multi_row_capable_dml
 _pv_mod = importlib.import_module("pgdorm.runtime._primitives._partition_verify")
-partition_bounds_match = _pv_mod.partition_bounds_match
-verify_partition_rows = _pv_mod.verify_partition_rows
+canonical_partition_bounds_match = _pv_mod.canonical_partition_bounds_match
+resolve_partition_schema_name = _pv_mod.resolve_partition_schema_name
+verify_existing_partition_parents = _pv_mod.verify_existing_partition_parents
+verify_probed_partition_bounds = _pv_mod.verify_probed_partition_bounds
 
 pytestmark = pytest.mark.unit
 
@@ -147,87 +147,66 @@ def test_multi_row_capable_dml_classification() -> None:
 
 
 def test_partition_bounds_match_and_verify_partition_rows() -> None:
-    # DEFAULT, HASH, RANGE (tz equivalence, MINVALUE/MAXVALUE, date, int, escaped quotes), LIST.
-    assert partition_bounds_match("DEFAULT", pgd.PartitionBounds.default()) is True
-    assert partition_bounds_match("FOR VALUES IN ('a')", pgd.PartitionBounds.default()) is False
+    assert resolve_partition_schema_name("p_part", "security") == ("security", "p_part")
+    assert resolve_partition_schema_name("custom.p_part", "security") == ("custom", "p_part")
 
-    h = pgd.PartitionBounds.hash(modulus=4, remainder=1)
-    assert partition_bounds_match("FOR VALUES WITH (modulus 4, remainder 1)", h) is True
-    assert partition_bounds_match("FOR VALUES WITH (modulus 4, remainder 2)", h) is False
-    assert partition_bounds_match("DEFAULT", h) is False
+    # Canonical equality handles DEFAULT, HASH, RANGE, and reordered LIST expressions.
+    assert canonical_partition_bounds_match("DEFAULT", "DEFAULT", kind="default") is True
+    assert (
+        canonical_partition_bounds_match("FOR VALUES IN ('a')", "DEFAULT", kind="default") is False
+    )
+    assert (
+        canonical_partition_bounds_match(
+            "FOR VALUES WITH (modulus 4, remainder 1)",
+            "FOR VALUES WITH (modulus 4, remainder 1)",
+            kind="hash",
+        )
+        is True
+    )
+    assert (
+        canonical_partition_bounds_match(
+            "FOR VALUES WITH (modulus 4, remainder 2)",
+            "FOR VALUES WITH (modulus 4, remainder 1)",
+            kind="hash",
+        )
+        is False
+    )
+    assert (
+        canonical_partition_bounds_match(
+            "FOR VALUES FROM ('01:00:00') TO ('02:00:00')",
+            "FOR VALUES FROM ('01:00:00') TO ('02:00:00')",
+            kind="range",
+        )
+        is True
+    )
+    assert (
+        canonical_partition_bounds_match(
+            "FOR VALUES IN ('NORTH', 'WEST', 'O''Brien, Jr')",
+            "FOR VALUES IN ('O''Brien, Jr', 'WEST', 'NORTH')",
+            kind="list",
+        )
+        is True
+    )
+    assert (
+        canonical_partition_bounds_match(
+            "FOR VALUES IN ('NORTH', 'EAST')",
+            "FOR VALUES IN ('NORTH', 'WEST')",
+            kind="list",
+        )
+        is False
+    )
+    assert (
+        canonical_partition_bounds_match("DEFAULT", "FOR VALUES IN ('NORTH')", kind="list") is False
+    )
 
-    tz_plus2 = timezone(timedelta(hours=2))
+    # verify_existing_partition_parents checks parent schema/table, standalone tables, and DEFAULT.
     r_tz = pgd.PartitionBounds.range(
         datetime(2026, 1, 1, 0, 0, tzinfo=UTC),
         datetime(2026, 2, 1, 0, 0, tzinfo=UTC),
     )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('2026-01-01 02:00:00+02') TO ('2026-02-01 02:00:00+02')",
-            r_tz,
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-03-01 00:00:00+00')",
-            r_tz,
-        )
-        is False
-    )
-
-    r_multi = pgd.PartitionBounds.range(
-        (pgd.PartitionBounds.MINVALUE, date(2026, 1, 1)),
-        (pgd.PartitionBounds.MAXVALUE, date(2026, 2, 1)),
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM (MINVALUE, '2026-01-01') TO (MAXVALUE, '2026-02-01')",
-            r_multi,
-        )
-        is True
-    )
-    assert partition_bounds_match("DEFAULT", r_multi) is False
-
-    r_str = pgd.PartitionBounds.range("O'Brien", "Zebra")
-    assert partition_bounds_match("FOR VALUES FROM ('O''Brien') TO ('Zebra')", r_str) is True
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('2026-01-01'::date) TO ('2026-02-01'::date)",
-            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match("FOR VALUES FROM (1, 2) TO (3, 4)", pgd.PartitionBounds.range(1, 3))
-        is False
-    )
-
-    uid = UUID("01900000-0000-7000-8000-000000000001")
-    lst = pgd.PartitionBounds.list(
-        None,
-        True,
-        False,
-        Decimal("10.50"),
-        uid,
-        Species.SAVANNA,
-        datetime(2026, 1, 1, 2, 0, tzinfo=tz_plus2),
-    )
-    assert (
-        partition_bounds_match(
-            f"FOR VALUES IN (1, false, true, '2026-01-01 00:00:00+00', 10.5, '{uid}', NULL)",
-            lst,
-        )
-        is True
-    )
-    assert partition_bounds_match("FOR VALUES IN (1, 2)", lst) is False
-    assert partition_bounds_match("FOR VALUES IN (1, 99)", pgd.PartitionBounds.list(1, 2)) is False
-    assert partition_bounds_match("DEFAULT", lst) is False
-
-    # verify_partition_rows checks parent schema/table, standalone tables, and bounds mismatch.
     specs = [("door_event_2026_01", r_tz)]
-    verify_partition_rows(DoorEvent, specs, [])
-    verify_partition_rows(
+    assert verify_existing_partition_parents(DoorEvent, specs, []) == []
+    to_probe = verify_existing_partition_parents(
         DoorEvent,
         specs,
         [
@@ -240,14 +219,36 @@ def test_partition_bounds_match_and_verify_partition_rows() -> None:
             )
         ],
     )
+    assert len(to_probe) == 1
+    verify_probed_partition_bounds(
+        to_probe,
+        {
+            (
+                "security",
+                "door_event_2026_01",
+            ): "FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-02-01 00:00:00+00')"
+        },
+    )
+    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
+        verify_probed_partition_bounds(to_probe, {})
+    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
+        verify_probed_partition_bounds(
+            to_probe,
+            {
+                (
+                    "security",
+                    "door_event_2026_01",
+                ): "FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-03-01 00:00:00+00')"
+            },
+        )
     with pytest.raises(pgd.errors.SchemaLintError, match="standalone non-partition table"):
-        verify_partition_rows(
+        verify_existing_partition_parents(
             DoorEvent, specs, [("door_event_2026_01", None, None, None, "security")]
         )
     with pytest.raises(
         pgd.errors.SchemaLintError, match="does not match expected partition parent"
     ):
-        verify_partition_rows(
+        verify_existing_partition_parents(
             DoorEvent,
             specs,
             [
@@ -260,126 +261,23 @@ def test_partition_bounds_match_and_verify_partition_rows() -> None:
                 )
             ],
         )
-    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
-        verify_partition_rows(
+    default_specs = [("door_event_default", pgd.PartitionBounds.default())]
+    assert (
+        verify_existing_partition_parents(
             DoorEvent,
-            specs,
-            [("door_event_2026_01", "security", "door_event", "DEFAULT", "security")],
+            default_specs,
+            [("door_event_default", "security", "door_event", "DEFAULT", "security")],
         )
-
-    # Typed coercion handles PG-quoted numeric/int/date/timestamp/bool/uuid/text & TZ resolution.
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('0') TO ('1000')",
-            pgd.PartitionBounds.range(0, 1000),
-            col_types=("bigint",),
-        )
-        is True
+        == []
     )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('0') TO ('1000')",
-            pgd.PartitionBounds.range(0, 1001),
-            col_types=("bigint",),
+    with pytest.raises(pgd.errors.SchemaLintError, match="has bounds"):
+        verify_existing_partition_parents(
+            DoorEvent,
+            default_specs,
+            [("door_event_default", "security", "door_event", "FOR VALUES IN (1)", "security")],
         )
-        is False
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('0') TO ('1000')",
-            pgd.PartitionBounds.range(0, Decimal("1000.00")),
-            col_types=("numeric",),
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('2026-01-01 00:00:00+01') TO ('2026-02-01 00:00:00+01')",
-            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
-            col_types=("timestamptz",),
-            session_tz="Europe/Berlin",
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('2025-12-31 19:00:00-05') TO ('2026-01-31 19:00:00-05')",
-            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
-            col_types=("timestamptz",),
-            session_tz="America/New_York",
-        )
-        is False
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('2026-01-01 00:00:00+00') TO ('2026-02-01 00:00:00+00')",
-            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
-            col_types=("timestamptz",),
-            session_tz="Not/A_Real_Zone",
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('2026-01-01 00:00:00') TO ('2026-02-01 00:00:00')",
-            pgd.PartitionBounds.range(date(2026, 1, 1), date(2026, 2, 1)),
-            col_types=("timestamp",),
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('2026-01-01') TO ('2026-02-01')",
-            pgd.PartitionBounds.range(
-                datetime(2026, 1, 1, 0, 0, tzinfo=UTC),
-                datetime(2026, 2, 1, 0, 0, tzinfo=UTC),
-            ),
-            col_types=("date",),
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES IN ('true', 'false')",
-            pgd.PartitionBounds.list(True, False),
-            col_types=("boolean",),
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            f"FOR VALUES IN ('{uid}')",
-            pgd.PartitionBounds.list(uid),
-            col_types=("uuid",),
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES IN ('NORTH', 'SOUTH')",
-            pgd.PartitionBounds.list("NORTH", "SOUTH"),
-            col_types=("text",),
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM (MINVALUE) TO (MAXVALUE)",
-            pgd.PartitionBounds.range(pgd.PartitionBounds.MINVALUE, pgd.PartitionBounds.MAXVALUE),
-            col_types=("bigint",),
-        )
-        is True
-    )
-    assert (
-        partition_bounds_match(
-            "FOR VALUES FROM ('infinity') TO ('infinity')",
-            pgd.PartitionBounds.range("infinity", "infinity"),
-            col_types=("date",),
-        )
-        is True
-    )
-    # Plain non-Table object triggers meta=None fallback in verify_partition_rows.
-    verify_partition_rows(object, [], [])
+    # Plain non-Table object triggers meta=None fallback cleanly.
+    assert verify_existing_partition_parents(object, [], []) == []
 
 
 def test_postgres_and_wire_exceptions_pickle_roundtrip() -> None:

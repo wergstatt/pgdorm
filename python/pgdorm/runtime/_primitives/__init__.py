@@ -113,10 +113,13 @@ from pgdorm.runtime._primitives._options import min_postgres_version as min_post
 from pgdorm.runtime._primitives._options import validate_duration as validate_duration
 from pgdorm.runtime._primitives._options import validate_positive_int as validate_positive_int
 from pgdorm.runtime._primitives._partition_verify import (
-    partition_bounds_match as partition_bounds_match,
+    resolve_partition_schema_name as resolve_partition_schema_name,
 )
 from pgdorm.runtime._primitives._partition_verify import (
-    verify_partition_rows as verify_partition_rows,
+    verify_existing_partition_parents as verify_existing_partition_parents,
+)
+from pgdorm.runtime._primitives._partition_verify import (
+    verify_probed_partition_bounds as verify_probed_partition_bounds,
 )
 from pgdorm.runtime._primitives._pipe_handle import MissingErrorArg as MissingErrorArg
 from pgdorm.runtime._primitives._pipe_handle import PipeHandle as PipeHandle
