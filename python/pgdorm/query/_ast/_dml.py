@@ -7,6 +7,7 @@ from pgdorm.model import (
     Assign,
     BoolPredicate,
     ColBase,
+    EmptyPatchError,
     ExprBase,
     ExprNode,
     Patch,
@@ -187,7 +188,7 @@ class Update[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
             raise TypeError(f"Cannot apply Patch for {p_table.__name__} to {self.table.__name__}")
         vals = patch_obj._values
         if not vals:
-            raise QueryBuildError("Cannot apply empty Patch in Update.patch()")
+            raise EmptyPatchError("Cannot apply empty Patch in Update.patch()")
         return self.set(**vals)
 
     def from_(self, *sources: AnyTableLike | AnyCte | UnnestSource) -> Update[T]:

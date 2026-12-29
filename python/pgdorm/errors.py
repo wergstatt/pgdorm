@@ -1,6 +1,7 @@
 """Public exception hierarchy for `pgdorm` (`pgd.errors`)."""
 
 from pgdorm.model import (
+    EmptyPatchError,
     MultipleResultsError,
     NoResultError,
     OptimisticLockError,
@@ -42,6 +43,7 @@ __all__ = [
     "AdminShutdownError",
     "CheckViolationError",
     "DatumVersionMismatchError",
+    "EmptyPatchError",
     "ExclusionViolationError",
     "ForeignKeyViolationError",
     "InFailedSqlTransactionError",

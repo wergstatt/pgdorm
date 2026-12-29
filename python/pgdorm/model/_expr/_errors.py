@@ -15,6 +15,10 @@ class QueryBuildError(PgdormError, ValueError):
     """Raised when constructing or compiling an invalid query or expression."""
 
 
+class EmptyPatchError(QueryBuildError):
+    """Raised when an empty `Patch[T]` (with zero dirty fields) is applied to an UPDATE."""
+
+
 def _unpickle_cardinality_error[E: _QueryCardinalityError](
     cls: type[E],
     message: str,

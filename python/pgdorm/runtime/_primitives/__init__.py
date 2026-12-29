@@ -109,6 +109,7 @@ from pgdorm.runtime._primitives._options import TxOptions as TxOptions
 from pgdorm.runtime._primitives._options import WireFlushInfo as WireFlushInfo
 from pgdorm.runtime._primitives._options import duration_to_seconds as duration_to_seconds
 from pgdorm.runtime._primitives._options import engine_version as engine_version
+from pgdorm.runtime._primitives._options import format_timeout_ms as format_timeout_ms
 from pgdorm.runtime._primitives._options import min_postgres_version as min_postgres_version
 from pgdorm.runtime._primitives._options import validate_duration as validate_duration
 from pgdorm.runtime._primitives._options import validate_positive_int as validate_positive_int

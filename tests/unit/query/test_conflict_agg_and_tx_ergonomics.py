@@ -3,6 +3,7 @@
 import asyncio
 import importlib
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -126,6 +127,13 @@ class _StubConn:
                 self.tx_status = b"I"
         if self.delay > 0:
             await asyncio.sleep(self.delay)
+        for st in stmts:
+            sql = getattr(st, "sql", "")
+            if isinstance(sql, str):
+                if sql.startswith("BEGIN"):
+                    self.tx_status = b"T"
+                elif sql in ("COMMIT", "ROLLBACK"):
+                    self.tx_status = b"I"
         empty = _wt.WireStmtResult(
             columns=(),
             rows=[],
@@ -178,16 +186,16 @@ async def test_tx_set_local_validation_and_execution() -> None:
 
 
 async def test_tx_options_wall_clock_timeout_and_poisoning() -> None:
-    with pytest.raises(TypeError, match=r"datetime\.timedelta"):
-        pgd.TxOptions(timeout=5.0)  # ty: ignore[invalid-argument-type]
-    with pytest.raises(ValueError, match="> 0"):
+    with pytest.raises(TypeError, match="float seconds or timedelta"):
+        pgd.TxOptions(timeout="5s")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(ValueError, match="finite duration > 0"):
         pgd.TxOptions(timeout=timedelta(0))
+    assert pgd.TxOptions(timeout=5.0).timeout == 5.0
+    assert pgd.TxOptions(timeout=Decimal("1.5")).timeout == Decimal("1.5")
 
-    # Scoped tx options preserve timeout
-    scoped = _tx_settings.prepare_scoped_tx_options(
-        (("role", "app"),), pgd.TxOptions(timeout=timedelta(seconds=2))
-    )
-    assert scoped.timeout == timedelta(seconds=2)
+    # Scoped tx options preserve timeout (timedelta, float, Decimal)
+    scoped = _tx_settings.prepare_scoped_tx_options((("role", "app"),), pgd.TxOptions(timeout=2.5))
+    assert scoped.timeout == 2.5
 
     _tx_mod = importlib.import_module("pgdorm.runtime._exec._tx")
     # 1. Expired before statement dispatch -> TransactionTimeoutError + rollback
@@ -197,7 +205,7 @@ async def test_tx_options_wall_clock_timeout_and_poisoning() -> None:
         eng1,  # ty: ignore[invalid-argument-type]
         search_path=None,
         pool_mode=PoolMode.SESSION,
-        options=pgd.TxOptions(timeout=timedelta(milliseconds=10)),
+        options=pgd.TxOptions(timeout=0.01),
         tx_cls=_read_tx.ReadTransaction,
     )
 

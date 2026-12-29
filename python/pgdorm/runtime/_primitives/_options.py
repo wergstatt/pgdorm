@@ -16,7 +16,7 @@ from pgdorm.runtime._primitives._wire_types import ExecutedStmtInfo
 type PgKeyValue = int | str | UUID | date | datetime | Decimal | bytes
 type AdvisoryLockKey = int | str | tuple[int, int]
 type SettingValue = str | int | float | bool | UUID | Decimal | Enum
-type DurationArg = float | timedelta
+type DurationArg = float | Decimal | timedelta
 type PasswordProvider = str | Callable[[], str | Awaitable[str]]
 type AfterConnectHook = Callable[
     [Any],  # typing-boundary: Connection lives in _exec above _primitives
@@ -61,7 +61,7 @@ def validate_duration(
 ) -> float | None:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float, timedelta)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal, timedelta)):
         raise TypeError(f"{name} must be float seconds or timedelta, got {type(value).__name__}")
     secs = value.total_seconds() if isinstance(value, timedelta) else float(value)
     cmp_ok = secs >= 0.0 if allow_zero else secs > 0.0
@@ -75,6 +75,12 @@ def duration_to_seconds(value: DurationArg | None) -> float | None:
     if value is None:
         return None
     return value.total_seconds() if isinstance(value, timedelta) else float(value)
+
+
+def format_timeout_ms(value: DurationArg) -> str:
+    """Format a validated duration as a PostgreSQL `'<ms>ms'` GUC string (minimum `1ms`)."""
+    secs = value.total_seconds() if isinstance(value, timedelta) else float(value)
+    return f"{max(1, math.ceil(secs * 1000.0))}ms"
 
 
 def _validate_registry_config(
@@ -135,16 +141,15 @@ class PoolConfig:
 
     def startup_timeout_pairs(self) -> tuple[tuple[str, str], ...]:
         """Return PostgreSQL `(guc, '<ms>ms')` pairs for configured startup timeouts."""
-        pairs: list[tuple[str, str]] = []
-        for guc_name, raw in (
-            ("statement_timeout", self.statement_timeout),
-            ("lock_timeout", self.lock_timeout),
-            ("idle_in_transaction_session_timeout", self.idle_in_transaction_session_timeout),
-        ):
-            secs = duration_to_seconds(raw)
-            if secs is not None:
-                pairs.append((guc_name, f"{max(1, math.ceil(secs * 1000.0))}ms"))
-        return tuple(pairs)
+        return tuple(
+            (guc_name, format_timeout_ms(raw))
+            for guc_name, raw in (
+                ("statement_timeout", self.statement_timeout),
+                ("lock_timeout", self.lock_timeout),
+                ("idle_in_transaction_session_timeout", self.idle_in_transaction_session_timeout),
+            )
+            if raw is not None
+        )
 
     def startup_timeout_options(self) -> str | None:
         """Format configured startup timeouts as a PostgreSQL/libpq `options` string."""
@@ -162,10 +167,10 @@ class TxOptions:
     local_settings: LocalSettings | None = None
     role: Role | None = None
     max_savepoints: int = 64
-    statement_timeout: timedelta | None = None
-    lock_timeout: timedelta | None = None
-    idle_in_transaction_session_timeout: timedelta | None = None
-    timeout: timedelta | None = None
+    statement_timeout: DurationArg | None = None
+    lock_timeout: DurationArg | None = None
+    idle_in_transaction_session_timeout: DurationArg | None = None
+    timeout: DurationArg | None = None
 
     def __post_init__(self) -> None:
         validate_positive_int(self.max_savepoints, "max_savepoints", min_val=0)
@@ -183,13 +188,7 @@ class TxOptions:
             ("idle_in_transaction_session_timeout", self.idle_in_transaction_session_timeout),
             ("timeout", self.timeout),
         ):
-            if val is not None:
-                if not isinstance(val, timedelta):
-                    raise TypeError(
-                        f"{field_name} must be a datetime.timedelta, got {type(val).__name__}"
-                    )
-                if val <= timedelta(0):
-                    raise ValueError(f"{field_name} must be > 0, got {val!r}")
+            validate_duration(val, field_name)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

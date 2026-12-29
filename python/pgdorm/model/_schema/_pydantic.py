@@ -5,7 +5,7 @@ import types
 from collections.abc import Callable, Mapping
 from typing import Annotated, Protocol, Union, get_args, get_origin
 
-from pydantic import Field, GetCoreSchemaHandler
+from pydantic import MISSING, Field, GetCoreSchemaHandler
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 from pydantic_core import core_schema as cs
@@ -386,6 +386,14 @@ def _fixed_discriminator_col(cls: type[object]) -> str | None:
     return None
 
 
+def _strip_optional_missing(val: object, optional_fields: frozenset[str]) -> object:
+    if isinstance(val, Mapping) and any(
+        k in optional_fields and v is MISSING for k, v in val.items()
+    ):
+        return {k: v for k, v in val.items() if not (k in optional_fields and v is MISSING)}
+    return val
+
+
 def _build_dto_core_schema(
     dto_cls: type[object],
     target: type[object],
@@ -399,20 +407,25 @@ def _build_dto_core_schema(
     col_order = meta.column_order
     fixed_disc = _fixed_discriminator_col(target)
     fields: dict[str, cs.TypedDictField] = {}
-    missing_schema = cs.missing_sentinel_schema()
+    optional_list: list[str] = []
     for cname in col_order:
         if cname not in allowed:
             continue
         col = cols[cname]
         req = check_required and _is_col_input_required(col, is_fixed_disc=cname == fixed_disc)
+        if not req:
+            optional_list.append(cname)
         inner = _col_core_schema(col, handler)
-        field_schema = inner if req else cs.union_schema([missing_schema, inner])
-        fields[cname] = _typed_dict_field(col, field_schema, required=req)
+        fields[cname] = _typed_dict_field(col, inner, required=req)
 
+    optional_fields = frozenset(optional_list)
     suffix = "Create" if check_required else "Patch"
     title = f"{target.__name__}{suffix}"
     ref = f"{target.__module__}.{target.__qualname__}{suffix}:{suffix.lower()}"
     td_schema = _typed_dict_schema(fields, ref=ref, title=title, comment=meta.comment)
+
+    def _strip_missing(val: object) -> object:
+        return _strip_optional_missing(val, optional_fields)
 
     def _validate(val: dict[str, object]) -> object:
         return dto_cls(target, **val)
@@ -420,9 +433,13 @@ def _build_dto_core_schema(
     def _serialize(dto: _DtoToDict) -> dict[str, object]:
         return _redact_dump_dict(cols, dto.to_dict())
 
+    input_schema = cs.json_or_python_schema(
+        json_schema=td_schema,
+        python_schema=cs.no_info_before_validator_function(_strip_missing, td_schema),
+    )
     return cs.no_info_after_validator_function(
         _validate,
-        td_schema,
+        input_schema,
         serialization=cs.plain_serializer_function_ser_schema(_serialize),
     )
 

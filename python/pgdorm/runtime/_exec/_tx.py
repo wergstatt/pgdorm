@@ -40,6 +40,7 @@ from pgdorm.runtime._primitives import (
     TransactionTimeoutError,
     TxOptions,
     build_advisory_lock_stmt,
+    duration_to_seconds,
     extract_scalar_row,
     hydrate_rows,
     pg_error_from_fields,
@@ -243,11 +244,8 @@ class _TxContext[TxT: ReadTransaction]:
 
     async def __aenter__(self) -> TxT:
         conn = await self._engine.acquire()
-        deadline = (
-            asyncio.get_running_loop().time() + self._options.timeout.total_seconds()
-            if self._options.timeout is not None
-            else None
-        )
+        timeout_s = duration_to_seconds(self._options.timeout)
+        deadline = asyncio.get_running_loop().time() + timeout_s if timeout_s is not None else None
         tx = self._tx_cls(
             self._engine,
             conn,

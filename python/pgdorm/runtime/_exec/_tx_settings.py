@@ -1,10 +1,8 @@
 """Transaction local_settings, role scoping, and TxOptions resolution."""
 
 import asyncio
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import timedelta
 
 from pgdorm._compat import frozendict
 from pgdorm.enums import IsolationLevel
@@ -16,9 +14,11 @@ from pgdorm.runtime._exec._exec_helpers import (
 )
 from pgdorm.runtime._exec._read_tx import ReadTransaction
 from pgdorm.runtime._primitives import (
+    DurationArg,
     LocalSettings,
     TransactionTimeoutError,
     TxOptions,
+    format_timeout_ms,
     reraise_commit_error,
 )
 
@@ -31,7 +31,7 @@ class _ScopedSettingsView:
         return self.entries
 
 
-def _tx_option_timeouts(options: TxOptions) -> tuple[tuple[str, str, timedelta | None], ...]:
+def _tx_option_timeouts(options: TxOptions) -> tuple[tuple[str, str, DurationArg | None], ...]:
     return (
         ("statement_timeout", "statement_timeout", options.statement_timeout),
         ("lock_timeout", "lock_timeout", options.lock_timeout),
@@ -41,11 +41,6 @@ def _tx_option_timeouts(options: TxOptions) -> tuple[tuple[str, str, timedelta |
             options.idle_in_transaction_session_timeout,
         ),
     )
-
-
-def _format_timeout_ms(td: timedelta) -> str:
-    ms = math.ceil(td.total_seconds() * 1000.0)
-    return f"{max(1, ms)}ms"
 
 
 def _format_setting_value(setting: Setting[object], val: object) -> str:
@@ -157,7 +152,7 @@ def materialize_tx_local_settings(options: TxOptions) -> list[tuple[str, str]]:
                 raise ValueError(
                     f"Cannot combine TxOptions.{field_name} with '{guc_name}' in local_settings"
                 )
-            pairs.append((guc_name, _format_timeout_ms(td)))
+            pairs.append((guc_name, format_timeout_ms(td)))
     return pairs
 
 
@@ -184,7 +179,7 @@ def prepare_scoped_tx_options(
     merged_map = dict(merge_scoped_settings(base_settings, base.local_settings).items())
     for _, guc_name, td in timeouts:
         if td is not None:
-            merged_map[guc_name] = _format_timeout_ms(td)
+            merged_map[guc_name] = format_timeout_ms(td)
     eff_ro = True if force_read_only else base.read_only
     return TxOptions(
         isolation=base.isolation,

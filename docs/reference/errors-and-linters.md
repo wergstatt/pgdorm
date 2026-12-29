@@ -69,6 +69,13 @@ Raised during `Select.join(...)` when a join is ambiguous (multiple FKs between 
 
 Raised when a query or DML builder is misconfigured (e.g., invalid projection, mismatched set-op arity, invalid `RETURNING` target, or PostgreSQL-illegal row-level locks `.for_update()` / `.for_share()` combined with a scalar `SELECT` without `FROM`, `DISTINCT` / `DISTINCT ON`, `GROUP BY`, `HAVING`, aggregate/window functions, or any `SetOp` combinator such as `UNION` / `INTERSECT` / `EXCEPT`).
 
+### `EmptyPatchError` {#EmptyPatchError}
+
+<!-- dorm:sig pgdorm.errors:EmptyPatchError -->
+<!-- /dorm:sig -->
+
+Subclasses `QueryBuildError`. Raised when an empty `Patch[T]` (zero dirty fields) is passed to `Update.patch(...)` or `Pool.update(...)`. Map this error to HTTP `400` / `422` at the API boundary (or guard `if not body:` to return the unchanged row) while leaving generic `QueryBuildError` bugs as `500`. See [Production Apps & Wiring](../guide/production-apps.md#1-fastapi-starlette-lifespan-typed-responses-http-error-mapping).
+
 ### `UnsafeDmlError` {#UnsafeDmlError}
 
 <!-- dorm:sig pgdorm.errors:UnsafeDmlError -->

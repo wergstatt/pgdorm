@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
+from decimal import Decimal
 from typing import Self
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
@@ -48,7 +49,7 @@ async def _create_database_fast(admin: Pool, name: str, *, template: str | None 
     return await create_fn(name, template=template)
 
 
-async def _close_pool_fast(pool: Pool, *, grace: float | timedelta = 0.0) -> None:
+async def _close_pool_fast(pool: Pool, *, grace: float | Decimal | timedelta = 0.0) -> None:
     if "grace" in inspect.signature(pool.close).parameters:
         await pool.close(grace=grace)
         return
@@ -78,7 +79,7 @@ class TestDB(Pool):
         self.schema = schema
         self.dsn = dsn
 
-    async def close(self, *, grace: float | timedelta = 0.0) -> None:
+    async def close(self, *, grace: float | Decimal | timedelta = 0.0) -> None:
         if self._owns_pool:
             await _close_pool_fast(self._inner_pool, grace=grace)
 

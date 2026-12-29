@@ -68,6 +68,7 @@ from pgdorm.model._expr._defaults import new_uuidv7 as new_uuidv7
 from pgdorm.model._expr._defaults import scalar_default_sql as scalar_default_sql
 from pgdorm.model._expr._defaults import uuidv4 as uuidv4
 from pgdorm.model._expr._defaults import uuidv7 as uuidv7
+from pgdorm.model._expr._errors import EmptyPatchError as EmptyPatchError
 from pgdorm.model._expr._errors import MultipleResultsError as MultipleResultsError
 from pgdorm.model._expr._errors import NoResultError as NoResultError
 from pgdorm.model._expr._errors import OptimisticLockError as OptimisticLockError

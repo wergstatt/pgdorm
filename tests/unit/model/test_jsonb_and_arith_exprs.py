@@ -211,6 +211,31 @@ def test_patch_create_pydantic_missing_and_fast_table_serializer() -> None:
     assert schema_props["first_name"] == {"title": "First Name", "type": "string"}
     with pytest.raises(ValidationError):
         patch_ta.validate_python({"first_name": "Ada", "bogus": MISSING})
+    with pytest.raises(ValidationError):
+        patch_ta.validate_python("not-a-dict")
+
+    # Non-nullable field set to None/null reports a single clean error (no internal MISSING noise)
+    for bad_call in (
+        lambda: patch_ta.validate_python({"first_name": None}),
+        lambda: patch_ta.validate_json('{"first_name": null}'),
+    ):
+        with pytest.raises(ValidationError) as exc_info:
+            bad_call()
+        errs = exc_info.value.errors()
+        assert len(errs) == 1
+        assert errs[0]["loc"] == ("first_name",)
+        assert "MISSING" not in str(exc_info.value)
+
+    # Create[Guest] also strips optional MISSING and emits single clean errors on invalid fields
+    create_ta = TypeAdapter(pgd.Create[Guest])
+    c_val = create_ta.validate_python(
+        {"email": "ada@dorm.pt", "first_name": "Ada", "last_name": "Tusk", "phone": MISSING}
+    )
+    assert c_val == c_dto
+    with pytest.raises(ValidationError) as c_exc:
+        create_ta.validate_json('{"email": "a@b.pt", "first_name": null, "last_name": "Tusk"}')
+    assert len(c_exc.value.errors()) == 1
+    assert "MISSING" not in str(c_exc.value)
 
     # Fast pre-bound slot serializer covers both full-loaded (omitted_mask==0) and partial Tables
     reg_full = Region(region_id=1, code="EU", name="Europe", parent_region_id=None)

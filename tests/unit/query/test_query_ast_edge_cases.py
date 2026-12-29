@@ -207,8 +207,11 @@ def test_dml_insert_and_update_many_edge_cases() -> None:
         pgd.insert(Guest).values({"email": "a@b"}, by_name=True, exclude=[123])  # ty: ignore[no-matching-overload]
     with pytest.raises(TypeError, match="Patch instance"):
         pgd.update(Guest).patch("not_a_patch")  # ty: ignore[invalid-argument-type]
-    with pytest.raises(pgd.errors.QueryBuildError, match="empty Patch"):
+    assert issubclass(pgd.errors.EmptyPatchError, pgd.errors.QueryBuildError)
+    with pytest.raises(pgd.errors.EmptyPatchError, match="empty Patch"):
         pgd.update(Guest).patch(pgd.Patch(Guest))
+    with pytest.raises(pgd.errors.EmptyPatchError, match="empty Patch"):
+        pgd.update(pgd.Patch(Guest))
 
     del_q = pgd.delete(Guest).allow_full_table(reason="cleanup").unfiltered(reason="cleanup")
     assert del_q.allow_full_table_reason == "cleanup"

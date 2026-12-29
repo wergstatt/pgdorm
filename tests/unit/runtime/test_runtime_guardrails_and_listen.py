@@ -262,18 +262,31 @@ def test_tx_deferrable_guardrail() -> None:
         "statement_timeout",
         "lock_timeout",
         "idle_in_transaction_session_timeout",
+        "timeout",
     ):
-        for bad_type in (10, 1.5, "10s", True):
-            with pytest.raises(TypeError, match=f"{field_name} must be a datetime\\.timedelta"):
+        for bad_type in ("10s", True, False):
+            with pytest.raises(TypeError, match=f"{field_name} must be float seconds or timedelta"):
                 TxOptions(**{field_name: bad_type})  # ty: ignore[invalid-argument-type]
-        for bad_val in (timedelta(0), timedelta(milliseconds=-1)):
-            with pytest.raises(ValueError, match=f"{field_name} must be > 0"):
+        for bad_val in (
+            0,
+            -0.5,
+            float("nan"),
+            float("inf"),
+            Decimal(0),
+            Decimal("-1.5"),
+            Decimal("NaN"),
+            Decimal("Infinity"),
+            timedelta(0),
+            timedelta(milliseconds=-1),
+        ):
+            with pytest.raises(ValueError, match=f"{field_name} must be a finite duration > 0"):
                 TxOptions(**{field_name: bad_val})  # ty: ignore[invalid-argument-type]
 
     timed = TxOptions(
-        statement_timeout=timedelta(seconds=10),
-        lock_timeout=timedelta(microseconds=200),
-        idle_in_transaction_session_timeout=timedelta(seconds=5),
+        statement_timeout=10,
+        lock_timeout=Decimal("0.0002"),
+        idle_in_transaction_session_timeout=5.0,
+        timeout=Decimal("2.5"),
     )
     ctx_timed = tx_ctx(
         object(),  # ty: ignore[invalid-argument-type]
@@ -286,6 +299,7 @@ def test_tx_deferrable_guardrail() -> None:
         ("lock_timeout", "1ms"),
         ("idle_in_transaction_session_timeout", "5000ms"),
     ]
+    assert timed.timeout == Decimal("2.5")
 
     with pytest.raises(ValueError, match="Cannot combine TxOptions\\.statement_timeout"):
         tx_ctx(
@@ -708,7 +722,7 @@ async def test_pool_config_startup_timeouts_validation_and_tx_pooler_guard() -> 
 
     cfg = pgd.PoolConfig(
         statement_timeout=timedelta(seconds=30),
-        lock_timeout=timedelta(microseconds=200),
+        lock_timeout=Decimal("0.0002"),
         idle_in_transaction_session_timeout=45.0,
     )
     assert cfg.startup_timeout_pairs() == (
