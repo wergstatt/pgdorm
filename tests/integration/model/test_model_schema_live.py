@@ -151,31 +151,35 @@ async def test_plain_column_default_persists_in_pg_catalog_and_insert(pg_db: Tes
     assert inserted.note is None
 
     # Verify PostgreSQL actually recorded the DEFAULT expressions in pg_attrdef
-    async with await psycopg.AsyncConnection.connect(
-        pg_db.dsn, autocommit=True, prepare_threshold=None
-    ) as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                "SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) "
-                "FROM pg_attribute a "
-                "JOIN pg_class c ON c.oid = a.attrelid "
-                "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
-                "WHERE n.nspname = 'ext' AND c.relname = 'plain_default_task' "
-                "ORDER BY a.attname"
-            )
-            defaults = dict(await cur.fetchall())
+    async with (
+        await psycopg.AsyncConnection.connect(
+            pg_db.dsn, autocommit=True, prepare_threshold=None
+        ) as conn,
+        conn.cursor() as cur,
+    ):
+        await cur.execute(
+            "SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) "
+            "FROM pg_attribute a "
+            "JOIN pg_class c ON c.oid = a.attrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+            "WHERE n.nspname = 'ext' AND c.relname = 'plain_default_task' "
+            "ORDER BY a.attname"
+        )
+        defaults = dict(await cur.fetchall())
     assert defaults == {"priority": "1", "status": "'new'::text"}
 
     # Verify a raw INSERT omitting status/priority uses the server DEFAULT
-    async with await psycopg.AsyncConnection.connect(
-        pg_db.dsn, autocommit=True, prepare_threshold=None
-    ) as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                "INSERT INTO ext.plain_default_task DEFAULT VALUES RETURNING status, priority"
-            )
-            assert await cur.fetchone() == ("new", 1)
+    async with (
+        await psycopg.AsyncConnection.connect(
+            pg_db.dsn, autocommit=True, prepare_threshold=None
+        ) as conn,
+        conn.cursor() as cur,
+    ):
+        await cur.execute(
+            "INSERT INTO ext.plain_default_task DEFAULT VALUES RETURNING status, priority"
+        )
+        assert await cur.fetchone() == ("new", 1)
 
 
 async def test_sql_expr_default_insert_bulk_copy_upsert_catalog_and_empty_plan(
@@ -184,20 +188,22 @@ async def test_sql_expr_default_insert_bulk_copy_upsert_catalog_and_empty_plan(
     await pg_db.create_all(TenantScopedNote)
 
     # 1. Verify catalog default expression exists in pg_attrdef
-    async with await psycopg.AsyncConnection.connect(
-        pg_db.dsn, autocommit=True, prepare_threshold=None
-    ) as conn:
-        async with conn.cursor() as cur:
-            await cur.execute(
-                "SELECT pg_get_expr(d.adbin, d.adrelid) "
-                "FROM pg_attribute a "
-                "JOIN pg_class c ON c.oid = a.attrelid "
-                "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
-                "WHERE n.nspname = 'ext' AND c.relname = 'tenant_scoped_note' "
-                "AND a.attname = 'tenant_id'"
-            )
-            row = await cur.fetchone()
+    async with (
+        await psycopg.AsyncConnection.connect(
+            pg_db.dsn, autocommit=True, prepare_threshold=None
+        ) as conn,
+        conn.cursor() as cur,
+    ):
+        await cur.execute(
+            "SELECT pg_get_expr(d.adbin, d.adrelid) "
+            "FROM pg_attribute a "
+            "JOIN pg_class c ON c.oid = a.attrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+            "WHERE n.nspname = 'ext' AND c.relname = 'tenant_scoped_note' "
+            "AND a.attname = 'tenant_id'"
+        )
+        row = await cur.fetchone()
     assert row is not None
     assert "current_setting('app.tenant_id'" in row[0]
 
@@ -260,6 +266,3 @@ async def test_sql_expr_default_insert_bulk_copy_upsert_catalog_and_empty_plan(
     # 3. Subsequent migration plan is empty (canonicalized PG default matches model)
     plan = await pgdm.plan_migration(pg_db, (TenantScopedNote,), schema="ext")
     assert plan.ops == ()
-
-
-

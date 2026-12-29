@@ -12,6 +12,7 @@ from pgdorm.model._fields._col import GeneratedSpec as GeneratedSpec
 from pgdorm.model._fields._col import SetNull as SetNull
 from pgdorm.model._fields._col import _ShadowedAliasCol as _ShadowedAliasCol
 from pgdorm.model._fields._jsonb import _PydanticJsonbAdapter as _PydanticJsonbAdapter
+from pgdorm.model._fields._jsonb import _SupportsBitOr as _SupportsBitOr
 from pgdorm.model._fields._jsonb import build_type_adapter as build_type_adapter
 from pgdorm.model._fields._jsonb import jsonb as jsonb
 from pgdorm.model._fields._jsonb import resolve_jsonb_type as resolve_jsonb_type

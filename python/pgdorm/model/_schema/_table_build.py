@@ -38,7 +38,7 @@ from pgdorm.model._rules import (
     validate_fk_col_name,
     validate_fk_col_type,
 )
-
+from pgdorm.model._schema._pydantic import resolve_pydantic_col_type
 
 _FORBIDDEN_TABLE_ATTRS: dict[str, str] = {
     "__indexes__": "not supported; return `pgd.Index(...)` from `__constraints__()`.",
@@ -62,33 +62,144 @@ _PGDORM_TABLE_HOOKS: tuple[str, ...] = (
 )
 
 _ALLOWED_TABLE_DUNDERS: frozenset[str] = frozenset(
-    (
+    {
         *_PGDORM_TABLE_HOOKS,
         "__pg_append_only__",
-        *(
-            "__abc_impl__ __abstractmethods__ __annotate__ __annotate_func__ __annotations__ "
-            "__class_getitem__ __classcell__ __classdictcell__ __conditional_annotations__ "
-            "__doc__ __firstlineno__ __get_pydantic_core_schema__ __get_pydantic_json_schema__ "
-            "__init_subclass__ __match_args__ __module__ __mro_entries__ __orig_bases__ "
-            "__parameters__ __prepare__ __qualname__ __slots__ __static_attributes__ "
-            "__subclasshook__ __test__ __type_params__ __weakref__ "
-            "__abs__ __add__ __aenter__ __aexit__ __aiter__ __and__ __anext__ __await__ "
-            "__bool__ __buffer__ __bytes__ __call__ __ceil__ __complex__ __contains__ __copy__ "
-            "__deepcopy__ __del__ __delattr__ __delete__ __delitem__ __dir__ __divmod__ "
-            "__enter__ __eq__ __exit__ __float__ __floor__ __floordiv__ __format__ __fspath__ "
-            "__ge__ __get__ __getattr__ __getattribute__ __getitem__ __getnewargs__ "
-            "__getnewargs_ex__ __getstate__ __gt__ __hash__ __iadd__ __iand__ __ifloordiv__ "
-            "__ilshift__ __imatmul__ __imod__ __imul__ __index__ __init__ __int__ __invert__ "
-            "__ior__ __ipow__ __irshift__ __isub__ __iter__ __itruediv__ __ixor__ __le__ "
-            "__len__ __length_hint__ __lshift__ __lt__ __matmul__ __missing__ __mod__ __mul__ "
-            "__ne__ __neg__ __new__ __or__ __pos__ __pow__ __radd__ __rand__ __rdivmod__ "
-            "__reduce__ __reduce_ex__ __release_buffer__ __replace__ __repr__ __reversed__ "
-            "__rfloordiv__ __rlshift__ __rmatmul__ __rmod__ __rmul__ __ror__ __round__ __rpow__ "
-            "__rrshift__ __rshift__ __rsub__ __rtruediv__ __rxor__ __set__ __set_name__ "
-            "__setattr__ __setitem__ __setstate__ __sizeof__ __str__ __sub__ __truediv__ "
-            "__trunc__ __xor__"
-        ).split(),
-    )
+        "__abc_impl__",
+        "__abstractmethods__",
+        "__annotate__",
+        "__annotate_func__",
+        "__annotations__",
+        "__class_getitem__",
+        "__classcell__",
+        "__classdictcell__",
+        "__conditional_annotations__",
+        "__doc__",
+        "__firstlineno__",
+        "__get_pydantic_core_schema__",
+        "__get_pydantic_json_schema__",
+        "__init_subclass__",
+        "__match_args__",
+        "__module__",
+        "__mro_entries__",
+        "__orig_bases__",
+        "__parameters__",
+        "__prepare__",
+        "__qualname__",
+        "__slots__",
+        "__static_attributes__",
+        "__subclasshook__",
+        "__test__",
+        "__type_params__",
+        "__weakref__",
+        "__abs__",
+        "__add__",
+        "__aenter__",
+        "__aexit__",
+        "__aiter__",
+        "__and__",
+        "__anext__",
+        "__await__",
+        "__bool__",
+        "__buffer__",
+        "__bytes__",
+        "__call__",
+        "__ceil__",
+        "__complex__",
+        "__contains__",
+        "__copy__",
+        "__deepcopy__",
+        "__del__",
+        "__delattr__",
+        "__delete__",
+        "__delitem__",
+        "__dir__",
+        "__divmod__",
+        "__enter__",
+        "__eq__",
+        "__exit__",
+        "__float__",
+        "__floor__",
+        "__floordiv__",
+        "__format__",
+        "__fspath__",
+        "__ge__",
+        "__get__",
+        "__getattr__",
+        "__getattribute__",
+        "__getitem__",
+        "__getnewargs__",
+        "__getnewargs_ex__",
+        "__getstate__",
+        "__gt__",
+        "__hash__",
+        "__iadd__",
+        "__iand__",
+        "__ifloordiv__",
+        "__ilshift__",
+        "__imatmul__",
+        "__imod__",
+        "__imul__",
+        "__index__",
+        "__init__",
+        "__int__",
+        "__invert__",
+        "__ior__",
+        "__ipow__",
+        "__irshift__",
+        "__isub__",
+        "__iter__",
+        "__itruediv__",
+        "__ixor__",
+        "__le__",
+        "__len__",
+        "__length_hint__",
+        "__lshift__",
+        "__lt__",
+        "__matmul__",
+        "__missing__",
+        "__mod__",
+        "__mul__",
+        "__ne__",
+        "__neg__",
+        "__new__",
+        "__or__",
+        "__pos__",
+        "__pow__",
+        "__radd__",
+        "__rand__",
+        "__rdivmod__",
+        "__reduce__",
+        "__reduce_ex__",
+        "__release_buffer__",
+        "__replace__",
+        "__repr__",
+        "__reversed__",
+        "__rfloordiv__",
+        "__rlshift__",
+        "__rmatmul__",
+        "__rmod__",
+        "__rmul__",
+        "__ror__",
+        "__round__",
+        "__rpow__",
+        "__rrshift__",
+        "__rshift__",
+        "__rsub__",
+        "__rtruediv__",
+        "__rxor__",
+        "__set__",
+        "__set_name__",
+        "__setattr__",
+        "__setitem__",
+        "__setstate__",
+        "__sizeof__",
+        "__str__",
+        "__sub__",
+        "__truediv__",
+        "__trunc__",
+        "__xor__",
+    }
 )
 
 
@@ -235,9 +346,11 @@ def build_table_columns(
             continue
         spec = own_specs.get(cname, _FieldSpec())
         resolved = _resolve_col_annotation(cls.__name__, cname, ann, spec, check_ident=check_ident)
+        pyd_type = resolve_pydantic_col_type(cls.__name__, cname, ann, is_jsonb=spec.is_jsonb)
         spec = finalize_field_defaults(spec, resolved.pg_type)
         col_cls: type[Col[object]] = _ShadowedAliasCol if cname == "alias" else Col
         col = col_cls(name=cname, resolved=resolved, owner=cls, spec=spec)
+        col.pydantic_type = pyd_type
         _validate_special_field_spec(cls, col, spec, is_read_only=is_read_only, is_temp=is_temp)
         _attach_column_fk(
             cls,

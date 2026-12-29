@@ -153,6 +153,7 @@ class ColBase[T = _AnyCol](Expr[T]):
         "pg_type",
         "primary_key",
         "py_type",
+        "pydantic_type",
         "secret",
         "self_fk",
         "server_managed",
@@ -180,6 +181,7 @@ class ColBase[T = _AnyCol](Expr[T]):
         self._is_null_lit = False
         self._slot_binders: tuple[tuple[str, SlotBinder], ...] = ()
         self.py_type = resolved.py_type
+        self.pydantic_type: object = None
         self.nullable = resolved.nullable
         self.allows_infinity = resolved.allows_infinity
         self.max_length = resolved.max_length

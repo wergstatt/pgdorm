@@ -1,14 +1,31 @@
 """Pydantic v2 core-schema builders for `Table`, `Create[T]`, and `Patch[T]`."""
 
-import re
+import operator
+import types
 from collections.abc import Callable, Mapping
-from typing import Protocol
+from typing import Annotated, Protocol, Union, get_args, get_origin
 
-from pydantic import GetCoreSchemaHandler
+from pydantic import Field, GetCoreSchemaHandler
+from pydantic.fields import FieldInfo
+from pydantic_core import PydanticUndefined
 from pydantic_core import core_schema as cs
 
-from pgdorm.model._expr import UNSET, Box, Interval, Point, Range
-from pgdorm.model._fields import ColBase
+from pgdorm.model._expr import (
+    UNSET,
+    Box,
+    Collate,
+    CustomType,
+    Int2,
+    Interval,
+    MaxLen,
+    Numeric,
+    Point,
+    Range,
+    SchemaLintError,
+    TypeDecorator,
+    unwrap_type_aliases,
+)
+from pgdorm.model._fields import Col, ColBase, _SupportsBitOr
 from pgdorm.model._rules import table_info
 from pgdorm.model._schema._dto_cache import create_fields_for, patch_meta_for
 
@@ -17,9 +34,163 @@ class _DtoToDict(Protocol):
     def to_dict(self) -> dict[str, object]: ...
 
 
-_NUMERIC_PG_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
+def _union_types(arms: tuple[object, ...]) -> object:
+    acc = arms[0]
+    for nxt in arms[1:]:
+        assert isinstance(acc, _SupportsBitOr)
+        acc = acc | nxt
+    return acc
+
+
 _SPECIAL_SER_PG_PREFIXES = ("point", "box", "interval")
 _OMITTED_MASK_ATTR = "_pg_omitted_mask"
+_PG_MARKER_TYPE = type(get_args(Int2.__value__)[1])
+
+
+def _validate_field_info_meta(
+    cls_name: str, col_name: str, info: FieldInfo, *, is_jsonb: bool
+) -> None:
+    if info.default is not PydanticUndefined or info.default_factory is not None:
+        raise SchemaLintError(
+            f"{cls_name}.{col_name}: `Field(default=...)` / `Field(default_factory=...)` "
+            "in Annotated is not supported; use `pgd.col(default=...)` or `default_factory=`."
+        )
+    if (
+        info.alias is not None
+        or info.validation_alias is not None
+        or info.serialization_alias is not None
+    ):
+        raise SchemaLintError(
+            f"{cls_name}.{col_name}: `Field(alias=...)` in Annotated is not supported on "
+            "Table columns; use a dedicated Pydantic BaseModel with `.into(...)`."
+        )
+    if info.exclude is not None:
+        raise SchemaLintError(
+            f"{cls_name}.{col_name}: `Field(exclude=...)` in Annotated is not supported on "
+            "Table columns; use `pgd.col(secret=True)` or a dedicated Pydantic BaseModel."
+        )
+    if info.frozen is not None:
+        raise SchemaLintError(
+            f"{cls_name}.{col_name}: `Field(frozen=...)` in Annotated is not supported on "
+            "Table columns; use `pgd.col(immutable=True)`."
+        )
+    if info.discriminator is not None and not is_jsonb:
+        raise SchemaLintError(
+            f"{cls_name}.{col_name}: `Field(discriminator=...)` is only supported on "
+            "`pgd.jsonb()` union columns."
+        )
+    if (
+        info.repr is False
+        or info.init is not None
+        or info.init_var is not None
+        or info.kw_only is not None
+    ):
+        raise SchemaLintError(
+            f"{cls_name}.{col_name}: dataclass-level `Field(...)` options (`repr`, `init`, "
+            "`init_var`, `kw_only`) are not supported in Annotated column types."
+        )
+
+
+def _flatten_annotated_metas(metas: tuple[object, ...]) -> list[object]:
+    flat: list[object] = []
+    for item in metas:
+        cur = unwrap_type_aliases(item)
+        if get_origin(cur) is Annotated:
+            flat.extend(_flatten_annotated_metas(get_args(cur)[1:]))
+        else:
+            flat.append(item)
+    return flat
+
+
+def _filter_pydantic_metas(
+    cls_name: str, col_name: str, metas: tuple[object, ...], *, is_jsonb: bool
+) -> tuple[list[object], list[object]]:
+    kept: list[object] = []
+    pg_constraints: list[object] = []
+    for item in _flatten_annotated_metas(metas):
+        if isinstance(item, FieldInfo):
+            _validate_field_info_meta(cls_name, col_name, item, is_jsonb=is_jsonb)
+            kept.append(item)
+        elif isinstance(item, MaxLen):
+            pg_constraints.append(Field(max_length=item.length))
+        elif isinstance(item, Numeric):
+            pg_constraints.append(Field(max_digits=item.precision, decimal_places=item.scale))
+        elif isinstance(item, (_PG_MARKER_TYPE, CustomType, Collate, TypeDecorator)):
+            continue
+        else:
+            kept.append(item)
+    return kept, pg_constraints
+
+
+def _apply_pg_constraints(base: object, pg_constraints: list[object]) -> object:
+    if not pg_constraints:
+        return base
+    if get_origin(base) in (Union, types.UnionType):
+        arms = tuple(
+            arm if arm is type(None) else operator.getitem(Annotated, (arm, *pg_constraints))
+            for arm in get_args(base)
+        )
+        return _union_types(arms)
+    return operator.getitem(Annotated, (base, *pg_constraints))
+
+
+def _wrap_annotated(base: object, kept: list[object], pg_constraints: list[object]) -> object:
+    with_pg = _apply_pg_constraints(base, pg_constraints)
+    return operator.getitem(Annotated, (with_pg, *kept)) if kept else with_pg
+
+
+def _transform_pydantic_type(cls_name: str, col_name: str, tp: object, *, is_jsonb: bool) -> object:
+    cur = unwrap_type_aliases(tp)
+    origin = get_origin(cur)
+    if origin is Annotated:
+        args = get_args(cur)
+        base = _transform_pydantic_type(cls_name, col_name, args[0], is_jsonb=is_jsonb)
+        kept, pg_constraints = _filter_pydantic_metas(
+            cls_name, col_name, args[1:], is_jsonb=is_jsonb
+        )
+        return _wrap_annotated(base, kept, pg_constraints)
+    if origin in (Union, types.UnionType):
+        arms = tuple(
+            _transform_pydantic_type(cls_name, col_name, arm, is_jsonb=is_jsonb)
+            for arm in get_args(cur)
+        )
+        return _union_types(arms)
+    if origin is list:
+        elem = _transform_pydantic_type(cls_name, col_name, get_args(cur)[0], is_jsonb=is_jsonb)
+        return types.GenericAlias(list, (elem,))
+    return cur
+
+
+def resolve_pydantic_col_type(
+    cls_name: str, col_name: str, ann: object, *, is_jsonb: bool
+) -> object:
+    """Build a Pydantic-ready type from a column's original Annotated annotation."""
+    cur = unwrap_type_aliases(ann)
+    outer_metas: tuple[object, ...] = ()
+    while get_origin(cur) is Annotated:
+        args = get_args(cur)
+        outer_metas = (*args[1:], *outer_metas)
+        cur = unwrap_type_aliases(args[0])
+    if get_origin(cur) is Col:
+        cur = get_args(cur)[0]
+    transformed = _transform_pydantic_type(cls_name, col_name, cur, is_jsonb=is_jsonb)
+    if not outer_metas:
+        return transformed
+    kept, pg_constraints = _filter_pydantic_metas(
+        cls_name, col_name, outer_metas, is_jsonb=is_jsonb
+    )
+    return _wrap_annotated(transformed, kept, pg_constraints)
+
+
+def _type_allows_none(tp: object) -> bool:
+    cur = unwrap_type_aliases(tp)
+    while get_origin(cur) is Annotated:
+        cur = unwrap_type_aliases(get_args(cur)[0])
+    if cur is type(None):
+        return True
+    if get_origin(cur) in (Union, types.UnionType):
+        return any(_type_allows_none(arm) for arm in get_args(cur))
+    return False
 
 
 def _col_needs_slot_ser(col: ColBase) -> bool:
@@ -31,20 +202,12 @@ def _col_needs_slot_ser(col: ColBase) -> bool:
     )
 
 
-def _base_col_schema(col: ColBase, handler: GetCoreSchemaHandler) -> cs.CoreSchema:
-    if not col.pg_type.endswith("[]"):
-        if col.max_length is not None:
-            return cs.str_schema(max_length=col.max_length)
-        if m := _NUMERIC_PG_RE.match(col.pg_type):
-            prec = int(m.group(1))
-            scale = int(m.group(2)) if m.group(2) is not None else None
-            return cs.decimal_schema(max_digits=prec, decimal_places=scale)
-    return handler.generate_schema(col.py_type)
-
-
 def _col_core_schema(col: ColBase, handler: GetCoreSchemaHandler) -> cs.CoreSchema:
-    inner = _base_col_schema(col, handler)
-    return cs.nullable_schema(inner) if col.nullable else inner
+    target_type = col.pydantic_type if col.pydantic_type is not None else col.py_type
+    inner = handler.generate_schema(target_type)
+    if col.nullable and not _type_allows_none(target_type):
+        return cs.nullable_schema(inner)
+    return inner
 
 
 def _typed_dict_field(col: ColBase, schema: cs.CoreSchema, *, required: bool) -> cs.TypedDictField:
@@ -243,7 +406,7 @@ def _build_dto_core_schema(
         col = cols[cname]
         req = check_required and _is_col_input_required(col, is_fixed_disc=cname == fixed_disc)
         inner = _col_core_schema(col, handler)
-        field_schema = inner if req else cs.union_schema([inner, missing_schema])
+        field_schema = inner if req else cs.union_schema([missing_schema, inner])
         fields[cname] = _typed_dict_field(col, field_schema, required=req)
 
     suffix = "Create" if check_required else "Patch"

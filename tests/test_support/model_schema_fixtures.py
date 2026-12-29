@@ -1,6 +1,9 @@
-"""Positive model-schema fixtures covering read-only underscore columns, aliases, defaults, and DTOs."""
+"""Positive model-schema fixtures for underscore columns, aliases, defaults, and DTOs."""
 
-from typing import Protocol
+from decimal import Decimal
+from typing import Annotated, Protocol
+
+from pydantic import AfterValidator, BeforeValidator, Field, StringConstraints
 
 import pgdorm as pgd
 
@@ -30,6 +33,7 @@ class ExternalDocNote(pgd.Table, schema="ext"):
 class PythonDunderTable(pgd.Table, schema="ext"):
     """Standard Python dunders stay accepted."""
 
+    __doc__: str = "Standard Python dunders stay accepted."
     __test__ = False
 
     python_dunder_table_id: pgd.Col[int] = pgd.pk()
@@ -37,6 +41,16 @@ class PythonDunderTable(pgd.Table, schema="ext"):
 
     def __str__(self) -> str:
         return f"PythonDunderTable:{self.label}"
+
+
+class _TableProtoMeta(type(pgd.Table), type(Protocol)):
+    pass
+
+
+class ProtoMixinTable(
+    HasLabelProto, pgd.Table, schema="ext", abstract=True, metaclass=_TableProtoMeta
+):
+    pass
 
 
 class SlottedMixinTable[T](SlottedMethodMixin, pgd.Table, schema="ext"):
@@ -63,9 +77,20 @@ class MaxLenBoundaryTable(pgd.Table, schema="ext"):
         )
 
 
-class ReadOnlyUtf8Boundary(pgd.Table, schema="ext", read_only=True):
-    read_only_utf8_boundary_id: pgd.Col[int] = pgd.pk()
-    äääääääääääääääääääääääääääääääx: pgd.Col[str]
+_UTF8_63_COL = "ä" * 31 + "x"
+ReadOnlyUtf8Boundary = type(
+    "ReadOnlyUtf8Boundary",
+    (pgd.Table,),
+    {
+        "__annotations__": {
+            "read_only_utf8_boundary_id": pgd.Col[int],
+            _UTF8_63_COL: pgd.Col[str],
+        },
+        "read_only_utf8_boundary_id": pgd.pk(),
+    },
+    schema="ext",
+    read_only=True,
+)
 
 
 class ModelAlias(pgd.Table, schema="ext"):
@@ -91,7 +116,39 @@ class TenantScopedNote(pgd.Table, schema="ext"):
     tenant_id: pgd.Col[int] = pgd.col(default=TENANT_ID_SETTING.current())
 
 
+def _lower_str(value: str) -> str:
+    return value.lower()
 
 
+def _strip_str(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
 
 
+def _empty_to_none(value: object) -> object:
+    if isinstance(value, str):
+        stripped = value.strip()
+        return stripped or None
+    return value
+
+
+type NormalizedEmail = Annotated[str, BeforeValidator(_strip_str), AfterValidator(_lower_str)]
+
+
+class ValidatedGuest(pgd.Table, schema="ext"):
+    validated_guest_id: pgd.Col[int] = pgd.pk()
+    code: pgd.Col[Annotated[str, StringConstraints(min_length=3, max_length=5)]]
+    age: pgd.Col[Annotated[int, Field(ge=0, le=120)]]
+    email: pgd.Col[NormalizedEmail]
+    nickname: pgd.Col[Annotated[str, StringConstraints(min_length=2)] | None] = pgd.col(
+        default=None
+    )
+    bio: pgd.Col[Annotated[str | None, BeforeValidator(_empty_to_none), pgd.types.MaxLen(20)]] = (
+        pgd.col(default=None)
+    )
+    balance: pgd.Col[Annotated[Decimal, pgd.types.Numeric(10, 2), Field(ge=0)]] = pgd.col(
+        default=Decimal("0.00")
+    )
+    tag: Annotated[pgd.Col[str], pgd.types.MaxLen(12), StringConstraints(min_length=2)] = pgd.col(
+        default="ok"
+    )
+    labels: pgd.Col[list[Annotated[str, StringConstraints(min_length=2)]]] = pgd.col(default=[])

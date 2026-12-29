@@ -1,5 +1,7 @@
 """Unit tests for Table namespace, mixin, identifier-length, and uniqueness lint guardrails."""
 
+import annotationlib
+
 import pytest
 
 import pgdorm as pgd
@@ -43,7 +45,9 @@ def test_forbidden_sqlalchemy_and_django_attributes_rejected() -> None:
 
 
 def test_misspelled_and_unknown_dunder_attributes_rejected() -> None:
-    with pytest.raises(SchemaLintError, match=r"`__defaultfilter__`.*did you mean `__default_filter__`"):
+    with pytest.raises(
+        SchemaLintError, match=r"`__defaultfilter__`.*did you mean `__default_filter__`"
+    ):
 
         class BadDefaultFilterTypo(pgd.Table, schema="app"):
             bad_default_filter_typo_id: pgd.Col[int] = pgd.pk()
@@ -101,9 +105,14 @@ def test_non_table_mixin_with_columns_or_without_slots_rejected() -> None:
         class ThemeFromColOnly(ColOnlyMixin, pgd.Table, schema="app"):
             theme_from_col_only_id: pgd.Col[int] = pgd.pk()
 
+    def _deferred_annotate(fmt: annotationlib.Format) -> dict[str, object]:
+        if fmt is annotationlib.Format.VALUE:
+            raise NameError("UndefinedTypeForForwardRef")
+        return {"note": pgd.Col[int]}
+
     class ForwardRefColMixin:
         __slots__ = ()
-        note: pgd.Col["UndefinedTypeForForwardRef"]  # ty: ignore[unresolved-reference]
+        __annotate__ = staticmethod(_deferred_annotate)
 
     with pytest.raises(SchemaLintError, match=r"ForwardRefColMixin declares columns"):
 
@@ -114,7 +123,9 @@ def test_non_table_mixin_with_columns_or_without_slots_rejected() -> None:
         def helper(self) -> str:
             return "ok"
 
-    with pytest.raises(SchemaLintError, match=r"UnslottedMethodMixin must define `__slots__ = \(\)`"):
+    with pytest.raises(
+        SchemaLintError, match=r"UnslottedMethodMixin must define `__slots__ = \(\)`"
+    ):
 
         class ThemeFromUnslotted(UnslottedMethodMixin, pgd.Table, schema="app"):
             theme_from_unslotted_id: pgd.Col[int] = pgd.pk()
@@ -124,30 +135,30 @@ def test_non_table_mixin_with_columns_or_without_slots_rejected() -> None:
 
     with pytest.raises(SchemaLintError, match=r"DictSlotMixin must define `__slots__ = \(\)`"):
 
-        class ThemeFromDictSlot(
-            DictSlotMixin, pgd.Table, schema="app"
-        ):  # ty: ignore[instance-layout-conflict]
+        class ThemeFromDictSlot(DictSlotMixin, pgd.Table, schema="app"):  # ty: ignore[instance-layout-conflict]
             theme_from_dict_slot_id: pgd.Col[int] = pgd.pk()
 
     class SubOfUnslotted(UnslottedMethodMixin):
         __slots__ = ()
 
-    with pytest.raises(SchemaLintError, match=r"UnslottedMethodMixin must define `__slots__ = \(\)`"):
+    with pytest.raises(
+        SchemaLintError, match=r"UnslottedMethodMixin must define `__slots__ = \(\)`"
+    ):
 
         class ThemeFromTransitiveUnslotted(SubOfUnslotted, pgd.Table, schema="app"):
             theme_from_transitive_unslotted_id: pgd.Col[int] = pgd.pk()
 
 
 def test_slotted_method_mixin_protocol_and_generic_keep_working() -> None:
-    from pgdorm.model._schema._meta_build import validate_base_classes
-    from tests.test_support.model_schema_fixtures import HasLabelProto, SlottedMixinTable
+    from tests.test_support.model_schema_fixtures import ProtoMixinTable, SlottedMixinTable
 
-    validate_base_classes("ProtoChecked", (HasLabelProto, pgd.Table))
+    assert ProtoMixinTable.__pg_abstract__ is True
     row = SlottedMixinTable(label="hello")
     assert row.upper_label() == "HELLO"
     assert not hasattr(row, "__dict__")
+    typo_attr = "nmae"
     with pytest.raises(AttributeError):
-        setattr(row, "nmae", "x")
+        setattr(row, typo_attr, "x")
 
 
 def test_63_byte_identifier_limit_accepted_at_63_and_rejected_at_64() -> None:
@@ -272,7 +283,7 @@ def test_top_level_alias_supports_shadowed_alias_column_and_system_cols_rejected
     from tests.test_support.dorm import Guest, SpeciesType
     from tests.test_support.model_schema_fixtures import ModelAlias
 
-    # Top-level pgd.alias works on tables whose column shadows Table.alias(), and on regular/TypeTables
+    # Top-level pgd.alias works on tables shadowing Table.alias(), regular Tables, and TypeTables
     other = pgd.alias(ModelAlias, "other")
     assert other.alias_name == "other"
     assert other.alias.name == "alias"
@@ -305,7 +316,10 @@ def test_top_level_alias_supports_shadowed_alias_column_and_system_cols_rejected
                 f"SysCol{sys_col.title()}",
                 (pgd.Table,),
                 {
-                    "__annotations__": {f"sys_col_{sys_col}_id": pgd.Col[int], sys_col: pgd.Col[int]},
+                    "__annotations__": {
+                        f"sys_col_{sys_col}_id": pgd.Col[int],
+                        sys_col: pgd.Col[int],
+                    },
                     f"sys_col_{sys_col}_id": pgd.pk(),
                 },
                 schema="app",
@@ -339,10 +353,19 @@ def test_plain_column_default_values_match_col_default() -> None:
     assert (t2.status, t2.priority, t2.note) == ("done", 5, "ok")
 
     with pytest.raises(SchemaLintError, match="Mutable default"):
-
-        class BadMutablePlainDefault(pgd.Table, schema="app"):
-            bad_mutable_plain_default_id: pgd.Col[int] = pgd.pk()
-            meta: pgd.Col[str] = {}  # ty: ignore[invalid-assignment]
+        type(
+            "BadMutablePlainDefault",
+            (pgd.Table,),
+            {
+                "__annotations__": {
+                    "bad_mutable_plain_default_id": pgd.Col[int],
+                    "meta": pgd.Col[str],
+                },
+                "bad_mutable_plain_default_id": pgd.pk(),
+                "meta": {},
+            },
+            schema="app",
+        )
 
 
 def test_sql_expr_defaults_become_server_default_and_invalid_exprs_rejected() -> None:
@@ -375,6 +398,9 @@ def test_sql_expr_defaults_become_server_default_and_invalid_exprs_rejected() ->
     with pytest.raises(SchemaLintError, match="cannot contain a window function"):
         pgd.col(default=pgd.func("row_number").over())
 
+    with pytest.raises(SchemaLintError, match="cannot use window function"):
+        pgd.col(default=pgd.fn.row_number())
+
     with pytest.raises(SchemaLintError, match="cannot contain query parameters"):
         pgd.col(default=pgd.param("tid", int))
 
@@ -383,8 +409,3 @@ def test_sql_expr_defaults_become_server_default_and_invalid_exprs_rejected() ->
 
     with pytest.raises(SchemaLintError, match="cannot contain aggregate FILTER"):
         pgd.col(default=pgd.func("sum", pgd.lit(1)).filter(pgd.lit(True)))
-
-
-
-
-
