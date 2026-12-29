@@ -19,7 +19,7 @@ from pgdorm.model._expr import (
     validate_snake_ident,
     validate_storage_param_key,
 )
-from pgdorm.model._fields import ColBase
+from pgdorm.model._fields import ColBase, col
 from pgdorm.model._rules import (
     ColumnIrSpec,
     TableIrSpec,
@@ -277,6 +277,9 @@ def build_slot_namespace(
             own_specs[k] = v
             clean_ns.pop(k)
     own_anns = extract_own_annotations(namespace)
+    for k, ann in own_anns.items():
+        if k in clean_ns and is_column_annotation(k, ann):
+            own_specs[k] = col(default=clean_ns.pop(k))
     slot_names = [
         f"_col_{k}"
         for k, ann in own_anns.items()

@@ -70,8 +70,16 @@ class ReadOnlyUtf8Boundary(pgd.Table, schema="ext", read_only=True):
 
 class ModelAlias(pgd.Table, schema="ext"):
     model_alias_id: pgd.Col[int] = pgd.pk()
-    alias: pgd.Col[str]
+    alias: pgd.Col[str]  # ty: ignore[incompatible-attribute-override]
     target_version: pgd.Col[int]
+
+
+class PlainDefaultTask(pgd.Table, schema="ext"):
+    plain_default_task_id: pgd.Col[int] = pgd.pk()
+    status: pgd.Col[str] = "new"  # ty: ignore[invalid-assignment]
+    priority: pgd.Col[int] = 1  # ty: ignore[invalid-assignment]
+    note: pgd.Col[str | None] = None  # ty: ignore[invalid-assignment]
+
 
 
 

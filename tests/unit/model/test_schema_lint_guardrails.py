@@ -124,7 +124,9 @@ def test_non_table_mixin_with_columns_or_without_slots_rejected() -> None:
 
     with pytest.raises(SchemaLintError, match=r"DictSlotMixin must define `__slots__ = \(\)`"):
 
-        class ThemeFromDictSlot(DictSlotMixin, pgd.Table, schema="app"):
+        class ThemeFromDictSlot(
+            DictSlotMixin, pgd.Table, schema="app"
+        ):  # ty: ignore[instance-layout-conflict]
             theme_from_dict_slot_id: pgd.Col[int] = pgd.pk()
 
     class SubOfUnslotted(UnslottedMethodMixin):
@@ -145,7 +147,7 @@ def test_slotted_method_mixin_protocol_and_generic_keep_working() -> None:
     assert row.upper_label() == "HELLO"
     assert not hasattr(row, "__dict__")
     with pytest.raises(AttributeError):
-        row.nmae = "x"  # ty: ignore[unresolved-attribute]
+        setattr(row, "nmae", "x")
 
 
 def test_63_byte_identifier_limit_accepted_at_63_and_rejected_at_64() -> None:
@@ -285,7 +287,7 @@ def test_top_level_alias_supports_shadowed_alias_column_and_system_cols_rejected
 
     # Calling the shadowed ModelAlias.alias("other") explains pgd.alias(...)
     with pytest.raises(TypeError, match=r"ModelAlias\.alias.*shadows.*pgd\.alias\(ModelAlias"):
-        ModelAlias.alias("other")  # ty: ignore[call-non-callable]
+        ModelAlias.alias("other")  # ty: ignore[not-callable]
 
     with pytest.raises(TypeError, match=r"pgd\.alias\(\) expects a Table or TypeTable"):
         pgd.alias(int, "bad")  # ty: ignore[no-matching-overload]
@@ -319,6 +321,29 @@ def test_top_level_alias_supports_shadowed_alias_column_and_system_cols_rejected
                 schema="ext",
                 read_only=True,
             )
+
+
+def test_plain_column_default_values_match_col_default() -> None:
+    from tests.test_support.model_schema_fixtures import PlainDefaultTask
+
+    t = PlainDefaultTask()
+    assert t.status == "new"
+    assert t.priority == 1
+    assert t.note is None
+    assert PlainDefaultTask.status.default == "new"
+    assert PlainDefaultTask.status.default_sql == "'new'"
+    assert PlainDefaultTask.priority.default_sql == "1"
+    assert PlainDefaultTask.note.default_sql is None
+
+    t2 = PlainDefaultTask(status="done", priority=5, note="ok")
+    assert (t2.status, t2.priority, t2.note) == ("done", 5, "ok")
+
+    with pytest.raises(SchemaLintError, match="Mutable default"):
+
+        class BadMutablePlainDefault(pgd.Table, schema="app"):
+            bad_mutable_plain_default_id: pgd.Col[int] = pgd.pk()
+            meta: pgd.Col[str] = {}  # ty: ignore[invalid-assignment]
+
 
 
 

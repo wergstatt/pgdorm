@@ -9,7 +9,12 @@ from pydantic import TypeAdapter
 import pgdorm as pgd
 from pgdorm.enums import JsonMode
 from pgdorm.testing import TestDB
-from tests.test_support.model_schema_fixtures import ExternalDoc, ExternalDocNote, ModelAlias
+from tests.test_support.model_schema_fixtures import (
+    ExternalDoc,
+    ExternalDocNote,
+    ModelAlias,
+    PlainDefaultTask,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -133,4 +138,40 @@ async def test_table_with_alias_column_self_joins_via_top_level_alias(pg_db: Tes
         .allow_seq_scan(reason="tiny self-join alias-column test")
     )
     assert pairs == [("champion", "prod")]
+
+
+async def test_plain_column_default_persists_in_pg_catalog_and_insert(pg_db: TestDB) -> None:
+    await pg_db.create_all(PlainDefaultTask)
+    inserted = await pg_db.insert(PlainDefaultTask())
+    assert inserted.status == "new"
+    assert inserted.priority == 1
+    assert inserted.note is None
+
+    # Verify PostgreSQL actually recorded the DEFAULT expressions in pg_attrdef
+    async with await psycopg.AsyncConnection.connect(
+        pg_db.dsn, autocommit=True, prepare_threshold=None
+    ) as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) "
+                "FROM pg_attribute a "
+                "JOIN pg_class c ON c.oid = a.attrelid "
+                "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                "JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+                "WHERE n.nspname = 'ext' AND c.relname = 'plain_default_task' "
+                "ORDER BY a.attname"
+            )
+            defaults = dict(await cur.fetchall())
+    assert defaults == {"priority": "1", "status": "'new'::text"}
+
+    # Verify a raw INSERT omitting status/priority uses the server DEFAULT
+    async with await psycopg.AsyncConnection.connect(
+        pg_db.dsn, autocommit=True, prepare_threshold=None
+    ) as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "INSERT INTO ext.plain_default_task DEFAULT VALUES RETURNING status, priority"
+            )
+            assert await cur.fetchone() == ("new", 1)
+
 
