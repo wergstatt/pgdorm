@@ -1,6 +1,7 @@
 """Core SQL expression builders (`lit`, `param`, `and_`, `or_`, `func`, `cast`, `tuple_`)."""
 
-from collections.abc import Callable, Sequence
+import re
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import overload
@@ -43,6 +44,22 @@ _NILADIC_KEYWORDS = frozenset(
 )
 _HEX_CHARS = frozenset("0123456789abcdefABCDEF")
 _U_INT_PG_TYPES = frozenset({"xid", "xid8", "oid8"})
+_SQL_ARG_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _normalize_named_func_args(
+    named: Mapping[str, object] | None,
+) -> tuple[tuple[str, object], ...]:
+    if named is None:
+        return ()
+    if not isinstance(named, Mapping):
+        raise TypeError(f"func(..., named=...) expects a Mapping, got {type(named).__name__}")
+    out: list[tuple[str, object]] = []
+    for k, v in named.items():
+        if not isinstance(k, str) or not _SQL_ARG_NAME_RE.match(k):
+            raise ValueError(f"Invalid PostgreSQL named function argument: {k!r}")
+        out.append((k, v))
+    return tuple(out)
 
 
 def _validate_pg_lsn(value: object) -> None:
@@ -234,6 +251,12 @@ def build_func_expr(
         n, b = to_expr_node(arg)
         nodes.append(n)
         binders.extend(b)
+    named_nodes: list[tuple[str, ExprNode]] = []
+    for arg_name, arg_val in opts.named_args:
+        reject_setting(arg_val)
+        n, b = to_expr_node(arg_val)
+        named_nodes.append((arg_name, n))
+        binders.extend(b)
     for sp in (*opts.order_by, *opts.within_group):
         assert isinstance(sp.expr, ExprBase)
         binders.extend(sp.expr._slot_binders)
@@ -243,6 +266,7 @@ def build_func_expr(
     fn_node: ExprNode = FuncNode(
         name=valid_name,
         args=tuple(nodes),
+        named_args=tuple(named_nodes),
         distinct=opts.distinct,
         order_by=opts.order_by,
         within_group=opts.within_group,
@@ -263,24 +287,38 @@ class _FuncNamespace:
 
     @overload
     def __call__[R](
-        self, name: str, *args: object, returns: TypeForm[R], order_by: _OrderArg = None
+        self,
+        name: str,
+        *args: object,
+        named: Mapping[str, object] | None = None,
+        returns: TypeForm[R],
+        order_by: _OrderArg = None,
     ) -> Expr[R]: ...
     @overload
     def __call__(
-        self, name: str, *args: object, returns: None = None, order_by: _OrderArg = None
+        self,
+        name: str,
+        *args: object,
+        named: Mapping[str, object] | None = None,
+        returns: None = None,
+        order_by: _OrderArg = None,
     ) -> Expr[object]: ...
     def __call__(
         self,
         name: str,
         *args: object,
+        named: Mapping[str, object] | None = None,
         returns: TypeForm[object] | None = None,
         order_by: _OrderArg = None,
     ) -> Expr[object]:
         _reject_niladic_keyword(name)
         pg_t = resolve_pg_type(returns).pg_type if returns is not None else None
         order_specs = _normalize_order_by(order_by)
+        named_pairs = _normalize_named_func_args(named)
         return build_func_expr(
-            name, args, options=FuncCallOptions(pg_type=pg_t, order_by=order_specs)
+            name,
+            args,
+            options=FuncCallOptions(pg_type=pg_t, named_args=named_pairs, order_by=order_specs),
         )
 
     def __getattr__(self, name: str) -> Callable[..., Expr[object]]:
@@ -288,9 +326,12 @@ class _FuncNamespace:
             raise AttributeError(name)
 
         def _invoke(
-            *args: object, returns: TypeForm[object] | None = None, order_by: _OrderArg = None
+            *args: object,
+            named: Mapping[str, object] | None = None,
+            returns: TypeForm[object] | None = None,
+            order_by: _OrderArg = None,
         ) -> Expr[object]:
-            return self(name, *args, returns=returns, order_by=order_by)
+            return self(name, *args, named=named, returns=returns, order_by=order_by)
 
         return _invoke
 

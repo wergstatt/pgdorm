@@ -189,6 +189,7 @@ class FuncCallOptions:
     """Bundled optional knobs for `build_func_expr` (keeps parameter count <= 8)."""
 
     pg_type: str | None = None
+    named_args: tuple[tuple[str, object], ...] = ()
     distinct: bool = False
     order_by: tuple[OrderSpec, ...] = ()
     within_group: tuple[OrderSpec, ...] = ()

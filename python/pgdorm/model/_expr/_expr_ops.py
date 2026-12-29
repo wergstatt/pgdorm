@@ -15,6 +15,7 @@ from pgdorm.model._expr._ast import (
     LikeNode,
     LitNode,
     ParamNode,
+    SubscriptNode,
     TupleNode,
 )
 from pgdorm.model._expr._errors import QueryBuildError
@@ -392,6 +393,55 @@ def _coerce_array_cat_rhs(
     return LitNode(value=list(rhs_val), pg_type=arr_ty), ()
 
 
+def _coerce_array_idx(
+    val: object, *, ctx: str
+) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
+    reject_null_operand(val, ctx=ctx)
+    if isinstance(val, bool):
+        raise TypeError(f"{ctx} expects an integer index, got bool")
+    if isinstance(val, int):
+        return LitNode(value=val, pg_type="int4"), ()
+    if isinstance(val, (ExprBase, ExprNode, ParamRef, UntypedParamRef)):
+        return to_expr_node(val, expected_pg_type="int4")
+    raise TypeError(f"{ctx} expects an int or integer Expr, got {type(val).__name__}")
+
+
+def build_array_subscript_node(
+    lhs: ExprNode,
+    lhs_pg_type: str | None,
+    index: object,
+) -> tuple[ExprNode, str | None, tuple[tuple[str, SlotBinder], ...]]:
+    if lhs_pg_type is not None and not lhs_pg_type.endswith("[]"):
+        raise TypeError(f"array_get() requires an array expression, got {lhs_pg_type!r}")
+    idx_node, binders = _coerce_array_idx(index, ctx="array_get()")
+    elem_ty = lhs_pg_type[:-2] if lhs_pg_type else None
+    return SubscriptNode(expr=lhs, index=idx_node, pg_type=elem_ty), elem_ty, binders
+
+
+def build_array_slice_node(
+    lhs: ExprNode,
+    lhs_pg_type: str | None,
+    lower: object,
+    upper: object,
+) -> tuple[ExprNode, str | None, tuple[tuple[str, SlotBinder], ...]]:
+    if lhs_pg_type is not None and not lhs_pg_type.endswith("[]"):
+        raise TypeError(f"array_slice() requires an array expression, got {lhs_pg_type!r}")
+    binders: list[tuple[str, SlotBinder]] = []
+    lo_node: ExprNode | None = None
+    hi_node: ExprNode | None = None
+    if lower is not None:
+        lo_node, b1 = _coerce_array_idx(lower, ctx="array_slice()")
+        binders.extend(b1)
+    if upper is not None:
+        hi_node, b2 = _coerce_array_idx(upper, ctx="array_slice()")
+        binders.extend(b2)
+    return (
+        SubscriptNode(expr=lhs, index=lo_node, upper=hi_node, is_slice=True, pg_type=lhs_pg_type),
+        lhs_pg_type,
+        tuple(binders),
+    )
+
+
 def build_array_mut_node(
     fn_name: str,
     lhs: ExprNode,
@@ -493,6 +543,8 @@ def resolve_cast_target(target: object, *, returns: object = None) -> str:
 
 __all__ = [
     "build_array_mut_node",
+    "build_array_slice_node",
+    "build_array_subscript_node",
     "build_contained_by_node",
     "build_contains_node",
     "build_floordiv_node",

@@ -28,6 +28,8 @@ from pgdorm.model._expr._errors import QueryBuildError, SchemaLintError
 from pgdorm.model._expr._expr_base import ExprBase, coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import (
     build_array_mut_node,
+    build_array_slice_node,
+    build_array_subscript_node,
     build_contained_by_node,
     build_contains_node,
     build_floordiv_node,
@@ -224,6 +226,22 @@ def overlaps(expr: _ExprLike, other: object) -> _NodeBinders:
 
 def arr_mut(expr: _ExprLike, fn: str, *args: object) -> _NodeTyBinders:
     return build_array_mut_node(fn, expr._as_expr_node(), expr._pg_type, *args)
+
+
+def arr_get(expr: _ExprLike, index: object) -> _NodeTyBinders:
+    return build_array_subscript_node(expr._as_expr_node(), expr._pg_type, index)
+
+
+def arr_slice(expr: _ExprLike, lower: object, upper: object) -> _NodeTyBinders:
+    return build_array_slice_node(expr._as_expr_node(), expr._pg_type, lower, upper)
+
+
+def arr_getitem(expr: _ExprLike, key: object) -> _NodeTyBinders:
+    if isinstance(key, slice):
+        if key.step is not None:
+            raise QueryBuildError("PostgreSQL array slices do not support a step value")
+        return arr_slice(expr, key.start, key.stop)
+    return arr_get(expr, key)
 
 
 def json_key(expr: _ExprLike, op: str, key: object) -> _NodeBinders:

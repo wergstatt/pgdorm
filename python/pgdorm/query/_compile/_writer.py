@@ -41,6 +41,7 @@ from pgdorm.model import (
     QueryBuildError,
     SlotBinder,
     SubqueryNode,
+    SubscriptNode,
     Table,
     TableAlias,
     TableInfo,
@@ -534,12 +535,25 @@ class SqlWriter:
             call = f"{node.name}(*)"
         else:
             distinct_s = "DISTINCT " if node.distinct else ""
-            args_s = ", ".join(self.render_expr(a) for a in node.args)
+            parts = [self.render_expr(a) for a in node.args]
+            parts.extend(f"{quote_ident(k)} => {self.render_expr(v)}" for k, v in node.named_args)
+            args_s = ", ".join(parts)
             order_s = f" ORDER BY {self._join_orders(node.order_by)}" if node.order_by else ""
             call = f"{node.name}({distinct_s}{args_s}{order_s})"
         if node.within_group:
             call += f" WITHIN GROUP (ORDER BY {self._join_orders(node.within_group)})"
         return call
+
+    def _emit_subscript(self, node: SubscriptNode, _parent_prec: int = 0) -> str:
+        base = self.render_expr(node.expr, parent_prec=95)
+        if not isinstance(node.expr, ColNode) and not (base.startswith("(") and base.endswith(")")):
+            base = f"({base})"
+        if node.is_slice:
+            lo = self.render_expr(node.index) if node.index is not None else ""
+            hi = self.render_expr(node.upper) if node.upper is not None else ""
+            return f"{base}[{lo}:{hi}]"
+        assert node.index is not None
+        return f"{base}[{self.render_expr(node.index)}]"
 
     def _emit_window(self, node: WindowNode, _parent_prec: int = 0) -> str:
         clauses: list[str] = []
@@ -619,4 +633,5 @@ _NODE_DISPATCH: dict[type[ExprNode], Callable[..., str]] = {
     ExistsNode: SqlWriter._emit_exists,
     InSubqueryNode: SqlWriter._emit_in_subquery,
     SubqueryNode: SqlWriter._emit_subquery,
+    SubscriptNode: SqlWriter._emit_subscript,
 }

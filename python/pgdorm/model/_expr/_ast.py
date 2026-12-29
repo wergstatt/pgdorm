@@ -221,6 +221,7 @@ class IsDistinctNode(ExprNode):
 class FuncNode(ExprNode):
     name: str
     args: tuple[ExprNode, ...] = ()
+    named_args: tuple[tuple[str, ExprNode], ...] = ()
     distinct: bool = False
     order_by: tuple[OrderSpec, ...] = ()
     within_group: tuple[OrderSpec, ...] = ()
@@ -230,10 +231,44 @@ class FuncNode(ExprNode):
     niladic: bool = False
 
     def children(self) -> tuple[ExprNode, ...]:
-        return self.args
+        if not self.named_args:
+            return self.args
+        return (*self.args, *(v for _, v in self.named_args))
 
     def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> FuncNode:
-        return replace(self, args=tuple(fn(a) for a in self.args))
+        return replace(
+            self,
+            args=tuple(fn(a) for a in self.args),
+            named_args=tuple((k, fn(v)) for k, v in self.named_args),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SubscriptNode(ExprNode):
+    expr: ExprNode
+    index: ExprNode | None = None
+    upper: ExprNode | None = None
+    is_slice: bool = False
+    pg_type: str | None = None
+
+    def children(self) -> tuple[ExprNode, ...]:
+        out: list[ExprNode] = [self.expr]
+        if self.index is not None:
+            out.append(self.index)
+        if self.upper is not None:
+            out.append(self.upper)
+        return tuple(out)
+
+    def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> SubscriptNode:
+        return replace(
+            self,
+            expr=fn(self.expr),
+            index=fn(self.index) if self.index is not None else None,
+            upper=fn(self.upper) if self.upper is not None else None,
+        )
+
+    def node_pg_type(self) -> str | None:
+        return self.pg_type
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -439,6 +474,7 @@ __all__ = [
     "ParamNode",
     "PolicySubqueryCheck",
     "SubqueryNode",
+    "SubscriptNode",
     "SupportsExprNode",
     "TableRowNode",
     "TupleNode",

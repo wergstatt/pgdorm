@@ -21,6 +21,7 @@ from pgdorm.model._fields._jsonb import (
 from pgdorm.model._fields._specifiers import (
     col,
     created_at,
+    ctid,
     discriminator,
     fk,
     generated,
@@ -62,6 +63,7 @@ __all__ = [
     "build_type_adapter",
     "col",
     "created_at",
+    "ctid",
     "discriminator",
     "fk",
     "generated",

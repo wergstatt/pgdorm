@@ -269,6 +269,11 @@ def test_expr_node_polymorphism_children_map_children_and_pg_type_exhaustive() -
         ast_m.OldNewNode: (ast_m.OldNewNode(qualifier="NEW", name="a", pg_type="text"), (), "text"),
         ast_m.CurrvalNode: (ast_m.CurrvalNode(schema=None, table="t", column="id"), (), None),
         ast_m.SubqueryNode: (ast_m.SubqueryNode(payload=None, pg_type="int8"), (), "int8"),
+        ast_m.SubscriptNode: (
+            ast_m.SubscriptNode(expr=col, index=lit_n, pg_type="int8"),
+            (col, lit_n),
+            "int8",
+        ),
         ast_m.ExistsNode: (ast_m.ExistsNode(payload=None), (), None),
         ast_m.InSubqueryNode: (ast_m.InSubqueryNode(left=col, payload=None), (col,), None),
     }

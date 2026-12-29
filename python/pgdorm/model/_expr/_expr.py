@@ -1,6 +1,5 @@
 """Typed SQL expression hierarchy (`Expr[T]`, `NamedExpr[T]`, `AliasedExpr[T]`)."""
 
-from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from string.templatelib import Template
@@ -12,42 +11,25 @@ from pgdorm.model._expr import _expr_base as _eb
 from pgdorm.model._expr import _expr_domain as _ed
 from pgdorm.model._expr import _pg_markers as _pm
 from pgdorm.model._expr import _setting as _s
-from pgdorm.model._expr._expr_base import ExprBase, NamedExprBase, coerce_bool_predicate
+from pgdorm.model._expr._expr_base import (
+    _C,
+    _IS,
+    _L,
+    _LN,
+    _V,
+    ExprBase,
+    NamedExprBase,
+    _Op,
+    _TOp,
+    coerce_bool_predicate,
+)
 from pgdorm.model._expr._pg_markers import CustomType, InfixOp, Interval
 from pgdorm.model._expr._setting import ValueExpr
 
 type BoolPredicate = Expr[bool] | Expr[bool | None]
 type ExprArg[T] = T | ValueExpr[T]
-type _V[T] = ValueExpr[T]
-type _P[T] = _s.ParamRef[T]
-type _TOp[T] = T | _V[T] | _s.UntypedParamRef
-type _Op[T] = _TOp[T] | _V[T | None]
-type _C[T] = T | _V[T] | _V[T | None] | _s.UntypedParamRef
-type _IS[T] = Sequence[T] | _V[list[T]] | _P[Sequence[T]] | _s.UntypedParamRef
 type _EOpt[T] = Expr[T] | Expr[T | None]
-type _NumScalar = int | float | Decimal
-type _NumV = _V[int] | _V[float] | _V[Decimal]
-type _NumNullV = _V[int | None] | _V[float | None] | _V[Decimal | None]
-type _NumAny = _NumScalar | _NumV | _NumNullV | _s.UntypedParamRef
 type _NumSelf = _EOpt[int] | _EOpt[float] | _EOpt[Decimal] | Expr[int | Decimal | None]
-type _Int = int | _V[int]
-type _IntOpt = _Int | _V[int | None]
-type _Td = timedelta | _pm.Interval | _V[timedelta] | _V[_pm.Interval]
-type _Dt = datetime | _V[datetime]
-type _Date = date | _V[date]
-type _StrArg = str | _V[str] | _V[str | None] | _s.UntypedParamRef
-type _InetArg = _pm.InetScalar | _V[_pm.InetScalar] | _V[_pm.InetScalar | None] | _s.UntypedParamRef
-type _JsonArg = _pm.JsonBInput | _V[_pm.JsonBInput] | _s.UntypedParamRef
-type _JsonKey = str | int | _V[str] | _V[int] | _s.UntypedParamRef
-type _StrSeq = Sequence[str] | _V[list[str]] | _P[Sequence[str]] | _s.UntypedParamRef
-type _FDivRhs = _IntOpt | Decimal | _V[Decimal] | _V[Decimal | None]
-type _FDivN[N] = N | _V[N] | _V[N | None]
-type _SumNum = int | Decimal | None
-type _SumRhs = (
-    int | Decimal | _V[int] | _V[Decimal] | _V[int | None] | _V[Decimal | None] | _V[_SumNum]
-)
-type _L[E] = list[E]
-type _LN[E] = list[E] | None
 
 
 class Expr[T](ExprBase, ValueExpr[T]):
@@ -79,6 +61,9 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def _wb(self, pair: _eb._NodeBinders) -> Expr[bool]:
         return self._mk(pair[0], "bool", pair[1])
 
+    def _mt[R](self, pair: _eb._NodeBinders, ty: str | None) -> Expr[R]:
+        return self._mk(pair[0], ty, pair[1])
+
     def _wt[R](self, triple: _eb._NodeTyBinders) -> Expr[R]:
         return self._mk(triple[0], triple[1], triple[2])
 
@@ -88,7 +73,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     __hash__ = object.__hash__
 
     @overload
-    def __eq__(self: _NumSelf, other: _NumAny) -> Expr[bool]: ...
+    def __eq__(self: _NumSelf, other: _eb._NumAny) -> Expr[bool]: ...
     @overload
     def __eq__[V](self: Expr[V | None], other: _C[V]) -> Expr[bool]: ...
     @overload
@@ -98,7 +83,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._wb(_ed.cmp(self, "=", other))
 
     @overload
-    def __ne__(self: _NumSelf, other: _NumAny) -> Expr[bool]: ...
+    def __ne__(self: _NumSelf, other: _eb._NumAny) -> Expr[bool]: ...
     @overload
     def __ne__[V](self: Expr[V | None], other: _C[V]) -> Expr[bool]: ...
     @overload
@@ -108,7 +93,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._wb(_ed.cmp(self, "<>", other))
 
     @overload
-    def __lt__(self: _NumSelf, other: _NumAny) -> Expr[bool]: ...
+    def __lt__(self: _NumSelf, other: _eb._NumAny) -> Expr[bool]: ...
     @overload
     def __lt__[V](self: Expr[V | None], other: _C[V]) -> Expr[bool]: ...
     @overload
@@ -117,7 +102,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._wb(_ed.cmp(self, "<", other))
 
     @overload
-    def __le__(self: _NumSelf, other: _NumAny) -> Expr[bool]: ...
+    def __le__(self: _NumSelf, other: _eb._NumAny) -> Expr[bool]: ...
     @overload
     def __le__[V](self: Expr[V | None], other: _C[V]) -> Expr[bool]: ...
     @overload
@@ -126,7 +111,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._wb(_ed.cmp(self, "<=", other))
 
     @overload
-    def __gt__(self: _NumSelf, other: _NumAny) -> Expr[bool]: ...
+    def __gt__(self: _NumSelf, other: _eb._NumAny) -> Expr[bool]: ...
     @overload
     def __gt__[V](self: Expr[V | None], other: _C[V]) -> Expr[bool]: ...
     @overload
@@ -135,7 +120,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._wb(_ed.cmp(self, ">", other))
 
     @overload
-    def __ge__(self: _NumSelf, other: _NumAny) -> Expr[bool]: ...
+    def __ge__(self: _NumSelf, other: _eb._NumAny) -> Expr[bool]: ...
     @overload
     def __ge__[V](self: Expr[V | None], other: _C[V]) -> Expr[bool]: ...
     @overload
@@ -204,28 +189,28 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def ne_all(self, values: _IS[T]) -> Expr[bool]:
         return self._wb(_ed.in_any(self, values, negated=True))
 
-    def like[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
+    def like[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
         return self._wb(_ed.like(self, pattern, ilike=False, negated=False))
 
-    def not_like[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
+    def not_like[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
         return self._wb(_ed.like(self, pattern, ilike=False, negated=True))
 
-    def ilike[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
+    def ilike[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
         return self._wb(_ed.like(self, pattern, ilike=True, negated=False))
 
-    def not_ilike[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
+    def not_ilike[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
         return self._wb(_ed.like(self, pattern, ilike=True, negated=True))
 
-    def regex[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
+    def regex[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
         return self._wb(_ed.regex(self, pattern, op="~", ctx="regex()"))
 
-    def not_regex[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
+    def not_regex[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
         return self._wb(_ed.regex(self, pattern, op="!~", ctx="not_regex()"))
 
-    def iregex[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
+    def iregex[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
         return self._wb(_ed.regex(self, pattern, op="~*", ctx="iregex()"))
 
-    def not_iregex[S: str](self: _EOpt[S], pattern: _StrArg) -> Expr[bool]:
+    def not_iregex[S: str](self: _EOpt[S], pattern: _eb._StrArg) -> Expr[bool]:
         return self._wb(_ed.regex(self, pattern, op="!~*", ctx="not_iregex()"))
 
     def startswith(self: _EOpt[str], prefix: str, *, case_sensitive: bool = True) -> Expr[bool]:
@@ -240,14 +225,13 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def ilike_template(self: _EOpt[str], template: Template) -> Expr[bool]:
         return self._mk(_ed.like_tmpl(self, template, ilike=True), "bool")
 
-    def concat(self, other: _StrArg) -> Expr[str]:
-        n, b = _ed.typed_bin(self, "||", other, "text")
-        return self._mk(n, "text", b)
+    def concat(self, other: _eb._StrArg) -> Expr[str]:
+        return self._mt(_ed.typed_bin(self, "||", other, "text"), "text")
 
     def collate(self, collation: str) -> Expr[T]:
         return self._mk(_ed.collate(self, collation), self._pg_type)
 
-    def at_time_zone(self, tz: _StrArg) -> Expr[datetime]:
+    def at_time_zone(self, tz: _eb._StrArg) -> Expr[datetime]:
         return self._wt(_ed.at_tz(self, tz))
 
     @overload
@@ -296,52 +280,64 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def array_replace(self, old: object, new: object) -> Expr[list[object]]:
         return self._wt(_ed.arr_mut(self, "array_replace", old, new))
 
-    def json_get(self, key: _JsonKey) -> Expr[_pm.JsonValue]:
-        n, b = _ed.json_key(self, "->", key)
-        return self._mk(n, "jsonb", b)
+    def array_get[E](self: _EOpt[_L[E]], index: _eb._IntOpt) -> Expr[E | None]:
+        return self._wt(_ed.arr_get(self, index))
 
-    def json_text(self, key: _JsonKey) -> Expr[str | None]:
-        n, b = _ed.json_key(self, "->>", key)
-        return self._mk(n, "text", b)
+    def array_slice[E](
+        self: _EOpt[_L[E]], lower: _eb._IntOpt | None = None, upper: _eb._IntOpt | None = None
+    ) -> Expr[_L[E] | None]:
+        return self._wt(_ed.arr_slice(self, lower, upper))
 
-    def json_contains(self, value: _Op[T] | _JsonArg) -> Expr[bool]:
+    @overload
+    def __getitem__[E](self: _EOpt[_L[E]], key: _eb._IntOpt) -> Expr[E | None]: ...
+    @overload
+    def __getitem__[E](self: _EOpt[_L[E]], key: slice) -> Expr[_L[E] | None]: ...
+    def __getitem__(self, key: object) -> Expr[object]:
+        return self._wt(_ed.arr_getitem(self, key))
+
+    def json_get(self, key: _eb._JsonKey) -> Expr[_pm.JsonValue]:
+        return self._mt(_ed.json_key(self, "->", key), "jsonb")
+
+    def json_text(self, key: _eb._JsonKey) -> Expr[str | None]:
+        return self._mt(_ed.json_key(self, "->>", key), "text")
+
+    def json_contains(self, value: _Op[T] | _eb._JsonArg) -> Expr[bool]:
         return self._bb("@>", value, "jsonb")
 
-    def json_has_key(self, key: _StrArg) -> Expr[bool]:
+    def json_has_key(self, key: _eb._StrArg) -> Expr[bool]:
         return self._wb(_ed.json_has_key(self, key))
 
-    def json_has_any_key(self, keys: _StrSeq) -> Expr[bool]:
+    def json_has_any_key(self, keys: _eb._StrSeq) -> Expr[bool]:
         return self._wb(_ed.json_keys(self, "?|", keys))
 
-    def json_has_all_keys(self, keys: _StrSeq) -> Expr[bool]:
+    def json_has_all_keys(self, keys: _eb._StrSeq) -> Expr[bool]:
         return self._wb(_ed.json_keys(self, "?&", keys))
 
-    def ts_match(self, query: _StrArg) -> Expr[bool]:
+    def ts_match(self, query: _eb._StrArg) -> Expr[bool]:
         return self._bb("@@", query, "tsquery")
 
-    def ltree_ancestor_of(self, other: _StrArg) -> Expr[bool]:
+    def ltree_ancestor_of(self, other: _eb._StrArg) -> Expr[bool]:
         return self._bb("@>", other, "custom:ltree")
 
-    def ltree_descendant_of(self, other: _StrArg) -> Expr[bool]:
+    def ltree_descendant_of(self, other: _eb._StrArg) -> Expr[bool]:
         return self._bb("<@", other, "custom:ltree")
 
-    def ltree_match(self, pattern: _StrArg) -> Expr[bool]:
+    def ltree_match(self, pattern: _eb._StrArg) -> Expr[bool]:
         return self._bb("~", pattern, "custom:lquery")
 
-    def ltree_concat(self, other: _StrArg) -> Expr[str]:
-        n, b = _ed.typed_bin(self, "||", other, "custom:ltree")
-        return self._mk(n, "custom:ltree", b)
+    def ltree_concat(self, other: _eb._StrArg) -> Expr[str]:
+        return self._mt(_ed.typed_bin(self, "||", other, "custom:ltree"), "custom:ltree")
 
-    def inet_contained_by(self, other: _InetArg) -> Expr[bool]:
+    def inet_contained_by(self, other: _eb._InetArg) -> Expr[bool]:
         return self._bb("<<", other, "cidr")
 
-    def inet_contained_by_or_eq(self, other: _InetArg) -> Expr[bool]:
+    def inet_contained_by_or_eq(self, other: _eb._InetArg) -> Expr[bool]:
         return self._bb("<<=", other, "cidr")
 
-    def inet_contains(self, other: _InetArg) -> Expr[bool]:
+    def inet_contains(self, other: _eb._InetArg) -> Expr[bool]:
         return self._bb(">>", other, "inet")
 
-    def inet_contains_or_eq(self, other: _InetArg) -> Expr[bool]:
+    def inet_contains_or_eq(self, other: _eb._InetArg) -> Expr[bool]:
         return self._bb(">>=", other, "inet")
 
     def op[R](self, operator: InfixOp[R], other: object) -> Expr[R]:
@@ -384,14 +380,14 @@ class Expr[T](ExprBase, ValueExpr[T]):
         self: Expr[N | None], other: _Op[N]
     ) -> Expr[N | None]: ...
     @overload
-    def __add__[D: (Decimal, float, date)](self: Expr[D], other: _Int) -> Expr[D]: ...
+    def __add__[D: (Decimal, float, date)](self: Expr[D], other: _eb._Int) -> Expr[D]: ...
     @overload
     def __add__[D: (Decimal, float, date)](
         self: Expr[D], other: _V[int | None]
     ) -> Expr[D | None]: ...
     @overload
     def __add__[D: (Decimal, float, date)](
-        self: Expr[D | None], other: _IntOpt
+        self: Expr[D | None], other: _eb._IntOpt
     ) -> Expr[D | None]: ...
     @overload
     def __add__[N: (Decimal, float)](self: Expr[int], other: N | _V[N]) -> Expr[N]: ...
@@ -402,15 +398,15 @@ class Expr[T](ExprBase, ValueExpr[T]):
         self: Expr[int | None], other: N | _V[N]
     ) -> Expr[N | None]: ...
     @overload
-    def __add__(self: Expr[int] | Expr[Decimal], other: _V[_SumNum]) -> Expr[_SumNum]: ...
+    def __add__(self: Expr[int] | Expr[Decimal], other: _V[_eb._SumNum]) -> Expr[_eb._SumNum]: ...
     @overload
-    def __add__(self: Expr[_SumNum], other: _SumRhs) -> Expr[_SumNum]: ...
+    def __add__(self: Expr[_eb._SumNum], other: _eb._SumRhs) -> Expr[_eb._SumNum]: ...
     @overload
-    def __add__(self: Expr[datetime], other: _Td) -> Expr[datetime]: ...
+    def __add__(self: Expr[datetime], other: _eb._Td) -> Expr[datetime]: ...
     @overload
-    def __add__(self: Expr[datetime | None], other: _Td) -> Expr[datetime | None]: ...
+    def __add__(self: Expr[datetime | None], other: _eb._Td) -> Expr[datetime | None]: ...
     @overload
-    def __add__(self: Expr[date], other: _Td) -> Expr[date]: ...
+    def __add__(self: Expr[date], other: _eb._Td) -> Expr[date]: ...
     def __add__(self, other: object) -> Expr[object]:
         return self._wt(_ed.arith(self, "+", other))
 
@@ -431,24 +427,26 @@ class Expr[T](ExprBase, ValueExpr[T]):
     @overload
     def __radd__[N: (Decimal, float)](self: Expr[int | None], other: N) -> Expr[N | None]: ...
     @overload
-    def __radd__(self: Expr[_SumNum], other: int | Decimal) -> Expr[_SumNum]: ...
+    def __radd__(self: Expr[_eb._SumNum], other: int | Decimal) -> Expr[_eb._SumNum]: ...
     def __radd__(self, other: object) -> Expr[object]:
         return self._wt(_ed.arith(self, "+", other, reverse=True))
 
     @overload
-    def __sub__(self: Expr[datetime], other: _Dt) -> Expr[timedelta]: ...
+    def __sub__(self: Expr[datetime], other: _eb._Dt) -> Expr[timedelta]: ...
     @overload
     def __sub__(self: Expr[datetime], other: _V[datetime | None]) -> Expr[timedelta | None]: ...
     @overload
     def __sub__(
-        self: Expr[datetime | None], other: _Dt | _V[datetime | None]
+        self: Expr[datetime | None], other: _eb._Dt | _V[datetime | None]
     ) -> Expr[timedelta | None]: ...
     @overload
-    def __sub__(self: Expr[date], other: _Date) -> Expr[int]: ...
+    def __sub__(self: Expr[date], other: _eb._Date) -> Expr[int]: ...
     @overload
     def __sub__(self: Expr[date], other: _V[date | None]) -> Expr[int | None]: ...
     @overload
-    def __sub__(self: Expr[date | None], other: _Date | _V[date | None]) -> Expr[int | None]: ...
+    def __sub__(
+        self: Expr[date | None], other: _eb._Date | _V[date | None]
+    ) -> Expr[int | None]: ...
     @overload
     def __sub__[N: (int, Decimal, float, timedelta, Interval)](
         self: Expr[N], other: _TOp[N]
@@ -462,14 +460,14 @@ class Expr[T](ExprBase, ValueExpr[T]):
         self: Expr[N | None], other: _Op[N]
     ) -> Expr[N | None]: ...
     @overload
-    def __sub__[D: (Decimal, float, date)](self: Expr[D], other: _Int) -> Expr[D]: ...
+    def __sub__[D: (Decimal, float, date)](self: Expr[D], other: _eb._Int) -> Expr[D]: ...
     @overload
     def __sub__[D: (Decimal, float, date)](
         self: Expr[D], other: _V[int | None]
     ) -> Expr[D | None]: ...
     @overload
     def __sub__[D: (Decimal, float, date)](
-        self: Expr[D | None], other: _IntOpt
+        self: Expr[D | None], other: _eb._IntOpt
     ) -> Expr[D | None]: ...
     @overload
     def __sub__[N: (Decimal, float)](self: Expr[int], other: N | _V[N]) -> Expr[N]: ...
@@ -480,13 +478,13 @@ class Expr[T](ExprBase, ValueExpr[T]):
         self: Expr[int | None], other: N | _V[N]
     ) -> Expr[N | None]: ...
     @overload
-    def __sub__(self: Expr[int] | Expr[Decimal], other: _V[_SumNum]) -> Expr[_SumNum]: ...
+    def __sub__(self: Expr[int] | Expr[Decimal], other: _V[_eb._SumNum]) -> Expr[_eb._SumNum]: ...
     @overload
-    def __sub__(self: Expr[_SumNum], other: _SumRhs) -> Expr[_SumNum]: ...
+    def __sub__(self: Expr[_eb._SumNum], other: _eb._SumRhs) -> Expr[_eb._SumNum]: ...
     @overload
-    def __sub__(self: Expr[datetime], other: _Td) -> Expr[datetime]: ...
+    def __sub__(self: Expr[datetime], other: _eb._Td) -> Expr[datetime]: ...
     @overload
-    def __sub__(self: Expr[datetime | None], other: _Td) -> Expr[datetime | None]: ...
+    def __sub__(self: Expr[datetime | None], other: _eb._Td) -> Expr[datetime | None]: ...
     def __sub__(self, other: object) -> Expr[object]:
         return self._wt(_ed.arith(self, "-", other))
 
@@ -507,7 +505,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     @overload
     def __rsub__[N: (Decimal, float)](self: Expr[int | None], other: N) -> Expr[N | None]: ...
     @overload
-    def __rsub__(self: Expr[_SumNum], other: int | Decimal) -> Expr[_SumNum]: ...
+    def __rsub__(self: Expr[_eb._SumNum], other: int | Decimal) -> Expr[_eb._SumNum]: ...
     def __rsub__(self, other: object) -> Expr[object]:
         return self._wt(_ed.arith(self, "-", other, reverse=True))
 
@@ -521,7 +519,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     ) -> Expr[N | None]: ...
     @overload
     def __mul__[S: (Decimal, float, timedelta, Interval)](
-        self: Expr[S], other: _Int
+        self: Expr[S], other: _eb._Int
     ) -> Expr[S]: ...
     @overload
     def __mul__[S: (Decimal, float, timedelta, Interval)](
@@ -529,7 +527,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     ) -> Expr[S | None]: ...
     @overload
     def __mul__[S: (Decimal, float, timedelta, Interval)](
-        self: Expr[S | None], other: _IntOpt
+        self: Expr[S | None], other: _eb._IntOpt
     ) -> Expr[S | None]: ...
     @overload
     def __mul__(self: Expr[timedelta], other: float | _V[float]) -> Expr[timedelta]: ...
@@ -542,15 +540,15 @@ class Expr[T](ExprBase, ValueExpr[T]):
         self: Expr[int | None], other: N | _V[N]
     ) -> Expr[N | None]: ...
     @overload
-    def __mul__(self: Expr[int] | Expr[float], other: _Td) -> Expr[timedelta]: ...
+    def __mul__(self: Expr[int] | Expr[float], other: _eb._Td) -> Expr[timedelta]: ...
     @overload
     def __mul__(
-        self: Expr[int | None] | Expr[float | None], other: _Td
+        self: Expr[int | None] | Expr[float | None], other: _eb._Td
     ) -> Expr[timedelta | None]: ...
     @overload
-    def __mul__(self: Expr[int] | Expr[Decimal], other: _V[_SumNum]) -> Expr[_SumNum]: ...
+    def __mul__(self: Expr[int] | Expr[Decimal], other: _V[_eb._SumNum]) -> Expr[_eb._SumNum]: ...
     @overload
-    def __mul__(self: Expr[_SumNum], other: _SumRhs) -> Expr[_SumNum]: ...
+    def __mul__(self: Expr[_eb._SumNum], other: _eb._SumRhs) -> Expr[_eb._SumNum]: ...
     def __mul__(self, other: object) -> Expr[object]:
         return self._wt(_ed.arith(self, "*", other))
 
@@ -573,7 +571,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     @overload
     def __rmul__[N: (Decimal, float)](self: Expr[int | None], other: N) -> Expr[N | None]: ...
     @overload
-    def __rmul__(self: Expr[_SumNum], other: int | Decimal) -> Expr[_SumNum]: ...
+    def __rmul__(self: Expr[_eb._SumNum], other: int | Decimal) -> Expr[_eb._SumNum]: ...
     def __rmul__(self, other: object) -> Expr[object]:
         return self._wt(_ed.arith(self, "*", other, reverse=True))
 
@@ -589,7 +587,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     ) -> Expr[N | None]: ...
     @overload
     def __truediv__[S: (Decimal, float, timedelta, Interval)](
-        self: Expr[S], other: _Int
+        self: Expr[S], other: _eb._Int
     ) -> Expr[S]: ...
     @overload
     def __truediv__[S: (Decimal, float, timedelta, Interval)](
@@ -597,7 +595,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     ) -> Expr[S | None]: ...
     @overload
     def __truediv__[S: (Decimal, float, timedelta, Interval)](
-        self: Expr[S | None], other: _IntOpt
+        self: Expr[S | None], other: _eb._IntOpt
     ) -> Expr[S | None]: ...
     @overload
     def __truediv__(self: Expr[timedelta], other: float | _V[float]) -> Expr[timedelta]: ...
@@ -612,9 +610,11 @@ class Expr[T](ExprBase, ValueExpr[T]):
         self: Expr[int | None], other: N | _V[N]
     ) -> Expr[N | None]: ...
     @overload
-    def __truediv__(self: Expr[int] | Expr[Decimal], other: _V[_SumNum]) -> Expr[_SumNum]: ...
+    def __truediv__(
+        self: Expr[int] | Expr[Decimal], other: _V[_eb._SumNum]
+    ) -> Expr[_eb._SumNum]: ...
     @overload
-    def __truediv__(self: Expr[_SumNum], other: _SumRhs) -> Expr[_SumNum]: ...
+    def __truediv__(self: Expr[_eb._SumNum], other: _eb._SumRhs) -> Expr[_eb._SumNum]: ...
     def __truediv__(self, other: object) -> Expr[object]:
         return self._wt(_ed.arith(self, "/", other))
 
@@ -635,7 +635,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     @overload
     def __rtruediv__[N: (Decimal, float)](self: Expr[int | None], other: N) -> Expr[N | None]: ...
     @overload
-    def __rtruediv__(self: Expr[_SumNum], other: int | Decimal) -> Expr[_SumNum]: ...
+    def __rtruediv__(self: Expr[_eb._SumNum], other: int | Decimal) -> Expr[_eb._SumNum]: ...
     def __rtruediv__(self, other: object) -> Expr[object]:
         return self._wt(_ed.arith(self, "/", other, reverse=True))
 
@@ -650,14 +650,14 @@ class Expr[T](ExprBase, ValueExpr[T]):
         self: Expr[N | None], other: _Op[N]
     ) -> Expr[N | None]: ...
     @overload
-    def __floordiv__[N: (Decimal, float)](self: Expr[N], other: _Int) -> Expr[N]: ...
+    def __floordiv__[N: (Decimal, float)](self: Expr[N], other: _eb._Int) -> Expr[N]: ...
     @overload
     def __floordiv__[N: (Decimal, float)](
         self: Expr[N], other: _V[int | None]
     ) -> Expr[N | None]: ...
     @overload
     def __floordiv__[N: (Decimal, float)](
-        self: Expr[N | None], other: _IntOpt
+        self: Expr[N | None], other: _eb._IntOpt
     ) -> Expr[N | None]: ...
     @overload
     def __floordiv__[N: (Decimal, float)](self: Expr[int], other: N | _V[N]) -> Expr[N]: ...
@@ -667,10 +667,10 @@ class Expr[T](ExprBase, ValueExpr[T]):
     ) -> Expr[N | None]: ...
     @overload
     def __floordiv__[N: (Decimal, float)](
-        self: Expr[int | None], other: _FDivN[N]
+        self: Expr[int | None], other: _eb._FDivN[N]
     ) -> Expr[N | None]: ...
     @overload
-    def __floordiv__(self: Expr[_SumNum], other: _FDivRhs) -> Expr[_SumNum]: ...
+    def __floordiv__(self: Expr[_eb._SumNum], other: _eb._FDivRhs) -> Expr[_eb._SumNum]: ...
     def __floordiv__(self, other: object) -> Expr[object]:
         return self._wt(_ed.floordiv(self, other))
 
@@ -691,7 +691,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     @overload
     def __rfloordiv__[N: (Decimal, float)](self: Expr[int | None], other: N) -> Expr[N | None]: ...
     @overload
-    def __rfloordiv__(self: Expr[_SumNum], other: int | Decimal) -> Expr[_SumNum]: ...
+    def __rfloordiv__(self: Expr[_eb._SumNum], other: int | Decimal) -> Expr[_eb._SumNum]: ...
     def __rfloordiv__(self, other: object) -> Expr[object]:
         return self._wt(_ed.floordiv(self, other, reverse=True))
 
@@ -704,7 +704,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         self: Expr[N | None], other: _Op[N]
     ) -> Expr[N | None]: ...
     @overload
-    def __mod__[N: (Decimal, float)](self: Expr[N], other: _Int) -> Expr[N]: ...
+    def __mod__[N: (Decimal, float)](self: Expr[N], other: _eb._Int) -> Expr[N]: ...
     @overload
     def __mod__[N: (Decimal, float)](self: Expr[int], other: N | _V[N]) -> Expr[N]: ...
     def __mod__(self, other: object) -> Expr[object]:
@@ -722,18 +722,18 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._wt(_ed.mod(self, other, reverse=True))
 
     def alias(self, name: str) -> AliasedExpr[T]:
-        v = _ed.validate_alias(name)
         return AliasedExpr(
-            self._node, alias_name=v, pg_type=self._pg_type, slot_binders=self._slot_binders
+            self._node,
+            alias_name=_ed.validate_alias(name),
+            pg_type=self._pg_type,
+            slot_binders=self._slot_binders,
         )
 
     def filter(self, predicate: BoolPredicate) -> Expr[T]:
-        n, b = _ed.filter_node(self, predicate)
-        return self._mk(n, self._pg_type, b)
+        return self._mt(_ed.filter_node(self, predicate), self._pg_type)
 
     def within_group(self, *order_by: _s.OrderSpec | ExprBase) -> Expr[T]:
-        n, b = _ed.within_group_node(self, order_by)
-        return self._mk(n, self._pg_type, b)
+        return self._mt(_ed.within_group_node(self, order_by), self._pg_type)
 
     def over(
         self,
@@ -742,8 +742,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
         order_by: _eb._OBy = None,
         frame: _s.WindowFrame | None = None,
     ) -> Expr[T]:
-        n, b = _ed.window_for(self, partition_by, order_by, frame)
-        return self._mk(n, self._pg_type, b)
+        return self._mt(_ed.window_for(self, partition_by, order_by, frame), self._pg_type)
 
 
 class NamedExpr[T](Expr[T], NamedExprBase):

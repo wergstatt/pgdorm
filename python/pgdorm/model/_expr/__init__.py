@@ -28,6 +28,7 @@ from pgdorm.model._expr._ast import (
     ParamNode,
     PolicySubqueryCheck,
     SubqueryNode,
+    SubscriptNode,
     SupportsExprNode,
     TableRowNode,
     TupleNode,
@@ -100,8 +101,8 @@ from pgdorm.model._expr._expr import (
     NamedExpr,
     NamedExprBase,
     ValueExpr,
-    coerce_bool_predicate,
 )
+from pgdorm.model._expr._expr_base import coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import escape_like
 from pgdorm.model._expr._fts_builders import (
     concat_template,
@@ -297,6 +298,7 @@ __all__ = [
     "SettingBase",
     "SlotBinder",
     "SubqueryNode",
+    "SubscriptNode",
     "SupportsExprNode",
     "TableMetaBase",
     "TableRowNode",

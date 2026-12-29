@@ -395,7 +395,7 @@ def _norm_timestamptz(val: object) -> datetime | _InfTimestamptz:
         return _InfTimestamptz(positive=False)
     if not isinstance(val, datetime):
         raise TypeError(f"Expected timezone-aware datetime, got {type(val).__name__}")
-    if val.tzinfo is None:
+    if val.tzinfo is None or val.utcoffset() is None:
         raise TypeError("Expected timezone-aware datetime for TIMESTAMPTZ")
     return val
 
@@ -619,9 +619,21 @@ def _fast_int_array(vals: Sequence[object], lo: int, hi: int) -> Sequence[object
 
 def _fast_tz_array(vals: Sequence[object]) -> Sequence[object] | None:
     if _is_datetime_seq(vals):
-        return vals if None not in map(_ATTR_TZINFO, vals) else None
+        return (
+            vals
+            if (
+                None not in map(_ATTR_TZINFO, vals) and all(x.utcoffset() is not None for x in vals)
+            )
+            else None
+        )
     if _is_datetime_or_none_seq(vals):
-        return vals if all(x.tzinfo is not None for x in vals if x is not None) else None
+        return (
+            vals
+            if all(
+                x.tzinfo is not None and x.utcoffset() is not None for x in vals if x is not None
+            )
+            else None
+        )
     return None
 
 

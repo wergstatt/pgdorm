@@ -17,6 +17,8 @@ from ipaddress import (
 from typing import Annotated, NewType, TypeAliasType, Union, get_args, get_origin
 from uuid import UUID
 
+from pydantic import AwareDatetime, NaiveDatetime
+
 from pgdorm._compat import frozendict
 from pgdorm.enums import PgInfinity
 from pgdorm.model._expr._errors import SchemaLintError
@@ -35,7 +37,7 @@ from pgdorm.model._expr._pg_markers import (
 from pgdorm.model._expr._pg_values import PgType, is_forbidden_json_pg_type
 from pgdorm.model._expr._table_meta import try_table_meta
 
-_SCALAR_TYPE_MAP: dict[type[object], str] = {
+_SCALAR_TYPE_MAP: dict[object, str] = {
     bool: "bool",
     int: "int8",
     float: "float8",
@@ -45,6 +47,8 @@ _SCALAR_TYPE_MAP: dict[type[object], str] = {
     UUID: "uuid",
     date: "date",
     datetime: "timestamptz",
+    AwareDatetime: "timestamptz",
+    NaiveDatetime: "timestamp",
     time: "time",
     timedelta: "interval",
     Interval: "interval",

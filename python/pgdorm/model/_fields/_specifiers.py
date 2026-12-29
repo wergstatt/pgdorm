@@ -10,6 +10,7 @@ from pgdorm.model._expr import (
     ResolvedType,
     SchemaLintError,
     ServerDefault,
+    Tid,
     UnsetType,
     _FieldSpec,
     _NowExpr,
@@ -187,18 +188,20 @@ def logical_fk(
     reason: str | None = None,
     comment: str | None = None,
 ) -> _FieldReturn:
-    _ = reason
     validate_comment(comment)
     is_unique, nulls = _parse_unique_arg(unique)
     if not isinstance(auto_index, bool):
         raise TypeError(f"logical_fk(auto_index=...) must be a bool, got {auto_index!r}")
+    if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+        raise SchemaLintError("pg.logical_fk(reason=...) must be a non-empty string.")
     validated_target = _validate_fk_target(target, allow_type_table=False)
     owner = validated_target.owner if isinstance(validated_target, ColBase) else validated_target
     owner_meta = try_table_meta(owner)
-    if owner_meta is None or not owner_meta.read_only:
+    if owner_meta is None or (not owner_meta.read_only and reason is None):
         raise SchemaLintError(
             "pg.logical_fk(...) is only for `read_only=True` external tables; "
-            "use pg.fk(...) for managed tables."
+            "use pg.fk(...) for managed tables (or pass an explicit `reason=...` "
+            "for append-only audit/history references)."
         )
     return _FieldSpec(
         default=default,
@@ -451,14 +454,14 @@ def partition_key(
     )
 
 
-def _system_xid_col(table: object, col_name: str) -> Col[int]:
+def _system_col[T](table: object, col_name: str, *, pg_type: str, py_type: object) -> Col[T]:
     meta = try_table_meta(table)
     alias = meta.alias if meta is not None else None
     owner = meta.table_cls if (meta is not None and meta.table_cls is not None) else table
     owner_cls: type[object] = owner if isinstance(owner, type) else type(owner)
     return Col(
         name=col_name,
-        resolved=ResolvedType(pg_type="xid", py_type=int, nullable=False),
+        resolved=ResolvedType(pg_type=pg_type, py_type=py_type, nullable=False),
         owner=owner_cls,
         spec=_FieldSpec(server_managed=True),
         table_alias=alias,
@@ -468,18 +471,24 @@ def _system_xid_col(table: object, col_name: str) -> Col[int]:
 
 def xmin(table: object) -> Col[int]:
     """PostgreSQL `xmin` system column descriptor for optimistic concurrency checks."""
-    return _system_xid_col(table, "xmin")
+    return _system_col(table, "xmin", pg_type="xid", py_type=int)
 
 
 def xmax(table: object) -> Col[int]:
     """PostgreSQL `xmax` system column descriptor (`xmax = 0` detects freshly inserted rows)."""
-    return _system_xid_col(table, "xmax")
+    return _system_col(table, "xmax", pg_type="xid", py_type=int)
+
+
+def ctid(table: object) -> Col[Tid]:
+    """PostgreSQL `ctid` physical row-location system column (`tid`) for bounded batch DML."""
+    return _system_col(table, "ctid", pg_type="tid", py_type=Tid)
 
 
 __all__ = [
     "_FieldReturn",
     "col",
     "created_at",
+    "ctid",
     "discriminator",
     "fk",
     "generated",

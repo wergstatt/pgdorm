@@ -1,18 +1,49 @@
 """Non-generic expression base (`ExprBase`), `BoolPredicate`, and boolean coercion guard."""
 
 from collections.abc import Sequence
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Never
 
 from pgdorm._compat import disjoint_base
 from pgdorm.model._expr import _ast as _a
 from pgdorm.model._expr import _ddl_sql as _ds
-from pgdorm.model._expr._setting import OrderSpec, SlotBinder
+from pgdorm.model._expr import _pg_markers as _pm
+from pgdorm.model._expr._setting import OrderSpec, ParamRef, SlotBinder, UntypedParamRef, ValueExpr
 
 type _Binders = tuple[tuple[str, SlotBinder], ...]
 type _NodeBinders = tuple[_a.ExprNode, _Binders]
 type _NodeTyBinders = tuple[_a.ExprNode, str | None, _Binders]
 type _PBy = ExprBase | str | Sequence[ExprBase | str] | None
 type _OBy = OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None
+type _V[T] = ValueExpr[T]
+type _P[T] = ParamRef[T]
+type _TOp[T] = T | _V[T] | UntypedParamRef
+type _Op[T] = _TOp[T] | _V[T | None]
+type _C[T] = T | _V[T] | _V[T | None] | UntypedParamRef
+type _IS[T] = Sequence[T] | _V[list[T]] | _P[Sequence[T]] | UntypedParamRef
+type _NumScalar = int | float | Decimal
+type _NumV = _V[int] | _V[float] | _V[Decimal]
+type _NumNullV = _V[int | None] | _V[float | None] | _V[Decimal | None]
+type _NumAny = _NumScalar | _NumV | _NumNullV | UntypedParamRef
+type _Int = int | _V[int]
+type _IntOpt = _Int | _V[int | None]
+type _Td = timedelta | _pm.Interval | _V[timedelta] | _V[_pm.Interval]
+type _Dt = datetime | _V[datetime]
+type _Date = date | _V[date]
+type _StrArg = str | _V[str] | _V[str | None] | UntypedParamRef
+type _InetArg = _pm.InetScalar | _V[_pm.InetScalar] | _V[_pm.InetScalar | None] | UntypedParamRef
+type _JsonArg = _pm.JsonBInput | _V[_pm.JsonBInput] | UntypedParamRef
+type _JsonKey = str | int | _V[str] | _V[int] | UntypedParamRef
+type _StrSeq = Sequence[str] | _V[list[str]] | _P[Sequence[str]] | UntypedParamRef
+type _FDivRhs = _IntOpt | Decimal | _V[Decimal] | _V[Decimal | None]
+type _FDivN[N] = N | _V[N] | _V[N | None]
+type _SumNum = int | Decimal | None
+type _SumRhs = (
+    int | Decimal | _V[int] | _V[Decimal] | _V[int | None] | _V[Decimal | None] | _V[_SumNum]
+)
+type _L[E] = list[E]
+type _LN[E] = list[E] | None
 
 
 @disjoint_base
@@ -114,12 +145,34 @@ def coerce_bool_predicate(val: object, *, context: str) -> ExprBase:
 
 
 __all__ = [
+    "_C",
+    "_IS",
+    "_L",
+    "_LN",
+    "_V",
     "ExprBase",
     "NamedExprBase",
     "_Binders",
+    "_Date",
+    "_Dt",
+    "_FDivN",
+    "_FDivRhs",
+    "_InetArg",
+    "_Int",
+    "_IntOpt",
+    "_JsonArg",
+    "_JsonKey",
     "_NodeBinders",
     "_NodeTyBinders",
+    "_NumAny",
     "_OBy",
+    "_Op",
     "_PBy",
+    "_StrArg",
+    "_StrSeq",
+    "_SumNum",
+    "_SumRhs",
+    "_TOp",
+    "_Td",
     "coerce_bool_predicate",
 ]

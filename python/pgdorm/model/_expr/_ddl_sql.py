@@ -31,6 +31,7 @@ from pgdorm.model._expr._ast import (
     ParamNode,
     PolicySubqueryCheck,
     SubqueryNode,
+    SubscriptNode,
     TableRowNode,
     TupleNode,
     UnaryOpNode,
@@ -149,7 +150,9 @@ def _emit_is_distinct(node: IsDistinctNode, *, policy: bool, parent_prec: int) -
     return f"({s})" if parent_prec > 25 else s
 
 
-def _emit_func(node: FuncNode, *, policy: bool, parent_prec: int) -> str:
+def _emit_func(
+    node: FuncNode, *, policy: bool, parent_prec: int, _in_initplan: bool = False
+) -> str:
     _ = parent_prec
     if (
         node.is_aggregate
@@ -162,13 +165,46 @@ def _emit_func(node: FuncNode, *, policy: bool, parent_prec: int) -> str:
         raise ValueError("DDL/policy expressions cannot contain window and aggregate clauses")
     if node.niladic:
         return node.name
-    args_sql = ", ".join(_emit_node(a, policy=policy) for a in node.args)
-    return f"{node.name}({args_sql})"
+    parts = [_emit_node(a, policy=policy, _in_initplan=_in_initplan) for a in node.args]
+    parts.extend(
+        f"{maybe_quote_ident(k)} => {_emit_node(v, policy=policy, _in_initplan=_in_initplan)}"
+        for k, v in node.named_args
+    )
+    return f"{node.name}({', '.join(parts)})"
 
 
-def _emit_cast(node: CastNode, *, policy: bool, parent_prec: int) -> str:
+def _emit_subscript(
+    node: SubscriptNode, *, policy: bool, parent_prec: int, _in_initplan: bool = False
+) -> str:
     _ = parent_prec
-    return f"cast({_emit_node(node.expr, policy=policy)} AS {PgType.parse(node.pg_type).sql})"
+    base = _emit_node(node.expr, policy=policy, parent_prec=65, _in_initplan=_in_initplan)
+    if not isinstance(node.expr, ColNode) and not (base.startswith("(") and base.endswith(")")):
+        base = f"({base})"
+    if node.is_slice:
+        lo = (
+            _emit_node(node.index, policy=policy, _in_initplan=_in_initplan)
+            if node.index is not None
+            else ""
+        )
+        hi = (
+            _emit_node(node.upper, policy=policy, _in_initplan=_in_initplan)
+            if node.upper is not None
+            else ""
+        )
+        return f"{base}[{lo}:{hi}]"
+    assert node.index is not None
+    idx = _emit_node(node.index, policy=policy, _in_initplan=_in_initplan)
+    return f"{base}[{idx}]"
+
+
+def _emit_cast(
+    node: CastNode, *, policy: bool, parent_prec: int, _in_initplan: bool = False
+) -> str:
+    _ = parent_prec
+    return (
+        f"cast({_emit_node(node.expr, policy=policy, _in_initplan=_in_initplan)} "
+        f"AS {PgType.parse(node.pg_type).sql})"
+    )
 
 
 def _emit_extract(node: ExtractNode, *, policy: bool, parent_prec: int) -> str:
@@ -316,18 +352,37 @@ _EMITTERS: dict[type[ExprNode], Callable[..., str]] = {
     ExistsNode: _emit_exists,
     InSubqueryNode: _emit_in_subquery,
     SubqueryNode: _emit_subquery,
+    SubscriptNode: _emit_subscript,
 }
 
 
-def _emit_node(node: ExprNode, *, policy: bool, parent_prec: int = 0) -> str:
+def _is_current_setting_expr(node: ExprNode) -> bool:
+    if isinstance(node, FuncNode):
+        if node.name == "current_setting":
+            return True
+        if node.name == "nullif" and len(node.args) == 2:
+            return _is_current_setting_expr(node.args[0])
+    if isinstance(node, CastNode):
+        return _is_current_setting_expr(node.expr)
+    return False
+
+
+def _emit_node(
+    node: ExprNode, *, policy: bool, parent_prec: int = 0, _in_initplan: bool = False
+) -> str:
     nt = type(node)
     if nt is ParamNode and policy:
         raise ValueError("parameter slots ($N) are not valid in RLS policy expressions")
     if nt in _FORBIDDEN_NODE_MSG:
         raise ValueError(_FORBIDDEN_NODE_MSG[nt])
+    if policy and not _in_initplan and _is_current_setting_expr(node):
+        inner = _emit_node(node, policy=True, parent_prec=0, _in_initplan=True)
+        return f"(SELECT {inner})"
     emitter = _EMITTERS.get(nt)
     if emitter is None:
         raise ValueError(f"Unsupported expression node in DDL/policy SQL: {nt.__name__}")
+    if nt in (FuncNode, CastNode, SubscriptNode):
+        return emitter(node, policy=policy, parent_prec=parent_prec, _in_initplan=_in_initplan)
     return emitter(node, policy=policy, parent_prec=parent_prec)
 
 
