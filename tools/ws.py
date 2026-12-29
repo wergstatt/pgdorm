@@ -16,6 +16,7 @@ from typing import Annotated
 
 import typer
 
+from cli_runner import run_typer_app
 from subproc import REPO_ROOT, run_jj
 
 type JjRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
@@ -181,16 +182,7 @@ def _cmd_clean(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    cmd = typer.main.get_command(app)
-    try:
-        cmd.main(
-            args=list(argv) if argv is not None else None,
-            prog_name=app.info.name,
-            standalone_mode=True,
-        )
-    except SystemExit as exc:
-        return exc.code if isinstance(exc.code, int) else 1
-    return 0
+    return run_typer_app(app, argv)
 
 
 if __name__ == "__main__":

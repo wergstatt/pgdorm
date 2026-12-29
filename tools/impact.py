@@ -25,6 +25,8 @@ from typing import Annotated
 
 import typer
 
+from archmap.pygraph import build_import_graph
+from cli_runner import run_typer_app
 from subproc import run_git, run_jj
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -97,8 +99,8 @@ class _DefSpan:
 class _FileIndex:
     rel: str
     module: str
+    path: Path
     defs: tuple[_DefSpan, ...]
-    imports: frozenset[str]
     refs: frozenset[str]
     test_funcs: tuple[_DefSpan, ...]
 
@@ -235,34 +237,23 @@ def _module_from_rel(rel: str) -> str:
     return stripped.replace("/", ".")
 
 
-def _record_import_from(node: ast.ImportFrom, imports: set[str], refs: set[str]) -> None:
-    mod = node.module or ""
-    if mod:
-        imports.add(mod)
-    for alias in node.names:
-        if mod:
-            imports.add(f"{mod}.{alias.name}")
-        refs.add(alias.name)
-
-
-def _extract_imports_and_refs(tree: ast.AST) -> tuple[frozenset[str], frozenset[str]]:
-    imports: set[str] = set()
+def _extract_refs(tree: ast.AST) -> frozenset[str]:
     refs: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                imports.add(alias.name)
                 refs.add(alias.asname or alias.name.split(".")[-1])
         elif isinstance(node, ast.ImportFrom):
-            _record_import_from(node, imports, refs)
+            for alias in node.names:
+                refs.add(alias.name)
         elif isinstance(node, ast.Name):
             refs.add(node.id)
         elif isinstance(node, ast.Attribute):
             refs.add(node.attr)
-    return frozenset(imports), frozenset(refs)
+    return frozenset(refs)
 
 
-def _index_python_file(root: Path, path: Path) -> _FileIndex | None:
+def _index_python_file(root: Path, path: Path) -> tuple[_FileIndex, ast.Module] | None:
     rel = path.relative_to(root).as_posix()
     try:
         tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"), filename=rel)
@@ -278,14 +269,16 @@ def _index_python_file(root: Path, path: Path) -> _FileIndex | None:
                 stmt, ast.FunctionDef | ast.AsyncFunctionDef
             ):
                 tests.append(span)
-    imports, refs = _extract_imports_and_refs(tree)
-    return _FileIndex(
-        rel=rel,
-        module=_module_from_rel(rel),
-        defs=tuple(defs),
-        imports=imports,
-        refs=refs,
-        test_funcs=tuple(tests),
+    return (
+        _FileIndex(
+            rel=rel,
+            module=_module_from_rel(rel),
+            path=path,
+            defs=tuple(defs),
+            refs=_extract_refs(tree),
+            test_funcs=tuple(tests),
+        ),
+        tree,
     )
 
 
@@ -312,17 +305,16 @@ def _py_changed(files: Sequence[str], *, root: Path) -> tuple[str, ...]:
 
 def _build_reverse_edges(
     by_rel: dict[str, _FileIndex],
+    trees: dict[str, ast.Module],
 ) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
     mod_to_rel = {info.module: rel for rel, info in by_rel.items()}
+    mod_files = {info.module: info.path for info in by_rel.values()}
+    graph = build_import_graph(mod_files, trees=trees)
     rev_deps: dict[str, set[str]] = defaultdict(set)
+    for edge in graph.edges:
+        rev_deps[mod_to_rel[edge.dst]].add(mod_to_rel[edge.src])
     sym_users: dict[str, set[str]] = defaultdict(set)
     for rel, info in by_rel.items():
-        for imp in info.imports:
-            target = mod_to_rel.get(imp)
-            if target is None and "." in imp:
-                target = mod_to_rel.get(imp.rsplit(".", 1)[0])
-            if target is not None and target != rel:
-                rev_deps[target].add(rel)
         for ref in info.refs:
             sym_users[ref].add(rel)
     return rev_deps, sym_users
@@ -457,11 +449,14 @@ def compute_impact(
     """Compute impacted tests and changed code purely offline via Python AST."""
     resolved = root.resolve()
     by_rel: dict[str, _FileIndex] = {}
+    trees: dict[str, ast.Module] = {}
     for path in _iter_repo_py_files(resolved):
         parsed = _index_python_file(resolved, path)
         if parsed is not None:
-            by_rel[parsed.rel] = parsed
-    rev_deps, sym_users = _build_reverse_edges(by_rel)
+            info, tree = parsed
+            by_rel[info.rel] = info
+            trees[info.module] = tree
+    rev_deps, sym_users = _build_reverse_edges(by_rel, trees)
     changed_files, seed_syms, frontier = _collect_seeds(by_rel, sym_users, files, symbols)
     visited = _bfs_impacted(rev_deps, frontier, max_depth=max_depth)
     unit_t, int_t, docs_t, node_ids = _classify_impacted(
@@ -622,16 +617,7 @@ def _run_cli(
 
 def main(argv: Sequence[str] | None = None) -> int:
     raw = list(argv) if argv is not None else sys.argv[1:]
-    cmd = typer.main.get_command(app)
-    try:
-        cmd.main(
-            args=_expand_multi_opts(raw),
-            prog_name=app.info.name,
-            standalone_mode=True,
-        )
-    except SystemExit as exc:
-        return exc.code if isinstance(exc.code, int) else 1
-    return 0
+    return run_typer_app(app, _expand_multi_opts(raw))
 
 
 if __name__ == "__main__":

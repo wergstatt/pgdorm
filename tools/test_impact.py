@@ -114,3 +114,21 @@ def test_impact_diff_spans(tmp_path: Path) -> None:
         "+++ /dev/null\n"
     )
     assert _parse_diff_specs(diff_text) == ["python/a.py:11-12,~22", "python/gone.py"]
+
+
+def test_compute_impact_follows_relative_imports(tmp_path: Path) -> None:
+    ws = _seed_mini_workspace(tmp_path)
+    (ws / "python" / "pgdorm" / "query" / "_rel_caller.py").write_text(
+        "from ._select_cols import emit_returning\n\n"
+        "def call_rel() -> str:\n"
+        "    return emit_returning()\n",
+        encoding="utf-8",
+    )
+    (ws / "tests" / "unit" / "query" / "test_rel_caller.py").write_text(
+        "from pgdorm.query._rel_caller import call_rel\n\n"
+        "def test_rel() -> None:\n"
+        "    assert call_rel()\n",
+        encoding="utf-8",
+    )
+    report = compute_impact(ws, files=["python/pgdorm/query/_select_cols.py:1-2"])
+    assert "tests/unit/query/test_rel_caller.py" in report.py_unit_tests

@@ -25,13 +25,11 @@ from docsgen.bench_pg_native import (
 from docsgen.bench_tradeoffs import (
     TRADEOFF_SCENARIOS,
     maybe_add_tradeoff_charts,
-    render_tradeoff_table,
     tradeoff_pills,
 )
 from docsgen.bench_workflows import (
     WORKFLOW_SCENARIO_KEYS,
     WORKFLOW_SCENARIOS,
-    render_workflow_table,
     workflow_pills,
 )
 from docsgen.paths import BENCH_DIR, DIAGRAMS_DIR
@@ -142,13 +140,37 @@ def render_deep_join_chart(
     )
 
 
+_PREPARED_COMPACT_KEYS: frozenset[str] = frozenset({"point_lookup", "workflow_checkin"})
+
+
+def render_compact_table(key: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
+    lines = [
+        "| ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |",
+        "| :--- | ---: | ---: | ---: | ---: |",
+    ]
+    rows: list[tuple[float, str, dict[str, Any], dict[str, Any]]] = []
+    prefer_prepared = key in _PREPARED_COMPACT_KEYS
+    for name, info in adapters:
+        sc = info["scenarios"].get(key)
+        if sc is None:
+            continue
+        lbl = f"**{info['label']}**" if name == "pgdorm" else str(info["label"])
+        best = sc.get("prepared_variant", sc) if prefer_prepared and name == "pgdorm" else sc
+        rows.append((instr_key(best), lbl, best["work"], best["wire"]))
+    rows.sort(key=lambda r: r[0])
+    for _, lbl, w, wire in rows:
+        lines.append(
+            f"| {lbl} | {fmt_instr_cell(w)} | {wire['rtts']} | "
+            f"{fmt_server_ms(w)} | {fmt_ms(w['wall_ms_median'])} |"
+        )
+    return "\n".join(lines)
+
+
 def render_extra_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
     if section == "deep_join_graph":
         return render_deep_join_table(adapters)
-    if section in WORKFLOW_SCENARIO_KEYS:
-        return render_workflow_table(section, adapters)
-    if section == "point_lookup":
-        return render_tradeoff_table(section, adapters)
+    if section in WORKFLOW_SCENARIO_KEYS or section == "point_lookup":
+        return render_compact_table(section, adapters)
     if section in PG_NATIVE_SCENARIO_KEYS:
         return render_pg_native_table(section, adapters)
     raise KeyError(f"Unknown bench region section: {section!r}")

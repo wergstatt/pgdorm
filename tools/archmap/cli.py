@@ -11,6 +11,7 @@ from archmap.metrics import budget_violations, load_budget, render_budget
 from archmap.paths import BUDGET_TOML, BUILD_DIAGRAMS_DIR, SNAPSHOT_JSON, rel
 from archmap.snapshot import build, drift, dump
 from archmap.svg import digest, graphviz_available, render, stamp, stamp_text
+from cli_runner import run_typer_app
 from docsgen.sync import sync
 
 
@@ -142,13 +143,4 @@ def _loc_chart() -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    cmd = typer.main.get_command(_APP)
-    try:
-        cmd.main(
-            args=list(argv) if argv is not None else None,
-            prog_name=_APP.info.name,
-            standalone_mode=True,
-        )
-    except SystemExit as exc:
-        return exc.code if isinstance(exc.code, int) else 1
-    return 0
+    return run_typer_app(_APP, argv)

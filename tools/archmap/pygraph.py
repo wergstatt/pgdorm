@@ -1,5 +1,6 @@
 import ast
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -90,26 +91,33 @@ def _is_type_checking_guard(node: ast.expr) -> bool:
     )
 
 
-def _resolve_import_from(
-    src_mod: str, is_pkg: bool, node: ast.ImportFrom, mod_set: set[str]
-) -> list[str]:
-    base_parts = src_mod.split(".") if is_pkg else src_mod.split(".")[:-1]
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _WalkCtx:
+    src_mod: str
+    is_pkg: bool
+    mod_set: set[str]
+    edge_lazy: dict[tuple[str, str], bool]
+    prefix: str | None
+
+
+def _resolve_import_from(ctx: _WalkCtx, node: ast.ImportFrom) -> list[str]:
+    base_parts = ctx.src_mod.split(".") if ctx.is_pkg else ctx.src_mod.split(".")[:-1]
     if node.level > 0:
         up = node.level - 1
         prefix = base_parts[: len(base_parts) - up] if up else base_parts
         target = ".".join((*prefix, node.module)) if node.module else ".".join(prefix)
     else:
         target = node.module or ""
-    if not target.startswith("pgdorm"):
+    if ctx.prefix is not None and not target.startswith(ctx.prefix):
         return []
     sub_hits = [
         f"{target}.{alias.name}"
         for alias in node.names
-        if alias.name != "*" and f"{target}.{alias.name}" in mod_set
+        if alias.name != "*" and f"{target}.{alias.name}" in ctx.mod_set
     ]
     if sub_hits:
         return sub_hits
-    return [target] if target in mod_set else []
+    return [target] if target in ctx.mod_set else []
 
 
 def _record_edge(edge_lazy: dict[tuple[str, str], bool], src: str, dst: str, lazy: bool) -> None:
@@ -119,119 +127,70 @@ def _record_edge(edge_lazy: dict[tuple[str, str], bool], src: str, dst: str, laz
     edge_lazy[key] = edge_lazy.get(key, True) and lazy
 
 
-def _walk_compound_body(
-    stmt: ast.stmt,
-    *,
-    src_mod: str,
-    is_pkg: bool,
-    lazy: bool,
-    mod_set: set[str],
-    edge_lazy: dict[tuple[str, str], bool],
-) -> None:
+def _walk_compound_body(stmt: ast.stmt, ctx: _WalkCtx, *, lazy: bool) -> None:
     if isinstance(stmt, ast.If):
         if not _is_type_checking_guard(stmt.test):
-            _walk_stmts(
-                stmt.body,
-                src_mod=src_mod,
-                is_pkg=is_pkg,
-                lazy=lazy,
-                mod_set=mod_set,
-                edge_lazy=edge_lazy,
-            )
-        _walk_stmts(
-            stmt.orelse,
-            src_mod=src_mod,
-            is_pkg=is_pkg,
-            lazy=lazy,
-            mod_set=mod_set,
-            edge_lazy=edge_lazy,
-        )
+            _walk_stmts(stmt.body, ctx, lazy=lazy)
+        _walk_stmts(stmt.orelse, ctx, lazy=lazy)
         return
     for field in ("body", "orelse", "handlers", "finalbody"):
         val = getattr(stmt, field, None)
         if isinstance(val, list):
-            _walk_stmts(
-                val,
-                src_mod=src_mod,
-                is_pkg=is_pkg,
-                lazy=lazy,
-                mod_set=mod_set,
-                edge_lazy=edge_lazy,
-            )
+            _walk_stmts(val, ctx, lazy=lazy)
 
 
 def _record_import_stmt(
     stmt: ast.Import | ast.ImportFrom,
+    ctx: _WalkCtx,
     *,
-    src_mod: str,
-    is_pkg: bool,
     lazy: bool,
-    mod_set: set[str],
-    edge_lazy: dict[tuple[str, str], bool],
 ) -> None:
     if isinstance(stmt, ast.Import):
         for alias in stmt.names:
-            if alias.name in mod_set:
-                _record_edge(edge_lazy, src_mod, alias.name, lazy)
+            if alias.name in ctx.mod_set:
+                _record_edge(ctx.edge_lazy, ctx.src_mod, alias.name, lazy)
         return
-    for dst in _resolve_import_from(src_mod, is_pkg, stmt, mod_set):
-        _record_edge(edge_lazy, src_mod, dst, lazy)
+    for dst in _resolve_import_from(ctx, stmt):
+        _record_edge(ctx.edge_lazy, ctx.src_mod, dst, lazy)
 
 
-def _walk_stmts(
-    stmts: list[ast.stmt],
-    *,
-    src_mod: str,
-    is_pkg: bool,
-    lazy: bool,
-    mod_set: set[str],
-    edge_lazy: dict[tuple[str, str], bool],
-) -> None:
+def _walk_stmts(stmts: list[ast.stmt], ctx: _WalkCtx, *, lazy: bool) -> None:
     for stmt in stmts:
         if isinstance(stmt, (ast.Import, ast.ImportFrom)):
-            _record_import_stmt(
-                stmt,
-                src_mod=src_mod,
-                is_pkg=is_pkg,
-                lazy=lazy,
-                mod_set=mod_set,
-                edge_lazy=edge_lazy,
-            )
+            _record_import_stmt(stmt, ctx, lazy=lazy)
         elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            _walk_stmts(
-                stmt.body,
-                src_mod=src_mod,
-                is_pkg=is_pkg,
-                lazy=True,
-                mod_set=mod_set,
-                edge_lazy=edge_lazy,
-            )
+            _walk_stmts(stmt.body, ctx, lazy=True)
         else:
-            _walk_compound_body(
-                stmt,
-                src_mod=src_mod,
-                is_pkg=is_pkg,
-                lazy=lazy,
-                mod_set=mod_set,
-                edge_lazy=edge_lazy,
-            )
+            _walk_compound_body(stmt, ctx, lazy=lazy)
+
+
+def build_import_graph(
+    files: Mapping[str, Path],
+    *,
+    trees: Mapping[str, ast.Module] | None = None,
+    prefix: str | None = None,
+) -> PyGraph:
+    """Build a module import graph over `files` via pure-stdlib AST (wheel-free)."""
+    mod_set = set(files)
+    edge_lazy: dict[tuple[str, str], bool] = {}
+    for mod, path in files.items():
+        tree = trees.get(mod) if trees is not None else None
+        if tree is None:
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        ctx = _WalkCtx(
+            src_mod=mod,
+            is_pkg=path.name == "__init__.py",
+            mod_set=mod_set,
+            edge_lazy=edge_lazy,
+            prefix=prefix,
+        )
+        _walk_stmts(tree.body, ctx, lazy=False)
+    edges = tuple(Edge(src=s, dst=d, lazy=lz) for (s, d), lz in sorted(edge_lazy.items()))
+    return PyGraph(modules=tuple(sorted(mod_set)), edges=edges)
 
 
 @cache
 def python_graph() -> PyGraph:
     """Build the `pgdorm` import graph via pure-stdlib AST (wheel-free, no `grimp`)."""
     files = {_module_name(p): p for p in sorted(PKG_ROOT.rglob("*.py"))}
-    mod_set = set(files)
-    edge_lazy: dict[tuple[str, str], bool] = {}
-    for mod, path in files.items():
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        _walk_stmts(
-            tree.body,
-            src_mod=mod,
-            is_pkg=path.name == "__init__.py",
-            lazy=False,
-            mod_set=mod_set,
-            edge_lazy=edge_lazy,
-        )
-    edges = tuple(Edge(src=s, dst=d, lazy=lz) for (s, d), lz in sorted(edge_lazy.items()))
-    return PyGraph(modules=tuple(sorted(mod_set)), edges=edges)
+    return build_import_graph(files, prefix="pgdorm")

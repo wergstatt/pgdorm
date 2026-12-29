@@ -22,6 +22,8 @@ from typing import Annotated
 
 import typer
 
+from cli_runner import run_typer_app
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GITLAB_REPO = "wergstatt/pgdorm"
 AGENTS_LABEL = "agents-md"
@@ -195,16 +197,7 @@ def propose(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    cmd = typer.main.get_command(app)
-    try:
-        cmd.main(
-            args=list(argv) if argv is not None else None,
-            prog_name=app.info.name,
-            standalone_mode=True,
-        )
-    except SystemExit as exc:
-        return exc.code if isinstance(exc.code, int) else 1
-    return 0
+    return run_typer_app(app, argv)
 
 
 if __name__ == "__main__":

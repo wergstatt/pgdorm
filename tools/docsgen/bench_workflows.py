@@ -3,9 +3,6 @@
 from typing import Any
 
 from docsgen.bench import (
-    fmt_instr_cell,
-    fmt_ms,
-    fmt_server_ms,
     instr_key,
     ratio,
 )
@@ -126,27 +123,3 @@ def workflow_pills(
     elif pg_cpu > best_cpu:
         pills.append((f"Best peer {ratio(pg_cpu, best_cpu)} less CPU (0 ms)", "warn"))
     return pills
-
-
-def render_workflow_table(key: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
-    lines = [
-        "| ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |",
-        "| :--- | ---: | ---: | ---: | ---: |",
-    ]
-    rows: list[tuple[float, str, dict[str, Any], dict[str, Any]]] = []
-    for name, info in adapters:
-        sc = info["scenarios"].get(key)
-        if sc is None:
-            continue
-        lbl = f"**{info['label']}**" if name == "pgdorm" else str(info["label"])
-        best = (
-            sc.get("prepared_variant", sc) if key == "workflow_checkin" and name == "pgdorm" else sc
-        )
-        rows.append((instr_key(best), lbl, best["work"], best["wire"]))
-    rows.sort(key=lambda r: r[0])
-    for _, lbl, w, wire in rows:
-        lines.append(
-            f"| {lbl} | {fmt_instr_cell(w)} | {wire['rtts']} | "
-            f"{fmt_server_ms(w)} | {fmt_ms(w['wall_ms_median'])} |"
-        )
-    return "\n".join(lines)

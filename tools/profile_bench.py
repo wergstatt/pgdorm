@@ -33,6 +33,8 @@ from typing import Annotated, Protocol
 
 import typer
 
+from cli_runner import run_typer_app
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -691,16 +693,7 @@ def _cli(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    cmd = typer.main.get_command(_APP)
-    try:
-        cmd.main(
-            args=list(argv) if argv is not None else None,
-            prog_name=_APP.info.name,
-            standalone_mode=True,
-        )
-    except SystemExit as exc:
-        return exc.code if isinstance(exc.code, int) else 1
-    return 0
+    return run_typer_app(_APP, argv)
 
 
 if __name__ == "__main__":
