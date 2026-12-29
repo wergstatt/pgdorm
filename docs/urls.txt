@@ -86,6 +86,7 @@
 /guide/extensions-and-jsonb/#1-typed-pgdjsonb-with-schema-evolution
 /guide/extensions-and-jsonb/#2-extension-author-toolkit-extension-indexaccessmethod-infixop-srfs
 /guide/extensions-and-jsonb/#timescaledb-hypertables-with-foreign-keys
+/guide/extensions-and-jsonb/#complete-pgvector-example-typedecorator-hnsw-index-cosine-search
 /guide/extensions-and-jsonb/#3-temporal-period-foreign-keys-exclude-constraints
 /guide/extensions-and-jsonb/#4-dedicated-__policies__-pgddualpool-pgdretrypolicy-txexplain
 /guide/extensions-and-jsonb/#5-logical-foreign-keys-write-once-immutability-keyed-fixpoint-recursion

@@ -93,6 +93,9 @@ class WireStmt:
     sql: str
     params: tuple[object, ...] = ()
     param_oids: tuple[int, ...] = ()
+    param_types: tuple[str, ...] = ()
+    custom_types: tuple[str, ...] = ()
+    str_cols: tuple[int, ...] = ()
     result_binary: bool = True
     result_formats: tuple[int, ...] = ()
     op_tag: str | None = None

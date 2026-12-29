@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from pgdorm.enums import AsofDirection, LateralJoinKind
-from pgdorm.model import ColBase, ColNode, ExprBase, ExprNode, TableAlias, TypeTableAlias
+from pgdorm.model import ColBase, ColNode, ExprBase, ExprNode, PgType, TableAlias, TypeTableAlias
 from pgdorm.query._ast import (
     AnyTableLike,
     AsofJoinSpec,
@@ -259,12 +259,21 @@ def render_include_join_and_selects(
 
 
 _BINARY_CUSTOM_TYPES = frozenset({"custom:point", "custom:box", "custom:point[]", "custom:box[]"})
+_TEXT_ONLY_INCL_TYPES = frozenset({"tsquery", "regconfig", "jsonpath"})
 
 
 def include_agg_item(ref_sql: str, col: ColBase | None) -> str:
     """Format one column expression for `array_agg(...)` inside `Select.include()`."""
     pg_t = col.pg_type if col is not None else ""
-    is_custom_cast = pg_t.startswith("custom:") and pg_t not in _BINARY_CUSTOM_TYPES
+    is_custom_cast = (
+        bool(pg_t)
+        and (
+            pg_t.startswith("custom:")
+            or PgType.parse(pg_t).oid == 0
+            or pg_t.rstrip("[]") in _TEXT_ONLY_INCL_TYPES
+        )
+        and pg_t not in _BINARY_CUSTOM_TYPES
+    )
     if pg_t.endswith("[]"):
         inner = f"cast({ref_sql} AS TEXT[])" if is_custom_cast else ref_sql
         return f"ROW({inner})"

@@ -15,7 +15,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import TypeIs
+from typing import Protocol, TypeIs
 from uuid import UUID
 
 from pgdorm.enums import PgInfinity
@@ -175,69 +175,13 @@ class _TypedMultirange:
         self.items = items
 
 
-class _Int4Range(_TypedRange):
-    __slots__ = ()
-
-
-class _Int8Range(_TypedRange):
-    __slots__ = ()
-
-
-class _NumRange(_TypedRange):
-    __slots__ = ()
-
-
-class _TsRange(_TypedRange):
-    __slots__ = ()
-
-
-class _TstzRange(_TypedRange):
-    __slots__ = ()
-
-
-class _DateRange(_TypedRange):
-    __slots__ = ()
-
-
-class _Int4Multirange(_TypedMultirange):
-    __slots__ = ()
-
-
-class _Int8Multirange(_TypedMultirange):
-    __slots__ = ()
-
-
-class _NumMultirange(_TypedMultirange):
-    __slots__ = ()
-
-
-class _TsMultirange(_TypedMultirange):
-    __slots__ = ()
-
-
-class _TstzMultirange(_TypedMultirange):
-    __slots__ = ()
-
-
-class _DateMultirange(_TypedMultirange):
-    __slots__ = ()
-
-
 _RANGE_WRAPPERS: dict[int, type[_TypedRange]] = {
-    oids.OID_INT4RANGE: _Int4Range,
-    oids.OID_INT8RANGE: _Int8Range,
-    oids.OID_NUMRANGE: _NumRange,
-    oids.OID_TSRANGE: _TsRange,
-    oids.OID_TSTZRANGE: _TstzRange,
-    oids.OID_DATERANGE: _DateRange,
+    r_oid: type(f"_PgRange_{r_oid}", (_TypedRange,), {"__slots__": ()})
+    for r_oid in oids.RANGE_TO_SUBTYPE_OID
 }
 _MULTIRANGE_WRAPPERS: dict[int, type[_TypedMultirange]] = {
-    oids.OID_INT4MULTIRANGE: _Int4Multirange,
-    oids.OID_INT8MULTIRANGE: _Int8Multirange,
-    oids.OID_NUMMULTIRANGE: _NumMultirange,
-    oids.OID_TSMULTIRANGE: _TsMultirange,
-    oids.OID_TSTZMULTIRANGE: _TstzMultirange,
-    oids.OID_DATEMULTIRANGE: _DateMultirange,
+    mr_oid: type(f"_PgMRange_{mr_oid}", (_TypedMultirange,), {"__slots__": ()})
+    for mr_oid in oids.MULTIRANGE_TO_RANGE_OID
 }
 
 
@@ -522,25 +466,29 @@ def _norm_array_items(val: object, elem_oid: int) -> list[object]:
     return out
 
 
-def _format_pg_text_array(items: Sequence[object]) -> str:
+class _HasDelimiterFor(Protocol):
+    def delimiter_for(self, raw_type: str) -> str: ...
+
+
+def _format_pg_text_array(items: Sequence[object], delim: str = ",") -> str:
     parts: list[str] = []
     for item in items:
         if item is None:
             parts.append("NULL")
         elif isinstance(item, (list, tuple)):
-            parts.append(_format_pg_text_array(item))
+            parts.append(_format_pg_text_array(item, delim))
         else:
             raw = item.value if isinstance(item, Enum) else str(item)
             escaped = str(raw).replace("\\", "\\\\").replace('"', '\\"')
             parts.append(f'"{escaped}"')
-    return "{" + ",".join(parts) + "}"
+    return "{" + delim.join(parts) + "}"
 
 
-def _norm_unknown(val: object) -> object:
+def _norm_unknown(val: object, *, delim: str = ",") -> object:
     if isinstance(val, Enum):
         return str(val.value)
     if isinstance(val, (list, tuple)):
-        return _format_pg_text_array(val)
+        return _format_pg_text_array(val, delim)
     if isinstance(val, dict):
         return json.dumps(val, ensure_ascii=False, separators=(",", ":"))
     return val
@@ -651,7 +599,7 @@ def _norm_array_param(val: object, oid: int, elem_oid: int) -> _TypedArray:
     return _ARRAY_WRAPPERS[oid](_norm_array_items(val, elem_oid))
 
 
-def normalize_param(val: object, oid: int) -> object:
+def normalize_param(val: object, oid: int, *, delim: str = ",") -> object:
     """Validate and adapt a single Python parameter to a psycopg-ready value for `oid`."""
     if val is None:
         return _NULL_SINGLETONS.get(oid)
@@ -665,41 +613,39 @@ def normalize_param(val: object, oid: int) -> object:
     elem_oid = oids.ARRAY_TO_ELEM_OID.get(oid)
     if elem_oid is not None:
         return _norm_array_param(val, oid, elem_oid)
-    return _norm_unknown(val)
+    return _norm_unknown(val, delim=delim)
 
 
 def normalize_params(
     params: Sequence[object],
     param_oids: Sequence[int],
+    *,
+    param_types: Sequence[str] = (),
+    ext_types: _HasDelimiterFor | None = None,
 ) -> tuple[object, ...] | None:
     """Normalize a statement's parameter sequence for psycopg execution."""
     if not params:
         return None
-    n_oids = len(param_oids)
-    return tuple(
-        normalize_param(val, param_oids[i] if i < n_oids else 0) for i, val in enumerate(params)
-    )
-
-
-def _copy_norm_text(val: object) -> object:
-    return val if type(val) is str else _norm_text(val)
-
-
-def _copy_norm_bool(val: object) -> object:
-    return val if type(val) is bool else _norm_bool(val)
-
-
-def _copy_norm_float8(val: object) -> object:
-    return val if type(val) is float else _norm_float8(val)
+    n_oids, n_types = len(param_oids), len(param_types)
+    out: list[object] = []
+    for i, val in enumerate(params):
+        oid = param_oids[i] if i < n_oids else 0
+        delim = (
+            ext_types.delimiter_for(param_types[i])
+            if (oid == 0 and ext_types is not None and i < n_types and param_types[i])
+            else ","
+        )
+        out.append(normalize_param(val, oid, delim=delim))
+    return tuple(out)
 
 
 _COPY_FAST_NORMS: dict[int, Callable[[object], object]] = {
-    oids.OID_BOOL: _copy_norm_bool,
-    oids.OID_FLOAT8: _copy_norm_float8,
+    oids.OID_BOOL: lambda v: v if type(v) is bool else _norm_bool(v),
+    oids.OID_FLOAT8: lambda v: v if type(v) is float else _norm_float8(v),
     oids.OID_INT2: _norm_int2,
     oids.OID_INT4: _norm_int4,
     oids.OID_INT8: _norm_int8,
-    **dict.fromkeys(_TEXT_OIDS, _copy_norm_text),
+    **dict.fromkeys(_TEXT_OIDS, lambda v: v if type(v) is str else _norm_text(v)),
 }
 
 

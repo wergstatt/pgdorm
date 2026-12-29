@@ -2,8 +2,9 @@
 
 import re
 import struct
-from collections.abc import Buffer, Callable
+from collections.abc import Buffer, Callable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Protocol
 
 from pgdorm.enums import PgInfinity
 from pgdorm.model import Box, Interval, Point, Range
@@ -15,6 +16,7 @@ from pgdorm.runtime._primitives._pg_text_parse import (
     parse_pg_time_text,
     parse_pg_timestamp_text,
 )
+from pgdorm.runtime._primitives._wire_types import ColumnDesc
 
 _I32 = struct.Struct("!i")
 _U16 = struct.Struct("!H")
@@ -352,3 +354,70 @@ def register_pgdorm_loaders(adapters: object) -> None:
     _reg_record_bin_loader(adapters)
     _reg_range_bin_loaders(adapters)
     _reg_multirange_bin_loaders(adapters)
+
+
+class _PgResExtractProto(Protocol):
+    @property
+    def ntuples(self) -> int: ...
+    def get_value(self, row: int, column: int, /) -> bytes | None: ...
+
+
+class _CurExtractProto(Protocol):
+    @property
+    def pgresult(self) -> _PgResExtractProto | None: ...
+
+
+class _LoaderProto(Protocol):
+    def load(self, data: bytes) -> object: ...
+
+
+def _extract_raw_json_rows(cur: _CurExtractProto, cols: Sequence[ColumnDesc]) -> list[object]:
+    pgres = cur.pgresult
+    if pgres is None or pgres.ntuples == 0:
+        return []
+    get_val = pgres.get_value
+    is_bin_jsonb = bool(cols and cols[0].type_oid == oids.OID_JSONB and cols[0].format_code == 1)
+    return [
+        None if (raw := get_val(r, 0)) is None else bytes(raw[1:] if is_bin_jsonb else raw)
+        for r in range(pgres.ntuples)
+    ]
+
+
+def _decode_client_json_cell(raw: bytes | None, col: ColumnDesc, loader: _LoaderProto) -> object:
+    if raw is None:
+        return None
+    if col.format_code == 1 and col.type_oid == oids.OID_DATE:
+        return format_pg_date_days_iso(_I32.unpack_from(raw, 0)[0])
+    if col.format_code == 1 and col.type_oid == oids.OID_TIME:
+        return format_pg_time_us_iso(_I64.unpack_from(raw, 0)[0])
+    val = loader.load(raw)
+    if col.type_oid == oids.OID_TID:
+        assert isinstance(val, tuple)
+        return f"({val[0]},{val[1]})"
+    if col.type_oid == oids.OID_TID_ARRAY:
+        assert isinstance(val, list)
+        return [f"({x[0]},{x[1]})" for x in val]
+    return val
+
+
+def _extract_client_json_rows(
+    cur: _CurExtractProto, cols: tuple[ColumnDesc, ...], conn_adapters: object
+) -> list[object]:
+    from psycopg import pq  # noqa: PLC0415 — lazy driver import
+    from psycopg.adapt import AdaptersMap, Transformer  # noqa: PLC0415
+
+    pgres = cur.pgresult
+    if pgres is None or pgres.ntuples == 0:
+        return []
+    get_val = pgres.get_value
+    assert isinstance(conn_adapters, AdaptersMap)
+    tx = Transformer(conn_adapters)
+    bin_fmt, txt_fmt = pq.Format.BINARY, pq.Format.TEXT
+    loaders = [tx.get_loader(c.type_oid, bin_fmt if c.format_code == 1 else txt_fmt) for c in cols]
+    return [
+        {
+            col.name: _decode_client_json_cell(get_val(r, i), col, loaders[i])
+            for i, col in enumerate(cols)
+        }
+        for r in range(pgres.ntuples)
+    ]

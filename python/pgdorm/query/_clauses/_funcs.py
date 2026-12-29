@@ -103,6 +103,10 @@ def count(
     return Expr(_wrap_filter(node, filter), pg_type="int8")
 
 
+type _Ord = OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None
+type _StrArg = str | Expr[str] | ParamRef[str] | UntypedParamRef
+
+
 @overload
 def sum(
     expr: Expr[Decimal] | Expr[Decimal | None],
@@ -160,30 +164,28 @@ def avg(
     return Expr(_wrap_filter(node, filter), pg_type=pg_t)
 
 
-def min[T](
-    expr: Expr[T],
-    *,
-    filter: BoolPredicate | None = None,
-) -> Expr[T | None]:
+def min[T](expr: Expr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]:
     """SQL `min(expr) [FILTER (WHERE ...)]`."""
-    node = FuncNode(name="min", args=(expr.node,), is_aggregate=True)
-    return Expr(_wrap_filter(node, filter), pg_type=_expr_pg_type(expr))
+    return Expr(
+        _wrap_filter(FuncNode(name="min", args=(expr.node,), is_aggregate=True), filter),
+        pg_type=_expr_pg_type(expr),
+    )
 
 
-def max[T](
-    expr: Expr[T],
-    *,
-    filter: BoolPredicate | None = None,
-) -> Expr[T | None]:
+def max[T](expr: Expr[T], *, filter: BoolPredicate | None = None) -> Expr[T | None]:
     """SQL `max(expr) [FILTER (WHERE ...)]`."""
-    node = FuncNode(name="max", args=(expr.node,), is_aggregate=True)
-    return Expr(_wrap_filter(node, filter), pg_type=_expr_pg_type(expr))
+    return Expr(
+        _wrap_filter(FuncNode(name="max", args=(expr.node,), is_aggregate=True), filter),
+        pg_type=_expr_pg_type(expr),
+    )
 
 
 def _wrap_default(node: ExprNode, default: object, *, pg_type: str) -> ExprNode:
-    if default is None:
-        return node
-    return FuncNode(name="coalesce", args=(node, _to_node(default, pg_type=pg_type)))
+    return (
+        node
+        if default is None
+        else FuncNode(name="coalesce", args=(node, _to_node(default, pg_type=pg_type)))
+    )
 
 
 @overload
@@ -191,7 +193,7 @@ def array_agg[T](
     expr: Expr[T],
     *,
     distinct: bool = False,
-    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    order_by: _Ord = None,
     filter: BoolPredicate | None = None,
     default: None = None,
 ) -> Expr[list[T] | None]: ...
@@ -200,7 +202,7 @@ def array_agg[T](
     expr: Expr[T],
     *,
     distinct: bool = False,
-    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    order_by: _Ord = None,
     filter: BoolPredicate | None = None,
     default: Sequence[T] | Expr[list[T]] | ParamRef[Sequence[T]],
 ) -> Expr[list[T]]: ...
@@ -208,7 +210,7 @@ def array_agg[T](
     expr: Expr[T],
     *,
     distinct: bool = False,
-    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    order_by: _Ord = None,
     filter: BoolPredicate | None = None,
     default: object = None,
 ) -> Expr[list[T]] | Expr[list[T] | None]:
@@ -228,37 +230,36 @@ def array_agg[T](
 @overload
 def string_agg(
     expr: Expr[str] | Expr[str | None],
-    delimiter: str | Expr[str] | ParamRef[str] | UntypedParamRef,
+    delimiter: _StrArg,
     *,
     distinct: bool = False,
-    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    order_by: _Ord = None,
     filter: BoolPredicate | None = None,
     default: None = None,
 ) -> Expr[str | None]: ...
 @overload
 def string_agg(
     expr: Expr[str] | Expr[str | None],
-    delimiter: str | Expr[str] | ParamRef[str] | UntypedParamRef,
+    delimiter: _StrArg,
     *,
     distinct: bool = False,
-    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    order_by: _Ord = None,
     filter: BoolPredicate | None = None,
     default: str | Expr[str] | ParamRef[str],
 ) -> Expr[str]: ...
 def string_agg(
     expr: Expr[str] | Expr[str | None],
-    delimiter: str | Expr[str] | ParamRef[str] | UntypedParamRef,
+    delimiter: _StrArg,
     *,
     distinct: bool = False,
-    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    order_by: _Ord = None,
     filter: BoolPredicate | None = None,
     default: object = None,
 ) -> Expr[str] | Expr[str | None]:
     """SQL `string_agg([DISTINCT] expr, delimiter [ORDER BY ...]) [FILTER]`, optional `COALESCE`."""
-    delim_node = _to_node(delimiter, pg_type="text")
     node = FuncNode(
         name="string_agg",
-        args=(expr.node, delim_node),
+        args=(expr.node, _to_node(delimiter, pg_type="text")),
         distinct=distinct,
         order_by=_normalize_order_specs(order_by),
         is_aggregate=True,
@@ -266,47 +267,50 @@ def string_agg(
     return Expr(_wrap_default(_wrap_filter(node, filter), default, pg_type="text"), pg_type="text")
 
 
-def bool_and(
-    expr: BoolPredicate,
-    *,
-    filter: BoolPredicate | None = None,
-) -> Expr[bool | None]:
+def _bool_agg(name: str, expr: BoolPredicate, filter: BoolPredicate | None) -> Expr[bool | None]:
+    pred = coerce_bool_predicate(expr, context=f"{name}()")
+    return Expr(
+        _wrap_filter(FuncNode(name=name, args=(pred.node,), is_aggregate=True), filter),
+        pg_type="bool",
+    )
+
+
+def bool_and(expr: BoolPredicate, *, filter: BoolPredicate | None = None) -> Expr[bool | None]:
     """SQL `bool_and(expr) [FILTER (WHERE ...)]`."""
-    pred = coerce_bool_predicate(expr, context="bool_and()")
-    node = FuncNode(name="bool_and", args=(pred.node,), is_aggregate=True)
-    return Expr(_wrap_filter(node, filter), pg_type="bool")
+    return _bool_agg("bool_and", expr, filter)
 
 
-def bool_or(
-    expr: BoolPredicate,
-    *,
-    filter: BoolPredicate | None = None,
-) -> Expr[bool | None]:
+def bool_or(expr: BoolPredicate, *, filter: BoolPredicate | None = None) -> Expr[bool | None]:
     """SQL `bool_or(expr) [FILTER (WHERE ...)]`."""
-    pred = coerce_bool_predicate(expr, context="bool_or()")
-    node = FuncNode(name="bool_or", args=(pred.node,), is_aggregate=True)
-    return Expr(_wrap_filter(node, filter), pg_type="bool")
+    return _bool_agg("bool_or", expr, filter)
+
+
+def _percentile_node(
+    name: str, fraction: object, within_group: _Ord, order_by: _Ord, filter: BoolPredicate | None
+) -> tuple[ExprNode, tuple[OrderSpec, ...]]:
+    raw_order = order_by if order_by is not None else within_group
+    specs = _normalize_order_specs(raw_order) if raw_order is not None else ()
+    if not specs:
+        raise QueryBuildError(f"{name}() requires a non-empty order_by=/within_group=")
+    node = FuncNode(
+        name=name,
+        args=(_to_node(fraction, pg_type="float8"),),
+        within_group=specs,
+        is_aggregate=True,
+    )
+    return _wrap_filter(node, filter), specs
 
 
 def percentile_cont(
     fraction: float | Decimal | Expr[float] | ParamRef[float],
     *,
-    within_group: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
-    order_by: OrderSpec | ExprBase | Sequence[OrderSpec | ExprBase] | None = None,
+    within_group: _Ord = None,
+    order_by: _Ord = None,
     filter: BoolPredicate | None = None,
 ) -> Expr[float | None]:
     """SQL `percentile_cont(fraction) WITHIN GROUP (ORDER BY ...)`."""
-    raw_order = order_by if order_by is not None else within_group
-    specs = _normalize_order_specs(raw_order) if raw_order is not None else ()
-    if not specs:
-        raise QueryBuildError("percentile_cont() requires a non-empty order_by=/within_group=")
-    node = FuncNode(
-        name="percentile_cont",
-        args=(_to_node(fraction, pg_type="float8"),),
-        within_group=specs,
-        is_aggregate=True,
-    )
-    return Expr(_wrap_filter(node, filter), pg_type="float8")
+    node, _ = _percentile_node("percentile_cont", fraction, within_group, order_by, filter)
+    return Expr(node, pg_type="float8")
 
 
 def percentile_disc[T](
@@ -317,18 +321,8 @@ def percentile_disc[T](
     filter: BoolPredicate | None = None,
 ) -> Expr[T | None]:
     """SQL `percentile_disc(fraction) WITHIN GROUP (ORDER BY ...)`."""
-    raw_order = order_by if order_by is not None else within_group
-    specs = _normalize_order_specs(raw_order) if raw_order is not None else ()
-    if not specs:
-        raise QueryBuildError("percentile_disc() requires a non-empty order_by=/within_group=")
-    res_t = _expr_pg_type(specs[0].expr)
-    node = FuncNode(
-        name="percentile_disc",
-        args=(_to_node(fraction, pg_type="float8"),),
-        within_group=specs,
-        is_aggregate=True,
-    )
-    return Expr(_wrap_filter(node, filter), pg_type=res_t)
+    node, specs = _percentile_node("percentile_disc", fraction, within_group, order_by, filter)
+    return Expr(node, pg_type=_expr_pg_type(specs[0].expr))
 
 
 def _win_fn(name: str, pg_type: str) -> Expr[int]:

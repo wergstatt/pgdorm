@@ -528,6 +528,10 @@ def _compile_nested_select_json(
             *outer_joins,
         ]
     wrapped = "\n".join(lines) + tag_suffix
+    return _finish_server_json(compiled, writer, wrapped)
+
+
+def _finish_server_json(compiled: CompiledQuery, writer: SqlWriter, wrapped: str) -> CompiledQuery:
     p_types, c_tags = tuple(writer.param_types), tuple(writer.custom_tags)
     return replace(
         compiled,
@@ -571,18 +575,7 @@ def _wrap_write_with_server_json(
     wrapped = (
         f"{cte_sql},\n{format_cte_block('_pgdorm_j', main_sql)}\n{proj}\nFROM _pgdorm_j{tag_suffix}"
     )
-    p_types, c_tags = tuple(writer.param_types), tuple(writer.custom_tags)
-    return replace(
-        compiled,
-        sql=wrapped,
-        params=tuple(writer.params),
-        param_types=p_types,
-        param_oids=tuple(writer.param_oids),
-        custom_tags=c_tags,
-        shape_hash=compute_shape_hash(wrapped, p_types, custom_tags=c_tags),
-        is_server_json=True,
-        result_formats=[],
-    )
+    return _finish_server_json(compiled, writer, wrapped)
 
 
 def compile_server_json(

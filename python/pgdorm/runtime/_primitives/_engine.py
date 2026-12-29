@@ -22,6 +22,7 @@ from pgdorm.runtime._primitives._errors import (
     WireTransportError,
     reraise_wire_error,
 )
+from pgdorm.runtime._primitives._ext_types import ExtensionTypeRegistry
 from pgdorm.runtime._primitives._options import (
     PoolConfig,
     PoolStats,
@@ -145,6 +146,7 @@ async def open_raw_connection(
     config: PoolConfig,
     *,
     prepared_statements: bool,
+    ext_types: ExtensionTypeRegistry | None = None,
 ) -> PgConnection:
     pw = await resolve_secret(config.password)
     opts = PgConnOptions(
@@ -154,6 +156,7 @@ async def open_raw_connection(
         prepared_statements=prepared_statements,
         prepare_threshold=config.prepare_threshold,
         stmt_cache_capacity=config.stmt_cache_capacity,
+        ext_types=ext_types,
     )
     return await PgConnection.connect(dsn, opts)
 
@@ -172,6 +175,7 @@ class PoolEngine:
         "_created_pid",
         "_dsn_raw",
         "_errors_total",
+        "_ext_types",
         "_listeners",
         "_lock",
         "_max_size",
@@ -213,6 +217,7 @@ class PoolEngine:
             config,
         )
         self._lock = threading.Lock()
+        self._ext_types = ExtensionTypeRegistry()
         self._buckets: dict[int, LoopBucket] = {}
         self._conn_bucket: dict[int, LoopBucket] = {}
         self._listeners: set[RawListener] = set()
@@ -328,7 +333,10 @@ class PoolEngine:
 
     async def _open_raw_connection(self) -> PgConnection:
         return await open_raw_connection(
-            self._dsn_raw, self._config, prepared_statements=self._prepared_statements
+            self._dsn_raw,
+            self._config,
+            prepared_statements=self._prepared_statements,
+            ext_types=self._ext_types,
         )
 
     async def _open_connection(self) -> PgConnection:

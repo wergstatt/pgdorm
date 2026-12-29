@@ -1,7 +1,7 @@
 """Chunked row streaming (`stream_query_batches`) over psycopg 3.3+ AsyncCursor.stream."""
 
 import time
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import aclosing
 
 from pgdorm.runtime._primitives._driver_conn import (
@@ -10,6 +10,7 @@ from pgdorm.runtime._primitives._driver_conn import (
     _make_psycopg_row_factory,
 )
 from pgdorm.runtime._primitives._errors import translate_wire_error
+from pgdorm.runtime._primitives._ext_types import validate_str_result_cols
 from pgdorm.runtime._primitives._pg_codecs import normalize_params
 from pgdorm.runtime._primitives._wire_types import (
     BatchFlushSummary,
@@ -21,10 +22,7 @@ from pgdorm.runtime._primitives._wire_types import (
 )
 
 
-async def _exec_stream_prefix(
-    conn: PgConnection,
-    pre: list[WireStmt],
-) -> list[ExecutedStmtInfo]:
+async def _exec_stream_prefix(conn: PgConnection, pre: list[WireStmt]) -> list[ExecutedStmtInfo]:
     if not pre:
         return []
     pre_res = await conn.execute_batch(pre)
@@ -103,11 +101,25 @@ def _open_stream_cursor(raw_conn: object, stmt: WireStmt, *, use_bin: bool) -> o
     from psycopg import AsyncConnection  # noqa: PLC0415
 
     assert isinstance(raw_conn, AsyncConnection)
-    if stmt.row_factory_builder is not None:
-        return raw_conn.cursor(
-            binary=use_bin, row_factory=_make_psycopg_row_factory(stmt.row_factory_builder)
-        )
-    return raw_conn.cursor(binary=use_bin)
+    if stmt.row_factory_builder is None:
+        return raw_conn.cursor(binary=use_bin)
+    builder = stmt.row_factory_builder
+
+    def _checked_builder(cols: tuple[ColumnDesc, ...]) -> Callable[[Sequence[object]], object]:
+        validate_str_result_cols(cols, stmt.str_cols)
+        return builder(cols)
+
+    return raw_conn.cursor(binary=use_bin, row_factory=_make_psycopg_row_factory(_checked_builder))
+
+
+def _first_stream_cols(cur: object, stmt: WireStmt) -> tuple[ColumnDesc, ...]:
+    from psycopg import AsyncCursor  # noqa: PLC0415
+
+    assert isinstance(cur, AsyncCursor)
+    cols = _extract_columns(cur)
+    if not stmt.raw_json and stmt.str_cols:
+        validate_str_result_cols(cols, stmt.str_cols)
+    return cols
 
 
 async def _iter_cursor_chunks(
@@ -129,7 +141,7 @@ async def _iter_cursor_chunks(
     async with aclosing(row_stream):
         try:
             async for row in row_stream:
-                cols = cols or _extract_columns(cur)
+                cols = cols or _first_stream_cols(cur, stmt)
                 batch.append(row)
                 if len(batch) >= batch_size:
                     yield cols, batch
@@ -144,10 +156,7 @@ async def _iter_cursor_chunks(
 
 
 async def _cleanup_early_stream_exit(
-    conn: PgConnection,
-    suf: list[WireStmt],
-    *,
-    keep_conn_alive: bool,
+    conn: PgConnection, suf: list[WireStmt], *, keep_conn_alive: bool
 ) -> None:
     if not keep_conn_alive:
         conn.poisoned = True
@@ -174,14 +183,16 @@ async def stream_query_batches(
     from psycopg import Error as PsyError  # noqa: PLC0415
 
     pre, suf = prefix_stmts or [], suffix_stmts or []
-    t0 = time.perf_counter_ns()
-    sync_count = 2 if pre else 1
-    total_rows = 0
+    t0, sync_count, total_rows = time.perf_counter_ns(), (2 if pre else 1), 0
     err_holder: list[PgWireError] = []
     pre_infos = await _exec_stream_prefix(conn, pre)
+    if (ext_names := conn._batch_ext_names([stmt])) is not None:
+        await conn.ensure_ext_types(ext_names)
 
     use_bin = stmt.result_binary and (0 not in stmt.result_formats)
-    norm_p = normalize_params(stmt.params, stmt.param_oids)
+    norm_p = normalize_params(
+        stmt.params, stmt.param_oids, param_types=stmt.param_types, ext_types=conn._ext_types
+    )
     cur_cm = _open_stream_cursor(conn._conn, stmt, use_bin=use_bin)
     assert isinstance(cur_cm, AsyncCursor)
     conn._dirty_stream_mode = True
@@ -206,13 +217,7 @@ async def stream_query_batches(
         if suf:
             await conn.execute_batch(suf)
     except PsyError as exc:
-        _handle_stream_psy_error(
-            conn,
-            stmt,
-            exc,
-            stmt_index=len(pre),
-            err_holder=err_holder,
-        )
+        _handle_stream_psy_error(conn, stmt, exc, stmt_index=len(pre), err_holder=err_holder)
     except GeneratorExit:
         await _cleanup_early_stream_exit(conn, suf, keep_conn_alive=keep_conn_alive)
         raise

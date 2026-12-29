@@ -226,9 +226,8 @@ class TableOpsDdlMixin:
         *,
         is_pk: bool = False,
     ) -> Self:
-        if is_pk:
-            return cls.add_primary_key(schema, table, name, columns, without_overlaps=True)
-        return cls.add_unique(schema, table, name, columns, without_overlaps=True)
+        fn = cls.add_primary_key if is_pk else cls.add_unique
+        return fn(schema, table, name, columns, without_overlaps=True)
 
     @classmethod
     def drop_constraint(

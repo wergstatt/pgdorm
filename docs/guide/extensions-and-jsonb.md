@@ -176,6 +176,67 @@ async def convert_metric_hypertable(tx: pgd.Transaction) -> None:
 
 Run `convert_metric_hypertable` inside a `pgdm.RunPython` migration step (or right after `pgdm.sync_schema(pool, [TsSensor, TsMetric])`). When rows are inserted into `ts.ts_metric`, TimescaleDB creates child chunk tables in `_timescaledb_internal` and copies the parent foreign keys onto them; `pgdorm.migrate` automatically excludes child tables registered in `pg_inherits` from closed-world cross-boundary FK checks while continuing to check the parent hypertable and any standalone unmanaged tables.
 
+### Complete `pgvector` Example (`TypeDecorator`, HNSW Index & Cosine Search)
+
+Combine `pgd.Extension("vector")`, a `pgd.types.TypeDecorator` converting Python `list[float]` embeddings to `vector(N)` text literals, `pgd.types.CustomType(..., extension=...)` for automatic extension discovery, `pgd.IndexAccessMethod("hnsw")`, and `pgd.InfixOp("<=>", returns=float)` for typed nearest-neighbor queries:
+
+<!-- dorm:test-code tests/test_support/ext_fixtures.py#pgvector_complete title="Complete pgvector model, HNSW index & cosine KNN search" -->
+```python title="Complete pgvector model, HNSW index & cosine KNN search"
+VECTOR_EXT = pgd.Extension("vector")
+HNSW_AM = pgd.IndexAccessMethod("hnsw", extension=VECTOR_EXT)
+COSINE_DIST = pgd.InfixOp("<=>", returns=float, extension=VECTOR_EXT)
+
+
+class Vector3(pgd.types.TypeDecorator[list[float], str]):
+    impl = "vector(3)"
+
+    def process_bind_param(self, value: list[float]) -> str:
+        if len(value) != 3:
+            raise ValueError(f"Expected 3-dimensional vector, got {len(value)}")
+        return "[" + ",".join(str(float(v)) for v in value) + "]"
+
+    def process_result_value(self, value: str) -> list[float]:
+        return [float(part) for part in value.strip("[]").split(",")]
+
+
+type Embedding3 = Annotated[
+    list[float],
+    Vector3(),
+    pgd.types.CustomType("vector(3)", extension=VECTOR_EXT),
+]
+
+
+class KnowledgeChunk(pgd.Table, schema="vec"):
+    knowledge_chunk_id: pgd.Col[int] = pgd.pk()
+    title: pgd.Col[str]
+    embedding: pgd.Col[Embedding3]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
+        return (
+            pgd.Index(
+                pgd.Index.col(cls.embedding, opclass="vector_cosine_ops"),
+                using=HNSW_AM,
+                with_={"m": 16, "ef_construction": 64},
+            ),
+        )
+
+
+async def nearest_chunks(
+    pool: pgd.Pool, query_vec: list[float], *, top_k: int = 3
+) -> list[tuple[str, float]]:
+    dist = KnowledgeChunk.embedding.op(COSINE_DIST, query_vec).alias("distance")
+    return await pool.all(
+        pgd.select(KnowledgeChunk)
+        .columns(KnowledgeChunk.title, dist)
+        .order_by(dist.asc())
+        .limit(top_k)
+    )
+```
+<!-- /dorm:test-code -->
+
+Call `await pool.create_all(KnowledgeChunk)` (which runs `CREATE EXTENSION IF NOT EXISTS vector`, creates `vec.knowledge_chunk`, and builds the HNSW index), insert rows with `await pool.insert_many([...])`, and query nearest neighbors with `await nearest_chunks(pool, [0.9, 0.1, 0.0], top_k=3)`. Extension types (`ltree`, `citext`, PostGIS `geometry`, `vector`) are discovered lazily from `pg_catalog.pg_type` once per pool (including `oid`, `typarray`, and `typdelim` for non-comma array delimiters like PostGIS `:`), and extension-schema types declared via `pgd.Extension(..., schema="ext")` are automatically schema-qualified in DDL and casts.
+
 ---
 
 ## 3. Temporal `PERIOD` Foreign Keys & `EXCLUDE` Constraints

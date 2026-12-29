@@ -202,6 +202,8 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
         params = ()
         param_types = ()
         param_oids = ()
+        custom_types = ()
+        str_result_cols = ()
         result_formats = (1, 1)
         op_tag = None
         shape_hash = 1

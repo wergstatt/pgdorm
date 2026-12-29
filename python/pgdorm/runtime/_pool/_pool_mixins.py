@@ -60,6 +60,11 @@ from pgdorm.runtime._primitives import (
     translate_wire_error,
 )
 
+type _Ch[P] = Channel[P]
+type _TxOpt = TxOptions | None
+type _OptRole = Role | None
+type _OptRetry = RetryPolicy | None
+
 
 class _PoolReadMixin(_ReadExecutor):
     """Pool-backed read execution substrate shared by ReadPool, Scoped*, Pool, and DualPool."""
@@ -290,50 +295,33 @@ class _PoolInspectListenMixin(_PoolReadMixin):
 
     @overload
     def listen[P1](
-        self, channel: Channel[P1], /, *, auto_reconnect: bool = False
+        self, channel: _Ch[P1], /, *, auto_reconnect: bool = False
     ) -> _ListenContext[P1]: ...
-
     @overload
     def listen[P1, P2](
-        self, ch1: Channel[P1], ch2: Channel[P2], /, *, auto_reconnect: bool = False
+        self, ch1: _Ch[P1], ch2: _Ch[P2], /, *, auto_reconnect: bool = False
     ) -> _ListenContext[P1 | P2]: ...
-
     @overload
     def listen[P1, P2, P3](
-        self,
-        ch1: Channel[P1],
-        ch2: Channel[P2],
-        ch3: Channel[P3],
-        /,
-        *,
-        auto_reconnect: bool = False,
+        self, ch1: _Ch[P1], ch2: _Ch[P2], ch3: _Ch[P3], /, *, auto_reconnect: bool = False
     ) -> _ListenContext[P1 | P2 | P3]: ...
-
     @overload
     def listen[P1, P2, P3, P4](
         self,
-        ch1: Channel[P1],
-        ch2: Channel[P2],
-        ch3: Channel[P3],
-        ch4: Channel[P4],
+        ch1: _Ch[P1],
+        ch2: _Ch[P2],
+        ch3: _Ch[P3],
+        ch4: _Ch[P4],
         /,
         *,
         auto_reconnect: bool = False,
     ) -> _ListenContext[P1 | P2 | P3 | P4]: ...
-
     @overload
     def listen[P](
-        self,
-        channel: Channel[P],
-        *extra_channels: Channel[P],
-        auto_reconnect: bool = False,
+        self, channel: _Ch[P], *extra_channels: _Ch[P], auto_reconnect: bool = False
     ) -> _ListenContext[P]: ...
-
     def listen[P](
-        self,
-        channel: Channel[P],
-        *extra_channels: Channel[P],
-        auto_reconnect: bool = False,
+        self, channel: _Ch[P], *extra_channels: _Ch[P], auto_reconnect: bool = False
     ) -> _ListenContext[P]:
         return self._listen_impl(channel, extra_channels, auto_reconnect=auto_reconnect)
 
@@ -344,11 +332,7 @@ class _PoolTxMixin(_PoolWriteMixin):
     __slots__ = ()
 
     def _open_tx(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: bool | None = None,
-        role: Role | None = None,
+        self, options: _TxOpt = None, *, read_only: bool | None = None, role: _OptRole = None
     ) -> _TxContext[ReadTransaction] | _TxContext[Transaction]:
         resolved = resolve_tx_options(options, read_only=read_only, role=role)
         return _TxContext(
@@ -361,28 +345,18 @@ class _PoolTxMixin(_PoolWriteMixin):
 
     @overload
     def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: Literal[True],
-        role: Role | None = None,
+        self, options: _TxOpt = None, *, read_only: Literal[True], role: _OptRole = None
     ) -> _TxContext[ReadTransaction]: ...
-
     @overload
     def transaction(
         self,
-        options: TxOptions | None = None,
+        options: _TxOpt = None,
         *,
         read_only: Literal[False] | None = None,
-        role: Role | None = None,
+        role: _OptRole = None,
     ) -> _TxContext[Transaction]: ...
-
     def transaction(
-        self,
-        options: TxOptions | None = None,
-        *,
-        read_only: bool | None = None,
-        role: Role | None = None,
+        self, options: _TxOpt = None, *, read_only: bool | None = None, role: _OptRole = None
     ) -> _TxContext[ReadTransaction] | _TxContext[Transaction]:
         return self._open_tx(options, read_only=read_only, role=role)
 
@@ -391,36 +365,32 @@ class _PoolTxMixin(_PoolWriteMixin):
         self,
         fn: Callable[[ReadTransaction], Awaitable[R]],
         *,
-        retry: RetryPolicy | None = None,
-        options: TxOptions | None = None,
+        retry: _OptRetry = None,
+        options: _TxOpt = None,
         read_only: Literal[True],
-        role: Role | None = None,
+        role: _OptRole = None,
     ) -> R: ...
-
     @overload
     async def retry_transaction[R](
         self,
         fn: Callable[[Transaction], Awaitable[R]],
         *,
-        retry: RetryPolicy | None = None,
-        options: TxOptions | None = None,
+        retry: _OptRetry = None,
+        options: _TxOpt = None,
         read_only: Literal[False] | None = None,
-        role: Role | None = None,
+        role: _OptRole = None,
     ) -> R: ...
-
     async def retry_transaction[R](
         self,
         fn: Callable[..., Awaitable[R]],
         *,
-        retry: RetryPolicy | None = None,
-        options: TxOptions | None = None,
+        retry: _OptRetry = None,
+        options: _TxOpt = None,
         read_only: bool | None = None,
-        role: Role | None = None,
+        role: _OptRole = None,
     ) -> R:
         return await run_retry_transaction(
-            lambda: self._open_tx(options, read_only=read_only, role=role),
-            fn,
-            retry=retry,
+            lambda: self._open_tx(options, read_only=read_only, role=role), fn, retry=retry
         )
 
 

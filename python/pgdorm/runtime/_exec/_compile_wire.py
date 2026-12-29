@@ -244,6 +244,9 @@ def compiled_to_wire(
         sql=compiled.sql,
         params=tuple(params_in),
         param_oids=resolve_param_oids(len(params_in), compiled.param_oids, compiled.param_types),
+        param_types=compiled.param_types,
+        custom_types=compiled.custom_types,
+        str_cols=() if compiled.is_server_json else compiled.str_result_cols,
         result_binary=True,
         result_formats=raw_rf,
         op_tag=None if silent else compiled.op_tag,
@@ -304,12 +307,16 @@ def ddl_to_wire(ddl: CompiledDdl, *, silent: bool = False) -> WireStmt:
 
 
 def is_stale_plan_error(exc: BaseException) -> bool:
-    """Return True if `exc` carries PostgreSQL stale-plan SQLSTATE 0A000 or 26000."""
+    """Return True if `exc` carries PostgreSQL stale-plan/type-cache SQLSTATE."""
     if isinstance(exc, PgWireError):
-        return exc.fields.sqlstate in STALE_PLAN_SQLSTATES
-    if isinstance(exc, PostgresError):
-        return exc.sqlstate in STALE_PLAN_SQLSTATES
-    return False
+        ss, msg = exc.fields.sqlstate, exc.fields.message
+    elif isinstance(exc, PostgresError):
+        ss, msg = exc.sqlstate, str(exc)
+    else:
+        return False
+    return ss in STALE_PLAN_SQLSTATES or (
+        ss == "XX000" and "cache lookup failed for type" in msg.lower()
+    )
 
 
 async def run_with_stale_retry[T](

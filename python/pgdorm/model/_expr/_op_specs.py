@@ -72,13 +72,16 @@ _BOOL_RECEIVERS: frozenset[str] = frozenset({"bool", "boolean"})
 _TSVECTOR_RECEIVERS: frozenset[str] = frozenset({"tsvector", "custom:tsvector"})
 
 
+def _strip_custom_schema(pg_type: str) -> str:
+    norm = pg_type.removeprefix("custom:").lower()
+    return norm.rsplit(".", 1)[1].strip('"') if "." in norm else norm
+
+
 def is_string_pg_type(pg_type: str | None) -> bool:
     """Return True if `pg_type` denotes a PostgreSQL string/text column type."""
     if pg_type is None or pg_type.endswith("[]"):
         return False
-    if pg_type in _STR_RECEIVERS:
-        return True
-    norm = pg_type.removeprefix("custom:").lower()
+    norm = _strip_custom_schema(pg_type)
     return norm in _STR_RECEIVERS or norm.startswith(_STR_PREFIXES)
 
 
@@ -95,7 +98,11 @@ def _matches_receiver_kind(pg_type: str, kinds: frozenset[str]) -> bool:
 def check_receiver(expr: _HasExprMeta, spec: OpSpec) -> None:
     """Validate `expr._pg_type` against `spec` at expression-build time (skips when `None`)."""
     pg_type = expr._pg_type
-    if pg_type is None or pg_type in spec.receivers:
+    if (
+        pg_type is None
+        or pg_type in spec.receivers
+        or _strip_custom_schema(pg_type) in spec.receivers
+    ):
         return
     if spec.receiver_kinds and _matches_receiver_kind(pg_type, spec.receiver_kinds):
         return

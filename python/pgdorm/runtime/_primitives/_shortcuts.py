@@ -429,43 +429,28 @@ def build_delete_stmt(
     return stmt.tag(tag) if tag is not None else stmt
 
 
-def build_versioned_update_stmt[T: Table](
-    instance: T,
-    patch: Patch[T],
-    *,
-    into: object = None,
-    tag: str | None = None,
-) -> tuple[Returning[object], object]:
+def _versioned_preds[T: Table](instance: T, verb: str) -> tuple[type[T], BoolPredicate, int]:
     tbl = type(instance)
     if not tbl.__pg_meta__.optimistic_lock:
         raise SchemaLintError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
     cur_ver = instance._pg_xmin
-    if cur_ver is None:
-        raise OptimisticLockError(
-            f"Cannot call update_versioned() on {tbl.__name__} without a hydrated xmin"
-        )
-    preds = [*_pk_predicates_for_instance(instance, "update_versioned"), xmin(tbl) == cur_ver]
-    pred = preds[0] if len(preds) == 1 else and_(*preds)
+    if not isinstance(cur_ver, int):
+        raise OptimisticLockError(f"Cannot call {verb}() on {tbl.__name__} without a hydrated xmin")
+    preds = [*_pk_predicates_for_instance(instance, verb), xmin(tbl) == cur_ver]
+    return tbl, (preds[0] if len(preds) == 1 else and_(*preds)), cur_ver
+
+
+def build_versioned_update_stmt[T: Table](
+    instance: T, patch: Patch[T], *, into: object = None, tag: str | None = None
+) -> tuple[Returning[object], object]:
+    tbl, pred, cur_ver = _versioned_preds(instance, "update_versioned")
     ret = _apply_returning(update(tbl).patch(patch).where(pred), tbl, into)
     return (ret.tag(tag) if tag is not None else ret), cur_ver
 
 
 def build_versioned_delete_stmt[T: Table](
-    instance: T,
-    *,
-    tag: str | None = None,
+    instance: T, *, tag: str | None = None
 ) -> tuple[Delete[T], object]:
-    tbl = type(instance)
-    if not tbl.__pg_meta__.optimistic_lock:
-        raise SchemaLintError(f"Table {tbl.__name__} does not declare optimistic_lock=True")
-    cur_ver = instance._pg_xmin
-    if cur_ver is None:
-        raise OptimisticLockError(
-            f"Cannot call delete_versioned() on {tbl.__name__} without a hydrated xmin"
-        )
-    preds = [*_pk_predicates_for_instance(instance, "delete_versioned"), xmin(tbl) == cur_ver]
-    pred = preds[0] if len(preds) == 1 else and_(*preds)
+    tbl, pred, cur_ver = _versioned_preds(instance, "delete_versioned")
     stmt: Delete[T] = delete(tbl).where(pred)
-    if tag is not None:
-        stmt = stmt.tag(tag)
-    return stmt, cur_ver
+    return (stmt.tag(tag) if tag is not None else stmt), cur_ver

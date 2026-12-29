@@ -306,23 +306,31 @@ def _apply_modifiers(
     return pg_type, max_length
 
 
+def _resolve_decorator_impl(knobs: _MetaKnobs) -> str:
+    assert knobs.decorator is not None
+    impl = knobs.decorator.impl
+    if is_forbidden_json_pg_type(impl):
+        raise SchemaLintError(
+            "JSON/JSONB table columns are forbidden in TypeDecorator; "
+            "use typed `Col[MyModel] = pg.jsonb()` or normalized child tables."
+        )
+    ext = knobs.custom.extension if knobs.custom is not None else None
+    if ext is not None and ext.schema not in (None, "public") and "." not in impl.split("(", 1)[0]:
+        impl = f"{ext.schema}.{impl}"
+    try:
+        PgType.parse(impl)
+    except (TypeError, ValueError) as exc:
+        raise SchemaLintError(
+            f"Invalid TypeDecorator.impl PostgreSQL type {impl!r}: {exc}"
+        ) from exc
+    return impl
+
+
 def _pick_scalar_pg_type(
     base: object, ann: object, enum_cls: type[Enum] | None, knobs: _MetaKnobs
 ) -> str:
     if knobs.decorator is not None:
-        impl = knobs.decorator.impl
-        if is_forbidden_json_pg_type(impl):
-            raise SchemaLintError(
-                "JSON/JSONB table columns are forbidden in TypeDecorator; "
-                "use typed `Col[MyModel] = pg.jsonb()` or normalized child tables."
-            )
-        try:
-            PgType.parse(impl)
-        except (TypeError, ValueError) as exc:
-            raise SchemaLintError(
-                f"Invalid TypeDecorator.impl PostgreSQL type {impl!r}: {exc}"
-            ) from exc
-        return impl
+        return _resolve_decorator_impl(knobs)
     if knobs.custom is not None:
         return f"custom:{knobs.custom.pg_type}"
     if knobs.marker is not None:

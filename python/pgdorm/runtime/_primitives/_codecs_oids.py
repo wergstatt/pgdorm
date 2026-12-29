@@ -6,6 +6,7 @@ from functools import lru_cache
 from pgdorm._compat import frozendict
 
 STALE_PLAN_SQLSTATES: frozenset[str] = frozenset({"0A000", "26000"})
+STALE_TYPE_SQLSTATES: frozenset[str] = frozenset({"0A000", "26000", "42704", "XX000"})
 
 OID_BOOL = 16
 OID_BYTEA = 17
@@ -252,57 +253,11 @@ TYPE_NAME_TO_OID: frozendict[str, int] = frozendict(
     }
 )
 
-BINARY_CAPABLE_OIDS: frozenset[int] = frozenset(
-    {
-        OID_BOOL,
-        OID_BYTEA,
-        OID_CHAR,
-        OID_NAME,
-        OID_INT2,
-        OID_INT4,
-        OID_INT8,
-        OID_OID,
-        OID_TID,
-        OID_XID,
-        OID_XID8,
-        OID_OID8,
-        OID_FLOAT4,
-        OID_FLOAT8,
-        OID_TEXT,
-        OID_VARCHAR,
-        OID_BPCHAR,
-        OID_NUMERIC,
-        OID_DATE,
-        OID_TIME,
-        OID_TIMESTAMP,
-        OID_TIMESTAMPTZ,
-        OID_INTERVAL,
-        OID_UUID,
-        OID_JSON,
-        OID_JSONB,
-        OID_INET,
-        OID_CIDR,
-        OID_MACADDR,
-        OID_MACADDR8,
-        OID_POINT,
-        OID_BOX,
-        OID_PG_LSN,
-        OID_TSVECTOR,
-        OID_INT4RANGE,
-        OID_INT8RANGE,
-        OID_NUMRANGE,
-        OID_TSRANGE,
-        OID_TSTZRANGE,
-        OID_DATERANGE,
-        OID_INT4MULTIRANGE,
-        OID_INT8MULTIRANGE,
-        OID_NUMMULTIRANGE,
-        OID_TSMULTIRANGE,
-        OID_TSTZMULTIRANGE,
-        OID_DATEMULTIRANGE,
-        OID_RECORD,
-        *ARRAY_TO_ELEM_OID,
-    }
+_NON_BINARY_OIDS: frozenset[int] = frozenset(
+    {OID_TSQUERY, OID_REGCONFIG, OID_JSONPATH, OID_TSQUERY_ARRAY}
+)
+BINARY_CAPABLE_OIDS: frozenset[int] = (
+    frozenset({*TYPE_NAME_TO_OID.values(), OID_RECORD, *ARRAY_TO_ELEM_OID}) - _NON_BINARY_OIDS
 )
 
 

@@ -10,6 +10,7 @@ from pgdorm.model import (
     Table,
     TypeTable,
     order_tables_for_ddl,
+    quote_ident,
     required_extension_specs,
     validate_schema_set,
 )
@@ -149,6 +150,26 @@ async def _exec_tx_batch(engine: PoolEngine, wires: Sequence[WireStmt]) -> None:
             engine.release(conn)
 
 
+def _ext_search_path_wire(all_exts: Sequence[Extension]) -> list[WireStmt]:
+    extra = list(dict.fromkeys(e.schema for e in all_exts if e.schema not in (None, "public")))
+    if not extra:
+        return []
+    suffix = ", ".join(quote_ident(s) for s in extra)
+    return [
+        WireStmt(
+            sql=(
+                "SELECT set_config('search_path', "
+                "concat_ws(', ', nullif(current_setting('search_path'), ''), $1), true)"
+            ),
+            params=(suffix,),
+            param_oids=(25,),
+            result_binary=True,
+            cacheable=False,
+            silent=True,
+        )
+    ]
+
+
 async def execute_create_all(
     engine: PoolEngine,
     targets: Sequence[object],
@@ -168,6 +189,7 @@ async def execute_create_all(
     all_exts = merge_extension_specs(explicit_exts, required_extension_specs(ordered))
     has_rbac = needs_rbac_bootstrap(ordered, roles)
     ddls = _collect_create_all_ddls(ordered, all_exts, strip_rls=has_rbac)
+    sp_wires = _ext_search_path_wire(all_exts)
 
     seed_wires = [
         w
@@ -178,32 +200,37 @@ async def execute_create_all(
 
     if not has_rbac:
         try:
-            await _exec_tx_batch(engine, [*(ddl_to_wire(d) for d in ddls), *seed_wires])
+            await _exec_tx_batch(engine, [*sp_wires, *(ddl_to_wire(d) for d in ddls), *seed_wires])
         except PostgresError as exc:
             _raise_gist_hint_if_applicable(exc)
             raise
-        return [d.sql for d in ddls]
-
-    validate_policy_roles(ordered, roles)
-    cu = await _fetch_current_user(engine)
-    plan = plan_rbac_bootstrap_ddls(ordered, roles, current_user=cu)
-    created_roles = await ensure_roles_exist(engine, plan.role_ddls)
-    main_wires = [
-        *(ddl_to_wire(d) for d in ddls),
-        *seed_wires,
-        *(ddl_to_wire(d) for d in plan.grant_and_rls_ddls),
-    ]
-    await _exec_tx_batch(engine, main_wires)
-    created_policies: list[str] = []
-    for pol_ddl in plan.policy_ddls:
-        if await _exec_ddl_if_absent(engine, pol_ddl):
-            created_policies.append(pol_ddl.sql)
-    return [
-        *created_roles,
-        *(d.sql for d in ddls),
-        *(d.sql for d in plan.grant_and_rls_ddls),
-        *created_policies,
-    ]
+        out_sqls = [d.sql for d in ddls]
+    else:
+        validate_policy_roles(ordered, roles)
+        cu = await _fetch_current_user(engine)
+        plan = plan_rbac_bootstrap_ddls(ordered, roles, current_user=cu)
+        created_roles = await ensure_roles_exist(engine, plan.role_ddls)
+        main_wires = [
+            *sp_wires,
+            *(ddl_to_wire(d) for d in ddls),
+            *seed_wires,
+            *(ddl_to_wire(d) for d in plan.grant_and_rls_ddls),
+        ]
+        await _exec_tx_batch(engine, main_wires)
+        created_policies = [
+            pol_ddl.sql
+            for pol_ddl in plan.policy_ddls
+            if await _exec_ddl_if_absent(engine, pol_ddl)
+        ]
+        out_sqls = [
+            *created_roles,
+            *(d.sql for d in ddls),
+            *(d.sql for d in plan.grant_and_rls_ddls),
+            *created_policies,
+        ]
+    if all_exts:
+        engine._ext_types.invalidate()
+    return out_sqls
 
 
 async def execute_drop_all(

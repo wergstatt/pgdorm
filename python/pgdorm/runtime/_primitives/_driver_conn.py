@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import struct
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
@@ -16,6 +15,12 @@ from pgdorm.runtime._primitives._errors import (
     pg_error_from_fields,
     translate_wire_error,
 )
+from pgdorm.runtime._primitives._ext_types import (
+    ExtensionTypeRegistry,
+    ensure_conn_ext_types,
+    sync_unknown_result_oids,
+    validate_str_result_cols,
+)
 from pgdorm.runtime._primitives._pg_codecs import (
     normalize_params,
     prepare_copy_columns,
@@ -23,8 +28,8 @@ from pgdorm.runtime._primitives._pg_codecs import (
 )
 from pgdorm.runtime._primitives._pg_dumpers import register_pgdorm_dumpers
 from pgdorm.runtime._primitives._pg_loaders import (
-    format_pg_date_days_iso,
-    format_pg_time_us_iso,
+    _extract_client_json_rows,
+    _extract_raw_json_rows,
     register_pgdorm_loaders,
 )
 from pgdorm.runtime._primitives._wire_types import (
@@ -43,8 +48,6 @@ from pgdorm.runtime._primitives._wire_types import (
     pg_error_fields_from_diagnostic,
 )
 
-_I32 = struct.Struct("!i")
-_I64 = struct.Struct("!q")
 _MIN_PG_VERSION_NUM = 180_000
 _CLIENT_JSON_SPECIAL_OIDS = frozenset(
     {oids.OID_DATE, oids.OID_TIME, oids.OID_TID, oids.OID_TID_ARRAY}
@@ -59,6 +62,7 @@ class PgConnOptions:
     prepare_threshold: int = 1
     stmt_cache_capacity: int = 256
     startup_timeout_options: str | None = None
+    ext_types: ExtensionTypeRegistry | None = None
 
 
 class _PrepMapProto(Protocol):
@@ -253,74 +257,6 @@ def _extract_columns(cur: _DescCursorProto) -> tuple[ColumnDesc, ...]:
     )
 
 
-def _extract_raw_json_rows(cur: _DescCursorProto, cols: tuple[ColumnDesc, ...]) -> list[object]:
-    pgres = cur.pgresult
-    if pgres is None or pgres.ntuples == 0:
-        return []
-    get_val = pgres.get_value
-    is_bin_jsonb = bool(cols and cols[0].type_oid == oids.OID_JSONB and cols[0].format_code == 1)
-    return [
-        None if (raw := get_val(r, 0)) is None else bytes(raw[1:] if is_bin_jsonb else raw)
-        for r in range(pgres.ntuples)
-    ]
-
-
-def _format_tid_val(val: object) -> object:
-    if isinstance(val, tuple) and len(val) == 2:
-        return f"({val[0]},{val[1]})"
-    return val  # pragma: no cover  # non-(block,offset) tid unreachable from psycopg tid loader
-
-
-def _format_tid_arr(val: object) -> object:
-    if isinstance(val, list):
-        return [_format_tid_val(x) for x in val]
-    return val  # pragma: no cover  # non-list tid[] unreachable from psycopg tid[] loader
-
-
-class _LoaderProto(Protocol):
-    def load(self, data: bytes) -> object: ...
-
-
-def _decode_client_json_cell(raw: bytes | None, col: ColumnDesc, loader: _LoaderProto) -> object:
-    if raw is None:
-        return None
-    if col.format_code == 1 and col.type_oid == oids.OID_DATE:
-        return format_pg_date_days_iso(_I32.unpack_from(raw, 0)[0])
-    if col.format_code == 1 and col.type_oid == oids.OID_TIME:
-        return format_pg_time_us_iso(_I64.unpack_from(raw, 0)[0])
-    val = loader.load(raw)
-    if col.type_oid == oids.OID_TID:
-        return _format_tid_val(val)
-    if col.type_oid == oids.OID_TID_ARRAY:
-        return _format_tid_arr(val)
-    return val
-
-
-def _extract_client_json_rows(
-    cur: _DescCursorProto,
-    cols: tuple[ColumnDesc, ...],
-    conn_adapters: object,
-) -> list[object]:
-    from psycopg import pq  # noqa: PLC0415 — lazy driver import
-    from psycopg.adapt import AdaptersMap, Transformer  # noqa: PLC0415
-
-    pgres = cur.pgresult
-    if pgres is None or pgres.ntuples == 0:
-        return []
-    get_val = pgres.get_value
-    assert isinstance(conn_adapters, AdaptersMap)
-    tx = Transformer(conn_adapters)
-    bin_fmt, txt_fmt = pq.Format.BINARY, pq.Format.TEXT
-    loaders = [tx.get_loader(c.type_oid, bin_fmt if c.format_code == 1 else txt_fmt) for c in cols]
-    return [
-        {
-            col.name: _decode_client_json_cell(get_val(r, i), col, loaders[i])
-            for i, col in enumerate(cols)
-        }
-        for r in range(pgres.ntuples)
-    ]
-
-
 def _make_psycopg_row_factory(
     builder: RowFactoryBuilder,
 ) -> Callable[[_DescCursorProto], Callable[[Sequence[object]], object]]:
@@ -428,6 +364,8 @@ class PgConnection:
         "_conn",
         "_created_at",
         "_dirty_stream_mode",
+        "_ext_types",
+        "_ext_types_ver",
         "_in_flight",
         "_last_used_at",
         "_notify_buf",
@@ -447,11 +385,16 @@ class PgConnection:
         *,
         prep_mgr: _PrepManagerProto,
         prepared_statements: bool = True,
+        ext_types: ExtensionTypeRegistry | None = None,
     ) -> None:
         self._conn = conn
         self.handshake = handshake
         self._prep_mgr = prep_mgr
         self._prepared_enabled = prepared_statements
+        self._ext_types = ext_types
+        self._ext_types_ver = (
+            ext_types.sync_adapters(conn.adapters, 0) if ext_types is not None else 0
+        )
         self._bypass_sqls: set[str] = set()
         self._notify_buf: deque[RawNotification] = deque()
         self._created_at = self._last_used_at = time.monotonic()
@@ -514,7 +457,11 @@ class PgConnection:
             channel_binding=cb,
         )
         return cls(
-            raw_conn, handshake, prep_mgr=prep_mgr, prepared_statements=options.prepared_statements
+            raw_conn,
+            handshake,
+            prep_mgr=prep_mgr,
+            prepared_statements=options.prepared_statements,
+            ext_types=options.ext_types,
         )
 
     @property
@@ -555,10 +502,34 @@ class PgConnection:
         self._prep_mgr._to_flush.clear()
 
     def _handle_batch_err_cache(self, sqlstate: str, err_sql: str | None) -> None:
-        if sqlstate in oids.STALE_PLAN_SQLSTATES:
+        if sqlstate in oids.STALE_TYPE_SQLSTATES and self._ext_types is not None:
+            self._ext_types.invalidate()
+        if sqlstate in oids.STALE_PLAN_SQLSTATES or sqlstate == "XX000":
             self.clear_prepared_cache()
-            if sqlstate == "0A000" and err_sql:
+            if sqlstate in ("0A000", "XX000") and err_sql:
                 self._bypass_sqls.add(err_sql)
+
+    def _batch_ext_names(self, stmts: list[WireStmt]) -> Sequence[str] | None:
+        if self._ext_types is None:
+            return None
+        names: Sequence[str] = (
+            stmts[0].custom_types if len(stmts) == 1 else [t for s in stmts for t in s.custom_types]
+        )
+        return names if (names or self._ext_types_ver != self._ext_types._version) else None
+
+    def _needs_oid_sync(self, stmt: WireStmt) -> bool:
+        return self._ext_types is not None and (not stmt.result_binary or 0 in stmt.result_formats)
+
+    async def ensure_ext_types(self, names: Sequence[str]) -> None:
+        assert self._ext_types is not None
+        self._ext_types_ver = await ensure_conn_ext_types(
+            self._conn,
+            self._conn.adapters,
+            self._ext_types,
+            names,
+            self._ext_types_ver,
+            can_query=self.tx_status != b"E",
+        )
 
     async def _collect_stmt_result(
         self, stmt: WireStmt, cur: _CursorProto, *, hit: bool
@@ -566,6 +537,8 @@ class PgConnection:
         cols = _extract_columns(cur)
         cmd_tag = cur.statusmessage or ""
         rows_affected = cur.rowcount if cur.rowcount >= 0 else parse_command_tag_rows(cmd_tag)
+        if not stmt.raw_json and stmt.str_cols:
+            validate_str_result_cols(cols, stmt.str_cols)
         if stmt.raw_json:
             rows = _extract_raw_json_rows(cur, cols)
         elif stmt.client_json and any(
@@ -573,6 +546,16 @@ class PgConnection:
         ):
             rows = _extract_client_json_rows(cur, cols, self._conn.adapters)
         elif cur.description is not None:
+            if self._needs_oid_sync(stmt):
+                self._ext_types_ver = await sync_unknown_result_oids(
+                    self._conn,
+                    self._conn.adapters,
+                    self._ext_types,
+                    cols,
+                    cur,
+                    self._ext_types_ver,
+                    can_query=self.tx_status != b"E",
+                )
             if stmt.row_factory_builder is not None:
                 cur.row_factory = _make_psycopg_row_factory(stmt.row_factory_builder)
             rows = await cur.fetchall()
@@ -677,12 +660,19 @@ class PgConnection:
         from psycopg import Error as PsyError  # noqa: PLC0415
 
         t0 = time.perf_counter_ns()
-        prepared_params = [normalize_params(s.params, s.param_oids) for s in stmts]
         cursors: list[_CursorProto] = []
         hits: list[bool] = []
         err_info: PgWireError | None = None
 
         async with self._wire_lock:
+            if (ext_names := self._batch_ext_names(stmts)) is not None:
+                await self.ensure_ext_types(ext_names)
+            prepared_params = [
+                normalize_params(
+                    s.params, s.param_oids, param_types=s.param_types, ext_types=self._ext_types
+                )
+                for s in stmts
+            ]
             self._in_flight = True
             try:
                 await self._send_pipeline_burst(stmts, prepared_params, cursors, hits)

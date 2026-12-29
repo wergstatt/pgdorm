@@ -52,6 +52,8 @@ class CompiledQuery:
     is_template: bool = False
     is_server_json: bool = False
     result_formats: list[int] = field(default_factory=list)
+    custom_types: tuple[str, ...] = ()
+    str_result_cols: tuple[int, ...] = ()
 
     def wrap_server_json(self, single: bool, *, include_secrets: bool = False) -> CompiledQuery:
         """Wrap a SELECT or RETURNING DML in 1-RTT PostgreSQL server-side JSON."""

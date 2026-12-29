@@ -661,7 +661,7 @@
       "pgdorm.runtime": 1,
       "pgdorm.runtime._exec": 23,
       "pgdorm.runtime._pool": 8,
-      "pgdorm.runtime._primitives": 23,
+      "pgdorm.runtime._primitives": 24,
       "pgdorm.runtime._sql_cov": 9,
       "pgdorm.testing": 18,
       "pgdorm.types": 1,

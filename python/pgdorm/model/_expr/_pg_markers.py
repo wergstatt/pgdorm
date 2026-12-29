@@ -47,16 +47,19 @@ type PgScalar = (
     | Interval
     | Point
     | Box
-    | IPv4Address
-    | IPv6Address
-    | IPv4Interface
-    | IPv6Interface
-    | IPv4Network
-    | IPv6Network
+    | InetScalar
     | Enum
     | None
 )
 type PgValue = PgScalar | Range[object] | Sequence[object] | Mapping[str, object]
+
+
+def _check_ext(extension: Extension | None, owner: str) -> Extension | None:
+    if extension is not None and not isinstance(extension, Extension):
+        raise TypeError(
+            f"{owner} extension= expects a pg.Extension or None, got {type(extension).__name__}"
+        )
+    return extension
 
 
 class Extension:
@@ -110,12 +113,7 @@ class IndexAccessMethod:
 
     def __init__(self, name: str, *, extension: Extension | None = None) -> None:
         self.name = validate_index_am(name)
-        if extension is not None and not isinstance(extension, Extension):
-            raise TypeError(
-                f"IndexAccessMethod extension= expects a pg.Extension or None, "
-                f"got {type(extension).__name__}"
-            )
-        self.extension = extension
+        self.extension = _check_ext(extension, "IndexAccessMethod")
 
     def __str__(self) -> str:
         return self.name
@@ -153,12 +151,8 @@ class InfixOp[R](InfixOpBase):
         self.symbol = validate_json_safe_operator(validate_pg_operator(symbol))
         if not isinstance(returns, type):
             raise TypeError(f"InfixOp returns= must be a Python type, got {returns!r}")
-        if extension is not None and not isinstance(extension, Extension):
-            raise TypeError(
-                f"InfixOp extension= expects a pg.Extension or None, got {type(extension).__name__}"
-            )
         self.returns = returns
-        self.extension = extension
+        self.extension = _check_ext(extension, "InfixOp")
 
 
 class CustomType:
@@ -169,13 +163,16 @@ class CustomType:
     extension: Extension | None
 
     def __init__(self, pg_type: str, *, extension: Extension | None = None) -> None:
-        self.pg_type = validate_custom_pg_type(pg_type)
-        if extension is not None and not isinstance(extension, Extension):
-            raise TypeError(
-                f"CustomType extension= expects a pg.Extension or None, "
-                f"got {type(extension).__name__}"
-            )
-        self.extension = extension
+        cleaned = validate_custom_pg_type(pg_type)
+        ext = _check_ext(extension, "CustomType")
+        if (
+            ext is not None
+            and ext.schema not in (None, "public")
+            and "." not in cleaned.split("(", 1)[0]
+        ):
+            cleaned = f"{ext.schema}.{cleaned}"
+        self.pg_type = cleaned
+        self.extension = ext
 
 
 class Collate:

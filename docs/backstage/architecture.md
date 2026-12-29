@@ -113,7 +113,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `runtime._pool` | 8 | `runtime._exec`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 1 | 0.88 |
 | `runtime._exec` | 23 | `runtime._sql_cov`, `runtime._primitives`, `query`, `query._internal`, `model`, `enums`, `_compat` | 2 | 0.78 |
 | `runtime._sql_cov` | 9 | `runtime._primitives`, `query`, `query._internal`, `model`, `enums` | 2 | 0.71 |
-| `runtime._primitives` | 23 | `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.56 |
+| `runtime._primitives` | 24 | `query`, `query._internal`, `model`, `enums`, `_compat` | 4 | 0.56 |
 | `query` | 1 | `query._compile`, `query._ast`, `query._clauses` | 12 | 0.20 |
 | `query._internal` | 1 | `query._compile`, `query._clauses` | 7 | 0.22 |
 | `query._compile` | 40 | `query._ast`, `query._clauses`, `model`, `enums`, `_compat` | 2 | 0.71 |

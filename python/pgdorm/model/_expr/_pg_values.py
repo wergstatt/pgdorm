@@ -33,11 +33,13 @@ _PG_OID_SQL: dict[str, tuple[str, int, int]] = {
     "name": ("NAME", 19, 1003),
     "int8": ("BIGINT", 20, 1016),
     "int2": ("SMALLINT", 21, 1005),
+    "int2vector": ("INT2VECTOR", 22, 1006),
     "int4": ("INTEGER", 23, 1007),
     "text": ("TEXT", 25, 1009),
     "oid": ("OID", 26, 1028),
     "tid": ("TID", 27, 1010),
     "xid": ("XID", 28, 1011),
+    "oidvector": ("OIDVECTOR", 30, 1013),
     "json": ("JSON", 114, 199),
     "point": ("point", 600, 1017),
     "box": ("box", 603, 1020),
@@ -94,22 +96,17 @@ _PG_ALIAS_TO_CANON: dict[str, str] = {
 }
 
 _VARCHAR_RE = re.compile(r"^(?:varchar|character varying)\((\d+)\)$")
-
 _NUMERIC_RE = re.compile(r"^(?:numeric|decimal)\((\d+)(?:,\s*(\d+))?\)$")
-
 _MALFORMED_BUILTIN_PREFIXES: tuple[str, ...] = (
     "varchar(",
     "character varying(",
     "numeric(",
     "decimal(",
 )
-
 _IDENT_PART = r'(?:[a-zA-Z_][a-zA-Z0-9_]*|"(?:[^"\x00]|"")+")'
-
 _CUSTOM_TYPE_RE = re.compile(
     rf"^{_IDENT_PART}(?:\.{_IDENT_PART})?(?:\([a-zA-Z0-9_,\s.\-]+\))?(?:\[\])*$"
 )
-
 _JSON_BASE_TYPES = frozenset({"json", "jsonb", "jsonpath"})
 
 
@@ -222,13 +219,8 @@ class PgType:
         return _parse_pg_type_cached(raw)
 
 
-_I32_MIN = -(2**31)
-
-_I32_MAX = 2**31 - 1
-
-_I64_MIN = -(2**63)
-
-_I64_MAX = 2**63 - 1
+_I32_MIN, _I32_MAX = -(2**31), 2**31 - 1
+_I64_MIN, _I64_MAX = -(2**63), 2**63 - 1
 
 
 def _check_int_range(val: object, name: str, lo: int, hi: int) -> int:

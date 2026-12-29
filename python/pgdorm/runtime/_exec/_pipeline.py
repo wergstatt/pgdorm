@@ -31,6 +31,8 @@ from pgdorm.runtime._primitives import (
 )
 
 _ = ReadPipeline  # re-exported from _pipeline.py
+type _Tag = str | None
+type _PH[T] = PipeHandle[T]
 
 
 class Pipeline(ReadPipeline):
@@ -38,58 +40,32 @@ class Pipeline(ReadPipeline):
 
     __slots__ = ()
 
-    def add[T](self, stmt: Executable[T]) -> PipeHandle[T]:
+    def add[T](self, stmt: Executable[T]) -> _PH[T]:
         compiled = compile_statement(stmt, search_path=self._search_path)
         return self._enqueue_for(stmt, compiled, PipeHandle[T]())
 
-    def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> PipeHandle[V]:
+    def scalar[V](self, stmt: Executable[tuple[V]] | Expr[V]) -> _PH[V]:
         q = select_expr(stmt) if isinstance(stmt, ExprBase) else stmt
         compiled = compile_statement(q, search_path=self._search_path)
         return self._enqueue_for(q, compiled, PipeHandle[V](unwrap_scalar=True))
 
     @overload
     def insert[T: Table](
-        self,
-        row: T | Create[T],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-
+        self, row: T | Create[T], *, into: None = None, tag: _Tag = None
+    ) -> _PH[T]: ...
     @overload
     def insert[T: Table, Out](
-        self,
-        row: T | Create[T],
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-
+        self, row: T | Create[T], *, into: type[Out], tag: _Tag = None
+    ) -> _PH[Out]: ...
     @overload
     def insert[T: Table](
-        self,
-        row: Sequence[T | Create[T]],
-        *,
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-
+        self, row: Sequence[T | Create[T]], *, into: None = None, tag: _Tag = None
+    ) -> _PH[T]: ...
     @overload
     def insert[T: Table, Out](
-        self,
-        row: Sequence[T | Create[T]],
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-
-    def insert(
-        self,
-        row: object,
-        *,
-        into: object = None,
-        tag: str | None = None,
-    ) -> PipeHandle[object]:
+        self, row: Sequence[T | Create[T]], *, into: type[Out], tag: _Tag = None
+    ) -> _PH[Out]: ...
+    def insert(self, row: object, *, into: object = None, tag: _Tag = None) -> _PH[object]:
         if is_insert_row_sequence(row):
             assert isinstance(row, Sequence)
             if not row:
@@ -97,8 +73,7 @@ class Pipeline(ReadPipeline):
                 empty._resolve([], 0)
                 return empty
             return self.add(build_insert_many_stmt(row, into=into, tag=tag))
-        stmt = build_insert_stmt(row, into=into, tag=tag)
-        return self.add(stmt)
+        return self.add(build_insert_stmt(row, into=into, tag=tag))
 
     @overload
     def update[T: Table](
@@ -108,9 +83,8 @@ class Pipeline(ReadPipeline):
         *,
         by: None = None,
         into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-
+        tag: _Tag = None,
+    ) -> _PH[T]: ...
     @overload
     def update[T: Table, Out](
         self,
@@ -119,31 +93,16 @@ class Pipeline(ReadPipeline):
         *,
         by: None = None,
         into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-
+        tag: _Tag = None,
+    ) -> _PH[Out]: ...
     @overload
     def update[T: Table, V](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: None = None,
-        tag: str | None = None,
-    ) -> PipeHandle[T]: ...
-
+        self, target: V, patch: Patch[T], *, by: BoundCol[T, V], into: None = None, tag: _Tag = None
+    ) -> _PH[T]: ...
     @overload
     def update[T: Table, V, Out](
-        self,
-        target: V,
-        patch: Patch[T],
-        *,
-        by: BoundCol[T, V],
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-
+        self, target: V, patch: Patch[T], *, by: BoundCol[T, V], into: type[Out], tag: _Tag = None
+    ) -> _PH[Out]: ...
     def update(
         self,
         target: object,
@@ -151,78 +110,40 @@ class Pipeline(ReadPipeline):
         *,
         by: object = None,
         into: object = None,
-        tag: str | None = None,
-    ) -> PipeHandle[object]:
+        tag: _Tag = None,
+    ) -> _PH[object]:
         stmt = build_update_stmt(target, patch, by=by, into=into, tag=tag)
-        conflict_msg = optimistic_lock_conflict_msg(target, action="updating")
         compiled = compile_statement(stmt, search_path=self._search_path)
-        return self._enqueue(stmt, compiled, optimistic_lock_msg=conflict_msg)
+        return self._enqueue(
+            stmt,
+            compiled,
+            optimistic_lock_msg=optimistic_lock_conflict_msg(target, action="updating"),
+        )
 
     @overload
     def delete(
-        self,
-        target: Table,
-        *,
-        into: None = None,
-        tag: str | None = None,
+        self, target: Table, *, into: None = None, tag: _Tag = None
     ) -> PipeHandle[object]: ...
-
     @overload
-    def delete[Out](
-        self,
-        target: Table,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-
+    def delete[Out](self, target: Table, *, into: type[Out], tag: _Tag = None) -> _PH[Out]: ...
     @overload
     def delete(
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: None = None,
-        tag: str | None = None,
+        self, target: type[Table], pk_value: PgKeyValue, *, into: None = None, tag: _Tag = None
     ) -> PipeHandle[object]: ...
-
     @overload
     def delete[Out](
-        self,
-        target: type[Table],
-        pk_value: PgKeyValue,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-
+        self, target: type[Table], pk_value: PgKeyValue, *, into: type[Out], tag: _Tag = None
+    ) -> _PH[Out]: ...
     @overload
     def delete[T: Table, V](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: None = None,
-        tag: str | None = None,
+        self, target: BoundCol[T, V], pk_value: V, *, into: None = None, tag: _Tag = None
     ) -> PipeHandle[object]: ...
-
     @overload
     def delete[T: Table, V, Out](
-        self,
-        target: BoundCol[T, V],
-        pk_value: V,
-        *,
-        into: type[Out],
-        tag: str | None = None,
-    ) -> PipeHandle[Out]: ...
-
+        self, target: BoundCol[T, V], pk_value: V, *, into: type[Out], tag: _Tag = None
+    ) -> _PH[Out]: ...
     def delete(
-        self,
-        target: object,
-        pk_value: object = _MISSING,
-        *,
-        into: object = None,
-        tag: str | None = None,
+        self, target: object, pk_value: object = _MISSING, *, into: object = None, tag: _Tag = None
     ) -> PipeHandle[object]:
         stmt = build_delete_stmt(
             target,
@@ -231,9 +152,12 @@ class Pipeline(ReadPipeline):
             into=into,
             tag=tag,
         )
-        conflict_msg = optimistic_lock_conflict_msg(target, action="deleting")
         compiled = compile_statement(stmt, search_path=self._search_path)
-        return self._enqueue(stmt, compiled, optimistic_lock_msg=conflict_msg)
+        return self._enqueue(
+            stmt,
+            compiled,
+            optimistic_lock_msg=optimistic_lock_conflict_msg(target, action="deleting"),
+        )
 
     def _record_stage_temp(self, table: type[Table], key: str, *, create_ddl: bool) -> None:
         is_delete_rows = table.__pg_meta__.temp_mode is OnCommit.DELETE_ROWS

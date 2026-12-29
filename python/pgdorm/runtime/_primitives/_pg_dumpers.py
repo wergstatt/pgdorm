@@ -473,7 +473,8 @@ def _reg_array_dumpers(adapters: object) -> None:
     assert isinstance(adapters, AdaptersMap)
     for arr_oid, arr_cls in _ARRAY_WRAPPERS.items():
         elem_oid = oids.ARRAY_TO_ELEM_OID[arr_oid]
-        sep = b";" if arr_oid == oids.OID_BOX_ARRAY else b","
+        elem_info = adapters.types.get(elem_oid)
+        sep = elem_info.delimiter.encode("ascii") if elem_info is not None else b","
 
         class _ArrTxt(RecursiveDumper):
             format = pq.Format.TEXT
@@ -594,34 +595,21 @@ def register_pgdorm_dumpers(adapters: object) -> None:
             lambda o: f"{(o.value >> 32):X}/{(o.value & 0xFFFFFFFF):X}".encode("ascii"),
             lambda o: _U64.pack(o.value),
         ),
-        _typed_spec(
-            _PgXid,
-            oids.OID_XID,
-            lambda o: str(o.value).encode("ascii"),
-            lambda o: _U32.pack(o.value),
-        ),
-        _typed_spec(
-            _PgXid8,
-            oids.OID_XID8,
-            lambda o: str(o.value).encode("ascii"),
-            lambda o: _U64.pack(o.value),
-        ),
-        _typed_spec(
-            _PgOid8,
-            oids.OID_OID8,
-            lambda o: str(o.value).encode("ascii"),
-            lambda o: _U64.pack(o.value),
+        *(
+            _typed_spec(c, oid, lambda o: str(o.value).encode("ascii"), lambda o, p=pk: p(o.value))
+            for c, oid, pk in (
+                (_PgXid, oids.OID_XID, _U32.pack),
+                (_PgXid8, oids.OID_XID8, _U64.pack),
+                (_PgOid8, oids.OID_OID8, _U64.pack),
+            )
         ),
         _typed_spec(_RawJsonBytes, oids.OID_JSON, lambda o: o.data, lambda o: o.data),
         _typed_spec(_RawJsonbBytes, oids.OID_JSONB, lambda o: o.data, lambda o: b"\x01" + o.data),
         *(
             _typed_spec(
-                t_cls,
-                t_oid,
-                lambda o: o.value.encode("utf-8"),
-                lambda o: o.value.encode("utf-8"),
+                c, oid, lambda o: o.value.encode("utf-8"), lambda o: o.value.encode("utf-8")
             )
-            for t_oid, t_cls in _TEXT_WRAPPERS.items()
+            for oid, c in _TEXT_WRAPPERS.items()
         ),
     )
     _reg_scalar_pairs(adapters, specs)

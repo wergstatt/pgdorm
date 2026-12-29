@@ -1,8 +1,9 @@
 """Typed `pg_catalog` read-only ORM table definitions (`PgNamespace`, `PgClass`, etc.)."""
 
 from datetime import datetime
+from typing import Annotated
 
-from pgdorm.model import Col, Table, col, logical_fk, pk
+from pgdorm.model import Col, CustomType, Table, col, logical_fk, pk
 
 
 class PgNamespace(Table, schema="pg_catalog", read_only=True):
@@ -146,7 +147,7 @@ class PgCollation(Table, schema="pg_catalog", read_only=True):
 class PgPartitionedTable(Table, schema="pg_catalog", read_only=True):
     partrelid: Col[int] = logical_fk(PgClass)
     partstrat: Col[str] = col()
-    partattrs: Col[str] = col()
+    partattrs: Col[Annotated[str, CustomType("int2vector")]] = col()
 
 
 class PgStatProgressCreateIndex(Table, schema="pg_catalog", read_only=True):

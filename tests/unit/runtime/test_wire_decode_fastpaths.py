@@ -135,7 +135,7 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
     assert isinstance(pc.normalize_param(b'{"a":1}', oids.OID_JSON), pc._RawJsonBytes)
     assert isinstance(pc.normalize_param(b'{"a":1}', oids.OID_JSONB), pc._RawJsonbBytes)
     mr = pc.normalize_param([Range(1, 5), Range(empty=True)], oids.OID_INT4MULTIRANGE)
-    assert isinstance(mr, pc._Int4Multirange)
+    assert isinstance(mr, pc._MULTIRANGE_WRAPPERS[oids.OID_INT4MULTIRANGE])
     assert len(mr.items) == 2
 
     # Arrays: empty, all-None, nested uniform, nested mixed (leaf type mismatch)
@@ -284,7 +284,7 @@ def test_pg_codecs_normalization_validation_and_copy_fastpaths() -> None:
     assert isinstance(rows[1][7], pc._InfDate)
     assert isinstance(rows[1][8], pc._InfTimestamptz)
     assert rows[1][9] == Decimal(3)
-    assert isinstance(rows[0][10], pc._Int4Range)
+    assert isinstance(rows[0][10], pc._RANGE_WRAPPERS[oids.OID_INT4RANGE])
     with pytest.raises(TypeError):
         pc.prepare_copy_rows([(1,)], (oids.OID_BOOL,))
 
@@ -391,7 +391,10 @@ def test_pg_dumpers_and_loaders_text_and_binary_roundtrip() -> None:
         assert r_bin is not None
         assert (
             tx.get_loader(
-                oids.OID_INT4RANGE if isinstance(r_val, pc._Int4Range) else oids.OID_TSRANGE, pq_b
+                oids.OID_INT4RANGE
+                if isinstance(r_val, pc._RANGE_WRAPPERS[oids.OID_INT4RANGE])
+                else oids.OID_TSRANGE,
+                pq_b,
             ).load(r_bin)
             is not None
         )

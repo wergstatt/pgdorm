@@ -6,6 +6,8 @@ from pgdorm.model import (
     AliasedExpr,
     ColBase,
     ColNode,
+    ExprBase,
+    ExprNode,
     PgType,
     QueryBuildError,
     Table,
@@ -31,13 +33,22 @@ from pgdorm.query._ast import (
     WithQuery,
     WriteCte,
     WriteWithQuery,
-    infer_projected_types,
     is_concrete_table,
+    item_projected_entry,
     item_source_col,
     source_alias_name,
+    source_projected_entries,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import TuplePostTarget, build_tuple_post_target
+from pgdorm.query._clauses import (
+    FlatIntoTarget,
+    NestedIntoTarget,
+    TuplePostTarget,
+    build_tuple_post_target,
+    extract_row_model_field_specs,
+    is_row_model_cls,
+    split_union_members,
+)
 from pgdorm.query._compile._compile_cte import (
     collect_unbound_ctes,
     compile_set_op_body,
@@ -57,50 +68,6 @@ from pgdorm.query._compile._compile_select import compile_select_body
 from pgdorm.query._compile._compiled import CompiledQuery
 from pgdorm.query._compile._shape_hash import compute_shape_hash
 from pgdorm.query._compile._writer import SqlWriter
-
-
-def _render_select(writer: SqlWriter, stmt: Select[object], exists_mode: bool) -> str:
-    return compile_select_body(writer, stmt, exists_mode=exists_mode)
-
-
-def _render_set_op(writer: SqlWriter, stmt: SetOp[object], _exists_mode: bool) -> str:
-    return compile_set_op_body(writer, stmt, render_stmt_recursive)
-
-
-def _render_with_query(
-    writer: SqlWriter, stmt: WithQuery[object] | WriteWithQuery[object], exists_mode: bool
-) -> str:
-    cte_sql = render_cte_list(writer, stmt.ctes, render_stmt_recursive)
-    body_sql = render_stmt_recursive(writer, stmt.query, exists_mode)
-    return f"{cte_sql}\n{body_sql}"
-
-
-def _render_insert(writer: SqlWriter, stmt: Insert[object], _exists_mode: bool) -> str:
-    return compile_insert_body(writer, stmt, render_stmt_recursive, has_returning=False)
-
-
-def _render_insert_many(writer: SqlWriter, stmt: InsertMany[object], _exists_mode: bool) -> str:
-    return compile_insert_many_body(writer, stmt, has_returning=False)
-
-
-def _render_update(writer: SqlWriter, stmt: Update[object], _exists_mode: bool) -> str:
-    return compile_update_body(writer, stmt)
-
-
-def _render_update_many(writer: SqlWriter, stmt: UpdateMany[object], _exists_mode: bool) -> str:
-    return compile_update_many_body(writer, stmt)
-
-
-def _render_delete(writer: SqlWriter, stmt: Delete[object], _exists_mode: bool) -> str:
-    return compile_delete_body(writer, stmt)
-
-
-def _render_truncate(writer: SqlWriter, stmt: Truncate[object], _exists_mode: bool) -> str:
-    return compile_truncate_body(writer, stmt)
-
-
-def _render_merge(writer: SqlWriter, stmt: Merge[object, object], _exists_mode: bool) -> str:
-    return compile_merge_body(writer, stmt, render_stmt_recursive)
 
 
 def _render_returning_insert(
@@ -147,20 +114,29 @@ def _render_returning_stmt(writer: SqlWriter, ret: Returning[object], _exists_mo
     return f"{body}\n{render_returning_clause(writer, ret)}"
 
 
+def _render_with_query(
+    writer: SqlWriter, stmt: WithQuery[object] | WriteWithQuery[object], exists_mode: bool
+) -> str:
+    cte_sql = render_cte_list(writer, stmt.ctes, render_stmt_recursive)
+    return f"{cte_sql}\n{render_stmt_recursive(writer, stmt.query, exists_mode)}"
+
+
 _STMT_RENDERERS: dict[type[object], Callable[..., str]] = {
-    Select: _render_select,
-    FuncSelect: _render_select,
-    SetOp: _render_set_op,
+    Select: lambda w, s, e: compile_select_body(w, s, exists_mode=e),
+    FuncSelect: lambda w, s, e: compile_select_body(w, s, exists_mode=e),
+    SetOp: lambda w, s, _e: compile_set_op_body(w, s, render_stmt_recursive),
     WithQuery: _render_with_query,
     WriteWithQuery: _render_with_query,
-    Insert: _render_insert,
-    InsertFromSelect: _render_insert,
-    InsertMany: _render_insert_many,
-    Update: _render_update,
-    UpdateMany: _render_update_many,
-    Delete: _render_delete,
-    Truncate: _render_truncate,
-    Merge: _render_merge,
+    Insert: lambda w, s, _e: compile_insert_body(w, s, render_stmt_recursive, has_returning=False),
+    InsertFromSelect: lambda w, s, _e: compile_insert_body(
+        w, s, render_stmt_recursive, has_returning=False
+    ),
+    InsertMany: lambda w, s, _e: compile_insert_many_body(w, s, has_returning=False),
+    Update: lambda w, s, _e: compile_update_body(w, s),
+    UpdateMany: lambda w, s, _e: compile_update_many_body(w, s),
+    Delete: lambda w, s, _e: compile_delete_body(w, s),
+    Truncate: lambda w, s, _e: compile_truncate_body(w, s),
+    Merge: lambda w, s, _e: compile_merge_body(w, s, render_stmt_recursive),
     Returning: _render_returning_stmt,
 }
 
@@ -214,31 +190,167 @@ def _collect_all_ctes(
     return [*hoisted, *explicit_ctes], main_stmt
 
 
+_TEXT_ONLY_BUILTINS = frozenset({"tsquery", "regconfig", "jsonpath", "int2vector", "oidvector"})
+_STR_RESULT_BASES = frozenset(
+    (
+        "text",
+        "varchar",
+        "bpchar",
+        "char",
+        "name",
+        "tsvector",
+        "tsquery",
+        "regconfig",
+        "jsonpath",
+        "pg_lsn",
+        "macaddr",
+        "macaddr8",
+        "character varying",
+        "character",
+    )
+)
+
+
+def _is_ext_pg_type(pg_type: str) -> bool:
+    return PgType.parse(pg_type).oid == 0
+
+
 def _is_text_result_type(pg_type: str) -> bool:
     if pg_type.startswith("custom:"):
         return True
     info = PgType.parse(pg_type)
     if info.oid == 0 or info.canonical.startswith("custom:"):
         return True
+    if info.canonical.rstrip("[]") in _TEXT_ONLY_BUILTINS:
+        return True
     return (
         info.is_array
         and info.elem_type is not None
-        and (info.elem_type.startswith("custom:") or info.elem_type in ("point", "box"))
+        and info.elem_type.rstrip("[]") in ("point", "box")
     )
 
 
-def _compute_result_formats(stmt: Executable[object]) -> list[int]:
+def _collect_node_ext_types(node: ExprNode, out: list[str]) -> bool:
+    found, stack = False, [node]
+    while stack:
+        cur = stack.pop()
+        if (nt := cur.node_pg_type()) is not None and _is_ext_pg_type(nt):
+            out.append(nt)
+            found = True
+        stack.extend(cur.children())
+    return found
+
+
+def _is_str_ann(ann: object) -> bool:
+    m = split_union_members(ann)
+    return str in m and bytes not in m
+
+
+def _pg_base_is_str(pg_type: str) -> bool:
+    return PgType.parse(pg_type).canonical.rstrip("[]").split("(", 1)[0] in _STR_RESULT_BASES
+
+
+def _is_declared_str(item: object, pg_type: str) -> bool:
+    if isinstance(item, ColBase):
+        if item.type_decorator is not None and item.pg_type == "bytea":
+            return False
+        return _pg_base_is_str(item.pg_type) or _is_str_ann(item.py_type)
+    if isinstance(item, (ExprBase, AliasedExpr)):
+        raw_t = (item.inner if isinstance(item, AliasedExpr) else item)._pg_type
+        return raw_t is not None and _pg_base_is_str(raw_t)
+    return _pg_base_is_str(pg_type)
+
+
+def _proj_items_for_stmt(stmt: Executable[object]) -> list[tuple[str | None, str, object]]:
+    if isinstance(stmt, Select):
+        if stmt.explicit_columns:
+            return [(*item_projected_entry(it)[:2], it) for it in stmt.explicit_columns]
+        return list(source_projected_entries(stmt.source)) if stmt.source is not None else []
+    if not isinstance(stmt, Returning):
+        return []
+    out: list[tuple[str | None, str, object]] = []
+    for it in stmt.returning_items:
+        out.extend(
+            source_projected_entries(it)
+            if is_concrete_table(it)
+            else [(*item_projected_entry(it)[:2], it)]
+        )
+    return out
+
+
+def _dto_str_names(cls: type[object]) -> set[str]:
+    return {f.primary_key for f in extract_row_model_field_specs(cls) if _is_str_ann(f.annotation)}
+
+
+def _collect_into_str_indices(
+    target: object, items: list[tuple[str | None, str, object]], out: list[int]
+) -> None:
+    if isinstance(target, NestedIntoTarget):
+        stack = [target.plan]
+        while stack:
+            p = stack.pop()
+            if is_row_model_cls(p.model_cls):
+                names = _dto_str_names(p.model_cls)
+                out.extend(sc.col_index for sc in p.scalars if sc.field_name in names)
+            stack.extend(c for _, c in p.children)
+        return
+    cls = target.model_cls if isinstance(target, FlatIntoTarget) else target
+    if not isinstance(cls, type) or TableInfo.try_of(cls) is not None or not is_row_model_cls(cls):
+        return
+    str_names = _dto_str_names(cls)
+    out.extend(
+        i
+        for i, (cn, _, it) in enumerate(items)
+        if cn in str_names
+        and not (isinstance(it, ColBase) and it.type_decorator and it.pg_type == "bytea")
+    )
+
+
+def _merge_setop_meta(stmt: SetOp[object]) -> tuple[list[int], list[str], list[int]]:
+    lf, le, ls = _compute_result_meta(stmt.left)
+    rf, re, rs = _compute_result_meta(stmt.right)
+    if not lf and not rf:
+        return [], [*le, *re], [*ls, *rs]
+    width = max(len(lf), len(rf))
+    fmts = [
+        0 if ((lf[i] if i < len(lf) else 1) == 0 or (rf[i] if i < len(rf) else 1) == 0) else 1
+        for i in range(width)
+    ]
+    return (fmts if 0 in fmts else []), [*le, *re], [*ls, *rs]
+
+
+def _inspect_proj_item(pg_t: str, item: object, ext_types: list[str]) -> int:
+    needs_text = _is_text_result_type(pg_t)
+    if _is_ext_pg_type(pg_t):
+        ext_types.append(pg_t)
+    if isinstance(item, (ExprBase, AliasedExpr)):
+        node = item.inner.node if isinstance(item, AliasedExpr) else item.node
+        needs_text = _collect_node_ext_types(node, ext_types) or needs_text
+    return 0 if needs_text else 1
+
+
+def _compute_result_meta(stmt: Executable[object]) -> tuple[list[int], list[str], list[int]]:
     if isinstance(stmt, (WithQuery, WriteWithQuery)):
-        return _compute_result_formats(stmt.query)
+        return _compute_result_meta(stmt.query)
     if isinstance(stmt, SetOp):
-        return _compute_result_formats(stmt.left)
-    if not isinstance(stmt, (Select, Returning)):
-        return []
-    proj_types = infer_projected_types(stmt)
-    if not proj_types:
-        return []
-    fmts = [0 if _is_text_result_type(t) else 1 for t in proj_types]
-    return fmts if 0 in fmts else []
+        return _merge_setop_meta(stmt)
+    items = _proj_items_for_stmt(stmt)
+    if not items:
+        return [], [], []
+    ext_types: list[str] = []
+    cte_text = False
+    if isinstance(stmt, Select) and isinstance(stmt.source, (Cte, RecursiveCte, WriteCte)):
+        cte_q = stmt.source.base if isinstance(stmt.source, RecursiveCte) else stmt.source.query
+        cte_fmts, cte_exts, _ = _compute_result_meta(cte_q)
+        ext_types.extend(cte_exts)
+        cte_text = bool(cte_fmts)
+    fmts = [_inspect_proj_item(pg_t, it, ext_types) for _, pg_t, it in items]
+    if cte_text:
+        fmts = [0] * len(items)
+    str_cols = [i for i, (_, pg_t, it) in enumerate(items) if _is_declared_str(it, pg_t)]
+    if isinstance(stmt, (Select, Returning)) and stmt.into_target is not None:
+        _collect_into_str_indices(stmt.into_target, items, str_cols)
+    return (fmts if 0 in fmts else []), ext_types, str_cols
 
 
 def _merge_with_clauses(cte_sql: str, body_sql: str) -> str:
@@ -294,6 +406,10 @@ def compile_ast_statement(
     param_names = tuple(writer.param_names)
     shape = compute_shape_hash(sql, param_types, custom_tags=custom_tags)
     has_template_slots = is_template or (bound_values is None and any(param_names))
+    result_formats, proj_exts, str_cols = _compute_result_meta(stmt)
+    param_exts = [
+        pt for pt, oid in zip(param_types, writer.param_oids, strict=True) if oid == 0 and pt
+    ]
     return CompiledQuery(
         sql=sql,
         params=tuple(writer.params),
@@ -312,7 +428,9 @@ def compile_ast_statement(
         param_binders=tuple(writer.param_binders),
         custom_tags=custom_tags,
         is_template=has_template_slots,
-        result_formats=_compute_result_formats(stmt),
+        result_formats=result_formats,
+        custom_types=tuple(dict.fromkeys((*param_exts, *proj_exts))),
+        str_result_cols=tuple(dict.fromkeys(str_cols)),
     )
 
 

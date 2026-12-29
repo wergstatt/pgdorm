@@ -198,26 +198,20 @@ class ReadPipeline:
 
     @overload
     def get[T: Table](self, target: type[T], pk_value: PgKeyValue) -> PipeHandle[T]: ...
-
     @overload
     def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> PipeHandle[T]: ...
-
     def get(self, target: object, pk_value: object) -> PipeHandle[object]:
         _, stmt, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
         return self._enqueue(stmt, compiled)
 
     @overload
     def exists(self, target: Select[object]) -> PipeHandle[bool]: ...
-
     @overload
     def exists(self, target: type[Table], pk_value: PgKeyValue) -> PipeHandle[bool]: ...
-
     @overload
     def exists[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> PipeHandle[bool]: ...
-
     @overload
     def exists[V](self, target: Col[V], pk_value: V) -> PipeHandle[bool]: ...
-
     def exists(self, target: object, value: object = _MISSING) -> PipeHandle[bool]:
         stmt, compiled = prepare_exists_query(
             target,

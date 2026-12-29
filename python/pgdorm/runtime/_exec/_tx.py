@@ -151,6 +151,13 @@ class Transaction(_WriteExecutor, ReadTransaction):
         res = (await self._ensure_begun_and_exec([compiled_to_wire(compiled)]))[0]
         return bool(extract_scalar_row(hydrate_rows(res.rows, res.columns)[0]))
 
+    async def _begin_unlocked(self) -> None:
+        self._require_open()
+        await self._drain_active_stream()
+        if not self._begun:
+            await self._exec_raw_unlocked(self._build_begin_prefix())
+            self._begun = True
+
     async def create_partitions(
         self,
         parent: type[Table],
@@ -159,28 +166,16 @@ class Transaction(_WriteExecutor, ReadTransaction):
         if_not_exists: bool = True,
     ) -> list[str]:
         async with self._op_lock:
-            self._require_open()
-            await self._drain_active_stream()
-            if not self._begun:
-                await self._exec_raw_unlocked(self._build_begin_prefix())
-                self._begun = True
+            await self._begin_unlocked()
             return await execute_create_partitions(
                 self._engine, parent, specs, if_not_exists=if_not_exists, conn=self._conn
             )
 
     async def attach_partition(
-        self,
-        parent: type[Table],
-        partition: type[Table] | str,
-        *,
-        bounds: PartitionBounds,
+        self, parent: type[Table], partition: type[Table] | str, *, bounds: PartitionBounds
     ) -> str:
         async with self._op_lock:
-            self._require_open()
-            await self._drain_active_stream()
-            if not self._begun:
-                await self._exec_raw_unlocked(self._build_begin_prefix())
-                self._begun = True
+            await self._begin_unlocked()
             return await execute_attach_partition(
                 self._engine, parent, partition, bounds=bounds, conn=self._conn
             )

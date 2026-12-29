@@ -292,8 +292,18 @@ async def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
         _StubCur(_StubPgRes(1, 1, lambda _r, _c: b'\x01{"ok":1}')), bin_col
     ) == [b'{"ok":1}']
     assert _conn_mod._extract_raw_json_rows(_StubCur(None), txt_col) == []
-    assert _conn_mod._format_tid_arr([(1, 2)]) == ["(1,2)"]
-    assert _conn_mod._decode_client_json_cell(None, txt_col[0], _StubLoader()) is None
+
+    class _TidArrLoader:
+        def load(self, data: bytes) -> object:
+            _ = data
+            return [(1, 2)]
+
+    _loaders_mod = importlib.import_module("pgdorm.runtime._primitives._pg_loaders")
+
+    assert _loaders_mod._decode_client_json_cell(b"x", make_col("t", 1010, 0), _TidArrLoader()) == [
+        "(1,2)"
+    ]
+    assert _loaders_mod._decode_client_json_cell(None, txt_col[0], _StubLoader()) is None
     assert (
         _conn_mod._extract_client_json_rows(_StubCur(None), txt_col, _conn_mod._template_adapters())
         == []
@@ -310,7 +320,9 @@ async def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     bare._handle_batch_err_cache("0A000", None)
     bare._handle_batch_err_cache("0A000", "SELECT 1")
     bare._handle_batch_err_cache("26000", "SELECT 2")
+    bare._handle_batch_err_cache("XX000", "SELECT 3")
     assert "SELECT 1" in bare._bypass_sqls
+    assert "SELECT 3" in bare._bypass_sqls
 
     flushes: list[Any] = []
     ds._emit_stream_flush(
