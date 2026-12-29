@@ -1,11 +1,14 @@
 """Live integration tests for transaction lifecycle, timeouts, and cancellation safety."""
 
+import asyncio
+import time
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 
 import pytest
 
 import pgdorm as pgd
-from pgdorm.runtime import TxOptions
+from pgdorm.runtime import ExplainOptions, TxOptions
 from pgdorm.testing import TestDB
 from schema.core import StageRegionDepth
 from tests.test_support.dorm import Region
@@ -101,3 +104,153 @@ async def test_tx_rollback_holds_after_client_side_rejected_first_statement(
 
     surviving = await dorm_db.all(pgd.select(Region).where(Region.code == code))
     assert surviving == []
+
+
+async def _op_all(tx: pgd.Transaction) -> None:
+    await tx.all(pgd.select(Region))
+
+
+async def _op_insert_many(tx: pgd.Transaction) -> None:
+    await tx.insert_many([Region(code="TO-IM", name="locked")])
+
+
+async def _op_iterate_keyed(tx: pgd.Transaction) -> None:
+    seed = pgd.select(Region).columns(Region.region_id, pgd.lit(0).alias("depth"))
+    await tx.iterate_keyed(
+        StageRegionDepth,
+        seed=seed,
+        step=lambda t: pgd.delete(t).where(t.region_id == 0),
+        max_rounds=2,
+    )
+
+
+async def _op_pipeline(tx: pgd.Transaction) -> None:
+    async with tx.pipeline() as pipe:
+        pipe.add(pgd.select(Region))
+
+
+async def _op_pipeline_commit(tx: pgd.Transaction) -> None:
+    async with tx.pipeline(commit=True) as pipe:
+        pipe.add(pgd.select(Region))
+
+
+async def _op_copy_in(tx: pgd.Transaction) -> None:
+    await tx.copy_in(Region, [Region(code="TO-CP", name="locked")])
+
+
+async def _op_explain(tx: pgd.Transaction) -> None:
+    await tx.explain(pgd.select(Region), ExplainOptions(analyze=True))
+
+
+async def _op_stream(tx: pgd.Transaction) -> None:
+    async for _ in tx.stream(pgd.select(Region), batch_size=1):
+        pass
+
+
+@pytest.mark.parametrize(
+    ("op", "expected_exc"),
+    [
+        (_op_all, pgd.errors.TransactionTimeoutError),
+        (_op_insert_many, pgd.errors.TransactionTimeoutError),
+        (_op_iterate_keyed, pgd.errors.TransactionTimeoutError),
+        (_op_pipeline, pgd.errors.TransactionTimeoutError),
+        (_op_pipeline_commit, pgd.errors.OutcomeUnknownError),
+        (_op_copy_in, pgd.errors.TransactionTimeoutError),
+        (_op_explain, pgd.errors.TransactionTimeoutError),
+        (_op_stream, pgd.errors.TransactionTimeoutError),
+    ],
+)
+async def test_tx_timeout_stops_all_tx_methods_on_locked_table_and_recovers_pool(
+    dorm_db: TestDB,
+    op: Callable[[pgd.Transaction], Awaitable[None]],
+    expected_exc: type[BaseException],
+) -> None:
+    """TxOptions(timeout=...) aborts every tx operation promptly on a locked table."""
+    lock_acquired = asyncio.Event()
+    release_lock = asyncio.Event()
+
+    async def _hold_table_lock() -> None:
+        async with dorm_db.transaction() as lock_tx:
+            await lock_tx.lock(
+                Region,
+                mode=pgd.enums.TableLockMode.ACCESS_EXCLUSIVE,
+                nowait=True,
+                reason="hold table lock for timeout test",
+            )
+            lock_acquired.set()
+            await release_lock.wait()
+
+    locker = asyncio.create_task(_hold_table_lock())
+    await asyncio.wait_for(lock_acquired.wait(), timeout=5.0)
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1, search_path="core")
+    try:
+        t0 = time.monotonic()
+
+        async def _run_timed_tx() -> None:
+            async with pool.transaction(TxOptions(timeout=timedelta(milliseconds=250))) as tx:
+                await op(tx)
+
+        with pytest.raises(expected_exc):
+            await _run_timed_tx()
+        elapsed = time.monotonic() - t0
+        assert elapsed < 1.5, f"{op.__name__} took {elapsed:.2f}s despite 0.25s tx timeout"
+
+        # Release the lock and confirm the max_size=1 pool serves queries cleanly.
+        release_lock.set()
+        await locker
+        assert await pool.scalar(pgd.select_expr(pgd.lit(1))) == 1
+    finally:
+        release_lock.set()
+        if not locker.done():
+            await locker
+        await pool.close()
+
+
+async def test_iterate_keyed_cancellation_marks_tx_aborted_and_recovers_pool(
+    dorm_db: TestDB,
+) -> None:
+    """Cancelling an in-flight `tx.iterate_keyed()` marks `tx._aborted` and recovers the pool."""
+    lock_acquired = asyncio.Event()
+    release_lock = asyncio.Event()
+
+    async def _hold_table_lock() -> None:
+        async with dorm_db.transaction() as lock_tx:
+            await lock_tx.lock(
+                Region,
+                mode=pgd.enums.TableLockMode.ACCESS_EXCLUSIVE,
+                nowait=True,
+                reason="hold lock for iterate_keyed cancel test",
+            )
+            lock_acquired.set()
+            await release_lock.wait()
+
+    locker = asyncio.create_task(_hold_table_lock())
+    await asyncio.wait_for(lock_acquired.wait(), timeout=5.0)
+    pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1, search_path="core")
+    observed_aborted = False
+    try:
+
+        async def _worker() -> None:
+            nonlocal observed_aborted
+            async with pool.transaction() as tx:
+                try:
+                    await _op_iterate_keyed(tx)
+                except asyncio.CancelledError:
+                    observed_aborted = tx._aborted
+                    raise
+
+        task = asyncio.create_task(_worker())
+        await asyncio.sleep(0.1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=2.0)
+        assert observed_aborted is True
+
+        release_lock.set()
+        await locker
+        assert await pool.scalar(pgd.select_expr(pgd.lit(7))) == 7
+    finally:
+        release_lock.set()
+        if not locker.done():
+            await locker
+        await pool.close()

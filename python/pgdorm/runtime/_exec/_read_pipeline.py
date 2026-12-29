@@ -29,8 +29,6 @@ from pgdorm.runtime._primitives import (
     hydrate_rows,
     prepare_exists_query,
     prepare_get_query,
-    reraise_commit_error,
-    reraise_wire_error,
     table_row_factory_for_target,
 )
 
@@ -56,6 +54,13 @@ class _PipelineTxProto(Protocol):
     async def _drain_active_stream(self) -> None: ...
     async def _drain_active_stream_unlocked(self) -> None: ...
     def _build_begin_prefix(self) -> list[WireStmt]: ...
+    def _guarded[T](
+        self,
+        work: Awaitable[T],
+        *,
+        enforce_deadline: bool = True,
+        commit: bool = False,
+    ) -> Awaitable[T]: ...
     def _mark_committed_empty(self) -> None: ...
     def _finish_fused_commit(self) -> Awaitable[None]: ...
 
@@ -277,25 +282,20 @@ class ReadPipeline:
                 return
             prefix: Sequence[WireStmt] = () if tx._begun else tx._build_begin_prefix()
             try:
-                op_res = await active_runner().run_pipeline_in_tx(
-                    tx._conn,
-                    self._engine,
-                    ops,
-                    prefix=prefix,
+                op_res = await tx._guarded(
+                    active_runner().run_pipeline_in_tx(
+                        tx._conn,
+                        self._engine,
+                        ops,
+                        prefix=prefix,
+                        commit=do_commit,
+                        local_settings=tx._local_settings,
+                    ),
                     commit=do_commit,
-                    local_settings=tx._local_settings,
                 )
-            except asyncio.CancelledError:
+            except BaseException:
                 self._clear_pending_tx_temps()
-                tx._aborted = True
-                tx._conn.poisoned = True
                 raise
-            except BaseException as exc:  # noqa: BLE001 — cleanup & re-raise translated error
-                self._clear_pending_tx_temps()
-                if do_commit:
-                    tx._aborted = True
-                    reraise_commit_error(exc)
-                reraise_wire_error(exc)
             self._commit_pending_tx_temps(tx)
             _resolve_handles(ops, op_res)
         if do_commit:

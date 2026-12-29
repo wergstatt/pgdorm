@@ -1,6 +1,7 @@
 """Read-only transactional handle (`ReadTransaction`)."""
 
 import asyncio
+import inspect
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from typing import overload
 
@@ -36,15 +37,15 @@ from pgdorm.runtime._primitives import (
     ExplainPolicy,
     PgConnection,
     PgErrorFields,
-    PgWireError,
     PoolEngine,
     TransactionTimeoutError,
     TxOptions,
     WireStmt,
     WireStmtResult,
     pg_error_from_fields,
+    reraise_commit_error,
+    reraise_wire_error,
     rows_to_json_bytes,
-    translate_wire_error,
 )
 
 _ = _MISSING  # re-exported for sibling tx/pipeline modules
@@ -161,27 +162,50 @@ class ReadTransaction(_ReadExecutor):
             )
         return remaining
 
+    def _abort_and_poison(self) -> None:
+        self._aborted = True
+        self._conn.poisoned = True
+
+    async def _guarded[T](
+        self,
+        work: Awaitable[T],
+        *,
+        enforce_deadline: bool = True,
+        commit: bool = False,
+    ) -> T:
+        """Await wire work: apply the transaction deadline, mark aborted work, translate errors."""
+        try:
+            rem = self._remaining_timeout() if enforce_deadline else None
+        except BaseException:
+            if inspect.iscoroutine(work):
+                work.close()
+            raise
+        try:
+            return await (asyncio.wait_for(work, timeout=rem) if rem is not None else work)
+        except TimeoutError as exc:
+            self._abort_and_poison()
+            timeout_err = TransactionTimeoutError(
+                f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
+            )
+            if commit:
+                reraise_commit_error(timeout_err)
+            raise timeout_err from exc
+        except asyncio.CancelledError:
+            self._abort_and_poison()
+            raise
+        except BaseException as exc:  # noqa: BLE001 — translate and re-raise wire or commit error
+            if commit:
+                self._aborted = True
+                reraise_commit_error(exc)
+            reraise_wire_error(exc)
+
     async def _exec_raw_unlocked(
         self, stmts: list[WireStmt], *, enforce_deadline: bool = True
     ) -> list[WireStmtResult]:
-        rem = self._remaining_timeout() if enforce_deadline else None
-        try:
-            coro = self._conn.execute_batch(stmts, on_flush=self._engine.record_flush)
-            if rem is not None:
-                return await asyncio.wait_for(coro, timeout=rem)
-            return await coro
-        except TimeoutError as exc:
-            self._aborted = True
-            self._conn.poisoned = True
-            raise TransactionTimeoutError(
-                f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
-            ) from exc
-        except asyncio.CancelledError:
-            self._aborted = True
-            self._conn.poisoned = True
-            raise
-        except BaseException as exc:
-            raise translate_wire_error(exc) from exc
+        return await self._guarded(
+            self._conn.execute_batch(stmts, on_flush=self._engine.record_flush),
+            enforce_deadline=enforce_deadline,
+        )
 
     async def _exec_raw(
         self, stmts: list[WireStmt], *, enforce_deadline: bool = True
@@ -238,10 +262,9 @@ class ReadTransaction(_ReadExecutor):
         async with self._op_lock:
             self._require_open()
             await self._drain_active_stream_unlocked()
-            rem = self._remaining_timeout()
             pre_stmts: Sequence[WireStmt] = () if self._begun else self._envelope.prefix
-            try:
-                coro = active_runner().run_in_tx(
+            return await self._guarded(
+                active_runner().run_in_tx(
                     self._conn,
                     self._engine,
                     stmt,
@@ -251,19 +274,7 @@ class ReadTransaction(_ReadExecutor):
                     local_settings=self._local_settings,
                     client_json=client_json,
                 )
-                return await (asyncio.wait_for(coro, timeout=rem) if rem is not None else coro)
-            except TimeoutError as exc:
-                self._aborted = True
-                self._conn.poisoned = True
-                raise TransactionTimeoutError(
-                    f"Transaction exceeded wall-clock timeout ({self._options.timeout})"
-                ) from exc
-            except asyncio.CancelledError:
-                self._aborted = True
-                self._conn.poisoned = True
-                raise
-            except BaseException as exc:
-                raise translate_wire_error(exc) from exc
+            )
 
     async def _execute_ddl(self, ddl: CompiledDdl) -> None:
         self._require_open()
@@ -323,8 +334,8 @@ class ReadTransaction(_ReadExecutor):
             self._require_open()
             await self._drain_active_stream_unlocked()
             begin_prefix = [] if self._begun else self._build_begin_prefix()
-            try:
-                return await run_tx_explain_on_conn(
+            return await self._guarded(
+                run_tx_explain_on_conn(
                     self._conn,
                     self._engine,
                     compiled,
@@ -332,12 +343,7 @@ class ReadTransaction(_ReadExecutor):
                     policy=policy,
                     begin_prefix=begin_prefix,
                 )
-            except asyncio.CancelledError:
-                self._aborted = True
-                self._conn.poisoned = True
-                raise
-            except PgWireError as exc:
-                raise translate_wire_error(exc) from exc
+            )
 
     def _exec_stream[T](
         self, stmt: Executable[T], *, batch_size: int = 1000
@@ -387,12 +393,12 @@ class ReadTransaction(_ReadExecutor):
             on_done=_clear_stream,
         )
         try:
-            async for batch in gen:
+            while True:
+                try:
+                    batch = await self._guarded(gen.__anext__())
+                except StopAsyncIteration:
+                    break
                 yield batch
-        except asyncio.CancelledError:
-            self._aborted = True
-            self._conn.poisoned = True
-            raise
         finally:
             await gen.aclose()
 

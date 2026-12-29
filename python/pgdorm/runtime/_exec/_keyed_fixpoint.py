@@ -27,7 +27,6 @@ from pgdorm.runtime._primitives import (
     WireStmtResult,
     extract_scalar_row,
     hydrate_rows,
-    reraise_wire_error,
 )
 
 
@@ -52,6 +51,14 @@ class _FixpointTx(Protocol):
 
     def _ensure_begun_and_exec(self, stmts: list[WireStmt]) -> Awaitable[list[WireStmtResult]]: ...
 
+    def _guarded[T](
+        self,
+        work: Awaitable[T],
+        *,
+        enforce_deadline: bool = True,
+        commit: bool = False,
+    ) -> Awaitable[T]: ...
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _KeyedOp:
@@ -65,8 +72,8 @@ async def _exec_fixpoint_round(
     ops: list[_KeyedOp],
 ) -> list[WireStmtResult]:
     prefix: Sequence[WireStmt] = () if tx._begun else tx._build_begin_prefix()
-    try:
-        return await active_runner().run_pipeline_in_tx(
+    return await tx._guarded(
+        active_runner().run_pipeline_in_tx(
             tx._conn,
             tx._engine,
             ops,
@@ -74,8 +81,7 @@ async def _exec_fixpoint_round(
             commit=False,
             local_settings=tx._local_settings,
         )
-    except BaseException as exc:  # noqa: BLE001 — translate wire errors identically to _exec_raw
-        reraise_wire_error(exc)
+    )
 
 
 async def _run_keyed_rounds[T: Table](

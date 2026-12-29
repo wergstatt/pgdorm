@@ -744,6 +744,16 @@ async def test_probe_helpers_edge_cases() -> None:
                 return [make_res((make_col("count", 20, 0),), [(0,)], rows_affected=1)]
             return self._handle_batch(stmts)
 
+        async def _guarded[T](
+            self,
+            work: Any,
+            *,
+            enforce_deadline: bool = True,
+            commit: bool = False,
+        ) -> T:
+            _ = (enforce_deadline, commit)
+            return await work
+
     for deltas in ([0], [2, 0]):
         ftx, fired = _FakeFixTx(deltas), []
         res = await _exec_kf._run_keyed_rounds(

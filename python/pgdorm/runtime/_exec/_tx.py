@@ -35,7 +35,6 @@ from pgdorm.runtime._primitives import (
     AdvisoryLockKey,
     KeyedFixpointResult,
     PgErrorFields,
-    PgWireError,
     PoolEngine,
     TransactionTimeoutError,
     TxOptions,
@@ -43,7 +42,6 @@ from pgdorm.runtime._primitives import (
     extract_scalar_row,
     hydrate_rows,
     pg_error_from_fields,
-    translate_wire_error,
 )
 
 _PipelineContext = ReadPipeline
@@ -83,8 +81,8 @@ class Transaction(_WriteExecutor, ReadTransaction):
                 return 0
             if not self._begun:
                 await self._exec_raw_unlocked(self._build_begin_prefix())
-            try:
-                return await run_copy_in_on_conn(
+            return await self._guarded(
+                run_copy_in_on_conn(
                     self._conn,
                     self._engine,
                     table,
@@ -93,12 +91,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
                     exclude=exclude,
                     search_path=self._search_path,
                 )
-            except asyncio.CancelledError:
-                self._aborted = True
-                self._conn.poisoned = True
-                raise
-            except PgWireError as exc:
-                raise translate_wire_error(exc) from exc
+            )
 
     async def stage(
         self,
@@ -169,8 +162,10 @@ class Transaction(_WriteExecutor, ReadTransaction):
     ) -> list[str]:
         async with self._op_lock:
             await self._begin_unlocked()
-            return await execute_create_partitions(
-                self._engine, parent, specs, if_not_exists=if_not_exists, conn=self._conn
+            return await self._guarded(
+                execute_create_partitions(
+                    self._engine, parent, specs, if_not_exists=if_not_exists, conn=self._conn
+                )
             )
 
     async def attach_partition(
@@ -178,8 +173,10 @@ class Transaction(_WriteExecutor, ReadTransaction):
     ) -> str:
         async with self._op_lock:
             await self._begin_unlocked()
-            return await execute_attach_partition(
-                self._engine, parent, partition, bounds=bounds, conn=self._conn
+            return await self._guarded(
+                execute_attach_partition(
+                    self._engine, parent, partition, bounds=bounds, conn=self._conn
+                )
             )
 
     async def iterate_keyed[T: Table](
