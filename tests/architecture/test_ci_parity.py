@@ -14,12 +14,12 @@ from tests.test_support.hermetic import check_subprocess_event
 
 
 def test_no_future_annotations_import() -> None:
-    """Enforce native Python 3.14+ PEP 649 (forbid `from __future__ import annotations`)."""
-    hits = lint_repo_cached().errors_for("future-annotations")
-    assert not hits, (
-        "`from __future__ import annotations` is forbidden (Python 3.14+ PEP 649 is native):\n  "
-        + "\n  ".join(hits)
-    )
+    """Enforce native Python 3.14+ PEP 649 via Ruff TID251 banned-api."""
+    pyproj = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    ruff_lint = pyproj["tool"]["ruff"]["lint"]
+    banned = ruff_lint["flake8-tidy-imports"]["banned-api"]
+    assert "__future__.annotations" in banned
+    assert "TID251" not in ruff_lint.get("ignore", [])
 
 
 def _extract_cmd_targets(cmd: str, tool: str) -> list[str]:

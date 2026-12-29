@@ -3,6 +3,7 @@ import inspect
 import io
 import re
 import tokenize
+import tomllib
 
 import pgdorm as pgd
 from pgdorm import typing as pgt
@@ -28,12 +29,11 @@ def test_pgdorm_dataclasses_use_replace_not_manual_reconstruction() -> None:
 
 
 def test_no_mocking_in_test_suite() -> None:
-    """Enforce zero mocking in `tests/`: pure logic in `tests/unit/`, real PG in integration."""
-    hits = lint_repo_cached().errors_for("no-mocking")
-    assert not hits, (
-        "Mocking libraries are forbidden in tests/ (use real unit tests or live PG 18):\n  "
-        + "\n  ".join(hits)
-    )
+    """Enforce zero mocking in `tests/` via Ruff TID251 banned-api."""
+    pyproj = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    banned = pyproj["tool"]["ruff"]["lint"]["flake8-tidy-imports"]["banned-api"]
+    for mod in ("unittest.mock", "mock", "pytest_mock"):
+        assert mod in banned, f"Expected `{mod}` in Ruff banned-api"
 
 
 def test_zero_raw_sql_api_and_internal_discipline() -> None:

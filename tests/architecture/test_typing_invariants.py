@@ -1,9 +1,10 @@
 import importlib
+import tomllib
 import typing
 
 from archmap.metrics import load_budget
 from repo_lint import lint_repo_cached
-from tests.architecture._common import PKG_ROOT
+from tests.architecture._common import PKG_ROOT, REPO_ROOT
 
 
 def test_pgdorm_py_typed_marker_exists() -> None:
@@ -37,13 +38,11 @@ def test_pgdorm_any_requires_typing_boundary_comment() -> None:
 
 
 def test_pgdorm_forbids_internal_typed_dict() -> None:
-    """Forbid `TypedDict` in `python/pgdorm/` outside explicit external JSON boundaries."""
-    violations = lint_repo_cached().errors_for("no-internal-typed-dict")
-    assert not violations, (
-        "Prefer `@dataclass(frozen=True, kw_only=True, slots=True)` over `TypedDict` "
-        "in python/pgdorm/ (only external JSON payloads are allowlisted):\n  "
-        + "\n  ".join(violations)
-    )
+    """Forbid `TypedDict` in `python/pgdorm/` via Ruff TID251 banned-api."""
+    pyproj = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    banned = pyproj["tool"]["ruff"]["lint"]["flake8-tidy-imports"]["banned-api"]
+    assert "typing.TypedDict" in banned
+    assert "typing_extensions.TypedDict" in banned
 
 
 def test_forbids_mypy_type_ignore_comments() -> None:

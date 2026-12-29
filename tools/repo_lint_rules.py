@@ -15,11 +15,9 @@ from repo_lint_ast import (
     check_dataclass_rules,
     check_getattr_hygiene,
     check_no_compile_value_error,
-    check_no_internal_typed_dict,
     check_no_json_table_columns,
     check_non_narrowing_assert,
     check_redundant_asyncio_mark,
-    check_type_checking_guard,
     check_typing_boundaries,
     collect_typing_aliases,
     is_getattr_call,
@@ -72,11 +70,9 @@ __all__ = [
     "check_dataclass_rules",
     "check_getattr_hygiene",
     "check_getattr_never_return",
-    "check_imports",
     "check_indented_sql",
     "check_no_compile_value_error",
     "check_no_duplicate_protocols",
-    "check_no_internal_typed_dict",
     "check_no_json_table_columns",
     "check_no_path_str_union",
     "check_non_narrowing_assert",
@@ -85,7 +81,6 @@ __all__ = [
     "check_str_subscript",
     "check_subprocess",
     "check_ty_ignore_comments",
-    "check_type_checking_guard",
     "check_type_ignore_comments",
     "check_typing_boundaries",
     "collect_public_object_hits",
@@ -128,60 +123,9 @@ _SQL_START_RE = re.compile(
     r"TRUNCATE|GRANT|REVOKE|COMMENT\s+ON|DO\s+\$|SET\s+)\b",
     re.IGNORECASE,
 )
-_MOCK_MODULES: frozenset[str] = frozenset({"unittest.mock", "mock", "pytest_mock"})
 _TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
 _RAW_SQL_ATTRS: frozenset[str] = frozenset({"query_raw", "execute_raw", "compile_raw"})
 _DDL_PREFIXES: tuple[str, ...] = ("CREATE ", "ALTER ", "DROP ", "GRANT ", "ANALYZE ")
-
-
-def _is_mock_module(name: str | None) -> bool:
-    return bool(name) and (name in _MOCK_MODULES or str(name).startswith("unittest.mock."))
-
-
-def _check_future_annotations(node: ast.ImportFrom, rel: str, out: list[LintIssue]) -> None:
-    if node.module == "__future__" and any(a.name == "annotations" for a in node.names):
-        out.append(
-            LintIssue(
-                rule="future-annotations",
-                path=rel,
-                line=node.lineno,
-                message="`from __future__ import annotations` is forbidden (PEP 649)",
-            )
-        )
-
-
-def _check_mock_import(node: ast.Import | ast.ImportFrom, rel: str, out: list[LintIssue]) -> None:
-    if not rel.startswith("tests/"):
-        return
-    if isinstance(node, ast.ImportFrom):
-        if _is_mock_module(node.module) or (
-            node.module == "unittest" and any(a.name == "mock" for a in node.names)
-        ):
-            out.append(
-                LintIssue(
-                    rule="no-mocking",
-                    path=rel,
-                    line=node.lineno,
-                    message=f"mocking ({node.module}) is forbidden in tests/",
-                )
-            )
-        return
-    for alias in node.names:
-        if _is_mock_module(alias.name):
-            out.append(
-                LintIssue(
-                    rule="no-mocking",
-                    path=rel,
-                    line=node.lineno,
-                    message=f"mocking ({alias.name}) is forbidden in tests/",
-                )
-            )
-
-
-def check_imports(node: ast.Import | ast.ImportFrom, rel: str, out: list[LintIssue]) -> None:
-    if isinstance(node, ast.ImportFrom):
-        _check_future_annotations(node, rel, out)
-    _check_mock_import(node, rel, out)
 
 
 def check_type_ignore_comments(text: str, rel: str, out: list[LintIssue]) -> None:

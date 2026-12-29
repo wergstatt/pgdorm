@@ -14,12 +14,6 @@ _GETATTR_BOUNDARY_RE = re.compile(r"#\s*getattr-boundary:\s*\S+")
 _COVERAGE_PRAGMA_INLINE_RE = re.compile(r"#\s*pragma:\s*no\s+cover\b.*#\s*\S+")
 _COVERAGE_BOUNDARY_RE = re.compile(r"#\s*coverage-boundary:\s*\S+")
 _ALLOWED_PRIVATE_GETATTR_ATTRS: frozenset[str] = frozenset({"_fields", "_pgdorm_test_failed"})
-_ALLOWED_TYPED_DICTS: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("python/pgdorm/runtime/_primitives/_trace.py", "RawPlanNodeDict"),
-    }
-)
-_ALLOWED_TYPED_DICT_FILES: frozenset[str] = frozenset({rel for rel, _ in _ALLOWED_TYPED_DICTS})
 _FORBIDDEN_JSON_COL_NAMES: frozenset[str] = frozenset(
     {"Json", "Jsonb", "JsonPath", "dict", "frozendict"}
 )
@@ -286,67 +280,6 @@ def check_typing_boundaries(tree: ast.AST, lines: list[str], rel: str, out: list
     return casts
 
 
-def _is_typed_dict_expr(expr: ast.expr) -> bool:
-    return (isinstance(expr, ast.Name) and expr.id == "TypedDict") or (
-        isinstance(expr, ast.Attribute) and expr.attr == "TypedDict"
-    )
-
-
-def _check_typed_dict_assign(node: ast.Assign, rel: str, out: list[LintIssue]) -> None:
-    if not (isinstance(node.value, ast.Call) and _is_typed_dict_expr(node.value.func)):
-        return
-    for tgt in node.targets:
-        name = tgt.id if isinstance(tgt, ast.Name) else "<expr>"
-        if (rel, name) not in _ALLOWED_TYPED_DICTS:
-            out.append(
-                LintIssue(
-                    rule="no-internal-typed-dict",
-                    path=rel,
-                    line=node.lineno,
-                    message=f"{name} = TypedDict(...) is forbidden in python/pgdorm/",
-                )
-            )
-
-
-def _check_typed_dict_stmt(node: ast.stmt, rel: str, out: list[LintIssue]) -> None:
-    if (
-        isinstance(node, ast.ImportFrom)
-        and node.module == "typing"
-        and any(a.name == "TypedDict" for a in node.names)
-        and rel not in _ALLOWED_TYPED_DICT_FILES
-    ):
-        out.append(
-            LintIssue(
-                rule="no-internal-typed-dict",
-                path=rel,
-                line=node.lineno,
-                message="import TypedDict is forbidden outside explicit JSON boundaries",
-            )
-        )
-    elif (
-        isinstance(node, ast.ClassDef)
-        and any(_is_typed_dict_expr(b) for b in node.bases)
-        and (rel, node.name) not in _ALLOWED_TYPED_DICTS
-    ):
-        out.append(
-            LintIssue(
-                rule="no-internal-typed-dict",
-                path=rel,
-                line=node.lineno,
-                message=f"class {node.name}(TypedDict) is forbidden in python/pgdorm/",
-            )
-        )
-    elif isinstance(node, ast.Assign):
-        _check_typed_dict_assign(node, rel, out)
-
-
-def check_no_internal_typed_dict(tree: ast.Module, rel: str, out: list[LintIssue]) -> None:
-    if not rel.startswith("python/pgdorm/"):
-        return
-    for node in tree.body:
-        _check_typed_dict_stmt(node, rel, out)
-
-
 def _is_col_annotation(ann: ast.expr) -> ast.expr | None:
     if not isinstance(ann, ast.Subscript):
         return None
@@ -446,24 +379,6 @@ def check_non_narrowing_assert(node: ast.Assert, rel: str, out: list[LintIssue])
                     "only `is None`/`is not None`, `isinstance(...)`, `issubclass(...)` "
                     "narrowing asserts are allowed (use an explicit `if ...: raise ...`)"
                 ),
-            )
-        )
-
-
-def check_type_checking_guard(node: ast.If, rel: str, out: list[LintIssue]) -> None:
-    if not rel.startswith("python/pgdorm/"):
-        return
-    test = node.test
-    is_tc = (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
-        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
-    )
-    if is_tc:
-        out.append(
-            LintIssue(
-                rule="type-checking-guard",
-                path=rel,
-                line=node.lineno,
-                message="`if TYPE_CHECKING:` is forbidden in python/pgdorm/",
             )
         )
 

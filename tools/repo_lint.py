@@ -29,11 +29,9 @@ from repo_lint_rules import (
     check_dataclass_rules,
     check_getattr_hygiene,
     check_getattr_never_return,
-    check_imports,
     check_indented_sql,
     check_no_compile_value_error,
     check_no_duplicate_protocols,
-    check_no_internal_typed_dict,
     check_no_json_table_columns,
     check_no_path_str_union,
     check_non_narrowing_assert,
@@ -42,7 +40,6 @@ from repo_lint_rules import (
     check_str_subscript,
     check_subprocess,
     check_ty_ignore_comments,
-    check_type_checking_guard,
     check_type_ignore_comments,
     check_typing_boundaries,
     count_ast_object_params,
@@ -80,14 +77,10 @@ SCAN_DIRS: tuple[str, ...] = (
 
 def _walk_node_rules(tree: ast.AST, rel: str, out: list[LintIssue]) -> None:
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            check_imports(node, rel, out)
-        elif isinstance(node, ast.Call):
+        if isinstance(node, ast.Call):
             check_subprocess(node, rel, out)
         elif isinstance(node, ast.Subscript):
             check_str_subscript(node, rel, out)
-        elif isinstance(node, ast.If):
-            check_type_checking_guard(node, rel, out)
         elif isinstance(node, ast.Assert):
             check_non_narrowing_assert(node, rel, out)
 
@@ -104,7 +97,6 @@ def _lint_file_full(
     issues: list[LintIssue] = []
 
     if path.suffix == ".pyi":
-        check_no_internal_typed_dict(tree, rel, issues)
         return issues, 0, 0, 0, 0
 
     lines = text.splitlines()
@@ -125,7 +117,6 @@ def _lint_file_full(
     check_raw_sql_ast(tree, rel, issues)
     check_cli_no_getattr(tree, rel, issues)
     check_redundant_asyncio_mark(tree, rel, issues)
-    check_no_internal_typed_dict(tree, rel, issues)
     check_no_json_table_columns(tree, rel, issues)
     check_no_path_str_union(tree, rel, issues)
     check_no_compile_value_error(tree, rel, issues)

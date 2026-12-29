@@ -1,10 +1,11 @@
+import tomllib
 from pathlib import Path
 
-from repo_lint import lint_repo_cached
 from tests.architecture._common import (
     ALLOWED_TEST_PGDORM_IMPORTS,
     NESTED_SUBPACKAGES,
     PKG_ROOT,
+    REPO_ROOT,
     SUBPACKAGES,
     collect_pkg_dag,
     collect_tests_graph,
@@ -19,8 +20,9 @@ def test_pgdorm_imports_are_acyclic_and_have_no_type_checking_blocks() -> None:
     cycles = find_cycles(dag)
     assert not cycles, f"Circular imports detected in python/pgdorm: {cycles}"
 
-    tc_hits = lint_repo_cached().errors_for("type-checking-guard")
-    assert not tc_hits, f"`if TYPE_CHECKING:` blocks are forbidden in python/pgdorm/: {tc_hits}"
+    pyproj = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    banned = pyproj["tool"]["ruff"]["lint"]["flake8-tidy-imports"]["banned-api"]
+    assert "typing.TYPE_CHECKING" in banned
 
 
 def test_pgdorm_subpackage_layout_and_no_ancestor_imports() -> None:

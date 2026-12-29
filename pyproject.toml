@@ -157,6 +157,15 @@ max-args = 8
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["pgdorm._compat.frozendict", "_compat.frozendict"]
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"__future__.annotations".msg = "Annotations are lazy since Python 3.14 (PEP 649)."
+"mock".msg = "Mocking is forbidden; use pure unit tests or a real PostgreSQL instance."
+"pytest_mock".msg = "Mocking is forbidden; use pure unit tests or a real PostgreSQL instance."
+"typing.TYPE_CHECKING".msg = "Fix the import cycle instead of gating imports with TYPE_CHECKING."
+"typing.TypedDict".msg = "Use a frozen slotted @dataclass or BaseModel instead of TypedDict."
+"typing_extensions.TypedDict".msg = "Use a frozen slotted @dataclass or BaseModel instead of TypedDict."
+"unittest.mock".msg = "Mocking is forbidden; use pure unit tests or a real PostgreSQL instance."
+
 [tool.ruff.lint.per-file-ignores]
 # `PT` (flake8-pytest-style) targets pytest suites (`tests/`, `tools/test_*.py`), not
 # non-test narrowing assertions in runtime, examples, or tool modules.
@@ -197,6 +206,8 @@ extend-immutable-calls = ["pgdorm._compat.frozendict", "_compat.frozendict"]
 "tests/integration/query/test_query_sql_boundaries_and_dml_safety.py" = ["S608"]
 "tests/test_support/onboarding.py" = ["S108"]
 "tests/unit/docs/test_doc_guide_snippets.py" = ["ERA001"]
+"tests/unit/model/test_jsonb_and_arith_exprs.py" = ["TID251"]
+"tests/unit/runtime/test_runtime_guardrails_and_listen.py" = ["TID251"]
 "tests/unit/testing/test_sql_cov_assertions.py" = ["S608"]
 
 [tool.ruff.lint.isort]

@@ -1,3 +1,5 @@
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -224,10 +226,50 @@ def test_repo_lint_consolidated_rules(tmp_path: Path) -> None:
         path.write_text(src, encoding="utf-8")
         return path
 
-    # 1. `no-mocking` catches `unittest.mock.*` submodule imports.
-    mock_file = _write("tests/test_m.py", "from unittest.mock.patch import object\n")
-    issues, _ = lint_file_issues(mock_file, root=tmp_path)
-    assert {i.rule for i in issues} == {"no-mocking"}
+    # 1. Ruff TID251 enforces banned APIs (`__future__.annotations`, `unittest.mock`,
+    # `mock`, `pytest_mock`, `typing.TYPE_CHECKING`, `typing.TypedDict`).
+    tid_bad = _write(
+        "tests/test_tid_bad.py",
+        "from __future__ import annotations\n"
+        "import mock\n"
+        "import pytest_mock\n"
+        "import typing as t\n"
+        "from typing import TypedDict\n"
+        "from unittest.mock.patch import object as _p\n"
+        "if t.TYPE_CHECKING:\n"
+        "    pass\n"
+        "class Bad(TypedDict):\n"
+        "    x: int\n",
+    )
+    ruff_proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "--select",
+            "TID251",
+            "--config",
+            str(Path(__file__).resolve().parent.parent / "pyproject.toml"),
+            "--no-cache",
+            str(tid_bad),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ruff_proc.returncode == 1
+    for banned_sym in (
+        "__future__.annotations",
+        "`mock`",
+        "`pytest_mock`",
+        "typing.TYPE_CHECKING",
+        "typing.TypedDict",
+        "unittest.mock",
+    ):
+        assert banned_sym in ruff_proc.stdout, (
+            f"Missing TID251 for {banned_sym}:\n{ruff_proc.stdout}"
+        )
 
     # 2. `type-ignore` scans comments via tokenize and ignores string literals.
     ti_ok = _write("python/pgdorm/ok_str.py", 'MSG = "never use # type: ignore here"\n')
@@ -249,7 +291,7 @@ def test_repo_lint_consolidated_rules(tmp_path: Path) -> None:
     issues, _ = lint_file_issues(dc_bad, root=tmp_path)
     assert {"dataclass-options", "dataclass-replace"} <= {i.rule for i in issues}
 
-    # 4. `cli-no-getattr`, `raw-sql-ast`, `no-internal-typed-dict`.
+    # 4. `cli-no-getattr`, `raw-sql-ast`.
     cli_bad = _write(
         "python/pgdorm/migrate/_cli/_x.py",
         "def f(o: object) -> object:\n    return getattr(o, 'x')\n",
@@ -263,14 +305,6 @@ def test_repo_lint_consolidated_rules(tmp_path: Path) -> None:
     raw_issues, _ = lint_file_issues(raw_bad, root=tmp_path)
     assert len(raw_issues) == 2
     assert {i.rule for i in raw_issues} == {"raw-sql-ast"}
-
-    td_bad = _write(
-        "python/pgdorm/bad_td.py",
-        "from typing import TypedDict\nclass Bad(TypedDict):\n    x: int\n",
-    )
-    assert {i.rule for i in lint_file_issues(td_bad, root=tmp_path)[0]} == {
-        "no-internal-typed-dict"
-    }
 
     # 5. `redundant-asyncio-mark` and `typing-boundary` + `typing-casts-cap`.
     async_bad = _write(
