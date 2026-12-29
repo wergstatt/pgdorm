@@ -111,9 +111,15 @@ def _wait_container_ready(
 ) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        rc, _ = container.exec_run(["pg_isready", "-U", "postgres", "-d", database])
-        if int(rc) == 0:
-            return
+        rc_tcp, _ = container.exec_run(
+            ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", database]
+        )
+        if int(rc_tcp) == 0:
+            rc_db, _ = container.exec_run(
+                ["psql", "-U", "postgres", "-d", database, "-tAc", "SELECT 1"]
+            )
+            if int(rc_db) == 0:
+                return
         time.sleep(0.1)
     raise TimeoutError("Timed out waiting for warm PostgreSQL Docker container readiness.")
 

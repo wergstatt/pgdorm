@@ -300,6 +300,7 @@ class _FakeContainerOpts:
     host_ip: str = "0.0.0.0"  # noqa: S104 — tests wildcard host normalization
     port: str = "55432"
     ready_after: int = 1
+    db_ready_after: int = 1
     has_template: bool = False
     fail_bootstrap: bool = False
     fail_template: bool = False
@@ -313,6 +314,8 @@ class _FakeDockerContainer:
         self.status = cfg.status
         self.started = False
         self._ready_checks = 0
+        self._db_checks = 0
+        self.cmds: list[tuple[str, ...]] = []
         self._cfg = cfg
         bindings = [{"HostIp": cfg.host_ip, "HostPort": cfg.port}] if cfg.has_ports else []
         self.attrs: Mapping[str, object] = {"NetworkSettings": {"Ports": {"5432/tcp": bindings}}}
@@ -325,10 +328,16 @@ class _FakeDockerContainer:
         return None
 
     def exec_run(self, cmd: Sequence[str]) -> tuple[int, bytes]:
+        self.cmds.append(tuple(cmd))
         if cmd[0] == "pg_isready":
             self._ready_checks += 1
             return (0, b"ok") if self._ready_checks >= self._cfg.ready_after else (1, b"no")
         sql = str(cmd[-1])
+        if "-tAc" in cmd and sql == "SELECT 1":
+            self._db_checks += 1
+            if self._db_checks >= self._cfg.db_ready_after:
+                return (0, b"1\n")
+            return (2, b'psql: error: FATAL:  database "pgdorm" does not exist\n')
         if "SELECT 1 FROM pg_database" in sql:
             return (0, b"1\n") if self._cfg.has_template else (0, b"\n")
         if "CREATE DATABASE pgdorm_template" in sql:
@@ -679,3 +688,19 @@ def test_stdlib_file_lock_works_without_filelock_and_serializes_threads(
         _native._acquire_cache_lock(tmp_path / "fail.lock"),
     ):
         pass  # pragma: no cover
+
+
+def test_wait_container_ready_verifies_tcp_and_target_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    container = _FakeDockerContainer(
+        "init-race",
+        _FakeContainerOpts(ready_after=1, db_ready_after=2),
+    )
+    with monkeypatch.context() as mp:
+        mp.setattr(time, "sleep", lambda _s: None)
+        _warm._wait_container_ready(container, "pgdorm", timeout=5.0)
+    assert container.cmds == [
+        ("pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pgdorm"),
+        ("psql", "-U", "postgres", "-d", "pgdorm", "-tAc", "SELECT 1"),
+        ("pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "pgdorm"),
+        ("psql", "-U", "postgres", "-d", "pgdorm", "-tAc", "SELECT 1"),
+    ]
