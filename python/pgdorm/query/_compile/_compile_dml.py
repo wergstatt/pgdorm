@@ -26,18 +26,14 @@ from pgdorm.query._ast import (
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import MergeActionRef, NewRef, OldRef, UnsafeDmlError, quote_ident
-from pgdorm.query._compile._compile_insert import (
-    apply_col_decorator,
-    bind_cell,
-    bind_unnest_col_array,
-    updated_at_stamp_col,
-)
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     render_unnest_source,
     source_scope_entries,
     sti_discriminator_predicate,
 )
+from pgdorm.query._compile._compile_unnest import bind_table_unnest_arrays
+from pgdorm.query._compile._row_extract import bind_cell, updated_at_stamp_col
 from pgdorm.query._compile._sql_fmt import (
     Sql,
     format_set_clause,
@@ -117,18 +113,11 @@ def compile_update_many_body(writer: SqlWriter, upd: UpdateMany[object]) -> str:
     tbl_sql = writer.format_table_ref(upd.table)
     upd_meta = upd.table.__pg_meta__
     tname = upd_meta.table or upd.table.__name__.lower()
-    t_cols = upd_meta.columns
     set_parts = [f"{quote_ident(c)} = _u.{quote_ident(c)}" for c in upd.field_cols]
     stamp_col = updated_at_stamp_col(upd.table, set(upd.field_cols))
     if stamp_col is not None:
         set_parts.append(f"{quote_ident(stamp_col)} = now()")
-    phs: list[str] = []
-    u_col_names: list[str] = []
-    for cname, vals in upd.col_arrays:
-        col = t_cols[cname]
-        transformed = [apply_col_decorator(col, v) for v in vals]
-        phs.append(bind_unnest_col_array(writer, tname, col, transformed))
-        u_col_names.append(cname)
+    phs, u_col_names = bind_table_unnest_arrays(writer, upd.table, upd.col_arrays)
     where_parts: list[str | ExprBase] = [
         f"{quote_ident(tname)}.{quote_ident(k)} = _u.{quote_ident(k)}" for k in upd.key_cols
     ]

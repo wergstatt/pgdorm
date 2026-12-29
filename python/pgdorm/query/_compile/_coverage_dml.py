@@ -1,19 +1,14 @@
 """`UPDATE`, `DELETE`, `INSERT`, and `ON CONFLICT` SQL coverage probe emitters."""
 
-from collections.abc import Mapping
-
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import (
     BoolCombineNode,
-    ColBase,
     ColNode,
     CompareNode,
     ExcludedNode,
     ExprBase,
     ExprNode,
-    ParamRef,
     Table,
-    UntypedParamRef,
 )
 from pgdorm.query._ast import (
     Cte,
@@ -26,6 +21,7 @@ from pgdorm.query._ast import (
     Update,
 )
 from pgdorm.query._clauses import quote_ident, quote_sql_str
+from pgdorm.query._compile._compile_unnest import render_cov_rows_source_sql
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
@@ -44,13 +40,12 @@ from pgdorm.query._compile._coverage_joins import (
 )
 from pgdorm.query._compile._coverage_nullability import NullContext
 from pgdorm.query._compile._coverage_types import Outcome, ProbeBuilderState
-from pgdorm.query._compile._row_extract import apply_col_decorator, bind_cell, extract_row_dict
+from pgdorm.query._compile._row_extract import extract_row_dict
 from pgdorm.query._compile._sql_fmt import (
     Sql,
     SqlJoin,
     SqlLit,
     format_exists_probe,
-    format_unnest_with_ordinality,
     render_sql_template,
 )
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
@@ -159,39 +154,11 @@ def emit_update_delete_probes(
         parts.append(wrap_array_cte(len(parts), items, from_sql))
 
 
-def _values_source_cte_sql(
-    table: type[Table],
-    rows: list[dict[str, object]],
-    col_names: tuple[str, ...],
-    cols_map: Mapping[str, ColBase],
-    writer: SqlWriter,
-) -> str:
-    row_tuples: list[str] = []
-    for ord_idx, row in enumerate(rows, start=1):
-        cells: list[str] = []
-        for n in col_names:
-            val = row.get(n)
-            if isinstance(val, (ExprBase, ExprNode)):
-                cells.append(writer.render_expr(val))
-            else:
-                col = cols_map[n]
-                raw_t = str(col.pg_type).removeprefix("custom:")
-                cells.append(f"{bind_cell(writer, table, col, val)}::{raw_t}")
-        cells.append(str(ord_idx))
-        row_tuples.append("(" + ", ".join(cells) + ")")
-    u_defs = [*(quote_ident(c) for c in col_names), "_cov_ord"]
-    return render_sql_template(
-        t"  SELECT *\n  FROM (VALUES\n    {SqlJoin(row_tuples, ',\n    ')}\n"
-        t"  ) AS u({SqlJoin(u_defs)})"
-    )
-
-
 def _insert_source_cte_sql(
     stmt: Insert[object] | InsertMany[object] | InsertFromSelect[object],
     writer: SqlWriter,
     render_subq: SubqRenderer,
 ) -> tuple[str, tuple[str, ...]]:
-    cols_map = stmt.table.__pg_meta__.columns
     if isinstance(stmt, InsertFromSelect) and stmt.from_select_query is not None:
         sub_sql = render_subq(writer, stmt.from_select_query, False)
         col_names = stmt.from_select_cols
@@ -216,28 +183,7 @@ def _insert_source_cte_sql(
         )[0]
         for r in rows
     ]
-    col_names = tuple(n for n in cols_map if any(n in d for d in extracted))
-    if not col_names:
-        return "  SELECT 1 AS _cov_ord WHERE false", ()
-    needs_vals = any(
-        isinstance(d.get(n), (ExprBase, ExprNode, ParamRef, UntypedParamRef))
-        for d in extracted
-        for n in col_names
-    ) or any(str(cols_map[n].pg_type).endswith("[]") for n in col_names)
-    if needs_vals:
-        return _values_source_cte_sql(stmt.table, extracted, col_names, cols_map, writer), col_names
-    arr_phs: list[str] = []
-    for n in col_names:
-        col = cols_map[n]
-        arr_t = f"{str(col.pg_type).removeprefix('custom:')}[]"
-        ph = writer.bind_value([apply_col_decorator(col, d.get(n)) for d in extracted], arr_t)
-        arr_phs.append(f"{ph}::{arr_t}")
-    u_cols = [f"u.{quote_ident(c)}" for c in col_names]
-    unnest_sql = format_unnest_with_ordinality(
-        arr_phs, col_names, alias="u", ordinality_col="_cov_ord"
-    )
-    sql = render_sql_template(t"  SELECT {SqlJoin(u_cols)}, u._cov_ord\n  FROM {Sql(unnest_sql)}")
-    return sql, col_names
+    return render_cov_rows_source_sql(writer, stmt.table, extracted)
 
 
 def _has_nulls_not_distinct(table: type[Table], target: tuple[str, ...]) -> bool:

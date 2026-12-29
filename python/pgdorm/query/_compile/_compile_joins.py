@@ -33,6 +33,7 @@ from pgdorm.query._ast import (
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import child_expr_nodes, quote_ident
+from pgdorm.query._compile._compile_unnest import cast_custom_array_ph
 from pgdorm.query._compile._sql_fmt import format_unnest_with_ordinality
 from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, indent_sql
 
@@ -195,10 +196,7 @@ def render_unnest_source(writer: SqlWriter, src: UnnestSource) -> str:
         )
         arr_raw = f"{raw_t}[]"
         ph = writer.bind_value(bound_vals, arr_raw)
-        arr_info = PgType.parse(arr_raw)
-        if arr_info.oid == 0 or raw_t.startswith("custom:"):
-            ph = f"cast({ph} AS {arr_info.sql})"
-        placeholders.append(ph)
+        placeholders.append(cast_custom_array_ph(ph, PgType.parse(arr_raw), raw_t))
     return format_unnest_with_ordinality(
         placeholders,
         col_names,

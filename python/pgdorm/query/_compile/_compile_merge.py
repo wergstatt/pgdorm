@@ -1,8 +1,6 @@
 """Canonical PostgreSQL 17/18/19 `MERGE INTO` SQL compiler."""
 
-from collections.abc import Mapping, Sequence
-
-from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, TableInfo, UnsetType
+from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, TableInfo
 from pgdorm.query._ast import (
     Cte,
     CteRef,
@@ -17,23 +15,20 @@ from pgdorm.query._ast import (
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import UnsafeDmlError, quote_ident
-from pgdorm.query._compile._compile_insert import bind_unnest_col_array
 from pgdorm.query._compile._compile_joins import (
     default_filter_predicate,
     sti_discriminator_predicate,
+)
+from pgdorm.query._compile._compile_unnest import (
+    render_sparse_unnest_select,
+    render_sparse_values_tuples,
 )
 from pgdorm.query._compile._row_extract import (
     apply_col_decorator,
     extract_row_dict,
     updated_at_stamp_col,
 )
-from pgdorm.query._compile._sql_fmt import (
-    Sql,
-    SqlJoin,
-    format_set_clause,
-    format_unnest_with_ordinality,
-    render_sql_template,
-)
+from pgdorm.query._compile._sql_fmt import format_set_clause
 from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, indent_sql
 
 
@@ -146,88 +141,24 @@ def _render_merge_using(
     return f"(\n{indent_sql(sub_sql)}\n) AS s", cols
 
 
-def _collect_merge_col_arrays(
-    cname: str,
-    col: ColBase,
-    extracted: Sequence[tuple[dict[str, object], set[str]]],
-) -> tuple[list[object], list[bool], bool]:
-    sparse_missing = any(cname not in d for d, _ in extracted)
-    fallback = None if isinstance(col.default, UnsetType) else col.default
-    arr_vals: list[object] = []
-    flags: list[bool] = []
-    for d, _ in extracted:
-        if cname in d:
-            arr_vals.append(apply_col_decorator(col, d[cname]))
-            flags.append(True)
-        else:
-            arr_vals.append(fallback)
-            flags.append(False)
-    return arr_vals, flags, sparse_missing
-
-
-def _render_merge_using_values(
-    writer: SqlWriter,
-    tname: str,
-    t_cols: Mapping[str, ColBase],
-    col_names: list[str],
-    extracted: list[tuple[dict[str, object], set[str]]],
-) -> tuple[str, tuple[str, ...]]:
-    row_tuples: list[str] = []
-    for r_idx, (d, _) in enumerate(extracted):
-        cells: list[str] = []
-        for cname in col_names:
-            col = t_cols[cname]
-            val = apply_col_decorator(col, d.get(cname)) if cname in d else None
-            cells.append(
-                writer.bind_value(val, col.pg_type, context=f"{tname}.{cname} (row {r_idx})")
-            )
-        row_tuples.append(f"({', '.join(cells)})")
-    cols_s = ", ".join(quote_ident(c) for c in col_names)
-    sub = "VALUES\n" + ",\n".join(f"  {rt}" for rt in row_tuples)
-    return f"(\n{indent_sql(sub)}\n) AS s({cols_s})", tuple(col_names)
-
-
 def render_merge_using_rows(
     writer: SqlWriter, mrg: Merge[object, object]
 ) -> tuple[str, tuple[str, ...]]:
     row_cls = mrg.source_row_type or mrg.table
     tbl = row_cls if isinstance(row_cls, type) and issubclass(row_cls, Table) else mrg.table
-    tbl_meta = TableInfo.of(tbl)
-    t_cols = tbl_meta.columns
-    tname = tbl_meta.table or tbl.__name__.lower()
+    t_cols = TableInfo.of(tbl).columns
     extracted = [
         extract_row_dict(tbl, r, by_name=False, exclude=(), overrides=()) for r in mrg.source_rows
     ]
     col_names = [c for c in t_cols if any(c in d for d, _ in extracted)]
     if any(t_cols[c].pg_type.endswith("[]") for c in col_names):
-        return _render_merge_using_values(writer, tname, t_cols, col_names, extracted)
-    phs: list[str] = []
-    u_aliases: list[str] = []
-    sel_exprs: list[str] = []
-    u_idx = 0
-    for cname in col_names:
-        col = t_cols[cname]
-        arr_vals, flags, sparse_missing = _collect_merge_col_arrays(cname, col, extracted)
-        val_alias = f"c{u_idx}"
-        u_idx += 1
-        phs.append(bind_unnest_col_array(writer, tname, col, arr_vals))
-        u_aliases.append(val_alias)
-        default_sql = col.default_sql
-        if sparse_missing and default_sql is not None:
-            flag_alias = f"c{u_idx}"
-            u_idx += 1
-            phs.append(writer.bind_value(flags, "bool[]"))
-            u_aliases.append(flag_alias)
-            sel_exprs.append(
-                f"CASE WHEN u.{flag_alias} THEN u.{val_alias} ELSE {default_sql} END "
-                f"AS {quote_ident(cname)}"
-            )
-        else:
-            sel_exprs.append(f"u.{val_alias} AS {quote_ident(cname)}")
-    unnest_sql = format_unnest_with_ordinality(phs, u_aliases, alias="u")
-    sub = render_sql_template(
-        t"SELECT {SqlJoin(sel_exprs)}\nFROM {Sql(unnest_sql)}\nORDER BY u.ord"
-    )
+        row_tuples = render_sparse_values_tuples(
+            writer, tbl, col_names, [d for d, _ in extracted], missing_as_default=False
+        )
+        cols_s = ", ".join(quote_ident(c) for c in col_names)
+        sub = "VALUES\n" + ",\n".join(f"  {rt}" for rt in row_tuples)
+        return f"(\n{indent_sql(sub)}\n) AS s({cols_s})", tuple(col_names)
+    sub = render_sparse_unnest_select(writer, tbl, col_names, extracted, alias_output=True)
     return f"(\n{indent_sql(sub)}\n) AS s", tuple(col_names)
 
 

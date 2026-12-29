@@ -6,9 +6,12 @@ from pgdorm.enums import RowLockMode
 from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, UnsetType
 from pgdorm.query._ast import Insert, InsertMany, OnConflictSpec
 from pgdorm.query._clauses import excluded, quote_ident
-from pgdorm.query._compile._bind import coerce_unnest_column
+from pgdorm.query._compile._compile_unnest import (
+    bind_unnest_col_array,
+    render_sparse_unnest_select,
+    render_sparse_values_tuples,
+)
 from pgdorm.query._compile._row_extract import (
-    apply_col_decorator,
     apply_col_decorator_list,
     bind_cell,
     extract_homogeneous_columns,
@@ -237,19 +240,6 @@ def _needs_values_fallback(
     return False
 
 
-def bind_unnest_col_array(
-    writer: SqlWriter, tname: str, col: ColBase, arr_vals: Sequence[object]
-) -> str:
-    """Validate, coerce, and bind an UNNEST column array, casting custom/OID-0 types."""
-    coerced, arr_info, custom_tag = coerce_unnest_column(
-        arr_vals, col.pg_type, ctx_prefix=f"{tname}.{col.name}"
-    )
-    ph = writer.bind_prevalidated(coerced, arr_info, custom_tag=custom_tag)
-    if arr_info.oid == 0 or col.pg_type.startswith("custom:"):
-        ph = f"cast({ph} AS {arr_info.sql})"
-    return ph
-
-
 def _compile_insert_many_unnest_columnar(
     writer: SqlWriter,
     table: type[Table],
@@ -369,97 +359,18 @@ def compile_insert_many_body(
             "insert_many() does not support SQL Expr values; "
             "use pg.insert(...).values(...) or pipe.stage(...) + pg.merge(...)"
         )
+    cols_s = ", ".join(quote_ident(c) for c in all_col_names)
+    oc_sql = _render_on_conflict(writer, ins.table, ins.on_conflict, supplied_cols=supplied_union)
     if _needs_values_fallback(t_cols, all_col_names, extracted):
-        return _compile_insert_many_values(
-            writer, ins.table, tbl_sql, all_col_names, extracted, ins.on_conflict, supplied_union
+        row_tuples = render_sparse_values_tuples(
+            writer,
+            ins.table,
+            all_col_names,
+            [d for d, _ in extracted],
+            missing_as_default=True,
         )
-    return _compile_insert_many_unnest(
-        writer, ins.table, tbl_sql, all_col_names, extracted, ins.on_conflict, supplied_union
+        return f"INSERT INTO {tbl_sql} ({cols_s})\nVALUES {', '.join(row_tuples)}{oc_sql}"
+    sel_sql = render_sparse_unnest_select(
+        writer, ins.table, all_col_names, extracted, alias_output=False
     )
-
-
-def _compile_insert_many_unnest(
-    writer: SqlWriter,
-    table: type[Table],
-    tbl_sql: str,
-    col_names: list[str],
-    extracted: list[tuple[dict[str, object], set[str]]],
-    oc: OnConflictSpec | None,
-    supplied_cols: list[str],
-) -> str:
-    t_cols = table.__pg_meta__.columns
-    tname = table.__pg_meta__.table or table.__name__.lower()
-    unnest_phs: list[str] = []
-    unnest_aliases: list[str] = []
-    select_exprs: list[str] = []
-    u_idx = 0
-    for cname in col_names:
-        col = t_cols[cname]
-        sparse_missing = any(cname not in d for d, _ in extracted)
-        arr_vals, present_flags = _collect_unnest_column(col, cname, extracted)
-        val_alias = f"c{u_idx}"
-        u_idx += 1
-        unnest_phs.append(bind_unnest_col_array(writer, tname, col, arr_vals))
-        unnest_aliases.append(val_alias)
-        default_sql = col.default_sql
-        if sparse_missing and default_sql is not None:
-            flag_alias = f"c{u_idx}"
-            u_idx += 1
-            unnest_phs.append(writer.bind_value(present_flags, "bool[]"))
-            unnest_aliases.append(flag_alias)
-            select_exprs.append(
-                f"CASE WHEN u.{flag_alias} THEN u.{val_alias} ELSE {default_sql} END"
-            )
-        else:
-            select_exprs.append(f"u.{val_alias}")
-    cols_s = ", ".join(quote_ident(c) for c in col_names)
-    unnest_sql = format_unnest_with_ordinality(unnest_phs, unnest_aliases, alias="u")
-    oc_sql = _render_on_conflict(writer, table, oc, supplied_cols=supplied_cols)
-    return (
-        f"INSERT INTO {tbl_sql} ({cols_s})\n"
-        f"SELECT {', '.join(select_exprs)}\n"
-        f"FROM {unnest_sql}\n"
-        f"ORDER BY u.ord{oc_sql}"
-    )
-
-
-def _collect_unnest_column(
-    col: ColBase,
-    cname: str,
-    extracted: list[tuple[dict[str, object], set[str]]],
-) -> tuple[list[object], list[bool]]:
-    arr_vals: list[object] = []
-    flags: list[bool] = []
-    fallback = None if isinstance(col.default, UnsetType) else col.default
-    for d, _ in extracted:
-        if cname in d:
-            arr_vals.append(apply_col_decorator(col, d[cname]))
-            flags.append(True)
-        else:
-            arr_vals.append(fallback)
-            flags.append(False)
-    return arr_vals, flags
-
-
-def _compile_insert_many_values(
-    writer: SqlWriter,
-    table: type[Table],
-    tbl_sql: str,
-    col_names: list[str],
-    extracted: list[tuple[dict[str, object], set[str]]],
-    oc: OnConflictSpec | None,
-    supplied_cols: list[str],
-) -> str:
-    t_cols = table.__pg_meta__.columns
-    row_sqls: list[str] = []
-    for row_idx, (d, _) in enumerate(extracted):
-        cells: list[str] = []
-        for cname in col_names:
-            if cname in d:
-                cells.append(bind_cell(writer, table, t_cols[cname], d[cname], row_idx=row_idx))
-            else:
-                cells.append("DEFAULT")
-        row_sqls.append(f"({', '.join(cells)})")
-    cols_s = ", ".join(quote_ident(c) for c in col_names)
-    oc_sql = _render_on_conflict(writer, table, oc, supplied_cols=supplied_cols)
-    return f"INSERT INTO {tbl_sql} ({cols_s})\nVALUES {', '.join(row_sqls)}{oc_sql}"
+    return f"INSERT INTO {tbl_sql} ({cols_s})\n{sel_sql}{oc_sql}"
