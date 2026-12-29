@@ -52,6 +52,16 @@ def merge_alias_map(mrg: Merge[object, object]) -> dict[str, str]:
     return remap
 
 
+def merge_target_scope_preds(table: type[Table], *, unfiltered: bool) -> list[ExprBase]:
+    """Return active STI discriminator and `__default_filter__` predicates for `table`."""
+    out: list[ExprBase] = []
+    if (sti_t := sti_discriminator_predicate(table)) is not None:
+        out.append(sti_t)
+    if (df_t := default_filter_predicate(table, unfiltered=unfiltered)) is not None:
+        out.append(df_t)
+    return out
+
+
 def compile_merge_body(
     writer: SqlWriter,
     mrg: Merge[object, object],
@@ -66,6 +76,7 @@ def compile_merge_body(
         raise QueryBuildError("Merge statement requires at least one WHEN clause")
     _check_merge_by_source_safety(mrg)
     tbl_sql = writer.format_table_ref(mrg.table)
+    unfiltered = bool(mrg.unfiltered_reason)
     with writer.scope(table_scope=None):
         using_sql, source_cols = _render_merge_using(writer, mrg, render_any_stmt)
     src = mrg.source
@@ -73,6 +84,7 @@ def compile_merge_body(
     with writer.scope(
         qualify_cols=True,
         alias_remap=merge_alias_map(mrg),
+        unfiltered=unfiltered,
         table_scope={"t": mrg.table.__pg_meta__.schema, "s": s_schema},
     ):
         if mrg.on_never_flag:
@@ -83,10 +95,7 @@ def compile_merge_body(
                 if mrg.on_pred is not None
                 else [f"t.{quote_ident(tc)} = s.{quote_ident(sc)}" for tc, sc in mrg.on_pairs]
             )
-            if (sti_t := sti_discriminator_predicate(mrg.table)) is not None:
-                on_parts.append(sti_t)
-            if (df_t := default_filter_predicate(mrg.table, unfiltered=False)) is not None:
-                on_parts.append(df_t)
+            on_parts.extend(merge_target_scope_preds(mrg.table, unfiltered=unfiltered))
             on_sql = f"ON {writer.render_conjunction(on_parts)}"
         lines = [f"MERGE INTO {tbl_sql} AS t", f"USING {using_sql}", on_sql]
         for clause in mrg.when_clauses:
@@ -173,8 +182,11 @@ def _render_merge_when(
         "not_matched": "WHEN NOT MATCHED",
         "not_matched_by_source": "WHEN NOT MATCHED BY SOURCE",
     }[clause.match_kind]
-    if clause.condition is not None:
-        head_kw += f" AND {writer.render_expr(clause.condition)}"
+    conds: list[ExprBase] = [clause.condition] if clause.condition is not None else []
+    if clause.match_kind == "not_matched_by_source":
+        conds.extend(merge_target_scope_preds(mrg.table, unfiltered=bool(mrg.unfiltered_reason)))
+    if conds:
+        head_kw += f" AND {writer.render_conjunction(conds)}"
     head_kw += " THEN"
     if clause.action == "delete":
         return f"{head_kw}\n  DELETE"

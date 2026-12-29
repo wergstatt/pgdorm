@@ -346,6 +346,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
     on_never_flag: bool = False
     when_clauses: tuple[MergeWhenClause, ...] = ()
     allow_full_table_reason: str | None = None
+    unfiltered_reason: str | None = None
     op_tag: str | None = None
     timeout_ms: int | None = None
     allow_seq_scan_reason: str | None = None
@@ -371,6 +372,9 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         return replace(
             self, allow_full_table_reason=validate_reason(reason, exc_type=QueryBuildError)
         )
+
+    def unfiltered(self, *, reason: str) -> Merge[T, S]:
+        return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))
 
     @overload
     def using[SrcT](self, source: type[SrcT]) -> Merge[T, SrcT]: ...

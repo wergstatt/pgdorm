@@ -281,3 +281,80 @@ def test_merge_sparse_unset_and_custom_type_unnest_casts() -> None:
         .when_matched_update(by_name=True)
     )
     assert "first_name = s.first_name" in m_scalar_sub.sql
+
+
+def test_merge_not_matched_by_source_scopes_sti_and_default_filter_and_coverage() -> None:
+    from pgdorm.testing import inspect_coverage
+    from tests.test_support.model_fixtures import (
+        ReadParityCardPay,
+        SoftDeleteCardPay,
+        SoftDeleteNote,
+    )
+
+    with pytest.raises(pgd.errors.QueryBuildError):
+        pgd.merge(SoftDeleteNote).unfiltered(reason="   ")
+
+    # 1. STI variant only (with on_never + allow_full_table)
+    feed_sti = pgd.select_expr(pgd.lit("R1").alias("ref"))
+    m_sti = (
+        pgd.merge(ReadParityCardPay)
+        .using(feed_sti)
+        .on_never()
+        .when_not_matched_by_source_delete()
+        .allow_full_table(reason="sync STI variant")
+    )
+    sql_sti = pgd.compile(m_sti).sql
+    assert "ON FALSE" in sql_sti
+    assert (
+        "WHEN NOT MATCHED BY SOURCE AND t.read_parity_kind_type_id = $2 THEN\n  DELETE" in sql_sti
+    )
+    probe_sti = inspect_coverage(m_sti).probe_sql
+    assert probe_sti is not None
+    assert "t.read_parity_kind_type_id = $2" in probe_sti
+
+    # 2. __default_filter__ only (filtered vs .unfiltered(reason=...))
+    feed_note = pgd.select_expr(
+        pgd.lit(1).alias("soft_delete_note_id"), pgd.lit("hi").alias("body")
+    )
+    m_df = (
+        pgd.merge(SoftDeleteNote)
+        .using(feed_note)
+        .on(SoftDeleteNote.soft_delete_note_id)
+        .when_not_matched_by_source_update(
+            SoftDeleteNote.body.to("archived"),
+            where=(SoftDeleteNote.body == "a") | (SoftDeleteNote.body == "b"),
+        )
+    )
+    sql_df = pgd.compile(m_df).sql
+    assert (
+        "WHEN NOT MATCHED BY SOURCE AND (t.body = $3 OR t.body = $4) AND t.deleted_at IS NULL THEN"
+        in sql_df
+    )
+    probe_df = inspect_coverage(m_df).probe_sql
+    assert probe_df is not None
+    assert "t.deleted_at IS NULL" in probe_df
+
+    sql_unf = pgd.compile(m_df.unfiltered(reason="reconcile soft-deleted notes")).sql
+    assert "deleted_at IS NULL" not in sql_unf
+
+    # 3. Combined STI + __default_filter__ with .unfiltered(reason=...) keeps STI discriminator!
+    feed_both = pgd.select_expr(pgd.lit("C1").alias("ref"))
+    m_both_unf = (
+        pgd.merge(SoftDeleteCardPay)
+        .using(feed_both)
+        .on(SoftDeleteCardPay.ref)
+        .when_matched_do_nothing()
+        .when_not_matched_by_source_delete(where=SoftDeleteCardPay.ref.is_not_null())
+        .unfiltered(reason="purge soft-deleted card rows too")
+    )
+    sql_both_unf = pgd.compile(m_both_unf).sql
+    assert "deleted_at IS NULL" not in sql_both_unf
+    assert "t.read_parity_kind_type_id = $2" in sql_both_unf
+    assert (
+        "WHEN NOT MATCHED BY SOURCE AND t.ref IS NOT NULL AND t.read_parity_kind_type_id = $3 THEN"
+        in sql_both_unf
+    )
+    probe_both_unf = inspect_coverage(m_both_unf).probe_sql
+    assert probe_both_unf is not None
+    assert "deleted_at IS NULL" not in probe_both_unf
+    assert "t.read_parity_kind_type_id =" in probe_both_unf

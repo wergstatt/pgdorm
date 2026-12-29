@@ -1,12 +1,13 @@
 """`MERGE` SQL AST branch coverage probe emitter (with fallthrough & post-update RETURNING)."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.enums import SqlBranchKind
-from pgdorm.model import ExprNode, TableInfo
+from pgdorm.model import ExprBase, ExprNode, TableInfo
 from pgdorm.query._ast import Merge, MergeWhenClause, ReadQuery, source_alias_name
 from pgdorm.query._clauses import quote_ident
-from pgdorm.query._compile._compile_merge import render_merge_using_rows
+from pgdorm.query._compile._compile_merge import merge_target_scope_preds, render_merge_using_rows
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
@@ -36,6 +37,7 @@ class _MergeLoopCtx:
     did: int
     s_marker: str
     t_marker: str
+    t_by_source_marker: str
     priors: dict[str, str | None]
     last_cond: dict[str, bool]
     env: ExprExtractEnv
@@ -59,22 +61,28 @@ def _merge_source_cte(
     )
 
 
-def _merge_on_and_key(stmt: Merge[object, object], w: SqlWriter) -> tuple[str, str]:
+def _merge_on_and_key(
+    stmt: Merge[object, object], w: SqlWriter, scope_preds: Sequence[ExprBase]
+) -> tuple[str, str]:
     default_key = next(iter(stmt.table.__pg_meta__.pk_order or ("ctid",)))
     if stmt.on_never_flag:
         return "false", default_key
-    if stmt.on_pred is not None:
-        return w.render_expr(stmt.on_pred), default_key
-    on_sql = " AND ".join(f"t.{quote_ident(tc)} = s.{quote_ident(sc)}" for tc, sc in stmt.on_pairs)
-    return on_sql, stmt.on_pairs[0][0]
+    on_parts: list[str | ExprBase] = (
+        [stmt.on_pred]
+        if stmt.on_pred is not None
+        else [f"t.{quote_ident(tc)} = s.{quote_ident(sc)}" for tc, sc in stmt.on_pairs]
+    )
+    on_parts.extend(scope_preds)
+    key_col = default_key if stmt.on_pred is not None else stmt.on_pairs[0][0]
+    return w.render_conjunction(on_parts), key_col
 
 
-def _match_base_cond(mk: str, s_marker: str, t_marker: str) -> str:
+def _match_base_cond(mk: str, mctx: _MergeLoopCtx) -> str:
     if mk == "matched":
-        return f"({s_marker} AND {t_marker})"
+        return f"({mctx.s_marker} AND {mctx.t_marker})"
     if mk == "not_matched":
-        return f"({s_marker} AND NOT ({t_marker}))"
-    return f"(NOT ({s_marker}) AND {t_marker})"
+        return f"({mctx.s_marker} AND NOT ({mctx.t_marker}))"
+    return f"(NOT ({mctx.s_marker}) AND {mctx.t_by_source_marker})"
 
 
 def _emit_merge_clause(
@@ -84,7 +92,7 @@ def _emit_merge_clause(
     mctx: _MergeLoopCtx,
 ) -> tuple[str, dict[str, ExprNode]] | None:
     mk = clause.match_kind
-    base_cond = _match_base_cond(mk, mctx.s_marker, mctx.t_marker)
+    base_cond = _match_base_cond(mk, mctx)
     guard = combine_guard(mctx.priors[mk], base_cond)
     if clause.condition is not None:
         c_sql = mctx.env.writer.render_expr(clause.condition)
@@ -120,9 +128,7 @@ def _emit_merge_fallthroughs(mctx: _MergeLoopCtx) -> None:
         ("not_matched_by_source", "not_matched_by_source_fallthrough"),
     ):
         if mctx.last_cond[mk]:
-            fall = combine_guard(
-                mctx.priors[mk], _match_base_cond(mk, mctx.s_marker, mctx.t_marker)
-            )
+            fall = combine_guard(mctx.priors[mk], _match_base_cond(mk, mctx))
             bf = mctx.env.state.add_branch(
                 kind=SqlBranchKind.MERGE_ARM.value,
                 outcome=label,
@@ -168,13 +174,22 @@ def emit_merge_probes(
     t_ref = writer.format_table_ref(stmt.table)
     has_by_source = any(c.match_kind == "not_matched_by_source" for c in stmt.when_clauses)
     join_kw = "FULL JOIN" if has_by_source else "LEFT JOIN"
+    unfiltered = bool(stmt.unfiltered_reason)
+    scope_preds = merge_target_scope_preds(stmt.table, unfiltered=unfiltered)
     remap = {tbl_name: "t"}
     if src_alias != tbl_name:
         remap[src_alias] = "s"
-    with writer.scope(qualify_cols=True, alias_remap=remap, replace_remap=True) as w:
-        on_sql, t_key_col = _merge_on_and_key(stmt, w)
+    with writer.scope(
+        qualify_cols=True, alias_remap=remap, replace_remap=True, unfiltered=unfiltered
+    ) as w:
+        on_sql, t_key_col = _merge_on_and_key(stmt, w, scope_preds)
         s_marker = "s._cov_s IS NOT NULL" if has_by_source else "true"
         t_marker = f"t.{quote_ident(t_key_col)} IS NOT NULL"
+        t_by_source_marker = (
+            f"{t_marker} AND ({w.render_conjunction(scope_preds)})"
+            if has_by_source and scope_preds
+            else t_marker
+        )
         mg_src_from = (
             "(SELECT true AS _cov_s, * FROM _cov_mgsrc_0) AS s"
             if has_by_source
@@ -190,6 +205,7 @@ def emit_merge_probes(
             did=state.next_decision_id(),
             s_marker=s_marker,
             t_marker=t_marker,
+            t_by_source_marker=t_by_source_marker,
             priors={"matched": None, "not_matched": None, "not_matched_by_source": None},
             last_cond={"matched": False, "not_matched": False, "not_matched_by_source": False},
             env=env,

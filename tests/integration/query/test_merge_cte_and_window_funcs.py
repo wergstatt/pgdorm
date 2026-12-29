@@ -287,3 +287,253 @@ async def test_merge_returning_qualified_overlapping_expressions_live(dorm_db: T
             ]
         ),
     )
+
+
+async def test_merge_not_matched_by_source_preserves_other_variants_and_soft_deleted_rows_live(
+    dorm_db: TestDB,
+) -> None:
+    from pgdorm.testing import SqlBranchKind, sql_coverage
+    from tests.test_support.dorm import CleaningTask, MaintenanceTask, Room, Task
+    from tests.test_support.model_fixtures import (
+        ReadParityKindType,
+        SoftDeleteBankPay,
+        SoftDeleteCardPay,
+        SoftDeleteNote,
+        SoftDeletePay,
+    )
+
+    await dorm_db.create_all(
+        SoftDeleteNote, ReadParityKindType, SoftDeletePay, SoftDeleteCardPay, SoftDeleteBankPay
+    )
+    room = await create(dorm_db, Room)
+
+    with sql_coverage() as cov:
+        # 1. STI variant only (CleaningTask vs MaintenanceTask): UPDATE & DELETE (where= & full)
+        c_keep = await create(dorm_db, CleaningTask, room=room, summary="c-keep")
+        c_stale = await create(dorm_db, CleaningTask, room=room, summary="c-stale")
+        m_sib = await create(dorm_db, MaintenanceTask, room=room, summary="m-sibling")
+        feed_task = pgd.select_expr(pgd.lit(c_keep.task_id).alias("task_id"))
+
+        await dorm_db.execute(
+            pgd.merge(CleaningTask)
+            .using(feed_task)
+            .on(CleaningTask.task_id)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_update(
+                CleaningTask.summary.to("c-updated"),
+                where=CleaningTask.summary == "c-stale",
+            )
+        )
+        await dorm_db.execute(
+            pgd.merge(CleaningTask)
+            .using(feed_task)
+            .on(CleaningTask.task_id)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_update(CleaningTask.summary.to("c-updated-all"))
+            .allow_full_table(reason="sync cleaning tasks")
+        )
+        assert (
+            await dorm_db.one(
+                pgd.select(MaintenanceTask).where(MaintenanceTask.task_id == m_sib.task_id)
+            )
+        ).summary == "m-sibling"
+        assert (
+            await dorm_db.one(
+                pgd.select(CleaningTask).where(CleaningTask.task_id == c_stale.task_id)
+            )
+        ).summary == "c-updated-all"
+
+        c_del_w = await create(dorm_db, CleaningTask, room=room, summary="c-del-where")
+        await dorm_db.execute(
+            pgd.merge(CleaningTask)
+            .using(feed_task)
+            .on(CleaningTask.task_id)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_delete(where=CleaningTask.task_id == c_del_w.task_id)
+        )
+        await dorm_db.execute(
+            pgd.merge(CleaningTask)
+            .using(feed_task)
+            .on(CleaningTask.task_id)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_delete()
+            .allow_full_table(reason="prune missing cleaning tasks")
+        )
+        remaining_tasks = await dorm_db.all(pgd.select(Task).order_by(Task.task_id.asc()))
+        assert [t.task_id for t in remaining_tasks] == [c_keep.task_id, m_sib.task_id]
+
+        # 2. __default_filter__ only (SoftDeleteNote): UPDATE & DELETE (where= & full)
+        ts = datetime(2026, 1, 1, tzinfo=UTC)
+        n_keep = await dorm_db.insert(SoftDeleteNote(body="n-keep"))
+        n_upd = await dorm_db.insert(SoftDeleteNote(body="n-stale"))
+        n_soft = await dorm_db.insert(SoftDeleteNote(body="n-deleted", deleted_at=ts))
+        feed_note = pgd.select_expr(
+            pgd.lit(n_keep.soft_delete_note_id).alias("soft_delete_note_id")
+        )
+
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteNote)
+            .using(feed_note)
+            .on(SoftDeleteNote.soft_delete_note_id)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_update(
+                SoftDeleteNote.body.to("n-upd-1"), where=SoftDeleteNote.body == "n-stale"
+            )
+        )
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteNote)
+            .using(feed_note)
+            .on(SoftDeleteNote.soft_delete_note_id)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_update(SoftDeleteNote.body.to("n-upd-all"))
+            .allow_full_table(reason="archive missing active notes")
+        )
+        assert (
+            await dorm_db.one(
+                pgd.select(SoftDeleteNote)
+                .unfiltered(reason="verify soft-deleted note untouched")
+                .where(SoftDeleteNote.soft_delete_note_id == n_soft.soft_delete_note_id)
+            )
+        ).body == "n-deleted"
+        assert (
+            await dorm_db.one(
+                pgd.select(SoftDeleteNote).where(
+                    SoftDeleteNote.soft_delete_note_id == n_upd.soft_delete_note_id
+                )
+            )
+        ).body == "n-upd-all"
+
+        n_del_w = await dorm_db.insert(SoftDeleteNote(body="n-del-w"))
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteNote)
+            .using(feed_note)
+            .on(SoftDeleteNote.soft_delete_note_id)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_delete(
+                where=SoftDeleteNote.soft_delete_note_id == n_del_w.soft_delete_note_id
+            )
+        )
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteNote)
+            .using(feed_note)
+            .on(SoftDeleteNote.soft_delete_note_id)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_delete()
+            .allow_full_table(reason="delete missing active notes")
+        )
+        all_notes = await dorm_db.all(
+            pgd.select(SoftDeleteNote)
+            .unfiltered(reason="verify soft-deleted note survived")
+            .order_by(SoftDeleteNote.soft_delete_note_id.asc())
+        )
+        assert [(n.soft_delete_note_id, n.body) for n in all_notes] == [
+            (n_keep.soft_delete_note_id, "n-keep"),
+            (n_soft.soft_delete_note_id, "n-deleted"),
+        ]
+
+        # 3. Combined STI + __default_filter__ (SoftDeleteCardPay vs SoftDeleteBankPay + soft)
+        p_keep = await dorm_db.insert(SoftDeleteCardPay(ref="c-keep", status="live"))
+        p_upd = await dorm_db.insert(SoftDeleteCardPay(ref="c-stale", status="live"))
+        p_soft = await dorm_db.insert(
+            SoftDeleteCardPay(ref="c-soft", status="trash", deleted_at=ts)
+        )
+        b_sib = await dorm_db.insert(SoftDeleteBankPay(ref="b-sib", status="bank-live"))
+        feed_card = pgd.select_expr(pgd.lit("c-keep").alias("ref"))
+
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteCardPay)
+            .using(feed_card)
+            .on(SoftDeleteCardPay.ref)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_update(
+                SoftDeleteCardPay.status.to("card-stale"),
+                where=SoftDeleteCardPay.ref == "c-stale",
+            )
+        )
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteCardPay)
+            .using(feed_card)
+            .on(SoftDeleteCardPay.ref)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_update(SoftDeleteCardPay.status.to("card-swept"))
+            .allow_full_table(reason="sweep unmatched active card rows")
+        )
+        # on_never() update also scopes to active SoftDeleteCardPay only
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteCardPay)
+            .using(feed_card)
+            .on_never()
+            .when_not_matched_by_source_update(
+                SoftDeleteCardPay.status.to("card-never"),
+                where=SoftDeleteCardPay.ref == "c-stale",
+            )
+        )
+        p_del_w = await dorm_db.insert(SoftDeleteCardPay(ref="c-del-w", status="live"))
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteCardPay)
+            .using(feed_card)
+            .on(SoftDeleteCardPay.ref)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_delete(where=SoftDeleteCardPay.ref == p_del_w.ref)
+        )
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteCardPay)
+            .using(feed_card)
+            .on(SoftDeleteCardPay.ref)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_delete()
+            .allow_full_table(reason="delete unmatched active card rows")
+        )
+        surviving = await dorm_db.all(
+            pgd.select(SoftDeletePay)
+            .unfiltered(reason="check all STI + soft-deleted rows")
+            .order_by(SoftDeletePay.soft_delete_pay_id.asc())
+        )
+        assert [(r.ref, r.status) for r in surviving] == [
+            (p_keep.ref, "live"),
+            (p_soft.ref, "trash"),
+            (b_sib.ref, "bank-live"),
+        ]
+        _ = p_upd
+
+        # .unfiltered(reason=...) reaches soft-deleted card rows while sparing sibling bank rows.
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteCardPay)
+            .using(feed_card)
+            .on(SoftDeleteCardPay.ref)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_delete()
+            .allow_full_table(reason="purge soft-deleted card rows too")
+            .unfiltered(reason="include soft-deleted card rows")
+        )
+        after_unf = await dorm_db.all(
+            pgd.select(SoftDeletePay)
+            .unfiltered(reason="verify sibling bank variant still intact")
+            .order_by(SoftDeletePay.soft_delete_pay_id.asc())
+        )
+        assert [(r.ref, r.status) for r in after_unf] == [
+            ("c-keep", "live"),
+            ("b-sib", "bank-live"),
+        ]
+    report = cov.report()
+    merge_qs = [q for q in report.queries if q.sql.startswith("MERGE INTO")]
+    assert len(merge_qs) == 14
+    for q in report.queries:
+        assert q.probe_errors == ()
+
+    # Probe accuracy: when only sibling bank row is unmatched, by-source arm stays unhit.
+    with sql_coverage() as cov_empty:
+        await dorm_db.execute(
+            pgd.merge(SoftDeleteCardPay)
+            .using(feed_card)
+            .on(SoftDeleteCardPay.ref)
+            .when_matched_do_nothing()
+            .when_not_matched_by_source_delete()
+            .allow_full_table(reason="no unmatched card rows left")
+        )
+    q_empty = next(q for q in cov_empty.report().queries if not q.sql.startswith("-- "))
+    assert q_empty.probe_errors == ()
+    covered_outcomes = {
+        b.outcome for b in q_empty.covered_branches if b.kind == SqlBranchKind.MERGE_ARM
+    }
+    assert covered_outcomes == {"clause[0]:matched"}

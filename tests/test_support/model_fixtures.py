@@ -657,3 +657,18 @@ class DecoratedArrayItem(pgd.Table, schema="ext"):
     parts: pgd.Col[list[Annotated[Money, MoneyType()]]]
     levels: pgd.Col[list[LevelEnum]]
     opt_email: pgd.Col[Annotated[str, LowerEmail()] | None] = pgd.col(default=None)
+
+
+class SoftDeletePay(SoftDeleteMixin, schema="ext"):
+    soft_delete_pay_id: pgd.Col[int] = pgd.pk()
+    read_parity_kind_type_id: pgd.Col[ReadParityKindType] = pgd.discriminator(ReadParityKindType)
+    ref: pgd.Col[str] = pgd.col(unique=True)
+    status: pgd.Col[str] = pgd.col(default="active")
+
+
+class SoftDeleteCardPay(SoftDeletePay, variant=ReadParityKindType.CARD):
+    last4: pgd.Col[str] = pgd.col(default="0000")
+
+
+class SoftDeleteBankPay(SoftDeletePay, variant=ReadParityKindType.BANK):
+    iban: pgd.Col[str] = pgd.col(default="DE00")
