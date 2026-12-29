@@ -769,8 +769,9 @@ async def canonicalize_snapshot_with_pg(
             resolved[tkey] = tbl
             continue
         ck = _table_canon_key(tbl, has_trgm=has_trgm, schema_tables=schema_tables)
-        hit = _TABLE_CANON_CACHE.get(ck)
+        hit = _TABLE_CANON_CACHE.pop(ck, None)
         if hit is not None:
+            _TABLE_CANON_CACHE[ck] = hit
             resolved[tkey] = hit
             continue
         uncached[tkey] = tbl

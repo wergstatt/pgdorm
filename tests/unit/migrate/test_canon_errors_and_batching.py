@@ -179,6 +179,53 @@ async def test_canon_splits_large_schemas_into_bounded_batches() -> None:
         canon_mod._TABLE_CANON_CACHE.clear()
 
 
+async def test_canon_cache_lru_retains_active_schema_and_bounds_size() -> None:
+    canon_mod: Any = importlib.import_module("pgdorm.migrate._catalog._canon")
+    canon_mod._TABLE_CANON_CACHE.clear()
+    try:
+        active_tables = {
+            f"active_{i:03d}": pgdm.TableSnapshot(
+                name=f"active_{i:03d}",
+                schema="public",
+                columns=(pgdm.ColumnSnapshot(name="id", pg_type="integer", primary_key=True),),
+                checks=(pgdm.CheckSnapshot(name=f"ck_active_{i}", expr_sql="id > 0"),),
+            )
+            for i in range(600)
+        }
+        active_snap = pgdm.SchemaSnapshot(schema="public", tables=active_tables)
+        pool = _CountingCanonPool()
+
+        await canon_mod.canonicalize_snapshot_with_pg(pool, active_snap)
+        initial_txs = pool.tx_count
+        assert initial_txs == (600 + canon_mod._CANON_BATCH_SIZE - 1) // canon_mod._CANON_BATCH_SIZE
+        assert len(canon_mod._TABLE_CANON_CACHE) == 600
+
+        # Churn 10,000 distinct table definitions in chunks while re-planning the active
+        # 600-table schema between chunks; true LRU keeps active entries warm (0 extra TXs)
+        # and bounds total cache entries to _CANON_CACHE_MAX_SIZE.
+        max_sz = canon_mod._CANON_CACHE_MAX_SIZE
+        chunk = 2_000
+        for round_idx in range(5):
+            base = round_idx * chunk
+            for j in range(chunk):
+                idx = base + j
+                churn_tbl = pgdm.TableSnapshot(
+                    name=f"churn_{idx:05d}",
+                    schema="public",
+                    columns=(pgdm.ColumnSnapshot(name="id", pg_type="integer", primary_key=True),),
+                    checks=(pgdm.CheckSnapshot(name=f"ck_churn_{idx}", expr_sql="id > 0"),),
+                )
+                canon_mod._store_canon_cache(f"churn_key_{idx}", churn_tbl)
+            assert len(canon_mod._TABLE_CANON_CACHE) <= max_sz
+
+            await canon_mod.canonicalize_snapshot_with_pg(pool, active_snap)
+            assert pool.tx_count == initial_txs
+
+        assert len(canon_mod._TABLE_CANON_CACHE) == max_sz
+    finally:
+        canon_mod._TABLE_CANON_CACHE.clear()
+
+
 async def test_canon_fallback_partial_index_success_and_policy_retry_recovery() -> None:
     canon_mod: Any = importlib.import_module("pgdorm.migrate._catalog._canon")
     canon_mod._TABLE_CANON_CACHE.clear()
