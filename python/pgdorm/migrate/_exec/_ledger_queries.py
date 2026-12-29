@@ -4,7 +4,13 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from uuid import UUID
 
-from pgdorm.migrate._catalog import MigrationError, SchemaSnapshot
+from pgdorm.migrate._catalog import (
+    PGDORM_SCHEMA,
+    PgAttribute,
+    PgClass,
+    PgNamespace,
+    SchemaSnapshot,
+)
 from pgdorm.migrate._exec._ledger import (
     _BOOTSTRAPPED_POOLS,
     _OUTDATED_LEDGER_SQLSTATE,
@@ -24,7 +30,7 @@ from pgdorm.migrate._exec._ledger_models import (
     MigrationStepRecord,
 )
 from pgdorm.migrate._exec._policy import StepKey, StepRecordEvent
-from pgdorm.model import ColBase
+from pgdorm.model import ColBase, TableInfo
 from pgdorm.query import Select, insert, select
 from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
@@ -37,18 +43,13 @@ def _reraise_unless_missing_ledger(pool: ReadPool, exc: Exception) -> None:
     _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
 
 
-async def maybe_upgrade_ledger_on_42703(pool: ReadPool, exc: Exception) -> bool:
-    """Self-migrate an outdated `_pgdm` schema on `42703` when given a writable `Pool`."""
+async def maybe_upgrade_ledger_on_42703(pool: Pool, exc: Exception) -> bool:
+    """Self-migrate an outdated `_pgdm` schema on `42703` for writable migration commands."""
     if sqlstate_of(exc) != _OUTDATED_LEDGER_SQLSTATE:
         return False
-    if isinstance(pool, Pool):
-        _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
-        await ensure_pgdorm_schema(pool)
-        return True
-    raise MigrationError(
-        "Internal '_pgdm' ledger schema is outdated; run ensure_pgdorm_schema() "
-        "or a migration command with a read-write Pool to upgrade it."
-    ) from exc
+    _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
+    await ensure_pgdorm_schema(pool)
+    return True
 
 
 def remember_recorded_snapshot(snapshot_hash: str, snap: SchemaSnapshot) -> None:
@@ -65,7 +66,7 @@ def lookup_recorded_snapshot(snapshot_hash: str | None) -> SchemaSnapshot | None
     return _RECORDED_SNAPSHOTS.get(snapshot_hash)
 
 
-async def _run_ledger_read[T](pool: ReadPool, fn: Callable[[], Awaitable[T]], default: T) -> T:
+async def _run_ledger_write_read[T](pool: Pool, fn: Callable[[], Awaitable[T]], default: T) -> T:
     retried = False
     while True:
         try:
@@ -76,6 +77,34 @@ async def _run_ledger_read[T](pool: ReadPool, fn: Callable[[], Awaitable[T]], de
                 continue
             _reraise_unless_missing_ledger(pool, exc)
             return default
+
+
+async def _live_record_columns(pool: ReadPool) -> set[str]:
+    rows = await pool.all(
+        select(PgAttribute)
+        .columns(PgAttribute.attname)
+        .join(PgClass, on=PgAttribute.attrelid == PgClass.oid)
+        .join(PgNamespace, on=PgClass.relnamespace == PgNamespace.oid)
+        .where(
+            PgNamespace.nspname == PGDORM_SCHEMA,
+            PgClass.relname == "migration_record",
+            PgAttribute.attnum > 0,
+            PgAttribute.attisdropped == False,  # noqa: E712
+        )
+        .allow_seq_scan(reason="pg_catalog column probe for read-only ledger compatibility")
+    )
+    return {str(r[0]) for r in rows}
+
+
+async def _read_records_compat(
+    pool: ReadPool, stmt: Select[MigrationRecord]
+) -> list[MigrationRecord]:
+    live_cols = await _live_record_columns(pool)
+    meta = TableInfo.of(MigrationRecord)
+    present = [(name, col) for name, col in meta.columns.items() if name in live_cols]
+    col_names = [name for name, _ in present]
+    rows = await pool.all(stmt.columns(*(col for _, col in present)))
+    return [MigrationRecord(**dict(zip(col_names, row, strict=True))) for row in rows]
 
 
 def status_record_query(schema: str, status: MigrationStatusType) -> Select[MigrationRecord]:
@@ -99,7 +128,14 @@ async def latest_applied(
 ) -> MigrationRecord | None:
     """Return the most recently applied `MigrationRecord` for `schema`, or None."""
     stmt = status_record_query(schema or target_schema or "public", MigrationStatusType.APPLIED)
-    return await _run_ledger_read(pool, lambda: pool.one_or_none(stmt), None)
+    try:
+        return await pool.one_or_none(stmt)
+    except PostgresError as exc:
+        if sqlstate_of(exc) == _OUTDATED_LEDGER_SQLSTATE:
+            rows = await _read_records_compat(pool, stmt)
+            return rows[0] if rows else None
+        _reraise_unless_missing_ledger(pool, exc)
+        return None
 
 
 async def reclaim_and_fetch_latest(
@@ -113,7 +149,7 @@ async def reclaim_and_fetch_latest(
             h_latest = pipe.add(latest_by_status_query(schema))
         return list(h_reclaim.all()), list(h_latest.all())
 
-    reclaimed, rows = await _run_ledger_read(pool, _fetch, ([], []))
+    reclaimed, rows = await _run_ledger_write_read(pool, _fetch, ([], []))
     await maybe_cancel_reclaimed(pool, reclaimed)
     active, applied, failed = unpack_latest_by_status(rows)
     _raise_if_active_running(active, schema)
@@ -217,7 +253,13 @@ async def migration_history(
     q = select(MigrationRecord).order_by(MigrationRecord.migration_record_id)
     if schema is not None:
         q = q.where(MigrationRecord.target_schema == schema)
-    return list(await _run_ledger_read(pool, lambda: pool.all(q), ()))
+    try:
+        return list(await pool.all(q))
+    except PostgresError as exc:
+        if sqlstate_of(exc) == _OUTDATED_LEDGER_SQLSTATE:
+            return await _read_records_compat(pool, q)
+        _reraise_unless_missing_ledger(pool, exc)
+        return []
 
 
 async def _ledger_children[T](

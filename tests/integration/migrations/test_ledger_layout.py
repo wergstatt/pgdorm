@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from psycopg import sql as psql
 
 import pgdorm as pgd
 import pgdorm.migrate as pgdm
@@ -226,12 +227,13 @@ async def test_upgrade_from_v5_ledger_without_managed_roles_column_requires_no_m
     private_dsn: str,
     pg_info: PgContainerInfo,
 ) -> None:
-    """Existing v5 databases self-migrate `_pgdm` automatically on read/plan/drift/upgrade."""
+    """Read-only commands tolerate an outdated v5 ledger without running DDL; writes upgrade it."""
     await pool.create_schema("core", if_not_exists=True)
     rec = await pgdm.sync_schema(pool, (Region,), title="v5_initial", schema="core")
     assert rec is not None
 
     legacy_v5_fp = uuid4()
+    ro_user = f"ledger_ro_{uuid4().hex[:8]}"
     async with await psycopg.AsyncConnection.connect(
         private_dsn, autocommit=True, prepare_threshold=None
     ) as conn:
@@ -243,21 +245,67 @@ async def test_upgrade_from_v5_ledger_without_managed_roles_column_requires_no_m
             "WHERE ledger_layout_id = 1",
             (legacy_v5_fp,),
         )
+        ro_ident = psql.Identifier(ro_user)
+        await conn.execute(psql.SQL("CREATE ROLE {} LOGIN PASSWORD 'ro_pw'").format(ro_ident))
+        await conn.execute(psql.SQL("GRANT USAGE ON SCHEMA _pgdm, core TO {}").format(ro_ident))
+        await conn.execute(
+            psql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA _pgdm, core TO {}").format(ro_ident)
+        )
 
-    # A ReadPool cannot self-migrate DDL and raises a clear MigrationError instead of returning [].
-    async with await ReadPool.connect(private_dsn, pool_mode=pg_info.pool_mode) as reader:
-        with pytest.raises(pgdm.MigrationError, match="outdated"):
-            await pgdm.migration_history(reader, schema="core")
+    ro_dsn = private_dsn.replace("://postgres@", f"://{ro_user}:ro_pw@")
+    if ro_dsn == private_dsn:
+        head, tail = private_dsn.split("://", 1)
+        _, host_part = tail.split("@", 1)
+        ro_dsn = f"{head}://{ro_user}:ro_pw@{host_part}"
 
-    # A fresh writable Pool hitting check_drift / plan / history / upgrade self-migrates seamlessly.
-    async with await _fresh_pool(private_dsn, pg_info) as fresh:
-        drift = await pgdm.check_drift(fresh, tables=(Region,), schema="core")
-        assert drift.in_sync
-        history = await pgdm.migration_history(fresh, schema="core")
-        assert [h.title for h in history] == ["v5_initial"]
-        assert history[0].managed_roles is None
-        assert history[0].backend_start is None
-        assert (await pgdm.plan_migration(fresh, (Region,), schema="core")).is_empty
-        stamp = _stamp_table()
-        ver = await fresh.scalar(pgd.select(stamp).columns(stamp.__pg_columns__["layout_version"]))
-        assert ver == 7
+    try:
+        # 1. ReadPool reads history, drift, and plan_upgrade without error or DDL.
+        async with await ReadPool.connect(private_dsn, pool_mode=pg_info.pool_mode) as reader:
+            history = await pgdm.migration_history(reader, schema="core")
+            assert [h.title for h in history] == ["v5_initial"]
+            assert history[0].managed_roles is None
+            assert history[0].backend_start is None
+            assert (await pgdm.check_drift(reader, tables=(Region,), schema="core")).in_sync
+            assert (await pgdm.plan_upgrade(reader, (), schema="core", tables=(Region,))).is_empty
+
+        # 2. A limited PostgreSQL role (USAGE + SELECT only) runs drift, plan, history, status.
+        async with await pgd.Pool.connect(ro_dsn, pool_mode=pg_info.pool_mode) as limited:
+            assert (await pgdm.check_drift(limited, tables=(Region,), schema="core")).in_sync
+            assert [h.title for h in await pgdm.migration_history(limited, schema="core")] == [
+                "v5_initial"
+            ]
+            latest = await pgm_exec.latest_applied(limited, schema="core")
+            assert latest is not None
+            assert latest.managed_roles is None
+            assert (await pgdm.plan_migration(limited, (Region,), schema="core")).is_empty
+            ro_drift = await pgdm.check_drift(limited.read_only(), tables=(Region,), schema="core")
+            assert ro_drift.in_sync
+
+        # 3. Read-only commands with an owner Pool ALSO leave the v5 ledger layout untouched.
+        async with await _fresh_pool(private_dsn, pg_info) as fresh:
+            assert (await pgdm.check_drift(fresh, tables=(Region,), schema="core")).in_sync
+            assert (await pgdm.plan_migration(fresh, (Region,), schema="core")).is_empty
+            stamp = _stamp_table()
+            ver = await fresh.scalar(
+                pgd.select(stamp).columns(stamp.__pg_columns__["layout_version"])
+            )
+            assert ver == 5
+
+            # 4. A write command (sync_schema) hitting 42703 self-migrates `_pgdm` to v7.
+            await pgdm.sync_schema(fresh, (Region,), schema="core")
+            ver_after = await fresh.scalar(
+                pgd.select(stamp).columns(stamp.__pg_columns__["layout_version"])
+            )
+            assert ver_after == 7
+    finally:
+        async with await psycopg.AsyncConnection.connect(
+            private_dsn, autocommit=True, prepare_threshold=None
+        ) as conn:
+            ro_ident = psql.Identifier(ro_user)
+            await conn.execute(
+                psql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA _pgdm, core FROM {}").format(ro_ident)
+            )
+            await conn.execute(
+                psql.SQL("REVOKE ALL ON SCHEMA _pgdm, core FROM {}").format(ro_ident)
+            )
+            await conn.execute(psql.SQL("DROP ROLE IF EXISTS {}").format(ro_ident))

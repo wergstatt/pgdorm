@@ -29,6 +29,7 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._exec._batch import _group_steps, _hoist_transactional_before_cic
 from pgdorm.migrate._exec._ledger import (
     _BOOTSTRAPPED_POOLS,
+    _OUTDATED_LEDGER_SQLSTATE,
     MigrationLease,
     _is_missing_ledger_error,
     _pool_token,
@@ -69,7 +70,7 @@ from pgdorm.migrate._plan import (
 )
 from pgdorm.migrate.enums import GrantTargetKind, MigrationModeEnum, MigrationStatusEnum, Privilege
 from pgdorm.model import AnyTable, Extension, Grant, Role, Table, TableInfo, TypeTable
-from pgdorm.runtime import Pool, PostgresError, ReadPool
+from pgdorm.runtime import Pool, PostgresError, ReadPool, sqlstate_of
 
 
 def _table_types(items: Iterable[object]) -> tuple[AnyTable, ...]:
@@ -443,9 +444,12 @@ async def _fetch_pass1_warm(
         try:
             return await _exec_pass1_warm_once(pool, schemas, prim, for_sync=for_sync)
         except PostgresError as exc:
-            if not retried and await maybe_upgrade_ledger_on_42703(pool, exc):
+            if for_sync and not retried and await maybe_upgrade_ledger_on_42703(pool, exc):
                 retried = True
                 continue
+            if not for_sync and sqlstate_of(exc) == _OUTDATED_LEDGER_SQLSTATE:
+                _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
+                return None
             if not _is_missing_ledger_error(exc):
                 raise
             _BOOTSTRAPPED_POOLS.discard(_pool_token(pool))
