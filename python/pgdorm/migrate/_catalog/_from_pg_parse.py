@@ -14,7 +14,7 @@ from pgdorm.migrate._catalog._norm_types import (
     parse_reloptions,
     split_top_level_commas,
 )
-from pgdorm.migrate._catalog._pooler import _extract_expr_and_opclass
+from pgdorm.migrate._catalog._pooler import _TRAILING_ORDER_RE, _extract_expr_and_opclass
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot, PartitionSnapshot, PolicySnapshot
 from pgdorm.migrate._catalog._snap_parts import (
     CheckSnapshot,
@@ -110,12 +110,15 @@ class LiveTableInputs:
 
 
 def _index_order_from_key(raw_key: str) -> IndexOrder:
-    upper = raw_key.upper()
-    if "DESC NULLS LAST" in upper:
+    m = _TRAILING_ORDER_RE.search(raw_key.strip())
+    if m is None:
+        return IndexOrder.ASC
+    tail = " ".join(m.group(0).upper().split())
+    if tail == "DESC NULLS LAST":
         return IndexOrder.DESC_NULLS_LAST
-    if "DESC" in upper:
+    if tail.startswith("DESC"):
         return IndexOrder.DESC
-    if "ASC NULLS FIRST" in upper or "NULLS FIRST" in upper:
+    if "NULLS FIRST" in tail:
         return IndexOrder.ASC_NULLS_FIRST
     return IndexOrder.ASC
 

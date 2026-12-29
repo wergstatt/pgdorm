@@ -521,3 +521,31 @@ class IncludeDistinctItem(pgd.Table, schema="ext"):
     amount: pgd.Col[Decimal]
     tags: pgd.Col[list[str]]
     opt_ints: pgd.Col[list[int] | None] = pgd.col(default=None)
+
+
+class IndexOrderEdgeItem(pgd.Table, schema="ext"):
+    index_order_edge_item_id: pgd.Col[int] = pgd.pk()
+    description: pgd.Col[str]
+    desc_note: pgd.Col[str]
+    nulls_first: pgd.Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pgd.Index, ...]:
+        return (
+            pgd.Index(cls.description),
+            pgd.Index(cls.desc_note),
+            pgd.Index(cls.nulls_first),
+            pgd.Index(
+                pgd.Index.asc(cls.description, nulls_first=True),
+                pgd.Index.desc(cls.desc_note),
+                pgd.Index.desc(cls.nulls_first, nulls_last=True),
+                name="ix_edge_all_orders",
+            ),
+            pgd.Index(pgd.func("lower", cls.description), name="ix_edge_expr_asc"),
+            pgd.Index(
+                pgd.Index.desc(pgd.func("lower", cls.desc_note)),
+                pgd.Index.desc(pgd.func("lower", cls.nulls_first), nulls_last=True),
+                pgd.Index.asc(pgd.func("lower", cls.description), nulls_first=True),
+                name="ix_edge_expr_orders",
+            ),
+        )

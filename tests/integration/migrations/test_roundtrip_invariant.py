@@ -241,3 +241,66 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
     with pytest.raises(pgd.errors.PostgresError, match="append-only"):
         await pg_db.execute(pgd.delete(Region).where(Region.region_id == reg_id))
     assert await pg_db.scalar(pgd.select(Dormitory).columns(Dormitory.name)) == "North Trunk Hall"
+
+
+async def test_index_introspection_order_keyword_column_names_live(pg_db: TestDB) -> None:
+    """Indexes on columns named `description`/`desc`/`nulls_first` roundtrip with zero rebuild."""
+    from pgdorm.enums import IndexOrder
+    from tests.test_support.model_fixtures import IndexOrderEdgeItem
+
+    await pgdm.sync_schema(pg_db, [IndexOrderEdgeItem], schema="ext")
+    followup = await pgdm.plan_migration(pg_db, [IndexOrderEdgeItem], schema="ext")
+    assert followup.ops == (), f"Unexpected index rebuild ops: {followup.ops}"
+
+    drift = await pgdm.check_drift(pg_db, schema="ext", tables=[IndexOrderEdgeItem])
+    assert drift.in_sync, f"Unexpected drift: {drift.items}"
+
+    snap = await pgdm.introspect_schema(pg_db, "ext")
+    by_name = {ix.name: ix for ix in snap.tables["index_order_edge_item"].indexes}
+    assert by_name["ix_edge_all_orders"].column_orders == (
+        IndexOrder.ASC_NULLS_FIRST,
+        IndexOrder.DESC,
+        IndexOrder.DESC_NULLS_LAST,
+    )
+    assert by_name["ix_edge_expr_asc"].column_orders == ()
+    assert by_name["ix_edge_expr_orders"].column_orders == (
+        IndexOrder.DESC,
+        IndexOrder.DESC_NULLS_LAST,
+        IndexOrder.ASC_NULLS_FIRST,
+    )
+    plain = [ix for name, ix in by_name.items() if not name.startswith("ix_edge_")]
+    assert len(plain) == 3
+    assert all(ix.column_orders == () for ix in plain)
+
+    # Also verify live PG introspection on quoted keyword/spaced columns ("desc", "nulls first").
+    kw_tbl = pgdm.TableSnapshot(
+        name="kw_order_live",
+        schema="ext",
+        columns=(
+            pgdm.ColumnSnapshot(name="id", pg_type="integer", nullable=False, primary_key=True),
+            pgdm.ColumnSnapshot(name="desc", pg_type="text", nullable=False),
+            pgdm.ColumnSnapshot(name="nulls first", pg_type="text", nullable=False),
+        ),
+        primary_key_columns=("id",),
+        indexes=(
+            pgdm.IndexSnapshot(name="ix_kw_desc_asc", columns=("desc",)),
+            pgdm.IndexSnapshot(name="ix_kw_nf_asc", columns=("nulls first",)),
+            pgdm.IndexSnapshot(
+                name="ix_kw_both_orders",
+                columns=("desc", "nulls first"),
+                column_orders=(IndexOrder.DESC_NULLS_LAST, IndexOrder.ASC_NULLS_FIRST),
+            ),
+        ),
+    )
+    await pgdm.apply_ddl(pg_db, pgdm.CreateTable(table=kw_tbl), schema="ext")
+    kw_snap = (await pgdm.introspect_schema(pg_db, "ext")).tables["kw_order_live"]
+    kw_ix = {ix.name: ix for ix in kw_snap.indexes}
+    assert kw_ix["ix_kw_desc_asc"].columns == ("desc",)
+    assert kw_ix["ix_kw_desc_asc"].column_orders == ()
+    assert kw_ix["ix_kw_nf_asc"].columns == ("nulls first",)
+    assert kw_ix["ix_kw_nf_asc"].column_orders == ()
+    assert kw_ix["ix_kw_both_orders"].columns == ("desc", "nulls first")
+    assert kw_ix["ix_kw_both_orders"].column_orders == (
+        IndexOrder.DESC_NULLS_LAST,
+        IndexOrder.ASC_NULLS_FIRST,
+    )

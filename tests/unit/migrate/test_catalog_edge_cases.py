@@ -320,6 +320,41 @@ def test_from_pg_parse_index_fk_type_policy_and_partition_edge_cases() -> None:
         IndexOrder.ASC_NULLS_FIRST,
         IndexOrder.DESC,
     )
+    # Column names containing/matching sort keywords never trigger false DESC/NULLS FIRST parsing
+    ix_kw_asc = parse_mod.parse_indexdef(
+        'CREATE INDEX ix_kw ON core.t USING btree (description, "desc", "nulls first", '
+        "lower(description), lower(\"desc\") ASC, (description || ' desc') ASC NULLS LAST)",
+        name="ix_kw",
+        unique=False,
+        valid=True,
+        nulls_not_distinct=False,
+        reloptions=None,
+    )
+    assert ix_kw_asc.columns == (
+        "description",
+        "desc",
+        "nulls first",
+        "expr_3",
+        "expr_4",
+        "expr_5",
+    )
+    assert ix_kw_asc.column_orders == ()
+    ix_kw_ord = parse_mod.parse_indexdef(
+        'CREATE INDEX ix_kw2 ON core.t USING btree (description DESC, "desc" DESC NULLS LAST, '
+        '"nulls first" NULLS FIRST, lower("nulls first") DESC NULLS FIRST)',
+        name="ix_kw2",
+        unique=False,
+        valid=True,
+        nulls_not_distinct=False,
+        reloptions=None,
+    )
+    assert ix_kw_ord.columns == ("description", "desc", "nulls first", "expr_3")
+    assert ix_kw_ord.column_orders == (
+        IndexOrder.DESC,
+        IndexOrder.DESC_NULLS_LAST,
+        IndexOrder.ASC_NULLS_FIRST,
+        IndexOrder.DESC,
+    )
     assert parse_mod.parse_indexdef(
         "UNPARSEABLE DDL",
         name="ix_bad",
