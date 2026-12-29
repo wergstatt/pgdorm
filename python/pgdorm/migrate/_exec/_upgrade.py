@@ -40,10 +40,7 @@ from pgdorm.migrate._exec._policy import (
 )
 from pgdorm.migrate._exec._runner import _run_compiled_plan
 from pgdorm.migrate._exec._tx_batch import _require_rw_pool, _validate_migration_entries
-from pgdorm.migrate._exec._verify import (
-    _unpack_tables_arg,
-    enforce_closed_world_fks,
-)
+from pgdorm.migrate._exec._verify import _unpack_tables_arg, enforce_closed_world_fks
 from pgdorm.migrate._plan import (
     CreateRole,
     CreateSchema,
@@ -54,7 +51,7 @@ from pgdorm.migrate._plan import (
 )
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
 from pgdorm.model import TableInfo
-from pgdorm.query import select
+from pgdorm.query import select, update
 from pgdorm.runtime import Pool, PostgresError
 
 
@@ -125,7 +122,7 @@ def _check_applied_or_skip(
         if (
             verify_checksums
             and existing.migration_mode_type_id == int(MigrationModeEnum.VERSIONED)
-            and existing.checksum != mig.checksum
+            and not mig.checksum_matches(existing.checksum)
         ):
             raise ChecksumMismatchError(
                 f"Checksum mismatch for migration '{mig.version}': "
@@ -150,33 +147,30 @@ def _check_applied_or_skip(
 async def _verify_before_hash(
     pool: Pool,
     mig: Migration,
+    chain: _UpgradeChainCtx,
     *,
-    prim: str,
     managed_schs: tuple[str, ...],
-    ignore_tables: frozenset[str],
-    type_tbls: tuple[type, ...],
     tracked_roles: frozenset[str],
-    exp_exts: tuple[str, ...],
 ) -> None:
     if mig.before_snapshot_hash is None:
         return
     live_before = await introspect_schemas(
         pool,
         managed_schs,
-        primary_schema=prim,
-        ignore_tables=ignore_tables,
-        type_tables=type_tbls,
+        primary_schema=chain.prim,
+        ignore_tables=chain.pol.ignore_tables,
+        type_tables=chain.type_tbls,
         tracked_roles=tracked_roles,
     )
     bh = live_before.canonical_hash()
-    alt_bh = replace(live_before, extensions=exp_exts).canonical_hash()
+    alt_bh = replace(live_before, extensions=chain.exp_exts).canonical_hash()
     no_ext_bh = replace(live_before, extensions=()).canonical_hash()
     if mig.before_snapshot_hash not in (bh, alt_bh, no_ext_bh):
         raise DriftError(
             f"Snapshot hash mismatch before migration '{mig.version}': "
             f"expected {mig.before_snapshot_hash[:12]}, got {bh[:12]}",
             report=DriftReport(
-                schema=prim,
+                schema=chain.prim,
                 items=(),
                 has_baseline=True,
                 recorded_hash=mig.before_snapshot_hash,
@@ -300,14 +294,7 @@ async def _apply_single_migration(
     )
     if not already:
         await _verify_before_hash(
-            pool,
-            mig,
-            prim=chain.prim,
-            managed_schs=managed_schs,
-            ignore_tables=chain.pol.ignore_tables,
-            type_tbls=chain.type_tbls,
-            tracked_roles=before_roles,
-            exp_exts=chain.exp_exts,
+            pool, mig, chain, managed_schs=managed_schs, tracked_roles=before_roles
         )
     return await _run_compiled_plan(
         pool,
@@ -325,6 +312,21 @@ async def _apply_single_migration(
             managed_schemas=managed_schs,
         ),
     )
+
+
+async def _maybe_refresh_legacy_checksum(
+    pool: Pool, mig: Migration, existing: MigrationRecord | None
+) -> None:
+    if (
+        existing is not None
+        and existing.migration_mode_type_id == int(MigrationModeEnum.VERSIONED)
+        and existing.checksum != mig.checksum
+        and existing.checksum == mig.legacy_checksum
+    ):
+        q = update(MigrationRecord).set(checksum=mig.checksum)
+        await pool.execute(
+            q.where(MigrationRecord.migration_record_id == existing.migration_record_id)
+        )
 
 
 async def _apply_pending_chain(
@@ -360,6 +362,7 @@ async def _apply_pending_chain(
             verify_checksums=chain.pol.verify_checksums,
         ):
             rec_existing = applied_by_ver.get(mig.version)
+            await _maybe_refresh_legacy_checksum(pool, mig, rec_existing)
             active_roles = (
                 frozenset(rec_existing.managed_roles)
                 if rec_existing is not None and rec_existing.managed_roles is not None
@@ -406,15 +409,10 @@ async def upgrade_schema(
     )
     explicit_schemas = tuple(schemas) if schemas is not None else pol.schemas
     inferred_schemas = explicit_schemas or _infer_schemas_from_chain(migs)
-    prim = (
-        infer_target_schema(schema or pool.search_path, tbls, schemas=inferred_schemas)
-        .split(",", 1)[0]
-        .strip()
-    )
+    raw_prim = infer_target_schema(schema or pool.search_path, tbls, schemas=inferred_schemas)
+    prim = raw_prim.split(",", 1)[0].strip()
     all_chain_ops = tuple(op for m in migs for op in m.ops)
-    chain_managed = resolve_managed_schemas(
-        prim, tbls, schemas=explicit_schemas or inferred_schemas, ops=all_chain_ops
-    )
+    chain_managed = resolve_managed_schemas(prim, tbls, schemas=inferred_schemas, ops=all_chain_ops)
     history, live_fks = await _fetch_history_and_live_fks(
         pool, prim, chain_managed, reclaim_leases=bool(migs)
     )
@@ -428,16 +426,16 @@ async def upgrade_schema(
     eff_target = to if to is not None else target_version
     if eff_target is not None and eff_target not in {m.version for m in migs}:
         raise MigrationError(f"Unknown target migration version {eff_target!r}")
+    type_tbls = tuple(t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table)
+    exp_exts = tuple(sorted({e.name if isinstance(e, NamedProto) else str(e) for e in t_exts}))
     chain = _UpgradeChainCtx(
         prim=prim,
         tbls=tbls,
         explicit_schemas=explicit_schemas,
         chain_managed=chain_managed,
         initial_roles=_initial_active_roles(migs, history, t_roles),
-        type_tbls=tuple(
-            t for t in tbls if (m := TableInfo.try_of(t)) is not None and m.is_type_table
-        ),
-        exp_exts=tuple(sorted({e.name if isinstance(e, NamedProto) else str(e) for e in t_exts})),
+        type_tbls=type_tbls,
+        exp_exts=exp_exts,
         pol=pol,
         failed_keys=_failed_retry_keys(history),
     )

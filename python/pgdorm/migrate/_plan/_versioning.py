@@ -106,14 +106,9 @@ def parse_migration_version(version: str) -> datetime:
 def next_migration_version_after(version: str, *, now: datetime | None = None) -> str:
     """Return a version strictly greater than `version` using `now` (or wall clock) when ahead."""
     after_dt = parse_migration_version(version)
-    if now is not None:
-        cand = format_migration_version(now)
-        if cand > version:
-            return cand
-        return format_migration_version(after_dt + timedelta(milliseconds=1))
-    live = format_migration_version(datetime.now(UTC))
-    if live > version:
-        return live
+    cand = format_migration_version(datetime.now(UTC) if now is None else now)
+    if cand > version:
+        return cand
     return format_migration_version(after_dt + timedelta(milliseconds=1))
 
 
@@ -123,36 +118,38 @@ def format_migration_slug(version: str, title: str) -> str:
     if not clean:
         raise ValueError("Migration title must contain at least one letter or digit")
     if len(clean) > 40:
-        if clean[40] == "_":
-            clean = clean[:40]
-        else:
-            cut = clean.rfind("_", 0, 40)
-            clean = clean[:cut] if cut > 0 else clean[:40]
+        cut = 40 if clean[40] == "_" else clean.rfind("_", 0, 40)
+        clean = clean[: cut if cut > 0 else 40]
     return f"{version}_{clean}"
 
 
-def _callable_qualname(val: object) -> str:
+def _callable_qualname(val: object, *, legacy_mod: bool = False) -> str:
     mod = val.__module__ if isinstance(val, _HasModule) else ""
     assert isinstance(val, _HasQualname)
     qual = val.__qualname__
-    return f"{mod}.{qual}" if mod else qual
+    if not mod or (not legacy_mod and mod.startswith("_pgdorm_mig_")):
+        return qual
+    return f"{mod}.{qual}"
 
 
-def _serialize_op_field(val: object) -> object:
+def _serialize_op_field(val: object, *, legacy_mod: bool = False) -> object:
     if isinstance(val, _HasToDict):
         return val.to_dict()
     if isinstance(val, Enum):
         return val.value
     if callable(val):
-        return _callable_qualname(val)
+        return _callable_qualname(val, legacy_mod=legacy_mod)
     if isinstance(val, (tuple, list)):
-        return [_serialize_op_field(x) for x in val]
+        return [_serialize_op_field(x, legacy_mod=legacy_mod) for x in val]
     if is_dataclass(val) and not isinstance(val, type):
-        return {f.name: _serialize_op_field(getattr(val, f.name)) for f in fields(val)}
+        return {
+            f.name: _serialize_op_field(getattr(val, f.name), legacy_mod=legacy_mod)
+            for f in fields(val)
+        }
     return to_json_value(val)
 
 
-def op_to_dict(op: object) -> dict[str, object]:
+def op_to_dict(op: object, *, legacy_mod: bool = False) -> dict[str, object]:
     """Serialize any `MigrationOp` into a canonical JSON-compatible dictionary."""
     if isinstance(op, _HasToDict):
         raw = op.to_dict()
@@ -161,16 +158,13 @@ def op_to_dict(op: object) -> dict[str, object]:
     out: dict[str, object] = {"op_kind": op.op_kind if isinstance(op, HasOpKind) else ""}
     if is_dataclass(op) and not isinstance(op, type):
         for f in fields(op):
-            out[f.name] = _serialize_op_field(getattr(op, f.name))
+            out[f.name] = _serialize_op_field(getattr(op, f.name), legacy_mod=legacy_mod)
     return out
 
 
-def compute_checksum(version: str, ops: Sequence[PlanOp]) -> UUID:
+def compute_checksum(version: str, ops: Sequence[PlanOp], *, legacy_mod: bool = False) -> UUID:
     """Compute a deterministic MD5 UUID checksum over `(version, ops)` (ignoring title)."""
-    payload = {
-        "version": version,
-        "ops": [op_to_dict(op) for op in ops],
-    }
+    payload = {"version": version, "ops": [op_to_dict(op, legacy_mod=legacy_mod) for op in ops]}
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return UUID(bytes=hashlib.md5(raw, usedforsecurity=False).digest())
 
@@ -211,6 +205,13 @@ class Migration:
     def checksum(self) -> UUID:
         return compute_checksum(self.version, self.ops)
 
+    @property
+    def legacy_checksum(self) -> UUID:
+        return compute_checksum(self.version, self.ops, legacy_mod=True)
+
+    def checksum_matches(self, ledger_checksum: UUID) -> bool:
+        return ledger_checksum in (self.checksum, self.legacy_checksum)
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DiscoveredMigrationFile:
@@ -245,13 +246,7 @@ def verify_migration_chain(migrations: Sequence[Migration]) -> None:
         prev = mig
 
 
-def _load_migrations_from_file(path: Path) -> list[DiscoveredMigrationFile]:
-    mod_name = f"_pgdorm_mig_{hashlib.sha256(str(path).encode()).hexdigest()[:12]}"
-    spec = importlib.util.spec_from_file_location(mod_name, path)
-    if spec is None or spec.loader is None:
-        return []
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+def _collect_module_migrations(mod: object, path: Path) -> list[DiscoveredMigrationFile]:
     seen_ids: set[int] = set()
     out: list[DiscoveredMigrationFile] = []
     for name, val in vars(mod).items():
@@ -259,6 +254,16 @@ def _load_migrations_from_file(path: Path) -> list[DiscoveredMigrationFile]:
             seen_ids.add(id(val))
             out.append(DiscoveredMigrationFile(path=path, var_name=name, migration=val))
     return out
+
+
+def _load_migrations_from_file(path: Path) -> list[DiscoveredMigrationFile]:
+    mod_name = f"_pgdorm_mig_{hashlib.sha256(str(path).encode()).hexdigest()[:12]}"
+    spec = importlib.util.spec_from_file_location(mod_name, path)
+    if spec is None or spec.loader is None:
+        return []
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return _collect_module_migrations(mod, path)
 
 
 def _discover_from_package(pkg_name: str) -> list[DiscoveredMigrationFile]:
@@ -270,16 +275,10 @@ def _discover_from_package(pkg_name: str) -> list[DiscoveredMigrationFile]:
     if pkg_paths is None:
         raise ValueError(f"Module '{pkg_name}' is not a package")
     found: list[DiscoveredMigrationFile] = []
-    seen_ids: set[int] = set()
     for mod_info in sorted(pkgutil.iter_modules(pkg_paths), key=lambda m: m.name):
-        if mod_info.name.startswith("_"):
-            continue
-        sub = importlib.import_module(f"{pkg_name}.{mod_info.name}")
-        sub_path = Path(sub.__file__ or mod_info.name)
-        for name, val in vars(sub).items():
-            if isinstance(val, Migration) and id(val) not in seen_ids:
-                seen_ids.add(id(val))
-                found.append(DiscoveredMigrationFile(path=sub_path, var_name=name, migration=val))
+        if not mod_info.name.startswith("_"):
+            sub = importlib.import_module(f"{pkg_name}.{mod_info.name}")
+            found.extend(_collect_module_migrations(sub, Path(sub.__file__ or mod_info.name)))
     return found
 
 
@@ -310,11 +309,12 @@ def discover_migration_files(
             )
         if not directory.is_dir():
             raise ValueError(f"Migrations directory does not exist: {directory}")
-        found = []
-        for path in sorted(directory.glob("*.py")):
-            if path.name.startswith("_"):
-                continue
-            found.extend(_load_migrations_from_file(path))
+        found = [
+            m
+            for p in sorted(directory.glob("*.py"))
+            if not p.name.startswith("_")
+            for m in _load_migrations_from_file(p)
+        ]
     found.sort(key=lambda item: (item.migration.version, item.path.name, item.var_name))
     return tuple(found)
 

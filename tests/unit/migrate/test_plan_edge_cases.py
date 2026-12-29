@@ -575,27 +575,31 @@ async def test_exec_batch_non_tx_runner_tx_batch_upgrade_and_verify_guards(
         return pgdm.SchemaSnapshot(schema="core")
 
     monkeypatch.setattr(upgrade_mod, "introspect_schemas", _fake_introspect)
+    fake_chain = upgrade_mod._UpgradeChainCtx(
+        prim="core",
+        tbls=(),
+        explicit_schemas=(),
+        chain_managed=("core",),
+        initial_roles=frozenset(),
+        type_tbls=(),
+        exp_exts=(),
+        pol=pgdm.MigrationPolicy(),
+    )
     await upgrade_mod._verify_before_hash(
         cast(Any, object()),
         cast(Any, SimpleNamespace(version="v1", before_snapshot_hash=None)),
-        prim="core",
+        fake_chain,
         managed_schs=("core",),
-        ignore_tables=frozenset(),
-        type_tbls=(),
         tracked_roles=frozenset(),
-        exp_exts=(),
     )
     assert introspect_calls == []
     with pytest.raises(pgdm.DriftError):
         await upgrade_mod._verify_before_hash(
             cast(Any, object()),
             cast(Any, SimpleNamespace(version="v1", before_snapshot_hash="wrong_hash")),
-            prim="core",
+            fake_chain,
             managed_schs=("core",),
-            ignore_tables=frozenset(),
-            type_tbls=(),
             tracked_roles=frozenset(),
-            exp_exts=(),
         )
     assert introspect_calls == ["hit"]
 

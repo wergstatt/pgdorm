@@ -359,3 +359,106 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
     )
     assert plan2.checksum == plan.checksum
     assert [s.sql for s in plan2.steps] == [s.sql for s in plan.steps]
+
+
+async def test_run_python_migration_relocated_folder_and_legacy_ledger_checksum_live(
+    pg_db: TestDB,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import json
+    import shutil
+
+    mig_src = (
+        "import pgdorm.migrate as pgdm\n\n"
+        "async def run_hook(pool):\n"
+        "    return None\n\n"
+        "M_HOOK = pgdm.Migration(\n"
+        "    version='20261229_aaaaaa',\n"
+        "    title='run_hook',\n"
+        "    ops=(pgdm.RunPython(name='run_hook', fn=run_hook),),\n"
+        ")\n"
+    )
+    proj_a = tmp_path / "proj_a"
+    migs_a = proj_a / "migrations"
+    migs_a.mkdir(parents=True)
+    (migs_a / "20261229_aaaaaa_run_hook.py").write_text(mig_src, encoding="utf-8")
+
+    # 1. Apply from proj_a, copy to proj_b, and verify upgrade + status succeed cleanly.
+    loaded_a = pgdm.discover_migrations(migs_a)
+    recs = await pgdm.upgrade_schema(pg_db, loaded_a, schema="public")
+    assert len(recs) == 1
+    assert recs[0].checksum == loaded_a[0].checksum
+
+    proj_b = tmp_path / "proj_b"
+    shutil.copytree(proj_a, proj_b)
+    migs_b = proj_b / "migrations"
+    loaded_b = pgdm.discover_migrations(migs_b)
+    assert loaded_b[0].checksum == loaded_a[0].checksum
+    assert await pgdm.upgrade_schema(pg_db, loaded_b, schema="public") == []
+
+    # 2. Simulate an existing DB ledger carrying the legacy path-hashed checksum from proj_a:
+    #    status accepts it, upgrade from proj_a rewrites ledger to the new checksum,
+    #    and proj_b then upgrades without error.
+    await pg_db.execute(
+        pgd.update(pgdm.MigrationRecord)
+        .set(checksum=loaded_a[0].legacy_checksum)
+        .where(pgdm.MigrationRecord.migration_record_id == recs[0].migration_record_id)
+    )
+    app_mod = tmp_path / "reloc_app.py"
+    app_mod.write_text(
+        "from pathlib import Path\n"
+        "import pgdorm.migrate as pgdm\n"
+        "APP = pgdm.MigrationApp(\n"
+        f"    schemas=('public',), tables=(), migrations_dir=Path({str(migs_a)!r})\n"
+        ")\n",
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    capsys.readouterr()
+    rc_legacy = await pgdm.run_cli(
+        ["status", "--app", "reloc_app:APP", "--dsn", pg_db.dsn, "--json"]
+    )
+    assert rc_legacy == 0
+    status_legacy = json.loads(capsys.readouterr().out)
+    assert status_legacy["checksum_mismatches"] == []
+
+    assert await pgdm.upgrade_schema(pg_db, loaded_a, schema="public") == []
+    refreshed = await pg_db.one(
+        pgd.select(pgdm.MigrationRecord).where(
+            pgdm.MigrationRecord.migration_record_id == recs[0].migration_record_id
+        )
+    )
+    assert refreshed.checksum == loaded_a[0].checksum
+    # Also exercise 0-row / non-matching WHERE branch on legacy checksum refresh
+    import importlib
+
+    upg_mod = importlib.import_module("pgdorm.migrate._exec._upgrade")
+    await upg_mod._maybe_refresh_legacy_checksum(
+        pg_db,
+        loaded_a[0],
+        pgdm.MigrationRecord(
+            migration_record_id=-1,
+            target_schema=refreshed.target_schema,
+            version=refreshed.version,
+            title=refreshed.title,
+            migration_mode_type_id=refreshed.migration_mode_type_id,
+            migration_status_type_id=refreshed.migration_status_type_id,
+            checksum=loaded_a[0].legacy_checksum,
+        ),
+    )
+    assert await pgdm.upgrade_schema(pg_db, loaded_b, schema="public") == []
+
+    # 3. Genuine edit to an applied migration is still rejected by upgrade and status.
+    (migs_a / "20261229_aaaaaa_run_hook.py").write_text(
+        mig_src.replace("run_hook", "run_hook_changed"), encoding="utf-8"
+    )
+    edited = pgdm.discover_migrations(migs_a)
+    with pytest.raises(pgdm.ChecksumMismatchError):
+        await pgdm.upgrade_schema(pg_db, edited, schema="public")
+    capsys.readouterr()
+    rc_bad = await pgdm.run_cli(["status", "--app", "reloc_app:APP", "--dsn", pg_db.dsn, "--json"])
+    assert rc_bad == 2
+    status_bad = json.loads(capsys.readouterr().out)
+    assert status_bad["checksum_mismatches"] == ["20261229_aaaaaa"]

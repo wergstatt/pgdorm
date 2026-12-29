@@ -483,7 +483,8 @@ async def _handle_status_or_drift(
     checksum_mismatches = [
         m.version
         for m in local_migs
-        if m.version in applied_by_ver and applied_by_ver[m.version].checksum != m.checksum
+        if m.version in applied_by_ver
+        and not m.checksum_matches(applied_by_ver[m.version].checksum)
     ]
     pending_vers: list[str] = []
     try:

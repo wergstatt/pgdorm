@@ -408,3 +408,39 @@ def test_run_python_migration_checksum_is_deterministic_across_hash_seeds(tmp_pa
         checksums.append(out)
     assert checksums[0] == checksums[1]
     assert len(checksums[0]) == 36
+
+
+def test_run_python_checksum_is_folder_independent_with_legacy_match(tmp_path: Path) -> None:
+    src = (
+        "import pgdorm.migrate as pgdm\n\n"
+        "async def _apply_hook(pool):\n"
+        "    return None\n\n"
+        "MIGRATION = pgdm.Migration(\n"
+        "    version='20261220_abcdef',\n"
+        "    title='seed_hook',\n"
+        "    ops=(pgdm.RunPython(name='apply_hook', fn=_apply_hook),),\n"
+        ")\n"
+    )
+    dir_a = tmp_path / "workspace_a" / "migrations"
+    dir_b = tmp_path / "workspace_b" / "migrations"
+    dir_a.mkdir(parents=True)
+    dir_b.mkdir(parents=True)
+    (dir_a / "20261220_abcdef_seed_hook.py").write_text(src, encoding="utf-8")
+    (dir_b / "20261220_abcdef_seed_hook.py").write_text(src, encoding="utf-8")
+
+    mig_a = pgdm.discover_migrations(dir_a)[0]
+    mig_b = pgdm.discover_migrations(dir_b)[0]
+    assert mig_a.checksum == mig_b.checksum
+    assert mig_a.legacy_checksum != mig_b.legacy_checksum
+    assert mig_a.checksum != mig_a.legacy_checksum
+    assert mig_a.checksum_matches(mig_a.checksum)
+    assert mig_a.checksum_matches(mig_a.legacy_checksum)
+    assert not mig_b.checksum_matches(mig_a.legacy_checksum)
+
+    # Real edits still fail checksum verification
+    (dir_b / "20261220_abcdef_seed_hook.py").write_text(
+        src.replace("_apply_hook", "_apply_hook_v2"), encoding="utf-8"
+    )
+    mig_edited = pgdm.discover_migrations(dir_b)[0]
+    assert not mig_edited.checksum_matches(mig_a.checksum)
+    assert not mig_edited.checksum_matches(mig_a.legacy_checksum)
