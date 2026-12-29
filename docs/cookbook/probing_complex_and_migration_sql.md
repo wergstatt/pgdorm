@@ -1828,7 +1828,7 @@ FROM _pgdm.migration_record;
 --
 -- SKIP: unprobeable (volatile_function:currval, ack: uses currval() chained to preceding pipelined migration INSERT in 1 RTT) — excluded from coverable denominator
 
--- ══ query 28 · python/pgdorm/migrate/_exec/_ledger_queries.py:269 (complete_migration) ══
+-- ══ query 28 · python/pgdorm/migrate/_exec/_ledger_queries.py:289 (complete_migration) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -1841,7 +1841,7 @@ FROM _pgdm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 29 · python/pgdorm/migrate/_exec/_ledger_queries.py:269 (complete_migration) ══
+-- ══ query 29 · python/pgdorm/migrate/_exec/_ledger_queries.py:289 (complete_migration) ══
 -- coverage: 6/8 branches (75.0%) · 2 execs · timing: before_main
 --
 -- application SQL:
@@ -1877,7 +1877,7 @@ SELECT ARRAY[
 ]
 FROM _pgdm.migration_record;
 
--- ══ query 30 · python/pgdorm/migrate/_exec/_ledger_queries.py:269 (complete_migration) ══
+-- ══ query 30 · python/pgdorm/migrate/_exec/_ledger_queries.py:289 (complete_migration) ══
 -- coverage: 0/0 branches (100.0%) · 1 exec
 --
 -- application SQL:
@@ -1920,7 +1920,7 @@ FROM _pgdm.migration_record;
 --
 -- shadow probe SQL: none (branches derived from PostgreSQL command result)
 
--- ══ query 34 · python/pgdorm/migrate/_exec/_upgrade.py:232 (_fetch_history_and_live_fks) ══
+-- ══ query 34 · python/pgdorm/migrate/_exec/_upgrade.py:233 (_fetch_history_and_live_fks) ══
 -- coverage: 2/2 branches (100.0%) · 1 exec · timing: read_only
 --
 -- application SQL:

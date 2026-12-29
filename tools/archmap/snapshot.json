@@ -193,7 +193,7 @@
       [
         "pgdorm.migrate._cli",
         "pgdorm.runtime",
-        3
+        4
       ],
       [
         "pgdorm.migrate._exec",
