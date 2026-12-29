@@ -24,9 +24,7 @@ def test_lit_node_freezes_lists_and_rejects_unhashable_cached_expr() -> None:
     unhashable_expr = pgd.func("coalesce", pgd.lit({"k": 1}, pg_type="jsonb"), pgd.lit("{}"))
     with pytest.raises(pgd.errors.QueryBuildError, match="unhashable literal"):
         pgd.compile(
-            pgd.select(Guest)
-            .columns(unhashable_expr, pgd.fn.count())
-            .group_by(unhashable_expr)
+            pgd.select(Guest).columns(unhashable_expr, pgd.fn.count()).group_by(unhashable_expr)
         )
 
 

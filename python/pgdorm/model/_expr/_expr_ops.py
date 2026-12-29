@@ -288,6 +288,33 @@ def _infer_tuple_col_pg_type(lhs_item: ExprNode, col_vals: list[object]) -> str:
     return "text"
 
 
+def _bind_tuple_cell(cell: object, binder: SlotBinder | None) -> object:
+    if cell is None or binder is None:
+        return cell
+    return binder.bind(cell)
+
+
+def _transpose_tuple_rows(
+    values: Sequence[object],
+    arity: int,
+    item_binders: tuple[SlotBinder | None, ...],
+) -> list[list[object]]:
+    cols: list[list[object]] = [[] for _ in range(arity)]
+    padded = (*item_binders, *((None,) * max(0, arity - len(item_binders))))
+    for row in values:
+        if not isinstance(row, tuple):
+            raise TypeError(
+                f"tuple_(...).in_any()/ne_all() expects tuple elements, got {type(row).__name__}."
+            )
+        if len(row) != arity:
+            raise ValueError(
+                f"Tuple membership arity mismatch: left has {arity}, row has {len(row)}"
+            )
+        for col, cell, binder in zip(cols, row, padded, strict=True):
+            col.append(_bind_tuple_cell(cell, binder))
+    return cols
+
+
 def build_tuple_in_any_node(
     lhs: TupleNode,
     values: object,
@@ -307,20 +334,7 @@ def build_tuple_in_any_node(
             "tuple_(...).in_any()/ne_all() expects a sequence of tuples, "
             f"got {type(values).__name__}."
         )
-    arity = len(lhs.items)
-    cols: list[list[object]] = [[] for _ in range(arity)]
-    for row in values:
-        if not isinstance(row, tuple):
-            raise TypeError(
-                f"tuple_(...).in_any()/ne_all() expects tuple elements, got {type(row).__name__}."
-            )
-        if len(row) != arity:
-            raise ValueError(
-                f"Tuple membership arity mismatch: left has {arity}, row has {len(row)}"
-            )
-        for idx, cell in enumerate(row):
-            binder = item_binders[idx] if idx < len(item_binders) else None
-            cols[idx].append(None if cell is None else (binder.bind(cell) if binder else cell))
+    cols = _transpose_tuple_rows(values, len(lhs.items), item_binders)
     col_lits = tuple(
         LitNode(
             value=tuple(col_vals),

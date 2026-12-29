@@ -84,3 +84,57 @@ def test_offline_plan_empty_against_unparenthesized_left_assoc_migration(tmp_pat
     assert to_ddl_sql((Charge.quantity - Charge.unit_price + Charge.charge_id > 5).node) == (
         "quantity - unit_price + charge_id > 5"
     )
+
+
+@pytest.mark.unit
+def test_expr_helper_edge_branches_full_coverage() -> None:
+    """Cover edge branches of OrderSpec, Expr.cast, sibling metadata, array binders, and tuples."""
+    import importlib
+
+    from pgdorm.model import SlotBinder
+    from tests.test_support.ext_fixtures import CITEXT_CUSTOM_SCHEMA_EXT, ExtSchemaAccount
+    from tests.test_support.model_fixtures import DecoratedArrayItem
+
+    expr_ops = importlib.import_module("pgdorm.model._expr._expr_ops")
+
+    # 1. OrderSpec.__eq__ returns NotImplemented for non-OrderSpec
+    spec = Guest.guest_id.asc()
+    assert (spec == "not_an_order_spec") is False
+
+    # 2. Expr.cast(..., CustomType(..., extension=...)) propagates ext_schema
+    casted = Guest.email.cast(
+        pgd.types.CustomType("citext", extension=CITEXT_CUSTOM_SCHEMA_EXT), returns=str
+    )
+    assert "OPERATOR(ext_tools.=)" in pgd.compile(pgd.select(Guest).where(casted == "a")).sql
+
+    # 3. Sibling source/ext_schema inference with NamedExpr and multiple typed siblings
+    cte = pgd.cte("c_dec", pgd.select(DecoratedArrayItem).columns(DecoratedArrayItem.email))
+    co_cte = pgd.fn.coalesce(cte[DecoratedArrayItem.email], "FALLBACK@HERD.ORG")
+    assert co_cte._source_col is DecoratedArrayItem.email
+    co_two = pgd.fn.coalesce(ExtSchemaAccount.email, ExtSchemaAccount.email)
+    assert co_two._expr_ext_schema() == "ext_tools"
+    co_two_dec = pgd.fn.coalesce(DecoratedArrayItem.email, DecoratedArrayItem.email)
+    assert co_two_dec._source_col is DecoratedArrayItem.email
+
+    # 4. unwrap_array_elem_binder elementwise=True and plain non-array fallback
+    def _lower(v: object) -> object:
+        return str(v).lower()
+
+    elem_b = expr_ops.unwrap_array_elem_binder(SlotBinder(fn=_lower, elementwise=True))
+    assert elem_b is not None
+    assert not elem_b.elementwise
+    assert elem_b.bind("HI") == "hi"
+    assert expr_ops.unwrap_array_elem_binder(SlotBinder(fn=_lower, elementwise=False)) is None
+
+    # 5. _infer_tuple_col_pg_type with untyped func expression (inferred from value & empty->text)
+    untyped_fn = pgd.func("lower", Guest.first_name)
+    c_inf = pgd.compile(
+        pgd.select(Guest).where(pgd.tuple_(untyped_fn, Guest.guest_id).in_any([("ada", 1)]))
+    )
+    assert c_inf.param_types == ("TEXT[]", "BIGINT[]")
+    c_emp = pgd.compile(pgd.select(Guest).where(pgd.tuple_(untyped_fn, Guest.guest_id).in_any([])))
+    assert c_emp.param_types == ("TEXT[]", "BIGINT[]")
+    c_null_only = pgd.compile(
+        pgd.select(Guest).where(pgd.tuple_(untyped_fn, Guest.guest_id).in_any([(None, 1)]))
+    )
+    assert c_null_only.param_types == ("TEXT[]", "BIGINT[]")

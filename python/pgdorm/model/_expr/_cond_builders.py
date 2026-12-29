@@ -42,6 +42,14 @@ def _has_typed_expr_sibling(values: Sequence[object]) -> str | None:
     return None
 
 
+def _src_binder_of(expr: ExprBase) -> tuple[ExprBase | None, SlotBinder | None]:
+    if expr._source_col is not None:
+        return expr._source_col, expr._col_slot_binder()
+    if (b := expr._col_slot_binder()) is not None:
+        return (None if isinstance(expr, (NamedExpr, BoundExpr)) else expr), b
+    return None, None
+
+
 def _infer_sibling_source(
     values: Sequence[object],
 ) -> tuple[ExprBase | None, SlotBinder | None, str | None]:
@@ -54,11 +62,7 @@ def _infer_sibling_source(
         if ext_schema is None:
             ext_schema = v._expr_ext_schema()
         if binder is None and src is None:
-            if v._source_col is not None:
-                src, binder = v._source_col, v._col_slot_binder()
-            elif (b := v._col_slot_binder()) is not None:
-                src = None if isinstance(v, (NamedExpr, BoundExpr)) else v
-                binder = b
+            src, binder = _src_binder_of(v)
     return src, binder, ext_schema
 
 

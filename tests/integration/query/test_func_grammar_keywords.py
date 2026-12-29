@@ -68,16 +68,17 @@ def test_func_rejects_special_grammar_and_niladic_keywords_at_build_time() -> No
 
     # Quoted callable grammar keywords render quoted in both DDL and DML.
     assert to_ddl_sql(pgd.func("position", Guest.first_name, "/").node) == (
-        '"position"(first_name, \'/\')'
+        "\"position\"(first_name, '/')"
     )
-    assert '"position"(first_name, $1)' in pgd.compile(
-        pgd.select(Guest).columns(pgd.func("position", Guest.first_name, "/"))
-    ).sql
+    assert (
+        '"position"(first_name, $1)'
+        in pgd.compile(pgd.select(Guest).columns(pgd.func("position", Guest.first_name, "/"))).sql
+    )
     assert to_ddl_sql(pgd.func("normalize", Guest.first_name, "NFC").node) == (
-        '"normalize"(first_name, \'NFC\')'
+        "\"normalize\"(first_name, 'NFC')"
     )
     assert to_ddl_sql(pgd.func("xmlexists", "//a", Guest.first_name).node) == (
-        '"xmlexists"(\'//a\', first_name)'
+        "\"xmlexists\"('//a', first_name)"
     )
     # Schema-qualified calls are not double-quoted.
     assert to_ddl_sql(pgd.func("pg_catalog.position", Guest.first_name, "/").node) == (

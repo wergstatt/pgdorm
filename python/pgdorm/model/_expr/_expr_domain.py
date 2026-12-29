@@ -77,9 +77,10 @@ def _ext_schema_of(expr: _ExprLike, other: object = None) -> str | None:
     return other._expr_ext_schema() if isinstance(other, ExprBase) else None
 
 
-def cast_ext_schema(target: object) -> str | None:
-    if isinstance(target, CustomType) and target.extension is not None:
-        return None if target.extension.schema in (None, "public") else target.extension.schema
+def cast_ext_schema(cast_target: object) -> str | None:
+    if isinstance(cast_target, CustomType) and cast_target.extension is not None:
+        sch = cast_target.extension.schema
+        return None if sch in (None, "public") else sch
     return None
 
 
