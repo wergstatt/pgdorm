@@ -449,24 +449,3 @@ def validate_session_safe_func(name: str, args: tuple[object, ...]) -> None:
             f"Function {name!r} mutates session state and is forbidden inside pg.func(); "
             "use transaction-scoped alternatives (e.g. pg_advisory_xact_lock)."
         )
-
-
-__all__ = [
-    "BUILTIN_GROUPS",
-    "DECEPTIVE_STABLE_BUILTINS",
-    "FORBIDDEN_JSON_BUILTINS",
-    "FORBIDDEN_JSON_OPERATORS",
-    "JSON_SQL_ALTERNATIVE_HINT",
-    "SESSION_MUTATING_BUILTINS",
-    "SQL_JSON_KEYWORD_FUNCS",
-    "BuiltinFunc",
-    "builtin_functions",
-    "deceptive_stable_builtins",
-    "forbidden_json_builtins",
-    "is_session_mutating_builtin",
-    "lookup_builtin_func",
-    "session_mutating_builtins",
-    "validate_json_safe_func",
-    "validate_json_safe_operator",
-    "validate_session_safe_func",
-]

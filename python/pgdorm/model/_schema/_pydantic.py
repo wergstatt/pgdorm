@@ -308,10 +308,3 @@ def build_patch_core_schema(
     return _build_dto_core_schema(
         patch_cls, target, handler, allowed=writable, check_required=False
     )
-
-
-__all__ = [
-    "build_create_core_schema",
-    "build_patch_core_schema",
-    "build_table_core_schema",
-]

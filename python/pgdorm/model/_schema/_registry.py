@@ -7,15 +7,12 @@ from pgdorm.model._expr import Extension, SchemaLintError
 from pgdorm.model._rules import (
     Role,
     TableIrSpec,
-    _merge_extensions,
     freeze_table_meta,
+    merge_extensions,
     validate_schema_set,
 )
 from pgdorm.model._schema._describe import (
-    ColumnDescription,
-    ForeignKeyDescription,
     SchemaDescription,
-    TableDescription,
     describe_tables,
 )
 from pgdorm.model._schema._meta import AnyTable, Table
@@ -37,7 +34,7 @@ def _normalize_extensions_arg(extensions: Iterable[Extension | str]) -> tuple[Ex
             raise SchemaLintError(
                 f"Registry extensions must be pg.Extension or str, got {type(item).__name__}"
             )
-    return _merge_extensions(out)
+    return merge_extensions(out)
 
 
 def _merge_roles(roles: Iterable[Role]) -> tuple[Role, ...]:
@@ -184,7 +181,7 @@ class Registry:
         self._tables = list(_dedup_tables(tables))
         self._roles = list(_merge_roles((*flat_roles, *roles)))
         self._extensions = list(
-            _merge_extensions((*flat_exts, *_normalize_extensions_arg(extensions)))
+            merge_extensions((*flat_exts, *_normalize_extensions_arg(extensions)))
         )
         self._frozen = False
 
@@ -212,7 +209,7 @@ class Registry:
         self._tables = list(_dedup_tables((*self._tables, *tables)))
         self._roles = list(_merge_roles((*self._roles, *flat_roles, *roles)))
         self._extensions = list(
-            _merge_extensions(
+            merge_extensions(
                 (*self._extensions, *flat_exts, *_normalize_extensions_arg(extensions))
             )
         )
@@ -228,7 +225,7 @@ class Registry:
             *kept,
             *incoming,
             roles=_merge_roles((*self._roles, *flat_roles)),
-            extensions=_merge_extensions((*self._extensions, *flat_exts)),
+            extensions=merge_extensions((*self._extensions, *flat_exts)),
         )
 
     def __or__(self, other: RegistryItem) -> Registry:
@@ -289,13 +286,3 @@ class Registry:
         from pgdorm.model._schema._erd import to_svg_erd  # noqa: PLC0415
 
         return to_svg_erd(self, focus=focus)
-
-
-__all__ = [
-    "ColumnDescription",
-    "ForeignKeyDescription",
-    "FrozenRegistry",
-    "Registry",
-    "SchemaDescription",
-    "TableDescription",
-]

@@ -377,11 +377,11 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
     )
 
     # DTO field caches use WeakKeyDictionary so dynamic Table subclasses can be GC'd cleanly.
-    dto_mod = importlib.import_module("pgdorm.model._schema._dto")
-    assert isinstance(dto_mod._CREATE_FIELDS_CACHE, WeakKeyDictionary)
-    assert isinstance(dto_mod._PATCH_META_CACHE, WeakKeyDictionary)
-    assert dto_mod._create_fields_for(Dormitory) == dto_mod._create_fields_for(Dormitory)
-    assert dto_mod._patch_meta_for(Dormitory) == dto_mod._patch_meta_for(Dormitory)
+    dto_cache_mod = importlib.import_module("pgdorm.model._schema._dto_cache")
+    assert isinstance(dto_cache_mod._CREATE_FIELDS_CACHE, WeakKeyDictionary)
+    assert isinstance(dto_cache_mod._PATCH_META_CACHE, WeakKeyDictionary)
+    assert dto_cache_mod.create_fields_for(Dormitory) == dto_cache_mod.create_fields_for(Dormitory)
+    assert dto_cache_mod.patch_meta_for(Dormitory) == dto_cache_mod.patch_meta_for(Dormitory)
 
 
 def test_json_sql_side_doors_blocked_and_typed_literals() -> None:

@@ -6,7 +6,8 @@ from typing import overload
 from pgdorm._compat import TypeForm
 from pgdorm.model._expr._ast import CaseNode, ExprNode, FuncNode
 from pgdorm.model._expr._errors import QueryBuildError
-from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, ValueExpr, coerce_bool_predicate
+from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, ValueExpr
+from pgdorm.model._expr._expr_base import coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import reject_setting, to_expr_node
 from pgdorm.model._expr._setting import ParamRef, SlotBinder
 from pgdorm.model._expr._types import infer_scalar_pg_type, resolve_pg_type
@@ -218,6 +219,3 @@ def least[T](
 def least[T](first: T, *rest: T | ValueExpr[T]) -> Expr[T]: ...
 def least(*args: object) -> Expr[object]:
     return _variadic_sibling_func("least", args, min_args=2)
-
-
-__all__ = ["case", "coalesce", "greatest", "least", "nullif"]

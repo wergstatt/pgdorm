@@ -250,12 +250,3 @@ class ExternalPartition(TableConstraint):
         self.extension = extension
         self.columns = tuple(names)
         self.col_refs = columns
-
-
-__all__ = [
-    "ExternalPartition",
-    "Generated",
-    "PartitionBounds",
-    "PartitionBy",
-    "TableConstraint",
-]

@@ -1,33 +1,19 @@
 """Layer 3 of `pgdorm.model`: `Table`, `TypeTable`, DTOs, `Registry`, and SVG ERD."""
 
-from pgdorm.model._schema._describe import (
-    ColumnDescription,
-    ForeignKeyDescription,
-    SchemaDescription,
-    TableDescription,
-)
-from pgdorm.model._schema._dto import Create, Patch
-from pgdorm.model._schema._erd import to_svg_erd
-from pgdorm.model._schema._meta import AnyTable, Table, TableAlias, TableMeta
-from pgdorm.model._schema._registry import FrozenRegistry, Registry, RegistryItem
-from pgdorm.model._schema._type_table import TypeTable, TypeTableAlias, TypeTableMeta
-
-__all__ = [
-    "AnyTable",
-    "ColumnDescription",
-    "Create",
-    "ForeignKeyDescription",
-    "FrozenRegistry",
-    "Patch",
-    "Registry",
-    "RegistryItem",
-    "SchemaDescription",
-    "Table",
-    "TableAlias",
-    "TableDescription",
-    "TableMeta",
-    "TypeTable",
-    "TypeTableAlias",
-    "TypeTableMeta",
-    "to_svg_erd",
-]
+from pgdorm.model._schema._describe import ColumnDescription as ColumnDescription
+from pgdorm.model._schema._describe import ForeignKeyDescription as ForeignKeyDescription
+from pgdorm.model._schema._describe import SchemaDescription as SchemaDescription
+from pgdorm.model._schema._describe import TableDescription as TableDescription
+from pgdorm.model._schema._dto import Create as Create
+from pgdorm.model._schema._dto import Patch as Patch
+from pgdorm.model._schema._erd import to_svg_erd as to_svg_erd
+from pgdorm.model._schema._meta import AnyTable as AnyTable
+from pgdorm.model._schema._meta import Table as Table
+from pgdorm.model._schema._meta import TableAlias as TableAlias
+from pgdorm.model._schema._meta import TableMeta as TableMeta
+from pgdorm.model._schema._registry import FrozenRegistry as FrozenRegistry
+from pgdorm.model._schema._registry import Registry as Registry
+from pgdorm.model._schema._registry import RegistryItem as RegistryItem
+from pgdorm.model._schema._type_table import TypeTable as TypeTable
+from pgdorm.model._schema._type_table import TypeTableAlias as TypeTableAlias
+from pgdorm.model._schema._type_table import TypeTableMeta as TypeTableMeta

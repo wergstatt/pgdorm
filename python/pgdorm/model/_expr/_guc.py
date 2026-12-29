@@ -128,6 +128,3 @@ class Setting[T](SettingBase):
         if self.pg_type != "text":
             call = CastNode(expr=call, pg_type=self.pg_type)
         return Expr(call, pg_type=self.pg_type)
-
-
-__all__ = ["Setting", "SettingValue"]

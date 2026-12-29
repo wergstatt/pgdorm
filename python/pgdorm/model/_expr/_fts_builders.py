@@ -200,18 +200,3 @@ def concat_template(template: Template) -> Expr[str]:
     return Expr(
         FuncNode(name="concat", args=tuple(args)), pg_type="text", slot_binders=tuple(binders)
     )
-
-
-__all__ = [
-    "concat_template",
-    "phraseto_tsquery",
-    "plainto_tsquery",
-    "setweight",
-    "to_tsquery",
-    "to_tsvector",
-    "ts_headline",
-    "ts_rank",
-    "ts_rank_cd",
-    "tsvector_concat",
-    "websearch_to_tsquery",
-]

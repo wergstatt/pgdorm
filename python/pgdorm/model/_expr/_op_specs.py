@@ -390,15 +390,3 @@ ASSOC_BINOPS: frozenset[str] = frozenset(
 NON_ASSOC_BINOPS: frozenset[str] = frozenset(
     spec.sql for spec in OP_SPECS.values() if spec.binop and spec.non_assoc
 )
-
-__all__ = [
-    "ASSOC_BINOPS",
-    "BINOP_PREC",
-    "NON_ASSOC_BINOPS",
-    "OP_SPECS",
-    "OpSpec",
-    "Prec",
-    "check_op_receiver",
-    "check_receiver",
-    "is_string_pg_type",
-]

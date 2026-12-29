@@ -25,9 +25,9 @@ from pgdorm.model._expr._builtins import (
     validate_json_safe_func,
     validate_session_safe_func,
 )
-from pgdorm.model._expr._cond_builders import case, coalesce, greatest, least, nullif
 from pgdorm.model._expr._errors import SchemaLintError
-from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, coerce_bool_predicate
+from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase
+from pgdorm.model._expr._expr_base import coerce_bool_predicate
 from pgdorm.model._expr._expr_domain import _normalize_order_by
 from pgdorm.model._expr._expr_ops import reject_setting, resolve_cast_target, to_expr_node
 from pgdorm.model._expr._guc import Setting, SettingValue
@@ -392,24 +392,3 @@ def tuple_(*items: object) -> Expr[tuple[object, ...]]:
 
 def setting[T: SettingValue](name: str, value_type: type[T]) -> Setting[T]:
     return Setting(name=name, value_type=value_type)
-
-
-__all__ = [
-    "_NowExpr",
-    "and_",
-    "build_func_expr",
-    "case",
-    "cast",
-    "coalesce",
-    "extract",
-    "func",
-    "greatest",
-    "least",
-    "lit",
-    "now",
-    "nullif",
-    "or_",
-    "param",
-    "setting",
-    "tuple_",
-]

@@ -296,6 +296,3 @@ def resolve_policies(
         ),
         ("rls_enabled", "rls_forced", "resolved_policies"),
     )
-
-
-__all__ = ["resolve_policies"]

@@ -192,12 +192,3 @@ def repr_table_instance(self: object) -> str:
         shown = "'<redacted>'" if (c.secret and val is not None) else repr(val)
         parts.append(f"{cname}={shown}")
     return f"{cls.__name__}({', '.join(parts)})"
-
-
-__all__ = [
-    "TableAlias",
-    "eq_table_instance",
-    "init_table_instance",
-    "replace_table_instance",
-    "repr_table_instance",
-]

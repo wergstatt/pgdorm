@@ -31,11 +31,11 @@ from pgdorm.model._rules import (
     TemporalForeignKey,
     TemporalUnique,
     Unique,
-    _merge_extensions,
-    _resolve_target_owner_and_col,
-    _validate_fk_col_type,
+    merge_extensions,
+    resolve_target_owner_and_col,
     set_table_meta,
     table_info,
+    validate_fk_col_type,
 )
 
 
@@ -473,9 +473,9 @@ def commit_sti_variant(
     )
     for cname, vcol in own_cols.items():
         if vcol.fk is not None and vcol.fk.ref_owner is not None:
-            ref_owner, ref_col, _ = _resolve_target_owner_and_col(vcol.fk.ref_owner)
+            ref_owner, ref_col, _ = resolve_target_owner_and_col(vcol.fk.ref_owner)
             ref_col = table_info(ref_owner).columns.get(vcol.fk.ref_column, ref_col)
-            _validate_fk_col_type(root, vcol, ref_owner, ref_col, is_logical=vcol.is_logical_fk)
+            validate_fk_col_type(root, vcol, ref_owner, ref_col, is_logical=vcol.is_logical_fk)
         _merge_variant_col_onto_root(vcls.__name__, root, cname, vcol, acc)
 
     v_checks, v_indexes, v_fks, v_exts = _collect_variant_constraints(
@@ -518,7 +518,7 @@ def commit_sti_variant(
             logical_fks=_merge_unique_fks(root_meta.logical_fks, acc.new_logical_fks),
             resolved_indexes=_merge_unique_indexes(root_meta.resolved_indexes, acc.new_indexes),
             resolved_checks=(*root_meta.resolved_checks, *v_checks),
-            extensions=_merge_extensions((*root_meta.extensions, *acc.new_extensions)),
+            extensions=merge_extensions((*root_meta.extensions, *acc.new_extensions)),
             variants=variants_map,
             variant_own_cols=own_map,
             variant_required_cols=req_map,
@@ -560,10 +560,3 @@ def commit_sti_variant(
                 temp_mode=new_root_meta.temp_mode,
             ),
         )
-
-
-__all__ = [
-    "build_sti_inheritance_checks",
-    "commit_sti_variant",
-    "validate_sti_variant_setup",
-]

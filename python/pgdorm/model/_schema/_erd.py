@@ -277,6 +277,3 @@ def to_svg_erd(
     parts.extend(_render_box(layouts[_table_key(t)], pfx) for t in tables)
     parts.append("</svg>")
     return "".join(parts)
-
-
-__all__ = ["to_svg_erd"]

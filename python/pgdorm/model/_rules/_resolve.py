@@ -32,7 +32,6 @@ from pgdorm.model._rules._constraints import (
 from pgdorm.model._rules._ext import (
     check_duplicate_names,
     finalize_partition_and_pk,
-    format_index_details,
     inline_index_using,
 )
 from pgdorm.model._rules._fk_lint import (
@@ -531,9 +530,3 @@ def resolve_constraints(cls: type[object], cols: dict[str, ColBase], col_order: 
         ),
         RESOLVED_CONSTRAINT_SYNC_FIELDS,
     )
-
-
-__all__ = [
-    "format_index_details",
-    "resolve_constraints",
-]

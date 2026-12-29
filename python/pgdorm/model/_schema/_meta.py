@@ -284,11 +284,3 @@ def _update_table_masks(instance: object, bit: int) -> None:
 
 
 ColBase._mask_updater = staticmethod(_update_table_masks)
-
-
-__all__ = [
-    "AnyTable",
-    "Table",
-    "TableAlias",
-    "TableMeta",
-]

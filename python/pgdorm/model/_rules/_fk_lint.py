@@ -414,20 +414,3 @@ def merge_extensions(raw: Iterable[Extension]) -> tuple[Extension, ...]:
             )
         by_name[ext.name] = ext
     return tuple(by_name.values())
-
-
-__all__ = [
-    "check_col_owner",
-    "check_nullable_unique",
-    "derive_auto_fk_indexes",
-    "is_fk_covered_by_index",
-    "is_virtual_gen",
-    "merge_extensions",
-    "reject_virtual_col",
-    "reject_virtual_in_expr",
-    "resolve_col_fk",
-    "resolve_table_fk",
-    "resolve_target_owner_and_col",
-    "validate_fk_col_name",
-    "validate_fk_col_type",
-]

@@ -50,12 +50,3 @@ def patch_meta_for(table_cls: type[object]) -> tuple[frozenset[str], dict[str, i
     res = (writable, bits)
     _PATCH_META_CACHE[table_cls] = res
     return res
-
-
-__all__ = [
-    "_CREATE_FIELDS_CACHE",
-    "_PATCH_META_CACHE",
-    "create_fields_for",
-    "invalidate_dto_caches",
-    "patch_meta_for",
-]

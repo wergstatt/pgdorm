@@ -452,6 +452,3 @@ class TypeTable(IntEnum, metaclass=TypeTableMeta):
             pk_name=auto_pk_ident(tbl_name, (pk_col_name,)),
             comment=meta.comment,
         )
-
-
-__all__ = ["TypeTable", "TypeTableAlias", "TypeTableMeta"]

@@ -18,8 +18,8 @@ from uuid import UUID
 from pgdorm.model._expr._ast import LitNode
 from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._idents import quote_literal
-from pgdorm.model._expr._pg_markers import EncodedJsonBytes, Interval, Range, dump_json
-from pgdorm.model._expr._pg_values import PgType
+from pgdorm.model._expr._pg_markers import Interval, Range
+from pgdorm.model._expr._pg_values import EncodedJsonBytes, PgType, dump_json
 
 _UNCAST_STR_TYPES: frozenset[str] = frozenset(
     {"text", "varchar", "jsonpath", "tsvector", "tsquery", "regconfig"}
@@ -248,6 +248,3 @@ def format_inline_lit(val: object, pg_type: str | None = None, *, is_null_lit: b
 def format_lit_node(node: LitNode) -> str:
     """Format a `LitNode` inline as PostgreSQL SQL."""
     return format_inline_lit(node.value, node.pg_type, is_null_lit=node.is_null_lit)
-
-
-__all__ = ["format_inline_lit", "format_lit_node", "format_temporal_literal"]

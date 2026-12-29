@@ -299,9 +299,3 @@ def order_tables_for_ddl[T](
         placed.append(nxt)
         placed_ids.add(id(nxt))
     return tuple(placed), tuple(deferred)
-
-
-__all__ = [
-    "order_tables_for_ddl",
-    "validate_schema_set",
-]

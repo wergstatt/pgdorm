@@ -134,16 +134,3 @@ class TableIrSpec:
     rls_enabled: bool = False
     rls_forced: bool = False
     policies: tuple[ResolvedPolicy, ...] = ()
-
-
-__all__ = [
-    "ColumnIrSpec",
-    "DiscriminatedRootInfo",
-    "ResolvedCheck",
-    "ResolvedExclude",
-    "ResolvedForeignKey",
-    "ResolvedIndex",
-    "ResolvedTemporal",
-    "ResolvedUnique",
-    "TableIrSpec",
-]

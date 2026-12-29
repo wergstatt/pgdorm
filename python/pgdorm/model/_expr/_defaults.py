@@ -313,17 +313,3 @@ def finalize_field_defaults(spec: _FieldSpec, pg_type: str) -> _FieldSpec:
         if sql is not None:
             return replace(spec, default_sql=sql)
     return spec
-
-
-__all__ = [
-    "UNSET",
-    "ServerDefault",
-    "UnsetType",
-    "_FieldSpec",
-    "current_date",
-    "finalize_field_defaults",
-    "new_uuidv7",
-    "scalar_default_sql",
-    "uuidv4",
-    "uuidv7",
-]

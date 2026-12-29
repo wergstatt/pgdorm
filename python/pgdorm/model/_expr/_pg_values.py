@@ -406,15 +406,3 @@ class EncodedJsonBytes(bytes):
 def dump_json(value: object) -> str:
     """Serialize a Python value to canonical PostgreSQL JSON text (rejects NaN/Inf)."""
     return json.dumps(value, default=_json_default, allow_nan=False)
-
-
-__all__ = [
-    "SYSTEM_XID_COLS",
-    "EncodedJsonBytes",
-    "Interval",
-    "PgType",
-    "Range",
-    "dump_json",
-    "is_forbidden_json_pg_type",
-    "validate_custom_pg_type",
-]

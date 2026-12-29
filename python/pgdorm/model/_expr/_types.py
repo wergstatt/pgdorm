@@ -31,10 +31,10 @@ from pgdorm.model._expr._pg_markers import (
     MaxLen,
     Numeric,
     Range,
-    TypeDecorator,
     _PgMarker,
 )
 from pgdorm.model._expr._pg_values import PgType, is_forbidden_json_pg_type
+from pgdorm.model._expr._setting import TypeDecorator
 from pgdorm.model._expr._table_meta import try_table_meta
 
 _SCALAR_TYPE_MAP: dict[object, str] = {
@@ -453,13 +453,3 @@ def infer_scalar_pg_type(value: object) -> str | None:
     if isinstance(value, Enum):
         return infer_scalar_pg_type(value.value)
     return None
-
-
-__all__ = [
-    "ResolvedType",
-    "infer_scalar_pg_type",
-    "is_range_pg_type",
-    "range_element_pg_type",
-    "resolve_pg_type",
-    "unwrap_type_aliases",
-]

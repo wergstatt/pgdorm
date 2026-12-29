@@ -133,13 +133,3 @@ def inline_index_using(col: ColBase) -> IndexMethod:
     if col.pg_type in ("point", "box", "custom:point", "custom:box"):
         return IndexMethod.GIST
     return IndexMethod.BTREE
-
-
-__all__ = [
-    "check_duplicate_names",
-    "finalize_partition_and_pk",
-    "format_index_details",
-    "inline_index_using",
-    "required_extension_specs",
-    "required_extensions",
-]

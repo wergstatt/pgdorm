@@ -7,11 +7,6 @@ from pydantic_core import core_schema as cs
 
 from pgdorm.model._expr import UNSET, UnsetType
 from pgdorm.model._fields import ColBase
-from pgdorm.model._schema._dto_cache import (
-    _CREATE_FIELDS_CACHE,
-    _PATCH_META_CACHE,
-    invalidate_dto_caches,
-)
 from pgdorm.model._schema._dto_cache import create_fields_for as _create_fields_for
 from pgdorm.model._schema._dto_cache import patch_meta_for as _patch_meta_for
 from pgdorm.model._schema._meta import Table
@@ -212,14 +207,3 @@ class Patch[T: Table = Table]:
         if origin is None or len(args) != 1:
             raise TypeError("Patch must be parameterized as Patch[T] for Pydantic validation.")
         return build_patch_core_schema(cls, args[0], handler)
-
-
-__all__ = [
-    "_CREATE_FIELDS_CACHE",
-    "_PATCH_META_CACHE",
-    "Create",
-    "Patch",
-    "_create_fields_for",
-    "_patch_meta_for",
-    "invalidate_dto_caches",
-]

@@ -23,11 +23,11 @@ from pgdorm.model._rules import (
     Generated,
     Policy,
     TableConstraint,
-    _resolve_target_owner_and_col,
-    _validate_fk_col_name,
-    _validate_fk_col_type,
+    resolve_target_owner_and_col,
     table_info,
     try_table_info,
+    validate_fk_col_name,
+    validate_fk_col_type,
 )
 
 
@@ -242,18 +242,18 @@ def _attach_column_fk(
     is_sti_variant: bool,
 ) -> None:
     if spec.fk_target is not None:
-        ref_owner, ref_col, is_pk_target = _resolve_target_owner_and_col(spec.fk_target)
+        ref_owner, ref_col, is_pk_target = resolve_target_owner_and_col(spec.fk_target)
         ref_meta = table_info(ref_owner)
         ref_table = ref_meta.table
         if not is_sti_variant:
-            _validate_fk_col_name(
+            validate_fk_col_name(
                 cls,
                 col.name,
                 ref_table,
                 ref_col.name,
                 is_pk_or_logical=is_pk_target or spec.is_logical_fk,
             )
-            _validate_fk_col_type(cls, col, ref_owner, ref_col, is_logical=spec.is_logical_fk)
+            validate_fk_col_type(cls, col, ref_owner, ref_col, is_logical=spec.is_logical_fk)
         defer = spec.fk_defer if isinstance(spec.fk_defer, DeferMode) else DeferMode.NOT_DEFERRABLE
         col.fk = FkRef(
             ref_schema=ref_meta.schema,
@@ -278,7 +278,7 @@ def _attach_column_fk(
         ref_table = tt_meta.table
         ref_col_name = f"{ref_table}_id"
         if not is_sti_variant:
-            _validate_fk_col_name(cls, col.name, ref_table, ref_col_name, is_pk_or_logical=True)
+            validate_fk_col_name(cls, col.name, ref_table, ref_col_name, is_pk_or_logical=True)
         col.fk = FkRef(
             ref_schema=tt_meta.schema,
             ref_table=ref_table,
@@ -452,15 +452,3 @@ def capture_source_location(cls: type[object]) -> tuple[str, int] | None:
         return None
     else:
         return (src_file, lineno) if src_file else None
-
-
-__all__ = [
-    "build_table_columns",
-    "capture_source_location",
-    "resolve_default_filters",
-    "resolve_discriminator_info",
-    "resolve_generated_columns",
-    "resolve_preserved_constraints",
-    "validate_class_namespace_guardrails",
-    "validate_primary_key_rules",
-]

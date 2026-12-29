@@ -275,14 +275,3 @@ def describe_tables(
         roles=tuple(r.name for r in roles),
         extensions=tuple(e.name for e in extensions),
     )
-
-
-__all__ = [
-    "ColumnDescription",
-    "EnumMemberPair",
-    "ForeignKeyDescription",
-    "SchemaDescription",
-    "TableDescription",
-    "TableKind",
-    "describe_tables",
-]

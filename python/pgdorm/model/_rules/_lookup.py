@@ -154,6 +154,3 @@ def index_name(
             f"Multiple indexes match on {table.__name__}: {[c.name for c in candidates]}"
         )
     return candidates[0].name
-
-
-__all__ = ["constraint_name", "index_name"]

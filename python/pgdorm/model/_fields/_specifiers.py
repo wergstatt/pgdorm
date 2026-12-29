@@ -482,22 +482,3 @@ def xmax[T](table: T) -> Col[int]:
 def ctid[T](table: T) -> Col[Tid]:
     """PostgreSQL `ctid` physical row-location system column (`tid`) for bounded batch DML."""
     return _system_col(table, "ctid", pg_type="tid", py_type=Tid)
-
-
-__all__ = [
-    "_FieldReturn",
-    "col",
-    "created_at",
-    "ctid",
-    "discriminator",
-    "fk",
-    "generated",
-    "logical_fk",
-    "partition_key",
-    "pk",
-    "public_id",
-    "self_fk",
-    "updated_at",
-    "xmax",
-    "xmin",
-]

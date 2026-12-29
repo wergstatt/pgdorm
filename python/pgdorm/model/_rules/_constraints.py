@@ -418,16 +418,3 @@ class TemporalForeignKey(ForeignKey):
             name=name,
         )
         self.period = True
-
-
-__all__ = [
-    "Check",
-    "Exclude",
-    "ForeignKey",
-    "Index",
-    "IndexCol",
-    "TableConstraint",
-    "TemporalForeignKey",
-    "TemporalUnique",
-    "Unique",
-]

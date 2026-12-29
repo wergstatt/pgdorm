@@ -215,16 +215,3 @@ class HasTables(Protocol):
 
     @property
     def tables(self) -> Iterable[object]: ...
-
-
-__all__ = [
-    "RESOLVED_CONSTRAINT_SYNC_FIELDS",
-    "TYPE_TABLE_BASE_SYNC_FIELDS",
-    "HasTables",
-    "TableInfo",
-    "freeze_table_meta",
-    "set_table_meta",
-    "sync_dunder_write",
-    "table_info",
-    "try_table_info",
-]

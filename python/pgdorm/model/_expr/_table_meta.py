@@ -25,9 +25,3 @@ def try_table_meta(obj: object) -> TableMetaBase | None:
     """Return the unified `TableInfo` attached to a Table, TypeTable, or alias, else None."""
     meta = getattr(obj, "__pg_meta__", None)  # getattr-boundary: TableInfo polymorphic probe
     return meta if isinstance(meta, TableMetaBase) else None
-
-
-__all__ = [
-    "TableMetaBase",
-    "try_table_meta",
-]

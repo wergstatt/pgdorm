@@ -551,17 +551,3 @@ def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
         rls_forced=root_meta.rls_forced,
         policies=root_meta.resolved_policies,
     )
-
-
-__all__ = [
-    "InheritedTableMeta",
-    "TableMetaOpts",
-    "build_slot_namespace",
-    "build_table_ir_spec",
-    "extract_inherited_meta",
-    "extract_own_annotations",
-    "finalize_abstract_table",
-    "finalize_concrete_table",
-    "finalize_sti_variant",
-    "parse_table_meta_opts",
-]

@@ -484,13 +484,3 @@ class ResolvedPolicy:
     using_expr: ExprNode | None = None
     with_check_expr: ExprNode | None = None
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()
-
-
-__all__ = [
-    "Grant",
-    "Policy",
-    "PolicyOf",
-    "ResolvedPolicy",
-    "Role",
-    "policy_of",
-]
