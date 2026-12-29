@@ -1,0 +1,361 @@
+"""Unit tests for zero-execution PG Describe (#324) and query compatibility manifest (#313)."""
+
+import json
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+
+import pgdorm.migrate as pgdm
+from pgdorm.migrate._catalog import MigrationError
+from pgdorm.migrate._exec import (
+    QueryCompatFailure,
+    QueryCompatReport,
+    load_query_manifest,
+)
+from pgdorm.runtime import (
+    DescribedColumn,
+    ParamDesc,
+    PreparedContractIssue,
+    PreparedVerifyReport,
+    QueryDescription,
+    SqlCallsite,
+    SqlCoverageReport,
+    SqlQueryCoverage,
+    SqlReportTargets,
+)
+from pgdorm.runtime._primitives import parse_describe_group
+from pgdorm.runtime._primitives._describe import _describe_pipeline_gen
+
+pytestmark = pytest.mark.unit
+
+
+class _StubPgRes:
+    def __init__(
+        self,
+        *,
+        status: int,
+        params: tuple[int, ...] = (),
+        cols: tuple[tuple[bytes | None, int, int, int, int], ...] = (),
+        err_fields: dict[int, bytes] | None = None,
+        error_message: bytes = b"",
+    ) -> None:
+        self.status = status
+        self._params = params
+        self._cols = cols
+        self._err = err_fields or {}
+        self.error_message = error_message
+
+    @property
+    def nparams(self) -> int:
+        return len(self._params)
+
+    @property
+    def nfields(self) -> int:
+        return len(self._cols)
+
+    def param_type(self, param_number: int, /) -> int:
+        return self._params[param_number]
+
+    def fname(self, column_number: int, /) -> bytes | None:
+        return self._cols[column_number][0]
+
+    def ftype(self, column_number: int, /) -> int:
+        return self._cols[column_number][1]
+
+    def ftable(self, column_number: int, /) -> int:
+        return self._cols[column_number][2]
+
+    def ftablecol(self, column_number: int, /) -> int:
+        return self._cols[column_number][3]
+
+    def fmod(self, column_number: int, /) -> int:
+        return self._cols[column_number][4]
+
+    def error_field(self, fieldcode: int, /) -> bytes | None:
+        return self._err.get(fieldcode)
+
+
+class _StubPgConn:
+    def __init__(self, responses: list[_StubPgRes | None]) -> None:
+        self.sent: list[tuple[str, object]] = []
+        self._responses = list(responses)
+        self._flush_calls = 0
+        self._notifies = [object()]
+
+    def enter_pipeline_mode(self) -> None:
+        pass
+
+    def exit_pipeline_mode(self) -> None:
+        pass
+
+    def send_prepare(
+        self, name: bytes, command: bytes, param_types: Sequence[int] | None = None
+    ) -> None:
+        self.sent.append(("prepare", (name, command, param_types)))
+
+    def send_describe_prepared(self, name: bytes) -> None:
+        self.sent.append(("describe", name))
+
+    def send_close_prepared(self, name: bytes) -> None:
+        self.sent.append(("close", name))
+
+    def pipeline_sync(self) -> None:
+        self.sent.append(("sync", None))
+
+    def consume_input(self) -> None:
+        pass
+
+    def is_busy(self) -> int:
+        return 0 if (len(self.sent) >= 8 and self._responses) else 1
+
+    def get_result(self) -> _StubPgRes | None:
+        return self._responses.pop(0) if self._responses else None
+
+    def notifies(self) -> object | None:
+        return self._notifies.pop(0) if self._notifies else None
+
+    def flush(self) -> int:
+        self._flush_calls += 1
+        return 1 if self._flush_calls == 1 else 0
+
+
+def test_describe_dataclasses_pipeline_gen_and_group_parsing() -> None:
+    desc_ok = QueryDescription(
+        sql="SELECT id FROM t WHERE id = $1",
+        shape_hash=42,
+        params=(ParamDesc(position=1, oid=20, pg_type="int8"),),
+        columns=(
+            DescribedColumn(
+                name="id", oid=20, table_oid=100, column_id=1, nullable=False, pg_type="int8"
+            ),
+        ),
+    )
+    assert desc_ok.columns[0].nullable is False
+
+    rep_ok = PreparedVerifyReport(checked=2)
+    assert rep_ok.ok is True
+    assert "all OK" in rep_ok.format_text()
+    rep_ok.assert_ok()
+
+    rep_bad = PreparedVerifyReport(
+        checked=2,
+        issues=(
+            PreparedContractIssue(
+                label="fetch_guest",
+                sql="SELECT bad FROM guest",
+                sqlstate="42703",
+                message='column "bad" does not exist',
+                shape_hash=99,
+            ),
+        ),
+    )
+    assert rep_bad.ok is False
+    assert "42703" in rep_bad.format_text()
+    with pytest.raises(AssertionError, match="fetch_guest"):
+        rep_bad.assert_ok()
+
+    # Drive _describe_pipeline_gen with 1 ok statement and 1 error statement
+    ok_prep = _StubPgRes(status=1)
+    ok_desc = _StubPgRes(status=1, params=(20,), cols=((b"guest_id", 20, 500, 1, -1),))
+    ok_close = _StubPgRes(status=1)
+    sync = _StubPgRes(status=10)
+    err_prep = _StubPgRes(
+        status=7,
+        err_fields={
+            ord("C"): b"42702",
+            ord("M"): b'column reference "created_at" is ambiguous',
+            ord("P"): b"8",
+        },
+        error_message=b"ambiguous",
+    )
+    conn = _StubPgConn(
+        [ok_prep, None, ok_desc, None, ok_close, None, sync, err_prep, None, sync, None]
+    )
+    gen = _describe_pipeline_gen(
+        conn,
+        [("SELECT guest_id FROM guest WHERE guest_id = $1", (20,)), ("SELECT created_at", ())],
+        wait_rw=3,
+        wait_r=1,
+        ready_r=1,
+        ready_w=2,
+        sync_status=10,
+    )
+    wait_dir = next(gen)
+    assert wait_dir == 3
+    groups: object = None
+    while True:
+        try:
+            wait_dir = gen.send(3)
+        except StopIteration as stop:
+            groups = stop.value
+            break
+    assert isinstance(groups, list)
+    assert len(groups) == 2
+    assert len(conn.sent) == 8
+
+    o1 = parse_describe_group(groups[0], fatal_status=7)
+    assert o1.error is None
+    assert o1.params == (20,)
+    assert o1.columns == (("guest_id", 20, 500, 1, -1),)
+
+    o2 = parse_describe_group(groups[1], fatal_status=7)
+    assert o2.error is not None
+    assert o2.error.sqlstate == "42702"
+    assert o2.error.position == 8
+    assert "ambiguous" in o2.error.message
+
+
+async def test_query_manifest_export_load_report_and_cli_sql_cov_export(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = SqlCoverageReport(
+        queries=(
+            SqlQueryCoverage(
+                shape_hash="abc123",
+                sql="SELECT g.guest_id FROM desk.guest AS g WHERE g.guest_id = $1",
+                op_tag="get_guest",
+                callsites=(SqlCallsite(file="app/queries.py", line=12, function="get_guest"),),
+                executions=3,
+            ),
+        )
+    )
+    manifest_json = report.to_manifest(base_dir=tmp_path)
+    parsed = json.loads(manifest_json)
+    assert parsed["format"] == "pgdorm-query-manifest"
+    assert parsed["version"] == 1
+    assert parsed["queries"][0]["shape_hash"] == "abc123"
+    assert parsed["queries"][0]["op_tag"] == "get_guest"
+
+    # SqlReportTargets supports manifest:<path>
+    m_path = tmp_path / "out" / "queries.manifest.json"
+    targets = SqlReportTargets.parse([f"manifest:{m_path}"])
+    targets.write_files(report, base_dir=tmp_path)
+    assert m_path.is_file()
+
+    # load_query_manifest accepts manifest file, SqlCoverageReport JSON, in-memory report & mapping
+    entries_file, path_str = load_query_manifest(m_path)
+    assert path_str == str(m_path)
+    assert len(entries_file) == 1
+    assert entries_file[0].shape_hash == "abc123"
+
+    cov_path = tmp_path / "sql-cov.json"
+    cov_path.write_text(report.to_json(), encoding="utf-8")
+    entries_cov, _ = load_query_manifest(cov_path)
+    assert entries_cov[0].sql == entries_file[0].sql
+
+    entries_rep, none_path = load_query_manifest(report)
+    assert none_path is None
+    assert entries_rep[0].op_tag == "get_guest"
+
+    entries_map, _ = load_query_manifest(
+        {
+            "format": "pgdorm-query-manifest",
+            "version": 1,
+            "queries": [
+                {
+                    "shape_hash": "h1",
+                    "sql": "SELECT 1",
+                    "callsites": [{"file": "a.py", "line": 3}],
+                    "param_oids": [23],
+                }
+            ],
+        }
+    )
+    assert entries_map[0].callsites == ("a.py:3",)
+    assert entries_map[0].param_oids == (23,)
+
+    # Validation errors on bad manifests
+    with pytest.raises(MigrationError, match="Failed to read"):
+        load_query_manifest(tmp_path / "missing.json")
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not json", encoding="utf-8")
+    with pytest.raises(MigrationError, match="Invalid JSON"):
+        load_query_manifest(bad_json)
+    bad_root = tmp_path / "list.json"
+    bad_root.write_text("[]", encoding="utf-8")
+    with pytest.raises(MigrationError, match="JSON object"):
+        load_query_manifest(bad_root)
+    with pytest.raises(MigrationError, match="Unsupported query manifest format"):
+        load_query_manifest({"format": "other", "queries": []})
+    with pytest.raises(MigrationError, match="'queries' list"):
+        load_query_manifest({})
+    with pytest.raises(MigrationError, match="must be a JSON list"):
+        load_query_manifest({"format": "pgdorm-query-manifest", "queries": "nope"})
+    with pytest.raises(MigrationError, match="must be a JSON object"):
+        load_query_manifest({"format": "pgdorm-query-manifest", "queries": [1]})
+    with pytest.raises(MigrationError, match="non-empty 'sql'"):
+        load_query_manifest({"format": "pgdorm-query-manifest", "queries": [{"shape_hash": "x"}]})
+    with pytest.raises(MigrationError, match="non-empty 'shape_hash'"):
+        load_query_manifest({"format": "pgdorm-query-manifest", "queries": [{"sql": "SELECT 1"}]})
+    with pytest.raises(MigrationError, match="Invalid param_oids"):
+        load_query_manifest(
+            {
+                "format": "pgdorm-query-manifest",
+                "queries": [{"shape_hash": "x", "sql": "SELECT $1", "param_oids": ["bad"]}],
+            }
+        )
+
+    # QueryCompatReport formatting & assertion
+    ok_rep = QueryCompatReport(checked=1)
+    assert ok_rep.ok is True
+    assert "all compatible" in ok_rep.format_text()
+    ok_rep.assert_compatible()
+    assert ok_rep.to_dict()["ok"] is True
+
+    bad_rep = QueryCompatReport(
+        checked=1,
+        failures=(
+            QueryCompatFailure(
+                shape_hash="abc123",
+                sql="SELECT created_at FROM a JOIN b ON TRUE",
+                sqlstate="42702",
+                message='column reference "created_at" is ambiguous',
+                op_tag="list_joined",
+                callsites=("app/queries.py:42",),
+            ),
+        ),
+    )
+    assert bad_rep.ok is False
+    assert "42702" in bad_rep.format_text()
+    bad_dict = bad_rep.to_dict()
+    assert bad_dict["ok"] is False
+    failures_json = bad_dict["failures"]
+    assert isinstance(failures_json, list)
+    assert len(failures_json) == 1
+    first_fail = failures_json[0]
+    assert isinstance(first_fail, dict)
+    assert first_fail["sqlstate"] == "42702"
+    with pytest.raises(MigrationError, match="42702"):
+        bad_rep.assert_compatible()
+
+    # CLI `pgdorm sql-cov export` across formats
+    out_manifest = tmp_path / "exported.json"
+    rc = await pgdm.run_cli(
+        [
+            "sql-cov",
+            "export",
+            "--input",
+            str(cov_path),
+            "--format",
+            "manifest",
+            "--output",
+            str(out_manifest),
+        ]
+    )
+    assert rc == 0
+    assert json.loads(out_manifest.read_text(encoding="utf-8"))["format"] == "pgdorm-query-manifest"
+    capsys.readouterr()
+
+    for fmt_name in ("manifest", "lcov", "cobertura", "codequality", "probes", "term"):
+        rc = await pgdm.run_cli(
+            ["sql-cov", "export", "--input", str(cov_path), "--format", fmt_name]
+        )
+        assert rc == 0
+        capsys.readouterr()
+
+    rc_bad = await pgdm.run_cli(
+        ["sql-cov", "export", "--input", str(cov_path), "--format", "xml"]
+    )
+    assert rc_bad == 1
+    assert "Unsupported sql-cov export format" in capsys.readouterr().err

@@ -38,6 +38,11 @@ from pgdorm.migrate._exec._verify import (
     plan_migration,
     plan_upgrade,
 )
+from pgdorm.migrate._exec._verify_queries import (
+    ManifestSource,
+    QueryCompatReport,
+    verify_queries_against_pool,
+)
 from pgdorm.migrate._plan import Migration, discover_migrations, verify_migration_chain
 from pgdorm.model import (
     RESERVED_INTERNAL_SCHEMAS,
@@ -452,3 +457,9 @@ class MigrationApp:
         self, pool: ReadPool, *, schema: str | None = None
     ) -> list[LegacyMigrationRecord]:
         return await adopted_history(pool, schema=schema or self.schema)
+
+    async def verify_queries(
+        self, pool: ReadPool, *, against: ManifestSource
+    ) -> QueryCompatReport:
+        """Verify queries in `against` via zero-execution PG `Describe` against `pool`."""
+        return await verify_queries_against_pool(pool, against)

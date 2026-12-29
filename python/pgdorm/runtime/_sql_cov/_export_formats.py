@@ -432,11 +432,41 @@ def render_probes_sql(
     return "\n".join(lines) + "\n"
 
 
+def render_query_manifest(
+    queries: tuple[SqlQueryCoverage, ...],
+    *,
+    base_dir: Path | str | None = None,
+    root: str | None = None,
+) -> str:
+    """Render deterministic JSON query manifest for cross-release `Describe` verification."""
+    resolved = _resolve_base_dir(base_dir, root)
+    items: list[dict[str, object]] = []
+    for q in sorted(queries, key=lambda item: (item.shape_hash, item.sql)):
+        callsites = [
+            f"{_normalize_path_posix(cs.file, resolved)}:{cs.line}" for cs in q.callsites
+        ]
+        items.append(
+            {
+                "shape_hash": q.shape_hash,
+                "sql": q.sql,
+                "op_tag": q.op_tag,
+                "callsites": callsites,
+            }
+        )
+    payload: dict[str, object] = {
+        "format": "pgdorm-query-manifest",
+        "version": 1,
+        "queries": items,
+    }
+    return json.dumps(payload, indent=2) + "\n"
+
+
 __all__ = [
     "_cobertura_rate",
     "render_cobertura",
     "render_codequality",
     "render_lcov",
     "render_probes_sql",
+    "render_query_manifest",
     "render_term",
 ]

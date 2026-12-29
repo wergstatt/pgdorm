@@ -31,6 +31,9 @@ from pgdorm.runtime._primitives import (
     NotifyPayload,
     PgKeyValue,
     PoolConfig,
+    PreparedVerifyReport,
+    QueryDescription,
+    RawDescribeOutcome,
     RetryPolicy,
     TelemetryHook,
     Trace,
@@ -335,6 +338,24 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
         policy: ExplainPolicy | None = None,
     ) -> ExplainPlan:
         return await self._tx.explain(stmt, options, policy=policy)
+
+    async def describe[T](
+        self, stmt: Executable[T] | PreparedQuery[T]
+    ) -> QueryDescription:
+        """Describe parameter and result column metadata via PG `Describe` with zero execution."""
+        return await self._tx.describe(stmt)
+
+    async def verify_prepared[T](
+        self,
+        queries: Sequence[Executable[T] | PreparedQuery[T]] | None = None,
+    ) -> PreparedVerifyReport:
+        """Verify prepared/compiled query contracts in 1 RTT via zero-execution PG `Describe`."""
+        return await self._tx.verify_prepared(queries)
+
+    async def _describe_raw(
+        self, stmts: Sequence[tuple[str, tuple[int, ...]]]
+    ) -> list[RawDescribeOutcome]:
+        return await self._tx._describe_raw(stmts)
 
     async def execute(self, stmt: Executable[object]) -> int:
         return await self._tx.execute(stmt)

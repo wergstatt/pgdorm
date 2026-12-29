@@ -41,9 +41,12 @@ from pgdorm.runtime._exec import (
     hydrate_result,
     prepare_tx_settings,
     resolve_tx_options,
+    run_describe_on_pool,
+    run_describe_raw_on_pool,
     run_explain_on_conn,
     run_pool_json,
     run_pool_query,
+    run_verify_prepared_on_pool,
     stream_from_pool,
     unpack_scalar_list,
 )
@@ -62,6 +65,9 @@ from pgdorm.runtime._primitives import (
     PoolConfig,
     PoolEngine,
     PoolStats,
+    PreparedVerifyReport,
+    QueryDescription,
+    RawDescribeOutcome,
     TelemetryHook,
     Trace,
     TxOptions,
@@ -515,6 +521,26 @@ class ReadPool:
         policy: ExplainPolicy | None = None,
     ) -> ExplainPlan:
         return await self._exec_explain(stmt, options, policy=policy)
+
+    async def describe[T](
+        self, stmt: Executable[T] | PreparedQuery[T]
+    ) -> QueryDescription:
+        """Describe parameter and result column metadata via PG `Describe` with zero execution."""
+        return await run_describe_on_pool(self._engine, stmt, search_path=self._search_path)
+
+    async def verify_prepared[T](
+        self,
+        queries: Sequence[Executable[T] | PreparedQuery[T]] | None = None,
+    ) -> PreparedVerifyReport:
+        """Verify prepared/compiled query contracts in 1 RTT via zero-execution PG `Describe`."""
+        return await run_verify_prepared_on_pool(
+            self._engine, queries, search_path=self._search_path
+        )
+
+    async def _describe_raw(
+        self, stmts: Sequence[tuple[str, tuple[int, ...]]]
+    ) -> list[RawDescribeOutcome]:
+        return await run_describe_raw_on_pool(self._engine, stmts)
 
     def pipeline(self) -> ReadPipeline:
         return ReadPipeline(

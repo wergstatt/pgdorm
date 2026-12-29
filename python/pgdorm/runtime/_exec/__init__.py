@@ -20,6 +20,11 @@ from pgdorm.runtime._exec._ddl_ops import (
     execute_drop_all,
     execute_simulate_scale,
 )
+from pgdorm.runtime._exec._describe_runner import (
+    run_describe_on_pool,
+    run_describe_raw_on_pool,
+    run_verify_prepared_on_pool,
+)
 from pgdorm.runtime._exec._exec_helpers import MissingErrorArg
 from pgdorm.runtime._exec._extensions import (
     extract_registry_extensions,
@@ -112,10 +117,13 @@ __all__ = [
     "run_atomic_single_dml",
     "run_copy_in_on_conn",
     "run_copy_in_standalone",
+    "run_describe_on_pool",
+    "run_describe_raw_on_pool",
     "run_explain_on_conn",
     "run_pool_json",
     "run_pool_query",
     "run_retry_transaction",
+    "run_verify_prepared_on_pool",
     "stream_from_pool",
     "unpack_scalar_list",
     "unpack_schema_targets",

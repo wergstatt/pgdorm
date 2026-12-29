@@ -41,6 +41,7 @@ from pgdorm.migrate._cli._types import (
     StatusCmd,
     SyncCmd,
     UpgradeCmd,
+    VerifyCmd,
 )
 from pgdorm.migrate._exec import (
     AdoptOptions,
@@ -51,6 +52,7 @@ from pgdorm.migrate._exec import (
     UpgradeStepGroup,
     adopted_history,
     migration_history,
+    verify_queries_against_pool,
 )
 from pgdorm.migrate._plan import (
     SquashModelContext,
@@ -650,11 +652,32 @@ async def dispatch_online_cmd(
     raise MigrationError(f"Unsupported command: {type(cmd).__name__}")  # pragma: no cover
 
 
+async def run_verify_cmd(
+    cmd: VerifyCmd,
+    common: CommonOptions,
+    dsn: str,
+    *,
+    schema: str | None = None,
+) -> int:
+    """Execute `pgdorm migration verify --against <manifest>` via zero-execution Describe."""
+    pool = await connect_pool(dsn, common, schema=schema)
+    try:
+        report = await verify_queries_against_pool(pool, cmd.against)
+    finally:
+        await pool.close()
+    if common.json_output:
+        emit(json.dumps(report.to_dict(), indent=2))
+    else:
+        emit(report.format_text())
+    return 0 if report.ok else 2
+
+
 __all__ = [
     "connect_pool",
     "dispatch_online_cmd",
     "fetch_applied_versions",
     "load_squash_online_state",
     "run_doctor_cmd",
+    "run_verify_cmd",
     "write_migration_file",
 ]

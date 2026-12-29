@@ -60,6 +60,14 @@ from pgdorm.migrate._exec._verify import (
     plan_upgrade,
     roles_from_ops,
 )
+from pgdorm.migrate._exec._verify_queries import (
+    ManifestSource,
+    QueryCompatFailure,
+    QueryCompatReport,
+    QueryManifestEntry,
+    load_query_manifest,
+    verify_queries_against_pool,
+)
 
 __all__ = [
     "PGDORM_LEDGER_TABLES",
@@ -71,6 +79,7 @@ __all__ = [
     "LockModeType",
     "LockPolicy",
     "ManagedScope",
+    "ManifestSource",
     "MigrationApp",
     "MigrationEventRecord",
     "MigrationEventType",
@@ -82,6 +91,9 @@ __all__ = [
     "MigrationTarget",
     "PlanExecutionSpec",
     "PlannedMigrationUpgrade",
+    "QueryCompatFailure",
+    "QueryCompatReport",
+    "QueryManifestEntry",
     "StepRecordEvent",
     "UpgradeDryRunPlan",
     "UpgradeStepGroup",
@@ -101,6 +113,7 @@ __all__ = [
     "introspect_schema",
     "is_duplicate_role_error",
     "latest_applied",
+    "load_query_manifest",
     "migration_events",
     "migration_history",
     "migration_steps",
@@ -112,4 +125,5 @@ __all__ = [
     "run_idempotent_create_role",
     "sync_schema",
     "upgrade_schema",
+    "verify_queries_against_pool",
 ]

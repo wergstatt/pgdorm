@@ -97,6 +97,7 @@ class _ReportExportProto(Protocol):
     ) -> str: ...
     def to_codequality(self, *, base_dir: Path | str | None = None) -> str: ...
     def to_probes_sql(self, *, base_dir: Path | str | None = None) -> str: ...
+    def to_manifest(self, *, base_dir: Path | str | None = None) -> str: ...
 
 
 def _resolve_base_dir(base_dir: Path | str | None, root: str | None) -> Path:
@@ -249,6 +250,7 @@ class SqlReportTargets:
     cobertura_paths: tuple[Path, ...] = ()
     codequality_paths: tuple[Path, ...] = ()
     probes_paths: tuple[Path, ...] = ()
+    manifest_paths: tuple[Path, ...] = ()
 
     @property
     def needs_probe_sql(self) -> bool:
@@ -270,12 +272,14 @@ class SqlReportTargets:
         cobertura_list: list[Path] = []
         codequality_list: list[Path] = []
         probes_list: list[Path] = []
+        manifest_list: list[Path] = []
         buckets: dict[str, list[Path]] = {
             "json": json_list,
             "lcov": lcov_list,
             "cobertura": cobertura_list,
             "codequality": codequality_list,
             "probes": probes_list,
+            "manifest": manifest_list,
         }
         for raw in specs:
             spec = raw.strip()
@@ -304,6 +308,7 @@ class SqlReportTargets:
             cobertura_paths=tuple(cobertura_list),
             codequality_paths=tuple(codequality_list),
             probes_paths=tuple(probes_list),
+            manifest_paths=tuple(manifest_list),
         )
 
     def write_files(
@@ -317,6 +322,7 @@ class SqlReportTargets:
         _write_paths(self.cobertura_paths, lambda: report.to_cobertura(base_dir=base_dir))
         _write_paths(self.codequality_paths, lambda: report.to_codequality(base_dir=base_dir))
         _write_paths(self.probes_paths, lambda: report.to_probes_sql(base_dir=base_dir))
+        _write_paths(self.manifest_paths, lambda: report.to_manifest(base_dir=base_dir))
 
 
 def _write_paths(paths: tuple[Path, ...], render: Callable[[], str]) -> None:

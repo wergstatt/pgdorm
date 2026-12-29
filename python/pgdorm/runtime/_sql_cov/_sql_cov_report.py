@@ -11,6 +11,7 @@ from pgdorm.runtime._sql_cov._export_formats import (
     render_codequality,
     render_lcov,
     render_probes_sql,
+    render_query_manifest,
     render_term,
 )
 from pgdorm.runtime._sql_cov._payload_codec import (
@@ -217,6 +218,9 @@ class SqlCoverageReport:
 
     def to_probes_sql(self, *, base_dir: Path | str | None = None) -> str:
         return render_probes_sql(self.queries, base_dir=base_dir, root=self.root)
+
+    def to_manifest(self, *, base_dir: Path | str | None = None) -> str:
+        return render_query_manifest(self.queries, base_dir=base_dir, root=self.root)
 
 
 def _is_unack_unprobeable(q: SqlQueryCoverage) -> bool:

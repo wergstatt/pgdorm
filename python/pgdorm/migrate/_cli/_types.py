@@ -126,6 +126,19 @@ class SquashCmd:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class VerifyCmd:
+    against: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SqlCovExportCmd:
+    input_path: str
+    fmt: str = "manifest"
+    out_path: str | None = None
+    base_dir: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class SkillsInstallCmd:
     dirs: tuple[str, ...] = ()
     check: bool = False
@@ -146,6 +159,8 @@ type CliCommand = (
     | HistoryCmd
     | RebaseCmd
     | SquashCmd
+    | VerifyCmd
+    | SqlCovExportCmd
     | SkillsInstallCmd
 )
 

@@ -1,0 +1,229 @@
+"""Zero-execution PostgreSQL `Describe` and `verify_prepared()` pool runners."""
+
+from collections.abc import Sequence
+
+from pgdorm.model import Col, Table
+from pgdorm.query import CompiledQuery, Executable, PreparedQuery, select
+from pgdorm.query._internal import registered_prepared_queries
+from pgdorm.runtime._exec._compile_wire import compiled_to_wire
+from pgdorm.runtime._exec._read_executor import compile_for_pool
+from pgdorm.runtime._primitives import (
+    DescribedColumn,
+    ParamDesc,
+    PgConnection,
+    PgWireError,
+    PoolEngine,
+    PreparedContractIssue,
+    PreparedVerifyReport,
+    QueryDescription,
+    RawDescribeOutcome,
+    WireStmt,
+    describe_wire_statements,
+    translate_wire_error,
+)
+
+
+class PgAttribute(Table, schema="pg_catalog", read_only=True):
+    attrelid: Col[int]
+    attnum: Col[int]
+    attnotnull: Col[bool]
+
+
+class PgType(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int]
+    typname: Col[str]
+
+
+async def _fetch_describe_enrichment(
+    conn: PgConnection,
+    outcomes: Sequence[RawDescribeOutcome],
+) -> tuple[dict[tuple[int, int], bool], dict[int, str]]:
+    table_oids = sorted({c[2] for o in outcomes for c in o.columns if c[2] > 0 and c[3] > 0})
+    type_oids = sorted(
+        {oid for o in outcomes for oid in o.params if oid > 0}
+        | {c[1] for o in outcomes for c in o.columns if c[1] > 0}
+    )
+    stmts: list[WireStmt] = []
+    attr_idx: int | None = None
+    type_idx: int | None = None
+    if table_oids:
+        q_attr = (
+            select(PgAttribute)
+            .columns(PgAttribute.attrelid, PgAttribute.attnum, PgAttribute.attnotnull)
+            .where(PgAttribute.attrelid.in_any(table_oids), PgAttribute.attnum > 0)
+            .allow_seq_scan(reason="pg_catalog describe nullability lookup")
+        )
+        attr_idx = len(stmts)
+        stmts.append(compiled_to_wire(compile_for_pool(q_attr, None), silent=True))
+    if type_oids:
+        q_type = (
+            select(PgType)
+            .columns(PgType.oid, PgType.typname)
+            .where(PgType.oid.in_any(type_oids))
+            .allow_seq_scan(reason="pg_catalog describe type name lookup")
+        )
+        type_idx = len(stmts)
+        stmts.append(compiled_to_wire(compile_for_pool(q_type, None), silent=True))
+    if not stmts:
+        return {}, {}
+    results = await conn.execute_batch(stmts)
+    notnull_map: dict[tuple[int, int], bool] = {}
+    if attr_idx is not None:
+        for row in results[attr_idx].rows:
+            if isinstance(row, (tuple, list)) and len(row) >= 3:
+                notnull_map[(int(row[0]), int(row[1]))] = bool(row[2])
+    type_map: dict[int, str] = {}
+    if type_idx is not None:
+        for row in results[type_idx].rows:
+            if isinstance(row, (tuple, list)) and len(row) >= 2:
+                type_map[int(row[0])] = str(row[1])
+    return notnull_map, type_map
+
+
+def _build_query_description(
+    compiled: CompiledQuery,
+    outcome: RawDescribeOutcome,
+    *,
+    notnull_map: dict[tuple[int, int], bool],
+    type_map: dict[int, str],
+) -> QueryDescription:
+    params = tuple(
+        ParamDesc(position=idx, oid=oid, pg_type=type_map.get(oid))
+        for idx, oid in enumerate(outcome.params, start=1)
+    )
+    cols: list[DescribedColumn] = []
+    for name, oid, table_oid, col_id, type_mod in outcome.columns:
+        not_null = notnull_map.get((table_oid, col_id)) if table_oid > 0 and col_id > 0 else None
+        cols.append(
+            DescribedColumn(
+                name=name,
+                oid=oid,
+                table_oid=table_oid,
+                column_id=col_id,
+                type_modifier=type_mod,
+                nullable=(not not_null) if not_null is not None else None,
+                pg_type=type_map.get(oid),
+            )
+        )
+    return QueryDescription(
+        sql=compiled.sql,
+        shape_hash=compiled.shape_hash,
+        params=params,
+        columns=tuple(cols),
+    )
+
+
+def _describe_param_oids(compiled: CompiledQuery) -> tuple[int, ...]:
+    if not compiled.param_oids:
+        return ()
+    return tuple(max(0, oid) for oid in compiled.param_oids)
+
+
+async def run_describe_on_pool(
+    engine: PoolEngine,
+    stmt: Executable[object] | PreparedQuery[object],
+    *,
+    search_path: str | None,
+) -> QueryDescription:
+    """Describe a single compiled query against live PostgreSQL with zero execution."""
+    compiled = compile_for_pool(stmt, search_path)
+    conn = await engine.acquire()
+    try:
+        outcomes = await describe_wire_statements(
+            conn, [(compiled.sql, _describe_param_oids(compiled))]
+        )
+        outcome = outcomes[0]
+        if outcome.error is not None:
+            raise translate_wire_error(
+                PgWireError(
+                    outcome.error,
+                    sql=compiled.sql,
+                    op_tag=compiled.op_tag,
+                )
+            )
+        notnull_map, type_map = await _fetch_describe_enrichment(conn, outcomes)
+        return _build_query_description(
+            compiled, outcome, notnull_map=notnull_map, type_map=type_map
+        )
+    except PgWireError as exc:
+        raise translate_wire_error(exc) from exc
+    finally:
+        engine.release(conn)
+
+
+async def run_describe_raw_on_pool(
+    engine: PoolEngine,
+    stmts: Sequence[tuple[str, tuple[int, ...]]],
+) -> list[RawDescribeOutcome]:
+    """Run zero-execution `Describe` for raw compiled `(sql, param_oids)` pairs in 1 RTT."""
+    if not stmts:
+        return []
+    conn = await engine.acquire()
+    try:
+        return await describe_wire_statements(conn, stmts)
+    except PgWireError as exc:
+        raise translate_wire_error(exc) from exc
+    finally:
+        engine.release(conn)
+
+
+def _query_label(idx: int, stmt: object, compiled: CompiledQuery) -> str:
+    if compiled.op_tag:
+        return compiled.op_tag
+    if isinstance(stmt, PreparedQuery) and stmt.param_names:
+        return f"prepared[{idx}]({', '.join(stmt.param_names)})"
+    return f"query[{idx}]"
+
+
+async def run_verify_prepared_on_pool(
+    engine: PoolEngine,
+    queries: Sequence[Executable[object] | PreparedQuery[object]] | None,
+    *,
+    search_path: str | None,
+) -> PreparedVerifyReport:
+    """Verify 1..N prepared or compiled queries against live PostgreSQL in 1 pipeline RTT."""
+    items: Sequence[Executable[object] | PreparedQuery[object]] = (
+        registered_prepared_queries() if queries is None else queries
+    )
+    if not items:
+        return PreparedVerifyReport(checked=0, issues=())
+    compiled_pairs = [(stmt, compile_for_pool(stmt, search_path)) for stmt in items]
+    wire_specs = [(c.sql, _describe_param_oids(c)) for _, c in compiled_pairs]
+    outcomes = await run_describe_raw_on_pool(engine, wire_specs)
+    issues: list[PreparedContractIssue] = []
+    for idx, ((stmt, compiled), outcome) in enumerate(
+        zip(compiled_pairs, outcomes, strict=True), start=1
+    ):
+        label = _query_label(idx, stmt, compiled)
+        if outcome.error is not None:
+            issues.append(
+                PreparedContractIssue(
+                    label=label,
+                    sql=compiled.sql,
+                    sqlstate=outcome.error.sqlstate or None,
+                    message=outcome.error.message,
+                    shape_hash=compiled.shape_hash,
+                )
+            )
+            continue
+        expected_nparams = len(compiled.param_oids)
+        if expected_nparams and len(outcome.params) != expected_nparams:
+            issues.append(
+                PreparedContractIssue(
+                    label=label,
+                    sql=compiled.sql,
+                    message=(
+                        f"Expected {expected_nparams} parameter(s), "
+                        f"PostgreSQL described {len(outcome.params)}."
+                    ),
+                    shape_hash=compiled.shape_hash,
+                )
+            )
+    return PreparedVerifyReport(checked=len(compiled_pairs), issues=tuple(issues))
+
+
+__all__ = [
+    "run_describe_on_pool",
+    "run_describe_raw_on_pool",
+    "run_verify_prepared_on_pool",
+]

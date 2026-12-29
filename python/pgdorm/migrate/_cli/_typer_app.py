@@ -21,10 +21,12 @@ from pgdorm.migrate._cli._types import (
     RebaseCmd,
     RenderCmd,
     SkillsInstallCmd,
+    SqlCovExportCmd,
     SquashCmd,
     StatusCmd,
     SyncCmd,
     UpgradeCmd,
+    VerifyCmd,
 )
 
 _ALEMBIC_DEFAULT_SENTINEL = "__ALEMBIC_DEFAULT__"
@@ -155,8 +157,15 @@ SKILLS_APP = typer.Typer(
     pretty_exceptions_show_locals=False,
     context_settings=_HELP_CTX,
 )
+SQL_COV_APP = typer.Typer(
+    name="sql-cov",
+    help="Export SQL branch coverage artifacts and query manifests.",
+    pretty_exceptions_show_locals=False,
+    context_settings=_HELP_CTX,
+)
 APP.add_typer(MIGRATION_APP, name="migration")
 APP.add_typer(SKILLS_APP, name="skills")
+APP.add_typer(SQL_COV_APP, name="sql-cov")
 
 
 @APP.callback(invoke_without_command=True)
@@ -184,6 +193,13 @@ def _migration_callback(ctx: typer.Context) -> None:
 
 @SKILLS_APP.callback(invoke_without_command=True)
 def _skills_callback(ctx: typer.Context) -> None:
+    if ctx.invoked_subcommand is None:
+        typer.echo(ctx.get_help())
+        raise typer.Exit(0)
+
+
+@SQL_COV_APP.callback(invoke_without_command=True)
+def _sql_cov_callback(ctx: typer.Context) -> None:
     if ctx.invoked_subcommand is None:
         typer.echo(ctx.get_help())
         raise typer.Exit(0)
@@ -664,6 +680,68 @@ def cmd_migration_squash(
     )
     cmd = SquashCmd(through=through, title=title, migrations_dir=migrations_dir, force=force)
     _store(ctx, cmd, common)
+
+
+@MIGRATION_APP.command("verify")
+def cmd_migration_verify(
+    ctx: typer.Context,
+    *,
+    against: Annotated[
+        str,
+        typer.Option(
+            "--against",
+            help="Path to query manifest or SqlCoverageReport JSON to verify via PG Describe.",
+        ),
+    ],
+    app: OptApp = None,
+    dsn: OptDsn = None,
+    config: OptConfig = "pyproject.toml",
+    schema: OptSchema = None,
+    pool_mode: OptPoolMode = None,
+    json_output: OptJson = False,
+    prepared_statements: OptPrepared = True,
+) -> None:
+    """Verify a query manifest against PostgreSQL using zero-execution Describe."""
+    common = _make_common(
+        app=app,
+        dsn=dsn,
+        config=config,
+        schema=schema,
+        pool_mode=pool_mode,
+        json_output=json_output,
+        prepared_statements=prepared_statements,
+    )
+    _store(ctx, VerifyCmd(against=against), common)
+
+
+@SQL_COV_APP.command("export")
+def cmd_sql_cov_export(
+    ctx: typer.Context,
+    *,
+    input_path: Annotated[
+        str, typer.Option("--input", "-i", help="Path to SqlCoverageReport JSON file.")
+    ],
+    fmt: Annotated[
+        str,
+        typer.Option(
+            "--format",
+            "-f",
+            help="Output format: manifest, lcov, cobertura, codequality, probes, or term.",
+        ),
+    ] = "manifest",
+    out_path: Annotated[
+        str | None, typer.Option("--output", "-o", help="Destination file path (defaults stdout).")
+    ] = None,
+    base_dir: Annotated[
+        str | None, typer.Option("--base-dir", help="Base directory for relative paths.")
+    ] = None,
+) -> None:
+    """Export a SQL coverage JSON report into a query manifest or CI report format."""
+    _store(
+        ctx,
+        SqlCovExportCmd(input_path=input_path, fmt=fmt, out_path=out_path, base_dir=base_dir),
+        CommonOptions(),
+    )
 
 
 @SKILLS_APP.command("install")

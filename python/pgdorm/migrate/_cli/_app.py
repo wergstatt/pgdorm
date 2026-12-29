@@ -18,6 +18,7 @@ from pgdorm.migrate._cli._online import (
     fetch_applied_versions,
     load_squash_online_state,
     run_doctor_cmd,
+    run_verify_cmd,
     write_migration_file,
 )
 from pgdorm.migrate._cli._skills import install_skills
@@ -30,7 +31,9 @@ from pgdorm.migrate._cli._types import (
     RebaseCmd,
     RenderCmd,
     SkillsInstallCmd,
+    SqlCovExportCmd,
     SquashCmd,
+    VerifyCmd,
 )
 from pgdorm.migrate._exec import MigrationApp
 from pgdorm.migrate._plan import (
@@ -46,7 +49,7 @@ from pgdorm.migrate._plan import (
     replay_migrations_to_snapshot,
     squash_migration_files,
 )
-from pgdorm.runtime import PostgresError
+from pgdorm.runtime import PostgresError, SqlCoverageReport
 
 
 def _load_toml_config(config_path: str) -> dict[str, object]:
@@ -216,6 +219,49 @@ async def _handle_init(cmd: InitCmd) -> int:
     return 0
 
 
+def _render_sql_cov_format(
+    report: SqlCoverageReport, fmt: str, *, base_dir: str | None
+) -> str:
+    clean = fmt.strip().lower()
+    if clean == "manifest":
+        return report.to_manifest(base_dir=base_dir)
+    if clean == "lcov":
+        return report.to_lcov(base_dir=base_dir)
+    if clean == "cobertura":
+        return report.to_cobertura(base_dir=base_dir)
+    if clean == "codequality":
+        return report.to_codequality(base_dir=base_dir)
+    if clean == "probes":
+        return report.to_probes_sql(base_dir=base_dir)
+    if clean == "term":
+        return report.format_term(base_dir=base_dir) + "\n"
+    raise MigrationError(
+        f"Unsupported sql-cov export format {fmt!r}; expected one of: "
+        "manifest, lcov, cobertura, codequality, probes, term."
+    )
+
+
+async def _handle_sql_cov_export(cmd: SqlCovExportCmd) -> int:
+    src = Path(cmd.input_path)
+    try:
+        raw_text = await asyncio.to_thread(src.read_text, encoding="utf-8")
+    except OSError as exc:
+        raise MigrationError(f"Failed to read SQL coverage file '{src}': {exc}") from exc
+    try:
+        report = SqlCoverageReport.from_json(raw_text)
+    except (ValueError, TypeError) as exc:
+        raise MigrationError(f"Invalid SQL coverage report '{src}': {exc}") from exc
+    rendered = _render_sql_cov_format(report, cmd.fmt, base_dir=cmd.base_dir)
+    if cmd.out_path is not None:
+        out_file = Path(cmd.out_path)
+        await asyncio.to_thread(out_file.parent.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(out_file.write_text, rendered, encoding="utf-8")
+        print(f"Wrote {out_file}")
+    else:
+        print(rendered, end="")
+    return 0
+
+
 async def _cmd_offline(
     cmd: CliCommand, common: CommonOptions, cfg: dict[str, object]
 ) -> int | None:
@@ -231,6 +277,8 @@ async def _cmd_offline(
                 as_json=common.json_output,
             )
             print(out)
+        case SqlCovExportCmd():
+            rc = await _handle_sql_cov_export(cmd)
         case NewCmd():
             rc = await _handle_new(cmd)
         case RenderCmd():
@@ -354,6 +402,11 @@ async def _handle_rebase(cmd: RebaseCmd, common: CommonOptions, cfg: dict[str, o
 async def _cmd_online(cmd: CliCommand, common: CommonOptions, cfg: dict[str, object]) -> int:
     if isinstance(cmd, DoctorCmd):
         return await run_doctor_cmd(cmd, common, _resolve_dsn(common, cfg))
+    if isinstance(cmd, VerifyCmd):
+        sch = common.schema or (common.schemas[0] if common.schemas else None)
+        if sch is None and (common.app or cfg.get("app")):
+            sch = _resolve_app(common, cfg).schema
+        return await run_verify_cmd(cmd, common, _resolve_dsn(common, cfg), schema=sch)
     app = _resolve_app(common, cfg)
     dsn = _resolve_dsn(common, cfg)
     schemas = _effective_schemas(app, common)
