@@ -14,8 +14,6 @@ from tests.test_support.dorm import Guest, Room
 
 _from_pg_obj = importlib.import_module("pgdorm.migrate._catalog._from_pg_objects")
 _from_pg_parse = importlib.import_module("pgdorm.migrate._catalog._from_pg_parse")
-_ddl_rbac = importlib.import_module("pgdorm.query._compile._ddl_rbac")
-_ddl_table_ops = importlib.import_module("pgdorm.query._compile._ddl_table_ops")
 
 pytestmark = pytest.mark.unit
 
@@ -83,13 +81,13 @@ def test_column_level_grant_model_ddl_diff_replay_and_introspect() -> None:
         columns=("first_name", "first_name"),
     ).columns == ("first_name",)
     with pytest.raises(ValueError, match="only valid on TABLE"):
-        _ddl_rbac.sql_grant(("SELECT",), "SCHEMA", "desk", "dorm_auditor", columns=("first_name",))
+        CompiledDdl.grant(("SELECT",), "SCHEMA", "desk", "dorm_auditor", columns=("first_name",))
     with pytest.raises(ValueError, match="invalid column privilege"):
-        _ddl_rbac.sql_grant(
-            ("DELETE",), "TABLE", "desk.guest", "dorm_auditor", columns=("first_name",)
+        CompiledDdl.grant_table(
+            "desk", "guest", "dorm_auditor", ("DELETE",), columns=("first_name",)
         )
     with pytest.raises(pgd.errors.QueryBuildError, match="set_params or reset_params"):
-        _ddl_table_ops.sql_alter_table_storage_params("desk", "guest")
+        CompiledDdl.alter_table_storage_params("desk", "guest")
 
     # Non-current_setting FuncNode in policy & expression ON CONFLICT coverage probe skip
     pol_other = pgd.model.to_policy_sql((Guest.first_name == pgd.func.lower("x")).node)

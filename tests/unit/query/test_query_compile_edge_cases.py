@@ -42,7 +42,6 @@ _helpers_mod = importlib.import_module("pgdorm.query._compile._helpers")
 D = _ddl_mod.CompiledDdl
 CollationDdlOptions = _ddl_alter_mod.CollationDdlOptions
 FkDdlOptions = _ddl_alter_mod.FkDdlOptions
-IndexDdlOptions = _ddl_alter_mod.IndexDdlOptions
 FkAddTarget = _ddl_table_ops_mod.FkAddTarget
 
 type _DdlBuilder = Callable[[], object]
@@ -53,6 +52,11 @@ _EXACT_DDL_CASES: list[tuple[str, _DdlBuilder, str]] = [
         "create-db-tpl",
         lambda: D.create_database("app", template="tpl"),
         "CREATE DATABASE app TEMPLATE tpl",
+    ),
+    (
+        "create-db-strategy",
+        lambda: D.create_database("app", template="tpl", strategy="file_copy"),
+        "CREATE DATABASE app TEMPLATE tpl STRATEGY = FILE_COPY",
     ),
     ("drop-db", lambda: D.drop_database("app"), "DROP DATABASE IF EXISTS app"),
     (
@@ -176,6 +180,8 @@ _ERROR_DDL_CASES: list[tuple[str, _DdlBuilder, str]] = [
         lambda: D.alter_default_privileges("app", "r1", "SEQUENCES", ("INSERT",)),
         "sequences privilege",
     ),
+    ("comment-empty", lambda: D.comment_on_table("app", "t", ""), "empty SQL comment"),
+    ("comment-nul", lambda: D.comment_on_table("app", "t", "a\x00b"), "NUL bytes"),
 ]
 
 
@@ -213,12 +219,14 @@ def test_ddl_repack_index_and_fk_options() -> None:
     repack = D.repack_table("app", "t", concurrently=True, analyze=True, using_index="idx_t")
     assert repack.requires_pg19 is True
     assert repack.sql == "REPACK (CONCURRENTLY, ANALYZE) app.t USING INDEX idx_t"
+    with pytest.raises(QueryBuildError, match="strategy"):
+        D.create_database("app", strategy="bad")  # ty: ignore[invalid-argument-type]
 
-    idx_opts = IndexDdlOptions(
+    idx_spec = SimpleNamespace(
+        name="uq_guest_email",
+        columns=("title", "email"),
         unique=True,
         nulls_not_distinct=True,
-        concurrently=True,
-        if_not_exists=False,
         using="gin",
         where_sql="active = TRUE",
         column_orders=("ASC", "DESC NULLS LAST"),
@@ -226,10 +234,11 @@ def test_ddl_repack_index_and_fk_options() -> None:
         exprs=(None, "lower(email)"),
         include=("name",),
         storage_params=(("fastupdate", "off"),),
+        schema="app",
+        table="guest",
+        concurrently=True,
     )
-    idx_sql = _ddl_alter_mod.sql_create_index(
-        "app", "guest", "uq_guest_email", ("title", "email"), options=idx_opts
-    )
+    idx_sql = D.create_index(idx_spec, if_not_exists=False).sql
     for snippet in (
         "CREATE UNIQUE INDEX CONCURRENTLY",
         "USING gin",

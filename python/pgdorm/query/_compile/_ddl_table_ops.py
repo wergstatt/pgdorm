@@ -1,13 +1,12 @@
-"""ALTER TABLE and RBAC convenience SQL builders for `CompiledDdl`."""
+"""ALTER TABLE, constraint, index-rename, and storage-parameter DDL mixin for `CompiledDdl`."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Self
 
 from pgdorm.model import QueryBuildError
 from pgdorm.query._clauses import qual_ident, quote_ident
 from pgdorm.query._compile._ddl_alter import FkDdlOptions, sql_fk_constraint
-from pgdorm.query._compile._ddl_rbac import sql_grant
 from pgdorm.query._compile._sql_fmt import (
     format_constraint_prefix,
     format_ddl_drop,
@@ -30,243 +29,256 @@ class FkAddTarget:
     not_valid: bool = False
 
 
-_CREATE_DB_STRATEGIES: dict[str, str] = {"wal_log": "WAL_LOG", "file_copy": "FILE_COPY"}
+class TableOpsDdlMixin:
+    """Mixin supplying ALTER TABLE, constraint, index rename/attach, and storage param DDL."""
 
+    __slots__ = ()
 
-def sql_create_database(
-    name: str, *, template: _S = None, strategy: Literal["wal_log", "file_copy"] | None = None
-) -> str:
-    tpl = f" TEMPLATE {quote_ident(template)}" if template else ""
-    if strategy is None:
-        strat = ""
-    else:
-        strat_sql = _CREATE_DB_STRATEGIES.get(strategy)
-        if strat_sql is None:
-            raise QueryBuildError(
-                f"create_database() strategy must be 'wal_log', 'file_copy', or None, "
-                f"got {strategy!r}"
-            )
-        strat = f" STRATEGY = {strat_sql}"
-    return f"CREATE DATABASE {quote_ident(name)}{tpl}{strat}"
+    def __init__(self, *, sql: str) -> None:
+        raise NotImplementedError
 
+    @classmethod
+    def _alter(cls, schema: _S, table: str, clause: str) -> Self:
+        return cls(sql=f"ALTER TABLE {qual_ident(schema, table)}\n  {clause}")
 
-def _alter(schema: _S, table: str, clause: str) -> str:
-    return f"ALTER TABLE {qual_ident(schema, table)}\n  {clause}"
+    @classmethod
+    def rename_table(cls, schema: _S, old_name: str, new_name: str) -> Self:
+        return cls._alter(schema, old_name, f"RENAME TO {quote_ident(new_name)}")
 
+    @classmethod
+    def add_column(
+        cls, schema: _S, table: str, col_def: str, *, if_not_exists: bool = False
+    ) -> Self:
+        ine = "IF NOT EXISTS " if if_not_exists else ""
+        return cls._alter(schema, table, f"ADD COLUMN {ine}{col_def}")
 
-def sql_rename_table(schema: _S, old_name: str, new_name: str) -> str:
-    return _alter(schema, old_name, f"RENAME TO {quote_ident(new_name)}")
-
-
-def sql_add_column(schema: _S, table: str, col_def: str, *, if_not_exists: bool = False) -> str:
-    return _alter(schema, table, f"ADD COLUMN {'IF NOT EXISTS ' if if_not_exists else ''}{col_def}")
-
-
-def sql_drop_column(
-    schema: _S, table: str, column: str, *, if_exists: bool = True, cascade: bool = False
-) -> str:
-    clause = format_ddl_drop("COLUMN", quote_ident(column), if_exists=if_exists, cascade=cascade)
-    return _alter(schema, table, clause)
-
-
-def sql_rename_column(schema: _S, table: str, old_col: str, new_col: str) -> str:
-    return _alter(schema, table, f"RENAME COLUMN {quote_ident(old_col)} TO {quote_ident(new_col)}")
-
-
-def sql_alter_column_type(
-    schema: _S, table: str, column: str, pg_type: str, *, using_sql: _S = None
-) -> str:
-    using = f" USING {using_sql}" if using_sql else ""
-    return _alter(schema, table, f"ALTER COLUMN {quote_ident(column)} TYPE {pg_type}{using}")
-
-
-def sql_alter_column_expression(schema: _S, table: str, column: str, expr_sql: str) -> str:
-    return _alter(
-        schema, table, f"ALTER COLUMN {quote_ident(column)} SET EXPRESSION AS ({expr_sql})"
-    )
-
-
-def sql_set_column_default(schema: _S, table: str, column: str, default_sql: str) -> str:
-    return _alter(schema, table, f"ALTER COLUMN {quote_ident(column)} SET DEFAULT {default_sql}")
-
-
-def sql_drop_column_default(schema: _S, table: str, column: str) -> str:
-    return _alter(schema, table, f"ALTER COLUMN {quote_ident(column)} DROP DEFAULT")
-
-
-def sql_set_not_null(
-    schema: _S, table: str, column: str, *, constraint_name: _S = None, not_valid: bool = False
-) -> str:
-    if constraint_name or not_valid:
-        nv = " NOT VALID" if not_valid else ""
-        clause = (
-            f"ADD {format_constraint_prefix(constraint_name)}NOT NULL {quote_ident(column)}{nv}"
+    @classmethod
+    def drop_column(
+        cls,
+        schema: _S,
+        table: str,
+        column: str,
+        *,
+        if_exists: bool = True,
+        cascade: bool = False,
+    ) -> Self:
+        clause = format_ddl_drop(
+            "COLUMN", quote_ident(column), if_exists=if_exists, cascade=cascade
         )
-        return _alter(schema, table, clause)
-    return _alter(schema, table, f"ALTER COLUMN {quote_ident(column)} SET NOT NULL")
+        return cls._alter(schema, table, clause)
 
+    @classmethod
+    def rename_column(cls, schema: _S, table: str, old_col: str, new_col: str) -> Self:
+        return cls._alter(
+            schema, table, f"RENAME COLUMN {quote_ident(old_col)} TO {quote_ident(new_col)}"
+        )
 
-def sql_drop_not_null(schema: _S, table: str, column: str) -> str:
-    return _alter(schema, table, f"ALTER COLUMN {quote_ident(column)} DROP NOT NULL")
+    @classmethod
+    def alter_column_type(
+        cls,
+        schema: _S,
+        table: str,
+        column: str,
+        pg_type: str,
+        *,
+        using_sql: _S = None,
+    ) -> Self:
+        using = f" USING {using_sql}" if using_sql else ""
+        return cls._alter(
+            schema, table, f"ALTER COLUMN {quote_ident(column)} TYPE {pg_type}{using}"
+        )
 
+    @classmethod
+    def alter_column_expression(cls, schema: _S, table: str, column: str, expr_sql: str) -> Self:
+        return cls._alter(
+            schema, table, f"ALTER COLUMN {quote_ident(column)} SET EXPRESSION AS ({expr_sql})"
+        )
 
-def sql_add_primary_key(
-    schema: str | None,
-    table: str,
-    name: str,
-    columns: Sequence[str],
-    *,
-    without_overlaps: bool = False,
-) -> str:
-    cols = format_period_cols(columns, without_overlaps=without_overlaps)
-    return _alter(schema, table, f"ADD {format_constraint_prefix(name)}PRIMARY KEY ({cols})")
+    @classmethod
+    def set_column_default(cls, schema: _S, table: str, column: str, default_sql: str) -> Self:
+        return cls._alter(
+            schema, table, f"ALTER COLUMN {quote_ident(column)} SET DEFAULT {default_sql}"
+        )
 
+    @classmethod
+    def drop_column_default(cls, schema: _S, table: str, column: str) -> Self:
+        return cls._alter(schema, table, f"ALTER COLUMN {quote_ident(column)} DROP DEFAULT")
 
-def sql_add_unique(
-    schema: str | None,
-    table: str,
-    name: str,
-    columns: Sequence[str],
-    *,
-    nulls_not_distinct: bool = False,
-    using_index: str | None = None,
-    without_overlaps: bool = False,
-) -> str:
-    c_prefix = format_constraint_prefix(name)
-    if using_index:
-        return _alter(schema, table, f"ADD {c_prefix}UNIQUE USING INDEX {quote_ident(using_index)}")
-    nnd = "NULLS NOT DISTINCT " if nulls_not_distinct else ""
-    cols = format_period_cols(columns, without_overlaps=without_overlaps)
-    return _alter(schema, table, f"ADD {c_prefix}UNIQUE {nnd}({cols})")
+    @classmethod
+    def set_not_null(
+        cls,
+        schema: _S,
+        table: str,
+        column: str,
+        *,
+        constraint_name: _S = None,
+        not_valid: bool = False,
+    ) -> Self:
+        if constraint_name or not_valid:
+            nv = " NOT VALID" if not_valid else ""
+            clause = (
+                f"ADD {format_constraint_prefix(constraint_name)}NOT NULL {quote_ident(column)}{nv}"
+            )
+            return cls._alter(schema, table, clause)
+        return cls._alter(schema, table, f"ALTER COLUMN {quote_ident(column)} SET NOT NULL")
 
+    @classmethod
+    def drop_not_null(cls, schema: _S, table: str, column: str) -> Self:
+        return cls._alter(schema, table, f"ALTER COLUMN {quote_ident(column)} DROP NOT NULL")
 
-def sql_add_check(
-    schema: _S,
-    table: str,
-    name: str,
-    expr_sql: str,
-    *,
-    not_valid: bool = False,
-    enforced: bool = True,
-) -> str:
-    tail = ("" if enforced else " NOT ENFORCED") + (" NOT VALID" if not_valid else "")
-    return _alter(schema, table, f"ADD {format_constraint_prefix(name)}CHECK ({expr_sql}){tail}")
+    @classmethod
+    def add_primary_key(
+        cls,
+        schema: _S,
+        table: str,
+        name: str,
+        columns: Sequence[str],
+        *,
+        without_overlaps: bool = False,
+    ) -> Self:
+        cols = format_period_cols(columns, without_overlaps=without_overlaps)
+        return cls._alter(
+            schema, table, f"ADD {format_constraint_prefix(name)}PRIMARY KEY ({cols})"
+        )
 
+    @classmethod
+    def add_unique(
+        cls,
+        schema: _S,
+        table: str,
+        name: str,
+        columns: Sequence[str],
+        *,
+        nulls_not_distinct: bool = False,
+        using_index: _S = None,
+        without_overlaps: bool = False,
+    ) -> Self:
+        c_prefix = format_constraint_prefix(name)
+        if using_index:
+            return cls._alter(
+                schema, table, f"ADD {c_prefix}UNIQUE USING INDEX {quote_ident(using_index)}"
+            )
+        nnd = "NULLS NOT DISTINCT " if nulls_not_distinct else ""
+        cols = format_period_cols(columns, without_overlaps=without_overlaps)
+        return cls._alter(schema, table, f"ADD {c_prefix}UNIQUE {nnd}({cols})")
 
-def sql_add_exclude(
-    schema: _S,
-    table: str,
-    name: str,
-    using: str,
-    elements: Sequence[tuple[str, str]],
-    *,
-    where_sql: _S = None,
-) -> str:
-    elems = ", ".join(f"{col} WITH {op}" for col, op in elements)
-    tail = f" WHERE ({where_sql})" if where_sql else ""
-    clause = f"ADD {format_constraint_prefix(name)}EXCLUDE USING {using.lower()} ({elems}){tail}"
-    return _alter(schema, table, clause)
+    @classmethod
+    def add_check(
+        cls,
+        schema: _S,
+        table: str,
+        name: str,
+        expr_sql: str,
+        *,
+        not_valid: bool = False,
+        enforced: bool = True,
+    ) -> Self:
+        tail = ("" if enforced else " NOT ENFORCED") + (" NOT VALID" if not_valid else "")
+        return cls._alter(
+            schema, table, f"ADD {format_constraint_prefix(name)}CHECK ({expr_sql}){tail}"
+        )
 
+    @classmethod
+    def add_exclude(
+        cls,
+        schema: _S,
+        table: str,
+        name: str,
+        using: str,
+        elements: Sequence[tuple[str, str]],
+        *,
+        where_sql: _S = None,
+    ) -> Self:
+        elems = ", ".join(f"{col} WITH {op}" for col, op in elements)
+        tail = f" WHERE ({where_sql})" if where_sql else ""
+        clause = (
+            f"ADD {format_constraint_prefix(name)}EXCLUDE USING {using.lower()} ({elems}){tail}"
+        )
+        return cls._alter(schema, table, clause)
 
-def sql_add_foreign_key(schema: _S, table: str, fk: FkAddTarget) -> str:
-    fk_sql = sql_fk_constraint(
-        fk.name, fk.columns, fk.ref_schema, fk.ref_table, fk.ref_columns, options=fk.options
-    )
-    return _alter(schema, table, f"ADD {fk_sql}{' NOT VALID' if fk.not_valid else ''}")
+    @classmethod
+    def add_foreign_key(cls, schema: _S, table: str, fk: FkAddTarget) -> Self:
+        fk_sql = sql_fk_constraint(
+            fk.name, fk.columns, fk.ref_schema, fk.ref_table, fk.ref_columns, options=fk.options
+        )
+        return cls._alter(schema, table, f"ADD {fk_sql}{' NOT VALID' if fk.not_valid else ''}")
 
+    @classmethod
+    def add_temporal_constraint(
+        cls,
+        schema: _S,
+        table: str,
+        name: str,
+        columns: Sequence[str],
+        *,
+        is_pk: bool = False,
+    ) -> Self:
+        fn = cls.add_primary_key if is_pk else cls.add_unique
+        return fn(schema, table, name, columns, without_overlaps=True)
 
-def sql_drop_constraint(
-    schema: _S, table: str, name: str, *, if_exists: bool = True, cascade: bool = False
-) -> str:
-    clause = format_ddl_drop("CONSTRAINT", quote_ident(name), if_exists=if_exists, cascade=cascade)
-    return _alter(schema, table, clause)
+    @classmethod
+    def drop_constraint(
+        cls,
+        schema: _S,
+        table: str,
+        name: str,
+        *,
+        if_exists: bool = True,
+        cascade: bool = False,
+    ) -> Self:
+        clause = format_ddl_drop(
+            "CONSTRAINT", quote_ident(name), if_exists=if_exists, cascade=cascade
+        )
+        return cls._alter(schema, table, clause)
 
+    @classmethod
+    def rename_constraint(cls, schema: _S, table: str, old_name: str, new_name: str) -> Self:
+        return cls._alter(
+            schema, table, f"RENAME CONSTRAINT {quote_ident(old_name)} TO {quote_ident(new_name)}"
+        )
 
-def sql_rename_constraint(schema: _S, table: str, old_name: str, new_name: str) -> str:
-    return _alter(
-        schema, table, f"RENAME CONSTRAINT {quote_ident(old_name)} TO {quote_ident(new_name)}"
-    )
+    @classmethod
+    def validate_constraint(cls, schema: _S, table: str, name: str) -> Self:
+        return cls._alter(schema, table, f"VALIDATE CONSTRAINT {quote_ident(name)}")
 
+    @classmethod
+    def alter_constraint_enforced(
+        cls, schema: _S, table: str, name: str, *, enforced: bool
+    ) -> Self:
+        state = "ENFORCED" if enforced else "NOT ENFORCED"
+        return cls._alter(schema, table, f"ALTER CONSTRAINT {quote_ident(name)} {state}")
 
-def sql_validate_constraint(schema: _S, table: str, name: str) -> str:
-    return _alter(schema, table, f"VALIDATE CONSTRAINT {quote_ident(name)}")
+    @classmethod
+    def rename_index(cls, schema: _S, old_name: str, new_name: str) -> Self:
+        return cls(
+            sql=f"ALTER INDEX {qual_ident(schema, old_name)}\n  RENAME TO {quote_ident(new_name)}"
+        )
 
+    @classmethod
+    def attach_index_partition(
+        cls,
+        parent_schema: _S,
+        parent_index: str,
+        child_schema: _S,
+        child_index: str,
+    ) -> Self:
+        p, c = qual_ident(parent_schema, parent_index), qual_ident(child_schema, child_index)
+        return cls(sql=f"ALTER INDEX {p} ATTACH PARTITION {c}")
 
-def sql_alter_constraint_enforced(schema: _S, table: str, name: str, *, enforced: bool) -> str:
-    state = "ENFORCED" if enforced else "NOT ENFORCED"
-    return _alter(schema, table, f"ALTER CONSTRAINT {quote_ident(name)} {state}")
-
-
-def sql_rename_index(schema: _S, old_name: str, new_name: str) -> str:
-    return f"ALTER INDEX {qual_ident(schema, old_name)}\n  RENAME TO {quote_ident(new_name)}"
-
-
-def sql_attach_index_partition(
-    parent_schema: _S, parent_index: str, child_schema: _S, child_index: str
-) -> str:
-    p, c = qual_ident(parent_schema, parent_index), qual_ident(child_schema, child_index)
-    return f"ALTER INDEX {p} ATTACH PARTITION {c}"
-
-
-def sql_repack_table(
-    schema: _S,
-    table: str,
-    *,
-    concurrently: bool = True,
-    analyze: bool = False,
-    using_index: _S = None,
-) -> str:
-    opts = [*("CONCURRENTLY",) * concurrently, *("ANALYZE",) * analyze]
-    opt_sql = f"({', '.join(opts)}) " if opts else ""
-    idx_sql = f" USING INDEX {quote_ident(using_index)}" if using_index else ""
-    return f"REPACK {opt_sql}{qual_ident(schema, table)}{idx_sql}"
-
-
-def sql_grant_role(role: str, member: str, *, revoke: bool = False) -> str:
-    kw, prep = ("REVOKE", "FROM") if revoke else ("GRANT", "TO")
-    return f"{kw} {quote_ident(role)} {prep} {quote_ident(member)}"
-
-
-def sql_grant_schema(
-    privileges: Sequence[str], schema: str, role: str, *, revoke: bool = False
-) -> str:
-    return sql_grant(privileges, "SCHEMA", quote_ident(schema), role, revoke=revoke)
-
-
-def sql_grant_table(
-    privileges: Sequence[str],
-    schema: str | None,
-    table: str,
-    role: str,
-    *,
-    revoke: bool = False,
-    columns: Sequence[str] = (),
-) -> str:
-    return sql_grant(
-        privileges, "TABLE", qual_ident(schema, table), role, revoke=revoke, columns=columns
-    )
-
-
-def sql_alter_table_storage_params(
-    schema: str | None,
-    table: str,
-    *,
-    set_params: Sequence[tuple[str, str]] = (),
-    reset_params: Sequence[str] = (),
-) -> str:
-    actions: list[str] = []
-    if set_params:
-        actions.append(f"SET ({', '.join(f'{quote_ident(k)} = {v}' for k, v in set_params)})")
-    if reset_params:
-        actions.append(f"RESET ({', '.join(quote_ident(k) for k in reset_params)})")
-    if not actions:
-        raise QueryBuildError("sql_alter_table_storage_params requires set_params or reset_params")
-    return _alter(schema, table, ", ".join(actions))
-
-
-def sql_grant_schema_sequences(
-    privileges: Sequence[str], schema: str, role: str, *, revoke: bool = False
-) -> str:
-    return sql_grant(
-        privileges, "ALL SEQUENCES IN SCHEMA", quote_ident(schema), role, revoke=revoke
-    )
+    @classmethod
+    def alter_table_storage_params(
+        cls,
+        schema: _S,
+        table: str,
+        *,
+        set_params: Sequence[tuple[str, str]] = (),
+        reset_params: Sequence[str] = (),
+    ) -> Self:
+        actions: list[str] = []
+        if set_params:
+            actions.append(f"SET ({', '.join(f'{quote_ident(k)} = {v}' for k, v in set_params)})")
+        if reset_params:
+            actions.append(f"RESET ({', '.join(quote_ident(k) for k in reset_params)})")
+        if not actions:
+            raise QueryBuildError("alter_table_storage_params requires set_params or reset_params")
+        return cls._alter(schema, table, ", ".join(actions))

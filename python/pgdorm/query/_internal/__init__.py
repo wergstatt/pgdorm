@@ -18,7 +18,6 @@ from pgdorm.query._compile import CopyInPayload as CopyInPayload
 from pgdorm.query._compile import FkAddTarget as FkAddTarget
 from pgdorm.query._compile import FkDdlOptions as FkDdlOptions
 from pgdorm.query._compile import Ident as Ident
-from pgdorm.query._compile import IndexDdlOptions as IndexDdlOptions
 from pgdorm.query._compile import KeyedFixpointPlan as KeyedFixpointPlan
 from pgdorm.query._compile import PreparedProbe as PreparedProbe
 from pgdorm.query._compile import QualIdent as QualIdent
@@ -35,6 +34,7 @@ from pgdorm.query._compile import compile_statement as compile_statement
 from pgdorm.query._compile import compile_type_table_seed as compile_type_table_seed
 from pgdorm.query._compile import extract_coverage_cols as extract_coverage_cols
 from pgdorm.query._compile import extract_unprobeable_ack_reason as extract_unprobeable_ack_reason
+from pgdorm.query._compile import format_column_def as format_column_def
 from pgdorm.query._compile import format_constraint_prefix as format_constraint_prefix
 from pgdorm.query._compile import format_cte_block as format_cte_block
 from pgdorm.query._compile import format_ddl_drop as format_ddl_drop

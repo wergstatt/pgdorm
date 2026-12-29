@@ -30,7 +30,7 @@ from pgdorm.query._compile._coverage_types import PreparedProbe as PreparedProbe
 from pgdorm.query._compile._ddl import CompiledDdl as CompiledDdl
 from pgdorm.query._compile._ddl_alter import CollationDdlOptions as CollationDdlOptions
 from pgdorm.query._compile._ddl_alter import FkDdlOptions as FkDdlOptions
-from pgdorm.query._compile._ddl_alter import IndexDdlOptions as IndexDdlOptions
+from pgdorm.query._compile._ddl_table import format_column_def as format_column_def
 from pgdorm.query._compile._ddl_table_ops import FkAddTarget as FkAddTarget
 from pgdorm.query._compile._helpers import build_keyed_fixpoint_plan as build_keyed_fixpoint_plan
 from pgdorm.query._compile._helpers import compile_attach_partition as compile_attach_partition

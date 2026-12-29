@@ -179,6 +179,7 @@ from pgdorm.model._expr._render import RenderMode as RenderMode
 from pgdorm.model._expr._render import collect_subquery_nodes as collect_subquery_nodes
 from pgdorm.model._expr._render import contains_aggregate as contains_aggregate
 from pgdorm.model._expr._render import contains_window as contains_window
+from pgdorm.model._expr._render import format_collation as format_collation
 from pgdorm.model._expr._render import format_order_spec as format_order_spec
 from pgdorm.model._expr._render import format_window_frame as format_window_frame
 from pgdorm.model._expr._render import indent_sql as indent_sql

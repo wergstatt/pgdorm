@@ -9,6 +9,7 @@ from pgdorm.model import (
     ColBase,
     PartitionBounds,
     QueryBuildError,
+    ResolvedIndex,
     Table,
     TableMeta,
     TypeTable,
@@ -36,7 +37,6 @@ from pgdorm.query._compile._compile import compile_statement
 from pgdorm.query._compile._compile_core import target_table_of
 from pgdorm.query._compile._compiled import CompiledQuery, CopyInPayload, KeyedFixpointPlan
 from pgdorm.query._compile._ddl import CompiledDdl
-from pgdorm.query._compile._ddl_alter import IndexDdlOptions, sql_create_index
 from pgdorm.query._compile._row_extract import (
     apply_col_decorator,
     apply_col_decorator_list,
@@ -263,10 +263,13 @@ def _stage_index_ddls(tname: str, index_on: Sequence[object]) -> list[CompiledQu
             cols = tuple(idx_item)
         col_names = tuple(c.name if isinstance(c, ColBase) else str(c) for c in cols)
         idx_name = f"idx_{tname}_{'_'.join(col_names)}"
-        idx_sql = sql_create_index(
-            "pg_temp", tname, idx_name, col_names, options=IndexDdlOptions(if_not_exists=True)
+        idx_ddl = CompiledDdl.create_index(
+            ResolvedIndex(name=idx_name, columns=col_names),
+            if_not_exists=True,
+            schema="pg_temp",
+            table=tname,
         )
-        out.append(_ddl_to_query(CompiledDdl(sql=idx_sql)))
+        out.append(_ddl_to_query(idx_ddl))
     return out
 
 

@@ -1,8 +1,8 @@
-"""Typed ALTER TABLE, index, partition, extension, collation, and comment DDL emitters."""
+"""Typed extension, collation, index, partition, comment, and FK DDL emitters."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.enums import IndexMethod, IndexOrder
 from pgdorm.query._clauses import (
@@ -22,6 +22,8 @@ from pgdorm.query._compile._sql_fmt import (
     format_ddl_drop,
     render_sql_template,
 )
+
+type _S = str | None
 
 
 class IndexSpecProto(Protocol):
@@ -64,24 +66,6 @@ class QualifiedIndexSpecProto(IndexSpecProto, Protocol):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class IndexDdlOptions:
-    """Typed options for `CREATE INDEX` DDL emission."""
-
-    unique: bool = False
-    nulls_not_distinct: bool = False
-    concurrently: bool = False
-    if_not_exists: bool = True
-    using: str | None = None
-    where_sql: str | None = None
-    column_orders: Sequence[str] | None = None
-    opclasses: Sequence[str | None] = ()
-    exprs: Sequence[str | None] = ()
-    include: Sequence[str] = ()
-    storage_params: Sequence[tuple[str, str]] = ()
-    only: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class FkDdlOptions:
     """Typed options for `FOREIGN KEY` constraint DDL emission."""
 
@@ -105,48 +89,10 @@ class CollationDdlOptions:
     if_not_exists: bool = True
 
 
-def sql_create_index(
-    schema: str | None,
-    table: str,
-    name: str,
-    columns: Sequence[str],
-    *,
-    options: IndexDdlOptions | None = None,
-) -> str:
-    """Emit canonical `CREATE [UNIQUE] INDEX ... ON ...` SQL."""
-    opts = options or IndexDdlOptions()
-    uq = "UNIQUE " if opts.unique else ""
-    conc = "CONCURRENTLY " if opts.concurrently else ""
-    ine = "IF NOT EXISTS " if opts.if_not_exists else ""
-    method = (
-        f"USING {opts.using.strip().lower()} "
-        if opts.using and opts.using.strip().lower() != "btree"
-        else ""
-    )
-    only_kw = "ONLY " if opts.only else ""
-    items = _format_index_items(columns, opts.column_orders, opts.opclasses, opts.exprs)
-    on_line = f"  ON {only_kw}{qual_ident(schema, table)} {method}({', '.join(items)})"
-    if opts.include:
-        inc_cols = ", ".join(quote_ident(c) for c in opts.include)
-        on_line = f"{on_line} INCLUDE ({inc_cols})"
-    lines = [
-        f"CREATE {uq}INDEX {conc}{ine}{quote_ident(name)}",
-        on_line,
-    ]
-    if opts.nulls_not_distinct and opts.unique:
-        lines.append("  NULLS NOT DISTINCT")
-    if opts.storage_params:
-        params_sql = ", ".join(f"{k} = {v}" for k, v in opts.storage_params)
-        lines.append(f"  WITH ({params_sql})")
-    if opts.where_sql:
-        lines.append(f"  WHERE {opts.where_sql}")
-    return "\n".join(lines)
-
-
 def _format_one_index_item(
     idx: int,
     columns: Sequence[str],
-    column_orders: Sequence[str | None] | None,
+    column_orders: Sequence[IndexOrder | str] | None,
     opclasses: Sequence[str | None],
     exprs: Sequence[str | None],
 ) -> str:
@@ -157,98 +103,66 @@ def _format_one_index_item(
         piece = f"{piece} {validate_opclass(opclass)}"
     raw_order = column_orders[idx] if (column_orders and idx < len(column_orders)) else None
     if raw_order:
-        order = validate_index_order(raw_order)
+        order = validate_index_order(str(raw_order))
         if order:
             piece = f"{piece} {order}"
     return piece
 
 
-def _format_index_items(
-    columns: Sequence[str],
-    column_orders: Sequence[str] | None,
-    opclasses: Sequence[str | None],
-    exprs: Sequence[str | None],
-) -> list[str]:
-    count = max(len(columns), len(exprs))
+def _format_index_items(spec: IndexSpecProto) -> list[str]:
+    count = max(len(spec.columns), len(spec.exprs))
     return [
-        _format_one_index_item(i, columns, column_orders, opclasses, exprs) for i in range(count)
+        _format_one_index_item(i, spec.columns, spec.column_orders, spec.opclasses, spec.exprs)
+        for i in range(count)
     ]
 
 
-def sql_drop_index(
-    schema: str | None,
-    name: str,
+def _format_create_index_sql(
+    schema: _S,
+    table: str,
+    spec: IndexSpecProto,
     *,
-    concurrently: bool = False,
-    if_exists: bool = True,
+    concurrently: bool,
+    if_not_exists: bool,
+    only: bool,
 ) -> str:
-    """Emit `DROP INDEX [CONCURRENTLY] [IF EXISTS] ...`."""
-    return format_ddl_drop(
-        "INDEX", qual_ident(schema, name), if_exists=if_exists, concurrently=concurrently
-    )
-
-
-def sql_create_partition(
-    schema: str | None,
-    parent: str,
-    name: str,
-    *,
-    for_values: str | None = None,
-    is_default: bool = False,
-    if_not_exists: bool = True,
-    part_schema: str | None = None,
-) -> str:
-    """Emit `CREATE TABLE [IF NOT EXISTS] <part> PARTITION OF <parent> ...`."""
+    uq = "UNIQUE " if spec.unique else ""
+    conc = "CONCURRENTLY " if concurrently else ""
     ine = "IF NOT EXISTS " if if_not_exists else ""
-    p_schema = schema if part_schema is None else part_schema
-    part_q = qual_ident(p_schema, name)
-    parent_q = qual_ident(schema, parent)
+    raw_using = str(spec.using).strip().lower() if spec.using is not None else ""
+    method = f"USING {raw_using} " if raw_using and raw_using != "btree" else ""
+    only_kw = "ONLY " if only else ""
+    items = _format_index_items(spec)
+    on_line = f"  ON {only_kw}{qual_ident(schema, table)} {method}({', '.join(items)})"
+    if spec.include:
+        inc_cols = ", ".join(quote_ident(c) for c in spec.include)
+        on_line = f"{on_line} INCLUDE ({inc_cols})"
+    lines = [f"CREATE {uq}INDEX {conc}{ine}{quote_ident(spec.name)}", on_line]
+    if spec.nulls_not_distinct and spec.unique:
+        lines.append("  NULLS NOT DISTINCT")
+    if spec.storage_params:
+        params_sql = ", ".join(f"{k} = {v}" for k, v in spec.storage_params)
+        lines.append(f"  WITH ({params_sql})")
+    if spec.where_sql:
+        lines.append(f"  WHERE {spec.where_sql}")
+    return "\n".join(lines)
+
+
+def _partition_bounds_clause(op_name: str, for_values: _S, *, is_default: bool) -> str:
     if is_default:
-        return f"CREATE TABLE {ine}{part_q} PARTITION OF {parent_q} DEFAULT"
+        return "DEFAULT"
     if not for_values:
-        raise_value_error("create_partition requires either for_values=... or is_default=True")
+        raise_value_error(f"{op_name} requires either for_values=... or is_default=True")
     assert for_values is not None
-    checked = validate_for_values(for_values)
-    return f"CREATE TABLE {ine}{part_q} PARTITION OF {parent_q} FOR VALUES {checked}"
+    return f"FOR VALUES {validate_for_values(for_values)}"
 
 
-def sql_attach_partition(
-    schema: str | None,
-    parent: str,
-    name: str,
-    *,
-    for_values: str | None = None,
-    is_default: bool = False,
-    part_schema: str | None = None,
-) -> str:
-    """Emit `ALTER TABLE <parent> ATTACH PARTITION <part> ...`."""
-    p_schema = schema if part_schema is None else part_schema
-    part_q = qual_ident(p_schema, name)
-    parent_q = qual_ident(schema, parent)
-    if is_default:
-        return f"ALTER TABLE {parent_q} ATTACH PARTITION {part_q} DEFAULT"
-    if not for_values:
-        raise_value_error("attach_partition requires either for_values=... or is_default=True")
-    assert for_values is not None
-    checked = validate_for_values(for_values)
-    return f"ALTER TABLE {parent_q} ATTACH PARTITION {part_q} FOR VALUES {checked}"
-
-
-def sql_detach_partition(
-    schema: str | None,
-    parent: str,
-    name: str,
-    *,
-    concurrently: bool = False,
-    finalize: bool = False,
-    part_schema: str | None = None,
-) -> str:
-    """Emit `ALTER TABLE <parent> DETACH PARTITION <part> [CONCURRENTLY|FINALIZE]`."""
-    p_schema = schema if part_schema is None else part_schema
-    part_q = qual_ident(p_schema, name)
-    parent_q = qual_ident(schema, parent)
-    suffix = " FINALIZE" if finalize else (" CONCURRENTLY" if concurrently else "")
-    return f"ALTER TABLE {parent_q} DETACH PARTITION {part_q}{suffix}"
+def _format_fk_cols(cols: Sequence[str], *, period: bool) -> str:
+    if not period or not cols:
+        return ", ".join(quote_ident(c) for c in cols)
+    head = [quote_ident(c) for c in cols[:-1]]
+    head.append(f"PERIOD {quote_ident(cols[-1])}")
+    return ", ".join(head)
 
 
 def sql_fk_constraint(
@@ -284,14 +198,6 @@ def sql_fk_constraint(
     )
 
 
-def _format_fk_cols(cols: Sequence[str], *, period: bool) -> str:
-    if not period or not cols:
-        return ", ".join(quote_ident(c) for c in cols)
-    head = [quote_ident(c) for c in cols[:-1]]
-    head.append(f"PERIOD {quote_ident(cols[-1])}")
-    return ", ".join(head)
-
-
 def sql_comment(kind: str, target: str, comment: str | None) -> str:
     """Emit `COMMENT ON <kind> <target> IS <literal|NULL>`."""
     if comment is not None:
@@ -303,38 +209,171 @@ def sql_comment(kind: str, target: str, comment: str | None) -> str:
     return f"COMMENT ON {kind} {target} IS {body}"
 
 
-def sql_create_extension(
-    name: str,
-    *,
-    schema: str | None = None,
-    version: str | None = None,
-    if_not_exists: bool = True,
-) -> str:
-    """Emit `CREATE EXTENSION [IF NOT EXISTS] ...`."""
-    ine = "IF NOT EXISTS " if if_not_exists else ""
-    parts = [f"CREATE EXTENSION {ine}{quote_ident(name)}"]
-    if schema:
-        parts.append(f"WITH SCHEMA {quote_ident(schema)}")
-    if version:
-        parts.append(f"VERSION {quote_sql_str(version)}")
-    return " ".join(parts)
+class AlterIndexDdlMixin:
+    """Mixin supplying extension, collation, index, partition, and comment DDL classmethods."""
 
+    __slots__ = ()
 
-def sql_create_collation(
-    schema: str | None,
-    name: str,
-    *,
-    options: CollationDdlOptions,
-) -> str:
-    """Emit `CREATE COLLATION [IF NOT EXISTS] ...`."""
-    ine = "IF NOT EXISTS " if options.if_not_exists else ""
-    opts = [
-        f"provider = {options.provider.lower()}",
-        f"locale = {quote_sql_str(options.locale)}",
-        f"deterministic = {'true' if options.deterministic else 'false'}",
-    ]
-    if options.rules is not None:
-        opts.append(f"rules = {quote_sql_str(options.rules)}")
-    if options.version is not None:
-        opts.append(f"version = {quote_sql_str(options.version)}")
-    return f"CREATE COLLATION {ine}{qual_ident(schema, name)} ({', '.join(opts)})"
+    def __init__(self, *, sql: str) -> None:
+        raise NotImplementedError
+
+    @classmethod
+    def create_extension(
+        cls,
+        name: str,
+        *,
+        schema: _S = None,
+        version: _S = None,
+        if_not_exists: bool = True,
+    ) -> Self:
+        ine = "IF NOT EXISTS " if if_not_exists else ""
+        parts = [f"CREATE EXTENSION {ine}{quote_ident(name)}"]
+        if schema:
+            parts.append(f"WITH SCHEMA {quote_ident(schema)}")
+        if version:
+            parts.append(f"VERSION {quote_sql_str(version)}")
+        return cls(sql=" ".join(parts))
+
+    @classmethod
+    def drop_extension(cls, name: str, *, if_exists: bool = True, cascade: bool = False) -> Self:
+        return cls(
+            sql=format_ddl_drop(
+                "EXTENSION", quote_ident(name), if_exists=if_exists, cascade=cascade
+            )
+        )
+
+    @classmethod
+    def create_collation(cls, schema: _S, name: str, *, options: CollationDdlOptions) -> Self:
+        ine = "IF NOT EXISTS " if options.if_not_exists else ""
+        opts = [
+            f"provider = {options.provider.lower()}",
+            f"locale = {quote_sql_str(options.locale)}",
+            f"deterministic = {'true' if options.deterministic else 'false'}",
+        ]
+        if options.rules is not None:
+            opts.append(f"rules = {quote_sql_str(options.rules)}")
+        if options.version is not None:
+            opts.append(f"version = {quote_sql_str(options.version)}")
+        return cls(sql=f"CREATE COLLATION {ine}{qual_ident(schema, name)} ({', '.join(opts)})")
+
+    @classmethod
+    def drop_collation(
+        cls, schema: _S, name: str, *, if_exists: bool = True, cascade: bool = False
+    ) -> Self:
+        return cls(
+            sql=format_ddl_drop(
+                "COLLATION", qual_ident(schema, name), if_exists=if_exists, cascade=cascade
+            )
+        )
+
+    @classmethod
+    def create_index(
+        cls,
+        spec: IndexSpecProto,
+        *,
+        if_not_exists: bool = True,
+        schema: _S = None,
+        table: _S = None,
+        only: bool = False,
+    ) -> Self:
+        if isinstance(spec, QualifiedIndexSpecProto):
+            idx_schema = spec.schema if spec.schema is not None else schema
+            idx_table, concurrently = spec.table or table or "", spec.concurrently
+        else:
+            idx_schema, idx_table, concurrently = schema, table or "", False
+        return cls(
+            sql=_format_create_index_sql(
+                idx_schema,
+                idx_table,
+                spec,
+                concurrently=concurrently,
+                if_not_exists=if_not_exists,
+                only=only,
+            )
+        )
+
+    @classmethod
+    def drop_index(
+        cls, schema: _S, name: str, *, concurrently: bool = False, if_exists: bool = True
+    ) -> Self:
+        return cls(
+            sql=format_ddl_drop(
+                "INDEX", qual_ident(schema, name), if_exists=if_exists, concurrently=concurrently
+            )
+        )
+
+    @classmethod
+    def create_partition(
+        cls,
+        schema: _S,
+        parent: str,
+        name: str,
+        *,
+        for_values: _S = None,
+        is_default: bool = False,
+        if_not_exists: bool = True,
+        part_schema: _S = None,
+    ) -> Self:
+        ine = "IF NOT EXISTS " if if_not_exists else ""
+        p_schema = schema if part_schema is None else part_schema
+        part_q = qual_ident(p_schema, name)
+        parent_q = qual_ident(schema, parent)
+        bounds = _partition_bounds_clause("create_partition", for_values, is_default=is_default)
+        return cls(sql=f"CREATE TABLE {ine}{part_q} PARTITION OF {parent_q} {bounds}")
+
+    @classmethod
+    def attach_partition(
+        cls,
+        schema: _S,
+        parent: str,
+        name: str,
+        *,
+        for_values: _S = None,
+        is_default: bool = False,
+        part_schema: _S = None,
+    ) -> Self:
+        p_schema = schema if part_schema is None else part_schema
+        part_q = qual_ident(p_schema, name)
+        parent_q = qual_ident(schema, parent)
+        bounds = _partition_bounds_clause("attach_partition", for_values, is_default=is_default)
+        return cls(sql=f"ALTER TABLE {parent_q} ATTACH PARTITION {part_q} {bounds}")
+
+    @classmethod
+    def detach_partition(
+        cls,
+        schema: _S,
+        parent: str,
+        name: str,
+        *,
+        concurrently: bool = False,
+        finalize: bool = False,
+        part_schema: _S = None,
+    ) -> Self:
+        p_schema = schema if part_schema is None else part_schema
+        part_q = qual_ident(p_schema, name)
+        parent_q = qual_ident(schema, parent)
+        suffix = " FINALIZE" if finalize else (" CONCURRENTLY" if concurrently else "")
+        return cls(sql=f"ALTER TABLE {parent_q} DETACH PARTITION {part_q}{suffix}")
+
+    @classmethod
+    def comment_on_table(cls, schema: _S, table: str, comment: _S) -> Self:
+        return cls(sql=sql_comment("TABLE", qual_ident(schema, table), comment))
+
+    @classmethod
+    def comment_on_column(cls, schema: _S, table: str, column: str, comment: _S) -> Self:
+        return cls(
+            sql=sql_comment("COLUMN", f"{qual_ident(schema, table)}.{quote_ident(column)}", comment)
+        )
+
+    @classmethod
+    def comment_on_schema(cls, schema: str, comment: _S) -> Self:
+        return cls(sql=sql_comment("SCHEMA", quote_ident(schema), comment))
+
+    @classmethod
+    def comment_on_index(cls, schema: _S, name: str, comment: _S) -> Self:
+        return cls(sql=sql_comment("INDEX", qual_ident(schema, name), comment))
+
+    @classmethod
+    def comment_on_constraint(cls, schema: _S, table: str, name: str, comment: _S) -> Self:
+        target = f"{quote_ident(name)} ON {qual_ident(schema, table)}"
+        return cls(sql=sql_comment("CONSTRAINT", target, comment))
