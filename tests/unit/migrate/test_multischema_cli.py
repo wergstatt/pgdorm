@@ -1,9 +1,7 @@
 import asyncio
 import importlib
 import sys
-from datetime import date
 from pathlib import Path
-from uuid import UUID
 
 import pytest
 
@@ -233,9 +231,8 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
     assert step0["hazard_level"] == "safe"
     assert step0["lock_mode"] == "SHARE_UPDATE_EXCLUSIVE"
 
-    # Edge-case unit branches for index expression parser and backfill max PK.
+    # Edge-case unit branches for index expression parser.
     pooler = importlib.import_module("pgdorm.migrate._catalog._pooler")
-    backfill = importlib.import_module("pgdorm.migrate._exec._backfill")
 
     assert pooler._extract_expr_and_opclass("(COALESCE(kind, 'a b')) text_pattern_ops")[2] == (
         "text_pattern_ops"
@@ -251,18 +248,6 @@ def test_new_ddl_ops_cli_flags_and_json_step_parity() -> None:
         _engine = _Eng()
 
     assert pooler.pooler_search_path(_FakePoolSp()) == {"search_path": '"my-schema",public'}
-    assert backfill._max_pk([5, 2]) == 5
-    assert backfill._max_pk([2, 5]) == 5
-    assert backfill._max_pk(["a", "z", "m"]) == "z"
-    u1 = UUID("00000000-0000-0000-0000-000000000001")
-    u2 = UUID("00000000-0000-0000-0000-000000000002")
-    assert backfill._max_pk([u1, u2]) == u2
-    assert backfill._max_pk([u2, u1]) == u2
-    d1, d2 = date(2026, 1, 1), date(2026, 1, 2)
-    assert backfill._max_pk([d1, d2]) == d2
-    assert backfill._max_pk([d2, d1]) == d2
-    with pytest.raises(TypeError, match="Unsupported primary key cursor type"):
-        backfill._max_pk([object(), object()])
 
     # Public facade exports
     for sym in (

@@ -54,7 +54,7 @@ from pgdorm.migrate._plan import (
 )
 from pgdorm.migrate.enums import MigrationModeEnum, MigrationStatusEnum
 from pgdorm.model import TableInfo
-from pgdorm.query import select, update
+from pgdorm.query import select
 from pgdorm.runtime import Pool, PostgresError
 
 
@@ -130,7 +130,7 @@ def _check_applied_or_skip(
         if (
             verify_checksums
             and existing.migration_mode_type_id == int(MigrationModeEnum.VERSIONED)
-            and not mig.checksum_matches(existing.checksum)
+            and existing.checksum != mig.checksum
         ):
             raise ChecksumMismatchError(
                 f"Checksum mismatch for migration '{mig.version}': "
@@ -322,21 +322,6 @@ async def _apply_single_migration(
     )
 
 
-async def _maybe_refresh_legacy_checksum(
-    pool: Pool, mig: Migration, existing: MigrationRecord | None
-) -> None:
-    if (
-        existing is not None
-        and existing.migration_mode_type_id == int(MigrationModeEnum.VERSIONED)
-        and existing.checksum != mig.checksum
-        and existing.checksum == mig.legacy_checksum
-    ):
-        q = update(MigrationRecord).set(checksum=mig.checksum)
-        await pool.execute(
-            q.where(MigrationRecord.migration_record_id == existing.migration_record_id)
-        )
-
-
 def _resolve_applied_record(
     mig: Migration, applied_by_ver: Mapping[str, MigrationRecord]
 ) -> MigrationRecord | None:
@@ -384,7 +369,6 @@ async def _apply_pending_chain(
             verify_checksums=chain.pol.verify_checksums,
         ):
             rec_existing = _resolve_applied_record(mig, applied_by_ver)
-            await _maybe_refresh_legacy_checksum(pool, mig, rec_existing)
             active_roles = (
                 frozenset(rec_existing.managed_roles)
                 if rec_existing is not None and rec_existing.managed_roles is not None

@@ -1,11 +1,9 @@
 """Keyset-batched online backfill helper (`backfill_batches`) with 55P03 retry and lease fencing."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import date
-from uuid import UUID
 
 from pgdorm.migrate._catalog import MigrationError, MigrationLockError, pooler_search_path
 from pgdorm.migrate._exec._ledger import MigrationLease
@@ -30,27 +28,9 @@ class _BatchSpec:
     lock_timeout: str
 
 
-def _pk_greater(a: object, b: object) -> bool:
-    if isinstance(a, int) and isinstance(b, int):
-        return a > b
-    if isinstance(a, str) and isinstance(b, str):
-        return a > b
-    if isinstance(a, UUID) and isinstance(b, UUID):
-        return a > b
-    if isinstance(a, date) and isinstance(b, date):
-        return a > b
-    raise TypeError(
-        f"Unsupported primary key cursor type for backfill_batches(): {type(a).__name__}"
-    )
-
-
-def _max_pk(values: Sequence[object]) -> object:
-    """Return the maximum primary-key cursor value from a non-empty batch."""
-    best = values[0]
-    for item in values[1:]:
-        if _pk_greater(item, best):
-            best = item
-    return best
+def _as_pk(val: object) -> int:
+    assert isinstance(val, int)
+    return val
 
 
 def _resolve_backfill_targets(
@@ -79,8 +59,8 @@ def _resolve_backfill_targets(
 async def _run_single_batch(
     pool: Pool,
     spec: _BatchSpec,
-    cursor: object | None,
-) -> tuple[object | None, int]:
+    cursor: int | None,
+) -> tuple[int | None, int]:
     pk_col = spec.pk_col
     pk_name = pk_col.name
     pred: BoolPredicate | None = spec.where
@@ -130,22 +110,22 @@ async def _run_single_batch(
             raise MigrationLockError(
                 f"Migration lease for record {active_lease.rec_id} was lost during backfill"
             )
-        pks = [row[1] for row in raw_rows if row[1] is not None]
-        return (_max_pk(pks), len(pks)) if pks else (None, 0)
+        pks = [row[1] for row in raw_rows if isinstance(row[1], int)]
+        return (max(pks), len(pks)) if pks else (None, 0)
     async with (
         pool.transaction(TxOptions(local_settings=local_settings)) as tx,
         tx.pipeline(commit=True) as pipe,
     ):
         h_upd = pipe.add(upd)
     rows = h_upd.all()
-    return (_max_pk([row[0] for row in rows]), len(rows)) if rows else (None, 0)
+    return (max(_as_pk(row[0]) for row in rows), len(rows)) if rows else (None, 0)
 
 
 async def _run_batch_with_retry(
     pool: Pool,
     spec: _BatchSpec,
-    cursor: object | None,
-) -> tuple[object | None, int]:
+    cursor: int | None,
+) -> tuple[int | None, int]:
     attempt = 0
     while True:
         try:
@@ -182,7 +162,7 @@ async def backfill_batches(
         batch_size=batch_size,
         lock_timeout=lock_timeout,
     )
-    cursor: object | None = None
+    cursor: int | None = None
     total = 0
     batches_done = 0
     while max_batches is None or batches_done < max_batches:

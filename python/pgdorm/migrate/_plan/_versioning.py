@@ -123,33 +123,30 @@ def format_migration_slug(version: str, title: str) -> str:
     return f"{version}_{clean}"
 
 
-def _callable_qualname(val: object, *, legacy_mod: bool = False) -> str:
+def _callable_qualname(val: object) -> str:
     mod = val.__module__ if isinstance(val, _HasModule) else ""
     assert isinstance(val, _HasQualname)
     qual = val.__qualname__
-    if not mod or (not legacy_mod and mod.startswith("_pgdorm_mig_")):
+    if not mod or mod.startswith("_pgdorm_mig_"):
         return qual
     return f"{mod}.{qual}"
 
 
-def _serialize_op_field(val: object, *, legacy_mod: bool = False) -> object:
+def _serialize_op_field(val: object) -> object:
     if isinstance(val, _HasToDict):
         return val.to_dict()
     if isinstance(val, Enum):
         return val.value
     if callable(val):
-        return _callable_qualname(val, legacy_mod=legacy_mod)
+        return _callable_qualname(val)
     if isinstance(val, (tuple, list)):
-        return [_serialize_op_field(x, legacy_mod=legacy_mod) for x in val]
+        return [_serialize_op_field(x) for x in val]
     if is_dataclass(val) and not isinstance(val, type):
-        return {
-            f.name: _serialize_op_field(getattr(val, f.name), legacy_mod=legacy_mod)
-            for f in fields(val)
-        }
+        return {f.name: _serialize_op_field(getattr(val, f.name)) for f in fields(val)}
     return to_json_value(val)
 
 
-def op_to_dict(op: object, *, legacy_mod: bool = False) -> dict[str, object]:
+def op_to_dict(op: object) -> dict[str, object]:
     """Serialize any `MigrationOp` into a canonical JSON-compatible dictionary."""
     if isinstance(op, _HasToDict):
         raw = op.to_dict()
@@ -158,13 +155,13 @@ def op_to_dict(op: object, *, legacy_mod: bool = False) -> dict[str, object]:
     out: dict[str, object] = {"op_kind": op.op_kind if isinstance(op, HasOpKind) else ""}
     if is_dataclass(op) and not isinstance(op, type):
         for f in fields(op):
-            out[f.name] = _serialize_op_field(getattr(op, f.name), legacy_mod=legacy_mod)
+            out[f.name] = _serialize_op_field(getattr(op, f.name))
     return out
 
 
-def compute_checksum(version: str, ops: Sequence[PlanOp], *, legacy_mod: bool = False) -> UUID:
+def compute_checksum(version: str, ops: Sequence[PlanOp]) -> UUID:
     """Compute a deterministic MD5 UUID checksum over `(version, ops)` (ignoring title)."""
-    payload = {"version": version, "ops": [op_to_dict(op, legacy_mod=legacy_mod) for op in ops]}
+    payload = {"version": version, "ops": [op_to_dict(op) for op in ops]}
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return UUID(bytes=hashlib.md5(raw, usedforsecurity=False).digest())
 
@@ -207,13 +204,6 @@ class Migration:
     @property
     def checksum(self) -> UUID:
         return compute_checksum(self.version, self.ops)
-
-    @property
-    def legacy_checksum(self) -> UUID:
-        return compute_checksum(self.version, self.ops, legacy_mod=True)
-
-    def checksum_matches(self, ledger_checksum: UUID) -> bool:
-        return ledger_checksum in (self.checksum, self.legacy_checksum)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

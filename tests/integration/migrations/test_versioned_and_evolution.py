@@ -361,7 +361,7 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
     assert [s.sql for s in plan2.steps] == [s.sql for s in plan.steps]
 
 
-async def test_run_python_migration_relocated_folder_and_legacy_ledger_checksum_live(
+async def test_run_python_migration_relocated_folder_live(
     pg_db: TestDB,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -398,14 +398,7 @@ async def test_run_python_migration_relocated_folder_and_legacy_ledger_checksum_
     assert loaded_b[0].checksum == loaded_a[0].checksum
     assert await pgdm.upgrade_schema(pg_db, loaded_b, schema="public") == []
 
-    # 2. Simulate an existing DB ledger carrying the legacy path-hashed checksum from proj_a:
-    #    status accepts it, upgrade from proj_a rewrites ledger to the new checksum,
-    #    and proj_b then upgrades without error.
-    await pg_db.execute(
-        pgd.update(pgdm.MigrationRecord)
-        .set(checksum=loaded_a[0].legacy_checksum)
-        .where(pgdm.MigrationRecord.migration_record_id == recs[0].migration_record_id)
-    )
+    # 2. Genuine edit to an applied migration is rejected by upgrade and status.
     app_mod = tmp_path / "reloc_app.py"
     app_mod.write_text(
         "from pathlib import Path\n"
@@ -416,41 +409,6 @@ async def test_run_python_migration_relocated_folder_and_legacy_ledger_checksum_
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))
-    capsys.readouterr()
-    rc_legacy = await pgdm.run_cli(
-        ["status", "--app", "reloc_app:APP", "--dsn", pg_db.dsn, "--json"]
-    )
-    assert rc_legacy == 0
-    status_legacy = json.loads(capsys.readouterr().out)
-    assert status_legacy["checksum_mismatches"] == []
-
-    assert await pgdm.upgrade_schema(pg_db, loaded_a, schema="public") == []
-    refreshed = await pg_db.one(
-        pgd.select(pgdm.MigrationRecord).where(
-            pgdm.MigrationRecord.migration_record_id == recs[0].migration_record_id
-        )
-    )
-    assert refreshed.checksum == loaded_a[0].checksum
-    # Also exercise 0-row / non-matching WHERE branch on legacy checksum refresh
-    import importlib
-
-    upg_mod = importlib.import_module("pgdorm.migrate._exec._upgrade")
-    await upg_mod._maybe_refresh_legacy_checksum(
-        pg_db,
-        loaded_a[0],
-        pgdm.MigrationRecord(
-            migration_record_id=-1,
-            target_schema=refreshed.target_schema,
-            version=refreshed.version,
-            title=refreshed.title,
-            migration_mode_type_id=refreshed.migration_mode_type_id,
-            migration_status_type_id=refreshed.migration_status_type_id,
-            checksum=loaded_a[0].legacy_checksum,
-        ),
-    )
-    assert await pgdm.upgrade_schema(pg_db, loaded_b, schema="public") == []
-
-    # 3. Genuine edit to an applied migration is still rejected by upgrade and status.
     (migs_a / "20261229_aaaaaa_run_hook.py").write_text(
         mig_src.replace("run_hook", "run_hook_changed"), encoding="utf-8"
     )
