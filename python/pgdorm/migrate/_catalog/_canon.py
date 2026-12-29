@@ -364,7 +364,7 @@ class _CanonPipeHandle[T](Protocol):
 class _CanonPipeline(Protocol):
     def _enqueue(
         self,
-        stmt: object,
+        stmt: Executable[object] | None,
         compiled: CompiledQuery,
         *,
         with_handle: bool = True,

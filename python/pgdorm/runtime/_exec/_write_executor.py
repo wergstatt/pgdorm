@@ -88,13 +88,13 @@ def _single_unique_col_names(tbl: type[Table]) -> set[str]:
     return names
 
 
-def _extract_raw_where_preds(stmt: object) -> Sequence[object]:
+def _extract_raw_where_preds(stmt: Executable[object]) -> Sequence[object]:
     if isinstance(stmt, (Update, Delete)):
         return stmt.where_preds
     return ()
 
 
-def _is_single_pk_predicate(stmt: object, tbl: type[Table] | None) -> bool:
+def _is_single_pk_predicate(stmt: Executable[object], tbl: type[Table] | None) -> bool:
     if tbl is None:
         return False
     unique_cols = _single_unique_col_names(tbl)
@@ -112,7 +112,7 @@ def _is_single_pk_predicate(stmt: object, tbl: type[Table] | None) -> bool:
     return False
 
 
-def _unwrap_dml_stmt(stmt: object) -> object:
+def _unwrap_dml_stmt(stmt: Executable[object] | PreparedQuery[object]) -> Executable[object]:
     if isinstance(stmt, BoundQuery):
         stmt = stmt.prepared._stmt
     elif isinstance(stmt, PreparedQuery):
@@ -124,7 +124,7 @@ def _unwrap_dml_stmt(stmt: object) -> object:
     return stmt
 
 
-def _is_multi_row_capable_dml(stmt: object) -> bool:
+def _is_multi_row_capable_dml(stmt: Executable[object] | PreparedQuery[object]) -> bool:
     """Return True if DML could mutate >1 row and needs TX rollback on cardinality error."""
     stmt = _unwrap_dml_stmt(stmt)
     if isinstance(stmt, (InsertMany, UpdateMany, Merge)):
@@ -159,7 +159,7 @@ def _raise_cardinality_error(
     *,
     allow_none: bool,
     compiled: CompiledQuery,
-    stmt: object = None,
+    stmt: Executable[object] | None = None,
     error: MissingErrorArg = None,
 ) -> None:
     ctx = extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
@@ -322,7 +322,7 @@ async def run_atomic_single_dml(
 async def _exec_compiled_in_tx(
     conn: PgConnection,
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object] | None,
     compiled: CompiledQuery,
     *,
     prefix: Sequence[WireStmt] = (),
@@ -455,7 +455,9 @@ async def run_copy_in_standalone(
         engine.release(conn)
 
 
-def compile_for_write(stmt: object, search_path: str | None) -> CompiledQuery:
+def compile_for_write(
+    stmt: Executable[object] | PreparedQuery[object], search_path: str | None
+) -> CompiledQuery:
     return compile_statement(stmt, search_path=search_path)
 
 

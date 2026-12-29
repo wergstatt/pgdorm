@@ -238,10 +238,10 @@ async def test_read_write_executor_and_pool_branches() -> None:
         )
         == 1
     )
-    assert _exec_we._extract_raw_where_preds(object()) == ()
+    assert _exec_we._extract_raw_where_preds(pg.select(Dormitory)) == ()
     assert (
         _exec_we._is_single_pk_predicate(
-            type("_W2", (), {"where_preds": (type("_Op", (), {"op": ">"})(),)})(), Dormitory
+            pg.update(Dormitory).set(name="A").where(Dormitory.dormitory_id > 1), Dormitory
         )
         is False
     )

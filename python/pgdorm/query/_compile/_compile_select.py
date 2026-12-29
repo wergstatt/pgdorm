@@ -19,13 +19,12 @@ from pgdorm.model import (
     UntypedParamRef,
 )
 from pgdorm.query._ast import (
-    AnyCte,
-    AnyTableLike,
     Cte,
     CteRef,
     FuncSource,
     RecursiveCte,
     Select,
+    SelectSource,
     UnnestSource,
     WriteCte,
     is_concrete_table,
@@ -373,9 +372,7 @@ def _render_proj_item(writer: SqlWriter, item: object) -> str:
     return writer.render_expr(item)
 
 
-def _render_from_source(
-    writer: SqlWriter, src: AnyTableLike | AnyCte | UnnestSource | FuncSource
-) -> str:
+def _render_from_source(writer: SqlWriter, src: SelectSource) -> str:
     if isinstance(src, UnnestSource):
         return render_unnest_source(writer, src)
     if isinstance(src, FuncSource):

@@ -42,6 +42,8 @@ from pgdorm.query._clauses import (
 )
 
 type AnyTableLike = type[Table | TypeTable] | TableAlias | TypeTableAlias
+type SelectSource = AnyTableLike | AnyCte | UnnestSource | FuncSource
+type FromSource = SelectSource | LateralSource
 
 
 _T_co = TypeVar("_T_co", covariant=True)
@@ -144,7 +146,7 @@ class SelectLike(Protocol):
     @property
     def explicit_columns(self) -> tuple[object, ...]: ...
     @property
-    def source(self) -> object: ...
+    def source(self) -> SelectSource | None: ...
     @property
     def joins(self) -> tuple[object, ...]: ...
 

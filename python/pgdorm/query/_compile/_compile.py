@@ -25,7 +25,7 @@ def compile_bound_query[T](
 
 
 def compile_statement(
-    stmt: object,
+    stmt: Executable[object] | PreparedQuery[object],
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:
@@ -46,7 +46,7 @@ def compile[T](
     return compile_statement(stmt, search_path=search_path)
 
 
-def hydration_target(stmt: object) -> object | None:
+def hydration_target(stmt: Executable[object] | PreparedQuery[object]) -> object | None:
     """Resolve runtime hydration target (`Table`, `TypeTable`, `.into()` plan, or tuple post)."""
     if isinstance(stmt, BoundQuery):
         return ast_hydration_target(stmt.prepared._stmt)

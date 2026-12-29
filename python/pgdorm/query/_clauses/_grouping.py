@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from pgdorm.enums import GroupByKind
 from pgdorm.model import Expr, ExprBase, FuncNode, QueryBuildError
@@ -19,7 +20,7 @@ def _as_expr_item(item: object, *, label: str) -> ExprBase:
 class GroupByItem:
     """Single item in a `GROUP BY` clause (`expr`, `ROLLUP`, `CUBE`, `GROUPING SETS`)."""
 
-    kind: GroupByKind
+    kind: Literal[GroupByKind.ROLLUP, GroupByKind.CUBE, GroupByKind.GROUPING_SETS]
     exprs: tuple[ExprBase, ...] = ()
     sets: tuple[tuple[ExprBase, ...], ...] = ()
 

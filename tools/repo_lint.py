@@ -43,6 +43,7 @@ from repo_lint_rules import (
     check_type_checking_guard,
     check_type_ignore_comments,
     check_typing_boundaries,
+    count_ast_object_params,
     count_public_objects,
     load_lint_limits,
 )
@@ -164,6 +165,7 @@ def _check_repo_caps(
     total_ty_ignores: int,
     total_coverage_pragmas: int,
     public_objects: int,
+    ast_objects: int,
     total_getattrs: int,
     issues: list[LintIssue],
 ) -> None:
@@ -215,6 +217,18 @@ def _check_repo_caps(
                 ),
             )
         )
+    if limits.typing_ast_objects is not None and ast_objects > limits.typing_ast_objects:
+        issues.append(
+            LintIssue(
+                rule="typing-ast-objects-cap",
+                path="python/pgdorm",
+                line=1,
+                message=(
+                    f"stmt/query/source/target `object` parameter count regressed to {ast_objects} "
+                    f"(budget: <= {limits.typing_ast_objects})"
+                ),
+            )
+        )
     if limits.getattr_calls is not None and total_getattrs > limits.getattr_calls:
         issues.append(
             LintIssue(
@@ -248,13 +262,16 @@ def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS)
         total_coverage_pragmas += coverage_pragmas
         total_getattrs += getattrs
     pkg_root = root / "python" / "pgdorm"
-    public_objects = count_public_objects(pkg_root) if "python" in dirs and pkg_root.is_dir() else 0
+    scan_pkg = "python" in dirs and pkg_root.is_dir()
+    public_objects = count_public_objects(pkg_root) if scan_pkg else 0
+    ast_objects = count_ast_object_params(pkg_root) if scan_pkg else 0
     _check_repo_caps(
         limits=limits,
         total_casts=total_casts,
         total_ty_ignores=total_ty_ignores,
         total_coverage_pragmas=total_coverage_pragmas,
         public_objects=public_objects,
+        ast_objects=ast_objects,
         total_getattrs=total_getattrs,
         issues=issues,
     )
@@ -265,6 +282,7 @@ def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS)
         ty_ignore_count=total_ty_ignores,
         coverage_pragma_count=total_coverage_pragmas,
         public_object_count=public_objects,
+        ast_object_param_count=ast_objects,
         getattr_call_count=total_getattrs,
     )
 

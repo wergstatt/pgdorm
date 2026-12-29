@@ -1,7 +1,7 @@
 """Projection column & PostgreSQL type inference helpers for CTEs, SetOps, and `.into(...)`."""
 
 from collections.abc import Sequence
-from typing import Protocol, runtime_checkable
+from typing import Protocol, assert_never, runtime_checkable
 
 from pgdorm.model import AliasedExpr, ColBase, ExprBase, NamedExpr, QueryBuildError
 from pgdorm.query._ast._sources import (
@@ -9,6 +9,7 @@ from pgdorm.query._ast._sources import (
     CteRef,
     FuncSource,
     RecursiveCte,
+    SelectSource,
     UnnestSource,
     WriteCte,
     is_concrete_table,
@@ -51,7 +52,7 @@ class _HasPgTypeNode(Protocol):
     def pg_type(self) -> str | None: ...
 
 
-def source_projected_pairs(src: object) -> list[tuple[str | None, str]]:
+def source_projected_pairs(src: SelectSource) -> list[tuple[str | None, str]]:
     """Return `(col_name, pg_type)` pairs for an implicit `FROM <src>` projection."""
     if is_concrete_table(src):
         meta = unwrap_table_cls(src).__pg_meta__
@@ -70,7 +71,7 @@ def source_projected_pairs(src: object) -> list[tuple[str | None, str]]:
         return list(src._projected_cols.items())
     if isinstance(src, FuncSource):
         return list(src.column_defs)
-    return []  # pragma: no cover  # defensive: unknown FROM source fallback
+    assert_never(src)
 
 
 def returning_projected_pairs(items: Sequence[object]) -> list[tuple[str | None, str]]:

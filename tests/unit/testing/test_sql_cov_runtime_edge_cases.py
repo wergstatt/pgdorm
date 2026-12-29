@@ -144,8 +144,10 @@ def test_sql_cov_schema_edge_cases() -> None:
 
 
 def test_probe_runner_and_recorder_edge_cases() -> None:
-    assert _runner._extract_def_callsite(SimpleNamespace(_cov_def_callsite=(1, "bad", 3))) is None
-    assert _runner._extract_param_names(SimpleNamespace(param_names=["a", "b"])) == ("a", "b")
+    bad_cs: Any = SimpleNamespace(_cov_def_callsite=(1, "bad", 3))
+    bad_pn: Any = SimpleNamespace(param_names=["a", "b"])
+    assert _runner._extract_def_callsite(bad_cs) is None
+    assert _runner._extract_param_names(bad_pn) == ("a", "b")
     rt: dict[str, type[object]] = {}
     _runner._register_rollup_tables(rt, [_meta_tbl("NoName", table="")])
     assert rt == {}
@@ -329,7 +331,7 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
     shortcuts_path = str(Path(pgd.__file__).parent / "runtime" / "_primitives" / "_shortcuts.py")
     assert (
         _runner._extract_def_callsite(
-            SimpleNamespace(_cov_def_callsite=(shortcuts_path, 230, "fn"))
+            cast(Any, SimpleNamespace(_cov_def_callsite=(shortcuts_path, 230, "fn")))
         )
         is None
     )

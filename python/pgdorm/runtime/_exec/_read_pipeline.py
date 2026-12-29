@@ -8,7 +8,7 @@ from typing import Protocol, Self, overload
 
 from pgdorm.enums import PoolMode
 from pgdorm.model import BoundCol, Col, Expr, ExprBase, Table
-from pgdorm.query import CompiledQuery, ReadQuery, Select, select_expr
+from pgdorm.query import CompiledQuery, Executable, ReadQuery, Select, select_expr
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
@@ -67,7 +67,7 @@ class _PipelineTxProto(Protocol):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _QueuedOp:
-    stmt: object
+    stmt: Executable[object] | None
     compiled: CompiledQuery
     handle: _ResolvableHandle | None
     wire: WireStmt
@@ -77,7 +77,7 @@ def _resolve_handles(ops: list[_QueuedOp], results: list[WireStmtResult]) -> Non
     for op, res in zip(ops, results, strict=True):
         if op.handle is None:
             continue
-        target = op.stmt if isinstance(op.stmt, type) else hydration_target(op.stmt)
+        target = hydration_target(op.stmt) if op.stmt is not None else None
         rows = hydrate_rows(res.rows, res.columns, target=target)
         op.handle._resolve(rows, res.rows_affected)
 
@@ -152,7 +152,7 @@ class ReadPipeline:
 
     def _enqueue_for[T](
         self,
-        stmt: object,
+        stmt: Executable[object] | None,
         compiled: CompiledQuery,
         handle: PipeHandle[T],
         *,
@@ -166,8 +166,11 @@ class ReadPipeline:
             shape_hash=compiled.shape_hash,
             optimistic_lock_msg=optimistic_lock_msg,
         )
-        target = stmt if isinstance(stmt, type) else hydration_target(stmt)
-        rf = table_row_factory_for_target(target) if with_handle else None
+        rf = (
+            table_row_factory_for_target(hydration_target(stmt))
+            if (with_handle and stmt is not None)
+            else None
+        )
         wire = compiled_to_wire(compiled, row_factory_builder=rf)
         self._entries.append(
             _QueuedOp(
@@ -181,7 +184,7 @@ class ReadPipeline:
 
     def _enqueue(
         self,
-        stmt: object,
+        stmt: Executable[object] | None,
         compiled: CompiledQuery,
         *,
         unwrap_scalar: bool = False,
@@ -207,8 +210,8 @@ class ReadPipeline:
     def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> PipeHandle[T]: ...
 
     def get(self, target: object, pk_value: object) -> PipeHandle[object]:
-        tbl, _, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
-        return self._enqueue(tbl, compiled)
+        _, stmt, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
+        return self._enqueue(stmt, compiled)
 
     @overload
     def exists(self, target: Select[object]) -> PipeHandle[bool]: ...

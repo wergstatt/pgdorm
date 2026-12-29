@@ -43,7 +43,7 @@ class CompiledQuery:
     requires_pg19: bool = False
     timeout_ms: int | None = None
     search_path: str | None = None
-    stmt_ast: object | None = None
+    stmt_ast: Executable[object] | None = None
     unprobeable_ack_reason: str | None = None
     param_names: tuple[str, ...] = ()
     param_raw_types: tuple[str | None, ...] = ()

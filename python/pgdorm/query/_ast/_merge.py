@@ -74,11 +74,14 @@ def check_merge_target_col(
         _check_assign_column(table, col_name, context=context, allow_stamps=True)
 
 
+type MergeSource = AnyTableLike | AnyCte | ReadQuery[object]
+
+
 def check_merge_value_source(
     value: object,
     *,
     table: type[Table],
-    source: object,
+    source: MergeSource | None,
     src_cte_name: str | None,
     forbid_source: bool,
     context: str,
@@ -135,7 +138,9 @@ def _validate_select_source_cols(source: ReadQuery[object]) -> dict[str, str]:
 
 
 def resolve_merge_source_col_types(
-    source: object, source_rows: tuple[object, ...], source_row_type: type[object] | None
+    source: MergeSource | None,
+    source_rows: tuple[object, ...],
+    source_row_type: type[object] | None,
 ) -> dict[str, str]:
     if source is None and not source_rows:
         raise QueryBuildError("Merge by_name=True requires .using(...) or .using_rows(...) first")
@@ -248,7 +253,7 @@ def _resolve_pair_merge_key(
 
 
 def _resolve_one_merge_key(
-    table: type[Table], source: object, src_cte: AnyCte | None, key: object
+    table: type[Table], source: MergeSource | None, src_cte: AnyCte | None, key: object
 ) -> tuple[str, str]:
     src_tbl = unwrap_table_cls(source) if is_concrete_table(source) else None
     if isinstance(key, ColBase):
@@ -318,7 +323,7 @@ def check_merge_insert_required(
 
 def resolve_merge_on_pairs(
     table: type[Table],
-    source: object,
+    source: MergeSource | None,
     keys: Sequence[object],
 ) -> tuple[tuple[str, str], ...]:
     src_cte = source if isinstance(source, (Cte, WriteCte, RecursiveCte, CteRef)) else None
@@ -330,7 +335,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
     """Immutable `MERGE INTO target USING source ON ... WHEN ... [RETURNING ...]` AST."""
 
     table: type[Table]
-    source: AnyTableLike | AnyCte | ReadQuery[object] | None = None
+    source: MergeSource | None = None
     source_rows: tuple[object, ...] = ()
     source_row_type: type[object] | None = None
     on_pairs: tuple[tuple[str, str], ...] = ()
@@ -354,7 +359,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
     def using[SrcT](self, source: ReadQuery[SrcT]) -> Merge[T, SrcT]: ...
     @overload
     def using(self, source: TableAlias | TypeTableAlias | AnyCte) -> Merge[T, object]: ...
-    def using[SrcT](self, source: object) -> Merge[T, SrcT]:
+    def using[SrcT](self, source: MergeSource) -> Merge[T, SrcT]:
         if isinstance(
             source, (Cte, WriteCte, RecursiveCte, CteRef, ReadQuery)
         ) or is_concrete_table(source):

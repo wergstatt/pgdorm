@@ -35,6 +35,7 @@ from pgdorm.query._ast._sources import (
     LateralSource,
     ReadQuery,
     RecursiveCte,
+    SelectSource,
     UnnestSource,
     WriteCte,
     as_select_like,
@@ -55,7 +56,7 @@ type CteTarget = AnyCte
 class JoinBuildState:
     """Snapshot of current SELECT FROM/JOIN state passed to `build_join_spec`."""
 
-    source: object
+    source: SelectSource | None
     joins: tuple[JoinSpec, ...]
     aliases: set[str]
     tables: list[tuple[str, AnyTableLike]]
@@ -283,7 +284,9 @@ def not_in_subquery(expr: ExprBase, query: ReadQuery[object]) -> Expr[bool]:
     return Expr(InSubqueryNode(left=expr.node, payload=query, negated=True), pg_type="bool")
 
 
-def resolve_select_except_cols(source: object, cols: Sequence[object]) -> tuple[object, ...]:
+def resolve_select_except_cols(
+    source: SelectSource | None, cols: Sequence[object]
+) -> tuple[object, ...]:
     """Validate and return remaining table columns for `Select.select_except(*cols)`."""
     if source is None or not is_concrete_table(source):
         raise QueryBuildError("select_except() requires a Table or TypeTable source")
@@ -304,8 +307,8 @@ def resolve_select_except_cols(source: object, cols: Sequence[object]) -> tuple[
     return remaining
 
 
-def multi_arg_select_error(source: object, extra: tuple[object, ...]) -> QueryBuildError:
-    all_args = (source, *extra)
+def multi_arg_select_error(first: object, extra: tuple[object, ...]) -> QueryBuildError:
+    all_args = (first, *extra)
     if all(isinstance(a, ColBase) for a in all_args):
         col_args = [a for a in all_args if isinstance(a, ColBase)]
         owners = {a.owner for a in col_args}

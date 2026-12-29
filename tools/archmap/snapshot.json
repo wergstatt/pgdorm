@@ -393,7 +393,7 @@
       [
         "pgdorm.query._ast",
         "pgdorm.query._clauses",
-        16
+        15
       ],
       [
         "pgdorm.query._clauses",
@@ -423,7 +423,7 @@
       [
         "pgdorm.query._compile",
         "pgdorm.query._ast",
-        27
+        28
       ],
       [
         "pgdorm.query._compile",

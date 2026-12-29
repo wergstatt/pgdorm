@@ -123,7 +123,7 @@ def test_proj_infer_and_setop_cte_edge_cases() -> None:
     wwq = pgd.with_(c, query=pgd.delete(Guest).where(Guest.guest_id == 1)).into(_CteRow)
     assert wwq.into_target is not None
 
-    assert setop_mod.infer_projected_types(object()) == ()
+    assert setop_mod.infer_projected_types(pgd.delete(Guest).where(Guest.guest_id == 1)) == ()
 
     s1 = pgd.select(Guest).columns(Guest.guest_id)
     s2 = pgd.select(Guest).columns(Guest.guest_id)

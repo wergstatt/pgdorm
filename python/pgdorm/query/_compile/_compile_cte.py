@@ -1,22 +1,22 @@
 """CTE hoisting, CTE SQL rendering, and `SetOp` compiler helpers."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from functools import lru_cache
 
 from pgdorm.enums import SetOpKind
 from pgdorm.model import AliasedExpr, ColBase, ExprBase, NamedExpr, QueryBuildError
 from pgdorm.query._ast import (
     Cte,
+    ReadQuery,
     RecursiveCte,
     Select,
     SetOp,
     WithQuery,
     WriteCte,
-    WriteWithQuery,
 )
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import format_cte_block
-from pgdorm.query._compile._writer import SqlWriter, format_inline_lit
+from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, format_inline_lit
 
 _SETOP_KW: dict[SetOpKind, str] = {
     SetOpKind.UNION: "UNION",
@@ -28,14 +28,13 @@ _SETOP_KW: dict[SetOpKind, str] = {
 }
 
 
-def _contains_row_lock(q: object) -> bool:
+def _contains_row_lock(q: ReadQuery[object]) -> bool:
     if isinstance(q, Select):
         return q.row_lock is not None
     if isinstance(q, SetOp):
         return _contains_row_lock(q.left) or _contains_row_lock(q.right)
-    if isinstance(q, (WithQuery, WriteWithQuery)):
-        return _contains_row_lock(q.query)
-    return False  # pragma: no cover  # defensive: non-query fallback
+    assert isinstance(q, WithQuery)
+    return _contains_row_lock(q.query)
 
 
 def collect_unbound_ctes(
@@ -165,7 +164,7 @@ def _walk_slot_attrs_mro(
 def render_cte_list(
     writer: SqlWriter,
     ctes: Sequence[Cte | WriteCte | RecursiveCte],
-    render_any_stmt: Callable[[SqlWriter, object, bool], str],
+    render_any_stmt: StmtRenderer,
 ) -> str:
     """Render `WITH [RECURSIVE] cte1 AS (...), cte2 AS (...)`."""
     prefix = "WITH RECURSIVE " if any(isinstance(c, RecursiveCte) for c in ctes) else "WITH "
@@ -176,7 +175,7 @@ def render_cte_list(
 def _render_single_cte(
     writer: SqlWriter,
     c: Cte | WriteCte | RecursiveCte,
-    render_any_stmt: Callable[[SqlWriter, object, bool], str],
+    render_any_stmt: StmtRenderer,
 ) -> str:
     if isinstance(c, RecursiveCte):
         base_sql = render_any_stmt(writer, c.base, False)
@@ -221,7 +220,7 @@ def _col_or_str(item: object) -> str:
 def compile_set_op_body(
     writer: SqlWriter,
     set_op: SetOp[object],
-    render_any_stmt: Callable[[SqlWriter, object, bool], str],
+    render_any_stmt: StmtRenderer,
 ) -> str:
     """Render `SetOp` (`UNION [ALL]` / `INTERSECT [ALL]` / `EXCEPT [ALL]`)."""
     if _contains_row_lock(set_op.left) or _contains_row_lock(set_op.right):

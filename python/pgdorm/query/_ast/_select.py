@@ -68,6 +68,7 @@ from pgdorm.query._ast._sources import (
     FuncSource,
     ReadQuery,
     RecursiveCte,
+    SelectSource,
     UnnestSource,
     WriteCte,
     _SeqScanMixin,
@@ -102,7 +103,7 @@ class SeekSpec:
 class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Immutable typed PostgreSQL `SELECT` query AST."""
 
-    source: AnyTableLike | AnyCte | UnnestSource | FuncSource | None = None
+    source: SelectSource | None = None
     explicit_columns: tuple[object, ...] = ()
     distinct_flag: bool = False
     distinct_on: tuple[ExprBase, ...] = ()

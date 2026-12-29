@@ -1,6 +1,6 @@
 """`INSERT`, `INSERT ... SELECT`, `INSERT MANY`, and `ON CONFLICT` SQL compilers."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from pgdorm.enums import RowLockMode
 from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, UnsetType
@@ -18,7 +18,7 @@ from pgdorm.query._compile._row_extract import (
     updated_at_stamp_col,
 )
 from pgdorm.query._compile._sql_fmt import format_set_clause, format_unnest_with_ordinality
-from pgdorm.query._compile._writer import SqlWriter
+from pgdorm.query._compile._writer import SqlWriter, StmtRenderer
 
 _OC_LOCK_SQL: dict[RowLockMode, str] = {
     RowLockMode.UPDATE: "FOR UPDATE",
@@ -119,7 +119,7 @@ def _render_on_conflict(
 def compile_insert_body(
     writer: SqlWriter,
     ins: Insert[object],
-    render_any_stmt: Callable[[SqlWriter, object, bool], str],
+    render_any_stmt: StmtRenderer,
     *,
     has_returning: bool = False,
 ) -> str:

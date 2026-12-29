@@ -69,7 +69,7 @@ def resolve_include_spec(
     existing_tables: Sequence[tuple[str, AnyTableLike]],
     existing_aliases: set[str],
     existing_includes: Sequence[IncludeSpec],
-    target: object,
+    target: AnyTableLike,
     *,
     opts: Mapping[str, object],
 ) -> IncludeSpec:
@@ -326,7 +326,7 @@ class _SelectJoinsMixin:
 
     def _add_semi_anti(
         self,
-        target: object,
+        target: AnyTableLike,
         *,
         negated: bool,
         universal: bool = False,

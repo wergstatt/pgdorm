@@ -171,7 +171,9 @@ async def run_describe_raw_on_pool(
         engine.release(conn)
 
 
-def _query_label(idx: int, stmt: object, compiled: CompiledQuery) -> str:
+def _query_label(
+    idx: int, stmt: Executable[object] | PreparedQuery[object], compiled: CompiledQuery
+) -> str:
     if compiled.op_tag:
         return compiled.op_tag
     if isinstance(stmt, PreparedQuery) and stmt.param_names:

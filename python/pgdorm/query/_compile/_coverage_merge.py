@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import ExprNode, TableInfo
-from pgdorm.query._ast import Merge, MergeWhenClause, Select, source_alias_name
+from pgdorm.query._ast import Merge, MergeWhenClause, ReadQuery, source_alias_name
 from pgdorm.query._compile._compile_merge import render_merge_using_rows
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
@@ -51,8 +51,9 @@ def _merge_source_cte(
         src_alias = meta.table if meta is not None and meta.table else "s"
         using_sql, _ = render_merge_using_rows(writer, stmt)
         return render_sql_template(t"  SELECT * FROM {Sql(using_sql)}"), src_alias
-    if isinstance(stmt.source, Select):
+    if isinstance(stmt.source, ReadQuery):
         return f"  {render_subq(writer, stmt.source, False)}", "s"
+    assert stmt.source is not None
     src_sql = render_from_source(writer, stmt.source)
     return render_sql_template(t"  SELECT * FROM {Sql(src_sql)} AS _ms"), source_alias_name(
         stmt.source

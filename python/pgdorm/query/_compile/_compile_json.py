@@ -471,6 +471,7 @@ def _compile_nested_select_json(
         bound_values=bound_vals,
         subquery_renderer=render_stmt_recursive,
     )
+    assert compiled.stmt_ast is not None
     all_ctes, _ = _collect_all_ctes(compiled.stmt_ast)
     used = _collect_used_names(sel, {c.name for c in all_ctes})
     base_cte = _pick_unique_alias("_p", used)

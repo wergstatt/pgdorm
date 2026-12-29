@@ -611,11 +611,32 @@ def count_public_objects(pkg_root: Path) -> int:
     return len(collect_public_object_hits(pkg_root))
 
 
+_AST_OBJECT_PARAM_NAMES: frozenset[str] = frozenset({"stmt", "query", "source", "target"})
+
+
+def _count_file_ast_object_params(path: Path) -> int:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    return sum(
+        1
+        for node in ast.walk(tree)
+        if isinstance(node, ast.arg)
+        and node.arg in _AST_OBJECT_PARAM_NAMES
+        and isinstance(node.annotation, ast.Name)
+        and node.annotation.id == "object"
+    )
+
+
+def count_ast_object_params(pkg_root: Path) -> int:
+    """Count `stmt`/`query`/`source`/`target` parameters annotated `object` in `python/pgdorm/`."""
+    return sum(_count_file_ast_object_params(p) for p in sorted(pkg_root.rglob("*.py")))
+
+
 __all__ = [
     "TY_IGNORE_BOUNDARY_THRESHOLD",
     "check_getattr_never_return",
     "check_ty_ignore_comments",
     "collect_public_object_hits",
+    "count_ast_object_params",
     "count_public_objects",
     "count_ty_ignores",
 ]

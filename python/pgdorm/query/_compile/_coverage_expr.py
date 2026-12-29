@@ -28,7 +28,7 @@ from pgdorm.query._compile._coverage_nullability import (
     is_non_null_expr,
 )
 from pgdorm.query._compile._coverage_types import ProbeBuilderState
-from pgdorm.query._compile._writer import SqlWriter
+from pgdorm.query._compile._writer import SqlWriter, StmtRenderer
 
 
 class ProbeItem(NamedTuple):
@@ -48,7 +48,7 @@ def expr_nodes(items: Sequence[object]) -> list[ExprNode]:
     return [n for item in items if (n := _as_node(item)) is not None]
 
 
-type SubqRenderer = Callable[[SqlWriter, object, bool], str]
+type SubqRenderer = StmtRenderer
 
 
 def _frag_sql(

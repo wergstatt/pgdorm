@@ -21,6 +21,7 @@ from pgdorm.model import (
 from pgdorm.query._ast import (
     Cte,
     Delete,
+    Executable,
     FuncSelect,
     Insert,
     InsertFromSelect,
@@ -130,6 +131,7 @@ def _check_expr(obj: object, safe_functions: frozenset[str], seen_ctes: set[int]
         if reason is not None:
             return reason
     if isinstance(node, (SubqueryNode, ExistsNode, InSubqueryNode)):
+        assert isinstance(node.payload, Executable)
         sub_reason = _check_stmt(node.payload, safe_functions, seen_ctes)
         if sub_reason is not None:
             return sub_reason
@@ -232,7 +234,9 @@ def _check_merge(
 ) -> str | None:
     r = _first_reason(
         _check_cte_source(stmt.source, safe_functions, seen_ctes),
-        _check_stmt(stmt.source, safe_functions, seen_ctes),
+        _check_stmt(stmt.source, safe_functions, seen_ctes)
+        if isinstance(stmt.source, Executable)
+        else None,
         _check_expr(stmt.on_pred, safe_functions, seen_ctes),
     )
     if r is not None:
@@ -386,19 +390,23 @@ _STMT_SAFETY_DISPATCH: dict[type[object], Callable[..., str | None]] = {
 }
 
 
-def _check_stmt(stmt: object, safe_functions: frozenset[str], seen_ctes: set[int]) -> str | None:
+def _check_stmt(
+    stmt: Executable[object], safe_functions: frozenset[str], seen_ctes: set[int]
+) -> str | None:
     handler = _STMT_SAFETY_DISPATCH.get(type(stmt))
     return handler(stmt, safe_functions, seen_ctes) if handler is not None else None
 
 
-def check_probe_safety(stmt: object, *, safe_functions: frozenset[str] = frozenset()) -> str | None:
+def check_probe_safety(
+    stmt: Executable[object] | None, *, safe_functions: frozenset[str] = frozenset()
+) -> str | None:
     """Return a `ProbeSkipReason` string if `stmt` cannot be safely shadow-probed, else `None`."""
     if stmt is None:
         return "no_ast"
     return _check_stmt(stmt, safe_functions, set())
 
 
-def has_unknown_functions(stmt: object) -> bool:
+def has_unknown_functions(stmt: Executable[object] | None) -> bool:
     """Return True if `stmt` calls any function not in the built-in catalog."""
     reason = check_probe_safety(stmt, safe_functions=frozenset())
     return reason is not None and reason.startswith("volatile_function:")

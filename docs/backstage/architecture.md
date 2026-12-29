@@ -180,7 +180,7 @@ Because `pgdorm` compiles every query from a typed pure-Python AST with zero raw
 <!-- dorm:arch budget -->
 - **Parameter count:** 0 public Python API functions take more than 8 parameters (0 internal/tools/bench exceptions).
 - **Cognitive complexity:** 0 exceptions — every Python function scores ≤ 15 (hard rule).
-- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 200, `pgdorm.__all__` ≤ 111, `pgdorm.migrate.__all__` ≤ 127.
+- **Typing & surface caps:** typing casts ≤ 14, typing `Any` ≤ 17, `# ty: ignore` ≤ 5, public `object` ≤ 199, `pgdorm.__all__` ≤ 111, `pgdorm.migrate.__all__` ≤ 127.
 - **Coverage floors:** SQL AST branches ≥ 100.0%, docs example branches ≥ 70.0%.
 
 <details markdown="1">

@@ -406,7 +406,7 @@ def test_insert_dml_merge_and_cov_meta_edge_cases() -> None:
     _cov_meta_mod._record_table(SpeciesType, nn_d, rng_d)
     _cov_meta_mod._record_table(AbstractBareTypeBase, nn_d, rng_d)
     assert "species_type" in nn_d
-    assert extract_nn(object()) == ()
+    assert extract_nn(pgd.select_expr(pgd.lit(1))) == ()
     _cov_meta_mod._walk_expr_subqueries(object(), nn_d, rng_d)
     assert "booking" in dict(
         extract_nn(

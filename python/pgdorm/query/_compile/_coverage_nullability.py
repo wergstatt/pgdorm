@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import assert_never
 
 from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind
 from pgdorm.model import (
@@ -44,6 +45,7 @@ from pgdorm.model import (
 from pgdorm.query._ast import (
     Cte,
     CteRef,
+    ReadQuery,
     RecursiveCte,
     Select,
     SetOp,
@@ -266,7 +268,7 @@ def _grouping_item_nulls(item: object) -> set[tuple[str | None, str]]:
             return set()
         key_sets = [{ck for e in gs if (ck := _col_key_of(e)) is not None} for gs in item.sets]
         return set().union(*key_sets) - set.intersection(*key_sets)
-    return set()  # pragma: no cover  # defensive: closed GroupByKind enum
+    assert_never(item.kind)
 
 
 def compute_grouping_nullified_cols(stmt: Select[object]) -> frozenset[tuple[str | None, str]]:
@@ -320,7 +322,7 @@ def _projected_col_name(item: object, idx: int, explicit_names: tuple[str, ...])
 
 
 def _infer_query_not_null_cols(
-    query: object, base_ctx: NullContext, explicit_names: tuple[str, ...]
+    query: ReadQuery[object], base_ctx: NullContext, explicit_names: tuple[str, ...]
 ) -> frozenset[str]:
     if isinstance(query, SetOp):
         return _infer_query_not_null_cols(query.left, base_ctx, explicit_names) & (

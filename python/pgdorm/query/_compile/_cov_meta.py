@@ -1,7 +1,6 @@
 """Pure-AST SQL coverage metadata extractors (`not_null_cols`, `range_cols`, `unprobeable_ack`)."""
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Protocol, runtime_checkable
 
 from pgdorm.enums import GroupByKind, JoinKind
 from pgdorm.model import (
@@ -25,6 +24,7 @@ from pgdorm.query._ast import (
     Cte,
     CteRef,
     Delete,
+    Executable,
     FuncSelect,
     FuncSource,
     Insert,
@@ -58,12 +58,6 @@ _RANGE_PG_TYPES = frozenset(
 )
 
 
-@runtime_checkable
-class _HasUnprobeableAck(Protocol):
-    @property
-    def unprobeable_ack_reason(self) -> str | None: ...
-
-
 def table_not_null_cols(tbl: type[Table | TypeTable]) -> tuple[str, ...]:
     """Return all guaranteed-NOT-NULL column names for a Table or TypeTable."""
     meta = tbl.__pg_meta__
@@ -80,7 +74,9 @@ def table_range_cols(tbl: type[Table | TypeTable]) -> tuple[str, ...]:
     )
 
 
-def extract_unprobeable_ack_reason(stmt: object) -> str | None:
+def extract_unprobeable_ack_reason(
+    stmt: Executable[object] | PreparedQuery[object] | None,
+) -> str | None:
     """Return the trimmed `.allow_unprobeable(reason=...)` reason on a statement, if any."""
     if stmt is None:
         return None
@@ -88,7 +84,7 @@ def extract_unprobeable_ack_reason(stmt: object) -> str | None:
         return extract_unprobeable_ack_reason(stmt.prepared._stmt)
     if isinstance(stmt, PreparedQuery):
         return extract_unprobeable_ack_reason(stmt._stmt)
-    if isinstance(stmt, _HasUnprobeableAck) and isinstance(stmt.unprobeable_ack_reason, str):
+    if stmt.unprobeable_ack_reason is not None:
         return stmt.unprobeable_ack_reason
     inner = (
         stmt.stmt
@@ -98,7 +94,9 @@ def extract_unprobeable_ack_reason(stmt: object) -> str | None:
     return extract_unprobeable_ack_reason(inner) if inner is not None else None
 
 
-def extract_not_null_cols(stmt: object) -> tuple[tuple[str, tuple[str, ...]], ...]:
+def extract_not_null_cols(
+    stmt: Executable[object] | PreparedQuery[object],
+) -> tuple[tuple[str, tuple[str, ...]], ...]:
     """Extract `((table_or_cte_key, (not_null_col, ...)), ...)` for 3VL branch pruning."""
     nn_map: dict[str, tuple[str, ...]] = {}
     range_map: dict[str, tuple[str, ...]] = {}
@@ -107,7 +105,7 @@ def extract_not_null_cols(stmt: object) -> tuple[tuple[str, tuple[str, ...]], ..
 
 
 def extract_coverage_cols(
-    stmt: object,
+    stmt: Executable[object] | PreparedQuery[object],
 ) -> tuple[tuple[tuple[str, tuple[str, ...]], ...], tuple[tuple[str, tuple[str, ...]], ...]]:
     """Return `(not_null_cols, range_cols)` pairs for a statement AST."""
     nn_map: dict[str, tuple[str, ...]] = {}
@@ -117,7 +115,7 @@ def extract_coverage_cols(
 
 
 def extract_coverage_meta(
-    stmt: object,
+    stmt: Executable[object] | PreparedQuery[object],
 ) -> tuple[
     tuple[tuple[str, tuple[str, ...]], ...],
     tuple[tuple[str, tuple[str, ...]], ...],
@@ -157,6 +155,7 @@ def _walk_expr_subqueries(
     if obj is None or isinstance(obj, (str, bytes, int, float, bool)):
         return
     if isinstance(obj, (ExistsNode, InSubqueryNode, SubqueryNode)):
+        assert isinstance(obj.payload, Executable)
         _walk_cov_stmt(obj.payload, nn_map, range_map)
         if isinstance(obj, InSubqueryNode):
             _walk_expr_subqueries(obj.left, nn_map, range_map)
@@ -280,7 +279,7 @@ def _record_source_cov(
         _walk_expr_subqueries(src.func_expr, nn_map, range_map)
     elif is_concrete_table(src):
         _record_table(src, nn_map, range_map)
-    elif type(src) in _COV_STMT_WALKERS:
+    elif isinstance(src, Executable):
         _walk_cov_stmt(src, nn_map, range_map)
 
 
@@ -328,11 +327,11 @@ _COV_STMT_WALKERS: dict[type[object], Callable[..., None]] = {
 
 
 def _walk_cov_stmt(
-    stmt: object, nn_map: dict[str, tuple[str, ...]], range_map: dict[str, tuple[str, ...]]
+    stmt: Executable[object] | PreparedQuery[object],
+    nn_map: dict[str, tuple[str, ...]],
+    range_map: dict[str, tuple[str, ...]],
 ) -> None:
-    walker = _COV_STMT_WALKERS.get(type(stmt))
-    if walker is not None:
-        walker(stmt, nn_map, range_map)
+    _COV_STMT_WALKERS[type(stmt)](stmt, nn_map, range_map)
 
 
 def _record_cte_not_null(
@@ -367,7 +366,7 @@ def _record_cte_not_null(
 
 
 def _infer_query_non_null_cols(
-    query: object,
+    query: Executable[object],
     nn_map: Mapping[str, tuple[str, ...]],
     *,
     explicit_names: Sequence[str] = (),

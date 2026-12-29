@@ -108,6 +108,19 @@ def test_public_object_annotations_stay_within_budget() -> None:
         )
 
 
+def test_ast_object_params_stay_within_budget() -> None:
+    """`stmt`/`query`/`source`/`target` parameters annotated `object` must stay ratcheted."""
+    report = lint_repo_cached()
+    violations = report.errors_for("typing-ast-objects-cap")
+    assert not violations, "\n  ".join(violations)
+    max_ast_objects = load_budget().limits.typing_ast_objects
+    assert max_ast_objects is not None, "[limits].typing_ast_objects must be set in budget.toml"
+    assert report.ast_object_param_count <= max_ast_objects, (
+        f"stmt/query/source/target `object` parameter count regressed to "
+        f"{report.ast_object_param_count} (budget: <= {max_ast_objects})."
+    )
+
+
 def test_pgdorm_getattr_hygiene_and_ratchet() -> None:
     """Enforce typed `TableInfo`/dataclass/protocol access over `getattr` in `python/pgdorm/`."""
     report = lint_repo_cached()

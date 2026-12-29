@@ -10,6 +10,7 @@ from pgdorm.query import (
     BoundQuery,
     CompiledQuery,
     Delete,
+    Executable,
     Insert,
     InsertMany,
     Merge,
@@ -26,11 +27,6 @@ from pgdorm.runtime._primitives import ExplainOptions, OnCommitError, WireStmt
 
 type MissingErrorArg = type[BaseException] | Callable[[], BaseException] | None
 type OnCommitCb = Callable[[], object | Awaitable[object]]
-
-
-@runtime_checkable
-class _HasOpTag(Protocol):
-    op_tag: str | None
 
 
 @runtime_checkable
@@ -76,7 +72,9 @@ def _table_name_of(obj: object) -> str | None:
     return _pg_table_name(obj)
 
 
-def _unwrap_step(cur: object) -> object:
+def _unwrap_step(
+    cur: Executable[object] | PreparedQuery[object] | None,
+) -> Executable[object] | PreparedQuery[object] | None:
     if isinstance(cur, BoundQuery):
         return cur.prepared
     if isinstance(cur, PreparedQuery):
@@ -88,11 +86,13 @@ def _unwrap_step(cur: object) -> object:
     return cur
 
 
-def _unwrap_stmt_for_context(stmt: object) -> tuple[object, str | None]:
+def _unwrap_stmt_for_context(
+    stmt: Executable[object] | PreparedQuery[object] | None,
+) -> tuple[Executable[object] | PreparedQuery[object] | None, str | None]:
     cur = stmt
-    tag: str | None = cur.op_tag if isinstance(cur, _HasOpTag) else None
+    tag: str | None = cur.op_tag if isinstance(cur, Executable) else None
     while True:
-        if tag is None and isinstance(cur, _HasOpTag):
+        if tag is None and isinstance(cur, Executable):
             tag = cur.op_tag
         nxt = _unwrap_step(cur)
         if nxt is cur:
@@ -102,7 +102,7 @@ def _unwrap_stmt_for_context(stmt: object) -> tuple[object, str | None]:
 
 
 def extract_query_error_context(
-    stmt: object,
+    stmt: Executable[object] | PreparedQuery[object] | None,
     *,
     shape_hash: int | None = None,
 ) -> QueryErrorContext:

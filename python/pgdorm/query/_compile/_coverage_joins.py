@@ -8,11 +8,13 @@ from pgdorm.query._ast import (
     AsofJoinSpec,
     Cte,
     CteRef,
+    FromSource,
     FuncSource,
     JoinSpec,
     KnnJoinSpec,
     RecursiveCte,
     Select,
+    SelectSource,
     UnnestSource,
     WriteCte,
     is_concrete_table,
@@ -60,7 +62,7 @@ class ProbeCtePart:
     branch_indices: list[int]
 
 
-def render_from_source(writer: SqlWriter, source: object) -> str:
+def render_from_source(writer: SqlWriter, source: SelectSource) -> str:
     if is_concrete_table(source):
         return writer.format_table_ref(source)
     if isinstance(source, UnnestSource):
@@ -118,7 +120,7 @@ def _join_on_node(j: JoinSpec) -> ExprNode | None:
     return parts[0] if len(parts) == 1 else BoolCombineNode(op="AND", items=tuple(parts))
 
 
-def _non_null_marker_col(target: object, ctx: NullContext) -> str | None:
+def _non_null_marker_col(target: FromSource, ctx: NullContext) -> str | None:
     if isinstance(target, (Cte, WriteCte, RecursiveCte, CteRef)) or not is_concrete_table(target):
         return None
     alias = source_alias_name(target)

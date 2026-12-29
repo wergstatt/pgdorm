@@ -398,7 +398,7 @@ class ReadPool:
     def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
         return compile_for_pool(stmt, self._search_path)
 
-    def _compile(self, stmt: object) -> CompiledQuery:
+    def _compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
         return compile_for_pool(stmt, self._search_path)
 
     def as_role(
@@ -487,8 +487,8 @@ class ReadPool:
     async def get[T: Table, V](self, target: BoundCol[T, V], pk_value: V) -> T | None: ...
 
     async def get(self, target: object, pk_value: object) -> object:
-        tbl, _, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
-        res = await run_pool_query(self._engine, tbl, compiled, read_only=self._read_only_pool)
+        tbl, stmt, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
+        res = await run_pool_query(self._engine, stmt, compiled, read_only=self._read_only_pool)
         rows = hydrate_rows(res.rows, res.columns, target=tbl)
         return check_one_or_none(rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
 

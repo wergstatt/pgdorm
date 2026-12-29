@@ -270,14 +270,7 @@ async def test_compile_wire_and_connection_and_extensions_edge_cases() -> None:
             [pg.Extension("citext", schema="public")], [pg.Extension("citext", schema="ext")]
         )
 
-    class _Wrap:
-        def __init__(self, inner: object) -> None:
-            self.stmt = inner
-
-    w_chain: object = object()
-    for _ in range(7):
-        w_chain = _Wrap(w_chain)
-    ctx = _exec_hlp.extract_query_error_context(w_chain)
+    ctx = _exec_hlp.extract_query_error_context(pg.select_expr(pg.lit(1)))
     assert (ctx.table, ctx.tag) == (None, None)
     assert _exec_hlp._format_lookup_msg("1 row", 0, ctx) == "Expected 1 row, got 0"
 

@@ -287,7 +287,7 @@ async def test_read_and_write_executor_edge_cases() -> None:
     )
     assert len(_exec_we._collect_and_terms([nested_and])) == 2
     assert "code" in _exec_we._single_unique_col_names(Dormitory)
-    assert _exec_we._is_single_pk_predicate(object(), None) is False
+    assert _exec_we._is_single_pk_predicate(pg.select(Dormitory), None) is False
     upd_pk = pg.update(Dormitory).set(name="A").where(Dormitory.dormitory_id == 1)
     assert _exec_we._is_multi_row_capable_dml(upd_pk) is False
     assert (

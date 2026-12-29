@@ -1,10 +1,9 @@
 """`WITH`, `CTE`, `RecursiveCte`, and `SetOp` SQL AST branch coverage probe emitters."""
 
-from collections.abc import Callable
-
 from pgdorm.enums import SetOpKind, SqlBranchKind
 from pgdorm.query._ast import (
     Cte,
+    Executable,
     RecursiveCte,
     Select,
     SetOp,
@@ -27,7 +26,7 @@ from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
 def _emit_query_probes(
-    query: object,
+    query: Executable[object],
     state: ProbeBuilderState,
     writer: SqlWriter,
     ctx: NullContext,
@@ -272,11 +271,11 @@ def emit_recursive_cte_probes(
 
 
 def emit_with_and_body_probes(
-    stmt: object,
+    stmt: Executable[object],
     state: ProbeBuilderState,
     writer: SqlWriter,
     ctx: NullContext,
-    render_subq: Callable[[SqlWriter, object, bool], str],
+    render_subq: SubqRenderer,
 ) -> tuple[str | None, list[ProbeCtePart]]:
     """Collect user CTEs, update CTE nullability/shadowing, and emit all probe CTE parts."""
     explicit_ctes: list[Cte | RecursiveCte] = []

@@ -6,7 +6,7 @@ from typing import cast, overload
 
 from pgdorm.enums import JsonMode
 from pgdorm.model import MultipleResultsError, NoResultError
-from pgdorm.query import CompiledQuery, Executable
+from pgdorm.query import CompiledQuery, Executable, PreparedQuery
 from pgdorm.query._internal import compile_statement, hydration_target
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
@@ -46,7 +46,9 @@ from pgdorm.runtime._primitives import (
 )
 
 
-def compile_for_pool(stmt: object, search_path: str | None) -> CompiledQuery:
+def compile_for_pool(
+    stmt: Executable[object] | PreparedQuery[object], search_path: str | None
+) -> CompiledQuery:
     return compile_statement(stmt, search_path=search_path)
 
 
@@ -55,7 +57,7 @@ def check_one[T](
     *,
     op_tag: str | None = None,
     shape_hash: int | None = None,
-    stmt: object = None,
+    stmt: Executable[object] | PreparedQuery[object] | None = None,
     error: MissingErrorArg = None,
 ) -> T:
     ctx = (
@@ -73,7 +75,7 @@ def check_one_or_none[T](
     *,
     op_tag: str | None = None,
     shape_hash: int | None = None,
-    stmt: object = None,
+    stmt: Executable[object] | PreparedQuery[object] | None = None,
 ) -> T | None:
     ctx = (
         extract_query_error_context(stmt, shape_hash=shape_hash)
@@ -102,16 +104,17 @@ def hydrate_result[T](res: WireStmtResult, stmt: Executable[T]) -> list[T]:
     return hydrate_rows_typed(res.rows, res.columns, target=target)
 
 
-def _row_factory_for_stmt(stmt: object, *, client_json: bool = False) -> RowFactoryBuilder | None:
+def _row_factory_for_stmt(
+    stmt: Executable[object], *, client_json: bool = False
+) -> RowFactoryBuilder | None:
     if client_json:
         return None
-    target = stmt if isinstance(stmt, type) else hydration_target(stmt)
-    return table_row_factory_for_target(target)
+    return table_row_factory_for_target(hydration_target(stmt))
 
 
 async def run_pool_query(
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object],
     compiled: CompiledQuery,
     *,
     read_only: bool = False,
@@ -157,7 +160,7 @@ async def run_pool_query(
 
 async def _run_server_json(
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object],
     compiled: CompiledQuery,
     *,
     single: bool,
@@ -211,7 +214,7 @@ def _check_single_raw_rows(count: int, *, allow_none: bool, compiled: CompiledQu
 
 async def run_pool_json(
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object],
     compiled: CompiledQuery,
     *,
     mode: JsonMode = JsonMode.SERVER,

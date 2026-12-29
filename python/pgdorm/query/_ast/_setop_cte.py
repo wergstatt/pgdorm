@@ -33,6 +33,7 @@ from pgdorm.query._ast._sources import (
     WriteCte,
     _SeqScanMixin,
     _T_co,
+    as_select_like,
     is_concrete_table,
     retype_replace,
     unwrap_table_cls,
@@ -48,12 +49,12 @@ from pgdorm.query._clauses import (
 )
 
 
-def _col_map_for_into(query: object) -> dict[str, ColBase | None]:
-    if isinstance(query, SelectLike):
-        if query.explicit_columns:
-            return explicit_col_map(query.explicit_columns)
-        if query.source is not None and is_concrete_table(query.source):
-            return dict(unwrap_table_cls(query.source).__pg_meta__.columns)
+def _col_map_for_into(query: Executable[object]) -> dict[str, ColBase | None]:
+    if (sel := as_select_like(query)) is not None:
+        if sel.explicit_columns:
+            return explicit_col_map(sel.explicit_columns)
+        if sel.source is not None and is_concrete_table(sel.source):
+            return dict(unwrap_table_cls(sel.source).__pg_meta__.columns)
         return {}
     if isinstance(query, SetOp):
         return _col_map_for_into(query.left)
@@ -62,13 +63,13 @@ def _col_map_for_into(query: object) -> dict[str, ColBase | None]:
     return {}
 
 
-def infer_projected_types(query: object) -> tuple[str, ...]:
+def infer_projected_types(query: Executable[object]) -> tuple[str, ...]:
     """Return ordered PG type strings for a query's projection (allows duplicate col names)."""
     return tuple(pg_t for _, pg_t in _raw_projected_pairs(query))
 
 
 def infer_projected_cols(
-    query: object, *, explicit_names: Sequence[str] = ()
+    query: Executable[object], *, explicit_names: Sequence[str] = ()
 ) -> frozendict[str, str]:
     """Infer `{col_name: pg_type}` for a CTE or LATERAL query body."""
     raw = _raw_projected_pairs(query)
@@ -93,7 +94,7 @@ def infer_projected_cols(
     return frozendict(out)
 
 
-def _raw_projected_pairs(query: object) -> list[tuple[str | None, str]]:
+def _raw_projected_pairs(query: Executable[object]) -> list[tuple[str | None, str]]:
     if isinstance(query, SelectLike):
         return _select_projected_pairs(query)
     if isinstance(query, SetOp):

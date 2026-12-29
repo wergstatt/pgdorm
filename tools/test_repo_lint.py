@@ -249,16 +249,24 @@ def test_public_object_collector_and_repo_caps(tmp_path: Path) -> None:
         "function_cognitive = 15\n"
         "typing_casts = 12\n"
         "ty_ignores = 0\n"
-        "typing_public_objects = 2\n",
+        "typing_public_objects = 2\n"
+        "typing_ast_objects = 1\n",
         encoding="utf-8",
     )
-    (pkg / "_ign.py").write_text("x: int = 1  # ty: ignore[invalid-assignment]\n", encoding="utf-8")
+    (pkg / "_ign.py").write_text(
+        "def bad(stmt: object, query: object) -> None:\n"
+        "    x: int = 1  # ty: ignore[invalid-assignment]\n"
+        "    _ = (stmt, query, x)\n",
+        encoding="utf-8",
+    )
     report = lint_repo_report(root=tmp_path, dirs=("python",))
     assert report.ty_ignore_count == 1
     assert report.public_object_count == 4
+    assert report.ast_object_param_count == 2
     assert report.errors_for("ty-ignores-cap")
     assert report.errors_for("typing-boundary-ty-ignore")
     assert report.errors_for("typing-public-objects-cap")
+    assert report.errors_for("typing-ast-objects-cap")
 
 
 def _run_getattr_check(

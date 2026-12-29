@@ -29,6 +29,7 @@ from pgdorm.model import (
 from pgdorm.query import (
     CompiledQuery,
     Delete,
+    Executable,
     Insert,
     InsertMany,
     PreparedQuery,
@@ -193,7 +194,7 @@ def prepare_get_query(
     value: object,
     *,
     search_path: str | None,
-) -> tuple[type[Table], str, CompiledQuery]:
+) -> tuple[type[Table], Executable[object], CompiledQuery]:
     if value is None:
         raise QueryBuildError("get() cannot look up NULL")
     if isinstance(target, ColBase):
@@ -208,10 +209,10 @@ def prepare_get_query(
         prep = cached[2]
     else:
         tbl = _require_concrete_table(target, "get")
-        col, _, prep = get_pk_template(tbl, search_path)
-        col_name = col.name
-    compiled = compile_statement(prep.bind(k=value), search_path=search_path)
-    return tbl, col_name, compiled
+        _, _, prep = get_pk_template(tbl, search_path)
+    bound = prep.bind(k=value)
+    compiled = compile_statement(bound, search_path=search_path)
+    return tbl, bound, compiled
 
 
 def prepare_exists_query(
@@ -220,7 +221,7 @@ def prepare_exists_query(
     *,
     has_value: bool,
     search_path: str | None,
-) -> tuple[object, CompiledQuery]:
+) -> tuple[Executable[object], CompiledQuery]:
     if isinstance(target, Select):
         if has_value:
             raise QueryBuildError("exists(select(...)) does not accept a second argument")

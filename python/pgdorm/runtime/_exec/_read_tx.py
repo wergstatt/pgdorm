@@ -226,14 +226,14 @@ class ReadTransaction:
         results = await self._exec_raw(batch)
         return results[offset:]
 
-    def _compile(self, stmt: object) -> CompiledQuery:
+    def _compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
         return compile_statement(stmt, search_path=self._search_path)
 
     async def _execute_compiled(
         self,
         compiled: CompiledQuery,
         *,
-        stmt: object = None,
+        stmt: Executable[object] | None = None,
         wire_compiled: CompiledQuery | None = None,
         client_json: bool = False,
     ) -> WireStmtResult:
@@ -271,10 +271,8 @@ class ReadTransaction:
         raw_json = wire_compiled is not None
         rf = (
             None
-            if (raw_json or client_json)
-            else table_row_factory_for_target(
-                stmt if isinstance(stmt, type) else hydration_target(stmt)
-            )
+            if (raw_json or client_json or stmt is None)
+            else table_row_factory_for_target(hydration_target(stmt))
         )
         wire = compiled_to_wire(
             exec_q,
@@ -342,8 +340,8 @@ class ReadTransaction:
         return unpack_scalar_list(await self.all(q))
 
     async def _get_impl(self, target: object, pk_value: object) -> object:
-        tbl, _, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
-        res = await self._execute_compiled(compiled, stmt=tbl)
+        tbl, stmt, compiled = prepare_get_query(target, pk_value, search_path=self._search_path)
+        res = await self._execute_compiled(compiled, stmt=stmt)
         rows = hydrate_rows(res.rows, res.columns, target=tbl)
         return check_one_or_none(rows, op_tag=compiled.op_tag, shape_hash=compiled.shape_hash)
 

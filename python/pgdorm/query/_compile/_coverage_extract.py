@@ -7,6 +7,7 @@ from typing import Protocol, runtime_checkable
 from pgdorm.query._ast import (
     Cte,
     Delete,
+    Executable,
     Insert,
     InsertFromSelect,
     InsertMany,
@@ -44,7 +45,7 @@ from pgdorm.query._compile._writer import SqlWriter
 
 class _CompiledLike(Protocol):
     @property
-    def stmt_ast(self) -> object | None: ...
+    def stmt_ast(self) -> Executable[object] | None: ...
     @property
     def params(self) -> tuple[object, ...]: ...
     @property
@@ -145,7 +146,7 @@ def _assemble_probe_sql(
     return f"{header}\nSELECT {concat_expr}\nFROM {from_names}"
 
 
-def _render_subquery_cb(writer: SqlWriter, query: object, exists_mode: bool) -> str:
+def _render_subquery_cb(writer: SqlWriter, query: Executable[object], exists_mode: bool) -> str:
     if isinstance(query, Select):
         return compile_select_body(writer, query, exists_mode=exists_mode)
     if isinstance(query, SetOp):
@@ -156,7 +157,9 @@ def _render_subquery_cb(writer: SqlWriter, query: object, exists_mode: bool) -> 
     raise TypeError(f"Unsupported read subquery AST: {type(query).__name__}")
 
 
-def _unwrap_stmt_and_returning(stmt: object) -> tuple[object, tuple[object, ...]]:
+def _unwrap_stmt_and_returning(
+    stmt: Executable[object] | PreparedQuery[object],
+) -> tuple[Executable[object], tuple[object, ...]]:
     if isinstance(stmt, BoundQuery):
         return _unwrap_stmt_and_returning(stmt.prepared._stmt)
     if isinstance(stmt, PreparedQuery):
@@ -172,12 +175,12 @@ def _unwrap_stmt_and_returning(stmt: object) -> tuple[object, tuple[object, ...]
 
 
 def _prepare_dml_ctes(
-    dml_stmt: object,
+    dml_stmt: Executable[object],
     state: ProbeBuilderState,
     writer: SqlWriter,
     ctx: NullContext,
     parts: list[ProbeCtePart],
-) -> tuple[object, str | None, NullContext]:
+) -> tuple[Executable[object], str | None, NullContext]:
     explicit_ctes: list[Cte | RecursiveCte] = []
     body = dml_stmt
     if isinstance(dml_stmt, (WithQuery, WriteWithQuery)):
@@ -205,7 +208,7 @@ def _prepare_dml_ctes(
 
 
 def _compile_dml_probe(
-    inner_stmt: object,
+    inner_stmt: Executable[object],
     ret_items: tuple[object, ...],
     state: ProbeBuilderState,
     writer: SqlWriter,
@@ -272,6 +275,7 @@ def _compile_probe_for_stmt(
         shortcut_dml=shortcut_dml,
     )
 
+    assert stmt is not None
     inner_stmt, ret_items = _unwrap_stmt_and_returning(stmt)
     is_read = isinstance(inner_stmt, (Select, SetOp)) or (
         isinstance(inner_stmt, WithQuery) and isinstance(inner_stmt.query, (Select, SetOp))

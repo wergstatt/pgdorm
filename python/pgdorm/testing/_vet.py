@@ -58,19 +58,13 @@ class VetReport:
 
 
 @runtime_checkable
-class _HasOpTag(Protocol):
-    op_tag: object
-
-
-@runtime_checkable
 class _HasAllowSeqScan(Protocol):
     allow_seq_scan_reason: object
 
 
-def _extract_stmt_meta(stmt: object) -> tuple[str | None, bool]:
-    op_tag: object = stmt.op_tag if isinstance(stmt, _HasOpTag) else None
+def _extract_stmt_meta(stmt: Executable[object]) -> tuple[str | None, bool]:
     allow_seq = isinstance(stmt, _HasAllowSeqScan) and bool(stmt.allow_seq_scan_reason)
-    return (op_tag if isinstance(op_tag, str) else None), allow_seq
+    return stmt.op_tag, allow_seq
 
 
 @overload

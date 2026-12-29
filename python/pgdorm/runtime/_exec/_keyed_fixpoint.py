@@ -6,7 +6,15 @@ from typing import Protocol
 
 from pgdorm.enums import OnCommit, PoolMode
 from pgdorm.model import QueryBuildError, Table, TableInfo
-from pgdorm.query import CompiledQuery, KeyedSeed, KeyedStepInput, count, select
+from pgdorm.query import (
+    CompiledQuery,
+    Executable,
+    KeyedSeed,
+    KeyedStepInput,
+    PreparedQuery,
+    count,
+    select,
+)
 from pgdorm.query._internal import KeyedFixpointPlan, build_keyed_fixpoint_plan
 from pgdorm.runtime._exec._compile_wire import compiled_to_wire, ddl_to_wire
 from pgdorm.runtime._exec._ddl_ops import ensure_temp_table_initialized
@@ -38,14 +46,14 @@ class _FixpointTx(Protocol):
 
     def _build_begin_prefix(self) -> list[WireStmt]: ...
 
-    def _compile(self, stmt: object) -> CompiledQuery: ...
+    def _compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery: ...
 
     def _ensure_begun_and_exec(self, stmts: list[WireStmt]) -> Awaitable[list[WireStmtResult]]: ...
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _KeyedOp:
-    stmt: object
+    stmt: Executable[object] | None
     compiled: CompiledQuery | None
     wire: WireStmt
 

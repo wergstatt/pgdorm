@@ -8,7 +8,7 @@ from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import Table, TableAlias, TableInfo, TypeTable, TypeTableAlias
-from pgdorm.query import BoundQuery, PreparedQuery, Select, WithQuery, WriteWithQuery
+from pgdorm.query import BoundQuery, Executable, PreparedQuery, Select, WithQuery, WriteWithQuery
 from pgdorm.query._internal import (
     PreparedProbe,
     extract_coverage_cols,
@@ -89,7 +89,7 @@ def _match_schema_targets(
     return tuple(matched)
 
 
-def _extract_def_callsite(stmt: object) -> SqlCallsite | None:
+def _extract_def_callsite(stmt: Executable[object] | None) -> SqlCallsite | None:
     raw = stmt._cov_def_callsite if isinstance(stmt, _HasDefCallsite) else None
     if not isinstance(raw, tuple) or len(raw) != 3:
         return None
@@ -102,7 +102,7 @@ def _extract_def_callsite(stmt: object) -> SqlCallsite | None:
     return None
 
 
-def _extract_param_names(stmt: object) -> tuple[str, ...] | None:
+def _extract_param_names(stmt: Executable[object] | None) -> tuple[str, ...] | None:
     names = stmt.param_names if isinstance(stmt, _HasParamNames) else None
     if isinstance(names, (tuple, list)):
         return tuple(str(x) for x in names)
@@ -134,8 +134,8 @@ def _is_shortcut_dml_call() -> bool:
     return False
 
 
-def _select_tables_of(stmt: object) -> list[type[object]]:
-    cur: object = stmt
+def _select_tables_of(stmt: Executable[object] | PreparedQuery[object]) -> list[type[object]]:
+    cur: Executable[object] | PreparedQuery[object] = stmt
     if isinstance(cur, BoundQuery):
         cur = cur.prepared._stmt
     elif isinstance(cur, PreparedQuery):
@@ -155,7 +155,7 @@ def _select_tables_of(stmt: object) -> list[type[object]]:
 
 
 def _build_schema_spec(
-    stmt: object,
+    stmt: Executable[object] | None,
     extra_tables: Sequence[type[Table | TypeTable]],
     safe_functions: Sequence[tuple[str, str]],
     *,
@@ -186,7 +186,7 @@ def _build_schema_spec(
 
 
 def _resolve_primary_table(
-    stmt: object, extra_tables: Sequence[type[Table | TypeTable]]
+    stmt: Executable[object] | None, extra_tables: Sequence[type[Table | TypeTable]]
 ) -> type[object] | None:
     if stmt is None:
         return extra_tables[0] if extra_tables else None
@@ -215,7 +215,7 @@ def _split_probe_targets(
 
 
 def prepare_query_probe[C: _CompiledProbeTarget](
-    stmt: object,
+    stmt: Executable[object] | None,
     compiled: C,
     *,
     extra_tables: Sequence[type[Table | TypeTable]] = (),

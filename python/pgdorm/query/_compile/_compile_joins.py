@@ -1,6 +1,6 @@
 """Join, LATERAL, and semi/anti/every SQL compilation helpers plus sugar provenance tags."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from pgdorm.enums import JoinKind, LateralJoinKind
@@ -36,7 +36,7 @@ from pgdorm.query._ast import (
 from pgdorm.query._clauses import child_expr_nodes
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import format_unnest_with_ordinality
-from pgdorm.query._compile._writer import SqlWriter, indent_sql
+from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, indent_sql
 
 _JOIN_KW: dict[JoinKind, str] = {
     JoinKind.INNER: "JOIN",
@@ -241,7 +241,7 @@ def _finish_non_table_join(writer: SqlWriter, kw: str, target_sql: str, j: JoinS
 def render_lateral_clause(
     writer: SqlWriter,
     lat: LateralJoinSpec,
-    render_subquery: Callable[[SqlWriter, object, bool], str],
+    render_subquery: StmtRenderer,
 ) -> str:
     """Render `LEFT|INNER|CROSS JOIN LATERAL (...) AS alias [ON ...]`."""
     if not isinstance(lat.source.query, ReadQuery):

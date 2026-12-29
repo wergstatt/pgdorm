@@ -1,7 +1,6 @@
 """Core AST-to-`CompiledQuery` compiler and hydration-target resolver (below `_prepare.py`)."""
 
 from collections.abc import Callable
-from typing import Protocol, runtime_checkable
 
 from pgdorm.model import (
     AliasedExpr,
@@ -16,6 +15,7 @@ from pgdorm.model import (
 from pgdorm.query._ast import (
     Cte,
     Delete,
+    Executable,
     FuncSelect,
     Insert,
     InsertFromSelect,
@@ -164,7 +164,7 @@ _STMT_RENDERERS: dict[type[object], Callable[..., str]] = {
 }
 
 
-def render_stmt_recursive(writer: SqlWriter, stmt: object, exists_mode: bool) -> str:
+def render_stmt_recursive(writer: SqlWriter, stmt: Executable[object], exists_mode: bool) -> str:
     """Recursively render any AST statement node into canonical PostgreSQL SQL."""
     fn = _STMT_RENDERERS.get(type(stmt))
     if fn is not None:
@@ -173,8 +173,8 @@ def render_stmt_recursive(writer: SqlWriter, stmt: object, exists_mode: bool) ->
 
 
 def _collect_all_ctes(
-    stmt: object,
-) -> tuple[list[Cte | WriteCte | RecursiveCte], object]:
+    stmt: Executable[object],
+) -> tuple[list[Cte | WriteCte | RecursiveCte], Executable[object]]:
     explicit_ctes: list[Cte | WriteCte | RecursiveCte] = []
     bound_names: set[str] = set()
     seen_by_name: dict[str, Cte | WriteCte | RecursiveCte] = {}
@@ -212,7 +212,7 @@ def _is_text_result_type(pg_type: str) -> bool:
     )
 
 
-def _compute_result_formats(stmt: object) -> list[int]:
+def _compute_result_formats(stmt: Executable[object]) -> list[int]:
     if isinstance(stmt, (WithQuery, WriteWithQuery)):
         return _compute_result_formats(stmt.query)
     if isinstance(stmt, SetOp):
@@ -243,27 +243,13 @@ def _sanitize_op_tag(tag: str) -> str:
     return clean.strip()
 
 
-@runtime_checkable
-class _StmtMetaProto(Protocol):
-    @property
-    def op_tag(self) -> str | None: ...
-    @property
-    def timeout_ms(self) -> int | None: ...
-
-
-@runtime_checkable
-class _HasUnprobeableAck(Protocol):
-    @property
-    def unprobeable_ack_reason(self) -> str | None: ...
-
-
 def _col_owner_table_name(col: ColBase) -> str:
     meta = TableInfo.try_of(col.owner)
     return meta.table if meta is not None and meta.table else "col"
 
 
 def compile_ast_statement(
-    stmt: object,
+    stmt: Executable[object],
     *,
     search_path: str | None = None,
     is_template: bool = False,
@@ -283,10 +269,9 @@ def compile_ast_statement(
         sql = _merge_with_clauses(cte_sql, body_sql)
     else:
         sql = render_stmt_recursive(writer, main_stmt, False)
-    raw_tag = stmt.op_tag if isinstance(stmt, _StmtMetaProto) else None
-    op_tag = _sanitize_op_tag(raw_tag) if raw_tag is not None else None
-    timeout_ms = stmt.timeout_ms if isinstance(stmt, _StmtMetaProto) else None
-    unprobeable_ack = stmt.unprobeable_ack_reason if isinstance(stmt, _HasUnprobeableAck) else None
+    op_tag = _sanitize_op_tag(stmt.op_tag) if stmt.op_tag is not None else None
+    timeout_ms = stmt.timeout_ms
+    unprobeable_ack = stmt.unprobeable_ack_reason
     if op_tag is not None:
         sql = f"{sql}\n/* op:{op_tag} */"
     param_types = tuple(writer.param_types)
@@ -316,7 +301,7 @@ def compile_ast_statement(
     )
 
 
-def target_table_of(stmt: object) -> type[Table] | None:
+def target_table_of(stmt: Executable[object]) -> type[Table] | None:
     """Return the target `Table` class of a DML statement."""
     if isinstance(stmt, Returning):
         return target_table_of(stmt.stmt)
@@ -387,7 +372,7 @@ _HYDRATION_HANDLERS: dict[type[object], Callable[..., object | None]] = {
 }
 
 
-def ast_hydration_target(stmt: object) -> object | None:
+def ast_hydration_target(stmt: Executable[object]) -> object | None:
     """Resolve runtime hydration target for a concrete AST statement."""
     if (
         isinstance(stmt, (Select, SetOp, WithQuery, WriteWithQuery, Returning))

@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from pgdorm.enums import PoolMode
-from pgdorm.query import CompiledQuery
+from pgdorm.query import CompiledQuery, Executable
 from pgdorm.query._internal import PreparedProbe
 from pgdorm.runtime._exec._compile_wire import (
     build_begin_sql,
@@ -138,7 +138,7 @@ async def _rollback_probe_savepoint(conn: PgConnection) -> None:
 async def run_probed_on_conn(
     conn: PgConnection,
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object] | None,
     compiled: CompiledQuery,
     *,
     read_only: bool = False,
@@ -161,7 +161,7 @@ async def run_probed_on_conn(
 async def run_probed_in_tx(
     conn: PgConnection,
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object] | None,
     compiled: CompiledQuery,
     *,
     local_settings: Sequence[tuple[str, str]] = (),
@@ -183,7 +183,7 @@ async def run_probed_in_tx(
 async def run_probed_silent(
     conn: PgConnection,
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object] | None,
     compiled: CompiledQuery,
 ) -> WireStmtResult:
     """Execute a silent `after_connect` query under active SQL coverage."""
@@ -194,7 +194,7 @@ async def run_probed_silent(
 async def _run_probed_impl(
     conn: PgConnection,
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object] | None,
     compiled: CompiledQuery,
     ctx: _ProbeContext,
     *,

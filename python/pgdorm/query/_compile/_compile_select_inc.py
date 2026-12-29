@@ -2,17 +2,21 @@
 
 from collections.abc import Callable
 from dataclasses import replace
+from typing import assert_never
 
 from pgdorm.model import AliasedExpr, ColBase, ColNode, ExprBase, ExprNode, OrderSpec, TableInfo
 from pgdorm.query._ast import (
     Cte,
     CteRef,
+    FromSource,
     FuncSource,
     IncludeSpec,
     LateralSource,
     RecursiveCte,
     Select,
+    UnnestSource,
     WriteCte,
+    is_concrete_table,
     source_alias_name,
     unwrap_table_cls,
 )
@@ -59,17 +63,18 @@ def _find_mapped_order_col(
     return None
 
 
-def _find_source_by_alias(sel: Select[object], alias: str) -> object:
+def _find_source_by_alias(sel: Select[object], alias: str) -> FromSource:
     if sel.source is not None and source_alias_name(sel.source) == alias:
         return sel.source
     for j in sel.joins:
         if source_alias_name(j.target) == alias:
             return j.target
+    assert sel.source is not None
     return sel.source
 
 
-def _outer_source_aliases(sel: Select[object]) -> dict[str, object]:
-    out: dict[str, object] = {}
+def _outer_source_aliases(sel: Select[object]) -> dict[str, FromSource]:
+    out: dict[str, FromSource] = {}
     if sel.source is not None:
         out[source_alias_name(sel.source)] = sel.source
     for j in sel.joins:
@@ -77,16 +82,14 @@ def _outer_source_aliases(sel: Select[object]) -> dict[str, object]:
     return out
 
 
-def _resolve_source_col(src: object, col_name: str) -> object:
-    meta = TableInfo.try_of(src)
-    if meta is not None:
-        return meta.columns[col_name]
-    if isinstance(src, (Cte, WriteCte, RecursiveCte, CteRef, LateralSource, FuncSource)):
+def _resolve_source_col(src: FromSource, col_name: str) -> object:
+    if is_concrete_table(src):
+        return unwrap_table_cls(src).__pg_meta__.columns[col_name]
+    if isinstance(
+        src, (Cte, WriteCte, RecursiveCte, CteRef, UnnestSource, LateralSource, FuncSource)
+    ):
         return src.col(col_name)
-    # coverage-boundary: include outer sources are validated AST nodes
-    raise TypeError(  # pragma: no cover
-        f"Unsupported include outer source {type(src).__name__} for column {col_name!r}"
-    )
+    assert_never(src)
 
 
 def _collect_on_expr_col_refs(node: ExprNode, out: list[tuple[str, str]]) -> None:
@@ -99,7 +102,7 @@ def _collect_on_expr_col_refs(node: ExprNode, out: list[tuple[str, str]]) -> Non
 
 def _append_on_expr_cols(
     inc: IncludeSpec,
-    outer_sources: dict[str, object],
+    outer_sources: dict[str, FromSource],
     base_projs: list[tuple[object, str]],
     base_col_map: dict[tuple[str, str], str],
 ) -> None:

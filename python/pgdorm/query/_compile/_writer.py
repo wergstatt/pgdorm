@@ -57,8 +57,11 @@ from pgdorm.model import (
     WindowFrame,
     WindowNode,
 )
+from pgdorm.query._ast import Executable
 from pgdorm.query._clauses import qual_ident, quote_ident, quote_sql_str, raise_value_error
 from pgdorm.query._compile._bind import coerce_bind_value
+
+type StmtRenderer = Callable[[SqlWriter, Executable[object], bool], str]
 
 FRAME_BOUND_SQL: dict[FrameBoundKind, str] = {
     FrameBoundKind.UNBOUNDED_PRECEDING: "UNBOUNDED PRECEDING",
@@ -222,7 +225,7 @@ class SqlWriter:
         is_template: bool = False,
         bound_values: Mapping[str, object] | None = None,
         alias_remap: Mapping[str, str] | None = None,
-        subquery_renderer: Callable[[SqlWriter, object, bool], str] | None = None,
+        subquery_renderer: StmtRenderer | None = None,
         inline_literals: bool = False,
         forbid_params: bool = False,
     ) -> None:
@@ -381,6 +384,7 @@ class SqlWriter:
             raise QueryBuildError(  # pragma: no cover
                 "Subquery expression requires a query compiler renderer"
             )
+        assert isinstance(payload, Executable)
         prev_qual = self.qualify_cols
         self.qualify_cols = True
         try:

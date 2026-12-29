@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Protocol
 
-from pgdorm.query import CompiledQuery
+from pgdorm.query import CompiledQuery, Executable
 from pgdorm.runtime._exec._compile_wire import make_search_path_prefix
 from pgdorm.runtime._exec._exec_helpers import rollback_if_in_tx, wrap_tx_timeout_batch
 from pgdorm.runtime._exec._probe_schema import lookup_safe_functions, record_schema_cov_after_dml
@@ -29,7 +29,7 @@ from pgdorm.runtime._sql_cov import finish_probe, prepare_query_probe
 async def run_stream_probe_before_portal(
     conn: PgConnection,
     engine: PoolEngine,
-    stmt: object,
+    stmt: Executable[object] | None,
     compiled: CompiledQuery,
     *,
     in_tx: bool,
@@ -63,7 +63,7 @@ async def run_stream_probe_before_portal(
 
 class _ProbedOpProto(Protocol):
     @property
-    def stmt(self) -> object: ...
+    def stmt(self) -> Executable[object] | None: ...
 
     @property
     def compiled(self) -> CompiledQuery | None: ...

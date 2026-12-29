@@ -1,6 +1,6 @@
 """Canonical PostgreSQL 17/18/19 `MERGE INTO` SQL compiler."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from pgdorm.model import ColBase, ExprBase, QueryBuildError, Table, TableInfo, UnsetType
 from pgdorm.query._ast import (
@@ -35,7 +35,7 @@ from pgdorm.query._compile._sql_fmt import (
     format_unnest_with_ordinality,
     render_sql_template,
 )
-from pgdorm.query._compile._writer import SqlWriter, indent_sql
+from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, indent_sql
 
 
 def merge_alias_map(mrg: Merge[object, object]) -> dict[str, str]:
@@ -61,7 +61,7 @@ def merge_alias_map(mrg: Merge[object, object]) -> dict[str, str]:
 def compile_merge_body(
     writer: SqlWriter,
     mrg: Merge[object, object],
-    render_any_stmt: Callable[[SqlWriter, object, bool], str],
+    render_any_stmt: StmtRenderer,
 ) -> str:
     """Render `MERGE INTO target AS t USING ... AS s ON ... WHEN ...`."""
     if mrg.source is None and not mrg.source_rows:
@@ -120,7 +120,7 @@ def _check_merge_by_source_safety(mrg: Merge[object, object]) -> None:
 def _render_merge_using(
     writer: SqlWriter,
     mrg: Merge[object, object],
-    render_any_stmt: Callable[[SqlWriter, object, bool], str],
+    render_any_stmt: StmtRenderer,
 ) -> tuple[str, tuple[str, ...]]:
     if mrg.source_rows:
         return render_merge_using_rows(writer, mrg)

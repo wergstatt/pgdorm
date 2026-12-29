@@ -17,7 +17,7 @@ from pgdorm.migrate._exec._partition_index import (
     execute_online_partitioned_index,
 )
 from pgdorm.migrate._plan import PlanOp, normalize_migration_ops
-from pgdorm.query import CompiledQuery
+from pgdorm.query import CompiledQuery, Executable
 from pgdorm.runtime import Pool, PostgresError, Transaction
 
 
@@ -33,7 +33,7 @@ class _AsyncCtx(Protocol):
 
 class _EnqueuePipeline(_AsyncCtx, Protocol):
     def _enqueue(
-        self, stmt: object, compiled: CompiledQuery, *, with_handle: bool = True
+        self, stmt: Executable[object] | None, compiled: CompiledQuery, *, with_handle: bool = True
     ) -> object: ...
 
 

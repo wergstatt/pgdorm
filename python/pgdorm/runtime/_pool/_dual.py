@@ -291,7 +291,7 @@ class DualPool(_DualDdlMixin, _WriteShortcutsMixin):
     def compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
         return self._tx.compile(stmt)
 
-    def _compile(self, stmt: object) -> CompiledQuery:
+    def _compile(self, stmt: Executable[object] | PreparedQuery[object]) -> CompiledQuery:
         return self._tx._compile(stmt)
 
     def read_only(self) -> ReadPool:

@@ -11,6 +11,7 @@ from archmap.paths import BENCH_DIR, BUDGET_TOML, PKG_ROOT, TOOLS_DIR, rel
 from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_public_api
 from repo_lint_rules import (
     collect_typing_aliases,
+    count_ast_object_params,
     count_coverage_pragmas,
     count_public_objects,
     count_ty_ignores,
@@ -33,6 +34,7 @@ class BudgetLimits:
     ty_ignores: int | None = None
     coverage_pragmas: int | None = None
     typing_public_objects: int | None = None
+    typing_ast_objects: int | None = None
     getattr_calls: int | None = None
     public_api_root: int = 196
     public_api_migrate: int = 165
@@ -51,6 +53,7 @@ class ScalarMetrics:
     ty_ignores: int = 0
     coverage_pragmas: int = 0
     typing_public_objects: int = 0
+    typing_ast_objects: int = 0
     getattr_calls: int = 0
 
 
@@ -257,6 +260,7 @@ def collect_scalar_limits(pkg_root: Path = PKG_ROOT) -> ScalarMetrics:
         ty_ignores=count_ty_ignores(pkg_root),
         coverage_pragmas=count_coverage_pragmas(pkg_root),
         typing_public_objects=count_public_objects(pkg_root),
+        typing_ast_objects=count_ast_object_params(pkg_root),
         getattr_calls=getattr_calls,
         public_api_root=_count_dunder_all(pkg_root / "__init__.py"),
         public_api_migrate=_count_dunder_all(pkg_root / "migrate" / "__init__.py"),
@@ -286,6 +290,7 @@ def load_budget(path: Path = BUDGET_TOML) -> Budget:
             ty_ignores=_opt_int(raw_limits, "ty_ignores"),
             coverage_pragmas=_opt_int(raw_limits, "coverage_pragmas"),
             typing_public_objects=_opt_int(raw_limits, "typing_public_objects"),
+            typing_ast_objects=_opt_int(raw_limits, "typing_ast_objects"),
             getattr_calls=_opt_int(raw_limits, "getattr_calls"),
             public_api_root=int(raw_limits.get("public_api_root", 196)),
             public_api_migrate=int(raw_limits.get("public_api_migrate", 165)),
@@ -339,6 +344,7 @@ def scalar_limit_violations(
         ("ty_ignores", live.ty_ignores, limits.ty_ignores),
         ("coverage_pragmas", live.coverage_pragmas, limits.coverage_pragmas),
         ("typing_public_objects", live.typing_public_objects, limits.typing_public_objects),
+        ("typing_ast_objects", live.typing_ast_objects, limits.typing_ast_objects),
         ("getattr_calls", live.getattr_calls, limits.getattr_calls),
         ("public_api_root", live.public_api_root, limits.public_api_root),
         ("public_api_migrate", live.public_api_migrate, limits.public_api_migrate),
@@ -431,6 +437,7 @@ def render_budget(
     public_objects = _tighten_scalar(
         live.typing_public_objects, lim.typing_public_objects, accept_new_debt
     )
+    ast_objects = _tighten_scalar(live.typing_ast_objects, lim.typing_ast_objects, accept_new_debt)
     getattr_calls = _tighten_scalar(live.getattr_calls, lim.getattr_calls, accept_new_debt)
     public_api_root = _tighten_scalar(live.public_api_root, lim.public_api_root, accept_new_debt)
     public_api_migrate = _tighten_scalar(
@@ -465,6 +472,10 @@ def render_budget(
         (
             f"typing_public_objects = {public_objects}  "
             "# Max non-exempt public-API `object` annotations in `python/pgdorm/` (ratcheted)"
+        ),
+        (
+            f"typing_ast_objects = {ast_objects}  "
+            "# Max `stmt`/`query`/`source`/`target` parameters annotated `object` (ratcheted)"
         ),
         (
             f"getattr_calls = {getattr_calls}  "

@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError
 from pydantic_core import PydanticSerializationError
 
 import pgdorm as pgd
+from pgdorm import typing as pgt
 from pgdorm.enums import IsolationLevel, OnDelete
 from tests.test_support.dorm import (
     Booking,
@@ -566,7 +567,10 @@ def test_shortcuts_validation_returning_and_versioned_ops(monkeypatch: pytest.Mo
         "__pg_resolved_uniques__",
         (*Room.__pg_resolved_uniques__, SimpleNamespace(columns=("number",), where=None)),
     )
-    assert sc.prepare_get_query(Room.number, "101", search_path=None)[:2] == (Room, "number")
+    r_tbl, r_stmt, r_comp = sc.prepare_get_query(Room.number, "101", search_path=None)
+    assert r_tbl is Room
+    assert "number" in r_comp.sql
+    assert isinstance(r_stmt, pgt.ReadBoundQuery)
     monkeypatch.setattr(SecurityDeskLog, "__pg_table__", "")
     with pytest.raises(pgd.errors.QueryBuildError, match=r"concrete pg\.Table column"):
         sc.prepare_get_query(SecurityDeskLog.shift_code, "A", search_path=None)
