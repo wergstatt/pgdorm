@@ -17,13 +17,13 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SQLDataclass | **6.0M** (1.6M + 4.4M) | 4 | 0.22 ms | 3.23 ms |
-| SQLAlchemy 2 | **6.6M** (2.0M + 4.6M) | 4 | 0.23 ms | 3.08 ms |
-| SQLModel | **6.9M** (2.2M + 4.8M) | 4 | 0.21 ms | 3.12 ms |
-| **pgdorm** | **10.9M** (7.0M + 3.9M) | 2 | 0.71 ms | 3.94 ms |
-| Iceaxe | **11.9M** (4.8M + 7.1M) | 9 | 0.31 ms | 5.28 ms |
-| Oxyde | **13.6M** (5.3M + 8.3M) | 12 | 0.27 ms | 5.64 ms |
-| Django ORM | **15.3M** (7.0M + 8.4M) | 9 | 0.21 ms | 6.06 ms |
+| SQLDataclass | **6.5M** (1.6M + 4.9M) | 4 | 0.22 ms | 2.95 ms |
+| SQLModel | **6.8M** (2.2M + 4.7M) | 4 | 0.21 ms | 3.28 ms |
+| SQLAlchemy 2 | **7.1M** (2.0M + 5.1M) | 4 | 0.21 ms | 3.54 ms |
+| **pgdorm** | **11.1M** (7.0M + 4.1M) | 2 | 0.60 ms | 3.81 ms |
+| Iceaxe | **11.4M** (4.8M + 6.6M) | 9 | 0.28 ms | 4.77 ms |
+| Oxyde | **12.5M** (5.4M + 7.1M) | 11 | 0.26 ms | 6.00 ms |
+| Django ORM | **15.2M** (7.0M + 8.3M) | 9 | 0.18 ms | 6.06 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

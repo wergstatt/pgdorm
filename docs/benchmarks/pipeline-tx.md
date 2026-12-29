@@ -11,13 +11,13 @@ Insert **1 booking + 3 child charges + commit** atomically inside a single datab
 <!-- dorm:bench pipeline_tx -->
 | ORM / Path | RTTs | Instr (Client + PG) | Server ms | Sent / Recv | ms (IQR) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| SQLDataclass | **1** | **2.9M** (998k + 1.9M) | 0.11 ms | 339 B / 56 B | 1.71 ms (IQR 0.40) |
-| SQLModel | **1** | **3.4M** (1.3M + 2.1M) | 0.10 ms | 339 B / 56 B | 2.08 ms (IQR 0.22) |
-| SQLAlchemy 2 | **1** | **3.7M** (1.4M + 2.2M) | 0.10 ms | 339 B / 56 B | 1.99 ms (IQR 0.46) |
-| **pgdorm** | **1** | **7.2M** (4.7M + 2.4M) | 0.40 ms | 442 B / 1.1 KiB | 2.91 ms (IQR 1.14) |
-| Iceaxe | **4** | **5.3M** (2.1M + 3.3M) | 0.10 ms | 479 B / 207 B | 2.70 ms (IQR 0.37) |
-| Django ORM | **4** | **6.3M** (2.4M + 4.0M) | 0.06 ms | 729 B / 240 B | 2.85 ms (IQR 0.44) |
-| Oxyde | **6** | **6.4M** (2.3M + 4.1M) | 0.10 ms | 545 B / 429 B | 3.01 ms (IQR 0.71) |
+| SQLDataclass | **1** | **3.0M** (1.0M + 2.0M) | 0.12 ms | 339 B / 56 B | 1.53 ms (IQR 0.21) |
+| SQLModel | **1** | **3.4M** (1.3M + 2.1M) | 0.10 ms | 339 B / 56 B | 2.00 ms (IQR 0.11) |
+| SQLAlchemy 2 | **1** | **3.5M** (1.4M + 2.1M) | 0.12 ms | 339 B / 56 B | 2.18 ms (IQR 0.44) |
+| **pgdorm** | **1** | **7.2M** (4.7M + 2.4M) | 0.34 ms | 442 B / 1.1 KiB | 2.77 ms (IQR 0.65) |
+| Iceaxe | **4** | **5.3M** (2.1M + 3.3M) | 0.12 ms | 479 B / 207 B | 2.60 ms (IQR 14.03) |
+| Django ORM | **4** | **6.2M** (2.4M + 3.9M) | 0.05 ms | 729 B / 240 B | 2.99 ms (IQR 1.08) |
+| Oxyde | **6** | **6.3M** (2.3M + 4.0M) | 0.09 ms | 545 B / 429 B | 2.73 ms (IQR 0.16) |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

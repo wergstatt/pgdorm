@@ -11,13 +11,13 @@ Synchronize a **2,000-row partner feed** (1,000 rate updates + 1,000 new SKUs) a
 <!-- dorm:bench staging_merge -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SQLDataclass | **1** | **223.3M** (85.9M + 137.3M) | 1.16 MiB | 9.73 ms | 129.0 KiB / 107.4 KiB | 17.62 ms |
-| SQLModel | **1** | **223.5M** (86.1M + 137.4M) | 1.17 MiB | 9.68 ms | 129.0 KiB / 107.4 KiB | 17.71 ms |
-| SQLAlchemy 2 | **1** | **225.6M** (86.1M + 139.5M) | 1.17 MiB | 9.69 ms | 129.0 KiB / 107.4 KiB | 17.43 ms |
-| **pgdorm** | **1** | **248.0M** (81.7M + 166.3M) | 916.7 KiB | 13.25 ms | 127.5 KiB / 107.7 KiB | 21.25 ms |
-| Oxyde | **6** | **567.8M** (297.7M + 270.1M) | 3.07 MiB | 20.74 ms | 187.6 KiB / 91.8 KiB | 51.36 ms |
-| Iceaxe | **5** | **846.0M** (613.7M + 232.4M) | 2.56 MiB | 16.88 ms | 255.9 KiB / 130.8 KiB | 71.88 ms |
-| Django ORM | **6** | **2.92B** (2.61B + 315.8M) | 8.14 MiB | 22.91 ms | 378.1 KiB / 54.7 KiB | 231.5 ms |
+| SQLDataclass | **1** | **222.9M** (86.1M + 136.8M) | 1.16 MiB | 9.80 ms | 129.0 KiB / 107.4 KiB | 18.27 ms |
+| SQLModel | **1** | **223.7M** (86.1M + 137.5M) | 1.16 MiB | 9.33 ms | 129.0 KiB / 107.4 KiB | 17.14 ms |
+| SQLAlchemy 2 | **1** | **227.9M** (86.0M + 141.9M) | 1.17 MiB | 9.65 ms | 129.0 KiB / 107.4 KiB | 17.77 ms |
+| **pgdorm** | **1** | **248.8M** (81.6M + 167.1M) | 916.7 KiB | 13.12 ms | 127.5 KiB / 107.7 KiB | 21.70 ms |
+| Oxyde | **6** | **556.1M** (298.1M + 258.0M) | 3.07 MiB | 20.72 ms | 187.6 KiB / 91.8 KiB | 52.53 ms |
+| Iceaxe | **5** | **846.1M** (614.5M + 231.6M) | 2.56 MiB | 17.06 ms | 255.9 KiB / 130.8 KiB | 72.90 ms |
+| Django ORM | **6** | **2.92B** (2.61B + 308.3M) | 8.12 MiB | 23.18 ms | 378.1 KiB / 54.7 KiB | 230.9 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

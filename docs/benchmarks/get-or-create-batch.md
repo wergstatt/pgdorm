@@ -11,13 +11,13 @@ Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% alrea
 <!-- dorm:bench get_or_create_batch -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **51.0M** (16.3M + 34.7M) | 179.2 KiB | 4.33 ms | 25.9 KiB / 16.2 KiB | 7.05 ms |
-| SQLDataclass | **1** | **55.4M** (18.2M + 37.2M) | 429.8 KiB | 4.87 ms | 26.9 KiB / 16.1 KiB | 7.54 ms |
-| SQLModel | **1** | **55.8M** (18.5M + 37.3M) | 435.0 KiB | 4.45 ms | 26.9 KiB / 16.1 KiB | 7.41 ms |
-| SQLAlchemy 2 | **1** | **64.9M** (18.5M + 46.5M) | 433.9 KiB | 4.20 ms | 26.9 KiB / 16.1 KiB | 7.25 ms |
-| Django ORM | **4** | **155.8M** (94.2M + 61.5M) | 395.7 KiB | 7.29 ms | 31.8 KiB / 14.8 KiB | 16.85 ms |
-| Iceaxe | **4** | **191.6M** (136.1M + 55.5M) | 617.5 KiB | 5.45 ms | 59.1 KiB / 26.4 KiB | 18.78 ms |
-| Oxyde | **5** | **74.1M** (23.2M + 50.9M) | 338.6 KiB | 4.35 ms | 30.6 KiB / 16.2 KiB | 10.47 ms |
+| **pgdorm** | **1** | **51.1M** (16.3M + 34.8M) | 179.3 KiB | 4.33 ms | 25.9 KiB / 16.2 KiB | 7.07 ms |
+| SQLDataclass | **1** | **55.1M** (18.2M + 36.8M) | 429.8 KiB | 4.37 ms | 26.9 KiB / 16.1 KiB | 7.02 ms |
+| SQLModel | **1** | **58.4M** (18.5M + 39.9M) | 435.0 KiB | 4.55 ms | 26.9 KiB / 16.1 KiB | 7.91 ms |
+| SQLAlchemy 2 | **1** | **61.5M** (18.4M + 43.1M) | 433.9 KiB | 4.31 ms | 26.9 KiB / 16.1 KiB | 7.72 ms |
+| Django ORM | **4** | **155.3M** (94.3M + 61.1M) | 395.7 KiB | 7.19 ms | 31.8 KiB / 14.8 KiB | 16.55 ms |
+| Iceaxe | **4** | **191.4M** (136.4M + 55.0M) | 617.5 KiB | 5.40 ms | 59.1 KiB / 26.4 KiB | 18.88 ms |
+| Oxyde | **5** | **73.7M** (23.3M + 50.4M) | 338.6 KiB | 4.33 ms | 30.6 KiB / 16.2 KiB | 9.96 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

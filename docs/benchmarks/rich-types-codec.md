@@ -11,13 +11,13 @@ Write **1,000 structured audit envelopes** containing native PostgreSQL **`UUID`
 <!-- dorm:bench rich_types_codec -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SQLDataclass | **2** | **221.3M** (123.9M + 97.4M) | 1.20 MiB | 4.34 ms | 244.5 KiB / 61.8 KiB | 18.60 ms |
-| SQLAlchemy 2 | **2** | **246.5M** (148.7M + 97.9M) | 1.86 MiB | 4.21 ms | 244.5 KiB / 61.8 KiB | 20.45 ms |
-| SQLModel | **2** | **248.1M** (150.2M + 97.9M) | 1.86 MiB | 4.24 ms | 244.5 KiB / 61.8 KiB | 20.57 ms |
-| Django ORM | **2** | **543.5M** (436.2M + 107.3M) | 3.14 MiB | 3.62 ms | 246.2 KiB / 56.9 KiB | 42.41 ms |
-| **pgdorm** | **3** | **148.6M** (83.0M + 65.6M) | 453.8 KiB | 6.48 ms | 183.2 KiB / 41.5 KiB | 12.25 ms |
-| Iceaxe | **4** | **587.6M** (479.1M + 108.5M) | 1.85 MiB | 5.08 ms | 243.6 KiB / 80.2 KiB | 44.40 ms |
-| Oxyde | **6** | **384.7M** (291.9M + 92.8M) | 4.03 MiB | 3.62 ms | 185.0 KiB / 60.7 KiB | 32.51 ms |
+| SQLDataclass | **2** | **221.8M** (124.5M + 97.3M) | 1.20 MiB | 4.70 ms | 244.5 KiB / 61.8 KiB | 18.28 ms |
+| SQLAlchemy 2 | **2** | **247.2M** (148.9M + 98.3M) | 1.86 MiB | 4.33 ms | 244.5 KiB / 61.8 KiB | 20.67 ms |
+| SQLModel | **2** | **248.1M** (149.7M + 98.5M) | 1.86 MiB | 4.65 ms | 244.5 KiB / 61.8 KiB | 20.89 ms |
+| Django ORM | **2** | **542.9M** (435.9M + 107.0M) | 3.13 MiB | 3.38 ms | 246.2 KiB / 56.9 KiB | 42.87 ms |
+| **pgdorm** | **3** | **148.5M** (83.0M + 65.4M) | 453.6 KiB | 6.89 ms | 183.2 KiB / 41.5 KiB | 12.44 ms |
+| Iceaxe | **4** | **586.5M** (479.4M + 107.1M) | 1.85 MiB | 5.25 ms | 243.6 KiB / 80.2 KiB | 45.40 ms |
+| Oxyde | **6** | **386.2M** (290.7M + 95.5M) | 4.04 MiB | 3.47 ms | 185.0 KiB / 60.7 KiB | 31.18 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

@@ -11,13 +11,13 @@ Atomically claim the next **10 pending tasks** from a 500-row PostgreSQL job que
 <!-- dorm:bench work_queue_claim -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SQLDataclass | **1** | **3.1M** (856k + 2.3M) | 273.4 KiB | 0.16 ms | 112 B / 516 B | 1.35 ms |
-| SQLModel | **1** | **4.9M** (2.2M + 2.7M) | 286.4 KiB | 0.15 ms | 112 B / 516 B | 2.04 ms |
-| **pgdorm** | **1** | **5.3M** (3.0M + 2.3M) | 18.8 KiB | 0.15 ms | 114 B / 579 B | 1.70 ms |
-| SQLAlchemy 2 | **1** | **6.4M** (2.2M + 4.2M) | 285.4 KiB | 0.14 ms | 112 B / 516 B | 2.17 ms |
-| Iceaxe | **4** | **5.7M** (1.8M + 3.9M) | 265.5 KiB | 0.15 ms | 321 B / 577 B | 2.34 ms |
-| Django ORM | **4** | **6.9M** (2.5M + 4.4M) | 23.0 KiB | 0.17 ms | 655 B / 586 B | 3.12 ms |
-| Oxyde | **5** | **6.2M** (2.0M + 4.2M) | 265.0 KiB | 0.21 ms | 294 B / 1.2 KiB | 2.67 ms |
+| SQLDataclass | **1** | **3.1M** (854k + 2.3M) | 273.4 KiB | 0.15 ms | 112 B / 516 B | 1.33 ms |
+| SQLModel | **1** | **4.7M** (2.2M + 2.5M) | 286.5 KiB | 0.16 ms | 112 B / 516 B | 2.13 ms |
+| SQLAlchemy 2 | **1** | **5.3M** (2.2M + 3.1M) | 285.5 KiB | 0.14 ms | 112 B / 516 B | 2.01 ms |
+| **pgdorm** | **1** | **5.5M** (3.0M + 2.4M) | 18.7 KiB | 0.15 ms | 114 B / 579 B | 1.73 ms |
+| Iceaxe | **4** | **5.7M** (1.8M + 3.8M) | 265.5 KiB | 0.16 ms | 321 B / 577 B | 2.28 ms |
+| Django ORM | **4** | **6.8M** (2.5M + 4.3M) | 23.1 KiB | 0.17 ms | 655 B / 586 B | 3.16 ms |
+| Oxyde | **5** | **6.4M** (2.1M + 4.4M) | 265.0 KiB | 0.16 ms | 294 B / 1.2 KiB | 2.45 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

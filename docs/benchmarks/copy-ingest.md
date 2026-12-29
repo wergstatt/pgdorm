@@ -11,13 +11,13 @@ Ingest **20,000 typed event rows** into `door_event`. `pgdorm` streams PostgreSQ
 <!-- dorm:bench copy_ingest -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SQLDataclass | **1** | **1.47B** (751.2M + 719.7M) | 3.69 MiB | 47.51 ms | 1.03 MiB / 31 B | 107.2 ms |
-| SQLModel | **1** | **1.47B** (752.7M + 720.1M) | 3.69 MiB | 46.65 ms | 1.03 MiB / 31 B | 108.2 ms |
-| SQLAlchemy 2 | **1** | **1.47B** (752.5M + 721.4M) | 3.69 MiB | 47.00 ms | 1.03 MiB / 31 B | 109.2 ms |
-| **pgdorm** | **2** | **994.0M** (434.9M + 559.2M) | 3.75 MiB | 44.51 ms | 1.07 MiB / 40 B | 58.85 ms |
-| Django ORM | **4** | **5.04B** (4.21B + 830.0M) | 10.11 MiB | 59.43 ms | 1.00 MiB / 332.2 KiB | 341.9 ms |
-| Oxyde | **5** | **4.12B** (3.17B + 949.9M) | 33.75 MiB | 59.58 ms | 1.11 MiB / 371.2 KiB | 283.6 ms |
-| Iceaxe | **6** | **8.67B** (7.01B + 1.65B) | 25.08 MiB | 79.51 ms | 2.06 MiB / 781.3 KiB | 610.8 ms |
+| SQLDataclass | **1** | **1.48B** (756.0M + 719.7M) | 3.69 MiB | 47.14 ms | 1.03 MiB / 31 B | 105.8 ms |
+| SQLModel | **1** | **1.48B** (751.3M + 727.9M) | 3.69 MiB | 46.01 ms | 1.03 MiB / 31 B | 108.5 ms |
+| SQLAlchemy 2 | **1** | **1.48B** (753.9M + 726.6M) | 3.69 MiB | 47.21 ms | 1.03 MiB / 31 B | 111.6 ms |
+| **pgdorm** | **2** | **996.9M** (432.9M + 563.9M) | 3.75 MiB | 42.82 ms | 1.07 MiB / 40 B | 59.39 ms |
+| Django ORM | **4** | **5.02B** (4.19B + 828.8M) | 10.12 MiB | 60.05 ms | 1.00 MiB / 332.2 KiB | 340.7 ms |
+| Oxyde | **5** | **4.13B** (3.17B + 966.6M) | 33.75 MiB | 58.79 ms | 1.11 MiB / 371.2 KiB | 304.7 ms |
+| Iceaxe | **6** | **8.65B** (6.99B + 1.66B) | 25.08 MiB | 75.21 ms | 2.06 MiB / 781.3 KiB | 602.3 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

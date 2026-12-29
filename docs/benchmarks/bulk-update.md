@@ -11,13 +11,13 @@ Update **2,000 existing rows by primary key** (`label`, `rate`, `active` on `rat
 <!-- dorm:bench bulk_update -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SQLAlchemy 2 | **1** | **187.6M** (55.5M + 132.2M) | 512.0 KiB | 9.81 ms | 106.5 KiB / 28 B | 15.87 ms |
-| SQLModel | **1** | **188.0M** (55.4M + 132.7M) | 513.1 KiB | 9.67 ms | 106.5 KiB / 28 B | 15.61 ms |
-| SQLDataclass | **1** | **188.1M** (55.1M + 133.0M) | 508.1 KiB | 10.09 ms | 106.5 KiB / 28 B | 15.98 ms |
-| **pgdorm** | **1** | **192.5M** (61.3M + 131.2M) | 720.3 KiB | 10.74 ms | 106.5 KiB / 33 B | 16.49 ms |
-| Iceaxe | **3** | **899.2M** (612.1M + 287.1M) | 2.82 MiB | 25.58 ms | 207.9 KiB / 37.1 KiB | 81.36 ms |
-| Oxyde | **4** | **732.1M** (246.8M + 485.3M) | 4.58 MiB | 59.26 ms | 176.7 KiB / 74 B | 87.95 ms |
-| Django ORM | **6** | **5.23B** (4.74B + 493.2M) | 10.83 MiB | 39.21 ms | 520.6 KiB / 183 B | 420.6 ms |
+| SQLAlchemy 2 | **1** | **187.6M** (55.3M + 132.3M) | 512.0 KiB | 10.36 ms | 106.5 KiB / 28 B | 17.25 ms |
+| SQLDataclass | **1** | **187.7M** (55.4M + 132.3M) | 508.1 KiB | 10.58 ms | 106.5 KiB / 28 B | 16.32 ms |
+| SQLModel | **1** | **187.8M** (55.4M + 132.5M) | 513.1 KiB | 9.78 ms | 106.5 KiB / 28 B | 15.78 ms |
+| **pgdorm** | **1** | **192.3M** (61.2M + 131.1M) | 720.3 KiB | 10.62 ms | 106.5 KiB / 33 B | 16.69 ms |
+| Iceaxe | **3** | **899.8M** (613.9M + 285.9M) | 2.82 MiB | 26.21 ms | 207.9 KiB / 37.1 KiB | 83.53 ms |
+| Oxyde | **4** | **733.5M** (249.3M + 484.3M) | 4.58 MiB | 54.22 ms | 176.7 KiB / 74 B | 83.41 ms |
+| Django ORM | **6** | **5.23B** (4.75B + 475.5M) | 10.82 MiB | 43.83 ms | 520.6 KiB / 183 B | 419.8 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
