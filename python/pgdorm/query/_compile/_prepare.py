@@ -82,8 +82,20 @@ class BoundQuery(Executable[_T_co], Generic[_T_co]):  # noqa: UP046
 
     prepared: PreparedQuery[_T_co]
     bound_values: Mapping[str, object]
-    _cov_stmt: object | None = None
+    _cov_stmt: Executable[object] | None = None
     _cov_def_callsite: tuple[str, int, str] | None = None
+
+    @property
+    def op_tag(self) -> str | None:
+        return self.prepared._stmt.op_tag
+
+    @property
+    def timeout_ms(self) -> int | None:
+        return self.prepared._stmt.timeout_ms
+
+    @property
+    def unprobeable_ack_reason(self) -> str | None:
+        return self.prepared._stmt.unprobeable_ack_reason
 
     @property
     def _bound_hydrate_cls(self) -> object | None:

@@ -1,9 +1,8 @@
 """Shared `Returning[T]` wrapper and overloaded `.returning(...)` / metadata mixins for DML."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
-from datetime import timedelta
-from typing import Any, Protocol, Self, overload, runtime_checkable
+from dataclasses import dataclass
+from typing import Any, Protocol, overload, runtime_checkable
 
 from pgdorm.model import (
     AliasedExpr,
@@ -16,7 +15,12 @@ from pgdorm.model import (
     TypeTableMeta,
     ValueExpr,
 )
-from pgdorm.query._ast._sources import Executable, dc_replace, is_concrete_table, retype_replace
+from pgdorm.query._ast._sources import (
+    Executable,
+    _SeqScanMixin,
+    is_concrete_table,
+    retype_replace,
+)
 from pgdorm.query._clauses import (
     MergeActionRef,
     NestedIntoPlan,
@@ -29,8 +33,6 @@ from pgdorm.query._clauses import (
     resolve_required_model_fields,
     unwrap_optional_inner,
     validate_into_model_cls,
-    validate_reason,
-    validate_timeout_ms,
     wrap_flat_into_target,
     wrap_nested_into_target,
 )
@@ -134,26 +136,8 @@ def validate_returning_into_model(
     return wrap_flat_into_target(cls, mapped), returning_items
 
 
-class _DmlMetaMixin:
-    __slots__ = ()
-
-    def tag(self, op_tag: str) -> Self:
-        if not isinstance(op_tag, str) or not op_tag.strip():
-            raise QueryBuildError("tag() requires a non-empty operation name")
-        return dc_replace(self, op_tag=op_tag.strip())
-
-    def timeout(self, duration: float | timedelta) -> Self:
-        return dc_replace(self, timeout_ms=validate_timeout_ms(duration))
-
-    def allow_unprobeable(self, *, reason: str) -> Self:
-        return dc_replace(
-            self,
-            unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError),
-        )
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Returning[T](_DmlMetaMixin, Executable[T]):
+class Returning[T](_SeqScanMixin, Executable[T]):
     """DML statement wrapped with a `RETURNING ...` projection."""
 
     stmt: Executable[object]
@@ -177,11 +161,6 @@ class Returning[T](_DmlMetaMixin, Executable[T]):
     def into[M](self, model_cls: type[M]) -> Returning[M]:
         target, items = self._resolve_into(model_cls)
         return retype_replace(self, returning_items=items, into_target=target)
-
-    def allow_seq_scan(self, *, reason: str) -> Returning[T]:
-        return replace(
-            self, allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError)
-        )
 
 
 class _ReturningMixin:

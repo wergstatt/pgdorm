@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
 
 from pgdorm.model import (
     Assign,
@@ -17,7 +16,7 @@ from pgdorm.model import (
     UnsetType,
     coerce_bool_predicate,
 )
-from pgdorm.query._ast._returning import _DmlMetaMixin, _ReturningMixin
+from pgdorm.query._ast._returning import _ReturningMixin
 from pgdorm.query._ast._sources import (
     AnyCte,
     AnyTableLike,
@@ -32,7 +31,6 @@ from pgdorm.query._ast._sources import (
 from pgdorm.query._clauses import (
     UnsafeDmlError,
     validate_reason,
-    validate_timeout_ms,
 )
 
 
@@ -125,7 +123,7 @@ def _normalize_exclude(exclude: Sequence[object] | None, *, by_name: bool) -> tu
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Update[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
+class Update[T](_ReturningMixin, Executable[T]):
     """Immutable `UPDATE ... SET ... [FROM ...] [WHERE ...]` AST."""
 
     table: type[Table]
@@ -201,7 +199,7 @@ class Update[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Delete[T](_DmlMetaMixin, _ReturningMixin, Executable[T]):
+class Delete[T](_ReturningMixin, Executable[T]):
     """Immutable `DELETE FROM ... [USING ...] [WHERE ...]` AST."""
 
     table: type[Table]
@@ -242,14 +240,7 @@ class Truncate[T](Executable[T]):
     table: type[Table]
     op_tag: str | None = None
     timeout_ms: int | None = None
-
-    def tag(self, op_tag: str) -> Truncate[T]:
-        if not isinstance(op_tag, str) or not op_tag.strip():
-            raise QueryBuildError("tag() requires a non-empty operation name")
-        return replace(self, op_tag=op_tag.strip())
-
-    def timeout(self, duration: float | timedelta) -> Truncate[T]:
-        return replace(self, timeout_ms=validate_timeout_ms(duration))
+    unprobeable_ack_reason: str | None = None
 
 
 def update[T: Table](table: type[T] | Patch[T]) -> Update[T]:

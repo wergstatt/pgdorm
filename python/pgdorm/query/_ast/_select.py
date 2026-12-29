@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
 from typing import Any, Generic, Self, TypeVar, overload
 
 from pgdorm.enums import (
@@ -71,6 +70,7 @@ from pgdorm.query._ast._sources import (
     RecursiveCte,
     UnnestSource,
     WriteCte,
+    _SeqScanMixin,
     _T_co,
     is_concrete_table,
     retype_replace,
@@ -86,7 +86,6 @@ from pgdorm.query._clauses import (
     validate_limit_args,
     validate_non_negative_bigint,
     validate_reason,
-    validate_timeout_ms,
     wrap_flat_into_target,
 )
 
@@ -100,7 +99,7 @@ class SeekSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
+class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Immutable typed PostgreSQL `SELECT` query AST."""
 
     source: AnyTableLike | AnyCte | UnnestSource | FuncSource | None = None
@@ -482,26 +481,8 @@ class Select(_SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP04
     def _into(self) -> object | None:
         return self.into_target
 
-    def tag(self, op_tag: str) -> Self:
-        if not isinstance(op_tag, str) or not op_tag.strip():
-            raise QueryBuildError("tag() requires a non-empty operation name")
-        return replace(self, op_tag=op_tag.strip())
-
-    def timeout(self, duration: float | timedelta) -> Self:
-        return replace(self, timeout_ms=validate_timeout_ms(duration))
-
     def unfiltered(self, *, reason: str) -> Self:
         return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))
-
-    def allow_seq_scan(self, *, reason: str) -> Self:
-        return replace(
-            self, allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError)
-        )
-
-    def allow_unprobeable(self, *, reason: str) -> Self:
-        return replace(
-            self, unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError)
-        )
 
     def _set_op(self, kind: SetOpKind, other: ReadQuery[object]) -> SetOp[_T_co]:
         return SetOp(op=kind, left=self, right=other)

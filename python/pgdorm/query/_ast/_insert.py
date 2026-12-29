@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
 from typing import Literal, Protocol, Self, overload
 
 from pgdorm.enums import RowLockMode
@@ -33,8 +32,7 @@ from pgdorm.query._ast._insert_helpers import (
     validate_insert_values_args,
 )
 from pgdorm.query._ast._returning import _ReturningMixin
-from pgdorm.query._ast._sources import Executable, ReadQuery
-from pgdorm.query._clauses import validate_reason, validate_timeout_ms
+from pgdorm.query._ast._sources import Executable, ReadQuery, _SeqScanMixin
 
 
 class _NamedTupleLike(Protocol):
@@ -50,7 +48,7 @@ def _is_row_sequence(obj: object) -> bool:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Insert[T](_ReturningMixin, Executable[T]):
+class Insert[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
     """Immutable `INSERT INTO ... VALUES (...) | SELECT ...` AST."""
 
     table: type[Table]
@@ -344,24 +342,6 @@ class Insert[T](_ReturningMixin, Executable[T]):
             ),
         )
 
-    def tag(self, op_tag: str) -> Self:
-        if not isinstance(op_tag, str) or not op_tag.strip():
-            raise QueryBuildError("tag() requires a non-empty operation name")
-        return replace(self, op_tag=op_tag.strip())
-
-    def timeout(self, duration: float | timedelta) -> Self:
-        return replace(self, timeout_ms=validate_timeout_ms(duration))
-
-    def allow_seq_scan(self, *, reason: str) -> Self:
-        return replace(
-            self, allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError)
-        )
-
-    def allow_unprobeable(self, *, reason: str) -> Self:
-        return replace(
-            self, unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError)
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class InsertFromSelect[T](Insert[T]):
@@ -451,19 +431,6 @@ class InsertMany[T](_ReturningMixin, Executable[T]):
                 target_where=tw,
                 for_lock=for_lock,
             ),
-        )
-
-    def tag(self, op_tag: str) -> InsertMany[T]:
-        if not isinstance(op_tag, str) or not op_tag.strip():
-            raise QueryBuildError("tag() requires a non-empty operation name")
-        return replace(self, op_tag=op_tag.strip())
-
-    def timeout(self, duration: float | timedelta) -> InsertMany[T]:
-        return replace(self, timeout_ms=validate_timeout_ms(duration))
-
-    def allow_unprobeable(self, *, reason: str) -> InsertMany[T]:
-        return replace(
-            self, unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError)
         )
 
 

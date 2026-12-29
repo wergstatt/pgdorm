@@ -376,11 +376,19 @@ def test_insert_dml_merge_and_cov_meta_edge_cases() -> None:
         _cov_meta_mod.extract_coverage_meta,
         _cov_meta_mod.extract_not_null_cols,
     )
-    pq_ack = pgd.prepare(pgd.select(Guest).allow_unprobeable(reason="smoke"))
+    pq_ack = pgd.prepare(
+        pgd.select(Guest).tag("ack_q").timeout(1.5).allow_unprobeable(reason="smoke")
+    )
+    bq_ack = pq_ack.bind()
+    assert (bq_ack.op_tag, bq_ack.timeout_ms, bq_ack.unprobeable_ack_reason) == (
+        "ack_q",
+        1500,
+        "smoke",
+    )
     assert (
         extract_ack(None),
         extract_ack(pq_ack),
-        extract_ack(pq_ack.bind()),
+        extract_ack(bq_ack),
         extract_ack(pgd.select(Guest)),
     ) == (None, "smoke", "smoke", None)
     assert (

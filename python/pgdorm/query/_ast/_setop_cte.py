@@ -2,8 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
-from typing import Generic, Self, overload
+from typing import Generic, overload
 
 from pgdorm._compat import frozendict
 from pgdorm.enums import SetOpKind
@@ -32,8 +31,8 @@ from pgdorm.query._ast._sources import (
     RecursiveCte,
     SelectLike,
     WriteCte,
+    _SeqScanMixin,
     _T_co,
-    dc_replace,
     is_concrete_table,
     retype_replace,
     unwrap_table_cls,
@@ -45,7 +44,6 @@ from pgdorm.query._clauses import (
     validate_limit_args,
     validate_non_negative_bigint,
     validate_reason,
-    validate_timeout_ms,
     wrap_flat_into_target,
 )
 
@@ -113,32 +111,8 @@ def _select_projected_pairs(sel: SelectLike) -> list[tuple[str | None, str]]:
     return source_projected_pairs(sel.source) if sel.source is not None else []
 
 
-class _QueryMetaMixin:
-    __slots__ = ()
-
-    def tag(self, op_tag: str) -> Self:
-        if not isinstance(op_tag, str) or not op_tag.strip():
-            raise QueryBuildError("tag() requires a non-empty operation name")
-        return dc_replace(self, op_tag=op_tag.strip())
-
-    def timeout(self, duration: float | timedelta) -> Self:
-        return dc_replace(self, timeout_ms=validate_timeout_ms(duration))
-
-    def allow_seq_scan(self, *, reason: str) -> Self:
-        return dc_replace(
-            self,
-            allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError),
-        )
-
-    def allow_unprobeable(self, *, reason: str) -> Self:
-        return dc_replace(
-            self,
-            unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError),
-        )
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetOp(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
+class SetOp(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Typed `UNION [ALL]` / `INTERSECT [ALL]` / `EXCEPT [ALL]` query combinator."""
 
     op: SetOpKind
@@ -231,7 +205,7 @@ def except_all[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WithQuery(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
+class WithQuery(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Read-only `WITH ... SELECT ...` query."""
 
     ctes: tuple[Cte | WriteCte | RecursiveCte, ...]
@@ -249,7 +223,7 @@ class WithQuery(_QueryMetaMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP0
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WriteWithQuery(_QueryMetaMixin, Executable[_T_co], Generic[_T_co]):  # noqa: UP046
+class WriteWithQuery(_SeqScanMixin, Executable[_T_co], Generic[_T_co]):  # noqa: UP046
     """Data-modifying `WITH ... INSERT|UPDATE|DELETE|MERGE` or writable-CTE query."""
 
     ctes: tuple[Cte | WriteCte | RecursiveCte, ...]

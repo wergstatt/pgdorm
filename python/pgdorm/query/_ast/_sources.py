@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, is_dataclass, replace
+from datetime import timedelta
 from typing import (
     Concatenate,
     Generic,
@@ -33,7 +34,12 @@ from pgdorm.model import (
     resolve_pg_type,
 )
 from pgdorm.query._ast._unnest import UnnestSource
-from pgdorm.query._clauses import CycleClause, SearchClause
+from pgdorm.query._clauses import (
+    CycleClause,
+    SearchClause,
+    validate_reason,
+    validate_timeout_ms,
+)
 
 type AnyTableLike = type[Table | TypeTable] | TableAlias | TypeTableAlias
 
@@ -50,6 +56,32 @@ class Executable(Generic[_T_co]):  # noqa: UP046
     @property
     def _covariant_row_type(self) -> _T_co:
         raise NotImplementedError
+
+    @property
+    def op_tag(self) -> str | None:
+        raise NotImplementedError
+
+    @property
+    def timeout_ms(self) -> int | None:
+        raise NotImplementedError
+
+    @property
+    def unprobeable_ack_reason(self) -> str | None:
+        raise NotImplementedError
+
+    def tag(self, op_tag: str) -> Self:
+        if not isinstance(op_tag, str) or not op_tag.strip():
+            raise QueryBuildError("tag() requires a non-empty operation name")
+        return dc_replace(self, op_tag=op_tag.strip())
+
+    def timeout(self, duration: float | timedelta) -> Self:
+        return dc_replace(self, timeout_ms=validate_timeout_ms(duration))
+
+    def allow_unprobeable(self, *, reason: str) -> Self:
+        return dc_replace(
+            self,
+            unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError),
+        )
 
     def pipe[R, **P](
         self, fn: Callable[Concatenate[Self, P], R], *args: P.args, **kwargs: P.kwargs
@@ -77,6 +109,18 @@ class Executable(Generic[_T_co]):  # noqa: UP046
                 "Did you mean 'pg.compile(stmt)'?"
             )
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+
+class _SeqScanMixin:
+    """Shared `allow_seq_scan(reason=...)` escape hatch for query and DML statements."""
+
+    __slots__ = ()
+
+    def allow_seq_scan(self, *, reason: str) -> Self:
+        return dc_replace(
+            self,
+            allow_seq_scan_reason=validate_reason(reason, exc_type=QueryBuildError),
+        )
 
 
 class ReadQuery(Executable[_T_co], Generic[_T_co]):  # noqa: UP046

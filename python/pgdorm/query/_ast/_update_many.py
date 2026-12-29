@@ -3,13 +3,12 @@
 import operator
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
 
 from pgdorm.model import ColBase, QueryBuildError, Table
 from pgdorm.query._ast._dml import _check_assign_column, _check_writable_table
 from pgdorm.query._ast._returning import _ReturningMixin
 from pgdorm.query._ast._sources import Executable
-from pgdorm.query._clauses import JoinLintError, validate_reason, validate_timeout_ms
+from pgdorm.query._clauses import JoinLintError, validate_reason
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -27,19 +26,6 @@ class UpdateMany[T](_ReturningMixin, Executable[T]):
 
     def unfiltered(self, *, reason: str) -> UpdateMany[T]:
         return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))
-
-    def tag(self, op_tag: str) -> UpdateMany[T]:
-        if not isinstance(op_tag, str) or not op_tag.strip():
-            raise QueryBuildError("tag() requires a non-empty operation name")
-        return replace(self, op_tag=op_tag.strip())
-
-    def timeout(self, duration: float | timedelta) -> UpdateMany[T]:
-        return replace(self, timeout_ms=validate_timeout_ms(duration))
-
-    def allow_unprobeable(self, *, reason: str) -> UpdateMany[T]:
-        return replace(
-            self, unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError)
-        )
 
 
 def update_many[T](

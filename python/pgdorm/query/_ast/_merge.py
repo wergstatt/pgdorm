@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import timedelta
 from typing import Any, overload
 
 from pgdorm.model import (
@@ -42,7 +41,7 @@ from pgdorm.query._ast._sources import (
     retype_replace,
     unwrap_table_cls,
 )
-from pgdorm.query._clauses import UnsafeDmlError, validate_reason, validate_timeout_ms
+from pgdorm.query._clauses import UnsafeDmlError, validate_reason
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -664,19 +663,6 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
                     match_kind="not_matched_by_source", action="do_nothing", condition=cond
                 ),
             ),
-        )
-
-    def tag(self, op_tag: str) -> Merge[T, S]:
-        if not isinstance(op_tag, str) or not op_tag.strip():
-            raise QueryBuildError("tag() requires a non-empty operation name")
-        return replace(self, op_tag=op_tag.strip())
-
-    def timeout(self, duration: float | timedelta) -> Merge[T, S]:
-        return replace(self, timeout_ms=validate_timeout_ms(duration))
-
-    def allow_unprobeable(self, *, reason: str) -> Merge[T, S]:
-        return replace(
-            self, unprobeable_ack_reason=validate_reason(reason, exc_type=QueryBuildError)
         )
 
 
