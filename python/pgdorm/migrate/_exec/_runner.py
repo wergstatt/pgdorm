@@ -1,7 +1,9 @@
 """Migration runners (`sync_schema`, `baseline_schema`) and compiled-plan executor."""
 
+import asyncio
+import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import replace
 
 from pgdorm.migrate._catalog import (
@@ -52,7 +54,31 @@ from pgdorm.migrate._exec._verify import (
     check_drift,
 )
 from pgdorm.migrate.enums import MigrationEventTypeEnum, MigrationModeEnum, MigrationStatusEnum
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, PostgresError
+
+_LOG = logging.getLogger(__name__)
+_LEASE_RELEASE_TIMEOUT_SECONDS = 5.0
+
+
+def _error_summary(exc: BaseException) -> str:
+    return str(exc) or type(exc).__name__
+
+
+async def _await_bounded(coro: Awaitable[object], limit_seconds: float) -> None:
+    try:
+        async with asyncio.timeout(limit_seconds):
+            await coro
+    except (TimeoutError, PostgresError, OSError, RuntimeError) as exc:
+        _LOG.warning("Migration failure cleanup did not complete: %s", exc)
+
+
+async def _run_cleanup_bounded(coro: Awaitable[object]) -> None:
+    task = asyncio.create_task(_await_bounded(coro, _LEASE_RELEASE_TIMEOUT_SECONDS))
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            continue
 
 
 async def _exec_non_tx_step(
@@ -66,9 +92,9 @@ async def _exec_non_tx_step(
 ) -> None:
     t0 = time.monotonic()
 
-    async def _log(err: Exception | None) -> None:
-        st = MigrationStatusEnum.FAILED if err else MigrationStatusEnum.APPLIED
-        ev = MigrationEventTypeEnum.STEP_FAIL if err else MigrationEventTypeEnum.STEP_OK
+    async def _log(err: BaseException | None) -> None:
+        st = MigrationStatusEnum.FAILED if err is not None else MigrationStatusEnum.APPLIED
+        ev = MigrationEventTypeEnum.STEP_FAIL if err is not None else MigrationEventTypeEnum.STEP_OK
         await record_step_event(
             pool,
             StepRecordEvent(
@@ -78,7 +104,7 @@ async def _exec_non_tx_step(
                 status=st,
                 duration_ms=int((time.monotonic() - t0) * 1000),
                 event_type=ev,
-                error_detail=str(err) if err else None,
+                error_detail=_error_summary(err) if err is not None else None,
             ),
         )
 
@@ -89,8 +115,8 @@ async def _exec_non_tx_step(
             )
         else:
             await execute_step(pool, step, known_invalid_indexes=known_indexes)
-    except Exception as exc:
-        await _log(exc)
+    except BaseException as exc:
+        await _run_cleanup_bounded(_log(exc))
         raise
     await _log(None)
 
@@ -277,22 +303,24 @@ async def _run_compiled_plan(
                 eff_managed=eff_managed,
                 ctx=run_ctx,
             )
-    except Exception as exc:
+            after_hash = await _finalize_after_hash(
+                pool,
+                plan,
+                rec_id=lease.rec_id,
+                t_start=t_start,
+                verified_after_hash=verified_after_hash,
+                ignore_tables=policy.ignore_tables,
+                ctx=run_ctx,
+            )
+    except BaseException as exc:
         dur_ms = int((time.monotonic() - t_start) * 1000)
-        await lease.release(pool, error_detail=str(exc), duration_ms=dur_ms)
+        await _run_cleanup_bounded(
+            lease.release(pool, error_detail=_error_summary(exc), duration_ms=dur_ms)
+        )
         raise
     finally:
         ACTIVE_MIGRATION_LEASE.reset(token)
 
-    after_hash = await _finalize_after_hash(
-        pool,
-        plan,
-        rec_id=lease.rec_id,
-        t_start=t_start,
-        verified_after_hash=verified_after_hash,
-        ignore_tables=policy.ignore_tables,
-        ctx=run_ctx,
-    )
     dur_ms = int((time.monotonic() - t_start) * 1000)
     done = await lease.release(pool, after_snapshot_hash=after_hash, duration_ms=dur_ms)
     assert done is not None
