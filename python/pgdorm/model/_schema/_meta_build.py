@@ -3,7 +3,6 @@
 import annotationlib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from operator import attrgetter
 from typing import Generic, Protocol
 
 from pgdorm.enums import GeneratedMode, OnCommit, UniqueNulls
@@ -26,6 +25,7 @@ from pgdorm.model._rules import (
     TableInfo,
     TableIrSpec,
     bind_default_filter_hook,
+    col_definition_signature,
     resolve_constraints,
     resolve_default_filters,
     resolve_policies,
@@ -107,7 +107,7 @@ class InheritedTableMeta:
     cols: dict[str, ColBase]
     order: list[str]
     specs: dict[str, _FieldSpec]
-    origins: dict[str, type[object]]
+    origins: dict[str, type]
     schema: str | None
     rls: bool
     force_rls: bool
@@ -195,8 +195,8 @@ def _base_declares_columns(base: type) -> bool:
     return any(contains_col_origin(ann) for ann in _own_anns_safe(base).values())
 
 
-def _is_typing_base(base: type) -> bool:
-    return base is Generic or base is Protocol or base.__dict__.get("_is_protocol") is True
+def _is_user_protocol(base: type) -> bool:
+    return base is not Protocol and base.__dict__.get("_is_protocol") is True
 
 
 def _base_lacks_slots(base: type) -> bool:
@@ -207,30 +207,67 @@ def _base_lacks_slots(base: type) -> bool:
     return "__dict__" in slots
 
 
+def _validate_protocol_base(cls_name: str, anc: type) -> None:
+    if any(isinstance(v, _FieldSpec) for v in anc.__dict__.values()):
+        raise SchemaLintError(
+            f"{cls_name}: Protocol base {anc.__name__} declares field specifiers. "
+            f"Write `class {anc.__name__}(pgd.Table, abstract=True):` or keep the Protocol "
+            "annotation-only."
+        )
+    if _base_lacks_slots(anc):
+        raise SchemaLintError(
+            f"{cls_name}: Protocol base {anc.__name__} must define `__slots__ = ()` "
+            "so Table rows do not get a `__dict__`."
+        )
+
+
+def _validate_non_table_ancestor(cls_name: str, anc: type) -> None:
+    if _is_user_protocol(anc):
+        _validate_protocol_base(cls_name, anc)
+        return
+    if _base_declares_columns(anc):
+        raise SchemaLintError(
+            f"{cls_name}: base class {anc.__name__} declares columns but is not a "
+            f"Table. Write `class {anc.__name__}(pgd.Table, abstract=True):`."
+        )
+    if _base_lacks_slots(anc):
+        raise SchemaLintError(
+            f"{cls_name}: non-Table mixin {anc.__name__} must define `__slots__ = ()` "
+            "(or subclass `pgd.Table` with `abstract=True`) so rows do not get "
+            "a `__dict__`."
+        )
+
+
 def validate_base_classes(cls_name: str, bases: tuple[type, ...]) -> None:
-    """Reject non-Table mixins that declare columns or omit `__slots__`."""
+    """Reject non-Table mixins and Protocol bases that leak `__dict__` or misdeclare columns."""
     seen: set[type] = set()
     for base in bases:
         for anc in base.__mro__:
             if (
                 anc is object
+                or anc in (Generic, Protocol)
                 or anc in seen
-                or _is_typing_base(anc)
                 or try_table_info(anc) is not None
             ):
                 continue
             seen.add(anc)
-            if _base_declares_columns(anc):
-                raise SchemaLintError(
-                    f"{cls_name}: base class {anc.__name__} declares columns but is not a "
-                    f"Table. Write `class {anc.__name__}(pgd.Table, abstract=True):`."
-                )
-            if _base_lacks_slots(anc):
-                raise SchemaLintError(
-                    f"{cls_name}: non-Table mixin {anc.__name__} must define `__slots__ = ()` "
-                    "(or subclass `pgd.Table` with `abstract=True`) so rows do not get "
-                    "a `__dict__`."
-                )
+            _validate_non_table_ancestor(cls_name, anc)
+
+
+def _validate_protocol_columns(cls: type[object], cols: Mapping[str, ColBase]) -> None:
+    for anc in cls.__mro__:
+        if not _is_user_protocol(anc):
+            continue
+        missing = [
+            k
+            for k, ann in _own_anns_safe(anc).items()
+            if is_column_annotation(k, ann) and contains_col_origin(ann) and k not in cols
+        ]
+        if missing:
+            raise SchemaLintError(
+                f"{cls.__name__}: missing column(s) {missing} declared on Protocol base "
+                f"{anc.__name__}."
+            )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -238,75 +275,14 @@ class _InheritedColAcc:
     cols: dict[str, ColBase]
     order: list[str]
     specs: dict[str, _FieldSpec]
-    origins: dict[str, type[object]]
-
-
-def _col_gen_signature(col: ColBase, spec: _FieldSpec | None) -> tuple[object, ...] | None:
-    if spec is not None and spec.generated_mode is not None:
-        return ("spec", spec.generated_mode, spec.generated_expr)
-    if col.generated is not None:
-        return ("resolved", col.generated.mode, col.generated.expr_sql)
-    return None
-
-
-_COL_SIG_GETTER = attrgetter(
-    "pg_type",
-    "py_type",
-    "pydantic_type",
-    "nullable",
-    "allows_infinity",
-    "max_length",
-    "enum_type",
-    "type_decorator",
-    "collation",
-    "extension",
-    "is_pg_interval",
-    "primary_key",
-    "identity",
-    "unique",
-    "nulls",
-    "index",
-    "default",
-    "default_factory",
-    "default_sql",
-    "server_managed",
-    "immutable",
-    "secret",
-    "comment",
-    "partition_key",
-    "partition_strategy",
-    "is_created_at",
-    "is_updated_at",
-    "updated_at_ignore",
-    "is_public_id",
-    "is_jsonb",
-    "is_logical_fk",
-    "discriminator",
-    "fk",
-)
-
-
-def _col_signature(col: ColBase, spec: _FieldSpec | None) -> tuple[object, ...]:
-    sfk = col.self_fk
-    self_fk_sig = (
-        None
-        if sfk is None
-        else (
-            sfk.self_fk_target_col,
-            sfk.fk_on_delete,
-            sfk.fk_defer,
-            sfk.fk_auto_index,
-            sfk.fk_enforced,
-        )
-    )
-    return (*_COL_SIG_GETTER(col), type(col.default), self_fk_sig, _col_gen_signature(col, spec))
+    origins: dict[str, type]
 
 
 def _set_inherited_col(
     acc: _InheritedColAcc,
     cname: str,
     new_col: ColBase,
-    new_origin: type[object],
+    new_origin: type,
     new_spec: _FieldSpec | None,
 ) -> None:
     acc.cols[cname] = new_col
@@ -318,7 +294,7 @@ def _set_inherited_col(
 
 def _merge_inherited_column(
     cls_name: str,
-    base: type[object],
+    base: type,
     meta: TableInfo,
     cname: str,
     acc: _InheritedColAcc,
@@ -336,8 +312,8 @@ def _merge_inherited_column(
     if issubclass(new_origin, cur_origin):
         _set_inherited_col(acc, cname, new_col, new_origin, new_spec)
         return
-    cur_sig = _col_signature(acc.cols[cname], acc.specs.get(cname))
-    if cur_sig != _col_signature(new_col, new_spec):
+    cur_sig = col_definition_signature(acc.cols[cname], acc.specs.get(cname))
+    if cur_sig != col_definition_signature(new_col, new_spec):
         label = cls_name or base.__name__
         raise SchemaLintError(
             f"{label}.{cname}: conflicting column declarations inherited from "
@@ -602,6 +578,7 @@ def finalize_concrete_table(
     validate_primary_key_rules(
         cls, cols, col_order, is_read_only=opts.read_only, is_temp=opts.temp is not None
     )
+    _validate_protocol_columns(cls, cols)
     filters = resolve_default_filters(cls)
     set_table_meta(cls, replace(table_info(cls), filters=filters), ("filters",))
     bind_default_filter_hook(cls, filters)
@@ -670,6 +647,7 @@ def finalize_sti_variant(
     )
     for cname, c in cols.items():
         setattr(cls, cname, c)
+    _validate_protocol_columns(cls, cols)
     filters = resolve_default_filters(cls)
     set_table_meta(
         cls,

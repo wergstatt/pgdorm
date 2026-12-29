@@ -16,6 +16,7 @@ class SlottedMethodMixin:
 
 
 class HasLabelProto(Protocol):
+    __slots__ = ()
     label: pgd.Col[str]
 
 

@@ -388,3 +388,65 @@ def bind_default_filter_hook(
     )
     if len(filters) > 1 or has_shadowed_single:
         type.__setattr__(cls, "__default_filter__", classmethod(_combined_default_filter))
+
+
+def _col_gen_signature(col: ColBase, spec: _FieldSpec | None) -> tuple[object, ...] | None:
+    if spec is not None and spec.generated_mode is not None:
+        return ("spec", spec.generated_mode, spec.generated_expr)
+    if col.generated is not None:
+        return ("resolved", col.generated.mode, col.generated.expr_sql)
+    return None
+
+
+_COL_SIG_GETTER = attrgetter(
+    "pg_type",
+    "py_type",
+    "pydantic_type",
+    "nullable",
+    "allows_infinity",
+    "max_length",
+    "enum_type",
+    "type_decorator",
+    "collation",
+    "extension",
+    "is_pg_interval",
+    "primary_key",
+    "identity",
+    "unique",
+    "nulls",
+    "index",
+    "default",
+    "default_factory",
+    "default_sql",
+    "server_managed",
+    "immutable",
+    "secret",
+    "comment",
+    "partition_key",
+    "partition_strategy",
+    "is_created_at",
+    "is_updated_at",
+    "updated_at_ignore",
+    "is_public_id",
+    "is_jsonb",
+    "is_logical_fk",
+    "discriminator",
+    "fk",
+)
+
+
+def col_definition_signature(col: ColBase, spec: _FieldSpec | None) -> tuple[object, ...]:
+    """Return a hashable/comparable tuple capturing a column's full resolved type and spec."""
+    sfk = col.self_fk
+    self_fk_sig = (
+        None
+        if sfk is None
+        else (
+            sfk.self_fk_target_col,
+            sfk.fk_on_delete,
+            sfk.fk_defer,
+            sfk.fk_auto_index,
+            sfk.fk_enforced,
+        )
+    )
+    return (*_COL_SIG_GETTER(col), type(col.default), self_fk_sig, _col_gen_signature(col, spec))

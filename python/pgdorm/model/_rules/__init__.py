@@ -55,6 +55,9 @@ from pgdorm.model._rules._table_info import (
     bind_default_filter_hook as bind_default_filter_hook,
 )
 from pgdorm.model._rules._table_info import (
+    col_definition_signature as col_definition_signature,
+)
+from pgdorm.model._rules._table_info import (
     collect_inherited_hook_batches as collect_inherited_hook_batches,
 )
 from pgdorm.model._rules._table_info import collect_inherited_items as collect_inherited_items

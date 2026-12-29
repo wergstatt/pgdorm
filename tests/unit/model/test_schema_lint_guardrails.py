@@ -149,7 +149,10 @@ def test_non_table_mixin_with_columns_or_without_slots_rejected() -> None:
             theme_from_transitive_unslotted_id: pgd.Col[int] = pgd.pk()
 
 
+@pytest.mark.negative_guardrail
 def test_slotted_method_mixin_protocol_and_generic_keep_working() -> None:
+    from typing import Protocol
+
     from tests.test_support.model_schema_fixtures import ProtoMixinTable, SlottedMixinTable
 
     assert ProtoMixinTable.__pg_abstract__ is True
@@ -159,6 +162,54 @@ def test_slotted_method_mixin_protocol_and_generic_keep_working() -> None:
     typo_attr = "nmae"
     with pytest.raises(AttributeError):
         setattr(row, typo_attr, "x")
+
+    # Slotted Protocol with implemented Col[str] on concrete Table keeps zero __dict__
+    class ConcreteProtoItem(ProtoMixinTable, schema="ext"):
+        concrete_proto_item_id: pgd.Col[int] = pgd.pk()
+        label: pgd.Col[str]
+
+    proto_row = ConcreteProtoItem(label="ok")
+    assert proto_row.label == "ok"
+    assert not hasattr(proto_row, "__dict__")
+
+    # Concrete Table omitting a Col[...] declared on a Protocol ancestor raises SchemaLintError
+    with pytest.raises(
+        SchemaLintError, match=r"missing column\(s\) \['label'\].*Protocol base HasLabelProto"
+    ):
+
+        class MissingProtoColItem(ProtoMixinTable, schema="ext"):
+            missing_proto_col_item_id: pgd.Col[int] = pgd.pk()
+
+    # User-defined Protocol without __slots__ = () or assigning field specifiers is rejected
+    class TableProtoMeta(type(pgd.Table), type(Protocol)):
+        pass
+
+    class UnslottedProto(Protocol):
+        def tag(self) -> str:
+            return "t"
+
+    with pytest.raises(
+        SchemaLintError, match=r"Protocol base UnslottedProto must define `__slots__ = \(\)`"
+    ):
+
+        class BadUnslottedProtoTbl(
+            UnslottedProto, pgd.Table, schema="app", metaclass=TableProtoMeta
+        ):
+            bad_unslotted_proto_tbl_id: pgd.Col[int] = pgd.pk()
+
+    class FieldSpecProto(Protocol):
+        __slots__ = ()
+        title: pgd.Col[str] = pgd.col(default="x")
+
+    with pytest.raises(
+        SchemaLintError, match=r"Protocol base FieldSpecProto declares field specifiers"
+    ):
+
+        class BadFieldSpecProtoTbl(
+            FieldSpecProto, pgd.Table, schema="app", metaclass=TableProtoMeta
+        ):
+            bad_field_spec_proto_tbl_id: pgd.Col[int] = pgd.pk()
+            title: pgd.Col[str]
 
 
 def test_63_byte_identifier_limit_accepted_at_63_and_rejected_at_64() -> None:
