@@ -254,13 +254,27 @@ def compiled_to_wire(
     engine: PoolEngine | None = None,
 ) -> WireStmt:
     params_in = compiled.params
-    raw_rf: tuple[int, ...] = () if compiled.is_server_json else tuple(compiled.result_formats)
+    raw_rf: tuple[int, ...] = (
+        ()
+        if (compiled.is_server_json or not compiled.result_formats)
+        else tuple(compiled.result_formats)
+    )
     tag = None if silent else _tx_search_path_tag(engine)
     sql = f"{compiled.sql}{tag}" if tag is not None else compiled.sql
+    p_tuple = params_in if type(params_in) is tuple else tuple(params_in)
+    p_oids = (
+        compiled.param_oids
+        if (
+            type(compiled.param_oids) is tuple
+            and len(compiled.param_oids) == len(p_tuple)
+            and (not p_tuple or 0 not in compiled.param_oids)
+        )
+        else resolve_param_oids(len(p_tuple), compiled.param_oids, compiled.param_types)
+    )
     return WireStmt(
         sql=sql,
-        params=tuple(params_in),
-        param_oids=resolve_param_oids(len(params_in), compiled.param_oids, compiled.param_types),
+        params=p_tuple,
+        param_oids=p_oids,
         param_types=compiled.param_types,
         custom_types=compiled.custom_types,
         str_cols=() if compiled.is_server_json else compiled.str_result_cols,

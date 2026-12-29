@@ -173,6 +173,133 @@ class HandshakeResult:
     channel_binding: bool
 
 
+class _ColumnMetaProto(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def type_code(self) -> int: ...
+
+
+class _PgResultProto(Protocol):
+    @property
+    def ntuples(self) -> int: ...
+    @property
+    def nfields(self) -> int: ...
+    @property
+    def status(self) -> int: ...
+    def fformat(self, column: int, /) -> int: ...
+    def get_value(self, row: int, column: int, /) -> bytes | None: ...
+
+
+class _DescCursorProto(Protocol):
+    @property
+    def description(self) -> Sequence[_ColumnMetaProto] | None: ...
+    @property
+    def pgresult(self) -> _PgResultProto | None: ...
+
+
+class _PsyErrorProto(Protocol):
+    @property
+    def sqlstate(self) -> str | None: ...
+    @property
+    def diag(self) -> _DiagnosticProto: ...
+
+
+def build_stmt_wire_error(
+    stmts: list[WireStmt],
+    err_idx: int,
+    exc: _PsyErrorProto,
+    *,
+    stmt_offset: int,
+) -> PgWireError:
+    fields = pg_error_fields_from_diagnostic(exc.diag, fallback_message=str(exc))
+    clamped = err_idx if err_idx < len(stmts) else max(0, len(stmts) - 1)
+    err_stmt = stmts[clamped]
+    if err_stmt.silent or err_stmt.sql.strip().upper() == "COMMIT":
+        adj_idx: int | None = None
+    else:
+        non_silent_idx = sum(1 for s in stmts[:clamped] if not s.silent)
+        adj_idx = max(0, non_silent_idx - stmt_offset)
+    return PgWireError(fields, stmt_index=adj_idx, sql=err_stmt.sql, op_tag=err_stmt.op_tag)
+
+
+def build_exec_infos(
+    stmts: list[WireStmt],
+    hits: list[bool],
+    results: list[WireStmtResult],
+) -> tuple[ExecutedStmtInfo, ...]:
+    return tuple(
+        ExecutedStmtInfo(
+            sql=s.sql,
+            op_tag=s.op_tag,
+            shape_hash=s.shape_hash or 0,
+            prepared_hit=hits[i] if i < len(hits) else False,
+            rows=len(results[i].rows) if i < len(results) else 0,
+            rows_affected=results[i].rows_affected if i < len(results) else 0,
+        )
+        for i, s in enumerate(stmts)
+        if not s.silent
+    )
+
+
+def emit_flush(
+    on_flush: Callable[[BatchFlushSummary], None] | None,
+    statements: tuple[ExecutedStmtInfo, ...],
+    wall_us: int,
+    err_info: PgWireError | None,
+) -> None:
+    if on_flush is None:
+        return
+    on_flush(
+        BatchFlushSummary(
+            sync_count=1,
+            wall_us=wall_us,
+            statements=statements,
+            error_sqlstate=err_info.fields.sqlstate if err_info is not None else None,
+            error_message=err_info.fields.message if err_info is not None else None,
+        )
+    )
+
+
+def extract_cursor_columns(cur: _DescCursorProto) -> tuple[ColumnDesc, ...]:
+    desc = cur.description
+    if not desc:
+        return ()
+    pgres = cur.pgresult
+    return tuple(
+        ColumnDesc(
+            name=str(col.name),
+            type_oid=int(col.type_code),
+            format_code=int(pgres.fformat(idx)) if pgres is not None else 1,
+        )
+        for idx, col in enumerate(desc)
+    )
+
+
+def make_psycopg_row_factory(
+    builder: RowFactoryBuilder,
+    cols: tuple[ColumnDesc, ...] | None = None,
+) -> Callable[[_DescCursorProto], Callable[[Sequence[object]], object]]:
+    if cols is not None:
+        maker = builder(cols)
+        return lambda _cursor: maker
+    return lambda cursor: builder(extract_cursor_columns(cursor))
+
+
+_TX_STATUS_BYTES: dict[int, bytes] = {0: b"I", 2: b"T", 3: b"E"}
+
+
+def build_tx_status_bytes(status: int) -> bytes:
+    return _TX_STATUS_BYTES.get(status, b"?")
+
+
+def merge_startup_options(dsn_options: str | None, extra_options: str | None) -> str | None:
+    """Concatenate DSN `?options=` with optional startup GUC flags (`-c ...`)."""
+    if not extra_options or not dsn_options:
+        return dsn_options or extra_options
+    return f"{dsn_options} {extra_options}"
+
+
 def parse_command_tag_rows(tag: str) -> int:
     """Extract affected row count from PG CommandComplete tags like 'INSERT 0 3' or 'UPDATE 2'."""
     parts = tag.rsplit(" ", 1)

@@ -26,6 +26,7 @@ from pgdorm.runtime._primitives import (
     PgKeyValue,
     PipeHandle,
     PoolEngine,
+    QueryErrorContext,
     WireStmt,
     WireStmtResult,
     extract_scalar_row,
@@ -96,14 +97,19 @@ class _QueuedOp:
     compiled: CompiledQuery
     handle: _ResolvableHandle | None
     wire: WireStmt
+    target: object = None
+
+
+def _lazy_error_ctx(item: object, shape_hash: int | None) -> QueryErrorContext:
+    eff = item if isinstance(item, Executable) else None
+    return extract_query_error_context(eff, shape_hash=shape_hash)
 
 
 def _resolve_handles(ops: list[_QueuedOp], results: list[WireStmtResult]) -> None:
     for op, res in zip(ops, results, strict=True):
         if op.handle is None:
             continue
-        target = hydration_target(op.stmt) if op.stmt is not None else None
-        rows = hydrate_rows(res.rows, res.columns, target=target)
+        rows = hydrate_rows(res.rows, res.columns, target=op.target)
         op.handle._resolve(rows, res.rows_affected)
 
 
@@ -184,18 +190,15 @@ class ReadPipeline:
         with_handle: bool = True,
         optimistic_lock_msg: str | None = None,
     ) -> PipeHandle[T]:
-        ctx = extract_query_error_context(stmt, shape_hash=compiled.shape_hash)
         handle._bind_meta(
-            table=ctx.table,
-            tag=compiled.op_tag or ctx.tag,
+            tag=compiled.op_tag,
             shape_hash=compiled.shape_hash,
             optimistic_lock_msg=optimistic_lock_msg,
+            ctx_fn=_lazy_error_ctx,
+            ctx_item=stmt,
         )
-        rf = (
-            table_row_factory_for_target(hydration_target(stmt))
-            if (with_handle and stmt is not None)
-            else None
-        )
+        target = hydration_target(stmt) if (with_handle and stmt is not None) else None
+        rf = table_row_factory_for_target(target) if target is not None else None
         wire = compiled_to_wire(compiled, row_factory_builder=rf, engine=self._engine)
         self._entries.append(
             _QueuedOp(
@@ -203,6 +206,7 @@ class ReadPipeline:
                 compiled=compiled,
                 handle=handle if with_handle else None,
                 wire=wire,
+                target=target,
             )
         )
         return handle

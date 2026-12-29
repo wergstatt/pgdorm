@@ -87,6 +87,8 @@ class PipeHandle[T]:
     """Deferred result handle populated when its enclosing Pipeline flushes."""
 
     __slots__ = (
+        "_ctx_fn",
+        "_ctx_stmt",
         "_flushed",
         "_optimistic_lock_msg",
         "_rows",
@@ -114,22 +116,33 @@ class PipeHandle[T]:
         self._tag = tag
         self._shape_hash = shape_hash
         self._optimistic_lock_msg = optimistic_lock_msg
+        self._ctx_fn: Callable[[object, int | None], QueryErrorContext] | None = None
+        self._ctx_stmt: object = None
 
     def _bind_meta(
         self,
         *,
-        table: str | None,
-        tag: str | None,
-        shape_hash: int | None,
+        table: str | None = None,
+        tag: str | None = None,
+        shape_hash: int | None = None,
         optimistic_lock_msg: str | None = None,
+        ctx_fn: Callable[[object, int | None], QueryErrorContext] | None = None,
+        ctx_item: object = None,
     ) -> None:
         self._table = table
         self._tag = tag
         self._shape_hash = shape_hash
         self._optimistic_lock_msg = optimistic_lock_msg
+        self._ctx_fn = ctx_fn
+        self._ctx_stmt = ctx_item
 
     def _resolve(self, rows: Sequence[object], rows_affected: int) -> None:
-        resolved = [extract_scalar_row(r) for r in rows] if self._unwrap_scalar else list(rows)
+        if self._unwrap_scalar:
+            resolved: list[object] = [extract_scalar_row(r) for r in rows]
+        elif type(rows) is list:
+            resolved = rows
+        else:
+            resolved = list(rows)
         # typing-boundary: hydrated pipeline rows match PipeHandle[T] element type
         self._rows = cast("list[T]", resolved)
         self._rows_affected = rows_affected
@@ -154,9 +167,18 @@ class PipeHandle[T]:
         return list(self._rows)
 
     def _error_ctx(self) -> QueryErrorContext:
+        if self._ctx_fn is not None:
+            ctx = self._ctx_fn(self._ctx_stmt, self._shape_hash)
+            return QueryErrorContext(
+                table=self._table or ctx.table,
+                tag=self._tag or ctx.tag,
+                shape_hash=self._shape_hash,
+            )
         return QueryErrorContext(table=self._table, tag=self._tag, shape_hash=self._shape_hash)
 
     def one(self, *, error: MissingErrorArg = None) -> T:
+        if self._flushed and len(self._rows) == 1:
+            return self._rows[0]
         self._require_flushed()
         require_cardinality(len(self._rows), allow_none=False, ctx=self._error_ctx(), error=error)
         return self._rows[0]

@@ -207,10 +207,15 @@ def _is_table_cls(target: object) -> TypeIs[type[object]]:
     return isinstance(target, type) and TableInfo.try_of(target) is not None
 
 
+@lru_cache(maxsize=512)
+def _cached_table_row_factory_builder(target: type[object]) -> RowFactoryBuilder:
+    return lambda cols: row_maker(target, cols)
+
+
 def table_row_factory_for_target(target: object) -> RowFactoryBuilder | None:
     """Return a `psycopg` RowFactory builder for `Table`, STI, and `TypeTable` targets."""
     if _is_table_cls(target):
-        return lambda cols: row_maker(target, cols)
+        return _cached_table_row_factory_builder(target)
     return None
 
 

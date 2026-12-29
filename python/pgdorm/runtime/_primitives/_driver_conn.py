@@ -44,10 +44,22 @@ from pgdorm.runtime._primitives._wire_types import (
     RowFactoryBuilder,
     WireStmt,
     WireStmtResult,
-    _DiagnosticProto,
+    _DescCursorProto,
+    _PsyErrorProto,
+    build_exec_infos,
+    build_stmt_wire_error,
+    build_tx_status_bytes,
+    emit_flush,
+    extract_cursor_columns,
+    make_psycopg_row_factory,
+    merge_startup_options,
     parse_command_tag_rows,
     pg_error_fields_from_diagnostic,
 )
+
+_extract_columns = extract_cursor_columns
+_make_psycopg_row_factory = make_psycopg_row_factory
+_build_tx_status_bytes = build_tx_status_bytes
 
 _MIN_PG_VERSION_NUM = 180_000
 _CLIENT_JSON_SPECIAL_OIDS = frozenset(
@@ -103,36 +115,6 @@ class _AsyncConnProto(Protocol):
     def adapters(self) -> object: ...
 
 
-class _ColumnMetaProto(Protocol):
-    @property
-    def name(self) -> str: ...
-    @property
-    def type_code(self) -> int: ...
-
-
-class _PgResultProto(Protocol):
-    @property
-    def ntuples(self) -> int: ...
-    @property
-    def status(self) -> int: ...
-    def fformat(self, column: int, /) -> int: ...
-    def get_value(self, row: int, column: int, /) -> bytes | None: ...
-
-
-class _DescCursorProto(Protocol):
-    @property
-    def description(self) -> Sequence[_ColumnMetaProto] | None: ...
-    @property
-    def pgresult(self) -> _PgResultProto | None: ...
-
-
-class _PsyErrorProto(Protocol):
-    @property
-    def sqlstate(self) -> str | None: ...
-    @property
-    def diag(self) -> _DiagnosticProto: ...
-
-
 class _CursorProto(_DescCursorProto, Protocol):
     @property
     def rowcount(self) -> int: ...
@@ -146,13 +128,6 @@ class _CursorProto(_DescCursorProto, Protocol):
         value: Callable[[_DescCursorProto], Callable[[Sequence[object]], object]],
     ) -> None: ...
     async def fetchall(self) -> list[object]: ...
-
-
-def merge_startup_options(dsn_options: str | None, extra_options: str | None) -> str | None:
-    """Concatenate DSN `?options=` with optional startup GUC flags (`-c ...`)."""
-    if not extra_options or not dsn_options:
-        return dsn_options or extra_options
-    return f"{dsn_options} {extra_options}"
 
 
 def build_connect_conninfo(
@@ -243,27 +218,6 @@ def _is_stmt_prepared(
     return (sql_bytes, param_oids) in prep_mgr._names
 
 
-def _extract_columns(cur: _DescCursorProto) -> tuple[ColumnDesc, ...]:
-    desc = cur.description
-    if not desc:
-        return ()
-    pgres = cur.pgresult
-    return tuple(
-        ColumnDesc(
-            name=str(col.name),
-            type_oid=int(col.type_code),
-            format_code=int(pgres.fformat(idx)) if pgres is not None else 1,
-        )
-        for idx, col in enumerate(desc)
-    )
-
-
-def _make_psycopg_row_factory(
-    builder: RowFactoryBuilder,
-) -> Callable[[_DescCursorProto], Callable[[Sequence[object]], object]]:
-    return lambda cursor: builder(_extract_columns(cursor))
-
-
 def _unwrap_pipeline_aborted(exc: _PsyErrorProto) -> _PsyErrorProto:
     """Recover the root PG error when psycopg's pipeline _exit_gen finally clobbers it."""
     if exc.sqlstate:
@@ -283,22 +237,9 @@ def _unwrap_pipeline_aborted(exc: _PsyErrorProto) -> _PsyErrorProto:
     return exc
 
 
-def _build_stmt_wire_error(
-    stmts: list[WireStmt],
-    err_idx: int,
-    exc: _PsyErrorProto,
-    *,
-    stmt_offset: int,
-) -> PgWireError:
-    fields = pg_error_fields_from_diagnostic(exc.diag, fallback_message=str(exc))
-    clamped = err_idx if err_idx < len(stmts) else max(0, len(stmts) - 1)
-    err_stmt = stmts[clamped]
-    if err_stmt.silent or err_stmt.sql.strip().upper() == "COMMIT":
-        adj_idx: int | None = None
-    else:
-        non_silent_idx = sum(1 for s in stmts[:clamped] if not s.silent)
-        adj_idx = max(0, non_silent_idx - stmt_offset)
-    return PgWireError(fields, stmt_index=adj_idx, sql=err_stmt.sql, op_tag=err_stmt.op_tag)
+@lru_cache(maxsize=512)
+def _sql_utf8(sql: str) -> bytes:
+    return sql.encode("utf-8")
 
 
 def _find_failed_cursor_index(cursors: Sequence[_DescCursorProto]) -> int:
@@ -309,51 +250,6 @@ def _find_failed_cursor_index(cursors: Sequence[_DescCursorProto]) -> int:
         if pgres is None or pgres.status == pq.ExecStatus.FATAL_ERROR:
             return idx
     return max(0, len(cursors) - 1)
-
-
-def _build_exec_infos(
-    stmts: list[WireStmt],
-    hits: list[bool],
-    results: list[WireStmtResult],
-) -> tuple[ExecutedStmtInfo, ...]:
-    return tuple(
-        ExecutedStmtInfo(
-            sql=s.sql,
-            op_tag=s.op_tag,
-            shape_hash=s.shape_hash or 0,
-            prepared_hit=hits[i] if i < len(hits) else False,
-            rows=len(results[i].rows) if i < len(results) else 0,
-            rows_affected=results[i].rows_affected if i < len(results) else 0,
-        )
-        for i, s in enumerate(stmts)
-        if not s.silent
-    )
-
-
-_TX_STATUS_BYTES: dict[int, bytes] = {0: b"I", 2: b"T", 3: b"E"}
-
-
-def _build_tx_status_bytes(status: int) -> bytes:
-    return _TX_STATUS_BYTES.get(status, b"?")
-
-
-def _emit_flush(
-    on_flush: Callable[[BatchFlushSummary], None] | None,
-    statements: tuple[ExecutedStmtInfo, ...],
-    wall_us: int,
-    err_info: PgWireError | None,
-) -> None:
-    if on_flush is None:
-        return
-    on_flush(
-        BatchFlushSummary(
-            sync_count=1,
-            wall_us=wall_us,
-            statements=statements,
-            error_sqlstate=err_info.fields.sqlstate if err_info is not None else None,
-            error_message=err_info.fields.message if err_info is not None else None,
-        )
-    )
 
 
 class PgConnection:
@@ -371,7 +267,9 @@ class PgConnection:
         "_last_used_at",
         "_notify_buf",
         "_poller",
+        "_prep_cols",
         "_prep_mgr",
+        "_prep_rfs",
         "_prepared_enabled",
         "_queries_run",
         "_wire_lock",
@@ -398,6 +296,14 @@ class PgConnection:
             ext_types.sync_adapters(conn.adapters, 0) if ext_types is not None else 0
         )
         self._bypass_sqls: set[str] = set()
+        self._prep_cols: dict[tuple[bytes, tuple[int, ...]], tuple[ColumnDesc, ...]] = {}
+        self._prep_rfs: dict[
+            tuple[bytes, tuple[int, ...]],
+            tuple[
+                RowFactoryBuilder,
+                Callable[[_DescCursorProto], Callable[[Sequence[object]], object]],
+            ],
+        ] = {}
         self._notify_buf: deque[RawNotification] = deque()
         self._poller = make_socket_poller(conn.pgconn)
         self._created_at = self._last_used_at = time.monotonic()
@@ -507,6 +413,8 @@ class PgConnection:
         self._prep_mgr._names.clear()
         self._prep_mgr._counts.clear()
         self._prep_mgr._to_flush.clear()
+        self._prep_cols.clear()
+        self._prep_rfs.clear()
 
     def _handle_batch_err_cache(self, sqlstate: str, err_sql: str | None) -> None:
         if sqlstate in oids.STALE_TYPE_SQLSTATES and self._ext_types is not None:
@@ -529,7 +437,7 @@ class PgConnection:
 
     async def ensure_ext_types(self, names: Sequence[str]) -> None:
         assert self._ext_types is not None
-        self._ext_types_ver = await ensure_conn_ext_types(
+        new_ver = await ensure_conn_ext_types(
             self._conn,
             self._conn.adapters,
             self._ext_types,
@@ -537,37 +445,106 @@ class PgConnection:
             self._ext_types_ver,
             can_query=self.tx_status != b"E",
         )
+        if new_ver != self._ext_types_ver:
+            self._ext_types_ver = new_ver
+            self._prep_cols.clear()
+            self._prep_rfs.clear()
+
+    def _cached_stmt_columns(
+        self,
+        prep_key: tuple[bytes, tuple[int, ...]],
+        cur: _CursorProto,
+    ) -> tuple[ColumnDesc, ...] | None:
+        if self._prep_mgr._to_flush or prep_key not in self._prep_mgr._names:
+            return None
+        cached = self._prep_cols.get(prep_key)
+        if cached is None:
+            return None
+        pgres = cur.pgresult
+        nfields = int(pgres.nfields) if pgres is not None else 0
+        return cached if nfields == len(cached) else None
+
+    def _resolve_stmt_columns(
+        self,
+        stmt: WireStmt,
+        cur: _CursorProto,
+        *,
+        hit: bool,
+    ) -> tuple[ColumnDesc, ...]:
+        prep_key = (_sql_utf8(stmt.sql), stmt.param_oids) if hit else None
+        if prep_key is not None:
+            cached = self._cached_stmt_columns(prep_key, cur)
+            if cached is not None:
+                return cached
+        cols = _extract_columns(cur)
+        if prep_key is not None and prep_key in self._prep_mgr._names:
+            if len(self._prep_cols) >= len(self._prep_mgr._names):
+                self._prep_cols.clear()
+                self._prep_rfs.clear()
+            self._prep_cols[prep_key] = cols
+            self._prep_rfs.pop(prep_key, None)
+        return cols
+
+    def _get_row_factory(
+        self,
+        builder: RowFactoryBuilder,
+        cols: tuple[ColumnDesc, ...],
+        prep_key: tuple[bytes, tuple[int, ...]] | None,
+    ) -> Callable[[_DescCursorProto], Callable[[Sequence[object]], object]]:
+        if prep_key is None:
+            return _make_psycopg_row_factory(builder, cols)
+        cached_rf = self._prep_rfs.get(prep_key)
+        if cached_rf is not None and cached_rf[0] is builder:
+            return cached_rf[1]
+        rf = _make_psycopg_row_factory(builder, cols)
+        if prep_key in self._prep_cols:
+            self._prep_rfs[prep_key] = (builder, rf)
+        return rf
+
+    async def _fetch_stmt_rows(
+        self,
+        stmt: WireStmt,
+        cols: tuple[ColumnDesc, ...],
+        cur: _CursorProto,
+        *,
+        hit: bool,
+    ) -> list[object]:
+        if stmt.raw_json:
+            return _extract_raw_json_rows(cur, cols)
+        if stmt.client_json and any(
+            c.type_oid in _CLIENT_JSON_SPECIAL_OIDS and c.format_code == 1 for c in cols
+        ):
+            return _extract_client_json_rows(cur, cols, self._conn.adapters)
+        if not cols:
+            return []
+        if self._needs_oid_sync(stmt):
+            new_ver = await sync_unknown_result_oids(
+                self._conn,
+                self._conn.adapters,
+                self._ext_types,
+                cols,
+                cur,
+                self._ext_types_ver,
+                can_query=self.tx_status != b"E",
+            )
+            if new_ver != self._ext_types_ver:
+                self._ext_types_ver = new_ver
+                self._prep_cols.clear()
+                self._prep_rfs.clear()
+        if stmt.row_factory_builder is not None:
+            prep_key = (_sql_utf8(stmt.sql), stmt.param_oids) if hit else None
+            cur.row_factory = self._get_row_factory(stmt.row_factory_builder, cols, prep_key)
+        return await cur.fetchall()
 
     async def _collect_stmt_result(
         self, stmt: WireStmt, cur: _CursorProto, *, hit: bool
     ) -> WireStmtResult:
-        cols = _extract_columns(cur)
+        cols = self._resolve_stmt_columns(stmt, cur, hit=hit)
         cmd_tag = cur.statusmessage or ""
         rows_affected = cur.rowcount if cur.rowcount >= 0 else parse_command_tag_rows(cmd_tag)
         if not stmt.raw_json and stmt.str_cols:
             validate_str_result_cols(cols, stmt.str_cols)
-        if stmt.raw_json:
-            rows = _extract_raw_json_rows(cur, cols)
-        elif stmt.client_json and any(
-            c.type_oid in _CLIENT_JSON_SPECIAL_OIDS and c.format_code == 1 for c in cols
-        ):
-            rows = _extract_client_json_rows(cur, cols, self._conn.adapters)
-        elif cur.description is not None:
-            if self._needs_oid_sync(stmt):
-                self._ext_types_ver = await sync_unknown_result_oids(
-                    self._conn,
-                    self._conn.adapters,
-                    self._ext_types,
-                    cols,
-                    cur,
-                    self._ext_types_ver,
-                    can_query=self.tx_status != b"E",
-                )
-            if stmt.row_factory_builder is not None:
-                cur.row_factory = _make_psycopg_row_factory(stmt.row_factory_builder)
-            rows = await cur.fetchall()
-        else:
-            rows = []
+        rows = await self._fetch_stmt_rows(stmt, cols, cur, hit=hit)
         return WireStmtResult(
             columns=cols,
             rows=rows,
@@ -595,7 +572,7 @@ class PgConnection:
             or not self._use_prepared(stmt)
         ):
             return None
-        sql_bytes = stmt.sql.encode("utf-8")
+        sql_bytes = _sql_utf8(stmt.sql)
         if _is_stmt_prepared(self._prep_mgr, sql_bytes, stmt.param_oids, norm_p):
             return sql_bytes
         return None
@@ -637,7 +614,7 @@ class PgConnection:
                     cursors.append(cur)
                     self._prep_mgr.last_hit = False
                     await cur.execute(
-                        stmt.sql.encode("utf-8"),
+                        _sql_utf8(stmt.sql),
                         norm_p,
                         prepare=None if use_prep else False,
                         binary=use_bin,
@@ -686,7 +663,7 @@ class PgConnection:
             except PsyError as exc:
                 root_exc = _unwrap_pipeline_aborted(exc)
                 err_idx = _find_failed_cursor_index(cursors)
-                err_info = _build_stmt_wire_error(stmts, err_idx, root_exc, stmt_offset=stmt_offset)
+                err_info = build_stmt_wire_error(stmts, err_idx, root_exc, stmt_offset=stmt_offset)
                 self._handle_batch_err_cache(err_info.fields.sqlstate, err_info.sql)
                 if not err_info.fields.sqlstate:
                     self.poisoned = True
@@ -715,7 +692,7 @@ class PgConnection:
         self.touch()
 
         if non_silent_count > 0:
-            _emit_flush(on_flush, _build_exec_infos(stmts, hits, results), wall_us, err_info)
+            emit_flush(on_flush, build_exec_infos(stmts, hits, results), wall_us, err_info)
         if err_info is not None:
             raise err_info
         return results
@@ -775,7 +752,7 @@ class PgConnection:
                     info = ExecutedStmtInfo(
                         sql=copy_sql, op_tag=None, prepared_hit=False, rows_affected=rows_copied
                     )
-                    _emit_flush(
+                    emit_flush(
                         on_flush, (info,), max(1, (time.perf_counter_ns() - t0) // 1000), err_info
                     )
         if err_info is not None:

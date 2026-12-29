@@ -1,17 +1,10 @@
 """Strict PostgreSQL parameter value validation, coercion, and PG-type inference."""
 
+import ipaddress
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
-from ipaddress import (
-    IPv4Address,
-    IPv4Interface,
-    IPv4Network,
-    IPv6Address,
-    IPv6Interface,
-    IPv6Network,
-)
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
@@ -51,12 +44,12 @@ _EXACT_TYPE_MAP: dict[type[object], str] = {
     PgInfinity: "timestamptz",
     Point: "point",
     Box: "box",
-    IPv4Address: "inet",
-    IPv6Address: "inet",
-    IPv4Interface: "inet",
-    IPv6Interface: "inet",
-    IPv4Network: "cidr",
-    IPv6Network: "cidr",
+    ipaddress.IPv4Address: "inet",
+    ipaddress.IPv6Address: "inet",
+    ipaddress.IPv4Interface: "inet",
+    ipaddress.IPv6Interface: "inet",
+    ipaddress.IPv4Network: "cidr",
+    ipaddress.IPv6Network: "cidr",
 }
 
 
@@ -106,6 +99,18 @@ def _infer_range_pg_type(rng: Range[object]) -> str:
     return "int8range"
 
 
+def coerce_bind_fast(value: object, pg_type_str: str | None) -> object:
+    """Fast-path parameter coercion for `PreparedQuery.bind()` avoiding `PgType.parse`."""
+    if value is None:
+        return None
+    if pg_type_str is not None and (
+        type(value) is _EXACT_PASS_TYPES.get(pg_type_str)
+        or (type(value) is Decimal and pg_type_str.startswith("numeric("))
+    ):
+        return value
+    return coerce_bind_value(value, pg_type_str)[0]
+
+
 def coerce_bind_value(
     value: object,
     pg_type_str: str | None,
@@ -146,20 +151,11 @@ def _coerce_for_pg_type(value: object, pg_info: PgType) -> object:
 _NONE_TYPE = type(None)
 _TIMESTAMPTZ_TYPES = frozenset({"timestamptz", "timestamp with time zone"})
 _EXACT_PASS_TYPES: dict[str, type[object]] = {
-    "int2": int,
-    "int4": int,
-    "int8": int,
-    "smallint": int,
-    "integer": int,
-    "bigint": int,
+    **dict.fromkeys(_INT_TYPES, int),
     "bool": bool,
     "boolean": bool,
     "numeric": Decimal,
-    "text": str,
-    "varchar": str,
-    "character varying": str,
-    "bpchar": str,
-    "character": str,
+    **dict.fromkeys(("text", "varchar", "character varying", "bpchar", "character"), str),
     "uuid": UUID,
     "date": date,
     "bytea": bytes,
@@ -308,11 +304,19 @@ def _coerce_json(value: object, _canon: str) -> object:
     return dump_json(value)
 
 
+_NET_TYPES = (
+    ipaddress.IPv4Address,
+    ipaddress.IPv6Address,
+    ipaddress.IPv4Interface,
+    ipaddress.IPv6Interface,
+    ipaddress.IPv4Network,
+    ipaddress.IPv6Network,
+    str,
+)
+
+
 def _coerce_network(value: object, canon: str) -> object:
-    if isinstance(
-        value,
-        (IPv4Address, IPv6Address, IPv4Interface, IPv6Interface, IPv4Network, IPv6Network, str),
-    ):
+    if isinstance(value, _NET_TYPES):
         return value
     raise TypeError(
         f"expected network address or str for pg_type '{canon}', got {type(value).__name__}"

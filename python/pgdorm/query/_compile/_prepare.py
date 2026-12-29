@@ -4,20 +4,14 @@ import inspect
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from types import CodeType, FrameType
 from typing import Generic, Protocol, TypeVar, overload, runtime_checkable
 
 from pgdorm._compat import disjoint_base
-from pgdorm.model import (
-    ExprBase,
-    ParamNode,
-    ParamRef,
-    QueryBuildError,
-    UntypedParamRef,
-)
+from pgdorm.model import ExprBase, ParamNode, ParamRef, QueryBuildError, UntypedParamRef
 from pgdorm.query._ast import Executable, ReadQuery
-from pgdorm.query._compile._bind import coerce_bind_value
+from pgdorm.query._compile._bind import coerce_bind_fast
 from pgdorm.query._compile._compile_core import ast_hydration_target, compile_ast_statement
 from pgdorm.query._compile._compiled import CompiledQuery
 
@@ -57,23 +51,36 @@ def _capture_callsite() -> tuple[str, int, str] | None:
         del frame
 
 
+type _SlotPair = tuple[Callable[[CompiledQuery], object], Callable[[CompiledQuery, object], None]]
+
+_COMPILED_COPY_DESCS: tuple[_SlotPair, ...] = tuple(
+    (CompiledQuery.__dict__[s].__get__, CompiledQuery.__dict__[s].__set__)
+    for s in CompiledQuery.__slots__
+    if s not in ("params", "is_template")
+)
+
+
+def _clone_bound_query(tpl: CompiledQuery, params: tuple[object, ...]) -> CompiledQuery:
+    cloned = object.__new__(CompiledQuery)
+    for getter, setter in _COMPILED_COPY_DESCS:
+        setter(cloned, getter(tpl))
+    object.__setattr__(cloned, "params", params)
+    object.__setattr__(cloned, "is_template", False)
+    return cloned
+
+
 def _bind_template_values(tpl: CompiledQuery, bound_values: Mapping[str, object]) -> CompiledQuery:
-    params: list[object] = []
-    for name, raw_t, binder, tpl_val in zip(
-        tpl.param_names,
-        tpl.param_raw_types,
-        tpl.param_binders,
-        tpl.params,
-        strict=True,
-    ):
-        if not name:
-            params.append(tpl_val)
-            continue
-        val = bound_values[name]
-        actual = binder.bind(val) if binder is not None else val
-        coerced, _, _ = coerce_bind_value(actual, raw_t)
-        params.append(coerced)
-    return replace(tpl, params=tuple(params), is_template=False)
+    params = tuple(
+        tpl_val
+        if not name
+        else coerce_bind_fast(
+            binder.bind(bound_values[name]) if binder else bound_values[name], raw_t
+        )
+        for name, raw_t, binder, tpl_val in zip(
+            tpl.param_names, tpl.param_raw_types, tpl.param_binders, tpl.params, strict=True
+        )
+    )
+    return _clone_bound_query(tpl, params)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -112,7 +119,7 @@ class BoundQuery(Executable[_T_co], Generic[_T_co]):  # noqa: UP046
             raise QueryBuildError(f"unexpected bind parameter(s): {', '.join(unexpected)}")
         tpl = self.prepared._template(search_path=search_path)
         if not expected:
-            return replace(tpl, is_template=False)
+            return _clone_bound_query(tpl, tpl.params)
         return _bind_template_values(tpl, self.bound_values)
 
 
@@ -164,9 +171,11 @@ class PreparedQuery(Generic[_T_co]):  # noqa: UP046
         return self._stmt
 
     def _template(self, *, search_path: str | None = None) -> CompiledQuery:
-        if search_path in self._cache:
-            self._cache.move_to_end(search_path)
-            return self._cache[search_path]
+        cached = self._cache.get(search_path)
+        if cached is not None:
+            if len(self._cache) > 1:
+                self._cache.move_to_end(search_path)
+            return cached
         compiled = compile_ast_statement(self._stmt, search_path=search_path, is_template=True)
         self._cache[search_path] = compiled
         while len(self._cache) > _CACHE_MAX:
@@ -174,16 +183,22 @@ class PreparedQuery(Generic[_T_co]):  # noqa: UP046
         return compiled
 
     def bind(self, *args: object, **kwargs: object) -> BoundQuery[_T_co]:
-        if len(args) > len(self._param_names):
-            raise TypeError(
-                f"PreparedQuery.bind() takes at most {len(self._param_names)} positional "
-                f"arguments ({len(args)} given)"
-            )
-        bound: dict[str, object] = dict(zip(self._param_names, args, strict=False))
-        for name, val in kwargs.items():
-            if name in bound:
-                raise TypeError(f"PreparedQuery.bind() got multiple values for parameter {name!r}")
-            bound[name] = val
+        if not args:
+            bound: dict[str, object] = kwargs
+        else:
+            if len(args) > len(self._param_names):
+                msg = (
+                    f"PreparedQuery.bind() takes at most {len(self._param_names)} positional "
+                    f"arguments ({len(args)} given)"
+                )
+                raise TypeError(msg)
+            bound = dict(zip(self._param_names, args, strict=False))
+            for name, val in kwargs.items():
+                if name in bound:
+                    raise TypeError(
+                        f"PreparedQuery.bind() got multiple values for parameter {name!r}"
+                    )
+                bound[name] = val
         cls = ReadBoundQuery if self._is_read else BoundQuery
         return cls(
             prepared=self,
@@ -209,19 +224,16 @@ def _collect_param_names(obj: object, seen: dict[str, None]) -> None:
         return
     if isinstance(obj, (ParamNode, ParamRef, UntypedParamRef)):
         seen.setdefault(obj.name, None)
-        return
-    if isinstance(obj, ExprBase):
+    elif isinstance(obj, ExprBase):
         _collect_param_names(obj.node, seen)
-        return
-    if isinstance(obj, (tuple, list)):
+    elif isinstance(obj, (tuple, list)):
         for item in obj:
             _collect_param_names(item, seen)
-        return
-    if isinstance(obj, Mapping):
+    elif isinstance(obj, Mapping):
         for v in obj.values():
             _collect_param_names(v, seen)
-        return
-    _collect_slot_attrs(obj, seen)
+    else:
+        _collect_slot_attrs(obj, seen)
 
 
 def _collect_slot_attrs(obj: object, seen: dict[str, None]) -> None:
@@ -229,13 +241,11 @@ def _collect_slot_attrs(obj: object, seen: dict[str, None]) -> None:
     seen_attrs: set[str] = set()
     for cls in type(obj).__mro__:
         slots = getattr(cls, "__slots__", ())
-        names = (slots,) if isinstance(slots, str) else slots
-        for attr in names:
+        for attr in (slots,) if isinstance(slots, str) else slots:
             if attr in skip or attr in seen_attrs:
                 continue
             seen_attrs.add(attr)
-            val = getattr(obj, attr, None)
-            if val is not None and val is not obj:
+            if (val := getattr(obj, attr, None)) is not None and val is not obj:
                 _collect_param_names(val, seen)
 
 
