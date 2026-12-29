@@ -533,6 +533,47 @@ async def test_tx_pipeline_stream_and_fixpoint_remaining_branches() -> None:
     finally:
         _exec_st.stream_query_batches = orig_sb2
 
+    # Cancellation during inner.aclose() still poisons and releases pool/tx streams.
+    async def _cancel_on_close_stream(
+        *_args: object, **_kwargs: object
+    ) -> AsyncGenerator[tuple[tuple[Any, ...], list[object]]]:
+        try:
+            yield (make_col("x", 23, 1),), [(1,)]
+        finally:
+            raise asyncio.CancelledError
+
+    orig_sb3 = _exec_st.stream_query_batches
+    _exec_st.stream_query_batches = _cancel_on_close_stream
+    try:
+        pool_conn = FakeConn(_ok)
+        pool_eng = FakeEngine(lambda: pool_conn)
+        rs_cancel = _exec_st.stream_from_pool(pool_eng, q, compiled, batch_size=1)
+        assert await rs_cancel.__anext__() == [(1,)]
+        with pytest.raises(asyncio.CancelledError):
+            await rs_cancel.aclose()
+        assert pool_conn.poisoned is True
+        assert pool_eng.released == [pool_conn]
+
+        tx_conn = FakeConn(_ok)
+        tx_done: list[bool] = []
+        tx_gen = _exec_st.stream_from_tx(
+            tx_conn,
+            eng,
+            q,
+            compiled,
+            batch_size=1,
+            begin_prefix=[],
+            local_settings=(),
+            on_done=lambda: tx_done.append(True),
+        )
+        assert await tx_gen.__anext__() == [(1,)]
+        with pytest.raises(asyncio.CancelledError):
+            await tx_gen.aclose()
+        assert tx_conn.poisoned is True
+        assert tx_done == [True]
+    finally:
+        _exec_st.stream_query_batches = orig_sb3
+
     async with tx.pipeline(commit=False) as pipe_warm:
         h_w = pipe_warm.add(q)
     assert h_w.one() == (1,)

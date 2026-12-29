@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 
 import pytest
 
@@ -111,3 +112,61 @@ async def test_query_timeout_enforced_in_pool_pipeline_and_streams(
     with pytest.raises(pgd.errors.QueryCanceledError) as tx_stream_exc:
         await _run_tx_stream()
     assert tx_stream_exc.value.sqlstate == "57014"
+
+
+async def test_pool_stream_close_cancellation_never_leaks_connection_or_idle_tx(
+    dorm_db: TestDB,
+) -> None:
+    """Cancelling `Pool.stream()` across close timings never leaks conns or idle transactions."""
+    from tests.test_support.model_fixtures import PgStatActivity
+
+    await dorm_db.insert_many([Region(code=f"SC-{i:03d}", name=f"r-{i}") for i in range(64)])
+    query = pgd.select(Region).order_by(Region.region_id)
+
+    for scoped in (False, True):
+        pool = await pgd.Pool.connect(
+            dorm_db.dsn,
+            max_size=1,
+            config=pgd.PoolConfig(acquire_timeout=1.5),
+        )
+        target = pool.as_role(pgd.Role("postgres")) if scoped else pool
+        try:
+            # Warm the single connection so the cancellation sweep hits open-stream & aclose paths.
+            assert await target.scalar(pgd.select_expr(pgd.lit(1))) == 1
+
+            async def _first_batch_then_close(
+                src: pgd.Pool | pgd.runtime.ScopedPool,
+            ) -> list[Region]:
+                async with contextlib.aclosing(src.stream(query, batch_size=4)) as stream:
+                    async for batch in stream:
+                        return batch
+                return []
+
+            for step in range(40):
+                delay = 0.0001 * (step + 1)
+                task = asyncio.create_task(_first_batch_then_close(target))
+                await asyncio.sleep(delay)
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+                assert pool.stats().connections_in_use == 0
+
+            # Pool with max_size=1 must immediately serve new queries without PoolTimeoutError.
+            assert await target.scalar(pgd.select_expr(pgd.lit(42))) == 42
+            assert pool.stats().connections_in_use == 0
+
+            # Verify zero backends remain stuck `idle in transaction` for this database.
+            idle_tx = await dorm_db.all(
+                pgd.select(PgStatActivity)
+                .columns(PgStatActivity.pid, PgStatActivity.state)
+                .where(
+                    PgStatActivity.datname == pgd.func("current_database"),
+                    PgStatActivity.state.like("idle in transaction%"),
+                )
+                .allow_seq_scan(reason="pg_stat_activity leak check")
+            )
+            assert idle_tx == [], (
+                f"Leaked idle-in-transaction backends (scoped={scoped}): {idle_tx}"
+            )
+        finally:
+            await pool.close()

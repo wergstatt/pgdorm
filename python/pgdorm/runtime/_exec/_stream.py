@@ -111,11 +111,16 @@ async def _stream_from_pool_gen[T](
         conn.poisoned = True
         reraise_wire_error(exc)
     finally:
-        if inner is not None:
-            await inner.aclose()
-        if del_state:
-            del_state.clear()
-            engine.release(conn)
+        try:
+            if inner is not None:
+                await inner.aclose()
+        except BaseException:
+            conn.poisoned = True
+            raise
+        finally:
+            if del_state:
+                del_state.clear()
+                engine.release(conn)
 
 
 def stream_from_pool[T](
@@ -206,5 +211,10 @@ async def stream_from_tx[T](
     except PgWireError as exc:
         reraise_wire_error(exc)
     finally:
-        await inner.aclose()
-        on_done()
+        try:
+            await inner.aclose()
+        except BaseException:
+            conn.poisoned = True
+            raise
+        finally:
+            on_done()

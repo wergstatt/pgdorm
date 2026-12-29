@@ -549,3 +549,9 @@ class IndexOrderEdgeItem(pgd.Table, schema="ext"):
                 name="ix_edge_expr_orders",
             ),
         )
+
+
+class PgStatActivity(pgd.Table, schema="pg_catalog", read_only=True):
+    pid: pgd.Col[int] = pgd.pk()
+    datname: pgd.Col[str | None] = pgd.col(default=None)
+    state: pgd.Col[str | None] = pgd.col(default=None)
