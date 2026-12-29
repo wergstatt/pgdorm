@@ -1,7 +1,14 @@
 """6-stage `SELECT` SQL AST branch coverage probe emitter with correlated subquery dedup."""
 
 from pgdorm.enums import GroupByKind, SqlBranchKind
-from pgdorm.model import BoolCombineNode, ColNode, ExistsNode, ExprNode, InSubqueryNode
+from pgdorm.model import (
+    BoolCombineNode,
+    ColNode,
+    ExistsNode,
+    ExprNode,
+    InSubqueryNode,
+    collect_subquery_nodes,
+)
 from pgdorm.query._ast import (
     Cte,
     CteRef,
@@ -21,9 +28,8 @@ from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
     SubqRenderer,
-    _as_node,
     _emit_clause_pair,
-    collect_subquery_nodes,
+    as_expr_node,
     contains_aggregate_or_window,
     expr_nodes,
     extract_predicate_branches,
@@ -83,7 +89,7 @@ def _render_group_by(
                 )
                 gb_parts.append(f"GROUPING SETS ({sets_sql})")
         else:
-            node = _as_node(item)
+            node = as_expr_node(item)
             eff = replace_nodes_by_eq(node, gb_pairs) if (node is not None and gb_pairs) else item
             gb_parts.append(writer.render_expr(eff))
     return "\n    GROUP BY " + ", ".join(gb_parts)
@@ -154,7 +160,7 @@ def emit_group_having_stage(
         )
         having_guard = f"({writer.render_expr(eff_h)}) IS TRUE"
     for col in stmt.explicit_columns:
-        node = _as_node(col)
+        node = as_expr_node(col)
         if node is not None and node not in compound_gbs:
             eff_c = replace_nodes_by_eq(node, gb_pairs) if gb_pairs else node
             extract_value_expr_branches(eff_c, env=env, guard_sql=having_guard)
@@ -322,8 +328,7 @@ def _full_from_clause(stmt: Select[object], writer: SqlWriter, render_subq: Subq
 def _dedup_subqueries_in_node(
     node: ExprNode, state: ProbeBuilderState, writer: SqlWriter
 ) -> tuple[dict[int, ColNode], list[tuple[str, str]]]:
-    found: list[ExprNode] = []
-    collect_subquery_nodes(node, found)
+    found = collect_subquery_nodes(node)
     if not found:
         return {}, []
     mapping: dict[int, ColNode] = {}

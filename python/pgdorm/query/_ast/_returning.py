@@ -17,6 +17,7 @@ from pgdorm.model import (
 )
 from pgdorm.query._ast._sources import (
     Executable,
+    StmtChildren,
     _SeqScanMixin,
     is_concrete_table,
     retype_replace,
@@ -147,6 +148,9 @@ class Returning[T](_SeqScanMixin, Executable[T]):
     timeout_ms: int | None = None
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
+
+    def children(self) -> StmtChildren:
+        return StmtChildren(stmts=(self.stmt,), exprs=self.returning_items)
 
     def _resolve_into(self, model_cls: object) -> tuple[object, tuple[object, ...]]:
         tbl_stmt = _as_has_table(self.stmt)

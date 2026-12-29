@@ -29,7 +29,7 @@ from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
     SubqRenderer,
-    _as_node,
+    as_expr_node,
     assignment_subs,
     extract_predicate_branches,
     extract_value_expr_branches,
@@ -100,10 +100,10 @@ def _emit_dml_set_and_returning(
     subs = assignment_subs(stmt.assignments, stmt.table) if isinstance(stmt, Update) else {}
     if isinstance(stmt, Update):
         for _, val in stmt.assignments:
-            if (node := _as_node(val)) is not None:
+            if (node := as_expr_node(val)) is not None:
                 extract_value_expr_branches(node, env=env, guard_sql=where_guard)
     for ret_item in returning_items:
-        node = _as_node(ret_item)
+        node = as_expr_node(ret_item)
         if node is not None and not isinstance(node, ColNode):
             eff = substitute_col_exprs(node, subs) if subs else node
             extract_value_expr_branches(eff, env=env, guard_sql=where_guard)
@@ -394,7 +394,7 @@ def _emit_on_conflict_part(
         )
         env = ExprExtractEnv(state=state, writer=w, ctx=ins_ctx, items=items)
         for _, val in oc.update_assignments:
-            if (node := _as_node(val)) is not None:
+            if (node := as_expr_node(val)) is not None:
                 extract_value_expr_branches(
                     _rewrite_excluded_to_s(node), env=env, guard_sql=set_guard
                 )
@@ -434,7 +434,7 @@ def emit_insert_probes(
         w_ret = share_writer(writer, qualify=False, alias_remap={tbl_name: "s"})
         env = ExprExtractEnv(state=state, writer=w_ret, ctx=ins_ctx, items=ret_items)
         for item in returning_items:
-            if (node := _as_node(item)) is not None:
+            if (node := as_expr_node(item)) is not None:
                 extract_value_expr_branches(node, env=env)
         if ret_items:
             parts.append(wrap_array_cte(len(parts), ret_items, "_cov_msrc_0 AS s"))

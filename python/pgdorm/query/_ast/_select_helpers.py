@@ -19,7 +19,12 @@ from pgdorm.model import (
     coerce_bool_predicate,
 )
 from pgdorm.query._ast._joins import (
+    AsofJoinSpec,
+    IncludeSpec,
     JoinSpec,
+    KnnJoinSpec,
+    LateralJoinSpec,
+    SemiAntiJoinSpec,
     is_cols_indexed_btree,
     resolve_fk_join,
 )
@@ -28,7 +33,9 @@ from pgdorm.query._ast._sources import (
     AnyTableLike,
     Cte,
     CteRef,
+    Executable,
     RecursiveCte,
+    StmtChildren,
     WriteCte,
     is_concrete_table,
     source_alias_name,
@@ -406,3 +413,58 @@ def track_uncoalesced_cols(
             if cname not in using_set:
                 counts[cname] = counts.get(cname, 0) + 1
     return {cname for cname, cnt in counts.items() if cnt >= 2}
+
+
+def _append_temporal_and_include_children(
+    asof_joins: Sequence[AsofJoinSpec],
+    knn_joins: Sequence[KnnJoinSpec],
+    includes: Sequence[IncludeSpec],
+    sources: list[object],
+    exprs: list[object],
+) -> None:
+    for spec in (*asof_joins, *knn_joins):
+        sources.append(spec.target)
+        exprs.append(spec.on_at_left)
+        exprs.extend(left_e for left_e, _ in spec.by_pairs)
+        if spec.where_expr is not None:
+            exprs.append(spec.where_expr)
+    for inc in includes:
+        if inc.through is not None:
+            sources.append(inc.through)
+        sources.append(inc.target)
+        if inc.on_expr is not None:
+            exprs.append(inc.on_expr)
+        if inc.where_expr is not None:
+            exprs.append(inc.where_expr)
+        exprs.extend(inc.order_by)
+
+
+def collect_select_join_children(
+    joins: Sequence[JoinSpec],
+    laterals: Sequence[LateralJoinSpec],
+    semi_anti_joins: Sequence[SemiAntiJoinSpec],
+    asof_joins: Sequence[AsofJoinSpec],
+    knn_joins: Sequence[KnnJoinSpec],
+    includes: Sequence[IncludeSpec],
+) -> StmtChildren:
+    """Collect sources, nested statements, and expressions from `Select` join/include specs."""
+    sources: list[object] = []
+    stmts: list[Executable[object]] = []
+    exprs: list[object] = []
+    for j in joins:
+        sources.append(j.target)
+        if j.on_expr is not None:
+            exprs.append(j.on_expr)
+        exprs.extend(j.extra_on)
+    for lat in laterals:
+        stmts.append(lat.source.query)
+        if lat.on_expr is not None:
+            exprs.append(lat.on_expr)
+    for sa in semi_anti_joins:
+        sources.append(sa.target)
+        if sa.where_expr is not None:
+            exprs.append(sa.where_expr)
+        if sa.on_expr is not None:
+            exprs.append(sa.on_expr)
+    _append_temporal_and_include_children(asof_joins, knn_joins, includes, sources, exprs)
+    return StmtChildren(sources=tuple(sources), stmts=tuple(stmts), exprs=tuple(exprs))

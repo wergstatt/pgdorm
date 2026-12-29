@@ -661,7 +661,9 @@ def _walk_nodes(node: ExprNode) -> list[ExprNode]:
     while stack:
         cur = stack.pop()
         out.append(cur)
-        stack.extend(cur.children())
+        children = cur.children()
+        if children:
+            stack.extend(reversed(children))
     return out
 
 
@@ -679,11 +681,12 @@ def policy_subqueries(node: ExprNode) -> tuple[PolicySubqueryCheck, ...]:
 def collect_subquery_nodes(
     node: ExprNode,
 ) -> tuple[ExistsNode | InSubqueryNode | SubqueryNode, ...]:
-    return tuple(
-        sub
-        for sub in _walk_nodes(node)
-        if isinstance(sub, (ExistsNode, InSubqueryNode, SubqueryNode))
-    )
+    """Collect distinct `ExistsNode`/`InSubqueryNode`/`SubqueryNode` nodes in pre-order."""
+    out: list[ExistsNode | InSubqueryNode | SubqueryNode] = []
+    for sub in _walk_nodes(node):
+        if isinstance(sub, (ExistsNode, InSubqueryNode, SubqueryNode)) and sub not in out:
+            out.append(sub)
+    return tuple(out)
 
 
 def contains_aggregate(node: ExprNode) -> bool:

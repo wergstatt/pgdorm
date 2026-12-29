@@ -11,6 +11,7 @@ from pgdorm.model import (
     ColBase,
     ColNode,
     ExprBase,
+    ExprNode,
     NamedExpr,
     NamedExprBase,
     PgType,
@@ -34,6 +35,7 @@ from pgdorm.query._ast._sources import (
     Executable,
     ReadQuery,
     RecursiveCte,
+    StmtChildren,
     WriteCte,
     _pg_types_compatible,
     as_select_like,
@@ -347,6 +349,22 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
     timeout_ms: int | None = None
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
+
+    def children(self) -> StmtChildren:
+        sources: list[object] = [self.table]
+        stmts: tuple[Executable[object], ...] = ()
+        if isinstance(self.source, Executable):
+            stmts = (self.source,)
+        elif self.source is not None:
+            sources.append(self.source)
+        exprs: list[object] = []
+        if self.on_pred is not None:
+            exprs.append(self.on_pred)
+        for wc in self.when_clauses:
+            if wc.condition is not None:
+                exprs.append(wc.condition)
+            exprs.extend(v for _, v in wc.assignments if isinstance(v, (ExprBase, ExprNode)))
+        return StmtChildren(sources=tuple(sources), stmts=stmts, exprs=tuple(exprs))
 
     def allow_full_table(self, *, reason: str) -> Merge[T, S]:
         return replace(

@@ -457,9 +457,8 @@ def test_insert_dml_merge_and_cov_meta_edge_cases() -> None:
             )
         )
     )
-    _cov_meta_mod._record_source_cov(pgd.select(Room), nn_d, rng_d)
+    assert "room" in dict(extract_nn(pgd.merge(Region).using(pgd.select(Room))))
     _cov_meta_mod._record_source_cov(pgd.unnest(x=[1]), nn_d, rng_d)
-    assert "room" in nn_d
     nn_th = dict(
         extract_nn(
             replace(

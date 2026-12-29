@@ -8,6 +8,7 @@ from pgdorm.model import (
     BoolPredicate,
     ColBase,
     ExprBase,
+    ExprNode,
     Patch,
     QueryBuildError,
     Table,
@@ -24,6 +25,7 @@ from pgdorm.query._ast._sources import (
     CteRef,
     Executable,
     RecursiveCte,
+    StmtChildren,
     UnnestSource,
     WriteCte,
     is_concrete_table,
@@ -137,6 +139,16 @@ class Update[T](_ReturningMixin, Executable[T]):
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
 
+    def children(self) -> StmtChildren:
+        sources: tuple[object, ...] = (
+            (self.table, *self.from_sources) if self.from_sources else (self.table,)
+        )
+        assign_exprs = tuple(v for _, v in self.assignments if isinstance(v, (ExprBase, ExprNode)))
+        exprs: tuple[object, ...] = (
+            (*assign_exprs, *self.where_preds) if assign_exprs else self.where_preds
+        )
+        return StmtChildren(sources=sources, exprs=exprs)
+
     def set(self, *assigns: Assign[T], **kwargs: object) -> Update[T]:
         merged = dict(self.assignments)
         for item in assigns:
@@ -211,6 +223,12 @@ class Delete[T](_ReturningMixin, Executable[T]):
     timeout_ms: int | None = None
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
+
+    def children(self) -> StmtChildren:
+        sources: tuple[object, ...] = (
+            (self.table, *self.using_sources) if self.using_sources else (self.table,)
+        )
+        return StmtChildren(sources=sources, exprs=self.where_preds)
 
     def using(self, *sources: AnyTableLike | AnyCte | UnnestSource) -> Delete[T]:
         validated = _validate_dml_sources(sources, method_name="Delete.using(...)")

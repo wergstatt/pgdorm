@@ -31,6 +31,7 @@ from pgdorm.model import (
     TableInfo,
     TupleNode,
     UnaryOpNode,
+    collect_subquery_nodes,
 )
 from tests.test_support.dorm import Booking, Dormitory, Guest, Region, Room
 
@@ -72,10 +73,8 @@ emit_insert_probes = _dml_mod.emit_insert_probes
 ExprExtractEnv = _expr_mod.ExprExtractEnv
 extract_predicate_branches = _expr_mod.extract_predicate_branches
 extract_value_expr_branches = _expr_mod.extract_value_expr_branches
-_as_node = _walk_mod._as_node
+as_expr_node = _walk_mod.as_expr_node
 assignment_subs = _walk_mod.assignment_subs
-collect_subquery_nodes = _walk_mod.collect_subquery_nodes
-direct_children = _walk_mod.direct_children
 expr_nodes = _walk_mod.expr_nodes
 replace_nodes_by_eq = _walk_mod.replace_nodes_by_eq
 replace_nodes_by_id = _walk_mod.replace_nodes_by_id
@@ -258,16 +257,14 @@ def test_expr_walk_and_any_param_edge_cases() -> None:
     cs = CaseNode(whens=((CompareNode(op="=", left=c, right=lit1), lit2),), else_expr=lit1)
     insq = InSubqueryNode(left=c, payload=pgd.select(Region), negated=False)
 
-    assert _as_node(c) is c
-    assert direct_children(btw) == [c, lit1, lit2]
-    assert direct_children(atz) == [c, LitNode(value="UTC")]
-    assert direct_children(tup) == [c, lit1]
-    assert direct_children(insq) == [c]
+    assert as_expr_node(c) is c
+    assert btw.children() == (c, lit1, lit2)
+    assert atz.children() == (c, LitNode(value="UTC"))
+    assert tup.children() == (c, lit1)
+    assert insq.children() == (c,)
 
-    found: list[ExprNode] = []
-    collect_subquery_nodes(insq, found)
-    collect_subquery_nodes(insq, found)  # duplicate branch
-    assert len(found) == 1
+    dup_sq = BoolCombineNode(op="AND", items=(insq, insq))
+    assert collect_subquery_nodes(dup_sq) == (insq,)
 
     subs: dict[str, ExprNode] = {"score": lit2}
     assert isinstance(substitute_col_exprs(un, subs), UnaryOpNode)
@@ -681,7 +678,7 @@ def test_remaining_compiler_branch_edge_cases() -> None:
         negated=False,
         ilike=False,
     )
-    assert len(direct_children(lk)) == 3
+    assert len(lk.children()) == 3
     assert "c" in assignment_subs([("c", ColNode(table="g", name="x"))], Guest)
     assert expr_nodes([123, ColNode(table="g", name="x")]) == [ColNode(table="g", name="x")]
 

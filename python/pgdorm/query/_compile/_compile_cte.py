@@ -1,15 +1,12 @@
 """CTE hoisting, CTE SQL rendering, and `SetOp` compiler helpers."""
 
-from collections.abc import Callable, Mapping, Sequence
-from functools import lru_cache
-from operator import attrgetter
+from collections.abc import Sequence
 
 from pgdorm.enums import SetOpKind
 from pgdorm.model import (
     AliasedExpr,
     ColBase,
     ColNode,
-    Create,
     CurrvalNode,
     ExcludedNode,
     ExistsNode,
@@ -24,36 +21,27 @@ from pgdorm.model import (
     ParamRef,
     QueryBuildError,
     SubqueryNode,
-    Table,
     TableAlias,
     TypeTableAlias,
     UntypedParamRef,
+    collect_subquery_nodes,
 )
 from pgdorm.query._ast import (
-    AsofJoinSpec,
     Cte,
     CteRef,
-    Delete,
-    FuncSelect,
+    Executable,
     FuncSource,
-    Insert,
-    InsertFromSelect,
-    InsertMany,
-    KnnJoinSpec,
-    Merge,
-    OnConflictSpec,
     ReadQuery,
     RecursiveCte,
-    Returning,
     Select,
     SetOp,
+    StmtChildren,
     Truncate,
     UnnestSource,
-    Update,
     UpdateMany,
     WithQuery,
     WriteCte,
-    WriteWithQuery,
+    iter_expr_nodes,
 )
 from pgdorm.query._clauses import GroupByItem
 from pgdorm.query._compile._ddl_validate import quote_ident
@@ -107,199 +95,19 @@ _LEAF_TYPES: frozenset[type[object]] = frozenset(
 )
 
 
-@lru_cache(maxsize=256)
-def _table_col_getters(cls: type[Table]) -> tuple[Callable[[object], object], ...]:
-    return tuple(attrgetter(col) for col in cls.__pg_meta__.columns)
-
-
-def _push_temporal_joins(specs: Sequence[AsofJoinSpec | KnnJoinSpec], stack: list[object]) -> None:
-    for spec in specs:
-        stack.append(spec.on_at_left.node)
-        for left_e, _ in spec.by_pairs:
-            stack.append(left_e.node)
-        if spec.where_expr is not None:
-            stack.append(spec.where_expr.node)
-
-
-def _push_select_extras(sel: Select[object], stack: list[object]) -> None:
-    for sa in sel.semi_anti_joins:
-        if sa.on_expr is not None:
-            stack.append(sa.on_expr.node)
-        if sa.where_expr is not None:
-            stack.append(sa.where_expr.node)
-    if sel.asof_joins or sel.knn_joins:
-        _push_temporal_joins((*sel.asof_joins, *sel.knn_joins), stack)
-    for inc in sel.includes:
-        if inc.on_expr is not None:
-            stack.append(inc.on_expr.node)
-        if inc.where_expr is not None:
-            stack.append(inc.where_expr.node)
-        if inc.order_by:
-            stack.extend(inc.order_by)
-
-
-def _push_select_joins(sel: Select[object], stack: list[object]) -> bool:
-    cte_types = _CTE_TYPES_SET
-    for j in sel.joins:
-        if type(j.target) in cte_types:
-            return True
-        if j.on_expr is not None:
-            stack.append(j.on_expr.node)
-        stack.extend(j.extra_on)
-    return False
-
-
-def _push_select_laterals(sel: Select[object], stack: list[object]) -> None:
-    for lat in sel.laterals:
-        stack.append(lat.source.query)
-        if lat.on_expr is not None:
-            stack.append(lat.on_expr.node)
-
-
-def _push_select(sel: Select[object], stack: list[object]) -> bool:
-    src = sel.source
-    if src is not None:
-        if type(src) in _CTE_TYPES_SET:
+def _push_stmt_children(
+    ch: StmtChildren, cte_types: frozenset[type[object]], stack: list[object]
+) -> bool:
+    for src in ch.sources:
+        if type(src) in cte_types:
             return True
         if isinstance(src, FuncSource):
             stack.append(src.func_expr.node)
-    if sel.joins and _push_select_joins(sel, stack):
-        return True
-    if sel.laterals:
-        _push_select_laterals(sel, stack)
-    for seq in (
-        sel.where_preds,
-        sel.explicit_columns,
-        sel.having_preds,
-        sel.order_by_specs,
-        sel.group_by_items,
-        sel.distinct_on,
-    ):
-        if seq:
-            stack.extend(seq)
-    if sel.semi_anti_joins or sel.asof_joins or sel.knn_joins or sel.includes:
-        _push_select_extras(sel, stack)
+    if ch.stmts:
+        stack.extend(ch.stmts)
+    if ch.exprs:
+        stack.extend(ch.exprs)
     return False
-
-
-def _push_update(upd: Update[object], stack: list[object]) -> bool:
-    if upd.from_sources:
-        for src in upd.from_sources:
-            if type(src) in _CTE_TYPES_SET:
-                return True
-    if upd.where_preds:
-        stack.extend(upd.where_preds)
-    for _, val in upd.assignments:
-        if isinstance(val, ExprBase):
-            stack.append(val.node)
-    return False
-
-
-def _push_delete(d: Delete[object], stack: list[object]) -> bool:
-    if d.using_sources:
-        for src in d.using_sources:
-            if type(src) in _CTE_TYPES_SET:
-                return True
-    if d.where_preds:
-        stack.extend(d.where_preds)
-    return False
-
-
-def _push_on_conflict(oc: OnConflictSpec, stack: list[object]) -> None:
-    if oc.target_items:
-        stack.extend(oc.target_items)
-    if oc.target_where is not None:
-        stack.append(oc.target_where.node)
-    if oc.update_where is not None:
-        stack.append(oc.update_where.node)
-    for _, val in oc.update_assignments:
-        if isinstance(val, ExprBase):
-            stack.append(val.node)
-
-
-def _push_row_exprs(row: object, stack: list[object]) -> None:
-    if isinstance(row, Mapping):
-        vals: Sequence[object] | object = tuple(row.values())
-    elif isinstance(row, Create):
-        vals = tuple(row._values.values())
-    elif isinstance(row, Table):
-        vals = tuple(g(row) for g in _table_col_getters(type(row)))
-    else:
-        return
-    for val in vals:
-        if isinstance(val, ExprBase):
-            stack.append(val.node)
-
-
-def _push_insert(
-    ins: Insert[object] | InsertFromSelect[object] | InsertMany[object], stack: list[object]
-) -> bool:
-    if isinstance(ins, Insert):
-        if ins.from_select_query is not None:
-            stack.append(ins.from_select_query)
-        if ins.row_value is not None:
-            _push_row_exprs(ins.row_value, stack)
-    if ins.on_conflict is not None:
-        _push_on_conflict(ins.on_conflict, stack)
-    for _, val in ins.overrides:
-        if isinstance(val, ExprBase):
-            stack.append(val.node)
-    return False
-
-
-def _push_merge(m: Merge[object, object], stack: list[object]) -> bool:
-    src = m.source
-    if src is not None:
-        if type(src) in _CTE_TYPES_SET:
-            return True
-        if isinstance(src, ReadQuery):
-            stack.append(src)
-    if m.on_pred is not None:
-        stack.append(m.on_pred.node)
-    for wc in m.when_clauses:
-        if wc.condition is not None:
-            stack.append(wc.condition.node)
-        for _, val in wc.assignments:
-            if isinstance(val, ExprBase):
-                stack.append(val.node)
-    return False
-
-
-def _push_returning(ret: Returning[object], stack: list[object]) -> bool:
-    stack.append(ret.stmt)
-    stack.extend(ret.returning_items)
-    return False
-
-
-def _push_setop(s: SetOp[object], stack: list[object]) -> bool:
-    stack.append(s.left)
-    stack.append(s.right)
-    if s.order_by_specs:
-        stack.extend(s.order_by_specs)
-    return False
-
-
-def _push_with(w: WithQuery[object] | WriteWithQuery[object], stack: list[object]) -> bool:
-    if w.ctes:
-        return True
-    stack.append(w.query)
-    return False
-
-
-_CTE_SCAN_DISPATCH: dict[type[object], Callable[..., bool]] = {
-    Select: _push_select,
-    FuncSelect: _push_select,
-    Update: _push_update,
-    Delete: _push_delete,
-    Insert: _push_insert,
-    InsertFromSelect: _push_insert,
-    InsertMany: _push_insert,
-    Merge: _push_merge,
-    Returning: _push_returning,
-    SetOp: _push_setop,
-    WithQuery: _push_with,
-    WriteWithQuery: _push_with,
-}
 
 
 def _push_expr_node(node: ExprNode, stack: list[object]) -> None:
@@ -330,7 +138,6 @@ def has_any_cte(root: object) -> bool:
     stack: list[object] = [root]
     leaf_types = _LEAF_TYPES
     cte_types = _CTE_TYPES_SET
-    dispatch = _CTE_SCAN_DISPATCH
     while stack:
         cur = stack.pop()
         t = type(cur)
@@ -340,59 +147,82 @@ def has_any_cte(root: object) -> bool:
             return True
         if isinstance(cur, ExprBase):
             stack.append(cur.node)
-            continue
-        if isinstance(cur, ExprNode):
+        elif isinstance(cur, ExprNode):
             _push_expr_node(cur, stack)
-            continue
-        handler = dispatch.get(t)
-        if handler is not None:
-            if handler(cur, stack):
+        elif isinstance(cur, Executable):
+            if _push_stmt_children(cur.children(), cte_types, stack):
                 return True
-            continue
-        _push_non_expr_item(cur, stack)
+        else:
+            _push_non_expr_item(cur, stack)
     return False
 
 
 def collect_unbound_ctes(
-    obj: object,
+    stmt: Executable[object],
     bound_names: set[str],
     out: list[Cte | RecursiveCte],
     *,
     seen_by_name: dict[str, Cte | WriteCte | RecursiveCte] | None = None,
 ) -> None:
     """Recursively discover unbound read/recursive CTEs referenced inside a statement."""
-    if not has_any_cte(obj):
+    if not has_any_cte(stmt):
         return
     by_name: dict[str, Cte | WriteCte | RecursiveCte] = (
         seen_by_name if seen_by_name is not None else {c.name: c for c in out}
     )
-    _walk_for_ctes(obj, bound_names, out, set(), by_name)
+    _walk_stmt_for_ctes(stmt, bound_names, out, set(), by_name)
 
 
-def _walk_for_ctes(
-    obj: object,
+def _walk_source_for_ctes(
+    src: object,
     bound_names: set[str],
     out: list[Cte | RecursiveCte],
     seen_ids: set[int],
     seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
 ) -> None:
-    if obj is None or isinstance(obj, (str, bytes, int, float, bool)):
-        return
-    oid = id(obj)
-    if oid in seen_ids:
-        return
-    seen_ids.add(oid)
-    if isinstance(obj, WriteCte):
-        if obj.name not in bound_names:
+    if isinstance(src, WriteCte):
+        if src.name not in bound_names:
             raise QueryBuildError(
-                f"Writable CTE '{obj.name}' must be explicitly bound with "
-                f"pg.with_({obj.name}, query=...)"
+                f"Writable CTE '{src.name}' must be explicitly bound with "
+                f"pg.with_({src.name}, query=...)"
             )
+    elif isinstance(src, (Cte, RecursiveCte)):
+        _record_unbound_cte(src, bound_names, out, seen_ids, seen_by_name)
+    elif isinstance(src, FuncSource):
+        _walk_expr_for_ctes(src.func_expr, bound_names, out, seen_ids, seen_by_name)
+
+
+def _walk_expr_for_ctes(
+    item: object,
+    bound_names: set[str],
+    out: list[Cte | RecursiveCte],
+    seen_ids: set[int],
+    seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
+) -> None:
+    for node in iter_expr_nodes(item):
+        for sub in collect_subquery_nodes(node):
+            assert isinstance(sub.payload, Executable)
+            _walk_stmt_for_ctes(sub.payload, bound_names, out, seen_ids, seen_by_name)
+
+
+def _walk_stmt_for_ctes(
+    stmt: Executable[object],
+    bound_names: set[str],
+    out: list[Cte | RecursiveCte],
+    seen_ids: set[int],
+    seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
+) -> None:
+    sid = id(stmt)
+    if sid in seen_ids:
         return
-    if isinstance(obj, (Cte, RecursiveCte)):
-        _record_unbound_cte(obj, bound_names, out, seen_ids, seen_by_name)
-        return
-    _walk_children_for_ctes(obj, bound_names, out, seen_ids, seen_by_name)
+    seen_ids.add(sid)
+    ch = stmt.children()
+    for src in ch.sources:
+        _walk_source_for_ctes(src, bound_names, out, seen_ids, seen_by_name)
+    for sub in ch.stmts:
+        _walk_stmt_for_ctes(sub, bound_names, out, seen_ids, seen_by_name)
+    for item in ch.exprs:
+        _walk_expr_for_ctes(item, bound_names, out, seen_ids, seen_by_name)
 
 
 def _record_unbound_cte(
@@ -402,81 +232,23 @@ def _record_unbound_cte(
     seen_ids: set[int],
     seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
 ) -> None:
+    oid = id(obj)
+    if oid in seen_ids:
+        return
+    seen_ids.add(oid)
     existing = seen_by_name.get(obj.name)
     if existing is not None and existing is not obj:
         raise QueryBuildError(f"Duplicate CTE name '{obj.name}'")
     if obj.name in bound_names:
         return
     if isinstance(obj, Cte):
-        _walk_for_ctes(obj.query, bound_names, out, seen_ids, seen_by_name)
+        _walk_stmt_for_ctes(obj.query, bound_names, out, seen_ids, seen_by_name)
     else:
-        _walk_for_ctes(obj.base, bound_names, out, seen_ids, seen_by_name)
-        _walk_for_ctes(obj.step, bound_names, out, seen_ids, seen_by_name)
+        _walk_stmt_for_ctes(obj.base, bound_names, out, seen_ids, seen_by_name)
+        _walk_stmt_for_ctes(obj.step, bound_names, out, seen_ids, seen_by_name)
     bound_names.add(obj.name)
     seen_by_name[obj.name] = obj
     out.append(obj)
-
-
-def _walk_children_for_ctes(
-    obj: object,
-    bound_names: set[str],
-    out: list[Cte | RecursiveCte],
-    seen_ids: set[int],
-    seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
-) -> None:
-    if isinstance(obj, (AliasedExpr, ExprBase)):
-        _walk_for_ctes(obj.node, bound_names, out, seen_ids, seen_by_name)
-        return
-    if isinstance(obj, (tuple, list)):
-        for it in obj:
-            _walk_for_ctes(it, bound_names, out, seen_ids, seen_by_name)
-        return
-    if isinstance(obj, dict):
-        for v in obj.values():
-            _walk_for_ctes(v, bound_names, out, seen_ids, seen_by_name)
-        return
-    _walk_slot_attrs_mro(obj, bound_names, out, seen_ids, seen_by_name)
-
-
-_SKIP_SLOTS = frozenset(
-    {
-        "__weakref__",
-        "__dict__",
-        "table",
-        "into_target",
-        "include_slots",
-        "rows",
-        "source_rows",
-        "col_arrays",
-    }
-)
-
-
-@lru_cache(maxsize=256)
-def _slot_attrs_for_type(cls: type[object]) -> tuple[str, ...]:
-    attrs: list[str] = []
-    seen: set[str] = set()
-    for base in cls.__mro__:
-        slots = getattr(base, "__slots__", ())
-        names = (slots,) if isinstance(slots, str) else slots
-        for attr in names:
-            if attr not in _SKIP_SLOTS and attr not in seen:
-                seen.add(attr)
-                attrs.append(attr)
-    return tuple(attrs)
-
-
-def _walk_slot_attrs_mro(
-    obj: object,
-    bound_names: set[str],
-    out: list[Cte | RecursiveCte],
-    seen_ids: set[int],
-    seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
-) -> None:
-    for attr in _slot_attrs_for_type(type(obj)):
-        val = getattr(obj, attr, None)
-        if val is not None:
-            _walk_for_ctes(val, bound_names, out, seen_ids, seen_by_name)
 
 
 def render_cte_list(

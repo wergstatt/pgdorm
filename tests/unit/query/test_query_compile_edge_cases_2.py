@@ -291,9 +291,7 @@ def _all_subclasses(base: type[object]) -> set[type[object]]:
 def test_compiler_and_coverage_dispatch_tables_are_closed_world_exhaustive() -> None:
     ast_m = importlib.import_module("pgdorm.model._expr._ast")
     core_m = importlib.import_module("pgdorm.query._compile._compile_core")
-    safety_m = importlib.import_module("pgdorm.query._compile._coverage_safety")
     null_m = importlib.import_module("pgdorm.query._compile._coverage_nullability")
-    cov_meta_m = importlib.import_module("pgdorm.query._compile._cov_meta")
     sources_m = importlib.import_module("pgdorm.query._ast._sources")
 
     render_m = importlib.import_module("pgdorm.model._expr._render")
@@ -313,13 +311,20 @@ def test_compiler_and_coverage_dispatch_tables_are_closed_world_exhaustive() -> 
         if c.__module__.startswith("pgdorm.query.") and c not in abstract_or_wrappers
     }
     assert set(core_m._STMT_RENDERERS) == concrete_ast_stmts
-    assert set(safety_m._STMT_SAFETY_DISPATCH) == concrete_ast_stmts
-    assert set(cov_meta_m._COV_STMT_WALKERS) == concrete_ast_stmts | {
-        _prepare_mod.BoundQuery,
-        _prepare_mod.ReadBoundQuery,
-        _prepare_mod.PreparedQuery,
-        _prepare_mod.ReadPreparedQuery,
-    }
+    # Every concrete statement overrides Executable.children() (or inherits Select/Insert/Truncate).
+    ast_mod = importlib.import_module("pgdorm.query._ast")
+    for cls in concrete_ast_stmts:
+        assert issubclass(cls, sources_m.Executable)
+        if cls is ast_mod.Truncate:
+            assert cls.children is sources_m.Executable.children
+        elif issubclass(cls, ast_mod.FuncSelect):
+            assert cls.children is ast_mod.Select.children
+        elif issubclass(cls, ast_mod.InsertFromSelect):
+            assert cls.children is ast_mod.Insert.children
+        else:
+            assert cls.children is not sources_m.Executable.children, (
+                f"{cls.__name__} missing children()"
+            )
 
 
 def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:

@@ -406,9 +406,7 @@ def test_expr_node_children_matches_all_dataclass_fields_and_walkers() -> None:
     )
     sub_expr = pgd.subquery(sub_q)
     win_with_subq = pgd.fn.row_number().over(order_by=sub_expr.asc())
-    found_subqs: list[ExprNode] = []
-    cov_expr.collect_subquery_nodes(win_with_subq.to_expr_node(), found_subqs)
-    assert len(found_subqs) == 1
+    assert len(pgd.model.collect_subquery_nodes(win_with_subq.to_expr_node())) == 1
 
     win_ob = pgd.fn.row_number().over(order_by=DoorEvent.door_event_id.asc()).asc()
     agg_with_win_ob = pgd.fn.array_agg(DoorEvent.door_event_id, order_by=[win_ob])

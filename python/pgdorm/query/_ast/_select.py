@@ -37,6 +37,7 @@ from pgdorm.query._ast._joins import (
     SemiAntiJoinSpec,
 )
 from pgdorm.query._ast._select_helpers import (
+    collect_select_join_children,
     normalize_order_items,
     validate_seek_uniqueness,
 )
@@ -69,6 +70,7 @@ from pgdorm.query._ast._sources import (
     ReadQuery,
     RecursiveCte,
     SelectSource,
+    StmtChildren,
     UnnestSource,
     WriteCte,
     _SeqScanMixin,
@@ -130,6 +132,57 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
     unfiltered_reason: str | None = None
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
+
+    def children(self) -> StmtChildren:
+        base_sources: tuple[object, ...] = (self.source,) if self.source is not None else ()
+        if not (
+            self.joins
+            or self.laterals
+            or self.semi_anti_joins
+            or self.asof_joins
+            or self.knn_joins
+            or self.includes
+        ):
+            if not (
+                self.explicit_columns
+                or self.distinct_on
+                or self.group_by_items
+                or self.having_preds
+                or self.order_by_specs
+            ):
+                return StmtChildren(sources=base_sources, exprs=self.where_preds)
+            return StmtChildren(
+                sources=base_sources,
+                exprs=(
+                    *self.explicit_columns,
+                    *self.distinct_on,
+                    *self.where_preds,
+                    *self.group_by_items,
+                    *self.having_preds,
+                    *self.order_by_specs,
+                ),
+            )
+        jc = collect_select_join_children(
+            self.joins,
+            self.laterals,
+            self.semi_anti_joins,
+            self.asof_joins,
+            self.knn_joins,
+            self.includes,
+        )
+        return StmtChildren(
+            sources=(*base_sources, *jc.sources),
+            stmts=jc.stmts,
+            exprs=(
+                *self.explicit_columns,
+                *self.distinct_on,
+                *jc.exprs,
+                *self.where_preds,
+                *self.group_by_items,
+                *self.having_preds,
+                *self.order_by_specs,
+            ),
+        )
 
     def _existing_aliases(self) -> set[str]:
         aliases: set[str] = set()

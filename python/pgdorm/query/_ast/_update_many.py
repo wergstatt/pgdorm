@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pgdorm.model import ColBase, QueryBuildError, Table
 from pgdorm.query._ast._dml import _check_assign_column, _check_writable_table
 from pgdorm.query._ast._returning import _ReturningMixin
-from pgdorm.query._ast._sources import Executable
+from pgdorm.query._ast._sources import Executable, StmtChildren
 from pgdorm.query._clauses import JoinLintError, validate_reason
 
 
@@ -23,6 +23,9 @@ class UpdateMany[T](_ReturningMixin, Executable[T]):
     op_tag: str | None = None
     timeout_ms: int | None = None
     unprobeable_ack_reason: str | None = None
+
+    def children(self) -> StmtChildren:
+        return StmtChildren(sources=(self.table,))
 
     def unfiltered(self, *, reason: str) -> UpdateMany[T]:
         return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))

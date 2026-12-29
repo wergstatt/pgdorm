@@ -1,7 +1,9 @@
 """Immutable `Insert[T]`, `InsertFromSelect[T]`, and `InsertMany[T]` AST builders."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import lru_cache
+from operator import attrgetter
 from typing import Literal, Protocol, Self, overload
 
 from pgdorm.enums import RowLockMode
@@ -11,6 +13,7 @@ from pgdorm.model import (
     ColBase,
     Create,
     ExprBase,
+    ExprNode,
     QueryBuildError,
     Table,
     UnsetType,
@@ -32,7 +35,34 @@ from pgdorm.query._ast._insert_helpers import (
     validate_insert_values_args,
 )
 from pgdorm.query._ast._returning import _ReturningMixin
-from pgdorm.query._ast._sources import Executable, ReadQuery, _SeqScanMixin
+from pgdorm.query._ast._sources import Executable, ReadQuery, StmtChildren, _SeqScanMixin
+
+
+@lru_cache(maxsize=256)
+def _table_col_getters(cls: type[Table]) -> tuple[Callable[[object], object], ...]:
+    return tuple(attrgetter(col) for col in cls.__pg_meta__.columns)
+
+
+def _row_expr_values(row: object, table: type[Table]) -> list[object]:
+    if isinstance(row, Mapping):
+        vals: Iterable[object] = row.values()
+    elif isinstance(row, Create):
+        vals = row._values.values()
+    elif isinstance(row, Table):
+        vals = (g(row) for g in _table_col_getters(type(row)))
+    else:
+        vals = (getattr(row, c, None) for c in table.__pg_meta__.columns)
+    return [v for v in vals if isinstance(v, (ExprBase, ExprNode))]
+
+
+def _on_conflict_exprs(oc: OnConflictSpec) -> list[object]:
+    out: list[object] = list(oc.target_items)
+    if oc.target_where is not None:
+        out.append(oc.target_where)
+    if oc.update_where is not None:
+        out.append(oc.update_where)
+    out.extend(v for _, v in oc.update_assignments if isinstance(v, (ExprBase, ExprNode)))
+    return out
 
 
 class _NamedTupleLike(Protocol):
@@ -64,6 +94,17 @@ class Insert[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
     timeout_ms: int | None = None
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
+
+    def children(self) -> StmtChildren:
+        stmts: tuple[Executable[object], ...] = (
+            (self.from_select_query,) if self.from_select_query is not None else ()
+        )
+        exprs: list[object] = [v for _, v in self.overrides if isinstance(v, (ExprBase, ExprNode))]
+        if self.row_value is not None:
+            exprs.extend(_row_expr_values(self.row_value, self.table))
+        if self.on_conflict is not None:
+            exprs.extend(_on_conflict_exprs(self.on_conflict))
+        return StmtChildren(sources=(self.table,), stmts=stmts, exprs=tuple(exprs))
 
     @property
     def _on_conflict(self) -> OnConflictSpec | None:
@@ -362,6 +403,14 @@ class InsertMany[T](_ReturningMixin, Executable[T]):
     timeout_ms: int | None = None
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
+
+    def children(self) -> StmtChildren:
+        if not self.overrides and self.on_conflict is None:
+            return StmtChildren(sources=(self.table,))
+        exprs: list[object] = [v for _, v in self.overrides if isinstance(v, (ExprBase, ExprNode))]
+        if self.on_conflict is not None:
+            exprs.extend(_on_conflict_exprs(self.on_conflict))
+        return StmtChildren(sources=(self.table,), exprs=tuple(exprs))
 
     @property
     def _on_conflict(self) -> OnConflictSpec | None:

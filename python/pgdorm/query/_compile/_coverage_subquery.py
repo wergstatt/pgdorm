@@ -11,11 +11,10 @@ from pgdorm.model import (
     InSubqueryNode,
     SubqueryNode,
 )
-from pgdorm.query._ast import Select, source_alias_name
+from pgdorm.query._ast import Select, iter_expr_nodes, source_alias_name
 from pgdorm.query._compile._coverage_expr import (
     ExprExtractEnv,
     ProbeItem,
-    direct_children,
     expr_nodes,
     extract_predicate_branches,
     extract_value_expr_branches,
@@ -62,24 +61,14 @@ def _collect_col_tables(node: ExprNode, out: set[str]) -> None:
             _collect_select_col_tables(node.payload, inner_refs)
             out.update(inner_refs - inner_local)
         return
-    for child in direct_children(node):
+    for child in node.children():
         _collect_col_tables(child, out)
 
 
 def _collect_select_col_tables(sel: Select[object], out: set[str]) -> None:
-    for p in sel.where_preds:
-        _collect_col_tables(p.node, out)
-    for j in sel.joins:
-        if j.on_expr is not None:
-            _collect_col_tables(j.on_expr.node, out)
-    for node in expr_nodes(sel.explicit_columns):
-        _collect_col_tables(node, out)
-    for hp in sel.having_preds:
-        _collect_col_tables(hp.node, out)
-    for node in expr_nodes([ob.expr for ob in sel.order_by_specs]):
-        _collect_col_tables(node, out)
-    for node in expr_nodes(sel.group_by_items):
-        _collect_col_tables(node, out)
+    for item in sel.children().exprs:
+        for node in iter_expr_nodes(item):
+            _collect_col_tables(node, out)
 
 
 def is_correlated_select(sel: Select[object]) -> bool:

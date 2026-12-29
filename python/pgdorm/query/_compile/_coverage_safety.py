@@ -1,17 +1,12 @@
 """Static safety and probeability analysis over typed Python query & expression ASTs."""
 
-from collections.abc import Callable, Mapping, Sequence
-
 from pgdorm.enums import RowLockWait
 from pgdorm.model import (
-    Create,
     CurrvalNode,
     ExistsNode,
-    ExprBase,
     ExprNode,
     FuncNode,
     InSubqueryNode,
-    OrderSpec,
     SubqueryNode,
     deceptive_stable_builtins,
     is_session_mutating_builtin,
@@ -19,25 +14,12 @@ from pgdorm.model import (
 )
 from pgdorm.query._ast import (
     Cte,
-    Delete,
     Executable,
-    FuncSelect,
-    Insert,
-    InsertFromSelect,
-    InsertMany,
-    Merge,
     RecursiveCte,
-    Returning,
     Select,
-    SetOp,
-    Truncate,
-    Update,
-    UpdateMany,
-    WithQuery,
     WriteCte,
-    WriteWithQuery,
+    iter_expr_nodes,
 )
-from pgdorm.query._clauses import GroupByItem
 
 _EXTRA_SRF_NAMES: frozenset[str] = frozenset(
     {
@@ -96,41 +78,29 @@ def _check_func_node(node: FuncNode, safe_functions: frozenset[str]) -> str | No
     return reason
 
 
-def _as_node(obj: object) -> ExprNode | None:
-    if isinstance(obj, (ExprNode, ExprBase)):
-        return obj.to_expr_node()
+def _check_expr_node(
+    node: ExprNode, safe_functions: frozenset[str], seen_ctes: set[int]
+) -> str | None:
+    if isinstance(node, CurrvalNode):
+        return "volatile_function:currval"
+    if (
+        isinstance(node, FuncNode)
+        and (reason := _check_func_node(node, safe_functions)) is not None
+    ):
+        return reason
+    if isinstance(node, (SubqueryNode, ExistsNode, InSubqueryNode)):
+        assert isinstance(node.payload, Executable)
+        if (sub_reason := _check_stmt(node.payload, safe_functions, seen_ctes)) is not None:
+            return sub_reason
+    for child in node.children():
+        if (reason := _check_expr_node(child, safe_functions, seen_ctes)) is not None:
+            return reason
     return None
 
 
 def _check_expr(obj: object, safe_functions: frozenset[str], seen_ctes: set[int]) -> str | None:
-    node = _as_node(obj)
-    if node is None:
-        return None
-    if isinstance(node, CurrvalNode):
-        return "volatile_function:currval"
-    if isinstance(node, FuncNode):
-        reason = _check_func_node(node, safe_functions)
-        if reason is not None:
-            return reason
-    if isinstance(node, (SubqueryNode, ExistsNode, InSubqueryNode)):
-        assert isinstance(node.payload, Executable)
-        sub_reason = _check_stmt(node.payload, safe_functions, seen_ctes)
-        if sub_reason is not None:
-            return sub_reason
-    for child in node.children():
-        reason = _check_expr(child, safe_functions, seen_ctes)
-        if reason is not None:
-            return reason
-    return None
-
-
-def _check_expr_seq(
-    items: Sequence[object], safe_functions: frozenset[str], seen_ctes: set[int]
-) -> str | None:
-    for item in items:
-        target = item.expr if isinstance(item, OrderSpec) else item
-        reason = _check_expr(target, safe_functions, seen_ctes)
-        if reason is not None:
+    for node in iter_expr_nodes(obj):
+        if (reason := _check_expr_node(node, safe_functions, seen_ctes)) is not None:
             return reason
     return None
 
@@ -152,231 +122,26 @@ def _check_cte_source(
     return reason
 
 
-def _first_reason(*reasons: str | None) -> str | None:
-    return next((r for r in reasons if r is not None), None)
-
-
-def _check_select_joins(
-    stmt: Select[object], safe_functions: frozenset[str], seen_ctes: set[int]
-) -> str | None:
-    for j in stmt.joins:
-        r = _first_reason(
-            _check_cte_source(j.target, safe_functions, seen_ctes),
-            _check_expr(j.on_expr, safe_functions, seen_ctes),
-            _check_expr_seq(j.extra_on, safe_functions, seen_ctes),
-        )
-        if r is not None:
-            return r
-    for lat in stmt.laterals:
-        r = _first_reason(
-            _check_stmt(lat.source.query, safe_functions, seen_ctes),
-            _check_expr(lat.on_expr, safe_functions, seen_ctes),
-        )
-        if r is not None:
-            return r
-    for sa in stmt.semi_anti_joins:
-        r = _first_reason(
-            _check_expr(sa.where_expr, safe_functions, seen_ctes),
-            _check_expr(sa.on_expr, safe_functions, seen_ctes),
-        )
-        if r is not None:
-            return r
-    return None
-
-
-def _check_select(
-    stmt: Select[object], safe_functions: frozenset[str], seen_ctes: set[int]
-) -> str | None:
-    if stmt.row_lock is not None and stmt.row_lock.wait is RowLockWait.SKIP_LOCKED:
-        return "skip_locked"
-    early = _first_reason(
-        _check_cte_source(stmt.source, safe_functions, seen_ctes),
-        _check_select_joins(stmt, safe_functions, seen_ctes),
-    )
-    if early is not None:
-        return early
-    for group in (
-        stmt.explicit_columns,
-        stmt.distinct_on,
-        stmt.where_preds,
-        stmt.having_preds,
-        stmt.order_by_specs,
-    ):
-        if (r := _check_expr_seq(group, safe_functions, seen_ctes)) is not None:
-            return r
-    for gb in stmt.group_by_items:
-        gb_exprs = gb.exprs if isinstance(gb, GroupByItem) else (gb,)
-        if (r := _check_expr_seq(gb_exprs, safe_functions, seen_ctes)) is not None:
-            return r
-    return None
-
-
-def _check_merge(
-    stmt: Merge[object, object], safe_functions: frozenset[str], seen_ctes: set[int]
-) -> str | None:
-    r = _first_reason(
-        _check_cte_source(stmt.source, safe_functions, seen_ctes),
-        _check_stmt(stmt.source, safe_functions, seen_ctes)
-        if isinstance(stmt.source, Executable)
-        else None,
-        _check_expr(stmt.on_pred, safe_functions, seen_ctes),
-    )
-    if r is not None:
-        return r
-    for clause in stmt.when_clauses:
-        cr = _first_reason(
-            _check_expr(clause.condition, safe_functions, seen_ctes),
-            _check_expr_seq([v for _, v in clause.assignments], safe_functions, seen_ctes),
-        )
-        if cr is not None:
-            return cr
-    return None
-
-
-def _row_field_values(row: object, col_names: tuple[str, ...]) -> Sequence[object]:
-    if isinstance(row, Mapping):
-        return tuple(row.values())
-    if isinstance(row, Create):
-        return tuple(row._values.values())
-    return tuple(getattr(row, cname, None) for cname in col_names)
-
-
-def _check_insert_rows(
-    stmt: Insert[object] | InsertMany[object] | InsertFromSelect[object],
-    safe_functions: frozenset[str],
-    seen_ctes: set[int],
-) -> str | None:
-    if isinstance(stmt, InsertFromSelect):
-        return None
-    if (
-        r := _check_expr_seq([v for _, v in stmt.overrides], safe_functions, seen_ctes)
-    ) is not None:
-        return r
-    rows = (
-        stmt.rows
-        if isinstance(stmt, InsertMany)
-        else ((stmt.row_value,) if stmt.row_value is not None else ())
-    )
-    col_names = tuple(stmt.table.__pg_meta__.columns)
-    for row in rows:
-        if (
-            r := _check_expr_seq(_row_field_values(row, col_names), safe_functions, seen_ctes)
-        ) is not None:
-            return r
-    return None
-
-
-def _check_insert(
-    stmt: Insert[object] | InsertMany[object] | InsertFromSelect[object],
-    safe_functions: frozenset[str],
-    seen_ctes: set[int],
-) -> str | None:
-    if (
-        isinstance(stmt, InsertFromSelect)
-        and stmt.from_select_query is not None
-        and (r := _check_stmt(stmt.from_select_query, safe_functions, seen_ctes)) is not None
-    ):
-        return r
-    if (r := _check_insert_rows(stmt, safe_functions, seen_ctes)) is not None:
-        return r
-    oc = stmt.on_conflict
-    if oc is None:
-        return None
-    return _first_reason(
-        _check_expr(oc.target_where, safe_functions, seen_ctes),
-        _check_expr(oc.update_where, safe_functions, seen_ctes),
-        _check_expr_seq([v for _, v in oc.update_assignments], safe_functions, seen_ctes),
-    )
-
-
-def _check_cte_sources(
-    sources: Sequence[object], safe_functions: frozenset[str], seen_ctes: set[int]
-) -> str | None:
-    for src in sources:
-        if (r := _check_cte_source(src, safe_functions, seen_ctes)) is not None:
-            return r
-    return None
-
-
-def _check_set_op(
-    stmt: SetOp[object], safe_functions: frozenset[str], seen_ctes: set[int]
-) -> str | None:
-    return (
-        _check_stmt(stmt.left, safe_functions, seen_ctes)
-        or _check_stmt(stmt.right, safe_functions, seen_ctes)
-        or _check_expr_seq(stmt.order_by_specs, safe_functions, seen_ctes)
-    )
-
-
-def _check_with(
-    stmt: WithQuery[object] | WriteWithQuery[object],
-    safe_functions: frozenset[str],
-    seen_ctes: set[int],
-) -> str | None:
-    for c in stmt.ctes:
-        reason = _check_cte_source(c, safe_functions, seen_ctes)
-        if reason is not None:
-            return reason
-    return _check_stmt(stmt.query, safe_functions, seen_ctes)
-
-
-def _check_returning(
-    stmt: Returning[object], safe_functions: frozenset[str], seen_ctes: set[int]
-) -> str | None:
-    return _first_reason(
-        _check_stmt(stmt.stmt, safe_functions, seen_ctes),
-        _check_expr_seq(stmt.returning_items, safe_functions, seen_ctes),
-    )
-
-
-def _check_update(
-    stmt: Update[object], safe_functions: frozenset[str], seen_ctes: set[int]
-) -> str | None:
-    return _first_reason(
-        _check_cte_sources(stmt.from_sources, safe_functions, seen_ctes),
-        _check_expr_seq([v for _, v in stmt.assignments], safe_functions, seen_ctes),
-        _check_expr_seq(stmt.where_preds, safe_functions, seen_ctes),
-    )
-
-
-def _check_delete(
-    stmt: Delete[object], safe_functions: frozenset[str], seen_ctes: set[int]
-) -> str | None:
-    return _first_reason(
-        _check_cte_sources(stmt.using_sources, safe_functions, seen_ctes),
-        _check_expr_seq(stmt.where_preds, safe_functions, seen_ctes),
-    )
-
-
-def _check_always_safe(
-    _stmt: object, _safe_functions: frozenset[str], _seen_ctes: set[int]
-) -> str | None:
-    return None
-
-
-_STMT_SAFETY_DISPATCH: dict[type[object], Callable[..., str | None]] = {
-    Select: _check_select,
-    FuncSelect: _check_select,
-    SetOp: _check_set_op,
-    WithQuery: _check_with,
-    WriteWithQuery: _check_with,
-    Returning: _check_returning,
-    Update: _check_update,
-    Delete: _check_delete,
-    Insert: _check_insert,
-    InsertMany: _check_insert,
-    InsertFromSelect: _check_insert,
-    Merge: _check_merge,
-    UpdateMany: _check_always_safe,
-    Truncate: _check_always_safe,
-}
-
-
 def _check_stmt(
     stmt: Executable[object], safe_functions: frozenset[str], seen_ctes: set[int]
 ) -> str | None:
-    handler = _STMT_SAFETY_DISPATCH.get(type(stmt))
-    return handler(stmt, safe_functions, seen_ctes) if handler is not None else None
+    if (
+        isinstance(stmt, Select)
+        and stmt.row_lock is not None
+        and stmt.row_lock.wait is RowLockWait.SKIP_LOCKED
+    ):
+        return "skip_locked"
+    ch = stmt.children()
+    for src in ch.sources:
+        if (reason := _check_cte_source(src, safe_functions, seen_ctes)) is not None:
+            return reason
+    for sub in ch.stmts:
+        if (reason := _check_stmt(sub, safe_functions, seen_ctes)) is not None:
+            return reason
+    for expr in ch.exprs:
+        if (reason := _check_expr(expr, safe_functions, seen_ctes)) is not None:
+            return reason
+    return None
 
 
 def check_probe_safety(

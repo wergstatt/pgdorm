@@ -428,7 +428,7 @@
       [
         "pgdorm.query._compile",
         "pgdorm.query._clauses",
-        21
+        20
       ],
       [
         "pgdorm.query._internal",

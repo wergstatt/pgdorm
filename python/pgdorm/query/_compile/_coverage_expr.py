@@ -38,14 +38,14 @@ class ProbeItem(NamedTuple):
     bool_sql: str
 
 
-def _as_node(expr: object) -> ExprNode | None:
+def as_expr_node(expr: object) -> ExprNode | None:
     if isinstance(expr, (ExprNode, ExprBase)):
         return expr.to_expr_node()
     return None
 
 
 def expr_nodes(items: Sequence[object]) -> list[ExprNode]:
-    return [n for item in items if (n := _as_node(item)) is not None]
+    return [n for item in items if (n := as_expr_node(item)) is not None]
 
 
 type SubqRenderer = StmtRenderer
@@ -85,10 +85,6 @@ def flatten_bool_chain(node: ExprNode, op: str) -> list[ExprNode]:
     return [node]
 
 
-def direct_children(node: ExprNode) -> list[ExprNode]:
-    return list(node.children())
-
-
 def contains_aggregate_or_window(node: ExprNode) -> tuple[bool, bool]:
     """Return `(has_aggregate, has_window)` anywhere inside `node`."""
     has_agg = False
@@ -107,16 +103,6 @@ def contains_aggregate_or_window(node: ExprNode) -> tuple[bool, bool]:
     return has_agg, has_win
 
 
-def collect_subquery_nodes(node: ExprNode, out: list[ExprNode]) -> None:
-    """Collect distinct `ExistsNode`/`InSubqueryNode`/`SubqueryNode` nodes inside `node`."""
-    if isinstance(node, (ExistsNode, InSubqueryNode, SubqueryNode)):
-        if node not in out:
-            out.append(node)
-        return
-    for child in node.children():
-        collect_subquery_nodes(child, out)
-
-
 def substitute_col_exprs(node: ExprNode, subs: dict[str, ExprNode]) -> ExprNode:
     """Substitute `SET col = expr` into post-update `RETURNING` expressions for 1-RTT probing."""
     if isinstance(node, ColNode) and node.name in subs:
@@ -130,7 +116,7 @@ def assignment_subs(
     cols = table.__pg_meta__.columns
     subs: dict[str, ExprNode] = {}
     for col_name, val in assignments:
-        node = _as_node(val)
+        node = as_expr_node(val)
         if node is not None:
             subs[col_name] = node
         else:
@@ -424,7 +410,7 @@ def extract_value_expr_branches(
             return
         if isinstance(node, FuncNode) and _extract_special_func(node, env, guard_sql):
             return
-    for child in direct_children(node):
+    for child in node.children():
         extract_value_expr_branches(child, env=env, guard_sql=guard_sql)
 
 
@@ -577,13 +563,11 @@ __all__ = [
     "ExprExtractEnv",
     "ProbeItem",
     "SubqRenderer",
-    "_as_node",
     "_frag_sql",
+    "as_expr_node",
     "assignment_subs",
-    "collect_subquery_nodes",
     "combine_guard",
     "contains_aggregate_or_window",
-    "direct_children",
     "emit_decision",
     "expr_nodes",
     "extract_predicate_branches",

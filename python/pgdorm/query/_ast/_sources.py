@@ -22,7 +22,9 @@ from pgdorm.model import (
     ColBase,
     ColNode,
     ExprBase,
+    ExprNode,
     NamedExpr,
+    OrderSpec,
     PgType,
     QueryBuildError,
     Table,
@@ -36,6 +38,7 @@ from pgdorm.model import (
 from pgdorm.query._ast._unnest import UnnestSource
 from pgdorm.query._clauses import (
     CycleClause,
+    GroupByItem,
     SearchClause,
     validate_reason,
     validate_timeout_ms,
@@ -49,11 +52,40 @@ type FromSource = SelectSource | LateralSource
 _T_co = TypeVar("_T_co", covariant=True)
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class StmtChildren:
+    """Direct structural children of an `Executable` statement AST."""
+
+    sources: tuple[object, ...] = ()
+    stmts: tuple[Executable[object], ...] = ()
+    exprs: tuple[object, ...] = ()
+
+
+EMPTY_STMT_CHILDREN = StmtChildren()
+
+
+def iter_expr_nodes(obj: object) -> tuple[ExprNode, ...]:
+    """Extract top-level `ExprNode`s from a statement child (`Expr`/`OrderSpec`/`GroupByItem`)."""
+    if isinstance(obj, (ExprNode, ExprBase)):
+        return (obj.to_expr_node(),)
+    if isinstance(obj, OrderSpec):
+        return (obj.expr.to_expr_node(),)
+    if isinstance(obj, GroupByItem):
+        nodes = [e.to_expr_node() for e in obj.exprs]
+        for grp in obj.sets:
+            nodes.extend(e.to_expr_node() for e in grp)
+        return tuple(nodes)
+    return ()
+
+
 @disjoint_base
 class Executable(Generic[_T_co]):  # noqa: UP046
     """Base marker for all compilable/executable statements (reads and writes)."""
 
     __slots__ = ()
+
+    def children(self) -> StmtChildren:
+        return EMPTY_STMT_CHILDREN
 
     @property
     def _covariant_row_type(self) -> _T_co:

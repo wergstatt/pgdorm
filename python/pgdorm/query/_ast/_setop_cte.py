@@ -30,6 +30,7 @@ from pgdorm.query._ast._sources import (
     ReadQuery,
     RecursiveCte,
     SelectLike,
+    StmtChildren,
     WriteCte,
     _SeqScanMixin,
     _T_co,
@@ -130,6 +131,9 @@ class SetOp(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
 
+    def children(self) -> StmtChildren:
+        return StmtChildren(stmts=(self.left, self.right), exprs=self.order_by_specs)
+
     def union(self, other: ReadQuery[object]) -> SetOp[_T_co]:
         return SetOp(op=SetOpKind.UNION, left=self, right=other)
 
@@ -217,6 +221,9 @@ class WithQuery(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
 
+    def children(self) -> StmtChildren:
+        return StmtChildren(sources=self.ctes, stmts=(self.query,))
+
     def into[M](self, model_cls: type[M]) -> WithQuery[M]:
         cls = validate_into_model_cls(model_cls)
         col_map = _col_map_for_into(self.query)
@@ -234,6 +241,9 @@ class WriteWithQuery(_SeqScanMixin, Executable[_T_co], Generic[_T_co]):  # noqa:
     timeout_ms: int | None = None
     allow_seq_scan_reason: str | None = None
     unprobeable_ack_reason: str | None = None
+
+    def children(self) -> StmtChildren:
+        return StmtChildren(sources=self.ctes, stmts=(self.query,))
 
     def into[M](self, model_cls: type[M]) -> WriteWithQuery[M]:
         cls = validate_into_model_cls(model_cls)

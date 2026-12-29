@@ -383,11 +383,29 @@ def test_cte_precheck_covers_all_positions() -> None:
         pgd.update(Room).set(max_weight_kg=1).where(Room.room_id == 1).returning(sub_scalar),
         pgd.with_(c, query=pgd.select(Room).columns(Room.room_id)),
     ]
+    from pgdorm.query import Cte, RecursiveCte, WithQuery
+
     for q in cte_queries:
         assert has_any_cte(q) is True, f"Missed CTE in: {q!r}"
+        if not isinstance(q, WithQuery):
+            found: list[Cte | RecursiveCte] = []
+            cte_mod.collect_unbound_ctes(q, set(), found)
+            assert found == [c], f"collect_unbound_ctes missed CTE in: {q!r}"
 
-    # Verify container fallbacks, empty WithQuery, and non-CTE joins
-    from pgdorm.query import WithQuery
+    # Verify reused statement dedup, InsertMany overrides/on_conflict, and fallbacks
+    dup_q = sub_id.union_all(sub_id)
+    dup_found: list[Cte | RecursiveCte] = []
+    cte_mod.collect_unbound_ctes(dup_q, set(), dup_found)
+    assert dup_found == [c]
+
+    im_plain = pgd.insert_many(Region, [Region(code="EU", name="Europe")])
+    assert im_plain.children().sources == (Region,)
+    assert im_plain.children().exprs == ()
+    im_oc = im_plain.on_conflict_do_update(Region.code, name=sub_scalar, where=sub_exists)
+    assert has_any_cte(im_oc) is True
+    im_found: list[Cte | RecursiveCte] = []
+    cte_mod.collect_unbound_ctes(im_oc, set(), im_found)
+    assert im_found == [c]
 
     assert has_any_cte((c,)) is True
     assert has_any_cte({"k": c}) is True

@@ -73,6 +73,7 @@ from pgdorm.query._ast._setop_cte import (
     with_,
 )
 from pgdorm.query._ast._sources import (
+    EMPTY_STMT_CHILDREN,
     AnyCte,
     AnyTableLike,
     Cte,
@@ -86,8 +87,10 @@ from pgdorm.query._ast._sources import (
     ReadQuery,
     RecursiveCte,
     SelectSource,
+    StmtChildren,
     WriteCte,
     is_concrete_table,
+    iter_expr_nodes,
     source_alias_name,
     unwrap_table_cls,
 )
@@ -108,6 +111,7 @@ type DmlStatement = (
 type Statement = ReadQuery[object] | DmlStatement
 
 __all__ = [
+    "EMPTY_STMT_CHILDREN",
     "AnyCte",
     "AnyTableLike",
     "AsofJoinSpec",
@@ -148,6 +152,7 @@ __all__ = [
     "SetOp",
     "SourceBinding",
     "Statement",
+    "StmtChildren",
     "TableRef",
     "Truncate",
     "UnnestSource",
@@ -171,6 +176,7 @@ __all__ = [
     "intersect_all",
     "is_cols_indexed_btree",
     "is_concrete_table",
+    "iter_expr_nodes",
     "lateral",
     "lint_join_pair_indexed",
     "lint_temporal_index",
