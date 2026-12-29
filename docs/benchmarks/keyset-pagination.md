@@ -11,13 +11,13 @@ Walk **10 consecutive cursor pages of 50 rows** (`500` hydrated `DoorEvent` rows
 <!-- dorm:bench keyset_pagination -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Iceaxe | **10** | **34.6M** (23.2M + 11.4M) | 347.9 KiB | 0.63 ms | 870 B / 36.0 KiB | 6.24 ms |
-| SQLDataclass | **10** | **34.8M** (25.0M + 9.9M) | 341.1 KiB | 0.41 ms | 842 B / 36.0 KiB | 8.07 ms |
-| **pgdorm** | **10** | **36.1M** (25.4M + 10.7M) | 73.4 KiB | 0.70 ms | 872 B / 37.6 KiB | 10.15 ms |
-| SQLAlchemy 2 | **10** | **39.9M** (29.9M + 9.9M) | 411.7 KiB | 0.40 ms | 842 B / 36.0 KiB | 7.70 ms |
-| SQLModel | **10** | **42.5M** (33.3M + 9.2M) | 421.1 KiB | 0.37 ms | 842 B / 36.0 KiB | 7.38 ms |
-| Django ORM | **10** | **51.0M** (39.1M + 12.0M) | 109.5 KiB | 0.38 ms | 4.4 KiB / 40.1 KiB | 8.92 ms |
-| Oxyde | **20** | **46.3M** (27.4M + 18.9M) | 363.7 KiB | 0.66 ms | 964 B / 38.0 KiB | 8.20 ms |
+| **pgdorm** | **10** | **25.3M** (14.8M + 10.6M) | 68.7 KiB | 0.41 ms | 822 B / 37.6 KiB | 7.64 ms |
+| SQLModel | **10** | **44.5M** (33.7M + 10.8M) | 421.3 KiB | 0.53 ms | 842 B / 36.0 KiB | 11.63 ms |
+| Django ORM | **10** | **51.9M** (39.0M + 12.9M) | 109.9 KiB | 0.43 ms | 4.4 KiB / 40.1 KiB | 10.40 ms |
+| SQLAlchemy 2 | **10** | **103.6M** (31.0M + 72.6M) | 434.8 KiB | 0.39 ms | 842 B / 36.0 KiB | 7.78 ms |
+| SQLDataclass | **10** | **110.1M** (25.3M + 84.7M) | 340.7 KiB | 0.50 ms | 842 B / 36.0 KiB | 10.85 ms |
+| Iceaxe | **10** | **144.2M** (23.3M + 121.0M) | 347.8 KiB | 0.53 ms | 870 B / 36.0 KiB | 6.84 ms |
+| Oxyde | **20** | **102.8M** (27.6M + 75.3M) | 363.8 KiB | 0.68 ms | 964 B / 38.0 KiB | 8.30 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

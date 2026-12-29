@@ -172,14 +172,14 @@ def _check_benchmarks_interactive(page: Any) -> list[str]:
     errors: list[str] = []
     if page.locator(".dorm-bbar").count() != 1:
         return ["[light-1440] /benchmarks/: expected 1 .dorm-bbar control bar"]
-    if page.locator(".dorm-bchart").count() != 18:
+    if page.locator(".dorm-bchart").count() != 20:
         errors.append(
-            f"[light-1440] /benchmarks/: expected 18 .dorm-bchart widgets, "
+            f"[light-1440] /benchmarks/: expected 20 .dorm-bchart widgets, "
             f"got {page.locator('.dorm-bchart').count()}"
         )
-    if page.locator(".dorm-tile__geo").count() != 18:
+    if page.locator(".dorm-tile__geo").count() != 20:
         errors.append(
-            f"[light-1440] /benchmarks/: expected 18 .dorm-tile__geo badges, "
+            f"[light-1440] /benchmarks/: expected 20 .dorm-tile__geo badges, "
             f"got {page.locator('.dorm-tile__geo').count()}"
         )
     row = page.locator('.dorm-bchart[data-bench-scenario="point_lookup"] .b-row').first

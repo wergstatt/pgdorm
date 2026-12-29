@@ -258,6 +258,8 @@ async def test_driver_conn_stream_errors_hydrate_and_trace_edge_cases() -> None:
     assert pm.clear() is True
 
     class _StubPgRes:
+        nfields = 0
+
         def __init__(
             self, ntuples: int, fmt: int, getter: Callable[[int, int], bytes | None]
         ) -> None:

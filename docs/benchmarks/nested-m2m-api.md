@@ -11,13 +11,13 @@ Hydrate **200 confirmed bookings** across **6 relational tables** — joining th
 <!-- dorm:bench nested_m2m_api -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **78.1M** (47.3M + 30.7M) | 1.11 MiB | 1.94 ms | 58 B / 151.1 KiB | 6.25 ms |
-| SQLDataclass | **1** | **85.3M** (25.1M + 60.2M) | 1.89 MiB | 3.90 ms | 511 B / 205.8 KiB | 7.48 ms |
-| SQLModel | **1** | **85.7M** (25.4M + 60.2M) | 1.98 MiB | 3.70 ms | 511 B / 205.8 KiB | 7.38 ms |
-| SQLAlchemy 2 | **1** | **86.4M** (25.4M + 61.0M) | 1.98 MiB | 3.72 ms | 511 B / 205.8 KiB | 7.57 ms |
-| Iceaxe | **3** | **63.5M** (43.0M + 20.5M) | 1.86 MiB | 1.17 ms | 7.2 KiB / 107.6 KiB | 6.15 ms |
-| Django ORM | **3** | **111.1M** (80.3M + 30.8M) | 2.06 MiB | 1.21 ms | 12.1 KiB / 79.4 KiB | 10.14 ms |
-| Oxyde | **10** | **138.4M** (113.9M + 24.5M) | 3.14 MiB | 1.10 ms | 10.1 KiB / 131.0 KiB | 12.39 ms |
+| **pgdorm** | **1** | **55.3M** (22.9M + 32.3M) | 1.10 MiB | 3.02 ms | 53 B / 151.1 KiB | 5.70 ms |
+| SQLModel | **1** | **86.0M** (25.4M + 60.6M) | 1.86 MiB | 3.92 ms | 511 B / 205.8 KiB | 8.26 ms |
+| SQLDataclass | **1** | **136.7M** (25.2M + 111.6M) | 1.98 MiB | 3.77 ms | 511 B / 205.8 KiB | 7.14 ms |
+| SQLAlchemy 2 | **1** | **142.9M** (25.5M + 117.4M) | 1.89 MiB | 3.98 ms | 511 B / 205.8 KiB | 7.76 ms |
+| Django ORM | **3** | **139.7M** (80.1M + 59.6M) | 2.06 MiB | 0.90 ms | 12.1 KiB / 79.4 KiB | 11.31 ms |
+| Iceaxe | **3** | **200.4M** (43.1M + 157.3M) | 1.86 MiB | 1.48 ms | 7.2 KiB / 107.6 KiB | 8.19 ms |
+| Oxyde | **10** | **221.9M** (113.5M + 108.4M) | 3.14 MiB | 1.11 ms | 10.1 KiB / 131.0 KiB | 12.04 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

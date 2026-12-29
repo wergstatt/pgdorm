@@ -37,6 +37,8 @@ REGION_KINDS = frozenset(
         "dives",
         "bench",
         "bench-mosaic",
+        "bench-load-mosaic",
+        "bench-everyday",
         "bench-code",
         "bench-footprint",
         "bench-footprint-tile",

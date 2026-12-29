@@ -11,13 +11,13 @@ Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% alrea
 <!-- dorm:bench get_or_create_batch -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | **51.1M** (16.3M + 34.8M) | 179.3 KiB | 4.33 ms | 25.9 KiB / 16.2 KiB | 7.07 ms |
-| SQLDataclass | **1** | **55.1M** (18.2M + 36.8M) | 429.8 KiB | 4.37 ms | 26.9 KiB / 16.1 KiB | 7.02 ms |
-| SQLModel | **1** | **58.4M** (18.5M + 39.9M) | 435.0 KiB | 4.55 ms | 26.9 KiB / 16.1 KiB | 7.91 ms |
-| SQLAlchemy 2 | **1** | **61.5M** (18.4M + 43.1M) | 433.9 KiB | 4.31 ms | 26.9 KiB / 16.1 KiB | 7.72 ms |
-| Django ORM | **4** | **155.3M** (94.3M + 61.1M) | 395.7 KiB | 7.19 ms | 31.8 KiB / 14.8 KiB | 16.55 ms |
-| Iceaxe | **4** | **191.4M** (136.4M + 55.0M) | 617.5 KiB | 5.40 ms | 59.1 KiB / 26.4 KiB | 18.88 ms |
-| Oxyde | **5** | **73.7M** (23.3M + 50.4M) | 338.6 KiB | 4.33 ms | 30.6 KiB / 16.2 KiB | 9.96 ms |
+| SQLModel | **1** | **56.9M** (18.6M + 38.2M) | 435.0 KiB | 5.07 ms | 26.9 KiB / 16.1 KiB | 9.39 ms |
+| **pgdorm** | **1** | **69.9M** (16.0M + 54.0M) | 177.5 KiB | 4.43 ms | 25.9 KiB / 16.2 KiB | 6.85 ms |
+| SQLDataclass | **1** | **104.1M** (18.2M + 85.9M) | 429.8 KiB | 4.60 ms | 26.9 KiB / 16.1 KiB | 7.96 ms |
+| SQLAlchemy 2 | **1** | **108.3M** (18.5M + 89.8M) | 434.1 KiB | 4.71 ms | 26.9 KiB / 16.1 KiB | 8.16 ms |
+| Django ORM | **4** | **157.5M** (94.5M + 63.0M) | 395.7 KiB | 7.39 ms | 31.8 KiB / 14.8 KiB | 17.15 ms |
+| Iceaxe | **4** | **415.6M** (136.6M + 279.0M) | 622.6 KiB | 5.45 ms | 59.1 KiB / 26.4 KiB | 18.79 ms |
+| Oxyde | **5** | **142.5M** (23.3M + 119.2M) | 338.6 KiB | 4.46 ms | 30.6 KiB / 16.2 KiB | 10.03 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -28,6 +28,71 @@ Idempotently insert-or-fetch a batch of **500 rate-feed SKUs** where **80% alrea
 ## Everyday ORM vs hand-tuned peer code
 
 <!-- dorm:bench-everyday get_or_create_batch -->
+All rankings and charts above use each peer's **hand-tuned** zero-raw-SQL adapter. Below is how the same workload behaves using the **official-docs everyday ORM path** (shown for context only; never used in headlines or mosaic scores).
+
+| Peer | Variant | RTTs | Instr (Client + PG) | Peak Py | ms (med) | Everyday LOC | Official Docs |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| SQLAlchemy 2 | Tuned (ranked) | **1** | **108.3M** (18.5M + 89.8M) | 434.1 KiB | 8.16 ms | — | — |
+| SQLAlchemy 2 | Everyday ORM | 4 | **602.5M** (347.5M + 255.0M) | 1.46 MiB | 34.96 ms | 22 | [Docs](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#insert-on-conflict-upsert) |
+| Django ORM | Tuned (ranked) | **4** | **157.5M** (94.5M + 63.0M) | 395.7 KiB | 17.15 ms | — | — |
+| Django ORM | Everyday ORM | 4 | **156.8M** (94.5M + 62.3M) | 351.9 KiB | 17.96 ms | 16 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-create) |
+
+<details class="contender" data-label="SQLAlchemy 2 (everyday)" markdown="1">
+<summary>SQLAlchemy 2 — Everyday ORM (22 LOC)</summary>
+
+pg_insert().on_conflict_do_nothing() + select().where(sku.in_(...)) · [`everyday_sa.py`](../../bench/adapters/everyday_sa.py) · [Docs](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#insert-on-conflict-upsert)
+
+```python title="bench/adapters/everyday_sa.py"
+async def get_or_create_feed_items_everyday(
+    self, batch: list[FeedItemInput]
+) -> list[tuple[int, str]]:
+    assert self._session_factory is not None
+    dicts = [
+        {"sku": r.sku, "label": r.label, "rate": r.rate, "active": r.active} for r in batch
+    ]
+    skus = [r.sku for r in batch]
+    async with self._session_factory() as s, s.begin():
+        await s.execute(
+            pg_insert(self._feed_item_cls)
+            .values(dicts)
+            .on_conflict_do_nothing(index_elements=["sku"])
+        )
+        rows = (
+            await s.execute(
+                select(self._feed_item_cls.rate_feed_id, self._feed_item_cls.sku).where(
+                    self._feed_item_cls.sku.in_(skus)
+                )
+            )
+        ).all()
+    return [(int(rid), str(sku)) for rid, sku in rows]
+```
+
+</details>
+<details class="contender" data-label="Django ORM (everyday)" markdown="1">
+<summary>Django ORM — Everyday ORM (16 LOC)</summary>
+
+bulk_create(ignore_conflicts=True) + filter(sku__in=...).values_list() · [`everyday_django.py`](../../bench/adapters/everyday_django.py) · [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-create)
+
+```python title="bench/adapters/everyday_django.py"
+async def get_or_create_feed_items_everyday(
+    self, batch: list[FeedItemInput]
+) -> list[tuple[int, str]]:
+    skus = [r.sku for r in batch]
+    with transaction.atomic():
+        self._FeedItem.objects.bulk_create(
+            [
+                self._FeedItem(sku=r.sku, label=r.label, rate=r.rate, active=r.active)
+                for r in batch
+            ],
+            ignore_conflicts=True,
+        )
+        rows = list(
+            self._FeedItem.objects.filter(sku__in=skus).values_list("rate_feed_id", "sku")
+        )
+    return [(int(rid), str(sku)) for rid, sku in rows]
+```
+
+</details>
 <!-- /dorm:bench-everyday -->
 
 ## Contender implementations

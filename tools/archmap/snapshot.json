@@ -10,15 +10,15 @@
         95
       ],
       [
+        "pgdorm.query._internal",
+        49
+      ],
+      [
         "pgdorm.migrate._catalog",
         48
       ],
       [
         "pgdorm.query._clauses",
-        48
-      ],
-      [
-        "pgdorm.query._internal",
         48
       ]
     ],
@@ -358,7 +358,7 @@
       [
         "pgdorm.model._schema",
         "pgdorm.model._rules",
-        12
+        13
       ],
       [
         "pgdorm.query",
@@ -466,11 +466,6 @@
         1
       ],
       [
-        "pgdorm.runtime",
-        "pgdorm.runtime._sql_cov",
-        1
-      ],
-      [
         "pgdorm.runtime._exec",
         "pgdorm._compat",
         1
@@ -538,7 +533,7 @@
       [
         "pgdorm.runtime._pool",
         "pgdorm.runtime._primitives",
-        7
+        8
       ],
       [
         "pgdorm.runtime._primitives",
@@ -583,12 +578,12 @@
       [
         "pgdorm.runtime._sql_cov",
         "pgdorm.query._internal",
-        4
+        5
       ],
       [
         "pgdorm.runtime._sql_cov",
         "pgdorm.runtime._primitives",
-        2
+        5
       ],
       [
         "pgdorm.testing",

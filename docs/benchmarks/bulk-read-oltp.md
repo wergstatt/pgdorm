@@ -11,13 +11,13 @@ Hydrate **5,000 typed ORM model instances** in deterministic order. No pipelinin
 <!-- dorm:bench bulk_read_oltp -->
 | ORM | Instr (Client + PG) | Heap/row | Peak Py | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Iceaxe | **162.9M** (134.3M + 28.6M) | 1274 B | 6.08 MiB | 1 | 2.00 ms | 9.97 ms |
-| **pgdorm** | **163.0M** (133.9M + 29.1M) | 389 B | 1.86 MiB | 1 | 2.06 ms | 10.09 ms |
-| Oxyde | **215.0M** (183.6M + 31.3M) | 1435 B | 8.71 MiB | 2 | 2.11 ms | 13.88 ms |
-| SQLDataclass | **221.4M** (193.1M + 28.3M) | 468 B | 2.39 MiB | 1 | 2.08 ms | 14.16 ms |
-| Django ORM | **231.0M** (195.7M + 35.3M) | 549 B | 2.94 MiB | 1 | 2.66 ms | 15.70 ms |
-| SQLAlchemy 2 | **252.4M** (223.1M + 29.3M) | 1460 B | 7.58 MiB | 1 | 2.12 ms | 18.03 ms |
-| SQLModel | **298.0M** (267.9M + 30.1M) | 1698 B | 8.71 MiB | 1 | 2.06 ms | 21.10 ms |
+| **pgdorm** | **104.9M** (75.6M + 29.3M) | 388 B | 1.86 MiB | 1 | 2.03 ms | 6.70 ms |
+| Django ORM | **231.9M** (195.8M + 36.1M) | 549 B | 2.94 MiB | 1 | 4.04 ms | 17.30 ms |
+| Oxyde | **273.2M** (183.9M + 89.3M) | 1435 B | 8.71 MiB | 2 | 1.98 ms | 13.61 ms |
+| SQLModel | **297.9M** (269.9M + 28.0M) | 1695 B | 8.70 MiB | 1 | 4.16 ms | 27.04 ms |
+| Iceaxe | **318.8M** (135.1M + 183.7M) | 1283 B | 6.12 MiB | 1 | 1.80 ms | 10.28 ms |
+| SQLAlchemy 2 | **391.0M** (232.1M + 158.9M) | 1934 B | 9.84 MiB | 1 | 2.84 ms | 18.47 ms |
+| SQLDataclass | **391.7M** (194.7M + 197.1M) | 476 B | 2.42 MiB | 1 | 1.85 ms | 18.07 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

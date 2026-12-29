@@ -11,13 +11,13 @@ Fetch the **latest active tariff quote for each of 1,000 sites** across **20,000
 <!-- dorm:bench distinct_on_latest -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Iceaxe | **1** | **66.4M** (23.5M + 42.9M) | 769.9 KiB | 3.03 ms | 51 B / 53.7 KiB | 4.73 ms |
-| **pgdorm** | **1** | **68.8M** (25.8M + 43.0M) | 301.1 KiB | 2.84 ms | 48 B / 53.9 KiB | 5.17 ms |
-| SQLDataclass | **1** | **76.7M** (33.9M + 42.8M) | 354.2 KiB | 2.84 ms | 52 B / 53.7 KiB | 5.40 ms |
-| SQLAlchemy 2 | **1** | **82.9M** (39.7M + 43.2M) | 1.37 MiB | 3.02 ms | 52 B / 53.7 KiB | 6.29 ms |
-| Django ORM | **1** | **89.9M** (36.8M + 53.1M) | 507.6 KiB | 3.09 ms | 269 B / 57.0 KiB | 6.12 ms |
-| SQLModel | **1** | **91.6M** (48.3M + 43.3M) | 1.60 MiB | 2.97 ms | 52 B / 53.7 KiB | 6.74 ms |
-| Oxyde | **2** | **83.4M** (39.6M + 43.7M) | 1.01 MiB | 2.90 ms | 52 B / 57.7 KiB | 5.66 ms |
+| **pgdorm** | **1** | **57.9M** (14.9M + 43.0M) | 297.2 KiB | 3.61 ms | 43 B / 53.9 KiB | 5.31 ms |
+| Iceaxe | **1** | **69.5M** (23.6M + 45.9M) | 769.9 KiB | 2.98 ms | 51 B / 53.7 KiB | 4.71 ms |
+| Django ORM | **1** | **80.5M** (36.4M + 44.1M) | 507.5 KiB | 3.25 ms | 269 B / 57.0 KiB | 6.65 ms |
+| SQLAlchemy 2 | **1** | **91.2M** (41.4M + 49.8M) | 1.82 MiB | 3.11 ms | 52 B / 53.7 KiB | 6.76 ms |
+| SQLModel | **1** | **91.5M** (48.4M + 43.1M) | 1.60 MiB | 3.06 ms | 52 B / 53.7 KiB | 7.47 ms |
+| SQLDataclass | **1** | **116.6M** (34.2M + 82.5M) | 354.2 KiB | 3.09 ms | 52 B / 53.7 KiB | 5.66 ms |
+| Oxyde | **2** | **124.2M** (39.7M + 84.5M) | 1.01 MiB | 3.30 ms | 52 B / 57.7 KiB | 5.92 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

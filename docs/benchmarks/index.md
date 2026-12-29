@@ -3,9 +3,9 @@
 <div class="dorm-bscope" markdown="1">
 
 > [!NOTE]
-> **The pure-Python antidote to "oxidize everything" ORMs — measured live across 7 Python ORMs on PostgreSQL 19.0.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. This suite tests a sharper thesis: *database latency was never bottlenecked on Python formatting SQL strings — rewriting an ORM core behind a Rust FFI boundary still pays every network round trip and chatty query pattern.* Even with peer adapters tuned to their sharpest zero-raw-SQL idioms (including `AUTOCOMMIT`, `func.unnest`, writable CTEs, and `func.json_agg` in SQLAlchemy Core / SQLModel / SQLDataclass), pure-Python `pgdorm` (`py3-none-any`, zero FFI walls) achieves **16 of 18** wire RTT wins or ties (**4 of 18** strictly fewer RTTs than every peer — `rls_tenant_query`, `deep_join_graph`, `workflow_checkin`, and `workflow_escalation`), **12 of 18** lowest peak Python heap scores (and lowest retained OLTP memory at `389 B/row`), beats Rust-backed **Oxyde** in **15 of 18** workloads on `0 ms` localhost and **18 of 18** at both `1 ms/RTT` One-Zone and `10 ms/RTT` Remote, beats **Django ORM** in **17 of 18** and **Iceaxe** in **15 of 18** at `1 ms/RTT` and `10 ms/RTT`, and beats hand-tuned **SQLDataclass**, **SQLAlchemy 2**, and **SQLModel** in **12–14 of 18** workloads at `1 ms/RTT` One-Zone (**11–13 of 18** at `10 ms/RTT` Remote).
+> **The pure-Python antidote to "oxidize everything" ORMs — measured live across 7 Python ORMs and 22 workloads on PostgreSQL 19.0.** Multi-database ORMs make battle-tested trade-offs to support many backends and decades of ecosystem plugins. This suite tests a sharper thesis: *database latency was never bottlenecked on Python formatting SQL strings — rewriting an ORM core behind a Rust FFI boundary still pays every network round trip and chatty query pattern.* Even with peer adapters tuned to their sharpest zero-raw-SQL idioms (including `AUTOCOMMIT`, `func.unnest`, writable CTEs, `LATERAL`, and `func.json_agg` in SQLAlchemy Core / SQLModel / SQLDataclass), pure-Python `pgdorm` (`py3-none-any`, zero FFI walls) achieves **18 of 20** single-client wire RTT wins or ties (**5 of 20** strictly fewer RTTs than every peer — `rls_tenant_query`, `deep_join_graph`, `workflow_checkin`, `workflow_escalation`, and `stream_export`), **15 of 20** lowest peak Python heap scores (and lowest retained OLTP memory at `388 B/row`), beats Rust-backed **Oxyde** in **18 of 19** available workloads on `0 ms` localhost and **19 of 19** at both `1 ms/RTT` One-Zone and `10 ms/RTT` Remote, beats **Django ORM** in **20 of 20** and **Iceaxe** in **17 of 19** at `1 ms/RTT` and `10 ms/RTT`, and beats hand-tuned **SQLDataclass**, **SQLAlchemy 2**, and **SQLModel** in **16–17 of 20** workloads at `1 ms/RTT` One-Zone (**15–16 of 20** at `10 ms/RTT` Remote). On the two real-latency concurrent load benchmarks over a separate-process `1 ms` delayed wire proxy, `pgdorm` wins **2 of 2**: **`323 ops/s`** (`1.6×–4.4×` faster than peers) under hot `FOR UPDATE` row-lock contention and **`1,710 ops/s`** (`3.3×–5.9×` faster than peers) on an 8-query dashboard shared by 40 clients across a 10-connection pool.
 >
-> Use the interactive controls below to switch between **Total Duration** (an analytical model over proxy-counted wire RTTs across Localhost, One-Zone, and Remote latencies), **Hardware Instructions**, **Wire Round-Trips**, and **Peak Py Memory** (`tracemalloc` Retained + Transient Python heap), or **sort workload tiles** by canonical order or geometric-mean peer ratio vs `pgdorm` (`Best Lead` / `Tightest`). Click any tile to inspect the full metrics table and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py). All 18 runtime workloads run on **PostgreSQL 19.0**.
+> Use the interactive controls below to switch between **Total Duration** (an analytical model over proxy-counted wire RTTs across Localhost, One-Zone, and Remote latencies), **Hardware Instructions**, **Wire Round-Trips**, and **Peak Py Memory** (`tracemalloc` Retained + Transient Python heap), or **sort workload tiles** by canonical order or geometric-mean peer ratio vs `pgdorm` (`Best Lead` / `Tightest`). Click any tile to inspect the full metrics table, everyday-ORM vs hand-tuned peer context where applicable, and side-by-side contender implementations extracted directly from [`bench/adapters/`](../../bench/adapters/__init__.py). All 22 runtime workloads run on **PostgreSQL 19.0**.
 
 ## Workloads
 
@@ -155,6 +155,20 @@
 </article>
 
 <article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Workload 20</div>
+
+### [2-Level Nested Top-N per Parent](nested-top-n.md){ .dorm-tile__link }
+
+<div class="dorm-tile__chart" markdown="1">
+![2-Level Nested Top-N per Parent benchmark chart](../assets/art/diagrams/bench-nested-top-n.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">Fetch 50 guests with their latest 3 bookings (out of 200 each) and 5 charges per booking in 1 RTT via 2-level `pgd.include(..., limit=3)` vs LATERAL & Window peers.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">Workload 11</div>
 
 ### [Native Binary COPY Ingest](copy-ingest.md){ .dorm-tile__link }
@@ -225,6 +239,20 @@
 </article>
 
 <article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Workload 19</div>
+
+### [Streaming Large Export](stream-export.md){ .dorm-tile__link }
+
+<div class="dorm-tile__chart" markdown="1">
+![Streaming Large Export benchmark chart](../assets/art/diagrams/bench-stream-export.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">Stream 100,000 rows in bounded memory with time-to-first-batch: 1-RTT chunked `pool.stream()` vs server-side cursor peers (`not available` where absent).</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">Workload 16</div>
 
 ### [SKIP LOCKED Job Queue Claim](work-queue-claim.md){ .dorm-tile__link }
@@ -277,6 +305,37 @@
 Multi-client throughput (`ops/s`, higher is better) and `p50`/`p95` tail latency measured directly through a **separate-process delayed TCP proxy** (`bench/proxy_proc.py`) with real `0 ms` and `1 ms` packet delay (verified with a live `SELECT 1` ping) — kept separate from the analytical single-client latency slider above.
 
 <!-- dorm:bench-load-mosaic -->
+<div class="dorm-mosaic" markdown="1">
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Workload 21 · Real-Latency Load</div>
+
+### [Contended Row Lock (FOR UPDATE)](contended-booking.md){ .dorm-tile__link }
+
+<div class="dorm-tile__chart" markdown="1">
+![Contended Row Lock (FOR UPDATE) throughput chart](../assets/art/diagrams/bench-contended-booking.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">16 parallel clients updating the same hot stock row (`FOR UPDATE` → Python pricing → writes + commit) under real 0 ms & 1 ms delay: shorter lock hold = higher ops/s.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open load breakdown &amp; 7 contender implementations →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Workload 22 · Real-Latency Load</div>
+
+### [8-Query Dashboard Under Load](dashboard-queries.md){ .dorm-tile__link }
+
+<div class="dorm-tile__chart" markdown="1">
+![8-Query Dashboard Under Load throughput chart](../assets/art/diagrams/bench-dashboard-queries.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">40 clients sharing a 10-connection pool at real 1 ms delay running 8 independent indexed queries: 1-RTT single-conn `pool.pipeline()` vs sequential & `asyncio.gather`.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open load breakdown &amp; 7 contender implementations →</div>
+</article>
+
+</div>
 <!-- /dorm:bench-load-mosaic -->
 
 ---
@@ -304,7 +363,7 @@ Transitive wheel download and on-disk install footprint (`MiB`, lower is better)
 
 ### [Package & Wheel Footprint (7 Python ORMs)](package-footprint.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 9.35 MiB wheel · 27.13 MiB unpacked</span><span class="dorm-pill dorm-pill--muted">Smallest wheel: SQLAlchemy 2 (3.36 MiB)</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 9.30 MiB wheel · 26.92 MiB unpacked</span><span class="dorm-pill dorm-pill--muted">Smallest wheel: SQLAlchemy 2 (3.36 MiB)</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Package and wheel download footprint across 7 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)
@@ -324,8 +383,8 @@ Transitive wheel download and on-disk install footprint (`MiB`, lower is better)
 Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networking. Every benchmark runs each ORM in its **own isolated subprocess** (`bench/worker.py`) and leads with hardware and protocol-structural counters:
 
 1. **Interactive Total Duration, Instructions, RTTs & Peak Py Memory** — use the sticky toggle above to switch between **Total Duration** (`Client CPU + PG Server + RTTs × latency`) at **Localhost (`0 ms`)**, **One-Zone (`1 ms/RTT`)**, and **Remote (`10 ms/RTT`)**, flip directly to **Hardware Instructions**, **Wire Round-Trips**, and **Peak Py Memory** (`tracemalloc` **solid** = Retained Py Heap, **45° hatch** = Transient Peak), or reorder tiles by geometric-mean peer ratio vs `pgdorm`. In Duration and Instructions views, bars use three distinct shadings (**solid** = Client CPU, **45° hatch** = PG Server, **dotted** = Network) and reveal exact numbers on hover or keyboard focus.
-2. **Exact wire round trips (RTTs) & bytes** — counted objectively off the PostgreSQL v3 TCP stream by a local proxy (`bench/proxy.py`) as **network turnarounds** (each client→server write burst that begins after server bytes have arrived, post-startup). We never inject fake sleep delays during measurement: the `0 / 1 / 10 ms` latency toggle multiplies measured RTTs against clean Client CPU + PG Server execution times so the network crossover stays exact.
-3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native extensions across contenders: pure-Python `pgdorm`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, `oxyde-core`, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->12.2%<!-- /dorm:benchval --> on the 4-row checkout).
+2. **Exact wire round trips (RTTs) & bytes (analytical single-client vs real-delay load)** — counted objectively off the PostgreSQL v3 TCP stream by a local proxy (`bench/proxy.py`) as **network turnarounds** (each client→server write burst that begins after server bytes have arrived, post-startup). Single-client workloads (1–20) never inject sleep delays during timing so the `0 / 1 / 10 ms` latency slider multiplies measured RTTs cleanly against Client CPU + PG Server times. Concurrent load workloads (21–22) run directly through a **separate-process delayed TCP proxy** (`bench/proxy_proc.py`, `bench/load.py`) injecting real `0 ms` and `1 ms` packet delay (verified with a live `SELECT 1` ping) so lock-hold serialization and pool queueing are measured empirically rather than projected.
+3. **Client CPU instructions retired** — read unprivileged on macOS via `proc_pid_rusage(RUSAGE_INFO_V6)` (capturing **both** Python bytecode and native extensions across contenders: pure-Python `pgdorm`, `asyncpg`, `psycopg_c`, SQLAlchemy Cython, `oxyde-core`, Pydantic core). On Linux, `bench/metrics.py` falls back to `time.process_time_ns()`. Instruction counts show low-single-digit IQR jitter (~1–2% on bulk workloads, up to <!-- dorm:benchval meta.pipeline_iqr_max_pct -->9.5%<!-- /dorm:benchval --> on the 4-row checkout).
 4. **PostgreSQL server execution time (`Server ms`)** — measured via `pg_stat_statements.total_exec_time` (`WHERE toplevel`, avoiding nested `COPY (SELECT ...)` double-counting) outside client CPU/time brackets so work moved onto PostgreSQL (`UNNEST`, `MERGE`, `ANALYZE`, `LATERAL`) stays visible alongside client CPU.
 5. **Memory in a strictly separate pass** — `tracemalloc` slows Python allocations ~3×, so retained Python heap (`Heap/row`) and peak Python heap (`Peak Py`) are always measured separately from CPU/time. (Note: `tracemalloc` measures Python heap only; native Rust/C buffers live outside it.)
 6. **SQL shape stability** — counted directly from `Parse` (`P`) and `Query` (`Q`) wire frames across 5 varying batch sizes and 5 varying `IN` / `= ANY($1)` list lengths.
@@ -334,7 +393,8 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 ### Fairness rules
 
 - **Idiomatic, zero-new-raw-SQL ORM/Core paths** — every peer uses its own typed ORM or SQL Core query builder (including `AUTOCOMMIT`, `func.unnest`, writable CTEs, `func.json_agg`, `selectinload()`, `prefetch_related()`, `.distinct()`, `.with_for_update(skip_locked=True)`, and `.on_conflict_do_nothing()`), with library-safe batch chunking where required. The only raw-SQL exceptions in measured workloads are: (1) minimal `SELECT set_config(...)` calls on `rls_tenant_query` for `Django ORM`, `Iceaxe`, and `Oxyde` where those ORMs lack a typed `set_config` helper (`SQLAlchemy 2`, `SQLModel`, and `SQLDataclass` use typed `sa.func.set_config`), and (2) three pre-existing `execute_raw` fallbacks retained in `Oxyde` `0.9.0` on `get_or_create_batch`, `work_queue_claim`, and `distinct_on_latest` because Oxyde's Python ORM currently lacks `ON CONFLICT`, `SKIP LOCKED`, and `DISTINCT ON` query-builder APIs.
-- **Correctness asserted on every iteration** — row counts, foreign keys, JSON schemas, latest per-site tariffs, claimed task counts, and sorted `(action, sku, old_rate, new_rate)` merge deltas are verified outside the measured window.
+- **Prepared-statement parity & everyday-ORM context** — static-shape `pgdorm` queries are hoisted once via `pgd.prepare()` (matching peer adapters that hoist compiled SQLAlchemy/SQLModel/SQLDataclass statements at module scope), with fresh ad-hoc AST variants retained alongside on `point_lookup` and `pipeline_tx`. Detail pages on seven high-contrast workloads also include an **Everyday ORM vs Hand-Tuned** comparison for SQLAlchemy 2 and Django ORM (kept strictly off headlines, rankings, and mosaic scores).
+- **Correctness asserted on every iteration** — row counts, foreign keys, JSON schemas, latest per-site tariffs, claimed task counts, zero-lost-update stock invariants, and sorted `(action, sku, old_rate, new_rate)` merge deltas are verified outside the measured window.
 - **Native sync paths respected** — Django ORM (`CONN_MAX_AGE=None`, `psycopg` v3) runs directly without artificial `sync_to_async` thread-hop overhead.
 
 ### Recorded environment snapshot
@@ -342,9 +402,9 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 <!-- dorm:bench meta -->
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
 - **Runtime:** Python `3.15.2` · PostgreSQL `19.0` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`) (client + PostgreSQL server)
-- **Scale (`full`):** 5,000 OLTP/bulk · 2,000 bulk update · 20,000 COPY · 200×10 nested JSON · 10×50 keyset · 1,000u+1,000i merge · 500 DO SELECT · 1,000 rich types · 1,000 DISTINCT ON sites · warmup=2, repeats=7 (medians)
-- **Libraries:** **pgdorm** `0.135.0` (psycopg[binary] (libpq)) · **SQLDataclass** `0.4.3` (asyncpg) · **Oxyde** `0.9.0` (oxyde-core (sqlx)) · **Iceaxe** `0.18.0` (asyncpg + Cython) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
-- **Snapshot:** `2026-12-29T08:48:08+00:00` · rev `lnxkpxxxrppt/aaa33630ffa8`
+- **Scale (`full`):** 5,000 OLTP/bulk · 2,000 bulk update · 20,000 COPY · 200×10 nested JSON · 10×50 keyset · 1,000u+1,000i merge · 500 DO SELECT · 1,000 rich types · 1,000 DISTINCT ON sites · 100,000 stream export · 50×200 top-N · warmup=2, repeats=7 (medians)
+- **Libraries:** **pgdorm** `0.136.0` (psycopg[binary] (libpq)) · **SQLDataclass** `0.4.3` (asyncpg) · **Oxyde** `0.9.0` (oxyde-core (sqlx)) · **Iceaxe** `0.18.0` (asyncpg + Cython) · **SQLAlchemy 2** `2.1.10` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.4` (psycopg3)
+- **Snapshot:** `2026-12-29T23:57:01+00:00` · rev `tuoskrowvzoq/0c35780a3fce`
 <!-- /dorm:bench -->
 
 ---
@@ -408,16 +468,16 @@ Each of the 7 Python contenders isolates a distinct architectural point in the P
 Every adapter, harness script, and raw measurement lives in [`bench/`](../../bench/README.md).
 
 - **Adapters:** [`pgdorm`](../../bench/adapters/pgdorm_adapter.py) ([PG-native](../../bench/adapters/pg_native_pgdorm.py)) · [`SQLDataclass`](../../bench/adapters/sqldataclass_adapter.py) ([PG-native](../../bench/adapters/pg_native_sqldataclass.py)) · [`Oxyde`](../../bench/adapters/oxyde_adapter.py) ([PG-native](../../bench/adapters/pg_native_oxyde.py)) · [`Iceaxe`](../../bench/adapters/iceaxe_adapter.py) ([PG-native](../../bench/adapters/pg_native_iceaxe.py)) · [`SQLAlchemy 2`](../../bench/adapters/sqlalchemy_adapter.py) · [`SQLModel`](../../bench/adapters/sqlmodel_adapter.py) · [`Django ORM`](../../bench/adapters/django_adapter.py)
-- **Harness:** [`bench/run.py`](../../bench/run.py) · [`bench/worker.py`](../../bench/worker.py) · [`bench/metrics.py`](../../bench/metrics.py) · [`bench/proxy.py`](../../bench/proxy.py) · [`bench/results.json`](../../bench/results.json)
+- **Harness:** [`bench/run.py`](../../bench/run.py) · [`bench/worker.py`](../../bench/worker.py) · [`bench/metrics.py`](../../bench/metrics.py) · [`bench/proxy.py`](../../bench/proxy.py) · [`bench/proxy_proc.py`](../../bench/proxy_proc.py) · [`bench/load.py`](../../bench/load.py) · [`bench/results.json`](../../bench/results.json)
 
 ```bash
 # Install the optional benchmark dependency group (no custom native build required)
 uv sync --group dev --group docs --group bench
 
-# Quick smoke run (~20s across all 7 ORMs on a local testcontainers PostgreSQL 19)
+# Quick smoke run across all 7 ORMs on a local testcontainers PostgreSQL 19
 uv run --no-sync python -m bench.run --scale quick
 
-# Full published run (~140s across 18 workloads x 7 Python ORMs) and regenerate charts + tables + mosaic
+# Full published run across 22 workloads x 7 Python ORMs and regenerate charts + tables + mosaic
 uv run --no-sync python -m bench.run --scale full --output bench/results.json
 uv run --no-sync python tools/docsgen sync
 ```

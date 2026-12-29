@@ -169,6 +169,7 @@ async def run_nested_top_n(
     probes: ServerProbes,
     wire_audit: WireAuditFn,
 ) -> dict[str, Any]:
+    await adapter.clear_booking_companions()
     await adapter.seed_top_n_dataset(
         cfg.top_n_guests, cfg.top_n_bookings_per_guest, cfg.top_n_charges_per_booking
     )

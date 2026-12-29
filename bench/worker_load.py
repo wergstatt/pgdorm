@@ -275,6 +275,7 @@ async def run_dashboard_queries(
         charges_per_booking=cfg.stay_charges_per_booking,
         payments_per_booking=cfg.stay_payments_per_booking,
     )
+    await adapter.clear_booking_companions()
     await adapter.clear_stay_graph()
     await adapter.seed_stay_graph(dataset)
     await adapter.clear_events()

@@ -177,10 +177,11 @@ class PipeHandle[T]:
         return QueryErrorContext(table=self._table, tag=self._tag, shape_hash=self._shape_hash)
 
     def one(self, *, error: MissingErrorArg = None) -> T:
-        if self._flushed and len(self._rows) == 1:
-            return self._rows[0]
         self._require_flushed()
-        require_cardinality(len(self._rows), allow_none=False, ctx=self._error_ctx(), error=error)
+        if len(self._rows) != 1:
+            require_cardinality(
+                len(self._rows), allow_none=False, ctx=self._error_ctx(), error=error
+            )
         return self._rows[0]
 
     def one_or_none(self) -> T | None:

@@ -89,6 +89,14 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         group="Graphs, Joins & APIs",
     ),
     Page(
+        path="benchmarks/nested-top-n.md",
+        title="20 · 2-Level Nested Top-N per Parent",
+        nav="20 · Nested Top-N",
+        kind="ref",
+        section="Benchmarks",
+        group="Graphs, Joins & APIs",
+    ),
+    Page(
         path="benchmarks/copy-ingest.md",
         title="11 · Native Binary COPY Ingest",
         nav="11 · Binary COPY",
@@ -129,6 +137,14 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         group="PG Native & Data Pipelines",
     ),
     Page(
+        path="benchmarks/stream-export.md",
+        title="19 · Streaming Large Export",
+        nav="19 · Streaming Export",
+        kind="ref",
+        section="Benchmarks",
+        group="PG Native & Data Pipelines",
+    ),
+    Page(
         path="benchmarks/work-queue-claim.md",
         title="16 · SKIP LOCKED Job Queue Claim",
         nav="16 · Job Queue Claim",
@@ -153,22 +169,6 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         group="Queues & Multi-Step Workflows",
     ),
     Page(
-        path="benchmarks/stream-export.md",
-        title="19 · Streaming Large Export",
-        nav="19 · Streaming Export",
-        kind="ref",
-        section="Benchmarks",
-        group="PG Native & Data Pipelines",
-    ),
-    Page(
-        path="benchmarks/nested-top-n.md",
-        title="20 · 2-Level Nested Top-N per Parent",
-        nav="20 · Nested Top-N",
-        kind="ref",
-        section="Benchmarks",
-        group="Graphs, Joins & APIs",
-    ),
-    Page(
         path="benchmarks/contended-booking.md",
         title="21 · Contended Row Lock (FOR UPDATE)",
         nav="21 · Contended Lock",
@@ -190,7 +190,7 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         nav="Trade-Offs & Design Choices",
         kind="ref",
         section="Benchmarks",
-        group="Queues & Multi-Step Workflows",
+        group="Trade-Offs & Footprint",
     ),
     Page(
         path="benchmarks/package-footprint.md",
@@ -198,6 +198,6 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         nav="Package & Wheel Footprint",
         kind="ref",
         section="Benchmarks",
-        group="Install Footprint",
+        group="Trade-Offs & Footprint",
     ),
 )

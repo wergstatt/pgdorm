@@ -16,13 +16,13 @@ Hydrate **200 active Elephant Dormitory stays** across **7 linked tables** witho
 <!-- dorm:bench deep_join_graph -->
 | ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Iceaxe | **71.3M** (51.4M + 19.9M) | 6.5 KiB | 3 | 3 | 1.46 ms | 7.24 ms |
-| SQLDataclass | **76.8M** (57.7M + 19.1M) | 2.9 KiB | 3 | 3 | 1.15 ms | 7.74 ms |
-| **pgdorm** | **79.5M** (60.3M + 19.2M) | 2.9 KiB | 2 | 3 | 1.19 ms | 6.80 ms |
-| Oxyde | **86.8M** (65.4M + 21.4M) | 7.7 KiB | 10 | 6 | 0.92 ms | 8.37 ms |
-| SQLAlchemy 2 | **129.4M** (99.7M + 29.8M) | 13.2 KiB | 3 | 5 | 1.64 ms | 13.15 ms |
-| Django ORM | **146.4M** (120.4M + 26.0M) | 6.8 KiB | 3 | 6 | 1.02 ms | 12.25 ms |
-| SQLModel | **151.5M** (121.5M + 30.0M) | 15.2 KiB | 3 | 5 | 1.52 ms | 13.98 ms |
+| **pgdorm** | **46.6M** (27.8M + 18.8M) | 2.8 KiB | 2 | 3 | 1.22 ms | 4.74 ms |
+| Iceaxe | **135.8M** (51.2M + 84.6M) | 6.2 KiB | 3 | 3 | 1.38 ms | 7.38 ms |
+| Oxyde | **144.7M** (65.4M + 79.2M) | 7.7 KiB | 10 | 6 | 0.90 ms | 8.74 ms |
+| Django ORM | **146.5M** (120.3M + 26.3M) | 6.8 KiB | 3 | 6 | 1.04 ms | 12.58 ms |
+| SQLDataclass | **147.6M** (58.5M + 89.1M) | 2.9 KiB | 3 | 3 | 1.40 ms | 8.66 ms |
+| SQLModel | **151.3M** (121.5M + 29.8M) | 15.2 KiB | 3 | 5 | 1.60 ms | 14.21 ms |
+| SQLAlchemy 2 | **249.5M** (110.0M + 139.5M) | 17.4 KiB | 3 | 5 | 1.80 ms | 16.47 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

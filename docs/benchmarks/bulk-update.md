@@ -11,13 +11,13 @@ Update **2,000 existing rows by primary key** (`label`, `rate`, `active` on `rat
 <!-- dorm:bench bulk_update -->
 | ORM | RTTs | Instr (Client + PG) | Peak Py | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| SQLAlchemy 2 | **1** | **187.6M** (55.3M + 132.3M) | 512.0 KiB | 10.36 ms | 106.5 KiB / 28 B | 17.25 ms |
-| SQLDataclass | **1** | **187.7M** (55.4M + 132.3M) | 508.1 KiB | 10.58 ms | 106.5 KiB / 28 B | 16.32 ms |
-| SQLModel | **1** | **187.8M** (55.4M + 132.5M) | 513.1 KiB | 9.78 ms | 106.5 KiB / 28 B | 15.78 ms |
-| **pgdorm** | **1** | **192.3M** (61.2M + 131.1M) | 720.3 KiB | 10.62 ms | 106.5 KiB / 33 B | 16.69 ms |
-| Iceaxe | **3** | **899.8M** (613.9M + 285.9M) | 2.82 MiB | 26.21 ms | 207.9 KiB / 37.1 KiB | 83.53 ms |
-| Oxyde | **4** | **733.5M** (249.3M + 484.3M) | 4.58 MiB | 54.22 ms | 176.7 KiB / 74 B | 83.41 ms |
-| Django ORM | **6** | **5.23B** (4.75B + 475.5M) | 10.82 MiB | 43.83 ms | 520.6 KiB / 183 B | 419.8 ms |
+| SQLModel | **1** | **190.1M** (55.4M + 134.7M) | 513.1 KiB | 16.60 ms | 106.5 KiB / 28 B | 25.20 ms |
+| **pgdorm** | **1** | **193.0M** (60.7M + 132.3M) | 718.2 KiB | 10.80 ms | 106.5 KiB / 33 B | 18.59 ms |
+| SQLAlchemy 2 | **1** | **302.2M** (55.3M + 246.9M) | 512.0 KiB | 10.93 ms | 106.5 KiB / 28 B | 18.25 ms |
+| SQLDataclass | **1** | **317.5M** (55.4M + 262.1M) | 507.9 KiB | 12.40 ms | 106.5 KiB / 28 B | 19.92 ms |
+| Iceaxe | **3** | **2.25B** (614.8M + 1.63B) | 2.82 MiB | 28.88 ms | 207.9 KiB / 37.1 KiB | 85.96 ms |
+| Oxyde | **4** | **1.55B** (251.4M + 1.30B) | 4.58 MiB | 60.59 ms | 176.7 KiB / 74 B | 97.37 ms |
+| Django ORM | **6** | **5.97B** (4.74B + 1.24B) | 10.83 MiB | 33.63 ms | 520.6 KiB / 183 B | 430.0 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -28,6 +28,54 @@ Update **2,000 existing rows by primary key** (`label`, `rate`, `active` on `rat
 ## Everyday ORM vs hand-tuned peer code
 
 <!-- dorm:bench-everyday bulk_update -->
+All rankings and charts above use each peer's **hand-tuned** zero-raw-SQL adapter. Below is how the same workload behaves using the **official-docs everyday ORM path** (shown for context only; never used in headlines or mosaic scores).
+
+| Peer | Variant | RTTs | Instr (Client + PG) | Peak Py | ms (med) | Everyday LOC | Official Docs |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| SQLAlchemy 2 | Tuned (ranked) | **1** | **302.2M** (55.3M + 246.9M) | 512.0 KiB | 18.25 ms | — | — |
+| SQLAlchemy 2 | Everyday ORM | 3 | **745.4M** (158.0M + 587.5M) | 2.80 MiB | 50.66 ms | 14 | [Docs](https://docs.sqlalchemy.org/en/20/orm/queryguide/dml.html#orm-bulk-update-by-primary-key) |
+| Django ORM | Tuned (ranked) | **6** | **5.97B** (4.74B + 1.24B) | 10.83 MiB | 430.0 ms | — | — |
+| Django ORM | Everyday ORM | 6 | **5.80B** (4.73B + 1.06B) | 10.83 MiB | 413.3 ms | 7 | [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-update) |
+
+<details class="contender" data-label="SQLAlchemy 2 (everyday)" markdown="1">
+<summary>SQLAlchemy 2 — Everyday ORM (14 LOC)</summary>
+
+session.execute(update(FeedItem), dicts) bulk UPDATE by primary key · [`everyday_sa.py`](../../bench/adapters/everyday_sa.py) · [Docs](https://docs.sqlalchemy.org/en/20/orm/queryguide/dml.html#orm-bulk-update-by-primary-key)
+
+```python title="bench/adapters/everyday_sa.py"
+async def bulk_update_feed_items_everyday(self, updates: list[FeedUpdateInput]) -> int:
+    assert self._session_factory is not None
+    payload = [
+        {
+            "rate_feed_id": u.rate_feed_id,
+            "label": u.label,
+            "rate": u.rate,
+            "active": u.active,
+        }
+        for u in updates
+    ]
+    async with self._session_factory() as s, s.begin():
+        await s.execute(update(self._feed_item_cls), payload)
+    return len(updates)
+```
+
+</details>
+<details class="contender" data-label="Django ORM (everyday)" markdown="1">
+<summary>Django ORM — Everyday ORM (7 LOC)</summary>
+
+FeedItem.objects.bulk_update(objs, fields, batch_size=500) · [`everyday_django.py`](../../bench/adapters/everyday_django.py) · [Docs](https://docs.djangoproject.com/en/stable/ref/models/querysets/#bulk-update)
+
+```python title="bench/adapters/everyday_django.py"
+async def bulk_update_feed_items_everyday(self, updates: list[FeedUpdateInput]) -> int:
+    objs = [
+        self._FeedItem(rate_feed_id=u.rate_feed_id, label=u.label, rate=u.rate, active=u.active)
+        for u in updates
+    ]
+    self._FeedItem.objects.bulk_update(objs, ["label", "rate", "active"], batch_size=500)
+    return len(updates)
+```
+
+</details>
 <!-- /dorm:bench-everyday -->
 
 ## Contender implementations

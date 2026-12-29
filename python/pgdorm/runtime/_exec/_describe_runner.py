@@ -124,7 +124,7 @@ def _build_query_description(
     )
 
 
-def _issue(
+def _contract_finding(
     label: str, compiled: CompiledQuery, sqlstate: str | None, message: str
 ) -> PreparedContractIssue:
     return PreparedContractIssue(
@@ -210,7 +210,7 @@ async def run_verify_prepared_on_pool(
     wire_specs = [(c.sql, _describe_param_oids(c)) for _, c in compiled_pairs]
     outcomes = await run_describe_raw_on_pool(engine, wire_specs)
     issues = [
-        _issue(
+        _contract_finding(
             _query_label(idx, stmt, compiled),
             compiled,
             outcome.error.sqlstate or None,
@@ -231,13 +231,17 @@ def _describe_outcome_issues(
     outcome: RawDescribeOutcome,
 ) -> list[PreparedContractIssue]:
     if outcome.error is not None:
-        return [_issue(label, compiled, outcome.error.sqlstate or None, outcome.error.message)]
+        return [
+            _contract_finding(
+                label, compiled, outcome.error.sqlstate or None, outcome.error.message
+            )
+        ]
     issues: list[PreparedContractIssue] = []
     for col_name, live_oid, *_ in outcome.columns:
         try:
             check_table_column_oid_drift(table, col_name, live_oid)
         except ValueError as exc:
-            issues.append(_issue(label, compiled, None, str(exc)))
+            issues.append(_contract_finding(label, compiled, None, str(exc)))
     return issues
 
 

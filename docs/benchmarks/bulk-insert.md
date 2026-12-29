@@ -11,13 +11,13 @@ Insert **5,000 rows** with mixed types (`TEXT`, `INT4`, `NUMERIC(12,2)`, `BOOLEA
 <!-- dorm:bench bulk_insert -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | Sent | Ins / IN Shapes | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | :---: | ---: |
-| **pgdorm** | **324.8M** (155.1M + 169.7M) | 1 | 12.09 ms | 264.4 KiB | 1 / 1 | 25.04 ms |
-| SQLAlchemy 2 | **362.9M** (189.7M + 173.2M) | 1 | 11.68 ms | 264.5 KiB | 1 / 1 | 26.96 ms |
-| SQLModel | **378.0M** (189.1M + 189.0M) | 1 | 11.09 ms | 264.5 KiB | 1 / 1 | 27.91 ms |
-| SQLDataclass | **379.4M** (190.0M + 189.4M) | 1 | 12.48 ms | 264.5 KiB | 1 / 1 | 27.99 ms |
-| Oxyde | **1.03B** (790.0M + 238.5M) | 4 | 14.46 ms | 283.8 KiB | 5 / 5 | 73.49 ms |
-| Django ORM | **1.26B** (1.04B + 216.7M) | 1 | 13.61 ms | 253.2 KiB | 1 / 5 | 83.91 ms |
-| Iceaxe | **2.15B** (1.75B + 402.4M) | 3 | 20.21 ms | 523.1 KiB | 1 / 1 | 154.1 ms |
+| **pgdorm** | **348.0M** (154.9M + 193.1M) | 1 | 14.10 ms | 264.4 KiB | 1 / 1 | 27.47 ms |
+| SQLModel | **367.6M** (189.3M + 178.3M) | 1 | 18.41 ms | 264.5 KiB | 1 / 1 | 40.28 ms |
+| SQLAlchemy 2 | **490.0M** (188.6M + 301.4M) | 1 | 12.64 ms | 264.5 KiB | 1 / 1 | 29.70 ms |
+| SQLDataclass | **558.5M** (189.8M + 368.7M) | 1 | 15.63 ms | 264.5 KiB | 1 / 1 | 40.66 ms |
+| Oxyde | **1.48B** (793.3M + 689.6M) | 4 | 13.90 ms | 283.8 KiB | 5 / 5 | 73.80 ms |
+| Django ORM | **1.58B** (1.05B + 536.2M) | 1 | 14.11 ms | 253.2 KiB | 1 / 5 | 85.52 ms |
+| Iceaxe | **3.54B** (1.75B + 1.78B) | 3 | 26.42 ms | 523.1 KiB | 1 / 1 | 170.2 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]

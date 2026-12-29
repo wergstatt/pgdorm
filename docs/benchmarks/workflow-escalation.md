@@ -20,13 +20,13 @@ Because hops 1–5 are strictly serial, **no ORM can pipeline them away**. `pgdo
 <!-- dorm:bench workflow_escalation -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| Iceaxe | **9.6M** (4.1M + 5.4M) | 9 | 0.17 ms | 4.63 ms |
-| SQLDataclass | **9.8M** (4.2M + 5.6M) | 8 | 0.17 ms | 4.33 ms |
-| SQLModel | **10.6M** (5.4M + 5.2M) | 8 | 0.15 ms | 5.09 ms |
-| SQLAlchemy 2 | **11.5M** (5.3M + 6.2M) | 8 | 0.17 ms | 6.17 ms |
-| Oxyde | **12.0M** (4.9M + 7.1M) | 11 | 0.18 ms | 5.38 ms |
-| Django ORM | **12.7M** (6.2M + 6.5M) | 9 | 0.12 ms | 5.15 ms |
-| **pgdorm** | **15.3M** (10.2M + 5.0M) | 6 | 0.16 ms | 4.13 ms |
+| **pgdorm** | **11.1M** (5.3M + 5.7M) | 6 | 0.26 ms | 5.10 ms |
+| SQLAlchemy 2 | **11.5M** (5.2M + 6.3M) | 8 | 0.17 ms | 5.15 ms |
+| SQLModel | **12.2M** (5.4M + 6.7M) | 8 | 0.23 ms | 5.86 ms |
+| Django ORM | **13.6M** (6.1M + 7.4M) | 9 | 0.15 ms | 5.75 ms |
+| Oxyde | **59.4M** (5.0M + 54.4M) | 11 | 0.17 ms | 5.62 ms |
+| SQLDataclass | **62.9M** (4.4M + 58.5M) | 8 | 0.23 ms | 6.54 ms |
+| Iceaxe | **186.0M** (4.3M + 181.6M) | 9 | 0.17 ms | 7.61 ms |
 <!-- /dorm:bench -->
 
 > [!NOTE]
@@ -46,5 +46,5 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 
 | Previous | Next |
 | :--- | ---: |
-| [← 17 · Check-In Workflow](workflow-checkin.md) | [Trade-Offs & Design Choices →](trade-offs.md) |
+| [← 17 · Check-In Workflow](workflow-checkin.md) | [21 · Contended Lock →](contended-booking.md) |
 <!-- /dorm:nav -->

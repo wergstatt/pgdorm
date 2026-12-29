@@ -17,13 +17,13 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 <!-- dorm:bench workflow_checkin -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| SQLDataclass | **6.5M** (1.6M + 4.9M) | 4 | 0.22 ms | 2.95 ms |
-| SQLModel | **6.8M** (2.2M + 4.7M) | 4 | 0.21 ms | 3.28 ms |
-| SQLAlchemy 2 | **7.1M** (2.0M + 5.1M) | 4 | 0.21 ms | 3.54 ms |
-| **pgdorm** | **11.1M** (7.0M + 4.1M) | 2 | 0.60 ms | 3.81 ms |
-| Iceaxe | **11.4M** (4.8M + 6.6M) | 9 | 0.28 ms | 4.77 ms |
-| Oxyde | **12.5M** (5.4M + 7.1M) | 11 | 0.26 ms | 6.00 ms |
-| Django ORM | **15.2M** (7.0M + 8.3M) | 9 | 0.18 ms | 6.06 ms |
+| SQLModel | **6.6M** (2.2M + 4.4M) | 4 | 0.22 ms | 3.30 ms |
+| SQLAlchemy 2 | **8.3M** (2.1M + 6.3M) | 4 | 0.24 ms | 4.05 ms |
+| **pgdorm** | **9.2M** (4.9M + 4.4M) | 2 | 0.32 ms | 2.66 ms |
+| Django ORM | **15.2M** (7.1M + 8.1M) | 9 | 0.19 ms | 5.84 ms |
+| SQLDataclass | **62.5M** (1.7M + 60.9M) | 4 | 0.22 ms | 3.61 ms |
+| Oxyde | **65.8M** (5.4M + 60.4M) | 12 | 0.28 ms | 6.72 ms |
+| Iceaxe | **138.0M** (4.9M + 133.0M) | 9 | 0.24 ms | 6.80 ms |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
@@ -37,6 +37,117 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 ## Everyday ORM vs hand-tuned peer code
 
 <!-- dorm:bench-everyday workflow_checkin -->
+All rankings and charts above use each peer's **hand-tuned** zero-raw-SQL adapter. Below is how the same workload behaves using the **official-docs everyday ORM path** (shown for context only; never used in headlines or mosaic scores).
+
+| Peer | Variant | RTTs | Instr (Client + PG) | Peak Py | ms (med) | Everyday LOC | Official Docs |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
+| SQLAlchemy 2 | Tuned (ranked) | **4** | **8.3M** (2.1M + 6.3M) | 284.4 KiB | 4.05 ms | — | — |
+| SQLAlchemy 2 | Everyday ORM | 8 | **58.8M** (7.7M + 51.1M) | 326.8 KiB | 6.53 ms | 49 | [Docs](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html) |
+| Django ORM | Tuned (ranked) | **9** | **15.2M** (7.1M + 8.1M) | 30.8 KiB | 5.84 ms | — | — |
+| Django ORM | Everyday ORM | 9 | **15.8M** (7.3M + 8.5M) | 32.9 KiB | 6.31 ms | 35 | [Docs](https://docs.djangoproject.com/en/stable/topics/db/transactions/) |
+
+<details class="contender" data-label="SQLAlchemy 2 (everyday)" markdown="1">
+<summary>SQLAlchemy 2 — Everyday ORM (49 LOC)</summary>
+
+Standard AsyncSession sequential reads + add/flush/update + commit · [`everyday_sa.py`](../../bench/adapters/everyday_sa.py) · [Docs](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html)
+
+```python title="bench/adapters/everyday_sa.py"
+async def workflow_checkin_everyday(
+    self, guest_id: int, assignment_id: int, ref_code: str, nights: int
+) -> tuple[int, Decimal]:
+    assert self._session_factory is not None
+    async with self._session_factory() as s, s.begin():
+        guest = await s.get(SaGuest, guest_id)
+        assert guest is not None
+        floor, room_number = (
+            await s.execute(
+                select(SaRoom.floor, SaRoom.number)
+                .join(SaRoomAssignment, SaRoomAssignment.room_id == SaRoom.room_id)
+                .where(SaRoomAssignment.room_assignment_id == assignment_id)
+            )
+        ).one()
+        prior = (
+            await s.execute(
+                select(SaBooking.booking_id).where(SaBooking.guest_id == guest_id).limit(10)
+            )
+        ).all()
+        charges, total_eur, new_tier = compute_checkin_billing(
+            floor=floor,
+            room_number=room_number,
+            loyalty_tier_id=guest.loyalty_tier_id,
+            prior_count=len(prior),
+            nights=nights,
+        )
+        bk = SaBooking(
+            guest_id=guest_id,
+            reference_code=ref_code,
+            status_id=int(BookingStatus.CHECKED_IN),
+            nights=nights,
+        )
+        s.add(bk)
+        await s.flush()
+        s.add_all(
+            [
+                SaCharge(booking_id=bk.booking_id, description=desc, amount=amt)
+                for desc, amt in charges
+            ]
+        )
+        s.add(
+            SaPayment(
+                booking_id=bk.booking_id,
+                payment_method_id=int(PaymentMethod.CARD),
+                amount=total_eur,
+            )
+        )
+        guest.loyalty_tier_id = new_tier
+    return int(bk.booking_id), total_eur
+```
+
+</details>
+<details class="contender" data-label="Django ORM (everyday)" markdown="1">
+<summary>Django ORM — Everyday ORM (35 LOC)</summary>
+
+transaction.atomic() with ORM get/filter/create/bulk_create/update · [`everyday_django.py`](../../bench/adapters/everyday_django.py) · [Docs](https://docs.djangoproject.com/en/stable/topics/db/transactions/)
+
+```python title="bench/adapters/everyday_django.py"
+async def workflow_checkin_everyday(
+    self, guest_id: int, assignment_id: int, ref_code: str, nights: int
+) -> tuple[int, Decimal]:
+    _, _, _, dj_guest, dj_booking, dj_assign, dj_charge, dj_payment = build_django_stay_models()
+    with transaction.atomic():
+        guest = dj_guest.objects.get(pk=guest_id)
+        asn = dj_assign.objects.select_related("room").get(pk=assignment_id)
+        prior_count = dj_booking.objects.filter(guest_id=guest_id)[:10].count()
+        charges, total_eur, new_tier = compute_checkin_billing(
+            floor=asn.room.floor,
+            room_number=asn.room.number,
+            loyalty_tier_id=guest.loyalty_tier_id,
+            prior_count=prior_count,
+            nights=nights,
+        )
+        bk = dj_booking.objects.create(
+            guest_id=guest_id,
+            reference_code=ref_code,
+            status_id=int(BookingStatus.CHECKED_IN),
+            nights=nights,
+        )
+        dj_charge.objects.bulk_create(
+            [
+                dj_charge(booking_id=bk.booking_id, description=desc, amount=amt)
+                for desc, amt in charges
+            ]
+        )
+        dj_payment.objects.create(
+            booking_id=bk.booking_id,
+            payment_method_id=int(PaymentMethod.CARD),
+            amount=total_eur,
+        )
+        guest.loyalty_tier_id = new_tier
+        guest.save(update_fields=["loyalty_tier_id"])
+    return int(bk.booking_id), total_eur
+```
+
+</details>
 <!-- /dorm:bench-everyday -->
 
 ## Contender implementations

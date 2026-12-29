@@ -218,18 +218,23 @@ nav:
           - "8 · M:N Pydantic DTO": benchmarks/nested-m2m-api.md
           - "9 · DISTINCT ON Latest": benchmarks/distinct-on-latest.md
           - "10 · Nested JSON API": benchmarks/nested-json-api.md
+          - "20 · Nested Top-N": benchmarks/nested-top-n.md
       - "PG Native & Data Pipelines":
           - "11 · Binary COPY": benchmarks/copy-ingest.md
           - "12 · Nightly Merge": benchmarks/staging-merge.md
           - "13 · ON CONFLICT DO SELECT": benchmarks/get-or-create-batch.md
           - "14 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
           - "15 · Rich Types Codec": benchmarks/rich-types-codec.md
+          - "19 · Streaming Export": benchmarks/stream-export.md
       - "Queues & Multi-Step Workflows":
           - "16 · Job Queue Claim": benchmarks/work-queue-claim.md
           - "17 · Check-In Workflow": benchmarks/workflow-checkin.md
           - "18 · Escalation Chain": benchmarks/workflow-escalation.md
+      - "Concurrency & Real-Latency Load":
+          - "21 · Contended Lock": benchmarks/contended-booking.md
+          - "22 · 8-Query Dashboard": benchmarks/dashboard-queries.md
+      - "Trade-Offs & Footprint":
           - "Trade-Offs & Design Choices": benchmarks/trade-offs.md
-      - "Install Footprint":
           - "Package & Wheel Footprint": benchmarks/package-footprint.md
   - "Adopt Existing Databases":
       - assimilation/index.md
