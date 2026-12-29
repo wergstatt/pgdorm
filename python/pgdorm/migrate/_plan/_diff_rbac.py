@@ -8,6 +8,7 @@ from pgdorm.migrate._catalog import (
     canonicalize_sql_expr_for_hash,
     expand_privileges,
 )
+from pgdorm.migrate._plan._diff_constraints import _same_as_live
 from pgdorm.migrate._plan._op_base import PlanOp, _raise_schema_lint
 from pgdorm.migrate._plan._ops_constraints import AddPrimaryKey
 from pgdorm.migrate._plan._ops_constraints_misc import DropConstraint, RenameConstraint
@@ -65,18 +66,6 @@ def _diff_rls_toggles(tref: str, cur: TableSnapshot, des: TableSnapshot) -> list
     return []
 
 
-def _policy_changed(
-    cp: PolicySnapshot,
-    dp: PolicySnapshot,
-    can_p: dict[str, PolicySnapshot],
-) -> bool:
-    csig = _policy_sig(cp)
-    if csig == _policy_sig(dp):
-        return False
-    can = can_p.get(dp.name)
-    return not (can is not None and csig == _policy_sig(can))
-
-
 def _diff_rls_and_policies(
     tref: str,
     cur: TableSnapshot,
@@ -84,14 +73,14 @@ def _diff_rls_and_policies(
     canon_des: TableSnapshot | None,
 ) -> list[PlanOp]:
     ops = _diff_rls_toggles(tref, cur, des)
-    can_p = {p.name: p for p in (canon_des.policies if canon_des else ())}
+    same_policy = _same_as_live(_policy_sig, canon_des.policies if canon_des else ())
     cur_p = {p.name: p for p in cur.policies}
     des_p = {p.name: p for p in des.policies}
     for n, cp in cur_p.items():
         dp = des_p.get(n)
         if dp is None:
             ops.append(DropPolicy(table=tref, name=n))
-        elif _policy_changed(cp, dp, can_p):
+        elif not same_policy(cp, dp):
             ops.append(DropPolicy(table=tref, name=n))
             ops.append(CreatePolicy.from_snapshot(tref, dp))
     for n, dp in des_p.items():

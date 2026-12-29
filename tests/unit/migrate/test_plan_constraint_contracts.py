@@ -479,3 +479,268 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             name="ck_x",
             constraint_kind="check",  # ty: ignore[invalid-argument-type]
         )
+
+
+def test_diff_named_constraints_and_indexes_exact_order() -> None:
+    """Pin exact op list & ordering across all 6 named diff kinds (FK/check/idx/uq/temp/excl)."""
+    cols = (
+        pgdm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True),
+        pgdm.ColumnSnapshot(name="a_id", pg_type="bigint"),
+        pgdm.ColumnSnapshot(name="b_id", pg_type="bigint"),
+        pgdm.ColumnSnapshot(name="c_id", pg_type="bigint"),
+        pgdm.ColumnSnapshot(name="d_id", pg_type="bigint"),
+        pgdm.ColumnSnapshot(name="e_id", pg_type="bigint"),
+        pgdm.ColumnSnapshot(name="qty", pg_type="integer"),
+        pgdm.ColumnSnapshot(name="span", pg_type="daterange"),
+    )
+
+    def _tbl(**kw: object) -> pgdm.TableSnapshot:
+        return pgdm.TableSnapshot(
+            name="item",
+            schema="app",
+            columns=cols,
+            primary_key_columns=("item_id",),
+            **kw,  # ty: ignore[invalid-argument-type]
+        )
+
+    def _diff(
+        cur_t: pgdm.TableSnapshot,
+        des_t: pgdm.TableSnapshot,
+        canon_t: pgdm.TableSnapshot | None = None,
+    ) -> list[object]:
+        return list(
+            pgdm.diff_snapshots(
+                pgdm.SchemaSnapshot(schema="app", tables={"item": cur_t}),
+                pgdm.SchemaSnapshot(schema="app", tables={"item": des_t}),
+                canonical_desired=(
+                    pgdm.SchemaSnapshot(schema="app", tables={"item": canon_t})
+                    if canon_t is not None
+                    else None
+                ),
+            )
+        )
+
+    # 1. Foreign keys: unchanged+validate, renamed+enforce, changed, dropped, preserved,
+    #    two identical defs under different names, added.
+    fk_same = pgdm.FkSnapshot(
+        name="fk_same", columns=("a_id",), ref_table="p", ref_columns=("id",), validated=False
+    )
+    fk_same_des = pgdm.FkSnapshot(
+        name="fk_same", columns=("a_id",), ref_table="p", ref_columns=("id",), validated=True
+    )
+    fk_ren_cur = pgdm.FkSnapshot(
+        name="fk_old", columns=("b_id",), ref_table="p", ref_columns=("id",), enforced=False
+    )
+    fk_ren_des = pgdm.FkSnapshot(
+        name="fk_new", columns=("b_id",), ref_table="p", ref_columns=("id",), enforced=True
+    )
+    fk_chg_cur = pgdm.FkSnapshot(
+        name="fk_chg", columns=("c_id",), ref_table="p", ref_columns=("id",), on_delete="RESTRICT"
+    )
+    fk_chg_des = pgdm.FkSnapshot(
+        name="fk_chg", columns=("c_id",), ref_table="p", ref_columns=("id",), on_delete="CASCADE"
+    )
+    fk_drop = pgdm.FkSnapshot(name="fk_drop", columns=("d_id",), ref_table="p", ref_columns=("id",))
+    fk_keep = pgdm.FkSnapshot(name="fk_keep", columns=("e_id",), ref_table="p", ref_columns=("id",))
+    fk_dup_cur1 = pgdm.FkSnapshot(
+        name="fk_dup_a", columns=("a_id", "b_id"), ref_table="p", ref_columns=("id", "id")
+    )
+    fk_dup_cur2 = pgdm.FkSnapshot(
+        name="fk_dup_b", columns=("a_id", "b_id"), ref_table="p", ref_columns=("id", "id")
+    )
+    fk_dup_des = pgdm.FkSnapshot(
+        name="fk_dup_r", columns=("a_id", "b_id"), ref_table="p", ref_columns=("id", "id")
+    )
+    fk_add = pgdm.FkSnapshot(name="fk_add", columns=("qty",), ref_table="p", ref_columns=("id",))
+    fk_ops = _diff(
+        _tbl(
+            foreign_keys=(
+                fk_same,
+                fk_ren_cur,
+                fk_chg_cur,
+                fk_drop,
+                fk_keep,
+                fk_dup_cur1,
+                fk_dup_cur2,
+            )
+        ),
+        _tbl(
+            foreign_keys=(fk_same_des, fk_ren_des, fk_chg_des, fk_dup_des, fk_add),
+            preserved_constraints=("fk_keep",),
+        ),
+    )
+    assert fk_ops == [
+        pgdm.ValidateConstraint(table="item", name="fk_same"),
+        pgdm.RenameConstraint(table="item", old_name="fk_old", new_name="fk_new"),
+        pgdm.AlterConstraintEnforced(table="item", name="fk_new", enforced=True),
+        pgdm.RenameConstraint(table="item", old_name="fk_dup_a", new_name="fk_dup_r"),
+        pgdm.DropConstraint(table="item", name="fk_chg", constraint_kind=ConstraintKind.FK),
+        pgdm.DropConstraint(table="item", name="fk_drop", constraint_kind=ConstraintKind.FK),
+        pgdm.DropConstraint(table="item", name="fk_dup_b", constraint_kind=ConstraintKind.FK),
+        pgdm.AddForeignKey(table="item", fk=fk_chg_des),
+        pgdm.AddForeignKey(table="item", fk=fk_add),
+    ]
+
+    # 2. Checks: canonical match+validate, renamed, enforced-change -> drop+add, dropped,
+    #    preserved, duplicate defs, added.
+    ck_same = pgdm.CheckSnapshot(name="ck_same", expr_sql="(qty > 0)", validated=False)
+    ck_same_des = pgdm.CheckSnapshot(name="ck_same", expr_sql="qty > 0", validated=True)
+    ck_same_can = pgdm.CheckSnapshot(name="ck_same", expr_sql="(qty > 0)", validated=True)
+    ck_ren_cur = pgdm.CheckSnapshot(name="ck_old", expr_sql="a_id > 0", validated=False)
+    ck_ren_des = pgdm.CheckSnapshot(name="ck_new", expr_sql="a_id > 0", validated=True)
+    ck_enf_cur = pgdm.CheckSnapshot(name="ck_enf", expr_sql="b_id > 0", enforced=False)
+    ck_enf_des = pgdm.CheckSnapshot(name="ck_enf", expr_sql="b_id > 0", enforced=True)
+    ck_drop = pgdm.CheckSnapshot(name="ck_drop", expr_sql="c_id > 0")
+    ck_keep = pgdm.CheckSnapshot(name="ck_keep", expr_sql="d_id > 0")
+    ck_dup1 = pgdm.CheckSnapshot(name="ck_dup1", expr_sql="e_id > 0")
+    ck_dup2 = pgdm.CheckSnapshot(name="ck_dup2", expr_sql="e_id > 0")
+    ck_dup_des = pgdm.CheckSnapshot(name="ck_dup_r", expr_sql="e_id > 0")
+    ck_add = pgdm.CheckSnapshot(name="ck_add", expr_sql="qty < 100")
+    ck_ops = _diff(
+        _tbl(checks=(ck_same, ck_ren_cur, ck_enf_cur, ck_drop, ck_keep, ck_dup1, ck_dup2)),
+        _tbl(
+            checks=(ck_same_des, ck_ren_des, ck_enf_des, ck_dup_des, ck_add),
+            preserved_constraints=("ck_keep",),
+        ),
+        _tbl(checks=(ck_same_can, ck_ren_des, ck_enf_des, ck_dup_des, ck_add)),
+    )
+    assert ck_ops == [
+        pgdm.ValidateConstraint(table="item", name="ck_same"),
+        pgdm.RenameConstraint(table="item", old_name="ck_old", new_name="ck_new"),
+        pgdm.ValidateConstraint(table="item", name="ck_new"),
+        pgdm.RenameConstraint(table="item", old_name="ck_dup1", new_name="ck_dup_r"),
+        pgdm.DropConstraint(table="item", name="ck_enf", constraint_kind=ConstraintKind.CHECK),
+        pgdm.DropConstraint(table="item", name="ck_drop", constraint_kind=ConstraintKind.CHECK),
+        pgdm.DropConstraint(table="item", name="ck_dup2", constraint_kind=ConstraintKind.CHECK),
+        pgdm.AddCheck(table="item", check=ck_enf_des),
+        pgdm.AddCheck(table="item", check=ck_add),
+    ]
+
+    # 3. Indexes: invalid dropped first & rebuilt, unchanged, renamed, changed, dropped, dup, added.
+    ix_inv = pgdm.IndexSnapshot(name="ix_inv", columns=("a_id",), valid=False)
+    ix_inv_des = pgdm.IndexSnapshot(name="ix_inv", columns=("a_id",), valid=True)
+    ix_same = pgdm.IndexSnapshot(name="ix_same", columns=("b_id",))
+    ix_ren_cur = pgdm.IndexSnapshot(name="ix_old", columns=("c_id",))
+    ix_ren_des = pgdm.IndexSnapshot(name="ix_new", columns=("c_id",))
+    ix_chg_cur = pgdm.IndexSnapshot(name="ix_chg", columns=("d_id",), unique=False)
+    ix_chg_des = pgdm.IndexSnapshot(name="ix_chg", columns=("d_id",), unique=True)
+    ix_drop = pgdm.IndexSnapshot(name="ix_drop", columns=("e_id",))
+    ix_dup1 = pgdm.IndexSnapshot(name="ix_dup1", columns=("qty",))
+    ix_dup2 = pgdm.IndexSnapshot(name="ix_dup2", columns=("qty",))
+    ix_dup_des = pgdm.IndexSnapshot(name="ix_dup_r", columns=("qty",))
+    ix_add = pgdm.IndexSnapshot(name="ix_add", columns=("a_id", "b_id"))
+    ix_ops = _diff(
+        _tbl(indexes=(ix_inv, ix_same, ix_ren_cur, ix_chg_cur, ix_drop, ix_dup1, ix_dup2)),
+        _tbl(indexes=(ix_inv_des, ix_same, ix_ren_des, ix_chg_des, ix_dup_des, ix_add)),
+    )
+    assert ix_ops == [
+        pgdm.DropIndex(table="item", name="ix_inv", partitioned=False),
+        pgdm.RenameIndex(table="item", old_name="ix_old", new_name="ix_new"),
+        pgdm.RenameIndex(table="item", old_name="ix_dup1", new_name="ix_dup_r"),
+        pgdm.DropIndex(table="item", name="ix_chg", partitioned=False),
+        pgdm.DropIndex(table="item", name="ix_drop", partitioned=False),
+        pgdm.DropIndex(table="item", name="ix_dup2", partitioned=False),
+        pgdm.CreateIndex(table="item", index=ix_inv_des, partitioned=False),
+        pgdm.CreateIndex(table="item", index=ix_chg_des, partitioned=False),
+        pgdm.CreateIndex(table="item", index=ix_add, partitioned=False),
+    ]
+
+    # 4. Uniques, temporals, excludes: unchanged, renamed, changed, dropped, preserved, dup, added.
+    uq_same = pgdm.UniqueSnapshot(name="uq_same", columns=("a_id",))
+    uq_ren_cur = pgdm.UniqueSnapshot(name="uq_old", columns=("b_id",))
+    uq_ren_des = pgdm.UniqueSnapshot(name="uq_new", columns=("b_id",))
+    uq_chg_cur = pgdm.UniqueSnapshot(name="uq_chg", columns=("c_id",), nulls_not_distinct=False)
+    uq_chg_des = pgdm.UniqueSnapshot(name="uq_chg", columns=("c_id",), nulls_not_distinct=True)
+    uq_drop = pgdm.UniqueSnapshot(name="uq_drop", columns=("d_id",))
+    uq_keep = pgdm.UniqueSnapshot(name="uq_keep", columns=("e_id",))
+    uq_dup1 = pgdm.UniqueSnapshot(name="uq_dup1", columns=("qty",))
+    uq_dup2 = pgdm.UniqueSnapshot(name="uq_dup2", columns=("qty",))
+    uq_dup_des = pgdm.UniqueSnapshot(name="uq_dup_r", columns=("qty",))
+    uq_add = pgdm.UniqueSnapshot(name="uq_add", columns=("a_id", "b_id"))
+    assert _diff(
+        _tbl(
+            unique_constraints=(uq_same, uq_ren_cur, uq_chg_cur, uq_drop, uq_keep, uq_dup1, uq_dup2)
+        ),
+        _tbl(
+            unique_constraints=(uq_same, uq_ren_des, uq_chg_des, uq_dup_des, uq_add),
+            preserved_constraints=("uq_keep",),
+        ),
+    ) == [
+        pgdm.RenameConstraint(table="item", old_name="uq_old", new_name="uq_new"),
+        pgdm.RenameConstraint(table="item", old_name="uq_dup1", new_name="uq_dup_r"),
+        pgdm.DropConstraint(table="item", name="uq_chg", constraint_kind=ConstraintKind.UNIQUE),
+        pgdm.DropConstraint(table="item", name="uq_drop", constraint_kind=ConstraintKind.UNIQUE),
+        pgdm.DropConstraint(table="item", name="uq_dup2", constraint_kind=ConstraintKind.UNIQUE),
+        pgdm.AddUnique(table="item", unique=uq_chg_des, transactional_only=False),
+        pgdm.AddUnique(table="item", unique=uq_add, transactional_only=False),
+    ]
+
+    tq_same = pgdm.TemporalSnapshot(name="tq_same", columns=("a_id",), range_column="span")
+    tq_ren_cur = pgdm.TemporalSnapshot(name="tq_old", columns=("b_id",), range_column="span")
+    tq_ren_des = pgdm.TemporalSnapshot(name="tq_new", columns=("b_id",), range_column="span")
+    tq_chg_cur = pgdm.TemporalSnapshot(name="tq_chg", columns=("c_id",), range_column="span")
+    tq_chg_des = pgdm.TemporalSnapshot(name="tq_chg", columns=("c_id", "qty"), range_column="span")
+    tq_drop = pgdm.TemporalSnapshot(name="tq_drop", columns=("d_id",), range_column="span")
+    tq_keep = pgdm.TemporalSnapshot(name="tq_keep", columns=("e_id",), range_column="span")
+    tq_dup1 = pgdm.TemporalSnapshot(name="tq_dup1", columns=("qty",), range_column="span")
+    tq_dup2 = pgdm.TemporalSnapshot(name="tq_dup2", columns=("qty",), range_column="span")
+    tq_dup_des = pgdm.TemporalSnapshot(name="tq_dup_r", columns=("qty",), range_column="span")
+    tq_add = pgdm.TemporalSnapshot(name="tq_add", columns=("a_id", "b_id"), range_column="span")
+    assert _diff(
+        _tbl(
+            temporal_constraints=(
+                tq_same,
+                tq_ren_cur,
+                tq_chg_cur,
+                tq_drop,
+                tq_keep,
+                tq_dup1,
+                tq_dup2,
+            )
+        ),
+        _tbl(
+            temporal_constraints=(tq_same, tq_ren_des, tq_chg_des, tq_dup_des, tq_add),
+            preserved_constraints=("tq_keep",),
+        ),
+    ) == [
+        pgdm.RenameConstraint(table="item", old_name="tq_old", new_name="tq_new"),
+        pgdm.RenameConstraint(table="item", old_name="tq_dup1", new_name="tq_dup_r"),
+        pgdm.DropConstraint(table="item", name="tq_chg", constraint_kind=ConstraintKind.TEMPORAL),
+        pgdm.DropConstraint(table="item", name="tq_drop", constraint_kind=ConstraintKind.TEMPORAL),
+        pgdm.DropConstraint(table="item", name="tq_dup2", constraint_kind=ConstraintKind.TEMPORAL),
+        pgdm.AddTemporalConstraint(table="item", temporal=tq_chg_des),
+        pgdm.AddTemporalConstraint(table="item", temporal=tq_add),
+    ]
+
+    ex_same = pgdm.ExcludeSnapshot(name="ex_same", elements=(("a_id", "="), ("span", "&&")))
+    ex_ren_cur = pgdm.ExcludeSnapshot(name="ex_old", elements=(("b_id", "="), ("span", "&&")))
+    ex_ren_des = pgdm.ExcludeSnapshot(name="ex_new", elements=(("b_id", "="), ("span", "&&")))
+    ex_chg_cur = pgdm.ExcludeSnapshot(
+        name="ex_chg", elements=(("c_id", "="), ("span", "&&")), where_sql="qty > 0"
+    )
+    ex_chg_des = pgdm.ExcludeSnapshot(
+        name="ex_chg", elements=(("c_id", "="), ("span", "&&")), where_sql="qty > 1"
+    )
+    ex_drop = pgdm.ExcludeSnapshot(name="ex_drop", elements=(("d_id", "="), ("span", "&&")))
+    ex_keep = pgdm.ExcludeSnapshot(name="ex_keep", elements=(("e_id", "="), ("span", "&&")))
+    ex_dup1 = pgdm.ExcludeSnapshot(name="ex_dup1", elements=(("qty", "="), ("span", "&&")))
+    ex_dup2 = pgdm.ExcludeSnapshot(name="ex_dup2", elements=(("qty", "="), ("span", "&&")))
+    ex_dup_des = pgdm.ExcludeSnapshot(name="ex_dup_r", elements=(("qty", "="), ("span", "&&")))
+    ex_add = pgdm.ExcludeSnapshot(
+        name="ex_add", elements=(("a_id", "="), ("b_id", "="), ("span", "&&"))
+    )
+    assert _diff(
+        _tbl(excludes=(ex_same, ex_ren_cur, ex_chg_cur, ex_drop, ex_keep, ex_dup1, ex_dup2)),
+        _tbl(
+            excludes=(ex_same, ex_ren_des, ex_chg_des, ex_dup_des, ex_add),
+            preserved_constraints=("ex_keep",),
+        ),
+    ) == [
+        pgdm.RenameConstraint(table="item", old_name="ex_old", new_name="ex_new"),
+        pgdm.RenameConstraint(table="item", old_name="ex_dup1", new_name="ex_dup_r"),
+        pgdm.DropConstraint(table="item", name="ex_chg", constraint_kind=ConstraintKind.EXCLUDE),
+        pgdm.DropConstraint(table="item", name="ex_drop", constraint_kind=ConstraintKind.EXCLUDE),
+        pgdm.DropConstraint(table="item", name="ex_dup2", constraint_kind=ConstraintKind.EXCLUDE),
+        pgdm.AddExclude(table="item", exclude=ex_chg_des),
+        pgdm.AddExclude(table="item", exclude=ex_add),
+    ]
