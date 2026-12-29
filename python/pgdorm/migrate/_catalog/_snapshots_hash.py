@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from pgdorm.migrate._catalog._norm_types import (
@@ -122,21 +122,21 @@ class _SchemaLike(Protocol):
     def grants(self) -> tuple[_GrantLike, ...]: ...
 
 
-def _expand_privileges(
-    target_kind: GrantTargetKind, privileges: tuple[Privilege, ...]
-) -> tuple[str, ...]:
-    expanded: set[str] = set()
+def expand_privileges(
+    target_kind: GrantTargetKind, privileges: Sequence[Privilege]
+) -> frozenset[Privilege]:
+    """Expand `Privilege.ALL` for `target_kind` into concrete PostgreSQL privileges."""
+    expanded: set[Privilege] = set()
     for priv in privileges:
-        if priv is Privilege.ALL:
-            if target_kind in (GrantTargetKind.TABLE, GrantTargetKind.DEFAULT_TABLES):
-                expanded.update(p.value for p in _TABLE_ALL_PRIVILEGES)
-            elif target_kind in (GrantTargetKind.SEQUENCES, GrantTargetKind.DEFAULT_SEQUENCES):
-                expanded.update(p.value for p in _SEQUENCE_ALL_PRIVILEGES)
-            else:
-                expanded.update(p.value for p in _SCHEMA_ALL_PRIVILEGES)
+        if priv is not Privilege.ALL:
+            expanded.add(priv)
+        elif target_kind in (GrantTargetKind.TABLE, GrantTargetKind.DEFAULT_TABLES):
+            expanded.update(_TABLE_ALL_PRIVILEGES)
+        elif target_kind in (GrantTargetKind.SEQUENCES, GrantTargetKind.DEFAULT_SEQUENCES):
+            expanded.update(_SEQUENCE_ALL_PRIVILEGES)
         else:
-            expanded.add(priv.value)
-    return tuple(sorted(expanded))
+            expanded.update(_SCHEMA_ALL_PRIVILEGES)
+    return frozenset(expanded)
 
 
 def _canon_column(
@@ -342,7 +342,9 @@ def _canon_grants(grants: tuple[_GrantLike, ...]) -> list[dict[str, object]]:
     merged: dict[tuple[str, str, str, str | None, tuple[str, ...]], set[str]] = {}
     for g in grants:
         key = (g.role, g.target_kind.value, g.schema, g.table, g.columns)
-        merged.setdefault(key, set()).update(_expand_privileges(g.target_kind, g.privileges))
+        merged.setdefault(key, set()).update(
+            p.value for p in expand_privileges(g.target_kind, g.privileges)
+        )
     out: list[dict[str, object]] = []
     for (role, kind, schema, table, cols), privs in sorted(merged.items()):
         entries: list[tuple[str, object]] = [

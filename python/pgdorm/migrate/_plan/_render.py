@@ -43,33 +43,6 @@ _SNAPSHOT_CLASSES = (
     PartitionSnapshot,
     PolicySnapshot,
 )
-_OMIT_NONE_NAME_OPS: frozenset[str] = frozenset(
-    {"add_check", "add_unique", "add_exclude", "create_index"}
-)
-_OMIT_NONE_SCHEMA_OPS: frozenset[str] = frozenset(
-    {
-        "drop_table",
-        "rename_table",
-        "rename_column",
-        "add_foreign_key",
-        "drop_constraint",
-        "grant_table",
-        "revoke_table",
-        "set_comment",
-        "create_partitions",
-        "sync_type_table",
-        "create_extension",
-        "create_collation",
-        "drop_collation",
-        "create_append_only_trigger",
-        "drop_append_only_trigger",
-        "reindex_index",
-        "alter_table_storage_params",
-    }
-)
-_OMIT_NONE_OPT_FIELDS: frozenset[str] = frozenset(
-    {"old_type", "old_expr", "using_sql", "constraint_name", "using_index", "target_table"}
-)
 
 
 def _quote_str(value: str) -> str:
@@ -183,34 +156,15 @@ def _render_arg_value(val: object, indent: int) -> str:
     return scalar if scalar is not None else repr(val)
 
 
-def _should_omit_field(op_kind: str, field_name: str, val: object) -> bool:
-    if field_name == "columns" and op_kind in ("grant_table", "revoke_table") and val == ():
-        return True
-    if (
-        field_name in ("set_params", "reset_params")
-        and op_kind == "alter_table_storage_params"
-        and val == ()
-    ):
-        return True
-    if val is not None:
-        return False
-    if field_name == "name" and op_kind in _OMIT_NONE_NAME_OPS:
-        return True
-    if field_name == "schema" and op_kind in _OMIT_NONE_SCHEMA_OPS:
-        return True
-    return field_name in _OMIT_NONE_OPT_FIELDS
-
-
 def _op_render_kwargs(op: object) -> list[tuple[str, object]]:
     if isinstance(op, CreatePolicy):
         return [("table", op.table), ("policy", op.policy)]
     if not is_dataclass(op) or isinstance(op, type):
         return []  # pragma: no cover  # defensive: MigrationOp instances are dataclasses
-    op_kind = op.op_kind if isinstance(op, _HasOpKind) else ""
     pairs: list[tuple[str, object]] = []
     for f in fields(op):
         val = getattr(op, f.name)
-        if not _should_omit_field(op_kind, f.name, val):
+        if not (f.metadata.get("omit_default") and val == f.default):
             pairs.append((f.name, val))
     return pairs
 

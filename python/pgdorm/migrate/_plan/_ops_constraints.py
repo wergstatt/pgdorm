@@ -1,7 +1,7 @@
 """Constraint addition migration operations (PK, FK, UNIQUE)."""
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import (
@@ -88,7 +88,7 @@ class AddForeignKey(_TableOp):
 
     op_kind: ClassVar[str] = "add_foreign_key"
     fk: FkSnapshot
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(self, *, table: TableRef, fk: FkSnapshot, schema: str | None = None) -> None:
         set_fields(self, table=resolve_table_ref(table), fk=fk, schema=schema)
@@ -157,8 +157,8 @@ class AddUnique(_TableOp):
 
     op_kind: ClassVar[str] = "add_unique"
     unique: UniqueSnapshot
-    name: str | None = None
-    using_index: str | None = None
+    name: str | None = field(default=None, metadata={"omit_default": True})
+    using_index: str | None = field(default=None, metadata={"omit_default": True})
     transactional_only: bool = False
 
     def __init__(

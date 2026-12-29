@@ -1,7 +1,7 @@
 """Column-level migration operations (add, drop, rename, alter type/expr/default/not-null)."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import ColumnSnapshot, MigrationHazard, MigrationStep
@@ -180,7 +180,7 @@ class RenameColumn(_TableOp):
     op_kind: ClassVar[str] = "rename_column"
     old_name: str
     new_name: str
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(
         self,

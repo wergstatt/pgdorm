@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog import (
     RoleSnapshot,
     SchemaSnapshot,
     TableSnapshot,
+    expand_privileges,
 )
 from pgdorm.migrate._plan._op_base import PlanOp, resolve_op_target
 from pgdorm.migrate._plan._ops_columns import DropColumn, RenameColumn
@@ -50,18 +51,6 @@ from pgdorm.migrate._plan._replay_table import (
 )
 from pgdorm.migrate.enums import DefaultPrivilegeObject, GrantTargetKind, Privilege
 
-_TABLE_ALL: tuple[Privilege, ...] = (
-    Privilege.SELECT,
-    Privilege.INSERT,
-    Privilege.UPDATE,
-    Privilege.DELETE,
-    Privilege.TRUNCATE,
-    Privilege.REFERENCES,
-    Privilege.TRIGGER,
-)
-_SEQ_ALL: tuple[Privilege, ...] = (Privilege.USAGE, Privilege.SELECT, Privilege.UPDATE)
-_SCHEMA_ALL: tuple[Privilege, ...] = (Privilege.USAGE, Privilege.CREATE)
-
 
 @runtime_checkable
 class _HasTableAttr(Protocol):
@@ -91,20 +80,6 @@ _NOOP_REPLAY_OPS: frozenset[type[PlanOp]] = frozenset(
         RunPython,
     }
 )
-
-
-def _expand_replay_privs(kind: GrantTargetKind, privs: tuple[Privilege, ...]) -> set[Privilege]:
-    out: set[Privilege] = set()
-    for p in privs:
-        if p is not Privilege.ALL:
-            out.add(p)
-        elif kind in (GrantTargetKind.TABLE, GrantTargetKind.DEFAULT_TABLES):
-            out.update(_TABLE_ALL)
-        elif kind in (GrantTargetKind.SEQUENCES, GrantTargetKind.DEFAULT_SEQUENCES):
-            out.update(_SEQ_ALL)
-        else:
-            out.update(_SCHEMA_ALL)
-    return out
 
 
 class _ReplayState:
@@ -295,7 +270,7 @@ class _ReplayState:
         columns: tuple[str, ...] = (),
     ) -> None:
         key = (role, kind, schema, table, columns)
-        expanded = _expand_replay_privs(kind, privs)
+        expanded = expand_privileges(kind, privs)
         cur = self.grants.setdefault(key, set())
         if revoke:
             cur.difference_update(expanded)

@@ -1,7 +1,7 @@
 """Column alteration migration operations (type, expression, default, NOT NULL)."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
@@ -42,7 +42,7 @@ class SetNotNull(_ColumnOp):
     """Enforce NOT NULL on a column (PG 18+ two-phase NOT VALID + VALIDATE when online)."""
 
     op_kind: ClassVar[str] = "set_not_null"
-    constraint_name: str | None = None
+    constraint_name: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(
         self, *, table: TableRef, column: ColRef, constraint_name: str | None = None
@@ -108,8 +108,8 @@ class AlterColumnType(_ColumnOp):
 
     op_kind: ClassVar[str] = "alter_column_type"
     new_type: str
-    old_type: str | None = None
-    using_sql: str | None = None
+    old_type: str | None = field(default=None, metadata={"omit_default": True})
+    using_sql: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(
         self,
@@ -179,7 +179,7 @@ class AlterColumnExpression(_ColumnOp):
 
     op_kind: ClassVar[str] = "alter_column_expression"
     new_expr: str
-    old_expr: str | None = None
+    old_expr: str | None = field(default=None, metadata={"omit_default": True})
     stored: bool = False
 
     def __init__(

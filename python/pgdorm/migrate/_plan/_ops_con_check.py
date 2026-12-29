@@ -1,7 +1,7 @@
 """CHECK, EXCLUDE, and TEMPORAL constraint addition operations."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import (
@@ -35,7 +35,7 @@ class AddCheck(_TableOp):
 
     op_kind: ClassVar[str] = "add_check"
     check: CheckSnapshot
-    name: str | None = None
+    name: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(
         self, *, table: TableRef, check: CheckSnapshot | Check, name: str | None = None
@@ -91,7 +91,7 @@ class AddExclude(_TableOp):
 
     op_kind: ClassVar[str] = "add_exclude"
     exclude: ExcludeSnapshot
-    name: str | None = None
+    name: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(
         self, *, table: TableRef, exclude: ExcludeSnapshot | Exclude, name: str | None = None

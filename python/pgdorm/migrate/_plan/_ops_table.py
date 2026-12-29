@@ -1,7 +1,7 @@
 """Schema and table lifecycle migration operations."""
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import (
@@ -197,7 +197,7 @@ class DropTable(_TableOp):
     """Drop an existing PostgreSQL table."""
 
     op_kind: ClassVar[str] = "drop_table"
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
     cascade: bool = False
 
     def __init__(
@@ -246,7 +246,7 @@ class RenameTable(_OpBase):
     op_kind: ClassVar[str] = "rename_table"
     old_name: str
     new_name: str
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(self, *, old_name: TableRef, new_name: str, schema: str | None = None) -> None:
         clean = new_name.strip()
@@ -324,9 +324,9 @@ class AlterTableStorageParams(_TableOp):
     """Modify table-level storage parameters (`ALTER TABLE ... SET (...) / RESET (...)`)."""
 
     op_kind: ClassVar[str] = "alter_table_storage_params"
-    set_params: tuple[tuple[str, str], ...] = ()
-    reset_params: tuple[str, ...] = ()
-    schema: str | None = None
+    set_params: tuple[tuple[str, str], ...] = field(default=(), metadata={"omit_default": True})
+    reset_params: tuple[str, ...] = field(default=(), metadata={"omit_default": True})
+    schema: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(
         self,

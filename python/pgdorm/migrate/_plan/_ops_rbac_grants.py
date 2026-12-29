@@ -1,7 +1,7 @@
 """Table, sequence, and default-privilege RBAC migration operations."""
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
@@ -57,8 +57,8 @@ class _TablePrivOp(_TableOp):
     _is_revoke: ClassVar[bool]
     role: str
     privileges: tuple[Privilege, ...]
-    columns: tuple[str, ...] = ()
-    schema: str | None = None
+    columns: tuple[str, ...] = field(default=(), metadata={"omit_default": True})
+    schema: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(
         self,

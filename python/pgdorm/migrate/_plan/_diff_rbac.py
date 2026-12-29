@@ -6,6 +6,7 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TableSnapshot,
     canonicalize_sql_expr_for_hash,
+    expand_privileges,
 )
 from pgdorm.migrate._plan._op_base import PlanOp, _raise_schema_lint
 from pgdorm.migrate._plan._ops_constraints import AddPrimaryKey
@@ -163,37 +164,6 @@ def _diff_pk_and_seeds(tref: str, cur: TableSnapshot, des: TableSnapshot) -> lis
     return [*_diff_pk(tref, cur, des, preserved), *_diff_type_seeds(tref, cur, des)]
 
 
-_TABLE_ALL = frozenset(
-    {
-        Privilege.SELECT,
-        Privilege.INSERT,
-        Privilege.UPDATE,
-        Privilege.DELETE,
-        Privilege.TRUNCATE,
-        Privilege.REFERENCES,
-        Privilege.TRIGGER,
-    }
-)
-
-_SEQ_ALL = frozenset({Privilege.USAGE, Privilege.SELECT, Privilege.UPDATE})
-
-_SCHEMA_ALL = frozenset({Privilege.USAGE, Privilege.CREATE})
-
-
-def _expand_priv_set(kind: GrantTargetKind, privs: tuple[Privilege, ...]) -> set[Privilege]:
-    out: set[Privilege] = set()
-    for p in privs:
-        if p is not Privilege.ALL:
-            out.add(p)
-        elif kind in (GrantTargetKind.TABLE, GrantTargetKind.DEFAULT_TABLES):
-            out.update(_TABLE_ALL)
-        elif kind in (GrantTargetKind.SEQUENCES, GrantTargetKind.DEFAULT_SEQUENCES):
-            out.update(_SEQ_ALL)
-        else:
-            out.update(_SCHEMA_ALL)
-    return out
-
-
 type _GrantKey = tuple[str, GrantTargetKind, str, str | None, tuple[str, ...]]
 
 
@@ -203,7 +173,7 @@ def _merge_grants(
     merged: dict[_GrantKey, set[Privilege]] = {}
     for g in grants:
         key = (g.role, g.target_kind, g.schema, g.table, g.columns)
-        merged.setdefault(key, set()).update(_expand_priv_set(g.target_kind, g.privileges))
+        merged.setdefault(key, set()).update(expand_privileges(g.target_kind, g.privileges))
     return merged
 
 

@@ -1,7 +1,7 @@
 """Append-only immutability trigger migration operations."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
@@ -58,7 +58,7 @@ class CreateAppendOnlyTrigger(_TableOp):
     """Create a BEFORE UPDATE OR DELETE trigger enforcing append-only immutability."""
 
     op_kind: ClassVar[str] = "create_append_only_trigger"
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
     name: str = ""
     function_name: str = ""
     message: str | None = None
@@ -136,7 +136,7 @@ class DropAppendOnlyTrigger(_TableOp):
     """Drop an append-only trigger (and optional trigger function)."""
 
     op_kind: ClassVar[str] = "drop_append_only_trigger"
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
     name: str = ""
     function_name: str = ""
     if_exists: bool = True

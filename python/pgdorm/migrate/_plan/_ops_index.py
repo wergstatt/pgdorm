@@ -2,7 +2,7 @@
 
 import hashlib
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import ClassVar, Protocol, runtime_checkable
 
 from pgdorm.migrate._catalog import (
@@ -109,7 +109,7 @@ class CreateIndex(_TableOp):
 
     op_kind: ClassVar[str] = "create_index"
     index: IndexSnapshot
-    name: str | None = None
+    name: str | None = field(default=None, metadata={"omit_default": True})
     partitioned: bool = False
 
     def __init__(

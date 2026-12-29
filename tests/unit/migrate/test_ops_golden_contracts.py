@@ -4,15 +4,12 @@ import hashlib
 import importlib
 import inspect
 import json
-import pkgutil
-from typing import Any
+from enum import StrEnum
+from typing import Any, Protocol
 
 import pytest
 
 import pgdorm.migrate as pgdm
-import pgdorm.migrate._plan as _plan_pkg
-from pgdorm.migrate._plan._op_base import OperationDependency, PlanOp
-from pgdorm.migrate._plan._versioning import compute_checksum, op_to_dict
 from pgdorm.migrate.enums import (
     CollationProvider,
     ConstraintKind,
@@ -20,6 +17,19 @@ from pgdorm.migrate.enums import (
     PolicyCmd,
     Privilege,
 )
+
+
+class _DepLike(Protocol):
+    @property
+    def kind(self) -> str: ...
+    @property
+    def schema(self) -> str: ...
+    @property
+    def table(self) -> str: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def state(self) -> StrEnum: ...
 
 
 async def _noop_migration_fn(_conn: object) -> None:
@@ -89,7 +99,7 @@ def _build_snapshots() -> tuple[pgdm.SchemaSnapshot, pgdm.SchemaSnapshot, dict[s
     return snap, snap, known
 
 
-def _build_all_op_cases() -> list[tuple[str, PlanOp]]:
+def _build_all_op_cases() -> list[tuple[str, pgdm.MigrationOp]]:
     col_new = pgdm.ColumnSnapshot(name="note", pg_type="text", nullable=True)
     col_nn = pgdm.ColumnSnapshot(name="label", pg_type="text", nullable=False, default_sql="'x'")
     col_id = pgdm.ColumnSnapshot(name="id", pg_type="int8", nullable=False, primary_key=True)
@@ -305,7 +315,7 @@ def _build_all_op_cases() -> list[tuple[str, PlanOp]]:
     ]
 
 
-def _serialize_dep(d: OperationDependency) -> list[str]:
+def _serialize_dep(d: _DepLike) -> list[str]:
     return [d.kind, d.schema, d.table, d.name, d.state.value]
 
 
@@ -336,11 +346,12 @@ def _serialize_hazard(h: pgdm.MigrationHazard) -> dict[str, Any]:
 
 
 def _record_case(
-    op: PlanOp,
+    op: pgdm.MigrationOp,
     cur: pgdm.SchemaSnapshot,
     tgt: pgdm.SchemaSnapshot,
     known: dict[str, set[str]],
 ) -> dict[str, Any]:
+    versioning = importlib.import_module("pgdorm.migrate._plan._versioning")
     plan = pgdm.compile_plan(
         (op,),
         schema="app",
@@ -352,8 +363,8 @@ def _record_case(
     )
     return {
         "op_kind": op.op_kind,
-        "op_to_dict": op_to_dict(op),
-        "checksum": str(compute_checksum("20260101_aaaaaa", (op,))),
+        "op_to_dict": versioning.op_to_dict(op),
+        "checksum": str(versioning.compute_checksum("20260101_aaaaaa", (op,))),
         "rendered": pgdm.render_python_migration(plan),
         "hazards_existing": [_serialize_hazard(h) for h in op.hazards(is_new_table=False)],
         "hazards_new": [_serialize_hazard(h) for h in op.hazards(is_new_table=True)],
@@ -383,15 +394,13 @@ def _record_case(
 
 
 def _all_concrete_op_classes() -> set[type[object]]:
-    found: set[type[object]] = set()
-    for m in pkgutil.iter_modules(_plan_pkg.__path__):
-        if not m.name.startswith("_ops"):
-            continue
-        mod = importlib.import_module(f"pgdorm.migrate._plan.{m.name}")
-        for _, obj in inspect.getmembers(mod, inspect.isclass):
-            if obj.__module__ == mod.__name__ and hasattr(obj, "op_kind"):
-                found.add(obj)
-    return found
+    return {
+        obj
+        for name in dir(pgdm)
+        if inspect.isclass(obj := getattr(pgdm, name))
+        and hasattr(obj, "op_kind")
+        and hasattr(obj, "compile_steps")
+    }
 
 
 _GOLDEN_DIGESTS: dict[str, str] = {

@@ -64,6 +64,7 @@ from pgdorm.migrate._catalog._snap_schema import (
     SchemaSnapshot,
     TableSnapshot,
 )
+from pgdorm.migrate._catalog._snapshots_hash import expand_privileges
 from pgdorm.migrate._catalog._types import (
     PGDORM_SCHEMA,
     ChecksumMismatchError,
@@ -170,6 +171,7 @@ __all__ = [
     "canonicalize_sql_expr_for_hash",
     "canonicalize_type_for_compare",
     "clear_canon_cache",
+    "expand_privileges",
     "extension_installed",
     "find_live_cross_boundary_fks",
     "introspect_schemas",

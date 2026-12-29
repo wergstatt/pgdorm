@@ -1,7 +1,7 @@
 """Maintenance, partition, and comment migration operations."""
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
@@ -33,7 +33,7 @@ class ReindexIndex(_OpBase):
 
     op_kind: ClassVar[str] = "reindex_index"
     name: str
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
     concurrently: bool = True
 
     def _explicit_schema(self) -> str | None:
@@ -68,7 +68,7 @@ class RepackTable(_TableOp):
     op_kind: ClassVar[str] = "repack_table"
     concurrently: bool = True
     analyze: bool = False
-    using_index: str | None = None
+    using_index: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(
         self,
@@ -159,7 +159,7 @@ class CreatePartitions(_TableOp):
 
     op_kind: ClassVar[str] = "create_partitions"
     partitions: tuple[PartitionSpec, ...]
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
     if_not_exists: bool = True
 
     def __init__(
@@ -242,7 +242,7 @@ class SetComment(_TableOp):
     op_kind: ClassVar[str] = "set_comment"
     comment: str | None
     column: str | None = None
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
 
     def __init__(
         self,

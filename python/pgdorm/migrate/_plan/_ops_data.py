@@ -1,7 +1,7 @@
 """Data migration operations (`SyncTypeTable` and `RunPython`)."""
 
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import ClassVar
 from uuid import UUID
 
@@ -71,7 +71,7 @@ class SyncTypeTable(_TableOp):
     pk_column: str
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...] = ()
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
     prune: bool = False
 
     def __init__(
@@ -163,7 +163,7 @@ class RunPython(_OpBase):
     op_kind: ClassVar[str] = "run_python"
     name: str
     fn: Callable[..., Awaitable[None]]
-    target_table: str | None = None
+    target_table: str | None = field(default=None, metadata={"omit_default": True})
     atomic: bool = True
 
     def __init__(

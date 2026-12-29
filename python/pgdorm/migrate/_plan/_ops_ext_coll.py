@@ -1,7 +1,7 @@
 """Extension, collation, and append-only trigger migration operations."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep
@@ -67,7 +67,7 @@ class CreateCollation(_OpBase):
     op_kind: ClassVar[str] = "create_collation"
     name: str
     locale: str
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
     provider: CollationProvider = CollationProvider.ICU
     deterministic: bool = True
     if_not_exists: bool = True
@@ -117,7 +117,7 @@ class DropCollation(_OpBase):
 
     op_kind: ClassVar[str] = "drop_collation"
     name: str
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
     if_exists: bool = True
     cascade: bool = False
 

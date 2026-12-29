@@ -1,7 +1,7 @@
 """Constraint drop, rename, validation, and enforcement toggle migration operations."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep, TableSnapshot
@@ -76,7 +76,7 @@ class DropConstraint(_TableOp):
 
     op_kind: ClassVar[str] = "drop_constraint"
     name: str
-    schema: str | None = None
+    schema: str | None = field(default=None, metadata={"omit_default": True})
     constraint_kind: ConstraintKind = ConstraintKind.UNKNOWN
 
     def __init__(
