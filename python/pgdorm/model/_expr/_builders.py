@@ -239,6 +239,10 @@ def _reject_niladic_keyword(name: str) -> None:
         )
 
 
+def _func_int_type(arg: object) -> str | None:
+    return "int4" if type(arg) is int and -(2**31) <= arg < 2**31 else None
+
+
 def build_func_expr(
     name: str,
     args: tuple[object, ...],
@@ -253,13 +257,13 @@ def build_func_expr(
     binders: list[tuple[str, SlotBinder]] = []
     for arg in args:
         reject_setting(arg)
-        n, b = to_expr_node(arg)
+        n, b = to_expr_node(arg, expected_pg_type=_func_int_type(arg))
         nodes.append(n)
         binders.extend(b)
     named_nodes: list[tuple[str, ExprNode]] = []
     for arg_name, arg_val in opts.named_args:
         reject_setting(arg_val)
-        n, b = to_expr_node(arg_val)
+        n, b = to_expr_node(arg_val, expected_pg_type=_func_int_type(arg_val))
         named_nodes.append((arg_name, n))
         binders.extend(b)
     for sp in (*opts.order_by, *opts.within_group):
