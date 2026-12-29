@@ -96,6 +96,10 @@ variables:
   before_script:
     - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
     - uv sync --locked --no-install-project --no-build --group dev
+    - &restore-darwin-tmp-checkout |
+      if [ "$(uname -s)" = "Darwin" ] && command -v git >/dev/null 2>&1 && [ -e .git ]; then
+        git checkout -- . && git ls-files -z | xargs -0 touch -c
+      fi
 
 .pg19-service-base:
   image: "${UV_IMAGE}"
@@ -161,6 +165,7 @@ variables:
       fi
     - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
+    - *restore-darwin-tmp-checkout
   rules:
     - *is-mr
     - *is-web-or-schedule
@@ -188,6 +193,7 @@ python-lint:
         apt-get update -qq && apt-get install -y -qq --no-install-recommends git
       fi
     - uv sync --locked --no-install-project --no-build --group dev
+    - *restore-darwin-tmp-checkout
   script:
     - uv run --no-sync ruff check python tests examples tools bench
     - uv run --no-sync ruff format --check python tests examples tools bench
@@ -569,6 +575,7 @@ integration-pg18-smoke:
       fi
     - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
+    - *restore-darwin-tmp-checkout
   script:
     - uv run --no-sync pytest -n 4 --dist=worksteal --pg=18 tests/integration/migrations/test_online_ddl_and_hazards.py tests/integration/runtime/test_concurrency_anomalies.py tests/integration/query/test_expressions_casts_and_enums.py tests/integration/migrations/test_cli.py --junitxml=junit-pg18-smoke.xml -v
   artifacts:
@@ -617,6 +624,7 @@ docs-examples:
       fi
     - uv sync --locked --no-install-project --no-build --group dev --group docs
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
+    - *restore-darwin-tmp-checkout
   script:
     - COVERAGE_FILE=docs.cov uv run --no-sync pytest -n 4 --dist=worksteal -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-docs.json --junitxml=junit-docs.xml -v
     # The latest release's examples must still produce their documented output on HEAD.
@@ -733,6 +741,7 @@ integration-pgbouncer:
       fi
     - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
+    - *restore-darwin-tmp-checkout
   script:
     - uv run --no-sync pytest -n 4 --dist=worksteal --pg=19 --pgbouncer -m integration --check-readmes --pgdorm-sql-cov --pgdorm-sql-cov-source=pgdorm --pgdorm-sql-cov-report=json:sql-pgbouncer.json --junitxml=junit-pgbouncer.xml -v
   artifacts:
@@ -758,6 +767,7 @@ sql-coverage-combine:
     - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$HOME/.local/bin:$PATH"
     - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*-py3-none-any.whl
+    - *restore-darwin-tmp-checkout
   script:
     - uv run --no-sync python tools/sql_cov_combine.py sql-docs.json sql-integration.json sql-pgbouncer.json --base-dir "${CI_PROJECT_DIR}" --json-out sql-combined.json --lcov-out sql-coverage.lcov --cobertura-out sql-coverage.xml --codequality-out gl-sql-cov-codequality.json --fail-on-unprobeable
   coverage: '/TOTAL: \d+\/\d+ branches \((\d+(?:\.\d+)?)%\)/'
