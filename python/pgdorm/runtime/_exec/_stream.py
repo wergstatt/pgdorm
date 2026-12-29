@@ -1,5 +1,6 @@
 """Server-side streaming cursor (`RowStream`) helpers for pools and transactions."""
 
+import asyncio
 from collections.abc import AsyncGenerator, Callable, Sequence
 from typing import Self
 
@@ -31,16 +32,18 @@ from pgdorm.runtime._primitives import (
 class RowStream[RetT]:
     """Server-side portal row-batch async iterator from `Pool.stream()` or `tx.stream()`."""
 
-    __slots__ = ("_gen", "_interrupted", "_on_del")
+    __slots__ = ("_gen", "_interrupted", "_lock", "_on_del")
 
     def __init__(
         self,
         gen: AsyncGenerator[list[RetT]],
         *,
         on_del: list[object] | None = None,
+        lock: asyncio.Lock | None = None,
     ) -> None:
         self._gen = gen
         self._interrupted = False
+        self._lock = lock
         self._on_del = on_del
 
     def __aiter__(self) -> Self:
@@ -48,6 +51,9 @@ class RowStream[RetT]:
 
     async def __anext__(self) -> list[RetT]:
         try:
+            if self._lock is not None:
+                async with self._lock:
+                    return await self._gen.__anext__()
             return await self._gen.__anext__()
         except StopAsyncIteration:
             if self._interrupted:
@@ -58,16 +64,23 @@ class RowStream[RetT]:
                 ) from None
             raise
 
-    async def interrupt(self) -> None:
-        self._interrupted = True
-        await self.aclose()
-
-    async def aclose(self) -> None:
+    async def _close_unlocked(self) -> None:
         try:
             await self._gen.aclose()
         finally:
             if self._on_del is not None:
                 self._on_del.clear()
+
+    async def interrupt(self) -> None:
+        self._interrupted = True
+        await self._close_unlocked()
+
+    async def aclose(self) -> None:
+        if self._lock is not None:
+            async with self._lock:
+                await self._close_unlocked()
+        else:
+            await self._close_unlocked()
 
     def __del__(self) -> None:
         state = self._on_del

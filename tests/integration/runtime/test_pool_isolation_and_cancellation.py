@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+from collections.abc import AsyncIterator
 
 import pytest
 
@@ -321,3 +322,91 @@ async def test_cancelling_waiting_task_on_transaction_does_not_affect_other_task
 
     kept = await dorm_db.all(pgd.select(Region).where(Region.code.like("CW-%")))
     assert [r.code for r in kept] == ["CW-KEEP"]
+
+
+async def _assert_fetch_or_interrupted(
+    rows: AsyncIterator[list[Region]],
+    fetch_res: list[Region] | BaseException,
+) -> None:
+    if isinstance(fetch_res, BaseException):
+        assert isinstance(fetch_res, pgd.errors.StreamInterruptedError)
+        return
+    assert len(fetch_res) == 1
+    with pytest.raises(pgd.errors.StreamInterruptedError):
+        await anext(rows)
+
+
+async def test_concurrent_operations_during_tx_stream_start_and_fetch_never_deadlock(
+    dorm_db: TestDB,
+) -> None:
+    """Running a query, pipeline, or COMMIT concurrently with `tx.stream()` never deadlocks."""
+    await dorm_db.insert_many([Region(code=f"CS-{i:02d}", name="stream") for i in range(6)])
+    q = pgd.select(Region).where(Region.code.like("CS-%")).order_by(Region.region_id)
+
+    async def _run_pipeline(tx: pgd.Transaction) -> int:
+        async with tx.pipeline() as pipe:
+            h = pipe.scalar(
+                pgd.select(Region).columns(pgd.fn.count()).where(Region.code.like("CS-%"))
+            )
+        return int(h.scalar() or 0)
+
+    async def _next_batch(rows: AsyncIterator[list[Region]]) -> list[Region]:
+        return await anext(rows)
+
+    # 1. Concurrent tx.all() while stream is starting AND while fetching a later batch.
+    async def _race_query(*, prime_first: bool) -> None:
+        async with dorm_db.transaction() as tx:
+            rows = tx.stream(q, batch_size=1)
+            if prime_first:
+                assert len(await anext(rows)) == 1
+            fetch = asyncio.create_task(_next_batch(rows))
+            await asyncio.sleep(0)
+            fetch_res, all_res = await asyncio.gather(fetch, tx.all(q), return_exceptions=True)
+            assert not isinstance(all_res, BaseException)
+            assert len(all_res) == 6
+            await _assert_fetch_or_interrupted(rows, fetch_res)
+
+    await asyncio.wait_for(_race_query(prime_first=False), timeout=5.0)
+    await asyncio.wait_for(_race_query(prime_first=True), timeout=5.0)
+
+    # 2. Concurrent tx.pipeline() while stream is starting AND while fetching.
+    async def _race_pipeline(*, prime_first: bool) -> None:
+        async with dorm_db.transaction() as tx:
+            rows = tx.stream(q, batch_size=1)
+            if prime_first:
+                await anext(rows)
+            fetch = asyncio.create_task(_next_batch(rows))
+            await asyncio.sleep(0)
+            fetch_res, pipe_res = await asyncio.gather(
+                fetch, _run_pipeline(tx), return_exceptions=True
+            )
+            assert pipe_res == 6
+            await _assert_fetch_or_interrupted(rows, fetch_res)
+
+    await asyncio.wait_for(_race_pipeline(prime_first=False), timeout=5.0)
+    await asyncio.wait_for(_race_pipeline(prime_first=True), timeout=5.0)
+
+    # 3. Concurrent transaction COMMIT while stream is starting AND while fetching.
+    async def _race_commit(*, prime_first: bool) -> None:
+        fetch_task: asyncio.Task[list[Region]] | None = None
+        async with dorm_db.transaction() as tx:
+            rows = tx.stream(q, batch_size=1)
+            if prime_first:
+                await anext(rows)
+            fetch_task = asyncio.create_task(_next_batch(rows))
+            await asyncio.sleep(0)
+        assert fetch_task is not None
+        res = (await asyncio.gather(fetch_task, return_exceptions=True))[0]
+        if isinstance(res, BaseException):
+            assert isinstance(res, (pgd.errors.StreamInterruptedError, RuntimeError))
+        else:
+            assert len(res) == 1
+
+    await asyncio.wait_for(_race_commit(prime_first=False), timeout=5.0)
+    await asyncio.wait_for(_race_commit(prime_first=True), timeout=5.0)
+
+    # Pool connection remains healthy after all concurrent stream races.
+    cnt = await dorm_db.scalar(
+        pgd.select(Region).columns(pgd.fn.count()).where(Region.code.like("CS-%"))
+    )
+    assert cnt == 6

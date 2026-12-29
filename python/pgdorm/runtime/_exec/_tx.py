@@ -78,7 +78,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         reject_temp_delete_rows_in_tx_pooler(table, self._pool_mode)
         async with self._op_lock:
             self._require_open()
-            await self._drain_active_stream()
+            await self._drain_active_stream_unlocked()
             if not rows:
                 return 0
             if not self._begun:
@@ -157,7 +157,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
 
     async def _begin_unlocked(self) -> None:
         self._require_open()
-        await self._drain_active_stream()
+        await self._drain_active_stream_unlocked()
         if not self._begun:
             await self._exec_raw_unlocked(self._build_begin_prefix())
             self._begun = True

@@ -138,9 +138,15 @@ class ReadTransaction(_ReadExecutor):
     def _build_begin_prefix(self) -> list[WireStmt]:
         return list(self._envelope.prefix)
 
-    async def _drain_active_stream(self) -> None:
+    async def _drain_active_stream_unlocked(self) -> None:
         st, self._active_stream = self._active_stream, None
         await close_active_stream(st)
+
+    async def _drain_active_stream(self) -> None:
+        if self._active_stream is None:
+            return
+        async with self._op_lock:
+            await self._drain_active_stream_unlocked()
 
     def _remaining_timeout(self) -> float | None:
         if self._deadline is None:
@@ -204,11 +210,11 @@ class ReadTransaction(_ReadExecutor):
             raise ValueError(
                 "Cannot change 'role' via set_local(); pass role=pg.Role(...) to transaction()."
             )
-        await self._drain_active_stream()
         await self._ensure_begun_and_exec([make_set_config_stmt(guc_name, guc_val)])
 
     async def _ensure_begun_and_exec(self, stmts: list[WireStmt]) -> list[WireStmtResult]:
         async with self._op_lock:
+            await self._drain_active_stream_unlocked()
             batch: list[WireStmt] = []
             if not self._begun:
                 batch.extend(self._build_begin_prefix())
@@ -230,7 +236,7 @@ class ReadTransaction(_ReadExecutor):
             self._stmt_guard(compiled)
         async with self._op_lock:
             self._require_open()
-            await self._drain_active_stream()
+            await self._drain_active_stream_unlocked()
             rem = self._remaining_timeout()
             pre_stmts: Sequence[WireStmt] = ()
             if not self._begun:
@@ -263,7 +269,6 @@ class ReadTransaction(_ReadExecutor):
 
     async def _execute_ddl(self, ddl: CompiledDdl) -> None:
         self._require_open()
-        await self._drain_active_stream()
         await self._ensure_begun_and_exec([ddl_to_wire(ddl)])
 
     def _exec_query(
@@ -318,7 +323,7 @@ class ReadTransaction(_ReadExecutor):
             self._stmt_guard(compiled)
         async with self._op_lock:
             self._require_open()
-            await self._drain_active_stream()
+            await self._drain_active_stream_unlocked()
             begin_prefix = [] if self._begun else self._build_begin_prefix()
             try:
                 return await run_tx_explain_on_conn(
@@ -346,7 +351,8 @@ class ReadTransaction(_ReadExecutor):
         prev = self._active_stream
         holder: list[AsyncIterator[object]] = []
         stream = RowStream(
-            self._stream_impl(stmt, batch_size, prev_stream=prev, self_holder=holder)
+            self._stream_impl(stmt, batch_size, prev_stream=prev, self_holder=holder),
+            lock=self._op_lock,
         )
         holder.append(stream)
         self._active_stream = stream
