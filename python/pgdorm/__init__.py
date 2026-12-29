@@ -226,7 +226,7 @@ from pgdorm.runtime import (
     doctor,
 )
 
-__version__: str = "0.135.0"
+__version__: str = "0.136.0"
 
 __all__ = [
     "UNSET",
