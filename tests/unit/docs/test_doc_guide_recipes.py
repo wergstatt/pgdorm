@@ -3,6 +3,7 @@
 import asyncio
 import threading
 from collections.abc import Coroutine
+from concurrent.futures import CancelledError as FutureCancelledError
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
@@ -128,22 +129,27 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 class AsyncPoolBridge:
     """Thread-safe daemon event-loop bridge hosting one pg.Pool for sync Flask/Django/WSGI apps."""
 
-    __slots__ = ("_closed", "_lock", "_loop", "_pool", "_ready", "_thread")
+    __slots__ = ("_closed", "_lock", "_loop", "_pool", "_ready", "_stop", "_thread")
 
     def __init__(self, *, name: str = "pgdorm-loop") -> None:
-        self._loop = asyncio.new_event_loop()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._stop: asyncio.Event | None = None
         self._pool: pgd.Pool | None = None
         self._closed = False
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run_loop, name=name, daemon=True)
         self._thread.start()
         self._ready.wait()
 
     def _run_loop(self) -> None:
-        asyncio.set_event_loop(self._loop)
-        self._loop.call_soon(self._ready.set)
-        self._loop.run_forever()
+        asyncio.run(self._serve())
+
+    async def _serve(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._stop = asyncio.Event()
+        self._ready.set()
+        await self._stop.wait()
 
     def connect(
         self,
@@ -168,10 +174,11 @@ class AsyncPoolBridge:
 
     def run[T](self, coro: Coroutine[object, object, T], *, timeout: float | None = None) -> T:
         """Submit any async pgdorm coroutine from any sync worker thread and wait for its result."""
-        if self._closed:
-            coro.close()
-            raise RuntimeError("AsyncPoolBridge is closed")
-        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        with self._lock:
+            if self._closed or self._loop is None:
+                coro.close()
+                raise RuntimeError("AsyncPoolBridge is closed")
+            future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
             return future.result(timeout=timeout)
         except TimeoutError:
@@ -179,18 +186,22 @@ class AsyncPoolBridge:
             raise
 
     def close(self) -> None:
-        """Drain and close the pool, stop the daemon loop, and join the thread (idempotent)."""
+        """Drain and close the pool, cancel remaining tasks, and join the thread (idempotent)."""
         with self._lock:
             if self._closed:
                 return
             pool, self._pool = self._pool, None
+            loop, stop = self._loop, self._stop
             self._closed = True
-        if pool is not None:
-            pool.drain()
-            asyncio.run_coroutine_threadsafe(pool.close(), self._loop).result(timeout=10.0)
-        self._loop.call_soon_threadsafe(self._loop.stop)
+        if loop is not None:
+            try:
+                if pool is not None:
+                    pool.drain()
+                    asyncio.run_coroutine_threadsafe(pool.close(), loop).result(timeout=10.0)
+            finally:
+                if stop is not None:
+                    loop.call_soon_threadsafe(stop.set)
         self._thread.join(timeout=5.0)
-        self._loop.close()
 
     def __enter__(self) -> Self:
         return self
@@ -276,6 +287,49 @@ def test_porting_guide_snippets() -> None:
     bridge.close()
     with pytest.raises(RuntimeError, match="closed"):
         bridge.run(_one())
+
+
+def test_async_pool_bridge_close_unblocks_waiting_threads() -> None:
+    """Closing the bridge cancels pending tasks so waiting sync threads never hang."""
+    bridge = AsyncPoolBridge(name="pgdorm-close-unblock-test")
+    started = threading.Barrier(21)
+    outcomes: list[str] = []
+    outcomes_lock = threading.Lock()
+
+    async def _slow_work() -> str:
+        await asyncio.sleep(5.0)
+        return "done"
+
+    def _worker() -> None:
+        started.wait(timeout=3.0)
+        try:
+            res = bridge.run(_slow_work())
+        except (FutureCancelledError, asyncio.CancelledError, RuntimeError) as exc:
+            outcome = type(exc).__name__
+        else:
+            outcome = res
+        with outcomes_lock:
+            outcomes.append(outcome)
+
+    threads = [threading.Thread(target=_worker, daemon=True) for _ in range(20)]
+    for t in threads:
+        t.start()
+    started.wait(timeout=3.0)
+    # Give worker threads a moment to submit their coroutines before closing.
+    threading.Event().wait(0.05)
+    bridge.close()
+
+    for t in threads:
+        t.join(timeout=3.0)
+    assert [t.is_alive() for t in threads] == [False] * 20
+    assert len(outcomes) == 20
+    assert all(o in {"CancelledError", "RuntimeError"} for o in outcomes)
+
+    async def _noop() -> int:
+        return 1
+
+    with pytest.raises(RuntimeError, match="closed"):
+        bridge.run(_noop())
 
 
 # ---------------------------------------------------------------------------
