@@ -78,7 +78,7 @@ def _is_row_sequence(obj: object) -> bool:
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class Insert[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
     """Immutable `INSERT INTO ... VALUES (...) | SELECT ...` AST."""
 
@@ -380,12 +380,12 @@ class Insert[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
         )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class InsertFromSelect[T](Insert[T]):
     """Typed `INSERT INTO ... SELECT ...` statement returned by `Insert.from_select(...)`."""
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class InsertMany[T](_ReturningMixin, Executable[T]):
     """Immutable bulk `INSERT INTO ... SELECT FROM unnest(...)` / `VALUES (...)` AST."""
 

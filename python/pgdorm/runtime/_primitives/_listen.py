@@ -1,12 +1,14 @@
 """Typed PostgreSQL LISTEN/NOTIFY channels, codecs, and Notification value objects."""
 
 import dataclasses
+import sys
 import types
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import (
     Annotated,
+    Protocol,
     TypeAliasType,
     Union,
     cast,
@@ -15,9 +17,14 @@ from typing import (
     overload,
 )
 
-from pydantic import BaseModel, TypeAdapter
-
 from pgdorm.model import build_type_adapter
+
+
+class _NotifyAdapterProto(Protocol):
+    def validate_python(self, value: object, /) -> object: ...
+    def validate_json(self, value: str | bytes | bytearray, /) -> object: ...
+    def dump_json(self, value: object, /) -> bytes: ...
+
 
 _MAX_NOTIFY_BYTES = 8000
 _MAX_CHANNEL_BYTES = 63
@@ -41,22 +48,27 @@ def validate_channel_name(name: object) -> str:
     return name
 
 
-_validate_channel_name = validate_channel_name
-
-
 @lru_cache(maxsize=256)
-def _cached_type_adapter(schema: object) -> TypeAdapter[object]:
+def _cached_type_adapter(schema: object) -> _NotifyAdapterProto:
     return build_type_adapter(schema)
 
 
+def _is_pydantic_cls(tp: object) -> bool:
+    if not isinstance(tp, type) or (
+        "pydantic" not in sys.modules and not hasattr(tp, "__pydantic_fields__")
+    ):
+        return False
+    from pydantic import BaseModel  # noqa: PLC0415
+
+    return issubclass(tp, BaseModel)
+
+
 def _is_supported_payload_type(tp: object) -> bool:
-    if tp is None or tp is str:
+    if tp is None or tp is str or isinstance(tp, TypeAliasType):
         return True
     if isinstance(tp, type) and (
-        dataclasses.is_dataclass(tp) or is_typeddict(tp) or issubclass(tp, BaseModel)
+        dataclasses.is_dataclass(tp) or is_typeddict(tp) or _is_pydantic_cls(tp)
     ):
-        return True
-    if isinstance(tp, TypeAliasType):
         return True
     return get_origin(tp) in (Annotated, Union, types.UnionType)
 
@@ -75,8 +87,11 @@ def encode_notify_payload(payload: object) -> str:
     """Serialize a str, dataclass instance, or Pydantic model into a PG NOTIFY string."""
     if isinstance(payload, str):
         return _check_notify_bytes(payload)
-    if isinstance(payload, BaseModel):
-        return _check_notify_bytes(payload.model_dump_json())
+    if "pydantic" in sys.modules:
+        from pydantic import BaseModel  # noqa: PLC0415
+
+        if isinstance(payload, BaseModel):
+            return _check_notify_bytes(payload.model_dump_json())
     if dataclasses.is_dataclass(payload) and not isinstance(payload, type):
         adapter = _cached_type_adapter(type(payload))
         return _check_notify_bytes(adapter.dump_json(payload).decode("utf-8"))
@@ -90,7 +105,10 @@ def build_payload_decoder(into: object) -> Callable[[str], object]:
     """Build a decoder converting a PG NOTIFY string into `into` via `pydantic.TypeAdapter`."""
     if into is None or into is str:
         return lambda raw: raw
-    if isinstance(into, type) and issubclass(into, BaseModel):
+    if _is_pydantic_cls(into):
+        from pydantic import BaseModel  # noqa: PLC0415
+
+        assert isinstance(into, type) and issubclass(into, BaseModel)
         return into.model_validate_json
     if _is_supported_payload_type(into):
         return _cached_type_adapter(into).validate_json
@@ -115,7 +133,7 @@ class Channel[T = str]:
     def __init__(self: Channel[object], name: str, payload_type: object) -> None: ...
 
     def __init__(self, name: str, payload_type: object = str) -> None:
-        valid_name = _validate_channel_name(name)
+        valid_name = validate_channel_name(name)
         if not _is_supported_payload_type(payload_type):
             raise TypeError(
                 f"Channel payload_type must be str, a dataclass, TypedDict, Pydantic model, or "
@@ -159,7 +177,7 @@ class Channel[T = str]:
             if not isinstance(payload, str):
                 raise TypeError(f"Channel {self._name!r} expects str payload, got {payload!r}")
             return _check_notify_bytes(payload)
-        if isinstance(pt, type) and (dataclasses.is_dataclass(pt) or issubclass(pt, BaseModel)):
+        if isinstance(pt, type) and (dataclasses.is_dataclass(pt) or _is_pydantic_cls(pt)):
             if not isinstance(payload, pt):
                 raise TypeError(
                     f"Channel {self._name!r} expects {pt.__name__} payload, "

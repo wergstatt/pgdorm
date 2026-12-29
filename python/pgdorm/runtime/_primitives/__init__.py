@@ -149,6 +149,8 @@ from pgdorm.runtime._primitives._trace import Trace as Trace
 from pgdorm.runtime._primitives._trace import TraceRecorder as TraceRecorder
 from pgdorm.runtime._primitives._trace import emit_trace_flush as emit_trace_flush
 from pgdorm.runtime._primitives._trace import make_multi_pool_trace as make_multi_pool_trace
+from pgdorm.runtime._primitives._wire_types import _PAUSED as _PAUSED
+from pgdorm.runtime._primitives._wire_types import _STATE as _STATE
 from pgdorm.runtime._primitives._wire_types import BatchFlushSummary as BatchFlushSummary
 from pgdorm.runtime._primitives._wire_types import ColumnDesc as ColumnDesc
 from pgdorm.runtime._primitives._wire_types import ExecutedStmtInfo as ExecutedStmtInfo
@@ -159,6 +161,8 @@ from pgdorm.runtime._primitives._wire_types import RawNotification as RawNotific
 from pgdorm.runtime._primitives._wire_types import RowFactoryBuilder as RowFactoryBuilder
 from pgdorm.runtime._primitives._wire_types import WireStmt as WireStmt
 from pgdorm.runtime._primitives._wire_types import WireStmtResult as WireStmtResult
+from pgdorm.runtime._primitives._wire_types import is_sql_cov_active as is_sql_cov_active
+from pgdorm.runtime._primitives._wire_types import merge_flush_summaries as merge_flush_summaries
 from pgdorm.runtime._primitives._wire_types import (
     pg_error_fields_from_diagnostic as pg_error_fields_from_diagnostic,
 )

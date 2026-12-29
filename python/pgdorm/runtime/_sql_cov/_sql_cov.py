@@ -14,7 +14,7 @@ from typing import Protocol, runtime_checkable
 from pgdorm.enums import SqlBranchKind
 from pgdorm.model import deceptive_stable_builtins
 from pgdorm.query._internal import BranchSpec, PreparedProbe
-from pgdorm.runtime._primitives import HasPoolId
+from pgdorm.runtime._primitives import _PAUSED, _STATE, HasPoolId
 from pgdorm.runtime._sql_cov._report_model import SqlBranch, SqlCallsite
 
 
@@ -34,11 +34,7 @@ _MAX_CACHED_POOLS = 64
 _POOL_SAFE_FUNCS_LOCK = threading.Lock()
 _POOL_SAFE_FUNCS: OrderedDict[tuple[int, str | None], tuple[tuple[str, str], ...]] = OrderedDict()
 
-_PROKIND_MAP: dict[str, str] = {
-    "f": "scalar",
-    "a": "aggregate",
-    "w": "window",
-}
+_PROKIND_MAP: dict[str, str] = {"f": "scalar", "a": "aggregate", "w": "window"}
 
 
 def _classify_proc_row(
@@ -83,18 +79,18 @@ def classify_safe_functions(
 
 
 def _needs_catalog_lookup(compiled: object) -> bool:
-    if isinstance(compiled, _HasUnknownFunctions):
-        return bool(compiled.has_unknown_functions())
-    return True
+    return (
+        bool(compiled.has_unknown_functions())
+        if isinstance(compiled, _HasUnknownFunctions)
+        else True
+    )
 
 
 def _cache_put(key: tuple[int, str | None], value: tuple[tuple[str, str], ...]) -> None:
     with _POOL_SAFE_FUNCS_LOCK:
         if key in _POOL_SAFE_FUNCS:
             _POOL_SAFE_FUNCS.move_to_end(key)
-            _POOL_SAFE_FUNCS[key] = value
-            return
-        if len(_POOL_SAFE_FUNCS) >= _MAX_CACHED_POOLS:
+        elif len(_POOL_SAFE_FUNCS) >= _MAX_CACHED_POOLS:
             _POOL_SAFE_FUNCS.popitem(last=False)
         _POOL_SAFE_FUNCS[key] = value
 
@@ -157,21 +153,10 @@ class CoverageSchemaSpec:
     shortcut_dml: bool = False
 
 
-class _CovGlobalState:
-    __slots__ = ("active", "session")
-
-    def __init__(self) -> None:
-        self.active: int = 0
-        self.session: object | None = None
-
-
-_STATE = _CovGlobalState()
-
+_ = (_PAUSED, _STATE)
 _SCOPED_RECORDERS: ContextVar[tuple[object, ...]] = ContextVar(
     "_pgdorm_sql_cov_scoped_recorders", default=()
 )
-
-_PAUSED: ContextVar[int] = ContextVar("_pgdorm_sql_cov_paused", default=0)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -320,11 +305,7 @@ def _rollup_table_from_key(
     parts = rollup_key.split(":")
     if len(parts) < 3:
         return None
-    tbl_key = parts[1]
-    if tbl_key in tables_by_name:
-        return tables_by_name[tbl_key]
-    bare = tbl_key.rsplit(".", 1)[-1]
-    return tables_by_name.get(bare)
+    return tables_by_name.get(parts[1]) or tables_by_name.get(parts[1].rsplit(".", 1)[-1])
 
 
 def _normalize_rollup_specs(
@@ -361,4 +342,4 @@ def _fold_rollup_hits(
 ) -> list[bool] | None:
     if hits is None or expected_len <= 0:
         return None
-    return [bool(hits[idx]) if idx < len(hits) else False for idx in kept_indices[:expected_len]]
+    return [bool(hits[i]) if i < len(hits) else False for i in kept_indices[:expected_len]]

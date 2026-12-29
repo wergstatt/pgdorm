@@ -83,20 +83,34 @@ from pgdorm.runtime._primitives import (
     min_postgres_version,
     sqlstate_of,
 )
-from pgdorm.runtime._sql_cov import (
-    SqlBranch,
-    SqlBranchDelta,
-    SqlCallsite,
-    SqlCoverageConfig,
-    SqlCoverageDiff,
-    SqlCoverageRecorder,
-    SqlCoverageReport,
-    SqlQueryCoverage,
-    SqlReportTargets,
-    inspect_coverage,
-)
 
 ExecutedStmt = ExecutedStmtInfo
+
+_SQL_COV_EXPORTS = frozenset(
+    (
+        "SqlBranch",
+        "SqlBranchDelta",
+        "SqlCallsite",
+        "SqlCoverageConfig",
+        "SqlCoverageDiff",
+        "SqlCoverageRecorder",
+        "SqlCoverageReport",
+        "SqlQueryCoverage",
+        "SqlReportTargets",
+        "inspect_coverage",
+    )
+)
+
+
+def __getattr__(name: str) -> object:
+    if name in _SQL_COV_EXPORTS:
+        import importlib  # noqa: PLC0415
+
+        val = importlib.import_module("pgdorm.runtime._sql_cov").__dict__[name]
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module 'pgdorm.runtime' has no attribute {name!r}")
+
 
 __all__ = [
     "AdminShutdownError",

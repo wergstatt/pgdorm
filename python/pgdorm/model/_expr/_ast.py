@@ -9,7 +9,7 @@ from pgdorm.enums import ExtractField
 from pgdorm.model._expr._setting import WindowFrame
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class PolicySubqueryCheck:
     """Metadata for a subquery inside an RLS policy (used for index & closed-world linting)."""
 
@@ -30,7 +30,7 @@ class SupportsExprNode(Protocol):
     def to_expr_node(self) -> ExprNode: ...
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class OrderSpec:
     """Ordering item (`expr ASC|DESC [NULLS FIRST|LAST]`)."""
 
@@ -62,7 +62,7 @@ class OrderSpec:
         return hash((self.expr.to_expr_node(), self.descending, self.nulls_first, self.nulls_last))
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class FuncCallOptions:
     """Bundled optional knobs for `build_func_expr` (keeps parameter count <= 8)."""
 
@@ -76,7 +76,7 @@ class FuncCallOptions:
     is_window: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ExprNode:
     """Base class for all algebraic SQL expression AST nodes."""
 
@@ -84,11 +84,21 @@ class ExprNode:
         return self
 
     def children(self) -> tuple[ExprNode, ...]:
-        return _CHILDREN_CACHE[type(self)](self)
+        cls = type(self)
+        fn = _CHILDREN_CACHE.get(cls)
+        if fn is None:
+            _build_node_traversal(cls)
+            fn = _CHILDREN_CACHE[cls]
+        return fn(self)
 
     def map_children(self, fn: Callable[[ExprNode], ExprNode]) -> Self:
-        out = _MAP_CACHE[type(self)](self, fn)
-        assert isinstance(out, type(self))
+        cls = type(self)
+        mapper = _MAP_CACHE.get(cls)
+        if mapper is None:
+            _build_node_traversal(cls)
+            mapper = _MAP_CACHE[cls]
+        out = mapper(self, fn)
+        assert isinstance(out, cls)
         return out
 
     def node_pg_type(self) -> str | None:
@@ -236,7 +246,7 @@ def _build_node_traversal(cls: type[ExprNode]) -> None:
     _MAP_CACHE[cls] = _make_map_fn(specs)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ColNode(ExprNode):
     table: str | None = None
     schema: str | None = None
@@ -254,7 +264,7 @@ def _freeze_lit_value(val: object) -> object:
     return val
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class LitNode(ExprNode):
     value: object
     pg_type: str | None = None
@@ -269,7 +279,7 @@ class LitNode(ExprNode):
         return self.pg_type
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ParamNode(ExprNode):
     name: str
     pg_type: str
@@ -279,13 +289,13 @@ class ParamNode(ExprNode):
         return self.pg_type
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class UnaryOpNode(ExprNode):
     op: str  # "-" | "NOT"
     operand: ExprNode
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class BinaryOpNode(ExprNode):
     op: str
     left: ExprNode
@@ -293,13 +303,13 @@ class BinaryOpNode(ExprNode):
     op_schema: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class BoolCombineNode(ExprNode):
     op: str  # "AND" | "OR"
     items: tuple[ExprNode, ...]
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class CompareNode(ExprNode):
     op: str  # "=" | "<>" | "<" | "<=" | ">" | ">="
     left: ExprNode
@@ -307,7 +317,7 @@ class CompareNode(ExprNode):
     op_schema: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class InAnyNode(ExprNode):
     left: ExprNode
     right: ExprNode
@@ -316,7 +326,7 @@ class InAnyNode(ExprNode):
     item_op_schemas: tuple[str | None, ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class BetweenNode(ExprNode):
     expr: ExprNode
     low: ExprNode
@@ -325,7 +335,7 @@ class BetweenNode(ExprNode):
     op_schema: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class LikeNode(ExprNode):
     expr: ExprNode
     pattern: ExprNode
@@ -335,27 +345,27 @@ class LikeNode(ExprNode):
     op_schema: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class IsNullNode(ExprNode):
     expr: ExprNode
     negated: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class IsBoolNode(ExprNode):
     expr: ExprNode
     value: bool
     negated: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class IsDistinctNode(ExprNode):
     left: ExprNode
     right: ExprNode
     negated: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class FuncNode(ExprNode):
     name: str
     args: tuple[ExprNode, ...] = ()
@@ -369,7 +379,7 @@ class FuncNode(ExprNode):
     niladic: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class SubscriptNode(ExprNode):
     expr: ExprNode
     index: ExprNode | None = None
@@ -381,13 +391,13 @@ class SubscriptNode(ExprNode):
         return self.pg_type
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class FilterNode(ExprNode):
     agg: ExprNode
     predicate: ExprNode
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class WindowNode(ExprNode):
     expr: ExprNode
     partition_by: tuple[ExprNode, ...] = ()
@@ -395,7 +405,7 @@ class WindowNode(ExprNode):
     frame: WindowFrame | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class CastNode(ExprNode):
     expr: ExprNode
     pg_type: str
@@ -404,36 +414,36 @@ class CastNode(ExprNode):
         return self.pg_type
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ExtractNode(ExprNode):
     field: ExtractField
     expr: ExprNode
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class CaseNode(ExprNode):
     whens: tuple[tuple[ExprNode, ExprNode], ...]
     else_expr: ExprNode | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class TupleNode(ExprNode):
     items: tuple[ExprNode, ...]
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class CollateNode(ExprNode):
     expr: ExprNode
     collation: str
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class AtTimeZoneNode(ExprNode):
     expr: ExprNode
     tz: ExprNode
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ExcludedNode(ExprNode):
     name: str
     pg_type: str | None = None
@@ -442,7 +452,7 @@ class ExcludedNode(ExprNode):
         return self.pg_type
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class OldNewNode(ExprNode):
     qualifier: str
     name: str
@@ -452,14 +462,14 @@ class OldNewNode(ExprNode):
         return self.pg_type
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class CurrvalNode(ExprNode):
     schema: str | None
     table: str
     column: str
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class SubqueryNode(ExprNode):
     payload: object
     pg_type: str | None = None
@@ -470,7 +480,7 @@ class SubqueryNode(ExprNode):
         return self.pg_type
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ExistsNode(ExprNode):
     payload: object
     negated: bool = False
@@ -478,15 +488,10 @@ class ExistsNode(ExprNode):
     policy_checks: tuple[PolicySubqueryCheck, ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class InSubqueryNode(ExprNode):
     left: ExprNode
     payload: object
     negated: bool = False
     policy_sql: str | None = None
     policy_checks: tuple[PolicySubqueryCheck, ...] = ()
-
-
-for _mod_obj in tuple(globals().values()):
-    if isinstance(_mod_obj, type) and issubclass(_mod_obj, ExprNode):
-        _build_node_traversal(_mod_obj)

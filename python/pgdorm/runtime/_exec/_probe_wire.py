@@ -16,7 +16,6 @@ from pgdorm.runtime._exec._probe_schema import (
     lookup_safe_functions,
     record_schema_cov_after_dml,
 )
-from pgdorm.runtime._exec._probe_schema import merge_probe_flushes as _merge_flushes
 from pgdorm.runtime._primitives import (
     BatchFlushSummary,
     PgConnection,
@@ -26,16 +25,15 @@ from pgdorm.runtime._primitives import (
     WireStmtResult,
     translate_wire_error,
 )
+from pgdorm.runtime._primitives import merge_flush_summaries as _merge_flushes
 from pgdorm.runtime._sql_cov import (
-    _PAUSED,
-    _STATE,
     _PendingProbe,
     finish_probe,
     prepare_query_probe,
 )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class _ProbeContext:
     in_tx: bool
     read_only: bool = False
@@ -44,10 +42,6 @@ class _ProbeContext:
     pre_stmts: tuple[WireStmt, ...] = ()
     raw_json: bool = False
     client_json: bool = False
-
-
-def is_sql_cov_active() -> bool:
-    return _STATE.active > 0 and _PAUSED.get() <= 0
 
 
 _PROBE_SETUP_SQL = (

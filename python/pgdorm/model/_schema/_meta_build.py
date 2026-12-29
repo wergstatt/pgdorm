@@ -83,7 +83,7 @@ def _validate_table_with_params(cls_name: str, with_: object) -> tuple[tuple[str
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class TableMetaOpts:
     """Parsed class-keyword options for `class MyTable(pg.Table, ...):`."""
 
@@ -100,7 +100,7 @@ class TableMetaOpts:
     storage_params: tuple[tuple[str, str], ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class InheritedTableMeta:
     """Inherited column, schema, and RLS metadata collected from `Table` base classes."""
 

@@ -126,7 +126,7 @@ def _normalize_exclude(exclude: Sequence[object] | None, *, by_name: bool) -> tu
     return tuple(out)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class Update[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
     """Immutable `UPDATE ... SET ... [FROM ...] [WHERE ...]` AST."""
 
@@ -212,7 +212,7 @@ class Update[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
         return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class Delete[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
     """Immutable `DELETE FROM ... [USING ...] [WHERE ...]` AST."""
 
@@ -253,7 +253,7 @@ class Delete[T](_SeqScanMixin, _ReturningMixin, Executable[T]):
         return replace(self, unfiltered_reason=validate_reason(reason, exc_type=QueryBuildError))
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class Truncate[T](Executable[T]):
     """Immutable `TRUNCATE TABLE pg_temp.<temp_table>` AST (temp tables only)."""
 

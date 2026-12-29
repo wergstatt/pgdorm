@@ -23,6 +23,7 @@ from pgdorm.model._expr import (
     Range,
     SchemaLintError,
     TypeDecorator,
+    _SchemaHandlerProto,
     unwrap_type_aliases,
 )
 from pgdorm.model._fields import Col, ColBase, _SupportsBitOr
@@ -204,7 +205,8 @@ def _col_needs_slot_ser(col: ColBase) -> bool:
     )
 
 
-def _col_core_schema(col: ColBase, handler: GetCoreSchemaHandler) -> cs.CoreSchema:
+def _col_core_schema(col: ColBase, handler: _SchemaHandlerProto) -> cs.CoreSchema:
+    assert isinstance(handler, GetCoreSchemaHandler)
     target_type = col.pydantic_type if col.pydantic_type is not None else col.py_type
     inner = handler.generate_schema(target_type)
     if col.nullable and not _type_allows_none(target_type):
@@ -399,7 +401,7 @@ def _strip_optional_missing(val: object, optional_fields: frozenset[str]) -> obj
 def _build_dto_core_schema[D: _DtoProto](
     dto_cls: type[D],
     target: type[object],
-    handler: GetCoreSchemaHandler,
+    handler: _SchemaHandlerProto,
     *,
     allowed: frozenset[str],
     check_required: bool,
@@ -451,7 +453,7 @@ def _build_dto_core_schema[D: _DtoProto](
     )
 
 
-def build_table_core_schema(cls: type[object], handler: GetCoreSchemaHandler) -> cs.CoreSchema:
+def build_table_core_schema(cls: type[object], handler: _SchemaHandlerProto) -> cs.CoreSchema:
     meta = table_info(cls)
     cols = meta.columns
     col_order = meta.column_order
@@ -479,7 +481,7 @@ def build_table_core_schema(cls: type[object], handler: GetCoreSchemaHandler) ->
 def build_create_core_schema[D: _DtoProto](
     create_cls: type[D],
     target: type[object],
-    handler: GetCoreSchemaHandler,
+    handler: _SchemaHandlerProto,
     construct: Callable[[dict[str, object]], D],
 ) -> cs.CoreSchema:
     return _build_dto_core_schema(
@@ -495,7 +497,7 @@ def build_create_core_schema[D: _DtoProto](
 def build_patch_core_schema[D: _DtoProto](
     patch_cls: type[D],
     target: type[object],
-    handler: GetCoreSchemaHandler,
+    handler: _SchemaHandlerProto,
     construct: Callable[[dict[str, object]], D],
 ) -> cs.CoreSchema:
     writable, _ = patch_meta_for(target)

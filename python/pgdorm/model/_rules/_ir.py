@@ -9,7 +9,7 @@ from pgdorm.model._rules._partitions import PartitionBy
 from pgdorm.model._rules._rbac import ResolvedPolicy
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ResolvedForeignKey:
     name: str | None
     columns: tuple[str, ...]
@@ -25,7 +25,7 @@ class ResolvedForeignKey:
     period: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ResolvedUnique:
     name: str
     columns: tuple[str, ...]
@@ -33,7 +33,7 @@ class ResolvedUnique:
     without_overlaps: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ResolvedIndex:
     name: str
     columns: tuple[str, ...]
@@ -49,7 +49,7 @@ class ResolvedIndex:
     storage_params: tuple[tuple[str, str], ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ResolvedTemporal:
     name: str
     columns: tuple[str, ...]
@@ -66,7 +66,7 @@ class ResolvedTemporal:
     enforced: bool = True
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ResolvedExclude:
     name: str
     using: IndexMethod | str = IndexMethod.GIST
@@ -75,7 +75,7 @@ class ResolvedExclude:
     where_expr: ExprNode | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ResolvedCheck:
     name: str = ""
     expr_sql: str
@@ -84,13 +84,13 @@ class ResolvedCheck:
     expr: ExprNode | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class DiscriminatedRootInfo:
     discriminator_col: str
     type_table: type[IntEnum]
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ColumnIrSpec:
     name: str
     pg_type: str
@@ -109,7 +109,7 @@ class ColumnIrSpec:
     comment: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class TableIrSpec:
     schema: str | None
     name: str

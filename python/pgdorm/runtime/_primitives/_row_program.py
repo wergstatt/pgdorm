@@ -12,9 +12,6 @@ from enum import Enum
 from functools import lru_cache
 from typing import Never, Protocol, TypeVar, get_args, get_origin, runtime_checkable
 
-from pydantic import AliasChoices, BaseModel, ValidationError
-from pydantic_core import ArgsKwargs
-
 from pgdorm._compat import NamedTupleProto
 from pgdorm.enums import PgInfinity
 from pgdorm.model import ColBase, Interval, Range, Table, TableInfo, TypeDecorator, TypeTable
@@ -294,6 +291,8 @@ def _try_pyd_dc_pos(
         )
     ):
         return None
+    from pydantic_core import ArgsKwargs, ValidationError  # noqa: PLC0415
+
     validate = cls.__pydantic_validator__.validate_python
 
     def _build(args: tuple[object, ...]) -> object:
@@ -588,6 +587,8 @@ def _safe_cls_hints(cls: type[object]) -> dict[str, object]:
 
 
 def _alias_keys(py_name: str, alias: object, val_alias: object) -> tuple[str, ...]:
+    from pydantic import AliasChoices  # noqa: PLC0415
+
     choices = val_alias.choices if isinstance(val_alias, AliasChoices) else (val_alias,)
     return (
         py_name,
@@ -600,6 +601,8 @@ def _collect_dto_field_anns(cls: type[object]) -> list[tuple[tuple[str, ...], ob
         return []
     hints = _safe_cls_hints(cls)
     if is_pydantic_row_model(cls):
+        from pydantic import BaseModel  # noqa: PLC0415
+
         assert issubclass(cls, BaseModel)
         return [
             (_alias_keys(n, f.alias, f.validation_alias), hints.get(n, f.annotation))

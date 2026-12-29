@@ -38,7 +38,6 @@ from pgdorm.model._rules import (
     validate_fk_col_name,
     validate_fk_col_type,
 )
-from pgdorm.model._schema._pydantic import resolve_pydantic_col_type
 
 _FORBIDDEN_TABLE_ATTRS: dict[str, str] = {
     "__indexes__": "not supported; return `pgd.Index(...)` from `__constraints__()`.",
@@ -346,6 +345,8 @@ def build_table_columns(
             continue
         spec = own_specs.get(cname, _FieldSpec())
         resolved = _resolve_col_annotation(cls.__name__, cname, ann, spec, check_ident=check_ident)
+        from pgdorm.model._schema._pydantic import resolve_pydantic_col_type  # noqa: PLC0415
+
         pyd_type = resolve_pydantic_col_type(cls.__name__, cname, ann, is_jsonb=spec.is_jsonb)
         spec = finalize_field_defaults(spec, resolved.pg_type)
         col_cls: type[Col[object]] = _ShadowedAliasCol if cname == "alias" else Col

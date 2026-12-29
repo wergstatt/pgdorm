@@ -19,7 +19,7 @@ def _validate_alias(alias: object) -> str:
     return alias.strip()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class OldRef[T]:
     """PG 18+ `RETURNING OLD.<col>` reference."""
 
@@ -41,7 +41,7 @@ class OldRef[T]:
         return OldNewNode(qualifier="OLD", name=self.col.name, pg_type=self.col.pg_type)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class NewRef[T]:
     """PG 18+ `RETURNING NEW.<col>` reference."""
 
@@ -63,7 +63,7 @@ class NewRef[T]:
         return OldNewNode(qualifier="NEW", name=self.col.name, pg_type=self.col.pg_type)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class MergeActionRef(ValueExpr[str]):
     """PG 17+ `MERGE ... RETURNING merge_action()` reference."""
 

@@ -2,9 +2,26 @@
 
 import re
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import urlparse, urlunparse
+
+
+class _CovGlobalState:
+    __slots__ = ("active", "session")
+
+    def __init__(self) -> None:
+        self.active: int = 0
+        self.session: object | None = None
+
+
+_STATE = _CovGlobalState()
+_PAUSED: ContextVar[int] = ContextVar("_pgdorm_sql_cov_paused", default=0)
+
+
+def is_sql_cov_active() -> bool:
+    return _STATE.active > 0 and _PAUSED.get() <= 0
 
 
 class _DiagnosticProto(Protocol):
@@ -53,22 +70,16 @@ class PgErrorFields:
 
 
 def pg_error_fields_from_diagnostic(
-    diag: _DiagnosticProto,
-    *,
-    fallback_message: str = "",
+    diag: _DiagnosticProto, *, fallback_message: str = ""
 ) -> PgErrorFields:
-    """Convert a psycopg Diagnostic object into PgErrorFields."""
     raw_pos = diag.statement_position
-    pos_int: int | None = None
-    if raw_pos is not None and raw_pos.isdigit():
-        pos_int = int(raw_pos)
     return PgErrorFields(
         sqlstate=diag.sqlstate or "",
         message=diag.message_primary or fallback_message,
         severity=diag.severity_nonlocalized or diag.severity,
         detail=diag.message_detail,
         hint=diag.message_hint,
-        position=pos_int,
+        position=int(raw_pos) if raw_pos is not None and raw_pos.isdigit() else None,
         schema_name=diag.schema_name,
         table_name=diag.table_name,
         column_name=diag.column_name,
@@ -88,7 +99,7 @@ class ColumnDesc:
 type RowFactoryBuilder = Callable[[tuple[ColumnDesc, ...]], Callable[[Sequence[object]], object]]
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class WireStmt:
     sql: str
     params: tuple[object, ...] = ()
@@ -108,7 +119,7 @@ class WireStmt:
     row_factory_builder: RowFactoryBuilder | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class WireStmtResult:
     columns: tuple[ColumnDesc, ...]
     rows: list[object]
@@ -129,7 +140,7 @@ class ExecutedStmtInfo:
     rows_affected: int = 0
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class BatchFlushSummary:
     sync_count: int
     wall_us: int
@@ -164,7 +175,7 @@ class RawNotification:
     reconnected: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class HandshakeResult:
     server_version: str
     server_version_num: int
@@ -187,6 +198,7 @@ class _PgResultProto(Protocol):
     def nfields(self) -> int: ...
     @property
     def status(self) -> int: ...
+
     def fformat(self, column: int, /) -> int: ...
     def get_value(self, row: int, column: int, /) -> bytes | None: ...
 
@@ -294,18 +306,45 @@ def build_tx_status_bytes(status: int) -> bytes:
 
 
 def merge_startup_options(dsn_options: str | None, extra_options: str | None) -> str | None:
-    """Concatenate DSN `?options=` with optional startup GUC flags (`-c ...`)."""
-    if not extra_options or not dsn_options:
-        return dsn_options or extra_options
-    return f"{dsn_options} {extra_options}"
+    return (
+        f"{dsn_options} {extra_options}"
+        if extra_options and dsn_options
+        else (dsn_options or extra_options)
+    )
+
+
+def merge_flush_summaries(
+    flushes: list[BatchFlushSummary],
+    *,
+    err_sqlstate: str | None = None,
+    err_message: str | None = None,
+) -> BatchFlushSummary | None:
+    if not flushes and err_sqlstate is None:
+        return None
+    stmts = [s for f in flushes for s in f.statements]
+    wall = sum(f.wall_us for f in flushes)
+    if not stmts and err_sqlstate is None:
+        return None
+    if err_sqlstate is not None:
+        stmts = [
+            ExecutedStmtInfo(
+                sql=s.sql, op_tag=s.op_tag, shape_hash=s.shape_hash, prepared_hit=s.prepared_hit
+            )
+            for s in stmts
+        ]
+    return BatchFlushSummary(
+        sync_count=1,
+        wall_us=max(1, wall),
+        statements=tuple(stmts),
+        error_sqlstate=err_sqlstate,
+        error_message=err_message,
+    )
 
 
 def parse_command_tag_rows(tag: str) -> int:
     """Extract affected row count from PG CommandComplete tags like 'INSERT 0 3' or 'UPDATE 2'."""
     parts = tag.rsplit(" ", 1)
-    if len(parts) == 2 and parts[1].isdigit():
-        return int(parts[1])
-    return 0
+    return int(parts[1]) if len(parts) == 2 and parts[1].isdigit() else 0
 
 
 _KV_PASSWORD_RE = re.compile(r"(?i)(^|\s)(password\s*=\s*)(?:'(?:\\.|[^'])*'|\S+)")
@@ -324,9 +363,10 @@ def redact_dsn(dsn: str) -> str:
     if "@" in netloc:
         userinfo, hostpart = netloc.rsplit("@", 1)
         if ":" in userinfo:
-            user = userinfo.split(":", 1)[0]
-            netloc = f"{user}:***@{hostpart}"
+            netloc = f"{userinfo.split(':', 1)[0]}:***@{hostpart}"
     query = _QUERY_PASSWORD_RE.sub(r"\1\2***", parsed.query) if parsed.query else parsed.query
-    if netloc == parsed.netloc and query == parsed.query:
-        return dsn
-    return urlunparse(parsed._replace(netloc=netloc, query=query))
+    return (
+        dsn
+        if (netloc == parsed.netloc and query == parsed.query)
+        else urlunparse(parsed._replace(netloc=netloc, query=query))
+    )

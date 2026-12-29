@@ -66,7 +66,7 @@ class QualifiedIndexSpecProto(IndexSpecProto, Protocol):
     def concurrently(self) -> bool: ...
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class FkDdlOptions:
     """Typed options for `FOREIGN KEY` constraint DDL emission."""
 
@@ -78,7 +78,7 @@ class FkDdlOptions:
     period: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class CollationDdlOptions:
     """Typed options for `CREATE COLLATION` DDL emission."""
 

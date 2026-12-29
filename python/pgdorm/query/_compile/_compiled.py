@@ -29,7 +29,7 @@ def register_server_json_compiler(fn: Callable[..., CompiledQuery]) -> None:
     _SERVER_JSON_HOOK = fn
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class CompiledQuery:
     """Deterministic compiled PostgreSQL query with bind parameters, types, and AST metadata."""
 
@@ -57,27 +57,21 @@ class CompiledQuery:
 
     def wrap_server_json(self, single: bool, *, include_secrets: bool = False) -> CompiledQuery:
         """Wrap a SELECT or RETURNING DML in 1-RTT PostgreSQL server-side JSON."""
-        if _SERVER_JSON_HOOK is None:
-            # coverage-boundary: unreachable; hook registered at package import
-            raise RuntimeError("Server JSON compiler hook is not registered")  # pragma: no cover
+        assert _SERVER_JSON_HOOK is not None  # registered at package import
         return _SERVER_JSON_HOOK(self, single=single, include_secrets=include_secrets)
 
     def inspect_coverage(self, spec: object) -> PreparedProbe:
         """Delegate static SQL AST branch coverage inspection to `@sql-cov`'s analyzer."""
-        if _INSPECT_HOOK is None:
-            # coverage-boundary: unreachable; hook registered at package import
-            raise RuntimeError("SQL coverage inspect hook is not registered")  # pragma: no cover
+        assert _INSPECT_HOOK is not None  # registered on SQL coverage load
         return _INSPECT_HOOK(self, spec)
 
     def attach_coverage_probe(self, spec: object) -> tuple[CompiledQuery, PreparedProbe]:
         """Delegate shadow-probe SQL compilation to `@sql-cov`'s probe emitter."""
-        if _ATTACH_HOOK is None:
-            # coverage-boundary: unreachable; hook registered at package import
-            raise RuntimeError("SQL coverage probe hook is not registered")  # pragma: no cover
+        assert _ATTACH_HOOK is not None  # registered on SQL coverage load
         return _ATTACH_HOOK(self, spec)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class CopyInPayload:
     """Validated columnar payload prepared for binary `COPY ... FROM STDIN`."""
 
@@ -89,7 +83,7 @@ class CopyInPayload:
     param_oids: tuple[int, ...]
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class KeyedFixpointPlan:
     """Validated execution plan for `USING KEY` / `iterate_keyed` temp-table fixpoint loops."""
 

@@ -13,7 +13,7 @@ from pgdorm.runtime._primitives._errors import translate_wire_error
 from pgdorm.runtime._primitives._wire_types import PgErrorFields
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ParamDesc:
     """Server-inferred PostgreSQL parameter metadata from `ParameterDescription`."""
 
@@ -22,7 +22,7 @@ class ParamDesc:
     pg_type: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class DescribedColumn:
     """Server-inferred PostgreSQL output column metadata from `RowDescription`."""
 
@@ -35,7 +35,7 @@ class DescribedColumn:
     pg_type: str | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class QueryDescription:
     """Zero-execution PostgreSQL `Describe` result for a single compiled statement."""
 
@@ -45,7 +45,7 @@ class QueryDescription:
     columns: tuple[DescribedColumn, ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class PreparedContractIssue:
     """Single contract failure discovered during `pool.verify_prepared()`."""
 
@@ -56,7 +56,7 @@ class PreparedContractIssue:
     shape_hash: int | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class PreparedVerifyReport:
     """Summary of zero-execution `Describe` verification across prepared queries."""
 
@@ -81,7 +81,7 @@ class PreparedVerifyReport:
             raise AssertionError(self.format_text())
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class RawDescribeOutcome:
     """Low-level `Describe` outcome before catalog enrichment."""
 

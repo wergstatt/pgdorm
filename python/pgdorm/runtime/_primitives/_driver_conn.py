@@ -95,12 +95,14 @@ class _PrepManagerProto(Protocol):
     def _counts(self) -> _PrepMapProto: ...
     @property
     def _to_flush(self) -> _PrepMapProto: ...
+
     def clear(self) -> bool: ...
 
 
 class _PgConnProto(Protocol):
     @property
     def transaction_status(self) -> int: ...
+
     def finish(self) -> None: ...
 
 
@@ -120,6 +122,7 @@ class _CursorProto(_DescCursorProto, Protocol):
     def rowcount(self) -> int: ...
     @property
     def statusmessage(self) -> str | None: ...
+
     @property
     def row_factory(self) -> object: ...
     @row_factory.setter
@@ -447,13 +450,14 @@ class PgConnection:
         )
         if new_ver != self._ext_types_ver:
             self._ext_types_ver = new_ver
-            self._prep_cols.clear()
-            self._prep_rfs.clear()
+            self._clear_prep_caches()
+
+    def _clear_prep_caches(self) -> None:
+        self._prep_cols.clear()
+        self._prep_rfs.clear()
 
     def _cached_stmt_columns(
-        self,
-        prep_key: tuple[bytes, tuple[int, ...]],
-        cur: _CursorProto,
+        self, prep_key: tuple[bytes, tuple[int, ...]], cur: _CursorProto
     ) -> tuple[ColumnDesc, ...] | None:
         if self._prep_mgr._to_flush or prep_key not in self._prep_mgr._names:
             return None
@@ -461,26 +465,21 @@ class PgConnection:
         if cached is None:
             return None
         pgres = cur.pgresult
-        nfields = int(pgres.nfields) if pgres is not None else 0
-        return cached if nfields == len(cached) else None
+        return cached if (int(pgres.nfields) if pgres is not None else 0) == len(cached) else None
 
     def _resolve_stmt_columns(
-        self,
-        stmt: WireStmt,
-        cur: _CursorProto,
-        *,
-        hit: bool,
+        self, stmt: WireStmt, cur: _CursorProto, *, hit: bool
     ) -> tuple[ColumnDesc, ...]:
         prep_key = (_sql_utf8(stmt.sql), stmt.param_oids) if hit else None
-        if prep_key is not None:
-            cached = self._cached_stmt_columns(prep_key, cur)
-            if cached is not None:
-                return cached
+        if (
+            prep_key is not None
+            and (cached := self._cached_stmt_columns(prep_key, cur)) is not None
+        ):
+            return cached
         cols = _extract_columns(cur)
         if prep_key is not None and prep_key in self._prep_mgr._names:
             if len(self._prep_cols) >= len(self._prep_mgr._names):
-                self._prep_cols.clear()
-                self._prep_rfs.clear()
+                self._clear_prep_caches()
             self._prep_cols[prep_key] = cols
             self._prep_rfs.pop(prep_key, None)
         return cols
@@ -573,9 +572,11 @@ class PgConnection:
         ):
             return None
         sql_bytes = _sql_utf8(stmt.sql)
-        if _is_stmt_prepared(self._prep_mgr, sql_bytes, stmt.param_oids, norm_p):
-            return sql_bytes
-        return None
+        return (
+            sql_bytes
+            if _is_stmt_prepared(self._prep_mgr, sql_bytes, stmt.param_oids, norm_p)
+            else None
+        )
 
     async def _send_pipeline_burst(
         self,

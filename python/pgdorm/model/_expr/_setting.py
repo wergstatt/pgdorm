@@ -58,7 +58,7 @@ class _ColLikeProto(Protocol):
     def type_decorator(self) -> TypeDecorator[object, object] | None: ...
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class SlotBinder:
     """Transforms a runtime parameter value (e.g. TypeDecorator or JSONB model) before binding."""
 
@@ -105,7 +105,7 @@ class SlotBinder:
         return cls(fn=dec.process_bind_param, type_decorator=dec, elementwise=is_arr)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class WindowFrame:
     """SQL window frame specification (`ROWS`/`RANGE`/`GROUPS BETWEEN ...`)."""
 
@@ -182,7 +182,7 @@ class ValueExpr[T]:
         raise NotImplementedError
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class Assign[OwnerT = Never]:
     """Typed column assignment (`Col.to(value)`) for UPDATE / ON CONFLICT / MERGE."""
 
@@ -193,7 +193,7 @@ class Assign[OwnerT = Never]:
         raise NotImplementedError
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ParamRefBase:
     """Common frozen base for typed and untyped named parameter references."""
 
@@ -207,12 +207,12 @@ class ParamRefBase:
         return (self.name, "text", None)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class UntypedParamRef(ParamRefBase):
     """Internal untyped parameter reference (rejected when PG type cannot be inferred)."""
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ParamRef[T](ParamRefBase, ValueExpr[T]):
     """Typed named parameter slot for `pg.prepare(...)`."""
 

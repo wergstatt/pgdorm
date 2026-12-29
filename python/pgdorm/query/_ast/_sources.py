@@ -56,7 +56,7 @@ type FromSource = SelectSource | LateralSource
 _T_co = TypeVar("_T_co", covariant=True)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class StmtChildren:
     """Direct structural children of an `Executable` statement AST."""
 
@@ -253,7 +253,7 @@ def source_alias_name(obj: object) -> str:
     raise TypeError(f"Unsupported FROM/JOIN source: {type(obj).__name__}")
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class FuncSource:
     """Typed set-returning function FROM source (`FROM func(...) AS alias`)."""
 
@@ -316,7 +316,7 @@ def _resolve_source_col(
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class LateralSource:
     """Typed `LATERAL (SELECT ...) AS alias` subquery source."""
 
@@ -462,7 +462,7 @@ class _CteLookupMixin:
         )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class CteRef(_CteLookupMixin):
     """Self-reference handle passed to `recursive_cte` step builders."""
 
@@ -473,7 +473,7 @@ class CteRef(_CteLookupMixin):
     _projected_nulls: frozendict[str, bool | None] = frozendict()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class Cte(_CteLookupMixin):
     """Non-recursive read CTE (`WITH name AS (SELECT ...)`)."""
 
@@ -499,7 +499,7 @@ class Cte(_CteLookupMixin):
         raise QueryBuildError(f"CTE '{self.name}' has no CYCLE clause")
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class WriteCte(_CteLookupMixin):
     """Writable data-modifying CTE (`WITH name AS (INSERT|UPDATE|DELETE|MERGE RETURNING ...)`)."""
 
@@ -512,7 +512,7 @@ class WriteCte(_CteLookupMixin):
     _projected_nulls: frozendict[str, bool | None] = frozendict()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class RecursiveCte(_CteLookupMixin):
     """Recursive CTE (`WITH RECURSIVE name AS (base UNION [ALL] step) [SEARCH ...] [CYCLE ...]`)."""
 

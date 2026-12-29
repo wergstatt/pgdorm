@@ -32,6 +32,9 @@ from pgdorm.query._compile import compile_lock_table_batch as compile_lock_table
 from pgdorm.query._compile import compile_stage_batch as compile_stage_batch
 from pgdorm.query._compile import compile_statement as compile_statement
 from pgdorm.query._compile import compile_type_table_seed as compile_type_table_seed
+from pgdorm.query._compile import (
+    ensure_coverage_hooks_registered as ensure_coverage_hooks_registered,
+)
 from pgdorm.query._compile import extract_coverage_cols as extract_coverage_cols
 from pgdorm.query._compile import extract_unprobeable_ack_reason as extract_unprobeable_ack_reason
 from pgdorm.query._compile import format_column_def as format_column_def

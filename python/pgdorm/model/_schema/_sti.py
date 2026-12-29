@@ -41,7 +41,7 @@ from pgdorm.model._rules import (
 from pgdorm.model._schema._table_build import check_constraint_and_index_ident_lens
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class _VariantMergeAcc:
     tbl_name: str
     disc_col: str
@@ -337,7 +337,7 @@ def _resolve_variant_fk(tbl_name: str, item: ForeignKey) -> ResolvedForeignKey:
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class _VariantConstraintBag:
     tbl_name: str
     disc_col: str

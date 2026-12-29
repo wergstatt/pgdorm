@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class Outcome:
     """One branch outcome paired with its SQL probe predicate and description."""
 
@@ -13,7 +13,7 @@ class Outcome:
     sql: str = ""
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class BranchSpec:
     """Single statically-extracted SQL AST branch arm and its probe array slot."""
 
@@ -28,7 +28,7 @@ class BranchSpec:
     result_derived: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class PreparedProbe:
     """Compiled structural branch table and shadow-probe SQL/params for one statement."""
 

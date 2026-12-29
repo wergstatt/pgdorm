@@ -23,7 +23,7 @@ from pgdorm.model import (
 from pgdorm.query._compile._writer import SqlWriter
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class ColExtractMeta:
     """Cached per-column metadata for fast DML and COPY IN extraction."""
 
@@ -41,7 +41,7 @@ class ColExtractMeta:
     getter: Callable[[object], object]
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class TableExtractMeta:
     """Cached per-Table column layout for row/columnar extraction."""
 

@@ -17,8 +17,6 @@ from ipaddress import (
 from typing import Annotated, NewType, TypeAliasType, Union, get_args, get_origin
 from uuid import UUID
 
-from pydantic import AwareDatetime, NaiveDatetime
-
 from pgdorm._compat import frozendict
 from pgdorm.enums import PgInfinity
 from pgdorm.model._expr._errors import SchemaLintError
@@ -47,8 +45,6 @@ _SCALAR_TYPE_MAP: dict[object, str] = {
     UUID: "uuid",
     date: "date",
     datetime: "timestamptz",
-    AwareDatetime: "timestamptz",
-    NaiveDatetime: "timestamp",
     time: "time",
     timedelta: "interval",
     Interval: "interval",
@@ -92,7 +88,7 @@ _TEMPORAL_INFINITY_TYPES = frozenset({"date", "timestamp", "timestamptz"})
 _UNTYPED_JSON_ORIGINS = (dict, Mapping, frozendict)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ResolvedType:
     """Resolved PostgreSQL column metadata extracted from a Python type annotation."""
 
@@ -108,7 +104,7 @@ class ResolvedType:
     extension: Extension | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class _MetaKnobs:
     marker: _PgMarker | None = None
     max_len: MaxLen | None = None
@@ -326,6 +322,22 @@ def _resolve_decorator_impl(knobs: _MetaKnobs) -> str:
     return impl
 
 
+_PYDANTIC_DT_TYPES: dict[str, str] = {
+    "AwareDatetime": "timestamptz",
+    "NaiveDatetime": "timestamp",
+}
+
+
+def _lookup_scalar_pg_type(base: object) -> str | None:
+    if not isinstance(base, type):
+        return None
+    if base in _SCALAR_TYPE_MAP:
+        return _SCALAR_TYPE_MAP[base]
+    if base.__module__ == "pydantic.types":
+        return _PYDANTIC_DT_TYPES.get(base.__name__)
+    return None
+
+
 def _pick_scalar_pg_type(
     base: object, ann: object, enum_cls: type[Enum] | None, knobs: _MetaKnobs
 ) -> str:
@@ -337,10 +349,8 @@ def _pick_scalar_pg_type(
         return knobs.marker.pg_type
     if enum_cls is not None:
         return _resolve_enum_pg_type(enum_cls)
-    if isinstance(base, type) and base in _SCALAR_TYPE_MAP:
-        return _SCALAR_TYPE_MAP[base]
-    if (net_pg := _inet_or_cidr_union_pg_type(base)) is not None:
-        return net_pg
+    if (pg_t := _lookup_scalar_pg_type(base) or _inet_or_cidr_union_pg_type(base)) is not None:
+        return pg_t
     raise TypeError(f"Unsupported Python type in pgdorm annotation: {ann!r}")
 
 

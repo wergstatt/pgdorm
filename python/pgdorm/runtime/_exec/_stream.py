@@ -12,7 +12,6 @@ from pgdorm.runtime._exec._compile_wire import (
     make_set_config_stmt,
 )
 from pgdorm.runtime._exec._exec_helpers import _RESTORE_ST_STMT, _SAVE_ST_STMT
-from pgdorm.runtime._exec._probe_wire import _merge_flushes
 from pgdorm.runtime._exec._read_executor import hydrate_rows_typed
 from pgdorm.runtime._exec._runner import active_runner
 from pgdorm.runtime._primitives import (
@@ -27,6 +26,7 @@ from pgdorm.runtime._primitives import (
     stream_query_batches,
     table_row_factory_for_target,
 )
+from pgdorm.runtime._primitives import merge_flush_summaries as _merge_flushes
 
 
 class RowStream[RetT]:

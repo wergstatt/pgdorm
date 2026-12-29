@@ -17,6 +17,7 @@ from pgdorm.query._internal import (
     table_range_cols,
     target_table_of,
 )
+from pgdorm.runtime._primitives import _PAUSED, _STATE
 from pgdorm.runtime._sql_cov._recorder import (
     CoverageSchemaSpec,
     SqlCoverageRecorder,
@@ -26,9 +27,7 @@ from pgdorm.runtime._sql_cov._recorder import (
 )
 from pgdorm.runtime._sql_cov._report_model import SqlCallsite
 from pgdorm.runtime._sql_cov._sql_cov import (
-    _PAUSED,
     _SCOPED_RECORDERS,
-    _STATE,
     _PendingExtras,
     _PendingProbe,
 )

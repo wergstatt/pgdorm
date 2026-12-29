@@ -17,9 +17,6 @@ from typing import (
     get_origin,
 )
 
-from pydantic import AliasChoices, BaseModel
-from pydantic.fields import FieldInfo
-
 from pgdorm._compat import NamedTupleProto
 from pgdorm.enums import PgInfinity
 from pgdorm.model import ColBase, Interval, QueryBuildError, TableMeta, TypeTableMeta
@@ -81,7 +78,7 @@ def unwrap_optional_inner(ann: object) -> object | None:
     return None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class RowModelField:
     """Ordered field descriptor for a `@dataclass`, `NamedTuple`, or Pydantic `BaseModel`."""
 
@@ -114,7 +111,11 @@ def _safe_type_hints(cls: type[object]) -> dict[str, object]:
         return dict(getattr(cls, "__annotations__", {}))
 
 
-def _pydantic_field_candidates(py_name: str, info: FieldInfo) -> tuple[str, ...]:
+def _pydantic_field_candidates(py_name: str, info: object) -> tuple[str, ...]:
+    from pydantic import AliasChoices  # noqa: PLC0415
+    from pydantic.fields import FieldInfo  # noqa: PLC0415
+
+    assert isinstance(info, FieldInfo)
     out: list[str] = []
     va = info.validation_alias
     if isinstance(va, str) and va:
@@ -150,6 +151,8 @@ def extract_row_model_field_specs(cls: type[object]) -> tuple[RowModelField, ...
             for name in cls._fields
         )
     if is_pydantic_row_model(cls):
+        from pydantic import BaseModel  # noqa: PLC0415
+
         assert issubclass(cls, BaseModel)
         out: list[RowModelField] = []
         for name, info in cls.model_fields.items():
@@ -263,7 +266,7 @@ def resolve_field_post(
     return (enum_cls, type_dec, reject_none, reject_inf, interval_kind, label)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class FlatIntoTarget:
     """Internal hydration carrier attaching typed post-processing to a flat row model."""
 
@@ -271,7 +274,7 @@ class FlatIntoTarget:
     posts: tuple[tuple[str, FieldPostSpec | None], ...]
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class TuplePostTarget:
     """Internal hydration carrier attaching per-column post-processing to a tuple projection."""
 
@@ -326,7 +329,7 @@ def build_tuple_post_target(
     return TuplePostTarget(posts=tuple(posts))
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class NestedScalarSlot:
     """Single scalar column projection inside a nested `.into(...)` hydration tree."""
 
@@ -335,7 +338,7 @@ class NestedScalarSlot:
     post: FieldPostSpec | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class NestedIncludeSlot:
     """Collection include projection inside a nested `.into(...)` hydration tree."""
 
@@ -352,7 +355,7 @@ class NestedIncludeSlot:
     packed_record: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class NestedIntoPlan:
     """Recursive hydration plan for joined tables, nested DTOs, and `include()` collections."""
 
@@ -366,7 +369,7 @@ class NestedIntoPlan:
     field_order: tuple[str, ...] = ()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class NestedIntoTarget:
     """Hydration target wrapper carrying a typed `NestedIntoPlan`."""
 

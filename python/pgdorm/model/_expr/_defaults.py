@@ -85,7 +85,7 @@ def _validate_server_default_sql(sql: str) -> str:
     return sql.strip()
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class ServerDefault:
     """Explicit PostgreSQL column `DEFAULT` expression with optional client factory."""
 
@@ -206,7 +206,7 @@ def scalar_default_sql(val: object, pg_type: str) -> str | None:
     return _scalar_default_value(val, pg_type)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class _FieldFkView:
     """Read-only FK metadata view exposed as `_FieldSpec.fk` prior to table binding."""
 
@@ -217,7 +217,7 @@ class _FieldFkView:
     enforced: bool
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, match_args=False)
 class _FieldSpec:
     """Internal column specification returned by `pk()`, `col()`, `fk()`, `jsonb()`, etc."""
 

@@ -287,7 +287,7 @@ def _validate_whole_table_set_op(left: ReadQuery[object], right: ReadQuery[objec
         )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class SetOp(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Typed `UNION [ALL]` / `INTERSECT [ALL]` / `EXCEPT [ALL]` query combinator."""
 
@@ -386,7 +386,7 @@ def except_all[T](left: ReadQuery[T], right: ReadQuery[T]) -> SetOp[T]:
     return SetOp(op=SetOpKind.EXCEPT_ALL, left=left, right=right)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class WithQuery(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Read-only `WITH ... SELECT ...` query."""
 
@@ -407,7 +407,7 @@ class WithQuery(_SeqScanMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
         return retype_replace(self, into_target=wrap_flat_into_target(cls, col_map))
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class WriteWithQuery(_SeqScanMixin, Executable[_T_co], Generic[_T_co]):  # noqa: UP046
     """Data-modifying `WITH ... INSERT|UPDATE|DELETE|MERGE` or writable-CTE query."""
 

@@ -21,10 +21,6 @@ from pgdorm.query._compile._cov_meta import (
 )
 from pgdorm.query._compile._cov_meta import table_not_null_cols as table_not_null_cols
 from pgdorm.query._compile._cov_meta import table_range_cols as table_range_cols
-from pgdorm.query._compile._coverage_extract import (
-    attach_compiled_probe,
-    inspect_compiled_coverage,
-)
 from pgdorm.query._compile._coverage_types import BranchSpec as BranchSpec
 from pgdorm.query._compile._coverage_types import PreparedProbe as PreparedProbe
 from pgdorm.query._compile._ddl import CompiledDdl as CompiledDdl
@@ -72,5 +68,11 @@ from pgdorm.query._compile._writer import SqlWriter as SqlWriter
 from pgdorm.query._compile._writer import indent_sql as indent_sql
 
 register_policy_subquery_compiler(compile_policy_subquery)
-register_coverage_hooks(inspect_compiled_coverage, attach_compiled_probe)
 register_server_json_compiler(compile_server_json)
+
+
+def ensure_coverage_hooks_registered() -> None:
+    """Lazily register `@sql-cov` inspection & shadow-probe hooks on `CompiledQuery`."""
+    from pgdorm.query._compile import _coverage_extract as ce  # noqa: PLC0415
+
+    register_coverage_hooks(ce.inspect_compiled_coverage, ce.attach_compiled_probe)

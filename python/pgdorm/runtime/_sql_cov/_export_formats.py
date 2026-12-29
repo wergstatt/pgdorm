@@ -3,7 +3,6 @@
 import hashlib
 import json
 import time
-import xml.sax.saxutils as xml_escape
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,6 +15,18 @@ from pgdorm.runtime._sql_cov._report_model import (
     _normalize_path_posix,
     _resolve_base_dir,
 )
+
+_XML_ATTR_TABLE = str.maketrans(
+    {"&": "&amp;", "<": "&lt;", ">": "&gt;", "\n": "&#10;", "\r": "&#13;", "\t": "&#9;"}
+)
+
+
+def _quote_xml_attr(data: str) -> str:
+    """Escape and quote an XML attribute value identically to `xml.sax.saxutils.quoteattr`."""
+    esc = data.translate(_XML_ATTR_TABLE)
+    if '"' in esc:
+        return f'"{esc.replace('"', "&quot;")}"' if "'" in esc else f"'{esc}'"
+    return f'"{esc}"'
 
 
 def _branch_hit_count(q: SqlQueryCoverage, idx: int) -> int:
@@ -249,8 +260,8 @@ def _cobertura_class_xml(
         c_lc += lhit
         c_bc += bc
         c_bv += bv
-    esc_rel = xml_escape.quoteattr(rel)
-    esc_name = xml_escape.quoteattr(Path(rel).name)
+    esc_rel = _quote_xml_attr(rel)
+    esc_name = _quote_xml_attr(Path(rel).name)
     body = "\n".join(line_xmls)
     block = (
         f"        <class name={esc_name} filename={esc_rel} "
@@ -295,7 +306,7 @@ def render_cobertura(
         tot_lv += p_lv
         tot_bc += p_bc
         tot_bv += p_bv
-        esc_pkg = xml_escape.quoteattr(pkg_name)
+        esc_pkg = _quote_xml_attr(pkg_name)
         joined_cls = "\n".join(cls_blocks)
         pkg_blocks.append(
             f'    <package name={esc_pkg} line-rate="{_cobertura_rate(p_lc, p_lv)}" '

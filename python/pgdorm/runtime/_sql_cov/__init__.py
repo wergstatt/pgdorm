@@ -1,5 +1,8 @@
 """Internal SQL AST branch coverage subpackage (`pgdorm.runtime._sql_cov`)."""
 
+from pgdorm.query._internal import ensure_coverage_hooks_registered
+from pgdorm.runtime._primitives import _PAUSED as _PAUSED
+from pgdorm.runtime._primitives import _STATE as _STATE
 from pgdorm.runtime._sql_cov._probe_runner import _active_recorders as _active_recorders
 from pgdorm.runtime._sql_cov._probe_runner import _match_schema_targets as _match_schema_targets
 from pgdorm.runtime._sql_cov._probe_runner import finish_probe as finish_probe
@@ -13,9 +16,7 @@ from pgdorm.runtime._sql_cov._report_model import SqlCallsite as SqlCallsite
 from pgdorm.runtime._sql_cov._report_model import SqlCoverageDiff as SqlCoverageDiff
 from pgdorm.runtime._sql_cov._report_model import SqlQueryCoverage as SqlQueryCoverage
 from pgdorm.runtime._sql_cov._report_model import SqlReportTargets as SqlReportTargets
-from pgdorm.runtime._sql_cov._sql_cov import _PAUSED as _PAUSED
 from pgdorm.runtime._sql_cov._sql_cov import _SCOPED_RECORDERS as _SCOPED_RECORDERS
-from pgdorm.runtime._sql_cov._sql_cov import _STATE as _STATE
 from pgdorm.runtime._sql_cov._sql_cov import SqlCoverageConfig as SqlCoverageConfig
 from pgdorm.runtime._sql_cov._sql_cov import _PendingProbe as _PendingProbe
 from pgdorm.runtime._sql_cov._sql_cov import ensure_safe_functions as ensure_safe_functions
@@ -33,3 +34,5 @@ from pgdorm.runtime._sql_cov._sql_cov_schema import (
 from pgdorm.runtime._sql_cov._sql_cov_schema import (
     _record_policy_with_check as _record_policy_with_check,
 )
+
+ensure_coverage_hooks_registered()

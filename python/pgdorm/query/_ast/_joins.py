@@ -29,7 +29,7 @@ from pgdorm.query._ast._sources import (
 from pgdorm.query._clauses import JoinLintError
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class ResolvedJoinPair:
     """Single resolved FK join condition between an existing source and target table."""
 
@@ -43,7 +43,7 @@ class ResolvedJoinPair:
     fk_auto_index: bool = True
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class JoinSpec:
     """Standard `JOIN` / `LEFT JOIN` / `RIGHT JOIN` / `FULL JOIN` / `CROSS JOIN` AST node."""
 
@@ -54,7 +54,7 @@ class JoinSpec:
     resolved_pair: ResolvedJoinPair | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class LateralJoinSpec:
     """`LEFT|INNER|CROSS JOIN LATERAL (...) AS alias [ON ...]` AST node."""
 
@@ -63,7 +63,7 @@ class LateralJoinSpec:
     on_expr: ExprBase | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class SemiAntiJoinSpec:
     """`semi_join` / `anti_join` / `every_join` existential predicate AST node."""
 
@@ -76,7 +76,7 @@ class SemiAntiJoinSpec:
     resolved_pair: ResolvedJoinPair | None = None
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class AsofJoinSpec:
     """Temporal `asof_join` (`LEFT|INNER JOIN LATERAL (... ORDER BY ... LIMIT 1)`)."""
 
@@ -90,7 +90,7 @@ class AsofJoinSpec:
     kind: LateralJoinKind = LateralJoinKind.LEFT
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class KnnJoinSpec:
     """Nearest-neighbor two-way `UNION ALL` lateral join (`knn_join`)."""
 
@@ -104,7 +104,7 @@ class KnnJoinSpec:
     kind: LateralJoinKind = LateralJoinKind.LEFT
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class IncludeBuilder:
     """Composable 1:N or M:N child-collection tree passed to `Select.include(...)`."""
 
@@ -159,7 +159,7 @@ def include(
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class IncludeSpec:
     """1:N or M:N `Select.include(...)` child-collection AST node."""
 

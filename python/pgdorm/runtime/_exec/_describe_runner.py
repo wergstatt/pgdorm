@@ -1,6 +1,7 @@
 """Zero-execution PostgreSQL `Describe` and `verify_prepared()` pool runners."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from functools import lru_cache
 
 from pgdorm.model import Col, FrozenRegistry, Registry, Table, TypeTable
 from pgdorm.query import CompiledQuery, Executable, PreparedQuery, select
@@ -24,31 +25,36 @@ from pgdorm.runtime._primitives import (
 )
 
 
-class PgAttribute(Table, schema="pg_catalog", read_only=True):
-    attrelid: Col[int]
-    attnum: Col[int]
-    attnotnull: Col[bool]
+@lru_cache(maxsize=1)
+def _catalog_query_builders() -> tuple[
+    Callable[[list[int]], Executable[object]], Callable[[list[int]], Executable[object]]
+]:
+    class PgAttribute(Table, schema="pg_catalog", read_only=True):
+        attrelid: Col[int]
+        attnum: Col[int]
+        attnotnull: Col[bool]
 
+    class PgType(Table, schema="pg_catalog", read_only=True):
+        oid: Col[int]
+        typname: Col[str]
 
-class PgType(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int]
-    typname: Col[str]
+    def build_attr(oids: list[int]) -> Executable[object]:
+        q = select(PgAttribute).columns(
+            PgAttribute.attrelid, PgAttribute.attnum, PgAttribute.attnotnull
+        )
+        return q.where(PgAttribute.attrelid.in_any(oids), PgAttribute.attnum > 0).allow_seq_scan(
+            reason="pg_catalog describe nullability lookup"
+        )
 
+    def build_type(oids: list[int]) -> Executable[object]:
+        return (
+            select(PgType)
+            .columns(PgType.oid, PgType.typname)
+            .where(PgType.oid.in_any(oids))
+            .allow_seq_scan(reason="pg_catalog describe type name lookup")
+        )
 
-def _parse_attr_rows(rows: Sequence[object]) -> dict[tuple[int, int], bool]:
-    out: dict[tuple[int, int], bool] = {}
-    for row in rows:
-        assert isinstance(row, (tuple, list))
-        out[(int(row[0]), int(row[1]))] = bool(row[2])
-    return out
-
-
-def _parse_type_rows(rows: Sequence[object]) -> dict[int, str]:
-    out: dict[int, str] = {}
-    for row in rows:
-        assert isinstance(row, (tuple, list))
-        out[int(row[0])] = str(row[1])
-    return out
+    return build_attr, build_type
 
 
 async def _fetch_describe_enrichment(
@@ -61,31 +67,27 @@ async def _fetch_describe_enrichment(
         | {c[1] for o in outcomes for c in o.columns if c[1] > 0}
     )
     stmts: list[WireStmt] = []
-    attr_idx: int | None = None
-    type_idx: int | None = None
+    attr_idx = type_idx = -1
+    build_attr, build_type = _catalog_query_builders()
     if table_oids:
-        q_attr = (
-            select(PgAttribute)
-            .columns(PgAttribute.attrelid, PgAttribute.attnum, PgAttribute.attnotnull)
-            .where(PgAttribute.attrelid.in_any(table_oids), PgAttribute.attnum > 0)
-            .allow_seq_scan(reason="pg_catalog describe nullability lookup")
-        )
         attr_idx = len(stmts)
-        stmts.append(compiled_to_wire(compile_for_pool(q_attr, None), silent=True))
+        stmts.append(compiled_to_wire(compile_for_pool(build_attr(table_oids), None), silent=True))
     if type_oids:
-        q_type = (
-            select(PgType)
-            .columns(PgType.oid, PgType.typname)
-            .where(PgType.oid.in_any(type_oids))
-            .allow_seq_scan(reason="pg_catalog describe type name lookup")
-        )
         type_idx = len(stmts)
-        stmts.append(compiled_to_wire(compile_for_pool(q_type, None), silent=True))
+        stmts.append(compiled_to_wire(compile_for_pool(build_type(type_oids), None), silent=True))
     if not stmts:
         return {}, {}
     results = await conn.execute_batch(stmts)
-    notnull_map = _parse_attr_rows(results[attr_idx].rows) if attr_idx is not None else {}
-    type_map = _parse_type_rows(results[type_idx].rows) if type_idx is not None else {}
+    notnull_map: dict[tuple[int, int], bool] = {}
+    if attr_idx >= 0:
+        for row in results[attr_idx].rows:
+            assert isinstance(row, (tuple, list))
+            notnull_map[(int(row[0]), int(row[1]))] = bool(row[2])
+    type_map: dict[int, str] = {}
+    if type_idx >= 0:
+        for row in results[type_idx].rows:
+            assert isinstance(row, (tuple, list))
+            type_map[int(row[0])] = str(row[1])
     return notnull_map, type_map
 
 
@@ -122,10 +124,20 @@ def _build_query_description(
     )
 
 
+def _issue(
+    label: str, compiled: CompiledQuery, sqlstate: str | None, message: str
+) -> PreparedContractIssue:
+    return PreparedContractIssue(
+        label=label,
+        sql=compiled.sql,
+        sqlstate=sqlstate,
+        message=message,
+        shape_hash=compiled.shape_hash,
+    )
+
+
 def _describe_param_oids(compiled: CompiledQuery) -> tuple[int, ...]:
-    if not compiled.param_oids:
-        return ()
-    return tuple(max(0, oid) for oid in compiled.param_oids)
+    return tuple(max(0, oid) for oid in compiled.param_oids) if compiled.param_oids else ()
 
 
 async def run_describe_on_pool(
@@ -197,20 +209,18 @@ async def run_verify_prepared_on_pool(
     compiled_pairs = [(stmt, compile_for_pool(stmt, search_path)) for stmt in items]
     wire_specs = [(c.sql, _describe_param_oids(c)) for _, c in compiled_pairs]
     outcomes = await run_describe_raw_on_pool(engine, wire_specs)
-    issues: list[PreparedContractIssue] = []
-    for idx, ((stmt, compiled), outcome) in enumerate(
-        zip(compiled_pairs, outcomes, strict=True), start=1
-    ):
-        if outcome.error is not None:
-            issues.append(
-                PreparedContractIssue(
-                    label=_query_label(idx, stmt, compiled),
-                    sql=compiled.sql,
-                    sqlstate=outcome.error.sqlstate or None,
-                    message=outcome.error.message,
-                    shape_hash=compiled.shape_hash,
-                )
-            )
+    issues = [
+        _issue(
+            _query_label(idx, stmt, compiled),
+            compiled,
+            outcome.error.sqlstate or None,
+            outcome.error.message,
+        )
+        for idx, ((stmt, compiled), outcome) in enumerate(
+            zip(compiled_pairs, outcomes, strict=True), start=1
+        )
+        if outcome.error is not None
+    ]
     return PreparedVerifyReport(checked=len(compiled_pairs), issues=tuple(issues))
 
 
@@ -221,29 +231,13 @@ def _describe_outcome_issues(
     outcome: RawDescribeOutcome,
 ) -> list[PreparedContractIssue]:
     if outcome.error is not None:
-        return [
-            PreparedContractIssue(
-                label=label,
-                sql=compiled.sql,
-                sqlstate=outcome.error.sqlstate or None,
-                message=outcome.error.message,
-                shape_hash=compiled.shape_hash,
-            )
-        ]
+        return [_issue(label, compiled, outcome.error.sqlstate or None, outcome.error.message)]
     issues: list[PreparedContractIssue] = []
     for col_name, live_oid, *_ in outcome.columns:
         try:
             check_table_column_oid_drift(table, col_name, live_oid)
         except ValueError as exc:
-            issues.append(
-                PreparedContractIssue(
-                    label=label,
-                    sql=compiled.sql,
-                    sqlstate=None,
-                    message=str(exc),
-                    shape_hash=compiled.shape_hash,
-                )
-            )
+            issues.append(_issue(label, compiled, None, str(exc)))
     return issues
 
 

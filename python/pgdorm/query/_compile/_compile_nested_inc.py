@@ -25,7 +25,7 @@ from pgdorm.query._compile._sql_fmt import Sql, SqlJoin, format_cte_block, rende
 from pgdorm.query._compile._writer import SqlWriter, indent_sql
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class NestedIncludeEmitCtx:
     """Shared mutable accumulator for recursive multi-level include CTE lowering."""
 
@@ -37,7 +37,7 @@ class NestedIncludeEmitCtx:
     include_secrets: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class _RowsCtePlan:
     rows_cte: str
     agg_cte: str

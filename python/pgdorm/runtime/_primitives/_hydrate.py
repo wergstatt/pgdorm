@@ -3,17 +3,15 @@
 import dataclasses
 import ipaddress
 import json
+import sys
 import types
 from collections.abc import Callable, Mapping
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from functools import lru_cache
-from typing import TypeIs, cast
+from typing import Protocol, TypeIs, cast
 from uuid import UUID
-
-from pydantic import BaseModel, ConfigDict
-from pydantic_core import SchemaSerializer, core_schema
 
 from pgdorm.model import Box, ColBase, Point, Range, TableInfo, build_type_adapter
 from pgdorm.query._internal import (
@@ -40,9 +38,19 @@ _STR_JSON_TYPES = (
     Point,
     Box,
 )
-_ANY_JSON_SERIALIZER = SchemaSerializer(
-    core_schema.any_schema(), config=core_schema.CoreConfig(ser_json_timedelta="float")
-)
+
+
+class _JsonSerializerProto(Protocol):
+    def to_json(self, value: object, *, fallback: Callable[[object], object]) -> bytes: ...
+
+
+@lru_cache(maxsize=1)
+def _any_json_serializer() -> _JsonSerializerProto:
+    from pydantic_core import SchemaSerializer, core_schema  # noqa: PLC0415
+
+    return SchemaSerializer(
+        core_schema.any_schema(), config=core_schema.CoreConfig(ser_json_timedelta="float")
+    )
 
 
 @lru_cache(maxsize=512)
@@ -101,8 +109,11 @@ def _structured_to_json(obj: object) -> object | None:
         return _format_range_json(obj)
     if getters := _table_json_getters(type(obj)):
         return _table_to_json_dict(obj, getters)
-    if isinstance(obj, BaseModel):
-        return obj.model_dump(mode="json")
+    if "pydantic" in sys.modules:
+        from pydantic import BaseModel  # noqa: PLC0415
+
+        if isinstance(obj, BaseModel):
+            return obj.model_dump(mode="json")
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)}
     return None
@@ -152,7 +163,7 @@ def _get_dto_json_serializer(model_cls: type[object], *, single: bool) -> Callab
         dump = build_type_adapter(schema).dump_json
         return lambda obj: dump(obj, fallback=_json_encode_default)
     ser_list = build_type_adapter(
-        types.GenericAlias(list, (model_cls,)), config=ConfigDict(ser_json_timedelta="float")
+        types.GenericAlias(list, (model_cls,)), config={"ser_json_timedelta": "float"}
     ).dump_json
     if not single:
         return lambda obj: ser_list(obj, fallback=_json_encode_default)
@@ -197,7 +208,7 @@ def _decoded_table_rows_to_dicts(
 
 def _encode_payload(payload: object, *, has_bytea: bool = False) -> bytes:
     if not has_bytea:
-        return _ANY_JSON_SERIALIZER.to_json(payload, fallback=_json_encode_default)
+        return _any_json_serializer().to_json(payload, fallback=_json_encode_default)
     return json.dumps(
         payload, default=_json_encode_default, ensure_ascii=False, separators=(",", ":")
     ).encode("utf-8")
@@ -214,9 +225,7 @@ def _cached_table_row_factory_builder(target: type[object]) -> RowFactoryBuilder
 
 def table_row_factory_for_target(target: object) -> RowFactoryBuilder | None:
     """Return a `psycopg` RowFactory builder for `Table`, STI, and `TypeTable` targets."""
-    if _is_table_cls(target):
-        return _cached_table_row_factory_builder(target)
-    return None
+    return _cached_table_row_factory_builder(target) if _is_table_cls(target) else None
 
 
 def hydrate_decoded_rows(
@@ -228,13 +237,9 @@ def hydrate_decoded_rows(
     """Hydrate psycopg-decoded tuple rows into Table, STI, DTO, NamedTuple, or tuple targets."""
     if not rows:
         return []
-    if target is None:
-        return list(rows)
     if isinstance(target, (FlatIntoTarget, TuplePostTarget, NestedIntoTarget, type)):
         return hydrate(target, rows, columns)
-    if callable(target):
-        return [target(r) for r in rows]
-    return list(rows)
+    return [target(r) for r in rows] if callable(target) else list(rows)
 
 
 def hydrate_rows(

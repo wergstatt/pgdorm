@@ -22,6 +22,7 @@ from pgdorm.query._internal import (
     extract_unprobeable_ack_reason,
     registered_prepared_queries,
 )
+from pgdorm.runtime._primitives import _PAUSED, _STATE
 from pgdorm.runtime._sql_cov._report_model import (
     SqlBranch,
     SqlCallsite,
@@ -31,9 +32,7 @@ from pgdorm.runtime._sql_cov._report_model import (
     _normalize_path_posix,
 )
 from pgdorm.runtime._sql_cov._sql_cov import (
-    _PAUSED,
     _SCOPED_RECORDERS,
-    _STATE,
     CoverageSchemaSpec,
     SqlCoverageConfig,
     _fold_rollup_hits,

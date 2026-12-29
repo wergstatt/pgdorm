@@ -7,8 +7,6 @@ from pgdorm.query import CompiledQuery
 from pgdorm.query._internal import PreparedProbe
 from pgdorm.runtime._exec._compile_wire import cleanup_conn_batch, compiled_to_wire
 from pgdorm.runtime._primitives import (
-    BatchFlushSummary,
-    ExecutedStmtInfo,
     PgConnection,
     PoolEngine,
     WireStmt,
@@ -16,6 +14,7 @@ from pgdorm.runtime._primitives import (
     resolve_param_oids,
     sqlstate_of,
 )
+from pgdorm.runtime._primitives import merge_flush_summaries as merge_probe_flushes
 from pgdorm.runtime._sql_cov import (
     SqlBranch,
     SqlCallsite,
@@ -34,6 +33,7 @@ from pgdorm.runtime._sql_cov import (
 type _RollupCallback = Callable[[type[object], str, tuple[SqlBranch, ...], list[bool]], None]
 
 
+_ = merge_probe_flushes
 _PG_PROC_SQL = (
     "SELECT n.nspname, p.proname, p.provolatile::text, p.proretset, p.prokind::text "
     "FROM pg_catalog.pg_proc p "
@@ -66,40 +66,6 @@ def decode_probe_hits(res: WireStmtResult) -> list[bool]:
     if len(row) == 1 and isinstance(row[0], (list, tuple)):
         return [bool(v) for v in row[0]]
     return [bool(v) for v in row]
-
-
-def merge_probe_flushes(
-    flushes: list[BatchFlushSummary],
-    *,
-    err_sqlstate: str | None = None,
-    err_message: str | None = None,
-) -> BatchFlushSummary | None:
-    if not flushes and err_sqlstate is None:
-        return None
-    stmts: list[ExecutedStmtInfo] = []
-    wall = 0
-    for f in flushes:
-        stmts.extend(f.statements)
-        wall += f.wall_us
-    if not stmts and err_sqlstate is None:
-        return None
-    if err_sqlstate is not None:
-        stmts = [
-            ExecutedStmtInfo(
-                sql=s.sql,
-                op_tag=s.op_tag,
-                shape_hash=s.shape_hash,
-                prepared_hit=s.prepared_hit,
-            )
-            for s in stmts
-        ]
-    return BatchFlushSummary(
-        sync_count=1,
-        wall_us=max(1, wall),
-        statements=tuple(stmts),
-        error_sqlstate=err_sqlstate,
-        error_message=err_message,
-    )
 
 
 class _ConnSilentExecutor:

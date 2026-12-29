@@ -90,7 +90,7 @@ from pgdorm.query._clauses import (
 )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class SeekSpec:
     """Keyset cursor predicate attached by `.seek_after(...)` / `.seek_before(...)`."""
 
@@ -98,7 +98,7 @@ class SeekSpec:
     before: bool = False
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co]):  # noqa: UP046
     """Immutable typed PostgreSQL `SELECT` query AST."""
 
@@ -547,7 +547,7 @@ class Select(_SeqScanMixin, _SelectJoinsMixin, ReadQuery[_T_co], Generic[_T_co])
         return self._set_op(SetOpKind.EXCEPT_ALL, other)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class FuncSelect(Select[_T_co], Generic[_T_co]):  # noqa: UP046
     """`SELECT` rooted at a set-returning function (`select_from_func(...)`) with `.col()`."""
 

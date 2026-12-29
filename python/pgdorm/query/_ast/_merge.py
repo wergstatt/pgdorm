@@ -46,7 +46,7 @@ from pgdorm.query._ast._sources import (
 from pgdorm.query._clauses import UnsafeDmlError, validate_reason
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class MergeWhenClause:
     """Single `WHEN [NOT] MATCHED [BY SOURCE] [AND cond] THEN ...` arm of a `MERGE`."""
 
@@ -333,7 +333,7 @@ def resolve_merge_on_pairs(
     return tuple(_resolve_one_merge_key(table, source, src_cte, k) for k in keys)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
 class Merge[T, S](_ReturningMixin, Executable[T]):
     """Immutable `MERGE INTO target USING source ON ... WHEN ... [RETURNING ...]` AST."""
 

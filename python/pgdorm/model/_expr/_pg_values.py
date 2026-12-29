@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import re
+import sys
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -19,10 +20,8 @@ from ipaddress import (
 from typing import get_args
 from uuid import UUID
 
-from pydantic import BaseModel, GetCoreSchemaHandler
-from pydantic_core import core_schema as cs
-
 from pgdorm.model._expr._errors import SchemaLintError
+from pgdorm.model._expr._geom import _SchemaHandlerProto
 
 SYSTEM_XID_COLS: tuple[str, str] = ("xmin", "xmax")
 
@@ -317,8 +316,12 @@ class Range[T]:
 
     @classmethod
     def __get_pydantic_core_schema__(
-        cls, source_type: object, handler: GetCoreSchemaHandler
-    ) -> cs.CoreSchema:
+        cls, source_type: object, handler: _SchemaHandlerProto
+    ) -> object:
+        from pydantic import GetCoreSchemaHandler  # noqa: PLC0415
+        from pydantic_core import core_schema as cs  # noqa: PLC0415
+
+        assert isinstance(handler, GetCoreSchemaHandler)
         args = get_args(source_type)
         elem_schema = handler.generate_schema(args[0]) if args else cs.any_schema()
         td_schema = cs.typed_dict_schema(
@@ -384,8 +387,11 @@ def _json_default(obj: object) -> object:
         return obj.isoformat()
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: getattr(obj, f.name) for f in dataclasses.fields(obj)}
-    if isinstance(obj, BaseModel):
-        return obj.model_dump(mode="json")
+    if "pydantic" in sys.modules:
+        from pydantic import BaseModel  # noqa: PLC0415
+
+        if isinstance(obj, BaseModel):
+            return obj.model_dump(mode="json")
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 

@@ -17,22 +17,13 @@ from pgdorm.runtime._exec._exec_helpers import (
     expand_pipeline_ops,
     wrap_tx_timeout_batch,
 )
-from pgdorm.runtime._exec._probe_pipeline import (
-    run_probed_pipeline_ops,
-    run_stream_probe_before_portal,
-)
-from pgdorm.runtime._exec._probe_wire import (
-    is_sql_cov_active,
-    run_probed_in_tx,
-    run_probed_on_conn,
-    run_probed_silent,
-)
 from pgdorm.runtime._primitives import (
     BatchFlushSummary,
     PgConnection,
     PoolEngine,
     WireStmt,
     WireStmtResult,
+    is_sql_cov_active,
     table_row_factory_for_target,
     translate_wire_error,
 )
@@ -267,6 +258,8 @@ class _ProbedRunner:
         _ = envelope
 
         async def _run_probed(conn: PgConnection) -> WireStmtResult:
+            from pgdorm.runtime._exec._probe_wire import run_probed_on_conn  # noqa: PLC0415
+
             return await run_probed_on_conn(
                 conn,
                 engine,
@@ -289,6 +282,8 @@ class _ProbedRunner:
     ) -> Awaitable[WireStmtResult]:
         if engine is None:
             return _DIRECT_RUNNER.run_silent(conn, engine, stmt, compiled)
+        from pgdorm.runtime._exec._probe_wire import run_probed_silent  # noqa: PLC0415
+
         return run_probed_silent(conn, engine, stmt, compiled)
 
     def run_in_tx(
@@ -303,6 +298,8 @@ class _ProbedRunner:
         local_settings: Sequence[tuple[str, str]] = (),
         client_json: bool = False,
     ) -> Awaitable[WireStmtResult]:
+        from pgdorm.runtime._exec._probe_wire import run_probed_in_tx  # noqa: PLC0415
+
         return run_probed_in_tx(
             conn,
             engine,
@@ -324,6 +321,8 @@ class _ProbedRunner:
         commit: bool = False,
         local_settings: Sequence[tuple[str, str]] = (),
     ) -> Awaitable[list[WireStmtResult]]:
+        from pgdorm.runtime._exec._probe_pipeline import run_probed_pipeline_ops  # noqa: PLC0415
+
         return run_probed_pipeline_ops(
             conn,
             engine,
@@ -344,6 +343,8 @@ class _ProbedRunner:
         standalone_temps: set[str] | None = None,
     ) -> Awaitable[list[WireStmtResult]]:
         async def _exec(conn: PgConnection) -> list[WireStmtResult]:
+            from pgdorm.runtime._exec._probe_pipeline import run_probed_pipeline_ops  # noqa: PLC0415
+
             op_res = await run_probed_pipeline_ops(
                 conn,
                 engine,
@@ -371,12 +372,14 @@ class _ProbedRunner:
         local_settings: Sequence[tuple[str, str]] = (),
         prefix: list[WireStmt] | None = None,
     ) -> tuple[list[WireStmt], list[BatchFlushSummary]]:
+        from pgdorm.runtime._exec import _probe_pipeline  # noqa: PLC0415
+
         pre_flushes: list[BatchFlushSummary] = []
         eff_prefix = list(prefix) if prefix else []
         if in_tx and eff_prefix:
             await conn.execute_batch(eff_prefix, on_flush=pre_flushes.append)
             eff_prefix = []
-        await run_stream_probe_before_portal(
+        await _probe_pipeline.run_stream_probe_before_portal(
             conn,
             engine,
             stmt,

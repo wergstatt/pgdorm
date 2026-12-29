@@ -100,6 +100,7 @@ from pgdorm.model._expr._fts_builders import tsvector_concat as tsvector_concat
 from pgdorm.model._expr._fts_builders import websearch_to_tsquery as websearch_to_tsquery
 from pgdorm.model._expr._geom import Box as Box
 from pgdorm.model._expr._geom import Point as Point
+from pgdorm.model._expr._geom import _SchemaHandlerProto as _SchemaHandlerProto
 from pgdorm.model._expr._geom import parse_pg_box as parse_pg_box
 from pgdorm.model._expr._geom import parse_pg_point as parse_pg_point
 from pgdorm.model._expr._guc import Setting as Setting

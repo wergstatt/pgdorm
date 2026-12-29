@@ -2,11 +2,10 @@
 
 import dataclasses
 import operator
+import sys
 import types
 from collections.abc import Callable, Mapping
 from typing import Annotated, Protocol, Union, get_args, get_origin, is_typeddict, runtime_checkable
-
-from pydantic import BaseModel, ConfigDict, RootModel, TypeAdapter
 
 from pgdorm._compat import frozendict
 from pgdorm.model._expr import (
@@ -67,9 +66,14 @@ def _is_valid_jsonb_arm(arm: object) -> bool:
         return False
     if not isinstance(arm, type):
         return False
-    if arm is BaseModel or issubclass(arm, RootModel):
-        return False
-    return dataclasses.is_dataclass(arm) or is_typeddict(arm) or issubclass(arm, BaseModel)
+    if "pydantic" in sys.modules or hasattr(arm, "__pydantic_fields__"):
+        from pydantic import BaseModel, RootModel  # noqa: PLC0415
+
+        if arm is BaseModel:
+            return False
+        if issubclass(arm, BaseModel):
+            return not issubclass(arm, RootModel)
+    return dataclasses.is_dataclass(arm) or is_typeddict(arm)
 
 
 @runtime_checkable
@@ -94,14 +98,42 @@ def _strip_none_from_target(raw: object) -> object:
     return raw
 
 
+class _SchemaValidatorProto(Protocol):
+    def validate_python(
+        self,
+        input: object,  # noqa: A002 — matches pydantic_core.SchemaValidator signature
+        /,
+        *,
+        by_alias: bool | None = None,
+        by_name: bool | None = None,
+    ) -> object: ...
+
+
+class _TypeAdapterProto(Protocol):
+    @property
+    def validator(self) -> _SchemaValidatorProto: ...
+    def validate_python(self, value: object, /) -> object: ...
+    def validate_json(self, value: str | bytes | bytearray, /) -> object: ...
+    def dump_json(
+        self,
+        value: object,
+        /,
+        *,
+        fallback: Callable[[object], object] | None = None,
+    ) -> bytes: ...
+
+
 def build_type_adapter(
     target_type: object,
     *,
-    config: ConfigDict | None = None,
-) -> TypeAdapter[object]:
+    config: Mapping[str, object] | None = None,
+) -> _TypeAdapterProto:
     """Construct a `pydantic.TypeAdapter` from a runtime Python type annotation."""
+    from pydantic import ConfigDict, TypeAdapter  # noqa: PLC0415
+
+    eff_cfg = ConfigDict(**config) if config is not None else None
     # typing-boundary: dynamic runtime type form passed to pydantic.TypeAdapter
-    return TypeAdapter(target_type, config=config)  # ty: ignore[invalid-type-form]
+    return TypeAdapter(target_type, config=eff_cfg)  # ty: ignore[invalid-type-form]
 
 
 class _PydanticJsonbAdapter(TypeDecorator[object, object]):
@@ -111,7 +143,7 @@ class _PydanticJsonbAdapter(TypeDecorator[object, object]):
 
     def __init__(self, target_type: object) -> None:
         self._target = target_type
-        self._adapter: TypeAdapter[object] = build_type_adapter(target_type)
+        self._adapter: _TypeAdapterProto = build_type_adapter(target_type)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, _PydanticJsonbAdapter) and self._target == other._target

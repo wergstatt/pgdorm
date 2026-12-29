@@ -5,10 +5,12 @@ import re
 from collections.abc import Sequence
 from typing import Protocol
 
-from pydantic import GetCoreSchemaHandler
-from pydantic_core import core_schema as cs
-
 from pgdorm.model._expr._setting import TypeDecorator
+
+
+class _SchemaHandlerProto(Protocol):
+    def generate_schema(self, source_type: object) -> object: ...
+
 
 _FLOAT_PAT = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 _POINT_RE = re.compile(rf"^\s*\(\s*({_FLOAT_PAT})\s*,\s*({_FLOAT_PAT})\s*\)\s*$")
@@ -56,9 +58,9 @@ class Point:
         return f"({self.x!r},{self.y!r})"
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, _source: object, _handler: GetCoreSchemaHandler
-    ) -> cs.CoreSchema:
+    def __get_pydantic_core_schema__(cls, _source: object, _handler: _SchemaHandlerProto) -> object:
+        from pydantic_core import core_schema as cs  # noqa: PLC0415
+
         td = cs.typed_dict_schema(
             {
                 "x": cs.typed_dict_field(cs.float_schema(), required=True),
@@ -118,9 +120,11 @@ class Box:
         return f"({self.high},{self.low})"
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, _source: object, handler: GetCoreSchemaHandler
-    ) -> cs.CoreSchema:
+    def __get_pydantic_core_schema__(cls, _source: object, handler: _SchemaHandlerProto) -> object:
+        from pydantic import GetCoreSchemaHandler  # noqa: PLC0415
+        from pydantic_core import core_schema as cs  # noqa: PLC0415
+
+        assert isinstance(handler, GetCoreSchemaHandler)
         pt_schema = handler.generate_schema(Point)
         td = cs.typed_dict_schema(
             {
