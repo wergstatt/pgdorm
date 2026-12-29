@@ -265,28 +265,23 @@ def test_prepared_dml_jsonb_and_geom_binders() -> None:
     assert "Ada" in ins_fn_params
     assert "fn@herd.org" in ins_fn_params
 
-    # JSONB: equality, json_contains (typed vs untyped), json_get (key NOT validated as BaseModel!)
+    # JSONB: whole-document equality, inequality, and IS DISTINCT FROM binders
     prefs = ProfilePrefs(theme="dark", tags=["vip"])
     audit = AuditTag(source="cli", score=3)
     pq_jsonb_sel = pgd.prepare(
         pgd.select(MemberProfile).where(
             (MemberProfile.prefs == pgd.param("p", ProfilePrefs))
-            & (MemberProfile.prefs.json_text(pgd.param("k", str)) == "dark")
-            & MemberProfile.prefs.json_contains(pgd.param("p_sub", ProfilePrefs))
-            & MemberProfile.prefs.json_contains(pgt.UntypedParamRef(name="raw"))
+            & MemberProfile.prefs.is_not_distinct_from(pgd.param("p_eq", ProfilePrefs))
+            & (MemberProfile.audit == pgd.param("a", AuditTag))
         )
     )
-    bound_jsonb = pq_jsonb_sel.bind(
-        p=prefs, k="theme", p_sub=prefs, raw={"theme": "dark"}
-    )._compile_bound(search_path=None)
+    bound_jsonb = pq_jsonb_sel.bind(p=prefs, p_eq=prefs, a=audit)._compile_bound(search_path=None)
     prefs_bytes = b'{"theme":"dark","alerts":true,"tags":["vip"]}'
     audit_bytes = b'{"source":"cli","score":3}'
     assert bound_jsonb.params == (
         prefs_bytes,
-        "theme",
-        "dark",
         prefs_bytes,
-        {"theme": "dark"},
+        audit_bytes,
     )
 
     pq_jsonb_ins = pgd.prepare(

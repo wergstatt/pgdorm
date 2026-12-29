@@ -289,15 +289,11 @@ def check_positive_type_reveals(
     )
     assert_type(q_cte_multi, pgt.Select[Guest])
 
-    # FTS, whole-row, json_object
+    # FTS
     vec = pgd.fn.to_tsvector(Guest.first_name, config="english")
     q_ts = pgd.fn.websearch_to_tsquery("kofi", config="english")
     assert_type(vec.ts_match(q_ts), pgd.Expr[bool])
     assert_type(pgd.fn.ts_rank(vec, q_ts), pgd.Expr[float])
-    assert_type(pgd.fn.row_to_json(Guest), pgd.Expr[pgt.JsonObject])
-    assert_type(
-        pgd.fn.json_object(id=Guest.guest_id, name=Guest.first_name), pgd.Expr[pgt.JsonObject]
-    )
 
     # Multi-table DML, writable CTEs, lateral, combinators, funcs, and operators
     w_cte = pgd.cte("del_g", pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id))

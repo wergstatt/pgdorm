@@ -108,13 +108,6 @@ Target class accepted by `.into(...)` hydration helpers (slot-backed `Table`, Py
 
 Re-export of `pgdorm.types.Interval` for exact PostgreSQL `interval` (`months`, `days`, `microseconds`) annotations.
 
-### `JsonScalar` {#JsonScalar}
-
-<!-- dorm:sig pgdorm.typing:JsonScalar -->
-<!-- /dorm:sig -->
-
-JSON scalar leaf type used in `JsonValue` and `JsonObject`.
-
 ### `NamedExpr` {#NamedExpr}
 
 <!-- dorm:sig pgdorm.typing:NamedExpr -->

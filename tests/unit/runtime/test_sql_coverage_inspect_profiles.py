@@ -76,8 +76,10 @@ def test_range_cols_srf_and_session_mutators_inspection() -> None:
         ),
         (pgd.select(Guest).columns(pgd.fn.coalesce(srf, pgd.lit(0))), "generate_series"),
         (
-            pgd.select(Guest).where(pgd.func("jsonb_object_keys", pgd.fn.to_jsonb(Guest)) == "x"),
-            "jsonb_object_keys",
+            pgd.select(Guest).where(
+                pgd.func("regexp_split_to_table", Guest.first_name, " ") == "x"
+            ),
+            "regexp_split_to_table",
         ),
     ):
         assert inspect_coverage(stmt).unprobeable_reason == f"set_returning_expr:{expected_fn}"

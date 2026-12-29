@@ -20,4 +20,5 @@ async def fetch_active(pool: pg.Pool, table: type[pg.Table]) -> list[object]:
 ## What `pgdorm` Intentionally Does Not Do
 
 - No raw SQL string execution (`pg.raw` is intentionally absent); use typed builders and `pg.func`.
+- No SQL JSON operators (`->`, `->>`, `@>`, `?`) or built-in JSON SQL functions: filter on real relational columns (promoting fields out of `pg.jsonb()` models) or load the typed document and filter in Python.
 - Joins on unindexed foreign keys fail at query-build time unless explicitly opted out with `.allow_seq_scan(reason=...)`.

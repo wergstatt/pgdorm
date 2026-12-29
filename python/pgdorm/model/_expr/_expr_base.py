@@ -33,8 +33,6 @@ type _Dt = datetime | _V[datetime]
 type _Date = date | _V[date]
 type _StrArg = str | _V[str] | _V[str | None] | UntypedParamRef
 type _InetArg = _pm.InetScalar | _V[_pm.InetScalar] | _V[_pm.InetScalar | None] | UntypedParamRef
-type _JsonArg = _pm.JsonBInput | _V[_pm.JsonBInput] | UntypedParamRef
-type _JsonKey = str | int | _V[str] | _V[int] | UntypedParamRef
 type _StrSeq = Sequence[str] | _V[list[str]] | _P[Sequence[str]] | UntypedParamRef
 type _FDivRhs = _IntOpt | Decimal | _V[Decimal] | _V[Decimal | None]
 type _FDivN[N] = N | _V[N] | _V[N | None]
@@ -160,8 +158,6 @@ __all__ = [
     "_InetArg",
     "_Int",
     "_IntOpt",
-    "_JsonArg",
-    "_JsonKey",
     "_NodeBinders",
     "_NodeTyBinders",
     "_NumAny",

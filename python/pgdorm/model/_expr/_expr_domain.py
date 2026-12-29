@@ -1,4 +1,4 @@
-"""Pure AST node builders for domain SQL operators (LIKE, regex, JSONB, FTS, ltree, inet, op)."""
+"""Pure AST node builders for domain SQL operators (LIKE, regex, FTS, ltree, inet, op)."""
 
 from collections.abc import Sequence
 from string.templatelib import Template
@@ -24,6 +24,7 @@ from pgdorm.model._expr._ast import (
     UnaryOpNode,
     WindowNode,
 )
+from pgdorm.model._expr._builtins import FORBIDDEN_JSON_OPERATORS, JSON_SQL_ALTERNATIVE_HINT
 from pgdorm.model._expr._errors import QueryBuildError, SchemaLintError
 from pgdorm.model._expr._expr_base import ExprBase, coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import (
@@ -34,8 +35,6 @@ from pgdorm.model._expr._expr_ops import (
     build_contains_node,
     build_floordiv_node,
     build_in_any_node,
-    build_json_key_node,
-    build_json_keys_node,
     build_like_template_node,
     build_mod_node,
     build_tuple_compare,
@@ -50,7 +49,8 @@ from pgdorm.model._expr._expr_ops import (
 )
 from pgdorm.model._expr._idents import validate_collation
 from pgdorm.model._expr._pg_markers import InfixOp
-from pgdorm.model._expr._setting import OrderSpec, ParamRef, SlotBinder, WindowFrame
+from pgdorm.model._expr._pg_values import is_forbidden_json_pg_type
+from pgdorm.model._expr._setting import OrderSpec, SlotBinder, WindowFrame
 
 _INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
 type _Binders = tuple[tuple[str, SlotBinder], ...]
@@ -75,7 +75,19 @@ def cmp(expr: _ExprLike, op: str, other: object) -> _NodeBinders:
     return CompareNode(op=op, left=lhs, right=rhs), extra
 
 
+def _reject_json_binop(expr: _ExprLike, other: object, *, ctx: str) -> None:
+    lhs_ty = expr._pg_type
+    rhs_ty = other._pg_type if isinstance(other, ExprBase) else None
+    if (lhs_ty is not None and is_forbidden_json_pg_type(lhs_ty)) or (
+        rhs_ty is not None and is_forbidden_json_pg_type(rhs_ty)
+    ):
+        raise QueryBuildError(
+            f"{ctx} is forbidden on JSON/JSONB columns. {JSON_SQL_ALTERNATIVE_HINT}"
+        )
+
+
 def arith(expr: _ExprLike, op: str, other: object, *, reverse: bool = False) -> _NodeTyBinders:
+    _reject_json_binop(expr, other, ctx=f"Operator {op!r}")
     lhs, lty = expr._as_expr_node(), expr._pg_type
     rnode, rty, extra = coerce_arith_rhs(lty, other)
     left_n, right_n = (rnode, lhs) if reverse else (lhs, rnode)
@@ -185,6 +197,7 @@ def like_tmpl(expr: _ExprLike, template: Template, *, ilike: bool) -> ExprNode:
 
 def typed_bin(expr: _ExprLike, op: str, other: object, expected: str | None) -> _NodeBinders:
     reject_setting(other)
+    _reject_json_binop(expr, other, ctx=f"Operator {op!r}")
     rnode, extra = to_expr_node(other, expected_pg_type=expected)
     return BinaryOpNode(op=op, left=expr._as_expr_node(), right=rnode), extra
 
@@ -244,27 +257,16 @@ def arr_getitem(expr: _ExprLike, key: object) -> _NodeTyBinders:
     return arr_get(expr, key)
 
 
-def json_key(expr: _ExprLike, op: str, key: object) -> _NodeBinders:
-    return build_json_key_node(expr._as_expr_node(), op, key)
-
-
-def json_keys(expr: _ExprLike, op: str, keys: object) -> _NodeBinders:
-    return build_json_keys_node(expr._as_expr_node(), op, keys)
-
-
-def json_has_key(expr: _ExprLike, key: object) -> _NodeBinders:
-    reject_setting(key)
-    if not isinstance(key, (str, ParamRef, ExprBase)):
-        raise TypeError(f"json_has_key() expects a str key, got {type(key).__name__}")
-    rnode, extra = to_expr_node(key, expected_pg_type="text")
-    return BinaryOpNode(op="?", left=expr._as_expr_node(), right=rnode), extra
-
-
 def infix_op[R](expr: _ExprLike, operator: InfixOp[R], other: object) -> _NodeTyBinders:
     if not isinstance(operator, InfixOp):
         raise TypeError(
             f".op() requires a typed pg.InfixOp instance, got {type(operator).__name__}"
         )
+    if operator.symbol in FORBIDDEN_JSON_OPERATORS:
+        raise QueryBuildError(
+            f"JSON operator {operator.symbol!r} is forbidden in .op(). {JSON_SQL_ALTERNATIVE_HINT}"
+        )
+    _reject_json_binop(expr, other, ctx=f"Operator {operator.symbol!r} via .op()")
     rnode, extra = to_expr_node(other, expected_pg_type=expr._pg_type)
     ret_pg = "bool" if operator.returns is bool else "float8" if operator.returns is float else None
     return BinaryOpNode(op=operator.symbol, left=expr._as_expr_node(), right=rnode), ret_pg, extra
@@ -425,9 +427,6 @@ __all__ = [
     "in_any",
     "infix_op",
     "is_distinct",
-    "json_has_key",
-    "json_key",
-    "json_keys",
     "like",
     "like_tmpl",
     "mod",

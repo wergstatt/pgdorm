@@ -91,11 +91,11 @@ async def test_live_prepared_jsonb_insert_select_and_update(pg_db: TestDB) -> No
     pq_sel = pgd.prepare(
         pgd.select(MemberProfile).where(
             (MemberProfile.prefs == pgd.param("p", ProfilePrefs))
-            & (MemberProfile.prefs.json_text(pgd.param("k", str)) == "dark")
-            & MemberProfile.prefs.json_contains(pgd.param("p_sub", ProfilePrefs))
+            & MemberProfile.prefs.is_not_distinct_from(pgd.param("p_eq", ProfilePrefs))
+            & (MemberProfile.audit == pgd.param("a", AuditTag))
         )
     )
-    found = await pg_db.one(pq_sel.bind(p=initial_prefs, k="theme", p_sub=initial_prefs))
+    found = await pg_db.one(pq_sel.bind(p=initial_prefs, p_eq=initial_prefs, a=initial_audit))
     assert found.member_profile_id == row.member_profile_id
 
     pq_upd = pgd.prepare(

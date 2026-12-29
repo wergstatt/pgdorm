@@ -381,12 +381,6 @@ class AtTimeZoneNode(ExprNode):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class TableRowNode(ExprNode):
-    table: str
-    schema: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class ExcludedNode(ExprNode):
     name: str
     pg_type: str | None = None
@@ -476,7 +470,6 @@ __all__ = [
     "SubqueryNode",
     "SubscriptNode",
     "SupportsExprNode",
-    "TableRowNode",
     "TupleNode",
     "UnaryOpNode",
     "WindowNode",

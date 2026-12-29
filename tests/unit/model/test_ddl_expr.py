@@ -264,7 +264,6 @@ def test_expr_node_polymorphism_children_map_children_and_pg_type_exhaustive() -
         ast_m.TupleNode: (ast_m.TupleNode(items=(col, lit_n)), (col, lit_n), None),
         ast_m.CollateNode: (ast_m.CollateNode(expr=col, collation="C"), (col,), None),
         ast_m.AtTimeZoneNode: (ast_m.AtTimeZoneNode(expr=col, tz=esc), (col, esc), None),
-        ast_m.TableRowNode: (ast_m.TableRowNode(table="t"), (), None),
         ast_m.ExcludedNode: (ast_m.ExcludedNode(name="a", pg_type="int4"), (), "int4"),
         ast_m.OldNewNode: (ast_m.OldNewNode(qualifier="NEW", name="a", pg_type="text"), (), "text"),
         ast_m.CurrvalNode: (ast_m.CurrvalNode(schema=None, table="t", column="id"), (), None),
@@ -360,8 +359,6 @@ def test_table_constraint_dispatch_tables_and_singledispatch_mro() -> None:
 
 @pytest.mark.unit
 def test_ddl_and_dml_same_precedence_parentheses_and_at_time_zone() -> None:
-    from tests.test_support.model_fixtures import MemberProfile
-
     # 1. Regex with concatenated RHS (`s ~ (a || b)`) in both DDL and DML
     rx = Guest.email.regex(Guest.first_name.concat(Guest.last_name))
     assert to_ddl_sql(rx.node) == "email ~ (first_name || last_name)"
@@ -385,10 +382,10 @@ def test_ddl_and_dml_same_precedence_parentheses_and_at_time_zone() -> None:
         "(created_at AT TIME ZONE (first_name || last_name)) AT TIME ZONE 'UTC'"
     )
 
-    # 4. JSON `->>` on RHS of `||` (`prefix || (prefs ->> 'a')`)
-    j_expr = pgd.lit("pfx:").concat(MemberProfile.prefs.json_text("theme")) != "x"
-    assert to_ddl_sql(j_expr.node) == "'pfx:' || (prefs ->> 'theme') <> 'x'"
-    assert "|| (prefs ->> $2)" in pgd.compile(pgd.select(MemberProfile).where(j_expr)).sql
+    # 4. Same-precedence operator on RHS of `||` (`prefix || (a ~ b)`)
+    rhs_op = pgd.lit("pfx:").concat(Guest.first_name.op(pgd.InfixOp("||", returns=str), "sfx"))
+    assert to_ddl_sql(rhs_op.node) == "'pfx:' || (first_name || 'sfx')"
+    assert "|| (first_name || $2)" in pgd.compile(pgd.select(Guest).columns(rhs_op)).sql
 
     # 5. Same-precedence mixed operators keep left parentheses; associative `||` stays flat
     mixed_left = Guest.email.regex(Guest.first_name).op(

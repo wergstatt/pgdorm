@@ -1,6 +1,5 @@
 """Savepoint isolation, error fidelity, PgBouncer/ReadPool safety, and trace invariance."""
 
-import json
 from typing import Any
 
 import pytest
@@ -251,16 +250,18 @@ async def test_pg_stat_statements_o1_shapes_under_sql_coverage(
 
     assert cov.report().probe_error_queries == ()
 
-    # Inspect pg_stat_statements via typed SRF + row_to_json (ZERO local pg.Table).
+    # Inspect pg_stat_statements via typed select_from_func (ZERO local pg.Table).
+    pgss = pgd.select_from_func(pgd.func("pg_stat_statements", pgd.lit(True)), alias="s")
     raw_rows = await pg_db.all(
-        pgd.select_expr(pgd.func("row_to_json", pgd.func("pg_stat_statements", pgd.lit(True))))
+        pgss.columns(
+            pgss.col("dbid", int),
+            pgss.col("query", str),
+            pgss.col("calls", int),
+        )
     )
-    entries: list[dict[str, Any]] = []
-    for (raw_item,) in raw_rows:
-        parsed = json.loads(raw_item) if isinstance(raw_item, str) else raw_item
-        if isinstance(parsed, dict):
-            entries.append(parsed)
-    db_entries = [e for e in entries if str(e.get("dbid")) == str(current_dbid)]
+    db_entries: list[tuple[str, int]] = [
+        (query_txt, calls) for dbid, query_txt, calls in raw_rows if str(dbid) == str(current_dbid)
+    ]
 
     for tag, min_calls in (
         ("/* op:safety.pgss_sel */", 8),
@@ -269,24 +270,23 @@ async def test_pg_stat_statements_o1_shapes_under_sql_coverage(
         ("/* op:safety.pgss_upsert */", 3),
     ):
         matched = [
-            e
-            for e in db_entries
-            if tag in str(e.get("query", ""))
-            and "pg_stat_statements" not in str(e.get("query", ""))
+            (q_txt, calls)
+            for q_txt, calls in db_entries
+            if tag in q_txt and "pg_stat_statements" not in q_txt
         ]
         assert len(matched) == 1, f"Expected O(1) user shape for {tag}, got {matched}"
-        assert matched[0]["calls"] >= min_calls
+        assert matched[0][1] >= min_calls
 
     probe_entries = [
-        e
-        for e in db_entries
-        if ("_cov" in str(e.get("query", "")) or "bool_or(" in str(e.get("query", "")))
-        and "pg_stat_statements" not in str(e.get("query", ""))
-        and "SAVEPOINT" not in str(e.get("query", ""))
+        q_txt
+        for q_txt, _ in db_entries
+        if ("_cov" in q_txt or "bool_or(" in q_txt)
+        and "pg_stat_statements" not in q_txt
+        and "SAVEPOINT" not in q_txt
     ]
     assert 1 <= len(probe_entries) <= 5, (
         f"Expected O(1) probe shapes (<= 5 across 4 distinct shapes), got {len(probe_entries)}: "
-        f"{[e.get('query') for e in probe_entries]}"
+        f"{probe_entries}"
     )
 
 

@@ -139,15 +139,13 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     )
     a_single = pgd.fn.array_agg(Charge.charge_id, order_by=Charge.amount)
     s_single = pgd.fn.string_agg(Charge.description, ",", order_by=Charge.charge_id)
-    j_single = pgd.fn.jsonb_agg(Charge.charge_id, order_by=Charge.charge_id.desc())
     q_order = pgd.compile(
-        pgd.select(Charge).columns(w_single, w_str_part, w_seq_mix, a_single, s_single, j_single)
+        pgd.select(Charge).columns(w_single, w_str_part, w_seq_mix, a_single, s_single)
     )
     assert "PARTITION BY booking_id ORDER BY amount ASC" in q_order.sql
     assert "ORDER BY amount ASC, charge_id DESC" in q_order.sql
     assert "array_agg(charge_id ORDER BY amount ASC)" in q_order.sql
     assert "string_agg(description, $2 ORDER BY charge_id ASC)" in q_order.sql
-    assert "jsonb_agg(charge_id ORDER BY charge_id DESC)" in q_order.sql
 
     from pgdorm.query import CycleClause, SearchClause
 

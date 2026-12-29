@@ -10,7 +10,6 @@ from pydantic import MISSING, BaseModel, RootModel, TypeAdapter, ValidationError
 import pgdorm as pgd
 from pgdorm._compat import frozendict
 from pgdorm.model import (
-    JsonObject,
     JsonValue,
     jsonb,
     resolve_jsonb_type,
@@ -47,7 +46,6 @@ def test_typed_jsonb_columns_validation_hydration_and_pydantic_fastapi() -> None
 
     ddls = [d.sql for d in CompiledDdl.create_table_from_ir(MemberProfile._to_ir_spec())]
     assert any("prefs JSONB NOT NULL" in s for s in ddls)
-    assert any("USING gin (prefs)" in s for s in ddls)
     assert any("USING gin (prefs jsonb_path_ops)" in s for s in ddls)
 
     row = MemberProfile(
@@ -126,7 +124,6 @@ def test_typed_jsonb_rejects_untyped_bags_and_supports_typeddict_and_frozendict(
         Mapping[str, int],
         frozendict,
         frozendict[str, int],
-        JsonObject,
         JsonValue,
         list,
         list[int],

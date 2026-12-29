@@ -68,7 +68,7 @@ type PlainUnionPayload = ClickPayload | ViewPayload
 
 class MemberProfile(pgd.Table, schema="ext"):
     member_profile_id: pgd.Col[int] = pgd.pk()
-    prefs: pgd.Col[ProfilePrefs] = jsonb(index=True)
+    prefs: pgd.Col[ProfilePrefs] = jsonb()
     opt_prefs: pgd.Col[ProfilePrefs | None] = jsonb(default=None)
     audit: pgd.Col[AuditTag] = jsonb(default_factory=lambda: AuditTag(source="cli"))
     opt_audit: pgd.Col[AuditTag | None] = jsonb(default=None)

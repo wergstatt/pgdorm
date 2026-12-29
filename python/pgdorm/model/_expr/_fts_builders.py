@@ -1,60 +1,22 @@
-"""Full-Text Search, JSON object, whole-row, and PEP 750 template expression builders."""
+"""Full-Text Search and PEP 750 template expression builders."""
 
 from enum import Enum
 from string.templatelib import Interpolation, Template
 
 from pgdorm.enums import LexemeWeight
 from pgdorm.model._expr._ast import (
-    BinaryOpNode,
     CastNode,
     ExprNode,
     FuncNode,
     LitNode,
-    TableRowNode,
 )
 from pgdorm.model._expr._expr import Expr, ExprBase, ValueExpr
 from pgdorm.model._expr._expr_ops import reject_setting, to_expr_node
-from pgdorm.model._expr._pg_markers import JsonObject
 from pgdorm.model._expr._setting import ParamRef, SlotBinder, UntypedParamRef
-from pgdorm.model._expr._table_meta import try_table_meta
 from pgdorm.model._expr._types import infer_scalar_pg_type
 
 type _FtsText = str | ValueExpr[str | None] | ExprBase | UntypedParamRef
 type _FtsConfig = str | ExprBase
-
-
-def _encode_json_kv_pairs(
-    pairs: list[tuple[str, object]],
-) -> tuple[tuple[ExprNode, ...], tuple[tuple[str, SlotBinder], ...]]:
-    nodes: list[ExprNode] = []
-    binders: list[tuple[str, SlotBinder]] = []
-    for k, v in pairs:
-        nodes.append(LitNode(value=k, pg_type="text"))
-        vn, b = to_expr_node(v)
-        nodes.append(vn)
-        binders.extend(b)
-    return tuple(nodes), tuple(binders)
-
-
-def json_object(**fields: object) -> Expr[JsonObject]:
-    if not fields:
-        return Expr(FuncNode(name="json_build_object", args=()), pg_type="json")
-    pairs = list(fields.items())
-    if len(pairs) <= 50:
-        nodes, binders = _encode_json_kv_pairs(pairs)
-        return Expr(
-            FuncNode(name="json_build_object", args=nodes), pg_type="json", slot_binders=binders
-        )
-    chunks: list[ExprNode] = []
-    all_binders: list[tuple[str, SlotBinder]] = []
-    for i in range(0, len(pairs), 50):
-        nodes, binders = _encode_json_kv_pairs(pairs[i : i + 50])
-        chunks.append(FuncNode(name="jsonb_build_object", args=nodes))
-        all_binders.extend(binders)
-    acc = chunks[0]
-    for ch in chunks[1:]:
-        acc = BinaryOpNode(op="||", left=acc, right=ch)
-    return Expr(CastNode(expr=acc, pg_type="json"), pg_type="json", slot_binders=tuple(all_binders))
 
 
 def _fts_config_arg(config: str | ExprBase) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
@@ -201,27 +163,6 @@ def tsvector_concat(*vectors: _FtsText) -> Expr[str]:
     return Expr(acc, pg_type="tsvector", slot_binders=tuple(binders))
 
 
-def _coerce_row_or_expr(target: object) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
-    if isinstance(target, ExprBase):
-        return to_expr_node(target)
-    meta = try_table_meta(target)
-    if meta is not None:
-        if meta.alias is not None:
-            return TableRowNode(table=meta.alias), ()
-        return TableRowNode(table=meta.table, schema=meta.schema), ()
-    return to_expr_node(target)
-
-
-def row_to_json(target: object) -> Expr[JsonObject]:
-    n, b = _coerce_row_or_expr(target)
-    return Expr(FuncNode(name="row_to_json", args=(n,)), pg_type="json", slot_binders=b)
-
-
-def to_jsonb(target: object) -> Expr[JsonObject]:
-    n, b = _coerce_row_or_expr(target)
-    return Expr(FuncNode(name="to_jsonb", args=(n,)), pg_type="jsonb", slot_binders=b)
-
-
 def _encode_template_interp(
     item: Interpolation,
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
@@ -263,12 +204,9 @@ def concat_template(template: Template) -> Expr[str]:
 
 __all__ = [
     "concat_template",
-    "json_object",
     "phraseto_tsquery",
     "plainto_tsquery",
-    "row_to_json",
     "setweight",
-    "to_jsonb",
     "to_tsquery",
     "to_tsvector",
     "ts_headline",

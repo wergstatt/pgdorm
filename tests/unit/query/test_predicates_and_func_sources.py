@@ -15,7 +15,6 @@ from pgdorm.query import (
     bool_and,
     bool_or,
     count,
-    jsonb_agg,
     select_from_func,
     string_agg,
     ts_headline,
@@ -47,9 +46,9 @@ class SeriesRow:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class KvRow:
-    key: str
-    value: str
+class OptRow:
+    option_name: str
+    option_value: str
 
 
 def test_bare_bool_column_predicates_across_all_query_positions() -> None:
@@ -196,12 +195,11 @@ def test_bare_bool_column_predicates_across_all_query_positions() -> None:
             pg_max(Guest.peanut_points, filter=Guest.extra_peanuts),
             array_agg(Guest.first_name, filter=Guest.extra_peanuts),
             string_agg(Guest.first_name, ",", filter=Guest.extra_peanuts),
-            jsonb_agg(Guest.first_name, filter=Guest.extra_peanuts),
             bool_and(Guest.marketing_opt_in, filter=Guest.extra_peanuts),
             bool_or(Guest.marketing_opt_in, filter=Guest.extra_peanuts),
         )
     )
-    assert c_aggs.sql.count("FILTER (WHERE extra_peanuts)") == 10
+    assert c_aggs.sql.count("FILTER (WHERE extra_peanuts)") == 9
 
 
 def test_bare_bool_predicate_rejects_non_bool_columns_and_raw_values() -> None:
@@ -273,17 +271,20 @@ def test_compiled_query_params_select_from_func_and_ts_headline() -> None:
     c_into_series = pgd.compile(gen.into(SeriesRow))
     assert c_into_series.sql == "SELECT n.n\nFROM generate_series($1, $2) AS n"
 
-    kv = select_from_func(
-        pgd.func("jsonb_each_text", pgd.lit({"a": "1"}, "jsonb")),
-        alias="kv",
+    opt = select_from_func(
+        pgd.func("pg_options_to_table", pgd.lit(["a=1"], pg_type=list[str])),
+        alias="opt",
     )
-    c_into_kv = pgd.compile(kv.into(KvRow))
-    assert c_into_kv.sql == "SELECT kv.key, kv.value\nFROM jsonb_each_text($1) AS kv"
+    c_into_opt = pgd.compile(opt.into(OptRow))
+    assert (
+        c_into_opt.sql
+        == "SELECT opt.option_name, opt.option_value\nFROM pg_options_to_table($1) AS opt"
+    )
 
     # Typed col() + CTE wrapping + join onto FuncSource + subquery inside func_expr
-    k_col = kv.col("key", str)
-    c_kv_cols = pgd.compile(kv.columns(k_col, kv.col("value", str)).into(KvRow))
-    assert "SELECT kv.key, kv.value" in c_kv_cols.sql
+    k_col = opt.col("option_name", str)
+    c_opt_cols = pgd.compile(opt.columns(k_col, opt.col("option_value", str)).into(OptRow))
+    assert "SELECT opt.option_name, opt.option_value" in c_opt_cols.sql
 
     gen_cte = pgd.cte("nums", gen)
     c_cte = pgd.compile(pgd.select(gen_cte).columns(gen_cte[n_col]))
@@ -374,29 +375,29 @@ def test_update_set_guards_and_keyword_insert_values_with_sql_overrides() -> Non
     assert " + " in c_expr.sql
     assert c_expr.params[8:10] == (10, 5)
 
-    # SQL expression override on typed jsonb + validated model + nullable None + defaults
+    # SQL expression override on typed jsonb (user-defined fn) + validated model + nullable None
     c_jsonb = pgd.compile(
         pgd.insert(MemberProfile).values(
-            prefs=pgd.func("jsonb_build_object", "theme", "dark", "alerts", True),
+            prefs=pgd.func("app.make_prefs", "dark", True),
             opt_prefs=None,
             payload=ClickPayload(target="hero"),
         )
     )
-    assert "jsonb_build_object(" in c_jsonb.sql
-    assert c_jsonb.params[:4] == ("theme", "dark", "alerts", True)
+    assert "app.make_prefs(" in c_jsonb.sql
+    assert c_jsonb.params[:2] == ("dark", True)
     assert None in c_jsonb.params
 
     # Validation still enforces typed pg.jsonb() for non-expression and non-nullable None values
     bad_payload: Any = {"kind": "unknown"}
     with pytest.raises(ValidationError):
         pgd.insert(MemberProfile).values(
-            prefs=pgd.func("jsonb_build_object", "theme", "dark"),
+            prefs=pgd.func("app.make_prefs", "dark"),
             payload=bad_payload,
         )
     none_payload: Any = None
     with pytest.raises(ValidationError):
         pgd.insert(MemberProfile).values(
-            prefs=pgd.func("jsonb_build_object", "theme", "dark"),
+            prefs=pgd.func("app.make_prefs", "dark"),
             payload=none_payload,
         )
 

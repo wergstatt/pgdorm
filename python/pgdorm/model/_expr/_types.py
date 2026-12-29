@@ -77,7 +77,6 @@ _RUNTIME_SCALAR_MAP: tuple[tuple[type[object] | tuple[type[object], ...], str], 
     ((IPv4Network, IPv6Network), "cidr"),
     (Point, "custom:point"),
     (Box, "custom:box"),
-    ((dict, list), "jsonb"),
 )
 
 _RANGE_ELEM_TO_PG: dict[str, str] = {

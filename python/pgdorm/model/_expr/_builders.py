@@ -18,7 +18,11 @@ from pgdorm.model._expr._ast import (
     LitNode,
     TupleNode,
 )
-from pgdorm.model._expr._builtins import lookup_builtin_func, validate_session_safe_func
+from pgdorm.model._expr._builtins import (
+    lookup_builtin_func,
+    validate_json_safe_func,
+    validate_session_safe_func,
+)
 from pgdorm.model._expr._cond_builders import case, coalesce, greatest, least, nullif
 from pgdorm.model._expr._errors import SchemaLintError
 from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase, coerce_bool_predicate
@@ -243,6 +247,7 @@ def build_func_expr(
 ) -> Expr[object]:
     valid_name = validate_sql_func_name(name)
     validate_session_safe_func(valid_name, args)
+    validate_json_safe_func(valid_name)
     opts = options or FuncCallOptions()
     nodes: list[ExprNode] = []
     binders: list[tuple[str, SlotBinder]] = []

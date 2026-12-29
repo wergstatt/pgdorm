@@ -36,7 +36,7 @@ from pgdorm.model import (
 )
 from pgdorm.testing import TestDB
 from tests.test_support.dorm import Guest, Room
-from tests.test_support.model_fixtures import ClickPayload, MemberProfile, ProfilePrefs
+from tests.test_support.factories import create_dorm_schema
 
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
@@ -180,24 +180,21 @@ async def _assert_viewdef_matches(
 
 
 async def test_same_precedence_reproductions_ddl_and_dml_live(
-    dorm_db: TestDB,
+    pg_db: TestDB,
 ) -> None:
-    # Enable ltree extension and create MemberProfile table in this test DB
+    await create_dorm_schema(pg_db)
+    # Enable ltree extension in this isolated test DB
     await pgdm.apply_ddl(
-        dorm_db,
+        pg_db,
         pgdm.CreateExtension(name="ltree"),
         schema="public",
         online=False,
-    )
-    await dorm_db.create_all(MemberProfile)
-    await dorm_db.insert(
-        MemberProfile(prefs=ProfilePrefs(theme="light"), payload=ClickPayload(target="home"))
     )
 
     # 1. DDL & DML: regex with concatenated pattern (`s ~ (a || b)`)
     rx_expr = Guest.email.regex(Guest.first_name.concat(Guest.last_name))
     await pgdm.apply_ddl(
-        dorm_db,
+        pg_db,
         pgdm.AddCheck(
             table="guest",
             check=pgdm.CheckSnapshot(name="ck_guest_rx_concat", expr_sql=to_ddl_sql(rx_expr.node)),
@@ -205,19 +202,19 @@ async def test_same_precedence_reproductions_ddl_and_dml_live(
         schema="desk",
         online=False,
     )
-    assert await dorm_db.all(pgd.select(Guest).where(rx_expr)) == []
+    assert await pg_db.all(pgd.select(Guest).where(rx_expr)) == []
 
     # 2. DML & DDL: ltree `<@` with right-hand `||` (`path <@ (p1 || p1)`)
     lt_path = pgd.cast(Guest.first_name, "ltree", returns=str)
     lt_p1 = pgd.cast(Guest.last_name, "ltree", returns=str)
     lt_expr = lt_path.ltree_descendant_of(lt_p1.ltree_concat(lt_p1))
-    assert await dorm_db.all(pgd.select(Guest).where(lt_expr)) == []
+    assert await pg_db.all(pgd.select(Guest).where(lt_expr)) == []
 
     # 3. DDL & DML: AT TIME ZONE with concatenated zone (`ts AT TIME ZONE (a || b)`)
     tz_expr = Guest.created_at.at_time_zone(pgd.lit("U").concat(pgd.lit("TC")))
     tz_ddl = to_ddl_sql(tz_expr.node)
     assert "AT TIME ZONE ('U' || 'TC')" in tz_ddl
-    got_ts = await dorm_db.scalar(
+    got_ts = await pg_db.scalar(
         pgd.select_expr(
             pgd.lit(datetime(2026, 5, 1, 12, 0, tzinfo=UTC)).at_time_zone(
                 pgd.lit("U").concat(pgd.lit("TC"))
@@ -227,26 +224,24 @@ async def test_same_precedence_reproductions_ddl_and_dml_live(
     assert isinstance(got_ts, datetime)
     assert got_ts.tzinfo is None
 
-    # 4. DDL & DML: prefix || (data ->> 'a') <> 'x'
-    json_expr = pgd.lit("pfx:").concat(MemberProfile.prefs.json_text("theme")) != "x"
+    # 4. DDL & DML: prefix || (a || b) <> 'x' and mixed same-precedence custom op
+    rhs_cat = pgd.lit("pfx:").concat(Guest.first_name.concat(Guest.last_name)) != "x"
     await pgdm.apply_ddl(
-        dorm_db,
+        pg_db,
         pgdm.AddCheck(
-            table="member_profile",
-            check=pgdm.CheckSnapshot(
-                name="ck_profile_json_concat", expr_sql=to_ddl_sql(json_expr.node)
-            ),
+            table="guest",
+            check=pgdm.CheckSnapshot(name="ck_guest_rhs_concat", expr_sql=to_ddl_sql(rhs_cat.node)),
         ),
-        schema="ext",
+        schema="desk",
         online=False,
     )
-    assert len(await dorm_db.all(pgd.select(MemberProfile).where(json_expr))) == 1
+    assert await pg_db.all(pgd.select(Guest).where(rhs_cat)) == []
 
-    async with await psycopg.AsyncConnection.connect(dorm_db.dsn, autocommit=True) as conn:
+    async with await psycopg.AsyncConnection.connect(pg_db.dsn, autocommit=True) as conn:
         await _assert_viewdef_matches(conn, ("desk", "guest"), rx_expr)
         await _assert_viewdef_matches(conn, ("desk", "guest"), lt_expr)
         await _assert_viewdef_matches(conn, ("desk", "guest"), tz_expr)
-        await _assert_viewdef_matches(conn, ("ext", "member_profile"), json_expr)
+        await _assert_viewdef_matches(conn, ("desk", "guest"), rhs_cat)
 
 
 def _num_expr_st() -> st.SearchStrategy[ExprBase]:
@@ -326,15 +321,15 @@ def _bool_expr_st() -> st.SearchStrategy[ExprBase]:
 
 
 async def test_hypothesis_precedence_matches_pg_viewdef_for_ddl_and_dml(
-    dorm_db: TestDB,
+    pg_db: TestDB,
 ) -> None:
+    await create_dorm_schema(pg_db)
     await pgdm.apply_ddl(
-        dorm_db,
+        pg_db,
         pgdm.CreateExtension(name="ltree"),
         schema="public",
         online=False,
     )
-    await dorm_db.create_all(MemberProfile)
 
     # Collect generated expressions synchronously with Hypothesis, then verify all in live PG.
     num_cases: list[ExprBase] = []
@@ -360,7 +355,7 @@ async def test_hypothesis_precedence_matches_pg_viewdef_for_ddl_and_dml(
     _gen_bool()
     _gen_tz()
 
-    # Also test array (both array_cat and || InfixOp) + json + unary/pow + between combinations.
+    # Also test array (both array_cat and || InfixOp) + unary/pow + between combinations.
     arr_cases: list[ExprBase] = [
         Room.amenities.contains(Room.amenities.array_cat(Room.amenities)),
         Room.amenities.contained_by(Room.amenities.array_cat(Room.amenities)),
@@ -372,12 +367,6 @@ async def test_hypothesis_precedence_matches_pg_viewdef_for_ddl_and_dml(
             Room.amenities.op(_ARR_CAT_OP, Room.amenities)
         ),
     ]
-    json_cases: list[ExprBase] = [
-        pgd.lit("pfx:").concat(MemberProfile.prefs.json_text("theme")),
-        MemberProfile.prefs.json_get("a").json_text("b").concat("sfx"),
-        MemberProfile.prefs.json_contains(MemberProfile.prefs)
-        & MemberProfile.prefs.json_has_key("a"),
-    ]
     edge_num_cases: list[ExprBase] = [
         -(pgd.cast(Guest.guest_id, float).op(_POW_OP, pgd.cast(Guest.peanut_points, float))),
         (-pgd.cast(Guest.guest_id, float)).op(_POW_OP, pgd.cast(Guest.peanut_points, float)),
@@ -388,7 +377,7 @@ async def test_hypothesis_precedence_matches_pg_viewdef_for_ddl_and_dml(
     ]
 
     room_schema = Room.__pg_meta__.schema or "public"
-    async with await psycopg.AsyncConnection.connect(dorm_db.dsn, autocommit=True) as conn:
+    async with await psycopg.AsyncConnection.connect(pg_db.dsn, autocommit=True) as conn:
         for e in (*num_cases, *edge_num_cases):
             await _assert_viewdef_matches(conn, ("desk", "guest"), e)
         for e in bool_cases:
@@ -397,5 +386,3 @@ async def test_hypothesis_precedence_matches_pg_viewdef_for_ddl_and_dml(
             await _assert_viewdef_matches(conn, ("desk", "guest"), e)
         for e in arr_cases:
             await _assert_viewdef_matches(conn, (room_schema, "room"), e)
-        for e in json_cases:
-            await _assert_viewdef_matches(conn, ("ext", "member_profile"), e)

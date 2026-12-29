@@ -362,15 +362,11 @@ def test_resolved_index_temporal_exclude_and_extension_invariants() -> None:
     )
     assert VectorDoc.__pg_extensions__ == (PGVECTOR, POSTGIS)
 
-    # MemberProfile: inline jsonb(index=True) selects GIN; explicit opclass index stays distinct
-    assert len(MemberProfile.__pg_resolved_indexes__) == 2
-    inline_gin, path_ops_gin = MemberProfile.__pg_resolved_indexes__
-    assert inline_gin.using is IndexMethod.GIN
-    assert inline_gin.opclasses == ()
-    assert inline_gin.name == auto_ix_ident("member_profile", ("prefs",), using="gin")
+    # MemberProfile: explicit opclass GIN index resolves cleanly without inline jsonb(index=...)
+    assert len(MemberProfile.__pg_resolved_indexes__) == 1
+    (path_ops_gin,) = MemberProfile.__pg_resolved_indexes__
     assert path_ops_gin.using is IndexMethod.GIN
     assert path_ops_gin.opclasses == ("jsonb_path_ops",)
-    assert path_ops_gin.name != inline_gin.name
 
     # TemporalUnique, Exclude, and TemporalForeignKey resolved fields
     slot_tc = ScheduleSlot.__pg_resolved_temporal__[0]
@@ -601,7 +597,7 @@ def _rerun_resolve_constraints(monkeypatch: pytest.MonkeyPatch, tbl: type[pgd.Ta
         pytest.param(RangeOnlySlot, id="range_only_temporal"),
         pytest.param(ScheduleBooking, id="temporal_fk_and_exclude"),
         pytest.param(VectorDoc, id="hnsw_and_ext_dedup"),
-        pytest.param(MemberProfile, id="inline_jsonb_gin"),
+        pytest.param(MemberProfile, id="explicit_jsonb_opclass_gin"),
         pytest.param(DoorEvent, id="partition_by_pk_order"),
         pytest.param(Region, id="self_fk_and_pk"),
     ],
@@ -621,7 +617,7 @@ def test_runtime_inline_index_methods_exclude_exts_ndims_and_logical_fk_btree_ru
         runtime_constraints_probe_id: pgd.Col[int] = pgd.pk()
         emb: pgd.Col[Vec8] = pgd.col()
         geom: pgd.Col[Polygon4326] = pgd.col()
-        prefs: pgd.Col[ProfilePrefs] = pgd.jsonb(index=True)
+        prefs: pgd.Col[ProfilePrefs] = pgd.jsonb()
         pt: pgd.Col[Point] = pgd.col(index=True)
         bx: pgd.Col[Box] = pgd.col(index=True)
         tag: pgd.Col[str] = pgd.col(index=True)
@@ -638,14 +634,13 @@ def test_runtime_inline_index_methods_exclude_exts_ndims_and_logical_fk_btree_ru
                 pgd.Exclude((cls.geom, GEO_OVERLAP), using=CUSTOM_GIST),
             )
 
-    # Inline index method dispatch: jsonb->GIN, point/box->GIST, scalar->BTREE
+    # Inline index method dispatch: point/box->GIST, scalar->BTREE (jsonb has no inline index)
     using_by_col = {
         ix.columns[0]: ix.using
         for ix in RuntimeConstraintsProbe.__pg_resolved_indexes__
-        if ix.columns in (("prefs",), ("pt",), ("bx",), ("tag",))
+        if ix.columns in (("pt",), ("bx",), ("tag",))
     }
     assert using_by_col == {
-        "prefs": IndexMethod.GIN,
         "pt": IndexMethod.GIST,
         "bx": IndexMethod.GIST,
         "tag": IndexMethod.BTREE,

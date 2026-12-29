@@ -9,7 +9,6 @@ from pgdorm._compat import TypeForm
 from pgdorm.model._expr import _ast as _a
 from pgdorm.model._expr import _expr_base as _eb
 from pgdorm.model._expr import _expr_domain as _ed
-from pgdorm.model._expr import _pg_markers as _pm
 from pgdorm.model._expr import _setting as _s
 from pgdorm.model._expr._expr_base import (
     _C,
@@ -294,24 +293,6 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def __getitem__[E](self: _EOpt[_L[E]], key: slice) -> Expr[_L[E] | None]: ...
     def __getitem__(self, key: object) -> Expr[object]:
         return self._wt(_ed.arr_getitem(self, key))
-
-    def json_get(self, key: _eb._JsonKey) -> Expr[_pm.JsonValue]:
-        return self._mt(_ed.json_key(self, "->", key), "jsonb")
-
-    def json_text(self, key: _eb._JsonKey) -> Expr[str | None]:
-        return self._mt(_ed.json_key(self, "->>", key), "text")
-
-    def json_contains(self, value: _Op[T] | _eb._JsonArg) -> Expr[bool]:
-        return self._bb("@>", value, "jsonb")
-
-    def json_has_key(self, key: _eb._StrArg) -> Expr[bool]:
-        return self._wb(_ed.json_has_key(self, key))
-
-    def json_has_any_key(self, keys: _eb._StrSeq) -> Expr[bool]:
-        return self._wb(_ed.json_keys(self, "?|", keys))
-
-    def json_has_all_keys(self, keys: _eb._StrSeq) -> Expr[bool]:
-        return self._wb(_ed.json_keys(self, "?&", keys))
 
     def ts_match(self, query: _eb._StrArg) -> Expr[bool]:
         return self._bb("@@", query, "tsquery")

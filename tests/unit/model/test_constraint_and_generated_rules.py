@@ -217,7 +217,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
             unit_bad_custom_id: pgd.Col[int] = pgd.pk()
             c: pgd.Col[Annotated[str, pgd.types.CustomType(pg_type="  ")]] = pgd.col()
 
-    # O7: pg.lit infers date, time, timedelta, IPv4/IPv6, dict/list -> jsonb
+    # pg.lit infers date, time, timedelta, IPv4/IPv6, dict -> jsonb, list -> array
     compiled_lits = pgd.compile(
         pgd.select_expr(
             pgd.lit(date(2026, 1, 1)),
@@ -240,7 +240,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
         "INET",
         "INET",
         "JSONB",
-        "JSONB",
+        "BIGINT[]",
     )
 
     cte = pgd.cte("c", pgd.select(Region).columns(Region.region_id))

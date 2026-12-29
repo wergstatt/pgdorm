@@ -7,10 +7,10 @@ from weakref import WeakKeyDictionary
 import pytest
 
 import pgdorm as pgd
-from pgdorm.enums import ExtractField, IndexMethod
+from pgdorm.enums import ExtractField
 from pgdorm.model import CustomType, ExprBase, Int4, RegConfig, resolve_pg_type
 from tests.test_support.dorm import DoorEvent, Dormitory, GuestReview
-from tests.test_support.model_fixtures import AuditTag, MemberProfile, ProfilePrefs
+from tests.test_support.model_fixtures import MemberProfile, ProfilePrefs
 
 
 def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
@@ -125,26 +125,7 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
     assert "-(\n  SELECT " in q_neg.sql
 
 
-def test_json_object_helper() -> None:
-    empty_q = pgd.compile(pgd.select_expr(pgd.fn.json_object()))
-    assert empty_q.sql == "SELECT json_build_object()"
-
-    small_q = pgd.compile(
-        pgd.select(GuestReview).columns(
-            pgd.fn.json_object(id=GuestReview.guest_review_id, title=GuestReview.title)
-        )
-    )
-    assert "json_build_object($1, guest_review_id, $2, title)" in small_q.sql
-
-    # >50 fields automatically chunk into (jsonb_build_object(...) || ...)::json
-    many_fields = {f"f{i}": i for i in range(55)}
-    chunked_q = pgd.compile(pgd.select_expr(pgd.fn.json_object(**many_fields)))
-    assert "cast(jsonb_build_object(" in chunked_q.sql
-    assert " || jsonb_build_object(" in chunked_q.sql
-    assert " AS JSON)" in chunked_q.sql
-
-
-def test_full_text_search_and_whole_row_helpers() -> None:
+def test_full_text_search_helpers() -> None:
     search_vec = pgd.fn.to_tsvector(GuestReview.title)
     q_fts = pgd.compile(
         pgd.select(GuestReview)
@@ -184,23 +165,6 @@ def test_full_text_search_and_whole_row_helpers() -> None:
     for bad_weight in ("E", "a", "", 1):
         with pytest.raises(ValueError, match=r"setweight\(\) weight must be"):
             pgd.fn.setweight(search_vec, bad_weight)  # ty: ignore[invalid-argument-type]
-
-    # Whole-row references on Table and aliased Table + expression argument
-    rev = GuestReview.alias("r")
-    q_row = pgd.compile(
-        pgd.select(rev).columns(
-            pgd.table_row(rev),
-            pgd.fn.row_to_json(rev),
-            pgd.fn.to_jsonb(rev),
-            pgd.fn.row_to_json(pgd.table_row(GuestReview)),
-            pgd.fn.to_jsonb(rev.title),
-        )
-    )
-    assert "r" in q_row.sql
-    assert "row_to_json(r)" in q_row.sql
-    assert "to_jsonb(r)" in q_row.sql
-    assert "row_to_json(guest_review)" in q_row.sql
-    assert "to_jsonb(r.title)" in q_row.sql
 
 
 def test_tsvector_type_annotations_compile_in_ddl() -> None:
@@ -360,7 +324,6 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
         .limit(1)
     )
 
-    big_fields = {f"k{i}": sub_str if i == 0 else i for i in range(52)}
     wrapped: tuple[ExprBase, ...] = (
         sub_int % 3,
         sub_str.concat("-x"),
@@ -374,16 +337,12 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
         sub_str.ts_match("elephant"),
         sub_str.collate("C"),
         sub_ts.at_time_zone("UTC"),
-        pgd.fn.json_object(a=sub_str, b=1),
-        pgd.fn.json_object(**big_fields),
         pgd.fn.to_tsvector(sub_str),
         pgd.fn.to_tsvector(sub_str, config="english"),
         pgd.fn.ts_rank(pgd.fn.to_tsvector(sub_str), "elephant"),
         pgd.fn.ts_rank_cd(pgd.fn.to_tsvector(sub_str), "elephant"),
         pgd.fn.setweight(pgd.fn.to_tsvector(sub_str), "A"),
         pgd.fn.tsvector_concat(pgd.fn.to_tsvector(sub_str), pgd.fn.to_tsvector(sub_str)),
-        pgd.fn.row_to_json(sub_str),
-        pgd.fn.to_jsonb(sub_str),
         pgd.fn.extract(ExtractField.EPOCH, sub_ts),
         pgd.tuple_(sub_int, DoorEvent.door_event_id),
     )
@@ -402,54 +361,94 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
     assert dto_mod._patch_meta_for(Dormitory) == dto_mod._patch_meta_for(Dormitory)
 
 
-def test_jsonb_query_operators_and_typed_literals() -> None:
-    from pgdorm import typing as pgt
-
-    p_key = pgd.param("k", str)
-    p_obj = pgt.UntypedParamRef(name="obj")
-    p_keys = pgd.param("keys", list[str])
-
-    q = pgd.compile(
-        pgd.select(MemberProfile)
-        .columns(
-            MemberProfile.prefs.json_get("theme"),
-            MemberProfile.prefs.json_get(0),
-            MemberProfile.prefs.json_get(p_key),
-            MemberProfile.prefs.json_get(GuestReview.title),
-            MemberProfile.prefs.json_text("theme"),
-            MemberProfile.prefs.json_text(1),
-            MemberProfile.prefs.json_contains(ProfilePrefs(theme="dark")),
-            MemberProfile.prefs.json_contains(AuditTag(source="web")),
-            MemberProfile.prefs.json_contains({"theme": "dark"}),
-            MemberProfile.prefs.json_contains(p_obj),
-            MemberProfile.prefs.json_contains(MemberProfile.opt_prefs),
-            MemberProfile.prefs.json_has_key("theme"),
-            MemberProfile.prefs.json_has_key(p_key),
-            MemberProfile.prefs.json_has_key(GuestReview.title),
-            MemberProfile.prefs.json_has_any_key(["theme", "alerts"]),
-            MemberProfile.prefs.json_has_any_key(p_keys),
-            MemberProfile.prefs.json_has_any_key(pgd.lit(["a", "b"], pg_type=list[str])),
-            MemberProfile.prefs.json_has_all_keys(("theme", "tags")),
-        )
-        .where(MemberProfile.prefs.json_text("theme") == "dark")
+def test_json_sql_side_doors_blocked_and_typed_literals() -> None:
+    hint = (
+        r"Query a real column instead\. Promote the field out of the model, "
+        r"or load the document and filter in Python\."
     )
-    assert "->" in q.sql
-    assert "->>" in q.sql
-    assert "@>" in q.sql
-    assert "?" in q.sql
-    assert "?|" in q.sql
-    assert "?&" in q.sql
 
-    bad: Any = True
-    with pytest.raises(TypeError, match="JSONB key must be str or int"):
-        MemberProfile.prefs.json_get(bad)
-    with pytest.raises(TypeError, match=r"json_has_key.*expects a str key"):
-        MemberProfile.prefs.json_has_key(bad)
-    with pytest.raises(TypeError, match="expects a sequence of str keys"):
-        MemberProfile.prefs.json_has_any_key("theme")
-    with pytest.raises(TypeError, match="keys must all be str"):
-        MemberProfile.prefs.json_has_all_keys(["ok", bad])
+    # 1. Built-in PostgreSQL JSON functions (bare, pg_catalog., uppercase, SQL/JSON keywords) fail
+    assert "jsonb_path_exists" in pgd.model.forbidden_json_builtins()
+    for fn_name in (
+        "jsonb_path_exists",
+        "pg_catalog.jsonb_path_exists",
+        "JSONB_EXTRACT_PATH_TEXT",
+        "json_build_object",
+        "jsonb_agg",
+        "row_to_json",
+        "to_jsonb",
+        "json_value",
+        "pg_catalog.json_exists",
+    ):
+        with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+            pgd.func(fn_name, MemberProfile.prefs)
 
+    # User-defined functions with "json" in the name or in a user schema remain allowed,
+    # as do the 9 multi-type PG built-ins (numeric, int4, to_tsvector, ts_headline, ...).
+    assert "import_json_feed(" in pgd.compile(pgd.select_expr(pgd.func("import_json_feed"))).sql
+    assert (
+        "app.jsonb_path_exists("
+        in pgd.compile(pgd.select_expr(pgd.func("app.jsonb_path_exists", "x"))).sql
+    )
+    assert "to_tsvector(" in pgd.compile(pgd.select_expr(pgd.func("to_tsvector", "abc"))).sql
+    assert "numeric(" in pgd.compile(pgd.select_expr(pgd.func("numeric", 1))).sql
+
+    # 2. contains() / contained_by() / concat() / arithmetic reject jsonb columns
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        MemberProfile.prefs.contains(ProfilePrefs(theme="dark"))
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        MemberProfile.prefs.contains("dark")
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        MemberProfile.prefs.contained_by(ProfilePrefs(theme="dark"))
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        pgd.lit("x").contains(MemberProfile.prefs)
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        pgd.lit("x").contained_by(MemberProfile.prefs)
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        MemberProfile.prefs.concat("x")
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        _ = MemberProfile.prefs - "theme"  # ty: ignore[unsupported-operator]
+
+    # 3. InfixOp rejects JSON operator symbols; .op() rejects any operator on jsonb columns
+    for sym in ("->", "->>", "#>", "#>>", "#-", "?", "?|", "?&", "@?"):
+        with pytest.raises(pgd.errors.SchemaLintError, match=hint):
+            pgd.InfixOp(sym, returns=str)
+
+    # Direct bypass of InfixOp.__init__ is still caught by Expr.op()
+    forged = object.__new__(pgd.InfixOp)
+    forged.symbol = "->>"
+    forged.returns = str
+    forged.extension = None
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        GuestReview.title.op(forged, "theme")
+
+    at_gt = pgd.InfixOp("@>", returns=bool)
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        MemberProfile.prefs.op(at_gt, MemberProfile.opt_prefs)
+    with pytest.raises(pgd.errors.QueryBuildError, match=hint):
+        GuestReview.title.op(at_gt, MemberProfile.prefs)
+
+    # 4. Whole-document operations remain allowed on jsonb columns; pgd.jsonb rejects index=
+    q_whole = pgd.compile(
+        pgd.select(MemberProfile).where(
+            (MemberProfile.prefs == ProfilePrefs(theme="dark"))
+            & (MemberProfile.prefs != ProfilePrefs(theme="light"))
+            & MemberProfile.opt_prefs.is_null()
+            & MemberProfile.prefs.is_not_null()
+            & MemberProfile.prefs.is_distinct_from(MemberProfile.opt_prefs)
+        )
+    )
+    assert "prefs = $1" in q_whole.sql
+    assert "prefs <> $2" in q_whole.sql
+    assert "opt_prefs IS NULL" in q_whole.sql
+    assert "prefs IS NOT NULL" in q_whole.sql
+    assert "prefs IS DISTINCT FROM opt_prefs" in q_whole.sql
+
+    bad_jsonb: Any = pgd.jsonb
+    with pytest.raises(TypeError, match="index"):
+        bad_jsonb(index=True)
+
+    # 5. Typed literals & CustomType casts
     assert resolve_pg_type(pgd.Col[RegConfig], col_origin=pgd.Col).pg_type == "regconfig"
     q_lits = pgd.compile(
         pgd.select_expr(
@@ -460,7 +459,7 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
             pgd.lit("[1,2]", pg_type=CustomType("vector(2)")),
             pgd.cast("english", RegConfig),
             pgd.cast("[1,2]", CustomType("vector(2)"), returns=str),
-            MemberProfile.prefs.json_text("theme").cast(CustomType("citext"), returns=str),
+            GuestReview.title.cast(CustomType("citext"), returns=str),
         )
     )
     assert q_lits.param_types[:5] == ("INTEGER", "TEXT[]", "INTEGER", "REGCONFIG", "vector(2)")
@@ -471,9 +470,4 @@ def test_jsonb_query_operators_and_typed_literals() -> None:
     with pytest.raises(pgd.errors.QueryBuildError, match="requires returns="):
         pgd.cast("[1,2]", CustomType("vector(2)"))  # ty: ignore[invalid-type-form]
     with pytest.raises(pgd.errors.QueryBuildError, match="requires returns="):
-        MemberProfile.prefs.json_text("theme").cast(CustomType("citext"))  # ty: ignore[invalid-type-form]
-
-    with pytest.raises(ValueError, match="Multiple indexes match"):
-        pgd.index_name(MemberProfile, MemberProfile.prefs)
-    with pytest.raises(ValueError, match="Multiple indexes match"):
-        pgd.index_name(MemberProfile, MemberProfile.prefs, using=IndexMethod.GIN)
+        GuestReview.title.cast(CustomType("citext"))  # ty: ignore[invalid-type-form]

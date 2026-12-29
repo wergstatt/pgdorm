@@ -5,16 +5,17 @@
 
 -- flush · 1 RTT
 -- [1] → 2 rows
-SELECT guest_preference_id, guest_handle, bio, is_active, prefs
+SELECT guest_preference_id, guest_handle, bio, is_active, prefs_version, quiet_hours, prefs
 FROM ext_jsonb.guest_preference
-WHERE is_active AND prefs @> $1 AND prefs ? $2
+WHERE is_active AND quiet_hours
 ORDER BY guest_handle ASC
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT guest_handle
+SELECT guest_preference_id, guest_handle, bio, is_active, prefs_version, quiet_hours, prefs
 FROM ext_jsonb.guest_preference
-WHERE prefs ?& $1 AND prefs ->> $2 = $3
+WHERE prefs_version = $1
+ORDER BY guest_handle ASC
 
 -- flush · 1 RTT
 -- [1] → 1 row
@@ -59,7 +60,7 @@ FROM pg_catalog.pg_extension
 ORDER BY extname ASC
 
 -- flush · 1 RTT
--- [1] → 20 rows
+-- [1] → 22 rows
 SELECT pg_attribute.attrelid, pg_attribute.attnum, pg_attribute.attname, format_type(pg_attribute.atttypid, pg_attribute.atttypmod), pg_attribute.attnotnull, pg_attribute.attidentity, pg_attribute.attgenerated, pg_collation.collname, coll_ns.nspname AS coll_schema, type_ns.nspname AS type_schema
 FROM pg_catalog.pg_attribute
 JOIN pg_catalog.pg_class ON pg_attribute.attrelid = pg_class.oid
@@ -70,13 +71,13 @@ LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oi
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC
--- [2] → 4 rows
+-- [2] → 5 rows
 SELECT pg_attrdef.adrelid, pg_attrdef.adnum, pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1)
--- [3] → 27 rows
+-- [3] → 29 rows
 SELECT pg_constraint.conrelid, pg_constraint.conname, pg_constraint.contype, pg_constraint.conkey, pg_constraint.confrelid, pg_constraint.confkey, pg_constraint.convalidated, pg_constraint.conenforced, pg_constraint.condeferrable, pg_constraint.condeferred, pg_constraint.conperiod, pg_get_constraintdef(pg_constraint.oid, $1), ref_ns.nspname AS ref_schema, ref_cls.relname AS ref_table
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid

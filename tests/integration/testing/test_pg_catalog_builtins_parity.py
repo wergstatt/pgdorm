@@ -10,7 +10,6 @@ import pytest
 import pgdorm as pgd
 import pgdorm.migrate._catalog as pgm_catalog
 from pgdorm import model as pgm
-from pgdorm import typing as pgt
 from pgdorm._compat import frozendict
 from pgdorm.testing import TestDB
 
@@ -66,6 +65,13 @@ _INTERNAL_PSEUDOTYPES: frozenset[str] = frozenset(
 )
 
 _INTERNAL_ARG_RE = re.compile(r"\b(?:" + "|".join(sorted(_INTERNAL_PSEUDOTYPES)) + r")\b")
+_JSON_ARG_RE = re.compile(r"\bjson(?:b|path)?\b")
+_JSON_RET_TYPES: frozenset[str] = frozenset(
+    {"json", "jsonb", "jsonpath", "_json", "_jsonb", "_jsonpath"}
+)
+_MULTI_TYPE_JSON_FUNCS: frozenset[str] = frozenset(
+    {"bool", "float4", "float8", "int2", "int4", "int8", "numeric", "to_tsvector", "ts_headline"}
+)
 
 # Explicitly documented non-user-facing PG 19 pg_catalog exclusions (47 total).
 _EXCLUDED_XML_DUMPERS: frozenset[str] = frozenset(
@@ -257,6 +263,7 @@ async def test_pg19_catalog_builtins_exhaustive_parity(dorm_db: TestDB) -> None:
     builtin_map = {fn.name: fn for fn in builtins}
     deceptive = set(_PGDORM_EXT.deceptive_stable_builtins())
     session_mut = set(_PGDORM_EXT.session_mutating_builtins())
+    forbidden_json = set(_PGDORM_EXT.forbidden_json_builtins())
 
     # 1. Existence check: every Rust built-in exists in PG 19 pg_proc OR _SQL_KEYWORD_SYNTAX.
     for kw in _SQL_KEYWORD_SYNTAX:
@@ -343,6 +350,7 @@ async def test_pg19_catalog_builtins_exhaustive_parity(dorm_db: TestDB) -> None:
         if (
             proname in builtin_map
             or proname in deceptive
+            or proname in forbidden_json
             or proname.startswith("pg_stat_get_")
             or proname in all_excluded
         ):
@@ -353,7 +361,23 @@ async def test_pg19_catalog_builtins_exhaustive_parity(dorm_db: TestDB) -> None:
         f"{unaccounted}"
     )
 
-    # 6. DECEPTIVE_STABLE_BUILTINS & SESSION_MUTATING_BUILTINS live sanity.
+    # 6. FORBIDDEN_JSON_BUILTINS live pg_proc parity: every pg_catalog JSON/JSONB/JSONPATH
+    #    function (excluding the 9 multi-type casts/FTS functions) is rejected by pg.func().
+    pg_json_funcs = {
+        proname
+        for proname, raw_overloads in by_name.items()
+        if "json" in proname
+        or any(ov[6] in _JSON_RET_TYPES or bool(_JSON_ARG_RE.search(ov[7])) for ov in raw_overloads)
+    }
+    expected_forbidden_json = pg_json_funcs - _MULTI_TYPE_JSON_FUNCS
+    assert forbidden_json == expected_forbidden_json, (
+        f"FORBIDDEN_JSON_BUILTINS drifted from live PG 19 pg_proc: "
+        f"missing={sorted(expected_forbidden_json - forbidden_json)}, "
+        f"extra={sorted(forbidden_json - expected_forbidden_json)}"
+    )
+    assert not (forbidden_json & set(builtin_map))
+
+    # 7. DECEPTIVE_STABLE_BUILTINS & SESSION_MUTATING_BUILTINS live sanity.
     for name in sorted(deceptive):
         assert name in by_name, f"Deceptive stable {name!r} missing from PG 19 pg_proc"
         assert name not in builtin_map
@@ -392,34 +416,6 @@ async def test_pg19_null_returning_strict_builtins_soundness(dorm_db: TestDB) ->
             pgd.func(
                 "uuid_extract_version",
                 pgd.cast("00000000-0000-0000-0000-000000000000", UUID),
-            ).is_null(),
-        ),
-        (
-            "jsonb_path_exists",
-            pgd.func(
-                "jsonb_path_exists",
-                pgd.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
-                pgd.cast("strict $.b", "jsonpath", returns=str),
-                pgd.cast("{}", "jsonb", returns=dict[str, pgt.JsonValue]),
-                True,
-            ).is_null(),
-        ),
-        (
-            "jsonb_path_exists_tz",
-            pgd.func(
-                "jsonb_path_exists_tz",
-                pgd.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
-                pgd.cast("$.a / 0", "jsonpath", returns=str),
-                pgd.cast("{}", "jsonb", returns=dict[str, pgt.JsonValue]),
-                True,
-            ).is_null(),
-        ),
-        (
-            "jsonb_path_query_first",
-            pgd.func(
-                "jsonb_path_query_first",
-                pgd.cast('{"a":1}', "jsonb", returns=dict[str, pgt.JsonValue]),
-                pgd.cast("$.missing", "jsonpath", returns=str),
             ).is_null(),
         ),
         ("scale", pgd.func("scale", pgd.cast("NaN", Decimal)).is_null()),

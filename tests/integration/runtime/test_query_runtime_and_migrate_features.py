@@ -76,18 +76,16 @@ async def test_named_args_array_subscripts_ctid_agg_default_and_tx_ergonomics(
         assert slice_am == ["mud_tub", "peanut_bar"]
 
         # Aggregate default= (COALESCE) returns non-null on empty set
-        agg_names, agg_joined, agg_json = await pool.one(
+        agg_names, agg_joined = await pool.one(
             pgd.select(Guest)
             .columns(
                 pgd.fn.array_agg(Guest.first_name, default=[]),
                 pgd.fn.string_agg(Guest.first_name, ",", default="none"),
-                pgd.fn.jsonb_agg(Guest.first_name, default=[]),
             )
             .where(Guest.email == "nobody@dorm.example")
         )
         assert agg_names == []
         assert agg_joined == "none"
-        assert agg_json == []
 
         # pgd.ctid(Guest) bounded batch delete
         g1 = await pool.insert(

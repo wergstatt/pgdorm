@@ -161,7 +161,6 @@ def jsonb(
     *,
     default: object = UNSET,
     default_factory: Callable[[], object] | None = None,
-    index: bool = False,
     immutable: bool = False,
     secret: bool = False,
     comment: str | None = None,
@@ -178,7 +177,6 @@ def jsonb(
     return _FieldSpec(
         default=default,
         default_factory=default_factory,
-        index=index,
         immutable=immutable,
         secret=secret,
         comment=comment,

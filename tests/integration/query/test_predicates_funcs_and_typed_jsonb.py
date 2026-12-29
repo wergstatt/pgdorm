@@ -16,7 +16,6 @@ from pgdorm.query import (
     bool_and,
     bool_or,
     count,
-    jsonb_agg,
     select_from_func,
     string_agg,
     ts_headline,
@@ -68,9 +67,9 @@ class SeriesItem:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class KvItem:
-    key: str
-    value: str
+class OptItem:
+    option_name: str
+    option_value: str
 
 
 STARTS_WITH = InfixOp("^@", returns=bool)
@@ -148,16 +147,13 @@ async def test_bare_bool_predicates_order_by_expr_and_dml_live(dorm_db: TestDB) 
             pg_max(Guest.peanut_points, filter=Guest.extra_peanuts),
             array_agg(Guest.first_name, filter=Guest.extra_peanuts),
             string_agg(Guest.first_name, ",", filter=Guest.extra_peanuts),
-            jsonb_agg(Guest.first_name, filter=Guest.extra_peanuts),
             bool_and(Guest.mud_bath_access, filter=Guest.extra_peanuts),
             bool_or(Guest.marketing_opt_in, filter=Guest.extra_peanuts),
         )
         .group_by(Guest.last_name, Guest.mud_bath_access)
         .having(Guest.mud_bath_access)
     )
-    assert_matches(
-        agg_row, (1, 25, anything(), 25, 25, ["Ada"], "Ada", ["Ada"], is_(True), is_(False))
-    )
+    assert_matches(agg_row, (1, 25, anything(), 25, 25, ["Ada"], "Ada", is_(True), is_(False)))
 
     # Bare Expr in Select.order_by + include(where=Col[bool])
     included = await dorm_db.all(
@@ -278,25 +274,29 @@ async def test_select_from_func_ts_headline_and_params_live(dorm_db: TestDB) -> 
     items = await dorm_db.all(filtered_gen)
     assert items == [SeriesItem(n=5), SeriesItem(n=4), SeriesItem(n=3)]
 
-    # select_from_func with composite SRF (jsonb_each_text) + .columns + .into
-    kv = select_from_func(
-        pgd.func("jsonb_each_text", pgd.lit({"b": "two", "a": "one"}, "jsonb")),
-        alias="kv",
+    # select_from_func with composite SRF (pg_options_to_table) + .columns + .into
+    opt = select_from_func(
+        pgd.func("pg_options_to_table", pgd.lit(["b=two", "a=one"], pg_type=list[str])),
+        alias="opt",
     )
-    kv_rows = await dorm_db.all(
-        kv.columns(kv.col("key", str), kv.col("value", str))
-        .order_by(kv.col("key", str))
-        .into(KvItem)
+    opt_rows = await dorm_db.all(
+        opt.columns(opt.col("option_name", str), opt.col("option_value", str))
+        .order_by(opt.col("option_name", str))
+        .into(OptItem)
     )
-    assert kv_rows == [KvItem(key="a", value="one"), KvItem(key="b", value="two")]
+    assert opt_rows == [
+        OptItem(option_name="a", option_value="one"),
+        OptItem(option_name="b", option_value="two"),
+    ]
 
 
-async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
+async def test_typed_jsonb_roundtrip_and_whole_doc_ops_live(pg_db: TestDB) -> None:
     await pg_db.create_all(MemberProfile)
 
-    # 1. Insert typed Pydantic + dataclass + discriminated union + SQL-expr JSONB override
+    # 1. Insert typed Pydantic + dataclass + discriminated union rows
     dark = ProfilePrefs(theme="dark", alerts=True, tags=["vip", "beta"])
     compact = ProfilePrefs(theme="compact", alerts=False, tags=[])
+    solarized = ProfilePrefs(theme="solarized", alerts=False, tags=["nightly"])
     web = AuditTag(source="web", score=9)
     backup = AuditTag(source="backup", score=3)
     click = ClickPayload(target="upgrade")
@@ -312,47 +312,34 @@ async def test_typed_jsonb_roundtrip_and_operators_live(pg_db: TestDB) -> None:
 
     p2 = await pg_db.one(
         pgd.insert(MemberProfile)
-        .values(
-            prefs=pgd.func(
-                "jsonb_build_object",
-                "theme",
-                "solarized",
-                "alerts",
-                False,
-                "tags",
-                pgd.func("jsonb_build_array", "nightly"),
-            ),
-            payload=ViewPayload(seconds=15),
-        )
+        .values(prefs=solarized, payload=ViewPayload(seconds=15))
         .returning(MemberProfile)
     )
     assert_matches(
         p2,
-        prefs=ProfilePrefs(theme="solarized", alerts=False, tags=["nightly"]),
+        prefs=solarized,
         opt_prefs=None,
         audit=AuditTag(source="cli", score=1),
         payload=ViewPayload(seconds=15),
     )
 
-    # 2. Live JSONB operators: ->, ->>, @>, ?, ?|, ?&
-    row = await pg_db.one(
-        pgd.select(MemberProfile)
-        .columns(
-            MemberProfile.prefs.json_text("theme"),
-            MemberProfile.prefs.json_get("alerts"),
-        )
-        .where(
-            MemberProfile.prefs.json_contains({"theme": "dark"}),
-            MemberProfile.prefs.json_has_key("tags"),
-            MemberProfile.prefs.json_has_any_key(["missing", "theme"]),
-            MemberProfile.prefs.json_has_all_keys(["theme", "alerts", "tags"]),
+    # 2. Whole-document predicates: ==, !=, is_null(), is_not_null(), is_distinct_from()
+    found_dark = await pg_db.one(
+        pgd.select(MemberProfile).where(
+            (MemberProfile.prefs == dark)
+            & (MemberProfile.prefs != solarized)
+            & MemberProfile.opt_prefs.is_not_null()
+            & MemberProfile.prefs.is_distinct_from(MemberProfile.opt_prefs)
         )
     )
-    assert row == ("dark", True)
+    assert found_dark.member_profile_id == p1.member_profile_id
 
-    # 3. Hydrate full typed rows back via SELECT
+    found_null = await pg_db.one(pgd.select(MemberProfile).where(MemberProfile.opt_prefs.is_null()))
+    assert found_null.member_profile_id == p2.member_profile_id
+
+    # 3. Hydrate full typed rows back via SELECT ordered by PK
     hydrated = await pg_db.all(
-        pgd.select(MemberProfile).order_by(MemberProfile.prefs.json_text("theme"))
+        pgd.select(MemberProfile).order_by(MemberProfile.member_profile_id.asc())
     )
     assert_matches(
         hydrated,

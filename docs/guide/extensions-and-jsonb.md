@@ -4,9 +4,9 @@ Model strongly typed, version-evolving `JSONB` payloads with `pgd.jsonb()`, decl
 
 ---
 
-## 1. Typed `pgd.jsonb()` with Schema Evolution & JSONB Operators
+## 1. Typed `pgd.jsonb()` with Schema Evolution
 
-Model **strongly typed `pgd.jsonb()` columns** backed by Pydantic `BaseModel` (non-`RootModel`), `@dataclass`, or a discriminated `Union` for zero-downtime schema evolution. Pydantic stays lazily imported (`pydantic` is not loaded on `import pgdorm`), and every write and read is validated through a cached `TypeAdapter` (for untyped `dict` / `JsonObject` document bags, see [When NOT to Use `pgdorm`](when-not-to-use.md#1-untyped-document-centric-jsonb-schemas)):
+Model **strongly typed `pgd.jsonb()` columns** backed by Pydantic `BaseModel` (non-`RootModel`), `@dataclass`, `TypedDict`, or a discriminated `Union` for zero-downtime schema evolution. Pydantic stays lazily imported (`pydantic` is not loaded on `import pgdorm`), and every write and read is validated through a cached `TypeAdapter` (for untyped `dict` document bags or SQL JSON querying, see [When NOT to Use `pgdorm`](when-not-to-use.md#1-untyped-document-centric-jsonb-schemas-sql-json-querying)):
 
 <!-- dorm:code extensions_and_jsonb#ComfortPrefsV1 -->
 ```python title="examples/extensions_and_jsonb.py · ComfortPrefsV1"
@@ -34,7 +34,10 @@ class GuestPreference(pgd.Table, schema=SCHEMA):
     guest_handle: pgd.Col[str] = pgd.col(unique=True)
     bio: pgd.Col[str]
     is_active: pgd.Col[bool] = pgd.col(default=True)
-    prefs: pgd.Col[ComfortPrefs] = pgd.jsonb(index=True)
+    # Promote fields you want to filter or index on to real columns next to the jsonb document.
+    prefs_version: pgd.Col[str] = pgd.col(index=True)
+    quiet_hours: pgd.Col[bool] = pgd.col(default=True)
+    prefs: pgd.Col[ComfortPrefs] = pgd.jsonb()
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -48,35 +51,33 @@ class GuestPreference(pgd.Table, schema=SCHEMA):
 ```
 <!-- /dorm:code -->
 
-Query typed JSONB payloads with `.json_get()`, `.json_text()`, `.json_contains()`, `.json_has_key()`, `.json_has_any_key()`, and `.json_has_all_keys()` — and combine them directly with bare boolean columns (`GuestPreference.is_active`) in any predicate position:
+`pgd.jsonb()` stores and loads whole typed documents only — `pgdorm` intentionally omits SQL JSON operators and JSON builder functions. Whenever you want to filter or index on a field, promote it to its own real column alongside the `jsonb` document, or load the typed model and filter in Python (whole-document `==`, `!=`, `is_null()`, `is_not_null()`, and `is_distinct_from()` remain supported):
 
 <!-- dorm:code extensions_and_jsonb#typed_jsonb_evolution -->
-```python title="examples/extensions_and_jsonb.py · typed_jsonb_evolution" hl_lines="14 25"
+```python title="examples/extensions_and_jsonb.py · typed_jsonb_evolution" hl_lines="10 23"
 async def typed_jsonb_evolution(pool: pgd.Pool) -> None:
-    # Hydrate discriminated-union JSONB rows and filter with typed JSONB operators.
+    # Filter on promoted relational columns, then inspect the typed ComfortPrefs model in Python.
     rows = await pool.all(
         pgd.select(GuestPreference)
-        .where(
-            GuestPreference.is_active
-            & GuestPreference.prefs.json_contains({"quiet_hours": True})
-            & GuestPreference.prefs.json_has_key("pillow")
-        )
+        .where(GuestPreference.is_active & GuestPreference.quiet_hours)
         .order_by(GuestPreference.guest_handle.asc())
     )
     summary = [(r.guest_handle, type(r.prefs).__name__, r.prefs.pillow) for r in rows]
     print(f"jsonb rows={summary}")
     # => jsonb rows=[('bram', 'ComfortPrefsV2', 'cedar'), ('jumbo', 'ComfortPrefsV1', 'feather')]
 
-    v2_handles = await pool.scalars(
+    v2_rows = await pool.all(
         pgd.select(GuestPreference)
-        .columns(GuestPreference.guest_handle)
-        .where(
-            GuestPreference.prefs.json_has_all_keys(["pillow", "ambient_temp_c"])
-            & (GuestPreference.prefs.json_text("version") == "v2")
-        )
+        .where(GuestPreference.prefs_version == "v2")
+        .order_by(GuestPreference.guest_handle.asc())
     )
-    print(f"v2 handles={v2_handles}")
-    # => v2 handles=['bram']
+    cool_handles = [
+        r.guest_handle
+        for r in v2_rows
+        if isinstance(r.prefs, ComfortPrefsV2) and r.prefs.ambient_temp_c <= 20
+    ]
+    print(f"v2 cool handles={cool_handles}")
+    # => v2 cool handles=['bram']
 ```
 <!-- /dorm:code -->
 
@@ -414,16 +415,17 @@ Expand the live PostgreSQL capture from `examples/extensions_and_jsonb.py`:
 
 ```sql
 -- ── round trip 1 ──
-SELECT guest_preference_id, guest_handle, bio, is_active, prefs
+SELECT guest_preference_id, guest_handle, bio, is_active, prefs_version, quiet_hours, prefs
 FROM ext_jsonb.guest_preference
-WHERE is_active AND prefs @> $1 AND prefs ? $2
+WHERE is_active AND quiet_hours
 ORDER BY guest_handle ASC;
 -- → 2 rows
 
 -- ── round trip 2 ──
-SELECT guest_handle
+SELECT guest_preference_id, guest_handle, bio, is_active, prefs_version, quiet_hours, prefs
 FROM ext_jsonb.guest_preference
-WHERE prefs ?& $1 AND prefs ->> $2 = $3;
+WHERE prefs_version = $1
+ORDER BY guest_handle ASC;
 -- → 1 row
 
 -- ── round trip 3 ──
@@ -479,13 +481,13 @@ LEFT JOIN pg_catalog.pg_collation ON pg_attribute.attcollation = pg_collation.oi
 LEFT JOIN pg_catalog.pg_namespace AS coll_ns ON pg_collation.collnamespace = coll_ns.oid
 WHERE pg_namespace.nspname = ANY($1) AND pg_class.relkind = ANY($2) AND pg_attribute.attnum > $3 AND pg_attribute.attisdropped = $4
 ORDER BY pg_attribute.attrelid ASC, pg_attribute.attnum ASC;
--- → 20 rows
+-- → 22 rows
 SELECT pg_attrdef.adrelid, pg_attrdef.adnum, pg_get_expr(pg_attrdef.adbin, pg_attrdef.adrelid)
 FROM pg_catalog.pg_attrdef
 JOIN pg_catalog.pg_class ON pg_attrdef.adrelid = pg_class.oid
 JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 WHERE pg_namespace.nspname = ANY($1);
--- → 4 rows
+-- → 5 rows
 SELECT pg_constraint.conrelid, pg_constraint.conname, pg_constraint.contype, pg_constraint.conkey, pg_constraint.confrelid, pg_constraint.confkey, pg_constraint.convalidated, pg_constraint.conenforced, pg_constraint.condeferrable, pg_constraint.condeferred, pg_constraint.conperiod, pg_get_constraintdef(pg_constraint.oid, $1), ref_ns.nspname AS ref_schema, ref_cls.relname AS ref_table
 FROM pg_catalog.pg_constraint
 JOIN pg_catalog.pg_class ON pg_constraint.conrelid = pg_class.oid
@@ -493,7 +495,7 @@ JOIN pg_catalog.pg_namespace ON pg_class.relnamespace = pg_namespace.oid
 LEFT JOIN pg_catalog.pg_class AS ref_cls ON pg_constraint.confrelid = ref_cls.oid
 LEFT JOIN pg_catalog.pg_namespace AS ref_ns ON ref_cls.relnamespace = ref_ns.oid
 WHERE pg_namespace.nspname = ANY($2) AND pg_constraint.conparentid = $3;
--- → 27 rows
+-- → 29 rows
 SELECT pg_index.indrelid, idx_rel.relname, pg_index.indisunique, pg_index.indisprimary, pg_index.indisvalid, pg_index.indnullsnotdistinct, idx_rel.reloptions, pg_get_indexdef(pg_index.indexrelid)
 FROM pg_catalog.pg_index
 JOIN pg_catalog.pg_class AS tbl_rel ON pg_index.indrelid = tbl_rel.oid

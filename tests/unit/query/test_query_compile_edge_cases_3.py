@@ -133,10 +133,12 @@ def test_compile_core_cte_and_select_edge_cases() -> None:
         pgd.compile(empty_sel)
 
     fn_q1 = pgd.select_from_func(
-        pgd.func("jsonb_each_text", pgd.lit("{}")), alias="kv", columns=[("k", str), ("v", str)]
+        pgd.func("pg_options_to_table", pgd.lit(["a=1"], pg_type=list[str])),
+        alias="kv",
+        columns=[("k", str), ("v", str)],
     )
     fn_q2 = pgd.select_from_func(
-        pgd.func("jsonb_each_text", pgd.lit("{}")),
+        pgd.func("pg_options_to_table", pgd.lit(["a=1"], pg_type=list[str])),
         alias="kv",
         columns=[("k", str), ("v", str)],
         with_ordinality=True,

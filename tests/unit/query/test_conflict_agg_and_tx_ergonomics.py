@@ -98,14 +98,12 @@ def test_on_conflict_target_where_and_expression_targets() -> None:
 def test_aggregate_default_coalesce_kwarg() -> None:
     arr_expr = pgd.fn.array_agg(Guest.first_name, default=[])
     str_expr = pgd.fn.string_agg(Guest.first_name, ", ", default="")
-    js_expr = pgd.fn.jsonb_agg(Guest.first_name, default=[])
 
-    q = pgd.compile(pgd.select(Guest).columns(arr_expr, str_expr, js_expr))
+    q = pgd.compile(pgd.select(Guest).columns(arr_expr, str_expr))
     assert "coalesce(array_agg(first_name), $1)" in q.sql
     assert "coalesce(string_agg(first_name, $2), $3)" in q.sql
-    assert "coalesce(jsonb_agg(first_name), $4)" in q.sql
-    assert q.params == ([], ", ", "", [])
-    assert q.param_types == ("TEXT[]", "TEXT", "TEXT", "JSONB")
+    assert q.params == ([], ", ", "")
+    assert q.param_types == ("TEXT[]", "TEXT", "TEXT")
 
 
 class _StubConn:

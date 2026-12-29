@@ -492,13 +492,6 @@ Native PostgreSQL `box` rectangle canonicalized to opposite `(high, low)` `Point
 
 Recursive type alias for any JSON-compatible value.
 
-### `JsonObject` {#JsonObject}
-
-<!-- dorm:sig pgdorm.typing:JsonObject -->
-<!-- /dorm:sig -->
-
-Type alias for a JSON object (`dict[str, JsonValue]`).
-
 ### `JsonMode` {#JsonMode}
 
 <!-- dorm:sig pgdorm.typing:JsonMode -->
@@ -536,7 +529,7 @@ Union of all Python values accepted as bind parameters by the binary wire encode
 <!-- dorm:sig pgdorm:jsonb -->
 <!-- /dorm:sig -->
 
-Declares a typed, Pydantic-validated PostgreSQL `JSONB` column backed by a `BaseModel` (non-`RootModel`), `@dataclass`, or discriminated `Union`. Pass `index=True` to emit a `GIN` index automatically. Untyped `dict` / `JsonObject` columns remain forbidden. See [Extensions, Typed JSONB & Temporal Constraints](../guide/extensions-and-jsonb.md).
+Declares a typed, Pydantic-validated PostgreSQL `JSONB` column backed by a `BaseModel` (non-`RootModel`), `@dataclass`, `TypedDict`, or discriminated `Union` for whole-document CRUD. Untyped `dict` columns and SQL JSON operators remain forbidden — promote filterable fields to real columns or filter in Python. See [Extensions, Typed JSONB & Temporal Constraints](../guide/extensions-and-jsonb.md).
 
 ### `Extension` {#Extension}
 

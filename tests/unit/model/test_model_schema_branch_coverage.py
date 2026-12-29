@@ -204,9 +204,10 @@ def test_remaining_model_branches() -> None:
     )
     assert len(ddl_m._walk_nodes(ast_m.UnaryOpNode(op="-", operand=c_a))) == 2
     assert "@>" in Booking.stay.contains(Range(date(2026, 1, 1), date(2026, 1, 2))).to_ddl_sql()
+    assert arith_m.to_expr_node(_MiniDc(k=1), expected_pg_type=None)[0].pg_type == "jsonb"
     assert all(
-        arith_m.to_expr_node(v, expected_pg_type=None)[0].pg_type == "jsonb"
-        for v in ({"x": 1}, [1, 2], _MiniDc(k=1))
+        arith_m.to_expr_node(v, expected_pg_type=None)[0].pg_type is None
+        for v in ({"x": 1}, [1, 2])
     )
     assert "LIKE" in pgd.func("lower", Guest.first_name).contains("abc").to_ddl_sql()
     assert "@>" in pgd.func("coalesce", Room.amenities, Room.amenities).contains(["a"]).to_ddl_sql()

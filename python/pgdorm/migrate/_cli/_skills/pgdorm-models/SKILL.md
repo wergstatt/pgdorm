@@ -34,3 +34,4 @@ SCHEMA = pg.Registry(StatusType, Account)
 
 - No raw SQL escape hatches (`pg.raw` does not exist): express checks, defaults, and policies via typed expressions.
 - No implicit mutable state tracking or lazy relationship loading; every column and constraint is explicit and statically typed.
+- No SQL JSON querying or JSONB GIN indexing: `pg.jsonb()` stores and loads whole typed models only; promote any field you need to filter or index into a real column next to the document.

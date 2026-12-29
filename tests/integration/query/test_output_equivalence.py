@@ -524,34 +524,26 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
         for item in client_nested
     ] == expected
 
-    rooms_arr = pgd.fn.coalesce(
-        pgd.fn.jsonb_agg(
-            pgd.fn.json_object(room_id=Room.room_id, number=Room.number),
-            order_by=[Room.room_id.asc()],
-        ),
-        pgd.cast(pgd.lit("[]"), "JSONB", returns=list[pgt.JsonValue]),
-    ).alias("rooms")
+    room_nums_arr = pgd.fn.array_agg(
+        Room.number,
+        order_by=[Room.room_id.asc()],
+        default=[],
+    ).alias("room_numbers")
     rooms_lat = pgd.lateral(
-        pgd.select(Room).columns(rooms_arr).where(Room.dormitory_id == Dormitory.dormitory_id),
+        pgd.select(Room).columns(room_nums_arr).where(Room.dormitory_id == Dormitory.dormitory_id),
         alias="r_agg",
     )
     nested_q = (
         pgd.select(Dormitory)
         .join_lateral(rooms_lat, kind=pgd.enums.LateralJoinKind.LEFT)
-        .columns(Dormitory.dormitory_id, Dormitory.code, rooms_lat[rooms_arr])
+        .columns(Dormitory.dormitory_id, Dormitory.code, rooms_lat[room_nums_arr])
         .order_by(Dormitory.dormitory_id.asc())
     )
+    expected_nums = [(d_id, code, [n for _, n in rs]) for d_id, code, rs in expected]
     for mode in (pgd.enums.JsonMode.CLIENT, pgd.enums.JsonMode.SERVER):
         raw = json.loads(await pool.json(nested_q, mode=mode))
-        actual = [
-            (
-                item["dormitory_id"],
-                item["code"],
-                [(r["room_id"], r["number"]) for r in item["rooms"]],
-            )
-            for item in raw
-        ]
-        assert actual == expected
+        actual = [(item["dormitory_id"], item["code"], item["room_numbers"]) for item in raw]
+        assert actual == expected_nums
 
 
 async def test_nested_json_zero_hydration_all_variants(dorm_db: TestDB) -> None:

@@ -1,4 +1,5 @@
 import ast
+import inspect
 import io
 import re
 import tokenize
@@ -269,3 +270,24 @@ def test_no_non_narrowing_runtime_asserts_in_pgdorm() -> None:
         "(use explicit `if ...: raise ...` so `python -O` cannot strip checks):\n  "
         + "\n  ".join(hits)
     )
+
+
+def test_no_public_sql_json_operators_or_builders() -> None:
+    """Enforce that no public API reads or builds part of a JSON document in SQL."""
+    root_json = sorted(name for name in pgd.__all__ if "json" in name.lower())
+    assert root_json == ["jsonb"], (
+        f"Only pgd.jsonb (whole-document storage) may mention json in pgdorm.__all__: {root_json}"
+    )
+    assert "table_row" not in pgd.__all__
+    assert "index" not in inspect.signature(pgd.jsonb).parameters
+
+    fn_json = sorted(name for name in pgd.fn.__all__ if "json" in name.lower())
+    assert not fn_json, f"pgdorm.fn must not export JSON SQL builders: {fn_json}"
+
+    types_json = sorted(name for name in pgd.types.__all__ if "json" in name.lower())
+    assert not types_json, f"pgdorm.types must not export JSON SQL types: {types_json}"
+
+    expr_json = sorted(
+        name for name in dir(pgd.Expr) if not name.startswith("_") and "json" in name.lower()
+    )
+    assert not expr_json, f"pgd.Expr must not expose SQL JSON operators: {expr_json}"

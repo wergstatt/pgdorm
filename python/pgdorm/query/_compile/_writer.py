@@ -45,7 +45,6 @@ from pgdorm.model import (
     Table,
     TableAlias,
     TableInfo,
-    TableRowNode,
     TupleNode,
     TypeTable,
     TypeTableAlias,
@@ -68,12 +67,6 @@ BINOP_PREC: dict[str, int] = {
     ">": 50,
     ">=": 50,
     "||": 60,
-    "->": 60,
-    "->>": 60,
-    "#?": 60,
-    "?": 60,
-    "?|": 60,
-    "?&": 60,
     "+": 70,
     "-": 70,
     "*": 80,
@@ -165,10 +158,6 @@ def _emit_tuple(w: _ExprWriterProto, n: TupleNode) -> str:
     return f"({', '.join(w.render_expr(it) for it in n.items)})"
 
 
-def _emit_table_row(w: _ExprWriterProto, n: TableRowNode) -> str:
-    return quote_ident(w.alias_remap.get(n.table, n.table))
-
-
 def _emit_excluded(_w: _ExprWriterProto, n: ExcludedNode) -> str:
     return f"EXCLUDED.{quote_ident(n.name)}"
 
@@ -182,7 +171,6 @@ _SIMPLE_DISPATCH: dict[type[ExprNode], Callable[..., str]] = {
     CastNode: _emit_cast,
     ExtractNode: _emit_extract,
     TupleNode: _emit_tuple,
-    TableRowNode: _emit_table_row,
     ExcludedNode: _emit_excluded,
     OldNewNode: _emit_old_new,
 }

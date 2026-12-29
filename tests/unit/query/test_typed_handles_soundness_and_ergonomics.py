@@ -290,7 +290,7 @@ def test_recursive_cte_errors(exc: type[Exception], match: str, name: str, kw: A
         (r"expects a Col or aliased Expr", _AGG, "guest_id"),
         ("is not projected", _AGG, Guest.email),
         ("incompatible with key type", _AGG, Guest.first_name.alias("guest_id")),
-        ("incompatible with key type", _FAM, pgd.lit([1]).alias("amenities")),
+        ("incompatible with key type", _FAM, pgd.lit([1], pg_type=list[int]).alias("amenities")),
         ("incompatible with key type", _NUM, Guest.created_at.alias("description")),
     ],
 )

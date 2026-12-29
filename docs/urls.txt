@@ -29,7 +29,7 @@
 /guide/why-pgdorm/#where-to-go-next
 /guide/when-not-to-use/
 /guide/when-not-to-use/#when-not-to-use-pgdorm-known-limitations
-/guide/when-not-to-use/#1-untyped-document-centric-jsonb-schemas
+/guide/when-not-to-use/#1-untyped-document-centric-jsonb-schemas-sql-json-querying
 /guide/when-not-to-use/#2-legacy-or-brownfield-schemas-with-non-conformant-primary-keys
 /guide/when-not-to-use/#3-raw-sql-escape-hatches-unmanaged-server-routines
 /guide/when-not-to-use/#4-apps-expecting-an-identity-map-or-stateful-session
@@ -83,7 +83,7 @@
 /guide/rbac-and-rls/#live-wire-transcript
 /guide/extensions-and-jsonb/
 /guide/extensions-and-jsonb/#extensions-typed-jsonb-temporal-constraints
-/guide/extensions-and-jsonb/#1-typed-pgdjsonb-with-schema-evolution-jsonb-operators
+/guide/extensions-and-jsonb/#1-typed-pgdjsonb-with-schema-evolution
 /guide/extensions-and-jsonb/#2-extension-author-toolkit-extension-indexaccessmethod-infixop-srfs
 /guide/extensions-and-jsonb/#3-temporal-period-foreign-keys-exclude-constraints
 /guide/extensions-and-jsonb/#4-dedicated-__policies__-pgddualpool-pgdretrypolicy-txexplain
@@ -783,7 +783,6 @@
 /reference/models-and-types/#point
 /reference/models-and-types/#box
 /reference/models-and-types/#jsonvalue
-/reference/models-and-types/#jsonobject
 /reference/models-and-types/#jsonmode
 /reference/models-and-types/#tsvector
 /reference/models-and-types/#tsquery
@@ -921,7 +920,6 @@
 /reference/expressions-and-functions/#max
 /reference/expressions-and-functions/#array_agg
 /reference/expressions-and-functions/#string_agg
-/reference/expressions-and-functions/#jsonb_agg
 /reference/expressions-and-functions/#bool_and
 /reference/expressions-and-functions/#bool_or
 /reference/expressions-and-functions/#percentile_cont
@@ -959,11 +957,6 @@
 /reference/expressions-and-functions/#setweight
 /reference/expressions-and-functions/#tsvector_concat
 /reference/expressions-and-functions/#lexemeweight
-/reference/expressions-and-functions/#jsonb-sqljson-helpers
-/reference/expressions-and-functions/#table_row
-/reference/expressions-and-functions/#row_to_json
-/reference/expressions-and-functions/#to_jsonb
-/reference/expressions-and-functions/#json_object
 /reference/expressions-and-functions/#session-identity-system-columns
 /reference/expressions-and-functions/#current_user
 /reference/expressions-and-functions/#session_user
@@ -1249,7 +1242,6 @@
 /reference/typing-and-testing/#exprbase
 /reference/typing-and-testing/#hydrationtarget
 /reference/typing-and-testing/#interval
-/reference/typing-and-testing/#jsonscalar
 /reference/typing-and-testing/#namedexpr
 /reference/typing-and-testing/#paramrefbase
 /reference/typing-and-testing/#pgscalar

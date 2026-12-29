@@ -130,8 +130,6 @@ def check_duplicate_names(
 
 
 def inline_index_using(col: ColBase) -> IndexMethod:
-    if col.pg_type == "jsonb":
-        return IndexMethod.GIN
     if col.pg_type in ("point", "box", "custom:point", "custom:box"):
         return IndexMethod.GIST
     return IndexMethod.BTREE

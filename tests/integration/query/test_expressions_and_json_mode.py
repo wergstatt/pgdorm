@@ -13,8 +13,6 @@ from pgdorm.testing import (
     contains,
     create,
     gt,
-    has_length,
-    instance_of,
     make_factory,
 )
 from tests.test_support.dorm import (
@@ -69,7 +67,7 @@ async def _seed_docs(dorm_db: pgd.Pool) -> tuple[Guest, Guest]:
     return g1, g2
 
 
-async def test_server_side_json_mode_and_json_object_chunking(dorm_db: pgd.Pool) -> None:
+async def test_server_side_json_mode(dorm_db: pgd.Pool) -> None:
     await _seed_docs(dorm_db)
     q = (
         pgd.select(Guest)
@@ -146,20 +144,6 @@ async def test_server_side_json_mode_and_json_object_chunking(dorm_db: pgd.Pool)
     dto_client = json.loads(await dorm_db.json(dto_q, mode=pgd.enums.JsonMode.CLIENT))
     assert dto_server == dto_client
     assert dto_server[0] == {"given_name": "rust-pg", "points": 4}
-
-    # pg.json_object with <=50 and 60 (>50 auto-chunked) fields
-    small_obj = (
-        await dorm_db.one(
-            pgd.select(Guest)
-            .columns(pgd.fn.json_object(slug=Guest.first_name, qty=Guest.peanut_points))
-            .where(Guest.first_name == "rust-pg")
-        )
-    )[0]
-    assert small_obj == {"slug": "rust-pg", "qty": 4}
-
-    many_fields = {f"k{i}": i for i in range(60)}
-    big_obj = (await dorm_db.one(pgd.select_expr(pgd.fn.json_object(**many_fields))))[0]
-    assert_matches(big_obj, instance_of(dict) & has_length(60) & {"k0": 0, "k59": 59})
 
 
 async def test_insert_from_select_and_pipeline_live(dorm_db: pgd.Pool) -> None:
@@ -296,21 +280,6 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
         .where(weighted_vec.ts_match(q_ts))
     )
     assert_matches(weighted_rows, [(anything(), gt(fts_rows[0][1]))])
-
-    # Whole-row references: row_to_json(Table) & to_jsonb(alias)
-    d_alias = Guest.alias("d")
-    whole_row = await dorm_db.one(
-        pgd.select(d_alias)
-        .columns(pgd.fn.row_to_json(d_alias), pgd.fn.to_jsonb(d_alias))
-        .where(d_alias.first_name == "rust-pg")
-    )
-    assert_matches(
-        whole_row,
-        (
-            instance_of(dict, first_name="rust-pg"),
-            instance_of(dict, peanut_points=4),
-        ),
-    )
 
     # Multi-column join_cte
     cnt = pgd.fn.count().alias("cnt")

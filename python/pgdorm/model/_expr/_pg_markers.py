@@ -12,11 +12,10 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Annotated, Protocol
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel
-
+from pgdorm.model._expr._builtins import validate_json_safe_operator
 from pgdorm.model._expr._errors import SchemaLintError
 from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._idents import (
@@ -36,17 +35,7 @@ from pgdorm.model._expr._pg_values import (
 )
 from pgdorm.model._expr._setting import TypeDecorator
 
-type JsonScalar = bool | int | float | str | None
-type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
-type JsonObject = Mapping[str, JsonValue]
-
-
-class _DataclassLike(Protocol):
-    @property
-    def __dataclass_fields__(self) -> Mapping[str, object]: ...
-
-
-type JsonBInput = JsonValue | BaseModel | _DataclassLike
+type JsonValue = bool | int | float | str | Sequence[JsonValue] | Mapping[str, JsonValue] | None
 type InetScalar = (
     IPv4Network | IPv6Network | IPv4Interface | IPv6Interface | IPv4Address | IPv6Address | str
 )
@@ -168,7 +157,7 @@ class InfixOp[R](InfixOpBase):
         returns: type[R],
         extension: Extension | None = None,
     ) -> None:
-        self.symbol = validate_pg_operator(symbol)
+        self.symbol = validate_json_safe_operator(validate_pg_operator(symbol))
         if not isinstance(returns, type):
             raise TypeError(f"InfixOp returns= must be a Python type, got {returns!r}")
         if extension is not None and not isinstance(extension, Extension):
@@ -283,8 +272,6 @@ __all__ = [
     "Int2",
     "Int4",
     "Interval",
-    "JsonObject",
-    "JsonScalar",
     "JsonValue",
     "MaxLen",
     "Numeric",

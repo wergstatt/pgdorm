@@ -49,7 +49,6 @@ from pgdorm.model._schema._instance import (
     init_table_instance,
     replace_table_instance,
     repr_table_instance,
-    table_row,
 )
 from pgdorm.model._schema._meta_build import (
     build_slot_namespace,
@@ -292,5 +291,4 @@ __all__ = [
     "Table",
     "TableAlias",
     "TableMeta",
-    "table_row",
 ]

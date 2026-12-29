@@ -64,7 +64,7 @@ ORDER BY score DESC
 
 -- flush · 1 RTT
 -- [1] → 1 row
-SELECT string_agg(title, $1 ORDER BY score DESC) AS titles, percentile_cont($2) WITHIN GROUP (ORDER BY score ASC) AS p95, array_agg(title ORDER BY score DESC) AS titles_arr, jsonb_agg(to_jsonb(title) ORDER BY score DESC) AS titles_json
+SELECT string_agg(title, $1 ORDER BY score DESC) AS titles, percentile_cont($2) WITHIN GROUP (ORDER BY score ASC) AS p95, array_agg(title ORDER BY score DESC) AS titles_arr
 FROM desk.guest_review
 
 -- flush · 1 RTT

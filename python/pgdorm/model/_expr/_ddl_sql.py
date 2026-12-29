@@ -32,7 +32,6 @@ from pgdorm.model._expr._ast import (
     PolicySubqueryCheck,
     SubqueryNode,
     SubscriptNode,
-    TableRowNode,
     TupleNode,
     UnaryOpNode,
     WindowNode,
@@ -43,8 +42,6 @@ from pgdorm.model._expr._pg_values import PgType
 
 _BIN_PREC: dict[str, int] = {
     "||": 35,
-    "->": 35,
-    "->>": 35,
     "+": 40,
     "-": 40,
     "*": 50,
@@ -333,15 +330,9 @@ def _emit_lit(node: LitNode, *, policy: bool, parent_prec: int) -> str:
     return emit_lit_ddl(node)
 
 
-def _emit_table_row(node: TableRowNode, *, policy: bool, parent_prec: int) -> str:
-    _ = (policy, parent_prec)
-    return maybe_quote_ident(node.table)
-
-
 _EMITTERS: dict[type[ExprNode], Callable[..., str]] = {
     ColNode: _emit_col,
     LitNode: _emit_lit,
-    TableRowNode: _emit_table_row,
     UnaryOpNode: _emit_unary,
     BinaryOpNode: _emit_binary,
     BoolCombineNode: _emit_bool_combine,

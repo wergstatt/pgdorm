@@ -19,7 +19,7 @@ Tests that need PostgreSQL start a throwaway container on their own (pass `--pg=
 | Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
 | :--- | :--- | :---: | :--- | :---: |
 | [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 166 |
-| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 149 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against live PostgreSQL 18/19, directly and behind PgBouncer, with 1-RTT, `EXPLAIN`, and SQL AST branch coverage proofs | 150 |
 | [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, live `__wire__/` and `__probes__/` SQL included | 4 |
 | [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
 | [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 5 |
@@ -67,7 +67,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 29 scopes · 149 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 29 scopes · 150 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
@@ -86,7 +86,7 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 | [`models/mixins/`](./integration/models/mixins/) | `test_mixins`, `typecheck` | `test_support.dorm`, `test_support.factories` |
 | [`models/partitioning/`](./integration/models/partitioning/) | `test_partitioning`, `typecheck` | `test_support.dorm`, `test_support.factories` |
 | [`plans/`](./integration/plans/) | `test_plans` | `test_support.dorm`, `test_support.factories` |
-| [`query/`](./integration/query/) | `test_asof_and_nearest_joins`, `test_correlated_subqueries_and_distinct`, `test_expr_oracle_property`, `test_expressions_and_json_mode`, `test_expressions_casts_and_enums`, `test_json_and_algebra_oracle_property`, `test_merge_cte_and_window_funcs`, `test_multi_table_dml_and_lateral`, `test_output_equivalence`, `test_predicates_funcs_and_typed_jsonb`, `test_query_joins_ctes_and_hydration_invariants`, `test_query_sql_boundaries_and_dml_safety`, `test_relational_oracle`, `test_semi_anti_joins` | `test_support.dorm`, `test_support.external_fk_fixtures`, `test_support.factories`, `test_support.model_fixtures`, `test_support.onboarding` |
+| [`query/`](./integration/query/) | `test_asof_and_nearest_joins`, `test_correlated_subqueries_and_distinct`, `test_expr_oracle_property`, `test_expr_precedence_oracle`, `test_expressions_and_json_mode`, `test_expressions_casts_and_enums`, `test_json_and_algebra_oracle_property`, `test_merge_cte_and_window_funcs`, `test_multi_table_dml_and_lateral`, `test_output_equivalence`, `test_predicates_funcs_and_typed_jsonb`, `test_query_joins_ctes_and_hydration_invariants`, `test_query_sql_boundaries_and_dml_safety`, `test_relational_oracle`, `test_semi_anti_joins` | `test_support.dorm`, `test_support.external_fk_fixtures`, `test_support.factories`, `test_support.model_fixtures`, `test_support.onboarding` |
 | [`relations/composite/`](./integration/relations/composite/) | `test_composite`, `typecheck` | `test_support.dorm`, `test_support.factories` |
 | [`relations/links/`](./integration/relations/links/) | `test_links` | `test_support.dorm`, `test_support.factories` |
 | [`runtime/`](./integration/runtime/) | `test_concurrency_anomalies`, `test_copy_in_keywords_and_unnest_dml`, `test_describe_and_query_verify`, `test_dual_pool_and_rbac_race`, `test_freethreaded_concurrency`, `test_pool_drop_all`, `test_pool_isolation_and_cancellation`, `test_pooler_isolation_and_recovery`, `test_query_runtime_and_migrate_features`, `test_rbac_runtime_and_bootstrap`, `test_read_pool_guardrails`, `test_runtime_safety_live`, `test_shortcuts_and_read_pipeline`, `test_soak_and_recovery`, `test_tx_pipeline_stateful_property`, `test_wire_pipeline_and_codec_framing` | `test_support.dorm`, `test_support.external_fk_fixtures`, `test_support.factories`, `test_support.model_fixtures`, `test_support.onboarding`, `test_support.rbac_fixtures` |
@@ -149,4 +149,4 @@ Every test module, grouped by folder. *Shared helpers* lists what a folder borro
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (352 test modules across 42 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (353 test modules across 42 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

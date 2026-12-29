@@ -201,13 +201,6 @@ Emits `array_agg([DISTINCT] <expr> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 
 Emits `string_agg([DISTINCT] <expr>, <sep> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 
-### `jsonb_agg` {#jsonb_agg}
-
-<!-- dorm:sig pgdorm.fn:jsonb_agg -->
-<!-- /dorm:sig -->
-
-Emits `jsonb_agg([DISTINCT] <expr> [ORDER BY ...]) [FILTER (WHERE ...)]`.
-
 ### `bool_and` {#bool_and}
 
 <!-- dorm:sig pgdorm.fn:bool_and -->
@@ -460,38 +453,6 @@ Concatenates two or more `tsvector` expressions with PostgreSQL's `||` operator 
 <!-- /dorm:sig -->
 
 Strict `StrEnum` of PostgreSQL full-text lexeme weights (`A`, `B`, `C`, `D`) accepted by `pgd.fn.setweight(...)`.
-
----
-
-## JSONB & SQL/JSON Helpers
-
-### `table_row` {#table_row}
-
-<!-- dorm:sig pgdorm:table_row -->
-<!-- /dorm:sig -->
-
-References a whole-row composite value (`<table>`) for use with `row_to_json(...)` or `to_jsonb(...)`.
-
-### `row_to_json` {#row_to_json}
-
-<!-- dorm:sig pgdorm.fn:row_to_json -->
-<!-- /dorm:sig -->
-
-Emits `row_to_json(<target>)`.
-
-### `to_jsonb` {#to_jsonb}
-
-<!-- dorm:sig pgdorm.fn:to_jsonb -->
-<!-- /dorm:sig -->
-
-Emits `to_jsonb(<target>)`.
-
-### `json_object` {#json_object}
-
-<!-- dorm:sig pgdorm.fn:json_object -->
-<!-- /dorm:sig -->
-
-Emits SQL/JSON `json_build_object(k1, v1, ...)` from keyword pairs.
 
 ---
 

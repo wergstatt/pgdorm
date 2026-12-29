@@ -48,7 +48,10 @@ class GuestPreference(pgd.Table, schema=SCHEMA):
     guest_handle: pgd.Col[str] = pgd.col(unique=True)
     bio: pgd.Col[str]
     is_active: pgd.Col[bool] = pgd.col(default=True)
-    prefs: pgd.Col[ComfortPrefs] = pgd.jsonb(index=True)
+    # Promote fields you want to filter or index on to real columns next to the jsonb document.
+    prefs_version: pgd.Col[str] = pgd.col(index=True)
+    quiet_hours: pgd.Col[bool] = pgd.col(default=True)
+    prefs: pgd.Col[ComfortPrefs] = pgd.jsonb()
 
     @classmethod
     def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:
@@ -137,30 +140,28 @@ EXT_REGISTRY = pgd.Registry(
 
 
 async def typed_jsonb_evolution(pool: pgd.Pool) -> None:
-    # Hydrate discriminated-union JSONB rows and filter with typed JSONB operators.
+    # Filter on promoted relational columns, then inspect the typed ComfortPrefs model in Python.
     rows = await pool.all(
         pgd.select(GuestPreference)
-        .where(
-            GuestPreference.is_active
-            & GuestPreference.prefs.json_contains({"quiet_hours": True})
-            & GuestPreference.prefs.json_has_key("pillow")
-        )
+        .where(GuestPreference.is_active & GuestPreference.quiet_hours)
         .order_by(GuestPreference.guest_handle.asc())
     )
     summary = [(r.guest_handle, type(r.prefs).__name__, r.prefs.pillow) for r in rows]
     print(f"jsonb rows={summary}")
     # => jsonb rows=[('bram', 'ComfortPrefsV2', 'cedar'), ('jumbo', 'ComfortPrefsV1', 'feather')]
 
-    v2_handles = await pool.scalars(
+    v2_rows = await pool.all(
         pgd.select(GuestPreference)
-        .columns(GuestPreference.guest_handle)
-        .where(
-            GuestPreference.prefs.json_has_all_keys(["pillow", "ambient_temp_c"])
-            & (GuestPreference.prefs.json_text("version") == "v2")
-        )
+        .where(GuestPreference.prefs_version == "v2")
+        .order_by(GuestPreference.guest_handle.asc())
     )
-    print(f"v2 handles={v2_handles}")
-    # => v2 handles=['bram']
+    cool_handles = [
+        r.guest_handle
+        for r in v2_rows
+        if isinstance(r.prefs, ComfortPrefsV2) and r.prefs.ambient_temp_c <= 20
+    ]
+    print(f"v2 cool handles={cool_handles}")
+    # => v2 cool handles=['bram']
 
 
 async def extension_toolkit_and_srfs(pool: pgd.Pool) -> None:
@@ -387,11 +388,15 @@ async def setup(pool: pgd.Pool) -> None:
                 GuestPreference(
                     guest_handle="jumbo",
                     bio="Loves quiet savanna mornings",
+                    prefs_version="v1",
+                    quiet_hours=True,
                     prefs=ComfortPrefsV1(pillow="feather"),
                 ),
                 GuestPreference(
                     guest_handle="bram",
                     bio="Prefers cool coastal evenings",
+                    prefs_version="v2",
+                    quiet_hours=True,
                     prefs=ComfortPrefsV2(pillow="cedar", ambient_temp_c=18),
                 ),
             ],

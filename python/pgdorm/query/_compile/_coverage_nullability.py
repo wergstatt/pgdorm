@@ -36,7 +36,6 @@ from pgdorm.model import (
     ParamNode,
     SubqueryNode,
     SubscriptNode,
-    TableRowNode,
     TupleNode,
     UnaryOpNode,
     WindowNode,
@@ -51,8 +50,6 @@ from pgdorm.query._ast import (
     source_alias_name,
 )
 from pgdorm.query._clauses import GroupByItem
-
-_JSON_NULLABLE_OPS = frozenset({"->", "->>", "#>", "#>>"})
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -143,14 +140,6 @@ def _all_children_non_null(node: ExprNode, ctx: NullContext) -> bool:
     return all(is_non_null_expr(child, ctx) for child in node.children())
 
 
-def _binary_is_non_null(node: BinaryOpNode, ctx: NullContext) -> bool:
-    return (
-        node.op not in _JSON_NULLABLE_OPS
-        and is_non_null_expr(node.left, ctx)
-        and is_non_null_expr(node.right, ctx)
-    )
-
-
 def _func_is_non_null(node: FuncNode, ctx: NullContext) -> bool:
     bare = node.name.rsplit(".", 1)[-1].lower()
     if bare in ("lower", "upper") and len(node.args) == 1 and _is_range_expr(node.args[0], ctx):
@@ -200,7 +189,6 @@ _NON_NULL_DISPATCH: dict[type[ExprNode], Callable[..., bool]] = {
     InSubqueryNode: _always_false,
     FilterNode: _always_false,
     TupleNode: _always_false,
-    TableRowNode: _always_false,
     CurrvalNode: _always_false,
     UnaryOpNode: _all_children_non_null,
     CastNode: _all_children_non_null,
@@ -212,7 +200,7 @@ _NON_NULL_DISPATCH: dict[type[ExprNode], Callable[..., bool]] = {
     BetweenNode: _all_children_non_null,
     LikeNode: _all_children_non_null,
     BoolCombineNode: _all_children_non_null,
-    BinaryOpNode: _binary_is_non_null,
+    BinaryOpNode: _all_children_non_null,
     FuncNode: _func_is_non_null,
     WindowNode: _window_is_non_null,
     CaseNode: _case_is_non_null,

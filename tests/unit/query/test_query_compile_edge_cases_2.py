@@ -409,7 +409,7 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
     for name, expected in [
         ("regexp_split_to_table", "set_returning_expr:regexp_split_to_table"),
         ("generate_series", "set_returning_expr:generate_series"),
-        ("jsonb_path_query_array", None),
+        ("array_length", None),
         ("pg_catalog.ts_debug", "set_returning_expr:ts_debug"),
     ]:
         assert safety_m._check_func_node(ast_m.FuncNode(name=name), frozenset()) == expected

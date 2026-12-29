@@ -300,9 +300,6 @@ def test_pipe_combinators_funcs_grouping_and_operators() -> None:
                 filter=GuestReview.guest_id > 0,
             ),
             pgd.fn.string_agg(GuestReview.title, ",", order_by=[GuestReview.guest_review_id.asc()]),
-            pgd.fn.jsonb_agg(
-                pgd.fn.to_jsonb(GuestReview), order_by=[GuestReview.guest_review_id.asc()]
-            ),
             pgd.fn.bool_and(GuestReview.guest_id > 0),
             pgd.fn.bool_or(GuestReview.guest_id > 10),
             pgd.fn.percentile_cont(0.5, order_by=GuestReview.guest_id),
@@ -325,7 +322,6 @@ def test_pipe_combinators_funcs_grouping_and_operators() -> None:
         "least(",
         "array_agg(",
         "string_agg(",
-        "jsonb_agg(",
         "bool_and(",
         "bool_or(",
         "percentile_cont(",

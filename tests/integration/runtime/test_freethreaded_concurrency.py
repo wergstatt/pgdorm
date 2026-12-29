@@ -112,7 +112,7 @@ async def _run_thread_db_workload(
     pool_mode: pgd.enums.PoolMode,
     shared_hook: _SharedTelemetryHook,
     barrier: threading.Barrier,
-) -> tuple[int, int]:
+) -> tuple[int, list[int]]:
     pool = await pgd.Pool.connect(
         dsn,
         max_size=2,
@@ -212,10 +212,13 @@ async def _run_thread_db_workload(
                     .where(MemberProfile.member_profile_id == prof.member_profile_id)
                     .tag(f"ft.jsonb_hydrate.{tid}")
                 )
-                h_theme = pipe.add(
+                h_eq = pipe.add(
                     pgd.select(MemberProfile)
-                    .columns(MemberProfile.prefs.json_text("theme"))
-                    .where(MemberProfile.member_profile_id == prof.member_profile_id)
+                    .columns(MemberProfile.member_profile_id)
+                    .where(
+                        (MemberProfile.member_profile_id == prof.member_profile_id)
+                        & (MemberProfile.prefs == expected_prefs)
+                    )
                     .tag(f"ft.jsonb_op.{tid}")
                 )
 
@@ -227,7 +230,7 @@ async def _run_thread_db_workload(
             assert hydrated_prof.prefs == expected_prefs
             assert hydrated_prof.audit == expected_audit
             assert hydrated_prof.payload == expected_payload
-            assert h_theme.one() == (expected_prefs.theme,)
+            assert h_eq.one() == (prof.member_profile_id,)
 
         # Exercise dynamic telemetry swap and detach concurrently across threads.
         local_hook = _SharedTelemetryHook()
@@ -251,7 +254,7 @@ async def _run_thread_db_workload(
     finally:
         await pool.close()
 
-    return len(guest_ids), len(profile_ids)
+    return len(guest_ids), profile_ids
 
 
 async def test_multithreaded_live_pg_hydration_jsonb_and_telemetry(
@@ -264,7 +267,7 @@ async def test_multithreaded_live_pg_hydration_jsonb_and_telemetry(
     assert isinstance(shared_hook, pgt.TelemetryHook)
     barrier = threading.Barrier(_THREAD_COUNT)
 
-    def _thread_entry(tid: int) -> tuple[int, int]:
+    def _thread_entry(tid: int) -> tuple[int, list[int]]:
         return asyncio.run(
             _run_thread_db_workload(
                 tid=tid,
@@ -276,12 +279,16 @@ async def test_multithreaded_live_pg_hydration_jsonb_and_telemetry(
             )
         )
 
+    all_profile_ids: list[int] = []
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=_THREAD_COUNT) as executor:
             futures = [executor.submit(_thread_entry, tid) for tid in range(_THREAD_COUNT)]
             results = [fut.result() for fut in futures]
 
-        assert results == [(_ROUNDS_PER_THREAD, _ROUNDS_PER_THREAD)] * _THREAD_COUNT
+        assert [(g_cnt, len(p_ids)) for g_cnt, p_ids in results] == [
+            (_ROUNDS_PER_THREAD, _ROUNDS_PER_THREAD)
+        ] * _THREAD_COUNT
+        all_profile_ids = [pid for _, p_ids in results for pid in p_ids]
 
         expected_rows = _THREAD_COUNT * _ROUNDS_PER_THREAD
         total_guests = await dorm_db.scalar(
@@ -292,7 +299,7 @@ async def test_multithreaded_live_pg_hydration_jsonb_and_telemetry(
         total_profiles = await dorm_db.scalar(
             pgd.select(MemberProfile)
             .columns(pgd.fn.count())
-            .where(MemberProfile.prefs.json_text("theme").like(f"ft-{run_id}-%"))
+            .where(MemberProfile.member_profile_id.in_any(all_profile_ids))
         )
         assert total_profiles == expected_rows
 
@@ -306,11 +313,12 @@ async def test_multithreaded_live_pg_hydration_jsonb_and_telemetry(
             assert shared_hook.op_tags.count(f"ft.jsonb_hydrate.{tid}") == _ROUNDS_PER_THREAD
             assert shared_hook.op_tags.count(f"ft.jsonb_op.{tid}") == _ROUNDS_PER_THREAD
     finally:
-        await dorm_db.execute(
-            pgd.delete(MemberProfile).where(
-                MemberProfile.prefs.json_text("theme").like(f"ft-{run_id}-%")
+        if all_profile_ids:
+            await dorm_db.execute(
+                pgd.delete(MemberProfile).where(
+                    MemberProfile.member_profile_id.in_any(all_profile_ids)
+                )
             )
-        )
 
 
 async def test_shared_pool_across_multiple_threads_and_event_loops(

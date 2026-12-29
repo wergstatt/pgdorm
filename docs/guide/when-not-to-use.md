@@ -6,11 +6,11 @@ If your project falls into one of the categories below, stop here and choose a t
 
 ---
 
-## 1. Untyped document-centric `JSONB` schemas
+## 1. Untyped document-centric `JSONB` schemas & SQL JSON querying
 
-**`pgdorm` forbids untyped `dict` / `JsonObject` `JSONB` columns at class-definition time (`SchemaLintError`).**
+**`pgdorm` forbids untyped `dict` `JSONB` columns at class-definition time (`SchemaLintError`) and omits SQL JSON operators and built-in JSON SQL functions (`QueryBuildError`).**
 
-If your domain revolves around arbitrary, user-defined document blobs with unpredictable keys or heavy `jsonb_path_query` scripting, use a driver or ORM designed for schemaless document storage. For structured relational schemas with typed, Pydantic-validated payloads (`BaseModel`, `@dataclass`, discriminated `Union`), see `pgd.jsonb()` in [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md).
+If your domain revolves around arbitrary, user-defined document blobs with unpredictable keys or heavy `jsonb_path_query` / `->>` / `@>` SQL querying, use a driver or ORM designed for schemaless document storage. For structured relational schemas with typed, Pydantic-validated payloads (`BaseModel`, `@dataclass`, `TypedDict`, discriminated `Union`) stored and loaded as whole documents alongside real relational columns, see `pgd.jsonb()` in [Extensions, Typed JSONB & Temporal Constraints](extensions-and-jsonb.md).
 
 ---
 

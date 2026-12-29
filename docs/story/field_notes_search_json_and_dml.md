@@ -144,9 +144,9 @@ async def lateral_cte_and_pipe(pool: pgd.Pool) -> None:
 Pass `order_by=[...]` to `pgd.fn.string_agg(...)` for deterministic concatenation, and use `pgd.fn.percentile_cont(0.95, order_by=...)` for PostgreSQL `WITHIN GROUP (ORDER BY ...)` percentiles:
 
 <!-- dorm:code fts_jsonpath_and_dml#ordered_and_percentile_aggregates -->
-```python title="examples/fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="25"
+```python title="examples/fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="21"
 async def ordered_and_percentile_aggregates(pool: pgd.Pool) -> None:
-    # Compute ordered string_agg, array_agg, jsonb_agg, and continuous P95 review score in 1 RTT.
+    # Compute ordered string_agg, array_agg, and continuous P95 review score in 1 RTT.
     async with pool.trace() as tr:
         row = await pool.one(
             pgd.select(GuestReview).columns(
@@ -159,15 +159,11 @@ async def ordered_and_percentile_aggregates(pool: pgd.Pool) -> None:
                 pgd.fn.array_agg(GuestReview.title, order_by=[GuestReview.score.desc()]).alias(
                     "titles_arr"
                 ),
-                pgd.fn.jsonb_agg(
-                    pgd.fn.to_jsonb(GuestReview.title), order_by=[GuestReview.score.desc()]
-                ).alias("titles_json"),
             )
         )
     assert tr.rtts == 1
-    titles, p95, titles_arr, titles_json = row
+    titles, p95, titles_arr = row
     assert isinstance(titles_arr, list) and len(titles_arr) == 3
-    assert isinstance(titles_json, list) and len(titles_json) == 3
     print(f"agg ({tr.rtts} RTT): p95={p95:.2f} titles={titles}")
     # => agg (1 RTT): p95=91.20 titles=Warm Mud Spa Guide | Mud Bath Checklist | Sunset Terrace
 ```

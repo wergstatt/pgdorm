@@ -1,4 +1,4 @@
-"""Range, geometry, array, JSONB, LIKE/template, and cast helpers for `ExprBase`."""
+"""Range, geometry, array, LIKE/template, and cast helpers for `ExprBase`."""
 
 import dataclasses
 from collections.abc import Sequence
@@ -18,10 +18,12 @@ from pgdorm.model._expr._ast import (
     SubscriptNode,
     TupleNode,
 )
+from pgdorm.model._expr._builtins import JSON_SQL_ALTERNATIVE_HINT
 from pgdorm.model._expr._errors import QueryBuildError
 from pgdorm.model._expr._expr_base import ExprBase
 from pgdorm.model._expr._geom import Box, Point
 from pgdorm.model._expr._pg_markers import CustomType, Range
+from pgdorm.model._expr._pg_values import is_forbidden_json_pg_type
 from pgdorm.model._expr._setting import ParamRef, SettingBase, SlotBinder, UntypedParamRef
 from pgdorm.model._expr._types import (
     infer_scalar_pg_type,
@@ -326,6 +328,16 @@ def _is_string_pg_type(pg_type: str | None) -> bool:
     return norm in _STR_PG_TYPES or norm.startswith(("varchar(", "char(", "character("))
 
 
+def _reject_json_expr_op(lhs_pg_type: str | None, other: object, *, ctx: str) -> None:
+    rhs_pg_type = other._pg_type if isinstance(other, ExprBase) else None
+    if (lhs_pg_type is not None and is_forbidden_json_pg_type(lhs_pg_type)) or (
+        rhs_pg_type is not None and is_forbidden_json_pg_type(rhs_pg_type)
+    ):
+        raise QueryBuildError(
+            f"{ctx} is forbidden on JSON/JSONB columns. {JSON_SQL_ALTERNATIVE_HINT}"
+        )
+
+
 def build_contains_node(
     lhs: ExprNode,
     val: object,
@@ -334,6 +346,7 @@ def build_contains_node(
     case_sensitive: bool | None = None,
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
     reject_null_operand(val, ctx="contains()")
+    _reject_json_expr_op(lhs_pg_type, val, ctx="contains()")
     if (
         case_sensitive is not None
         or _is_string_pg_type(lhs_pg_type)
@@ -368,6 +381,7 @@ def build_contained_by_node(
     lhs_pg_type: str | None,
 ) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
     reject_null_operand(val, ctx="contained_by()")
+    _reject_json_expr_op(lhs_pg_type, val, ctx="contained_by()")
     if lhs_pg_type in ("point", "custom:point"):
         return _build_geom_op_node(lhs, "<@", val, target_cast="box", match_type=Box)
     rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type)
@@ -465,35 +479,6 @@ def build_array_mut_node(
     return FuncNode(name=fn_name, args=fn_args), lhs_pg_type, tuple(binders)
 
 
-def build_json_key_node(
-    lhs: ExprNode, op: str, key: object
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
-    reject_setting(key)
-    if isinstance(key, (ExprBase, ExprNode, ParamRef, UntypedParamRef)):
-        rnode, binders = to_expr_node(key, expected_pg_type="text")
-        return BinaryOpNode(op=op, left=lhs, right=rnode), binders
-    if isinstance(key, bool) or not isinstance(key, (str, int)):
-        raise TypeError(f"JSONB key must be str or int, got {type(key).__name__}")
-    pg_t = "text" if isinstance(key, str) else "int4"
-    return BinaryOpNode(op=op, left=lhs, right=LitNode(value=key, pg_type=pg_t)), ()
-
-
-def build_json_keys_node(
-    lhs: ExprNode, op: str, keys: object
-) -> tuple[ExprNode, tuple[tuple[str, SlotBinder], ...]]:
-    reject_setting(keys)
-    if isinstance(keys, (ExprBase, ExprNode, ParamRef, UntypedParamRef)):
-        rnode, binders = to_expr_node(keys, expected_pg_type="text[]")
-        return BinaryOpNode(op=op, left=lhs, right=rnode), binders
-    if isinstance(keys, (str, bytes, bytearray, memoryview)) or not isinstance(keys, Sequence):
-        raise TypeError(
-            f"JSONB key matcher expects a sequence of str keys, got {type(keys).__name__}"
-        )
-    if any(not isinstance(k, str) for k in keys):
-        raise TypeError("JSONB key matcher keys must all be str")
-    return BinaryOpNode(op=op, left=lhs, right=LitNode(value=list(keys), pg_type="text[]")), ()
-
-
 def build_like_template_node(lhs: ExprNode, template: object, *, ilike: bool) -> LikeNode:
     if not isinstance(template, Template):
         raise TypeError(
@@ -549,8 +534,6 @@ __all__ = [
     "build_contains_node",
     "build_floordiv_node",
     "build_in_any_node",
-    "build_json_key_node",
-    "build_json_keys_node",
     "build_like_template_node",
     "build_mod_node",
     "build_tuple_compare",

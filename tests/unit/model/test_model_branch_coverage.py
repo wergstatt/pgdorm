@@ -120,10 +120,7 @@ def test_ddl_sql_and_ddl_lit_emitters_and_walkers() -> None:
     at_tz_n = ast_m.AtTimeZoneNode(expr=c_a, tz=ast_m.LitNode(value="UTC", pg_type="text"))
     assert to_ddl(at_tz_n) == "a AT TIME ZONE 'UTC'"
     assert len(walk(at_tz_n)) == 3
-    assert (
-        to_ddl(ast_m.TableRowNode(table="guest")),
-        to_ddl(ast_m.FuncNode(name="CURRENT_USER", args=(), niladic=True)),
-    ) == ("guest", "CURRENT_USER")
+    assert to_ddl(ast_m.FuncNode(name="CURRENT_USER", args=(), niladic=True)) == "CURRENT_USER"
     assert (
         len(walk(ast_m.FilterNode(agg=ast_m.FuncNode(name="count", args=(c_a,)), predicate=c_a)))
         == 4
@@ -386,10 +383,6 @@ def test_expr_geom_defaults_fields_and_schema_edge_cases() -> None:
             ("ts_rank_cd", pgd.fn.ts_rank_cd(v1, pgd.fn.plainto_tsquery("a")).to_ddl_sql()),
             ("setweight", pgd.fn.setweight(v1, LexemeWeight.A).to_ddl_sql()),
             ("tsvector_concat", pgd.fn.tsvector_concat(v1, v1, v1).to_ddl_sql()),
-            ("row_to_json", pgd.fn.row_to_json(Guest.alias("g_json")).to_ddl_sql()),
-            ("to_jsonb", pgd.fn.to_jsonb(Guest).to_ddl_sql()),
-            ("to_jsonb", pgd.fn.to_jsonb(Guest.first_name).to_ddl_sql()),
-            ("to_jsonb", pgd.fn.to_jsonb("plain").to_ddl_sql()),
             (
                 "concat(",
                 pgd.fn.concat_template(t"{Species.SAVANNA}-{Guest.first_name}").to_ddl_sql(),
@@ -406,7 +399,7 @@ def test_expr_geom_defaults_fields_and_schema_edge_cases() -> None:
     )
     raw_node = ast_m.LitNode(value=1, pg_type="int8")
     assert _mod("_expr._expr_ops").to_expr_node(raw_node) == (raw_node, ())
-    assert _mod("_expr._expr_ops").to_expr_node({"k": 1})[0].pg_type == "jsonb"
+    assert _mod("_expr._expr_ops").to_expr_node({"k": 1})[0].pg_type is None
     assert (
         _mod("_expr._expr_domain").resolve_named_name(
             ast_m.ColNode(table="t", name="x"), None, None
@@ -546,4 +539,3 @@ def test_expr_geom_defaults_fields_and_schema_edge_cases() -> None:
     _mod("_schema._dto_cache").invalidate_dto_caches(Guest)
     assert "<svg" in pgd.to_svg_erd(Region, Dormitory, Room, RoomCategory, focus=(Region,))
     assert _mod("_schema._erd")._iter_erd_tables((Region, "ignored_non_table")) == [Region]
-    assert pgd.table_row(object())._node == _mod("_expr._ast").TableRowNode(table="", schema=None)

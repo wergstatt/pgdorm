@@ -3,9 +3,9 @@
 from dataclasses import replace
 from typing import Protocol
 
-from pgdorm.model._expr import UNSET, Expr, TableRowNode
+from pgdorm.model._expr import UNSET
 from pgdorm.model._fields import ColBase
-from pgdorm.model._rules import TableInfo, table_info, try_table_info
+from pgdorm.model._rules import TableInfo, table_info
 
 
 class _TableMaskProto(Protocol):
@@ -194,20 +194,10 @@ def repr_table_instance(self: object) -> str:
     return f"{cls.__name__}({', '.join(parts)})"
 
 
-def table_row(target: object) -> Expr[object]:
-    meta = try_table_info(target)
-    if meta is None:
-        return Expr(TableRowNode(table="", schema=None))
-    tbl_name = meta.alias or meta.table
-    schema = None if meta.alias else meta.schema
-    return Expr(TableRowNode(table=tbl_name, schema=schema))
-
-
 __all__ = [
     "TableAlias",
     "eq_table_instance",
     "init_table_instance",
     "replace_table_instance",
     "repr_table_instance",
-    "table_row",
 ]
