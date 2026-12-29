@@ -143,12 +143,12 @@ def test_floored_modulo_escape_like_string_matching_and_repr() -> None:
     sql_dec = pgd.compile(pgd.select(DoorEvent).columns(DoorEvent.tariff_eur % Decimal("1.50"))).sql
     assert "%" in sql_dec
 
-    assert pgd.escape_like(r"100%_a\b") == r"100\%\_a\\b"
-    assert pgd.escape_like("50%!x", escape="!") == "50!%!!x"
+    assert pgd.fn.escape_like(r"100%_a\b") == r"100\%\_a\\b"
+    assert pgd.fn.escape_like("50%!x", escape="!") == "50!%!!x"
     with pytest.raises(TypeError, match="expects str"):
-        pgd.escape_like(cast(str, 123))
+        pgd.fn.escape_like(cast(str, 123))
     with pytest.raises(ValueError, match="single character"):
-        pgd.escape_like("abc", escape="!!")
+        pgd.fn.escape_like("abc", escape="!!")
 
     sw = pgd.compile(pgd.select(Guest).where(Guest.first_name.startswith("100%_")))
     assert "LIKE" in sw.sql
@@ -334,7 +334,7 @@ def test_array_mutation_methods_sql_params_and_guards() -> None:
 
 def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
     # concat_template: static segments become bound $N::text params, NEVER raw SQL.
-    label = pgd.concat_template(t"{Guest.first_name} {Guest.last_name} ({Guest.email})")
+    label = pgd.fn.concat_template(t"{Guest.first_name} {Guest.last_name} ({Guest.email})")
     q_label = pgd.compile(pgd.select(Guest).columns(label))
     assert "concat(" in q_label.sql
     assert q_label.params == (" ", " (", ")")
@@ -343,19 +343,19 @@ def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
     from tests.test_support.dorm import LoyaltyTierType
 
     none_val: str | None = None
-    mixed = pgd.concat_template(
+    mixed = pgd.fn.concat_template(
         t"tier={LoyaltyTierType.GOLD};pts={Guest.peanut_points + 1};"
         t"tag={pgd.param('tag', str)};opt={none_val};n={42}"
     )
     q_mixed = pgd.compile(pgd.select(Guest).columns(mixed))
     assert "concat(" in q_mixed.sql
 
-    empty_q = pgd.compile(pgd.select_expr(pgd.concat_template(t"")))
+    empty_q = pgd.compile(pgd.select_expr(pgd.fn.concat_template(t"")))
     assert empty_q.sql == "SELECT concat($1)"
     assert empty_q.params == ("",)
 
     sub_name = pgd.subquery(pgd.select(Guest).columns(Guest.first_name).limit(1))
-    e_sub = pgd.concat_template(t"hi {sub_name}")
+    e_sub = pgd.fn.concat_template(t"hi {sub_name}")
     assert pgd.compile(pgd.select_expr(e_sub), search_path="tenant_a").sql
 
     # like_template / ilike_template: static wildcards preserved; interpolated values escaped.
@@ -378,23 +378,23 @@ def test_pep750_template_helpers_sql_escaping_and_guards() -> None:
         (
             TypeError,
             "PEP 750 t-string Template",
-            lambda: pgd.concat_template(cast(Any, "SELECT 1")),
+            lambda: pgd.fn.concat_template(cast(Any, "SELECT 1")),
         ),
         (
             TypeError,
             "PEP 750 t-string Template",
             lambda: Guest.email.like_template(cast(Any, "%admin%")),
         ),
-        (ValueError, "format specs", lambda: pgd.concat_template(t"{Guest.first_name!r}")),
+        (ValueError, "format specs", lambda: pgd.fn.concat_template(t"{Guest.first_name!r}")),
         (ValueError, "format specs", lambda: Guest.email.like_template(t"{prefix:>10}%")),
         (TypeError, "SQL NULL / None", lambda: Guest.email.like_template(t"{none_val}%")),
         (TypeError, "interpolations must be str", lambda: Guest.email.ilike_template(t"{123}%")),
         (
             TypeError,
             "Col, Expr, ParamRef, or scalar",
-            lambda: pgd.concat_template(t"{ {'bad': 1} }"),
+            lambda: pgd.fn.concat_template(t"{ {'bad': 1} }"),
         ),
-        (TypeError, "Setting", lambda: pgd.concat_template(t"{pgd.setting('app.x', str)}")),
+        (TypeError, "Setting", lambda: pgd.fn.concat_template(t"{pgd.setting('app.x', str)}")),
     ):
         with pytest.raises(exc, match=match):
             fn()

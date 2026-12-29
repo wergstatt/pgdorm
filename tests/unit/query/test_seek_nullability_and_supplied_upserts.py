@@ -68,7 +68,7 @@ def test_seek_after_and_seek_before_enforce_unique_order_by() -> None:
     )
     pgd.compile(
         pgd.select(Room)
-        .columns(Room.floor, pgd.count().alias("cnt"))
+        .columns(Room.floor, pgd.fn.count().alias("cnt"))
         .group_by(Room.floor)
         .order_by(Room.floor.asc())
         .seek_after(1)
@@ -131,10 +131,10 @@ def test_outer_join_projected_into_nullability_validation() -> None:
         ((Dormitory.dormitory_id, Room.number), _StrictColsOnly),
         ((d_gid, (Room.floor + 1).alias("cnt")), _OuterCountStrictDto),
         (
-            (d_gid, pgd.coalesce(Room.number, pgd.func("lower", Dormitory.code)).alias("label")),
+            (d_gid, pgd.fn.coalesce(Room.number, pgd.func("lower", Dormitory.code)).alias("label")),
             _OuterExprStrictDto,
         ),
-        ((d_gid, pgd.coalesce(Room.number, pgd.lit(None)).alias("label")), _OuterExprStrictDto),
+        ((d_gid, pgd.fn.coalesce(Room.number, pgd.lit(None)).alias("label")), _OuterExprStrictDto),
     ):
         with pytest.raises(pgd.errors.QueryBuildError, match="outer-joined table"):
             base_lj.columns(*cols).into(dto)
@@ -142,13 +142,13 @@ def test_outer_join_projected_into_nullability_validation() -> None:
     pgd.compile(base_lj.columns(Dormitory.dormitory_id, Room.number).into(_OptionalColsOnly))
     pgd.compile(base_lj.columns(d_gid, Room.number).into(_OptionalOuterRoomDto))
     pgd.compile(
-        base_lj.columns(d_gid, pgd.count(Room.room_id).alias("cnt"))
+        base_lj.columns(d_gid, pgd.fn.count(Room.room_id).alias("cnt"))
         .group_by(Dormitory.dormitory_id)
         .into(_OuterCountStrictDto)
     )
     for fb in ("none", Dormitory.code):
         pgd.compile(
-            base_lj.columns(d_gid, pgd.coalesce(Room.number, fb).alias("label")).into(
+            base_lj.columns(d_gid, pgd.fn.coalesce(Room.number, fb).alias("label")).into(
                 _OuterExprStrictDto
             )
         )

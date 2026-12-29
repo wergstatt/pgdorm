@@ -21,7 +21,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_order_by_qualifier_preservation_for_cte_lateral_alias_and_setop() -> None:
-    cnt = pgd.count().alias("cnt")
+    cnt = pgd.fn.count().alias("cnt")
     by_guest = pgd.cte(
         "by_guest",
         pgd.select(Booking)
@@ -78,7 +78,9 @@ def test_subquery_search_path_propagation_across_select_and_dml() -> None:
         .where(Booking.primary_guest_id == Guest.guest_id)
     )
     sub_cnt = (
-        pgd.select(Booking).columns(pgd.count()).where(Booking.primary_guest_id == Guest.guest_id)
+        pgd.select(Booking)
+        .columns(pgd.fn.count())
+        .where(Booking.primary_guest_id == Guest.guest_id)
     )
     sub_ids = pgd.select(Booking).columns(Booking.primary_guest_id)
 
@@ -103,7 +105,7 @@ def test_subquery_search_path_propagation_across_select_and_dml() -> None:
         & sq.in_any([1, 2])
         & (sq.cast(str) != "")
         & (pgd.cast(sq, str) != "x")
-        & (pgd.coalesce(sq, 0) >= 0)
+        & (pgd.fn.coalesce(sq, 0) >= 0)
         & (pgd.case((ex, 1), else_=0) == 1)
     )
     sel_q = (
@@ -119,7 +121,7 @@ def test_subquery_search_path_propagation_across_select_and_dml() -> None:
     assert sql_none == sql_sp  # explicit schemas preserved identically
 
     # DML statements also invoke _rust_for_search_path with non-None search_path
-    upd_q = pgd.update(Guest).set(peanut_points=pgd.coalesce(sq, 0)).where(ex)
+    upd_q = pgd.update(Guest).set(peanut_points=pgd.fn.coalesce(sq, 0)).where(ex)
     assert "UPDATE desk.guest" in pgd.compile(upd_q, search_path="tenant_a").sql
     del_q = pgd.delete(Guest).where(nex)
     assert "DELETE FROM desk.guest" in pgd.compile(del_q, search_path="tenant_a").sql
@@ -127,16 +129,16 @@ def test_subquery_search_path_propagation_across_select_and_dml() -> None:
         pgd.insert(Guest)
         .values(
             Guest(email="s@dorm.pt", first_name="S", last_name="P"),
-            peanut_points=pgd.coalesce(sq, 0),
+            peanut_points=pgd.fn.coalesce(sq, 0),
         )
-        .on_conflict_do_update(Guest.email, peanut_points=pgd.coalesce(sq, 0), where=ex)
+        .on_conflict_do_update(Guest.email, peanut_points=pgd.fn.coalesce(sq, 0), where=ex)
     )
     assert "INSERT INTO desk.guest" in pgd.compile(ins_q, search_path="tenant_a").sql
     mrg_q = (
         pgd.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
-        .when_matched_update(Guest.peanut_points.to(pgd.coalesce(sq, 0)), where=ex)
+        .when_matched_update(Guest.peanut_points.to(pgd.fn.coalesce(sq, 0)), where=ex)
     )
     assert "MERGE INTO desk.guest" in pgd.compile(mrg_q, search_path="tenant_a").sql
 
@@ -164,7 +166,7 @@ def test_subquery_propagates_search_path_for_unqualified_table(
 _Q, _T = pgd.errors.QueryBuildError, TypeError
 _SR = pgd.select(Region).columns(Region.region_id)
 _SG = pgd.select(Guest).columns(Guest.guest_id)
-_AGG = pgd.cte("agg_c", pgd.select(Guest).columns(Guest.guest_id, pgd.count()))
+_AGG = pgd.cte("agg_c", pgd.select(Guest).columns(Guest.guest_id, pgd.fn.count()))
 _FAM = pgd.cte(
     "fam", pgd.select(Room).columns(Room.room_id, Room.number, Room.amenities, Room.max_weight_kg)
 )
@@ -232,7 +234,7 @@ def test_typed_cte_and_lateral_handles_and_recursive_props() -> None:
     ("match", "fn", "args", "kw"),
     [
         ("non-empty alias", Guest.first_name.alias, ("   ",), {}),
-        ("non-empty alias", pgd.count().alias, ("",), {}),
+        ("non-empty alias", pgd.fn.count().alias, ("",), {}),
         ("non-empty alias", pgd.subquery(_SG).alias, ("  ",), {}),
         ("non-empty CTE name", pgd.cte, ("  ", pgd.select(Guest)), {}),
         (

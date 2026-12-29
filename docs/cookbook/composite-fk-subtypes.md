@@ -9,7 +9,7 @@
 | Pattern | When to pick it | Exclusivity mechanism | Write & read RTTs |
 | :--- | :--- | :--- | :--- |
 | **Single-Table Inheritance (`pgd.discriminator`)** | Small, cohesive variant sets (2–5 subtypes, few subtype-only columns) queried polymorphically together (`Payment` → `CardPayment` / `VoucherPayment`) | `TypeTable` discriminator + compiler-emitted `CHECK` constraints per variant | 1 RTT insert / 1 RTT polymorphic `SELECT` |
-| **Composite-FK 1:1 Extension Composition** | Wide diverging payloads, distinct `NOT NULL` invariants, or subtypes added over time without altering the parent table (`ConciergeEntry` → `IncidentDetail` / `ShuttleDetail`) | Parent `pgd.Unique(entry_id, entry_type_id)` + child `GeneratedMode.STORED` constant + composite `pgd.ForeignKey(..., on_delete=OnDelete.CASCADE)` | 1 RTT single-row (`tx.pipeline` + `pgd.currval`), 1 RTT bulk (`MERGE ... ON FALSE` CTE), 1 RTT nested `.into(...)` |
+| **Composite-FK 1:1 Extension Composition** | Wide diverging payloads, distinct `NOT NULL` invariants, or subtypes added over time without altering the parent table (`ConciergeEntry` → `IncidentDetail` / `ShuttleDetail`) | Parent `pgd.Unique(entry_id, entry_type_id)` + child `GeneratedMode.STORED` constant + composite `pgd.ForeignKey(..., on_delete=OnDelete.CASCADE)` | 1 RTT single-row (`tx.pipeline` + `pgd.fn.currval`), 1 RTT bulk (`MERGE ... ON FALSE` CTE), 1 RTT nested `.into(...)` |
 
 > [!TIP]
 > **Why `GeneratedMode.STORED` instead of `VIRTUAL`?**
@@ -18,9 +18,9 @@
 
 ---
 
-## 1. Single-row 1-RTT insert (`tx.pipeline(commit=True)` + `pgd.currval`)
+## 1. Single-row 1-RTT insert (`tx.pipeline(commit=True)` + `pgd.fn.currval`)
 
-Insert the parent `ConciergeEntry` and its 1:1 `IncidentDetail` extension inside one single-`Sync` pipeline. `pgd.currval(ConciergeEntry.concierge_entry_id)` chains the newly generated identity key directly on the PostgreSQL server — zero extra round trips:
+Insert the parent `ConciergeEntry` and its 1:1 `IncidentDetail` extension inside one single-`Sync` pipeline. `pgd.fn.currval(ConciergeEntry.concierge_entry_id)` chains the newly generated identity key directly on the PostgreSQL server — zero extra round trips:
 
 <!-- dorm:code cookbook_composite_fk_subtypes#insert_single_subtype_1rtt -->
 ```python title="examples/cookbook_composite_fk_subtypes.py · insert_single_subtype_1rtt" hl_lines="28"
@@ -41,7 +41,7 @@ async def insert_single_subtype_1rtt(pool: pgd.Pool, dorm: Dormitory) -> Concier
         h_detail = pipe.add(
             pgd.insert(IncidentDetail)
             .values(
-                concierge_entry_id=pgd.currval(ConciergeEntry.concierge_entry_id),
+                concierge_entry_id=pgd.fn.currval(ConciergeEntry.concierge_entry_id),
                 severity=2,
                 notes="Maintenance notified before morning rush",
             )
@@ -215,7 +215,7 @@ async def verify_db_enforced_exclusivity(
             ConciergeEntry.concierge_entry_id == incident_entry.concierge_entry_id
         )
     )
-    remaining = await pool.scalar(pgd.select(IncidentDetail).columns(pgd.count()))
+    remaining = await pool.scalar(pgd.select(IncidentDetail).columns(pgd.fn.count()))
     print(f"after parent delete (ON DELETE CASCADE): remaining incidents={remaining}")
     # => after parent delete (ON DELETE CASCADE): remaining incidents=0
 ```

@@ -46,16 +46,16 @@ def test_funcs_edge_cases() -> None:
     funcs = importlib.import_module("pgdorm.query._clauses._funcs")
 
     # _to_node branches: ExprBase, ParamRef, UntypedParamRef
-    e_expr = pgd.string_agg(Guest.first_name, Guest.last_name)
-    e_typed = pgd.string_agg(Guest.first_name, pgd.param("delim", str))
-    e_untyped = pgd.string_agg(Guest.first_name, UntypedParamRef(name="delim"))
+    e_expr = pgd.fn.string_agg(Guest.first_name, Guest.last_name)
+    e_typed = pgd.fn.string_agg(Guest.first_name, pgd.param("delim", str))
+    e_untyped = pgd.fn.string_agg(Guest.first_name, UntypedParamRef(name="delim"))
     assert e_expr._pg_type == "text"
     assert e_typed._pg_type == "text"
     assert e_untyped._pg_type == "text"
 
     # _normalize_order_specs invalid item
     with pytest.raises(pgd.errors.QueryBuildError, match="order_by expects"):
-        pgd.array_agg(Guest.first_name, order_by=[123])  # ty: ignore[invalid-argument-type]
+        pgd.fn.array_agg(Guest.first_name, order_by=[123])  # ty: ignore[invalid-argument-type]
 
     # _expr_pg_type non-Col ExprBase
     raw_f4 = Expr(ColNode(table="t", name="x", pg_type="float4"), pg_type="float4")
@@ -64,34 +64,34 @@ def test_funcs_edge_cases() -> None:
     raw_money = Expr(ColNode(table="t", name="x", pg_type="money"), pg_type="money")
     raw_none = Expr(ColNode(table="t", name="x", pg_type=None), pg_type=None)
 
-    assert pgd.min(raw_f4)._pg_type == "float4"
-    assert pgd.sum(raw_f4)._pg_type == "float4"
-    assert pgd.sum(raw_f8)._pg_type == "float8"
-    assert pgd.sum(raw_iv)._pg_type == "interval"
-    assert pgd.sum(raw_money)._pg_type == "money"
-    assert pgd.sum(raw_none)._pg_type == "numeric"
+    assert pgd.fn.min(raw_f4)._pg_type == "float4"
+    assert pgd.fn.sum(raw_f4)._pg_type == "float4"
+    assert pgd.fn.sum(raw_f8)._pg_type == "float8"
+    assert pgd.fn.sum(raw_iv)._pg_type == "interval"
+    assert pgd.fn.sum(raw_money)._pg_type == "money"
+    assert pgd.fn.sum(raw_none)._pg_type == "numeric"
 
-    assert pgd.avg(raw_f4)._pg_type == "float8"
-    assert pgd.avg(raw_f8)._pg_type == "float8"
-    assert pgd.avg(raw_iv)._pg_type == "interval"
+    assert pgd.fn.avg(raw_f4)._pg_type == "float8"
+    assert pgd.fn.avg(raw_f8)._pg_type == "float8"
+    assert pgd.fn.avg(raw_iv)._pg_type == "interval"
 
     # count(distinct=True) without expr
     with pytest.raises(pgd.errors.QueryBuildError, match="distinct=True"):
-        pgd.count(distinct=True)
+        pgd.fn.count(distinct=True)
 
     # percentile_cont / percentile_disc without order_by/within_group
     with pytest.raises(pgd.errors.QueryBuildError, match="percentile_cont"):
-        pgd.percentile_cont(0.5)
+        pgd.fn.percentile_cont(0.5)
     with pytest.raises(pgd.errors.QueryBuildError, match="percentile_disc"):
-        pgd.percentile_disc(0.5)
+        pgd.fn.percentile_disc(0.5)
 
     # ts_headline with Expr config
-    hl = pgd.ts_headline(Guest.first_name, pgd.lit("q"), config=pgd.lit("english"))
+    hl = pgd.fn.ts_headline(Guest.first_name, pgd.lit("q"), config=pgd.lit("english"))
     assert hl._pg_type == "text"
 
     # currval guards
     with pytest.raises(TypeError, match="expects a Col"):
-        pgd.currval("not_a_col")  # ty: ignore[invalid-argument-type]
+        pgd.fn.currval("not_a_col")  # ty: ignore[invalid-argument-type]
 
     unbound_col = ColBase(
         name="x",
@@ -100,7 +100,7 @@ def test_funcs_edge_cases() -> None:
         spec=pgd.col(),
     )
     with pytest.raises(pgd.errors.QueryBuildError, match="Table-bound"):
-        pgd.currval(unbound_col)
+        pgd.fn.currval(unbound_col)
 
     class _DummyOwner:
         pass
@@ -114,18 +114,18 @@ def test_grouping_options_returning_refs_edge_cases() -> None:
     opts = importlib.import_module("pgdorm.query._clauses._options")
 
     with pytest.raises(pgd.errors.QueryBuildError, match="rollup"):
-        pgd.rollup()
+        pgd.fn.rollup()
     with pytest.raises(pgd.errors.QueryBuildError, match="rollup"):
-        pgd.rollup("bad")  # ty: ignore[invalid-argument-type]
+        pgd.fn.rollup("bad")  # ty: ignore[invalid-argument-type]
     with pytest.raises(pgd.errors.QueryBuildError, match="cube"):
-        pgd.cube()
+        pgd.fn.cube()
     with pytest.raises(pgd.errors.QueryBuildError, match="grouping_sets"):
-        pgd.grouping_sets()
+        pgd.fn.grouping_sets()
     with pytest.raises(pgd.errors.QueryBuildError, match="grouping_sets"):
-        pgd.grouping_sets(123)  # ty: ignore[invalid-argument-type]
-    assert len(pgd.grouping_sets(Guest.first_name).sets) == 1
+        pgd.fn.grouping_sets(123)  # ty: ignore[invalid-argument-type]
+    assert len(pgd.fn.grouping_sets(Guest.first_name).sets) == 1
     with pytest.raises(pgd.errors.QueryBuildError, match="grouping"):
-        pgd.grouping()
+        pgd.fn.grouping()
 
     # _options edge cases
     with pytest.raises(TypeError, match="SearchOrder"):
@@ -144,7 +144,7 @@ def test_grouping_options_returning_refs_edge_cases() -> None:
         opts.validate_non_negative_bigint(1 << 63, label="limit()")
 
     # _returning_refs edge cases
-    ma = pgd.merge_action().alias("act")
+    ma = pgd.fn.merge_action().alias("act")
     assert ma.name == "act"
     assert ma.to_node().name == "merge_action"
     with pytest.raises(TypeError, match="old"):

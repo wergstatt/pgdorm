@@ -326,7 +326,7 @@ async def query_ergonomics_examples(pool: pgd.Pool, guest_id: int) -> list[Guest
     _clear_phone = pgd.update(Guest).set(phone=pgd.lit(None)).where(Guest.guest_id == guest_id)
     _relink_booking = (
         pgd.update(Booking)
-        .set(primary_guest_id=pgd.currval(Guest.guest_id))
+        .set(primary_guest_id=pgd.fn.currval(Guest.guest_id))
         .where(Booking.booking_id == 1)
     )
 
@@ -357,7 +357,7 @@ def test_query_ergonomics_snippet() -> None:
     assert "species_type_id" in compiled.sql
     upd = pgd.compile(
         pgd.update(Booking)
-        .set(primary_guest_id=pgd.currval(Guest.guest_id))
+        .set(primary_guest_id=pgd.fn.currval(Guest.guest_id))
         .where(Booking.booking_id == 1)
     )
     assert "currval" in upd.sql

@@ -8,7 +8,7 @@ from tests.test_support.dorm import Dormitory, RatePlan
 
 
 async def verify_transaction_and_pipeline_types(pool: pgd.Pool) -> None:
-    ref = pgd.currval(Dormitory.dormitory_id)
+    ref = pgd.fn.currval(Dormitory.dormitory_id)
     assert_type(ref, int)
 
     async with pool.transaction(
@@ -41,7 +41,7 @@ async def verify_transaction_and_pipeline_types(pool: pgd.Pool) -> None:
                 pgd.insert(RatePlan)
                 .values(
                     RatePlan(
-                        dormitory_id=pgd.currval(Dormitory.dormitory_id),
+                        dormitory_id=pgd.fn.currval(Dormitory.dormitory_id),
                         name="init",
                     )
                 )

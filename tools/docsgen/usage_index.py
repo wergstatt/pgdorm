@@ -20,7 +20,7 @@ from docsgen.story import PAGES, Page, chapter_for_example
 
 MAX_USED_IN_LINKS = 4
 
-_SUBNS = frozenset({"enums", "errors", "types"})
+_SUBNS = frozenset({"enums", "errors", "fn", "types"})
 # fmt: off
 _BUILTIN_METHOD_NAMES = frozenset({
     "add", "clear", "close", "copy", "count", "delete", "format", "get", "index", "insert",
@@ -283,7 +283,16 @@ def collect_unreferenced_public_api() -> dict[str, tuple[str, ...]]:
     exports = collect_public_exports()
     usage = build_symbol_usage_index()
     out: dict[str, tuple[str, ...]] = {}
-    for mod in ("pgdorm", "pgdorm.migrate", "pgdorm.testing"):
+    root_mods = ("pgdorm", "pgdorm.fn", "pgdorm.types")
+    root_unref: list[str] = []
+    for sub in root_mods:
+        for s in sorted(exports.get(sub, ())):
+            if not any(
+                (cand, s) in usage for cand in (*root_mods, "pgdorm.typing", "pgdorm.testing")
+            ) and not _is_exception_or_type_alias(sub, s):
+                root_unref.append(s)
+    out["pgdorm"] = tuple(sorted(set(root_unref)))
+    for mod in ("pgdorm.migrate", "pgdorm.testing"):
         syms = sorted(exports.get(mod, ()))
         out[mod] = tuple(
             s

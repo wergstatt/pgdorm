@@ -9,21 +9,21 @@ from tests.test_support.factories import DormSeededEnv
 
 async def test_rollup_grouping_filter_and_having(dorm_seeded: DormSeededEnv) -> None:
     stay_total = (
-        pgd.sum(Charge.amount)
+        pgd.fn.sum(Charge.amount)
         .filter(Charge.charge_kind_type_id == ChargeKind.NIGHTLY_RATE)
         .alias("stay_total")
     )
-    is_grand_total = pgd.grouping(Charge.booking_id).alias("is_grand_total")
+    is_grand_total = pgd.fn.grouping(Charge.booking_id).alias("is_grand_total")
     q = (
         pgd.select(Charge)
         .columns(
             Charge.booking_id,
             is_grand_total,
-            pgd.count().alias("cnt"),
+            pgd.fn.count().alias("cnt"),
             stay_total,
         )
-        .group_by(pgd.rollup(Charge.booking_id))
-        .having(pgd.count() >= 1)
+        .group_by(pgd.fn.rollup(Charge.booking_id))
+        .having(pgd.fn.count() >= 1)
         .order_by(is_grand_total.asc(), Charge.booking_id.asc(nulls_last=True))
         .tag("analytics.charge_rollup")
     )
@@ -42,11 +42,11 @@ async def test_aggregates_group_by_and_typed_literals(
 ) -> None:
     agg_row = await dorm_seeded.pool.one(
         pgd.select(Charge).columns(
-            pgd.count(Charge.charge_kind_type_id, distinct=True).alias("distinct_kinds"),
-            pgd.avg(Charge.unit_price).alias("avg_unit"),
-            pgd.min(Charge.unit_price).alias("min_unit"),
-            pgd.max(Charge.unit_price).alias("max_unit"),
-            pgd.cast(pgd.max(Charge.unit_price), str).alias("max_txt"),
+            pgd.fn.count(Charge.charge_kind_type_id, distinct=True).alias("distinct_kinds"),
+            pgd.fn.avg(Charge.unit_price).alias("avg_unit"),
+            pgd.fn.min(Charge.unit_price).alias("min_unit"),
+            pgd.fn.max(Charge.unit_price).alias("max_unit"),
+            pgd.cast(pgd.fn.max(Charge.unit_price), str).alias("max_txt"),
             pgd.cast(42, str).alias("lit_txt"),
         )
     )
@@ -58,7 +58,7 @@ async def test_aggregates_group_by_and_typed_literals(
 
     plain_grp = await dorm_seeded.pool.all(
         pgd.select(Charge)
-        .columns(Charge.booking_id, pgd.count().alias("n"))
+        .columns(Charge.booking_id, pgd.fn.count().alias("n"))
         .group_by(Charge.booking_id, pgd.cast(Charge.charge_kind_type_id, str))
     )
     assert len(plain_grp) == 6

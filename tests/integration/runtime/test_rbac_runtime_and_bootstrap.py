@@ -315,7 +315,7 @@ async def test_as_role_enforces_rls_isolation_correlated_exists_and_1rtt(pg_db: 
         h_ins = wpipe.insert(
             Document(workspace_id=ws_a.workspace_id, is_public=False, title="Piped Alpha")
         )
-        h_cnt = wpipe.scalar(pgd.select(Document).columns(pgd.count()))
+        h_cnt = wpipe.scalar(pgd.select(Document).columns(pgd.fn.count()))
     assert tr_wpipe.rtts == 1
     assert h_ins.one().title == "Piped Alpha"
     assert h_cnt.scalar() >= 4

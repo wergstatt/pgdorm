@@ -81,10 +81,10 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     sq_col = pgd.subquery(pgd.select(Guest).columns(Guest.guest_id))
     assert_type(sq_col, pgd.Expr[int | None])
     assert sq_col._pg_type == "int8"
-    sq_expr = pgd.subquery(pgd.select(Guest).columns(pgd.count()))
+    sq_expr = pgd.subquery(pgd.select(Guest).columns(pgd.fn.count()))
     assert_type(sq_expr, pgd.Expr[int | None])
     assert sq_expr._pg_type == "int8"
-    sq_multi = pgd.subquery(pgd.select(Guest).columns(Guest.guest_id, pgd.count()))  # ty: ignore[invalid-argument-type]
+    sq_multi = pgd.subquery(pgd.select(Guest).columns(Guest.guest_id, pgd.fn.count()))  # ty: ignore[invalid-argument-type]
     assert sq_multi._pg_type is None
     sq_explicit = pgd.subquery(pgd.select(Guest).columns(Guest.guest_id), pg_type="int4")
     assert sq_explicit._pg_type == "int4"
@@ -94,10 +94,10 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
     # Select.having(*predicates) None-skipping + Executable.fold
     q_hav = (
         pgd.select(Booking)
-        .columns(Booking.primary_guest_id, pgd.count())
+        .columns(Booking.primary_guest_id, pgd.fn.count())
         .group_by(Booking.primary_guest_id)
         .having(None)
-        .having(pgd.count() > 1, None, pgd.count() < 10)
+        .having(pgd.fn.count() > 1, None, pgd.fn.count() < 10)
     )
     assert "HAVING count(*) > $1 AND count(*) < $2" in pgd.compile(q_hav).sql
 
@@ -131,15 +131,15 @@ def test_query_dml_soundness_guards_and_functional_ergonomics() -> None:
         Guest.peanut_points.cast("text")  # ty: ignore[unresolved-reference]
 
     # List-free & auto-ASC window / aggregate ordering
-    w_single = pgd.row_number().over(partition_by=Charge.booking_id, order_by=Charge.amount)
-    w_str_part = pgd.row_number().over(partition_by="grp", order_by=Charge.amount.desc())
-    w_seq_mix = pgd.row_number().over(
+    w_single = pgd.fn.row_number().over(partition_by=Charge.booking_id, order_by=Charge.amount)
+    w_str_part = pgd.fn.row_number().over(partition_by="grp", order_by=Charge.amount.desc())
+    w_seq_mix = pgd.fn.row_number().over(
         partition_by=(Charge.booking_id, Charge.charge_kind_type_id),
         order_by=(Charge.amount, Charge.charge_id.desc()),
     )
-    a_single = pgd.array_agg(Charge.charge_id, order_by=Charge.amount)
-    s_single = pgd.string_agg(Charge.description, ",", order_by=Charge.charge_id)
-    j_single = pgd.jsonb_agg(Charge.charge_id, order_by=Charge.charge_id.desc())
+    a_single = pgd.fn.array_agg(Charge.charge_id, order_by=Charge.amount)
+    s_single = pgd.fn.string_agg(Charge.description, ",", order_by=Charge.charge_id)
+    j_single = pgd.fn.jsonb_agg(Charge.charge_id, order_by=Charge.charge_id.desc())
     q_order = pgd.compile(
         pgd.select(Charge).columns(w_single, w_str_part, w_seq_mix, a_single, s_single, j_single)
     )

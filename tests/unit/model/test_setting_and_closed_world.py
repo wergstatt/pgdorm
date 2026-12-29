@@ -303,7 +303,7 @@ def test_sti_variant_rejects_unsupported_constraints_and_column_attributes() -> 
         "cannot declare server-side SQL default",
         "StiDefSqlRoot",
         "sti_def_sql_root_id",
-        {"__annotations__": {"logged_at": c[datetime]}, "logged_at": pgd.col(default=pgd.now())},
+        {"__annotations__": {"logged_at": c[datetime]}, "logged_at": pgd.col(default=pgd.fn.now())},
     )
     _bad_conflict(
         "conflicting secret=", "StiSecRoot", "sti_sec_root_id", "token", pgd.col(secret=True)

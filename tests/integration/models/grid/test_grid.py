@@ -82,7 +82,7 @@ async def test_fixture_composition_and_sti_tasks(
             pgd.insert(Bath)
             .values(
                 Bath(
-                    room_fixture_id=pgd.currval(RoomFixture.room_fixture_id),
+                    room_fixture_id=pgd.fn.currval(RoomFixture.room_fixture_id),
                     capacity_liters=900,
                 )
             )
@@ -99,7 +99,7 @@ async def test_fixture_composition_and_sti_tasks(
             pgd.insert(TrunkShower)
             .values(
                 TrunkShower(
-                    room_fixture_id=pgd.currval(RoomFixture.room_fixture_id),
+                    room_fixture_id=pgd.fn.currval(RoomFixture.room_fixture_id),
                     nozzle_count=6,
                 )
             )
@@ -282,7 +282,7 @@ async def test_sti_and_composition_currval_pipeline(
         pipe.add(
             pgd.insert(CleaningTask).values(
                 CleaningTask(
-                    room_id=pgd.currval(Room.room_id),
+                    room_id=pgd.fn.currval(Room.room_id),
                     summary="Currval room prep",
                     extra_towels=3,
                     peanut_refill_kg=6,

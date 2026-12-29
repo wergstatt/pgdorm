@@ -166,41 +166,41 @@ def check_pyright_surface() -> None:
     assert_type(Member.points // 2.0, pgd.Expr[float])
 
     # RANGE BETWEEN timedelta / Decimal / float window frame bounds
-    win_td = pgd.sum(Member.points).over(
+    win_td = pgd.fn.sum(Member.points).over(
         partition_by=Member.organization_id,
         order_by=Member.joined_at.asc(),
-        frame=pgd.range_between(
+        frame=pgd.fn.range_between(
             (timedelta(minutes=5), FrameOffsetDir.PRECEDING),
             FrameBoundKind.CURRENT_ROW,
         ),
     )
     assert_type(win_td, pgd.Expr[int | Decimal | None])
 
-    win_dec = pgd.sum(Organization.balance).over(
+    win_dec = pgd.fn.sum(Organization.balance).over(
         order_by=Organization.balance.asc(),
-        frame=pgd.range_between(
+        frame=pgd.fn.range_between(
             (Decimal("10.00"), FrameOffsetDir.PRECEDING),
             (Decimal("5.00"), FrameOffsetDir.FOLLOWING),
         ),
     )
     assert_type(win_dec, pgd.Expr[Decimal | None])
 
-    win_flt = pgd.sum(Member.score).over(
+    win_flt = pgd.fn.sum(Member.score).over(
         order_by=Member.score.asc(),
-        frame=pgd.range_between(
+        frame=pgd.fn.range_between(
             (1.5, FrameOffsetDir.PRECEDING),
             (2.5, FrameOffsetDir.FOLLOWING),
         ),
     )
     assert_type(win_flt, pgd.Expr[float | None])
-    assert_type(pgd.sum(Member.bonus), pgd.Expr[int | Decimal | None])
+    assert_type(pgd.fn.sum(Member.bonus), pgd.Expr[int | Decimal | None])
 
     # Distribution window functions: percent_rank() and cume_dist()
-    pr = pgd.percent_rank().over(
+    pr = pgd.fn.percent_rank().over(
         partition_by=Member.organization_id,
         order_by=Member.points.desc(),
     )
-    cd = pgd.cume_dist().over(
+    cd = pgd.fn.cume_dist().over(
         partition_by=Member.organization_id,
         order_by=Member.points.desc(),
     )
@@ -225,7 +225,7 @@ def check_pyright_surface() -> None:
     assert_type(m_never, pgt.Returning[tuple[int, str]])
 
     # String prefix/suffix/substring matching, escape_like, Interval, Cte.col, and Select.fold
-    assert_type(pgd.escape_like("100%_ok"), str)
+    assert_type(pgd.fn.escape_like("100%_ok"), str)
     assert_type(Member.display_name.startswith("Al"), pgd.Expr[bool])
     assert_type(Member.display_name.endswith("ce"), pgd.Expr[bool])
     assert_type(Member.display_name.contains("lic", case_sensitive=False), pgd.Expr[bool])
@@ -261,8 +261,10 @@ async def check_pyright_runtime_surface(pool: pgd.Pool, dual: pgd.DualPool, role
     assert_type(rep_dual, pgt.DoctorReport)
 
     scoped = pool.as_role(role)
-    ro_count = await scoped.retry_transaction(lambda rtx: rtx.scalar(pgd.count()), read_only=True)
-    rw_count = await scoped.retry_transaction(lambda tx: tx.scalar(pgd.count()))
+    ro_count = await scoped.retry_transaction(
+        lambda rtx: rtx.scalar(pgd.fn.count()), read_only=True
+    )
+    rw_count = await scoped.retry_transaction(lambda tx: tx.scalar(pgd.fn.count()))
     assert_type(ro_count, int)
     assert_type(rw_count, int)
     assert_type(await pool.get(Organization, 1), Organization | None)
@@ -305,7 +307,7 @@ async def check_end_to_end_table_to_endpoint(
         .columns(
             Member.member_id,
             Member.display_name,
-            pgd.coalesce(Member.bonus, 0),
+            pgd.fn.coalesce(Member.bonus, 0),
             pgd.case((Member.points > 50, pgd.lit("vip")), else_=pgd.lit("std")),
         )
     )
@@ -328,7 +330,7 @@ async def check_end_to_end_table_to_endpoint(
         Member.bonus,
         Member.handle,
         Member.joined_at,
-        pgd.coalesce(Member.bonus, 0),
+        pgd.fn.coalesce(Member.bonus, 0),
         pgd.case((Member.points > 0, pgd.lit("pos")), else_=pgd.lit("zero")),
         Member.points + 1,
         Member.score * 2.0,
@@ -358,7 +360,7 @@ async def check_end_to_end_table_to_endpoint(
     )
 
     # 4. Scalar, scalars, JSON, DML, and Merge typing
-    assert_type(await pool.scalar(pgd.count()), int)
+    assert_type(await pool.scalar(pgd.fn.count()), int)
     assert_type(await pool.scalar_or_none(pgd.select(Member).columns(Member.points)), int | None)
     assert_type(await pool.scalars(pgd.select(Member).columns(Member.display_name)), list[str])
     assert_type(await pool.json(q_org_summaries), bytes)
@@ -385,7 +387,7 @@ async def check_end_to_end_table_to_endpoint(
     async with pool.transaction() as tx:
         async with tx.pipeline(commit=True) as pipe:
             h_org = pipe.insert(org_new, into=OrgSummary)
-            h_cnt = pipe.scalar(pgd.count())
+            h_cnt = pipe.scalar(pgd.fn.count())
             h_ids = pipe.add(pgd.select(Member).columns(Member.member_id))
         assert_type(h_org.one(), OrgSummary)
         assert_type(h_cnt.scalar(), int)
@@ -396,7 +398,7 @@ async def check_end_to_end_table_to_endpoint(
     # 6. RollbackTestDB parity with Pool / Transaction
     assert_type(rb.dsn, str)
     assert_type(await rb.all(q_org_summaries), list[OrgSummary])
-    assert_type(await rb.scalar(pgd.count()), int)
+    assert_type(await rb.scalar(pgd.fn.count()), int)
     assert_type(await rb.scalars(pgd.select(Member).columns(Member.display_name)), list[str])
     assert_type(await rb.get(Organization, 1), Organization | None)
     assert_type(await rb.insert(org_new), Organization)
@@ -406,8 +408,8 @@ async def check_end_to_end_table_to_endpoint(
     # 7. Array subscripting, ctid, aggregate default=, tx.set_local(), and Describe typing
     q_extra = pgd.select(Member).columns(
         pgd.ctid(Member),
-        pgd.array_agg(Member.display_name, default=[]),
-        pgd.string_agg(Member.display_name, ",", default=""),
+        pgd.fn.array_agg(Member.display_name, default=[]),
+        pgd.fn.string_agg(Member.display_name, ",", default=""),
     )
     assert_type(
         await pool.all(q_extra),
@@ -428,11 +430,11 @@ def test_pyright_surface_compiles_cleanly() -> None:
         pgd.select(Member).columns(
             (Member.points + 1500) // 2,
             Member.score // 2.5,
-            pgd.percent_rank().over(order_by=Member.points.desc()),
-            pgd.cume_dist().over(order_by=Member.points.desc()),
-            pgd.sum(Member.points).over(
+            pgd.fn.percent_rank().over(order_by=Member.points.desc()),
+            pgd.fn.cume_dist().over(order_by=Member.points.desc()),
+            pgd.fn.sum(Member.points).over(
                 order_by=Member.joined_at.asc(),
-                frame=pgd.range_between(
+                frame=pgd.fn.range_between(
                     (timedelta(minutes=5), FrameOffsetDir.PRECEDING),
                     FrameBoundKind.CURRENT_ROW,
                 ),

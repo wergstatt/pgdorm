@@ -83,7 +83,7 @@ def test_on_conflict_target_where_and_expression_targets() -> None:
     with pytest.raises(pgd.errors.QueryBuildError, match="requires at least one conflict target"):
         base_ins.on_conflict_do_nothing(target_where=Guest.peanut_points > 0)
     with pytest.raises(pgd.errors.QueryBuildError, match="aggregates or windows"):
-        base_ins.on_conflict_do_nothing(pgd.count(Guest.guest_id))
+        base_ins.on_conflict_do_nothing(pgd.fn.count(Guest.guest_id))
     sub = pgd.subquery(pgd.select(Guest).columns(Guest.guest_id).limit(1))
     with pytest.raises(pgd.errors.QueryBuildError, match="subqueries"):
         base_ins.on_conflict_do_nothing(sub)
@@ -96,9 +96,9 @@ def test_on_conflict_target_where_and_expression_targets() -> None:
 
 
 def test_aggregate_default_coalesce_kwarg() -> None:
-    arr_expr = pgd.array_agg(Guest.first_name, default=[])
-    str_expr = pgd.string_agg(Guest.first_name, ", ", default="")
-    js_expr = pgd.jsonb_agg(Guest.first_name, default=[])
+    arr_expr = pgd.fn.array_agg(Guest.first_name, default=[])
+    str_expr = pgd.fn.string_agg(Guest.first_name, ", ", default="")
+    js_expr = pgd.fn.jsonb_agg(Guest.first_name, default=[])
 
     q = pgd.compile(pgd.select(Guest).columns(arr_expr, str_expr, js_expr))
     assert "coalesce(array_agg(first_name), $1)" in q.sql

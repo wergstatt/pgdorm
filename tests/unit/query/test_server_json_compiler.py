@@ -474,7 +474,7 @@ def test_server_json_returning_secrets_aliases_write_with_and_sanitized_op_tag()
             BankTransfer.payment_id,
             BankTransfer.iban,
             pgd.old(BankTransfer.iban).alias("prev_iban"),
-            pgd.merge_action(),
+            pgd.fn.merge_action(),
         )
     )
     sec_json = pgd.compile(upd_ret_sec).wrap_server_json(single=True).sql

@@ -36,7 +36,7 @@ For side-by-side Python and compiled SQL across search, `LATERAL` joins, and DML
 | `DateTimeField(auto_now_add=True)` / `auto_now=True`, SQLAlchemy `server_default=func.now()` / `onupdate=func.now()` | Opt-in `pgd.created_at()` / `pgd.updated_at()` (server `DEFAULT now()`; pgdorm re-stamps `updated_at` on every UPDATE, upsert, and MERGE) | [Ch. 6](../story/06_temporal_bookings.md), [Models Reference](../reference/models-and-types.md#updated_at) |
 | String `polymorphic_identity` | `pgd.discriminator(TypeTable.pk)` + `variant=Enum.X` | [Ch. 7](../story/07_inheritance_payments_tasks.md) |
 | `with_for_update(skip_locked=True)` | `.for_update(skip_locked=True)` | [Ch. 8](../story/08_transactions_locks_queue.md) |
-| Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pgd.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
+| Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pgd.fn.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
 | Server-side `json_agg` / fast JSON APIs | `await pool.json(q)` (`JsonMode.SERVER` default, or `mode=pgd.enums.JsonMode.CLIENT`) | [Ch. 18](../story/18_web_api_and_telemetry.md), [Runtime Reference](../reference/runtime-and-pool.md) |
 | Alembic / Django migrations | `pgdorm.migrate` (`pgdorm adopt --from-alembic` / `--from-django`, `plan --sql`, `migration render --from-empty`, `upgrade --dry-run`, `rebase`, `squash`) | [Ch. 19](../story/19_online_migrations.md), [Migration Cookbook](../migrations/cookbook.md) |
 | Existing DB adoption | `schemas=` + `read_only=True` stubs + logical `on=` joins + `baseline_schema` | [Adopting Existing Databases](../assimilation/index.md) |
@@ -55,8 +55,8 @@ Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-app
 | `Q(a=1) \| Q(b=2)` | `(Guest.a == 1) \| (Guest.b == 2)` or `pgd.or_(...)` |
 | `Guest.objects.filter(id__in=ids)` | `pgd.select(Guest).where(Guest.guest_id.in_any(ids))` (`= ANY($1)`) |
 | `F("peanut_points") + 10` | `pgd.update(Guest).set(peanut_points=Guest.peanut_points + 10).where(...)` |
-| `.annotate(n=Count("booking")).values(...)` | `pgd.select(Guest).join(Booking).columns(Guest.guest_id, pgd.count()).group_by(Guest.guest_id)` |
-| `.aggregate(total=Sum("amount"))` | `await pool.one(pgd.select(Charge).columns(pgd.sum(Charge.amount)))` |
+| `.annotate(n=Count("booking")).values(...)` | `pgd.select(Guest).join(Booking).columns(Guest.guest_id, pgd.fn.count()).group_by(Guest.guest_id)` |
+| `.aggregate(total=Sum("amount"))` | `await pool.one(pgd.select(Charge).columns(pgd.fn.sum(Charge.amount)))` |
 | `.select_related("dormitory")` | `pgd.select(Room).join(Dormitory).into(RoomWithDorm)` (1 RTT) |
 | `.prefetch_related("charges")` | `pgd.select(Booking).include(Charge, alias="charges").into(BookingCard)` (1 RTT) |
 | `get_or_create(...)` / `update_or_create(...)` | `pgd.insert(T).values(row).on_conflict_do_nothing().returning(T)` / `.on_conflict_do_update(...)` |
@@ -120,7 +120,7 @@ async def manage_soft_deleted_notes(
     await pool.execute(
         pgd.update(SoftDeleteNote)
         .where(SoftDeleteNote.soft_delete_note_id == note_id)
-        .set(deleted_at=pgd.now())
+        .set(deleted_at=pgd.fn.now())
     )
 
     # Explicit, auditable bypass (never bypasses STI discriminator scopes):

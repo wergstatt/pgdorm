@@ -17,7 +17,7 @@ async def sync_ota_feed(pool: pgd.Pool, feed_rows: list[StageGuestFeed]) -> None
         .when_matched_update(last_name=StageGuestFeed.last_name, country=StageGuestFeed.country)
         .when_not_matched_insert(by_name=True)
         .returning(
-            pgd.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name)
+            pgd.fn.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name)
         )
         .tag("examples.merge_ota_guests")
     )
@@ -61,7 +61,7 @@ async def merge_nightly_ota_feed(pool: pgd.Pool) -> None:
     ]
     await sync_ota_feed(pool, feed_rows)
 
-    (total_guests,) = await pool.one(pgd.select(Guest).columns(pgd.count()))
+    (total_guests,) = await pool.one(pgd.select(Guest).columns(pgd.fn.count()))
     print(f"total guests after merge: {total_guests}")
     # => total guests after merge: 4
 

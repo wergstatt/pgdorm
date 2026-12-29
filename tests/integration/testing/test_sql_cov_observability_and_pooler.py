@@ -319,7 +319,7 @@ async def test_transaction_pool_mode_staging_merge_under_sql_coverage(
                 species_type_id=StageGuestFeed.species_type_id,
                 peanut_points=StageGuestFeed.peanut_points,
             )
-            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
+            .returning(pgd.fn.merge_action(), Guest.email, Guest.peanut_points)
             .tag("safety.tx_mode_merge")
         )
         with sql_coverage() as cov:

@@ -285,7 +285,7 @@ async def test_returning_into_across_all_dml_live(dorm_db: TestDB) -> None:
         .on(Guest.email)
         .when_matched_update(first_name=Guest.first_name)
         .when_not_matched_insert(by_name=True)
-        .returning(pgd.merge_action(), Guest.guest_id, Guest.first_name)
+        .returning(pgd.fn.merge_action(), Guest.guest_id, Guest.first_name)
         .into(_MergeOutNT)
     )
     assert_matches(

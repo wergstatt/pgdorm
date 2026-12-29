@@ -170,9 +170,9 @@ async def extension_toolkit_and_srfs(pool: pgd.Pool) -> None:
         pgd.select(GuestPreference)
         .columns(
             GuestPreference.guest_handle,
-            pgd.ts_headline(
+            pgd.fn.ts_headline(
                 GuestPreference.bio,
-                pgd.plainto_tsquery("savanna", config=fts_cfg),
+                pgd.fn.plainto_tsquery("savanna", config=fts_cfg),
                 config=fts_cfg,
             ).alias("snippet"),
         )
@@ -257,7 +257,7 @@ async def dual_pool_retry_and_tx_explain(pool: pgd.Pool) -> None:
 
     async def _count_active(tx: pgd.Transaction) -> int:
         val = await tx.scalar(
-            pgd.select(GuestPreference).columns(pgd.count()).where(GuestPreference.is_active)
+            pgd.select(GuestPreference).columns(pgd.fn.count()).where(GuestPreference.is_active)
         )
         return int(val or 0)
 
@@ -271,7 +271,7 @@ async def dual_pool_retry_and_tx_explain(pool: pgd.Pool) -> None:
     async with await pgd.DualPool.connect(dsn, dsn) as dual:
         stats: pgt.DualPoolStats = dual.stats()
         count_via_tx = await dual.scalar(
-            pgd.select(GuestPreference).columns(pgd.count()).where(GuestPreference.is_active)
+            pgd.select(GuestPreference).columns(pgd.fn.count()).where(GuestPreference.is_active)
         )
         print(
             f"dual ok={stats.tx.connections_open >= 1 and stats.direct.connections_open >= 1} "

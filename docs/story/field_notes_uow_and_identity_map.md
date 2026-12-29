@@ -175,7 +175,7 @@ RETURNING OLD.peanut_points, NEW.peanut_points, full_name;
 Bram checks in for three nights and immediately adds three opening charges (penthouse rate, glacier-mud spa pass, and roasted peanut platter).
 
 - With a **Unit of Work**, you append `SaCharge(...)` objects onto `booking.charges` and call `s.add(booking)`. The UoW topologically sorts the foreign key automatically — **very ergonomic on deeply nested graphs** — but must round-trip `INSERT booking RETURNING booking_id` back to Python before copying the primary key onto each `SaCharge` and sending the child `INSERT`s.
-- With **`pgdorm`**, `tx.pipeline(commit=True)` + `pgd.currval(Booking.booking_id)` + `by_name=True` fuses `BEGIN`, the parent `Booking`, all three `Charge` rows (returning PostgreSQL's stored generated `amount`), and `COMMIT` into **one single round trip**:
+- With **`pgdorm`**, `tx.pipeline(commit=True)` + `pgd.fn.currval(Booking.booking_id)` + `by_name=True` fuses `BEGIN`, the parent `Booking`, all three `Charge` rows (returning PostgreSQL's stored generated `amount`), and `COMMIT` into **one single round trip**:
 
 **In `pgdorm` (explicit pipeline · 1 RTT):**
 
@@ -220,7 +220,7 @@ async def checkin_and_charges_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id:
         h_charges = [
             pipe.add(
                 pgd.insert(Charge)
-                .values(item, by_name=True, booking_id=pgd.currval(Booking.booking_id))
+                .values(item, by_name=True, booking_id=pgd.fn.currval(Booking.booking_id))
                 .returning(Charge)
             )
             for item in opening
@@ -330,7 +330,7 @@ async def set_based_upsert_and_slotted_rows(pool: pgd.Pool) -> None:
 | :--- | :--- | :--- |
 | **Partial updates** | Mutate `obj.phone = ...` in RAM; `flush()` diffs `_sa_instance_state` | Typed 3-state `pgd.Patch[T]` (`UNSET` vs `None` vs value) → `update(T).patch(p)` |
 | **Server-computed values** | `refresh()` / `expire_on_commit=True` extra `SELECT` | `RETURNING OLD/NEW` & generated columns in the same **1 RTT** |
-| **Parent + child inserts** | `parent.children.append(...)`; UoW topo-sorts across multiple hops | `tx.pipeline(commit=True)` + `pgd.currval(Parent.pk)` in **1 RTT** |
+| **Parent + child inserts** | `parent.children.append(...)`; UoW topo-sorts across multiple hops | `tx.pipeline(commit=True)` + `pgd.fn.currval(Parent.pk)` in **1 RTT** |
 | **Optimistic locking** | `version_id_col` checked during `Session.flush()` | Native PostgreSQL `xmin` (`optimistic_lock=True`, `update_versioned()`) |
 | **Bulk reconciliation** | Load existing rows into Identity Map → diff in Python → flush | `on_conflict_do_update(..., by_name=True)` or `pipe.stage()` + `pgd.merge()` (**1 RTT**) |
 | **Row memory overhead** | `__dict__` + `_sa_instance_state` + history snapshots | Bare `__slots__` (zero `__dict__`, zero tracker overhead) |
@@ -420,7 +420,7 @@ RETURNING guest_id, public_id, email, first_name, last_name, full_name, species_
 >
 > - [x] Contrasted detached `__slots__` + explicit `Patch[T]` against attached Unit-of-Work silent writes
 > - [x] Compared Identity Map aliasing and stale server-side updates against 1-RTT `RETURNING OLD/NEW`
-> - [x] Pipelined a parent `Booking` and three `by_name=True` `Charge` rows with `pgd.currval()` in 1 RTT
+> - [x] Pipelined a parent `Booking` and three `by_name=True` `Charge` rows with `pgd.fn.currval()` in 1 RTT
 > - [x] Reconciled a batch set-based via `on_conflict_do_update(..., by_name=True, exclude=...)` with zero `__dict__` overhead
 
 <!-- dorm:dives -->

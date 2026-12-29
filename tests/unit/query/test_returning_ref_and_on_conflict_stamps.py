@@ -65,7 +65,7 @@ def test_on_conflict_stamp_merge_defaults_cte_hoist_and_prepare_cache() -> None:
     cte_exists = pgd.exists(pgd.select(c_reg).columns(c_reg[Region.region_id]))
     q_having = (
         pgd.select(Booking)
-        .columns(Booking.dormitory_id, pgd.count())
+        .columns(Booking.dormitory_id, pgd.fn.count())
         .group_by(Booking.dormitory_id)
         .having(cte_exists)
     )
@@ -141,7 +141,7 @@ def test_returning_ref_alias_across_dml_merge_cte_and_dto() -> None:
         .returning(
             pgd.old(Guest.first_name).alias("prev"),
             pgd.new(Guest.first_name).alias("curr"),
-            pgd.merge_action().alias("op"),
+            pgd.fn.merge_action().alias("op"),
         )
     )
     assert pgd.compile(merge_stmt).sql.endswith(
@@ -190,4 +190,4 @@ def test_returning_ref_alias_across_dml_merge_cte_and_dto() -> None:
         with pytest.raises(pgd.errors.QueryBuildError, match="non-empty alias name"):
             pgd.new(Guest.first_name).alias(bad)
         with pytest.raises(pgd.errors.QueryBuildError, match="non-empty alias name"):
-            pgd.merge_action().alias(bad)
+            pgd.fn.merge_action().alias(bad)

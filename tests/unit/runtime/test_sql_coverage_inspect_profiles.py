@@ -74,9 +74,9 @@ def test_range_cols_srf_and_session_mutators_inspection() -> None:
             pgd.select(Guest).columns(pgd.case((Guest.peanut_points > 0, srf), else_=pgd.lit(0))),
             "generate_series",
         ),
-        (pgd.select(Guest).columns(pgd.coalesce(srf, pgd.lit(0))), "generate_series"),
+        (pgd.select(Guest).columns(pgd.fn.coalesce(srf, pgd.lit(0))), "generate_series"),
         (
-            pgd.select(Guest).where(pgd.func("jsonb_object_keys", pgd.to_jsonb(Guest)) == "x"),
+            pgd.select(Guest).where(pgd.func("jsonb_object_keys", pgd.fn.to_jsonb(Guest)) == "x"),
             "jsonb_object_keys",
         ),
     ):
@@ -149,8 +149,8 @@ def test_inspect_coverage_dynamic_safe_functions() -> None:
 
 def test_greatest_least_default_and_strict_profile_inspection() -> None:
     q_gl = pgd.select(Guest).columns(
-        pgd.greatest(Guest.peanut_points, pgd.lit(10)).alias("hi"),
-        pgd.least(Guest.peanut_points, pgd.lit(50)).alias("lo"),
+        pgd.fn.greatest(Guest.peanut_points, pgd.lit(10)).alias("hi"),
+        pgd.fn.least(Guest.peanut_points, pgd.lit(50)).alias("lo"),
     )
     cov_gl = inspect_coverage(q_gl)
     assert cov_gl.is_probeable

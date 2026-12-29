@@ -145,8 +145,8 @@ async def assert_rls_coverage(
                         pol,
                         pipe.add(
                             pgd.select(table).columns(
-                                pgd.count().filter(using_e),
-                                pgd.count().filter(~using_e),
+                                pgd.fn.count().filter(using_e),
+                                pgd.fn.count().filter(~using_e),
                             )
                         ),
                     )

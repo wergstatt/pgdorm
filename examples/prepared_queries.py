@@ -30,7 +30,7 @@ GUESTS_BY_EMAILS = pgd.prepare(
     .order_by(Guest.guest_id.asc())
 )
 
-# 2. Module-hoisted prepared DML fused into a 1-RTT transaction pipeline with pgd.currval().
+# 2. Module-hoisted prepared DML fused into a 1-RTT transaction pipeline with pgd.fn.currval().
 #    INSERT uses `lambda` placeholders inside `Model(...)`; UPDATE/SELECT use typed `pgd.param()`.
 INSERT_BOOKING = pgd.prepare(
     lambda dorm_id, guest_id, stay, ref: (
@@ -51,7 +51,7 @@ INSERT_OPENING_CHARGE = pgd.prepare(
         pgd.insert(Charge)
         .values(
             Charge(
-                booking_id=pgd.currval(Booking.booking_id),
+                booking_id=pgd.fn.currval(Booking.booking_id),
                 charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                 description=desc,
                 quantity=nights,

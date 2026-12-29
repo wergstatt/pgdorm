@@ -56,7 +56,7 @@ async def test_shortcuts_hit_and_miss_across_executors_and_pipelines(dorm_db: Te
 
     # 3. scalar & scalar_or_none (Expr, ReadQuery, DML RETURNING, and shape/cardinality errors)
     assert await ro.scalar(pgd.lit(7)) == 7
-    assert await ro.scalar(pgd.select(Guest).columns(pgd.count())) == len(seed.guests)
+    assert await ro.scalar(pgd.select(Guest).columns(pgd.fn.count())) == len(seed.guests)
     assert (
         await ro.scalar_or_none(
             pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
@@ -221,7 +221,7 @@ async def test_1rtt_read_pipeline_and_read_only_enforcement(dorm_db: TestDB) -> 
         h_email = pipe.get(Guest.email, jumbo.email)
         h_ex_pk = pipe.exists(Guest, jumbo.guest_id)
         h_ex_col = pipe.exists(Guest.email, "missing@savanna.org")
-        h_cnt = pipe.scalar(pgd.select(Guest).columns(pgd.count()))
+        h_cnt = pipe.scalar(pgd.select(Guest).columns(pgd.fn.count()))
         h_opt = pipe.scalar(
             pgd.select(Guest).columns(Guest.email).where(Guest.guest_id == jumbo.guest_id)
         )

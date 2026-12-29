@@ -184,16 +184,24 @@ def test_ddl_sql_and_ddl_lit_emitters_and_walkers() -> None:
     ("fn", "exc", "match"),
     [
         (
-            lambda: pgd.to_tsvector("english", Guest.first_name, config="simple"),
+            lambda: pgd.fn.to_tsvector("english", Guest.first_name, config="simple"),
             TypeError,
             "both positional",
         ),
-        (lambda: pgd.to_tsvector(123, Guest.first_name), TypeError, "config must be"),  # ty: ignore[invalid-argument-type]
-        (lambda: pgd.to_tsquery("english", "a", config="simple"), TypeError, "both positional"),
-        (lambda: pgd.to_tsquery(123, "a"), TypeError, "config must be"),  # ty: ignore[invalid-argument-type]
-        (lambda: pgd.setweight(pgd.to_tsvector(Guest.first_name), "Z"), ValueError, "setweight"),
-        (lambda: pgd.tsvector_concat(pgd.to_tsvector(Guest.first_name)), ValueError, "at least 2"),
-        (lambda: pgd.concat_template("nope"), TypeError, "Template"),  # ty: ignore[invalid-argument-type]
+        (lambda: pgd.fn.to_tsvector(123, Guest.first_name), TypeError, "config must be"),  # ty: ignore[invalid-argument-type]
+        (lambda: pgd.fn.to_tsquery("english", "a", config="simple"), TypeError, "both positional"),
+        (lambda: pgd.fn.to_tsquery(123, "a"), TypeError, "config must be"),  # ty: ignore[invalid-argument-type]
+        (
+            lambda: pgd.fn.setweight(pgd.fn.to_tsvector(Guest.first_name), "Z"),
+            ValueError,
+            "setweight",
+        ),
+        (
+            lambda: pgd.fn.tsvector_concat(pgd.fn.to_tsvector(Guest.first_name)),
+            ValueError,
+            "at least 2",
+        ),
+        (lambda: pgd.fn.concat_template("nope"), TypeError, "Template"),  # ty: ignore[invalid-argument-type]
         (lambda: pgd.lit(123, pg_type="pg_lsn"), TypeError, "expected str for pg_lsn"),
         (
             lambda: _mod("_expr._builders")._resolve_param_type_and_binder(
@@ -351,41 +359,44 @@ def test_expr_geom_defaults_fields_and_schema_edge_cases() -> None:
         _mod("_expr._setting"),
         _mod("_expr._types"),
     )
-    v1 = pgd.to_tsvector(Guest.first_name)
+    v1 = pgd.fn.to_tsvector(Guest.first_name)
     assert all(
         k in sql
         for k, sql in [
-            ("to_tsvector", pgd.to_tsvector("english", Guest.first_name).to_ddl_sql()),
+            ("to_tsvector", pgd.fn.to_tsvector("english", Guest.first_name).to_ddl_sql()),
             ("to_tsvector", v1.to_ddl_sql()),
-            ("to_tsquery", pgd.to_tsquery("english", "a & b").to_ddl_sql()),
-            ("plainto_tsquery", pgd.plainto_tsquery("a b").to_ddl_sql()),
-            ("phraseto_tsquery", pgd.phraseto_tsquery("english", "a b").to_ddl_sql()),
-            ("websearch_to_tsquery", pgd.websearch_to_tsquery("a b").to_ddl_sql()),
+            ("to_tsquery", pgd.fn.to_tsquery("english", "a & b").to_ddl_sql()),
+            ("plainto_tsquery", pgd.fn.plainto_tsquery("a b").to_ddl_sql()),
+            ("phraseto_tsquery", pgd.fn.phraseto_tsquery("english", "a b").to_ddl_sql()),
+            ("websearch_to_tsquery", pgd.fn.websearch_to_tsquery("a b").to_ddl_sql()),
             (
                 "ts_headline",
-                pgd.ts_headline(
+                pgd.fn.ts_headline(
                     Guest.first_name,
-                    pgd.plainto_tsquery("a"),
+                    pgd.fn.plainto_tsquery("a"),
                     config="english",
                     options="MaxWords=5",
                 ).to_ddl_sql(),
             ),
             (
                 "ts_headline",
-                pgd.ts_headline(Guest.first_name, pgd.plainto_tsquery("a")).to_ddl_sql(),
+                pgd.fn.ts_headline(Guest.first_name, pgd.fn.plainto_tsquery("a")).to_ddl_sql(),
             ),
-            ("ts_rank", pgd.ts_rank(v1, pgd.plainto_tsquery("a")).to_ddl_sql()),
-            ("ts_rank_cd", pgd.ts_rank_cd(v1, pgd.plainto_tsquery("a")).to_ddl_sql()),
-            ("setweight", pgd.setweight(v1, LexemeWeight.A).to_ddl_sql()),
-            ("tsvector_concat", pgd.tsvector_concat(v1, v1, v1).to_ddl_sql()),
-            ("row_to_json", pgd.row_to_json(Guest.alias("g_json")).to_ddl_sql()),
-            ("to_jsonb", pgd.to_jsonb(Guest).to_ddl_sql()),
-            ("to_jsonb", pgd.to_jsonb(Guest.first_name).to_ddl_sql()),
-            ("to_jsonb", pgd.to_jsonb("plain").to_ddl_sql()),
-            ("concat(", pgd.concat_template(t"{Species.SAVANNA}-{Guest.first_name}").to_ddl_sql()),
+            ("ts_rank", pgd.fn.ts_rank(v1, pgd.fn.plainto_tsquery("a")).to_ddl_sql()),
+            ("ts_rank_cd", pgd.fn.ts_rank_cd(v1, pgd.fn.plainto_tsquery("a")).to_ddl_sql()),
+            ("setweight", pgd.fn.setweight(v1, LexemeWeight.A).to_ddl_sql()),
+            ("tsvector_concat", pgd.fn.tsvector_concat(v1, v1, v1).to_ddl_sql()),
+            ("row_to_json", pgd.fn.row_to_json(Guest.alias("g_json")).to_ddl_sql()),
+            ("to_jsonb", pgd.fn.to_jsonb(Guest).to_ddl_sql()),
+            ("to_jsonb", pgd.fn.to_jsonb(Guest.first_name).to_ddl_sql()),
+            ("to_jsonb", pgd.fn.to_jsonb("plain").to_ddl_sql()),
+            (
+                "concat(",
+                pgd.fn.concat_template(t"{Species.SAVANNA}-{Guest.first_name}").to_ddl_sql(),
+            ),
         ]
     )
-    assert pgd.concat_template(t"").to_ddl_sql() == "concat('')"
+    assert pgd.fn.concat_template(t"").to_ddl_sql() == "concat('')"
     assert Guest.guest_id._tuple_types == ()
     assert (
         "AND"

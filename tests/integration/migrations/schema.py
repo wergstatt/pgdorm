@@ -19,7 +19,7 @@ class Account(pgd.Table, schema="public"):
     email: pgd.Col[Annotated[str, pgd.types.MaxLen(length=120)]] = pgd.col(unique=True)
     full_name: pgd.Col[str] = pgd.col()
     active: pgd.Col[bool] = pgd.col(default=True)
-    created_at: pgd.Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
+    created_at: pgd.Col[datetime] = pgd.col(default=pgd.fn.now(), server_managed=True)
 
 
 class CustomerOrder(pgd.Table, schema="public"):
@@ -52,9 +52,9 @@ class V2:
         email: pgd.Col[Annotated[str, pgd.types.MaxLen(length=120)]] = pgd.col(unique=True)
         full_name: pgd.Col[str] = pgd.col()
         active: pgd.Col[bool] = pgd.col(default=True)
-        created_at: pgd.Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
+        created_at: pgd.Col[datetime] = pgd.col(default=pgd.fn.now(), server_managed=True)
         nickname: pgd.Col[str | None] = pgd.col(default=None)
-        updated_at: pgd.Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
+        updated_at: pgd.Col[datetime] = pgd.col(default=pgd.fn.now(), server_managed=True)
 
         @classmethod
         def __constraints__(cls) -> tuple[pgd.TableConstraint, ...]:

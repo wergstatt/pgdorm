@@ -253,7 +253,7 @@ def test_tx_savepoint_pipeline_stateful_machine(dorm_db: TestDB) -> None:
                             .on_conflict_do_update(Region.code, name=name)
                             .returning(Region.name)
                         )
-                        cnt_q = pgd.select(Region).columns(pgd.count())
+                        cnt_q = pgd.select(Region).columns(pgd.fn.count())
                         if tx is not None:
                             async with tx.pipeline() as pipe:
                                 h_up = pipe.add(stmt)

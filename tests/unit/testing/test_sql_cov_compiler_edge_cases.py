@@ -389,7 +389,7 @@ def test_extract_wrappers_joins_merge_and_sugar_edge_cases() -> None:
     # SELECT DISTINCT ... ORDER BY ... LIMIT (triggers stage-6 distinct + order_by projection)
     q_dist_ob = (
         pgd.select(Guest)
-        .columns(pgd.coalesce(Guest.country, "XX"))
+        .columns(pgd.fn.coalesce(Guest.country, "XX"))
         .distinct()
         .where(Guest.peanut_points > 0)
         .order_by(Guest.country)

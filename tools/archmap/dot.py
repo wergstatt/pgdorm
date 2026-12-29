@@ -53,7 +53,7 @@ def _short(group: str) -> str:
 def _group_cluster(group: str) -> str:
     if group in ("pgdorm._compat", "pgdorm.enums"):
         return "foundation"
-    if group in ("pgdorm", "pgdorm.typing", "pgdorm.errors", "pgdorm.types"):
+    if group in ("pgdorm", "pgdorm.typing", "pgdorm.errors", "pgdorm.fn", "pgdorm.types"):
         return "facades"
     top = group.removeprefix("pgdorm.").split(".", 1)[0]
     return top if top in {"testing", "migrate", "runtime", "query"} else "model"

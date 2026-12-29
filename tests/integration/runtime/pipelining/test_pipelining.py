@@ -67,7 +67,7 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
             pgd.insert(RatePlan)
             .values(
                 RatePlan(
-                    dormitory_id=pgd.currval(Dormitory.dormitory_id),
+                    dormitory_id=pgd.fn.currval(Dormitory.dormitory_id),
                     name="Opening plan",
                 )
             )

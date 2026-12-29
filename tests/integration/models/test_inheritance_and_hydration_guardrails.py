@@ -295,7 +295,7 @@ async def test_composite_fk_subtype_exclusivity_and_floordiv_in_postgres(pg_db: 
             pgd.lit(-7) // -2,
             pgd.lit(Decimal(-7)) // 2,
             pgd.lit(-7.0) // 2,
-            pgd.nullif(pgd.lit(7), 7) // 2,
+            pgd.fn.nullif(pgd.lit(7), 7) // 2,
         )
     )
     assert fdiv_row == (-4, -4, 3, Decimal(-4), -4.0, None)

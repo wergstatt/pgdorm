@@ -216,13 +216,13 @@ def check_positive_type_reveals(
     assert_type(q_eight, pgt.Select[tuple[int, str, str, str, int, int, str, str]])
 
     # Mixed-type & nullable arithmetic / temporal arithmetic / comparisons
-    total_pts = pgd.sum(Guest.peanut_points)
+    total_pts = pgd.fn.sum(Guest.peanut_points)
     assert_type(total_pts, pgd.Expr[int | Decimal | None])
     assert_type(Guest.peanut_points + total_pts, pgd.Expr[int | Decimal | None])
     assert_type(total_pts + 5, pgd.Expr[int | Decimal | None])
 
     dec_col: pgd.Expr[Decimal] = pgd.lit(Decimal("10.00"))
-    dec_opt: pgd.Expr[Decimal | None] = pgd.sum(dec_col)
+    dec_opt: pgd.Expr[Decimal | None] = pgd.fn.sum(dec_col)
     assert_type(dec_col > 0, pgd.Expr[bool])
     assert_type(Guest.peanut_points * dec_col, pgd.Expr[Decimal])
     assert_type(dec_col / (dec_opt / Decimal(3) - dec_col), pgd.Expr[Decimal | None])
@@ -242,9 +242,9 @@ def check_positive_type_reveals(
     assert_type(-DoorEvent.weight_kg, pgd.Expr[float])
     assert_type(-DoorEvent.tariff_eur, pgd.Expr[Decimal])
     assert_type(-td_col, pgd.Expr[timedelta])
-    opt_int: pgd.Expr[int | None] = pgd.min(Guest.peanut_points)
-    opt_float: pgd.Expr[float | None] = pgd.min(DoorEvent.weight_kg)
-    opt_td: pgd.Expr[timedelta | None] = pgd.nullif(td_col, timedelta(0))
+    opt_int: pgd.Expr[int | None] = pgd.fn.min(Guest.peanut_points)
+    opt_float: pgd.Expr[float | None] = pgd.fn.min(DoorEvent.weight_kg)
+    opt_td: pgd.Expr[timedelta | None] = pgd.fn.nullif(td_col, timedelta(0))
     assert_type(-opt_int, pgd.Expr[int | None])
     assert_type(-opt_float, pgd.Expr[float | None])
     assert_type(-dec_opt, pgd.Expr[Decimal | None])
@@ -269,7 +269,7 @@ def check_positive_type_reveals(
     assert_type(10 // total_pts, pgd.Expr[int | Decimal | None])
 
     # RANGE BETWEEN timedelta / Decimal / float window frames
-    _f_td = pgd.range_between(
+    _f_td = pgd.fn.range_between(
         (timedelta(minutes=5), pgd.enums.FrameOffsetDir.PRECEDING),
         pgd.enums.FrameBoundKind.CURRENT_ROW,
     )
@@ -290,12 +290,14 @@ def check_positive_type_reveals(
     assert_type(q_cte_multi, pgt.Select[Guest])
 
     # FTS, whole-row, json_object
-    vec = pgd.to_tsvector(Guest.first_name, config="english")
-    q_ts = pgd.websearch_to_tsquery("kofi", config="english")
+    vec = pgd.fn.to_tsvector(Guest.first_name, config="english")
+    q_ts = pgd.fn.websearch_to_tsquery("kofi", config="english")
     assert_type(vec.ts_match(q_ts), pgd.Expr[bool])
-    assert_type(pgd.ts_rank(vec, q_ts), pgd.Expr[float])
-    assert_type(pgd.row_to_json(Guest), pgd.Expr[pgt.JsonObject])
-    assert_type(pgd.json_object(id=Guest.guest_id, name=Guest.first_name), pgd.Expr[pgt.JsonObject])
+    assert_type(pgd.fn.ts_rank(vec, q_ts), pgd.Expr[float])
+    assert_type(pgd.fn.row_to_json(Guest), pgd.Expr[pgt.JsonObject])
+    assert_type(
+        pgd.fn.json_object(id=Guest.guest_id, name=Guest.first_name), pgd.Expr[pgt.JsonObject]
+    )
 
     # Multi-table DML, writable CTEs, lateral, combinators, funcs, and operators
     w_cte = pgd.cte("del_g", pgd.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id))
@@ -352,27 +354,32 @@ def check_positive_type_reveals(
     )
     assert_type(q_inc, pgt.Select[Booking])
     assert_type(q_inc.into(_BookingIncluded), pgt.Select[_BookingIncluded])
-    assert_type(pgd.count(filter=Guest.peanut_points > 0), pgd.Expr[int])
+    assert_type(pgd.fn.count(filter=Guest.peanut_points > 0), pgd.Expr[int])
     assert_type(
-        pgd.sum(Guest.peanut_points, filter=Guest.peanut_points > 0), pgd.Expr[int | Decimal | None]
+        pgd.fn.sum(Guest.peanut_points, filter=Guest.peanut_points > 0),
+        pgd.Expr[int | Decimal | None],
     )
     assert_type(
-        pgd.avg(Guest.peanut_points, filter=Guest.peanut_points > 0), pgd.Expr[Decimal | None]
+        pgd.fn.avg(Guest.peanut_points, filter=Guest.peanut_points > 0), pgd.Expr[Decimal | None]
     )
-    assert_type(pgd.min(Guest.peanut_points, filter=Guest.peanut_points > 0), pgd.Expr[int | None])
-    assert_type(pgd.max(Guest.peanut_points, filter=Guest.peanut_points > 0), pgd.Expr[int | None])
+    assert_type(
+        pgd.fn.min(Guest.peanut_points, filter=Guest.peanut_points > 0), pgd.Expr[int | None]
+    )
+    assert_type(
+        pgd.fn.max(Guest.peanut_points, filter=Guest.peanut_points > 0), pgd.Expr[int | None]
+    )
     pipe_h: pgt.PipeHandle[Guest] = pgt.PipeHandle()
     assert_type(pipe_h.one_or_none(), Guest | None)
 
-    assert_type(pgd.coalesce(Guest.first_name, "anon"), pgd.Expr[str])
-    assert_type(pgd.nullif(Guest.first_name, ""), pgd.Expr[str | None])
-    assert_type(pgd.greatest(Guest.peanut_points, 0), pgd.Expr[int])
-    assert_type(pgd.least(Guest.peanut_points, 100), pgd.Expr[int])
-    assert_type(pgd.string_agg(Guest.first_name, ","), pgd.Expr[str | None])
-    assert_type(pgd.array_agg(Guest.guest_id), pgd.Expr[list[int] | None])
-    assert_type(pgd.bool_and(Guest.peanut_points > 0), pgd.Expr[bool | None])
-    assert_type(pgd.bool_or(Guest.peanut_points > 0), pgd.Expr[bool | None])
-    assert_type(pgd.percentile_cont(0.5, order_by=Guest.peanut_points), pgd.Expr[float | None])
+    assert_type(pgd.fn.coalesce(Guest.first_name, "anon"), pgd.Expr[str])
+    assert_type(pgd.fn.nullif(Guest.first_name, ""), pgd.Expr[str | None])
+    assert_type(pgd.fn.greatest(Guest.peanut_points, 0), pgd.Expr[int])
+    assert_type(pgd.fn.least(Guest.peanut_points, 100), pgd.Expr[int])
+    assert_type(pgd.fn.string_agg(Guest.first_name, ","), pgd.Expr[str | None])
+    assert_type(pgd.fn.array_agg(Guest.guest_id), pgd.Expr[list[int] | None])
+    assert_type(pgd.fn.bool_and(Guest.peanut_points > 0), pgd.Expr[bool | None])
+    assert_type(pgd.fn.bool_or(Guest.peanut_points > 0), pgd.Expr[bool | None])
+    assert_type(pgd.fn.percentile_cont(0.5, order_by=Guest.peanut_points), pgd.Expr[float | None])
     assert_type(Guest.first_name.not_ilike("%a%"), pgd.Expr[bool])
     assert_type(Guest.first_name.regex("^a"), pgd.Expr[bool])
     assert_type(pgd.constraint_name(Guest, Guest.email), str)
@@ -416,22 +423,22 @@ def check_positive_type_reveals(
     assert_type(
         pgd.select(Guest)
         .group_by(Guest.loyalty_tier_type_id)
-        .having(None, pgd.count() > 0)
+        .having(None, pgd.fn.count() > 0)
         .columns(Guest.loyalty_tier_type_id),
         pgt.Select[tuple[LoyaltyTierType]],
     )
     assert_type(
-        pgd.row_number().over(
+        pgd.fn.row_number().over(
             partition_by=Guest.loyalty_tier_type_id, order_by=Guest.peanut_points
         ),
         pgd.Expr[int],
     )
     assert_type(
-        pgd.array_agg(Guest.guest_id, order_by=Guest.guest_id),
+        pgd.fn.array_agg(Guest.guest_id, order_by=Guest.guest_id),
         pgd.Expr[list[int] | None],
     )
     assert_type(
-        pgd.string_agg(Guest.first_name, ",", order_by=Guest.first_name),
+        pgd.fn.string_agg(Guest.first_name, ",", order_by=Guest.first_name),
         pgd.Expr[str | None],
     )
     assert_type(
@@ -451,7 +458,7 @@ def check_positive_type_reveals(
     assert_type(Room.amenities.array_cat(["wifi", "ramp"]), pgd.Expr[list[str]])
     assert_type(Room.amenities.array_remove("old"), pgd.Expr[list[str]])
     assert_type(Room.amenities.array_replace("old", "new"), pgd.Expr[list[str]])
-    opt_names = pgd.array_agg(Guest.first_name)
+    opt_names = pgd.fn.array_agg(Guest.first_name)
     assert_type(opt_names.array_append("Kofi"), pgd.Expr[list[str]])
     assert_type(opt_names.array_prepend("Kofi"), pgd.Expr[list[str]])
     assert_type(opt_names.array_cat(["Kofi"]), pgd.Expr[list[str]])
@@ -459,7 +466,7 @@ def check_positive_type_reveals(
     assert_type(Room.amenities.array_cat(opt_names), pgd.Expr[list[str]])
     assert_type(opt_names.array_remove("Kofi"), pgd.Expr[list[str] | None])
     assert_type(opt_names.array_replace("Kofi", "Amina"), pgd.Expr[list[str] | None])
-    assert_type(pgd.concat_template(t"{Guest.first_name} {Guest.last_name}"), pgd.Expr[str])
+    assert_type(pgd.fn.concat_template(t"{Guest.first_name} {Guest.last_name}"), pgd.Expr[str])
     assert_type(Guest.email.like_template(t"{'kofi'}%"), pgd.Expr[bool])
     assert_type(Guest.email.ilike_template(t"%{'dorm'}%"), pgd.Expr[bool])
     assert_type(Guest.phone.like_template(t"{'351'}%"), pgd.Expr[bool])

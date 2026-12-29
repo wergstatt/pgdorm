@@ -8,6 +8,13 @@ See [Analytics Revenue Report](../story/11_analytics_revenue_report.md), [Keyset
 
 ## Core Expressions & Operators
 
+### `fn` {#fn}
+
+<!-- dorm:sig pgdorm:fn -->
+<!-- /dorm:sig -->
+
+Submodule namespace (`pgd.fn` / `pgdorm.fn`) exporting SQL scalar functions, aggregates, window functions & frame bounds, grouping sets, full-text search functions, and session identity functions.
+
 ### `Expr` {#Expr}
 
 <!-- dorm:sig pgdorm:Expr -->
@@ -24,14 +31,14 @@ Ordering specification produced by `.asc(...)` or `.desc(...)` on a `Col` or `Ex
 
 ### `escape_like` {#escape_like}
 
-<!-- dorm:sig pgdorm:escape_like -->
+<!-- dorm:sig pgdorm.fn:escape_like -->
 <!-- /dorm:sig -->
 
 Escapes `%`, `_`, and the escape character (`\` by default) in user-supplied strings before embedding them in a PostgreSQL `LIKE` / `ILIKE` pattern. Used automatically by `Col.startswith(...)`, `Col.endswith(...)`, and string `Col.contains(...)`.
 
 ### `concat_template` {#concat_template}
 
-<!-- dorm:sig pgdorm:concat_template -->
+<!-- dorm:sig pgdorm.fn:concat_template -->
 <!-- /dorm:sig -->
 
 Compiles a PEP 750 template literal (`t"..."`) into a parameterized PostgreSQL string concatenation expression (`||`), binding interpolated Python values and SQL expressions safely without string interpolation. Pairs with `Col.like_template(t"...")` and `Col.ilike_template(t"...")`.
@@ -80,14 +87,14 @@ Emits a SQL `CASE WHEN ... THEN ... ELSE ... END` expression.
 
 ### `extract` {#extract}
 
-<!-- dorm:sig pgdorm:extract -->
+<!-- dorm:sig pgdorm.fn:extract -->
 <!-- /dorm:sig -->
 
 Emits `extract(<field> FROM <source>)`.
 
 ### `now` {#now}
 
-<!-- dorm:sig pgdorm:now -->
+<!-- dorm:sig pgdorm.fn:now -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL `now()` returning `TIMESTAMPTZ`.
@@ -115,28 +122,28 @@ Combines boolean expressions with SQL `OR`.
 
 ### `coalesce` {#coalesce}
 
-<!-- dorm:sig pgdorm:coalesce -->
+<!-- dorm:sig pgdorm.fn:coalesce -->
 <!-- /dorm:sig -->
 
 Emits `coalesce(arg1, arg2, ...)`.
 
 ### `nullif` {#nullif}
 
-<!-- dorm:sig pgdorm:nullif -->
+<!-- dorm:sig pgdorm.fn:nullif -->
 <!-- /dorm:sig -->
 
 Emits `nullif(a, b)`.
 
 ### `greatest` {#greatest}
 
-<!-- dorm:sig pgdorm:greatest -->
+<!-- dorm:sig pgdorm.fn:greatest -->
 <!-- /dorm:sig -->
 
 Emits `greatest(arg1, arg2, ...)`.
 
 ### `least` {#least}
 
-<!-- dorm:sig pgdorm:least -->
+<!-- dorm:sig pgdorm.fn:least -->
 <!-- /dorm:sig -->
 
 Emits `least(arg1, arg2, ...)`.
@@ -147,112 +154,112 @@ Emits `least(arg1, arg2, ...)`.
 
 ### `count` {#count}
 
-<!-- dorm:sig pgdorm:count -->
+<!-- dorm:sig pgdorm.fn:count -->
 <!-- /dorm:sig -->
 
 Emits `count(*)` (when `col is None`) or `count([DISTINCT] <col>) [FILTER (WHERE <filter>)]`.
 
 ### `sum` {#sum}
 
-<!-- dorm:sig pgdorm:sum -->
+<!-- dorm:sig pgdorm.fn:sum -->
 <!-- /dorm:sig -->
 
 Emits `sum([DISTINCT] <col>)`.
 
 ### `avg` {#avg}
 
-<!-- dorm:sig pgdorm:avg -->
+<!-- dorm:sig pgdorm.fn:avg -->
 <!-- /dorm:sig -->
 
 Emits `avg([DISTINCT] <col>)`.
 
 ### `min` {#min}
 
-<!-- dorm:sig pgdorm:min -->
+<!-- dorm:sig pgdorm.fn:min -->
 <!-- /dorm:sig -->
 
 Emits `min(<col>)`.
 
 ### `max` {#max}
 
-<!-- dorm:sig pgdorm:max -->
+<!-- dorm:sig pgdorm.fn:max -->
 <!-- /dorm:sig -->
 
 Emits `max(<col>)`.
 
 ### `array_agg` {#array_agg}
 
-<!-- dorm:sig pgdorm:array_agg -->
+<!-- dorm:sig pgdorm.fn:array_agg -->
 <!-- /dorm:sig -->
 
 Emits `array_agg([DISTINCT] <expr> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 
 ### `string_agg` {#string_agg}
 
-<!-- dorm:sig pgdorm:string_agg -->
+<!-- dorm:sig pgdorm.fn:string_agg -->
 <!-- /dorm:sig -->
 
 Emits `string_agg([DISTINCT] <expr>, <sep> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 
 ### `jsonb_agg` {#jsonb_agg}
 
-<!-- dorm:sig pgdorm:jsonb_agg -->
+<!-- dorm:sig pgdorm.fn:jsonb_agg -->
 <!-- /dorm:sig -->
 
 Emits `jsonb_agg([DISTINCT] <expr> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 
 ### `bool_and` {#bool_and}
 
-<!-- dorm:sig pgdorm:bool_and -->
+<!-- dorm:sig pgdorm.fn:bool_and -->
 <!-- /dorm:sig -->
 
 Emits `bool_and(<expr>) [FILTER (WHERE ...)]`.
 
 ### `bool_or` {#bool_or}
 
-<!-- dorm:sig pgdorm:bool_or -->
+<!-- dorm:sig pgdorm.fn:bool_or -->
 <!-- /dorm:sig -->
 
 Emits `bool_or(<expr>) [FILTER (WHERE ...)]`.
 
 ### `percentile_cont` {#percentile_cont}
 
-<!-- dorm:sig pgdorm:percentile_cont -->
+<!-- dorm:sig pgdorm.fn:percentile_cont -->
 <!-- /dorm:sig -->
 
 Emits the ordered-set aggregate `percentile_cont(<fraction>) WITHIN GROUP (ORDER BY ...)`.
 
 ### `percentile_disc` {#percentile_disc}
 
-<!-- dorm:sig pgdorm:percentile_disc -->
+<!-- dorm:sig pgdorm.fn:percentile_disc -->
 <!-- /dorm:sig -->
 
 Emits the ordered-set aggregate `percentile_disc(<fraction>) WITHIN GROUP (ORDER BY ...)`.
 
 ### `rollup` {#rollup}
 
-<!-- dorm:sig pgdorm:rollup -->
+<!-- dorm:sig pgdorm.fn:rollup -->
 <!-- /dorm:sig -->
 
 Produces a `ROLLUP(...)` grouping specification for `Select.group_by(...)`. See [Analytics Revenue Report](../story/11_analytics_revenue_report.md).
 
 ### `cube` {#cube}
 
-<!-- dorm:sig pgdorm:cube -->
+<!-- dorm:sig pgdorm.fn:cube -->
 <!-- /dorm:sig -->
 
 Produces a `CUBE(...)` grouping specification for `Select.group_by(...)`.
 
 ### `grouping_sets` {#grouping_sets}
 
-<!-- dorm:sig pgdorm:grouping_sets -->
+<!-- dorm:sig pgdorm.fn:grouping_sets -->
 <!-- /dorm:sig -->
 
 Produces a `GROUPING SETS ((...), ...)` specification for `Select.group_by(...)`.
 
 ### `grouping` {#grouping}
 
-<!-- dorm:sig pgdorm:grouping -->
+<!-- dorm:sig pgdorm.fn:grouping -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL `grouping(...)` bitmask expression for distinguishing subtotal rows.
@@ -270,63 +277,63 @@ Structured grouping-set specification returned by `rollup(...)`, `cube(...)`, an
 
 ### `row_number` {#row_number}
 
-<!-- dorm:sig pgdorm:row_number -->
+<!-- dorm:sig pgdorm.fn:row_number -->
 <!-- /dorm:sig -->
 
 Emits `row_number()`. Chain with `.over(...)`.
 
 ### `rank` {#rank}
 
-<!-- dorm:sig pgdorm:rank -->
+<!-- dorm:sig pgdorm.fn:rank -->
 <!-- /dorm:sig -->
 
 Emits `rank()`. Chain with `.over(...)`.
 
 ### `dense_rank` {#dense_rank}
 
-<!-- dorm:sig pgdorm:dense_rank -->
+<!-- dorm:sig pgdorm.fn:dense_rank -->
 <!-- /dorm:sig -->
 
 Emits `dense_rank()`. Chain with `.over(...)`.
 
 ### `percent_rank` {#percent_rank}
 
-<!-- dorm:sig pgdorm:percent_rank -->
+<!-- dorm:sig pgdorm.fn:percent_rank -->
 <!-- /dorm:sig -->
 
 Emits `percent_rank()` (relative rank in `[0.0, 1.0]`). Chain with `.over(...)`.
 
 ### `cume_dist` {#cume_dist}
 
-<!-- dorm:sig pgdorm:cume_dist -->
+<!-- dorm:sig pgdorm.fn:cume_dist -->
 <!-- /dorm:sig -->
 
 Emits `cume_dist()` (cumulative distribution in `(0.0, 1.0]`). Chain with `.over(...)`.
 
 ### `lag` {#lag}
 
-<!-- dorm:sig pgdorm:lag -->
+<!-- dorm:sig pgdorm.fn:lag -->
 <!-- /dorm:sig -->
 
 Emits `lag(<expr>, <offset>, <default>)`. Chain with `.over(...)`.
 
 ### `lead` {#lead}
 
-<!-- dorm:sig pgdorm:lead -->
+<!-- dorm:sig pgdorm.fn:lead -->
 <!-- /dorm:sig -->
 
 Emits `lead(<expr>, <offset>, <default>)`. Chain with `.over(...)`.
 
 ### `first_value` {#first_value}
 
-<!-- dorm:sig pgdorm:first_value -->
+<!-- dorm:sig pgdorm.fn:first_value -->
 <!-- /dorm:sig -->
 
 Emits `first_value(<expr>)`. Chain with `.over(...)`.
 
 ### `last_value` {#last_value}
 
-<!-- dorm:sig pgdorm:last_value -->
+<!-- dorm:sig pgdorm.fn:last_value -->
 <!-- /dorm:sig -->
 
 Emits `last_value(<expr>)`. Chain with `.over(...)`.
@@ -354,21 +361,21 @@ Start or end boundary of a `WindowFrame`.
 
 ### `rows_between` {#rows_between}
 
-<!-- dorm:sig pgdorm:rows_between -->
+<!-- dorm:sig pgdorm.fn:rows_between -->
 <!-- /dorm:sig -->
 
 Constructs a `ROWS BETWEEN <start> AND <end>` window frame.
 
 ### `range_between` {#range_between}
 
-<!-- dorm:sig pgdorm:range_between -->
+<!-- dorm:sig pgdorm.fn:range_between -->
 <!-- /dorm:sig -->
 
 Constructs a `RANGE BETWEEN <start> AND <end>` window frame, supporting `FrameBoundKind` anchors as well as `(int | timedelta | Decimal | float, FrameOffsetDir)` offset bounds (e.g. `RANGE BETWEEN $1 PRECEDING AND CURRENT ROW` for rolling time windows).
 
 ### `groups_between` {#groups_between}
 
-<!-- dorm:sig pgdorm:groups_between -->
+<!-- dorm:sig pgdorm.fn:groups_between -->
 <!-- /dorm:sig -->
 
 Constructs a `GROUPS BETWEEN <start> AND <end>` window frame.
@@ -379,70 +386,70 @@ Constructs a `GROUPS BETWEEN <start> AND <end>` window frame.
 
 ### `to_tsvector` {#to_tsvector}
 
-<!-- dorm:sig pgdorm:to_tsvector -->
+<!-- dorm:sig pgdorm.fn:to_tsvector -->
 <!-- /dorm:sig -->
 
 Emits `to_tsvector([<config>, ]<document>)`.
 
 ### `to_tsquery` {#to_tsquery}
 
-<!-- dorm:sig pgdorm:to_tsquery -->
+<!-- dorm:sig pgdorm.fn:to_tsquery -->
 <!-- /dorm:sig -->
 
 Emits `to_tsquery([<config>, ]<query>)`.
 
 ### `plainto_tsquery` {#plainto_tsquery}
 
-<!-- dorm:sig pgdorm:plainto_tsquery -->
+<!-- dorm:sig pgdorm.fn:plainto_tsquery -->
 <!-- /dorm:sig -->
 
 Emits `plainto_tsquery([<config>, ]<query>)`.
 
 ### `ts_headline` {#ts_headline}
 
-<!-- dorm:sig pgdorm:ts_headline -->
+<!-- dorm:sig pgdorm.fn:ts_headline -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL `ts_headline([<config>::regconfig, ]<document>, <query>[, <options>])` to highlight full-text search matches. See [Extensions, Typed JSONB & Temporal Constraints](../guide/extensions-and-jsonb.md).
 
 ### `phraseto_tsquery` {#phraseto_tsquery}
 
-<!-- dorm:sig pgdorm:phraseto_tsquery -->
+<!-- dorm:sig pgdorm.fn:phraseto_tsquery -->
 <!-- /dorm:sig -->
 
 Emits `phraseto_tsquery([<config>, ]<query>)`.
 
 ### `websearch_to_tsquery` {#websearch_to_tsquery}
 
-<!-- dorm:sig pgdorm:websearch_to_tsquery -->
+<!-- dorm:sig pgdorm.fn:websearch_to_tsquery -->
 <!-- /dorm:sig -->
 
 Emits `websearch_to_tsquery([<config>, ]<query>)`.
 
 ### `ts_rank` {#ts_rank}
 
-<!-- dorm:sig pgdorm:ts_rank -->
+<!-- dorm:sig pgdorm.fn:ts_rank -->
 <!-- /dorm:sig -->
 
 Emits `ts_rank(<vector>, <query>)`.
 
 ### `ts_rank_cd` {#ts_rank_cd}
 
-<!-- dorm:sig pgdorm:ts_rank_cd -->
+<!-- dorm:sig pgdorm.fn:ts_rank_cd -->
 <!-- /dorm:sig -->
 
 Emits `ts_rank_cd(<vector>, <query>)` (cover-density ranking).
 
 ### `setweight` {#setweight}
 
-<!-- dorm:sig pgdorm:setweight -->
+<!-- dorm:sig pgdorm.fn:setweight -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL `setweight(<vector>, <weight>)` assigning a typed `LexemeWeight` (`A`, `B`, `C`, or `D`) to a `tsvector` expression.
 
 ### `tsvector_concat` {#tsvector_concat}
 
-<!-- dorm:sig pgdorm:tsvector_concat -->
+<!-- dorm:sig pgdorm.fn:tsvector_concat -->
 <!-- /dorm:sig -->
 
 Concatenates two or more `tsvector` expressions with PostgreSQL's `||` operator (combining weighted document sections cleanly for full-text ranking).
@@ -452,7 +459,7 @@ Concatenates two or more `tsvector` expressions with PostgreSQL's `||` operator 
 <!-- dorm:sig pgdorm.typing:LexemeWeight -->
 <!-- /dorm:sig -->
 
-Strict `StrEnum` of PostgreSQL full-text lexeme weights (`A`, `B`, `C`, `D`) accepted by `pgd.setweight(...)`.
+Strict `StrEnum` of PostgreSQL full-text lexeme weights (`A`, `B`, `C`, `D`) accepted by `pgd.fn.setweight(...)`.
 
 ---
 
@@ -467,21 +474,21 @@ References a whole-row composite value (`<table>`) for use with `row_to_json(...
 
 ### `row_to_json` {#row_to_json}
 
-<!-- dorm:sig pgdorm:row_to_json -->
+<!-- dorm:sig pgdorm.fn:row_to_json -->
 <!-- /dorm:sig -->
 
 Emits `row_to_json(<target>)`.
 
 ### `to_jsonb` {#to_jsonb}
 
-<!-- dorm:sig pgdorm:to_jsonb -->
+<!-- dorm:sig pgdorm.fn:to_jsonb -->
 <!-- /dorm:sig -->
 
 Emits `to_jsonb(<target>)`.
 
 ### `json_object` {#json_object}
 
-<!-- dorm:sig pgdorm:json_object -->
+<!-- dorm:sig pgdorm.fn:json_object -->
 <!-- /dorm:sig -->
 
 Emits SQL/JSON `json_build_object(k1, v1, ...)` from keyword pairs.
@@ -492,35 +499,35 @@ Emits SQL/JSON `json_build_object(k1, v1, ...)` from keyword pairs.
 
 ### `current_user` {#current_user}
 
-<!-- dorm:sig pgdorm:current_user -->
+<!-- dorm:sig pgdorm.fn:current_user -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL's parentheseless `CURRENT_USER` expression (active privilege role inside the current transaction). See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
 
 ### `session_user` {#session_user}
 
-<!-- dorm:sig pgdorm:session_user -->
+<!-- dorm:sig pgdorm.fn:session_user -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL's parentheseless `SESSION_USER` expression (original connection login role). See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
 
 ### `current_role` {#current_role}
 
-<!-- dorm:sig pgdorm:current_role -->
+<!-- dorm:sig pgdorm.fn:current_role -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL's parentheseless `CURRENT_ROLE` expression (synonym for `CURRENT_USER`). See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
 
 ### `current_schema` {#current_schema}
 
-<!-- dorm:sig pgdorm:current_schema -->
+<!-- dorm:sig pgdorm.fn:current_schema -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL's parentheseless `CURRENT_SCHEMA` expression (first existing schema on `search_path`, or `NULL`). See [Locks, PgBouncer & Recovery](../migrations/05_locks_pgbouncer_recovery.md).
 
 ### `current_catalog` {#current_catalog}
 
-<!-- dorm:sig pgdorm:current_catalog -->
+<!-- dorm:sig pgdorm.fn:current_catalog -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL's parentheseless `CURRENT_CATALOG` expression (current database name). See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).

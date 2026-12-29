@@ -22,7 +22,7 @@ _INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 
 _PG_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgd\.([A-Za-z_][A-Za-z0-9_]*)")
 _PG_SUBNS_ATTR_RE = re.compile(
-    r"(?<![A-Za-z0-9_.])pgd\.(enums|errors|types)\.([A-Za-z_][A-Za-z0-9_]*)"
+    r"(?<![A-Za-z0-9_.])pgd\.(enums|errors|fn|types)\.([A-Za-z_][A-Za-z0-9_]*)"
 )
 _PGM_ATTR_RE = re.compile(r"(?<![A-Za-z0-9_.])pgdm\.([A-Za-z_][A-Za-z0-9_]*)")
 _POOL_CALL_RE = re.compile(r"(?<![A-Za-z0-9_.])pool\.([A-Za-z_][A-Za-z0-9_]*)\(")
@@ -89,7 +89,7 @@ _REMOVED_FEATURE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 _BENCHMARK_SLUG_EXEMPT = frozenset({"split_load"})
 
 # Documented intentionally non-existent APIs (e.g. "pgd.raw does not exist") or placeholders.
-_FORBIDDEN_EXAMPLES_PG = frozenset({"raw", "sql", "RunSql", "text", "fn", "foo", "bar", "name"})
+_FORBIDDEN_EXAMPLES_PG = frozenset({"raw", "sql", "RunSql", "text", "foo", "bar", "name"})
 _FORBIDDEN_EXAMPLES_PGM = frozenset({"RunSql", "raw", "sql", "name"})
 _FORBIDDEN_EXAMPLES_EXEC = frozenset({"query_raw", "execute_raw", "raw", "sql", "name"})
 
@@ -171,7 +171,7 @@ def _public_surface() -> tuple[
 @lru_cache(maxsize=1)
 def _subns_exports() -> frozendict[str, frozenset[str]]:
     out: dict[str, frozenset[str]] = {}
-    for sub in ("enums", "errors", "types"):
+    for sub in ("enums", "errors", "fn", "types"):
         path = _PGDORM_DIR / f"{sub}.py"
         if path.is_file():
             out[sub] = _parse_all(path)

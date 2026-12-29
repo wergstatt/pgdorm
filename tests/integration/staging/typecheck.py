@@ -23,7 +23,7 @@ async def verify_staging_and_merge_types(pool: pgd.Pool) -> None:
             peanut_points=StageGuestFeed.peanut_points,
         )
         .returning(
-            pgd.merge_action(),
+            pgd.fn.merge_action(),
             Guest.email,
             pgd.old(Guest.peanut_points),
             pgd.new(Guest.peanut_points),

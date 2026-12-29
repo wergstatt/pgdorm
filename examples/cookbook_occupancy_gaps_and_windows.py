@@ -75,28 +75,28 @@ async def run_occupancy_analytics(pool: pgd.Pool) -> None:
     # 1. Single 1-RTT query: lag/lead gap detection, dense_rank, RANGE BETWEEN & coalesce/nullif.
     stay_start = pgd.func("lower", RoomAssignment.stay, returns=date)
     stay_end = pgd.func("upper", RoomAssignment.stay, returns=date)
-    prev_end = pgd.lag(stay_end).over(
+    prev_end = pgd.fn.lag(stay_end).over(
         partition_by=RoomAssignment.room_id, order_by=stay_start.asc()
     )
-    next_start = pgd.lead(stay_start).over(
+    next_start = pgd.fn.lead(stay_start).over(
         partition_by=RoomAssignment.room_id, order_by=stay_start.asc()
     )
-    gap_days = pgd.coalesce(stay_start - prev_end, pgd.lit(0)).alias("gap_days")
-    rev_rank = pgd.dense_rank().over(order_by=Charge.amount.desc()).alias("rev_rank")
+    gap_days = pgd.fn.coalesce(stay_start - prev_end, pgd.lit(0)).alias("gap_days")
+    rev_rank = pgd.fn.dense_rank().over(order_by=Charge.amount.desc()).alias("rev_rank")
     cum_rev = (
-        pgd.sum(Charge.amount)
+        pgd.fn.sum(Charge.amount)
         .over(
             partition_by=RoomAssignment.room_id,
             order_by=stay_start.asc(),
-            frame=pgd.range_between(
+            frame=pgd.fn.range_between(
                 pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
                 pgd.enums.FrameBoundKind.CURRENT_ROW,
             ),
         )
         .alias("cum_rev")
     )
-    safe_ratio = pgd.coalesce(
-        Charge.amount / pgd.nullif((stay_end - stay_start).cast(Decimal), Decimal(0)),
+    safe_ratio = pgd.fn.coalesce(
+        Charge.amount / pgd.fn.nullif((stay_end - stay_start).cast(Decimal), Decimal(0)),
         Decimal("0.00"),
     ).alias("per_night")
 
@@ -130,8 +130,8 @@ async def run_occupancy_analytics(pool: pgd.Pool) -> None:
 
     # 2. Discrete revenue percentiles (P50 & P90) in 1 RTT via percentile_disc.
     pct_q = pgd.select(Charge).columns(
-        pgd.percentile_disc(0.5, order_by=Charge.amount.asc()).alias("p50"),
-        pgd.percentile_disc(0.9, order_by=Charge.amount.asc()).alias("p90"),
+        pgd.fn.percentile_disc(0.5, order_by=Charge.amount.asc()).alias("p50"),
+        pgd.fn.percentile_disc(0.9, order_by=Charge.amount.asc()).alias("p90"),
     )
     async with pool.trace() as tr_pct:
         p50, p90 = await pool.one(pct_q)

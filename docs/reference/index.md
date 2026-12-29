@@ -8,7 +8,7 @@ For concepts, tutorials, and end-to-end walkthroughs, start with [First Shift](.
 
 | Package | Purpose | Reference Page |
 | :--- | :--- | :--- |
-| `pgdorm` | Core ORM surface: models, types, query/DML builders, expressions, runtime pool, and typed exceptions | [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), [Runtime & Pool](runtime-and-pool.md), [Errors & Linters](errors-and-linters.md) |
+| `pgdorm` | Core ORM surface: models, query/DML builders, core expressions, runtime pool, and structured sub-namespaces (`pgd.fn`, `pgd.types`, `pgd.errors`, `pgd.enums`) | [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), [Runtime & Pool](runtime-and-pool.md), [Errors & Linters](errors-and-linters.md) |
 | `pgdorm.typing` | Strictly typed protocols, type aliases, and helper types (zero runtime helper functions) | [Typing](typing-and-testing.md) |
 | `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and drift verification | [Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), [Ops](migrations-ops.md) |
 | `pgdorm.testing` | Zero-mock test helpers, PostgreSQL container factories, and schema isolation fixtures | [Testing](typing-and-testing.md) |

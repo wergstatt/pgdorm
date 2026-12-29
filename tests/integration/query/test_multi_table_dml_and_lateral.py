@@ -96,7 +96,7 @@ async def test_multi_table_dml_writable_ctes_and_qualify(dorm_db: pgd.Pool) -> N
 
     # (c) Top-2 per group via ranked CTE window function
     rn = (
-        pgd.row_number()
+        pgd.fn.row_number()
         .over(partition_by=[GuestReview.title], order_by=[GuestReview.score.desc()])
         .alias("rn")
     )
@@ -168,7 +168,7 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
         .join(
             GuestReview, kind=pgd.enums.JoinKind.INNER, on=(Guest.first_name == GuestReview.title)
         )
-        .columns(Guest.first_name, pgd.count())
+        .columns(Guest.first_name, pgd.fn.count())
         .group_by(Guest.first_name)
         .order_by(Guest.first_name.asc())
     )
@@ -199,29 +199,29 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(dorm_db: pg
         .pipe(filter_alpha)
         .where(pgd.or_(None, None))
         .columns(
-            pgd.string_agg(GuestReview.body, ",", order_by=[GuestReview.score.asc()]),
-            pgd.percentile_cont(0.5, order_by=GuestReview.score),
-            pgd.coalesce(pgd.nullif(pgd.lit("x"), "x"), "fallback"),
-            pgd.greatest(pgd.lit(1), pgd.lit(5)),
-            pgd.least(pgd.lit(1), pgd.lit(5)),
-            pgd.bool_and(GuestReview.score > 0),
-            pgd.bool_or(GuestReview.score > 25),
+            pgd.fn.string_agg(GuestReview.body, ",", order_by=[GuestReview.score.asc()]),
+            pgd.fn.percentile_cont(0.5, order_by=GuestReview.score),
+            pgd.fn.coalesce(pgd.fn.nullif(pgd.lit("x"), "x"), "fallback"),
+            pgd.fn.greatest(pgd.lit(1), pgd.lit(5)),
+            pgd.fn.least(pgd.lit(1), pgd.lit(5)),
+            pgd.fn.bool_and(GuestReview.score > 0),
+            pgd.fn.bool_or(GuestReview.score > 25),
         )
     )
     assert piped == [("ok,warn,ok", 20.0, "fallback", 5, 1, True, True)]
 
     cube_rows = await dorm_db.all(
         pgd.select(GuestReview)
-        .columns(GuestReview.title, pgd.count())
-        .group_by(pgd.cube(GuestReview.title))
+        .columns(GuestReview.title, pgd.fn.count())
+        .group_by(pgd.fn.cube(GuestReview.title))
         .order_by(GuestReview.title.asc(nulls_last=True))
     )
     assert cube_rows == [("alpha", 3), ("beta", 1), (None, 4)]
 
     gs_rows = await dorm_db.all(
         pgd.select(GuestReview)
-        .columns(GuestReview.title, pgd.count())
-        .group_by(pgd.grouping_sets([GuestReview.title], ()))
+        .columns(GuestReview.title, pgd.fn.count())
+        .group_by(pgd.fn.grouping_sets([GuestReview.title], ()))
         .order_by(GuestReview.title.asc(nulls_last=True))
     )
     assert gs_rows == [("alpha", 3), ("beta", 1), (None, 4)]

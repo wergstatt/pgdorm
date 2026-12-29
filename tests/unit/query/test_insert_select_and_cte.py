@@ -93,7 +93,7 @@ def test_multi_column_join_cte_and_validation() -> None:
     counts = pgd.cte(
         "counts",
         pgd.select(DoorEvent)
-        .columns(DoorEvent.badge_code, DoorEvent.room_id, pgd.count().alias("n"))
+        .columns(DoorEvent.badge_code, DoorEvent.room_id, pgd.fn.count().alias("n"))
         .group_by(DoorEvent.badge_code, DoorEvent.room_id),
     )
 

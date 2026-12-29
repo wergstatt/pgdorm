@@ -109,12 +109,12 @@ def test_expr_operators_coercion_ordering_and_filters() -> None:
     ):
         assert isinstance(expr, pgd.Expr)
 
-    aliased = pgd.row_number().over(order_by=(Guest.guest_id.asc(),)).alias("rn")
+    aliased = pgd.fn.row_number().over(order_by=(Guest.guest_id.asc(),)).alias("rn")
     cond = (aliased <= 2) | ~(aliased >= 10)
     assert isinstance(cond, pgd.Expr)
     assert aliased.asc().descending is False
     assert aliased.desc().descending is True
-    assert isinstance(pgd.count().filter(Guest.marketing_opt_in), pgd.Expr)
+    assert isinstance(pgd.fn.count().filter(Guest.marketing_opt_in), pgd.Expr)
 
     assert e_id.asc().expr is not None
     assert e_id.desc(nulls_first=True).nulls_first is True

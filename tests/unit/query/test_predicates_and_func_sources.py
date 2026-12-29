@@ -311,7 +311,7 @@ def test_compiled_query_params_select_from_func_and_ts_headline() -> None:
         gen.col("  ", int)
 
     # ts_headline with all config/options combinations
-    q_ts = pgd.plainto_tsquery("mud spa", config="english")
+    q_ts = pgd.fn.plainto_tsquery("mud spa", config="english")
     c_hl_full = pgd.compile(
         pgd.select(GuestReview).columns(
             ts_headline(
@@ -329,7 +329,9 @@ def test_compiled_query_params_select_from_func_and_ts_headline() -> None:
     assert c_hl_full.params == ("english", "english", "mud spa", "StartSel=<b>, StopSel=</b>")
 
     c_hl_bare = pgd.compile(
-        pgd.select(GuestReview).columns(ts_headline(GuestReview.body, pgd.plainto_tsquery("mud")))
+        pgd.select(GuestReview).columns(
+            ts_headline(GuestReview.body, pgd.fn.plainto_tsquery("mud"))
+        )
     )
     assert "ts_headline(body, plainto_tsquery($1))" in c_hl_bare.sql
 

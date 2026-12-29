@@ -144,7 +144,7 @@ Immutable `MERGE` builder supporting table, `SELECT`, or `UNNEST` sources and `R
 
 ### `merge_action` {#merge_action}
 
-<!-- dorm:sig pgdorm:merge_action -->
+<!-- dorm:sig pgdorm.fn:merge_action -->
 <!-- /dorm:sig -->
 
 Emits PostgreSQL's `merge_action()` expression inside `Merge.returning(...)` (`'INSERT'`, `'UPDATE'`, or `'DELETE'`).
@@ -494,7 +494,7 @@ Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and c
 
 ### `currval` {#currval}
 
-<!-- dorm:sig pgdorm:currval -->
+<!-- dorm:sig pgdorm.fn:currval -->
 <!-- /dorm:sig -->
 
 References PostgreSQL `currval(pg_get_serial_sequence(...))` for an identity/serial column within a pipelined transaction.

@@ -62,7 +62,7 @@ async def kiosk_lookup_prepared(pool: pgd.Pool) -> None:
 
 ## 2. Prepared writes + 1-RTT pipelines (`tx.pipeline(commit=True)`)
 
-Where `pgd.prepare()` really shines is a multi-step check-in workflow. Hoist each `INSERT`, `UPDATE`, or `DELETE` at module scope, wire child inserts to the parent primary key with `pgd.currval(...)`, and bind them inside a single `tx.pipeline(commit=True)`:
+Where `pgd.prepare()` really shines is a multi-step check-in workflow. Hoist each `INSERT`, `UPDATE`, or `DELETE` at module scope, wire child inserts to the parent primary key with `pgd.fn.currval(...)`, and bind them inside a single `tx.pipeline(commit=True)`:
 
 <!-- dorm:code prepared_queries#prepared_dml_pipeline -->
 ```python title="examples/prepared_queries.py · prepared_dml_pipeline" hl_lines="30"
@@ -222,7 +222,7 @@ def build_optional_guest_search(*, email: str | None = None, limit: int = 50) ->
 Alongside `pgd.prepare(...)`, several typed query and runtime ergonomics keep hot paths concise and predictable:
 
 - **Single-column scalar lists (`scalars()`):** Call `await pool.scalars(q)`, `await tx.scalars(q)`, or `handle.scalars()` inside a pipeline whenever a query projects one column (`pgd.select(Guest).columns(Guest.email)`) to receive `list[str]` directly instead of unpacking 1-tuples.
-- **`pgd.currval(...)` across all DML:** In addition to `pgd.insert(...)`, `pgd.currval(Parent.parent_id)` works inside `Update.set(...)`, `Insert.on_conflict_do_update(...)`, and `Merge` update/insert arms — keeping dependent parent/child writes fused inside a single 1-RTT pipeline.
+- **`pgd.fn.currval(...)` across all DML:** In addition to `pgd.insert(...)`, `pgd.fn.currval(Parent.parent_id)` works inside `Update.set(...)`, `Insert.on_conflict_do_update(...)`, and `Merge` update/insert arms — keeping dependent parent/child writes fused inside a single 1-RTT pipeline.
 - **Composing `.columns(...)` + `.include(...)` + `.into(Dto)`:** Narrow parent columns with `.columns(...)`, eagerly attach nested 1:N / M:N collections via `.include(...)`, and hydrate straight into a typed dataclass or DTO via `.into(Dto)` in 1 RTT. `TypeTable` FK columns hydrate consistently as their `IntEnum` member across `.into(...)`, `.columns(...)`, and `RETURNING`.
 - **Concise predicates & ranges:** Construct ranges positionally with `pgd.types.Range(lower, upper)`, test scalar membership with `Booking.stay.contains(target_date)`, combine bare `Col[bool]` columns directly with `&`, `|`, and `~` (`Guest.reinforced_floor & ~Guest.marketing_opt_in`), and pass untyped `pgd.lit(None)` for SQL `NULL` literals.
 - **Task-isolated tracing:** `async with pool.trace() as tr:` uses `contextvars`, so concurrent `asyncio.gather(...)` tasks record strictly their own wire statements and RTT counts.
@@ -250,7 +250,7 @@ async def query_ergonomics_examples(pool: pgd.Pool, guest_id: int) -> list[Guest
     _clear_phone = pgd.update(Guest).set(phone=pgd.lit(None)).where(Guest.guest_id == guest_id)
     _relink_booking = (
         pgd.update(Booking)
-        .set(primary_guest_id=pgd.currval(Guest.guest_id))
+        .set(primary_guest_id=pgd.fn.currval(Guest.guest_id))
         .where(Booking.booking_id == 1)
     )
 
@@ -327,7 +327,7 @@ COMMIT;
 >
 > - Hoist hot fixed-shape queries to module scope with `pgd.prepare(...)`.
 > - Prefer typed `pgd.param("name", T)` for `SELECT` / `UPDATE` / `DELETE` / `in_any()`, and `lambda` placeholders for `pgd.insert(Model).values(Model(...))`.
-> - Combine prepared writes with `pgd.currval(...)` inside `tx.pipeline(commit=True)` for 1-RTT, zero-compile workflows.
+> - Combine prepared writes with `pgd.fn.currval(...)` inside `tx.pipeline(commit=True)` for 1-RTT, zero-compile workflows.
 > - Rely on `ReadPreparedQuery` for static `ReadPool` safety, and keep using `pgd.prepare()` even behind PgBouncer (`prepared_statements=False`).
 > - See also: [Chapter 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md), [Cloud & Managed Postgres](cloud-postgres.md), and the [Queries & DML Reference](../reference/queries-and-dml.md#prepare).
 

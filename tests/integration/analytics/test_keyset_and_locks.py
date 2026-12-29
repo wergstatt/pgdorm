@@ -108,11 +108,11 @@ async def test_fluent_where_agg_filters_and_pipe_one_or_none(
 
     row = await dorm_db.one(
         pgd.select(Guest).columns(
-            pgd.count(filter=Guest.last_name == "Kalahari"),
-            pgd.sum(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
-            pgd.avg(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
-            pgd.min(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
-            pgd.max(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
+            pgd.fn.count(filter=Guest.last_name == "Kalahari"),
+            pgd.fn.sum(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
+            pgd.fn.avg(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
+            pgd.fn.min(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
+            pgd.fn.max(Guest.peanut_points, filter=Guest.last_name == "Kalahari"),
         )
     )
     assert row[0] == len(filtered)

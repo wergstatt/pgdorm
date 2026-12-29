@@ -157,7 +157,7 @@ PostgreSQL `gen_random_uuid()` default for random UUIDv4 keys (set `client_gener
 
 ### `current_date` {#current_date}
 
-<!-- dorm:sig pgdorm:current_date -->
+<!-- dorm:sig pgdorm.fn:current_date -->
 <!-- /dorm:sig -->
 
 PostgreSQL `CURRENT_DATE` server-side default for `date` columns.
@@ -585,7 +585,7 @@ Declares extension-managed partitioning (such as hypertables) inside `Table.__co
 <!-- dorm:sig pgdorm.types:RegConfig -->
 <!-- /dorm:sig -->
 
-PostgreSQL `regconfig` text-search configuration type marker (`Annotated[str, ...]`) accepted by `pgd.cast(..., pgd.types.RegConfig)`, `pgd.lit(..., pg_type=pgd.types.RegConfig)`, and `pgd.ts_headline(..., config=...)`.
+PostgreSQL `regconfig` text-search configuration type marker (`Annotated[str, ...]`) accepted by `pgd.cast(..., pgd.types.RegConfig)`, `pgd.lit(..., pg_type=pgd.types.RegConfig)`, and `pgd.fn.ts_headline(..., config=...)`.
 
 ---
 

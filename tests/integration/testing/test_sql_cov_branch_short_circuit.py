@@ -53,8 +53,8 @@ async def test_short_circuit_case_coalesce_nullif_div_by_zero(dorm_db: TestDB) -
     q_coal = await _run_cov(
         dorm_db,
         pgd.select(Guest).columns(
-            pgd.coalesce(Guest.guest_id, pgd.lit(100) / Guest.peanut_points),
-            pgd.coalesce(Guest.phone, (pgd.lit(100) / Guest.peanut_points).cast(str)),
+            pgd.fn.coalesce(Guest.guest_id, pgd.lit(100) / Guest.peanut_points),
+            pgd.fn.coalesce(Guest.phone, (pgd.lit(100) / Guest.peanut_points).cast(str)),
         ),
         count=1,
     )
@@ -65,7 +65,7 @@ async def test_short_circuit_case_coalesce_nullif_div_by_zero(dorm_db: TestDB) -
     q_nullif = await _run_cov(
         dorm_db,
         pgd.select(Guest).columns(
-            pgd.nullif(Guest.peanut_points, 0), pgd.nullif(Guest.phone, "other")
+            pgd.fn.nullif(Guest.peanut_points, 0), pgd.fn.nullif(Guest.phone, "other")
         ),
         rows=[(None, "555-0001")],
     )
@@ -83,14 +83,14 @@ async def test_short_circuit_and_inside_case_conditions(dorm_db: TestDB) -> None
     div_case = pgd.case(
         (
             (Guest.peanut_points != 0)
-            & (pgd.coalesce(Guest.phone, (pgd.lit(100) / Guest.peanut_points).cast(str)) == "x"),
+            & (pgd.fn.coalesce(Guest.phone, (pgd.lit(100) / Guest.peanut_points).cast(str)) == "x"),
             pgd.lit(1),
         ),
         else_=pgd.lit(0),
     )
     safe_case = pgd.case(
         (
-            (Guest.peanut_points != 0) & (pgd.coalesce(Guest.phone, pgd.lit("fallback")) == "x"),
+            (Guest.peanut_points != 0) & (pgd.fn.coalesce(Guest.phone, pgd.lit("fallback")) == "x"),
             pgd.lit(1),
         ),
         else_=pgd.lit(0),
@@ -132,7 +132,7 @@ async def test_group_by_case_expression_probes_without_grouping_error(dorm_db: T
         dorm_db,
         pgd.select(Dormitory)
         .join(Room)
-        .columns(Dormitory.code, size_bucket.alias("bucket"), pgd.count())
+        .columns(Dormitory.code, size_bucket.alias("bucket"), pgd.fn.count())
         .group_by(Dormitory.code, size_bucket)
         .order_by(size_bucket.asc()),
         rows=[("GBC", "large", 1), ("GBC", "small", 1)],
@@ -142,9 +142,9 @@ async def test_group_by_case_expression_probes_without_grouping_error(dorm_db: T
     await _run_cov(
         dorm_db,
         pgd.select(Room)
-        .columns(pgd.coalesce(quad_bucket, "other").alias("label"), pgd.count())
+        .columns(pgd.fn.coalesce(quad_bucket, "other").alias("label"), pgd.fn.count())
         .group_by(quad_bucket)
-        .having(pgd.coalesce(quad_bucket, "other") == "quad"),
+        .having(pgd.fn.coalesce(quad_bucket, "other") == "quad"),
         rows=[("quad", 1)],
         hits=(
             (_CA, {"when[0]": True, "else": True}),

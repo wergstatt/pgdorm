@@ -115,13 +115,13 @@ async def screen_rooms_with_set_algebra(pool: pgd.Pool) -> None:
 async def summarize_and_rank_fleet(pool: pgd.Pool) -> None:
     # Pipeline fleet boolean/numeric aggregates with ranked window bounds in 1 RTT.
     agg_q = pgd.select(Room).columns(
-        pgd.bool_and(Room.out_of_service.is_false()).alias("all_in_service"),
-        pgd.bool_or(Room.max_weight_kg >= 8000).alias("has_heavy_duty"),
-        pgd.min(Room.max_weight_kg).alias("min_kg"),
-        pgd.max(Room.max_weight_kg).alias("max_kg"),
-        pgd.avg(Room.max_weight_kg).alias("avg_kg"),
+        pgd.fn.bool_and(Room.out_of_service.is_false()).alias("all_in_service"),
+        pgd.fn.bool_or(Room.max_weight_kg >= 8000).alias("has_heavy_duty"),
+        pgd.fn.min(Room.max_weight_kg).alias("min_kg"),
+        pgd.fn.max(Room.max_weight_kg).alias("max_kg"),
+        pgd.fn.avg(Room.max_weight_kg).alias("avg_kg"),
     )
-    full_frame = pgd.rows_between(
+    full_frame = pgd.fn.rows_between(
         pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING,
         pgd.enums.FrameBoundKind.UNBOUNDED_FOLLOWING,
     )
@@ -130,11 +130,11 @@ async def summarize_and_rank_fleet(pool: pgd.Pool) -> None:
         .columns(
             Room.number,
             Room.max_weight_kg,
-            pgd.rank().over(order_by=[Room.max_weight_kg.desc()]).alias("wt_rank"),
-            pgd.first_value(Room.number)
+            pgd.fn.rank().over(order_by=[Room.max_weight_kg.desc()]).alias("wt_rank"),
+            pgd.fn.first_value(Room.number)
             .over(order_by=[Room.max_weight_kg.desc(), Room.number.asc()], frame=full_frame)
             .alias("heaviest_room"),
-            pgd.last_value(Room.number)
+            pgd.fn.last_value(Room.number)
             .over(order_by=[Room.max_weight_kg.desc(), Room.number.asc()], frame=full_frame)
             .alias("lightest_room"),
         )

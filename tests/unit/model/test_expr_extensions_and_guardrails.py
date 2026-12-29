@@ -61,7 +61,7 @@ def test_func_named_args_compile_ddl_and_validation() -> None:
 
 
 def test_array_subscripting_compile_ddl_and_validation() -> None:
-    agg = pgd.array_agg(Guest.peanut_points, order_by=Guest.peanut_points.desc()).filter(
+    agg = pgd.fn.array_agg(Guest.peanut_points, order_by=Guest.peanut_points.desc()).filter(
         Guest.peanut_points > 0
     )
     first_get = agg.array_get(1)

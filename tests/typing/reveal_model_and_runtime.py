@@ -152,7 +152,7 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         assert_type(await read_pool.exists(pgd.select(Guest)), bool)
         assert_type(await read_pool.exists(Guest, 1), bool)
         assert_type(await read_pool.exists(Guest.email, "a@b.org"), bool)
-        assert_type(await read_pool.scalar(pgd.count()), int)
+        assert_type(await read_pool.scalar(pgd.fn.count()), int)
         assert_type(
             await read_pool.scalar_or_none(pgd.select(Guest).columns(Guest.email)),
             str | None,
@@ -191,7 +191,7 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
             assert_type(h_g, pgt.PipeHandle[Guest])
             h_ex = rpipe.exists(Guest.email, "a@b.org")
             assert_type(h_ex, pgt.PipeHandle[bool])
-            h_cnt = rpipe.scalar(pgd.count())
+            h_cnt = rpipe.scalar(pgd.fn.count())
             assert_type(h_cnt, pgt.PipeHandle[int])
             h_opt = rpipe.add(pgd.select(Guest).columns(Guest.email))
             assert_type(h_opt, pgt.PipeHandle[tuple[str]])
@@ -219,13 +219,13 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
         # currval in Update.set, on_conflict_do_update, and Merge
         _upd_cv = (
             pgd.update(Room)
-            .set(dormitory_id=pgd.currval(Dormitory.dormitory_id))
+            .set(dormitory_id=pgd.fn.currval(Dormitory.dormitory_id))
             .where(Room.room_id == 1)
         )
         assert_type(_upd_cv, pgt.Update[Room])
         _upd_cv_assign = (
             pgd.update(Room)
-            .set(Room.dormitory_id.to(pgd.currval(Dormitory.dormitory_id)))
+            .set(Room.dormitory_id.to(pgd.fn.currval(Dormitory.dormitory_id)))
             .where(Room.room_id == 1)
         )
         assert_type(_upd_cv_assign, pgt.Update[Room])
@@ -233,7 +233,7 @@ def check_runtime_shortcuts_and_read_pipeline_typing(
             pgd.merge(Room)
             .using(Room)
             .on(Room.room_id)
-            .when_matched_update(Room.dormitory_id.to(pgd.currval(Dormitory.dormitory_id)))
+            .when_matched_update(Room.dormitory_id.to(pgd.fn.currval(Dormitory.dormitory_id)))
         )
         assert_type(_mrg_cv, pgt.Merge[Room, Room])
 

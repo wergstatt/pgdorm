@@ -274,7 +274,7 @@ async def _exercise_sequence_and_currval_side_effects(pg_db: TestDB) -> None:
             pgd.insert(RatePlan)
             .values(
                 RatePlan(
-                    dormitory_id=pgd.currval(Dormitory.dormitory_id),
+                    dormitory_id=pgd.fn.currval(Dormitory.dormitory_id),
                     name="Currval Plan",
                 )
             )

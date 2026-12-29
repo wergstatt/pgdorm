@@ -515,7 +515,7 @@ async def test_open_expression_algebra_atomic_counter_case_and_subqueries(
         .columns(GuestReview.guest_review_id)
         .where(GuestReview.guest_id == Guest.guest_id)
     )
-    most_points = pgd.subquery(pgd.select(Guest).columns(pgd.max(Guest.peanut_points)))
+    most_points = pgd.subquery(pgd.select(Guest).columns(pgd.fn.max(Guest.peanut_points)))
     rows = await pg_db.all(
         pgd.select(Guest)
         .columns(

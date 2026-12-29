@@ -349,7 +349,7 @@ async def manage_soft_deleted_notes(
     await pool.execute(
         pgd.update(SoftDeleteNote)
         .where(SoftDeleteNote.soft_delete_note_id == note_id)
-        .set(deleted_at=pgd.now())
+        .set(deleted_at=pgd.fn.now())
     )
 
     # Explicit, auditable bypass (never bypasses STI discriminator scopes):

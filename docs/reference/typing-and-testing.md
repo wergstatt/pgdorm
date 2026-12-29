@@ -684,7 +684,7 @@ Submodule namespace exposing all strict ORM `StrEnum` option types (`pgd.enums.O
 <!-- dorm:sig pgdorm.typing:ExtractField -->
 <!-- /dorm:sig -->
 
-Closed set of PostgreSQL `extract(field FROM ...)` field names accepted by `pgd.extract(...)`.
+Closed set of PostgreSQL `extract(field FROM ...)` field names accepted by `pgd.fn.extract(...)`.
 
 ### `FrameBoundKind` {#FrameBoundKind}
 

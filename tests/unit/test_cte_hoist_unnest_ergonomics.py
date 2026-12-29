@@ -206,7 +206,7 @@ def test_returning_scalar_exprs_across_dml() -> None:
         .using_rows([room])
         .on(Room.number)
         .when_matched_update(max_weight_kg=Room.max_weight_kg)
-        .returning(pgd.merge_action(), (Room.max_weight_kg + 1).alias("cap_plus"))
+        .returning(pgd.fn.merge_action(), (Room.max_weight_kg + 1).alias("cap_plus"))
     )
     assert "RETURNING merge_action(), t.max_weight_kg + $" in mrg.sql
     assert "AS cap_plus" in mrg.sql

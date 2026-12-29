@@ -144,7 +144,7 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
     )
     rows = await dorm_db.all(
         _guest_merge_from_feeds(feeds).returning(
-            Guest.guest_id, StageGuestFeed.email, pgd.merge_action()
+            Guest.guest_id, StageGuestFeed.email, pgd.fn.merge_action()
         )
     )
     assert_matches(
@@ -175,7 +175,7 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
             first_name=stage_cte[Guest.first_name],
             last_name=stage_cte[Guest.last_name],
         )
-        .returning(Guest.guest_id, stage_cte[u.col("note", str)], pgd.merge_action())
+        .returning(Guest.guest_id, stage_cte[u.col("note", str)], pgd.fn.merge_action())
     )
     assert_matches(
         cte_rows,
@@ -204,7 +204,7 @@ async def test_merge_source_col_returning_and_cte_upsert_live(dorm_db: TestDB) -
             first_name=never_cte[Guest.first_name],
             last_name=never_cte[Guest.last_name],
         )
-        .returning(Guest.guest_id, never_cte[u_never.col("tag", str)], pgd.merge_action())
+        .returning(Guest.guest_id, never_cte[u_never.col("tag", str)], pgd.fn.merge_action())
     )
     assert [(tag, act) for _, tag, act in never_rows] == [("t1", "INSERT"), ("t2", "INSERT")]
 
@@ -225,8 +225,8 @@ async def test_percent_rank_and_cume_dist_live(dorm_db: TestDB) -> None:
         pgd.select(GuestReview)
         .columns(
             GuestReview.title,
-            pgd.percent_rank().over(order_by=[GuestReview.score.asc()]),
-            pgd.cume_dist().over(order_by=[GuestReview.score.asc()]),
+            pgd.fn.percent_rank().over(order_by=[GuestReview.score.asc()]),
+            pgd.fn.cume_dist().over(order_by=[GuestReview.score.asc()]),
         )
         .order_by(GuestReview.score.asc(), GuestReview.title.asc())
     )
@@ -271,7 +271,7 @@ async def test_merge_returning_qualified_overlapping_expressions_live(dorm_db: T
         ]
     )
     stmt = _guest_merge_from_feeds(feeds).returning(
-        pgd.merge_action(),
+        pgd.fn.merge_action(),
         pgd.func(
             "concat", Guest.first_name, pgd.lit("/"), StageGuestFeed.first_name, returns=str
         ).alias("name_pair"),

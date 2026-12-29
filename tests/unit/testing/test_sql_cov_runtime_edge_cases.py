@@ -334,14 +334,14 @@ def test_insert_volatile_safety_for_mapping_create_and_overrides() -> None:
         is None
     )
 
-    gb_expr = pgd.coalesce(Guest.country, "XX")
+    gb_expr = pgd.fn.coalesce(Guest.country, "XX")
     q_used = (
-        pgd.select(Guest).group_by(gb_expr).having(gb_expr != "ZZ").columns(gb_expr, pgd.count())
+        pgd.select(Guest).group_by(gb_expr).having(gb_expr != "ZZ").columns(gb_expr, pgd.fn.count())
     )
     q_unused = (
         pgd.select(Guest)
         .group_by(gb_expr)
-        .columns(gb_expr, pgd.coalesce(pgd.sum(Guest.peanut_points), pgd.lit(0)))
+        .columns(gb_expr, pgd.fn.coalesce(pgd.fn.sum(Guest.peanut_points), pgd.lit(0)))
     )
     assert "_cov_pre" in (
         ext_mod.inspect_compiled_coverage(pgd.compile(q_used), {}).probe_sql or ""

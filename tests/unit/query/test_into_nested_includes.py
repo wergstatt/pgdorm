@@ -325,7 +325,7 @@ def test_columns_include_and_into_composition_and_parity() -> None:
     # SelectedExprs + aliased Table + joined Table + scalar subquery (search_path rebuild)
     d_alias = Dormitory.alias("d")
     sub_cnt = pgd.subquery(
-        pgd.select(Room).columns(pgd.count()).where(Room.dormitory_id == d_alias.dormitory_id)
+        pgd.select(Room).columns(pgd.fn.count()).where(Room.dormitory_id == d_alias.dormitory_id)
     )
 
     @dataclass(frozen=True, slots=True)

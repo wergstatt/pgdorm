@@ -54,9 +54,9 @@ async def test_reverse_arithmetic_extract_and_sql_cast_spellings(dorm_db: TestDB
 
     years = await dorm_db.all(
         pgd.select(Guest)
-        .columns(pgd.extract(pgd.enums.ExtractField.YEAR, Guest.birth_date))
+        .columns(pgd.fn.extract(pgd.enums.ExtractField.YEAR, Guest.birth_date))
         .distinct()
-        .order_by(pgd.extract(pgd.enums.ExtractField.YEAR, Guest.birth_date).asc())
+        .order_by(pgd.fn.extract(pgd.enums.ExtractField.YEAR, Guest.birth_date).asc())
     )
     assert years == [(Decimal(2025),), (Decimal(2026),)]
 
@@ -165,12 +165,12 @@ async def test_none_operand_sibling_pg_type_in_coalesce_nullif_greatest_least_ca
         pgd.select(Guest)
         .columns(
             Guest.first_name,
-            pgd.coalesce(None, Guest.peanut_points),
-            pgd.coalesce(None, Guest.birth_date, fallback_day),
-            pgd.nullif(Guest.peanut_points, None),
-            pgd.nullif(None, Guest.peanut_points),
-            pgd.greatest(None, Guest.peanut_points, 5),
-            pgd.least(None, Guest.peanut_points, 5),
+            pgd.fn.coalesce(None, Guest.peanut_points),
+            pgd.fn.coalesce(None, Guest.birth_date, fallback_day),
+            pgd.fn.nullif(Guest.peanut_points, None),
+            pgd.fn.nullif(None, Guest.peanut_points),
+            pgd.fn.greatest(None, Guest.peanut_points, 5),
+            pgd.fn.least(None, Guest.peanut_points, 5),
             pgd.case((Guest.peanut_points == 0, None), else_=Guest.peanut_points),
             pgd.case((Guest.peanut_points > 5, Guest.peanut_points), else_=None),
         )

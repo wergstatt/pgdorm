@@ -18,7 +18,7 @@ def test_timestamp_public_id_and_declarative_defaults_in_snapshot() -> None:
         token: pgd.Col[UUID] = pgd.col(default=pgd.uuidv4(client_generated=True))
         weird: pgd.Col[str] = pgd.col(server_managed=True)
         happened_at: pgd.Col[pgd.types.Timestamp] = pgd.col()
-        event_day: pgd.Col[date] = pgd.col(default=pgd.current_date())
+        event_day: pgd.Col[date] = pgd.col(default=pgd.fn.current_date())
         active: pgd.Col[bool] = pgd.col(default=True)
         retries: pgd.Col[int] = pgd.col(default=0)
         ratio: pgd.Col[float] = pgd.col(default=1.5)

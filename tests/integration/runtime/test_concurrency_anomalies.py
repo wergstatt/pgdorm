@@ -207,7 +207,7 @@ async def test_transaction_lock_modes_timeout_nowait_and_1rtt_pipeline(dorm_db: 
                 mode=pgd.enums.TableLockMode.SHARE_ROW_EXCLUSIVE,
                 timeout=2.0,
             )
-            h = pipe.add(pgd.select(Guest).columns(pgd.count()))
+            h = pipe.add(pgd.select(Guest).columns(pgd.fn.count()))
         assert h.one() == (1,)
     # 1 RTT for BEGIN + set_config + LOCK + SELECT, 1 RTT for COMMIT.
     assert tr.rtts == 2
@@ -231,7 +231,7 @@ async def test_transaction_lock_modes_timeout_nowait_and_1rtt_pipeline(dorm_db: 
     await locked.wait()
     try:
         # Plain SELECT succeeds concurrently under EXCLUSIVE.
-        cnt = await dorm_db.one(pgd.select(Guest).columns(pgd.count()))
+        cnt = await dorm_db.one(pgd.select(Guest).columns(pgd.fn.count()))
         assert cnt == (1,)
 
         # NOWAIT raises LockNotAvailableError (SQLSTATE 55P03) immediately.

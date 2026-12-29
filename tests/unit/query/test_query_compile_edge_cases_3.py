@@ -475,7 +475,7 @@ def test_insert_dml_merge_and_cov_meta_edge_cases() -> None:
         base=pgd.select(Guest).columns(Guest.phone),
         step=lambda r: pgd.select(r).columns(r.col("phone")),
     )
-    c_unnamed = pgd.cte("c_un", pgd.select(Guest).columns(pgd.count()))
+    c_unnamed = pgd.cte("c_un", pgd.select(Guest).columns(pgd.fn.count()))
     for cte_k, cte_obj in [
         ("cte:c_empty", c_empty),
         ("cte:rc_eb", rc_empty_base),

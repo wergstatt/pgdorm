@@ -166,7 +166,7 @@ async def check_compile_fail_guardrails(
     _bad_neg_bool = -Guest.reinforced_floor  # ty: ignore[unsupported-operator]
     _bad_fdiv_str = Guest.first_name // 2  # ty: ignore[unsupported-operator]
     _bad_fdiv_bool = Guest.reinforced_floor // 2  # ty: ignore[unsupported-operator]
-    _bad_rows_td = pgd.rows_between((timedelta(minutes=5), pgd.enums.FrameOffsetDir.PRECEDING))  # ty: ignore[invalid-argument-type]
+    _bad_rows_td = pgd.fn.rows_between((timedelta(minutes=5), pgd.enums.FrameOffsetDir.PRECEDING))  # ty: ignore[invalid-argument-type]
     _bad_col_in = Guest.first_name.in_(["Kofi"])  # ty: ignore[invalid-attribute-access]
     _bad_expr_in = (Guest.guest_id == 1).is_in([True])  # ty: ignore[invalid-attribute-access]
     _bad_col_typo = Guest.first_name.nonexistent_attr  # ty: ignore[invalid-attribute-access]
@@ -203,13 +203,13 @@ async def check_compile_fail_guardrails(
     _bad_arr_recv = Guest.first_name.array_append("x")  # ty: ignore[invalid-argument-type]
 
     # 25. PEP 750 template helpers reject bare strings and non-string receivers
-    _bad_tpl_concat = pgd.concat_template("raw")  # ty: ignore[invalid-argument-type]
+    _bad_tpl_concat = pgd.fn.concat_template("raw")  # ty: ignore[invalid-argument-type]
     _bad_tpl_like = Guest.email.like_template("%raw%")  # ty: ignore[invalid-argument-type]
     _bad_tpl_ilike = Guest.email.ilike_template("%raw%")  # ty: ignore[invalid-argument-type]
     _bad_tpl_recv = Guest.guest_id.like_template(t"1%")  # ty: ignore[invalid-argument-type]
 
     # 26. Tightened aggregate, scalar subquery, param, and cast overloads reject weak fallbacks
-    _bad_sum_str = pgd.sum(Guest.first_name)  # ty: ignore[no-matching-overload]
+    _bad_sum_str = pgd.fn.sum(Guest.first_name)  # ty: ignore[no-matching-overload]
     _bad_subquery_tbl = pgd.subquery(pgd.select(Guest))  # ty: ignore[invalid-argument-type]
     _bad_subquery_multi = pgd.subquery(pgd.select(Guest).columns(Guest.guest_id, Guest.email))  # ty: ignore[invalid-argument-type]
     _bad_param_untyped = pgd.param("x")  # ty: ignore[missing-argument]
@@ -224,10 +224,10 @@ async def check_compile_fail_guardrails(
     _bad_like_recv = Guest.guest_id.like("abc")  # ty: ignore[invalid-argument-type]
     _bad_between = Guest.guest_id.between("a", "z")  # ty: ignore[no-matching-overload]
     _bad_distinct = Guest.guest_id.is_distinct_from("abc")  # ty: ignore[no-matching-overload]
-    _bad_coalesce: pgd.Expr[int] = pgd.coalesce(Guest.guest_id, "fallback")  # ty: ignore[invalid-assignment]
+    _bad_coalesce: pgd.Expr[int] = pgd.fn.coalesce(Guest.guest_id, "fallback")  # ty: ignore[invalid-assignment]
     _bad_case: pgd.Expr[str] = pgd.case((Guest.guest_id == 1, "a"), else_=42)  # ty: ignore[invalid-assignment]
-    _bad_nullif: pgd.Expr[int | None] = pgd.nullif(Guest.guest_id, "abc")  # ty: ignore[invalid-assignment]
-    _bad_greatest: pgd.Expr[int] = pgd.greatest(Guest.guest_id, "abc")  # ty: ignore[invalid-assignment]
+    _bad_nullif: pgd.Expr[int | None] = pgd.fn.nullif(Guest.guest_id, "abc")  # ty: ignore[invalid-assignment]
+    _bad_greatest: pgd.Expr[int] = pgd.fn.greatest(Guest.guest_id, "abc")  # ty: ignore[invalid-assignment]
     await rb.scalar(pgd.select(Guest).columns(Guest.guest_id, Guest.email))  # ty: ignore[invalid-argument-type]
     await rb.update(_reg_row, _g_patch)  # ty: ignore[invalid-argument-type]
     await rb.get(Guest.email, 123)  # ty: ignore[no-matching-overload]

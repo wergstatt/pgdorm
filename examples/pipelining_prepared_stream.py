@@ -60,7 +60,7 @@ async def book_and_bill_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id: int) 
             pgd.insert(Charge)
             .values(
                 Charge(
-                    booking_id=pgd.currval(Booking.booking_id),
+                    booking_id=pgd.fn.currval(Booking.booking_id),
                     charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="3-night savanna stay",
                     quantity=3,
@@ -86,7 +86,7 @@ async def prepared_readonly_and_streaming(pool: pgd.Pool) -> None:
         read_pipe: ReadPipeline = rpipe
         h_jumbo = read_pipe.add(FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org"))
         h_has_jumbo = read_pipe.exists(Guest.email, "jumbo@savanna.org")
-        h_room_cnt = read_pipe.scalar(pgd.select(Room).columns(pgd.count()))
+        h_room_cnt = read_pipe.scalar(pgd.select(Room).columns(pgd.fn.count()))
     jumbo = h_jumbo.one()
     print(
         f"prepared ReadPipeline hit: {jumbo.full_name} "

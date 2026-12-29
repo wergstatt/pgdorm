@@ -321,13 +321,13 @@ async def test_dual_pool_concurrent_migrations_and_tx_app_queries(
                     )
                     cnt = await tx.scalar(
                         pgd.select(Dormitory)
-                        .columns(pgd.count())
+                        .columns(pgd.fn.count())
                         .where(Dormitory.region_id == reg.region_id)
                     )
                     assert cnt == iterations
                 async with dual.tx.pipeline() as pipe:
                     h_reg = pipe.add(pgd.select(Region).where(Region.code == "DUAL"))
-                    h_cnt = pipe.scalar(pgd.select(Dormitory).columns(pgd.count()))
+                    h_cnt = pipe.scalar(pgd.select(Dormitory).columns(pgd.fn.count()))
                 assert h_reg.one().name == "Dual Savanna"
                 assert h_cnt.scalar() == iterations
                 if iterations >= 25:
@@ -355,7 +355,7 @@ async def test_dual_pool_concurrent_migrations_and_tx_app_queries(
             "ix_dormitory_opened_on"
         }
 
-        total_dorms = await dual.tx.scalar(pgd.select(Dormitory).columns(pgd.count()))
+        total_dorms = await dual.tx.scalar(pgd.select(Dormitory).columns(pgd.fn.count()))
         assert total_dorms == tx_iters
 ```
 <!-- /dorm:test-code -->

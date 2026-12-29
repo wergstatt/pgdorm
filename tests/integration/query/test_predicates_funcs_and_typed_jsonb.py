@@ -253,7 +253,7 @@ async def test_select_from_func_ts_headline_and_params_live(dorm_db: TestDB) -> 
     headline_stmt = pgd.select(GuestReview).columns(
         ts_headline(
             GuestReview.body,
-            pgd.plainto_tsquery("mud elephant", config="english"),
+            pgd.fn.plainto_tsquery("mud elephant", config="english"),
             config="english",
             options="StartSel=[, StopSel=]",
         ).alias("snippet")

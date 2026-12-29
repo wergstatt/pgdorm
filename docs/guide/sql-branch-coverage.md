@@ -96,8 +96,8 @@ async def prove_where_and_case_branches(pool: pgd.Pool) -> SqlCoverageReport:
         .columns(
             Guest.guest_id,
             tier,
-            pgd.coalesce(Guest.phone, pgd.lit("no-phone")),
-            pgd.nullif(Guest.country, pgd.lit("PT")),
+            pgd.fn.coalesce(Guest.phone, pgd.lit("no-phone")),
+            pgd.fn.nullif(Guest.country, pgd.lit("PT")),
         )
         .where((Guest.country == "PT") | (Guest.peanut_points >= 0))
         .order_by(Guest.guest_id.asc())

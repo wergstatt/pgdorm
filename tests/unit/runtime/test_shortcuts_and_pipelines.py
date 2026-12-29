@@ -444,7 +444,7 @@ async def test_read_tx_and_tx_scalar_wrappers() -> None:
             del stmt
             return cast(T, self._rows[0]) if self._rows else None
 
-    q_id, e_cnt = pgd.select(Guest).columns(Guest.guest_id), pgd.count()
+    q_id, e_cnt = pgd.select(Guest).columns(Guest.guest_id), pgd.fn.count()
     rtx_hit, rtx_empty = _StubReadTx([(42,)]), _StubReadTx([])
     for expr in (q_id, e_cnt):
         assert await rtx_hit.scalar(expr) == 42

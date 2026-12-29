@@ -127,7 +127,7 @@ async def demonstrate_typed_error_contracts(pool: pgd.Pool, dorm: Dormitory) -> 
 
     # 3. QueryBuildError when an invalid query shape is constructed before touching the wire.
     try:
-        pgd.grouping_sets()
+        pgd.fn.grouping_sets()
     except pgd.errors.QueryBuildError:
         print("query build caught: QueryBuildError")
         # => query build caught: QueryBuildError
@@ -147,7 +147,7 @@ async def demonstrate_typed_error_contracts(pool: pgd.Pool, dorm: Dormitory) -> 
     assert issubclass(pgd.errors.OutcomeUnknownError, pgd.errors.PgdormError)
     assert issubclass(pgd.errors.WireTimeoutError, pgd.errors.PgdormError)
     assert pgd.types.Interval(months=1, days=15).months == 1
-    assert pgd.escape_like("100%_vip") == r"100\%\_vip"
+    assert pgd.fn.escape_like("100%_vip") == r"100\%\_vip"
     assert date(2026, 1, 1) < pgd.enums.PgInfinity.POSITIVE
     subnet_q = pgd.select(GatewaySubnet).where(
         GatewaySubnet.host_ip.inet_contained_by(IPv4Network("10.0.0.0/8"))

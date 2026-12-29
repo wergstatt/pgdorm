@@ -121,38 +121,38 @@ def test_mixed_numeric_and_temporal_arithmetic_sql_and_param_types() -> None:
 
 
 def test_json_object_helper() -> None:
-    empty_q = pgd.compile(pgd.select_expr(pgd.json_object()))
+    empty_q = pgd.compile(pgd.select_expr(pgd.fn.json_object()))
     assert empty_q.sql == "SELECT json_build_object()"
 
     small_q = pgd.compile(
         pgd.select(GuestReview).columns(
-            pgd.json_object(id=GuestReview.guest_review_id, title=GuestReview.title)
+            pgd.fn.json_object(id=GuestReview.guest_review_id, title=GuestReview.title)
         )
     )
     assert "json_build_object($1, guest_review_id, $2, title)" in small_q.sql
 
     # >50 fields automatically chunk into (jsonb_build_object(...) || ...)::json
     many_fields = {f"f{i}": i for i in range(55)}
-    chunked_q = pgd.compile(pgd.select_expr(pgd.json_object(**many_fields)))
+    chunked_q = pgd.compile(pgd.select_expr(pgd.fn.json_object(**many_fields)))
     assert "cast(jsonb_build_object(" in chunked_q.sql
     assert " || jsonb_build_object(" in chunked_q.sql
     assert " AS JSON)" in chunked_q.sql
 
 
 def test_full_text_search_and_whole_row_helpers() -> None:
-    search_vec = pgd.to_tsvector(GuestReview.title)
+    search_vec = pgd.fn.to_tsvector(GuestReview.title)
     q_fts = pgd.compile(
         pgd.select(GuestReview)
         .columns(
             GuestReview.guest_review_id,
-            pgd.ts_rank(search_vec, pgd.websearch_to_tsquery("rust pg", config="english")),
-            pgd.ts_rank_cd(pgd.to_tsvector(GuestReview.title), pgd.to_tsquery("rust")),
-            pgd.plainto_tsquery("hello world", config="simple"),
-            pgd.phraseto_tsquery("hello world"),
-            pgd.to_tsvector(GuestReview.title, config="english"),
+            pgd.fn.ts_rank(search_vec, pgd.fn.websearch_to_tsquery("rust pg", config="english")),
+            pgd.fn.ts_rank_cd(pgd.fn.to_tsvector(GuestReview.title), pgd.fn.to_tsquery("rust")),
+            pgd.fn.plainto_tsquery("hello world", config="simple"),
+            pgd.fn.phraseto_tsquery("hello world"),
+            pgd.fn.to_tsvector(GuestReview.title, config="english"),
         )
         .where(
-            search_vec.ts_match(pgd.websearch_to_tsquery("elephant"))
+            search_vec.ts_match(pgd.fn.websearch_to_tsquery("elephant"))
             & search_vec.ts_match("dorm & room")
         )
     )
@@ -166,29 +166,29 @@ def test_full_text_search_and_whole_row_helpers() -> None:
     assert "TSQUERY" in q_fts.param_types
 
     # Weighted FTS: setweight() and variadic tsvector_concat()
-    weighted = pgd.tsvector_concat(
-        pgd.setweight(pgd.to_tsvector(GuestReview.title, config="english"), "A"),
-        pgd.setweight(
-            pgd.to_tsvector(GuestReview.body, config="english"), pgd.enums.LexemeWeight.B
+    weighted = pgd.fn.tsvector_concat(
+        pgd.fn.setweight(pgd.fn.to_tsvector(GuestReview.title, config="english"), "A"),
+        pgd.fn.setweight(
+            pgd.fn.to_tsvector(GuestReview.body, config="english"), pgd.enums.LexemeWeight.B
         ),
-        pgd.setweight(pgd.to_tsvector(pgd.lit("dorm"), config="simple"), "D"),
+        pgd.fn.setweight(pgd.fn.to_tsvector(pgd.lit("dorm"), config="simple"), "D"),
     )
     q_w = pgd.compile(pgd.select(GuestReview).columns(weighted))
     assert 'setweight(to_tsvector(cast($1 AS REGCONFIG), title), cast($2 AS "char"))' in q_w.sql
     assert "tsvector_concat(tsvector_concat(" in q_w.sql
     for bad_weight in ("E", "a", "", 1):
         with pytest.raises(ValueError, match=r"setweight\(\) weight must be"):
-            pgd.setweight(search_vec, bad_weight)  # ty: ignore[invalid-argument-type]
+            pgd.fn.setweight(search_vec, bad_weight)  # ty: ignore[invalid-argument-type]
 
     # Whole-row references on Table and aliased Table + expression argument
     rev = GuestReview.alias("r")
     q_row = pgd.compile(
         pgd.select(rev).columns(
             pgd.table_row(rev),
-            pgd.row_to_json(rev),
-            pgd.to_jsonb(rev),
-            pgd.row_to_json(pgd.table_row(GuestReview)),
-            pgd.to_jsonb(rev.title),
+            pgd.fn.row_to_json(rev),
+            pgd.fn.to_jsonb(rev),
+            pgd.fn.row_to_json(pgd.table_row(GuestReview)),
+            pgd.fn.to_jsonb(rev.title),
         )
     )
     assert "r" in q_row.sql
@@ -271,23 +271,23 @@ def test_expr_floordiv_and_interval_window_frame_bounds() -> None:
     # RANGE BETWEEN timedelta / Decimal / float window frame bounds
     q_frames = pgd.compile(
         pgd.select(DoorEvent).columns(
-            pgd.sum(DoorEvent.door_event_id).over(
+            pgd.fn.sum(DoorEvent.door_event_id).over(
                 order_by=DoorEvent.scanned_at.asc(),
-                frame=pgd.range_between(
+                frame=pgd.fn.range_between(
                     (timedelta(minutes=5), FrameOffsetDir.PRECEDING),
                     FrameBoundKind.CURRENT_ROW,
                 ),
             ),
-            pgd.sum(DoorEvent.tariff_eur).over(
+            pgd.fn.sum(DoorEvent.tariff_eur).over(
                 order_by=DoorEvent.tariff_eur.asc(),
-                frame=pgd.range_between(
+                frame=pgd.fn.range_between(
                     (Decimal(0), FrameOffsetDir.PRECEDING),
                     (Decimal("12.50"), FrameOffsetDir.FOLLOWING),
                 ),
             ),
-            pgd.sum(DoorEvent.weight_kg).over(
+            pgd.fn.sum(DoorEvent.weight_kg).over(
                 order_by=DoorEvent.weight_kg.asc(),
-                frame=pgd.range_between(
+                frame=pgd.fn.range_between(
                     (0.0, FrameOffsetDir.PRECEDING),
                     (5.5, FrameOffsetDir.FOLLOWING),
                 ),
@@ -349,17 +349,17 @@ def test_subquery_carrier_propagates_across_expr_and_builder_methods() -> None:
         sub_str.ts_match("elephant"),
         sub_str.collate("C"),
         sub_ts.at_time_zone("UTC"),
-        pgd.json_object(a=sub_str, b=1),
-        pgd.json_object(**big_fields),
-        pgd.to_tsvector(sub_str),
-        pgd.to_tsvector(sub_str, config="english"),
-        pgd.ts_rank(pgd.to_tsvector(sub_str), "elephant"),
-        pgd.ts_rank_cd(pgd.to_tsvector(sub_str), "elephant"),
-        pgd.setweight(pgd.to_tsvector(sub_str), "A"),
-        pgd.tsvector_concat(pgd.to_tsvector(sub_str), pgd.to_tsvector(sub_str)),
-        pgd.row_to_json(sub_str),
-        pgd.to_jsonb(sub_str),
-        pgd.extract(ExtractField.EPOCH, sub_ts),
+        pgd.fn.json_object(a=sub_str, b=1),
+        pgd.fn.json_object(**big_fields),
+        pgd.fn.to_tsvector(sub_str),
+        pgd.fn.to_tsvector(sub_str, config="english"),
+        pgd.fn.ts_rank(pgd.fn.to_tsvector(sub_str), "elephant"),
+        pgd.fn.ts_rank_cd(pgd.fn.to_tsvector(sub_str), "elephant"),
+        pgd.fn.setweight(pgd.fn.to_tsvector(sub_str), "A"),
+        pgd.fn.tsvector_concat(pgd.fn.to_tsvector(sub_str), pgd.fn.to_tsvector(sub_str)),
+        pgd.fn.row_to_json(sub_str),
+        pgd.fn.to_jsonb(sub_str),
+        pgd.fn.extract(ExtractField.EPOCH, sub_ts),
         pgd.tuple_(sub_int, DoorEvent.door_event_id),
     )
     for expr in wrapped:

@@ -257,13 +257,13 @@ async def test_oracle_group_by_having_aggregates_and_coalesce(dorm_db: TestDB) -
         pgd.select(Guest)
         .columns(
             Guest.country,
-            pgd.count(Guest.guest_id),
-            pgd.func("coalesce", pgd.sum(score), -999),
-            pgd.min(score),
-            pgd.max(score),
+            pgd.fn.count(Guest.guest_id),
+            pgd.func("coalesce", pgd.fn.sum(score), -999),
+            pgd.fn.min(score),
+            pgd.fn.max(score),
         )
         .group_by(Guest.country)
-        .having(pgd.count(Guest.guest_id) >= 1)
+        .having(pgd.fn.count(Guest.guest_id) >= 1)
         .order_by(Guest.country.asc(nulls_last=True))
     )
 

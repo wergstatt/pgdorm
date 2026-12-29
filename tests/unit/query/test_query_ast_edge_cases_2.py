@@ -98,7 +98,7 @@ def test_proj_infer_and_setop_cte_edge_cases() -> None:
 
     # _proj_infer.py
     ne = NamedExpr(ColNode(table="u", name="x", pg_type="int4"), name="x", pg_type="int4")
-    cmap = proj_mod.explicit_col_map([Guest.guest_id, Guest.email.alias("em"), ne, pgd.count()])
+    cmap = proj_mod.explicit_col_map([Guest.guest_id, Guest.email.alias("em"), ne, pgd.fn.count()])
     assert cmap["guest_id"] is Guest.guest_id
     assert "em" in cmap
     assert cmap["x"] is None
@@ -256,9 +256,9 @@ def test_select_joins_ops_helpers_and_include_edge_cases() -> None:
         sh_mod._extract_plain_order_col_names([pgd.func("lower", Guest.first_name).asc()]) == set()
     )
     with pytest.raises(pgd.errors.QueryBuildError, match="GROUP BY"):
-        pgd.select(Room).group_by(pgd.rollup(Room.dormitory_id)).order_by(Room.room_id).seek_after(
-            1
-        )
+        pgd.select(Room).group_by(pgd.fn.rollup(Room.dormitory_id)).order_by(
+            Room.room_id
+        ).seek_after(1)
     with pytest.raises(TypeError, match="by= expects"):
         pgd.select(Dormitory).asof_join(
             Rate,
@@ -338,8 +338,8 @@ def test_joins_into_bindings_and_resolver_edge_cases() -> None:
 
     # _expr_is_guaranteed_non_null & _expr_references_outer & _node_references_outer
     outer = {"room"}
-    assert ib_mod._expr_is_guaranteed_non_null(pgd.count().alias("n"), outer) is True
-    assert ib_mod._expr_is_guaranteed_non_null(pgd.count(Room.room_id), outer) is True
+    assert ib_mod._expr_is_guaranteed_non_null(pgd.fn.count().alias("n"), outer) is True
+    assert ib_mod._expr_is_guaranteed_non_null(pgd.fn.count(Room.room_id), outer) is True
     assert (
         ib_mod._expr_is_guaranteed_non_null(pgd.func("coalesce", Room.number, "x"), outer) is True
     )

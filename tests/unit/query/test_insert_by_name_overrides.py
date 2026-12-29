@@ -34,7 +34,7 @@ def test_insert_values_by_name_all_sources_and_overrides() -> None:
         pgd.insert(Guest).values(
             DuckBaseModel(email="b1@herd.org", first_name="Beta", last_name="Herd"),
             by_name=True,
-            peanut_points=pgd.currval(Guest.guest_id),
+            peanut_points=pgd.fn.currval(Guest.guest_id),
             phone=pgd.param("phone_p", str),
             pillow=pgd.UNSET,
         )

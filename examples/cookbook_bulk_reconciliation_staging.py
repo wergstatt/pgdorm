@@ -73,7 +73,7 @@ async def reconcile_guest_feed(pool: pgd.Pool) -> int:
         )
         .when_not_matched_insert(by_name=True)
         .returning(
-            pgd.merge_action(),
+            pgd.fn.merge_action(),
             Guest.email,
             pgd.old(Guest.last_name),
             pgd.new(Guest.peanut_points),
@@ -85,7 +85,11 @@ async def reconcile_guest_feed(pool: pgd.Pool) -> int:
     # Clamp all guest peanut_points to [0, 1000] with least/greatest in the same 1-RTT pipeline.
     clamp_stmt = (
         pgd.update(Guest)
-        .set(peanut_points=pgd.least(pgd.greatest(Guest.peanut_points, pgd.lit(0)), pgd.lit(1000)))
+        .set(
+            peanut_points=pgd.fn.least(
+                pgd.fn.greatest(Guest.peanut_points, pgd.lit(0)), pgd.lit(1000)
+            )
+        )
         .where(Guest.peanut_points > 1000)
         .returning(Guest.email, Guest.peanut_points)
     )
@@ -117,7 +121,7 @@ async def reconcile_guest_feed(pool: pgd.Pool) -> int:
 async def record_batch_and_enforce_fk(pool: pgd.Pool, dorm: Dormitory, processed_rows: int) -> None:
     # Upsert the batch audit row with typed Assign, excluded, and greatest for a high-water mark.
     keep_high_water: pgt.Assign[ReconciliationBatch] = ReconciliationBatch.row_count.to(
-        pgd.greatest(
+        pgd.fn.greatest(
             ReconciliationBatch.row_count,
             pgd.excluded(ReconciliationBatch.row_count),
         )

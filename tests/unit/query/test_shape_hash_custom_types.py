@@ -106,7 +106,7 @@ def test_ddl_partition_index_table_and_grant_validation() -> None:
             (pgd.enums.PgInfinity.NEGATIVE, "text"),
         ),
         ((ValueError, TypeError), Guest.email.collate, ("",)),
-        ((ValueError, TypeError), pgd.extract, ("NOT_A_FIELD", Guest.created_at)),
+        ((ValueError, TypeError), pgd.fn.extract, ("NOT_A_FIELD", Guest.created_at)),
         ((ValueError, TypeError), pgd.exists, (_BAD_DEL,)),
         ((ValueError, TypeError), pgd.in_subquery, (Guest.guest_id, _BAD_DEL)),
         ((ValueError, TypeError), pgd.subquery, (_BAD_DEL,)),

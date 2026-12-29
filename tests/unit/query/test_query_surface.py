@@ -40,7 +40,7 @@ class FilteredAccount(pgd.Table, schema="public"):
     name: pgd.Col[str] = pgd.col()
     active: pgd.Col[bool] = pgd.col(default=True)
     badge: pgd.Col[Annotated[str, CustomType(pg_type="citext")]] = pgd.col(default="std")
-    created_at: pgd.Col[datetime] = pgd.col(default=pgd.now())
+    created_at: pgd.Col[datetime] = pgd.col(default=pgd.fn.now())
 
     @classmethod
     def __default_filter__(cls) -> pgd.Expr[bool]:
@@ -79,27 +79,33 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
         pgd.select(Charge)
         .columns(
             Charge.booking_id,
-            pgd.count(Charge.charge_id, distinct=True).alias("cnt"),
-            pgd.avg(Charge.unit_price).alias("avg_amt"),
-            pgd.grouping(Charge.booking_id).alias("grp"),
-            pgd.row_number()
+            pgd.fn.count(Charge.charge_id, distinct=True).alias("cnt"),
+            pgd.fn.avg(Charge.unit_price).alias("avg_amt"),
+            pgd.fn.grouping(Charge.booking_id).alias("grp"),
+            pgd.fn.row_number()
             .over(partition_by=(Charge.booking_id,), order_by=(Charge.charge_id.asc(),))
             .alias("rn"),
-            pgd.rank().over(order_by=(Charge.unit_price.desc(),)).alias("rk"),
-            pgd.dense_rank().over(order_by=(Charge.unit_price.desc(),)).alias("drk"),
-            pgd.lag(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lag0"),
-            pgd.lag(Charge.quantity, 2, 0).over(order_by=(Charge.charge_id.asc(),)).alias("lag2"),
-            pgd.lead(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lead0"),
-            pgd.lead(Charge.quantity, default=0)
+            pgd.fn.rank().over(order_by=(Charge.unit_price.desc(),)).alias("rk"),
+            pgd.fn.dense_rank().over(order_by=(Charge.unit_price.desc(),)).alias("drk"),
+            pgd.fn.lag(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lag0"),
+            pgd.fn.lag(Charge.quantity, 2, 0)
+            .over(order_by=(Charge.charge_id.asc(),))
+            .alias("lag2"),
+            pgd.fn.lead(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lead0"),
+            pgd.fn.lead(Charge.quantity, default=0)
             .over(order_by=(Charge.charge_id.asc(),))
             .alias("lead1"),
-            pgd.first_value(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("fv"),
-            pgd.last_value(Charge.unit_price).over(order_by=(Charge.charge_id.asc(),)).alias("lv"),
+            pgd.fn.first_value(Charge.unit_price)
+            .over(order_by=(Charge.charge_id.asc(),))
+            .alias("fv"),
+            pgd.fn.last_value(Charge.unit_price)
+            .over(order_by=(Charge.charge_id.asc(),))
+            .alias("lv"),
         )
         .group_by(
             Charge.booking_id,
             expr_amt,
-            pgd.rollup(Charge.booking_id, expr_amt),
+            pgd.fn.rollup(Charge.booking_id, expr_amt),
         )
         .order_by(Charge.booking_id.asc())
         .limit(10)
@@ -306,7 +312,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         pgd.insert(Charge)
         .values(
             Charge(
-                booking_id=pgd.currval(Booking.booking_id),
+                booking_id=pgd.fn.currval(Booking.booking_id),
                 charge_kind_type_id=ChargeKindType.NIGHTLY_RATE,
                 description="Night",
                 unit_price=Decimal("10.00"),
@@ -402,7 +408,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
         .on(Guest.email)
         .when_matched_delete()
         .when_not_matched_do_nothing()
-        .returning(pgd.merge_action(), Guest.guest_id)
+        .returning(pgd.fn.merge_action(), Guest.guest_id)
     )
     assert "MERGE INTO" in compile_statement(m_stmt).sql
 

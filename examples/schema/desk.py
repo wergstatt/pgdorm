@@ -159,7 +159,7 @@ class Payment(DeskTable):
     payment_method_type_id: Col[PaymentMethodType] = pgd.discriminator(PaymentMethodType)
     booking_id: Col[int] = pgd.fk(Booking, on_delete=pgd.enums.OnDelete.CASCADE)
     amount: Col[Money]
-    paid_at: Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
+    paid_at: Col[datetime] = pgd.col(default=pgd.fn.now(), server_managed=True)
 
 
 class CardPayment(Payment, variant=PaymentMethodType.CARD):
@@ -201,7 +201,7 @@ class GuestReviewArchive(DeskTable):
     )
     title: Col[str]
     score: Col[Decimal]
-    archived_at: Col[datetime] = pgd.col(default=pgd.now(), server_managed=True)
+    archived_at: Col[datetime] = pgd.col(default=pgd.fn.now(), server_managed=True)
 
 
 class StageGuestFeed(pgd.Table, temp=pgd.enums.OnCommit.DROP):

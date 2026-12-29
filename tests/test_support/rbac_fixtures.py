@@ -267,7 +267,7 @@ class DocumentNestedSubqueryOptOut(pgd.Table, schema="workspace"):
             .columns(Workspace.workspace_id)
             .where(pgd.exists(inner))
             .group_by(Workspace.workspace_id)
-            .having(pgd.count() >= 1)
+            .having(pgd.fn.count() >= 1)
             .allow_seq_scan(reason="nested outer lookup")
         )
         return (

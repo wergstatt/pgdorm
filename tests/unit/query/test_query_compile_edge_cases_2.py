@@ -376,10 +376,10 @@ def test_coverage_walk_nullability_safety_and_meta_branch_edges() -> None:
         assert ("room" in null_m.compute_join_nullified_tables(qk)) is expect_in
 
     assert ("room", "dormitory_id") in null_m.compute_grouping_nullified_cols(
-        pgd.select(Room).group_by(pgd.grouping_sets((Room.dormitory_id,), ()))
+        pgd.select(Room).group_by(pgd.fn.grouping_sets((Room.dormitory_id,), ()))
     )
     assert ("room", "dormitory_id") in null_m.compute_grouping_nullified_cols(
-        pgd.select(Room).group_by(pgd.rollup(Room.dormitory_id))
+        pgd.select(Room).group_by(pgd.fn.rollup(Room.dormitory_id))
     )
     assert (
         null_m._grouping_item_nulls(

@@ -19,6 +19,7 @@ VALID_PACKAGES = frozenset(
         "pgdorm",
         "pgdorm.enums",
         "pgdorm.errors",
+        "pgdorm.fn",
         "pgdorm.types",
         "pgdorm.migrate",
         "pgdorm.runtime",

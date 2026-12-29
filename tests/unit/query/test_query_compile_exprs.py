@@ -29,24 +29,24 @@ print(pgd.compile(pgd.select(T).where(T.t_id == 1)).shape_hash)
 
 def test_typed_window_frame_and_operator_precedence() -> None:
     q = pgd.select(Region).columns(
-        pgd.sum(Region.region_id)
+        pgd.fn.sum(Region.region_id)
         .over(
             order_by=[Region.region_id.asc()],
-            frame=pgd.rows_between(
+            frame=pgd.fn.rows_between(
                 (2, pgd.enums.FrameOffsetDir.PRECEDING), (1, pgd.enums.FrameOffsetDir.FOLLOWING)
             ),
         )
         .alias("s1"),
-        pgd.sum(Region.region_id)
+        pgd.fn.sum(Region.region_id)
         .over(
             order_by=[Region.region_id.asc()],
-            frame=pgd.range_between(pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING),
+            frame=pgd.fn.range_between(pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING),
         )
         .alias("s2"),
-        pgd.sum(Region.region_id)
+        pgd.fn.sum(Region.region_id)
         .over(
             order_by=[Region.region_id.asc()],
-            frame=pgd.groups_between(
+            frame=pgd.fn.groups_between(
                 pgd.enums.FrameBoundKind.CURRENT_ROW, pgd.enums.FrameBoundKind.UNBOUNDED_FOLLOWING
             ),
         )
@@ -60,19 +60,19 @@ def test_typed_window_frame_and_operator_precedence() -> None:
     # Raw string frame is rejected as a SQL-injection vector
     raw_frame: Any = "ROWS UNBOUNDED PRECEDING) --"
     with pytest.raises(TypeError, match="WindowFrame"):
-        pgd.sum(Region.region_id).over(frame=raw_frame)
+        pgd.fn.sum(Region.region_id).over(frame=raw_frame)
 
     bad_bound: Any = "raw_sql"
     with pytest.raises(TypeError, match="FrameBoundKind"):
-        pgd.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_bound))
+        pgd.fn.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_bound))
 
     bad_offset: Any = (-1, pgd.enums.FrameOffsetDir.PRECEDING)
     with pytest.raises(ValueError, match="non-negative integer"):
-        pgd.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_offset))
+        pgd.fn.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_offset))
 
     bad_dir: Any = (1, "sideways")
     with pytest.raises(TypeError, match="FrameOffsetDir"):
-        pgd.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_dir))
+        pgd.fn.sum(Region.region_id).over(frame=pgt.WindowFrame(start=bad_dir))
 
     # Non-associative comparison parenthesization (O6)
     chained = pgd.compile(pgd.select(Region).where((Region.region_id == 1) == True))  # noqa: E712 — tests explicit == True on boolean Expr
@@ -82,13 +82,15 @@ def test_typed_window_frame_and_operator_precedence() -> None:
 def test_sum_of_int4_is_typed_as_int8() -> None:
     compiled = pgd.compile(
         pgd.select(Room)
-        .columns(pgd.sum(Room.max_weight_kg).alias("total"))
-        .having(pgd.sum(Room.max_weight_kg) > 5_000_000_000)
+        .columns(pgd.fn.sum(Room.max_weight_kg).alias("total"))
+        .having(pgd.fn.sum(Room.max_weight_kg) > 5_000_000_000)
     )
     assert compiled.param_types[-1] == "BIGINT"
     # sum(int8) -> numeric; sum(Expr) preserves/widens correctly
     big_sum = pgd.compile(
-        pgd.select(Region).columns(pgd.sum(Region.region_id)).having(pgd.sum(Region.region_id) > 1)
+        pgd.select(Region)
+        .columns(pgd.fn.sum(Region.region_id))
+        .having(pgd.fn.sum(Region.region_id) > 1)
     )
     assert big_sum.param_types[-1] == "NUMERIC"
 
@@ -214,7 +216,10 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
             & pgd.not_exists(sub)
             & pgd.in_subquery(Guest.peanut_points, sub)
             & pgd.not_in_subquery(Guest.peanut_points + 1, sub)
-            & (Guest.peanut_points > pgd.subquery(pgd.select(Room).columns(pgd.max(Room.room_id))))
+            & (
+                Guest.peanut_points
+                > pgd.subquery(pgd.select(Room).columns(pgd.fn.max(Room.room_id)))
+            )
         )
     )
     for frag in (
@@ -276,7 +281,7 @@ def test_merge_target_validation_and_unnest_select_sources() -> None:
 def test_currval_in_update_on_conflict_and_merge() -> None:
     upd_kw = pgd.compile(
         pgd.update(Room)
-        .set(dormitory_id=pgd.currval(Dormitory.dormitory_id))
+        .set(dormitory_id=pgd.fn.currval(Dormitory.dormitory_id))
         .where(Room.room_id == 7)
     )
     assert (
@@ -287,7 +292,7 @@ def test_currval_in_update_on_conflict_and_merge() -> None:
 
     upd_assign = pgd.compile(
         pgd.update(Room)
-        .set(Room.dormitory_id.to(pgd.currval(Dormitory.dormitory_id)))
+        .set(Room.dormitory_id.to(pgd.fn.currval(Dormitory.dormitory_id)))
         .where(Room.room_id == 7)
     )
     assert upd_assign.sql == upd_kw.sql
@@ -306,7 +311,7 @@ def test_currval_in_update_on_conflict_and_merge() -> None:
         )
         .on_conflict_do_update(
             Room.room_id,
-            dormitory_id=pgd.currval(Dormitory.dormitory_id),
+            dormitory_id=pgd.fn.currval(Dormitory.dormitory_id),
         )
     )
     oc_compiled = pgd.compile(oc_stmt)
@@ -319,9 +324,9 @@ def test_currval_in_update_on_conflict_and_merge() -> None:
         pgd.merge(Room)
         .using(Room)
         .on(Room.room_id)
-        .when_matched_update(Room.dormitory_id.to(pgd.currval(Dormitory.dormitory_id)))
+        .when_matched_update(Room.dormitory_id.to(pgd.fn.currval(Dormitory.dormitory_id)))
         .when_not_matched_insert(
-            Room.dormitory_id.to(pgd.currval(Dormitory.dormitory_id)),
+            Room.dormitory_id.to(pgd.fn.currval(Dormitory.dormitory_id)),
             Room.number.to(Room.number),
             Room.room_category_type_id.to(Room.room_category_type_id),
             Room.floor.to(Room.floor),
@@ -329,7 +334,7 @@ def test_currval_in_update_on_conflict_and_merge() -> None:
             Room.max_guests.to(Room.max_guests),
         )
         .when_not_matched_by_source_update(
-            Room.dormitory_id.to(pgd.currval(Dormitory.dormitory_id)),
+            Room.dormitory_id.to(pgd.fn.currval(Dormitory.dormitory_id)),
             where=Room.floor == 1,
         )
     )
@@ -340,13 +345,13 @@ def test_currval_in_update_on_conflict_and_merge() -> None:
 
     # Kwarg path on Merge with CurrvalRef
     mrg_kw_fn: Any = pgd.merge(Room).using(Room).on(Room.room_id).when_matched_update
-    mrg_kw = pgd.compile(mrg_kw_fn(dormitory_id=pgd.currval(Dormitory.dormitory_id)))
+    mrg_kw = pgd.compile(mrg_kw_fn(dormitory_id=pgd.fn.currval(Dormitory.dormitory_id)))
     assert "currval(pg_get_serial_sequence('core.dormitory', 'dormitory_id'))" in mrg_kw.sql
 
     # search_path fallback when target table has no explicit schema
     upd_sp = pgd.compile(
         pgd.update(Room)
-        .set(dormitory_id=pgd.currval(JoinCovSample.extra_id))
+        .set(dormitory_id=pgd.fn.currval(JoinCovSample.extra_id))
         .where(Room.room_id == 1),
         search_path="custom_sp",
     )
@@ -391,7 +396,7 @@ def test_writer_precedence_expr_cache_collate_and_inline_unary() -> None:
     assert "SELECT (peanut_points + $1) * $2 AS s2, peanut_points + $1 AS s" in q_gb_miss.sql
     assert "GROUP BY peanut_points + $1" in q_gb_miss.sql
 
-    fn_cached = pgd.coalesce(Guest.peanut_points, 0)
+    fn_cached = pgd.fn.coalesce(Guest.peanut_points, 0)
     q_gb_fn = pgd.compile(
         pgd.select(Guest)
         .columns(fn_cached.alias("c"), (fn_cached * 2).alias("c2"))

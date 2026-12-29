@@ -149,7 +149,7 @@ async def test_field_note_uow_pgdorm_invariants(dorm_db: TestDB) -> None:
         h_cs = [
             p.add(
                 pgd.insert(Charge)
-                .values(it, by_name=True, booking_id=pgd.currval(Booking.booking_id))
+                .values(it, by_name=True, booking_id=pgd.fn.currval(Booking.booking_id))
                 .returning(Charge)
             )
             for it in items

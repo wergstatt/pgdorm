@@ -471,7 +471,7 @@ def test_default_filter_soft_delete_guide_semantics() -> None:
     scoped_update = pgd.compile(
         pgd.update(SoftDeleteNote)
         .where(SoftDeleteNote.soft_delete_note_id == 1)
-        .set(deleted_at=pgd.now())
+        .set(deleted_at=pgd.fn.now())
     ).sql
     scoped_delete = pgd.compile(
         pgd.delete(SoftDeleteNote).where(SoftDeleteNote.soft_delete_note_id == 1)

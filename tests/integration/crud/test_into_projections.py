@@ -121,8 +121,8 @@ async def test_into_named_projections_end_to_end(dorm_db: TestDB) -> None:
         .join(Guest, require_using=True)
         .columns(
             Guest.first_name,
-            pgd.count(GuestReview.guest_review_id).alias("review_count"),
-            pgd.sum(GuestReview.score).alias("total_score"),
+            pgd.fn.count(GuestReview.guest_review_id).alias("review_count"),
+            pgd.fn.sum(GuestReview.score).alias("total_score"),
         )
         .group_by(Guest.first_name)
         .order_by(Guest.first_name.asc())

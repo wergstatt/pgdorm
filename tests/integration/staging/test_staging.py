@@ -49,7 +49,7 @@ async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
             opened_on=StageDormitoryDeleteRows.opened_on,
         )
         .returning(
-            pgd.merge_action(),
+            pgd.fn.merge_action(),
             Dormitory.code,
             pgd.old(Dormitory.city_tax),
             pgd.new(Dormitory.city_tax),
@@ -148,7 +148,7 @@ async def test_pg_temp_on_commit_drop_and_readme(
         .on(Guest.email)
         .when_matched_delete()
         .when_not_matched_insert(by_name=True)
-        .returning(pgd.merge_action(), Guest.email)
+        .returning(pgd.fn.merge_action(), Guest.email)
         .tag("staging.drop_stage_merge")
     )
 
@@ -226,7 +226,7 @@ async def test_merge_when_not_matched_do_nothing(dorm_db: TestDB) -> None:
                 peanut_points=StageGuestFeed.peanut_points,
             )
             .when_not_matched_do_nothing()
-            .returning(pgd.merge_action(), Guest.email)
+            .returning(pgd.fn.merge_action(), Guest.email)
         )
 
     assert h_merge.all() == [("UPDATE", "exist-1@herd.org")]
@@ -247,7 +247,7 @@ async def test_merge_using_unnest_rows_and_select_subquery(dorm_db: TestDB) -> N
             .on(Region.code)
             .when_matched_update(name=Region.name)
             .when_not_matched_insert(code=Region.code, name=Region.name)
-            .returning(pgd.merge_action(), Region.code)
+            .returning(pgd.fn.merge_action(), Region.code)
         )
     assert tr_unnest.rtts == 1
     assert actions == [("UPDATE", "P1"), ("INSERT", "P2")]
@@ -260,7 +260,7 @@ async def test_merge_using_unnest_rows_and_select_subquery(dorm_db: TestDB) -> N
             .using(sub)
             .on(Region.code)
             .when_matched_delete()
-            .returning(pgd.merge_action(), Region.code)
+            .returning(pgd.fn.merge_action(), Region.code)
         )
     assert tr_sel.rtts == 1
     assert sel_actions == [("DELETE", "P2")]
@@ -290,7 +290,7 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
         .on(Guest.email)
         .when_matched_update(by_name=True)
         .when_not_matched_insert(by_name=True)
-        .returning(pgd.merge_action(), Guest.email, Guest.country)
+        .returning(pgd.fn.merge_action(), Guest.email, Guest.country)
     )
     async with (
         dorm_db.trace() as tr,
@@ -350,7 +350,7 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
             .on(Guest.email)
             .when_matched_update(by_name=True)
             .when_not_matched_insert(by_name=True)
-            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
+            .returning(pgd.fn.merge_action(), Guest.email, Guest.peanut_points)
         )
     assert tr_rows.rtts == 1
     assert res_rows == [("UPDATE", "c2@savanna.org", 30), ("INSERT", "c3@savanna.org", 5)]
@@ -371,7 +371,7 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(
             .using(sub)
             .on(Guest.email)
             .when_matched_update(by_name=True)
-            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
+            .returning(pgd.fn.merge_action(), Guest.email, Guest.peanut_points)
         )
     assert tr_sel.rtts == 1
     assert res_sel == [("UPDATE", "c3@savanna.org", 6)]
@@ -407,7 +407,7 @@ async def test_nightly_guest_feed_merges_through_a_dropped_temp_stage(dorm_db: T
         .on(Guest.email)
         .when_matched_update(last_name=StageGuestFeed.last_name)
         .when_not_matched_insert(by_name=True)
-        .returning(pgd.merge_action(), Guest.email)
+        .returning(pgd.fn.merge_action(), Guest.email)
     )
     async with (
         dorm_db.trace() as tr,

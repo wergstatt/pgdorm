@@ -76,7 +76,7 @@ def test_expr_to_ddl_sql_rejects_non_ddl_constructs() -> None:
     with pytest.raises(ValueError, match="EXCLUDED"):
         (pgd.excluded(DoorEvent.door_event_id) >= 0).to_ddl_sql()
     with pytest.raises(ValueError, match="window and aggregate"):
-        pgd.row_number().over(order_by=[DoorEvent.door_event_id.asc()]).to_ddl_sql()
+        pgd.fn.row_number().over(order_by=[DoorEvent.door_event_id.asc()]).to_ddl_sql()
     with pytest.raises(ValueError, match="window and aggregate"):
         func(
             "my_custom_agg", DoorEvent.badge_code, order_by=DoorEvent.door_event_id.asc()
@@ -94,7 +94,7 @@ def test_window_func_slot_binder_propagation_and_mixed_numeric_coercion() -> Non
     p_pt = pgd.param("pt", pgd.types.Point)
     p_ord = pgd.param("ord_pt", pgd.types.Point)
     # Window .over() propagates _slot_binders from both partition_by and order_by
-    win_expr = pgd.count().over(
+    win_expr = pgd.fn.count().over(
         partition_by=pgd.func("point_eq", DoorEvent.door_event_id, p_pt),
         order_by=pgd.func("point_eq", DoorEvent.door_event_id, p_ord).asc(),
     )
@@ -131,13 +131,13 @@ def test_window_func_slot_binder_propagation_and_mixed_numeric_coercion() -> Non
             arr_expr.node, ["foo"], lhs_pg_type="varchar(32)[]", case_sensitive=False
         )
     with pytest.raises(TypeError, match="got bytes"):
-        pgd.count().over(partition_by=b"")
+        pgd.fn.count().over(partition_by=b"")
     with pytest.raises(TypeError, match="got bytes"):
         dom_m._normalize_partition_by(b"abc")
     with pytest.raises(TypeError, match="got bytearray"):
         dom_m._normalize_partition_by(bytearray(b"a"))
     with pytest.raises(TypeError, match="got bytes"):
-        pgd.count().over(order_by=b"")
+        pgd.fn.count().over(order_by=b"")
     with pytest.raises(TypeError, match="got bytearray"):
         dom_m._normalize_order_by(bytearray(b"a"))
 

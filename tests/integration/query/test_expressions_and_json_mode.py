@@ -151,14 +151,14 @@ async def test_server_side_json_mode_and_json_object_chunking(dorm_db: pgd.Pool)
     small_obj = (
         await dorm_db.one(
             pgd.select(Guest)
-            .columns(pgd.json_object(slug=Guest.first_name, qty=Guest.peanut_points))
+            .columns(pgd.fn.json_object(slug=Guest.first_name, qty=Guest.peanut_points))
             .where(Guest.first_name == "rust-pg")
         )
     )[0]
     assert small_obj == {"slug": "rust-pg", "qty": 4}
 
     many_fields = {f"k{i}": i for i in range(60)}
-    big_obj = (await dorm_db.one(pgd.select_expr(pgd.json_object(**many_fields))))[0]
+    big_obj = (await dorm_db.one(pgd.select_expr(pgd.fn.json_object(**many_fields))))[0]
     assert_matches(big_obj, instance_of(dict) & has_length(60) & {"k0": 0, "k59": 59})
 
 
@@ -239,7 +239,7 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
     await _seed_docs(dorm_db)
 
     # Mixed-type & nullable arithmetic + temporal arithmetic
-    total_qty = pgd.sum(Guest.peanut_points)
+    total_qty = pgd.fn.sum(Guest.peanut_points)
     dur = pgd.lit(timedelta(minutes=30))
     base_ts = pgd.lit(datetime(2026, 5, 1, 9, 0, tzinfo=UTC))
     arith_row = await dorm_db.one(
@@ -265,34 +265,34 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
     agg_row = await dorm_db.one(
         pgd.select(GuestReview)
         .join(Guest)
-        .columns(total_qty + 10, pgd.sum(GuestReview.score) / Decimal(2))
+        .columns(total_qty + 10, pgd.fn.sum(GuestReview.score) / Decimal(2))
     )
     assert agg_row == (16, Decimal("17.75"))
 
     # Full-text search: tsvector @@ tsquery, to_tsvector, websearch_to_tsquery, ts_rank
-    q_ts = pgd.websearch_to_tsquery("rust postgresql", config="english")
-    vec = pgd.to_tsvector(GuestReview.body, config="english")
+    q_ts = pgd.fn.websearch_to_tsquery("rust postgresql", config="english")
+    vec = pgd.fn.to_tsvector(GuestReview.body, config="english")
     fts_rows = await dorm_db.all(
         pgd.select(GuestReview)
         .columns(
             GuestReview.title,
-            pgd.ts_rank(vec, q_ts),
-            pgd.ts_rank_cd(vec, q_ts),
+            pgd.fn.ts_rank(vec, q_ts),
+            pgd.fn.ts_rank_cd(vec, q_ts),
         )
         .where(vec.ts_match(q_ts))
     )
     assert_matches(fts_rows, [("rust-pg", gt(0.0), gt(0.0))])
 
     # Weighted full-text search: setweight() + tsvector_concat() ranks title ('A') above body ('D')
-    weighted_vec = pgd.tsvector_concat(
-        pgd.setweight(pgd.to_tsvector(GuestReview.title, config="english"), "A"),
-        pgd.setweight(
-            pgd.to_tsvector(GuestReview.body, config="english"), pgd.enums.LexemeWeight.D
+    weighted_vec = pgd.fn.tsvector_concat(
+        pgd.fn.setweight(pgd.fn.to_tsvector(GuestReview.title, config="english"), "A"),
+        pgd.fn.setweight(
+            pgd.fn.to_tsvector(GuestReview.body, config="english"), pgd.enums.LexemeWeight.D
         ),
     )
     weighted_rows = await dorm_db.all(
         pgd.select(GuestReview)
-        .columns(GuestReview.title, pgd.ts_rank(weighted_vec, q_ts))
+        .columns(GuestReview.title, pgd.fn.ts_rank(weighted_vec, q_ts))
         .where(weighted_vec.ts_match(q_ts))
     )
     assert_matches(weighted_rows, [(anything(), gt(fts_rows[0][1]))])
@@ -301,7 +301,7 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
     d_alias = Guest.alias("d")
     whole_row = await dorm_db.one(
         pgd.select(d_alias)
-        .columns(pgd.row_to_json(d_alias), pgd.to_jsonb(d_alias))
+        .columns(pgd.fn.row_to_json(d_alias), pgd.fn.to_jsonb(d_alias))
         .where(d_alias.first_name == "rust-pg")
     )
     assert_matches(
@@ -313,7 +313,7 @@ async def test_mixed_arithmetic_fts_jsonpath_whole_row_cte_and_eight_cols(
     )
 
     # Multi-column join_cte
-    cnt = pgd.count().alias("cnt")
+    cnt = pgd.fn.count().alias("cnt")
     by_cat_slug = pgd.cte(
         "by_cat_slug",
         pgd.select(Guest)
@@ -378,8 +378,8 @@ async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None
             },
         ],
     )
-    vec = pgd.to_tsvector(GuestReview.body, config="english")
-    spa = pgd.websearch_to_tsquery("mud spa", config="english")
+    vec = pgd.fn.to_tsvector(GuestReview.body, config="english")
+    spa = pgd.fn.websearch_to_tsquery("mud spa", config="english")
     hits = await pg_db.all(
         pgd.select(GuestReview).columns(GuestReview.title).where(vec.ts_match(spa))
     )
@@ -433,7 +433,7 @@ async def test_guest_reviews_full_text_search_and_archive(pg_db: TestDB) -> None
     # PEP 750 t-string helpers: concat_template + wildcard-safe like_template/ilike_template
     label_row = await pg_db.one(
         pgd.select(Guest)
-        .columns(pgd.concat_template(t"{Guest.first_name} {Guest.last_name} <{Guest.email}>"))
+        .columns(pgd.fn.concat_template(t"{Guest.first_name} {Guest.last_name} <{Guest.email}>"))
         .where(Guest.guest_id == jumbo.guest_id)
     )
     assert label_row[0] == f"{jumbo.first_name} {jumbo.last_name} <{jumbo.email}>"

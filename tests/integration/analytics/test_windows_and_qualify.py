@@ -7,7 +7,7 @@ from tests.test_support.factories import DormSeededEnv
 
 async def test_window_frames_and_cte_top_n_per_booking(dorm_seeded: DormSeededEnv) -> None:
     rn = (
-        pgd.row_number()
+        pgd.fn.row_number()
         .over(
             partition_by=[Charge.booking_id],
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
@@ -15,11 +15,11 @@ async def test_window_frames_and_cte_top_n_per_booking(dorm_seeded: DormSeededEn
         .alias("rn")
     )
     running = (
-        pgd.sum(Charge.amount)
+        pgd.fn.sum(Charge.amount)
         .over(
             partition_by=[Charge.booking_id],
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
-            frame=pgd.rows_between(
+            frame=pgd.fn.rows_between(
                 pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pgd.enums.FrameBoundKind.CURRENT_ROW
             ),
         )
@@ -56,23 +56,23 @@ async def test_rank_lag_lead_first_last_value(
     b1 = dorm_seeded.seed.bookings[0].booking_id
     part = [Charge.booking_id]
     ord_price = [Charge.unit_price.asc()]
-    rk = pgd.rank().over(partition_by=part, order_by=ord_price).alias("rk")
+    rk = pgd.fn.rank().over(partition_by=part, order_by=ord_price).alias("rk")
     win_rows = await dorm_seeded.pool.all(
         pgd.select(Charge)
         .columns(
             Charge.unit_price,
             rk,
-            pgd.dense_rank().over(partition_by=part, order_by=ord_price).alias("drk"),
-            pgd.lag(Charge.unit_price, offset=1, default=Decimal("0.00"))
+            pgd.fn.dense_rank().over(partition_by=part, order_by=ord_price).alias("drk"),
+            pgd.fn.lag(Charge.unit_price, offset=1, default=Decimal("0.00"))
             .over(partition_by=part, order_by=ord_price)
             .alias("prev"),
-            pgd.lead(Charge.unit_price, offset=1, default=Decimal("0.00"))
+            pgd.fn.lead(Charge.unit_price, offset=1, default=Decimal("0.00"))
             .over(partition_by=part, order_by=ord_price)
             .alias("nxt"),
-            pgd.first_value(Charge.unit_price)
+            pgd.fn.first_value(Charge.unit_price)
             .over(partition_by=part, order_by=ord_price)
             .alias("fv"),
-            pgd.last_value(Charge.unit_price)
+            pgd.fn.last_value(Charge.unit_price)
             .over(partition_by=part, order_by=ord_price)
             .alias("lv"),
         )

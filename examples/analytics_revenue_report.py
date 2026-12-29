@@ -85,9 +85,9 @@ async def seed_multi_city_folios(pool: pgd.Pool, lisbon: Dormitory, guests: list
 
 async def run_revenue_reports(pool: pgd.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
-    is_total = pgd.grouping(Dormitory.city).alias("is_total")
+    is_total = pgd.fn.grouping(Dormitory.city).alias("is_total")
     peanut_rev = (
-        pgd.sum(Charge.amount)
+        pgd.fn.sum(Charge.amount)
         .filter(Charge.charge_kind_type_id == ChargeKind.PEANUT_BAR)
         .alias("peanut_rev")
     )
@@ -98,15 +98,15 @@ async def run_revenue_reports(pool: pgd.Pool) -> None:
         .columns(
             Dormitory.city,
             is_total,
-            pgd.sum(Charge.amount).alias("gross"),
+            pgd.fn.sum(Charge.amount).alias("gross"),
             peanut_rev,
         )
-        .group_by(pgd.rollup(Dormitory.city))
+        .group_by(pgd.fn.rollup(Dormitory.city))
         .order_by(is_total.asc(), Dormitory.city.asc(nulls_last=True))
     )
     # 2. Window functions + running frame + CASE + typed CTE filter (`rn = 1`) for top charge/city.
     rn = (
-        pgd.row_number()
+        pgd.fn.row_number()
         .over(
             partition_by=Dormitory.city,
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
@@ -114,11 +114,11 @@ async def run_revenue_reports(pool: pgd.Pool) -> None:
         .alias("rn")
     )
     running_city = (
-        pgd.sum(Charge.amount)
+        pgd.fn.sum(Charge.amount)
         .over(
             partition_by=Dormitory.city,
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
-            frame=pgd.rows_between(
+            frame=pgd.fn.rows_between(
                 pgd.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pgd.enums.FrameBoundKind.CURRENT_ROW
             ),
         )
@@ -151,7 +151,7 @@ async def run_revenue_reports(pool: pgd.Pool) -> None:
         .order_by(ranked_charges[Dormitory.city].asc()),
     )
     # 3. Scalar subquery finds charges strictly above portfolio average in the same 1-RTT pipeline.
-    avg_charge = pgd.subquery(pgd.select(Charge).columns(pgd.avg(Charge.amount)))
+    avg_charge = pgd.subquery(pgd.select(Charge).columns(pgd.fn.avg(Charge.amount)))
     above_avg_q = (
         pgd.select(Charge)
         .columns(Charge.description, Charge.amount)
@@ -161,10 +161,10 @@ async def run_revenue_reports(pool: pgd.Pool) -> None:
     # 4. Distribution ranks (percent_rank/cume_dist), RANGE BETWEEN INTERVAL, and // floor division.
     stay_start = pgd.func("lower", Booking.stay, returns=date)
     rolling_2d = (
-        pgd.sum(Charge.amount)
+        pgd.fn.sum(Charge.amount)
         .over(
             order_by=stay_start.asc(),
-            frame=pgd.range_between(
+            frame=pgd.fn.range_between(
                 (timedelta(days=1), pgd.enums.FrameOffsetDir.PRECEDING),
                 pgd.enums.FrameBoundKind.CURRENT_ROW,
             ),
@@ -178,8 +178,8 @@ async def run_revenue_reports(pool: pgd.Pool) -> None:
             Charge.description,
             Charge.amount,
             (Charge.amount // Decimal(100)).alias("vouchers"),
-            pgd.percent_rank().over(order_by=Charge.amount.asc()).alias("pct_rank"),
-            pgd.cume_dist().over(order_by=Charge.amount.asc()).alias("cume"),
+            pgd.fn.percent_rank().over(order_by=Charge.amount.asc()).alias("pct_rank"),
+            pgd.fn.cume_dist().over(order_by=Charge.amount.asc()).alias("cume"),
             rolling_2d,
         )
         .order_by(Charge.amount.asc(), Charge.charge_id.asc())

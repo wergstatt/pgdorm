@@ -93,7 +93,7 @@ async def test_pgbouncer_zero_prepared_statements_proxy() -> None:
                                 species_type_id=StageGuestFeed.species_type_id,
                                 peanut_points=StageGuestFeed.peanut_points,
                             )
-                            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
+                            .returning(pgd.fn.merge_action(), Guest.email, Guest.peanut_points)
                         )
                     assert tr.rtts == 1
                     assert h.all() == [("INSERT", "acme@dorm.test", 50)]
@@ -164,7 +164,7 @@ async def test_cloud_conformance_smoke(
             species_type_id=StageGuestFeed.species_type_id,
             peanut_points=StageGuestFeed.peanut_points,
         )
-        .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
+        .returning(pgd.fn.merge_action(), Guest.email, Guest.peanut_points)
         .tag("cloud.merge_credits")
     )
     async with (

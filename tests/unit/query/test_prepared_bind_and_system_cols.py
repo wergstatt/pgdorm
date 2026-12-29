@@ -62,7 +62,7 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
 
     pq_agg = pgd.prepare(
         pgd.select(Guest).columns(
-            pgd.count().filter(Guest.email == pgd.param("e", str)).alias("cnt")
+            pgd.fn.count().filter(Guest.email == pgd.param("e", str)).alias("cnt")
         )
     )
     assert pq_agg.bind(e="FILT@HERD.ORG")._compile_bound(search_path=None).params == (
@@ -82,7 +82,7 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
 
     pq_func = pgd.prepare(
         pgd.select(Guest).columns(
-            pgd.coalesce(Guest.email, pgd.param("fallback", Email)).alias("eff"),
+            pgd.fn.coalesce(Guest.email, pgd.param("fallback", Email)).alias("eff"),
             pgd.case((Guest.marketing_opt_in, Guest.email), else_=pgd.param("alt", Email)).alias(
                 "alt_e"
             ),
@@ -163,7 +163,7 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
 
     pq_over_single = pgd.prepare(
         lambda e: pgd.select(Guest).columns(
-            pgd.count().over(partition_by=pgd.case((Guest.email == e, 1), else_=0)).alias("c")
+            pgd.fn.count().over(partition_by=pgd.case((Guest.email == e, 1), else_=0)).alias("c")
         )
     )
     assert pq_over_single.bind("UPPER@X.COM")._compile_bound(search_path=None).params == (
@@ -174,7 +174,7 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
 
     pq_over_seq = pgd.prepare(
         lambda e1, e2: pgd.select(Guest).columns(
-            pgd.count()
+            pgd.fn.count()
             .over(
                 partition_by=[Guest.guest_id, pgd.case((Guest.email == e1, 1), else_=0)],
                 order_by=[Guest.guest_id.asc(), pgd.case((Guest.email == e2, 0), else_=1).asc()],
@@ -193,7 +193,7 @@ def test_prepared_select_propagates_type_decorator_and_jsonb_binders() -> None:
 
     pq_agg_order = pgd.prepare(
         lambda e: pgd.select(Guest).columns(
-            pgd.string_agg(
+            pgd.fn.string_agg(
                 Guest.first_name,
                 ",",
                 order_by=pgd.case((Guest.email == e, 1), else_=0).asc(),

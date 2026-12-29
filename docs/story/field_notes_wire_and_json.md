@@ -85,7 +85,7 @@ async def client_vs_server_json_modes(pool: pgd.Pool) -> None:
 
 The concierge desk needs full-text search across guest reviews (`GuestReview`), relational `featured` filtering, and 1-RTT archival of high-scoring reviews into `GuestReviewArchive` — all without a single line of raw SQL:
 
-- **Full-text search**: `pgd.to_tsvector(...)`, `.ts_match(pgd.websearch_to_tsquery(...))`, and `pgd.ts_rank(...)`.
+- **Full-text search**: `pgd.fn.to_tsvector(...)`, `.ts_match(pgd.fn.websearch_to_tsquery(...))`, and `pgd.fn.ts_rank(...)`.
 - **Relational filtering**: `GuestReview.featured.is_true()`.
 - **1-RTT archival**: `pgd.insert(GuestReviewArchive).from_select(src).returning(...)`.
 
@@ -93,14 +93,14 @@ The concierge desk needs full-text search across guest reviews (`GuestReview`), 
 ```python title="examples/wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="13 35"
 async def concierge_search_and_archival(pool: pgd.Pool) -> None:
     # 1. Full-text search + relational featured filter in 1 RTT.
-    query_ts = pgd.websearch_to_tsquery("mud spa OR peanuts", config="english")
-    body_vec = pgd.to_tsvector(GuestReview.body, config="english")
+    query_ts = pgd.fn.websearch_to_tsquery("mud spa OR peanuts", config="english")
+    body_vec = pgd.fn.to_tsvector(GuestReview.body, config="english")
     async with pool.trace() as tr_search:
         matches = await pool.all(
             pgd.select(GuestReview)
-            .columns(GuestReview.title, pgd.ts_rank(body_vec, query_ts).alias("rank"))
+            .columns(GuestReview.title, pgd.fn.ts_rank(body_vec, query_ts).alias("rank"))
             .where(body_vec.ts_match(query_ts) & GuestReview.featured.is_true())
-            .order_by(pgd.ts_rank(body_vec, query_ts).desc())
+            .order_by(pgd.fn.ts_rank(body_vec, query_ts).desc())
         )
     print(f"search ({tr_search.rtts} RTT): {[title for title, _rank in matches]}")
     # => search (1 RTT): ['VIP Mud Spa Request']

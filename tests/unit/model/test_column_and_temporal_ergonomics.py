@@ -100,7 +100,7 @@ def test_temporal_arithmetic_type_promotion() -> None:
 
 def test_now_serves_as_column_default_and_scalar_expr() -> None:
     assert Payment.paid_at.default_sql == "now()"
-    now_expr = pgd.now()
+    now_expr = pgd.fn.now()
     assert isinstance(now_expr, pgd.Expr)
     assert now_expr._pg_type == "timestamptz"
     q = compile_stmt(pgd.select(Payment).where(Payment.paid_at <= now_expr))
@@ -131,7 +131,7 @@ def test_bare_bool_col_in_boolean_expressions() -> None:
     )
     assert "reinforced_floor AND extra_peanuts OR NOT (marketing_opt_in)" in q_guests.sql
 
-    q_filter = compile_stmt(pgd.select(DoorEvent).columns(pgd.count().filter(DoorEvent.granted)))
+    q_filter = compile_stmt(pgd.select(DoorEvent).columns(pgd.fn.count().filter(DoorEvent.granted)))
     assert "FILTER (WHERE granted)" in q_filter.sql
 
 
@@ -225,7 +225,7 @@ def test_lit_none_emits_untyped_sql_null_literal() -> None:
     assert "NULL" in q_ins.sql
     assert q_ins.param_types == ()
 
-    q_coalesce = pgd.compile(pgd.select(Guest).columns(pgd.coalesce(Guest.phone, pgd.lit(None))))
+    q_coalesce = pgd.compile(pgd.select(Guest).columns(pgd.fn.coalesce(Guest.phone, pgd.lit(None))))
     assert "coalesce(phone, NULL)" in q_coalesce.sql
     assert q_coalesce.param_types == ()
 

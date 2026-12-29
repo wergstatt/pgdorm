@@ -97,11 +97,11 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
             Guest.guest_id,
             Guest.email.alias("em"),
             Guest.phone.alias("n_alias"),
-            pgd.count().alias("cnt"),
-            pgd.coalesce(Guest.phone, "fallback").alias("fb_lit"),
-            pgd.coalesce(Guest.phone, pgd.lit(None)).alias("fb_null"),
-            pgd.coalesce(Guest.phone, p_str).alias("fb_param"),
-            pgd.nullif(Guest.email, "x").alias("ni"),
+            pgd.fn.count().alias("cnt"),
+            pgd.fn.coalesce(Guest.phone, "fallback").alias("fb_lit"),
+            pgd.fn.coalesce(Guest.phone, pgd.lit(None)).alias("fb_null"),
+            pgd.fn.coalesce(Guest.phone, p_str).alias("fb_param"),
+            pgd.fn.nullif(Guest.email, "x").alias("ni"),
             pgd.lit(0).alias("depth"),
             pgd.lit(None).alias("empty"),
             (Guest.peanut_points + 1).alias("pts_next"),
@@ -173,7 +173,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
         "room",
         pgd.select(Dormitory)
         .left_join(Room)
-        .columns(Dormitory.dormitory_id, pgd.nullif(Room.floor, 2).alias("floor")),
+        .columns(Dormitory.dormitory_id, pgd.fn.nullif(Room.floor, 2).alias("floor")),
     )
     nn_shadow = dict(extract_not_null_cols(pgd.select(shadow_room)))
     assert "floor" in nn_shadow["room"]
@@ -198,8 +198,8 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
     c_rollup_expr = pgd.cte(
         "c_rollup_expr",
         pgd.select(Guest)
-        .columns(Guest.guest_id, pgd.count().alias("cnt"))
-        .group_by(pgd.rollup(Guest.guest_id)),
+        .columns(Guest.guest_id, pgd.fn.count().alias("cnt"))
+        .group_by(pgd.fn.rollup(Guest.guest_id)),
     )
     rollup_outer = (
         pgd.select(c_rollup_expr)
@@ -213,7 +213,7 @@ def test_cte_not_null_propagation_all_projection_and_join_shapes() -> None:
 
     c_rollup_cols = pgd.cte(
         "c_rollup_cols",
-        pgd.select(Guest).columns(Guest.guest_id).group_by(pgd.rollup(Guest.guest_id)),
+        pgd.select(Guest).columns(Guest.guest_id).group_by(pgd.fn.rollup(Guest.guest_id)),
     )
     assert "cte:c_rollup_cols" not in dict(extract_not_null_cols(pgd.select(c_rollup_cols)))
 
@@ -454,7 +454,7 @@ def test_sql_coverage_probes_desc_seek_excluded_arith_and_merge_rows() -> None:
         .on((Guest.email, StageGuestFeed.email))
         .when_matched_update(where=StageGuestFeed.pillow == "feather", peanut_points=pgd.lit(10))
         .when_not_matched_by_source_delete(where=Guest.peanut_points < 0)
-        .returning(pgd.coalesce(Guest.phone, "none").alias("p"))
+        .returning(pgd.fn.coalesce(Guest.phone, "none").alias("p"))
     )
     cov_stage = inspect_coverage(m_stage)
     assert cov_stage.probe_sql is not None
@@ -465,7 +465,7 @@ def test_sql_coverage_probes_desc_seek_excluded_arith_and_merge_rows() -> None:
         .using_rows([{"email": "a@savanna.org"}])
         .on(Guest.email)
         .when_matched_delete()
-        .returning(pgd.coalesce(Guest.phone, "none").alias("p"))
+        .returning(pgd.fn.coalesce(Guest.phone, "none").alias("p"))
     )
     assert inspect_coverage(m_del_ret).probe_sql is not None
 
@@ -482,9 +482,9 @@ def test_sql_coverage_probes_desc_seek_excluded_arith_and_merge_rows() -> None:
     assert (
         inspect_coverage(
             pgd.update(Guest)
-            .set(peanut_points=pgd.coalesce(Guest.peanut_points, 0))
+            .set(peanut_points=pgd.fn.coalesce(Guest.peanut_points, 0))
             .where(Guest.guest_id == 1)
-            .returning(Guest.guest_id, pgd.coalesce(Guest.phone, "n/a").alias("ph"))
+            .returning(Guest.guest_id, pgd.fn.coalesce(Guest.phone, "n/a").alias("ph"))
         ).probe_sql
         is not None
     )
@@ -492,7 +492,7 @@ def test_sql_coverage_probes_desc_seek_excluded_arith_and_merge_rows() -> None:
         inspect_coverage(
             pgd.delete(Guest)
             .where(Guest.guest_id == 1)
-            .returning(pgd.coalesce(Guest.phone, "n/a").alias("ph"))
+            .returning(pgd.fn.coalesce(Guest.phone, "n/a").alias("ph"))
         ).probe_sql
         is not None
     )
@@ -549,7 +549,7 @@ def test_sql_coverage_probes_desc_seek_excluded_arith_and_merge_rows() -> None:
         .values(Keycard(keycard_batch_id=1, printed_label="x"))
         .returning(
             Keycard.keycard_id,
-            pgd.coalesce(Keycard.printed_label, "none").alias("code"),
+            pgd.fn.coalesce(Keycard.printed_label, "none").alias("code"),
         )
     )
     assert cov_ins_ret.probe_sql is not None

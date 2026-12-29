@@ -95,7 +95,7 @@ Behind Rocco's PgBouncer (`pool_mode=pgd.enums.PoolMode.TRANSACTION`), session-s
 <!-- dorm:code mig_locks_pgbouncer_recovery#pgbouncer_lease_lock_and_reclaim -->
 ```python title="examples/mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="26 40"
 async def pgbouncer_lease_lock_and_reclaim(pool: pgd.Pool) -> None:
-    (schema_name,) = await pool.one(pgd.select_expr(pgd.current_schema()))
+    (schema_name,) = await pool.one(pgd.select_expr(pgd.fn.current_schema()))
     assert isinstance(schema_name, str)
 
     # Another runner behind PgBouncer holds an active RUNNING lease in _pgdm.migration_record.

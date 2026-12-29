@@ -119,7 +119,7 @@ _PREP_CHARGE = pgd.prepare(
         pgd.insert(CheckoutCharge)
         .values(
             CheckoutCharge(
-                checkout_booking_id=pgd.currval(CheckoutBooking.checkout_booking_id),
+                checkout_booking_id=pgd.fn.currval(CheckoutBooking.checkout_booking_id),
                 description=desc,
                 quantity=qty,
                 unit_price=price,
@@ -145,7 +145,7 @@ _MERGE_FEED_STMT = (
     .when_matched_update(by_name=True)
     .when_not_matched_insert(by_name=True)
     .returning(
-        pgd.merge_action(),
+        pgd.fn.merge_action(),
         RateFeed.sku,
         pgd.old(RateFeed.rate),
         pgd.new(RateFeed.rate),
@@ -218,7 +218,7 @@ class PgdormAdapter(PgdormNativeMixin, PgdormWorkflowMixin, PgdormStayMixin, Orm
             h_booking = pipe.add(
                 pgd.insert(CheckoutBooking).values(booking, by_name=True).returning(CheckoutBooking)
             )
-            bid_val = pgd.currval(CheckoutBooking.checkout_booking_id)
+            bid_val = pgd.fn.currval(CheckoutBooking.checkout_booking_id)
             charge_handles = [
                 pipe.add(
                     pgd.insert(CheckoutCharge)

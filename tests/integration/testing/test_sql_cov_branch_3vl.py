@@ -149,8 +149,8 @@ async def test_3vl_rollup_cube_grouping_sets_nullify_not_null_columns(dorm_db: T
     await _run_cov(
         dorm_db,
         pgd.select(Guest)
-        .columns(Guest.species_type_id, pgd.count())
-        .group_by(pgd.rollup(Guest.species_type_id))
+        .columns(Guest.species_type_id, pgd.fn.count())
+        .group_by(pgd.fn.rollup(Guest.species_type_id))
         .having(Guest.species_type_id == Species.SAVANNA),
         count=1,
         hits=expected_hp,
@@ -158,16 +158,16 @@ async def test_3vl_rollup_cube_grouping_sets_nullify_not_null_columns(dorm_db: T
     await _run_cov(
         dorm_db,
         pgd.select(Guest)
-        .columns(Guest.species_type_id, Guest.loyalty_tier_type_id, pgd.count())
-        .group_by(pgd.cube(Guest.species_type_id, Guest.loyalty_tier_type_id))
+        .columns(Guest.species_type_id, Guest.loyalty_tier_type_id, pgd.fn.count())
+        .group_by(pgd.fn.cube(Guest.species_type_id, Guest.loyalty_tier_type_id))
         .having(Guest.loyalty_tier_type_id == LoyaltyTier.CALF),
         hits=expected_hp,
     )
     await _run_cov(
         dorm_db,
         pgd.select(Guest)
-        .columns(Guest.species_type_id, pgd.count())
-        .group_by(pgd.grouping_sets((Guest.species_type_id,), ()))
+        .columns(Guest.species_type_id, pgd.fn.count())
+        .group_by(pgd.fn.grouping_sets((Guest.species_type_id,), ()))
         .having(Guest.species_type_id == Species.SAVANNA),
         hits=expected_hp,
     )
@@ -188,9 +188,9 @@ async def test_3vl_grouping_sets_always_present_not_null_col_no_impossible_unkno
     q = await _run_cov(
         dorm_db,
         pgd.select(Guest)
-        .columns(Guest.species_type_id, Guest.loyalty_tier_type_id, pgd.count())
+        .columns(Guest.species_type_id, Guest.loyalty_tier_type_id, pgd.fn.count())
         .group_by(
-            pgd.grouping_sets(
+            pgd.fn.grouping_sets(
                 (Guest.species_type_id,), (Guest.species_type_id, Guest.loyalty_tier_type_id)
             )
         )
@@ -255,7 +255,7 @@ async def test_3vl_range_lower_upper_and_null_returning_builtins(dorm_db: TestDB
     await _run_cov(
         dorm_db,
         pgd.select(Booking).columns(
-            pgd.coalesce(
+            pgd.fn.coalesce(
                 pgd.func("lower", Booking.stay, returns=date),
                 pgd.func("upper", Booking.stay, returns=date),
             )

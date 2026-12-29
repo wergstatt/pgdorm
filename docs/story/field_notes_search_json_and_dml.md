@@ -17,28 +17,28 @@
 
 ## 1. Full-Text Search (`to_tsvector`, `websearch_to_tsquery`, `ts_rank_cd`)
 
-Build `tsvector` expressions with `pgd.to_tsvector(...)`, parse user queries with `pgd.websearch_to_tsquery`, `pgd.plainto_tsquery`, or `pgd.phraseto_tsquery`, match with `.ts_match(...)` (`@@`), and score with `pgd.ts_rank` or cover-density `pgd.ts_rank_cd`:
+Build `tsvector` expressions with `pgd.fn.to_tsvector(...)`, parse user queries with `pgd.fn.websearch_to_tsquery`, `pgd.fn.plainto_tsquery`, or `pgd.fn.phraseto_tsquery`, match with `.ts_match(...)` (`@@`), and score with `pgd.fn.ts_rank` or cover-density `pgd.fn.ts_rank_cd`:
 
 <!-- dorm:code fts_jsonpath_and_dml#full_text_search -->
 ```python title="examples/fts_jsonpath_and_dml.py · full_text_search" hl_lines="22"
 async def full_text_search(pool: pgd.Pool) -> None:
     # Rank guest reviews using English tsvector, websearch/plain/phrase/raw tsquery, and ts_rank_cd.
-    vec: pgd.Expr[pgd.types.TsVector] = pgd.to_tsvector(GuestReview.body, config="english")
-    q_web = pgd.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
-    q_plain = pgd.plainto_tsquery("mud bath", config="english")
-    q_phrase = pgd.phraseto_tsquery("warm mud spa", config="english")
-    q_ts = pgd.to_tsquery("mud & spa", config="english")
+    vec: pgd.Expr[pgd.types.TsVector] = pgd.fn.to_tsvector(GuestReview.body, config="english")
+    q_web = pgd.fn.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
+    q_plain = pgd.fn.plainto_tsquery("mud bath", config="english")
+    q_phrase = pgd.fn.phraseto_tsquery("warm mud spa", config="english")
+    q_ts = pgd.fn.to_tsquery("mud & spa", config="english")
 
     async with pool.trace() as tr:
         ranked = await pool.all(
             pgd.select(GuestReview)
             .columns(
                 GuestReview.title,
-                pgd.ts_rank(vec, q_web).alias("rank"),
-                pgd.ts_rank_cd(vec, q_phrase).alias("cd_rank"),
+                pgd.fn.ts_rank(vec, q_web).alias("rank"),
+                pgd.fn.ts_rank_cd(vec, q_phrase).alias("cd_rank"),
             )
             .where(pgd.or_(vec.ts_match(q_web), vec.ts_match(q_plain), vec.ts_match(q_ts)))
-            .order_by(pgd.ts_rank(vec, q_web).desc(), GuestReview.guest_review_id.asc())
+            .order_by(pgd.fn.ts_rank(vec, q_web).desc(), GuestReview.guest_review_id.asc())
         )
     assert tr.rtts == 1
     print(f"fts ({tr.rtts} RTT): {[title for title, _r, _cd in ranked]}")
@@ -76,7 +76,7 @@ async def relational_review_tags(pool: pgd.Pool) -> None:
 ## 3. Correlated `LATERAL`, Window CTEs, and `.pipe()`
 
 - `pgd.lateral(..., alias=...)` + `Select.join_lateral(..., kind=pgd.enums.LateralJoinKind.LEFT)` expresses correlated top-K subqueries with typed subscript column references (`top_note[GuestReview.title]`, `top_note[GuestReview.score]`).
-- Wrapping `pgd.row_number().over(...)` in `pgd.cte(...)` and filtering `ranked[rn] == 1` picks the top review per guest cleanly in 1 RTT.
+- Wrapping `pgd.fn.row_number().over(...)` in `pgd.cte(...)` and filtering `ranked[rn] == 1` picks the top review per guest cleanly in 1 RTT.
 - `Select.pipe(fn)` composes reusable query filters without subclassing.
 
 <!-- dorm:code fts_jsonpath_and_dml#lateral_cte_and_pipe -->
@@ -113,7 +113,7 @@ async def lateral_cte_and_pipe(pool: pgd.Pool) -> None:
 
     # Pick the single highest-scoring review per guest with a CTE over row_number().
     rn = (
-        pgd.row_number()
+        pgd.fn.row_number()
         .over(partition_by=GuestReview.guest_id, order_by=GuestReview.score.desc())
         .alias("rn")
     )
@@ -141,7 +141,7 @@ async def lateral_cte_and_pipe(pool: pgd.Pool) -> None:
 
 ## 4. Ordered & Percentile Aggregates (`string_agg`, `percentile_cont`)
 
-Pass `order_by=[...]` to `pgd.string_agg(...)` for deterministic concatenation, and use `pgd.percentile_cont(0.95, order_by=...)` for PostgreSQL `WITHIN GROUP (ORDER BY ...)` percentiles:
+Pass `order_by=[...]` to `pgd.fn.string_agg(...)` for deterministic concatenation, and use `pgd.fn.percentile_cont(0.95, order_by=...)` for PostgreSQL `WITHIN GROUP (ORDER BY ...)` percentiles:
 
 <!-- dorm:code fts_jsonpath_and_dml#ordered_and_percentile_aggregates -->
 ```python title="examples/fts_jsonpath_and_dml.py · ordered_and_percentile_aggregates" hl_lines="25"
@@ -150,17 +150,17 @@ async def ordered_and_percentile_aggregates(pool: pgd.Pool) -> None:
     async with pool.trace() as tr:
         row = await pool.one(
             pgd.select(GuestReview).columns(
-                pgd.string_agg(
+                pgd.fn.string_agg(
                     GuestReview.title,
                     " | ",
                     order_by=[GuestReview.score.desc()],
                 ).alias("titles"),
-                pgd.percentile_cont(0.95, order_by=GuestReview.score.asc()).alias("p95"),
-                pgd.array_agg(GuestReview.title, order_by=[GuestReview.score.desc()]).alias(
+                pgd.fn.percentile_cont(0.95, order_by=GuestReview.score.asc()).alias("p95"),
+                pgd.fn.array_agg(GuestReview.title, order_by=[GuestReview.score.desc()]).alias(
                     "titles_arr"
                 ),
-                pgd.jsonb_agg(
-                    pgd.to_jsonb(GuestReview.title), order_by=[GuestReview.score.desc()]
+                pgd.fn.jsonb_agg(
+                    pgd.fn.to_jsonb(GuestReview.title), order_by=[GuestReview.score.desc()]
                 ).alias("titles_json"),
             )
         )

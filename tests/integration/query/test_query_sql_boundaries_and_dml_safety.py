@@ -116,7 +116,7 @@ async def test_writable_cte_returning_tsvector_executes_dml_once(dorm_db: TestDB
 
     cold_pool = await pgd.Pool.connect(dorm_db.dsn, max_size=1)
     try:
-        name_vec = pgd.to_tsvector(Guest.first_name).alias("name_vec")
+        name_vec = pgd.fn.to_tsvector(Guest.first_name).alias("name_vec")
         bump = pgd.cte(
             "bump",
             pgd.update(Guest)
@@ -200,7 +200,7 @@ async def test_merge_using_rows_with_array_column_preserves_row_cardinality_and_
             max_guests=pgd.lit(1),
             amenities=pgd.lit(["extra"], pg_type="text[]"),
         )
-        .returning(pgd.merge_action(), Room.number, Room.floor)
+        .returning(pgd.fn.merge_action(), Room.number, Room.floor)
     )
     after_count = len(await dorm_db.all(pgd.select(Room)))
 

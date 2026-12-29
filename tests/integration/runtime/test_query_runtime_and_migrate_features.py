@@ -79,9 +79,9 @@ async def test_named_args_array_subscripts_ctid_agg_default_and_tx_ergonomics(
         agg_names, agg_joined, agg_json = await pool.one(
             pgd.select(Guest)
             .columns(
-                pgd.array_agg(Guest.first_name, default=[]),
-                pgd.string_agg(Guest.first_name, ",", default="none"),
-                pgd.jsonb_agg(Guest.first_name, default=[]),
+                pgd.fn.array_agg(Guest.first_name, default=[]),
+                pgd.fn.string_agg(Guest.first_name, ",", default="none"),
+                pgd.fn.jsonb_agg(Guest.first_name, default=[]),
             )
             .where(Guest.email == "nobody@dorm.example")
         )

@@ -136,8 +136,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
             .group_by(WaterPump.name)
             .columns(
                 WaterPump.name,
-                pgd.count().alias("junctions"),
-                pgd.max(SpState.min_cost).alias("furthest_m"),
+                pgd.fn.count().alias("junctions"),
+                pgd.fn.max(SpState.min_cost).alias("furthest_m"),
             )
             .order_by(WaterPump.name.asc())
         )

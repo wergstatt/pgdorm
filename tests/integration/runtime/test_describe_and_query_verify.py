@@ -62,7 +62,7 @@ async def test_pool_describe_and_verify_prepared_zero_execution(
         assert by_name["next_pts"].table_oid == 0
 
         # 1b. Describe 0-param queries (with & without columns) and empty batches
-        const_desc = await pool.describe(pgd.select_expr(pgd.now()))
+        const_desc = await pool.describe(pgd.select_expr(pgd.fn.now()))
         assert const_desc.params == ()
         assert len(const_desc.columns) == 1
         noparam_del = await pool.describe(pgd.delete(Guest).where(Guest.pillow.is_null()))
@@ -84,7 +84,7 @@ async def test_pool_describe_and_verify_prepared_zero_execution(
         ins_desc = await pool.describe(ins)
         assert [c.name for c in ins_desc.columns] == ["guest_id", "email"]
         count_after_ins_desc = await pool.scalar(
-            pgd.select(Guest).columns(pgd.count()).allow_seq_scan(reason="test count")
+            pgd.select(Guest).columns(pgd.fn.count()).allow_seq_scan(reason="test count")
         )
         assert count_after_ins_desc == 0
 
@@ -93,7 +93,7 @@ async def test_pool_describe_and_verify_prepared_zero_execution(
         del_desc = await pool.describe(del_stmt)
         assert del_desc.columns == ()
         count_after_del_desc = await pool.scalar(
-            pgd.select(Guest).columns(pgd.count()).allow_seq_scan(reason="test count")
+            pgd.select(Guest).columns(pgd.fn.count()).allow_seq_scan(reason="test count")
         )
         assert count_after_del_desc == 1
 

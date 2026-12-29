@@ -142,16 +142,16 @@ async def archive_disputed_reviews(pool: pgd.Pool, dorm: Dormitory, booking: Boo
     async with pool.trace() as tr, pool.pipeline() as pipe:
         h_bookings = pipe.add(
             pgd.select(Booking)
-            .columns(pgd.count())
+            .columns(pgd.fn.count())
             .where(Booking.dormitory_id == dorm.dormitory_id)
         )
         h_rev = pipe.add(
             pgd.select(Payment)
             .join(Booking, require_using=True)
-            .columns(pgd.sum(Payment.amount))
+            .columns(pgd.fn.sum(Payment.amount))
             .where(Booking.dormitory_id == dorm.dormitory_id)
         )
-        h_live = pipe.add(pgd.select(GuestReview).columns(pgd.count()))
+        h_live = pipe.add(pgd.select(GuestReview).columns(pgd.fn.count()))
     (booking_count,) = h_bookings.one()
     (total_revenue,) = h_rev.one()
     (live_reviews,) = h_live.one()

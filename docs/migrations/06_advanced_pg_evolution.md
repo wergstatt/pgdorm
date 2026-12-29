@@ -95,7 +95,7 @@ async def deferrable_fk_and_rls_migrations(pool: pgd.Pool) -> None:
     await pool.execute(
         pgd.insert(Region).values(Region(code="PT", name="Portugal", parent_region_id=eu_id))
     )
-    count = await pool.one(pgd.select(Region).columns(pgd.count()))
+    count = await pool.one(pgd.select(Region).columns(pgd.fn.count()))
     print(f"self-FK regions committed: {count[0]}")
     # => self-FK regions committed: 2
 

@@ -556,8 +556,8 @@ async def compute_voronoi_shortest_paths(pool: pgd.Pool) -> None:
             .group_by(WaterPump.name)
             .columns(
                 WaterPump.name,
-                pgd.count().alias("junctions"),
-                pgd.max(SpState.min_cost).alias("furthest_m"),
+                pgd.fn.count().alias("junctions"),
+                pgd.fn.max(SpState.min_cost).alias("furthest_m"),
             )
             .order_by(WaterPump.name.asc())
         )
@@ -625,7 +625,7 @@ async def _solve_barrier_cut_sv(
                 ),
             )
         raw_cte = pgd.cte("raw_edges", edge_union)
-        seq = pgd.row_number().over(
+        seq = pgd.fn.row_number().over(
             order_by=[
                 raw_cte[src_col].asc(),
                 raw_cte[dst_col].asc(),
@@ -668,15 +668,15 @@ async def _solve_barrier_cut_sv(
                 .join(pu, on=pu.node_id == SvPairEdge.src_id)
                 .join(pv, on=pv.node_id == SvPairEdge.dst_id)
                 .where(pu.parent_id != pv.parent_id)
-                .group_by(pgd.greatest(pu.parent_id, pv.parent_id))
+                .group_by(pgd.fn.greatest(pu.parent_id, pv.parent_id))
                 .columns(
-                    pgd.greatest(pu.parent_id, pv.parent_id),
-                    pgd.min(pgd.least(pu.parent_id, pv.parent_id)),
+                    pgd.fn.greatest(pu.parent_id, pv.parent_id),
+                    pgd.fn.min(pgd.fn.least(pu.parent_id, pv.parent_id)),
                 )
             ),
             pgd.update(parent)
             .from_(SvHook)
-            .set(parent_id=pgd.least(parent.parent_id, SvHook.new_parent_id))
+            .set(parent_id=pgd.fn.least(parent.parent_id, SvHook.new_parent_id))
             .where(
                 (parent.node_id == SvHook.target_id) & (SvHook.new_parent_id < parent.parent_id)
             ),
@@ -705,13 +705,13 @@ async def _solve_barrier_cut_sv(
     pv = SvParent.alias("pv")
     bu = SvBarrier.alias("bu")
     bv = SvBarrier.alias("bv")
-    comp_id = pgd.coalesce(pu.parent_id, pv.parent_id).alias("comp_id")
-    touch_barrier = pgd.coalesce(bu.node_id, bv.node_id)
+    comp_id = pgd.fn.coalesce(pu.parent_id, pv.parent_id).alias("comp_id")
+    touch_barrier = pgd.fn.coalesce(bu.node_id, bv.node_id)
     async with tx.pipeline() as pipe:
         h_nodes = pipe.add(
             pgd.select(SvParent)
             .group_by(SvParent.parent_id)
-            .columns(SvParent.parent_id, pgd.count())
+            .columns(SvParent.parent_id, pgd.fn.count())
         )
         h_edges = pipe.add(
             pgd.select(SvRawEdge)
@@ -723,10 +723,10 @@ async def _solve_barrier_cut_sv(
             .group_by(comp_id)
             .columns(
                 comp_id,
-                pgd.count().filter(pu.parent_id.is_not_null() & pv.parent_id.is_not_null()),
-                pgd.count(touch_barrier),
-                pgd.count(touch_barrier, distinct=True),
-                pgd.coalesce(pgd.sum(SvRawEdge.served_rooms), pgd.lit(0)),
+                pgd.fn.count().filter(pu.parent_id.is_not_null() & pv.parent_id.is_not_null()),
+                pgd.fn.count(touch_barrier),
+                pgd.fn.count(touch_barrier, distinct=True),
+                pgd.fn.coalesce(pgd.fn.sum(SvRawEdge.served_rooms), pgd.lit(0)),
             )
         )
     node_counts = dict(h_nodes.all())

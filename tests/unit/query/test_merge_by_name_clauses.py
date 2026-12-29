@@ -116,7 +116,7 @@ def test_merge_not_matched_by_source_and_conditional_clauses() -> None:
         )
         .when_not_matched_by_source_do_nothing()
         .when_not_matched_by_source_do_nothing(where=Guest.peanut_points < 0)
-        .returning(pgd.merge_action(), Guest.email)
+        .returning(pgd.fn.merge_action(), Guest.email)
     ).sql
     assert "WHEN MATCHED AND s.peanut_points > $1 THEN" in sql_all
     assert "WHEN MATCHED AND s.peanut_points < $2 THEN\n  DELETE" in sql_all

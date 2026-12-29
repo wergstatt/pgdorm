@@ -109,7 +109,7 @@ async def insert_single_subtype_1rtt(pool: pgd.Pool, dorm: Dormitory) -> Concier
         h_detail = pipe.add(
             pgd.insert(IncidentDetail)
             .values(
-                concierge_entry_id=pgd.currval(ConciergeEntry.concierge_entry_id),
+                concierge_entry_id=pgd.fn.currval(ConciergeEntry.concierge_entry_id),
                 severity=2,
                 notes="Maintenance notified before morning rush",
             )
@@ -256,7 +256,7 @@ async def verify_db_enforced_exclusivity(
             ConciergeEntry.concierge_entry_id == incident_entry.concierge_entry_id
         )
     )
-    remaining = await pool.scalar(pgd.select(IncidentDetail).columns(pgd.count()))
+    remaining = await pool.scalar(pgd.select(IncidentDetail).columns(pgd.fn.count()))
     print(f"after parent delete (ON DELETE CASCADE): remaining incidents={remaining}")
     # => after parent delete (ON DELETE CASCADE): remaining incidents=0
 

@@ -199,7 +199,7 @@ async def test_expr_oracle_property_suite(dorm_db: TestDB, case: QueryCase) -> N
     exists_expr = ~pgd.exists(sub) if case.negate_exists else pgd.exists(sub)
     state_expr = Guest.species_type_id.in_any(list(case.states))
     birth_ts = pgd.cast(Guest.birth_date, "timestamptz", returns=datetime)
-    time_expr = birth_ts <= pgd.now() if case.only_past else birth_ts > pgd.now()
+    time_expr = birth_ts <= pgd.fn.now() if case.only_past else birth_ts > pgd.fn.now()
     score_col = pgd.func("nullif", Guest.peanut_points, -1, returns=int)
     score_expr = score_col >= case.min_score
     pred = (
@@ -227,8 +227,8 @@ async def test_expr_oracle_property_suite(dorm_db: TestDB, case: QueryCase) -> N
 
     # 2. GROUP BY literal-bearing expr + window ORDER BY over aggregate
     label = Guest.first_name.concat(":").concat(Guest.last_name).alias("lbl")
-    total = pgd.sum(score_col).alias("total")
-    rk = pgd.rank().over(order_by=[total.desc(nulls_first=True)]).alias("rk")
+    total = pgd.fn.sum(score_col).alias("total")
+    rk = pgd.fn.rank().over(order_by=[total.desc(nulls_first=True)]).alias("rk")
     grouped = await dorm_db.all(
         pgd.select(Guest)
         .columns(label, total, rk)

@@ -24,7 +24,7 @@ async def test_correlated_exists_filters_unaliased_outer_rows_with_now(dorm_db: 
     rows = await dorm_db.all(
         pgd.select(SecurityShift).where(
             pgd.exists(pgd.select(Region).where(Region.code == SecurityShift.shift_code))
-            & (SecurityShift.closed_at <= pgd.now())
+            & (SecurityShift.closed_at <= pgd.fn.now())
         )
     )
     assert_matches(rows, [{"shift_code": "ACT1"}])
@@ -41,8 +41,8 @@ async def test_group_by_expression_and_window_order_by_aggregate_nulls_first(
         ],
     )
     member_name = Guest.first_name.concat(" ").concat(Guest.last_name).alias("member")
-    total_points = pgd.sum(Guest.peanut_points).alias("total")
-    rk = pgd.rank().over(order_by=[total_points.desc(nulls_first=True)]).alias("rk")
+    total_points = pgd.fn.sum(Guest.peanut_points).alias("total")
+    rk = pgd.fn.rank().over(order_by=[total_points.desc(nulls_first=True)]).alias("rk")
     grouped = await dorm_db.all(
         pgd.select(Guest)
         .columns(member_name, total_points, rk)

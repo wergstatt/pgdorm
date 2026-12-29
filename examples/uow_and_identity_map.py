@@ -114,7 +114,7 @@ async def checkin_and_charges_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id:
         h_charges = [
             pipe.add(
                 pgd.insert(Charge)
-                .values(item, by_name=True, booking_id=pgd.currval(Booking.booking_id))
+                .values(item, by_name=True, booking_id=pgd.fn.currval(Booking.booking_id))
                 .returning(Charge)
             )
             for item in opening

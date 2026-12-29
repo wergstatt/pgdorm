@@ -276,7 +276,9 @@ async def test_json_mode_parity_and_query_algebra_oracle(
     assert rows_combined == rows_chained
 
     # 2. Count, exists, and scalars (non-null + nullable) algebraic identities
-    total_cnt = await dorm_db.scalar(pgd.select(Guest).columns(pgd.count()).where(pred_a & pred_b))
+    total_cnt = await dorm_db.scalar(
+        pgd.select(Guest).columns(pgd.fn.count()).where(pred_a & pred_b)
+    )
     assert total_cnt == len(rows_combined)
     assert await dorm_db.exists(q_combined) is (len(rows_combined) > 0)
     assert await dorm_db.scalars(q_combined.columns(Guest.email)) == [

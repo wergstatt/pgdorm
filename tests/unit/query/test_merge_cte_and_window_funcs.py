@@ -52,7 +52,7 @@ def test_merge_on_never_and_cte_source_compilation() -> None:
         Guest.guest_id,
         inp[GuestReview.title],
         inp[GuestReview.body].alias("review_body"),
-        pgd.merge_action(),
+        pgd.fn.merge_action(),
     )
     compiled = pgd.compile(merge_stmt)
     assert "WITH input AS (" in compiled.sql
@@ -125,7 +125,7 @@ def test_merge_cte_on_keys_by_name_and_validations() -> None:
             Guest.guest_id,
             pgd.old(Guest.first_name),
             pgd.new(Guest.last_name),
-            pgd.merge_action(),
+            pgd.fn.merge_action(),
             (Guest.peanut_points + 1).alias("next_pts"),
         )
     )
@@ -144,7 +144,7 @@ def test_merge_cte_on_keys_by_name_and_validations() -> None:
             src_cte[StageGuestFeed.email],
             pgd.old(Guest.first_name),
             pgd.new(Guest.last_name),
-            pgd.merge_action(),
+            pgd.fn.merge_action(),
             (Guest.peanut_points + 1).alias("next_pts"),
         ),
     )
@@ -181,7 +181,7 @@ def test_merge_cte_on_keys_by_name_and_validations() -> None:
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_not_matched_insert(by_name=True)
-        .returning(Guest.guest_id, StageGuestFeed.email, pgd.merge_action())
+        .returning(Guest.guest_id, StageGuestFeed.email, pgd.fn.merge_action())
         .into(_MergeAuditRow)
     )
     ret_tbl_sql = pgd.compile(ret_tbl).sql
@@ -306,8 +306,8 @@ def test_insert_many_in_writable_cte() -> None:
 def test_percent_rank_cume_dist_and_create_partition_if_not_exists() -> None:
     q = pgd.select(GuestReview).columns(
         GuestReview.title,
-        pgd.percent_rank().over(order_by=[GuestReview.score.asc()]).alias("pct_rank"),
-        pgd.cume_dist().over(order_by=[GuestReview.score.asc()]).alias("cum_dist"),
+        pgd.fn.percent_rank().over(order_by=[GuestReview.score.asc()]).alias("pct_rank"),
+        pgd.fn.cume_dist().over(order_by=[GuestReview.score.asc()]).alias("cum_dist"),
     )
     compiled = pgd.compile(q)
     assert "percent_rank() OVER (ORDER BY score ASC) AS pct_rank" in compiled.sql

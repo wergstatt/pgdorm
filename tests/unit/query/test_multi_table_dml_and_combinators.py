@@ -287,31 +287,34 @@ def test_pipe_combinators_funcs_grouping_and_operators() -> None:
     q_funcs = (
         pgd.select(GuestReview)
         .columns(
-            pgd.coalesce(GuestReview.title, "unknown"),
-            pgd.coalesce(GuestReview.title.cast("text", returns=str), "fallback"),
-            pgd.nullif(GuestReview.title, "empty"),
-            pgd.greatest(GuestReview.guest_id, 0),
-            pgd.greatest(0, GuestReview.guest_id),
-            pgd.least(GuestReview.guest_id, 100),
-            pgd.array_agg(
+            pgd.fn.coalesce(GuestReview.title, "unknown"),
+            pgd.fn.coalesce(GuestReview.title.cast("text", returns=str), "fallback"),
+            pgd.fn.nullif(GuestReview.title, "empty"),
+            pgd.fn.greatest(GuestReview.guest_id, 0),
+            pgd.fn.greatest(0, GuestReview.guest_id),
+            pgd.fn.least(GuestReview.guest_id, 100),
+            pgd.fn.array_agg(
                 GuestReview.guest_review_id,
                 distinct=True,
                 order_by=[GuestReview.guest_id.desc()],
                 filter=GuestReview.guest_id > 0,
             ),
-            pgd.string_agg(GuestReview.title, ",", order_by=[GuestReview.guest_review_id.asc()]),
-            pgd.jsonb_agg(pgd.to_jsonb(GuestReview), order_by=[GuestReview.guest_review_id.asc()]),
-            pgd.bool_and(GuestReview.guest_id > 0),
-            pgd.bool_or(GuestReview.guest_id > 10),
-            pgd.percentile_cont(0.5, order_by=GuestReview.guest_id),
-            pgd.percentile_disc(0.9, order_by=[GuestReview.guest_id.desc()]),
+            pgd.fn.string_agg(GuestReview.title, ",", order_by=[GuestReview.guest_review_id.asc()]),
+            pgd.fn.jsonb_agg(
+                pgd.fn.to_jsonb(GuestReview), order_by=[GuestReview.guest_review_id.asc()]
+            ),
+            pgd.fn.bool_and(GuestReview.guest_id > 0),
+            pgd.fn.bool_or(GuestReview.guest_id > 10),
+            pgd.fn.percentile_cont(0.5, order_by=GuestReview.guest_id),
+            pgd.fn.percentile_disc(0.9, order_by=[GuestReview.guest_id.desc()]),
             pgd.func(
                 "string_agg", GuestReview.title, "|", order_by=[GuestReview.guest_review_id.asc()]
             ),
             pgd.func("percentile_cont", 0.5).within_group(GuestReview.guest_id),
         )
         .group_by(
-            pgd.cube(GuestReview.body, GuestReview.title), pgd.grouping_sets([GuestReview.body], ())
+            pgd.fn.cube(GuestReview.body, GuestReview.title),
+            pgd.fn.grouping_sets([GuestReview.body], ()),
         )
     )
     fsql = pgd.compile(q_funcs).sql
@@ -350,13 +353,13 @@ def test_pipe_combinators_funcs_grouping_and_operators() -> None:
         assert op in osql
 
     with pytest.raises(pgd.errors.QueryBuildError, match="at least two"):
-        pgd.coalesce(GuestReview.title)
+        pgd.fn.coalesce(GuestReview.title)
     with pytest.raises(pgd.errors.QueryBuildError, match="at least two"):
-        pgd.greatest(GuestReview.guest_id)
+        pgd.fn.greatest(GuestReview.guest_id)
     with pytest.raises(pgd.errors.QueryBuildError, match="at least two"):
-        pgd.least(GuestReview.guest_id)
+        pgd.fn.least(GuestReview.guest_id)
     with pytest.raises(pgd.errors.QueryBuildError, match="at least one grouping set"):
-        pgd.grouping_sets()
+        pgd.fn.grouping_sets()
     with pytest.raises(TypeError, match="within_group"):
         pgd.lit(1).within_group(GuestReview.guest_id)
     with pytest.raises(ValueError, match="within_group"):

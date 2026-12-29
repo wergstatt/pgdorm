@@ -51,8 +51,8 @@ def test_group_by_reuses_select_param_slots() -> None:
 
 
 def test_window_order_by_expr_and_nulls_first() -> None:
-    total = pgd.sum(Guest.peanut_points).alias("total")
-    rk = pgd.rank().over(order_by=[total.desc(nulls_first=True)]).alias("rk")
+    total = pgd.fn.sum(Guest.peanut_points).alias("total")
+    rk = pgd.fn.rank().over(order_by=[total.desc(nulls_first=True)]).alias("rk")
     q = compile_stmt(
         pgd.select(Guest)
         .columns(Guest.guest_id, total, rk)
@@ -130,12 +130,12 @@ def test_variadic_where_apply_if_when_and_aggregate_filters() -> None:
 
     agg_sql = pgd.compile(
         pgd.select(Guest).columns(
-            pgd.count(filter=Guest.marketing_opt_in.is_true()),
-            pgd.count(Guest.country, distinct=True, filter=Guest.peanut_points > 0),
-            pgd.sum(Guest.peanut_points, filter=Guest.marketing_opt_in.is_true()),
-            pgd.avg(Guest.peanut_points, filter=Guest.peanut_points > 0),
-            pgd.min(Guest.peanut_points, filter=Guest.peanut_points > 0),
-            pgd.max(Guest.peanut_points, filter=Guest.peanut_points > 0),
+            pgd.fn.count(filter=Guest.marketing_opt_in.is_true()),
+            pgd.fn.count(Guest.country, distinct=True, filter=Guest.peanut_points > 0),
+            pgd.fn.sum(Guest.peanut_points, filter=Guest.marketing_opt_in.is_true()),
+            pgd.fn.avg(Guest.peanut_points, filter=Guest.peanut_points > 0),
+            pgd.fn.min(Guest.peanut_points, filter=Guest.peanut_points > 0),
+            pgd.fn.max(Guest.peanut_points, filter=Guest.peanut_points > 0),
         )
     ).sql
     assert "count(*) FILTER (WHERE marketing_opt_in IS TRUE)" in agg_sql
@@ -387,8 +387,8 @@ def test_aliased_default_filter_nested_with_recursive_cycle_and_include_offset()
     day_bucket = pgd.func("date_trunc", "day", Booking.created_at)
     q_rollup_cached = pgd.compile(
         pgd.select(Booking)
-        .columns(day_bucket.alias("day"), pgd.count().alias("cnt"))
-        .group_by(pgd.rollup(day_bucket))
+        .columns(day_bucket.alias("day"), pgd.fn.count().alias("cnt"))
+        .group_by(pgd.fn.rollup(day_bucket))
     )
     assert q_rollup_cached.params == ("day",)
     assert "ROLLUP (date_trunc($1, created_at))" in q_rollup_cached.sql

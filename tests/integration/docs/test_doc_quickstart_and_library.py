@@ -365,7 +365,7 @@ def register_typed_guest_routes(app: FastAPI) -> None:
             )
             h_reviews = pipe.scalar(
                 pgd.select(DormGuestReview)
-                .columns(pgd.count())
+                .columns(pgd.fn.count())
                 .where(DormGuestReview.guest_id == guest_id)
             )
         return GuestDashboardOut(guest=h_guest.one(), review_count=int(h_reviews.scalar() or 0))
@@ -533,7 +533,7 @@ async def test_home_sql_branch_coverage_showcase(
     query = (
         pgd.select(Guest)
         .left_join(GuestReview)
-        .columns(Guest.email, tier, pgd.coalesce(GuestReview.title, pgd.lit("none")))
+        .columns(Guest.email, tier, pgd.fn.coalesce(GuestReview.title, pgd.lit("none")))
         .where(Guest.peanut_points >= 10)
     )
 

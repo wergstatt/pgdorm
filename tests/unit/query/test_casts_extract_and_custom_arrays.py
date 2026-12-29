@@ -69,22 +69,26 @@ def test_custom_type_array_paths_and_cast() -> None:
 
 def test_extract_and_common_sql_cast_spellings() -> None:
     q_col = pgd.compile(
-        pgd.select(Dormitory).columns(pgd.extract(pgd.enums.ExtractField.YEAR, Dormitory.opened_on))
+        pgd.select(Dormitory).columns(
+            pgd.fn.extract(pgd.enums.ExtractField.YEAR, Dormitory.opened_on)
+        )
     )
     assert q_col.sql == "SELECT extract(YEAR FROM opened_on)\nFROM core.dormitory"
 
     q_expr = pgd.compile(
         pgd.select(Dormitory).columns(
-            pgd.extract(pgd.enums.ExtractField.MONTH, Dormitory.opened_on + 1)
+            pgd.fn.extract(pgd.enums.ExtractField.MONTH, Dormitory.opened_on + 1)
         )
     )
     assert q_expr.sql == "SELECT extract(MONTH FROM opened_on + $1)\nFROM core.dormitory"
 
-    q_lit = pgd.compile(pgd.select_expr(pgd.extract(pgd.enums.ExtractField.DAY, date(2026, 4, 15))))
+    q_lit = pgd.compile(
+        pgd.select_expr(pgd.fn.extract(pgd.enums.ExtractField.DAY, date(2026, 4, 15)))
+    )
     assert q_lit.sql == "SELECT extract(DAY FROM $1)"
 
     with pytest.raises(TypeError, match="ExtractField"):
-        pgd.extract("not_a_field", Dormitory.opened_on)  # ty: ignore[invalid-argument-type]
+        pgd.fn.extract("not_a_field", Dormitory.opened_on)  # ty: ignore[invalid-argument-type]
 
     for spelling, expected_sql in (
         ("integer", "INTEGER"),
@@ -147,7 +151,7 @@ def test_compile_time_result_formats_and_numrange_tsrange_resolution() -> None:
         .using_rows([TaskRun(task_run_id=1, dag_id="d1", state="queued")])
         .on(TaskRun.task_run_id)
         .when_matched_update(state=TaskRun.state)
-        .returning(pgd.merge_action(), TaskRun.state)
+        .returning(pgd.fn.merge_action(), TaskRun.state)
     )
     assert compile_stmt(mrg).result_formats == [1, 0]
 

@@ -166,11 +166,11 @@ async def typed_role_read_pipeline(pool: pgd.Pool) -> None:
         )
         h_summary = pipe.add(
             pgd.select(WingJournal).columns(
-                pgd.count(),
-                pgd.current_user(),
-                pgd.current_role(),
-                pgd.session_user(),
-                pgd.current_catalog(),
+                pgd.fn.count(),
+                pgd.fn.current_user(),
+                pgd.fn.current_role(),
+                pgd.fn.session_user(),
+                pgd.fn.current_catalog(),
             )
         )
 

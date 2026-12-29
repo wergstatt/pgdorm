@@ -37,7 +37,7 @@ RECIPE_TABLES: tuple[pgd.AnyTable, ...] = (
 
 def _build_occupancy_health_query(min_rooms: int) -> WithQuery[tuple[str, int, int, str]]:
     confirmed_stays = (
-        pgd.count()
+        pgd.fn.count()
         .filter(Booking.booking_status_type_id == BookingStatus.CONFIRMED)
         .alias("confirmed_stays")
     )
@@ -46,13 +46,13 @@ def _build_occupancy_health_query(min_rooms: int) -> WithQuery[tuple[str, int, i
         pgd.select(Booking)
         .columns(
             Booking.dormitory_id,
-            pgd.count().alias("total_stays"),
+            pgd.fn.count().alias("total_stays"),
             confirmed_stays,
         )
         .where(Booking.reference_code != "BK-VOID")
         .group_by(Booking.dormitory_id),
     )
-    room_total = pgd.count(Room.room_id)
+    room_total = pgd.fn.count(Room.room_id)
     confirmed_col = dorm_stays[confirmed_stays]
     scale_tier = pgd.case(
         (room_total >= 4, pgd.lit("hub")),
@@ -73,7 +73,7 @@ def _build_occupancy_health_query(min_rooms: int) -> WithQuery[tuple[str, int, i
             .columns(
                 Dormitory.code,
                 room_total,
-                pgd.coalesce(confirmed_col, pgd.lit(0)),
+                pgd.fn.coalesce(confirmed_col, pgd.lit(0)),
                 scale_tier,
             )
             .where(Dormitory.country.in_any(["PT", "ES"]))
@@ -218,10 +218,10 @@ async def probe_pipelined_merge_arms(pool: pgd.Pool) -> None:
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(
-            peanut_points=pgd.greatest(Guest.peanut_points, StageGuestFeed.peanut_points),
+            peanut_points=pgd.fn.greatest(Guest.peanut_points, StageGuestFeed.peanut_points),
         )
         .when_not_matched_insert(by_name=True)
-        .returning(pgd.merge_action(), Guest.email)
+        .returning(pgd.fn.merge_action(), Guest.email)
         .tag("cookbook.merge_loyalty_feed")
     )
 

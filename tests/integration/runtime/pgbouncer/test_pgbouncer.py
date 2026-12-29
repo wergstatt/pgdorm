@@ -60,7 +60,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
                 species_type_id=StageGuestFeed.species_type_id,
                 peanut_points=StageGuestFeed.peanut_points,
             )
-            .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
+            .returning(pgd.fn.merge_action(), Guest.email, Guest.peanut_points)
             .tag("pgbouncer.merge_drop_stage")
         )
 
@@ -409,7 +409,7 @@ async def test_dual_pool_routes_tx_and_direct_and_cleans_up_on_partial_failure(
         async with dual.read_transaction() as rtx2:
             assert await rtx2.scalar(pgd.lit(3)) == 3
         async with dual.pipeline() as pipe:
-            h_cnt = pipe.scalar(pgd.select(Guest).columns(pgd.count()))
+            h_cnt = pipe.scalar(pgd.select(Guest).columns(pgd.fn.count()))
         assert h_cnt.scalar() == 1
 
         scoped = dual.as_role(pgd.Role("postgres"))

@@ -217,10 +217,10 @@ async def test_dual_pool_full_facade_symmetry_and_timedelta_knobs(
         async with dual.read_transaction(
             TxOptions(isolation=IsolationLevel.SERIALIZABLE, deferrable=True)
         ) as rtx:
-            assert await rtx.scalar(pgd.select(Guest).columns(pgd.count())) == 2
+            assert await rtx.scalar(pgd.select(Guest).columns(pgd.fn.count())) == 2
 
         retried = await dual.retry_transaction(
-            lambda tx: tx.scalar(pgd.select(Guest).columns(pgd.count())),
+            lambda tx: tx.scalar(pgd.select(Guest).columns(pgd.fn.count())),
             retry=RetryPolicy(
                 max_attempts=2,
                 base_delay=timedelta(milliseconds=10),

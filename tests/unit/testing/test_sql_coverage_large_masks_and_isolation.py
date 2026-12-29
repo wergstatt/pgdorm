@@ -256,7 +256,7 @@ def test_xdist_worker_crash_surfaces_incomplete_worker_warning(tmp_path: Path) -
 def test_compound_expr_preserves_subquery_not_null_metadata() -> None:
     sub_dorm = pgd.select(Dormitory).where(Dormitory.code == "LIS")
     sub_room = pgd.select(Room).where(Room.number == "101")
-    sub_scalar = pgd.select(Room).columns(pgd.count()).where(Room.floor > 0)
+    sub_scalar = pgd.select(Room).columns(pgd.fn.count()).where(Room.floor > 0)
     for stmt, expected in (
         (pgd.select(Guest).where((Guest.peanut_points > 0) & pgd.exists(sub_dorm)), {"dormitory"}),
         (pgd.select(Guest).where((Guest.peanut_points > 0) | pgd.exists(sub_room)), {"room"}),

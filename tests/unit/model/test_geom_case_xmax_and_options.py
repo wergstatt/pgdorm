@@ -153,7 +153,7 @@ def test_geometric_array_codecs_and_type_resolution() -> None:
 
 def test_case_null_emission_func_options_and_subquery_recompile() -> None:
     q_else_null = pgd.compile(
-        pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, pgd.now()), else_=None))
+        pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, pgd.fn.now()), else_=None))
     )
     assert "CASE WHEN" in q_else_null.sql
     assert "THEN now() ELSE $1 END" in q_else_null.sql
@@ -161,7 +161,7 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
     assert q_else_null.param_types == ("TIMESTAMPTZ",)
 
     q_then_null = pgd.compile(
-        pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, None), else_=pgd.now()))
+        pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, None), else_=pgd.fn.now()))
     )
     assert "THEN $1 ELSE now() END" in q_then_null.sql
     assert q_then_null.params == (None,)
@@ -169,7 +169,7 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
 
     q_lit_null = pgd.compile(
         pgd.select(Guest).columns(
-            pgd.case((Guest.marketing_opt_in, pgd.now()), else_=pgd.lit(None))
+            pgd.case((Guest.marketing_opt_in, pgd.fn.now()), else_=pgd.lit(None))
         )
     )
     assert "THEN now() ELSE NULL END" in q_lit_null.sql
@@ -183,7 +183,7 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
 
     # Subquery carrier inside pg.case, build_func_expr, between, and .alias()
     sub = pgd.exists(pgd.select(Room).where(Room.dormitory_id == Guest.guest_id))
-    case_sub = pgd.case((sub, pgd.now()), else_=None)
+    case_sub = pgd.case((sub, pgd.fn.now()), else_=None)
     c_sub = pgd.compile(pgd.select(Guest).columns(case_sub.alias("flag")))
     assert "ELSE $1 END" in c_sub.sql
     assert c_sub.param_types == ("TIMESTAMPTZ",)
@@ -208,8 +208,8 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
     with pytest.raises(ValueError, match="Invalid SQL function name"):
         build_func_expr("bad;name", ())
     with pytest.raises(pgd.errors.QueryBuildError, match="at least two arguments"):
-        pgd.coalesce(Guest.first_name)
-    assert pgd.greatest(1, 2)._pg_type is None
+        pgd.fn.coalesce(Guest.first_name)
+    assert pgd.fn.greatest(1, 2)._pg_type is None
     assert Guest.first_name.alias("fn").name == "fn"
     named_col = NamedExpr(Guest.first_name._as_expr_node(), col_ref=("guest", "first_name"))
     assert named_col.name == "first_name"
@@ -225,9 +225,9 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
         "IS NOT FALSE"
         in pgd.compile(pgd.select(Guest).where(Guest.marketing_opt_in.is_not_false())).sql
     )
-    assert pgd.rows_between((1, FrameOffsetDir.PRECEDING)).end is None
+    assert pgd.fn.rows_between((1, FrameOffsetDir.PRECEDING)).end is None
     assert (
-        pgd.groups_between((0, FrameOffsetDir.PRECEDING), FrameBoundKind.CURRENT_ROW).end
+        pgd.fn.groups_between((0, FrameOffsetDir.PRECEDING), FrameBoundKind.CURRENT_ROW).end
         is FrameBoundKind.CURRENT_ROW
     )
     with pytest.raises(ValueError, match="arity mismatch"):
@@ -235,7 +235,7 @@ def test_case_null_emission_func_options_and_subquery_recompile() -> None:
     with pytest.raises(TypeError, match="aggregate or window"):
         _ = (Guest.guest_id + 1).over()
     with pytest.raises(TypeError, match=r"typed pg\.WindowFrame"):
-        _ = pgd.count().over(frame="ROWS")  # ty: ignore[invalid-argument-type]
+        _ = pgd.fn.count().over(frame="ROWS")  # ty: ignore[invalid-argument-type]
 
 
 def test_xmax_xmin_aliases_and_col_helpers() -> None:
@@ -293,7 +293,7 @@ def test_fk_options_defer_mode_defaults_and_negative_guardrails() -> None:
             default_factory=ProfilePrefs,
         )
 
-    assert pgd.current_date().sql == "CURRENT_DATE"
+    assert pgd.fn.current_date().sql == "CURRENT_DATE"
     assert pgd.uuidv4().sql == "gen_random_uuid()"
     assert pgd.uuidv4(client_generated=True).client_factory is not None
     assert pgd.uuidv7().sql == "uuidv7()"
@@ -402,7 +402,7 @@ def test_case_pg_type_inference_and_geom_containment() -> None:
 def test_sibling_pg_type_binding_for_none_in_coalesce_nullif_greatest_least_and_case() -> None:
     # Each multi-arg / conditional builder binds None with the sibling column's PG OID
     # and preserves O(1) ShapeHash parity with non-None scalar variables.
-    for fn in (pgd.coalesce, pgd.nullif, pgd.greatest, pgd.least):
+    for fn in (pgd.fn.coalesce, pgd.fn.nullif, pgd.fn.greatest, pgd.fn.least):
         expr_none = fn(None, Guest.peanut_points)
         expr_val = fn(42, Guest.peanut_points)
         assert expr_none._pg_type == "int8"
@@ -432,26 +432,26 @@ def test_sibling_pg_type_binding_for_none_in_coalesce_nullif_greatest_least_and_
 
     # Non-integer sibling types (UUID, TIMESTAMPTZ) and scalar sibling inference
     assert pgd.compile(
-        pgd.select(Guest).columns(pgd.coalesce(None, Guest.public_id))
+        pgd.select(Guest).columns(pgd.fn.coalesce(None, Guest.public_id))
     ).param_types == ("UUID",)
     assert pgd.compile(
-        pgd.select(Guest).columns(pgd.coalesce(None, Guest.created_at))
+        pgd.select(Guest).columns(pgd.fn.coalesce(None, Guest.created_at))
     ).param_types == ("TIMESTAMPTZ",)
-    assert pgd.compile(pgd.select_expr(pgd.coalesce(None, 42))).param_types == (
+    assert pgd.compile(pgd.select_expr(pgd.fn.coalesce(None, 42))).param_types == (
         "BIGINT",
         "BIGINT",
     )
     assert pgd.compile(
-        pgd.select(Guest).columns(pgd.coalesce(None, None, Guest.peanut_points))
+        pgd.select(Guest).columns(pgd.fn.coalesce(None, None, Guest.peanut_points))
     ).param_types == ("BIGINT", "BIGINT")
 
     # All-None and untyped-expression fallbacks bind as TEXT
-    for fn in (pgd.coalesce, pgd.nullif, pgd.greatest, pgd.least):
+    for fn in (pgd.fn.coalesce, pgd.fn.nullif, pgd.fn.greatest, pgd.fn.least):
         c_all_none = pgd.compile(pgd.select_expr(fn(None, None)))
         assert c_all_none.params == (None, None)
         assert c_all_none.param_types == ("TEXT", "TEXT")
     assert pgd.compile(
-        pgd.select(Guest).columns(pgd.coalesce(None, pgd.func("abs", Guest.peanut_points)))
+        pgd.select(Guest).columns(pgd.fn.coalesce(None, pgd.func("abs", Guest.peanut_points)))
     ).param_types == ("TEXT",)
     c_case_all_none = pgd.compile(
         pgd.select(Guest).columns(pgd.case((Guest.marketing_opt_in, None), else_=None))
@@ -590,7 +590,7 @@ def test_param_type_resolution_slot_binder_and_system_xid_cols() -> None:
     sub_flag = pgd.exists(pgd.select(Guest))
     in_sub = sub_flag.in_any(pgd.param("flags", list[bool]))
     assert pgd.compile(pgd.select_expr(in_sub), search_path="ops").sql
-    in_expr = pgd.coalesce(Guest.email, "a@b.c").in_any(pgd.param("es", list[Email]))
+    in_expr = pgd.fn.coalesce(Guest.email, "a@b.c").in_any(pgd.param("es", list[Email]))
     assert len(in_expr._slot_binders) == 1
 
     # SlotBinder.from_col: scalar TypeDecorator, list[TypeDecorator], list[Point], plain col

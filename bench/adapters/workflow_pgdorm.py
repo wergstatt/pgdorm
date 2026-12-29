@@ -50,7 +50,7 @@ _PREP_WF_BOOKING = pgd.prepare(
 _PREP_WF_CHARGE = pgd.prepare(
     lambda desc, amount: pgd.insert(Charge).values(
         Charge(
-            booking_id=pgd.currval(Booking.booking_id),
+            booking_id=pgd.fn.currval(Booking.booking_id),
             description=desc,
             amount=amount,
         )
@@ -59,7 +59,7 @@ _PREP_WF_CHARGE = pgd.prepare(
 _PREP_WF_PAYMENT = pgd.prepare(
     lambda amount: pgd.insert(Payment).values(
         Payment(
-            booking_id=pgd.currval(Booking.booking_id),
+            booking_id=pgd.fn.currval(Booking.booking_id),
             payment_method_id=int(PaymentMethod.CARD),
             amount=amount,
         )
@@ -143,7 +143,7 @@ class PgdormWorkflowMixin:
                     write_pipe.add(
                         pgd.insert(Charge).values(
                             Charge(
-                                booking_id=pgd.currval(Booking.booking_id),
+                                booking_id=pgd.fn.currval(Booking.booking_id),
                                 description=desc,
                                 amount=amount,
                             )
@@ -152,7 +152,7 @@ class PgdormWorkflowMixin:
                 write_pipe.add(
                     pgd.insert(Payment).values(
                         Payment(
-                            booking_id=pgd.currval(Booking.booking_id),
+                            booking_id=pgd.fn.currval(Booking.booking_id),
                             payment_method_id=int(PaymentMethod.CARD),
                             amount=total_eur,
                         )

@@ -73,7 +73,7 @@ async def test_select_6stage_limit_offset_distinct_on_bounds_stage6(dorm_db: Tes
 
 async def test_select_stage3_agg_filter_and_arg_guarding(dorm_db: TestDB) -> None:
     await _seed_hi_lo(dorm_db)
-    agg = pgd.count(pgd.case((Guest.peanut_points >= 100, pgd.lit(1)), else_=pgd.lit(0))).filter(
+    agg = pgd.fn.count(pgd.case((Guest.peanut_points >= 100, pgd.lit(1)), else_=pgd.lit(0))).filter(
         Guest.peanut_points >= 50
     )
     await _run_cov(
@@ -81,7 +81,7 @@ async def test_select_stage3_agg_filter_and_arg_guarding(dorm_db: TestDB) -> Non
         pgd.select(Guest)
         .columns(Guest.country, agg)
         .group_by(Guest.country)
-        .having(pgd.count() > 100),
+        .having(pgd.fn.count() > 100),
         rows=[],
         hits=(
             (_AF, {"true": True, "false": True}),
@@ -98,10 +98,10 @@ async def test_select_post_agg_case_having_and_div_by_zero_guard(dorm_db: TestDB
         pgd.select(Guest)
         .columns(
             Guest.country,
-            pgd.case((pgd.sum(Guest.peanut_points) > 50, pgd.lit("hi")), else_=pgd.lit("lo")),
+            pgd.case((pgd.fn.sum(Guest.peanut_points) > 50, pgd.lit("hi")), else_=pgd.lit("lo")),
         )
         .group_by(Guest.country)
-        .having(pgd.sum(Guest.peanut_points) > 50),
+        .having(pgd.fn.sum(Guest.peanut_points) > 50),
         rows=[("PT", "hi")],
         hits=((_CA, {"when[0]": True, "else": False}),),
     )
@@ -111,20 +111,20 @@ async def test_select_post_agg_case_having_and_div_by_zero_guard(dorm_db: TestDB
         .columns(
             Guest.country,
             pgd.case(
-                ((pgd.lit(100) / pgd.sum(Guest.peanut_points)) > 0, pgd.lit("pos")),
+                ((pgd.lit(100) / pgd.fn.sum(Guest.peanut_points)) > 0, pgd.lit("pos")),
                 else_=pgd.lit("other"),
             ),
         )
         .group_by(Guest.country)
-        .having(pgd.sum(Guest.peanut_points) > 0),
+        .having(pgd.fn.sum(Guest.peanut_points) > 0),
         rows=[("PT", "pos")],
     )
 
 
 async def test_select_coalesce_agg_and_having_with_agg_filter(dorm_db: TestDB) -> None:
     await _seed_hi_lo(dorm_db)
-    expr = pgd.coalesce(
-        pgd.sum(pgd.case((Guest.peanut_points > 50, pgd.lit(1)), else_=pgd.lit(0))), pgd.lit(0)
+    expr = pgd.fn.coalesce(
+        pgd.fn.sum(pgd.case((Guest.peanut_points > 50, pgd.lit(1)), else_=pgd.lit(0))), pgd.lit(0)
     )
     await _run_cov(
         dorm_db,
@@ -135,9 +135,9 @@ async def test_select_coalesce_agg_and_having_with_agg_filter(dorm_db: TestDB) -
     await _run_cov(
         dorm_db,
         pgd.select(Guest)
-        .columns(Guest.country, pgd.count())
+        .columns(Guest.country, pgd.fn.count())
         .group_by(Guest.country)
-        .having(pgd.count().filter(Guest.peanut_points > 50) > 0),
+        .having(pgd.fn.count().filter(Guest.peanut_points > 50) > 0),
         rows=[("PT", 2)],
         hits=((_AF, {"true": True, "false": True}),),
     )
@@ -146,7 +146,7 @@ async def test_select_coalesce_agg_and_having_with_agg_filter(dorm_db: TestDB) -
 async def test_select_window_distinct_cte_and_order_by_case(dorm_db: TestDB) -> None:
     await _seed_hi_lo(dorm_db, country_hi="KE", country_lo="PT")
     win_case = pgd.case(
-        (pgd.row_number().over(order_by=[Guest.guest_id.asc()]) == 1, pgd.lit("first")),
+        (pgd.fn.row_number().over(order_by=[Guest.guest_id.asc()]) == 1, pgd.lit("first")),
         else_=pgd.lit("other"),
     )
     with sql_coverage() as cov_w:
@@ -177,7 +177,7 @@ async def test_select_window_distinct_cte_and_order_by_case(dorm_db: TestDB) -> 
     tier_expr = pgd.case((Guest.peanut_points > 50, pgd.lit("vip")), else_=pgd.lit("reg")).alias(
         "tier"
     )
-    rn_expr = pgd.row_number().over(order_by=[Guest.peanut_points.desc()]).alias("rn")
+    rn_expr = pgd.fn.row_number().over(order_by=[Guest.peanut_points.desc()]).alias("rn")
     ranked = pgd.cte(
         "ranked", pgd.select(Guest).columns(Guest.guest_id, Guest.peanut_points, tier_expr, rn_expr)
     )

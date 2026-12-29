@@ -22,7 +22,7 @@
 Network latency multiplies every sequential `await`. Over a 15 ms link, four round trips cost 60 ms even if PostgreSQL finishes in 0.4 ms. Maya applies four wire-level superpowers:
 
 1. **Read pipelining (`pool.pipeline()`):** load the dormitory, its 12 rooms, and all guests in **1 RTT**.
-2. **Write pipelining (`tx.pipeline(commit=True)` + `pgd.currval()`):** send `BEGIN`, `INSERT booking`, `INSERT charge`, and `COMMIT` in **1 RTT** — without waiting for the booking ID to come back first!
+2. **Write pipelining (`tx.pipeline(commit=True)` + `pgd.fn.currval()`):** send `BEGIN`, `INSERT booking`, `INSERT charge`, and `COMMIT` in **1 RTT** — without waiting for the booking ID to come back first!
 3. **Compile-once prepared queries & `ReadPool`:** compile a hot query once at import time (`pgd.prepare()`) and route reads through `pool.read_only()`.
 4. **Server-side portal streaming (`ro.stream()`):** iterate large results in fixed chunks without buffering the entire table in Python memory.
 
@@ -73,7 +73,7 @@ async def load_desk_in_one_rtt(pool: pgd.Pool, dorm_id: int) -> None:
 
 ## 2. `BEGIN` + parent + child + `COMMIT` in 1 RTT
 
-Normally you can't pipeline a child insert behind a parent insert because you don't know the parent's auto-generated primary key yet. `pgd.currval(Booking.booking_id)` solves that inside PostgreSQL itself:
+Normally you can't pipeline a child insert behind a parent insert because you don't know the parent's auto-generated primary key yet. `pgd.fn.currval(Booking.booking_id)` solves that inside PostgreSQL itself:
 
 <!-- dorm:code pipelining_prepared_stream#book_and_bill_in_one_rtt -->
 ```python title="examples/pipelining_prepared_stream.py · book_and_bill_in_one_rtt" hl_lines="36"
@@ -96,7 +96,7 @@ async def book_and_bill_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id: int) 
             pgd.insert(Charge)
             .values(
                 Charge(
-                    booking_id=pgd.currval(Booking.booking_id),
+                    booking_id=pgd.fn.currval(Booking.booking_id),
                     charge_kind_type_id=ChargeKind.NIGHTLY_RATE,
                     description="3-night savanna stay",
                     quantity=3,
@@ -119,7 +119,7 @@ async def book_and_bill_in_one_rtt(pool: pgd.Pool, dorm_id: int, guest_id: int) 
 **What just happened**
 
 - `tx.pipeline(commit=True)` fuses lazy `BEGIN`, the `Booking` insert, the `Charge` insert, and `COMMIT` into **one** TCP flush: **4 statements in 1 RTT**.
-- `pgd.currval(Booking.booking_id)` resolves the exact identity sequence value PostgreSQL just allocated for `Booking` on the same session — no extra round trip to fetch `booking_id` back to Python first.
+- `pgd.fn.currval(Booking.booking_id)` resolves the exact identity sequence value PostgreSQL just allocated for `Booking` on the same session — no extra round trip to fetch `booking_id` back to Python first.
 - Both `.returning(...)` payloads ride back in the same response.
 
 ## 3. Compile-once queries, `ReadPool`, and portal streaming
@@ -143,7 +143,7 @@ async def prepared_readonly_and_streaming(pool: pgd.Pool) -> None:
         read_pipe: ReadPipeline = rpipe
         h_jumbo = read_pipe.add(FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org"))
         h_has_jumbo = read_pipe.exists(Guest.email, "jumbo@savanna.org")
-        h_room_cnt = read_pipe.scalar(pgd.select(Room).columns(pgd.count()))
+        h_room_cnt = read_pipe.scalar(pgd.select(Room).columns(pgd.fn.count()))
     jumbo = h_jumbo.one()
     print(
         f"prepared ReadPipeline hit: {jumbo.full_name} "

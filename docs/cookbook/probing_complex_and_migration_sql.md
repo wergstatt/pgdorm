@@ -268,10 +268,10 @@ async def probe_pipelined_merge_arms(pool: pgd.Pool) -> None:
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(
-            peanut_points=pgd.greatest(Guest.peanut_points, StageGuestFeed.peanut_points),
+            peanut_points=pgd.fn.greatest(Guest.peanut_points, StageGuestFeed.peanut_points),
         )
         .when_not_matched_insert(by_name=True)
-        .returning(pgd.merge_action(), Guest.email)
+        .returning(pgd.fn.merge_action(), Guest.email)
         .tag("cookbook.merge_loyalty_feed")
     )
 

@@ -34,22 +34,22 @@ class TaggedReview:
 
 async def full_text_search(pool: pgd.Pool) -> None:
     # Rank guest reviews using English tsvector, websearch/plain/phrase/raw tsquery, and ts_rank_cd.
-    vec: pgd.Expr[pgd.types.TsVector] = pgd.to_tsvector(GuestReview.body, config="english")
-    q_web = pgd.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
-    q_plain = pgd.plainto_tsquery("mud bath", config="english")
-    q_phrase = pgd.phraseto_tsquery("warm mud spa", config="english")
-    q_ts = pgd.to_tsquery("mud & spa", config="english")
+    vec: pgd.Expr[pgd.types.TsVector] = pgd.fn.to_tsvector(GuestReview.body, config="english")
+    q_web = pgd.fn.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
+    q_plain = pgd.fn.plainto_tsquery("mud bath", config="english")
+    q_phrase = pgd.fn.phraseto_tsquery("warm mud spa", config="english")
+    q_ts = pgd.fn.to_tsquery("mud & spa", config="english")
 
     async with pool.trace() as tr:
         ranked = await pool.all(
             pgd.select(GuestReview)
             .columns(
                 GuestReview.title,
-                pgd.ts_rank(vec, q_web).alias("rank"),
-                pgd.ts_rank_cd(vec, q_phrase).alias("cd_rank"),
+                pgd.fn.ts_rank(vec, q_web).alias("rank"),
+                pgd.fn.ts_rank_cd(vec, q_phrase).alias("cd_rank"),
             )
             .where(pgd.or_(vec.ts_match(q_web), vec.ts_match(q_plain), vec.ts_match(q_ts)))
-            .order_by(pgd.ts_rank(vec, q_web).desc(), GuestReview.guest_review_id.asc())
+            .order_by(pgd.fn.ts_rank(vec, q_web).desc(), GuestReview.guest_review_id.asc())
         )
     assert tr.rtts == 1
     print(f"fts ({tr.rtts} RTT): {[title for title, _r, _cd in ranked]}")
@@ -57,20 +57,22 @@ async def full_text_search(pool: pgd.Pool) -> None:
 
 
 async def weighted_fts_and_templates(pool: pgd.Pool) -> None:
-    # Combine weighted tsvectors with pgd.setweight() + pgd.tsvector_concat() & PEP 750 t-strings.
-    weighted = pgd.tsvector_concat(
-        pgd.setweight(
-            pgd.to_tsvector(GuestReview.title, config="english"), pgd.enums.LexemeWeight.A
+    # Combine weighted tsvectors with pgd.fn.setweight() + pgd.fn.tsvector_concat() & t-strings.
+    weighted = pgd.fn.tsvector_concat(
+        pgd.fn.setweight(
+            pgd.fn.to_tsvector(GuestReview.title, config="english"), pgd.enums.LexemeWeight.A
         ),
-        pgd.setweight(
-            pgd.to_tsvector(GuestReview.body, config="english"), pgd.enums.LexemeWeight.B
+        pgd.fn.setweight(
+            pgd.fn.to_tsvector(GuestReview.body, config="english"), pgd.enums.LexemeWeight.B
         ),
     )
     needle = "mud"
-    label = pgd.concat_template(t"[{GuestReview.title}]").alias("label")
+    label = pgd.fn.concat_template(t"[{GuestReview.title}]").alias("label")
     rows = await pool.all(
         pgd.select(GuestReview)
-        .columns(label, pgd.ts_rank(weighted, pgd.plainto_tsquery("mud spa", config="english")))
+        .columns(
+            label, pgd.fn.ts_rank(weighted, pgd.fn.plainto_tsquery("mud spa", config="english"))
+        )
         .where(GuestReview.title.ilike_template(t"%{needle}%"))
         .order_by(GuestReview.guest_review_id.asc())
     )
@@ -125,7 +127,7 @@ async def lateral_cte_and_pipe(pool: pgd.Pool) -> None:
 
     # Pick the single highest-scoring review per guest with a CTE over row_number().
     rn = (
-        pgd.row_number()
+        pgd.fn.row_number()
         .over(partition_by=GuestReview.guest_id, order_by=GuestReview.score.desc())
         .alias("rn")
     )
@@ -153,17 +155,17 @@ async def ordered_and_percentile_aggregates(pool: pgd.Pool) -> None:
     async with pool.trace() as tr:
         row = await pool.one(
             pgd.select(GuestReview).columns(
-                pgd.string_agg(
+                pgd.fn.string_agg(
                     GuestReview.title,
                     " | ",
                     order_by=[GuestReview.score.desc()],
                 ).alias("titles"),
-                pgd.percentile_cont(0.95, order_by=GuestReview.score.asc()).alias("p95"),
-                pgd.array_agg(GuestReview.title, order_by=[GuestReview.score.desc()]).alias(
+                pgd.fn.percentile_cont(0.95, order_by=GuestReview.score.asc()).alias("p95"),
+                pgd.fn.array_agg(GuestReview.title, order_by=[GuestReview.score.desc()]).alias(
                     "titles_arr"
                 ),
-                pgd.jsonb_agg(
-                    pgd.to_jsonb(GuestReview.title), order_by=[GuestReview.score.desc()]
+                pgd.fn.jsonb_agg(
+                    pgd.fn.to_jsonb(GuestReview.title), order_by=[GuestReview.score.desc()]
                 ).alias("titles_json"),
             )
         )

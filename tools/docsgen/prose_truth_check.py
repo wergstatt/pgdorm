@@ -26,8 +26,9 @@ _ORM_COUNT_RE = re.compile(r"\b(\d+)(?:\s+ORMs|-ORM)\b")
 
 _SUBPACKAGES: frozendict[str, frozenset[str]] = frozendict(
     {
-        "pgdorm": frozenset({"enums", "errors", "types", "migrate", "testing", "typing"}),
+        "pgdorm": frozenset({"enums", "errors", "fn", "types", "migrate", "testing", "typing"}),
         "pgdorm.errors": frozenset(),
+        "pgdorm.fn": frozenset(),
         "pgdorm.types": frozenset(),
         "pgdorm.migrate": frozenset({"enums"}),
         "pgdorm.typing": frozenset(),

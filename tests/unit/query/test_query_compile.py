@@ -76,12 +76,12 @@ _CARD_SCOPE = "payment_method_type_id = $"
             id="select-expr-col",
         ),
         pytest.param(
-            pgd.select(Region).columns(pgd.lead(Region.name)),
+            pgd.select(Region).columns(pgd.fn.lead(Region.name)),
             "SELECT lead(name)\nFROM core.region",
             id="lead-no-offset",
         ),
         pytest.param(
-            pgd.select(Region).columns(pgd.lead(Region.name, offset=2)),
+            pgd.select(Region).columns(pgd.fn.lead(Region.name, offset=2)),
             "SELECT lead(name, $1)\nFROM core.region",
             id="lead-int4-offset",
         ),

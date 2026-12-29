@@ -83,14 +83,14 @@ async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: Test
     assert Decimal(str(json.loads(server_bytes)[0]["score"])) == Decimal("250.00")
 
     # 3. Full-text search + relational featured filter + 1-RTT INSERT ... SELECT archival.
-    query_ts = pgd.websearch_to_tsquery("mud spa OR peanuts", config="english")
-    body_vec = pgd.to_tsvector(GuestReview.body, config="english")
+    query_ts = pgd.fn.websearch_to_tsquery("mud spa OR peanuts", config="english")
+    body_vec = pgd.fn.to_tsvector(GuestReview.body, config="english")
     async with pg_db.trace() as tr_fts:
         matches = await pg_db.all(
             pgd.select(GuestReview)
-            .columns(GuestReview.title, pgd.ts_rank(body_vec, query_ts).alias("rank"))
+            .columns(GuestReview.title, pgd.fn.ts_rank(body_vec, query_ts).alias("rank"))
             .where(body_vec.ts_match(query_ts) & GuestReview.featured.is_true())
-            .order_by(pgd.ts_rank(body_vec, query_ts).desc())
+            .order_by(pgd.fn.ts_rank(body_vec, query_ts).desc())
         )
     assert tr_fts.rtts == 1
     assert len(matches) == 1

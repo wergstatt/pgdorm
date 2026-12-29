@@ -524,9 +524,9 @@ async def test_nested_json_lateral_matches_select_include(dorm_seeded: DormSeede
         for item in client_nested
     ] == expected
 
-    rooms_arr = pgd.coalesce(
-        pgd.jsonb_agg(
-            pgd.json_object(room_id=Room.room_id, number=Room.number),
+    rooms_arr = pgd.fn.coalesce(
+        pgd.fn.jsonb_agg(
+            pgd.fn.json_object(room_id=Room.room_id, number=Room.number),
             order_by=[Room.room_id.asc()],
         ),
         pgd.cast(pgd.lit("[]"), "JSONB", returns=list[pgt.JsonValue]),

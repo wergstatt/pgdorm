@@ -162,6 +162,7 @@ extend-immutable-calls = ["pgdorm._compat.frozendict", "_compat.frozendict"]
 # non-test narrowing assertions in runtime, examples, or tool modules.
 "python/**" = ["PT"]
 "python/pgdorm/__init__.py" = ["A004"]
+"python/pgdorm/fn.py" = ["A004"]
 "python/pgdorm/model/_schema/_expr_builders.py" = ["A002"]
 "python/pgdorm/query/__init__.py" = ["A004"]
 "python/pgdorm/query/_clauses/__init__.py" = ["A004"]
@@ -297,10 +298,10 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "spine"
-name = "Subpackages flow strictly downward (testing > typing > errors | types > migrate > runtime > query > model > enums > _compat)"
+name = "Subpackages flow strictly downward (testing > typing > errors | fn | types > migrate > runtime > query > model > enums > _compat)"
 type = "layers"
 containers = ["pgdorm"]
-layers = ["testing", "typing", "errors | types", "migrate", "runtime", "query", "model", "enums", "_compat"]
+layers = ["testing", "typing", "errors | fn | types", "migrate", "runtime", "query", "model", "enums", "_compat"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -364,7 +365,7 @@ id = "testing-root-only"
 name = "pgdorm.testing builds only on the root `pgdorm` and `pgdorm.typing` facades"
 type = "forbidden"
 source_modules = ["pgdorm.testing"]
-forbidden_modules = ["pgdorm.enums", "pgdorm.errors", "pgdorm.types", "pgdorm.model", "pgdorm.query", "pgdorm.runtime", "pgdorm.migrate"]
+forbidden_modules = ["pgdorm.enums", "pgdorm.errors", "pgdorm.fn", "pgdorm.types", "pgdorm.model", "pgdorm.query", "pgdorm.runtime", "pgdorm.migrate"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

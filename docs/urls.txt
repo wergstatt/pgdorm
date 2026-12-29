@@ -505,7 +505,7 @@
 /cookbook/composite-fk-subtypes/
 /cookbook/composite-fk-subtypes/#composite-fk-11-subtype-composition-vs-single-table-inheritance
 /cookbook/composite-fk-subtypes/#choosing-between-sti-and-composite-fk-11-composition
-/cookbook/composite-fk-subtypes/#1-single-row-1-rtt-insert-txpipelinecommittrue-pgdcurrval
+/cookbook/composite-fk-subtypes/#1-single-row-1-rtt-insert-txpipelinecommittrue-pgdfncurrval
 /cookbook/composite-fk-subtypes/#2-bulk-n-row-1-rtt-insert-merge-using-input-on-false-writable-cte
 /cookbook/composite-fk-subtypes/#3-1-rtt-nested-into-hydration-across-extension-tables
 /cookbook/composite-fk-subtypes/#4-database-enforced-subtype-exclusivity-zero-triggers
@@ -893,6 +893,7 @@
 /reference/expressions-and-functions/
 /reference/expressions-and-functions/#expressions-functions
 /reference/expressions-and-functions/#core-expressions-operators
+/reference/expressions-and-functions/#fn
 /reference/expressions-and-functions/#expr
 /reference/expressions-and-functions/#orderspec
 /reference/expressions-and-functions/#escape_like

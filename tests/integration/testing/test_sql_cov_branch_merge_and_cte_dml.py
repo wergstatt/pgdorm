@@ -40,7 +40,7 @@ async def test_dml_merge_basic_matched_and_unmatched_arms(dorm_db: TestDB) -> No
                 )
             )
             .when_not_matched_insert(by_name=True)
-            .returning(pgd.merge_action(), Guest.email)
+            .returning(pgd.fn.merge_action(), Guest.email)
         )
 
     await _run_cov(
@@ -142,7 +142,7 @@ async def test_cte_lateral_shadowing_and_correlated_subquery_coverage(dorm_db: T
         hits=((SqlBranchKind.JOIN_MATCH, {"matched": True, "unmatched": True}),),
     )
 
-    null_floor = pgd.nullif(Room.floor, 2).alias("floor")
+    null_floor = pgd.fn.nullif(Room.floor, 2).alias("floor")
     room_null_cte = pgd.cte(
         "room", pgd.select(Dormitory).left_join(Room).columns(Dormitory.dormitory_id, null_floor)
     )
@@ -238,7 +238,7 @@ async def test_merge_not_matched_by_source_and_conditional_fallthrough_live(
         .when_not_matched_by_source_update(
             Guest.peanut_points.to(pgd.lit(1)), where=Guest.peanut_points > 10
         )
-        .returning(pgd.merge_action(), Guest.email, Guest.peanut_points)
+        .returning(pgd.fn.merge_action(), Guest.email, Guest.peanut_points)
     )
     with sql_coverage() as cov:
         results = await dorm_db.all(stmt)

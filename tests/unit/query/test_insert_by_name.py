@@ -226,11 +226,11 @@ def test_insert_many_by_name_all_sources_fast_path_and_stage() -> None:
     class BnDated(pgd.Table, schema="public"):
         bn_dated_id: Col[int] = pgd.pk()
         sku: Col[str] = pgd.col()
-        ts: Col[datetime] = pgd.col(default=pgd.now())
+        ts: Col[datetime] = pgd.col(default=pgd.fn.now())
 
     class BnDatedStage(pgd.Table, temp=pgd.enums.OnCommit.DROP):
         sku: Col[str] = pgd.col()
-        ts: Col[datetime] = pgd.col(default=pgd.now())
+        ts: Col[datetime] = pgd.col(default=pgd.fn.now())
 
     mixed_tbl_q = pgd.compile(
         pgd.insert_many(

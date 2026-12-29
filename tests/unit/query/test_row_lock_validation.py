@@ -39,8 +39,8 @@ def test_row_lock_rejects_distinct_group_by_having_and_scalar(
         (apply_lock(pgd.select(Guest)).distinct(Guest.country), "DISTINCT"),
         (apply_lock(pgd.select(Guest).group_by(Guest.country)), "GROUP BY"),
         (apply_lock(pgd.select(Guest)).group_by(Guest.country), "GROUP BY"),
-        (apply_lock(pgd.select(Guest).having(pgd.count() > 1)), "HAVING"),
-        (apply_lock(pgd.select(Guest)).having(pgd.count() > 1), "HAVING"),
+        (apply_lock(pgd.select(Guest).having(pgd.fn.count() > 1)), "HAVING"),
+        (apply_lock(pgd.select(Guest)).having(pgd.fn.count() > 1), "HAVING"),
         (apply_lock(pgd.select_expr(pgd.lit(1))), "scalar SELECT"),
     )
     for stmt, expected_msg in cases:
@@ -53,9 +53,9 @@ def test_row_lock_rejects_aggregates_and_window_projections(
     mode_name: str, apply_lock: LockFn
 ) -> None:
     _ = mode_name
-    agg_expr = pgd.count()
-    nested_agg = (pgd.count() + 1).alias("plus_one")
-    win_expr = pgd.row_number().over(order_by=[Guest.guest_id.asc()]).alias("rn")
+    agg_expr = pgd.fn.count()
+    nested_agg = (pgd.fn.count() + 1).alias("plus_one")
+    win_expr = pgd.fn.row_number().over(order_by=[Guest.guest_id.asc()]).alias("rn")
 
     assert agg_expr.contains_aggregate()
     assert not agg_expr.contains_window()

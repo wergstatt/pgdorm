@@ -51,7 +51,7 @@ async def sync_ota_feed(pool: pgd.Pool, feed_rows: list[StageGuestFeed]) -> None
         .when_matched_update(last_name=StageGuestFeed.last_name, country=StageGuestFeed.country)
         .when_not_matched_insert(by_name=True)
         .returning(
-            pgd.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name)
+            pgd.fn.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name)
         )
         .tag("examples.merge_ota_guests")
     )
@@ -79,7 +79,7 @@ async def sync_ota_feed(pool: pgd.Pool, feed_rows: list[StageGuestFeed]) -> None
 
 - `pipe.stage(StageGuestFeed, feed_rows, pgd.StageOptions(index_on=(StageGuestFeed.email,), analyze=True))` queues `CREATE TEMP TABLE … ON COMMIT DROP`, bulk `UNNEST` insert, `CREATE INDEX`, and `ANALYZE` directly into the pipeline.
 - Immediately after, `pipe.add(merge_stmt)` runs `MERGE INTO "guest" USING "pg_temp"."stage_guest_feed"` with `WHEN MATCHED THEN UPDATE` and `WHEN NOT MATCHED THEN INSERT`. Passing `by_name=True` resolves every `StageGuestFeed` column onto `Guest` automatically at query-build time — catching typos, incompatible PG types, or missing required columns early while letting new columns added to both tables propagate automatically (with `exclude=(...)` and explicit keyword overrides when needed).
-- `.returning(pgd.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name))` pairs `merge_action()` with PostgreSQL's `OLD`/`NEW` `RETURNING` aliases so you know both the exact action (`UPDATE` vs `INSERT`) and the before/after surname (`Kalahari -> Kalahari-Okavango`, `None -> Serengeti`).
+- `.returning(pgd.fn.merge_action(), Guest.email, pgd.old(Guest.last_name), pgd.new(Guest.last_name))` pairs `merge_action()` with PostgreSQL's `OLD`/`NEW` `RETURNING` aliases so you know both the exact action (`UPDATE` vs `INSERT`) and the before/after surname (`Kalahari -> Kalahari-Okavango`, `None -> Serengeti`).
 - Count the network cost: **7 statements (`BEGIN`, `CREATE TEMP TABLE`, `INSERT`, `CREATE INDEX`, `ANALYZE`, `MERGE`, `COMMIT`) in 1 single round trip** (`tr.rtts == 1`)!
 
 Look at the exact `MERGE` statement PostgreSQL executed:

@@ -26,6 +26,10 @@ from _companions import COMPANIONS, CompanionCategory, CompanionEntry  # noqa: E
 ALLOWED_PGDORM_IMPORTS = frozenset(
     {
         "pgdorm",
+        "pgdorm.enums",
+        "pgdorm.errors",
+        "pgdorm.fn",
+        "pgdorm.types",
         "pgdorm.model",
         "pgdorm.query",
         "pgdorm.runtime",

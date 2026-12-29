@@ -170,8 +170,8 @@ async def test_greatest_least_and_strict_profile_live(dorm_db: TestDB) -> None:
     q_gl = (
         pgd.select(Guest)
         .columns(
-            pgd.greatest(Guest.peanut_points, pgd.lit(20)).alias("hi"),
-            pgd.least(Guest.peanut_points, pgd.lit(20)).alias("lo"),
+            pgd.fn.greatest(Guest.peanut_points, pgd.lit(20)).alias("hi"),
+            pgd.fn.least(Guest.peanut_points, pgd.lit(20)).alias("lo"),
         )
         .tag("strict.gl")
     )

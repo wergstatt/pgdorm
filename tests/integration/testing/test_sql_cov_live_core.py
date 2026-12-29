@@ -35,7 +35,7 @@ async def test_sql_coverage_live_where_case_join_and_trace_invisibility(
         .columns(
             Guest.guest_id,
             pgd.case((Guest.peanut_points >= 50, pgd.lit("vip")), else_=pgd.lit("regular")),
-            pgd.coalesce(Guest.phone, pgd.lit("none")),
+            pgd.fn.coalesce(Guest.phone, pgd.lit("none")),
         )
         .where((Guest.country == "PT") | (Guest.peanut_points >= 0))
         .order_by(Guest.guest_id.asc())

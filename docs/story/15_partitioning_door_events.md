@@ -120,7 +120,7 @@ async def setup_partitions_and_events(
             ],
         )
     )
-    (total,) = await pool.one(pgd.select(DoorEvent).columns(pgd.count()))
+    (total,) = await pool.one(pgd.select(DoorEvent).columns(pgd.fn.count()))
     print(f"routed {total} scans across May, June, and default partitions")
     # => routed 3 scans across May, June, and default partitions
 ```

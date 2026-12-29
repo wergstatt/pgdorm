@@ -7,7 +7,7 @@
 ## Architecture at a glance
 
 - **`temp=pgd.enums.OnCommit.DROP` + `pipe.stage(..., pgd.StageOptions(index_on=..., analyze=True))`** streams the batch into an ephemeral `pg_temp` table via `UNNEST(...) WITH ORDINALITY`, indexes the join key, runs `ANALYZE`, and fuses the `MERGE` and `COMMIT` into **1 RTT**.
-- **`pgd.least` & `pgd.greatest`** clamp point balances inside SQL before hydration into **`ReconciliationDelta` (`BaseModel`)** via `.into(ReconciliationDelta)`.
+- **`pgd.fn.least` & `pgd.fn.greatest`** clamp point balances inside SQL before hydration into **`ReconciliationDelta` (`BaseModel`)** via `.into(ReconciliationDelta)`.
 - **`pgt.Assign` & `pgd.excluded`** express type-checked `ON CONFLICT DO UPDATE` high-water-mark updates on `ReconciliationBatch`.
 - **`pgd.FkOptions(enforced=False)` & `AlterConstraintEnforced`** defer foreign-key enforcement during ingestion and promote the constraint to `ENFORCED` once verified.
 
@@ -16,7 +16,7 @@
 ## 1. Stage, merge, and hydrate Pydantic deltas in 1 RTT
 
 <!-- dorm:code cookbook_bulk_reconciliation_staging#reconcile_guest_feed -->
-```python title="examples/cookbook_bulk_reconciliation_staging.py · reconcile_guest_feed" hl_lines="64 67 68 70"
+```python title="examples/cookbook_bulk_reconciliation_staging.py · reconcile_guest_feed" hl_lines="68 71 72 74"
 async def reconcile_guest_feed(pool: pgd.Pool) -> int:
     # Build the inbound OTA batch and stage it for 1-RTT MERGE + point clamping.
     feed_rows = [
@@ -49,7 +49,7 @@ async def reconcile_guest_feed(pool: pgd.Pool) -> int:
         )
         .when_not_matched_insert(by_name=True)
         .returning(
-            pgd.merge_action(),
+            pgd.fn.merge_action(),
             Guest.email,
             pgd.old(Guest.last_name),
             pgd.new(Guest.peanut_points),
@@ -61,7 +61,11 @@ async def reconcile_guest_feed(pool: pgd.Pool) -> int:
     # Clamp all guest peanut_points to [0, 1000] with least/greatest in the same 1-RTT pipeline.
     clamp_stmt = (
         pgd.update(Guest)
-        .set(peanut_points=pgd.least(pgd.greatest(Guest.peanut_points, pgd.lit(0)), pgd.lit(1000)))
+        .set(
+            peanut_points=pgd.fn.least(
+                pgd.fn.greatest(Guest.peanut_points, pgd.lit(0)), pgd.lit(1000)
+            )
+        )
         .where(Guest.peanut_points > 1000)
         .returning(Guest.email, Guest.peanut_points)
     )
@@ -100,7 +104,7 @@ async def reconcile_guest_feed(pool: pgd.Pool) -> int:
 async def record_batch_and_enforce_fk(pool: pgd.Pool, dorm: Dormitory, processed_rows: int) -> None:
     # Upsert the batch audit row with typed Assign, excluded, and greatest for a high-water mark.
     keep_high_water: pgt.Assign[ReconciliationBatch] = ReconciliationBatch.row_count.to(
-        pgd.greatest(
+        pgd.fn.greatest(
             ReconciliationBatch.row_count,
             pgd.excluded(ReconciliationBatch.row_count),
         )

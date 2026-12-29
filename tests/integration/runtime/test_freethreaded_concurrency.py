@@ -234,7 +234,7 @@ async def _run_thread_db_workload(
         pool.set_telemetry(local_hook)
         local_count = await pool.scalar(
             pgd.select(Guest)
-            .columns(pgd.count())
+            .columns(pgd.fn.count())
             .where(Guest.guest_id.in_any(guest_ids))
             .tag(f"ft.local_hook.{tid}")
         )
@@ -244,7 +244,7 @@ async def _run_thread_db_workload(
         pool.set_telemetry(None)
         detached_count = await pool.scalar(
             pgd.select(MemberProfile)
-            .columns(pgd.count())
+            .columns(pgd.fn.count())
             .where(MemberProfile.member_profile_id.in_any(profile_ids))
         )
         assert detached_count == _ROUNDS_PER_THREAD
@@ -285,13 +285,13 @@ async def test_multithreaded_live_pg_hydration_jsonb_and_telemetry(
 
         expected_rows = _THREAD_COUNT * _ROUNDS_PER_THREAD
         total_guests = await dorm_db.scalar(
-            pgd.select(Guest).columns(pgd.count()).where(Guest.email.like(f"ft-{run_id}-%"))
+            pgd.select(Guest).columns(pgd.fn.count()).where(Guest.email.like(f"ft-{run_id}-%"))
         )
         assert total_guests == expected_rows
 
         total_profiles = await dorm_db.scalar(
             pgd.select(MemberProfile)
-            .columns(pgd.count())
+            .columns(pgd.fn.count())
             .where(MemberProfile.prefs.json_text("theme").like(f"ft-{run_id}-%"))
         )
         assert total_profiles == expected_rows

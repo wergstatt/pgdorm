@@ -705,14 +705,14 @@ async def test_xmax_upsert_and_case_else_null_live(dorm_db: TestDB) -> None:
     )
     closed = await dorm_db.one(
         pgd.update(SecurityShift)
-        .set(closed_at=pgd.case((SecurityShift.shift_code == "NIGHT-1", pgd.now()), else_=None))
+        .set(closed_at=pgd.case((SecurityShift.shift_code == "NIGHT-1", pgd.fn.now()), else_=None))
         .where(SecurityShift.security_shift_id == shift.security_shift_id)
         .returning(SecurityShift)
     )
     assert closed.closed_at is not None
     reopened = await dorm_db.one(
         pgd.update(SecurityShift)
-        .set(closed_at=pgd.case((SecurityShift.shift_code == "OTHER", pgd.now()), else_=None))
+        .set(closed_at=pgd.case((SecurityShift.shift_code == "OTHER", pgd.fn.now()), else_=None))
         .where(SecurityShift.security_shift_id == shift.security_shift_id)
         .returning(SecurityShift)
     )
