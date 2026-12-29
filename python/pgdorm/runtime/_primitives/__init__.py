@@ -80,6 +80,7 @@ from pgdorm.runtime._primitives._hydrate_jsonb_coerce import (
     check_table_column_oid_drift as check_table_column_oid_drift,
 )
 from pgdorm.runtime._primitives._listen import Channel as Channel
+from pgdorm.runtime._primitives._listen import ListenGap as ListenGap
 from pgdorm.runtime._primitives._listen import Notification as Notification
 from pgdorm.runtime._primitives._listen import build_payload_decoder as build_payload_decoder
 from pgdorm.runtime._primitives._listen import encode_notify_payload as encode_notify_payload

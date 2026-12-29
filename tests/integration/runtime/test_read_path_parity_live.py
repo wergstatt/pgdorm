@@ -134,6 +134,7 @@ _NON_HYDRATING_POOL_METHODS = frozenset(
         "drain",
         "drop_all",
         "drop_database",
+        "drop_partition",
         "drop_schema",
         "execute",
         "explain",

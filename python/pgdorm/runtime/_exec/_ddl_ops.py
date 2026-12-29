@@ -572,6 +572,87 @@ async def execute_detach_partition(
     return ddl.sql
 
 
+_DROP_PART_STATE_SQL = (
+    "SELECT c.relispartition, pn.nspname, p.relname, obj_description(c.oid, 'pg_class') "
+    "FROM pg_catalog.pg_class c "
+    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+    "LEFT JOIN pg_catalog.pg_inherits i ON i.inhrelid = c.oid "
+    "LEFT JOIN pg_catalog.pg_class p ON p.oid = i.inhparent "
+    "LEFT JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace "
+    "WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p')"
+)
+
+
+def _drop_part_marker(parent_schema: str, parent_table: str) -> str:
+    return f"pgdorm:drop_partition:{parent_schema}.{parent_table}"
+
+
+def _resolve_drop_partition_target(
+    parent: type[Table], name: type[Table] | str
+) -> tuple[str, str, str, str]:
+    p_schema = parent.__pg_meta__.schema or "public"
+    p_table = parent.__pg_meta__.table
+    if isinstance(name, str):
+        part_schema, part_table = resolve_partition_schema_name(name, p_schema)
+    else:
+        meta = name.__pg_meta__
+        part_schema, part_table = meta.schema or p_schema, meta.table
+    return p_schema, p_table, part_schema, part_table
+
+
+async def execute_drop_partition(
+    engine: PoolEngine,
+    parent: type[Table],
+    name: type[Table] | str,
+    *,
+    concurrently: bool = True,
+    if_exists: bool = False,
+) -> str:
+    """Safely detach and drop a partition of `parent`, recoverable across interruptions."""
+    # Validate parent/name upfront via detach compiler
+    compile_detach_partition(parent, name, concurrently=concurrently)
+    p_schema, p_table, part_schema, part_table = _resolve_drop_partition_target(parent, name)
+    drop_ddl = CompiledDdl.drop_table(part_schema, part_table, if_exists=True)
+    marker = _drop_part_marker(p_schema, p_table)
+
+    conn = await engine.acquire()
+    try:
+        res = (
+            await conn.execute_batch(
+                [_silent_q(_DROP_PART_STATE_SQL, (part_schema, part_table), (25, 25))]
+            )
+        )[0]
+    finally:
+        engine.release(conn)
+
+    if not res.rows:
+        if if_exists:
+            return drop_ddl.sql
+        raise SchemaLintError(
+            f"Partition {part_schema}.{part_table} does not exist "
+            "(pass if_exists=True to ignore already-dropped partitions)"
+        )
+
+    row = res.rows[0]
+    assert isinstance(row, tuple)
+    _, live_p_schema, live_p_name, comment = row
+    attached_to_parent = live_p_schema == p_schema and live_p_name == p_table
+    detached_by_us = live_p_name is None and comment == marker
+    if not attached_to_parent and not detached_by_us:
+        raise SchemaLintError(
+            f"Refusing to drop {part_schema}.{part_table}: "
+            f"it is not a partition of {p_schema}.{p_table}"
+        )
+
+    if attached_to_parent:
+        comment_ddl = CompiledDdl.comment_on_table(part_schema, part_table, marker)
+        await execute_standalone_ddl(engine, comment_ddl, allow_tx_search_path=True)
+        await execute_detach_partition(engine, parent, name, concurrently=concurrently)
+
+    await execute_standalone_ddl(engine, drop_ddl, allow_tx_search_path=True)
+    return drop_ddl.sql
+
+
 def ensure_temp_table_initialized(conn: PgConnection, table: type[Table]) -> bool:
     """Return True if CREATE TEMP TABLE DDL should be emitted on `conn`."""
     meta = table.__pg_meta__

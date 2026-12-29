@@ -5,7 +5,8 @@ import contextlib
 from collections.abc import Awaitable, Callable
 
 from pgdorm.runtime._primitives._driver_conn import PgConnection
-from pgdorm.runtime._primitives._errors import translate_wire_error
+from pgdorm.runtime._primitives._errors import WireTransportError, translate_wire_error
+from pgdorm.runtime._primitives._listen import ListenGap
 from pgdorm.runtime._primitives._wire_types import RawNotification, WireStmt
 
 
@@ -24,6 +25,7 @@ class RawListener:
         "_connect_fn",
         "_mark_reconnected",
         "_on_close",
+        "_pending_gap",
     )
 
     def __init__(
@@ -42,6 +44,7 @@ class RawListener:
         self._on_close = on_close
         self._closed = False
         self._mark_reconnected = False
+        self._pending_gap: ListenGap | None = None
 
     async def subscribe_initial(self) -> None:
         if not self._channels or self._conn is None:
@@ -111,6 +114,7 @@ class RawListener:
             else:
                 self._conn = conn
                 self._mark_reconnected = True
+                self._pending_gap = ListenGap(channels=tuple(self._channels))
                 return True
         return False
 
@@ -118,7 +122,11 @@ class RawListener:
         conn = self._conn
         if conn is not None and not conn.is_closed:
             return conn
-        if not self._auto_reconnect or not await self._reconnect():
+        if not self._auto_reconnect:
+            if not self._closed:
+                raise WireTransportError("PostgreSQL LISTEN connection closed")
+            return None
+        if not await self._reconnect():
             return None
         return self._conn
 
@@ -130,25 +138,49 @@ class RawListener:
             )
         return note
 
-    async def recv(self, *, timeout_ms: int | None = None) -> RawNotification | None:
+    def _pop_pending_gap(self) -> ListenGap | None:
+        gap = self._pending_gap
+        self._pending_gap = None
+        return gap
+
+    def _on_disconnect(self, conn: PgConnection, exc: Exception | None) -> bool:
+        """Close dropped connection; return True to retry reconnect, False to stop, or raise."""
+        with contextlib.suppress(OSError):
+            conn.close()
+        self._conn = None
+        if self._closed:
+            return False
+        if self._auto_reconnect:
+            return True
+        if exc is not None:
+            raise translate_wire_error(exc) from exc
+        raise WireTransportError("PostgreSQL LISTEN connection lost")
+
+    async def _recv_once(
+        self, timeout_s: float | None
+    ) -> tuple[bool, RawNotification | ListenGap | None]:
+        """Run one receive step; returns `(should_retry, item)`."""
+        if (gap := self._pop_pending_gap()) is not None:
+            return False, gap
+        conn = await self._ensure_connected()
+        if (gap := self._pop_pending_gap()) is not None:
+            return False, gap
+        if conn is None:
+            return False, None
+        try:
+            note = await conn.wait_notification(timeout_s=timeout_s)
+        except Exception as exc:  # noqa: BLE001 — handle psycopg OperationalError / socket close
+            return self._on_disconnect(conn, exc), None
+        if note is None and conn.is_closed:
+            return self._on_disconnect(conn, None), None
+        return False, self._tag_reconnected(note)
+
+    async def recv(self, *, timeout_ms: int | None = None) -> RawNotification | ListenGap | None:
         timeout_s = None if timeout_ms is None else timeout_ms / 1000.0
         while not self._closed:
-            conn = await self._ensure_connected()
-            if conn is None:
-                return None
-            try:
-                note = await conn.wait_notification(timeout_s=timeout_s)
-            except Exception:  # noqa: BLE001 — handle psycopg OperationalError / socket close
-                if self._closed or not self._auto_reconnect:
-                    return None
-                with contextlib.suppress(OSError):
-                    conn.close()
-                self._conn = None
-                continue
-            if note is None and conn.is_closed and self._auto_reconnect:
-                self._conn = None
-                continue
-            return self._tag_reconnected(note)
+            retry, item = await self._recv_once(timeout_s)
+            if not retry:
+                return item
         return None
 
     def force_close(self) -> None:

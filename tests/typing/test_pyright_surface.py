@@ -440,10 +440,10 @@ async def check_pyright_runtime_surface(pool: pgd.Pool, dual: pgd.DualPool, role
     await pool.notify(ch_profile, ProfileMeta(bio="hi"))
     async with pool.listen(ch_profile, ch_audit) as multi_listener:
         note = await multi_listener.recv(timeout=1.0)
-        assert_type(note, pgt.Notification[ProfileMeta | AuditMeta] | None)
+        assert_type(note, pgt.Notification[ProfileMeta | AuditMeta] | pgt.ListenGap | None)
     async with dual.listen(ch_ping) as ping_listener:
         ping_note = await ping_listener.recv()
-        assert_type(ping_note, pgt.Notification[str] | None)
+        assert_type(ping_note, pgt.Notification[str] | pgt.ListenGap | None)
 
 
 async def check_end_to_end_table_to_endpoint(

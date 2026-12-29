@@ -23,6 +23,7 @@ from pgdorm.runtime._exec._ddl_ops import execute_create_all as execute_create_a
 from pgdorm.runtime._exec._ddl_ops import execute_create_partitions as execute_create_partitions
 from pgdorm.runtime._exec._ddl_ops import execute_detach_partition as execute_detach_partition
 from pgdorm.runtime._exec._ddl_ops import execute_drop_all as execute_drop_all
+from pgdorm.runtime._exec._ddl_ops import execute_drop_partition as execute_drop_partition
 from pgdorm.runtime._exec._ddl_ops import execute_simulate_scale as execute_simulate_scale
 from pgdorm.runtime._exec._describe_runner import run_describe_on_pool as run_describe_on_pool
 from pgdorm.runtime._exec._describe_runner import (

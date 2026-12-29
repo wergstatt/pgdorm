@@ -314,6 +314,19 @@ class RollbackTestDB(TestDB):
             raise RuntimeError(_CONCURRENTLY_MSG)
         raise RuntimeError(_SEPARATE_CONN_MSG)
 
+    async def drop_partition(
+        self,
+        parent: type[Table],
+        name: type[Table] | str,
+        *,
+        concurrently: bool = True,
+        if_exists: bool = False,
+    ) -> Never:
+        del parent, name, if_exists
+        if concurrently:
+            raise RuntimeError(_CONCURRENTLY_MSG)
+        raise RuntimeError(_SEPARATE_CONN_MSG)
+
     def read_only(self) -> Never:
         raise RuntimeError(_SEPARATE_CONN_MSG)
 

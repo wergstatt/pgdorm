@@ -8,6 +8,7 @@ from typing import Self
 
 from pgdorm.runtime._primitives import (
     Channel,
+    ListenGap,
     Notification,
     PoolEngine,
     RawListener,
@@ -50,10 +51,10 @@ class Listener[T = str]:
         self,
         *,
         timeout: float | timedelta | None = None,  # noqa: ASYNC109 — public API contract
-    ) -> Notification[T] | None:
+    ) -> Notification[T] | ListenGap | None:
         raw_note = await self._raw.recv(timeout_ms=_timeout_to_ms(timeout))
-        if raw_note is None:
-            return None
+        if raw_note is None or isinstance(raw_note, ListenGap):
+            return raw_note
         return Notification(
             pid=raw_note.pid,
             channel=raw_note.channel,
@@ -64,7 +65,7 @@ class Listener[T = str]:
     def __aiter__(self) -> Self:
         return self
 
-    async def __anext__(self) -> Notification[T]:
+    async def __anext__(self) -> Notification[T] | ListenGap:
         note = await self.recv()
         if note is None:
             raise StopAsyncIteration

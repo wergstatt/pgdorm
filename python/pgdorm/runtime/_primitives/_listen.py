@@ -38,6 +38,13 @@ class Notification[T = str]:
     reconnected: bool = False
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ListenGap:
+    """Emitted immediately after a listener reconnects and re-subscribes to its channels."""
+
+    channels: tuple[str, ...]
+
+
 def validate_channel_name(name: object) -> str:
     if not isinstance(name, str) or not name:
         raise ValueError("Channel name must be a non-empty string")

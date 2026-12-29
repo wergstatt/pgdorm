@@ -26,6 +26,7 @@ from pgdorm.runtime._exec import (
     execute_detach_partition,
     execute_drop_all,
     execute_drop_database,
+    execute_drop_partition,
     execute_drop_schema,
     execute_simulate_scale,
     execute_standalone_ddl,
@@ -486,6 +487,18 @@ class _PoolDdlMixin:
     ) -> str:
         return await execute_detach_partition(
             self._ddl_engine, parent, name, concurrently=concurrently, finalize=finalize
+        )
+
+    async def drop_partition(
+        self,
+        parent: type[Table],
+        name: type[Table] | str,
+        *,
+        concurrently: bool = True,
+        if_exists: bool = False,
+    ) -> str:
+        return await execute_drop_partition(
+            self._ddl_engine, parent, name, concurrently=concurrently, if_exists=if_exists
         )
 
     async def attach_partition(
