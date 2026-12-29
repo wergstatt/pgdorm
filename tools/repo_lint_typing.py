@@ -701,9 +701,41 @@ def check_no_path_str_union(tree: ast.Module, rel: str, out: list[LintIssue]) ->
             _check_ann_path_str(node.value, rel, seen_lines, out)
 
 
+def _is_protocol_class(node: ast.ClassDef) -> bool:
+    return any(_base_expr_name(base) == "Protocol" for base in node.bases)
+
+
+def check_no_duplicate_protocols(pkg_root: Path, *, root: Path, out: list[LintIssue]) -> None:
+    """Reject any `Protocol` class name defined more than once across `python/pgdorm/`."""
+    defs: dict[str, list[tuple[str, int]]] = {}
+    for path in sorted(pkg_root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef) and _is_protocol_class(node):
+                defs.setdefault(node.name, []).append((rel, node.lineno))
+    for name, locs in sorted(defs.items()):
+        if len(locs) < 2:
+            continue
+        first_rel, first_line = locs[0]
+        for dup_rel, dup_line in locs[1:]:
+            out.append(
+                LintIssue(
+                    rule="duplicate-protocol",
+                    path=dup_rel,
+                    line=dup_line,
+                    message=(
+                        f"Protocol `{name}` is already defined at {first_rel}:{first_line}; "
+                        "share one Protocol in a lower layer or use a concrete type"
+                    ),
+                )
+            )
+
+
 __all__ = [
     "TY_IGNORE_BOUNDARY_THRESHOLD",
     "check_getattr_never_return",
+    "check_no_duplicate_protocols",
     "check_no_path_str_union",
     "check_ty_ignore_comments",
     "collect_public_object_hits",

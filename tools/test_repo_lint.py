@@ -379,3 +379,23 @@ def test_lint_repo_report_enforces_coverage_pragmas_cap(tmp_path: Path) -> None:
     report = lint_repo_report(root=tmp_path, dirs=("python",))
     assert report.coverage_pragma_count == 1
     assert report.errors_for("coverage-pragmas-cap")
+
+
+def test_lint_repo_report_rejects_duplicate_protocol_names(tmp_path: Path) -> None:
+    pkg = tmp_path / "python" / "pgdorm"
+    pkg.mkdir(parents=True)
+    (pkg / "_a.py").write_text(
+        "from typing import Protocol\nclass _Shared(Protocol):\n    x: int\n",
+        encoding="utf-8",
+    )
+    (pkg / "_b.py").write_text(
+        "from typing import Protocol\nclass _Shared(Protocol):\n    x: int\n"
+        "class _Unique(Protocol):\n    y: str\n",
+        encoding="utf-8",
+    )
+    report = lint_repo_report(root=tmp_path, dirs=("python",))
+    dups = report.errors_for("duplicate-protocol")
+    assert len(dups) == 1
+    assert "_Shared" in dups[0]
+    assert "python/pgdorm/_a.py:2" in dups[0]
+    assert "python/pgdorm/_b.py:2" in dups[0]

@@ -32,6 +32,7 @@ from repo_lint_rules import (
     check_imports,
     check_indented_sql,
     check_no_compile_value_error,
+    check_no_duplicate_protocols,
     check_no_internal_typed_dict,
     check_no_json_table_columns,
     check_no_path_str_union,
@@ -265,6 +266,8 @@ def lint_repo_report(*, root: Path = REPO_ROOT, dirs: Sequence[str] = SCAN_DIRS)
         total_getattrs += getattrs
     pkg_root = root / "python" / "pgdorm"
     scan_pkg = "python" in dirs and pkg_root.is_dir()
+    if scan_pkg:
+        check_no_duplicate_protocols(pkg_root, root=root, out=issues)
     public_objects = count_public_objects(pkg_root) if scan_pkg else 0
     ast_objects = count_ast_object_params(pkg_root) if scan_pkg else 0
     _check_repo_caps(
