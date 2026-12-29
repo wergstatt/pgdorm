@@ -495,3 +495,40 @@ def test_policy_subquery_and_partition_helpers() -> None:
         len(_helpers_mod.compile_lock_table_batch([Guest], mode=TableLockMode.SHARE, nowait=True))
         == 1
     )
+
+
+def test_nested_set_op_parenthesization_and_arm_limits() -> None:
+    """Nested set-op arms receive parens whenever precedence, right-nesting, or clauses require."""
+    a = pgd.select(Guest).columns(Guest.guest_id).where(Guest.guest_id == 1)
+    b = pgd.select(Guest).columns(Guest.guest_id).where(Guest.guest_id == 2)
+    c = pgd.select(Guest).columns(Guest.guest_id).where(Guest.guest_id == 3)
+
+    # Flat left-associated same-precedence chain keeps clean unparenthesized SQL.
+    flat = pgd.compile(pgd.union(pgd.union(a, b), c)).sql
+    assert "\n(\n" not in flat
+    assert not flat.startswith("(")
+
+    # Right-nested set-op arms are always parenthesized.
+    exc_r = pgd.compile(pgd.except_(a, pgd.except_(b, c))).sql
+    assert "EXCEPT\n(SELECT" in exc_r
+    assert exc_r.endswith(")")
+
+    # Lower-precedence left arm under INTERSECT is parenthesized.
+    inter_l = pgd.compile(pgd.intersect(pgd.union(a, b), c)).sql
+    assert inter_l.startswith("(SELECT")
+    assert ")\nINTERSECT\nSELECT" in inter_l
+
+    # ORDER BY / LIMIT / OFFSET on either arm is parenthesized.
+    lim_l = pgd.compile(pgd.union_all(a.order_by(Guest.guest_id).limit(1), b)).sql
+    assert lim_l.startswith("(SELECT")
+    assert "LIMIT $2)\nUNION ALL\nSELECT" in lim_l
+    lim_r = pgd.compile(pgd.union_all(a, b.order_by(Guest.guest_id).limit(1))).sql
+    assert "UNION ALL\n(SELECT" in lim_r
+    assert lim_r.endswith("LIMIT $3)")
+
+    # WithQuery inside a SetOp arm is parenthesized.
+    cte_a = pgd.cte("cte_a", a)
+    wq = pgd.with_(cte_a, query=pgd.select(cte_a).columns(cte_a.col("guest_id", int)))
+    w_sql = pgd.compile(pgd.union(wq, b)).sql
+    assert "(WITH cte_a AS" in w_sql
+    assert ")\nUNION\nSELECT" in w_sql

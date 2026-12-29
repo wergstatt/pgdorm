@@ -1,34 +1,27 @@
 """CTE hoisting, CTE SQL rendering, and `SetOp` compiler helpers."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from pgdorm.enums import SetOpKind
 from pgdorm.model import (
     AliasedExpr,
     ColBase,
     ColNode,
-    CurrvalNode,
-    ExcludedNode,
     ExistsNode,
     ExprBase,
     ExprNode,
     InSubqueryNode,
     LitNode,
     NamedExpr,
-    OldNewNode,
     OrderSpec,
     ParamNode,
-    ParamRef,
     QueryBuildError,
     SubqueryNode,
-    TableAlias,
-    TypeTableAlias,
-    UntypedParamRef,
     collect_subquery_nodes,
 )
 from pgdorm.query._ast import (
     Cte,
-    CteRef,
     Executable,
     FuncSource,
     ReadQuery,
@@ -36,9 +29,6 @@ from pgdorm.query._ast import (
     Select,
     SetOp,
     StmtChildren,
-    Truncate,
-    UnnestSource,
-    UpdateMany,
     WithQuery,
     WriteCte,
     iter_expr_nodes,
@@ -47,14 +37,7 @@ from pgdorm.query._clauses import GroupByItem, quote_ident
 from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, format_inline_lit
 
-_SETOP_KW: dict[SetOpKind, str] = {
-    SetOpKind.UNION: "UNION",
-    SetOpKind.UNION_ALL: "UNION ALL",
-    SetOpKind.INTERSECT: "INTERSECT",
-    SetOpKind.INTERSECT_ALL: "INTERSECT ALL",
-    SetOpKind.EXCEPT: "EXCEPT",
-    SetOpKind.EXCEPT_ALL: "EXCEPT ALL",
-}
+_INTERSECTS = (SetOpKind.INTERSECT, SetOpKind.INTERSECT_ALL)
 
 
 def _contains_row_lock(q: ReadQuery[object]) -> bool:
@@ -69,28 +52,7 @@ def _contains_row_lock(q: ReadQuery[object]) -> bool:
 _CTE_TYPES_SET: frozenset[type[object]] = frozenset({Cte, WriteCte, RecursiveCte})
 
 _LEAF_TYPES: frozenset[type[object]] = frozenset(
-    {
-        type(None),
-        str,
-        bytes,
-        int,
-        float,
-        bool,
-        ColNode,
-        LitNode,
-        ParamNode,
-        ParamRef,
-        UntypedParamRef,
-        ExcludedNode,
-        OldNewNode,
-        CurrvalNode,
-        TableAlias,
-        TypeTableAlias,
-        UnnestSource,
-        CteRef,
-        UpdateMany,
-        Truncate,
-    }
+    (type(None), str, bytes, int, float, bool, ColNode, LitNode, ParamNode)
 )
 
 
@@ -156,6 +118,14 @@ def has_any_cte(root: object) -> bool:
     return False
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _CteWalk:
+    bound: set[str]
+    out: list[Cte | RecursiveCte]
+    seen_ids: set[int]
+    seen_by_name: dict[str, Cte | WriteCte | RecursiveCte]
+
+
 def collect_unbound_ctes(
     stmt: Executable[object],
     bound_names: set[str],
@@ -169,85 +139,63 @@ def collect_unbound_ctes(
     by_name: dict[str, Cte | WriteCte | RecursiveCte] = (
         seen_by_name if seen_by_name is not None else {c.name: c for c in out}
     )
-    _walk_stmt_for_ctes(stmt, bound_names, out, set(), by_name)
+    _walk_stmt_for_ctes(
+        stmt, _CteWalk(bound=bound_names, out=out, seen_ids=set(), seen_by_name=by_name)
+    )
 
 
-def _walk_source_for_ctes(
-    src: object,
-    bound_names: set[str],
-    out: list[Cte | RecursiveCte],
-    seen_ids: set[int],
-    seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
-) -> None:
+def _walk_source_for_ctes(src: object, st: _CteWalk) -> None:
     if isinstance(src, WriteCte):
-        if src.name not in bound_names:
+        if src.name not in st.bound:
             raise QueryBuildError(
                 f"Writable CTE '{src.name}' must be explicitly bound with "
                 f"pg.with_({src.name}, query=...)"
             )
     elif isinstance(src, (Cte, RecursiveCte)):
-        _record_unbound_cte(src, bound_names, out, seen_ids, seen_by_name)
+        _record_unbound_cte(src, st)
     elif isinstance(src, FuncSource):
-        _walk_expr_for_ctes(src.func_expr, bound_names, out, seen_ids, seen_by_name)
+        _walk_expr_for_ctes(src.func_expr, st)
 
 
-def _walk_expr_for_ctes(
-    item: object,
-    bound_names: set[str],
-    out: list[Cte | RecursiveCte],
-    seen_ids: set[int],
-    seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
-) -> None:
+def _walk_expr_for_ctes(item: object, st: _CteWalk) -> None:
     for node in iter_expr_nodes(item):
         for sub in collect_subquery_nodes(node):
             assert isinstance(sub.payload, Executable)
-            _walk_stmt_for_ctes(sub.payload, bound_names, out, seen_ids, seen_by_name)
+            _walk_stmt_for_ctes(sub.payload, st)
 
 
-def _walk_stmt_for_ctes(
-    stmt: Executable[object],
-    bound_names: set[str],
-    out: list[Cte | RecursiveCte],
-    seen_ids: set[int],
-    seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
-) -> None:
+def _walk_stmt_for_ctes(stmt: Executable[object], st: _CteWalk) -> None:
     sid = id(stmt)
-    if sid in seen_ids:
+    if sid in st.seen_ids:
         return
-    seen_ids.add(sid)
+    st.seen_ids.add(sid)
     ch = stmt.children()
     for src in ch.sources:
-        _walk_source_for_ctes(src, bound_names, out, seen_ids, seen_by_name)
+        _walk_source_for_ctes(src, st)
     for sub in ch.stmts:
-        _walk_stmt_for_ctes(sub, bound_names, out, seen_ids, seen_by_name)
+        _walk_stmt_for_ctes(sub, st)
     for item in ch.exprs:
-        _walk_expr_for_ctes(item, bound_names, out, seen_ids, seen_by_name)
+        _walk_expr_for_ctes(item, st)
 
 
-def _record_unbound_cte(
-    obj: Cte | RecursiveCte,
-    bound_names: set[str],
-    out: list[Cte | RecursiveCte],
-    seen_ids: set[int],
-    seen_by_name: dict[str, Cte | WriteCte | RecursiveCte],
-) -> None:
+def _record_unbound_cte(obj: Cte | RecursiveCte, st: _CteWalk) -> None:
     oid = id(obj)
-    if oid in seen_ids:
+    if oid in st.seen_ids:
         return
-    seen_ids.add(oid)
-    existing = seen_by_name.get(obj.name)
+    st.seen_ids.add(oid)
+    existing = st.seen_by_name.get(obj.name)
     if existing is not None and existing is not obj:
         raise QueryBuildError(f"Duplicate CTE name '{obj.name}'")
-    if obj.name in bound_names:
+    if obj.name in st.bound:
         return
     if isinstance(obj, Cte):
-        _walk_stmt_for_ctes(obj.query, bound_names, out, seen_ids, seen_by_name)
+        _walk_stmt_for_ctes(obj.query, st)
     else:
-        _walk_stmt_for_ctes(obj.base, bound_names, out, seen_ids, seen_by_name)
-        _walk_stmt_for_ctes(obj.step, bound_names, out, seen_ids, seen_by_name)
-    bound_names.add(obj.name)
-    seen_by_name[obj.name] = obj
-    out.append(obj)
+        _walk_stmt_for_ctes(obj.base, st)
+        _walk_stmt_for_ctes(obj.step, st)
+    st.bound.add(obj.name)
+    st.seen_by_name[obj.name] = obj
+    st.out.append(obj)
 
 
 def render_cte_list(
@@ -278,25 +226,29 @@ def _render_single_cte(
     return format_cte_block(c.name, body, columns=c.columns, materialized=mat)
 
 
+def _fmt_ident_list(raw: object) -> str:
+    seq = raw if isinstance(raw, tuple) else (raw,)
+    return ", ".join(quote_ident(_col_or_str(col)) for col in seq)
+
+
 def _render_search_cycle(c: RecursiveCte) -> str:
     parts: list[str] = []
     if c.search is not None:
         order_kw = "DEPTH" if c.search.order.value == "depth" else "BREADTH"
-        raw_by = c.search.by if isinstance(c.search.by, tuple) else (c.search.by,)
-        by_cols = ", ".join(quote_ident(_col_or_str(col)) for col in raw_by)
         parts.append(
-            f"\n  SEARCH {order_kw} FIRST BY {by_cols} SET {quote_ident(c.search.set_col)}"
+            f"\n  SEARCH {order_kw} FIRST BY {_fmt_ident_list(c.search.by)} "
+            f"SET {quote_ident(c.search.set_col)}"
         )
     if c.cycle is not None:
-        raw_cyc = c.cycle.columns if isinstance(c.cycle.columns, tuple) else (c.cycle.columns,)
-        cyc_cols = ", ".join(quote_ident(_col_or_str(col)) for col in raw_cyc)
         mark_default = ""
         if c.cycle.mark_value is not True or c.cycle.default_value is not False:
-            mark_sql = format_inline_lit(c.cycle.mark_value)
-            def_sql = format_inline_lit(c.cycle.default_value)
-            mark_default = f" TO {mark_sql} DEFAULT {def_sql}"
+            mark_default = (
+                f" TO {format_inline_lit(c.cycle.mark_value)} "
+                f"DEFAULT {format_inline_lit(c.cycle.default_value)}"
+            )
         parts.append(
-            f"\n  CYCLE {cyc_cols} SET {quote_ident(c.cycle.set_col)}{mark_default} "
+            f"\n  CYCLE {_fmt_ident_list(c.cycle.columns)} "
+            f"SET {quote_ident(c.cycle.set_col)}{mark_default} "
             f"USING {quote_ident(c.cycle.using_col)}"
         )
     return "".join(parts)
@@ -304,6 +256,29 @@ def _render_search_cycle(c: RecursiveCte) -> str:
 
 def _col_or_str(item: object) -> str:
     return item.name if isinstance(item, (ColBase, AliasedExpr, NamedExpr)) else str(item)
+
+
+def _render_arm(
+    writer: SqlWriter,
+    arm: ReadQuery[object],
+    parent_op: SetOpKind | None,
+    render_any_stmt: StmtRenderer,
+) -> str:
+    sql = render_any_stmt(writer, arm, False)
+    needs_parens = (
+        isinstance(arm, WithQuery)
+        or (
+            isinstance(arm, (Select, SetOp))
+            and (
+                bool(arm.order_by_specs) or arm.limit_val is not None or arm.offset_val is not None
+            )
+        )
+        or (
+            isinstance(arm, SetOp)
+            and (parent_op is None or (parent_op in _INTERSECTS and arm.op not in _INTERSECTS))
+        )
+    )
+    return f"({sql})" if needs_parens else sql
 
 
 def compile_set_op_body(
@@ -314,11 +289,18 @@ def compile_set_op_body(
     """Render `SetOp` (`UNION [ALL]` / `INTERSECT [ALL]` / `EXCEPT [ALL]`)."""
     if _contains_row_lock(set_op.left) or _contains_row_lock(set_op.right):
         raise QueryBuildError("Row-level locking is not allowed inside UNION/INTERSECT/EXCEPT arms")
-    left_sql = render_any_stmt(writer, set_op.left, False)
-    right_sql = render_any_stmt(writer, set_op.right, False)
-    lines = [left_sql, _SETOP_KW[set_op.op], right_sql]
+    lines = [
+        _render_arm(writer, set_op.left, set_op.op, render_any_stmt),
+        set_op.op.value.replace("_", " ").upper(),
+        _render_arm(writer, set_op.right, None, render_any_stmt),
+    ]
     if set_op.order_by_specs:
-        ob = ", ".join(writer.write_order_spec(o) for o in set_op.order_by_specs)
+        prev_qual = writer.qualify_cols
+        writer.qualify_cols = False
+        try:
+            ob = ", ".join(writer.write_order_spec(o) for o in set_op.order_by_specs)
+        finally:
+            writer.qualify_cols = prev_qual
         lines.append(f"ORDER BY {ob}")
     if set_op.limit_val is not None:
         if (
