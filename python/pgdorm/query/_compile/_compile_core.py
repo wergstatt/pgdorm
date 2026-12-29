@@ -37,6 +37,7 @@ from pgdorm.query._ast import (
     unwrap_table_cls,
 )
 from pgdorm.query._clauses import NewRef, OldRef, TuplePostTarget, build_tuple_post_target
+from pgdorm.query._compile._compile_cte import has_any_cte
 from pgdorm.query._compile._compile_dml import (
     compile_delete_body,
     compile_insert_body,
@@ -172,9 +173,14 @@ def render_stmt_recursive(writer: SqlWriter, stmt: Executable[object], exists_mo
     raise TypeError(f"Unsupported statement type for compilation: {type(stmt).__name__}")
 
 
-def _collect_all_ctes(
+def _unwrap_explicit_ctes(
     stmt: Executable[object],
-) -> tuple[list[Cte | WriteCte | RecursiveCte], Executable[object]]:
+) -> tuple[
+    list[Cte | WriteCte | RecursiveCte],
+    set[str],
+    dict[str, Cte | WriteCte | RecursiveCte],
+    Executable[object],
+]:
     explicit_ctes: list[Cte | WriteCte | RecursiveCte] = []
     bound_names: set[str] = set()
     seen_by_name: dict[str, Cte | WriteCte | RecursiveCte] = {}
@@ -188,6 +194,15 @@ def _collect_all_ctes(
                 bound_names.add(c.name)
                 seen_by_name[c.name] = c
         main_stmt = main_stmt.query
+    return explicit_ctes, bound_names, seen_by_name, main_stmt
+
+
+def _collect_all_ctes(
+    stmt: Executable[object],
+) -> tuple[list[Cte | WriteCte | RecursiveCte], Executable[object]]:
+    if not isinstance(stmt, (WithQuery, WriteWithQuery)) and not has_any_cte(stmt):
+        return [], stmt
+    explicit_ctes, bound_names, seen_by_name, main_stmt = _unwrap_explicit_ctes(stmt)
     hoisted: list[Cte | RecursiveCte] = []
     for c in explicit_ctes:
         if isinstance(c, (Cte, WriteCte)):

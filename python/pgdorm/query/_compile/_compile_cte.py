@@ -1,19 +1,63 @@
 """CTE hoisting, CTE SQL rendering, and `SetOp` compiler helpers."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
+from operator import attrgetter
 
 from pgdorm.enums import SetOpKind
-from pgdorm.model import AliasedExpr, ColBase, ExprBase, NamedExpr, QueryBuildError
+from pgdorm.model import (
+    AliasedExpr,
+    ColBase,
+    ColNode,
+    Create,
+    CurrvalNode,
+    ExcludedNode,
+    ExistsNode,
+    ExprBase,
+    ExprNode,
+    FuncNode,
+    InSubqueryNode,
+    LitNode,
+    NamedExpr,
+    OldNewNode,
+    OrderSpec,
+    ParamNode,
+    ParamRef,
+    QueryBuildError,
+    SubqueryNode,
+    Table,
+    TableAlias,
+    TypeTableAlias,
+    UntypedParamRef,
+    WindowNode,
+)
 from pgdorm.query._ast import (
+    AsofJoinSpec,
     Cte,
+    CteRef,
+    Delete,
+    FuncSelect,
+    FuncSource,
+    Insert,
+    InsertFromSelect,
+    InsertMany,
+    KnnJoinSpec,
+    Merge,
+    OnConflictSpec,
     ReadQuery,
     RecursiveCte,
+    Returning,
     Select,
     SetOp,
+    Truncate,
+    UnnestSource,
+    Update,
+    UpdateMany,
     WithQuery,
     WriteCte,
+    WriteWithQuery,
 )
+from pgdorm.query._clauses import GroupByItem
 from pgdorm.query._compile._ddl_validate import quote_ident
 from pgdorm.query._compile._sql_fmt import format_cte_block
 from pgdorm.query._compile._writer import SqlWriter, StmtRenderer, format_inline_lit
@@ -37,6 +81,299 @@ def _contains_row_lock(q: ReadQuery[object]) -> bool:
     return _contains_row_lock(q.query)
 
 
+_CTE_TYPES_SET: frozenset[type[object]] = frozenset({Cte, WriteCte, RecursiveCte})
+
+_LEAF_TYPES: frozenset[type[object]] = frozenset(
+    {
+        type(None),
+        str,
+        bytes,
+        int,
+        float,
+        bool,
+        ColNode,
+        LitNode,
+        ParamNode,
+        ParamRef,
+        UntypedParamRef,
+        ExcludedNode,
+        OldNewNode,
+        CurrvalNode,
+        TableAlias,
+        TypeTableAlias,
+        UnnestSource,
+        CteRef,
+        UpdateMany,
+        Truncate,
+    }
+)
+
+
+@lru_cache(maxsize=256)
+def _table_col_getters(cls: type[Table]) -> tuple[Callable[[object], object], ...]:
+    return tuple(attrgetter(col) for col in cls.__pg_meta__.columns)
+
+
+def _push_temporal_joins(specs: Sequence[AsofJoinSpec | KnnJoinSpec], stack: list[object]) -> None:
+    for spec in specs:
+        stack.append(spec.on_at_left.node)
+        for left_e, _ in spec.by_pairs:
+            stack.append(left_e.node)
+        if spec.where_expr is not None:
+            stack.append(spec.where_expr.node)
+
+
+def _push_select_extras(sel: Select[object], stack: list[object]) -> None:
+    for sa in sel.semi_anti_joins:
+        if sa.on_expr is not None:
+            stack.append(sa.on_expr.node)
+        if sa.where_expr is not None:
+            stack.append(sa.where_expr.node)
+    if sel.asof_joins or sel.knn_joins:
+        _push_temporal_joins((*sel.asof_joins, *sel.knn_joins), stack)
+    for inc in sel.includes:
+        if inc.on_expr is not None:
+            stack.append(inc.on_expr.node)
+        if inc.where_expr is not None:
+            stack.append(inc.where_expr.node)
+        if inc.order_by:
+            stack.extend(inc.order_by)
+
+
+def _push_select_joins(sel: Select[object], stack: list[object]) -> bool:
+    cte_types = _CTE_TYPES_SET
+    for j in sel.joins:
+        if type(j.target) in cte_types:
+            return True
+        if j.on_expr is not None:
+            stack.append(j.on_expr.node)
+        stack.extend(j.extra_on)
+    return False
+
+
+def _push_select_laterals(sel: Select[object], stack: list[object]) -> None:
+    for lat in sel.laterals:
+        stack.append(lat.source.query)
+        if lat.on_expr is not None:
+            stack.append(lat.on_expr.node)
+
+
+def _push_select(sel: Select[object], stack: list[object]) -> bool:
+    src = sel.source
+    if src is not None:
+        if type(src) in _CTE_TYPES_SET:
+            return True
+        if isinstance(src, FuncSource):
+            stack.append(src.func_expr.node)
+    if sel.joins and _push_select_joins(sel, stack):
+        return True
+    if sel.laterals:
+        _push_select_laterals(sel, stack)
+    for seq in (
+        sel.where_preds,
+        sel.explicit_columns,
+        sel.having_preds,
+        sel.order_by_specs,
+        sel.group_by_items,
+        sel.distinct_on,
+    ):
+        if seq:
+            stack.extend(seq)
+    if sel.semi_anti_joins or sel.asof_joins or sel.knn_joins or sel.includes:
+        _push_select_extras(sel, stack)
+    return False
+
+
+def _push_update(upd: Update[object], stack: list[object]) -> bool:
+    if upd.from_sources:
+        for src in upd.from_sources:
+            if type(src) in _CTE_TYPES_SET:
+                return True
+    if upd.where_preds:
+        stack.extend(upd.where_preds)
+    for _, val in upd.assignments:
+        if isinstance(val, ExprBase):
+            stack.append(val.node)
+    return False
+
+
+def _push_delete(d: Delete[object], stack: list[object]) -> bool:
+    if d.using_sources:
+        for src in d.using_sources:
+            if type(src) in _CTE_TYPES_SET:
+                return True
+    if d.where_preds:
+        stack.extend(d.where_preds)
+    return False
+
+
+def _push_on_conflict(oc: OnConflictSpec, stack: list[object]) -> None:
+    if oc.target_items:
+        stack.extend(oc.target_items)
+    if oc.target_where is not None:
+        stack.append(oc.target_where.node)
+    if oc.update_where is not None:
+        stack.append(oc.update_where.node)
+    for _, val in oc.update_assignments:
+        if isinstance(val, ExprBase):
+            stack.append(val.node)
+
+
+def _push_row_exprs(row: object, stack: list[object]) -> None:
+    if isinstance(row, Mapping):
+        vals: Sequence[object] | object = tuple(row.values())
+    elif isinstance(row, Create):
+        vals = tuple(row._values.values())
+    elif isinstance(row, Table):
+        vals = tuple(g(row) for g in _table_col_getters(type(row)))
+    else:
+        return
+    for val in vals:
+        if isinstance(val, ExprBase):
+            stack.append(val.node)
+
+
+def _push_insert(
+    ins: Insert[object] | InsertFromSelect[object] | InsertMany[object], stack: list[object]
+) -> bool:
+    if isinstance(ins, Insert):
+        if ins.from_select_query is not None:
+            stack.append(ins.from_select_query)
+        if ins.row_value is not None:
+            _push_row_exprs(ins.row_value, stack)
+    if ins.on_conflict is not None:
+        _push_on_conflict(ins.on_conflict, stack)
+    for _, val in ins.overrides:
+        if isinstance(val, ExprBase):
+            stack.append(val.node)
+    return False
+
+
+def _push_merge(m: Merge[object, object], stack: list[object]) -> bool:
+    src = m.source
+    if src is not None:
+        if type(src) in _CTE_TYPES_SET:
+            return True
+        if isinstance(src, ReadQuery):
+            stack.append(src)
+    if m.on_pred is not None:
+        stack.append(m.on_pred.node)
+    for wc in m.when_clauses:
+        if wc.condition is not None:
+            stack.append(wc.condition.node)
+        for _, val in wc.assignments:
+            if isinstance(val, ExprBase):
+                stack.append(val.node)
+    return False
+
+
+def _push_returning(ret: Returning[object], stack: list[object]) -> bool:
+    stack.append(ret.stmt)
+    stack.extend(ret.returning_items)
+    return False
+
+
+def _push_setop(s: SetOp[object], stack: list[object]) -> bool:
+    stack.append(s.left)
+    stack.append(s.right)
+    if s.order_by_specs:
+        stack.extend(s.order_by_specs)
+    return False
+
+
+def _push_with(w: WithQuery[object] | WriteWithQuery[object], stack: list[object]) -> bool:
+    if w.ctes:
+        return True
+    stack.append(w.query)
+    return False
+
+
+_CTE_SCAN_DISPATCH: dict[type[object], Callable[..., bool]] = {
+    Select: _push_select,
+    FuncSelect: _push_select,
+    Update: _push_update,
+    Delete: _push_delete,
+    Insert: _push_insert,
+    InsertFromSelect: _push_insert,
+    InsertMany: _push_insert,
+    Merge: _push_merge,
+    Returning: _push_returning,
+    SetOp: _push_setop,
+    WithQuery: _push_with,
+    WriteWithQuery: _push_with,
+}
+
+
+def _push_func_node(node: FuncNode, stack: list[object]) -> None:
+    if node.args:
+        stack.extend(node.args)
+    for _, val in node.named_args:
+        stack.append(val)
+    if node.order_by:
+        stack.extend(node.order_by)
+    if node.within_group:
+        stack.extend(node.within_group)
+
+
+def _push_expr_node(node: ExprNode, stack: list[object]) -> None:
+    if isinstance(node, (ExistsNode, SubqueryNode)):
+        stack.append(node.payload)
+    elif isinstance(node, InSubqueryNode):
+        stack.append(node.left)
+        stack.append(node.payload)
+    elif isinstance(node, FuncNode):
+        _push_func_node(node, stack)
+    elif isinstance(node, WindowNode):
+        stack.append(node.expr)
+        if node.partition_by:
+            stack.extend(node.partition_by)
+        if node.order_by:
+            stack.extend(node.order_by)
+    else:
+        stack.extend(node.children())
+
+
+def _push_non_expr_item(cur: object, stack: list[object]) -> None:
+    if isinstance(cur, OrderSpec):
+        stack.append(cur.expr)
+    elif isinstance(cur, GroupByItem):
+        stack.extend(cur.exprs)
+        for grp in cur.sets:
+            stack.extend(grp)
+    elif isinstance(cur, (tuple, list)):
+        stack.extend(cur)
+    elif isinstance(cur, dict):
+        stack.extend(cur.values())
+
+
+def has_any_cte(root: object) -> bool:
+    """Fast iterative pre-check returning True iff `root` references any CTE."""
+    stack: list[object] = [root]
+    leaf_types = _LEAF_TYPES
+    cte_types = _CTE_TYPES_SET
+    dispatch = _CTE_SCAN_DISPATCH
+    while stack:
+        cur = stack.pop()
+        t = type(cur)
+        if t in leaf_types or isinstance(cur, (type, ColBase)):
+            continue
+        if t in cte_types:
+            return True
+        if isinstance(cur, ExprBase):
+            stack.append(cur.node)
+            continue
+        if isinstance(cur, ExprNode):
+            _push_expr_node(cur, stack)
+            continue
+        handler = dispatch.get(t)
+        if handler is not None:
+            if handler(cur, stack):
+                return True
+            continue
+        _push_non_expr_item(cur, stack)
+    return False
+
+
 def collect_unbound_ctes(
     obj: object,
     bound_names: set[str],
@@ -45,6 +382,8 @@ def collect_unbound_ctes(
     seen_by_name: dict[str, Cte | WriteCte | RecursiveCte] | None = None,
 ) -> None:
     """Recursively discover unbound read/recursive CTEs referenced inside a statement."""
+    if not has_any_cte(obj):
+        return
     by_name: dict[str, Cte | WriteCte | RecursiveCte] = (
         seen_by_name if seen_by_name is not None else {c.name: c for c in out}
     )

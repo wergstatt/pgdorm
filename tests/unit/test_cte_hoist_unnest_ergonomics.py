@@ -247,3 +247,149 @@ def test_select_col_and_invalid_on_conflict_target_raise_query_build_error() -> 
         )
     )
     assert dedup.sql.count("shared_r AS (") == 1
+
+
+def test_cte_precheck_covers_all_positions() -> None:
+    import importlib
+    from datetime import date
+
+    cte_mod = importlib.import_module("pgdorm.query._compile._compile_cte")
+    has_any_cte = cte_mod.has_any_cte
+
+    from tests.test_support.dorm import Booking, DoorEvent, Region, RoomAssignment, StageGuestFeed
+
+    c = pgd.cte("c_room", pgd.select(Room).columns(Room.room_id, Room.dormitory_id))
+    sub_id = pgd.select(c).columns(c[Room.room_id]).limit(1, allow_unordered=True, reason="test")
+    sub_scalar = pgd.subquery(sub_id)
+    sub_exists = pgd.exists(pgd.select(c).columns(c[Room.room_id]))
+
+    # Non-CTE queries must return False.
+    assert has_any_cte(pgd.select(Guest).where(Guest.guest_id == 1)) is False
+    assert has_any_cte(pgd.select_expr(pgd.param("x", int))) is False
+    assert has_any_cte(pgd.update(Guest).set(peanut_points=1).where(Guest.guest_id == 1)) is False
+    assert has_any_cte(pgd.delete(Guest).where(Guest.guest_id == 1)) is False
+    from typing import NamedTuple
+
+    class _RegRow(NamedTuple):
+        code: str
+        name: str
+
+    assert has_any_cte(pgd.insert(Region).values(Region(code="EU", name="Europe"))) is False
+    assert has_any_cte(pgd.insert(Region).values(_RegRow("EU", "Europe"), by_name=True)) is False
+    assert has_any_cte(pgd.insert(Region).values(pgd.Create(Region, code="EU", name="E"))) is False
+    assert has_any_cte(pgd.truncate(StageGuestFeed)) is False
+    assert (
+        has_any_cte(
+            pgd.select(Room)
+            .distinct(Room.dormitory_id)
+            .group_by(pgd.fn.grouping_sets((Room.dormitory_id,)))
+        )
+        is False
+    )
+
+    # Every position where a CTE can appear must return True.
+    lat = pgd.lateral(pgd.select(c).columns(c[Room.room_id]), alias="lat_c")
+    cte_queries = [
+        # Source & Join
+        pgd.select(c).columns(c[Room.room_id]),
+        pgd.select(Dormitory).join_cte(c, Dormitory.dormitory_id, c[Room.dormitory_id]),
+        pgd.select(Dormitory).join(
+            Room, on=(Room.dormitory_id == Dormitory.dormitory_id) & sub_exists
+        ),
+        # Lateral
+        pgd.select(Dormitory).join_lateral(lat, on=sub_exists),
+        # WHERE / HAVING / Projection / ORDER BY / GROUP BY / DISTINCT ON
+        pgd.select(Room).where(sub_exists),
+        pgd.select(Room).where(
+            pgd.in_subquery(Room.room_id, pgd.select(c).columns(c[Room.room_id]))
+        ),
+        pgd.select(Room).columns(sub_scalar),
+        pgd.select(Room).group_by(Room.dormitory_id).having(pgd.fn.count() > sub_scalar),
+        pgd.select(Room).order_by(sub_scalar.asc()),
+        pgd.select(Room).group_by(pgd.fn.rollup(sub_scalar)),
+        pgd.select(Room).group_by(pgd.fn.grouping_sets((sub_scalar,))),
+        pgd.select(Room).distinct(sub_scalar),
+        # FuncSource
+        pgd.select_from_func(pgd.func("generate_series", 1, sub_scalar, returns=int), alias="gs"),
+        # Semi/anti, asof, knn, include
+        pgd.select(Dormitory).semi_join(
+            Room, on=(Room.dormitory_id == Dormitory.dormitory_id) & sub_exists
+        ),
+        pgd.select(Dormitory).semi_join(Room, where=sub_exists),
+        pgd.select(Room).asof_join(
+            DoorEvent,
+            on_at=(pgd.lit(date(2026, 1, 1)), DoorEvent.scanned_at),
+            where=sub_exists,
+        ),
+        pgd.select(Room).knn_join(
+            DoorEvent,
+            on_at=(pgd.lit(date(2026, 1, 1)), DoorEvent.scanned_at),
+            where=sub_exists,
+        ),
+        pgd.select(Dormitory).include(
+            Room, alias="rooms", where=sub_exists, order_by=[sub_scalar.asc()]
+        ),
+        pgd.select(Dormitory).include(
+            Room, alias="rooms", on=(Room.dormitory_id == Dormitory.dormitory_id) & sub_exists
+        ),
+        # FuncNode named_args / order_by / within_group & WindowNode partition_by / order_by
+        pgd.select(Room).columns(
+            pgd.func("f", named={"a": sub_scalar}, returns=int),
+        ),
+        pgd.select(Room).columns(
+            pgd.fn.array_agg(Room.room_id, order_by=[sub_scalar.asc()]),
+        ),
+        pgd.select(Room).columns(
+            pgd.fn.percentile_disc(0.5, within_group=[sub_scalar.asc()]),
+        ),
+        pgd.select(Room).columns(
+            pgd.fn.row_number().over(partition_by=sub_scalar, order_by=Room.room_id.asc()),
+        ),
+        pgd.select(Room).columns(
+            pgd.fn.row_number().over(order_by=sub_scalar.asc()),
+        ),
+        # Set operation arms and ordering
+        pgd.select(c).columns(c[Room.room_id]).union_all(pgd.select(Room).columns(Room.room_id)),
+        pgd.select(Room).columns(Room.room_id).union_all(pgd.select(c).columns(c[Room.room_id])),
+        pgd.select(Room)
+        .columns(Room.room_id)
+        .union_all(pgd.select(Room).columns(Room.room_id))
+        .order_by(sub_scalar.asc()),
+        # DML: Update, Delete, Insert, InsertFromSelect, Merge, Returning
+        pgd.update(Room).from_(c).set(max_weight_kg=1).where(Room.room_id == c[Room.room_id]),
+        pgd.update(Room).set(max_weight_kg=sub_scalar).where(Room.room_id == 1),
+        pgd.delete(Room).using(c).where(Room.room_id == c[Room.room_id]),
+        pgd.insert(Room).from_select(
+            pgd.select(c).columns(c[Room.dormitory_id]), columns=[Room.dormitory_id]
+        ),
+        pgd.insert(Region).values(Region(code="X", name="N"), name=sub_scalar),
+        pgd.insert(Region).values(pgd.Create(Region, code="X", name=sub_scalar)),
+        pgd.insert(Region).values({"code": "X", "name": sub_scalar}, by_name=True),
+        pgd.insert(Region)
+        .values(Region(code="X", name="N"))
+        .on_conflict_do_update(Region.code, name=sub_scalar, where=sub_exists),
+        pgd.insert(Region)
+        .values(Region(code="X", name="N"))
+        .on_conflict_do_nothing(Region.code, target_where=sub_exists),
+        pgd.merge(Room).using(c).on((Room.room_id, c[Room.room_id])).when_matched_do_nothing(),
+        pgd.merge(Room)
+        .using(pgd.select(c).columns(c[Room.room_id]))
+        .on(Room.room_id)
+        .when_matched_do_nothing(),
+        pgd.merge(Region)
+        .using(Region)
+        .on(Region.code)
+        .when_matched_update(where=sub_exists, name=sub_scalar),
+        pgd.update(Room).set(max_weight_kg=1).where(Room.room_id == 1).returning(sub_scalar),
+        pgd.with_(c, query=pgd.select(Room).columns(Room.room_id)),
+    ]
+    for q in cte_queries:
+        assert has_any_cte(q) is True, f"Missed CTE in: {q!r}"
+
+    # Verify container fallbacks, empty WithQuery, and non-CTE joins
+    from pgdorm.query import WithQuery
+
+    assert has_any_cte((c,)) is True
+    assert has_any_cte({"k": c}) is True
+    assert has_any_cte(WithQuery(ctes=(), query=pgd.select(Guest))) is False
+    assert has_any_cte(pgd.select(Booking).join(RoomAssignment)) is False
