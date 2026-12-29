@@ -198,6 +198,7 @@ class ExprRenderCtx:
         "qualify_cols",
         "reuse_exprs",
         "search_path",
+        "table_scope",
     )
 
     def __init__(
@@ -207,14 +208,24 @@ class ExprRenderCtx:
         qualify_cols: bool = False,
         alias_remap: Mapping[str, str] | None = None,
         search_path: str | None = None,
+        table_scope: Mapping[str, str | None] | None = None,
     ) -> None:
         self.mode = mode
         self.qualify_cols = qualify_cols
         self.alias_remap: dict[str, str] = dict(alias_remap) if alias_remap else {}
         self.search_path = search_path
+        self.table_scope: dict[str, str | None] | None = (
+            dict(table_scope) if table_scope is not None else None
+        )
         self.expr_cache: dict[ExprNode, str] = {}
         self.reuse_exprs = False
         self.in_initplan = False
+
+    def push_table_scope(self, entries: Mapping[str, str | None]) -> dict[str, str | None] | None:
+        """Layer `entries` onto the active visible-table scope and return the previous scope."""
+        prev = self.table_scope
+        self.table_scope = {**prev, **entries} if prev is not None else dict(entries)
+        return prev
 
     def emit_literal(self, node: LitNode) -> str:
         """Render a non-inline `LitNode` (inline SQL by default; overridden for `$N` binding)."""
@@ -284,12 +295,31 @@ def _join_orders(ctx: ExprRenderCtx, items: tuple[OrderSpec, ...]) -> str:
     return ", ".join(format_order_spec(ctx, o) for o in items)
 
 
+def _check_col_scope(ctx: ExprRenderCtx, node: ColNode, tbl: str, mapped: str) -> None:
+    scope = ctx.table_scope
+    if scope is None:
+        return
+    if mapped not in scope:
+        raise QueryBuildError(
+            f"Column '{tbl}.{node.name}' belongs to a table that is not part of this statement. "
+            "Join the table, or use pgd.exists(...)."
+        )
+    visible_schema = scope[mapped]
+    if node.schema is not None and visible_schema != node.schema:
+        vis_desc = f"{visible_schema}.{mapped}" if visible_schema else mapped
+        raise QueryBuildError(
+            f"Column '{node.schema}.{tbl}.{node.name}' is hidden by '{vis_desc}'. "
+            "Use Table.alias(...) for one of the two."
+        )
+
+
 def _emit_col(ctx: ExprRenderCtx, node: ColNode, _parent_prec: int) -> str:
     ident = ctx.mode.quote_ident
     col_sql = ident(node.name)
     tbl = node.table
     if tbl is not None:
         mapped = ctx.alias_remap.get(tbl, tbl) if ctx.alias_remap else tbl
+        _check_col_scope(ctx, node, tbl, mapped)
         if ctx.qualify_cols or mapped != tbl:
             return f"{ident(mapped)}.{col_sql}"
     return col_sql
