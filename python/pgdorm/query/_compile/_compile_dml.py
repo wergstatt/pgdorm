@@ -224,9 +224,8 @@ def _returning_scope(stmt: Executable[object]) -> dict[str, str | None]:
         src = stmt.source
         s_schema = unwrap_table_cls(src).__pg_meta__.schema if is_concrete_table(src) else None
         return {"t": stmt.table.__pg_meta__.schema, "s": s_schema}
-    if isinstance(stmt, (Insert, InsertFromSelect, InsertMany)):
-        return source_scope_entries((stmt.table,))
-    return {}
+    assert isinstance(stmt, (Insert, InsertFromSelect, InsertMany))
+    return source_scope_entries((stmt.table,))
 
 
 def render_returning_clause(

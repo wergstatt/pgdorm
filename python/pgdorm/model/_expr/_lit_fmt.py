@@ -185,11 +185,6 @@ def _emit_box_lit(val: Box, _pg_type: str | None) -> str:
     return f"{quote_literal(str(val))}::box"
 
 
-@_emit_lit_value.register(list)
-def _emit_list_lit(val: list[object], pg_type: str | None) -> str:
-    return _emit_array_lit(val, pg_type)
-
-
 @_emit_lit_value.register(tuple)
 def _emit_tuple_lit(val: tuple[object, ...], pg_type: str | None) -> str:
     if pg_type == "tid" and len(val) == 2:

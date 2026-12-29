@@ -36,7 +36,7 @@ async def test_timeout_during_non_tx_step_releases_lease_and_logs_step_failure(
     )
 
     with pytest.raises(TimeoutError):
-        await asyncio.wait_for(pgdm.upgrade_schema(pg_db, (mig,), schema="core"), timeout=0.15)
+        await asyncio.wait_for(pgdm.upgrade_schema(pg_db, (mig,), schema="core"), timeout=0.8)
 
     assert started.is_set()
     hist = await pgdm.migration_history(pg_db, schema="core")

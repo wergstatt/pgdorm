@@ -3,7 +3,7 @@
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Protocol, Self, runtime_checkable
+from typing import Self
 
 from pgdorm.migrate._catalog import (
     HasSchemaAttr,
@@ -397,17 +397,9 @@ def apply_migration_role_delta(
     return frozenset(before), frozenset(after)
 
 
-@runtime_checkable
-class _HasReplaces(Protocol):
-    @property
-    def replaces(self) -> Sequence[str]: ...
-
-
 def migration_replaces(mig: Migration) -> tuple[str, ...]:
     """Return the tuple of pre-squash migration versions replaced by `mig`, if any."""
-    if isinstance(mig, _HasReplaces):
-        return tuple(mig.replaces)
-    return ()
+    return mig.replaces
 
 
 def check_replaces_state(

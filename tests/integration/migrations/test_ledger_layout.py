@@ -237,6 +237,14 @@ async def test_upgrade_from_v5_ledger_without_managed_roles_column_requires_no_m
     async with await psycopg.AsyncConnection.connect(
         private_dsn, autocommit=True, prepare_threshold=None
     ) as conn:
+        await conn.execute(
+            "INSERT INTO _pgdm.migration_record "
+            "(target_schema, version, title, checksum, "
+            " migration_mode_type_id, migration_status_type_id, started_at) "
+            "VALUES ('other_schema', '20260101_000000', 'other', %s, 1, 2, now()), "
+            "       ('core', '20260101_000001', 'failed_row', %s, 1, 3, now())",
+            (uuid4(), uuid4()),
+        )
         await conn.execute("ALTER TABLE _pgdm.migration_record DROP COLUMN managed_roles")
         await conn.execute("ALTER TABLE _pgdm.migration_record DROP COLUMN backend_start")
         await conn.execute(
@@ -262,7 +270,7 @@ async def test_upgrade_from_v5_ledger_without_managed_roles_column_requires_no_m
         # 1. ReadPool reads history, drift, and plan_upgrade without error or DDL.
         async with await ReadPool.connect(private_dsn, pool_mode=pg_info.pool_mode) as reader:
             history = await pgdm.migration_history(reader, schema="core")
-            assert [h.title for h in history] == ["v5_initial"]
+            assert [h.title for h in history] == ["v5_initial", "failed_row"]
             assert history[0].managed_roles is None
             assert history[0].backend_start is None
             assert (await pgdm.check_drift(reader, tables=(Region,), schema="core")).in_sync
@@ -272,7 +280,8 @@ async def test_upgrade_from_v5_ledger_without_managed_roles_column_requires_no_m
         async with await pgd.Pool.connect(ro_dsn, pool_mode=pg_info.pool_mode) as limited:
             assert (await pgdm.check_drift(limited, tables=(Region,), schema="core")).in_sync
             assert [h.title for h in await pgdm.migration_history(limited, schema="core")] == [
-                "v5_initial"
+                "v5_initial",
+                "failed_row",
             ]
             latest = await pgm_exec.latest_applied(limited, schema="core")
             assert latest is not None
