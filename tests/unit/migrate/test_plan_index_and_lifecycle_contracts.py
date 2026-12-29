@@ -128,9 +128,13 @@ def test_create_index_coercion_storage_params_include_where_and_requires() -> No
             dep("table", "app", "item"),
             absent("index", "app", "item", "ix_item_expr"),
             dep("col", "app", "item", "code"),
+            dep("col_type", "app", "item", "code"),
             dep("col", "app", "item", "item_id"),
+            dep("col_type", "app", "item", "item_id"),
             dep("col", "app", "item", "note"),
+            dep("col_type", "app", "item", "note"),
             dep("col", "app", "item", "active"),
+            dep("col_type", "app", "item", "active"),
         }
     )
 

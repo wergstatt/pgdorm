@@ -236,3 +236,106 @@ def test_index_order_asc_normalization_and_drop_constraint_contracts() -> None:
     drop_plan = pgdm.compile_plan((drop_check_named_pkey,), schema="app")
     assert drop_plan.hazards[0].level is pgdm.HazardLevel.BREAKING
     assert drop_plan.steps[0].hazard_level is pgdm.HazardLevel.BREAKING
+
+
+def test_column_type_change_orders_dependents_generated_cols_policies_and_warns() -> None:
+    cur_tbl = pgdm.TableSnapshot(
+        name="item",
+        schema="app",
+        columns=(
+            col("item_id", primary_key=True),
+            col("qty", "integer", default_sql="1"),
+            pgdm.ColumnSnapshot(
+                name="qty_label",
+                pg_type="text",
+                generated_expr="qty::text",
+                generated_stored=True,
+                comment="computed label",
+            ),
+            col("unrelated", "text"),
+        ),
+        primary_key_columns=("item_id",),
+        unique_constraints=(pgdm.UniqueSnapshot(name="uq_item_qty", columns=("qty",)),),
+        checks=(pgdm.CheckSnapshot(name="ck_item_qty", expr_sql="qty > 0"),),
+        indexes=(pgdm.IndexSnapshot(name="ix_item_qty", columns=("qty",), where_sql="qty > 0"),),
+        rls_enabled=True,
+        policies=(
+            pgdm.PolicySnapshot(
+                name="pol_qty",
+                cmd=pgdm.enums.PolicyCmd.SELECT,
+                using_sql="qty > 0",
+            ),
+        ),
+    )
+    des_tbl = pgdm.TableSnapshot(
+        name="item",
+        schema="app",
+        columns=(
+            col("item_id", primary_key=True),
+            col("qty", "bigint", default_sql="2"),
+            pgdm.ColumnSnapshot(
+                name="qty_label",
+                pg_type="text",
+                generated_expr="qty::text || 'x'",
+                generated_stored=True,
+                comment="computed label",
+            ),
+            col("unrelated", "text"),
+        ),
+        primary_key_columns=("item_id",),
+        unique_constraints=(
+            pgdm.UniqueSnapshot(name="uq_item_qty_big", columns=("qty", "unrelated")),
+        ),
+        checks=(pgdm.CheckSnapshot(name="ck_item_qty_big", expr_sql="qty >= 0"),),
+        indexes=(
+            pgdm.IndexSnapshot(
+                name="ix_item_qty_big", columns=("qty",), unique=True, where_sql="qty >= 0"
+            ),
+        ),
+        rls_enabled=True,
+        policies=(
+            pgdm.PolicySnapshot(
+                name="pol_qty",
+                cmd=pgdm.enums.PolicyCmd.SELECT,
+                using_sql="qty >= 0",
+            ),
+        ),
+    )
+    cur = pgdm.SchemaSnapshot(schema="app", tables={"item": cur_tbl})
+    des = pgdm.SchemaSnapshot(schema="app", tables={"item": des_tbl})
+    ops = pgdm.diff_snapshots(cur, des)
+    kinds = [op.op_kind for op in ops]
+    alter_i = kinds.index("alter_column_type")
+
+    # Every dependent drop (default, generated col, check, unique, index, policy) precedes alter
+    for before_kind in (
+        "drop_column_default",
+        "drop_column",
+        "drop_constraint",
+        "drop_index",
+        "drop_policy",
+    ):
+        assert kinds.index(before_kind) < alter_i, (before_kind, kinds)
+
+    # Every dependent add/set runs strictly after alter
+    for after_kind in (
+        "set_column_default",
+        "add_column",
+        "add_check",
+        "add_unique",
+        "create_index",
+        "create_policy",
+    ):
+        assert kinds.index(after_kind) > alter_i, (after_kind, kinds)
+
+    online_plan = pgdm.compile_plan(
+        ops, schema="app", online=True, current_snapshot=cur, target_snapshot=des
+    )
+    win_hazards = [h for h in online_plan.hazards if h.code == "unindexed_type_change_window"]
+    assert len(win_hazards) == 2
+    assert any("uniqueness protection" in h.message for h in win_hazards)
+
+    offline_plan = pgdm.compile_plan(
+        ops, schema="app", online=False, current_snapshot=cur, target_snapshot=des
+    )
+    assert not any(h.code == "unindexed_type_change_window" for h in offline_plan.hazards)

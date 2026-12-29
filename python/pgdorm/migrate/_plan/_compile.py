@@ -11,13 +11,17 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
 )
 from pgdorm.migrate._plan._op_base import PlanOp, resolve_op_target
-from pgdorm.migrate._plan._ops_index import DropIndex
+from pgdorm.migrate._plan._ops_col_alter import AlterColumnType
+from pgdorm.migrate._plan._ops_constraints import AddUnique
+from pgdorm.migrate._plan._ops_constraints_misc import DropConstraint
+from pgdorm.migrate._plan._ops_index import CreateIndex, DropIndex
 from pgdorm.migrate._plan._ops_table import CreateTable, RenameTable
 from pgdorm.migrate._plan._versioning import (
     compute_checksum,
     format_migration_slug,
     new_migration_version,
 )
+from pgdorm.migrate.enums import ConstraintKind, HazardLevel
 
 
 def _collect_invalid_index_names(
@@ -91,6 +95,57 @@ def _op_hazards(
     return op.hazards(is_new_table=is_new)
 
 
+def _unindexed_type_change_hazards(
+    ops: tuple[PlanOp, ...],
+    schema: str,
+    *,
+    online: bool,
+    current_snapshot: SchemaSnapshot | None,
+    target_snapshot: SchemaSnapshot | None,
+) -> list[MigrationHazard]:
+    if not online:
+        return []
+    dropped_before: set[tuple[str, str]] = set()
+    altered_after_drop: set[tuple[str, str]] = set()
+    hazards: list[MigrationHazard] = []
+    for op in ops:
+        if isinstance(op, DropIndex) or (
+            isinstance(op, DropConstraint) and op.constraint_kind is ConstraintKind.UNIQUE
+        ):
+            dropped_before.add(
+                resolve_op_target(
+                    op.table, schema, current=current_snapshot, target=target_snapshot
+                )
+            )
+        elif isinstance(op, AlterColumnType):
+            tkey = resolve_op_target(
+                op.table, schema, current=current_snapshot, target=target_snapshot
+            )
+            if tkey in dropped_before:
+                altered_after_drop.add(tkey)
+        elif isinstance(op, (CreateIndex, AddUnique)):
+            tkey = resolve_op_target(
+                op.table, schema, current=current_snapshot, target=target_snapshot
+            )
+            if tkey in altered_after_drop:
+                obj_name = op.index.name if isinstance(op, CreateIndex) else op.unique.name
+                is_uq = op.index.unique if isinstance(op, CreateIndex) else True
+                kind_msg = "uniqueness protection" if is_uq else "index coverage"
+                hazards.append(
+                    MigrationHazard(
+                        level=HazardLevel.LOCK_SENSITIVE,
+                        code="unindexed_type_change_window",
+                        message=(
+                            f"Table '{tkey[1]}' temporarily has no {kind_msg} between dropping the "
+                            f"old index/constraint for type change and concurrently building "
+                            f"'{obj_name}'"
+                        ),
+                        table=tkey[1],
+                    )
+                )
+    return hazards
+
+
 def compile_plan(
     ops: Sequence[PlanOp],
     *,
@@ -131,6 +186,16 @@ def compile_plan(
                 target=target_snapshot,
             )
         )
+
+    all_hazards.extend(
+        _unindexed_type_change_hazards(
+            op_tuple,
+            schema,
+            online=online,
+            current_snapshot=current_snapshot,
+            target_snapshot=target_snapshot,
+        )
+    )
 
     before_hash = current_snapshot.canonical_hash() if current_snapshot is not None else None
     after_hash = target_snapshot.canonical_hash() if target_snapshot is not None else None

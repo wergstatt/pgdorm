@@ -56,6 +56,7 @@ class AddCheck(_TableOp):
                 dep("table", ctx.schema, ctx.table),
                 dep("constraint", ctx.schema, ctx.table, self.check.name, DependencyState.ABSENT),
                 *(dep("col", ctx.schema, ctx.table, c) for c in ref_cols),
+                *(dep("col_type", ctx.schema, ctx.table, c) for c in ref_cols),
             }
         )
 
@@ -115,6 +116,7 @@ class AddExclude(_TableOp):
                 dep("table", ctx.schema, ctx.table),
                 dep("constraint", ctx.schema, ctx.table, self.exclude.name, DependencyState.ABSENT),
                 *(dep("col", ctx.schema, ctx.table, c) for c in cols),
+                *(dep("col_type", ctx.schema, ctx.table, c) for c in cols),
             }
         )
 
@@ -172,6 +174,7 @@ class AddTemporalConstraint(_TableOp):
                     DependencyState.ABSENT,
                 ),
                 *(dep("col", ctx.schema, ctx.table, c) for c in cols),
+                *(dep("col_type", ctx.schema, ctx.table, c) for c in cols),
             }
         )
 

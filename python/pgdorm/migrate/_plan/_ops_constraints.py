@@ -65,6 +65,7 @@ class AddPrimaryKey(_TableOp):
                 dep("pk", ctx.schema, ctx.table, state=DependencyState.ABSENT),
                 dep("constraint", ctx.schema, ctx.table, self.name, DependencyState.ABSENT),
                 *(dep("col", ctx.schema, ctx.table, c) for c in self.columns),
+                *(dep("col_type", ctx.schema, ctx.table, c) for c in self.columns),
             }
         )
 
@@ -107,7 +108,9 @@ class AddForeignKey(_TableOp):
                 dep("constraint", ctx.schema, ctx.table, self.fk.name, DependencyState.ABSENT),
                 dep("pk", ref_sch, self.fk.ref_table, state=DependencyState.ABSENT),
                 *(dep("col", ctx.schema, ctx.table, c) for c in self.fk.columns),
+                *(dep("col_type", ctx.schema, ctx.table, c) for c in self.fk.columns),
                 *(dep("col", ref_sch, self.fk.ref_table, rc) for rc in self.fk.ref_columns),
+                *(dep("col_type", ref_sch, self.fk.ref_table, rc) for rc in self.fk.ref_columns),
                 dep("unique", ref_sch, self.fk.ref_table, ",".join(self.fk.ref_columns)),
             }
         )
@@ -205,6 +208,7 @@ class AddUnique(_TableOp):
                 dep("table", ctx.schema, ctx.table),
                 dep("constraint", ctx.schema, ctx.table, self.unique.name, DependencyState.ABSENT),
                 *(dep("col", ctx.schema, ctx.table, c) for c in self.unique.columns),
+                *(dep("col_type", ctx.schema, ctx.table, c) for c in self.unique.columns),
             }
         )
 

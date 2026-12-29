@@ -325,7 +325,12 @@ def test_column_ops_dependency_provides_and_requires() -> None:
     alter_ty = pgdm.AlterColumnType(table="app.item", column="qty", new_type="bigint")
     assert alter_ty.provides("app") == frozenset({dep("col_type", "app", "item", "qty")})
     assert alter_ty.requires("app", known_cols_by_table=known) == frozenset(
-        {dep("table", "app", "item"), absent("gen_dep", "app", "item", "qty")}
+        {
+            dep("table", "app", "item"),
+            absent("col_dep", "app", "item", "qty"),
+            absent("default", "app", "item", "qty"),
+            absent("gen_dep", "app", "item", "qty"),
+        }
     )
 
     alter_expr = pgdm.AlterColumnExpression(table="app.item", column="gross", new_expr="qty * 4")

@@ -334,7 +334,9 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             dep("unique", "core", "parent", "parent_id"),
             absent("pk", "core", "parent"),
             dep("col", "app", "item", "parent_id"),
+            dep("col_type", "app", "item", "parent_id"),
             dep("col", "core", "parent", "parent_id"),
+            dep("col_type", "core", "parent", "parent_id"),
         }
     )
     assert pgdm.AddCheck(table="app.item", check=_SAMPLE_CHK).requires(
@@ -344,6 +346,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             dep("table", "app", "item"),
             absent("constraint", "app", "item", "ck_item_qty"),
             dep("col", "app", "item", "qty"),
+            dep("col_type", "app", "item", "qty"),
         }
     )
     add_uq = pgdm.AddUnique(table="app.item", unique=_SAMPLE_UQ)
@@ -353,6 +356,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             dep("table", "app", "item"),
             absent("constraint", "app", "item", "uq_item_code"),
             dep("col", "app", "item", "code"),
+            dep("col_type", "app", "item", "code"),
         }
     )
     add_pk = pgdm.AddPrimaryKey(table="app.item", name="pk_item", columns=("item_id",))
@@ -365,6 +369,7 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             absent("pk", "app", "item"),
             absent("constraint", "app", "item", "pk_item"),
             dep("col", "app", "item", "item_id"),
+            dep("col_type", "app", "item", "item_id"),
         }
     )
     add_temp = pgdm.AddTemporalConstraint(table="app.item", temporal=_SAMPLE_TEMP)
@@ -375,7 +380,9 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             dep("table", "app", "item"),
             absent("constraint", "app", "item", "tq_item_span"),
             dep("col", "app", "item", "code"),
+            dep("col_type", "app", "item", "code"),
             dep("col", "app", "item", "span"),
+            dep("col_type", "app", "item", "span"),
         }
     )
     add_ex = pgdm.AddExclude(table="app.item", exclude=_SAMPLE_EX)
@@ -385,8 +392,11 @@ def test_constraint_ops_dependencies_ident_hazards_and_validation() -> None:
             dep("table", "app", "item"),
             absent("constraint", "app", "item", "ex_item_span"),
             dep("col", "app", "item", "code"),
+            dep("col_type", "app", "item", "code"),
             dep("col", "app", "item", "span"),
+            dep("col_type", "app", "item", "span"),
             dep("col", "app", "item", "active"),
+            dep("col_type", "app", "item", "active"),
         }
     )
 

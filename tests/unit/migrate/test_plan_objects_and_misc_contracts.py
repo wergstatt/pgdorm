@@ -295,7 +295,9 @@ def test_create_policy_provides_requires_hazards_and_compile_steps() -> None:
             absent("policy", "app", "item", "p_upd_rw"),
             dep("role", "", "", "app_rw"),
             dep("col", "app", "item", "tenant_id"),
+            dep("col_type", "app", "item", "tenant_id"),
             dep("col", "app", "item", "status"),
+            dep("col_type", "app", "item", "status"),
         }
     )
     assert (

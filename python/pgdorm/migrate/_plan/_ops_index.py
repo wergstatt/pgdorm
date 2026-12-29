@@ -143,6 +143,7 @@ class CreateIndex(_TableOp):
                 dep("table", ctx.schema, ctx.table),
                 dep("index", ctx.schema, ctx.table, self.index.name, DependencyState.ABSENT),
                 *(dep("col", ctx.schema, ctx.table, c) for c in cols),
+                *(dep("col_type", ctx.schema, ctx.table, c) for c in cols),
             }
         )
 

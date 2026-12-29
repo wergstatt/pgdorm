@@ -18,6 +18,7 @@ from pgdorm.migrate._plan._op_base import (
     check_ident_length,
     dep,
     extract_referenced_cols,
+    lookup_table_snapshot,
     resolve_role_ref,
     resolve_table_ref,
     set_fields,
@@ -350,6 +351,7 @@ class CreatePolicy(_TableOp):
             dep("rls_force", ctx.schema, ctx.table),
             dep("policy", ctx.schema, ctx.table, self.policy.name, DependencyState.ABSENT),
             *(dep("col", ctx.schema, ctx.table, c) for c in cols),
+            *(dep("col_type", ctx.schema, ctx.table, c) for c in cols),
         }
         for role in self.policy.roles:
             if role != "PUBLIC":
@@ -398,12 +400,23 @@ class DropPolicy(_TableOp):
         )
 
     def _provides(self, ctx: OpContext) -> frozenset[OperationDependency]:
-        return frozenset(
-            {
-                dep("policy", ctx.schema, ctx.table, self.name, DependencyState.ABSENT),
-                dep("policy", ctx.schema, ctx.table, state=DependencyState.ABSENT),
-            }
-        )
+        deps = {
+            dep("policy", ctx.schema, ctx.table, self.name, DependencyState.ABSENT),
+            dep("policy", ctx.schema, ctx.table, state=DependencyState.ABSENT),
+        }
+        tbl = lookup_table_snapshot(ctx.current, ctx.schema, ctx.table)
+        if tbl is not None:
+            known = {c.name for c in tbl.columns}
+            for pol in tbl.policies:
+                if pol.name == self.name:
+                    ref_cols = extract_referenced_cols(pol.using_sql, known) | (
+                        extract_referenced_cols(pol.with_check_sql, known)
+                    )
+                    for col_name in ref_cols:
+                        deps.add(
+                            dep("col_dep", ctx.schema, ctx.table, col_name, DependencyState.ABSENT)
+                        )
+        return frozenset(deps)
 
     def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
         return frozenset(

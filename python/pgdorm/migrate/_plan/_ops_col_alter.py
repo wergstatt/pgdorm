@@ -155,6 +155,8 @@ class AlterColumnType(_ColumnOp):
         return frozenset(
             {
                 dep("table", ctx.schema, ctx.table),
+                dep("col_dep", ctx.schema, ctx.table, self.column, DependencyState.ABSENT),
+                dep("default", ctx.schema, ctx.table, self.column, DependencyState.ABSENT),
                 dep("gen_dep", ctx.schema, ctx.table, self.column, DependencyState.ABSENT),
             }
         )
@@ -246,6 +248,15 @@ class SetColumnDefault(_ColumnOp):
         validate_sql_fragment(default_sql, label="DEFAULT")
         set_fields(
             self, table=tbl, column=resolve_col_ref(column, table_ref=tbl), default_sql=default_sql
+        )
+
+    def _requires(self, ctx: OpContext) -> frozenset[OperationDependency]:
+        return frozenset(
+            {
+                dep("table", ctx.schema, ctx.table),
+                dep("col", ctx.schema, ctx.table, self.column),
+                dep("col_type", ctx.schema, ctx.table, self.column),
+            }
         )
 
     def steps(self, ctx: OpContext) -> Iterator[MigrationStep]:

@@ -27,7 +27,7 @@ from pgdorm.migrate._plan._diff_rbac import (
     _diff_rls_and_policies,
     _diff_roles_and_grants,
 )
-from pgdorm.migrate._plan._op_base import PlanOp
+from pgdorm.migrate._plan._op_base import PlanOp, extract_referenced_cols
 from pgdorm.migrate._plan._ops_col_alter import (
     AlterColumnExpression,
     AlterColumnType,
@@ -135,6 +135,8 @@ def _diff_regular_column(
         if des_c.default_sql is None:
             ops.append(DropColumnDefault(table=tref, column=cur_c.name))
         else:
+            if type_changed and cur_c.default_sql is not None:
+                ops.append(DropColumnDefault(table=tref, column=cur_c.name))
             ops.append(
                 SetColumnDefault(table=tref, column=cur_c.name, default_sql=des_c.default_sql)
             )
@@ -218,6 +220,33 @@ def _diff_col_nullability_and_comment(
         ops.append(SetComment(table=tref, column=cur_c.name, comment=des_c.comment))
 
 
+def _recreate_dependent_generated_cols(
+    tref: str,
+    cur_cols: dict[str, ColumnSnapshot],
+    des_cols: dict[str, ColumnSnapshot],
+    ops: list[PlanOp],
+) -> None:
+    altered_cols = {op.column for op in ops if isinstance(op, AlterColumnType)}
+    if not altered_cols:
+        return
+    already_dropped = {op.column for op in ops if isinstance(op, DropColumn)}
+    known = set(cur_cols)
+    for cname, cur_c in cur_cols.items():
+        if cname in already_dropped or cur_c.generated_expr is None or cname not in des_cols:
+            continue
+        if extract_referenced_cols(cur_c.generated_expr, known) & altered_cols:
+            ops[:] = [
+                op
+                for op in ops
+                if not (isinstance(op, AlterColumnExpression) and op.column == cname)
+            ]
+            des_c = des_cols[cname]
+            ops.append(DropColumn(table=tref, column=cname))
+            ops.append(AddColumn(table=tref, column=des_c))
+            if des_c.comment is not None:
+                ops.append(SetComment(table=tref, column=cname, comment=des_c.comment))
+
+
 def _diff_storage_params(tref: str, cur: TableSnapshot, des: TableSnapshot) -> list[PlanOp]:
     cur_sp = {k.lower(): normalize_storage_param_value(v) for k, v in cur.storage_params}
     des_sp_raw = {k.lower(): v for k, v in des.storage_params}
@@ -267,6 +296,8 @@ def diff_existing_table(
     for cname in cur_cols:
         if cname not in des_cols:
             ops.append(DropColumn(table=tref, column=cname))
+
+    _recreate_dependent_generated_cols(tref, cur_cols, des_cols, ops)
 
     ops.extend(_diff_pk_and_seeds(tref, cur, des))
     ops.extend(_diff_fks(tref, cur, des, default_schema))
