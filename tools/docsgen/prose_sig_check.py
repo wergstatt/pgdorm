@@ -1,14 +1,15 @@
-"""Wheel-free AST call-kwarg validator for `pg.*`, `pgm.*`, `pgdorm.testing`, and pool/tx/pipe."""
+"""Griffe-backed call-kwarg validator for `pgd.*`, `pgdm.*`, `pgdorm.testing`, and pool/tx/pipe."""
 
 import ast
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 
+import griffe
+
 from _compat import frozendict
-from docsgen.reference_check import collect_public_exports
-from docsgen.sig_sync import resolve_symbol
+from api_index import module_exports, resolve_member
 
 _SKIP_CALL_CLASSES = frozenset({"Table", "TypeTable", "Create", "Patch"})
 
@@ -27,11 +28,15 @@ _INSTANCE_CLASS_GROUPS: frozendict[str, tuple[str, ...]] = frozendict(
         "pipe": ("Pipeline", "ReadPipeline"),
     }
 )
+_KW_PARAM_KINDS = (
+    griffe.ParameterKind.positional_or_keyword,
+    griffe.ParameterKind.keyword_only,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CallSig:
-    """Accepted keyword-argument surface for a callable extracted purely via AST."""
+    """Accepted keyword-argument surface for a callable extracted statically via Griffe."""
 
     kwarg_names: frozenset[str]
     has_var_kw: bool
@@ -47,107 +52,76 @@ def merge_call_sigs(prev: CallSig | None, cur: CallSig) -> CallSig:
     )
 
 
-def _is_staticmethod(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    return any(isinstance(d, ast.Name) and d.id == "staticmethod" for d in fn.decorator_list)
+def _is_staticmethod(fn: griffe.Function) -> bool:
+    return any(str(dec.callable_path).endswith("staticmethod") for dec in fn.decorators)
 
 
-def _is_overload(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+def _has_init_false_dataclass(cls: griffe.Class) -> bool:
     return any(
-        (isinstance(d, ast.Name) and d.id == "overload")
-        or (isinstance(d, ast.Attribute) and d.attr == "overload")
-        for d in fn.decorator_list
+        str(dec.callable_path).endswith("dataclass") and "init=False" in str(dec.value)
+        for dec in cls.decorators
     )
 
 
-def _extract_fn_sig(fn: ast.FunctionDef | ast.AsyncFunctionDef, *, is_method: bool) -> CallSig:
-    args = fn.args.args[1:] if (is_method and not _is_staticmethod(fn)) else fn.args.args
-    names = {a.arg for a in args} | {a.arg for a in fn.args.kwonlyargs}
-    return CallSig(kwarg_names=frozenset(names), has_var_kw=fn.args.kwarg is not None)
+def call_sig_from_function(fn: griffe.Function, *, is_method: bool) -> CallSig:
+    """Extract accepted keyword-argument names from a Griffe `Function` (including overloads)."""
+    names: set[str] = set()
+    has_var_kw = False
+    for sig in fn.overloads or [fn]:
+        params = list(sig.parameters)
+        if is_method and not _is_staticmethod(sig) and params:
+            params = params[1:]
+        for param in params:
+            if param.kind in _KW_PARAM_KINDS:
+                names.add(param.name)
+            elif param.kind is griffe.ParameterKind.var_keyword:
+                has_var_kw = True
+    return CallSig(kwarg_names=frozenset(names), has_var_kw=has_var_kw)
 
 
-def _sig_from_funcs(
-    fns: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], *, is_method: bool
-) -> CallSig | None:
-    overloads = [f for f in fns if _is_overload(f)]
-    targets = overloads or [fns[-1]]
-    merged: CallSig | None = None
-    for fn in targets:
-        merged = merge_call_sigs(merged, _extract_fn_sig(fn, is_method=is_method))
-    return merged
+def _find_inherited_init(cls: griffe.Class) -> griffe.Function | None:
+    for base in cls.resolved_bases:
+        if not isinstance(base, griffe.Class):
+            continue
+        init = base.members.get("__init__")
+        if isinstance(init, griffe.Function) and init.lineno is not None:
+            return init
+        if (found := _find_inherited_init(base)) is not None:
+            return found
+    return None
 
 
-def _is_dataclass(cls_node: ast.ClassDef) -> bool:
-    for dec in cls_node.decorator_list:
-        target = dec.func if isinstance(dec, ast.Call) else dec
-        if (isinstance(target, ast.Name) and target.id == "dataclass") or (
-            isinstance(target, ast.Attribute) and target.attr == "dataclass"
-        ):
-            return True
-    return False
-
-
-def _is_classvar_ann(ann: ast.expr) -> bool:
-    target = ann.value if isinstance(ann, ast.Subscript) else ann
-    return (isinstance(target, ast.Name) and target.id == "ClassVar") or (
-        isinstance(target, ast.Attribute) and target.attr == "ClassVar"
-    )
-
-
-def _is_field_init_false(value: ast.expr | None) -> bool:
-    if not isinstance(value, ast.Call):
-        return False
-    return any(
-        kw.arg == "init" and isinstance(kw.value, ast.Constant) and kw.value.value is False
-        for kw in value.keywords
-    )
-
-
-def _sig_from_class(cls_node: ast.ClassDef) -> CallSig | None:
-    if cls_node.name in _SKIP_CALL_CLASSES:
+def _sig_from_class(cls: griffe.Class) -> CallSig | None:
+    if cls.name in _SKIP_CALL_CLASSES:
         return None
-    inits = [
-        item
-        for item in cls_node.body
-        if isinstance(item, ast.FunctionDef) and item.name == "__init__"
-    ]
-    if inits:
-        return _sig_from_funcs(inits, is_method=True)
-    if not _is_dataclass(cls_node):
-        return None
-    fields: set[str] = set()
-    for item in cls_node.body:
-        if (
-            isinstance(item, ast.AnnAssign)
-            and isinstance(item.target, ast.Name)
-            and not item.target.id.startswith("_")
-            and not _is_classvar_ann(item.annotation)
-            and not _is_field_init_false(item.value)
-        ):
-            fields.add(item.target.id)
-    return CallSig(kwarg_names=frozenset(fields), has_var_kw=False)
+    init = cls.members.get("__init__")
+    if isinstance(init, griffe.Function):
+        if init.lineno is None and _has_init_false_dataclass(cls):
+            inherited = _find_inherited_init(cls)
+            if inherited is not None:
+                return call_sig_from_function(inherited, is_method=True)
+        return call_sig_from_function(init, is_method=True)
+    return None
 
 
 def _resolve_symbol_sig(mod_name: str, sym: str) -> CallSig | None:
     try:
-        _, _, defs = resolve_symbol(mod_name, sym)
+        _, target = resolve_member(mod_name, sym)
     except ValueError:
         return None
-    fns = [d for d in defs if isinstance(d, ast.FunctionDef | ast.AsyncFunctionDef)]
-    if fns:
-        return _sig_from_funcs(fns, is_method=False)
-    cls = next((d for d in defs if isinstance(d, ast.ClassDef)), None)
-    if cls is not None:
-        return _sig_from_class(cls)
+    if isinstance(target, griffe.Function):
+        return call_sig_from_function(target, is_method=False)
+    if isinstance(target, griffe.Class):
+        return _sig_from_class(target)
     return None
 
 
 @cache
 def _module_call_sigs() -> frozendict[str, frozendict[str, CallSig]]:
-    exports = collect_public_exports(("pgdorm", "pgdorm.migrate", "pgdorm.testing"))
     result: dict[str, frozendict[str, CallSig]] = {}
-    for mod_name, syms in exports.items():
+    for mod_name in ("pgdorm", "pgdorm.migrate", "pgdorm.testing"):
         sigs: dict[str, CallSig] = {}
-        for sym in sorted(syms):
+        for sym in sorted(module_exports(mod_name)):
             if (sig := _resolve_symbol_sig(mod_name, sym)) is not None:
                 sigs[sym] = sig
         result[mod_name] = frozendict(sigs)
@@ -215,7 +189,7 @@ def check_prose_call_kwargs(
     snippet: str,
     orm_members: Mapping[str, Mapping[str, CallSig | None]],
 ) -> list[str]:
-    """Validate call kwargs for `pg.*`, `pgm.*`, `pgdorm.testing`, and `pool`/`tx`/`pipe` calls."""
+    """Validate kwargs for `pgd.*`, `pgdm.*`, `pgdorm.testing`, and `pool`/`tx`/`pipe` calls."""
     mod_sigs = _module_call_sigs()
     errors: list[str] = []
     mod_checks: tuple[tuple[re.Pattern[str], str, str], ...] = (

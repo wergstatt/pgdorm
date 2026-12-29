@@ -6,6 +6,7 @@ from functools import cache
 from pathlib import Path
 
 from _compat import frozendict
+from api_index import module_exports
 from archmap.local_tables import local_table_counts
 from archmap.paths import BENCH_DIR, BUDGET_TOML, PKG_ROOT, TOOLS_DIR, rel
 from docsgen.usage_index import UNREFERENCED_API_SECTIONS, collect_unreferenced_public_api
@@ -221,34 +222,14 @@ def _count_typing_refs(pkg_root: Path) -> tuple[int, int, int]:
     return casts, anys, getattrs
 
 
-def _dunder_all_value(stmt: ast.stmt) -> ast.expr | None:
-    if isinstance(stmt, ast.Assign):
-        if any(isinstance(t, ast.Name) and t.id == "__all__" for t in stmt.targets):
-            return stmt.value
-    elif (
-        isinstance(stmt, ast.AnnAssign)
-        and isinstance(stmt.target, ast.Name)
-        and stmt.target.id == "__all__"
-    ):
-        return stmt.value
-    return None
-
-
-def _count_dunder_all(path: Path) -> int:
-    if not path.is_file():
+def _count_dunder_all(sub_mod: str, pkg_root: Path) -> int:
+    if not (pkg_root / "__init__.py").is_file():
         return 0
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    for stmt in tree.body:
-        val = _dunder_all_value(stmt)
-        if isinstance(val, (ast.List, ast.Tuple)):
-            return len(
-                {
-                    elt.value
-                    for elt in val.elts
-                    if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
-                }
-            )
-    return 0
+    mod_name = f"{pkg_root.name}.{sub_mod}" if sub_mod else pkg_root.name
+    try:
+        return len(module_exports(mod_name, search_root=pkg_root.parent))
+    except ValueError:
+        return 0
 
 
 def collect_scalar_limits(pkg_root: Path = PKG_ROOT) -> ScalarMetrics:
@@ -262,8 +243,8 @@ def collect_scalar_limits(pkg_root: Path = PKG_ROOT) -> ScalarMetrics:
         typing_public_objects=count_public_objects(pkg_root),
         typing_ast_objects=count_ast_object_params(pkg_root),
         getattr_calls=getattr_calls,
-        public_api_root=_count_dunder_all(pkg_root / "__init__.py"),
-        public_api_migrate=_count_dunder_all(pkg_root / "migrate" / "__init__.py"),
+        public_api_root=_count_dunder_all("", pkg_root),
+        public_api_migrate=_count_dunder_all("migrate", pkg_root),
     )
 
 

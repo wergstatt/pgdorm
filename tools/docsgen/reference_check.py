@@ -4,6 +4,7 @@ import ast
 import re
 from pathlib import Path
 
+from api_index import module_exports
 from docsgen.paths import DOCS_DIR, REPO_ROOT
 from docsgen.regions import expand_build_time_regions
 
@@ -44,47 +45,10 @@ BUILTIN_DOC_PREFIXES: tuple[str, ...] = (
 )
 
 
-def _module_source_path(mod_name: str) -> Path:
-    rel = Path(*mod_name.split("."))
-    pkg_init = PYTHON_ROOT / rel / "__init__.py"
-    if pkg_init.is_file():
-        return pkg_init
-    mod_py = (PYTHON_ROOT / rel).with_suffix(".py")
-    if mod_py.is_file():
-        return mod_py
-    raise FileNotFoundError(f"Module source file not found for {mod_name!r}")
-
-
-def _dunder_all_value(stmt: ast.stmt) -> ast.expr | None:
-    if isinstance(stmt, ast.Assign):
-        if any(isinstance(t, ast.Name) and t.id == "__all__" for t in stmt.targets):
-            return stmt.value
-    elif (
-        isinstance(stmt, ast.AnnAssign)
-        and isinstance(stmt.target, ast.Name)
-        and stmt.target.id == "__all__"
-    ):
-        return stmt.value
-    return None
-
-
-def _parse_dunder_all(path: Path) -> set[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    for stmt in tree.body:
-        val = _dunder_all_value(stmt)
-        if isinstance(val, ast.List | ast.Tuple):
-            return {
-                elt.value
-                for elt in val.elts
-                if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
-            }
-    return set()
-
-
 def collect_public_exports(
     modules: tuple[str, ...] = EXPORT_MODULES,
 ) -> dict[str, set[str]]:
-    return {mod_name: _parse_dunder_all(_module_source_path(mod_name)) for mod_name in modules}
+    return {mod_name: set(module_exports(mod_name)) for mod_name in modules}
 
 
 def _collect_typer_subapps(tree: ast.Module) -> dict[str, str]:

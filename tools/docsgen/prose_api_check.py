@@ -1,18 +1,20 @@
-"""Wheel-free AST checker verifying prose API mentions (`pgd.*`, `pgdm.*`, `pool.*`, `tx.*`)."""
+"""Griffe-backed checker verifying prose API mentions (`pgd.*`, `pgdm.*`, `pool.*`, `tx.*`)."""
 
 import ast
 import re
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+import griffe
+
 from _compat import frozendict
+from api_index import find_classes, iter_package_functions, module_exports, unwrap_alias
 from docsgen.paths import REPO_ROOT
 from docsgen.prose_sig_check import (
     CallSig,
+    call_sig_from_function,
     check_prose_call_kwargs,
     extract_call_kwargs,
-    merge_call_sigs,
 )
 
 _PGDORM_DIR = REPO_ROOT / "python" / "pgdorm"
@@ -56,13 +58,6 @@ _ORM_ATTR_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(" + "|".join(sorted(_ORM_CLASSES)) + r")\.([a-z_][A-Za-z0-9_]*)"
 )
 
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _ClassInfo:
-    bases: tuple[str, ...]
-    members: frozendict[str, CallSig | None]
-
-
 # Retired / nonexistent table or error names that must never reappear in prose.
 _RETIRED_PROSE_NAMES = frozenset({"DeskNote", "DormBadge", "TuskStay", "MigrationLeaseError"})
 
@@ -94,54 +89,30 @@ _FORBIDDEN_EXAMPLES_PGM = frozenset({"RunSql", "raw", "sql", "name"})
 _FORBIDDEN_EXAMPLES_EXEC = frozenset({"query_raw", "execute_raw", "raw", "sql", "name"})
 
 
-def _parse_all(path: Path) -> frozenset[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    names: set[str] = set()
-    for node in tree.body:
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "__all__":
-                    _collect_str_constants(node.value, names)
-        elif (
-            isinstance(node, ast.AnnAssign)
-            and isinstance(node.target, ast.Name)
-            and node.target.id == "__all__"
-            and node.value is not None
-        ):
-            _collect_str_constants(node.value, names)
-    return frozenset(names)
+def _public_class_members(cls: griffe.Class) -> frozendict[str, CallSig | None]:
+    members: dict[str, CallSig | None] = {}
+    for name, member in cls.all_members.items():
+        if name.startswith("_"):
+            continue
+        target = unwrap_alias(member)
+        if isinstance(target, griffe.Function):
+            members[name] = call_sig_from_function(target, is_method=True)
+        else:
+            members.setdefault(name, None)
+    return frozendict(members)
 
 
-def _collect_str_constants(node: ast.expr, out: set[str]) -> None:
-    if isinstance(node, (ast.Tuple, ast.List)):
-        for elt in node.elts:
-            if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
-                out.add(elt.value)
-
-
-def _collect_class_methods(paths: tuple[Path, ...], class_names: frozenset[str]) -> frozenset[str]:
-    raw: dict[str, _ClassInfo] = {}
-    for path in paths:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in tree.body:
-            if isinstance(node, ast.ClassDef):
-                raw[node.name] = _parse_class_info(node)
+def _collect_class_methods(class_names: frozenset[str]) -> frozenset[str]:
+    classes = find_classes()
     methods: set[str] = set()
     for name in class_names:
-        methods.update(_resolve_class_members(raw, name))
+        if (cls := classes.get(name)) is not None:
+            methods.update(k for k in cls.all_members if not k.startswith("_"))
     return frozenset(methods)
 
 
 def _collect_allow_methods() -> frozenset[str]:
-    found: set[str] = set()
-    for path in _PGDORM_DIR.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
-                "allow_"
-            ):
-                found.add(node.name)
-    return frozenset(found)
+    return frozenset(fn.name for fn in iter_package_functions() if fn.name.startswith("allow_"))
 
 
 @lru_cache(maxsize=1)
@@ -153,29 +124,22 @@ def _public_surface() -> tuple[
     frozenset[str],
     frozenset[str],
 ]:
-    pg_all = _parse_all(_PGDORM_DIR / "__init__.py") | {"enums", "migrate", "testing", "typing"}
-    pgm_all = _parse_all(_PGDORM_DIR / "migrate" / "__init__.py") | {"enums"}
-    exec_files = tuple(sorted((_PGDORM_DIR / "runtime").rglob("*.py")))
-    base_exec = _collect_class_methods(exec_files, frozenset({"_ReadExecutor", "_WriteExecutor"}))
-    pool_methods = base_exec | _collect_class_methods(
-        exec_files, frozenset({"ReadPool", "Pool", "DualPool", "ScopedPool", "ScopedReadPool"})
+    pg_all = module_exports("pgdorm") | {"enums", "migrate", "testing", "typing"}
+    pgm_all = module_exports("pgdorm.migrate") | {"enums"}
+    pool_methods = _collect_class_methods(
+        frozenset({"ReadPool", "Pool", "DualPool", "ScopedPool", "ScopedReadPool"})
     )
-    tx_methods = base_exec | _collect_class_methods(
-        exec_files, frozenset({"ReadTransaction", "Transaction"})
-    )
-    pipe_methods = _collect_class_methods(exec_files, frozenset({"ReadPipeline", "Pipeline"}))
+    tx_methods = _collect_class_methods(frozenset({"ReadTransaction", "Transaction"}))
+    pipe_methods = _collect_class_methods(frozenset({"ReadPipeline", "Pipeline"}))
     allow_methods = _collect_allow_methods()
     return pg_all, pgm_all, pool_methods, tx_methods, pipe_methods, allow_methods
 
 
 @lru_cache(maxsize=1)
 def _subns_exports() -> frozendict[str, frozenset[str]]:
-    out: dict[str, frozenset[str]] = {}
-    for sub in ("enums", "errors", "fn", "types"):
-        path = _PGDORM_DIR / f"{sub}.py"
-        if path.is_file():
-            out[sub] = _parse_all(path)
-    return frozendict(out)
+    return frozendict(
+        {sub: module_exports(f"pgdorm.{sub}") for sub in ("enums", "errors", "fn", "types")}
+    )
 
 
 def _check_snippet(
@@ -213,70 +177,16 @@ def _check_snippet(
     return errors
 
 
-def _base_name(node: ast.expr) -> str | None:
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
-        return node.value.id
-    if isinstance(node, ast.Attribute):
-        return node.attr
-    return None
-
-
-def _is_staticmethod(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    return any(isinstance(d, ast.Name) and d.id == "staticmethod" for d in fn.decorator_list)
-
-
-def _extract_method_sig(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> CallSig:
-    pos_args = fn.args.args if _is_staticmethod(fn) else fn.args.args[1:]
-    names = {a.arg for a in pos_args} | {a.arg for a in fn.args.kwonlyargs}
-    return CallSig(kwarg_names=frozenset(names), has_var_kw=fn.args.kwarg is not None)
-
-
-def _parse_class_info(cls_node: ast.ClassDef) -> _ClassInfo:
-    bases = tuple(b for expr in cls_node.bases if (b := _base_name(expr)) is not None)
-    members: dict[str, CallSig | None] = {}
-    for item in cls_node.body:
-        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith(
-            "_"
-        ):
-            members[item.name] = merge_call_sigs(members.get(item.name), _extract_method_sig(item))
-        elif (
-            isinstance(item, ast.AnnAssign)
-            and isinstance(item.target, ast.Name)
-            and not item.target.id.startswith("_")
-        ):
-            members.setdefault(item.target.id, None)
-    return _ClassInfo(bases=bases, members=frozendict(members))
-
-
-def _resolve_class_members(
-    raw: dict[str, _ClassInfo], cls_name: str
-) -> frozendict[str, CallSig | None]:
-    merged: dict[str, CallSig | None] = {}
-    stack = [cls_name]
-    visited: set[str] = set()
-    while stack:
-        cur = stack.pop()
-        if cur in visited or cur not in raw:
-            continue
-        visited.add(cur)
-        info = raw[cur]
-        for name, sig in info.members.items():
-            merged.setdefault(name, sig)
-        stack.extend(reversed(info.bases))
-    return frozendict(merged)
-
-
 @lru_cache(maxsize=1)
 def _orm_class_members() -> frozendict[str, frozendict[str, CallSig | None]]:
-    raw: dict[str, _ClassInfo] = {}
-    for path in sorted(_PGDORM_DIR.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in tree.body:
-            if isinstance(node, ast.ClassDef):
-                raw[node.name] = _parse_class_info(node)
-    return frozendict({name: _resolve_class_members(raw, name) for name in sorted(_ORM_CLASSES)})
+    classes = find_classes()
+    return frozendict(
+        {
+            name: _public_class_members(classes[name])
+            for name in sorted(_ORM_CLASSES)
+            if name in classes
+        }
+    )
 
 
 def _check_orm_methods(rel: str, snippet: str) -> list[str]:

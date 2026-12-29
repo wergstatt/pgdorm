@@ -137,10 +137,21 @@ def test_sig_sync_deduplicates_inherited_executor_methods_across_handles() -> No
 
     # Subclass handles only render their own methods without duplicating parent signatures.
     tx_sig = render_symbol_code("pgdorm", "Transaction")
-    assert "async def update_versioned" in tx_sig
+    assert "def on_commit(" in tx_sig
+    assert "async def copy_in(" in tx_sig
+    assert "async def update_versioned" not in tx_sig
     assert "async def get[T: Table](" not in tx_sig
     read_tx_sig = render_symbol_code("pgdorm.typing", "ReadTransaction")
-    assert "async def one[T](" in read_tx_sig
+    assert "def stream[T](" in read_tx_sig
+    assert "async def one[T](" not in read_tx_sig
+
+    rt_ctx = type("_Ctx", (), {"src": REPO_ROOT / "docs/reference/runtime-and-pool.md"})()
+    tx_block = render_sig(
+        rt_ctx, Region(kind="sig", arg="pgdorm:Transaction", body="", start=0, end=0)
+    )
+    assert (
+        "Inherited executor methods: see [`ReadPool`](#ReadPool) and [`Pool`](#Pool)." in tx_block
+    )
 
     testing_ctx = type("_Ctx", (), {"src": REPO_ROOT / "docs/reference/typing-and-testing.md"})()
     testdb_block = render_sig(

@@ -5,7 +5,10 @@ import re
 from functools import cache
 from pathlib import Path
 
+import griffe
+
 from _compat import frozendict
+from api_index import resolve_member
 from docsgen.examples import discover_examples
 from docsgen.paths import DOCS_DIR, rel_link
 from docsgen.reference_check import (
@@ -254,28 +257,20 @@ UNREFERENCED_API_SECTIONS: tuple[str, ...] = (
 )
 
 
-def _base_name(expr: ast.expr) -> str | None:
-    target = expr.value if isinstance(expr, ast.Subscript) else expr
-    if isinstance(target, ast.Name):
-        return target.id
-    return target.attr if isinstance(target, ast.Attribute) else None
-
-
 def _is_exception_or_type_alias(mod: str, sym: str) -> bool:
     """Return True for pure `Exception` subclasses and `type X = ...` aliases."""
-    from docsgen.sig_sync import resolve_symbol  # noqa: PLC0415
-
     try:
-        _, _, defs = resolve_symbol(mod, sym)
+        _, target = resolve_member(mod, sym)
     except ValueError:
         return False
-    first = defs[0]
-    if isinstance(first, ast.TypeAlias):
+    if target.is_type_alias:
         return True
-    if not isinstance(first, ast.ClassDef):
+    if not isinstance(target, griffe.Class):
         return False
-    bases = {name for b in first.bases if (name := _base_name(b)) is not None}
-    return any(b.endswith(("Error", "Exception")) for b in bases)
+    return any(
+        str(base).split("[", 1)[0].rsplit(".", 1)[-1].endswith(("Error", "Exception"))
+        for base in target.bases
+    )
 
 
 def collect_unreferenced_public_api() -> dict[str, tuple[str, ...]]:

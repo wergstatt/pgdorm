@@ -291,13 +291,17 @@ def test_sig_sync_strips_noqa_and_resolves_reexport_imports() -> None:
         assert "noqa" not in rendered.lower(), f"noqa leaked in {pkg}:{symbol}:\n{rendered}"
         ast.parse(rendered)
 
-    # Verify both `import <pkg>.enums as enums` and `from <pkg> import enums as enums` resolve.
-    from_reexport = ast.parse("from pgdorm import enums as enums\n").body[0]
-    migrate_reexport = ast.parse("from pgdorm.migrate import enums as enums\n").body[0]
-    import_reexport = ast.parse("import pgdorm.enums as enums\n").body[0]
-    assert sig_sync._is_def_for(from_reexport, "enums", "pgdorm")
-    assert sig_sync._is_def_for(migrate_reexport, "enums", "pgdorm.migrate")
-    assert sig_sync._is_def_for(import_reexport, "enums", "pgdorm")
+    # Verify submodule re-exports (`enums`, `errors`, `fn`, `types`) resolve cleanly via Griffe.
+    for pkg, sub in (
+        ("pgdorm", "enums"),
+        ("pgdorm", "errors"),
+        ("pgdorm", "fn"),
+        ("pgdorm", "types"),
+        ("pgdorm.migrate", "enums"),
+    ):
+        rendered_sub = sig_sync.render_symbol_code(pkg, sub)
+        assert "import" in rendered_sub
+        assert sub in rendered_sub
 
 
 def test_test_code_sync_strips_noqa_and_preserves_explanatory_comments() -> None:

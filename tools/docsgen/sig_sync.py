@@ -1,4 +1,4 @@
-"""AST-backed signature renderer for `<!-- dorm:sig <pkg>:<Symbol> -->` regions."""
+"""Griffe-resolved signature renderer for `<!-- dorm:sig <pkg>:<Symbol> -->` regions."""
 
 import ast
 import textwrap
@@ -6,7 +6,10 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+import griffe
+
 from _compat import frozendict
+from api_index import object_filepath, resolve_member
 from docsgen.paths import REPO_ROOT, rel_link
 from docsgen.reference_check import BUILTIN_DOC_PREFIXES, REFERENCE_DIR
 from docsgen.regions import Region
@@ -41,25 +44,12 @@ _SHARED_MIXIN_ORDER: tuple[str, ...] = ("_ReadExecutor", "_WriteExecutor")
 
 
 @cache
-def _module_file(mod_name: str) -> Path | None:
-    rel = Path(*mod_name.split("."))
-    for path in (
-        PYTHON_ROOT / rel / "__init__.py",
-        (PYTHON_ROOT / rel).with_suffix(".py"),
-        (PYTHON_ROOT / rel).with_suffix(".pyi"),
-    ):
-        if path.is_file():
-            return path
-    return None
-
-
-@cache
 def _parse_file(path: Path) -> tuple[ast.Module, tuple[str, ...]]:
     text = path.read_text(encoding="utf-8")
     return ast.parse(text, filename=str(path)), tuple(text.splitlines())
 
 
-def _is_def_for(stmt: ast.stmt, symbol: str, mod_name: str = "") -> bool:
+def _is_named_def(stmt: ast.stmt, symbol: str) -> bool:
     if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
         return stmt.name == symbol
     if isinstance(stmt, ast.TypeAlias):
@@ -68,47 +58,47 @@ def _is_def_for(stmt: ast.stmt, symbol: str, mod_name: str = "") -> bool:
         return isinstance(stmt.target, ast.Name) and stmt.target.id == symbol
     if isinstance(stmt, ast.Assign):
         return any(isinstance(t, ast.Name) and t.id == symbol for t in stmt.targets)
-    if isinstance(stmt, ast.Import) or (
-        isinstance(stmt, ast.ImportFrom) and stmt.module == mod_name
-    ):
-        return any((a.asname or a.name) == symbol for a in stmt.names)
     return False
 
 
-def _find_import_target(tree: ast.Module, mod_name: str, symbol: str) -> tuple[str, str] | None:
-    for stmt in tree.body:
-        if not isinstance(stmt, ast.ImportFrom) or stmt.module is None:
-            continue
-        target_mod = stmt.module
-        if stmt.level > 0:
-            parts = mod_name.split(".")[: -stmt.level]
-            target_mod = ".".join([*parts, stmt.module]) if parts else stmt.module
-        for alias in stmt.names:
-            if (alias.asname or alias.name) == symbol:
-                return target_mod, alias.name
-    return None
+def _ast_defs_for_griffe(
+    obj: griffe.Object,
+) -> tuple[Path, tuple[str, ...], list[ast.stmt]]:
+    path = object_filepath(obj)
+    tree, lines = _parse_file(path)
+    defs = [s for s in tree.body if _is_named_def(s, obj.name)]
+    if not defs and obj.lineno is not None:
+        defs = [s for s in tree.body if s.lineno == obj.lineno]
+    return path, lines, defs
 
 
 def resolve_symbol(
     mod_name: str,
     symbol: str,
-    _seen: frozenset[tuple[str, str]] = frozenset(),
 ) -> tuple[Path, tuple[str, ...], list[ast.stmt]]:
-    """Resolve `(mod_name, symbol)` across re-exports to its defining AST node(s)."""
-    key = (mod_name, symbol)
-    if key in _seen:
-        raise ValueError(f"dorm:sig: cyclic re-export for {mod_name}:{symbol}")
-    path = _module_file(mod_name)
-    if path is None:
-        raise ValueError(f"dorm:sig: module not found: {mod_name}")
-    tree, lines = _parse_file(path)
-    defs = [s for s in tree.body if _is_def_for(s, symbol, mod_name)]
-    if defs:
-        return path, lines, defs
-    reexport = _find_import_target(tree, mod_name, symbol)
-    if reexport is not None:
-        return resolve_symbol(reexport[0], reexport[1], _seen | {key})
-    raise ValueError(f"dorm:sig: symbol `{symbol}` not found in `{mod_name}` ({path})")
+    """Resolve `(mod_name, symbol)` via Griffe to its defining `(path, lines, ast_nodes)`."""
+    try:
+        member, target = resolve_member(mod_name, symbol)
+    except ValueError as exc:
+        raise ValueError(f"dorm:sig: {exc}") from exc
+    if target.is_module:
+        parent = member.parent
+        if parent is None:
+            raise ValueError(f"dorm:sig: module re-export `{mod_name}:{symbol}` has no parent")
+        path = object_filepath(parent)
+        tree, lines = _parse_file(path)
+        imp_defs: list[ast.stmt] = [
+            s
+            for s in tree.body
+            if isinstance(s, (ast.Import, ast.ImportFrom))
+            and any((a.asname or a.name) == symbol for a in s.names)
+        ]
+        if imp_defs:
+            return path, lines, imp_defs
+    path, lines, defs = _ast_defs_for_griffe(target)
+    if not defs:
+        raise ValueError(f"dorm:sig: symbol `{symbol}` not found in `{mod_name}` ({path})")
+    return path, lines, defs
 
 
 def _decorator_name(dec: ast.expr) -> str | None:
@@ -235,33 +225,24 @@ def _render_method_groups(
     return out
 
 
-def _module_name_from_path(path: Path) -> str:
-    rel = path.relative_to(REPO_ROOT / "python").with_suffix("")
-    parts = list(rel.parts)
-    if parts and parts[-1] == "__init__":
-        parts.pop()
-    return ".".join(parts)
-
-
 def _inherited_private_mixin_methods(
-    node: ast.ClassDef,
-    def_mod: str,
+    g_cls: griffe.Class,
     seen_methods: set[str],
     seen_classes: set[str],
     *,
     owner_name: str,
 ) -> list[str]:
     out: list[str] = []
-    for base in _base_names(node):
-        if base in _SHARED_EXECUTOR_MIXINS and _SHARED_EXECUTOR_MIXINS[base][0] != owner_name:
+    for base in g_cls.resolved_bases:
+        if not isinstance(base, griffe.Class):
             continue
-        if not (base.startswith("_") or base.endswith("Mixin")) or base in seen_classes:
+        bname = base.name
+        if bname in _SHARED_EXECUTOR_MIXINS and _SHARED_EXECUTOR_MIXINS[bname][0] != owner_name:
             continue
-        seen_classes.add(base)
-        try:
-            base_path, base_lines, base_defs = resolve_symbol(def_mod, base)
-        except ValueError:
+        if not (bname.startswith("_") or bname.endswith("Mixin")) or bname in seen_classes:
             continue
+        seen_classes.add(bname)
+        _, base_lines, base_defs = _ast_defs_for_griffe(base)
         base_cls = next((d for d in base_defs if isinstance(d, ast.ClassDef)), None)
         if base_cls is None:
             continue
@@ -274,35 +255,24 @@ def _inherited_private_mixin_methods(
         out.extend(_render_method_groups(groups, base_lines))
         out.extend(
             _inherited_private_mixin_methods(
-                base_cls,
-                _module_name_from_path(base_path),
-                seen_methods,
-                seen_classes,
-                owner_name=owner_name,
+                base, seen_methods, seen_classes, owner_name=owner_name
             )
         )
     return out
 
 
 def _collect_shared_mixins(
-    node: ast.ClassDef,
-    def_mod: str,
+    g_cls: griffe.Class,
     found: set[str],
     seen_classes: set[str],
 ) -> None:
-    for base in _base_names(node):
-        if base in seen_classes:
+    for base in g_cls.resolved_bases:
+        if not isinstance(base, griffe.Class) or base.name in seen_classes:
             continue
-        seen_classes.add(base)
-        if base in _SHARED_EXECUTOR_MIXINS:
-            found.add(base)
-        try:
-            base_path, _, base_defs = resolve_symbol(def_mod, base)
-        except ValueError:
-            continue
-        base_cls = next((d for d in base_defs if isinstance(d, ast.ClassDef)), None)
-        if base_cls is not None:
-            _collect_shared_mixins(base_cls, _module_name_from_path(base_path), found, seen_classes)
+        seen_classes.add(base.name)
+        if base.name in _SHARED_EXECUTOR_MIXINS:
+            found.add(base.name)
+        _collect_shared_mixins(base, found, seen_classes)
 
 
 def _format_inherited_mixin_links(mixins: tuple[str, ...], *, src: Path | None) -> str:
@@ -318,12 +288,19 @@ def _format_inherited_mixin_links(mixins: tuple[str, ...], *, src: Path | None) 
 
 
 def _class_methods(
-    node: ast.ClassDef, lines: tuple[str, ...], *, is_protocol: bool, def_mod: str
+    node: ast.ClassDef,
+    lines: tuple[str, ...],
+    *,
+    is_protocol: bool,
+    g_cls: griffe.Class | None,
 ) -> list[str]:
     groups = _collect_method_groups(node, is_protocol=is_protocol)
-    return _render_method_groups(groups, lines) + _inherited_private_mixin_methods(
-        node, def_mod, set(groups), {node.name}, owner_name=node.name
+    inherited = (
+        _inherited_private_mixin_methods(g_cls, set(groups), {node.name}, owner_name=node.name)
+        if g_cls is not None
+        else []
     )
+    return _render_method_groups(groups, lines) + inherited
 
 
 def _own_init_defs(node: ast.ClassDef) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
@@ -344,26 +321,25 @@ def _has_init_false_dataclass(node: ast.ClassDef) -> bool:
     return False
 
 
-def _custom_init_methods(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -> list[str]:
+def _custom_init_methods(
+    node: ast.ClassDef, lines: tuple[str, ...], *, g_cls: griffe.Class | None
+) -> list[str]:
     inits = _own_init_defs(node)
     if inits:
         return _render_method_groups({"__init__": inits}, lines)
-    if not _has_init_false_dataclass(node):
+    if not _has_init_false_dataclass(node) or g_cls is None:
         return []
-    for base in _base_names(node):
-        if not base.startswith("_"):
+    for base in g_cls.resolved_bases:
+        if not base.name.startswith("_"):
             continue
-        try:
-            _, base_lines, base_defs = resolve_symbol(def_mod, base)
-        except ValueError:
-            continue
+        _, base_lines, base_defs = _ast_defs_for_griffe(base)
         base_cls = next((d for d in base_defs if isinstance(d, ast.ClassDef)), None)
         if base_cls is not None and (base_inits := _own_init_defs(base_cls)):
             return _render_method_groups({"__init__": base_inits}, base_lines)
     return []
 
 
-def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -> str:
+def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, g_cls: griffe.Class | None) -> str:
     bases, header = _base_names(node), _extract_header(node, lines)
     dc_decs = [
         _slice_lines(lines, d.lineno, d.end_lineno or d.lineno)
@@ -371,12 +347,12 @@ def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -
         if _decorator_name(d) == "dataclass"
     ]
     if dc_decs:
-        custom_init = _custom_init_methods(node, lines, def_mod=def_mod)
+        custom_init = _custom_init_methods(node, lines, g_cls=g_cls)
         fields = _public_ann_fields(node, lines)
         body = (
             [*custom_init, *fields]
             if custom_init
-            else (fields or _class_methods(node, lines, is_protocol=False, def_mod=def_mod))
+            else (fields or _class_methods(node, lines, is_protocol=False, g_cls=g_cls))
         )
         prefix = "\n".join([*dc_decs, header])
         return f"{prefix}\n" + "\n".join(body) if body else f"{prefix} ..."
@@ -388,7 +364,7 @@ def _render_class(node: ast.ClassDef, lines: tuple[str, ...], *, def_mod: str) -
         members = _enum_members(node, lines)
         return f"{header}\n" + "\n".join(members) if members else f"{header} ..."
     body_parts = _public_ann_fields(node, lines) + _class_methods(
-        node, lines, is_protocol="Protocol" in bases, def_mod=def_mod
+        node, lines, is_protocol="Protocol" in bases, g_cls=g_cls
     )
     return f"{header}\n" + "\n".join(body_parts) if body_parts else f"{header} ..."
 
@@ -416,12 +392,14 @@ def _render_constant(node: ast.Assign | ast.AnnAssign, lines: tuple[str, ...]) -
 
 
 def extract_symbol_doc(pkg: str, symbol: str) -> str | None:
-    """Return AST docstring for `pkg:symbol`, never falling back to builtin `type(obj).__doc__`."""
-    _, _, nodes = resolve_symbol(pkg, symbol)
-    first = nodes[0]
-    if not isinstance(first, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+    """Return docstring for `pkg:symbol` via Griffe, never falling back to builtin docs."""
+    try:
+        _, target = resolve_member(pkg, symbol)
+    except ValueError as exc:
+        raise ValueError(f"dorm:sig: {exc}") from exc
+    if not isinstance(target, (griffe.Function, griffe.Class)):
         return None
-    doc = ast.get_docstring(first)
+    doc = target.docstring.value if target.docstring is not None else ""
     first_line = doc.strip().splitlines()[0].strip() if doc else ""
     if not first_line or any(first_line.startswith(p) for p in BUILTIN_DOC_PREFIXES):
         return None
@@ -434,13 +412,15 @@ def render_symbol_code(pkg: str, symbol: str) -> str:
         raise ValueError(
             f"dorm:sig: unsupported package `{pkg}` (expected {sorted(VALID_PACKAGES)})"
         )
-    path, lines, nodes = resolve_symbol(pkg, symbol)
+    _, target = resolve_member(pkg, symbol)
+    _, lines, nodes = resolve_symbol(pkg, symbol)
     first = nodes[0]
     if isinstance(first, ast.FunctionDef | ast.AsyncFunctionDef):
         funcs = [n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
         rendered = _render_functions(funcs, lines)
     elif isinstance(first, ast.ClassDef):
-        rendered = _render_class(first, lines, def_mod=_module_name_from_path(path))
+        g_cls = target if isinstance(target, griffe.Class) else None
+        rendered = _render_class(first, lines, g_cls=g_cls)
     elif isinstance(first, ast.Assign | ast.AnnAssign):
         rendered = _render_constant(first, lines)
     else:
@@ -449,14 +429,15 @@ def render_symbol_code(pkg: str, symbol: str) -> str:
 
 
 def _inherited_shared_mixins_for(pkg: str, symbol: str) -> tuple[str, ...]:
-    path, _, nodes = resolve_symbol(pkg, symbol)
-    first = nodes[0]
-    if not isinstance(first, ast.ClassDef):
+    _, target = resolve_member(pkg, symbol)
+    if not isinstance(target, griffe.Class):
         return ()
     found: set[str] = set()
-    _collect_shared_mixins(first, _module_name_from_path(path), found, {first.name})
+    _collect_shared_mixins(target, found, {target.name})
     return tuple(
-        m for m in _SHARED_MIXIN_ORDER if m in found and _SHARED_EXECUTOR_MIXINS[m][0] != first.name
+        m
+        for m in _SHARED_MIXIN_ORDER
+        if m in found and _SHARED_EXECUTOR_MIXINS[m][0] != target.name
     )
 
 

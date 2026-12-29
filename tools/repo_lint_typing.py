@@ -7,6 +7,9 @@ import tokenize
 from collections.abc import Sequence
 from pathlib import Path
 
+import griffe
+
+from api_index import get_module, object_filepath, unwrap_alias
 from repo_lint_ast import LintIssue, has_coverage_reason, has_typing_boundary_comment
 
 _TY_IGNORE_BARE_RE = re.compile(r"#\s*ty:\s*ignore\b(?!\[)")
@@ -16,16 +19,16 @@ _NEVER_NAMES: frozenset[str] = frozenset({"Never", "NoReturn"})
 
 TY_IGNORE_BOUNDARY_THRESHOLD = 20
 
-_PUBLIC_FACADES: tuple[str, ...] = (
-    "__init__.py",
-    "enums.py",
-    "typing.py",
-    "model/__init__.py",
-    "query/__init__.py",
-    "runtime/__init__.py",
-    "migrate/__init__.py",
-    "migrate/enums.py",
-    "testing/__init__.py",
+_PUBLIC_FACADE_SUFFIXES: tuple[str, ...] = (
+    "",
+    "enums",
+    "typing",
+    "model",
+    "query",
+    "runtime",
+    "migrate",
+    "migrate.enums",
+    "testing",
 )
 
 # Python protocol dunders where PEP 484 / Liskov requires `object` parameters or returns.
@@ -289,79 +292,7 @@ def check_getattr_never_return(tree: ast.Module, rel: str, out: list[LintIssue])
                     _check_getattr_fn(item, is_method=True, rel=rel, out=out)
 
 
-# --- Pure-AST public-API `object` annotation collector (Wall 4) ---
-
-
-def _module_name(pkg_root: Path, path: Path) -> str:
-    rel_parts = path.relative_to(pkg_root).with_suffix("").parts
-    if rel_parts[-1] == "__init__":
-        rel_parts = rel_parts[:-1]
-    return ".".join((pkg_root.name, *rel_parts))
-
-
-def _resolve_relative_module(cur_mod: str, is_pkg: bool, level: int, module: str | None) -> str:
-    parts = cur_mod.split(".")
-    base = parts if is_pkg else parts[:-1]
-    drop = level - 1
-    prefix = base[: len(base) - drop] if drop > 0 else base
-    return ".".join((*prefix, module)) if module else ".".join(prefix)
-
-
-def _record_import_from(
-    stmt: ast.ImportFrom,
-    mod_name: str,
-    *,
-    is_pkg: bool,
-    imports: dict[str, tuple[str, str]],
-) -> None:
-    target = (
-        _resolve_relative_module(mod_name, is_pkg, stmt.level, stmt.module)
-        if stmt.level > 0
-        else (stmt.module or "")
-    )
-    for alias in stmt.names:
-        if alias.name != "*":
-            imports[alias.asname or alias.name] = (target, alias.name)
-
-
-def _index_module(
-    tree: ast.Module, mod_name: str, *, is_pkg: bool
-) -> tuple[dict[str, tuple[str, str]], dict[str, list[ast.stmt]]]:
-    imports: dict[str, tuple[str, str]] = {}
-    defs: dict[str, list[ast.stmt]] = {}
-    for stmt in tree.body:
-        if isinstance(stmt, ast.ImportFrom):
-            _record_import_from(stmt, mod_name, is_pkg=is_pkg, imports=imports)
-        elif isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            defs.setdefault(stmt.name, []).append(stmt)
-        elif isinstance(stmt, ast.TypeAlias):
-            defs.setdefault(stmt.name.id, []).append(stmt)
-    return imports, defs
-
-
-def _dunder_all_expr(stmt: ast.stmt) -> ast.expr | None:
-    if isinstance(stmt, ast.Assign):
-        if any(isinstance(t, ast.Name) and t.id == "__all__" for t in stmt.targets):
-            return stmt.value
-    elif (
-        isinstance(stmt, ast.AnnAssign)
-        and isinstance(stmt.target, ast.Name)
-        and stmt.target.id == "__all__"
-    ):
-        return stmt.value
-    return None
-
-
-def _extract_dunder_all_names(tree: ast.Module) -> list[str]:
-    for stmt in tree.body:
-        val = _dunder_all_expr(stmt)
-        if isinstance(val, (ast.List, ast.Tuple)):
-            return [
-                e.value
-                for e in val.elts
-                if isinstance(e, ast.Constant) and isinstance(e.value, str)
-            ]
-    return []
+# --- Griffe-backed public-API `object` annotation collector (Wall 4) ---
 
 
 def _is_overload_fn(node: _FnDef) -> bool:
@@ -474,134 +405,145 @@ def _collect_class_hits(
         _collect_fn_group_hits(fns, rel, cls_node.name, seen, out)
 
 
-class _PackageIndex:
-    __slots__ = ("defs", "imports", "rels", "trees")
+def _parse_top_level_defs(
+    path: Path, cache: dict[Path, dict[str, list[ast.stmt]]]
+) -> dict[str, list[ast.stmt]]:
+    if path not in cache:
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        defs: dict[str, list[ast.stmt]] = {}
+        for stmt in tree.body:
+            if isinstance(stmt, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                defs.setdefault(stmt.name, []).append(stmt)
+            elif isinstance(stmt, ast.TypeAlias):
+                defs.setdefault(stmt.name.id, []).append(stmt)
+        cache[path] = defs
+    return cache[path]
 
-    def __init__(self, pkg_root: Path) -> None:
-        self.trees: dict[str, ast.Module] = {}
-        self.rels: dict[str, str] = {}
-        self.imports: dict[str, dict[str, tuple[str, str]]] = {}
-        self.defs: dict[str, dict[str, list[ast.stmt]]] = {}
-        for path in sorted(pkg_root.rglob("*.py")):
-            mod = _module_name(pkg_root, path)
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            self.trees[mod] = tree
-            self.rels[mod] = path.relative_to(pkg_root).as_posix()
-            imp, df = _index_module(tree, mod, is_pkg=(path.name == "__init__.py"))
-            self.imports[mod] = imp
-            self.defs[mod] = df
 
-    def resolve(self, mod: str, name: str) -> tuple[str, list[ast.stmt]] | None:
-        seen: set[tuple[str, str]] = set()
-        cur_mod, cur_name = mod, name
-        while (cur_mod, cur_name) not in seen:
-            seen.add((cur_mod, cur_name))
-            mod_defs = self.defs.get(cur_mod)
-            if mod_defs and cur_name in mod_defs:
-                return cur_mod, mod_defs[cur_name]
-            imp = self.imports.get(cur_mod, {}).get(cur_name)
-            if imp is None:
-                return None
-            cur_mod, cur_name = imp
+def _relative_pkg_path(obj: griffe.Object, pkg_root: Path) -> tuple[Path, str] | None:
+    try:
+        fpath = object_filepath(obj).resolve()
+        rel = fpath.relative_to(pkg_root.resolve()).as_posix()
+    except ValueError:
         return None
+    return fpath, rel
 
 
-def _resolved_class_bases(
-    idx: _PackageIndex, mod: str, cls_node: ast.ClassDef
-) -> list[tuple[str, str]]:
-    found: list[tuple[str, str]] = []
-    for base in cls_node.bases:
-        bname = _base_expr_name(base)
-        resolved = idx.resolve(mod, bname) if bname else None
-        if resolved is None:
-            continue
-        rmod, rnodes = resolved
-        found.extend((rmod, n.name) for n in rnodes if isinstance(n, ast.ClassDef))
-    return found
-
-
-def _expand_class_closure(
-    idx: _PackageIndex, seed_classes: set[tuple[str, str]]
-) -> set[tuple[str, str]]:
-    closure: set[tuple[str, str]] = set(seed_classes)
-    queue: list[tuple[str, str]] = list(seed_classes)
-    while queue:
-        mod, name = queue.pop()
-        for node in idx.defs.get(mod, {}).get(name, ()):
-            if not isinstance(node, ast.ClassDef):
-                continue
-            for pair in _resolved_class_bases(idx, mod, node):
-                if pair not in closure:
-                    closure.add(pair)
-                    queue.append(pair)
-    return closure
-
-
-def _seed_facade_exports(
-    idx: _PackageIndex, pkg_root: Path
-) -> tuple[
-    set[tuple[str, str]],
-    dict[tuple[str, str], list[_FnDef]],
-    list[tuple[str, ast.TypeAlias]],
-]:
-    public_classes: set[tuple[str, str]] = set()
-    public_fns: dict[tuple[str, str], list[_FnDef]] = {}
-    public_aliases: list[tuple[str, ast.TypeAlias]] = []
-    for facade_rel in _PUBLIC_FACADES:
-        fpath = pkg_root / facade_rel
-        if not fpath.is_file():
-            continue
-        fmod = _module_name(pkg_root, fpath)
-        _collect_facade_symbols(
-            idx,
-            fmod,
-            public_classes=public_classes,
-            public_fns=public_fns,
-            public_aliases=public_aliases,
-        )
-    return public_classes, public_fns, public_aliases
-
-
-def _collect_facade_symbols(
-    idx: _PackageIndex,
-    fmod: str,
+def _record_griffe_target(
+    target: griffe.Object,
+    mod_name: str,
+    pkg_root: Path,
     *,
-    public_classes: set[tuple[str, str]],
-    public_fns: dict[tuple[str, str], list[_FnDef]],
-    public_aliases: list[tuple[str, ast.TypeAlias]],
+    classes: dict[tuple[Path, str, str], None],
+    fns: dict[tuple[Path, str, str], str],
+    aliases: dict[tuple[Path, str, str], None],
 ) -> None:
-    for sym in _extract_dunder_all_names(idx.trees[fmod]):
-        resolved = idx.resolve(fmod, sym)
-        if resolved is None:
+    loc = _relative_pkg_path(target, pkg_root)
+    if loc is None:
+        return
+    fpath, rel = loc
+    if isinstance(target, griffe.Class):
+        classes[(fpath, rel, target.name)] = None
+        for base in target.mro():
+            if (bloc := _relative_pkg_path(base, pkg_root)) is not None:
+                classes[(bloc[0], bloc[1], base.name)] = None
+    elif isinstance(target, griffe.Function):
+        owner = target.parent.path if target.parent is not None else mod_name
+        fns[(fpath, rel, target.name)] = owner
+    elif isinstance(target, griffe.TypeAlias):
+        aliases[(fpath, rel, target.name)] = None
+
+
+def _collect_facade_griffe_targets(
+    mod_name: str,
+    pkg_root: Path,
+    *,
+    classes: dict[tuple[Path, str, str], None],
+    fns: dict[tuple[Path, str, str], str],
+    aliases: dict[tuple[Path, str, str], None],
+) -> None:
+    try:
+        mod = get_module(mod_name, search_root=pkg_root.parent)
+    except ValueError:
+        return
+    for sym in mod.exports or ():
+        member = mod.members.get(sym)
+        if member is None:
             continue
-        rmod, nodes = resolved
-        for node in nodes:
+        target = unwrap_alias(member)
+        _record_griffe_target(target, mod_name, pkg_root, classes=classes, fns=fns, aliases=aliases)
+
+
+def _collect_griffe_public_targets(
+    pkg_root: Path,
+) -> tuple[
+    dict[tuple[Path, str, str], None],
+    dict[tuple[Path, str, str], str],
+    dict[tuple[Path, str, str], None],
+]:
+    classes: dict[tuple[Path, str, str], None] = {}
+    fns: dict[tuple[Path, str, str], str] = {}
+    aliases: dict[tuple[Path, str, str], None] = {}
+    pkg_name = pkg_root.name
+    for suffix in _PUBLIC_FACADE_SUFFIXES:
+        mod_name = f"{pkg_name}.{suffix}" if suffix else pkg_name
+        _collect_facade_griffe_targets(
+            mod_name, pkg_root, classes=classes, fns=fns, aliases=aliases
+        )
+    return classes, fns, aliases
+
+
+def _collect_target_class_hits(
+    classes: dict[tuple[Path, str, str], None],
+    ast_cache: dict[Path, dict[str, list[ast.stmt]]],
+    seen: set[tuple[str, int, int]],
+    out: list[tuple[str, int, str]],
+) -> None:
+    for fpath, rel, cls_name in sorted(classes):
+        for node in _parse_top_level_defs(fpath, ast_cache).get(cls_name, ()):
             if isinstance(node, ast.ClassDef):
-                public_classes.add((rmod, node.name))
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                public_fns.setdefault((rmod, node.name), []).append(node)
-            elif isinstance(node, ast.TypeAlias):
-                public_aliases.append((rmod, node))
+                _collect_class_hits(node, rel, seen, out)
+
+
+def _collect_target_fn_hits(
+    fns: dict[tuple[Path, str, str], str],
+    ast_cache: dict[Path, dict[str, list[ast.stmt]]],
+    seen: set[tuple[str, int, int]],
+    out: list[tuple[str, int, str]],
+) -> None:
+    for (fpath, rel, fn_name), owner in sorted(fns.items()):
+        fn_nodes = [
+            n
+            for n in _parse_top_level_defs(fpath, ast_cache).get(fn_name, ())
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]
+        if fn_nodes:
+            _collect_fn_group_hits(fn_nodes, rel, owner, seen, out)
+
+
+def _collect_target_alias_hits(
+    aliases: dict[tuple[Path, str, str], None],
+    ast_cache: dict[Path, dict[str, list[ast.stmt]]],
+    seen: set[tuple[str, int, int]],
+    out: list[tuple[str, int, str]],
+) -> None:
+    for fpath, rel, alias_name in sorted(aliases):
+        for node in _parse_top_level_defs(fpath, ast_cache).get(alias_name, ()):
+            if isinstance(node, ast.TypeAlias):
+                _record_ann_hits(node.value, rel, node.name.id, seen, out)
 
 
 def collect_public_object_hits(pkg_root: Path) -> tuple[tuple[str, int, str], ...]:
     """Return `(rel_path, line, symbol)` for every non-exempt public-API `object` annotation."""
-    idx = _PackageIndex(pkg_root)
-    public_classes, public_fns, public_aliases = _seed_facade_exports(idx, pkg_root)
-    all_classes = _expand_class_closure(idx, public_classes)
+    if not (pkg_root / "__init__.py").is_file():
+        return ()
+    classes, fns, aliases = _collect_griffe_public_targets(pkg_root)
+    ast_cache: dict[Path, dict[str, list[ast.stmt]]] = {}
     seen: set[tuple[str, int, int]] = set()
     out: list[tuple[str, int, str]] = []
-
-    for mod, cls_name in sorted(all_classes):
-        rel = idx.rels[mod]
-        for node in idx.defs[mod][cls_name]:
-            if isinstance(node, ast.ClassDef):
-                _collect_class_hits(node, rel, seen, out)
-    for (mod, _fn_name), fns in sorted(public_fns.items()):
-        _collect_fn_group_hits(fns, idx.rels[mod], mod, seen, out)
-    for mod, alias in public_aliases:
-        _record_ann_hits(alias.value, idx.rels[mod], alias.name.id, seen, out)
-
+    _collect_target_class_hits(classes, ast_cache, seen, out)
+    _collect_target_fn_hits(fns, ast_cache, seen, out)
+    _collect_target_alias_hits(aliases, ast_cache, seen, out)
     out.sort()
     return tuple(out)
 
