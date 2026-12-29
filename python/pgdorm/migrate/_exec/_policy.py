@@ -3,12 +3,13 @@
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Self
+from typing import Protocol, Self, runtime_checkable
 
 from pgdorm.migrate._catalog import (
     HasSchemaAttr,
     HasTableAttr,
     HasTargetTableAttr,
+    HistoryDivergenceError,
     MigrationHazard,
     MigrationPlan,
     MigrationStep,
@@ -394,6 +395,44 @@ def apply_migration_role_delta(
     before = active | (op_roles - created)
     after = (active | op_roles) - unmanaged
     return frozenset(before), frozenset(after)
+
+
+@runtime_checkable
+class _HasReplaces(Protocol):
+    @property
+    def replaces(self) -> Sequence[str]: ...
+
+
+def migration_replaces(mig: Migration) -> tuple[str, ...]:
+    """Return the tuple of pre-squash migration versions replaced by `mig`, if any."""
+    if isinstance(mig, _HasReplaces):
+        return tuple(mig.replaces)
+    return ()
+
+
+def check_replaces_state(
+    mig: Migration,
+    *,
+    applied_vers: set[str] | Mapping[str, object],
+    baseline_ver: str,
+) -> bool | None:
+    """Return True if satisfied by `replaces`, False if unhandled, or raise on partial squash."""
+    replaces = migration_replaces(mig)
+    if not replaces:
+        return None
+    satisfied = [v for v in replaces if v in applied_vers or (baseline_ver and v <= baseline_ver)]
+    if len(satisfied) == len(replaces) and any(v != mig.version for v in replaces):
+        return True
+    if mig.version in applied_vers:
+        return None
+    if satisfied:
+        missing = [v for v in replaces if v not in satisfied]
+        raise HistoryDivergenceError(
+            f"Migration '{mig.version}' replaces {list(replaces)}, but this database only "
+            f"applied {satisfied} (missing {missing}); upgrade with the pre-squash migration "
+            "files first"
+        )
+    return False
 
 
 def active_roles_from_migrations(

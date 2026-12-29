@@ -53,6 +53,7 @@ from pgdorm.migrate._exec._policy import (
     UpgradeDryRunPlan,
     UpgradeStepGroup,
     active_roles_from_migrations,
+    check_replaces_state,
     infer_target_schema,
     resolve_managed_schemas,
     resolve_target,
@@ -571,9 +572,10 @@ async def plan_migration(
 
 def _applied_versioned_cutoff(
     history: Sequence[MigrationRecord],
-) -> tuple[set[str], str]:
+) -> tuple[set[str], str, str]:
     applied_vers: set[str] = set()
     cutoff_ver = ""
+    baseline_ver = ""
     tracked_modes = (int(MigrationModeEnum.VERSIONED), int(MigrationModeEnum.BASELINE))
     for rec in history:
         if (
@@ -582,7 +584,9 @@ def _applied_versioned_cutoff(
         ):
             applied_vers.add(rec.version)
             cutoff_ver = max(cutoff_ver, rec.version)
-    return applied_vers, cutoff_ver
+            if rec.migration_mode_type_id == int(MigrationModeEnum.BASELINE):
+                baseline_ver = rec.version
+    return applied_vers, cutoff_ver, baseline_ver
 
 
 async def plan_upgrade(
@@ -604,11 +608,13 @@ async def plan_upgrade(
     if to is not None and to not in {m.version for m in migrations}:
         raise MigrationError(f"Unknown target migration version {to!r}")
     history = await migration_history(pool, schema=prim)
-    applied_vers, cutoff_ver = _applied_versioned_cutoff(history)
+    applied_vers, cutoff_ver, baseline_ver = _applied_versioned_cutoff(history)
     pending: list[PlannedMigrationUpgrade] = []
     for mig in migrations:
         if to is not None and mig.version > to:
             break
+        if check_replaces_state(mig, applied_vers=applied_vers, baseline_ver=baseline_ver) is True:
+            continue
         if mig.version in applied_vers or (cutoff_ver and mig.version <= cutoff_ver):
             continue
         plan = compile_plan(

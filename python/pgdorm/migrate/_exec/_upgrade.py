@@ -35,7 +35,9 @@ from pgdorm.migrate._exec._policy import (
     PlanRunContext,
     StepKey,
     apply_migration_role_delta,
+    check_replaces_state,
     infer_target_schema,
+    migration_replaces,
     resolve_managed_schemas,
 )
 from pgdorm.migrate._exec._runner import _run_compiled_plan
@@ -85,6 +87,7 @@ def _analyze_ledger_history(
     history: Sequence[MigrationRecord],
     local_versions: set[str],
     *,
+    replaced_versions: frozenset[str] = frozenset(),
     allow_newer: bool,
 ) -> tuple[dict[str, MigrationRecord], str, str]:
     applied_by_ver: dict[str, MigrationRecord] = {}
@@ -99,7 +102,7 @@ def _analyze_ledger_history(
             baseline_ver = rec.version
         elif rec.migration_mode_type_id == int(MigrationModeEnum.VERSIONED):
             max_applied_versioned = max(max_applied_versioned, rec.version)
-            if rec.version not in local_versions:
+            if rec.version not in local_versions and rec.version not in replaced_versions:
                 newer_applied.append(rec.version)
     if newer_applied and not allow_newer:
         raise HistoryDivergenceError(
@@ -117,6 +120,8 @@ def _check_applied_or_skip(
     local_versions: set[str],
     verify_checksums: bool,
 ) -> bool:
+    if check_replaces_state(mig, applied_vers=applied_by_ver, baseline_ver=baseline_ver) is True:
+        return True
     if mig.version in applied_by_ver:
         existing = applied_by_ver[mig.version]
         if (
@@ -185,11 +190,13 @@ def _initial_active_roles(
     t_roles: Sequence[object],
 ) -> frozenset[str]:
     local_vers = {m.version for m in migs}
+    replaced_vers = {rv for m in migs for rv in migration_replaces(m)}
     pre_chain = [
         r
         for r in history
         if r.migration_status_type_id == int(MigrationStatusEnum.APPLIED)
         and r.version not in local_vers
+        and r.version not in replaced_vers
         and r.managed_roles is not None
     ]
     if pre_chain:
@@ -337,8 +344,12 @@ async def _apply_pending_chain(
     eff_target: str | None,
 ) -> list[MigrationRecord]:
     local_versions = {m.version for m in migs}
+    replaced_versions = frozenset(rv for m in migs for rv in migration_replaces(m))
     applied_by_ver, baseline_ver, max_ver = _analyze_ledger_history(
-        history, local_versions, allow_newer=chain.pol.allow_newer_migrations
+        history,
+        local_versions,
+        replaced_versions=replaced_versions,
+        allow_newer=chain.pol.allow_newer_migrations,
     )
     applied_vers = [
         r.version for r in history if r.migration_status_type_id == int(MigrationStatusEnum.APPLIED)
@@ -360,6 +371,11 @@ async def _apply_pending_chain(
             verify_checksums=chain.pol.verify_checksums,
         ):
             rec_existing = applied_by_ver.get(mig.version)
+            if rec_existing is None and (reps := migration_replaces(mig)):
+                rec_existing = next(
+                    (applied_by_ver[v] for v in reversed(reps) if v in applied_by_ver),
+                    None,
+                )
             await _maybe_refresh_legacy_checksum(pool, mig, rec_existing)
             active_roles = (
                 frozenset(rec_existing.managed_roles)
