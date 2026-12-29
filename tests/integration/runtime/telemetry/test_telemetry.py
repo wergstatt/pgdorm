@@ -197,3 +197,104 @@ async def test_concurrent_and_nested_pool_trace_isolation(
     finally:
         await other_pool.close()
         await pool.close()
+
+
+async def test_failing_telemetry_hook_does_not_abort_writes_or_transactions(
+    dorm_db: TestDB,
+    pg_info: PgContainerInfo,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class _FailingHook:
+        def __init__(self, label: str) -> None:
+            self.label = label
+            self.calls = 0
+
+        def on_flush(self, event: pgt.WireFlushInfo) -> None:
+            _ = event
+            self.calls += 1
+            raise RuntimeError(f"exporter down ({self.label})")
+
+    hook1 = _FailingHook("first")
+    pool = await pgd.Pool.connect(
+        dorm_db.dsn,
+        max_size=2,
+        search_path="core",
+        pool_mode=pg_info.pool_mode,
+        telemetry=hook1,
+    )
+    try:
+        with caplog.at_level("ERROR", logger="pgdorm.runtime._primitives._engine"):
+            # 1. insert()
+            inserted = await pool.insert(Region(code="THK1", name="Hook Insert"))
+            assert inserted.code == "THK1"
+
+            # 2. execute()
+            affected = await pool.execute(
+                pgd.insert(Region).values(Region(code="THK2", name="Hook Execute"))
+            )
+            assert affected == 1
+
+            # 3. pipeline()
+            async with pool.pipeline() as pipe:
+                h_ins = pipe.insert(Region(code="THK3", name="Hook Pipeline"))
+                h_cnt = pipe.scalar(
+                    pgd.select(Region)
+                    .columns(pgd.fn.count())
+                    .where(Region.code.in_any(["THK1", "THK2", "THK3"]))
+                )
+            assert h_ins.one().code == "THK3"
+            assert h_cnt.scalar() == 3
+
+            # 4. copy_in()
+            copied = await pool.copy_in(
+                Region,
+                [Region(code="THK4", name="Hook Copy")],
+            )
+            assert copied == 1
+
+            # 5. stream()
+            streamed_codes: list[str] = []
+            async for batch in pool.stream(
+                pgd.select(Region).where(Region.code.like("THK%")).order_by(Region.code),
+                batch_size=2,
+            ):
+                streamed_codes.extend(r.code for r in batch)
+            assert streamed_codes == ["THK1", "THK2", "THK3", "THK4"]
+
+            # 6. transaction() with on_commit callback
+            committed_events: list[str] = []
+            async with pool.transaction() as tx:
+                row = await tx.insert(Region(code="THK5", name="Hook Tx"))
+                assert row.code == "THK5"
+                tx.on_commit(lambda: committed_events.append("committed"))
+            assert committed_events == ["committed"]
+
+            assert hook1.calls >= 6
+            # Logged exactly once for hook1 despite multiple flushes failing
+            hook1_records = [
+                r for r in caplog.records if "exporter down (first)" in str(r.exc_info)
+            ]
+            assert len(hook1_records) == 1
+
+            # Swapping to a new failing hook logs once for the new hook
+            hook2 = _FailingHook("second")
+            pool.set_telemetry(hook2)
+            assert (
+                await pool.scalar(
+                    pgd.select(Region).columns(pgd.fn.count()).where(Region.code == "THK5")
+                )
+                == 1
+            )
+            assert (
+                await pool.scalar(
+                    pgd.select(Region).columns(pgd.fn.count()).where(Region.code == "THK5")
+                )
+                == 1
+            )
+            assert hook2.calls == 2
+            hook2_records = [
+                r for r in caplog.records if "exporter down (second)" in str(r.exc_info)
+            ]
+            assert len(hook2_records) == 1
+    finally:
+        await pool.close()

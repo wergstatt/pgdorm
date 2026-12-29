@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import inspect
 import itertools
+import logging
 import os
 import threading
 import time
@@ -37,6 +38,8 @@ from pgdorm.runtime._primitives._wire_types import (
     WireStmtResult,
     redact_dsn,
 )
+
+_LOG = logging.getLogger(__name__)
 
 
 class LoopBucket:
@@ -187,6 +190,7 @@ class PoolEngine:
         "_rtts_total",
         "_search_path_sql",
         "_telemetry",
+        "_telemetry_error_logged",
         "_wall_us_total",
         "channel_binding",
         "pool_id",
@@ -223,6 +227,7 @@ class PoolEngine:
         self._listeners: set[RawListener] = set()
         self._closed = False
         self._telemetry: TelemetryHook | None = None
+        self._telemetry_error_logged = False
         self._after_connect_adapter: (
             Callable[[PgConnection, PoolEngine], Awaitable[None]] | None
         ) = None
@@ -322,7 +327,9 @@ class PoolEngine:
         return self._search_path_sql
 
     def set_telemetry(self, hook: TelemetryHook | None) -> None:
-        self._telemetry = hook
+        with self._lock:
+            self._telemetry = hook
+            self._telemetry_error_logged = False
 
     def _record_handshake_meta(self, conn: PgConnection) -> None:
         hs = conn.handshake
@@ -482,11 +489,22 @@ class PoolEngine:
             error_message=summary.error_message,
         )
 
+    def _log_telemetry_error(self, hook: TelemetryHook) -> None:
+        with self._lock:
+            if self._telemetry_error_logged:
+                return
+            self._telemetry_error_logged = True
+        _LOG.exception("Telemetry hook %r failed during on_flush()", hook)
+
     def record_flush(self, summary: BatchFlushSummary) -> None:
         info = self._record_stats(summary)
         emit_trace_flush(self.pool_id, info)
-        if self._telemetry is not None:
-            self._telemetry.on_flush(info)
+        hook = self._telemetry
+        if hook is not None:
+            try:
+                hook.on_flush(info)
+            except Exception:  # noqa: BLE001 — telemetry hooks observe and must never alter results
+                self._log_telemetry_error(hook)
 
     def stats(self) -> PoolStats:
         with self._lock:
