@@ -40,6 +40,7 @@ from pgdorm.model._expr._expr_ops import (
     build_like_template_node,
     build_mod_node,
     build_tuple_compare,
+    build_tuple_in_any_node,
     coerce_arith_rhs,
     coerce_compare_rhs,
     escape_like,
@@ -173,8 +174,19 @@ def between(expr: _ExprLike, low: object, high: object, *, negated: bool) -> _No
 
 
 def in_any(expr: _ExprLike, values: object, *, negated: bool) -> _NodeBinders:
+    lhs = expr._as_expr_node()
+    if isinstance(lhs, TupleNode):
+        t_binders = expr._tuple_binders if isinstance(expr, ExprBase) else ()
+        t_schemas = expr._tuple_ext_schemas if isinstance(expr, ExprBase) else ()
+        return build_tuple_in_any_node(
+            lhs,
+            values,
+            negated=negated,
+            item_binders=t_binders,
+            item_op_schemas=t_schemas,
+        )
     return build_in_any_node(
-        expr._as_expr_node(),
+        lhs,
         values,
         lhs_pg_type=expr._pg_type,
         col_binder=expr._col_slot_binder(),

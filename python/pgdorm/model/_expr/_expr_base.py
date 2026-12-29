@@ -63,6 +63,8 @@ class ExprMeta:
     source_col: ExprBase | None = None
     col_binder: SlotBinder | None = None
     ext_schema: str | None = None
+    tuple_binders: tuple[SlotBinder | None, ...] = ()
+    tuple_ext_schemas: tuple[str | None, ...] = ()
 
 
 @runtime_checkable
@@ -103,6 +105,8 @@ class ExprBase:
     _source_col: ExprBase | None = None
     _col_binder: SlotBinder | None = None
     _ext_schema: str | None = None
+    _tuple_binders: tuple[SlotBinder | None, ...] = ()
+    _tuple_ext_schemas: tuple[str | None, ...] = ()
 
     def _as_expr_node(self) -> _a.ExprNode:
         raise NotImplementedError

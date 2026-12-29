@@ -313,6 +313,7 @@ class InAnyNode(ExprNode):
     right: ExprNode
     negated: bool = False
     op_schema: str | None = None
+    item_op_schemas: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

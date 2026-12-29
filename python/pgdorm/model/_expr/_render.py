@@ -375,7 +375,36 @@ def _emit_compare(ctx: ExprRenderCtx, node: CompareNode, parent_prec: int) -> st
     return maybe_paren(f"{lhs} {_fmt_op(ctx, op, node.op_schema)} {rhs}", prec, parent_prec)
 
 
+def _emit_tuple_in_any(ctx: ExprRenderCtx, node: InAnyNode, parent_prec: int) -> str:
+    assert isinstance(node.left, TupleNode) and isinstance(node.right, TupleNode)
+    arr_parts: list[str] = []
+    for arr_node in node.right.items:
+        arr_sql = render_expr_node(ctx, arr_node)
+        if not ctx.mode.inline_literals and (arr_pg := arr_node.node_pg_type()) is not None:
+            arr_sql = f"cast({arr_sql} AS {PgType.parse(arr_pg).sql})"
+        arr_parts.append(arr_sql)
+    unnest_sql = f"unnest({', '.join(arr_parts)})"
+    if not node.negated and not node.item_op_schemas:
+        lhs_sql = render_expr_node(ctx, node.left, Prec.COMPARE + 1)
+        sql = " ".join((lhs_sql, "IN (SELECT * FROM", f"{unnest_sql})"))
+        return maybe_paren(sql, Prec.COMPARE, parent_prec)
+    cols_s = ", ".join(f"_c{i}" for i in range(len(node.left.items)))
+    conds: list[str] = []
+    for idx, lhs_item in enumerate(node.left.items):
+        sch = node.item_op_schemas[idx] if idx < len(node.item_op_schemas) else None
+        prec_i = Prec.OTHER if sch else Prec.COMPARE
+        lhs_i = render_expr_node(ctx, lhs_item, prec_i + 1)
+        conds.append(f"{lhs_i} {_fmt_op(ctx, '=', sch)} _pgd_tup._c{idx}")
+    kw = "NOT EXISTS" if node.negated else "EXISTS"
+    sub = " ".join(
+        ("SELECT 1 FROM", unnest_sql, f"AS _pgd_tup({cols_s})", "WHERE", " AND ".join(conds))
+    )
+    return maybe_paren(f"{kw} ({sub})", Prec.COMPARE, parent_prec)
+
+
 def _emit_in_any(ctx: ExprRenderCtx, node: InAnyNode, parent_prec: int) -> str:
+    if isinstance(node.left, TupleNode) and isinstance(node.right, TupleNode):
+        return _emit_tuple_in_any(ctx, node, parent_prec)
     mode = ctx.mode
     base_op = "<>" if node.negated else "="
     quant = "ALL" if node.negated else "ANY"

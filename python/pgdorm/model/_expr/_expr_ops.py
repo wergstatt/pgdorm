@@ -279,6 +279,64 @@ def _coerce_in_any_literal_seq(
     return LitNode(value=tuple(items), pg_type=f"{elem_ty}[]" if elem_ty else "text[]")
 
 
+def _infer_tuple_col_pg_type(lhs_item: ExprNode, col_vals: list[object]) -> str:
+    if (declared := lhs_item.node_pg_type()) is not None:
+        return declared
+    for v in col_vals:
+        if v is not None and (inferred := infer_scalar_pg_type(v)) is not None:
+            return inferred
+    return "text"
+
+
+def build_tuple_in_any_node(
+    lhs: TupleNode,
+    values: object,
+    *,
+    negated: bool,
+    item_binders: tuple[SlotBinder | None, ...] = (),
+    item_op_schemas: tuple[str | None, ...] = (),
+) -> _NodeB:
+    reject_setting(values)
+    if isinstance(values, (ParamRef, UntypedParamRef, ExprBase)):
+        raise QueryBuildError(
+            "tuple_(...).in_any()/ne_all() requires a Python sequence of tuples; "
+            "for parameterized or expression-based multi-column matching, use pgd.unnest(...)."
+        )
+    if isinstance(values, (str, bytes, bytearray, memoryview)) or not isinstance(values, Sequence):
+        raise TypeError(
+            "tuple_(...).in_any()/ne_all() expects a sequence of tuples, "
+            f"got {type(values).__name__}."
+        )
+    arity = len(lhs.items)
+    cols: list[list[object]] = [[] for _ in range(arity)]
+    for row in values:
+        if not isinstance(row, tuple):
+            raise TypeError(
+                f"tuple_(...).in_any()/ne_all() expects tuple elements, got {type(row).__name__}."
+            )
+        if len(row) != arity:
+            raise ValueError(
+                f"Tuple membership arity mismatch: left has {arity}, row has {len(row)}"
+            )
+        for idx, cell in enumerate(row):
+            binder = item_binders[idx] if idx < len(item_binders) else None
+            cols[idx].append(None if cell is None else (binder.bind(cell) if binder else cell))
+    col_lits = tuple(
+        LitNode(
+            value=tuple(col_vals),
+            pg_type=f"{_infer_tuple_col_pg_type(lhs_item, col_vals)}[]",
+        )
+        for lhs_item, col_vals in zip(lhs.items, cols, strict=True)
+    )
+    schemas = item_op_schemas if any(item_op_schemas) else ()
+    return InAnyNode(
+        left=lhs,
+        right=TupleNode(items=col_lits),
+        negated=negated,
+        item_op_schemas=schemas,
+    ), ()
+
+
 def build_in_any_node(
     lhs: ExprNode,
     values: object,

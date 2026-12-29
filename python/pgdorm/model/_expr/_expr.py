@@ -720,10 +720,13 @@ class Expr[T](ExprBase, ValueExpr[T]):
 class BoundExpr[T](Expr[T]):
     """`Expr[T]` carrying source-column, slot-binder, or extension-schema metadata."""
 
-    __slots__ = ("_col_binder", "_ext_schema", "_source_col")
-    _source_col: ExprBase | None
-    _col_binder: _s.SlotBinder | None
-    _ext_schema: str | None
+    __slots__ = (
+        "_col_binder",
+        "_ext_schema",
+        "_source_col",
+        "_tuple_binders",
+        "_tuple_ext_schemas",
+    )
 
     def __init__(
         self,
@@ -740,6 +743,7 @@ class BoundExpr[T](Expr[T]):
             m.col_binder,
             m.ext_schema,
         )
+        self._tuple_binders, self._tuple_ext_schemas = m.tuple_binders, m.tuple_ext_schemas
 
 
 class NamedExpr[T](BoundExpr[T], _eb.NamedExprBase):

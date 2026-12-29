@@ -445,11 +445,22 @@ def tuple_(*items: object) -> Expr[tuple[object, ...]]:
         raise ValueError("pg.tuple_() requires at least one element.")
     nodes: list[ExprNode] = []
     binders: list[tuple[str, SlotBinder]] = []
+    item_binders: list[SlotBinder | None] = []
+    item_ext_schemas: list[str | None] = []
     for item in items:
         n, b = to_expr_node(item)
         nodes.append(n)
         binders.extend(b)
-    return Expr(TupleNode(items=tuple(nodes)), slot_binders=tuple(binders))
+        item_binders.append(item._col_slot_binder() if isinstance(item, ExprBase) else None)
+        item_ext_schemas.append(item._expr_ext_schema() if isinstance(item, ExprBase) else None)
+    node = TupleNode(items=tuple(nodes))
+    if any(item_binders) or any(item_ext_schemas):
+        meta = ExprMeta(
+            tuple_binders=tuple(item_binders),
+            tuple_ext_schemas=tuple(item_ext_schemas),
+        )
+        return BoundExpr(node, slot_binders=tuple(binders), meta=meta)
+    return Expr(node, slot_binders=tuple(binders))
 
 
 def setting[T: SettingValue](name: str, value_type: type[T]) -> Setting[T]:
