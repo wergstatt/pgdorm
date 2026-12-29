@@ -133,3 +133,91 @@ def test_update_from_and_delete_using_reject_duplicate_and_target_aliases() -> N
     assert "AS u_a(" in ok_upd.sql
     assert "AS u_b(" in ok_upd.sql
     assert "desk.guest AS g_src" in ok_upd.sql
+
+
+def test_unnest_typed_columns_empty_all_null_decorators_and_validation() -> None:
+    from typing import Annotated
+
+    from pgdorm.model import PgType
+    from tests.test_support.dorm import Email
+
+    # 1. Untyped empty / all-NULL columns fail fast at build time
+    with pytest.raises(pgd.errors.QueryBuildError, match="has no non-None values"):
+        pgd.unnest(n=[])
+    with pytest.raises(pgd.errors.QueryBuildError, match="has no non-None values"):
+        pgd.unnest(n=[None, None])
+    with pytest.raises(pgd.errors.QueryBuildError, match="unknown column"):
+        pgd.unnest(n=[1], types={"missing": int})
+    with pytest.raises(pgd.errors.QueryBuildError, match="both value and types="):
+        pgd.unnest(n=(Guest.guest_id, [1]), types={"n": int})
+    with pytest.raises(pgd.errors.QueryBuildError, match="cannot be empty"):
+        pgd.unnest(n=[], types={"n": "   "})
+
+    # 2. Typed via (Table.col, values), (Annotated, values), (PgType, values), and types=
+    u_empty = pgd.unnest(
+        guest_id=(Guest.guest_id, []),
+        email=(Guest.email, []),
+        pts=(int, []),
+        tag=(PgType.parse("citext"), []),
+    )
+    assert u_empty.col_types["guest_id"] == "int8"
+    assert u_empty.col_types["email"] == "text"
+    assert u_empty.col_types["pts"] == "int8"
+    assert u_empty.col_types["tag"] == "citext"
+
+    c_empty = pgd.compile(
+        pgd.select(Guest).join(u_empty, on=Guest.guest_id == u_empty[Guest.guest_id])
+    )
+    assert "cast($4 AS citext[])" in c_empty.sql
+    assert c_empty.param_types[:3] == ("BIGINT[]", "TEXT[]", "BIGINT[]")
+
+    # 3. TypeDecorator applies process_bind_param on both Col and Annotated types
+    u_dec = pgd.unnest(
+        email=(Guest.email, ["ADA@DORM.PT", None]),
+        alt=(Email, ["BABAR@DORM.PT", None]),
+        code=["x", "y"],
+        types={"code": Annotated[str, pgd.types.CustomType(pg_type="citext")]},
+    )
+    c_dec = pgd.compile(pgd.select(u_dec))
+    assert c_dec.params[0] == ["ada@dorm.pt", None]
+    assert c_dec.params[1] == ["babar@dorm.pt", None]
+    assert "cast($3 AS citext[])" in c_dec.sql
+
+    # 4. Leading None infers from first non-None value
+    u_lead = pgd.unnest(n=[None, 42])
+    assert u_lead.col_types["n"] == "bigint"
+
+    # 5. Typed indexing via src[Table.col] and src.col(name, Table.col)
+    assert u_empty[Guest.guest_id]._pg_type == "int8"
+    assert u_empty[Guest.email]._source_col is Guest.email
+    assert u_empty[pgd.lit(1).alias("ord")]._pg_type == "int8"
+    assert u_empty.col("guest_id", Guest.guest_id)._source_col is Guest.guest_id
+    with pytest.raises(pgd.errors.QueryBuildError, match="expects a Col or aliased Expr"):
+        _ = u_empty[pgd.lit(1)]  # ty: ignore[invalid-argument-type]
+    with pytest.raises(pgd.errors.QueryBuildError, match="Unknown column 'phone'"):
+        _ = u_empty[Guest.phone]
+
+    # 6. Array column with TypeDecorator in UnnestSource
+    from tests.test_support.model_fixtures import DecoratedArrayItem, Money
+
+    u_arr = pgd.unnest(
+        parts=(DecoratedArrayItem.parts, [[Money(cents=10), None], None]),
+        email=(DecoratedArrayItem.email, ["A@B.PT", None]),
+    )
+    c_arr = pgd.compile(pgd.select(u_arr))
+    assert "VALUES" in c_arr.sql
+    assert c_arr.params[0] == [10, None]
+    assert c_arr.params[1] == "a@b.pt"
+    u_arr_empty = pgd.unnest(parts=(DecoratedArrayItem.parts, []))
+    assert "WHERE FALSE" in pgd.compile(pgd.select(u_arr_empty)).sql
+
+    # 7. Type-checker enforces typed UnnestSource columns via src[Table.col] and src.col(..., Col)
+    from typing import assert_type
+
+    from pgdorm.model import NamedExpr
+
+    assert_type(u_empty[Guest.guest_id], NamedExpr[int])
+    assert_type(u_empty[Guest.email], NamedExpr[str])
+    assert_type(u_empty.col("guest_id", Guest.guest_id), NamedExpr[int])
+    _bad_cmp = u_empty[Guest.guest_id] < Guest.email  # ty: ignore[unsupported-operator]
+    assert _bad_cmp is not None

@@ -154,7 +154,12 @@ def _render_array_unnest_values(writer: SqlWriter, src: UnnestSource) -> str:
         cells: list[str] = []
         for c in names:
             pg_t = src.col_types[c]
-            ph = writer.bind_value(src.columns[c][i], pg_t)
+            dec = src.col_decorators.get(c)
+            raw_cell = src.columns[c][i]
+            cell_val = (
+                raw_cell if (dec is None or raw_cell is None) else dec.process_bind_param(raw_cell)
+            )
+            ph = writer.bind_value(cell_val, pg_t)
             cells.append(f"cast({ph} AS {PgType.parse(pg_t).sql})")
         if src.with_ordinality:
             cells.append(f"cast({i + 1} AS BIGINT)")
@@ -173,8 +178,14 @@ def render_unnest_source(writer: SqlWriter, src: UnnestSource) -> str:
     placeholders: list[str] = []
     for cname, vals in src.columns.items():
         raw_t = src.col_types[cname]
+        dec = src.col_decorators.get(cname)
+        bound_vals = (
+            [None if v is None else dec.process_bind_param(v) for v in vals]
+            if dec is not None
+            else list(vals)
+        )
         arr_raw = f"{raw_t}[]"
-        ph = writer.bind_value(list(vals), arr_raw)
+        ph = writer.bind_value(bound_vals, arr_raw)
         arr_info = PgType.parse(arr_raw)
         if arr_info.oid == 0 or raw_t.startswith("custom:"):
             ph = f"cast({ph} AS {arr_info.sql})"

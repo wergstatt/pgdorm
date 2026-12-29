@@ -228,7 +228,11 @@ def test_select_col_and_invalid_on_conflict_target_raise_query_build_error() -> 
     with pytest.raises(QueryBuildError, match="expects a Table, Cte, or UnnestSource"):
         pgd.select(123)  # ty: ignore[invalid-argument-type]
 
-    u = pgd.unnest(x=[None, None])
+    u = pgd.unnest(x=(str, [None, None]))
+    with pytest.raises(QueryBuildError, match="has no non-None values"):
+        pgd.unnest(x=[None, None])
+    with pytest.raises(QueryBuildError, match="has no non-None values"):
+        pgd.unnest(x=[])
     with pytest.raises(AttributeError):
         _ = u.missing
     with pytest.raises(QueryBuildError, match="does not support via= or require_using="):
