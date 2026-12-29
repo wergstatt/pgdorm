@@ -29,12 +29,12 @@ def _mk_expr[R](
     ty: str | None,
     extra: _eb._Binders = (),
     *,
-    col_binder: _s.SlotBinder | None = None,
+    meta: _eb.ExprMeta | None = None,
 ) -> Expr[R]:
     own = src._slot_binders
     binders = (*own, *extra) if extra else own
-    if col_binder is not None:
-        return BoundExpr(node, pg_type=ty, slot_binders=binders, col_binder=col_binder)
+    if meta is not None and (meta.source_col or meta.col_binder or meta.ext_schema):
+        return BoundExpr(node, pg_type=ty, slot_binders=binders, meta=meta)
     return Expr(node, pg_type=ty, slot_binders=binders)
 
 
@@ -69,13 +69,12 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def __repr__(self) -> str:
         return f"Expr({self._node!r})"
 
-    def _wt[R](
-        self, triple: _eb.NodeTyBinders, *, col_binder: _s.SlotBinder | None = None
-    ) -> Expr[R]:
-        return _mk_expr(self, triple[0], triple[1], triple[2], col_binder=col_binder)
+    def _wt[R](self, triple: _eb.NodeTyBinders, *, meta: _eb.ExprMeta | None = None) -> Expr[R]:
+        return _mk_expr(self, triple[0], triple[1], triple[2], meta=meta)
 
     def _arr[R](self, fn: str, *args: object) -> Expr[R]:
-        return self._wt(_ed.arr_mut(self, fn, *args), col_binder=self._col_slot_binder())
+        meta = _eb.ExprMeta(col_binder=self._col_slot_binder(), ext_schema=self._raw_ext_schema())
+        return self._wt(_ed.arr_mut(self, fn, *args), meta=meta)
 
     __hash__ = object.__hash__
 
@@ -240,9 +239,8 @@ class Expr[T](ExprBase, ValueExpr[T]):
     @overload
     def collate(self: StrSelf, collation: str) -> Expr[str | None]: ...
     def collate(self, collation: str) -> Expr[T]:
-        return _mk_expr(
-            self, _ed.collate(self, collation), self._pg_type, col_binder=self._col_slot_binder()
-        )
+        meta = _eb.ExprMeta(col_binder=self._col_slot_binder(), ext_schema=self._expr_ext_schema())
+        return _mk_expr(self, _ed.collate(self, collation), self._pg_type, meta=meta)
 
     @overload
     def at_time_zone(self: _EOpt[datetime], tz: _eb.StrArg) -> Expr[datetime]: ...
@@ -312,12 +310,14 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._arr("array_replace", old, new)
 
     def array_get[E](self: _EOpt[L[E]], index: _eb._IntOpt) -> Expr[E | None]:
-        return self._wt(_ed.arr_get(self, index), col_binder=_ed.arr_elem_binder(self))
+        meta = _eb.ExprMeta(col_binder=_ed.arr_elem_binder(self), ext_schema=self._raw_ext_schema())
+        return self._wt(_ed.arr_get(self, index), meta=meta)
 
     def array_slice[E](
         self: _EOpt[L[E]], lower: _eb._IntOpt | None = None, upper: _eb._IntOpt | None = None
     ) -> Expr[L[E] | None]:
-        return self._wt(_ed.arr_slice(self, lower, upper), col_binder=self._col_slot_binder())
+        meta = _eb.ExprMeta(col_binder=self._col_slot_binder(), ext_schema=self._raw_ext_schema())
+        return self._wt(_ed.arr_slice(self, lower, upper), meta=meta)
 
     @overload
     def __getitem__[E](self: _EOpt[L[E]], key: _eb._IntOpt) -> Expr[E | None]: ...
@@ -325,7 +325,9 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def __getitem__[E](self: _EOpt[L[E]], key: slice) -> Expr[L[E] | None]: ...
     def __getitem__(self, key: object) -> Expr[object]:
         n, ty, b, cb = _ed.arr_getitem(self, key)
-        return _mk_expr(self, n, ty, b, col_binder=cb)
+        return _mk_expr(
+            self, n, ty, b, meta=_eb.ExprMeta(col_binder=cb, ext_schema=self._raw_ext_schema())
+        )
 
     def ts_match(self: StrSelf, query: _eb.StrArg) -> Expr[bool]:
         return _dop_expr(self, "ts_match", query)
@@ -363,7 +365,7 @@ class Expr[T](ExprBase, ValueExpr[T]):
     def cast[R](self, target: str | CustomType, *, returns: TypeForm[R]) -> Expr[R]: ...
     def cast(self, target: object, *, returns: object = None) -> Expr[object]:
         n, ty = _ed.cast_node(self, target, returns=returns)
-        return _mk_expr(self, n, ty)
+        return _mk_expr(self, n, ty, meta=_eb.ExprMeta(ext_schema=_ed.cast_ext_schema(target)))
 
     @overload
     def __neg__[N: (int, float, _Dec, _td, _Iv)](self: Expr[N]) -> Expr[N]: ...
@@ -681,13 +683,16 @@ class Expr[T](ExprBase, ValueExpr[T]):
         return self._wt(_ed.mod(self, other, reverse=True))
 
     def _alias_with(self, name: str, source_col: ExprBase | None = None) -> AliasedExpr[T]:
+        src = source_col if source_col is not None else self._source_col
+        meta = _eb.ExprMeta(
+            source_col=src, col_binder=self._col_binder, ext_schema=self._raw_ext_schema()
+        )
         return AliasedExpr(
             self._node,
             alias_name=_ed.validate_alias(name),
             pg_type=self._pg_type,
             slot_binders=self._slot_binders,
-            source_col=source_col if source_col is not None else self._source_col,
-            col_binder=self._col_binder,
+            meta=meta,
         )
 
     def alias(self, name: str) -> AliasedExpr[T]:
@@ -713,11 +718,12 @@ class Expr[T](ExprBase, ValueExpr[T]):
 
 
 class BoundExpr[T](Expr[T]):
-    """`Expr[T]` carrying source-column or element-level `SlotBinder` metadata."""
+    """`Expr[T]` carrying source-column, slot-binder, or extension-schema metadata."""
 
-    __slots__ = ("_col_binder", "_source_col")
+    __slots__ = ("_col_binder", "_ext_schema", "_source_col")
     _source_col: ExprBase | None
     _col_binder: _s.SlotBinder | None
+    _ext_schema: str | None
 
     def __init__(
         self,
@@ -725,11 +731,15 @@ class BoundExpr[T](Expr[T]):
         *,
         pg_type: str | None = None,
         slot_binders: _eb._Binders = (),
-        source_col: ExprBase | None = None,
-        col_binder: _s.SlotBinder | None = None,
+        meta: _eb.ExprMeta | None = None,
     ) -> None:
         super().__init__(node, pg_type=pg_type, slot_binders=slot_binders)
-        self._source_col, self._col_binder = source_col, col_binder
+        m = meta or _eb.ExprMeta()
+        self._source_col, self._col_binder, self._ext_schema = (
+            m.source_col,
+            m.col_binder,
+            m.ext_schema,
+        )
 
 
 class NamedExpr[T](BoundExpr[T], _eb.NamedExprBase):
@@ -744,15 +754,10 @@ class NamedExpr[T](BoundExpr[T], _eb.NamedExprBase):
         pg_type: str | None = None,
         slot_binders: _eb._Binders = (),
         source_col: ExprBase | None = None,
-        col_binder: _s.SlotBinder | None = None,
+        meta: _eb.ExprMeta | None = None,
     ) -> None:
-        super().__init__(
-            node,
-            pg_type=pg_type,
-            slot_binders=slot_binders,
-            source_col=source_col,
-            col_binder=col_binder,
-        )
+        m = meta if meta is not None else _eb.ExprMeta(source_col=source_col)
+        super().__init__(node, pg_type=pg_type, slot_binders=slot_binders, meta=m)
         self._col_ref, self._name = col_ref, _ed.resolve_named_name(node, name, col_ref)
 
 
@@ -767,7 +772,7 @@ class AliasedExpr[T](NamedExpr[T]):
         pg_type: str | None = None,
         slot_binders: _eb._Binders = (),
         source_col: ExprBase | None = None,
-        col_binder: _s.SlotBinder | None = None,
+        meta: _eb.ExprMeta | None = None,
     ) -> None:
         super().__init__(
             node,
@@ -775,7 +780,7 @@ class AliasedExpr[T](NamedExpr[T]):
             pg_type=pg_type,
             slot_binders=slot_binders,
             source_col=source_col,
-            col_binder=col_binder,
+            meta=meta,
         )
 
     @property
@@ -784,10 +789,7 @@ class AliasedExpr[T](NamedExpr[T]):
 
     @property
     def inner(self) -> Expr[T]:
-        return BoundExpr(
-            self._node,
-            pg_type=self._pg_type,
-            slot_binders=self._slot_binders,
-            source_col=self._source_col,
-            col_binder=self._col_binder,
+        m = _eb.ExprMeta(
+            source_col=self._source_col, col_binder=self._col_binder, ext_schema=self._ext_schema
         )
+        return BoundExpr(self._node, pg_type=self._pg_type, slot_binders=self._slot_binders, meta=m)

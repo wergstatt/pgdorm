@@ -7,7 +7,7 @@ from pgdorm._compat import TypeForm
 from pgdorm.model._expr._ast import CaseNode, ExprNode, FuncNode
 from pgdorm.model._expr._errors import QueryBuildError
 from pgdorm.model._expr._expr import BoolPredicate, BoundExpr, Expr, ExprBase, NamedExpr, ValueExpr
-from pgdorm.model._expr._expr_base import coerce_bool_predicate
+from pgdorm.model._expr._expr_base import ExprMeta, coerce_bool_predicate
 from pgdorm.model._expr._expr_ops import reject_setting, to_expr_node
 from pgdorm.model._expr._setting import ParamRef, SlotBinder
 from pgdorm.model._expr._types import infer_scalar_pg_type, resolve_pg_type
@@ -44,15 +44,22 @@ def _has_typed_expr_sibling(values: Sequence[object]) -> str | None:
 
 def _infer_sibling_source(
     values: Sequence[object],
-) -> tuple[ExprBase | None, SlotBinder | None]:
+) -> tuple[ExprBase | None, SlotBinder | None, str | None]:
+    src: ExprBase | None = None
+    binder: SlotBinder | None = None
+    ext_schema: str | None = None
     for v in values:
-        if isinstance(v, ExprBase):
+        if not isinstance(v, ExprBase):
+            continue
+        if ext_schema is None:
+            ext_schema = v._expr_ext_schema()
+        if binder is None and src is None:
             if v._source_col is not None:
-                return v._source_col, v._col_slot_binder()
-            if (b := v._col_slot_binder()) is not None:
+                src, binder = v._source_col, v._col_slot_binder()
+            elif (b := v._col_slot_binder()) is not None:
                 src = None if isinstance(v, (NamedExpr, BoundExpr)) else v
-                return src, b
-    return None, None
+                binder = b
+    return src, binder, ext_schema
 
 
 @overload
@@ -86,7 +93,7 @@ def case(
         explicit_pg = pg_type if isinstance(pg_type, str) else resolve_pg_type(pg_type).pg_type
     expr_sibling = _has_typed_expr_sibling(results)
     bind_sibling = explicit_pg or _infer_sibling_pg_type(results)
-    sib_src, sib_binder = _infer_sibling_source(results)
+    sib_src, sib_binder, sib_ext = _infer_sibling_source(results)
     when_nodes: list[tuple[ExprNode, ExprNode]] = []
     binders: list[tuple[str, SlotBinder]] = []
     for cond, val in whens:
@@ -107,14 +114,9 @@ def case(
     ):
         out_pg = out_pg.removeprefix("custom:")
     node = CaseNode(whens=tuple(when_nodes), else_expr=else_node)
-    if sib_src is not None or sib_binder is not None:
-        return BoundExpr(
-            node,
-            pg_type=out_pg,
-            slot_binders=tuple(binders),
-            source_col=sib_src,
-            col_binder=sib_binder,
-        )
+    if sib_src is not None or sib_binder is not None or sib_ext is not None:
+        meta = ExprMeta(source_col=sib_src, col_binder=sib_binder, ext_schema=sib_ext)
+        return BoundExpr(node, pg_type=out_pg, slot_binders=tuple(binders), meta=meta)
     return Expr(node, pg_type=out_pg, slot_binders=tuple(binders))
 
 
@@ -128,7 +130,7 @@ def _variadic_sibling_func(
         reject_setting(a)
     expr_sibling = _has_typed_expr_sibling(args)
     bind_sibling = _infer_sibling_pg_type(args)
-    sib_src, sib_binder = _infer_sibling_source(args)
+    sib_src, sib_binder, sib_ext = _infer_sibling_source(args)
     nodes: list[ExprNode] = []
     binders: list[tuple[str, SlotBinder]] = []
     for a in args:
@@ -136,14 +138,9 @@ def _variadic_sibling_func(
         nodes.append(n)
         binders.extend(b)
     node = FuncNode(name=name, args=tuple(nodes))
-    if sib_src is not None or sib_binder is not None:
-        return BoundExpr(
-            node,
-            pg_type=expr_sibling,
-            slot_binders=tuple(binders),
-            source_col=sib_src,
-            col_binder=sib_binder,
-        )
+    if sib_src is not None or sib_binder is not None or sib_ext is not None:
+        meta = ExprMeta(source_col=sib_src, col_binder=sib_binder, ext_schema=sib_ext)
+        return BoundExpr(node, pg_type=expr_sibling, slot_binders=tuple(binders), meta=meta)
     return Expr(node, pg_type=expr_sibling, slot_binders=tuple(binders))
 
 

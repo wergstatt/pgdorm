@@ -26,8 +26,8 @@ from pgdorm.model._expr._builtins import (
     validate_session_safe_func,
 )
 from pgdorm.model._expr._errors import SchemaLintError
-from pgdorm.model._expr._expr import BoolPredicate, Expr, ExprBase
-from pgdorm.model._expr._expr_base import coerce_bool_predicate
+from pgdorm.model._expr._expr import BoolPredicate, BoundExpr, Expr, ExprBase
+from pgdorm.model._expr._expr_base import ExprMeta, coerce_bool_predicate
 from pgdorm.model._expr._expr_domain import _normalize_order_by
 from pgdorm.model._expr._expr_ops import reject_setting, resolve_cast_target, to_expr_node
 from pgdorm.model._expr._guc import Setting, SettingValue
@@ -403,7 +403,19 @@ def cast(value: object, target: object, *, returns: object = None) -> Expr[objec
     pg_t = resolve_cast_target(target, returns=returns)
     inner, binders = to_expr_node(value)
     out_pg = pg_t.removeprefix("custom:") if pg_t in ("custom:point", "custom:box") else pg_t
-    return Expr(CastNode(expr=inner, pg_type=pg_t), pg_type=out_pg, slot_binders=binders)
+    ext_schema = (
+        target.extension.schema
+        if isinstance(target, CustomType)
+        and target.extension is not None
+        and target.extension.schema not in (None, "public")
+        else None
+    )
+    node = CastNode(expr=inner, pg_type=pg_t)
+    if ext_schema is not None:
+        return BoundExpr(
+            node, pg_type=out_pg, slot_binders=binders, meta=ExprMeta(ext_schema=ext_schema)
+        )
+    return Expr(node, pg_type=out_pg, slot_binders=binders)
 
 
 def extract(

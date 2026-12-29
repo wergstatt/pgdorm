@@ -1,6 +1,7 @@
 """Non-generic expression base (`ExprBase`), `BoolPredicate`, and boolean coercion guard."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from ipaddress import (
@@ -11,7 +12,7 @@ from ipaddress import (
     IPv6Interface,
     IPv6Network,
 )
-from typing import Never, Protocol
+from typing import Never, Protocol, runtime_checkable
 
 from pgdorm._compat import disjoint_base
 from pgdorm.model._expr import _ast as _a
@@ -55,6 +56,25 @@ type L[E] = list[E]
 type LN[E] = list[E] | None
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExprMeta:
+    """Propagated source-column, slot-binder, and extension-schema metadata on derived `Expr`s."""
+
+    source_col: ExprBase | None = None
+    col_binder: SlotBinder | None = None
+    ext_schema: str | None = None
+
+
+@runtime_checkable
+class _HasExtension(Protocol):
+    @property
+    def extension(self) -> _pm.Extension | None: ...
+
+
+def _extension_of(obj: object) -> _pm.Extension | None:
+    return obj.extension if isinstance(obj, _HasExtension) else None
+
+
 class _ExprRecv[T](Protocol):
     """Covariant receiver bound for domain operators (works across ty, basedpyright, and mypy)."""
 
@@ -65,6 +85,7 @@ class _ExprRecv[T](Protocol):
     def _slot_binders(self) -> _Binders: ...
     def _as_expr_node(self) -> _a.ExprNode: ...
     def _col_slot_binder(self) -> SlotBinder | None: ...
+    def _expr_ext_schema(self) -> str | None: ...
 
 
 type StrSelf = _ExprRecv[str | None]
@@ -81,6 +102,7 @@ class ExprBase:
     _is_null_lit: bool
     _source_col: ExprBase | None = None
     _col_binder: SlotBinder | None = None
+    _ext_schema: str | None = None
 
     def _as_expr_node(self) -> _a.ExprNode:
         raise NotImplementedError
@@ -96,6 +118,19 @@ class ExprBase:
         if self._col_binder is not None:
             return self._col_binder
         return None if self._source_col is None else self._source_col._col_slot_binder()
+
+    def _raw_ext_schema(self) -> str | None:
+        if self._ext_schema is not None:
+            return self._ext_schema
+        ext = _extension_of(self)
+        if ext is not None and ext.schema not in (None, "public"):
+            return ext.schema
+        return None if self._source_col is None else self._source_col._raw_ext_schema()
+
+    def _expr_ext_schema(self) -> str | None:
+        if self._pg_type is not None and self._pg_type.endswith("[]"):
+            return None
+        return self._raw_ext_schema()
 
     def to_ddl_sql(self) -> str:
         return _ds.to_ddl_sql(self._as_expr_node())

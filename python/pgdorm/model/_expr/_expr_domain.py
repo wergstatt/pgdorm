@@ -52,7 +52,7 @@ from pgdorm.model._expr._expr_ops import (
 )
 from pgdorm.model._expr._idents import validate_collation
 from pgdorm.model._expr._op_specs import OP_SPECS, check_op_receiver, check_receiver
-from pgdorm.model._expr._pg_markers import InfixOp
+from pgdorm.model._expr._pg_markers import CustomType, InfixOp
 from pgdorm.model._expr._pg_values import is_forbidden_json_pg_type
 from pgdorm.model._expr._setting import SlotBinder, WindowFrame
 
@@ -67,6 +67,19 @@ class _ExprLike(Protocol):
     def _pg_type(self) -> str | None: ...
     def _as_expr_node(self) -> ExprNode: ...
     def _col_slot_binder(self) -> SlotBinder | None: ...
+    def _expr_ext_schema(self) -> str | None: ...
+
+
+def _ext_schema_of(expr: _ExprLike, other: object = None) -> str | None:
+    if (s := expr._expr_ext_schema()) is not None:
+        return s
+    return other._expr_ext_schema() if isinstance(other, ExprBase) else None
+
+
+def cast_ext_schema(target: object) -> str | None:
+    if isinstance(target, CustomType) and target.extension is not None:
+        return None if target.extension.schema in (None, "public") else target.extension.schema
+    return None
 
 
 def _bind_pair(expr: _ExprLike, other: object) -> tuple[ExprNode, SlotBinder | None, _Binders]:
@@ -84,7 +97,8 @@ def cmp(expr: _ExprLike, op: str, other: object) -> _NodeBinders:
         reject_null_operand(other, ctx=f"operator {op!r}")
     lhs, lb, lextra = _bind_pair(expr, other)
     rhs, rextra = coerce_compare_rhs(expr._pg_type, other, lb, op=op)
-    return CompareNode(op=op, left=lhs, right=rhs), (*lextra, *rextra)
+    op_schema = _ext_schema_of(expr, other)
+    return CompareNode(op=op, left=lhs, right=rhs, op_schema=op_schema), (*lextra, *rextra)
 
 
 def _reject_json_binop(expr: _ExprLike, other: object, *, ctx: str) -> None:
@@ -149,7 +163,13 @@ def between(expr: _ExprLike, low: object, high: object, *, negated: bool) -> _No
     reject_null_operand(high, ctx=ctx)
     ln, b1 = to_expr_node(low, expected_pg_type=expr._pg_type, col_binder=expr._col_slot_binder())
     hn, b2 = to_expr_node(high, expected_pg_type=expr._pg_type, col_binder=expr._col_slot_binder())
-    return BetweenNode(expr=expr._as_expr_node(), low=ln, high=hn, negated=negated), (*b1, *b2)
+    return BetweenNode(
+        expr=expr._as_expr_node(),
+        low=ln,
+        high=hn,
+        negated=negated,
+        op_schema=expr._expr_ext_schema(),
+    ), (*b1, *b2)
 
 
 def in_any(expr: _ExprLike, values: object, *, negated: bool) -> _NodeBinders:
@@ -159,6 +179,7 @@ def in_any(expr: _ExprLike, values: object, *, negated: bool) -> _NodeBinders:
         lhs_pg_type=expr._pg_type,
         col_binder=expr._col_slot_binder(),
         negated=negated,
+        op_schema=expr._expr_ext_schema(),
     )
 
 
@@ -167,7 +188,13 @@ def like(expr: _ExprLike, pattern: object, *, ilike: bool, negated: bool) -> _No
     check_receiver(expr, OP_SPECS[op_name])
     reject_null_operand(pattern, ctx="LIKE/ILIKE")
     pnode, extra = to_expr_node(pattern, expected_pg_type="text")
-    return LikeNode(expr=expr._as_expr_node(), pattern=pnode, ilike=ilike, negated=negated), extra
+    return LikeNode(
+        expr=expr._as_expr_node(),
+        pattern=pnode,
+        ilike=ilike,
+        negated=negated,
+        op_schema=expr._expr_ext_schema(),
+    ), extra
 
 
 def substr_like(
@@ -184,6 +211,7 @@ def substr_like(
         pattern=LitNode(value=fmt.format(escape_like(needle)), pg_type="text"),
         ilike=not case_sensitive,
         escape=LitNode(value="\\", pg_type="text"),
+        op_schema=expr._expr_ext_schema(),
     )
 
 
@@ -211,7 +239,9 @@ def resolve_named_name(node: ExprNode, name: str | None, col_ref: tuple[str, str
 
 def like_tmpl(expr: _ExprLike, template: Template, *, ilike: bool) -> ExprNode:
     check_receiver(expr, OP_SPECS["ilike_template" if ilike else "like_template"])
-    return build_like_template_node(expr._as_expr_node(), template, ilike=ilike)
+    return build_like_template_node(
+        expr._as_expr_node(), template, ilike=ilike, op_schema=expr._expr_ext_schema()
+    )
 
 
 def domain_binop(expr: _ExprLike, op_name: str, other: object) -> _NodeTyBinders:
@@ -223,11 +253,19 @@ def domain_binop(expr: _ExprLike, op_name: str, other: object) -> _NodeTyBinders
         reject_setting(other)
     _reject_json_binop(expr, other, ctx=f"{spec.label}()")
     col_binder = expr._col_slot_binder() if spec.operand is None else None
-    rnode, extra = to_expr_node(
-        other, expected_pg_type=spec.operand or expr._pg_type, col_binder=col_binder
-    )
+    op_schema = None if op_name == "concat" else _ext_schema_of(expr, other)
+    expected = spec.operand or expr._pg_type
+    if op_schema and expected and expected.startswith("custom:") and "." not in expected[7:]:
+        expected = f"custom:{op_schema}.{expected[7:]}"
+    rnode, extra = to_expr_node(other, expected_pg_type=expected, col_binder=col_binder)
     ret_ty = expr._pg_type if spec.returns is None else spec.returns
-    return BinaryOpNode(op=spec.sql, left=expr._as_expr_node(), right=rnode), ret_ty, extra
+    if op_schema and ret_ty and ret_ty.startswith("custom:") and "." not in ret_ty[7:]:
+        ret_ty = f"custom:{op_schema}.{ret_ty[7:]}"
+    return (
+        BinaryOpNode(op=spec.sql, left=expr._as_expr_node(), right=rnode, op_schema=op_schema),
+        ret_ty,
+        extra,
+    )
 
 
 def collate(expr: _ExprLike, collation: str) -> ExprNode:
@@ -254,13 +292,18 @@ def contains(expr: _ExprLike, other: object, *, case_sensitive: bool | None = No
         lhs_pg_type=expr._pg_type,
         case_sensitive=case_sensitive,
         col_binder=expr._col_slot_binder(),
+        op_schema=expr._expr_ext_schema(),
     )
 
 
 def contained_by(expr: _ExprLike, other: object) -> _NodeBinders:
     check_op_receiver(expr, "contained_by")
     return build_contained_by_node(
-        expr._as_expr_node(), other, lhs_pg_type=expr._pg_type, col_binder=expr._col_slot_binder()
+        expr._as_expr_node(),
+        other,
+        lhs_pg_type=expr._pg_type,
+        col_binder=expr._col_slot_binder(),
+        op_schema=expr._expr_ext_schema(),
     )
 
 
@@ -307,7 +350,17 @@ def infix_op[R](expr: _ExprLike, operator: InfixOp[R], other: object) -> _NodeTy
     lhs, lb, lextra = _bind_pair(expr, other)
     rnode, rextra = to_expr_node(other, expected_pg_type=expr._pg_type, col_binder=lb)
     ret_pg = "bool" if operator.returns is bool else "float8" if operator.returns is float else None
-    return BinaryOpNode(op=operator.symbol, left=lhs, right=rnode), ret_pg, (*lextra, *rextra)
+    op_ext = (
+        operator.extension.schema
+        if operator.extension is not None and operator.extension.schema not in (None, "public")
+        else None
+    )
+    op_schema = op_ext or _ext_schema_of(expr, other)
+    return (
+        BinaryOpNode(op=operator.symbol, left=lhs, right=rnode, op_schema=op_schema),
+        ret_pg,
+        (*lextra, *rextra),
+    )
 
 
 def cast_node(expr: _ExprLike, target: object, *, returns: object) -> tuple[ExprNode, str]:

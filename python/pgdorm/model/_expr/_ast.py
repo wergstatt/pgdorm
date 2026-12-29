@@ -290,6 +290,7 @@ class BinaryOpNode(ExprNode):
     op: str
     left: ExprNode
     right: ExprNode
+    op_schema: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -303,6 +304,7 @@ class CompareNode(ExprNode):
     op: str  # "=" | "<>" | "<" | "<=" | ">" | ">="
     left: ExprNode
     right: ExprNode
+    op_schema: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -310,6 +312,7 @@ class InAnyNode(ExprNode):
     left: ExprNode
     right: ExprNode
     negated: bool = False
+    op_schema: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -318,6 +321,7 @@ class BetweenNode(ExprNode):
     low: ExprNode
     high: ExprNode
     negated: bool = False
+    op_schema: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -327,6 +331,7 @@ class LikeNode(ExprNode):
     ilike: bool = False
     negated: bool = False
     escape: ExprNode | None = None
+    op_schema: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

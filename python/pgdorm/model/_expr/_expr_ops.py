@@ -286,16 +286,17 @@ def build_in_any_node(
     lhs_pg_type: str | None,
     col_binder: SlotBinder | None,
     negated: bool,
+    op_schema: str | None = None,
 ) -> _NodeB:
     reject_setting(values)
     arr_pg_type = f"{lhs_pg_type}[]" if lhs_pg_type else None
     if isinstance(values, (ParamRef, UntypedParamRef)):
         elem_binder = SlotBinder(fn=col_binder.fn, elementwise=True) if col_binder else None
         rnode, binders = to_expr_node(values, expected_pg_type=arr_pg_type, col_binder=elem_binder)
-        return InAnyNode(left=lhs, right=rnode, negated=negated), binders
+        return InAnyNode(left=lhs, right=rnode, negated=negated, op_schema=op_schema), binders
     if isinstance(values, ExprBase):
         rnode, binders = to_expr_node(values, expected_pg_type=arr_pg_type)
-        return InAnyNode(left=lhs, right=rnode, negated=negated), binders
+        return InAnyNode(left=lhs, right=rnode, negated=negated, op_schema=op_schema), binders
     if isinstance(values, (str, bytes, bytearray, memoryview)):
         raise TypeError(
             f"in_any()/ne_all() expects a sequence of values, not a bare {type(values).__name__}."
@@ -305,7 +306,7 @@ def build_in_any_node(
             f"in_any()/ne_all() expects a sequence or ParamRef, got {type(values).__name__}."
         )
     lit_arr = _coerce_in_any_literal_seq(values, lhs_pg_type, col_binder)
-    return InAnyNode(left=lhs, right=lit_arr, negated=negated), ()
+    return InAnyNode(left=lhs, right=lit_arr, negated=negated, op_schema=op_schema), ()
 
 
 def _build_geom_op_node(
@@ -338,6 +339,7 @@ def build_contains_node(
     lhs_pg_type: str | None,
     case_sensitive: bool | None = None,
     col_binder: SlotBinder | None = None,
+    op_schema: str | None = None,
 ) -> _NodeB:
     reject_null_operand(val, ctx="contains()")
     _reject_json_rhs(val, ctx="contains()")
@@ -356,6 +358,7 @@ def build_contains_node(
             pattern=LitNode(value=f"%{escape_like(val)}%", pg_type="text"),
             ilike=not cs,
             escape=LitNode(value="\\", pg_type="text"),
+            op_schema=op_schema,
         )
         return like_n, ()
     if lhs_pg_type and is_range_pg_type(lhs_pg_type):
@@ -365,18 +368,23 @@ def build_contains_node(
     if lhs_pg_type in ("box", "custom:box"):
         return _build_geom_op_node(lhs, "@>", val, target_cast="point", match_type=Point)
     rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type, col_binder=col_binder)
-    return BinaryOpNode(op="@>", left=lhs, right=rnode), binders
+    return BinaryOpNode(op="@>", left=lhs, right=rnode, op_schema=op_schema), binders
 
 
 def build_contained_by_node(
-    lhs: ExprNode, val: object, *, lhs_pg_type: str | None, col_binder: SlotBinder | None = None
+    lhs: ExprNode,
+    val: object,
+    *,
+    lhs_pg_type: str | None,
+    col_binder: SlotBinder | None = None,
+    op_schema: str | None = None,
 ) -> _NodeB:
     reject_null_operand(val, ctx="contained_by()")
     _reject_json_rhs(val, ctx="contained_by()")
     if lhs_pg_type in ("point", "custom:point"):
         return _build_geom_op_node(lhs, "<@", val, target_cast="box", match_type=Box)
     rnode, binders = to_expr_node(val, expected_pg_type=lhs_pg_type, col_binder=col_binder)
-    return BinaryOpNode(op="<@", left=lhs, right=rnode), binders
+    return BinaryOpNode(op="<@", left=lhs, right=rnode, op_schema=op_schema), binders
 
 
 def _coerce_array_cat_rhs(
@@ -476,7 +484,9 @@ def build_array_mut_node(
     return FuncNode(name=fn_name, args=fn_args), lhs_pg_type, tuple(binders)
 
 
-def build_like_template_node(lhs: ExprNode, template: object, *, ilike: bool) -> LikeNode:
+def build_like_template_node(
+    lhs: ExprNode, template: object, *, ilike: bool, op_schema: str | None = None
+) -> LikeNode:
     if not isinstance(template, Template):
         raise TypeError(
             f"like_template()/ilike_template() requires a PEP 750 t-string Template, "
@@ -502,6 +512,7 @@ def build_like_template_node(lhs: ExprNode, template: object, *, ilike: bool) ->
         pattern=LitNode(value="".join(parts), pg_type="text"),
         ilike=ilike,
         escape=LitNode(value="\\", pg_type="text"),
+        op_schema=op_schema,
     )
 
 

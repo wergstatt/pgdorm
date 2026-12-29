@@ -331,12 +331,24 @@ def _emit_unary(ctx: ExprRenderCtx, node: UnaryOpNode, parent_prec: int) -> str:
     )
 
 
+_LIKE_OP_MAP: dict[tuple[bool, bool], str] = {
+    (False, False): "~~",
+    (False, True): "!~~",
+    (True, False): "~~*",
+    (True, True): "!~~*",
+}
+
+
+def _fmt_op(ctx: ExprRenderCtx, op: str, op_schema: str | None) -> str:
+    return f"OPERATOR({ctx.mode.quote_ident(op_schema)}.{op})" if op_schema else op
+
+
 def _emit_binary(ctx: ExprRenderCtx, node: BinaryOpNode, parent_prec: int) -> str:
-    prec = BINOP_PREC.get(node.op, Prec.OTHER)
+    prec = Prec.OTHER if node.op_schema else BINOP_PREC.get(node.op, Prec.OTHER)
     left_prec = prec + 1 if node.op in NON_ASSOC_BINOPS else prec
     lhs = render_expr_node(ctx, node.left, left_prec)
     rhs = render_expr_node(ctx, node.right, prec + 1)
-    return maybe_paren(f"{lhs} {node.op} {rhs}", prec, parent_prec)
+    return maybe_paren(f"{lhs} {_fmt_op(ctx, node.op, node.op_schema)} {rhs}", prec, parent_prec)
 
 
 def _wrap_bool_term(item: ExprNode, sql: str) -> str:
@@ -357,25 +369,39 @@ def _emit_bool_combine(ctx: ExprRenderCtx, node: BoolCombineNode, parent_prec: i
 
 def _emit_compare(ctx: ExprRenderCtx, node: CompareNode, parent_prec: int) -> str:
     op = "<>" if node.op == "!=" else node.op
-    lhs = render_expr_node(ctx, node.left, Prec.COMPARE + 1)
-    rhs = render_expr_node(ctx, node.right, Prec.COMPARE + 1)
-    return maybe_paren(f"{lhs} {op} {rhs}", Prec.COMPARE, parent_prec)
+    prec = Prec.OTHER if node.op_schema else Prec.COMPARE
+    lhs = render_expr_node(ctx, node.left, prec + 1)
+    rhs = render_expr_node(ctx, node.right, prec + 1)
+    return maybe_paren(f"{lhs} {_fmt_op(ctx, op, node.op_schema)} {rhs}", prec, parent_prec)
 
 
 def _emit_in_any(ctx: ExprRenderCtx, node: InAnyNode, parent_prec: int) -> str:
     mode = ctx.mode
-    op = "<> ALL" if node.negated else "= ANY"
-    lhs = render_expr_node(ctx, node.left, Prec.COMPARE + 1)
+    base_op = "<>" if node.negated else "="
+    quant = "ALL" if node.negated else "ANY"
+    op = f"{_fmt_op(ctx, base_op, node.op_schema)} {quant}"
+    prec = Prec.OTHER if node.op_schema else Prec.COMPARE
+    lhs = render_expr_node(ctx, node.left, prec + 1)
     rhs = render_expr_node(ctx, node.right)
     if not mode.inline_literals and (rhs_pg := node.right.node_pg_type()) is not None:
         pg_info = PgType.parse(rhs_pg)
         if pg_info.oid == 0 or rhs_pg.startswith("custom:"):
             rhs = f"cast({rhs} AS {pg_info.sql})"
     sp = " " if mode.ddl_style else ""
-    return maybe_paren(f"{lhs} {op}{sp}({rhs})", Prec.COMPARE, parent_prec)
+    return maybe_paren(f"{lhs} {op}{sp}({rhs})", prec, parent_prec)
 
 
 def _emit_between(ctx: ExprRenderCtx, node: BetweenNode, parent_prec: int) -> str:
+    if node.op_schema:
+        ex = render_expr_node(ctx, node.expr, Prec.OTHER + 1)
+        lo = render_expr_node(ctx, node.low, Prec.OTHER + 1)
+        hi = render_expr_node(ctx, node.high, Prec.OTHER + 1)
+        ge = _fmt_op(ctx, ">=", node.op_schema)
+        le = _fmt_op(ctx, "<=", node.op_schema)
+        inner = f"{ex} {ge} {lo} AND {ex} {le} {hi}"
+        if node.negated:
+            return maybe_paren(f"NOT ({inner})", Prec.NOT, parent_prec)
+        return maybe_paren(inner, Prec.AND, parent_prec)
     kw = "NOT BETWEEN" if node.negated else "BETWEEN"
     ex = render_expr_node(ctx, node.expr, Prec.COMPARE)
     lo = render_expr_node(ctx, node.low, Prec.COMPARE)
@@ -384,6 +410,13 @@ def _emit_between(ctx: ExprRenderCtx, node: BetweenNode, parent_prec: int) -> st
 
 
 def _emit_like(ctx: ExprRenderCtx, node: LikeNode, parent_prec: int) -> str:
+    if node.op_schema:
+        op = _fmt_op(ctx, _LIKE_OP_MAP[(node.ilike, node.negated)], node.op_schema)
+        lhs = render_expr_node(ctx, node.expr, Prec.OTHER)
+        pat = render_expr_node(ctx, node.pattern, Prec.OTHER + 1)
+        if node.escape is not None:
+            pat = f"like_escape({pat}, {render_expr_node(ctx, node.escape)})"
+        return maybe_paren(f"{lhs} {op} {pat}", Prec.OTHER, parent_prec)
     base = "ILIKE" if node.ilike else "LIKE"
     kw = f"NOT {base}" if node.negated else base
     lhs = render_expr_node(ctx, node.expr, Prec.COMPARE)
