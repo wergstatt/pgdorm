@@ -225,8 +225,8 @@ def verify_not_enforced_constraint_plan() -> None:
                     pgdm.PartitionSpec(name="door_event_default", is_default=True),
                 ),
             ),
-            pgdm.CreateAppendOnlyTrigger(table=DoorEvent, message="door_event rows are immutable"),
-            pgdm.DropAppendOnlyTrigger(table=DoorEvent),
+            pgdm.SetAppendOnly(table=DoorEvent, enabled=True),
+            pgdm.SetAppendOnly(table=DoorEvent, enabled=False),
         ),
         schema="ops",
     )
@@ -242,10 +242,11 @@ def verify_not_enforced_constraint_plan() -> None:
         "drop_constraint",
         "create_partitions",
         "create_partitions",
-        "create_append_only_trigger",
-        "create_append_only_trigger",
-        "drop_append_only_trigger",
-        "drop_append_only_trigger",
+        "set_append_only",
+        "set_append_only",
+        "set_append_only",
+        "set_append_only",
+        "set_append_only",
     ]
 
 

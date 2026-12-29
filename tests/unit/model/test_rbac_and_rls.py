@@ -21,9 +21,12 @@ from tests.test_support.model_fixtures import (
 )
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
+    APP_ROLE_GRANTS,
     AUDITOR_ROLE,
+    AUDITOR_ROLE_GRANTS,
     CURRENT_TENANT,
     AnalyticsMetric,
+    AppendOnlyAuditEntry,
     Document,
     DocumentCompositeUniqueAccess,
     DocumentExprIndexOnly,
@@ -115,11 +118,15 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
 
     base_role = pgd.Role("app_reader")
     assert base_role.name == "app_reader"
-    assert base_role.grants == ()
-    extended = base_role.grant(g_schema, g_table).grant(g_schema)
-    assert base_role.grants == ()
-    assert extended.grants == (g_schema, g_table)
-    assert hash(extended) == hash(pgd.Role("app_reader", grants=(g_schema, g_table)))
+    assert base_role.required_settings == ()
+    assert repr(base_role) == "Role('app_reader')"
+    assert not hasattr(base_role, "grant")
+    assert not hasattr(base_role, "require_settings")
+    strict_role = pgd.Role("app_reader", required_settings=(CURRENT_TENANT,))
+    assert strict_role.required_settings == (CURRENT_TENANT,)
+    assert "required_settings=" in repr(strict_role)
+    assert hash(strict_role) == hash(pgd.Role("app_reader", required_settings=(CURRENT_TENANT,)))
+    assert strict_role != base_role
 
     # Role name & grant validation errors
     g_u, g_s, g_d = (
@@ -136,8 +143,21 @@ def test_role_and_grant_ergonomics_and_validation() -> None:
         (s_err, None, lambda: pgd.Role("_pgdm_admin")),
         (s_err, "PostgreSQL keyword", lambda: pgd.Role("select")),
         (s_err, "lowercase snake_case", lambda: pgd.Role("AppUser")),
-        (TypeError, r"pg\.Grant instances", lambda: pgd.Role("r", grants=_any(("bad",)))),
-        (TypeError, r"pg\.Grant instances", lambda: base_role.grant(_any("bad"))),
+        (
+            TypeError,
+            "Mapping\\[Role, Sequence\\[Grant\\]\\]",
+            lambda: pgd.Registry(Workspace, roles=_any((base_role,))),
+        ),
+        (
+            TypeError,
+            r"pg\.Grant instances",
+            lambda: pgd.Registry(Workspace, roles=_any({base_role: ("bad",)})),
+        ),
+        (
+            TypeError,
+            r"sequence of pg\.Grant",
+            lambda: pgd.Registry(Workspace, roles=_any({base_role: g_schema})),
+        ),
         (
             s_err,
             "Unsupported Grant kind",
@@ -377,7 +397,7 @@ def test_policy_compilation_rls_defaults_and_negative_rules() -> None:
 
 
 def test_registry_roles_merging_and_rbac_schema_linting() -> None:
-    reg_a = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    reg_a = pgd.Registry(Workspace, Member, Document, roles={APP_ROLE: APP_ROLE_GRANTS})
     reg_b = pgd.Registry(
         MembershipWindow,
         DocumentTemporalAccess,
@@ -386,9 +406,16 @@ def test_registry_roles_merging_and_rbac_schema_linting() -> None:
         DocumentJoinedSubqueryOptOut,
         DocumentNestedSubqueryOptOut,
         DocumentUncorrelatedSubquery,
-        roles=(APP_ROLE, AUDITOR_ROLE),
+        roles={APP_ROLE: APP_ROLE_GRANTS, AUDITOR_ROLE: AUDITOR_ROLE_GRANTS},
     )
     assert reg_a.roles == (APP_ROLE,)
+    assert reg_a.role_grants == {APP_ROLE: APP_ROLE_GRANTS}
+
+    # Explicitly grantless role syntax `{ROLE: ()}` is accepted.
+    grantless_role = pgd.Role("app_grantless")
+    reg_grantless = pgd.Registry(Workspace, roles={grantless_role: ()})
+    assert reg_grantless.role_grants == {grantless_role: ()}
+    assert reg_grantless.freeze().role_grants == {grantless_role: ()}
 
     merged = reg_a | reg_b
     assert merged.roles == (APP_ROLE, AUDITOR_ROLE)
@@ -398,8 +425,11 @@ def test_registry_roles_merging_and_rbac_schema_linting() -> None:
     assert replaced.roles == (APP_ROLE, AUDITOR_ROLE)
 
     # Register additional roles on an existing Registry (including a table-scoped Grant)
-    extra_role = pgd.Role("app_writer", grants=(pgd.Grant.table(Document),))
-    reg_extra = pgd.Registry(Workspace, Member, Document).register(roles=(APP_ROLE, extra_role))
+    extra_role = pgd.Role("app_writer")
+    extra_grants = (pgd.Grant.table(Document),)
+    reg_extra = pgd.Registry(Workspace, Member, Document).register(
+        roles={APP_ROLE: APP_ROLE_GRANTS, extra_role: extra_grants}
+    )
     assert reg_extra.roles == (APP_ROLE, extra_role)
     assert reg_extra.freeze().roles == (APP_ROLE, extra_role)
 
@@ -425,50 +455,114 @@ def test_registry_roles_merging_and_rbac_schema_linting() -> None:
     assert (frozen | pgd.Registry(DocumentUnforced)).roles == (APP_ROLE, AUDITOR_ROLE)
     assert "<svg" in frozen.to_svg_erd()
 
-    # Conflicting Role definitions with the same name raise SchemaLintError
-    conflicting = pgd.Role("app_user", grants=(pgd.Grant.schema("workspace"),))
+    # Conflicting Role definitions (grants or required_settings) raise SchemaLintError
+    with pytest.raises(pgd.errors.SchemaLintError, match="Conflicting grants"):
+        _ = reg_a | pgd.Registry(Workspace, roles={APP_ROLE: (pgd.Grant.schema("workspace"),)})
+    conflicting_settings = pgd.Role("app_user", required_settings=(CURRENT_TENANT,))
     with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
-        _ = reg_a | pgd.Registry(Workspace, roles=(conflicting,))
+        _ = reg_a | pgd.Registry(Workspace, roles={conflicting_settings: APP_ROLE_GRANTS})
     with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
-        validate_schema_set([Workspace], roles=(APP_ROLE, conflicting))
+        validate_schema_set([Workspace], roles=(APP_ROLE, conflicting_settings))
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+        validate_schema_set(
+            [Workspace],
+            roles={APP_ROLE: APP_ROLE_GRANTS, conflicting_settings: APP_ROLE_GRANTS},
+        )
 
-    # Non-Role in roles= raises SchemaLintError
-    with pytest.raises(pgd.errors.SchemaLintError, match=r"Registry roles must be pg\.Role"):
+    # Non-Mapping roles= raises TypeError; non-Role key raises SchemaLintError
+    with pytest.raises(TypeError, match=r"Mapping\[Role, Sequence\[Grant\]\]"):
         pgd.Registry(Workspace, roles=_any(("app_user",)))
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Registry roles keys must be pg\.Role"):
+        pgd.Registry(Workspace, roles=_any({"app_user": ()}))
     with pytest.raises(pgd.errors.SchemaLintError, match=r"Registry roles must be pg\.Role"):
         validate_schema_set([Workspace], roles=_any(("app_user",)))
 
     # Grant targeting unregistered table raises SchemaLintError
-    bad_tbl_role = pgd.Role("bad_tbl_role", grants=(pgd.Grant.table(AnalyticsMetric),))
+    bad_tbl_role = pgd.Role("bad_tbl_role")
     with pytest.raises(pgd.errors.SchemaLintError, match=r"not registered in this pg\.Registry"):
-        pgd.Registry(Workspace, roles=(bad_tbl_role,)).freeze()
+        pgd.Registry(Workspace, roles={bad_tbl_role: (pgd.Grant.table(AnalyticsMetric),)}).freeze()
 
     # Grant targeting schema with no managed tables raises SchemaLintError
-    bad_schema_role = pgd.Role("bad_schema_role", grants=(pgd.Grant.tables("analytics"),))
+    bad_schema_role = pgd.Role("bad_schema_role")
     with pytest.raises(
         pgd.errors.SchemaLintError, match=r"has no managed tables in this pg\.Registry"
     ):
-        pgd.Registry(Workspace, roles=(bad_schema_role,)).freeze()
+        pgd.Registry(Workspace, roles={bad_schema_role: (pgd.Grant.tables("analytics"),)}).freeze()
 
     # Policy referencing undeclared role raises SchemaLintError
     with pytest.raises(pgd.errors.SchemaLintError, match="undeclared role 'ghost_role'"):
-        pgd.Registry(DocumentUndeclaredRole, roles=(APP_ROLE,)).freeze()
+        pgd.Registry(DocumentUndeclaredRole, roles={APP_ROLE: APP_ROLE_GRANTS}).freeze()
 
     # Policy subquery referencing unmanaged table raises SchemaLintError (closed-world)
     with pytest.raises(
         pgd.errors.SchemaLintError, match=r"references unmanaged table 'workspace\.member'"
     ):
-        pgd.Registry(Workspace, Document, roles=(APP_ROLE,)).freeze()
+        pgd.Registry(Workspace, Document, roles={APP_ROLE: APP_ROLE_GRANTS}).freeze()
 
     # Policy correlated subquery on unindexed column raises SchemaLintError
     with pytest.raises(
         pgd.errors.SchemaLintError, match=r"add `pg\.Index\(\.\.\.\)`.*allow_seq_scan"
     ):
-        pgd.Registry(Workspace, Member, DocumentUnindexedSubquery, roles=(APP_ROLE,)).freeze()
+        pgd.Registry(
+            Workspace, Member, DocumentUnindexedSubquery, roles={APP_ROLE: APP_ROLE_GRANTS}
+        ).freeze()
 
     # Policy correlated subquery on expression-only indexed column raises SchemaLintError
     with pytest.raises(pgd.errors.SchemaLintError, match=r"none of which is the leftmost column"):
-        pgd.Registry(Workspace, Member, DocumentExprIndexOnly, roles=(APP_ROLE,)).freeze()
+        pgd.Registry(
+            Workspace, Member, DocumentExprIndexOnly, roles={APP_ROLE: APP_ROLE_GRANTS}
+        ).freeze()
+
+
+def test_append_only_table_option_and_negative_guardrails() -> None:
+    assert AppendOnlyAuditEntry.__pg_meta__.append_only is True
+    assert AppendOnlyAuditEntry._to_ir_spec().append_only is True
+    assert Workspace.__pg_meta__.append_only is False
+    assert Workspace._to_ir_spec().append_only is False
+
+    s_err = pgd.errors.SchemaLintError
+    with pytest.raises(TypeError, match=r"`append_only=` must be a bool"):
+        type(
+            "BadAppendOnlyType",
+            (pgd.Table,),
+            {
+                "__annotations__": {"bad_append_only_type_id": pgd.Col[int]},
+                "bad_append_only_type_id": pgd.pk(),
+            },
+            schema="workspace",
+            append_only=_any("yes"),
+        )
+    with pytest.raises(s_err, match=r"cannot be combined with `read_only=True`"):
+        type(
+            "BadAppendOnlyRo",
+            (pgd.Table,),
+            {
+                "__annotations__": {"bad_append_only_ro_id": pgd.Col[int]},
+                "bad_append_only_ro_id": pgd.pk(),
+            },
+            schema="workspace",
+            read_only=True,
+            append_only=True,
+        )
+    with pytest.raises(s_err, match=r"cannot be combined with `temp=OnCommit`"):
+        type(
+            "BadAppendOnlyTemp",
+            (pgd.Table,),
+            {
+                "__annotations__": {"bad_append_only_temp_id": pgd.Col[int]},
+                "bad_append_only_temp_id": pgd.pk(),
+            },
+            temp=pgd.enums.OnCommit.DROP,
+            append_only=True,
+        )
+    with pytest.raises(s_err, match=r"cannot be declared on an STI variant"):
+        type(
+            "BadAppendOnlySti",
+            (ItemBase,),
+            {},
+            variant=ItemKindType.PRIMARY,
+            append_only=True,
+        )
 
 
 @pytest.mark.parametrize(

@@ -286,8 +286,9 @@ async def test_render_from_empty_upgrade_and_baseline_hash_parity_live(
         "import pgdorm as pgd\n"
         "import pgdorm.migrate as pgdm\n"
         "from tests.integration.migrations.schema import Account, Order, OrderStatusType\n"
-        f"PARITY_ROLE = pgd.Role({role_name!r}).grant(pgd.Grant.tables({schema!r}))\n"
-        "REG = pgd.Registry(OrderStatusType, Account, Order, roles=(PARITY_ROLE,))\n"
+        f"PARITY_ROLE = pgd.Role({role_name!r})\n"
+        f"PARITY_GRANTS = (pgd.Grant.tables({schema!r}),)\n"
+        "REG = pgd.Registry(OrderStatusType, Account, Order, roles={PARITY_ROLE: PARITY_GRANTS})\n"
         f"APP = pgdm.MigrationApp(REG, schema={schema!r}, schemas=({schema!r},))\n",
         encoding="utf-8",
     )
@@ -317,8 +318,10 @@ async def test_render_from_empty_upgrade_and_baseline_hash_parity_live(
     assert m_initial.after_snapshot_hash is not None
 
     # 1. Upgrade empty DB via APP.upgrade (roles in Registry) and confirm clean drift.
-    parity_role = pgd.Role(role_name).grant(pgd.Grant.tables(schema))
-    reg = pgd.Registry(OrderStatusType, Account, Order, roles=(parity_role,))
+    parity_role = pgd.Role(role_name)
+    reg = pgd.Registry(
+        OrderStatusType, Account, Order, roles={parity_role: (pgd.Grant.tables(schema),)}
+    )
     app = pgdm.MigrationApp(reg, schema=schema, schemas=(schema,))
     applied = await app.upgrade(pg_db, migrations=(m_initial,))
     assert len(applied) == 1

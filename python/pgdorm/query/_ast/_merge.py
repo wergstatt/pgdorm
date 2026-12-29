@@ -508,6 +508,13 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
             pairs.append((k, v))
         return tuple(pairs)
 
+    def _check_not_append_only(self, *, clause_name: str) -> None:
+        if TableInfo.of(self.table).append_only:
+            raise UnsafeDmlError(
+                f"Cannot use {clause_name}() on append-only table '{self.table.__name__}' "
+                "(append_only=True)"
+            )
+
     def when_matched_update(
         self,
         *assigns: Assign[T],
@@ -516,6 +523,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         where: BoolPredicate | None = None,
         **kwargs: ColBase | ExprBase | UnsetType,
     ) -> Merge[T, S]:
+        self._check_not_append_only(clause_name="when_matched_update")
         excl = _normalize_exclude(exclude, by_name=by_name)
         pairs = self._validate_clause_assignments(
             assigns, kwargs, context="Merge.when_matched_update", is_insert=False
@@ -550,6 +558,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         return replace(self, when_clauses=(*self.when_clauses, clause))
 
     def when_matched_delete(self, *, where: BoolPredicate | None = None) -> Merge[T, S]:
+        self._check_not_append_only(clause_name="when_matched_delete")
         cond = (
             coerce_bool_predicate(where, context="when_matched_delete(where=...)")
             if where is not None
@@ -631,6 +640,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
         where: BoolPredicate | None = None,
         **kwargs: ColBase | ExprBase | UnsetType,
     ) -> Merge[T, S]:
+        self._check_not_append_only(clause_name="when_not_matched_by_source_update")
         pairs = self._validate_clause_assignments(
             assigns,
             kwargs,
@@ -658,6 +668,7 @@ class Merge[T, S](_ReturningMixin, Executable[T]):
     def when_not_matched_by_source_delete(
         self, *, where: BoolPredicate | None = None
     ) -> Merge[T, S]:
+        self._check_not_append_only(clause_name="when_not_matched_by_source_delete")
         cond = (
             coerce_bool_predicate(where, context="when_not_matched_by_source_delete(where=...)")
             if where is not None

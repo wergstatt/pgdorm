@@ -29,6 +29,8 @@ from tests.test_support.model_fixtures import (
 )
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
+    APP_ROLE_GRANTS,
+    AppendOnlyAuditEntry,
     Document,
     Member,
     MembershipWindow,
@@ -43,6 +45,7 @@ _ROUNDTRIP_TABLES: tuple[pgd.AnyTable, ...] = (
     Workspace,
     Document,
     Member,
+    AppendOnlyAuditEntry,
     MembershipWindow,
     MemberProfile,
     ScheduleSlot,
@@ -70,11 +73,11 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
     # Hop 1: Model Registry -> desired SchemaSnapshot (covers TypeTables, unlogged, partitions,
     # deferrable/PERIOD FKs, EXCLUDE, GIN/expression/partial indexes, stored+virtual generated
     # columns, collations, JSONB, comments, RLS/policies, roles, and grants).
-    reg = pgd.Registry(*_ROUNDTRIP_TABLES, roles=(APP_ROLE,))
+    reg = pgd.Registry(*_ROUNDTRIP_TABLES, roles={APP_ROLE: APP_ROLE_GRANTS})
     desired = pgdm.snapshot_from_tables(reg, schema="core")
     empty = pgdm.SchemaSnapshot(schema="core", tables={})
 
-    # Hop 2: diff_snapshots + imperative lifecycle ops (partitions + append-only trigger) -> PG 19.
+    # Hop 2: diff_snapshots + imperative lifecycle ops (partitions) -> PG 19.
     base_ops = pgdm.diff_snapshots(empty, desired)
     lifecycle_ops: tuple[pgdm.MigrationOp, ...] = (
         pgdm.CreatePartitions(
@@ -90,7 +93,6 @@ async def test_closed_world_six_hop_dormitory_roundtrip_live_pg19(
                 ("door_event_default", pgd.PartitionBounds.default()),
             ),
         ),
-        pgdm.CreateAppendOnlyTrigger(table=Region),
     )
     full_ops = (*base_ops, *lifecycle_ops)
     plan = pgdm.compile_plan(

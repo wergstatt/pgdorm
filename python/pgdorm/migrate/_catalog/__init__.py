@@ -65,11 +65,13 @@ from pgdorm.migrate._catalog._pg_catalog import PgInherits as PgInherits
 from pgdorm.migrate._catalog._pg_catalog import PgNamespace as PgNamespace
 from pgdorm.migrate._catalog._pg_catalog import PgPartitionedTable as PgPartitionedTable
 from pgdorm.migrate._catalog._pg_catalog import PgPolicy as PgPolicy
+from pgdorm.migrate._catalog._pg_catalog import PgProc as PgProc
 from pgdorm.migrate._catalog._pg_catalog import PgRoles as PgRoles
 from pgdorm.migrate._catalog._pg_catalog import PgStatActivity as PgStatActivity
 from pgdorm.migrate._catalog._pg_catalog import (
     PgStatProgressCreateIndex as PgStatProgressCreateIndex,
 )
+from pgdorm.migrate._catalog._pg_catalog import PgTrigger as PgTrigger
 from pgdorm.migrate._catalog._pooler import pooler_search_path as pooler_search_path
 from pgdorm.migrate._catalog._snap_index import IndexSnapshot as IndexSnapshot
 from pgdorm.migrate._catalog._snap_index import PartitionSnapshot as PartitionSnapshot
@@ -97,6 +99,7 @@ from pgdorm.migrate._catalog._types import HasEngineProto as HasEngineProto
 from pgdorm.migrate._catalog._types import HasExtensionsProto as HasExtensionsProto
 from pgdorm.migrate._catalog._types import HasGrantsProto as HasGrantsProto
 from pgdorm.migrate._catalog._types import HasOpKind as HasOpKind
+from pgdorm.migrate._catalog._types import HasRoleGrantsProto as HasRoleGrantsProto
 from pgdorm.migrate._catalog._types import HasRolesProto as HasRolesProto
 from pgdorm.migrate._catalog._types import HasSchemaAttr as HasSchemaAttr
 from pgdorm.migrate._catalog._types import HasSearchPathProto as HasSearchPathProto

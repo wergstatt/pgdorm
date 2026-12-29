@@ -25,6 +25,7 @@ from pgdorm.migrate._plan._op_base import (
     resolve_table_ref,
     set_fields,
 )
+from pgdorm.migrate._plan._ops_triggers import append_only_enable_steps
 from pgdorm.migrate._plan._table_sql import build_create_table_sql
 from pgdorm.migrate.enums import DependencyState, HazardLevel, LockMode
 from pgdorm.model import (
@@ -194,6 +195,8 @@ class CreateTable(_OpBase):
                     retry_on_lock_timeout=False,
                     idempotent_if_exists=True,
                 )
+        if self.table.append_only:
+            yield from append_only_enable_steps(ctx, is_new_table=True, op_kind="set_append_only")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, init=False)

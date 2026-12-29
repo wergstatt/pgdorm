@@ -422,7 +422,7 @@ def test_production_app_guide_snippets() -> None:
 
 # --- doc:prod_fastapi_scoped_role ---
 TENANT_ID = pgd.setting("app.tenant_id", int)
-APP_ROLE = pgd.Role("app_user").grant(pgd.Grant.tables("desk")).require_settings(TENANT_ID)
+APP_ROLE = pgd.Role("app_user", required_settings=(TENANT_ID,))
 
 
 def get_verified_tenant_id(request: Request) -> int:

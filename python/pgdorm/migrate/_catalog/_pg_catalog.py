@@ -144,6 +144,23 @@ class PgCollation(Table, schema="pg_catalog", read_only=True):
     collnamespace: Col[int] = logical_fk(PgNamespace)
 
 
+class PgProc(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    proname: Col[str] = col()
+    pronamespace: Col[int] = logical_fk(PgNamespace)
+    prosrc: Col[str] = col()
+
+
+class PgTrigger(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    tgrelid: Col[int] = logical_fk(PgClass)
+    tgname: Col[str] = col()
+    tgfoid: Col[int] = logical_fk(PgProc)
+    tgtype: Col[int] = col()
+    tgenabled: Col[str] = col()
+    tgisinternal: Col[bool] = col(default=False)
+
+
 class PgPartitionedTable(Table, schema="pg_catalog", read_only=True):
     partrelid: Col[int] = logical_fk(PgClass)
     partstrat: Col[str] = col()

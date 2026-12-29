@@ -8,11 +8,18 @@ from pgdorm.model import FkOptions
 CURRENT_TENANT = pgd.setting("app.tenant_id", int)
 CURRENT_USER = pgd.setting("app.user_id", int)
 
-APP_ROLE = pgd.Role("app_user").grant(pgd.Grant.tables("workspace"))
-AUDITOR_ROLE = pgd.Role(
-    "app_auditor",
-    grants=(pgd.Grant.schema("workspace", include_sequences=False),),
+APP_ROLE = pgd.Role("app_user")
+AUDITOR_ROLE = pgd.Role("app_auditor")
+APP_ROLE_GRANTS: tuple[pgd.Grant, ...] = (pgd.Grant.tables("workspace"),)
+AUDITOR_ROLE_GRANTS: tuple[pgd.Grant, ...] = (
+    pgd.Grant.schema("workspace", include_sequences=False),
 )
+
+
+class AppendOnlyAuditEntry(pgd.Table, schema="workspace", append_only=True):
+    append_only_audit_entry_id: pgd.Col[int] = pgd.pk()
+    event_code: pgd.Col[str] = pgd.col(unique=True)
+    payload: pgd.Col[str] = pgd.col()
 
 
 class TenantRlsBase(pgd.Table, abstract=True, schema="workspace", rls=True):

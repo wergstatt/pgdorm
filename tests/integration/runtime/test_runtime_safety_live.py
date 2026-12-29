@@ -163,7 +163,7 @@ async def test_role_required_settings_fail_closed_current_setting_and_repr_redac
     dorm_db: TestDB,
 ) -> None:
     tenant = pgd.setting("app.tenant_id", int)
-    role = pgd.Role("pgdorm_rls_user").require_settings(tenant)
+    role = pgd.Role("pgdorm_rls_user", required_settings=(tenant,))
 
     with pytest.raises(ValueError, match="requires local_settings"):
         dorm_db.as_role(role)

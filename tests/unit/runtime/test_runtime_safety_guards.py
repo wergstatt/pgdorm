@@ -53,7 +53,7 @@ def test_on_commit_error_preserves_subclass_on_split_and_except_star() -> None:
 def test_prepare_tx_settings_enforces_role_required_settings() -> None:
     tenant = pgd.setting("app.tenant_id", int)
     actor = pgd.setting("app.actor", str)
-    role = pgd.Role("app_user").require_settings(tenant, actor)
+    role = pgd.Role("app_user", required_settings=(tenant, actor))
 
     with pytest.raises(ValueError, match="requires local_settings"):
         prepare_tx_settings(None, role=role)

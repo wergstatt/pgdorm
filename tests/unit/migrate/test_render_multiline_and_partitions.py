@@ -1,6 +1,7 @@
 """Unit tests for multi-line migration rendering, CreatePolicy rendering, and CreatePartitions."""
 
 import ast
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -249,118 +250,105 @@ def test_create_partitions_spec_compile_order_render_and_validation() -> None:
 
 
 def test_append_only_trigger_ops_compile_order_render_replay_and_validation() -> None:
-    create_trg = pgdm.CreateAppendOnlyTrigger(table=DoorEvent)
-    assert create_trg.table == "security.door_event"
-    assert create_trg.name == "trg_door_event_append_only"
-    assert create_trg.function_name == "fn_door_event_append_only"
-    assert create_trg.message is None
-    assert create_trg.schema is None
+    enable_op = pgdm.SetAppendOnly(table=DoorEvent, enabled=True)
+    assert enable_op.table == "security.door_event"
+    assert enable_op.enabled is True
+    assert enable_op.schema is None
 
-    drop_trg = pgdm.DropAppendOnlyTrigger(table=DoorEvent)
-    assert drop_trg.table == "security.door_event"
-    assert drop_trg.name == "trg_door_event_append_only"
-    assert drop_trg.function_name == "fn_door_event_append_only"
-    assert drop_trg.if_exists is True
+    disable_op = pgdm.SetAppendOnly(table=DoorEvent, enabled=False)
+    assert disable_op.table == "security.door_event"
+    assert disable_op.enabled is False
 
-    # Topological ordering: CreateTable -> DropAppendOnlyTrigger -> CreateAppendOnlyTrigger
+    # Topological ordering: CreateTable -> SetAppendOnly
     log_snap = pgdm.snapshot_from_tables(DoorEvent, schema="security").tables["door_event"]
     create_tbl = pgdm.CreateTable(table=log_snap)
-    ordered = pgdm.order_ops_by_dependencies((create_trg, create_tbl), schema="security")
-    assert [op.op_kind for op in ordered] == ["create_table", "create_append_only_trigger"]
+    ordered = pgdm.order_ops_by_dependencies((enable_op, create_tbl), schema="security")
+    assert [op.op_kind for op in ordered] == ["create_table", "set_append_only"]
 
-    reinstall_ordered = pgdm.order_ops_by_dependencies(
-        (create_trg, drop_trg, create_tbl), schema="security"
-    )
-    assert [op.op_kind for op in reinstall_ordered] == [
-        "create_table",
-        "drop_append_only_trigger",
-        "create_append_only_trigger",
-    ]
-
-    # Compile defaults (new table -> SAFE) and hostile custom message (existing -> LOCK_SENSITIVE)
+    # Compile on new table -> SAFE; on existing table -> LOCK_SENSITIVE
     new_plan = pgdm.compile_plan(
-        (create_tbl, create_trg),
+        (create_tbl, enable_op),
         schema="security",
         version="20261220_aaaab1",
         title="install_append_only",
     )
-    trg_steps = [s for s in new_plan.steps if s.op_kind == "create_append_only_trigger"]
-    assert len(trg_steps) == 2
-    assert trg_steps[0].lock_mode is pgdm.LockMode.NONE
-    assert trg_steps[1].lock_mode is pgdm.LockMode.SHARE_ROW_EXCLUSIVE
-    assert trg_steps[1].hazard_level is pgdm.HazardLevel.SAFE
-    assert "CREATE OR REPLACE FUNCTION security.fn_door_event_append_only()" in (
-        trg_steps[0].sql or ""
+    ao_steps = [s for s in new_plan.steps if s.op_kind == "set_append_only"]
+    assert len(ao_steps) == 3
+    assert ao_steps[0].lock_mode is pgdm.LockMode.NONE
+    assert ao_steps[1].lock_mode is pgdm.LockMode.SHARE_ROW_EXCLUSIVE
+    assert ao_steps[1].hazard_level is pgdm.HazardLevel.SAFE
+    assert ao_steps[2].lock_mode is pgdm.LockMode.SHARE_ROW_EXCLUSIVE
+    assert ao_steps[2].hazard_level is pgdm.HazardLevel.SAFE
+    assert "CREATE OR REPLACE FUNCTION security._pgdorm_forbid_mutation()" in (
+        ao_steps[0].sql or ""
     )
-    assert "SET search_path = ''" in (trg_steps[0].sql or "")
-    assert "BEFORE UPDATE OR DELETE ON security.door_event" in (trg_steps[1].sql or "")
+    assert "ERRCODE = '55000'" in (ao_steps[0].sql or "")
+    assert "SET search_path = ''" in (ao_steps[0].sql or "")
+    assert "BEFORE UPDATE OR DELETE ON security.door_event" in (ao_steps[1].sql or "")
+    assert "trg__append_only__door_event" in (ao_steps[1].sql or "")
+    assert "BEFORE TRUNCATE ON security.door_event" in (ao_steps[2].sql or "")
+    assert "trg__append_only_truncate__door_event" in (ao_steps[2].sql or "")
 
-    custom_create = pgdm.CreateAppendOnlyTrigger(
-        table="audit_events",
-        schema="compliance",
-        name="trg_audit_immutable",
-        function_name="fn_audit_immutable",
-        message="$pgdorm$ Don't mutate audit_events!",
+    # CreateTable with TableSnapshot(append_only=True) installs function + row & truncate triggers.
+    ao_tbl_snap = replace(log_snap, append_only=True)
+    create_ao_plan = pgdm.compile_plan(
+        (pgdm.CreateTable(table=ao_tbl_snap),),
+        schema="security",
+        version="20261220_aaaab6",
+        title="create_append_only_table",
     )
-    custom_drop = pgdm.DropAppendOnlyTrigger(
-        table="audit_events",
-        schema="compliance",
-        name="trg_audit_immutable",
-        function_name="fn_audit_immutable",
-        if_exists=False,
-    )
+    assert sum(1 for s in create_ao_plan.steps if s.op_kind == "set_append_only") == 3
+
+    existing_enable = pgdm.SetAppendOnly(table="audit_events", schema="compliance", enabled=True)
+    existing_disable = pgdm.SetAppendOnly(table="audit_events", schema="compliance", enabled=False)
     existing_plan = pgdm.compile_plan(
-        (custom_create,),
+        (existing_enable,),
         schema="public",
         version="20261220_aaaab2",
-        title="custom_append_only",
+        title="enable_append_only",
     )
     assert existing_plan.steps[1].hazard_level is pgdm.HazardLevel.LOCK_SENSITIVE
     assert existing_plan.steps[1].retry_on_lock_timeout is True
-    assert "$pgdorm_1$" in (existing_plan.steps[0].sql or "")
+    assert existing_plan.steps[2].hazard_level is pgdm.HazardLevel.LOCK_SENSITIVE
 
     drop_plan = pgdm.compile_plan(
-        (custom_drop,),
+        (existing_disable,),
         schema="public",
         version="20261220_aaaab3",
-        title="drop_append_only",
+        title="disable_append_only",
     )
     assert any(
-        h.code == "drop_append_only_trigger" and h.level is pgdm.HazardLevel.BREAKING
+        h.code == "disable_append_only" and h.level is pgdm.HazardLevel.BREAKING
         for h in drop_plan.hazards
     )
-    assert drop_plan.steps[0].sql == "DROP TRIGGER trg_audit_immutable ON compliance.audit_events"
-    assert drop_plan.steps[1].sql == "DROP FUNCTION compliance.fn_audit_immutable()"
+    assert (
+        drop_plan.steps[0].sql
+        == "DROP TRIGGER IF EXISTS trg__append_only__audit_events ON compliance.audit_events"
+    )
+    assert (
+        drop_plan.steps[1].sql == "DROP TRIGGER IF EXISTS trg__append_only_truncate__audit_events "
+        "ON compliance.audit_events"
+    )
     assert drop_plan.steps[0].lock_mode is pgdm.LockMode.ACCESS_EXCLUSIVE
 
-    # Overlong custom trigger & function names trigger identifier_too_long hazards
-    long_op = pgdm.CreateAppendOnlyTrigger(
-        table="audit_events",
-        name="trg_" + "a" * 64,
-        function_name="fn_" + "b" * 64,
-    )
+    # Overlong table name triggers identifier_too_long hazards on generated trigger names.
+    long_op = pgdm.SetAppendOnly(table="a" * 50, enabled=True)
     long_plan = pgdm.compile_plan((long_op,), schema="public")
     assert sum(1 for h in long_plan.hazards if h.code == "identifier_too_long") == 2
 
     # Multi-line rendering & replay round-trip cleanly (including mixed-quote Ruff parity)
     quote_plan = pgdm.compile_plan(
         (
-            pgdm.CreateAppendOnlyTrigger(
-                table="audit_events",
-                message='Don\'t mutate "audit"!',
-            ),
-            pgdm.CreateAppendOnlyTrigger(
-                table="audit_notes",
-                message="Don't touch 'audit' \"now\"!",
-            ),
+            pgdm.SetComment(table="audit_events", comment='Don\'t mutate "audit"!'),
+            pgdm.SetComment(table="audit_notes", comment="Don't touch 'audit' \"now\"!"),
         ),
         schema="public",
         version="20261220_aaaab5",
         title="mixed_quotes",
     )
     quote_src = pgdm.render_python_migration(quote_plan, var_name="M_QUOTES")
-    assert """message='Don\\'t mutate "audit"!'""" in quote_src
-    assert '''message="Don't touch 'audit' \\"now\\"!"''' in quote_src
+    assert """comment='Don\\'t mutate "audit"!'""" in quote_src
+    assert '''comment="Don't touch 'audit' \\"now\\"!"''' in quote_src
     assert _exec_migration(quote_src, "M_QUOTES").ops == quote_plan.ops
 
     for plan, var in (
@@ -373,26 +361,118 @@ def test_append_only_trigger_ops_compile_order_render_replay_and_validation() ->
         assert rehydrated.ops == plan.ops
         assert rehydrated.checksum == plan.checksum
 
-    mig_replay = pgdm.Migration(
+    # Offline replay updates TableSnapshot.append_only cleanly
+    mig_enable = pgdm.Migration(
         version="20261220_aaaab4",
-        title="replay_append_only",
-        ops=(create_tbl, create_trg, drop_trg),
+        title="replay_append_only_on",
+        ops=(create_tbl, enable_op),
     )
-    replayed = pgdm.replay_migrations_to_snapshot((mig_replay,), schema="security")
-    assert "door_event" in replayed.tables
+    replayed_on = pgdm.replay_migrations_to_snapshot((mig_enable,), schema="security")
+    assert replayed_on.tables["door_event"].append_only is True
+
+    mig_disable = pgdm.Migration(
+        version="20261220_aaaab5",
+        title="replay_append_only_off",
+        ops=(disable_op,),
+    )
+    replayed_off = pgdm.replay_migrations_to_snapshot((mig_enable, mig_disable), schema="security")
+    assert replayed_off.tables["door_event"].append_only is False
+
+    # Diff detects append_only toggling & canonical hash sensitivity
+    snap_off = pgdm.SchemaSnapshot(schema="security", tables={"door_event": log_snap})
+    snap_on = pgdm.SchemaSnapshot(schema="security", tables={"door_event": ao_tbl_snap})
+    assert snap_off.canonical_hash() != snap_on.canonical_hash()
+    assert pgdm.diff_snapshots(snap_off, snap_on) == (
+        pgdm.SetAppendOnly(table="door_event", enabled=True),
+    )
+    assert pgdm.diff_snapshots(snap_on, snap_off) == (
+        pgdm.SetAppendOnly(table="door_event", enabled=False),
+    )
 
     # Validation errors
-    with pytest.raises(ValueError, match="non-empty PostgreSQL identifier"):
-        pgdm.CreateAppendOnlyTrigger(table="audit_events", name="  ")
-    with pytest.raises(ValueError, match="non-empty PostgreSQL identifier"):
-        pgdm.CreateAppendOnlyTrigger(table="audit_events", function_name="fn\x00bad")
-    with pytest.raises(ValueError, match="non-empty string without NUL bytes"):
-        pgdm.CreateAppendOnlyTrigger(table="audit_events", message="   ")
-    with pytest.raises(ValueError, match="non-empty string without NUL bytes"):
-        pgdm.CreateAppendOnlyTrigger(table="audit_events", message="bad\x00msg")
+    with pytest.raises(TypeError, match="must be a bool"):
+        pgdm.SetAppendOnly(table="audit_events", enabled="yes")  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match="non-empty schema name"):
-        pgdm.CreateAppendOnlyTrigger(table="audit_events", schema=" ")
-    with pytest.raises(ValueError, match="non-empty PostgreSQL identifier"):
-        pgdm.DropAppendOnlyTrigger(table="audit_events", name="")
+        pgdm.SetAppendOnly(table="audit_events", schema=" ")
     with pytest.raises(ValueError, match="non-empty schema name"):
-        pgdm.DropAppendOnlyTrigger(table="audit_events", schema="bad\x00sch")
+        pgdm.SetAppendOnly(table="audit_events", enabled=False, schema="bad\x00sch")
+
+
+def test_append_only_trigger_introspection_detects_missing_disabled_and_tampered() -> None:
+    import importlib
+
+    parse_mod = importlib.import_module("pgdorm.migrate._catalog._from_pg_parse")
+    q_int = importlib.import_module("pgdorm.query._internal")
+    body = f"\n{q_int.APPEND_ONLY_FUNCTION_BODY}\n"
+    row_ok = (
+        10,
+        "trg__append_only__audit_log",
+        "O",
+        27,
+        99,
+        "_pgdorm_forbid_mutation",
+        "app",
+        body,
+    )
+    trunc_ok = (
+        10,
+        "trg__append_only_truncate__audit_log",
+        "O",
+        34,
+        99,
+        "_pgdorm_forbid_mutation",
+        "app",
+        body,
+    )
+    assert (
+        parse_mod._has_intact_append_only_triggers("app", "audit_log", (row_ok, trunc_ok)) is True
+    )
+    # Missing either trigger
+    assert parse_mod._has_intact_append_only_triggers("app", "audit_log", ()) is False
+    assert parse_mod._has_intact_append_only_triggers("app", "audit_log", (row_ok,)) is False
+    assert parse_mod._has_intact_append_only_triggers("app", "audit_log", (trunc_ok,)) is False
+    # Disabled trigger (ALTER TABLE ... DISABLE TRIGGER ALL -> tgenabled='D')
+    row_disabled = (
+        10,
+        "trg__append_only__audit_log",
+        "D",
+        27,
+        99,
+        "_pgdorm_forbid_mutation",
+        "app",
+        body,
+    )
+    assert (
+        parse_mod._has_intact_append_only_triggers("app", "audit_log", (row_disabled, trunc_ok))
+        is False
+    )
+    # Tampered function body
+    row_tampered = (
+        10,
+        "trg__append_only__audit_log",
+        "O",
+        27,
+        99,
+        "_pgdorm_forbid_mutation",
+        "app",
+        "BEGIN RETURN NEW; END;",
+    )
+    assert (
+        parse_mod._has_intact_append_only_triggers("app", "audit_log", (row_tampered, trunc_ok))
+        is False
+    )
+    # Wrong schema or wrong tgtype
+    trunc_wrong_type = (
+        10,
+        "trg__append_only_truncate__audit_log",
+        "O",
+        27,
+        99,
+        "_pgdorm_forbid_mutation",
+        "app",
+        body,
+    )
+    assert (
+        parse_mod._has_intact_append_only_triggers("app", "audit_log", (row_ok, trunc_wrong_type))
+        is False
+    )

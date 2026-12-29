@@ -176,8 +176,9 @@ def test_policy_rbac_and_trigger_op_edge_cases() -> None:
     rsq = pgdm.RevokeSchemaSequences(schema="public", role="PUBLIC", privileges=(Privilege.USAGE,))
     assert not any(d.kind == "role" for d in rsq.requires("public", known_cols_by_table={}))
 
-    trig_create = pgdm.CreateAppendOnlyTrigger(table="item")
-    assert trig_create.hazards() == ()
+    sao_on = pgdm.SetAppendOnly(table="item", enabled=True)
+    assert sao_on.hazards() == ()
+    assert len(sao_on.compile_steps("public")) == 3
 
-    trig_drop = pgdm.DropAppendOnlyTrigger(table="item")
-    assert len(trig_drop.compile_steps("public")) == 2
+    sao_off = pgdm.SetAppendOnly(table="item", enabled=False)
+    assert len(sao_off.compile_steps("public")) == 2

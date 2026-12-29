@@ -8,7 +8,9 @@ import pgdorm as pgd
 from tests.test_support.dorm import Guest, SpeciesType
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
+    APP_ROLE_GRANTS,
     AUDITOR_ROLE,
+    AUDITOR_ROLE_GRANTS,
     Document,
     DocumentNote,
     DocumentNoteReply,
@@ -69,14 +71,14 @@ def test_policy_of_delegates_select_insert_delete_chaining_via_and_restrictive()
         DualDocLink,
         RestrictiveDoc,
         RestrictiveDocChild,
-        roles=(APP_ROLE, AUDITOR_ROLE),
+        roles={APP_ROLE: APP_ROLE_GRANTS, AUDITOR_ROLE: AUDITOR_ROLE_GRANTS},
     )
     frozen = reg.freeze()
     assert len(frozen.tables) == 8
 
     # Omitting parent Document from Registry fails closed-world validation.
     with pytest.raises(pgd.errors.SchemaLintError, match=r"unmanaged table 'workspace\.document'"):
-        pgd.Registry(DocumentNote, roles=(APP_ROLE,)).freeze()
+        pgd.Registry(DocumentNote, roles={APP_ROLE: APP_ROLE_GRANTS}).freeze()
 
 
 _PC = pgd.enums.PolicyCmd

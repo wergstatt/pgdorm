@@ -62,6 +62,7 @@ from pgdorm.migrate._plan._ops_table import (
     CreateTable,
     DropTable,
 )
+from pgdorm.migrate._plan._ops_triggers import SetAppendOnly
 from pgdorm.migrate._plan._order import order_ops_by_dependencies
 from pgdorm.migrate.enums import ConstraintKind
 
@@ -306,6 +307,8 @@ def diff_existing_table(
     ops.extend(_diff_indexes(tref, cur, des, canon_des, table_schema))
     ops.extend(_diff_rls_and_policies(tref, cur, des, canon_des))
     ops.extend(_diff_storage_params(tref, cur, des))
+    if cur.append_only != des.append_only:
+        ops.append(SetAppendOnly(table=tref, enabled=des.append_only))
     if cur.comment != des.comment:
         ops.append(SetComment(table=tref, comment=des.comment))
     return ops

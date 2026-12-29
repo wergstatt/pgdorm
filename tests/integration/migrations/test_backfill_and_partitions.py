@@ -532,19 +532,18 @@ async def test_append_only_trigger_enforces_immutability_and_drops_cleanly(
     pg_db: TestDB,
     tmp_path: Path,
 ) -> None:
-    """CreateAppendOnlyTrigger blocks UPDATE/DELETE in PG 19 and DropAppendOnlyTrigger lifts it."""
+    """SetAppendOnly & append_only=True block UPDATE/DELETE/TRUNCATE and repair trigger drift."""
+    from tests.test_support.rbac_fixtures import AppendOnlyAuditEntry
+
     await pg_db.drop_schema("core", cascade=True)
     reg = pgd.Registry(Region)
     base_ops = pgdm.diff_snapshots(
         pgdm.SchemaSnapshot(schema="core", tables={}),
         pgdm.snapshot_from_tables(reg, schema="core"),
     )
-    install_trg = pgdm.CreateAppendOnlyTrigger(
-        table=Region,
-        message="Region ledger is append-only; mutations are forbidden.",
-    )
+    enable_ao = pgdm.SetAppendOnly(table=Region, enabled=True)
     plan_v1 = pgdm.compile_plan(
-        (*base_ops, install_trg),
+        (*base_ops, enable_ao),
         schema="core",
         version="20261221_000001",
         title="region_append_only",
@@ -552,44 +551,36 @@ async def test_append_only_trigger_enforces_immutability_and_drops_cleanly(
     mig_dir = tmp_path / "append_only_migs"
     mig_dir.mkdir()
     src_v1 = pgdm.render_python_migration(plan_v1)
-    assert "pgdm.CreateAppendOnlyTrigger(" in src_v1
+    assert "pgdm.SetAppendOnly(" in src_v1
     (mig_dir / f"{plan_v1.slug}.py").write_text(src_v1, encoding="utf-8")
 
-    drop_trg = pgdm.DropAppendOnlyTrigger(table=Region)
+    disable_ao = pgdm.SetAppendOnly(table=Region, enabled=False)
     plan_v2 = pgdm.compile_plan(
-        (drop_trg,),
+        (disable_ao,),
         schema="core",
         version="20261221_000002",
         title="drop_region_append_only",
     )
     src_v2 = pgdm.render_python_migration(plan_v2)
-    assert "pgdm.DropAppendOnlyTrigger(" in src_v2
+    assert "pgdm.SetAppendOnly(" in src_v2
     (mig_dir / f"{plan_v2.slug}.py").write_text(src_v2, encoding="utf-8")
 
     m1, m2 = pgdm.discover_migrations(mig_dir)
     await pgdm.upgrade_schema(pg_db, (m1,), schema="core", tables=reg)
 
-    # INSERT succeeds; UPDATE and DELETE fail with P0001 and our custom message
+    # INSERT succeeds; UPDATE, DELETE, and TRUNCATE fail with ERRCODE 55000
     inserted = await pg_db.insert(Region(code="IMM", name="Immutable"))
-    with pytest.raises(
-        pgd.errors.PostgresError, match="append-only; mutations are forbidden"
-    ) as upd_exc:
+    with pytest.raises(pgd.errors.PostgresError, match="append-only") as upd_exc:
         await pg_db.execute(
             pgd.update(Region).where(Region.region_id == inserted.region_id).set(name="Tampered")
         )
-    assert upd_exc.value.sqlstate == "P0001"
+    assert upd_exc.value.sqlstate == "55000"
 
-    with pytest.raises(
-        pgd.errors.PostgresError, match="append-only; mutations are forbidden"
-    ) as del_exc:
+    with pytest.raises(pgd.errors.PostgresError, match="append-only") as del_exc:
         await pg_db.execute(pgd.delete(Region).where(Region.region_id == inserted.region_id))
-    assert del_exc.value.sqlstate == "P0001"
+    assert del_exc.value.sqlstate == "55000"
 
-    # Zero drift against model registry
-    drift = await pgdm.check_drift(pg_db, schema="core", tables=reg)
-    assert drift.in_sync
-
-    # Dropping the trigger requires allow_breaking=True, then UPDATE & DELETE succeed
+    # Disabling append_only requires allow_breaking=True, then UPDATE & DELETE succeed
     with pytest.raises(pgdm.UnsafeMigrationError):
         await pgdm.upgrade_schema(pg_db, (m1, m2), schema="core", tables=reg)
 
@@ -608,3 +599,68 @@ async def test_append_only_trigger_enforces_immutability_and_drops_cleanly(
         pgd.delete(Region).where(Region.region_id == inserted.region_id)
     )
     assert deleted_count == 1
+
+    # Model-driven append_only=True end-to-end: sync, TRUNCATE block, and tamper/disable drift.
+    await pg_db.drop_schema("workspace", cascade=True)
+    ao_reg = pgd.Registry(AppendOnlyAuditEntry)
+    await pgdm.sync_schema(pg_db, ao_reg, schema="workspace", title="init_append_only_model")
+    assert (await pgdm.check_drift(pg_db, schema="workspace", tables=ao_reg)).in_sync
+    await pg_db.insert(AppendOnlyAuditEntry(event_code="ev_1", payload="sealed"))
+
+    import importlib
+
+    q_int = importlib.import_module("pgdorm.query._internal")
+    cw = importlib.import_module("pgdorm.runtime._exec._compile_wire")
+
+    async def _raw_ddl(sql: str) -> None:
+        await cw.execute_standalone_ddl(pg_db._engine, q_int.CompiledDdl(sql=sql))
+
+    # TRUNCATE is blocked at database level with ERRCODE 55000.
+    with pytest.raises(pgd.errors.PostgresError, match="append-only") as trunc_exc:
+        await _raw_ddl("TRUNCATE workspace.append_only_audit_entry")
+    assert trunc_exc.value.sqlstate == "55000"
+
+    # Tampering #1: DISABLE TRIGGER ALL -> drift detected -> sync repairs.
+    await _raw_ddl("ALTER TABLE workspace.append_only_audit_entry DISABLE TRIGGER ALL")
+    drift_dis = await pgdm.check_drift(pg_db, schema="workspace", tables=ao_reg)
+    assert not drift_dis.in_sync
+    repair_plan = await pgdm.plan_migration(pg_db, ao_reg, schema="workspace")
+    assert repair_plan.ops == (pgdm.SetAppendOnly(table="append_only_audit_entry", enabled=True),)
+    await pgdm.sync_schema(
+        pg_db,
+        ao_reg,
+        schema="workspace",
+        title="repair_disabled_triggers",
+        policy=pgdm.MigrationPolicy(allow_drift=True),
+    )
+    assert (await pgdm.check_drift(pg_db, schema="workspace", tables=ao_reg)).in_sync
+
+    # Tampering #2: DROP TRIGGER -> drift detected -> sync repairs.
+    await _raw_ddl(
+        "DROP TRIGGER trg__append_only_truncate__append_only_audit_entry "
+        "ON workspace.append_only_audit_entry"
+    )
+    assert not (await pgdm.check_drift(pg_db, schema="workspace", tables=ao_reg)).in_sync
+    await pgdm.sync_schema(
+        pg_db,
+        ao_reg,
+        schema="workspace",
+        title="repair_dropped_trigger",
+        policy=pgdm.MigrationPolicy(allow_drift=True),
+    )
+    assert (await pgdm.check_drift(pg_db, schema="workspace", tables=ao_reg)).in_sync
+
+    # Tampering #3: altered function body -> drift detected -> sync repairs.
+    await _raw_ddl(
+        "CREATE OR REPLACE FUNCTION workspace._pgdorm_forbid_mutation() RETURNS trigger "
+        "LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$"
+    )
+    assert not (await pgdm.check_drift(pg_db, schema="workspace", tables=ao_reg)).in_sync
+    await pgdm.sync_schema(
+        pg_db,
+        ao_reg,
+        schema="workspace",
+        title="repair_tampered_function",
+        policy=pgdm.MigrationPolicy(allow_drift=True),
+    )
+    assert (await pgdm.check_drift(pg_db, schema="workspace", tables=ao_reg)).in_sync

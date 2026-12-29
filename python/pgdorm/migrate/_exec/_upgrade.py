@@ -1,6 +1,6 @@
 """Versioned migration runner (`upgrade_schema`) and chain/schema helpers."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from pgdorm.migrate._catalog import (
@@ -190,7 +190,7 @@ async def _verify_before_hash(
 def _initial_active_roles(
     migs: Sequence[Migration],
     history: Sequence[MigrationRecord],
-    t_roles: Sequence[object],
+    t_roles: Iterable[object],
 ) -> frozenset[str]:
     local_vers = {m.version for m in migs}
     replaced_vers = {rv for m in migs for rv in migration_replaces(m)}

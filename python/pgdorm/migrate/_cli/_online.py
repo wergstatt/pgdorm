@@ -221,7 +221,7 @@ async def _plan_render_from_empty(
         *app.tables,
         schema=prim,
         schemas=app.schemas,
-        roles=app.roles,
+        roles=app.role_grants,
         grants=app.grants,
         extensions=app.extensions,
     )
@@ -362,7 +362,7 @@ async def load_squash_online_state(
             *app.tables,
             schema=sch,
             schemas=app.schemas,
-            roles=app.roles,
+            roles=app.role_grants,
             grants=app.grants,
             extensions=app.extensions,
         )

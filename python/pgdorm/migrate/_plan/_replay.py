@@ -46,7 +46,6 @@ from pgdorm.migrate._plan._ops_table import (
     DropTable,
     RenameTable,
 )
-from pgdorm.migrate._plan._ops_triggers import CreateAppendOnlyTrigger, DropAppendOnlyTrigger
 from pgdorm.migrate._plan._replay_table import (
     _TABLE_MUTATORS,
     _mutate_table,
@@ -63,10 +62,8 @@ class _HasOps(Protocol):
 _NOOP_REPLAY_OPS: frozenset[type[PlanOp]] = frozenset(
     {
         AnalyzeTable,
-        CreateAppendOnlyTrigger,
         CreateCollation,
         CreatePartitions,
-        DropAppendOnlyTrigger,
         DropCollation,
         ReindexIndex,
         RepackTable,

@@ -147,18 +147,22 @@ async def test_named_args_array_subscripts_ctid_agg_default_and_tx_ergonomics(
 
 
 async def test_column_grants_and_table_storage_params_live_roundtrip(pg_db: TestDB) -> None:
-    role_auditor = pgd.Role(
-        "dorm_col_auditor",
-        grants=(
-            pgd.Grant.schema("desk", privileges=(Privilege.USAGE,)),
-            pgd.Grant.table(
-                Guest,
-                privileges=(Privilege.SELECT,),
-                columns=(Guest.guest_id, Guest.first_name),
+    role_auditor = pgd.Role("dorm_col_auditor")
+    reg = pgd.Registry(
+        SpeciesType,
+        LoyaltyTierType,
+        Guest,
+        roles={
+            role_auditor: (
+                pgd.Grant.schema("desk", privileges=(Privilege.USAGE,)),
+                pgd.Grant.table(
+                    Guest,
+                    privileges=(Privilege.SELECT,),
+                    columns=(Guest.guest_id, Guest.first_name),
+                ),
             ),
-        ),
+        },
     )
-    reg = pgd.Registry(SpeciesType, LoyaltyTierType, Guest, roles=(role_auditor,))
     app = pgdm.MigrationApp(reg)
     async with await pgd.Pool.connect(pg_db.dsn) as pool:
         await app.sync(pool, title="init_col_grants")

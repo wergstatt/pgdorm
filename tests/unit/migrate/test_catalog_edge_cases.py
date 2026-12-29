@@ -490,23 +490,21 @@ def test_from_tables_rbac_norm_pooler_and_canon_fallback_branches() -> None:
         pgdm.snapshot_from_tables(Region, pgd.Registry(Region), schema="core")
     assert pgdm.snapshot_from_tables(cast(Any, object()), schema="core").tables == {}
 
-    role_all = pgd.Role(
-        "schema_admin",
-        grants=(
-            pgd.Grant.schema("core", privileges=(Privilege.ALL,), include_sequences=False),
-            pgd.Grant(
-                kind="table",
-                schema_name="core",
-                table_name="region",
-                privileges=(Privilege.SELECT,),
-                include_schema=False,
-            ),
+    role_all = pgd.Role("schema_admin")
+    role_all_grants = (
+        pgd.Grant.schema("core", privileges=(Privilege.ALL,), include_sequences=False),
+        pgd.Grant(
+            kind="table",
+            schema_name="core",
+            table_name="region",
+            privileges=(Privilege.SELECT,),
+            include_schema=False,
         ),
     )
     snap = pgdm.snapshot_from_tables(
-        Region,
+        pgd.Registry(Region, roles={role_all: role_all_grants}),
         schema="core",
-        roles=(role_all, pgdm.RoleSnapshot(name="team_group", members=("schema_admin",))),
+        roles=(pgdm.RoleSnapshot(name="team_group", members=("schema_admin",)),),
         grants=cast(
             Any,
             (

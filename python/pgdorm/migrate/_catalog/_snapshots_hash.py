@@ -205,6 +205,8 @@ def _canon_table(
         )
     if tbl.comment is not None:
         entries.append(("comment", tbl.comment))
+    if tbl.append_only:
+        entries.append(("append_only", True))
     if tbl.rls_enabled:
         entries.append(("rls_enabled", True))
     if tbl.rls_forced:

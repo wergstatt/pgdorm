@@ -38,6 +38,7 @@ from pgdorm.migrate._plan._ops_policy import (
     ForceRls,
 )
 from pgdorm.migrate._plan._ops_table import AlterTableStorageParams
+from pgdorm.migrate._plan._ops_triggers import SetAppendOnly
 
 
 def _drop_column_cascade(tbl: TableSnapshot, col_name: str) -> TableSnapshot:
@@ -360,6 +361,10 @@ def _mut_alter_table_storage_params(
     return replace(tbl, storage_params=tuple(sorted(params.items())))
 
 
+def _mut_set_append_only(tbl: TableSnapshot, op: SetAppendOnly) -> TableSnapshot:
+    return replace(tbl, append_only=op.enabled)
+
+
 _TABLE_MUTATORS: dict[type[PlanOp], Callable[..., TableSnapshot]] = {
     AddColumn: _mut_add_column,
     DropColumn: _mut_drop_column,
@@ -389,6 +394,7 @@ _TABLE_MUTATORS: dict[type[PlanOp], Callable[..., TableSnapshot]] = {
     CreatePolicy: _mut_create_policy,
     DropPolicy: _mut_drop_policy,
     SetComment: _mut_set_comment,
+    SetAppendOnly: _mut_set_append_only,
     SyncTypeTable: _mut_sync_type_table,
 }
 

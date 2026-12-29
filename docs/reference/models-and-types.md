@@ -20,7 +20,9 @@ Union alias (`type[Table] | type[TypeTable]`) accepted by schema, DDL, and read-
 <!-- dorm:sig pgdorm:Table -->
 <!-- /dorm:sig -->
 
-Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=pgd.enums.OnCommit.*`, `abstract=`, `read_only=`, `unlogged=`, `variant=` (for single-table inheritance), and `comment=` (emitting PostgreSQL `COMMENT ON TABLE`, propagated through IR, DDL, ERD tooltips, and declarative migrations; empty strings and NUL bytes raise `SchemaLintError`).
+Base class for all `pgdorm` entity tables. Derives the PostgreSQL table name strictly in singular `snake_case` from the class name (explicit `name="..."` overrides raise `SchemaLintError`). Enforces own-PK hygiene (`<table_name>_id`), disjoint `TypeTable` naming, and `__slots__` layout. Supports class keyword options such as `schema=`, `temp=pgd.enums.OnCommit.*`, `abstract=`, `read_only=`, `unlogged=`, `append_only=True`, `variant=` (for single-table inheritance), and `comment=` (emitting PostgreSQL `COMMENT ON TABLE`, propagated through IR, DDL, ERD tooltips, and declarative migrations; empty strings and NUL bytes raise `SchemaLintError`).
+
+When `append_only=True` is set on a concrete managed table (incompatible with `read_only=True`, `temp=...`, and STI variants), `pgdorm` forbids `UPDATE`, `DELETE`, `TRUNCATE`, `ON CONFLICT DO UPDATE`, and mutating `MERGE` arms statically at query-build time **and** installs canonical database-level triggers (`BEFORE UPDATE OR DELETE ... FOR EACH ROW` and `BEFORE TRUNCATE ... FOR EACH STATEMENT` calling `_pgdorm_forbid_mutation()` raising `ERRCODE = '55000'`) via `create_all`, `CreateTable`, and `pgdm.SetAppendOnly`. Migrations introspect trigger presence, enabled state (`tgenabled = 'O'`), and function body integrity to detect and repair tampering or `DISABLE TRIGGER ALL` drift. For retention and purging on append-only tables, use range partitioning (`pgd.partition_key(...)`) and detach/drop expired partitions (`pool.detach_partition(...)` + `DropTable`) rather than row-level `DELETE` or `TRUNCATE`.
 
 ### `alias` {#alias}
 
@@ -643,14 +645,14 @@ See [Declarative RBAC & Row-Level Security](../guide/rbac-and-rls.md).
 <!-- dorm:sig pgdorm:Role -->
 <!-- /dorm:sig -->
 
-Declarative PostgreSQL capability role (`NOLOGIN NOBYPASSRLS`, zero passwords) carrying immutable `pgd.Grant` entries and registered via `pgd.Registry(..., roles=...)`.
+Declarative PostgreSQL capability role (`NOLOGIN NOBYPASSRLS`, zero passwords) identity token with optional `required_settings=`, mapped to `pgd.Grant` sequences via `pgd.Registry(..., roles={ROLE: (pgd.Grant...,)})`.
 
 ### `Grant` {#Grant}
 
 <!-- dorm:sig pgdorm:Grant -->
 <!-- /dorm:sig -->
 
-Declarative PostgreSQL privilege grant attached to a `pgd.Role` via `Grant.schema(...)`, `Grant.table(...)`, `Grant.tables(...)`, or `Grant.sequences(...)`.
+Declarative PostgreSQL privilege grant mapped to a `pgd.Role` in `pgd.Registry(..., roles={ROLE: (...)})` via `Grant.schema(...)`, `Grant.table(...)`, `Grant.tables(...)`, or `Grant.sequences(...)`.
 
 ### `Policy` {#Policy}
 

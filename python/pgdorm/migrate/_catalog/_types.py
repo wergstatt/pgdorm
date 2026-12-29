@@ -1,6 +1,6 @@
 """Core migration error types, execution actions, steps, hazards, plans, and drift reports."""
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import ClassVar, Protocol, runtime_checkable
 from uuid import UUID
@@ -301,6 +301,12 @@ class HasTablesProto(Protocol):
 class HasRolesProto(Protocol):
     @property
     def roles(self) -> Iterable[Role]: ...
+
+
+@runtime_checkable
+class HasRoleGrantsProto(Protocol):
+    @property
+    def role_grants(self) -> Mapping[Role, tuple[Grant, ...]]: ...
 
 
 @runtime_checkable

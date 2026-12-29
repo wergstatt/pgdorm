@@ -4,6 +4,9 @@ from pgdorm.migrate._plan._compile import compile_plan as compile_plan
 from pgdorm.migrate._plan._diff import detect_drift as detect_drift
 from pgdorm.migrate._plan._diff import detect_potential_renames as detect_potential_renames
 from pgdorm.migrate._plan._diff import diff_snapshots as diff_snapshots
+from pgdorm.migrate._plan._diff_rbac import (
+    full_role_revocation_hazards as full_role_revocation_hazards,
+)
 from pgdorm.migrate._plan._historical import SnapshotTables as SnapshotTables
 from pgdorm.migrate._plan._historical import historical_table as historical_table
 from pgdorm.migrate._plan._op_base import OperationDependency as OperationDependency
@@ -70,10 +73,7 @@ from pgdorm.migrate._plan._ops_table import CreateTable as CreateTable
 from pgdorm.migrate._plan._ops_table import DropSchema as DropSchema
 from pgdorm.migrate._plan._ops_table import DropTable as DropTable
 from pgdorm.migrate._plan._ops_table import RenameTable as RenameTable
-from pgdorm.migrate._plan._ops_triggers import (
-    CreateAppendOnlyTrigger as CreateAppendOnlyTrigger,
-)
-from pgdorm.migrate._plan._ops_triggers import DropAppendOnlyTrigger as DropAppendOnlyTrigger
+from pgdorm.migrate._plan._ops_triggers import SetAppendOnly as SetAppendOnly
 from pgdorm.migrate._plan._order import order_ops_by_dependencies as order_ops_by_dependencies
 from pgdorm.migrate._plan._rebase import RebasedMigration as RebasedMigration
 from pgdorm.migrate._plan._rebase import RebaseResult as RebaseResult
@@ -159,8 +159,7 @@ type MigrationOp = (
     | CreateExtension
     | CreateCollation
     | DropCollation
-    | CreateAppendOnlyTrigger
-    | DropAppendOnlyTrigger
+    | SetAppendOnly
     | SyncTypeTable
     | RunPython
 )

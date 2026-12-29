@@ -52,7 +52,7 @@ def _check_writable_table(table: object, *, op: str) -> type[Table]:
     meta = table.__pg_meta__
     if meta.read_only:
         raise UnsafeDmlError(f"Cannot {op} read-only table '{table.__name__}' (read_only=True)")
-    if table.__pg_append_only__ and op in ("UPDATE", "DELETE", "TRUNCATE"):
+    if meta.append_only and op in ("UPDATE", "DELETE", "TRUNCATE"):
         raise UnsafeDmlError(f"Cannot {op} append-only table '{table.__name__}' (append_only=True)")
     return table
 
@@ -279,6 +279,10 @@ def delete[T: Table](table: type[T]) -> Delete[T]:
 def truncate[T: Table](table: type[T]) -> Truncate[T]:
     if not isinstance(table, TableMeta) or table is Table or table.__pg_meta__.abstract:
         raise QueryBuildError(f"truncate() requires a concrete pg.Table subclass, got {table!r}")
+    if table.__pg_meta__.append_only:
+        raise UnsafeDmlError(
+            f"Cannot TRUNCATE append-only table '{table.__name__}' (append_only=True)"
+        )
     if table.__pg_meta__.temp_mode is None:
         raise QueryBuildError(
             f"truncate() only allows temp tables (temp=OnCommit.*); '{table.__name__}' is permanent"

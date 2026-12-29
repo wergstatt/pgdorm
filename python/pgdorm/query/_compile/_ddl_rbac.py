@@ -38,6 +38,25 @@ _SCHEMA_PRIVILEGES = frozenset({"USAGE", "CREATE", "ALL", "ALL PRIVILEGES"})
 _SEQUENCE_PRIVILEGES = frozenset({"USAGE", "SELECT", "UPDATE", "ALL", "ALL PRIVILEGES"})
 _COL_PRIVILEGES = frozenset({"SELECT", "INSERT", "UPDATE", "REFERENCES"})
 
+APPEND_ONLY_FUNCTION_NAME: str = "_pgdorm_forbid_mutation"
+APPEND_ONLY_FUNCTION_BODY: str = (
+    "BEGIN\n"
+    "  RAISE EXCEPTION 'table % is append-only (operation % forbidden)', "
+    "TG_TABLE_NAME, TG_OP\n"
+    "    USING ERRCODE = '55000';\n"
+    "END;"
+)
+
+
+def append_only_row_trigger_name(table: str) -> str:
+    """Return canonical row-level BEFORE UPDATE OR DELETE trigger name for `table`."""
+    return f"trg__append_only__{table}"
+
+
+def append_only_truncate_trigger_name(table: str) -> str:
+    """Return canonical statement-level BEFORE TRUNCATE trigger name for `table`."""
+    return f"trg__append_only_truncate__{table}"
+
 
 def _validate_privileges(privileges: Sequence[str]) -> str:
     if not privileges:
@@ -304,20 +323,14 @@ class RbacDdlMixin:
         cls,
         schema: str,
         *,
-        function_name: str = "_pgdorm_forbid_mutation",
+        function_name: str = APPEND_ONLY_FUNCTION_NAME,
         message: _S = None,
     ) -> Self:
         if message is not None:
             escaped = message.replace("'", "''")
             body = f"BEGIN\n  RAISE EXCEPTION '{escaped}';\nEND;"
         else:
-            body = (
-                "BEGIN\n"
-                "  RAISE EXCEPTION 'table % is append-only (operation % forbidden)', "
-                "TG_TABLE_NAME, TG_OP\n"
-                "    USING ERRCODE = '55000';\n"
-                "END;"
-            )
+            body = APPEND_ONLY_FUNCTION_BODY
         tag = "$pgdorm$"
         suffix = 1
         while tag in body:
@@ -341,13 +354,30 @@ class RbacDdlMixin:
         table: str,
         *,
         trigger_name: _S = None,
-        function_name: str = "_pgdorm_forbid_mutation",
+        function_name: str = APPEND_ONLY_FUNCTION_NAME,
     ) -> Self:
-        trg = trigger_name or f"trg__append_only__{table}"
+        trg = trigger_name or append_only_row_trigger_name(table)
         sql = render_sql_template(
             t"CREATE OR REPLACE TRIGGER {Ident(trg)}\n"
             t"  BEFORE UPDATE OR DELETE ON {QualIdent(schema, table)}\n"
             t"  FOR EACH ROW EXECUTE FUNCTION {QualIdent(schema, function_name)}()"
+        )
+        return cls(sql=sql)
+
+    @classmethod
+    def create_append_only_truncate_trigger(
+        cls,
+        schema: str,
+        table: str,
+        *,
+        trigger_name: _S = None,
+        function_name: str = APPEND_ONLY_FUNCTION_NAME,
+    ) -> Self:
+        trg = trigger_name or append_only_truncate_trigger_name(table)
+        sql = render_sql_template(
+            t"CREATE OR REPLACE TRIGGER {Ident(trg)}\n"
+            t"  BEFORE TRUNCATE ON {QualIdent(schema, table)}\n"
+            t"  FOR EACH STATEMENT EXECUTE FUNCTION {QualIdent(schema, function_name)}()"
         )
         return cls(sql=sql)
 
@@ -360,7 +390,23 @@ class RbacDdlMixin:
         trigger_name: _S = None,
         if_exists: bool = True,
     ) -> Self:
-        trg = quote_ident(trigger_name or f"trg__append_only__{table}")
+        trg = quote_ident(trigger_name or append_only_row_trigger_name(table))
+        return cls(
+            sql=format_ddl_drop(
+                "TRIGGER", f"{trg} ON {qual_ident(schema, table)}", if_exists=if_exists
+            )
+        )
+
+    @classmethod
+    def drop_append_only_truncate_trigger(
+        cls,
+        schema: str,
+        table: str,
+        *,
+        trigger_name: _S = None,
+        if_exists: bool = True,
+    ) -> Self:
+        trg = quote_ident(trigger_name or append_only_truncate_trigger_name(table))
         return cls(
             sql=format_ddl_drop(
                 "TRIGGER", f"{trg} ON {qual_ident(schema, table)}", if_exists=if_exists

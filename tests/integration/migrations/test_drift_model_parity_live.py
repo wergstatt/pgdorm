@@ -163,14 +163,17 @@ async def test_drift_matches_plan_migration_across_operation_kinds(pg_db: TestDB
     role_name = f"parity_ro_{uuid4().hex[:8]}"
 
     # 1. Missing tables + role + type table -> drift matches plan.
-    role_decl = pgd.Role(
-        role_name,
-        grants=(
-            pgd.Grant.schema(schema, include_sequences=False),
-            pgd.Grant.table(Account, privileges=(Privilege.SELECT,)),
-        ),
+    role_decl = pgd.Role(role_name)
+    reg_v1 = pgd.Registry(
+        Account,
+        RoomCategoryType,
+        roles={
+            role_decl: (
+                pgd.Grant.schema(schema, include_sequences=False),
+                pgd.Grant.table(Account, privileges=(Privilege.SELECT,)),
+            ),
+        },
     )
-    reg_v1 = pgd.Registry(Account, RoomCategoryType, roles=(role_decl,))
     plan1 = await pgdm.plan_migration(pg_db, reg_v1, schema=schema)
     drift1 = await pgdm.check_drift(pg_db, tables=reg_v1, schema=schema)
     assert not plan1.is_empty

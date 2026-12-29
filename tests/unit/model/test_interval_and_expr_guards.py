@@ -234,7 +234,7 @@ def test_copy_replace_col_set_partition_bounds_setting_and_role_required_setting
     raw_cur = pgd.compile(pgd.select_expr(tenant.current(empty_as_null=False))).sql.lower()
     assert "nullif(" not in raw_cur
 
-    role = pgd.Role("app_user").require_settings(tenant, tenant)
+    role = pgd.Role("app_user", required_settings=(tenant, tenant))
     assert role.required_settings == (tenant,)
     with pytest.raises(TypeError, match="trailing comma"):
         pgd.Role("app_user", required_settings=cast(tuple[pgt.Setting[int], ...], tenant))

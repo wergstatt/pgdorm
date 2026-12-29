@@ -1,8 +1,9 @@
 """Schema introspection wrappers, drift checking, role extraction, and dry-run planning."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from pgdorm._compat import frozendict
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     CrossBoundaryFk,
@@ -11,6 +12,7 @@ from pgdorm.migrate._catalog import (
     GrantSnapshot,
     HasExtensionsProto,
     HasGrantsProto,
+    HasRoleGrantsProto,
     HasRolesProto,
     HasSchemaAttr,
     HasSearchPathProto,
@@ -92,19 +94,30 @@ def _table_types(items: Iterable[object]) -> tuple[AnyTable, ...]:
 
 def _unpack_tables_arg(
     raw: object,
-) -> tuple[tuple[AnyTable, ...], tuple[Role, ...], tuple[Grant, ...], tuple[Extension | str, ...]]:
+) -> tuple[
+    tuple[AnyTable, ...],
+    Mapping[Role, tuple[Grant, ...]],
+    tuple[Grant, ...],
+    tuple[Extension | str, ...],
+]:
     if isinstance(raw, HasTablesProto) and not isinstance(raw, type):
+        if isinstance(raw, HasRoleGrantsProto):
+            role_grants: Mapping[Role, tuple[Grant, ...]] = frozendict(raw.role_grants)
+        elif isinstance(raw, HasRolesProto):
+            role_grants = frozendict(dict.fromkeys(raw.roles, ()))
+        else:
+            role_grants = frozendict()
         return (
             _table_types(raw.tables),
-            tuple(raw.roles) if isinstance(raw, HasRolesProto) else (),
+            role_grants,
             tuple(raw.grants) if isinstance(raw, HasGrantsProto) else (),
             tuple(raw.extensions) if isinstance(raw, HasExtensionsProto) else (),
         )
     if isinstance(raw, type) and issubclass(raw, (Table, TypeTable)):
-        return ((raw,), (), (), ())
+        return ((raw,), frozendict(), (), ())
     if isinstance(raw, Iterable):
-        return (_table_types(raw), (), (), ())
-    return ((), (), (), ())
+        return (_table_types(raw), frozendict(), (), ())
+    return ((), frozendict(), (), ())
 
 
 def _pool_search_path(pool: object) -> str | None:

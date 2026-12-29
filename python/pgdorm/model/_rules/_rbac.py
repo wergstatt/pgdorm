@@ -127,7 +127,7 @@ def _validate_grant_columns(
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Grant:
-    """Declarative PostgreSQL privilege grant attached to a `Role`."""
+    """Declarative PostgreSQL privilege grant mapped to a `Role` in `Registry(..., roles=...)`."""
 
     kind: str  # "schema" | "table" | "tables" | "sequences"
     schema_name: str
@@ -263,7 +263,13 @@ def _validate_role_name(name: object, *, allow_public: bool = False) -> str:
     return validate_snake_ident(name, kind="role name")
 
 
-def _validate_grants(grants: Sequence[Grant]) -> tuple[Grant, ...]:
+def validate_role_grants(grants: Sequence[Grant]) -> tuple[Grant, ...]:
+    """Validate and deduplicate a sequence of `pg.Grant` entries for a role."""
+    if isinstance(grants, (str, bytes, Grant)) or not isinstance(grants, Sequence):
+        raise TypeError(
+            "Registry role grants must be a sequence of pg.Grant instances "
+            f"(e.g. `(pgd.Grant.tables('app'),)` or `()`), got {type(grants).__name__}"
+        )
     out: list[Grant] = []
     for g in grants:
         if not isinstance(g, Grant):
@@ -290,46 +296,36 @@ def _validate_required_settings(
 
 
 class Role:
-    """Declarative PostgreSQL NOLOGIN role with typed grants and required GUC settings."""
+    """Immutable declarative PostgreSQL NOLOGIN role identity token."""
 
-    __slots__ = ("grants", "name", "required_settings")
+    __slots__ = ("name", "required_settings")
     name: str
-    grants: tuple[Grant, ...]
     required_settings: tuple[SettingBase, ...]
 
     def __init__(
         self,
         name: str,
         *,
-        grants: Sequence[Grant] = (),
         required_settings: Sequence[SettingBase] = (),
     ) -> None:
         self.name = _validate_role_name(name)
-        self.grants = _validate_grants(grants)
         self.required_settings = _validate_required_settings(required_settings)
-
-    def grant(self, *grants: Grant) -> Role:
-        combined = _validate_grants((*self.grants, *grants))
-        return Role(self.name, grants=combined, required_settings=self.required_settings)
-
-    def require_settings(self, *settings: SettingBase) -> Role:
-        combined = _validate_required_settings((*self.required_settings, *settings))
-        return Role(self.name, grants=self.grants, required_settings=combined)
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, Role):
-            return (self.name, self.grants, self.required_settings) == (
+            return (self.name, self.required_settings) == (
                 other.name,
-                other.grants,
                 other.required_settings,
             )
         return NotImplemented
 
     def __hash__(self) -> int:
-        return hash((self.name, self.grants, self.required_settings))
+        return hash((self.name, self.required_settings))
 
     def __repr__(self) -> str:
-        return f"Role({self.name!r}, grants={self.grants!r})"
+        if self.required_settings:
+            return f"Role({self.name!r}, required_settings={self.required_settings!r})"
+        return f"Role({self.name!r})"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

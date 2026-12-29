@@ -37,6 +37,7 @@ class TableInfo(TableMetaBase):
     """Unified immutable metadata attached at `__pg_meta__` on Table, TypeTable, and aliases."""
 
     unlogged: bool = False
+    append_only: bool = False
     storage_params: tuple[tuple[str, str], ...] = ()
     optimistic_lock: bool = False
     comment: str | None = None

@@ -12,11 +12,8 @@ SCHEMA = "rbac_wing"
 CURRENT_WING = pgd.setting("app.wing_id", int)
 CURRENT_STAFF = pgd.setting("app.staff_handle", str)
 
-WING_APP_ROLE = pgd.Role("dorm_wing_app").grant(pgd.Grant.tables(SCHEMA))
-_AUDITOR_BASE = pgd.Role("dorm_wing_auditor").grant(
-    pgd.Grant.schema(SCHEMA, include_sequences=False),
-    pgd.Grant.sequences(SCHEMA, privileges=(pgd.enums.Privilege.USAGE, pgd.enums.Privilege.SELECT)),
-)
+WING_APP_ROLE = pgd.Role("dorm_wing_app")
+WING_AUDITOR_ROLE = pgd.Role("dorm_wing_auditor")
 
 
 class DormWing(pgd.Table, schema=SCHEMA):
@@ -42,7 +39,7 @@ class WingJournal(pgd.Table, schema=SCHEMA):
             pgd.Policy(
                 "wing_read",
                 cmd=pgd.enums.PolicyCmd.SELECT,
-                roles=(WING_APP_ROLE, _AUDITOR_BASE),
+                roles=(WING_APP_ROLE, WING_AUDITOR_ROLE),
                 using=cls.is_public
                 | pgd.exists(
                     pgd.select(WingStaff)
@@ -79,17 +76,22 @@ class WingJournalNote(pgd.Table, schema=SCHEMA):
         )
 
 
-WING_AUDITOR_ROLE = _AUDITOR_BASE.grant(
-    pgd.Grant.table(WingStaff, privileges=(pgd.enums.Privilege.SELECT,)),
-    pgd.Grant.table(WingJournal, privileges=(pgd.enums.Privilege.SELECT,)),
-)
-
 RBAC_REGISTRY = pgd.Registry(
     DormWing,
     WingStaff,
     WingJournal,
     WingJournalNote,
-    roles=(WING_APP_ROLE, WING_AUDITOR_ROLE),
+    roles={
+        WING_APP_ROLE: (pgd.Grant.tables(SCHEMA),),
+        WING_AUDITOR_ROLE: (
+            pgd.Grant.schema(SCHEMA, include_sequences=False),
+            pgd.Grant.sequences(
+                SCHEMA, privileges=(pgd.enums.Privilege.USAGE, pgd.enums.Privilege.SELECT)
+            ),
+            pgd.Grant.table(WingStaff, privileges=(pgd.enums.Privilege.SELECT,)),
+            pgd.Grant.table(WingJournal, privileges=(pgd.enums.Privilege.SELECT,)),
+        ),
+    },
 )
 
 

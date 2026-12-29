@@ -29,6 +29,19 @@ from pgdorm.migrate._catalog._snap_parts import (
 )
 from pgdorm.migrate._catalog._snap_schema import TableSnapshot
 from pgdorm.migrate.enums import IndexOrder, PartitionStrategy, PolicyCmd
+from pgdorm.query._internal import (
+    APPEND_ONLY_FUNCTION_BODY,
+    APPEND_ONLY_FUNCTION_NAME,
+    append_only_row_trigger_name,
+    append_only_truncate_trigger_name,
+)
+
+# PostgreSQL pg_trigger.tgtype bitmasks:
+# ROW (1) | BEFORE (2) | DELETE (8) | UPDATE (16) = 27
+# BEFORE (2) | TRUNCATE (32) = 34
+_TG_TYPE_BEFORE_ROW_UPD_DEL = 1 | 2 | 8 | 16
+_TG_TYPE_BEFORE_STMT_TRUNC = 2 | 32
+_CANON_APPEND_ONLY_BODY = APPEND_ONLY_FUNCTION_BODY.strip()
 
 _INDEXDEF_HEAD_RE = re.compile(
     r"^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:\"[^\"]+(?:\"\"[^\"]*)*\"|\S+)\s+"
@@ -111,6 +124,7 @@ class LiveTableInputs:
     ad_map: dict[tuple[int, int], str]
     rel_pols: Sequence[Sequence[object]] = ()
     desc_map: dict[tuple[int, int], str] | None = None
+    rel_trgs: Sequence[Sequence[object]] = ()
 
 
 def _index_order_from_key(raw_key: str) -> IndexOrder:
@@ -393,6 +407,38 @@ def _parse_partition(
     return PartitionSnapshot(strategy=strat, columns=p_cols)
 
 
+def _has_intact_append_only_triggers(
+    table_schema: str,
+    table_name: str,
+    rel_trgs: Sequence[Sequence[object]],
+) -> bool:
+    if not rel_trgs:
+        return False
+    row_trg = append_only_row_trigger_name(table_name)
+    trunc_trg = append_only_truncate_trigger_name(table_name)
+    has_row = False
+    has_trunc = False
+    for row in rel_trgs:
+        tgname = str(row[1])
+        tgenabled = str(row[2])
+        tgtype = as_int(row[3])
+        proname = str(row[5])
+        proc_schema = str(row[6])
+        prosrc = str(row[7] or "").strip()
+        if (
+            tgenabled != "O"
+            or proname != APPEND_ONLY_FUNCTION_NAME
+            or proc_schema != table_schema
+            or prosrc != _CANON_APPEND_ONLY_BODY
+        ):
+            continue
+        if tgname == row_trg and tgtype == _TG_TYPE_BEFORE_ROW_UPD_DEL:
+            has_row = True
+        elif tgname == trunc_trg and tgtype == _TG_TYPE_BEFORE_STMT_TRUNC:
+            has_trunc = True
+    return has_row and has_trunc
+
+
 def build_live_table(inputs: LiveTableInputs) -> TableSnapshot:
     """Assemble a normalized `TableSnapshot` from introspected `pg_catalog` rows."""
     rel = inputs.rel
@@ -433,6 +479,7 @@ def build_live_table(inputs: LiveTableInputs) -> TableSnapshot:
         indexes=idxs,
         partition_by=_parse_partition(inputs.part_row, attnum_to_name),
         unlogged=str(rel[4]) == "u",
+        append_only=_has_intact_append_only_triggers(str(rel[1]), str(rel[2]), inputs.rel_trgs),
         storage_params=parse_reloptions(_as_opt_str_seq(rel[8])) if len(rel) > 8 else (),
         comment=(inputs.desc_map or {}).get((oid_i, 0)),
         rls_enabled=bool(rel[5]),

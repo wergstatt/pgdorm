@@ -276,54 +276,47 @@ def test_lifecycle_ops_partitions_and_append_only_triggers_contracts() -> None:
     )
     assert hz_tuples(long_part) == ((BRK, "identifier_too_long", "app.item"),)
 
-    cat = pgdm.CreateAppendOnlyTrigger(
-        table="item",
-        schema="app",
-        name="trg_item_ro",
-        function_name="fn_item_ro",
-        message="Immutable audit row",
-    )
-    assert cat.provides("public") == frozenset(
-        {dep("append_only_trigger", "app", "item", "trg_item_ro")}
-    )
-    assert cat.requires("public", known_cols_by_table={}) == frozenset(
-        {dep("table", "app", "item"), absent("append_only_trigger", "app", "item", "trg_item_ro")}
+    sao_on = pgdm.SetAppendOnly(table="item", schema="app", enabled=True)
+    assert sao_on.provides("public") == frozenset({dep("append_only", "app", "item", "")})
+    assert sao_on.requires("public", known_cols_by_table={}) == frozenset(
+        {dep("table", "app", "item")}
     )
     assert_steps(
-        pgdm.compile_plan((cat,), schema="public").steps,
+        pgdm.compile_plan((sao_on,), schema="public").steps,
         (
-            step(NONE, SAFE, "Immutable audit row"),
-            step(SRE, SENS, "TRIGGER", retry=True),
+            step(NONE, SAFE, "_pgdorm_forbid_mutation"),
+            step(SRE, SENS, "BEFORE UPDATE OR DELETE", retry=True),
+            step(SRE, SENS, "BEFORE TRUNCATE", retry=True),
         ),
     )
-    cat_new_steps = pgdm.compile_plan((pgdm.CreateTable(table=_ix_tbl()), cat), schema="app").steps
-    assert (cat_new_steps[-1].hazard_level, cat_new_steps[-1].retry_on_lock_timeout) == (
+    sao_new_steps = pgdm.compile_plan(
+        (pgdm.CreateTable(table=_ix_tbl()), sao_on), schema="app"
+    ).steps
+    assert (sao_new_steps[-1].hazard_level, sao_new_steps[-1].retry_on_lock_timeout) == (
         SAFE,
         False,
     )
 
-    long_cat = pgdm.CreateAppendOnlyTrigger(table="app.item", name="t" * 64, function_name="f" * 64)
-    assert hz_tuples(long_cat) == (
-        (BRK, "identifier_too_long", "app.item"),
-        (BRK, "identifier_too_long", "app.item"),
+    long_sao = pgdm.SetAppendOnly(table="app." + "t" * 50, enabled=True)
+    assert hz_tuples(long_sao) == (
+        (BRK, "identifier_too_long", "app." + "t" * 50),
+        (BRK, "identifier_too_long", "app." + "t" * 50),
     )
 
-    dat = pgdm.DropAppendOnlyTrigger(
-        table="item", schema="app", name="trg_item_ro", function_name="fn_item_ro", if_exists=False
-    )
-    assert hz_tuples(dat) == ((BRK, "drop_append_only_trigger", "item"),)
-    assert dat.provides("public") == frozenset(
-        {absent("append_only_trigger", "app", "item", "trg_item_ro")}
-    )
-    assert dat.requires("public", known_cols_by_table={}) == frozenset(
+    sao_off = pgdm.SetAppendOnly(table="item", schema="app", enabled=False)
+    assert hz_tuples(sao_off) == ((BRK, "disable_append_only", "item"),)
+    assert sao_off.provides("public") == frozenset({absent("append_only", "app", "item", "")})
+    assert sao_off.requires("public", known_cols_by_table={}) == frozenset(
         {dep("table", "app", "item")}
     )
-    dat_steps = pgdm.compile_plan((dat,), schema="public").steps
+    sao_off_steps = pgdm.compile_plan((sao_off,), schema="public").steps
     assert_steps(
-        dat_steps, (step(AE, BRK, "DROP TRIGGER", retry=True), step(NONE, BRK, "DROP FUNCTION"))
+        sao_off_steps,
+        (
+            step(AE, BRK, "DROP TRIGGER IF EXISTS", retry=True),
+            step(AE, BRK, "DROP TRIGGER IF EXISTS", retry=True),
+        ),
     )
-    assert dat_steps[0].sql is not None
-    assert "IF EXISTS" not in dat_steps[0].sql
 
 
 @pytest.mark.parametrize(
@@ -360,10 +353,10 @@ def test_lifecycle_ops_partitions_and_append_only_triggers_contracts() -> None:
             id="schema-nul-byte",
         ),
         pytest.param(
-            lambda: pgdm.CreateAppendOnlyTrigger(table="app.item", message="bad\x00msg"),
+            lambda: pgdm.SetAppendOnly(table="app.item", schema="bad\x00"),
             ValueError,
-            "non-empty string without NUL",
-            id="trigger-message-nul-byte",
+            "non-empty schema name",
+            id="append-only-schema-nul-byte",
         ),
     ],
 )

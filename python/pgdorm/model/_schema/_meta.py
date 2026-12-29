@@ -56,10 +56,10 @@ from pgdorm.model._schema._meta_build import (
     finalize_concrete_table,
     finalize_sti_variant,
     parse_table_meta_opts,
-    validate_base_classes,
 )
 from pgdorm.model._schema._table_build import (
     capture_source_location,
+    validate_base_classes,
     validate_class_namespace_guardrails,
 )
 from pgdorm.model._schema._type_table import TypeTable, TypeTableAlias
@@ -87,7 +87,6 @@ class TableMeta(type):
     """Metaclass powering `pg.Table`, abstract mixins, temp/unlogged/read-only tables, and STI."""
 
     __pg_meta__: TableInfo
-    __pg_append_only__: bool
 
     def __new__(
         mcs,
@@ -131,6 +130,7 @@ class TableMeta(type):
                 read_only=opts.read_only,
                 temp_mode=opts.temp,
                 unlogged=opts.unlogged,
+                append_only=opts.append_only,
                 storage_params=opts.storage_params,
                 optimistic_lock=opts.optimistic_lock,
                 comment=opts.comment,
@@ -173,7 +173,6 @@ class Table(metaclass=TableMeta):
     __slots__ = ()
 
     __pg_meta__: ClassVar[TableInfo]
-    __pg_append_only__: ClassVar[bool] = False
     __pg_is_table__: ClassVar[bool] = True
     __pg_is_type_table__: ClassVar[bool] = False
     __pg_abstract__: ClassVar[bool]

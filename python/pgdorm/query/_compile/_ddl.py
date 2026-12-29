@@ -104,9 +104,11 @@ class CompiledDdl(TableOpsDdlMixin, AlterIndexDdlMixin, RbacDdlMixin):
                     permissive=pol.permissive,
                 )
             )
-        if spec.append_only and schema:
-            ddls.append(cls.create_append_only_function(schema))
-            ddls.append(cls.create_append_only_trigger(schema, spec.name))
+        if spec.append_only:
+            eff_schema = schema or "public"
+            ddls.append(cls.create_append_only_function(eff_schema))
+            ddls.append(cls.create_append_only_trigger(eff_schema, spec.name))
+            ddls.append(cls.create_append_only_truncate_trigger(eff_schema, spec.name))
         return ddls
 
     @classmethod

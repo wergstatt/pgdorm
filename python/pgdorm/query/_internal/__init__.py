@@ -11,6 +11,8 @@ from pgdorm.query._clauses import compile_pydantic_dict_validator as compile_pyd
 from pgdorm.query._clauses import compile_pydantic_list_validator as compile_pydantic_list_validator
 from pgdorm.query._clauses import is_pydantic_row_model as is_pydantic_row_model
 from pgdorm.query._clauses import split_union_members as split_union_members
+from pgdorm.query._compile import APPEND_ONLY_FUNCTION_BODY as APPEND_ONLY_FUNCTION_BODY
+from pgdorm.query._compile import APPEND_ONLY_FUNCTION_NAME as APPEND_ONLY_FUNCTION_NAME
 from pgdorm.query._compile import BranchSpec as BranchSpec
 from pgdorm.query._compile import CollationDdlOptions as CollationDdlOptions
 from pgdorm.query._compile import CompiledDdl as CompiledDdl
@@ -24,6 +26,10 @@ from pgdorm.query._compile import QualIdent as QualIdent
 from pgdorm.query._compile import Sql as Sql
 from pgdorm.query._compile import SqlJoin as SqlJoin
 from pgdorm.query._compile import SqlLit as SqlLit
+from pgdorm.query._compile import append_only_row_trigger_name as append_only_row_trigger_name
+from pgdorm.query._compile import (
+    append_only_truncate_trigger_name as append_only_truncate_trigger_name,
+)
 from pgdorm.query._compile import build_keyed_fixpoint_plan as build_keyed_fixpoint_plan
 from pgdorm.query._compile import compile_attach_partition as compile_attach_partition
 from pgdorm.query._compile import compile_create_partition as compile_create_partition

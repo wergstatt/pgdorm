@@ -294,11 +294,8 @@ def _build_all_op_cases() -> list[tuple[str, pgdm.MigrationOp]]:
                 ),
             ),
         ),
-        (
-            "create_append_only_trigger",
-            pgdm.CreateAppendOnlyTrigger(table="app.item", message="append only"),
-        ),
-        ("drop_append_only_trigger", pgdm.DropAppendOnlyTrigger(table="app.item")),
+        ("set_append_only_enable", pgdm.SetAppendOnly(table="app.item", enabled=True)),
+        ("set_append_only_disable", pgdm.SetAppendOnly(table="app.item", enabled=False)),
         (
             "run_python",
             pgdm.RunPython(name="seed_fn", fn=_noop_migration_fn, target_table="app.item"),
@@ -464,8 +461,8 @@ _GOLDEN_DIGESTS: dict[str, str] = {
     "set_comment_table": "0ad3757ef49670d0",
     "set_comment_col": "424a5ecdfd531a33",
     "create_partitions": "2c1a2ccedc943cbf",
-    "create_append_only_trigger": "dc618ed55f603517",
-    "drop_append_only_trigger": "d28e6cfba58c4c69",
+    "set_append_only_enable": "9875a4d626e3d7a1",
+    "set_append_only_disable": "7ebf1be18bd3474f",
     "run_python": "cc4124b05d71b624",
     "sync_type_table": "4efca9812e8b6b06",
 }

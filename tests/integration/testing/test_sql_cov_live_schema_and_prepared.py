@@ -35,6 +35,7 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     from tests.test_support.model_fixtures import ScheduleBooking, ScheduleSlot
     from tests.test_support.rbac_fixtures import (
         APP_ROLE,
+        APP_ROLE_GRANTS,
         CURRENT_TENANT,
         Document,
         Member,
@@ -86,7 +87,9 @@ async def test_schema_side_check_exclude_and_rls_coverage_live(
     assert len(ex_entries) == 1
     assert ex_entries[0].covered_count == ex_entries[0].total_count == 3
 
-    await pg_db.create_all(pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,)))
+    await pg_db.create_all(
+        pgd.Registry(Workspace, Member, Document, roles={APP_ROLE: APP_ROLE_GRANTS})
+    )
     ws1, ws2 = (
         await pg_db.insert(Workspace(slug="savanna")),
         await pg_db.insert(Workspace(slug="forest")),

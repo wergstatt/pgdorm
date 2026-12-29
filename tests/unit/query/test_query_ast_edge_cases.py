@@ -186,13 +186,51 @@ def test_into_targets_and_pydantic_edge_cases() -> None:
 
 @pytest.mark.negative_guardrail
 def test_dml_append_only_and_guards() -> None:
-    class AppendOnlyAudit(pgd.Table, schema="public"):
-        append_only_audit_id: pgd.Col[int] = pgd.pk()
-        note: pgd.Col[str]
+    from tests.test_support.rbac_fixtures import AppendOnlyAuditEntry
 
-    AppendOnlyAudit.__pg_append_only__ = True
+    assert AppendOnlyAuditEntry.__pg_meta__.append_only is True
     with pytest.raises(pgd.errors.UnsafeDmlError, match="append-only"):
-        pgd.update(AppendOnlyAudit)
+        pgd.update(AppendOnlyAuditEntry)
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="append-only"):
+        pgd.delete(AppendOnlyAuditEntry)
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="append-only"):
+        pgd.truncate(AppendOnlyAuditEntry)
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="append-only"):
+        pgd.insert(AppendOnlyAuditEntry).values(
+            AppendOnlyAuditEntry(event_code="ev1", payload="ok")
+        ).on_conflict_do_update(
+            AppendOnlyAuditEntry.event_code,
+            assignments=AppendOnlyAuditEntry.payload.to("mutated"),
+        )
+
+    # MERGE into append_only=True is allowed only without mutating arms.
+    src_alias = AppendOnlyAuditEntry.alias("src")
+    ok_merge = (
+        pgd.merge(AppendOnlyAuditEntry)
+        .using(src_alias)
+        .on((AppendOnlyAuditEntry.event_code, src_alias.event_code))
+        .when_matched_do_nothing()
+        .when_not_matched_insert(
+            AppendOnlyAuditEntry.event_code.to(src_alias.event_code),
+            AppendOnlyAuditEntry.payload.to(src_alias.payload),
+        )
+        .when_not_matched_by_source_do_nothing()
+    )
+    assert "MERGE INTO" in pgd.compile(ok_merge).sql
+
+    base_merge = (
+        pgd.merge(AppendOnlyAuditEntry)
+        .using(src_alias)
+        .on((AppendOnlyAuditEntry.event_code, src_alias.event_code))
+    )
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="when_matched_update"):
+        base_merge.when_matched_update(AppendOnlyAuditEntry.payload.to(src_alias.payload))
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="when_matched_delete"):
+        base_merge.when_matched_delete()
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="when_not_matched_by_source_update"):
+        base_merge.when_not_matched_by_source_update(AppendOnlyAuditEntry.payload.to("x"))
+    with pytest.raises(pgd.errors.UnsafeDmlError, match="when_not_matched_by_source_delete"):
+        base_merge.when_not_matched_by_source_delete()
 
 
 def test_dml_insert_and_update_many_edge_cases() -> None:

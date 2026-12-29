@@ -23,6 +23,8 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgNamespace,
     PgPartitionedTable,
     PgPolicies,
+    PgProc,
+    PgTrigger,
     PgType,
 )
 from pgdorm.migrate._catalog._snap_schema import (
@@ -69,6 +71,7 @@ class _Pass2Catalog:
     rbac_rows: Sequence[Sequence[Sequence[object]]]
     seed_rows: dict[str, Sequence[Sequence[object]]]
     cross_fk_rows: Sequence[Sequence[object]] = ()
+    trg: Sequence[Sequence[object]] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -80,6 +83,7 @@ class _RelPipeHandles:
     part: CatalogPipeHandle[Sequence[object]]
     pol: CatalogPipeHandle[Sequence[object]]
     desc: CatalogPipeHandle[Sequence[object]]
+    trg: CatalogPipeHandle[Sequence[object]]
 
 
 def build_cross_boundary_fk_select() -> Select[tuple[str, str, str, str, str]]:
@@ -407,6 +411,33 @@ def _enqueue_rel_queries(
         )
         .allow_seq_scan(reason="pg_catalog description introspection")
     )
+    trg_tbl, trg_ns, proc_ns = (
+        PgClass.alias("trg_tbl"),
+        PgNamespace.alias("trg_ns"),
+        PgNamespace.alias("proc_ns"),
+    )
+    h_trg = pipe.add(
+        select(PgTrigger)
+        .columns(
+            PgTrigger.tgrelid,
+            PgTrigger.tgname,
+            PgTrigger.tgenabled,
+            PgTrigger.tgtype,
+            PgTrigger.tgfoid,
+            PgProc.proname,
+            proc_ns.nspname.alias("proc_schema"),
+            PgProc.prosrc,
+        )
+        .join(trg_tbl, on=PgTrigger.tgrelid == trg_tbl.oid)
+        .join(trg_ns, on=trg_tbl.relnamespace == trg_ns.oid)
+        .join(PgProc, on=PgTrigger.tgfoid == PgProc.oid)
+        .join(proc_ns, on=PgProc.pronamespace == proc_ns.oid)
+        .where(
+            trg_ns.nspname.in_any(sch_list),
+            PgTrigger.tgisinternal == False,  # noqa: E712
+        )
+        .allow_seq_scan(reason="pg_catalog trigger introspection")
+    )
     return _RelPipeHandles(
         attr=h_attr,
         ad=h_ad,
@@ -415,6 +446,7 @@ def _enqueue_rel_queries(
         part=h_part,
         pol=h_pol,
         desc=h_desc,
+        trg=h_trg,
     )
 
 
@@ -467,6 +499,7 @@ async def _fetch_pass2(
         rbac_rows=rbac_rows,
         seed_rows={k: h.all() for k, h in h_seeds},
         cross_fk_rows=h_cfks.all() if h_cfks is not None else (),
+        trg=rel_h.trg.all() if rel_h is not None else (),
     )
 
 
@@ -488,6 +521,7 @@ def _assemble_live_tables(
     attrs_by = _group_by_oid(p2.attr)
     cons_by = _group_by_oid(p2.con)
     idxs_by = _group_by_oid(p2.idx)
+    trgs_by = _group_by_oid(p2.trg)
     pols_by: dict[tuple[str, str], list[Sequence[object]]] = {}
     for prow in p2.pol:
         pols_by.setdefault((str(prow[0]), str(prow[1])), []).append(prow)
@@ -508,6 +542,7 @@ def _assemble_live_tables(
                 ad_map=ad_map,
                 rel_pols=pols_by.get((sch, rname), ()),
                 desc_map=desc_map,
+                rel_trgs=trgs_by.get(oid_i, ()),
             )
         )
         if key in p2.seed_rows:

@@ -18,11 +18,11 @@ Declare PostgreSQL capability roles, least-privilege grants, and Row-Level Secur
   - `pgd.Grant.table(WingJournal, privileges=(pgd.enums.Privilege.SELECT,))` grants explicit privileges on a single concrete permanent `pgd.Table` or `pgd.TypeTable`.
   - `pgd.Grant.sequences("rbac_wing", privileges=...)` grants explicit sequence privileges.
 
-Register roles alongside tables in your single-source `pgd.Registry(..., roles=...)`:
+Register roles alongside tables in your single-source `pgd.Registry(..., roles={ROLE: (Grant...,)})`:
 
 <!-- dorm:code rbac_and_rls#WING_APP_ROLE -->
 ```python title="examples/rbac_and_rls.py · WING_APP_ROLE"
-WING_APP_ROLE = pgd.Role("dorm_wing_app").grant(pgd.Grant.tables(SCHEMA))
+WING_APP_ROLE = pgd.Role("dorm_wing_app")
 ```
 <!-- /dorm:code -->
 
@@ -33,7 +33,17 @@ RBAC_REGISTRY = pgd.Registry(
     WingStaff,
     WingJournal,
     WingJournalNote,
-    roles=(WING_APP_ROLE, WING_AUDITOR_ROLE),
+    roles={
+        WING_APP_ROLE: (pgd.Grant.tables(SCHEMA),),
+        WING_AUDITOR_ROLE: (
+            pgd.Grant.schema(SCHEMA, include_sequences=False),
+            pgd.Grant.sequences(
+                SCHEMA, privileges=(pgd.enums.Privilege.USAGE, pgd.enums.Privilege.SELECT)
+            ),
+            pgd.Grant.table(WingStaff, privileges=(pgd.enums.Privilege.SELECT,)),
+            pgd.Grant.table(WingJournal, privileges=(pgd.enums.Privilege.SELECT,)),
+        ),
+    },
 )
 ```
 <!-- /dorm:code -->
@@ -60,7 +70,7 @@ class WingJournal(pgd.Table, schema=SCHEMA):
             pgd.Policy(
                 "wing_read",
                 cmd=pgd.enums.PolicyCmd.SELECT,
-                roles=(WING_APP_ROLE, _AUDITOR_BASE),
+                roles=(WING_APP_ROLE, WING_AUDITOR_ROLE),
                 using=cls.is_public
                 | pgd.exists(
                     pgd.select(WingStaff)
@@ -280,12 +290,12 @@ async def typed_role_read_pipeline(pool: pgd.Pool) -> None:
 
 ### Wiring `ScopedPool` into FastAPI `Depends`
 
-Inject a request-scoped `pgd.ScopedPool` (or `pgd.ScopedReadPool` for read-only routes) once in a FastAPI dependency using a **verified authentication claim** (never an untrusted client header). Chain `.require_settings(TENANT_ID)` on `pgd.Role` so forgetting `local_settings={TENANT_ID: ...}` fails before touching the wire, and rely on `TENANT_ID.current()`'s fail-closed default (`empty_as_null=True`, which wraps `current_setting(...)` in `nullif(..., '')` so unset or empty session variables evaluate to SQL `NULL`) — pair it with `Select.into(ResponseModel)` and `pgd.Create[T]` / `pgd.Patch[T]` from **[Production Apps & Wiring](production-apps.md#1-fastapi-starlette-lifespan-typed-responses-http-error-mapping)**:
+Inject a request-scoped `pgd.ScopedPool` (or `pgd.ScopedReadPool` for read-only routes) once in a FastAPI dependency using a **verified authentication claim** (never an untrusted client header). Pass `required_settings=(TENANT_ID,)` on `pgd.Role` so forgetting `local_settings={TENANT_ID: ...}` fails before touching the wire, and rely on `TENANT_ID.current()`'s fail-closed default (`empty_as_null=True`, which wraps `current_setting(...)` in `nullif(..., '')` so unset or empty session variables evaluate to SQL `NULL`) — pair it with `Select.into(ResponseModel)` and `pgd.Create[T]` / `pgd.Patch[T]` from **[Production Apps & Wiring](production-apps.md#1-fastapi-starlette-lifespan-typed-responses-http-error-mapping)**:
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#prod_fastapi_scoped_role -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · prod_fastapi_scoped_role"
 TENANT_ID = pgd.setting("app.tenant_id", int)
-APP_ROLE = pgd.Role("app_user").grant(pgd.Grant.tables("desk")).require_settings(TENANT_ID)
+APP_ROLE = pgd.Role("app_user", required_settings=(TENANT_ID,))
 
 
 def get_verified_tenant_id(request: Request) -> int:

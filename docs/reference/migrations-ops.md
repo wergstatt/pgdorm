@@ -125,13 +125,6 @@ Serializable child-partition specification (`name`, `for_values`, `is_default`, 
 
 Declarative migration operation creating one or more child partitions (`CREATE TABLE [IF NOT EXISTS] <name> PARTITION OF <parent> ...`) on a partitioned table. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
-### `CreateAppendOnlyTrigger` {#CreateAppendOnlyTrigger}
-
-<!-- dorm:sig pgdorm.migrate:CreateAppendOnlyTrigger -->
-<!-- /dorm:sig -->
-
-Declarative migration operation installing a `BEFORE UPDATE OR DELETE` immutability guard function and trigger on an append-only table (zero raw SQL strings). See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
-
 ### `CreateExtension` {#CreateExtension}
 
 <!-- dorm:sig pgdorm.migrate:CreateExtension -->
@@ -209,13 +202,6 @@ DropNotNull(*, table: str, column: str)
 
 Drop a PostgreSQL RLS policy (`DROP POLICY [IF EXISTS] <name> ON <table>`); emitted automatically when reversing `CreatePolicy` (`HazardLevel.BREAKING`, itself irreversible).
 
-### `DropAppendOnlyTrigger` {#DropAppendOnlyTrigger}
-
-<!-- dorm:sig pgdorm.migrate:DropAppendOnlyTrigger -->
-<!-- /dorm:sig -->
-
-Declarative migration operation removing an append-only guard trigger and its backing function created by `CreateAppendOnlyTrigger`. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
-
 ### `DropSchema` {#DropSchema}
 
 <!-- dorm:sig pgdorm.migrate:DropSchema -->
@@ -292,6 +278,13 @@ RenameTable(*, old_name: str, new_name: str)
 <!-- /dorm:sig -->
 
 RunPython(*, name: str, fn: collections.abc.Callable[[pgdorm.runtime._executors.Transaction], collections.abc.Awaitable[None]], target_table: str | None = None)
+
+### `SetAppendOnly` {#SetAppendOnly}
+
+<!-- dorm:sig pgdorm.migrate:SetAppendOnly -->
+<!-- /dorm:sig -->
+
+Model-driven declarative migration operation enabling (`enabled=True`) or disabling (`enabled=False`, `HazardLevel.BREAKING`) canonical append-only immutability triggers (`BEFORE UPDATE OR DELETE ... FOR EACH ROW` and `BEFORE TRUNCATE ... FOR EACH STATEMENT` calling `_pgdorm_forbid_mutation()`). Emitted automatically when toggling `append_only=True` on a `pgd.Table` or repairing missing/disabled/tampered triggers. See [Advanced PG Evolution](../migrations/06_advanced_pg_evolution.md).
 
 ### `SetColumnDefault` {#SetColumnDefault}
 

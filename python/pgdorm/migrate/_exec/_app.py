@@ -1,10 +1,11 @@
 """`MigrationApp`: single-source app binding models, schemas, migrations, and policy."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from pgdorm._compat import frozendict
 from pgdorm.migrate._catalog import (
     DriftReport,
     HistoryDivergenceError,
@@ -38,13 +39,20 @@ from pgdorm.migrate._exec._verify_queries import (
     QueryCompatReport,
     verify_queries_against_pool,
 )
-from pgdorm.migrate._plan import Migration, discover_migrations, verify_migration_chain
+from pgdorm.migrate._plan import (
+    Migration,
+    discover_migrations,
+    full_role_revocation_hazards,
+    verify_migration_chain,
+)
 from pgdorm.model import (
     RESERVED_INTERNAL_SCHEMAS,
     AnyTable,
     Extension,
     FrozenRegistry,
+    Grant,
     Registry,
+    Role,
     Table,
     TableInfo,
     TypeTable,
@@ -163,13 +171,14 @@ class MigrationApp:
             )
         validated_migs = _validate_migration_entries(migrations, caller="MigrationApp()")
         verify_migration_chain(validated_migs, check_hashes=False)
-        reg_tbls, roles, grants, reg_exts = (
-            _unpack_tables_arg(registry) if registry is not None else ((), (), (), ())
+        reg_tbls, role_grants, grants, reg_exts = (
+            _unpack_tables_arg(registry) if registry is not None else ((), frozendict(), (), ())
         )
         extra_tbls = _coerce_extra_tables(tables)
         tbls = tuple(dict.fromkeys((*reg_tbls, *extra_tbls)))
         self.tables = tbls
-        self.roles = roles
+        self.role_grants: Mapping[Role, tuple[Grant, ...]] = role_grants
+        self.roles = tuple(role_grants)
         self.grants = grants
         raw_exts = [
             (e.name if isinstance(e, NamedProto) else str(e)).strip()
@@ -199,11 +208,11 @@ class MigrationApp:
         return self.migrations_dir
 
     def _schema_source(self) -> MigrationTablesArg:
-        if not self.roles and not self.extensions:
+        if not self.role_grants and not self.extensions:
             return self.tables
         return Registry(
             *self.tables,
-            roles=self.roles,
+            roles=self.role_grants,
             extensions=self.extensions,
         )
 
@@ -288,7 +297,7 @@ class MigrationApp:
             *self.tables,
             schema=prim,
             schemas=self.schemas,
-            roles=self.roles,
+            roles=self.role_grants,
             grants=self.grants,
             extensions=self.extensions,
         )
@@ -315,7 +324,7 @@ class MigrationApp:
             renames=renames,
             rename_tables=rename_tables,
         )
-        return compile_plan(
+        plan = compile_plan(
             ops,
             schema=prim,
             title=title,
@@ -323,6 +332,10 @@ class MigrationApp:
             current_snapshot=None,
             target_snapshot=None,
         )
+        rev_hazards = full_role_revocation_hazards(current, desired)
+        if rev_hazards:
+            plan = replace(plan, hazards=(*plan.hazards, *rev_hazards))
+        return plan
 
     def _resolve_plan_migrations(self, migrations_dir: Path | None) -> tuple[Migration, ...]:
         _validate_migrations_dir(migrations_dir)

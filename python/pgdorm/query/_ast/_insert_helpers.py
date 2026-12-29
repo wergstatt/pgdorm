@@ -24,7 +24,7 @@ from pgdorm.model import (
 from pgdorm.query._ast._dml import _check_assign_column, _normalize_exclude
 from pgdorm.query._ast._setop_cte import raw_projected_entries
 from pgdorm.query._ast._sources import ReadQuery, _pg_types_compatible
-from pgdorm.query._clauses import excluded
+from pgdorm.query._clauses import UnsafeDmlError, excluded
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -165,6 +165,11 @@ def build_on_conflict_update[A](
     where: BoolPredicate | None = None,
     kwargs: Mapping[str, object],
 ) -> OnConflictSpec:
+    if table.__pg_meta__.append_only:
+        raise UnsafeDmlError(
+            f"Cannot use on_conflict_do_update() on append-only table '{table.__name__}' "
+            "(append_only=True)"
+        )
     if not targets:
         raise QueryBuildError("on_conflict_do_update() requires at least one conflict target")
     target_names, target_items = normalize_conflict_targets(table, targets)

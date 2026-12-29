@@ -156,6 +156,7 @@ class TableSnapshot(_SnapshotBase):
     indexes: tuple[IndexSnapshot, ...] = ()
     partition_by: PartitionSnapshot | None = None
     unlogged: bool = False
+    append_only: bool = field(default=False, metadata={"omit_default": True})
     schema: str | None = field(default=None, metadata={"omit_default": True})
     primary_key_name: str | None = field(default=None, metadata={"omit_default": True})
     excludes: tuple[ExcludeSnapshot, ...] = field(default=(), metadata={"omit_default": True})

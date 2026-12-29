@@ -1,11 +1,11 @@
 """Schema-set validation and topological DDL ordering."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import cast
 
 from pgdorm.model._expr import MAX_PG_IDENT_BYTES, PolicySubqueryCheck, SchemaLintError
 from pgdorm.model._rules._ir import ResolvedForeignKey
-from pgdorm.model._rules._rbac import Role
+from pgdorm.model._rules._rbac import Grant, Role, validate_role_grants
 from pgdorm.model._rules._table_info import table_info
 
 
@@ -29,37 +29,49 @@ def _is_permanent_managed(tbl: object) -> bool:
     return not meta.abstract and not meta.read_only and meta.temp_mode is None
 
 
-def _dedup_roles(roles: Sequence[Role]) -> dict[str, Role]:
+def _dedup_role_grants(
+    roles: Mapping[Role, Sequence[Grant]] | Sequence[Role],
+) -> tuple[dict[str, Role], dict[str, tuple[Grant, ...]]]:
+    items = roles.items() if isinstance(roles, Mapping) else ((r, ()) for r in roles)
     by_name: dict[str, Role] = {}
-    for role in roles:
+    grants_by_name: dict[str, tuple[Grant, ...]] = {}
+    for role, raw_grants in items:
         if not isinstance(role, Role):
             raise SchemaLintError(f"Registry roles must be pg.Role instances, got {role!r}")
+        norm_grants = validate_role_grants(raw_grants)
         prev = by_name.get(role.name)
-        if prev is not None and prev != role:
-            raise SchemaLintError(
-                f"Conflicting pg.Role definitions for '{role.name}': {prev!r} vs {role!r}"
-            )
+        if prev is not None:
+            if prev != role:
+                raise SchemaLintError(
+                    f"Conflicting pg.Role definitions for '{role.name}': {prev!r} vs {role!r}"
+                )
+            if frozenset(grants_by_name[role.name]) != frozenset(norm_grants):
+                raise SchemaLintError(
+                    f"Conflicting grants for pg.Role '{role.name}': "
+                    f"{grants_by_name[role.name]!r} vs {norm_grants!r}"
+                )
         by_name[role.name] = role
-    return by_name
+        grants_by_name[role.name] = norm_grants
+    return by_name, grants_by_name
 
 
 def _validate_roles_and_grants(
-    roles: Sequence[Role],
+    roles: Mapping[Role, Sequence[Grant]] | Sequence[Role],
     managed_keys: set[tuple[str | None, str]],
     managed_schemas: set[str],
 ) -> dict[str, Role]:
-    by_name = _dedup_roles(roles)
-    for role in by_name.values():
-        for g in role.grants:
+    by_name, grants_by_name = _dedup_role_grants(roles)
+    for role_name, role_grants in grants_by_name.items():
+        for g in role_grants:
             if g.kind == "table":
                 if (g.schema_name, g.table_name) not in managed_keys:
                     raise SchemaLintError(
-                        f"Role '{role.name}' grants on {g.schema_name}.{g.table_name}, "
+                        f"Role '{role_name}' grants on {g.schema_name}.{g.table_name}, "
                         "which is not registered in this pg.Registry."
                     )
             elif g.schema_name not in managed_schemas:
                 raise SchemaLintError(
-                    f"Role '{role.name}' grants on schema '{g.schema_name}', "
+                    f"Role '{role_name}' grants on schema '{g.schema_name}', "
                     "which has no managed tables in this pg.Registry."
                 )
     return by_name
@@ -189,7 +201,11 @@ def _register_table_indexes(
         schema_ix[ix.name] = tbl_name
 
 
-def validate_schema_set(tables: Iterable[object], *, roles: Sequence[Role] = ()) -> None:
+def validate_schema_set(
+    tables: Iterable[object],
+    *,
+    roles: Mapping[Role, Sequence[Grant]] | Sequence[Role] = (),
+) -> None:
     """Validate cross-table invariants: physical collisions, index collisions, `*_id`, RBAC/RLS."""
     unique_roots = _dedup_concrete_roots(tables)
     by_key: dict[tuple[str | None, str], object] = {}

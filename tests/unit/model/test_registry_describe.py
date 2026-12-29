@@ -11,12 +11,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_registry_describe_markdown_dict_and_secret_filtering() -> None:
-    role = pgd.Role("app_reader").grant(pgd.Grant.schema("desk"))
+    role = pgd.Role("app_reader")
     reg = pgd.Registry(
         *ALL_TABLES,
         AuthUser,
         ExternalOrder,
-        roles=(role,),
+        roles={role: (pgd.Grant.schema("desk"),)},
         extensions=("pg_trgm",),
     )
 

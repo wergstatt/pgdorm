@@ -76,24 +76,23 @@ def test_squash_model_diff_rejects_run_python_and_preserves_lifecycle_ops(
             pgdm.PartitionSpec(name="door_event_default", is_default=True),
         ),
     )
-    trg_create = pgdm.CreateAppendOnlyTrigger(table=Region)
-    trg_drop = pgdm.DropAppendOnlyTrigger(table=Region)
+    analyze_op = pgdm.AnalyzeTable(table=Region)
     _write_migration_file(
         d_post,
         version="20260101_aaaaaa",
-        title="init_part_and_trg",
+        title="init_part_and_analyze",
         ops=(
             pgdm.CreateSchema(schema="core", if_not_exists=True),
             pgdm.CreateTable(table=desired.tables["core.region"]),
             part_op,
-            trg_create,
+            analyze_op,
         ),
     )
     _write_migration_file(
         d_post,
         version="20260102_aaaaaa",
-        title="drop_trg",
-        ops=(trg_drop,),
+        title="noop_step",
+        ops=(),
     )
     res_post = pgm_plan.squash_migration_files(
         d_post, through="20260102_aaaaaa", model_ctx=model_ctx
@@ -101,7 +100,7 @@ def test_squash_model_diff_rejects_run_python_and_preserves_lifecycle_ops(
     assert res_post.used_model_diff is True
     squashed_post = pgdm.discover_migrations(d_post)
     assert len(squashed_post) == 1
-    assert squashed_post[0].ops[-3:] == (part_op, trg_create, trg_drop)
+    assert squashed_post[0].ops[-2:] == (part_op, analyze_op)
 
     # 3. Model-diff squash with CreateCollation orders schema -> collation -> tables -> post ops.
     d_coll = tmp_path / "with_collation"
@@ -127,7 +126,7 @@ def test_squash_model_diff_rejects_run_python_and_preserves_lifecycle_ops(
         d_coll,
         version="20260102_aaaaaa",
         title="add_partitions",
-        ops=(part_op, trg_create, coll_drop),
+        ops=(part_op, analyze_op, coll_drop),
     )
     res_coll = pgm_plan.squash_migration_files(
         d_coll, through="20260102_aaaaaa", model_ctx=model_ctx
@@ -140,7 +139,7 @@ def test_squash_model_diff_rejects_run_python_and_preserves_lifecycle_ops(
     coll_idx = ops.index(coll_op)
     first_tbl_idx = next(i for i, op in enumerate(ops) if isinstance(op, pgdm.CreateTable))
     assert schema_idx < coll_idx < first_tbl_idx
-    assert ops[-3:] == (part_op, trg_create, coll_drop)
+    assert ops[-3:] == (part_op, analyze_op, coll_drop)
 
 
 def test_diff_rejects_unsupported_inplace_unlogged_identity_and_collation_changes() -> None:
@@ -388,7 +387,7 @@ def test_historical_table_preserves_collation_and_index_using_methods() -> None:
 
 
 def test_migrate_surface_trim_and_sparse_snapshot_serialization() -> None:
-    assert len(pgdm.__all__) == 123
+    assert len(pgdm.__all__) == 122
     removed = {
         "AdoptOptions",
         "AdoptResult",

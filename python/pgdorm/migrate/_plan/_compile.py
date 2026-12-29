@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog import (
     MigrationStep,
     SchemaSnapshot,
 )
+from pgdorm.migrate._plan._diff_rbac import full_role_revocation_hazards
 from pgdorm.migrate._plan._op_base import PlanOp, resolve_op_target
 from pgdorm.migrate._plan._ops_col_alter import AlterColumnType
 from pgdorm.migrate._plan._ops_constraints import AddUnique
@@ -201,6 +202,8 @@ def compile_plan(
             target_snapshot=target_snapshot,
         )
     )
+    if current_snapshot is not None and target_snapshot is not None:
+        all_hazards.extend(full_role_revocation_hazards(current_snapshot, target_snapshot))
 
     before_hash = current_snapshot.canonical_hash() if current_snapshot is not None else None
     after_hash = target_snapshot.canonical_hash() if target_snapshot is not None else None

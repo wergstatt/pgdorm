@@ -266,7 +266,7 @@ def _expand_role_grant(
     default_schema: str,
 ) -> list[GrantSnapshot]:
     if not isinstance(g, Grant):
-        return []  # pragma: no cover  # defensive: Role.grants holds Grant instances
+        return []  # pragma: no cover  # defensive: Registry.role_grants holds Grant instances
     kind = g.kind.lower()
     raw_privs = g.privileges
     privs = _expand_privs(kind, raw_privs)
@@ -299,24 +299,32 @@ def _expand_role_grant(
 
 def _record_role_def(
     r: object,
+    role_grants: Sequence[Grant],
     *,
     role_members: dict[str, set[str]],
-    seen_role_defs: dict[str, object],
+    seen_role_defs: dict[str, tuple[object, tuple[Grant, ...]]],
     grants: list[GrantSnapshot],
     tables: Sequence[type],
     default_schema: str,
 ) -> None:
     rname = _obj_name(r)
-    prev_def = seen_role_defs.get(rname)
-    if prev_def is not None and prev_def != r:
-        raise SchemaLintError(f"Conflicting pg.Role definitions for '{rname}'")
-    seen_role_defs[rname] = r
+    norm_grants = tuple(dict.fromkeys(role_grants))
+    prev = seen_role_defs.get(rname)
+    if prev is not None:
+        prev_def, prev_grants = prev
+        if prev_def != r:
+            raise SchemaLintError(f"Conflicting pg.Role definitions for '{rname}'")
+        if norm_grants and prev_grants and frozenset(prev_grants) != frozenset(norm_grants):
+            raise SchemaLintError(f"Conflicting grants for pg.Role '{rname}'")
+        if not norm_grants:
+            norm_grants = prev_grants
+    seen_role_defs[rname] = (r, norm_grants)
     role_members.setdefault(rname, set())
     if isinstance(r, RoleSnapshot):
         for m in r.members:
             role_members[rname].add(m)
     elif isinstance(r, Role):
-        for rg in r.grants:
+        for rg in norm_grants:
             grants.extend(_expand_role_grant(rname, rg, tables, default_schema))
 
 
@@ -332,19 +340,34 @@ def _collect_table_rbac(
                     role_members.setdefault(rn, set())
 
 
+def _iter_role_entries(
+    raw_roles: Mapping[Role, Sequence[Grant]] | Sequence[object],
+) -> list[tuple[object, tuple[Grant, ...]]]:
+    if isinstance(raw_roles, Mapping):
+        return [(role, tuple(rgrants)) for role, rgrants in raw_roles.items()]
+    out: list[tuple[object, tuple[Grant, ...]]] = []
+    for item in raw_roles:
+        if isinstance(item, tuple) and len(item) == 2 and isinstance(item[0], Role):
+            out.append((item[0], tuple(item[1])))
+        else:
+            out.append((item, ()))
+    return out
+
+
 def extract_roles_and_grants(
-    raw_roles: Sequence[object],
+    raw_roles: Mapping[Role, Sequence[Grant]] | Sequence[object],
     raw_grants: Sequence[object],
     tables: Sequence[type],
     default_schema: str,
 ) -> tuple[tuple[RoleSnapshot, ...], tuple[GrantSnapshot, ...]]:
     """Extract normalized role and grant snapshots from declarative model metadata."""
     role_members: dict[str, set[str]] = {}
-    seen_role_defs: dict[str, object] = {}
+    seen_role_defs: dict[str, tuple[object, tuple[Grant, ...]]] = {}
     grants: list[GrantSnapshot] = []
-    for r in raw_roles:
+    for r, rgrants in _iter_role_entries(raw_roles):
         _record_role_def(
             r,
+            rgrants,
             role_members=role_members,
             seen_role_defs=seen_role_defs,
             grants=grants,
@@ -572,6 +595,7 @@ def _table_cls_to_snapshot(cls: type, default_schema: str) -> TableSnapshot:
         indexes=idxs,
         partition_by=_build_partition(ir),
         unlogged=ir.unlogged,
+        append_only=ir.append_only,
         storage_params=ir.storage_params,
         type_seeds=_extract_type_seeds(cls),
         comment=ir.comment,
@@ -589,7 +613,7 @@ def _extend_from_registry(
     exts: list[object],
 ) -> None:
     tables.extend(t for t in item.tables if isinstance(t, type))
-    roles.extend(item.roles)
+    roles.extend(item.role_grants.items())
     exts.extend(item.extensions)
 
 
@@ -672,7 +696,7 @@ def snapshot_from_tables(
     *tables: RegistryItem | Iterable[RegistryItem],
     schema: str = "public",
     schemas: Sequence[str] | None = None,
-    roles: Sequence[Role | RoleSnapshot | str] = (),
+    roles: Mapping[Role, Sequence[Grant]] | Sequence[Role | RoleSnapshot | str] = (),
     grants: Sequence[Grant | GrantSnapshot] = (),
     extensions: Sequence[Extension | str] = (),
 ) -> SchemaSnapshot:
@@ -684,8 +708,9 @@ def snapshot_from_tables(
 
     table_map = {(f"{ts.schema or schema}.{ts.name}" if multi else ts.name): ts for ts in snaps}
     ext_names = _collect_extensions(reg_exts, extensions, managed)
+    extra_roles: list[object] = list(roles.items()) if isinstance(roles, Mapping) else list(roles)
     role_snaps, grant_snaps = extract_roles_and_grants(
-        [*reg_roles, *roles], [*reg_grants, *grants], managed, schema
+        [*reg_roles, *extra_roles], [*reg_grants, *grants], managed, schema
     )
     return SchemaSnapshot(
         schema=schema,

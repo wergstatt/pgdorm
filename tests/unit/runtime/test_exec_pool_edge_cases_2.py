@@ -165,10 +165,12 @@ async def test_ddl_ops_and_rbac_edge_cases() -> None:
 
     class _FakeRole:
         name = "app_reader"
-        grants = (_FakeGrant("table", "not_in_eligible"), _FakeGrant("other_kind"))
 
+    fake_grants = (_FakeGrant("table", "not_in_eligible"), _FakeGrant("other_kind"))
     out_ddls: list[Any] = []
-    _exec_rbac._plan_role_grants(cast(Any, _FakeRole()), [Dormitory], out_ddls, set())
+    _exec_rbac._plan_role_grants(
+        cast(Any, _FakeRole()), cast(Any, fake_grants), [Dormitory], out_ddls, set()
+    )
     assert out_ddls == []
 
     class _FakePol:

@@ -13,6 +13,7 @@ from pgdorm.testing import TestDB
 from tests.integration.migrations.schema import V2, Account, AuditLog
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
+    APP_ROLE_GRANTS,
     Document,
     DocumentTemporalAccess,
     DocumentUnforced,
@@ -27,12 +28,15 @@ pytestmark = pytest.mark.integration
 async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: TestDB) -> None:
     await pg_db.drop_schema("workspace", cascade=True)
     suffix = uuid4().hex[:8]
-    auditor_role = pgd.Role(
-        f"rbac_auditor_{suffix}",
-        grants=(pgd.Grant.schema("workspace", include_sequences=False),),
-    )
+    auditor_role = pgd.Role(f"rbac_auditor_{suffix}")
+    auditor_grants = (pgd.Grant.schema("workspace", include_sequences=False),)
 
-    reg = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE, auditor_role))
+    reg = pgd.Registry(
+        Workspace,
+        Member,
+        Document,
+        roles={APP_ROLE: APP_ROLE_GRANTS, auditor_role: auditor_grants},
+    )
     plan = await pgdm.plan_migration(pg_db, reg, title="init_rbac_workspace")
     assert not plan.is_empty
     assert not plan.has_breaking
@@ -145,10 +149,13 @@ async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: Te
     assert (await pgdm.check_drift(pg_db, tables=reg)).in_sync
 
     # Declarative grant revocation diff narrows privileges and emits BREAKING Revoke* ops
-    readonly_app = pgd.Role("app_user").grant(
-        pgd.Grant.tables("workspace", privileges=(Privilege.SELECT,))
+    readonly_grants = (pgd.Grant.tables("workspace", privileges=(Privilege.SELECT,)),)
+    narrow_reg = pgd.Registry(
+        Workspace,
+        Member,
+        Document,
+        roles={APP_ROLE: readonly_grants, auditor_role: auditor_grants},
     )
-    narrow_reg = pgd.Registry(Workspace, Member, Document, roles=(readonly_app, auditor_role))
     revoke_plan = await pgdm.plan_migration(pg_db, narrow_reg, title="narrow_app_user")
     assert revoke_plan.has_breaking
     assert any(isinstance(op, pgdm.RevokeTable) for op in revoke_plan.ops)
@@ -159,9 +166,10 @@ async def test_declarative_rbac_and_correlated_rls_full_lifecycle_live(pg_db: Te
     assert (await pgdm.plan_migration(pg_db, narrow_reg)).is_empty
 
     # Removing auditor_role from Registry NEVER emits DropRole (cluster-global safety)
-    no_auditor_reg = pgd.Registry(Workspace, Member, Document, roles=(readonly_app,))
+    no_auditor_reg = pgd.Registry(Workspace, Member, Document, roles={APP_ROLE: readonly_grants})
     rem_plan = await pgdm.plan_migration(pg_db, no_auditor_reg, title="drop_auditor_from_reg")
     assert all(op.op_kind != "drop_role" for op in rem_plan.ops)
+    assert any(h.code == "revoke_all_role_privileges" for h in rem_plan.hazards)
 
 
 async def test_create_role_tolerates_duplicate_object_concurrently_live(pg_db: TestDB) -> None:
@@ -209,8 +217,13 @@ async def test_create_role_tolerates_duplicate_object_concurrently_live(pg_db: T
 
 async def test_migration_app_preserves_roles_end_to_end_live(pg_db: TestDB) -> None:
     await pg_db.drop_schema("workspace", cascade=True)
-    isolated_role = pgd.Role(f"rbac_app_{uuid4().hex[:8]}").grant(pgd.Grant.tables("workspace"))
-    reg = pgd.Registry(Workspace, Member, DocumentUnforced, roles=(isolated_role,))
+    isolated_role = pgd.Role(f"rbac_app_{uuid4().hex[:8]}")
+    reg = pgd.Registry(
+        Workspace,
+        Member,
+        DocumentUnforced,
+        roles={isolated_role: (pgd.Grant.tables("workspace"),)},
+    )
     app = pgdm.MigrationApp(reg)
 
     plan = await app.plan(pg_db, title="app_init")
@@ -393,20 +406,20 @@ async def test_removed_role_versioned_migrations_and_unrelated_column_change_liv
     ro_name = f"rm_ro_{suffix}"
     dba_name = f"rm_dba_{suffix}"
 
-    def _tbl_role(name: str, tbl: type[pgd.Table]) -> pgd.Role:
-        return pgd.Role(
-            name,
-            grants=(
-                pgd.Grant.schema(schema, include_sequences=False),
-                pgd.Grant.table(tbl, privileges=(Privilege.SELECT,)),
-            ),
+    def _tbl_grants(tbl: type[pgd.Table]) -> tuple[pgd.Grant, ...]:
+        return (
+            pgd.Grant.schema(schema, include_sequences=False),
+            pgd.Grant.table(tbl, privileges=(Privilege.SELECT,)),
         )
+
+    rw_role = pgd.Role(rw_name)
+    ro_role = pgd.Role(ro_name)
 
     # Create an unrelated DBA role outside pgdorm management; it must never be touched.
     await pgdm.apply_ddl(pg_db, pgdm.CreateRole(name=dba_name))
 
     reg_before = pgd.Registry(
-        Account, roles=(_tbl_role(rw_name, Account), _tbl_role(ro_name, Account))
+        Account, roles={rw_role: _tbl_grants(Account), ro_role: _tbl_grants(Account)}
     )
     app_before = pgdm.MigrationApp(reg_before, schema=schema, schemas=(schema,))
     plan1 = await app_before.plan(pg_db, title="init_roles")
@@ -427,7 +440,7 @@ async def test_removed_role_versioned_migrations_and_unrelated_column_change_liv
     )
 
     # Remove rw_name AND make an unrelated column change (Account -> V2.Account).
-    reg_after = pgd.Registry(V2.Account, roles=(_tbl_role(ro_name, V2.Account),))
+    reg_after = pgd.Registry(V2.Account, roles={ro_role: _tbl_grants(V2.Account)})
     app_after = pgdm.MigrationApp(
         reg_after, schema=schema, schemas=(schema,), migrations_dir=m1_dir
     )
@@ -479,7 +492,7 @@ async def test_removed_role_versioned_migrations_and_unrelated_column_change_liv
     assert any(g.role == dba_name and g.table == "account" for g in live_roles.grants)
 
     # Follow-up unrelated migration (M3: add AuditLog) renders & upgrades cleanly.
-    reg_v3 = pgd.Registry(V2.Account, AuditLog, roles=(_tbl_role(ro_name, V2.Account),))
+    reg_v3 = pgd.Registry(V2.Account, AuditLog, roles={ro_role: _tbl_grants(V2.Account)})
     app_v3 = pgdm.MigrationApp(reg_v3, schema=schema, schemas=(schema,), migrations_dir=m1_dir)
     plan3 = await app_v3.plan(pg_db, title="add_audit_log")
     assert [op.op_kind for op in plan3.ops] == ["create_table"]
@@ -494,7 +507,7 @@ async def test_removed_role_versioned_migrations_and_unrelated_column_change_liv
     reg_v4 = pgd.Registry(
         V2.Account,
         AuditLog,
-        roles=(_tbl_role(ro_name, V2.Account), _tbl_role(rw_name, V2.Account)),
+        roles={ro_role: _tbl_grants(V2.Account), rw_role: _tbl_grants(V2.Account)},
     )
     app_v4 = pgdm.MigrationApp(reg_v4, schema=schema, schemas=(schema,), migrations_dir=m1_dir)
     plan4 = await app_v4.plan(pg_db, title="readd_rw_role")
@@ -515,36 +528,28 @@ async def test_removed_role_sync_schema_and_removing_last_role_live(pg_db: TestD
     rw_name = f"sync_rw_{suffix}"
     ro_name = f"sync_ro_{suffix}"
 
-    rw = pgd.Role(
-        rw_name,
-        grants=(
-            pgd.Grant.schema(schema, include_sequences=False),
-            pgd.Grant.table(Account, privileges=(Privilege.SELECT,)),
-        ),
-    )
-    ro = pgd.Role(
-        ro_name,
-        grants=(
-            pgd.Grant.schema(schema, include_sequences=False),
-            pgd.Grant.table(Account, privileges=(Privilege.SELECT,)),
-        ),
+    rw = pgd.Role(rw_name)
+    ro = pgd.Role(ro_name)
+    acc_grants = (
+        pgd.Grant.schema(schema, include_sequences=False),
+        pgd.Grant.table(Account, privileges=(Privilege.SELECT,)),
     )
 
     rec1 = await pgdm.sync_schema(
-        pg_db, pgd.Registry(Account, roles=(rw, ro)), schema=schema, title="sync_both"
+        pg_db,
+        pgd.Registry(Account, roles={rw: acc_grants, ro: acc_grants}),
+        schema=schema,
+        title="sync_both",
     )
     assert rec1 is not None
     assert rec1.managed_roles == sorted([rw_name, ro_name])
 
     # Remove rw_name AND add column via V2.Account: drift flags rw_name privileges (not missing).
-    ro_v2 = pgd.Role(
-        ro_name,
-        grants=(
-            pgd.Grant.schema(schema, include_sequences=False),
-            pgd.Grant.table(V2.Account, privileges=(Privilege.SELECT,)),
-        ),
+    v2_grants = (
+        pgd.Grant.schema(schema, include_sequences=False),
+        pgd.Grant.table(V2.Account, privileges=(Privilege.SELECT,)),
     )
-    reg_one = pgd.Registry(V2.Account, roles=(ro_v2,))
+    reg_one = pgd.Registry(V2.Account, roles={ro: v2_grants})
     drift_before = await pgdm.check_drift(pg_db, tables=reg_one, schema=schema)
     assert not drift_before.in_sync
     assert any(rw_name in it.detail and "SELECT" in it.detail for it in drift_before.pending)

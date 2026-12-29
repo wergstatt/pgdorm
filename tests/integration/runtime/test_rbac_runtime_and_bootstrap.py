@@ -12,7 +12,9 @@ from pgdorm.runtime import ExplainOptions, ExplainPlan, RetryPolicy, TxOptions
 from pgdorm.testing import TestDB, sql_coverage
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
+    APP_ROLE_GRANTS,
     AUDITOR_ROLE,
+    AUDITOR_ROLE_GRANTS,
     CURRENT_TENANT,
     CURRENT_USER,
     AnalyticsMetric,
@@ -28,7 +30,14 @@ from tests.test_support.rbac_fixtures import (
 pytestmark = [pytest.mark.integration, pytest.mark.pg(">=18")]
 
 
-def _build_workspace_registry(*, extra_roles: tuple[pgd.Role, ...] = ()) -> pgd.Registry:
+def _build_workspace_registry(
+    *, extra_roles: dict[pgd.Role, tuple[pgd.Grant, ...]] | None = None
+) -> pgd.Registry:
+    roles: dict[pgd.Role, tuple[pgd.Grant, ...]] = {
+        APP_ROLE: APP_ROLE_GRANTS,
+        AUDITOR_ROLE: AUDITOR_ROLE_GRANTS,
+        **(extra_roles or {}),
+    }
     return pgd.Registry(
         Workspace,
         WorkspaceUnforced,
@@ -37,17 +46,18 @@ def _build_workspace_registry(*, extra_roles: tuple[pgd.Role, ...] = ()) -> pgd.
         DocumentUnforced,
         AnalyticsMetric,
         ItemKindType,
-        roles=(APP_ROLE, AUDITOR_ROLE, *extra_roles),
+        roles=roles,
     )
 
 
 async def test_create_all_bootstraps_rbac_rls_and_is_idempotent(pg_db: TestDB) -> None:
-    fresh_role = pgd.Role(f"tenant_viewer_{uuid.uuid4().hex[:8]}").grant(
+    fresh_role = pgd.Role(f"tenant_viewer_{uuid.uuid4().hex[:8]}")
+    fresh_grants = (
         pgd.Grant.table(AnalyticsMetric, privileges=(Privilege.SELECT,)),
         pgd.Grant.schema("analytics", include_sequences=False),
         pgd.Grant.sequences("analytics"),
     )
-    registry = _build_workspace_registry(extra_roles=(fresh_role,))
+    registry = _build_workspace_registry(extra_roles={fresh_role: fresh_grants})
 
     first_ddls = await pg_db.create_all(registry)
     assert f"CREATE ROLE {fresh_role.name} NOLOGIN NOBYPASSRLS" in first_ddls
@@ -544,7 +554,9 @@ async def test_retry_transaction_role_parity_and_explain_in_tx_and_scoped_views(
 
 
 async def test_policy_of_delegation_enforced_by_live_force_rls(pg_db: TestDB) -> None:
-    registry = pgd.Registry(Workspace, Member, Document, DocumentNote, roles=(APP_ROLE,))
+    registry = pgd.Registry(
+        Workspace, Member, Document, DocumentNote, roles={APP_ROLE: APP_ROLE_GRANTS}
+    )
     await pg_db.create_all(registry)
 
     ws_a = await pg_db.insert(Workspace(slug="deleg-alpha"))

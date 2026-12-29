@@ -26,6 +26,14 @@ from pgdorm.query._compile._coverage_types import PreparedProbe as PreparedProbe
 from pgdorm.query._compile._ddl import CompiledDdl as CompiledDdl
 from pgdorm.query._compile._ddl_alter import CollationDdlOptions as CollationDdlOptions
 from pgdorm.query._compile._ddl_alter import FkDdlOptions as FkDdlOptions
+from pgdorm.query._compile._ddl_rbac import APPEND_ONLY_FUNCTION_BODY as APPEND_ONLY_FUNCTION_BODY
+from pgdorm.query._compile._ddl_rbac import APPEND_ONLY_FUNCTION_NAME as APPEND_ONLY_FUNCTION_NAME
+from pgdorm.query._compile._ddl_rbac import (
+    append_only_row_trigger_name as append_only_row_trigger_name,
+)
+from pgdorm.query._compile._ddl_rbac import (
+    append_only_truncate_trigger_name as append_only_truncate_trigger_name,
+)
 from pgdorm.query._compile._ddl_table import format_column_def as format_column_def
 from pgdorm.query._compile._ddl_table_ops import FkAddTarget as FkAddTarget
 from pgdorm.query._compile._helpers import build_keyed_fixpoint_plan as build_keyed_fixpoint_plan

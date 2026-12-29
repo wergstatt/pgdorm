@@ -401,10 +401,10 @@ def check_pyright_surface() -> None:
     folded = pgd.select(Member).fold((0, 10), _min_points)
     assert_type(folded, pgt.Select[Member])
 
-    # Setting.current() & Role.require_settings() + PoolMode.SESSION + error hierarchy
+    # Setting.current() & Role(required_settings=...) + PoolMode.SESSION + error hierarchy
     tenant_setting = pgd.setting("app.tenant_id", int)
     assert_type(tenant_setting.current(), pgd.Expr[int | None])
-    strict_role = pgd.Role("app_user").require_settings(tenant_setting)
+    strict_role = pgd.Role("app_user", required_settings=(tenant_setting,))
     assert_type(strict_role, pgd.Role)
     assert PoolMode.SESSION.value == "session"
     assert issubclass(pgd.errors.OnCommitError, (pgd.errors.PgdormError, ExceptionGroup))

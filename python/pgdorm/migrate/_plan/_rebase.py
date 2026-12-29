@@ -21,8 +21,6 @@ from pgdorm.migrate._plan._versioning import (
 _LIFECYCLE_OP_KINDS: frozenset[str] = frozenset(
     {
         "create_partitions",
-        "create_append_only_trigger",
-        "drop_append_only_trigger",
         "create_collation",
         "drop_collation",
         "analyze_table",

@@ -80,6 +80,11 @@ def format_plan(plan: MigrationPlan, *, as_json: bool = False) -> str:
     lines: list[str] = [f"Migration plan '{plan.slug}' ({len(plan.steps)} step(s)):"]
     for h in plan.hazards:
         lines.append(f"  HAZARD [{h.level.label}] {h.code}: {h.message}")
+    if any(h.code == "revoke_all_role_privileges" for h in plan.hazards):
+        lines.append(
+            "  WARNING: one or more managed roles lose all privileges in this plan "
+            "(verify intentional `{ROLE: ()}` or role removal)."
+        )
     for i, s in enumerate(plan.steps, start=1):
         tx_tag = "tx" if s.transactional else "non-tx"
         lines.append(f"  [{i}] ({tx_tag}, {s.lock_mode.label}) {s.description}")

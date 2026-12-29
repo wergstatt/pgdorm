@@ -143,7 +143,7 @@ def _plan_offline_render(
             *app.tables,
             schema=prim,
             schemas=app.schemas,
-            roles=app.roles,
+            roles=app.role_grants,
             grants=app.grants,
             extensions=app.extensions,
         )
@@ -333,7 +333,7 @@ async def _handle_squash(cmd: SquashCmd, common: CommonOptions, cfg: dict[str, o
             *app.tables,
             schema=sch,
             schemas=app.schemas,
-            roles=app.roles,
+            roles=app.role_grants,
             grants=app.grants,
             extensions=app.extensions,
         )

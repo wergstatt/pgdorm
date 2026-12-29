@@ -21,6 +21,7 @@ from tests.test_support.dorm import Dormitory, Guest, Region, SecurityAlert, Sta
 from tests.test_support.external_fk_fixtures import ExternalOrderTemp
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
+    APP_ROLE_GRANTS,
     CURRENT_TENANT,
     Document,
     Member,
@@ -153,7 +154,7 @@ async def test_copy_in_pool_tx_dual_scoped_temp_and_text_fallback_live(
     assert await dorm_db.exists(Guest.email, "dual-dict@savanna.org") is True
 
     # 6. ScopedPool.copy_in runs under scoped role + empty fast path + rollback on PG error.
-    rls_reg = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    rls_reg = pgd.Registry(Workspace, Member, Document, roles={APP_ROLE: APP_ROLE_GRANTS})
     await pg_db.create_all(rls_reg)
     ws_a = await pg_db.insert(Workspace(slug="copy-ws-a"))
     scoped_a = pg_db.as_role(APP_ROLE, local_settings={CURRENT_TENANT: ws_a.workspace_id})
@@ -242,7 +243,7 @@ async def test_niladic_sql_keywords_and_unnest_dml_live_with_sql_cov(
     assert cs is not None
 
     # Under SET LOCAL ROLE, current_user/current_role switch while session_user stays login role.
-    rls_reg = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    rls_reg = pgd.Registry(Workspace, Member, Document, roles={APP_ROLE: APP_ROLE_GRANTS})
     await pg_db.create_all(rls_reg)
     async with pg_db.transaction(role=APP_ROLE) as tx_role:
         r_cu, r_cr, r_su = await tx_role.one(

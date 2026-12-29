@@ -1,9 +1,7 @@
 """Metaclass finalization & IR spec helpers for `TableMeta` (abstract, concrete, STI)."""
 
-import annotationlib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Generic, Protocol
 
 from pgdorm.enums import GeneratedMode, OnCommit, UniqueNulls
 from pgdorm.model._expr import (
@@ -40,13 +38,14 @@ from pgdorm.model._schema._sti import (
 )
 from pgdorm.model._schema._table_build import (
     build_table_columns,
-    contains_col_origin,
+    extract_own_annotations,
     is_column_annotation,
     resolve_discriminator_info,
     resolve_generated_columns,
     resolve_preserved_constraints,
     validate_ident_byte_len,
     validate_primary_key_rules,
+    validate_protocol_columns,
     validate_resolved_constraints_and_uniques,
 )
 
@@ -56,6 +55,7 @@ _TABLE_KNOWN_KWARGS = frozenset(
         "abstract",
         "temp",
         "unlogged",
+        "append_only",
         "read_only",
         "optimistic_lock",
         "variant",
@@ -91,6 +91,7 @@ class TableMetaOpts:
     abstract: bool = False
     temp: OnCommit | None = None
     unlogged: bool = False
+    append_only: bool = False
     read_only: bool = False
     optimistic_lock: bool = False
     variant: object = None
@@ -111,6 +112,7 @@ class InheritedTableMeta:
     schema: str | None
     rls: bool
     force_rls: bool
+    append_only: bool = False
     concrete_parent: type[object] | None
 
 
@@ -124,6 +126,35 @@ def _reject_unknown_table_kwargs(cls_name: str, raw_kwargs: dict[str, object]) -
         raise SchemaLintError(f"{cls_name}: `enum=` is only valid on pg.TypeTable.")
     if extra:
         raise TypeError(f"{cls_name}: unexpected Table keyword argument(s): {sorted(extra)}")
+
+
+def _validate_append_only_opt(
+    cls_name: str,
+    raw_val: object,
+    *,
+    read_only: bool,
+    temp: OnCommit | None,
+    variant: object,
+) -> bool:
+    if not isinstance(raw_val, bool):
+        raise TypeError(f"{cls_name}: `append_only=` must be a bool, got {raw_val!r}")
+    if not raw_val:
+        return False
+    if read_only:
+        raise SchemaLintError(
+            f"{cls_name}: `append_only=True` cannot be combined with `read_only=True`."
+        )
+    if temp is not None:
+        raise SchemaLintError(
+            f"{cls_name}: `append_only=True` cannot be combined with `temp=OnCommit` "
+            "(temporary tables)."
+        )
+    if variant is not None:
+        raise SchemaLintError(
+            f"{cls_name}: `append_only=True` cannot be declared on an STI variant; "
+            "declare it on the STI root table instead."
+        )
+    return True
 
 
 def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> TableMetaOpts:
@@ -150,6 +181,13 @@ def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> Table
     abstract = bool(raw_kwargs.get("abstract", False))
     read_only = bool(raw_kwargs.get("read_only", False))
     variant = raw_kwargs.get("variant")
+    append_only = _validate_append_only_opt(
+        cls_name,
+        raw_kwargs.get("append_only", False),
+        read_only=read_only,
+        temp=temp,
+        variant=variant,
+    )
     if storage_params and (abstract or read_only or variant is not None):
         raise SchemaLintError(
             f"{cls_name}: `with_=` storage parameters are only valid on concrete managed tables."
@@ -159,6 +197,7 @@ def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> Table
         abstract=abstract,
         temp=temp,
         unlogged=unlogged,
+        append_only=append_only,
         read_only=read_only,
         optimistic_lock=bool(raw_kwargs.get("optimistic_lock", False)),
         variant=variant,
@@ -167,107 +206,6 @@ def parse_table_meta_opts(cls_name: str, raw_kwargs: dict[str, object]) -> Table
         comment=validate_comment(raw_comment),
         storage_params=storage_params,
     )
-
-
-def extract_own_annotations(
-    namespace: Mapping[str, object],
-    fmt: annotationlib.Format = annotationlib.Format.VALUE,
-) -> dict[str, object]:
-    anns = namespace.get("__annotations__")
-    if isinstance(anns, Mapping):
-        return dict(anns)
-    annotate = annotationlib.get_annotate_from_class_namespace(namespace)
-    if annotate is not None:
-        return dict(annotationlib.call_annotate_function(annotate, fmt))
-    return {}
-
-
-def _own_anns_safe(base: type) -> dict[str, object]:
-    try:
-        return extract_own_annotations(base.__dict__, annotationlib.Format.VALUE)
-    except NameError:
-        return extract_own_annotations(base.__dict__, annotationlib.Format.FORWARDREF)
-
-
-def _base_declares_columns(base: type) -> bool:
-    if any(isinstance(v, _FieldSpec) for v in base.__dict__.values()):
-        return True
-    return any(contains_col_origin(ann) for ann in _own_anns_safe(base).values())
-
-
-def _is_user_protocol(base: type) -> bool:
-    return base is not Protocol and base.__dict__.get("_is_protocol") is True
-
-
-def _base_lacks_slots(base: type) -> bool:
-    raw_slots = base.__dict__.get("__slots__")
-    if raw_slots is None:
-        return True
-    slots = (raw_slots,) if isinstance(raw_slots, str) else raw_slots
-    return "__dict__" in slots
-
-
-def _validate_protocol_base(cls_name: str, anc: type) -> None:
-    if any(isinstance(v, _FieldSpec) for v in anc.__dict__.values()):
-        raise SchemaLintError(
-            f"{cls_name}: Protocol base {anc.__name__} declares field specifiers. "
-            f"Write `class {anc.__name__}(pgd.Table, abstract=True):` or keep the Protocol "
-            "annotation-only."
-        )
-    if _base_lacks_slots(anc):
-        raise SchemaLintError(
-            f"{cls_name}: Protocol base {anc.__name__} must define `__slots__ = ()` "
-            "so Table rows do not get a `__dict__`."
-        )
-
-
-def _validate_non_table_ancestor(cls_name: str, anc: type) -> None:
-    if _is_user_protocol(anc):
-        _validate_protocol_base(cls_name, anc)
-        return
-    if _base_declares_columns(anc):
-        raise SchemaLintError(
-            f"{cls_name}: base class {anc.__name__} declares columns but is not a "
-            f"Table. Write `class {anc.__name__}(pgd.Table, abstract=True):`."
-        )
-    if _base_lacks_slots(anc):
-        raise SchemaLintError(
-            f"{cls_name}: non-Table mixin {anc.__name__} must define `__slots__ = ()` "
-            "(or subclass `pgd.Table` with `abstract=True`) so rows do not get "
-            "a `__dict__`."
-        )
-
-
-def validate_base_classes(cls_name: str, bases: tuple[type, ...]) -> None:
-    """Reject non-Table mixins and Protocol bases that leak `__dict__` or misdeclare columns."""
-    seen: set[type] = set()
-    for base in bases:
-        for anc in base.__mro__:
-            if (
-                anc is object
-                or anc in (Generic, Protocol)
-                or anc in seen
-                or try_table_info(anc) is not None
-            ):
-                continue
-            seen.add(anc)
-            _validate_non_table_ancestor(cls_name, anc)
-
-
-def _validate_protocol_columns(cls: type[object], cols: Mapping[str, ColBase]) -> None:
-    for anc in cls.__mro__:
-        if not _is_user_protocol(anc):
-            continue
-        missing = [
-            k
-            for k, ann in _own_anns_safe(anc).items()
-            if is_column_annotation(k, ann) and contains_col_origin(ann) and k not in cols
-        ]
-        if missing:
-            raise SchemaLintError(
-                f"{cls.__name__}: missing column(s) {missing} declared on Protocol base "
-                f"{anc.__name__}."
-            )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -333,6 +271,7 @@ def extract_inherited_meta(bases: tuple[type, ...], *, cls_name: str = "") -> In
     schema: str | None = None
     inh_rls = False
     inh_force = False
+    inh_append_only = False
     concrete_parent: type[object] | None = None
 
     for base in reversed(bases):
@@ -348,6 +287,8 @@ def extract_inherited_meta(bases: tuple[type, ...], *, cls_name: str = "") -> In
         if meta.rls_enabled:
             inh_rls = True
             inh_force = meta.rls_forced
+        if meta.append_only:
+            inh_append_only = True
     return InheritedTableMeta(
         cols=acc.cols,
         order=acc.order,
@@ -356,6 +297,7 @@ def extract_inherited_meta(bases: tuple[type, ...], *, cls_name: str = "") -> In
         schema=schema,
         rls=inh_rls,
         force_rls=inh_force,
+        append_only=inh_append_only,
         concrete_parent=concrete_parent,
     )
 
@@ -453,6 +395,7 @@ def finalize_abstract_table(
             col_origins={**inh.origins, **dict.fromkeys(own_built, cls)},
             rls_enabled=rls_en,
             rls_forced=rls_fc,
+            append_only=opts.append_only or inh.append_only,
         ),
         ("columns", "column_order", "field_specs", "rls_enabled", "rls_forced"),
     )
@@ -509,12 +452,18 @@ def finalize_concrete_table(
         cls, eff_schema, temp=opts.temp, read_only=opts.read_only
     )
     merged_specs = {**inh.specs, **own_specs}
+    eff_append_only = opts.append_only or inh.append_only
+    if eff_append_only:
+        _validate_append_only_opt(
+            cls.__name__, True, read_only=opts.read_only, temp=opts.temp, variant=None
+        )
     set_table_meta(
         cls,
         replace(
             table_info(cls),
             schema=resolved_schema,
             table=tbl_name,
+            append_only=eff_append_only,
             sti_root=None,
             variant=None,
             variants={},
@@ -578,7 +527,7 @@ def finalize_concrete_table(
     validate_primary_key_rules(
         cls, cols, col_order, is_read_only=opts.read_only, is_temp=opts.temp is not None
     )
-    _validate_protocol_columns(cls, cols)
+    validate_protocol_columns(cls, cols)
     filters = resolve_default_filters(cls)
     set_table_meta(cls, replace(table_info(cls), filters=filters), ("filters",))
     bind_default_filter_hook(cls, filters)
@@ -644,6 +593,7 @@ def finalize_sti_variant(
             table_info(cls),
             schema=root_meta.schema,
             table=root_meta.table,
+            append_only=root_meta.append_only,
             sti_root=root,
             variant=opts.variant,
             inheritance=root_meta.inheritance,
@@ -665,7 +615,7 @@ def finalize_sti_variant(
     )
     for cname, c in cols.items():
         setattr(cls, cname, c)
-    _validate_protocol_columns(cls, cols)
+    validate_protocol_columns(cls, cols)
     filters = resolve_default_filters(cls)
     set_table_meta(
         cls,
@@ -769,6 +719,7 @@ def build_table_ir_spec(cls: type[object]) -> TableIrSpec:
         temp_mode=root_meta.temp_mode,
         unlogged=root_meta.unlogged,
         storage_params=root_meta.storage_params,
+        append_only=root_meta.append_only,
         comment=root_meta.comment,
         preserved_constraints=root_meta.preserved_constraints,
         rls_enabled=root_meta.rls_enabled,

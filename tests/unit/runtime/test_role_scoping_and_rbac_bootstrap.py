@@ -12,7 +12,9 @@ from pgdorm.runtime import ExplainOptions, TxOptions
 from tests.test_support.dorm import READ_ONLY_TABLES, StageGuestFeed
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
+    APP_ROLE_GRANTS,
     AUDITOR_ROLE,
+    AUDITOR_ROLE_GRANTS,
     CURRENT_TENANT,
     CURRENT_USER,
     AnalyticsMetric,
@@ -180,23 +182,34 @@ def test_scoped_pool_views_slots_settings_and_escalation_guardrails() -> None:
 def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
     boot = importlib.import_module("pgdorm.runtime._exec._rbac_bootstrap")
 
-    reg_a = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
-    reg_b = pgd.Registry(Workspace, AnalyticsMetric, roles=(APP_ROLE, AUDITOR_ROLE)).freeze()
+    reg_a = pgd.Registry(Workspace, Member, Document, roles={APP_ROLE: APP_ROLE_GRANTS})
+    reg_b = pgd.Registry(
+        Workspace,
+        AnalyticsMetric,
+        roles={APP_ROLE: APP_ROLE_GRANTS, AUDITOR_ROLE: AUDITOR_ROLE_GRANTS},
+    ).freeze()
     extracted = boot.extract_registry_roles((Member, reg_a, reg_b))
-    assert extracted == (APP_ROLE, AUDITOR_ROLE)
+    assert dict(extracted) == {APP_ROLE: APP_ROLE_GRANTS, AUDITOR_ROLE: AUDITOR_ROLE_GRANTS}
 
-    conflicting_role = pgd.Role(APP_ROLE.name).grant(pgd.Grant.schema("analytics"))
-    reg_conflict = pgd.Registry(AnalyticsMetric, roles=(conflicting_role,))
-    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+    reg_conflict = pgd.Registry(AnalyticsMetric, roles={APP_ROLE: (pgd.Grant.schema("analytics"),)})
+    with pytest.raises(pgd.errors.SchemaLintError, match="Conflicting grants"):
         boot.extract_registry_roles((reg_a, reg_conflict))
 
-    assert boot.needs_rbac_bootstrap((Member, AnalyticsMetric), ()) is False
-    assert boot.needs_rbac_bootstrap((Member,), (APP_ROLE,)) is True
-    assert boot.needs_rbac_bootstrap((Workspace,), ()) is True
-    assert boot.needs_rbac_bootstrap((DocumentUnforced,), ()) is True
+    conflicting_settings_role = pgd.Role(APP_ROLE.name, required_settings=(CURRENT_TENANT,))
+    reg_conflict_settings = pgd.Registry(
+        AnalyticsMetric, roles={conflicting_settings_role: APP_ROLE_GRANTS}
+    )
+    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
+        boot.extract_registry_roles((reg_a, reg_conflict_settings))
+
+    assert boot.needs_rbac_bootstrap((Member, AnalyticsMetric), {}) is False
+    assert boot.needs_rbac_bootstrap((Member,), {APP_ROLE: APP_ROLE_GRANTS}) is True
+    assert boot.needs_rbac_bootstrap((Workspace,), {}) is True
+    assert boot.needs_rbac_bootstrap((DocumentUnforced,), {}) is True
 
     # Exercise every GrantKind + boolean option + deduplication + temp/read_only skipping.
-    full_role = pgd.Role("app_full").grant(
+    full_role = pgd.Role("app_full")
+    full_grants = (
         pgd.Grant.schema("workspace", include_sequences=True),
         pgd.Grant.schema("analytics", include_sequences=False),
         pgd.Grant.table(AnalyticsMetric, privileges=(Privilege.SELECT,)),
@@ -234,7 +247,7 @@ def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
             StageGuestFeed,
             read_only_tbl,
         ),
-        (full_role,),
+        {full_role: full_grants},
         current_user="postgres",
     )
 
@@ -301,7 +314,9 @@ def test_rbac_bootstrap_role_extraction_and_ddl_planning() -> None:
     )
 
     # Without current_user, role membership GRANT is omitted.
-    plan_no_user = boot.plan_rbac_bootstrap_ddls((Workspace,), (AUDITOR_ROLE,), current_user=None)
+    plan_no_user = boot.plan_rbac_bootstrap_ddls(
+        (Workspace,), {AUDITOR_ROLE: AUDITOR_ROLE_GRANTS}, current_user=None
+    )
     assert not any("GRANT app_auditor TO" in d.sql for d in plan_no_user.grant_and_rls_ddls)
 
 

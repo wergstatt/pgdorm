@@ -1,8 +1,9 @@
 """RBAC bootstrap planner for create_all (roles, grants, default privileges, RLS, policies)."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from pgdorm._compat import frozendict
 from pgdorm.enums import DefaultPrivilegeObject, Privilege
 from pgdorm.model import FrozenRegistry, Grant, Registry, Role, SchemaLintError, Table, TypeTable
 from pgdorm.query import current_user, select_expr
@@ -21,24 +22,35 @@ class RbacBootstrapPlan:
     policy_ddls: tuple[CompiledDdl, ...]
 
 
-def extract_registry_roles(targets: Sequence[object]) -> tuple[Role, ...]:
-    """Collect and deduplicate Role definitions from Registry/FrozenRegistry targets."""
-    by_name: dict[str, Role] = {}
+def extract_registry_roles(targets: Sequence[object]) -> Mapping[Role, tuple[Grant, ...]]:
+    """Collect and deduplicate Role -> Grant mappings from Registry/FrozenRegistry targets."""
+    by_name: dict[str, tuple[Role, tuple[Grant, ...]]] = {}
     for item in targets:
         if not isinstance(item, (Registry, FrozenRegistry)):
             continue
-        for role in item.roles:
+        for role, grants in item.role_grants.items():
             prev = by_name.get(role.name)
             if prev is None:
-                by_name[role.name] = role
-            elif prev != role:
-                raise SchemaLintError(
-                    f"Conflicting pg.Role definitions for {role.name!r}: {prev!r} vs {role!r}"
-                )
-    return tuple(by_name.values())
+                by_name[role.name] = (role, grants)
+            else:
+                prev_role, prev_grants = prev
+                if prev_role != role:
+                    raise SchemaLintError(
+                        f"Conflicting pg.Role definitions for {role.name!r}: "
+                        f"{prev_role!r} vs {role!r}"
+                    )
+                if frozenset(prev_grants) != frozenset(grants):
+                    raise SchemaLintError(
+                        f"Conflicting grants for pg.Role {role.name!r}: "
+                        f"{prev_grants!r} vs {grants!r}"
+                    )
+    return frozendict(by_name.values())
 
 
-def needs_rbac_bootstrap(tables: Sequence[type[Table | TypeTable]], roles: Sequence[Role]) -> bool:
+def needs_rbac_bootstrap(
+    tables: Sequence[type[Table | TypeTable]],
+    roles: Mapping[Role, Sequence[Grant]] | Sequence[Role],
+) -> bool:
     """Return True if any roles or RLS/policies need to be bootstrapped during create_all."""
     if roles:
         return True
@@ -75,12 +87,13 @@ def _priv_strs(privs: Sequence[Privilege]) -> tuple[str, ...]:
 
 def _plan_role_grants(
     role: Role,
+    grants: Sequence[Grant],
     eligible_tables: Sequence[type[Table | TypeTable]],
     out: list[CompiledDdl],
     seen: set[str],
 ) -> None:
     eligible_pairs = {(t.__pg_meta__.schema, t.__pg_meta__.table) for t in eligible_tables}
-    for grant in role.grants:
+    for grant in grants:
         schema = grant.schema_name or "public"
         privs = _priv_strs(grant.privileges)
         if grant.kind == "schema":
@@ -158,7 +171,7 @@ def _plan_schema_tables_grant(
 
 def plan_rbac_bootstrap_ddls(
     tables: Sequence[type[Table | TypeTable]],
-    roles: Sequence[Role],
+    roles: Mapping[Role, Sequence[Grant]] | Sequence[Role],
     *,
     current_user: str | None = None,
 ) -> RbacBootstrapPlan:
@@ -166,13 +179,16 @@ def plan_rbac_bootstrap_ddls(
     eligible = [
         t for t in tables if t.__pg_meta__.temp_mode is None and not t.__pg_meta__.read_only
     ]
-    role_ddls = tuple(CompiledDdl.create_role(r.name) for r in roles)
+    role_items: tuple[tuple[Role, Sequence[Grant]], ...] = (
+        tuple(roles.items()) if isinstance(roles, Mapping) else tuple((r, ()) for r in roles)
+    )
+    role_ddls = tuple(CompiledDdl.create_role(r.name) for r, _ in role_items)
     grant_and_rls: list[CompiledDdl] = []
     seen: set[str] = set()
-    for role in roles:
+    for role, grants in role_items:
         if current_user is not None and role.name != current_user:
             _append_unique(grant_and_rls, seen, CompiledDdl.grant_role(role.name, current_user))
-        _plan_role_grants(role, eligible, grant_and_rls, seen)
+        _plan_role_grants(role, grants, eligible, grant_and_rls, seen)
 
     policy_ddls: list[CompiledDdl] = []
     for tbl in eligible:
@@ -231,7 +247,7 @@ async def ensure_roles_exist(engine: PoolEngine, role_ddls: Sequence[CompiledDdl
     return created
 
 
-def validate_policy_roles(tables: Sequence[type[Table | TypeTable]], roles: Sequence[Role]) -> None:
+def validate_policy_roles(tables: Sequence[type[Table | TypeTable]], roles: Iterable[Role]) -> None:
     """Reject policies targeting named roles not declared in the create_all Registry."""
     declared = {r.name for r in roles}
     for tbl in tables:
@@ -240,7 +256,7 @@ def validate_policy_roles(tables: Sequence[type[Table | TypeTable]], roles: Sequ
                 if rname.upper() != "PUBLIC" and rname not in declared:
                     raise SchemaLintError(
                         f"Policy '{pol.name}' on {tbl.__name__} targets undeclared role '{rname}'; "
-                        "pass a pg.Registry(..., roles=(...)) declaring it."
+                        "pass a pg.Registry(..., roles={...}) declaring it."
                     )
 
 

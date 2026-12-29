@@ -45,15 +45,13 @@ async def test_newly_declared_role_revokes_preexisting_extra_privileges_and_keep
     role_name = f"reporting_{uuid4().hex[:8]}"
 
     # Step 0: verify plan on a completely empty database (no tables or ledger yet).
-    declared_role = pgd.Role(
-        role_name,
-        grants=(
-            pgd.Grant.schema("core", privileges=(Privilege.USAGE,)),
-            pgd.Grant.table(Region, privileges=(Privilege.SELECT,)),
-            pgd.Grant.sequences("core", privileges=(Privilege.SELECT,)),
-        ),
+    declared_role = pgd.Role(role_name)
+    declared_grants = (
+        pgd.Grant.schema("core", privileges=(Privilege.USAGE,)),
+        pgd.Grant.table(Region, privileges=(Privilege.SELECT,)),
+        pgd.Grant.sequences("core", privileges=(Privilege.SELECT,)),
     )
-    reg_with_role = pgd.Registry(Region, roles=(declared_role,))
+    reg_with_role = pgd.Registry(Region, roles={declared_role: declared_grants})
     empty_plan = await pgdm.plan_migration(pg_db, reg_with_role, schema="core")
     assert [op.op_kind for op in empty_plan.ops] == [
         "create_role",
@@ -155,11 +153,13 @@ async def test_newly_declared_role_revokes_preexisting_extra_privileges_and_keep
         pgdm.GrantSchema(schema="core", role=exact_role_name, privileges=(Privilege.USAGE,)),
         schema="core",
     )
-    exact_role = pgd.Role(
-        exact_role_name,
-        grants=(pgd.Grant.schema("core", privileges=(Privilege.USAGE,), include_sequences=False),),
+    exact_role = pgd.Role(exact_role_name)
+    exact_grants = (
+        pgd.Grant.schema("core", privileges=(Privilege.USAGE,), include_sequences=False),
     )
-    reg_two_roles = pgd.Registry(Region, roles=(declared_role, exact_role))
+    reg_two_roles = pgd.Registry(
+        Region, roles={declared_role: declared_grants, exact_role: exact_grants}
+    )
     exact_plan = await pgdm.plan_migration(pg_db, reg_two_roles, schema="core")
     assert [op.op_kind for op in exact_plan.ops] == ["create_role", "grant_schema"]
 
@@ -176,14 +176,16 @@ async def test_login_role_membership_granted_in_migration_survives_next_plan_and
     # Pre-existing login managed outside pgdorm models.
     await pgdm.apply_ddl(pg_db, pgdm.CreateRole(name=login_name))
 
-    role_decl = pgd.Role(
-        app_ro,
-        grants=(
-            pgd.Grant.schema("core", privileges=(Privilege.USAGE,)),
-            pgd.Grant.table(Region, privileges=(Privilege.SELECT,)),
-        ),
+    role_decl = pgd.Role(app_ro)
+    reg = pgd.Registry(
+        Region,
+        roles={
+            role_decl: (
+                pgd.Grant.schema("core", privileges=(Privilege.USAGE,)),
+                pgd.Grant.table(Region, privileges=(Privilege.SELECT,)),
+            ),
+        },
     )
-    reg = pgd.Registry(Region, roles=(role_decl,))
     init_plan = await pgdm.plan_migration(pg_db, reg, schema="core")
 
     mig = pgdm.Migration(

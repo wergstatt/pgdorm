@@ -39,6 +39,7 @@ from pgdorm.model._rules._rbac import PolicyOf as PolicyOf
 from pgdorm.model._rules._rbac import ResolvedPolicy as ResolvedPolicy
 from pgdorm.model._rules._rbac import Role as Role
 from pgdorm.model._rules._rbac import policy_of as policy_of
+from pgdorm.model._rules._rbac import validate_role_grants as validate_role_grants
 from pgdorm.model._rules._resolve import (
     collect_inherited_constraints as collect_inherited_constraints,
 )

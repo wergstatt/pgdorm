@@ -11,7 +11,9 @@ from pgdorm.migrate.enums import GrantTargetKind, PolicyCmd
 from tests.test_support.dorm import DoorEvent, Dormitory, Guest, Region
 from tests.test_support.rbac_fixtures import (
     APP_ROLE,
+    APP_ROLE_GRANTS,
     AUDITOR_ROLE,
+    AUDITOR_ROLE_GRANTS,
     Document,
     ItemKindType,
     Member,
@@ -346,16 +348,21 @@ def test_rbac_topological_ordering() -> None:
 
 
 def test_snapshot_from_tables_roles_grants_rls_and_serde() -> None:
-    all_role = pgd.Role(
-        "app_all",
-        grants=(
-            pgd.Grant.schema("workspace", privileges=(Privilege.USAGE, Privilege.CREATE)),
-            pgd.Grant.table(Workspace, privileges=(Privilege.ALL,)),
-            pgd.Grant.sequences("workspace", privileges=(Privilege.ALL,)),
-        ),
+    all_role = pgd.Role("app_all")
+    all_grants = (
+        pgd.Grant.schema("workspace", privileges=(Privilege.USAGE, Privilege.CREATE)),
+        pgd.Grant.table(Workspace, privileges=(Privilege.ALL,)),
+        pgd.Grant.sequences("workspace", privileges=(Privilege.ALL,)),
     )
-    reg = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE, AUDITOR_ROLE))
-    snap = pgdm.snapshot_from_tables(reg, schema="workspace", roles=(all_role, APP_ROLE))
+    reg = pgd.Registry(
+        Workspace,
+        Member,
+        Document,
+        roles={APP_ROLE: APP_ROLE_GRANTS, AUDITOR_ROLE: AUDITOR_ROLE_GRANTS},
+    )
+    snap = pgdm.snapshot_from_tables(
+        reg, schema="workspace", roles={all_role: all_grants, APP_ROLE: APP_ROLE_GRANTS}
+    )
     assert [r.name for r in snap.roles] == ["app_all", "app_auditor", "app_user"]
     assert snap.tables["workspace"].rls_enabled is True
     assert snap.tables["workspace"].rls_forced is True
@@ -413,50 +420,56 @@ def test_snapshot_from_tables_roles_grants_rls_and_serde() -> None:
     assert legacy_snap.canonical_hash() != snap.canonical_hash()
 
     # Non-identity schema skips auto include_sequences on Grant.tables and Grant.schema
-    no_seq_role = pgd.Role(
-        "type_reader",
-        grants=(
-            pgd.Grant.schema("workspace", include_sequences=True),
-            pgd.Grant.tables(
-                "workspace",
-                privileges=(Privilege.SELECT,),
-                include_schema=False,
-                include_sequences=False,
-                default_privileges=False,
-            ),
+    no_seq_role = pgd.Role("type_reader")
+    no_seq_grants = (
+        pgd.Grant.schema("workspace", include_sequences=True),
+        pgd.Grant.tables(
+            "workspace",
+            privileges=(Privilege.SELECT,),
+            include_schema=False,
+            include_sequences=False,
+            default_privileges=False,
         ),
     )
-    tt_snap = pgdm.snapshot_from_tables(ItemKindType, schema="workspace", roles=(no_seq_role,))
+    tt_snap = pgdm.snapshot_from_tables(
+        ItemKindType, schema="workspace", roles={no_seq_role: no_seq_grants}
+    )
     assert not any(g.target_kind == "sequences" for g in tt_snap.grants)
 
     # Grant.tables with default_privileges=True and include_sequences=False skips default_sequences
-    def_only_role = pgd.Role(
-        "def_only",
-        grants=(
-            pgd.Grant.tables(
-                "workspace",
-                privileges=(Privilege.SELECT,),
-                include_schema=True,
-                include_sequences=False,
-                default_privileges=True,
-            ),
+    def_only_role = pgd.Role("def_only")
+    def_only_grants = (
+        pgd.Grant.tables(
+            "workspace",
+            privileges=(Privilege.SELECT,),
+            include_schema=True,
+            include_sequences=False,
+            default_privileges=True,
         ),
     )
-    def_snap = pgdm.snapshot_from_tables(Workspace, schema="workspace", roles=(def_only_role,))
+    def_snap = pgdm.snapshot_from_tables(
+        Workspace, schema="workspace", roles={def_only_role: def_only_grants}
+    )
     kinds = {g.target_kind for g in def_snap.grants}
     assert "default_tables" in kinds
     assert "default_sequences" not in kinds
     assert "sequences" not in kinds
 
     # Conflicting role definitions raise SchemaLintError
-    conflicting = pgd.Role("app_user", grants=(pgd.Grant.schema("workspace"),))
-    with pytest.raises(pgd.errors.SchemaLintError, match=r"Conflicting pg\.Role definitions"):
-        pgdm.snapshot_from_tables(reg, schema="workspace", roles=(conflicting,))
+    with pytest.raises(pgd.errors.SchemaLintError, match="Conflicting grants"):
+        pgdm.snapshot_from_tables(
+            reg, schema="workspace", roles={APP_ROLE: (pgd.Grant.schema("workspace"),)}
+        )
 
 
 def test_diff_snapshots_rbac_rls_and_drift() -> None:
     empty = pgdm.SchemaSnapshot(schema="workspace", schemas=(), tables={})
-    reg = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE, AUDITOR_ROLE))
+    reg = pgd.Registry(
+        Workspace,
+        Member,
+        Document,
+        roles={APP_ROLE: APP_ROLE_GRANTS, AUDITOR_ROLE: AUDITOR_ROLE_GRANTS},
+    )
     desired = pgdm.snapshot_from_tables(reg, schema="workspace")
 
     # Initial diff creates roles, schema, tables, grants, RLS, and policies in order
@@ -686,14 +699,57 @@ def test_diff_snapshots_rbac_rls_and_drift() -> None:
 
 
 def test_migration_app_preserves_registry_roles() -> None:
-    reg = pgd.Registry(Workspace, Member, Document, roles=(APP_ROLE,))
+    reg = pgd.Registry(Workspace, Member, Document, roles={APP_ROLE: APP_ROLE_GRANTS})
     app = pgdm.MigrationApp(reg)
     assert app.roles == (APP_ROLE,)
+    assert dict(app.role_grants) == {APP_ROLE: APP_ROLE_GRANTS}
     assert app.schemas == ("workspace",)
     source = app._schema_source()
     assert isinstance(source, pgd.Registry)
     assert source.roles == (APP_ROLE,)
+    assert dict(source.role_grants) == {APP_ROLE: APP_ROLE_GRANTS}
 
     plain_app = pgdm.MigrationApp(tables=(Region, Dormitory, Guest), schemas=("core", "desk"))
     assert plain_app.roles == ()
     assert plain_app._schema_source() == (Region, Dormitory, Guest)
+
+
+def test_full_role_privilege_revocation_emits_plan_hazard_and_cli_warning() -> None:
+    import importlib
+
+    cli_fmt = importlib.import_module("pgdorm.migrate._cli._format")
+
+    reg_with = pgd.Registry(Workspace, Member, Document, roles={APP_ROLE: APP_ROLE_GRANTS})
+    reg_grantless = pgd.Registry(Workspace, Member, Document, roles={APP_ROLE: ()})
+    cur = pgdm.snapshot_from_tables(reg_with, schema="workspace")
+    des = pgdm.snapshot_from_tables(reg_grantless, schema="workspace")
+    ops = pgdm.diff_snapshots(cur, des)
+    plan = pgdm.compile_plan(
+        ops,
+        schema="workspace",
+        title="revoke_all_app_user",
+        current_snapshot=cur,
+        target_snapshot=des,
+    )
+    assert any(
+        h.code == "revoke_all_role_privileges"
+        and h.level is pgdm.HazardLevel.BREAKING
+        and "app_user" in h.message
+        for h in plan.hazards
+    )
+    formatted = cli_fmt.format_plan(plan)
+    assert "revoke_all_role_privileges" in formatted
+    assert "WARNING:" in formatted
+
+    # Offline MigrationApp plan also surfaces the full-revocation hazard without setting hashes.
+    init_ops = pgdm.diff_snapshots(
+        pgdm.SchemaSnapshot(schema="workspace", schemas=(), tables={}), cur
+    )
+    app_grantless = pgdm.MigrationApp(
+        reg_grantless,
+        migrations=(pgdm.Migration(version="20260701_aaaaaa", title="init", ops=init_ops),),
+    )
+    offline_plan = app_grantless.plan_offline(title="make_grantless")
+    assert any(h.code == "revoke_all_role_privileges" for h in offline_plan.hazards)
+    assert offline_plan.before_snapshot_hash is None
+    assert offline_plan.after_snapshot_hash is None

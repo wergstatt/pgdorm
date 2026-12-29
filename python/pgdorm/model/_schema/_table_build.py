@@ -1,10 +1,11 @@
 """Table metaclass build pipeline: column attachment, PK/generated/filter lints, and IR builder."""
 
+import annotationlib
 import difflib
 import inspect
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from enum import IntEnum
-from typing import Annotated, ClassVar, get_args, get_origin
+from typing import Annotated, ClassVar, Generic, Protocol, get_args, get_origin
 
 from pgdorm.enums import DeferMode, GeneratedMode, OnDelete
 from pgdorm.model._expr import (
@@ -61,7 +62,7 @@ _PGDORM_TABLE_HOOKS: tuple[str, ...] = (
 )
 
 _RAW_ALLOWED_DUNDERS = (
-    "__pg_append_only__ __abc_impl__ __abstractmethods__ __annotate__ __annotate_func__ "
+    "__abc_impl__ __abstractmethods__ __annotate__ __annotate_func__ "
     "__annotations__ __class_getitem__ __classcell__ __classdictcell__ "
     "__conditional_annotations__ __doc__ __firstlineno__ __get_pydantic_core_schema__ "
     "__get_pydantic_json_schema__ __init_subclass__ __match_args__ __module__ "
@@ -632,3 +633,105 @@ def capture_source_location(cls: type[object]) -> tuple[str, int] | None:
         return None
     else:
         return (src_file, lineno) if src_file else None
+
+
+def extract_own_annotations(
+    namespace: Mapping[str, object],
+    fmt: annotationlib.Format = annotationlib.Format.VALUE,
+) -> dict[str, object]:
+    anns = namespace.get("__annotations__")
+    if isinstance(anns, Mapping):
+        return dict(anns)
+    annotate = annotationlib.get_annotate_from_class_namespace(namespace)
+    if annotate is not None:
+        return dict(annotationlib.call_annotate_function(annotate, fmt))
+    return {}
+
+
+def _own_anns_safe(base: type) -> dict[str, object]:
+    try:
+        return extract_own_annotations(base.__dict__, annotationlib.Format.VALUE)
+    except NameError:
+        return extract_own_annotations(base.__dict__, annotationlib.Format.FORWARDREF)
+
+
+def _base_declares_columns(base: type) -> bool:
+    if any(isinstance(v, _FieldSpec) for v in base.__dict__.values()):
+        return True
+    return any(contains_col_origin(ann) for ann in _own_anns_safe(base).values())
+
+
+def _is_user_protocol(base: type) -> bool:
+    return base is not Protocol and base.__dict__.get("_is_protocol") is True
+
+
+def _base_lacks_slots(base: type) -> bool:
+    raw_slots = base.__dict__.get("__slots__")
+    if raw_slots is None:
+        return True
+    slots = (raw_slots,) if isinstance(raw_slots, str) else raw_slots
+    return "__dict__" in slots
+
+
+def _validate_protocol_base(cls_name: str, anc: type) -> None:
+    if any(isinstance(v, _FieldSpec) for v in anc.__dict__.values()):
+        raise SchemaLintError(
+            f"{cls_name}: Protocol base {anc.__name__} declares field specifiers. "
+            f"Write `class {anc.__name__}(pgd.Table, abstract=True):` or keep the Protocol "
+            "annotation-only."
+        )
+    if _base_lacks_slots(anc):
+        raise SchemaLintError(
+            f"{cls_name}: Protocol base {anc.__name__} must define `__slots__ = ()` "
+            "so Table rows do not get a `__dict__`."
+        )
+
+
+def _validate_non_table_ancestor(cls_name: str, anc: type) -> None:
+    if _is_user_protocol(anc):
+        _validate_protocol_base(cls_name, anc)
+        return
+    if _base_declares_columns(anc):
+        raise SchemaLintError(
+            f"{cls_name}: base class {anc.__name__} declares columns but is not a "
+            f"Table. Write `class {anc.__name__}(pgd.Table, abstract=True):`."
+        )
+    if _base_lacks_slots(anc):
+        raise SchemaLintError(
+            f"{cls_name}: non-Table mixin {anc.__name__} must define `__slots__ = ()` "
+            "(or subclass `pgd.Table` with `abstract=True`) so rows do not get "
+            "a `__dict__`."
+        )
+
+
+def validate_base_classes(cls_name: str, bases: tuple[type, ...]) -> None:
+    """Reject non-Table mixins and Protocol bases that leak `__dict__` or misdeclare columns."""
+    seen: set[type] = set()
+    for base in bases:
+        for anc in base.__mro__:
+            if (
+                anc is object
+                or anc in (Generic, Protocol)
+                or anc in seen
+                or try_table_info(anc) is not None
+            ):
+                continue
+            seen.add(anc)
+            _validate_non_table_ancestor(cls_name, anc)
+
+
+def validate_protocol_columns(cls: type[object], cols: Mapping[str, ColBase]) -> None:
+    """Ensure every concrete Table implementing a Protocol declares all Protocol columns."""
+    for anc in cls.__mro__:
+        if not _is_user_protocol(anc):
+            continue
+        missing = [
+            k
+            for k, ann in _own_anns_safe(anc).items()
+            if is_column_annotation(k, ann) and contains_col_origin(ann) and k not in cols
+        ]
+        if missing:
+            raise SchemaLintError(
+                f"{cls.__name__}: missing column(s) {missing} declared on Protocol base "
+                f"{anc.__name__}."
+            )

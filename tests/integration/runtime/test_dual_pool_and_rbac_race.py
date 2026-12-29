@@ -324,12 +324,17 @@ async def test_concurrent_create_all_tolerates_cluster_role_creation_race(
     schemas = [tbl.__pg_schema__ or "public" for tbl in race_tables]
     registries: list[pgd.Registry] = []
     for tbl, sch in zip(race_tables, schemas, strict=True):
-        r_a = pgd.Role(role_a.name).grant(pgd.Grant.tables(sch))
-        r_b = pgd.Role(role_b.name).grant(pgd.Grant.tables(sch))
-        registries.append(pgd.Registry(tbl, roles=(r_a, r_b)))
+        r_a = pgd.Role(role_a.name)
+        r_b = pgd.Role(role_b.name)
+        registries.append(
+            pgd.Registry(
+                tbl,
+                roles={r_a: (pgd.Grant.tables(sch),), r_b: (pgd.Grant.tables(sch),)},
+            )
+        )
 
-    rls_role = pgd.Role(f"race_rls_role_{suffix}").grant(pgd.Grant.tables("workspace"))
-    rls_reg = pgd.Registry(Workspace, roles=(rls_role,))
+    rls_role = pgd.Role(f"race_rls_role_{suffix}")
+    rls_reg = pgd.Registry(Workspace, roles={rls_role: (pgd.Grant.tables("workspace"),)})
     await pg_db.create_schema("workspace")
 
     pools = [await pgd.Pool.connect(pg_db.dsn, max_size=2) for _ in registries]

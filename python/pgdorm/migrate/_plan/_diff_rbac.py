@@ -2,6 +2,7 @@
 
 from pgdorm.migrate._catalog import (
     GrantSnapshot,
+    MigrationHazard,
     PolicySnapshot,
     SchemaSnapshot,
     TableSnapshot,
@@ -39,6 +40,7 @@ from pgdorm.migrate.enums import (
     ConstraintKind,
     DefaultPrivilegeObject,
     GrantTargetKind,
+    HazardLevel,
     PolicyCmd,
     Privilege,
 )
@@ -272,3 +274,27 @@ def _diff_roles_and_grants(
             )
     ops.extend(unmanage_ops)
     return ops
+
+
+def full_role_revocation_hazards(
+    cur: SchemaSnapshot,
+    des: SchemaSnapshot,
+) -> tuple[MigrationHazard, ...]:
+    """Return BREAKING hazards for any managed role that loses all of its privileges."""
+    cur_g = _merge_grants(cur.grants)
+    des_g = _merge_grants(des.grants)
+    cur_roles = {r.name for r in cur.roles}
+    cur_priv_roles = {role for (role, *_), privs in cur_g.items() if privs}
+    des_priv_roles = {role for (role, *_), privs in des_g.items() if privs}
+    wiped = sorted((cur_roles & cur_priv_roles) - des_priv_roles)
+    return tuple(
+        MigrationHazard(
+            level=HazardLevel.BREAKING,
+            code="revoke_all_role_privileges",
+            message=(
+                f"Managed role '{role}' loses all privileges in this plan "
+                "(all schema/table/sequence grants revoked)"
+            ),
+        )
+        for role in wiped
+    )
