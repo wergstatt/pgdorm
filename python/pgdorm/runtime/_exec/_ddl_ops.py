@@ -135,7 +135,7 @@ _CONCURRENT_DDL_CATALOG_CONSTRAINTS = frozenset(
 
 def _is_concurrent_ddl_race(exc: PgWireError) -> bool:
     code = exc.fields.sqlstate
-    if code == "42P07":
+    if code in ("42P07", "42710"):
         return True
     if code == "23505" and exc.fields.constraint_name in _CONCURRENT_DDL_CATALOG_CONSTRAINTS:
         return True
@@ -153,7 +153,7 @@ async def _exec_tx_batch(engine: PoolEngine, wires: Sequence[WireStmt]) -> None:
             await conn.execute_batch(batch, on_flush=engine.record_flush)
         except PgWireError as exc:
             await rollback_if_in_tx(conn)
-            if attempt < 4 and _is_concurrent_ddl_race(exc):
+            if attempt < 6 and _is_concurrent_ddl_race(exc):
                 attempt += 1
                 continue
             reraise_wire_error(exc)

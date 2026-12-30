@@ -58,13 +58,30 @@ async def test_ddl_ops_and_rbac_edge_cases() -> None:
         if tries == 1:
             raise wire_err("42P07", "already exists")
         if tries == 2:
+            raise wire_err("42710", 'type "workspace" already exists')
+        if tries == 3:
             raise wire_err("23505", "dup", constraint="pg_type_typname_nsp_index")
         raise RuntimeError("hard crash")
 
     eng_race = FakeEngine(lambda: FakeConn(_race_handler, tx_status=b"E"))
     with pytest.raises(RuntimeError, match="hard crash"):
         await _exec_ddl._exec_tx_batch(eng_race, [_prim.WireStmt(sql="CREATE TABLE x ()")])
-    assert tries == 3
+    assert tries == 4
+
+    dup_obj_tries = 0
+
+    def _dup_obj_recover(stmts: list[object]) -> list[object]:
+        nonlocal dup_obj_tries
+        if [getattr(s, "sql", "") for s in stmts] == ["ROLLBACK"]:
+            return [empty_res()]
+        dup_obj_tries += 1
+        if dup_obj_tries == 1:
+            raise wire_err("42710", 'type "workspace" already exists')
+        return [empty_res()]
+
+    eng_dup_obj = FakeEngine(lambda: FakeConn(_dup_obj_recover, tx_status=b"E"))
+    await _exec_ddl._exec_tx_batch(eng_dup_obj, [_prim.WireStmt(sql="CREATE TABLE workspace ()")])
+    assert dup_obj_tries == 2
 
     class _NoSchemaTbl:
         __pg_table__ = "bare_tbl"
