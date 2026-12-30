@@ -4,7 +4,9 @@ import asyncio
 import contextlib
 import socket
 import threading
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlparse, urlunparse
 
 _SSL_OR_GSS_CODES = frozenset({80877103, 80877104})
@@ -331,3 +333,68 @@ class PgWireProxy:
                 with self._lock:
                     state.expect_request = True
             del buf[:frame_len]
+
+
+_SHARED_PROXY: dict[str, tuple[PgWireProxy, str]] = {}
+
+
+@contextlib.asynccontextmanager
+async def shared_wire_proxy(dsn: str) -> AsyncGenerator[tuple[PgWireProxy, str]]:
+    """Keep one `PgWireProxy` open for the lifetime of a worker process."""
+    parsed = urlparse(dsn)
+    proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
+    port = await proxy.start()
+    proxy_dsn = rewrite_dsn_for_proxy(dsn, port)
+    _SHARED_PROXY[dsn] = (proxy, proxy_dsn)
+    try:
+        yield proxy, proxy_dsn
+    finally:
+        _SHARED_PROXY.pop(dsn, None)
+        await proxy.close()
+
+
+@contextlib.asynccontextmanager
+async def open_wire_proxy(dsn: str) -> AsyncGenerator[tuple[PgWireProxy, str]]:
+    """Reuse the worker-scoped shared `PgWireProxy`, or start a temporary one if none is active."""
+    shared = _SHARED_PROXY.get(dsn)
+    if shared is not None:
+        yield shared
+        return
+    parsed = urlparse(dsn)
+    proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
+    proxy_dsn = rewrite_dsn_for_proxy(dsn, await proxy.start())
+    try:
+        yield proxy, proxy_dsn
+    finally:
+        await proxy.close()
+
+
+async def run_wire_audit(
+    adapter: Any,
+    dsn: str,
+    schema: str,
+    setup_fn: Callable[[Any], Any] | None,
+    run_fn: Callable[[Any], Any],
+    *,
+    capture_sql: bool = False,
+    warmup: int = 2,
+) -> WireStats:
+    """Route `adapter` through the shared wire proxy (or a temporary one) and measure 1 pass."""
+    async with open_wire_proxy(dsn) as (proxy, proxy_dsn):
+        await adapter.close()
+        try:
+            await adapter.connect(proxy_dsn, schema)
+            for _ in range(warmup):
+                if setup_fn is not None:
+                    await setup_fn(adapter)
+                await run_fn(adapter)
+            if setup_fn is not None:
+                await setup_fn(adapter)
+            await asyncio.sleep(0.002)
+            proxy.reset(capture_sql=capture_sql)
+            await run_fn(adapter)
+            await asyncio.sleep(0.002)
+            return proxy.snapshot()
+        finally:
+            await adapter.close()
+            await adapter.connect(dsn, schema)

@@ -35,19 +35,25 @@ async def _run_contended_pass(
     cfg: LoadConfig,
     *,
     everyday: bool = False,
+    shared_proxy: tuple[SubprocessPgWireProxy, str, float] | None = None,
 ) -> dict[str, Any]:
-    parsed = urlparse(dsn)
-    proxy = SubprocessPgWireProxy(
-        parsed.hostname or "127.0.0.1",
-        parsed.port or 5432,
-        one_way_delay_ms=cfg.rtt_delay_ms / 2.0,
-    )
-    proxy_port = await proxy.start()
-    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
+    if shared_proxy is not None:
+        proxy, proxy_dsn, ping_ms = shared_proxy
+        owns_proxy = False
+    else:
+        parsed = urlparse(dsn)
+        proxy = SubprocessPgWireProxy(
+            parsed.hostname or "127.0.0.1",
+            parsed.port or 5432,
+            one_way_delay_ms=cfg.rtt_delay_ms / 2.0,
+        )
+        proxy_port = await proxy.start()
+        proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
+        ping_ms = await asyncio.to_thread(measure_ping_ms, proxy_dsn)
+        owns_proxy = True
     await adapter.close()
     try:
         await adapter.connect(proxy_dsn, schema, max_size=cfg.pool_size)
-        ping_ms = await asyncio.to_thread(measure_ping_ms, proxy_dsn)
         stock_id_holder = [await adapter.seed_room_stock(_STOCK_INITIAL_FREE, _STOCK_PRICE)]
 
         async def _reset_stock_before_window() -> None:
@@ -99,7 +105,8 @@ async def _run_contended_pass(
         return out
     finally:
         await adapter.close()
-        await proxy.close()
+        if owns_proxy:
+            await proxy.close()
         await adapter.connect(dsn, schema)
 
 
@@ -121,30 +128,18 @@ async def run_contended_booking(
             rtt_delay_ms=0.0,
         ),
     )
-    load_1ms = await _run_contended_pass(
-        adapter,
-        dsn,
-        schema,
-        LoadConfig(
-            clients=cfg.contended_clients,
-            pool_size=cfg.contended_pool,
-            duration_s=cfg.load_duration_s,
-            warmup_s=cfg.load_warmup_s,
-            rtt_delay_ms=1.0,
-        ),
+    parsed = urlparse(dsn)
+    proxy_1ms = SubprocessPgWireProxy(
+        parsed.hostname or "127.0.0.1",
+        parsed.port or 5432,
+        one_way_delay_ms=0.5,
     )
-    result: dict[str, Any] = {
-        "kind": "load",
-        "wire": {"rtts": round(load_0ms["rtts_per_op"])},
-        "load": {
-            "delay_0ms": load_0ms,
-            "delay_1ms": load_1ms,
-        },
-    }
-
-    # Optional everyday variant at 1 ms real delay for SQLAlchemy 2 & Django ORM.
+    port_1ms = await proxy_1ms.start()
+    dsn_1ms = rewrite_dsn_for_proxy(dsn, port_1ms)
+    ping_1ms = await asyncio.to_thread(measure_ping_ms, dsn_1ms)
+    shared_1ms = (proxy_1ms, dsn_1ms, ping_1ms)
     try:
-        ev_1ms = await _run_contended_pass(
+        load_1ms = await _run_contended_pass(
             adapter,
             dsn,
             schema,
@@ -155,10 +150,37 @@ async def run_contended_booking(
                 warmup_s=cfg.load_warmup_s,
                 rtt_delay_ms=1.0,
             ),
-            everyday=True,
+            shared_proxy=shared_1ms,
         )
-    except NotImplementedError:
-        return result
+        result: dict[str, Any] = {
+            "kind": "load",
+            "wire": {"rtts": round(load_0ms["rtts_per_op"])},
+            "load": {
+                "delay_0ms": load_0ms,
+                "delay_1ms": load_1ms,
+            },
+        }
+
+        # Optional everyday variant at 1 ms real delay for SQLAlchemy 2 & Django ORM.
+        try:
+            ev_1ms = await _run_contended_pass(
+                adapter,
+                dsn,
+                schema,
+                LoadConfig(
+                    clients=cfg.contended_clients,
+                    pool_size=cfg.contended_pool,
+                    duration_s=cfg.load_duration_s,
+                    warmup_s=cfg.load_warmup_s,
+                    rtt_delay_ms=1.0,
+                ),
+                everyday=True,
+                shared_proxy=shared_1ms,
+            )
+        except NotImplementedError:
+            return result
+    finally:
+        await proxy_1ms.close()
     meta = EVERYDAY_DOCS.get((adapter.name, "contended_booking"), {})
     result["everyday_variant"] = {
         "wire": {"rtts": round(ev_1ms["rtts_per_op"])},
@@ -177,19 +199,12 @@ async def _measure_dashboard_column(
     cfg: LoadConfig,
     *,
     strategy: str,
+    shared_proxy: tuple[SubprocessPgWireProxy, str, float],
 ) -> dict[str, Any]:
-    parsed = urlparse(dsn)
-    proxy = SubprocessPgWireProxy(
-        parsed.hostname or "127.0.0.1",
-        parsed.port or 5432,
-        one_way_delay_ms=cfg.rtt_delay_ms / 2.0,
-    )
-    proxy_port = await proxy.start()
-    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
+    proxy, proxy_dsn, ping_ms = shared_proxy
     await adapter.close()
     try:
         await adapter.connect(proxy_dsn, schema, max_size=cfg.pool_size)
-        ping_ms = await asyncio.to_thread(measure_ping_ms, proxy_dsn)
 
         def _verify(res: DashboardSummary) -> None:
             verify_dashboard_summary(res, expected)
@@ -228,7 +243,6 @@ async def _measure_dashboard_column(
         return out
     finally:
         await adapter.close()
-        await proxy.close()
         await adapter.connect(dsn, schema)
 
 
@@ -241,17 +255,32 @@ async def _pick_best_dashboard_col(
     cfg: LoadConfig,
     *,
     has_gather: bool,
+    shared_proxy: tuple[SubprocessPgWireProxy, str, float],
 ) -> dict[str, Any]:
     primary_strategy = (
         "pipeline" if adapter.name == "pgdorm" else ("threaded_seq" if adapter.sync_orm else "seq")
     )
     seq_res = await _measure_dashboard_column(
-        adapter, dsn, schema, seeds, expected, cfg, strategy=primary_strategy
+        adapter,
+        dsn,
+        schema,
+        seeds,
+        expected,
+        cfg,
+        strategy=primary_strategy,
+        shared_proxy=shared_proxy,
     )
     if not has_gather:
         return seq_res
     gather_res = await _measure_dashboard_column(
-        adapter, dsn, schema, seeds, expected, cfg, strategy="gather"
+        adapter,
+        dsn,
+        schema,
+        seeds,
+        expected,
+        cfg,
+        strategy="gather",
+        shared_proxy=shared_proxy,
     )
     best = gather_res if gather_res["ops_per_sec"] > seq_res["ops_per_sec"] else seq_res
     best = dict(best)
@@ -304,36 +333,51 @@ async def run_dashboard_queries(
         except NotImplementedError:
             has_gather = False
 
-    c1 = await _pick_best_dashboard_col(
-        adapter,
-        dsn,
-        schema,
-        seeds,
-        expected,
-        LoadConfig(
-            clients=1,
-            pool_size=cfg.dashboard_pool,
-            duration_s=cfg.load_duration_s,
-            warmup_s=cfg.load_warmup_s,
-            rtt_delay_ms=1.0,
-        ),
-        has_gather=has_gather,
+    parsed = urlparse(dsn)
+    proxy_1ms = SubprocessPgWireProxy(
+        parsed.hostname or "127.0.0.1",
+        parsed.port or 5432,
+        one_way_delay_ms=0.5,
     )
-    c_load = await _pick_best_dashboard_col(
-        adapter,
-        dsn,
-        schema,
-        seeds,
-        expected,
-        LoadConfig(
-            clients=cfg.dashboard_clients,
-            pool_size=cfg.dashboard_pool,
-            duration_s=cfg.load_duration_s,
-            warmup_s=cfg.load_warmup_s,
-            rtt_delay_ms=1.0,
-        ),
-        has_gather=has_gather,
-    )
+    port_1ms = await proxy_1ms.start()
+    dsn_1ms = rewrite_dsn_for_proxy(dsn, port_1ms)
+    ping_1ms = await asyncio.to_thread(measure_ping_ms, dsn_1ms)
+    shared_1ms = (proxy_1ms, dsn_1ms, ping_1ms)
+    try:
+        c1 = await _pick_best_dashboard_col(
+            adapter,
+            dsn,
+            schema,
+            seeds,
+            expected,
+            LoadConfig(
+                clients=1,
+                pool_size=cfg.dashboard_pool,
+                duration_s=cfg.load_duration_s,
+                warmup_s=cfg.load_warmup_s,
+                rtt_delay_ms=1.0,
+            ),
+            has_gather=has_gather,
+            shared_proxy=shared_1ms,
+        )
+        c_load = await _pick_best_dashboard_col(
+            adapter,
+            dsn,
+            schema,
+            seeds,
+            expected,
+            LoadConfig(
+                clients=cfg.dashboard_clients,
+                pool_size=cfg.dashboard_pool,
+                duration_s=cfg.load_duration_s,
+                warmup_s=cfg.load_warmup_s,
+                rtt_delay_ms=1.0,
+            ),
+            has_gather=has_gather,
+            shared_proxy=shared_1ms,
+        )
+    finally:
+        await proxy_1ms.close()
     return {
         "kind": "load",
         "wire": {"rtts": round(c1["rtts_per_op"])},

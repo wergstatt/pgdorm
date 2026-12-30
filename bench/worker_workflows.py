@@ -1,15 +1,13 @@
 """Worker runners for Workloads 14 & 15 (The Multi-Step Workflow)."""
 
-import asyncio
 from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from typing import Any, cast
-from urllib.parse import urlparse
 
 from bench.base import OrmAdapter
 from bench.dataset import EVERYDAY_DOCS, ScaleConfig
 from bench.metrics import measure_memory, measure_work
-from bench.proxy import PgWireProxy, WireStats, rewrite_dsn_for_proxy
+from bench.proxy import WireStats, run_wire_audit
 from bench.server_counters import ServerProbes
 from bench.stay_graph import BookingStatus, make_stay_graph_dataset
 
@@ -20,24 +18,7 @@ async def measure_wire(
     schema: str,
     run_fn: Callable[[OrmAdapter], Any],
 ) -> WireStats:
-    parsed = urlparse(dsn)
-    proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
-    proxy_port = await proxy.start()
-    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
-    await adapter.close()
-    try:
-        await adapter.connect(proxy_dsn, schema)
-        for _ in range(2):
-            await run_fn(adapter)
-        await asyncio.sleep(0.01)
-        proxy.reset(capture_sql=False)
-        await run_fn(adapter)
-        await asyncio.sleep(0.01)
-        return proxy.snapshot()
-    finally:
-        await adapter.close()
-        await proxy.close()
-        await adapter.connect(dsn, schema)
+    return await run_wire_audit(adapter, dsn, schema, None, run_fn, warmup=2)
 
 
 async def _ensure_workflow_seeded(adapter: OrmAdapter, cfg: ScaleConfig) -> tuple[int, int, int]:

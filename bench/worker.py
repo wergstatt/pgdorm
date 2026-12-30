@@ -6,7 +6,6 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
-from urllib.parse import urlparse
 
 import typer
 
@@ -27,7 +26,13 @@ from bench.dataset import (
     make_tenant_items,
 )
 from bench.metrics import WorkStats, ensure_release_pgdorm, measure_memory, measure_work
-from bench.proxy import PgWireProxy, WireStats, normalize_sql_shape, rewrite_dsn_for_proxy
+from bench.proxy import (
+    WireStats,
+    normalize_sql_shape,
+    open_wire_proxy,
+    run_wire_audit,
+    shared_wire_proxy,
+)
 from bench.server_counters import ServerInstructionReader, ServerProbes, ServerTimeReader
 from bench.worker_extended import EXTENDED_RUNNERS
 from bench.worker_load import LOAD_SCENARIO_NAMES, run_contended_booking, run_dashboard_queries
@@ -92,31 +97,16 @@ async def _wire_audit(
     *,
     capture_sql: bool = False,
 ) -> WireStats:
-    """Temporarily route `adapter` through the wire proxy, warm up once, and measure 1 pass."""
-    parsed = urlparse(dsn)
-    proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
-    proxy_port = await proxy.start()
-    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
-    await adapter.close()
-    try:
-        await adapter.connect(proxy_dsn, schema)
-        # Warm up pool & prepared statement cache before counting wire RTTs.
-        for _ in range(3):
-            if setup_fn is not None:
-                await setup_fn(adapter)
-            await run_fn(adapter)
-
-        if setup_fn is not None:
-            await setup_fn(adapter)
-        await asyncio.sleep(0.01)
-        proxy.reset(capture_sql=capture_sql)
-        await run_fn(adapter)
-        await asyncio.sleep(0.01)
-        return proxy.snapshot()
-    finally:
-        await adapter.close()
-        await proxy.close()
-        await adapter.connect(dsn, schema)
+    """Route `adapter` through the shared wire proxy, warm up twice, and measure 1 pass."""
+    return await run_wire_audit(
+        adapter,
+        dsn,
+        schema,
+        setup_fn,
+        run_fn,
+        capture_sql=capture_sql,
+        warmup=2,
+    )
 
 
 async def _measure_pair(
@@ -267,53 +257,49 @@ async def _run_bulk_insert(
     wire = await _wire_audit(adapter, dsn, schema, wire_setup, wire_run)
 
     # Plan-hygiene audit across 5 distinct batch sizes & 5 distinct IN/ANY list sizes.
-    parsed = urlparse(dsn)
-    proxy = PgWireProxy(parsed.hostname or "127.0.0.1", parsed.port or 5432)
-    proxy_port = await proxy.start()
-    proxy_dsn = rewrite_dsn_for_proxy(dsn, proxy_port)
-    await adapter.close()
-    try:
-        await adapter.connect(proxy_dsn, schema)
-        await adapter.clear_events()
-        # Warm up connection on size=1 (outside batch_sizes) so all 5 varied sizes are audited.
-        await adapter.bulk_insert_events(events[:1])
-        await adapter.clear_events()
-
-        await asyncio.sleep(0.01)
-        proxy.reset(capture_sql=True)
-        for sz in cfg.batch_sizes:
-            await adapter.bulk_insert_events(events[:sz])
-        await asyncio.sleep(0.01)
-        ins_snap = proxy.snapshot()
-
-        insert_shapes = {
-            normalize_sql_shape(sql)
-            for sql in ins_snap.sql_statements
-            if "INSERT" in sql.upper() and "DOOR_EVENT" in sql.upper()
-        }
-
-        # Seed full event table once, warm up size=1, then run 5 distinct list lengths.
-        await adapter.clear_events()
-        await adapter.bulk_insert_events(events)
-        await adapter.in_lookup_events([0])
-
-        await asyncio.sleep(0.01)
-        proxy.reset(capture_sql=True)
-        for sz in cfg.in_list_sizes:
-            matched = await adapter.in_lookup_events(list(range(sz)))
-            assert matched == sz, f"in_lookup matched {matched}, expected {sz}"
-        await asyncio.sleep(0.01)
-        in_snap = proxy.snapshot()
-
-        in_shapes = {
-            normalize_sql_shape(sql)
-            for sql in in_snap.sql_statements
-            if "SELECT" in sql.upper() and "DOOR_EVENT" in sql.upper()
-        }
-    finally:
+    async with open_wire_proxy(dsn) as (proxy, proxy_dsn):
         await adapter.close()
-        await proxy.close()
-        await adapter.connect(dsn, schema)
+        try:
+            await adapter.connect(proxy_dsn, schema)
+            await adapter.clear_events()
+            # Warm up on size=1 (outside batch_sizes) so all 5 varied sizes are audited.
+            await adapter.bulk_insert_events(events[:1])
+            await adapter.clear_events()
+
+            await asyncio.sleep(0.002)
+            proxy.reset(capture_sql=True)
+            for sz in cfg.batch_sizes:
+                await adapter.bulk_insert_events(events[:sz])
+            await asyncio.sleep(0.002)
+            ins_snap = proxy.snapshot()
+
+            insert_shapes = {
+                normalize_sql_shape(sql)
+                for sql in ins_snap.sql_statements
+                if "INSERT" in sql.upper() and "DOOR_EVENT" in sql.upper()
+            }
+
+            # Seed full event table once, warm up size=1, then run 5 distinct list lengths.
+            await adapter.clear_events()
+            await adapter.bulk_insert_events(events)
+            await adapter.in_lookup_events([0])
+
+            await asyncio.sleep(0.002)
+            proxy.reset(capture_sql=True)
+            for sz in cfg.in_list_sizes:
+                matched = await adapter.in_lookup_events(list(range(sz)))
+                assert matched == sz, f"in_lookup matched {matched}, expected {sz}"
+            await asyncio.sleep(0.002)
+            in_snap = proxy.snapshot()
+
+            in_shapes = {
+                normalize_sql_shape(sql)
+                for sql in in_snap.sql_statements
+                if "SELECT" in sql.upper() and "DOOR_EVENT" in sql.upper()
+            }
+        finally:
+            await adapter.close()
+            await adapter.connect(dsn, schema)
 
     return {
         "work": work_d,
@@ -569,10 +555,11 @@ async def run_worker(
     await adapter.connect(dsn, schema)
     try:
         await adapter.setup_schema()
-        results: dict[str, Any] = {}
-        for scenario in scenarios:
-            runner = SCENARIO_RUNNERS[scenario]
-            results[scenario] = await runner(adapter, dsn, schema, cfg, probes)
+        async with shared_wire_proxy(dsn):
+            results: dict[str, Any] = {}
+            for scenario in scenarios:
+                runner = SCENARIO_RUNNERS[scenario]
+                results[scenario] = await runner(adapter, dsn, schema, cfg, probes)
         return {
             "name": adapter.name,
             "label": adapter.label,
