@@ -42,10 +42,14 @@ from pgdorm.runtime._primitives import (
     TxOptions,
     WireStmt,
     WireStmtResult,
+    current_retry_tx_ctx,
+    next_global_tx_id,
     pg_error_from_fields,
     reraise_commit_error,
     reraise_wire_error,
+    reset_active_tx_meta,
     rows_to_json_bytes,
+    set_active_tx_meta,
 )
 
 _ = _MISSING  # re-exported for sibling tx/pipeline modules
@@ -57,6 +61,7 @@ class ReadTransaction(_ReadExecutor):
     __slots__ = (
         "_aborted",
         "_active_stream",
+        "_attempt",
         "_committed",
         "_conn_opt",
         "_deadline",
@@ -73,6 +78,7 @@ class ReadTransaction(_ReadExecutor):
         "_savepoint_depth",
         "_search_path",
         "_stmt_guard",
+        "_tx_id",
         "_tx_temp_tables",
     )
 
@@ -88,6 +94,13 @@ class ReadTransaction(_ReadExecutor):
         deadline: float | None = None,
     ) -> None:
         self._engine = engine
+        retry_ctx = current_retry_tx_ctx()
+        if retry_ctx is not None:
+            self._tx_id: int = retry_ctx[0]
+            self._attempt: int | None = retry_ctx[1]
+        else:
+            self._tx_id = next_global_tx_id()
+            self._attempt = None
         self._conn_opt: PgConnection | None = conn
         self._search_path = search_path
         self._pool_mode = pool_mode
@@ -180,6 +193,7 @@ class ReadTransaction(_ReadExecutor):
             if inspect.iscoroutine(work):
                 work.close()
             raise
+        tok = set_active_tx_meta(self._tx_id, self._attempt)
         try:
             return await (asyncio.wait_for(work, timeout=rem) if rem is not None else work)
         except TimeoutError as exc:
@@ -198,14 +212,20 @@ class ReadTransaction(_ReadExecutor):
                 self._aborted = True
                 reraise_commit_error(exc)
             reraise_wire_error(exc)
+        finally:
+            reset_active_tx_meta(tok)
 
     async def _exec_raw_unlocked(
         self, stmts: list[WireStmt], *, enforce_deadline: bool = True
     ) -> list[WireStmtResult]:
-        return await self._guarded(
-            self._conn.execute_batch(stmts, on_flush=self._engine.record_flush),
-            enforce_deadline=enforce_deadline,
+        coro = (
+            self._conn.execute_batch(
+                stmts, on_flush=self._engine.record_flush, per_statement_timing=True
+            )
+            if self._engine.wants_per_stmt_timing()
+            else self._conn.execute_batch(stmts, on_flush=self._engine.record_flush)
         )
+        return await self._guarded(coro, enforce_deadline=enforce_deadline)
 
     async def _exec_raw(
         self, stmts: list[WireStmt], *, enforce_deadline: bool = True

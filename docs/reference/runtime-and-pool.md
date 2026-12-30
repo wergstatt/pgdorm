@@ -252,7 +252,7 @@ Declarative query-plan guardrail policy (`forbid_seq_scan`, `forbid_temp_spill`,
 <!-- dorm:sig pgdorm.typing:Trace -->
 <!-- /dorm:sig -->
 
-Wire-level execution trace captured by `async with pool.trace() as tr:`. Records exact round-trip count (`tr.rtts`), wire flushes, and executed statements for deterministic 1-RTT assertions.
+Wire-level execution trace captured by `async with pool.trace() as tr:`. Records exact round-trip count (`tr.rtts`), wire flushes, and executed statements for deterministic 1-RTT assertions. Pass `per_statement_timing=True` (or set `per_statement_timing = True` on a `TelemetryHook`) to emit libpq `send_flush_request()` after each pipelined statement and populate `ExecutedStmtInfo.wall_us`.
 
 ### `NPlusOnePattern` {#NPlusOnePattern}
 
@@ -266,14 +266,14 @@ Structured N+1 pattern entry returned by `Trace.n_plus_1_patterns()`.
 <!-- dorm:sig pgdorm.typing:WireFlushInfo -->
 <!-- /dorm:sig -->
 
-Metadata for a single PostgreSQL wire `Sync` flush recorded inside `Trace.flushes`.
+Metadata for a single PostgreSQL wire `Sync` flush recorded inside `Trace.flushes`. Flushes executed inside a transaction share a monotonic `tx_id` (and `attempt` `1, 2, ...` inside `retry_transaction()`, keeping the same `tx_id` across retries so every flush of a retried transaction can be grouped together); standalone queries have `tx_id=None` and `attempt=None`.
 
 ### `ExecutedStmtInfo` {#ExecutedStmtInfo}
 
 <!-- dorm:sig pgdorm.typing:ExecutedStmtInfo -->
 <!-- /dorm:sig -->
 
-Per-statement execution metadata recorded inside `Trace.statements`.
+Per-statement execution metadata recorded inside `Trace.statements`. When `per_statement_timing=True` is enabled on a `TelemetryHook` or `pool.trace(per_statement_timing=True)`, `wall_us` reports each statement's result arrival delta in microseconds (measured from libpq flush-request arrival timestamps — small fast results that share a single network packet cannot be separated below packet granularity). When disabled (the default), `wall_us` is `None` with zero extra wire overhead.
 
 ### `TelemetryHook` {#TelemetryHook}
 

@@ -139,6 +139,7 @@ class ExecutedStmtInfo:
     prepared_hit: bool = False
     rows: int = 0
     rows_affected: int = 0
+    wall_us: int | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True, repr=False, eq=False, match_args=False)
@@ -241,6 +242,8 @@ def build_exec_infos(
     stmts: list[WireStmt],
     hits: list[bool],
     results: list[WireStmtResult],
+    *,
+    stmt_wall_us: Sequence[int | None] | None = None,
 ) -> tuple[ExecutedStmtInfo, ...]:
     return tuple(
         ExecutedStmtInfo(
@@ -250,6 +253,9 @@ def build_exec_infos(
             prepared_hit=hits[i] if i < len(hits) else False,
             rows=len(results[i].rows) if i < len(results) else 0,
             rows_affected=results[i].rows_affected if i < len(results) else 0,
+            wall_us=stmt_wall_us[i]
+            if (stmt_wall_us is not None and i < len(stmt_wall_us))
+            else None,
         )
         for i, s in enumerate(stmts)
         if not s.silent

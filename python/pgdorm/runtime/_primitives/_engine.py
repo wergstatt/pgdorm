@@ -33,7 +33,11 @@ from pgdorm.runtime._primitives._options import (
     duration_to_seconds,
     validate_duration,
 )
-from pgdorm.runtime._primitives._trace import emit_trace_flush
+from pgdorm.runtime._primitives._trace import (
+    active_tx_meta,
+    emit_trace_flush,
+    trace_wants_per_stmt_timing,
+)
 from pgdorm.runtime._primitives._wire_types import (
     BatchFlushSummary,
     WireStmt,
@@ -166,6 +170,11 @@ async def open_raw_connection(
     return await PgConnection.connect(dsn, opts)
 
 
+@runtime_checkable
+class _PerStmtTimingHook(Protocol):
+    per_statement_timing: bool
+
+
 class PoolEngine:
     """Async connection pool engine backing Pool, ReadPool, ScopedPool, and DualPool."""
 
@@ -185,6 +194,7 @@ class PoolEngine:
         "_listeners",
         "_lock",
         "_max_size",
+        "_per_stmt_timing",
         "_pool_mode",
         "_prepared_hits",
         "_prepared_misses",
@@ -231,6 +241,7 @@ class PoolEngine:
         self._close_waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
         self._closed = False
         self._telemetry: TelemetryHook | None = None
+        self._per_stmt_timing = False
         self._telemetry_error_logged = False
         self._after_connect_adapter: (
             Callable[[PgConnection, PoolEngine], Awaitable[None]] | None
@@ -333,7 +344,13 @@ class PoolEngine:
     def set_telemetry(self, hook: TelemetryHook | None) -> None:
         with self._lock:
             self._telemetry = hook
+            self._per_stmt_timing = isinstance(hook, _PerStmtTimingHook) and bool(
+                hook.per_statement_timing
+            )
             self._telemetry_error_logged = False
+
+    def wants_per_stmt_timing(self) -> bool:
+        return self._per_stmt_timing or trace_wants_per_stmt_timing(self.pool_id)
 
     def _record_handshake_meta(self, conn: PgConnection) -> None:
         hs = conn.handshake
@@ -505,10 +522,13 @@ class PoolEngine:
             self._prepared_misses += len(summary.statements) - hits
             if summary.error_sqlstate is not None:
                 self._errors_total += 1
+        tx_meta = active_tx_meta()
         return WireFlushInfo(
             sync_count=summary.sync_count,
             wall_us=summary.wall_us,
             statements=summary.statements,
+            tx_id=tx_meta[0] if tx_meta is not None else None,
+            attempt=tx_meta[1] if tx_meta is not None else None,
             error_sqlstate=summary.error_sqlstate,
             error_message=summary.error_message,
         )

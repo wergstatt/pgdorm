@@ -179,7 +179,11 @@ class _DirectRunner:
         )
         tx_batch, res_idx = wrap_tx_timeout_batch(wire, exec_q.timeout_ms)
         batch = [*pre_stmts, *tx_batch] if pre_stmts else tx_batch
-        results = await conn.execute_batch(batch, on_flush=engine.record_flush)
+        results = (
+            await conn.execute_batch(batch, on_flush=engine.record_flush, per_statement_timing=True)
+            if engine.wants_per_stmt_timing()
+            else await conn.execute_batch(batch, on_flush=engine.record_flush)
+        )
         return results[len(pre_stmts) + res_idx]
 
     async def run_pipeline_in_tx(
@@ -196,8 +200,18 @@ class _DirectRunner:
         op_wires, op_indices, _ = expand_pipeline_ops(ops)
         offset = len(prefix)
         batch = [*prefix, *op_wires, *([COMMIT_WIRE_STMT] if commit else ())]
-        results = await conn.execute_batch(
-            batch, on_flush=engine.record_flush, stmt_offset=0, report_stmt_index=True
+        results = (
+            await conn.execute_batch(
+                batch,
+                on_flush=engine.record_flush,
+                stmt_offset=0,
+                report_stmt_index=True,
+                per_statement_timing=True,
+            )
+            if engine.wants_per_stmt_timing()
+            else await conn.execute_batch(
+                batch, on_flush=engine.record_flush, stmt_offset=0, report_stmt_index=True
+            )
         )
         return [results[offset + idx] for idx in op_indices]
 
@@ -215,8 +229,18 @@ class _DirectRunner:
         batch, offset = env.wrap(op_wires)
 
         async def _exec(conn: PgConnection) -> list[WireStmtResult]:
-            results = await conn.execute_batch(
-                batch, on_flush=engine.record_flush, stmt_offset=0, report_stmt_index=True
+            results = (
+                await conn.execute_batch(
+                    batch,
+                    on_flush=engine.record_flush,
+                    stmt_offset=0,
+                    report_stmt_index=True,
+                    per_statement_timing=True,
+                )
+                if engine.wants_per_stmt_timing()
+                else await conn.execute_batch(
+                    batch, on_flush=engine.record_flush, stmt_offset=0, report_stmt_index=True
+                )
             )
             if standalone_temps:
                 conn.initialized_temps.update(standalone_temps)

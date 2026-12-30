@@ -317,6 +317,8 @@ class WireFlushInfo:
     sync_count: int = 1
     wall_us: int = 0
     pool_wait_us: int = 0
+    tx_id: int | None = None
+    attempt: int | None = None
     error_sqlstate: str | None = None
     error_message: str | None = None
 

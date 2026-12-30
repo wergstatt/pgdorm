@@ -85,8 +85,8 @@ class _PoolReadMixin(_ReadExecutor):
     def _exec_pool_mode(self) -> PoolMode:
         return self._pool_mode
 
-    def trace(self) -> Trace:
-        return Trace(self._exec_engine.pool_id)
+    def trace(self, *, per_statement_timing: bool = False) -> Trace:
+        return Trace(self._exec_engine.pool_id, per_statement_timing=per_statement_timing)
 
     def _exec_query(
         self, stmt: Executable[object], compiled: CompiledQuery

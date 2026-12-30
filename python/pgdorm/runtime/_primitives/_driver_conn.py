@@ -10,6 +10,17 @@ from functools import lru_cache
 from typing import Protocol
 
 from pgdorm.runtime._primitives import _codecs_oids as oids
+from pgdorm.runtime._primitives._driver_timing import (
+    TimedBurstContext,
+    _CursorProto,
+    _PrepManagerProto,
+    emit_timed_batch_flush,
+    find_failed_cursor_index,
+    is_stmt_prepared,
+    make_tracking_prepare_manager,
+    send_timed_pipeline_burst,
+    unwrap_pipeline_aborted,
+)
 from pgdorm.runtime._primitives._errors import (
     WireTransportError,
     pg_error_from_fields,
@@ -46,7 +57,6 @@ from pgdorm.runtime._primitives._wire_types import (
     WireStmtResult,
     _DescCursorProto,
     _PsyErrorProto,
-    build_exec_infos,
     build_stmt_wire_error,
     build_tx_status_bytes,
     emit_flush,
@@ -78,27 +88,6 @@ class PgConnOptions:
     ext_types: ExtensionTypeRegistry | None = None
 
 
-class _PrepMapProto(Protocol):
-    def clear(self) -> None: ...
-    def __contains__(self, key: object, /) -> bool: ...
-    def __len__(self) -> int: ...
-
-
-class _PrepManagerProto(Protocol):
-    prepare_threshold: int | None
-    prepared_max: int
-    last_hit: bool
-
-    @property
-    def _names(self) -> _PrepMapProto: ...
-    @property
-    def _counts(self) -> _PrepMapProto: ...
-    @property
-    def _to_flush(self) -> _PrepMapProto: ...
-
-    def clear(self) -> bool: ...
-
-
 class _PgConnProto(Protocol):
     @property
     def transaction_status(self) -> int: ...
@@ -115,22 +104,6 @@ class _AsyncConnProto(Protocol):
     def pgconn(self) -> _PgConnProto | None: ...
     @property
     def adapters(self) -> object: ...
-
-
-class _CursorProto(_DescCursorProto, Protocol):
-    @property
-    def rowcount(self) -> int: ...
-    @property
-    def statusmessage(self) -> str | None: ...
-
-    @property
-    def row_factory(self) -> object: ...
-    @row_factory.setter
-    def row_factory(
-        self,
-        value: Callable[[_DescCursorProto], Callable[[Sequence[object]], object]],
-    ) -> None: ...
-    async def fetchall(self) -> list[object]: ...
 
 
 def build_connect_conninfo(
@@ -173,71 +146,8 @@ def _template_adapters() -> object:
     return amap
 
 
-def _make_tracking_prepare_manager(*, threshold: int | None, cap: int) -> _PrepManagerProto:
-    from psycopg._preparing import Prepare, PrepareManager  # noqa: PLC0415 — lazy driver import
-    from psycopg._queries import PostgresQuery  # noqa: PLC0415
-
-    class _TrackingPrepareManager(PrepareManager):
-        def __init__(self) -> None:
-            super().__init__()
-            self.prepare_threshold = threshold
-            self.prepared_max = cap
-            self.last_hit = False
-
-        def get(self, query: PostgresQuery, prepare: bool | None = None) -> tuple[Prepare, bytes]:
-            prep, name = super().get(query, prepare=prepare)
-            self.last_hit = prep is Prepare.YES
-            return prep, name
-
-        def clear(self) -> bool:
-            self._counts.clear()
-            if not self._names:
-                return False
-            old_names = list(self._names.values())
-            self._names.clear()
-            self._to_flush.clear()
-            self._to_flush.extend(old_names)
-            return True
-
-    return _TrackingPrepareManager()
-
-
-def _is_stmt_prepared(
-    prep_mgr: _PrepManagerProto,
-    sql_bytes: bytes,
-    param_oids: tuple[int, ...],
-    norm_p: tuple[object, ...] | None,
-) -> bool:
-    """Return True when `(sql_bytes, param_oids)` is already prepared with zero pending flushes."""
-    if prep_mgr._to_flush:
-        return False
-    if norm_p is None:
-        return (sql_bytes, ()) in prep_mgr._names
-    if len(param_oids) != len(norm_p):
-        return False
-    for oid, val in zip(param_oids, norm_p, strict=True):
-        if (oid == 0 and val is not None and type(val) is not str) or (oid != 0 and val is None):
-            return False
-    return (sql_bytes, param_oids) in prep_mgr._names
-
-
-def _unwrap_pipeline_aborted(exc: _PsyErrorProto) -> _PsyErrorProto:
-    """Recover the root PG error when psycopg's pipeline _exit_gen finally clobbers it."""
-    if exc.sqlstate:
-        return exc
-    from psycopg import Error as PsyError  # noqa: PLC0415
-    from psycopg.errors import OperationalError, PipelineAborted  # noqa: PLC0415
-
-    if not isinstance(exc, PipelineAborted) and not (
-        isinstance(exc, OperationalError) and "exit pipeline mode" in str(exc)
-    ):
-        return exc
-    cur: BaseException | None = exc.__cause__ or exc.__context__
-    while cur is not None:
-        if isinstance(cur, PsyError) and cur.sqlstate:
-            return cur
-        cur = cur.__cause__ or cur.__context__
-    return exc
+_make_tracking_prepare_manager = make_tracking_prepare_manager
+_is_stmt_prepared = is_stmt_prepared
 
 
 @lru_cache(maxsize=512)
@@ -245,14 +155,8 @@ def _sql_utf8(sql: str) -> bytes:
     return sql.encode("utf-8")
 
 
-def _find_failed_cursor_index(cursors: Sequence[_DescCursorProto]) -> int:
-    from psycopg import pq  # noqa: PLC0415 — lazy driver import
-
-    for idx, cur in enumerate(cursors):
-        pgres = cur.pgresult
-        if pgres is None or pgres.status == pq.ExecStatus.FATAL_ERROR:
-            return idx
-    return max(0, len(cursors) - 1)
+_unwrap_pipeline_aborted = unwrap_pipeline_aborted
+_find_failed_cursor_index = find_failed_cursor_index
 
 
 class PgConnection:
@@ -653,6 +557,42 @@ class PgConnection:
             self.poisoned = True
         return err_info
 
+    def _mark_poisoned(self) -> None:
+        self.poisoned = True
+
+    def _check_pg19_requirements(self, stmts: list[WireStmt]) -> None:
+        if 0 < self.handshake.server_version_num < 190_000 and any(s.requires_pg19 for s in stmts):
+            raise RuntimeError(
+                f"Statement requires PostgreSQL 19+ (connected server is "
+                f"{self.handshake.server_version})"
+            )
+
+    async def _dispatch_burst(
+        self,
+        stmts: list[WireStmt],
+        prepared_params: list[tuple[object, ...] | None],
+        cursors: list[_CursorProto],
+        hits: list[bool],
+        *,
+        per_statement_timing: bool,
+        has_flush: bool,
+    ) -> dict[int, int] | None:
+        if not (per_statement_timing and has_flush and len(stmts) > 1):
+            await self._send_pipeline_burst(stmts, prepared_params, cursors, hits)
+            return {} if per_statement_timing else None
+        ctx = TimedBurstContext(
+            dirty_stream_mode=self._dirty_stream_mode,
+            tx_status=self.tx_status,
+            use_prepared=self._use_prepared,
+            sql_utf8=_sql_utf8,
+            prep_mgr=self._prep_mgr,
+            on_poison=self._mark_poisoned,
+        )
+        self._dirty_stream_mode = False
+        return await send_timed_pipeline_burst(
+            self._conn, stmts, prepared_params, cursors, hits, ctx
+        )
+
     async def execute_batch(
         self,
         stmts: list[WireStmt],
@@ -660,20 +600,18 @@ class PgConnection:
         on_flush: Callable[[BatchFlushSummary], None] | None = None,
         stmt_offset: int = 0,
         report_stmt_index: bool = False,
+        per_statement_timing: bool = False,
     ) -> list[WireStmtResult]:
         """Execute 1..N statements in a single 1-RTT psycopg pipeline burst."""
         if not stmts:
             return []
-        if 0 < self.handshake.server_version_num < 190_000 and any(s.requires_pg19 for s in stmts):
-            raise RuntimeError(
-                f"Statement requires PostgreSQL 19+ (connected server is "
-                f"{self.handshake.server_version})"
-            )
+        self._check_pg19_requirements(stmts)
         from psycopg import Error as PsyError  # noqa: PLC0415
 
         t0 = time.perf_counter_ns() if on_flush is not None else 0
         cursors: list[_CursorProto] = []
         hits: list[bool] = []
+        arrival_ns: dict[int, int] | None = None
         err_info: PgWireError | None = None
 
         async with self._wire_lock:
@@ -687,7 +625,14 @@ class PgConnection:
             ]
             self._in_flight = True
             try:
-                await self._send_pipeline_burst(stmts, prepared_params, cursors, hits)
+                arrival_ns = await self._dispatch_burst(
+                    stmts,
+                    prepared_params,
+                    cursors,
+                    hits,
+                    per_statement_timing=per_statement_timing,
+                    has_flush=on_flush is not None,
+                )
             except PsyError as exc:
                 err_info = self._handle_batch_psy_error(
                     exc, stmts, cursors, stmt_offset, report_stmt_index=report_stmt_index
@@ -715,8 +660,16 @@ class PgConnection:
         self.touch()
 
         if on_flush is not None and non_silent_count > 0:
-            wall_us = max(1, (time.perf_counter_ns() - t0) // 1000)
-            emit_flush(on_flush, build_exec_infos(stmts, hits, results), wall_us, err_info)
+            emit_timed_batch_flush(
+                on_flush,
+                stmts,
+                hits,
+                results,
+                t0_ns=t0,
+                cursors=cursors,
+                arrival_ns=arrival_ns,
+                err_info=err_info,
+            )
         if err_info is not None:
             raise err_info
         return results

@@ -1,5 +1,6 @@
 """ContextVar-isolated wire trace recorder, N+1 detector, and telemetry dispatcher."""
 
+import itertools
 from collections.abc import Sequence
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
@@ -24,15 +25,17 @@ class NPlusOnePattern:
 class TraceRecorder:
     """Task-local sink capturing WireFlushInfo events for 0, 1, many, or all pools."""
 
-    __slots__ = ("_events", "_pool_ids")
+    __slots__ = ("_events", "_pool_ids", "per_statement_timing")
 
     def __init__(
         self,
         target: object = None,
         *,
         sink: list[WireFlushInfo] | None = None,
+        per_statement_timing: bool = False,
     ) -> None:
         self._events: list[WireFlushInfo] = sink if sink is not None else []
+        self.per_statement_timing = per_statement_timing
         if target is None:
             self._pool_ids: frozenset[int] | None = None
         elif isinstance(target, (list, tuple, set, frozenset)):
@@ -67,6 +70,58 @@ _ACTIVE_TRACES: ContextVar[tuple[TraceRecorder, ...]] = ContextVar(
     "_pgdorm_active_traces",
     default=(),
 )
+_ACTIVE_TX_META: ContextVar[tuple[int, int | None] | None] = ContextVar(
+    "_pgdorm_active_tx_meta",
+    default=None,
+)
+_RETRY_TX_CTX: ContextVar[tuple[int, int] | None] = ContextVar(
+    "_pgdorm_retry_tx_ctx",
+    default=None,
+)
+_TX_ID_SEQ = itertools.count(1)
+
+
+def next_global_tx_id() -> int:
+    """Allocate a monotonic logical transaction identifier for telemetry correlation."""
+    return next(_TX_ID_SEQ)
+
+
+def active_tx_meta() -> tuple[int, int | None] | None:
+    """Return `(tx_id, attempt)` for the currently executing transaction wire call, if any."""
+    return _ACTIVE_TX_META.get()
+
+
+def set_active_tx_meta(tx_id: int, attempt: int | None) -> Token[tuple[int, int | None] | None]:
+    """Bind `(tx_id, attempt)` for the duration of a transaction wire call."""
+    return _ACTIVE_TX_META.set((tx_id, attempt))
+
+
+def reset_active_tx_meta(token: Token[tuple[int, int | None] | None]) -> None:
+    """Restore previous transaction telemetry context."""
+    _ACTIVE_TX_META.reset(token)
+
+
+def current_retry_tx_ctx() -> tuple[int, int] | None:
+    """Return `(tx_id, attempt)` when opening a transaction inside `retry_transaction()`."""
+    return _RETRY_TX_CTX.get()
+
+
+def set_retry_tx_ctx(tx_id: int, attempt: int) -> Token[tuple[int, int] | None]:
+    """Bind logical `(tx_id, attempt)` across retries of `retry_transaction()`."""
+    return _RETRY_TX_CTX.set((tx_id, attempt))
+
+
+def reset_retry_tx_ctx(token: Token[tuple[int, int] | None]) -> None:
+    """Restore previous retry transaction context."""
+    _RETRY_TX_CTX.reset(token)
+
+
+def trace_wants_per_stmt_timing(pool_id: int) -> bool:
+    """Return True if any active task-local Trace on `pool_id` requested per-statement timing."""
+    recorders = _ACTIVE_TRACES.get()
+    if not recorders:
+        return False
+    return any(rec.per_statement_timing and rec.matches(pool_id) for rec in recorders)
 
 
 def emit_trace_flush(pool_id: int, event: WireFlushInfo) -> None:
@@ -84,9 +139,11 @@ class Trace:
 
     __slots__ = ("_events", "_recorder", "_token")
 
-    def __init__(self, target: object = None) -> None:
+    def __init__(self, target: object = None, *, per_statement_timing: bool = False) -> None:
         self._events: list[WireFlushInfo] = []
-        self._recorder = TraceRecorder(target, sink=self._events)
+        self._recorder = TraceRecorder(
+            target, sink=self._events, per_statement_timing=per_statement_timing
+        )
         self._token: Token[tuple[TraceRecorder, ...]] | None = None
 
     async def __aenter__(self) -> Self:
@@ -203,5 +260,7 @@ class Trace:
         }
 
 
-def make_multi_pool_trace(targets: Sequence[object]) -> Trace:
-    return Trace(list(targets))
+def make_multi_pool_trace(
+    targets: Sequence[object], *, per_statement_timing: bool = False
+) -> Trace:
+    return Trace(list(targets), per_statement_timing=per_statement_timing)

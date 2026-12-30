@@ -17,6 +17,9 @@ from pgdorm.runtime._primitives import (
     WireStmt,
     WireStmtResult,
     duration_to_seconds,
+    next_global_tx_id,
+    reset_retry_tx_ctx,
+    set_retry_tx_ctx,
 )
 
 
@@ -46,10 +49,14 @@ async def run_retry_transaction[TxT, R](
     base_delay = duration_to_seconds(policy.base_delay) or 0.0
     max_delay = duration_to_seconds(policy.max_delay) or 0.0
 
+    tx_id = next_global_tx_id()
     attempt = 0
     while True:
+        tok = set_retry_tx_ctx(tx_id, attempt + 1)
         try:
             async with tx_factory() as tx:
+                reset_retry_tx_ctx(tok)
+                tok = None
                 return await fn(tx)
         except OnCommitError:
             raise
@@ -58,6 +65,9 @@ async def run_retry_transaction[TxT, R](
                 raise
             await _sleep_backoff(attempt, base_delay, max_delay)
             attempt += 1
+        finally:
+            if tok is not None:
+                reset_retry_tx_ctx(tok)
 
 
 class _SavepointTx(Protocol):

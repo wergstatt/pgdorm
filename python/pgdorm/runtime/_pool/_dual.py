@@ -215,8 +215,11 @@ class DualPool(_PoolDdlMixin, _PoolTxMixin, _PoolInspectListenMixin):
         self._tx.set_telemetry(hook)
         self._direct.set_telemetry(hook)
 
-    def trace(self) -> Trace:
-        return make_multi_pool_trace([self._tx._engine.pool_id, self._direct._engine.pool_id])
+    def trace(self, *, per_statement_timing: bool = False) -> Trace:
+        return make_multi_pool_trace(
+            [self._tx._engine.pool_id, self._direct._engine.pool_id],
+            per_statement_timing=per_statement_timing,
+        )
 
     def read_only(self) -> ReadPool:
         return self._tx.read_only()

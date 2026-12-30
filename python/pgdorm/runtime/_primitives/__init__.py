@@ -161,8 +161,18 @@ from pgdorm.runtime._primitives._trace import HasPoolId as HasPoolId
 from pgdorm.runtime._primitives._trace import NPlusOnePattern as NPlusOnePattern
 from pgdorm.runtime._primitives._trace import Trace as Trace
 from pgdorm.runtime._primitives._trace import TraceRecorder as TraceRecorder
+from pgdorm.runtime._primitives._trace import active_tx_meta as active_tx_meta
+from pgdorm.runtime._primitives._trace import current_retry_tx_ctx as current_retry_tx_ctx
 from pgdorm.runtime._primitives._trace import emit_trace_flush as emit_trace_flush
 from pgdorm.runtime._primitives._trace import make_multi_pool_trace as make_multi_pool_trace
+from pgdorm.runtime._primitives._trace import next_global_tx_id as next_global_tx_id
+from pgdorm.runtime._primitives._trace import reset_active_tx_meta as reset_active_tx_meta
+from pgdorm.runtime._primitives._trace import reset_retry_tx_ctx as reset_retry_tx_ctx
+from pgdorm.runtime._primitives._trace import set_active_tx_meta as set_active_tx_meta
+from pgdorm.runtime._primitives._trace import set_retry_tx_ctx as set_retry_tx_ctx
+from pgdorm.runtime._primitives._trace import (
+    trace_wants_per_stmt_timing as trace_wants_per_stmt_timing,
+)
 from pgdorm.runtime._primitives._wire_types import _PAUSED as _PAUSED
 from pgdorm.runtime._primitives._wire_types import _STATE as _STATE
 from pgdorm.runtime._primitives._wire_types import BatchFlushSummary as BatchFlushSummary

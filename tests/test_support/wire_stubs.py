@@ -1,6 +1,7 @@
 """Shared zero-mock wire, connection, engine, and result stubs for runtime unit tests."""
 
 import importlib
+import threading
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -122,8 +123,9 @@ class FakeConn(_prim.PgConnection):
         on_flush: Callable[[Any], None] | None = None,
         stmt_offset: int = 0,
         report_stmt_index: bool = False,
+        per_statement_timing: bool = False,
     ) -> list[Any]:
-        _ = (stmt_offset, report_stmt_index)
+        _ = (stmt_offset, report_stmt_index, per_statement_timing)
         stmt_list: list[object] = list(stmts)
         self.batches.append(stmt_list)
         res = (
@@ -168,6 +170,10 @@ class FakeEngine(_prim.PoolEngine):
         prepared_statements: bool = True,
     ) -> None:
         self.pool_id = id(self)
+        self._lock = threading.Lock()
+        self._telemetry = None
+        self._per_stmt_timing = False
+        self._telemetry_error_logged = False
         self._dsn_raw = "postgresql://u@localhost/db"
         self._pool_mode = pool_mode
         self._search_path_sql = search_path_sql
@@ -189,6 +195,19 @@ class FakeEngine(_prim.PoolEngine):
 
     def record_flush(self, summary: object) -> None:
         self.flushes.append(summary)
+        tx_meta = _prim.active_tx_meta()
+        info = _prim.WireFlushInfo(
+            sync_count=getattr(summary, "sync_count", 1),
+            wall_us=getattr(summary, "wall_us", 0),
+            statements=getattr(summary, "statements", ()),
+            tx_id=tx_meta[0] if tx_meta is not None else None,
+            attempt=tx_meta[1] if tx_meta is not None else None,
+            error_sqlstate=getattr(summary, "error_sqlstate", None),
+            error_message=getattr(summary, "error_message", None),
+        )
+        _prim.emit_trace_flush(self.pool_id, info)
+        if self._telemetry is not None:
+            self._telemetry.on_flush(info)
 
     def clear_temp_table_cache(self, keys: set[str]) -> None:
         self.cleared_temps.append(set(keys))
@@ -279,8 +298,9 @@ class StubPgConn(_conn_mod.PgConnection):
         *,
         on_flush: Callable[[Any], None] | None = None,
         stmt_offset: int = 0,
+        per_statement_timing: bool = False,
     ) -> list[Any]:
-        _ = (on_flush, stmt_offset)
+        _ = (on_flush, stmt_offset, per_statement_timing)
         if self.fail_batch:
             raise ConnectionError("batch failed")
         self.recorded_sqls.extend(s.sql for s in stmts)
