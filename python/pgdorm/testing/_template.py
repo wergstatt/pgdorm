@@ -17,7 +17,9 @@ from pgdorm.testing._root import pgd
 from pgdorm.typing import FrozenRegistry, Pool, PoolMode, Registry, SqlCoverageRecorder, Table
 
 type _TableOrType = type[Table | pgd.TypeTable]
-type _SchemaInput = Registry | FrozenRegistry | Sequence[_TableOrType]
+type _CreateTarget = Registry | FrozenRegistry | _TableOrType
+type _SchemaTargets = tuple[_CreateTarget, ...]
+type _SchemaInput = Registry | FrozenRegistry | Sequence[_CreateTarget]
 type _SetupCallback = Callable[[Pool], Awaitable[None]]
 
 
@@ -26,10 +28,22 @@ def _replace_dsn_db(dsn: str, db_name: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, f"/{db_name}", parts.query, parts.fragment))
 
 
+def _normalize_schema_targets(tables: _SchemaInput) -> _SchemaTargets:
+    if isinstance(tables, (Registry, FrozenRegistry)):
+        return (tables,)
+    return tuple(tables)
+
+
 def _normalize_schema_tables(tables: _SchemaInput) -> tuple[_TableOrType, ...]:
     if isinstance(tables, (Registry, FrozenRegistry)):
         return tuple(t for t in tables.tables if issubclass(t, (Table, pgd.TypeTable)))
-    return tuple(tables)
+    out: list[_TableOrType] = []
+    for item in tables:
+        if isinstance(item, (Registry, FrozenRegistry)):
+            out.extend(t for t in item.tables if issubclass(t, (Table, pgd.TypeTable)))
+        else:
+            out.append(item)
+    return tuple(out)
 
 
 def _check_pool_leaks(pool: Pool, *, check_leaks: bool, strict_leaks: bool, label: str) -> None:
@@ -86,7 +100,7 @@ class TestDB(Pool):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _IsolationConfig:
-    tables: tuple[_TableOrType, ...] = ()
+    tables: _SchemaTargets = ()
     setup: _SetupCallback | None = None
     max_size: int = 4
     pool_mode: PoolMode = PoolMode.DIRECT
@@ -133,7 +147,7 @@ class _SessionAdminPool:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _TemplateSpec:
     dsn: str
-    tables: tuple[_TableOrType, ...]
+    tables: _SchemaTargets
     setup: _SetupCallback | None
     pool_mode: PoolMode
     template_name: str | None
@@ -142,7 +156,7 @@ class _TemplateSpec:
 
 
 async def _apply_tables_and_setup(
-    pool: Pool, tables: tuple[_TableOrType, ...], setup: _SetupCallback | None
+    pool: Pool, tables: _SchemaTargets, setup: _SetupCallback | None
 ) -> None:
     if tables:
         await pool.create_all(*tables)
@@ -252,7 +266,7 @@ class TemplateDatabase:
         setup: _SetupCallback | None = None,
         pool_mode: PoolMode = PoolMode.DIRECT,
     ) -> None:
-        self._dsn, self._tables = dsn, _normalize_schema_tables(tables)
+        self._dsn, self._tables = dsn, _normalize_schema_targets(tables)
         self._setup, self._pool_mode = setup, pool_mode
         self._admin: Pool | None = None
         self._name: str | None = None

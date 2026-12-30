@@ -22,6 +22,26 @@ class RbacBootstrapPlan:
     policy_ddls: tuple[CompiledDdl, ...]
 
 
+def _merge_role_entry(
+    by_name: dict[str, tuple[Role, tuple[Grant, ...]]],
+    role: Role,
+    grants: tuple[Grant, ...],
+) -> None:
+    prev = by_name.get(role.name)
+    if prev is None:
+        by_name[role.name] = (role, grants)
+        return
+    prev_role, prev_grants = prev
+    if prev_role != role:
+        raise SchemaLintError(
+            f"Conflicting pg.Role definitions for {role.name!r}: {prev_role!r} vs {role!r}"
+        )
+    if frozenset(prev_grants) != frozenset(grants):
+        raise SchemaLintError(
+            f"Conflicting grants for pg.Role {role.name!r}: {prev_grants!r} vs {grants!r}"
+        )
+
+
 def extract_registry_roles(targets: Sequence[object]) -> Mapping[Role, tuple[Grant, ...]]:
     """Collect and deduplicate Role -> Grant mappings from Registry/FrozenRegistry targets."""
     by_name: dict[str, tuple[Role, tuple[Grant, ...]]] = {}
@@ -29,21 +49,7 @@ def extract_registry_roles(targets: Sequence[object]) -> Mapping[Role, tuple[Gra
         if not isinstance(item, (Registry, FrozenRegistry)):
             continue
         for role, grants in item.role_grants.items():
-            prev = by_name.get(role.name)
-            if prev is None:
-                by_name[role.name] = (role, grants)
-            else:
-                prev_role, prev_grants = prev
-                if prev_role != role:
-                    raise SchemaLintError(
-                        f"Conflicting pg.Role definitions for {role.name!r}: "
-                        f"{prev_role!r} vs {role!r}"
-                    )
-                if frozenset(prev_grants) != frozenset(grants):
-                    raise SchemaLintError(
-                        f"Conflicting grants for pg.Role {role.name!r}: "
-                        f"{prev_grants!r} vs {grants!r}"
-                    )
+            _merge_role_entry(by_name, role, grants)
     return frozendict(by_name.values())
 
 
@@ -229,13 +235,22 @@ def plan_rbac_bootstrap_ddls(
 
 async def _exec_ddl_if_absent(engine: PoolEngine, ddl: CompiledDdl) -> bool:
     """Execute a CREATE ROLE/POLICY DDL, returning False on duplicate object (42710/23505 race)."""
-    try:
-        await execute_standalone_ddl(engine, ddl)
-    except PostgresError as exc:
-        if exc.sqlstate == "42710" or is_role_exists_race(exc, role_sqls={ddl.sql}):
-            return False
-        raise
-    return True
+    for attempt in range(4):
+        try:
+            await execute_standalone_ddl(engine, ddl)
+        except PostgresError as exc:
+            if exc.sqlstate == "42710" or is_role_exists_race(exc, role_sqls={ddl.sql}):
+                return False
+            if (
+                attempt < 3
+                and exc.sqlstate == "XX000"
+                and "tuple concurrently updated" in exc.message.lower()
+            ):
+                continue
+            raise
+        else:
+            return True
+    return False
 
 
 async def ensure_roles_exist(engine: PoolEngine, role_ddls: Sequence[CompiledDdl]) -> list[str]:

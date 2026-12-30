@@ -224,6 +224,8 @@ def _build_resolved_policies(
                 with_check_sql=wc_sql,
                 using_expr=pol.using_expr,
                 with_check_expr=pol.with_check_expr,
+                using_delegate=pol.using_delegate,
+                with_check_delegate=pol.with_check_delegate,
                 subquery_checks=tuple(checks),
             )
         )

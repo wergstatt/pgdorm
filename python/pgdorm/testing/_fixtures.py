@@ -20,7 +20,7 @@ from pgdorm.testing._template import (
     _apply_tables_and_setup,
     _clone_template_spec,
     _IsolationConfig,
-    _normalize_schema_tables,
+    _normalize_schema_targets,
     _open_isolated_database,
     _open_isolated_schema,
     _replace_dsn_db,
@@ -196,7 +196,7 @@ async def isolated_db(
     check_leaks: bool = True,
 ) -> AsyncGenerator[TestDB]:
     cfg = _IsolationConfig(
-        tables=_normalize_schema_tables(tables),
+        tables=_normalize_schema_targets(tables),
         setup=setup,
         max_size=max_size,
         pool_mode=pool_mode,
@@ -274,7 +274,7 @@ def make_db_fixtures(
             f"Unknown isolation mode {isolation!r}; expected 'template', 'reset', or 'rollback'."
         )
     pytest_mod = importlib.import_module("pytest")
-    norm_tables = _normalize_schema_tables(tables)
+    norm_targets = _normalize_schema_targets(tables)
 
     @pytest_mod.fixture(scope="session")
     def pg_dsn(tmp_path_factory: object, request: object) -> Iterator[str]:
@@ -297,14 +297,14 @@ def make_db_fixtures(
 
     @pytest_mod.fixture(scope="session")
     def pg_template(pg_dsn: str) -> Iterator[_TemplateSpec]:
-        tpl = TemplateDatabase(pg_dsn, tables=norm_tables, setup=setup, pool_mode=pool_mode)
+        tpl = TemplateDatabase(pg_dsn, tables=norm_targets, setup=setup, pool_mode=pool_mode)
         holder = _SessionAdminPool(pg_dsn)
 
         async def _enter() -> _TemplateSpec:
             await tpl.__aenter__()
             return _TemplateSpec(
                 dsn=pg_dsn,
-                tables=norm_tables,
+                tables=norm_targets,
                 setup=setup,
                 pool_mode=pool_mode,
                 template_name=tpl.name,
@@ -343,9 +343,9 @@ def make_db_fixtures(
                     yield shared
                 finally:
                     failed = bool(getattr(node, "_pgdorm_test_failed", False))
-                    if not (failed and keep) and norm_tables:
+                    if not (failed and keep) and norm_targets:
                         with SqlCoverageRecorder.pause():
-                            await reset_tables(shared, *norm_tables)
+                            await reset_tables(shared, *norm_targets)
             return
         async with (
             _open_shared_worker_db(pg_template, max_size=1) as shared,

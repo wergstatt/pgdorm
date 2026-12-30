@@ -514,4 +514,6 @@ class ResolvedPolicy:
     with_check_sql: str | None = None
     using_expr: ExprNode | None = None
     with_check_expr: ExprNode | None = None
+    using_delegate: PolicyOf | None = None
+    with_check_delegate: PolicyOf | None = None
     subquery_checks: tuple[PolicySubqueryCheck, ...] = ()

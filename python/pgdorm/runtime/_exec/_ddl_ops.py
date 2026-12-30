@@ -125,8 +125,21 @@ _CONCURRENT_DDL_CATALOG_CONSTRAINTS = frozenset(
         "pg_type_typname_nsp_index",
         "pg_class_relname_nsp_index",
         "pg_namespace_nspname_index",
+        "pg_extension_name_index",
+        "pg_auth_members_role_member_index",
+        "pg_auth_members_member_role_index",
+        "pg_auth_members_grantor_index",
     }
 )
+
+
+def _is_concurrent_ddl_race(exc: PgWireError) -> bool:
+    code = exc.fields.sqlstate
+    if code == "42P07":
+        return True
+    if code == "23505" and exc.fields.constraint_name in _CONCURRENT_DDL_CATALOG_CONSTRAINTS:
+        return True
+    return code == "XX000" and "tuple concurrently updated" in exc.fields.message.lower()
 
 
 async def _exec_tx_batch(engine: PoolEngine, wires: Sequence[WireStmt]) -> None:
@@ -140,11 +153,7 @@ async def _exec_tx_batch(engine: PoolEngine, wires: Sequence[WireStmt]) -> None:
             await conn.execute_batch(batch, on_flush=engine.record_flush)
         except PgWireError as exc:
             await rollback_if_in_tx(conn)
-            is_catalog_race = exc.fields.sqlstate == "42P07" or (
-                exc.fields.sqlstate == "23505"
-                and exc.fields.constraint_name in _CONCURRENT_DDL_CATALOG_CONSTRAINTS
-            )
-            if attempt < 3 and is_catalog_race:
+            if attempt < 4 and _is_concurrent_ddl_race(exc):
                 attempt += 1
                 continue
             reraise_wire_error(exc)
